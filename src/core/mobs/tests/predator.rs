@@ -58,6 +58,61 @@ fn a_tamed_hunter_never_takes_an_allied_colonist() {
     assert!(may_take(&wolf(), Some(Owner::Player(99)), downed, &table));
 }
 
+fn downed_colonist() -> (Camp, u128) {
+    let mut camp = colony();
+    let id = camp.enlist(11, "Ada", 0);
+    camp.rt.downed.push(id);
+    (camp, 11)
+}
+
+fn keeps(camp: &Camp, before: (bool, Option<Owner>), now: (bool, Option<Owner>), prey: Option<Prey>) -> bool {
+    keeps_hunting(&wolf(), before, now, prey, &Relations::build(std::slice::from_ref(camp)))
+}
+
+const WILD: (bool, Option<Owner>) = (false, None);
+
+#[test]
+fn a_recovered_colonist_ends_the_hunt() {
+    let (mut camp, uuid) = downed_colonist();
+    assert!(keeps(&camp, WILD, WILD, colonist_prey(&camp, uuid)));
+    camp.rt.downed.clear();
+    assert_eq!(colonist_prey(&camp, uuid), None);
+    assert!(!keeps(&camp, WILD, WILD, colonist_prey(&camp, uuid)));
+}
+
+#[test]
+fn a_hunter_tamed_or_rehomed_mid_hunt_stops() {
+    let (camp, uuid) = downed_colonist();
+    let prey = colonist_prey(&camp, uuid);
+    let owned = |p| (true, Some(Owner::Player(p)));
+    assert!(!keeps(&camp, WILD, owned(99), prey));
+    assert!(!keeps(&camp, WILD, (true, None), prey));
+    assert!(!keeps(&camp, owned(99), owned(98), prey));
+    assert!(keeps(&camp, owned(99), owned(99), prey));
+}
+
+#[test]
+fn prey_tamed_mid_hunt_is_left_alone_unless_it_is_penned_stock() {
+    let camp = colony();
+    let sheep = def(r#"{"pen":true}"#);
+    let at = [4, 64, 4];
+    let now = |tamed, owner| Some(animal_prey(&camp, &sheep, tamed, owner, at));
+    assert!(keeps(&camp, WILD, WILD, now(false, None)));
+    assert!(!keeps(&camp, WILD, WILD, now(true, Some(Owner::Player(3)))));
+    assert!(!keeps(&camp, WILD, WILD, now(true, Some(Owner::Colony(7)))));
+    assert!(!keeps(&camp, WILD, WILD, None));
+}
+
+#[test]
+fn a_fox_skips_stockpiles_without_food() {
+    let from = [0.5, 64.0, 0.5];
+    let (near, next, far) = ([2, 64, 0], [10, 64, 0], [40, 64, 0]);
+    let all = [far, next, near];
+    assert_eq!(fox_target(from, &all, |_| true), Some(near));
+    assert_eq!(fox_target(from, &all, |p| p != near), Some(next));
+    assert_eq!(fox_target(from, &all, |p| p == far), None);
+}
+
 #[test]
 fn pens_need_the_owning_colony_a_pasture_and_a_penned_kind() {
     let mut camp = colony();

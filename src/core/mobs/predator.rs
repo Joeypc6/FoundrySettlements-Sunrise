@@ -103,6 +103,27 @@ pub fn penned(camp: &Camp, owner: Option<Owner>, def: &AnimalDef, pos: Pos) -> b
         && camp.zones.iter().any(|z| z.kind == ZoneKind::Pasture && z.contains(pos))
 }
 
+pub fn animal_prey(camp: &Camp, def: &AnimalDef, tamed: bool, owner: Option<Owner>, pos: Pos) -> Prey {
+    Prey::Animal { size: def.body_size(), tamed, penned: tamed && penned(camp, owner, def, pos) }
+}
+
+/// The colonist `uuid` as prey, only while it lies downed.
+pub fn colonist_prey(camp: &Camp, uuid: u128) -> Option<Prey> {
+    let c = camp.colonists.iter().find(|c| c.uuid == uuid)?;
+    (c.prisoner.is_none() && camp.rt.downed.contains(&c.id)).then_some(Prey::Colonist { colony: camp.colony_id })
+}
+
+/// Whether a running hunt may go on; `before` and `now` are the hunter's (tamed, owner).
+pub fn keeps_hunting(
+    def: &AnimalDef,
+    before: (bool, Option<Owner>),
+    now: (bool, Option<Owner>),
+    prey: Option<Prey>,
+    table: &Relations,
+) -> bool {
+    before == now && prey.is_some_and(|p| may_take(def, now.1.filter(|_| now.0), p, table))
+}
+
 pub fn alone(at: [f64; 3], others: impl IntoIterator<Item = [f64; 3]>) -> bool {
     others.into_iter().all(|p| super::pets::distance_squared(at, p) > ALONE_REACH * ALONE_REACH)
 }
@@ -116,6 +137,18 @@ pub fn nearest(from: [f64; 3], reach: f64, points: impl IntoIterator<Item = [f64
         .filter(|&(_, d)| d <= reach * reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
+}
+
+/// The closest stockpile in the fox's reach that `has_food`.
+pub fn fox_target(from: [f64; 3], stockpiles: &[Pos], mut has_food: impl FnMut(Pos) -> bool) -> Option<Pos> {
+    let distance = |p: Pos| super::pets::distance_squared(from, centre(p));
+    let mut near: Vec<Pos> = stockpiles.iter().copied().filter(|&p| distance(p) <= FOX_REACH * FOX_REACH).collect();
+    near.sort_by(|&a, &b| distance(a).total_cmp(&distance(b)));
+    near.into_iter().find(|&p| has_food(p))
+}
+
+pub fn centre(p: Pos) -> [f64; 3] {
+    [f64::from(p[0]) + 0.5, f64::from(p[1]), f64::from(p[2]) + 0.5]
 }
 
 pub fn warning(kind: &str) -> Line {

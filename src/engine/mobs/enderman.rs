@@ -162,6 +162,21 @@ pub(super) fn take(
     at: Pos,
     amount: impl Fn(&str, bool, bool, u32) -> u32,
 ) -> Option<(ItemStack, String, u32)> {
+    first_wanted(host, level, at, amount, true).and_then(|(stack, item, n)| Some((stack?, item, n)))
+}
+
+/// Whether [`take`] would find anything at `at`.
+pub(super) fn offers(host: &mut dyn ServerHost, level: LevelRef, at: Pos, amount: impl Fn(&str, bool, bool, u32) -> u32) -> bool {
+    first_wanted(host, level, at, amount, false).is_some()
+}
+
+fn first_wanted(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    at: Pos,
+    amount: impl Fn(&str, bool, bool, u32) -> u32,
+    extract: bool,
+) -> Option<(Option<ItemStack>, String, u32)> {
     let cap = level.capability(host, &ITEMS, at, None)?;
     for i in 0..cap.size(host) {
         let held = cap.amount(host, i);
@@ -178,9 +193,12 @@ pub(super) fn take(
         if want == 0 {
             continue;
         }
+        if !extract {
+            return Some((None, item, want));
+        }
         let got = host.transaction(|h, tx| cap.extract(h, tx, &res, want).map_err(|_| ())).unwrap_or(0);
         if let Some(stack) = (got > 0).then(|| res.to_stack(got)).flatten() {
-            return Some((stack, item, got));
+            return Some((Some(stack), item, got));
         }
     }
     None

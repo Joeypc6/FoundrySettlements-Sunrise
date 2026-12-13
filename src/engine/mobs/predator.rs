@@ -2,7 +2,8 @@ use crate::core::Pos;
 use crate::core::animals::allegiance::Relations;
 use crate::core::animals::data::{AnimalDef, ThiefKind};
 use crate::core::animals::hunger::{Hunger, hunger_stage};
-use crate::core::animals::Flags;
+use crate::core::animals::{Flags, Owner};
+use crate::core::camp::Camp;
 use crate::core::claims::Claim;
 use crate::core::mobs::pets::distance_squared;
 use crate::core::mobs::phantom::is_night_time;
@@ -33,6 +34,9 @@ const FOOD: &str = "minecraft:food";
 struct Hunt {
     prey: u32,
     until: u64,
+    colony: u32,
+    /// The hunter's (tamed, owner) when the hunt began.
+    hunter: (bool, Option<Owner>),
 }
 
 static HUNTS: Mutex<BTreeMap<u32, Hunt>> = Mutex::new(BTreeMap::new());
@@ -56,7 +60,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     let day_time = level.day_time(&*host).unwrap_or(0).max(0) as u64;
     let peaceful = level.difficulty(&*host) == Some("peaceful");
     settle_foxes(host, level, state, peaceful);
-    end_hunts(host, settings.predators, peaceful, now);
+    end_hunts(host, state, settings.predators, peaceful, now);
     if settings.predators && now % HUNT_EVERY == 0 && !state.camps.is_empty() {
         let relations = Relations::build(&state.camps);
         for camp in 0..state.camps.len() {
@@ -78,46 +82,106 @@ struct Seen {
     flags: Flags,
 }
 
-/// Living animals with a data row in and around the claim, at most `cap` of those `keep` accepts.
-fn scan(
-    host: &dyn ServerHost,
-    level: LevelRef,
-    claim: &Claim,
-    cap: usize,
-    keep: impl Fn(&AnimalDef) -> bool,
-) -> Vec<Seen> {
-    let host: &dyn Host = host;
-    let mut found = Vec::new();
-    for entity in enderman::nearby(host, level, claim, REACH, cap, |e| {
-        host.living(e).is_some() && animals::def(host, &crate::engine::kind_of(host, e)).is_some_and(|d| keep(&d))
-    }) {
-        let kind = crate::engine::kind_of(host, entity);
-        let (Some(def), Some(pos)) = (animals::def(host, &kind), entity.position(host)) else { continue };
-        let excluded = entity.tags(host).is_some_and(|t| [TAG_RAID, TAG_VISITOR, TAG_HELD].iter().any(|x| t.contains(x)));
-        let flags = table::get(entity.id());
-        if !excluded && !flags.downed && !flags.corpse {
-            found.push(Seen { entity, pos, kind, def, flags });
-        }
-    }
-    found
+/// The live tamed flag too: a vanilla taming can be ahead of the flag table.
+fn live_flags(host: &dyn Host, entity: EntityRef) -> Flags {
+    let mut flags = table::get(entity.id());
+    flags.tamed |= !flags.corpse && host.living(entity).and_then(|l| l.is_tamed(host)) == Some(true);
+    flags
 }
 
-fn end_hunts(host: &mut dyn ServerHost, enabled: bool, peaceful: bool, now: u64) {
+fn excluded(host: &dyn Host, entity: EntityRef) -> bool {
+    entity.tags(host).is_some_and(|t| [TAG_RAID, TAG_VISITOR, TAG_HELD].iter().any(|x| t.contains(x)))
+}
+
+/// The entity as an animal with a data row that may hunt or be hunted.
+fn seen(host: &dyn Host, entity: EntityRef) -> Option<Seen> {
+    host.living(entity)?;
+    let kind = crate::engine::kind_of(host, entity);
+    let def = animals::def(host, &kind)?;
+    let flags = live_flags(host, entity);
+    if flags.downed || flags.corpse || excluded(host, entity) {
+        return None;
+    }
+    Some(Seen { entity, pos: entity.position(host)?, kind, def, flags })
+}
+
+/// Animals in and around the claim that `keep` accepts, at most `cap` of those.
+fn scan(host: &dyn Host, level: LevelRef, claim: &Claim, cap: usize, keep: impl Fn(&Seen) -> bool) -> Vec<Seen> {
+    enderman::nearby(host, level, claim, REACH, cap, |e| seen(host, e).is_some_and(|s| keep(&s)))
+        .into_iter()
+        .filter_map(|e| seen(host, e))
+        .collect()
+}
+
+/// The nearest animal around `hunter` it may take, and whether it is penned colony stock.
+fn nearest_animal(
+    host: &dyn Host,
+    level: LevelRef,
+    camp: &Camp,
+    hunter: &Seen,
+    owner: Option<Owner>,
+    relations: &Relations,
+) -> Option<(f64, EntityRef, bool)> {
+    let reach = rules::HUNT_REACH;
+    let mut best: Option<(f64, EntityRef, bool)> = None;
+    let _ = level.visit_entities_in(host, hunter.pos.map(|v| v - reach), hunter.pos.map(|v| v + reach), &mut |e| {
+        let distance = e.position(host).map(|p| distance_squared(hunter.pos, p)).filter(|&d| d <= reach * reach);
+        let other = distance.filter(|&d| e.id() != hunter.entity.id() && best.is_none_or(|b| d < b.0)).and_then(|d| Some((d, seen(host, e)?)));
+        if let Some((distance, other)) = other
+            && other.kind != hunter.kind
+            && e.is_alive(host) == Some(true)
+            && e.classification(host) == Some(MobCategory::Creature)
+        {
+            let block = other.pos.map(|v| v.floor() as i32);
+            let prey = rules::animal_prey(camp, &other.def, other.flags.tamed, other.flags.owner, block);
+            if rules::may_take(&hunter.def, owner, prey, relations) {
+                best = Some((distance, e, matches!(prey, Prey::Animal { penned: true, .. })));
+            }
+        }
+        std::ops::ControlFlow::Continue(())
+    });
+    best
+}
+
+/// The prey of a running hunt as it is now.
+fn prey_now(host: &dyn Host, camp: &Camp, prey: EntityRef, peaceful: bool) -> Option<Prey> {
+    if prey.is_alive(host) != Some(true) {
+        return None;
+    }
+    if crate::engine::kind_of(host, prey) == crate::engine::COLONIST {
+        return prey.uuid(host).filter(|_| !peaceful).and_then(|uuid| rules::colonist_prey(camp, uuid));
+    }
+    let other = seen(host, prey)?;
+    let block = other.pos.map(|v| v.floor() as i32);
+    Some(rules::animal_prey(camp, &other.def, other.flags.tamed, other.flags.owner, block))
+}
+
+fn end_hunts(host: &mut dyn ServerHost, state: &State, enabled: bool, peaceful: bool, now: u64) {
     let open: Vec<(u32, Hunt)> = hunts().iter().map(|(&id, &h)| (id, h)).collect();
+    if open.is_empty() {
+        return;
+    }
+    let relations = Relations::build(&state.camps);
     for (id, hunt) in open {
         let hunter = host.entity(id);
         let prey = host.entity(hunt.prey);
         let holds = hunter.and_then(|h| host.mob(h)).and_then(|m| m.target(&*host)).is_some_and(|t| t.entity().id() == hunt.prey);
-        let flags = table::get(id);
-        let stop = !enabled
-            || !holds
-            || now >= hunt.until
-            || flags.downed
-            || flags.corpse
-            || !prey.is_some_and(|p| {
-                p.is_alive(&*host) == Some(true) && !(peaceful && crate::engine::kind_of(&*host, p) == crate::engine::COLONIST)
+        let goes_on = enabled
+            && holds
+            && now < hunt.until
+            && hunter.is_some_and(|h| {
+                let flags = live_flags(&*host, h);
+                let def = animals::def(&*host, &crate::engine::kind_of(&*host, h));
+                let camp = state.camps.iter().find(|c| c.colony_id == hunt.colony);
+                let now = (flags.tamed, flags.owner.filter(|_| flags.tamed));
+                !flags.downed
+                    && !flags.corpse
+                    && def.zip(camp).is_some_and(|(def, camp)| {
+                        let prey = prey.and_then(|p| prey_now(&*host, camp, p, peaceful));
+                        rules::keeps_hunting(&def, hunt.hunter, now, prey, &relations)
+                    })
             });
-        if !stop {
+        if goes_on {
             continue;
         }
         hunts().remove(&id);
@@ -139,49 +203,42 @@ fn hunt(
     now: u64,
 ) {
     let claim = Claim::of(&state.camps[camp]);
-    let seen = scan(&*host, level, &claim, SEEN_CAP, |_| true);
+    let predators = scan(&*host, level, &claim, SEEN_CAP, |s| {
+        let flags = s.flags;
+        s.def.predator().is_some()
+            && !(flags.baby || flags.mad || flags.hive || (flags.tamed && flags.owner.is_none()))
+            && hunting(s.entity.id()).is_none()
+    });
     let mut hunters = 0;
-    let colonists = if peaceful { Vec::new() } else { lonely_colonists(host, level, state, camp) };
-    for i in 0..seen.len() {
-        let hunter = &seen[i];
+    let colonists = if peaceful || predators.is_empty() { Vec::new() } else { lonely_colonists(host, level, state, camp) };
+    let colony = state.camps[camp].colony_id;
+    for hunter in &predators {
         let flags = hunter.flags;
-        if hunter.def.predator().is_none() || flags.baby || flags.mad || flags.hive || hunting(hunter.entity.id()).is_some() {
-            continue;
-        }
         let mut data = animals::read(host, hunter.entity).unwrap_or_default();
         let owner = flags.owner.filter(|_| flags.tamed);
-        if flags.tamed && (owner.is_none() || hunger_stage(&data, &hunter.def, flags.baby) != Hunger::Starving) {
+        if flags.tamed && hunger_stage(&data, &hunter.def, flags.baby) != Hunger::Starving {
             continue;
         }
         if data.hunt_day == day + 1 || host.mob(hunter.entity).is_none_or(|m| m.target(&*host).is_some()) {
             continue;
         }
-        let mut prey: Vec<(EntityRef, [f64; 3], bool)> = Vec::new();
-        for other in &seen {
-            if other.kind == hunter.kind || other.entity.classification(&*host) != Some(MobCategory::Creature) {
-                continue;
-            }
-            let penned = other.flags.tamed
-                && rules::penned(&state.camps[camp], other.flags.owner, &other.def, other.pos.map(|v| v.floor() as i32));
-            let row = Prey::Animal { size: other.def.body_size(), tamed: other.flags.tamed, penned };
-            if rules::may_take(&hunter.def, owner, row, relations) {
-                prey.push((other.entity, other.pos, penned));
+        let mut best = nearest_animal(&*host, level, &state.camps[camp], hunter, owner, relations);
+        if rules::may_take(&hunter.def, owner, Prey::Colonist { colony }, relations)
+            && let Some(k) = rules::nearest(hunter.pos, rules::HUNT_REACH, colonists.iter().map(|c| c.1))
+        {
+            let distance = distance_squared(hunter.pos, colonists[k].1);
+            if best.is_none_or(|b| distance < b.0) {
+                best = Some((distance, colonists[k].0, false));
             }
         }
-        let colony = state.camps[camp].colony_id;
-        if rules::may_take(&hunter.def, owner, Prey::Colonist { colony }, relations) {
-            prey.extend(colonists.iter().map(|&(e, pos)| (e, pos, false)));
-        }
-        let Some((target, _, penned)) = rules::nearest(hunter.pos, rules::HUNT_REACH, prey.iter().map(|p| p.1)).map(|k| prey[k])
-        else {
-            continue;
-        };
+        let Some((_, target, penned)) = best else { continue };
         data.hunt_day = day + 1;
-        let (entity, kind) = (hunter.entity, hunter.kind.clone());
+        let entity = hunter.entity;
         hunters += 1;
         let Some(uuid) = entity.uuid(host) else { continue };
-        if animals::write(host, entity, &data) && rules::hunt_roll(uuid, day) && start(host, entity, target, now) && penned {
-            state.camps[camp].rt.jail.notes.push(rules::warning(&kind));
+        let hunt = Hunt { prey: target.id(), until: now + rules::HUNT_TICKS, colony, hunter: (flags.tamed, owner) };
+        if animals::write(host, entity, &data) && rules::hunt_roll(uuid, day) && start(host, entity, target, hunt) && penned {
+            state.camps[camp].rt.jail.notes.push(rules::warning(&hunter.kind));
             state.dirty = true;
         }
         if hunters >= HUNTER_CAP {
@@ -190,10 +247,10 @@ fn hunt(
     }
 }
 
-fn start(host: &mut dyn ServerHost, hunter: EntityRef, prey: EntityRef, now: u64) -> bool {
+fn start(host: &mut dyn ServerHost, hunter: EntityRef, prey: EntityRef, hunt: Hunt) -> bool {
     let Some(living) = host.living(prey) else { return false };
     // Set first: the target filters ask `hunting` while the target is being set.
-    hunts().insert(hunter.id(), Hunt { prey: prey.id(), until: now + rules::HUNT_TICKS });
+    hunts().insert(hunter.id(), hunt);
     drive_target(host, hunter, living);
     let holds = host.mob(hunter).and_then(|m| m.target(&*host)).is_some_and(|t| t.entity().id() == prey.id());
     if !holds {
@@ -212,11 +269,11 @@ fn lonely_colonists(host: &dyn ServerHost, level: LevelRef, state: &State, camp:
         .iter()
         .filter_map(|c| {
             let e = level.entity_by_uuid(host, EntityUuid(c.uuid))?;
-            Some((c.id, c.prisoner.is_none(), e, e.position(host)?))
+            Some((c.id, c.uuid, e, e.position(host)?))
         })
         .collect();
     all.iter()
-        .filter(|&&(id, free, ..)| free && camp.rt.downed.contains(&id))
+        .filter(|&&(_, uuid, ..)| rules::colonist_prey(camp, uuid).is_some())
         .filter(|&&(id, ..)| {
             let at = all.iter().find(|o| o.0 == id).map(|o| o.3).unwrap_or_default();
             rules::alone(at, all.iter().filter(|o| o.0 != id).map(|o| o.3))
@@ -235,8 +292,7 @@ fn rob(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, camp: usiz
     if stockpiles.is_empty() {
         return;
     }
-    let centre = |p: Pos| [f64::from(p[0]) + 0.5, f64::from(p[1]), f64::from(p[2]) + 0.5];
-    for fox in scan(&*host, level, &claim, FOX_CAP, |d| d.thief() == Some(ThiefKind::Food)) {
+    for fox in scan(&*host, level, &claim, FOX_CAP, |s| s.def.thief() == Some(ThiefKind::Food)) {
         let today = u8::from(animals::read(host, fox.entity).unwrap_or_default().theft_night == night + 1);
         if fox.flags.tamed || fox.flags.baby || fox.flags.loot || !rules::may_steal(today, state.camps[camp].fox_thefts.tonight(night)) {
             continue;
@@ -244,16 +300,19 @@ fn rob(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, camp: usiz
         if mouth(&*host, fox.entity).is_some() {
             continue;
         }
-        let Some(k) = rules::nearest(fox.pos, rules::FOX_REACH, stockpiles.iter().map(|&p| centre(p))) else { continue };
-        let at = stockpiles[k];
-        if distance_squared(fox.pos, centre(at)) > rules::TAKE_REACH * rules::TAKE_REACH {
+        let Some(at) = rules::fox_target(fox.pos, &stockpiles, |p| enderman::offers(host, level, p, food_only)) else { continue };
+        if distance_squared(fox.pos, rules::centre(at)) > rules::TAKE_REACH * rules::TAKE_REACH {
             if let Some(mob) = host.mob(fox.entity) {
-                let _ = mob.move_to(host, centre(at), 1.2);
+                let _ = mob.move_to(host, rules::centre(at), 1.2);
             }
             continue;
         }
         steal(host, level, state, camp, &claim, fox.entity, fox.pos, at, night);
     }
+}
+
+fn food_only(item: &str, gear: bool, food: bool, _held: u32) -> u32 {
+    rules::fox_amount(item, gear, food)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -273,18 +332,14 @@ fn steal(
         return;
     }
     let Some(uuid) = fox.uuid(host) else { return };
-    data.theft_night = night + 1;
-    // Nothing is taken from a mob that cannot remember it: the drop hangs on this data.
-    if !animals::write(host, fox, &data) {
-        return;
-    }
-    let food_only = |item: &str, gear: bool, food: bool, _held: u32| rules::fox_amount(item, gear, food);
     let Some((stack, ..)) = enderman::take(host, level, at, food_only) else { return };
+    let before = data.clone();
     let key = pack_key_of(uuid);
     data.pack_key = key;
+    data.theft_night = night + 1;
+    // Nothing is carried by a mob that cannot remember it: the drop hangs on this data.
     if !animals::write(host, fox, &data) || !show(host, fox, &stack) {
-        data.pack_key = 0;
-        let _ = animals::write(host, fox, &data);
+        let _ = animals::write(host, fox, &before);
         give_back(host, level, at, stack);
         return;
     }
@@ -301,7 +356,8 @@ fn steal(
     }
 }
 
-/// Puts a copy without its food value in the mouth, so the fox can neither eat it nor swap it.
+/// Puts a copy without its food value in the mouth so the fox cannot eat it. That alone does not stop a swap
+/// (Java swaps a non-food for food, Sunrise's `fox_food` goes by item id): `set_can_pick_up_loot(false)` does.
 fn show(host: &mut dyn ServerHost, fox: EntityRef, stack: &ItemStack) -> bool {
     let Some(food) = ComponentId::new(FOOD) else { return false };
     let Some(copy) = ItemResource::of(stack).without_component(&*host, &food).to_stack(1) else { return false };
