@@ -426,7 +426,7 @@ fn a_block_order_waits_out_a_cell_awaiting_repair() {
     stand(&mut m, at(1), "minecraft:dirt", &[]);
     let brk = BlockOrderKind::Break { expect: "minecraft:dirt".into() };
     assert!(matches!(camp.add_block_order(&m, 7, at(1), brk.clone()), Err(Reason::Refused(_))), "nor a wrong block standing in it");
-    camp.block_orders.push(BlockOrder { id: 9, issuer: 7, pos: at(1), kind: brk, expected_state: None });
+    camp.block_orders.push(BlockOrder { id: 9, issuer: 7, pos: at(1), kind: brk, expected_state: Some("minecraft:dirt".into()) });
     let mut board = Vec::new();
     camp.plan_professions(&m, &mut board);
     assert!(camp.block_orders.iter().all(|o| o.id != 9), "a saved order on a damaged cell is dropped");
