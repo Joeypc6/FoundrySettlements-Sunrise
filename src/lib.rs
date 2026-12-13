@@ -80,6 +80,7 @@ impl Hooks for Mod {
 
     fn entity_mob_griefing(&self, host: &dyn Host, event: &mut EntityMobGriefingEvent) {
         engine::animals::creeper::griefing(host, event);
+        engine::animals::tame::griefing(host, event);
         engine::mobs::entity_mob_griefing(host, event);
     }
 

@@ -91,16 +91,18 @@ fn provoked(snap: &Snapshot, animal: u32, target: u32) -> bool {
             .any(|victim| super::trained::hurt_by(victim, now) == Some(target))
 }
 
+/// Whether a tamed animal of `owner` must not hold `target`.
+pub(super) fn drops_target(host: &dyn Host, snap: &Snapshot, owner: Owner, animal: u32, target: EntityRef) -> bool {
+    clears_target(&snap.relations, owner, side_of(host, snap, target), provoked(snap, animal, target.id()))
+}
+
 pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
     let Some(target) = event.new_target.map(|t| t.entity()) else { return Flow::Continue };
     let Some(snap) = snapshot() else { return Flow::Continue };
     let mob = event.mob.entity();
     let flags = super::table::get(mob.id());
     let clear = if flags.tamed {
-        flags.owner.is_some_and(|owner| {
-            let side = side_of(host, &snap, target);
-            clears_target(&snap.relations, owner, side, provoked(&snap, mob.id(), target.id()))
-        })
+        flags.owner.is_some_and(|owner| drops_target(host, &snap, owner, mob.id(), target))
     } else {
         let victim = super::table::get(target.id());
         victim.owner.filter(|_| victim.tamed).is_some_and(|owner| {
