@@ -2595,7 +2595,7 @@
   "guide.foundry_settlements.bionics": "Prothesen und Bionik",
   "guide.foundry_settlements.bionics.0": "Stelle eine Fertigungsbank nahe dem Rathaus auf und klicke sie an, um Teile zu bestellen. Schmiede bauen sie aus dem Lager.",
   "guide.foundry_settlements.bionics.1": "Holzbeine und Holzhände brauchen keine Forschung. Einfache Prothesen brauchen Prothetik (nach Metallurgie, Universität Stufe 3).",
-  "guide.foundry_settlements.bionics.2": "Bionische Teile brauchen Bionik (mit Medizin, Universität Stufe 4), fortschrittliche Teile Fortschrittliche Bionik (mit Weiler, Stufe 5).",
+  "guide.foundry_settlements.bionics.2": "Bionische Teile brauchen Bionik (mit Medizin, Universität Stufe 4), fortschrittliche Teile die Forschung „Fortschrittliche Bionik“ (mit Weiler, Stufe 5).",
   "guide.foundry_settlements.bionics.3": "Zum Einsetzen die Operationsseite eines Siedlers öffnen und das Körperteil anklicken: Ein Arzt setzt es im Bett ein.",
   "item.foundry_settlements.relic_arm": "Relic-Arm",
   "item.foundry_settlements.relic_leg": "Relic-Bein",
