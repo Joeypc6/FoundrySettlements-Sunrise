@@ -824,6 +824,13 @@ fn output(host: &dyn Host, value: &ItemStack) -> Output {
     }
 }
 
+/// The host's JSON is `mod_api::serde_json::Value`; the pure core decoder uses this crate's own
+/// `serde_json`. In the packaged mod build those are different crates, so convert through text.
+/// Only recipe kinds the vanilla and Powah branches did not handle reach this.
+fn core_json(value: &mod_api::serde_json::Value) -> Option<serde_json::Value> {
+    serde_json::from_str(&value.to_string()).ok()
+}
+
 fn extract(
     host: &dyn Host,
     recipe: &mod_api::Recipe,
@@ -1002,8 +1009,8 @@ fn extract(
             Consumption::Consumed,
             &|host, value| value.item_keys(host),
         ));
-    } else if let Some(decoded) =
-        crate::core::recipes::mod_decode::decode(&recipe.kind, &recipe.json)
+    } else if let Some(decoded) = core_json(&recipe.json)
+        .and_then(|json| crate::core::recipes::mod_decode::decode(&recipe.kind, &json))
     {
         mod_decoded = true;
         result.inputs = Some(decoded.inputs);
