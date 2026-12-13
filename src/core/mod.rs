@@ -1283,6 +1283,21 @@ pub trait World {
         Err(Reason::Refused("interactions unsupported".into()))
     }
 
+    /// Uses a bone meal of its own on the block at `pos`; cargo is not touched and nothing is left over.
+    fn apply_bone_meal(&mut self, _c: ColonistId, _pos: Pos) -> Result<(), Reason> {
+        Err(Reason::Refused("fertilising unsupported".into()))
+    }
+
+    /// Whether this grown animal is off its breeding cooldown and not already in love.
+    fn ready_to_breed(&self, _handle: u64) -> bool {
+        false
+    }
+
+    /// Bats (uuid, position) on the claim's loaded chunks.
+    fn bats_in_claim(&self, _claim: &claims::Claim) -> Vec<(u128, Vec3)> {
+        Vec::new()
+    }
+
     /// Items lying within `radius` blocks of `around`.
     fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
         let _ = (around, radius);

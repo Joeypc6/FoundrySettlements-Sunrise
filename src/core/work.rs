@@ -873,7 +873,11 @@ impl Camp {
             }
             Detail::Breed { food, pair } => {
                 self.fetch(w, food, 2, at, cargo, stages, reserved)?;
-                for target in pair {
+                let bees = matches!(&job.key, JobKey::Breed { kind, .. } if kind == "minecraft:bee");
+                if bees {
+                    stages.push(super::mobs::apiary::feed_stage(at, food, *pair));
+                }
+                for target in pair.iter().filter(|_| !bees) {
                     let p = self.rt.animals.iter().find(|(_, a)| a.handle == *target).map_or(at, |(_, a)| block_of(a.pos));
                     stages.push(Stage::timed(p, Action::Interact { target: *target, item: food.clone() }, 10));
                 }

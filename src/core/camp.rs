@@ -808,6 +808,12 @@ pub struct Runtime {
     pub ponds: Vec<Pos>,
     pub pond_scan_at: u64,
     pub fish_rod: bool,
+    /// #371: each beekeeper hut's hives, when they were last looked for, and the guano clock.
+    pub apiary_hives: BTreeMap<u32, Vec<Pos>>,
+    pub apiary_scan_at: Option<u64>,
+    pub apiary_scanned: std::collections::BTreeSet<u32>,
+    pub apiary_no_hive_notified: bool,
+    pub guano_check_at: Option<u64>,
     pub fish_carry: u32,
     pub pond_dist: Option<i32>,
     pub fish_water: super::mobs::water::WaterCounts,
@@ -1159,6 +1165,9 @@ pub struct Camp {
     pub pets: super::mobs::pets::PetState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dangers: Vec<super::mobs::Danger>,
+    /// #371: known bats and when each last left guano.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roosts: Vec<(u128, u64)>,
     // FACTIONS-EVO S2
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known: Vec<Known>,
@@ -1334,6 +1343,7 @@ impl Camp {
             fox_thefts: Default::default(),
             pets: Default::default(),
             dangers: Vec::new(),
+            roosts: Vec::new(),
             // FACTIONS-EVO S2
             known: Vec::new(),
             infest_sites: Vec::new(),
@@ -4224,6 +4234,9 @@ impl Camp {
                 if w.cargo(id).get(item).copied().unwrap_or(0) == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
+                if item == super::mobs::GUANO {
+                    return super::mobs::guano::fertilise(self, w, id, *pos);
+                }
                 w.use_on(id, *pos, item).map(|_| true)
             }
             Action::Refuel { pos, item } => {
@@ -4422,6 +4435,7 @@ impl Camp {
             Action::PackLoad { .. }
             | Action::PackUnload { .. }
             | Action::HiveHarvest { .. }
+            | Action::BreedBees { .. }
             | Action::CureMob { .. }
             | Action::RepairGolem { .. }
             | Action::BuildGolem { .. } => super::mobs::act(self, i, w, action, now),
@@ -5923,6 +5937,7 @@ fn keepable(cargo: &Counts, hired: Option<Work>, guard: bool) -> Counts {
 pub fn still_open(job: &Job, w: &dyn World) -> bool {
     match &job.detail {
         Detail::Place { pos, block, .. } => !w.block(*pos).id().is_some_and(|id| blueprint::same_block(id, block)),
+        Detail::Plant { seed } if super::mobs::guano::is_fertiliser(seed) => super::mobs::guano::growing(w, job.at),
         Detail::Plant { .. } | Detail::Replant { .. } => w.block([job.at[0], job.at[1] + 1, job.at[2]]) == BlockView::Air,
         Detail::Harvest => matches!(w.block(job.at), BlockView::Block { mature: true, .. }),
         Detail::Clear { .. } | Detail::Chop { .. } | Detail::Dig { .. } => matches!(w.block(job.at), BlockView::Block { .. }),
@@ -5947,6 +5962,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Turn { pos } => line!("job.foundry_settlements.turn", "Turn the block at %s", at(*pos)),
         Detail::Deliver { item, count, .. } => line!("job.foundry_settlements.deliver", "Deliver %s %s", *count, Arg::item(item)),
         Detail::Till => line!("job.foundry_settlements.till", "Till %s", at(job.at)),
+        Detail::Plant { seed } if super::mobs::guano::is_fertiliser(seed) => line!("job.foundry_settlements.fertilise", "Fertilise crops with %s", Arg::item(seed)),
         Detail::Plant { seed } => line!("job.foundry_settlements.plant", "Plant %s", Arg::item(seed)),
         Detail::Harvest => line!("job.foundry_settlements.harvest", "Harvest"),
         Detail::CookLoad { raw, .. } => line!("job.foundry_settlements.cook", "Cook %s", Arg::item(raw)),

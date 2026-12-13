@@ -2643,6 +2643,24 @@ impl World for SunriseWorld<'_, '_> {
         }).collect()
     }
 
+    fn apply_bone_meal(&mut self, c: ColonistId, pos: Pos) -> Result<(), Reason> {
+        let stack = self.stack_of("minecraft:bone_meal", 1).ok_or_else(|| Reason::Refused("unknown item".into()))?;
+        let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
+        let hit = BlockHit::new(point, [0, 1, 0], false);
+        let result = self.act(c, PlayerAction::UseOn { hand: Hand::Main, pos, hit }, Some(stack), point, false)?;
+        if result.outcome == ActionOutcome::Consumed { Ok(()) } else { Err(Reason::Refused(format!("{:?}", result.outcome))) }
+    }
+
+    fn ready_to_breed(&self, handle: u64) -> bool {
+        let Some(entity) = self.creature(handle) else { return false };
+        let Some(nbt) = entity.nbt(&mut **self.host.borrow_mut()) else { return false };
+        ["Age", "InLove"].iter().all(|key| matches!(nbt.get(&JavaString::from(*key)), None | Some(Tag::Int(0))))
+    }
+
+    fn bats_in_claim(&self, claim: &crate::core::claims::Claim) -> Vec<(u128, Vec3)> {
+        super::mobs::apiary::bats_in_claim(&mut **self.host.borrow_mut(), self.level, claim)
+    }
+
     fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
         let r = radius as f64;
         let min = [around[0] as f64 - r, around[1] as f64 - 6.0, around[2] as f64 - r];
