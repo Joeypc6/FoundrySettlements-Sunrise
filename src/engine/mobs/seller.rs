@@ -7,7 +7,7 @@ use crate::core::traders::Act as Deal;
 use crate::core::ui::{self, build::Targets, view::View};
 use crate::core::Line;
 use crate::engine::screens::{Open, Shown, no_camp};
-use crate::engine::state::{State, try_with_state, with_state};
+use crate::engine::state::{Cargo, State, try_with_state, with_state};
 use crate::line;
 use mod_api::*;
 use std::collections::BTreeMap;
@@ -298,7 +298,7 @@ fn max_stacks(host: &dyn ServerHost, data: &SellerData) -> BTreeMap<String, u32>
         .chain([&data.currency])
         .filter_map(|item| {
             let key = host.item_key(&Identifier::parse(item).ok()?)?;
-            Some((item.clone(), host.max_stack_size(key)?))
+            Some((item.clone(), Cargo::stack_limit(host, &ItemResource::of(&ItemStack::of(key)))))
         })
         .collect()
 }

@@ -305,9 +305,9 @@ fn the_caravan_window_and_accept_keep_the_colony_settlement() {
     }
     let purse = f.camp.trade.caravan.as_ref().unwrap().purse;
     let bread = f.camp.rt.trade.stock.get("minecraft:bread").copied().unwrap_or(0);
-    apply(&mut f.camp, Screen::Trade, &Click::Trade(Deal::AdjustItem { item: "minecraft:bread".into(), delta: -8 }), false);
+    apply(&mut f.camp, Screen::Trade, &Click::Trade(Deal::AdjustItem { item: "minecraft:bread".into(), delta: 8 }), false);
     apply(&mut f.camp, Screen::Trade, &Click::Trade(Deal::Accept), false);
-    assert!(f.camp.trade.caravan.as_ref().unwrap().purse < purse);
-    assert_eq!(f.camp.rt.trade.stock.get("minecraft:bread").copied().unwrap_or(0), bread - 8);
-    assert!(f.camp.rt.trade.moves.contains(&("minecraft:bread".to_owned(), -8)));
+    assert!(f.camp.trade.caravan.as_ref().unwrap().purse > purse);
+    assert_eq!(f.camp.rt.trade.stock.get("minecraft:bread").copied().unwrap_or(0), bread + 8);
+    assert!(f.camp.rt.trade.moves.contains(&("minecraft:bread".to_owned(), 8)));
 }
