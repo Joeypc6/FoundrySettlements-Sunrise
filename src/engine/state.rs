@@ -242,6 +242,12 @@ pub struct State {
     pub power: crate::core::power::PowerGrid,
     /// LIGHT2: placed coloured lamps and raid alarm lights, persisted in `world.json`.
     pub lights: crate::core::lights::LightStore,
+    /// MOBS G6: every elder guardian that has fallen.
+    pub elder_deaths: Vec<crate::core::mobs::dangers::ElderDeath>,
+    /// The saved camps can't be decoded: `loaded` stays false, so the mod is paused for this world.
+    pub camps_unreadable: bool,
+    /// Saved sections that can't be decoded, written back unchanged.
+    pub preserved: Compound,
     pub dirty: bool,
     pub last_save: u64,
 }
@@ -472,8 +478,45 @@ pub fn take_deferred_hurts() -> Vec<ColonistHurt> {
     std::mem::take(&mut *PENDING_HURTS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+#[cfg(not(test))]
+mod pause {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static PAUSED: AtomicBool = AtomicBool::new(false);
+    pub(super) fn set(on: bool) {
+        PAUSED.store(on, Ordering::Relaxed);
+    }
+    pub(super) fn get() -> bool {
+        PAUSED.load(Ordering::Relaxed)
+    }
+}
+
+// Per thread in tests, so one test's unreadable world doesn't pause another's.
+#[cfg(test)]
+mod pause {
+    thread_local! {
+        static PAUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    pub(super) fn set(on: bool) {
+        PAUSED.with(|p| p.set(on));
+    }
+    pub(super) fn get() -> bool {
+        PAUSED.with(|p| p.get())
+    }
+}
+
+/// Whether this world's camps can't be read; lock-free, so hooks fired under the state's lock can ask.
+pub fn paused() -> bool {
+    pause::get()
+}
+
+#[cfg(test)]
+pub(crate) fn set_paused_for_test(on: bool) {
+    pause::set(on);
+}
+
 /// Forget the open world's state (the world closed).
 pub fn reset() {
+    pause::set(false);
     super::part_block::reset();
     super::part_player::reset();
     super::pathing::reset();
@@ -524,6 +567,13 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
         state.loaded = true;
         return;
     };
+    load_from(save, host, state);
+}
+
+fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) {
+    if state.camps_unreadable {
+        return;
+    }
     let data = match save.get_existing(host, Holder::Level, |v| v.cloned()) {
         Ok(Some(data)) => data,
         Ok(None) => {
@@ -537,52 +587,52 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
             return;
         }
     };
-    state.loaded = true;
-    if let Some(Tag::ByteArray(bytes)) = data.get(&key("json")) {
-        match String::from_utf8(bytes.clone()).map_err(|e| e.to_string()).and_then(|t| decode_camps(&t)) {
+    if let Some(tag) = data.get(&key("json")) {
+        match decode_bytes(tag, decode_camps) {
             Ok(camps) => {
                 log::info!("Foundry Settlements: loaded {} camp(s)", camps.len());
                 state.camps = camps;
                 state.committed_body_tokens = state.camps.iter().flat_map(|c| c.migrated_bodies.iter().map(|m| m.token.clone())).collect();
             }
-            Err(e) => log::error!("Foundry Settlements: the saved camps can't be read ({e}); they are kept unchanged on disk until the next save"),
+            Err(e) => {
+                state.camps_unreadable = true;
+                pause::set(true);
+                log::error!("Foundry Settlements: the saved camps can't be read ({e}); the colony mod is paused for this world and nothing is saved, to protect the data");
+                return;
+            }
         }
     }
+    state.loaded = true;
     // TS4: the placed-part ledger (older saves have none)
-    if let Some(Tag::ByteArray(bytes)) = data.get(&key("parts")) {
-        super::part_block::decode(&String::from_utf8_lossy(bytes));
+    if let Some(text) = section(&data, "parts", state, |t| ::serde_json::from_str::<crate::core::part_spoil::PartBook>(t).map(|_| t.to_owned()).map_err(|e| e.to_string())) {
+        super::part_block::decode(&text);
     }
     // CFG-rules
-    if let Some(Tag::ByteArray(bytes)) = data.get(&key("rules")) {
-        state.rules = crate::core::rules::Rules::decode(&String::from_utf8_lossy(bytes));
+    if let Some(rules) = section(&data, "rules", state, |t| ::serde_json::from_str::<crate::core::rules::Rules>(t).map(|_| crate::core::rules::Rules::decode(t)).map_err(|e| e.to_string())) {
+        state.rules = rules;
     }
     // FACTIONS-EVO: older saves have none and start at 0
-    if let Some(Tag::ByteArray(bytes)) = data.get(&key("evolution")) {
-        state.evolution = crate::core::evolution::EvoState::decode(&String::from_utf8_lossy(bytes));
+    if let Some(evolution) = section(&data, "evolution", state, |t| ::serde_json::from_str::<crate::core::evolution::EvoState>(t).map_err(|e| e.to_string())) {
+        state.evolution = evolution;
     }
     // ANIMALS
     if let Some(Tag::Int(n)) = data.get(&key("next_colony")) {
         state.next_colony = (*n).max(0) as u32;
     }
     // MAP: older saves have none
-    if let Some(Tag::ByteArray(bytes)) = data.get(&key("visited")) {
-        match crate::core::map::decode_visited(&String::from_utf8_lossy(bytes)) {
-            Ok(visited) => state.visited = visited,
-            Err(e) => log::error!("Foundry Settlements: the visited faction sites can't be read: {e}"),
-        }
+    if let Some(visited) = section(&data, "visited", state, crate::core::map::decode_visited) {
+        state.visited = visited;
     }
-    if let Some(Tag::ByteArray(bytes)) = data.get(&key("discovered_colonies")) {
-        match crate::core::map::decode_discovered(&String::from_utf8_lossy(bytes)) {
-            Ok(discovered) => state.discovered_colonies = discovered,
-            Err(e) => log::error!("Foundry Settlements: the discovered colonies can't be read: {e}"),
-        }
+    if let Some(discovered) = section(&data, "discovered_colonies", state, crate::core::map::decode_discovered) {
+        state.discovered_colonies = discovered;
+    }
+    // MOBS G6: older saves have none
+    if let Some(fallen) = section(&data, "elder_deaths", state, |t| crate::core::mobs::dangers::decode_elders(t).map_err(|e| e.to_string())) {
+        state.elder_deaths = fallen;
     }
     // VILLAGES-V1: older saves have none
-    if let Some(Tag::ByteArray(bytes)) = data.get(&key("villages")) {
-        match crate::core::village_rules::VillageRules::decode(&String::from_utf8_lossy(bytes)) {
-            Ok(villages) => state.villages = villages,
-            Err(e) => log::error!("Foundry Settlements: the saved village game rules can't be read: {e}"),
-        }
+    if let Some(villages) = section(&data, "villages", state, crate::core::village_rules::VillageRules::decode) {
+        state.villages = villages;
     }
     // VILLAGES-V2: older saves have none
     load_strays(&data, state);
@@ -630,9 +680,33 @@ fn decode_camps(text: &str) -> Result<Vec<Camp>, String> {
     camp::decode_all(text)
 }
 
+fn decode_bytes<T>(tag: &Tag, decode: impl FnOnce(&str) -> Result<T, String>) -> Result<T, String> {
+    let Tag::ByteArray(bytes) = tag else { return Err("not a byte array".to_owned()) };
+    decode(std::str::from_utf8(bytes).map_err(|e| e.to_string())?)
+}
+
+/// A saved section decoded; one that can't be is kept in `state.preserved` for the next save.
+fn section<T>(data: &Compound, name: &str, state: &mut State, decode: impl FnOnce(&str) -> Result<T, String>) -> Option<T> {
+    let tag = data.get(&key(name))?;
+    decode_bytes(tag, decode)
+        .map_err(|e| {
+            log::error!("Foundry Settlements: the saved {name} can't be read ({e}); the saved data is kept unchanged");
+            state.preserved.insert(key(name), tag.clone());
+        })
+        .ok()
+}
+
 /// Writes the camps and cargo into the level attachment (saved with the world).
 pub fn save(host: &mut dyn ServerHost, state: &mut State) {
     let Some(save) = SAVE_KEY.get() else { return };
+    save_to(save, host, state);
+}
+
+fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) {
+    // Not loaded yet: what the world saved is unknown, so it must not be replaced.
+    if !state.loaded {
+        return;
+    }
     let json = camp::encode_all(&state.camps);
     let mut data = Compound::new();
     data.insert(key("json"), Tag::ByteArray(json.into_bytes()));
@@ -672,11 +746,16 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
     // MAP
     data.insert(key("visited"), Tag::ByteArray(crate::core::map::encode_visited(&state.visited).into_bytes()));
     data.insert(key("discovered_colonies"), Tag::ByteArray(crate::core::map::encode_discovered(&state.discovered_colonies).into_bytes()));
+    // MOBS G6
+    data.insert(key("elder_deaths"), Tag::ByteArray(crate::core::mobs::dangers::encode_elders(&state.elder_deaths).into_bytes()));
     // VILLAGES-V1
     data.insert(key("villages"), Tag::ByteArray(state.villages.encode().into_bytes()));
     // VILLAGES-V2
     save_strays(&mut data, state);
     super::contribution_refunds::save(&mut data, state);
+    for (name, tag) in state.preserved.iter() {
+        data.insert(name.clone(), tag.clone());
+    }
     if let Err(e) = save.set(host, Holder::Level, data) {
         log::warn!("Foundry Settlements: saving the camps failed: {e:?}");
     }
@@ -684,11 +763,8 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
 }
 
 fn load_strays(data: &Compound, state: &mut State) {
-    if let Some(Tag::ByteArray(bytes)) = data.get(&key("strays")) {
-        match crate::core::strays::decode(&String::from_utf8_lossy(bytes)) {
-            Ok(strays) => state.strays = strays,
-            Err(e) => log::error!("Foundry Settlements: the saved strays can't be read: {e}"),
-        }
+    if let Some(strays) = section(data, "strays", state, crate::core::strays::decode) {
+        state.strays = strays;
     }
     if let Some(Tag::Byte(told)) = data.get(&key("villages_converted")) {
         state.villages_converted = *told != 0;
@@ -776,3 +852,7 @@ mod reentrancy_tests {
 mod cargo_tests {
     include!("cargo_tests.rs");
 }
+
+#[cfg(test)]
+#[path = "state_load_tests.rs"]
+mod state_load_tests;

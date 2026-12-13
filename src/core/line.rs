@@ -9,6 +9,14 @@ use std::fmt;
 pub enum Arg {
     Str(String),
     Line(Line),
+    /// An item or block id, shown by its name in the viewer's language.
+    Item(String),
+}
+
+impl Arg {
+    pub fn item(id: impl Into<String>) -> Arg {
+        Arg::Item(id.into())
+    }
 }
 
 /// A translatable line. An empty `key` means plain text that is shown as is (`en`).
@@ -50,6 +58,7 @@ impl Line {
             match args.next() {
                 Some(Arg::Str(s)) => out.push_str(s),
                 Some(Arg::Line(l)) => out.push_str(&l.to_english()),
+                Some(Arg::Item(id)) => out.push_str(&crate::core::modules::item_name(id)),
                 None => out.push_str("%s"),
             }
             rest = &rest[at + 2..];
@@ -103,4 +112,35 @@ macro_rules! line {
     ($key:expr, $en:expr $(, $arg:expr)* $(,)?) => {
         $crate::core::line::Line::new($key, $en)$(.with($arg))*
     };
+}
+
+/// A `{:+}`-formatted number; the sign is translatable because a bare "+3" draws as "3+" right-to-left.
+pub fn signed(number: &str) -> Line {
+    if let Some(digits) = number.strip_prefix('+') {
+        line!("ui.foundry_settlements.signed_plus", "+%s", digits)
+    } else if let Some(digits) = number.strip_prefix('-') {
+        line!("ui.foundry_settlements.signed_minus", "-%s", digits)
+    } else {
+        Line::lit(number)
+    }
+}
+
+/// "x y z"; translatable because bare coordinates draw right-to-left as "z y x" with trailing minus signs.
+pub fn coords(p: [i32; 3]) -> Line {
+    line!("ui.foundry_settlements.coords", "%s %s %s", p[0], p[1], p[2])
+}
+
+/// "x, y, z"
+pub fn coords_comma(p: [i32; 3]) -> Line {
+    line!("ui.foundry_settlements.coords_comma", "%s, %s, %s", p[0], p[1], p[2])
+}
+
+/// "[x, y, z]"
+pub fn coords_list(p: [i32; 3]) -> Line {
+    line!("ui.foundry_settlements.coords_list", "[%s, %s, %s]", p[0], p[1], p[2])
+}
+
+/// "a / b"; translatable because a spaced slash between bare numbers draws as "b / a" right-to-left.
+pub fn ratio(a: impl ToString, b: impl ToString) -> Line {
+    line!("ui.foundry_settlements.ratio", "%s / %s", a.to_string(), b.to_string())
 }

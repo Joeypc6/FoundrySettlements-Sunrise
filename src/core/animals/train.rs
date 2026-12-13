@@ -78,7 +78,10 @@ pub fn apply_step(data: &mut AnimalData, def: &AnimalDef, trainable: Trainable, 
     if !can_learn(def, data, trainable) || learnt(data, trainable) {
         return false;
     }
-    data.training[trainable.index()] += 1;
+    let done = data.training[trainable.index()];
+    let needed = crate::core::mobs::pets::training_steps(steps(trainable), def, data.breed);
+    let gain = if done == 0 { steps(trainable).saturating_sub(needed) + 1 } else { 1 };
+    data.training[trainable.index()] = done.saturating_add(gain).min(steps(trainable));
     data.next_train = now.saturating_add(TRAIN_COOLDOWN);
     if !def.pen() {
         data.decay_at = now.saturating_add(decay_interval(def));

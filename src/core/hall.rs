@@ -21,6 +21,13 @@ impl Txt {
         Txt { key: String::new(), en: s.into(), args: Vec::new() }
     }
 
+    /// An item's name: the `item.` key, else the `block.` key, else the humanised id.
+    pub fn item(id: &str) -> Txt {
+        let [item, block] = super::modules::item_keys(id);
+        let block = Txt { key: block, en: super::modules::item_name(id), args: Vec::new() };
+        Txt { key: item, en: "%s".to_owned(), args: vec![block] }
+    }
+
     /// The text with `translate` giving each key's template (English when it gives `None`).
     pub fn render(&self, translate: &dyn Fn(&str) -> Option<String>) -> String {
         let template = if self.key.is_empty() { None } else { translate(&self.key) };
@@ -62,6 +69,7 @@ impl From<&Line> for Txt {
                 .map(|a| match a {
                     Arg::Str(s) => Txt::lit(s.clone()),
                     Arg::Line(l) => Txt::from(l),
+                    Arg::Item(id) => Txt::item(id),
                 })
                 .collect(),
         }

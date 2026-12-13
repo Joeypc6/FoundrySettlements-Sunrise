@@ -550,8 +550,8 @@ fn feet(host: &dyn ServerHost, source: &CommandSource) -> Result<Pos, Box<Text>>
     Ok([at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32])
 }
 
-fn xyz(p: Pos) -> String {
-    format!("{} {} {}", p[0], p[1], p[2])
+fn xyz(p: Pos) -> Text {
+    lang::text(&crate::core::line::coords(p))
 }
 
 fn say(host: &mut dyn ServerHost, line: Text) {
@@ -599,7 +599,7 @@ pub(crate) fn report(camp: &Camp) -> Vec<Text> {
         lines.push(trx!(
             "message.foundry_settlements.repair_building",
             "Building at %s: %s blocks. Needs: %s. Cause: %s.",
-            lang::lit(xyz(building)),
+            xyz(building),
             lang::lit(here.len().to_string()),
             lang::lit(if needs.is_empty() { "-".to_owned() } else { needs.join(", ") }),
             why
@@ -613,8 +613,8 @@ pub(crate) fn report(camp: &Camp) -> Vec<Text> {
             lines.push(tr!("message.foundry_settlements.repair_paused", "Not repaired: its order was cancelled."));
         }
         lines.extend(here.iter().take(LISTED).map(|g| match g.turned {
-            true => tr!("message.foundry_settlements.repair_turned", "- %s %s (turned)", xyz(g.pos), crate::core::short(&g.block)),
-            false => tr!("message.foundry_settlements.repair_ghost", "- %s %s", xyz(g.pos), crate::core::short(&g.block)),
+            true => trx!("message.foundry_settlements.repair_turned", "- %s %s (turned)", xyz(g.pos), lang::lit(crate::core::short(&g.block))),
+            false => trx!("message.foundry_settlements.repair_ghost", "- %s %s", xyz(g.pos), lang::lit(crate::core::short(&g.block))),
         }));
         if here.len() > LISTED {
             lines.push(tr!("message.foundry_settlements.repair_more", "- and %s more", here.len() - LISTED));
@@ -644,7 +644,7 @@ pub fn clear_command(host: &mut dyn ServerHost, source: &CommandSource, building
         let i = colony_at(&s.camps, at).ok_or_else(no_colony)?;
         let camp = &mut s.camps[i];
         let building = match building_at {
-            Some(at) => Some(camp.building_at(at).ok_or_else(|| Box::new(tr!("message.foundry_settlements.repair_no_building", "No building at %s.", xyz(at))))?),
+            Some(at) => Some(camp.building_at(at).ok_or_else(|| Box::new(trx!("message.foundry_settlements.repair_no_building", "No building at %s.", xyz(at))))?),
             None => None,
         };
         s.dirty = true;

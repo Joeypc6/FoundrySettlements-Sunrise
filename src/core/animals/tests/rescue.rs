@@ -194,6 +194,7 @@ fn stage_and_act_lift_carry_follow_lay_down_sets_free_and_awards_handling_xp() {
             ..Default::default()
         },
         marks: Default::default(),
+        ..Default::default()
     });
 
     let mut w = RescueWorld::default();
