@@ -242,7 +242,7 @@ enum Hook {
     VaultState,
 }
 
-const ALL_HOOKS: [Hook; 101] = [
+const ALL_HOOKS: [Hook; 102] = [
     Hook::DraftRightClick,
     Hook::DraftUseItemOn,
     Hook::DraftEntityInteract,
@@ -662,7 +662,7 @@ enum Op {
     ChunkUnload,
 }
 
-const ALL_OPS: [Op; 54] = [
+const ALL_OPS: [Op; 55] = [
     Op::GameSmelt,
     Op::WorldSave,
     Op::HurtNonLethal,
