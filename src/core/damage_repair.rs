@@ -19,9 +19,10 @@ pub struct Ordered {
     pub held: u32,
 }
 
-/// Which repairs go first (REPAIR.md 5.2); all above new work.
+/// Taken terrain sorts behind new work.
 const TERRAIN_PRIORITY: i32 = -1;
 
+/// Which building repairs go first (REPAIR.md 5.2); all above new work, unlike terrain (-1).
 pub fn priority(building_id: Option<&str>) -> i32 {
     let Some(id) = building_id else { return 3 };
     match (id, building::work_of(id)) {
