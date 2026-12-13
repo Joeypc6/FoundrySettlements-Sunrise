@@ -2,6 +2,8 @@
 //! `FakeHost`'s real transaction.
 
 use super::*;
+use crate::core::mobs::piglins::{self, SADDLED_STRIDER};
+use crate::core::mobs::witch;
 use crate::core::mobs::seller::{PriceRule, plain_count};
 use crate::core::traders::{EMERALD, Offer};
 use crate::engine::screens::closed_core;
@@ -54,6 +56,11 @@ struct TestTill {
     slot_writes: Cell<usize>,
     data_writes: Cell<usize>,
     told: Mutex<Vec<(u128, Line)>>,
+    refuses: Cell<bool>,
+    hidden: Cell<&'static [&'static str]>,
+    fail_strider: Cell<bool>,
+    striders: Cell<usize>,
+    discarded: Cell<usize>,
 }
 
 impl TestTill {
@@ -131,6 +138,26 @@ impl Till for TestTill {
     fn tell(&self, _host: &mut dyn ServerHost, player: u128, line: &Line) {
         self.told.lock().unwrap().push((player, line.clone()));
     }
+
+    fn may_trade(&self, _host: &mut dyn ServerHost, _player: u128, _mob: EntityRef, _kind: &str) -> bool {
+        !self.refuses.get()
+    }
+
+    fn hidden(&self, _player: u128, _kind: &str) -> &'static [&'static str] {
+        self.hidden.get()
+    }
+
+    fn spawn_strider(&self, _host: &mut dyn ServerHost, mob: EntityRef) -> Option<EntityRef> {
+        if self.fail_strider.get() {
+            return None;
+        }
+        self.striders.set(self.striders.get() + 1);
+        Some(mob)
+    }
+
+    fn discard(&self, _host: &mut dyn ServerHost, _entity: EntityRef) {
+        self.discarded.set(self.discarded.get() + 1);
+    }
 }
 
 /// Players `base` and `base + 1`, mobs `base + 100` and `base + 101`, each mob with 8 iron for sale.
@@ -157,6 +184,11 @@ fn rig(base: u128) -> Rig {
         slot_writes: Cell::new(0),
         data_writes: Cell::new(0),
         told: Mutex::new(Vec::new()),
+        refuses: Cell::new(false),
+        hidden: Cell::new(&[]),
+        fail_strider: Cell::new(false),
+        striders: Cell::new(0),
+        discarded: Cell::new(0),
     };
     for who in [player, player + 1, mob, mob + 1] {
         host.join(who, who as u32);
@@ -436,6 +468,115 @@ fn a_changed_rev_queues_a_redraw_at_the_tick() {
     assert_eq!(state.redraw.len(), 1);
 }
 
+const GOLD: &str = "minecraft:gold_ingot";
+const DEBRIS: &str = "minecraft:ancient_debris";
+
+fn piglin_rig(base: u128) -> Rig {
+    let r = rig(base);
+    let data = SellerData {
+        kind: "minecraft:piglin".into(),
+        currency: GOLD.into(),
+        stock: vec![Offer { item: DEBRIS.into(), lot: 1, left: 1 }, Offer { item: SADDLED_STRIDER.into(), lot: 1, left: 1 }],
+        purse: 20,
+        ..Default::default()
+    };
+    r.till.put(r.mob, &data);
+    r.till.inventory(r.player, &[(GOLD, 64)]);
+    r
+}
+
+impl Rig {
+    fn add(&mut self, item: &str) {
+        let (p, m) = (self.player, self.mob);
+        assert_eq!(self.press(p, m, Deal::AdjustItem { item: item.into(), delta: 1 }), None);
+    }
+}
+
+#[test]
+fn a_piglin_that_stops_liking_the_player_closes_the_window_and_sells_nothing() {
+    let mut r = piglin_rig(38_600);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(SADDLED_STRIDER);
+    r.till.refuses.set(true);
+    assert_eq!(r.press(p, m, Deal::Accept).map(|l| l.key), Some("message.foundry_settlements.seller_refuses".into()));
+    assert_eq!((r.cart(p), r.till.count(p, GOLD), r.till.striders.get()), (None, 64, 0));
+    assert!(view(&r.till, &mut r.host, p, m, false, 0).is_none());
+}
+
+#[test]
+fn a_bought_strider_is_spawned_once_and_never_delivered() {
+    let mut r = piglin_rig(38_100);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(SADDLED_STRIDER);
+    assert_eq!(r.press(p, m, Deal::Accept), None);
+    assert_eq!((r.till.striders.get(), r.till.discarded.get()), (1, 0));
+    assert_eq!((r.till.count(p, GOLD), r.till.count(p, SADDLED_STRIDER), r.till.data(m).purse), (54, 0, 30));
+    assert_eq!(r.till.data(m).stock_count(SADDLED_STRIDER), 0);
+}
+
+#[test]
+fn a_strider_that_cannot_spawn_charges_nothing() {
+    let mut r = piglin_rig(38_200);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(SADDLED_STRIDER);
+    r.till.fail_strider.set(true);
+    assert!(r.press(p, m, Deal::Accept).is_some());
+    assert_eq!((r.till.count(p, GOLD), r.till.slot_writes.get(), r.till.data(m).rev), (64, 0, 0));
+}
+
+#[test]
+fn a_rolled_back_trade_discards_its_strider() {
+    let mut r = piglin_rig(38_300);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(SADDLED_STRIDER);
+    r.till.fail_data_write.set(true);
+    assert!(r.press(p, m, Deal::Accept).is_some());
+    assert_eq!((r.till.striders.get(), r.till.discarded.get()), (1, 1));
+    assert_eq!((r.till.count(p, GOLD), r.till.data(m).rev), (64, 0));
+}
+
+#[test]
+fn a_hidden_good_cannot_be_picked_and_stays_in_stock() {
+    let mut r = piglin_rig(38_400);
+    let (p, m) = (r.player, r.mob);
+    r.till.hidden.set(&[DEBRIS]);
+    r.show(p, m, false);
+    r.add(DEBRIS);
+    assert_eq!(r.cart(p), Some(BTreeMap::new()));
+    r.add(SADDLED_STRIDER);
+    assert_eq!(r.press(p, m, Deal::Accept), None);
+    assert_eq!(r.till.data(m).stock_count(DEBRIS), 1);
+}
+
+#[test]
+fn a_redraw_drops_a_carted_good_that_became_hidden() {
+    let mut r = piglin_rig(38_700);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(DEBRIS);
+    r.add(SADDLED_STRIDER);
+    r.till.hidden.set(&[DEBRIS]);
+    r.show(p, m, true);
+    assert_eq!(r.cart(p), Some(BTreeMap::from([(SADDLED_STRIDER.to_owned(), 1)])));
+    assert_eq!(r.press(p, m, Deal::Accept), None);
+    assert_eq!((r.till.striders.get(), r.till.data(m).stock_count(DEBRIS)), (1, 1));
+}
+
+#[test]
+fn a_good_hidden_after_it_was_picked_is_not_sold() {
+    let mut r = piglin_rig(38_500);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(DEBRIS);
+    r.till.hidden.set(&[DEBRIS]);
+    assert_eq!(r.press(p, m, Deal::Accept), changed());
+    assert_eq!((r.till.count(p, GOLD), r.till.slot_writes.get(), r.till.data(m).stock_count(DEBRIS)), (64, 0, 1));
+}
+
 /// The reads of `Game`'s click gate and data map, which `FakeHost` does not model.
 #[derive(Default)]
 struct GateHost {
@@ -556,6 +697,47 @@ fn a_seller_closed_until_later_refuses_until_that_tick() {
     assert!(revalidate(&r.till, &mut host, r.player, r.mob).is_ok());
 }
 
+fn shipped(kind: &str) -> SellerDef {
+    let file: ::serde_json::Value = ::serde_json::from_str(include_str!("../../../data/foundry_settlements/data_maps/entity_type/sellers.json")).unwrap();
+    ::serde_json::from_value(file["values"][kind].clone()).unwrap()
+}
+
+#[test]
+fn a_witch_passes_the_piglin_gate_but_still_refuses_while_provoked() {
+    let r = rig(39_700);
+    let data = SellerData { closed_until: 100, ..r.till.data(r.mob) };
+    assert_eq!(data.kind, witch::KIND);
+    r.till.put(r.mob, &data);
+    let mut host = GateHost::default();
+    host.fake.join(r.mob, r.till.entities[&r.mob]);
+    let entity = host.fake.entity(r.till.entities[&r.mob]).unwrap();
+    assert!(Game.may_trade(&mut host, r.player, entity, witch::KIND));
+    assert!(Game.hidden(r.player, witch::KIND).is_empty());
+    host.time = 99;
+    assert_eq!(revalidate(&r.till, &mut host, r.player, r.mob).err().map(|l| l.key), Some("message.foundry_settlements.seller_refuses".into()));
+    host.time = 100;
+    assert!(revalidate(&r.till, &mut host, r.player, r.mob).is_ok());
+}
+
+#[test]
+fn witch_and_piglin_restocks_each_roll_their_own_stock() {
+    let mut r = rig(39_500);
+    let (a, b) = (r.mob, r.mob + 1);
+    let (hag, pig) = (shipped(witch::KIND), shipped(piglins::PIGLIN));
+    let (witch_stock, witch_purse) = witch::roll(&hag.stock, hag.purse, a, 0);
+    let piglin_stock = piglins::offers(b, piglins::restock_day(0), &pig.stock);
+    let items = |stock: &[Offer]| stock.iter().map(|o| o.item.clone()).collect::<Vec<_>>();
+    assert_eq!((items(&witch_stock), items(&piglin_stock)), (items(&hag.stock), items(&pig.stock)));
+
+    let mut state = State::default();
+    let entity = r.host.entity(r.till.entities[&a]).unwrap();
+    assert!(restock(&r.till, &mut r.host, &mut state, entity, a, witch_stock.clone(), witch_purse, witch::stamp(0)));
+    assert_eq!(r.till.data(b).rev, 0, "the other seller is untouched");
+    let entity = r.host.entity(r.till.entities[&b]).unwrap();
+    assert!(restock(&r.till, &mut r.host, &mut state, entity, b, piglin_stock.clone(), 30, piglins::restock_day(0)));
+    assert_eq!((r.till.data(a).stock, r.till.data(b).stock), (witch_stock, piglin_stock));
+}
+
 fn tag(value: &::serde_json::Value) -> Tag {
     use ::serde_json::Value;
     match value {
@@ -583,9 +765,10 @@ fn a_data_map_row_is_the_seller_def_and_a_missing_or_invalid_one_is_no_seller() 
     let def = Game.def(&mut host, "minecraft:witch").unwrap();
     let offer = |item: &str| Offer { item: item.into(), lot: 8, left: 4 };
     assert_eq!(def.currency, EMERALD);
-    assert!(def.buys.is_empty());
+    assert_eq!(def.buys.len(), 4);
     assert_eq!(def.price, PriceRule::default());
-    assert_eq!(def.stock, [offer("minecraft:redstone"), offer("minecraft:glowstone_dust")]);
+    assert_eq!(def.stock[..2], [offer("minecraft:redstone"), offer("minecraft:glowstone_dust")]);
+    assert_eq!(def.stock.len(), 5);
     assert_eq!(def.purse, [60, 150]);
     for kind in ["minecraft:piglin", "minecraft:cow", "minecraft:pig"] {
         assert!(Game.def(&mut host, kind).is_none(), "{kind}");

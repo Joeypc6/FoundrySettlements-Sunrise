@@ -142,6 +142,121 @@ fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl F
     })
 }
 
+/// The block the player looks at within reach and the face it is seen from, as a cell offset.
+fn aimed_block(host: &dyn ServerHost, source: &CommandSource) -> Option<([i32; 3], [i32; 3])> {
+    let player = player_of(source).ok()?;
+    let entity = player.entity();
+    let eye = entity.eye_position(host)?;
+    let [yaw, pitch] = entity.rotation(host)?;
+    let (yaw, pitch) = ((yaw as f64).to_radians(), (pitch as f64).to_radians());
+    let dir = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+    let reach = host.living(entity)?.attribute_value(host, "minecraft:block_interaction_range").filter(|r| r.is_finite() && *r > 0.0).unwrap_or(4.5);
+    let end = std::array::from_fn(|i| eye[i] + dir[i] * reach);
+    match player.level(host)?.clip(host, eye, end, ClipBlock::Outline, ClipFluid::None, CollisionContext::Entity(entity)).ok()? {
+        ClipOutcome::Hit(hit) if !hit.miss => {
+            let normal = match hit.face {
+                BlockFace::Down => [0, -1, 0],
+                BlockFace::Up => [0, 1, 0],
+                BlockFace::North => [0, 0, -1],
+                BlockFace::South => [0, 0, 1],
+                BlockFace::West => [-1, 0, 0],
+                BlockFace::East => [1, 0, 0],
+                _ => [0, 0, 0],
+            };
+            Some((hit.block, normal))
+        }
+        _ => None,
+    }
+}
+
+/// The cells a block-order command names: a corner pair, one cell, or the block looked at.
+fn order_cells(host: &dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation, place: bool) -> Result<Vec<[i32; 3]>, Box<Text>> {
+    let from = pos(cmd, "from");
+    match (from, pos(cmd, "to")) {
+        (Some(a), Some(b)) => crate::core::work::order_area(a, b).map_err(|volume| {
+            Box::new(tr!("message.foundry_settlements.order_area_big", "That area holds %s blocks; the limit is %s.", volume, crate::core::work::MAX_BLOCK_ORDERS as i64))
+        }),
+        (Some(a), None) => Ok(vec![a]),
+        _ => match aimed_block(host, source) {
+            Some((at, normal)) if place => Ok(vec![[at[0] + normal[0], at[1] + normal[1], at[2] + normal[2]]]),
+            Some((at, _)) => Ok(vec![at]),
+            None => Err(Box::new(tr!("message.foundry_settlements.order_look", "Look at a block within reach, or give a position."))),
+        },
+    }
+}
+
+/// Orders the live blocks at `cells` broken (`place` None) or `place`d into the empty cells.
+fn block_order(host: &mut dyn ServerHost, source: &CommandSource, cells: Vec<[i32; 3]>, place: Option<String>) -> Answer {
+    use crate::core::{BlockView, World as _};
+    use crate::core::jobs::BlockOrderKind;
+    let player = player_of(source)?;
+    let me = player.uuid();
+    if player.level(&*host) != host.level(DIMENSION) {
+        return fail(tr!("message.foundry_settlements.order_overworld", "Block orders work in the overworld only."));
+    }
+    let many = cells.len() > 1;
+    with_view(host, source, |camp, w| {
+        let (mut added, mut skipped) = (0, 0);
+        let mut last = Vec::new();
+        for at in cells {
+            let kind = match (&place, w.block(at)) {
+                (_, BlockView::Unloaded) => Err(tr!("message.foundry_settlements.order_unloaded", "That block is not loaded.")),
+                (None, BlockView::Air) => Err(tr!("message.foundry_settlements.order_nothing", "There is nothing to break there.")),
+                (None, BlockView::Block { id, .. }) => {
+                    Ok(BlockOrderKind::Break { expect: id })
+                }
+                (Some(_), BlockView::Block { .. }) => Err(tr!("message.foundry_settlements.order_occupied", "That cell is not empty.")),
+                (Some(item), BlockView::Air) => Ok(BlockOrderKind::Place { item: item.clone(), block: String::new() }),
+            };
+            let kind = match kind {
+                Ok(kind) => kind,
+                Err(line) => {
+                    skipped += 1;
+                    last = vec![line];
+                    continue;
+                }
+            };
+            let (what, item) = match &kind {
+                BlockOrderKind::Break { expect, .. } => ("break", short(expect).to_owned()),
+                BlockOrderKind::Place { item, .. } => ("place", short(item).to_owned()),
+            };
+            match camp.add_block_order(&*w, me, at, kind) {
+                Ok(id) => {
+                    added += 1;
+                    last = vec![tr!("message.foundry_settlements.order_added", "Block order #%s: %s %s at %s %s %s.", id, what, item, at[0], at[1], at[2])];
+                }
+                Err(e) => {
+                    skipped += 1;
+                    last = vec![text(&e.line())];
+                }
+            }
+        }
+        if many {
+            vec![tr!("message.foundry_settlements.order_area_done", "Block orders: %s added, %s skipped.", added, skipped)]
+        } else {
+            last
+        }
+    })
+}
+
+/// `/foundry order place`: the item must be a block item; the cells come from the command.
+fn place_order(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation) -> Answer {
+    let item = word(cmd, "item").unwrap_or_default().to_owned();
+    if !Identifier::parse(&item).ok().is_some_and(|id| host.item_key(&id).is_some()) {
+        return fail(tr!("message.foundry_settlements.order_unknown_item", "%s is not an item.", item));
+    }
+    if !is_block_item(host, &item) {
+        return fail(tr!("message.foundry_settlements.order_not_block", "%s is not a block and cannot be placed.", item));
+    }
+    let cells = order_cells(host, source, cmd, true)?;
+    block_order(host, source, cells, Some(item))
+}
+
+/// Whether `item` has a block of its own to set down.
+fn is_block_item(host: &dyn ServerHost, item: &str) -> bool {
+    host.block_states().metadata().is_some_and(|meta| meta.key(item).is_some())
+}
+
 fn overworld_time(host: &mut dyn ServerHost) -> u64 {
     host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64
 }
@@ -1531,6 +1646,36 @@ pub fn all() -> Vec<CommandRegistration> {
                 say(host, l);
             }
             Ok(1)
+        }),
+        Command::new("foundry order break").executes(|host, source, cmd| {
+            let cells = order_cells(host, source, cmd, false)?;
+            block_order(host, source, cells, None)
+        }),
+        Command::new("foundry order break <from:block_pos>").executes(|host, source, cmd| {
+            let cells = order_cells(host, source, cmd, false)?;
+            block_order(host, source, cells, None)
+        }),
+        Command::new("foundry order break <from:block_pos> <to:block_pos>").executes(|host, source, cmd| {
+            let cells = order_cells(host, source, cmd, false)?;
+            block_order(host, source, cells, None)
+        }),
+        Command::new("foundry order place <item:word>").executes(|host, source, cmd| place_order(host, source, cmd)),
+        Command::new("foundry order place <item:word> <from:block_pos>").executes(|host, source, cmd| place_order(host, source, cmd)),
+        Command::new("foundry order place <item:word> <from:block_pos> <to:block_pos>").executes(|host, source, cmd| place_order(host, source, cmd)),
+        Command::new("foundry order cancel <id:integer(1,1000000)>").executes(|host, source, cmd| {
+            let id = int(cmd, "id").unwrap_or(0) as u32;
+            let me = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                let Some(order) = camp.block_orders.iter().find(|o| o.id == id) else {
+                    return fail(tr!("message.foundry_settlements.no_block_order", "No block order #%s.", id));
+                };
+                if order.issuer != me && !camp.can(me, Action::ManageHuts) {
+                    return fail(tr!("message.foundry_settlements.order_not_yours", "Only the one who gave order #%s or a rank that manages huts may cancel it.", id));
+                }
+                camp.cancel_block_order(id);
+                say(host, tr!("message.foundry_settlements.block_order_cancelled", "Block order #%s cancelled.", id));
+                Ok(1)
+            })
         }),
         Command::new("foundry build <blueprint:word> <origin:block_pos> <rotation:integer(0,3)> [staging:block_pos]").executes(
             |host, source, cmd| {

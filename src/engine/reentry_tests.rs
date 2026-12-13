@@ -560,6 +560,7 @@ impl Hook {
             Hook::MobChangeTarget | Hook::MobDamagePost | Hook::MobInteract => {
                 let _ = super::animals::table::get(9999);
                 super::mobs::piglins::probe(9999);
+                super::mobs::witch::probe(9999);
                 state::defer(Deferred::Mob(crate::core::mobs::Note::BlockStolen { pos: POS, block: "minecraft:dirt".into() }));
             }
             Hook::MobJoined

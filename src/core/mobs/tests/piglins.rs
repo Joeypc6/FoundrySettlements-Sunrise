@@ -7,6 +7,8 @@ use crate::core::camp::{self, Camp};
 use crate::core::diplomacy::Roster;
 use crate::core::factions::{DAY, FactionBook, FactionKind, FactionType, Status};
 use crate::core::mobs::piglins::{self, PiglinStance, Prey};
+use crate::core::mobs::seller::SellerData;
+use crate::core::traders::Offer;
 use crate::core::permissions::Rank;
 
 const PIGLINS: u8 = 9;
@@ -230,3 +232,60 @@ fn colony_animals_follow_the_faction_stance() {
         assert_eq!(clears_target(&relations, Owner::Player(1), piglin, false), unprovoked_drops, "{g}");
     }
 }
+
+fn stock() -> Vec<Offer> {
+    let def: crate::core::mobs::seller::SellerDef = serde_json::from_value(
+        serde_json::from_str::<serde_json::Value>(include_str!("../../../../data/foundry_settlements/data_maps/entity_type/sellers.json")).unwrap()["values"]["minecraft:piglin"].clone(),
+    )
+    .unwrap();
+    def.stock
+}
+
+#[test]
+fn stock_is_rolled_from_the_uuid_and_the_period() {
+    let base = stock();
+    let ids: Vec<_> = base.iter().map(|o| o.item.as_str()).collect();
+    assert_eq!(ids, ["minecraft:quartz", "minecraft:blackstone", "minecraft:nether_wart", "minecraft:magma_cream", piglins::ALLY_ONLY, piglins::SADDLED_STRIDER]);
+    let first = piglins::offers(5, 1, &base);
+    assert_eq!(first, piglins::offers(5, 1, &base));
+    assert!(first.iter().zip(&base).all(|(o, b)| o.item == b.item && o.lot == b.lot && (1..=b.left).contains(&o.left)));
+    assert!((1..40).any(|p| piglins::offers(5, p * 3 + 1, &base) != first));
+    assert!((6..40).any(|uuid| piglins::offers(uuid, 1, &base) != first));
+    assert_eq!([0, 1, 2, 3, 5, 6].map(piglins::restock_day), [1, 1, 1, 4, 4, 7]);
+}
+
+#[test]
+fn goods_are_priced_in_gold() {
+    let data = SellerData { currency: "minecraft:gold_ingot".into(), stock: stock(), purse: 30, ..Default::default() };
+    assert!(data.usable());
+    let charge = |item: &str, n: u32| data.charge(item, n).unwrap();
+    assert_eq!((charge("minecraft:quartz", 8), charge("minecraft:blackstone", 16), charge("minecraft:nether_wart", 4)), (5, 3, 2));
+    assert_eq!((charge("minecraft:magma_cream", 2), charge(piglins::ALLY_ONLY, 1), charge(piglins::SADDLED_STRIDER, 1)), (2, 21, 10));
+    assert!(data.buys.is_empty());
+}
+
+#[test]
+fn nether_prices_stay_out_of_the_caravan() {
+    for item in ["minecraft:quartz", "minecraft:blackstone", "minecraft:nether_wart", "minecraft:magma_cream", piglins::ALLY_ONLY, piglins::SADDLED_STRIDER] {
+        assert!(crate::core::traders::value(item).is_none() && piglins::worth(item).is_some(), "{item}");
+    }
+}
+
+#[test]
+fn only_a_grown_friendly_piglin_that_is_not_after_the_player_deals() {
+    use PiglinStance::{Friendly, Hostile, Vanilla};
+    assert!(piglins::deals(Some(Friendly), false, false));
+    for stance in [None, Some(Vanilla), Some(Hostile)] {
+        assert!(!piglins::deals(stance, false, false), "{stance:?}");
+    }
+    assert!(!piglins::deals(Some(Friendly), true, false));
+    assert!(!piglins::deals(Some(Friendly), false, true));
+}
+
+#[test]
+fn only_allies_of_the_counting_colony_are_allies() {
+    assert!(!piglins::player_ally(&[colony(PLAYER, 20.0)], PLAYER));
+    assert!(piglins::player_ally(&[colony(PLAYER, 100.0)], PLAYER));
+    assert!(!piglins::player_ally(&[], PLAYER));
+}
+

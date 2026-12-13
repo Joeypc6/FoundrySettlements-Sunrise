@@ -272,7 +272,8 @@ pub fn value(item: &str) -> Option<u32> {
         | "foundry_settlements:strawberry_seeds"
         | "foundry_settlements:soybean_seeds"
         | "foundry_settlements:healing_herb_seeds" => 2,
-        "minecraft:apple" | "minecraft:oak_log" | "foundry_settlements:strawberry" => 3,
+        "minecraft:apple" | "minecraft:oak_log" | "foundry_settlements:strawberry" | "minecraft:sugar" | "minecraft:brown_mushroom" | "minecraft:red_mushroom" => 3,
+        "minecraft:spider_eye" | "foundry_settlements:healing_herb" => 4,
         "minecraft:string" | "minecraft:white_wool" | "minecraft:bread" | "foundry_settlements:rice_bowl" => 5,
         "minecraft:coal" | "minecraft:redstone" | "minecraft:gunpowder" | "minecraft:glowstone_dust" | "minecraft:lapis_lazuli" | "foundry_settlements:roasted_corn" => 6,
         "minecraft:cooked_beef" | "minecraft:cooked_porkchop" | "minecraft:cooked_mutton" | "minecraft:leather" | "minecraft:copper_ingot" | "minecraft:slime_ball" | "foundry_settlements:soybean_stew" => 8,
