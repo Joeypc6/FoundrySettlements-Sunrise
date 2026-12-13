@@ -4104,7 +4104,7 @@
   "guide.foundry_settlements.hostile.4": "ومن تطلقه يعود بريًا.",
   "guide.foundry_settlements.creepers": "الكريبر",
   "guide.foundry_settlements.creepers.0": "الكريبر من الماشية: البري منه يتركك وشأنك حتى تضربه.",
-  "guide.foundry_settlements.creepers.1": "الكريبر الذي يموت، ولو كان مروّضًا، ينفجر بنار ويترك جثة، ما لم تكن المستعمرة قد ذبحته؛ ولا يدمّر الانفجار الكتل افتراضيًا.",
+  "guide.foundry_settlements.creepers.1": "الكريبر الذي يموت، ولو كان مروّضًا، يترك جثة. وينفجر بنار أيضًا ما لم تكن المستعمرة قد ذبحته؛ ولا يدمّر الانفجار الكتل افتراضيًا.",
   "guide.foundry_settlements.creepers.2": "روّضه بالقمح أو بالات التبن. الكريبر المروّض لا يهاجم أحدًا، ولا يشعله إلا مالكه.",
   "guide.foundry_settlements.creepers.3": "كل 20 دقيقة تقريبًا يمتلئ بالزيت المتطاير والبارود: خذهما بيد فارغة أو دع مربيًا يجمعهما.",
   "guide.foundry_settlements.creepers.4": "قواعد الإعداد التي تبدأ بـ creeper_ تتحكم في الانفجارات.",

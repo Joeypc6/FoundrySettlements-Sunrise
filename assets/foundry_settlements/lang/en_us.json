@@ -4104,7 +4104,7 @@
   "guide.foundry_settlements.hostile.4": "A released one is wild again.",
   "guide.foundry_settlements.creepers": "Creepers",
   "guide.foundry_settlements.creepers.0": "Creepers are livestock: a wild one leaves you alone until you hit it.",
-  "guide.foundry_settlements.creepers.1": "A creeper that dies, even a tamed one, bursts into fire and leaves a body, unless the colony slaughtered it; the blast spares blocks by default.",
+  "guide.foundry_settlements.creepers.1": "A dying creeper, even a tamed one, leaves a body. It also bursts into fire, unless the colony slaughtered it; the blast spares blocks by default.",
   "guide.foundry_settlements.creepers.2": "Tame one with wheat or hay bales. A tamed creeper attacks nobody, and only its owner can light it.",
   "guide.foundry_settlements.creepers.3": "About every 20 minutes it fills with Volatile Oil and gunpowder: use an empty hand, or let a handler gather it.",
   "guide.foundry_settlements.creepers.4": "Config rules starting with creeper_ control the blasts.",

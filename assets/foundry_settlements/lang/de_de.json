@@ -4104,7 +4104,7 @@
   "guide.foundry_settlements.hostile.4": "Ein freigelassenes Tier ist wieder wild.",
   "guide.foundry_settlements.creepers": "Creeper",
   "guide.foundry_settlements.creepers.0": "Creeper sind Nutzvieh: Ein wilder lässt dich in Ruhe, bis du ihn schlägst.",
-  "guide.foundry_settlements.creepers.1": "Ein sterbender Creeper, auch ein gezähmter, geht in Flammen auf und hinterlässt einen Körper, außer die Kolonie hat ihn geschlachtet; Blöcke bleiben standardmäßig heil.",
+  "guide.foundry_settlements.creepers.1": "Ein sterbender Creeper, auch ein gezähmter, hinterlässt einen Körper. Er geht außerdem in Flammen auf, außer die Kolonie hat ihn geschlachtet; Blöcke bleiben standardmäßig heil.",
   "guide.foundry_settlements.creepers.2": "Zähme ihn mit Weizen oder Heuballen. Ein gezähmter Creeper greift niemanden an, und nur sein Besitzer kann ihn zünden.",
   "guide.foundry_settlements.creepers.3": "Etwa alle 20 Minuten hat er Flüchtiges Öl und Schießpulver: mit leerer Hand nehmen oder einen Tierpfleger sammeln lassen.",
   "guide.foundry_settlements.creepers.4": "Konfigurationsregeln, die mit creeper_ beginnen, steuern die Explosionen.",

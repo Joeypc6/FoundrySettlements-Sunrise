@@ -4104,7 +4104,7 @@
   "guide.foundry_settlements.hostile.4": "Serbest bıraktığın yine vahşidir.",
   "guide.foundry_settlements.creepers": "Creeper'lar",
   "guide.foundry_settlements.creepers.0": "Creeper'lar çiftlik hayvanıdır: vahşi olanı sen vurana kadar seni rahat bırakır.",
-  "guide.foundry_settlements.creepers.1": "Ölen bir creeper, evcil bile olsa, koloni onu kesmediyse alev alarak patlar ve bir ceset bırakır; patlama varsayılan olarak blok kırmaz.",
+  "guide.foundry_settlements.creepers.1": "Ölen bir creeper, evcil bile olsa, bir ceset bırakır. Koloni onu kesmediyse alev alarak da patlar; patlama varsayılan olarak blok kırmaz.",
   "guide.foundry_settlements.creepers.2": "Buğday ya da saman balyasıyla evcilleştir. Evcil creeper kimseye saldırmaz ve onu yalnızca sahibi ateşleyebilir.",
   "guide.foundry_settlements.creepers.3": "Yaklaşık 20 dakikada bir uçucu yağ ve barutla dolar: boş elle al ya da bir bakıcıya toplat.",
   "guide.foundry_settlements.creepers.4": "creeper_ ile başlayan ayar kuralları patlamaları yönetir.",
