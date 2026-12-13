@@ -320,7 +320,8 @@ mod tests {
         reset();
         let mut host = mod_api::testing::FakeHost::new();
         let level = host.level.level();
-        let mut paused = State { camps_unreadable: true, ..State::default() };
+        let mut paused = State::default();
+        paused.camps_unreadable = true;
         queue(30, "minecraft:overworld", rules::VILLAGER, [0.0; 3], false);
         for _ in 0..3 {
             assert!(sync(&host, &mut paused).is_empty());

@@ -120,9 +120,15 @@ fn unreadable_camps_pause_the_mod_before_anything_else_is_loaded() {
     };
     let original = compound(&[
         ("json", bytes(b"{")),
-        ("contribution_refunds", entry(Tag::Compound(compound(&[("count", Tag::Int(1))])))),
+        (
+            "contribution_refunds",
+            entry(Tag::Compound(compound(&[("count", Tag::Int(1))]))),
+        ),
         ("cargo", entry(Tag::List(Vec::new()))),
-        ("strays", bytes(crate::core::strays::encode(&[stray]).as_bytes())),
+        (
+            "strays",
+            bytes(crate::core::strays::encode(&[stray]).as_bytes()),
+        ),
         ("next_colony", Tag::Int(4)),
         ("visited", bytes(&[0xff])),
     ]);
@@ -130,14 +136,19 @@ fn unreadable_camps_pause_the_mod_before_anything_else_is_loaded() {
     let mut state = State::default();
     world.load(&mut state);
     assert!(!state.loaded && state.camps_unreadable);
-    assert!(state.contribution_refunds.is_empty() && state.cargo.is_empty() && state.strays.is_empty());
+    assert!(
+        state.contribution_refunds.is_empty() && state.cargo.is_empty() && state.strays.is_empty()
+    );
     assert!(state.preserved.is_empty() && state.next_colony == 0);
     world.save(&mut state);
     assert_eq!(world.saved(), Some(original));
 
     // A later call does no work, even if the attachment would now decode.
     let readable = compound(&[("json", bytes(camp::encode_all(&camps()).as_bytes()))]);
-    world.save.set(&mut world.host, Holder::Level, readable).expect("replace the save");
+    world
+        .save
+        .set(&mut world.host, Holder::Level, readable)
+        .expect("replace the save");
     world.load(&mut state);
     assert!(!state.loaded && state.camps.is_empty());
 }
