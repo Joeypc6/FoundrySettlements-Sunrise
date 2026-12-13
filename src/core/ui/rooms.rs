@@ -195,7 +195,7 @@ fn detail(camp: &Camp, r: &Room, t: &mut Ext) -> RoomDetail {
         doors: r.doors.len().div_ceil(2).min(usize::from(u16::MAX)) as u16,
         imp_name: Txt::from(ri::impressiveness_line(s.impressiveness)),
         imp: tenths(s.impressiveness),
-        mood: Txt::from(line!("room.foundry_settlements.imp_mood", "%s: %s", ri::role_line(r.role), format!("{mood:+}"))),
+        mood: Txt::from(line!("room.foundry_settlements.imp_mood", "%s: %s", ri::role_line(r.role), crate::core::line::signed(&format!("{mood:+}")))),
         feels: (bedroom && !who.is_empty()).then(|| Txt::from(line!("room.foundry_settlements.imp_feels", "Felt by %s", Line::lit(who.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", "))))),
         beauty_word: Txt::from(ri::beauty_line(s.beauty)),
         space_word: Txt::from(ri::space_line(s.space)),

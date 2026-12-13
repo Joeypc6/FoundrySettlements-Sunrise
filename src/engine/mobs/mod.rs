@@ -72,6 +72,7 @@ pub fn register(r: &mut dyn Registrar) {
     illagers::register(r);
     dangers::register(r);
     boss::register(r);
+    seller::register(r);
 }
 
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
@@ -95,6 +96,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     illagers::level_tick(host, level, state, now);
     dangers::level_tick(host, level, state, now);
     boss::level_tick(host, level, state, now);
+    seller::level_tick(host, state, now);
 }
 
 pub fn apply(host: &mut dyn ServerHost, note: &Note) {

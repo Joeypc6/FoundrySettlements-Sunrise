@@ -64,6 +64,11 @@ fn with_live<T>(f: impl FnOnce(&mut LiveRegistry) -> T) -> T {
     f(guard.get_or_insert_with(LiveRegistry::default))
 }
 
+/// `(entity id, faction id)` of the faction people now in the world.
+pub(crate) fn live_factions() -> Vec<(u32, u8)> {
+    with_live(|r| r.by_entity.iter().map(|(&id, n)| (id, n.faction)).collect())
+}
+
 fn activation_tag(act: u64) -> String {
     format!("{ACT_PREFIX}{act}")
 }

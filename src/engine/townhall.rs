@@ -287,6 +287,16 @@ pub fn entity_place(host: &mut dyn ServerHost, event: &mut EntityPlaceEvent) -> 
     flow
 }
 
+/// Told when something needs a colony while the save can't be read.
+pub(crate) fn paused_message() -> Text {
+    tr!("message.foundry_settlements.colonies_paused", "Colonies are paused: this world's colony save can't be read.")
+}
+
+/// Whether a player's town hall or hut block is refused (the block and the item stay as they were).
+pub(crate) fn placement_paused(player: u128, colony_block: bool) -> bool {
+    player != FAKE_UUID && colony_block && super::state::paused()
+}
+
 fn place_decision(host: &mut dyn ServerHost, event: &mut EntityPlaceEvent) -> Flow {
     let Some(placer) = event.placer else { return Flow::Continue };
     if super::kind_of(host, placer) != "minecraft:player" {
@@ -294,6 +304,10 @@ fn place_decision(host: &mut dyn ServerHost, event: &mut EntityPlaceEvent) -> Fl
     }
     let Some(uuid) = placer.uuid(host) else { return Flow::Continue };
     let pos = [event.pos.x, event.pos.y, event.pos.z];
+    if placement_paused(uuid, is_hall(event.state) || super::huts::building_of(event.state).is_some()) {
+        refuse(host, uuid, paused_message());
+        return Flow::Cancel;
+    }
     if !may(host, uuid, pos, Action::PlaceBlocks) {
         refuse(host, uuid, tr!("message.foundry_settlements.claimed_place", "This land belongs to %s.", owner_name(pos)));
         return Flow::Cancel;
@@ -387,7 +401,7 @@ pub fn break_block(host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -
     }
     if is_hall(event.state) {
         // FACTIONS-EVO S2
-        if owner_name(event.pos).is_empty() {
+        if owner_name(event.pos).is_empty() && !super::state::paused() {
             if let Some(level) = host.player(uuid).and_then(|p| p.level(&*host)) {
                 super::discovery::resolve_hall(&*host, level, event.pos);
             }
@@ -431,6 +445,10 @@ pub(crate) fn found(host: &mut dyn ServerHost, uuid: u128, level: LevelRef, pos:
 
 /// Like [`found`], with an optional preset colony name (used by W1-abandoned's Reactivate screen).
 pub(crate) fn found_named(host: &mut dyn ServerHost, uuid: u128, level: LevelRef, pos: Pos, preset_name: Option<String>) -> bool {
+    if super::state::paused() {
+        refuse(host, uuid, paused_message());
+        return false;
+    }
     let player_name = host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned()).unwrap_or_else(|| "Settler".to_owned());
     let Some(founded) = try_with_state(|s| {
         // REPAIR-RP2
@@ -546,6 +564,10 @@ impl BlockPart for TownHallPart {
                     return Some(InteractionResult::Pass);
                 }
                 let Some(p) = host.player(player) else { return Some(InteractionResult::Pass) };
+                if super::state::paused() {
+                    let _ = p.tell(host, paused_message());
+                    return Some(InteractionResult::Consume);
+                }
                 let pos = event.click.pos;
                 let Some((ours, hall, fully_abandoned)) = hall_core(player, pos) else { return Some(InteractionResult::Pass) };
                 if fully_abandoned {

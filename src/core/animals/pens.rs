@@ -1,6 +1,6 @@
 //! Pens, roping, slaughter, hunting (spec 5.6, 5.7). H3.
 
-use super::{Order, herd};
+use super::{HerdAnimal, Order, herd};
 use crate::core::camp::{Camp, Zone, ZoneKind, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::{Counts, Creature, Pos, Reason, Work, World, manhattan};
@@ -77,6 +77,10 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
             continue;
         }
         if row.marks.slaughter {
+            // A marked wild animal that hunters can see is theirs (spec 5.7).
+            if row.data.owner.is_none() && camp.rt.wild.iter().any(|a| a.handle == handle) {
+                continue;
+            }
             board.push(Job {
                 key: JobKey::Slaughter { target: handle },
                 at: block_of(creature.pos),
@@ -220,15 +224,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
         let mut total_adults = 0usize;
         let mut already_marked = 0usize;
         let mut eligible: Vec<usize> = Vec::new();
-        for (idx, row) in camp.herd.iter().enumerate() {
-            if row.pen != Some(zid) || row.data.owner.is_none() || row.data.corpse.is_some() {
-                continue;
-            }
-            let handle = super::handle_of(row.uuid);
-            let is_baby = super::seen(camp, handle).is_some_and(|c| c.baby);
-            if is_baby {
-                continue;
-            }
+        for (idx, row) in adults(camp, zid) {
             total_adults += 1;
             if row.marks.slaughter {
                 already_marked += 1;
@@ -241,6 +237,16 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
             camp.herd[idx].marks.slaughter = true;
         }
     }
+}
+
+/// The grown animals of a pen (what its `max_adults` counts), with their herd index.
+pub(crate) fn adults(camp: &Camp, zone_id: u32) -> impl Iterator<Item = (usize, &HerdAnimal)> {
+    camp.herd.iter().enumerate().filter(move |(_, row)| {
+        row.pen == Some(zone_id)
+            && row.data.owner.is_some()
+            && row.data.corpse.is_none()
+            && !super::seen(camp, super::handle_of(row.uuid)).is_some_and(|c| c.baby)
+    })
 }
 
 /// The pasture zone an animal belongs in (read by N1 and U1).

@@ -85,7 +85,7 @@ fn opinion_of(c: &Colonist, other: ColonistId) -> i32 {
 
 fn captive_left(c: &Colonist, ties: &[kinship::Tie], name: &str, other: ColonistId) -> Txt {
     let score = opinion_of(c, other);
-    let score_txt = Txt::lit(signed(score));
+    let score_txt = Txt::signed(&signed(score));
     let tie = kinship::relation(ties, c.id, other).map(relation_txt).or_else(|| {
         match people::standing(score) {
             Standing::Friend | Standing::Friendly | Standing::Rival => Some(Txt::from(people::standing(score).line())),
@@ -105,7 +105,7 @@ fn person_row(name: &str, score: i32, role: Txt) -> Row {
 }
 
 fn player_pair(score: i32) -> Row {
-    let left = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::key("ui.foundry_settlements.body_you"), Txt::lit(signed(score))] };
+    let left = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::key("ui.foundry_settlements.body_you"), Txt::signed(&signed(score))] };
     Row::Pair { left, right: Txt::from(people::standing(score).line()), tone: opinion_tone(score) }
 }
 

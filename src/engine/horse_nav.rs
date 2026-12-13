@@ -7,30 +7,37 @@ use super::animals::horse::{ExitOutcome, HorseTrips, MountOutcome, Progress, Pro
 use super::animals::horse_recovery::{self, Observation, RecoveryRecord};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct RouteRequest {
-    rider: u128,
-    colony: u32,
-    goal: Pos,
-    legs: u8,
-    hands: u8,
-    traversal: crate::core::pathing::Traversal,
+pub(super) struct RouteRequest {
+    pub(super) rider: u128,
+    pub(super) colony: u32,
+    pub(super) goal: Pos,
+    pub(super) legs: u8,
+    pub(super) hands: u8,
+    pub(super) traversal: crate::core::pathing::Traversal,
 }
 
 #[derive(Default)]
 struct CampRequests {
     enabled: bool,
+    horse: bool,
+    vehicles: bool,
+    ready_horse: bool,
+    ready_vehicles: bool,
     goals: Vec<(u128, Pos)>,
     ready: Vec<RouteRequest>,
+    colonists: Vec<u128>,
 }
 
 thread_local! {
     static REQUESTS: RefCell<CampRequests> = RefCell::new(CampRequests::default());
 }
 
-pub fn begin_camp(enabled: bool) {
+pub fn begin_camp(horse: bool, vehicles: bool) {
     REQUESTS.with(|requests| {
         let mut requests = requests.borrow_mut();
-        requests.enabled = enabled;
+        requests.enabled = horse || vehicles;
+        requests.horse = horse;
+        requests.vehicles = vehicles;
         requests.goals.clear();
     });
 }
@@ -49,6 +56,9 @@ pub fn finish_camp(camp: &crate::core::camp::Camp) {
         let mut requests = requests.borrow_mut();
         let goals = std::mem::take(&mut requests.goals);
         requests.enabled = false;
+        requests.ready_horse = requests.horse;
+        requests.ready_vehicles = requests.vehicles;
+        requests.colonists.extend(camp.colonists.iter().map(|c| c.uuid));
         for (rider, goal) in goals {
             let Some(c) = camp.colonists.iter().find(|c| c.uuid == rider) else { continue };
             let legs = u8::from(c.body.has_working_leg());
@@ -58,8 +68,15 @@ pub fn finish_camp(camp: &crate::core::camp::Camp) {
     });
 }
 
-fn drain_routes() -> Vec<RouteRequest> {
-    REQUESTS.with(|requests| std::mem::take(&mut requests.borrow_mut().ready))
+fn drain_routes() -> (Vec<RouteRequest>, bool, bool) {
+    REQUESTS.with(|requests| {
+        let mut requests = requests.borrow_mut();
+        (std::mem::take(&mut requests.ready), requests.ready_horse, requests.ready_vehicles)
+    })
+}
+
+fn drain_colonists() -> Vec<u128> {
+    REQUESTS.with(|requests| std::mem::take(&mut requests.borrow_mut().colonists))
 }
 
 struct GoalProgress {
@@ -157,6 +174,7 @@ pub fn approach_target(level: LevelRef, rider: u128, goal: Pos, now: u64) -> Opt
     let enabled = REQUESTS.with(|requests| requests.borrow().enabled);
     if !enabled { return None; }
     NAV.with(|nav| nav.borrow().approaches.iter().find(|a| a.matches(level, rider, goal, now)).map(|a| a.target))
+        .or_else(|| super::vehicle_nav::approach_target(level, rider, goal, now))
 }
 
 #[derive(Default)]
@@ -265,7 +283,9 @@ fn blocks_walk(tracked: bool, passenger: Option<bool>) -> bool {
 
 pub fn block_walk(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, target: Pos) -> bool {
     let Some(uuid) = rider.uuid(host) else { return true };
-    request_walk(level, uuid, target, rider.is_passenger(host))
+    let vehicle = super::vehicle_nav::block_walk(level, uuid, target);
+    let horse = request_walk(level, uuid, target, rider.is_passenger(host));
+    vehicle || horse
 }
 
 fn request_walk(level: LevelRef, uuid: u128, target: Pos, passenger: Option<bool>) -> bool {
@@ -289,9 +309,11 @@ pub fn take_recovery(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRe
 }
 
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
-    let requests = drain_routes();
-    update_approaches(host, level, now, &requests);
-    tick_rides(host, level, now, &requests);
+    let (all, horse_on, vehicles_on) = drain_routes();
+    let requests: &[RouteRequest] = if horse_on { &all } else { &[] };
+    update_approaches(host, level, now, requests);
+    tick_rides(host, level, now, requests);
+    super::vehicle_nav::tick(host, level, now, if vehicles_on { &all } else { &[] }, &drain_colonists());
     abandon_raw_missing(host, level, now);
     abandon_missing(host, level, now);
     dispatch(level, |horses, trip| {
@@ -651,16 +673,29 @@ mod tests {
     #[test]
     fn route_requests_are_rule_gated_and_never_reused_after_drain() {
         REQUESTS.with(|requests| *requests.borrow_mut() = CampRequests::default());
-        begin_camp(false);
+        begin_camp(false, false);
         request_route(1, [1, 2, 3]);
         assert!(REQUESTS.with(|requests| requests.borrow().goals.is_empty()));
-        begin_camp(true);
+        begin_camp(true, false);
         request_route(1, [1, 2, 3]);
         request_route(1, [4, 5, 6]);
         assert_eq!(REQUESTS.with(|requests| requests.borrow().goals.clone()), vec![(1, [4, 5, 6])]);
-        begin_camp(false);
+        begin_camp(false, false);
         assert!(REQUESTS.with(|requests| requests.borrow().goals.is_empty()));
-        assert!(drain_routes().is_empty());
+        assert!(drain_routes().0.is_empty());
+    }
+
+    #[test]
+    fn colonists_are_listed_for_ride_recovery_with_both_riding_rules_off() {
+        REQUESTS.with(|requests| *requests.borrow_mut() = CampRequests::default());
+        let mut camp = crate::core::camp::Camp::new(1, "camp", [0, 64, 0]);
+        assert!(camp.recruit(77, "Ada", 0).is_some());
+        begin_camp(false, false);
+        request_route(77, [40, 64, 0]);
+        finish_camp(&camp);
+        assert!(drain_routes().0.is_empty());
+        assert_eq!(drain_colonists(), vec![77]);
+        assert!(drain_colonists().is_empty());
     }
 
     #[test]

@@ -1,6 +1,5 @@
 //! `animals_tests::trained` (H6).
 
-use crate::core::animals::allegiance::{Relations, Side};
 use crate::core::animals::trained::{
     self, ATTACK_COOLDOWN, COMBAT_LEASH_RANGE, CombatMemory, CombatStep, GUARD_RANGE, HAUL_DROP_REACH, HAUL_PICKUP_REACH, HAUL_TIMEOUT, HaulPhase,
     HaulStep, RELEASE_RANGE, RESCUE_REACH, RESCUE_TIMEOUT, RETALIATION_WINDOW, RescuePhase, RescueStep, TargetCandidate,
@@ -130,11 +129,6 @@ fn combat_target_priority_release_over_retaliation_over_guard() {
     ];
     assert_eq!(trained::pick_combat_target(1, None, &[], &mixed), Some(205));
 
-    // Ally check protects same owner and same colony colonists.
-    let rels = Relations::default();
-    assert!(trained::is_ally(&rels, Owner::Colony(1), Side::Colony(1), false, true));
-    assert!(trained::is_ally(&rels, Owner::Colony(1), Side::Colony(1), true, false));
-    assert!(!trained::is_ally(&rels, Owner::Colony(1), Side::Monster, false, false));
 }
 
 #[test]

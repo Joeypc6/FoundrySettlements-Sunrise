@@ -8,8 +8,13 @@ use crate::core::ui::view::{BuildMaterial, BuildPalette, BuildTile, BuildTileKin
 const GAP: f32 = 2.0;
 const RIGHT_MARGIN: f32 = 2.0;
 const ROW: f32 = 10.0;
+// Side and bottom padding that clears the paper texture's border, drawn inside the card.
+const CARD_PAD: f32 = 10.0;
+const CARD_TOP: f32 = 6.0;
 // Four content rows, the scroll row and the padding.
-const CARD_MIN: f32 = 4.0 * ROW + 12.0 + ROW;
+const CARD_MIN: f32 = 4.0 * ROW + CARD_TOP + CARD_PAD + ROW;
+// Room under a caption so it clears the tile's paper border.
+const CAPTION_PAD: f32 = 5.0;
 const DEFAULT_VIEWPORT: [f32; 2] = [427.0, 240.0];
 
 #[derive(Clone, Debug, Default)]
@@ -44,8 +49,8 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut H
     let measure = c.env.measure;
     let mut rows: Vec<CardRow> = Vec::new();
     let add = |rows: &mut Vec<CardRow>, icon: Option<String>, text: String, count: Option<String>, color: u32, reserved: f32| {
-        let indent = if icon.is_some() { 20.0 } else { 6.0 };
-        for (i, line) in lines(&text, width - indent - 6.0 - reserved, measure).into_iter().enumerate() {
+        let indent = if icon.is_some() { CARD_PAD + 14.0 } else { CARD_PAD };
+        for (i, line) in lines(&text, width - indent - CARD_PAD - reserved, measure).into_iter().enumerate() {
             let first = i == 0;
             rows.push(CardRow { icon: icon.clone().filter(|_| first), indent, text: line, count: count.clone().filter(|_| first), color });
         }
@@ -53,8 +58,8 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut H
     add(&mut rows, (!tile.icon.is_empty()).then(|| tile.icon.clone()), c.txt(&tile.title), None, INK, 0.0);
     if let Some(lock) = &tile.lock {
         add(&mut rows, None, c.txt(lock), None, BAD, 0.0);
-        if let Some(tip) = &tile.tip { add(&mut rows, None, c.txt(tip), None, BAD, 0.0); }
     }
+    if let Some(tip) = &tile.tip { add(&mut rows, None, c.txt(tip), None, if tile.lock.is_some() { BAD } else { INK }, 0.0); }
     // The title and the blocker stay put while the rest scrolls.
     let pinned = rows.len();
     if tile.materials.is_empty() {
@@ -74,13 +79,14 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut H
     if tile.work_spot { add(&mut rows, None, c.key("ui.foundry_settlements.build_work_spot"), None, INK, 0.0); }
     let beside = viewport[0] - (panel[0] + panel[2]) >= width;
     let headroom = if beside { grid_top } else { grid_top.min(panel[1]) }.clamp(0.0, viewport[1]);
-    let fits = ((headroom - 12.0) / ROW).floor().max(1.0) as usize;
+    let padding = CARD_TOP + CARD_PAD;
+    let fits = ((headroom - padding) / ROW).floor().max(1.0) as usize;
     let overflow = rows.len() > fits;
-    let visible = if overflow { ((headroom - 12.0 - ROW) / ROW).floor().max(1.0) as usize } else { rows.len() };
+    let visible = if overflow { ((headroom - padding - ROW) / ROW).floor().max(1.0) as usize } else { rows.len() };
     let pinned = pinned.min(visible.saturating_sub(1));
     state.max = rows.len().saturating_sub(visible);
     state.offset = state.offset.min(state.max);
-    let height = (visible as f32 * ROW + 12.0 + if overflow { ROW } else { 0.0 }).min(headroom);
+    let height = (visible as f32 * ROW + padding + if overflow { ROW } else { 0.0 }).min(headroom);
     let y = headroom - height;
     let anchor = state.tile_rect;
     let left = if y + height > panel[1] { panel[0] + panel[2] } else { 0.0 };
@@ -89,15 +95,15 @@ fn hover_card(c: &mut C<'_>, tile: &BuildTile, viewport: [f32; 2], state: &mut H
     c.fill(state.card_rect, 0xFF6E4A2D);
     c.sprite("builder_paper_wide2", [x + 2.0, y + 2.0, (width - 4.0).max(0.0), (height - 4.0).max(0.0)]);
     for (i, row) in rows.iter().take(pinned).chain(rows.iter().skip(pinned + state.offset).take(visible - pinned)).enumerate() {
-        let top = y + 6.0 + i as f32 * ROW;
-        if let Some(item) = &row.icon { c.cmds.push(Cmd::Item { item: item.clone(), at: [x + 6.0, top], size: ROW }); }
+        let top = y + CARD_TOP + i as f32 * ROW;
+        if let Some(item) = &row.icon { c.cmds.push(Cmd::Item { item: item.clone(), at: [x + CARD_PAD, top], size: ROW }); }
         c.text(&row.text, x + row.indent, top, row.color, false);
-        if let Some(count) = &row.count { c.text(count, x + width - 6.0 - measure(count), top, row.color, false); }
+        if let Some(count) = &row.count { c.text(count, x + width - CARD_PAD - measure(count), top, row.color, false); }
     }
     if overflow {
         let args = vec![Txt::lit((state.offset + 1).to_string()), Txt::lit((state.max + 1).to_string())];
         let footer = c.txt(&Txt::Key { key: "ui.foundry_settlements.build_card_scroll".into(), args });
-        c.text(&footer, x + 6.0, y + height - 15.0, INK, false);
+        c.text(&footer, x + CARD_PAD, y + height - CARD_PAD - 9.0, INK, false);
     }
 }
 
@@ -222,7 +228,7 @@ fn layout(palette: &BuildPalette, viewport: [f32; 2], env: &Env) -> Layout {
     let mut tile = 66.0_f32.min(tile_max);
     while tile < tile_max && palette.tiles.iter().any(|entry| {
         let name = entry.title.render(env.tr);
-        tile_lines(&name, tile - 6.0, env.measure).1.len() as f32 * 9.0 + 25.0 > tile
+        tile_lines(&name, tile - 6.0, env.measure).1.len() as f32 * 9.0 + 22.0 + CAPTION_PAD > tile
     }) {
         tile = (tile + 2.0).min(tile_max);
     }
@@ -280,7 +286,7 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         let tile = palette.tiles.get(index)?;
         let name = c.txt(&tile.title);
         let (scale, wrapped) = tile_lines(&name, l.tile - 6.0, env.measure);
-        Some((slot, index, tile, name, scale, wrapped))
+        Some((slot, index, tile, scale, wrapped))
     }).collect();
     // One icon band per row: what the row's tallest caption leaves free.
     let mut captions = vec![0.0_f32; l.rows];
@@ -290,7 +296,7 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
     }
     let mut top_row = None;
     let mut bottom_row = None;
-    for (slot, index, tile, name, scale, wrapped) in shown {
+    for (slot, index, tile, scale, wrapped) in shown {
         let col = slot % l.columns;
         let row = slot / l.columns;
         let rect = [l.grid_x + col as f32 * (l.tile + GAP), l.bottom - (row + 1) as f32 * (l.tile + GAP), l.tile, l.tile];
@@ -303,8 +309,8 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         c.fill(rect, 0xFF6E4A2D);
         c.sprite("builder_paper_wide2", [rect[0] + 1.0, rect[1] + 1.0, rect[2] - 2.0, rect[3] - 2.0]);
         let line_height = 9.0 * scale;
-        let text_top = rect[1] + l.tile - 3.0 - wrapped.len() as f32 * line_height;
-        let band = l.tile - 3.0 - captions[row];
+        let text_top = rect[1] + l.tile - CAPTION_PAD - wrapped.len() as f32 * line_height;
+        let band = l.tile - CAPTION_PAD - captions[row];
         let icon_size = (band - 5.0).clamp(1.0, 28.0);
         let [x, y] = [rect[0] + (l.tile - icon_size) / 2.0, rect[1] + (band - icon_size) / 2.0];
         if tile.kind == BuildTileKind::RemoveZone {
@@ -329,13 +335,8 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         } else if !tile.materials.is_empty() {
             c.fill([rect[0] + 2.0, rect[1] + 2.0, 4.0, 4.0], if tile.has_materials { GOOD } else { BAD });
         }
-        let mut tip = vec![name];
-        for detail in std::iter::once(&tile.cost).chain(tile.tip.iter()).chain(tile.lock.iter()) {
-            let detail = c.txt(detail);
-            if !detail.is_empty() { tip.push(detail); }
-        }
         let id = c.id(Act::PaperRow, index as u16);
-        c.hit(rect, Target::Send(id), tile.enabled && tile.lock.is_none(), Some(tip.join("\n")));
+        c.hit(rect, Target::Send(id), tile.enabled && tile.lock.is_none(), None);
         if inside(rect, env.pointer) { hovered = Some((index, tile, rect)); }
     }
     if let (Some(top), Some(bottom)) = (top_row, bottom_row) {
@@ -350,22 +351,12 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
         }
     }
     if let Some((index, tile, rect)) = hovered {
-        if tile.kind == BuildTileKind::Entry {
-            if hover.tile != Some(index) { hover.offset = 0; }
-            hover.tile = Some(index);
-            hover.tile_rect = rect;
-            hover_card(&mut c, tile, viewport, hover, grid_top, panel);
-        } else {
-            *hover = HoverScroll::default();
-            if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
-                c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
-            }
-        }
+        if hover.tile != Some(index) { hover.offset = 0; }
+        hover.tile = Some(index);
+        hover.tile_rect = rect;
+        hover_card(&mut c, tile, viewport, hover, grid_top, panel);
     } else {
         *hover = HoverScroll::default();
-        if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
-            c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
-        }
     }
     let list = (geom.max_scroll() > 0).then(|| ListInfo { track: geom.rect, geom });
     Frame { size: viewport, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }

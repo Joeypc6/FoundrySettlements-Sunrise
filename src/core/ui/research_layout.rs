@@ -13,7 +13,7 @@ pub const MAX_GRAPH_BRANCHES: usize = 32;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphNode {
     pub card: Card,
-    pub name: String,
+    pub id: String,
     pub state: NodeState,
 }
 
@@ -35,7 +35,7 @@ impl Graph {
             if let Some(branch) = visible.iter().position(|b| b.id == node.branch) {
                 card.branch = branch as u8;
                 indices[i] = Some(nodes.len() as u16);
-                nodes.push(GraphNode { card, name: node.name.clone(), state: state_of(camp, node) });
+                nodes.push(GraphNode { card, id: node.id.clone(), state: state_of(camp, node) });
             }
         }
         let links = layout.links.into_iter().filter_map(|link| Some(Link {
@@ -49,7 +49,7 @@ impl Graph {
             && self.links.len() <= MAX_GRAPH_LINKS
             && self.branches.iter().all(|s| s.len() <= MAX_STR)
             && self.nodes.iter().all(|n| {
-                usize::from(n.card.branch) < self.branches.len() && n.name.len() <= MAX_STR
+                usize::from(n.card.branch) < self.branches.len() && n.id.len() <= MAX_STR
                     && n.card.icon.len() <= MAX_STR && n.card.unlocks.len() <= MAX_UNLOCK_ICONS
                     && n.card.unlocks.iter().all(|s| s.len() <= MAX_STR)
                     && !matches!(n.state, NodeState::Running(p) if p > 100)
@@ -71,7 +71,7 @@ impl Graph {
             w.u8(node.card.branch);
             w.u16(node.card.column);
             w.u16(node.card.row);
-            w.str(&node.name);
+            w.str(&node.id);
             w.str(&node.card.icon);
             w.u8(node.card.unlocks.len() as u8);
             for icon in &node.card.unlocks { w.str(icon); }
@@ -98,7 +98,7 @@ impl Graph {
         for _ in 0..count {
             let (branch, column, row) = (r.u8()?, r.u16()?, r.u16()?);
             if usize::from(branch) >= branches.len() { return None; }
-            let (name, icon) = (r.str()?, r.str()?);
+            let (id, icon) = (r.str()?, r.str()?);
             let count = usize::from(r.u8()?);
             if count > MAX_UNLOCK_ICONS { return None; }
             let mut unlocks = Vec::with_capacity(count);
@@ -110,7 +110,7 @@ impl Graph {
                 3 => NodeState::Locked,
                 _ => return None,
             };
-            nodes.push(GraphNode { card: Card { branch, column, row, icon, unlocks }, name, state });
+            nodes.push(GraphNode { card: Card { branch, column, row, icon, unlocks }, id, state });
         }
         let count = r.count(4)?;
         if count > MAX_GRAPH_LINKS { return None; }
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn graph_rejects_invalid_data() {
-        let node = |column| GraphNode { card: Card { branch: 0, column, row: 0, icon: String::new(), unlocks: vec![] }, name: String::new(), state: NodeState::Available };
+        let node = |column| GraphNode { card: Card { branch: 0, column, row: 0, icon: String::new(), unlocks: vec![] }, id: String::new(), state: NodeState::Available };
         let graph = Graph { branches: vec!["branch".into()], nodes: vec![node(0), node(1)], links: vec![Link { from: 0, to: 1 }] };
         let mut writer = Writer::default();
         graph.write(&mut writer).unwrap();
@@ -264,7 +264,7 @@ mod tests {
         invalid.nodes[0].state = NodeState::Running(101);
         assert!(invalid.write(&mut Writer::default()).is_none());
         invalid = graph.clone();
-        invalid.nodes[0].name = "x".repeat(MAX_STR + 1);
+        invalid.nodes[0].id = "x".repeat(MAX_STR + 1);
         assert!(invalid.write(&mut Writer::default()).is_none());
         let mut bad = Writer::default();
         bad.u8((MAX_GRAPH_BRANCHES + 1) as u8);
