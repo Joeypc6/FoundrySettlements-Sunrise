@@ -1,7 +1,10 @@
 //! Creeper livestock (spec 9B). K1.
 
 use super::knock::is_forced_damage_type;
+use super::volatile_oil::{BlastPlan, Source, blast_plan};
 use super::{Owner, Settings};
+use crate::core::Pos;
+use crate::core::claims::Claim;
 
 pub const KIND: &str = "minecraft:creeper";
 pub const BURST: &str = "foundry_settlements:creeper_burst";
@@ -29,6 +32,20 @@ pub fn death_blast(damage_type: &str, charged: bool, rules: &Settings) -> Option
         fire: rules.creeper_death_fire,
         break_blocks: rules.creeper_death_block_damage,
     })
+}
+
+/// Whose rights a death blast uses: the player behind the kill (their own, or their animal's),
+/// else the creeper's colony, else nobody's. `home` is the heart of an owner's colony.
+pub fn blast_source(killer: Option<Owner>, creeper: Option<Owner>, home: impl Fn(Owner) -> Option<Pos>) -> Source {
+    match killer {
+        Some(Owner::Player(player)) => Source::Thrown(Some(player)),
+        killer => killer.or(creeper).and_then(home).map_or(Source::Thrown(None), Source::Stored),
+    }
+}
+
+/// What the claims and world settings let a death blast of `power` do; its rays reach twice that.
+pub fn death_plan(claims: &[Claim], source: Source, at: [f64; 3], power: f32, bypass: bool, burns: bool) -> BlastPlan {
+    blast_plan(claims, source, at, power * 2.0, bypass, burns)
 }
 
 /// Who may set a creeper off by hand: anyone while wild, only its owner once tamed.

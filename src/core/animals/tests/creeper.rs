@@ -1,6 +1,9 @@
 //! `animals_tests::creeper`.
 
 use crate::core::animals::creeper::{self, Blast};
+use crate::core::animals::volatile_oil::{Source, fire_allowed};
+use crate::core::camp::Camp;
+use crate::core::claims::Claim;
 use crate::core::animals::data::{AnimalDef, Product, ProductType};
 use crate::core::animals::{AnimalData, Owner, Settings, gather};
 
@@ -54,4 +57,43 @@ fn the_sac_fills_over_a_day_and_slows_with_hunger() {
     assert!(gather::is_due(0, &sac, &data, &def, false, false, 24_100));
     data.next_product.clear();
     assert!(gather::is_due(0, &sac, &data, &def, false, false, 0));
+}
+
+/// Two colonies, and a spot just outside the second one's western border.
+fn two_colonies() -> (Vec<Claim>, [f64; 3], [f64; 3]) {
+    let claims = vec![Claim::of(&Camp::new(1, "Home", [0, 64, 0])), Claim::of(&Camp::new(2, "Other", [1000, 64, 0]))];
+    let border = (500..).find(|x| claims[1].holds([*x, 64, 0])).unwrap();
+    (claims, [0.5, 64.0, 0.5], [f64::from(border) - 3.0, 64.0, 0.5])
+}
+
+fn fire(claims: &[Claim], source: Source, at: [f64; 3], burns: bool) -> bool {
+    creeper::death_plan(claims, source, at, 2.5, false, burns).fire
+}
+
+#[test]
+fn a_kill_burns_a_claim_only_for_a_player_with_rights_there() {
+    let (claims, inside, _) = two_colonies();
+    let home = |_| Some([0, 64, 0]);
+    let stranger = creeper::blast_source(Some(Owner::Player(9)), None, home);
+    let member = creeper::blast_source(Some(Owner::Player(1)), None, home);
+    assert!(!fire(&claims, stranger, inside, true));
+    assert!(fire(&claims, member, inside, true));
+    assert!(!fire(&claims, member, inside, fire_allowed(false, 128, true)), "mobGriefing off");
+    assert!(!fire(&claims, member, inside, fire_allowed(true, 0, true)), "fire tick radius 0");
+    assert!(!fire(&claims, member, inside, fire_allowed(true, 128, false)), "fire_spread off");
+}
+
+#[test]
+fn an_environment_death_never_burns_another_colonys_claim() {
+    let (claims, inside, near_other) = two_colonies();
+    let home = |owner| matches!(owner, Owner::Colony(1)).then_some([0, 64, 0]);
+    let own = creeper::blast_source(None, Some(Owner::Colony(1)), home);
+    assert!(fire(&claims, own, inside, true), "its own colony");
+    assert!(!fire(&claims, own, near_other, true), "beside another colony");
+    assert!(!fire(&claims, own, [1000.5, 64.0, 0.5], true));
+    assert!(fire(&claims, own, [500.5, 64.0, 500.5], true), "wilderness");
+    let wild = creeper::blast_source(None, None, home);
+    assert!(!fire(&claims, wild, inside, true));
+    assert!(fire(&claims, wild, [500.5, 64.0, 500.5], true));
+    assert_eq!(creeper::blast_source(Some(Owner::Colony(1)), None, home), Source::Stored([0, 64, 0]));
 }
