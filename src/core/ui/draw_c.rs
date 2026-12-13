@@ -89,7 +89,12 @@ fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_m
         let (left, close_x) = (44.0 + back_w + 4.0, size[0] - 24.0 - close_w);
         let jump_w = 140.0_f32.min(close_x - 4.0 - left).floor();
         let jump_x = ((size[0] - jump_w) / 2.0).max(left).min(close_x - 4.0 - jump_w);
-        let jump_tip = (c.w(&jump) > jump_w - 4.0).then(|| jump.clone());
+        // Jumping only moves the viewer's map, so it is never refused for lack of rights.
+        let jump_tip = if !running {
+            Some(c.key("ui.foundry_settlements.research_jump_none"))
+        } else {
+            (c.w(&jump) > jump_w - 4.0).then(|| jump.clone())
+        };
         c.small_button([jump_x, y, jump_w, BUTTON_H], &jump, running, Target::ResearchJumpRunning, jump_tip, false);
         c.small_button([44.0, y, back_w, BUTTON_H], &back, true, back_target, None, false);
         c.small_button([close_x, y, close_w, BUTTON_H], &close, true, close_target, None, false);

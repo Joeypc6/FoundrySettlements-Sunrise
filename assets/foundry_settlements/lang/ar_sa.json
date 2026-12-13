@@ -1817,6 +1817,7 @@
   "ui.foundry_settlements.research_hint": "اختر موضوعًا من الشجرة لرؤية تكلفته ووقته ومتطلباته.",
   "ui.foundry_settlements.research_ready": "جاهز للبدء",
   "ui.foundry_settlements.research_jump_running": "إلى الجاري",
+  "ui.foundry_settlements.research_jump_none": "لا يوجد بحث جارٍ",
   "ui.foundry_settlements.research_start_button": "بدء البحث",
   "ui.foundry_settlements.research_cancel_button": "إلغاء البحث",
   "ui.foundry_settlements.research_locked_button": "مقفل",
