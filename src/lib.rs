@@ -767,6 +767,7 @@ impl Hooks for Mod {
         match host {
             HostSide::Server(host) => {
                 engine::draft::right_click_block(host, event);
+                engine::mobs::dangers::right_click_block(event);
                 let flow = engine::townhall::right_click(host, event);
                 if matches!(flow, Flow::Continue) {
                     let serum = engine::graves::use_serum_on_corpse(host, event);
@@ -798,6 +799,11 @@ impl Hooks for Mod {
             }
             HostSide::Client(_) => Flow::Continue,
         }
+    }
+
+    /// MOBS G6: a member's key in a trial vault clears its chambers.
+    fn vault_change_state(&self, _host: &mut dyn ServerHost, event: &mut VaultChangeStateEvent<'_>) {
+        engine::mobs::dangers::vault_change_state(event.dimension, event.pos, event.state);
     }
 
     /// #192: the drafted's move order, on a block that passed the click on.
