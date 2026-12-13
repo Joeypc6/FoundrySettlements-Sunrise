@@ -9,7 +9,7 @@ const SCAN_HEIGHT: i32 = 4;
 const SCAN_EVERY: u64 = 600;
 const HARVEST_TICKS: u32 = 20;
 const XP_HARVEST: u32 = 5;
-const PAIR_RANGE: f64 = 4.0;
+const PAIR_RANGE: f64 = 2.0;
 const FEED_REACH: f64 = 3.5;
 const FEED_TICKS: u32 = 10;
 const FULL_HONEY: &str = "5";
@@ -175,12 +175,13 @@ fn feed(camp: &mut Camp, i: usize, w: &mut dyn World, pair: [u64; 2], food: &str
     if w.cargo(id).get(food).copied().unwrap_or(0) < 2 {
         return Err(Reason::WaitingFor(food.to_owned()));
     }
-    let Some(here) = w.colonist_pos(id) else { return Ok(true) };
+    let missed = || Reason::Refused("bees out of reach".into());
+    let here = w.colonist_pos(id).ok_or(Reason::Unloaded)?;
     let bees = bees_near(w, &Claim::of(camp), block_of(here));
     let found = pair.map(|handle| bees.iter().find(|b| b.handle == handle && may_feed(w, b)));
-    let [Some(a), Some(b)] = found else { return Ok(true) };
+    let [Some(a), Some(b)] = found else { return Err(missed()) };
     if !within(a.pos, b.pos, PAIR_RANGE) || !within(here, a.pos, FEED_REACH) || !within(here, b.pos, FEED_REACH) {
-        return Ok(true);
+        return Err(missed());
     }
     for handle in pair {
         w.interact(id, handle, food)?;

@@ -64,9 +64,11 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
     if !camp.rt.mob_rules.bat_guano || farms.is_empty() || !stocked() {
         return;
     }
+    let claim = Claim::of(camp);
+    let open = |p: &Pos| claim.holds(*p) && growing(w, *p) && !camp.rt.backoff.contains_key(&JobKey::Plant { pos: *p });
     for zone in farms {
         // A zone marks either the soil or the crops standing on it.
-        if let Some(pos) = zone.cells().flat_map(|p| [p, [p[0], p[1] + 1, p[2]]]).find(|p| growing(w, *p)) {
+        if let Some(pos) = zone.cells().flat_map(|p| [p, [p[0], p[1] + 1, p[2]]]).find(open) {
             board.push(Job { key: JobKey::Plant { pos }, at: pos, urgent: false, detail: Detail::Plant { seed: GUANO.to_owned() } });
         }
     }
@@ -74,7 +76,7 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
 
 /// Uses one guano on the crop at `pos`; it is only taken once the bone meal effect worked.
 pub(crate) fn fertilise(camp: &Camp, w: &mut dyn World, id: ColonistId, pos: Pos) -> Result<bool, Reason> {
-    if !camp.rt.mob_rules.bat_guano || !growing(w, pos) {
+    if !camp.rt.mob_rules.bat_guano || !Claim::of(camp).holds(pos) || !growing(w, pos) {
         return Ok(true);
     }
     if w.cargo(id).get(GUANO).copied().unwrap_or(0) == 0 {

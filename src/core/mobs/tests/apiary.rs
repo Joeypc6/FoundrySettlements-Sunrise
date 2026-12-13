@@ -1,6 +1,6 @@
 use super::super::{apiary, guano};
 use crate::core::camp::{Camp, Workplace, ZoneKind, decode, encode};
-use crate::core::jobs::{Action, Detail, Job};
+use crate::core::jobs::{Action, Detail, Job, JobKey};
 use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Loose, Pos, Reason, Vec3, Work, World};
 use std::collections::BTreeMap;
 
@@ -304,7 +304,7 @@ fn only_nearby_ready_bees_are_paired() {
     w.blocks.insert(HIVE, ("minecraft:beehive", false));
     w.stock.insert(POPPY.into(), 2);
     assert!(breedings(&mut camp, &w).is_empty());
-    w.bees = vec![bee(1, 0.5), bee(2, 2.5)];
+    w.bees = vec![bee(1, 0.5), bee(2, 2.0)];
     w.resting_bees = vec![2];
     assert!(breedings(&mut camp, &w).is_empty());
     w.resting_bees.clear();
@@ -317,10 +317,10 @@ fn flowers_are_used_only_when_both_bees_can_be_fed() {
     let mut w = Farm { bees: vec![bee(1, 0.5), bee(2, 12.5)], ..Farm::default() };
     w.cargo.insert(POPPY.into(), 2);
     let feed = Action::BreedBees { pair: [1, 2], food: POPPY.into() };
-    assert_eq!(apiary::act(&mut camp, 0, &mut w, &feed, 0), Ok(true));
+    assert!(apiary::act(&mut camp, 0, &mut w, &feed, 0).is_err());
     w.bees[1] = bee(2, 1.5);
     w.resting_bees = vec![2];
-    assert_eq!(apiary::act(&mut camp, 0, &mut w, &feed, 0), Ok(true));
+    assert!(apiary::act(&mut camp, 0, &mut w, &feed, 0).is_err());
     assert!(w.fed.is_empty());
     assert_eq!(w.cargo[POPPY], 2);
     w.resting_bees.clear();
@@ -394,10 +394,38 @@ fn unloaded_surroundings_are_not_reported_as_no_beehive() {
 #[test]
 fn a_second_bee_out_of_reach_costs_no_flower() {
     let mut camp = worker();
-    let mut w = Farm { bees: vec![bee(1, 2.5), bee(2, 5.5)], ..Farm::default() };
+    let mut w = Farm { bees: vec![bee(1, 2.5), bee(2, 4.5)], ..Farm::default() };
     w.cargo.insert(POPPY.into(), 2);
     let feed = Action::BreedBees { pair: [1, 2], food: POPPY.into() };
-    assert_eq!(apiary::act(&mut camp, 0, &mut w, &feed, 0), Ok(true));
+    let xp = camp.colonists[0].xp.0;
+    assert!(apiary::act(&mut camp, 0, &mut w, &feed, 0).is_err());
     assert!(w.fed.is_empty());
     assert_eq!(w.cargo[POPPY], 2);
+    assert_eq!(camp.colonists[0].xp.0, xp);
+}
+
+#[test]
+fn a_refused_crop_does_not_block_its_zone() {
+    let mut camp = camp();
+    camp.add_zone(ZoneKind::Farm, [4, 64, 4], [5, 64, 4]).unwrap();
+    let mut w = Farm::default();
+    w.blocks.insert([4, 64, 4], ("minecraft:wheat", false));
+    w.blocks.insert([5, 64, 4], ("minecraft:wheat", false));
+    w.stock.insert(crate::core::mobs::GUANO.into(), 1);
+    camp.rt.backoff.insert(JobKey::Plant { pos: [4, 64, 4] }, (600, Reason::Refused("no".into())));
+    let mut board = Vec::new();
+    guano::plan(&camp, &w, &mut board);
+    assert_eq!(board[0].at, [5, 64, 4]);
+}
+
+#[test]
+fn crops_outside_the_claim_are_not_fertilised() {
+    let mut camp = camp();
+    camp.radius = 0;
+    let far = outside(&camp);
+    let mut w = Farm::default();
+    w.blocks.insert(far, ("minecraft:wheat", false));
+    w.cargo.insert(crate::core::mobs::GUANO.into(), 1);
+    assert_eq!(guano::fertilise(&camp, &mut w, ColonistId(1), far), Ok(true));
+    assert_eq!(w.cargo[crate::core::mobs::GUANO], 1);
 }
