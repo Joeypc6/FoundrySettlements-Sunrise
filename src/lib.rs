@@ -878,6 +878,7 @@ impl Hooks for Mod {
         engine::zone_tool::forget(event.player);
         engine::build_contribution::forget(event.player);
         engine::hitscan::debug::forget(event.player);
+        engine::mobs::seller::forget(event.player);
     }
 }
 

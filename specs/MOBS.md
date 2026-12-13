@@ -437,9 +437,14 @@ pub struct Seller { pub kind: SellerKind /* Caravan(camp) | Witch(uuid) | Piglin
     pub purse: u32, pub currency: String /* emerald, gold_ingot */, pub payer: Payer /* ColonyStock(camp) | Player(uuid) */ }
 ```
 
-The window and the buy and sell acts work from `Seller`; the caravan is one case and must behave as before, V4's settler
-rows and books included. Witch and Piglin sellers pay and are paid through the player's inventory; their stock and purse
-are saved on the mob. The window closes when the mob dies, is provoked or is over 8 blocks away.
+Mob sellers share the caravan's trade window; the caravan keeps its own settlement and colony inventory behaviour, V4's
+settler rows and books included. Witch and Piglin sellers pay and are paid through the player's inventory; their stock and
+purse are saved on the mob (attachment `foundry_settlements:seller`, seeded from the `foundry_settlements:sellers` data
+map). The window closes when the mob dies or is over 8 blocks away; D4b and G4b add provocation and goodwill.
+
+T0 rows: the witch **stocks** redstone and glowstone dust (emeralds, purse 60-150) and buys nothing yet; D4b adds her
+mushrooms, spider eyes and herbs to `buys`. The piglin row has gold, a purse and no stock until G4b. Both currencies charge
+140% and pay 60% of an item's value. Books and potions are refused, since an item id alone can't say which one.
 
 ### Tests (section 8)
 
