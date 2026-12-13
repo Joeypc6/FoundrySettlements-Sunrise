@@ -187,7 +187,7 @@ fn spawn_off_and_harmless_beat_events_and_per_entity_behaviour_order() {
 #[test]
 fn seam_integrations_guano_beauty_research_and_saves() {
     assert!(crate::core::work::is_fertiliser(GUANO));
-    assert!(crate::core::work::is_fertiliser("minecraft:bone_meal"));
+    assert!(!crate::core::work::is_fertiliser("minecraft:bone_meal"));
     assert_eq!(crate::core::beauty::base_beauty(BOSS_REMAINS), 20.0);
     assert!(crate::core::research_tree::tree().node("foundry/golemcraft").is_some());
 

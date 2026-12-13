@@ -1,7 +1,7 @@
 use super::super::{apiary, guano};
 use crate::core::camp::{Camp, Workplace, ZoneKind, decode, encode};
-use crate::core::jobs::{Detail, Job};
-use crate::core::{BlockView, ColonistId, Counts, Face, Loose, Pos, Reason, Vec3, Work, World};
+use crate::core::jobs::{Action, Detail, Job};
+use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Loose, Pos, Reason, Vec3, Work, World};
 use std::collections::BTreeMap;
 
 const CHEST: Pos = [1, 64, 0];
@@ -16,6 +16,12 @@ struct Farm {
     bats: Vec<(u128, Vec3)>,
     loose: u32,
     dropped: Vec<Pos>,
+    cargo: Counts,
+    bees: Vec<Creature>,
+    resting_bees: Vec<u64>,
+    fed: Vec<u64>,
+    refuse_use: bool,
+    unloaded: bool,
 }
 
 impl World for Farm {
@@ -26,11 +32,14 @@ impl World for Farm {
         false
     }
     fn colonist_pos(&self, _: ColonistId) -> Option<Vec3> {
-        None
+        Some([0.5, 64.0, 0.5])
     }
     fn walk_to(&mut self, _: ColonistId, _: Pos, _: f64) {}
     fn stop(&mut self, _: ColonistId) {}
     fn block(&self, p: Pos) -> BlockView {
+        if self.unloaded {
+            return BlockView::Unloaded;
+        }
         self.blocks.get(&p).map_or(BlockView::Air, |&(id, mature)| BlockView::Block { id: id.into(), mature })
     }
     fn property(&self, _: Pos, _: &str) -> Option<String> {
@@ -40,7 +49,32 @@ impl World for Farm {
         (p == CHEST).then(|| self.stock.clone())
     }
     fn cargo(&self, _: ColonistId) -> Counts {
-        Counts::new()
+        self.cargo.clone()
+    }
+    fn consume(&mut self, _: ColonistId, item: &str) -> Result<(), Reason> {
+        let n = self.cargo.get_mut(item).filter(|n| **n > 0).ok_or_else(|| Reason::WaitingFor(item.into()))?;
+        *n -= 1;
+        Ok(())
+    }
+    fn give(&mut self, _: ColonistId, item: &str, _: Option<&str>) -> Result<(), Reason> {
+        *self.cargo.entry(item.into()).or_default() += 1;
+        Ok(())
+    }
+    fn restore_block(&mut self, _: Pos, _: &str, props: &[(String, String)]) -> bool {
+        assert_eq!(props, [("honey_level".to_owned(), "0".to_owned())]);
+        self.honey = "0";
+        true
+    }
+    fn creatures(&self, _: Pos, _: i32) -> Vec<Creature> {
+        self.bees.clone()
+    }
+    fn ready_to_breed(&self, handle: u64) -> bool {
+        !self.resting_bees.contains(&handle)
+    }
+    fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {
+        self.consume(c, item)?;
+        self.fed.push(target);
+        Ok(())
     }
     fn items(&self, around: Pos, _: i32) -> Vec<Loose> {
         let pos = [around[0] as f64, around[1] as f64, around[2] as f64];
@@ -65,8 +99,11 @@ impl World for Farm {
     fn harvest(&mut self, _: ColonistId, _: Pos) -> Result<(), Reason> {
         Ok(())
     }
-    fn use_on(&mut self, _: ColonistId, _: Pos, _: &str) -> Result<(), Reason> {
-        Ok(())
+    fn use_on(&mut self, c: ColonistId, _: Pos, item: &str) -> Result<(), Reason> {
+        if self.refuse_use {
+            return Err(Reason::Refused("no".into()));
+        }
+        self.consume(c, item)
     }
     fn eat(&mut self, _: ColonistId, _: &str) -> Result<u32, Reason> {
         Ok(0)
@@ -140,6 +177,7 @@ fn farmers_fertilise_a_growing_crop_with_guano() {
     camp.add_zone(ZoneKind::Farm, [4, 64, 4], [5, 64, 4]).unwrap();
     let mut w = Farm::default();
     w.blocks.insert([4, 64, 4], ("minecraft:wheat", true));
+    w.stock.insert("minecraft:bone_meal".into(), 5);
     w.blocks.insert([5, 64, 4], ("minecraft:wheat", false));
     let mut board = Vec::new();
     guano::plan(&camp, &w, &mut board);
@@ -205,4 +243,144 @@ fn armadillo_data_defines_brushing() {
     assert_eq!(product.result, "minecraft:armadillo_scute");
     assert_eq!(product.count, 1);
     assert_eq!(product.interval, 12_000);
+}
+
+const POPPY: &str = "minecraft:poppy";
+
+fn bee(handle: u64, x: f64) -> Creature {
+    Creature { handle, kind: "minecraft:bee".into(), pos: [x, 64.0, 0.5], can_breed: true, ..Creature::default() }
+}
+
+fn worker() -> Camp {
+    let mut camp = camp();
+    camp.enlist(1, "Ada", 0);
+    beekeeper(&mut camp);
+    camp
+}
+
+fn outside(camp: &Camp) -> Pos {
+    let claim = crate::core::claims::Claim::of(camp);
+    (1..400).map(|x| [x, 64, 0]).find(|p| !claim.holds(*p)).unwrap()
+}
+
+fn breedings(camp: &mut Camp, w: &Farm) -> Vec<Job> {
+    let mut board = Vec::new();
+    apiary::plan(camp, w, &mut board);
+    board.retain(|j| matches!(j.detail, Detail::Breed { .. }));
+    board
+}
+
+#[test]
+fn hives_and_bees_outside_the_claim_are_left_alone() {
+    let mut camp = worker();
+    camp.radius = 0;
+    let far = outside(&camp);
+    camp.workplaces[0].station = [far[0] - 1, 64, 0];
+    let mut w = Farm { honey: "5", ..Farm::default() };
+    w.blocks.insert(far, ("minecraft:beehive", false));
+    assert!(harvests(&mut camp, &w).is_empty());
+    w.blocks.insert([far[0] - 1, 64, 0], ("minecraft:beehive", false));
+    w.stock.insert(POPPY.into(), 2);
+    w.bees = vec![bee(1, f64::from(far[0]) + 0.5), bee(2, f64::from(far[0]) + 1.5)];
+    camp.rt.apiary_scan_at = None;
+    assert!(breedings(&mut camp, &w).is_empty());
+    assert_eq!(camp.rt.apiary_hives[&7], [[far[0] - 1, 64, 0]]);
+    let harvest = Action::HiveHarvest { pos: far, tool: "minecraft:glass_bottle".into() };
+    w.cargo.insert("minecraft:glass_bottle".into(), 1);
+    assert_eq!(apiary::act(&mut camp, 0, &mut w, &harvest, 0), Ok(true));
+    assert_eq!(w.honey, "5");
+}
+
+#[test]
+fn only_nearby_ready_bees_are_paired() {
+    let mut camp = worker();
+    let mut w = Farm { bees: vec![bee(1, 0.5), bee(2, 9.5)], ..Farm::default() };
+    w.blocks.insert(HIVE, ("minecraft:beehive", false));
+    w.stock.insert(POPPY.into(), 2);
+    assert!(breedings(&mut camp, &w).is_empty());
+    w.bees = vec![bee(1, 0.5), bee(2, 2.5)];
+    w.resting_bees = vec![2];
+    assert!(breedings(&mut camp, &w).is_empty());
+    w.resting_bees.clear();
+    assert_eq!(breedings(&mut camp, &w)[0].detail, Detail::Breed { food: POPPY.into(), pair: [1, 2] });
+}
+
+#[test]
+fn flowers_are_used_only_when_both_bees_can_be_fed() {
+    let mut camp = worker();
+    let mut w = Farm { bees: vec![bee(1, 0.5), bee(2, 12.5)], ..Farm::default() };
+    w.cargo.insert(POPPY.into(), 2);
+    let feed = Action::BreedBees { pair: [1, 2], food: POPPY.into() };
+    assert_eq!(apiary::act(&mut camp, 0, &mut w, &feed, 0), Ok(true));
+    w.bees[1] = bee(2, 1.5);
+    w.resting_bees = vec![2];
+    assert_eq!(apiary::act(&mut camp, 0, &mut w, &feed, 0), Ok(true));
+    assert!(w.fed.is_empty());
+    assert_eq!(w.cargo[POPPY], 2);
+    w.resting_bees.clear();
+    assert_eq!(apiary::act(&mut camp, 0, &mut w, &feed, 0), Ok(true));
+    assert_eq!(w.fed, [1, 2]);
+    assert_eq!(w.cargo[POPPY], 0);
+}
+
+#[test]
+fn harvest_empties_the_hive_for_one_bottle() {
+    let mut camp = worker();
+    let mut w = Farm { honey: "5", ..Farm::default() };
+    w.blocks.insert(HIVE, ("minecraft:beehive", false));
+    w.cargo.insert("minecraft:glass_bottle".into(), 2);
+    let harvest = Action::HiveHarvest { pos: HIVE, tool: "minecraft:glass_bottle".into() };
+    assert_eq!(apiary::act(&mut camp, 0, &mut w, &harvest, 0), Ok(true));
+    assert_eq!(w.honey, "0");
+    assert_eq!(w.cargo["minecraft:glass_bottle"], 1);
+    assert_eq!(w.cargo["minecraft:honey_bottle"], 1);
+}
+
+#[test]
+fn harvest_without_a_bottle_leaves_the_honey() {
+    let mut camp = worker();
+    let mut w = Farm { honey: "5", ..Farm::default() };
+    w.blocks.insert(HIVE, ("minecraft:beehive", false));
+    let harvest = Action::HiveHarvest { pos: HIVE, tool: "minecraft:glass_bottle".into() };
+    assert!(apiary::act(&mut camp, 0, &mut w, &harvest, 0).is_err());
+    assert_eq!(w.honey, "5");
+}
+
+#[test]
+fn fertilising_uses_exactly_one_guano() {
+    let camp = camp();
+    let mut w = Farm { refuse_use: true, ..Farm::default() };
+    w.blocks.insert([4, 64, 4], ("minecraft:wheat", false));
+    w.cargo.insert(crate::core::mobs::GUANO.into(), 3);
+    assert!(guano::fertilise(&camp, &mut w, ColonistId(1), [4, 64, 4]).is_err());
+    assert_eq!(w.cargo[crate::core::mobs::GUANO], 3);
+    assert_eq!(w.cargo["minecraft:bone_meal"], 0);
+    w.refuse_use = false;
+    assert_eq!(guano::fertilise(&camp, &mut w, ColonistId(1), [4, 64, 4]), Ok(true));
+    assert_eq!(w.cargo[crate::core::mobs::GUANO], 2);
+    assert_eq!(w.cargo["minecraft:bone_meal"], 0);
+}
+
+#[test]
+fn soil_only_zones_are_fertilised_and_the_rule_stops_it() {
+    let mut camp = camp();
+    camp.add_zone(ZoneKind::Farm, [4, 63, 4], [4, 63, 4]).unwrap();
+    let mut w = Farm::default();
+    w.blocks.insert([4, 64, 4], ("minecraft:wheat", false));
+    w.stock.insert(crate::core::mobs::GUANO.into(), 1);
+    camp.rt.mob_rules.bat_guano = false;
+    let mut board = Vec::new();
+    guano::plan(&camp, &w, &mut board);
+    assert!(board.is_empty());
+    camp.rt.mob_rules.bat_guano = true;
+    guano::plan(&camp, &w, &mut board);
+    assert_eq!(board[0].at, [4, 64, 4]);
+}
+
+#[test]
+fn unloaded_surroundings_are_not_reported_as_no_beehive() {
+    let mut camp = worker();
+    let w = Farm { unloaded: true, ..Farm::default() };
+    harvests(&mut camp, &w);
+    assert!(camp.rt.notices.is_empty());
 }

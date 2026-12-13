@@ -2437,6 +2437,12 @@ impl World for SunriseWorld<'_, '_> {
         }).collect()
     }
 
+    fn ready_to_breed(&self, handle: u64) -> bool {
+        let Some(entity) = self.creature(handle) else { return false };
+        let Some(nbt) = entity.nbt(&mut **self.host.borrow_mut()) else { return false };
+        ["Age", "InLove"].iter().all(|key| matches!(nbt.get(&JavaString::from(*key)), None | Some(Tag::Int(0))))
+    }
+
     fn bats_in_claim(&self, claim: &crate::core::claims::Claim) -> Vec<(u128, Vec3)> {
         super::mobs::apiary::bats_in_claim(&mut **self.host.borrow_mut(), self.level, claim)
     }

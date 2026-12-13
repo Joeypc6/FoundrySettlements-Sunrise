@@ -1,6 +1,7 @@
 use crate::core::camp::{Camp, Colonist, block_of};
+use crate::core::claims::Claim;
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{BlockView, Counts, Line, Pos, Reason, ToolKind, Work, World, manhattan, modules};
+use crate::core::{BlockView, Counts, Creature, Line, Pos, Reason, ToolKind, Work, World, manhattan, modules};
 use crate::line;
 
 const SCAN_RADIUS: i32 = 16;
@@ -8,6 +9,8 @@ const SCAN_HEIGHT: i32 = 4;
 const SCAN_EVERY: u64 = 600;
 const HARVEST_TICKS: u32 = 20;
 const XP_HARVEST: u32 = 5;
+const PAIR_RANGE: f64 = 4.0;
+const FEED_TICKS: u32 = 10;
 const FULL_HONEY: &str = "5";
 const BEE: &str = "minecraft:bee";
 const SHEARS: &str = "minecraft:shears";
@@ -50,12 +53,18 @@ fn is_hive(w: &dyn World, p: Pos) -> bool {
     matches!(w.block(p), BlockView::Block { id, .. } if id == "minecraft:beehive" || id == "minecraft:bee_nest")
 }
 
-fn scan(w: &dyn World, station: Pos, cap: usize) -> Vec<Pos> {
+/// The claimed hives near `station`, and whether every claimed cell looked at was loaded.
+fn scan(w: &dyn World, claim: &Claim, station: Pos, cap: usize) -> (Vec<Pos>, bool) {
     let mut found = Vec::new();
+    let mut loaded = true;
     for dy in -SCAN_HEIGHT..=SCAN_HEIGHT {
         for dx in -SCAN_RADIUS..=SCAN_RADIUS {
             for dz in -SCAN_RADIUS..=SCAN_RADIUS {
                 let p = [station[0] + dx, station[1] + dy, station[2] + dz];
+                if !claim.holds(p) {
+                    continue;
+                }
+                loaded &= w.block(p) != BlockView::Unloaded;
                 if is_hive(w, p) {
                     found.push(p);
                 }
@@ -64,7 +73,7 @@ fn scan(w: &dyn World, station: Pos, cap: usize) -> Vec<Pos> {
     }
     found.sort_by_key(|p| (manhattan(*p, station), *p));
     found.truncate(cap);
-    found
+    (found, loaded)
 }
 
 fn owns(camp: &Camp, item: &str, w: &dyn World) -> bool {
@@ -82,14 +91,27 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
         return;
     }
     let now = w.time();
-    if camp.rt.apiary_scan_at.is_none_or(|t| now >= t + SCAN_EVERY || now < t) {
+    let claim = Claim::of(camp);
+    let new_hut = huts.iter().any(|(id, ..)| !camp.rt.apiary_hives.contains_key(id));
+    if new_hut || camp.rt.apiary_scan_at.is_none_or(|t| now >= t + SCAN_EVERY || now < t) {
         camp.rt.apiary_scan_at = Some(now);
-        camp.rt.apiary_hives = huts.iter().map(|&(id, station, tier)| (id, scan(w, station, max_hives(tier)))).collect();
+        camp.rt.apiary_hives.clear();
+        camp.rt.apiary_scanned.clear();
+        for &(id, station, tier) in &huts {
+            let (hives, loaded) = scan(w, &claim, station, max_hives(tier));
+            camp.rt.apiary_hives.insert(id, hives);
+            if loaded {
+                camp.rt.apiary_scanned.insert(id);
+            }
+        }
     }
+    let known_empty = huts.iter().all(|(id, ..)| {
+        camp.rt.apiary_scanned.contains(id) && camp.rt.apiary_hives.get(id).into_iter().flatten().all(|p| w.block(*p) != BlockView::Unloaded)
+    });
     let mut any_hive = false;
     let mut taken = Vec::new();
     for (id, station, _) in huts {
-        let hives: Vec<Pos> = camp.rt.apiary_hives.get(&id).into_iter().flatten().copied().filter(|p| is_hive(w, *p)).collect();
+        let hives: Vec<Pos> = camp.rt.apiary_hives.get(&id).into_iter().flatten().copied().filter(|p| claim.holds(*p) && is_hive(w, *p)).collect();
         any_hive |= !hives.is_empty();
         let mode = HarvestMode::parse(modules::get(camp, id, "harvest"));
         for &pos in &hives {
@@ -102,29 +124,67 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
             board.push(Job { key: JobKey::HiveHarvest { pos }, at: pos, urgent: false, detail: Detail::HiveHarvest { tool: tool.to_owned() } });
         }
         if modules::get(camp, id, "breed") != "off" && !hives.is_empty() {
-            plan_breeding(camp, w, board, id, station, hives.len());
+            plan_breeding(camp, w, board, &claim, id, station, hives.len());
         }
     }
-    if !any_hive && !camp.rt.apiary_no_hive_notified {
+    if any_hive {
+        camp.rt.apiary_no_hive_notified = false;
+    } else if known_empty && !camp.rt.apiary_no_hive_notified {
         camp.rt.notices.push(line!("message.foundry_settlements.mobs_apiary_no_hive", "No beehive"));
+        camp.rt.apiary_no_hive_notified = true;
     }
-    camp.rt.apiary_no_hive_notified = !any_hive;
 }
 
-fn plan_breeding(camp: &Camp, w: &dyn World, board: &mut Vec<Job>, hut: u32, station: Pos, hives: usize) {
-    let bees: Vec<_> = w.creatures(station, SCAN_RADIUS).into_iter().filter(|c| c.kind == BEE).collect();
+fn bees_near(w: &dyn World, claim: &Claim, around: Pos) -> Vec<Creature> {
+    w.creatures(around, SCAN_RADIUS).into_iter().filter(|c| c.kind == BEE && claim.holds(block_of(c.pos))).collect()
+}
+
+fn may_feed(w: &dyn World, bee: &Creature) -> bool {
+    bee.can_breed && !bee.baby && !bee.downed && !bee.corpse && w.ready_to_breed(bee.handle)
+}
+
+fn close(a: &Creature, b: &Creature) -> bool {
+    (0..3).map(|i| (a.pos[i] - b.pos[i]).powi(2)).sum::<f64>() <= PAIR_RANGE * PAIR_RANGE
+}
+
+fn plan_breeding(camp: &Camp, w: &dyn World, board: &mut Vec<Job>, claim: &Claim, hut: u32, station: Pos, hives: usize) {
+    let bees = bees_near(w, claim, station);
     if bees.len() >= hives * 3 {
         return;
     }
-    let ready: Vec<_> = bees.iter().filter(|b| b.can_breed && !b.baby).take(2).collect();
     let Some(food) = FLOWERS.iter().find(|f| camp.stock(w, f) >= 2) else { return };
-    let [a, b] = ready[..] else { return };
+    let ready: Vec<_> = bees.iter().filter(|b| may_feed(w, b)).collect();
+    let pair = ready.iter().enumerate().find_map(|(n, a)| ready[n + 1..].iter().find(|b| close(a, b)).map(|b| (*a, *b)));
+    let Some((a, b)) = pair else { return };
     board.push(Job {
         key: JobKey::Breed { zone: hut, kind: BEE.to_owned() },
         at: block_of(a.pos),
         urgent: false,
         detail: Detail::Breed { food: (*food).to_owned(), pair: [a.handle, b.handle] },
     });
+}
+
+pub(crate) fn feed_stage(at: Pos, food: &str, pair: [u64; 2]) -> Stage {
+    Stage::timed(at, Action::BreedBees { pair, food: food.to_owned() }, FEED_TICKS)
+}
+
+/// Feeds both bees in one go, so no flower is used unless the two can breed.
+fn feed(camp: &mut Camp, i: usize, w: &mut dyn World, pair: [u64; 2], food: &str) -> Result<bool, Reason> {
+    let id = camp.colonists[i].id;
+    if w.cargo(id).get(food).copied().unwrap_or(0) < 2 {
+        return Err(Reason::WaitingFor(food.to_owned()));
+    }
+    let Some(here) = w.colonist_pos(id) else { return Ok(true) };
+    let bees = bees_near(w, &Claim::of(camp), block_of(here));
+    let found = pair.map(|handle| bees.iter().find(|b| b.handle == handle && may_feed(w, b)));
+    let [Some(a), Some(b)] = found else { return Ok(true) };
+    if !close(a, b) {
+        return Ok(true);
+    }
+    for handle in pair {
+        w.interact(id, handle, food)?;
+    }
+    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -150,30 +210,40 @@ pub(crate) fn stage(
 }
 
 pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action, now: u64) -> Result<bool, Reason> {
-    let Action::HiveHarvest { pos, tool } = action else {
-        return Ok(true);
-    };
-    if w.property(*pos, "honey_level").as_deref() != Some(FULL_HONEY) {
+    match action {
+        Action::BreedBees { pair, food } => feed(camp, i, w, *pair, food),
+        Action::HiveHarvest { pos, tool } => harvest(camp, i, w, *pos, tool, now),
+        _ => Ok(true),
+    }
+}
+
+fn harvest(camp: &mut Camp, i: usize, w: &mut dyn World, pos: Pos, tool: &str, now: u64) -> Result<bool, Reason> {
+    if !Claim::of(camp).holds(pos) || w.property(pos, "honey_level").as_deref() != Some(FULL_HONEY) {
         return Ok(true);
     }
     let id = camp.colonists[i].id;
-    if w.cargo(id).get(tool).copied().unwrap_or(0) == 0 && !w.equipment(id).values().any(|item| item == tool) {
-        return Err(Reason::WaitingFor(tool.clone()));
-    }
-    let Some(block) = w.block_id(*pos) else {
+    let Some(block) = w.block_id(pos) else {
         return Err(Reason::Unloaded);
     };
+    // The tool is paid for first, so emptying the hive can't lose the honey.
+    let shears = tool == SHEARS;
+    if shears {
+        w.wear_tool(id, SHEARS, 1)?;
+    } else {
+        w.consume(id, BOTTLE)?;
+    }
     // Writing the state directly harvests without angering the bees.
-    if !w.restore_block(*pos, &block, &[("honey_level".to_owned(), "0".to_owned())]) {
+    if !w.restore_block(pos, &block, &[("honey_level".to_owned(), "0".to_owned())]) {
+        if !shears {
+            w.give(id, BOTTLE, None)?;
+        }
         return Err(Reason::Refused("hive could not be emptied".into()));
     }
-    if tool == SHEARS {
-        w.wear_tool(id, SHEARS, 1)?;
+    if shears {
         for _ in 0..3 {
             w.give(id, "minecraft:honeycomb", None)?;
         }
     } else {
-        w.consume(id, BOTTLE)?;
         w.give(id, "minecraft:honey_bottle", None)?;
     }
     camp.gain(i, Work::Ranch, XP_HARVEST, now);

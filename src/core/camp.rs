@@ -805,6 +805,7 @@ pub struct Runtime {
     /// #371: each beekeeper hut's hives, when they were last looked for, and the guano clock.
     pub apiary_hives: BTreeMap<u32, Vec<Pos>>,
     pub apiary_scan_at: Option<u64>,
+    pub apiary_scanned: std::collections::BTreeSet<u32>,
     pub apiary_no_hive_notified: bool,
     pub guano_check_at: Option<u64>,
     pub fish_carry: u32,
@@ -4183,9 +4184,7 @@ impl Camp {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
                 if item == super::mobs::GUANO {
-                    w.consume(id, item)?;
-                    w.give(id, super::mobs::guano::BONE_MEAL, None)?;
-                    return w.use_on(id, *pos, super::mobs::guano::BONE_MEAL).map(|_| true);
+                    return super::mobs::guano::fertilise(self, w, id, *pos);
                 }
                 w.use_on(id, *pos, item).map(|_| true)
             }
@@ -4383,6 +4382,7 @@ impl Camp {
             Action::PackLoad { .. }
             | Action::PackUnload { .. }
             | Action::HiveHarvest { .. }
+            | Action::BreedBees { .. }
             | Action::CureMob { .. }
             | Action::RepairGolem { .. }
             | Action::BuildGolem { .. } => super::mobs::act(self, i, w, action, now),

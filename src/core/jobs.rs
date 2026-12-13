@@ -373,6 +373,7 @@ pub enum Action {
     PackLoad { target: u64, from: Pos, item: String, count: u32 },
     PackUnload { target: u64, to: Pos },
     HiveHarvest { pos: Pos, tool: String },
+    BreedBees { pair: [u64; 2], food: String },
     CureMob { target: u64, bed: Pos },
     RepairGolem { target: u64 },
     BuildGolem { order: u32, kind: super::mobs::GolemKind, pos: Pos },

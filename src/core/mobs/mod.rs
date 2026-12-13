@@ -361,7 +361,7 @@ pub(crate) fn stage(
 pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action, now: u64) -> Result<bool, Reason> {
     match action {
         Action::PackLoad { .. } | Action::PackUnload { .. } => pack::act(camp, i, w, action, now),
-        Action::HiveHarvest { .. } => apiary::act(camp, i, w, action, now),
+        Action::HiveHarvest { .. } | Action::BreedBees { .. } => apiary::act(camp, i, w, action, now),
         Action::CureMob { .. } => cure::act(camp, i, w, action, now),
         Action::RepairGolem { .. } | Action::BuildGolem { .. } => golems::act(camp, i, w, action, now),
         _ => Ok(true),
