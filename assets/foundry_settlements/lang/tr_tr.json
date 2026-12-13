@@ -1817,6 +1817,7 @@
   "ui.foundry_settlements.research_hint": "Maliyet, süre ve gereksinimleri görmek için ağaçtan bir konu seç.",
   "ui.foundry_settlements.research_ready": "Başlamaya hazır",
   "ui.foundry_settlements.research_jump_running": "Sürene git",
+  "ui.foundry_settlements.research_jump_none": "Yürütülen araştırma yok",
   "ui.foundry_settlements.research_start_button": "Araştırmayı başlat",
   "ui.foundry_settlements.research_cancel_button": "Araştırmayı iptal et",
   "ui.foundry_settlements.research_locked_button": "Kilitli",

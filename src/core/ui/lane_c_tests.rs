@@ -928,6 +928,42 @@ fn research_header_and_footer_fit_every_size() {
     }
 }
 
+/// The Jump button's hit and the tooltip drawn when the pointer rests on it.
+fn research_jump_hovered(view: &View, code: &str) -> (bool, Option<String>, Option<String>) {
+    let size = [640.0, 360.0];
+    let map = lang(code);
+    let tr = move |k: &str| map.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+    let env = |pointer| Env { measure: &super::no_cut_tests::mc_measure, tr: &tr, pointer, pressed: None };
+    let viewport = compose::research_map::Viewport::default();
+    let idle = compose::compose_research_sized(view, 0, viewport, size, &env([0.0, 0.0]));
+    let hit = idle.hits.iter().find(|h| h.target == Target::ResearchJumpRunning).expect("jump button");
+    let centre = [hit.rect[0] + hit.rect[2] / 2.0, hit.rect[1] + hit.rect[3] / 2.0];
+    let over = compose::compose_research_sized(view, 0, viewport, size, &env(centre));
+    let drawn = over.cmds.iter().find_map(|c| match c { Cmd::Tooltip(lines) => Some(lines.join("\n")), _ => None });
+    (hit.enabled, hit.tip.clone(), drawn)
+}
+
+#[test]
+fn research_jump_without_running_research_says_so() {
+    for manage in [true, false] {
+        let view = sample_research(manage, Some(1), NodeState::Available);
+        for (code, reason) in [("en_us", "No research is running"), ("de_de", "Es läuft keine Forschung")] {
+            let (enabled, tip, drawn) = research_jump_hovered(&view, code);
+            assert!(!enabled, "{code} {manage}");
+            assert_eq!((tip.as_deref(), drawn.as_deref()), (Some(reason), Some(reason)), "{code} {manage}");
+            assert_ne!(tip.as_ref(), lang(code).get("ui.foundry_settlements.no_rights").and_then(|v| v.as_str()).map(str::to_owned).as_ref());
+        }
+    }
+}
+
+#[test]
+fn research_jump_with_running_research_stays_enabled() {
+    for manage in [true, false] {
+        let (enabled, tip, drawn) = research_jump_hovered(&sample_research(manage, Some(1), NodeState::Running(45)), "en_us");
+        assert_eq!((enabled, tip, drawn), (true, None, None), "{manage}");
+    }
+}
+
 #[test]
 fn research_footer_buttons_keep_their_actions() {
     let view = sample_research(true, Some(1), NodeState::Running(45));
