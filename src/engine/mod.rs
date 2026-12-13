@@ -706,6 +706,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     filth::slow_pass(host, level, time);
     // BURN2
     burns::tick(host, level, time);
+    // Last, so a panic in earlier tick work cannot roll back a placed contribution while its credit stays.
+    build_contribution::drain(host);
 }
 
 /// FACTIONS-EVO WS: closes the evolution day with the camps' points and workers; a new tier is told to all.

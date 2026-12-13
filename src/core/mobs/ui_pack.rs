@@ -14,48 +14,15 @@ pub struct PackLive {
     pub name: String,
     pub slots: u8,
     pub stacks: Vec<(String, u32)>,
-    pub held: Option<(String, u32)>,
+    /// The viewer's filled inventory slots: slot, item, count.
+    pub inventory: Vec<(u32, String, u32)>,
 }
 
 pub(crate) fn view(camp: &Camp, uuid: u128, player: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
     let pack = live.pack.as_ref().filter(|p| p.uuid == uuid && p.slots > 0)?;
     let mut b = Rows::new(camp, player);
-    let can_load = pack.stacks.len() < usize::from(pack.slots) && pack.held.is_some();
-    let held_lead = pack.held.as_ref().map(|(item, n)| Txt::lit(format!("{} x{n}", short(item).replace('_', " "))));
-    b.button(
-        held_lead,
-        Txt::key("screen.foundry_settlements.mobs_pack_load"),
-        None,
-        Click::Mob(MobClick::PackLoad { uuid }),
-        can_load,
-        false,
-    );
-    b.push(Row::Header(Txt::key("screen.foundry_settlements.mobs_pack")));
-    if pack.stacks.is_empty() {
-        b.push(Row::text(Txt::key("screen.foundry_settlements.nothing"), Tone::Muted));
-    } else {
-        for (slot, (item, count)) in pack.stacks.iter().enumerate() {
-            let click = Click::Mob(MobClick::PackUnload { uuid, slot });
-            let may = b.allowed(&click);
-            let btn = RowButton {
-                label: Txt::key("screen.foundry_settlements.mobs_pack_unload"),
-                tip: None,
-                right: false,
-                enabled: may,
-                marked: false,
-            };
-            let row = Row::Goods {
-                icon: item.clone(),
-                title: Txt::lit(short(item).replace('_', " ")),
-                sub: Txt::lit(String::new()),
-                value: Txt::lit(format!("x{count}")),
-                tone: Tone::Ink,
-                tip: None,
-                buttons: vec![btn],
-            };
-            b.act(row, click);
-        }
-    }
+    let manage = camp.can(player, Action::ManageHuts);
+    rows(&mut b, pack, manage);
     let title = Txt::Template {
         en: "%s - %s".into(),
         args: vec![Txt::lit(&pack.name), Txt::key("screen.foundry_settlements.mobs_pack")],
@@ -81,6 +48,54 @@ pub(crate) fn view(camp: &Camp, uuid: u128, player: u128, live: &Live, scroll: u
         body: Body::Letter(paper),
     };
     Some((view, targets(Screen::Animal(uuid), b.clicks)))
+}
+
+/// The pack rows, shared with the animal window.
+pub(crate) fn rows(b: &mut Rows, pack: &PackLive, manage: bool) {
+    let uuid = pack.uuid;
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.mobs_pack")));
+    if pack.stacks.is_empty() {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.nothing"), Tone::Muted));
+    } else {
+        for (slot, (item, count)) in pack.stacks.iter().enumerate() {
+            let click = Click::Mob(MobClick::PackUnload { uuid, slot });
+            let btn = RowButton {
+                label: Txt::key("screen.foundry_settlements.mobs_pack_unload"),
+                tip: None,
+                right: false,
+                enabled: manage,
+                marked: false,
+            };
+            let row = Row::Goods {
+                icon: item.clone(),
+                title: Txt::lit(short(item).replace('_', " ")),
+                sub: Txt::lit(String::new()),
+                value: Txt::lit(format!("x{count}")),
+                tone: Tone::Ink,
+                tip: None,
+                buttons: vec![btn],
+            };
+            b.act(row, click);
+        }
+    }
+    if pack.inventory.is_empty() {
+        return;
+    }
+    let room = pack.stacks.len() < usize::from(pack.slots);
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.mobs_pack_inventory")));
+    for (slot, item, count) in &pack.inventory {
+        let load = RowButton { label: Txt::key("screen.foundry_settlements.mobs_pack_load"), tip: None, right: false, enabled: manage && room, marked: false };
+        let row = Row::Goods {
+            icon: item.clone(),
+            title: Txt::lit(short(item).replace('_', " ")),
+            sub: Txt::lit(String::new()),
+            value: Txt::lit(format!("x{count}")),
+            tone: Tone::Ink,
+            tip: None,
+            buttons: vec![load],
+        };
+        b.act(row, Click::Mob(MobClick::PackLoad { uuid, slot: *slot, item: item.clone() }));
+    }
 }
 
 pub(crate) fn apply(_camp: &mut Camp, screen: Screen, _click: &MobClick) -> Option<Screen> {

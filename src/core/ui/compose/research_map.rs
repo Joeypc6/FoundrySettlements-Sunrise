@@ -1,7 +1,7 @@
 use super::{Cmd, Env, Hit, Target};
 use crate::core::ui::ids::{Act, Id};
 use crate::core::ui::list::{inside, Rect, ellipsize};
-use crate::core::ui::research::{NodeState, Research};
+use crate::core::ui::research::{NodeState, Research, title};
 use crate::core::ui::research_layout::era_key;
 
 const CARD_W: f32 = 112.0;
@@ -128,7 +128,8 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
         cmds.push(Cmd::Item { item: node.card.icon.clone(), at: [rect[0] + 2.0, rect[1] + 2.0], size: icon });
         let name_x = rect[0] + icon + 4.0;
         let name_width = (rect[2] - icon - 16.0).max(0.0);
-        let shown = ellipsize(&node.name, name_width, env.measure);
+        let name = title(&node.id).render(env.tr);
+        let shown = ellipsize(&name, name_width, env.measure);
         cmds.push(Cmd::Text { text: shown, at: [name_x, rect[1] + 3.0], argb: ink, shadow: false, scale: 1.0 });
         let mx = rect[0] + rect[2] - 10.0;
         let my = rect[1] + 2.0;
@@ -153,7 +154,7 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
             let x = rect[0] + 2.0 + i as f32 * (unlock_size + 1.0);
             if x + unlock_size <= rect[0] + rect[2] { cmds.push(Cmd::Item { item: item.clone(), at: [x, rect[1] + rect[3] - unlock_size - 4.0], size: unlock_size }); }
         }
-        hits.push(Hit { rect, target: Target::Send(Id::new(Act::ResearchSelect, current).with_scroll(scroll)), enabled: true, tip: Some(node.name.clone()) });
+        hits.push(Hit { rect, target: Target::Send(Id::new(Act::ResearchSelect, current).with_scroll(scroll)), enabled: true, tip: Some(name) });
     }
 }
 
@@ -187,9 +188,9 @@ mod tests {
     #[test]
     fn cards_use_branch_local_selection_and_stay_inside_bounds() {
         use crate::core::ui::research_layout::{Card, Graph, GraphNode, Link};
-        let node = |branch, column, name: &str| GraphNode {
+        let node = |branch, column, id: &str| GraphNode {
             card: Card { branch, column, row: 0, icon: "minecraft:stone".into(), unlocks: vec![] },
-            name: name.into(), state: NodeState::Available,
+            id: id.into(), state: NodeState::Available,
         };
         let research = Research {
             graph: Graph { branches: vec!["a".into(), "b".into()], nodes: vec![node(1, 0, "other"), node(0, 0, "first"), node(0, 1, "second")], links: vec![Link { from: 1, to: 2 }] },

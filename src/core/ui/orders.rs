@@ -10,6 +10,7 @@ use super::view::Txt;
 use super::wire::{Reader, Writer};
 use crate::core::camp::Camp;
 use crate::core::damage::GhostBlock;
+use crate::core::line::Arg;
 use crate::core::modules::{RequestKind, Scope};
 use crate::core::screens::{Live, asker, request_status};
 use crate::core::work_orders_ui as wo;
@@ -256,9 +257,10 @@ pub fn orders(camp: &Camp, live: &Live, t: &mut Ext) -> Orders {
     }
     let mut damaged = Vec::new();
     for (building, ghosts) in by_building.into_iter().take(MAX_ROWS) {
-        let name = match camp.standing_orders().into_iter().find(|o| o.origin == building) {
-            Some(o) => Txt::lit(o.blueprint.name.replace('_', " ")),
-            None => Txt::key("block.foundry_settlements.town_hall"),
+        let name = match camp.damaged_building_name(building) {
+            Arg::Str(s) => Txt::lit(s),
+            Arg::Line(l) => Txt::from(l),
+            Arg::Item(id) => Txt::item(&id),
         };
         let mut items: BTreeMap<String, u32> = BTreeMap::new();
         for g in &ghosts {

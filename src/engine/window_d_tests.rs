@@ -199,8 +199,8 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
     for s in all {
         match s {
             Work | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) => {}
-            // ANIMALS/MOBS/INFESTATION: nothing opens these until U1, U2, G1 and I7 draw them; they then join `all`.
-            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Infestation | Letter(_) | Asks => {}
+            // ANIMALS/MOBS/INFESTATION: these need live data or are covered by their own tests.
+            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Infestation | Letter(_) | Asks | Seller { .. } => {}
         }
     }
     all.to_vec()

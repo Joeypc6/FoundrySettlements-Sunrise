@@ -73,7 +73,7 @@ impl EventKind {
             EventKind::LevelUp { work, level } => line!("event.foundry_settlements.level_up", "reached %s level %s", work.title_line(), *level),
             EventKind::Perk { name } => line!("event.foundry_settlements.perk", "learned %s", perk_line(name)),
             EventKind::Attacked { by } => line!("event.foundry_settlements.attacked", "was attacked by %s", short(by)),
-            EventKind::Gift { item, .. } => line!("event.foundry_settlements.gift", "was given %s", short(item)),
+            EventKind::Gift { item, .. } => line!("event.foundry_settlements.gift", "was given %s", crate::core::Arg::item(item)),
             EventKind::SawDeath { name } => line!("event.foundry_settlements.saw_death", "mourned %s", name),
             EventKind::Friend { name } => line!("event.foundry_settlements.friend", "became friends with %s", name),
             EventKind::Rival { name } => line!("event.foundry_settlements.rival", "fell out with %s", name),

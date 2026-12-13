@@ -1429,6 +1429,7 @@ fn colony_build_helpers_never_reenter_state() {
 fn animal_allegiance_hooks_take_no_state() {
     with_state(|_| {
         super::animals::allegiance::probe(9999);
+        super::mobs::predator::probe(9999);
     });
 }
 

@@ -168,6 +168,7 @@ pub mod prison;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;
+pub mod research_text;
 pub mod research_tree;
 pub mod preview;
 pub mod build_contribution;
@@ -855,7 +856,7 @@ impl Reason {
         match self {
             Reason::NoPath => Line::new("status.foundry_settlements.no_path", "No Path"),
             Reason::NoTool(t) => Line::new("status.foundry_settlements.no_tool", "No Tool (%s)").with(short(t)),
-            Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(craft_permission::title(i)),
+            Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(Arg::item(i)),
             Reason::NoStorageSpace => Line::new("status.foundry_settlements.no_storage_space", "No Storage Space"),
             Reason::Protected => Line::new("status.foundry_settlements.protected", "Protected"),
             Reason::Unloaded => Line::new("status.foundry_settlements.site_unloaded", "Site Unloaded"),
@@ -864,8 +865,8 @@ impl Reason {
             Reason::WorkSpotBlocked => Line::new("status.foundry_settlements.work_spot_blocked", "Work spot blocked"),
             Reason::NoBed => Line::new("status.foundry_settlements.no_bed", "No Bed"),
             Reason::NoFood => Line::new("status.foundry_settlements.no_food", "No Food"),
-            Reason::MissingPart(i) => Line::new("status.foundry_settlements.missing_part", "Missing part: %s").with(short(i)),
-            Reason::PartRotten(i) => Line::new("status.foundry_settlements.part_rotten", "Part rotten: %s").with(short(i)),
+            Reason::MissingPart(i) => Line::new("status.foundry_settlements.missing_part", "Missing part: %s").with(Arg::item(i)),
+            Reason::PartRotten(i) => Line::new("status.foundry_settlements.part_rotten", "Part rotten: %s").with(Arg::item(i)),
             Reason::NeedsTwoGuards => Line::new("status.foundry_settlements.needs_two_guards", "Needs 2 guards"),
             Reason::GuardsNoWeapons => Line::new("status.foundry_settlements.guards_no_weapons", "Guards have no weapons"),
             Reason::NoPathToHive => Line::new("status.foundry_settlements.no_path_to_hive", "No path to the hive"),
@@ -1282,6 +1283,21 @@ pub trait World {
     fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {
         let _ = (c, target, item);
         Err(Reason::Refused("interactions unsupported".into()))
+    }
+
+    /// Uses a bone meal of its own on the block at `pos`; cargo is not touched and nothing is left over.
+    fn apply_bone_meal(&mut self, _c: ColonistId, _pos: Pos) -> Result<(), Reason> {
+        Err(Reason::Refused("fertilising unsupported".into()))
+    }
+
+    /// Whether this grown animal is off its breeding cooldown and not already in love.
+    fn ready_to_breed(&self, _handle: u64) -> bool {
+        false
+    }
+
+    /// Bats (uuid, position) on the claim's loaded chunks.
+    fn bats_in_claim(&self, _claim: &claims::Claim) -> Vec<(u128, Vec3)> {
+        Vec::new()
     }
 
     /// Items lying within `radius` blocks of `around`.

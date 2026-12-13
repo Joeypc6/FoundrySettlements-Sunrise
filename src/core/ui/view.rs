@@ -144,7 +144,8 @@ impl BuildPalette {
 }
 
 /// The format's version: a client that gets another one draws nothing and closes.
-pub const VERSION: u8 = 8;
+// 9 = per-viewer item names (#799), 10 = research ids (#800).
+pub const VERSION: u8 = 10;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;
@@ -160,6 +161,12 @@ pub enum Txt {
     Key { key: String, args: Vec<Txt> },
     /// Literal text with `%s` holes (a joined list).
     Template { en: String, args: Vec<Txt> },
+    /// An item or block id, shown by its name in the viewer's language, else by the humanised id.
+    Item(String),
+}
+
+fn item_translation(id: &str, tr: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    crate::core::modules::item_keys(id).iter().find_map(|key| tr(key))
 }
 
 impl Txt {
@@ -179,12 +186,26 @@ impl Txt {
         Txt::Key { key: key.to_owned(), args: Vec::new() }
     }
 
+    pub fn item(id: &str) -> Txt {
+        Txt::Item(id.to_owned())
+    }
+
+    /// Whether this renders in the viewer's language, not as server-built or fallback English.
+    pub fn translated(&self, tr: &dyn Fn(&str) -> Option<String>) -> bool {
+        match self {
+            Txt::Lit(_) => false,
+            Txt::Item(id) => item_translation(id, tr).is_some(),
+            Txt::Key { .. } | Txt::Template { .. } => true,
+        }
+    }
+
     /// The text with `tr` as the translation (`None` for a missing key shows the key itself).
     pub fn render(&self, tr: &dyn Fn(&str) -> Option<String>) -> String {
         match self {
             Txt::Lit(s) => s.clone(),
             Txt::Key { key, args } => fill(&tr(key).unwrap_or_else(|| key.clone()), args, tr),
             Txt::Template { en, args } => fill(en, args, tr),
+            Txt::Item(id) => item_translation(id, tr).unwrap_or_else(|| crate::core::modules::item_name(id)),
         }
     }
 
@@ -204,6 +225,10 @@ impl Txt {
                 w.str(en);
                 write_args(w, args);
             }
+            Txt::Item(id) => {
+                w.u8(3);
+                w.str(id);
+            }
         }
     }
 
@@ -215,6 +240,7 @@ impl Txt {
             0 => Txt::Lit(r.str()?),
             1 => Txt::Key { key: r.str()?, args: read_args(r, depth)? },
             2 => Txt::Template { en: r.str()?, args: read_args(r, depth)? },
+            3 => Txt::Item(r.str()?),
             _ => return None,
         })
     }
@@ -222,7 +248,7 @@ impl Txt {
     /// The lang keys this text and its arguments use.
     pub fn keys(&self, out: &mut Vec<String>) {
         match self {
-            Txt::Lit(_) => {}
+            Txt::Lit(_) | Txt::Item(_) => {}
             Txt::Key { key, args } => {
                 out.push(key.clone());
                 args.iter().for_each(|a| a.keys(out));
@@ -310,6 +336,7 @@ impl From<&Line> for Txt {
         let args: Vec<Txt> = l.args.iter().map(|a| match a {
             Arg::Str(s) => Txt::Lit(s.clone()),
             Arg::Line(l) => Txt::from(l),
+            Arg::Item(id) => Txt::item(id),
         }).collect();
         match (l.key.is_empty(), args.is_empty()) {
             (false, _) => Txt::Key { key: l.key.to_owned(), args },

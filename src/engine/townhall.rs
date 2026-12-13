@@ -125,6 +125,12 @@ pub fn refresh(camps: &[Camp]) {
     super::fire::refresh(camps);
 }
 
+/// The owner and name of the colony whose claim holds `p`.
+pub(crate) fn claim_at(p: crate::core::Pos) -> Option<(u128, String)> {
+    let claims = CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
+    claims::claimed_by(&claims, p).map(|i| (claims[i].owner, claims[i].name.clone()))
+}
+
 /// Whether `p` is on the land of a colony other than the one whose claim centre is `own` (raid spawns).
 pub fn foreign_claim(p: crate::core::Pos, own: crate::core::Pos) -> bool {
     CLAIMS.lock().is_ok_and(|c| c.iter().any(|c| c.heart() != own && c.holds(p)))

@@ -95,6 +95,7 @@ pub(super) fn side_of(host: &dyn Host, snap: &Snapshot, owner: Side, entity: Ent
 fn provoked(snap: &Snapshot, animal: u32, target: u32) -> bool {
     let now = NOW.load(Ordering::Relaxed);
     super::trained::ordered(animal) == Some(target)
+        || crate::engine::mobs::predator::hunting(animal) == Some(target)
         || [Some(animal), snap.masters.get(&animal).copied()]
             .into_iter()
             .flatten()
