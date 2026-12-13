@@ -109,6 +109,8 @@ pub(crate) mod sheet_tests;
 #[cfg(test)]
 mod tab_snapshot_tests;
 #[cfg(test)]
+pub(crate) mod rtl_tests;
+#[cfg(test)]
 mod registry_tests;
 #[cfg(test)]
 mod work_tests;

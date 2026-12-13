@@ -26,6 +26,16 @@ fn saved_craft_recipe_without_execution_metadata_still_loads() {
     let recipe: Recipe = serde_json::from_str(r#"{"inputs":[["minecraft:oak_planks",2]],"output":"minecraft:stick","count":4}"#).unwrap();
     assert_eq!(recipe.inputs, vec![("minecraft:oak_planks".into(), 2)]);
     assert!(recipe.execution.is_none());
+    let table: Recipe = serde_json::from_str(
+        r#"{"inputs":[["minecraft:oak_planks",6]],"output":"minecraft:oak_stairs","count":4,"execution":{"id":"minecraft:oak_stairs","width":3,"height":3,"slots":["minecraft:oak_planks",null,null,"minecraft:oak_planks","minecraft:oak_planks",null,"minecraft:oak_planks","minecraft:oak_planks","minecraft:oak_planks"]}}"#,
+    )
+    .unwrap();
+    assert!(matches!(table.execution, Some(RecipeExecution::Crafting(_))));
+    let cut: Recipe = serde_json::from_str(
+        r#"{"inputs":[["minecraft:stone",1]],"output":"minecraft:stone_bricks","count":1,"execution":{"id":"minecraft:stone_bricks_from_stone_stonecutting","input":"minecraft:stone"}}"#,
+    )
+    .unwrap();
+    assert!(matches!(cut.execution, Some(RecipeExecution::Stonecutting(StonecutterRecipe { station: None, .. }))));
 }
 
 fn bp(item: &str, n: usize) -> Blueprint {
@@ -204,4 +214,72 @@ fn the_list_shows_each_answer_with_a_switch_and_a_revoke() {
     let (_, t) = crate::core::ui::build::view(&camp, Screen::CraftPermissions, camp.owner, &Live::default(), 0).unwrap();
     assert!(t.rows.contains(&Click::CraftAnswer { item: STAIRS.into(), answer: Some(Answer::Refused) }));
     assert!(t.rows.contains(&Click::CraftAnswer { item: STAIRS.into(), answer: None }));
+}
+
+#[test]
+fn stonecutter_orders_require_real_colony_stonecutter_and_bind_station() {
+    const STONE: &str = "minecraft:stone";
+    const BRICKS: &str = "minecraft:stone_bricks";
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    add(m.containers.get_mut(&STOCK).unwrap(), STONE, 6);
+    m.making = vec![Candidate {
+        recipe: Recipe {
+            inputs: vec![(STONE.into(), 1)],
+            output: BRICKS.into(),
+            count: 1,
+            execution: Some(RecipeExecution::Stonecutting(StonecutterRecipe {
+                id: "minecraft:stone_bricks_from_stone_stonecutting".into(),
+                input: STONE.into(),
+                station: None,
+            })),
+        },
+        station: Station::Stonecutter,
+    }];
+    let _id = camp.place_order(bp(BRICKS, 4), [4, 64, 4], 0, None, &[], None).unwrap();
+    camp.tick(&mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.rt.asks.signals.clear();
+
+    assert!(plan(&mut camp, &m).is_empty());
+    let kind = craft_kind(BRICKS);
+    assert_eq!(camp.rt.asks.signals.iter().find(|s| s.name == kind).unwrap().craft.as_ref().unwrap().lacks, Some(Station::Stonecutter));
+
+    camp.answer_craft(BRICKS, Some(Answer::Allowed));
+    assert!(plan(&mut camp, &m).is_empty(), "waits until a real stonecutter exists");
+
+    let cutter = [7, 64, 9];
+    m.blocks.insert(cutter, BlockView::Block { id: "minecraft:stonecutter".into(), mature: false });
+    let board = plan(&mut camp, &m);
+    assert_eq!(crafts(&board), vec![(BRICKS.to_owned(), 4)]);
+    assert!(matches!(board[0].key, JobKey::Make { .. }));
+    assert_eq!(board[0].at, cutter);
+    let Detail::Prepare { recipe, .. } = &board[0].detail else { panic!("expected stonecutter craft job") };
+    assert!(matches!(
+        &recipe.execution,
+        Some(RecipeExecution::Stonecutting(StonecutterRecipe { station: Some(pos), .. })) if *pos == cutter
+    ));
+
+    camp.crafting.set_keep(STONE, 4);
+    assert!(plan(&mut camp, &m).is_empty(), "kept stock is never used for stonecutting");
+    camp.crafting.set_keep(STONE, 0);
+
+    m.blocks.remove(&cutter);
+    assert!(plan(&mut camp, &m).is_empty(), "stops planning once stonecutter is removed");
+}
+
+#[test]
+fn a_cheaper_recipe_at_a_missing_station_does_not_block_one_the_colony_can_work() {
+    for missing in [Station::Stonecutter, Station::Furnace] {
+        let (mut m, mut camp, id) = setup(&[(PLANKS, 18), ("minecraft:stone", 3)], true);
+        m.making.push(cand(&[("minecraft:stone", 1)], STAIRS, 4, missing));
+        assert_eq!(camp.order_missing(id), &[(STAIRS.to_owned(), 12)]);
+        assert!(plan(&mut camp, &m).is_empty());
+        let ask = camp.rt.asks.signals.iter().find(|s| s.name == craft_kind(STAIRS)).unwrap().craft.clone().unwrap();
+        assert_eq!((ask.lacks, ask.from), (None, vec![(PLANKS.to_owned(), 18)]));
+        camp.answer_craft(STAIRS, Some(Answer::Allowed));
+        assert_eq!(crafts(&plan(&mut camp, &m)), vec![(STAIRS.to_owned(), 3)]);
+    }
 }

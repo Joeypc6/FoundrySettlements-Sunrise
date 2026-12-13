@@ -104,7 +104,7 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
             let studying = camp.research.active.first().and_then(|a| {
                 let node = crate::core::research_tree::tree().node(&a.id)?;
                 let pct = node.units.saturating_sub(a.units_left).saturating_mul(100) / node.units.max(1);
-                Some((node.name.clone(), pct.min(100) as u8))
+                Some((node.id.clone(), pct.min(100) as u8))
             });
             let o = Overview {
                 name: camp.name.clone(),
@@ -235,7 +235,7 @@ pub fn reactivate_view(pos: crate::core::Pos, name: &str, story_key: &str, takeo
         key: "screen.foundry_settlements.reactivate_title".into(),
         args: vec![Txt::lit(name)],
     };
-    let sub = Txt::lit(format!("{} {} {}", pos[0], pos[1], pos[2]));
+    let sub = Txt::from(crate::core::line::coords(pos));
     let mut rows = Vec::new();
     let mut clicks = Vec::new();
     rows.push(Row::Header(Txt::lit(name)));
@@ -288,7 +288,11 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     if animal_screen(t.screen) {
         return match id.act {
             Act::Close => Some(Click::Close),
-            Act::Back => Some(Click::Open(Screen::Camp)),
+            Act::Back => Some(Click::Open(match t.screen {
+                Screen::Animal(_) => Screen::Animals(0),
+                Screen::HutAnimals(wp) => Screen::Hut(wp),
+                _ => Screen::Camp,
+            })),
             Act::PaperRow => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
             _ if !matches!(t.screen, Screen::Animals(_)) => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
             _ => None,

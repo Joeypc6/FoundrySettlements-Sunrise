@@ -275,7 +275,7 @@ fn push_goodwill_note(camp: &mut Camp, faction: u8, delta: f32, why: Why) {
         "message.foundry_settlements.goodwill_moved",
         "%s: %s goodwill (%s).",
         name,
-        format!("{delta:+.0}"),
+        crate::core::line::signed(&format!("{delta:+.0}")),
         why.title()
     ));
 }

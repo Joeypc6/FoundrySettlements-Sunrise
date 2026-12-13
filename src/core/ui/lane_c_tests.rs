@@ -7,7 +7,7 @@ use super::compose::{self, Cmd, Env, Target, compose};
 use super::ids::{Act, Id};
 use super::layout;
 use super::orders::{OrderRow, Orders, RequestRow, Requests};
-use super::research::{BranchTab, NodeDetail, NodeRow, NodeState, Research};
+use super::research::{self, BranchTab, NodeDetail, NodeRow, NodeState, Research};
 use super::rooms::{RoomDetail, RoomRow, Rooms};
 use super::view::*;
 use crate::core::camp::Camp;
@@ -121,25 +121,24 @@ pub(crate) fn sample_rooms(n: usize, selected: Option<u16>, back: bool) -> View 
 }
 
 pub(crate) fn sample_research(manage: bool, selected: Option<u16>, state: NodeState) -> View {
-    let branches = [("Civilian", 3, 68), ("Combat", 0, 68), ("Technology", 7, 77)].map(|(n, done, total)| BranchTab { name: n.into(), done, total }).to_vec();
+    let branches = [("civilian", 3, 68), ("combat", 0, 68), ("technology", 7, 77)].map(|(id, done, total)| BranchTab { id: id.into(), done, total }).to_vec();
     let tree: [(&str, u8, NodeState); 12] = [
-        ("Masonry", 0, NodeState::Done),
-        ("Metallurgy", 1, NodeState::Running(45)),
-        ("Steel Frames", 2, NodeState::Locked),
-        ("Woodworking", 0, NodeState::Done),
-        ("Carpentry", 1, NodeState::Available),
-        ("Joinery", 2, NodeState::Locked),
-        ("Improved Mining", 0, NodeState::Available),
-        ("Deep Mining", 1, NodeState::Locked),
-        ("Fortune", 2, NodeState::Locked),
-        ("Husbandry", 0, NodeState::Available),
-        ("Irrigation", 0, NodeState::Available),
-        ("Crop Rotation", 1, NodeState::Locked),
+        ("foundry/masonry", 0, NodeState::Done),
+        ("foundry/metallurgy", 1, NodeState::Running(45)),
+        ("foundry/prosthetics", 2, NodeState::Locked),
+        ("technology/woodwork", 0, NodeState::Done),
+        ("technology/stringwork", 1, NodeState::Available),
+        ("technology/sieving", 2, NodeState::Locked),
+        ("technology/veinminer", 0, NodeState::Available),
+        ("technology/goodveins", 1, NodeState::Locked),
+        ("technology/richveins", 2, NodeState::Locked),
+        ("foundry/husbandry", 0, NodeState::Available),
+        ("technology/bonemeal", 0, NodeState::Available),
+        ("technology/croprotation", 1, NodeState::Locked),
     ];
-    let nodes = tree.iter().map(|(n, d, s)| NodeRow { name: (*n).into(), depth: *d, state: *s }).collect();
+    let nodes = tree.iter().map(|(id, d, s)| NodeRow { id: (*id).into(), depth: *d, state: *s }).collect();
     let detail = selected.map(|s| NodeDetail {
-        name: tree[usize::from(s)].0.into(),
-        subtitle: "Smelting that wastes less".into(),
+        id: tree[usize::from(s)].0.into(),
         state,
         status: Txt::lit(match state {
             NodeState::Done => "Researched",
@@ -150,13 +149,12 @@ pub(crate) fn sample_research(manage: bool, selected: Option<u16>, state: NodeSt
         cost: "8 iron ingot, 4 coal".into(),
         materials: vec![BuildMaterial { item: "minecraft:iron_ingot".into(), name: Txt::lit("iron ingot"), have: 3, need: 8 }],
         hours: "0.6".into(),
-        effects: vec![("Smith hut (1)".into(), true), ("Fortune ore bonus (10)".into(), false)],
     });
     let graph = crate::core::ui::research_layout::Graph {
         branches: vec!["Civilian".into()],
-        nodes: tree.iter().enumerate().map(|(i, (name, _, state))| crate::core::ui::research_layout::GraphNode {
+        nodes: tree.iter().enumerate().map(|(i, (id, _, state))| crate::core::ui::research_layout::GraphNode {
             card: crate::core::ui::research_layout::Card { branch: 0, column: 0, row: i as u16, icon: "minecraft:stone".into(), unlocks: vec![] },
-            name: (*name).into(), state: *state,
+            id: (*id).into(), state: *state,
         }).collect(),
         links: vec![],
     };
@@ -450,7 +448,7 @@ fn research_rows_draw_their_state() {
     assert!(all.iter().any(|t| t.starts_with("Researching: 44 of 80")), "{all:?}");
     assert!(all.iter().any(|t| t == "3/8"), "{all:?}");
     assert!(all.iter().any(|t| t == "Time: 0.6 h"), "{all:?}");
-    assert!(all.iter().any(|t| t.starts_with("Fortune ore bonus")), "the effects fit under the cost and time: {all:?}");
+    assert!(all.iter().any(|t| t.starts_with("Smiths craft")), "the effects fit under the cost and time: {all:?}");
 }
 
 #[test]
@@ -664,7 +662,7 @@ fn needs_note() -> Txt {
 fn every_topic_of_the_tree_is_shown_whole() {
     use crate::core::research_tree as rt;
     let (camp, _) = camp();
-    for code in ["en_us", "de_de"] {
+    for code in LANGS {
         let map = lang(code);
         let tr = move |k: &str| map.get(k).and_then(|v| v.as_str()).map(str::to_owned);
         let mut topics = 0;
@@ -679,18 +677,20 @@ fn every_topic_of_the_tree_is_shown_whole() {
                     _ => Txt::key("ui.foundry_settlements.research_ready"),
                 };
                 let d = NodeDetail { state, status, ..real.clone() };
-                let rows = vec![NodeRow { name: d.name.clone(), depth: 0, state }];
+                let rows = vec![NodeRow { id: d.id.clone(), depth: 0, state }];
                 let body = Research { graph: Default::default(), branches: vec![], branch: 0, nodes: rows, selected: Some(0), detail: Some(d.clone()), note: Some(needs_note()) };
                 let f = compose(&view(true, Body::Research(body)), 0, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None });
                 let shown = right_page(&f).join(" ");
                 // A word wider than the note is split over lines, so the lines are rejoined as drawn.
                 let rejoined = right_page(&f).concat();
-                for word in d.name.split_whitespace().chain(d.subtitle.split_whitespace()).chain(d.effects.iter().flat_map(|e| e.0.split_whitespace())) {
+                let name = research::title(&d.id).render(&tr);
+                let subtitle = research::subtitle(&d.id).render(&tr);
+                let effects: Vec<String> = research::effects(&d.id).iter().map(|(e, _)| e.render(&tr)).collect();
+                for word in name.split_whitespace().chain(subtitle.split_whitespace()).chain(effects.iter().flat_map(|e| e.split_whitespace())) {
                     assert!(rejoined.contains(word), "{code} {}: {word:?} is not in {shown:?}", node.id);
                 }
                 assert!(!f.hits.iter().any(|h| h.target == Target::Info && h.rect[3] > 20.0), "{code} {} {state:?} overflows: {shown:?}", node.id);
-                assert!(d.effects.iter().all(|e| !e.0.contains('%') || !e.0.contains('$')), "{}: {:?}", node.id, d.effects);
-                assert!(d.effects.iter().all(|e| !e.0.contains("%s")), "{}: {:?}", node.id, d.effects);
+                assert!(effects.iter().all(|e| !e.contains("%s") && !e.contains("$s")), "{code} {}: {effects:?}", node.id);
             }
         }
         assert!(topics > 150, "{topics} topics");
@@ -699,12 +699,151 @@ fn every_topic_of_the_tree_is_shown_whole() {
 
 #[test]
 fn effect_names_take_the_levels_value() {
-    use crate::core::ui::research::effect_name;
-    assert_eq!(effect_name("Archer Armor +%3$s%%", Some(0.05)), "Archer Armor +5%");
-    assert_eq!(effect_name("Archer Damage +%s", Some(0.5)), "Archer Damage +0.5");
-    assert_eq!(effect_name("Max Citizens to %2$s", Some(25.0)), "Max Citizens to 25");
-    assert_eq!(effect_name("Fortune ore bonus", Some(10.0)), "Fortune ore bonus (10)");
-    assert_eq!(effect_name("Unlocks the sifter", None), "Unlocks the sifter");
+    let shown = |name: &str, value| research::effect_text(crate::core::Line::lit(name), value).render(&|_| None);
+    assert_eq!(shown("Archer Armor +%3$s%%", Some(0.05)), "Archer Armor +5%");
+    assert_eq!(shown("Archer Damage +%s", Some(0.5)), "Archer Damage +0.5");
+    assert_eq!(shown("Max Citizens to %2$s", Some(25.0)), "Max Citizens to 25");
+    assert_eq!(shown("Fortune ore bonus", Some(10.0)), "Fortune ore bonus (10)");
+    assert_eq!(shown("Unlocks the sifter", None), "Unlocks the sifter");
+}
+
+const LANGS: [&str; 4] = ["en_us", "de_de", "ar_sa", "tr_tr"];
+
+fn translator(code: &str) -> impl Fn(&str) -> Option<String> {
+    let map = lang(code);
+    move |k| map.get(k).and_then(|v| v.as_str()).map(str::to_owned)
+}
+
+#[test]
+fn every_research_text_has_a_key_matching_its_data() {
+    use crate::core::{research_text, research_tree as rt};
+    let en = lang("en_us");
+    let t = rt::tree();
+    let lines = t.branches.iter().map(research_text::branch)
+        .chain(t.nodes.iter().map(research_text::node))
+        .chain(t.nodes.iter().filter(|n| !n.subtitle.is_empty()).map(research_text::subtitle))
+        .chain(t.effects.values().map(research_text::effect));
+    for line in lines {
+        assert!(!line.key.is_empty(), "no lang key for {:?}", line.en);
+        assert_eq!(en.get(line.key).and_then(|v| v.as_str()), Some(line.en.as_str()), "{}", line.key);
+    }
+}
+
+#[test]
+fn research_data_without_a_key_keeps_its_english_name() {
+    use crate::core::{research_text, research_tree as rt};
+    let mut node = rt::tree().node("foundry/masonry").unwrap().clone();
+    node.id = "addon/forge".into();
+    node.name = "Custom Forge".into();
+    let mut effect = rt::tree().effect("foundry:masonry").unwrap().clone();
+    effect.id = "addon:forge".into();
+    effect.name = "Forge heat +%s".into();
+    for code in LANGS {
+        let tr = translator(code);
+        assert_eq!(Txt::from(research_text::node(&node)).render(&tr), "Custom Forge", "{code}");
+        assert_eq!(research::effect_text(research_text::effect(&effect), Some(2.0)).render(&tr), "Forge heat +2", "{code}");
+        assert_eq!(research::title("addon/unknown").render(&tr), "addon/unknown", "{code}");
+    }
+}
+
+#[test]
+fn translated_effects_keep_their_values() {
+    use crate::core::{research_text, research_tree as rt};
+    for code in LANGS {
+        let (map, tr) = (lang(code), translator(code));
+        for def in rt::tree().effects.values().filter(|e| e.unlocks.is_none()) {
+            let line = research_text::effect(def);
+            for &value in &def.levels {
+                let shown = research::effect_text(line.clone(), Some(value)).render(&tr);
+                let template = map.get(line.key).and_then(|v| v.as_str()).unwrap();
+                let digits = if template.contains("%3$s") { (value * 100.0).round().to_string() } else { value.to_string() };
+                if template.contains("$s") || template.contains("%s") || !line.en.contains('%') {
+                    assert!(shown.contains(&digits), "{code} {}: {shown:?} lacks {digits}", def.id);
+                }
+                assert!(!shown.contains("$s") && !shown.contains("%s"), "{code} {}: {shown:?}", def.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_research_window_is_translated_and_its_tabs_are_readable() {
+    for unlockables in [false, true] {
+        the_research_tabs_read(unlockables);
+    }
+}
+
+fn the_research_tabs_read(unlockables: bool) {
+    use crate::core::research_tree as rt;
+    let (mut camp, _) = camp();
+    if unlockables {
+        camp.research.grant("unlockable/stringmesh");
+    }
+    let branches = rt::visible_branches(&camp);
+    assert_eq!(branches.len(), if unlockables { 5 } else { 4 });
+    for (tab, branch) in branches.iter().enumerate() {
+        camp.research.view = (tab as u8, 1);
+        let first = rt::tree().in_branch(&branch.id).next().unwrap();
+        let built = build::view(&camp, Screen::Research, camp.owner, &Live::default(), 0).unwrap().0;
+        let shown = View::decode(&built.encode()).expect("the window survives the wire");
+        assert_eq!(shown, built);
+        camp.research.view = (tab as u8, 0);
+        let map = build::view(&camp, Screen::Research, camp.owner, &Live::default(), 0).unwrap().0;
+        for code in LANGS {
+            let tr = translator(code);
+            let expect = |k: String| tr(&k).unwrap_or_else(|| panic!("{code} lacks {k}"));
+            let topic = expect(format!("research.foundry_settlements.{}", first.id.replace('/', ".")));
+            let size = [321.0, 241.0];
+            let bounds = compose::research_map_bounds(size);
+            let Body::Research(r) = &map.body else { panic!("research") };
+            let card = &r.graph.nodes.iter().find(|n| n.id == first.id).expect("the tab's first card").card;
+            let mut viewport = compose::research_map::Viewport::default();
+            viewport.center_on(bounds, card.column, card.row);
+            let env = Env { measure: &super::no_cut_tests::mc_measure, tr: &tr, pointer: [0.0, 0.0], pressed: None };
+            let cards = compose::compose_research_sized(&map, 0, viewport, size, &env);
+            assert!(cards.hits.iter().any(|h| h.tip.as_deref() == Some(topic.as_str())), "{code} {topic}: card tip");
+            let f = research_sized(&shown, code, size);
+            let note = texts(&f).join(" ");
+            assert!(topic.split_whitespace().all(|w| note.contains(w)), "{code} {topic}: {note}");
+            for (i, b) in branches.iter().enumerate() {
+                let name = expect(format!("research.foundry_settlements.branch.{}", b.id));
+                let hit = f.hits.iter().find(|h| matches!(h.target, Target::Send(id) if id.act == Act::ResearchTab && usize::from(id.row) == i)).unwrap();
+                let drawn = f.cmds.iter().any(|c| matches!(c, Cmd::Text { text, at, .. } if super::list::inside(hit.rect, *at) && text.starts_with(&name)));
+                let tip = hit.tip.as_deref().is_some_and(|t| t.starts_with(&name));
+                assert!(drawn, "{code} tab {name:?} is cut");
+                assert!(hit.rect[1] + hit.rect[3] <= bounds[1], "{code} tab {name:?} covers the map");
+                assert!(tip || texts(&f).iter().any(|t| t.starts_with(&format!("{name} "))), "{code} tab {name:?} hides its count");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_overview_names_the_studied_topic_in_the_viewers_language() {
+    let (mut camp, _) = camp();
+    camp.research.active.push(crate::core::research_tree::Active { id: "foundry/masonry".into(), units_left: 5, ..Default::default() });
+    let built = build::view(&camp, Screen::Camp, camp.owner, &Live::default(), 0).unwrap().0;
+    let shown = View::decode(&built.encode()).expect("the window survives the wire");
+    assert_eq!(shown, built);
+    for code in ["de_de", "ar_sa", "tr_tr"] {
+        let tr = translator(code);
+        let topic = tr("research.foundry_settlements.foundry.masonry").unwrap();
+        let env = Env { measure: &super::no_cut_tests::mc_measure, tr: &tr, pointer: [0.0, 0.0], pressed: None };
+        let drawn = texts(&compose::compose(&shown, 0, &env));
+        assert!(drawn.contains(&topic), "{code}: {drawn:?} lacks {topic:?}");
+    }
+}
+
+#[test]
+fn a_research_lock_names_the_topic_in_the_viewers_language() {
+    let (camp, _) = camp();
+    let lock = crate::core::build_menu::find_entry(&camp, "block:minecraft:loom", |_| true).unwrap().locked.expect("the loom is research-locked");
+    for code in LANGS {
+        let tr = translator(code);
+        let dyer = tr("research.foundry_settlements.technology.rainbowheaven").unwrap();
+        let shown = Txt::from(lock.line()).render(&tr);
+        assert!(shown.contains(&dyer), "{code}: {shown:?} lacks {dyer:?}");
+    }
 }
 
 #[test]
@@ -738,16 +877,16 @@ fn a_cost_wraps_between_its_entries_and_the_effect_has_its_tooltip() {
     let lines = right_page(&f);
     assert!(lines.iter().any(|l| l == "12 cobblestone"), "{lines:?}");
     let at = f.cmds.iter().find_map(|c| match c {
-        Cmd::Text { text, at, .. } if text.starts_with("Fortune ore") => Some(*at),
+        Cmd::Text { text, at, .. } if text.starts_with("Smiths craft") => Some(*at),
         _ => None,
     });
-    let [x, y] = at.expect("the second effect");
+    let [x, y] = at.expect("the effect");
     let over = run(&v, 0, [x + 2.0, y + 3.0]);
     let tip = over.cmds.iter().find_map(|c| match c {
         Cmd::Tooltip(lines) => Some(lines.join(" ")),
         _ => None,
     });
-    assert!(tip.as_deref().is_some_and(|t| t.starts_with("Fortune ore bonus (10)")), "{tip:?}");
+    assert!(tip.as_deref().is_some_and(|t| t.starts_with("Smiths craft missing tools")), "{tip:?}");
 }
 
 #[test]

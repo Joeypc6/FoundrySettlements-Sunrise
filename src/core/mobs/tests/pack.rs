@@ -391,22 +391,23 @@ fn pack_ui_uses_paper_window_and_respects_slot_limit() {
             name: "Donkey".into(),
             slots: 2,
             stacks: vec![("minecraft:cobblestone".into(), 64)],
-            held: Some(("minecraft:oak_log".into(), 32)),
+            inventory: vec![(3, "minecraft:oak_log".into(), 32)],
         }),
         ..Default::default()
     };
     let (view, targets) = ui_pack::view(&camp, uuid, 1, &live, 0).expect("pack view");
     let Body::Letter(paper) = &view.body else { panic!("pack page must use paper window") };
-    assert!(matches!(paper.rows[0], Row::Button { enabled: true, .. }));
-    assert_eq!(targets.rows[0], Click::Mob(MobClick::PackLoad { uuid }));
+    let load = MobClick::PackLoad { uuid, slot: 3, item: "minecraft:oak_log".into() };
+    let at = targets.rows.iter().position(|c| *c == Click::Mob(load.clone())).expect("load row");
+    assert!(matches!(&paper.rows[at], Row::Goods { buttons, .. } if buttons[0].enabled));
     assert!(targets.rows.contains(&Click::Mob(MobClick::PackUnload { uuid, slot: 0 })));
-    assert_eq!(ui_pack::apply(&mut camp.clone(), Screen::Animal(uuid), &MobClick::PackLoad { uuid }), Some(Screen::Animal(uuid)));
+    assert_eq!(ui_pack::apply(&mut camp.clone(), Screen::Animal(uuid), &load), Some(Screen::Animal(uuid)));
 
-    // Full pack disables Load held stack.
+    // A full pack disables loading.
     live.pack.as_mut().unwrap().stacks.push(("minecraft:dirt".into(), 16));
     let (full_view, _) = ui_pack::view(&camp, uuid, 1, &live, 0).expect("full view");
     let Body::Letter(full_paper) = &full_view.body else { panic!("paper") };
-    assert!(matches!(full_paper.rows[0], Row::Button { enabled: false, .. }));
+    assert!(matches!(full_paper.rows.last(), Some(Row::Goods { buttons, .. }) if !buttons[0].enabled));
 
     // Zero slots returns None.
     live.pack.as_mut().unwrap().slots = 0;

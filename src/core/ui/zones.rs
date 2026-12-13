@@ -4,8 +4,9 @@ use super::paper::{Row, RowButton, Rows, Tone};
 use super::sheet::{Sheet, goods, tab_of};
 use super::view::{Body, Txt};
 use crate::core::camp::ZoneKind;
+use crate::core::line::coords;
 use crate::core::screens::{Click, Screen, work_item};
-use crate::core::{Line, Pos, hall};
+use crate::core::{Line, hall};
 use crate::line;
 
 /// The zone kind's icon and name.
@@ -18,10 +19,6 @@ fn zone_icon(kind: ZoneKind) -> (&'static str, Line) {
         ZoneKind::Mine => ("minecraft:cobblestone", line!("screen.foundry_settlements.zone_mine", "Mine")),
         ZoneKind::Pasture => ("minecraft:lead", line!("screen.foundry_settlements.zone_pasture", "Pasture")),
     }
-}
-
-fn at(p: Pos) -> String {
-    format!("{} {} {}", p[0], p[1], p[2])
 }
 
 fn joined(parts: Vec<Txt>) -> Txt {
@@ -51,7 +48,7 @@ pub(super) fn page(mut b: Rows) -> Sheet {
         if w.upgrading.is_some() {
             sub.push(Txt::from(&hut.state));
         }
-        sub.push(Txt::lit(at(w.origin)));
+        sub.push(Txt::from(coords(w.origin)));
         if !hut.style.is_empty() {
             sub.push(Txt::lit(hut.style));
         }
@@ -68,7 +65,7 @@ pub(super) fn page(mut b: Rows) -> Sheet {
     }
     let others: Vec<_> = hall::huts(camp).into_iter().filter(|h| !camp.workplaces.iter().any(|w| w.origin == h.at)).collect();
     for hut in &others {
-        b.push(goods("minecraft:bricks", Txt::from(&hut.title), joined(vec![Txt::from(&hut.state), Txt::lit(at(hut.at))]), Txt::lit("")));
+        b.push(goods("minecraft:bricks", Txt::from(&hut.title), joined(vec![Txt::from(&hut.state), Txt::from(coords(hut.at))]), Txt::lit("")));
     }
     if camp.workplaces.is_empty() && others.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.zones_no_workplaces"), Tone::Muted));
@@ -79,7 +76,7 @@ pub(super) fn page(mut b: Rows) -> Sheet {
         b.push(goods(
             item,
             Txt::from(line!("screen.foundry_settlements.zone_name", "#%s %s", z.id, name)),
-            Txt::from(line!("screen.foundry_settlements.zone_bounds", "From %s to %s", at(z.min), at(z.max))),
+            Txt::from(line!("screen.foundry_settlements.zone_bounds", "From %s to %s", coords(z.min), coords(z.max))),
             Txt::lit(""),
         ));
     }

@@ -302,7 +302,7 @@ impl Default for Settings {
 pub enum MobClick {
     OrderGolem { kind: GolemKind, pos: Pos },
     CancelGolem { id: u32 },
-    PackLoad { uuid: u128 },
+    PackLoad { uuid: u128, slot: u32, item: String },
     PackUnload { uuid: u128, slot: usize },
 }
 

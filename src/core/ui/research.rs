@@ -12,12 +12,12 @@ use super::view::{BuildMaterial, Txt};
 use super::wire::{Reader, Writer};
 use crate::core::camp::Camp;
 use crate::core::research_tree as rt;
+use crate::core::{Line, research_text};
 use crate::line;
 
 /// The most topics a branch sends (the tree has 77 in its largest).
 pub const MAX_NODES: usize = 200;
 const MAX_BRANCHES: usize = 6;
-const MAX_EFFECTS: usize = 8;
 pub const MAX_COSTS: usize = 16;
 
 /// Where a topic stands.
@@ -58,14 +58,14 @@ impl NodeState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BranchTab {
-    pub name: String,
+    pub id: String,
     pub done: u16,
     pub total: u16,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeRow {
-    pub name: String,
+    pub id: String,
     /// The tier, from 0 (the indent).
     pub depth: u8,
     pub state: NodeState,
@@ -74,8 +74,7 @@ pub struct NodeRow {
 /// What the details show of the selected topic.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeDetail {
-    pub name: String,
-    pub subtitle: String,
+    pub id: String,
     pub state: NodeState,
     /// "Researched" / "Researching: 40 of 80 units left" / why it can't start / "Ready to start".
     pub status: Txt,
@@ -84,8 +83,6 @@ pub struct NodeDetail {
     pub materials: Vec<BuildMaterial>,
     /// Hours per researcher, one decimal; empty for an instant topic.
     pub hours: String,
-    /// The effects it gives and whether each already works in Foundry.
-    pub effects: Vec<(String, bool)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -114,14 +111,14 @@ impl Research {
     fn write_body(&self, w: &mut Writer) {
         w.u8(self.branches.len().min(MAX_BRANCHES) as u8);
         for b in self.branches.iter().take(MAX_BRANCHES) {
-            w.str(&b.name);
+            w.str(&b.id);
             w.u16(b.done);
             w.u16(b.total);
         }
         w.u8(self.branch);
         w.u16(self.nodes.len().min(MAX_NODES) as u16);
         for n in self.nodes.iter().take(MAX_NODES) {
-            w.str(&n.name);
+            w.str(&n.id);
             w.u8(n.depth);
             n.state.write(w);
         }
@@ -135,8 +132,7 @@ impl Research {
         match &self.detail {
             Some(d) => {
                 w.bool(true);
-                w.str(&d.name);
-                w.str(&d.subtitle);
+                w.str(&d.id);
                 d.state.write(w);
                 d.status.write(w);
                 w.str(&d.cost);
@@ -148,11 +144,6 @@ impl Research {
                     w.u32(material.need);
                 }
                 w.str(&d.hours);
-                w.u8(d.effects.len().min(MAX_EFFECTS) as u8);
-                for (e, works) in d.effects.iter().take(MAX_EFFECTS) {
-                    w.str(e);
-                    w.bool(*works);
-                }
             }
             None => w.bool(false),
         }
@@ -170,27 +161,22 @@ impl Research {
         if n > MAX_BRANCHES {
             return None;
         }
-        let branches = (0..n).map(|_| Some(BranchTab { name: r.str()?, done: r.u16()?, total: r.u16()? })).collect::<Option<Vec<_>>>()?;
+        let branches = (0..n).map(|_| Some(BranchTab { id: r.str()?, done: r.u16()?, total: r.u16()? })).collect::<Option<Vec<_>>>()?;
         let branch = r.u8()?;
         let n = r.count(4)?;
         let mut nodes = Vec::with_capacity(n);
         for _ in 0..n {
-            nodes.push(NodeRow { name: r.str()?, depth: r.u8()?, state: NodeState::read(r)? });
+            nodes.push(NodeRow { id: r.str()?, depth: r.u8()?, state: NodeState::read(r)? });
         }
         let selected = if r.bool()? { Some(r.u16()?) } else { None };
         let detail = if r.bool()? {
-            let (name, subtitle, state, status) = (r.str()?, r.str()?, NodeState::read(r)?, Txt::read(r, 0)?);
+            let (id, state, status) = (r.str()?, NodeState::read(r)?, Txt::read(r, 0)?);
             let cost = r.str()?;
             let count = usize::from(r.u8()?);
             if count > MAX_COSTS { return None; }
             let materials = (0..count).map(|_| Some(BuildMaterial { item: r.str()?, name: Txt::read(r, 0)?, have: r.u32()?, need: r.u32()? })).collect::<Option<Vec<_>>>()?;
             let hours = r.str()?;
-            let n = usize::from(r.u8()?);
-            if n > MAX_EFFECTS {
-                return None;
-            }
-            let effects = (0..n).map(|_| Some((r.str()?, r.bool()?))).collect::<Option<Vec<_>>>()?;
-            Some(NodeDetail { name, subtitle, state, status, cost, materials, hours, effects })
+            Some(NodeDetail { id, state, status, cost, materials, hours })
         } else {
             None
         };
@@ -215,19 +201,48 @@ pub(crate) fn state_of(camp: &Camp, n: &rt::TreeNode) -> NodeState {
     }
 }
 
-/// An effect's line. MineColonies' names take its arguments (`GlobalResearchEffect`): `%s` and `%2$s` the
-/// level's value, `%3$s` and `%4$s` that value in percent; a name without one gets the value after it.
-pub(crate) fn effect_name(name: &str, value: Option<f64>) -> String {
-    let Some(v) = value else { return name.replace("%%", "%") };
-    if !name.contains('%') {
-        return format!("{name} ({v})");
+// The argument order is MineColonies' `GlobalResearchEffect`: value, value, percent, percent.
+pub(crate) fn effect_text(name: Line, value: Option<f64>) -> Txt {
+    let args = value.map_or_else(Vec::new, |v| {
+        let (plain, percent) = (Txt::lit(v.to_string()), Txt::lit((v * 100.0).round().to_string()));
+        vec![plain.clone(), plain, percent.clone(), percent]
+    });
+    let bare = value.filter(|_| !name.en.contains('%'));
+    let text = if name.key.is_empty() { Txt::Template { en: name.en, args } } else { Txt::Key { key: name.key.to_owned(), args } };
+    match bare {
+        Some(v) => Txt::Template { en: "%s (%s)".to_owned(), args: vec![text, Txt::lit(v.to_string())] },
+        None => text,
     }
-    let (plain, percent) = (v.to_string(), (v * 100.0).round().to_string());
-    name.replace("%3$s", &percent).replace("%4$s", &percent).replace("%2$s", &plain).replace("%s", &plain).replace("%%", "%")
+}
+
+// The client derives a topic's texts from its id, so the wire stays under its cap.
+pub fn branch_title(id: &str) -> Txt {
+    rt::tree().branch(id).map_or_else(|| Txt::lit(id), |b| Txt::from(research_text::branch(b)))
+}
+
+pub fn title(id: &str) -> Txt {
+    Txt::from(research_text::node_by_id(id))
+}
+
+pub fn subtitle(id: &str) -> Txt {
+    rt::tree().node(id).map_or_else(|| Txt::lit(""), |n| Txt::from(research_text::subtitle(n)))
+}
+
+/// The effects a topic gives and whether each already works in Foundry.
+pub fn effects(id: &str) -> Vec<(Txt, bool)> {
+    let t = rt::tree();
+    t.node(id)
+        .into_iter()
+        .flat_map(|n| &n.effects)
+        .filter_map(|e| {
+            let def = t.effect(&e.id)?;
+            let value = def.levels.get((e.level as usize).saturating_sub(1)).copied().filter(|_| def.unlocks.is_none());
+            Some((effect_text(research_text::effect(def), value), rt::effect_works(def)))
+        })
+        .collect()
 }
 
 pub(crate) fn detail(camp: &Camp, n: &rt::TreeNode) -> NodeDetail {
-    let t = rt::tree();
     let state = state_of(camp, n);
     let status = match state {
         NodeState::Done => line!("screen.foundry_settlements.researched", "Researched"),
@@ -238,18 +253,8 @@ pub(crate) fn detail(camp: &Camp, n: &rt::TreeNode) -> NodeDetail {
         NodeState::Locked => rt::blocked(camp, n).unwrap_or_else(|| line!("ui.foundry_settlements.research_ready", "Ready to start")),
         NodeState::Available => line!("ui.foundry_settlements.research_ready", "Ready to start"),
     };
-    let effects = n
-        .effects
-        .iter()
-        .filter_map(|e| {
-            let def = t.effect(&e.id)?;
-            let value = def.levels.get((e.level as usize).saturating_sub(1)).copied().filter(|_| def.unlocks.is_none());
-            Some((effect_name(&def.name, value), rt::effect_works(def)))
-        })
-        .collect();
     NodeDetail {
-        name: n.name.clone(),
-        subtitle: n.subtitle.clone(),
+        id: n.id.clone(),
         state,
         status: Txt::from(status),
         cost: rt::cost_text(n),
@@ -260,7 +265,6 @@ pub(crate) fn detail(camp: &Camp, n: &rt::TreeNode) -> NodeDetail {
             need: cost.count,
         }).collect(),
         hours: if n.units > 0 { format!("{:.1}", rt::hours(n.units)) } else { String::new() },
-        effects,
     }
 }
 
@@ -294,14 +298,14 @@ pub fn research(camp: &Camp, live: &crate::core::screens::Live, t: &mut Ext) -> 
     let branches = tabs
         .iter()
         .map(|b| BranchTab {
-            name: b.name.clone(),
+            id: b.id.clone(),
             done: rt::tree().in_branch(&b.id).filter(|n| camp.research.done.contains(&n.id)).count().min(usize::from(u16::MAX)) as u16,
             total: rt::tree().in_branch(&b.id).count().min(usize::from(u16::MAX)) as u16,
         })
         .collect();
     let list: Vec<&rt::TreeNode> = tabs.get(tab).map(|b| rt::tree().in_branch(&b.id).take(MAX_NODES).collect()).unwrap_or_default();
     t.nodes = list.iter().map(|n| n.id.as_str()).collect();
-    let nodes = list.iter().map(|n| NodeRow { name: n.name.clone(), depth: n.depth.saturating_sub(1).min(8) as u8, state: state_of(camp, n) }).collect();
+    let nodes = list.iter().map(|n| NodeRow { id: n.id.clone(),depth: n.depth.saturating_sub(1).min(8) as u8, state: state_of(camp, n) }).collect();
     let selected = usize::from(sel).checked_sub(1).filter(|i| *i < list.len());
     t.selected = selected;
     let title = Txt::from(line!("ui.foundry_settlements.research_window_title", "%s - research (%s running, %s researchers)", &camp.name, camp.research.active.len(), rt::researchers(camp)));
@@ -322,7 +326,6 @@ mod tests {
         w.u16(0);
         w.bool(false);
         w.bool(true);
-        w.str("");
         w.str("");
         NodeState::Available.write(&mut w);
         Txt::lit("").write(&mut w);

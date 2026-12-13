@@ -61,7 +61,7 @@ fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef,
                 crate::core::recreation::need_line(c),
                 crate::core::people::mood_line(c.mood),
                 super::citizens::visual_of(c).jade_line().unwrap_or_default(),
-                c.hand.as_ref().map(|h| crate::core::part_spoil::jade_carrying(&crate::core::modules::item_name(&h.item), h.rot, crate::core::part_spoil::HELD_PART_MULT)).unwrap_or_default(),
+                c.hand.as_ref().map(|h| crate::core::part_spoil::jade_carrying(&h.item, h.rot, crate::core::part_spoil::HELD_PART_MULT)).unwrap_or_default(),
             ])
         })
     });

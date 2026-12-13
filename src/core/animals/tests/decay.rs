@@ -185,6 +185,7 @@ fn camp_tick_releases_decayed_animal_and_fires_bonded_lost_thought() {
             decay_at: step,
             ..Default::default()
         },
+        ..Default::default()
     });
 
     let mut w = DecayWorld::default();

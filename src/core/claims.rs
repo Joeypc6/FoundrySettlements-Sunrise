@@ -136,7 +136,7 @@ pub fn founding(claims: &[Claim], player: u128, p: Pos, rules: &Rules) -> Result
             return Err(line!("error.foundry_settlements.claimed", "this land belongs to %s", c.name.clone()));
         }
         if let Some(h) = c.hall {
-            return Err(line!("error.foundry_settlements.has_hall", "%s has its town hall at %s", c.name.clone(), format!("{} {} {}", h[0], h[1], h[2])));
+            return Err(line!("error.foundry_settlements.has_hall", "%s has its town hall at %s", c.name.clone(), super::line::coords(h)));
         }
         return Ok(Founding::Hall(i));
     }

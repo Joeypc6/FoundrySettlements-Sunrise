@@ -23,28 +23,8 @@ pub const DECOR: TabDef = TabDef::opens(Window::Build, "foundry:build/decor", "r
 pub const HUTS: TabDef = TabDef::opens(Window::Build, "foundry:build/huts", "stats", "ui.foundry_settlements.build_tab_huts", 700, Screen::Build(6));
 pub const PLACED: TabDef = TabDef::opens(Window::Build, "foundry:build/placed", "requests", "ui.foundry_settlements.build_tab_placed", 800, Screen::Build(PLACED_SLOT));
 
-// Vanilla materials with no `block.minecraft.*` name, or (wheat) whose item is what gets used.
-const VANILLA_ITEMS: &[&str] = &[
-    "apple", "beef", "beetroot_seeds", "blaze_rod", "bone", "book", "bow", "bowl", "brick", "carrot", "clay_ball", "coal",
-    "cocoa_beans", "copper_ingot", "diamond", "egg", "feather", "fishing_rod", "flint", "flint_and_steel", "glow_berries",
-    "glowstone_dust", "gold_ingot", "golden_apple", "iron_ingot", "iron_nugget", "iron_sword", "lapis_lazuli", "leather",
-    "leather_boots", "melon_seeds", "paper", "porkchop", "potato", "pumpkin_seeds", "rabbit", "red_dye", "redstone", "shears",
-    "stick", "string", "sweet_berries", "wheat", "wheat_seeds", "wooden_axe", "wooden_hoe", "wooden_pickaxe",
-];
-const FOUNDRY_ITEMS: &[&str] = &["cloth_bolt", "guano", "herbal_medicine", "jade", "plasteel", "steel", "uranium"];
-
-fn item_name(item: &str) -> Txt {
-    let (namespace, path) = item.split_once(':').unwrap_or(("minecraft", item));
-    let kind = match namespace {
-        "minecraft" if VANILLA_ITEMS.contains(&path) => "item",
-        "foundry_settlements" if FOUNDRY_ITEMS.contains(&path) => "item",
-        _ => "block",
-    };
-    Txt::key(&format!("{kind}.{namespace}.{path}"))
-}
-
 fn amount(item: &str, count: u32) -> Txt {
-    Txt::Template { en: "%s %s".into(), args: vec![Txt::lit(count.to_string()), item_name(item)] }
+    Txt::Template { en: "%s %s".into(), args: vec![Txt::lit(count.to_string()), Txt::item(item)] }
 }
 
 // A `Txt` takes at most 8 arguments, and nesting the rest would pass the wire's depth limit.
@@ -74,7 +54,7 @@ fn txt_bytes(txt: &Txt) -> usize {
 fn entry_title(entry: &build_menu::Entry) -> Txt {
     match &entry.target {
         build_menu::EntryTarget::Block { block, .. } if block == crate::core::prison::WARDEN_DESK => Txt::key("ui.foundry_settlements.build_warden_hut"),
-        build_menu::EntryTarget::Block { block, .. } => item_name(block),
+        build_menu::EntryTarget::Block { block, .. } => Txt::item(block),
         build_menu::EntryTarget::Hut { building_id, .. } => Txt::from(&crate::core::hall::hut_title(building_id)),
         build_menu::EntryTarget::Zone(_) => Txt::from(&entry.name),
     }
@@ -87,7 +67,7 @@ fn order_title(order: &BuildOrder) -> Txt {
     if let [part] = order.blueprint.parts.as_slice()
         && *name == format!("build_{}", crate::core::short(&part.block))
     {
-        return Txt::Key { key: "screen.foundry_settlements.wo_name".into(), args: vec![id, item_name(&part.block)] };
+        return Txt::Key { key: "screen.foundry_settlements.wo_name".into(), args: vec![id, Txt::item(&part.block)] };
     }
     let known = order.blueprint.building_id().filter(|b| b == "townhall" || b == "residence" || building::canonical(b).is_some());
     let level = name.rsplit_once('_').and_then(|(_, level)| level.parse::<u8>().ok());
@@ -161,7 +141,7 @@ fn palette_from_entries(camp: &Camp, category: Category, viewer: u128, live: &Li
             let in_stock = live.stock.get(item).copied().unwrap_or(0);
             let task_reserved = camp.rt.reserved.iter().filter(|((_, reserved_item), _)| reserved_item == item).fold(0u32, |total, (_, count)| total.saturating_add(*count));
             let have = in_stock.saturating_sub(camp.rt.build_supply.reserved_total(item).saturating_add(task_reserved));
-            BuildMaterial { item: item.clone(), name: item_name(item), have, need: *need }
+            BuildMaterial { item: item.clone(), name: Txt::item(item), have, need: *need }
         }).collect();
         let has_materials = materials.iter().all(|material| material.have >= material.need);
         let secondary_lock = match (&entry.target, &entry.locked) {
@@ -261,7 +241,7 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
         let calculated = build_orders::missing_materials(camp, o, &live.stock);
         let missing = if camp.order_missing(o.id).is_empty() { calculated.as_slice() } else { camp.order_missing(o.id) };
         let sub = if let Some((item, n)) = missing.first() {
-            let mut args = vec![Txt::lit(placed.to_string()), Txt::lit(total.to_string()), Txt::lit(n.to_string()), item_name(item)];
+            let mut args = vec![Txt::lit(placed.to_string()), Txt::lit(total.to_string()), Txt::lit(n.to_string()), Txt::item(item)];
             let key = if missing.len() > 1 {
                 args.push(Txt::lit((missing.len() - 1).to_string()));
                 "ui.foundry_settlements.build_placed_missing_more"
@@ -647,20 +627,21 @@ mod tests {
                 tile.title.keys(&mut keys);
                 tile.cost.keys(&mut keys);
                 tile.materials.iter().for_each(|m| m.name.keys(&mut keys));
-                assert!(tile.materials.iter().all(|m| matches!(m.name, Txt::Key { .. })));
+                for m in &tile.materials {
+                    assert_eq!(m.name, Txt::item(&m.item));
+                    let keys = crate::core::modules::item_keys(&m.item);
+                    let ours = m.item.starts_with("foundry_settlements:");
+                    assert!(!ours || keys.iter().any(|k| de[k].is_string() && lang("en")[k].is_string()), "untranslated {}", m.item);
+                }
             }
         }
         for title in ["Wachturm", "Esstisch"] {
             assert!(titles.iter().any(|t| t == title), "missing {title}");
         }
-        assert_eq!(item_name("minecraft:iron_ingot"), Txt::key("item.minecraft.iron_ingot"));
-        assert_eq!(render(&item_name(crate::core::blueprint::SHINGLES), &de), "Holzschindeln");
-        assert_eq!(render(&item_name(crate::core::blueprint::TIMBER_FRAME), &de), "Fachwerk");
+        assert_eq!(render(&Txt::item(crate::core::blueprint::SHINGLES), &de), "Holzschindeln");
+        assert_eq!(render(&Txt::item(crate::core::blueprint::TIMBER_FRAME), &de), "Fachwerk");
         for key in keys.iter().filter(|k| k.contains(".foundry_settlements.")) {
             assert!(lang("en")[key].is_string() && de[key].is_string(), "untranslated {key}");
-        }
-        for item in FOUNDRY_ITEMS {
-            assert!(lang("en")[format!("item.foundry_settlements.{item}")].is_string(), "{item}");
         }
     }
 
@@ -673,7 +654,7 @@ mod tests {
             txt.write(&mut writer);
             assert_eq!(Txt::read(&mut crate::core::ui::wire::Reader::new(&writer.buf), 0), Some(txt.clone()));
             let text = render(&txt, &lang("en"));
-            assert_eq!(text.matches("block.minecraft.m").count(), LISTED_MATERIALS, "{text}");
+            assert!((1..=LISTED_MATERIALS).all(|n| text.contains(&format!("{n} m{n}"))), "{text}");
             assert_eq!(more.map(|more| text.ends_with(more)), more.map(|_| true), "{text}");
         }
     }

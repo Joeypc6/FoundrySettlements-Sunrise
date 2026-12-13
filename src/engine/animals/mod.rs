@@ -60,7 +60,7 @@ fn json(tag: &Tag) -> ::serde_json::Value {
 }
 
 /// A data-map value of the right shape; anything else is refused whole and logged.
-fn decoded<T: ::serde::de::DeserializeOwned>(map: &str, tag: &Tag) -> Option<T> {
+pub(crate) fn decoded<T: ::serde::de::DeserializeOwned>(map: &str, tag: &Tag) -> Option<T> {
     ::serde_json::from_value(json(tag)).map_err(|e| log::error!("{map}: a value is refused: {e}")).ok()
 }
 
@@ -296,6 +296,7 @@ pub fn living_death_downed(host: &mut dyn ServerHost, event: &mut LivingDeathEve
 }
 
 pub fn living_death_corpse(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+    corpse::note_kill(host, event);
     let corpse = corpse::death(host, event);
     let creeper = creeper::death(host, event);
     if matches!(corpse, Flow::Cancel) || matches!(creeper, Flow::Cancel) {

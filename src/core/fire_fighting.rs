@@ -578,7 +578,7 @@ impl Camp {
             }
             BeatTarget::Fire(pos) => {
                 let key = JobKey::Extinguish { pos, hand };
-                let status = line!("job.foundry_settlements.extinguish", "Put out a fire at %s", format!("{} {} {}", pos[0], pos[1], pos[2]));
+                let status = line!("job.foundry_settlements.extinguish", "Put out a fire at %s", super::line::coords(pos));
                 let inferno = self.rt.fight.inferno.contains(&pos);
                 if self.fires.at(pos)?.size >= BUCKET_FROM {
                     if let Some((stages, reserved)) = self.stage_splash(i, pos, inferno, w) {

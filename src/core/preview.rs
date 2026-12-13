@@ -14,6 +14,7 @@ use super::camp::{overlaps, union, BuildOrder, Camp};
 use super::claims::Claim;
 use super::damage::GhostBlock;
 use super::hall::Txt;
+use super::permissions::Action;
 use super::{Line, Pos};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,9 @@ pub struct Ghost {
     pub origin: Pos,
     /// Distinct block states: block id and its properties, already turned with the building.
     pub palette: Vec<(String, Vec<(String, String)>)>,
+    /// The item each palette entry is placed from, empty where none does.
+    #[serde(default)]
+    pub items: Vec<String>,
     /// Blocks to draw: offset from `origin` (already turned) and index into `palette`.
     pub parts: Vec<[i32; 4]>,
     /// The plot's corners (inclusive).
@@ -75,16 +79,17 @@ fn invisible(block: &str) -> bool {
 }
 
 impl Ghost {
-    pub(crate) fn push(&mut self, at: Pos, block: &str, props: Vec<(String, String)>) -> bool {
+    pub(crate) fn push(&mut self, at: Pos, block: &str, props: Vec<(String, String)>, item: &str) -> bool {
         if invisible(block) {
             return true;
         }
         if self.parts.len() >= MAX_PARTS {
             return false;
         }
-        let i = match self.palette.iter().position(|(b, p)| b == block && *p == props) {
+        let i = match self.palette.iter().zip(&self.items).position(|((b, p), i)| b == block && *p == props && i == item) {
             Some(i) => i,
             None => {
+                self.items.push(item.to_owned());
                 self.palette.push((block.to_owned(), props));
                 self.palette.len() - 1
             }
@@ -92,6 +97,12 @@ impl Ghost {
         let o = self.origin;
         self.parts.push([at[0] - o[0], at[1] - o[1], at[2] - o[2], i as i32]);
         true
+    }
+
+    /// The item the block shown at `pos` is placed from.
+    pub fn item_at(&self, pos: Pos) -> Option<&str> {
+        let (_, i) = self.blocks().find(|(at, _)| *at == pos)?;
+        self.items.get(i).map(String::as_str).filter(|item| !item.is_empty())
     }
 
     /// The absolute positions drawn, with their palette entries.
@@ -134,13 +145,15 @@ pub fn of_order(order: &BuildOrder, placed: impl Fn(Pos, &str) -> bool) -> Ghost
 pub fn of_order_with_missing(order: &BuildOrder, placed: impl Fn(Pos, &str) -> bool, missing: &[(String, u32)]) -> Ghost {
     let mut g = Ghost { order: order.id, origin: order.origin, plot: order.plot(), ok: true, ..Ghost::default() };
     let mut left = 0usize;
+    // A removal order's ghost cells are the ones already cleared: nothing is placed there.
+    let removal = order.kind == super::construction::Kind::Remove;
     for (i, part) in order.blueprint.parts.iter().enumerate() {
         let at = order.part_pos(i);
         if placed(at, &part.block) {
             continue;
         }
         left += 1;
-        if !g.push(at, &part.block, super::blueprint::rotate_props(&part.props, order.rot)) {
+        if !g.push(at, &part.block, super::blueprint::rotate_props(&part.props, order.rot), if removal { "" } else { &part.item }) {
             break;
         }
     }
@@ -173,7 +186,7 @@ pub fn of_blueprint(bp: &Blueprint, origin: Pos, rot: u8, plot: (Pos, Pos)) -> G
     let order = probe(bp, origin, rot);
     let mut g = Ghost { origin, plot, ok: true, ..Ghost::default() };
     for (i, part) in bp.parts.iter().enumerate() {
-        if !g.push(order.part_pos(i), &part.block, super::blueprint::rotate_props(&part.props, rot)) {
+        if !g.push(order.part_pos(i), &part.block, super::blueprint::rotate_props(&part.props, rot), &part.item) {
             break;
         }
     }
@@ -286,7 +299,9 @@ pub fn repairs_near(camps: &[Camp], at: [f64; 3], filled: impl Fn(Pos, &str) -> 
         }
         let mut g = Ghost { origin, plot, ok: true, repair: true, label: repair_label(camp, building, cells.len()), ..Ghost::default() };
         for cell in cells {
-            if !g.push(cell.pos, &cell.block, cell.props.clone()) {
+            // The server refuses a turned ghost, so it names no item.
+            let item = cell.item.as_deref().filter(|_| !cell.turned).unwrap_or("");
+            if !g.push(cell.pos, &cell.block, cell.props.clone(), item) {
                 break;
             }
         }
@@ -305,6 +320,20 @@ pub fn visible(camps: &[Camp], own: Option<usize>, at: [f64; 3], placed: impl Fn
         out.extend(ghosts_near(camp, at, &placed, left));
     }
     out
+}
+
+/// Takes the item names from ghosts `player` can't contribute to, so their client passes the click through.
+pub fn withhold_items(camps: &[Camp], own: Option<usize>, player: u128, ghosts: &mut [Ghost]) {
+    for g in ghosts {
+        let camp = if g.repair {
+            camps.iter().find(|c| c.damage.ghosts().iter().any(|d| d.order_origin() == g.origin))
+        } else {
+            own.and_then(|i| camps.get(i))
+        };
+        if !camp.is_some_and(|c| c.permissions.is_member(player, c.owner) && c.can(player, Action::PlaceBlocks)) {
+            g.items.clear();
+        }
+    }
 }
 
 /// `(model tint, plot outline)` as ARGB of a world ghost: amber for repairs, blue and white for orders.
@@ -375,6 +404,68 @@ mod tests {
         // A quarter turn clockwise: +x goes to +z.
         assert_eq!(blocks[1], ([10, 64, 11], 0));
         assert_eq!(g.palette[1].1, vec![("facing".to_owned(), "east".to_owned())]);
+    }
+
+    #[test]
+    fn ghost_keeps_the_item_each_block_is_placed_from() {
+        let mut parts = vec![part([0, 0, 0], "minecraft:wall_torch", &[]), part([1, 0, 0], "minecraft:stone", &[])];
+        parts[0].item = "minecraft:torch".into();
+        let g = of_order(&probe(&bp(parts), [0, 70, 0], 0), |_, _| false);
+        assert_eq!(g.item_at([0, 70, 0]), Some("minecraft:torch"));
+        assert_eq!(g.item_at([1, 70, 0]), Some("minecraft:stone"));
+        assert_eq!(g.item_at([2, 70, 0]), None);
+        let json = serde_json::to_string(&g).unwrap();
+        assert_eq!(serde_json::from_str::<Ghost>(&json).unwrap().item_at([0, 70, 0]), Some("minecraft:torch"));
+    }
+
+    #[test]
+    fn a_removal_order_ghost_names_no_item() {
+        let mut order = probe(&bp(vec![part([0, 0, 0], "minecraft:stone", &[])]), [0, 70, 0], 0);
+        order.kind = super::super::construction::Kind::Remove;
+        let g = of_order(&order, |_, _| false);
+        assert_eq!(g.parts.len(), 1, "the cleared cell is still drawn");
+        assert_eq!(g.item_at([0, 70, 0]), None);
+    }
+
+    #[test]
+    fn a_turned_repair_ghost_names_no_item() {
+        for turned in [false, true] {
+            let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+            camp.rt.damage.settings.cap = usize::MAX;
+            let seen = Seen { pos: [2, 64, 0], block: "minecraft:stone".into(), props: Vec::new(), turned };
+            assert!(camp.record_removed([2, 64, 0], vec![seen], 0));
+            let ghosts = repairs_near(&[camp], [0.5, 64.0, 0.5], |_, _| false, 16);
+            assert_eq!(ghosts[0].item_at([2, 64, 0]), (!turned).then_some("minecraft:stone"));
+        }
+    }
+
+    #[test]
+    fn only_a_player_who_may_contribute_is_told_the_items() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        camp.rt.damage.settings.cap = usize::MAX;
+        let seen = Seen { pos: [2, 64, 0], block: "minecraft:stone".into(), props: Vec::new(), turned: false };
+        assert!(camp.record_removed([2, 64, 0], vec![seen], 0));
+        camp.permissions.set_rank(2, super::super::permissions::Rank::Friend);
+        camp.permissions.set(super::super::permissions::Rank::Friend, Action::PlaceBlocks, false).unwrap();
+        let camps = [camp];
+        // The owner, a friend without the permission, and a stranger.
+        for (player, told) in [(1, true), (2, false), (3, false)] {
+            let mut ghosts = repairs_near(&camps, [0.5, 64.0, 0.5], |_, _| false, 16);
+            withhold_items(&camps, None, player, &mut ghosts);
+            assert_eq!(ghosts[0].item_at([2, 64, 0]).is_some(), told, "{player}");
+        }
+    }
+
+    #[test]
+    fn the_owner_is_told_the_item_of_taken_terrain() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        assert!(camp.record_taken([2, 64, 0], "minecraft:dirt".into(), Vec::new(), 0));
+        let camps = [camp];
+        for (player, told) in [(1, true), (3, false)] {
+            let mut ghosts = repairs_near(&camps, [0.5, 64.0, 0.5], |_, _| false, 16);
+            withhold_items(&camps, None, player, &mut ghosts);
+            assert_eq!(ghosts[0].item_at([2, 64, 0]).is_some(), told, "{player}");
+        }
     }
 
     #[test]
