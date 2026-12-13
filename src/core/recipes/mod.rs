@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+pub mod mod_decode;
+
 /// NBT values retain Java UTF-16 code units and floating-point bit patterns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Nbt {
