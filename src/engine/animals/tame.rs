@@ -779,7 +779,7 @@ pub fn note(host: &mut dyn ServerHost, state: &mut State, note: &Note) {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| crate::core::short(&kind).replace('_', " "));
     let pos = entity_pos_i32(&*host, entity);
-    camp.herd.push(HerdAnimal { uuid, kind, name, pos, marks: Marks::default(), pen: None, data });
+    camp.herd.push(HerdAnimal { uuid, kind, name, pos, data, ..Default::default() });
     state.dirty = true;
 }
 

@@ -217,9 +217,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(row.uuid)) else { continue };
                 if entity.is_alive(&*host) != Some(true) { continue; }
                 let Some(data) = super::animals::read(host, entity) else { continue };
-                let living = host.living(entity);
-                let baby = living.and_then(|l| l.baby(&*host));
-                let health = living.and_then(|l| Some((l.health(&*host)?, l.max_health(&*host)?)));
+                let (baby, health) = super::animals::herd::vitals(host, entity);
                 herd_live.push(crate::core::animals::ui_tab::HerdLive { uuid: row.uuid, baby, health, data });
             }
         }

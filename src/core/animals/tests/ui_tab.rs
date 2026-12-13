@@ -84,3 +84,19 @@ fn herd_page_requires_access_huts_but_allows_read_only_friend() {
     camp.permissions.set(Rank::Friend, Action::AccessHuts, false).unwrap();
     assert!(build::view(&camp, Screen::Animals(0), 8, &live, 0).is_none());
 }
+
+#[test]
+fn away_animal_shows_the_last_seen_age_and_health_and_old_saves_load() {
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.colony_id = 1;
+    let mut old: HerdAnimal = serde_json::from_str(r#"{"uuid":42,"name":"Daisy"}"#).expect("old row");
+    assert_eq!((old.baby, old.health), (None, None));
+    assert!(crate::core::animals::herd::see(&mut old, Some(true), Some((6.0, 10.0))));
+    assert!(!crate::core::animals::herd::see(&mut old, None, None));
+    old.data.owner = Some(Owner::Colony(1));
+    camp.herd.push(old);
+    let (view, _) = build::view(&camp, Screen::Animals(0), camp.owner, &Live::default(), 0).unwrap();
+    let Body::Letter(paper) = view.body else { panic!("paper page") };
+    let rows = format!("{:?}", paper.rows);
+    assert!(rows.contains("herd_away") && rows.contains("herd_young") && rows.contains("6.0/10.0"), "{rows}");
+}

@@ -53,8 +53,11 @@ pub(crate) fn view(camp: &Camp, page: u8, player: u128, live: &Live, scroll: u16
         let data = current.map_or(&animal.data, |a| &a.data);
         let kind = crate::core::short(&animal.kind).replace('_', " ");
         b.push(Row::Header(Txt::lit(format!("{} ({kind})", animal.name))));
-        let age = current.and_then(|a| a.baby).map_or("screen.foundry_settlements.herd_unavailable", |baby| if baby { "screen.foundry_settlements.herd_young" } else { "screen.foundry_settlements.herd_adult" });
-        let health = current.and_then(|a| a.health).map(|(h, m)| Txt::lit(format!("{h:.1}/{m:.1}"))).unwrap_or_else(|| Txt::key("screen.foundry_settlements.herd_unavailable"));
+        if current.is_none() {
+            b.push(Row::text(Txt::key("screen.foundry_settlements.herd_away"), Tone::Muted));
+        }
+        let age = current.and_then(|a| a.baby).or(animal.baby).map_or("screen.foundry_settlements.herd_unavailable", |baby| if baby { "screen.foundry_settlements.herd_young" } else { "screen.foundry_settlements.herd_adult" });
+        let health = current.and_then(|a| a.health).or(animal.health).map(|(h, m)| Txt::lit(format!("{h:.1}/{m:.1}"))).unwrap_or_else(|| Txt::key("screen.foundry_settlements.herd_unavailable"));
         b.push(Row::pair(Txt::key(age), health));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.herd_food"), Txt::lit(format!("{:.1}", data.food))));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.herd_training"), training_values(data.training)));

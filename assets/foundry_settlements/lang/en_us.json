@@ -30,6 +30,7 @@
   "screen.foundry_settlements.herd_change_order": "Change order",
   "screen.foundry_settlements.herd_previous": "Previous animals",
   "screen.foundry_settlements.herd_next": "More animals",
+  "screen.foundry_settlements.herd_away": "Away (as last seen)",
   "screen.foundry_settlements.herd_bonded_confirm": "Click twice to mark a bonded animal for slaughter",
   "ui.foundry_settlements.body_tab_inventory": "Inventory",
   "ui.foundry_settlements.inventory_empty": "Empty",

@@ -174,6 +174,9 @@ pub struct HerdAnimal {
     /// A pasture zone id.
     pub pen: Option<u32>,
     pub data: AnimalData,
+    /// Age and health as last seen loaded; shown while the animal is away.
+    pub baby: Option<bool>,
+    pub health: Option<(f32, f32)>,
 }
 
 /// A pasture zone's pen settings (`Camp::pens`); empty `kinds` means any penned kind.
