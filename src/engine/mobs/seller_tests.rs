@@ -6,6 +6,8 @@ use crate::core::mobs::seller::plain_count;
 use crate::core::traders::{EMERALD, Offer};
 use crate::engine::screens::closed_core;
 use crate::engine::state::{Deferred, QUEUE_TEST_LOCK, take_deferred};
+use crate::line;
+use mod_api::prelude::EntitiesHost;
 use mod_api::testing::FakeHost;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
