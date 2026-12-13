@@ -191,7 +191,7 @@ fn opens_on_use(id: &str) -> bool {
             short,
             "barrel" | "furnace" | "blast_furnace" | "smoker" | "crafting_table" | "crafter" | "smithing_table" | "stonecutter"
                 | "cartography_table" | "loom" | "grindstone" | "enchanting_table" | "brewing_stand" | "beacon" | "hopper"
-                | "dispenser" | "dropper" | "lever" | "repeater" | "comparator" | "daylight_detector" | "note_block" | "bell"
+                | "dispenser" | "dropper" | "lever" | "repeater" | "comparator" | "daylight_detector" | "note_block"
         )
 }
 
