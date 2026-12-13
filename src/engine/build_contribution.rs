@@ -206,7 +206,7 @@ struct Aim {
 fn opens_on_use(id: &str) -> bool {
     let short = crate::core::short(id);
     if matches!(short, "iron_door" | "iron_trapdoor") { return false; }
-    ["_door", "_trapdoor", "_fence_gate", "_button", "_bed", "chest", "shulker_box", "_sign", "anvil", "flower_pot", "cauldron"].iter().any(|end| short.ends_with(end))
+    ["_door", "_trapdoor", "_fence_gate", "_button", "_bed", "chest", "shulker_box", "_sign", "anvil", "flower_pot"].iter().any(|end| short.ends_with(end))
         || short.starts_with("potted_")
         || short.starts_with("hut_")
         || matches!(
@@ -214,7 +214,7 @@ fn opens_on_use(id: &str) -> bool {
             "barrel" | "furnace" | "blast_furnace" | "smoker" | "crafting_table" | "crafter" | "smithing_table" | "stonecutter"
                 | "cartography_table" | "loom" | "grindstone" | "enchanting_table" | "brewing_stand" | "beacon" | "hopper"
                 | "dispenser" | "dropper" | "lever" | "repeater" | "comparator" | "daylight_detector" | "note_block"
-                | "composter" | "lectern" | "jukebox" | "chiseled_bookshelf"
+                | "lectern"
         )
 }
 
@@ -1418,11 +1418,12 @@ mod tests {
     }
 
     #[test]
-    fn utility_blocks_open_on_use() {
-        for id in ["composter", "lectern", "cauldron", "water_cauldron", "lava_cauldron", "powder_snow_cauldron", "jukebox", "chiseled_bookshelf"] {
-            assert!(opens_on_use(&format!("minecraft:{id}")), "{id}");
+    fn a_lectern_opens_but_blocks_that_pass_a_wrong_block_do_not() {
+        assert!(opens_on_use("minecraft:lectern"));
+        // These pass Use on to the held block when they have nothing to do with it, so a wrong block could land in the ghost.
+        for id in ["composter", "cauldron", "water_cauldron", "lava_cauldron", "powder_snow_cauldron", "jukebox", "chiseled_bookshelf", "bookshelf"] {
+            assert!(!opens_on_use(&format!("minecraft:{id}")), "{id}");
         }
-        assert!(!opens_on_use("minecraft:bookshelf"));
     }
 
     #[test]
