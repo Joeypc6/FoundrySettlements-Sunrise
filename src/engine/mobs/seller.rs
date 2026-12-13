@@ -162,7 +162,7 @@ impl Till for Game {
 }
 
 fn tell(till: &dyn Till, host: &mut dyn ServerHost, player: u128, line: Line) -> Option<Line> {
-    till.tell(till, host, player, &line);
+    till.tell(host, player, &line);
     Some(line)
 }
 
