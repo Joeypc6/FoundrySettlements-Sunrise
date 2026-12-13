@@ -619,8 +619,10 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     }));
     if !permitted { refuse!(); }
     for pos in std::iter::once(pos).chain(second) {
+        // Only a protection answer from the crew-hands probe refuses, as for the builder (world.rs set_exact); on
+        // the PC (round 2944) it answered Busy for every contribution, which refused them all.
         if !matches!(world::cell_state(host, level, pos), CellState::Air | CellState::Fluid)
-            || world::exact_placement_probe(host, level, pos).is_err() { refuse!(); }
+            || matches!(world::exact_placement_probe(host, level, pos), Err(crate::core::Reason::Protected)) { refuse!(); }
         let min = pos.map(f64::from);
         let max = min.map(|v| v + 1.0);
         let mut occupied = false;
