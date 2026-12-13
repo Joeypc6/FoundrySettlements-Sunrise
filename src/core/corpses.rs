@@ -261,6 +261,12 @@ pub struct Corpse {
     pub snapshot: Option<super::revival::DeadColonist>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<CorpseAppearance>,
+    /// Operations ordered on this body (at most `surgery::MAX_BILLS`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ops: Vec<super::surgery::OpBill>,
+    /// The body after cuts, for a corpse with no revival snapshot (rebuilt from `look.legacy_body` on the first cut).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<super::body::Body>,
 }
 
 /// The rot value at which the remains are gone.
@@ -364,7 +370,7 @@ impl Camp {
         let pos = if at == [0, 0, 0] { self.center } else { at };
         self.next_corpse += 1;
         let id = self.next_corpse;
-        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None });
+        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None, ops: Vec::new(), cut: None });
         while self.corpses.len() > MAX_CORPSES {
             // Dessicated remains first, then a stranger's, then the oldest; never one in a player's arms.
             let first = |f: fn(&Corpse) -> bool| self.corpses.iter().position(|c| c.held_by.is_none() && f(c));
@@ -635,7 +641,7 @@ impl Camp {
         let mut taken: Vec<Pos> = self.burials.iter().map(|b| b.grave).collect();
         // A graveyard spot is free while no gravestone stands there (MineColonies).
         let mut spots: Vec<Pos> = self.graveyards().flat_map(|(_, s)| s.iter().map(|(p, _)| *p)).filter(|p| w.block(*p) == BlockView::Air && !heading.contains(p)).collect();
-        let mut lying: Vec<&Corpse> = self.corpses.iter().filter(|c| c.placed && c.human && !self.rt.carried_corpse.contains_key(&c.id)).collect();
+        let mut lying: Vec<&Corpse> = self.corpses.iter().filter(|c| c.placed && c.human && c.ops.is_empty() && !self.rt.carried_corpse.contains_key(&c.id)).collect();
         lying.sort_by_key(|c| (c.origin != Origin::Colonist, c.died, c.id));
         for c in lying {
             if self.temp_at(w, c.pos).is_some_and(|t| t < 0.0) {
