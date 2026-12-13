@@ -106,7 +106,7 @@ fn trades(host: &mut dyn ServerHost, player: u128, e: EntityRef, kind: &str) -> 
     let now = e.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     match Game.read(host, e) {
         Stored::Data(d) => jade_view::seller_ready(Some(&d), now),
-        Stored::Absent => Game.def(host, kind).is_some(),
+        Stored::Absent => Game.def(host, kind).is_some_and(|d| d.seed(kind, 0).usable()),
         Stored::Bad => false,
     }
 }
@@ -133,27 +133,27 @@ fn animal_lines(host: &mut dyn ServerHost, req: &jade::Request, e: EntityRef, li
     if let Some(data) = data {
         let now = e.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
         let def = super::animals::def(&*host, &kind);
-        let (owner_name, master_name, show_details, show_training) = match data.owner {
+        let op = super::townhall::op_bypass(&*host, req.player);
+        let details = super::state::with_state(|s| jade_view::owner_details(data.owner, req.player, op, &s.camps));
+        let (owner_name, master_name, show_training) = match data.owner {
             Some(crate::core::animals::Owner::Player(uuid)) => {
-                let visible = req.player == uuid || super::townhall::op_bypass(&*host, req.player);
-                (visible.then(|| host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned())).flatten(), visible.then(|| data.master).flatten().and_then(|m| match m {
+                (details.then(|| host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned())).flatten(), details.then(|| data.master).flatten().and_then(|m| match m {
                 crate::core::animals::MasterRef::Player(id) => host.players().profile_by_uuid(id).map(|p| p.name.to_owned()),
                 crate::core::animals::MasterRef::Colonist(_) => None,
-                }), visible, false)
+                }), false)
             },
             Some(crate::core::animals::Owner::Colony(cid)) => crate::engine::state::with_state(|s| {
-                let Some(camp) = s.camps.iter().find(|c| c.colony_id == cid) else { return (None, None, false, false) };
-                let authorized = camp.admits(req.player);
-                let master_name = if authorized { data.master.and_then(|m| match m {
+                let Some(camp) = s.camps.iter().find(|c| c.colony_id == cid) else { return (None, None, false) };
+                let master_name = if details { data.master.and_then(|m| match m {
                     crate::core::animals::MasterRef::Player(id) => host.players().profile_by_uuid(id).map(|p| p.name.to_owned()),
                     crate::core::animals::MasterRef::Colonist(id) => camp.colonists.iter().find(|c| c.id == crate::core::ColonistId(id)).map(|c| c.name.clone()),
                 }) } else { None };
-                (authorized.then(|| camp.name.clone()), master_name, authorized, authorized)
+                (details.then(|| camp.name.clone()), master_name, details)
             }),
-            None => (None, None, false, false),
+            None => (None, None, false),
         };
-        found = jade_view::lines(super::animals::table::get(e.id()), &data, def.as_ref(), owner_name.as_deref(), master_name.as_deref(), show_details, show_training, now);
-        facts.pack = show_details.then(|| pack_fill(&data, def.as_ref())).flatten();
+        found = jade_view::lines(super::animals::table::get(e.id()), &data, def.as_ref(), owner_name.as_deref(), master_name.as_deref(), details, show_training, now);
+        facts.pack = details.then(|| pack_fill(&data, def.as_ref())).flatten();
     }
     found.extend(jade_view::mob_lines(facts));
     for l in found {

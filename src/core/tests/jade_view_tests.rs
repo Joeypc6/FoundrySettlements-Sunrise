@@ -5,7 +5,8 @@ use crate::core::blueprint;
 use crate::core::body::{Damage, Kind, Side};
 use crate::core::camp::{Camp, Workplace};
 use crate::core::construction;
-use crate::core::jade_view::{BlockShow, MobFacts, block_card, health_line, hut_card, mob_lines, seller_ready};
+use crate::core::jade_view::{BlockShow, MobFacts, block_card, health_line, hut_card, mob_lines, owner_details, seller_ready};
+use crate::core::permissions::Rank;
 use crate::core::mobs::seller::{PriceRule, SellerData};
 use crate::core::room_info::tests::camp_with_rooms;
 use crate::core::rooms::{Hint, scan};
@@ -197,3 +198,29 @@ fn seller_ready_hides_a_shut_or_unusable_trader() {
     assert!(!seller_ready(Some(&SellerData::default()), 100));
 }
 
+#[test]
+fn owner_details_of_a_player_owned_animal_are_for_the_owner_and_ops() {
+    let owner = Some(Owner::Player(1));
+    assert!(owner_details(owner, 1, false, &[]));
+    assert!(owner_details(owner, 2, true, &[]));
+    assert!(!owner_details(owner, 2, false, &[]));
+}
+
+#[test]
+fn owner_details_of_a_colony_animal_follow_the_colony_without_op_bypass() {
+    let mut camp = camp();
+    camp.owner = 1;
+    camp.permissions.set_rank(2, Rank::Friend);
+    let camps = [camp];
+    let owner = Some(Owner::Colony(camps[0].colony_id));
+    assert!(owner_details(owner, 1, false, &camps));
+    assert!(owner_details(owner, 2, false, &camps));
+    assert!(!owner_details(owner, 3, false, &camps));
+    assert!(!owner_details(owner, 3, true, &camps));
+    assert!(!owner_details(Some(Owner::Colony(camps[0].colony_id + 1)), 1, true, &camps));
+}
+
+#[test]
+fn a_wild_animal_has_no_owner_details() {
+    assert!(!owner_details(None, 1, true, &[camp()]));
+}

@@ -147,6 +147,15 @@ pub fn seller_ready(saved: Option<&SellerData>, now: u64) -> bool {
     saved.is_none_or(|d| d.usable() && !witch::is_provoked(d.closed_until, now))
 }
 
+/// Whether `viewer` sees an animal's owner-only lines: its player owner or an op, else whom its colony admits (no op bypass).
+pub fn owner_details(owner: Option<Owner>, viewer: u128, op: bool, camps: &[Camp]) -> bool {
+    match owner {
+        Some(Owner::Player(uuid)) => viewer == uuid || op,
+        Some(Owner::Colony(cid)) => camps.iter().any(|c| c.colony_id == cid && c.admits(viewer)),
+        None => false,
+    }
+}
+
 /// Which of the toggleable block lines the asking player wants.
 #[derive(Clone, Copy, Debug)]
 pub struct BlockShow {
