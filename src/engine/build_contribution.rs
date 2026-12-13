@@ -160,6 +160,11 @@ struct Press<'a> {
     held: Option<&'a str>,
     offhand: Option<&'a str>,
     needed: Option<&'a str>,
+    /// The block under the crosshair; None when the ray hits nothing.
+    aim: Option<Aim>,
+    /// The player's look as a quarter turn (0 south, 1 west), which lays a bed's head.
+    turn: u8,
+    may_build: bool,
     /// The item just contributed, if this click could be its double-click.
     just_filled: Option<&'a str>,
 }
@@ -167,6 +172,8 @@ struct Press<'a> {
 #[derive(Clone, Copy)]
 struct Aim {
     pos: Pos,
+    face: [i32; 3],
+    replaceable: bool,
     /// Vanilla's click uses this block and places nothing.
     opens: bool,
 }
@@ -186,6 +193,19 @@ fn opens_on_use(id: &str) -> bool {
         )
 }
 
+/// Whether vanilla's click with a wrong block could put it into the ghost's cell.
+fn lands_in_ghost(press: Press, ghost: GhostTarget) -> bool {
+    let Some(held) = press.held else { return false };
+    match press.aim {
+        // Nothing behind: keep the click, unless an offhand shield or food wants it.
+        None => press.offhand.is_none_or(catalogue_item),
+        Some(aim) if aim.opens => false,
+        Some(aim) => {
+            let cell = crate::core::preview::placement_cell(aim.pos, aim.face, aim.replaceable);
+            cell == ghost.pos || crate::core::blueprint::second_half(held, cell, Some(press.turn)).is_some_and(|(half, ..)| half == ghost.pos)
+        }
+    }
+}
 
 /// Whether a ghost's cell holding this block is still fillable: the server reads it as fluid or air.
 fn open_cell(id: &str, air: bool, replaceable: bool) -> bool {
@@ -196,8 +216,10 @@ fn open_cell(id: &str, air: bool, replaceable: bool) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UseAction {
     Pass,
-    /// Empty hands: ask the server what this ghost needs, and still let the click open what is behind it.
+    /// Ask the server what this ghost needs, and still let vanilla act.
     Ask(GhostTarget),
+    /// A wrong block: cancel it so it can't land in the ghost, and ask what the ghost needs.
+    Refuse(GhostTarget),
     /// Cancel it and ask the server to place this ghost's block.
     Contribute(GhostTarget),
     /// A repeat of an intercepted hold: vanilla must not use the item.
@@ -208,6 +230,7 @@ enum UseAction {
 fn intercepts(press: Press) -> bool {
     press.attempt == InteractionAttempt::Press
         && press.ghost.is_some()
+        && press.may_build
         // A block standing in the ghost cell (chest, torch, slab) keeps the click, wherever it points.
         && press.cell_open
         // No needed item: the server can never fill this ghost.
@@ -233,9 +256,10 @@ impl HoldLatch {
                     press.held.or(press.offhand).is_some_and(|item| item == filled || catalogue_item(item))
                 });
                 match press.ghost.filter(|_| intercepts(press)) {
-                    Some(ghost) if press.held.is_none() => UseAction::Ask(ghost),
-                    Some(ghost) => UseAction::Contribute(ghost),
-                    None if double_click => UseAction::Swallow,
+                    Some(ghost) if press.held.is_some() && press.held == press.needed => UseAction::Contribute(ghost),
+                    Some(ghost) if lands_in_ghost(press, ghost) => UseAction::Refuse(ghost),
+                    _ if double_click => UseAction::Swallow,
+                    Some(ghost) => UseAction::Ask(ghost),
                     None => UseAction::Pass,
                 }
             }
@@ -243,7 +267,7 @@ impl HoldLatch {
             _ => UseAction::Pass,
         };
         if press.attempt == InteractionAttempt::Press {
-            self.0 = matches!(action, UseAction::Contribute(_) | UseAction::Swallow);
+            self.0 = matches!(action, UseAction::Contribute(_) | UseAction::Refuse(_) | UseAction::Swallow);
         }
         action
     }
@@ -339,11 +363,16 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
     let held = hand_item(&*host, Hand::Main);
     let offhand = hand_item(&*host, Hand::Off);
     let needed = ghost.and_then(super::preview::needed_item);
+    let player = host.local_player();
     // Sneaking with an item in hand skips the block's own use.
-    let sneaking = host.local_player().and_then(|p| p.is_secondary_use_active(&*host)) == Some(true);
+    let sneaking = player.and_then(|p| p.is_secondary_use_active(&*host)) == Some(true);
+    let may_build = player.and_then(|p| p.may_build(&*host)) != Some(false);
+    let yaw = player.and_then(|p| p.entity().rotation(&*host)).map_or(0.0, |r| r[0]);
     let aim = match host.crosshair_target() {
-        Some(CrosshairTarget::Block { pos, state, .. }) => Some(Aim {
+        Some(CrosshairTarget::Block { pos, state, hit }) => Some(Aim {
             pos: [pos.x, pos.y, pos.z],
+            face: hit.face,
+            replaceable: host.block_states().replaceable(state) == Some(true),
             opens: !sneaking && state.block().id(&*host).is_some_and(opens_on_use),
         }),
         _ => None,
@@ -356,6 +385,9 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
         held: held.as_deref(),
         offhand: offhand.as_deref(),
         needed: needed.as_deref(),
+        aim,
+        turn: (yaw / 90.0).round().rem_euclid(4.0) as u8,
+        may_build,
         just_filled: just_filled(last_filled.as_ref(), aim, ghost.map(|g| g.pos), std::time::Instant::now()),
     };
     let action = hold().on_use(press);
@@ -363,11 +395,13 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
     match action {
         UseAction::Pass => return Flow::Continue,
         UseAction::Ask(target) => {
-            // Empty hands give nothing, so the server only answers "Needs ..."; vanilla keeps the click.
             send(host, target, true);
             return Flow::Continue;
         }
         UseAction::Swallow => {}
+        UseAction::Refuse(target) => {
+            send(host, target, true);
+        }
         UseAction::Contribute(target) => {
             if !send(host, target, false) {
                 hold().release();
@@ -1235,9 +1269,15 @@ mod tests {
             held,
             offhand: None,
             needed: Some("minecraft:dirt"),
+            aim: None,
+            turn: 0,
+            may_build: true,
             just_filled: None,
         }
     }
+
+    /// A block right behind `GHOST`, clicked on the face that places into the ghost's cell.
+    const BEHIND: Aim = Aim { pos: [3, 64, 0], face: [-1, 0, 0], replaceable: false, opens: false };
 
     #[test]
     fn empty_hands_ask_what_the_ghost_needs_and_keep_the_click() {
@@ -1286,7 +1326,7 @@ mod tests {
     fn the_double_click_covers_the_filled_cell_and_the_next_ghost_only_briefly() {
         let at = std::time::Instant::now();
         let filled = Filled { pos: [2, 64, 0], item: "minecraft:oak_planks".into(), at };
-        let on = |pos, opens| Some(Aim { pos, opens });
+        let on = |pos, opens| Some(Aim { pos, opens, ..BEHIND });
         let f = Some(&filled);
         assert_eq!(just_filled(f, on([2, 64, 0], false), None, at), FILLED);
         assert_eq!(just_filled(f, on([5, 64, 0], false), Some([3, 64, 0]), at), FILLED, "the ghost next to it");
@@ -1300,6 +1340,44 @@ mod tests {
         let chest = on([3, 64, 0], true);
         let click = Press { ghost: None, aim: chest, just_filled: just_filled(f, chest, None, at), ..press(FILLED) };
         assert_eq!(HoldLatch::new().on_use(click), UseAction::Pass);
+    }
+
+    #[test]
+    fn a_wrong_block_with_a_chest_behind_the_ghost_opens_it_and_asks() {
+        // Aimed on the face that would place into the ghost, which a chest never does.
+        let chest = Press { aim: Some(Aim { opens: true, ..BEHIND }), ..press(Some("minecraft:chest")) };
+        let mut latch = HoldLatch::new();
+        assert_eq!(latch.on_use(chest), UseAction::Ask(GHOST));
+        assert_eq!(latch.on_use(Press { attempt: InteractionAttempt::Held, ..chest }), UseAction::Pass);
+    }
+
+    #[test]
+    fn a_wrong_block_is_kept_out_of_the_ghost_cell_only() {
+        let wrong = press(Some("minecraft:chest"));
+        let act = |p| HoldLatch::new().on_use(p);
+        assert_eq!(act(wrong), UseAction::Refuse(GHOST), "air behind");
+        assert_eq!(act(Press { aim: Some(BEHIND), ..wrong }), UseAction::Refuse(GHOST));
+        assert_eq!(act(Press { aim: Some(Aim { face: [0, 1, 0], ..BEHIND }), ..wrong }), UseAction::Ask(GHOST), "placed elsewhere");
+        let grass = Aim { pos: GHOST.pos, face: [0, 1, 0], replaceable: true, opens: false };
+        assert_eq!(act(Press { aim: Some(grass), ..wrong }), UseAction::Refuse(GHOST), "grass in the ghost cell");
+        // A door placed below the ghost reaches into it with its upper half.
+        let below = Aim { pos: [2, 62, 0], face: [0, 1, 0], replaceable: false, opens: false };
+        assert_eq!(act(Press { aim: Some(below), ..press(Some("minecraft:oak_door")) }), UseAction::Refuse(GHOST));
+    }
+
+    #[test]
+    fn an_offhand_shield_behind_the_ghost_is_not_swallowed() {
+        let shield = Press { offhand: Some("minecraft:shield"), ..press(Some("minecraft:chest")) };
+        assert_eq!(HoldLatch::new().on_use(shield), UseAction::Ask(GHOST));
+        let torch = Press { offhand: Some("minecraft:torch"), ..shield };
+        assert_eq!(HoldLatch::new().on_use(torch), UseAction::Refuse(GHOST));
+    }
+
+    #[test]
+    fn a_player_who_cannot_build_is_never_intercepted() {
+        for held in [None, Some("minecraft:dirt"), Some("minecraft:chest")] {
+            assert_eq!(HoldLatch::new().on_use(Press { may_build: false, ..press(held) }), UseAction::Pass, "{held:?}");
+        }
     }
 
     #[test]
@@ -1369,7 +1447,7 @@ mod tests {
     #[test]
     fn an_intercepted_hold_stays_intercepted_through_its_repeats() {
         let mut latch = HoldLatch::new();
-        assert_eq!(latch.on_use(press(Some("minecraft:chest"))), UseAction::Contribute(GHOST));
+        assert_eq!(latch.on_use(press(Some("minecraft:chest"))), UseAction::Refuse(GHOST));
         for _ in 0..5 {
             assert_eq!(latch.on_use(repeat(Some("minecraft:chest"))), UseAction::Swallow);
         }
@@ -1379,7 +1457,7 @@ mod tests {
     fn a_hold_that_was_not_intercepted_passes_every_repeat() {
         for item in ["minecraft:bread", "minecraft:bow"] {
             let mut latch = HoldLatch::new();
-            assert_eq!(latch.on_use(press(Some("minecraft:chest"))), UseAction::Contribute(GHOST));
+            assert_eq!(latch.on_use(press(Some("minecraft:chest"))), UseAction::Refuse(GHOST));
             assert_eq!(latch.on_use(press(Some(item))), UseAction::Pass);
             for _ in 0..5 {
                 assert_eq!(latch.on_use(repeat(Some(item))), UseAction::Pass, "{item}");
