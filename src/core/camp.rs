@@ -17,7 +17,7 @@
 use super::blueprint::{self, Blueprint};
 use super::hostility::{self, React, Response};
 use super::jobs::{Action, Detail, Job, JobKey, MELEE2, REACH2, Stage};
-use super::Line;
+use super::{Arg, Line};
 use super::people::{self, Bonds, EventKind, Memorial, Memory, Trait};
 use super::traits;
 use super::{
@@ -5892,23 +5892,23 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
 pub fn describe(job: &Job) -> Line {
     let at = |p: Pos| format!("{} {} {}", p[0], p[1], p[2]);
     match &job.detail {
-        Detail::Trade { item, .. } => line!("job.foundry_settlements.trade", "Trade %s", short(item)),
+        Detail::Trade { item, .. } => line!("job.foundry_settlements.trade", "Trade %s", Arg::item(item)),
         Detail::Place { item, pos, .. } if matches!(job.key, JobKey::Fill { .. }) => line!("job.foundry_settlements.fill", "Fill %s", at(*pos)),
-        Detail::Place { item, pos, .. } => line!("job.foundry_settlements.place", "Place %s at %s", short(item), at(*pos)),
+        Detail::Place { item, pos, .. } => line!("job.foundry_settlements.place", "Place %s at %s", Arg::item(item), at(*pos)),
         Detail::Clear { .. } => line!("job.foundry_settlements.clear", "Clear %s", at(job.at)),
         Detail::Turn { pos } => line!("job.foundry_settlements.turn", "Turn the block at %s", at(*pos)),
-        Detail::Deliver { item, count, .. } => line!("job.foundry_settlements.deliver", "Deliver %s %s", *count, short(item)),
+        Detail::Deliver { item, count, .. } => line!("job.foundry_settlements.deliver", "Deliver %s %s", *count, Arg::item(item)),
         Detail::Till => line!("job.foundry_settlements.till", "Till %s", at(job.at)),
-        Detail::Plant { seed } => line!("job.foundry_settlements.plant", "Plant %s", short(seed)),
+        Detail::Plant { seed } => line!("job.foundry_settlements.plant", "Plant %s", Arg::item(seed)),
         Detail::Harvest => line!("job.foundry_settlements.harvest", "Harvest"),
-        Detail::CookLoad { raw, .. } => line!("job.foundry_settlements.cook", "Cook %s", short(raw)),
-        Detail::CookUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", short(output)),
+        Detail::CookLoad { raw, .. } => line!("job.foundry_settlements.cook", "Cook %s", Arg::item(raw)),
+        Detail::CookUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", Arg::item(output)),
         Detail::Chop { .. } => line!("job.foundry_settlements.chop", "Fell tree at %s", at(job.at)),
-        Detail::Replant { sapling } => line!("job.foundry_settlements.plant", "Plant %s", short(sapling)),
+        Detail::Replant { sapling } => line!("job.foundry_settlements.plant", "Plant %s", Arg::item(sapling)),
         Detail::Dig { .. } => line!("job.foundry_settlements.dig", "Dig %s", at(job.at)),
-        Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", short(ore)),
-        Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", short(output)),
-        Detail::Craft { recipe } | Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", short(&recipe.output)),
+        Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", Arg::item(ore)),
+        Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", Arg::item(output)),
+        Detail::Craft { recipe } | Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&recipe.output)),
         Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", short(kind)),
         Detail::Patrol => line!("job.foundry_settlements.patrol", "Patrol"),
         Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),
@@ -5920,26 +5920,26 @@ pub fn describe(job: &Job) -> Line {
         Detail::Bury { grave: true, .. } => line!("job.foundry_settlements.bury", "Bury a corpse"),
         Detail::Bury { grave: false, .. } => line!("job.foundry_settlements.haul_corpse", "Carry a corpse out of the camp"),
         Detail::Study => line!("job.foundry_settlements.study", "Study"),
-        Detail::Breed { food, .. } => line!("job.foundry_settlements.breed", "Breed animals with %s", short(food)),
+        Detail::Breed { food, .. } => line!("job.foundry_settlements.breed", "Breed animals with %s", Arg::item(food)),
         Detail::Shear => line!("job.foundry_settlements.shear", "Shear a sheep"),
-        Detail::Collect { item } => line!("job.foundry_settlements.collect", "Pick up %s", short(item)),
-        Detail::MachineLoad { item, .. } => line!("job.foundry_settlements.load", "Load %s", short(item)),
-        Detail::MachineUnload { item, .. } => line!("job.foundry_settlements.unload", "Unload %s", short(item)),
+        Detail::Collect { item } => line!("job.foundry_settlements.collect", "Pick up %s", Arg::item(item)),
+        Detail::MachineLoad { item, .. } => line!("job.foundry_settlements.load", "Load %s", Arg::item(item)),
+        Detail::MachineUnload { item, .. } => line!("job.foundry_settlements.unload", "Unload %s", Arg::item(item)),
         Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", short(kind)),
         Detail::Tidy { block, .. } if super::beauty::is_filth_block(block) => {
-            let name = super::filth::Kind::of_block(block).map_or_else(|| Line::lit(short(block)), super::filth::Kind::line);
+            let name = super::filth::Kind::of_block(block).map_or_else(|| Arg::item(block), |k| k.line().into());
             line!("job.foundry_settlements.clean_filth", "Clean up %s at %s", name, at(job.at))
         }
-        Detail::Tidy { block, .. } => line!("job.foundry_settlements.tidy", "Clear %s at %s", short(block), at(job.at)),
+        Detail::Tidy { block, .. } => line!("job.foundry_settlements.tidy", "Clear %s at %s", Arg::item(block), at(job.at)),
         Detail::Fish { .. } => line!("job.foundry_settlements.fish", "Fish at %s", at(job.at)),
-        Detail::Decorate { recipe } => line!("job.foundry_settlements.decorate", "Make a %s for the camp", short(&recipe.output)),
+        Detail::Decorate { recipe } => line!("job.foundry_settlements.decorate", "Make a %s for the camp", Arg::item(&recipe.output)),
         Detail::Sculpt { .. } => line!("job.foundry_settlements.sculpt", "Carve a sculpture at %s", at(job.at)),
-        Detail::Furnish { item, .. } => line!("job.foundry_settlements.furnish", "Place %s at %s", short(item), at(job.at)),
-        Detail::Refuel { fuel } => line!("job.foundry_settlements.refuel", "Feed the fireplace %s", short(fuel)),
-        Detail::Supply { item, .. } => line!("job.foundry_settlements.supply_ice", "Bring %s to the ice box", short(item)),
-        Detail::Chill { item, .. } => line!("job.foundry_settlements.chill", "Move %s to a freezer", short(item)),
-        Detail::ChillPart { item, .. } => line!("job.foundry_settlements.chill_part", "Carry %s to a freezer", short(item)),
-        Detail::Fabricate { item, .. } => line!("job.foundry_settlements.fabricate", "Make a %s at the fabrication bench", super::modules::item_name(item)),
+        Detail::Furnish { item, .. } => line!("job.foundry_settlements.furnish", "Place %s at %s", Arg::item(item), at(job.at)),
+        Detail::Refuel { fuel } => line!("job.foundry_settlements.refuel", "Feed the fireplace %s", Arg::item(fuel)),
+        Detail::Supply { item, .. } => line!("job.foundry_settlements.supply_ice", "Bring %s to the ice box", Arg::item(item)),
+        Detail::Chill { item, .. } => line!("job.foundry_settlements.chill", "Move %s to a freezer", Arg::item(item)),
+        Detail::ChillPart { item, .. } => line!("job.foundry_settlements.chill_part", "Carry %s to a freezer", Arg::item(item)),
+        Detail::Fabricate { item, .. } => line!("job.foundry_settlements.fabricate", "Make a %s at the fabrication bench", Arg::item(item)),
         Detail::Tame { .. }
         | Detail::Train { .. }
         | Detail::FeedAnimal { .. }
@@ -5956,7 +5956,7 @@ pub fn describe(job: &Job) -> Line {
         | Detail::Cure { .. }
         | Detail::RepairGolem { .. }
         | Detail::BuildGolem { .. } => super::mobs::describe(job),
-        Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", short(block), at(job.at)),
+        Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(block), at(job.at)),
     }
 }
 

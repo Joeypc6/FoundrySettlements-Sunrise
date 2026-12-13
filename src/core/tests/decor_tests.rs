@@ -408,7 +408,7 @@ fn a_pot_carpet_or_bed_needs_a_builder_and_is_set_down_by_one() {
     camp.plan_furnish(&m, &mut board);
     assert_eq!(board.len(), 1);
     assert_eq!((board[0].key.work(), board[0].at), (Work::Build, ask.target));
-    assert!(describe(&board[0]).to_english().contains("Place flower_pot at"));
+    assert!(describe(&board[0]).to_english().contains("Place flower pot at"));
     stock(&mut m, "minecraft:flower_pot", 1);
     camp.rt.stockpiles = vec![STOCK];
     let order = camp.modules.decor.orders[0].id;

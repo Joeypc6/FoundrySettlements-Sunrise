@@ -144,7 +144,7 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env)
 }
 
 pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFilter<'_>, page: Page, env: &Env) -> Frame {
-    let query = filter.query.trim().to_ascii_lowercase();
+    let query = filter.query.trim().to_lowercase();
     let mut visible: Vec<Row> = Vec::new();
     let mut section_header: Option<Row> = None;
     let mut section_goods: Vec<(String, Row)> = Vec::new();
@@ -171,14 +171,14 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
                 let name = title.render(env.tr);
                 if !query.is_empty() {
                     let sub_s = sub.render(env.tr);
-                    let matches = name.to_ascii_lowercase().contains(&query)
-                        || icon.to_ascii_lowercase().contains(&query)
-                        || sub_s.to_ascii_lowercase().contains(&query);
+                    let matches = name.to_lowercase().contains(&query)
+                        || icon.to_lowercase().contains(&query)
+                        || sub_s.to_lowercase().contains(&query);
                     if !matches {
                         continue;
                     }
                 }
-                section_goods.push((name.to_ascii_lowercase(), row.clone()));
+                section_goods.push((name.to_lowercase(), row.clone()));
             }
             _ => {
                 flush(&mut section_header, &mut section_goods, &mut visible);
@@ -246,9 +246,9 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
 }
 
 impl C<'_> {
-    // Literals are server-built English, so only translated text takes the viewer's Turkic casing.
+    // English text (literals, an untranslated item) never takes the viewer's Turkic casing.
     fn capital(&self, t: &Txt) -> String {
-        let turkic = !matches!(t, Txt::Lit(_)) && (self.env.tr)(LANGUAGE_CODE).is_some_and(|code| code.starts_with("tur_") || code.starts_with("aze_"));
+        let turkic = t.translated(self.env.tr) && (self.env.tr)(LANGUAGE_CODE).is_some_and(|code| code.starts_with("tur_") || code.starts_with("aze_"));
         capital(&self.txt(t), turkic)
     }
 
@@ -1001,6 +1001,7 @@ mod capital_tests {
             rows: vec![
                 Row::Pair { left: Txt::key("row"), right: Txt::lit(""), tone: Tone::Ink },
                 Row::Pair { left: Txt::lit("iron ingot"), right: Txt::lit(""), tone: Tone::Ink },
+                Row::Pair { left: Txt::item("mymod:iron_gear"), right: Txt::lit(""), tone: Tone::Ink },
             ],
             back: false,
         };
@@ -1016,7 +1017,7 @@ mod capital_tests {
             let env = Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
             let frame = compose(&view, &p, 0, Page::FULL, &env);
             let drawn = |want: &str| frame.cmds.iter().any(|c| matches!(c, Cmd::Text { text, .. } if text == want));
-            assert!(drawn(shown) && drawn("Iron ingot"), "{code}: {:?}", frame.cmds);
+            assert!(drawn(shown) && drawn("Iron ingot") && drawn("Iron gear"), "{code}: {:?}", frame.cmds);
         }
     }
 }

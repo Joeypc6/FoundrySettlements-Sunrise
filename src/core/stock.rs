@@ -190,7 +190,9 @@ fn is_material(s: &str) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StorageKind {
     Stockpile,
+    /// A building's storage, by its building id; empty when the blueprint names none.
     Hut(String),
+    Staging,
     IceBox,
     Freezer,
     Placed,
@@ -250,12 +252,6 @@ impl Acc {
             self.deterioration_pct = Some(self.deterioration_pct.map_or(wear, |cur| cur.max(wear)));
         }
     }
-}
-
-fn hut_label(wp: &Workplace) -> String {
-    let raw = wp.building_id().replace('_', " ");
-    let mut chars = raw.chars();
-    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
 fn in_colony(camp: &Camp, pos: Pos) -> bool {
@@ -353,30 +349,21 @@ pub fn aggregate(camp: &Camp, w: &dyn World, include_carried: bool) -> Vec<Stock
 
     // 3. Hut storage (workplace stations, containers inside finished huts, open staging chests).
     for wp in &camp.workplaces {
-        let label = hut_label(wp);
-        record_container(camp, w, wp.station, StorageKind::Hut(label), &mut seen_containers, &mut items);
+        record_container(camp, w, wp.station, StorageKind::Hut(wp.building_id().to_owned()), &mut seen_containers, &mut items);
     }
     for o in camp.orders.iter().filter(|o| o.done) {
-        let label = o
-            .blueprint
-            .building_id()
-            .map(|id| {
-                let raw = id.replace('_', " ");
-                let mut ch = raw.chars();
-                ch.next().map_or_else(String::new, |f| f.to_uppercase().chain(ch).collect())
-            })
-            .unwrap_or_else(|| "Hut".to_owned());
+        let building = o.blueprint.building_id().unwrap_or_default();
         for k in 0..o.blueprint.parts.len() {
             let p = o.part_pos(k);
             if camp.machines.iter().any(|m| m.at == p) {
                 continue;
             }
-            record_container(camp, w, p, StorageKind::Hut(label.clone()), &mut seen_containers, &mut items);
+            record_container(camp, w, p, StorageKind::Hut(building.clone()), &mut seen_containers, &mut items);
         }
     }
     for o in camp.orders.iter().filter(|o| !o.done) {
         if let Some(p) = o.staging {
-            record_container(camp, w, p, StorageKind::Hut("Staging".to_owned()), &mut seen_containers, &mut items);
+            record_container(camp, w, p, StorageKind::Staging, &mut seen_containers, &mut items);
         }
     }
 
