@@ -1,51 +1,86 @@
 # Recipe source #707: implementation and verification limits
 
-**Status: Partial.** This page records source and pinned-SDK evidence. No in-game result is claimed. `FEATURES.md` keeps #707 Partial until the acceptance run below has been performed and recorded.
+**Status: Partial.** This page describes what the code does. No in-game result is claimed; `FEATURES.md` keeps #707 Partial until the acceptance run below is performed and recorded.
 
 ## Implemented path
 
-`src/engine/recipes.rs` keeps a generation-numbered `RecipeGraph` snapshot. `src/lib.rs` invalidates it for `TagsUpdatedEvent` with cause `ServerDataLoad`; the next server tick calls `refresh`. Capture enumerates the registered IDs in `minecraft:recipe_type`, sorts/deduplicates them, and calls `ServerHost::recipes_of_type` per type. A failed registry visit leaves capture pending; a completed visit publishes the collected graph for that generation. Reload invalidation clears the old snapshot, and stale in-flight captures cannot publish over a newer generation. This is a server-side snapshot; the extractor takes `ServerHost`, not `ClientHost`.
+`src/engine/recipes.rs` keeps a generation-numbered `RecipeGraph` snapshot. `src/lib.rs` invalidates it on `TagsUpdatedEvent` with cause `ServerDataLoad`; the next server tick calls `refresh`, which enumerates `minecraft:recipe_type` and calls `recipes_of_type` for each type. A failed registry visit leaves capture pending, and a stale generation cannot publish. The source is server-side only: client recipe data (`RecipeView`, JEI) is never read. The operator command `/foundry recipes stats` (`src/engine/commands.rs`) prints counts by type and station and the diagnostic totals.
 
-The graph carries recipe ID and kind, optional inputs and outputs, optional station, cooking ticks, energy, and diagnostics. Mapped vanilla stations and extraction branches are:
+### Vanilla kinds
 
-| Serializer / kind | Captured data | Station |
+| Recipes | Inputs and outputs | Station |
 | --- | --- | --- |
-| `minecraft:crafting_shaped`, `minecraft:crafting_shapeless` | SDK parsed ingredients and fixed results | crafting table |
-| `minecraft:smelting`, `minecraft:blasting`, `minecraft:smoking`, `minecraft:campfire_cooking` | SDK parsed ingredients and fixed results; cooking ticks when present | furnace, blast furnace, smoker, campfire respectively |
-| `minecraft:stonecutting` rule | one input and fixed output | stonecutter |
-| `minecraft:smithing_transform`, `minecraft:smithing_trim` rules | template/base/addition inputs where present; output remains unknown | smithing table |
-| kind `powah:energizing` | JSON `ingredients` via SDK ingredient parser, JSON `result` via SDK result parser, JSON integer `energy` (minimum 1); inputs marked consumed with unknown amount | `powah:energizing_orb` |
+| Shaped and shapeless crafting | ingredients, keeping source tags; fixed results; crafting remainders as extra outputs | crafting table |
+| Transmute rule (`crafting_transmute`) | input and material (amount known only if min = max), template output, remainders | crafting table |
+| Other special crafting serializers | recipe row only, no fixed inputs or outputs | crafting table (mapped by kind) |
+| Smelting, blasting, smoking, campfire | ingredient, result, cooking ticks | furnace, blast furnace, smoker, campfire |
+| Stonecutting | ingredient, result | stonecutter |
+| Smithing transform / trim | template, base, addition keeping source tags, all consumed; transform has an output, trim has none | smithing table |
+| Brewing | 1 bottle + 1 reagent gives 1 potion, potion contents as metadata (in game one reagent brews up to 3 bottles) | brewing stand |
 
-Other kinds and serializers are still represented as recipe rows when the SDK returns them, but their input/output fields may be absent. The extractor records per-recipe diagnostics when it cannot provide fixed inputs or outputs, detects unknown input/output identities, and flags recipe JSON tags whose identity was lost while parsing. A generic graph diagnostic also says that the server API omits recipes it cannot represent.
+Remainders are the item's data remainder; the `crafting_remainder` hook may change them at runtime (noted in one diagnostic). If the accepted items of a slot leave different remainders, that output is unknown.
 
-## Generation, metadata, and debit
+### Mod kinds
 
-A captured graph is paired with an immutable item/fluid tag snapshot for the same generation. Tag resolution and debit require that generation; while capture is pending, or after a newer generation is published, requests using an old generation fail with a mismatch. Tag results distinguish members, missing tags, and unavailable data. A tag absent from the captured snapshot is unavailable, not proof that the tag is missing.
+Mod recipes are read from the server JSON.
 
-Station identifiers are block IDs. Item and fluid ingredients carry metadata as unknown, ID-only, or exact; exact metadata retains components and damage where available, including known absence. ID-only identifies the available constraint and does not establish exact stack metadata. The extractor preserves exact output metadata available through the SDK, while unsupported predicates remain unknown.
+| Kind | Read from JSON | Station | Recorded as diagnostics or limits |
+| --- | --- | --- | --- |
+| `powah:energizing` | ingredients, result, energy | energizing orb | quantities unavailable, so input debit is unknown |
+| `ae2:inscriber` | slots, mode, result; `inscribe` keeps top and bottom (reusable) | inscriber | time and energy are set in code |
+| `ae2:charger` | ingredient, result | charger | time and energy are set in code |
+| `ae2:transform` | ingredients, result | none | in-world circumstance (fluid or explosion) |
+| `ae2:entropy` | block or fluid in, block, fluid or drops out | none | in-world, uses the entropy manipulator, 1600 AE is set in code |
+| `ae2:matter_cannon` | nothing | none | ammo table, no output |
+| `advanced_ae:reaction` | item and fluid inputs, output, energy | reaction chamber | energy is AE, not FE |
 
-Debit is conservative and gross: a known consumed amount is charged without subtracting any output, including container returns; a known reusable requirement is reported separately. Unknown ingredient information, unavailable tag membership, unknown consumption, or unknown amount yields an unknown debit rather than a guessed cost. In particular, the Powah branch records an unknown consumed amount, so its debit remains unknown. These values describe captured recipe data, not verified live crafting behavior.
+AE2 kinds are decoded in `src/core/recipes/mod_decode.rs`. Inscriber, charger and transform use amount 1 per input slot, matching the AE2 port taking one item per slot.
 
-## API boundary and gaps
+## Pack and optional mods
 
-The pinned SDK is `.sunrise/sdk/api/crates/sunrise-mod-vocab/src/host/recipes.rs` (`RecipesHost::recipes_of_type`, `recipe_ingredient`, `recipe_result`) plus `src/item/crafting.rs` (`Recipe`). Its published contract says the server query reads the recipes in force after data-pack merge and load conditions, including overrides and removals, and that it can return vanilla and mod-owned registered recipe types. Recipes the SDK cannot represent are omitted from the returned list and logged at debug level with ID and reason. The current API does **not** return those omitted records or their reasons to this extractor: the generic diagnostic cannot identify or count them. Thus “all registered types were queried” does not prove “all loaded recipes appear in this graph.”
+The 15 pack mods (guideme, foundry_settlements, carryon, travelerstitles, jade, frontier, chunksmith_bridge, sunnylyrics, holo_damage_indicator_sunrise, chatty, betterpingdisplay, rightclickharvest, smwyg, wayfarer_stones, sunnyquests) register no recipe type. This was checked in local source clones, which may be a few commits off the pack lock. AE2, Powah, Iron Furnaces, Blood Magic and Sunny Evolution are optional and not in the pack.
 
-The recipe-type registry contract in `.sunrise/sdk/api/crates/sunrise-mod-vocab/src/host/keys.rs` says it includes vanilla and enabled mod recipe types, but excludes serializers unless registered as types themselves. The ingredient helper can expand item/tag candidates and retain standard shapes. `ingredient.item_keys` does not enumerate custom/component predicates (`NotEnumerable`); the extractor maps custom/rule ingredients or failed key lookup to `Unknown`. The client SDK’s recipe receipt path concerns types explicitly synchronized by a server mod; it does not provide this implementation a client-side authoritative world-datapack table. This feature currently captures on the server.
+**Remaining gap:** Iron Furnaces `generator_blasting`, Blood Magic and Sunny Evolution types are not decoded. They appear as generic rows with unknown inputs and outputs.
 
-The local code has no verified AE2 serializer mapping or AE2 fixture result. AE2 recipe support and semantics are therefore **unknown**, not supported or rejected. Powah’s energizing branch is the only mod-specific recipe decoder here; no broader Powah recipe coverage is implied. For generic mod-owned recipes, JSON fields other than the named Powah schema are not interpreted as fixed semantics.
+## Omissions and diagnostics
 
-The graph is a snapshot of what the SDK exposes, not proof of recipe matching, crafting behavior, JEI/REI presentation, or client sync. Tag identity may be lost where the server API supplies resolved candidates rather than original tag references; the implementation attempts to report observed tag loss. No live tag reload, recipe reload, zero-client world datapack override/removal, or JEI exclusion fixture has been run for #707. Unit and source assertions are not presented as game verification.
+The SDK drops a recipe it cannot represent, with only a debug log. `refresh` compares the recipe files from `list_resources` (server data) with the listed ids and adds one diagnostic per missing id: rejected, filtered or condition-disabled. The reason is not available.
+
+Other diagnostics cover recipes without fixed inputs or outputs, unknown item identities, and JSON tags whose identity was lost (those inputs become unknown).
+
+## Generation, metadata and debit
+
+A graph is paired with an item and fluid tag snapshot of the same generation; tag resolution and debit with another generation fail with a mismatch. Debit is gross: consumed amounts are charged without subtracting outputs or remainders, reusable requirements are reported separately, and any unknown ingredient, tag, consumption or amount makes the debit unknown.
+
+## Known gaps
+
+- Brewing reagent remainders (for example the dragon's breath bottle) are not added.
+- `FakeHost` cannot serve recipes (sunrise#7746), so tests feed the `capture` seam and call `extract` directly.
+- The outer `tags_updated` event cannot be constructed in tests.
+- Nothing shows how these rows compare with matching or crafting in game.
+
+## Unit tests
+
+- `src/engine/recipes.rs`: `component_nbt_preserves_values_and_sorts_utf16_keys`, `compound_order_is_independent_of_sdk_insertion_history`, `reload_invalidates_and_rejects_stale_publication`, `mismatched_tag_generation_cannot_publish`, `gross_debit_requires_a_verified_serializer_and_kind`, `vanilla_source_slots_preserve_pattern_order_and_repeated_tags`, `shapeless_and_cooking_sources_preserve_each_occurrence`, `source_tags_without_enumeration_remain_unknown`, `reset_rejects_inflight_capture_even_after_another_invalidation`, `powah_consumes_a_whole_stack_of_unknown_size`, `parsed_shapes_and_source_tags_survive_without_a_backend`, `tag_loss_diagnostic_only_flags_source_tags_missing_from_inputs`, `station_counts_distinguish_supported_recipes`, `reload_replaces_an_overridden_recipe`, `reload_drops_a_removed_recipe`, `capture_reads_only_the_server_listing`, `recipe_source_has_no_client_surface`, `repeated_tag_loss_marks_inputs_and_diagnoses`, `smithing_transform_keeps_tags_and_result`, `brewing_recipe_has_stand_inputs_and_output`, `special_crafting_is_on_the_crafting_table`, `crafting_remainders_are_outputs_noted_once`, `mod_recipe_kinds_go_through_the_mod_decoder`.
+- `src/core/recipes/mod_decode_tests.rs`: `inscriber_inscribe_keeps_the_press`, `inscriber_press_consumes_all_slots`, `charger`, `transform`, `entropy`, `matter_cannon_has_no_output`, `reaction_with_a_fluid_output`, `unknown_kind_is_left_to_the_caller`, `malformed_json_gives_unknown_ingredients`.
+- `src/core/recipes/vanilla_26_3_extraction_tests.rs`: `offline_vanilla_entries_route_station_and_cooking_fields`, `offline_vanilla_serializer_with_wrong_sdk_kind_is_not_claimed_as_supported`.
+
+## Missing API note (draft, not filed)
+
+| Needed for | What is missing | Workaround now |
+| --- | --- | --- |
+| #707 recipe graph | `recipes_of_type` drops a recipe the API cannot represent with only a debug log; a mod gets neither its id nor the reason. Low priority (diagnostics only), not filed. | Compare `list_resources(ServerData, "recipe", ".json")` ids with the listed ids; the reason stays unknown |
+| #707 tests | `testing::FakeHost` cannot answer `recipes_of_type`, `recipe_ingredient` or `recipe_result`: already sunrise#7746. | Pure capture seam fed with `Recipe::new` values |
 
 ## Acceptance run still required
 
-Run this against the target game/Sunrise build and record the exact game, mod, datapack, and JEI versions, commands, observations, and logs. Do not mark the feature Done from source inspection alone.
+Run against the target Sunrise build and record the game, mod, datapack and JEI versions, commands, observations and logs. Do not mark the feature Done from source inspection alone.
 
-1. Start a dedicated server with the target mod set, including Powah and JEI on the client. Connect a client with no recipe-source helper installed; confirm the server-side source works without a recipe-source client mod.
-2. Add a world datapack defining a known vanilla recipe ID with a distinguishable input/output, plus a recipe of a type registered by an enabled mod. Reload and inspect the server graph: each effective recipe should occur once with the new fields, and the overridden vanilla value should replace the base value.
-3. Remove/disable the overriding datapack recipe and reload. Confirm the old override disappears and the underlying recipe returns (or the recipe is absent if the datapack removes it without an underlying definition). Confirm the snapshot generation changes and no pre-reload row remains.
-4. Change a tag used by a fixture recipe and reload. Confirm its captured ingredient candidates reflect the new tag contents, and check whether the original tag identity is retained or a diagnostic is emitted.
-5. With Powah installed, inspect a known energizing recipe and compare its ingredient list, output, energy and energizing-orb station with the game’s recipe data. Record any fields the SDK cannot represent.
-6. With AE2 installed, inspect representative AE2 recipes in game and in the graph. Record the exact serializers/types and whether they yield usable inputs/outputs; until then AE2 remains unknown.
-7. With JEI enabled, compare recipe lookup/display against the authoritative post-reload server table for the fixtures. Verify removed/overridden entries are not shown as stale server recipes and that absence from the source is not misreported as verified JEI exclusion. Record any client-side divergence separately.
-
-Acceptance requires observed reload replacement and removal behavior without a recipe-source client mod, tag-refresh behavior, correct Powah fixture fields, explicit AE2 findings, and JEI comparison evidence. Capture SDK-omission debug logs and any graph diagnostics so incomplete API coverage is visible. Until this evidence is recorded, status remains **Partial**.
+1. Start a dedicated server with the target mods (Powah, AE2) and a client with JEI. Confirm the graph is captured with no recipe-source mod on the client (`/foundry recipes stats`).
+2. Without any client action, add a world datapack that overrides a vanilla recipe id with a distinguishable input and output, and adds one recipe of a mod type. Reload: each effective recipe occurs once and the override replaces the base value.
+3. Remove the override and reload: the underlying recipe returns. Remove a recipe with no underlying definition: its row is gone and the generation changed.
+4. Change a tag used by a fixture recipe and reload: the captured tag members follow, or a diagnostic says the tag identity was lost.
+5. Check one recipe per vanilla station, including a crafting remainder, a transmute, a smithing transform and a brewing row, against the game.
+6. With Powah, compare an energizing recipe's ingredients, output, energy and station with the game.
+7. With AE2, compare inscriber (both modes), charger, transform, entropy and matter cannon rows, and an Advanced AE reaction, with the game; check the amounts.
+8. Compare JEI with the server table after reload: removed or overridden entries must not appear as server recipes, and record any client-side difference separately. Record omission and graph diagnostics.
