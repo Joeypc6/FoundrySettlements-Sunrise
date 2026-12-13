@@ -34,12 +34,27 @@ pub fn death_blast(damage_type: &str, charged: bool, rules: &Settings) -> Option
     })
 }
 
+/// Whether a swell blast leaves a body: without one the creeper would come back alive.
+pub fn keeps_body(rules: &Settings) -> bool {
+    rules.animals && rules.corpses && rules.corpse_cap > 0
+}
+
+/// Whether the burst sets its victims on fire.
+pub fn burns_victims(rules: &Settings) -> bool {
+    rules.creeper_death_fire
+}
+
+/// Whether the swell rule keeps blocks: only a live creeper swells, a dying one blasts by the death rule.
+pub fn swell_spares_blocks(rules: &Settings, corpse: bool, health: f32) -> bool {
+    rules.animals && !rules.creeper_swell_block_damage && !corpse && health > 0.0
+}
+
 /// Whose rights a death blast uses: the player behind the kill (their own, or their animal's),
 /// else the creeper's colony, else nobody's. `home` is the heart of an owner's colony.
 pub fn blast_source(killer: Option<Owner>, creeper: Option<Owner>, home: impl Fn(Owner) -> Option<Pos>) -> Source {
     match killer {
         Some(Owner::Player(player)) => Source::Thrown(Some(player)),
-        killer => killer.or(creeper).and_then(home).map_or(Source::Thrown(None), Source::Stored),
+        _ => creeper.and_then(home).map_or(Source::Thrown(None), Source::Stored),
     }
 }
 

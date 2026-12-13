@@ -88,7 +88,7 @@ fn put_butchering(b: Butchering) {
     all.push(b);
 }
 
-fn butchering_pending(id: u32) -> bool {
+pub(super) fn butchering_pending(id: u32) -> bool {
     BUTCHERING.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|b| b.id == id)
 }
 

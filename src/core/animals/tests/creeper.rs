@@ -95,5 +95,40 @@ fn an_environment_death_never_burns_another_colonys_claim() {
     let wild = creeper::blast_source(None, None, home);
     assert!(!fire(&claims, wild, inside, true));
     assert!(fire(&claims, wild, [500.5, 64.0, 500.5], true));
-    assert_eq!(creeper::blast_source(Some(Owner::Colony(1)), None, home), Source::Stored([0, 64, 0]));
+    assert_eq!(creeper::blast_source(Some(Owner::Colony(1)), None, home), Source::Thrown(None), "an animal of a colony is not a player");
+}
+
+#[test]
+fn another_colonys_animal_cannot_make_a_wild_creeper_burn_its_claim() {
+    let (claims, inside, near_other) = two_colonies();
+    let home = |owner| matches!(owner, Owner::Colony(2)).then_some([1000, 64, 0]);
+    let source = creeper::blast_source(Some(Owner::Colony(2)), None, home);
+    assert_eq!(source, Source::Thrown(None));
+    assert!(!fire(&claims, source, near_other, true));
+    assert!(!fire(&claims, source, inside, true));
+}
+
+#[test]
+fn a_body_needs_corpses_and_room_for_one() {
+    let rules = Settings::default();
+    assert!(creeper::keeps_body(&rules));
+    assert!(!creeper::keeps_body(&Settings { corpse_cap: 0, ..rules }));
+    assert!(!creeper::keeps_body(&Settings { corpses: false, ..rules }));
+    assert!(!creeper::keeps_body(&Settings { animals: false, ..rules }));
+}
+
+#[test]
+fn the_swell_rule_leaves_a_dying_creepers_blast_alone() {
+    let rules = Settings { creeper_swell_block_damage: false, ..Settings::default() };
+    assert!(creeper::swell_spares_blocks(&rules, false, 20.0));
+    assert!(!creeper::swell_spares_blocks(&rules, false, 0.0), "no corpse: the death blast's own rule decides");
+    assert!(!creeper::swell_spares_blocks(&rules, true, 1.0));
+    assert!(!creeper::swell_spares_blocks(&Settings::default(), false, 20.0));
+}
+
+#[test]
+fn death_fire_off_leaves_victims_unlit() {
+    let rules = Settings::default();
+    assert!(creeper::burns_victims(&rules));
+    assert!(!creeper::burns_victims(&Settings { creeper_death_fire: false, ..rules }));
 }

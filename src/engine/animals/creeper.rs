@@ -67,6 +67,11 @@ fn powered(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
     entity.nbt(host).is_some_and(|nbt| matches!(nbt.get(&JavaString::from("powered")), Some(Tag::Byte(1))))
 }
 
+/// Only an Overworld creeper that nobody is butchering blasts.
+fn may_blast(level: Option<LevelRef>, overworld: Option<LevelRef>, butchered: bool) -> bool {
+    !butchered && level.is_some() && level == overworld
+}
+
 /// K1.
 pub fn register(_r: &mut dyn Registrar) {}
 
@@ -76,6 +81,10 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
         return Flow::Continue;
     }
     let Some(entity) = host.entity(event.entity) else { return Flow::Continue };
+    let butchered = super::corpse::butchering_pending(event.entity);
+    if !may_blast(entity.level(&*host), host.level(crate::engine::DIMENSION), butchered) {
+        return Flow::Continue;
+    }
     let charged = powered(host, entity);
     if let (Some(blast), Some(at)) = (core::death_blast(event.source.damage_type, charged, &settings()), entity.position(&*host)) {
         let killer = killer_of(host, event.source.causing);
@@ -92,6 +101,9 @@ pub fn incoming(_level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<
     }
     if let Err(e) = event.container.set_new_damage(core::BURST_DAMAGE) {
         log::warn!("foundry: creeper burst damage not set: {e:?}");
+    }
+    if !core::burns_victims(&settings()) {
+        return Flow::Continue;
     }
     let Ok(id) = u32::try_from(event.entity) else { return Flow::Continue };
     let mut burning = BURNING.lock().unwrap_or_else(|e| e.into_inner());
@@ -132,8 +144,8 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
 
 /// K1.
 pub fn griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
-    let rules = settings();
-    if rules.animals && !rules.creeper_swell_block_damage && !super::table::get(event.entity.id()).corpse && is_creeper(host, event.entity) {
+    let health = host.living(event.entity).and_then(|l| l.health(host)).unwrap_or(0.0);
+    if core::swell_spares_blocks(&settings(), super::table::get(event.entity.id()).corpse, health) && is_creeper(host, event.entity) {
         event.can_grief = false;
     }
 }
@@ -142,7 +154,7 @@ pub fn griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
 pub fn explosion_start(host: &mut dyn ServerHost, event: &mut ExplosionStartEvent<'_>) -> Flow {
     let blast = event.explosion;
     let rules = settings();
-    if !rules.animals || !rules.corpses || blast.dimension != DimensionKey::OVERWORLD || blast.damage_type == BURST {
+    if !core::keeps_body(&rules) || blast.dimension != DimensionKey::OVERWORLD || blast.damage_type == BURST {
         return Flow::Continue;
     }
     let Some(entity) = blast.source else { return Flow::Continue };
@@ -158,7 +170,7 @@ pub fn explosion_start(host: &mut dyn ServerHost, event: &mut ExplosionStartEven
 
 fn lay_body(host: &mut dyn ServerHost, level: LevelRef, body: SwellBody) {
     // A blast another mod cancelled left the creeper standing.
-    if host.entity(body.id).is_some_and(|e| e.is_alive(&*host) == Some(true)) {
+    if !core::keeps_body(&settings()) || host.entity(body.id).is_some_and(|e| e.is_alive(&*host) == Some(true)) {
         return;
     }
     let Some(entity) = level.spawn_mob(host, KIND, body.at, SpawnReason::Conversion) else { return };
@@ -232,4 +244,19 @@ pub fn reset() {
     DEATHS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SWELLS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     BURNING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_nether_or_butchered_creeper_does_not_blast() {
+        let overworld = Some(LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD));
+        let nether = Some(LevelRef::new(WorldEpoch::new(1), DimensionKey::NETHER));
+        assert!(may_blast(overworld, overworld, false));
+        assert!(!may_blast(nether, overworld, false));
+        assert!(!may_blast(None, None, false));
+        assert!(!may_blast(overworld, overworld, true));
+    }
 }

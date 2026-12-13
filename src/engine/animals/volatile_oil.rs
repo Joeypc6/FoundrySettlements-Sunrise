@@ -147,12 +147,17 @@ fn thrower(host: &mut dyn ServerHost, item: EntityRef) -> Option<u128> {
 }
 
 pub(super) fn fire_setting(host: &dyn ServerHost, fire_spread: bool) -> bool {
-    let griefing = !matches!(host.game_rule("minecraft:mob_griefing"), Ok(GameRuleValue::Bool(false)));
-    let radius = match host.game_rule("minecraft:fire_spread_radius_around_player") {
+    let griefing = host.game_rule("minecraft:mob_griefing");
+    fire_rules(griefing, host.game_rule("minecraft:fire_spread_radius_around_player"), fire_spread)
+}
+
+/// The two world rules as the game answered them; an unreadable one is vanilla's default.
+fn fire_rules<E>(griefing: Result<GameRuleValue, E>, radius: Result<GameRuleValue, E>, fire_spread: bool) -> bool {
+    let radius = match radius {
         Ok(GameRuleValue::Int(n)) => n,
         _ => -1,
     };
-    fire_allowed(griefing, radius, fire_spread)
+    fire_allowed(!matches!(griefing, Ok(GameRuleValue::Bool(false))), radius, fire_spread)
 }
 
 /// The blast's fuel, on colony land only: that is where Foundry's filth and fire live.
@@ -192,6 +197,18 @@ pub fn reset() {
 mod tests {
     use super::*;
     use mod_api::testing::FakeHost;
+
+    #[test]
+    fn each_world_rule_is_read_from_the_games_answer() {
+        let rules = |griefing: bool, radius: i32, spread: bool| {
+            fire_rules::<()>(Ok(GameRuleValue::Bool(griefing)), Ok(GameRuleValue::Int(radius)), spread)
+        };
+        assert!(rules(true, 128, true) && rules(true, -1, true));
+        assert!(!rules(false, 128, true));
+        assert!(!rules(true, 0, true));
+        assert!(!rules(true, 128, false));
+        assert!(fire_rules(Err(()), Err(()), true));
+    }
 
     #[test]
     fn only_a_creative_operator_at_the_colony_level_bypasses_while_the_state_is_held() {
