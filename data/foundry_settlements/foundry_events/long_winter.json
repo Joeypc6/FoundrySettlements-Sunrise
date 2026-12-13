@@ -1,0 +1,18 @@
+{
+  "category": "weather",
+  "weight": 0.5,
+  "cooldown_days": 140,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "duration": { "ticks": [180000, 960000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_long_winter",
+    "fallback": "A long winter has set in: it is colder and darker, and fewer wild animals appear.",
+    "kind": "bad"
+  },
+  "effects": [
+    { "type": "temperature_offset", "delta_c": -7.0 },
+    { "type": "light_offset", "delta": -4 },
+    { "type": "wildlife", "percent": 50 }
+  ]
+}

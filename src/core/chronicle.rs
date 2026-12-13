@@ -22,6 +22,7 @@ pub enum What {
     Boss,
     /// KIDNAP K7b: a rumour letter revealed a captive's outpost (`name`: the captive).
     Rumour,
+    OldDanger(super::mobs::DangerKind),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
