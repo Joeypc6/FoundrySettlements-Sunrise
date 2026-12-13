@@ -75,13 +75,8 @@ impl Refusal {
     }
 }
 
-/// A research node's name.
-pub fn research_name(id: &str) -> String {
-    super::research_tree::tree().node(id).map_or_else(|| id.to_owned(), |n| n.name.clone())
-}
-
 fn needs_research(id: &str) -> Line {
-    line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", research_name(id))
+    line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", super::research_text::node_by_id(id))
 }
 
 /// The recipe a definition is crafted with.

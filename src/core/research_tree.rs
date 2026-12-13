@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use super::camp::Camp;
-use super::{Line, World, building};
+use super::{Line, World, building, research_text};
 use crate::line;
 
 const TREE_JSON: &str = include_str!("../../data/foundry_settlements/research/tree.json");
@@ -595,14 +595,12 @@ pub fn blocked(camp: &Camp, node: &TreeNode) -> Option<Line> {
     let t = tree();
     if let Some(p) = &node.parent {
         if !camp.research.done.contains(p) {
-            let name = t.node(p).map_or(p.as_str(), |n| n.name.as_str());
-            return Some(line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", name));
+            return Some(line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", research_text::node_by_id(p)));
         }
     }
     for r in &node.research_reqs {
         if t.node(r).is_some() && !camp.research.done.contains(r) {
-            let name = t.node(r).map_or(r.as_str(), |n| n.name.as_str());
-            return Some(line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", name));
+            return Some(line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", research_text::node_by_id(r)));
         }
     }
     for r in &node.building_reqs {
@@ -692,7 +690,7 @@ fn pay(camp: &mut Camp, w: &mut dyn World, node: &TreeNode) -> Result<Vec<(Strin
 pub fn start(camp: &mut Camp, w: &mut dyn World, id: &str, now: u64) -> Result<(), Line> {
     let node = find(id).ok_or_else(|| line!("message.foundry_settlements.no_topic", "No such topic."))?;
     if camp.research.active.iter().any(|a| a.id == node.id) {
-        return Err(line!("error.foundry_settlements.research_running", "%s is already being researched", node.name.as_str()));
+        return Err(line!("error.foundry_settlements.research_running", "%s is already being researched", research_text::node(node)));
     }
     if let Some(why) = blocked(camp, node) {
         return Err(why);
@@ -708,7 +706,7 @@ pub fn start(camp: &mut Camp, w: &mut dyn World, id: &str, now: u64) -> Result<(
 /// Cancels a running research: the cost goes back to the stockpile, the progress is lost.
 pub fn cancel(camp: &mut Camp, w: &mut dyn World, id: &str) -> Result<(), Line> {
     let node = find(id).ok_or_else(|| line!("message.foundry_settlements.no_topic", "No such topic."))?;
-    let at = camp.research.active.iter().position(|a| a.id == node.id).ok_or_else(|| line!("error.foundry_settlements.research_not_running", "%s isn't being researched", node.name.as_str()))?;
+    let at = camp.research.active.iter().position(|a| a.id == node.id).ok_or_else(|| line!("error.foundry_settlements.research_not_running", "%s isn't being researched", research_text::node(node)))?;
     let a = camp.research.active.remove(at);
     let stockpiles = camp.rt.stockpiles.clone();
     for (item, n) in a.paid {

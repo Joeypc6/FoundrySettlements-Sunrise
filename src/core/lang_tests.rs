@@ -165,6 +165,7 @@ fn every_en_us_key_is_in_de_de() {
 const SAME_IN_GERMAN: &[&str] = &[
     "Foundry", "Settlements", "Veteran", "neutral", "Neutral", "Mine", "Optimist", "Pessimist", "Psychopath",
     "Arm", "Hand", "Finger", "normal", "Gore", "In", "in", "x", "s", "Jarl", "Sand", "N", "S", "W", "SW", "NW", "Spawner", "Nest", "Guano", "Illager", "Piglins", "Golems",
+    "Aaaiooooiooo", "Bachelor", "Gargamel", "Ivermectin", "Wimoweh",
 ];
 
 #[test]

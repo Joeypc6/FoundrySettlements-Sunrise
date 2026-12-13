@@ -168,6 +168,7 @@ pub mod prison;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;
+pub mod research_text;
 pub mod research_tree;
 pub mod preview;
 pub mod build_contribution;
