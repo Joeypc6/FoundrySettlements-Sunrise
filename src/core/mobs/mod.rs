@@ -325,7 +325,6 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
 
 pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     pets::tick(camp, w, now);
-    predator::tick(camp, w, now);
     beasts::tick(camp, w, now);
     risen::tick(camp, w, now);
     cure::tick(camp, w, now);

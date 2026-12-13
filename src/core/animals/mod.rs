@@ -157,6 +157,9 @@ pub struct AnimalData {
     pub theft_night: u64,
     #[serde(skip_serializing_if = "is_zero")]
     pub loot_until: u64,
+    /// The last day (+ 1) a predator rolled to hunt.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub hunt_day: u64,
     /// Foundry made this mob persistent, so release may undo it.
     pub made_persistent: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

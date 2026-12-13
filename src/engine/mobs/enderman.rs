@@ -34,7 +34,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     }
     for camp in 0..state.camps.len() {
         let claim = Claim::of(&state.camps[camp]);
-        for entity in nearby(&*host, level, &claim) {
+        for entity in nearby(&*host, level, &claim, REACH, usize::MAX, |e| is_enderman(&*host, e)) {
             visit(host, level, state, camp, &claim, entity, day_time / DAY, now);
         }
     }
@@ -74,23 +74,36 @@ fn is_enderman(host: &dyn Host, entity: EntityRef) -> bool {
 
 pub fn mob_despawn(host: &dyn Host, event: &mut MobDespawnEvent<'_>) {
     let entity = event.mob.entity();
-    if is_enderman(host, entity) && entity.tags(host).is_some_and(|tags| tags.contains(TAG_LOOT)) {
+    let kind = crate::engine::kind_of(host, entity);
+    let carrier = kind == KIND || animals::def(host, &kind).is_some_and(|d| d.thief().is_some());
+    if carrier && entity.tags(host).is_some_and(|tags| tags.contains(TAG_LOOT)) {
         *event.result = Despawn::Deny;
     }
 }
 
-fn nearby(host: &dyn ServerHost, level: LevelRef, claim: &Claim) -> Vec<EntityRef> {
+/// Live entities `keep` accepts within `reach` blocks of the claim, at most `cap`.
+pub(super) fn nearby(
+    host: &dyn Host,
+    level: LevelRef,
+    claim: &Claim,
+    reach: i32,
+    cap: usize,
+    keep: impl Fn(EntityRef) -> bool,
+) -> Vec<EntityRef> {
     let [x, y, z] = claim.heart();
-    let r = f64::from(claim.radius.saturating_mul(16).saturating_add(REACH));
+    let r = f64::from(claim.radius.saturating_mul(16).saturating_add(reach));
     let min = [f64::from(x) - r, f64::from(y) - 64.0, f64::from(z) - r];
     let max = [f64::from(x) + r, f64::from(y) + 64.0, f64::from(z) + r];
-    let host: &dyn Host = host;
     let mut found = Vec::new();
     let _ = level.visit_entities_in(host, min, max, &mut |e| {
-        if e.is_alive(host) == Some(true) && is_enderman(host, e) {
+        if e.is_alive(host) == Some(true) && keep(e) {
             found.push(e);
         }
-        std::ops::ControlFlow::Continue(())
+        if found.len() < cap {
+            std::ops::ControlFlow::Continue(())
+        } else {
+            std::ops::ControlFlow::Break(())
+        }
     });
     found
 }
@@ -116,7 +129,10 @@ fn visit(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, camp: us
         let first = (uuid as u64 ^ night) as usize % stockpiles.len().max(1);
         for k in 0..stockpiles.len() {
             let at = stockpiles[(first + k) % stockpiles.len()];
-            let Some((stack, item, n)) = take(host, level, at) else { continue };
+            let amount = |item: &str, gear: bool, _food: bool, held: u32| {
+                if rules::may_steal_item(item, gear) { rules::theft_amount(held) } else { 0 }
+            };
+            let Some((stack, item, n)) = take(host, level, at, amount) else { continue };
             let key = pack_key_of(uuid);
             state.cargo.entry(key).or_default().stacks.push(stack);
             data.pack_key = key;
@@ -139,8 +155,13 @@ fn visit(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, camp: us
     let _ = animals::write(host, entity, &data);
 }
 
-/// Takes one stack of at most the cap out of the container at `at`.
-fn take(host: &mut dyn ServerHost, level: LevelRef, at: Pos) -> Option<(ItemStack, String, u32)> {
+/// Takes out of the first slot of `at` for which `amount(item, gear, food, held)` is above 0.
+pub(super) fn take(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    at: Pos,
+    amount: impl Fn(&str, bool, bool, u32) -> u32,
+) -> Option<(ItemStack, String, u32)> {
     let cap = level.capability(host, &ITEMS, at, None)?;
     for i in 0..cap.size(host) {
         let held = cap.amount(host, i);
@@ -150,13 +171,13 @@ fn take(host: &mut dyn ServerHost, level: LevelRef, at: Pos) -> Option<(ItemStac
         let Some(res) = cap.resource(host, i) else { continue };
         let Some(item) = crate::engine::state::logical_item_id(host, &res) else { continue };
         let Some(one) = res.to_stack(1) else { continue };
-        let gear = ["minecraft:max_damage", "minecraft:equippable"].into_iter().any(|id| {
+        let has = |id: &str| {
             ComponentId::new(id).is_some_and(|c| res.component(&c).is_some() || host.item_default_component(one.item(), id).is_some())
-        });
-        if !rules::may_steal_item(&item, gear) {
+        };
+        let want = amount(&item, has("minecraft:max_damage") || has("minecraft:equippable"), has("minecraft:food"), held);
+        if want == 0 {
             continue;
         }
-        let want = rules::theft_amount(held);
         let got = host.transaction(|h, tx| cap.extract(h, tx, &res, want).map_err(|_| ())).unwrap_or(0);
         if let Some(stack) = (got > 0).then(|| res.to_stack(got)).flatten() {
             return Some((stack, item, got));
