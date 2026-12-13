@@ -241,6 +241,8 @@ pub struct State {
     pub power: crate::core::power::PowerGrid,
     /// LIGHT2: placed coloured lamps and raid alarm lights, persisted in `world.json`.
     pub lights: crate::core::lights::LightStore,
+    /// MOBS G6: every elder guardian that has fallen.
+    pub elder_deaths: Vec<crate::core::mobs::dangers::ElderDeath>,
     pub dirty: bool,
     pub last_save: u64,
 }
@@ -576,6 +578,13 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
             Err(e) => log::error!("Foundry Settlements: the discovered colonies can't be read: {e}"),
         }
     }
+    // MOBS G6: older saves have none
+    if let Some(Tag::ByteArray(bytes)) = data.get(&key("elder_deaths")) {
+        match crate::core::mobs::dangers::decode_elders(&String::from_utf8_lossy(bytes)) {
+            Ok(fallen) => state.elder_deaths = fallen,
+            Err(e) => log::error!("Foundry Settlements: the fallen elders can't be read: {e}"),
+        }
+    }
     // VILLAGES-V1: older saves have none
     if let Some(Tag::ByteArray(bytes)) = data.get(&key("villages")) {
         match crate::core::village_rules::VillageRules::decode(&String::from_utf8_lossy(bytes)) {
@@ -671,6 +680,8 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
     // MAP
     data.insert(key("visited"), Tag::ByteArray(crate::core::map::encode_visited(&state.visited).into_bytes()));
     data.insert(key("discovered_colonies"), Tag::ByteArray(crate::core::map::encode_discovered(&state.discovered_colonies).into_bytes()));
+    // MOBS G6
+    data.insert(key("elder_deaths"), Tag::ByteArray(crate::core::mobs::dangers::encode_elders(&state.elder_deaths).into_bytes()));
     // VILLAGES-V1
     data.insert(key("villages"), Tag::ByteArray(state.villages.encode().into_bytes()));
     // VILLAGES-V2

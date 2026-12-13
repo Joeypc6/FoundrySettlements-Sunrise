@@ -53,9 +53,11 @@ pub enum Kind {
     Combat,
     Exotic,
     Slaver,
+    TaxCollector,
 }
 
 impl Kind {
+    /// The kinds caravans come as; the tax collector only comes by its event.
     pub const ALL: [Kind; 4] = [Kind::Bulk, Kind::Combat, Kind::Exotic, Kind::Slaver];
 
     pub fn key(self) -> &'static str {
@@ -64,6 +66,7 @@ impl Kind {
             Kind::Combat => "combat",
             Kind::Exotic => "exotic",
             Kind::Slaver => "slaver",
+            Kind::TaxCollector => "tax_collector",
         }
     }
 
@@ -77,6 +80,7 @@ impl Kind {
             Kind::Combat => line!("trader.foundry_settlements.combat", "Combat supplier"),
             Kind::Exotic => line!("trader.foundry_settlements.exotic", "Exotic merchant"),
             Kind::Slaver => line!("trader.foundry_settlements.slaver", "Slaver"),
+            Kind::TaxCollector => line!("trader.foundry_settlements.tax_collector", "Tax collector"),
         }
     }
 
@@ -87,6 +91,7 @@ impl Kind {
             Kind::Combat => (60, 50),
             Kind::Exotic => (160, 100),
             Kind::Slaver => (100, 80),
+            Kind::TaxCollector => (120, 80),
         };
         lo + (r % span as u64) as u32
     }
@@ -94,6 +99,7 @@ impl Kind {
     /// What this kind may offer: item and lot size.
     pub fn pool(self) -> &'static [(&'static str, u32)] {
         match self {
+            Kind::TaxCollector => &[],
             Kind::Bulk => &[
                 ("minecraft:wheat", 16),
                 ("minecraft:bread", 8),
@@ -160,6 +166,7 @@ impl Kind {
 
     pub fn accepted_categories(self) -> &'static [Category] {
         match self {
+            Kind::TaxCollector => &[],
             Kind::Bulk => &[Category::Food, Category::Materials, Category::Medicine, Category::Misc],
             Kind::Combat => &[Category::Weapons, Category::Apparel, Category::Medicine, Category::Food],
             Kind::Exotic => &[Category::Materials, Category::Medicine, Category::BodyParts, Category::Misc, Category::Food],
@@ -171,6 +178,9 @@ impl Kind {
         if item == EMERALD || value(item).is_none() {
             return false;
         }
+        if self == Kind::TaxCollector {
+            return matches!(item, "minecraft:gold_ingot" | "minecraft:gold_nugget" | "minecraft:gold_block" | "minecraft:raw_gold");
+        }
         if is_precious(item) || is_sculpture(item) {
             return true;
         }
@@ -181,7 +191,7 @@ impl Kind {
     }
 
     pub fn accepts_prisoners(self) -> bool {
-        self == Kind::Slaver
+        matches!(self, Kind::Slaver | Kind::TaxCollector)
     }
 
     pub fn accepts_animals(self) -> bool {
@@ -1125,7 +1135,7 @@ impl Camp {
                 w.guest_walk(u, [spot[0] + 1 + k as i32, spot[1], spot[2] + 1], 0.9);
             }
         }
-        if roll(seed ^ 0x41E) % 100 < 50 {
+        if kind != Kind::TaxCollector && roll(seed ^ 0x41E) % 100 < 50 {
             if let Ok(g) = events::hireable(self, w, now, edge, true, roll(seed ^ 0x41F)) {
                 self.trade.guests.push(Guest { faction: Some(faction), ..g });
             }

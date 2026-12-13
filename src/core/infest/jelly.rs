@@ -24,6 +24,7 @@ pub fn raw_poison_chance(item: &str) -> f32 {
     if is_jelly(item) { 0.02 } else { 0.0 }
 }
 
+// Colonists do not cook multi-ingredient meals yet, so jelly-as-meat is a player crafting recipe only.
 pub fn cook_recipe() -> Option<(&'static str, &'static str)> {
     None
 }

@@ -631,6 +631,8 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    /// Colonies this camp ranks as enemies (`allegiance::Relations`).
+    pub hostile_colonies: Vec<u32>,
     pub rising: Vec<super::mobs::risen::Rise>,
     pub cure_no_doctor_notified: bool,
     pub cure_candidates: Vec<(u64, u128)>,
@@ -752,6 +754,10 @@ pub struct Runtime {
     pub shield_raised: std::collections::BTreeSet<ColonistId>,
     /// #529: colonists that already hopped for the swing under way.
     pub hopped: std::collections::BTreeSet<ColonistId>,
+    /// Crossbow loads under way: colonist uuid to (tick the charge began, tick last seen).
+    pub crossbow_loads: HashMap<u128, (u64, u64)>,
+    /// Loaded crossbows being fired: colonist uuid to (tick last tried, refusals in a row).
+    pub crossbow_refusals: HashMap<u128, (u64, u32)>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
     /// Colonists a player set down, waiting for their entity (`carried.rs`).
@@ -1144,6 +1150,8 @@ pub struct Camp {
     pub golem_orders: Vec<super::mobs::GolemOrder>,
     #[serde(default, skip_serializing_if = "super::mobs::MobEventClock::is_empty")]
     pub mob_events: super::mobs::MobEventClock,
+    #[serde(default)]
+    pub pets: super::mobs::pets::PetState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dangers: Vec<super::mobs::Danger>,
     // FACTIONS-EVO S2
@@ -1317,6 +1325,7 @@ impl Camp {
             cures: Vec::new(),
             golem_orders: Vec::new(),
             mob_events: Default::default(),
+            pets: Default::default(),
             dangers: Vec::new(),
             // FACTIONS-EVO S2
             known: Vec::new(),
@@ -1881,7 +1890,7 @@ impl Camp {
 
     /// Releases everything colonist `i` holds and drops its task.
     pub(crate) fn abort(&mut self, i: usize) {
-        self.rt.bow_draws.cancel(self.colonists[i].uuid);
+        self.cancel_draw(self.colonists[i].uuid);
         if let Some(task) = self.colonists[i].task.take() {
             if let TaskKind::Job(key) = &task.kind {
                 // RAIDS R5: a guard doubling up on a fight leaves the claim with its holder.
@@ -2221,12 +2230,13 @@ impl Camp {
         let regen = super::research_effects::regeneration_mult(self);
         self.rt.body_acc -= hours * BODY_HOUR;
         for i in 0..self.colonists.len() {
+            let on_barred = super::bed_convert::sleep_bed(&self.colonists[i]).is_some_and(|b| self.barred_bed(w, b));
             let c = &mut self.colonists[i];
             let rest = if !c.asleep {
                 super::body::Rest::Active
             } else if c.sickbed.is_some() {
                 super::body::Rest::Hospital
-            } else if c.bed.is_some() {
+            } else if c.bed.is_some() || on_barred {
                 super::body::Rest::Bed
             } else {
                 super::body::Rest::Ground
@@ -2357,7 +2367,11 @@ impl Camp {
 
     /// Ends the colonist's entity with `cause`, once.
     pub(crate) fn kill_with(&mut self, id: ColonistId, cause: Line, w: &mut dyn World) {
-        if let Some(i) = self.index(id) { self.rt.bow_draws.cancel(self.colonists[i].uuid); }
+        if let Some(i) = self.index(id) {
+            let uuid = self.colonists[i].uuid;
+            self.cancel_draw(uuid);
+            self.rt.crossbow_refusals.remove(&uuid);
+        }
         self.rt.downed.retain(|d| *d != id);
         self.rt.carrying.retain(|(p, c)| *p != id && *c != id);
         self.rt.crawl.remove(&id);
@@ -2648,7 +2662,7 @@ impl Camp {
                     }
                     continue;
                 }
-                if !c.hostile || (c.tamed && !super::animals::allegiance::hostile_to(self, &c)) {
+                if !self.is_threat(&c) && (!c.hostile || c.tamed) {
                     if c.tamed && !tamed.iter().any(|t| t.handle == c.handle) {
                         tamed.push(c.clone());
                     }
@@ -2869,10 +2883,11 @@ impl Camp {
         self.rt.legacy_bed_claims = self.colonists.iter().filter_map(|c| c.bed).filter(|p| {
             w.block(*p).id().is_some_and(|id| id.starts_with("minecraft:") && id.ends_with("_bed"))
                 && beds.iter().any(|b| manhattan(*b, *p) <= 1)
+                && (!self.barred_bed(w, *p) || self.awaits_conversion(*p))
         }).collect();
-        // Mod beds come first; the buildings' vanilla beds are homes too.
+        // Mod beds come first; vanilla beds in the claim are never homes, those outside it are a last choice.
         for &b in &beds {
-            if !home_beds.contains(&b) && w.block(b).id().is_some_and(|id| { let id = super::blueprint::acts_as(id); id.starts_with("minecraft:") && id.ends_with("_bed") }) {
+            if !home_beds.contains(&b) && !self.barred_bed(w, b) && w.block(b).id().is_some_and(|id| { let id = super::blueprint::acts_as(id); id.starts_with("minecraft:") && id.ends_with("_bed") }) {
                 home_beds.push(b);
             }
         }
@@ -3440,7 +3455,7 @@ impl Camp {
         let id = self.colonists[i].id;
         self.queue_guard(i, &*w);
         let Some(pos) = w.colonist_pos(id) else {
-            self.rt.bow_draws.cancel(self.colonists[i].uuid);
+            self.cancel_draw(self.colonists[i].uuid);
             // Not loaded: keep what it meant to do, release its claims so others can work; its cargo
             // stays with its entity.
             if let Some(task) = &self.colonists[i].task {
@@ -3740,7 +3755,7 @@ impl Camp {
                 return;
             }
         }
-        self.rt.bow_draws.cancel(self.colonists[i].uuid);
+        self.cancel_draw(self.colonists[i].uuid);
         let asleep = self.colonists[i].asleep;
         // The lowest a builder works from: its order's dug floor. Below that it is in a pit or under
         // the site, and walks (or is moved) out first.
@@ -4302,6 +4317,7 @@ impl Camp {
                 Ok(true)
             }
             Action::Operate { patient, bill } => self.do_operate(i, w, *patient, *bill, now),
+            Action::OperateCorpse { corpse, bill } => self.do_operate_corpse(i, w, *corpse, *bill, now),
             Action::Fabricate { bill, recipe } => self.do_fabricate(i, w, *bill, recipe),
             Action::Craft { recipe } => {
                 for (item, n) in &recipe.inputs {
@@ -5113,6 +5129,7 @@ impl Camp {
             // A builder fetches for its own order: it doesn't haul to the staging chest first.
             JobKey::Deliver { order, .. } => !self.orders.iter().any(|o| o.id == *order && o.claimed_by == Some(c.id)),
             JobKey::Treat { patient } => *patient != c.id.0,
+            JobKey::OperateCorpse { corpse, bill } => self.may_operate_corpse(self.colonists.iter().position(|x| x.id == c.id).unwrap_or(0), *corpse, *bill),
             JobKey::Operate { patient, bill } => self.may_operate(self.colonists.iter().position(|x| x.id == c.id).unwrap_or(0), *patient, *bill),
             JobKey::Rescue { patient } => *patient != c.id.0 && !self.rt.downed.contains(&c.id),
             // Handed out by `send_feeders`.
@@ -5908,6 +5925,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Treat { .. } => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Operate { .. } => line!("job.foundry_settlements.operate", "Operate on a patient"),
+        Detail::OperateCorpse { .. } => line!("job.foundry_settlements.operate_corpse", "Take a part from a body"),
         Detail::Rescue { .. } => line!("job.foundry_settlements.rescue", "Carry a downed colonist to a bed"),
         Detail::FeedPatient { name } => line!("job.foundry_settlements.feed_patient", "Bring a meal to %s", name.clone()),
         Detail::Bury { grave: true, .. } => line!("job.foundry_settlements.bury", "Bury a corpse"),
