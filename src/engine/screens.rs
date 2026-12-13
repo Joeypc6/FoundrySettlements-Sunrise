@@ -285,7 +285,8 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             night: false,
             power: None,
         };
-        let mut live = Live { viewer_pos, herd: herd_live, herd_homes, release_armed, asks, ..Default::default() };
+        let herd_training_on = super::animals::tame::snapshot_settings().training;
+        let mut live = Live { viewer_pos, herd: herd_live, herd_homes, herd_training_on, release_armed, asks, ..Default::default() };
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
         }

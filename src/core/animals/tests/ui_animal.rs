@@ -157,7 +157,7 @@ fn a_loaded_hut_row_has_order_train_slaughter_and_two_click_release() {
     camp.workplaces.push(ranch(4));
     camp.herd.push(HerdAnimal { uuid: 1, kind: "minecraft:cow".into(), data: owned(Owner::Colony(1)), ..Default::default() });
     let herd = vec![super::super::ui_tab::HerdLive { uuid: 1, baby: Some(false), health: Some((10.0, 10.0)), data: owned(Owner::Colony(1)) }];
-    let mut live = Live { herd, herd_homes: vec![home("minecraft:cow", "cowboy")], ..Default::default() };
+    let mut live = Live { herd, herd_homes: vec![home("minecraft:cow", "cowboy")], herd_training_on: true, ..Default::default() };
     let (view, targets) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
     for click in [
         AnimalClick::SetOrder { uuid: 1, order: Order::Follow },
@@ -171,6 +171,9 @@ fn a_loaded_hut_row_has_order_train_slaughter_and_two_click_release() {
     let (view, targets) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
     let at = targets.rows.iter().position(|c| *c == Click::Animal(AnimalClick::Release { uuid: 1 })).expect("release");
     assert!(matches!(rows(&view)[at], Row::Button { marked: true, .. }));
+    live.herd_training_on = false;
+    let (view, targets) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
+    assert_eq!(enabled(&view, &targets, AnimalClick::Train { uuid: 1 }), None, "no Train button while training is off");
 }
 
 #[test]

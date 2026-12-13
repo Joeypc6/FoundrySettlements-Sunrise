@@ -293,7 +293,9 @@ pub(crate) fn hut_view(camp: &Camp, wp: u32, player: u128, live: &Live, scroll: 
         };
         button(&mut b, Some(key(now)), key("herd_change_order"), None, Click::Animal(AnimalClick::SetOrder { uuid, order }), may, false);
         let wanted = data.train_want.contains(&true);
-        button(&mut b, None, key("animals_train"), None, Click::Animal(AnimalClick::Train { uuid }), may && (trains || wanted), wanted);
+        if live.herd_training_on {
+            button(&mut b, None, key("animals_train"), None, Click::Animal(AnimalClick::Train { uuid }), may && (trains || wanted), wanted);
+        }
         let tip = data.bonded.is_some().then(|| key("herd_bonded_confirm"));
         button(&mut b, None, key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), may, animal.marks.slaughter);
         let armed = live.release_armed.contains(&uuid);
