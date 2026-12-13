@@ -4135,5 +4135,20 @@
   "ui.foundry_settlements.signed_plus": "+%s",
   "ui.foundry_settlements.signed_minus": "-%s",
   "screen.foundry_settlements.herd_training_values": "%s / %s / %s / %s",
-  "ui.foundry_settlements.revival_no_serum": "Depoda diriltme serumu yok."
+  "ui.foundry_settlements.revival_no_serum": "Depoda diriltme serumu yok.",
+  "job.foundry_settlements.break_order": "%s kır: %s",
+  "job.foundry_settlements.place_order": "%s yerleştir: %s",
+  "message.foundry_settlements.order_unknown_item": "%s bir eşya değil.",
+  "message.foundry_settlements.no_block_order": "#%s numaralı blok emri yok.",
+  "message.foundry_settlements.order_not_yours": "#%s emrini yalnızca onu veren ya da kulübeleri yöneten bir rütbe iptal edebilir.",
+  "message.foundry_settlements.block_order_cancelled": "#%s blok emri iptal edildi.",
+  "message.foundry_settlements.order_unloaded": "O blok yüklü değil.",
+  "message.foundry_settlements.order_nothing": "Orada kırılacak bir şey yok.",
+  "message.foundry_settlements.order_occupied": "O hücre boş değil.",
+  "message.foundry_settlements.order_added": "Blok emri #%s: %s %s, konum %s %s %s.",
+  "message.foundry_settlements.order_area_big": "O alanda %s blok var; sınır %s.",
+  "message.foundry_settlements.order_overworld": "Blok emirleri yalnızca Üst Dünya'da çalışır.",
+  "message.foundry_settlements.order_look": "Erişebileceğin bir bloğa bak ya da bir konum ver.",
+  "message.foundry_settlements.order_area_done": "Blok emirleri: %s eklendi, %s atlandı.",
+  "message.foundry_settlements.order_not_block": "%s bir blok değil, yerleştirilemez."
 }

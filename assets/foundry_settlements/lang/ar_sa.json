@@ -4135,5 +4135,20 @@
   "ui.foundry_settlements.signed_plus": "زائد %s",
   "ui.foundry_settlements.signed_minus": "ناقص %s",
   "screen.foundry_settlements.herd_training_values": "%s/%s/%s/%s",
-  "ui.foundry_settlements.revival_no_serum": "لا يوجد مصل إحياء في المخازن."
+  "ui.foundry_settlements.revival_no_serum": "لا يوجد مصل إحياء في المخازن.",
+  "job.foundry_settlements.break_order": "كسر %s عند %s",
+  "job.foundry_settlements.place_order": "وضع %s عند %s",
+  "message.foundry_settlements.order_unknown_item": "%s ليس عنصرًا.",
+  "message.foundry_settlements.no_block_order": "لا يوجد أمر كتلة رقم #%s.",
+  "message.foundry_settlements.order_not_yours": "لا يلغي الأمر #%s إلا من أصدره أو رتبة تدير الأكواخ.",
+  "message.foundry_settlements.block_order_cancelled": "أُلغي أمر الكتلة #%s.",
+  "message.foundry_settlements.order_unloaded": "تلك الكتلة غير محمّلة.",
+  "message.foundry_settlements.order_nothing": "لا يوجد ما يُكسر هناك.",
+  "message.foundry_settlements.order_occupied": "تلك الخلية ليست فارغة.",
+  "message.foundry_settlements.order_added": "أمر الكتلة #%s: %s %s عند X %s Y %s Z %s.",
+  "message.foundry_settlements.order_area_big": "تضم تلك المنطقة %s كتلة؛ الحد الأقصى %s.",
+  "message.foundry_settlements.order_overworld": "أوامر الكتل تعمل في العالم العلوي فقط.",
+  "message.foundry_settlements.order_look": "انظر إلى كتلة في متناولك، أو حدّد موضعًا.",
+  "message.foundry_settlements.order_area_done": "أوامر الكتل: أُضيف %s، وتُخطي %s.",
+  "message.foundry_settlements.order_not_block": "%s ليس كتلة ولا يمكن وضعه."
 }

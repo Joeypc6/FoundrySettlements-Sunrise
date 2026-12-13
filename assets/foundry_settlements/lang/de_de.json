@@ -4135,5 +4135,20 @@
   "ui.foundry_settlements.signed_plus": "+%s",
   "ui.foundry_settlements.signed_minus": "-%s",
   "screen.foundry_settlements.herd_training_values": "%s / %s / %s / %s",
-  "ui.foundry_settlements.revival_no_serum": "Kein Wiederbelebungsserum im Lager."
+  "ui.foundry_settlements.revival_no_serum": "Kein Wiederbelebungsserum im Lager.",
+  "job.foundry_settlements.break_order": "%s bei %s abbauen",
+  "job.foundry_settlements.place_order": "%s bei %s setzen",
+  "message.foundry_settlements.order_unknown_item": "%s ist kein Gegenstand.",
+  "message.foundry_settlements.no_block_order": "Kein Blockauftrag #%s.",
+  "message.foundry_settlements.order_not_yours": "Nur wer Auftrag #%s gegeben hat oder ein Rang, der Hütten verwaltet, darf ihn abbrechen.",
+  "message.foundry_settlements.block_order_cancelled": "Blockauftrag #%s abgebrochen.",
+  "message.foundry_settlements.order_unloaded": "Dieser Block ist nicht geladen.",
+  "message.foundry_settlements.order_nothing": "Dort gibt es nichts abzubauen.",
+  "message.foundry_settlements.order_occupied": "Dieses Feld ist nicht leer.",
+  "message.foundry_settlements.order_added": "Blockauftrag #%s: %s %s bei %s %s %s.",
+  "message.foundry_settlements.order_area_big": "Dieser Bereich umfasst %s Blöcke; das Limit ist %s.",
+  "message.foundry_settlements.order_overworld": "Blockaufträge gibt es nur in der Oberwelt.",
+  "message.foundry_settlements.order_look": "Sieh einen Block in Reichweite an oder gib eine Position an.",
+  "message.foundry_settlements.order_area_done": "Blockaufträge: %s hinzugefügt, %s übersprungen.",
+  "message.foundry_settlements.order_not_block": "%s ist kein Block und kann nicht gesetzt werden."
 }

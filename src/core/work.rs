@@ -4,7 +4,10 @@
 
 use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE, Medicine};
 use super::camp::{Camp, TaskKind, ZoneKind, block_of};
-use super::jobs::{Action, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
+use super::dig_time::break_rule;
+use super::ores::ToolTier;
+use super::jobs::{Action, BlockOrder, BlockOrderKind, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
+use super::permissions::Action as Perm;
 use super::medical_policy::MedicinePolicy;
 use super::{BlockView, Counts, FUELS, Face, Pos, Reason, Slot, ToolKind, Work, World, manhattan, short};
 
@@ -205,13 +208,202 @@ fn pattern(kind: ToolKind) -> (&'static str, u32) {
 /// Materials a smith makes tools from, best first.
 const TOOL_MATERIALS: [&str; 3] = ["minecraft:iron_ingot", "minecraft:cobblestone", "minecraft:oak_planks"];
 
+/// Most targeted block orders a colony holds at once.
+pub const MAX_BLOCK_ORDERS: usize = 64;
+
+/// The cells of the box spanned by corners `a` and `b`, or its block count when over the order limit.
+pub fn order_area(a: Pos, b: Pos) -> Result<Vec<Pos>, i64> {
+    let lo: Pos = std::array::from_fn(|i| a[i].min(b[i]));
+    let hi: Pos = std::array::from_fn(|i| a[i].max(b[i]));
+    let volume = (0..3).try_fold(1i64, |v, i| v.checked_mul(i64::from(hi[i]) - i64::from(lo[i]) + 1)).unwrap_or(i64::MAX);
+    if volume > MAX_BLOCK_ORDERS as i64 {
+        return Err(volume);
+    }
+    let mut cells = Vec::with_capacity(volume as usize);
+    for y in lo[1]..=hi[1] {
+        for x in lo[0]..=hi[0] {
+            for z in lo[2]..=hi[2] {
+                cells.push([x, y, z]);
+            }
+        }
+    }
+    Ok(cells)
+}
+
+/// The properties that say which block was placed; neighbours, time and use change the rest.
+const IDENTITY_PROPS: [&str; 8] = ["axis", "facing", "half", "type", "face", "hinge", "part", "rotation"];
+
+/// A state string's block id and identity properties (a chest's single/left/right `type` follows its neighbour).
+fn identity_state(state: &str) -> (&str, Vec<&str>) {
+    let (id, props) = state.split_once('[').unwrap_or((state, ""));
+    let identity = props
+        .trim_end_matches(']')
+        .split(',')
+        .filter(|p| p.split_once('=').is_some_and(|(k, v)| IDENTITY_PROPS.contains(&k) && !(k == "type" && matches!(v, "single" | "left" | "right"))))
+        .collect();
+    (id, identity)
+}
+
+/// How a block order stands against the live block at its position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderState {
+    /// The world matches what the order expects: it can be worked.
+    Open,
+    /// The order's result is already there.
+    Done,
+    /// Something else stands there now: the order no longer fits.
+    Stale,
+    /// The chunk is not loaded: nothing is decided yet.
+    Waiting,
+}
+
+/// Compares the live block with what `kind` expects (exact ids, not families).
+pub fn block_order_state(kind: &BlockOrderKind, live: BlockView) -> OrderState {
+    match (kind, live) {
+        (_, BlockView::Unloaded) => OrderState::Waiting,
+        (BlockOrderKind::Break { expect, .. }, BlockView::Block { id, .. }) => if id == *expect { OrderState::Open } else { OrderState::Stale },
+        (BlockOrderKind::Break { .. }, BlockView::Air) => OrderState::Done,
+        (BlockOrderKind::Place { .. }, BlockView::Air) => OrderState::Open,
+        (BlockOrderKind::Place { item, block, .. }, BlockView::Block { id, .. }) => {
+            let want = if block.is_empty() { item } else { block };
+            if super::blueprint::same_block(&id, want) { OrderState::Done } else { OrderState::Stale }
+        }
+    }
+}
+
+fn live_order_state(order: &BlockOrder, w: &dyn World) -> OrderState {
+    if matches!(order.kind, BlockOrderKind::Break { .. }) && order.expected_state.is_none() {
+        return OrderState::Stale;
+    }
+    let state = block_order_state(&order.kind, w.block(order.pos));
+    if state != OrderState::Open || !matches!(order.kind, BlockOrderKind::Break { .. }) {
+        return state;
+    }
+    match (order.expected_state.as_ref(), w.block_state(order.pos)) {
+        (Some(expected), Some(actual)) if identity_state(expected) == identity_state(&actual) => OrderState::Open,
+        (Some(_), Some(_)) => OrderState::Stale,
+        _ => OrderState::Waiting,
+    }
+}
+
 impl Camp {
+    /// Takes a targeted break/place order from `issuer`: their rank must allow the work, the cell must
+    /// lie in this colony's claim, and the order is worked by the crew like any other job.
+    pub fn add_block_order(&mut self, w: &dyn World, issuer: u128, pos: Pos, kind: BlockOrderKind) -> Result<u32, Reason> {
+        self.block_order_allowed(w, issuer, pos, &kind)?;
+        if let BlockOrderKind::Break { expect, .. } = &kind {
+            if expect.is_empty() || matches!(short(expect), "bedrock" | "barrier") {
+                return Err(Reason::Refused("cannot be broken".into()));
+            }
+        }
+        if self.restricted(pos) {
+            return Err(Reason::Refused("restricted".into()));
+        }
+        if self.block_orders.iter().any(|o| o.pos == pos) {
+            return Err(Reason::Refused("already ordered".into()));
+        }
+        if self.block_orders.len() >= MAX_BLOCK_ORDERS {
+            return Err(Reason::Refused("too many orders".into()));
+        }
+        let expected_state = if matches!(kind, BlockOrderKind::Break { .. }) {
+            Some(w.block_state(pos).ok_or_else(|| Reason::Refused("block state unavailable".into()))?)
+        } else { None };
+        let next = self.next_block_order_id.max(self.block_orders.iter().map(|o| u64::from(o.id) + 1).max().unwrap_or(1));
+        let id = u32::try_from(next).map_err(|_| Reason::Refused("block order IDs exhausted".into()))?;
+        self.next_block_order_id = next + 1;
+        self.block_orders.push(BlockOrder { id, issuer, pos, kind, expected_state });
+        Ok(id)
+    }
+
+    /// Whether `issuer` may order `kind` at `pos` now: rank, claim, and no colony structure in the way
+    /// (huts, the hall, storage, staged buildings and cells awaiting repair have their own paths).
+    fn block_order_allowed(&self, w: &dyn World, issuer: u128, pos: Pos, kind: &BlockOrderKind) -> Result<(), Reason> {
+        let perm = if matches!(kind, BlockOrderKind::Break { .. }) { Perm::BreakBlocks } else { Perm::PlaceBlocks };
+        if !self.can(issuer, perm) || !super::claims::Claim::of(self).holds(pos) {
+            return Err(Reason::Protected);
+        }
+        let live = w.block(pos);
+        let own_block = |id: &str| id.starts_with("foundry_settlements:");
+        let ours = live.id().is_some_and(own_block) || matches!(kind, BlockOrderKind::Break { expect, .. } if own_block(expect));
+        if ours
+            || self.hall == Some(pos)
+            || self.workplaces.iter().any(|wp| wp.origin == pos || wp.station == pos)
+            || self.rt.stockpiles.contains(&pos)
+            || self.orders.iter().any(|o| !o.done && super::build_orders::order_covers(o, pos))
+            // A lost building block or taken terrain waits for its repair, which would undo a block put there.
+            || self.damage.contains(pos)
+        {
+            return Err(Reason::Refused("part of the colony".into()));
+        }
+        if matches!(kind, BlockOrderKind::Break { .. }) && w.container(pos).is_some_and(|c| c.values().any(|n| *n > 0)) && !self.can(issuer, Perm::OpenContainer) {
+            return Err(Reason::Protected);
+        }
+        Ok(())
+    }
+
+    /// Withdraws order `id`; whether it existed.
+    pub fn cancel_block_order(&mut self, id: u32) -> bool {
+        let before = self.block_orders.len();
+        self.block_orders.retain(|o| o.id != id);
+        self.block_orders.len() != before
+    }
+
+    /// Whether order `id` may still be worked: it exists, its issuer still has the right, and the live
+    /// block at its position is the one it expects.
+    pub(crate) fn block_order_open(&self, id: u32, w: &dyn World) -> Result<&BlockOrder, Reason> {
+        let o = self.block_orders.iter().find(|o| o.id == id).ok_or_else(|| Reason::Refused("order withdrawn".into()))?;
+        self.block_order_allowed(w, o.issuer, o.pos, &o.kind)?;
+        if self.restricted(o.pos) {
+            return Err(Reason::Refused("restricted".into()));
+        }
+        match live_order_state(o, w) {
+            OrderState::Open => Ok(o),
+            OrderState::Waiting => Err(Reason::Unloaded),
+            OrderState::Done | OrderState::Stale => Err(Reason::Refused("target changed".into())),
+        }
+    }
+
+    /// Runs just before a break or place action: a colonist working a block order acts only on the exact
+    /// block the order expects. Other jobs pass untouched.
+    pub(crate) fn block_order_guard(&self, i: usize, w: &dyn World, pos: Pos) -> Result<(), Reason> {
+        let Some(TaskKind::Job(JobKey::BlockOrder { order })) = self.colonists[i].task.as_ref().map(|t| &t.kind) else { return Ok(()) };
+        let o = self.block_order_open(*order, w)?;
+        if o.pos == pos { Ok(()) } else { Err(Reason::Refused("target changed".into())) }
+    }
+
+    /// Puts open block orders on the board, and forgets the ones done or no longer matching the world.
+    fn plan_block_orders(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        let allowed: Vec<bool> = self.block_orders.iter().map(|o| self.block_order_allowed(w, o.issuer, o.pos, &o.kind).is_ok()).collect();
+        let mut keep = allowed.iter();
+        self.block_orders.retain(|o| keep.next().copied().unwrap_or(false) && !matches!(live_order_state(o, w), OrderState::Done | OrderState::Stale));
+        for o in &self.block_orders {
+            if self.block_order_open(o.id, w).is_err() {
+                continue;
+            }
+            let tool = match &o.kind {
+                BlockOrderKind::Break { expect } => break_rule(w, expect).tool,
+                BlockOrderKind::Place { .. } => None,
+            };
+            board.push(Job { key: JobKey::BlockOrder { order: o.id }, at: o.pos, urgent: false, detail: Detail::BlockOrder { kind: o.kind.clone(), tool } });
+        }
+    }
+
+    /// Whether colonist `i` holds or carries a tool of `kind`, or stock has one.
+    fn has_tool(&self, i: usize, w: &dyn World, kind: ToolKind, cargo: &Counts) -> bool {
+        let id = self.colonists[i].id;
+        let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
+        w.equipment(id).get(&Slot::MainHand).is_some_and(|h| kind.matches(h))
+            || cargo.keys().any(|k| kind.matches(k))
+            || self.source_where(w, here, |k| kind.matches(k)).is_some()
+    }
+
     /// Lumber, mining, smithing, guarding, doctoring, research, ranching and machine jobs.
     pub(crate) fn plan_professions(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         self.plan_colonist_trade(w, board);
         self.plan_forests(w, board);
         self.plan_wild_trees(w, board);
         self.plan_mines(w, board);
+        self.plan_block_orders(w, board);
         self.plan_smithing(w, board);
         self.plan_permitted_crafts(w, board);
         self.plan_loom_orders(w, board);
@@ -762,6 +954,30 @@ impl Camp {
                 let stand = self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i);
                 stages.push(Stage::timed(stand, Action::Break { pos: at, tool: Some(*tool) }, *ticks));
             }
+            Detail::BlockOrder { kind, .. } => {
+                let JobKey::BlockOrder { order } = job.key else { return Err(Reason::Refused("not a block order".into())) };
+                self.block_order_open(order, w)?;
+                match kind {
+                    BlockOrderKind::Break { expect } => {
+                        let rule = break_rule(w, expect);
+                        // A tool the drops need is waited for; a faster one is taken only if the colony has it.
+                        let tool = rule.tool.filter(|k| rule.drop_tier.is_some() || (w.hardness(at) != Some(0.0) && self.has_tool(i, w, *k, cargo)));
+                        if let Some(tool) = tool {
+                            match rule.drop_tier.filter(|t| *t > ToolTier::Wood) {
+                                Some(tier) => self.fetch_tool_tier(i, w, tool, tier, cargo, stages, reserved)?,
+                                None => self.fetch_tool(i, w, tool, cargo, stages, reserved)?,
+                            }
+                        }
+                        let stand = self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i);
+                        stages.push(Stage::timed(stand, Action::Break { pos: at, tool }, self.build_dwell(i, true)));
+                    }
+                    BlockOrderKind::Place { item, block } => {
+                        self.fetch(w, item, 1, at, cargo, stages, reserved)?;
+                        let stand = self.stand_spot(w, at, [at[0] + 2, at[1], at[2]], i);
+                        stages.push(Stage::timed(stand, Action::Place { pos: at, item: item.clone(), block: block.clone(), yaw: None, props: Vec::new() }, self.build_dwell(i, false)));
+                    }
+                }
+            }
             Detail::SmeltLoad { ore, fuel, .. } => {
                 let (src, n) = self.source(w, ore, at, &[]).ok_or_else(|| Reason::WaitingFor(ore.clone()))?;
                 let n = n.min(16).min(self.ordered_left(ore).unwrap_or(u32::MAX));
@@ -948,5 +1164,37 @@ impl Camp {
             _ => return Err(Reason::Refused("unknown job".into())),
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod block_order_tests {
+    use super::*;
+
+    fn stone() -> BlockView {
+        BlockView::Block { id: "minecraft:stone".into(), mature: false }
+    }
+
+    fn brk() -> BlockOrderKind {
+        BlockOrderKind::Break { expect: "minecraft:stone".into() }
+    }
+
+    fn put() -> BlockOrderKind {
+        BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() }
+    }
+
+    #[test]
+    fn break_order_expects_the_exact_block() {
+        assert_eq!(block_order_state(&brk(), stone()), OrderState::Open);
+        assert_eq!(block_order_state(&brk(), BlockView::Block { id: "minecraft:granite".into(), mature: false }), OrderState::Stale);
+        assert_eq!(block_order_state(&brk(), BlockView::Air), OrderState::Done);
+        assert_eq!(block_order_state(&brk(), BlockView::Unloaded), OrderState::Waiting);
+    }
+
+    #[test]
+    fn place_order_needs_an_empty_cell() {
+        assert_eq!(block_order_state(&put(), BlockView::Air), OrderState::Open);
+        assert_eq!(block_order_state(&put(), BlockView::Block { id: "minecraft:cobblestone".into(), mature: false }), OrderState::Done);
+        assert_eq!(block_order_state(&put(), stone()), OrderState::Stale);
     }
 }
