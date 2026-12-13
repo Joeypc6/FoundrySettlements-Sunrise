@@ -4145,7 +4145,7 @@
   "message.foundry_settlements.order_unloaded": "تلك الكتلة غير محمّلة.",
   "message.foundry_settlements.order_nothing": "لا يوجد ما يُكسر هناك.",
   "message.foundry_settlements.order_occupied": "تلك الخلية ليست فارغة.",
-  "message.foundry_settlements.order_added": "أمر الكتلة #%s: %s %s عند %s %s %s.",
+  "message.foundry_settlements.order_added": "أمر الكتلة #%s: %s %s عند X %s Y %s Z %s.",
   "message.foundry_settlements.order_area_big": "تضم تلك المنطقة %s كتلة؛ الحد الأقصى %s.",
   "message.foundry_settlements.order_overworld": "أوامر الكتل تعمل في العالم العلوي فقط.",
   "message.foundry_settlements.order_look": "انظر إلى كتلة في متناولك، أو حدّد موضعًا.",
