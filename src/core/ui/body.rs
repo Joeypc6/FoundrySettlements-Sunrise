@@ -258,7 +258,7 @@ fn readonly_card(camp: &Camp, c: &Colonist, screen: Screen, scroll: u16) -> (Vie
 
 fn push_mood_meter(b: &mut Rows, c: &Colonist) {
     let share = (c.mood as f32 + 100.0) / 200.0;
-    let value = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::from(people::mood_line(c.mood)), lit(format!("{:+}", c.mood))] };
+    let value = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::from(people::mood_line(c.mood)), Txt::signed(&format!("{:+}", c.mood))] };
     b.push(meter("ui.foundry_settlements.body_mood", value, share));
 }
 
@@ -280,7 +280,7 @@ fn overview(b: &mut Rows, c: &Colonist, live: &Live) {
     let health = live.health.iter().find(|h| h.0 == c.id).map(|h| (h.1, h.2)).or(c.health);
     if let Some((h, m)) = health {
         let share = h / m.max(1.0);
-        b.push(meter("ui.foundry_settlements.body_health", lit(format!("{:.0} / {:.0}", h, m)), share));
+        b.push(meter("ui.foundry_settlements.body_health", Txt::ratio(format!("{h:.0}"), format!("{m:.0}")), share));
     }
     push_mood_meter(b, c);
     b.push(meter("ui.foundry_settlements.body_food", lit(format!("{:.0}%", c.hunger / FULL * 100.0)), c.hunger / FULL));
@@ -440,10 +440,10 @@ fn issues(b: &mut Rows, c: &Colonist) {
     if !neg.is_empty() {
         b.push(Row::Header(Txt::key("ui.foundry_settlements.issues_unhappy_because")));
         for (what, v) in neg {
-            b.push(Row::Pair { left: Txt::from(what), right: lit(format!("{v:+}")), tone: Tone::Bad });
+            b.push(Row::Pair { left: Txt::from(what), right: Txt::signed(&format!("{v:+}")), tone: Tone::Bad });
         }
     } else if c.mood < 0 && !break_flagged {
-        let value = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::from(people::mood_line(c.mood)), lit(format!("{:+}", c.mood))] };
+        let value = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::from(people::mood_line(c.mood)), Txt::signed(&format!("{:+}", c.mood))] };
         b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.issue_unhappy"), right: value, tone: Tone::Bad });
     }
     if b.rows.is_empty() {
@@ -459,15 +459,7 @@ fn operations(b: &mut Rows, c: &Colonist, live: &Live) {
         let title = Txt::from(line!("operations.foundry_settlements.bill", "%s %s", op_line(bill.op), part_line(bill.part)));
         let chance = Txt::from(chance_line(camp.predicted_chance(c.id, bill.part, bill.op, bill.item.as_deref(), &live.stock)));
         // Why it waits: the part isn't to be had ("Missing part", "Part rotten") or no doctor is free.
-        let gap = camp.rt.op_gaps.get(&(c.id.0, bill.id)).map(|g| {
-            // The part by its name, not its id ("wooden arm").
-            let named = match g {
-                Reason::MissingPart(i) => Reason::MissingPart(i.replace('_', " ")),
-                Reason::PartRotten(i) => Reason::PartRotten(i.replace('_', " ")),
-                other => other.clone(),
-            };
-            Txt::from(named.line())
-        });
+        let gap = camp.rt.op_gaps.get(&(c.id.0, bill.id)).map(|g| Txt::from(g.line()));
         let with = bill.item.as_ref().map(|i| Txt::from(line!("operations.foundry_settlements.bill_item", "With: %s", Line::lit(short(i).replace('_', " ")))));
         let tone = if gap.is_some() { Tone::Bad } else { Tone::Muted };
         let mut parts = vec![chance];
@@ -490,7 +482,7 @@ fn mood(b: &mut Rows, c: &Colonist) {
     b.push(Row::Header(Txt::key("ui.foundry_settlements.body_thoughts")));
     let thoughts = c.thoughts.lines(camp.rt.last_tick.unwrap_or(0));
     for (what, v) in &thoughts {
-        b.push(Row::Pair { left: Txt::from(what), right: lit(format!("{v:+}")), tone: if *v < 0 { Tone::Bad } else { Tone::Good } });
+        b.push(Row::Pair { left: Txt::from(what), right: Txt::signed(&format!("{v:+}")), tone: if *v < 0 { Tone::Bad } else { Tone::Good } });
     }
     if thoughts.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.body_no_thoughts"), Tone::Muted));

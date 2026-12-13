@@ -108,6 +108,15 @@ fn capital(s: &str, turkic: bool) -> String {
     })
 }
 
+fn turkic(env: &Env) -> bool {
+    (env.tr)(LANGUAGE_CODE).is_some_and(|code| code.starts_with("tur_") || code.starts_with("aze_"))
+}
+
+/// Case folding for the stock search and sort: `İ` is an `i`, and in Turkic text `I` is a `ı`.
+fn fold(s: &str, turkic: bool) -> String {
+    s.chars().map(|c| match c { 'İ' => 'i', 'I' if turkic => 'ı', c => c }).collect::<String>().to_lowercase()
+}
+
 pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env) -> Frame {
     let window = view.body.strip();
     // The colony sheets have their own action ids, so a press made on one can't land on a hut or a body sheet.
@@ -144,7 +153,9 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env)
 }
 
 pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFilter<'_>, page: Page, env: &Env) -> Frame {
-    let query = filter.query.trim().to_ascii_lowercase();
+    let turkic = turkic(env);
+    let query = fold(filter.query.trim(), turkic);
+    let id_query = fold(filter.query.trim(), false);
     let mut visible: Vec<Row> = Vec::new();
     let mut section_header: Option<Row> = None;
     let mut section_goods: Vec<(String, Row)> = Vec::new();
@@ -168,17 +179,22 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
                 section_header = Some(row.clone());
             }
             Row::Goods { icon, title, sub, .. } => {
-                let name = title.render(env.tr);
+                // Untranslated text is English, so it and its query fold without the Turkic `I`.
+                let folded = |t: &Txt| {
+                    let translated = t.translated(env.tr);
+                    (fold(&t.render(env.tr), turkic && translated), if translated { &query } else { &id_query })
+                };
+                let (name, name_query) = folded(title);
                 if !query.is_empty() {
-                    let sub_s = sub.render(env.tr);
-                    let matches = name.to_ascii_lowercase().contains(&query)
-                        || icon.to_ascii_lowercase().contains(&query)
-                        || sub_s.to_ascii_lowercase().contains(&query);
+                    let (sub, sub_query) = folded(sub);
+                    let matches = name.contains(name_query.as_str())
+                        || icon.to_lowercase().contains(&id_query)
+                        || sub.contains(sub_query.as_str());
                     if !matches {
                         continue;
                     }
                 }
-                section_goods.push((name.to_ascii_lowercase(), row.clone()));
+                section_goods.push((name, row.clone()));
             }
             _ => {
                 flush(&mut section_header, &mut section_goods, &mut visible);
@@ -246,10 +262,9 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
 }
 
 impl C<'_> {
-    // Literals are server-built English, so only translated text takes the viewer's Turkic casing.
+    // English text (literals, an untranslated item) never takes the viewer's Turkic casing.
     fn capital(&self, t: &Txt) -> String {
-        let turkic = !matches!(t, Txt::Lit(_)) && (self.env.tr)(LANGUAGE_CODE).is_some_and(|code| code.starts_with("tur_") || code.starts_with("aze_"));
-        capital(&self.txt(t), turkic)
+        capital(&self.txt(t), t.translated(self.env.tr) && turkic(self.env))
     }
 
     /// The page, its side tabs and the sketched header strip with the title.
@@ -836,7 +851,7 @@ impl C<'_> {
                     let btip = if on { None } else if !*accepted { Some(c.key("ui.foundry_settlements.trade_not_accepted")) } else { None };
                     c.hit(rect, Target::Send(id), on, btip);
                 };
-                let qty_s = if *qty > 0 { format!("+{qty}") } else if *qty < 0 { qty.to_string() } else { "0".to_owned() };
+                let qty_s = self.txt(&Txt::signed(&if *qty > 0 { format!("+{qty}") } else { qty.to_string() }));
                 let q_col = if *qty > 0 { GOOD } else if *qty < 0 { 0xFF8B4513 } else { MUTED };
                 // The quantity's cell grows with its digits, and the buttons make room.
                 let (cell, span, offset) = if single { (26.0, 56.0, 220.0) } else { (24.0, 94.0, 202.0) };
@@ -1001,6 +1016,7 @@ mod capital_tests {
             rows: vec![
                 Row::Pair { left: Txt::key("row"), right: Txt::lit(""), tone: Tone::Ink },
                 Row::Pair { left: Txt::lit("iron ingot"), right: Txt::lit(""), tone: Tone::Ink },
+                Row::Pair { left: Txt::item("mymod:iron_gear"), right: Txt::lit(""), tone: Tone::Ink },
             ],
             back: false,
         };
@@ -1016,7 +1032,7 @@ mod capital_tests {
             let env = Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
             let frame = compose(&view, &p, 0, Page::FULL, &env);
             let drawn = |want: &str| frame.cmds.iter().any(|c| matches!(c, Cmd::Text { text, .. } if text == want));
-            assert!(drawn(shown) && drawn("Iron ingot"), "{code}: {:?}", frame.cmds);
+            assert!(drawn(shown) && drawn("Iron ingot") && drawn("Iron gear"), "{code}: {:?}", frame.cmds);
         }
     }
 }

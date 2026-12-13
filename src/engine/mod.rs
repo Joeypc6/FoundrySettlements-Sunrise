@@ -60,6 +60,7 @@ pub mod graves;
 pub mod guide_pages;
 pub mod wood_ask;
 pub mod craft_ask;
+pub mod loom;
 pub mod colonist_requests;
 pub mod mine_ask;
 pub mod health;
@@ -115,6 +116,7 @@ pub mod titles;
 pub mod colonist_titles;
 pub mod townhall;
 pub mod turned;
+pub mod vehicle_nav;
 // VILLAGES-V1 / V2
 pub mod village_convert;
 pub mod village_extras;
@@ -274,6 +276,11 @@ pub fn colonist_joined(host: &mut dyn ServerHost, entity: EntityRef) {
 /// damage hook, which only has the hit entity's id.
 static HITS: std::sync::Mutex<Option<HashMap<i32, (f32, f32)>>> = std::sync::Mutex::new(None);
 
+/// Whether all damage to an entity of `kind` is cancelled: a paused world runs no body system for colonists.
+pub fn colonist_shielded(kind: &str) -> bool {
+    kind == COLONIST && state::paused()
+}
+
 /// A colonist is hit: its traits scale the damage, or it dodges.
 pub fn colonist_damage(entity: i32, health: Option<f32>, container: &mut mod_api::DamageContainer<'_>) {
     // A dodge roll: a counter through a multiplicative hash (hits are rare; no level random needed).
@@ -351,11 +358,13 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     with_state(|state| {
         if !state.loaded {
             state::load(host, state);
-            townhall::refresh(&state.camps);
-            // Jade's colonist lines, when Jade is installed.
-            mod_api::if_installed!(host, jade, {
-                jade::register();
-            });
+            if state.loaded {
+                townhall::refresh(&state.camps);
+                // Jade's colonist lines, when Jade is installed.
+                mod_api::if_installed!(host, jade, {
+                    jade::register();
+                });
+            }
         }
         // VILLAGES-V1: before the no-camp return
         village_writes = villages::sync(&*host, state);
@@ -603,7 +612,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.blaze.allowance = camp.rt.blaze.spare;
             // W1-abandoned
             camp.rt.managers_in_range = Some(crate::core::abandon::manager_in_range(&camp, &online_managers));
-            horse_nav::begin_camp(state.rules.horse_riding);
+            horse_nav::begin_camp(state.rules.horse_riding, state.rules.vehicle_riding);
             townhall::with_crew_camp(camp.owner, camp.name.clone(), || camp.tick(&mut w));
             horse_nav::finish_camp(&camp);
             for note in std::mem::take(&mut camp.rt.notices) {
@@ -681,9 +690,13 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     map::sync(host, level, time);
     markers::sync(host, level, time);
     // FACTIONS-EVO S2
-    discovery::tick(host, level, time);
+    if !state::paused() {
+        discovery::tick(host, level, time);
+    }
     // FACTIONS-EVO S4
-    colony_build::tick(host, level);
+    if !state::paused() {
+        colony_build::tick(host, level);
+    }
     // FACTIONS-EVO S3
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
@@ -693,6 +706,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     filth::slow_pass(host, level, time);
     // BURN2
     burns::tick(host, level, time);
+    // Last, so a panic in earlier tick work cannot roll back a placed contribution while its credit stays.
+    build_contribution::drain(host);
 }
 
 /// FACTIONS-EVO WS: closes the evolution day with the camps' points and workers; a new tier is told to all.

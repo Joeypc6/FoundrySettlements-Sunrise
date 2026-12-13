@@ -626,6 +626,13 @@ pub fn item_name(item: &str) -> String {
     short(item).replace('_', " ")
 }
 
+/// The translation keys an item's name may sit under, in the order to try them: blocks have no `item.` key.
+pub fn item_keys(item: &str) -> [String; 2] {
+    let (namespace, path) = item.split_once(':').unwrap_or(("minecraft", item));
+    let path = path.replace('/', ".");
+    [format!("item.{namespace}.{path}"), format!("block.{namespace}.{path}")]
+}
+
 /// Foundry's own research topics' names, for tests and pages.
 pub fn topics() -> impl Iterator<Item = &'static str> {
     super::research_tree::FOUNDRY_NODES.iter().map(|n| n.name)

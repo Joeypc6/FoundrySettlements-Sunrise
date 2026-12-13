@@ -15,3 +15,5 @@ getrandom = "0.2"
 
 [dev-dependencies]
 sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api", features = ["testing"] }
+# The engine's own right-to-left reordering, for the Arabic layout tests.
+unicode-bidi = "0.3.18"

@@ -144,9 +144,12 @@ fn lang_strings_render_as_before() {
                 // The old `fill` left these tokens as they were; only the game itself filled them.
                 let expected = (1..=8).fold(text.clone(), |t, i| {
                     t.replace(&format!("%{i}$s"), &format!("<{i}>"))
-                });
+                })
+                .replace("%%", "%");
                 assert_eq!(new, expected, "{locale} {key}");
-                positional.push(format!("{locale} {key}"));
+                if !key.starts_with("research.foundry_settlements.effect.") {
+                    positional.push(format!("{locale} {key}"));
+                }
             } else {
                 assert_eq!(new, old_fill(&text, &args, &no_tr), "{locale} {key}");
             }

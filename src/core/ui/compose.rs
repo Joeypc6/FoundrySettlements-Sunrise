@@ -595,7 +595,7 @@ impl C<'_> {
         let col_w = column(page, 178.0);
         let right = lx + col_w;
         let mut y = 38.0;
-        let count = format!("{} / {}", o.colonists, o.cap);
+        let count = self.txt(&Txt::ratio(o.colonists, o.cap));
         y = self.caption(page, "ui.foundry_settlements.overview_colonists", self.w(&count), col_w, y);
         self.right(&count, right, y, INK);
         y += 16.0;
@@ -632,7 +632,7 @@ impl C<'_> {
         let tip = tip.iter().map(|t| self.txt(t)).collect::<Vec<_>>().join("\n");
         self.info([lx, food_top - 1.0, col_w, y - food_top + 16.0], tip);
         y += 20.0;
-        let beds = format!("{} / {}", o.beds, o.colonists);
+        let beds = self.txt(&Txt::ratio(o.beds, o.colonists));
         y = self.caption(page, "ui.foundry_settlements.overview_beds", self.w(&beds), col_w, y);
         self.right(&beds, right, y, if o.beds < o.colonists { BAD } else { INK });
         y += 16.0;
@@ -644,13 +644,14 @@ impl C<'_> {
         self.text(&caption, lx, y, MUTED, false);
         let cw = self.w(&caption) + 6.0;
         match &o.studying {
-            Some((topic, pct)) => {
+            Some((id, pct)) => {
+                let topic = self.txt(&super::research::title(id));
                 let done = format!(" {pct}%");
                 let dw = self.w(&done);
                 self.right(&done, right, y, INK);
-                self.table_cell_right(topic, right - dw, y, (col_w - cw - dw).max(0.0), INK);
+                self.table_cell_right(&topic, right - dw, y, (col_w - cw - dw).max(0.0), INK);
                 self.bar([lx, y + 11.0, col_w, 9.0], f32::from(*pct) / 100.0, 0xFF3A6EA5);
-                let tip = Txt::Key { key: "ui.foundry_settlements.research_tip".into(), args: vec![Txt::lit(topic.clone()), Txt::lit(pct.to_string())] };
+                let tip = Txt::Key { key: "ui.foundry_settlements.research_tip".into(), args: vec![Txt::lit(topic), Txt::lit(pct.to_string())] };
                 let tip = self.txt(&tip);
                 self.info([lx, y - 1.0, col_w, 21.0], tip);
             }
@@ -1042,10 +1043,10 @@ impl C<'_> {
             } else if self.hovered(rect) {
                 self.fill(rect, 0x30FFFFFF);
             }
-            let max_w = if f.has_camp { col_w - 32.0 } else { col_w - 4.0 };
+            let gw = f.has_camp.then(|| self.txt(&Txt::signed(&format!("{:+}", row.goodwill))));
+            let max_w = gw.as_ref().map_or(col_w - 4.0, |gw| col_w - (self.w(gw) + 8.0).max(32.0));
             let cut = self.table_cell(&row.name, lx + 2.0, y + 1.0, max_w, if sel { TITLE } else { INK });
-            if f.has_camp {
-                let gw = format!("{:+}", row.goodwill);
+            if let Some(gw) = gw {
                 self.right(&gw, lright - 2.0, y + 1.0, status_colour(row.status));
             }
             let tip = if row.locked {
@@ -1137,7 +1138,7 @@ impl C<'_> {
             let limit = bottom - least - 20.0 - row;
             let beliefs = d.beliefs.iter().map(|b| self.txt(b)).collect::<Vec<_>>().join(", ");
             if f.has_camp {
-                let st = format!("{:+} {}", d.goodwill, self.txt(&d.status_name));
+                let st = format!("{} {}", self.txt(&Txt::signed(&format!("{:+}", d.goodwill))), self.txt(&d.status_name));
                 let sw = self.w(&st);
                 let bw = self.w(&beliefs);
                 self.text(&st, rx, ry, status_colour(d.status), false);
@@ -1170,7 +1171,7 @@ impl C<'_> {
                             let item = &d.recent[row];
                             let line = self.txt(&Txt::Key {
                                 key: "ui.foundry_settlements.faction_recent_row".into(),
-                                args: vec![Txt::lit(item.day.to_string()), Txt::lit(format!("{:+}", item.delta)), item.why.clone()],
+                                args: vec![Txt::lit(item.day.to_string()), Txt::signed(&format!("{:+}", item.delta)), item.why.clone()],
                             });
                             let col = if item.delta < 0 { BAD } else if item.delta > 0 { GOOD } else { INK };
                             if self.table_cell(&line, r[0], r[1] + 1.0, r[2] - 2.0, col) {
