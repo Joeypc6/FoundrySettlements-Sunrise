@@ -3,17 +3,25 @@
 //! row text (except fixed table cells, which must carry a hover tooltip with the full text).
 
 use super::build;
-use super::compose::{self, Env, Frame, StockFilter, StockSort};
-use super::paper_tests::camp;
-use super::view::{Body, View};
+use super::compose::{self, Cmd, Env, Frame, StockFilter, StockSort, Target};
+use super::factions::{ColonyRow, RecentRow, RelationRow};
+use super::list::Rect;
+use super::paper::{PaperView, PartState, Row, RowButton, Tone};
+use super::paper_tests::{camp, centred, every_window};
+use super::sheet_tests::FRIEND;
+use super::view::{Body, Txt, View};
 use crate::core::body::{Kind, Side};
 use crate::core::camp::Camp;
+use crate::core::corpses::Burial;
+use crate::core::damage::Seen;
 use crate::core::downed_fate::Kidnapped;
 use crate::core::kidnap::{Demand, KidnappedRecord};
 use crate::core::kinship::{Tie, TieKind};
+use crate::core::permissions::Rank;
+use crate::core::revival::SERUM_ITEM;
 use crate::core::screens::{Live, Screen};
 use crate::core::{ColonistId, Work, blueprint};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 /// Exact advance widths for ASCII 32..=126 from Minecraft's default bitmap font (`ascii.png`).
@@ -251,4 +259,253 @@ fn no_paper_screen_or_tab_cuts_text_in_en_us_and_de_de() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+fn overlap([ax, ay, aw, ah]: Rect, [bx, by, bw, bh]: Rect) -> bool {
+    ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah
+}
+
+/// Nothing leaves the window, no two texts or buttons lie on each other, and no text crosses a button's side.
+fn check_layout(label: &str, frame: &Frame, failures: &mut Vec<String>) {
+    let mut texts: Vec<(Rect, &str)> = Vec::new();
+    let mut buttons: Vec<Rect> = Vec::new();
+    for c in &frame.cmds {
+        let r = match c {
+            Cmd::Sprite { tex, dst } => {
+                if tex.starts_with("builder_button") {
+                    buttons.push(*dst);
+                }
+                *dst
+            }
+            Cmd::Fill { rect, .. } => *rect,
+            Cmd::Text { at, text, .. } => {
+                let r = [at[0], at[1], mc_measure(text), 8.0];
+                texts.push((r, text));
+                r
+            }
+            Cmd::Item { at, size, .. } => [at[0], at[1], *size, *size],
+            Cmd::Tooltip(_) | Cmd::Slanted { .. } => continue,
+        };
+        if !(r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= frame.size[0] && r[1] + r[3] <= frame.size[1]) {
+            failures.push(format!("{label}: {c:?} outside {:?}", frame.size));
+        }
+    }
+    for (i, &(a, text)) in texts.iter().enumerate() {
+        for &(b, other) in &texts[i + 1..] {
+            if overlap(a, b) {
+                failures.push(format!("{label}: {text:?} at {a:?} lies on {other:?} at {b:?}"));
+            }
+        }
+        for &b in &buttons {
+            if overlap(a, b) && !(a[0] >= b[0] && a[0] + a[2] <= b[0] + b[2]) {
+                failures.push(format!("{label}: {text:?} at {a:?} crosses the button {b:?}"));
+            }
+        }
+    }
+    for (i, &[x, y, w, h]) in buttons.iter().enumerate() {
+        for &b in &buttons[i + 1..] {
+            // Stacked 17 px buttons 16 px apart share one row of pixels by design.
+            let a = [x, y, w, h - 1.0];
+            if overlap(a, b) {
+                failures.push(format!("{label}: buttons {a:?} and {b:?} lie on each other"));
+            }
+        }
+    }
+}
+
+/// The rows with several columns, filled with long texts and large counts, and the Placed tab of real orders.
+fn crowded_rows() -> Vec<(String, View)> {
+    let paper = |rows: Vec<Row>| PaperView { offer_base: 0, tab: 0, title: Txt::lit("Bauen"), sub: Txt::lit("Ashford"), row_h: 20, rows, back: true };
+    let view = |body: Body| View { title: Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, body };
+    let trade = |qty: i32, stock: u32| Row::Trade { icon: "minecraft:bread".into(), title: Txt::lit("Verzauberter goldener Apfel"), colony: stock, trader: stock, price: Txt::lit("12"), price_tone: Tone::Ink, qty, accepted: true, enabled: true, tip: None };
+    let button = |label: &str| RowButton { label: Txt::lit(label), tip: None, right: false, enabled: true, marked: false };
+    let goods = Row::Goods { icon: "minecraft:bread".into(), title: Txt::lit("Holzfällerhüttenerweiterung"), sub: Txt::lit("Benötigt wooden arm"), value: Txt::lit("x100000"), tone: Tone::Bad, buttons: vec![button("Gliedmaßen entfernen"), button("Behandlung abbrechen")], tip: None };
+    let build = |lock: Option<&str>| Row::Build { icon: "minecraft:bread".into(), title: Txt::lit("Holzfällerhüttenerweiterung"), cost: Txt::lit("8 oak log, 4 oak planks, 2 cobblestone"), lock: lock.map(Txt::lit), tip: None, act: true };
+    let order = Row::PlacedOrder { title: Txt::lit("#12 Holzfällerhüttenerweiterung"), sub: Txt::lit("0/83 · Fehlt 8 oak log +5"), priority: 99, can_cancel: true, manage: true, tip: None };
+    let part = |state: PartState| Row::Part { label: Txt::lit("Linker Ringfinger"), depth: 4, pct: 100, state, note: Some(Txt::lit("Holzfällerarmprothese")), act: true };
+    let skill = Row::Skill { name: Txt::lit("Holzfällerhüttenerweiterung"), level: 99, prio: 4, xp: 100_000, act: true };
+
+    let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+    let bp = crate::core::placement::block_blueprint("minecraft:oak_planks", "minecraft:oak_planks");
+    let id = camp.place_order(bp, [4, 64, 0], 0, None, &[], None).unwrap();
+    camp.rt.build_supply.set_order(id, vec![], vec![("minecraft:oak_log".into(), 8), ("minecraft:cobblestone".into(), 40)]);
+    let live = Live { orders: vec![(id, 0, 83)], ..Default::default() };
+    let placed = build::view(&camp, Screen::Build(crate::core::ui::build_window::PLACED_SLOT), camp.owner, &live, 0).unwrap().0;
+
+    vec![
+        ("placed".to_owned(), placed),
+        ("crowded_trade".to_owned(), view(Body::Trade(paper(vec![trade(1000, 1000), trade(-1000, 1000), trade(1, 1), trade(0, 64)])))),
+        ("crowded_goods".to_owned(), view(Body::Operations(paper(vec![goods])))),
+        ("crowded_build".to_owned(), view(Body::Build(PaperView { row_h: 30, ..paper(vec![build(Some("Benötigt Forschung: Steinmetzarbeit und Zimmerei")), build(None), order]) }))),
+        ("crowded_body".to_owned(), view(Body::Colonist(paper(vec![part(PartState::Fitted), part(PartState::Missing), part(PartState::Natural), skill])))),
+    ]
+}
+
+/// The graveyard with the revive button in every state: ready, without serum, marked, dried out, gone, and seen by a friend.
+fn graveyard_states() -> Vec<(String, View)> {
+    let (mut camp, _, _) = camp();
+    camp.permissions.set_rank(FRIEND, Rank::Friend);
+    let yard = hut(&mut camp, Work::Haul);
+    camp.workplaces.last_mut().unwrap().building = "graveyard".into();
+    let mut bodies = Vec::new();
+    for (i, name) in ["Ada Brookhaven die Unermüdliche", "Bertram", "Cordula", "Dora"].into_iter().enumerate() {
+        let colonist = camp.colonists.last_mut().unwrap();
+        colonist.name = name.into();
+        let id = colonist.id;
+        let grave = [3 + i as i32, 64, 0];
+        bodies.push(camp.died(id, "a fall", grave, 5 + i as u64).expect("a body"));
+        camp.burials.push(Burial { name: name.into(), grave, died: 5 + i as u64, buried: 0, hut: Some(yard) });
+    }
+    for corpse in &mut camp.corpses {
+        corpse.placed = true;
+    }
+    camp.revival_marks.push(bodies[1]);
+    camp.corpses.iter_mut().find(|c| c.id == bodies[2]).unwrap().rot = 2.0;
+    camp.corpses.retain(|c| c.id != bodies[3]);
+    let serum = Live { stock: [(SERUM_ITEM.to_owned(), 2)].into_iter().collect(), ..Default::default() };
+    let screens: Vec<Screen> = [Screen::Memorials, Screen::HutTab(yard, 0)].into_iter().chain(bodies[..3].iter().map(|&id| Screen::Corpse(id))).collect();
+    let mut states = Vec::new();
+    for (who, viewer) in [("owner", camp.owner), ("friend", FRIEND)] {
+        for (stock, live) in [("serum", &serum), ("no serum", &Live::default())] {
+            states.extend(screens.iter().filter_map(|&s| build::view(&camp, s, viewer, live, 0).map(|(v, _)| (format!("graveyard {who} {stock} {s:?}"), v))));
+        }
+    }
+    let memorials = build::view(&camp, Screen::Memorials, camp.owner, &serum, 0).expect("the memorials").0;
+    let Body::Bench(page) = &memorials.body else { panic!("not a paper window") };
+    assert_eq!(page.rows.iter().filter(|r| matches!(r, Row::Button { .. })).count(), 3, "{:?}", page.rows);
+    states
+}
+
+/// A damaged hut's build tab, with its Repair and Clear buttons.
+fn damaged_hut() -> (String, View) {
+    let (mut camp, wp, _) = camp();
+    camp.rt.damage.settings.auto = false;
+    let origin = camp.workplaces[0].origin;
+    let part = blueprint::hut(Work::Farm, 1).parts[0].clone();
+    let pos = [origin[0] + part.at[0], origin[1] + part.at[1], origin[2] + part.at[2]];
+    assert!(camp.record_removed(origin, vec![Seen { pos, block: part.block, props: Vec::new(), turned: false }], 100));
+    ("damaged hut".to_owned(), build::view(&camp, Screen::HutTab(wp, 2), camp.owner, &Live::default(), 0).expect("the build tab").0)
+}
+
+/// The factions page with more rows than any list holds, on each of its panes.
+fn crowded_factions() -> Vec<(String, View)> {
+    let (camp, _, _) = camp();
+    (0..3)
+        .map(|pane| {
+            let mut view = build::view(&camp, Screen::Factions { faction: 0, pane }, camp.owner, &Live::default(), 0).expect("a window").0;
+            let Body::Factions(page) = &mut view.body else { panic!("not the factions window") };
+            page.has_camp = true;
+            let detail = page.detail.as_mut().expect("a faction");
+            detail.beliefs = vec![Txt::lit("Ahnenverehrung"); 5];
+            detail.recent = (0..64).map(|i| RecentRow { day: i, delta: -12, why: Txt::lit("x") }).collect();
+            detail.relations = (0..64).map(|i| RelationRow { name: format!("n{i}"), status: 1, status_name: Txt::lit("ok") }).collect();
+            detail.colonies = (0..64).map(|i| ColonyRow { name: format!("c{i}"), distance: 900, dir: 0, state: Txt::lit("ok") }).collect();
+            (format!("crowded factions pane {pane}"), view)
+        })
+        .collect()
+}
+
+/// Every window and state the layout tests know, with a name for failures.
+fn window_states() -> Vec<(String, View)> {
+    let (camp, live, screens) = rich_fixture();
+    let sheets = super::sheet_tests::fixture();
+    let mut views: Vec<(String, View)> = screens.iter().filter_map(|&s| build::view(&camp, s, camp.owner, &live, 0).map(|(v, _)| (format!("{s:?}"), v))).collect();
+    views.extend(sheets.screens().into_iter().map(|s| (format!("sheet {s:?}"), build::view(&sheets.camp, s, sheets.camp.owner, &sheets.live, 0).unwrap().0)));
+    views.extend([
+        ("sample_overview".to_owned(), super::tests::sample_overview()),
+        ("sample_citizens".to_owned(), super::tests::sample_citizens(8)),
+        ("sample_permissions".to_owned(), super::tests::sample_permissions(true)),
+        ("sample_prison".to_owned(), super::tests::sample_prison(true)),
+        ("sample_arrest".to_owned(), super::tests::sample_arrest(6)),
+        ("empty_arrest".to_owned(), super::tests::sample_arrest(0)),
+    ]);
+    views.extend(crowded_rows());
+    views.extend(every_window().into_iter().map(|(v, name)| (name, v)));
+    views.extend(graveyard_states());
+    views.push(damaged_hut());
+    views.extend(crowded_factions());
+    views
+}
+
+/// What a press on `target` does, whatever the scroll it was drawn at.
+fn control(target: &Target) -> String {
+    match target {
+        Target::Send(id) => format!("{:?} {} {}", id.act, id.row, id.right),
+        other => format!("{other:?}"),
+    }
+}
+
+/// The controls a window draws on `screen` at any scroll, and those of them that are wholly on it and answer a press.
+fn controls(view: &View, screen: [f32; 2], env: &Env) -> (BTreeSet<String>, BTreeSet<String>) {
+    let [ox, oy] = compose::paper_origin(view, centred(screen), screen);
+    let max = compose::compose_at_sized(view, 0, 0, screen, env).list.map_or(0, |l| l.geom.max_scroll());
+    let (mut drawn, mut pressable) = (BTreeSet::new(), BTreeSet::new());
+    for scroll in 0..=max {
+        let f = compose::compose_at_sized(view, scroll, 0, screen, env);
+        for h in f.hits.iter().filter(|h| h.target != Target::Info) {
+            let name = control(&h.target);
+            let [x, y, w, height] = h.rect;
+            let on_screen = ox + x >= 0.0 && oy + y >= 0.0 && ox + x + w <= screen[0] && oy + y + height <= screen[1];
+            let answers = (1..6).flat_map(|i| (1..4).map(move |j| [x + w * i as f32 / 6.0, y + height * j as f32 / 4.0])).any(|at| f.hit_at(at).is_some_and(|got| control(&got.target) == name));
+            if on_screen && answers {
+                pressable.insert(name.clone());
+            }
+            drawn.insert(name);
+        }
+    }
+    (drawn, pressable)
+}
+
+#[test]
+fn no_control_of_the_full_size_window_is_lost_on_a_small_screen() {
+    let views = window_states();
+    let mut lost = Vec::new();
+    for lang_name in ["en_us", "de_de"] {
+        let dict = load_lang(lang_name);
+        let tr = |k: &str| dict.get(k).cloned();
+        let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        for (name, view) in &views {
+            // Not fitted yet: Orders, Requests, Rooms and Work. Research and the Build palette size themselves and are not paper windows.
+            let excluded = matches!(view.body, Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Work(_) | Body::Research(_) | Body::BuildPalette(_));
+            assert_eq!(excluded, !compose::reflows(view), "{name}");
+            if excluded {
+                continue;
+            }
+            let full = controls(view, [420.0, 244.0], &env).0;
+            for screen in [[420.0, 244.0], [427.0, 240.0], [321.0, 241.0], [320.0, 240.0]] {
+                let pressable = controls(view, screen, &env).1;
+                let missing: Vec<&String> = full.difference(&pressable).collect();
+                if !missing.is_empty() {
+                    lost.push(format!("{lang_name} {name} {screen:?}: {missing:?}"));
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{} windows lose controls:\n{}", lost.len(), lost.join("\n"));
+}
+
+#[test]
+fn small_screens_lay_out_every_fitted_window_without_collisions_in_en_us_and_de_de() {
+    let mut views = window_states();
+    views.retain(|(_, v)| compose::reflows(v));
+
+    let mut failures = Vec::new();
+    for lang_name in ["en_us", "de_de"] {
+        let dict = load_lang(lang_name);
+        let tr = |k: &str| dict.get(k).cloned();
+        let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        for (name, view) in &views {
+            for screen in [[427.0, 240.0], [321.0, 241.0], [320.0, 240.0]] {
+                let max = compose::compose_at_sized(view, 0, 0, screen, &env).list.map_or(0, |l| l.geom.max_scroll());
+                for scroll in 0..=max {
+                    let f = compose::compose_at_sized(view, scroll, 0, screen, &env);
+                    let label = format!("{lang_name} {name} {screen:?} scroll={scroll}");
+                    check_frame(&label, &f, &mut failures);
+                    check_layout(&label, &f, &mut failures);
+                }
+            }
+        }
+    }
+    failures.dedup();
+    assert!(failures.is_empty(), "found {} layout issue(s):\n{}", failures.len(), failures.join("\n"));
 }
