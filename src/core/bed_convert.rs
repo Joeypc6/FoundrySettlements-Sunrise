@@ -1,11 +1,20 @@
 //! Old worlds: the vanilla beds of finished colony buildings become the mod's single bed.
-use super::camp::{Camp, TaskKind};
-use super::{BlockView, Pos, World};
+use super::camp::{Camp, Colonist, TaskKind};
+use super::jobs::Action;
+use super::{BlockView, Pos, World, manhattan};
 
 pub const MOD_BED: &str = "foundry_settlements:single_bed";
 
 pub fn is_vanilla_bed(id: &str) -> bool {
     id.starts_with("minecraft:") && id.ends_with("_bed")
+}
+
+/// The bed the colonist's current sleep stage lies on.
+pub(crate) fn sleep_bed(c: &Colonist) -> Option<Pos> {
+    match c.task.as_ref()?.stages.front()?.action {
+        Action::Sleep { bed } => Some(bed),
+        _ => None,
+    }
 }
 
 enum Outcome {
@@ -57,6 +66,30 @@ fn convert_at(w: &mut dyn World, at: Pos, slept: &[Pos]) -> Outcome {
 }
 
 impl Camp {
+    /// A vanilla bed on claimed land is never anyone's home.
+    pub(crate) fn barred_bed(&self, w: &dyn World, p: Pos) -> bool {
+        w.block(p)
+            .id()
+            .is_some_and(|id| is_vanilla_bed(super::blueprint::acts_as(id)))
+            && super::claims::Claim::of(self).holds(p)
+    }
+
+    /// Beds someone is asleep in right now, whether or not they own them.
+    pub(crate) fn lain_beds(&self) -> impl Iterator<Item = Pos> + '_ {
+        self.colonists.iter().filter(|c| c.asleep).filter_map(sleep_bed)
+    }
+
+    /// A building bed still to be converted keeps its owner until then.
+    pub(crate) fn awaits_conversion(&self, p: Pos) -> bool {
+        self.orders.iter().any(|o| {
+            o.blueprint
+                .parts
+                .iter()
+                .enumerate()
+                .any(|(k, part)| is_vanilla_bed(&part.block) && manhattan(o.part_pos(k), p) <= 1)
+        })
+    }
+
     /// Turns the vanilla beds of colony buildings into mod beds (same place and facing, claims kept) and renames
     /// them in the saved blueprints; a bed that cannot be changed yet (unloaded, slept in) is tried again next time.
     pub fn convert_vanilla_beds(&mut self, w: &mut dyn World) -> u32 {

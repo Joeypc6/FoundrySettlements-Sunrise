@@ -215,14 +215,13 @@ pub struct Danger {
     pub id: u32,
     pub kind: DangerKind,
     pub pos: Pos,
-    pub radius: i32,
     pub cleared: bool,
     pub warned: bool,
 }
 
 impl Default for Danger {
     fn default() -> Self {
-        Danger { id: 0, kind: DangerKind::Monument, pos: [0, 0, 0], radius: 32, cleared: false, warned: false }
+        Danger { id: 0, kind: DangerKind::Monument, pos: [0, 0, 0], cleared: false, warned: false }
     }
 }
 
@@ -303,7 +302,7 @@ impl Default for Settings {
 pub enum MobClick {
     OrderGolem { kind: GolemKind, pos: Pos },
     CancelGolem { id: u32 },
-    PackLoad { uuid: u128 },
+    PackLoad { uuid: u128, slot: u32, item: String },
     PackUnload { uuid: u128, slot: usize },
 }
 
@@ -320,13 +319,14 @@ pub enum Note {
 pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
     pack::plan(camp, w, board);
     apiary::plan(camp, w, board);
+    guano::plan(camp, w, board);
     cure::plan(camp, w, board);
     golems::plan(camp, w, board);
 }
 
 pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     pets::tick(camp, w, now);
-    predator::tick(camp, w, now);
+    guano::tick(camp, w, now);
     beasts::tick(camp, w, now);
     risen::tick(camp, w, now);
     cure::tick(camp, w, now);
@@ -359,7 +359,7 @@ pub(crate) fn stage(
 pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action, now: u64) -> Result<bool, Reason> {
     match action {
         Action::PackLoad { .. } | Action::PackUnload { .. } => pack::act(camp, i, w, action, now),
-        Action::HiveHarvest { .. } => apiary::act(camp, i, w, action, now),
+        Action::HiveHarvest { .. } | Action::BreedBees { .. } => apiary::act(camp, i, w, action, now),
         Action::CureMob { .. } => cure::act(camp, i, w, action, now),
         Action::RepairGolem { .. } | Action::BuildGolem { .. } => golems::act(camp, i, w, action, now),
         _ => Ok(true),
@@ -369,6 +369,7 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
 pub fn action_target(action: &Action) -> Option<u64> {
     match action {
         Action::PackLoad { target, .. } | Action::PackUnload { target, .. } | Action::CureMob { target, .. } | Action::RepairGolem { target } => Some(*target),
+        Action::BreedBees { pair, .. } => Some(pair[0]),
         _ => None,
     }
 }

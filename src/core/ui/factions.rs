@@ -618,7 +618,7 @@ mod tests {
         let (camp, live) = sample_camp();
         let (_, t) = build::view(&camp, Screen::Factions { faction: 2, pane: 1 }, camp.owner, &live, 0).unwrap();
         assert_eq!(build::resolve(&t, Id::new(Act::FactionSelect, 0)), Some(Click::Open(Screen::Factions { faction: 0, pane: 1 })));
-        assert_eq!(build::resolve(&t, Id::new(Act::FactionSelect, 9)), None);
+        assert_eq!(build::resolve(&t, Id::new(Act::FactionSelect, 11)), None);
         assert_eq!(build::resolve(&t, Id::new(Act::FactionPane, 2)), Some(Click::Open(Screen::Factions { faction: 2, pane: 2 })));
         assert_eq!(build::resolve(&t, Id::new(Act::FactionPane, 3)), None);
         assert_eq!(build::resolve(&t, Id::new(Act::FactionGift, 0)), Some(Click::FactionGift { faction: 2 }));

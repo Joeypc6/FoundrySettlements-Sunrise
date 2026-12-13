@@ -96,7 +96,7 @@ pub fn run_epochs(state: &mut RegionState, ctx: &EpochContext<'_>) -> usize {
     let max_chunk = [(ctx.region[0] + 2) * REGION_CHUNKS - 1, (ctx.region[1] + 2) * REGION_CHUNKS - 1];
     let candidates = sites::candidates_in_chunk_box(ctx.seed as i64, min_chunk, max_chunk);
     let mut candidate_positions = Vec::with_capacity(candidates.len());
-    let mut seed_factions = [false; 9];
+    let mut seed_factions = [false; FactionKind::ALL.len()];
     for key in candidates {
         if let SiteKey::Seed { set, cx, cz } = key {
             candidate_positions.push(sites::centre([cx, cz]));
@@ -115,7 +115,7 @@ pub fn run_epochs(state: &mut RegionState, ctx: &EpochContext<'_>) -> usize {
     ran
 }
 
-fn run_one_epoch(state: &mut RegionState, ctx: &EpochContext<'_>, epoch: u64, epoch_ticks: u64, candidate_positions: &[[i32; 2]], seed_factions: &[bool; 9]) {
+fn run_one_epoch(state: &mut RegionState, ctx: &EpochContext<'_>, epoch: u64, epoch_ticks: u64, candidate_positions: &[[i32; 2]], seed_factions: &[bool; FactionKind::ALL.len()]) {
     let epoch_tick = (epoch + 1).saturating_mul(epoch_ticks);
     if ctx.rules.faction_expansion_percent > 0 {
         let mut present = *seed_factions;
@@ -209,7 +209,7 @@ fn pick_resettler(seed: u64, region: [i32; 2], epoch: u64, key: SiteKey, old_fac
     let Some(old_kind) = FactionKind::from_id(old_faction) else { return old_faction };
     let enemies: Vec<u8> = FactionKind::ALL
         .into_iter()
-        .filter(|&k| diplomacy::relation(seed, old_kind, k) == Status::Hostile)
+        .filter(|&k| k.settles_overworld() && diplomacy::relation(seed, old_kind, k) == Status::Hostile)
         .map(FactionKind::slot)
         .collect();
     if enemies.is_empty() || resettle_roll(seed, region, epoch, key, 1) & 1 == 0 {

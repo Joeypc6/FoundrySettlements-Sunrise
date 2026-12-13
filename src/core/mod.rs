@@ -38,6 +38,7 @@ pub mod building;
 pub mod burns;
 pub mod camp;
 pub mod attack_speed;
+pub mod ground_stock;
 pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
@@ -72,6 +73,7 @@ pub mod chronicle;
 pub mod construction;
 pub mod corpses;
 pub mod craft_orders;
+pub mod furnace_orders;
 pub mod craft_permission;
 pub mod crawl;
 pub mod escape;
@@ -117,12 +119,15 @@ pub mod damage_types;
 pub mod weapon_profiles;
 #[cfg(test)]
 mod health_tests;
+pub mod heart_attack;
 pub mod hearth;
 pub mod heating;
 pub mod hostility;
 pub mod draft;
 pub mod bow_draw;
 pub mod ranged;
+pub mod shield;
+mod shield_camp;
 pub mod icebox;
 pub mod infection;
 pub mod infest;
@@ -138,6 +143,7 @@ pub mod modules;
 pub mod operations;
 pub mod part_items;
 pub mod legacy_bodies;
+pub mod corpse_ops;
 pub mod part_models;
 pub mod part_spoil;
 pub mod pathing;
@@ -163,6 +169,7 @@ pub mod prison;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;
+pub mod research_text;
 pub mod research_tree;
 pub mod preview;
 pub mod build_contribution;
@@ -195,6 +202,7 @@ pub mod stock;
 pub mod task_queue;
 pub mod surgery;
 pub mod tailoring;
+pub mod loom_orders;
 pub mod temperature;
 pub mod thoughts;
 pub mod traits;
@@ -202,6 +210,7 @@ pub mod ui;
 // VILLAGES-V1 / V2
 pub mod infected;
 pub mod strays;
+pub mod vehicle;
 pub mod village_convert;
 pub mod village_rules;
 pub mod wardrobe;
@@ -638,6 +647,15 @@ impl Slot {
 static ARMOUR_SLOTS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Slot>>> =
     std::sync::LazyLock::new(Default::default);
 
+/// A colonist's motion state, as far as the game tells it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Motion {
+    pub fall_distance: f64,
+    pub on_ground: bool,
+    pub climbing: bool,
+    pub in_water: bool,
+}
+
 /// One blow a colonist took, as the engine reports it (BP1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
@@ -653,6 +671,8 @@ pub struct Hit {
     pub attacker: Option<String>,
     /// Exact body part resolved by hit-scan (melee aim ray or arrow impact); `None` falls back to coverage roll.
     pub part: Option<(body::Kind, body::Side)>,
+    /// Where the attacker stood when the blow landed, if it was known (#529: which side a shield guards).
+    pub from: Option<Vec3>,
 }
 
 /// A living thing near the camp, as the camp sees it.
@@ -678,6 +698,8 @@ pub struct Creature {
     pub calm: bool,
     pub mad: bool,
     pub carrying_loot: bool,
+    /// Whom a piglin is going for.
+    pub prey: Option<mobs::piglins::Prey>,
 }
 
 impl Creature {
@@ -703,7 +725,34 @@ pub struct Recipe {
     pub output: String,
     pub count: u32,
     #[serde(default)]
-    pub execution: Option<CraftingRecipe>,
+    pub execution: Option<RecipeExecution>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RecipeExecution {
+    Crafting(CraftingRecipe),
+    Stonecutting(StonecutterRecipe),
+    Looming(LoomRecipe),
+}
+
+/// One loom step: a banner and a dye (and the pattern item, which stays) become the banner with one more layer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoomRecipe {
+    pub pattern: String,
+    pub color: String,
+    #[serde(default)]
+    pub pattern_item: Option<String>,
+    #[serde(default)]
+    pub station: Option<Pos>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StonecutterRecipe {
+    pub id: String,
+    pub input: String,
+    #[serde(default)]
+    pub station: Option<Pos>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -808,7 +857,7 @@ impl Reason {
         match self {
             Reason::NoPath => Line::new("status.foundry_settlements.no_path", "No Path"),
             Reason::NoTool(t) => Line::new("status.foundry_settlements.no_tool", "No Tool (%s)").with(short(t)),
-            Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(short(i)),
+            Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(Arg::item(i)),
             Reason::NoStorageSpace => Line::new("status.foundry_settlements.no_storage_space", "No Storage Space"),
             Reason::Protected => Line::new("status.foundry_settlements.protected", "Protected"),
             Reason::Unloaded => Line::new("status.foundry_settlements.site_unloaded", "Site Unloaded"),
@@ -817,8 +866,8 @@ impl Reason {
             Reason::WorkSpotBlocked => Line::new("status.foundry_settlements.work_spot_blocked", "Work spot blocked"),
             Reason::NoBed => Line::new("status.foundry_settlements.no_bed", "No Bed"),
             Reason::NoFood => Line::new("status.foundry_settlements.no_food", "No Food"),
-            Reason::MissingPart(i) => Line::new("status.foundry_settlements.missing_part", "Missing part: %s").with(short(i)),
-            Reason::PartRotten(i) => Line::new("status.foundry_settlements.part_rotten", "Part rotten: %s").with(short(i)),
+            Reason::MissingPart(i) => Line::new("status.foundry_settlements.missing_part", "Missing part: %s").with(Arg::item(i)),
+            Reason::PartRotten(i) => Line::new("status.foundry_settlements.part_rotten", "Part rotten: %s").with(Arg::item(i)),
             Reason::NeedsTwoGuards => Line::new("status.foundry_settlements.needs_two_guards", "Needs 2 guards"),
             Reason::GuardsNoWeapons => Line::new("status.foundry_settlements.guards_no_weapons", "Guards have no weapons"),
             Reason::NoPathToHive => Line::new("status.foundry_settlements.no_path_to_hive", "No path to the hive"),
@@ -991,6 +1040,12 @@ pub trait World {
     fn is_colony_storage(&self, _pos: Pos) -> bool { false }
     fn storage_members(&self, pos: Pos) -> Vec<Pos> { vec![pos] }
     fn container(&self, p: Pos) -> Option<Counts>;
+    /// The stacks without component changes; a world without item components has only those.
+    fn plain_container(&self, p: Pos) -> Option<Counts> { self.container(p) }
+    /// A furnace-type container's input, fuel and output slots read apart; `None` where the world cannot.
+    fn furnace_slots(&self, _p: Pos) -> Option<furnace_orders::FurnaceSlots> {
+        None
+    }
     /// The stacks in the container at `p` that carry a quality other than Normal, as
     /// `(item, Quality::index, count)` (the ledger's `Lot::q`); empty where the world has none.
     fn container_quality(&self, _p: Pos) -> Vec<(String, u8, u32)> {
@@ -998,11 +1053,14 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 { self.cargo(c).get(item).copied().unwrap_or(0) }
     fn has_material_sculpture(&self, _c: ColonistId, _item: &str, _material_id: &str) -> bool { false }
     fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
     fn put_overflow(&mut self, _c: ColonistId, _to: Pos, _index: usize, _identity: &[u8]) -> Result<u32, Reason> { Err(Reason::NoStorageSpace) }
     /// Moves up to `n` of `item` from the container into the colonist's cargo; the count moved.
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
+    /// `take`, but only stacks without component changes.
+    fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.take(c, from, face, item, n) }
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// Places one `item` from cargo at `pos` by a click, as a player would (support, reach, protection,
@@ -1181,6 +1239,50 @@ pub trait World {
         let _ = (c, from, velocity, arrow, weapon, wear);
         Err(Reason::Refused("shooting unsupported".into()))
     }
+    /// Where the colonist looks (degrees, Minecraft yaw); `None` where unknown.
+    fn facing_yaw(&self, c: ColonistId) -> Option<f32> {
+        let _ = c;
+        None
+    }
+    /// How the colonist moves right now (#529 crits); `None` where unknown.
+    fn motion(&self, c: ColonistId) -> Option<Motion> {
+        let _ = c;
+        None
+    }
+    /// The colonist hops (its own jump path); whether it was asked to.
+    fn hop(&mut self, c: ColonistId) -> bool {
+        let _ = c;
+        false
+    }
+    /// The colonist raises the shield in its offhand; whether it is up.
+    fn raise_shield(&mut self, c: ColonistId) -> bool {
+        let _ = c;
+        false
+    }
+    /// Lowers the raised shield; whether the game did.
+    fn lower_shield(&mut self, c: ColonistId) -> bool {
+        let _ = c;
+        false
+    }
+    /// Wears the offhand item by `amount` as the game wears it; whether it broke.
+    fn wear_offhand(&mut self, c: ColonistId, amount: i32) -> Result<bool, Reason> {
+        let _ = (c, amount);
+        Err(Reason::Refused("equipment unsupported".into()))
+    }
+    /// Whether the crossbow in the colonist's hand holds a charged projectile.
+    fn crossbow_loaded(&self, c: ColonistId) -> bool { let _ = c; false }
+    /// The Quick Charge level of the crossbow in the colonist's hand.
+    fn crossbow_quick_charge(&self, c: ColonistId) -> u32 { let _ = c; 0 }
+    /// Takes one arrow from the colonist and loads it into the crossbow in hand.
+    fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
+        let _ = c;
+        Err(Reason::Refused("crossbow loading unsupported".into()))
+    }
+    /// Fires the loaded crossbow in hand from `from` along `velocity`, as a player's use would.
+    fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
+        let _ = (c, from, velocity, weapon, wear);
+        Err(Reason::Refused("crossbow shooting unsupported".into()))
+    }
     /// The colonist hits the creature with what it holds; whether the hit landed.
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
         let _ = (c, target);
@@ -1196,11 +1298,28 @@ pub trait World {
         Err(Reason::Refused("interactions unsupported".into()))
     }
 
+    /// Uses a bone meal of its own on the block at `pos`; cargo is not touched and nothing is left over.
+    fn apply_bone_meal(&mut self, _c: ColonistId, _pos: Pos) -> Result<(), Reason> {
+        Err(Reason::Refused("fertilising unsupported".into()))
+    }
+
+    /// Whether this grown animal is off its breeding cooldown and not already in love.
+    fn ready_to_breed(&self, _handle: u64) -> bool {
+        false
+    }
+
+    /// Bats (uuid, position) on the claim's loaded chunks.
+    fn bats_in_claim(&self, _claim: &claims::Claim) -> Vec<(u128, Vec3)> {
+        Vec::new()
+    }
+
     /// Items lying within `radius` blocks of `around`.
     fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
         let _ = (around, radius);
         Vec::new()
     }
+    /// Whether a lying item may be taken by a colonist (old enough, no pickup delay, no target or owner).
+    fn ground_pickable(&self, _handle: u64) -> bool { true }
     /// Picks up a lying item into cargo (the colonist must be beside it); how many it took.
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         let _ = (c, handle);
@@ -1785,6 +1904,11 @@ pub trait World {
         0
     }
     /// Whether the item is in the item tag `tag`.
+    /// None for an unknown banner pattern; Some(None) when it needs no pattern item, else the item it needs.
+    fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
+        let _ = pattern;
+        None
+    }
     fn registered_melee_rank(&self, _item: &str) -> Option<u32> {
         None
     }

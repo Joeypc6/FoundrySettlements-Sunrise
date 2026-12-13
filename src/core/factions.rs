@@ -1,4 +1,4 @@
-//! The nine world factions (FACTIONS-EVO 3; B-2): each colony's goodwill with them, status, drift and
+//! The eleven world factions (FACTIONS-EVO 3; B-2): each colony's goodwill with them, status, drift and
 //! the goodwill rows. Who they are (names, leaders, beliefs, relations) is `diplomacy.rs`.
 //!
 //! Rules follow the colony-sim wiki "Factions" page (colony-sim wiki "Factions"). Time is
@@ -49,6 +49,9 @@ pub const ARREST_CAP: f32 = -76.0;
 pub const KILL_LEADER: f32 = -25.0;
 pub const EXECUTE_PRISONER: f32 = -20.0;
 pub const LOOT_CHEST: f32 = -5.0;
+/// MOBS 11.1: killing a piglin, and a piglin brute.
+pub const KILL_PIGLIN: f32 = -5.0;
+pub const KILL_BRUTE: f32 = -10.0;
 /// After [`ARREST_CAP`], on destroying a faction's colony.
 pub const COLONY_DESTROYED: f32 = -25.0;
 /// What a faction's enemies think of the destruction of one of its camps, or one of its colonies.
@@ -63,7 +66,7 @@ pub const RECENT: usize = 8;
 pub const GIFT_SILVER_LOW: f32 = 40.0;
 pub const GIFT_SILVER_HIGH: f32 = 160.0;
 
-/// The nine factions of a world; the discriminant is the saved faction id (0-3 are B-2's four).
+/// The factions of a world; the discriminant is the saved faction id (0-3 are B-2's four), so only append.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FactionKind {
     CivilSettlement,
@@ -75,6 +78,8 @@ pub enum FactionKind {
     Barbarians,
     DesertRaiders,
     Norsemen,
+    Piglins,
+    Illagers,
 }
 
 /// The broad type of a faction.
@@ -98,7 +103,7 @@ impl FactionType {
 }
 
 impl FactionKind {
-    pub const ALL: [FactionKind; 9] = [
+    pub const ALL: [FactionKind; 11] = [
         FactionKind::CivilSettlement,
         FactionKind::CivilGuild,
         FactionKind::RoughUnion,
@@ -108,6 +113,8 @@ impl FactionKind {
         FactionKind::Barbarians,
         FactionKind::DesertRaiders,
         FactionKind::Norsemen,
+        FactionKind::Piglins,
+        FactionKind::Illagers,
     ];
 
     pub fn slot(self) -> u8 {
@@ -129,6 +136,8 @@ impl FactionKind {
             FactionKind::Barbarians => "barbarians",
             FactionKind::DesertRaiders => "desert_raiders",
             FactionKind::Norsemen => "norsemen",
+            FactionKind::Piglins => "piglins",
+            FactionKind::Illagers => "illagers",
         }
     }
 
@@ -143,15 +152,17 @@ impl FactionKind {
             FactionKind::Barbarians => line!("faction.foundry_settlements.kind_barbarians", "Barbarians"),
             FactionKind::DesertRaiders => line!("faction.foundry_settlements.kind_desert_raiders", "Desert raiders"),
             FactionKind::Norsemen => line!("faction.foundry_settlements.kind_norsemen", "Norsemen"),
+            FactionKind::Piglins => line!("faction.foundry_settlements.kind_piglins", "Piglins"),
+            FactionKind::Illagers => line!("faction.foundry_settlements.kind_illagers", "Illagers"),
         }
     }
 
     pub fn faction_type(self) -> FactionType {
         match self {
             FactionKind::CivilSettlement | FactionKind::CivilGuild => FactionType::Settlers,
-            FactionKind::RoughUnion => FactionType::Outlanders,
+            FactionKind::RoughUnion | FactionKind::Piglins => FactionType::Outlanders,
             FactionKind::GentleTribe | FactionKind::FierceTribe => FactionType::Tribal,
-            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen => FactionType::Enemy,
+            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Illagers => FactionType::Enemy,
         }
     }
 
@@ -167,6 +178,8 @@ impl FactionKind {
             FactionKind::Barbarians => line!("faction.foundry_settlements.leader_chieftain", "Chieftain"),
             FactionKind::DesertRaiders => line!("faction.foundry_settlements.leader_pharaoh", "Pharaoh"),
             FactionKind::Norsemen => line!("faction.foundry_settlements.leader_jarl", "Jarl"),
+            FactionKind::Piglins => line!("faction.foundry_settlements.leader_piglin_chief", "Chief"),
+            FactionKind::Illagers => line!("faction.foundry_settlements.leader_arch_illager", "Arch-illager"),
         }
     }
 
@@ -182,6 +195,8 @@ impl FactionKind {
             FactionKind::Barbarians => "red",
             FactionKind::DesertRaiders => "yellow",
             FactionKind::Norsemen => "light_gray",
+            FactionKind::Piglins => "orange",
+            FactionKind::Illagers => "gray",
         }
     }
 
@@ -197,6 +212,8 @@ impl FactionKind {
             FactionKind::Barbarians => "minecraft:red_banner",
             FactionKind::DesertRaiders => "minecraft:yellow_banner",
             FactionKind::Norsemen => "minecraft:light_gray_banner",
+            FactionKind::Piglins => "minecraft:orange_banner",
+            FactionKind::Illagers => "minecraft:gray_banner",
         }
     }
 
@@ -208,7 +225,22 @@ impl FactionKind {
             FactionKind::RoughUnion | FactionKind::Barbarians => Some("barbarians"),
             FactionKind::DesertRaiders => Some("egyptians"),
             FactionKind::Norsemen => Some("norsemen"),
-            FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::GentleTribe => None,
+            // MOBS G5 adds the Illager raid culture; Piglins never raid.
+            FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::GentleTribe | FactionKind::Piglins | FactionKind::Illagers => None,
+        }
+    }
+
+    /// MOBS 11.0: whether overworld sites are generated, founded or resettled for it.
+    pub fn settles_overworld(self) -> bool {
+        !matches!(self, FactionKind::Piglins | FactionKind::Illagers)
+    }
+
+    /// MOBS 11.0: the item its trade is priced in; `None` when it never trades.
+    pub fn currency(self) -> Option<&'static str> {
+        match self {
+            FactionKind::Piglins => Some("minecraft:gold_ingot"),
+            FactionKind::Illagers => None,
+            _ => Some("minecraft:emerald"),
         }
     }
 
@@ -225,16 +257,17 @@ impl FactionKind {
         match self {
             FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::GentleTribe => 0.0,
             FactionKind::RoughUnion | FactionKind::FierceTribe => -85.0,
-            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen => -100.0,
+            FactionKind::Piglins => -20.0,
+            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Illagers => -100.0,
         }
     }
 
     /// The natural goodwill range (min, max).
     pub fn natural(self) -> (f32, f32) {
         match self {
-            FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::GentleTribe => (-50.0, 50.0),
+            FactionKind::CivilSettlement | FactionKind::CivilGuild | FactionKind::GentleTribe | FactionKind::Piglins => (-50.0, 50.0),
             FactionKind::RoughUnion | FactionKind::FierceTribe => (-100.0, -80.0),
-            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen => (-100.0, -100.0),
+            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Illagers => (-100.0, -100.0),
         }
     }
 
@@ -250,7 +283,7 @@ impl FactionKind {
             FactionKind::CivilGuild => &[Kind::Bulk, Kind::Exotic],
             FactionKind::GentleTribe => &[Kind::Bulk],
             FactionKind::RoughUnion | FactionKind::FierceTribe => &[Kind::Combat],
-            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen => &[],
+            FactionKind::Pirates | FactionKind::Barbarians | FactionKind::DesertRaiders | FactionKind::Norsemen | FactionKind::Piglins | FactionKind::Illagers => &[],
         }
     }
 
@@ -266,6 +299,8 @@ impl FactionKind {
             FactionKind::Barbarians => &BARBARIANS,
             FactionKind::DesertRaiders => &DESERT_RAIDERS,
             FactionKind::Norsemen => &NORSEMEN,
+            FactionKind::Piglins => &PIGLINS,
+            FactionKind::Illagers => &ILLAGERS,
         }
     }
 }
@@ -297,6 +332,12 @@ const DESERT_RAIDERS: [&str; 24] = [
 ];
 const NORSEMEN: [&str; 24] = [
     "Ravenfjord", "Wolfskerry Clan", "Ironkeel Brothers", "Frostvik", "Stormhold Jarldom", "Sea Serpent Hird", "Whalebone Clan", "Skaldmark", "Thunderfjord", "Bearsark Company", "Icewake Raiders", "Longfrost Clan", "Runestone Hold", "Drakkar Brotherhood", "Greyseal Vik", "Axewind Clan", "Northwake", "Valkyr Shore", "Hammerfell Hird", "Coldharbour Clan", "Snowtooth Jarldom", "Gullcrag", "Mistfjord", "Oathbound Hird",
+];
+const PIGLINS: [&str; 24] = [
+    "Gilded Bastion", "Gold Tusk Horde", "Crimson Fort", "Ember Snout Clan", "Blackstone Keep", "Magma Gate", "Soulforge Band", "Nether Hoard", "Basalt Ridge Clan", "Warped Ledge Band", "Glowstone Court", "Netherbrick Hall", "Lava Sea Clan", "Hoglin Riders", "Quartz Vein Band", "Debris Diggers", "Smouldering Tusks", "Ashen Hoard", "Gold Hoof Clan", "Fire Pit Band", "Bone Spire Clan", "Brimstone Keep", "Sunken Bastion", "Red Forest Horde",
+];
+const ILLAGERS: [&str; 24] = [
+    "Grey Banner Legion", "Dark Mansion Court", "Ominous Company", "Iron Crossbow Band", "Vindicator Lodge", "Black Tower Cult", "Ravager Riders", "Evoker's Circle", "Shadow Watch", "Cold Ember Legion", "Vex Court", "Silent Banner Band", "Northern Outpost Guild", "Hollow Spire Order", "Broken Totem Cult", "Ashgrey Company", "Night Patrol Legion", "Sharp Axe Brotherhood", "Murk Manor Court", "Twisted Banner Band", "Stone Watch Order", "Dire Lantern Cult", "Wolfsbane Company", "Last Bell Legion",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -382,6 +423,9 @@ pub enum Why {
     Spy,
     /// Random event goodwill shift (#172).
     Event,
+    /// MOBS 11.1: a piglin or brute was killed.
+    KillPiglin,
+    KillBrute,
 }
 
 impl Why {
@@ -399,6 +443,8 @@ impl Why {
             Why::Organs => TAKE_ORGANS,
             Why::Execution => EXECUTE_PRISONER,
             Why::LootChest => LOOT_CHEST,
+            Why::KillPiglin => KILL_PIGLIN,
+            Why::KillBrute => KILL_BRUTE,
             Why::EnemyCampDestroyed => ENEMY_CAMP_DESTROYED,
             Why::EnemyColonyDestroyed => ENEMY_COLONY_DESTROYED,
             Why::Release | Why::Trade | Why::Gift | Why::Damage | Why::Arrest | Why::ColonyDestroyed | Why::Spy | Why::Event => return None,
@@ -432,6 +478,8 @@ impl Why {
             Why::EnemyColonyDestroyed => line!("faction.foundry_settlements.why_enemy_colony", "destroyed an enemy colony"),
             Why::Spy => line!("faction.foundry_settlements.why_spy", "asked for captive intel"),
             Why::Event => line!("faction.foundry_settlements.why_event", "a colony event"),
+            Why::KillPiglin => line!("faction.foundry_settlements.why_kill_piglin", "killed a piglin"),
+            Why::KillBrute => line!("faction.foundry_settlements.why_kill_brute", "killed a piglin brute"),
         }
     }
 }
@@ -521,7 +569,7 @@ impl Faction {
         match why {
             Why::Trade if self.has(Precept::Mercantile) => 1.25,
             Why::Gift if self.has(Precept::Isolationist) => 0.75,
-            Why::Damage | Why::KillVisitor | Why::KillTrader | Why::KillLeader | Why::Execution if loss && self.has(Precept::Proud) => 1.25,
+            Why::Damage | Why::KillVisitor | Why::KillTrader | Why::KillLeader | Why::KillPiglin | Why::KillBrute | Why::Execution if loss && self.has(Precept::Proud) => 1.25,
             Why::Organs if loss && self.has(Precept::BodyPurist) => 2.0,
             _ => 1.0,
         }
@@ -552,7 +600,7 @@ pub struct FactionBook {
 }
 
 impl FactionBook {
-    /// A book of the nine factions as `seed`'s roster names them.
+    /// A book of every faction as `seed`'s roster names them.
     pub fn new(seed: u64) -> FactionBook {
         let mut b = FactionBook::default();
         Roster::new(seed).fill(&mut b, 50);
@@ -694,6 +742,7 @@ impl FactionBook {
     /// A non-hostile faction by a roll; allies count `ally_weight` times.
     pub fn pick_friendly(&self, roll: u64, ally_weight: u64) -> Option<u8> {
         let weight = |f: &Faction| match f.status {
+            _ if f.kind.trader_kinds().is_empty() => 0,
             Status::Hostile => 0,
             Status::Neutral => 1,
             Status::Ally => ally_weight,
@@ -717,8 +766,9 @@ impl FactionBook {
         friendly.or_else(|| self.list.iter().find(sends)).map_or(0, |f| f.id)
     }
 
+    /// The factions that could visit: not hostile and with traders to send.
     pub fn non_hostile(&self) -> usize {
-        self.list.iter().filter(|f| f.status != Status::Hostile).count()
+        self.list.iter().filter(|f| f.status != Status::Hostile && !f.kind.trader_kinds().is_empty()).count()
     }
 
     pub fn hostile_ids(&self) -> Vec<u8> {
@@ -775,3 +825,11 @@ impl FactionBook {
 #[cfg(test)]
 #[path = "tests/faction_tests.rs"]
 mod faction_tests;
+
+impl Faction {
+    /// The `/foundry factions list` row.
+    pub fn list_line(&self) -> crate::core::Line {
+        let goodwill = crate::core::line::signed(&format!("{:.0}", self.goodwill));
+        crate::line!("message.foundry_settlements.faction_row", "%s (%s): goodwill %s, %s", &self.name, self.kind.title(), goodwill, self.status.title())
+    }
+}

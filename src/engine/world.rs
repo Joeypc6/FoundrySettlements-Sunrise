@@ -6,7 +6,7 @@ use super::stack_quality;
 use crate::core::garments::Quality;
 use crate::core::permissions::Action as PermissionAction;
 use crate::core::recreation::Weather;
-use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, Reason, Recipe, Slot, Vec3, World, nutrition};
+use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, LoomRecipe, Reason, Recipe, RecipeExecution, Slot, StonecutterRecipe, Vec3, World, nutrition};
 use mod_api::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -169,8 +169,87 @@ fn table_match_is_valid(host: &dyn Host, recipe: &Recipe, execution: &CraftingRe
         && found.remainders.len() == execution.slots.len()
 }
 
-fn recipe_execution_key(recipe: &Recipe) -> Option<(&str, u32, u32, &[Option<String>])> {
-    recipe.execution.as_ref().map(|execution| (execution.id.as_str(), execution.width, execution.height, execution.slots.as_slice()))
+fn is_stonecutter_block(block: &BlockView) -> bool {
+    block.id().map(crate::core::blueprint::acts_as) == Some("minecraft:stonecutter")
+}
+
+fn stonecutter_recipe_execution(id: &str, input: &str) -> StonecutterRecipe {
+    StonecutterRecipe { id: id.to_owned(), input: input.to_owned(), station: None }
+}
+
+fn stonecutter_input_stack(host: &dyn Host, execution: &StonecutterRecipe) -> Option<ItemStack> {
+    let id = Identifier::parse(&execution.input).ok()?;
+    ItemStack::new(host.item_key(&id)?, 1)
+}
+
+fn stonecutter_layout_is_valid(recipe: &Recipe, execution: &StonecutterRecipe) -> bool {
+    !execution.id.is_empty()
+        && !execution.input.is_empty()
+        && recipe.count > 0
+        && recipe.inputs.len() == 1
+        && recipe.inputs[0].0 == execution.input
+        && recipe.inputs[0].1 == 1
+}
+
+fn find_stonecutter_recipe<'a>(recipes: &'a [mod_api::Recipe], execution: &StonecutterRecipe) -> Option<(&'a Ingredient, &'a ItemStack)> {
+    recipes.iter().find_map(|recipe| {
+        if recipe.id != execution.id {
+            return None;
+        }
+        match &recipe.rule {
+            Some(RecipeRule::Stonecutting { input, result }) => Some((input, result)),
+            _ => None,
+        }
+    })
+}
+
+fn stonecutter_match_is_valid(host: &dyn Host, recipe: &Recipe, execution: &StonecutterRecipe, result: &ItemStack, found: &RecipeMatch) -> bool {
+    let Ok(expected_id) = Identifier::parse(&execution.id) else {
+        return false;
+    };
+    let exact_match_ok = found.recipe != expected_id
+        || (found.output.item().id(host) == Some(recipe.output.as_str()) && found.output.count() == recipe.count);
+    stonecutter_layout_is_valid(recipe, execution)
+        && result.item().id(host) == Some(recipe.output.as_str())
+        && result.count() == recipe.count
+        && found.remainders.len() == 1
+        && exact_match_ok
+}
+
+fn apply_stonecutter_outputs(
+    host: &dyn Host,
+    staged: &mut Cargo,
+    recipe: &Recipe,
+    execution: &StonecutterRecipe,
+    result: &ItemStack,
+    found: RecipeMatch,
+) -> Result<(), Reason> {
+    if !stonecutter_match_is_valid(host, recipe, execution, result, &found) {
+        return Err(Reason::Refused("stonecutting recipe changed".into()));
+    }
+    let expected_id = Identifier::parse(&execution.id).map_err(|_| Reason::Refused("invalid recipe id".into()))?;
+    let output = if found.recipe == expected_id { found.output } else { result.clone() };
+    for stack in std::iter::once(output).chain(found.remainders.into_iter().flatten()) {
+        if staged.inv_add(host, &stack) != stack.count() {
+            return Err(Reason::NoStorageSpace);
+        }
+    }
+    Ok(())
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum RecipeExecutionKey<'a> {
+    Crafting(&'a str, u32, u32, &'a [Option<String>]),
+    Stonecutting(&'a str, &'a str, Option<Pos>),
+    Looming(&'a str, &'a str, Option<Pos>),
+}
+
+fn recipe_execution_key(recipe: &Recipe) -> Option<RecipeExecutionKey<'_>> {
+    recipe.execution.as_ref().map(|execution| match execution {
+        RecipeExecution::Crafting(c) => RecipeExecutionKey::Crafting(c.id.as_str(), c.width, c.height, c.slots.as_slice()),
+        RecipeExecution::Stonecutting(s) => RecipeExecutionKey::Stonecutting(s.id.as_str(), s.input.as_str(), s.station),
+        RecipeExecution::Looming(l) => RecipeExecutionKey::Looming(l.pattern.as_str(), l.color.as_str(), l.station),
+    })
 }
 
 enum EquipmentChoice<'a> {
@@ -289,7 +368,7 @@ mod replacement_tests {
             inputs: vec![("minecraft:stick".into(), 1), ("minecraft:stone".into(), 1)],
             output: "minecraft:diamond".into(),
             count: 2,
-            execution: Some(execution.clone()),
+            execution: Some(RecipeExecution::Crafting(execution.clone())),
         };
         let found = RecipeMatch::new(
             Identifier::parse("test:bucket_recipe").unwrap(),
@@ -316,6 +395,55 @@ mod replacement_tests {
         let mut wrong_layout = execution;
         wrong_layout.slots.pop();
         assert!(!table_layout_is_valid(&recipe, &wrong_layout));
+    }
+
+    #[test]
+    fn stonecutter_transaction_preserves_metadata_remainders_and_rolls_back() {
+        let mut host = FakeHost::new();
+        let input_id = Identifier::parse("minecraft:stone").unwrap();
+        let output_id = Identifier::parse("minecraft:stone_bricks").unwrap();
+        let remainder_id = Identifier::parse("minecraft:bucket").unwrap();
+        host.registries.resolve_items(vec![input_id.clone(), output_id.clone(), remainder_id.clone()]).unwrap();
+        assert!(is_stonecutter_block(&BlockView::Block { id: "minecraft:stonecutter".into(), mature: false }));
+        assert!(!is_stonecutter_block(&BlockView::Block { id: "minecraft:crafting_table".into(), mature: false }));
+        assert!(!is_stonecutter_block(&BlockView::Air));
+
+        let execution = StonecutterRecipe { id: "test:stone_bricks".into(), input: "minecraft:stone".into(), station: Some([4, 64, 4]) };
+        let recipe = Recipe {
+            inputs: vec![("minecraft:stone".into(), 1)],
+            output: "minecraft:stone_bricks".into(),
+            count: 2,
+            execution: Some(RecipeExecution::Stonecutting(execution.clone())),
+        };
+        let named_output = ItemResource::of(&ItemStack::of(host.item_key(&output_id).unwrap()))
+            .with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("cut".into()))
+            .unwrap()
+            .to_stack(2)
+            .unwrap();
+        let remainder = ItemStack::of(host.item_key(&remainder_id).unwrap());
+        let other_match = RecipeMatch::new(
+            Identifier::parse("test:other_stone_recipe").unwrap(),
+            ItemStack::of(host.item_key(&input_id).unwrap()),
+            vec![Some(remainder.clone())],
+            0.0,
+            0,
+        );
+        assert!(stonecutter_match_is_valid(&host, &recipe, &execution, &named_output, &other_match));
+
+        let mut cargo = Cargo { stacks: vec![ItemStack::of(host.item_key(&input_id).unwrap())], ..Default::default() };
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        let _taken = staged.take_one(&host, "minecraft:stone").unwrap();
+        apply_stonecutter_outputs(&host, &mut staged, &recipe, &execution, &named_output, other_match.clone()).unwrap();
+        cargo.stacks = staged.stacks;
+        assert_eq!(cargo.inv_count(&ItemResource::of(&named_output)), 2);
+        assert_eq!(cargo.inv_count(&ItemResource::of(&remainder)), 1);
+
+        let mut full = Cargo { stacks: vec![ItemStack::of(host.item_key(&input_id).unwrap()); 27], ..Default::default() };
+        let mut staged_full = Cargo { stacks: full.stacks.clone(), ..Default::default() };
+        let _taken = staged_full.take_one(&host, "minecraft:stone").unwrap();
+        let err = apply_stonecutter_outputs(&host, &mut staged_full, &recipe, &execution, &named_output, other_match);
+        assert!(matches!(err, Err(Reason::NoStorageSpace)));
+        assert_eq!(full.stacks.len(), 27, "original cargo stays untouched on rollback");
     }
 
     #[test]
@@ -705,7 +833,12 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         if let Some(k) = self.cargo_mut(c) {
             k.last_swing = now;
         }
+        let motion = self.motion(c);
+        let health_before = self.creature_health(e);
         let result = self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false);
+        if let (Some(m), Some(before)) = (motion, health_before) {
+            self.crit_bonus(c, e, before, m);
+        }
         let returned = super::weapon_stats::returned_melee_stack(stack, result.as_ref().map(|r| r.held.clone()).map_err(|_| ()));
         if let Some(returned) = returned {
             let empty = {
@@ -721,13 +854,35 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         result.map(|r| r.outcome == ActionOutcome::Consumed)
     }
 
+    fn creature_health(&self, e: EntityRef) -> Option<f32> {
+        let host = self.host.borrow();
+        host.living(e)?.health(&**host)
+    }
+
+    /// #529: the vanilla 1.5x for a strike made while truly falling, done here because the scoped fake attack carries no motion.
+    fn crit_bonus(&mut self, c: ColonistId, target: EntityRef, before: f32, motion: crate::core::Motion) {
+        let Some(after) = self.creature_health(target) else { return };
+        let extra = crate::core::shield::crit_bonus(before - after, motion.fall_distance, motion.on_ground, motion.climbing, motion.in_water);
+        if extra <= 0.0 || after <= 0.0 {
+            return;
+        }
+        let Some(a) = self.entities.get(&c).copied() else { return };
+        let host = &mut **self.host.get_mut();
+        let Some(living) = host.living(target) else { return };
+        if after > extra {
+            living.set_health(host, after - extra);
+        } else {
+            let _ = target.hurt(host, "minecraft:mob_attack", 1000.0, Some(a), Some(a));
+        }
+    }
+
     fn cargo_mut(&mut self, c: ColonistId) -> Option<&mut Cargo> {
         let uuid = *self.uuids.get(&c)?;
         Some(self.cargo.entry(uuid).or_default())
     }
 
     /// Sets the main hand and remembers it (see [`Cargo::hand`]).
-    fn set_hand(&mut self, c: ColonistId, living: LivingRef, stack: Option<ItemStack>) -> bool {
+    pub(super) fn set_hand(&mut self, c: ColonistId, living: LivingRef, stack: Option<ItemStack>) -> bool {
         let host = &mut **self.host.get_mut();
         let ok = matches!(living.set_equipment(host, EquipmentSlot::MainHand, stack.clone()), Ok(true));
         if ok {
@@ -790,11 +945,12 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     fn act_facing(&mut self, c: ColonistId, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>) -> Result<ScopedActionResult, Reason> {
         let eye = self.eye(c).ok_or(Reason::Unloaded)?;
         let acting = self.uuids.get(&c).copied();
-        super::with_acting_colonist(acting, || self.act_from(eye, action, stack, point, sneak, facing))
+        super::with_acting_colonist(acting, || self.act_from(eye, action, stack, point, sneak, facing, true))
     }
 
-    /// [`Self::act_facing`] with the eyes at `eye`.
-    fn act_from(&mut self, eye: Vec3, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>) -> Result<ScopedActionResult, Reason> {
+    /// [`Self::act_facing`] with the eyes at `eye`; `log_refusal` is off for a caller that logs refusals itself.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn act_from(&mut self, eye: Vec3, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>, log_refusal: bool) -> Result<ScopedActionResult, Reason> {
         let hands = self.hands.ok_or(Reason::Refused("no crew hands".into()))?;
         let (dx, dy, dz) = (point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
         let yaw = facing.unwrap_or_else(|| (-dx).atan2(dz).to_degrees() as f32);
@@ -804,7 +960,9 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         setup.full_attack_charge = matches!(action, PlayerAction::Attack { .. });
         let host = &mut **self.host.get_mut();
         hands.perform_action_scoped(host, action, setup).map_err(|e| {
-            log::warn!("foundry: crew action refused: {e:?}");
+            if log_refusal {
+                log::warn!("foundry: crew action refused: {e:?}");
+            }
             e
         }).map_err(|e| match e {
             ActionRefused::OutOfReach => Reason::NoPath,
@@ -813,7 +971,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         })
     }
 
-    fn living(&self, c: ColonistId) -> Option<LivingRef> {
+    pub(super) fn living(&self, c: ColonistId) -> Option<LivingRef> {
         let e = *self.entities.get(&c)?;
         self.host.borrow().living(e)
     }
@@ -955,7 +1113,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         carried.or_else(|| living?.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().filter(|s| is(s)))
     }
 
-    fn retain_output(&mut self, c: ColonistId, stack: ItemStack, drop_at_colonist: bool) -> Result<(), Reason> {
+    pub(super) fn retain_output(&mut self, c: ColonistId, stack: ItemStack, drop_at_colonist: bool) -> Result<(), Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let pos = drop_at_colonist.then(|| self.colonist_pos(c)).flatten();
         let level = self.level;
@@ -973,7 +1131,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     }
 
     /// Puts a used tool back where it came from (a broken one is gone).
-    fn return_tool(&mut self, c: ColonistId, tool: Option<ItemStack>, to_hand: bool) {
+    pub(super) fn return_tool(&mut self, c: ColonistId, tool: Option<ItemStack>, to_hand: bool) {
         let id = tool.as_ref().and_then(|t| t.item().id(&**self.host.borrow()).map(str::to_owned));
         super::state::trace(format!("t={} c{} return_tool {id:?} to_hand={to_hand}", self.time, c.0));
         let Some(tool) = tool.filter(|t| t.count() > 0) else { return };
@@ -1042,6 +1200,55 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
                 return Err(Reason::NoStorageSpace);
             }
         }
+        cargo.stacks = staged.stacks;
+        Ok(())
+    }
+
+    fn craft_loom_recipe(&mut self, c: ColonistId, recipe: &Recipe, execution: &LoomRecipe) -> Result<(), Reason> {
+        let station = execution.station.ok_or_else(|| Reason::Refused("missing loom station".into()))?;
+        if self.block(station).id().map(crate::core::blueprint::acts_as) != Some("minecraft:loom") {
+            return Err(Reason::Refused("loom station missing".into()));
+        }
+        let point = [station[0] as f64 + 0.5, station[1] as f64 + 0.5, station[2] as f64 + 0.5];
+        block_work_preflight(self.eye(c), point, true)?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        let banner = recipe.inputs.first().map(|(item, _)| item.as_str()).filter(|item| *item == recipe.output).ok_or_else(|| Reason::Refused("invalid loom recipe".into()))?;
+        super::loom::apply(host, &mut staged, banner, &execution.pattern, &execution.color, execution.pattern_item.as_deref())?;
+        cargo.stacks = staged.stacks;
+        Ok(())
+    }
+
+    fn craft_stonecutter_recipe(&mut self, c: ColonistId, recipe: &Recipe, execution: &StonecutterRecipe) -> Result<(), Reason> {
+        let station = execution.station.ok_or_else(|| Reason::Refused("missing stonecutter station".into()))?;
+        if !is_stonecutter_block(&self.block(station)) {
+            return Err(Reason::Refused("stonecutter station missing".into()));
+        }
+        let point = [station[0] as f64 + 0.5, station[1] as f64 + 0.5, station[2] as f64 + 0.5];
+        block_work_preflight(self.eye(c), point, true)?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        let stonecutting = Identifier::parse("minecraft:stonecutting").expect("valid recipe type");
+        if !stonecutter_layout_is_valid(recipe, execution) {
+            return Err(Reason::Refused("invalid stonecutting recipe layout".into()));
+        }
+        let taken = staged.take_one(host, &execution.input).ok_or_else(|| Reason::WaitingFor(execution.input.clone()))?;
+        let recipes = host.recipes_of_type("minecraft:stonecutting");
+        let (ingredient, result) = find_stonecutter_recipe(&recipes, execution)
+            .ok_or_else(|| Reason::Refused("stonecutting recipe no longer exists".into()))?;
+        if !ingredient.test(host, &taken) {
+            return Err(Reason::Refused("stonecutting input no longer matches".into()));
+        }
+        let found = self.level.recipe_for(host, &stonecutting, &RecipeInput::Single(taken))
+            .map_err(|_| Reason::Refused("stonecutting recipe lookup failed".into()))?
+            .ok_or_else(|| Reason::Refused("stonecutting recipe no longer matches".into()))?;
+        apply_stonecutter_outputs(host, &mut staged, recipe, execution, result, found)?;
         cargo.stacks = staged.stacks;
         Ok(())
     }
@@ -1126,6 +1333,66 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl SunriseWorld<'_, '_> {
+    fn contents(&self, p: Pos, plain: bool) -> Option<Counts> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let cap = self.level.capability(host, &ITEMS, p, None)?;
+        let mut counts = Counts::new();
+        for i in 0..cap.size(host) {
+            let n = cap.amount(host, i);
+            if n == 0 {
+                continue;
+            }
+            if let Some(res) = cap.resource(host, i) {
+                if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) {
+                    continue;
+                }
+                if let Some(id) = super::state::logical_item_id(host, &res) {
+                    learn_armour(host, &id, &res);
+                    *counts.entry(id).or_default() += n;
+                }
+            }
+        }
+        Some(counts)
+    }
+
+    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool) -> Result<u32, Reason> {
+        let level = self.level;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let mut moved = 0;
+        {
+            let host = &mut **self.host.get_mut();
+            let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
+            let mut left = n;
+            // Clean pieces first, tainted armour only when no other is left.
+            let size = cap.size(host);
+            for (tainted, i) in [false, true].into_iter().flat_map(|t| (0..size).map(move |i| (t, i))) {
+                if left == 0 {
+                    break;
+                }
+                let Some(res) = cap.resource(host, i) else { continue };
+                if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) { continue; }
+                if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
+                    continue;
+                }
+                let want = left.min(cargo.inv_free(&*host, &res));
+                if want == 0 { continue; }
+                let taken = host.transaction(|h, tx| {
+                    let got = cap.extract_at(h, tx, i, &res, want).map_err(|_| ())?;
+                    if got == 0 { return Ok(None); }
+                    res.to_stack(got).map(Some).ok_or(())
+                });
+                if let Ok(Some(stack)) = taken {
+                    let got = cargo.inv_add(&*host, &stack);
+                    moved += got;
+                    left -= got;
+                }
+            }
+        }
+        Ok(moved)
+    }
+
     /// The whole shot; only valid outside any host transaction.
     pub(super) fn fire(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         let mut damage_nbt = Compound::new();
@@ -1578,23 +1845,32 @@ impl World for SunriseWorld<'_, '_> {
         members
     }
     fn container(&self, p: Pos) -> Option<Counts> {
+        self.contents(p, false)
+    }
+
+    fn plain_container(&self, p: Pos) -> Option<Counts> {
+        self.contents(p, true)
+    }
+
+    fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 {
+        let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return 0 };
+        let host = self.host.borrow();
+        cargo.stacks.iter().filter(|s| super::loom::is_plain(s) && super::state::logical_item_id(&**host, &ItemResource::of(s)).as_deref() == Some(item)).map(|s| s.count()).sum()
+    }
+
+    fn furnace_slots(&self, p: Pos) -> Option<crate::core::furnace_orders::FurnaceSlots> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
-        let mut counts = Counts::new();
-        for i in 0..cap.size(host) {
-            let n = cap.amount(host, i);
-            if n == 0 {
-                continue;
-            }
-            if let Some(res) = cap.resource(host, i) {
-                if let Some(id) = super::state::logical_item_id(host, &res) {
-                    learn_armour(host, &id, &res);
-                    *counts.entry(id).or_default() += n;
-                }
-            }
+        if cap.size(host) != 3 {
+            return None;
         }
-        Some(counts)
+        let mut read = |i: usize| -> Option<(String, u32)> {
+            let n = cap.amount(host, i);
+            let res = (n > 0).then(|| cap.resource(host, i)).flatten()?;
+            Some((super::state::logical_item_id(host, &res)?, n))
+        };
+        Some(crate::core::furnace_orders::FurnaceSlots { input: read(0), fuel: read(1), output: read(2) })
     }
 
     fn cargo(&self, c: ColonistId) -> Counts {
@@ -1637,39 +1913,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        let level = self.level;
-        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let cargo = self.cargo.entry(uuid).or_default();
-        let mut moved = 0;
-        {
-            let host = &mut **self.host.get_mut();
-            let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
-            let mut left = n;
-            // Clean pieces first, tainted armour only when no other is left.
-            let size = cap.size(host);
-            for (tainted, i) in [false, true].into_iter().flat_map(|t| (0..size).map(move |i| (t, i))) {
-                if left == 0 {
-                    break;
-                }
-                let Some(res) = cap.resource(host, i) else { continue };
-                if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
-                    continue;
-                }
-                let want = left.min(cargo.inv_free(&*host, &res));
-                if want == 0 { continue; }
-                let taken = host.transaction(|h, tx| {
-                    let got = cap.extract_at(h, tx, i, &res, want).map_err(|_| ())?;
-                    if got == 0 { return Ok(None); }
-                    res.to_stack(got).map(Some).ok_or(())
-                });
-                if let Ok(Some(stack)) = taken {
-                    let got = cargo.inv_add(&*host, &stack);
-                    moved += got;
-                    left -= got;
-                }
-            }
-        }
-        Ok(moved)
+        self.take_matching(c, from, face, item, n, false)
+    }
+
+    fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.take_matching(c, from, face, item, n, true)
     }
 
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
@@ -1773,7 +2021,7 @@ impl World for SunriseWorld<'_, '_> {
         if !super::townhall::crew_may_edit(pos, PermissionAction::PlaceBlocks) { return Err(Reason::Protected); }
         let hands = self.hands.ok_or_else(|| Reason::Refused("no crew hands".into()))?;
         let level = self.level;
-        if matches!(exact_probe_with_hands(&mut **self.host.get_mut(), hands, pos), Err(Reason::Protected)) {
+        if matches!(exact_probe_with_hands(&mut **self.host.get_mut(), hands, pos, log::Level::Warn), Err(Reason::Protected)) {
             return Err(Reason::Protected);
         }
         let state = exact_build_state(&mut **self.host.get_mut(), level, pos, block, yaw, props)
@@ -1817,7 +2065,7 @@ impl World for SunriseWorld<'_, '_> {
         }
         let hands = self.hands.ok_or_else(|| Reason::Refused("no crew hands".into()))?;
         let level = self.level;
-        exact_probe_with_hands(&mut **self.host.get_mut(), hands, pos)?;
+        exact_probe_with_hands(&mut **self.host.get_mut(), hands, pos, log::Level::Warn)?;
         let state = exact_build_state(&mut **self.host.get_mut(), level, pos, item, yaw, props)
             .ok_or_else(|| Reason::Refused("unknown block".into()))?;
         let stack = {
@@ -1912,7 +2160,7 @@ impl World for SunriseWorld<'_, '_> {
             }
             None => (None, false),
         };
-        let broke = super::townhall::with_crew_edit(|| self.act_from(eye, PlayerAction::BreakBlock { pos }, stack.clone(), point, false, None));
+        let broke = super::townhall::with_crew_edit(|| self.act_from(eye, PlayerAction::BreakBlock { pos }, stack.clone(), point, false, None, true));
         let r = match broke {
             Ok(r) => r,
             Err(e) => {
@@ -2096,7 +2344,7 @@ impl World for SunriseWorld<'_, '_> {
         let drop = seen.1 - now_hp;
         *seen = (self.time, now_hp);
         if drop > 0.01 {
-            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None }]
+            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, from: None }]
         } else {
             Vec::new()
         }
@@ -2429,7 +2677,8 @@ impl World for SunriseWorld<'_, '_> {
             let handle = creature_handle(uuid);
             known.insert(handle, uuid);
             let crate::core::animals::Flags { tamed, downed, corpse, baby, owner, calm, mad, loot, .. } = flags;
-            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile && !baby, woolly, tamed, downed, corpse, baby, owner, calm, mad, carrying_loot: loot });
+            let prey = crate::core::mobs::piglins::is_piglin(&kind).then(|| super::mobs::piglins::prey_of(host, e)).flatten();
+            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile && !baby, woolly, tamed, downed, corpse, baby, owner, calm, mad, carrying_loot: loot, prey });
         }
         out
     }
@@ -2445,6 +2694,24 @@ impl World for SunriseWorld<'_, '_> {
             known.insert(handle, patient.uuid);
             Creature { handle, kind: "minecraft:zombie_villager".into(), pos: patient.pos, downed: true, ..Default::default() }
         }).collect()
+    }
+
+    fn apply_bone_meal(&mut self, c: ColonistId, pos: Pos) -> Result<(), Reason> {
+        let stack = self.stack_of("minecraft:bone_meal", 1).ok_or_else(|| Reason::Refused("unknown item".into()))?;
+        let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
+        let hit = BlockHit::new(point, [0, 1, 0], false);
+        let result = self.act(c, PlayerAction::UseOn { hand: Hand::Main, pos, hit }, Some(stack), point, false)?;
+        if result.outcome == ActionOutcome::Consumed { Ok(()) } else { Err(Reason::Refused(format!("{:?}", result.outcome))) }
+    }
+
+    fn ready_to_breed(&self, handle: u64) -> bool {
+        let Some(entity) = self.creature(handle) else { return false };
+        let Some(nbt) = entity.nbt(&mut **self.host.borrow_mut()) else { return false };
+        ["Age", "InLove"].iter().all(|key| matches!(nbt.get(&JavaString::from(*key)), None | Some(Tag::Int(0))))
+    }
+
+    fn bats_in_claim(&self, claim: &crate::core::claims::Claim) -> Vec<(u128, Vec3)> {
+        super::mobs::apiary::bats_in_claim(&mut **self.host.borrow_mut(), self.level, claim)
     }
 
     fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
@@ -2475,6 +2742,14 @@ impl World for SunriseWorld<'_, '_> {
             out.push(Loose { handle, item, count, pos });
         }
         out
+    }
+
+    fn ground_pickable(&self, handle: u64) -> bool {
+        let Some(e) = self.creature(handle) else { return false };
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(item) = host.item_entity(e) else { return false };
+        crate::core::loose_items::eligible_metadata(item.age(host), item.pickup_delay(host), item.target(host), item.owner(host).is_some())
     }
 
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
@@ -2561,6 +2836,27 @@ impl World for SunriseWorld<'_, '_> {
         if super::shots::queue(shot) { Ok(()) } else { Err(Reason::Refused("shot queue full".into())) }
     }
 
+    fn crossbow_loaded(&self, c: ColonistId) -> bool {
+        self.crossbow_is_loaded(c)
+    }
+
+    fn crossbow_quick_charge(&self, c: ColonistId) -> u32 {
+        self.crossbow_quick(c)
+    }
+
+    fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
+        self.load_crossbow(c)
+    }
+
+    fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
+        if self.host.borrow().transaction_matches(None) {
+            return self.fire_crossbow(c, from, velocity, weapon, wear);
+        }
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let shot = super::shots::QueuedShot { uuid, id: c, from, velocity, arrow: String::new(), weapon: weapon.to_owned(), wear, at: self.time };
+        if super::shots::queue(shot) { Ok(()) } else { Err(Reason::Refused("shot queue full".into())) }
+    }
+
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
         self.attack_equipped(c, target, None)
     }
@@ -2568,6 +2864,61 @@ impl World for SunriseWorld<'_, '_> {
     fn attack_with_body(&mut self, c: ColonistId, target: u64, body: &crate::core::body::Body, min_efficiency: f32) -> Result<bool, Reason> {
         self.attack_equipped(c, target, Some((body, min_efficiency)))
 
+    }
+
+    fn facing_yaw(&self, c: ColonistId) -> Option<f32> {
+        let e = self.entities.get(&c).copied()?;
+        let host = self.host.borrow();
+        e.body_yaw(&**host).or_else(|| e.rotation(&**host).map(|r| r[0]))
+    }
+
+    fn motion(&self, c: ColonistId) -> Option<crate::core::Motion> {
+        let e = self.entities.get(&c).copied()?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        Some(crate::core::Motion {
+            fall_distance: e.fall_distance(host)?,
+            on_ground: e.on_ground(host)?,
+            climbing: host.living(e).and_then(|l| l.is_climbing(host)).unwrap_or(false),
+            in_water: e.is_in_water(host).unwrap_or(false),
+        })
+    }
+
+    fn hop(&mut self, c: ColonistId) -> bool {
+        let Some(e) = self.entities.get(&c).copied() else { return false };
+        let host = &mut **self.host.get_mut();
+        host.mob(e).is_some_and(|m| m.jump(host))
+    }
+
+    fn raise_shield(&mut self, c: ColonistId) -> bool {
+        let Some(e) = self.entities.get(&c).copied() else { return false };
+        let host = &mut **self.host.get_mut();
+        let Some(living) = host.living(e) else { return false };
+        if living.is_blocking(&*host).unwrap_or(false) {
+            return true;
+        }
+        living.start_using_item(host, Hand::Off)
+    }
+
+    fn lower_shield(&mut self, c: ColonistId) -> bool {
+        let Some(e) = self.entities.get(&c).copied() else { return false };
+        let host = &mut **self.host.get_mut();
+        host.living(e).is_some_and(|l| l.release_using_item(host))
+    }
+
+    fn wear_offhand(&mut self, c: ColonistId, amount: i32) -> Result<bool, Reason> {
+        let living = self.living(c).ok_or(Reason::Unloaded)?;
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let stack = living.with_equipment(&*host, EquipmentSlot::OffHand, |v| v.project()).flatten().ok_or_else(|| Reason::NoTool("shield".into()))?;
+        match stack.hurt_and_break(host, level, amount, None) {
+            Ok(left) => {
+                let broke = left.is_none();
+                living.set_equipment(host, EquipmentSlot::OffHand, left).map_err(|e| Reason::Refused(format!("{e:?}")))?;
+                Ok(broke)
+            }
+            Err(e) => Err(Reason::Refused(format!("{e:?}"))),
+        }
     }
 
     fn interact(&mut self, c: ColonistId, target: u64, item: &str) -> Result<(), Reason> {
@@ -2656,6 +3007,10 @@ impl World for SunriseWorld<'_, '_> {
         }).collect()
     }
 
+    fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
+        super::loom::pattern_item(&**self.host.borrow(), pattern)
+    }
+
     fn recipes_making(&self, output: &str) -> Vec<crate::core::craft_permission::Candidate> {
         use crate::core::craft_permission::{Candidate, Station};
         let host = self.host.borrow();
@@ -2699,7 +3054,7 @@ impl World for SunriseWorld<'_, '_> {
                         let Ok(Some(found)) = self.level.recipe_for(&**host, &Identifier::parse("minecraft:crafting").expect("valid recipe type"), &input) else { continue };
                         let candidate = Recipe { inputs: counts.into_iter().collect(), output: output.to_owned(), count, execution: None };
                         if !table_match_is_valid(&**host, &candidate, &execution, &found) { continue; }
-                        Recipe { execution: Some(execution), ..candidate }
+                        Recipe { execution: Some(RecipeExecution::Crafting(execution)), ..candidate }
                     } else {
                         Recipe { inputs: counts.into_iter().collect(), output: output.to_owned(), count, execution: None }
                     };
@@ -2707,10 +3062,33 @@ impl World for SunriseWorld<'_, '_> {
                 }
             }
         }
+        let stonecutting_type = Identifier::parse("minecraft:stonecutting").expect("valid recipe type");
+        for recipe in host.recipes_of_type("minecraft:stonecutting").iter() {
+            let Some(RecipeRule::Stonecutting { input, result }) = &recipe.rule else { continue };
+            if result.item().id(&**host) != Some(output) { continue; }
+            let Ok(count) = u32::try_from(result.count()) else { continue };
+            if count == 0 { continue; }
+            if input.custom.is_some() || input.children.is_some() || input.rule.is_some() || input.items.is_empty() { continue; }
+            let mut items: Vec<String> = input.items.iter().cloned().collect();
+            items.sort();
+            if items.len() > 16 { continue; }
+            for item in items {
+                let execution = stonecutter_recipe_execution(&recipe.id, &item);
+                let Some(stack) = stonecutter_input_stack(&**host, &execution) else { continue };
+                if !input.test(&**host, &stack) { continue; }
+                let Ok(Some(found)) = self.level.recipe_for(&**host, &stonecutting_type, &RecipeInput::Single(stack)) else { continue };
+                let candidate = Recipe { inputs: vec![(item, 1)], output: output.to_owned(), count, execution: None };
+                if !stonecutter_match_is_valid(&**host, &candidate, &execution, result, &found) { continue; }
+                out.push(Candidate {
+                    recipe: Recipe { execution: Some(RecipeExecution::Stonecutting(execution)), ..candidate },
+                    station: Station::Stonecutter,
+                });
+            }
+        }
         out.sort_by(|a, b| {
             let a_total = a.recipe.inputs.iter().map(|(_, n)| *n).sum::<u32>();
             let b_total = b.recipe.inputs.iter().map(|(_, n)| *n).sum::<u32>();
-            let station_order = |station: Station| match station { Station::Hand => 0, Station::Table => 1, Station::Furnace => 2 };
+            let station_order = |station: Station| match station { Station::Hand => 0, Station::Table => 1, Station::Stonecutter => 2, Station::Furnace => 3 };
             a_total.cmp(&b_total)
                 .then_with(|| a.recipe.inputs.cmp(&b.recipe.inputs))
                 .then_with(|| a.recipe.output.cmp(&b.recipe.output))
@@ -2840,7 +3218,11 @@ impl World for SunriseWorld<'_, '_> {
 
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
         if let Some(execution) = &recipe.execution {
-            return self.craft_table_recipe(c, recipe, execution);
+            return match execution {
+                RecipeExecution::Crafting(table) => self.craft_table_recipe(c, recipe, table),
+                RecipeExecution::Stonecutting(stonecutter) => self.craft_stonecutter_recipe(c, recipe, stonecutter),
+                RecipeExecution::Looming(loom) => self.craft_loom_recipe(c, recipe, loom),
+            };
         }
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
         self.craft_with_output(c, recipe, output)
@@ -3966,7 +4348,7 @@ pub(super) fn exact_build_state(host: &mut dyn ServerHost, level: LevelRef, pos:
     })
 }
 
-fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos) -> Result<(), Reason> {
+fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos, refusal: log::Level) -> Result<(), Reason> {
     let top = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
     let eye = [top[0], top[1] + 1.0, top[2]];
     let (dx, dy, dz) = (top[0] - eye[0], top[1] - eye[1], top[2] - eye[2]);
@@ -3975,7 +4357,7 @@ fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos)
     let action = PlayerAction::UseOn { hand: Hand::Main, pos, hit: BlockHit::new(top, [0, 1, 0], false) };
     let setup = PlayerActionSetup::new(None, eye, yaw, pitch, false);
     hands.perform_action_scoped(host, action, setup).map(|_| ()).map_err(|e| {
-        log::warn!("foundry: crew action refused: {e:?}");
+        log::log!(refusal, "foundry: crew action refused: {e:?}");
         match e {
             ActionRefused::Protected => Reason::Protected,
             other => Reason::Refused(format!("{other:?}")),
@@ -3983,9 +4365,23 @@ fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos)
     })
 }
 
-pub(super) fn exact_placement_probe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Result<(), Reason> {
+/// Uses the block at `pos` as the crew's hands would from `eye` (a lever, a button).
+pub(super) fn use_block(host: &mut dyn ServerHost, level: LevelRef, eye: Vec3, pos: Pos) -> Result<(), Reason> {
     let hands = host.fake_player(level, super::FAKE_UUID, "FoundryCrew").ok_or_else(|| Reason::Refused("no crew hands".into()))?;
-    exact_probe_with_hands(host, hands, pos)
+    let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+    let (dx, dy, dz) = (point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
+    let yaw = (-dx).atan2(dz).to_degrees() as f32;
+    let pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
+    let axis = [dx.abs(), dy.abs(), dz.abs()].iter().enumerate().fold(0, |m, (i, v)| if *v > [dx.abs(), dy.abs(), dz.abs()][m] { i } else { m });
+    let mut face = [0, 0, 0];
+    face[axis] = if [dx, dy, dz][axis] > 0.0 { -1 } else { 1 };
+    let action = PlayerAction::UseOn { hand: Hand::Main, pos, hit: BlockHit::new(point, face, false) };
+    hands.perform_action_scoped(host, action, PlayerActionSetup::new(None, eye, yaw, pitch, false)).map(|_| ()).map_err(|e| Reason::Refused(format!("{e:?}")))
+}
+
+pub(super) fn exact_placement_probe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, refusal: log::Level) -> Result<(), Reason> {
+    let hands = host.fake_player(level, super::FAKE_UUID, "FoundryCrew").ok_or_else(|| Reason::Refused("no crew hands".into()))?;
+    exact_probe_with_hands(host, hands, pos, refusal)
 }
 
 fn with_props(host: &dyn Host, state: BlockState, props: &[(String, String)]) -> Option<BlockState> {

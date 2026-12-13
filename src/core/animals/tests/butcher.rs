@@ -92,6 +92,7 @@ fn dead_creature(handle: u64, kind: &str, pos: Vec3) -> Creature {
         calm: false,
         mad: false,
         carrying_loot: false,
+        prey: None,
     }
 }
 

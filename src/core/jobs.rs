@@ -79,6 +79,8 @@ pub enum JobKey {
     Sew { item: String },
     /// Sew one piece of the player's sewing order `order` (see `tailoring`).
     SewOrder { order: u32 },
+    /// One layer of the player's loom order `order` (see `loom_orders`).
+    LoomOrder { order: u32 },
     /// Craft a staple (`item`: planks, sticks, torches) from stock.
     Make { item: String },
     /// Make a work of art and set it at `pos`.
@@ -93,6 +95,8 @@ pub enum JobKey {
     Refuel { pos: Pos },
     /// Operate on colonist `patient` for bill `bill` (BP2).
     Operate { patient: u32, bill: u32 },
+    /// Operate on the body `corpse` for bill `bill` (#329).
+    OperateCorpse { corpse: u32, bill: u32 },
     /// Carry `item` (ice) from a stockpile to the station block at `station` (TS3).
     Supply { station: Pos, item: String },
     /// Move `item` from the container at `from` into the freezer at `to` (TS3; TS4 reshapes this key).
@@ -152,7 +156,7 @@ impl JobKey {
             JobKey::Extinguish { .. } | JobKey::BeatOut { .. } => Work::Firefight,
             JobKey::Hunt { .. } => Work::Hunt,
             JobKey::Tidy { .. } | JobKey::Undertake { .. } => Work::Clean,
-            JobKey::Sew { .. } | JobKey::SewOrder { .. } => Work::Tailor,
+            JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } => Work::Tailor,
             JobKey::Make { .. } => Work::Craft,
             JobKey::Decorate { .. } => Work::Art,
             JobKey::Fish { .. } => Work::Fish,
@@ -160,7 +164,7 @@ impl JobKey {
             JobKey::Furnish { .. } => Work::Build,
             JobKey::Refuel { .. } | JobKey::Supply { .. } | JobKey::Chill { .. } | JobKey::ChillPart { .. } => Work::Haul,
             JobKey::Rescue { .. } | JobKey::Bury { .. } => Work::Haul,
-            JobKey::Operate { .. } | JobKey::FeedPatient { .. } => Work::Doctor,
+            JobKey::Operate { .. } | JobKey::OperateCorpse { .. } | JobKey::FeedPatient { .. } => Work::Doctor,
             JobKey::Tame { .. } | JobKey::Train { .. } | JobKey::FeedAnimal { .. } | JobKey::FillTrough { .. } | JobKey::DropFeed { .. } => Work::Ranch,
             JobKey::Gather { .. } | JobKey::Rope { .. } | JobKey::Slaughter { .. } | JobKey::RescueAnimal { .. } => Work::Ranch,
             JobKey::Butcher { .. } => Work::Cook,
@@ -262,6 +266,8 @@ pub enum Detail {
     Refuel { fuel: String },
     /// Operate for bill `bill` (BP2): the part item to fit (an install) and the medicine item.
     Operate { bill: u32, item: Option<String>, medicine: String },
+    /// Take a part out of a body (#329).
+    OperateCorpse { bill: u32 },
     /// Bring `count` of `item` to the station block at the job's position (TS3).
     Supply { item: String, count: u32 },
     /// Move `count` of `item` from the job's position into a freezer (TS3).
@@ -301,7 +307,14 @@ pub enum Detail {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Action {
     Trade { trader: u128, item: String, count: u32, buy: bool },
-    Take { from: Pos, face: Face, item: String, count: u32 },
+    Take {
+        from: Pos,
+        face: Face,
+        item: String,
+        count: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        plain: bool,
+    },
     Put { to: Pos, face: Face, item: String, count: u32 },
     PutOverflow { to: Pos, item: String, #[serde(default)] index: usize, #[serde(default)] identity: Vec<u8> },
     Place {
@@ -358,6 +371,8 @@ pub enum Action {
     Recreate { activity: super::recreation::Activity },
     /// Operate on colonist `patient` for bill `bill` (BP2).
     Operate { patient: u32, bill: u32 },
+    /// Operate on the body `corpse` for bill `bill` (#329).
+    OperateCorpse { corpse: u32, bill: u32 },
     /// Put on the garment `garment` (a camp wardrobe id) from cargo (AP1); what it clashes with comes off.
     Dress { garment: u32 },
     /// Take the worn garment `garment` off into cargo (the colonist's policy no longer allows it).
@@ -399,6 +414,7 @@ pub enum Action {
     PackLoad { target: u64, from: Pos, item: String, count: u32 },
     PackUnload { target: u64, to: Pos },
     HiveHarvest { pos: Pos, tool: String },
+    BreedBees { pair: [u64; 2], food: String },
     CureMob { target: u64, bed: Pos },
     RepairGolem { target: u64 },
     BuildGolem { order: u32, kind: super::mobs::GolemKind, pos: Pos },

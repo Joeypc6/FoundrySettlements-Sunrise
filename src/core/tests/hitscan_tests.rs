@@ -121,6 +121,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         weapon: Some("minecraft:iron_sword".into()),
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Head, Side::Center)),
+        from: None,
     };
     let res_head = body_armour::apply_hit(&mut body_head, &mut rng, &head_hit, Some(&armour));
     let head_idx = body_head.find(Kind::Head, Side::Center).unwrap();
@@ -139,6 +140,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         weapon: None,
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Torso, Side::Center)),
+        from: None,
     };
     let res_torso = body_armour::apply_hit(&mut body_torso, &mut rng, &torso_hit, Some(&armour));
     let torso_idx = body_torso.find(Kind::Torso, Side::Center).unwrap();
@@ -155,6 +157,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         weapon: Some("minecraft:iron_sword".into()),
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Hand, Side::Left)),
+        from: None,
     };
     let res_hand = body_armour::apply_hit(&mut body_hand, &mut rng, &hand_hit, Some(&full_netherite));
     let hand_idx = body_hand.find(Kind::Hand, Side::Left).unwrap();
@@ -177,6 +180,7 @@ fn missing_struck_part_lands_on_nearest_present_ancestor() {
         weapon: None,
         attacker: None,
         part: Some((Kind::Hand, Side::Left)),
+        from: None,
     };
     let landed = body_armour::apply_hit(&mut body, &mut rng, &hit, None);
     assert_eq!(landed.blows[0].part, left_arm, "missing hand redirects hit to parent arm");

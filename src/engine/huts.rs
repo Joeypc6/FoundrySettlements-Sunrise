@@ -192,6 +192,10 @@ pub(crate) fn site_core(uuid: u128, pos: [i32; 3]) -> Site {
 /// A hut block of `building` (placed facing `placed`) stands at `pos`: its first level is ordered around it.
 /// Where the state is held the order is made at the start of the next tick.
 pub(crate) fn order_hut(host: &mut dyn ServerHost, uuid: u128, building: &'static str, placed: usize, pos: [i32; 3], level: LevelRef, item: String) {
+    // Paused: no claim is known, so "off land" would take the block out and refund it.
+    if super::state::paused() {
+        return;
+    }
     // REPAIR-RP2: a hut block back on its own ghost orders nothing (a held state defers below).
     if try_with_state(|s| super::damage::refills(&s.camps, pos, &item)) == Some(true) {
         return;

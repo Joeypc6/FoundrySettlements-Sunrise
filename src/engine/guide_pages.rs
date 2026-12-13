@@ -3,7 +3,7 @@
 //! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
 
 /// Pages in reading order, with how many lines each has.
-pub const PAGES: [(&str, usize); 16] = [
+pub const PAGES: [(&str, usize); 30] = [
     ("start", 4),
     ("zones", 4),
     ("building", 5),
@@ -20,6 +20,20 @@ pub const PAGES: [(&str, usize); 16] = [
     ("raids", 5),
     ("captives", 6),
     ("villages", 5),
+    ("animals", 5),
+    ("taming", 4),
+    ("butchering", 4),
+    ("handler", 5),
+    ("feeding", 5),
+    ("mobrules", 4),
+    ("modded", 4),
+    ("bonding", 4),
+    ("allies", 5),
+    ("hostile", 5),
+    ("creepers", 5),
+    ("volatile_oil", 5),
+    ("animal_tab", 5),
+    ("animal_window", 5),
 ];
 
 use mod_api::text::{TextClick, TextHover, TextStyle};
@@ -82,6 +96,32 @@ pub fn contents() -> Vec<Text> {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn existing_page_ids_keep_their_order() {
+        let old = [
+            "start",
+            "zones",
+            "building",
+            "professions",
+            "hiring",
+            "people",
+            "food",
+            "gear",
+            "bionics",
+            "burns",
+            "filth",
+            "research",
+            "sites",
+            "raids",
+            "captives",
+            "villages",
+        ];
+        assert_eq!(
+            PAGES.iter().take(old.len()).map(|p| p.0).collect::<Vec<_>>(),
+            old
+        );
+    }
 
     #[test]
     fn burns_guide_page_has_en_and_de_lines() {
@@ -149,6 +189,23 @@ mod tests {
             assert!(map["guide.foundry_settlements.captives"].is_string(), "{lang} title");
             for n in 0..lines {
                 assert!(map[format!("guide.foundry_settlements.captives.{n}")].is_string(), "{lang} line {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn later_animal_pages_have_every_line_in_every_locale() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        for lang in ["en_us.json", "de_de.json", "ar_sa.json", "tr_tr.json"] {
+            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            for name in ["allies", "hostile", "creepers", "volatile_oil", "animal_tab", "animal_window"] {
+                let lines = PAGES.iter().find(|p| p.0 == name).expect(name).1;
+                assert!(lines <= 5, "{name} is too long");
+                assert!(map[format!("guide.foundry_settlements.{name}")].is_string(), "{lang} {name} title");
+                for n in 0..lines {
+                    assert!(map[format!("guide.foundry_settlements.{name}.{n}")].is_string(), "{lang} {name} line {n}");
+                }
+                assert!(map[format!("guide.foundry_settlements.{name}.{lines}")].is_null(), "{lang} {name} has an unlisted line");
             }
         }
     }

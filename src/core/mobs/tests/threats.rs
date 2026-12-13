@@ -22,6 +22,7 @@ fn creature_from_flags(kind: &str, hostile: bool, f: Flags) -> Creature {
         calm: f.calm,
         mad: f.mad,
         carrying_loot: f.loot,
+        prey: None,
     }
 }
 

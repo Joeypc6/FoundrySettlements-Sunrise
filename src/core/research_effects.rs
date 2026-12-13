@@ -5,7 +5,7 @@
 
 use super::camp::Camp;
 use super::research_tree::{EFFECT_KEYS, Effect, effect_key, tree};
-use super::{Line, building};
+use super::{Line, building, research_text};
 use crate::line;
 
 /// The highest finished level (1-based) of a wave-1 effect.
@@ -170,7 +170,7 @@ pub fn hut_gate(camp: &Camp, building_id: &str) -> Result<(), Line> {
     if nodes.is_empty() || nodes.iter().any(|n| camp.research.done.contains(&n.id)) {
         return Ok(());
     }
-    Err(line!("error.foundry_settlements.needs_research", "the %s needs the %s research", building::title(&id), nodes[0].name.as_str()))
+    Err(line!("error.foundry_settlements.needs_research", "the %s needs the %s research", building::title(&id), research_text::node(nodes[0])))
 }
 
 /// The effect's state for a page: does it do anything yet.

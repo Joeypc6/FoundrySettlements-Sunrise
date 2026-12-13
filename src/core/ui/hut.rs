@@ -93,7 +93,7 @@ fn home(b: &mut Rows, w: &Workplace) {
     let room = m::max_workers(w.building_id(), w.tier);
     let staff = staff(camp, w);
     if room > 0 {
-        b.push(Row::pair(Txt::key("ui.foundry_settlements.hut_workers"), lit(format!("{} / {}", staff.len(), room))));
+        b.push(Row::pair(Txt::key("ui.foundry_settlements.hut_workers"), Txt::ratio(staff.len(), room)));
         for c in &staff {
             b.push(Row::text(Txt::Key { key: "ui.foundry_settlements.hut_worker_row".into(), args: vec![lit(c.name.clone()), lit(c.level().to_string())] }, Tone::Ink));
         }
@@ -107,6 +107,9 @@ fn home(b: &mut Rows, w: &Workplace) {
     if w.work == Work::Build && crate::core::research_effects::builder_mode(camp) {
         let manual = screens::builder_mode(camp, w.id) == "manual";
         b.push(Row::pair(Txt::key("screen.foundry_settlements.builder_mode"), Txt::key(if manual { "screen.foundry_settlements.builder_mode_manual" } else { "screen.foundry_settlements.builder_mode_auto" })));
+    }
+    if w.work == Work::Ranch {
+        b.button(None, Txt::key("screen.foundry_settlements.animals_title"), None, Click::Open(Screen::HutAnimals(w.id)), true, false);
     }
     let mut to = |tab: &TabDef| b.button(None, Txt::key(tab.title), None, Click::Open(open(w.id, tab)), true, false);
     if room > 0 {
@@ -189,14 +192,17 @@ fn build(b: &mut Rows, w: &Workplace, live: &Live) {
         if held {
             b.push(Row::text(Txt::key("message.foundry_settlements.repair_held"), Tone::Off));
         }
-        let repair_tip = Txt::key(if held {
+        let repair = Click::DamageRepair { building: w.origin };
+        let repair_tip = Txt::key(if !b.allowed(&repair) {
+            "ui.foundry_settlements.no_rights"
+        } else if held {
             "message.foundry_settlements.repair_held"
         } else if ordered {
             "ui.foundry_settlements.damage_ordered_tip"
         } else {
             "ui.foundry_settlements.damage_repair_tip"
         });
-        b.button(None, Txt::key("ui.foundry_settlements.damage_repair_btn"), Some(repair_tip), Click::DamageRepair { building: w.origin }, !held && !ordered, false);
+        b.button(None, Txt::key("ui.foundry_settlements.damage_repair_btn"), Some(repair_tip), repair, !held && !ordered, false);
         let armed = camp.clear_armed(w.origin);
         let label = Txt::key(if armed { "ui.foundry_settlements.damage_clear_again" } else { "ui.foundry_settlements.damage_clear" });
         b.button(None, label, Some(Txt::key("ui.foundry_settlements.damage_clear_tip")), Click::DamageClear { building: w.origin }, true, armed);

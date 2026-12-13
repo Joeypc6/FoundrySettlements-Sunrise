@@ -186,7 +186,7 @@ fn apply_baby_growth_slowdown(host: &mut dyn ServerHost, entity: EntityRef, stag
     let _ = entity.merge_nbt(host, patch);
 }
 
-fn mob_griefing(host: &dyn ServerHost) -> bool {
+pub(crate) fn mob_griefing(host: &dyn ServerHost) -> bool {
     match host.game_rule("minecraft:mob_griefing").or_else(|_| host.game_rule("mobGriefing")) {
         Ok(GameRuleValue::Bool(v)) => v,
         _ => true,
