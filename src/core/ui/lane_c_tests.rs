@@ -880,3 +880,109 @@ fn rp5_hut_window_repair_button_and_lang_keys() {
         assert!(de.get(key).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()), "de_de missing {key}");
     }
 }
+
+const RESEARCH_SIZES: [[f32; 2]; 6] = [[321.0, 241.0], [320.0, 240.0], [420.0, 244.0], [427.0, 240.0], [640.0, 360.0], [854.0, 480.0]];
+
+/// The research window on `size` with the game's font, in `code`.
+fn research_sized(view: &View, code: &str, size: [f32; 2]) -> compose::Frame {
+    let map = lang(code);
+    let tr = move |k: &str| map.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+    let env = Env { measure: &super::no_cut_tests::mc_measure, tr: &tr, pointer: [0.0, 0.0], pressed: None };
+    compose::compose_research_sized(view, 0, compose::research_map::Viewport::default(), size, &env)
+}
+
+#[test]
+fn research_header_and_footer_fit_every_size() {
+    let mut long = sample_research(true, Some(1), NodeState::Running(45));
+    long.title = Txt::lit("The Most Serene Settlement of Upper Ironhold - research (123456 points)");
+    let short = sample_research(true, Some(1), NodeState::Running(45));
+    for code in ["en_us", "de_de"] {
+        for size in RESEARCH_SIZES {
+            for view in [&short, &long] {
+                let f = research_sized(view, code, size);
+                let at = format!("{code} {size:?}");
+                let inside_window = |r: super::list::Rect| r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= size[0] && r[1] + r[3] <= size[1];
+                for c in &f.cmds {
+                    match c {
+                        Cmd::Sprite { tex, dst } if tex.starts_with("builder_sketch_") => assert!(inside_window(*dst), "{at}: {tex} {dst:?}"),
+                        Cmd::Text { text, at: p, .. } if p[1] == 16.0 => assert!(inside_window([p[0], p[1], super::no_cut_tests::mc_measure(text), 8.0]), "{at}: {text:?} {p:?}"),
+                        _ => {}
+                    }
+                }
+                let y = size[1] - 28.0;
+                let drawn: Vec<_> = f.cmds.iter().filter_map(|c| match c { Cmd::Sprite { dst, .. } if dst[1] == y && dst[3] == layout::BUTTON_H => Some(*dst), _ => None }).collect();
+                let hit: Vec<_> = f.hits.iter().filter(|h| h.rect[1] == y).map(|h| h.rect).collect();
+                assert_eq!((drawn.len(), &drawn), (3, &hit), "{at}");
+                for (i, a) in drawn.iter().enumerate() {
+                    assert!(inside_window(*a), "{at}: {a:?}");
+                    for b in &drawn[i + 1..] {
+                        assert!(a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0], "{at}: {a:?} overlaps {b:?}");
+                    }
+                }
+                assert!(!f.cuts.iter().any(|c| c.rect[1] > y), "{at}: {:?}", f.cuts);
+                for c in f.cuts.iter().filter(|c| c.rect[1] == 16.0) {
+                    assert!(f.hits.iter().any(|h| h.target == Target::Info && h.tip.as_ref() == Some(&c.full)), "{at}: {c:?}");
+                }
+            }
+        }
+    }
+}
+
+/// The Jump button's hit and the tooltip drawn when the pointer rests on it.
+fn research_jump_hovered(view: &View, code: &str) -> (bool, Option<String>, Option<String>) {
+    let size = [640.0, 360.0];
+    let map = lang(code);
+    let tr = move |k: &str| map.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+    let env = |pointer| Env { measure: &super::no_cut_tests::mc_measure, tr: &tr, pointer, pressed: None };
+    let viewport = compose::research_map::Viewport::default();
+    let idle = compose::compose_research_sized(view, 0, viewport, size, &env([0.0, 0.0]));
+    let hit = idle.hits.iter().find(|h| h.target == Target::ResearchJumpRunning).expect("jump button");
+    let centre = [hit.rect[0] + hit.rect[2] / 2.0, hit.rect[1] + hit.rect[3] / 2.0];
+    let over = compose::compose_research_sized(view, 0, viewport, size, &env(centre));
+    let drawn = over.cmds.iter().find_map(|c| match c { Cmd::Tooltip(lines) => Some(lines.join("\n")), _ => None });
+    (hit.enabled, hit.tip.clone(), drawn)
+}
+
+#[test]
+fn research_jump_without_running_research_says_so() {
+    for manage in [true, false] {
+        let mut view = sample_research(manage, Some(1), NodeState::Available);
+        let Body::Research(r) = &mut view.body else { panic!("research") };
+        for node in r.graph.nodes.iter_mut().filter(|n| matches!(n.state, NodeState::Running(_))) {
+            node.state = NodeState::Available;
+        }
+        for (code, reason) in [("en_us", "No research is running"), ("de_de", "Es läuft keine Forschung")] {
+            let (enabled, tip, drawn) = research_jump_hovered(&view, code);
+            assert!(!enabled, "{code} {manage}");
+            assert_eq!((tip.as_deref(), drawn.as_deref()), (Some(reason), Some(reason)), "{code} {manage}");
+            assert_ne!(tip.as_ref(), lang(code).get("ui.foundry_settlements.no_rights").and_then(|v| v.as_str()).map(str::to_owned).as_ref());
+        }
+    }
+}
+
+#[test]
+fn research_jump_with_running_research_stays_enabled() {
+    for manage in [true, false] {
+        let (enabled, tip, drawn) = research_jump_hovered(&sample_research(manage, Some(1), NodeState::Running(45)), "en_us");
+        assert_eq!((enabled, tip, drawn), (true, None, None), "{manage}");
+    }
+}
+
+#[test]
+fn research_footer_buttons_keep_their_actions() {
+    let view = sample_research(true, Some(1), NodeState::Running(45));
+    for code in ["en_us", "de_de"] {
+        for size in RESEARCH_SIZES {
+            let f = research_sized(&view, code, size);
+            let y = size[1] - 28.0;
+            let mut row: Vec<_> = f.hits.iter().filter(|h| h.rect[1] == y).collect();
+            row.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
+            let targets: Vec<_> = row.iter().map(|h| (h.target, h.enabled)).collect();
+            assert_eq!(targets, [(Target::Send(Id::new(Act::Back, 0)), true), (Target::ResearchJumpRunning, true), (Target::Send(Id::new(Act::Close, 0)), true)], "{code} {size:?}");
+            for h in row {
+                let centre = [h.rect[0] + h.rect[2] / 2.0, h.rect[1] + h.rect[3] / 2.0];
+                assert_eq!(f.hit_at(centre).map(|got| got.target), Some(h.target), "{code} {size:?}");
+            }
+        }
+    }
+}

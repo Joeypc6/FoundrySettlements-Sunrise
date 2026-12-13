@@ -278,8 +278,8 @@ fn give(host: &mut dyn ServerHost, viewer: u128, camp_id: &CampKey, entity: Enti
     }
     let downed = super::tame::live_flags(&*host, entity).downed;
     reset_vanilla_owner(host, entity, downed);
-    // TODO(#772): once it lands, also call goals::tamed(host, entity, Owner::Colony(colony)) here.
     super::table::set_tamed(host, entity, Some(Owner::Colony(colony)));
+    super::goals::tamed(host, entity, Owner::Colony(colony));
     with_state(|s| super::tame::note(host, s, &Note::Tamed { uuid, player: viewer }));
 }
 
