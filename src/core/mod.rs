@@ -200,6 +200,7 @@ pub mod stock;
 pub mod task_queue;
 pub mod surgery;
 pub mod tailoring;
+pub mod loom_orders;
 pub mod temperature;
 pub mod thoughts;
 pub mod traits;
@@ -719,7 +720,34 @@ pub struct Recipe {
     pub output: String,
     pub count: u32,
     #[serde(default)]
-    pub execution: Option<CraftingRecipe>,
+    pub execution: Option<RecipeExecution>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RecipeExecution {
+    Crafting(CraftingRecipe),
+    Stonecutting(StonecutterRecipe),
+    Looming(LoomRecipe),
+}
+
+/// One loom step: a banner and a dye (and the pattern item, which stays) become the banner with one more layer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoomRecipe {
+    pub pattern: String,
+    pub color: String,
+    #[serde(default)]
+    pub pattern_item: Option<String>,
+    #[serde(default)]
+    pub station: Option<Pos>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StonecutterRecipe {
+    pub id: String,
+    pub input: String,
+    #[serde(default)]
+    pub station: Option<Pos>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1001,6 +1029,8 @@ pub trait World {
     fn is_colony_storage(&self, _pos: Pos) -> bool { false }
     fn storage_members(&self, pos: Pos) -> Vec<Pos> { vec![pos] }
     fn container(&self, p: Pos) -> Option<Counts>;
+    /// The stacks without component changes; a world without item components has only those.
+    fn plain_container(&self, p: Pos) -> Option<Counts> { self.container(p) }
     /// A furnace-type container's input, fuel and output slots read apart; `None` where the world cannot.
     fn furnace_slots(&self, _p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         None
@@ -1012,11 +1042,14 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 { self.cargo(c).get(item).copied().unwrap_or(0) }
     fn has_material_sculpture(&self, _c: ColonistId, _item: &str, _material_id: &str) -> bool { false }
     fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
     fn put_overflow(&mut self, _c: ColonistId, _to: Pos, _index: usize, _identity: &[u8]) -> Result<u32, Reason> { Err(Reason::NoStorageSpace) }
     /// Moves up to `n` of `item` from the container into the colonist's cargo; the count moved.
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
+    /// `take`, but only stacks without component changes.
+    fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.take(c, from, face, item, n) }
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// Places one `item` from cargo at `pos` by a click, as a player would (support, reach, protection,
@@ -1839,6 +1872,11 @@ pub trait World {
         0
     }
     /// Whether the item is in the item tag `tag`.
+    /// None for an unknown banner pattern; Some(None) when it needs no pattern item, else the item it needs.
+    fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
+        let _ = pattern;
+        None
+    }
     fn registered_melee_rank(&self, _item: &str) -> Option<u32> {
         None
     }
