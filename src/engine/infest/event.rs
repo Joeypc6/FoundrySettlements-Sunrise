@@ -5,7 +5,7 @@ use crate::core::body::Rng;
 use crate::core::infest::{HIVE_BLOCK, Settings, event, hive, spot as rule};
 use crate::core::mobs::traits::event_spawn_allowed;
 use crate::core::rules::Rules;
-use crate::core::{Pos, World, fire_fighting, raids};
+use crate::core::{Pos, fire_fighting, raids};
 use crate::engine::animals;
 use crate::engine::commands::{Answer, player_of};
 use crate::engine::state::{State, with_state};
