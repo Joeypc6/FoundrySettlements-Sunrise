@@ -2438,7 +2438,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn bats_in_claim(&self, claim: &crate::core::claims::Claim) -> Vec<(u128, Vec3)> {
-        super::mobs::apiary::bats_in_claim(&**self.host.borrow(), self.level, claim)
+        super::mobs::apiary::bats_in_claim(&mut **self.host.borrow_mut(), self.level, claim)
     }
 
     fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {

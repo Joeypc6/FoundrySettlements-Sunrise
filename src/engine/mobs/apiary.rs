@@ -10,11 +10,11 @@ pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, _state: &mut Sta
 
 pub fn reset() {}
 
-pub(crate) fn bats_in_claim(host: &dyn Host, level: LevelRef, claim: &Claim) -> Vec<(u128, Vec3)> {
-    let Some((min_y, height)) = level.height(host) else { return Vec::new() };
+pub(crate) fn bats_in_claim(host: &mut dyn ServerHost, level: LevelRef, claim: &Claim) -> Vec<(u128, Vec3)> {
+    let Some((min_y, height)) = level.height(&*host) else { return Vec::new() };
     let mut chunks = Vec::new();
-    let _ = level.visit_loaded_chunks(host, &mut |chunk| {
-        if claimed_chunk(claim, chunk.pos()) && chunk.loaded(host) && chunk.status(host) == Some(ChunkStatus::Full) {
+    let _ = level.visit_loaded_chunks(&*host, &mut |chunk| {
+        if claimed_chunk(claim, chunk.pos()) && chunk.loaded(&*host) && chunk.status(&*host) == Some(ChunkStatus::Full) {
             chunks.push(chunk.pos());
         }
         std::ops::ControlFlow::Continue(())
@@ -23,16 +23,16 @@ pub(crate) fn bats_in_claim(host: &dyn Host, level: LevelRef, claim: &Claim) -> 
     for chunk in chunks {
         let (x, z) = (f64::from(chunk[0]) * 16.0, f64::from(chunk[1]) * 16.0);
         let max = [x + 16.0, f64::from(min_y) + f64::from(height), z + 16.0];
-        let _ = level.visit_entities_in(host, [x, f64::from(min_y), z], max, &mut |entity| {
-            if entity.is_alive(host) == Some(true)
-                && entity.kind(host).and_then(|kind| kind.id(host)).is_some_and(|kind| kind.as_str() == "minecraft:bat")
-                && let (Some(uuid), Some(pos)) = (entity.uuid(host), entity.position(host))
+        let _ = level.visit_entities_in(&*host, [x, f64::from(min_y), z], max, &mut |entity| {
+            if entity.is_alive(&*host) == Some(true)
+                && entity.kind(&*host).and_then(|kind| kind.id(&*host)).is_some_and(|kind| kind.as_str() == "minecraft:bat")
+                && let Some(pos) = entity.position(&*host)
                 && crate::core::claims::chunk(pos.map(|v| v.floor() as i32)) == chunk
             {
-                bats.push((uuid, pos));
+                bats.push((entity, pos));
             }
             std::ops::ControlFlow::Continue(())
         });
     }
-    bats
+    bats.into_iter().filter_map(|(entity, pos)| Some((entity.uuid(host)?, pos))).collect()
 }
