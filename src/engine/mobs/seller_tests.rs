@@ -2,7 +2,8 @@
 //! `FakeHost`'s real transaction.
 
 use super::*;
-use crate::core::mobs::piglins::SADDLED_STRIDER;
+use crate::core::mobs::piglins::{self, SADDLED_STRIDER};
+use crate::core::mobs::witch;
 use crate::core::mobs::seller::{PriceRule, plain_count};
 use crate::core::traders::{EMERALD, Offer};
 use crate::engine::screens::closed_core;
@@ -696,6 +697,47 @@ fn a_seller_closed_until_later_refuses_until_that_tick() {
     assert!(revalidate(&r.till, &mut host, r.player, r.mob).is_ok());
 }
 
+fn shipped(kind: &str) -> SellerDef {
+    let file: ::serde_json::Value = ::serde_json::from_str(include_str!("../../../data/foundry_settlements/data_maps/entity_type/sellers.json")).unwrap();
+    ::serde_json::from_value(file["values"][kind].clone()).unwrap()
+}
+
+#[test]
+fn a_witch_passes_the_piglin_gate_but_still_refuses_while_provoked() {
+    let r = rig(39_700);
+    let data = SellerData { closed_until: 100, ..r.till.data(r.mob) };
+    assert_eq!(data.kind, witch::KIND);
+    r.till.put(r.mob, &data);
+    let mut host = GateHost::default();
+    host.fake.join(r.mob, r.till.entities[&r.mob]);
+    let entity = host.fake.entity(r.till.entities[&r.mob]).unwrap();
+    assert!(Game.may_trade(&mut host, r.player, entity, witch::KIND));
+    assert!(Game.hidden(r.player, witch::KIND).is_empty());
+    host.time = 99;
+    assert_eq!(revalidate(&r.till, &mut host, r.player, r.mob).err().map(|l| l.key), Some("message.foundry_settlements.seller_refuses".into()));
+    host.time = 100;
+    assert!(revalidate(&r.till, &mut host, r.player, r.mob).is_ok());
+}
+
+#[test]
+fn witch_and_piglin_restocks_each_roll_their_own_stock() {
+    let mut r = rig(39_500);
+    let (a, b) = (r.mob, r.mob + 1);
+    let (hag, pig) = (shipped(witch::KIND), shipped(piglins::PIGLIN));
+    let (witch_stock, witch_purse) = witch::roll(&hag.stock, hag.purse, a, 0);
+    let piglin_stock = piglins::offers(b, piglins::restock_day(0), &pig.stock);
+    let items = |stock: &[Offer]| stock.iter().map(|o| o.item.clone()).collect::<Vec<_>>();
+    assert_eq!((items(&witch_stock), items(&piglin_stock)), (items(&hag.stock), items(&pig.stock)));
+
+    let mut state = State::default();
+    let entity = r.host.entity(r.till.entities[&a]).unwrap();
+    assert!(restock(&r.till, &mut r.host, &mut state, entity, a, witch_stock.clone(), witch_purse, witch::stamp(0)));
+    assert_eq!(r.till.data(b).rev, 0, "the other seller is untouched");
+    let entity = r.host.entity(r.till.entities[&b]).unwrap();
+    assert!(restock(&r.till, &mut r.host, &mut state, entity, b, piglin_stock.clone(), 30, piglins::restock_day(0)));
+    assert_eq!((r.till.data(a).stock, r.till.data(b).stock), (witch_stock, piglin_stock));
+}
+
 fn tag(value: &::serde_json::Value) -> Tag {
     use ::serde_json::Value;
     match value {
@@ -723,9 +765,10 @@ fn a_data_map_row_is_the_seller_def_and_a_missing_or_invalid_one_is_no_seller() 
     let def = Game.def(&mut host, "minecraft:witch").unwrap();
     let offer = |item: &str| Offer { item: item.into(), lot: 8, left: 4 };
     assert_eq!(def.currency, EMERALD);
-    assert!(def.buys.is_empty());
+    assert_eq!(def.buys.len(), 4);
     assert_eq!(def.price, PriceRule::default());
-    assert_eq!(def.stock, [offer("minecraft:redstone"), offer("minecraft:glowstone_dust")]);
+    assert_eq!(def.stock[..2], [offer("minecraft:redstone"), offer("minecraft:glowstone_dust")]);
+    assert_eq!(def.stock.len(), 5);
     assert_eq!(def.purse, [60, 150]);
     for kind in ["minecraft:piglin", "minecraft:cow", "minecraft:pig"] {
         assert!(Game.def(&mut host, kind).is_none(), "{kind}");

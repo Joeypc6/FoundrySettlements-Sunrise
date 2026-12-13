@@ -320,3 +320,19 @@ fn reach_ends_just_past_8_blocks() {
     assert!(in_reach(player, mob(8.0)));
     assert!(!in_reach(player, mob(8.001)));
 }
+
+#[test]
+fn the_shipped_witch_and_piglin_are_usable_with_every_item_priced() {
+    let file: serde_json::Value = serde_json::from_str(include_str!("../../../../data/foundry_settlements/data_maps/entity_type/sellers.json")).unwrap();
+    for (kind, currency) in [("minecraft:witch", EMERALD), ("minecraft:piglin", "minecraft:gold_ingot")] {
+        let def: SellerDef = serde_json::from_value(file["values"][kind].clone()).unwrap();
+        let data = def.seed(kind, 7);
+        assert!(data.usable() && data.currency == currency && !data.stock.is_empty(), "{kind}");
+        for item in data.stock.iter().map(|o| &o.item).chain(&data.buys) {
+            assert!(worth(item).is_some() && data.unit_prices(item).is_some(), "{kind} {item}");
+        }
+    }
+    for item in ["minecraft:spider_eye", "minecraft:sugar", "minecraft:brown_mushroom", "minecraft:red_mushroom", "foundry_settlements:healing_herb"] {
+        assert!(value(item).is_some() && worth(item) == value(item), "{item}");
+    }
+}

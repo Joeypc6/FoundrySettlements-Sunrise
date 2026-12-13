@@ -133,6 +133,7 @@ pub mod infection;
 pub mod infest;
 pub mod jade_view;
 pub mod jail;
+pub mod dig_time;
 pub mod jobs;
 pub mod lights;
 pub mod line;
@@ -981,6 +982,12 @@ pub trait World {
         None
     }
     fn block(&self, p: Pos) -> BlockView;
+    /// Canonical block state at a loaded position, or None when unavailable.
+    fn block_state(&self, _p: Pos) -> Option<String> { None }
+    /// Whether block `id` is in the block tag `tag`.
+    fn block_tagged(&self, _block: &str, _tag: &str) -> bool { false }
+    /// Whether block `id` drops nothing without a correct tool.
+    fn requires_correct_tool(&self, _block: &str) -> bool { false }
     /// The block at `p` as a walker meets it (collision shape, doors, ladders); `None` when only the id is known.
     fn walk_cell(&self, _p: Pos) -> Option<pathing::Cell> { None }
     /// Sets the corpse marker [`corpses::BLOCK`] on a free floor cell at or next to `pos`
@@ -1087,6 +1094,12 @@ pub trait World {
     fn break_with(&mut self, c: ColonistId, pos: Pos, tool: Option<&str>) -> Result<(), Reason> {
         let _ = tool;
         self.harvest(c, pos)
+    }
+    /// What vanilla's break timing needs for colonist `c` breaking the block at `pos` with `held` in hand;
+    /// None where the block's destroy time is unknown.
+    fn dig_env(&self, c: ColonistId, pos: Pos, held: Option<&str>) -> Option<dig_time::DigEnv> {
+        let _ = (c, held);
+        self.hardness(pos).map(dig_time::DigEnv::plain)
     }
     /// Sets the active colonist's Mining skill while breaking an ore block so `block_drops` can scale yield.
     fn set_active_mining_skill(&mut self, _skill: Option<u32>) {}
