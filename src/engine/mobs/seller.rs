@@ -74,12 +74,18 @@ pub trait Till {
     fn max_stack(&self, host: &dyn ServerHost, item: &str) -> Option<u32>;
     fn tell(&self, host: &mut dyn ServerHost, player: u128, line: &Line);
     /// Per-kind refusals (piglin goodwill); may run with the state held.
-    fn may_trade(&self, host: &mut dyn ServerHost, player: u128, mob: EntityRef, kind: &str) -> bool;
+    fn may_trade(&self, _host: &mut dyn ServerHost, _player: u128, _mob: EntityRef, _kind: &str) -> bool {
+        true
+    }
     /// Stock ids of a `kind` seller this player may not see or buy.
-    fn hidden(&self, player: u128, kind: &str) -> &'static [&'static str];
+    fn hidden(&self, _player: u128, _kind: &str) -> &'static [&'static str] {
+        &[]
+    }
     /// A saddled strider beside `mob`; spawning isn't journaled, so a failed trade discards it.
-    fn spawn_strider(&self, host: &mut dyn ServerHost, mob: EntityRef) -> Option<EntityRef>;
-    fn discard(&self, host: &mut dyn ServerHost, entity: EntityRef);
+    fn spawn_strider(&self, _host: &mut dyn ServerHost, _mob: EntityRef) -> Option<EntityRef> {
+        None
+    }
+    fn discard(&self, _host: &mut dyn ServerHost, _entity: EntityRef) {}
 }
 
 fn gone() -> Line {
@@ -298,6 +304,8 @@ pub(crate) fn view(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mob
     let data = visible(data, hidden);
     let slots = till.slots(host, player)?;
     let mut cart = if in_place { with_state(|s| session_of(s, player, mob)).filter(|x| x.rev == data.rev).map(|x| x.cart) } else { None }.unwrap_or_default();
+    // `adjust` ignores goods it can't see, so a newly hidden one has to be dropped here.
+    cart.retain(|item, _| !hidden.contains(&item.as_str()));
     for item in cart.keys().cloned().collect::<Vec<_>>() {
         trade::adjust(&data, &mut cart, &slots, &item, 0);
     }

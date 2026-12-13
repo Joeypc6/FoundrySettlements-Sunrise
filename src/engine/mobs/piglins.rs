@@ -167,6 +167,9 @@ fn refresh(host: &mut dyn ServerHost, piglin: EntityRef, uuid: u128, day: u64) {
 
 /// Empty-hand right-click on a piglin that likes the player: the trade window.
 fn trade(host: &mut dyn ServerHost, event: &EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    if state::held() {
+        return Some(InteractionResult::Pass);
+    }
     let player = host.players().acting_player()?;
     if player.game_mode(&*host) == Some(GameMode::Spectator) {
         return None;

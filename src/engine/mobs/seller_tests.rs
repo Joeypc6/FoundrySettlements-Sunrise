@@ -552,6 +552,20 @@ fn a_hidden_good_cannot_be_picked_and_stays_in_stock() {
 }
 
 #[test]
+fn a_redraw_drops_a_carted_good_that_became_hidden() {
+    let mut r = piglin_rig(38_700);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(DEBRIS);
+    r.add(SADDLED_STRIDER);
+    r.till.hidden.set(&[DEBRIS]);
+    r.show(p, m, true);
+    assert_eq!(r.cart(p), Some(BTreeMap::from([(SADDLED_STRIDER.to_owned(), 1)])));
+    assert_eq!(r.press(p, m, Deal::Accept), None);
+    assert_eq!((r.till.striders.get(), r.till.data(m).stock_count(DEBRIS)), (1, 1));
+}
+
+#[test]
 fn a_good_hidden_after_it_was_picked_is_not_sold() {
     let mut r = piglin_rig(38_500);
     let (p, m) = (r.player, r.mob);
