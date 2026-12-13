@@ -36,8 +36,4 @@ pub fn cmd_clear(host: &mut dyn ServerHost, _player: PlayerRef) -> Answer {
     Ok(0)
 }
 
-pub fn cmd_event(_host: &mut dyn ServerHost, _source: &CommandSource) -> Answer {
-    Err(Box::new(tr!("message.foundry_settlements.infest_no_spot", "No eligible cell for an infestation.")))
-}
-
 pub fn reset() {}
