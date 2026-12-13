@@ -363,7 +363,8 @@ fn confirm_kills(state: &mut State) {
     for (hunter, victim) in kills {
         for camp in &mut state.camps {
             if confirm_hunt_kill(camp, hunter, victim) {
-                log::info!("foundry: {}: hunt kill by colonist {hunter:032x}, creature {victim:016x}", camp.name);
+                let name = camp.colonists.iter().find(|c| c.uuid == hunter).map_or("?", |c| c.name.as_str());
+                log::info!("foundry: {}: hunt kill by {name}, creature {victim:016x}", camp.name);
             }
         }
     }
