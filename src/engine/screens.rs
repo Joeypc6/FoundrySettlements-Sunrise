@@ -248,12 +248,18 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 herd_live.push(crate::core::animals::ui_tab::HerdLive { uuid: row.uuid, baby, health, data });
             }
         }
-        let mut herd_homes: Vec<(String, String)> = Vec::new();
+        let mut herd_homes: Vec<crate::core::animals::ui_animal::HerdKind> = Vec::new();
+        let release_armed: Vec<u128> = state.animal_release_confirm.iter()
+            .filter(|((camp, who, _), at)| camp == camp_id && *who == viewer && at.elapsed() < std::time::Duration::from_secs(5))
+            .map(|((_, _, animal), _)| *animal)
+            .collect();
         if matches!(screen, Screen::HutAnimals(_)) {
             for row in &camp.herd {
-                if herd_homes.iter().any(|(kind, _)| *kind == row.kind) { continue; }
-                if let Some(home) = super::animals::def(&*host, &row.kind).and_then(|d| d.herd) {
-                    herd_homes.push((row.kind.clone(), home));
+                if herd_homes.iter().any(|h| h.kind == row.kind) { continue; }
+                let Some(def) = super::animals::def(&*host, &row.kind) else { continue };
+                if let Some(home) = def.herd.clone() {
+                    let trains = crate::core::animals::ui_animal::learnable(&def).contains(&true);
+                    herd_homes.push(crate::core::animals::ui_animal::HerdKind { kind: row.kind.clone(), home, trains });
                 }
             }
         }
@@ -279,7 +285,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             night: false,
             power: None,
         };
-        let mut live = Live { viewer_pos, herd: herd_live, herd_homes, asks, ..Default::default() };
+        let mut live = Live { viewer_pos, herd: herd_live, herd_homes, release_armed, asks, ..Default::default() };
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
         }

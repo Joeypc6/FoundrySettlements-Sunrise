@@ -1,7 +1,7 @@
 //! The animal window and the hut Animals page (spec 7.2, 7.3). U2.
 
 use super::data::AnimalDef;
-use super::{AnimalClick, AnimalData, MasterRef, Order, Owner, Trainable, gather, jobs, train};
+use super::{AnimalClick, AnimalData, MasterRef, Order, Owner, Trainable, gather, jobs, tame, train};
 use crate::core::Work;
 use crate::core::camp::Camp;
 use crate::core::permissions::Action;
@@ -15,7 +15,15 @@ use crate::core::ui::view::{Body, Txt, View};
 /// The most colonists the master picker lists.
 const MASTER_CHOICES: usize = 40;
 /// The most animals the hut page lists, to stay within `MAX_PAPER_ROWS`.
-pub(crate) const HUT_ANIMALS: usize = 45;
+pub(crate) const HUT_ANIMALS: usize = 35;
+
+/// A herd kind, the herder hut it belongs to and whether it can be trained.
+#[derive(Clone, Debug, Default)]
+pub struct HerdKind {
+    pub kind: String,
+    pub home: String,
+    pub trains: bool,
+}
 
 /// What the server knows of the loaded animal the window shows.
 #[derive(Clone, Debug, Default)]
@@ -52,6 +60,11 @@ pub(crate) fn access(camp: &Camp, player: u128, op: bool, data: &AnimalData) -> 
     }
 }
 
+/// Whether a click may act on the animal as it is now; a window left open outlives release, gifts and trades.
+pub(crate) fn may_click(camp: &Camp, player: u128, op: bool, data: &AnimalData) -> bool {
+    access(camp, player, op, data) == Some(true)
+}
+
 /// Whether a player animal may be given to `camp`'s colony by `player`.
 pub(crate) fn may_give(camp: &Camp, player: u128, op: bool, data: &AnimalData) -> bool {
     matches!(data.owner, Some(Owner::Player(owner)) if op || owner == player) && camp.colony_id != 0 && camp.can(player, Action::ManageHuts)
@@ -64,6 +77,49 @@ pub(crate) fn may_master(camp: &Camp, player: u128, master: Option<MasterRef>) -
         Some(MasterRef::Player(uuid)) => uuid == player,
         Some(MasterRef::Colonist(id)) => camp.colonists.iter().any(|c| c.id.0 == id && c.prisoner.is_none()),
     }
+}
+
+/// Whether a plain click mounts the animal; `saddled` and `harnessed` are what it wears.
+pub(crate) fn rideable(kind: &str, saddled: bool, harnessed: bool) -> bool {
+    match kind {
+        "minecraft:pig" | "minecraft:strider" => saddled,
+        "minecraft:happy_ghast" => harnessed,
+        "minecraft:skeleton_horse" | "minecraft:zombie_horse" | "minecraft:camel_husk" | "minecraft:nautilus" | "minecraft:zombie_nautilus" => true,
+        _ => tame::needs_vanilla_tame_flag(kind),
+    }
+}
+
+/// What makes an empty-hand click somebody else's.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct EmptyHand {
+    pub rideable: bool,
+    pub vanilla_sits: bool,
+    pub leashed_by_clicker: bool,
+    pub allay_holds_item: bool,
+    pub offhand_lead_or_tag: bool,
+}
+
+impl EmptyHand {
+    pub(crate) fn passes(self) -> bool {
+        self.rideable || self.vanilla_sits || self.leashed_by_clicker || self.allay_holds_item || self.offhand_lead_or_tag
+    }
+}
+
+/// Whether Give and Release must clear a vanilla owner; merging NBT without one would only reload the entity.
+pub(crate) fn needs_owner_reset(vanilla_owner: Option<u128>) -> bool {
+    vanilla_owner.is_some()
+}
+
+/// The trainables a kind can ever learn.
+pub(crate) fn learnable(def: &AnimalDef) -> [bool; 4] {
+    let mut obedient = AnimalData::default();
+    obedient.training[Trainable::Obedience.index()] = train::steps(Trainable::Obedience);
+    Trainable::ALL.map(|t| train::can_learn(def, &obedient, t))
+}
+
+/// The row's Train button: asks for everything the kind can learn, or for nothing.
+pub(crate) fn toggle_training(def: &AnimalDef, data: &mut AnimalData) {
+    data.train_want = if data.train_want.contains(&true) { [false; 4] } else { learnable(def) };
 }
 
 fn name_of(kind: &str) -> String {
@@ -217,19 +273,32 @@ pub(crate) fn hut_view(camp: &Camp, wp: u32, player: u128, live: &Live, scroll: 
         .herd
         .iter()
         .filter(|a| a.data.owner == Some(Owner::Colony(camp.colony_id)))
-        .filter(|a| live.herd_homes.iter().any(|(kind, home)| *kind == a.kind && jobs::hut_matches(hut, home)))
+        .filter_map(|a| live.herd_homes.iter().find(|h| h.kind == a.kind && jobs::hut_matches(hut, &h.home)).map(|h| (a, h.trains)))
         .collect();
     let mut b = Rows::new(camp, player);
-    for animal in herd.iter().take(HUT_ANIMALS) {
+    for &(animal, trains) in herd.iter().take(HUT_ANIMALS) {
         let current = live.herd.iter().find(|l| l.uuid == animal.uuid && l.data.owner == animal.data.owner && l.data.corpse.is_none());
         let data = current.map_or(&animal.data, |l| &l.data);
         let uuid = animal.uuid;
         b.push(Row::Header(Txt::lit(format!("{} ({})", animal.name, name_of(&animal.kind)))));
         b.push(health_row(current.and_then(|l| l.health)));
         b.push(Row::pair(key("herd_food"), Txt::lit(format!("{:.1}", data.food))));
-        button(&mut b, None, key("animals_open"), None, Click::Open(Screen::Animal(uuid)), current.is_some(), false);
+        let loaded = current.is_some();
+        let may = manage && loaded;
+        button(&mut b, None, key("animals_open"), None, Click::Open(Screen::Animal(uuid)), loaded, false);
+        let (now, order) = match data.order {
+            Order::Free => ("animals_free", Order::Follow),
+            Order::Follow => ("animals_follow", Order::Stay),
+            Order::Stay => ("animals_stay", Order::Free),
+        };
+        button(&mut b, Some(key(now)), key("herd_change_order"), None, Click::Animal(AnimalClick::SetOrder { uuid, order }), may, false);
+        let wanted = data.train_want.contains(&true);
+        button(&mut b, None, key("animals_train"), None, Click::Animal(AnimalClick::Train { uuid }), may && (trains || wanted), wanted);
         let tip = data.bonded.is_some().then(|| key("herd_bonded_confirm"));
-        button(&mut b, None, key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage && current.is_some(), animal.marks.slaughter);
+        button(&mut b, None, key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), may, animal.marks.slaughter);
+        let armed = live.release_armed.contains(&uuid);
+        let label = key(if armed { "animal_release_again" } else { "animals_release" });
+        button(&mut b, None, label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), may, armed);
     }
     if herd.len() > HUT_ANIMALS {
         let more = (herd.len() - HUT_ANIMALS).to_string();

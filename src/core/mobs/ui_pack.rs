@@ -14,7 +14,8 @@ pub struct PackLive {
     pub name: String,
     pub slots: u8,
     pub stacks: Vec<(String, u32)>,
-    pub held: Option<(String, u32)>,
+    /// The viewer's filled inventory slots: slot, item, count.
+    pub inventory: Vec<(u32, String, u32)>,
 }
 
 pub(crate) fn view(camp: &Camp, uuid: u128, player: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
@@ -52,16 +53,6 @@ pub(crate) fn view(camp: &Camp, uuid: u128, player: u128, live: &Live, scroll: u
 /// The pack rows, shared with the animal window.
 pub(crate) fn rows(b: &mut Rows, pack: &PackLive, manage: bool) {
     let uuid = pack.uuid;
-    let can_load = pack.stacks.len() < usize::from(pack.slots) && pack.held.is_some();
-    let held_lead = pack.held.as_ref().map(|(item, n)| Txt::lit(format!("{} x{n}", short(item).replace('_', " "))));
-    let load = Row::Button {
-        lead: held_lead,
-        label: Txt::key("screen.foundry_settlements.mobs_pack_load"),
-        tip: None,
-        enabled: manage && can_load,
-        marked: false,
-    };
-    b.act(load, Click::Mob(MobClick::PackLoad { uuid }));
     b.push(Row::Header(Txt::key("screen.foundry_settlements.mobs_pack")));
     if pack.stacks.is_empty() {
         b.push(Row::text(Txt::key("screen.foundry_settlements.nothing"), Tone::Muted));
@@ -86,6 +77,24 @@ pub(crate) fn rows(b: &mut Rows, pack: &PackLive, manage: bool) {
             };
             b.act(row, click);
         }
+    }
+    if pack.inventory.is_empty() {
+        return;
+    }
+    let room = pack.stacks.len() < usize::from(pack.slots);
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.mobs_pack_inventory")));
+    for (slot, item, count) in &pack.inventory {
+        let load = RowButton { label: Txt::key("screen.foundry_settlements.mobs_pack_load"), tip: None, right: false, enabled: manage && room, marked: false };
+        let row = Row::Goods {
+            icon: item.clone(),
+            title: Txt::lit(short(item).replace('_', " ")),
+            sub: Txt::lit(String::new()),
+            value: Txt::lit(format!("x{count}")),
+            tone: Tone::Ink,
+            tip: None,
+            buttons: vec![load],
+        };
+        b.act(row, Click::Mob(MobClick::PackLoad { uuid, slot: *slot, item: item.clone() }));
     }
 }
 

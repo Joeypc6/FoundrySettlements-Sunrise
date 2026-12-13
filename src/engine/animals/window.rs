@@ -1,7 +1,7 @@
 //! The animal's own window. Filled by U2.
 
 use crate::core::animals::tame as core_tame;
-use crate::core::animals::ui_animal::{self, AnimalLive};
+use crate::core::animals::ui_animal::{self, AnimalLive, EmptyHand};
 use crate::core::animals::{AnimalClick, AnimalData, Note, Order, Owner, train};
 use crate::core::camp::Camp;
 use crate::core::mobs::MobClick;
@@ -30,17 +30,24 @@ fn operator(host: &dyn ServerHost, state: &State, player: u128) -> bool {
     op_bypasses(level, state.rules.op_bypass_level, p.game_mode(host) == Some(GameMode::Creative))
 }
 
-/// Whether a plain click mounts the animal, so only the stick opens its window.
-fn rideable(host: &dyn Host, entity: EntityRef, kind: &str) -> bool {
-    if core_tame::needs_vanilla_tame_flag(kind) || matches!(kind, "minecraft:skeleton_horse" | "minecraft:zombie_horse") {
-        return true;
-    }
-    let slot = match kind {
-        "minecraft:pig" | "minecraft:strider" => EquipmentSlot::Saddle,
-        "minecraft:happy_ghast" => EquipmentSlot::Body,
-        _ => return false,
+fn equipped(host: &dyn Host, entity: EntityRef, slot: EquipmentSlot) -> Option<String> {
+    let stack = host.living(entity)?.with_equipment(host, slot, |s| s.project()).flatten().filter(|s| s.count() > 0)?;
+    stack.item().id(host).map(str::to_owned)
+}
+
+fn empty_hand(host: &mut dyn ServerHost, player: PlayerRef, entity: EntityRef, kind: &str, data: &AnimalData) -> EmptyHand {
+    let clicker = player.entity().uuid(host);
+    let leashed_by_clicker = match entity.leash_holder(&*host) {
+        Some(LeashHolder::Entity(holder)) => holder.uuid(host) == clicker,
+        _ => false,
     };
-    host.living(entity).and_then(|l| l.with_equipment(host, slot, |s| s.project()).flatten()).is_some_and(|s| s.count() > 0)
+    EmptyHand {
+        rideable: ui_animal::rideable(kind, equipped(host, entity, EquipmentSlot::Saddle).is_some(), equipped(host, entity, EquipmentSlot::Body).is_some()),
+        vanilla_sits: vanilla_sits(host, entity, data),
+        leashed_by_clicker,
+        allay_holds_item: kind == "minecraft:allay" && equipped(host, entity, EquipmentSlot::MainHand).is_some(),
+        offhand_lead_or_tag: matches!(equipped(host, player.entity(), EquipmentSlot::OffHand).as_deref(), Some("minecraft:lead" | "minecraft:name_tag")),
+    }
 }
 
 /// A vanilla pet keeps vanilla's empty-hand sit toggle; its window opens with the stick.
@@ -73,11 +80,8 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     if !flags.tamed || flags.downed || flags.corpse {
         return None;
     }
-    if !stick && rideable(&*host, entity, event.kind) {
-        return None;
-    }
     let data = super::read(host, entity)?;
-    if !stick && vanilla_sits(&*host, entity, &data) {
+    if !stick && empty_hand(host, player, entity, event.kind, &data).passes() {
         return None;
     }
     let uuid = entity.uuid(host)?;
@@ -140,14 +144,15 @@ fn store(host: &mut dyn ServerHost, entity: EntityRef, uuid: u128, data: &Animal
 /// A click of the animal window or the hut Animals page, checked again against the loaded animal; says what to show next.
 pub(crate) fn click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, camp_id: &CampKey, screen: Screen, click: &Click) -> Option<Screen> {
     let uuid = match click {
-        Click::Mob(MobClick::PackLoad { uuid } | MobClick::PackUnload { uuid, .. }) => *uuid,
+        Click::Mob(MobClick::PackLoad { uuid, .. } | MobClick::PackUnload { uuid, .. }) => *uuid,
         Click::Animal(
             AnimalClick::Slaughter { uuid }
             | AnimalClick::Release { uuid }
             | AnimalClick::GiveToColony { uuid }
             | AnimalClick::SetOrder { uuid, .. }
             | AnimalClick::SetMaster { uuid, .. }
-            | AnimalClick::ToggleTraining { uuid, .. },
+            | AnimalClick::ToggleTraining { uuid, .. }
+            | AnimalClick::Train { uuid },
         ) => *uuid,
         _ => return Some(screen),
     };
@@ -157,17 +162,17 @@ pub(crate) fn click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, 
     let Some(entity) = loaded(&*host, uuid) else { return Some(screen) };
     let Some(mut data) = super::read(host, entity) else { return Some(screen) };
     let op = try_with_state(|s| operator(&*host, s, viewer)).unwrap_or(false);
-    let allowed = with_state(|s| {
+    let (allowed, visible) = with_state(|s| {
         let campless = Camp::new(0, "", [0, 0, 0]);
         let camp = find_camp(s, camp_id).map_or(&campless, |c| &*c);
-        ui_animal::access(camp, viewer, op, &data)
+        (ui_animal::may_click(camp, viewer, op, &data), ui_animal::access(camp, viewer, op, &data).is_some())
     });
-    if allowed != Some(true) {
-        return Some(screen);
+    if !allowed {
+        return (visible || !matches!(screen, Screen::Animal(_))).then_some(screen);
     }
     match click {
-        Click::Mob(MobClick::PackLoad { .. }) => {
-            let _ = crate::engine::mobs::pack::handle_load(host, player, uuid);
+        Click::Mob(MobClick::PackLoad { slot, item, .. }) => {
+            let _ = crate::engine::mobs::pack::handle_load(host, player, uuid, *slot, item);
         }
         Click::Mob(MobClick::PackUnload { slot, .. }) => {
             let _ = crate::engine::mobs::pack::handle_unload(host, player, uuid, *slot);
@@ -199,6 +204,13 @@ pub(crate) fn click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, 
                 store(host, entity, uuid, &data);
             }
         }
+        Click::Animal(AnimalClick::Train { .. }) => {
+            if matches!(data.owner, Some(Owner::Colony(_))) && super::tame::snapshot_settings().training {
+                let def = super::def(&*host, &kind_of(&*host, entity)).unwrap_or_default();
+                ui_animal::toggle_training(&def, &mut data);
+                store(host, entity, uuid, &data);
+            }
+        }
         Click::Animal(AnimalClick::Slaughter { .. }) => {
             with_state(|s| {
                 let Some(row) = find_camp(s, camp_id).filter(|c| data.owner == Some(Owner::Colony(c.colony_id))).and_then(|c| c.herd.iter().find(|a| a.uuid == uuid)) else { return };
@@ -215,8 +227,14 @@ pub(crate) fn click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, 
         }
         Click::Animal(AnimalClick::Release { .. }) => {
             let confirmed = with_state(|s| confirm_herd_slaughter(&mut s.animal_release_confirm, camp_id, viewer, uuid, Instant::now()));
-            if confirmed && super::tame::release(host, entity) && matches!(screen, Screen::Animal(_)) {
-                return None;
+            if confirmed {
+                let downed = super::tame::live_flags(&*host, entity).downed;
+                if super::tame::release(host, entity) {
+                    reset_vanilla_owner(host, entity, downed);
+                    if matches!(screen, Screen::Animal(_)) {
+                        return None;
+                    }
+                }
             }
         }
         Click::Animal(AnimalClick::GiveToColony { .. }) => {
@@ -225,6 +243,27 @@ pub(crate) fn click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, 
         _ => {}
     }
     Some(screen)
+}
+
+/// No mod API clears a pet's vanilla owner; Sunrise reads an empty `Owner` as none.
+fn reset_vanilla_owner(host: &mut dyn ServerHost, entity: EntityRef, downed: bool) {
+    if !ui_animal::needs_owner_reset(host.living(entity).and_then(|l| l.owner(&*host))) {
+        return;
+    }
+    if let Some(mob) = host.mob(entity) {
+        if mob.is_in_sitting_pose(&*host) == Some(true) {
+            let _ = mob.set_in_sitting_pose(host, false);
+        }
+    }
+    let mut nbt = Compound::new();
+    nbt.insert(JavaString::from("Owner"), Tag::String(JavaString::from("")));
+    nbt.insert(JavaString::from("Sitting"), Tag::Byte(0));
+    let _ = entity.merge_nbt(host, nbt);
+    if downed {
+        let kind = kind_of(&*host, entity);
+        let now = super::downed::game_time(&*host);
+        super::downed::apply_lying_pose(host, entity, &kind, now);
+    }
 }
 
 fn give(host: &mut dyn ServerHost, viewer: u128, camp_id: &CampKey, entity: EntityRef, uuid: u128, data: &mut AnimalData, op: bool) {
@@ -236,15 +275,10 @@ fn give(host: &mut dyn ServerHost, viewer: u128, camp_id: &CampKey, entity: Enti
     }
     if let Some(mob) = host.mob(entity) {
         let _ = mob.clear_restriction(host);
-        if mob.is_in_sitting_pose(&*host) == Some(true) {
-            let _ = mob.set_in_sitting_pose(host, false);
-        }
     }
-    // No mod API clears a pet's vanilla owner; Sunrise reads an empty `Owner` as none.
-    let mut nbt = Compound::new();
-    nbt.insert(JavaString::from("Owner"), Tag::String(JavaString::from("")));
-    nbt.insert(JavaString::from("Sitting"), Tag::Byte(0));
-    let _ = entity.merge_nbt(host, nbt);
+    let downed = super::tame::live_flags(&*host, entity).downed;
+    reset_vanilla_owner(host, entity, downed);
+    // TODO(#772): once it lands, also call goals::tamed(host, entity, Owner::Colony(colony)) here.
     super::table::set_tamed(host, entity, Some(Owner::Colony(colony)));
     with_state(|s| super::tame::note(host, s, &Note::Tamed { uuid, player: viewer }));
 }

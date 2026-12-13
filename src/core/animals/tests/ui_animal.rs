@@ -1,7 +1,7 @@
 //! `animals_tests::ui_animal`.
 
 use super::super::data::AnimalDef;
-use super::super::ui_animal::{self, AnimalLive, HUT_ANIMALS};
+use super::super::ui_animal::{self, AnimalLive, EmptyHand, HUT_ANIMALS, HerdKind};
 use super::super::{AnimalClick, AnimalData, HerdAnimal, Marks, MasterRef, Order, Owner, Trainable};
 use crate::core::Work;
 use crate::core::camp::{Camp, Workplace};
@@ -23,6 +23,10 @@ fn camp() -> Camp {
 fn live(data: AnimalData) -> Live {
     let def = AnimalDef { trainability: Some(super::super::data::Trainability::Advanced), body_size: Some(1.0), ..Default::default() };
     Live { animal: Some(AnimalLive { uuid: 42, kind: "minecraft:cow".into(), name: "Daisy".into(), data, def, training_on: true, ..Default::default() }), ..Default::default() }
+}
+
+fn home(kind: &str, hut: &str) -> HerdKind {
+    HerdKind { kind: kind.into(), home: hut.into(), trains: true }
 }
 
 fn ranch(id: u32) -> Workplace {
@@ -125,7 +129,7 @@ fn hut_page_lists_only_its_own_kinds() {
     for (uuid, kind) in [(1, "minecraft:cow"), (2, "minecraft:sheep")] {
         camp.herd.push(HerdAnimal { uuid, kind: kind.into(), name: kind.into(), data: owned(Owner::Colony(1)), marks: Marks::default(), ..Default::default() });
     }
-    let herd_homes = vec![("minecraft:cow".to_owned(), "cowboy".to_owned()), ("minecraft:sheep".to_owned(), "shepherd".to_owned())];
+    let herd_homes = vec![home("minecraft:cow", "cowboy"), home("minecraft:sheep", "shepherd")];
     let live = Live { herd_homes, ..Default::default() };
     let (view, targets) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
     assert!(targets.rows.contains(&Click::Animal(AnimalClick::Slaughter { uuid: 1 })));
@@ -142,7 +146,95 @@ fn a_long_hut_list_stays_within_the_wire_limit() {
     for uuid in 0..(HUT_ANIMALS as u128 + 20) {
         camp.herd.push(HerdAnimal { uuid, kind: "minecraft:cow".into(), data: owned(Owner::Colony(1)), ..Default::default() });
     }
-    let live = Live { herd_homes: vec![("minecraft:cow".to_owned(), "cowboy".to_owned())], ..Default::default() };
+    let live = Live { herd_homes: vec![home("minecraft:cow", "cowboy")], ..Default::default() };
     let (view, _) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
     assert!(rows(&view).len() <= MAX_PAPER_ROWS);
+}
+
+#[test]
+fn a_loaded_hut_row_has_order_train_slaughter_and_two_click_release() {
+    let mut camp = camp();
+    camp.workplaces.push(ranch(4));
+    camp.herd.push(HerdAnimal { uuid: 1, kind: "minecraft:cow".into(), data: owned(Owner::Colony(1)), ..Default::default() });
+    let herd = vec![super::super::ui_tab::HerdLive { uuid: 1, baby: Some(false), health: Some((10.0, 10.0)), data: owned(Owner::Colony(1)) }];
+    let mut live = Live { herd, herd_homes: vec![home("minecraft:cow", "cowboy")], ..Default::default() };
+    let (view, targets) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
+    for click in [
+        AnimalClick::SetOrder { uuid: 1, order: Order::Follow },
+        AnimalClick::Train { uuid: 1 },
+        AnimalClick::Slaughter { uuid: 1 },
+        AnimalClick::Release { uuid: 1 },
+    ] {
+        assert_eq!(enabled(&view, &targets, click.clone()), Some(true), "{click:?}");
+    }
+    live.release_armed = vec![1];
+    let (view, targets) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
+    let at = targets.rows.iter().position(|c| *c == Click::Animal(AnimalClick::Release { uuid: 1 })).expect("release");
+    assert!(matches!(rows(&view)[at], Row::Button { marked: true, .. }));
+}
+
+#[test]
+fn the_train_button_asks_for_what_the_kind_can_learn_and_takes_it_back() {
+    let def = AnimalDef { trainability: Some(super::super::data::Trainability::Intermediate), ..Default::default() };
+    let mut data = AnimalData::default();
+    ui_animal::toggle_training(&def, &mut data);
+    assert_eq!(data.train_want, [true, true, false, false]);
+    ui_animal::toggle_training(&def, &mut data);
+    assert_eq!(data.train_want, [false; 4]);
+}
+
+#[test]
+fn mounts_are_rideable_and_pigs_only_saddled() {
+    for kind in ["horse", "donkey", "mule", "llama", "camel", "camel_husk", "nautilus", "zombie_nautilus", "skeleton_horse", "zombie_horse"] {
+        assert!(ui_animal::rideable(&format!("minecraft:{kind}"), false, false), "{kind}");
+    }
+    for kind in ["minecraft:pig", "minecraft:strider"] {
+        assert!(!ui_animal::rideable(kind, false, false));
+        assert!(ui_animal::rideable(kind, true, false));
+    }
+    assert!(!ui_animal::rideable("minecraft:happy_ghast", true, false));
+    assert!(ui_animal::rideable("minecraft:happy_ghast", false, true));
+    assert!(!ui_animal::rideable("minecraft:cow", true, true));
+}
+
+#[test]
+fn an_empty_hand_passes_through_for_mounts_pets_leads_and_allays() {
+    let none = EmptyHand::default();
+    assert!(!none.passes());
+    for case in [
+        EmptyHand { rideable: true, ..none },
+        EmptyHand { vanilla_sits: true, ..none },
+        EmptyHand { leashed_by_clicker: true, ..none },
+        EmptyHand { allay_holds_item: true, ..none },
+        EmptyHand { offhand_lead_or_tag: true, ..none },
+    ] {
+        assert!(case.passes(), "{case:?}");
+    }
+}
+
+#[test]
+fn only_a_vanilla_owner_is_reset() {
+    assert!(ui_animal::needs_owner_reset(Some(LEADER)));
+    assert!(!ui_animal::needs_owner_reset(None));
+}
+
+#[test]
+fn a_click_from_a_stale_window_is_refused_once_the_owner_changes() {
+    let camp = camp();
+    let mine = owned(Owner::Player(LEADER));
+    let colonys = owned(Owner::Colony(1));
+    assert!(open(&camp, LEADER, &live(mine.clone())).is_some() && ui_animal::may_click(&camp, LEADER, false, &mine));
+    assert!(open(&camp, LEADER, &live(colonys.clone())).is_some() && ui_animal::may_click(&camp, LEADER, false, &colonys));
+    for now in [AnimalData::default(), owned(Owner::Player(8)), owned(Owner::Colony(2))] {
+        assert!(!ui_animal::may_click(&camp, LEADER, false, &now), "{:?}", now.owner);
+    }
+}
+
+#[test]
+fn the_herd_tab_can_open_the_window_of_an_animal_without_a_pack() {
+    let mut camp = camp();
+    let open_click = Click::Open(Screen::Animal(42));
+    assert_eq!(crate::core::screens::apply(&mut camp, Screen::Animals(0), &open_click, false), Some(Screen::Animal(42)));
+    let (view, _) = open(&camp, LEADER, &live(owned(Owner::Colony(1)))).expect("cow window");
+    assert_eq!(view.title, crate::core::ui::view::Txt::lit("Daisy"));
 }
