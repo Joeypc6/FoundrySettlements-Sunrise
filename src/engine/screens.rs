@@ -737,7 +737,7 @@ fn handle_faction_gift(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128,
         Some(pts)
     });
     if let Some(points) = points {
-        let _ = player.tell(host, tr!("message.foundry_settlements.gift_sent", "%s took your gift: %s goodwill.", fname, format!("{points:+.1}")));
+        let _ = player.tell(host, crate::trx!("message.foundry_settlements.gift_sent", "%s took your gift: %s goodwill.", super::lang::lit(fname), super::lang::text(&crate::core::line::signed(&format!("{points:+.1}")))));
     }
     go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
 }

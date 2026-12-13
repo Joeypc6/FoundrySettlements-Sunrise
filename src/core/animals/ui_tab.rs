@@ -7,6 +7,7 @@ use crate::core::ui::paper::{PaperView, Row, Rows, Tone, targets};
 use crate::core::ui::registry::{TabDef, Window};
 use crate::core::ui::sheet::NO_TAB;
 use crate::core::ui::view::{Body, Txt, View};
+use crate::line;
 
 pub const TAB: TabDef = TabDef::opens(Window::Colony, "foundry:colony/animals", "family", "screen.foundry_settlements.animals_herd", 950, Screen::Animals(0));
 
@@ -34,6 +35,10 @@ fn order_key(order: Order) -> &'static str {
     }
 }
 
+fn training_values(training: [u8; 4]) -> Txt {
+    Txt::from(line!("screen.foundry_settlements.herd_training_values", "%s / %s / %s / %s", training[0], training[1], training[2], training[3]))
+}
+
 pub(crate) fn view(camp: &Camp, page: u8, player: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
     if !camp.admits(player) || page == 1 || page == 2 { return None; }
     let mut b = Rows::new(camp, player);
@@ -52,7 +57,7 @@ pub(crate) fn view(camp: &Camp, page: u8, player: u128, live: &Live, scroll: u16
         let health = current.and_then(|a| a.health).map(|(h, m)| Txt::lit(format!("{h:.1}/{m:.1}"))).unwrap_or_else(|| Txt::key("screen.foundry_settlements.herd_unavailable"));
         b.push(Row::pair(Txt::key(age), health));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.herd_food"), Txt::lit(format!("{:.1}", data.food))));
-        b.push(Row::pair(Txt::key("screen.foundry_settlements.herd_training"), Txt::lit(data.training.iter().map(u8::to_string).collect::<Vec<_>>().join(" / "))));
+        b.push(Row::pair(Txt::key("screen.foundry_settlements.herd_training"), training_values(data.training)));
         let next = match data.order { Order::Free => Order::Follow, Order::Follow => Order::Stay, Order::Stay => Order::Free };
         b.button(Some(Txt::key(order_key(data.order))), Txt::key("screen.foundry_settlements.herd_change_order"), None, Click::Animal(AnimalClick::SetOrder { uuid: animal.uuid, order: next }), current.is_some(), false);
         let tip = data.bonded.is_some().then(|| Txt::key("screen.foundry_settlements.herd_bonded_confirm"));

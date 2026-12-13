@@ -93,7 +93,7 @@ fn home(b: &mut Rows, w: &Workplace) {
     let room = m::max_workers(w.building_id(), w.tier);
     let staff = staff(camp, w);
     if room > 0 {
-        b.push(Row::pair(Txt::key("ui.foundry_settlements.hut_workers"), lit(format!("{} / {}", staff.len(), room))));
+        b.push(Row::pair(Txt::key("ui.foundry_settlements.hut_workers"), Txt::ratio(staff.len(), room)));
         for c in &staff {
             b.push(Row::text(Txt::Key { key: "ui.foundry_settlements.hut_worker_row".into(), args: vec![lit(c.name.clone()), lit(c.level().to_string())] }, Tone::Ink));
         }

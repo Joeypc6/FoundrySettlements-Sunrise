@@ -104,3 +104,19 @@ macro_rules! line {
         $crate::core::line::Line::new($key, $en)$(.with($arg))*
     };
 }
+
+/// A `{:+}`-formatted number; the sign is translatable because a bare "+3" draws as "3+" right-to-left.
+pub fn signed(number: &str) -> Line {
+    if let Some(digits) = number.strip_prefix('+') {
+        line!("ui.foundry_settlements.signed_plus", "+%s", digits)
+    } else if let Some(digits) = number.strip_prefix('-') {
+        line!("ui.foundry_settlements.signed_minus", "-%s", digits)
+    } else {
+        Line::lit(number)
+    }
+}
+
+/// "a / b"; translatable because a spaced slash between bare numbers draws as "b / a" right-to-left.
+pub fn ratio(a: impl ToString, b: impl ToString) -> Line {
+    line!("ui.foundry_settlements.ratio", "%s / %s", a.to_string(), b.to_string())
+}

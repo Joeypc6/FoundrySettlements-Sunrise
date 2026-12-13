@@ -3556,5 +3556,9 @@
   "guide.foundry_settlements.volatile_oil.3": "Die Regel volatile_oil_explodes steuert Explosionen.",
   "message.foundry_settlements.heart_attack": "%s hat einen Herzinfarkt und braucht sofort einen Arzt.",
   "ui.foundry_settlements.revival_risk": "%s (Nebenwirkungsrisiko %s%%)",
+  "ui.foundry_settlements.ratio": "%s / %s",
+  "ui.foundry_settlements.signed_plus": "+%s",
+  "ui.foundry_settlements.signed_minus": "-%s",
+  "screen.foundry_settlements.herd_training_values": "%s / %s / %s / %s",
   "ui.foundry_settlements.revival_no_serum": "Kein Wiederbelebungsserum im Lager."
 }
