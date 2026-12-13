@@ -1,9 +1,10 @@
 use crate::core::claims::Claim;
+use crate::core::damage::Settings;
 use crate::core::mobs::enderman as rules;
-use crate::engine::mobs::pack::pack_key_of;
+use crate::engine::mobs::pack::{carrier_of, drop_pack, pack_key_of};
 use crate::core::mobs::phantom::is_night_time;
 use crate::core::mobs::traits::MobTag;
-use crate::core::mobs::Note;
+use crate::core::mobs::{Note, TAG_LOOT};
 use crate::core::modules::item_name;
 use crate::core::placement::CellState;
 use crate::core::thoughts::DAY;
@@ -14,23 +15,67 @@ use mod_api::*;
 
 const EVERY: u64 = 100;
 const KIND: &str = "minecraft:enderman";
-/// Blocks past the claim a carrier is still looked for.
+/// Blocks past the claim the scan still reaches.
 const REACH: i32 = 64;
 const FLEE: i32 = 28;
 
 pub fn register(_r: &mut dyn Registrar) {}
 
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
+    crate::engine::damage::set_recording(Settings::of(&state.rules).records());
     if now % EVERY != 0 || host.level(crate::engine::DIMENSION) != Some(level) {
         return;
     }
     let day_time = level.day_time(&*host).unwrap_or(0).max(0) as u64;
-    let thefts = is_night_time(day_time) && level.difficulty(&*host) != Some("peaceful");
+    let peaceful = level.difficulty(&*host) == Some("peaceful");
+    settle_carriers(host, level, state, peaceful, now);
+    if peaceful || !is_night_time(day_time) {
+        return;
+    }
     for camp in 0..state.camps.len() {
         let claim = Claim::of(&state.camps[camp]);
         for entity in nearby(&*host, level, &claim) {
-            visit(host, level, state, camp, &claim, entity, thefts.then_some(day_time / DAY), now);
+            visit(host, level, state, camp, &claim, entity, day_time / DAY, now);
         }
+    }
+}
+
+/// Loaded carriers, however far they fled: peaceful gives the loot back, time takes it with them. A cargo
+/// entry whose carrier is not found stays, as an unloaded carrier looks the same as a gone one.
+fn settle_carriers(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, peaceful: bool, now: u64) {
+    let keys: Vec<u128> = state.cargo.keys().copied().collect();
+    for key in keys {
+        let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(carrier_of(key))) else { continue };
+        if !is_enderman(&*host, entity) {
+            continue;
+        }
+        let mut data = animals::read(host, entity).unwrap_or_default();
+        let expired = data.loot_until != 0 && now >= data.loot_until;
+        if data.pack_key != key || !(peaceful || expired) {
+            continue;
+        }
+        if peaceful {
+            let at = entity.position(&*host).unwrap_or_default();
+            drop_pack(host, level, state, key, at);
+        } else {
+            log::info!("foundry: an Enderman's loot is gone with it");
+            state.cargo.remove(&key);
+        }
+        data.pack_key = 0;
+        let _ = animals::write(host, entity, &data);
+        let _ = entity.discard(host);
+        state.dirty = true;
+    }
+}
+
+fn is_enderman(host: &dyn Host, entity: EntityRef) -> bool {
+    entity.kind(host).and_then(|k| k.id(host)).is_some_and(|k| k.as_str() == KIND)
+}
+
+pub fn mob_despawn(host: &dyn Host, event: &mut MobDespawnEvent<'_>) {
+    let entity = event.mob.entity();
+    if is_enderman(host, entity) && entity.tags(host).is_some_and(|tags| tags.contains(TAG_LOOT)) {
+        *event.result = Despawn::Deny;
     }
 }
 
@@ -42,7 +87,7 @@ fn nearby(host: &dyn ServerHost, level: LevelRef, claim: &Claim) -> Vec<EntityRe
     let host: &dyn Host = host;
     let mut found = Vec::new();
     let _ = level.visit_entities_in(host, min, max, &mut |e| {
-        if e.is_alive(host) == Some(true) && e.kind(host).and_then(|k| k.id(host)).is_some_and(|k| k.as_str() == KIND) {
+        if e.is_alive(host) == Some(true) && is_enderman(host, e) {
             found.push(e);
         }
         std::ops::ControlFlow::Continue(())
@@ -51,20 +96,11 @@ fn nearby(host: &dyn ServerHost, level: LevelRef, claim: &Claim) -> Vec<EntityRe
 }
 
 #[allow(clippy::too_many_arguments)]
-fn visit(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, camp: usize, claim: &Claim, entity: EntityRef, night: Option<u64>, now: u64) {
+fn visit(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, camp: usize, claim: &Claim, entity: EntityRef, night: u64, now: u64) {
     let mut data = animals::read(host, entity).unwrap_or_default();
     if data.pack_key != 0 {
-        if data.loot_until != 0 && now >= data.loot_until {
-            log::info!("foundry: an Enderman's loot is gone with it");
-            state.cargo.remove(&data.pack_key);
-            data.pack_key = 0;
-            let _ = animals::write(host, entity, &data);
-            let _ = entity.discard(host);
-            state.dirty = true;
-        }
         return;
     }
-    let Some(night) = night else { return };
     let inside = entity.position(&*host).is_some_and(|p| claim.holds(block_of(p)));
     if !inside || data.theft_night == night + 1 || table::get(entity.id()).tamed || state.camps[camp].rt.stockpiles.is_empty() {
         return;
@@ -179,7 +215,7 @@ pub fn change_block_pre(host: &mut dyn ServerHost, event: &mut EntityChangeBlock
         let _ = event.from.visit_properties(&*meta, &mut |k, v| props.push((k.to_owned(), v.to_owned())));
     }
     let container = host.level(crate::engine::DIMENSION).is_some_and(|l| l.capability(host, &ITEMS, pos, None).is_some());
-    if rules::blocks_pickup(event.kind, claimed, from_air, to_air, rules::is_protected_block(&from, container), rules::is_repairable(&from, &props)) {
+    if rules::blocks_pickup(event.kind, claimed, from_air, to_air, rules::is_protected_block(&from, container), crate::engine::damage::recording() && rules::is_repairable(&from, &props)) {
         return Flow::Cancel;
     }
     crate::engine::damage::taken(pos, from, props);

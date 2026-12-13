@@ -2,7 +2,7 @@
 
 use super::camp::{BuildOrder, Camp};
 use super::construction::{Class, Kind, classify};
-use super::mobs::enderman::TERRAIN;
+use super::mobs::enderman::{TERRAIN, TERRAIN_KEY};
 use super::rules::Rules;
 use super::{BlockView, Pos, World, blueprint, corpses, filth, work_orders_ui};
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,13 @@ pub struct GhostBlock {
     /// The block still stands, turned another way: no item is needed to put it right.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub turned: bool,
+}
+
+impl GhostBlock {
+    /// Where the order repairing this cell stands: its building, or the cell itself for taken terrain.
+    pub(crate) fn order_origin(&self) -> Pos {
+        if self.building == TERRAIN_KEY { self.pos } else { self.building }
+    }
 }
 
 /// A camp's ghosts, oldest first, one per cell.
@@ -153,6 +160,11 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// Whether a lost block can be written down at all.
+    pub fn records(&self) -> bool {
+        !self.off && self.cap > 0
+    }
+
     pub fn of(rules: &Rules) -> Settings {
         Settings { off: !rules.repair_ghosts, cap: rules.repair_ghost_cap.max(0) as usize, auto: rules.repair_auto, delay: rules.repair_delay_seconds.max(0) as u64 * 20 }
     }
@@ -281,7 +293,8 @@ pub fn item_for(block: &str) -> Option<String> {
     let item = match id {
         "redstone_wire" => "minecraft:redstone",
         "tripwire" => "minecraft:string",
-        "farmland" | "dirt_path" => "minecraft:dirt",
+        "farmland" | "dirt_path" | "grass_block" | "mycelium" | "podzol" => "minecraft:dirt",
+        "crimson_nylium" | "warped_nylium" => "minecraft:netherrack",
         "piston_head" | "moving_piston" | "nether_portal" | "end_portal" | "end_gateway" | "water_cauldron" | "lava_cauldron" | "powder_snow_cauldron"
         | "powder_snow" | "spawner" | "budding_amethyst" | "reinforced_deepslate" | "big_dripleaf_stem" | "cave_vines" | "cave_vines_plant"
         | "kelp_plant" | "twisting_vines_plant" | "weeping_vines_plant" => return None,
@@ -540,13 +553,13 @@ impl Camp {
         if !ghostable(&id, &props) || blueprint::same_block(&id, &ghost.block) {
             return false;
         }
-        let (other, building) = (self.damage.other_half(ghost), ghost.building);
+        let (other, building, origin) = (self.damage.other_half(ghost), ghost.building, ghost.order_origin());
         let cleared = !self.damage.remove(|g| g.pos == pos || Some(g.pos) == other).is_empty();
         if cleared {
             self.replace_blueprint_cell(building, pos, &id, &props);
         }
         // No builder may tear the new block out.
-        self.drop_ghost_order(building);
+        self.drop_order_at(building, origin);
         cleared
     }
 
@@ -665,15 +678,9 @@ impl Camp {
     pub(crate) fn damaged_building_name(&self, building: Pos) -> super::Arg {
         match self.standing_orders().into_iter().find(|o| o.origin == building) {
             Some(o) => o.blueprint.name.replace('_', " ").into(),
-            None if self.is_terrain(building) => crate::line!("message.foundry_settlements.damage_land", "Colony land").into(),
+            None if building == TERRAIN_KEY => crate::line!("message.foundry_settlements.damage_land", "Colony land").into(),
             None => crate::line!("block.foundry_settlements.town_hall", "Town Hall").into(),
         }
-    }
-
-    /// A ghost key with no building behind it: a block taken from the claim's ground.
-    pub(crate) fn is_terrain(&self, building: Pos) -> bool {
-        let taken = |g: &GhostBlock| g.building == building && g.pos == building && g.cause == Cause::Mob && g.block != TOWN_HALL;
-        self.hall != Some(building) && self.damage.ghosts().iter().any(taken)
     }
 
     /// The watch, the cap's report, and the ghosts that are filled or whose building is coming down.
@@ -692,6 +699,8 @@ impl Camp {
             self.rt.jail.notes.push(crate::line!("message.foundry_settlements.building_damaged", "%s is damaged: %s blocks.", name, n));
         }
         self.repair_tick(now);
+        // One-block terrain orders are no building: finished ones are not kept.
+        self.orders.retain(|o| !(o.done && o.blueprint.name == TERRAIN));
         if let Some(report) = self.take_drop_report() {
             for (building, n) in report {
                 log::warn!("foundry: {}: repair book full, dropped {n} of the oldest ghosts of the building at {building:?}", self.name);

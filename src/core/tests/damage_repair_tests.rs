@@ -378,3 +378,28 @@ fn redesign_updates_standing_blueprint_and_only_officers_can_cancel() {
         assert!(!camp.can(friend, Action::ManageHuts));
     }
 }
+
+#[test]
+fn many_taken_blocks_send_one_chat_line_and_order_one_block_each() {
+    let (mut camp, mut m) = built();
+    camp.rt.damage.settings.auto = false;
+    camp.rt.damage.settings.cap = usize::MAX;
+    m.time = 100;
+    for x in 0..300 {
+        assert!(camp.record_taken([x, 80, 30], "minecraft:dirt".into(), Vec::new(), 100));
+    }
+    camp.damage_tick(&m, 100);
+    assert_eq!(camp.rt.jail.notes.len(), 1);
+    let before = camp.orders.len();
+    let key = crate::core::mobs::enderman::TERRAIN_KEY;
+    assert!(camp.repair_building(key));
+    assert_eq!(camp.orders.len(), before + 300);
+    camp.damage_tick(&m, 800);
+    assert_eq!(camp.orders.len(), before + 300, "a planned block gets no second order");
+    let first = camp.ghost_order(key).unwrap().id;
+    assert!(camp.cancel_by_player(first));
+    assert_eq!(camp.damage.ghosts().len(), 299);
+    assert!(camp.damage.paused.is_empty(), "the other blocks still get repaired");
+    camp.forget_damage(Some(key));
+    assert!(camp.damage.ghosts().is_empty() && camp.ghost_order(key).is_none());
+}

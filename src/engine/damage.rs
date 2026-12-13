@@ -7,13 +7,14 @@ use super::state::{self, State, with_state};
 use super::{DIMENSION, FAKE_UUID, lang, townhall, world};
 use crate::core::camp::Camp;
 use crate::core::damage::{self, Cause, Props, Seen};
+use crate::core::mobs::enderman::TERRAIN_KEY;
 use crate::core::{Pos, World, blueprint, claims, filth};
 use crate::{tr, trx};
 use mod_api::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 /// Ticks an excused cell stays excused.
@@ -325,6 +326,16 @@ static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
 /// The overworld's game time at its last tick: the hooks have no clock of their own.
 static NOW: AtomicU64 = AtomicU64::new(0);
 static PROBED: AtomicUsize = AtomicUsize::new(0);
+/// Whether the rules let a lost block be written down, for hooks that must not take the state.
+static RECORDING: AtomicBool = AtomicBool::new(false);
+
+pub fn set_recording(on: bool) {
+    RECORDING.store(on, Ordering::Relaxed);
+}
+
+pub fn recording() -> bool {
+    RECORDING.load(Ordering::Relaxed)
+}
 
 fn snapshot() -> Option<Arc<Snapshot>> {
     SNAPSHOT.read().unwrap_or_else(|e| e.into_inner()).clone()
@@ -360,6 +371,7 @@ pub fn reset() {
     *pending() = None;
     NOW.store(0, Ordering::Relaxed);
     PROBED.store(0, Ordering::Relaxed);
+    set_recording(false);
 }
 
 /// The colony takes the block at `pos` itself (or lets a member): its loss, and what falls with it, is no damage.
@@ -436,7 +448,7 @@ fn heard(snap: &Snapshot, change: Change) -> Verdict {
 /// A creature takes the claim's block at `pos`: queued ahead of `block_changed`, so the record names it.
 pub(crate) fn taken(pos: Pos, block: String, props: Props) {
     let Some(camp) = townhall::claim_at(pos) else { return };
-    let building = snapshot().and_then(|s| s.cells.get(&pos).map(|site| site.building)).unwrap_or(pos);
+    let building = snapshot().and_then(|s| s.cells.get(&pos).map(|site| site.building)).unwrap_or(TERRAIN_KEY);
     let at = now();
     hooked(|p| p.push(Note { camp, building, pos, at, what: What::Gone { block, props, turned: false, cause: Cause::Mob } }));
 }
@@ -607,7 +619,8 @@ pub(crate) fn report(camp: &Camp) -> Vec<Text> {
         lines.push(trx!(
             "message.foundry_settlements.repair_building",
             "Building at %s: %s blocks. Needs: %s. Cause: %s.",
-            lang::lit(xyz(building)),
+            // Taken terrain has no building position: name its first block.
+            lang::lit(xyz(if building == TERRAIN_KEY { here[0].pos } else { building })),
             lang::lit(here.len().to_string()),
             lang::lit(if needs.is_empty() { "-".to_owned() } else { needs.join(", ") }),
             why

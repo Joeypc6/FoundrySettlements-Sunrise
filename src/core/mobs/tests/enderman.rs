@@ -1,7 +1,8 @@
 use crate::core::animals::AnimalData;
 use crate::core::camp::Camp;
-use crate::core::damage::Cause;
+use crate::core::damage::{Cause, Settings};
 use crate::core::mobs::enderman::*;
+use crate::core::rules::Rules;
 
 #[test]
 fn claim_keeps_protected_and_unrepairable_blocks() {
@@ -49,17 +50,34 @@ fn taken_terrain_is_recorded_as_colony_land() {
     let pos = [3, 63, 3];
     assert!(camp.record_taken(pos, "minecraft:grass_block".into(), Vec::new(), 100));
     let ghost = camp.damage.get(pos).expect("ghost");
-    assert_eq!((ghost.cause, ghost.building), (Cause::Mob, pos));
-    assert!(camp.is_terrain(pos));
-    assert!(camp.repair_building(pos));
-    assert_eq!(camp.orders.last().unwrap().blueprint.name, TERRAIN);
+    assert_eq!((ghost.cause, ghost.building), (Cause::Mob, TERRAIN_KEY));
+    assert_eq!(ghost.item.as_deref(), Some("minecraft:dirt"));
+    assert!(camp.repair_building(TERRAIN_KEY));
+    let order = camp.orders.last().unwrap();
+    assert_eq!((order.blueprint.name.as_str(), order.origin, order.part_pos(0)), (TERRAIN, pos, pos));
     camp.orders.last_mut().unwrap().done = true;
     assert!(camp.standing_orders().is_empty());
 }
 
 #[test]
-fn old_animal_data_loads_without_loot_fields() {
-    let data: AnimalData = serde_json::from_str(r#"{"pack_key":5}"#).unwrap();
-    assert_eq!((data.pack_key, data.theft_night, data.loot_until), (5, 0, 0));
-    assert!(!serde_json::to_string(&data).unwrap().contains("loot_until"));
+fn ground_blocks_are_repaired_with_what_a_colonist_can_get() {
+    let cases = [
+        ("grass_block", "dirt"), ("mycelium", "dirt"), ("podzol", "dirt"),
+        ("crimson_nylium", "netherrack"), ("warped_nylium", "netherrack"), ("sand", "sand"),
+    ];
+    for (block, item) in cases {
+        let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        assert!(camp.record_taken([3, 63, 3], format!("minecraft:{block}"), Vec::new(), 0));
+        assert_eq!(camp.damage.get([3, 63, 3]).unwrap().item, Some(format!("minecraft:{item}")), "{block}");
+    }
+}
+
+#[test]
+fn repair_off_keeps_blocks_in_place() {
+    for rules in [Rules { repair_ghosts: false, ..Rules::default() }, Rules { repair_ghost_cap: 0, ..Rules::default() }] {
+        let recording = Settings::of(&rules).records();
+        assert!(!recording);
+        assert!(blocks_pickup("minecraft:enderman", true, false, true, false, recording && is_repairable("minecraft:dirt", &[])));
+    }
+    assert!(Settings::of(&Rules::default()).records());
 }

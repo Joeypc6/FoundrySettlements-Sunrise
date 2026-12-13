@@ -7,6 +7,8 @@ pub const THEFT_CAP: u32 = 8;
 pub const LOOT_TICKS: u64 = 3 * DAY;
 /// Blueprint name of the one-block repair orders for taken terrain; they are not buildings.
 pub const TERRAIN: &str = "colony_land";
+/// The one damage-record key of all taken terrain, under the world so no building can have it.
+pub const TERRAIN_KEY: Pos = [0, -4096, 0];
 
 /// Whether an Enderman's block pick-up must be refused.
 pub fn blocks_pickup(kind: &str, claimed: bool, from_air: bool, to_air: bool, protected: bool, repairable: bool) -> bool {
@@ -49,7 +51,7 @@ pub fn theft_roll(uuid: u128, night: u64, percent: i32) -> bool {
 impl Camp {
     /// Records a block taken from the claim so repair puts it back.
     pub fn record_taken(&mut self, pos: Pos, block: String, props: Props, now: u64) -> bool {
-        let building = self.footprint(pos).unwrap_or(pos);
+        let building = self.footprint(pos).unwrap_or(TERRAIN_KEY);
         self.record_removed_with(building, vec![Seen { pos, block, props, turned: false }], Cause::Mob, now)
     }
 }

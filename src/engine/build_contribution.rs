@@ -169,7 +169,7 @@ fn aimed(pos: Pos, eye: [f64; 3], dir: [f64; 3], limit: f64) -> bool {
 fn expected_item<'a>(camp: &'a Camp, ask: ContributionRequest) -> Option<&'a str> {
     if ask.repair {
         let ghost = camp.damage.get(ask.pos)?;
-        (ask.order == 0 && ghost.building == ask.origin && !ghost.turned)
+        (ask.order == 0 && ghost.order_origin() == ask.origin && !ghost.turned)
             .then_some(ghost.item.as_deref())
             .flatten()
     } else {

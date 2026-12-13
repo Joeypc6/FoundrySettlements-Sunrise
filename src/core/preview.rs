@@ -262,11 +262,11 @@ fn repair_label(camp: &Camp, building: Pos, left: usize) -> Txt {
 pub fn repairs_near(camps: &[Camp], at: [f64; 3], filled: impl Fn(Pos, &str) -> bool, mut budget: usize) -> Vec<Ghost> {
     let mut found = Vec::new();
     for camp in camps {
-        let mut buildings: BTreeMap<Pos, Vec<&GhostBlock>> = BTreeMap::new();
+        let mut buildings: BTreeMap<(Pos, Pos), Vec<&GhostBlock>> = BTreeMap::new();
         for g in camp.damage.ghosts() {
-            buildings.entry(g.building).or_default().push(g);
+            buildings.entry((g.building, g.order_origin())).or_default().push(g);
         }
-        for (building, mut cells) in buildings {
+        for ((building, origin), mut cells) in buildings {
             // Far buildings are dropped before the world is read.
             if !tight(&cells).is_some_and(|all| near(all, at, RANGE)) {
                 continue;
@@ -274,17 +274,17 @@ pub fn repairs_near(camps: &[Camp], at: [f64; 3], filled: impl Fn(Pos, &str) -> 
             // A turned block stands there; its ghost goes when the book drops it.
             cells.retain(|g| g.turned || !filled(g.pos, &g.block));
             if let Some(plot) = tight(&cells).filter(|plot| near(*plot, at, RANGE)) {
-                found.push((camp, building, plot, cells));
+                found.push((camp, building, origin, plot, cells));
             }
         }
     }
-    found.sort_by_key(|(_, _, plot, _)| distance(*plot, at));
+    found.sort_by_key(|(_, _, _, plot, _)| distance(*plot, at));
     let mut out = Vec::new();
-    for (camp, building, plot, cells) in found {
+    for (camp, building, origin, plot, cells) in found {
         if budget == 0 {
             break;
         }
-        let mut g = Ghost { origin: building, plot, ok: true, repair: true, label: repair_label(camp, building, cells.len()), ..Ghost::default() };
+        let mut g = Ghost { origin, plot, ok: true, repair: true, label: repair_label(camp, building, cells.len()), ..Ghost::default() };
         for cell in cells {
             if !g.push(cell.pos, &cell.block, cell.props.clone()) {
                 break;
@@ -549,6 +549,16 @@ mod tests {
         assert_eq!(farm.label.key, "preview.foundry_settlements.repair");
         assert_eq!((farm.label.args[0].en.as_str(), farm.label.args[1].en.as_str()), ("farm hut 1", "2"));
         assert_eq!(gs[0].label.args[0].key, "block.foundry_settlements.town_hall");
+    }
+
+    #[test]
+    fn taken_terrain_is_labelled_colony_land_at_its_block() {
+        let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+        assert!(camp.record_taken([3, 63, 3], "minecraft:dirt".into(), Vec::new(), 0));
+        let gs = repairs_near(&[camp], HERE, |_, _| false, MAX_ORDER_PARTS);
+        assert_eq!(gs.len(), 1);
+        assert_eq!(gs[0].origin, [3, 63, 3]);
+        assert_eq!(gs[0].label.args[0].key, "message.foundry_settlements.damage_land");
     }
 
     #[test]
