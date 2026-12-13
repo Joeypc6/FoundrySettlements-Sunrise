@@ -331,6 +331,7 @@ impl C<'_> {
             let cells = [room.imp.to_string(), format!("{:.1}", f64::from(room.beauty) / 10.0), format!("{:.2}", f64::from(room.clean) / 100.0), room.space.to_string(), room.wealth.to_string(), room.filth.to_string()];
             for ((_, _, _, right), cell) in cols.iter().zip(cells) {
                 let colour = if cell.starts_with('-') { BAD } else { INK };
+                let cell = self.txt(&Txt::signed(&cell));
                 self.right(&cell, x + right, y + 2.0, colour);
             }
             let target = Target::Send(self.id(Act::RoomSelect, row as u16));
@@ -366,7 +367,7 @@ impl C<'_> {
         self.fit_tip(&title, x0, y0, 150.0, TITLE);
         let area = self.fmt("ui.foundry_settlements.room_area", vec![lit(d.area), lit(d.doors)]);
         self.fit_tip(&area, x0, y0 + step, 150.0, MUTED);
-        let imp = self.fmt("ui.foundry_settlements.room_imp", vec![d.imp_name.clone(), lit(format!("{:.1}", f64::from(d.imp) / 10.0))]);
+        let imp = self.fmt("ui.foundry_settlements.room_imp", vec![d.imp_name.clone(), Txt::signed(&format!("{:.1}", f64::from(d.imp) / 10.0))]);
         self.sprite("room_stat_impressiveness", [x0, y0 + 2.0 * step, 8.0, 8.0]);
         self.fit_tip(&imp, x0 + 10.0, y0 + 2.0 * step, 140.0, INK);
         // The mood it gives; who feels it is in the tooltip.
@@ -376,13 +377,13 @@ impl C<'_> {
             let feels = self.txt(f);
             self.info([x0, y0 + 3.0 * step - 1.0, 150.0, 10.0], format!("{mood}\n{feels}"));
         }
-        let beauty = self.fmt("ui.foundry_settlements.room_beauty", vec![d.beauty_word.clone(), lit(format!("{:.1}", f64::from(row.beauty) / 10.0))]);
+        let beauty = self.fmt("ui.foundry_settlements.room_beauty", vec![d.beauty_word.clone(), Txt::signed(&format!("{:.1}", f64::from(row.beauty) / 10.0))]);
         self.sprite("room_stat_beauty", [x0, y0 + 4.0 * step, 8.0, 8.0]);
         self.fit_tip(&beauty, x0 + 10.0, y0 + 4.0 * step, 140.0, INK);
         let space = self.fmt("ui.foundry_settlements.room_space", vec![d.space_word.clone(), lit(row.space)]);
         self.sprite("room_stat_space", [x0, y0 + 5.0 * step, 8.0, 8.0]);
         self.fit_tip(&space, x0 + 10.0, y0 + 5.0 * step, 140.0, INK);
-        let clean = self.fmt("ui.foundry_settlements.room_clean", vec![d.clean_word.clone(), lit(format!("{:.2}", f64::from(row.clean) / 100.0)), lit(row.filth)]);
+        let clean = self.fmt("ui.foundry_settlements.room_clean", vec![d.clean_word.clone(), Txt::signed(&format!("{:.2}", f64::from(row.clean) / 100.0)), lit(row.filth)]);
         self.sprite("room_stat_clean", [x0, y0 + 6.0 * step, 8.0, 8.0]);
         self.fit_tip(&clean, x0 + 10.0, y0 + 6.0 * step, 140.0, if row.filth > 0 { BAD } else { INK });
         // The right column: the temperature, the building, what stands in it and the sleepers.

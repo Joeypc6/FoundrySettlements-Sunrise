@@ -167,6 +167,14 @@ impl Txt {
         Txt::Lit(s.into())
     }
 
+    pub fn signed(number: &str) -> Txt {
+        crate::core::line::signed(number).into()
+    }
+
+    pub fn ratio(a: impl ToString, b: impl ToString) -> Txt {
+        crate::core::line::ratio(a, b).into()
+    }
+
     pub fn key(key: &str) -> Txt {
         Txt::Key { key: key.to_owned(), args: Vec::new() }
     }

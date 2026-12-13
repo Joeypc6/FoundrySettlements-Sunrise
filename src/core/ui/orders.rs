@@ -229,7 +229,7 @@ pub fn orders(camp: &Camp, live: &Live, t: &mut Ext) -> Orders {
             Some(needs) => needs,
             None => match wo::first_missing(camp, o) {
                 Some((item, n)) => line!("screen.foundry_settlements.wo_needs", "Needs %s %s", n, short(&item)),
-                None => line!("screen.foundry_settlements.wo_kind_at", "%s at %s", o.kind.title(), wo::at(o.origin)),
+                None => line!("screen.foundry_settlements.wo_kind_at", "%s at %s", o.kind.title(), crate::core::line::coords(o.origin)),
             },
         };
         let row = OrderRow {

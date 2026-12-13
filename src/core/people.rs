@@ -458,3 +458,10 @@ pub fn female(name: &str, uuid: u128) -> bool {
         uuid % 2 == 0
     }
 }
+
+/// The first line of `/foundry colonist`: who they are, their job, mood and traits.
+pub fn sheet_head(c: &super::camp::Colonist, job: Line) -> Line {
+    let mood = super::line::signed(&c.mood.to_string());
+    let traits = Line::joined(c.traits.iter().map(|t| t.name_line()).collect(), ", ");
+    crate::line!("message.foundry_settlements.sheet_head", "%s - level %s %s - %s (%s) - traits: %s", &c.name, c.level().to_string(), job, mood_line(c.mood), mood, traits)
+}
