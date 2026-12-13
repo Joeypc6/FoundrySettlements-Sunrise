@@ -201,7 +201,7 @@ impl Till for Game {
     }
 
     fn discard(&self, host: &mut dyn ServerHost, entity: EntityRef) {
-        if entity.discard(host).is_err() {
+        if !entity.discard(host) {
             log::warn!("could not discard a sold strider or its rider");
         }
     }
@@ -293,7 +293,8 @@ fn viewers(s: &State, mob: u128) -> Vec<u128> {
 /// The window's contents and the session it starts with. An in-place redraw of an unchanged seller keeps the cart.
 pub(crate) fn view(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mob: u128, in_place: bool, scroll: u16) -> Option<(View, Targets, Session)> {
     let (_, data) = revalidate(till, host, player, mob).ok()?;
-    let data = visible(data, till.hidden(player, &data.kind));
+    let hidden = till.hidden(player, &data.kind);
+    let data = visible(data, hidden);
     let slots = till.slots(host, player)?;
     let mut cart = if in_place { with_state(|s| session_of(s, player, mob)).filter(|x| x.rev == data.rev).map(|x| x.cart) } else { None }.unwrap_or_default();
     for item in cart.keys().cloned().collect::<Vec<_>>() {

@@ -175,7 +175,7 @@ fn trade(host: &mut dyn ServerHost, event: &EntityInteractEvent<'_>) -> Option<I
     if !may_trade(&*host, player.uuid(), piglin) {
         return None;
     }
-    let uuid = piglin.uuid(&*host)?;
+    let uuid = piglin.uuid(host)?;
     let day = piglin.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64 / 24_000;
     refresh(host, piglin, uuid, day);
     seller::open(host, player, piglin).then_some(InteractionResult::Success)
