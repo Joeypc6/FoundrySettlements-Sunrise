@@ -2437,6 +2437,14 @@ impl World for SunriseWorld<'_, '_> {
         }).collect()
     }
 
+    fn apply_bone_meal(&mut self, c: ColonistId, pos: Pos) -> Result<(), Reason> {
+        let stack = self.stack_of("minecraft:bone_meal", 1).ok_or_else(|| Reason::Refused("unknown item".into()))?;
+        let point = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
+        let hit = BlockHit::new(point, [0, 1, 0], false);
+        let result = self.act(c, PlayerAction::UseOn { hand: Hand::Main, pos, hit }, Some(stack), point, false)?;
+        if result.outcome == ActionOutcome::Consumed { Ok(()) } else { Err(Reason::Refused(format!("{:?}", result.outcome))) }
+    }
+
     fn ready_to_breed(&self, handle: u64) -> bool {
         let Some(entity) = self.creature(handle) else { return false };
         let Some(nbt) = entity.nbt(&mut **self.host.borrow_mut()) else { return false };

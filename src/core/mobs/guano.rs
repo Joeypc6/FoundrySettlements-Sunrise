@@ -9,7 +9,6 @@ pub const DROP_INTERVAL: u64 = 24_000;
 const CHECK_EVERY: u64 = 200;
 const CAP_RADIUS: i32 = 4;
 const FLOOR_DEPTH: i32 = 16;
-const BONE_MEAL: &str = "minecraft:bone_meal";
 
 pub fn is_fertiliser(item: &str) -> bool {
     item == GUANO
@@ -73,16 +72,15 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
     }
 }
 
-/// Uses one guano on the crop at `pos`; the game only knows bone meal, so the guano is kept until that worked.
+/// Uses one guano on the crop at `pos`; it is only taken once the bone meal effect worked.
 pub(crate) fn fertilise(camp: &Camp, w: &mut dyn World, id: ColonistId, pos: Pos) -> Result<bool, Reason> {
     if !camp.rt.mob_rules.bat_guano || !growing(w, pos) {
         return Ok(true);
     }
-    w.give(id, BONE_MEAL, None)?;
-    if let Err(reason) = w.use_on(id, pos, BONE_MEAL) {
-        w.consume(id, BONE_MEAL)?;
-        return Err(reason);
+    if w.cargo(id).get(GUANO).copied().unwrap_or(0) == 0 {
+        return Err(Reason::WaitingFor(GUANO.to_owned()));
     }
+    w.apply_bone_meal(id, pos)?;
     w.consume(id, GUANO)?;
     Ok(true)
 }

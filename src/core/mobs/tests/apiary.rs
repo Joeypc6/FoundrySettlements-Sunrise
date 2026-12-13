@@ -22,6 +22,8 @@ struct Farm {
     fed: Vec<u64>,
     refuse_use: bool,
     unloaded: bool,
+    full: bool,
+    spilled: u32,
 }
 
 impl World for Farm {
@@ -57,6 +59,10 @@ impl World for Farm {
         Ok(())
     }
     fn give(&mut self, _: ColonistId, item: &str, _: Option<&str>) -> Result<(), Reason> {
+        if self.full {
+            self.spilled += 1;
+            return Ok(());
+        }
         *self.cargo.entry(item.into()).or_default() += 1;
         Ok(())
     }
@@ -99,11 +105,11 @@ impl World for Farm {
     fn harvest(&mut self, _: ColonistId, _: Pos) -> Result<(), Reason> {
         Ok(())
     }
-    fn use_on(&mut self, c: ColonistId, _: Pos, item: &str) -> Result<(), Reason> {
-        if self.refuse_use {
-            return Err(Reason::Refused("no".into()));
-        }
-        self.consume(c, item)
+    fn use_on(&mut self, _: ColonistId, _: Pos, _: &str) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn apply_bone_meal(&mut self, _: ColonistId, _: Pos) -> Result<(), Reason> {
+        if self.refuse_use { Err(Reason::Refused("no".into())) } else { Ok(()) }
     }
     fn eat(&mut self, _: ColonistId, _: &str) -> Result<u32, Reason> {
         Ok(0)
@@ -349,16 +355,16 @@ fn harvest_without_a_bottle_leaves_the_honey() {
 #[test]
 fn fertilising_uses_exactly_one_guano() {
     let camp = camp();
-    let mut w = Farm { refuse_use: true, ..Farm::default() };
+    let mut w = Farm { refuse_use: true, full: true, ..Farm::default() };
     w.blocks.insert([4, 64, 4], ("minecraft:wheat", false));
     w.cargo.insert(crate::core::mobs::GUANO.into(), 3);
     assert!(guano::fertilise(&camp, &mut w, ColonistId(1), [4, 64, 4]).is_err());
     assert_eq!(w.cargo[crate::core::mobs::GUANO], 3);
-    assert_eq!(w.cargo["minecraft:bone_meal"], 0);
     w.refuse_use = false;
     assert_eq!(guano::fertilise(&camp, &mut w, ColonistId(1), [4, 64, 4]), Ok(true));
     assert_eq!(w.cargo[crate::core::mobs::GUANO], 2);
-    assert_eq!(w.cargo["minecraft:bone_meal"], 0);
+    assert_eq!(w.spilled, 0);
+    assert!(!w.cargo.contains_key("minecraft:bone_meal"));
 }
 
 #[test]
@@ -383,4 +389,15 @@ fn unloaded_surroundings_are_not_reported_as_no_beehive() {
     let w = Farm { unloaded: true, ..Farm::default() };
     harvests(&mut camp, &w);
     assert!(camp.rt.notices.is_empty());
+}
+
+#[test]
+fn a_second_bee_out_of_reach_costs_no_flower() {
+    let mut camp = worker();
+    let mut w = Farm { bees: vec![bee(1, 2.5), bee(2, 5.5)], ..Farm::default() };
+    w.cargo.insert(POPPY.into(), 2);
+    let feed = Action::BreedBees { pair: [1, 2], food: POPPY.into() };
+    assert_eq!(apiary::act(&mut camp, 0, &mut w, &feed, 0), Ok(true));
+    assert!(w.fed.is_empty());
+    assert_eq!(w.cargo[POPPY], 2);
 }

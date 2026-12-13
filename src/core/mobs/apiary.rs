@@ -1,7 +1,7 @@
 use crate::core::camp::{Camp, Colonist, block_of};
 use crate::core::claims::Claim;
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{BlockView, Counts, Creature, Line, Pos, Reason, ToolKind, Work, World, manhattan, modules};
+use crate::core::{BlockView, Counts, Creature, Line, Pos, Reason, ToolKind, Vec3, Work, World, manhattan, modules};
 use crate::line;
 
 const SCAN_RADIUS: i32 = 16;
@@ -10,6 +10,7 @@ const SCAN_EVERY: u64 = 600;
 const HARVEST_TICKS: u32 = 20;
 const XP_HARVEST: u32 = 5;
 const PAIR_RANGE: f64 = 4.0;
+const FEED_REACH: f64 = 3.5;
 const FEED_TICKS: u32 = 10;
 const FULL_HONEY: &str = "5";
 const BEE: &str = "minecraft:bee";
@@ -143,8 +144,8 @@ fn may_feed(w: &dyn World, bee: &Creature) -> bool {
     bee.can_breed && !bee.baby && !bee.downed && !bee.corpse && w.ready_to_breed(bee.handle)
 }
 
-fn close(a: &Creature, b: &Creature) -> bool {
-    (0..3).map(|i| (a.pos[i] - b.pos[i]).powi(2)).sum::<f64>() <= PAIR_RANGE * PAIR_RANGE
+fn within(a: Vec3, b: Vec3, range: f64) -> bool {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>() <= range * range
 }
 
 fn plan_breeding(camp: &Camp, w: &dyn World, board: &mut Vec<Job>, claim: &Claim, hut: u32, station: Pos, hives: usize) {
@@ -154,11 +155,11 @@ fn plan_breeding(camp: &Camp, w: &dyn World, board: &mut Vec<Job>, claim: &Claim
     }
     let Some(food) = FLOWERS.iter().find(|f| camp.stock(w, f) >= 2) else { return };
     let ready: Vec<_> = bees.iter().filter(|b| may_feed(w, b)).collect();
-    let pair = ready.iter().enumerate().find_map(|(n, a)| ready[n + 1..].iter().find(|b| close(a, b)).map(|b| (*a, *b)));
+    let pair = ready.iter().enumerate().find_map(|(n, a)| ready[n + 1..].iter().find(|b| within(a.pos, b.pos, PAIR_RANGE)).map(|b| (*a, *b)));
     let Some((a, b)) = pair else { return };
     board.push(Job {
         key: JobKey::Breed { zone: hut, kind: BEE.to_owned() },
-        at: block_of(a.pos),
+        at: block_of(std::array::from_fn(|i| (a.pos[i] + b.pos[i]) / 2.0)),
         urgent: false,
         detail: Detail::Breed { food: (*food).to_owned(), pair: [a.handle, b.handle] },
     });
@@ -178,7 +179,7 @@ fn feed(camp: &mut Camp, i: usize, w: &mut dyn World, pair: [u64; 2], food: &str
     let bees = bees_near(w, &Claim::of(camp), block_of(here));
     let found = pair.map(|handle| bees.iter().find(|b| b.handle == handle && may_feed(w, b)));
     let [Some(a), Some(b)] = found else { return Ok(true) };
-    if !close(a, b) {
+    if !within(a.pos, b.pos, PAIR_RANGE) || !within(here, a.pos, FEED_REACH) || !within(here, b.pos, FEED_REACH) {
         return Ok(true);
     }
     for handle in pair {

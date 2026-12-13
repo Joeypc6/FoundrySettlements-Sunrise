@@ -371,6 +371,7 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
 pub fn action_target(action: &Action) -> Option<u64> {
     match action {
         Action::PackLoad { target, .. } | Action::PackUnload { target, .. } | Action::CureMob { target, .. } | Action::RepairGolem { target } => Some(*target),
+        Action::BreedBees { pair, .. } => Some(pair[0]),
         _ => None,
     }
 }
