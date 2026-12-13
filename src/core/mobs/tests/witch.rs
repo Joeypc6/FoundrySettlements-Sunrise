@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use crate::core::animals::mobrules::{Behaviour, MobRule, PROVOKE_TICKS as RULE_TICKS, Provoked, Reason};
+use crate::core::animals::mobrules::{Behaviour, MobRule, Reason, TAG_HOSTILE};
+use crate::core::mobs::{TAG_RAID, TAG_VISITOR};
 use crate::core::mobs::seller::{Held, Refusal, SLOTS, SellerData, settle};
 use crate::core::mobs::witch::*;
-use crate::core::traders::{EMERALD, Offer, buy_price, sell_price, value};
+use crate::core::traders::{EMERALD, Kind, Offer, buy_price, sell_price, value};
 
 const EYE: &str = "minecraft:spider_eye";
 
@@ -85,17 +86,6 @@ fn provocation_closes_her_for_one_day_and_never_shortens() {
 }
 
 #[test]
-fn a_witch_stays_angry_at_her_attacker_for_a_day() {
-    let mut p = Provoked::default();
-    p.hit_for(1, 2, 0, PROVOKE_TICKS);
-    p.hit(1, 3, 0);
-    assert!(p.allows(1, 2, PROVOKE_TICKS - 1) && !p.allows(1, 2, PROVOKE_TICKS));
-    assert!(!p.allows(1, 3, RULE_TICKS));
-    p.hit(1, 2, 10);
-    assert!(p.allows(1, 2, PROVOKE_TICKS - 1), "a later short hit keeps the long one");
-}
-
-#[test]
 fn spider_eyes_trade_both_ways_with_rounding() {
     let data = witch(vec![Offer { item: EYE.into(), lot: 4, left: 2 }]);
     assert_eq!((data.charge(EYE, 1), data.charge(EYE, 8)), (Some(1), Some(5)));
@@ -129,4 +119,20 @@ fn the_shipped_row_is_usable_and_priced() {
     for item in data.goods() {
         assert!(value(&item).is_some(), "{item}");
     }
+}
+
+#[test]
+fn only_bulk_and_exotic_caravans_accept_her_goods() {
+    for kind in [Kind::Bulk, Kind::Combat, Kind::Exotic, Kind::Slaver, Kind::TaxCollector] {
+        for item in [EYE, "minecraft:sugar", "minecraft:brown_mushroom", "minecraft:red_mushroom", "foundry_settlements:healing_herb"] {
+            assert_eq!(kind.accepts_item(item), matches!(kind, Kind::Bulk | Kind::Exotic), "{kind:?} {item}");
+        }
+    }
+}
+
+#[test]
+fn raid_and_hostile_tags_both_mark_a_witch_hostile() {
+    assert!(hostile_tagged(|t| t == TAG_HOSTILE));
+    assert!(hostile_tagged(|t| t == TAG_RAID), "a raid witch saved before this update");
+    assert!(!hostile_tagged(|t| t == TAG_VISITOR));
 }

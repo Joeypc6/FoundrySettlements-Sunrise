@@ -1,19 +1,25 @@
 //! MOBS D4b: the neutral witch trader; her window and settlement are `seller`'s.
 
 use super::seller::SellerData;
-use crate::core::animals::mobrules::{Behaviour, MobRule, Reason, behaviour, entity_behaviour};
+use crate::core::animals::mobrules::{Behaviour, MobRule, Reason, TAG_HOSTILE, behaviour, entity_behaviour};
 use crate::core::fishing::mix;
+use crate::core::mobs::TAG_RAID;
 use crate::core::thoughts::DAY;
 use crate::core::traders::Offer;
 
 pub const KIND: &str = "minecraft:witch";
-/// How long a hurt witch stays hostile and will not trade.
+/// How long a hurt witch will not trade; her anger is the neutral mob rule's.
 pub const PROVOKE_TICKS: u64 = DAY;
 pub const RESTOCK_DAYS: u64 = 3;
 
 /// Raid, patrol and reinforcement witches are tagged hostile and behave as vanilla.
 pub fn hostile_spawn(reason: Reason) -> bool {
     matches!(reason, Reason::Event | Reason::Patrol | Reason::Reinforcement)
+}
+
+/// Raid witches saved before the hostile tag carry only the raid tag.
+pub fn hostile_tagged(has: impl Fn(&str) -> bool) -> bool {
+    has(TAG_HOSTILE) || has(TAG_RAID)
 }
 
 /// Only a witch whose effective behaviour is neutral trades.

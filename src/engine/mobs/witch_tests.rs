@@ -158,3 +158,13 @@ fn a_failed_write_leaves_her_as_she_was() {
     assert_eq!(r.serve(9 * DAY), Ok(false), "a failed restock opens nothing");
     assert_eq!(r.data(), before);
 }
+
+#[test]
+fn players_and_colonists_are_people() {
+    let (colonist, skeleton) = (Some(1), Some(2));
+    assert!(by_person(Some(Holder::Player(1)), None, colonist));
+    assert!(by_person(Some(Holder::Entity(2)), colonist, colonist), "a colonist's own arrow");
+    assert!(!by_person(Some(Holder::Entity(2)), skeleton, colonist));
+    assert!(!by_person::<u32>(Some(Holder::Entity(2)), None, None));
+    assert!(!by_person(None, None, colonist));
+}

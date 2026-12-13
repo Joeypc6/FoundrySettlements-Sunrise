@@ -7,10 +7,21 @@ use crate::core::thoughts::DAY;
 use crate::engine::animals::{self, mobrules::reason_of};
 use crate::engine::mobs::seller::{self, Game, Stored, Till};
 use crate::engine::state::{self, Deferred, State};
+use crate::engine::COLONIST;
 use crate::line;
 use mod_api::*;
+use std::sync::OnceLock;
 
-pub fn register(_r: &mut dyn Registrar) {}
+static COLONIST_KIND: OnceLock<EntityTypeKey> = OnceLock::new();
+
+pub fn register(r: &mut dyn Registrar) {
+    let _ = COLONIST_KIND.set(r.entity_type_key(COLONIST));
+}
+
+/// Players, the crew's fake player, and colonists, who own their arrows themselves.
+pub(crate) fn by_person<K: PartialEq>(holder: Option<Holder>, kind: Option<K>, colonist: Option<K>) -> bool {
+    matches!(holder, Some(Holder::Player(_))) || colonist.is_some() && kind == colonist
+}
 
 pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, _state: &mut State, _now: u64) {}
 
@@ -29,8 +40,7 @@ pub fn damage_post(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_
     if event.kind != rules::KIND || event.entity <= 0 || event.container.new_damage() <= 0.0 {
         return;
     }
-    // Players, and colonists through the crew's fake player.
-    if matches!(level.causing().and_then(|c| c.holder()), Some(Holder::Player(_))) {
+    if level.causing().is_some_and(|c| by_person(c.holder(), c.kind(), COLONIST_KIND.get().copied())) {
         state::defer(Deferred::Mob(Note::WitchProvoked { entity: event.entity as u32 }));
     }
 }
@@ -79,7 +89,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     let data = animals::mob_rule(&*host, rules::KIND);
     let tags = witch.tags(&*host);
     let has = |tag: &str| tags.as_ref().is_some_and(|t| t.contains(tag));
-    let (hostile, neutral) = (has(TAG_HOSTILE), has(TAG_NEUTRAL));
+    let (hostile, neutral) = (rules::hostile_tagged(has), has(TAG_NEUTRAL));
     let uuid = witch.uuid(host)?;
     let now = player.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     let Some(served) = state::try_with_state(|state| {
@@ -112,7 +122,7 @@ pub fn note(host: &mut dyn ServerHost, _state: &mut State, note: &Note) {
     let Note::WitchProvoked { entity } = *note else { return };
     let Some(witch) = host.entity(entity).filter(|e| e.is_alive(&*host) == Some(true)) else { return };
     // A raid witch never trades, so nothing is saved on her.
-    if witch.tags(&*host).is_some_and(|t| t.contains(TAG_HOSTILE)) {
+    if witch.tags(&*host).is_some_and(|t| rules::hostile_tagged(|tag| t.contains(tag))) {
         return;
     }
     let Some(uuid) = witch.uuid(host) else { return };

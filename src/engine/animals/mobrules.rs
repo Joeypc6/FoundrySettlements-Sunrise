@@ -1,7 +1,6 @@
 //! Per-mob behaviour and spawn switches (spec 9A). M1.
 
 use crate::core::animals::mobrules::{self as core, Behaviour, MobRule, PROVOKE_RANGE, Provoked, Reason};
-use crate::core::mobs::witch;
 use crate::engine::state::State;
 use mod_api::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -109,12 +108,12 @@ fn provoked_latest(mob: i32, now: u64) -> Option<i32> {
         .and_then(|p| p.latest_attacker(mob, now))
 }
 
-fn provoked_hit(mob: i32, attacker: i32, now: u64, ticks: u64) {
+fn provoked_hit(mob: i32, attacker: i32, now: u64) {
     PROVOKED
         .write()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(Provoked::default)
-        .hit_for(mob, attacker, now, ticks);
+        .hit(mob, attacker, now);
 }
 
 fn provoked_forget(entity: i32) {
@@ -288,9 +287,7 @@ pub fn incoming(level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'
                 let eff = core::entity_behaviour(core::behaviour(victim_data.as_ref(), saved.get(event.kind)), tag_hostile, tag_neutral);
                 if eff == Behaviour::Neutral {
                     let now = level.game_time().unwrap_or(0).max(0) as u64;
-                    let by_person = matches!(causing.holder(), Some(Holder::Player(_)));
-                    let ticks = if event.kind == witch::KIND && by_person { witch::PROVOKE_TICKS } else { core::PROVOKE_TICKS };
-                    provoked_hit(event.entity, event.source.causing, now, ticks);
+                    provoked_hit(event.entity, event.source.causing, now);
                 }
             }
         }
