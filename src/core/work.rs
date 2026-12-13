@@ -316,7 +316,7 @@ impl Camp {
     }
 
     /// Whether `issuer` may order `kind` at `pos` now: rank, claim, and no colony structure in the way
-    /// (huts, the hall, storage and staged buildings have their own removal paths).
+    /// (huts, the hall, storage, staged buildings and cells awaiting repair have their own paths).
     fn block_order_allowed(&self, w: &dyn World, issuer: u128, pos: Pos, kind: &BlockOrderKind) -> Result<(), Reason> {
         let perm = if matches!(kind, BlockOrderKind::Break { .. }) { Perm::BreakBlocks } else { Perm::PlaceBlocks };
         if !self.can(issuer, perm) || !super::claims::Claim::of(self).holds(pos) {
@@ -330,6 +330,8 @@ impl Camp {
             || self.workplaces.iter().any(|wp| wp.origin == pos || wp.station == pos)
             || self.rt.stockpiles.contains(&pos)
             || self.orders.iter().any(|o| !o.done && super::build_orders::order_covers(o, pos))
+            // A lost building block or taken terrain waits for its repair, which would undo a block put there.
+            || self.damage.contains(pos)
         {
             return Err(Reason::Refused("part of the colony".into()));
         }
