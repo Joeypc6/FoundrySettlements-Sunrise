@@ -1,6 +1,7 @@
 //! Volatile oil: the item and its blast. Filled by F1.
 
-use crate::core::animals::{Settings, volatile_oil::{Fuses, OilItems, Puddles, Source, VOLATILE_OIL, fire_allowed, is_fuel_puddle, may_burn, puddle_cells, thrower_uuid}};
+use crate::core::animals::{Settings, volatile_oil::{Fuses, OilItems, Puddles, Source, VOLATILE_OIL, blast_plan, fire_allowed, is_fuel_puddle, may_burn, thrower_uuid}};
+use crate::core::permissions::op_bypasses;
 use crate::core::claims::Claim;
 use crate::core::{filth, fire::{Cause, MIN_SIZE}};
 use crate::engine::state::State;
@@ -13,6 +14,8 @@ static ITEMS: Mutex<Option<OilItems>> = Mutex::new(None);
 static EXPOSURE: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static FUSES: Mutex<Option<Fuses>> = Mutex::new(None);
 static PUDDLES: Mutex<Option<Puddles>> = Mutex::new(None);
+/// The claims a refused blast must spare, held only while that blast runs.
+static SHIELD: Mutex<Option<(Vec<Claim>, Source, bool)>> = Mutex::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static CONTAINER_SEQ: AtomicU64 = AtomicU64::new(1 << 32);
 
@@ -50,6 +53,12 @@ pub fn register(_r: &mut dyn Registrar) {
 /// F1.
 pub fn detonate(host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_>) {
     if event.dimension != crate::engine::DIMENSION || !ENABLED.load(Ordering::Relaxed) { return; }
+    let shield = SHIELD.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some((claims, source, bypass)) = shield {
+        event.entities.retain(|entity| {
+            entity.position(&*host).is_none_or(|p| may_burn(&claims, source, p.map(|v| v.floor() as i32), bypass))
+        });
+    }
     event.entities.retain(|entity| {
         let oil = count(&*host, *entity).is_some_and(|n| (1..=64).contains(&n));
         if oil { EXPOSURE.lock().unwrap_or_else(|e| e.into_inner()).push(entity.id()); }
@@ -105,17 +114,23 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     let claims: Vec<Claim> = if due.is_empty() { Vec::new() } else { state.camps.iter().map(Claim::of).collect() };
     let burns = !due.is_empty() && fire_setting(&*host, state.rules.fire_spread);
     for (at, radius, source) in due.into_iter().filter(|_| rules.volatile_oil_explodes) {
-        let bypass = matches!(source, Source::Thrown(Some(p)) if crate::engine::townhall::op_bypass(&*host, p));
-        let cells = puddle_cells(at, radius);
-        let allowed = cells.iter().all(|c| may_burn(&claims, source, *c, bypass));
-        let interaction = if allowed { ExplosionInteraction::Mob } else { ExplosionInteraction::None };
-        let _ = level.explode(host, None, at, radius / 2.0, allowed && burns, interaction, ExplosionSettings::default());
-        if burns {
-            let open = cells.into_iter().filter(|c| may_burn(&claims, source, *c, bypass));
-            spill(state, open, now);
+        let bypass = matches!(source, Source::Thrown(Some(p)) if bypasses(&*host, p, state.rules.op_bypass_level));
+        let plan = blast_plan(&claims, source, at, radius, bypass, burns);
+        let interaction = if plan.allowed { ExplosionInteraction::Mob } else { ExplosionInteraction::None };
+        if !plan.allowed {
+            *SHIELD.lock().unwrap_or_else(|e| e.into_inner()) = Some((claims.clone(), source, bypass));
         }
+        let _ = level.explode(host, None, at, radius / 2.0, plan.fire, interaction, ExplosionSettings::default());
+        *SHIELD.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        spill(state, plan.puddles.into_iter(), now);
     }
     light_puddles(host, level, state, now);
+}
+
+/// The op bypass with the colony's level passed in: the tick already holds the state.
+fn bypasses(host: &dyn ServerHost, player: u128, op_level: i32) -> bool {
+    let Some(p) = host.player(player) else { return false };
+    op_bypasses(i32::from(p.permission_level(host).unwrap_or(0)), op_level, p.game_mode(host) == Some(GameMode::Creative))
 }
 
 fn thrower(host: &mut dyn ServerHost, item: EntityRef) -> Option<u128> {
@@ -160,8 +175,31 @@ fn light_puddles(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, 
 /// F1.
 pub fn reset() {
     *PUDDLES.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *SHIELD.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *ITEMS.lock().unwrap_or_else(|e| e.into_inner()) = None;
     EXPOSURE.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *FUSES.lock().unwrap_or_else(|e| e.into_inner()) = None;
     ENABLED.store(false, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mod_api::testing::FakeHost;
+
+    #[test]
+    fn only_a_creative_operator_at_the_colony_level_bypasses_while_the_state_is_held() {
+        let mut host = FakeHost::new();
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        let player = host.players.join(7, 1, level);
+        player.permission_level = 2;
+        player.set_game_mode(GameMode::Creative);
+        crate::engine::state::with_state(|_| {
+            assert!(bypasses(&host, 7, 2));
+            assert!(!bypasses(&host, 7, 3));
+            assert!(!bypasses(&host, 8, 2));
+        });
+        host.players.get_mut(7).unwrap().set_game_mode(GameMode::Survival);
+        assert!(!bypasses(&host, 7, 2));
+    }
 }

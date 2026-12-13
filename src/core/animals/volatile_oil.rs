@@ -34,10 +34,34 @@ pub enum Source {
 pub fn may_burn(claims: &[Claim], source: Source, cell: Pos, bypass: bool) -> bool {
     let Some(i) = claims::claimed_by(claims, cell) else { return true };
     match source {
-        Source::Thrown(Some(player)) => bypass || claims::may(claims, player, cell, Action::PlaceBlocks),
+        Source::Thrown(Some(player)) => {
+            bypass || [Action::PlaceBlocks, Action::BreakBlocks].into_iter().all(|a| claims::may(claims, player, cell, a))
+        }
         Source::Thrown(None) => false,
         Source::Stored(at) => claims::claimed_by(claims, at) == Some(i),
     }
+}
+
+/// Every column a blast's rays can reach: the square out to `radius`, rounded outward.
+pub fn reach_columns(at: [f64; 3], radius: f32) -> Vec<Pos> {
+    let r = f64::from(radius);
+    let span = |c: f64| (c - r).floor() as i32..=(c + r).floor() as i32;
+    let y = at[1].floor() as i32;
+    span(at[0]).flat_map(|x| span(at[2]).map(move |z| [x, y, z])).collect()
+}
+
+/// What one blast may do. A refused blast keeps its blocks, sets no fire and spills nothing.
+#[derive(Debug, PartialEq)]
+pub struct BlastPlan {
+    pub allowed: bool,
+    pub fire: bool,
+    pub puddles: Vec<Pos>,
+}
+
+pub fn blast_plan(claims: &[Claim], source: Source, at: [f64; 3], radius: f32, bypass: bool, burns: bool) -> BlastPlan {
+    let allowed = reach_columns(at, radius).into_iter().all(|c| may_burn(claims, source, c, bypass));
+    let fire = allowed && burns;
+    BlastPlan { allowed, fire, puddles: if fire { puddle_cells(at, radius) } else { Vec::new() } }
 }
 
 /// Whether the world and colony settings let the oil leave fire behind.

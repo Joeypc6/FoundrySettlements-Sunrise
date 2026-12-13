@@ -1,7 +1,7 @@
 //! `animals_tests::volatile_oil`.
 
 use crate::core::animals::{Settings, volatile_oil};
-use crate::core::animals::volatile_oil::{Source, fire_allowed, may_burn, thrower_uuid};
+use crate::core::animals::volatile_oil::{Source, blast_plan, fire_allowed, may_burn, reach_columns, thrower_uuid};
 use crate::core::camp::Camp;
 use crate::core::claims::Claim;
 
@@ -135,4 +135,31 @@ fn the_saved_thrower_reads_back_as_a_uuid() {
     let ints = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
     assert_eq!(thrower_uuid(&ints), Some(uuid));
     assert_eq!(thrower_uuid(&ints[..3]), None);
+}
+
+#[test]
+fn a_blast_beside_a_border_is_checked_to_the_edge_of_its_reach() {
+    let camp = Camp::new(1, "Home", [80, 64, 0]);
+    let claims = vec![Claim::of(&camp)];
+    let border = (0..).find(|x| claims[0].holds([*x, 64, 0])).unwrap();
+    let at = [f64::from(border) - 0.8, 64.0, 0.5];
+    assert!(!volatile_oil::puddle_cells(at, 1.1).iter().any(|c| claims[0].holds(*c)), "no puddle centre is inside");
+    assert!(reach_columns(at, 1.1).iter().any(|c| c[0] == border), "but the rays reach it");
+    let stranger = Source::Thrown(Some(9));
+    let refused = blast_plan(&claims, stranger, at, 1.1, false, true);
+    assert!(!refused.allowed && !refused.fire && refused.puddles.is_empty());
+    let owner = blast_plan(&claims, Source::Thrown(Some(1)), at, 1.1, false, true);
+    assert!(owner.allowed && owner.fire && !owner.puddles.is_empty());
+    assert!(blast_plan(&claims, stranger, at, 1.1, true, true).fire, "an op bypasses");
+    let calm = blast_plan(&claims, Source::Thrown(Some(1)), at, 1.1, false, false);
+    assert!(calm.allowed && !calm.fire && calm.puddles.is_empty());
+}
+
+#[test]
+fn placing_without_breaking_is_not_enough() {
+    use crate::core::permissions::{Action, Rank};
+    let mut camp = Camp::new(1, "Home", [0, 64, 0]);
+    camp.permissions.set_rank(2, Rank::Friend);
+    camp.permissions.set(Rank::Friend, Action::PlaceBlocks, true).unwrap();
+    assert!(!may_burn(&[Claim::of(&camp)], Source::Thrown(Some(2)), [0, 64, 0], false));
 }
