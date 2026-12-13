@@ -169,7 +169,8 @@ pub fn refresh(host: &dyn ServerHost) {
     let mut graph = capture(host, generation, kinds, &|kind| host.recipes_of_type(kind));
     let files = host.list_resources(PackType::ServerData, "recipe", ".json");
     let omitted = omissions(files.iter().map(|id| id.as_str()), &graph.recipes);
-    graph.diagnostics.extend(omitted);
+    // Omitted ids go right after the generic note so the log cap never hides them.
+    graph.diagnostics.splice(1..1, omitted);
     let tags = capture_tags(host, &graph);
     let published = SNAPSHOT
         .lock()
