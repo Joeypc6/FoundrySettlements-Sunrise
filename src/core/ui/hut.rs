@@ -108,6 +108,9 @@ fn home(b: &mut Rows, w: &Workplace) {
         let manual = screens::builder_mode(camp, w.id) == "manual";
         b.push(Row::pair(Txt::key("screen.foundry_settlements.builder_mode"), Txt::key(if manual { "screen.foundry_settlements.builder_mode_manual" } else { "screen.foundry_settlements.builder_mode_auto" })));
     }
+    if w.work == Work::Ranch {
+        b.button(None, Txt::key("screen.foundry_settlements.animals_title"), None, Click::Open(Screen::HutAnimals(w.id)), true, false);
+    }
     let mut to = |tab: &TabDef| b.button(None, Txt::key(tab.title), None, Click::Open(open(w.id, tab)), true, false);
     if room > 0 {
         to(&WORKERS);

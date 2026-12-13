@@ -249,6 +249,14 @@ pub struct Live {
     /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
     pub pack: Option<super::mobs::ui_pack::PackLive>,
     pub herd: Vec<super::animals::ui_tab::HerdLive>,
+    /// The animal the open animal window shows.
+    pub animal: Option<super::animals::ui_animal::AnimalLive>,
+    /// Kinds in the herd and the herder hut each belongs to, for a hut's Animals page.
+    pub herd_homes: Vec<super::animals::ui_animal::HerdKind>,
+    /// Whether animal training is switched on, for a hut's Animals page.
+    pub herd_training_on: bool,
+    /// Animals whose Release button waits for its second click.
+    pub release_armed: Vec<u128>,
     /// The loaded request kinds (the window's texts); the shipped ones when `None`.
     pub asks: Option<std::sync::Arc<super::colonist_requests::Registry>>,
 }

@@ -288,7 +288,11 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     if animal_screen(t.screen) {
         return match id.act {
             Act::Close => Some(Click::Close),
-            Act::Back => Some(Click::Open(Screen::Camp)),
+            Act::Back => Some(Click::Open(match t.screen {
+                Screen::Animal(_) => Screen::Animals(0),
+                Screen::HutAnimals(wp) => Screen::Hut(wp),
+                _ => Screen::Camp,
+            })),
             Act::PaperRow => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
             _ if !matches!(t.screen, Screen::Animals(_)) => t.rows.get(usize::from(id.row)).cloned().filter(|c| *c != Click::Nothing),
             _ => None,

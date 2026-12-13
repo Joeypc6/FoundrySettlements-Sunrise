@@ -209,6 +209,7 @@ pub struct State {
     /// W1-abandoned: pending `/foundry abandon` confirmations (player UUID -> (camp key, tick)).
     pub abandon_confirm: HashMap<u128, (super::screens::CampKey, u64)>,
     pub herd_slaughter_confirm: HashMap<(super::screens::CampKey, u128, u128), std::time::Instant>,
+    pub animal_release_confirm: HashMap<(super::screens::CampKey, u128, u128), std::time::Instant>,
     /// Screens to (re)draw on the next tick: opening a menu inside a click only stages it.
     pub redraw: Vec<(u128, super::screens::CampKey, crate::core::screens::Screen, u16)>,
     /// CFG-rules: the world's rules, saved with the camps.
