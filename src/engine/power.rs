@@ -57,6 +57,7 @@ pub(crate) fn take_notes() -> Vec<PowerNote> {
 
 pub fn reset() {
     let _ = take_notes();
+    super::battery::reset_signals();
 }
 
 pub fn register(r: &mut dyn Registrar) {
@@ -386,6 +387,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             }
         }
     }
+
+    super::battery::publish_signals(host, level, &state.power, &state.rules);
 
     let outage = state.camps.iter().any(|c| c.event_power_outage(time));
     if !state.rules.power_enabled || state.power.is_empty() || outage {

@@ -99,6 +99,14 @@ World steps:
 - **Wildlife:** `percent` 50 stands in for "half the wild animals": only new spawns are halved.
 - **Cooldown:** `cooldown_days` counts days of 24000 ticks from the firing, so 140 is 140 days (2 1/3 years of 60 days), including the event's own duration.
 
+- `{"type":"tax_collector"}` brings a tax collector caravan from the civil settlement. #174 asks for an empire faction's collectors; there is no empire faction yet, so a `CivilSettlement` that is not hostile stands in for it. The step fails, and the scheduler skips the event, when there is no such faction or a caravan or trader is already here.
+
+`tax_collector` (`neutral`, weight 5, cooldown 25 days, 3 colonists, overworld) is the shipped event:
+
+- **Cadence:** a 60-day year holds at most three visits; with an event about every 2 days and a total weight near 20, expect about two.
+- **Trade:** the collector sells nothing and buys only gold (ingot, nugget, block, raw gold) and prisoners. It carries 120 to 199 emeralds; value sold beyond that counts as a gift. Trades give goodwill like any caravan's.
+- **Ordinary caravans:** their schedule and stock are unchanged. Because only one caravan is in the colony at a time, one that is due waits until the collector has left.
+
 ## Pacing and rules
 
 The scheduler maintains a **threat budget** that scales with colony population, colony wealth, days survived, and difficulty:
