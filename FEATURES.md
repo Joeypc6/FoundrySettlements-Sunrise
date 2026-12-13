@@ -15,7 +15,7 @@ core unit test for pure logic (`cargo test --lib`). Status: Done / Partial / Tod
 | 491 | Combat | Material knives, gladii and longswords | Partial | English and German names for steel, plasteel, uranium, jade and gold; gameplay integration and PC verification remain |
 | 494 | Titles | First ten titles (#507): doctor, fighter, builder, cook, farmer, hunter, tamer, trader, warden and survivor, each with its threshold in `data/foundry_settlements/titles/titles.json`, en_us and de_de names | Partial | unit `core::titles::tests::{built_in_table_is_valid_and_has_ten_distinct_titles, built_in_titles_are_the_ten_named_titles_with_thresholds, built_in_title_keys_exist_in_both_languages, survivor_title_requires_thirty_completed_days, progress_round_trips_and_defaults_old_fields}`; awaiting in-game PC run |
 | **M1 Camp** |||||
-| 133 | Items | Volatile Oil furnace and fireplace fuel, delayed fire and blast ignition | Partial | unit `animals_tests::volatile_oil`, `fire_materials_tests`, `heating_tests`; burning fuel puddles and PC verification remain |
+| 133 | Items | Volatile Oil furnace and fireplace fuel, delayed fire and blast ignition, burning fuel puddles after the blast (colony land only) | Partial | unit `animals_tests::volatile_oil`, `fire_materials_tests`, `heating_tests`; PC verification remains |
 | 1 | Camp | Found a camp, recruit colonists (cap 8 in M1), roster | Done | PC camp-10 |
 | 2 | Camp | Priority grid (1-4/off per work column) drives dispatch | Done | unit `priority_*`; PC camp-10 |
 | 3 | Camp | Zones: stockpile, farm, restricted | Done | unit (farm, restricted, mine, forest, pasture); PC prof-14 stockpile/forest/mine/pasture |
