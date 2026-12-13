@@ -434,7 +434,7 @@ fn turkish_stock_search_and_sort_fold_the_dotted_and_dotless_i() {
         let frame = compose::compose_stock(&view, 0, StockFilter { query, sort: StockSort::Name, focused: true }, &Env { measure: &|_| 1.0, tr, pointer: [0.0, 0.0], pressed: None });
         frame.cmds.iter().filter_map(|c| if let Cmd::Item { item, .. } = c { Some(item.clone()) } else { None }).collect()
     };
-    for (query, item) in [("ip", "minecraft:string"), ("İp", "minecraft:string"), ("iksir", "minecraft:potion"), ("ışık", "minecraft:lantern"), ("Işık", "minecraft:lantern"), ("iron", "mymod:iron_gear"), ("Iron", "mymod:iron_gear")] {
+    for (query, item) in [("ip", "minecraft:string"), ("İp", "minecraft:string"), ("iksir", "minecraft:potion"), ("ışık", "minecraft:lantern"), ("Işık", "minecraft:lantern"), ("iron", "mymod:iron_gear"), ("Iron", "mymod:iron_gear"), ("Iron gear", "mymod:iron_gear"), ("Iron g", "mymod:iron_gear")] {
         assert_eq!(found(&turkish, query), [item], "{query}");
     }
     assert_eq!(found(&turkish, ""), ["minecraft:potion", "minecraft:string", "mymod:iron_gear", "minecraft:sand", "minecraft:lantern"]);

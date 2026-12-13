@@ -179,11 +179,17 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
                 section_header = Some(row.clone());
             }
             Row::Goods { icon, title, sub, .. } => {
-                let name = fold(&title.render(env.tr), turkic && title.translated(env.tr));
+                // Untranslated text is English, so it and its query fold without the Turkic `I`.
+                let folded = |t: &Txt| {
+                    let translated = t.translated(env.tr);
+                    (fold(&t.render(env.tr), turkic && translated), if translated { &query } else { &id_query })
+                };
+                let (name, name_query) = folded(title);
                 if !query.is_empty() {
-                    let matches = name.contains(&query)
+                    let (sub, sub_query) = folded(sub);
+                    let matches = name.contains(name_query.as_str())
                         || icon.to_lowercase().contains(&id_query)
-                        || fold(&sub.render(env.tr), turkic && sub.translated(env.tr)).contains(&query);
+                        || sub.contains(sub_query.as_str());
                     if !matches {
                         continue;
                     }
