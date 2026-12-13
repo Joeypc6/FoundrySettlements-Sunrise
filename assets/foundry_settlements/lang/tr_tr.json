@@ -3040,6 +3040,7 @@
   "ui.foundry_settlements.activity_fleeing": "Kaçıyor",
   "config.foundry_settlements.zombie_infection": "Sakinlerde zombi enfeksiyonu",
   "config.foundry_settlements.horse_riding": "Sakinlerin ata binmesi",
+  "config.foundry_settlements.vehicle_riding": "Sakinlerin tekne ve maden arabası yolculukları",
   "block.foundry_settlements.compacted_plasteel": "Sıkıştırılmış plasteel",
   "block.foundry_settlements.deepslate_compacted_plasteel": "Sıkıştırılmış dipkayaç plasteeli",
   "block.foundry_settlements.silver_ore": "Gümüş cevheri",
