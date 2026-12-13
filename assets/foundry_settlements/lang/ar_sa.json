@@ -4153,5 +4153,10 @@
   "message.foundry_settlements.order_overworld": "أوامر الكتل تعمل في العالم العلوي فقط.",
   "message.foundry_settlements.order_look": "انظر إلى كتلة في متناولك، أو حدّد موضعًا.",
   "message.foundry_settlements.order_area_done": "أوامر الكتل: أُضيف %s، وتُخطي %s.",
-  "message.foundry_settlements.order_not_block": "%s ليس كتلة ولا يمكن وضعه."
+  "message.foundry_settlements.order_not_block": "%s ليس كتلة ولا يمكن وضعه.",
+  "message.foundry_settlements.recipes_stats_unavailable": "لقطة الوصفات غير متاحة؛ انتظر حتى ينتهي الخادم من جمع الوصفات.",
+  "message.foundry_settlements.recipes_stats_total": "الجيل %s من لقطة الوصفات: %s وصفة.",
+  "message.foundry_settlements.recipes_stats_type": "النوع %s: %s",
+  "message.foundry_settlements.recipes_stats_station": "المحطة %s: %s",
+  "message.foundry_settlements.recipes_stats_incomplete": "لقطة غير مكتملة: %s من تشخيصات الوصفات و%s من قيود اللقطة؛ لم تُحدَّد محطة لعدد %s من الوصفات."
 }

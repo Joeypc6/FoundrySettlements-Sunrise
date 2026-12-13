@@ -4153,5 +4153,10 @@
   "message.foundry_settlements.order_overworld": "Block orders work in the overworld only.",
   "message.foundry_settlements.order_look": "Look at a block within reach, or give a position.",
   "message.foundry_settlements.order_area_done": "Block orders: %s added, %s skipped.",
-  "message.foundry_settlements.order_not_block": "%s is not a block and cannot be placed."
+  "message.foundry_settlements.order_not_block": "%s is not a block and cannot be placed.",
+  "message.foundry_settlements.recipes_stats_unavailable": "Recipe snapshot unavailable; wait for the server recipe capture to finish.",
+  "message.foundry_settlements.recipes_stats_total": "Recipe snapshot generation %s: %s recipes.",
+  "message.foundry_settlements.recipes_stats_type": "Type %s: %s",
+  "message.foundry_settlements.recipes_stats_station": "Station %s: %s",
+  "message.foundry_settlements.recipes_stats_incomplete": "Incomplete: %s recipe diagnostics and %s snapshot limitations; station is unspecified for %s recipes."
 }

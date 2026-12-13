@@ -4153,5 +4153,10 @@
   "message.foundry_settlements.order_overworld": "Blockaufträge gibt es nur in der Oberwelt.",
   "message.foundry_settlements.order_look": "Sieh einen Block in Reichweite an oder gib eine Position an.",
   "message.foundry_settlements.order_area_done": "Blockaufträge: %s hinzugefügt, %s übersprungen.",
-  "message.foundry_settlements.order_not_block": "%s ist kein Block und kann nicht gesetzt werden."
+  "message.foundry_settlements.order_not_block": "%s ist kein Block und kann nicht gesetzt werden.",
+  "message.foundry_settlements.recipes_stats_unavailable": "Rezeptübersicht nicht verfügbar; warte, bis der Server die Rezepte erfasst hat.",
+  "message.foundry_settlements.recipes_stats_total": "Rezeptübersicht Generation %s: %s Rezepte.",
+  "message.foundry_settlements.recipes_stats_type": "Typ %s: %s",
+  "message.foundry_settlements.recipes_stats_station": "Arbeitsplatz %s: %s",
+  "message.foundry_settlements.recipes_stats_incomplete": "Unvollständig: %s Rezeptdiagnosen und %s Einschränkungen der Übersicht; für %s Rezepte ist keine Station angegeben."
 }
