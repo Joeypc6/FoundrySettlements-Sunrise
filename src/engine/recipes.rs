@@ -827,8 +827,9 @@ fn output(host: &dyn Host, value: &ItemStack) -> Output {
 /// The host's JSON is `mod_api::serde_json::Value`; the pure core decoder uses this crate's own
 /// `serde_json`. In the packaged mod build those are different crates, so convert through text.
 /// Only recipe kinds the vanilla and Powah branches did not handle reach this.
-fn core_json(value: &mod_api::serde_json::Value) -> Option<serde_json::Value> {
-    serde_json::from_str(&value.to_string()).ok()
+/// `::serde_json` is the crate's own; plain `serde_json` here is `mod_api`'s, via `use mod_api::*`.
+fn core_json(value: &mod_api::serde_json::Value) -> Option<::serde_json::Value> {
+    ::serde_json::from_str(&value.to_string()).ok()
 }
 
 fn extract(
