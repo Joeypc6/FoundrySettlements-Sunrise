@@ -834,7 +834,7 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     if !permitted { refuse!(); }
     for pos in std::iter::once(pos).chain(second) {
         if !matches!(world::cell_state(host, level, pos), CellState::Air | CellState::Fluid) { refuse!(); }
-        if let Err(reason) = world::exact_placement_probe(host, level, pos) {
+        if let Err(reason) = world::exact_placement_probe(host, level, pos, log::Level::Debug) {
             log::debug!("foundry: ghost contribution refused: the probe at {pos:?} answered {reason:?}");
             return Validation::Refused;
         }
