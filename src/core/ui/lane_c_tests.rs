@@ -946,7 +946,11 @@ fn research_jump_hovered(view: &View, code: &str) -> (bool, Option<String>, Opti
 #[test]
 fn research_jump_without_running_research_says_so() {
     for manage in [true, false] {
-        let view = sample_research(manage, Some(1), NodeState::Available);
+        let mut view = sample_research(manage, Some(1), NodeState::Available);
+        let Body::Research(r) = &mut view.body else { panic!("research") };
+        for node in r.graph.nodes.iter_mut().filter(|n| matches!(n.state, NodeState::Running(_))) {
+            node.state = NodeState::Available;
+        }
         for (code, reason) in [("en_us", "No research is running"), ("de_de", "Es läuft keine Forschung")] {
             let (enabled, tip, drawn) = research_jump_hovered(&view, code);
             assert!(!enabled, "{code} {manage}");
