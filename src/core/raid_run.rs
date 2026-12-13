@@ -46,7 +46,7 @@ pub fn on_roster(camp: &Camp, uuid: u128) -> bool {
     camp.raids.active.as_ref().is_some_and(|a| a.points.iter().any(|p| p.members.iter().any(|m| m.uuid == uuid)))
 }
 
-fn receivers(camp: &Camp) -> Vec<u128> {
+pub(crate) fn receivers(camp: &Camp) -> Vec<u128> {
     camp.permissions.who_can(camp.owner, Action::ReceiveMessages)
 }
 

@@ -604,6 +604,22 @@ fn the_warden_brings_food_from_the_stockpile() {
 }
 
 #[test]
+fn the_warden_brings_hive_jelly_as_the_prisoners_meat() {
+    let mut m = M::default();
+    let mut camp = jail_camp(1, true, &mut m);
+    let id = lock(&mut camp, &mut m, Kind::Raider);
+    add(m.containers.get_mut(&STOCK).unwrap(), crate::core::infest::HIVE_JELLY, 4);
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", 4);
+    camp.plan(&m);
+    // Hunger drains a day's worth in 24000 ticks: at 50% a meal is due.
+    pr_mut(&mut camp, id).food = 0.4;
+    let fed = go(&mut camp, &mut m, 1_500, |c, _| c.colonists.iter().any(|x| x.prisoner.as_ref().is_some_and(|p| p.food > 0.9)));
+    assert!(fed, "never fed (food {})", prisoner(&camp, id).food);
+    assert_eq!(m.meals, 1);
+    assert_eq!(m.containers[&STOCK].get(crate::core::infest::HIVE_JELLY).copied(), Some(3));
+}
+
+#[test]
 fn without_food_the_prisoner_goes_hungry_and_low_in_mood() {
     let mut m = M::default();
     let mut camp = jail_camp(1, true, &mut m);
