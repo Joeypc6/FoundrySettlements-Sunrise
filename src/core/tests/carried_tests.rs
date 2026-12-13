@@ -1,7 +1,9 @@
 //! A player carries a downed colonist (Carry On): who may, where it is set down, and what happens on the way.
 
 use super::*;
+use crate::core::animals::trained::pick_colonist_bed;
 use crate::core::blueprint::Blueprint;
+use crate::core::body::{Body, Damage, Kind as PartKind, Medicine, Rest, Rng, Side};
 use crate::core::carried::{Animal, MayCarry, SetDown, animal, animal_allowed, corpse_picked_up, may_carry, may_carry_corpse};
 use crate::core::corpses;
 use crate::core::events::{Guest, Rescue, Role};
@@ -9,6 +11,7 @@ use crate::core::jobs::{Action, Stage};
 use crate::core::permissions::Rank;
 use crate::core::prison::{self, Kind};
 use crate::core::rules::{CarryRules, Rules};
+use crate::core::surgery::Bed as TableBed;
 
 const OWNER: u128 = 7;
 const OFFICER: u128 = 8;
@@ -114,13 +117,219 @@ fn a_hospital_bed_makes_a_patient() {
 }
 
 #[test]
-fn an_ordinary_bed_is_slept_in_and_owned_if_free_also_by_its_foot() {
+fn a_vanilla_bed_in_the_claim_is_lain_in_but_never_owned_also_by_its_foot() {
     let mut m = Mock::default();
     let (mut camp, id) = ward(&mut m);
-    carry(&mut camp, &mut m, id, SetDown::Bed([BED[0], BED[1], BED[2] + 1]));
+    carry(
+        &mut camp,
+        &mut m,
+        id,
+        SetDown::Bed([BED[0], BED[1], BED[2] + 1]),
+    );
+    let c = patient(&camp, id);
+    assert_eq!((c.sickbed, c.bed), (None, None));
+    assert!(matches!(
+        c.task.as_ref().map(|t| &t.kind),
+        Some(TaskKind::Sleep)
+    ));
+    assert_eq!(m.laid, vec![(id, BED)]);
+}
+
+#[test]
+fn an_ordinary_mod_bed_is_slept_in_and_owned_if_free() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    for (p, part) in [(BED, "head"), ([BED[0], BED[1], BED[2] - 1], "foot")] {
+        block(&mut m, p, "foundry_settlements:single_bed");
+        m.props.insert((p, "part".into()), part.into());
+        m.props.insert((p, "facing".into()), "south".into());
+    }
+    carry(&mut camp, &mut m, id, SetDown::Bed(BED));
     let c = patient(&camp, id);
     assert_eq!((c.sickbed, c.bed), (None, Some(BED)));
     assert_eq!(m.laid, vec![(id, BED)]);
+}
+
+#[test]
+fn a_patient_in_an_unowned_vanilla_bed_heals_as_in_a_bed() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    carry(&mut camp, &mut m, id, SetDown::Bed(BED));
+    let i = camp.index(id).unwrap();
+    assert_heals_as(&mut camp, &mut m, i, Rest::Bed);
+}
+
+#[test]
+fn a_patient_in_an_unowned_mod_bed_still_heals_as_on_the_ground() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    for (p, part) in [(BED, "head"), ([BED[0], BED[1], BED[2] - 1], "foot")] {
+        block(&mut m, p, "foundry_settlements:single_bed");
+        m.props.insert((p, "part".into()), part.into());
+        m.props.insert((p, "facing".into()), "south".into());
+    }
+    let i = camp.index(id).unwrap();
+    camp.settle_in_bed(i, BED, 0);
+    assert_eq!(camp.colonists[i].bed, None);
+    assert_heals_as(&mut camp, &mut m, i, Rest::Ground);
+}
+
+fn assert_heals_as(camp: &mut Camp, m: &mut Mock, i: usize, rest: Rest) {
+    let torso = camp.colonists[i]
+        .body
+        .find(PartKind::Torso, Side::Center)
+        .unwrap();
+    camp.colonists[i].body.hurt(torso, 20.0, Damage::Blunt);
+    camp.colonists[i].body_rng = Rng::new(1);
+    let (mut body, mut rng) = (
+        camp.colonists[i].body.clone(),
+        camp.colonists[i].body_rng.clone(),
+    );
+    body.tick(&mut rng, 1.0, rest);
+    camp.rt.body_acc = 999.0;
+    camp.tick(m);
+    let wounds = |b: &Body| {
+        b.parts
+            .iter()
+            .flat_map(|p| p.injuries.iter())
+            .map(|i| i.hp)
+            .sum::<f32>()
+    };
+    assert!((wounds(&camp.colonists[i].body) - wounds(&body)).abs() < 1e-4);
+}
+
+#[test]
+fn a_second_patient_is_not_laid_on_an_occupied_vanilla_bed() {
+    let mut m = Mock::default();
+    let (mut camp, first) = ward(&mut m);
+    carry(&mut camp, &mut m, first, SetDown::Bed(BED));
+    let second = down(&mut camp, &mut m, 0);
+    carry(&mut camp, &mut m, second, SetDown::Bed(BED));
+    assert_eq!(m.laid, vec![(first, BED)]);
+}
+
+#[test]
+fn a_patient_in_an_unowned_vanilla_bed_can_be_operated_on() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    carry(&mut camp, &mut m, id, SetDown::Bed(BED));
+    let i = camp.index(id).unwrap();
+    assert_ne!(
+        camp.operation_setting(0, i, Medicine::None, &m).bed,
+        TableBed::None
+    );
+}
+
+#[test]
+fn an_occupied_vanilla_bed_is_free_again_once_its_patient_leaves() {
+    let mut m = Mock::default();
+    let (mut camp, first) = ward(&mut m);
+    carry(&mut camp, &mut m, first, SetDown::Bed(BED));
+    let second = down(&mut camp, &mut m, 0);
+    carry(&mut camp, &mut m, second, SetDown::Bed(BED));
+    assert_eq!(m.laid, vec![(first, BED)]);
+    carry(&mut camp, &mut m, first, SetDown::Elsewhere);
+    carry(&mut camp, &mut m, second, SetDown::Bed(BED));
+    assert_eq!(m.laid, vec![(first, BED), (second, BED)]);
+    assert_eq!(patient(&camp, first).bed, None);
+    assert_eq!(patient(&camp, second).bed, None);
+}
+
+#[test]
+fn a_woken_patient_no_longer_occupies_the_vanilla_bed() {
+    let mut m = Mock::default();
+    let (mut camp, first) = ward(&mut m);
+    carry(&mut camp, &mut m, first, SetDown::Bed(BED));
+    let i = camp.index(first).unwrap();
+    camp.colonists[i].asleep = false;
+    let second = down(&mut camp, &mut m, 0);
+    carry(&mut camp, &mut m, second, SetDown::Bed(BED));
+    assert_eq!(m.laid, vec![(first, BED), (second, BED)]);
+}
+
+#[test]
+fn surgery_finds_no_stale_table_after_the_patient_leaves_the_vanilla_bed() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    carry(&mut camp, &mut m, id, SetDown::Bed(BED));
+    let i = camp.index(id).unwrap();
+    assert_eq!(camp.operation_setting(0, i, Medicine::None, &m).bed, TableBed::Bed);
+    carry(&mut camp, &mut m, id, SetDown::Elsewhere);
+    camp.colonists[i].asleep = true;
+    assert_eq!(camp.operation_setting(0, i, Medicine::None, &m).bed, TableBed::None);
+}
+
+#[test]
+fn a_hospital_bed_is_held_by_its_patient_not_by_an_old_claim() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    camp.colonists[0].sickbed = Some(SICKBED);
+    carry(&mut camp, &mut m, id, SetDown::Bed(SICKBED));
+    assert!(m.laid.is_empty());
+    camp.colonists[0].sickbed = None;
+    camp.colonists[0].bed = Some(SICKBED);
+    carry(&mut camp, &mut m, id, SetDown::Bed(SICKBED));
+    assert_eq!(m.laid, vec![(id, SICKBED)]);
+}
+
+/// Where colonist 0, carrying the survivor from far off, walks to.
+fn survivor_bound_for(camp: &mut Camp, m: &mut Mock) -> Option<Pos> {
+    let Role::Survivor { rescue, .. } = &mut camp.trade.guests[0].role else {
+        panic!("no survivor")
+    };
+    *rescue = Rescue::Carried;
+    let carrier = camp.colonists[0].id;
+    m.target.remove(&carrier);
+    camp.rescue_round(m, 0, 5, SURVIVOR, 5, Some([40.5, 64.0, 40.5]));
+    m.target.get(&carrier).copied()
+}
+
+fn dog_bed_for(camp: &Camp) -> Option<Pos> {
+    let lain: Vec<Pos> = camp.lain_beds().collect();
+    pick_colonist_bed(
+        [1.5, 64.0, 1.5],
+        None,
+        &camp.hospital_beds(),
+        &camp.rt.beds,
+        &lain,
+    )
+}
+
+#[test]
+fn survivor_and_dog_rescues_skip_a_lain_in_vanilla_bed_until_it_is_left() {
+    for moved in [true, false] {
+        let mut m = Mock::default();
+        let (mut camp, id) = ward(&mut m);
+        camp.rt.beds = vec![BED];
+        camp.rt.doctor_beds.clear();
+        survivor(&mut camp, &mut m);
+        carry(&mut camp, &mut m, id, SetDown::Bed(BED));
+        assert_eq!(patient(&camp, id).bed, None);
+        assert_eq!(survivor_bound_for(&mut camp, &mut m), None);
+        assert_eq!(dog_bed_for(&camp), None);
+        if moved {
+            carry(&mut camp, &mut m, id, SetDown::Elsewhere);
+        } else {
+            let i = camp.index(id).unwrap();
+            camp.colonists[i].asleep = false;
+        }
+        assert_eq!(survivor_bound_for(&mut camp, &mut m), Some(BED));
+        assert_eq!(dog_bed_for(&camp), Some(BED));
+    }
+}
+
+#[test]
+fn survivor_and_dog_rescues_leave_an_occupied_hospital_bed_alone() {
+    let mut m = Mock::default();
+    let (mut camp, id) = ward(&mut m);
+    survivor(&mut camp, &mut m);
+    carry(&mut camp, &mut m, id, SetDown::Bed(SICKBED));
+    assert_eq!(patient(&camp, id).sickbed, Some(SICKBED));
+    assert_eq!(survivor_bound_for(&mut camp, &mut m), Some(BED));
+    assert_eq!(dog_bed_for(&camp), Some(BED));
+    carry(&mut camp, &mut m, id, SetDown::Elsewhere);
+    assert_eq!(survivor_bound_for(&mut camp, &mut m), Some(SICKBED));
+    assert_eq!(dog_bed_for(&camp), Some(SICKBED));
 }
 
 #[test]
