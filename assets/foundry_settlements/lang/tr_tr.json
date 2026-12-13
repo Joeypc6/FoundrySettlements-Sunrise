@@ -30,6 +30,7 @@
   "screen.foundry_settlements.herd_change_order": "Emri değiştir",
   "screen.foundry_settlements.herd_previous": "Önceki hayvanlar",
   "screen.foundry_settlements.herd_next": "Diğer hayvanlar",
+  "screen.foundry_settlements.herd_away": "Uzakta (son görüldüğü gibi)",
   "screen.foundry_settlements.herd_bonded_confirm": "Bağlı hayvanı kesime işaretlemek için iki kez tıkla",
   "ui.foundry_settlements.body_tab_inventory": "Envanter",
   "ui.foundry_settlements.inventory_empty": "Boş",

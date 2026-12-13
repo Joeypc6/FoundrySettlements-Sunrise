@@ -30,6 +30,7 @@
   "screen.foundry_settlements.herd_change_order": "تغيير الأمر",
   "screen.foundry_settlements.herd_previous": "الحيوانات السابقة",
   "screen.foundry_settlements.herd_next": "المزيد من الحيوانات",
+  "screen.foundry_settlements.herd_away": "بعيد (كما شوهد آخر مرة)",
   "screen.foundry_settlements.herd_bonded_confirm": "انقر مرتين لتحديد حيوان مرتبط للذبح",
   "ui.foundry_settlements.body_tab_inventory": "المحتويات",
   "ui.foundry_settlements.inventory_empty": "فارغ",
