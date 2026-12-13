@@ -66,9 +66,8 @@ fn session(host: &dyn ServerHost, player: PlayerRef) -> Option<Session> {
 fn receive(host: &dyn ServerHost, player: PlayerRef, json: &str) -> Result<(), String> {
     let (id, ask): (u64, ContributionRequest) = ::serde_json::from_str(json).map_err(|e| e.to_string())?;
     let Some(session) = session(host, player) else { return Ok(()) };
-    if !inbox().push(player.uuid(), session, id, ask) {
-        log::info!("foundry: ghost contribution refused: request {id} was already received");
-    }
+    // A replayed or stale id is dropped without a reply: the sender is the only one who could read it.
+    let _ = inbox().push(player.uuid(), session, id, ask);
     Ok(())
 }
 
@@ -486,10 +485,9 @@ fn decide(
     }
 }
 
-/// Logs why the server refused a ghost contribution (this file's line), then refuses it.
+/// Refuses a ghost contribution.
 macro_rules! refuse {
     () => {{
-        log::info!("foundry: ghost contribution refused at build_contribution.rs:{}", line!());
         return Validation::Refused;
     }};
 }
@@ -570,10 +568,7 @@ pub(crate) fn validate(
             .iter()
             .map(|camp| decide(camp, player.uuid(), ask, &cell, held_id.as_deref()))
             .find(|v| !matches!(v, Validation::Refused))
-            .unwrap_or_else(|| {
-                log::info!("foundry: ghost contribution refused: no colony wants {:?} for this request", ask.pos);
-                Validation::Refused
-            })
+            .unwrap_or(Validation::Refused)
     })
 }
 
@@ -652,17 +647,11 @@ pub(crate) struct ContributionResult {
 }
 
 pub(crate) fn contribute(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest) -> ContributionResult {
-    log::info!("foundry: ghost contribution request {ask:?}");
     let Some(mut guard) = ContributionGuard::acquire(player.uuid(), ask.pos) else {
-        log::info!("foundry: ghost contribution refused: another contribution is in flight");
         return ContributionResult { validation: Validation::Refused };
     };
-    if !enabled() {
-        log::info!("foundry: ghost contribution refused: the rule is off");
-        return ContributionResult { validation: Validation::Refused };
-    }
+    if !enabled() { return ContributionResult { validation: Validation::Refused }; }
     if super::contribution_refunds::pending(player.uuid()) || !with_state(|s| s.loaded) {
-        log::info!("foundry: ghost contribution refused: a refund is pending or the colony state is not loaded");
         return ContributionResult { validation: Validation::Refused };
     }
     let validation = contribute_inner(host, player, ask, &mut guard);
@@ -685,12 +674,12 @@ fn settle(exchange: &mut impl Exchange, player: u128, owed: Option<Compound>) ->
     let pays = owed.is_some();
     if let Some(raw) = owed {
         if !super::contribution_refunds::reserve(player, raw) {
-            log::info!("foundry: ghost contribution refused: the item could not be reserved");
+            log::debug!("foundry: ghost contribution refused: the item could not be reserved");
             return None;
         }
         if !exchange.take() {
             super::contribution_refunds::finish_reservation(player, true);
-            log::info!("foundry: ghost contribution refused: the item could not be taken");
+            log::debug!("foundry: ghost contribution refused: the item could not be taken");
             return None;
         }
     }
@@ -703,7 +692,7 @@ fn settle(exchange: &mut impl Exchange, player: u128, owed: Option<Compound>) ->
         Ok(()) => Some(true),
         Err(PlayerWorldRefusal::Unchanged) => exchange.stands().then_some(false),
         Err(e) => {
-            log::info!("foundry: ghost contribution place_block refused: {e:?}");
+            log::debug!("foundry: ghost contribution place_block refused: {e:?}");
             None
         }
     }
@@ -769,7 +758,7 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     for pos in std::iter::once(pos).chain(second) {
         if !matches!(world::cell_state(host, level, pos), CellState::Air | CellState::Fluid) { refuse!(); }
         if let Err(reason) = world::exact_placement_probe(host, level, pos) {
-            log::info!("foundry: ghost contribution refused: the probe at {pos:?} answered {reason:?}");
+            log::debug!("foundry: ghost contribution refused: the probe at {pos:?} answered {reason:?}");
             return Validation::Refused;
         }
         let min = pos.map(f64::from);
