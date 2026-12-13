@@ -48,6 +48,13 @@ The SDK drops a recipe it cannot represent, with only a debug log. `refresh` com
 
 Other diagnostics cover recipes without fixed inputs or outputs, unknown item identities, and JSON tags whose identity was lost (those inputs become unknown).
 
+## Where to observe
+
+- `/foundry recipes stats` (op level 2): snapshot generation, recipe total, counts by type and by station, and diagnostic totals.
+- Server log, info level, once per published generation: `foundry recipes: generation G published: N recipes, D diagnostics`, then `foundry recipes: diagnostic id=... kind=... serializer=...: reason` for the first 200 diagnostics (`-` where unknown), then `foundry recipes: ... and N more diagnostics`.
+
+Per-recipe inputs, outputs, amounts, energy, time and station are not shown by either. Checking those needs a debug tool that is not in this PR.
+
 ## Generation, metadata and debit
 
 A graph is paired with an item and fluid tag snapshot of the same generation; tag resolution and debit with another generation fail with a mismatch. Debit is gross: consumed amounts are charged without subtracting outputs or remainders, reusable requirements are reported separately, and any unknown ingredient, tag, consumption or amount makes the debit unknown.
@@ -63,7 +70,7 @@ A graph is paired with an item and fluid tag snapshot of the same generation; ta
 
 - `src/engine/recipes.rs`: `component_nbt_preserves_values_and_sorts_utf16_keys`, `compound_order_is_independent_of_sdk_insertion_history`, `reload_invalidates_and_rejects_stale_publication`, `mismatched_tag_generation_cannot_publish`, `gross_debit_requires_a_verified_serializer_and_kind`, `vanilla_source_slots_preserve_pattern_order_and_repeated_tags`, `shapeless_and_cooking_sources_preserve_each_occurrence`, `source_tags_without_enumeration_remain_unknown`, `reset_rejects_inflight_capture_even_after_another_invalidation`, `powah_consumes_a_whole_stack_of_unknown_size`, `parsed_shapes_and_source_tags_survive_without_a_backend`, `tag_loss_diagnostic_only_flags_source_tags_missing_from_inputs`, `station_counts_distinguish_supported_recipes`, `reload_replaces_an_overridden_recipe`, `reload_drops_a_removed_recipe`, `capture_reads_only_the_server_listing`, `recipe_source_has_no_client_surface`, `repeated_tag_loss_marks_inputs_and_diagnoses`, `smithing_transform_keeps_tags_and_result`, `brewing_recipe_has_stand_inputs_and_output`, `special_crafting_is_on_the_crafting_table`, `crafting_remainders_are_outputs_noted_once`, `mod_recipe_kinds_go_through_the_mod_decoder`.
 - `src/core/recipes/mod_decode_tests.rs`: `inscriber_inscribe_keeps_the_press`, `inscriber_press_consumes_all_slots`, `charger`, `transform`, `entropy`, `matter_cannon_has_no_output`, `reaction_with_a_fluid_output`, `unknown_kind_is_left_to_the_caller`, `malformed_json_gives_unknown_ingredients`.
-- `src/core/recipes/vanilla_26_3_extraction_tests.rs`: `offline_vanilla_entries_route_station_and_cooking_fields`, `offline_vanilla_serializer_with_wrong_sdk_kind_is_not_claimed_as_supported`.
+- `src/core/recipes/vanilla_26_3_extraction_tests.rs`: `offline_vanilla_entries_route_station_and_cooking_fields`, `offline_vanilla_serializer_with_wrong_sdk_kind_keeps_station_but_no_inputs_or_outputs`.
 
 ## Missing API note (draft, not filed)
 
@@ -76,11 +83,13 @@ A graph is paired with an item and fluid tag snapshot of the same generation; ta
 
 Run against the target Sunrise build and record the game, mod, datapack and JEI versions, commands, observations and logs. Do not mark the feature Done from source inspection alone.
 
-1. Start a dedicated server with the target mods (Powah, AE2) and a client with JEI. Confirm the graph is captured with no recipe-source mod on the client (`/foundry recipes stats`).
-2. Without any client action, add a world datapack that overrides a vanilla recipe id with a distinguishable input and output, and adds one recipe of a mod type. Reload: each effective recipe occurs once and the override replaces the base value.
-3. Remove the override and reload: the underlying recipe returns. Remove a recipe with no underlying definition: its row is gone and the generation changed.
-4. Change a tag used by a fixture recipe and reload: the captured tag members follow, or a diagnostic says the tag identity was lost.
-5. Check one recipe per vanilla station, including a crafting remainder, a transmute, a smithing transform and a brewing row, against the game.
-6. With Powah, compare an energizing recipe's ingredients, output, energy and station with the game.
-7. With AE2, compare inscriber (both modes), charger, transform, entropy and matter cannon rows, and an Advanced AE reaction, with the game; check the amounts.
-8. Compare JEI with the server table after reload: removed or overridden entries must not appear as server recipes, and record any client-side difference separately. Record omission and graph diagnostics.
+Steps marked **needs a debug tool** cannot be completed with this PR; record them as not run.
+
+1. Start a dedicated server with the target mods (Powah, AE2) and a client with JEI. With no recipe-source mod on the client, run `/foundry recipes stats` and find the `generation ... published` line in the server log.
+2. Without any client action, add a world datapack that overrides a vanilla recipe id and adds one recipe of a mod type. Reload: the new log line has a higher generation, the override leaves the type count unchanged and the added recipe raises its type count by one. That the override replaced the values **needs a debug tool**.
+3. Remove the override and reload: the counts stay the same. Remove a recipe with no underlying definition: the generation rises and its type count drops by one.
+4. Change a tag used by a fixture recipe and reload: look for a tag identity diagnostic naming that recipe id in the server log. That the captured tag members followed **needs a debug tool**.
+5. For one recipe per vanilla station (including a crafting remainder, a transmute, a smithing transform and a brewing recipe), confirm the station appears in the stats. Comparing each row with the game **needs a debug tool**.
+6. With Powah, confirm `powah:energizing` appears by type and the log has a quantity diagnostic per energizing id. Ingredients, output and energy **need a debug tool**.
+7. With AE2, confirm the inscriber, charger, transform, entropy, matter cannon and Advanced AE reaction types appear in the stats. Rows and amounts **need a debug tool**.
+8. After a reload, compare the stats type counts with what JEI lists and record any difference; entry-by-entry comparison **needs a debug tool**. Save the server log's diagnostic lines (omissions included, subject to the 200-line cap).

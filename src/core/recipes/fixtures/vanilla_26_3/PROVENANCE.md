@@ -4,7 +4,7 @@ These files are raw vanilla recipe JSON entries extracted from Mojang's official
 
 ## Source artifacts
 
-The local pinned metadata file was `C:\Users\joey_\AppData\Roaming\.minecraft\versions\26.3\26.3.json` (`id: 26.3`). It lists these official artifacts:
+The local pinned metadata file was `.minecraft/versions/26.3/26.3.json` (`id: 26.3`). It lists these official artifacts:
 
 | Artifact | Metadata SHA1 | Downloaded SHA1 (verified) | SHA256 |
 | --- | --- | --- | --- |
@@ -24,11 +24,4 @@ Hashes are SHA256 of the exact uncompressed entry bytes and the committed fixtur
 | `minecraft:iron_ingot_from_smelting_raw_iron` | `data/minecraft/recipe/iron_ingot_from_smelting_raw_iron.json` | 192 | `8ad85fd9b5868d14a202ce2554ea26a6305b7c2f7aff4ffbfc131accaf46f52d` |
 | `minecraft:brewing/potion_water_nether_wart` (fixture `brewing_potion_water_nether_wart.json`) | `data/minecraft/recipe/brewing/potion_water_nether_wart.json` | 363 | `e758b769678e5aeea054cd2c43fc1dd0e3fd45165a4617949d312ce383bbb978` |
 
-The extraction tests exercise the private recipe extraction boundary's serializer/kind station routing and cooking-time mapping using these offline JSON values. `FakeHost` does not provide the game's item registry, so these tests do not claim item identity or output extraction coverage. Wire the sibling test module into `src/engine/recipes.rs` inside its existing `#[cfg(test)]` module:
-
-```rust
-#[path = "../core/recipes/vanilla_26_3_extraction_tests.rs"]
-mod vanilla_26_3_extraction_tests;
-```
-
-That placement makes the private `extract` function visible to the tests. The recipe-source #707 live acceptance run remains separate and is still required for claims about loaded server recipes, datapack overrides/removals, reload behavior, tags, mods, or JEI.
+`src/core/recipes/vanilla_26_3_extraction_tests.rs` (included by `src/engine/recipes.rs`) covers serializer/kind station routing and cooking-time mapping with the crafting and smelting entries; `FakeHost` has no item registry, so it claims no item identity for them. `brewing_recipe_has_stand_inputs_and_output` in `src/engine/recipes.rs` asserts the item and potion identities of the brewing entry. The recipe-source #707 live acceptance run remains separate and is still required for claims about loaded server recipes, datapack overrides/removals, reload behavior, tags, mods, or JEI.

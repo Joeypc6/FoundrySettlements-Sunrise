@@ -51,8 +51,9 @@ fn offline_vanilla_entries_route_station_and_cooking_fields() {
     }
 }
 
+// The station comes from the serializer fallback in `station`; inputs and outputs stay unclaimed.
 #[test]
-fn offline_vanilla_serializer_with_wrong_sdk_kind_is_not_claimed_as_supported() {
+fn offline_vanilla_serializer_with_wrong_sdk_kind_keeps_station_but_no_inputs_or_outputs() {
     let value: serde_json::Value = serde_json::from_str(IRON_INGOT_SMELTING).unwrap();
     let sdk_recipe = mod_api::Recipe::new(
         "minecraft:iron_ingot_from_smelting_raw_iron",

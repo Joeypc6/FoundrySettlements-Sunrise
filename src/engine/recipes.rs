@@ -41,14 +41,40 @@ impl Snapshot {
         self.registry = None;
     }
 
-    fn publish(&mut self, graph: RecipeGraph, tags: TagSnapshot) {
+    fn publish(&mut self, graph: RecipeGraph, tags: TagSnapshot) -> Option<Arc<RecipeGraph>> {
         if self.pending && self.generation == graph.generation {
             if let Ok(registry) = RecipeRegistry::new(graph.clone(), tags) {
                 self.graph = Some(Arc::new(graph));
                 self.registry = Some(registry);
                 self.pending = false;
+                return self.graph.clone();
             }
         }
+        None
+    }
+}
+
+const LOGGED_DIAGNOSTICS: usize = 200;
+
+fn log_graph(graph: &RecipeGraph) {
+    ::log::info!(
+        "foundry recipes: generation {} published: {} recipes, {} diagnostics",
+        graph.generation,
+        graph.recipes.len(),
+        graph.diagnostics.len()
+    );
+    for diagnostic in graph.diagnostics.iter().take(LOGGED_DIAGNOSTICS) {
+        ::log::info!(
+            "foundry recipes: diagnostic id={} kind={} serializer={}: {}",
+            diagnostic.recipe_id.as_deref().unwrap_or("-"),
+            diagnostic.kind.as_deref().unwrap_or("-"),
+            diagnostic.serializer.as_deref().unwrap_or("-"),
+            diagnostic.reason
+        );
+    }
+    let more = graph.diagnostics.len().saturating_sub(LOGGED_DIAGNOSTICS);
+    if more > 0 {
+        ::log::info!("foundry recipes: ... and {more} more diagnostics");
     }
 }
 
@@ -145,8 +171,13 @@ pub fn refresh(host: &dyn ServerHost) {
     let omitted = omissions(files.iter().map(|id| id.as_str()), &graph.recipes);
     graph.diagnostics.extend(omitted);
     let tags = capture_tags(host, &graph);
-    let mut state = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
-    state.publish(graph, tags);
+    let published = SNAPSHOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish(graph, tags);
+    if let Some(graph) = published {
+        log_graph(&graph);
+    }
 }
 
 fn capture(
@@ -625,6 +656,29 @@ fn smithing_inputs(
         .collect()
 }
 
+/// `slots` are template, base and addition.
+fn smithing_transform(
+    host: &dyn Host,
+    source: &serde_json::Value,
+    slots: [Option<&mod_api::Ingredient>; 3],
+    product: Output,
+    enumerate: &Enumerate,
+) -> (Vec<Input>, Vec<Output>) {
+    let [template, base, addition] = slots;
+    let inputs = smithing_inputs(
+        host,
+        source,
+        [
+            ("template", template),
+            ("base", base),
+            ("addition", addition),
+        ],
+        Consumption::Consumed,
+        enumerate,
+    );
+    (inputs, vec![product])
+}
+
 /// Output of a recipe template; `None` keeps the input's item, which is not fixed.
 fn template_output(item: Option<&str>, amount: Option<u64>) -> Output {
     Output {
@@ -977,21 +1031,15 @@ fn extract(
         result: product,
     }) = &recipe.rule
     {
-        result.inputs = Some(smithing_inputs(
+        let (inputs, outputs) = smithing_transform(
             host,
             &recipe.json,
-            [
-                ("template", template.as_ref()),
-                ("base", Some(base)),
-                ("addition", addition.as_ref()),
-            ],
-            Consumption::Consumed,
+            [template.as_ref(), Some(base), addition.as_ref()],
+            template_output(product.item.as_deref(), Some(u64::from(product.count))),
             &|host, value| value.item_keys(host),
-        ));
-        result.outputs = Some(vec![template_output(
-            product.item.as_deref(),
-            Some(u64::from(product.count)),
-        )]);
+        );
+        result.inputs = Some(inputs);
+        result.outputs = Some(outputs);
     } else if let Some(RecipeRule::SmithingTrim {
         template,
         base,
@@ -1534,25 +1582,23 @@ mod tests {
     #[test]
     fn smithing_transform_keeps_tags_and_result() {
         let host = mod_api::testing::FakeHost::new();
-        let source = serde_json::json!({"base": "#c:swords", "addition": "#t"});
+        let source =
+            serde_json::json!({"template": "#t", "base": "#c:swords", "addition": "#c:ingots"});
         let value = mod_api::Ingredient::of(vec![]);
         let empty = |_: &dyn Host, _: &mod_api::Ingredient| Ok(Arc::<[ItemKey]>::from([]));
-        let inputs = smithing_inputs(
+        let (inputs, outputs) = smithing_transform(
             &host,
             &source,
-            [
-                ("template", None),
-                ("base", Some(&value)),
-                ("addition", Some(&value)),
-            ],
-            Consumption::Consumed,
+            [Some(&value), Some(&value), Some(&value)],
+            template_output(Some("minecraft:netherite_sword"), Some(1)),
             &empty,
         );
         assert_eq!(
             inputs.iter().map(|i| &i.ingredient).collect::<Vec<_>>(),
             [
+                &GraphIngredient::ItemTag("t".into()),
                 &GraphIngredient::ItemTag("c:swords".into()),
-                &GraphIngredient::ItemTag("t".into())
+                &GraphIngredient::ItemTag("c:ingots".into())
             ]
         );
         assert!(
@@ -1560,8 +1606,9 @@ mod tests {
                 .iter()
                 .all(|i| i.consumption == Consumption::Consumed)
         );
+        assert_eq!(outputs.len(), 1);
         assert_eq!(
-            template_output(Some("minecraft:netherite_sword"), Some(1)).ingredient,
+            outputs[0].ingredient,
             GraphIngredient::Item {
                 id: "minecraft:netherite_sword".into(),
                 metadata: Metadata::IdOnly,

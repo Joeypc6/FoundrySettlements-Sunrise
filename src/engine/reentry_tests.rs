@@ -880,7 +880,7 @@ fn the_hooks_run_for_real_when_the_state_is_free() {
 }
 
 #[test]
-fn recipe_reload_tag_hook_invalidates_snapshot_while_state_is_held() {
+fn recipe_invalidation_drops_snapshot_while_state_is_held() {
     use crate::core::recipes::{Consumption, Debit, GenerationError, Ingredient, Input, Metadata, TagMembership};
 
     let _q = queues();
