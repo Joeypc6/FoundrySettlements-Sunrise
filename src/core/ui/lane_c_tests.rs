@@ -784,8 +784,9 @@ fn the_research_tabs_read(unlockables: bool) {
     for (tab, branch) in branches.iter().enumerate() {
         camp.research.view = (tab as u8, 1);
         let first = rt::tree().in_branch(&branch.id).next().unwrap();
-        let shown = build::view(&camp, Screen::Research, camp.owner, &Live::default(), 0).unwrap().0;
-        let shown = View::decode(&shown.encode()).expect("the window survives the wire");
+        let built = build::view(&camp, Screen::Research, camp.owner, &Live::default(), 0).unwrap().0;
+        let shown = View::decode(&built.encode()).expect("the window survives the wire");
+        assert_eq!(shown, built);
         camp.research.view = (tab as u8, 0);
         let map = build::view(&camp, Screen::Research, camp.owner, &Live::default(), 0).unwrap().0;
         for code in LANGS {
@@ -821,8 +822,9 @@ fn the_research_tabs_read(unlockables: bool) {
 fn the_overview_names_the_studied_topic_in_the_viewers_language() {
     let (mut camp, _) = camp();
     camp.research.active.push(crate::core::research_tree::Active { id: "foundry/masonry".into(), units_left: 5, ..Default::default() });
-    let shown = build::view(&camp, Screen::Camp, camp.owner, &Live::default(), 0).unwrap().0;
-    let shown = View::decode(&shown.encode()).expect("the window survives the wire");
+    let built = build::view(&camp, Screen::Camp, camp.owner, &Live::default(), 0).unwrap().0;
+    let shown = View::decode(&built.encode()).expect("the window survives the wire");
+    assert_eq!(shown, built);
     for code in ["de_de", "ar_sa", "tr_tr"] {
         let tr = translator(code);
         let topic = tr("research.foundry_settlements.foundry.masonry").unwrap();

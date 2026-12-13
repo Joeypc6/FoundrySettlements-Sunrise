@@ -204,9 +204,11 @@ fn bad_bytes_are_refused_never_a_panic() {
     let mut more = good.clone();
     more.push(0);
     assert_eq!(View::decode(&more), None);
-    let mut other = good.clone();
-    other[0] = VERSION + 1;
-    assert_eq!(View::decode(&other), None);
+    for version in [VERSION - 1, VERSION + 1] {
+        let mut other = good.clone();
+        other[0] = version;
+        assert_eq!(View::decode(&other), None, "version {version}");
+    }
     assert_eq!(View::decode(&[]), None);
     // A row count that lies about what follows must not allocate or succeed.
     let mut w = super::wire::Writer::default();
