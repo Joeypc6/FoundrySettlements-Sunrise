@@ -415,21 +415,30 @@ impl C<'_> {
         let names: Vec<String> = r.branches.iter().map(|b| self.txt(&branch_title(&b.id))).collect();
         let full: Vec<String> = names.iter().zip(&r.branches).map(|(n, b)| format!("{n} {}/{}", b.done, b.total)).collect();
         let gap = 4.0;
-        let avail = (size[0] - 72.0) - gap * (full.len().saturating_sub(1) as f32);
-        let needed = |c: &Self, labels: &[String]| labels.iter().map(|l| (c.w(l) + 8.0).ceil()).collect::<Vec<f32>>();
+        let width = size[0] - 72.0;
+        let needs = |c: &Self, row: &[String]| row.iter().map(|l| (c.w(l) + 8.0).ceil()).collect::<Vec<f32>>();
+        let fits = |c: &Self, labels: &[String], per: usize| labels.chunks(per).all(|row| needs(c, row).iter().sum::<f32>() <= width - gap * (row.len() - 1) as f32);
+        // Names that do not fit side by side take a second row above the map.
+        let all = names.len().max(1);
+        let per = if fits(self, &names, all) { all } else { all.div_ceil(2) };
         // Too narrow for the counts: the tabs keep the names and the counts move to the tip.
-        let counted = needed(self, &full).iter().sum::<f32>() <= avail;
+        let counted = fits(self, &full, per);
         let labels = if counted { &full } else { &names };
-        let needs = needed(self, labels);
-        let sum_need: f32 = needs.iter().sum::<f32>().max(1.0);
-        let extra = ((avail - sum_need).max(0.0) / labels.len().max(1) as f32).floor();
-        let mut bx = x0;
-        for (i, (label, need)) in labels.iter().zip(needs).enumerate() {
-            let w = if sum_need <= avail { need + extra } else { (avail * need / sum_need).floor() };
-            let target = Target::Send(self.id(Act::ResearchTab, i as u16));
-            let tip = (!counted || self.w(label) > w - 4.0).then(|| full[i].clone());
-            self.button([bx, 34.0, w, 16.0], label, true, target, tip, usize::from(r.branch) == i);
-            bx += w + gap;
+        let (top, h) = if per < all { (29.0, 12.0) } else { (34.0, 16.0) };
+        for (line, row) in labels.chunks(per).enumerate() {
+            let avail = width - gap * (row.len() - 1) as f32;
+            let needs = needs(self, row);
+            let sum_need: f32 = needs.iter().sum::<f32>().max(1.0);
+            let extra = ((avail - sum_need).max(0.0) / row.len() as f32).floor();
+            let mut bx = x0;
+            for (col, (label, need)) in row.iter().zip(needs).enumerate() {
+                let i = line * per + col;
+                let w = if sum_need <= avail { need + extra } else { (avail * need / sum_need).floor() };
+                let target = Target::Send(self.id(Act::ResearchTab, i as u16));
+                let tip = (!counted || self.w(label) > w - 4.0).then(|| full[i].clone());
+                self.button([bx, top + line as f32 * (h + 2.0), w, h], label, true, target, tip, usize::from(r.branch) == i);
+                bx += w + gap;
+            }
         }
         let map = research_map_bounds(size);
         let first_card = self.hits.len();

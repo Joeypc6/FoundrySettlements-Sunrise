@@ -768,10 +768,19 @@ fn translated_effects_keep_their_values() {
 
 #[test]
 fn the_research_window_is_translated_and_its_tabs_are_readable() {
+    for unlockables in [false, true] {
+        the_research_tabs_read(unlockables);
+    }
+}
+
+fn the_research_tabs_read(unlockables: bool) {
     use crate::core::research_tree as rt;
     let (mut camp, _) = camp();
+    if unlockables {
+        camp.research.grant("unlockable/stringmesh");
+    }
     let branches = rt::visible_branches(&camp);
-    assert_eq!(branches.len(), 4);
+    assert_eq!(branches.len(), if unlockables { 5 } else { 4 });
     for (tab, branch) in branches.iter().enumerate() {
         camp.research.view = (tab as u8, 1);
         let first = rt::tree().in_branch(&branch.id).next().unwrap();
@@ -801,9 +810,25 @@ fn the_research_window_is_translated_and_its_tabs_are_readable() {
                 let drawn = f.cmds.iter().any(|c| matches!(c, Cmd::Text { text, at, .. } if super::list::inside(hit.rect, *at) && text.starts_with(&name)));
                 let tip = hit.tip.as_deref().is_some_and(|t| t.starts_with(&name));
                 assert!(drawn, "{code} tab {name:?} is cut");
+                assert!(hit.rect[1] + hit.rect[3] <= bounds[1], "{code} tab {name:?} covers the map");
                 assert!(tip || texts(&f).iter().any(|t| t.starts_with(&format!("{name} "))), "{code} tab {name:?} hides its count");
             }
         }
+    }
+}
+
+#[test]
+fn the_overview_names_the_studied_topic_in_the_viewers_language() {
+    let (mut camp, _) = camp();
+    camp.research.active.push(crate::core::research_tree::Active { id: "foundry/masonry".into(), units_left: 5, ..Default::default() });
+    let shown = build::view(&camp, Screen::Camp, camp.owner, &Live::default(), 0).unwrap().0;
+    let shown = View::decode(&shown.encode()).expect("the window survives the wire");
+    for code in ["de_de", "ar_sa", "tr_tr"] {
+        let tr = translator(code);
+        let topic = tr("research.foundry_settlements.foundry.masonry").unwrap();
+        let env = Env { measure: &super::no_cut_tests::mc_measure, tr: &tr, pointer: [0.0, 0.0], pressed: None };
+        let drawn = texts(&compose::compose(&shown, 0, &env));
+        assert!(drawn.contains(&topic), "{code}: {drawn:?} lacks {topic:?}");
     }
 }
 

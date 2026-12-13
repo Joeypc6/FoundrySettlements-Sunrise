@@ -2595,7 +2595,7 @@
   "guide.foundry_settlements.bionics": "Protez ve biyonik",
   "guide.foundry_settlements.bionics.0": "Belediye binasının yakınına bir üretim tezgâhı koy ve parça sipariş etmek için tıkla. Demirciler stoktan üretir.",
   "guide.foundry_settlements.bionics.1": "Tahta bacak ve tahta el araştırma istemez. Basit protezler için Protez gerekir (Metalurjiden sonra, üniversite seviye 3).",
-  "guide.foundry_settlements.bionics.2": "Biyonik parçalar için Biyonik gerekir (İlaç ile, üniversite seviye 4); gelişmişleri için Gelişmiş Biyonik (mezrayla, seviye 5).",
+  "guide.foundry_settlements.bionics.2": "Biyonik parçalar için Biyonik gerekir (Tıp ile, üniversite seviye 4); gelişmişleri için Gelişmiş Biyonik (mezrayla, seviye 5).",
   "guide.foundry_settlements.bionics.3": "Parça takmak için sakinin Ameliyatlar sayfasını aç ve beden parçasına tıkla: doktor yatakta takar.",
   "item.foundry_settlements.relic_arm": "Yadigâr kol",
   "item.foundry_settlements.relic_leg": "Yadigâr bacak",

@@ -50,7 +50,7 @@ pub(crate) fn sample_overview() -> View {
             beds: 6,
             researching: 2,
             spoiled: 3,
-            studying: Some(("Masonry".into(), 40)),
+            studying: Some(("foundry/masonry".into(), 40)),
             guards: 2,
             threats: 1,
             events: vec![
