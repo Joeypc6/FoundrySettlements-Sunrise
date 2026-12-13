@@ -1366,7 +1366,7 @@ pub fn all() -> Vec<CommandRegistration> {
                     say(host, tr!("message.foundry_settlements.thoughts_none", "%s has no thoughts right now.", name));
                 }
                 for (what, v) in &rows {
-                    say(host, trx!("message.foundry_settlements.thought_row", "%s: %s", text(what), lit(format!("{v:+}"))));
+                    say(host, trx!("message.foundry_settlements.thought_row", "%s: %s", text(what), text(&crate::core::line::signed(&format!("{v:+}")))));
                 }
                 Ok(rows.len() as i32)
             })
@@ -2939,7 +2939,7 @@ pub fn all() -> Vec<CommandRegistration> {
                     return vec![tr!("message.foundry_settlements.faction_unknown", "No faction named %s.", name)];
                 };
                 match camp.send_gift(w, id, n, now) {
-                    Ok(points) => vec![tr!("message.foundry_settlements.gift_sent", "%s took your gift: %s goodwill.", fname, format!("{points:+.1}"))],
+                    Ok(points) => vec![trx!("message.foundry_settlements.gift_sent", "%s took your gift: %s goodwill.", lit(fname), text(&crate::core::line::signed(&format!("{points:+.1}"))))],
                     Err(why) => vec![text(&why)],
                 }
             });

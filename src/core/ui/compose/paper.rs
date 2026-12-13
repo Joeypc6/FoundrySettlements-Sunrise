@@ -836,7 +836,7 @@ impl C<'_> {
                     let btip = if on { None } else if !*accepted { Some(c.key("ui.foundry_settlements.trade_not_accepted")) } else { None };
                     c.hit(rect, Target::Send(id), on, btip);
                 };
-                let qty_s = if *qty > 0 { format!("+{qty}") } else if *qty < 0 { qty.to_string() } else { "0".to_owned() };
+                let qty_s = self.txt(&Txt::signed(&if *qty > 0 { format!("+{qty}") } else { qty.to_string() }));
                 let q_col = if *qty > 0 { GOOD } else if *qty < 0 { 0xFF8B4513 } else { MUTED };
                 // The quantity's cell grows with its digits, and the buttons make room.
                 let (cell, span, offset) = if single { (26.0, 56.0, 220.0) } else { (24.0, 94.0, 202.0) };

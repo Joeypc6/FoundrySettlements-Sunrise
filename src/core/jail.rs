@@ -616,7 +616,7 @@ impl Camp {
                     }
                     self.colonists[i].prisoner = Some(p);
                     self.start_leaving(w, id, false, now, cells);
-                    self.rt.jail.notes.push(line!("message.foundry_settlements.prisoner_released", "%s was released (%s goodwill).", name, format!("{gained:+}")));
+                    self.rt.jail.notes.push(line!("message.foundry_settlements.prisoner_released", "%s was released (+%s goodwill).", name, gained.to_string()));
                     continue;
                 }
                 Outcome::Executed { guilty } => {

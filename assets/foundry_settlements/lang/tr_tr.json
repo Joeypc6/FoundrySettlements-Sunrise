@@ -3542,5 +3542,9 @@
   "guide.foundry_settlements.volatile_oil.3": "volatile_oil_explodes kuralı patlamaları yönetir.",
   "message.foundry_settlements.heart_attack": "%s kalp krizi geçiriyor, hemen doktor gerek.",
   "ui.foundry_settlements.revival_risk": "%s (yan etki riski %%%s)",
+  "ui.foundry_settlements.ratio": "%s / %s",
+  "ui.foundry_settlements.signed_plus": "+%s",
+  "ui.foundry_settlements.signed_minus": "-%s",
+  "screen.foundry_settlements.herd_training_values": "%s / %s / %s / %s",
   "ui.foundry_settlements.revival_no_serum": "Depoda diriltme serumu yok."
 }
