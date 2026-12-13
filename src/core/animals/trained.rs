@@ -1,6 +1,5 @@
 //! Pure logic for trained animal behaviours: follow arbitration, guard, release, rescue and haul (spec 5.8, 9.2). H6.
 
-use super::allegiance::{self, Relations, Side, Stance};
 use super::{AnimalData, Order, Owner, Trainable, train};
 use crate::core::{ColonistId, Pos};
 use std::collections::HashMap;
@@ -177,13 +176,6 @@ pub fn can_haul(data: &AnimalData) -> bool {
 // Active trained tasks pause Follow/Stay movement overrides until the task completes or aborts.
 pub fn should_apply_order(order: Order, busy_trained: bool) -> bool {
     !busy_trained && matches!(order, Order::Follow | Order::Stay)
-}
-
-pub fn is_ally(relations: &Relations, owner: Owner, other: Side, same_colony_colonist: bool, same_owner: bool) -> bool {
-    if same_owner || same_colony_colonist {
-        return true;
-    }
-    allegiance::relation(relations, Side::from(owner), other) == Stance::Ally
 }
 
 pub fn pick_combat_target(

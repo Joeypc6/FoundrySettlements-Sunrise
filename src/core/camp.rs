@@ -631,6 +631,8 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    /// Colonies this camp ranks as enemies (`allegiance::Relations`).
+    pub hostile_colonies: Vec<u32>,
     pub rising: Vec<super::mobs::risen::Rise>,
     pub cure_no_doctor_notified: bool,
     pub cure_candidates: Vec<(u64, u128)>,
@@ -1144,6 +1146,8 @@ pub struct Camp {
     pub golem_orders: Vec<super::mobs::GolemOrder>,
     #[serde(default, skip_serializing_if = "super::mobs::MobEventClock::is_empty")]
     pub mob_events: super::mobs::MobEventClock,
+    #[serde(default)]
+    pub pets: super::mobs::pets::PetState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dangers: Vec<super::mobs::Danger>,
     // FACTIONS-EVO S2
@@ -1317,6 +1321,7 @@ impl Camp {
             cures: Vec::new(),
             golem_orders: Vec::new(),
             mob_events: Default::default(),
+            pets: Default::default(),
             dangers: Vec::new(),
             // FACTIONS-EVO S2
             known: Vec::new(),
@@ -2649,7 +2654,7 @@ impl Camp {
                     }
                     continue;
                 }
-                if !c.hostile || (c.tamed && !super::animals::allegiance::hostile_to(self, &c)) {
+                if !self.is_threat(&c) && (!c.hostile || c.tamed) {
                     if c.tamed && !tamed.iter().any(|t| t.handle == c.handle) {
                         tamed.push(c.clone());
                     }
@@ -4304,6 +4309,7 @@ impl Camp {
                 Ok(true)
             }
             Action::Operate { patient, bill } => self.do_operate(i, w, *patient, *bill, now),
+            Action::OperateCorpse { corpse, bill } => self.do_operate_corpse(i, w, *corpse, *bill, now),
             Action::Fabricate { bill, recipe } => self.do_fabricate(i, w, *bill, recipe),
             Action::Craft { recipe } => {
                 for (item, n) in &recipe.inputs {
@@ -5115,6 +5121,7 @@ impl Camp {
             // A builder fetches for its own order: it doesn't haul to the staging chest first.
             JobKey::Deliver { order, .. } => !self.orders.iter().any(|o| o.id == *order && o.claimed_by == Some(c.id)),
             JobKey::Treat { patient } => *patient != c.id.0,
+            JobKey::OperateCorpse { corpse, bill } => self.may_operate_corpse(self.colonists.iter().position(|x| x.id == c.id).unwrap_or(0), *corpse, *bill),
             JobKey::Operate { patient, bill } => self.may_operate(self.colonists.iter().position(|x| x.id == c.id).unwrap_or(0), *patient, *bill),
             JobKey::Rescue { patient } => *patient != c.id.0 && !self.rt.downed.contains(&c.id),
             // Handed out by `send_feeders`.
@@ -5910,6 +5917,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Treat { .. } => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Operate { .. } => line!("job.foundry_settlements.operate", "Operate on a patient"),
+        Detail::OperateCorpse { .. } => line!("job.foundry_settlements.operate_corpse", "Take a part from a body"),
         Detail::Rescue { .. } => line!("job.foundry_settlements.rescue", "Carry a downed colonist to a bed"),
         Detail::FeedPatient { name } => line!("job.foundry_settlements.feed_patient", "Bring a meal to %s", name.clone()),
         Detail::Bury { grave: true, .. } => line!("job.foundry_settlements.bury", "Bury a corpse"),

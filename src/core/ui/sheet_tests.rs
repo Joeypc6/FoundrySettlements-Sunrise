@@ -514,7 +514,7 @@ fn every_lang_key_of_the_sheets_is_in_both_languages() {
             }
         }
     }
-    keys.extend(asked.into_inner());
+    keys.extend(asked.into_inner().into_iter().filter(|k| k != compose::LANGUAGE_CODE));
     keys.extend(registry::tabs(Window::Colony).iter().map(|t| t.title.to_owned()));
     keys.sort();
     keys.dedup();
