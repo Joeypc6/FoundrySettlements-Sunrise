@@ -1999,7 +1999,7 @@ impl World for SunriseWorld<'_, '_> {
         if !super::townhall::crew_may_edit(pos, PermissionAction::PlaceBlocks) { return Err(Reason::Protected); }
         let hands = self.hands.ok_or_else(|| Reason::Refused("no crew hands".into()))?;
         let level = self.level;
-        if matches!(exact_probe_with_hands(&mut **self.host.get_mut(), hands, pos), Err(Reason::Protected)) {
+        if matches!(exact_probe_with_hands(&mut **self.host.get_mut(), hands, pos, log::Level::Warn), Err(Reason::Protected)) {
             return Err(Reason::Protected);
         }
         let state = exact_build_state(&mut **self.host.get_mut(), level, pos, block, yaw, props)
@@ -2043,7 +2043,7 @@ impl World for SunriseWorld<'_, '_> {
         }
         let hands = self.hands.ok_or_else(|| Reason::Refused("no crew hands".into()))?;
         let level = self.level;
-        exact_probe_with_hands(&mut **self.host.get_mut(), hands, pos)?;
+        exact_probe_with_hands(&mut **self.host.get_mut(), hands, pos, log::Level::Warn)?;
         let state = exact_build_state(&mut **self.host.get_mut(), level, pos, item, yaw, props)
             .ok_or_else(|| Reason::Refused("unknown block".into()))?;
         let stack = {
@@ -4277,7 +4277,7 @@ pub(super) fn exact_build_state(host: &mut dyn ServerHost, level: LevelRef, pos:
     })
 }
 
-fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos) -> Result<(), Reason> {
+fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos, refusal: log::Level) -> Result<(), Reason> {
     let top = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
     let eye = [top[0], top[1] + 1.0, top[2]];
     let (dx, dy, dz) = (top[0] - eye[0], top[1] - eye[1], top[2] - eye[2]);
@@ -4286,7 +4286,7 @@ fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos)
     let action = PlayerAction::UseOn { hand: Hand::Main, pos, hit: BlockHit::new(top, [0, 1, 0], false) };
     let setup = PlayerActionSetup::new(None, eye, yaw, pitch, false);
     hands.perform_action_scoped(host, action, setup).map(|_| ()).map_err(|e| {
-        log::warn!("foundry: crew action refused: {e:?}");
+        log::log!(refusal, "foundry: crew action refused: {e:?}");
         match e {
             ActionRefused::Protected => Reason::Protected,
             other => Reason::Refused(format!("{other:?}")),
@@ -4308,9 +4308,9 @@ pub(super) fn use_block(host: &mut dyn ServerHost, level: LevelRef, eye: Vec3, p
     hands.perform_action_scoped(host, action, PlayerActionSetup::new(None, eye, yaw, pitch, false)).map(|_| ()).map_err(|e| Reason::Refused(format!("{e:?}")))
 }
 
-pub(super) fn exact_placement_probe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Result<(), Reason> {
+pub(super) fn exact_placement_probe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, refusal: log::Level) -> Result<(), Reason> {
     let hands = host.fake_player(level, super::FAKE_UUID, "FoundryCrew").ok_or_else(|| Reason::Refused("no crew hands".into()))?;
-    exact_probe_with_hands(host, hands, pos)
+    exact_probe_with_hands(host, hands, pos, refusal)
 }
 
 fn with_props(host: &dyn Host, state: BlockState, props: &[(String, String)]) -> Option<BlockState> {
