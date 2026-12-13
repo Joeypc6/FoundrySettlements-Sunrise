@@ -92,7 +92,7 @@ fn put_butchering(b: Butchering) {
     all.push(b);
 }
 
-fn butchering_pending(id: u32) -> bool {
+pub(super) fn butchering_pending(id: u32) -> bool {
     BUTCHERING.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|b| b.id == id)
 }
 
@@ -275,6 +275,14 @@ fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_
     add_loaded(entity.id(), now, Stage::Fresh);
     if let Some(uuid) = entity.uuid(host) {
         state::defer(Deferred::Animal(Note::Died { uuid, cause: crate::core::short(damage_type).to_owned() }));
+    }
+}
+
+/// K1: lays down a body for a creeper whose swell blast left none.
+pub(super) fn place(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    let settings = current_settings();
+    if settings.animals && settings.corpses && settings.corpse_cap > 0 {
+        make_corpse(host, entity, kind, "minecraft:explosion", &settings);
     }
 }
 

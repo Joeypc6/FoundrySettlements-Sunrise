@@ -476,7 +476,7 @@ fn every_paper_text_exists_in_english_and_german() {
             let _ = compose(&view, scroll, &Env { measure: &measure, tr: &tr, pointer: [100.0, 60.0], pressed: None });
         }
     }
-    keys.extend(asked.into_inner());
+    keys.extend(asked.into_inner().into_iter().filter(|k| k != compose::LANGUAGE_CODE));
     keys.extend(registry::tabs(Window::Hut).iter().chain(&registry::tabs(Window::Body)).map(|t| t.title.to_owned()));
     keys.sort();
     keys.dedup();

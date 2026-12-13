@@ -4,6 +4,7 @@
 //! client runs; the engine only executes the commands on the game's `DrawContext`.
 
 mod paper;
+pub use paper::LANGUAGE_CODE;
 pub mod build_palette;
 pub mod research_map;
 pub mod work;

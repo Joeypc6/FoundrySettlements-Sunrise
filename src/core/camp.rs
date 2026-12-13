@@ -631,6 +631,8 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    /// Colonies this camp ranks as enemies (`allegiance::Relations`).
+    pub hostile_colonies: Vec<u32>,
     pub rising: Vec<super::mobs::risen::Rise>,
     pub cure_no_doctor_notified: bool,
     pub cure_candidates: Vec<(u64, u128)>,
@@ -1144,6 +1146,8 @@ pub struct Camp {
     pub golem_orders: Vec<super::mobs::GolemOrder>,
     #[serde(default, skip_serializing_if = "super::mobs::MobEventClock::is_empty")]
     pub mob_events: super::mobs::MobEventClock,
+    #[serde(default)]
+    pub pets: super::mobs::pets::PetState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dangers: Vec<super::mobs::Danger>,
     // FACTIONS-EVO S2
@@ -1317,6 +1321,7 @@ impl Camp {
             cures: Vec::new(),
             golem_orders: Vec::new(),
             mob_events: Default::default(),
+            pets: Default::default(),
             dangers: Vec::new(),
             // FACTIONS-EVO S2
             known: Vec::new(),
@@ -2649,7 +2654,7 @@ impl Camp {
                     }
                     continue;
                 }
-                if !c.hostile || (c.tamed && !super::animals::allegiance::hostile_to(self, &c)) {
+                if !self.is_threat(&c) && (!c.hostile || c.tamed) {
                     if c.tamed && !tamed.iter().any(|t| t.handle == c.handle) {
                         tamed.push(c.clone());
                     }
