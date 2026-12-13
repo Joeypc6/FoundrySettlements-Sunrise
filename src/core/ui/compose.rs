@@ -644,13 +644,14 @@ impl C<'_> {
         self.text(&caption, lx, y, MUTED, false);
         let cw = self.w(&caption) + 6.0;
         match &o.studying {
-            Some((topic, pct)) => {
+            Some((id, pct)) => {
+                let topic = self.txt(&super::research::title(id));
                 let done = format!(" {pct}%");
                 let dw = self.w(&done);
                 self.right(&done, right, y, INK);
-                self.table_cell_right(topic, right - dw, y, (col_w - cw - dw).max(0.0), INK);
+                self.table_cell_right(&topic, right - dw, y, (col_w - cw - dw).max(0.0), INK);
                 self.bar([lx, y + 11.0, col_w, 9.0], f32::from(*pct) / 100.0, 0xFF3A6EA5);
-                let tip = Txt::Key { key: "ui.foundry_settlements.research_tip".into(), args: vec![Txt::lit(topic.clone()), Txt::lit(pct.to_string())] };
+                let tip = Txt::Key { key: "ui.foundry_settlements.research_tip".into(), args: vec![Txt::lit(topic), Txt::lit(pct.to_string())] };
                 let tip = self.txt(&tip);
                 self.info([lx, y - 1.0, col_w, 21.0], tip);
             }

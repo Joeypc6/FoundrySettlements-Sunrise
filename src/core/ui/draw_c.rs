@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::core::ui::orders::{Orders, Requests};
-use crate::core::ui::research::{NodeState, Research};
+use crate::core::ui::research::{NodeState, Research, branch_title, effects, subtitle, title};
 use crate::core::ui::rooms::Rooms;
 
 /// The lists' rows and rectangles on the shared paper page.
@@ -413,18 +413,33 @@ impl C<'_> {
     fn research(&mut self, view: &View, r: &Research, viewport: research_map::Viewport, size: [f32; 2]) -> Option<ListInfo> {
         let x0 = CONTENT_X;
         let manage = view.manage;
-        let labels: Vec<String> = r.branches.iter().map(|b| format!("{} {}/{}", b.name, b.done, b.total)).collect();
+        let names: Vec<String> = r.branches.iter().map(|b| self.txt(&branch_title(&b.id))).collect();
+        let full: Vec<String> = names.iter().zip(&r.branches).map(|(n, b)| format!("{n} {}/{}", b.done, b.total)).collect();
         let gap = 4.0;
-        let avail = (size[0] - 72.0) - gap * (labels.len().saturating_sub(1) as f32);
-        let needs: Vec<f32> = labels.iter().map(|l| (self.w(l) + 8.0).ceil()).collect();
-        let sum_need: f32 = needs.iter().sum::<f32>().max(1.0);
-        let extra = ((avail - sum_need).max(0.0) / labels.len().max(1) as f32).floor();
-        let mut bx = x0;
-        for (i, (label, need)) in labels.iter().zip(needs).enumerate() {
-            let w = if sum_need <= avail { need + extra } else { (avail * need / sum_need).floor() };
-            let target = Target::Send(self.id(Act::ResearchTab, i as u16));
-            self.button([bx, 34.0, w, 16.0], label, true, target, None, usize::from(r.branch) == i);
-            bx += w + gap;
+        let width = size[0] - 72.0;
+        let needs = |c: &Self, row: &[String]| row.iter().map(|l| (c.w(l) + 8.0).ceil()).collect::<Vec<f32>>();
+        let fits = |c: &Self, labels: &[String], per: usize| labels.chunks(per).all(|row| needs(c, row).iter().sum::<f32>() <= width - gap * (row.len() - 1) as f32);
+        // Names that do not fit side by side take a second row above the map.
+        let all = names.len().max(1);
+        let per = if fits(self, &names, all) { all } else { all.div_ceil(2) };
+        // Too narrow for the counts: the tabs keep the names and the counts move to the tip.
+        let counted = fits(self, &full, per);
+        let labels = if counted { &full } else { &names };
+        let (top, h) = if per < all { (29.0, 12.0) } else { (34.0, 16.0) };
+        for (line, row) in labels.chunks(per).enumerate() {
+            let avail = width - gap * (row.len() - 1) as f32;
+            let needs = needs(self, row);
+            let sum_need: f32 = needs.iter().sum::<f32>().max(1.0);
+            let extra = ((avail - sum_need).max(0.0) / row.len() as f32).floor();
+            let mut bx = x0;
+            for (col, (label, need)) in row.iter().zip(needs).enumerate() {
+                let i = line * per + col;
+                let w = if sum_need <= avail { need + extra } else { (avail * need / sum_need).floor() };
+                let target = Target::Send(self.id(Act::ResearchTab, i as u16));
+                let tip = (!counted || self.w(label) > w - 4.0).then(|| full[i].clone());
+                self.button([bx, top + line as f32 * (h + 2.0), w, h], label, true, target, tip, usize::from(r.branch) == i);
+                bx += w + gap;
+            }
         }
         let map = research_map_bounds(size);
         let first_card = self.hits.len();
@@ -443,8 +458,8 @@ impl C<'_> {
         let mut icons: Vec<(usize, String)> = Vec::new();
         let mut cost_tips: Vec<(std::ops::Range<usize>, String)> = Vec::new();
         let add = |rows: &mut Vec<Option<(String, u32)>>, lines: Vec<String>, argb: u32| rows.extend(lines.into_iter().map(|l| Some((l, argb))));
-        add(&mut rows, self.wrap(&d.name, DETAIL_W), TITLE);
-        add(&mut rows, self.wrap(&d.subtitle, DETAIL_W), MUTED);
+        add(&mut rows, self.wrap(&self.txt(&title(&d.id)), DETAIL_W), TITLE);
+        add(&mut rows, self.wrap(&self.txt(&subtitle(&d.id)), DETAIL_W), MUTED);
         let colour = match d.state {
             NodeState::Done => GOOD,
             NodeState::Locked => BAD,
@@ -476,10 +491,10 @@ impl C<'_> {
             add(&mut rows, self.wrap(&self.fmt("ui.foundry_settlements.research_hours", vec![lit(&d.hours)]), DETAIL_W), INK);
             tips.push((from..rows.len(), self.fmt("screen.foundry_settlements.research_time", vec![lit(&d.hours)])));
         }
-        for (name, works) in &d.effects {
-            let s = if *works { name.clone() } else { self.fmt("ui.foundry_settlements.research_effect_pending", vec![lit(name)]) };
+        for (effect, works) in effects(&d.id) {
+            let s = if works { self.txt(&effect) } else { self.fmt("ui.foundry_settlements.research_effect_pending", vec![effect]) };
             let from = rows.len();
-            add(&mut rows, self.wrap(&s, DETAIL_W), if *works { INK } else { MUTED });
+            add(&mut rows, self.wrap(&s, DETAIL_W), if works { INK } else { MUTED });
             tips.push((from..rows.len(), s));
         }
         let whole = rows.iter().enumerate().filter_map(|(i, r)| r.as_ref().map(|r| tips.iter().find(|t| t.0.start == i && icons.iter().any(|icon| icon.0 == i)).map_or(r.0.as_str(), |t| t.1.as_str()))).collect::<Vec<_>>().join("\n");

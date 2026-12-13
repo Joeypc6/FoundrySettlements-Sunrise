@@ -123,7 +123,7 @@ fn offer(b: &mut Rows, t: &Table, icon: &str, title: Line, op: OpKind, item: Opt
             (why.clone(), Tone::Bad, why, Click::Nothing)
         }
         Some(BillError::NeedsResearch(node)) => {
-            let name = crate::core::fabrication::research_name(node);
+            let name = crate::core::research_text::node_by_id(node);
             let why = Txt::from(line!("screen.foundry_settlements.needs_topic", "Needs the %s research first", name));
             (why.clone(), Tone::Off, why, Click::Nothing)
         }
