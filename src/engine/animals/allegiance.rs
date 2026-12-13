@@ -2,6 +2,8 @@
 
 use crate::core::animals::allegiance::{Relations, Side, Stance, blocks_ally_damage, clears_target, defender_clears, people as sides, relation};
 use crate::core::animals::{AnimalData, Flags, MasterRef, Owner};
+use crate::core::factions::FactionKind;
+use crate::core::mobs::piglins::is_piglin;
 use crate::engine::state::State;
 use mod_api::*;
 use std::collections::HashMap;
@@ -11,6 +13,8 @@ use std::sync::{Arc, RwLock};
 #[derive(Default)]
 pub(super) struct Snapshot {
     pub relations: Relations,
+    /// The `piglin_faction` rule: piglins are faction people, not monsters.
+    piglins: bool,
     /// Colonists, raiders and faction people by entity id.
     people: HashMap<u32, Side>,
     /// Tamed animal id to its master's entity id.
@@ -55,7 +59,7 @@ pub(super) fn publish(host: &mut dyn ServerHost, level: LevelRef, state: &mut St
         }
     }
 
-    let next = Arc::new(Snapshot { relations, people, masters });
+    let next = Arc::new(Snapshot { relations, piglins: state.rules.piglin_faction, people, masters });
     *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = Some(next);
 }
 
@@ -77,6 +81,9 @@ pub(super) fn side_of(host: &dyn Host, snap: &Snapshot, entity: EntityRef) -> Si
     }
     if let Some(player) = host.living(entity).and_then(|l| l.player(host)) {
         return Side::Player(player.uuid());
+    }
+    if snap.piglins && !flags.tamed && kind_of(host, entity).is_some_and(|k| is_piglin(&k)) {
+        return Side::Faction(FactionKind::Piglins.slot());
     }
     let monster = entity.kind(host).and_then(|k| k.category(host)) == Some(MobCategory::Monster);
     if monster && !flags.tamed && !flags.calm { Side::Monster } else { Side::Other }

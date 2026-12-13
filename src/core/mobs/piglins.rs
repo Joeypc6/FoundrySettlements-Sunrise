@@ -1,5 +1,15 @@
+//! MOBS 11.1: the Piglin gold faction: whose goodwill counts, stance, gifts, kills and what it spares.
+
+use crate::core::Creature;
 use crate::core::camp::Camp;
+use crate::core::factions::{FactionKind, HOSTILE_AT, MAX, NEUTRAL_AT, Status, Why};
 use crate::core::traders::Offer;
+use crate::line;
+
+pub const PIGLIN: &str = "minecraft:piglin";
+pub const BRUTE: &str = "minecraft:piglin_brute";
+pub const GIFT_ITEM: &str = "minecraft:gold_ingot";
+pub const INGOTS_PER_POINT: u32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PiglinStance {
@@ -8,16 +18,87 @@ pub enum PiglinStance {
     Hostile,
 }
 
-pub fn player_goodwill(_camps: &[Camp], _player: u128) -> Option<f32> {
-    None
+pub fn is_piglin(kind: &str) -> bool {
+    kind == PIGLIN || kind == BRUTE
 }
 
-pub fn stance(_goodwill: Option<f32>) -> PiglinStance {
-    PiglinStance::Vanilla
+fn goodwill_in(camp: &Camp) -> f32 {
+    camp.factions.get(FactionKind::Piglins.slot()).map_or(FactionKind::Piglins.start(), |f| f.goodwill)
 }
 
-pub fn gift_goodwill(_ingots: u32) -> f32 {
-    0.0
+/// The colony whose goodwill counts for `player`: the best they own, else the best they are a member of.
+pub fn counting_camp(camps: &[Camp], player: u128) -> Option<usize> {
+    let best = |of: &dyn Fn(&Camp) -> bool| {
+        camps.iter().enumerate().filter(|(_, c)| of(c)).max_by(|a, b| goodwill_in(a.1).total_cmp(&goodwill_in(b.1))).map(|(i, _)| i)
+    };
+    best(&|c| c.owner == player).or_else(|| best(&|c| c.permissions.is_member(player, c.owner)))
+}
+
+/// `None`: a player with no colony, for whom piglins are vanilla.
+pub fn player_goodwill(camps: &[Camp], player: u128) -> Option<f32> {
+    counting_camp(camps, player).map(|i| goodwill_in(&camps[i]))
+}
+
+pub fn stance(goodwill: Option<f32>) -> PiglinStance {
+    match goodwill.map(f32::round) {
+        Some(g) if g >= NEUTRAL_AT => PiglinStance::Friendly,
+        Some(g) if g <= HOSTILE_AT => PiglinStance::Hostile,
+        _ => PiglinStance::Vanilla,
+    }
+}
+
+/// Whether a piglin keeps the target it chose on a player of this stance.
+pub fn keeps_player(stance: PiglinStance, provoked: bool) -> bool {
+    stance != PiglinStance::Friendly || provoked
+}
+
+pub fn gift_goodwill(ingots: u32) -> f32 {
+    (ingots / INGOTS_PER_POINT) as f32
+}
+
+/// Takes a gift from the `held` ingots for the player's counting colony; returns how many were used.
+pub fn gift(camps: &mut [Camp], player: u128, held: u32, now: u64) -> Option<u32> {
+    let i = counting_camp(camps, player)?;
+    let room = (MAX - goodwill_in(&camps[i])).ceil().max(0.0);
+    let points = gift_goodwill(held).min(room);
+    if points < 1.0 {
+        return None;
+    }
+    apply(&mut camps[i], Why::Gift, points, now);
+    Some(points as u32 * INGOTS_PER_POINT)
+}
+
+/// A player killed a piglin or brute; whether a colony took note.
+pub fn killed(camps: &mut [Camp], player: u128, brute: bool, now: u64) -> bool {
+    let Some(i) = counting_camp(camps, player) else { return false };
+    let why = if brute { Why::KillBrute } else { Why::KillPiglin };
+    apply(&mut camps[i], why, why.fixed().unwrap_or(0.0), now);
+    true
+}
+
+fn apply(camp: &mut Camp, why: Why, delta: f32, now: u64) {
+    let id = FactionKind::Piglins.slot();
+    let applied = camp.factions.change_goodwill(id, delta, why, now);
+    let Some(name) = camp.factions.get(id).map(|f| f.name.clone()) else { return };
+    if applied.delta != 0.0 {
+        camp.rt.jail.notes.push(line!("message.foundry_settlements.goodwill_moved", "%s: %s goodwill (%s).", name.clone(), format!("{:+.0}", applied.delta), why.title()));
+    }
+    if applied.after != applied.before {
+        camp.rt.jail.notes.push(match applied.after {
+            Status::Hostile => line!("message.foundry_settlements.faction_hostile", "%s is now hostile.", name),
+            Status::Ally => line!("message.foundry_settlements.faction_ally", "%s is now allied.", name),
+            Status::Neutral => line!("message.foundry_settlements.faction_neutral", "%s is now neutral.", name),
+        });
+    }
+}
+
+/// Whether the camp's guards leave this creature alone: a calm-to-the-colony piglin.
+pub fn spares(camp: &Camp, creature: &Creature) -> bool {
+    camp.rt.mob_rules.piglin_faction
+        && is_piglin(&creature.kind)
+        && !creature.mad
+        && !creature.carrying_loot
+        && camp.factions.get(FactionKind::Piglins.slot()).is_none_or(|f| f.status != Status::Hostile)
 }
 
 pub fn offers(_uuid: u128, _day: u64, _ally: bool) -> (Vec<Offer>, u32) {

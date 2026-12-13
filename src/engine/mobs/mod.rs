@@ -153,6 +153,7 @@ pub fn living_incoming_damage(level: &mut dyn HitHost, event: &mut LivingIncomin
 pub fn living_damage_post(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     beasts::damage_post(level, event);
     witch::damage_post(level, event);
+    piglins::damage_post(event);
 }
 
 pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {

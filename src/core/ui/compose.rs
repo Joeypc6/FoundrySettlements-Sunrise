@@ -1033,7 +1033,7 @@ impl C<'_> {
             self.right(&format!("{:.2}", f32::from(v) / 1000.0), lright, y, INK);
         }
         self.fill([lx, 94.0, col_w, 1.0], 0x40000000);
-        for (i, row) in f.factions.iter().take(9).enumerate() {
+        for (i, row) in f.factions.iter().take(crate::core::factions::FactionKind::ALL.len()).enumerate() {
             let y = 98.0 + 10.0 * i as f32;
             let rect = [lx, y, col_w, 9.0];
             let sel = usize::from(f.selected) == i;

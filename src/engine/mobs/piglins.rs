@@ -1,21 +1,193 @@
+//! MOBS 11.1: piglin hooks. Target changes read only the published snapshot and the provoked list.
+
 use crate::core::mobs::Note;
-use crate::engine::state::State;
+use crate::core::mobs::piglins::{self as core, PiglinStance, is_piglin};
+use crate::engine::state::{self, Deferred, State};
+use crate::engine::{kind_of, killer_of};
 use mod_api::*;
+use std::collections::HashMap;
+use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
+/// Ticks a player a piglin was hurt by stays a fair target.
+const PROVOKED_TICKS: u64 = 600;
+const PUBLISH_EVERY: u64 = 10;
+const DRIVE_EVERY: u64 = 20;
+const DRIVE_REACH: f64 = 16.0;
+
+/// Counting goodwill by player; `None` while the rule is off.
+static GOODWILL: RwLock<Option<Arc<HashMap<u128, f32>>>> = RwLock::new(None);
+/// Attacker entity id to the game time its provocation ends.
+static PROVOKED: Mutex<Option<HashMap<u32, u64>>> = Mutex::new(None);
+static NOW: AtomicU64 = AtomicU64::new(0);
 
 pub fn register(_r: &mut dyn Registrar) {}
 
-pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, _state: &mut State, _now: u64) {}
+fn publish(state: &State) {
+    let next = state.rules.piglin_faction.then(|| {
+        let players = state.camps.iter().flat_map(|c| std::iter::once(c.owner).chain(c.permissions.players.iter().map(|p| p.0)));
+        Arc::new(players.filter_map(|p| core::player_goodwill(&state.camps, p).map(|g| (p, g))).collect())
+    });
+    *GOODWILL.write().unwrap_or_else(|e| e.into_inner()) = next;
+}
 
-pub fn living_death(_host: &mut dyn ServerHost, _event: &mut LivingDeathEvent<'_>) {}
+fn goodwill_of(player: u128) -> Option<f32> {
+    GOODWILL.read().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&player).copied())
+}
 
-pub fn change_target(_host: &dyn Host, _event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+fn provoke(attacker: u32, now: u64) {
+    let mut guard = PROVOKED.lock().unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(HashMap::new);
+    map.retain(|_, until| *until > now);
+    map.insert(attacker, now + PROVOKED_TICKS);
+}
+
+fn provoked(attacker: u32) -> bool {
+    let now = NOW.load(Ordering::Relaxed);
+    PROVOKED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&attacker)).is_some_and(|&until| until > now)
+}
+
+pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State, now: u64) {
+    NOW.store(now, Ordering::Relaxed);
+    if now % PUBLISH_EVERY == 0 {
+        publish(state);
+    }
+    if now % DRIVE_EVERY == 0 {
+        drive(host);
+    }
+}
+
+/// Hostile players are attacked even in gold, which vanilla piglins would let pass.
+fn drive(host: &mut dyn ServerHost) {
+    let Some(map) = GOODWILL.read().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    for (&uuid, _) in map.iter().filter(|&(_, &g)| core::stance(Some(g)) == PiglinStance::Hostile) {
+        let Some(player) = host.player(uuid) else { continue };
+        if !matches!(player.game_mode(&*host), Some(GameMode::Survival | GameMode::Adventure)) || player.entity().is_alive(&*host) != Some(true) {
+            continue;
+        }
+        let Some(level) = player.level(&*host) else { continue };
+        if level.difficulty(&*host) == Some("peaceful") {
+            continue;
+        }
+        let Some(at) = player.entity().position(&*host) else { continue };
+        let min = [at[0] - DRIVE_REACH, at[1] - 8.0, at[2] - DRIVE_REACH];
+        let max = [at[0] + DRIVE_REACH, at[1] + 8.0, at[2] + DRIVE_REACH];
+        let mut idle = Vec::new();
+        let _ = level.visit_entities_in(&*host, min, max, &mut |e| {
+            if e.is_alive(&*host) == Some(true)
+                && is_piglin(&kind_of(&*host, e))
+                && host.living(e).is_some_and(|l| l.baby(&*host) != Some(true))
+                && host.mob(e).is_some_and(|m| m.target(&*host).is_none())
+            {
+                idle.push(e);
+            }
+            ControlFlow::Continue(())
+        });
+        for piglin in idle {
+            let Some(target) = host.living(player.entity()) else { break };
+            super::target::drive_target(host, piglin, target);
+        }
+    }
+}
+
+pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+    let Some(target) = event.new_target.map(|t| t.entity()) else { return Flow::Continue };
+    if !is_piglin(&kind_of(host, event.mob.entity())) {
+        return Flow::Continue;
+    }
+    let Some(player) = host.living(target).and_then(|l| l.player(host)) else { return Flow::Continue };
+    let Some(goodwill) = goodwill_of(player.uuid()) else { return Flow::Continue };
+    if !core::keeps_player(core::stance(Some(goodwill)), provoked(target.id())) {
+        *event.new_target = None;
+    }
     Flow::Continue
 }
 
-pub fn interact(_host: &mut HostSide<'_>, _event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
-    None
+pub fn damage_post(event: &LivingDamagePostEvent<'_>) {
+    if is_piglin(event.kind) && event.source.causing > 0 {
+        provoke(event.source.causing as u32, NOW.load(Ordering::Relaxed));
+    }
 }
 
-pub fn note(_host: &mut dyn ServerHost, _state: &mut State, _note: &Note) {}
+pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) {
+    if !is_piglin(event.kind) || event.source.causing <= 0 {
+        return;
+    }
+    let Some(attacker) = host.entity(event.source.causing as u32) else { return };
+    if let Some(crate::core::goodwill::Killer::Player(killer)) = killer_of(host, attacker) {
+        state::defer(Deferred::Mob(Note::PiglinKilled { killer, brute: event.kind == core::BRUTE }));
+    }
+}
 
-pub fn reset() {}
+/// `None` while the state is held; otherwise how many ingots the gift used.
+fn try_gift(player: u128, held: u32, now: u64) -> Option<Option<u32>> {
+    state::try_with_state(|state| {
+        if !state.rules.piglin_faction {
+            return None;
+        }
+        let used = core::gift(&mut state.camps, player, held, now)?;
+        state.dirty = true;
+        publish(state);
+        Some(used)
+    })
+}
+
+/// Sneak-right-click on an adult piglin with gold: a gift. Vanilla bartering is left alone otherwise.
+pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    let HostSide::Server(host) = host else { return None };
+    let host: &mut dyn ServerHost = *host;
+    if event.kind != core::PIGLIN || event.hand != Hand::Main {
+        return None;
+    }
+    let stack = event.stack?;
+    if stack.item().id(&*host) != Some(core::GIFT_ITEM) || stack.count() < core::INGOTS_PER_POINT {
+        return None;
+    }
+    let player = host.players().acting_player()?;
+    let sneaking = player.entity().is_shift_key_down(&*host) == Some(true) || player.entity().is_crouching(&*host) == Some(true);
+    if !sneaking || player.game_mode(&*host) == Some(GameMode::Spectator) {
+        return None;
+    }
+    let piglin = host.entity(u32::try_from(event.entity).ok()?)?;
+    if host.living(piglin).is_none_or(|l| l.baby(&*host) == Some(true)) {
+        return None;
+    }
+    let now = player.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    let Some(outcome) = try_gift(player.uuid(), stack.count(), now) else { return Some(InteractionResult::Pass) };
+    let used = outcome?;
+    if player.game_mode(&*host) != Some(GameMode::Creative) {
+        let left = stack.clone().shrink(used);
+        if let Some(living) = host.living(player.entity()) {
+            let _ = living.set_hand_item(host, Hand::Main, left);
+        }
+    }
+    Some(InteractionResult::Success)
+}
+
+pub fn note(host: &mut dyn ServerHost, state: &mut State, note: &Note) {
+    let Note::PiglinKilled { killer, brute } = *note else { return };
+    if !state.rules.piglin_faction {
+        return;
+    }
+    let now = host.level(crate::engine::DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    if core::killed(&mut state.camps, killer, brute, now) {
+        state.dirty = true;
+        publish(state);
+    }
+}
+
+pub fn reset() {
+    *GOODWILL.write().unwrap_or_else(|e| e.into_inner()) = None;
+    *PROVOKED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    NOW.store(0, Ordering::Relaxed);
+}
+
+/// Probe for `reentry_tests`: the hooks take the state lock only where they can be refused.
+#[cfg(test)]
+pub(crate) fn probe(id: u32) {
+    let _ = (goodwill_of(u128::from(id)), provoked(id));
+    provoke(id, 0);
+    state::defer(Deferred::Mob(Note::PiglinKilled { killer: u128::from(id), brute: false }));
+    assert_eq!(try_gift(u128::from(id), 4, 0).is_none(), state::held());
+}
