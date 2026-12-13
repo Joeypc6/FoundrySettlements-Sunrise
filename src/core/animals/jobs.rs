@@ -162,6 +162,10 @@ pub(crate) fn stage(
 }
 
 /// Credits `hunter` for killing `victim` on its Hunt job, now: the job may be dropped before its stage runs again.
+/// Known gap: the kill is confirmed on the next level tick, so a Hunt dropped in between (a draft, or the hunter
+/// leaving the hunt while its arrow is still in flight) gets no credit, since it was no longer "on that Hunt".
+/// The credit itself is the persistent `animals_hunted` counter; `Fates::hunt_kills` is transient (`serde(skip)`)
+/// and only stops a repeated death report from counting twice.
 pub(crate) fn confirm_hunt_kill(camp: &mut Camp, hunter: u128, victim: u64, day: u64) -> bool {
     let Some(id) = camp.by_uuid(hunter) else { return false };
     let Some(i) = camp.index(id) else { return false };
