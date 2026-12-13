@@ -617,7 +617,7 @@ impl Camp {
                     }
                     self.colonists[i].prisoner = Some(p);
                     self.start_leaving(w, id, false, now, cells);
-                    self.rt.jail.notes.push(line!("message.foundry_settlements.prisoner_released", "%s was released (%s goodwill).", name, format!("{gained:+}")));
+                    self.rt.jail.notes.push(line!("message.foundry_settlements.prisoner_released", "%s was released (+%s goodwill).", name, gained.to_string()));
                     continue;
                 }
                 Outcome::Executed { guilty } => {
@@ -1366,4 +1366,10 @@ impl Camp {
             p.guilty_until = until;
         }
     }
+}
+
+/// The `/foundry prisoners` row.
+pub fn prisoner_line(name: &str, mood: i32, p: &super::prison::Prisoner) -> Line {
+    let mood = super::line::signed(&mood.to_string());
+    line!("message.foundry_settlements.prisoner_row", "%s (%s): resistance %s, mood %s, fed %s, order: %s", name, format!("{:?}", p.kind), format!("{:.1}", p.resistance), mood, format!("{:.0}%", p.food * 100.0), p.order.name())
 }

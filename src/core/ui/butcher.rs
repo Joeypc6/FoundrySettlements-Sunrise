@@ -66,7 +66,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
         let switch = Click::ButcherStockBill { bones, limit: false };
         b.button(Some(Txt::key(label)), Txt::key(if on { "ui.foundry_settlements.butcher_enabled" } else { "ui.foundry_settlements.butcher_disabled" }), None, switch, true, on);
         let limit = Click::ButcherStockBill { bones, limit: true };
-        b.button(Some(Txt::key("ui.foundry_settlements.butcher_stock_limit")), Txt::lit(format!("{} / {}", live.stock.get(stock_id).copied().unwrap_or(0), target)), None, limit, true, on);
+        b.button(Some(Txt::key("ui.foundry_settlements.butcher_stock_limit")), Txt::ratio(live.stock.get(stock_id).copied().unwrap_or(0), target), None, limit, true, on);
     }
     Sheet {
         rows: b,

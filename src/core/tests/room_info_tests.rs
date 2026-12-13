@@ -117,6 +117,10 @@ fn the_selected_room_shows_its_numbers() {
     assert_eq!(d.temp.map(|t| (t.0, text(&t.1))), Some((214, "Comfortable".to_owned())));
     assert_eq!(room_lines(&camp, [1, 64, 1]).len(), 3);
     assert_eq!(en(&room_lines(&camp, [1, 64, 1])[2]), "21.4 C");
+    camp.rt.rooms.rooms[0].t_c = Some(-5.0);
+    let cold = room_lines(&camp, [1, 64, 1]);
+    assert_eq!(en(&cold[2]), "-5.0 C");
+    assert_eq!(crate::core::ui::rtl_tests::arabic(&cold[2]), "ناقص 5.0 °م");
     camp.rt.rooms.rooms[0].t_c = Some(10.0);
     assert_eq!(window(&camp, Screen::Room(key_of(&r))).0.detail.unwrap().temp.map(|t| t.0), Some(100));
 }

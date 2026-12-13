@@ -110,7 +110,7 @@ pub(super) fn storage_page<'a>(mut b: Rows<'a>, live: &Live, page: u16) -> Sheet
     let start = usize::from(page) * PAGE;
     for &(pos, kept_out) in live.storage_access.iter().skip(start).take(PAGE) {
         let label = if kept_out { line!("ui.foundry_settlements.storage_allow", "Allow colonists") } else { line!("ui.foundry_settlements.storage_keep_out", "Keep colonists out") };
-        b.button(Some(Txt::lit(format!("{}, {}, {}", pos[0], pos[1], pos[2]))), Txt::from(label), None, crate::core::screens::Click::ToggleStorage { pos }, true, kept_out);
+        b.button(Some(Txt::from(crate::core::line::coords_comma(pos))), Txt::from(label), None, crate::core::screens::Click::ToggleStorage { pos }, true, kept_out);
     }
     if page > 0 { b.button(None, Txt::from(line!("ui.foundry_settlements.storage_previous", "Previous")), None, crate::core::screens::Click::Open(Screen::StockStorage(page - 1)), true, false); }
     if start + PAGE < live.storage_access.len() && page < u16::MAX { b.button(None, Txt::from(line!("ui.foundry_settlements.storage_next", "Next")), None, crate::core::screens::Click::Open(Screen::StockStorage(page + 1)), true, false); }
