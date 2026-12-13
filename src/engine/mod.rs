@@ -680,6 +680,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     });
     horse_nav::tick(host, level, time);
     build_contribution::publish(host, time);
+    build_contribution::drain(host);
     mobs::cure::drain(host, level, time);
     // VILLAGES-V1 / V2
     villages::run(host, level, village_writes);

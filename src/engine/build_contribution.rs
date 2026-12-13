@@ -7,14 +7,91 @@ use crate::core::placement::CellState;
 use crate::core::Pos;
 use mod_api::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Mutex, OnceLock};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static CLIENT_ENABLED: AtomicBool = AtomicBool::new(false);
 static SERVER_PUBLISHED: AtomicBool = AtomicBool::new(false);
 static TO_SERVER: OnceLock<ToServer<String>> = OnceLock::new();
 static TO_CLIENT: OnceLock<ToClient<bool>> = OnceLock::new();
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+static INBOX: Mutex<Inbox<Session>> = Mutex::new(Inbox::new());
+
+/// The login (entity id) and level a request was sent from; a request from any other is stale.
+type Session = (u32, LevelRef);
+
+/// Requests waiting for the next tick: one per player, the newest, in arrival order.
+struct Inbox<S> {
+    waiting: Vec<(u128, S, ContributionRequest)>,
+    last_id: BTreeMap<u128, u64>,
+}
+
+impl<S> Inbox<S> {
+    const fn new() -> Self {
+        Self { waiting: Vec::new(), last_id: BTreeMap::new() }
+    }
+
+    /// False for a replay: the ids of one login only grow.
+    fn push(&mut self, player: u128, session: S, id: u64, ask: ContributionRequest) -> bool {
+        if self.last_id.get(&player).is_some_and(|&last| id <= last) { return false; }
+        self.last_id.insert(player, id);
+        self.waiting.retain(|(waiting, ..)| *waiting != player);
+        self.waiting.push((player, session, ask));
+        true
+    }
+
+    fn forget(&mut self, player: u128) {
+        self.waiting.retain(|(waiting, ..)| *waiting != player);
+        self.last_id.remove(&player);
+    }
+}
+
+fn inbox() -> std::sync::MutexGuard<'static, Inbox<Session>> {
+    INBOX.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The waiting requests whose player is still here, in the session that sent them.
+fn due<S: PartialEq, P>(waiting: Vec<(u128, S, ContributionRequest)>, mut current: impl FnMut(u128) -> Option<(S, P)>) -> Vec<(P, ContributionRequest)> {
+    waiting.into_iter()
+        .filter_map(|(player, session, ask)| current(player).filter(|(now, _)| *now == session).map(|(_, p)| (p, ask)))
+        .collect()
+}
+
+fn session(host: &dyn ServerHost, player: PlayerRef) -> Option<Session> {
+    Some((player.entity().id(), player.level(host)?))
+}
+
+/// The packet side: it only reads the host and queues, since the game is busy with this player's turn.
+fn receive(host: &dyn ServerHost, player: PlayerRef, json: &str) -> Result<(), String> {
+    let (id, ask): (u64, ContributionRequest) = ::serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let Some(session) = session(host, player) else { return Ok(()) };
+    if !inbox().push(player.uuid(), session, id, ask) {
+        log::info!("foundry: ghost contribution refused: request {id} was already received");
+    }
+    Ok(())
+}
+
+/// Runs what arrived since the last tick, checking everything again.
+pub fn drain(host: &mut dyn ServerHost) {
+    let waiting = std::mem::take(&mut inbox().waiting);
+    let asks = due(waiting, |uuid| {
+        let player = host.player(uuid)?;
+        if player.entity().is_alive(&*host) != Some(true) { return None; }
+        Some((session(&*host, player)?, player))
+    });
+    for (player, ask) in asks {
+        if let Validation::Needed(item) = contribute(host, player, ask).validation {
+            let _ = player.action_bar(host, Validation::needed_message(&item));
+        }
+    }
+}
+
+pub fn forget(player: u128) { inbox().forget(player); }
+
+fn packet(target: GhostTarget) -> serde_json::Result<String> {
+    ::serde_json::to_string(&(NEXT_ID.fetch_add(1, Ordering::Relaxed), ContributionRequest::from(target)))
+}
 
 fn enabled() -> bool {
     with_state(|state| state.loaded && state.rules.ghost_contribute)
@@ -29,14 +106,9 @@ pub fn register(r: &mut dyn Registrar) {
     let mut reg = payloads.registrar("1");
     let request = reg.play_to_server_typed::<String>(PayloadId("foundry_settlements:ghost_contribute".into()), |json, cx| {
         if when_enabled(enabled(), || ()).is_none() { return Ok(()); }
-        let ask: ContributionRequest = ::serde_json::from_str(&json).map_err(|e| e.to_string())?;
         let player = cx.player().map_err(|e| format!("{e:?}"))?;
         let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
-        let result = contribute(host, player, ask);
-        if let Validation::Needed(item) = result.validation {
-            let _ = player.action_bar(host, Validation::needed_message(&item));
-        }
-        Ok(())
+        receive(&*host, player, &json)
     });
     let sync = reg.play_to_client_typed::<bool>(PayloadId("foundry_settlements:ghost_contribute_cfg".into()), |value, _cx| {
         CLIENT_ENABLED.store(value, Ordering::Release);
@@ -65,7 +137,10 @@ pub fn clear_client() {
     CLIENT_ENABLED.store(false, Ordering::Release);
     hold().release();
 }
-pub fn reset() { SERVER_PUBLISHED.store(false, Ordering::Release); }
+pub fn reset() {
+    SERVER_PUBLISHED.store(false, Ordering::Release);
+    *inbox() = Inbox::new();
+}
 
 /// What one Use attempt looks like to the client.
 #[derive(Clone, Copy)]
@@ -244,14 +319,14 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
         UseAction::Pass => return Flow::Continue,
         UseAction::Ask(target) => {
             // Empty hands give nothing, so the server only answers "Needs ..."; vanilla keeps the click.
-            if let (Some(token), Ok(json)) = (TO_SERVER.get(), ::serde_json::to_string(&ContributionRequest::from(target))) {
+            if let (Some(token), Ok(json)) = (TO_SERVER.get(), packet(target)) {
                 let _ = token.send(host, &json);
             }
             return Flow::Continue;
         }
         UseAction::Swallow => {}
         UseAction::Contribute(target) => {
-            let sent = match (TO_SERVER.get(), ::serde_json::to_string(&ContributionRequest::from(target))) {
+            let sent = match (TO_SERVER.get(), packet(target)) {
                 (Some(token), Ok(json)) => token.send(host, &json).is_ok(),
                 _ => false,
             };
@@ -593,11 +668,76 @@ pub(crate) fn contribute(host: &mut dyn ServerHost, player: PlayerRef, ask: Cont
     ContributionResult { validation }
 }
 
-/// Whether the crew-hands probe lets a player's contribution go on. During the player's own packet the
-/// game answers Busy (another player's turn), so only success or Busy pass; protection, missing hands and
-/// any other answer refuse. The player's own placement then enforces protection again.
-fn probe_allows(answer: &Result<(), Option<ActionRefused>>) -> bool {
-    matches!(answer, Ok(()) | Err(Some(ActionRefused::Busy)))
+/// The world side of one contribution, once every check has passed.
+trait Exchange {
+    /// Takes the one item out of the player's slot.
+    fn take(&mut self) -> bool;
+    fn place(&mut self) -> Result<(), PlayerWorldRefusal>;
+    /// Whether the order's block stands there after all.
+    fn stands(&mut self) -> bool;
+    /// Returns the item; false while some of it is still owed.
+    fn give_back(&mut self) -> bool;
+}
+
+/// Some(true) if this placed the block, Some(false) if it already stood; `owed` is None in creative.
+fn settle(exchange: &mut impl Exchange, player: u128, owed: Option<Compound>) -> Option<bool> {
+    let pays = owed.is_some();
+    if let Some(raw) = owed {
+        if !super::contribution_refunds::reserve(player, raw) {
+            log::info!("foundry: ghost contribution refused: the item could not be reserved");
+            return None;
+        }
+        if !exchange.take() {
+            super::contribution_refunds::finish_reservation(player, true);
+            log::info!("foundry: ghost contribution refused: the item could not be taken");
+            return None;
+        }
+    }
+    let outcome = exchange.place();
+    if pays {
+        let settled = outcome.is_ok() || exchange.give_back();
+        super::contribution_refunds::finish_reservation(player, settled);
+    }
+    match outcome {
+        Ok(()) => Some(true),
+        Err(PlayerWorldRefusal::Unchanged) => exchange.stands().then_some(false),
+        Err(e) => {
+            log::info!("foundry: ghost contribution place_block refused: {e:?}");
+            None
+        }
+    }
+}
+
+struct PlayerExchange<'a> {
+    host: &'a mut dyn ServerHost,
+    player: PlayerRef,
+    level: LevelRef,
+    pos: Pos,
+    state: BlockState,
+    companion: Option<(Pos, &'static str, &'static str)>,
+    slot: u32,
+    one: ItemStack,
+    remaining: Option<ItemStack>,
+}
+
+impl Exchange for PlayerExchange<'_> {
+    fn take(&mut self) -> bool {
+        self.player.set_inventory_slot(self.host, self.slot, self.remaining.clone()).is_ok()
+    }
+    fn place(&mut self) -> Result<(), PlayerWorldRefusal> {
+        world::intend_state(&*self.host, self.pos, self.state);
+        self.player.place_block(self.host, self.level, self.pos, self.state, BlockFace::Up, true)
+    }
+    fn stands(&mut self) -> bool {
+        let (host, level, state) = (&*self.host, self.level, self.state);
+        level.block_state(host, self.pos) == Some(state) && self.companion.is_none_or(|(pos, key, value)| {
+            host.block_states().metadata().and_then(|meta| meta.with(state, key, value).ok())
+                .is_some_and(|expected| level.block_state(host, pos) == Some(expected))
+        })
+    }
+    fn give_back(&mut self) -> bool {
+        refund(self.host, self.player, self.slot, self.one.clone()).is_none()
+    }
 }
 
 fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest, guard: &mut ContributionGuard) -> Validation {
@@ -626,8 +766,11 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     }));
     if !permitted { refuse!(); }
     for pos in std::iter::once(pos).chain(second) {
-        if !matches!(world::cell_state(host, level, pos), CellState::Air | CellState::Fluid)
-            || !probe_allows(&world::typed_placement_probe(host, level, pos)) { refuse!(); }
+        if !matches!(world::cell_state(host, level, pos), CellState::Air | CellState::Fluid) { refuse!(); }
+        if let Err(reason) = world::exact_placement_probe(host, level, pos) {
+            log::info!("foundry: ghost contribution refused: the probe at {pos:?} answered {reason:?}");
+            return Validation::Refused;
+        }
         let min = pos.map(f64::from);
         let max = min.map(|v| v + 1.0);
         let mut occupied = false;
@@ -644,41 +787,15 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     let creative = player.is_creative(&*host) == Some(true);
     let Some((one, remaining)) = split_one(stack) else { refuse!() };
     let Some(raw) = one.to_nbt(&*host) else { refuse!() };
-    if !creative {
-        if !super::contribution_refunds::reserve(player.uuid(), raw) { refuse!(); }
-        if player.set_inventory_slot(host, slot, remaining).is_err() {
-            super::contribution_refunds::finish_reservation(player.uuid(), true);
-            refuse!();
-        }
-    }
-    world::intend_state(&*host, pos, state);
-    let outcome = player.place_block(host, level, pos, state, BlockFace::Up, true);
-    let placed = match &outcome {
-        Ok(()) => {
-            if !creative { super::contribution_refunds::finish_reservation(player.uuid(), true); }
-            true
-        },
-        Err(PlayerWorldRefusal::Unchanged) => {
-            if !creative { super::contribution_refunds::finish_reservation(player.uuid(), refund(host, player, slot, one.clone()).is_none()); }
-            level.block_state(&*host, pos) == Some(state) && companion.is_none_or(|(pos, key, value)| {
-                host.block_states().metadata().and_then(|meta| meta.with(state, key, value).ok())
-                    .is_some_and(|expected| level.block_state(&*host, pos) == Some(expected))
-            })
-        }
-        Err(e) => {
-            log::info!("foundry: ghost contribution place_block refused: {e:?}");
-            if !creative { super::contribution_refunds::finish_reservation(player.uuid(), refund(host, player, slot, one).is_none()); }
-            false
-        }
-    };
-    if !placed { refuse!(); }
+    let mut exchange = PlayerExchange { host: &mut *host, player, level, pos, state, companion, slot, one, remaining };
+    let Some(fresh) = settle(&mut exchange, player.uuid(), (!creative).then_some(raw)) else { refuse!() };
     with_state(|s| {
         if let Some(c) = s.camps.iter_mut().find(|c| (c.owner, &c.name) == (camp.0, &camp.1) && live_target(c, player.uuid(), ask, &target)) {
             build_contribution::placed(c, &target);
             s.dirty = true;
         }
     });
-    if outcome.is_ok() {
+    if fresh {
         if let Some(sound) = host.block_states().sound(state) {
             let (volume, pitch) = crate::core::construction::place_sound_levels(sound.volume, sound.pitch);
             let at = pos.map(|v| f64::from(v) + 0.5);
@@ -887,15 +1004,184 @@ mod tests {
         assert_eq!(crate::core::blueprint::second_half("minecraft:oak_door", [2, 64, 0], Some(3)).map(|v| v.0), Some([2, 65, 0]));
     }
 
+    fn ask_at(x: i32) -> ContributionRequest {
+        ContributionRequest { pos: [x, 64, 0], order: 1, origin: [x, 64, 0], repair: false }
+    }
+
     #[test]
-    fn the_placement_probe_lets_only_success_or_busy_through() {
-        assert!(probe_allows(&Ok(())));
-        assert!(probe_allows(&Err(Some(ActionRefused::Busy))), "the player's own packet keeps the crew hands busy");
-        assert!(!probe_allows(&Err(Some(ActionRefused::Protected))));
-        assert!(!probe_allows(&Err(None)), "no crew hands");
-        for other in [ActionRefused::NotFake, ActionRefused::Stale, ActionRefused::OutOfReach, ActionRefused::InvalidSetup, ActionRefused::InvalidTarget] {
-            assert!(!probe_allows(&Err(Some(other))));
+    fn the_queue_keeps_the_newest_per_player_drains_once_and_refuses_replays() {
+        let mut inbox = Inbox::<u8>::new();
+        assert!(inbox.push(1, 0, 1, ask_at(1)));
+        assert!(inbox.push(2, 0, 2, ask_at(2)));
+        assert!(inbox.push(1, 0, 3, ask_at(3)));
+        assert!(!inbox.push(1, 0, 3, ask_at(4)), "a repeated id");
+        assert!(!inbox.push(1, 0, 1, ask_at(4)), "an older id");
+        let now = |uuid| Some((0u8, uuid));
+        assert_eq!(due(std::mem::take(&mut inbox.waiting), now), vec![(2, ask_at(2)), (1, ask_at(3))]);
+        assert!(due(std::mem::take(&mut inbox.waiting), now).is_empty());
+        assert!(!inbox.push(1, 0, 3, ask_at(3)), "a resend after the drain");
+        inbox.forget(1);
+        assert!(inbox.push(1, 0, 1, ask_at(3)), "a new login counts from its own start");
+        inbox.forget(1);
+        assert!(inbox.waiting.is_empty(), "a disconnect drops the pending request");
+    }
+
+    #[test]
+    fn a_missing_player_or_a_changed_session_is_skipped() {
+        let mut inbox = Inbox::new();
+        for player in 1..=4u128 {
+            assert!(inbox.push(player, (10u32, "overworld"), 1, ask_at(player as i32)));
         }
+        // 1 is gone or dead, 2 logged in again, 3 changed dimension, 4 is unchanged.
+        let kept = due(std::mem::take(&mut inbox.waiting), |uuid| match uuid {
+            1 => None,
+            2 => Some(((11, "overworld"), uuid)),
+            3 => Some(((10, "the_nether"), uuid)),
+            _ => Some(((10, "overworld"), uuid)),
+        });
+        assert_eq!(kept, vec![(4, ask_at(4))]);
+    }
+
+    #[test]
+    fn the_packet_side_only_reads_the_host_and_queues() {
+        let mut host = mod_api::testing::FakeHost::new();
+        let uuid = 0x294301;
+        host.join(uuid, 301);
+        let player = host.player(uuid).unwrap();
+        let json = packet(GHOST).unwrap();
+        // `receive` takes the host shared, so it can't write the world or an inventory.
+        receive(&host, player, &json).unwrap();
+        receive(&host, player, &json).unwrap();
+        let queued: Vec<_> = inbox().waiting.iter().filter(|(p, ..)| *p == uuid).map(|(_, s, ask)| (s.0, *ask)).collect();
+        assert_eq!(queued, vec![(301, ContributionRequest::from(GHOST))]);
+        assert!(ContributionGuard::acquire(uuid, GHOST.pos).is_some());
+        assert!(receive(&host, player, r#"[9,{"pos":[0,0,0],"order":1,"origin":[0,0,0],"repair":false,"extra":1}]"#).is_err());
+        forget(uuid);
+        assert!(inbox().waiting.iter().all(|(p, ..)| *p != uuid));
+    }
+
+    /// A player's items and the one cell, standing in for the world.
+    struct FakeExchange {
+        held: u32,
+        answer: Result<(), PlayerWorldRefusal>,
+        takes: bool,
+        returns: bool,
+        stands: bool,
+        calls: Vec<&'static str>,
+    }
+
+    impl FakeExchange {
+        fn new(answer: Result<(), PlayerWorldRefusal>) -> Self {
+            Self { held: 1, answer, takes: true, returns: true, stands: false, calls: Vec::new() }
+        }
+    }
+
+    impl Exchange for FakeExchange {
+        fn take(&mut self) -> bool {
+            self.calls.push("take");
+            if self.takes { self.held -= 1; }
+            self.takes
+        }
+        fn place(&mut self) -> Result<(), PlayerWorldRefusal> {
+            self.calls.push("place");
+            self.answer
+        }
+        fn stands(&mut self) -> bool {
+            self.stands
+        }
+        fn give_back(&mut self) -> bool {
+            self.calls.push("give_back");
+            if self.returns { self.held += 1; }
+            self.returns
+        }
+    }
+
+    /// Runs `f` with a loaded colony state, which reservations need.
+    fn with_loaded_state(f: impl FnOnce()) {
+        let _q = crate::engine::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let was = with_state(|s| std::mem::replace(&mut s.loaded, true));
+        f();
+        with_state(|s| s.loaded = was);
+    }
+
+    #[test]
+    fn a_refused_placement_refunds_in_full_releases_the_reservation_and_credits_nothing() {
+        use super::super::contribution_refunds::{finish_reservation, pending, reserve};
+        with_loaded_state(|| {
+            let player = 0x294401;
+            for refusal in [PlayerWorldRefusal::Canceled, PlayerWorldRefusal::NotLoaded { pos: [2, 64, 0] }, PlayerWorldRefusal::Unchanged] {
+                let mut x = FakeExchange::new(Err(refusal));
+                assert_eq!(settle(&mut x, player, Some(Compound::new())), None, "{refusal:?}");
+                assert_eq!((x.held, x.calls.as_slice()), (1, ["take", "place", "give_back"].as_slice()));
+                assert!(!pending(player), "{refusal:?}");
+            }
+            let mut x = FakeExchange::new(Ok(()));
+            x.takes = false;
+            assert_eq!(settle(&mut x, player, Some(Compound::new())), None);
+            assert_eq!((x.held, x.calls.as_slice(), pending(player)), (1, ["take"].as_slice(), false));
+            // An item still owed blocks the reservation: nothing is taken or placed.
+            assert!(reserve(player, Compound::new()));
+            let mut x = FakeExchange::new(Ok(()));
+            assert_eq!(settle(&mut x, player, Some(Compound::new())), None);
+            assert!(x.calls.is_empty() && x.held == 1);
+            finish_reservation(player, true);
+            // A refund with nowhere to go stays owed.
+            let mut x = FakeExchange::new(Err(PlayerWorldRefusal::Canceled));
+            x.returns = false;
+            assert_eq!(settle(&mut x, player, Some(Compound::new())), None);
+            assert!(pending(player));
+            with_state(|s| s.contribution_refunds = Compound::new());
+        });
+    }
+
+    #[test]
+    fn a_placement_takes_once_and_a_block_already_there_is_refunded_and_creative_pays_nothing() {
+        use super::super::contribution_refunds::pending;
+        with_loaded_state(|| {
+            let player = 0x294402;
+            let mut x = FakeExchange::new(Ok(()));
+            assert_eq!(settle(&mut x, player, Some(Compound::new())), Some(true));
+            assert_eq!((x.held, pending(player)), (0, false));
+            let mut x = FakeExchange::new(Err(PlayerWorldRefusal::Unchanged));
+            x.stands = true;
+            assert_eq!(settle(&mut x, player, Some(Compound::new())), Some(false));
+            assert_eq!((x.held, pending(player)), (1, false));
+            let mut x = FakeExchange::new(Err(PlayerWorldRefusal::Canceled));
+            assert_eq!(settle(&mut x, player, None), None);
+            assert_eq!((x.held, x.calls.as_slice()), (1, ["place"].as_slice()));
+        });
+    }
+
+    #[test]
+    fn two_players_and_two_requests_in_one_tick_debit_and_credit_one_cell_once() {
+        use super::super::contribution_refunds::pending;
+        with_loaded_state(|| {
+            let (mut camp, ask) = setup();
+            camp.permissions.set_rank(2, crate::core::permissions::Rank::Officer);
+            camp.rt.build_supply.set_order(ask.order, vec![([1, 64, 0], "minecraft:stone".into(), 2)], Vec::new());
+            for player in [1, 2] {
+                assert!(matches!(decide(&camp, player, ask, &CellState::Air, Some("minecraft:stone")), Validation::Ready { .. }));
+            }
+            let mut inbox = Inbox::new();
+            assert!(inbox.push(1, (), 1, ask));
+            assert!(inbox.push(2, (), 1, ask));
+            assert!(inbox.push(1, (), 2, ask));
+            let due = due(std::mem::take(&mut inbox.waiting), |uuid| Some(((), uuid)));
+            assert_eq!(due.len(), 2);
+            let mut cell = CellState::Air;
+            let mut debited = 0;
+            for (player, ask) in due {
+                let Validation::Ready { target, .. } = decide(&camp, player, ask, &cell, Some("minecraft:stone")) else { continue };
+                let mut x = FakeExchange::new(Ok(()));
+                assert_eq!(settle(&mut x, player, Some(Compound::new())), Some(true));
+                debited += 1 - x.held;
+                build_contribution::placed(&mut camp, &target);
+                cell = CellState::Solid { id: target.block, container: false };
+                assert!(!pending(player));
+            }
+            assert_eq!(debited, 1);
+            assert_eq!(camp.rt.build_supply.reserved_at([1, 64, 0], "minecraft:stone"), 1);
+        });
     }
 
     const GHOST: GhostTarget = GhostTarget { order: 7, origin: [2, 64, 0], repair: false, pos: [2, 64, 0] };
