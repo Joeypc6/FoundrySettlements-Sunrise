@@ -121,6 +121,10 @@ impl Till for TestTill {
         Ok(())
     }
 
+    fn max_stack(&self, _host: &dyn ServerHost, _item: &str) -> Option<u32> {
+        Some(64)
+    }
+
     fn tell(&self, _host: &mut dyn ServerHost, player: u128, line: &Line) {
         self.told.lock().unwrap().push((player, line.clone()));
     }

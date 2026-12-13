@@ -7,7 +7,7 @@ use crate::core::traders::Act as Deal;
 use crate::core::ui::{self, build::Targets, view::View};
 use crate::core::Line;
 use crate::engine::screens::{Open, Shown, no_camp};
-use crate::engine::state::{Cargo, State, try_with_state, with_state};
+use crate::engine::state::{State, try_with_state, with_state};
 use crate::line;
 use mod_api::*;
 use std::collections::BTreeMap;
@@ -71,6 +71,7 @@ pub trait Till {
     fn write(&self, host: &mut dyn ServerHost, tx: &TransactionContext, mob: EntityRef, data: &SellerData) -> Result<(), ()>;
     fn slots(&self, host: &mut dyn ServerHost, player: u128) -> Option<Vec<Option<Held>>>;
     fn set_slot(&self, host: &mut dyn ServerHost, tx: &TransactionContext, player: u128, slot: u32, stack: Option<(&str, u32)>) -> Result<(), ()>;
+    fn max_stack(&self, host: &dyn ServerHost, item: &str) -> Option<u32>;
     fn tell(&self, host: &mut dyn ServerHost, player: u128, line: &Line);
 }
 
@@ -152,6 +153,11 @@ impl Till for Game {
             None => None,
         };
         player.set_inventory_slot(host, slot, stack).map_err(|_| ())
+    }
+
+    fn max_stack(&self, host: &dyn ServerHost, item: &str) -> Option<u32> {
+        let key = host.item_key(&Identifier::parse(item).ok()?)?;
+        host.max_stack_size(key)
     }
 
     fn tell(&self, host: &mut dyn ServerHost, player: u128, line: &Line) {
@@ -291,21 +297,18 @@ pub(crate) fn press(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mo
     }
 }
 
-fn max_stacks(host: &dyn ServerHost, data: &SellerData) -> BTreeMap<String, u32> {
+fn max_stacks(till: &dyn Till, host: &dyn ServerHost, data: &SellerData) -> BTreeMap<String, u32> {
     data.stock
         .iter()
         .map(|o| &o.item)
         .chain([&data.currency])
-        .filter_map(|item| {
-            let key = host.item_key(&Identifier::parse(item).ok()?)?;
-            Some((item.clone(), Cargo::stack_limit(host, &ItemResource::of(&ItemStack::of(key)))))
-        })
+        .filter_map(|item| Some((item.clone(), till.max_stack(host, item)?)))
         .collect()
 }
 
 fn accept(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mob: u128, entity: EntityRef, data: &SellerData, session: &Session, scroll: u16) -> Option<Line> {
     let slots = till.slots(host, player)?;
-    let max = max_stacks(&*host, data);
+    let max = max_stacks(till, &*host, data);
     let deal = match trade::settle(data, &session.cart, &slots, &max) {
         Ok(deal) => deal,
         Err(why) => {
