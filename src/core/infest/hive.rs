@@ -2,11 +2,19 @@
 
 use super::{Hive, Settings};
 use crate::core::Pos;
+use crate::core::body::Rng;
 
 pub const INSECT_TICKS: u64 = 6_000;
 pub const SPREAD_TICKS: u64 = 48_000;
+/// A spread that found no eligible cell tries again after this.
+pub const SPREAD_RETRY_TICKS: u64 = 1_200;
+pub const SPREAD_RADIUS: i32 = 10;
 pub const JELLY_MIN_TICKS: u64 = 10_400;
 pub const JELLY_MAX_TICKS: u64 = 12_000;
+pub const JELLY_DROP: u32 = 20;
+/// No more jelly while this much lies next to the hive.
+pub const JELLY_CROWD: u32 = 40;
+pub const INSECTS_PER_HIVE: usize = 2;
 pub const DORMANT_TEMP_C: f32 = -17.0;
 pub const HEAT_TARGET_C: f32 = 38.0;
 
@@ -17,30 +25,85 @@ pub struct HiveStep {
     pub drop_jelly: u32,
 }
 
+fn jelly_interval(now: u64, outbreak: u32) -> u64 {
+    let seed = now ^ u64::from(outbreak).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    JELLY_MIN_TICKS + Rng::new(seed).next_u64() % (JELLY_MAX_TICKS - JELLY_MIN_TICKS + 1)
+}
+
 pub fn new_hive(now: u64, outbreak: u32) -> Hive {
-    Hive { born: now, next_insect: 0, next_spread: 0, next_jelly: 0, outbreak }
+    let mut hive = Hive { born: now, outbreak, ..Hive::default() };
+    schedule(&mut hive, now);
+    hive
 }
 
-pub fn is_dormant(_temp_c: f32) -> bool {
-    false
+/// A clock of 0 has never been set (a `/setblock` hive or a save from before the clocks).
+pub fn schedule(hive: &mut Hive, now: u64) {
+    if hive.born == 0 {
+        hive.born = now;
+    }
+    if hive.next_insect == 0 {
+        hive.next_insect = now + INSECT_TICKS;
+    }
+    if hive.next_spread == 0 {
+        hive.next_spread = now + SPREAD_TICKS;
+    }
+    if hive.next_jelly == 0 {
+        hive.next_jelly = now + jelly_interval(now, hive.outbreak);
+    }
 }
 
+pub fn is_dormant(temp_c: f32) -> bool {
+    temp_c.is_nan() || temp_c <= DORMANT_TEMP_C
+}
+
+pub fn due(clock: u64, now: u64) -> bool {
+    clock != 0 && now >= clock
+}
+
+/// At most one action of each kind, however long the hive slept unloaded. The counts only matter when their clock is due.
 #[allow(clippy::too_many_arguments)]
 pub fn step(
-    _hive: &mut Hive,
-    _now: u64,
-    _temp_c: f32,
-    _hive_insects: usize,
-    _outbreak_insects: usize,
-    _total_hives: usize,
-    _nearby_jelly: u32,
-    _rules: &Settings,
+    hive: &mut Hive,
+    now: u64,
+    temp_c: f32,
+    hive_insects: usize,
+    outbreak_insects: usize,
+    total_hives: usize,
+    nearby_jelly: u32,
+    rules: &Settings,
 ) -> HiveStep {
-    HiveStep::default()
+    let mut out = HiveStep::default();
+    if !rules.enabled {
+        return out;
+    }
+    schedule(hive, now);
+    if is_dormant(temp_c) {
+        return out;
+    }
+    if due(hive.next_insect, now) {
+        hive.next_insect = now + INSECT_TICKS;
+        out.spawn_insect = hive_insects < INSECTS_PER_HIVE && outbreak_insects < rules.insect_cap.max(0) as usize;
+    }
+    if due(hive.next_spread, now) {
+        hive.next_spread = now + SPREAD_TICKS;
+        out.spread = rules.spread && total_hives < rules.max_hives.max(0) as usize;
+    }
+    if due(hive.next_jelly, now) {
+        hive.next_jelly = now + jelly_interval(now, hive.outbreak);
+        out.drop_jelly = if nearby_jelly < JELLY_CROWD { JELLY_DROP } else { 0 };
+    }
+    out
 }
 
-pub fn spread_clear(_pos: Pos, _others: &[Pos]) -> bool {
-    false
+/// Whether `pos` is not among the 26 cells around any hive.
+pub fn spread_clear(pos: Pos, others: &[Pos]) -> bool {
+    others.iter().all(|q| (0..3).any(|i| pos[i].abs_diff(q[i]) > 1))
 }
 
-pub fn age(_hive: &mut Hive, _ticks: u64) {}
+pub fn age(hive: &mut Hive, ticks: u64) {
+    for clock in [&mut hive.next_insect, &mut hive.next_spread, &mut hive.next_jelly] {
+        if *clock != 0 {
+            *clock = clock.saturating_sub(ticks).max(1);
+        }
+    }
+}

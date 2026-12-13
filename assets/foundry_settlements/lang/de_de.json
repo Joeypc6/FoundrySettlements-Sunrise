@@ -3011,6 +3011,8 @@
   "ui.foundry_settlements.event_infestation": "Befall (%s)",
   "message.foundry_settlements.infest_none": "Keine Insektenstätten.",
   "message.foundry_settlements.infest_site_row": "#%s %s bei %s %s %s",
+  "message.foundry_settlements.infest_hive_clocks": "Insekten in %s, Ausbreitung in %s, Gelee in %s Ticks.",
+  "message.foundry_settlements.infest_wake": "Die Bergleute sind in ein Nest eingebrochen! Insekten kommen aus dem Fels.",
   "message.foundry_settlements.infest_here": "Stelle: %s",
   "message.foundry_settlements.infest_probe_unavailable": "Daten für diese Stelle nicht verfügbar.",
   "message.foundry_settlements.infest_aged": "Stöcke um %s Ticks gealtert.",

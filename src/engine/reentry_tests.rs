@@ -534,8 +534,11 @@ impl Hook {
             }
             Hook::RaidProjectileImpact => super::raid_fire::queue_hit(POS),
             // INFESTATION (I0): hooks never lock `with_state`; state updates defer via `Deferred::Infest`.
-            Hook::InfestHiveTick
-            | Hook::InfestJoined
+            // The hive's block entity steps its clocks with `try_with_state`, so it skips a held state.
+            Hook::InfestHiveTick => {
+                let _ = state::try_with_state(|_| ());
+            }
+            Hook::InfestJoined
             | Hook::InfestChangeTarget
             | Hook::InfestChangeBlockPre
             | Hook::InfestEntityPlace

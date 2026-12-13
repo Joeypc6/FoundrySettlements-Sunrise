@@ -1,6 +1,7 @@
 //! I2: infestation event scheduling and deep-mining rolls (specs/INFESTATION.md 2).
 
 use super::{HIVE_BLOCK, INSECTS, InfestState, Settings, Site, SiteKind};
+use super::hive::spread_clear;
 use super::insects::pick_kind;
 use crate::core::body::Rng;
 use crate::core::camp::Camp;
@@ -22,6 +23,9 @@ pub const STANDABLE_PER_TICK: usize = 2048;
 pub const GUARDS: usize = 2;
 const GUARD_RADIUS: i32 = 2;
 pub const CLUSTER_RADIUS: i32 = 6;
+pub const MINING_COOLDOWN: u64 = 5 * DAY;
+const WAKE_MIN: u64 = 3;
+const WAKE_MAX: u64 = 6;
 
 /// Remembers each cell's answer for one tick.
 pub struct Cache<F> {
@@ -95,13 +99,55 @@ pub fn can_start(camp: &Camp, day: u64, peaceful: bool, raid_active: bool, rules
     blocked(camp, peaceful, raid_active, &|_| true, rules).is_none() && day >= rules.first_day.max(0) as u64 && cooled
 }
 
-pub fn mining_triggered(_y: i32, _now: u64, _last_mining: u64, _rules: &Settings, _roll: u32) -> bool {
-    false
+/// `roll` is uniform; only its value modulo 1000 counts.
+pub fn mining_triggered(y: i32, now: u64, last_mining: u64, rules: &Settings, roll: u32) -> bool {
+    rules.enabled
+        && y < 0
+        && (last_mining == 0 || now >= last_mining.saturating_add(MINING_COOLDOWN))
+        && roll % 1000 < rules.mining_permille.clamp(0, 100) as u32
 }
 
-/// Drops hive sites whose block is gone.
-pub fn prune_hives(camp: &mut Camp, gone: impl Fn(Pos) -> bool) {
-    camp.infest_sites.retain(|s| s.kind != SiteKind::Hive || !gone(s.pos));
+fn is_rock(id: &str) -> bool {
+    let Some(id) = id.strip_prefix("minecraft:") else { return false };
+    matches!(id, "stone" | "granite" | "diorite" | "andesite" | "tuff" | "deepslate") || id.ends_with("_ore")
+}
+
+/// A miner broke `block` at `pos`: may queue 3-6 insects without a hive.
+pub fn mined(camp: &mut Camp, pos: Pos, block: &str, now: u64, peaceful: bool) {
+    if peaceful || !is_rock(block) {
+        return;
+    }
+    let seed = pos.iter().fold(camp.owner as u64 ^ now, |s, &v| s.wrapping_mul(0x0100_0000_01B3) ^ v as u64);
+    let mut rng = Rng::new(seed);
+    let roll = (rng.next_u64() % 1000) as u32;
+    if !mining_triggered(pos[1], now, camp.infest.last_mining, &camp.rt.infest_rules, roll) {
+        return;
+    }
+    camp.infest.last_mining = now.max(1);
+    camp.infest.wake = Some((pos, (WAKE_MIN + rng.next_u64() % (WAKE_MAX - WAKE_MIN + 1)) as u32));
+}
+
+/// Drops hive sites whose block is gone and returns them.
+pub fn prune_hives(camp: &mut Camp, gone: impl Fn(Pos) -> bool) -> Vec<Site> {
+    let mut removed = Vec::new();
+    camp.infest_sites.retain(|s| {
+        let lost = s.kind == SiteKind::Hive && gone(s.pos);
+        if lost {
+            removed.push(s.clone());
+        }
+        !lost
+    });
+    removed
+}
+
+/// Lists a hive block the colony has no site for; true when it was new.
+pub fn track_hive(camp: &mut Camp, pos: Pos, outbreak: u32) -> bool {
+    if camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && s.pos == pos) {
+        return false;
+    }
+    let id = super::sites::next_id(camp);
+    camp.infest_sites.push(Site { id, kind: SiteKind::Hive, pos, outbreak: (outbreak != 0).then_some(outbreak), ..Default::default() });
+    true
 }
 
 pub(crate) fn hive_gone(w: &dyn World, pos: Pos) -> bool {
@@ -195,7 +241,7 @@ pub fn advance(infest: &mut InfestState, count: usize, rng: &mut Rng, draw: &mut
                 break;
             }
             let p = search.pool.swap_remove(rng.next_u64() as usize % search.pool.len());
-            if search.hives.iter().all(|&q| (0..3).any(|i| p[i].abs_diff(q[i]) > 1)) && weight(p, &search.hives) > 0.0 {
+            if spread_clear(p, &search.hives) && weight(p, &search.hives) > 0.0 {
                 search.hives.push(p);
             }
         }
@@ -225,30 +271,43 @@ fn square(c: Pos) -> [Pos; 4] {
     [c, [c[0] + 1, c[1], c[2]], [c[0], c[1], c[2] + 1], [c[0] + 1, c[1], c[2] + 1]]
 }
 
-/// Room for every hive's guards, none sharing floor with a hive or each other; all or nothing.
-pub fn plan_guards(hives: &[Pos], allowed: &dyn Fn(&str) -> bool, standable: &dyn Fn(Pos) -> bool) -> Option<Vec<Guard>> {
+/// Up to `count` insects on free floor around `centre`; `taken` cells stay free of them and grow by theirs.
+pub fn plan_spawns(centre: Pos, count: usize, first: usize, taken: &mut Vec<Pos>, allowed: &dyn Fn(&str) -> bool, standable: &dyn Fn(Pos) -> bool) -> Vec<Guard> {
     let r = GUARD_RADIUS;
     let mut offsets: Vec<Pos> = (-r..=r).flat_map(|x| (-1..=1).flat_map(move |y| (-r..=r).map(move |z| [x, y, z]))).collect();
     offsets.sort_by_key(|d| d.iter().map(|v| v * v).sum::<i32>());
-    let mut taken = hives.to_vec();
     let mut guards = Vec::new();
-    for (index, hive) in hives.iter().flat_map(|h| [h; GUARDS]).enumerate() {
-        let near = offsets.iter().map(|d| [hive[0] + d[0], hive[1] + d[1], hive[2] + d[2]]);
+    for index in first..first + count {
+        let near = offsets.iter().map(|d| [centre[0] + d[0], centre[1] + d[1], centre[2] + d[2]]);
         let free = |p: Pos| !taken.contains(&p) && standable(p);
         let corner = near.clone().find_map(|p| wide_corner(p, &free));
-        let kind = pick_kind(corner.is_some(), index, allowed)?;
+        let Some(kind) = pick_kind(corner.is_some(), index, allowed) else { break };
         let guard = match corner.filter(|_| kind == INSECTS[0]) {
             Some(cell) => {
                 taken.extend(square(cell));
                 Guard { kind, cell }
             }
             None => {
-                let cell = near.clone().find(|&p| free(p))?;
+                let Some(cell) = near.clone().find(|&p| free(p)) else { break };
                 taken.push(cell);
                 Guard { kind, cell }
             }
         };
         guards.push(guard);
+    }
+    guards
+}
+
+/// Room for every hive's guards, none sharing floor with a hive or each other; all or nothing.
+pub fn plan_guards(hives: &[Pos], allowed: &dyn Fn(&str) -> bool, standable: &dyn Fn(Pos) -> bool) -> Option<Vec<Guard>> {
+    let mut taken = hives.to_vec();
+    let mut guards = Vec::new();
+    for (i, &hive) in hives.iter().enumerate() {
+        let pair = plan_spawns(hive, GUARDS, i * GUARDS, &mut taken, allowed, standable);
+        if pair.len() < GUARDS {
+            return None;
+        }
+        guards.extend(pair);
     }
     Some(guards)
 }
@@ -271,7 +330,6 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     if camp.infest.checked_day == now / DAY + 1 {
         return;
     }
-    prune_hives(camp, |p| hive_gone(w, p));
     let rules = camp.rt.infest_rules;
     daily(camp, now, w.peaceful(), &rules);
 }

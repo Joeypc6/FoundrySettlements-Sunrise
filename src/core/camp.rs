@@ -4213,6 +4213,9 @@ impl Camp {
                     w.set_active_mining_skill(None);
                 }
                 res?;
+                if let Some(before) = before.as_deref().filter(|_| matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Dig { .. })))) {
+                    super::infest::event::mined(self, *pos, before, now, w.peaceful());
+                }
                 if let (Some(TaskKind::Job(job)), Some(before)) = (self.colonists[i].task.as_ref().map(|t| t.kind.clone()), before) {
                     self.rubble_of(w, &job, *pos, &before);
                 }

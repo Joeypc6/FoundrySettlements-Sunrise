@@ -3011,6 +3011,8 @@
   "ui.foundry_settlements.event_infestation": "Infestation (%s)",
   "message.foundry_settlements.infest_none": "No hive sites.",
   "message.foundry_settlements.infest_site_row": "#%s %s at %s %s %s",
+  "message.foundry_settlements.infest_hive_clocks": "Insects in %s, spread in %s, jelly in %s ticks.",
+  "message.foundry_settlements.infest_wake": "Miners broke into a nest! Insects are coming out of the rock.",
   "message.foundry_settlements.infest_here": "Spot: %s",
   "message.foundry_settlements.infest_probe_unavailable": "Spot data unavailable.",
   "message.foundry_settlements.infest_aged": "Aged hives by %s ticks.",
