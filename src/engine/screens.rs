@@ -28,7 +28,7 @@ fn activity_cache<T>(f: impl FnOnce(&mut HashMap<u128, (u64, u16, Vec<u8>)>) -> 
 pub type CampKey = (u128, String);
 
 // FACTIONS-EVO U1 (begin): sentinel for the campless factions window.
-fn no_camp() -> CampKey {
+pub(crate) fn no_camp() -> CampKey {
     (0, String::new())
 }
 
@@ -42,6 +42,8 @@ pub enum Shown {
     /// A drawn window: a button id is resolved through the targets.
     Window(Targets),
     CargoWindow(Targets, u32),
+    /// A mob seller's window, with its pending cart.
+    Seller(Targets, crate::core::mobs::seller::Session),
 }
 
 /// A screen a player has open.
@@ -145,6 +147,11 @@ pub(crate) fn open_reactivate(host: &mut dyn ServerHost, player: PlayerRef, pos:
     show(host, player, no_camp(), Screen::Reactivate { pos }, MenuReplace::CloseFirst, 0)
 }
 
+/// A mob seller's trade window (`mobs::seller`).
+pub(crate) fn open_seller(host: &mut dyn ServerHost, player: PlayerRef, mob: u128) -> Result<(), Text> {
+    show(host, player, no_camp(), Screen::Seller { mob }, MenuReplace::CloseFirst, 0)
+}
+
 /// Builds the window and (re)opens the menu.
 fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: Screen, replace: MenuReplace, scroll: u16) -> Result<(), Text> {
     let uuid = player.uuid();
@@ -163,6 +170,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let viewer_pos = player.entity().position(&*host).map(crate::core::camp::block_of);
     let now = host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     // FACTIONS-EVO U1 / W1-abandoned: campless windows (Factions without a camp, Reactivate).
+    let mut seller = None;
     let (mut view, targets) = if is_campless(&camp_id) {
         match screen {
             Screen::Factions { faction, pane } => {
@@ -197,6 +205,12 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
                 let none = crate::core::camp::Camp::new(0, "", [0, 0, 0]);
                 ui::build::view(&none, screen, uuid, &live, scroll).ok_or_else(gone)?
             }
+            Screen::Seller { mob } => {
+                let in_place = matches!(replace, MenuReplace::InPlace);
+                let (view, targets, session) = super::mobs::seller::view(&super::mobs::seller::Game, host, uuid, mob, in_place, scroll).ok_or_else(gone)?;
+                seller = Some(session);
+                (view, targets)
+            }
             _ => return Err(gone()),
         }
     } else {
@@ -220,7 +234,12 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let Some(menu) = menu else { return Ok(()) };
     let window = menu.container_id(&*host);
     with_state(|s| {
-        s.screens.insert(uuid, Open { camp: camp_id, screen, shown: match offer_base { Some(base) => Shown::CargoWindow(targets, base), None => Shown::Window(targets) }, window });
+        let shown = match (seller, offer_base) {
+            (Some(session), _) => Shown::Seller(targets, session),
+            (None, Some(base)) => Shown::CargoWindow(targets, base),
+            (None, None) => Shown::Window(targets),
+        };
+        s.screens.insert(uuid, Open { camp: camp_id, screen, shown, window });
     });
     if let Some(bytes) = encoded {
         activity_cache(|m| m.insert(uuid, (now, scroll, bytes)));
@@ -454,6 +473,10 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         if id.act == ui::ids::Act::CargoOffer { consume_cargo_offer(s, uuid, id) } else { window_click(s, uuid, id) }
     }) else { return };
     let Some(player) = host.player(uuid) else { return };
+    if let (Screen::Seller { mob }, Click::Seller(act)) = (screen, &click) {
+        super::mobs::seller::press(&super::mobs::seller::Game, host, uuid, mob, act, id.scroll);
+        return;
+    }
     if matches!(screen, Screen::Animal(_) | Screen::HutAnimals(_))
         && matches!(click, Click::Animal(_) | Click::Mob(crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. }))
     {
@@ -882,7 +905,7 @@ fn handle_gear_slot(
 /// The click a button id stands for in the window `uuid` has open (`None`: they have none, or the id isn't one of its).
 pub(crate) fn window_click(s: &State, uuid: u128, id: Id) -> Option<(CampKey, Screen, Click)> {
     let open = s.screens.get(&uuid)?;
-    let targets = match &open.shown { Shown::Window(targets) | Shown::CargoWindow(targets, _) => targets };
+    let targets = match &open.shown { Shown::Window(targets) | Shown::CargoWindow(targets, _) | Shown::Seller(targets, _) => targets };
     let click = ui::build::resolve(targets, id)?;
     if matches!(click, Click::CargoDrop { .. }) { return None; }
     Some((open.camp.clone(), open.screen, click))
@@ -912,7 +935,7 @@ pub fn flush(host: &mut dyn ServerHost, time: u64) {
     for (uuid, camp_id, screen, scroll) in todo {
         let Some(player) = host.player(uuid) else { continue };
         // The player closed it meanwhile: leave it closed.
-        if !with_state(|s| s.screens.contains_key(&uuid)) {
+        if !with_state(|s| s.screens.get(&uuid).is_some_and(|o| !matches!(screen, Screen::Seller { .. }) || o.screen == screen)) {
             continue;
         }
         redrawn.push(uuid);

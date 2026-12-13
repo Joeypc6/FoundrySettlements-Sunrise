@@ -76,6 +76,8 @@ pub enum Screen {
     Memorials,
     /// #678: what the colony may craft, with a switch and a revoke per item.
     CraftPermissions,
+    /// A mob's trade window (MOBS T0), by the mob's UUID.
+    Seller { mob: u128 },
 }
 
 /// What a press on a window's button does.
@@ -104,6 +106,8 @@ pub enum Click {
     Sew { kind: super::garments::GarmentKind, material: super::garments::Material },
     /// A deal with the trader or a hireling (RC2).
     Trade(super::traders::Act),
+    /// A deal with a mob seller: `AdjustItem`, `Accept` or `Reset`.
+    Seller(super::traders::Act),
     /// H2: hand a request in (left click) or withdraw it (right click).
     Request(u32),
     /// H2: step a hut's setting (left click: next, right click: back).
@@ -538,6 +542,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             }
             Some(screen)
         }
+        Click::Seller(_) => Some(screen),
         Click::Op(op) => super::operations::apply_click(camp, op, right, screen),
         Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
         Click::Ask(_) => Some(screen),
@@ -657,7 +662,7 @@ pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
 /// What a click needs from the player's rank in the colony (checked on the server for every click).
 pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
-        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } => None,
+        Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
         _ => Some(Action::ManageHuts),
     }

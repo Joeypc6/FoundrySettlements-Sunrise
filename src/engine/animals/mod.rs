@@ -59,7 +59,7 @@ fn json(tag: &Tag) -> ::serde_json::Value {
 }
 
 /// A data-map value of the right shape; anything else is refused whole and logged.
-fn decoded<T: ::serde::de::DeserializeOwned>(map: &str, tag: &Tag) -> Option<T> {
+pub(crate) fn decoded<T: ::serde::de::DeserializeOwned>(map: &str, tag: &Tag) -> Option<T> {
     ::serde_json::from_value(json(tag)).map_err(|e| log::error!("{map}: a value is refused: {e}")).ok()
 }
 

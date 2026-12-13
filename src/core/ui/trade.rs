@@ -9,6 +9,7 @@ use super::paper::{Row, RowButton, Rows, Tone};
 use super::sheet::{NO_TAB, Sheet, goods};
 use super::view::{Body, Txt};
 use crate::core::events::{self, Role};
+use crate::core::mobs::seller::{Held, SellerData, plain_count};
 use crate::core::modules::item_name;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::traders::{
@@ -116,6 +117,72 @@ fn offer(b: &mut Rows, icon: &str, title: Txt, sub: Txt, val: Txt, mut buttons: 
         x.enabled &= allowed;
     }
     b.act(Row::Goods { icon: icon.to_owned(), title, sub, value: val, tone: Tone::Muted, buttons, tip: None }, click);
+}
+
+/// A mob seller's side of the trade window: the player's count left, the seller's stock right.
+pub(super) fn seller_page<'a>(mut b: Rows<'a>, data: &SellerData, cart: &BTreeMap<String, i32>, slots: &[Option<Held>]) -> Sheet<'a> {
+    let money = item_name(&data.currency);
+    let mob = item_name(&data.kind);
+    let carried = plain_count(slots, &data.currency);
+    b.push(goods(&data.currency, Txt::from(line!("ui.foundry_settlements.seller_money", "You carry %s: %s", money.clone(), carried)), Txt::from(line!("ui.foundry_settlements.seller_purse", "The trader carries %s", data.purse)), lit("")));
+
+    let empty = cart.values().all(|&q| q == 0);
+    let quote = data.quote(cart);
+    let (total, tone) = match quote {
+        Ok((charge, pay)) if charge > pay => (format!("-{}", charge - pay), if carried >= charge - pay { Tone::Ink } else { Tone::Bad }),
+        Ok((charge, pay)) => (format!("+{}", pay - charge), if data.purse >= pay - charge { Tone::Good } else { Tone::Bad }),
+        Err(_) => ("0".to_owned(), Tone::Muted),
+    };
+    b.push(Row::Pair { left: Txt::from(line!("ui.foundry_settlements.seller_balance", "Balance")), right: lit(total), tone });
+    let why = quote.err().map(|r| Txt::from(r.line()));
+    b.button(None, Txt::key("ui.foundry_settlements.trade_accept"), why, Click::Seller(Act::Accept), quote.is_ok(), false);
+    b.button(None, Txt::key("ui.foundry_settlements.trade_reset"), None, Click::Seller(Act::Reset), !empty, false);
+
+    b.push(Row::Header(Txt::from(line!("ui.foundry_settlements.seller_columns", "Item \u{b7} You \u{b7} Price \u{b7} Trade \u{b7} Trader"))));
+    for item in data.goods() {
+        let buys = data.buys_item(&item);
+        let have = if buys { plain_count(slots, &item) } else { 0 };
+        let stock = data.stock_count(&item);
+        let qty = cart.get(&item).copied().unwrap_or(0);
+        let prices = data.unit_prices(&item);
+        let price = prices.map_or_else(
+            || "-".to_owned(),
+            |(charge, pay)| {
+                if qty > 0 || (have == 0 && stock > 0) || !buys {
+                    fmt_price(charge)
+                } else if qty < 0 || stock == 0 {
+                    fmt_price(pay)
+                } else {
+                    format!("{}/{}", fmt_price(pay), fmt_price(charge))
+                }
+            },
+        );
+        b.act(
+            Row::Trade {
+                icon: item.clone(),
+                title: lit(item_name(&item)),
+                colony: have,
+                trader: stock,
+                price: lit(price),
+                price_tone: Tone::Ink,
+                qty,
+                accepted: true,
+                enabled: true,
+                tip: None,
+            },
+            Click::Seller(Act::AdjustItem { item, delta: 0 }),
+        );
+    }
+
+    Sheet {
+        rows: b,
+        title: Txt::from(line!("screen.foundry_settlements.trade_title", "%s - trade", mob)),
+        sub: lit(""),
+        tab: NO_TAB,
+        row_h: 20,
+        back: Screen::Camp,
+        body: Body::Trade,
+    }
 }
 
 pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
