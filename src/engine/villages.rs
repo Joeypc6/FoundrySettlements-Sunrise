@@ -315,6 +315,25 @@ mod tests {
     }
 
     #[test]
+    fn a_paused_world_holds_joined_villagers_unchanged() {
+        let _q = state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        let mut host = mod_api::testing::FakeHost::new();
+        let level = host.level.level();
+        let mut paused = State::default();
+        paused.camps_unreadable = true;
+        queue(30, "minecraft:overworld", rules::VILLAGER, [0.0; 3], false);
+        for _ in 0..3 {
+            assert!(sync(&host, &mut paused).is_empty());
+            drain(&mut host, level);
+        }
+        assert_eq!(mode(), Mode::Unknown);
+        assert!(!paused.dirty);
+        assert!(book().joins.contains_key(&30));
+        reset();
+    }
+
+    #[test]
     fn a_cure_note_goes_to_the_villager_beside_it_once() {
         let mut book = Book { joins: BTreeMap::from([(1, villager_at([10.0, 64.0, 10.0])), (2, villager_at([40.0, 64.0, 10.0]))]), cures: vec![cure_at([11.0, 64.0, 10.0])] };
         match_cures(&mut book, "minecraft:overworld");

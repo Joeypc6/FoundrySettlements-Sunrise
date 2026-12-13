@@ -878,6 +878,9 @@ const FOREIGN_OWNER: u128 = u128::MAX - 0xF0;
 const SITES_REACH: i32 = 5000;
 
 fn found_camp(state: &mut State, owner: u128, name: &str, center: [i32; 3]) -> Answer {
+    if super::state::paused() {
+        return fail(super::townhall::paused_message());
+    }
     // Another colony's land, or room for this one's claim (as a town hall would found it).
     let list: Vec<Claim> = state.camps.iter().map(Claim::of).collect();
     match claims::founding(&list, owner, center, &state.rules) {
@@ -3333,6 +3336,17 @@ pub fn all() -> Vec<CommandRegistration> {
 #[cfg(test)]
 mod debug_colony_tests {
     use super::*;
+
+    #[test]
+    fn a_paused_world_founds_nothing_until_it_is_open_again() {
+        let mut state = State::default();
+        crate::engine::state::set_paused_for_test(true);
+        assert!(found_camp(&mut state, 1, "Mine", [0, 64, 0]).is_err());
+        assert!(found_camp(&mut state, FOREIGN_OWNER, "Other", [400, 64, 0]).is_err());
+        assert!(state.camps.is_empty() && !state.dirty);
+        crate::engine::state::set_paused_for_test(false);
+        assert!(found_camp(&mut state, 1, "Mine", [0, 64, 0]).is_ok());
+    }
 
     #[test]
     fn a_debug_colony_is_not_the_callers_and_keeps_the_distance_rule() {

@@ -1,7 +1,7 @@
 //! Translatable text. Every player-facing message is a lang key (assets/foundry_settlements/lang) with
 //! its English text as the fallback, so a language without the key still reads correctly.
 //! Pieces that come from `core` arrive as a [`Line`] and become translatable text with [`text`];
-//! item ids and names go in as plain `%s` arguments.
+//! item ids go in as [`Arg::Item`], names as plain `%s` arguments.
 
 use crate::core::{Arg, Line};
 use mod_api::Text;
@@ -51,6 +51,11 @@ fn arg(a: &Arg) -> Text {
     match a {
         Arg::Str(s) => Text::literal(s.clone()),
         Arg::Line(l) => text(l),
+        Arg::Item(id) => {
+            let [item, block] = crate::core::modules::item_keys(id);
+            let block = Text::translate_with_fallback(&block, crate::core::modules::item_name(id), Vec::new());
+            Text::translate_with_fallback(&item, "%s", vec![block])
+        }
     }
 }
 

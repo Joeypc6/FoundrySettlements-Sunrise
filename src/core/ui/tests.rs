@@ -185,6 +185,17 @@ fn text_survives_the_wire_in_all_three_forms() {
 }
 
 #[test]
+fn item_names_nested_in_a_stock_tooltip_survive_the_wire() {
+    use super::paper::{PaperView, Tone};
+    let held = Txt::Key { key: "k.held".into(), args: vec![Txt::item("mymod:iron_gear")] };
+    let tip = Txt::Template { en: "%s %s".into(), args: vec![Txt::Template { en: "%s".into(), args: vec![held] }, Txt::item("minecraft:stick")] };
+    let row = super::sheet::goods_tip("minecraft:stick", Txt::item("minecraft:stick"), Txt::lit(""), Txt::lit("1"), Tone::Muted, Some(tip));
+    let paper = PaperView { offer_base: 0, tab: 0, title: Txt::lit("t"), sub: Txt::lit(""), row_h: 18, rows: vec![row], back: true };
+    let view = View { body: Body::Stock(paper), ..sample_overview() };
+    assert_eq!(View::decode(&view.encode()), Some(view));
+}
+
+#[test]
 fn a_core_line_becomes_the_matching_text() {
     let l = Line::new("k.x", "X %s").with("a");
     assert_eq!(Txt::from(&l), Txt::Key { key: "k.x".into(), args: vec![Txt::lit("a")] });
