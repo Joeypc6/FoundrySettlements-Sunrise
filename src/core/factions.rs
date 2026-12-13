@@ -775,3 +775,11 @@ impl FactionBook {
 #[cfg(test)]
 #[path = "tests/faction_tests.rs"]
 mod faction_tests;
+
+impl Faction {
+    /// The `/foundry factions list` row.
+    pub fn list_line(&self) -> crate::core::Line {
+        let goodwill = crate::core::line::signed(&format!("{:.0}", self.goodwill));
+        crate::line!("message.foundry_settlements.faction_row", "%s (%s): goodwill %s, %s", &self.name, self.kind.title(), goodwill, self.status.title())
+    }
+}

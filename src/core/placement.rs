@@ -51,7 +51,7 @@ impl PlacementError {
             PlacementError::RestrictedZone(p) => line!(
                 "error.foundry_settlements.overlaps_restricted",
                 "the blueprint overlaps a restricted zone at %s",
-                format!("{p:?}")
+                super::line::coords_list(*p)
             ),
             PlacementError::Blocked { block, .. } => line!(
                 "error.foundry_settlements.placement_blocked",

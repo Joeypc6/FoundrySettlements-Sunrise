@@ -148,6 +148,8 @@ pub struct AnimalData {
     pub next_product: Vec<u64>,
     pub breed: u8,
     pub pack_key: u128,
+    /// Foundry made this mob persistent, so release may undo it.
+    pub made_persistent: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<super::health::CreatureBody>,
 }

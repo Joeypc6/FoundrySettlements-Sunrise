@@ -248,7 +248,7 @@ fn marked_chest_take_rechecks_access_and_releases_its_reservation() {
         m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
         m.containers.insert(chest, [(item.to_owned(), 1)].into_iter().collect());
         camp.colony_chests.known.insert(chest);
-        let mut stage = jobs::Stage::new(chest, jobs::Action::Take { from: chest, face: Face::Up, item: item.into(), count: 1 });
+        let mut stage = jobs::Stage::new(chest, jobs::Action::Take { from: chest, face: Face::Up, item: item.into(), count: 1, plain: false });
         stage.colony_chest = true;
         camp.reserve(chest, item, 1);
         camp.colonists[0].task = Some(Task::new(TaskKind::Eat, vec![stage], vec![(chest, item.into(), 1)], 0));
@@ -336,7 +336,7 @@ fn unmarked_machine_take_ignores_chest_keep_out() {
     m.blocks.insert(machine, BlockView::Block { id: "minecraft:furnace".into(), mature: false });
     m.containers.insert(machine, [(item.to_owned(), 1)].into_iter().collect());
     camp.colony_chests.toggle_keep_out(machine);
-    let stage = jobs::Stage::new(machine, jobs::Action::Take { from: machine, face: Face::Down, item: item.into(), count: 1 });
+    let stage = jobs::Stage::new(machine, jobs::Action::Take { from: machine, face: Face::Down, item: item.into(), count: 1, plain: false });
     assert!(!stage.colony_chest);
     camp.colonists[0].task = Some(Task::new(TaskKind::Job(jobs::JobKey::MachineUnload { machine: 1 }), vec![stage], vec![], 0));
     camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);

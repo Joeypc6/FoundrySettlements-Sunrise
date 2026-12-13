@@ -235,7 +235,7 @@ pub fn reactivate_view(pos: crate::core::Pos, name: &str, story_key: &str, takeo
         key: "screen.foundry_settlements.reactivate_title".into(),
         args: vec![Txt::lit(name)],
     };
-    let sub = Txt::lit(format!("{} {} {}", pos[0], pos[1], pos[2]));
+    let sub = Txt::from(crate::core::line::coords(pos));
     let mut rows = Vec::new();
     let mut clicks = Vec::new();
     rows.push(Row::Header(Txt::lit(name)));

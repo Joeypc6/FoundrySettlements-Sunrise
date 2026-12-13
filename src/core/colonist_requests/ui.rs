@@ -31,6 +31,7 @@ fn text_of(def: &RequestDef, name: &str, detail: &str, craft: Option<&crate::cor
         let key = match ask.lacks {
             None => "message.foundry_settlements.craft_ask",
             Some(crate::core::craft_permission::Station::Furnace) => "message.foundry_settlements.craft_ask_furnace",
+            Some(crate::core::craft_permission::Station::Stonecutter) => "message.foundry_settlements.craft_ask_stonecutter",
             Some(_) => "message.foundry_settlements.craft_ask_table",
         };
         return Txt::Key { key: key.into(), args: vec![Txt::lit(name), Txt::lit(ask.count.to_string()), Txt::lit(crate::core::craft_permission::title(&ask.item)), Txt::lit(from)] };
@@ -132,4 +133,21 @@ pub fn view(camp: &Camp, viewer: u128, reg: &Registry, scroll: u16) -> Option<(V
     let paper = PaperView { offer_base: 0, tab: NO_TAB, title: title.clone(), sub, row_h: 16, rows: b.rows, back: false };
     let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: Body::Letter(paper) };
     Some((view, targets(Screen::Asks, b.clicks)))
+}
+
+#[cfg(test)]
+mod craft_ask_text_tests {
+    use super::*;
+    use crate::core::craft_orders::CraftAsk;
+    use crate::core::craft_permission::Station;
+
+    #[test]
+    fn a_missing_stonecutter_is_named_as_such() {
+        let registry = Registry::shipped();
+        for (lacks, key) in [(Station::Stonecutter, "craft_ask_stonecutter"), (Station::Table, "craft_ask_table"), (Station::Furnace, "craft_ask_furnace")] {
+            let ask = CraftAsk { item: "minecraft:stone_bricks".into(), count: 4, from: Vec::new(), lacks: Some(lacks) };
+            let text = text_of(registry.all().next().unwrap(), "Ada", "", Some(&ask));
+            assert!(matches!(&text, Txt::Key { key: k, .. } if *k == format!("message.foundry_settlements.{key}")), "{text:?}");
+        }
+    }
 }

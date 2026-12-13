@@ -69,12 +69,20 @@ struct Mock {
     refuse_sculpture_place: bool,
     melee_recipes: Vec<Recipe>,
     making: Vec<craft_permission::Candidate>,
+    patterns: HashMap<String, Option<String>>,
     registered_recipes: HashMap<(String, String), Recipe>,
     /// Cells whose place sound the builder played.
     sounds: Vec<Pos>,
     /// Arrows loosed: who, and with what velocity.
     shots: Vec<(ColonistId, Vec3)>,
     shot_meta: Vec<(String, String)>,
+    crossbow_loaded: std::collections::BTreeSet<ColonistId>,
+    quick_charge: u32,
+    /// Every crossbow shot is refused and the crossbow stays loaded.
+    crossbow_refuses: bool,
+    crossbow_tries: u32,
+    /// Shots are accepted and resolved later, as the server-tick-end queue does.
+    crossbow_queues: bool,
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
     ranged_profiles: HashMap<String, weapon_profiles::Profile>,
@@ -108,6 +116,9 @@ struct Mock {
     tainted_slots: std::collections::BTreeSet<(ColonistId, Slot)>,
     tainted_stored: HashMap<(Pos, String), u32>,
     tainted_held: HashMap<(ColonistId, String), u32>,
+    /// Stacks with component changes (patterned or named banners), counted within the container and cargo counts.
+    patterned_stored: HashMap<(Pos, String), u32>,
+    patterned_held: HashMap<(ColonistId, String), u32>,
     health: HashMap<ColonistId, (f32, f32)>,
     creatures: Vec<Creature>,
     guests: HashMap<u128, Vec3>,
@@ -280,6 +291,30 @@ impl World for Mock {
         self.consume(c, arrow)?;
         self.shots.push((c, velocity));
         self.shot_meta.push((arrow.to_owned(), weapon.to_owned()));
+        let _ = self.wear_tool(c, weapon, wear);
+        Ok(())
+    }
+    fn crossbow_loaded(&self, c: ColonistId) -> bool { self.crossbow_loaded.contains(&c) }
+    fn crossbow_quick_charge(&self, _c: ColonistId) -> u32 { self.quick_charge }
+    fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
+        let arrow = ranged::AMMO.into_iter().find(|a| self.cargo.get(&c).is_some_and(|m| m.get(*a).is_some_and(|n| *n > 0))).ok_or_else(|| Reason::WaitingFor("arrow".into()))?;
+        self.consume(c, arrow)?;
+        self.crossbow_loaded.insert(c);
+        Ok(())
+    }
+    fn crossbow_shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
+        self.crossbow_tries += 1;
+        if self.crossbow_refuses {
+            return Err(Reason::Refused("shot refused".into()));
+        }
+        if self.crossbow_queues {
+            return Ok(());
+        }
+        if !self.crossbow_loaded.remove(&c) {
+            return Err(Reason::Refused("not loaded".into()));
+        }
+        self.shots.push((c, velocity));
+        self.shot_meta.push(("minecraft:arrow".to_owned(), weapon.to_owned()));
         let _ = self.wear_tool(c, weapon, wear);
         Ok(())
     }
@@ -571,6 +606,29 @@ impl World for Mock {
         *tainted -= dirty;
         *self.tainted_held.entry((c, item.to_owned())).or_default() += dirty;
         add(self.cargo.entry(c).or_default(), item, got);
+        // Patterned stacks sit in the first slots, the worst case for a take by id.
+        let patterned = self.patterned_stored.entry((from, item.to_owned())).or_default();
+        let moved = got.min(*patterned);
+        *patterned -= moved;
+        *self.patterned_held.entry((c, item.to_owned())).or_default() += moved;
+        Ok(got)
+    }
+    fn plain_container(&self, p: Pos) -> Option<Counts> {
+        let mut counts = self.container(p)?;
+        for (item, n) in counts.iter_mut() {
+            *n = n.saturating_sub(self.patterned_stored.get(&(p, item.clone())).copied().unwrap_or(0));
+        }
+        counts.retain(|_, n| *n > 0);
+        Some(counts)
+    }
+    fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 {
+        let have = self.cargo(c).get(item).copied().unwrap_or(0);
+        have.saturating_sub(self.patterned_held.get(&(c, item.to_owned())).copied().unwrap_or(0))
+    }
+    fn take_plain(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        let plain = self.plain_container(from).ok_or(Reason::NoStation)?.get(item).copied().unwrap_or(0);
+        let got = sub(self.containers.get_mut(&from).ok_or(Reason::NoStation)?, item, n.min(plain));
+        add(self.cargo.entry(c).or_default(), item, got);
         Ok(got)
     }
     fn put(&mut self, c: ColonistId, to: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
@@ -583,6 +641,10 @@ impl World for Mock {
         }
         let got = sub(self.cargo.entry(c).or_default(), item, n);
         add(cont, item, got);
+        let patterned = self.patterned_held.entry((c, item.to_owned())).or_default();
+        let moved = got.min(*patterned);
+        *patterned -= moved;
+        *self.patterned_stored.entry((to, item.to_owned())).or_default() += moved;
         Ok(got)
     }
     fn place_material_sculpture(&mut self, c: ColonistId, pos: Pos, item: &str, material_id: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
@@ -898,6 +960,9 @@ impl World for Mock {
     fn melee_recipes(&self) -> Vec<Recipe> {
         self.melee_recipes.clone()
     }
+    fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
+        self.patterns.get(pattern).cloned()
+    }
     fn furnace_slots(&self, p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         self.furnace_slots.get(&p).cloned()
     }
@@ -1058,13 +1123,23 @@ impl World for Mock {
         Ok(())
     }
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
+        if matches!(recipe.execution, Some(RecipeExecution::Looming(_))) {
+            if self.plain_cargo(c, &recipe.output) == 0 {
+                return Err(Reason::WaitingFor(recipe.output.clone()));
+            }
+            *self.patterned_held.entry((c, recipe.output.clone())).or_default() += 1;
+        }
         let cargo = self.cargo.entry(c).or_default();
         for (i, n) in &recipe.inputs {
             if cargo.get(i).copied().unwrap_or(0) < *n {
                 return Err(Reason::WaitingFor(i.clone()));
             }
         }
-        for (i, n) in &recipe.inputs {
+        let kept = match &recipe.execution {
+            Some(RecipeExecution::Looming(LoomRecipe { pattern_item: Some(item), .. })) => Some(item.as_str()),
+            _ => None,
+        };
+        for (i, n) in recipe.inputs.iter().filter(|(i, _)| Some(i.as_str()) != kept) {
             sub(cargo, i, *n);
         }
         add(cargo, &recipe.output, recipe.count);
@@ -4233,6 +4308,7 @@ mod fire_fighting_tests;
 mod build_supply_tests;
 mod craft_orders_tests;
 mod furnace_orders_tests;
+mod loom_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
