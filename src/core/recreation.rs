@@ -714,7 +714,7 @@ impl Camp {
             let yaw = (pick % 360) as f64 * std::f64::consts::PI / 180.0;
             let at = [pos[0] + yaw.cos() * 4.0, pos[1] + 1.0, pos[2] + yaw.sin() * 4.0];
             if w.throw(id, &item, at).is_ok() {
-                self.colonists[i].status = line!("status.foundry_settlements.mischief_throw", "Threw away %s in a temper", short(&item));
+                self.colonists[i].status = line!("status.foundry_settlements.mischief_throw", "Threw away %s in a temper", crate::core::Arg::item(&item));
                 return;
             }
         }

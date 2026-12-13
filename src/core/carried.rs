@@ -344,7 +344,7 @@ impl Camp {
         let beds = &self.rt.beds;
         let bed = beds.iter().copied().find(|b| *b == clicked).or_else(|| beds.iter().copied().find(|b| is_bed && manhattan(*b, clicked) == 1))?;
         let hospital = self.hospital_beds().contains(&bed);
-        let colonist = self.colonists.iter().any(|c| Some(c.id) != who && (c.sickbed == Some(bed) || (!hospital && c.bed == Some(bed))));
+        let colonist = self.colonists.iter().any(|c| Some(c.id) != who && (c.sickbed == Some(bed) || (!hospital && c.bed == Some(bed)) || (c.asleep && super::bed_convert::sleep_bed(c) == Some(bed))));
         let guest = self.trade.guests.iter().any(|g| matches!(g.role, Role::Survivor { rescue: Rescue::Resting { bed: b, .. }, .. } if b == bed));
         (!colonist && !guest).then_some(bed)
     }
@@ -361,7 +361,7 @@ impl Camp {
             return false;
         }
         let rescued = self.rt.downed.contains(&id);
-        if !self.hospital_beds().contains(&bed) && self.colonists[i].bed.is_none() {
+        if !self.hospital_beds().contains(&bed) && !self.barred_bed(w, bed) && self.colonists[i].bed.is_none() {
             self.colonists[i].bed = Some(bed);
         }
         w.set_downed_body(id, false, false);

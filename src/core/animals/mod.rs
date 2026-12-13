@@ -29,7 +29,7 @@ mod animals_tests;
 
 use super::camp::{Camp, Colonist};
 use super::jobs::{Action, Detail, Job, Stage};
-use super::{Counts, Creature, Line, Pos, Reason, World, short};
+use super::{Arg, Counts, Creature, Line, Pos, Reason, World, short};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -148,6 +148,8 @@ pub struct AnimalData {
     pub next_product: Vec<u64>,
     pub breed: u8,
     pub pack_key: u128,
+    /// Foundry made this mob persistent, so release may undo it.
+    pub made_persistent: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<super::health::CreatureBody>,
 }
@@ -373,8 +375,8 @@ pub(crate) fn describe(job: &Job) -> Line {
         Detail::Tame { kind, .. } => line!("job.foundry_settlements.animal_tame", "Tame a %s", name(kind)),
         Detail::Train { kind, .. } => line!("job.foundry_settlements.animal_train", "Train a %s", name(kind)),
         Detail::FeedAnimal { kind, .. } => line!("job.foundry_settlements.animal_feed", "Feed a %s", name(kind)),
-        Detail::FillTrough { item, .. } => line!("job.foundry_settlements.animal_fill_trough", "Fill a trough with %s", name(item)),
-        Detail::DropFeed { item, .. } => line!("job.foundry_settlements.animal_drop_feed", "Lay out %s", name(item)),
+        Detail::FillTrough { item, .. } => line!("job.foundry_settlements.animal_fill_trough", "Fill a trough with %s", Arg::item(item)),
+        Detail::DropFeed { item, .. } => line!("job.foundry_settlements.animal_drop_feed", "Lay out %s", Arg::item(item)),
         Detail::Gather { kind, .. } => line!("job.foundry_settlements.animal_gather", "Gather from a %s", name(kind)),
         Detail::Rope { kind, .. } => line!("job.foundry_settlements.animal_rope", "Lead a %s to its pen", name(kind)),
         Detail::Slaughter { kind } => line!("job.foundry_settlements.animal_slaughter", "Slaughter a %s", name(kind)),

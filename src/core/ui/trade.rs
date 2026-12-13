@@ -151,11 +151,11 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 (lit("0"), Tone::Muted)
             } else if summary.colony_pays > 0 {
                 let tone = if summary.can_afford { Tone::Ink } else { Tone::Bad };
-                (lit(format!("-{}", summary.colony_pays)), tone)
+                (Txt::signed(&format!("-{}", summary.colony_pays)), tone)
             } else if summary.gift_excess > 0 {
                 (lit(format!("+{} ({} gift)", summary.trader_pays, summary.gift_excess)), Tone::Good)
             } else {
-                (lit(format!("+{}", summary.trader_pays)), Tone::Good)
+                (Txt::signed(&format!("+{}", summary.trader_pays)), Tone::Good)
             };
             b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.trade_total"), right: total_txt, tone: total_tone });
 

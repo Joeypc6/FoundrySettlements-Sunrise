@@ -11,6 +11,7 @@ use std::sync::Mutex;
 
 const PACK_KEY: u128 = 0x666f_756e_6472_795f_7061_636b_0000_0000;
 const QUEUE_CAP: usize = 256;
+const INVENTORY_SLOTS: u32 = 36;
 
 struct PendingDrop {
     pack_key: u128,
@@ -158,45 +159,53 @@ pub fn populate_live(host: &mut dyn ServerHost, state: &State, player: Option<Pl
             })
             .unwrap_or_default()
     };
-    let held = player
-        .and_then(|p| host.living(p.entity()))
-        .and_then(|l| l.with_equipment(&*host, EquipmentSlot::MainHand, |v| v.project()).flatten())
-        .and_then(|s| (s.count() > 0).then(|| Some((s.item().id(&*host)?.to_owned(), s.count()))).flatten());
-    live.pack = Some(PackLive { uuid, name, slots, stacks, held });
+    let inventory = player
+        .and_then(|p| {
+            p.with_inventory(&*host, |view| {
+                (0..INVENTORY_SLOTS)
+                    .filter_map(|slot| {
+                        let stack = view.get(slot).and_then(|v| v.project()).filter(|s| s.count() > 0)?;
+                        Some((slot, stack.item().id(&*host)?.to_owned(), stack.count()))
+                    })
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
+    live.pack = Some(PackLive { uuid, name, slots, stacks, inventory });
 }
 
-pub fn handle_load(host: &mut dyn ServerHost, player: PlayerRef, animal_uuid: u128) -> bool {
+/// Moves the stack in `slot` onto the animal, if it still holds `item` and there is room.
+pub fn handle_load(host: &mut dyn ServerHost, player: PlayerRef, animal_uuid: u128, slot: u32, item: &str) -> bool {
+    if slot >= INVENTORY_SLOTS {
+        return false;
+    }
     let Some(entity) = find_entity(&*host, Some(player), animal_uuid) else { return false };
     let mut data = animals::read(host, entity).unwrap_or_default();
     let (_, slots) = slots_of(&*host, entity, data.breed);
-    if slots == 0 {
-        return false;
-    }
-    let Some(living) = host.living(player.entity()) else { return false };
-    let Some(stack) = living.with_equipment(&*host, EquipmentSlot::MainHand, |v| v.project()).flatten() else {
+    let Some(stack) = player.with_inventory(&*host, |inv| inv.get(slot).and_then(|v| v.project())).flatten() else {
         return false;
     };
-    if stack.count() == 0 {
+    if stack.count() == 0 || stack.item().id(&*host) != Some(item) {
         return false;
     }
     let key = if data.pack_key != 0 { data.pack_key } else { pack_key_of(animal_uuid) };
-    let loaded = state::with_state(|s| {
-        let entry = s.cargo.entry(key).or_default();
-        if entry.stacks.len() >= usize::from(slots) {
-            return false;
-        }
-        entry.stacks.push(stack);
-        s.dirty = true;
-        true
-    });
-    if !loaded {
+    let used = state::with_state(|s| s.cargo.get(&key).map_or(0, |c| c.stacks.len()));
+    if used >= usize::from(slots) {
         return false;
     }
     if data.pack_key == 0 {
         data.pack_key = key;
-        let _ = animals::write(host, entity, &data);
+        if !animals::write(host, entity, &data) {
+            return false;
+        }
     }
-    let _ = living.set_hand_item(host, Hand::Main, None);
+    if player.set_inventory_slot(host, slot, None).is_err() {
+        return false;
+    }
+    state::with_state(|s| {
+        s.cargo.entry(key).or_default().stacks.push(stack);
+        s.dirty = true;
+    });
     true
 }
 
@@ -221,7 +230,7 @@ pub fn handle_unload(host: &mut dyn ServerHost, player: PlayerRef, animal_uuid: 
     let Some(stack) = stack else { return false };
     let h: &dyn Host = &*host;
     let empty_slot = player
-        .with_inventory(h, |view| (0u32..36).find(|s| view.get(*s).is_none()))
+        .with_inventory(h, |view| (0..INVENTORY_SLOTS).find(|s| view.get(*s).is_none()))
         .flatten();
     if let Some(inv_slot) = empty_slot {
         if player.set_inventory_slot(host, inv_slot, Some(stack.clone())).is_ok() {

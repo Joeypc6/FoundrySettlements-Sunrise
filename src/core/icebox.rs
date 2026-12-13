@@ -283,7 +283,7 @@ pub fn jade_lines(camp: &Camp, pos: Pos) -> Vec<Line> {
             vec![line!(
                 "message.foundry_settlements.jade_electric_freezer_cold",
                 "Electric freezer: %s C (powered)",
-                format!("{:.0}", super::power_machines::ELECTRIC_FREEZER_TEMP_C)
+                crate::core::line::signed(&format!("{:.0}", super::power_machines::ELECTRIC_FREEZER_TEMP_C))
             )]
         } else {
             vec![line!("message.foundry_settlements.jade_electric_freezer_warm", "Electric freezer: unpowered (warm)")]
@@ -293,7 +293,7 @@ pub fn jade_lines(camp: &Camp, pos: Pos) -> Vec<Line> {
     if b.cold() {
         let c = b.kind.map_or(0.0, internal_c);
         let days = (b.left + b.queued) as f32 / DAY as f32;
-        vec![line!("message.foundry_settlements.jade_icebox", "Cold: %s C, ice left %s days", format!("{c:.0}"), format!("{days:.1}"))]
+        vec![line!("message.foundry_settlements.jade_icebox", "Cold: %s C, ice left %s days", crate::core::line::signed(&format!("{c:.0}")), format!("{days:.1}"))]
     } else {
         vec![line!("message.foundry_settlements.jade_icebox_warm", "Warm: needs ice")]
     }

@@ -215,3 +215,31 @@ fn wild_marks_are_refused_outside_the_claim() {
     assert!(camp.herd.is_empty());
     assert!(mark_wild(&mut camp, 7, &AnimalClick::Slaughter { uuid: 9 }, target(1), &data));
 }
+
+#[test]
+fn herd_open_reaches_the_window_of_a_cow_and_of_a_pack_animal() {
+    use super::super::data::AnimalDef;
+    use super::super::ui_animal::AnimalLive;
+    use super::super::ui_tab::HerdLive;
+    use crate::core::mobs::ui_pack::PackLive;
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.colony_id = 1;
+    let data = AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() };
+    for (uuid, kind) in [(42, "minecraft:cow"), (43, "minecraft:donkey")] {
+        camp.herd.push(HerdAnimal { uuid, kind: kind.into(), data: data.clone(), ..Default::default() });
+    }
+    let loaded = |uuid| HerdLive { uuid, baby: None, health: None, data: data.clone() };
+    let live = Live { herd: vec![loaded(42), loaded(43)], ..Default::default() };
+    let (_, herd) = paper_of(&camp, 0, &live);
+    for (uuid, kind) in [(42, "minecraft:cow"), (43, "minecraft:donkey")] {
+        let open = Click::Open(Screen::Animal(uuid));
+        assert!(herd.contains(&open));
+        assert_eq!(crate::core::screens::apply(&mut camp, Screen::Animals(0), &open, false), Some(Screen::Animal(uuid)));
+        let pack = (uuid == 43).then(|| PackLive { uuid, name: "Donkey".into(), slots: 2, stacks: vec![("minecraft:dirt".into(), 1)], inventory: Vec::new() });
+        let has_pack = pack.is_some();
+        let animal = AnimalLive { uuid, kind: kind.into(), name: kind.into(), data: data.clone(), def: AnimalDef::default(), ..Default::default() };
+        let live = Live { animal: Some(animal), pack, ..Default::default() };
+        let (_, window) = build::view(&camp, Screen::Animal(uuid), 7, &live, 0).expect(kind);
+        assert_eq!(window.rows.iter().any(|c| matches!(c, Click::Mob(crate::core::mobs::MobClick::PackUnload { .. }))), has_pack, "{kind}");
+    }
+}

@@ -507,9 +507,8 @@ pub fn lore(camp: &Camp, r: &Request) -> Vec<Line> {
     let name = camp.colonists.iter().find(|c| c.id == ask.colonist).map(|c| c.name.clone()).unwrap_or_default();
     let now = camp.rt.last_tick.unwrap_or(0);
     let days = ask.expires.saturating_sub(now).div_ceil(DAY);
-    let at = format!("{} {} {}", ask.target[0], ask.target[1], ask.target[2]);
     vec![
-        line!("screen.foundry_settlements.decor_where", "In %s's bedroom, at %s", name, at),
+        line!("screen.foundry_settlements.decor_where", "In %s's bedroom, at %s", name, super::line::coords(ask.target)),
         ask.why.line(),
         if ask.ordered {
             line!("screen.foundry_settlements.decor_ordered", "Ordered, waiting for it to be made")
