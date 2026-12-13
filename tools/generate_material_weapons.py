@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NS = "foundry_settlements"
-DEFAULT_WEAPONS = ("knife", "gladius", "longsword", "ikwa", "spear")
+DEFAULT_WEAPONS = ("knife", "gladius", "longsword", "ikwa", "spear", "axe", "breach_axe", "club", "mace", "warhammer")
 DEFAULT_MATERIALS = ("steel", "plasteel", "uranium", "jade", "gold")
 
 
@@ -54,9 +54,10 @@ def generate(root, weapons, materials):
             if read(model).get("model", {}).get("model") != f"{NS}:item/{name}":
                 raise SystemExit(f"Unexpected item model in {model}")
             profile, factor = profiles[weapon], factors[material]
-            if profile["damage_type"] not in (f"{NS}:cut", f"{NS}:stab"):
+            if profile["damage_type"] not in (f"{NS}:cut", f"{NS}:stab", f"{NS}:blunt"):
                 raise SystemExit(f"Unsupported damage type for {profile_id}")
-            damage = 6 * profile["damage"] / reference["damage"] * factor["melee_sharp_damage"]
+            melee_factor = "melee_blunt_damage" if profile["damage_type"] == f"{NS}:blunt" else "melee_sharp_damage"
+            damage = 6 * profile["damage"] / reference["damage"] * factor[melee_factor]
             speed = 1.6 * reference["cooldown_ticks"] / (profile["cooldown_ticks"] * factor["melee_cooldown"])
             durability = max(1, int(250 * factor["max_hp_factor"] + 0.5))
             modifiers = []

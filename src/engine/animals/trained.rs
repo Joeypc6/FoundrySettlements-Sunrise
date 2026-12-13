@@ -1,6 +1,7 @@
 //! Trained animal runtime behaviours: guard, release, rescue and haul (spec 5.8, 9.2). H6.
 
-use crate::core::animals::allegiance::{Relations, Side};
+use super::allegiance::{Snapshot, side_of};
+use crate::core::animals::allegiance::{Side, Stance, relation};
 use crate::core::animals::butcher::CARRY_Y_OFFSET;
 use crate::core::animals::tame::revenge_damage;
 use crate::core::animals::trained::{
@@ -60,6 +61,14 @@ pub(super) fn is_busy(entity_id: u32) -> bool {
     with_rt(|rt| rt.combat.contains_key(&entity_id) || rt.rescue.contains_key(&entity_id) || rt.haul.contains_key(&entity_id))
 }
 
+pub(super) fn ordered(animal: u32) -> Option<u32> {
+    with_rt(|rt| rt.combat.get(&animal).map(|j| j.target))
+}
+
+pub(super) fn hurt_by(victim: u32, now: u64) -> Option<u32> {
+    with_rt(|rt| rt.memory.recent_attacker(victim, now))
+}
+
 pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     if event.entity <= 0 || event.source.causing <= 0 || event.entity == event.source.causing {
         return;
@@ -70,6 +79,10 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     let now = level.game_time().unwrap_or(0).max(0) as u64;
     let melee = core::is_melee_damage(event.source.causing, event.source.direct, event.source.damage_type);
     with_rt(|rt| rt.memory.record_hit(event.entity as u32, event.source.causing as u32, melee, now));
+}
+
+pub(super) fn stand_down(animal: u32) {
+    with_rt(|rt| rt.combat.remove(&animal));
 }
 
 pub fn left(entity: u32) {
@@ -113,36 +126,9 @@ fn resolve_master(host: &dyn ServerHost, level: LevelRef, state: &State, data: &
     }
 }
 
-fn entity_side(host: &mut dyn ServerHost, state: &State, entity: EntityRef, owner: Owner) -> (Side, bool, bool) {
-    let flags = super::table::get(entity.id());
-    if flags.tamed {
-        if let Some(o) = flags.owner {
-            return (Side::from(o), false, o == owner);
-        }
-    }
-    if let Some(uuid) = entity.uuid(host) {
-        if host.player(uuid).is_some() {
-            let same = matches!(owner, Owner::Player(p) if p == uuid);
-            return (Side::Player(uuid), false, same);
-        }
-        if let Owner::Colony(cid) = owner {
-            if let Some(camp) = camp_by_colony(&state.camps, cid) {
-                if camp.colonists.iter().any(|c| c.uuid == uuid && c.prisoner.is_none()) {
-                    return (Side::Colony(cid), true, false);
-                }
-            }
-        }
-    }
-    if !flags.tamed && !flags.calm && entity.kind(&*host).and_then(|k| k.category(&*host)) == Some(MobCategory::Monster) {
-        return (Side::Monster, false, false);
-    }
-    (Side::Other, false, false)
-}
-
 fn build_candidate(
     host: &mut dyn ServerHost,
-    state: &State,
-    relations: &Relations,
+    snap: &Snapshot,
     owner: Owner,
     anchor: [f64; 3],
     entity: EntityRef,
@@ -153,10 +139,17 @@ fn build_candidate(
     }
     let pos = entity.position(&*host)?;
     let flags = super::table::get(entity.id());
-    let (side, same_col_colonist, same_owner) = entity_side(host, state, entity, owner);
-    let is_ally = core::is_ally(relations, owner, side, same_col_colonist, same_owner);
+    let side = side_of(&*host, snap, entity);
+    if let Side::Player(uuid) = side {
+        let out_of_play = |p: PlayerRef| p.is_creative(&*host) == Some(true) || p.is_spectator(&*host) == Some(true);
+        if host.player(uuid).is_some_and(out_of_play) {
+            return None;
+        }
+    }
+    let stance = relation(&snap.relations, Side::from(owner), side);
+    let is_ally = stance == Stance::Ally;
     let in_threats = entity.uuid(host).is_some_and(|u| threat_handles.contains(&handle_of(u)));
-    let is_hostile = !is_ally && (in_threats || side == Side::Monster);
+    let is_hostile = !is_ally && (in_threats || stance == Stance::Hostile);
     Some(TargetCandidate {
         entity_id: entity.id(),
         dist_sq_from_anchor: core::dist_sq_3(anchor, pos),
@@ -202,7 +195,7 @@ fn tick_combat(
     host: &mut dyn ServerHost,
     level: LevelRef,
     state: &State,
-    relations: &Relations,
+    snap: &Snapshot,
     animal: EntityRef,
     data: &AnimalData,
     guards_inherent: bool,
@@ -245,14 +238,14 @@ fn tick_combat(
         None
     };
 
-    let release_cand = release_entity.and_then(|e| build_candidate(host, state, relations, owner, anchor, e, &threat_handles));
+    let release_cand = release_entity.and_then(|e| build_candidate(host, snap, owner, anchor, e, &threat_handles));
 
     let chosen_target = if let Some(rel_id) = core::pick_combat_target(animal.id(), release_cand, &[], &[]) {
         Some(rel_id)
     } else if let Some(job) = current {
         let valid = host
             .entity(job.target)
-            .and_then(|e| build_candidate(host, state, relations, owner, anchor, e, &threat_handles))
+            .and_then(|e| build_candidate(host, snap, owner, anchor, e, &threat_handles))
             .is_some_and(|c| !c.is_ally && !c.downed_or_corpse && c.dist_sq_from_anchor <= core::COMBAT_LEASH_RANGE.powi(2));
         if valid { Some(job.target) } else { None }
     } else if can_guard {
@@ -260,7 +253,7 @@ fn tick_combat(
         if let Some(mid) = master_entity.map(|m| m.id()) {
             if let Some(att_id) = with_rt(|rt| rt.memory.recent_attacker(mid, now)) {
                 if let Some(att) = host.entity(att_id) {
-                    if let Some(c) = build_candidate(host, state, relations, owner, anchor, att, &threat_handles) {
+                    if let Some(c) = build_candidate(host, snap, owner, anchor, att, &threat_handles) {
                         retaliation.push(c);
                     }
                 }
@@ -268,7 +261,7 @@ fn tick_combat(
         }
         if let Some(att_id) = with_rt(|rt| rt.memory.recent_attacker(animal.id(), now)) {
             if let Some(att) = host.entity(att_id) {
-                if let Some(c) = build_candidate(host, state, relations, owner, anchor, att, &threat_handles) {
+                if let Some(c) = build_candidate(host, snap, owner, anchor, att, &threat_handles) {
                     retaliation.push(c);
                 }
             }
@@ -285,7 +278,7 @@ fn tick_combat(
         });
         let mut nearby = Vec::new();
         for e in raw_nearby {
-            if let Some(c) = build_candidate(host, state, relations, owner, anchor, e, &threat_handles) {
+            if let Some(c) = build_candidate(host, snap, owner, anchor, e, &threat_handles) {
                 if c.is_hostile {
                     nearby.push(c);
                 }
@@ -319,6 +312,9 @@ fn tick_combat(
     let d2_anchor = core::dist_sq_3(anchor, tp);
     let d2_self = core::dist_sq_3(animal_pos, tp);
     let in_reach = host.living(animal).and_then(|l| l.in_melee_range(&*host, target)).unwrap_or(d2_self <= 6.25);
+
+    // Recorded before `set_target`, whose target filter must see the order.
+    with_rt(|rt| rt.combat.insert(animal.id(), job));
 
     match core::combat_step(now, job.last_strike, d2_anchor, in_reach, target.is_alive(&*host) != Some(true)) {
         CombatStep::End => {
@@ -445,6 +441,7 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
         .filter_map(|c| c.sickbed.or_else(|| c.asleep.then_some(c.bed).flatten()))
         .collect();
     occupied_beds.extend(claimed_beds.iter().copied());
+    occupied_beds.extend(camp.lain_beds());
     let hospital_beds = camp.hospital_beds();
 
     let mut best_colonist: Option<(f64, ColonistId, u32, Pos)> = None;
@@ -836,7 +833,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         return;
     }
 
-    let relations = Relations::build(&state.camps);
+    let snap = super::allegiance::snapshot().unwrap_or_default();
 
     for id in ids {
         let Some(animal) = host.entity(id) else {
@@ -874,7 +871,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         let kind = crate::engine::kind_of(&*host, animal);
         let guards_inherent = super::def(&*host, &kind).is_some_and(|d| d.guards());
 
-        let in_combat = tick_combat(host, level, state, &relations, animal, &data, guards_inherent, now);
+        let in_combat = tick_combat(host, level, state, &snap, animal, &data, guards_inherent, now);
         if in_combat {
             if let Some(job) = with_rt(|rt| rt.rescue.get(&id).copied()) {
                 abort_rescue(host, id, job, animal_pos);

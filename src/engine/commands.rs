@@ -28,9 +28,57 @@ fn fail(text: Text) -> Answer {
     Err(Box::new(text))
 }
 
+#[cfg(test)]
+mod corpse_command_permission_tests {
+    use super::{cancel_corpse_cut, order_corpse_cut, Camp};
+    use crate::core::{body::Body, legacy_bodies, part_items};
+
+    fn camp_with_body() -> (Camp, u32) {
+        let mut camp = Camp::new(1, "test", [0, 64, 0]);
+        let body = part_items::body_data(&Body::new(), "Ada", 0.0);
+        legacy_bodies::create(&mut camp, "t".into(), body, [1, 64, 1], 1, true);
+        let corpse = camp.corpses[0].id;
+        (camp, corpse)
+    }
+
+    #[test]
+    fn corpse_cut_is_refused_without_manage_huts() {
+        let (mut camp, corpse) = camp_with_body();
+        assert!(order_corpse_cut(&mut camp, 2, corpse, "kidney", 1).is_err());
+        assert!(camp.corpses[0].ops.is_empty());
+    }
+
+    #[test]
+    fn corpse_uncut_is_refused_without_manage_huts() {
+        let (mut camp, corpse) = camp_with_body();
+        let Ok(bill) = order_corpse_cut(&mut camp, 1, corpse, "kidney", 1) else { panic!("the owner may order a cut") };
+        assert!(cancel_corpse_cut(&mut camp, 2, corpse, bill).is_err());
+        assert_eq!(camp.corpses[0].ops.len(), 1);
+        assert!(cancel_corpse_cut(&mut camp, 1, corpse, bill).is_ok());
+        assert!(camp.corpses[0].ops.is_empty());
+    }
+}
+
 /// A refusal whose reason comes from `core` (shown as is).
 fn fail_s(line: Line) -> Answer {
     fail(text(&line))
+}
+
+fn check_corpse_rights(camp: &Camp, player: u128) -> Result<(), Box<Text>> {
+    if camp.can(player, Action::ManageHuts) { return Ok(()); }
+    Err(Box::new(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts.")))
+}
+
+fn order_corpse_cut(camp: &mut Camp, player: u128, corpse: u32, part: &str, now: u64) -> Result<u32, Box<Text>> {
+    check_corpse_rights(camp, player)?;
+    let Some(p) = crate::core::corpse_ops::part_named(part) else { return Err(Box::new(tr!("message.foundry_settlements.corpse_cut_part", "Unknown part %s. Try kidney, heart or eye_left.", part.to_owned()))) };
+    camp.add_corpse_bill(corpse, p, now).map_err(|e| Box::new(tr!("message.foundry_settlements.corpse_cut_refused", "That cut cannot be ordered: %s.", format!("{e:?}"))))
+}
+
+fn cancel_corpse_cut(camp: &mut Camp, player: u128, corpse: u32, bill: u32) -> Result<(), Box<Text>> {
+    check_corpse_rights(camp, player)?;
+    if camp.remove_corpse_bill(corpse, bill) { return Ok(()); }
+    Err(Box::new(tr!("message.foundry_settlements.corpse_cut_none", "No such bill.")))
 }
 
 /// Blocks (taxicab) a player reaches a corpse from with `/foundry corpse strip`.
@@ -475,6 +523,40 @@ fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&st
         Ok(()) => Ok(1),
         Err(t) => fail(t),
     })
+}
+
+/// `foundry smelt [<item> <count>]` (#524): orders `count` of an item through a furnace, smoker or blast furnace; 0 withdraws it.
+fn smelt_cmd(host: &mut dyn ServerHost, source: &CommandSource, item: Option<&str>, count: Option<u32>) -> Answer {
+    let player = player_of(source)?;
+    let who = player.uuid();
+    with_view(host, source, |camp, w| smelt_lines(camp, w, who, item, count))
+}
+
+fn smelt_lines(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: Option<&str>, count: Option<u32>) -> Vec<Text> {
+    use crate::core::furnace_orders::Refusal;
+    if let (Some(item), Some(count)) = (item, count) {
+        if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageHuts) {
+            return vec![tr!("message.foundry_settlements.smelt_denied", "You cannot give furnace orders.")];
+        }
+        if !item.contains(':') {
+            return vec![tr!("message.foundry_settlements.smelt_usage", "Use /foundry smelt <item> <count>; a count of 0 withdraws the order.")];
+        }
+        return vec![match camp.order_smelt(&*w, item, count) {
+            Ok(()) if count == 0 => crate::trx!("message.foundry_settlements.smelt_withdrawn", "Furnace order withdrawn: %s", Text::literal(item)),
+            Ok(()) => crate::trx!("message.foundry_settlements.smelt_ordered", "Furnace order: %s x%s", Text::literal(item), Text::literal(count.to_string())),
+            Err(Refusal::NoStation) => tr!("message.foundry_settlements.smelt_no_station", "The colony has no furnace, smoker or blast furnace."),
+            Err(Refusal::NoRecipe) => tr!("message.foundry_settlements.smelt_no_recipe", "None of the colony's furnaces can cook that item."),
+            Err(Refusal::TooMany) => tr!("message.foundry_settlements.smelt_too_many", "Too many furnace orders are open."),
+        }];
+    }
+    if camp.furnace_orders.is_empty() {
+        return vec![tr!("message.foundry_settlements.smelt_none", "No furnace orders are open.")];
+    }
+    camp.furnace_orders.iter().map(|o| match camp.order_blocker(&*w, &o.item) {
+        None => crate::trx!("message.foundry_settlements.smelt_state", "Furnace order: %s x%s", Text::literal(&o.item), Text::literal(o.count.to_string())),
+        Some(crate::core::furnace_orders::Blocker::NoStation) => crate::trx!("message.foundry_settlements.smelt_state_no_station", "Furnace order: %s x%s (no station takes it)", Text::literal(&o.item), Text::literal(o.count.to_string())),
+        Some(crate::core::furnace_orders::Blocker::NoStock) => crate::trx!("message.foundry_settlements.smelt_state_no_stock", "Furnace order: %s x%s (none in stock)", Text::literal(&o.item), Text::literal(o.count.to_string())),
+    }).collect()
 }
 
 /// `foundry mine [ask|later|never]` (#511): the colony's answer to starting a mine.
@@ -1517,7 +1599,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
                     return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
                 };
-                let hit = crate::core::Hit { raw: amount, fin: amount, source: src.to_owned(), weapon: weapon.map(str::to_owned), attacker: attacker.map(str::to_owned), part: None };
+                let hit = crate::core::Hit { raw: amount, fin: amount, source: src.to_owned(), weapon: weapon.map(str::to_owned), attacker: attacker.map(str::to_owned), part: None, from: None };
                 let now = w.time();
                 camp.apply_hits(i, w, vec![hit], now);
                 vec![tr!("message.foundry_settlements.body_hit", "%s took a %s hit of %s.", name, kind, amount as i32)]
@@ -1805,6 +1887,34 @@ pub fn all() -> Vec<CommandRegistration> {
                 let now = camp.rt.last_tick.unwrap_or(0);
                 camp.raider_died(&name, None, at, now);
                 say(host, tr!("message.foundry_settlements.corpse_spawned", "%s lies dead at your feet.", name));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry corpse list").executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                for c in camp.corpses.iter().filter(|c| c.human) {
+                    say(host, tr!("message.foundry_settlements.corpse_listed", "Body %s: %s, %s bill(s) open.", c.id, c.name.clone(), c.ops.len()));
+                }
+                Ok(1)
+            })
+        }),
+        Command::new("foundry corpse cut <corpse:integer(1,2147483647)> <part:word>").executes(|host, source, cmd| {
+            // #329: order a doctor to take a part (`kidney`, `eye_left`) out of a body that lies in the camp.
+            let (corpse, part) = (int(cmd, "corpse").unwrap_or(0) as u32, word(cmd, "part").unwrap_or_default().to_owned());
+            let now = overworld_time(host);
+            let uuid = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                let bill = order_corpse_cut(camp, uuid, corpse, &part, now)?;
+                say(host, tr!("message.foundry_settlements.corpse_cut_ordered", "Cut %s ordered on body %s (bill %s).", part, corpse, bill));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry corpse uncut <corpse:integer(1,2147483647)> <bill:integer(1,100)>").executes(|host, source, cmd| {
+            let (corpse, bill) = (int(cmd, "corpse").unwrap_or(0) as u32, int(cmd, "bill").unwrap_or(0) as u32);
+            let uuid = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                cancel_corpse_cut(camp, uuid, corpse, bill)?;
+                say(host, tr!("message.foundry_settlements.corpse_cut_cancelled", "Bill %s on body %s cancelled.", bill, corpse));
                 Ok(1)
             })
         }),
@@ -2478,6 +2588,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry craft").executes(|host, source, _| craft_cmd(host, source, None, None, None)),
         Command::new("foundry craft <answer:word> <item:word>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), word(cmd, "item"), None)),
         Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
+        Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry mine").executes(|host, source, _| mine_cmd(host, source, None)),
         Command::new("foundry mine <answer:word>").executes(|host, source, cmd| mine_cmd(host, source, word(cmd, "answer"))),
         Command::new("foundry mine spot <camp:word>").executes(|host, source, cmd| {

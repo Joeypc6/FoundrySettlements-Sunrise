@@ -80,6 +80,7 @@ impl Hooks for Mod {
 
     fn entity_mob_griefing(&self, host: &dyn Host, event: &mut EntityMobGriefingEvent) {
         engine::animals::creeper::griefing(host, event);
+        engine::animals::tame::griefing(host, event);
         engine::mobs::entity_mob_griefing(host, event);
     }
 
@@ -658,7 +659,9 @@ impl Hooks for Mod {
     fn container_opened(&self, host: &mut dyn ServerHost, event: &mut ContainerOpenedEvent<'_>) -> Flow {
         let flow = engine::townhall::container_opened(host, event);
         if matches!(flow, Flow::Continue) {
-            engine::part_player::container_opened(host, event);
+            if let Some(pos) = event.pos {
+                engine::container_sweeps::container_opened(host, event.player, pos);
+            }
             // FACTIONS-EVO S3: looting chests in an inhabited faction colony (deferred; never locks state).
             if let Some(pos) = event.pos {
                 if event.player != engine::FAKE_UUID
@@ -766,6 +769,7 @@ impl Hooks for Mod {
         match host {
             HostSide::Server(host) => {
                 engine::draft::right_click_block(host, event);
+                engine::mobs::dangers::right_click_block(event);
                 let flow = engine::townhall::right_click(host, event);
                 if matches!(flow, Flow::Continue) {
                     let serum = engine::graves::use_serum_on_corpse(host, event);
@@ -797,6 +801,11 @@ impl Hooks for Mod {
             }
             HostSide::Client(_) => Flow::Continue,
         }
+    }
+
+    /// MOBS G6: a member's key in a trial vault clears its chambers.
+    fn vault_change_state(&self, _host: &mut dyn ServerHost, event: &mut VaultChangeStateEvent<'_>) {
+        engine::mobs::dangers::vault_change_state(event.dimension, event.pos, event.state);
     }
 
     /// #192: the drafted's move order, on a block that passed the click on.

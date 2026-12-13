@@ -16,7 +16,8 @@ fn adjacent_beds_are_distinct_claims_and_vanilla_is_taken_last() {
     let mut camp = camp_with(3, &mut m);
     let a = place_bed(&mut m, [2, 64, 2], "foundry_settlements:single_bed");
     let b = place_bed(&mut m, [3, 64, 2], "foundry_settlements:sleeping_spot");
-    place_bed(&mut m, [6, 64, 2], "minecraft:red_bed");
+    camp.claim_radius = 0;
+    place_bed(&mut m, [16, 64, 2], "minecraft:red_bed");
     camp.scan(&m);
     assert_eq!(camp.rt.home_beds.len(), 3);
     assert!(camp.rt.home_beds.contains(&a) && camp.rt.home_beds.contains(&b));
@@ -29,20 +30,34 @@ fn adjacent_beds_are_distinct_claims_and_vanilla_is_taken_last() {
 }
 
 #[test]
-fn old_save_retains_existing_vanilla_claim_but_not_a_missing_bed() {
+fn old_save_vanilla_claim_in_the_colony_drops_and_a_free_mod_bed_is_taken() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     let old = place_bed(&mut m, [2, 64, 2], "minecraft:red_bed");
     camp.colonists[0].bed = Some(old);
     let mut loaded: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
     loaded.scan(&m);
-    assert!(loaded.plan_sleep(0, 0).is_some());
-    assert_eq!(loaded.colonists[0].bed, Some(old));
-    m.blocks.remove(&old);
-    m.blocks.remove(&[2, 64, 2]);
-    loaded.scan(&m);
     assert!(loaded.plan_sleep(0, 0).is_none());
     assert_eq!(loaded.colonists[0].bed, None);
+    let own = place_bed(&mut m, [5, 64, 2], "foundry_settlements:single_bed");
+    loaded.colonists[0].bed = Some(old);
+    loaded.scan(&m);
+    assert!(loaded.plan_sleep(0, 0).is_some());
+    assert_eq!(loaded.colonists[0].bed, Some(own));
+    assert_eq!(m.block(old).id(), Some("minecraft:red_bed"));
+}
+
+#[test]
+fn old_save_keeps_a_mod_bed_claim() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    place_bed(&mut m, [2, 64, 2], "foundry_settlements:single_bed");
+    let own = place_bed(&mut m, [5, 64, 2], "foundry_settlements:single_bed");
+    camp.colonists[0].bed = Some(own);
+    let mut loaded: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    loaded.scan(&m);
+    assert!(loaded.plan_sleep(0, 0).is_some());
+    assert_eq!(loaded.colonists[0].bed, Some(own));
 }
 
 #[test]
