@@ -9,6 +9,7 @@ use super::paper::{Row, RowButton, Rows, Tone};
 use super::sheet::{NO_TAB, Sheet, goods};
 use super::view::{Body, Txt};
 use crate::core::events::{self, Role};
+use crate::core::mobs::piglins::{SADDLED_STRIDER, STRIDER_ICON};
 use crate::core::mobs::seller::{Held, SellerData, plain_count};
 use crate::core::modules::item_name;
 use crate::core::screens::{Click, Live, Screen};
@@ -157,10 +158,15 @@ pub(super) fn seller_page<'a>(mut b: Rows<'a>, data: &SellerData, cart: &BTreeMa
                 }
             },
         );
+        let (icon, title) = if item == SADDLED_STRIDER {
+            (STRIDER_ICON.to_owned(), Txt::key("ui.foundry_settlements.saddled_strider"))
+        } else {
+            (item.clone(), lit(item_name(&item)))
+        };
         b.act(
             Row::Trade {
-                icon: item.clone(),
-                title: lit(item_name(&item)),
+                icon,
+                title,
                 colony: have,
                 trader: stock,
                 price: lit(price),

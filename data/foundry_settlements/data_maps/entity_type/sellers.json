@@ -14,6 +14,14 @@
     },
     "minecraft:piglin": {
       "currency": "minecraft:gold_ingot",
+      "stock": [
+        { "item": "minecraft:quartz", "lot": 8, "left": 4 },
+        { "item": "minecraft:blackstone", "lot": 16, "left": 4 },
+        { "item": "minecraft:nether_wart", "lot": 4, "left": 4 },
+        { "item": "minecraft:magma_cream", "lot": 2, "left": 4 },
+        { "item": "minecraft:ancient_debris", "lot": 1, "left": 2 },
+        { "item": "foundry_settlements:saddled_strider", "lot": 1, "left": 1 }
+      ],
       "purse": [20, 50]
     }
   }

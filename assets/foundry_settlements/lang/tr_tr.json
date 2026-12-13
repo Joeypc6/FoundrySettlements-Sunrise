@@ -2537,6 +2537,7 @@
   "message.foundry_settlements.trade_empty": "Takas için bir şey seçilmedi.",
   "ui.foundry_settlements.seller_money": "Sendeki %s: %s",
   "ui.foundry_settlements.seller_purse": "Tüccarda %s var",
+  "ui.foundry_settlements.saddled_strider": "Eyerli strider",
   "ui.foundry_settlements.seller_balance": "Bakiye",
   "ui.foundry_settlements.seller_columns": "Eşya · Sende · Fiyat · Takas · Tüccar",
   "message.foundry_settlements.seller_unusable": "Bu tüccar şu anda ticaret yapamıyor.",
