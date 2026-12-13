@@ -608,7 +608,7 @@ fn raid_state(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
             Phase::Preparing => tr!("message.foundry_settlements.raid_preparing", "at the camp fires"),
             Phase::Raiding => tr!("message.foundry_settlements.raid_raiding", "raiding"),
         };
-        let at = a.points.iter().map(|p| format!("{} {} {}", p.spawn[0], p.spawn[1], p.spawn[2])).collect::<Vec<_>>().join("; ");
+        let at = crate::core::Line::joined(a.points.iter().map(|p| crate::core::line::coords(p.spawn)).collect(), "; ");
         vec![trx!(
             "message.foundry_settlements.raid_state",
             "%s: %s of %s raiders, %s, %s camp fires, %s nights left, started from %s.",
@@ -618,7 +618,7 @@ fn raid_state(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
             phase,
             lit(a.points.iter().map(|p| p.campfires.len()).sum::<usize>().to_string()),
             lit(a.nights_left.to_string()),
-            lit(at)
+            text(&at)
         )]
     })
 }
@@ -674,9 +674,9 @@ fn debug_temp(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandIn
             }
         };
         camp.set_temp_override(who, c, seconds, now);
-        let target = if area { format!("{} {} {}", at[0], at[1], at[2]) } else { name.clone() };
+        let target = if area { text(&crate::core::line::coords(at)) } else { lit(name.clone()) };
         let span = seconds.map_or_else(|| "until cleared".to_owned(), |s| format!("for {s} s"));
-        vec![trx!("message.foundry_settlements.debug_temp_set", "Temperature at %s now reads %s C %s.", lit(target), text(&crate::core::line::signed(&(c as i32).to_string())), lit(span))]
+        vec![trx!("message.foundry_settlements.debug_temp_set", "Temperature at %s now reads %s C %s.", target, text(&crate::core::line::signed(&(c as i32).to_string())), lit(span))]
     })
 }
 
@@ -1517,7 +1517,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let mut lines = Vec::new();
             with_camp(host, source, |_, camp| {
                 for z in &camp.zones {
-                    lines.push(tr!("message.foundry_settlements.zone_row", "#%s %s: %s to %s", z.id, format!("{:?}", z.kind), format!("{:?}", z.min), format!("{:?}", z.max)));
+                    lines.push(trx!("message.foundry_settlements.zone_row", "#%s %s: %s to %s", lit(z.id.to_string()), lit(format!("{:?}", z.kind)), text(&crate::core::line::coords_list(z.min)), text(&crate::core::line::coords_list(z.max))));
                 }
                 if lines.is_empty() {
                     lines.push(tr!("message.foundry_settlements.no_zones", "No zones yet: /foundry zone stockpile|farm|restricted|forest|mine|pasture <from> <to>"));

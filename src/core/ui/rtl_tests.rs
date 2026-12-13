@@ -8,6 +8,7 @@ use crate::core::icebox::{IceBox, IceKind};
 use crate::core::traders::{self, Caravan};
 use crate::core::garments::{Garment, GarmentKind, Material, Quality};
 use crate::core::prison::{Kind, Order, Prisoner};
+use crate::line;
 use unicode_bidi::{Direction, Level, ParagraphBidiInfo, get_base_direction};
 
 /// The engine's `Language.getVisualOrder` for a right-to-left language, without letter shaping.
@@ -198,4 +199,89 @@ fn a_negative_room_beauty_is_said_in_words() {
     let texts = drawn_texts(&super::lane_c_tests::sample_rooms(9, Some(4), false));
     assert!(texts.iter().any(|t| t == "ناقص 4.0"), "{texts:?}");
     assert!(texts.iter().all(|t| !t.starts_with('-')), "{texts:?}");
+}
+
+const AT: [i32; 3] = [-12, 64, -300];
+
+/// The holes of an English template that take a position: the index of the first and how many (3 is x y z, 2 is x z).
+fn position_holes(key: &str, en: &str) -> Option<(usize, usize)> {
+    let parts: Vec<&str> = en.split("%s").collect();
+    let holes = parts.len() - 1;
+    let joins = |i: usize| matches!(parts[i + 1], " " | ", " | " ~ ");
+    let mut i = 0;
+    while i < holes {
+        let mut n = 1;
+        while i + n < holes && joins(i + n - 1) {
+            n += 1;
+        }
+        let lead = parts[i].trim_end_matches(['(', '[']);
+        let named = matches!(key, "ui.foundry_settlements.social_quest_at" | "message.foundry_settlements.captive_marker_at");
+        if n >= 3 && !parts[i + n].starts_with('/') {
+            return Some((i, 3));
+        }
+        if n == 2 && parts[i + 1] != ", " && (named || lead.ends_with("at ") || lead.ends_with("Location: ")) {
+            return Some((i, 2));
+        }
+        i += n;
+    }
+    None
+}
+
+/// A position template draws "X x Y y Z z" (or "X x Z z") left to right inside the Arabic line, ready for /tp.
+#[test]
+fn every_arabic_position_template_keeps_its_axes_in_order() {
+    let english: serde_json::Map<String, serde_json::Value> = serde_json::from_str(EN).unwrap();
+    let tr = lang(AR);
+    let (mut seen, mut broken) = (0, Vec::new());
+    for (key, en) in &english {
+        let Some((first, n)) = position_holes(key, en.as_str().unwrap()) else { continue };
+        seen += 1;
+        for at in [AT, [5, -59, 300]] {
+            let values = if n == 3 { at.to_vec() } else { vec![at[0], at[2]] };
+            let mut args: Vec<Txt> = (0..en.as_str().unwrap().matches("%s").count()).map(|i| Txt::lit(format!("w{i}"))).collect();
+            for (i, v) in values.iter().enumerate() {
+                args[first + i] = Txt::lit(v.to_string());
+            }
+            let line = Txt::Key { key: key.clone(), args }.render(&tr);
+            let drawn = visual(&line);
+            let gap = if drawn.contains(" ~ ") { " ~ " } else { " " };
+            let want = if n == 3 { format!("X {} Y {} Z {}", at[0], at[1], at[2]) } else { format!("X {}{gap}Z {}", at[0], at[2]) };
+            if !drawn.contains(&want) {
+                broken.push(format!("{key}: {line} => {drawn}"));
+            }
+        }
+    }
+    assert!(seen >= 35, "{seen} position templates");
+    assert!(broken.is_empty(), "{} of {seen}:\n{}", broken.len(), broken.join("\n"));
+}
+
+/// Positions the code puts into a line as one argument, through the functions that do it.
+#[test]
+fn arabic_positions_built_in_code_keep_their_axes_in_order() {
+    use crate::core::camp::{Zone, ZoneKind};
+    use crate::core::claims::{Claim, founding};
+    use crate::core::jobs::{Detail, Job, JobKey};
+    let mut camp = Camp::new(1, "Test", AT);
+    let mut lines: Vec<(&str, String)> = Vec::new();
+
+    let job = Job { key: JobKey::Extinguish { pos: AT, hand: 0 }, at: AT, urgent: false, detail: Detail::Till };
+    lines.push(("job", arabic(&crate::core::camp::describe(&job))));
+    lines.push(("hive site", arabic(&crate::core::infest::clear::describe(&job))));
+    let zone = crate::core::placement::PlacementError::RestrictedZone(AT).line();
+    lines.push(("restricted zone", arabic(&zone)));
+    let mut claim = Claim::of(&camp);
+    claim.hall = Some(AT);
+    lines.push(("second hall", arabic(&founding(&[claim], camp.owner, AT, &Default::default()).unwrap_err())));
+
+    let (view, _) = super::build::reactivate_view(AT, "Clearwater", "story.foundry_settlements.abandoned_1", false, 0);
+    lines.extend(drawn_texts(&view).into_iter().filter(|t| t.contains("300")).map(|t| ("abandoned town hall", t)));
+    camp.zones.push(Zone::new(1, ZoneKind::Stockpile, AT, [5, 64, 300]));
+    let live = crate::core::screens::Live { storage_access: vec![(AT, false)], ..Default::default() };
+    for (name, screen) in [("zones window", crate::core::screens::Screen::Orders), ("storage access", crate::core::screens::Screen::StockStorage(0))] {
+        let (view, _) = super::build::view(&camp, screen, camp.owner, &live, 0).unwrap();
+        lines.extend(drawn_texts(&view).into_iter().filter(|t| t.contains("300")).map(|t| (name, t)));
+    }
+
+    let broken: Vec<String> = lines.iter().filter(|(_, l)| !visual(l).contains("X -12 Y 64 Z -300")).map(|(n, l)| format!("{n}: {l} => {}", visual(l))).collect();
+    assert!(broken.is_empty(), "{} of {}:\n{}", broken.len(), lines.len(), broken.join("\n"));
 }

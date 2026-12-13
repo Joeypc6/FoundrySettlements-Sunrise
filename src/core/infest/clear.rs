@@ -44,6 +44,5 @@ pub(crate) fn civilian_keep_out(_camp: &Camp, _c: &Colonist, _job: &Job) -> bool
 }
 
 pub(crate) fn describe(job: &Job) -> Line {
-    let at = format!("{} {} {}", job.at[0], job.at[1], job.at[2]);
-    line!("job.foundry_settlements.clear_site", "Clear hive site at %s", at)
+    line!("job.foundry_settlements.clear_site", "Clear hive site at %s", crate::core::line::coords(job.at))
 }
