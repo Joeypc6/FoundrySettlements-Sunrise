@@ -120,7 +120,11 @@ impl TagSnapshot {
         item_tags: HashMap<String, TagMembership>,
         fluid_tags: HashMap<String, TagMembership>,
     ) -> Self {
-        Self { generation, item_tags, fluid_tags }
+        Self {
+            generation,
+            item_tags,
+            fluid_tags,
+        }
     }
 }
 
@@ -144,7 +148,11 @@ impl RecipeRegistry {
         Ok(Self { graph, tags })
     }
 
-    pub fn publish(&mut self, graph: RecipeGraph, tags: TagSnapshot) -> Result<(), GenerationError> {
+    pub fn publish(
+        &mut self,
+        graph: RecipeGraph,
+        tags: TagSnapshot,
+    ) -> Result<(), GenerationError> {
         if graph.generation != tags.generation {
             return Err(GenerationError::Mismatch);
         }
@@ -161,26 +169,57 @@ impl RecipeRegistry {
     }
 
     fn check_generation(&self, generation: u64) -> Result<(), GenerationError> {
-        if generation == self.graph.generation { Ok(()) } else { Err(GenerationError::Mismatch) }
+        if generation == self.graph.generation {
+            Ok(())
+        } else {
+            Err(GenerationError::Mismatch)
+        }
     }
 
-    pub fn resolve_item_tag(&self, generation: u64, id: &str) -> Result<&TagMembership, GenerationError> {
+    pub fn resolve_item_tag(
+        &self,
+        generation: u64,
+        id: &str,
+    ) -> Result<&TagMembership, GenerationError> {
         self.check_generation(generation)?;
-        Ok(self.tags.item_tags.get(id).unwrap_or(&TagMembership::Unavailable))
+        Ok(self
+            .tags
+            .item_tags
+            .get(id)
+            .unwrap_or(&TagMembership::Unavailable))
     }
 
-    pub fn resolve_fluid_tag(&self, generation: u64, id: &str) -> Result<&TagMembership, GenerationError> {
+    pub fn resolve_fluid_tag(
+        &self,
+        generation: u64,
+        id: &str,
+    ) -> Result<&TagMembership, GenerationError> {
         self.check_generation(generation)?;
-        Ok(self.tags.fluid_tags.get(id).unwrap_or(&TagMembership::Unavailable))
+        Ok(self
+            .tags
+            .fluid_tags
+            .get(id)
+            .unwrap_or(&TagMembership::Unavailable))
     }
 
     fn ingredient_known(&self, ingredient: &Ingredient) -> bool {
         match ingredient {
-            Ingredient::Item { metadata, .. } | Ingredient::Fluid { metadata, .. } => *metadata != Metadata::Unknown,
-            Ingredient::ItemTag(id) => matches!(self.tags.item_tags.get(id), Some(TagMembership::Members(_))),
-            Ingredient::FluidTag(id) => matches!(self.tags.fluid_tags.get(id), Some(TagMembership::Members(_))),
-            Ingredient::AnyOf(parts) | Ingredient::AllOf(parts) => parts.iter().all(|part| self.ingredient_known(part)),
-            Ingredient::Difference { base, excluded } => self.ingredient_known(base) && self.ingredient_known(excluded),
+            Ingredient::Item { metadata, .. } | Ingredient::Fluid { metadata, .. } => {
+                *metadata != Metadata::Unknown
+            }
+            Ingredient::ItemTag(id) => {
+                matches!(self.tags.item_tags.get(id), Some(TagMembership::Members(_)))
+            }
+            Ingredient::FluidTag(id) => matches!(
+                self.tags.fluid_tags.get(id),
+                Some(TagMembership::Members(_))
+            ),
+            Ingredient::AnyOf(parts) | Ingredient::AllOf(parts) => {
+                parts.iter().all(|part| self.ingredient_known(part))
+            }
+            Ingredient::Difference { base, excluded } => {
+                self.ingredient_known(base) && self.ingredient_known(excluded)
+            }
             Ingredient::Unknown => false,
         }
     }

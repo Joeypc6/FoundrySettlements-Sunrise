@@ -4153,5 +4153,10 @@
   "message.foundry_settlements.order_overworld": "Blok emirleri yalnızca Üst Dünya'da çalışır.",
   "message.foundry_settlements.order_look": "Erişebileceğin bir bloğa bak ya da bir konum ver.",
   "message.foundry_settlements.order_area_done": "Blok emirleri: %s eklendi, %s atlandı.",
-  "message.foundry_settlements.order_not_block": "%s bir blok değil, yerleştirilemez."
+  "message.foundry_settlements.order_not_block": "%s bir blok değil, yerleştirilemez.",
+  "message.foundry_settlements.recipes_stats_unavailable": "Tarif anlık görüntüsü kullanılamıyor; sunucunun tarifleri toplamayı bitirmesini bekle.",
+  "message.foundry_settlements.recipes_stats_total": "Tarif anlık görüntüsü, nesil %s: %s tarif.",
+  "message.foundry_settlements.recipes_stats_type": "Tür %s: %s",
+  "message.foundry_settlements.recipes_stats_station": "İstasyon %s: %s",
+  "message.foundry_settlements.recipes_stats_incomplete": "Eksik: %s tarif tanısı ve %s anlık görüntü sınırlaması; %s tarif için istasyon belirtilmemiş."
 }

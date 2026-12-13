@@ -1052,75 +1052,26 @@ fn debug_sites(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
 
 fn recipes_stats(host: &mut dyn ServerHost, _source: &CommandSource) -> Answer {
     let Some(graph) = super::recipes::snapshot() else {
-        say(
-            host,
-            tr!(
-                "message.foundry_settlements.recipes_stats_unavailable",
-                "Recipe snapshot unavailable; wait for the server recipe capture to finish."
-            ),
-        );
+        say(host, tr!("message.foundry_settlements.recipes_stats_unavailable", "Recipe snapshot unavailable; wait for the server recipe capture to finish."));
         return Ok(1);
     };
     let mut by_type = std::collections::BTreeMap::<String, usize>::new();
     let mut by_station = std::collections::BTreeMap::<String, usize>::new();
     for recipe in &graph.recipes {
         *by_type.entry(recipe.kind.clone()).or_default() += 1;
-        *by_station
-            .entry(
-                recipe
-                    .station
-                    .as_ref()
-                    .map_or_else(|| "unspecified".to_owned(), |s| s.0.clone()),
-            )
-            .or_default() += 1;
+        *by_station.entry(recipe.station.as_ref().map_or_else(|| "unspecified".to_owned(), |s| s.0.clone())).or_default() += 1;
     }
-    say(
-        host,
-        tr!(
-            "message.foundry_settlements.recipes_stats_total",
-            "Recipe snapshot generation %s: %s recipes.",
-            graph.generation,
-            graph.recipes.len()
-        ),
-    );
+    say(host, tr!("message.foundry_settlements.recipes_stats_total", "Recipe snapshot generation %s: %s recipes.", graph.generation, graph.recipes.len()));
     for (kind, count) in by_type {
-        say(
-            host,
-            tr!(
-                "message.foundry_settlements.recipes_stats_type",
-                "Type %s: %s",
-                kind,
-                count
-            ),
-        );
+        say(host, tr!("message.foundry_settlements.recipes_stats_type", "Type %s: %s", kind, count));
     }
     for (station, count) in by_station {
-        say(
-            host,
-            tr!(
-                "message.foundry_settlements.recipes_stats_station",
-                "Station %s: %s",
-                station,
-                count
-            ),
-        );
+        say(host, tr!("message.foundry_settlements.recipes_stats_station", "Station %s: %s", station, count));
     }
-    let affected = graph
-        .diagnostics
-        .iter()
-        .filter(|d| d.recipe_id.is_some())
-        .count();
+    let affected = graph.diagnostics.iter().filter(|d| d.recipe_id.is_some()).count();
     let global = graph.diagnostics.len() - affected;
-    say(
-        host,
-        tr!(
-            "message.foundry_settlements.recipes_stats_incomplete",
-            "Incomplete: %s recipe diagnostics and %s snapshot limitations; station is unspecified for %s recipes.",
-            affected,
-            global,
-            graph.recipes.iter().filter(|r| r.station.is_none()).count()
-        ),
-    );
+    let unspecified = graph.recipes.iter().filter(|r| r.station.is_none()).count();
+    say(host, tr!("message.foundry_settlements.recipes_stats_incomplete", "Incomplete: %s recipe diagnostics and %s snapshot limitations; station is unspecified for %s recipes.", affected, global, unspecified));
     Ok(1)
 }
 
