@@ -71,6 +71,7 @@ pub trait Till {
     fn write(&self, host: &mut dyn ServerHost, tx: &TransactionContext, mob: EntityRef, data: &SellerData) -> Result<(), ()>;
     fn slots(&self, host: &mut dyn ServerHost, player: u128) -> Option<Vec<Option<Held>>>;
     fn set_slot(&self, host: &mut dyn ServerHost, tx: &TransactionContext, player: u128, slot: u32, stack: Option<(&str, u32)>) -> Result<(), ()>;
+    fn tell(&self, host: &mut dyn ServerHost, player: u128, line: &Line);
 }
 
 fn gone() -> Line {
@@ -152,12 +153,16 @@ impl Till for Game {
         };
         player.set_inventory_slot(host, slot, stack).map_err(|_| ())
     }
+
+    fn tell(&self, host: &mut dyn ServerHost, player: u128, line: &Line) {
+        if let Some(player) = host.player(player) {
+            let _ = player.tell(host, crate::engine::lang::text(line));
+        }
+    }
 }
 
-fn tell(host: &mut dyn ServerHost, player: u128, line: Line) -> Option<Line> {
-    if let Some(player) = host.player(player) {
-        let _ = player.tell(host, crate::engine::lang::text(&line));
-    }
+fn tell(till: &dyn Till, host: &mut dyn ServerHost, player: u128, line: Line) -> Option<Line> {
+    till.tell(till, host, player, &line);
     Some(line)
 }
 
@@ -206,7 +211,7 @@ pub fn open(host: &mut dyn ServerHost, player: PlayerRef, mob: EntityRef) -> boo
         return false;
     }
     if let Err(why) = revalidate(&Game, host, player.uuid(), uuid) {
-        tell(host, player.uuid(), why);
+        tell(&Game, host, player.uuid(), why);
         return false;
     }
     crate::engine::screens::open_seller(host, player, uuid).is_ok()
@@ -253,7 +258,7 @@ pub(crate) fn press(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mo
         Err(why) => {
             with_state(|s| s.screens.remove(&player));
             close_menu(host, player);
-            return tell(host, player, why);
+            return tell(till, host, player, why);
         }
     };
     let session = with_state(|s| session_of(s, player, mob))?;
@@ -261,7 +266,7 @@ pub(crate) fn press(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mo
     if empty || data.rev != session.rev {
         let why = if empty { Refusal::Empty.line() } else { line!("message.foundry_settlements.seller_changed", "The offer changed.") };
         with_state(|s| redraw(s, player, mob, scroll));
-        return tell(host, player, why);
+        return tell(till, host, player, why);
     }
     match act {
         Deal::AdjustItem { item, delta } => {
@@ -305,7 +310,7 @@ fn accept(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mob: u128, e
         Ok(deal) => deal,
         Err(why) => {
             with_state(|s| redraw(s, player, mob, scroll));
-            return tell(host, player, why.line());
+            return tell(till, host, player, why.line());
         }
     };
     let result = host.transaction(|h, tx| {
@@ -314,11 +319,11 @@ fn accept(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mob: u128, e
         }
         till.write(h, tx, entity, &deal.data)
     });
-    finish(host, player, mob, scroll, result)
+    finish(till, host, player, mob, scroll, result)
 }
 
 /// Any transaction error means nothing happened: the cart and `rev` stay.
-pub(crate) fn finish(host: &mut dyn ServerHost, player: u128, mob: u128, scroll: u16, result: Result<(), TransactionError<()>>) -> Option<Line> {
+pub(crate) fn finish(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mob: u128, scroll: u16, result: Result<(), TransactionError<()>>) -> Option<Line> {
     match result {
         Ok(()) => with_state(|s| {
             set_cart(s, player, BTreeMap::new());
@@ -330,7 +335,7 @@ pub(crate) fn finish(host: &mut dyn ServerHost, player: u128, mob: u128, scroll:
         Err(e) => {
             log::warn!("a mob trade was not committed: {e:?}");
             with_state(|s| redraw(s, player, mob, scroll));
-            tell(host, player, line!("message.foundry_settlements.seller_failed", "The trade failed; nothing was changed."))
+            tell(till, host, player, line!("message.foundry_settlements.seller_failed", "The trade failed; nothing was changed."))
         }
     }
 }
@@ -351,7 +356,7 @@ pub(crate) fn recheck(till: &dyn Till, host: &mut dyn ServerHost, state: &mut St
             Err(why) => {
                 state.screens.remove(&player);
                 close_menu(host, player);
-                tell(host, player, why);
+                tell(till, host, player, why);
             }
             Ok((_, data)) if data.rev != rev => redraw(state, player, mob, 0),
             Ok(_) => {}

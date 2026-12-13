@@ -50,6 +50,7 @@ struct TestTill {
     fail_data_write: Cell<bool>,
     slot_writes: Cell<usize>,
     data_writes: Cell<usize>,
+    told: Mutex<Vec<(u128, Line)>>,
 }
 
 impl TestTill {
@@ -119,6 +120,10 @@ impl Till for TestTill {
         self.store.lock().unwrap().slots.get_mut(&player).ok_or(())?[slot as usize] = held;
         Ok(())
     }
+
+    fn tell(&self, _host: &mut dyn ServerHost, player: u128, line: &Line) {
+        self.told.lock().unwrap().push((player, line.clone()));
+    }
 }
 
 /// Players `base` and `base + 1`, mobs `base + 100` and `base + 101`, each mob with 8 iron for sale.
@@ -144,6 +149,7 @@ fn rig(base: u128) -> Rig {
         fail_data_write: Cell::new(false),
         slot_writes: Cell::new(0),
         data_writes: Cell::new(0),
+        told: Mutex::new(Vec::new()),
     };
     for who in [player, player + 1, mob, mob + 1] {
         host.join(who, who as u32);
@@ -293,7 +299,7 @@ fn unavailable_and_commit_refused_keep_the_cart_and_rev() {
     r.buy(p, m, 2);
     for e in [TransactionError::Unavailable, TransactionError::CommitRefused] {
         let before = r.redraws(p);
-        assert!(finish(&mut r.host, p, m, 0, Err(e)).is_some());
+        assert!(finish(&r.till, &mut r.host, p, m, 0, Err(e)).is_some());
         assert_eq!(r.cart(p), Some(BTreeMap::from([(IRON.to_owned(), 2)])));
         assert_eq!((r.till.data(m).rev, r.redraws(p)), (0, before + 1));
     }
@@ -320,6 +326,7 @@ fn a_gone_mob_closes_the_window_and_charges_nothing() {
     r.buy(p, m, 2);
     r.till.gone.lock().unwrap().insert(m);
     assert_eq!(r.press(p, m, Deal::Accept), Some(gone()));
+    assert_eq!(r.till.told.lock().unwrap().as_slice(), [(p, gone())]);
     assert_eq!(r.cart(p), None);
     assert!(view(&r.till, &mut r.host, p, m, false, 0).is_none());
     assert_eq!(r.till.count(p, EMERALD), 30);
