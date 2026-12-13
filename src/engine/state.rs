@@ -243,7 +243,7 @@ pub struct State {
     pub lights: crate::core::lights::LightStore,
     /// MOBS G6: every elder guardian that has fallen.
     pub elder_deaths: Vec<crate::core::mobs::dangers::ElderDeath>,
-    /// The saved camps can't be decoded: the attachment is never written while this is set.
+    /// The saved camps can't be decoded: `loaded` stays false, so the mod is paused for this world.
     pub camps_unreadable: bool,
     /// Saved sections that can't be decoded, written back unchanged.
     pub preserved: Compound,
@@ -533,6 +533,9 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
 }
 
 fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) {
+    if state.camps_unreadable {
+        return;
+    }
     let data = match save.get_existing(host, Holder::Level, |v| v.cloned()) {
         Ok(Some(data)) => data,
         Ok(None) => {
@@ -546,7 +549,6 @@ fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &
             return;
         }
     };
-    state.loaded = true;
     if let Some(tag) = data.get(&key("json")) {
         match decode_bytes(tag, decode_camps) {
             Ok(camps) => {
@@ -556,10 +558,12 @@ fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &
             }
             Err(e) => {
                 state.camps_unreadable = true;
-                log::error!("Foundry Settlements: the saved camps can't be read ({e}); saving is paused to protect the data, so nothing done with colonies now will be kept");
+                log::error!("Foundry Settlements: the saved camps can't be read ({e}); the colony mod is paused for this world and nothing is saved, to protect the data");
+                return;
             }
         }
     }
+    state.loaded = true;
     // TS4: the placed-part ledger (older saves have none)
     if let Some(text) = section(&data, "parts", state, |t| ::serde_json::from_str::<crate::core::part_spoil::PartBook>(t).map(|_| t.to_owned()).map_err(|e| e.to_string())) {
         super::part_block::decode(&text);
@@ -662,11 +666,6 @@ pub fn save(host: &mut dyn ServerHost, state: &mut State) {
 fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) {
     // Not loaded yet: what the world saved is unknown, so it must not be replaced.
     if !state.loaded {
-        return;
-    }
-    if state.camps_unreadable {
-        super::regions::save(&*host, state);
-        state.dirty = false;
         return;
     }
     let json = camp::encode_all(&state.camps);

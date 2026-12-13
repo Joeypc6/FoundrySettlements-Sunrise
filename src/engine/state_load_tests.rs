@@ -66,16 +66,15 @@ fn assert_protected(json: Tag) {
     let mut world = World::new(Some(original.clone()));
     let mut state = State::default();
     world.load(&mut state);
-    assert!(state.loaded && state.camps_unreadable && state.camps.is_empty());
+    assert!(!state.loaded && state.camps_unreadable && state.camps.is_empty());
     // A camp founded this session must not replace the unreadable save.
     state.camps.push(Camp::new(9, "new", [100, 64, 0]));
     for _ in 0..3 {
         world.save(&mut state);
-        assert!(!state.dirty);
     }
     assert_eq!(world.saved(), Some(original.clone()));
     world.load(&mut state);
-    assert!(state.camps_unreadable);
+    assert!(!state.loaded && state.camps_unreadable);
     world.save(&mut state);
     assert_eq!(world.saved(), Some(original));
 }
@@ -103,6 +102,44 @@ fn an_unknown_faction_is_never_overwritten() {
 #[test]
 fn camps_of_the_wrong_tag_type_are_never_overwritten() {
     assert_protected(Tag::Int(1));
+}
+
+#[test]
+fn unreadable_camps_pause_the_mod_before_anything_else_is_loaded() {
+    let uuid = key(&format!("{:032x}", 5u128));
+    let entry = |tag: Tag| {
+        let mut data = Compound::new();
+        data.insert(uuid.clone(), tag);
+        Tag::Compound(data)
+    };
+    let stray = crate::core::strays::Stray {
+        uuid: 6,
+        name: "Synthetic".into(),
+        what: crate::core::strays::StrayKind::Trader,
+        dimension: "minecraft:overworld".into(),
+    };
+    let original = compound(&[
+        ("json", bytes(b"{")),
+        ("contribution_refunds", entry(Tag::Compound(compound(&[("count", Tag::Int(1))])))),
+        ("cargo", entry(Tag::List(Vec::new()))),
+        ("strays", bytes(crate::core::strays::encode(&[stray]).as_bytes())),
+        ("next_colony", Tag::Int(4)),
+        ("visited", bytes(&[0xff])),
+    ]);
+    let mut world = World::new(Some(original.clone()));
+    let mut state = State::default();
+    world.load(&mut state);
+    assert!(!state.loaded && state.camps_unreadable);
+    assert!(state.contribution_refunds.is_empty() && state.cargo.is_empty() && state.strays.is_empty());
+    assert!(state.preserved.is_empty() && state.next_colony == 0);
+    world.save(&mut state);
+    assert_eq!(world.saved(), Some(original));
+
+    // A later call does no work, even if the attachment would now decode.
+    let readable = compound(&[("json", bytes(camp::encode_all(&camps()).as_bytes()))]);
+    world.save.set(&mut world.host, Holder::Level, readable).expect("replace the save");
+    world.load(&mut state);
+    assert!(!state.loaded && state.camps.is_empty());
 }
 
 #[test]

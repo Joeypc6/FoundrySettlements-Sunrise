@@ -352,11 +352,13 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     with_state(|state| {
         if !state.loaded {
             state::load(host, state);
-            townhall::refresh(&state.camps);
-            // Jade's colonist lines, when Jade is installed.
-            mod_api::if_installed!(host, jade, {
-                jade::register();
-            });
+            if state.loaded {
+                townhall::refresh(&state.camps);
+                // Jade's colonist lines, when Jade is installed.
+                mod_api::if_installed!(host, jade, {
+                    jade::register();
+                });
+            }
         }
         // VILLAGES-V1: before the no-camp return
         village_writes = villages::sync(&*host, state);
