@@ -1663,3 +1663,11 @@ pub fn make_captives(camp: &Camp, r: u64) -> Vec<Captive> {
         })
         .collect()
 }
+
+impl Caravan {
+    /// The `/foundry guests` row for this caravan and the faction that sent it.
+    pub fn list_line(&self, sender: Option<&super::factions::Faction>) -> Line {
+        let goodwill = super::line::signed(&format!("{:.0}", sender.map_or(0.0, |f| f.goodwill)));
+        line!("message.foundry_settlements.guests_caravan", "Caravan: %s (%s), purse %s, from %s, goodwill %s", &self.name, self.kind.key(), self.purse, sender.map(|f| f.name.clone()).unwrap_or_default(), goodwill)
+    }
+}

@@ -676,7 +676,7 @@ fn debug_temp(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandIn
         camp.set_temp_override(who, c, seconds, now);
         let target = if area { format!("{} {} {}", at[0], at[1], at[2]) } else { name.clone() };
         let span = seconds.map_or_else(|| "until cleared".to_owned(), |s| format!("for {s} s"));
-        vec![tr!("message.foundry_settlements.debug_temp_set", "Temperature at %s now reads %s C %s.", target, c as i32, span)]
+        vec![trx!("message.foundry_settlements.debug_temp_set", "Temperature at %s now reads %s C %s.", lit(target), text(&crate::core::line::signed(&(c as i32).to_string())), lit(span))]
     })
 }
 
@@ -708,17 +708,8 @@ fn sheet(camp: &Camp, w: &world::SunriseWorld<'_, '_>, id: ColonistId) -> Vec<Te
     use crate::core::World;
     let Some(i) = camp.index(id) else { return vec![] };
     let c = &camp.colonists[i];
-    let job = c.hired.map_or_else(|| tr!("message.foundry_settlements.colonist_word", "colonist"), |w| text(&w.title_line()));
-    let mut lines = vec![trx!(
-        "message.foundry_settlements.sheet_head",
-        "%s - level %s %s - %s (%s) - traits: %s",
-        lit(c.name.clone()),
-        lit(c.level().to_string()),
-        job,
-        text(&people::mood_line(c.mood)),
-        lit(c.mood.to_string()),
-        text(&Line::joined(c.traits.iter().map(|t| t.name_line()).collect(), ", "))
-    )];
+    let job = c.hired.map_or_else(|| line!("message.foundry_settlements.colonist_word", "colonist"), |w| w.title_line());
+    let mut lines = vec![text(&people::sheet_head(c, job))];
     // What it is doing now (a break reads "Mental break: sad wander", a doctor "Treat a patient").
     lines.push(text(&crate::core::screens::doing(c)));
     let skills: Vec<Line> = Work::ALL
@@ -1399,7 +1390,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry factions list").executes(|host, source, _| {
             with_camp(host, source, |host, camp| {
                 for f in &camp.factions.list {
-                    say(host, trx!("message.foundry_settlements.faction_row", "%s (%s): goodwill %s, %s", lit(f.name.clone()), text(&f.kind.title()), lit(format!("{:.0}", f.goodwill)), text(&f.status.title())));
+                    say(host, text(&f.list_line()));
                 }
                 Ok(camp.factions.list.len() as i32)
             })
@@ -1433,16 +1424,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 say(host, tr!("message.foundry_settlements.prisoners_head", "%s prisoners, %s free cells.", n, camp.jail_cells().len().saturating_sub(n as usize)));
                 for c in camp.colonists.iter().filter(|c| c.prisoner.is_some()) {
                     let Some(p) = c.prisoner.as_ref() else { continue };
-                    say(host, trx!(
-                        "message.foundry_settlements.prisoner_row",
-                        "%s (%s): resistance %s, mood %s, fed %s, order: %s",
-                        lit(c.name.clone()),
-                        lit(format!("{:?}", p.kind)),
-                        lit(format!("{:.1}", p.resistance)),
-                        lit(c.mood.to_string()),
-                        lit(format!("{:.0}%", p.food * 100.0)),
-                        lit(p.order.name())
-                    ));
+                    say(host, text(&crate::core::jail::prisoner_line(&c.name, c.mood, p)));
                 }
                 Ok(n)
             })
@@ -3014,7 +2996,7 @@ pub fn all() -> Vec<CommandRegistration> {
             with_camp(host, source, |host, camp| {
                 if let Some(c) = camp.trade.caravan.as_ref() {
                     let sender = camp.factions.get(c.faction);
-                    say(host, trx!("message.foundry_settlements.guests_caravan", "Caravan: %s (%s), purse %s, from %s, goodwill %s", lit(c.name.clone()), lit(c.kind.key()), lit(c.purse.to_string()), lit(sender.map(|f| f.name.clone()).unwrap_or_default()), lit(format!("{:.0}", sender.map_or(0.0, |f| f.goodwill)))));
+                    say(host, text(&c.list_line(sender)));
                 }
                 for g in &camp.trade.guests {
                     say(host, trx!("message.foundry_settlements.guests_row", "%s: %s", lit(g.name.clone()), lit(format!("{:?}", g.role))));
@@ -3067,7 +3049,7 @@ pub fn all() -> Vec<CommandRegistration> {
                         lit(p.pos[1].to_string()),
                         lit(p.pos[2].to_string()),
                         text(&p.description()),
-                        lit(p.beauty.to_string())
+                        text(&crate::core::line::signed(&p.beauty.to_string()))
                     ));
                 }
                 say(host, tr!("message.foundry_settlements.sculpture_head", "%s sculptures stand, %s waiting.", camp.studio.placed.len(), camp.studio.orders.len()));

@@ -1366,3 +1366,9 @@ impl Camp {
         }
     }
 }
+
+/// The `/foundry prisoners` row.
+pub fn prisoner_line(name: &str, mood: i32, p: &super::prison::Prisoner) -> Line {
+    let mood = super::line::signed(&mood.to_string());
+    line!("message.foundry_settlements.prisoner_row", "%s (%s): resistance %s, mood %s, fed %s, order: %s", name, format!("{:?}", p.kind), format!("{:.1}", p.resistance), mood, format!("{:.0}%", p.food * 100.0), p.order.name())
+}

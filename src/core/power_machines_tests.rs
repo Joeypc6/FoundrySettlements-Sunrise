@@ -218,6 +218,7 @@ fn electric_freezer_replaces_ice_upkeep_when_powered() {
     assert!(camp.freezer.boxes.is_empty(), "electric freezer needs no ice box entry or ice upkeep");
     let jade = super::icebox::jade_lines(&camp, pos);
     assert!(jade[0].to_english().contains("-10 C"));
+    assert!(crate::core::ui::rtl_tests::arabic(&jade[0]).contains("ناقص 10 °م"), "{}", crate::core::ui::rtl_tests::arabic(&jade[0]));
 
     // Power off -> no longer a freezer.
     grid.step_consumers(&rules);
