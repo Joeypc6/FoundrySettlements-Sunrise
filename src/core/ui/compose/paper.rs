@@ -1005,7 +1005,9 @@ mod capital_tests {
             back: false,
         };
         let view = View { title: Txt::lit("t"), scroll: 0, manage: false, edit_perms: false, hidden_tabs: 0, body: crate::core::ui::view::Body::Hut(p.clone()) };
-        for (code, word, shown) in [("tur_TR", "iş", "İş"), ("aze_AZ", "iş", "İş"), ("eng_US", "iron", "Iron"), ("deu_DE", "iron", "Iron")] {
+        // Real `language.code` values from the pinned 26.3 vanilla assets (assets/minecraft/lang/<file>.json):
+        // tr_tr = tur_TR, az_az = aze_AZ, en_us = en_us, de_de = deu_DE, ar_sa = ara_SA.
+        for (code, word, shown) in [("tur_TR", "iş", "İş"), ("aze_AZ", "iş", "İş"), ("en_us", "iron", "Iron"), ("deu_DE", "iron", "Iron"), ("ara_SA", "iron", "Iron")] {
             let tr = |key: &str| match key {
                 "language.code" => Some(code.to_owned()),
                 "row" => Some(word.to_owned()),
