@@ -10,7 +10,8 @@ struct World {
 
 impl World {
     fn new(saved: Option<Compound>) -> World {
-        reset();
+        // Only this thread's pause flag: the global `reset()` would race other tests' shared state.
+        set_paused_for_test(false);
         let save = install_attachment_fixture(
             "foundry_settlements",
             AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC),
@@ -283,8 +284,9 @@ fn a_paused_world_refuses_founding_hut_orders_and_colonist_damage() {
 }
 
 #[test]
-fn closing_the_world_or_loading_a_valid_save_opens_the_gates() {
+fn a_new_world_with_a_valid_save_has_open_gates() {
     pause_world();
+    // A new world starts unpaused (server stop clears the flag); a valid load must not pause it.
     let mut valid = World::new(Some(compound(&[("json", bytes(b"[]"))])));
     let mut state = State::default();
     valid.load(&mut state);
