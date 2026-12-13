@@ -88,8 +88,16 @@ pub fn drain(host: &mut dyn ServerHost) {
 
 pub fn forget(player: u128) { inbox().forget(player); }
 
-fn packet(target: GhostTarget) -> ::serde_json::Result<String> {
-    ::serde_json::to_string(&(NEXT_ID.fetch_add(1, Ordering::Relaxed), ContributionRequest::from(target)))
+fn packet(target: GhostTarget, ask_only: bool) -> ::serde_json::Result<String> {
+    let ask = ContributionRequest { ask_only, ..target.into() };
+    ::serde_json::to_string(&(NEXT_ID.fetch_add(1, Ordering::Relaxed), ask))
+}
+
+fn send(host: &mut dyn ClientHost, target: GhostTarget, ask_only: bool) -> bool {
+    match (TO_SERVER.get(), packet(target, ask_only)) {
+        (Some(token), Ok(json)) => token.send(host, &json).is_ok(),
+        _ => false,
+    }
 }
 
 fn enabled() -> bool {
@@ -319,18 +327,12 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
         UseAction::Pass => return Flow::Continue,
         UseAction::Ask(target) => {
             // Empty hands give nothing, so the server only answers "Needs ..."; vanilla keeps the click.
-            if let (Some(token), Ok(json)) = (TO_SERVER.get(), packet(target)) {
-                let _ = token.send(host, &json);
-            }
+            send(host, target, true);
             return Flow::Continue;
         }
         UseAction::Swallow => {}
         UseAction::Contribute(target) => {
-            let sent = match (TO_SERVER.get(), packet(target)) {
-                (Some(token), Ok(json)) => token.send(host, &json).is_ok(),
-                _ => false,
-            };
-            if !sent {
+            if !send(host, target, false) {
                 hold().release();
                 return Flow::Continue;
             }
@@ -385,6 +387,8 @@ pub(crate) struct ContributionRequest {
     pub order: u32,
     pub origin: Pos,
     pub repair: bool,
+    /// Only say what the ghost needs; never reserve, debit or place.
+    pub ask_only: bool,
 }
 
 impl From<GhostTarget> for ContributionRequest {
@@ -394,6 +398,7 @@ impl From<GhostTarget> for ContributionRequest {
             order: target.order,
             origin: target.origin,
             repair: target.repair,
+            ask_only: false,
         }
     }
 }
@@ -476,7 +481,7 @@ fn decide(
     if target.repair != ask.repair || (!ask.repair && target.order != Some(ask.order)) {
         return Validation::Refused;
     }
-    if held != Some(target.item.as_str()) {
+    if ask.ask_only || held != Some(target.item.as_str()) {
         return Validation::Needed(target.item);
     }
     Validation::Ready {
@@ -835,6 +840,7 @@ mod tests {
                 order,
                 origin: pos,
                 repair: false,
+                ask_only: false,
             },
         )
     }
@@ -897,6 +903,14 @@ mod tests {
             decide(&camp, 1, ask, &CellState::Air, None),
             Validation::Refused
         ));
+    }
+
+    #[test]
+    fn an_ask_only_request_with_the_needed_item_in_hand_only_answers_needs() {
+        let (camp, ask) = setup();
+        let ask = ContributionRequest { ask_only: true, ..ask };
+        // `contribute_inner` returns on anything but Ready, before it reserves, takes or places.
+        assert!(matches!(decide(&camp, 1, ask, &CellState::Air, Some("minecraft:stone")), Validation::Needed(item) if item == "minecraft:stone"));
     }
 
     #[test]
@@ -995,7 +1009,7 @@ mod tests {
     }
 
     fn ask_at(x: i32) -> ContributionRequest {
-        ContributionRequest { pos: [x, 64, 0], order: 1, origin: [x, 64, 0], repair: false }
+        ContributionRequest { pos: [x, 64, 0], order: 1, origin: [x, 64, 0], repair: false, ask_only: false }
     }
 
     #[test]
@@ -1038,13 +1052,13 @@ mod tests {
         let uuid = 0x294301;
         host.join(uuid, 301);
         let player = host.player(uuid).unwrap();
-        let json = packet(GHOST).unwrap();
+        let json = packet(GHOST, false).unwrap();
         // `receive` takes the host shared, so it can't write the world or an inventory.
         receive(&host, player, &json).unwrap();
         receive(&host, player, &json).unwrap();
         let queued: Vec<_> = inbox().waiting.iter().filter(|(p, ..)| *p == uuid).map(|(_, s, ask)| (s.0, *ask)).collect();
         assert_eq!(queued, vec![(301, ContributionRequest::from(GHOST))]);
-        assert!(receive(&host, player, r#"[9,{"pos":[0,0,0],"order":1,"origin":[0,0,0],"repair":false,"extra":1}]"#).is_err());
+        assert!(receive(&host, player, r#"[9,{"pos":[0,0,0],"order":1,"origin":[0,0,0],"repair":false,"ask_only":false,"extra":1}]"#).is_err());
         forget(uuid);
         assert!(inbox().waiting.iter().all(|(p, ..)| *p != uuid));
     }
@@ -1362,7 +1376,7 @@ mod tests {
         let pos = [2, 64, 0];
         let order = camp.place_order(blueprint, pos, 0, None, &[], None).unwrap();
         camp.rt.build_supply.set_order(order, vec![([1, 64, 0], block.into(), 2)], Vec::new());
-        (camp, ContributionRequest { pos, order, origin: pos, repair: false })
+        (camp, ContributionRequest { pos, order, origin: pos, repair: false, ask_only: false })
     }
 
     fn ready(camp: &Camp, ask: ContributionRequest, item: &str) -> Target {
