@@ -146,13 +146,15 @@ pub fn of_order(order: &BuildOrder, placed: impl Fn(Pos, &str) -> bool) -> Ghost
 pub fn of_order_with_missing(order: &BuildOrder, placed: impl Fn(Pos, &str) -> bool, missing: &[(String, u32)]) -> Ghost {
     let mut g = Ghost { order: order.id, origin: order.origin, plot: order.plot(), ok: true, ..Ghost::default() };
     let mut left = 0usize;
+    // A removal order's ghost cells are the ones already cleared: nothing is placed there.
+    let removal = order.kind == super::construction::Kind::Remove;
     for (i, part) in order.blueprint.parts.iter().enumerate() {
         let at = order.part_pos(i);
         if placed(at, &part.block) {
             continue;
         }
         left += 1;
-        if !g.push(at, &part.block, super::blueprint::rotate_props(&part.props, order.rot), &part.item) {
+        if !g.push(at, &part.block, super::blueprint::rotate_props(&part.props, order.rot), if removal { "" } else { &part.item }) {
             break;
         }
     }
@@ -419,6 +421,15 @@ mod tests {
         assert_eq!(g.item_at([2, 70, 0]), None);
         let json = serde_json::to_string(&g).unwrap();
         assert_eq!(serde_json::from_str::<Ghost>(&json).unwrap().item_at([0, 70, 0]), Some("minecraft:torch"));
+    }
+
+    #[test]
+    fn a_removal_order_ghost_names_no_item() {
+        let mut order = probe(&bp(vec![part([0, 0, 0], "minecraft:stone", &[])]), [0, 70, 0], 0);
+        order.kind = super::super::construction::Kind::Remove;
+        let g = of_order(&order, |_, _| false);
+        assert_eq!(g.parts.len(), 1, "the cleared cell is still drawn");
+        assert_eq!(g.item_at([0, 70, 0]), None);
     }
 
     #[test]

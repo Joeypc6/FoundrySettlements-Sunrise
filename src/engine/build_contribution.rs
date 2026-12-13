@@ -12,7 +12,8 @@ use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static CLIENT_ENABLED: AtomicBool = AtomicBool::new(false);
-static SERVER_PUBLISHED: AtomicBool = AtomicBool::new(false);
+/// The value last sent to each player.
+static SENT: Mutex<BTreeMap<u128, bool>> = Mutex::new(BTreeMap::new());
 static TO_SERVER: OnceLock<ToServer<String>> = OnceLock::new();
 static TO_CLIENT: OnceLock<ToClient<bool>> = OnceLock::new();
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -88,7 +89,14 @@ pub fn drain(host: &mut dyn ServerHost) {
     }
 }
 
-pub fn forget(player: u128) { inbox().forget(player); }
+pub fn forget(player: u128) {
+    inbox().forget(player);
+    sent().remove(&player);
+}
+
+fn sent() -> std::sync::MutexGuard<'static, BTreeMap<u128, bool>> {
+    SENT.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn packet(target: GhostTarget, ask_only: bool) -> ::serde_json::Result<String> {
     let ask = ContributionRequest { ask_only, ..target.into() };
@@ -128,17 +136,31 @@ pub fn register(r: &mut dyn Registrar) {
     let _ = TO_CLIENT.set(sync);
 }
 
+/// Whether this player's client should intercept Use: an owed refund would refuse every contribution.
+fn enabled_for(uuid: u128) -> bool {
+    enabled() && !super::contribution_refunds::pending(uuid)
+}
+
+/// Records the player's value; true when it must be sent.
+fn record(sent: &mut BTreeMap<u128, bool>, uuid: u128, value: bool, resend: bool) -> bool {
+    sent.insert(uuid, value) != Some(value) || resend
+}
+
 pub fn publish(host: &mut dyn ServerHost, time: u64) {
-    let value = enabled();
-    if SERVER_PUBLISHED.swap(value, Ordering::AcqRel) != value || time % 40 == 0 {
-        if let Some(token) = TO_CLIENT.get() { let _ = token.send_to_all(host, &value); }
-    }
     super::contribution_refunds::retry_all(host);
+    let Some(token) = TO_CLIENT.get() else { return };
+    for player in host.players().server_players() {
+        let value = enabled_for(player.uuid());
+        if record(&mut sent(), player.uuid(), value, time % 40 == 0) {
+            let _ = token.send(host, player, &value);
+        }
+    }
 }
 
 pub fn sync_player(host: &mut dyn ServerHost, uuid: u128) {
-    let value = enabled();
+    let value = enabled_for(uuid);
     if let (Some(token), Some(player)) = (TO_CLIENT.get(), host.player(uuid)) {
+        record(&mut sent(), uuid, value, true);
         let _ = token.send(host, player, &value);
     }
 }
@@ -148,7 +170,7 @@ pub fn clear_client() {
     hold().release();
 }
 pub fn reset() {
-    SERVER_PUBLISHED.store(false, Ordering::Release);
+    sent().clear();
     *inbox() = Inbox::new();
 }
 
@@ -184,7 +206,7 @@ struct Aim {
 fn opens_on_use(id: &str) -> bool {
     let short = crate::core::short(id);
     if matches!(short, "iron_door" | "iron_trapdoor") { return false; }
-    ["_door", "_trapdoor", "_fence_gate", "_button", "_bed", "chest", "shulker_box", "_sign", "anvil", "flower_pot"].iter().any(|end| short.ends_with(end))
+    ["_door", "_trapdoor", "_fence_gate", "_button", "_bed", "chest", "shulker_box", "_sign", "anvil", "flower_pot", "cauldron"].iter().any(|end| short.ends_with(end))
         || short.starts_with("potted_")
         || short.starts_with("hut_")
         || matches!(
@@ -192,6 +214,7 @@ fn opens_on_use(id: &str) -> bool {
             "barrel" | "furnace" | "blast_furnace" | "smoker" | "crafting_table" | "crafter" | "smithing_table" | "stonecutter"
                 | "cartography_table" | "loom" | "grindstone" | "enchanting_table" | "brewing_stand" | "beacon" | "hopper"
                 | "dispenser" | "dropper" | "lever" | "repeater" | "comparator" | "daylight_detector" | "note_block"
+                | "composter" | "lectern" | "jukebox" | "chiseled_bookshelf"
         )
 }
 
@@ -1392,6 +1415,86 @@ mod tests {
         for held in [None, Some("minecraft:dirt"), Some("minecraft:chest")] {
             assert_eq!(HoldLatch::new().on_use(Press { may_build: false, ..press(held) }), UseAction::Pass, "{held:?}");
         }
+    }
+
+    #[test]
+    fn utility_blocks_open_on_use() {
+        for id in ["composter", "lectern", "cauldron", "water_cauldron", "lava_cauldron", "powder_snow_cauldron", "jukebox", "chiseled_bookshelf"] {
+            assert!(opens_on_use(&format!("minecraft:{id}")), "{id}");
+        }
+        assert!(!opens_on_use("minecraft:bookshelf"));
+    }
+
+    #[test]
+    fn use_passes_on_a_removal_order_ghost() {
+        let (mut camp, ask) = setup();
+        camp.orders[0].kind = crate::core::construction::Kind::Remove;
+        let ghost = crate::core::preview::of_order(&camp.orders[0], |_, _| false);
+        let needed = ghost.item_at(ask.pos);
+        assert_eq!(needed, None);
+        for held in [None, Some("minecraft:stone"), Some("minecraft:chest")] {
+            assert_eq!(HoldLatch::new().on_use(Press { needed, ..press(held) }), UseAction::Pass, "{held:?}");
+        }
+    }
+
+    #[test]
+    fn a_player_with_an_owed_refund_is_told_it_is_off() {
+        use super::super::contribution_refunds::{finish_reservation, reserve};
+        with_loaded_state(|| {
+            let (player, other) = (0x294501, 0x294502);
+            let (rule, held) = with_state(|s| (std::mem::replace(&mut s.rules.ghost_contribute, true), s.contribution_refunds_held.clone()));
+            assert!(enabled_for(player), "no refund");
+            with_state(|s| s.contribution_refunds_held.insert(format!("{player:032x}").as_str().into(), Tag::Int(1)));
+            assert!(!enabled_for(player), "a held refund");
+            assert!(enabled_for(other), "another player's refund");
+            with_state(|s| s.contribution_refunds_held = held);
+            assert!(reserve(player, Compound::new()));
+            assert!(!enabled_for(player), "a refund in flight");
+            finish_reservation(player, false);
+            assert!(!enabled_for(player), "a queued refund");
+            with_state(|s| {
+                s.contribution_refunds = Compound::new();
+                s.rules.ghost_contribute = false;
+            });
+            assert!(!enabled_for(player), "rule off");
+            with_state(|s| s.rules.ghost_contribute = rule);
+        });
+    }
+
+    #[test]
+    fn a_value_is_sent_when_it_changes_or_is_due() {
+        let mut sent = BTreeMap::new();
+        assert!(record(&mut sent, 1, false, false), "first value");
+        assert!(!record(&mut sent, 1, false, false));
+        assert!(record(&mut sent, 1, true, false), "changed");
+        assert!(record(&mut sent, 2, true, false), "per player");
+        assert!(!record(&mut sent, 1, true, false));
+        assert!(record(&mut sent, 1, true, true), "due");
+    }
+
+    #[test]
+    fn an_unreadable_world_never_queues_reserves_takes_or_retries_a_contribution() {
+        use super::super::contribution_refunds::{pending, reserve};
+        with_loaded_state(|| {
+            let player = 0x294503;
+            let was = with_state(|s| (
+                std::mem::replace(&mut s.loaded, false),
+                std::mem::replace(&mut s.camps_unreadable, true),
+                std::mem::replace(&mut s.rules.ghost_contribute, true),
+            ));
+            assert!(!enabled() && !enabled_for(player));
+            assert_eq!(when_enabled(enabled(), || ()), None, "a request is never queued");
+            let mut host = mod_api::testing::FakeHost::new();
+            host.join(player, 503);
+            let joined = host.player(player).unwrap();
+            assert!(matches!(contribute(&mut host, joined, setup().1).validation, Validation::Refused));
+            let mut x = FakeExchange::new(Ok(()));
+            assert_eq!(settle(&mut x, player, Some(Compound::new())), None);
+            assert!(x.calls.is_empty() && x.held == 1);
+            assert!(!reserve(player, Compound::new()));
+            assert!(!pending(player), "nothing is left to retry");
+            with_state(|s| (s.loaded, s.camps_unreadable, s.rules.ghost_contribute) = was);
+        });
     }
 
     #[test]
