@@ -403,3 +403,15 @@ fn many_taken_blocks_send_one_chat_line_and_order_one_block_each() {
     camp.forget_damage(Some(key));
     assert!(camp.damage.ghosts().is_empty() && camp.ghost_order(key).is_none());
 }
+
+#[test]
+fn a_new_build_order_sorts_before_an_older_terrain_repair() {
+    let (mut camp, _) = built();
+    assert!(camp.record_taken([3, 80, 30], "minecraft:dirt".into(), Vec::new(), 100));
+    assert!(camp.repair_building(crate::core::mobs::enderman::TERRAIN_KEY));
+    let terrain = camp.orders.last().unwrap().id;
+    let bp = Blueprint { name: "shed".into(), parts: vec![part([0, 0, 0], PLANKS, None, &[])], style: None, graves: Vec::new(), volume: None };
+    let new = camp.place_order(bp, [20, 64, 30], 0, None, &[], None).unwrap();
+    let ids: Vec<u32> = crate::core::work_orders_ui::sorted(&camp).iter().map(|o| o.id).collect();
+    assert_eq!(ids, vec![new, terrain]);
+}

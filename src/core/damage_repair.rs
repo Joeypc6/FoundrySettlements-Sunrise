@@ -20,7 +20,7 @@ pub struct Ordered {
 }
 
 /// Which repairs go first (REPAIR.md 5.2); all above new work.
-const TERRAIN_PRIORITY: i32 = 2;
+const TERRAIN_PRIORITY: i32 = -1;
 
 pub fn priority(building_id: Option<&str>) -> i32 {
     let Some(id) = building_id else { return 3 };
@@ -199,7 +199,7 @@ impl Camp {
         true
     }
 
-    /// One order per taken block, standing at that block, behind every building's repair.
+    /// One order per taken block, standing at that block, behind new construction and building repairs.
     fn order_terrain(&mut self) -> bool {
         let open = |pos: Pos| self.orders.iter().any(|o| o.ghosts && !o.done && o.origin == pos && order_key(o) == TERRAIN_KEY);
         let wanted: Vec<(Pos, Part)> = self
