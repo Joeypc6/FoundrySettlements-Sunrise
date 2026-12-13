@@ -151,6 +151,8 @@
   [46.0, 158.0, 152.0, 9.0] Send(Id { act: FactionSelect, row: 6, scroll: 0, right: false })
   [46.0, 168.0, 152.0, 9.0] Send(Id { act: FactionSelect, row: 7, scroll: 0, right: false })
   [46.0, 178.0, 152.0, 9.0] Send(Id { act: FactionSelect, row: 8, scroll: 0, right: false })
+  [46.0, 188.0, 152.0, 9.0] Send(Id { act: FactionSelect, row: 9, scroll: 0, right: false })
+  [46.0, 198.0, 152.0, 9.0] Send(Id { act: FactionSelect, row: 10, scroll: 0, right: false })
   [212.0, 95.5, 49.0, 16.0] Send(Id { act: FactionPane, row: 0, scroll: 0, right: false })
   [263.0, 95.5, 60.0, 16.0] Send(Id { act: FactionPane, row: 1, scroll: 0, right: false })
   [325.0, 95.5, 45.0, 16.0] Send(Id { act: FactionPane, row: 2, scroll: 0, right: false })
