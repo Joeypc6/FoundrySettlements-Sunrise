@@ -198,7 +198,7 @@ pub(crate) fn ensure(till: &dyn Till, host: &mut dyn ServerHost, mob: EntityRef,
 
 /// Opens the trade window of `mob` for `player`; `false` if it does not trade with them.
 pub fn open(host: &mut dyn ServerHost, player: PlayerRef, mob: EntityRef) -> bool {
-    let Some(uuid) = mob.uuid(&*host) else { return false };
+    let Some(uuid) = mob.uuid(host) else { return false };
     let Some(kind) = mob.kind(&*host).and_then(|k| k.id(&*host)).map(|k| k.as_str().to_owned()) else { return false };
     if !ensure(&Game, host, mob, &kind, uuid) {
         return false;
