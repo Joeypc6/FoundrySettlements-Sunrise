@@ -31,7 +31,7 @@ impl Preflight for Checks<'_> {
         }).is_ok() && !occupied
     }
     fn probe(&mut self, pos: Pos) -> bool {
-        self.host.current_transaction(|_, _| ()).is_none() && super::world::exact_placement_probe(self.host, self.level, pos).is_ok()
+        self.host.current_transaction(|_, _| ()).is_none() && super::world::exact_placement_probe(self.host, self.level, pos, log::Level::Warn).is_ok()
     }
 }
 

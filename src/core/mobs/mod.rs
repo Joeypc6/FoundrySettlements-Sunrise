@@ -215,14 +215,13 @@ pub struct Danger {
     pub id: u32,
     pub kind: DangerKind,
     pub pos: Pos,
-    pub radius: i32,
     pub cleared: bool,
     pub warned: bool,
 }
 
 impl Default for Danger {
     fn default() -> Self {
-        Danger { id: 0, kind: DangerKind::Monument, pos: [0, 0, 0], radius: 32, cleared: false, warned: false }
+        Danger { id: 0, kind: DangerKind::Monument, pos: [0, 0, 0], cleared: false, warned: false }
     }
 }
 
@@ -303,7 +302,7 @@ impl Default for Settings {
 pub enum MobClick {
     OrderGolem { kind: GolemKind, pos: Pos },
     CancelGolem { id: u32 },
-    PackLoad { uuid: u128 },
+    PackLoad { uuid: u128, slot: u32, item: String },
     PackUnload { uuid: u128, slot: usize },
 }
 
@@ -327,7 +326,6 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
 
 pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     pets::tick(camp, w, now);
-    predator::tick(camp, w, now);
     guano::tick(camp, w, now);
     beasts::tick(camp, w, now);
     risen::tick(camp, w, now);

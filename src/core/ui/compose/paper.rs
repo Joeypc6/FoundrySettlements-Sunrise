@@ -96,10 +96,25 @@ fn colour(t: Tone) -> u32 {
     }
 }
 
+/// The vanilla language file's own code (`tur_TR`): no mod language file carries it.
+pub const LANGUAGE_CODE: &str = "language.code";
+
 /// A list entry starts with a capital (the part and material names are written to stand mid-sentence).
-fn capital(s: &str) -> String {
+fn capital(s: &str, turkic: bool) -> String {
     let mut chars = s.chars();
-    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+    chars.next().map_or_else(String::new, |first| match first {
+        'i' if turkic => std::iter::once('İ').chain(chars).collect(),
+        _ => first.to_uppercase().chain(chars).collect(),
+    })
+}
+
+fn turkic(env: &Env) -> bool {
+    (env.tr)(LANGUAGE_CODE).is_some_and(|code| code.starts_with("tur_") || code.starts_with("aze_"))
+}
+
+/// Case folding for the stock search and sort: `İ` is an `i`, and in Turkic text `I` is a `ı`.
+fn fold(s: &str, turkic: bool) -> String {
+    s.chars().map(|c| match c { 'İ' => 'i', 'I' if turkic => 'ı', c => c }).collect::<String>().to_lowercase()
 }
 
 pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env) -> Frame {
@@ -138,7 +153,9 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env)
 }
 
 pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFilter<'_>, page: Page, env: &Env) -> Frame {
-    let query = filter.query.trim().to_ascii_lowercase();
+    let turkic = turkic(env);
+    let query = fold(filter.query.trim(), turkic);
+    let id_query = fold(filter.query.trim(), false);
     let mut visible: Vec<Row> = Vec::new();
     let mut section_header: Option<Row> = None;
     let mut section_goods: Vec<(String, Row)> = Vec::new();
@@ -162,17 +179,22 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
                 section_header = Some(row.clone());
             }
             Row::Goods { icon, title, sub, .. } => {
-                let name = title.render(env.tr);
+                // Untranslated text is English, so it and its query fold without the Turkic `I`.
+                let folded = |t: &Txt| {
+                    let translated = t.translated(env.tr);
+                    (fold(&t.render(env.tr), turkic && translated), if translated { &query } else { &id_query })
+                };
+                let (name, name_query) = folded(title);
                 if !query.is_empty() {
-                    let sub_s = sub.render(env.tr);
-                    let matches = name.to_ascii_lowercase().contains(&query)
-                        || icon.to_ascii_lowercase().contains(&query)
-                        || sub_s.to_ascii_lowercase().contains(&query);
+                    let (sub, sub_query) = folded(sub);
+                    let matches = name.contains(name_query.as_str())
+                        || icon.to_lowercase().contains(&id_query)
+                        || sub.contains(sub_query.as_str());
                     if !matches {
                         continue;
                     }
                 }
-                section_goods.push((name.to_ascii_lowercase(), row.clone()));
+                section_goods.push((name, row.clone()));
             }
             _ => {
                 flush(&mut section_header, &mut section_goods, &mut visible);
@@ -240,6 +262,11 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
 }
 
 impl C<'_> {
+    // English text (literals, an untranslated item) never takes the viewer's Turkic casing.
+    fn capital(&self, t: &Txt) -> String {
+        capital(&self.txt(t), t.translated(self.env.tr) && turkic(self.env))
+    }
+
     /// The page, its side tabs and the sketched header strip with the title.
     pub(super) fn paper_page(&mut self, window: Option<Window>, hidden: u32, tab: u8, tab_act: Act, title: &Txt) {
         self.paper_page_on(Page::FULL, window, hidden, tab, tab_act, title);
@@ -343,7 +370,7 @@ impl C<'_> {
             Row::Header(t) => Self::lines_h(self.wrap(&self.txt(t), w).len(), base_h),
             Row::Text { text, .. } => Self::lines_h(self.wrap(&self.txt(text), w - 4.0).len(), base_h),
             Row::Pair { left, right, .. } => {
-                let (l, rt) = (capital(&self.txt(left)), self.txt(right));
+                let (l, rt) = (self.capital(left), self.txt(right));
                 let (lw, rw, avail) = (self.w(&l), self.w(&rt), w - 4.0);
                 if rt.is_empty() || lw + 10.0 + rw <= avail {
                     base_h
@@ -371,7 +398,7 @@ impl C<'_> {
             }
             Row::Part { label, depth, state, note, .. } => {
                 let indent = f32::from((*depth).min(4)) * 9.0;
-                let llines = self.wrap(&capital(&self.txt(label)), (120.0 - indent).max(30.0)).len();
+                let llines = self.wrap(&self.capital(label), (120.0 - indent).max(30.0)).len();
                 let nlines = if matches!(state, PartState::Fitted) {
                     let item = note.as_ref().map(|n| self.txt(n)).unwrap_or_default();
                     let s = self.txt(&Txt::Key { key: "ui.foundry_settlements.body_part_fitted".into(), args: vec![Txt::lit(item)] });
@@ -418,7 +445,7 @@ impl C<'_> {
             }
             Row::Goods { title, sub, value, buttons, .. } => {
                 let fit = self.goods_fit(w, value, buttons);
-                let (cap, s) = (capital(&self.txt(title)), self.txt(sub));
+                let (cap, s) = (self.capital(title), self.txt(sub));
                 let tlines = self.wrap(&cap, fit.text_w).len().max(1);
                 let slines = if s.is_empty() { 0 } else { self.wrap(&s, fit.text_w).len().max(1) };
                 if let Some(below) = fit.below {
@@ -546,7 +573,7 @@ impl C<'_> {
                 self.draw_lines(&lines, x + 2.0, y, h, colour(*tone));
             }
             Row::Pair { left, right, tone } => {
-                let (l, rt) = (capital(&self.txt(left)), self.txt(right));
+                let (l, rt) = (self.capital(left), self.txt(right));
                 let (lw, rw, avail) = (self.w(&l), self.w(&rt), w - 4.0);
                 if rt.is_empty() || lw + 10.0 + rw <= avail {
                     self.text(&l, x + 2.0, ty, INK, false);
@@ -610,7 +637,7 @@ impl C<'_> {
                 let tip = Some(self.key("ui.foundry_settlements.body_part_tip"));
                 self.row_hover(r, index, *act, tip);
                 let indent = f32::from((*depth).min(4)) * 9.0;
-                let s = capital(&self.txt(label));
+                let s = self.capital(label);
                 let ink = if matches!(state, PartState::Missing) { OFF } else { INK };
                 let llines = self.wrap(&s, (120.0 - indent).max(30.0));
                 let first_y = if llines.len() <= 1 && h <= 18.0 { ty } else { y + 2.0 };
@@ -717,7 +744,7 @@ impl C<'_> {
             Row::Goods { icon, title, sub, value, tone, buttons, tip } => {
                 let fit = self.goods_fit(w, value, buttons);
                 let tx = x + 22.0;
-                let cap = capital(&self.txt(title));
+                let cap = self.capital(title);
                 let s = self.txt(sub);
                 let tlines = self.wrap(&cap, fit.text_w);
                 let slines = if s.is_empty() { Vec::new() } else { self.wrap(&s, fit.text_w) };
@@ -796,7 +823,7 @@ impl C<'_> {
                     self.cmds.push(Cmd::Item { item: icon.clone(), at: [x + 2.0, icon_y], size: 16.0 });
                 }
                 let ink = if *accepted { INK } else { OFF };
-                let name = capital(&self.txt(title));
+                let name = self.capital(title);
                 let (name_w, colony_right, price_x, info_w, info_h) = if narrow { (w - 127.0, x + w - 76.0, x + w - 74.0, w, 18.0) } else { (104.0, x + 154.0, x + 156.0, 200.0, h) };
                 let cut_name = self.table_cell(&name, x + 21.0, ty, name_w, ink);
                 let col_s = if *colony > 0 { colony.to_string() } else { "-".to_owned() };
@@ -824,7 +851,7 @@ impl C<'_> {
                     let btip = if on { None } else if !*accepted { Some(c.key("ui.foundry_settlements.trade_not_accepted")) } else { None };
                     c.hit(rect, Target::Send(id), on, btip);
                 };
-                let qty_s = if *qty > 0 { format!("+{qty}") } else if *qty < 0 { qty.to_string() } else { "0".to_owned() };
+                let qty_s = self.txt(&Txt::signed(&if *qty > 0 { format!("+{qty}") } else { qty.to_string() }));
                 let q_col = if *qty > 0 { GOOD } else if *qty < 0 { 0xFF8B4513 } else { MUTED };
                 // The quantity's cell grows with its digits, and the buttons make room.
                 let (cell, span, offset) = if single { (26.0, 56.0, 220.0) } else { (24.0, 94.0, 202.0) };
@@ -952,4 +979,60 @@ fn part_note_below(w: f32) -> bool {
 
 fn part_note_w(w: f32) -> f32 {
     if part_note_below(w) { w - 128.0 } else { w - 212.0 }
+}
+
+#[cfg(test)]
+mod capital_tests {
+    use super::*;
+
+    #[test]
+    fn capital_dots_the_i_only_for_turkic_viewers() {
+        assert_eq!(capital("iş", true), "İş");
+        assert_eq!(capital("ılık", true), "Ilık");
+        assert_eq!(capital("İş", true), "İş");
+        assert_eq!(capital("iron", false), "Iron");
+        assert_eq!(capital("äpfel", false), "Äpfel");
+    }
+
+    #[test]
+    fn capital_keeps_std_uppercasing_for_other_first_chars() {
+        for turkic in [false, true] {
+            assert_eq!(capital("", turkic), "");
+            assert_eq!(capital("ğ", turkic), "Ğ");
+            assert_eq!(capital("مرحبا", turkic), "مرحبا");
+            // std uppercases the sharp s to two letters.
+            assert_eq!(capital("ß", turkic), "SS");
+        }
+    }
+
+    #[test]
+    fn capital_of_a_composed_row_follows_the_viewers_language_code() {
+        let p = PaperView {
+            offer_base: 0,
+            tab: 0,
+            title: Txt::lit("t"),
+            sub: Txt::lit(""),
+            row_h: 14,
+            rows: vec![
+                Row::Pair { left: Txt::key("row"), right: Txt::lit(""), tone: Tone::Ink },
+                Row::Pair { left: Txt::lit("iron ingot"), right: Txt::lit(""), tone: Tone::Ink },
+                Row::Pair { left: Txt::item("mymod:iron_gear"), right: Txt::lit(""), tone: Tone::Ink },
+            ],
+            back: false,
+        };
+        let view = View { title: Txt::lit("t"), scroll: 0, manage: false, edit_perms: false, hidden_tabs: 0, body: crate::core::ui::view::Body::Hut(p.clone()) };
+        // Real `language.code` values from the pinned 26.3 vanilla assets (assets/minecraft/lang/<file>.json):
+        // tr_tr = tur_TR, az_az = aze_AZ, en_us = en_us, de_de = deu_DE, ar_sa = ara_SA.
+        for (code, word, shown) in [("tur_TR", "iş", "İş"), ("aze_AZ", "iş", "İş"), ("en_us", "iron", "Iron"), ("deu_DE", "iron", "Iron"), ("ara_SA", "iron", "Iron")] {
+            let tr = |key: &str| match key {
+                "language.code" => Some(code.to_owned()),
+                "row" => Some(word.to_owned()),
+                _ => None,
+            };
+            let env = Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+            let frame = compose(&view, &p, 0, Page::FULL, &env);
+            let drawn = |want: &str| frame.cmds.iter().any(|c| matches!(c, Cmd::Text { text, .. } if text == want));
+            assert!(drawn(shown) && drawn("Iron ingot") && drawn("Iron gear"), "{code}: {:?}", frame.cmds);
+        }
+    }
 }

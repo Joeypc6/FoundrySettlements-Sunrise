@@ -80,6 +80,7 @@ impl Hooks for Mod {
 
     fn entity_mob_griefing(&self, host: &dyn Host, event: &mut EntityMobGriefingEvent) {
         engine::animals::creeper::griefing(host, event);
+        engine::animals::tame::griefing(host, event);
         engine::mobs::entity_mob_griefing(host, event);
     }
 
@@ -228,6 +229,7 @@ impl Hooks for Mod {
             engine::mobs::joined(host, event.subject, event.kind);
             // RAIDS-R4B
             engine::raid_fire::arrow_joined(host, event.subject, event.kind);
+            engine::crossbow_arrow_joined(host, event.subject);
         }
         // VILLAGES-V1 / V2
         engine::village_infect::joined(host, event);
@@ -346,6 +348,9 @@ impl Hooks for Mod {
         if engine::villages::siege_blocked() { Flow::Cancel } else { Flow::Continue }
     }
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+        if engine::colonist_shielded(event.kind) {
+            return Flow::Cancel;
+        }
         engine::bow_identity::incoming(&*level, event);
         if u32::try_from(event.entity).is_ok_and(|id| engine::animals::table::get(id).corpse) {
             return engine::animals::corpse::incoming(level, event);
@@ -462,6 +467,7 @@ impl Hooks for Mod {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         engine::placement::client_tick(host);
         engine::preview::client_tick(host);
+        engine::build_contribution::client_tick(host);
         engine::zone_tool::client_tick(host);
         engine::hitscan::debug::client_tick(&*host);
         engine::gore_client::client_tick(host);
@@ -657,7 +663,9 @@ impl Hooks for Mod {
     fn container_opened(&self, host: &mut dyn ServerHost, event: &mut ContainerOpenedEvent<'_>) -> Flow {
         let flow = engine::townhall::container_opened(host, event);
         if matches!(flow, Flow::Continue) {
-            engine::part_player::container_opened(host, event);
+            if let Some(pos) = event.pos {
+                engine::container_sweeps::container_opened(host, event.player, pos);
+            }
             // FACTIONS-EVO S3: looting chests in an inhabited faction colony (deferred; never locks state).
             if let Some(pos) = event.pos {
                 if event.player != engine::FAKE_UUID
@@ -765,6 +773,7 @@ impl Hooks for Mod {
         match host {
             HostSide::Server(host) => {
                 engine::draft::right_click_block(host, event);
+                engine::mobs::dangers::right_click_block(event);
                 let flow = engine::townhall::right_click(host, event);
                 if matches!(flow, Flow::Continue) {
                     let serum = engine::graves::use_serum_on_corpse(host, event);
@@ -798,6 +807,11 @@ impl Hooks for Mod {
         }
     }
 
+    /// MOBS G6: a member's key in a trial vault clears its chambers.
+    fn vault_change_state(&self, _host: &mut dyn ServerHost, event: &mut VaultChangeStateEvent<'_>) {
+        engine::mobs::dangers::vault_change_state(event.dimension, event.pos, event.state);
+    }
+
     /// #192: the drafted's move order, on a block that passed the click on.
     fn use_item_on_block(&self, host: HostSide<'_>, event: &mut UseItemOnBlockEvent<'_>) -> Flow {
         match host {
@@ -808,6 +822,8 @@ impl Hooks for Mod {
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
         engine::state::reset();
+        // Work the hooks queued belongs to the closing world.
+        let _ = (engine::state::take_deferred(), engine::state::take_deferred_deaths(), engine::state::take_deferred_hurts());
         engine::hitscan::reset();
         engine::draft::reset();
         engine::burns::reset();
@@ -832,6 +848,7 @@ impl Hooks for Mod {
         // FACTIONS-EVO S4
         engine::colony_build::reset();
         engine::animals::reset();
+        engine::vehicle_nav::reset();
         engine::infest::reset();
         engine::mobs::reset();
         // VILLAGES-V1 / V2
@@ -859,7 +876,9 @@ impl Hooks for Mod {
         engine::markers::forget(event.player);
         engine::burns::forget(event.player);
         engine::zone_tool::forget(event.player);
+        engine::build_contribution::forget(event.player);
         engine::hitscan::debug::forget(event.player);
+        engine::mobs::seller::forget(event.player);
     }
 }
 

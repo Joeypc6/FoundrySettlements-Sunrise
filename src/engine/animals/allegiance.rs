@@ -1,24 +1,119 @@
-//! Which side a creature is on. Filled by R1.
+//! Which side a creature is on, and the target and damage filters that follow from it.
 
-use crate::core::animals::allegiance::{relation, Relations, Side, Stance};
+use crate::core::animals::allegiance::{Relations, Side, Stance, blocks_ally_damage, clears_target, defender_clears, people as sides, relation};
 use crate::core::animals::{AnimalData, Flags, MasterRef, Owner};
-use crate::core::camp::Camp;
+use crate::engine::state::State;
 use mod_api::*;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
-static RELATIONS: RwLock<Option<Arc<Relations>>> = RwLock::new(None);
-
-pub fn publish(camps: &[Camp]) {
-    let snapshot = Arc::new(Relations::build(camps));
-    *RELATIONS.write().unwrap_or_else(|e| e.into_inner()) = Some(snapshot);
+#[derive(Default)]
+pub(super) struct Snapshot {
+    pub relations: Relations,
+    /// Colonists, raiders and faction people by entity id.
+    people: HashMap<u32, Side>,
+    /// Tamed animal id to its master's entity id.
+    masters: HashMap<u32, u32>,
 }
 
-pub(super) fn snapshot() -> Option<Arc<Relations>> {
-    RELATIONS.read().unwrap_or_else(|e| e.into_inner()).clone()
+static SNAPSHOT: RwLock<Option<Arc<Snapshot>>> = RwLock::new(None);
+static NOW: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn publish(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
+    NOW.store(now, Ordering::Relaxed);
+    if now % crate::core::animals::trained::STEP_TICKS != 0 && snapshot().is_some() {
+        return;
+    }
+    let relations = Relations::build(&state.camps);
+    relations.mark_hostile_colonies(&mut state.camps);
+
+    let mut people = HashMap::new();
+    let mut colonists = HashMap::new();
+    for (uuid, side, colonist) in sides(&state.camps) {
+        let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
+        people.insert(e.id(), side);
+        if let (Side::Colony(colony), Some(colonist)) = (side, colonist) {
+            colonists.insert((colony, colonist), e.id());
+        }
+    }
+    for (id, faction) in crate::engine::faction_npcs::live_factions() {
+        people.insert(id, Side::Faction(faction));
+    }
+
+    let mut masters = HashMap::new();
+    for id in super::tame::tracked_ids() {
+        let Some(animal) = host.entity(id) else { continue };
+        let Some(data) = super::read(host, animal) else { continue };
+        let master = match (data.master, data.owner) {
+            (Some(MasterRef::Player(p)), _) | (None, Some(Owner::Player(p))) => host.player(p).map(|p| p.entity().id()),
+            (Some(MasterRef::Colonist(c)), Some(Owner::Colony(colony))) => colonists.get(&(colony, c)).copied(),
+            _ => None,
+        };
+        if let Some(master) = master {
+            masters.insert(id, master);
+        }
+    }
+
+    let next = Arc::new(Snapshot { relations, people, masters });
+    *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = Some(next);
 }
 
-/// R1.
-pub fn change_target(_host: &dyn Host, _event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+pub(super) fn snapshot() -> Option<Arc<Snapshot>> {
+    SNAPSHOT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn kind_of(host: &dyn Host, entity: EntityRef) -> Option<String> {
+    entity.kind(host).and_then(|k| k.id(host)).map(|k| k.as_str().to_owned())
+}
+
+pub(super) fn side_of(host: &dyn Host, snap: &Snapshot, entity: EntityRef) -> Side {
+    let flags = super::table::get(entity.id());
+    if let Some(owner) = flags.owner.filter(|_| flags.tamed) {
+        return Side::from(owner);
+    }
+    if let Some(&side) = snap.people.get(&entity.id()) {
+        return side;
+    }
+    if let Some(player) = host.living(entity).and_then(|l| l.player(host)) {
+        return Side::Player(player.uuid());
+    }
+    let monster = entity.kind(host).and_then(|k| k.category(host)) == Some(MobCategory::Monster);
+    if monster && !flags.tamed && !flags.calm { Side::Monster } else { Side::Other }
+}
+
+fn provoked(snap: &Snapshot, animal: u32, target: u32) -> bool {
+    let now = NOW.load(Ordering::Relaxed);
+    super::trained::ordered(animal) == Some(target)
+        || crate::engine::mobs::predator::hunting(animal) == Some(target)
+        || [Some(animal), snap.masters.get(&animal).copied()]
+            .into_iter()
+            .flatten()
+            .any(|victim| super::trained::hurt_by(victim, now) == Some(target))
+}
+
+/// Whether a tamed animal of `owner` must not hold `target`.
+pub(super) fn drops_target(host: &dyn Host, snap: &Snapshot, owner: Owner, animal: u32, target: EntityRef) -> bool {
+    clears_target(&snap.relations, owner, side_of(host, snap, target), provoked(snap, animal, target.id()))
+}
+
+pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+    let Some(target) = event.new_target.map(|t| t.entity()) else { return Flow::Continue };
+    let Some(snap) = snapshot() else { return Flow::Continue };
+    let mob = event.mob.entity();
+    let flags = super::table::get(mob.id());
+    let clear = if flags.tamed {
+        flags.owner.is_some_and(|owner| drops_target(host, &snap, owner, mob.id(), target))
+    } else {
+        let victim = super::table::get(target.id());
+        victim.owner.filter(|_| victim.tamed).is_some_and(|owner| {
+            let Some((kind, pos)) = kind_of(host, mob).zip(target.position(host)) else { return false };
+            defender_clears(&snap.relations, &kind, owner, pos.map(|v| v.floor() as i32))
+        })
+    };
+    if clear {
+        *event.new_target = None;
+    }
     Flow::Continue
 }
 
@@ -34,40 +129,50 @@ fn blocks_player_damage(relations: Option<&Relations>, flags: Flags, data: Optio
 }
 
 pub fn incoming(level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
-    let Some(causing) = level.causing() else { return Flow::Continue };
-    if event.source.causing <= 0 || causing.id() != event.source.causing as u32 {
+    if event.source.causing <= 0 || event.source.causing == event.entity {
         return Flow::Continue;
     }
-    let animal_id = causing.id();
-    let flags = super::table::get(animal_id);
-    if !flags.tamed {
-        return Flow::Continue;
-    }
-    let player = match level.victim().and_then(|v| v.holder()) {
-        Some(Holder::Player(uuid)) => Some(uuid),
-        _ => None,
+    let animal = event.source.causing as u32;
+    let flags = super::table::get(animal);
+    let Some(owner) = flags.owner.filter(|_| flags.tamed && !flags.corpse) else { return Flow::Continue };
+    let snap = snapshot();
+    let blocked = match level.victim().and_then(|v| v.holder()) {
+        Some(Holder::Player(player)) => {
+            let data = super::SAVED
+                .get()
+                .and_then(|key| key.get_existing_in(level, Holder::Entity(animal), |v| v.cloned()).ok().flatten())
+                .and_then(|data| {
+                    let Some(Tag::ByteArray(bytes)) = data.get(&JavaString::from("json")) else { return None };
+                    ::serde_json::from_slice::<AnimalData>(bytes).ok()
+                });
+            blocks_player_damage(snap.as_ref().map(|s| &s.relations), flags, data.as_ref(), Some(player))
+        }
+        Some(Holder::Entity(victim)) => snap.is_some_and(|snap| {
+            let other = super::table::get(victim);
+            let side = other.owner.filter(|_| other.tamed).map(Side::from).or_else(|| snap.people.get(&victim).copied());
+            blocks_ally_damage(&snap.relations, owner, side)
+        }),
+        _ => false,
     };
-    if player.is_none() {
-        return Flow::Continue;
-    }
-    let data = super::SAVED.get().and_then(|key| {
-        key.get_existing_in(level, Holder::Entity(animal_id), |v| v.cloned()).ok().flatten()
-    }).and_then(|data| {
-        let Some(Tag::ByteArray(bytes)) = data.get(&JavaString::from("json")) else { return None };
-        ::serde_json::from_slice::<AnimalData>(bytes).ok()
-    });
-    let relations = snapshot();
-    if blocks_player_damage(relations.as_deref(), flags, data.as_ref(), player) { Flow::Cancel } else { Flow::Continue }
+    if blocked { Flow::Cancel } else { Flow::Continue }
 }
 
-/// R1.
 pub fn reset() {
-    *RELATIONS.write().unwrap_or_else(|e| e.into_inner()) = None;
+    *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = None;
+    NOW.store(0, Ordering::Relaxed);
+}
+
+/// Probe for `reentry_tests`: what the hooks read takes no state lock.
+#[cfg(test)]
+pub(crate) fn probe(id: u32) {
+    let _ = provoked(&Snapshot::default(), id, id.wrapping_add(1));
+    let _ = snapshot();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::camp::Camp;
     use crate::core::permissions::Rank;
 
     #[test]

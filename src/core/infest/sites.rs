@@ -49,7 +49,7 @@ pub fn miner_skip(camp: &Camp, pos: Pos, block: &str) -> bool {
     super::is_infested_block(block) && camp.infest_sites.iter().any(|s| s.kind == SiteKind::Nest && s.cells.contains(&pos))
 }
 
-fn next_id(camp: &mut Camp) -> u32 {
+pub(super) fn next_id(camp: &mut Camp) -> u32 {
     loop {
         camp.infest.next_site = camp.infest.next_site.wrapping_add(1);
         if !camp.infest_sites.iter().any(|s| s.id == camp.infest.next_site) { return camp.infest.next_site; }

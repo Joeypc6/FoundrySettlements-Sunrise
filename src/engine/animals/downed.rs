@@ -209,7 +209,6 @@ fn enter_downed(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, now: u
         let _ = mob.set_ai_paused(host, true);
         let _ = mob.set_target(host, None);
         let _ = mob.set_brain_target(host, None);
-        let _ = mob.set_persistence_required(host);
     }
     let _ = entity.detach_leash(host, true);
     let _ = entity.stop_riding(host);
@@ -224,6 +223,7 @@ fn enter_downed(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, now: u
         }
     }
     let mut data = super::read(host, entity).unwrap_or_default();
+    super::tame::keep_persistent(host, entity, &mut data);
     data.down_until = knock::wake_at(now, rules, false);
     super::write(host, entity, &data);
     let on_bed = host.level(crate::engine::DIMENSION).is_some_and(|l| on_animal_bed(&*host, l, entity));

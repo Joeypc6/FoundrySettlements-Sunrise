@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 226);
+    assert_eq!(r.list().len(), 227);
     assert!(!r.ghost_contribute);
     assert!(!Rules::decode("{}").ghost_contribute);
     let mut enabled = r.clone();
@@ -88,6 +88,15 @@ fn revival_serum_loot_rule_defaults_on_and_loads_old_saves() {
     rules.set("revival_serum_loot", "false").unwrap();
     assert!(!rules.revival_serum_loot);
     assert!(Rules::decode(r#"{"revival_serum_craftable":false}"#).revival_serum_loot);
+}
+
+#[test]
+fn vehicle_riding_is_opt_in_and_old_saves_remain_off() {
+    let mut rules = Rules::default();
+    assert!(!rules.vehicle_riding);
+    assert!(!Rules::decode(r#"{"animal_training":true}"#).vehicle_riding);
+    rules.set("vehicle_riding", "true").unwrap();
+    assert!(Rules::decode(&rules.encode()).vehicle_riding);
 }
 
 #[test]
@@ -376,4 +385,15 @@ fn undead_rise_old_saves_default_off_and_explicit_values_survive() {
     assert!(!Rules::decode(r#"{"undead_rise":false}"#).undead_rise);
     assert!(Rules::decode(r#"{"undead_rise":true}"#).undead_rise);
     assert!(Rules::default().undead_rise);
+}
+
+#[test]
+fn ghost_contribute_saved_values_survive_reload() {
+    assert!(!Rules::decode(r#"{"research_speed":250}"#).ghost_contribute, "a save from before the rule keeps it off");
+    assert!(Rules::default().encode().contains(r#""ghost_contribute":false"#), "every save since writes the value");
+    for value in [false, true] {
+        let saved = Rules::decode(&format!(r#"{{"ghost_contribute":{value}}}"#));
+        assert_eq!(saved.ghost_contribute, value);
+        assert_eq!(Rules::decode(&saved.encode()).ghost_contribute, value);
+    }
 }

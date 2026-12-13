@@ -72,7 +72,7 @@ impl Camp {
             return;
         }
         let Some(name) = self.factions.get(faction).map(|f| f.name.clone()) else { return };
-        self.rt.jail.notes.push(line!("message.foundry_settlements.goodwill_moved", "%s: %s goodwill (%s).", name, format!("{:+.0}", applied.delta), why.title()));
+        self.rt.jail.notes.push(line!("message.foundry_settlements.goodwill_moved", "%s: %s goodwill (%s).", name, crate::core::line::signed(&format!("{:+.0}", applied.delta)), why.title()));
     }
 
     /// Emeralds from the stockpile sent as a gift; the goodwill gained.

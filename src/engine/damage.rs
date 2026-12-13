@@ -7,13 +7,14 @@ use super::state::{self, State, with_state};
 use super::{DIMENSION, FAKE_UUID, lang, townhall, world};
 use crate::core::camp::Camp;
 use crate::core::damage::{self, Cause, Props, Seen};
+use crate::core::mobs::enderman::TERRAIN_KEY;
 use crate::core::{Pos, World, blueprint, claims, filth};
 use crate::{tr, trx};
 use mod_api::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 /// Ticks an excused cell stays excused.
@@ -325,6 +326,16 @@ static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
 /// The overworld's game time at its last tick: the hooks have no clock of their own.
 static NOW: AtomicU64 = AtomicU64::new(0);
 static PROBED: AtomicUsize = AtomicUsize::new(0);
+/// Whether the rules let a lost block be written down, for hooks that must not take the state.
+static RECORDING: AtomicBool = AtomicBool::new(false);
+
+pub fn set_recording(on: bool) {
+    RECORDING.store(on, Ordering::Relaxed);
+}
+
+pub fn recording() -> bool {
+    RECORDING.load(Ordering::Relaxed)
+}
 
 fn snapshot() -> Option<Arc<Snapshot>> {
     SNAPSHOT.read().unwrap_or_else(|e| e.into_inner()).clone()
@@ -360,6 +371,7 @@ pub fn reset() {
     *pending() = None;
     NOW.store(0, Ordering::Relaxed);
     PROBED.store(0, Ordering::Relaxed);
+    set_recording(false);
 }
 
 /// The colony takes the block at `pos` itself (or lets a member): its loss, and what falls with it, is no damage.
@@ -431,6 +443,14 @@ fn heard(snap: &Snapshot, change: Change) -> Verdict {
     };
     probe(pos, &old, &new, verdict);
     verdict
+}
+
+/// A creature takes the claim's block at `pos`: queued ahead of `block_changed`, so the record names it.
+pub(crate) fn taken(pos: Pos, block: String, props: Props) {
+    let Some(camp) = townhall::claim_at(pos) else { return };
+    let building = snapshot().and_then(|s| s.cells.get(&pos).map(|site| site.building)).unwrap_or(TERRAIN_KEY);
+    let at = now();
+    hooked(|p| p.push(Note { camp, building, pos, at, what: What::Gone { block, props, turned: false, cause: Cause::Mob } }));
 }
 
 /// [`heard`] for a footprint block going at `pos`, as the re-entrancy table fires it.
@@ -550,8 +570,8 @@ fn feet(host: &dyn ServerHost, source: &CommandSource) -> Result<Pos, Box<Text>>
     Ok([at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32])
 }
 
-fn xyz(p: Pos) -> String {
-    format!("{} {} {}", p[0], p[1], p[2])
+fn xyz(p: Pos) -> Text {
+    lang::text(&crate::core::line::coords(p))
 }
 
 fn say(host: &mut dyn ServerHost, line: Text) {
@@ -599,7 +619,8 @@ pub(crate) fn report(camp: &Camp) -> Vec<Text> {
         lines.push(trx!(
             "message.foundry_settlements.repair_building",
             "Building at %s: %s blocks. Needs: %s. Cause: %s.",
-            lang::lit(xyz(building)),
+            // Taken terrain has no building position: name its first block.
+            xyz(if building == TERRAIN_KEY { here[0].pos } else { building }),
             lang::lit(here.len().to_string()),
             lang::lit(if needs.is_empty() { "-".to_owned() } else { needs.join(", ") }),
             why
@@ -613,8 +634,8 @@ pub(crate) fn report(camp: &Camp) -> Vec<Text> {
             lines.push(tr!("message.foundry_settlements.repair_paused", "Not repaired: its order was cancelled."));
         }
         lines.extend(here.iter().take(LISTED).map(|g| match g.turned {
-            true => tr!("message.foundry_settlements.repair_turned", "- %s %s (turned)", xyz(g.pos), crate::core::short(&g.block)),
-            false => tr!("message.foundry_settlements.repair_ghost", "- %s %s", xyz(g.pos), crate::core::short(&g.block)),
+            true => trx!("message.foundry_settlements.repair_turned", "- %s %s (turned)", xyz(g.pos), lang::lit(crate::core::short(&g.block))),
+            false => trx!("message.foundry_settlements.repair_ghost", "- %s %s", xyz(g.pos), lang::lit(crate::core::short(&g.block))),
         }));
         if here.len() > LISTED {
             lines.push(tr!("message.foundry_settlements.repair_more", "- and %s more", here.len() - LISTED));
@@ -644,7 +665,7 @@ pub fn clear_command(host: &mut dyn ServerHost, source: &CommandSource, building
         let i = colony_at(&s.camps, at).ok_or_else(no_colony)?;
         let camp = &mut s.camps[i];
         let building = match building_at {
-            Some(at) => Some(camp.building_at(at).ok_or_else(|| Box::new(tr!("message.foundry_settlements.repair_no_building", "No building at %s.", xyz(at))))?),
+            Some(at) => Some(camp.building_at(at).ok_or_else(|| Box::new(trx!("message.foundry_settlements.repair_no_building", "No building at %s.", xyz(at))))?),
             None => None,
         };
         s.dirty = true;

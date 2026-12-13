@@ -108,6 +108,7 @@ fn master_and_not_master_thoughts_flip_cleanly() {
             master: Some(MasterRef::Colonist(c1.0)),
             ..Default::default()
         },
+        ..Default::default()
     });
 
     tick(&mut camp, &mut w, 100);
@@ -169,6 +170,7 @@ fn death_and_loss_thoughts_and_psychopath_nullification() {
             master: Some(MasterRef::Colonist(psycho.0)),
             ..Default::default()
         },
+        ..Default::default()
     });
     tick(&mut camp, &mut w, 1000);
     lost(&mut camp, &data_psycho, true, 1000);

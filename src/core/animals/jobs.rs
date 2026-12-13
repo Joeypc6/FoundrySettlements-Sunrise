@@ -3,7 +3,7 @@
 use super::data::{self, AnimalDef, DEFAULT_FOOD};
 use super::{Owner, tame};
 use crate::core::building;
-use crate::core::camp::{Camp, Colonist, Workplace, block_of};
+use crate::core::camp::{Camp, Colonist, TaskKind, Workplace, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::{Counts, Creature, Pos, Reason, Work, World};
 
@@ -159,6 +159,25 @@ pub(crate) fn stage(
     camp.fetch(w, food, 1, job.at, cargo, stages, reserved)?;
     stages.push(Stage::timed(job.at, Action::TameAnimal { target: *target, item: food.clone() }, TAME_DWELL));
     Ok(())
+}
+
+/// Credits `hunter` for killing `victim` on its Hunt job, now: the job may be dropped before its stage runs again.
+/// Known gap: the kill is confirmed on the next level tick, so a Hunt dropped in between (a draft, or the hunter
+/// leaving the hunt while its arrow is still in flight) gets no credit, since it was no longer "on that Hunt".
+/// The credit itself is the persistent `animals_hunted` counter; `Fates::hunt_kills` is transient (`serde(skip)`)
+/// and only stops a repeated death report from counting twice.
+pub(crate) fn confirm_hunt_kill(camp: &mut Camp, hunter: u128, victim: u64, day: u64) -> bool {
+    let Some(id) = camp.by_uuid(hunter) else { return false };
+    let Some(i) = camp.index(id) else { return false };
+    let task = camp.colonists[i].task.as_ref().map(|t| &t.kind);
+    if !matches!(task, Some(TaskKind::Job(JobKey::Hunt { target })) if *target == victim) {
+        return false;
+    }
+    if camp.raid_ai.fates.hunt_kills.insert(id, victim) == Some(victim) {
+        return false;
+    }
+    camp.colonists[i].title_progress.record("animals_hunted", 1, day);
+    true
 }
 
 /// Executes `Action::TameAnimal`: runs the world taming attempt, awards Handling XP, and updates the herd row.

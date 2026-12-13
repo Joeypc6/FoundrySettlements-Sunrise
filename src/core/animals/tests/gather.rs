@@ -125,6 +125,7 @@ fn herd_row(uuid: u128, kind: &str, food: f32) -> HerdAnimal {
             food,
             ..Default::default()
         },
+        ..Default::default()
     }
 }
 
