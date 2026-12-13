@@ -229,6 +229,7 @@ impl Hooks for Mod {
             engine::mobs::joined(host, event.subject, event.kind);
             // RAIDS-R4B
             engine::raid_fire::arrow_joined(host, event.subject, event.kind);
+            engine::crossbow_arrow_joined(host, event.subject);
         }
         // VILLAGES-V1 / V2
         engine::village_infect::joined(host, event);
@@ -347,6 +348,9 @@ impl Hooks for Mod {
         if engine::villages::siege_blocked() { Flow::Cancel } else { Flow::Continue }
     }
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+        if engine::colonist_shielded(event.kind) {
+            return Flow::Cancel;
+        }
         engine::bow_identity::incoming(&*level, event);
         if u32::try_from(event.entity).is_ok_and(|id| engine::animals::table::get(id).corpse) {
             return engine::animals::corpse::incoming(level, event);
@@ -817,6 +821,8 @@ impl Hooks for Mod {
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
         engine::state::reset();
+        // Work the hooks queued belongs to the closing world.
+        let _ = (engine::state::take_deferred(), engine::state::take_deferred_deaths(), engine::state::take_deferred_hurts());
         engine::hitscan::reset();
         engine::draft::reset();
         engine::burns::reset();
@@ -841,6 +847,7 @@ impl Hooks for Mod {
         // FACTIONS-EVO S4
         engine::colony_build::reset();
         engine::animals::reset();
+        engine::vehicle_nav::reset();
         engine::infest::reset();
         engine::mobs::reset();
         // VILLAGES-V1 / V2

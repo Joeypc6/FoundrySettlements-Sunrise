@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "group": "rabbit_stew",
+  "pattern": [
+    " J ",
+    "CPM",
+    " B "
+  ],
+  "key": {
+    "B": "minecraft:bowl",
+    "C": "minecraft:carrot",
+    "J": "foundry_settlements:hive_jelly",
+    "M": ["minecraft:brown_mushroom", "minecraft:red_mushroom"],
+    "P": "minecraft:baked_potato"
+  },
+  "result": {
+    "id": "minecraft:rabbit_stew",
+    "count": 1
+  }
+}
