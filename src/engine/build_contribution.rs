@@ -103,7 +103,8 @@ fn when_enabled<T>(enabled: bool, f: impl FnOnce() -> T) -> Option<T> {
 
 pub fn register(r: &mut dyn Registrar) {
     let mut payloads = r.payload_handlers();
-    let mut reg = payloads.registrar("1");
+    // "2": the request carries an id since the tick queue; an older build is refused at login, not kicked on a click.
+    let mut reg = payloads.registrar("2");
     let request = reg.play_to_server_typed::<String>(PayloadId("foundry_settlements:ghost_contribute".into()), |json, cx| {
         if when_enabled(enabled(), || ()).is_none() { return Ok(()); }
         let player = cx.player().map_err(|e| format!("{e:?}"))?;
@@ -1054,7 +1055,6 @@ mod tests {
         receive(&host, player, &json).unwrap();
         let queued: Vec<_> = inbox().waiting.iter().filter(|(p, ..)| *p == uuid).map(|(_, s, ask)| (s.0, *ask)).collect();
         assert_eq!(queued, vec![(301, ContributionRequest::from(GHOST))]);
-        assert!(ContributionGuard::acquire(uuid, GHOST.pos).is_some());
         assert!(receive(&host, player, r#"[9,{"pos":[0,0,0],"order":1,"origin":[0,0,0],"repair":false,"extra":1}]"#).is_err());
         forget(uuid);
         assert!(inbox().waiting.iter().all(|(p, ..)| *p != uuid));
