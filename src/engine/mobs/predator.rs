@@ -144,12 +144,12 @@ fn nearest_animal(
 }
 
 /// The prey of a running hunt as it is now.
-fn prey_now(host: &dyn Host, camp: &Camp, prey: EntityRef, peaceful: bool) -> Option<Prey> {
+fn prey_now(host: &dyn Host, camp: &Camp, prey: EntityRef, uuid: u128, peaceful: bool) -> Option<Prey> {
     if prey.is_alive(host) != Some(true) {
         return None;
     }
     if crate::engine::kind_of(host, prey) == crate::engine::COLONIST {
-        return prey.uuid(host).filter(|_| !peaceful).and_then(|uuid| rules::colonist_prey(camp, uuid));
+        return (!peaceful).then(|| rules::colonist_prey(camp, uuid)).flatten();
     }
     let other = seen(host, prey)?;
     let block = other.pos.map(|v| v.floor() as i32);
@@ -164,7 +164,7 @@ fn end_hunts(host: &mut dyn ServerHost, state: &State, enabled: bool, peaceful: 
     let relations = Relations::build(&state.camps);
     for (id, hunt) in open {
         let hunter = host.entity(id);
-        let prey = host.entity(hunt.prey);
+        let prey = host.entity(hunt.prey).and_then(|p| Some((p, p.uuid(host)?)));
         let holds = hunter.and_then(|h| host.mob(h)).and_then(|m| m.target(&*host)).is_some_and(|t| t.entity().id() == hunt.prey);
         let goes_on = enabled
             && holds
@@ -177,7 +177,7 @@ fn end_hunts(host: &mut dyn ServerHost, state: &State, enabled: bool, peaceful: 
                 !flags.downed
                     && !flags.corpse
                     && def.zip(camp).is_some_and(|(def, camp)| {
-                        let prey = prey.and_then(|p| prey_now(&*host, camp, p, peaceful));
+                        let prey = prey.and_then(|(p, uuid)| prey_now(&*host, camp, p, uuid, peaceful));
                         rules::keeps_hunting(&def, hunt.hunter, now, prey, &relations)
                     })
             });
