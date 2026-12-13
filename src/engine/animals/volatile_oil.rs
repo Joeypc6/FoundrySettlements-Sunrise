@@ -52,13 +52,14 @@ pub fn register(_r: &mut dyn Registrar) {
 
 /// F1.
 pub fn detonate(host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_>) {
-    if event.dimension != crate::engine::DIMENSION || !ENABLED.load(Ordering::Relaxed) { return; }
+    if event.dimension != crate::engine::DIMENSION { return; }
     let shield = SHIELD.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some((claims, source, bypass)) = shield {
         event.entities.retain(|entity| {
             entity.position(&*host).is_none_or(|p| may_burn(&claims, source, p.map(|v| v.floor() as i32), bypass))
         });
     }
+    if !ENABLED.load(Ordering::Relaxed) { return; }
     event.entities.retain(|entity| {
         let oil = count(&*host, *entity).is_some_and(|n| (1..=64).contains(&n));
         if oil { EXPOSURE.lock().unwrap_or_else(|e| e.into_inner()).push(entity.id()); }
@@ -117,18 +118,23 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         let bypass = matches!(source, Source::Thrown(Some(p)) if bypasses(&*host, p, state.rules.op_bypass_level));
         let plan = blast_plan(&claims, source, at, radius, bypass, burns);
         let interaction = if plan.allowed { ExplosionInteraction::Mob } else { ExplosionInteraction::None };
-        if !plan.allowed {
-            *SHIELD.lock().unwrap_or_else(|e| e.into_inner()) = Some((claims.clone(), source, bypass));
-        }
-        let _ = level.explode(host, None, at, radius / 2.0, plan.fire, interaction, ExplosionSettings::default());
-        *SHIELD.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let shield = (!plan.allowed).then(|| (claims.clone(), source, bypass));
+        let _ = shielded(shield, || level.explode(host, None, at, radius / 2.0, plan.fire, interaction, ExplosionSettings::default()));
         spill(state, plan.puddles.into_iter(), now);
     }
     light_puddles(host, level, state, now);
 }
 
+/// Runs a blast while `shield`'s protected claims keep the entities standing in them.
+pub(super) fn shielded<R>(shield: Option<(Vec<Claim>, Source, bool)>, blast: impl FnOnce() -> R) -> R {
+    *SHIELD.lock().unwrap_or_else(|e| e.into_inner()) = shield;
+    let out = blast();
+    *SHIELD.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    out
+}
+
 /// The op bypass with the colony's level passed in: the tick already holds the state.
-fn bypasses(host: &dyn ServerHost, player: u128, op_level: i32) -> bool {
+pub(super) fn bypasses(host: &dyn ServerHost, player: u128, op_level: i32) -> bool {
     let Some(p) = host.player(player) else { return false };
     op_bypasses(i32::from(p.permission_level(host).unwrap_or(0)), op_level, p.game_mode(host) == Some(GameMode::Creative))
 }
@@ -140,13 +146,18 @@ fn thrower(host: &mut dyn ServerHost, item: EntityRef) -> Option<u128> {
     }
 }
 
-fn fire_setting(host: &dyn ServerHost, fire_spread: bool) -> bool {
-    let griefing = !matches!(host.game_rule("minecraft:mob_griefing"), Ok(GameRuleValue::Bool(false)));
-    let radius = match host.game_rule("minecraft:fire_spread_radius_around_player") {
+pub(super) fn fire_setting(host: &dyn ServerHost, fire_spread: bool) -> bool {
+    let griefing = host.game_rule("minecraft:mob_griefing");
+    fire_rules(griefing, host.game_rule("minecraft:fire_spread_radius_around_player"), fire_spread)
+}
+
+/// The two world rules as the game answered them; an unreadable one is vanilla's default.
+fn fire_rules<E>(griefing: Result<GameRuleValue, E>, radius: Result<GameRuleValue, E>, fire_spread: bool) -> bool {
+    let radius = match radius {
         Ok(GameRuleValue::Int(n)) => n,
         _ => -1,
     };
-    fire_allowed(griefing, radius, fire_spread)
+    fire_allowed(!matches!(griefing, Ok(GameRuleValue::Bool(false))), radius, fire_spread)
 }
 
 /// The blast's fuel, on colony land only: that is where Foundry's filth and fire live.
@@ -186,6 +197,18 @@ pub fn reset() {
 mod tests {
     use super::*;
     use mod_api::testing::FakeHost;
+
+    #[test]
+    fn each_world_rule_is_read_from_the_games_answer() {
+        let rules = |griefing: bool, radius: i32, spread: bool| {
+            fire_rules::<()>(Ok(GameRuleValue::Bool(griefing)), Ok(GameRuleValue::Int(radius)), spread)
+        };
+        assert!(rules(true, 128, true) && rules(true, -1, true));
+        assert!(!rules(false, 128, true));
+        assert!(!rules(true, 0, true));
+        assert!(!rules(true, 128, false));
+        assert!(fire_rules(Err(()), Err(()), true));
+    }
 
     #[test]
     fn only_a_creative_operator_at_the_colony_level_bypasses_while_the_state_is_held() {
