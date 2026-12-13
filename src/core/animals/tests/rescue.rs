@@ -92,6 +92,7 @@ fn downed_creature(handle: u64, kind: &str, pos: Vec3, tamed: bool) -> Creature 
         calm: false,
         mad: false,
         carrying_loot: false,
+        prey: None,
     }
 }
 

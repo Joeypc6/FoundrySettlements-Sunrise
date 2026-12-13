@@ -20,7 +20,7 @@ pub fn load(host: &dyn ServerHost, state: &mut State) -> bool {
         Ok(Loaded::Found(file)) => {
             state.evolution = file.evolution;
             state.faction_clock = file.faction_clock;
-            state.roster = file.roster;
+            state.roster = file.roster.map(crate::core::diplomacy::Roster::completed);
             state.player_burns = file
                 .player_burns
                 .into_iter()

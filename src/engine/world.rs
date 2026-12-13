@@ -2625,7 +2625,8 @@ impl World for SunriseWorld<'_, '_> {
             let handle = creature_handle(uuid);
             known.insert(handle, uuid);
             let crate::core::animals::Flags { tamed, downed, corpse, baby, owner, calm, mad, loot, .. } = flags;
-            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile && !baby, woolly, tamed, downed, corpse, baby, owner, calm, mad, carrying_loot: loot });
+            let prey = crate::core::mobs::piglins::is_piglin(&kind).then(|| super::mobs::piglins::prey_of(host, e)).flatten();
+            out.push(Creature { handle, kind, pos, hostile, can_breed: !hostile && !baby, woolly, tamed, downed, corpse, baby, owner, calm, mad, carrying_loot: loot, prey });
         }
         out
     }

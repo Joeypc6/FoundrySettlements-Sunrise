@@ -548,6 +548,12 @@ impl Hook {
             Hook::MobDeath => {
                 let _ = super::animals::table::get(9999);
                 super::mobs::pack::probe(9999);
+                super::mobs::piglins::probe(9999);
+            }
+            Hook::MobChangeTarget | Hook::MobDamagePost | Hook::MobInteract => {
+                let _ = super::animals::table::get(9999);
+                super::mobs::piglins::probe(9999);
+                state::defer(Deferred::Mob(crate::core::mobs::Note::BlockStolen { pos: POS, block: "minecraft:dirt".into() }));
             }
             Hook::MobJoined
             | Hook::MobFinalize
@@ -556,11 +562,8 @@ impl Hook {
             | Hook::MobEntityPlace
             | Hook::MobConversion
             | Hook::MobIncoming
-            | Hook::MobDamagePost
             | Hook::MobDrops
-            | Hook::MobChangeTarget
             | Hook::MobGriefing
-            | Hook::MobInteract
             | Hook::MobPhantomSpawn
             | Hook::MobChangeBlockPre
             | Hook::MobChangeBlock

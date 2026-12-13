@@ -327,6 +327,7 @@ fn wild_list_follows_the_revenge_rule_and_skips_tamed_and_offers_hunt_for_calm_g
         calm: false,
         mad: false,
         carrying_loot: false,
+        prey: None,
     };
     let mut camp = Camp::new(7, "Test", [0, 64, 0]);
     let mut w = TestWorld::default();

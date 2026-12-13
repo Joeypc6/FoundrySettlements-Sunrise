@@ -2658,7 +2658,7 @@ impl Camp {
         if c.downed || c.corpse {
             return false;
         }
-        c.is_threat() || (c.tamed && super::animals::allegiance::hostile_to(self, c))
+        (c.is_threat() && !super::mobs::piglins::spares(self, c)) || (c.tamed && super::animals::allegiance::hostile_to(self, c))
     }
 
     /// Looks for monsters near the camp and animals in its pastures.
