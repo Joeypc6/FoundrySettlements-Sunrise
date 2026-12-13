@@ -2,7 +2,7 @@ use crate::core::Pos;
 use crate::core::animals::allegiance::Relations;
 use crate::core::animals::data::{AnimalDef, ThiefKind};
 use crate::core::animals::hunger::{Hunger, hunger_stage};
-use crate::core::animals::{Flags, Owner};
+use crate::core::animals::Flags;
 use crate::core::claims::Claim;
 use crate::core::mobs::pets::distance_squared;
 use crate::core::mobs::phantom::is_night_time;
@@ -17,7 +17,6 @@ use crate::engine::mobs::target::{clear_target, drive_target};
 use crate::engine::state::State;
 use mod_api::*;
 use std::collections::BTreeMap;
-use std::ops::ControlFlow;
 use std::sync::Mutex;
 
 const EVERY: u64 = 20;
@@ -26,7 +25,7 @@ const HUNT_EVERY: u64 = 100;
 const REACH: i32 = 32;
 const SEEN_CAP: usize = 256;
 const HUNTER_CAP: usize = 8;
-const FOX_CAP: usize = 8;
+const FOX_CAP: usize = 32;
 const FLEE: f64 = 24.0;
 const FOOD: &str = "minecraft:food";
 

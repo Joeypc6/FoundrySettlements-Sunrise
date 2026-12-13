@@ -61,7 +61,7 @@ fn a_tamed_hunter_never_takes_an_allied_colonist() {
 #[test]
 fn pens_need_the_owning_colony_a_pasture_and_a_penned_kind() {
     let mut camp = colony();
-    camp.zones.push(Zone { name: None, id: 1, kind: ZoneKind::Pasture, min: [0, 60, 0], max: [8, 70, 8], ..Default::default() });
+    camp.zones.push(Zone::new(1, ZoneKind::Pasture, [0, 60, 0], [8, 70, 8]));
     let sheep = def(r#"{"pen":true}"#);
     let own = Some(Owner::Colony(7));
     assert!(penned(&camp, own, &sheep, [4, 64, 4]));
