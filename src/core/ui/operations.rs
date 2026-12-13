@@ -51,11 +51,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, id: ColonistId, live: &Live) -> Option<S
             about.push(Txt::from(line!("operations.foundry_settlements.bill_item", "With: %s", words(item))));
         }
         // Why it waits: the part isn't to be had or is rotten, or no doctor is free.
-        let gap = camp.rt.op_gaps.get(&(id.0, bill.id)).map(|g| match g {
-            Reason::MissingPart(i) => Reason::MissingPart(i.replace('_', " ")).line(),
-            Reason::PartRotten(i) => Reason::PartRotten(i.replace('_', " ")).line(),
-            other => other.line(),
-        });
+        let gap = camp.rt.op_gaps.get(&(id.0, bill.id)).map(Reason::line);
         let tone = if gap.is_some() { Tone::Bad } else { Tone::Muted };
         // The reason it waits comes first: it is what the player can fix.
         if let Some(g) = gap {

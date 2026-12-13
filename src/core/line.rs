@@ -9,6 +9,14 @@ use std::fmt;
 pub enum Arg {
     Str(String),
     Line(Line),
+    /// An item or block id, shown by its name in the viewer's language.
+    Item(String),
+}
+
+impl Arg {
+    pub fn item(id: impl Into<String>) -> Arg {
+        Arg::Item(id.into())
+    }
 }
 
 /// A translatable line. An empty `key` means plain text that is shown as is (`en`).
@@ -50,6 +58,7 @@ impl Line {
             match args.next() {
                 Some(Arg::Str(s)) => out.push_str(s),
                 Some(Arg::Line(l)) => out.push_str(&l.to_english()),
+                Some(Arg::Item(id)) => out.push_str(&crate::core::modules::item_name(id)),
                 None => out.push_str("%s"),
             }
             rest = &rest[at + 2..];
