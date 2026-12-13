@@ -159,6 +159,9 @@ pub struct AnimalData {
     pub loot_until: u64,
     /// Foundry made this mob persistent, so release may undo it.
     pub made_persistent: bool,
+    /// The last day (+ 1) a predator rolled to hunt.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub hunt_day: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<super::health::CreatureBody>,
 }
