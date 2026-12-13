@@ -116,6 +116,21 @@ pub fn signed(number: &str) -> Line {
     }
 }
 
+/// "x y z"; translatable because bare coordinates draw right-to-left as "z y x" with trailing minus signs.
+pub fn coords(p: [i32; 3]) -> Line {
+    line!("ui.foundry_settlements.coords", "%s %s %s", p[0], p[1], p[2])
+}
+
+/// "x, y, z"
+pub fn coords_comma(p: [i32; 3]) -> Line {
+    line!("ui.foundry_settlements.coords_comma", "%s, %s, %s", p[0], p[1], p[2])
+}
+
+/// "[x, y, z]"
+pub fn coords_list(p: [i32; 3]) -> Line {
+    line!("ui.foundry_settlements.coords_list", "[%s, %s, %s]", p[0], p[1], p[2])
+}
+
 /// "a / b"; translatable because a spaced slash between bare numbers draws as "b / a" right-to-left.
 pub fn ratio(a: impl ToString, b: impl ToString) -> Line {
     line!("ui.foundry_settlements.ratio", "%s / %s", a.to_string(), b.to_string())

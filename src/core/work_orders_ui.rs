@@ -32,10 +32,6 @@ pub fn sorted(camp: &Camp) -> Vec<&BuildOrder> {
     list
 }
 
-pub(crate) fn at(p: Pos) -> String {
-    format!("{} {} {}", p[0], p[1], p[2])
-}
-
 /// The first item of the order's bill the camp still lacks, with how many.
 pub fn first_missing(camp: &Camp, order: &BuildOrder) -> Option<(String, u32)> {
     if camp.rt.last_plan.is_some() {

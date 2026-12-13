@@ -1709,12 +1709,12 @@ impl Camp {
         for (i, part) in order.blueprint.parts.iter().enumerate() {
             let p = order.part_pos(i);
             if self.restricted(p) {
-                return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", format!("{p:?}")));
+                return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", super::line::coords_list(p)));
             }
             let turn = part.facing.map(|f| (f + order.rot) % 4);
             if let Some((other, _, _)) = blueprint::second_half(&part.block, p, turn) {
                 if self.restricted(other) {
-                    return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", format!("{other:?}")));
+                    return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", super::line::coords_list(other)));
                 }
             }
         }
@@ -5890,7 +5890,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
 
 /// A short description of a job for the roster and order views.
 pub fn describe(job: &Job) -> Line {
-    let at = |p: Pos| format!("{} {} {}", p[0], p[1], p[2]);
+    let at = super::line::coords;
     match &job.detail {
         Detail::Trade { item, .. } => line!("job.foundry_settlements.trade", "Trade %s", short(item)),
         Detail::Place { item, pos, .. } if matches!(job.key, JobKey::Fill { .. }) => line!("job.foundry_settlements.fill", "Fill %s", at(*pos)),
