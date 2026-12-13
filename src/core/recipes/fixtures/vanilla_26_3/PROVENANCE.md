@@ -22,6 +22,7 @@ Hashes are SHA256 of the exact uncompressed entry bytes and the committed fixtur
 | --- | --- | ---: | --- |
 | `minecraft:acacia_planks` | `data/minecraft/recipe/acacia_planks.json` | 215 | `7440d53a26e49a3fb2b2d0008a5ea87078513681c6f36a9deba71d65c0511084` |
 | `minecraft:iron_ingot_from_smelting_raw_iron` | `data/minecraft/recipe/iron_ingot_from_smelting_raw_iron.json` | 192 | `8ad85fd9b5868d14a202ce2554ea26a6305b7c2f7aff4ffbfc131accaf46f52d` |
+| `minecraft:brewing/potion_water_nether_wart` (fixture `brewing_potion_water_nether_wart.json`) | `data/minecraft/recipe/brewing/potion_water_nether_wart.json` | 363 | `e758b769678e5aeea054cd2c43fc1dd0e3fd45165a4617949d312ce383bbb978` |
 
 The extraction tests exercise the private recipe extraction boundary's serializer/kind station routing and cooking-time mapping using these offline JSON values. `FakeHost` does not provide the game's item registry, so these tests do not claim item identity or output extraction coverage. Wire the sibling test module into `src/engine/recipes.rs` inside its existing `#[cfg(test)]` module:
 

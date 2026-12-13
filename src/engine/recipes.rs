@@ -140,6 +140,21 @@ pub fn refresh(host: &dyn ServerHost) {
     {
         return;
     }
+    let mut graph = capture(host, generation, kinds, &|kind| host.recipes_of_type(kind));
+    let files = host.list_resources(PackType::ServerData, "recipe", ".json");
+    let omitted = omissions(files.iter().map(|id| id.as_str()), &graph.recipes);
+    graph.diagnostics.extend(omitted);
+    let tags = capture_tags(host, &graph);
+    let mut state = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    state.publish(graph, tags);
+}
+
+fn capture(
+    host: &dyn Host,
+    generation: u64,
+    mut kinds: Vec<String>,
+    list: &dyn Fn(&str) -> Arc<[mod_api::Recipe]>,
+) -> RecipeGraph {
     kinds.sort();
     kinds.dedup();
     let mut graph = RecipeGraph {
@@ -149,19 +164,34 @@ pub fn refresh(host: &dyn ServerHost) {
             recipe_id: None,
             kind: None,
             serializer: None,
-            reason: "The server API omits recipes it cannot represent without exposing their IDs or reasons.".into(),
+            reason: "Recipes the server API does not list are reported by file id only; it gives no reason.".into(),
         }],
     };
     for kind in kinds {
-        for recipe in host.recipes_of_type(&kind).iter() {
+        for recipe in list(&kind).iter() {
             graph
                 .recipes
                 .push(extract(host, recipe, &mut graph.diagnostics));
         }
     }
-    let tags = capture_tags(host, &graph);
-    let mut state = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
-    state.publish(graph, tags);
+    graph
+}
+
+fn omissions<'a>(files: impl Iterator<Item = &'a str>, recipes: &[GraphRecipe]) -> Vec<Diagnostic> {
+    let listed: HashSet<&str> = recipes.iter().map(|recipe| recipe.id.as_str()).collect();
+    files
+        .filter_map(|file| {
+            let (namespace, path) = file.split_once(':')?;
+            let path = path.strip_prefix("recipe/")?.strip_suffix(".json")?;
+            let id = format!("{namespace}:{path}");
+            (!listed.contains(id.as_str())).then(|| Diagnostic {
+                recipe_id: Some(id),
+                kind: None,
+                serializer: None,
+                reason: "not listed by the server API: rejected, filtered or condition-disabled; reason unavailable".into(),
+            })
+        })
+        .collect()
 }
 
 fn capture_tags(host: &dyn Host, graph: &RecipeGraph) -> TagSnapshot {
@@ -347,6 +377,8 @@ fn source_tag_identity_lost(source: &serde_json::Value, inputs: &[Input]) -> boo
     let mut original = std::collections::BTreeMap::new();
     for field in [
         "key",
+        "input",
+        "material",
         "ingredients",
         "ingredient",
         "template",
@@ -417,14 +449,6 @@ fn vanilla_sources<'a>(
     (sources.len() == count).then_some(sources)
 }
 
-fn ingredient_with_source(
-    host: &dyn Host,
-    value: &mod_api::Ingredient,
-    source: &serde_json::Value,
-) -> GraphIngredient {
-    ingredient_with_source_using(host, value, source, &|host, value| value.item_keys(host))
-}
-
 fn ingredient_with_source_using(
     host: &dyn Host,
     value: &mod_api::Ingredient,
@@ -491,19 +515,26 @@ fn ingredient_with_source_using(
 }
 
 fn station(serializer: Option<&str>, kind: &str) -> Option<BlockId> {
-    let id = match (serializer, kind) {
-        (_, "powah:energizing") => "powah:energizing_orb",
-        (Some("minecraft:crafting_shaped" | "minecraft:crafting_shapeless"), _) => {
+    let id = match (kind, serializer) {
+        ("powah:energizing", _) => "powah:energizing_orb",
+        ("minecraft:crafting", _)
+        | (_, Some("minecraft:crafting_shaped" | "minecraft:crafting_shapeless")) => {
             "minecraft:crafting_table"
         }
-        (Some("minecraft:smelting"), _) => "minecraft:furnace",
-        (Some("minecraft:blasting"), _) => "minecraft:blast_furnace",
-        (Some("minecraft:smoking"), _) => "minecraft:smoker",
-        (Some("minecraft:campfire_cooking"), _) => "minecraft:campfire",
-        (Some("minecraft:stonecutting"), _) => "minecraft:stonecutter",
-        (Some("minecraft:smithing_transform" | "minecraft:smithing_trim"), _) => {
+        ("minecraft:smelting", _) | (_, Some("minecraft:smelting")) => "minecraft:furnace",
+        ("minecraft:blasting", _) | (_, Some("minecraft:blasting")) => "minecraft:blast_furnace",
+        ("minecraft:smoking", _) | (_, Some("minecraft:smoking")) => "minecraft:smoker",
+        ("minecraft:campfire_cooking", _) | (_, Some("minecraft:campfire_cooking")) => {
+            "minecraft:campfire"
+        }
+        ("minecraft:stonecutting", _) | (_, Some("minecraft:stonecutting")) => {
+            "minecraft:stonecutter"
+        }
+        ("minecraft:smithing", _)
+        | (_, Some("minecraft:smithing_transform" | "minecraft:smithing_trim")) => {
             "minecraft:smithing_table"
         }
+        ("minecraft:brewing", _) => "minecraft:brewing_stand",
         _ => return None,
     };
     Some(BlockId(id.into()))
@@ -547,8 +578,17 @@ fn sourced_input(
     value: &mod_api::Ingredient,
     source: &serde_json::Value,
 ) -> Input {
+    sourced_input_using(host, value, source, &|host, value| value.item_keys(host))
+}
+
+fn sourced_input_using(
+    host: &dyn Host,
+    value: &mod_api::Ingredient,
+    source: &serde_json::Value,
+    enumerate: &Enumerate,
+) -> Input {
     let mut result = Input {
-        ingredient: ingredient_with_source(host, value, source),
+        ingredient: ingredient_with_source_using(host, value, source, enumerate),
         amount: Some(1),
         consumption: Consumption::Consumed,
     };
@@ -559,6 +599,182 @@ fn sourced_input(
         result.ingredient = GraphIngredient::Unknown;
     }
     result
+}
+
+fn smithing_inputs(
+    host: &dyn Host,
+    source: &serde_json::Value,
+    slots: [(&str, Option<&mod_api::Ingredient>); 3],
+    consumption: Consumption,
+    enumerate: &Enumerate,
+) -> Vec<Input> {
+    slots
+        .into_iter()
+        .filter_map(|(name, value)| value.map(|value| (name, value)))
+        .map(|(name, value)| {
+            let ingredient = match source.get(name) {
+                Some(source) => sourced_input_using(host, value, source, enumerate).ingredient,
+                None => ingredient_using(host, value, enumerate),
+            };
+            Input {
+                ingredient,
+                amount: Some(1),
+                consumption,
+            }
+        })
+        .collect()
+}
+
+/// Output of a recipe template; `None` keeps the input's item, which is not fixed.
+fn template_output(item: Option<&str>, amount: Option<u64>) -> Output {
+    Output {
+        ingredient: item.map_or(GraphIngredient::Unknown, |id| GraphIngredient::Item {
+            id: id.to_owned(),
+            metadata: Metadata::IdOnly,
+        }),
+        amount,
+        chance: Some(1.0),
+    }
+}
+
+fn strings(value: &serde_json::Value) -> Option<Vec<&str>> {
+    match value {
+        serde_json::Value::String(value) => Some(vec![value.as_str()]),
+        serde_json::Value::Array(values) => values.iter().map(|value| value.as_str()).collect(),
+        _ => None,
+    }
+    .filter(|values: &Vec<&str>| !values.is_empty())
+}
+
+fn potion_metadata(potion: &str) -> Metadata {
+    let text = |value: &str| value.encode_utf16().collect::<Vec<u16>>();
+    Metadata::Exact {
+        components: Some(Nbt::Compound(vec![(
+            text("minecraft:potion_contents"),
+            Nbt::Compound(vec![(text("potion"), Nbt::String(text(potion)))]),
+        )])),
+        damage: None,
+    }
+}
+
+fn brewing_ingredient(value: &serde_json::Value) -> GraphIngredient {
+    let Some(items) = value.get("item").and_then(strings) else {
+        return GraphIngredient::Unknown;
+    };
+    let potions = match value.get("potion_contents") {
+        None => None,
+        Some(contents) => match contents.get("potions") {
+            None => None,
+            Some(potions) => match strings(potions) {
+                Some(potions) => Some(potions),
+                None => return GraphIngredient::Unknown,
+            },
+        },
+    };
+    let mut choices = Vec::new();
+    for item in items {
+        match (item.strip_prefix('#'), &potions) {
+            (Some(tag), None) => choices.push(GraphIngredient::ItemTag(tag.to_owned())),
+            (Some(_), Some(_)) => choices.push(GraphIngredient::Unknown),
+            (None, None) => choices.push(GraphIngredient::Item {
+                id: item.to_owned(),
+                metadata: Metadata::IdOnly,
+            }),
+            (None, Some(potions)) => {
+                choices.extend(potions.iter().map(|potion| GraphIngredient::Item {
+                    id: item.to_owned(),
+                    metadata: potion_metadata(potion),
+                }))
+            }
+        }
+    }
+    if choices.len() == 1 {
+        choices.remove(0)
+    } else {
+        GraphIngredient::AnyOf(choices)
+    }
+}
+
+fn brewing_output(value: &serde_json::Value) -> Option<Output> {
+    let id = value.get("id")?.as_str()?;
+    let metadata = match value.get("components") {
+        None => Metadata::Exact {
+            components: None,
+            damage: None,
+        },
+        Some(components) => components
+            .as_object()
+            .filter(|components| components.len() == 1)
+            .and_then(|components| components.get("minecraft:potion_contents")?.as_object())
+            .filter(|contents| contents.len() == 1)
+            .and_then(|contents| contents.get("potion")?.as_str())
+            .map_or(Metadata::Unknown, potion_metadata),
+    };
+    Some(Output {
+        ingredient: GraphIngredient::Item {
+            id: id.to_owned(),
+            metadata,
+        },
+        amount: Some(value.get("count").and_then(|v| v.as_u64()).unwrap_or(1)),
+        chance: Some(1.0),
+    })
+}
+
+/// The remainder of every item an ingredient accepts, `None` for an item without one.
+type Remainders = dyn Fn(&dyn Host, &mod_api::Ingredient) -> Vec<Option<Output>>;
+
+fn data_remainders(host: &dyn Host, value: &mod_api::Ingredient) -> Vec<Option<Output>> {
+    let Ok(keys) = value.item_keys(host) else {
+        return Vec::new();
+    };
+    keys.iter()
+        .map(|key| {
+            host.item_crafting_remainder(&ItemStack::of(*key))
+                .map(|stack| output(host, &stack))
+        })
+        .collect()
+}
+
+const REMAINDER_NOTE: &str = "Crafting remainder outputs are item data; the crafting_remainder hook may change them at runtime.";
+
+fn add_remainders(
+    host: &dyn Host,
+    slots: &[(&mod_api::Ingredient, Option<u64>)],
+    remainders: &Remainders,
+    outputs: &mut Vec<Output>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let mut added = false;
+    for (ingredient, amount) in slots {
+        let mut candidates = remainders(host, ingredient).into_iter();
+        let Some(first) = candidates.next() else {
+            continue;
+        };
+        let rest = if candidates.all(|other| other == first) {
+            first.map(|mut rest| {
+                rest.amount = rest.amount.zip(*amount).map(|(each, slots)| each * slots);
+                rest
+            })
+        } else {
+            Some(Output {
+                ingredient: GraphIngredient::Unknown,
+                amount: None,
+                chance: None,
+            })
+        };
+        if let Some(rest) = rest {
+            outputs.push(rest);
+            added = true;
+        }
+    }
+    if added && !diagnostics.iter().any(|d| d.reason == REMAINDER_NOTE) {
+        diagnostics.push(Diagnostic {
+            recipe_id: None,
+            kind: None,
+            serializer: None,
+            reason: REMAINDER_NOTE.into(),
+        });
+    }
 }
 
 fn compound_nbt(value: &Compound) -> Nbt {
@@ -629,6 +845,7 @@ fn extract(
     };
     let plain = vanilla_consumption(serializer.as_deref(), &recipe.kind)
         && serializer.as_deref() != Some("minecraft:stonecutting");
+    let mut mod_decoded = false;
     if recipe.kind == "powah:energizing" {
         if let Some(values) = recipe.json.get("ingredients").and_then(|v| v.as_array()) {
             result.inputs = Some(
@@ -658,6 +875,23 @@ fn extract(
                 .map(|value| vec![output(host, &value)]);
         }
         result.energy = recipe.json.get("energy").and_then(|v| v.as_u64());
+    } else if recipe.kind == "minecraft:brewing" {
+        // One reagent brews up to three bottles; this row is the single-bottle brew.
+        result.inputs = ["input", "reagent"]
+            .into_iter()
+            .map(|field| {
+                recipe.json.get(field).map(|value| Input {
+                    ingredient: brewing_ingredient(value),
+                    amount: Some(1),
+                    consumption: Consumption::Consumed,
+                })
+            })
+            .collect();
+        result.outputs = recipe
+            .json
+            .get("output")
+            .and_then(brewing_output)
+            .map(|output| vec![output]);
     } else if plain && recipe.rule.is_none() {
         let sources = vanilla_sources(
             serializer.as_deref().unwrap_or_default(),
@@ -677,7 +911,12 @@ fn extract(
                 .map(|v| input(host, v, Consumption::Consumed))
                 .collect(),
         });
-        result.outputs = Some(recipe.results.iter().map(|v| output(host, v)).collect());
+        let mut outputs: Vec<_> = recipe.results.iter().map(|v| output(host, v)).collect();
+        if recipe.kind == "minecraft:crafting" {
+            let slots: Vec<_> = recipe.ingredients.iter().map(|v| (v, Some(1))).collect();
+            add_remainders(host, &slots, &data_remainders, &mut outputs, diagnostics);
+        }
+        result.outputs = Some(outputs);
     } else if let Some(RecipeRule::Stonecutting {
         input: source,
         result: product,
@@ -691,21 +930,60 @@ fn extract(
             },
         ]);
         result.outputs = Some(vec![output(host, product)]);
+    } else if let Some(RecipeRule::Transmute {
+        input: source,
+        material,
+        min,
+        max,
+        add_count,
+        result: product,
+    }) = &recipe.rule
+    {
+        let materials = (min == max).then_some(*min as u64);
+        let slot = |field: &str, value: &mod_api::Ingredient| match recipe.json.get(field) {
+            Some(source) => sourced_input(host, value, source),
+            None => input(host, value, Consumption::Consumed),
+        };
+        let mut material_input = slot("material", material);
+        material_input.amount = materials;
+        result.inputs = Some(vec![slot("input", source), material_input]);
+        let count = u64::from(product.count);
+        let amount = if *add_count {
+            materials.map(|materials| count + materials)
+        } else {
+            Some(count)
+        };
+        let mut outputs = vec![template_output(product.item.as_deref(), amount)];
+        add_remainders(
+            host,
+            &[(source, Some(1)), (material, materials)],
+            &data_remainders,
+            &mut outputs,
+            diagnostics,
+        );
+        result.outputs = Some(outputs);
     } else if let Some(RecipeRule::SmithingTransform {
         template,
         base,
         addition,
-        ..
+        result: product,
     }) = &recipe.rule
     {
-        result.inputs = Some(
-            template
-                .iter()
-                .chain(std::iter::once(base))
-                .chain(addition.iter())
-                .map(|v| input(host, v, Consumption::Unknown))
-                .collect(),
-        );
+        result.inputs = Some(smithing_inputs(
+            host,
+            &recipe.json,
+            [
+                ("template", template.as_ref()),
+                ("base", Some(base)),
+                ("addition", addition.as_ref()),
+            ],
+            Consumption::Consumed,
+            &|host, value| value.item_keys(host),
+        ));
+        result.outputs = Some(vec![template_output(
+            product.item.as_deref(),
+            Some(u64::from(product.count)),
+        )]);
     } else if let Some(RecipeRule::SmithingTrim {
         template,
         base,
@@ -713,12 +991,32 @@ fn extract(
         ..
     }) = &recipe.rule
     {
-        result.inputs = Some(
-            [template, base, addition]
-                .into_iter()
-                .map(|v| input(host, v, Consumption::Unknown))
-                .collect(),
-        );
+        result.inputs = Some(smithing_inputs(
+            host,
+            &recipe.json,
+            [
+                ("template", Some(template)),
+                ("base", Some(base)),
+                ("addition", Some(addition)),
+            ],
+            Consumption::Consumed,
+            &|host, value| value.item_keys(host),
+        ));
+    } else if let Some(decoded) =
+        crate::core::recipes::mod_decode::decode(&recipe.kind, &recipe.json)
+    {
+        mod_decoded = true;
+        result.inputs = Some(decoded.inputs);
+        result.outputs = Some(decoded.outputs);
+        result.station = decoded.station.or(result.station);
+        result.time_ticks = decoded.time_ticks.or(result.time_ticks);
+        result.energy = decoded.energy;
+        diagnostics.extend(decoded.diagnostics.into_iter().map(|reason| Diagnostic {
+            recipe_id: Some(recipe.id.clone()),
+            kind: Some(recipe.kind.clone()),
+            serializer: serializer.clone(),
+            reason,
+        }));
     }
     if recipe.kind == "powah:energizing" {
         diagnostics.push(Diagnostic {
@@ -767,10 +1065,12 @@ fn extract(
             reason: "An output item identity is unavailable from the SDK.".into(),
         });
     }
-    let tag_lost = result
-        .inputs
-        .as_ref()
-        .is_some_and(|items| source_tag_identity_lost(&recipe.json, items));
+    // A mod decoder reads tags from its own fields.
+    let tag_lost = !mod_decoded
+        && result
+            .inputs
+            .as_ref()
+            .is_some_and(|items| source_tag_identity_lost(&recipe.json, items));
     if tag_lost {
         if let Some(inputs) = &mut result.inputs {
             for input in inputs {
@@ -1104,5 +1404,254 @@ mod tests {
         assert_eq!(counts.get("unspecified"), Some(&1));
         assert_eq!(counts.values().filter(|&&count| count == 2).count(), 1);
         assert_eq!(counts.len(), 4);
+    }
+
+    fn cooking(id: &str, ticks: u32) -> mod_api::Recipe {
+        let json = serde_json::json!({"type": "minecraft:smelting"});
+        let mut recipe = mod_api::Recipe::new(id, "minecraft:smelting", Arc::new(json));
+        recipe.cooking_time = Some(ticks);
+        recipe
+    }
+
+    fn captured(generation: u64, recipes: Vec<mod_api::Recipe>) -> RecipeGraph {
+        let host = mod_api::testing::FakeHost::new();
+        let recipes: Arc<[mod_api::Recipe]> = recipes.into();
+        capture(
+            &host,
+            generation,
+            vec!["minecraft:smelting".into()],
+            &|_| recipes.clone(),
+        )
+    }
+
+    #[test]
+    fn reload_replaces_an_overridden_recipe() {
+        let mut state = Snapshot::default();
+        state.invalidate();
+        state.publish(captured(1, vec![cooking("test:x", 200)]), tags(1));
+        state.invalidate();
+        assert!(state.graph.is_none());
+        state.publish(captured(2, vec![cooking("test:x", 100)]), tags(2));
+        let graph = state.graph.as_ref().unwrap();
+        assert_eq!(graph.generation, 2);
+        assert_eq!(graph.recipes.len(), 1);
+        assert_eq!(graph.recipes[0].time_ticks, Some(100));
+    }
+
+    #[test]
+    fn reload_drops_a_removed_recipe() {
+        let mut state = Snapshot::default();
+        state.invalidate();
+        let first = captured(1, vec![cooking("test:x", 200), cooking("test:y", 200)]);
+        state.publish(first, tags(1));
+        state.invalidate();
+        state.publish(captured(2, vec![cooking("test:y", 200)]), tags(2));
+        let graph = state.graph.as_ref().unwrap();
+        assert!(graph.recipes.iter().all(|recipe| recipe.id != "test:x"));
+        let debit = Input {
+            ingredient: GraphIngredient::Unknown,
+            amount: Some(1),
+            consumption: Consumption::Consumed,
+        };
+        assert_eq!(
+            state.registry.as_ref().unwrap().checked_debit(1, &debit),
+            Err(GenerationError::Mismatch)
+        );
+    }
+
+    #[test]
+    fn capture_reads_only_the_server_listing() {
+        let host = mod_api::testing::FakeHost::new();
+        let asked = Mutex::new(Vec::new());
+        let kinds = ["b:kind", "a:kind", "b:kind"].map(str::to_owned).to_vec();
+        let graph = capture(&host, 1, kinds, &|kind| {
+            asked.lock().unwrap().push(kind.to_owned());
+            vec![cooking(&format!("{kind}_recipe"), 1)].into()
+        });
+        assert_eq!(*asked.lock().unwrap(), ["a:kind", "b:kind"]);
+        let ids: Vec<_> = graph.recipes.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["a:kind_recipe", "b:kind_recipe"]);
+        let missing = omissions(
+            ["a:recipe/kind_recipe.json", "a:recipe/sub/gone.json"].into_iter(),
+            &graph.recipes,
+        );
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].recipe_id.as_deref(), Some("a:sub/gone"));
+    }
+
+    #[test]
+    fn recipe_source_has_no_client_surface() {
+        let _: fn(&dyn ServerHost) = refresh;
+        let source = include_str!("recipes.rs");
+        let production = source.split("mod tests {").next().unwrap();
+        for name in ["ClientHost", "RecipeView", "recipes_received"] {
+            assert!(!production.contains(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn repeated_tag_loss_marks_inputs_and_diagnoses() {
+        let json = serde_json::json!({
+            "type": "test:custom", "ingredients": ["#c:ores", "#c:ores"]
+        });
+        let mut recipe = mod_api::Recipe::new("test:x", "minecraft:stonecutting", Arc::new(json));
+        let mut flattened = mod_api::Ingredient::of(vec![]);
+        flattened.children = Some((Shape::Compound, vec![]));
+        recipe.rule = Some(RecipeRule::SmithingTrim {
+            template: flattened.clone(),
+            base: flattened.clone(),
+            addition: flattened,
+            pattern: RecipeTrimPattern::Reference("test:p".into()),
+        });
+        let mut diagnostics = Vec::new();
+        let extracted = extract(
+            &mod_api::testing::FakeHost::new(),
+            &recipe,
+            &mut diagnostics,
+        );
+        let inputs = extracted.inputs.unwrap();
+        assert!(
+            inputs
+                .iter()
+                .all(|i| i.ingredient == GraphIngredient::Unknown)
+        );
+        let tagged: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.reason.starts_with("An ingredient tag"))
+            .collect();
+        assert_eq!(tagged.len(), 1);
+        assert_eq!(tagged[0].recipe_id.as_deref(), Some("test:x"));
+    }
+
+    #[test]
+    fn smithing_transform_keeps_tags_and_result() {
+        let host = mod_api::testing::FakeHost::new();
+        let source = serde_json::json!({"base": "#c:swords", "addition": "#t"});
+        let value = mod_api::Ingredient::of(vec![]);
+        let empty = |_: &dyn Host, _: &mod_api::Ingredient| Ok(Arc::<[ItemKey]>::from([]));
+        let inputs = smithing_inputs(
+            &host,
+            &source,
+            [
+                ("template", None),
+                ("base", Some(&value)),
+                ("addition", Some(&value)),
+            ],
+            Consumption::Consumed,
+            &empty,
+        );
+        assert_eq!(
+            inputs.iter().map(|i| &i.ingredient).collect::<Vec<_>>(),
+            [
+                &GraphIngredient::ItemTag("c:swords".into()),
+                &GraphIngredient::ItemTag("t".into())
+            ]
+        );
+        assert!(
+            inputs
+                .iter()
+                .all(|i| i.consumption == Consumption::Consumed)
+        );
+        assert_eq!(
+            template_output(Some("minecraft:netherite_sword"), Some(1)).ingredient,
+            GraphIngredient::Item {
+                id: "minecraft:netherite_sword".into(),
+                metadata: Metadata::IdOnly,
+            }
+        );
+    }
+
+    #[test]
+    fn brewing_recipe_has_stand_inputs_and_output() {
+        let json: serde_json::Value = serde_json::from_str(include_str!(
+            "../core/recipes/fixtures/vanilla_26_3/brewing_potion_water_nether_wart.json"
+        ))
+        .unwrap();
+        let recipe = mod_api::Recipe::new(
+            "minecraft:brewing/potion_water_nether_wart",
+            "minecraft:brewing",
+            Arc::new(json),
+        );
+        let mut diagnostics = Vec::new();
+        let extracted = extract(
+            &mod_api::testing::FakeHost::new(),
+            &recipe,
+            &mut diagnostics,
+        );
+        assert_eq!(
+            extracted.station,
+            Some(BlockId("minecraft:brewing_stand".into()))
+        );
+        let inputs = extracted.inputs.unwrap();
+        assert_eq!(
+            inputs[0].ingredient,
+            GraphIngredient::Item {
+                id: "minecraft:potion".into(),
+                metadata: potion_metadata("minecraft:water"),
+            }
+        );
+        assert_eq!(
+            inputs[1].ingredient,
+            GraphIngredient::Item {
+                id: "minecraft:nether_wart".into(),
+                metadata: Metadata::IdOnly,
+            }
+        );
+        assert_eq!(
+            extracted.outputs.unwrap()[0].ingredient,
+            GraphIngredient::Item {
+                id: "minecraft:potion".into(),
+                metadata: potion_metadata("minecraft:awkward"),
+            }
+        );
+        assert!(diagnostics.is_empty());
+    }
+
+    #[test]
+    fn special_crafting_is_on_the_crafting_table() {
+        assert_eq!(
+            station(Some("minecraft:crafting_transmute"), "minecraft:crafting"),
+            Some(BlockId("minecraft:crafting_table".into()))
+        );
+    }
+
+    #[test]
+    fn crafting_remainders_are_outputs_noted_once() {
+        let host = mod_api::testing::FakeHost::new();
+        let value = mod_api::Ingredient::of(vec![]);
+        let bucket = template_output(Some("minecraft:bucket"), Some(1));
+        let remainder = bucket.clone();
+        let remainders = move |_: &dyn Host, _: &mod_api::Ingredient| vec![Some(remainder.clone())];
+        let (mut outputs, mut diagnostics) = (Vec::new(), Vec::new());
+        for _ in 0..2 {
+            add_remainders(
+                &host,
+                &[(&value, Some(1))],
+                &remainders,
+                &mut outputs,
+                &mut diagnostics,
+            );
+        }
+        assert_eq!(outputs, [bucket.clone(), bucket]);
+        assert_eq!(diagnostics.len(), 1);
+    }
+
+    #[test]
+    fn mod_recipe_kinds_go_through_the_mod_decoder() {
+        let json = serde_json::json!({
+            "type": "ae2:charger",
+            "ingredient": "ae2:certus_quartz_crystal",
+            "result": {"id": "ae2:charged_certus_quartz_crystal"}
+        });
+        let recipe = mod_api::Recipe::new("ae2:charger/test", "ae2:charger", Arc::new(json));
+        let mut diagnostics = Vec::new();
+        let extracted = extract(
+            &mod_api::testing::FakeHost::new(),
+            &recipe,
+            &mut diagnostics,
+        );
+        assert_eq!(extracted.station, Some(BlockId("ae2:charger".into())));
+        assert_eq!(extracted.inputs.map(|inputs| inputs.len()), Some(1));
+        assert_eq!(extracted.outputs.map(|outputs| outputs.len()), Some(1));
     }
 }
