@@ -3040,6 +3040,7 @@
   "ui.foundry_settlements.activity_fleeing": "يفرّ",
   "config.foundry_settlements.zombie_infection": "عدوى الزومبي للمستوطنين",
   "config.foundry_settlements.horse_riding": "ركوب المستوطنين للخيل",
+  "config.foundry_settlements.vehicle_riding": "رحلات المستوطنين بالقوارب وعربات المناجم",
   "block.foundry_settlements.compacted_plasteel": "بلاستيل مضغوط",
   "block.foundry_settlements.deepslate_compacted_plasteel": "بلاستيل مضغوط في صخر عميق",
   "block.foundry_settlements.silver_ore": "خام الفضة",
