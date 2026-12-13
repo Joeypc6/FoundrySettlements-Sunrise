@@ -126,7 +126,7 @@ fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: u
         }
     }
     for (pos, guard) in spawn {
-        super::hive::spawn_insect(host, level, &guard, &super::hive::insect_tags(pos, number), true);
+        super::hive::spawn_insect(host, level, &guard, &super::hive::insect_tags(pos, number), Some(pos));
     }
     let camp = &state.camps[ci];
     let way = lang::text(&fire_fighting::direction(camp.hall.unwrap_or(camp.center), placed[0]));

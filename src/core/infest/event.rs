@@ -140,6 +140,12 @@ pub fn prune_hives(camp: &mut Camp, gone: impl Fn(Pos) -> bool) -> Vec<Site> {
     removed
 }
 
+/// What a lost hive of `outbreak` releases: `None` for nothing, else whether the outbreak still has a hive.
+pub fn avengers(camp: &Camp, outbreak: u32, alive: usize, peaceful: bool, rules: &Settings) -> Option<bool> {
+    let stands = || camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && s.outbreak.unwrap_or(0) == outbreak);
+    (rules.enabled && !peaceful && alive == 0).then(stands)
+}
+
 /// Lists a hive block the colony has no site for; true when it was new.
 pub fn track_hive(camp: &mut Camp, pos: Pos, outbreak: u32) -> bool {
     if camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && s.pos == pos) {

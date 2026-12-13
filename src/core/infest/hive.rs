@@ -15,6 +15,8 @@ pub const JELLY_DROP: u32 = 20;
 /// No more jelly while this much lies next to the hive.
 pub const JELLY_CROWD: u32 = 40;
 pub const INSECTS_PER_HIVE: usize = 2;
+/// The longest life `item_expire` can give a dropped item: two jelly drops pile up within it.
+pub const JELLY_LIFE_TICKS: i32 = 32_766;
 pub const DORMANT_TEMP_C: f32 = -17.0;
 pub const HEAT_TARGET_C: f32 = 38.0;
 
@@ -54,6 +56,16 @@ pub fn schedule(hive: &mut Hive, now: u64) {
 
 pub fn is_dormant(temp_c: f32) -> bool {
     temp_c.is_nan() || temp_c <= DORMANT_TEMP_C
+}
+
+/// Whether the hive acts at all; only then are its counts worth gathering.
+pub fn is_awake(temp_c: f32, rules: &Settings) -> bool {
+    rules.enabled && !is_dormant(temp_c)
+}
+
+/// Extra life for a dropped item whose lifespan ran out.
+pub fn jelly_extra_life(is_jelly: bool, beside_hive: bool) -> i32 {
+    if is_jelly && beside_hive { JELLY_LIFE_TICKS } else { 0 }
 }
 
 pub fn due(clock: u64, now: u64) -> bool {

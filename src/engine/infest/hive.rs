@@ -4,7 +4,7 @@ use super::{hive_of_nbt, hive_to_nbt, spot};
 use crate::core::body::Rng;
 use crate::core::camp::Camp;
 use crate::core::claims::Claim;
-use crate::core::infest::{HIVE_BLOCK, HIVE_JELLY, Hive, INSECTS, Note, Settings, SiteKind, event, hive, spot as rule};
+use crate::core::infest::{HIVE_BLOCK, HIVE_JELLY, Hive, INSECTS, Note, Settings, SiteKind, event, hive, insects, spot as rule};
 use crate::core::mobs::traits::MobTag;
 use crate::core::{Pos, World};
 use crate::engine::animals::table;
@@ -107,22 +107,24 @@ fn read_hive(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Hive> {
 
 /// Spawns up to `count` insects on free floor around `centre`, carrying `tags`; returns how many came.
 #[allow(clippy::too_many_arguments)]
-fn release(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, centre: Pos, count: usize, first: usize, tags: &[String], stay: bool) -> usize {
+fn release(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, centre: Pos, count: usize, first: usize, tags: &[String], home: Option<Pos>) -> usize {
     let guards = {
         let w = damage::view(host, level, &mut state.cargo, &mut state.creatures);
         let stands = |q: Pos| spot::standable(&w, q);
         let allowed = |kind: &str| super::event::spawns(&**w.host.borrow(), &state.rules, kind);
         event::plan_spawns(centre, count, first, &mut Vec::new(), &allowed, &stands)
     };
-    guards.iter().filter(|g| spawn_insect(host, level, g, tags, stay)).count()
+    guards.iter().filter(|g| spawn_insect(host, level, g, tags, home)).count()
 }
 
-pub(super) fn spawn_insect(host: &mut dyn ServerHost, level: LevelRef, guard: &event::Guard, tags: &[String], stay: bool) -> bool {
+/// An insect with a `home` hive persists and stays by it.
+pub(super) fn spawn_insect(host: &mut dyn ServerHost, level: LevelRef, guard: &event::Guard, tags: &[String], home: Option<Pos>) -> bool {
     let shift = if guard.kind == INSECTS[0] { 1.0 } else { 0.5 };
     let at = [f64::from(guard.cell[0]) + shift, f64::from(guard.cell[1]), f64::from(guard.cell[2]) + shift];
     let Some(entity) = level.spawn_mob(host, guard.kind, at, SpawnReason::Event) else { return false };
-    if let Some(mob) = host.mob(entity).filter(|_| stay) {
+    if let (Some(mob), Some(home)) = (host.mob(entity), home) {
         let _ = mob.set_persistence_required(host);
+        let _ = mob.restrict_to(host, home, insects::DEFENCE_RADIUS as i32);
     }
     table::set_mob_tag(host, entity, MobTag::Hive, true);
     for tag in tags {
@@ -131,15 +133,27 @@ pub(super) fn spawn_insect(host: &mut dyn ServerHost, level: LevelRef, guard: &e
     true
 }
 
+fn jelly_count(host: &dyn ServerHost, item: ItemEntityRef) -> u32 {
+    item.with_stack(host, |v| v.project().and_then(|s| Some((s.item().id(host)? == HIVE_JELLY).then_some(s.count())))).flatten().flatten().unwrap_or(0)
+}
+
 fn jelly_near(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> u32 {
     let mut n = 0;
-    visit_box(host, level, pos, pos, 1, &mut |e| {
-        let stack = host.item_entity(e).and_then(|item| {
-            item.with_stack(host, |v| v.project().and_then(|s| Some((s.item().id(host)? == HIVE_JELLY).then_some(s.count())))).flatten().flatten()
-        });
-        n += stack.unwrap_or(0);
-    });
+    visit_box(host, level, pos, pos, 1, &mut |e| n += host.item_entity(e).map_or(0, |item| jelly_count(host, item)));
     n
+}
+
+fn beside_hive(host: &dyn Host, level: LevelRef, cell: Pos) -> bool {
+    (-1..=1).any(|x| (-1..=1).any(|y| (-1..=1).any(|z| block_at(host, level, offset(cell, [x, y, z])) == Some(HIVE_BLOCK))))
+}
+
+/// Jelly lying by its hive outlives the 6000 ticks of a dropped item; touches no state.
+pub fn item_expire(host: &mut dyn ServerHost, event: &mut ItemExpireEvent) {
+    let jelly = jelly_count(&*host, event.item) > 0;
+    let entity = event.item.entity();
+    let beside = jelly
+        && entity.level(&*host).zip(entity.position(&*host)).is_some_and(|(level, at)| beside_hive(&*host, level, at.map(|v| v.floor() as i32)));
+    event.extra_life = event.extra_life.max(hive::jelly_extra_life(jelly, beside));
 }
 
 fn drop_jelly(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, count: u32) {
@@ -233,23 +247,24 @@ fn tick_hive(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, pos:
     };
     let Some(temp) = temp else { return };
     let (mut here, mut all, mut hives, mut jelly) = (0, 0, 0, 0);
-    if hive::due(data.next_insect, now) {
+    let awake = hive::is_awake(temp, &rules);
+    if awake && hive::due(data.next_insect, now) {
         here = count_tagged(&*host, level, pos, pos, &home_tag(pos));
         all = outbreak_insects(&*host, level, camp, pos, data.outbreak);
     }
-    if hive::due(data.next_spread, now) {
+    if awake && hive::due(data.next_spread, now) {
         hives = match ci {
             Some(_) => event::standing_hives(camp),
             None => hive_blocks(&*host, level, pos, CAMPLESS_REACH).len(),
         };
     }
-    if hive::due(data.next_jelly, now) {
+    if awake && hive::due(data.next_jelly, now) {
         jelly = jelly_near(&*host, level, pos);
     }
     let step = hive::step(&mut data, now, temp, here, all, hives, jelly, &rules);
     if step.spawn_insect && !peaceful(&*host, level) {
         let turn = (now / hive::INSECT_TICKS) as usize;
-        release(host, level, state, pos, 1, turn, &insect_tags(pos, data.outbreak), true);
+        release(host, level, state, pos, 1, turn, &insect_tags(pos, data.outbreak), Some(pos));
     }
     if step.drop_jelly > 0 {
         drop_jelly(host, level, pos, step.drop_jelly);
@@ -290,8 +305,10 @@ pub(super) fn drop_gone(host: &mut dyn ServerHost, level: LevelRef, state: &mut 
         for site in gone {
             state.dirty = true;
             let outbreak = site.outbreak.unwrap_or(0);
-            if !peaceful(&*host, level) && outbreak_insects(&*host, level, &state.camps[ci], site.pos, outbreak) == 0 {
-                release(host, level, state, site.pos, 2, 0, &insect_tags(site.pos, outbreak), true);
+            let alive = outbreak_insects(&*host, level, &state.camps[ci], site.pos, outbreak);
+            let calm = peaceful(&*host, level);
+            if let Some(stands) = event::avengers(&state.camps[ci], outbreak, alive, calm, &Settings::of(&state.rules)) {
+                release(host, level, state, site.pos, 2, 0, &insect_tags(site.pos, outbreak), stands.then_some(site.pos));
             }
         }
     }
@@ -301,7 +318,7 @@ pub(super) fn drop_gone(host: &mut dyn ServerHost, level: LevelRef, state: &mut 
 fn wake(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     for ci in 0..state.camps.len() {
         let Some((pos, count)) = state.camps[ci].infest.wake.take() else { continue };
-        if peaceful(&*host, level) || release(host, level, state, pos, count as usize, now as usize, &[], false) == 0 {
+        if peaceful(&*host, level) || release(host, level, state, pos, count as usize, now as usize, &[], None) == 0 {
             continue;
         }
         let message = tr!("message.foundry_settlements.infest_wake", "Miners broke into a nest! Insects are coming out of the rock.");

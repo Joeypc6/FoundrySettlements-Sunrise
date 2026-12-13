@@ -105,6 +105,10 @@ pub fn break_block(host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) {
     sites::break_block(host, event);
 }
 
+pub fn item_expire(host: &mut dyn ServerHost, event: &mut ItemExpireEvent) {
+    hive::item_expire(host, event);
+}
+
 pub fn block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
     hive::block_drops(level, event)
 }

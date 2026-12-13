@@ -264,6 +264,20 @@ mod mining {
     }
 
     #[test]
+    fn a_lost_hive_releases_insects_that_stay_only_while_the_outbreak_has_a_hive() {
+        let rules = Settings::default();
+        let mut camp = camp();
+        track_hive(&mut camp, [1, 2, 3], 4);
+        assert_eq!(avengers(&camp, 4, 0, false, &rules), Some(true));
+        assert_eq!(avengers(&camp, 5, 0, false, &rules), Some(false));
+        prune_hives(&mut camp, |_| true);
+        assert_eq!(avengers(&camp, 4, 0, false, &rules), Some(false));
+        assert_eq!(avengers(&camp, 4, 1, false, &rules), None);
+        assert_eq!(avengers(&camp, 4, 0, true, &rules), None);
+        assert_eq!(avengers(&camp, 4, 0, false, &Settings { enabled: false, ..rules }), None);
+    }
+
+    #[test]
     fn a_miner_nest_spawns_on_separate_free_cells() {
         let floor = |p: [i32; 3]| p[1] == 0 && p[0].abs() <= 2 && p[2].abs() <= 2;
         let mut taken = Vec::new();

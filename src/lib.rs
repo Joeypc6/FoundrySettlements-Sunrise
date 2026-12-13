@@ -161,6 +161,10 @@ impl Hooks for Mod {
     }
 
     /// Prosthetics, bionics and relic parts say what they do (client, touches no state).
+    fn item_expire(&self, host: &mut dyn ServerHost, event: &mut ItemExpireEvent) {
+        engine::infest::item_expire(host, event);
+    }
+
     fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
         engine::sculpture_stack::tooltip(host, event);
         engine::part_item::bionic_tooltip(host, event);

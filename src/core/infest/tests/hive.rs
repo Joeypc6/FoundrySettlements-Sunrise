@@ -45,6 +45,23 @@ mod clocks {
     }
 
     #[test]
+    fn jelly_by_its_hive_lives_long_enough_for_two_drops() {
+        assert_eq!(jelly_extra_life(true, true), JELLY_LIFE_TICKS);
+        assert!(JELLY_LIFE_TICKS as u64 > 2 * JELLY_MAX_TICKS);
+        for (jelly, beside) in [(true, false), (false, true), (false, false)] {
+            assert_eq!(jelly_extra_life(jelly, beside), 0);
+        }
+    }
+
+    #[test]
+    fn a_sleeping_or_switched_off_hive_is_not_awake() {
+        let rules = Settings::default();
+        assert!(is_awake(20.0, &rules));
+        assert!(!is_awake(-20.0, &rules));
+        assert!(!is_awake(20.0, &Settings { enabled: false, ..rules }));
+    }
+
+    #[test]
     fn caps_hold_insects_and_spread() {
         let rules = Settings { insect_cap: 5, max_hives: 3, ..Settings::default() };
         let run = |here, all, hives, rules: &Settings| {

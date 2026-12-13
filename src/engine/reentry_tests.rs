@@ -207,6 +207,7 @@ enum Hook {
     InfestBreakBlock,
     InfestBlockDrops,
     InfestBlockBurn,
+    InfestItemExpire,
     MobJoined,
     MobLeft,
     MobFinalize,
@@ -317,6 +318,7 @@ const ALL_HOOKS: [Hook; 101] = [
     Hook::InfestBreakBlock,
     Hook::InfestBlockDrops,
     Hook::InfestBlockBurn,
+    Hook::InfestItemExpire,
     Hook::MobJoined,
     Hook::MobLeft,
     Hook::MobFinalize,
@@ -544,7 +546,9 @@ impl Hook {
             | Hook::InfestEntityPlace
             | Hook::InfestBreakBlock
             | Hook::InfestBlockDrops
-            | Hook::InfestBlockBurn => {
+            | Hook::InfestBlockBurn
+            // Reads the item entity and the blocks around it.
+            | Hook::InfestItemExpire => {
                 let _ = super::animals::table::get(9999);
             }
             Hook::MobLeft => super::mobs::left(9999),
@@ -632,6 +636,7 @@ enum Op {
     Give,
     Explosion,
     GameFireTick,
+    ItemExpires,
     PrimeTnt,
     FireOddsRead,
     PlayerLeftClick,
@@ -690,6 +695,7 @@ const ALL_OPS: [Op; 54] = [
     Op::Give,
     Op::Explosion,
     Op::GameFireTick,
+    Op::ItemExpires,
     Op::PrimeTnt,
     Op::FireOddsRead,
     Op::PlayerLeftClick,
@@ -777,6 +783,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],
         Op::GuestMenuButton => &[Hook::MenuButtonValid, Hook::MenuButton],
+        Op::ItemExpires => &[Hook::InfestItemExpire],
         Op::GameFireTick => &[Hook::BlockIgnite, Hook::BlockSpread, Hook::BlockBurn, Hook::InfestBlockBurn],
         Op::PrimeTnt => &[Hook::RaiderJoined, Hook::AnimalJoined, Hook::InfestJoined],
         Op::FireOddsRead => &[Hook::FireOdds],
