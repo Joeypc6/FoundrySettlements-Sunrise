@@ -707,6 +707,7 @@
   "message.foundry_settlements.claimed_break": "Dieses Land gehört zu %s.",
   "message.foundry_settlements.hall_refused": "Das Rathaus kann hier nicht stehen: %s.",
   "message.foundry_settlements.hall_busy": "Versuche, das Rathaus gleich noch einmal zu platzieren.",
+  "message.foundry_settlements.colonies_paused": "Kolonien sind pausiert: Der Koloniespeicher dieser Welt kann nicht gelesen werden.",
   "message.foundry_settlements.hall_broken": "%s hat jetzt kein Rathaus; setze eines auf sein Land, um es wiederherzustellen.",
   "message.foundry_settlements.hall_founded": "%s gegründet. Sein Land reicht %s Chunks um das Rathaus. %s sind angekommen. Benutze das Rathaus, um die Kolonieansicht zu öffnen.",
   "message.foundry_settlements.hall_restored": "%s hat wieder ein Rathaus.",
