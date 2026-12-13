@@ -37,7 +37,8 @@ const BIG_BLAZE: usize = 32;
 const LOOK: f64 = 48.0;
 
 /// The fire odds `(ignite, burn)` Foundry's own blocks answer vanilla with (FIRE.md section 2).
-const OWN_ODDS: [(&str, (i32, i32)); 12] = [
+const OWN_ODDS: [(&str, (i32, i32)); 13] = [
+    ("hive", (30, 20)),
     ("shingles", (30, 20)),
     ("chair", (30, 20)),
     ("dining_table", (30, 20)),
@@ -601,8 +602,8 @@ fn with_world<R>(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, 
     out
 }
 
-fn spot(p: Pos) -> String {
-    format!("{} {} {}", p[0], p[1], p[2])
+fn spot(p: Pos) -> Text {
+    super::lang::text(&crate::core::line::coords(p))
 }
 
 fn no_overworld() -> Text {
@@ -625,7 +626,7 @@ pub fn ignite_command(host: &mut dyn ServerHost, player: PlayerRef, size: f32) -
         let areas: Vec<Footprint> = state.camps.iter().map(Camp::fire_footprint).collect();
         let i = owner_of(&areas, target).ok_or_else(|| tr!("message.foundry_settlements.blaze_outside", "That block is outside every colony's land."))?;
         if with_world(host, level, state, i, |camp, w| camp.ignite_at(w, target, size, Cause::Debug)) {
-            Ok(tr!("message.foundry_settlements.blaze_lit", "Fire lit at %s.", spot(target)))
+            Ok(trx!("message.foundry_settlements.blaze_lit", "Fire lit at %s.", spot(target)))
         } else {
             Err(tr!("message.foundry_settlements.blaze_nothing", "Nothing there catches fire."))
         }
@@ -686,14 +687,14 @@ pub fn list_command(host: &mut dyn ServerHost) -> (i32, Vec<Text>) {
         let rows: Vec<Text> = all()
             .take(12)
             .map(|f| {
-                tr!(
+                trx!(
                     "message.foundry_settlements.blaze_row",
                     "%s at %s: size %s, fuel %s, cause %s",
-                    crate::core::short(&f.block).to_owned(),
+                    super::lang::lit(crate::core::short(&f.block)),
                     spot(f.at),
-                    format!("{:.2}", f.size),
-                    format!("{:.0}", f.hp),
-                    format!("{:?}", f.cause)
+                    super::lang::lit(format!("{:.2}", f.size)),
+                    super::lang::lit(format!("{:.0}", f.hp)),
+                    super::lang::lit(format!("{:?}", f.cause))
                 )
             })
             .collect();

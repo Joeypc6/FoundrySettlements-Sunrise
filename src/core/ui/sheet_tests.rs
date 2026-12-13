@@ -5,11 +5,12 @@
 use super::build::{self, Targets};
 use super::compose::{self, Cmd, Env, Frame, Target, compose};
 use super::ids::{Act, Id};
+use super::orders::{DamagedRow, Orders};
 use super::paper::{self, PaperView, Row, RowButton, Tone};
 use super::paper_tests::{en, english};
 use super::registry::{self, Window};
 use super::sheet;
-use super::view::{Body, MAX_BYTES, View};
+use super::view::{Body, MAX_BYTES, Txt, View};
 use crate::core::body::{Kind, Side};
 use crate::core::camp::{Camp, ZoneKind};
 use crate::core::events::{Guest, Role};
@@ -339,6 +340,109 @@ fn stock_search_sort_and_hover_locations_work() {
     assert_eq!(name_icons, ["minecraft:bread", "minecraft:cobblestone", "minecraft:oak_log"]);
 }
 
+/// A viewer's language: the mod's file plus the vanilla names the test needs.
+fn viewer(locale: &str, vanilla: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+    let path = root().join(format!("assets/foundry_settlements/lang/{locale}.json"));
+    let map: std::collections::HashMap<String, String> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    move |key| map.get(key).cloned().or_else(|| vanilla.iter().find(|(k, _)| *k == key).map(|(_, v)| (*v).to_owned()))
+}
+
+const TURKISH: &[(&str, &str)] = &[("language.code", "tur_TR"), ("block.minecraft.oak_log", "Meşe kütüğü"), ("item.minecraft.stick", "Çubuk")];
+const ARABIC: &[(&str, &str)] = &[("language.code", "ara_SA"), ("block.minecraft.oak_log", "جذع بلوط"), ("item.minecraft.stick", "عصا")];
+
+#[test]
+fn goods_rows_and_tips_use_the_viewers_language() {
+    use crate::core::stock::{Category, StockEntry, StockLocation, StorageKind};
+    use super::compose::{StockFilter, StockSort};
+    let mut f = fixture();
+    let entry = |item: &str, locations| StockEntry { item: item.into(), count: 64, category: Category::Materials, locations, quality: Some(4), rot_pct: Some(30), deterioration_pct: Some(5) };
+    let kinds = [StorageKind::Stockpile, StorageKind::Staging, StorageKind::IceBox, StorageKind::Freezer, StorageKind::Placed, StorageKind::Carried, StorageKind::Hut(String::new()), StorageKind::Hut("builder".into())];
+    let many = (0..20).map(|i| StockLocation { kind: StorageKind::Hut(format!("custom_{i}")), count: 1 });
+    let locations: Vec<StockLocation> = kinds.into_iter().map(|kind| StockLocation { kind, count: 7 }).chain(many).collect();
+    f.live.stock_entries = vec![entry("minecraft:oak_log", locations), entry("mymod:iron_gear", Vec::new())];
+    let stored = f.live.stock_entries.clone();
+    let (view, _) = f.view(Screen::Stock, f.camp.owner);
+    assert_eq!(View::decode(&view.encode()), Some(view.clone()));
+    assert_eq!(f.live.stock_entries, stored);
+    for (locale, vanilla, name, stockpile, quality, rot) in [
+        ("tr_tr", TURKISH, "Meşe kütüğü", "Depo: 7", "Mükemmel", "Çürüme %30"),
+        ("ar_sa", ARABIC, "جذع بلوط", "المخزن: 7", "ممتاز", "التعفن 30%"),
+    ] {
+        let tr = viewer(locale, vanilla);
+        let measure = |s: &str| s.chars().count() as f32 * 2.0;
+        let draw = |pointer| compose::compose_stock(&view, 0, StockFilter { query: "", sort: StockSort::Count, focused: false }, &Env { measure: &measure, tr: &tr, pointer, pressed: None });
+        let frame = draw([0.0, 0.0]);
+        let shown: Vec<&str> = frame.cmds.iter().filter_map(|c| if let Cmd::Text { text, .. } = c { Some(text.as_str()) } else { None }).collect();
+        assert!(shown.contains(&name), "{locale}: {shown:?}");
+        assert!(shown.contains(&"Iron gear"), "{locale}: {shown:?}");
+        assert!(!shown.iter().any(|t| t.contains("minecraft") || t.contains("mymod") || t.contains("İron")), "{locale}: {shown:?}");
+        let tip = frame.hits.iter().filter_map(|h| h.tip.as_deref()).find(|t| t.contains(stockpile)).unwrap_or_else(|| panic!("{locale}: no location tip"));
+        for want in [quality, rot, "custom 19: 1"] {
+            assert!(tip.contains(want), "{locale} {want}: {tip}");
+        }
+        assert!(!tip.contains("Stockpile") && !tip.contains("foundry_settlements"), "{locale}: {tip}");
+        assert_eq!(tip.lines().count(), 30, "{tip}");
+        let found = compose::compose_stock(&view, 0, StockFilter { query: &name.to_lowercase(), sort: StockSort::Name, focused: true }, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None });
+        assert!(found.cmds.iter().any(|c| matches!(c, Cmd::Item { item, .. } if item == "minecraft:oak_log")), "{locale}");
+    }
+}
+
+#[test]
+fn item_names_in_job_lines_follow_the_viewer_and_fall_back_to_the_id() {
+    use crate::core::jobs::{Detail, Job, JobKey};
+    let job = |seed: &str| Job { key: JobKey::Dig { pos: [0, 0, 0] }, at: [0, 0, 0], urgent: false, detail: Detail::Plant { seed: seed.into() } };
+    let line = crate::core::camp::describe(&job("minecraft:stick"));
+    let modded = crate::core::camp::describe(&job("mymod:iron_gear"));
+    assert_eq!(line.to_english(), "Plant stick");
+    for (locale, vanilla, name) in [("tr_tr", TURKISH, "Çubuk"), ("ar_sa", ARABIC, "عصا")] {
+        let tr = viewer(locale, vanilla);
+        let shown = Txt::from(&line).render(&tr);
+        assert!(shown.contains(name) && !shown.contains("stick"), "{locale}: {shown}");
+        let shown = Txt::from(&modded).render(&tr);
+        assert!(shown.contains("iron gear") && !shown.contains("mymod"), "{locale}: {shown}");
+        let hall = crate::core::hall::Txt::from(&line).render(&tr);
+        assert!(hall.contains(name), "{locale}: {hall}");
+    }
+    assert_eq!(crate::core::hall::Txt::from(&modded).english(), modded.to_english());
+}
+
+#[test]
+fn reason_and_memory_lines_name_items_in_the_viewers_language() {
+    use crate::core::Reason;
+    let tr = viewer("tr_tr", TURKISH);
+    let stick = "minecraft:stick".to_owned();
+    let gift = crate::core::people::EventKind::Gift { item: stick.clone(), from: Default::default() };
+    for line in [Reason::WaitingFor(stick.clone()).line(), Reason::MissingPart(stick.clone()).line(), Reason::PartRotten(stick.clone()).line(), gift.describe()] {
+        let shown = Txt::from(&line).render(&tr);
+        assert!(shown.contains("Çubuk") && !shown.contains("stick"), "{shown}");
+    }
+}
+
+const TURKISH_SEARCH: &[(&str, &str)] = &[("language.code", "tur_TR"), ("item.minecraft.string", "İp"), ("item.minecraft.potion", "İksir"), ("block.minecraft.lantern", "Işık"), ("block.minecraft.sand", "Kum")];
+
+#[test]
+fn turkish_stock_search_and_sort_fold_the_dotted_and_dotless_i() {
+    use crate::core::stock::{Category, StockEntry};
+    use super::compose::{StockFilter, StockSort};
+    let mut f = fixture();
+    let ids = ["minecraft:sand", "mymod:iron_gear", "minecraft:string", "minecraft:lantern", "minecraft:potion"];
+    f.live.stock_entries = ids.iter().map(|item| StockEntry { item: (*item).into(), count: 1, category: Category::Materials, locations: Vec::new(), quality: None, rot_pct: None, deterioration_pct: None }).collect();
+    let (view, _) = f.view(Screen::Stock, f.camp.owner);
+    let turkish = viewer("tr_tr", TURKISH_SEARCH);
+    let english = viewer("en_us", &[("language.code", "en_us"), ("item.minecraft.string", "String")]);
+    let found = |tr: &dyn Fn(&str) -> Option<String>, query: &str| -> Vec<String> {
+        let frame = compose::compose_stock(&view, 0, StockFilter { query, sort: StockSort::Name, focused: true }, &Env { measure: &|_| 1.0, tr, pointer: [0.0, 0.0], pressed: None });
+        frame.cmds.iter().filter_map(|c| if let Cmd::Item { item, .. } = c { Some(item.clone()) } else { None }).collect()
+    };
+    for (query, item) in [("ip", "minecraft:string"), ("İp", "minecraft:string"), ("iksir", "minecraft:potion"), ("ışık", "minecraft:lantern"), ("Işık", "minecraft:lantern"), ("iron", "mymod:iron_gear"), ("Iron", "mymod:iron_gear"), ("Iron gear", "mymod:iron_gear"), ("Iron g", "mymod:iron_gear")] {
+        assert_eq!(found(&turkish, query), [item], "{query}");
+    }
+    assert_eq!(found(&turkish, ""), ["minecraft:potion", "minecraft:string", "mymod:iron_gear", "minecraft:sand", "minecraft:lantern"]);
+    for query in ["string", "STRING", "Iron"] {
+        assert_eq!(found(&english, query).len(), 1, "{query}");
+    }
+}
+
 /// A stockpile of hundreds of kinds still opens: the list stops at the budget and says how many more.
 #[test]
 fn a_huge_stock_stays_under_the_wire_budget() {
@@ -513,7 +617,8 @@ fn every_lang_key_of_the_sheets_is_in_both_languages() {
             }
         }
     }
-    keys.extend(asked.into_inner());
+    // Item names probe `item.` then `block.` keys of any id, most of them vanilla's.
+    keys.extend(asked.into_inner().into_iter().filter(|k| k != compose::LANGUAGE_CODE && !k.starts_with("item.") && !k.starts_with("block.")));
     keys.extend(registry::tabs(Window::Colony).iter().map(|t| t.title.to_owned()));
     keys.sort();
     keys.dedup();
@@ -599,4 +704,64 @@ fn storage_access_page_lists_excluded_chests_and_paginates() {
     assert!(matches!(&paper.rows[0], Row::Button { enabled: false, .. }));
     let (_, next) = f.view(Screen::StockStorage(1), f.camp.owner);
     assert!(next.rows.contains(&Click::ToggleStorage { pos: [100, 64, 0] }));
+}
+
+fn repair_tip(manage: bool, held: bool, ordered: bool) -> String {
+    let damaged = vec![DamagedRow { name: Txt::lit("Farm"), blocks: 3, needs: Txt::lit("3 oak planks"), held, ordered, armed: false }];
+    let body = Body::Orders(Orders { rows: Vec::new(), damaged, total: 0, requests: 0 });
+    let view = View { title: Txt::lit("t"), scroll: 0, manage, edit_perms: manage, hidden_tabs: 0, body };
+    let hit = run(&view, 0, [-1.0, -1.0]).hits.into_iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::DamageRepair)).expect("the repair button");
+    assert_eq!(hit.enabled, manage && !held && !ordered);
+    hit.tip.expect("a tooltip")
+}
+
+#[test]
+fn a_disabled_repair_button_says_why() {
+    let tr = english();
+    assert_eq!(repair_tip(true, true, false), tr("message.foundry_settlements.repair_held").unwrap());
+    assert_eq!(repair_tip(true, false, true), tr("ui.foundry_settlements.damage_ordered_tip").unwrap());
+}
+
+#[test]
+fn a_repair_refused_for_rank_says_no_rights() {
+    let no_rights = english()("ui.foundry_settlements.no_rights").unwrap();
+    for (held, ordered) in [(false, false), (true, false), (false, true)] {
+        assert_eq!(repair_tip(false, held, ordered), no_rights, "held {held}, ordered {ordered}");
+    }
+}
+
+fn hut_repair_button(viewer: u128, held: bool, ordered: bool) -> (bool, String) {
+    let (mut camp, wp, _) = super::paper_tests::camp();
+    camp.permissions.set_rank(FRIEND, Rank::Friend);
+    camp.rt.damage.settings.auto = false;
+    let origin = camp.workplaces[0].origin;
+    let part = crate::core::blueprint::hut(Work::Farm, 1).parts[0].clone();
+    let pos = [origin[0] + part.at[0], origin[1] + part.at[1], origin[2] + part.at[2]];
+    let seen = crate::core::damage::Seen { pos, block: part.block.clone(), props: Vec::new(), turned: false };
+    assert!(camp.record_removed(origin, vec![seen], 100));
+    if ordered {
+        assert_eq!(camp.repair_now().orders, 1);
+    }
+    if held {
+        camp.fires.fires.push(crate::core::fire::Fire { at: pos, block: part.block, size: 0.5, hp: 100.0, flam: 1.0, cause: crate::core::fire::Cause::Debug, next: u64::MAX, visual: None, incident: 0 });
+    }
+    let (view, targets) = build::view(&camp, Screen::HutTab(wp, 2), viewer, &Live::default(), 0).unwrap();
+    let Body::Hut(p) = view.body else { panic!("expected the hut window") };
+    let row = targets.rows.iter().position(|c| *c == Click::DamageRepair { building: origin }).expect("the repair row");
+    let Row::Button { tip: Some(tip), enabled, .. } = &p.rows[row] else { panic!("expected a button with a tooltip") };
+    (*enabled, en(tip))
+}
+
+#[test]
+fn the_hut_repair_button_puts_the_rank_refusal_first() {
+    let owner = super::paper_tests::camp().0.owner;
+    let tr = english();
+    for (held, ordered, key) in [
+        (false, false, "ui.foundry_settlements.damage_repair_tip"),
+        (true, false, "message.foundry_settlements.repair_held"),
+        (false, true, "ui.foundry_settlements.damage_ordered_tip"),
+    ] {
+        assert_eq!(hut_repair_button(owner, held, ordered), (!held && !ordered, tr(key).unwrap()), "owner, held {held}, ordered {ordered}");
+        assert_eq!(hut_repair_button(FRIEND, held, ordered), (false, tr("ui.foundry_settlements.no_rights").unwrap()), "friend, held {held}, ordered {ordered}");
+    }
 }

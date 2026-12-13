@@ -378,3 +378,56 @@ fn redesign_updates_standing_blueprint_and_only_officers_can_cancel() {
         assert!(!camp.can(friend, Action::ManageHuts));
     }
 }
+
+#[test]
+fn many_taken_blocks_send_one_chat_line_and_order_one_block_each() {
+    let (mut camp, mut m) = built();
+    camp.rt.damage.settings.auto = false;
+    camp.rt.damage.settings.cap = usize::MAX;
+    m.time = 100;
+    for x in 0..300 {
+        assert!(camp.record_taken([x, 80, 30], "minecraft:dirt".into(), Vec::new(), 100));
+    }
+    camp.damage_tick(&m, 100);
+    assert_eq!(camp.rt.jail.notes.len(), 1);
+    let before = camp.orders.len();
+    let key = crate::core::mobs::enderman::TERRAIN_KEY;
+    assert!(camp.repair_building(key));
+    assert_eq!(camp.orders.len(), before + 300);
+    camp.damage_tick(&m, 800);
+    assert_eq!(camp.orders.len(), before + 300, "a planned block gets no second order");
+    let first = camp.ghost_order(key).unwrap().id;
+    assert!(camp.cancel_by_player(first));
+    assert_eq!(camp.damage.ghosts().len(), 299);
+    assert!(camp.damage.paused.is_empty(), "the other blocks still get repaired");
+    camp.forget_damage(Some(key));
+    assert!(camp.damage.ghosts().is_empty() && camp.ghost_order(key).is_none());
+}
+
+#[test]
+fn a_new_build_order_sorts_before_an_older_terrain_repair() {
+    let (mut camp, _) = built();
+    assert!(camp.record_taken([3, 80, 30], "minecraft:dirt".into(), Vec::new(), 100));
+    assert!(camp.repair_building(crate::core::mobs::enderman::TERRAIN_KEY));
+    let terrain = camp.orders.last().unwrap().id;
+    let bp = Blueprint { name: "shed".into(), parts: vec![part([0, 0, 0], PLANKS, None, &[])], style: None, graves: Vec::new(), volume: None };
+    let new = camp.place_order(bp, [20, 64, 30], 0, None, &[], None).unwrap();
+    let ids: Vec<u32> = crate::core::work_orders_ui::sorted(&camp).iter().map(|o| o.id).collect();
+    assert_eq!(ids, vec![new, terrain]);
+}
+
+#[test]
+fn a_block_order_waits_out_a_cell_awaiting_repair() {
+    use super::super::jobs::{BlockOrder, BlockOrderKind};
+    let (mut camp, mut m) = built();
+    lose(&mut camp, &mut m, at(1));
+    let put = || BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() };
+    assert!(matches!(camp.add_block_order(&m, 7, at(1), put()), Err(Reason::Refused(_))), "a lost wall block is the repair's");
+    stand(&mut m, at(1), "minecraft:dirt", &[]);
+    let brk = BlockOrderKind::Break { expect: "minecraft:dirt".into() };
+    assert!(matches!(camp.add_block_order(&m, 7, at(1), brk.clone()), Err(Reason::Refused(_))), "nor a wrong block standing in it");
+    camp.block_orders.push(BlockOrder { id: 9, issuer: 7, pos: at(1), kind: brk, expected_state: Some("minecraft:dirt".into()) });
+    let mut board = Vec::new();
+    camp.plan_professions(&m, &mut board);
+    assert!(camp.block_orders.iter().all(|o| o.id != 9), "a saved order on a damaged cell is dropped");
+}

@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::core::ui::orders::{Orders, Requests};
-use crate::core::ui::research::{NodeState, Research};
+use crate::core::ui::research::{NodeState, Research, branch_title, effects, subtitle, title};
 use crate::core::ui::rooms::Rooms;
 
 /// The lists' rows and rectangles on the shared paper page.
@@ -65,8 +65,13 @@ fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_m
         }
         Body::Research(r) => {
             let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Research);
-            c.paper_page(Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &view.title);
-            if let Some(Cmd::Sprite { dst, .. }) = c.cmds.first_mut() { *dst = [paper::PX, 0.0, (size[0] - paper::PX).max(1.0), size[1]]; }
+            let page = Page { size };
+            c.paper_page_on(page, Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &view.title);
+            let title = c.txt(&view.title);
+            let strip_w = page.page_w() - 54.0;
+            if c.w(&title) > strip_w {
+                c.info([paper::PX + 30.0, 16.0, strip_w, 8.0], title);
+            }
             c.research(view, r, viewport.expect("research viewport"), size)
         }
         _ => None,
@@ -79,9 +84,20 @@ fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_m
         let close_target = Target::Send(c.id(Act::Close, 0));
         let jump = c.key("ui.foundry_settlements.research_jump_running");
         let running = matches!(&view.body, Body::Research(r) if r.graph.nodes.iter().any(|n| matches!(n.state, NodeState::Running(_))));
-        c.small_button([(size[0] - 140.0) / 2.0, y, 140.0, BUTTON_H], &jump, running, Target::ResearchJumpRunning, None, false);
-        c.small_button([44.0, y, 86.0, BUTTON_H], &back, true, back_target, None, false);
-        c.small_button([size[0] - 110.0, y, 86.0, BUTTON_H], &close, true, close_target, None, false);
+        // Below 400 wide the full-size buttons collide, so Back and Close shrink to their labels.
+        let (back_w, close_w) = if size[0] >= 400.0 { (86.0, 86.0) } else { ((c.w(&back) + 8.0).ceil(), (c.w(&close) + 8.0).ceil()) };
+        let (left, close_x) = (44.0 + back_w + 4.0, size[0] - 24.0 - close_w);
+        let jump_w = 140.0_f32.min(close_x - 4.0 - left).floor();
+        let jump_x = ((size[0] - jump_w) / 2.0).max(left).min(close_x - 4.0 - jump_w);
+        // Jumping only moves the viewer's map, so it is never refused for lack of rights.
+        let jump_tip = if !running {
+            Some(c.key("ui.foundry_settlements.research_jump_none"))
+        } else {
+            (c.w(&jump) > jump_w - 4.0).then(|| jump.clone())
+        };
+        c.small_button([jump_x, y, jump_w, BUTTON_H], &jump, running, Target::ResearchJumpRunning, jump_tip, false);
+        c.small_button([44.0, y, back_w, BUTTON_H], &back, true, back_target, None, false);
+        c.small_button([close_x, y, close_w, BUTTON_H], &close, true, close_target, None, false);
     } else { c.paper_footer(true); }
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
         c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
@@ -215,15 +231,15 @@ impl C<'_> {
                 let tip = if d.held { format!("{title}\n{sub}\n{needs}") } else { format!("{title}\n{needs}") };
                 self.info([x, y + 1.0, 260.0, 27.0], tip);
                 let repair_label = self.key("ui.foundry_settlements.damage_repair");
-                let repair_tip = self.key(if d.held {
-                    "message.foundry_settlements.repair_held"
-                } else if d.ordered {
-                    "ui.foundry_settlements.damage_ordered_tip"
-                } else {
-                    "ui.foundry_settlements.damage_repair_tip"
-                });
+                let refused = [
+                    (!manage, "ui.foundry_settlements.no_rights"),
+                    (d.held, "message.foundry_settlements.repair_held"),
+                    (d.ordered, "ui.foundry_settlements.damage_ordered_tip"),
+                ];
+                let refused = refused.into_iter().find_map(|(no, key)| no.then(|| self.key(key)));
+                let repair_tip = self.key("ui.foundry_settlements.damage_repair_tip");
                 let target = Target::Send(self.id(Act::DamageRepair, di as u16));
-                self.button([x + 266.0, y + 7.0, 64.0, 16.0], &repair_label, manage && !d.held && !d.ordered, target, Some(repair_tip), false);
+                self.button_unless([x + 266.0, y + 7.0, 64.0, 16.0], &repair_label, refused, target, Some(repair_tip), false);
             }
         }
         if o.rows.is_empty() && o.damaged.is_empty() {
@@ -315,6 +331,7 @@ impl C<'_> {
             let cells = [room.imp.to_string(), format!("{:.1}", f64::from(room.beauty) / 10.0), format!("{:.2}", f64::from(room.clean) / 100.0), room.space.to_string(), room.wealth.to_string(), room.filth.to_string()];
             for ((_, _, _, right), cell) in cols.iter().zip(cells) {
                 let colour = if cell.starts_with('-') { BAD } else { INK };
+                let cell = self.txt(&Txt::signed(&cell));
                 self.right(&cell, x + right, y + 2.0, colour);
             }
             let target = Target::Send(self.id(Act::RoomSelect, row as u16));
@@ -350,7 +367,7 @@ impl C<'_> {
         self.fit_tip(&title, x0, y0, 150.0, TITLE);
         let area = self.fmt("ui.foundry_settlements.room_area", vec![lit(d.area), lit(d.doors)]);
         self.fit_tip(&area, x0, y0 + step, 150.0, MUTED);
-        let imp = self.fmt("ui.foundry_settlements.room_imp", vec![d.imp_name.clone(), lit(format!("{:.1}", f64::from(d.imp) / 10.0))]);
+        let imp = self.fmt("ui.foundry_settlements.room_imp", vec![d.imp_name.clone(), Txt::signed(&format!("{:.1}", f64::from(d.imp) / 10.0))]);
         self.sprite("room_stat_impressiveness", [x0, y0 + 2.0 * step, 8.0, 8.0]);
         self.fit_tip(&imp, x0 + 10.0, y0 + 2.0 * step, 140.0, INK);
         // The mood it gives; who feels it is in the tooltip.
@@ -360,13 +377,13 @@ impl C<'_> {
             let feels = self.txt(f);
             self.info([x0, y0 + 3.0 * step - 1.0, 150.0, 10.0], format!("{mood}\n{feels}"));
         }
-        let beauty = self.fmt("ui.foundry_settlements.room_beauty", vec![d.beauty_word.clone(), lit(format!("{:.1}", f64::from(row.beauty) / 10.0))]);
+        let beauty = self.fmt("ui.foundry_settlements.room_beauty", vec![d.beauty_word.clone(), Txt::signed(&format!("{:.1}", f64::from(row.beauty) / 10.0))]);
         self.sprite("room_stat_beauty", [x0, y0 + 4.0 * step, 8.0, 8.0]);
         self.fit_tip(&beauty, x0 + 10.0, y0 + 4.0 * step, 140.0, INK);
         let space = self.fmt("ui.foundry_settlements.room_space", vec![d.space_word.clone(), lit(row.space)]);
         self.sprite("room_stat_space", [x0, y0 + 5.0 * step, 8.0, 8.0]);
         self.fit_tip(&space, x0 + 10.0, y0 + 5.0 * step, 140.0, INK);
-        let clean = self.fmt("ui.foundry_settlements.room_clean", vec![d.clean_word.clone(), lit(format!("{:.2}", f64::from(row.clean) / 100.0)), lit(row.filth)]);
+        let clean = self.fmt("ui.foundry_settlements.room_clean", vec![d.clean_word.clone(), Txt::signed(&format!("{:.2}", f64::from(row.clean) / 100.0)), lit(row.filth)]);
         self.sprite("room_stat_clean", [x0, y0 + 6.0 * step, 8.0, 8.0]);
         self.fit_tip(&clean, x0 + 10.0, y0 + 6.0 * step, 140.0, if row.filth > 0 { BAD } else { INK });
         // The right column: the temperature, the building, what stands in it and the sleepers.
@@ -396,18 +413,33 @@ impl C<'_> {
     fn research(&mut self, view: &View, r: &Research, viewport: research_map::Viewport, size: [f32; 2]) -> Option<ListInfo> {
         let x0 = CONTENT_X;
         let manage = view.manage;
-        let labels: Vec<String> = r.branches.iter().map(|b| format!("{} {}/{}", b.name, b.done, b.total)).collect();
+        let names: Vec<String> = r.branches.iter().map(|b| self.txt(&branch_title(&b.id))).collect();
+        let full: Vec<String> = names.iter().zip(&r.branches).map(|(n, b)| format!("{n} {}/{}", b.done, b.total)).collect();
         let gap = 4.0;
-        let avail = (size[0] - 72.0) - gap * (labels.len().saturating_sub(1) as f32);
-        let needs: Vec<f32> = labels.iter().map(|l| (self.w(l) + 8.0).ceil()).collect();
-        let sum_need: f32 = needs.iter().sum::<f32>().max(1.0);
-        let extra = ((avail - sum_need).max(0.0) / labels.len().max(1) as f32).floor();
-        let mut bx = x0;
-        for (i, (label, need)) in labels.iter().zip(needs).enumerate() {
-            let w = if sum_need <= avail { need + extra } else { (avail * need / sum_need).floor() };
-            let target = Target::Send(self.id(Act::ResearchTab, i as u16));
-            self.button([bx, 34.0, w, 16.0], label, true, target, None, usize::from(r.branch) == i);
-            bx += w + gap;
+        let width = size[0] - 72.0;
+        let needs = |c: &Self, row: &[String]| row.iter().map(|l| (c.w(l) + 8.0).ceil()).collect::<Vec<f32>>();
+        let fits = |c: &Self, labels: &[String], per: usize| labels.chunks(per).all(|row| needs(c, row).iter().sum::<f32>() <= width - gap * (row.len() - 1) as f32);
+        // Names that do not fit side by side take a second row above the map.
+        let all = names.len().max(1);
+        let per = if fits(self, &names, all) { all } else { all.div_ceil(2) };
+        // Too narrow for the counts: the tabs keep the names and the counts move to the tip.
+        let counted = fits(self, &full, per);
+        let labels = if counted { &full } else { &names };
+        let (top, h) = if per < all { (29.0, 12.0) } else { (34.0, 16.0) };
+        for (line, row) in labels.chunks(per).enumerate() {
+            let avail = width - gap * (row.len() - 1) as f32;
+            let needs = needs(self, row);
+            let sum_need: f32 = needs.iter().sum::<f32>().max(1.0);
+            let extra = ((avail - sum_need).max(0.0) / row.len() as f32).floor();
+            let mut bx = x0;
+            for (col, (label, need)) in row.iter().zip(needs).enumerate() {
+                let i = line * per + col;
+                let w = if sum_need <= avail { need + extra } else { (avail * need / sum_need).floor() };
+                let target = Target::Send(self.id(Act::ResearchTab, i as u16));
+                let tip = (!counted || self.w(label) > w - 4.0).then(|| full[i].clone());
+                self.button([bx, top + line as f32 * (h + 2.0), w, h], label, true, target, tip, usize::from(r.branch) == i);
+                bx += w + gap;
+            }
         }
         let map = research_map_bounds(size);
         let first_card = self.hits.len();
@@ -426,8 +458,8 @@ impl C<'_> {
         let mut icons: Vec<(usize, String)> = Vec::new();
         let mut cost_tips: Vec<(std::ops::Range<usize>, String)> = Vec::new();
         let add = |rows: &mut Vec<Option<(String, u32)>>, lines: Vec<String>, argb: u32| rows.extend(lines.into_iter().map(|l| Some((l, argb))));
-        add(&mut rows, self.wrap(&d.name, DETAIL_W), TITLE);
-        add(&mut rows, self.wrap(&d.subtitle, DETAIL_W), MUTED);
+        add(&mut rows, self.wrap(&self.txt(&title(&d.id)), DETAIL_W), TITLE);
+        add(&mut rows, self.wrap(&self.txt(&subtitle(&d.id)), DETAIL_W), MUTED);
         let colour = match d.state {
             NodeState::Done => GOOD,
             NodeState::Locked => BAD,
@@ -459,10 +491,10 @@ impl C<'_> {
             add(&mut rows, self.wrap(&self.fmt("ui.foundry_settlements.research_hours", vec![lit(&d.hours)]), DETAIL_W), INK);
             tips.push((from..rows.len(), self.fmt("screen.foundry_settlements.research_time", vec![lit(&d.hours)])));
         }
-        for (name, works) in &d.effects {
-            let s = if *works { name.clone() } else { self.fmt("ui.foundry_settlements.research_effect_pending", vec![lit(name)]) };
+        for (effect, works) in effects(&d.id) {
+            let s = if works { self.txt(&effect) } else { self.fmt("ui.foundry_settlements.research_effect_pending", vec![effect]) };
             let from = rows.len();
-            add(&mut rows, self.wrap(&s, DETAIL_W), if *works { INK } else { MUTED });
+            add(&mut rows, self.wrap(&s, DETAIL_W), if works { INK } else { MUTED });
             tips.push((from..rows.len(), s));
         }
         let whole = rows.iter().enumerate().filter_map(|(i, r)| r.as_ref().map(|r| tips.iter().find(|t| t.0.start == i && icons.iter().any(|icon| icon.0 == i)).map_or(r.0.as_str(), |t| t.1.as_str()))).collect::<Vec<_>>().join("\n");

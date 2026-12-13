@@ -73,6 +73,32 @@ fn hunting_counts_food_in_permitted_colony_storage() {
 }
 
 #[test]
+fn hunters_take_marked_wild_animals_even_with_food_in_store() {
+    use crate::core::animals::{HerdAnimal, Marks, handle_of};
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let chest = [2, 64, 2];
+    m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
+    m.containers.insert(chest, [("minecraft:bread".to_owned(), 64)].into_iter().collect());
+    camp.colony_chests.known.insert(chest);
+    camp.rt.animal_rules.animals = true;
+    camp.rt.wild.push(creature(handle_of(5), "minecraft:pig", [4.5, 64.0, 4.5], false));
+    camp.rt.wild.push(creature(handle_of(6), "minecraft:pig", [5.5, 64.0, 4.5], false));
+    camp.herd.push(HerdAnimal { uuid: 6, marks: Marks { slaughter: true, ..Default::default() }, ..Default::default() });
+    let mut board = Vec::new();
+    camp.plan_chores(&m, &mut board);
+    let hunts: Vec<_> = board.iter().filter_map(|j| match j.key { JobKey::Hunt { target } => Some(target), _ => None }).collect();
+    assert_eq!(hunts, [handle_of(6)]);
+    board.clear();
+    crate::core::animals::pens::plan(&camp, &m, &mut board);
+    assert!(!board.iter().any(|j| matches!(j.key, JobKey::Slaughter { .. })));
+    camp.rt.animal_rules.animals = false;
+    board.clear();
+    camp.plan_chores(&m, &mut board);
+    assert!(!board.iter().any(|j| matches!(j.key, JobKey::Hunt { .. })));
+}
+
+#[test]
 fn eating_uses_authorized_colony_storage_and_prefers_stockpiles() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
@@ -248,7 +274,7 @@ fn marked_chest_take_rechecks_access_and_releases_its_reservation() {
         m.blocks.insert(chest, BlockView::Block { id: "minecraft:chest".into(), mature: false });
         m.containers.insert(chest, [(item.to_owned(), 1)].into_iter().collect());
         camp.colony_chests.known.insert(chest);
-        let mut stage = jobs::Stage::new(chest, jobs::Action::Take { from: chest, face: Face::Up, item: item.into(), count: 1 });
+        let mut stage = jobs::Stage::new(chest, jobs::Action::Take { from: chest, face: Face::Up, item: item.into(), count: 1, plain: false });
         stage.colony_chest = true;
         camp.reserve(chest, item, 1);
         camp.colonists[0].task = Some(Task::new(TaskKind::Eat, vec![stage], vec![(chest, item.into(), 1)], 0));
@@ -336,7 +362,7 @@ fn unmarked_machine_take_ignores_chest_keep_out() {
     m.blocks.insert(machine, BlockView::Block { id: "minecraft:furnace".into(), mature: false });
     m.containers.insert(machine, [(item.to_owned(), 1)].into_iter().collect());
     camp.colony_chests.toggle_keep_out(machine);
-    let stage = jobs::Stage::new(machine, jobs::Action::Take { from: machine, face: Face::Down, item: item.into(), count: 1 });
+    let stage = jobs::Stage::new(machine, jobs::Action::Take { from: machine, face: Face::Down, item: item.into(), count: 1, plain: false });
     assert!(!stage.colony_chest);
     camp.colonists[0].task = Some(Task::new(TaskKind::Job(jobs::JobKey::MachineUnload { machine: 1 }), vec![stage], vec![], 0));
     camp.run_stage(0, &mut m, [2.5, 64.0, 2.5], 1);
@@ -395,7 +421,8 @@ fn waiting_order_reports_missing_in_build_window_work_orders_and_ghost_label_and
         _ => None,
     });
     assert!(waiting_row.unwrap().contains("Needs 6 oak planks"));
-    let tr = english();
+    let en = english();
+    let tr = |key: &str| en(key).or_else(|| (key == "block.minecraft.oak_planks").then(|| "Oak Planks".into()));
     let frame = compose(&build_view, 0, &Env { measure: &|s| s.chars().count() as f32 * 6.0, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
     for cmd in &frame.cmds {
         if let Cmd::Text { text, .. } = cmd {
@@ -561,7 +588,7 @@ fn cancelled_order_releases_its_stock_and_task_reservations() {
 
 #[test]
 fn waiting_status_shows_the_item_display_name() {
-    assert_eq!(Reason::WaitingFor(PLANKS.into()).line().to_english(), "Waiting for Oak Planks");
+    assert_eq!(Reason::WaitingFor(PLANKS.into()).line().to_english(), "Waiting for oak planks");
 }
 
 #[test]

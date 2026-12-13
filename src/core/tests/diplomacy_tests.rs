@@ -41,7 +41,7 @@ const B2_BOOK: &str = r#"{"list":[
 fn roster_is_deterministic_per_seed() {
     let a = Roster::new(1234);
     assert_eq!(a, Roster::new(1234));
-    assert_eq!(a.rows.iter().map(|r| r.id).collect::<Vec<_>>(), (0..9).collect::<Vec<u8>>());
+    assert_eq!(a.rows.iter().map(|r| r.id).collect::<Vec<_>>(), (0..11).collect::<Vec<u8>>());
     for row in &a.rows {
         let k = kind(row.id);
         assert!(k.names().contains(&row.name.as_str()), "{}", row.name);
@@ -52,9 +52,9 @@ fn roster_is_deterministic_per_seed() {
     for pick in [|r: &Row| r.name.clone(), |r: &Row| r.leader.clone(), |r: &Row| format!("{:?}", r.beliefs)] {
         assert!((0..8).any(|s| Roster::new(s).rows.iter().map(pick).ne(a.rows.iter().map(pick))));
     }
-    // Colour and banner belong to the kind, all nine different.
+    // Colour and banner belong to the kind, all different.
     let colours: std::collections::BTreeSet<&str> = FactionKind::ALL.iter().map(|k| k.colour()).collect();
-    assert_eq!(colours.len(), 9);
+    assert_eq!(colours.len(), FactionKind::ALL.len());
     for k in FactionKind::ALL {
         assert_eq!(k.banner(), format!("minecraft:{}_banner", k.colour()));
     }
@@ -82,7 +82,7 @@ fn successors_are_named_from_the_seed() {
         assert_eq!(b.succeed(id).unwrap(), next);
         assert_eq!(a.get(id).unwrap().generation, 1);
     }
-    assert!(a.succeed(9).is_none());
+    assert!(a.succeed(11).is_none());
 }
 
 #[test]
@@ -146,26 +146,26 @@ fn relations_symmetric() {
 }
 
 #[test]
-fn old_four_faction_save_gains_five() {
+fn old_four_faction_save_gains_the_rest() {
     let mut b: FactionBook = serde_json::from_str(B2_BOOK).unwrap();
     assert!(b.list.iter().all(|f| f.leader.is_empty() && f.beliefs.is_empty() && f.recent.is_empty()));
     b.ensure(99, 100);
-    assert_eq!(b.list.iter().map(|f| f.id).collect::<Vec<_>>(), (0..9).collect::<Vec<u8>>());
+    assert_eq!(b.list.iter().map(|f| f.id).collect::<Vec<_>>(), (0..11).collect::<Vec<u8>>());
     // The four keep everything they had; the legacy number is not applied a second time.
     assert_eq!((gw(&b, 0), gw(&b, 1), gw(&b, 2), gw(&b, 3)), (33.0, -80.0, -70.0, -100.0));
     assert_eq!(b.get(0).unwrap().name, "Millbrook");
     assert_eq!(b.get(0).unwrap().trade_rest, 7);
     assert_eq!(b.get(1).unwrap().last_call, Some(48_000));
     assert_eq!(b.get(2).unwrap().status, Status::Hostile);
-    // The five new ones start where their kind starts.
-    for id in 4..9 {
+    // The new ones start where their kind starts.
+    for id in 4..11 {
         assert_eq!(gw(&b, id), kind(id).start());
     }
     assert!(b.list.iter().all(|f| !f.leader.is_empty() && f.beliefs.len() == 2));
 }
 
 #[test]
-fn old_save_with_only_the_trade_number_maps_onto_the_nine() {
+fn old_save_with_only_the_trade_number_maps_onto_every_faction() {
     let mut camp = Camp::new(7, "Old", [0, 64, 0]);
     camp.trade.legacy_goodwill = 80;
     let mut v: serde_json::Value = serde_json::from_str(&camp::encode_all(&[camp])).unwrap();
@@ -182,9 +182,9 @@ fn old_save_with_only_the_trade_number_maps_onto_the_nine() {
     let roster = Roster::for_world(5, [&camp.factions]);
     assert_eq!(roster, Roster::new(5));
     roster.apply(&mut camp.factions, camp.trade.legacy_goodwill);
-    assert_eq!(camp.factions.list.len(), 9);
+    assert_eq!(camp.factions.list.len(), 11);
     assert_eq!((gw(&camp.factions, 0), gw(&camp.factions, 1)), (30.0, 30.0));
-    for id in 2..9 {
+    for id in 2..11 {
         assert_eq!(gw(&camp.factions, id), kind(id).start());
     }
 }

@@ -11,8 +11,10 @@ use super::registry::{self, Page, Subject, TabCtx, TabDef, Window};
 use super::view::{Body, Txt, View};
 use super::wire::Writer;
 use crate::core::camp::Camp;
+use crate::core::mobs::seller::{Held, SellerData};
 use crate::core::permissions::{Action, Rank};
 use crate::core::screens::{Click, Live, Screen};
+use std::collections::BTreeMap;
 
 pub const ROSTER: TabDef = TabDef::opens(Window::Colony, "foundry:colony/roster", "main", "screen.foundry_settlements.roster", 100, Screen::Camp);
 pub const CITIZENS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/citizens", "family", "ui.foundry_settlements.tab_citizens", 150, Screen::Citizens);
@@ -32,7 +34,7 @@ pub const ROW_BUDGET: usize = 26_000;
 
 /// Whether `screen` is a colony sheet.
 pub fn is_sheet(screen: Screen) -> bool {
-    matches!(screen, Screen::Stock | Screen::StockStorage(_) | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Butcher(_) | Screen::Activity | Screen::Corpse(_) | Screen::Memorials | Screen::CraftPermissions)
+    matches!(screen, Screen::Stock | Screen::StockStorage(_) | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Butcher(_) | Screen::Activity | Screen::Corpse(_) | Screen::Memorials | Screen::CraftPermissions | Screen::Seller { .. })
 }
 
 fn tab_opening(screen: Screen) -> Option<&'static TabDef> {
@@ -69,8 +71,8 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         Screen::Bench => super::bench::page(rows, live),
         Screen::Butcher(_) => super::butcher::page(rows, live),
         Screen::Activity => super::activity::page(rows, live),
-        Screen::Corpse(id) => super::graveyard::corpse_page(rows, id)?,
-        Screen::Memorials => super::graveyard::memorials_page(rows),
+        Screen::Corpse(id) => super::graveyard::corpse_page(rows, id, live)?,
+        Screen::Memorials => super::graveyard::memorials_page(rows, live),
         Screen::CraftPermissions => super::craft::page(rows),
         Screen::Operations(id) => super::operations::page(rows, id, live)?,
         Screen::OperationPart(id, part) => super::operations::part_page(rows, id, part, live)?,
@@ -80,6 +82,16 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         registry::sections(tab.id, &mut sheet.rows, &TabCtx { camp, viewer, live, subject: Subject::Colony });
     }
     Some(finish(camp, screen, viewer, scroll, sheet))
+}
+
+/// A mob seller's window; it has no colony, so the side tabs are all hidden.
+pub fn seller_view(screen: Screen, data: &SellerData, cart: &BTreeMap<String, i32>, slots: &[Option<Held>], viewer: u128, scroll: u16) -> (View, Targets) {
+    let camp = Camp::new(0, "", [0, 0, 0]);
+    let sheet = super::trade::seller_page(Rows::new(&camp, viewer), data, cart, slots);
+    let (mut view, mut t) = finish(&camp, screen, viewer, scroll, sheet);
+    view.hidden_tabs = u32::MAX;
+    t.ext.hidden_tabs = u32::MAX;
+    (view, t)
 }
 
 /// A row with an item's icon and no button.
@@ -147,19 +159,10 @@ fn resolve_trade_step(base: &Click, op: u8) -> Option<Click> {
     if op > 5 {
         return None;
     }
+    let delta = [-1_000_000, -10, -1, 1, 10, 1_000_000][usize::from(op)];
     match base {
-        Click::Trade(Deal::AdjustItem { item, .. }) => {
-            let delta = match op {
-                0 => -1_000_000,
-                1 => -10,
-                2 => -1,
-                3 => 1,
-                4 => 10,
-                5 => 1_000_000,
-                _ => return None,
-            };
-            Some(Click::Trade(Deal::AdjustItem { item: item.clone(), delta }))
-        }
+        Click::Trade(Deal::AdjustItem { item, .. }) => Some(Click::Trade(Deal::AdjustItem { item: item.clone(), delta })),
+        Click::Seller(Deal::AdjustItem { item, .. }) => Some(Click::Seller(Deal::AdjustItem { item: item.clone(), delta })),
         Click::Trade(Deal::TogglePrisoner(id)) => (op <= 2 || op >= 3).then_some(Click::Trade(Deal::TogglePrisoner(*id))),
         Click::Trade(Deal::ToggleAnimal(u)) => (op <= 2 || op >= 3).then_some(Click::Trade(Deal::ToggleAnimal(*u))),
         Click::Trade(Deal::ToggleCaptive(i)) => (op <= 2 || op >= 3).then_some(Click::Trade(Deal::ToggleCaptive(*i))),

@@ -333,6 +333,8 @@ fn faction_colour(kind: FactionKind) -> u32 {
         "purple" => 0x8932B8,
         "red" => 0xB02E26,
         "yellow" => 0xFED83D,
+        "orange" => 0xF9801D,
+        "gray" => 0x474F52,
         _ => 0x9D9D97,
     }
 }

@@ -1,6 +1,7 @@
 //! The INFESTATION adapter (specs/INFESTATION.md). I0 owns this file and fans hooks out per slice.
 
 pub mod clear;
+pub mod event;
 pub mod hive;
 pub mod insects;
 pub mod sites;
@@ -68,7 +69,7 @@ pub fn register(r: &mut dyn Registrar) {
 }
 
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
-    spot::level_tick(host, level, state, now);
+    event::level_tick(host, level, state, now);
     hive::level_tick(host, level, state, now);
     insects::level_tick(host, level, state, now);
     sites::level_tick(host, level, state, now);
@@ -104,6 +105,10 @@ pub fn break_block(host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) {
     sites::break_block(host, event);
 }
 
+pub fn item_expire(host: &mut dyn ServerHost, event: &mut ItemExpireEvent) {
+    hive::item_expire(host, event);
+}
+
 pub fn block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
     hive::block_drops(level, event)
 }
@@ -113,7 +118,6 @@ pub fn block_burn(level: &dyn LevelHost, event: &mut BlockBurnEvent) {
 }
 
 pub fn reset() {
-    spot::reset();
     hive::reset();
     insects::reset();
     sites::reset();
@@ -122,7 +126,7 @@ pub fn reset() {
 }
 
 pub fn cmd_event(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
-    hive::cmd_event(host, source)
+    event::cmd_event(host, source)
 }
 
 pub fn commands() -> Vec<CommandRegistration> {
@@ -154,4 +158,18 @@ pub fn commands() -> Vec<CommandRegistration> {
             hive::cmd_clear(host, player)
         }),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hive_data_round_trips_and_old_or_bad_data_loads_unscheduled() {
+        let h = Hive { born: 5, next_insect: 6_000, next_spread: 48_000, next_jelly: 11_000, outbreak: 3 };
+        assert_eq!(hive_of_nbt(&hive_to_nbt(&h)), h);
+        assert_eq!(hive_of_nbt(&Compound::new()), Hive::default());
+        let bad = Compound::from([(JavaString::from("born"), Tag::Long(-4)), (JavaString::from("outbreak"), Tag::Long(2))]);
+        assert_eq!(hive_of_nbt(&bad), Hive::default());
+    }
 }

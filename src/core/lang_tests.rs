@@ -9,6 +9,16 @@ const EN: &str = include_str!("../../assets/foundry_settlements/lang/en_us.json"
 const DE: &str = include_str!("../../assets/foundry_settlements/lang/de_de.json");
 const MACROS: [&str; 3] = ["tr!(", "trx!(", "line!("];
 
+/// Every translation of en_us.json; add tr_tr here as one `("tr_tr.json", include_str!(..)),` line.
+const LOCALES: &[(&str, &str)] = &[
+    ("de_de.json", DE),
+    ("ar_sa.json", include_str!("../../assets/foundry_settlements/lang/ar_sa.json")),
+    ("tr_tr.json", include_str!("../../assets/foundry_settlements/lang/tr_tr.json")),
+];
+
+/// Intentional placeholder differences from en_us as (locale file, key, reason).
+const ALLOWED_PLACEHOLDER_DIFFERENCES: &[(&str, &str, &str)] = &[];
+
 fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
@@ -154,7 +164,8 @@ fn every_en_us_key_is_in_de_de() {
 /// them (plus placeholders and punctuation) may equal its en_us value.
 const SAME_IN_GERMAN: &[&str] = &[
     "Foundry", "Settlements", "Veteran", "neutral", "Neutral", "Mine", "Optimist", "Pessimist", "Psychopath",
-    "Arm", "Hand", "Finger", "normal", "Gore", "In", "in", "x", "s", "Jarl", "Sand", "N", "S", "W", "SW", "NW", "Spawner", "Nest", "Guano", "Illager", "Piglins", "Golems",
+    "Arm", "Hand", "Finger", "normal", "Gore", "In", "in", "x", "s", "Jarl", "Sand", "N", "S", "W", "SW", "NW", "Spawner", "Nest", "Guano", "Illager", "Piglins", "Golems", "Normal",
+    "Aaaiooooiooo", "Bachelor", "Gargamel", "Ivermectin", "Wimoweh",
 ];
 
 #[test]
@@ -223,4 +234,88 @@ fn lang_complete() {
         checked += 1;
     }
     assert!(checked >= 90, "expected >= 90 kidnap lang keys, checked only {checked}");
+}
+
+#[test]
+fn every_locale_is_complete_and_clean() {
+    let en: HashSet<String> = lang_keys("en_us.json", EN).into_iter().collect();
+    let mut problems = Vec::new();
+    for &(name, raw) in LOCALES {
+        assert!(!raw.starts_with('\u{feff}'), "{name}: starts with a byte order mark");
+        let keys: HashSet<String> = lang_keys(name, raw).into_iter().collect();
+        problems.extend(en.difference(&keys).map(|k| format!("  {name}: missing key {k}")));
+        problems.extend(keys.difference(&en).map(|k| format!("  {name}: extra key {k}")));
+        let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(raw).unwrap();
+        for (k, v) in &map {
+            let Some(text) = v.as_str().filter(|s| !s.trim().is_empty()) else {
+                problems.push(format!("  {name}: empty or non-string value for {k}"));
+                continue;
+            };
+            // Bidi controls reorder what the player sees and hide what the file says.
+            if text.chars().any(|c| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+                problems.push(format!("  {name}: bidi control character in {k}"));
+            }
+        }
+    }
+    problems.sort();
+    assert!(problems.is_empty(), "{} locale problem(s):\n{}", problems.len(), problems.join("\n"));
+}
+
+/// The argument numbers a template reads, sorted: `%N$s` is 1-based and leaves the `%s` counter alone.
+fn placeholder_args(template: &str) -> Vec<usize> {
+    let mut args = Vec::new();
+    let mut next = 0;
+    let mut rest = template;
+    while let Some(at) = rest.find('%') {
+        rest = &rest[at + 1..];
+        if let Some(after) = rest.strip_prefix('%') {
+            rest = after;
+            continue;
+        }
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if digits == 0 && rest.starts_with('s') {
+            next += 1;
+            args.push(next);
+        } else if digits > 0 && rest[digits..].starts_with("$s") {
+            args.push(rest[..digits].parse().unwrap());
+        }
+    }
+    args.sort_unstable();
+    args
+}
+
+#[test]
+fn placeholder_args_follow_the_formatter_rules() {
+    assert_ne!(placeholder_args("%1$s %1$s"), placeholder_args("%s %s"));
+    assert_eq!(placeholder_args("%2$s %1$s"), placeholder_args("%s %s"));
+    assert_eq!(placeholder_args("%2$s %s %s"), [1, 2, 2]);
+    assert_eq!(placeholder_args("100%% %s"), [1]);
+    assert_eq!(placeholder_args("%%s %%1$s"), Vec::<usize>::new());
+}
+
+#[test]
+fn every_locale_uses_the_en_us_placeholders() {
+    let en: serde_json::Map<String, serde_json::Value> = serde_json::from_str(EN).unwrap();
+    let mut problems = Vec::new();
+    let mut allowed_used = HashSet::new();
+    for &(name, raw) in LOCALES {
+        let other: serde_json::Map<String, serde_json::Value> = serde_json::from_str(raw).unwrap();
+        for (k, v) in &en {
+            let (Some(e), Some(t)) = (v.as_str(), other.get(k).and_then(|v| v.as_str())) else { continue };
+            if placeholder_args(e) == placeholder_args(t) {
+                continue;
+            }
+            if ALLOWED_PLACEHOLDER_DIFFERENCES.iter().any(|&(l, key, _)| l == name && key == k) {
+                allowed_used.insert((name, k.as_str()));
+            } else {
+                problems.push(format!("  {name}: {k}: en_us {e:?} vs {t:?}"));
+            }
+        }
+    }
+    for &(l, key, reason) in ALLOWED_PLACEHOLDER_DIFFERENCES {
+        if !allowed_used.contains(&(l, key)) {
+            problems.push(format!("  stale allowlist entry: {l}: {key} ({reason})"));
+        }
+    }
+    assert!(problems.is_empty(), "{} placeholder difference(s):\n{}", problems.len(), problems.join("\n"));
 }

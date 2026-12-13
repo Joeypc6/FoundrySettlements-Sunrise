@@ -1,0 +1,15 @@
+{
+  "category": "neutral",
+  "weight": 5.0,
+  "cooldown_days": 25,
+  "min_colonists": 3,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_tax_collector",
+    "fallback": "Tax collectors have come: they buy only gold and prisoners.",
+    "kind": "neutral"
+  },
+  "effects": [
+    { "type": "tax_collector" }
+  ]
+}

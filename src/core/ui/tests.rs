@@ -50,7 +50,7 @@ pub(crate) fn sample_overview() -> View {
             beds: 6,
             researching: 2,
             spoiled: 3,
-            studying: Some(("Masonry".into(), 40)),
+            studying: Some(("foundry/masonry".into(), 40)),
             guards: 2,
             threats: 1,
             events: vec![
@@ -185,6 +185,17 @@ fn text_survives_the_wire_in_all_three_forms() {
 }
 
 #[test]
+fn item_names_nested_in_a_stock_tooltip_survive_the_wire() {
+    use super::paper::{PaperView, Tone};
+    let held = Txt::Key { key: "k.held".into(), args: vec![Txt::item("mymod:iron_gear")] };
+    let tip = Txt::Template { en: "%s %s".into(), args: vec![Txt::Template { en: "%s".into(), args: vec![held] }, Txt::item("minecraft:stick")] };
+    let row = super::sheet::goods_tip("minecraft:stick", Txt::item("minecraft:stick"), Txt::lit(""), Txt::lit("1"), Tone::Muted, Some(tip));
+    let paper = PaperView { offer_base: 0, tab: 0, title: Txt::lit("t"), sub: Txt::lit(""), row_h: 18, rows: vec![row], back: true };
+    let view = View { body: Body::Stock(paper), ..sample_overview() };
+    assert_eq!(View::decode(&view.encode()), Some(view));
+}
+
+#[test]
 fn a_core_line_becomes_the_matching_text() {
     let l = Line::new("k.x", "X %s").with("a");
     assert_eq!(Txt::from(&l), Txt::Key { key: "k.x".into(), args: vec![Txt::lit("a")] });
@@ -204,9 +215,11 @@ fn bad_bytes_are_refused_never_a_panic() {
     let mut more = good.clone();
     more.push(0);
     assert_eq!(View::decode(&more), None);
-    let mut other = good.clone();
-    other[0] = VERSION + 1;
-    assert_eq!(View::decode(&other), None);
+    for version in [VERSION - 1, VERSION + 1] {
+        let mut other = good.clone();
+        other[0] = version;
+        assert_eq!(View::decode(&other), None, "version {version}");
+    }
     assert_eq!(View::decode(&[]), None);
     // A row count that lies about what follows must not allocate or succeed.
     let mut w = super::wire::Writer::default();

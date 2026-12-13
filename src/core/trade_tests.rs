@@ -697,7 +697,8 @@ fn the_schedule_brings_the_first_caravan_after_five_days_and_a_second_six_days_l
     let mut last = false;
     for _ in 0..(40 * 40) {
         camp.tick(&mut m);
-        let here = camp.trade.caravan.is_some();
+        // The tax collector comes by its own event (#453), not by this schedule.
+        let here = camp.trade.caravan.as_ref().is_some_and(|c| c.kind != Tr::TaxCollector);
         if here && !last {
             came.push(m.time);
         }

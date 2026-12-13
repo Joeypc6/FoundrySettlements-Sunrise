@@ -72,6 +72,7 @@ pub fn register(r: &mut dyn Registrar) {
     illagers::register(r);
     dangers::register(r);
     boss::register(r);
+    seller::register(r);
 }
 
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
@@ -95,6 +96,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     illagers::level_tick(host, level, state, now);
     dangers::level_tick(host, level, state, now);
     boss::level_tick(host, level, state, now);
+    seller::level_tick(host, state, now);
 }
 
 pub fn apply(host: &mut dyn ServerHost, note: &Note) {
@@ -129,6 +131,7 @@ pub fn finalize_spawn(host: &dyn Host, event: &mut FinalizeSpawnEvent<'_>) -> Fl
 pub fn mob_despawn(host: &dyn Host, event: &mut MobDespawnEvent<'_>) {
     beasts::mob_despawn(host, event);
     risen::mob_despawn(host, event);
+    enderman::mob_despawn(host, event);
 }
 
 pub fn baby_entity_spawn(host: &mut dyn ServerHost, event: &mut BabyEntitySpawnEvent<'_>) -> Flow {
@@ -153,6 +156,7 @@ pub fn living_incoming_damage(level: &mut dyn HitHost, event: &mut LivingIncomin
 pub fn living_damage_post(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     beasts::damage_post(level, event);
     witch::damage_post(level, event);
+    piglins::damage_post(event);
 }
 
 pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {

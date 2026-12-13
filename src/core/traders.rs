@@ -53,9 +53,11 @@ pub enum Kind {
     Combat,
     Exotic,
     Slaver,
+    TaxCollector,
 }
 
 impl Kind {
+    /// The kinds caravans come as; the tax collector only comes by its event.
     pub const ALL: [Kind; 4] = [Kind::Bulk, Kind::Combat, Kind::Exotic, Kind::Slaver];
 
     pub fn key(self) -> &'static str {
@@ -64,6 +66,7 @@ impl Kind {
             Kind::Combat => "combat",
             Kind::Exotic => "exotic",
             Kind::Slaver => "slaver",
+            Kind::TaxCollector => "tax_collector",
         }
     }
 
@@ -77,6 +80,7 @@ impl Kind {
             Kind::Combat => line!("trader.foundry_settlements.combat", "Combat supplier"),
             Kind::Exotic => line!("trader.foundry_settlements.exotic", "Exotic merchant"),
             Kind::Slaver => line!("trader.foundry_settlements.slaver", "Slaver"),
+            Kind::TaxCollector => line!("trader.foundry_settlements.tax_collector", "Tax collector"),
         }
     }
 
@@ -87,6 +91,7 @@ impl Kind {
             Kind::Combat => (60, 50),
             Kind::Exotic => (160, 100),
             Kind::Slaver => (100, 80),
+            Kind::TaxCollector => (120, 80),
         };
         lo + (r % span as u64) as u32
     }
@@ -94,6 +99,7 @@ impl Kind {
     /// What this kind may offer: item and lot size.
     pub fn pool(self) -> &'static [(&'static str, u32)] {
         match self {
+            Kind::TaxCollector => &[],
             Kind::Bulk => &[
                 ("minecraft:wheat", 16),
                 ("minecraft:bread", 8),
@@ -160,6 +166,7 @@ impl Kind {
 
     pub fn accepted_categories(self) -> &'static [Category] {
         match self {
+            Kind::TaxCollector => &[],
             Kind::Bulk => &[Category::Food, Category::Materials, Category::Medicine, Category::Misc],
             Kind::Combat => &[Category::Weapons, Category::Apparel, Category::Medicine, Category::Food],
             Kind::Exotic => &[Category::Materials, Category::Medicine, Category::BodyParts, Category::Misc, Category::Food],
@@ -171,6 +178,9 @@ impl Kind {
         if item == EMERALD || value(item).is_none() {
             return false;
         }
+        if self == Kind::TaxCollector {
+            return matches!(item, "minecraft:gold_ingot" | "minecraft:gold_nugget" | "minecraft:gold_block" | "minecraft:raw_gold");
+        }
         if is_precious(item) || is_sculpture(item) {
             return true;
         }
@@ -181,7 +191,7 @@ impl Kind {
     }
 
     pub fn accepts_prisoners(self) -> bool {
-        self == Kind::Slaver
+        matches!(self, Kind::Slaver | Kind::TaxCollector)
     }
 
     pub fn accepts_animals(self) -> bool {
@@ -262,7 +272,8 @@ pub fn value(item: &str) -> Option<u32> {
         | "foundry_settlements:strawberry_seeds"
         | "foundry_settlements:soybean_seeds"
         | "foundry_settlements:healing_herb_seeds" => 2,
-        "minecraft:apple" | "minecraft:oak_log" | "foundry_settlements:strawberry" => 3,
+        "minecraft:apple" | "minecraft:oak_log" | "foundry_settlements:strawberry" | "minecraft:sugar" | "minecraft:brown_mushroom" | "minecraft:red_mushroom" => 3,
+        "minecraft:spider_eye" | "foundry_settlements:healing_herb" => 4,
         "minecraft:string" | "minecraft:white_wool" | "minecraft:bread" | "foundry_settlements:rice_bowl" => 5,
         "minecraft:coal" | "minecraft:redstone" | "minecraft:gunpowder" | "minecraft:glowstone_dust" | "minecraft:lapis_lazuli" | "foundry_settlements:roasted_corn" => 6,
         "minecraft:cooked_beef" | "minecraft:cooked_porkchop" | "minecraft:cooked_mutton" | "minecraft:leather" | "minecraft:copper_ingot" | "minecraft:slime_ball" | "foundry_settlements:soybean_stew" => 8,
@@ -1125,7 +1136,7 @@ impl Camp {
                 w.guest_walk(u, [spot[0] + 1 + k as i32, spot[1], spot[2] + 1], 0.9);
             }
         }
-        if roll(seed ^ 0x41E) % 100 < 50 {
+        if kind != Kind::TaxCollector && roll(seed ^ 0x41E) % 100 < 50 {
             if let Ok(g) = events::hireable(self, w, now, edge, true, roll(seed ^ 0x41F)) {
                 self.trade.guests.push(Guest { faction: Some(faction), ..g });
             }
@@ -1652,4 +1663,12 @@ pub fn make_captives(camp: &Camp, r: u64) -> Vec<Captive> {
             Captive { name, kind, price: base + ((x >> 24) % 15) as u32 }
         })
         .collect()
+}
+
+impl Caravan {
+    /// The `/foundry guests` row for this caravan and the faction that sent it.
+    pub fn list_line(&self, sender: Option<&super::factions::Faction>) -> Line {
+        let goodwill = super::line::signed(&format!("{:.0}", sender.map_or(0.0, |f| f.goodwill)));
+        line!("message.foundry_settlements.guests_caravan", "Caravan: %s (%s), purse %s, from %s, goodwill %s", &self.name, self.kind.key(), self.purse, sender.map(|f| f.name.clone()).unwrap_or_default(), goodwill)
+    }
 }

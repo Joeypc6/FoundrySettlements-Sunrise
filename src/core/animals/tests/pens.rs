@@ -23,6 +23,9 @@ impl World for TestWorld {
     fn time(&self) -> u64 {
         self.time
     }
+    fn ranged_target_uuid(&self, handle: u64) -> Option<u128> {
+        Some(u128::from(handle))
+    }
     fn is_night(&self) -> bool {
         false
     }
@@ -118,6 +121,7 @@ fn row(uuid: u128, kind: &str, pos: Pos, pen: Option<u32>, bonded: Option<Master
         marks: Marks::default(),
         pen,
         data: AnimalData { owner: Some(Owner::Colony(1)), bonded, ..Default::default() },
+        ..Default::default()
     }
 }
 
@@ -303,4 +307,36 @@ fn hunting_skips_tamed_and_penned_animals_and_corpse_depends_on_butcher_table() 
     assert!(!keeps_corpse(&camp, true), "hunt without butcher table keeps vanilla drops");
     camp.rt.butcher_tables.push([2, 64, 2]);
     assert!(keeps_corpse(&camp, true), "hunt with butcher table leaves corpse for butchering");
+}
+
+#[test]
+fn wild_list_follows_the_revenge_rule_and_skips_tamed_and_offers_hunt_for_calm_game_only() {
+    use super::super::ui_tab::wild_animals;
+    let creature = |handle, kind: &str, hostile, tamed| Creature {
+        handle,
+        kind: kind.into(),
+        pos: [1.0, 64.0, 1.0],
+        hostile,
+        can_breed: false,
+        woolly: false,
+        tamed,
+        downed: false,
+        corpse: false,
+        baby: false,
+        owner: None,
+        calm: false,
+        mad: false,
+        carrying_loot: false,
+        prey: None,
+    };
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    let mut w = TestWorld::default();
+    let def = AnimalDef { wildness: Some(0.9), revenge_tame: Some(0.5), ..Default::default() };
+    for kind in ["minecraft:cow", "minecraft:zombie"] {
+        w.defs.insert(kind.into(), def.clone());
+    }
+    w.creatures = vec![creature(1, "minecraft:cow", false, false), creature(2, "minecraft:cow", false, true), creature(3, "minecraft:zombie", true, false)];
+    camp.rt.animal_rules.tame_revenge_percent = 50;
+    let list = wild_animals(&camp, &w);
+    assert_eq!(list.iter().map(|a| (a.uuid, a.huntable, a.revenge)).collect::<Vec<_>>(), [(1, true, 0.25), (3, false, 0.25)]);
 }

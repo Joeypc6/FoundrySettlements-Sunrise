@@ -28,7 +28,7 @@ fn activity_cache<T>(f: impl FnOnce(&mut HashMap<u128, (u64, u16, Vec<u8>)>) -> 
 pub type CampKey = (u128, String);
 
 // FACTIONS-EVO U1 (begin): sentinel for the campless factions window.
-fn no_camp() -> CampKey {
+pub(crate) fn no_camp() -> CampKey {
     (0, String::new())
 }
 
@@ -42,6 +42,8 @@ pub enum Shown {
     /// A drawn window: a button id is resolved through the targets.
     Window(Targets),
     CargoWindow(Targets, u32),
+    /// A mob seller's window, with its pending cart.
+    Seller(Targets, crate::core::mobs::seller::Session),
 }
 
 /// A screen a player has open.
@@ -125,9 +127,29 @@ pub fn colonist_interact(host: &mut dyn ServerHost, event: &EntityInteractEvent<
     Some(InteractionResult::Success)
 }
 
+/// The animal window: a colony animal's own colony, else the player's nearest one or none. False when refused.
+pub(crate) fn open_animal(host: &mut dyn ServerHost, player: PlayerRef, animal: u128, data: &crate::core::animals::AnimalData) -> bool {
+    let uuid = player.uuid();
+    let at = player.entity().position(&*host);
+    let camp_id = try_with_state(|s| {
+        let camp = match data.owner {
+            Some(crate::core::animals::Owner::Colony(id)) => s.camps.iter().find(|c| c.colony_id == id),
+            _ => camp_of(s, uuid, at).map(|i| &s.camps[i]),
+        };
+        super::animals::window::may_open(&*host, s, camp, uuid, data).then(|| camp.map_or_else(no_camp, |c| (c.owner, c.name.clone())))
+    })
+    .flatten();
+    camp_id.is_some_and(|id| show(host, player, id, Screen::Animal(animal), MenuReplace::CloseFirst, 0).is_ok())
+}
+
 /// W1-abandoned: opens the Reactivate window for an ownerless or fully-abandoned town hall at `pos`.
 pub(crate) fn open_reactivate(host: &mut dyn ServerHost, player: PlayerRef, pos: crate::core::Pos) -> Result<(), Text> {
     show(host, player, no_camp(), Screen::Reactivate { pos }, MenuReplace::CloseFirst, 0)
+}
+
+/// A mob seller's trade window (`mobs::seller`).
+pub(crate) fn open_seller(host: &mut dyn ServerHost, player: PlayerRef, mob: u128) -> Result<(), Text> {
+    show(host, player, no_camp(), Screen::Seller { mob }, MenuReplace::CloseFirst, 0)
 }
 
 /// Builds the window and (re)opens the menu.
@@ -148,6 +170,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let viewer_pos = player.entity().position(&*host).map(crate::core::camp::block_of);
     let now = host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     // FACTIONS-EVO U1 / W1-abandoned: campless windows (Factions without a camp, Reactivate).
+    let mut seller = None;
     let (mut view, targets) = if is_campless(&camp_id) {
         match screen {
             Screen::Factions { faction, pane } => {
@@ -172,6 +195,22 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
                 let (name, story_key) = crate::core::abandon::reactivate_proposal(pos, &tags, existing.as_deref());
                 ui::build::reactivate_view(pos, &name, &story_key, takeover, scroll)
             }
+            Screen::Animal(animal) => {
+                let live = with_state(|s| {
+                    let mut live = Live::default();
+                    super::mobs::pack::populate_live(host, s, Some(player), animal, &mut live);
+                    super::animals::window::populate(host, s, &camp_id, uuid, animal, &mut live);
+                    live
+                });
+                let none = crate::core::camp::Camp::new(0, "", [0, 0, 0]);
+                ui::build::view(&none, screen, uuid, &live, scroll).ok_or_else(gone)?
+            }
+            Screen::Seller { mob } => {
+                let in_place = matches!(replace, MenuReplace::InPlace);
+                let (view, targets, session) = super::mobs::seller::view(&super::mobs::seller::Game, host, uuid, mob, in_place, scroll).ok_or_else(gone)?;
+                seller = Some(session);
+                (view, targets)
+            }
             _ => return Err(gone()),
         }
     } else {
@@ -195,7 +234,12 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let Some(menu) = menu else { return Ok(()) };
     let window = menu.container_id(&*host);
     with_state(|s| {
-        s.screens.insert(uuid, Open { camp: camp_id, screen, shown: match offer_base { Some(base) => Shown::CargoWindow(targets, base), None => Shown::Window(targets) }, window });
+        let shown = match (seller, offer_base) {
+            (Some(session), _) => Shown::Seller(targets, session),
+            (None, Some(base)) => Shown::CargoWindow(targets, base),
+            (None, None) => Shown::Window(targets),
+        };
+        s.screens.insert(uuid, Open { camp: camp_id, screen, shown, window });
     });
     if let Some(bytes) = encoded {
         activity_cache(|m| m.insert(uuid, (now, scroll, bytes)));
@@ -212,15 +256,28 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         let i = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
         let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
         let mut herd_live = Vec::new();
-        if matches!(screen, Screen::Animals(_)) {
+        if matches!(screen, Screen::Animals(_) | Screen::HutAnimals(_)) {
             for row in &camp.herd {
                 let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(row.uuid)) else { continue };
                 if entity.is_alive(&*host) != Some(true) { continue; }
                 let Some(data) = super::animals::read(host, entity) else { continue };
-                let living = host.living(entity);
-                let baby = living.and_then(|l| l.baby(&*host));
-                let health = living.and_then(|l| Some((l.health(&*host)?, l.max_health(&*host)?)));
+                let (baby, health) = super::animals::herd::vitals(host, entity);
                 herd_live.push(crate::core::animals::ui_tab::HerdLive { uuid: row.uuid, baby, health, data });
+            }
+        }
+        let mut herd_homes: Vec<crate::core::animals::ui_animal::HerdKind> = Vec::new();
+        let release_armed: Vec<u128> = state.animal_release_confirm.iter()
+            .filter(|((camp, who, _), at)| camp == camp_id && *who == viewer && at.elapsed() < std::time::Duration::from_secs(5))
+            .map(|((_, _, animal), _)| *animal)
+            .collect();
+        if matches!(screen, Screen::HutAnimals(_)) {
+            for row in &camp.herd {
+                if herd_homes.iter().any(|h| h.kind == row.kind) { continue; }
+                let Some(def) = super::animals::def(&*host, &row.kind) else { continue };
+                if let Some(home) = def.herd.clone() {
+                    let trains = crate::core::animals::ui_animal::learnable(&def).contains(&true);
+                    herd_homes.push(crate::core::animals::ui_animal::HerdKind { kind: row.kind.clone(), home, trains });
+                }
             }
         }
         let mut uuids = HashMap::new();
@@ -245,7 +302,14 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             night: false,
             power: None,
         };
-        let mut live = Live { viewer_pos, herd: herd_live, asks, ..Default::default() };
+        let herd_training_on = super::animals::tame::snapshot_settings().training;
+        let mut live = Live { viewer_pos, herd: herd_live, herd_homes, herd_training_on, release_armed, asks, ..Default::default() };
+        if screen == Screen::Animals(1) {
+            live.wild = crate::core::animals::ui_tab::wild_animals(&camp, &w);
+            let borrow = w.host.borrow();
+            let host: &dyn ServerHost = &**borrow;
+            live.wild.retain(|a| level.entity_by_uuid(host, EntityUuid(a.uuid)).is_some_and(|e| !super::animals::tame::has_forbidden_tags(host, e)));
+        }
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
         }
@@ -290,6 +354,11 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, false);
             }
         }
+        let graveyard = matches!(screen, Screen::Hut(wp) | Screen::HutTab(wp, _) if camp.workplaces.iter().any(|p| p.id == wp && p.building_id() == "graveyard"));
+        if graveyard || matches!(screen, Screen::Corpse(_) | Screen::Memorials) {
+            let serum = crate::core::revival::SERUM_ITEM;
+            live.stock.insert(serum.to_owned(), camp.stock(&w, serum));
+        }
         if matches!(screen, Screen::StockStorage(_)) {
             let mut seen = std::collections::BTreeSet::new();
             for &pos in camp.colony_chests.known.iter().chain(camp.rt.stockpiles.iter()) {
@@ -328,6 +397,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         if let Screen::Animal(animal_uuid) = screen {
             let player = host.player(viewer);
             super::mobs::pack::populate_live(host, state, player, animal_uuid, &mut live);
+            super::animals::window::populate(host, state, camp_id, viewer, animal_uuid, &mut live);
         }
         let out = f(&camp, &live);
         state.camps[i] = camp;
@@ -407,7 +477,18 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         if id.act == ui::ids::Act::CargoOffer { consume_cargo_offer(s, uuid, id) } else { window_click(s, uuid, id) }
     }) else { return };
     let Some(player) = host.player(uuid) else { return };
-    if matches!(screen, Screen::Animals(_)) && let Click::Animal(ref animal_click @ (crate::core::animals::AnimalClick::SetOrder { .. } | crate::core::animals::AnimalClick::Slaughter { .. })) = click {
+    if let (Screen::Seller { mob }, Click::Seller(act)) = (screen, &click) {
+        super::mobs::seller::press(&super::mobs::seller::Game, host, uuid, mob, act, id.scroll);
+        return;
+    }
+    if matches!(screen, Screen::Animal(_) | Screen::HutAnimals(_))
+        && matches!(click, Click::Animal(_) | Click::Mob(crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. }))
+    {
+        let next = super::animals::window::click(host, player, uuid, &camp_id, screen, &click);
+        go_next(host, player, uuid, camp_id, screen, next, id.scroll);
+        return;
+    }
+    if matches!(screen, Screen::Animals(_)) && let Click::Animal(ref animal_click @ (crate::core::animals::AnimalClick::SetOrder { .. } | crate::core::animals::AnimalClick::Slaughter { .. } | crate::core::animals::AnimalClick::ToggleTame { .. })) = click {
         handle_herd_click(host, player, uuid, &camp_id, screen, animal_click, id.scroll);
         return;
     }
@@ -474,26 +555,6 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
         return;
     }
-    // MOBS P1: PackLoad / PackUnload move real ItemStacks between player and animal cargo.
-    if let Click::Mob(ref mc @ (crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. })) = click {
-        let allowed = with_state(|s| {
-            let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
-            Some(camp.admits(uuid) && camp.can(uuid, crate::core::permissions::Action::ManageHuts))
-        }) == Some(true);
-        if allowed {
-            match *mc {
-                crate::core::mobs::MobClick::PackLoad { uuid: animal_uuid } => {
-                    let _ = super::mobs::pack::handle_load(host, player, animal_uuid);
-                }
-                crate::core::mobs::MobClick::PackUnload { uuid: animal_uuid, slot } => {
-                    let _ = super::mobs::pack::handle_unload(host, player, animal_uuid, slot);
-                }
-                _ => {}
-            }
-        }
-        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
-        return;
-    }
     let lookup = &*host;
     let next = with_state(|s| run_click(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
@@ -501,11 +562,14 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
 
 fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, camp_id: &CampKey, screen: Screen, click: &crate::core::animals::AnimalClick, scroll: u16) {
     use crate::core::animals::AnimalClick;
-    let animal_uuid = match click { AnimalClick::SetOrder { uuid, .. } | AnimalClick::Slaughter { uuid } => *uuid, _ => return };
+    let animal_uuid = match click { AnimalClick::SetOrder { uuid, .. } | AnimalClick::Slaughter { uuid } | AnimalClick::ToggleTame { uuid } => *uuid, _ => return };
     let entity = host.level(DIMENSION).and_then(|l| l.entity_by_uuid(&*host, EntityUuid(animal_uuid)));
     if matches!(screen, Screen::Animals(_)) {
         if let Some(entity) = entity.filter(|e| e.is_alive(&*host) == Some(true)) {
-            if let Some(mut data) = super::animals::read(host, entity) {
+            let data = super::animals::read(host, entity);
+            if screen == Screen::Animals(1) {
+                mark_wild_animal(host, viewer, &camp_id, entity, click, &data.unwrap_or_default());
+            } else if let Some(mut data) = data {
                 with_state(|s| {
                     let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
                     if !crate::core::animals::ui_tab::eligible(camp, viewer, animal_uuid, &data) { return; }
@@ -531,6 +595,28 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
         }
     }
     go_next(host, player, viewer, camp_id.clone(), screen, Some(screen), scroll);
+}
+
+/// The Wild page's marks: the animal must be a loaded tameable one inside this camp's claim.
+fn mark_wild_animal(host: &mut dyn ServerHost, viewer: u128, camp_id: &CampKey, entity: EntityRef, click: &crate::core::animals::AnimalClick, data: &crate::core::animals::AnimalData) {
+    let kind = crate::engine::kind_of(&*host, entity);
+    let Some(def) = super::animals::def(&*host, &kind).filter(|d| d.tameable()) else { return };
+    let flags = super::animals::table::get(entity.id());
+    if flags.corpse {
+        return;
+    }
+    let refused = flags.tamed || super::animals::tame::has_forbidden_tags(&*host, entity);
+    let hostile = crate::core::animals::data::is_hostile(matches!(entity.classification(&*host), Some(MobCategory::Monster)), Some(&def));
+    let huntable = !hostile && crate::core::animals::data::is_huntable(&kind, Some(&def));
+    let Some(at) = entity.position(&*host) else { return };
+    let pos = crate::core::camp::block_of(at);
+    let name = entity.name(&*host).filter(|n| !n.is_empty()).unwrap_or_else(|| crate::core::short(&kind).replace('_', " "));
+    with_state(|s| {
+        let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
+        if crate::core::claims::Claim::of(camp).holds(pos) && crate::core::animals::ui_tab::mark_wild(camp, viewer, click, crate::core::animals::ui_tab::WildTarget { kind, name, pos, refused, huntable }, data) {
+            s.dirty = true;
+        }
+    });
 }
 
 fn toggle_storage(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, pos: crate::core::Pos) {
@@ -732,7 +818,7 @@ fn handle_faction_gift(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128,
         Some(pts)
     });
     if let Some(points) = points {
-        let _ = player.tell(host, tr!("message.foundry_settlements.gift_sent", "%s took your gift: %s goodwill.", fname, format!("{points:+.1}")));
+        let _ = player.tell(host, crate::trx!("message.foundry_settlements.gift_sent", "%s took your gift: %s goodwill.", super::lang::lit(fname), super::lang::text(&crate::core::line::signed(&format!("{points:+.1}")))));
     }
     go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
 }
@@ -848,7 +934,7 @@ fn handle_gear_slot(
 /// The click a button id stands for in the window `uuid` has open (`None`: they have none, or the id isn't one of its).
 pub(crate) fn window_click(s: &State, uuid: u128, id: Id) -> Option<(CampKey, Screen, Click)> {
     let open = s.screens.get(&uuid)?;
-    let targets = match &open.shown { Shown::Window(targets) | Shown::CargoWindow(targets, _) => targets };
+    let targets = match &open.shown { Shown::Window(targets) | Shown::CargoWindow(targets, _) | Shown::Seller(targets, _) => targets };
     let click = ui::build::resolve(targets, id)?;
     if matches!(click, Click::CargoDrop { .. }) { return None; }
     Some((open.camp.clone(), open.screen, click))
@@ -873,12 +959,17 @@ pub(crate) fn click_allowed() -> bool {
 
 /// Draws the screens clicks asked for (called each server tick, outside any click).
 pub fn flush(host: &mut dyn ServerHost, time: u64) {
-    let todo = with_state(|s| std::mem::take(&mut s.redraw));
+    let queued = with_state(|s| std::mem::take(&mut s.redraw));
+    let mut todo = Vec::with_capacity(queued.len());
+    for entry in queued {
+        todo.retain(|other| *other != entry);
+        todo.push(entry);
+    }
     let mut redrawn = Vec::with_capacity(todo.len());
     for (uuid, camp_id, screen, scroll) in todo {
         let Some(player) = host.player(uuid) else { continue };
         // The player closed it meanwhile: leave it closed.
-        if !with_state(|s| s.screens.contains_key(&uuid)) {
+        if !with_state(|s| s.screens.get(&uuid).is_some_and(|o| !matches!(screen, Screen::Seller { .. }) || o.screen == screen)) {
             continue;
         }
         redrawn.push(uuid);

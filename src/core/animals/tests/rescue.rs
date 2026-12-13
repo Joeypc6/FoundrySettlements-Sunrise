@@ -92,6 +92,7 @@ fn downed_creature(handle: u64, kind: &str, pos: Vec3, tamed: bool) -> Creature 
         calm: false,
         mad: false,
         carrying_loot: false,
+        prey: None,
     }
 }
 
@@ -194,6 +195,7 @@ fn stage_and_act_lift_carry_follow_lay_down_sets_free_and_awards_handling_xp() {
             ..Default::default()
         },
         marks: Default::default(),
+        ..Default::default()
     });
 
     let mut w = RescueWorld::default();

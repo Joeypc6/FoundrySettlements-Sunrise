@@ -157,7 +157,9 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                         // Unloaded: shown as still to build.
                         .unwrap_or(false)
                 };
-                preview::visible(&s.camps, own, at, placed)
+                let mut ghosts = preview::visible(&s.camps, own, at, placed);
+                preview::withhold_items(&s.camps, own, p.uuid(), &mut ghosts);
+                ghosts
             }),
             None => Vec::new(),
         };
@@ -219,7 +221,15 @@ pub(crate) struct GhostTarget {
     pub pos: [i32; 3],
 }
 
-fn pick_ghost(blocks: &[GhostTarget], eye: [f64; 3], dir: [f64; 3], limit: f64) -> Option<GhostTarget> {
+/// The nearest ghost along the ray that `eligible` accepts; a skipped ghost (occupied cell, nothing
+/// to give) never hides a fillable one behind it.
+fn pick_ghost(
+    blocks: &[GhostTarget],
+    eye: [f64; 3],
+    dir: [f64; 3],
+    limit: f64,
+    eligible: impl Fn(&GhostTarget) -> bool,
+) -> Option<GhostTarget> {
     if !limit.is_finite() || limit <= 0.0 || eye.iter().chain(dir.iter()).any(|v| !v.is_finite()) {
         return None;
     }
@@ -230,7 +240,8 @@ fn pick_ghost(blocks: &[GhostTarget], eye: [f64; 3], dir: [f64; 3], limit: f64) 
         let min = std::array::from_fn(|i| (target.pos[i] as f64 - eye[i]) as f32);
         let max = std::array::from_fn(|i| min[i] + 1.0);
         if let Some(t) = crate::core::hitboxes::ray_aabb([0.0; 3], direction, min, max, distance) {
-            if t < distance {
+            // Asked only for cells on the ray that would become the nearest, never for every visible ghost.
+            if t < distance && eligible(target) {
                 distance = t;
                 best = Some(*target);
             }
@@ -239,8 +250,9 @@ fn pick_ghost(blocks: &[GhostTarget], eye: [f64; 3], dir: [f64; 3], limit: f64) 
     best
 }
 
-/// The nearest order or repair block submitted by the latest frame along the interaction ray.
-pub(crate) fn aimed_order_ghost(host: &dyn ClientHost) -> Option<GhostTarget> {
+/// The nearest order or repair block submitted by the latest frame along the interaction ray that
+/// `eligible` accepts.
+pub(crate) fn aimed_order_ghost(host: &dyn ClientHost, eligible: impl Fn(&GhostTarget) -> bool) -> Option<GhostTarget> {
     let player = host.local_player()?;
     let entity = player.entity();
     let eye = entity.eye_position(host)?;
@@ -258,7 +270,18 @@ pub(crate) fn aimed_order_ghost(host: &dyn ClientHost) -> Option<GhostTarget> {
         ClipOutcome::Miss => {}
         _ => return None,
     }
-    pick_ghost(&VISIBLE_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()), eye, dir, limit)
+    // Copied out so `eligible` may read other client state (ORDERS) without holding this lock.
+    let blocks = VISIBLE_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    pick_ghost(&blocks, eye, dir, limit, eligible)
+}
+
+fn needed_in(ghosts: &[Ghost], target: GhostTarget) -> Option<&str> {
+    ghosts.iter().find(|g| g.order == target.order && g.origin == target.origin && g.repair == target.repair)?.item_at(target.pos)
+}
+
+/// The item the aimed ghost block is placed from, as the server sent it.
+pub(crate) fn needed_item(target: GhostTarget) -> Option<String> {
+    needed_in(&ORDERS.lock().unwrap_or_else(|e| e.into_inner()).1, target).map(str::to_owned)
 }
 
 pub(crate) fn order_ghosts() -> Vec<Ghost> {
@@ -545,7 +568,7 @@ pub fn draw(host: &dyn ClientHost, view: &WorldRenderView<'_>, draw: &mut dyn Wo
 
 #[cfg(test)]
 mod targeting_tests {
-    use super::{pick_ghost, GhostTarget};
+    use super::{needed_in, pick_ghost, Ghost, GhostTarget};
 
     fn target(pos: [i32; 3], repair: bool) -> GhostTarget {
         GhostTarget { order: if repair { 0 } else { 7 }, origin: [12, 4, 8], repair, pos }
@@ -555,15 +578,49 @@ mod targeting_tests {
     fn closest_visible_ghost_keeps_its_order_or_repair_identity() {
         let repair = target([2, 0, 0], true);
         let order = target([3, 0, 0], false);
-        assert_eq!(pick_ghost(&[order, repair], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0), Some(repair));
-        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0), Some(order));
+        assert_eq!(pick_ghost(&[order, repair], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0, |_| true), Some(repair));
+        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0, |_| true), Some(order));
+    }
+
+    #[test]
+    fn a_skipped_ghost_does_not_hide_the_fillable_one_behind_it() {
+        let near = target([2, 0, 0], true);
+        let far = target([3, 0, 0], false);
+        assert_eq!(pick_ghost(&[near, far], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0, |g| *g != near), Some(far));
+        assert_eq!(pick_ghost(&[near, far], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0, |_| false), None);
+    }
+
+    #[test]
+    fn ghosts_off_the_ray_are_never_asked_about() {
+        let off = target([0, 0, 3], false);
+        let on = target([3, 0, 0], false);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let pick = pick_ghost(&[off, on], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 5.0, |g| {
+            asked.borrow_mut().push(*g);
+            true
+        });
+        assert_eq!(pick, Some(on));
+        assert_eq!(*asked.borrow(), vec![on]);
+    }
+
+    #[test]
+    fn needed_item_comes_from_the_aimed_ghost() {
+        let order = target([3, 0, 0], false);
+        let ghost = |order_id: u32, item: &str| {
+            let mut g = Ghost { order: order_id, origin: order.origin, ..Ghost::default() };
+            g.push(order.pos, "minecraft:stone", Vec::new(), item);
+            g
+        };
+        let ghosts = [ghost(6, "minecraft:dirt"), ghost(7, "minecraft:stone")];
+        assert_eq!(needed_in(&ghosts, order), Some("minecraft:stone"));
+        assert_eq!(needed_in(&ghosts, target([3, 0, 0], true)), None);
     }
 
     #[test]
     fn ray_miss_and_reach_or_obstruction_limit_exclude_ghosts() {
         let order = target([3, 0, 0], false);
-        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [0.0, 0.0, 1.0], 5.0), None);
-        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 2.5), None);
-        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 2.0), None);
+        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [0.0, 0.0, 1.0], 5.0, |_| true), None);
+        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 2.5, |_| true), None);
+        assert_eq!(pick_ghost(&[order], [0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 2.0, |_| true), None);
     }
 }

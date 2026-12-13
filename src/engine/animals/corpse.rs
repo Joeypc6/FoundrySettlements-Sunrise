@@ -2,7 +2,9 @@
 
 use super::downed::{apply_lying_pose, game_time, has_tag};
 use crate::core::animals::corpse::{self as body, CorpseHitKind, Stack, Stage};
-use crate::core::animals::{CorpseState, Note, Settings, TAG_CORPSE};
+use crate::core::animals::jobs::confirm_hunt_kill;
+use crate::core::animals::{CorpseState, Note, Settings, TAG_CORPSE, handle_of};
+use crate::core::goodwill::Killer;
 use crate::engine::state::{self, Deferred, State};
 use mod_api::*;
 use std::sync::{Mutex, OnceLock, RwLock};
@@ -57,6 +59,8 @@ static LOADED: Mutex<Vec<Loaded>> = Mutex::new(Vec::new());
 /// Bodies the cap pushed out, destroyed by the next level tick.
 static AWAY: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static CORPSE_HITS: Mutex<Vec<(u32, f32, String)>> = Mutex::new(Vec::new());
+/// Deaths a colonist caused: (colonist uuid, victim handle), for the next level tick.
+static KILLS: Mutex<Vec<(u128, u64)>> = Mutex::new(Vec::new());
 static STAGE_TOKEN: OnceLock<ToClient<AnimalCorpseStages>> = OnceLock::new();
 static LAST_STAGES: Mutex<Option<(AnimalCorpseStages, u64)>> = Mutex::new(None);
 
@@ -88,7 +92,7 @@ fn put_butchering(b: Butchering) {
     all.push(b);
 }
 
-fn butchering_pending(id: u32) -> bool {
+pub(super) fn butchering_pending(id: u32) -> bool {
     BUTCHERING.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|b| b.id == id)
 }
 
@@ -274,6 +278,14 @@ fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_
     }
 }
 
+/// K1: lays down a body for a creeper whose swell blast left none.
+pub(super) fn place(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    let settings = current_settings();
+    if settings.animals && settings.corpses && settings.corpse_cap > 0 {
+        make_corpse(host, entity, kind, "minecraft:explosion", &settings);
+    }
+}
+
 /// A2.
 pub fn register(r: &mut dyn Registrar) {
     let token = r.payload_handlers().registrar("1").play_to_client_typed::<AnimalCorpseStages>(PayloadId(NET_ANIMAL_CORPSES.into()), |stages, _cx| {
@@ -322,6 +334,49 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
     }
     make_corpse(host, entity, event.kind, event.source.damage_type, &settings);
     Flow::Cancel
+}
+
+/// The colonist behind a death; `killer` is `None` for the crew's fake player, which is no level entity.
+fn hunter_of(causing: i32, killer: Option<Option<Killer>>, acting: Option<u128>) -> Option<u128> {
+    if causing <= 0 {
+        return None;
+    }
+    match killer {
+        Some(Some(Killer::Colonist(uuid))) => Some(uuid),
+        Some(_) => None,
+        None => acting,
+    }
+}
+
+fn queue_kill(hunter: u128, victim: u64) {
+    let mut kills = KILLS.lock().unwrap_or_else(|e| e.into_inner());
+    if kills.len() < MARK_CAP {
+        kills.push((hunter, victim));
+    }
+}
+
+/// Runs under the state on a melee kill, so it only queues.
+pub(super) fn note_kill(host: &mut dyn ServerHost, event: &LivingDeathEvent<'_>) {
+    let causing = event.source.causing;
+    let entity = (causing > 0).then(|| host.entity(causing as u32)).flatten();
+    let killer = entity.map(|e| crate::engine::killer_of(host, e));
+    let Some(hunter) = hunter_of(causing, killer, crate::engine::acting_colonist()) else { return };
+    let Some(victim) = host.entity(event.entity) else { return };
+    let Some(uuid) = victim.uuid(host) else { return };
+    queue_kill(hunter, handle_of(uuid));
+}
+
+fn confirm_kills(state: &mut State, day: u64) {
+    let kills = std::mem::take(&mut *KILLS.lock().unwrap_or_else(|e| e.into_inner()));
+    for (hunter, victim) in kills {
+        for camp in &mut state.camps {
+            if confirm_hunt_kill(camp, hunter, victim, day) {
+                state.dirty = true;
+                let name = camp.colonists.iter().find(|c| c.uuid == hunter).map_or("?", |c| c.name.as_str());
+                log::info!("foundry: {}: hunt kill by {name}, creature {victim:016x}", camp.name);
+            }
+        }
+    }
 }
 
 /// A2.
@@ -487,6 +542,7 @@ fn rot_pass(host: &mut dyn ServerHost, level: LevelRef, state: &State, now: u64)
 /// A2.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = Some(Settings::of(&state.rules));
+    confirm_kills(state, now / 24_000);
     process_hits(host, now);
     let away = std::mem::take(&mut *AWAY.lock().unwrap_or_else(|e| e.into_inner()));
     for id in away {
@@ -561,6 +617,7 @@ pub(crate) fn probe(id: u32) {
     let _ = loaded_stages();
     let _ = current_settings();
     let _ = CORPSE_HITS.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let _ = KILLS.lock().unwrap_or_else(|e| e.into_inner()).len();
     let _ = LAST_STAGES.lock().unwrap_or_else(|e| e.into_inner()).is_some();
 }
 
@@ -572,6 +629,7 @@ pub fn reset() {
     LOADED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     AWAY.lock().unwrap_or_else(|e| e.into_inner()).clear();
     CORPSE_HITS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    KILLS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *LAST_STAGES.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
@@ -580,6 +638,41 @@ mod tests {
     use super::*;
 
     static GUARD: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn only_a_colonist_the_death_names_is_a_hunter() {
+        let other = Some(Some(Killer::Player(3)));
+        assert_eq!(hunter_of(5, Some(Some(Killer::Colonist(7))), None), Some(7), "arrow owner");
+        assert_eq!(hunter_of(5, None, Some(7)), Some(7), "the crew's swing for a colonist");
+        assert_eq!(hunter_of(5, None, None), None, "an unknown entity");
+        assert_eq!(hunter_of(5, other, Some(7)), None, "a player");
+        assert_eq!(hunter_of(5, Some(None), Some(7)), None, "another mob");
+        assert_eq!(hunter_of(0, None, Some(7)), None, "/kill, fire, a fall");
+    }
+
+    #[test]
+    fn a_queued_kill_reaches_its_hunter_once() {
+        use crate::core::camp::{Camp, Task, TaskKind};
+        use crate::core::jobs::{Action, JobKey, Stage};
+        let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        let id = camp.recruit(7, "Ada", 0).expect("recruit");
+        let i = camp.index(id).expect("colonist");
+        let hunt = TaskKind::Job(JobKey::Hunt { target: 9 });
+        camp.colonists[i].task = Some(Task::new(hunt, vec![Stage::new([0, 64, 0], Action::Attack { target: 9 })], vec![], 0));
+        let mut state = State::default();
+        state.camps = vec![camp];
+        queue_kill(7, 9);
+        queue_kill(7, 9);
+        queue_kill(8, 9);
+        confirm_kills(&mut state, 0);
+        assert_eq!(state.camps[0].colonists[i].title_progress.counters.get("animals_hunted"), Some(&1));
+        assert!(state.dirty);
+        assert_eq!(state.camps[0].raid_ai.fates.hunt_kills.len(), 1);
+        assert_eq!(state.camps[0].raid_ai.fates.hunt_kills.get(&id), Some(&9));
+        assert!(KILLS.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+    }
 
     #[test]
     fn marks_are_taken_once_and_expire() {

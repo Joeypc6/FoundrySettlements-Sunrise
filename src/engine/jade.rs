@@ -61,13 +61,61 @@ fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef,
                 crate::core::recreation::need_line(c),
                 crate::core::people::mood_line(c.mood),
                 super::citizens::visual_of(c).jade_line().unwrap_or_default(),
-                c.hand.as_ref().map(|h| crate::core::part_spoil::jade_carrying(&crate::core::modules::item_name(&h.item), h.rot, crate::core::part_spoil::HELD_PART_MULT)).unwrap_or_default(),
+                c.hand.as_ref().map(|h| crate::core::part_spoil::jade_carrying(&h.item, h.rot, crate::core::part_spoil::HELD_PART_MULT)).unwrap_or_default(),
             ])
         })
     });
     for l in found.unwrap_or_default().iter().filter(|l| !l.is_empty()) {
         lines.push(jade::Line::text(marker(&Txt::from(l))));
     }
+}
+
+/// The public mob lines' facts: tags anyone can see, and whether a right-click would open a trade.
+#[cfg(feature = "jade")]
+fn mob_facts(host: &mut dyn ServerHost, player: u128, e: EntityRef, kind: &str) -> jade_view::MobFacts {
+    use crate::core::animals::TAG_CORPSE;
+    use crate::core::mobs::{TAG_LOOT, TAG_RISEN, TAG_VISITOR};
+    let corpse = super::animals::table::get(e.id()).corpse;
+    let tags = e.tags(&*host);
+    let has = |tag: &str| tags.as_ref().is_some_and(|t| t.contains(tag));
+    let mut facts = jade_view::MobFacts { corpse: corpse || has(TAG_CORPSE), risen: has(TAG_RISEN), visitor: has(TAG_VISITOR), stolen: has(TAG_LOOT), ..Default::default() };
+    facts.trades = !facts.corpse && trades(host, player, e, kind);
+    facts
+}
+
+/// The witch's and the piglin's own click gates, read without seeding or restocking them.
+#[cfg(feature = "jade")]
+fn trades(host: &mut dyn ServerHost, player: u128, e: EntityRef, kind: &str) -> bool {
+    use super::mobs::seller::{Game, Stored, Till};
+    use crate::core::mobs::{TAG_NEUTRAL, piglins, witch};
+    if (kind != witch::KIND && kind != piglins::PIGLIN) || host.player(player).is_none_or(|p| p.game_mode(&*host) == Some(GameMode::Spectator)) {
+        return false;
+    }
+    if kind == witch::KIND {
+        let tags = e.tags(&*host);
+        let has = |tag: &str| tags.as_ref().is_some_and(|t| t.contains(tag));
+        let (hostile, neutral) = (witch::hostile_tagged(has), has(TAG_NEUTRAL));
+        let data = super::animals::mob_rule(&*host, kind);
+        let open = super::state::with_state(|s| s.rules.witch_trader && witch::trades(data.as_ref(), s.rules.mobs.get(kind), hostile, neutral));
+        if !open {
+            return false;
+        }
+    } else if !super::mobs::piglins::may_trade(&*host, player, e, kind) {
+        return false;
+    }
+    let now = e.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    match Game.read(host, e) {
+        Stored::Data(d) => jade_view::seller_ready(Some(&d), now),
+        Stored::Absent => Game.def(host, kind).is_some_and(|d| d.seed(kind, 0).usable()),
+        Stored::Bad => false,
+    }
+}
+
+/// Stacks carried and pack slots of an animal that has a pack.
+#[cfg(feature = "jade")]
+fn pack_fill(data: &crate::core::animals::AnimalData, def: Option<&crate::core::animals::data::AnimalDef>) -> Option<(usize, u8)> {
+    let slots = def.map_or(0, |d| crate::core::mobs::pack::effective_pack_slots(d, data.breed));
+    (slots > 0).then(|| (super::state::with_state(|s| s.cargo.get(&data.pack_key).map_or(0, |c| c.stacks.len())), slots))
 }
 
 #[cfg(feature = "jade")]
@@ -79,29 +127,36 @@ fn animal_lines(host: &mut dyn ServerHost, req: &jade::Request, e: EntityRef, li
     if kind == super::COLONIST || kind == "minecraft:player" {
         return;
     }
-    let Some(data) = super::animals::read(host, e) else { return };
-    let now = e.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
-    let def = super::animals::def(&*host, &kind);
-    let (owner_name, master_name, show_details, show_training) = match data.owner {
-        Some(crate::core::animals::Owner::Player(uuid)) => {
-            let visible = req.player == uuid || super::townhall::op_bypass(&*host, req.player);
-            (visible.then(|| host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned())).flatten(), visible.then(|| data.master).flatten().and_then(|m| match m {
-            crate::core::animals::MasterRef::Player(id) => host.players().profile_by_uuid(id).map(|p| p.name.to_owned()),
-            crate::core::animals::MasterRef::Colonist(_) => None,
-            }), visible, false)
-        },
-        Some(crate::core::animals::Owner::Colony(cid)) => crate::engine::state::with_state(|s| {
-            let Some(camp) = s.camps.iter().find(|c| c.colony_id == cid) else { return (None, None, false, false) };
-            let authorized = camp.admits(req.player);
-            let master_name = if authorized { data.master.and_then(|m| match m {
+    let data = super::animals::read(host, e);
+    let mut facts = mob_facts(host, req.player, e, &kind);
+    let mut found = Vec::new();
+    if let Some(data) = data {
+        let now = e.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+        let def = super::animals::def(&*host, &kind);
+        let op = super::townhall::op_bypass(&*host, req.player);
+        let details = super::state::with_state(|s| jade_view::owner_details(data.owner, req.player, op, &s.camps));
+        let (owner_name, master_name, show_training) = match data.owner {
+            Some(crate::core::animals::Owner::Player(uuid)) => {
+                (details.then(|| host.players().profile_by_uuid(uuid).map(|p| p.name.to_owned())).flatten(), details.then(|| data.master).flatten().and_then(|m| match m {
                 crate::core::animals::MasterRef::Player(id) => host.players().profile_by_uuid(id).map(|p| p.name.to_owned()),
-                crate::core::animals::MasterRef::Colonist(id) => camp.colonists.iter().find(|c| c.id == crate::core::ColonistId(id)).map(|c| c.name.clone()),
-            }) } else { None };
-            (authorized.then(|| camp.name.clone()), master_name, authorized, authorized)
-        }),
-        None => (None, None, false, false),
-    };
-    for l in jade_view::lines(super::animals::table::get(e.id()), &data, def.as_ref(), owner_name.as_deref(), master_name.as_deref(), show_details, show_training, now) {
+                crate::core::animals::MasterRef::Colonist(_) => None,
+                }), false)
+            },
+            Some(crate::core::animals::Owner::Colony(cid)) => crate::engine::state::with_state(|s| {
+                let Some(camp) = s.camps.iter().find(|c| c.colony_id == cid) else { return (None, None, false) };
+                let master_name = if details { data.master.and_then(|m| match m {
+                    crate::core::animals::MasterRef::Player(id) => host.players().profile_by_uuid(id).map(|p| p.name.to_owned()),
+                    crate::core::animals::MasterRef::Colonist(id) => camp.colonists.iter().find(|c| c.id == crate::core::ColonistId(id)).map(|c| c.name.clone()),
+                }) } else { None };
+                (details.then(|| camp.name.clone()), master_name, details)
+            }),
+            None => (None, None, false),
+        };
+        found = jade_view::lines(super::animals::table::get(e.id()), &data, def.as_ref(), owner_name.as_deref(), master_name.as_deref(), details, show_training, now);
+        facts.pack = details.then(|| pack_fill(&data, def.as_ref())).flatten();
+    }
+    found.extend(jade_view::mob_lines(facts));
+    for l in found {
         if !l.is_empty() {
             lines.push(jade::Line::text(marker(&Txt::from(&l))));
         }

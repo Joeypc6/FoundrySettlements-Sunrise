@@ -1,4 +1,4 @@
-//! FACTIONS-EVO F1: who the nine factions of a world are (name, leader, beliefs) and what they think of
+//! FACTIONS-EVO F1: who the factions of a world are (name, leader, beliefs) and what they think of
 //! each other. All of it follows from the world seed; each camp's goodwill with them is `factions.rs`.
 //! Pure: no engine type.
 
@@ -208,6 +208,14 @@ impl Roster {
             })
             .collect();
         Roster { seed, rows }
+    }
+
+    /// Adds the rows a saved roster lacks (factions appended since it was saved); kept rows are untouched.
+    pub fn completed(mut self) -> Roster {
+        let fresh = Roster::new(self.seed).rows.into_iter().filter(|r| self.get(r.id).is_none()).collect::<Vec<_>>();
+        self.rows.extend(fresh);
+        self.rows.sort_by_key(|r| r.id);
+        self
     }
 
     /// The roster of a world with saved camps: B-2's four neighbours keep the names the first camp

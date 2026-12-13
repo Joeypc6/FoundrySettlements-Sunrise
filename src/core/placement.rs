@@ -51,7 +51,7 @@ impl PlacementError {
             PlacementError::RestrictedZone(p) => line!(
                 "error.foundry_settlements.overlaps_restricted",
                 "the blueprint overlaps a restricted zone at %s",
-                format!("{p:?}")
+                super::line::coords_list(*p)
             ),
             PlacementError::Blocked { block, .. } => line!(
                 "error.foundry_settlements.placement_blocked",
@@ -202,7 +202,7 @@ pub fn ghost_of(bp: &Blueprint, origin: Pos, rot: u8, plot: (Pos, Pos)) -> Ghost
                 } else {
                     props.push((prop.to_owned(), value.to_owned()));
                 }
-                g.push(other, &part.block, props);
+                g.push(other, &part.block, props, &part.item);
             }
         }
     }

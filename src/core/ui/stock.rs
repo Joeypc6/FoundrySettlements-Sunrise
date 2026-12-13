@@ -1,59 +1,81 @@
 use super::paper::{Row, Rows, Tone};
 use super::sheet::{Sheet, goods_tip, tab_of};
 use super::view::{Body, Txt};
-use crate::core::modules::item_name;
 use crate::core::screens::{Live, Screen};
 use crate::core::sculpture::Quality;
 use crate::core::stock::{Category, StockEntry, StorageKind, from_counts};
-use crate::line;
+use crate::{core::Line, line};
 
-fn quality_label(idx: u8) -> Option<&'static str> {
+fn quality_label(idx: u8) -> Option<Line> {
     Quality::ALL.get(usize::from(idx)).map(|q| match q {
-        Quality::Awful => "Awful",
-        Quality::Poor => "Poor",
-        Quality::Normal => "Normal",
-        Quality::Good => "Good",
-        Quality::Excellent => "Excellent",
-        Quality::Masterwork => "Masterwork",
-        Quality::Legendary => "Legendary",
+        Quality::Awful => line!("ui.foundry_settlements.stock_quality_awful", "Awful"),
+        Quality::Poor => line!("ui.foundry_settlements.stock_quality_poor", "Poor"),
+        Quality::Normal => line!("ui.foundry_settlements.stock_quality_normal", "Normal"),
+        Quality::Good => line!("ui.foundry_settlements.stock_quality_good", "Good"),
+        Quality::Excellent => line!("ui.foundry_settlements.stock_quality_excellent", "Excellent"),
+        Quality::Masterwork => line!("ui.foundry_settlements.stock_quality_masterwork", "Masterwork"),
+        Quality::Legendary => line!("ui.foundry_settlements.stock_quality_legendary", "Legendary"),
     })
 }
 
-fn location_line(kind: &StorageKind, count: u32) -> String {
-    match kind {
-        StorageKind::Stockpile => format!("Stockpile: {count}"),
-        StorageKind::Hut(name) => format!("Hut ({name}): {count}"),
-        StorageKind::IceBox => format!("Ice box: {count}"),
-        StorageKind::Freezer => format!("Freezer: {count}"),
-        StorageKind::Placed => format!("Placed: {count}"),
-        StorageKind::Carried => format!("Carried: {count}"),
+fn location_line(kind: &StorageKind, count: u32) -> Txt {
+    let line = match kind {
+        StorageKind::Stockpile => line!("ui.foundry_settlements.stock_at_stockpile", "Stockpile: %s", count),
+        StorageKind::Hut(building) if building.is_empty() => line!("ui.foundry_settlements.stock_at_hut", "Hut: %s", count),
+        StorageKind::Hut(building) => return Txt::Template { en: "%s: %s".into(), args: vec![building_name(building), Txt::lit(count.to_string())] },
+        StorageKind::Staging => line!("ui.foundry_settlements.stock_at_staging", "Staging: %s", count),
+        StorageKind::IceBox => line!("ui.foundry_settlements.stock_at_icebox", "Ice box: %s", count),
+        StorageKind::Freezer => line!("ui.foundry_settlements.stock_at_freezer", "Freezer: %s", count),
+        StorageKind::Placed => line!("ui.foundry_settlements.stock_at_placed", "Placed: %s", count),
+        StorageKind::Carried => line!("ui.foundry_settlements.stock_at_carried", "Carried: %s", count),
+    };
+    Txt::from(line)
+}
+
+/// A building's hut name; an id without a hut block (another mod's style) is shown humanised.
+fn building_name(building: &str) -> Txt {
+    if building == "townhall" || building == "residence" || crate::core::building::canonical(building).is_some() {
+        Txt::from(&crate::core::hall::hut_title(building))
+    } else {
+        Txt::lit(crate::core::modules::item_name(building))
     }
 }
 
-fn entry_meta(e: &StockEntry) -> (String, Tone) {
+/// Joins with `sep`, nesting so that no `Txt` passes the wire's 8 arguments.
+fn joined(mut parts: Vec<Txt>, sep: &str) -> Txt {
+    while parts.len() > 8 {
+        parts = parts.chunks(8).map(|c| template(c.to_vec(), sep)).collect();
+    }
+    match parts.len() {
+        1 => parts.remove(0),
+        _ => template(parts, sep),
+    }
+}
+
+fn template(args: Vec<Txt>, sep: &str) -> Txt {
+    Txt::Template { en: vec!["%s"; args.len()].join(sep), args }
+}
+
+fn entry_meta(e: &StockEntry) -> (Option<Txt>, Tone) {
     let mut parts = Vec::new();
     if let Some(q) = e.quality.and_then(quality_label) {
-        parts.push(q.to_owned());
+        parts.push(Txt::from(q));
     }
     if let Some(rot) = e.rot_pct {
-        parts.push(format!("Rot {rot}%"));
+        parts.push(Txt::from(line!("ui.foundry_settlements.stock_rot", "Rot %s%%", rot)));
     }
     if let Some(wear) = e.deterioration_pct {
-        parts.push(format!("Wear {wear}%"));
+        parts.push(Txt::from(line!("ui.foundry_settlements.stock_wear", "Wear %s%%", wear)));
     }
     let bad = e.rot_pct.is_some_and(|r| r >= 60) || e.deterioration_pct.is_some_and(|w| w >= 50);
-    (parts.join(" · "), if bad { Tone::Bad } else { Tone::Muted })
+    let meta = (!parts.is_empty()).then(|| joined(parts, " · "));
+    (meta, if bad { Tone::Bad } else { Tone::Muted })
 }
 
-fn entry_tip(e: &StockEntry, meta: &str) -> Option<Txt> {
-    if e.locations.is_empty() && meta.is_empty() {
-        return None;
-    }
-    let mut lines: Vec<String> = e.locations.iter().map(|l| location_line(&l.kind, l.count)).collect();
-    if !meta.is_empty() {
-        lines.push(meta.to_owned());
-    }
-    Some(Txt::lit(lines.join("\n")))
+fn entry_tip(e: &StockEntry, meta: Option<&Txt>) -> Option<Txt> {
+    let mut lines: Vec<Txt> = e.locations.iter().map(|l| location_line(&l.kind, l.count)).collect();
+    lines.extend(meta.cloned());
+    (!lines.is_empty()).then(|| joined(lines, "\n"))
 }
 
 pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
@@ -75,14 +97,12 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
         b.push(Row::Header(Txt::key(cat.key())));
         for e in group {
             let (meta, tone) = entry_meta(e);
-            if !meta.is_empty() {
-                any_sub = true;
-            }
-            let tip = entry_tip(e, &meta);
+            any_sub |= meta.is_some();
+            let tip = entry_tip(e, meta.as_ref());
             b.push(goods_tip(
                 &e.item,
-                Txt::lit(item_name(&e.item)),
-                Txt::lit(meta),
+                Txt::item(&e.item),
+                meta.unwrap_or_else(|| Txt::lit("")),
                 Txt::from(line!("screen.foundry_settlements.in_stock", "%s in stock", e.count)),
                 tone,
                 tip,
@@ -110,7 +130,7 @@ pub(super) fn storage_page<'a>(mut b: Rows<'a>, live: &Live, page: u16) -> Sheet
     let start = usize::from(page) * PAGE;
     for &(pos, kept_out) in live.storage_access.iter().skip(start).take(PAGE) {
         let label = if kept_out { line!("ui.foundry_settlements.storage_allow", "Allow colonists") } else { line!("ui.foundry_settlements.storage_keep_out", "Keep colonists out") };
-        b.button(Some(Txt::lit(format!("{}, {}, {}", pos[0], pos[1], pos[2]))), Txt::from(label), None, crate::core::screens::Click::ToggleStorage { pos }, true, kept_out);
+        b.button(Some(Txt::from(crate::core::line::coords_comma(pos))), Txt::from(label), None, crate::core::screens::Click::ToggleStorage { pos }, true, kept_out);
     }
     if page > 0 { b.button(None, Txt::from(line!("ui.foundry_settlements.storage_previous", "Previous")), None, crate::core::screens::Click::Open(Screen::StockStorage(page - 1)), true, false); }
     if start + PAGE < live.storage_access.len() && page < u16::MAX { b.button(None, Txt::from(line!("ui.foundry_settlements.storage_next", "Next")), None, crate::core::screens::Click::Open(Screen::StockStorage(page + 1)), true, false); }

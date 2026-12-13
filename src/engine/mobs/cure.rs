@@ -17,7 +17,7 @@ pub(crate) struct DownedZombie {
     pub pos: [f64; 3],
 }
 
-fn claimed_chunk(claim: &crate::core::claims::Claim, chunk: [i32; 2]) -> bool {
+pub(super) fn claimed_chunk(claim: &crate::core::claims::Claim, chunk: [i32; 2]) -> bool {
     let heart = crate::core::claims::chunk(claim.heart());
     let radius = i64::from(claim.radius);
     (i64::from(chunk[0]) - i64::from(heart[0])).abs() <= radius
