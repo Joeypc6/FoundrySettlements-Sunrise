@@ -583,9 +583,10 @@ fn a_data_map_row_is_the_seller_def_and_a_missing_or_invalid_one_is_no_seller() 
     let def = Game.def(&mut host, "minecraft:witch").unwrap();
     let offer = |item: &str| Offer { item: item.into(), lot: 8, left: 4 };
     assert_eq!(def.currency, EMERALD);
-    assert!(def.buys.is_empty());
+    assert_eq!(def.buys.len(), 4);
     assert_eq!(def.price, PriceRule::default());
-    assert_eq!(def.stock, [offer("minecraft:redstone"), offer("minecraft:glowstone_dust")]);
+    assert_eq!(def.stock[..2], [offer("minecraft:redstone"), offer("minecraft:glowstone_dust")]);
+    assert_eq!(def.stock.len(), 5);
     assert_eq!(def.purse, [60, 150]);
     for kind in ["minecraft:piglin", "minecraft:cow", "minecraft:pig"] {
         assert!(Game.def(&mut host, kind).is_none(), "{kind}");

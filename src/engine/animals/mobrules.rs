@@ -43,7 +43,7 @@ pub(crate) fn publish(mobs: &BTreeMap<String, MobRule>) {
     *SAVED.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(mobs.clone()));
 }
 
-fn reason_of(reason: SpawnReason) -> Reason {
+pub(crate) fn reason_of(reason: SpawnReason) -> Reason {
     match reason {
         SpawnReason::Natural => Reason::Natural,
         SpawnReason::ChunkGeneration => Reason::ChunkGeneration,

@@ -312,7 +312,7 @@ pub enum Note {
     BossKilled { kind: String, pos: Pos, killer: Option<u128>, killer_name: String },
     RisenDied { uuid: u128, pos: Pos },
     BlockStolen { pos: Pos, block: String },
-    WitchProvoked { uuid: u128, by: u128 },
+    WitchProvoked { entity: u32 },
     PiglinKilled { killer: u128, brute: bool },
 }
 
