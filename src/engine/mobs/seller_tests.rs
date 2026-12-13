@@ -2,12 +2,15 @@
 //! `FakeHost`'s real transaction.
 
 use super::*;
-use crate::core::mobs::seller::plain_count;
+use crate::core::mobs::seller::{PriceRule, plain_count};
 use crate::core::traders::{EMERALD, Offer};
 use crate::engine::screens::closed_core;
 use crate::engine::state::{Deferred, QUEUE_TEST_LOCK, take_deferred};
 use crate::line;
-use mod_api::prelude::EntitiesHost;
+use mod_api::prelude::{
+    DataMapsBackend, EntitiesHost, EntityLifetimeBackend, EntityPositionBackend, LevelEntitiesBackend, LevelTimeBackend, PlayerModesBackend,
+    PlayerWorldBackend, PlayersHost,
+};
 use mod_api::testing::FakeHost;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -431,4 +434,160 @@ fn a_changed_rev_queues_a_redraw_at_the_tick() {
     r.till.put(m, &data);
     recheck(&r.till, &mut r.host, &mut state);
     assert_eq!(state.redraw.len(), 1);
+}
+
+/// The reads of `Game`'s click gate and data map, which `FakeHost` does not model.
+#[derive(Default)]
+struct GateHost {
+    fake: FakeHost,
+    dead: HashSet<u32>,
+    spectators: HashSet<u128>,
+    positions: HashMap<u32, [f64; 3]>,
+    mobs: HashMap<u128, u32>,
+    time: i64,
+    map: HashMap<String, Tag>,
+}
+
+fn gate_level() -> LevelRef {
+    LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD)
+}
+
+impl Host for GateHost {
+    fn backend(&self) -> Option<BackendRef<'_>> {
+        Some(mod_api::__private::backend_ref(self))
+    }
+}
+impl Backend for GateHost {}
+mod_api::impl_host_areas!(GateHost, except(entities, players));
+mod_api::impl_backend_areas!(GateHost, except(data_maps, entity_lifetime, entity_position, level_entities, level_time, player_modes, player_world));
+impl ServerHost for GateHost {}
+mod_api::impl_server_host_areas!(GateHost);
+
+impl EntitiesHost for GateHost {
+    fn level(&self, _dimension: &str) -> Option<LevelRef> {
+        Some(gate_level())
+    }
+    fn entity(&self, id: u32) -> Option<EntityRef> {
+        self.fake.entity(id)
+    }
+}
+impl PlayersHost for GateHost {
+    fn player(&self, uuid: u128) -> Option<PlayerRef> {
+        self.fake.player(uuid)
+    }
+}
+impl DataMapsBackend for GateHost {
+    fn data_map_value(&self, registry: &str, entry: &str, map: &str) -> Result<Option<&Tag>, DataMapError> {
+        assert_eq!((registry, map), ("minecraft:entity_type", DATA_MAP));
+        Ok(self.map.get(entry))
+    }
+}
+impl EntityLifetimeBackend for GateHost {
+    fn entity_is_alive(&self, entity: EntityRef) -> Option<bool> {
+        Some(!self.dead.contains(&entity.id()))
+    }
+}
+impl EntityPositionBackend for GateHost {
+    fn entity_position(&self, entity: EntityRef) -> Option<[f64; 3]> {
+        self.positions.get(&entity.id()).copied()
+    }
+}
+impl LevelEntitiesBackend for GateHost {
+    fn level_entity_by_uuid(&self, _level: LevelRef, uuid: EntityUuid) -> Option<EntityRef> {
+        self.fake.entity(*self.mobs.get(&uuid.0)?)
+    }
+}
+impl LevelTimeBackend for GateHost {
+    fn level_game_time(&self, _level: LevelRef) -> Option<i64> {
+        Some(self.time)
+    }
+}
+impl PlayerModesBackend for GateHost {
+    fn player_is_spectator(&self, player: PlayerRef) -> Option<bool> {
+        Some(self.spectators.contains(&player.uuid()))
+    }
+}
+impl PlayerWorldBackend for GateHost {
+    fn player_level(&self, _player: PlayerRef) -> Option<LevelRef> {
+        Some(gate_level())
+    }
+}
+
+const PLAYER: u128 = 36_790;
+const MOB: u128 = 36_791;
+
+fn gate() -> GateHost {
+    let mut host = GateHost::default();
+    host.fake.join(PLAYER, 1);
+    host.fake.join(MOB, 2);
+    host.mobs.insert(MOB, 2);
+    host.positions = HashMap::from([(1, [0.0, 64.0, 0.0]), (2, [8.0, 64.0, 0.0])]);
+    host
+}
+
+#[test]
+fn the_click_gate_needs_a_live_player_and_a_live_mob_in_reach() {
+    assert!(Game.check(&mut gate(), PLAYER, MOB).is_ok());
+    let refused: [fn(&mut GateHost); 5] = [
+        |h| _ = h.dead.insert(1),
+        |h| _ = h.spectators.insert(PLAYER),
+        |h| _ = h.dead.insert(2),
+        |h| _ = h.mobs.remove(&MOB),
+        |h| _ = h.positions.insert(2, [8.001, 64.0, 0.0]),
+    ];
+    for (case, break_it) in refused.into_iter().enumerate() {
+        let mut host = gate();
+        break_it(&mut host);
+        assert_eq!(Game.check(&mut host, PLAYER, MOB).err(), Some(gone()), "case {case}");
+    }
+    assert_eq!(Game.check(&mut gate(), PLAYER + 9, MOB).err(), Some(gone()), "offline player");
+}
+
+#[test]
+fn a_seller_closed_until_later_refuses_until_that_tick() {
+    let r = rig(36_800);
+    let data = SellerData { closed_until: 100, ..r.till.data(r.mob) };
+    r.till.put(r.mob, &data);
+    let mut host = GateHost::default();
+    host.fake.join(r.mob, r.till.entities[&r.mob]);
+    host.time = 99;
+    assert_eq!(revalidate(&r.till, &mut host, r.player, r.mob).err().map(|l| l.key), Some("message.foundry_settlements.seller_refuses".into()));
+    host.time = 100;
+    assert!(revalidate(&r.till, &mut host, r.player, r.mob).is_ok());
+}
+
+fn tag(value: &::serde_json::Value) -> Tag {
+    use ::serde_json::Value;
+    match value {
+        Value::Number(n) => Tag::Int(n.as_i64().and_then(|n| i32::try_from(n).ok()).unwrap()),
+        Value::String(s) => Tag::String(JavaString::from(s.as_str())),
+        Value::Array(list) => Tag::List(list.iter().map(tag).collect()),
+        Value::Object(map) => {
+            let mut out = Compound::new();
+            for (k, v) in map {
+                out.insert(JavaString::from(k.as_str()), tag(v));
+            }
+            Tag::Compound(out)
+        }
+        other => panic!("no tag for {other}"),
+    }
+}
+
+#[test]
+fn a_data_map_row_is_the_seller_def_and_a_missing_or_invalid_one_is_no_seller() {
+    let shipped: ::serde_json::Value = ::serde_json::from_str(include_str!("../../../data/foundry_settlements/data_maps/entity_type/sellers.json")).unwrap();
+    let mut host = GateHost::default();
+    host.map.insert("minecraft:witch".into(), tag(&shipped["values"]["minecraft:witch"]));
+    host.map.insert("minecraft:piglin".into(), Tag::Int(3));
+    host.map.insert("minecraft:cow".into(), tag(&::serde_json::json!({ "purse": "lots" })));
+    let def = Game.def(&mut host, "minecraft:witch").unwrap();
+    let offer = |item: &str| Offer { item: item.into(), lot: 8, left: 4 };
+    assert_eq!(def.currency, EMERALD);
+    assert!(def.buys.is_empty());
+    assert_eq!(def.price, PriceRule::default());
+    assert_eq!(def.stock, [offer("minecraft:redstone"), offer("minecraft:glowstone_dust")]);
+    assert_eq!(def.purse, [60, 150]);
+    for kind in ["minecraft:piglin", "minecraft:cow", "minecraft:pig"] {
+        assert!(Game.def(&mut host, kind).is_none(), "{kind}");
+    }
 }

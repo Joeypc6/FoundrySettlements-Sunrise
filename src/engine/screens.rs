@@ -930,7 +930,12 @@ pub(crate) fn click_allowed() -> bool {
 
 /// Draws the screens clicks asked for (called each server tick, outside any click).
 pub fn flush(host: &mut dyn ServerHost, time: u64) {
-    let todo = with_state(|s| std::mem::take(&mut s.redraw));
+    let queued = with_state(|s| std::mem::take(&mut s.redraw));
+    let mut todo = Vec::with_capacity(queued.len());
+    for entry in queued {
+        todo.retain(|other| *other != entry);
+        todo.push(entry);
+    }
     let mut redrawn = Vec::with_capacity(todo.len());
     for (uuid, camp_id, screen, scroll) in todo {
         let Some(player) = host.player(uuid) else { continue };

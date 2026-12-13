@@ -311,3 +311,12 @@ fn the_caravan_window_and_accept_keep_the_colony_settlement() {
     assert_eq!(f.camp.rt.trade.stock.get("minecraft:bread").copied().unwrap_or(0), bread + 8);
     assert!(f.camp.rt.trade.moves.contains(&("minecraft:bread".to_owned(), 8)));
 }
+
+#[test]
+fn reach_ends_just_past_8_blocks() {
+    let player = [1.0, 64.0, -3.0];
+    let mob = |d: f64| [1.0, 64.0, -3.0 + d];
+    assert!(in_reach(player, mob(7.999)));
+    assert!(in_reach(player, mob(8.0)));
+    assert!(!in_reach(player, mob(8.001)));
+}
