@@ -162,10 +162,14 @@ pub struct Provoked(pub HashMap<i32, Vec<(i32, u64)>>);
 
 impl Provoked {
     pub fn hit(&mut self, mob: i32, attacker: i32, now: u64) {
+        self.hit_for(mob, attacker, now, PROVOKE_TICKS);
+    }
+
+    pub fn hit_for(&mut self, mob: i32, attacker: i32, now: u64, ticks: u64) {
         if mob <= 0 || attacker <= 0 || mob == attacker {
             return;
         }
-        let until = now.saturating_add(PROVOKE_TICKS);
+        let until = now.saturating_add(ticks);
         let list = self.0.entry(mob).or_default();
         list.retain(|(_, exp)| *exp > now);
         if let Some(slot) = list.iter_mut().find(|(id, _)| *id == attacker) {
