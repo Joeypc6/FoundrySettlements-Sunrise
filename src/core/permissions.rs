@@ -203,8 +203,7 @@ pub fn op_bypasses(level: i32, op_bypass_level: i32, creative: bool) -> bool {
 /// What a right-click on a block inside a colony's claim needs: nothing here for a hut or the town
 /// hall (they keep their own ACCESS_HUTS check), RIGHTCLICK_BLOCK for any other block. Opening a
 /// container is OPEN_CONTAINER, checked where the menu opens ([`is_container_menu`]).
-/// The `container_opened` veto fires for LAN guests and dedicated-server players (a dedicated server runs
-/// the same LAN hub); only the single-player host bypasses it, which is fine since the host owns the world.
+/// The `container_opened` veto fires for every player, the integrated server's host included (it takes the guests' path).
 pub fn click_requires(hut_or_hall: bool) -> &'static [Action] {
     if hut_or_hall { &[] } else { &[Action::RightclickBlock] }
 }
