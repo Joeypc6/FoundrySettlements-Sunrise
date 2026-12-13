@@ -75,6 +75,13 @@ struct Mock {
     /// Arrows loosed: who, and with what velocity.
     shots: Vec<(ColonistId, Vec3)>,
     shot_meta: Vec<(String, String)>,
+    crossbow_loaded: std::collections::BTreeSet<ColonistId>,
+    quick_charge: u32,
+    /// Every crossbow shot is refused and the crossbow stays loaded.
+    crossbow_refuses: bool,
+    crossbow_tries: u32,
+    /// Shots are accepted and resolved later, as the server-tick-end queue does.
+    crossbow_queues: bool,
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
     ranged_profiles: HashMap<String, weapon_profiles::Profile>,
@@ -280,6 +287,30 @@ impl World for Mock {
         self.consume(c, arrow)?;
         self.shots.push((c, velocity));
         self.shot_meta.push((arrow.to_owned(), weapon.to_owned()));
+        let _ = self.wear_tool(c, weapon, wear);
+        Ok(())
+    }
+    fn crossbow_loaded(&self, c: ColonistId) -> bool { self.crossbow_loaded.contains(&c) }
+    fn crossbow_quick_charge(&self, _c: ColonistId) -> u32 { self.quick_charge }
+    fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
+        let arrow = ranged::AMMO.into_iter().find(|a| self.cargo.get(&c).is_some_and(|m| m.get(*a).is_some_and(|n| *n > 0))).ok_or_else(|| Reason::WaitingFor("arrow".into()))?;
+        self.consume(c, arrow)?;
+        self.crossbow_loaded.insert(c);
+        Ok(())
+    }
+    fn crossbow_shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
+        self.crossbow_tries += 1;
+        if self.crossbow_refuses {
+            return Err(Reason::Refused("shot refused".into()));
+        }
+        if self.crossbow_queues {
+            return Ok(());
+        }
+        if !self.crossbow_loaded.remove(&c) {
+            return Err(Reason::Refused("not loaded".into()));
+        }
+        self.shots.push((c, velocity));
+        self.shot_meta.push(("minecraft:arrow".to_owned(), weapon.to_owned()));
         let _ = self.wear_tool(c, weapon, wear);
         Ok(())
     }
