@@ -282,11 +282,12 @@ pub enum Arrest {
 }
 
 /// Foods a warden brings, best first.
-const MEALS: [&str; 8] = [
+const MEALS: [&str; 9] = [
     "minecraft:cooked_beef",
     "minecraft:cooked_porkchop",
     "minecraft:cooked_chicken",
     "minecraft:cooked_mutton",
+    super::infest::HIVE_JELLY,
     "minecraft:bread",
     "minecraft:baked_potato",
     "minecraft:carrot",

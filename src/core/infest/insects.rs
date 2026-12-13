@@ -17,8 +17,11 @@ pub fn stats(_kind: &str) -> Option<Stats> {
     None
 }
 
-pub fn pick_kind(_wide_2x2: bool, _index: usize, _allowed: &dyn Fn(&str) -> bool) -> Option<&'static str> {
-    None
+/// Guard kinds in turn; an off or oversized kind gives its turn to another.
+pub fn pick_kind(wide_2x2: bool, index: usize, allowed: &dyn Fn(&str) -> bool) -> Option<&'static str> {
+    let [spider, cave_spider, silverfish] = super::INSECTS;
+    let turn = [silverfish, cave_spider, spider][index % 3];
+    [turn, cave_spider, silverfish, spider].into_iter().find(|&k| allowed(k) && (k != spider || wide_2x2))
 }
 
 pub fn within_defence(_pos: Vec3, _hives: &[Pos]) -> bool {

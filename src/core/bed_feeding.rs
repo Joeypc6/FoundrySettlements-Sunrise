@@ -198,7 +198,7 @@ impl Camp {
         if let Some(src) = src {
             // A cooking station gives its output from below.
             let face = if self.rt.stations.contains(&src) { super::Face::Down } else { super::Face::Up };
-            stages.push(if face == super::Face::Down { Stage::new(src, Action::Take { from: src, face, item: item.clone(), count: 1 }) } else { self.supply_take_stage(w, src, item.clone(), 1) });
+            stages.push(if face == super::Face::Down { Stage::new(src, Action::Take { from: src, face, item: item.clone(), count: 1, plain: false }) } else { self.supply_take_stage(w, src, item.clone(), 1) });
             reserved.push((src, item.clone(), 1));
         }
         let from = w.colonist_pos(id).map_or(lies, block_of);
