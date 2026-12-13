@@ -291,7 +291,7 @@ impl Camp {
     /// A protected block is in the way: the order's work stops until it is gone, and the colony is told once.
     pub(super) fn pause_order(&mut self, o: usize, blocked: (Pos, String), before: &HashMap<u32, (Pos, String)>) {
         let id = self.orders[o].id;
-        let (block, at) = (super::short(&blocked.1).to_owned(), super::work_orders_ui::at(blocked.0));
+        let (block, at) = (crate::core::Arg::item(&blocked.1), super::work_orders_ui::at(blocked.0));
         for i in self.drop_order_work(id) {
             self.colonists[i].status = line!("job.foundry_settlements.order_paused", "Paused: %s at %s is in the way", block.clone(), at.clone());
         }

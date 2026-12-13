@@ -459,15 +459,7 @@ fn operations(b: &mut Rows, c: &Colonist, live: &Live) {
         let title = Txt::from(line!("operations.foundry_settlements.bill", "%s %s", op_line(bill.op), part_line(bill.part)));
         let chance = Txt::from(chance_line(camp.predicted_chance(c.id, bill.part, bill.op, bill.item.as_deref(), &live.stock)));
         // Why it waits: the part isn't to be had ("Missing part", "Part rotten") or no doctor is free.
-        let gap = camp.rt.op_gaps.get(&(c.id.0, bill.id)).map(|g| {
-            // The part by its name, not its id ("wooden arm").
-            let named = match g {
-                Reason::MissingPart(i) => Reason::MissingPart(i.replace('_', " ")),
-                Reason::PartRotten(i) => Reason::PartRotten(i.replace('_', " ")),
-                other => other.clone(),
-            };
-            Txt::from(named.line())
-        });
+        let gap = camp.rt.op_gaps.get(&(c.id.0, bill.id)).map(|g| Txt::from(g.line()));
         let with = bill.item.as_ref().map(|i| Txt::from(line!("operations.foundry_settlements.bill_item", "With: %s", Line::lit(short(i).replace('_', " ")))));
         let tone = if gap.is_some() { Tone::Bad } else { Tone::Muted };
         let mut parts = vec![chance];

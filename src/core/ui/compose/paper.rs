@@ -108,6 +108,15 @@ fn capital(s: &str, turkic: bool) -> String {
     })
 }
 
+fn turkic(env: &Env) -> bool {
+    (env.tr)(LANGUAGE_CODE).is_some_and(|code| code.starts_with("tur_") || code.starts_with("aze_"))
+}
+
+/// Case folding for the stock search and sort: `İ` is an `i`, and in Turkic text `I` is a `ı`.
+fn fold(s: &str, turkic: bool) -> String {
+    s.chars().map(|c| match c { 'İ' => 'i', 'I' if turkic => 'ı', c => c }).collect::<String>().to_lowercase()
+}
+
 pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env) -> Frame {
     let window = view.body.strip();
     // The colony sheets have their own action ids, so a press made on one can't land on a hut or a body sheet.
@@ -144,7 +153,9 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env)
 }
 
 pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFilter<'_>, page: Page, env: &Env) -> Frame {
-    let query = filter.query.trim().to_lowercase();
+    let turkic = turkic(env);
+    let query = fold(filter.query.trim(), turkic);
+    let id_query = fold(filter.query.trim(), false);
     let mut visible: Vec<Row> = Vec::new();
     let mut section_header: Option<Row> = None;
     let mut section_goods: Vec<(String, Row)> = Vec::new();
@@ -168,17 +179,16 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
                 section_header = Some(row.clone());
             }
             Row::Goods { icon, title, sub, .. } => {
-                let name = title.render(env.tr);
+                let name = fold(&title.render(env.tr), turkic && title.translated(env.tr));
                 if !query.is_empty() {
-                    let sub_s = sub.render(env.tr);
-                    let matches = name.to_lowercase().contains(&query)
-                        || icon.to_lowercase().contains(&query)
-                        || sub_s.to_lowercase().contains(&query);
+                    let matches = name.contains(&query)
+                        || icon.to_lowercase().contains(&id_query)
+                        || fold(&sub.render(env.tr), turkic && sub.translated(env.tr)).contains(&query);
                     if !matches {
                         continue;
                     }
                 }
-                section_goods.push((name.to_lowercase(), row.clone()));
+                section_goods.push((name, row.clone()));
             }
             _ => {
                 flush(&mut section_header, &mut section_goods, &mut visible);
@@ -248,8 +258,7 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
 impl C<'_> {
     // English text (literals, an untranslated item) never takes the viewer's Turkic casing.
     fn capital(&self, t: &Txt) -> String {
-        let turkic = t.translated(self.env.tr) && (self.env.tr)(LANGUAGE_CODE).is_some_and(|code| code.starts_with("tur_") || code.starts_with("aze_"));
-        capital(&self.txt(t), turkic)
+        capital(&self.txt(t), t.translated(self.env.tr) && turkic(self.env))
     }
 
     /// The page, its side tabs and the sketched header strip with the title.

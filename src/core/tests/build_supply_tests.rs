@@ -562,7 +562,7 @@ fn cancelled_order_releases_its_stock_and_task_reservations() {
 
 #[test]
 fn waiting_status_shows_the_item_display_name() {
-    assert_eq!(Reason::WaitingFor(PLANKS.into()).line().to_english(), "Waiting for Oak Planks");
+    assert_eq!(Reason::WaitingFor(PLANKS.into()).line().to_english(), "Waiting for oak planks");
 }
 
 #[test]

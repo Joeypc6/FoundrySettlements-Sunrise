@@ -406,6 +406,43 @@ fn item_names_in_job_lines_follow_the_viewer_and_fall_back_to_the_id() {
     assert_eq!(crate::core::hall::Txt::from(&modded).english(), modded.to_english());
 }
 
+#[test]
+fn reason_and_memory_lines_name_items_in_the_viewers_language() {
+    use crate::core::Reason;
+    let tr = viewer("tr_tr", TURKISH);
+    let stick = "minecraft:stick".to_owned();
+    let gift = crate::core::people::EventKind::Gift { item: stick.clone(), from: Default::default() };
+    for line in [Reason::WaitingFor(stick.clone()).line(), Reason::MissingPart(stick.clone()).line(), Reason::PartRotten(stick.clone()).line(), gift.describe()] {
+        let shown = Txt::from(&line).render(&tr);
+        assert!(shown.contains("Çubuk") && !shown.contains("stick"), "{shown}");
+    }
+}
+
+const TURKISH_SEARCH: &[(&str, &str)] = &[("language.code", "tur_TR"), ("item.minecraft.string", "İp"), ("item.minecraft.potion", "İksir"), ("block.minecraft.lantern", "Işık"), ("block.minecraft.sand", "Kum")];
+
+#[test]
+fn turkish_stock_search_and_sort_fold_the_dotted_and_dotless_i() {
+    use crate::core::stock::{Category, StockEntry};
+    use super::compose::{StockFilter, StockSort};
+    let mut f = fixture();
+    let ids = ["minecraft:sand", "mymod:iron_gear", "minecraft:string", "minecraft:lantern", "minecraft:potion"];
+    f.live.stock_entries = ids.iter().map(|item| StockEntry { item: (*item).into(), count: 1, category: Category::Materials, locations: Vec::new(), quality: None, rot_pct: None, deterioration_pct: None }).collect();
+    let (view, _) = f.view(Screen::Stock, f.camp.owner);
+    let turkish = viewer("tr_tr", TURKISH_SEARCH);
+    let english = viewer("en_us", &[("language.code", "en_us"), ("item.minecraft.string", "String")]);
+    let found = |tr: &dyn Fn(&str) -> Option<String>, query: &str| -> Vec<String> {
+        let frame = compose::compose_stock(&view, 0, StockFilter { query, sort: StockSort::Name, focused: true }, &Env { measure: &|_| 1.0, tr, pointer: [0.0, 0.0], pressed: None });
+        frame.cmds.iter().filter_map(|c| if let Cmd::Item { item, .. } = c { Some(item.clone()) } else { None }).collect()
+    };
+    for (query, item) in [("ip", "minecraft:string"), ("İp", "minecraft:string"), ("iksir", "minecraft:potion"), ("ışık", "minecraft:lantern"), ("Işık", "minecraft:lantern"), ("iron", "mymod:iron_gear"), ("Iron", "mymod:iron_gear")] {
+        assert_eq!(found(&turkish, query), [item], "{query}");
+    }
+    assert_eq!(found(&turkish, ""), ["minecraft:potion", "minecraft:string", "mymod:iron_gear", "minecraft:sand", "minecraft:lantern"]);
+    for query in ["string", "STRING", "Iron"] {
+        assert_eq!(found(&english, query).len(), 1, "{query}");
+    }
+}
+
 /// A stockpile of hundreds of kinds still opens: the list stops at the budget and says how many more.
 #[test]
 fn a_huge_stock_stays_under_the_wire_budget() {
