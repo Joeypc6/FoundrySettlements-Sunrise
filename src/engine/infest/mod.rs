@@ -1,6 +1,7 @@
 //! The INFESTATION adapter (specs/INFESTATION.md). I0 owns this file and fans hooks out per slice.
 
 pub mod clear;
+pub mod event;
 pub mod hive;
 pub mod insects;
 pub mod sites;
@@ -68,7 +69,7 @@ pub fn register(r: &mut dyn Registrar) {
 }
 
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
-    spot::level_tick(host, level, state, now);
+    event::level_tick(host, level, state, now);
     hive::level_tick(host, level, state, now);
     insects::level_tick(host, level, state, now);
     sites::level_tick(host, level, state, now);
@@ -113,7 +114,6 @@ pub fn block_burn(level: &dyn LevelHost, event: &mut BlockBurnEvent) {
 }
 
 pub fn reset() {
-    spot::reset();
     hive::reset();
     insects::reset();
     sites::reset();
@@ -122,7 +122,7 @@ pub fn reset() {
 }
 
 pub fn cmd_event(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
-    hive::cmd_event(host, source)
+    event::cmd_event(host, source)
 }
 
 pub fn commands() -> Vec<CommandRegistration> {

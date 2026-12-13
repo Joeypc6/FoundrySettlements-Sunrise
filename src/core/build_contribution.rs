@@ -30,6 +30,10 @@ pub fn decide(camp: &Camp, player: u128, pos: Pos, cell: &CellState, held: Optio
     if !camp.permissions.is_member(player, camp.owner) || !camp.can(player, Action::PlaceBlocks) || !Claim::of(camp).holds(pos) {
         return Decision::Refused;
     }
+    let Some(pos) = first_half(camp, pos) else { return Decision::Missing };
+    if !Claim::of(camp).holds(pos) {
+        return Decision::Refused;
+    }
     if !matches!(cell, CellState::Air | CellState::Fluid) {
         return Decision::Missing;
     }
@@ -63,6 +67,15 @@ pub fn decide(camp: &Camp, player: u128, pos: Pos, cell: &CellState, held: Optio
         return Decision::Needs(target.item);
     }
     Decision::Place(target)
+}
+
+/// The cell a contribution into `pos` places: a repair ghost's second half (door top, bed head) is placed from its
+/// first half, and None where that half has no ghost.
+fn first_half(camp: &Camp, pos: Pos) -> Option<Pos> {
+    let Some(ghost) = camp.damage.get(pos).filter(|g| damage::prop(&g.props, "half") == Some("upper") || damage::prop(&g.props, "part") == Some("head")) else {
+        return Some(pos);
+    };
+    damage::partner(pos, &ghost.block, &ghost.props).filter(|other| camp.damage.get(*other).is_some_and(|g| g.block == ghost.block))
 }
 
 pub fn placed(camp: &mut Camp, target: &Target) {

@@ -158,11 +158,11 @@ pub fn room_lines(camp: &Camp, pos: Pos) -> Vec<Line> {
     let Some(r) = probes.iter().find_map(|p| book.rooms.iter().filter(|r| inside_box(r, *p)).find(|r| r.contains(*p))) else { return vec![] };
     let s = &r.stats;
     let mut lines = vec![
-        line!("message.foundry_settlements.jade_room", "%s: %s (%s)", role_line_cap(r.role), impressiveness_line(s.impressiveness), num(s.impressiveness, 0)),
-        line!("message.foundry_settlements.jade_room_stats", "Beauty %s - Space %s - Clean: %s", num(s.beauty, 1), num(s.space, 0), cleanliness_line(s.cleanliness)),
+        line!("message.foundry_settlements.jade_room", "%s: %s (%s)", role_line_cap(r.role), impressiveness_line(s.impressiveness), crate::core::line::signed(&num(s.impressiveness, 0))),
+        line!("message.foundry_settlements.jade_room_stats", "Beauty %s - Space %s - Clean: %s", crate::core::line::signed(&num(s.beauty, 1)), num(s.space, 0), cleanliness_line(s.cleanliness)),
     ];
     if let Some(t) = r.t_c {
-        lines.push(line!("message.foundry_settlements.jade_room_temp", "%s C", num(t, 1)));
+        lines.push(line!("message.foundry_settlements.jade_room_temp", "%s C", crate::core::line::signed(&num(t, 1))));
     }
     lines
 }

@@ -285,10 +285,10 @@ pub fn lines(c: &super::camp::Colonist) -> Vec<super::Line> {
     let mut out = Vec::new();
     let (lo, hi) = super::garments::comfort_range(c.apparel.worn());
     if let Some(t) = c.exposure.seen {
-        out.push(line!("screen.foundry_settlements.temp_line", "Temperature %s C (comfort %s..%s C)", format!("{t:.1}"), format!("{lo:.0}"), format!("{hi:.0}")));
+        out.push(line!("screen.foundry_settlements.temp_line", "Temperature %s C (comfort %s..%s C)", crate::core::line::signed(&format!("{t:.1}")), crate::core::line::signed(&format!("{lo:.0}")), crate::core::line::signed(&format!("{hi:.0}"))));
     } else {
         // Before the first temperature reading the comfort range (what the garments insulate) still shows.
-        out.push(line!("screen.foundry_settlements.comfort_line", "Comfort %s..%s C", format!("{lo:.0}"), format!("{hi:.0}")));
+        out.push(line!("screen.foundry_settlements.comfort_line", "Comfort %s..%s C", crate::core::line::signed(&format!("{lo:.0}")), crate::core::line::signed(&format!("{hi:.0}"))));
     }
     for (sev, key, en) in [(c.exposure.hypo, 0, "Hypothermia"), (c.exposure.heat, 1, "Heatstroke")] {
         if sev > 0.0 {

@@ -29,7 +29,7 @@ mod animals_tests;
 
 use super::camp::{Camp, Colonist};
 use super::jobs::{Action, Detail, Job, Stage};
-use super::{Counts, Creature, Line, Pos, Reason, World, short};
+use super::{Arg, Counts, Creature, Line, Pos, Reason, World, short};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -174,6 +174,9 @@ pub struct HerdAnimal {
     /// A pasture zone id.
     pub pen: Option<u32>,
     pub data: AnimalData,
+    /// Age and health as last seen loaded; shown while the animal is away.
+    pub baby: Option<bool>,
+    pub health: Option<(f32, f32)>,
 }
 
 /// A pasture zone's pen settings (`Camp::pens`); empty `kinds` means any penned kind.
@@ -372,8 +375,8 @@ pub(crate) fn describe(job: &Job) -> Line {
         Detail::Tame { kind, .. } => line!("job.foundry_settlements.animal_tame", "Tame a %s", name(kind)),
         Detail::Train { kind, .. } => line!("job.foundry_settlements.animal_train", "Train a %s", name(kind)),
         Detail::FeedAnimal { kind, .. } => line!("job.foundry_settlements.animal_feed", "Feed a %s", name(kind)),
-        Detail::FillTrough { item, .. } => line!("job.foundry_settlements.animal_fill_trough", "Fill a trough with %s", name(item)),
-        Detail::DropFeed { item, .. } => line!("job.foundry_settlements.animal_drop_feed", "Lay out %s", name(item)),
+        Detail::FillTrough { item, .. } => line!("job.foundry_settlements.animal_fill_trough", "Fill a trough with %s", Arg::item(item)),
+        Detail::DropFeed { item, .. } => line!("job.foundry_settlements.animal_drop_feed", "Lay out %s", Arg::item(item)),
         Detail::Gather { kind, .. } => line!("job.foundry_settlements.animal_gather", "Gather from a %s", name(kind)),
         Detail::Rope { kind, .. } => line!("job.foundry_settlements.animal_rope", "Lead a %s to its pen", name(kind)),
         Detail::Slaughter { kind } => line!("job.foundry_settlements.animal_slaughter", "Slaughter a %s", name(kind)),

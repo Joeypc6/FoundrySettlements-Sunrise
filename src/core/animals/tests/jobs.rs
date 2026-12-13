@@ -2,8 +2,10 @@
 
 use super::super::data::AnimalDef;
 use super::super::{AnimalData, CorpseState, HerdAnimal, Marks, Owner, handle_of, herd, jobs, ranch, tame};
-use crate::core::camp::{Camp, Workplace, Zone, ZoneKind};
-use crate::core::jobs::{Action, Detail, Job, JobKey};
+use crate::core::animals::corpse::keeps_corpse;
+use crate::core::camp::{Camp, Task, TaskKind, Workplace, Zone, ZoneKind};
+use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
+use crate::core::titles::{built_in_titles, earned_titles};
 use crate::core::work::HERD_CAP;
 use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Pos, Priorities, Reason, Vec3, Work, World};
 use std::collections::HashMap;
@@ -164,7 +166,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
     // Wild row marked tame, then cleared -> dropped.
     herd::upsert(
         &mut camp,
-        HerdAnimal { uuid: u1, kind: "minecraft:cow".into(), name: "Bessie".into(), pos: [1, 64, 1], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default() },
+        HerdAnimal { uuid: u1, kind: "minecraft:cow".into(), name: "Bessie".into(), pos: [1, 64, 1], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
     );
     assert!(herd::row(&camp, u1).is_some());
     assert!(herd::mark(&mut camp, u1, Marks::default()));
@@ -182,6 +184,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
             marks: Marks { tame: true, ..Default::default() },
             pen: Some(99), // stale pen id (not in camp.zones)
             data: AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() },
+            ..Default::default()
         },
     );
     // Unloaded ("Away") tamed animal: stays in herd.
@@ -195,6 +198,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
             marks: Marks::default(),
             pen: None,
             data: AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() },
+            ..Default::default()
         },
     );
     // Dead animal: dropped by tick.
@@ -208,6 +212,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
             marks: Marks::default(),
             pen: None,
             data: AnimalData { owner: Some(Owner::Colony(7)), ..Default::default() },
+            ..Default::default()
         },
     );
 
@@ -249,6 +254,7 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
             marks: Marks::default(),
             pen: None,
             data: AnimalData { owner: Some(Owner::Colony(7)), corpse: Some(CorpseState { died: 10, rot: 0.0, last: 10, burnt: false, ..CorpseState::default() }), ..Default::default() },
+            ..Default::default()
         },
     );
     herd::tick(&mut camp, &mut w, 260);
@@ -290,7 +296,7 @@ fn tame_job_planned_only_when_marked_ready_and_loaded() {
     for (uuid, kind) in [(cow_u, "minecraft:cow"), (cd_u, "minecraft:cow"), (chick_u, "minecraft:chicken"), (spider_u, "minecraft:spider")] {
         herd::upsert(
             &mut camp,
-            HerdAnimal { uuid, kind: kind.into(), name: kind.into(), pos: [3, 64, 2], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default() },
+            HerdAnimal { uuid, kind: kind.into(), name: kind.into(), pos: [3, 64, 2], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
         );
     }
 
@@ -336,7 +342,7 @@ fn tame_job_stage_refusal_reasons_and_permitted_skill_gate() {
     w.creatures.push(Creature { handle: horse_h, kind: "minecraft:horse".into(), pos: [4.0, 64.0, 0.0], ..Default::default() });
     herd::upsert(
         &mut camp,
-        HerdAnimal { uuid: horse_u, kind: "minecraft:horse".into(), name: "Horse".into(), pos: [4, 64, 0], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default() },
+        HerdAnimal { uuid: horse_u, kind: "minecraft:horse".into(), name: "Horse".into(), pos: [4, 64, 0], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
     );
 
     add_handler(&mut camp, 1, "Novice", 2, None); // s = 4 < 6
@@ -387,7 +393,7 @@ fn tame_job_act_awards_handling_xp_and_updates_herd() {
     add_handler(&mut camp, 1, "Ada", 1, None);
     herd::upsert(
         &mut camp,
-        HerdAnimal { uuid: u, kind: "minecraft:cow".into(), name: "Cow".into(), pos: [2, 64, 0], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default() },
+        HerdAnimal { uuid: u, kind: "minecraft:cow".into(), name: "Cow".into(), pos: [2, 64, 0], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
     );
 
     // Failed attempt: awards 6 Handling XP, keeps tame mark, sets cooldown.
@@ -529,6 +535,7 @@ fn herd_and_pens_round_trip_save_and_old_save_loads_empty() {
             marks: Marks { tame: false, slaughter: true, release: false },
             pen: Some(2),
             data: AnimalData { owner: Some(Owner::Colony(5)), food: 1.8, ..Default::default() },
+            ..Default::default()
         },
     );
 
@@ -543,4 +550,110 @@ fn herd_and_pens_round_trip_save_and_old_save_loads_empty() {
     let old: Camp = serde_json::from_value(val).expect("old save loads cleanly");
     assert!(old.herd.is_empty());
     assert!(old.pens.is_empty());
+}
+
+const HUNT_UUID: u128 = 7;
+
+fn start_hunt(camp: &mut Camp, target: u64) {
+    let hunt = TaskKind::Job(JobKey::Hunt { target });
+    camp.colonists[0].task = Some(Task::new(hunt, vec![Stage::new([1, 64, 1], Action::Attack { target })], vec![], 0));
+}
+
+fn hunted(camp: &Camp, i: usize) -> u64 {
+    camp.colonists[i].title_progress.counters.get("animals_hunted").copied().unwrap_or(0)
+}
+
+fn hunt_camp() -> (Camp, TestWorld) {
+    let mut camp = camp_with_id(1);
+    add_handler(&mut camp, HUNT_UUID, "Ada", 1, None);
+    (camp, TestWorld::default())
+}
+
+fn hunt_step(camp: &mut Camp, w: &mut TestWorld) {
+    camp.run_stage(0, w, [1.5, 64.0, 1.5], 100);
+}
+
+fn corpse_of(handle: u64) -> Creature {
+    Creature { handle, kind: "minecraft:chicken".into(), pos: [1.5, 64.0, 1.5], corpse: true, ..Default::default() }
+}
+
+#[test]
+fn a_hunt_kill_that_leaves_no_body_is_credited_once() {
+    for corpses in [true, false] {
+        let (mut camp, mut w) = hunt_camp();
+        camp.rt.animal_rules.animals = true;
+        camp.rt.animal_rules.corpses = corpses;
+        assert!(!keeps_corpse(&camp, true), "no butcher table");
+        start_hunt(&mut camp, 9);
+        assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0));
+        hunt_step(&mut camp, &mut w);
+        assert_eq!(hunted(&camp, 0), 1, "corpses {corpses}");
+        assert!(camp.colonists[0].task.is_none());
+        assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "the same kill again");
+        assert_eq!(hunted(&camp, 0), 1);
+    }
+}
+
+#[test]
+fn a_hunt_dropped_after_the_kill_keeps_its_one_credit() {
+    let (mut camp, mut w) = hunt_camp();
+    start_hunt(&mut camp, 9);
+    assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0));
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "reported twice");
+    camp.abort(0);
+    hunt_step(&mut camp, &mut w);
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "reported after the job was dropped");
+    assert_eq!(hunted(&camp, 0), 1);
+}
+
+#[test]
+fn a_hunt_kill_with_a_body_is_credited_once() {
+    let (mut camp, mut w) = hunt_camp();
+    camp.rt.dead_animals = vec![corpse_of(9)];
+    start_hunt(&mut camp, 9);
+    assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0));
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "seen twice before the stage ran");
+    hunt_step(&mut camp, &mut w);
+    assert_eq!(hunted(&camp, 0), 1);
+    start_hunt(&mut camp, 9);
+    hunt_step(&mut camp, &mut w);
+    assert_eq!(hunted(&camp, 0), 1, "the body alone is no kill");
+}
+
+#[test]
+fn a_death_the_hunter_did_not_cause_is_not_credited() {
+    let (mut camp, mut w) = hunt_camp();
+    add_handler(&mut camp, 8, "Bea", 1, None);
+    start_hunt(&mut camp, 9);
+    assert!(!jobs::confirm_hunt_kill(&mut camp, 8, 9, 0), "a colonist not on that hunt");
+    assert!(!jobs::confirm_hunt_kill(&mut camp, 99, 9, 0), "not a colonist");
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 10, 0), "another animal");
+    camp.rt.dead_animals = vec![corpse_of(9)];
+    hunt_step(&mut camp, &mut w);
+    assert_eq!((hunted(&camp, 0), hunted(&camp, 1)), (0, 0));
+    assert!(camp.colonists[0].task.is_none(), "the hunt is over");
+}
+
+#[test]
+fn a_target_that_escapes_or_unloads_is_not_credited() {
+    let (mut camp, mut w) = hunt_camp();
+    start_hunt(&mut camp, 9);
+    hunt_step(&mut camp, &mut w);
+    assert_eq!(hunted(&camp, 0), 0);
+    assert!(camp.colonists[0].task.is_none());
+}
+
+#[test]
+fn thirty_hunt_kills_earn_the_hunter_title_and_twenty_nine_do_not() {
+    let (mut camp, mut w) = hunt_camp();
+    let titles = built_in_titles();
+    let has_title = |camp: &Camp| earned_titles(&titles, &camp.colonists[0].title_progress, 0).iter().any(|t| t.id == "hunter");
+    for target in 1..=30 {
+        assert!(!has_title(&camp), "after {} kills", target - 1);
+        start_hunt(&mut camp, target);
+        assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, target, 0));
+        hunt_step(&mut camp, &mut w);
+    }
+    assert_eq!(hunted(&camp, 0), 30);
+    assert!(has_title(&camp));
 }

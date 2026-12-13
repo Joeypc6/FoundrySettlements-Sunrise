@@ -303,11 +303,12 @@ pub fn jade_lines(name: &str, rot: f32, rate: f32) -> Vec<Line> {
 }
 
 /// What Jade shows over a Sim that carries a part.
-pub fn jade_carrying(name: &str, rot: f32, rate: f32) -> Line {
+pub fn jade_carrying(item: &str, rot: f32, rate: f32) -> Line {
+    let name = crate::core::Arg::item(item);
     match ticks_left(rot, rate).filter(|_| rot < 1.0) {
-        Some(t) => line!("message.foundry_settlements.jade_carrying_part", "Carrying %s (%s)", name, spoil_line(t)),
-        None if rot >= 1.0 => line!("message.foundry_settlements.jade_carrying_part", "Carrying %s (%s)", name, line!("tooltip.foundry_settlements.spoil_rotten", "Rotten")),
-        None => line!("message.foundry_settlements.jade_carrying_part", "Carrying %s (%s)", name, line!("tooltip.foundry_settlements.spoil_frozen", "Frozen: does not spoil")),
+        Some(t) => line!("message.foundry_settlements.jade_carrying_part", "Carrying %s (%s)", name.clone(), spoil_line(t)),
+        None if rot >= 1.0 => line!("message.foundry_settlements.jade_carrying_part", "Carrying %s (%s)", name.clone(), line!("tooltip.foundry_settlements.spoil_rotten", "Rotten")),
+        None => line!("message.foundry_settlements.jade_carrying_part", "Carrying %s (%s)", name.clone(), line!("tooltip.foundry_settlements.spoil_frozen", "Frozen: does not spoil")),
     }
 }
 

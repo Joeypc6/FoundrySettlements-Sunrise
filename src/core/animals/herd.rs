@@ -23,6 +23,14 @@ pub fn upsert(camp: &mut Camp, animal: HerdAnimal) {
     }
 }
 
+/// Keeps what a loaded animal showed (an unreadable value keeps the last one); true if the row changed.
+pub fn see(animal: &mut HerdAnimal, baby: Option<bool>, health: Option<(f32, f32)>) -> bool {
+    let seen = (baby.or(animal.baby), health.or(animal.health));
+    let changed = seen != (animal.baby, animal.health);
+    (animal.baby, animal.health) = seen;
+    changed
+}
+
 /// Drops a row (death, release, Forget).
 pub fn forget(camp: &mut Camp, uuid: u128) -> bool {
     let before = camp.herd.len();

@@ -68,7 +68,7 @@ fn sync_loaded_colony_animal(host: &mut dyn ServerHost, state: &mut State, entit
         existing.marks.tame = false;
         existing.data = data;
     } else {
-        core_herd::upsert(camp, HerdAnimal { uuid, kind, name, pos, marks: Marks::default(), pen: None, data });
+        core_herd::upsert(camp, HerdAnimal { uuid, kind, name, pos, data, ..Default::default() });
     }
     state.dirty = true;
 }
@@ -119,6 +119,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             let kind = crate::engine::kind_of(&*host, entity);
             let name = entity_name(&*host, entity, &kind);
             let pos = entity_pos_i32(&*host, entity);
+            let (baby, health) = vitals(host, entity);
             let live_data = super::read(host, entity);
             if live_data.as_ref().is_some_and(|d| d.corpse.is_some()) {
                 camp.herd.remove(i);
@@ -141,7 +142,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
                 }
             }
             let row = &mut camp.herd[i];
-            let mut changed = false;
+            let mut changed = core_herd::see(row, baby, health);
             if !kind.is_empty() && row.kind != kind {
                 row.kind = kind;
                 changed = true;
@@ -175,6 +176,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             i += 1;
         }
     }
+}
+
+/// A loaded animal's age and current/maximum health.
+pub(crate) fn vitals(host: &mut dyn ServerHost, entity: EntityRef) -> (Option<bool>, Option<(f32, f32)>) {
+    let Some(living) = host.living(entity) else { return (None, None) };
+    (living.baby(&*host), living.health(&*host).zip(living.max_health(&*host)))
 }
 
 /// Applies deferred animal notes to `Camp::herd`.
@@ -303,7 +310,7 @@ pub fn mark(host: &mut dyn ServerHost, animal: EntityRef, marks: Marks) -> bool 
         if marks == Marks::default() {
             return true;
         }
-        core_herd::upsert(camp, HerdAnimal { uuid, kind, name, pos, marks, pen: None, data });
+        core_herd::upsert(camp, HerdAnimal { uuid, kind, name, pos, marks, data, ..Default::default() });
         state.dirty = true;
         true
     })

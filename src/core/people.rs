@@ -73,7 +73,7 @@ impl EventKind {
             EventKind::LevelUp { work, level } => line!("event.foundry_settlements.level_up", "reached %s level %s", work.title_line(), *level),
             EventKind::Perk { name } => line!("event.foundry_settlements.perk", "learned %s", perk_line(name)),
             EventKind::Attacked { by } => line!("event.foundry_settlements.attacked", "was attacked by %s", short(by)),
-            EventKind::Gift { item, .. } => line!("event.foundry_settlements.gift", "was given %s", short(item)),
+            EventKind::Gift { item, .. } => line!("event.foundry_settlements.gift", "was given %s", crate::core::Arg::item(item)),
             EventKind::SawDeath { name } => line!("event.foundry_settlements.saw_death", "mourned %s", name),
             EventKind::Friend { name } => line!("event.foundry_settlements.friend", "became friends with %s", name),
             EventKind::Rival { name } => line!("event.foundry_settlements.rival", "fell out with %s", name),
@@ -457,4 +457,11 @@ pub fn female(name: &str, uuid: u128) -> bool {
     } else {
         uuid % 2 == 0
     }
+}
+
+/// The first line of `/foundry colonist`: who they are, their job, mood and traits.
+pub fn sheet_head(c: &super::camp::Colonist, job: Line) -> Line {
+    let mood = super::line::signed(&c.mood.to_string());
+    let traits = Line::joined(c.traits.iter().map(|t| t.name_line()).collect(), ", ");
+    crate::line!("message.foundry_settlements.sheet_head", "%s - level %s %s - %s (%s) - traits: %s", &c.name, c.level().to_string(), job, mood_line(c.mood), mood, traits)
 }

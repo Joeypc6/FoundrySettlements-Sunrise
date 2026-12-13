@@ -17,6 +17,7 @@ pub const MAX_TIMES: u32 = 8;
 pub enum Station {
     Hand,
     Table,
+    Stonecutter,
     Furnace,
 }
 
@@ -224,6 +225,18 @@ mod tests {
     fn furnace_step_counts() {
         let p = run("stone", 3, &stock(&[("cobble", 3)])).unwrap();
         assert_eq!(p.stations(), vec![Station::Furnace]);
+    }
+
+    #[test]
+    fn stonecutter_step_counts() {
+        let mut cands = book();
+        cands.push(cand(&[("stone", 1)], "stone_bricks", 1, Station::Stonecutter));
+        let p = solve("stone_bricks", 3, &stock(&[("stone", 3)]), &mut |o| {
+            cands.iter().filter(|c| c.recipe.output == o).cloned().collect()
+        })
+        .unwrap();
+        assert_eq!(p.stations(), vec![Station::Stonecutter]);
+        assert_eq!(p.uses, stock(&[("stone", 3)]));
     }
 
     #[test]

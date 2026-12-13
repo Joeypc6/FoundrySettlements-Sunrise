@@ -24,3 +24,15 @@ fn eating_jelly_restores_recreation_and_clamps() {
     recreation.on_eat(HIVE_JELLY);
     assert_eq!(recreation.level, 100.0);
 }
+
+#[test]
+fn jelly_stands_in_for_the_meat_in_rabbit_stew() {
+    let recipe: serde_json::Value = serde_json::from_str(include_str!("../../../../data/foundry_settlements/recipe/rabbit_stew_hive_jelly.json")).unwrap();
+    assert_eq!(recipe["result"]["id"], "minecraft:rabbit_stew");
+    assert_eq!(recipe["key"]["J"], HIVE_JELLY);
+    assert_eq!(recipe["pattern"].as_array().unwrap().iter().flat_map(|row| row.as_str().unwrap().chars()).filter(|&c| c == 'J').count(), 1);
+    let mut recreation = crate::core::recreation::Recreation::default();
+    let before = recreation.level;
+    recreation.on_eat("minecraft:rabbit_stew");
+    assert_eq!(recreation.level, before);
+}

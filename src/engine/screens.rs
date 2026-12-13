@@ -242,9 +242,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(row.uuid)) else { continue };
                 if entity.is_alive(&*host) != Some(true) { continue; }
                 let Some(data) = super::animals::read(host, entity) else { continue };
-                let living = host.living(entity);
-                let baby = living.and_then(|l| l.baby(&*host));
-                let health = living.and_then(|l| Some((l.health(&*host)?, l.max_health(&*host)?)));
+                let (baby, health) = super::animals::herd::vitals(host, entity);
                 herd_live.push(crate::core::animals::ui_tab::HerdLive { uuid: row.uuid, baby, health, data });
             }
         }
@@ -766,7 +764,7 @@ fn handle_faction_gift(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128,
         Some(pts)
     });
     if let Some(points) = points {
-        let _ = player.tell(host, tr!("message.foundry_settlements.gift_sent", "%s took your gift: %s goodwill.", fname, format!("{points:+.1}")));
+        let _ = player.tell(host, crate::trx!("message.foundry_settlements.gift_sent", "%s took your gift: %s goodwill.", super::lang::lit(fname), super::lang::text(&crate::core::line::signed(&format!("{points:+.1}")))));
     }
     go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
 }

@@ -80,14 +80,14 @@ pub enum EntryTarget {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LockReason {
-    Research(String),
+    Research(Line),
     Tier { tier: u8, work: Option<Work> },
 }
 
 impl LockReason {
     pub fn line(&self) -> Line {
         match self {
-            LockReason::Research(name) => line!("ui.foundry_settlements.build_needs", "Needs: %s", name),
+            LockReason::Research(name) => line!("ui.foundry_settlements.build_needs", "Needs: %s", name.clone()),
             LockReason::Tier { tier, work: Some(w) } => {
                 line!("ui.foundry_settlements.build_needs_work_tier", "Needs: %s tier %s", w.title_line(), *tier)
             }
@@ -407,7 +407,7 @@ fn hut_lock(camp: &Camp, building_id: &str) -> Option<LockReason> {
     if nodes.is_empty() || nodes.iter().any(|n| camp.research.done.contains(&n.id)) {
         None
     } else {
-        Some(LockReason::Research(nodes[0].name.clone()))
+        Some(LockReason::Research(super::research_text::node(nodes[0])))
     }
 }
 

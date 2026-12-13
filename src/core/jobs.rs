@@ -79,6 +79,8 @@ pub enum JobKey {
     Sew { item: String },
     /// Sew one piece of the player's sewing order `order` (see `tailoring`).
     SewOrder { order: u32 },
+    /// One layer of the player's loom order `order` (see `loom_orders`).
+    LoomOrder { order: u32 },
     /// Craft a staple (`item`: planks, sticks, torches) from stock.
     Make { item: String },
     /// Make a work of art and set it at `pos`.
@@ -152,7 +154,7 @@ impl JobKey {
             JobKey::Extinguish { .. } | JobKey::BeatOut { .. } => Work::Firefight,
             JobKey::Hunt { .. } => Work::Hunt,
             JobKey::Tidy { .. } | JobKey::Undertake { .. } => Work::Clean,
-            JobKey::Sew { .. } | JobKey::SewOrder { .. } => Work::Tailor,
+            JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } => Work::Tailor,
             JobKey::Make { .. } => Work::Craft,
             JobKey::Decorate { .. } => Work::Art,
             JobKey::Fish { .. } => Work::Fish,
@@ -279,7 +281,14 @@ pub enum Detail {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Action {
     Trade { trader: u128, item: String, count: u32, buy: bool },
-    Take { from: Pos, face: Face, item: String, count: u32 },
+    Take {
+        from: Pos,
+        face: Face,
+        item: String,
+        count: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        plain: bool,
+    },
     Put { to: Pos, face: Face, item: String, count: u32 },
     PutOverflow { to: Pos, item: String, #[serde(default)] index: usize, #[serde(default)] identity: Vec<u8> },
     Place {
