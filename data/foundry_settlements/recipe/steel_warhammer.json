@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "MMM",
+    "MSM",
+    " S "
+  ],
+  "key": {
+    "M": "foundry_settlements:steel",
+    "S": "minecraft:stick"
+  },
+  "result": {
+    "id": "foundry_settlements:steel_warhammer",
+    "count": 1
+  }
+}

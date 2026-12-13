@@ -65,7 +65,29 @@ fn a_slept_in_bed_waits_and_a_player_bed_outside_a_building_is_left_alone() {
     assert_eq!(camp.convert_vanilla_beds(&mut m), 1);
     assert_eq!(m.block(own).id(), Some("minecraft:red_bed"));
     camp.scan(&m);
-    assert!(camp.rt.home_beds.iter().any(|b| manhattan(*b, own) <= 1), "a player's vanilla bed stays a last-choice home");
+    assert!(!camp.rt.home_beds.iter().any(|b| manhattan(*b, own) <= 1), "a player's vanilla bed in the claim is nobody's home");
+    assert_eq!(m.block(own).id(), Some("minecraft:red_bed"));
+}
+
+#[test]
+fn a_bed_waiting_for_conversion_keeps_its_owner_who_then_follows_the_head() {
+    let mut m = Mock {
+        allow_restore: true,
+        ..Default::default()
+    };
+    let mut camp = camp_with(1, &mut m);
+    let foot = [2, 64, 2];
+    let head = vanilla_pair(&mut m, foot);
+    old_house(&mut camp, foot);
+    camp.colonists[0].bed = Some(foot);
+    camp.scan(&m);
+    assert!(!camp.rt.home_beds.contains(&foot) && !camp.rt.home_beds.contains(&head));
+    assert!(camp.plan_sleep(0, 0).is_some());
+    assert_eq!(camp.colonists[0].bed, Some(foot));
+    assert_eq!(camp.convert_vanilla_beds(&mut m), 1);
+    camp.scan(&m);
+    assert!(camp.plan_sleep(0, 0).is_some());
+    assert_eq!(camp.colonists[0].bed, Some(head));
 }
 
 #[test]

@@ -78,12 +78,34 @@ Weather and health steps:
 
 - `{"type":"weather","kind":"clear","duration_ticks":12000}` sets the event level's weather. Kinds are `clear`, `rain`, and `thunder`; duration is a fixed integer or inclusive `[min,max]` tick range from 1 to 2147483647. The step fails if the level rejects the change.
 - `{"type":"health","kind":"food_poisoning","targets":{"random":1}}` applies the existing food poisoning condition. `targets` is `"all"` (default) or `{"random":N}` with N at least 1. Prisoners, departing colonists and dead colonists are excluded. Already poisoned colonists are not reinfected.
+- `{"type":"health","kind":"heart_attack"}` (shipped as `heart_attack`: `threat_small`, weight 0.5, cooldown 30 days, 4 colonists) takes no `amount` and ignores `targets`: one adult from the earlier-joined half of the loaded ones (tenure stands in for age) is downed and dies of heart failure unless a doctor treats them within 6 game hours (6000 ticks). With nobody to strike, the event counts as fired and does nothing.
+  - **Timer:** only time the camp observes counts. Event passes (every 20 ticks) record when they last saw the colonist; a longer gap (unloaded, carried off, or no passes because every colonist was a prisoner) is added back to the deadline, less one pass interval. The first pass after a gap never fails the attack and leaves at least 21 ticks. A gap too short to span a pass is not seen, so each interruption shifts the window by less than 20 ticks. A save without the last-seen time starts observing at its first pass, with its deadline unchanged.
+  - **Treatment:** it cures when it completes before the attack is marked failed. That happens on the last pass before the deadline (original or restored), so at least 5980 loaded ticks are usable and a treatment at or after the deadline never cures.
+  - **Captivity:** captors tend a kidnapped patient's wounds but cannot treat the attack.
+  - **Follow-up:** the body screen only counts the attack in the generic "Untended wounds: 1" line and does not name it; a UI change is needed.
+  - **Empty strikes:** `/foundry event fire heart_attack` with nobody to strike still reports that the event is starting, and nothing happens. In an event with several effects an empty heart attack step counts as done, so the event sends its letter and takes its cooldown even if no other step did anything.
 - `{"type":"health","kind":"cut","amount":4,"targets":"all"}` applies body injury. Injury kinds are `cut`, `stab`, `bullet`, `blunt`, `burn`, and `bite`; amount must be finite and greater than zero, at most 100. A health step fails if no eligible colonist is affected.
 
 World steps:
 
 - `{"type":"structure","template":"my_pack:camp","min_distance":8,"max_distance":32}` places a structure template on the ground near the colony (distances default `8` and `32`, at most `64`). It tries up to 12 spots in a ring around the event spot and places at the first where the whole volume is loaded, inside the world border, completely air, and inside the colony's own claim, and clear of every hut plot, zone, workstation, machine, memorial and the town hall (one block padded). Templates up to 65,536 blocks are accepted. A template holding a command, chain or repeating command block, structure block, jigsaw or test block is refused. The step fails when no spot fits, so the event does not count as fired if it was the only effect.
 - `{"type":"run_function","function":"my_pack:events/boom"}` runs one datapack function (`function my_pack:events/boom`) on the next level tick, once the colony state is free. The id must be a single lowercase `namespace:path`: no tags (`#`), arguments, spaces or `..`. At most 32 calls wait at once. The function runs with the server console's permissions, as any datapack function does, so only install event packs you trust.
+- `{"type":"wildlife","percent":50}` lets only that share (0 to 100) of new wild animal spawns happen within 128 blocks of the camp, for `duration_ticks` or the event's duration. It applies to overworld `natural` and `chunk_generation` spawns of creature, ambient, axolotl and water mobs that the animal data map does not mark hostile. Existing animals stay, and monsters, spawners, breeding, eggs and commands are not affected. Where affected camps overlap the lowest share applies once. The spawn check reads a snapshot refreshed every 200 ticks, so it starts and ends up to 200 ticks late.
+
+`long_winter` (`weather`, weight 0.5, 2 colonists) lasts 180000 to 960000 ticks (7.5 to 40 days of 24000 ticks):
+
+- **Temperature:** -7 C.
+- **Light:** 30% of the 15 light levels is 4.5. The offset is a whole number, and -4 (26.7%) and -5 (33.3%) are equally close; -4 is used so that two stacked forced winters (-8) stay above the -10 solar cut.
+- **Wildlife:** `percent` 50 stands in for "half the wild animals": only new spawns are halved.
+- **Cooldown:** `cooldown_days` counts days of 24000 ticks from the firing, so 140 is 140 days (2 1/3 years of 60 days), including the event's own duration.
+
+- `{"type":"tax_collector"}` brings a tax collector caravan from the civil settlement. #174 asks for an empire faction's collectors; there is no empire faction yet, so a `CivilSettlement` that is not hostile stands in for it. The step fails, and the scheduler skips the event, when there is no such faction or a caravan or trader is already here.
+
+`tax_collector` (`neutral`, weight 5, cooldown 25 days, 3 colonists, overworld) is the shipped event:
+
+- **Cadence:** a 60-day year holds at most three visits; with an event about every 2 days and a total weight near 20, expect about two.
+- **Trade:** the collector sells nothing and buys only gold (ingot, nugget, block, raw gold) and prisoners. It carries 120 to 199 emeralds; value sold beyond that counts as a gift. Trades give goodwill like any caravan's.
+- **Ordinary caravans:** their schedule and stock are unchanged. Because only one caravan is in the colony at a time, one that is due waits until the collector has left.
 
 ## Pacing and rules
 

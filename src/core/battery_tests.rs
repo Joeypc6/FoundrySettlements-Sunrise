@@ -238,3 +238,22 @@ fn battery_damage_bar_tooltip_and_portable_draw_work() {
     assert_eq!(inv[1].stored_eu, 0);
     assert_eq!(inv[2].stored_eu, 65);
 }
+
+#[test]
+fn buffer_signals_list_only_buffers_with_their_fill_level_and_load_state() {
+    let r = Rules::default();
+    let (empty, partial, full, cable) = ([0, 64, 0], [1, 64, 0], [2, 64, 0], [3, 64, 0]);
+    let unloaded = [160, 64, 0];
+    let mut g = loaded_grid(&[empty]);
+    let buffer = |eu: u64| {
+        let mut b = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S1, Face::North);
+        b.insert_battery(BatteryItem::with_charge(VoltageTier::Lv, eu, &r), &r);
+        PowerNode::BatteryBuffer(b)
+    };
+    g.set_node(empty, buffer(0));
+    g.set_node(partial, buffer(50_000));
+    g.set_node(full, buffer(100_000));
+    g.set_node(unloaded, buffer(100_000));
+    g.set_node(cable, PowerNode::BurntCable);
+    assert_eq!(g.buffer_signals(&r), vec![(empty, 0, true), (partial, 8, true), (full, 15, true), (unloaded, 15, false)]);
+}
