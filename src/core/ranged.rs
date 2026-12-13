@@ -18,8 +18,16 @@ pub const KEEP: f64 = 7.0;
 pub const CORNERED: f64 = 2.5;
 /// Ticks between two bow shots.
 pub const SHOT_EVERY: u64 = 30;
-/// Ticks between two crossbow shots (longer reload than a bow).
-pub const CROSSBOW_EVERY: u64 = 45;
+/// Vanilla's crossbow charge time in ticks, before Quick Charge.
+pub const CROSSBOW_CHARGE: u64 = 25;
+/// Ticks Quick Charge takes off per level.
+const QUICK_CHARGE_STEP: u64 = 5;
+/// A load not seen for this many ticks started over (the colonist stopped shooting).
+const LOAD_STALE: u64 = 5;
+/// Ticks before a refused crossbow shot is tried again, doubled per refusal.
+const REFUSED_RETRY: u64 = 20;
+/// The longest wait between tries of a refused crossbow shot.
+const REFUSED_RETRY_MAX: u64 = 1200;
 /// Arrows taken from the stockpile at a time.
 const BUNDLE: u32 = 16;
 /// Blocks per tick for a bow (vanilla's full bow draw is 3.0, a skeleton's 1.6).
@@ -39,6 +47,11 @@ pub struct ShotSpec {
     pub range: f64,
 }
 
+/// Ticks a colonist draws a crossbow, as a player does.
+pub fn crossbow_charge_ticks(quick_charge: u32) -> u64 {
+    CROSSBOW_CHARGE.saturating_sub(QUICK_CHARGE_STEP * u64::from(quick_charge))
+}
+
 pub fn is_crossbow(item: &str) -> bool {
     item == "minecraft:crossbow" || item.ends_with("_crossbow")
 }
@@ -51,7 +64,7 @@ fn is_ranged(w: &dyn World, item: &str) -> bool {
 impl ShotSpec {
     pub fn for_weapon(item: &str) -> Self {
         if is_crossbow(item) {
-            Self { speed: CROSSBOW_SPEED, cooldown: CROSSBOW_EVERY, spread_scale: 0.6, range: CROSSBOW_RANGE }
+            Self { speed: CROSSBOW_SPEED, cooldown: 0, spread_scale: 0.6, range: CROSSBOW_RANGE }
         } else {
             Self { speed: BOW_SPEED, cooldown: SHOT_EVERY, spread_scale: 1.0, range: RANGE }
         }
@@ -157,9 +170,26 @@ impl Camp {
             Ok(()) => self.rt.bow_draws.record_release(uuid, "fired".to_owned()),
             Err(reason) => {
                 self.rt.shots.remove(&id);
+                self.crossbow_refused(id, uuid, &reason);
                 self.rt.bow_draws.record_release(uuid, format!("refused: {reason:?}"));
             }
         }
+    }
+
+    /// Backs off a refused crossbow shot, logging only the first refusal in a row.
+    fn crossbow_refused(&mut self, id: ColonistId, uuid: u128, reason: &Reason) {
+        let Some((_, refusals)) = self.rt.crossbow_refusals.get_mut(&uuid) else { return };
+        *refusals = refusals.saturating_add(1);
+        if *refusals == 1 {
+            log::warn!("foundry: {}: colonist c{} crossbow shot refused, retrying less often: {reason:?}", self.name, id.0);
+        }
+    }
+
+    fn crossbow_due(&self, uuid: u128, now: u64) -> bool {
+        self.rt.crossbow_refusals.get(&uuid).is_none_or(|&(at, refusals)| {
+            let wait = (REFUSED_RETRY << refusals.min(6)).min(REFUSED_RETRY_MAX);
+            refusals == 0 || now < at || now >= at.saturating_add(wait)
+        })
     }
 
     /// Runs an attack stage as an archer; false when colonist `i` has to fight hand to hand.
@@ -197,9 +227,16 @@ impl Camp {
             self.rt.bow_draws.cancel(uuid);
             return false;
         }
-        let Some(arrow) = w.ranged_ammo(id) else {
-            self.rt.bow_draws.cancel(uuid);
-            return distance > KEEP && self.fetch_arrows(i, w, pos);
+        let crossbow = is_crossbow(&bow);
+        let loaded = crossbow && w.crossbow_loaded(id);
+        let arrow = match w.ranged_ammo(id) {
+            Some(arrow) => arrow,
+            None if loaded => "minecraft:arrow".to_owned(),
+            None => {
+                self.rt.bow_draws.cancel(uuid);
+                self.rt.crossbow_loads.remove(&uuid);
+                return distance > KEEP && self.fetch_arrows(i, w, pos);
+            }
         };
         let mut spec = ShotSpec::for_weapon(&bow);
         let profile = w.ranged_profile(&bow);
@@ -215,8 +252,30 @@ impl Camp {
         let target_uuid = w.ranged_target_uuid(target);
         let ready = clear && sees && eye.iter().chain(chest.iter()).all(|v| v.is_finite())
             && distance <= spec.range && target_uuid.is_some()
-            && self.rt.shots.get(&id).is_none_or(|&at| now >= at.saturating_add(spec.cooldown) || now < at);
-        if !ready {
+            && (crossbow || self.rt.shots.get(&id).is_none_or(|&at| now >= at.saturating_add(spec.cooldown) || now < at));
+        if !loaded {
+            self.rt.crossbow_refusals.remove(&uuid);
+        }
+        if crossbow {
+            if !loaded {
+                self.draw_crossbow(i, w, now);
+            } else if ready && self.crossbow_due(uuid, now) {
+                self.rt.crossbow_loads.remove(&uuid);
+                let c = &self.colonists[i];
+                let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
+                let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
+                let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
+                w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
+                let wear = super::research_effects::tool_wear(self, 1, now);
+                self.rt.crossbow_refusals.entry(uuid).or_insert((now, 0)).0 = now;
+                match w.crossbow_shoot(id, eye, velocity, &bow, wear) {
+                    Ok(()) => {
+                        self.rt.shots.insert(id, now);
+                    }
+                    Err(reason) => self.crossbow_refused(id, uuid, &reason),
+                }
+            }
+        } else if !ready {
             self.rt.bow_draws.cancel(uuid);
         } else {
             let target_uuid = target_uuid.unwrap();
@@ -264,6 +323,26 @@ impl Camp {
             task.since = now;
         }
         true
+    }
+
+    /// Drops the colonist's bow draw and crossbow load.
+    pub(crate) fn cancel_draw(&mut self, uuid: u128) {
+        self.rt.bow_draws.cancel(uuid);
+        self.rt.crossbow_loads.remove(&uuid);
+    }
+
+    /// Draws the crossbow in hand; once the charge time has passed the colonist loads one arrow.
+    fn draw_crossbow(&mut self, i: usize, w: &mut dyn World, now: u64) {
+        let (id, uuid) = (self.colonists[i].id, self.colonists[i].uuid);
+        let draw = self.rt.crossbow_loads.entry(uuid).or_insert((now, now));
+        if now < draw.0 || now.saturating_sub(draw.1) > LOAD_STALE {
+            *draw = (now, now);
+        }
+        draw.1 = now;
+        if now - draw.0 >= crossbow_charge_ticks(w.crossbow_quick_charge(id)) {
+            self.rt.crossbow_loads.remove(&uuid);
+            let _ = w.crossbow_load(id);
+        }
     }
 
     /// Puts a trip to the stockpile's arrows in front of the fight; false when there are none.
@@ -355,7 +434,6 @@ mod tests {
         let bow = ShotSpec::for_weapon("minecraft:bow");
         let xbow = ShotSpec::for_weapon("minecraft:crossbow");
         assert!(xbow.speed > bow.speed);
-        assert!(xbow.cooldown > bow.cooldown);
         assert!(xbow.spread_scale < bow.spread_scale);
         assert!(xbow.range > bow.range);
         let v_bow = aim_at([0.0, 65.0, 0.0], [12.0, 65.0, 0.0], bow.speed, 0.0, 1);
@@ -364,6 +442,11 @@ mod tests {
         assert!(v_xbow[1] / v_xbow[0] < v_bow[1] / v_bow[0], "crossbow has a flatter arc");
         assert_eq!(shot_sound("minecraft:bow"), "minecraft:entity.arrow.shoot");
         assert_eq!(shot_sound("minecraft:crossbow"), "minecraft:item.crossbow.shoot");
+    }
+
+    #[test]
+    fn firework_rockets_are_never_crossbow_ammo() {
+        assert!(!is_ammo("minecraft:firework_rocket"));
     }
 
     #[test]

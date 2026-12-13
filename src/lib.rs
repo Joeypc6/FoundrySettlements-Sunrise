@@ -229,6 +229,7 @@ impl Hooks for Mod {
             engine::mobs::joined(host, event.subject, event.kind);
             // RAIDS-R4B
             engine::raid_fire::arrow_joined(host, event.subject, event.kind);
+            engine::crossbow_arrow_joined(host, event.subject);
         }
         // VILLAGES-V1 / V2
         engine::village_infect::joined(host, event);

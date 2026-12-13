@@ -467,26 +467,151 @@ fn logical_bow_uses_loaded_range_warmup_and_cooldown() {
     assert_eq!(m.shots.len(), 2);
 }
 
-#[test]
-fn crossbow_reloads_slower_reaches_farther_and_wears_durability() {
+fn crossbow_fight(arrows: u32) -> (Camp, Mock, ColonistId, Vec3) {
     let (mut camp, mut m) = camp(1);
     let id = camp.colonists[0].id;
     m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:crossbow".into());
-    m.cargo.entry(id).or_default().insert(ARROW.into(), 8);
+    m.cargo.entry(id).or_default().insert(ARROW.into(), arrows);
     zombie(&mut m, [17.0, 64.0, 0.5]);
     camp.rt.threats = m.creatures.clone();
     camp.engage(0, &creature(9, "minecraft:zombie", [17.0, 64.0, 0.5], true), 0);
     let at = m.pos[&id];
-    camp.run_stage(0, &mut m, at, 0);
-    camp.run_stage(0, &mut m, at, 20);
-    assert_eq!(m.shots.len(), 1, "crossbow shoots at 17 blocks");
+    (camp, m, id, at)
+}
+
+fn run_to(camp: &mut Camp, m: &mut Mock, at: Vec3, from: u64, to: u64) {
+    for t in from..=to {
+        camp.run_stage(0, m, at, t);
+    }
+}
+
+#[test]
+fn crossbow_is_drawn_for_the_charge_time_then_loaded_once_and_shot() {
+    let (mut camp, mut m, id, at) = crossbow_fight(8);
+    let charge = crate::core::ranged::CROSSBOW_CHARGE;
+    run_to(&mut camp, &mut m, at, 0, charge - 1);
+    assert!(!m.crossbow_loaded.contains(&id), "still drawing");
+    assert_eq!(m.cargo[&id].get(ARROW).copied(), Some(8), "no arrow taken before the draw ends");
+    camp.run_stage(0, &mut m, at, charge);
+    assert!(m.crossbow_loaded.contains(&id));
+    assert_eq!(m.cargo[&id].get(ARROW).copied(), Some(7), "one arrow taken, once");
+    camp.run_stage(0, &mut m, at, charge + 1);
+    assert_eq!(m.shots.len(), 1, "crossbow shoots at 17 blocks once loaded");
     assert_eq!(m.shot_meta[0], (ARROW.into(), "minecraft:crossbow".into()));
     assert_eq!(m.tool_damage.get(&(id, "minecraft:crossbow".into())).copied(), Some(1));
-    camp.run_stage(0, &mut m, at, crate::core::ranged::SHOT_EVERY);
-    assert_eq!(m.shots.len(), 1, "still reloading at bow cooldown");
-    camp.run_stage(0, &mut m, at, 20 + crate::core::ranged::CROSSBOW_EVERY);
-    camp.run_stage(0, &mut m, at, 40 + crate::core::ranged::CROSSBOW_EVERY);
-    assert_eq!(m.shots.len(), 2, "fires again after drawing at crossbow cooldown");
+    assert_eq!(m.cargo[&id].get(ARROW).copied(), Some(7), "the shot takes no second arrow");
+    camp.run_stage(0, &mut m, at, charge + 2);
+    assert_eq!(m.shots.len(), 1, "drawing again");
+    run_to(&mut camp, &mut m, at, charge + 3, 2 * charge + 3);
+    assert_eq!(m.shots.len(), 2);
+    assert_eq!(m.cargo[&id].get(ARROW).copied(), Some(6));
+}
+
+#[test]
+fn quick_charge_shortens_the_draw() {
+    assert_eq!(crate::core::ranged::crossbow_charge_ticks(0), 25);
+    assert_eq!(crate::core::ranged::crossbow_charge_ticks(3), 10);
+    assert_eq!(crate::core::ranged::crossbow_charge_ticks(9), 0);
+    let (mut camp, mut m, id, at) = crossbow_fight(4);
+    m.quick_charge = 3;
+    run_to(&mut camp, &mut m, at, 0, 9);
+    assert!(!m.crossbow_loaded.contains(&id));
+    camp.run_stage(0, &mut m, at, 10);
+    assert!(m.crossbow_loaded.contains(&id));
+}
+
+#[test]
+fn a_swap_mid_draw_keeps_every_arrow_and_restarts_the_draw() {
+    let (mut camp, mut m, id, at) = crossbow_fight(4);
+    run_to(&mut camp, &mut m, at, 0, 20);
+    m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:iron_sword".into());
+    camp.run_stage(0, &mut m, at, 21);
+    assert_eq!(m.cargo[&id].get(ARROW).copied(), Some(4), "a swap mid-draw loses no arrow");
+    assert!(!m.crossbow_loaded.contains(&id));
+    m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:crossbow".into());
+    run_to(&mut camp, &mut m, at, 30, 40);
+    assert!(!m.crossbow_loaded.contains(&id), "a new draw starts after the swap back");
+    assert_eq!(m.cargo[&id].get(ARROW).copied(), Some(4));
+}
+
+#[test]
+fn research_tool_durability_wears_the_crossbow_less() {
+    let (mut camp, mut m, id, at) = crossbow_fight(100);
+    camp.research.grant(super::research_tests::node_with("TOOL_DURABILITY", 5));
+    run_to(&mut camp, &mut m, at, 0, 2000);
+    let shots = m.shots.len() as i32;
+    assert!(shots > 40, "{shots}");
+    let worn = m.tool_damage.get(&(id, "minecraft:crossbow".into())).copied().unwrap_or(0);
+    assert!(worn < shots / 2, "{worn} wear for {shots} shots");
+}
+
+#[test]
+fn a_colonist_that_leaves_the_fight_drops_its_crossbow_draw() {
+    let (mut camp, mut m, id, at) = crossbow_fight(4);
+    run_to(&mut camp, &mut m, at, 0, 5);
+    let uuid = camp.colonists[0].uuid;
+    assert!(camp.rt.crossbow_loads.contains_key(&uuid));
+    camp.abort(0);
+    assert!(camp.rt.crossbow_loads.is_empty());
+    run_to(&mut camp, &mut m, at, 6, 8);
+    camp.remove(id);
+    assert!(camp.rt.crossbow_loads.is_empty());
+}
+
+#[test]
+fn a_loaded_crossbow_still_fires_with_no_arrows_left() {
+    let (mut camp, mut m, id, at) = crossbow_fight(1);
+    run_to(&mut camp, &mut m, at, 0, 25);
+    assert_eq!(m.cargo[&id].get(ARROW).copied().unwrap_or(0), 0);
+    camp.run_stage(0, &mut m, at, 26);
+    assert_eq!(m.shots.len(), 1);
+}
+
+#[test]
+fn a_refused_crossbow_shot_leaves_the_loaded_state_alone() {
+    let (mut camp, mut m, id, at) = crossbow_fight(2);
+    m.crossbow_loaded.insert(id);
+    m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:crossbow".into());
+    camp.run_stage(0, &mut m, at, 0);
+    assert_eq!(m.shots.len(), 1);
+    assert!(m.crossbow_loaded.is_empty());
+    camp.shot_resolved(id, Err(Reason::Refused("did not fire".into())));
+    assert_eq!(m.cargo[&id].get(ARROW).copied(), Some(2));
+}
+
+#[test]
+fn a_refused_crossbow_shot_is_retried_with_a_growing_wait() {
+    for queued in [false, true] {
+        let (mut camp, mut m, id, at) = crossbow_fight(2);
+        m.crossbow_loaded.insert(id);
+        m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:crossbow".into());
+        m.crossbow_refuses = !queued;
+        m.crossbow_queues = queued;
+        for t in 0..=279 {
+            let before = m.crossbow_tries;
+            camp.run_stage(0, &mut m, at, t);
+            if queued && m.crossbow_tries > before {
+                camp.shot_resolved(id, Err(Reason::Refused("did not fire".into())));
+            }
+        }
+        assert_eq!(m.crossbow_tries, 3, "tries at 0, 40 and 120 (queued: {queued})");
+        assert!(m.crossbow_loaded.contains(&id));
+        m.crossbow_refuses = false;
+        m.crossbow_queues = false;
+        camp.run_stage(0, &mut m, at, 280);
+        assert_eq!(m.shots.len(), 1);
+        camp.run_stage(0, &mut m, at, 281);
+        assert!(camp.rt.crossbow_refusals.is_empty(), "a fired shot ends the backoff");
+    }
+}
+
+#[test]
+fn a_loaded_crossbow_counts_as_able_to_shoot_without_arrows() {
+    let (camp, mut m, id, _) = crossbow_fight(0);
+    let target = creature(9, "minecraft:zombie", [17.0, 64.0, 0.5], true);
+    assert!(!camp.shootable(0, &m, &target));
+    m.crossbow_loaded.insert(id);
+    assert!(camp.shootable(0, &m, &target));
 }
 
 #[test]

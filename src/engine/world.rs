@@ -6,7 +6,7 @@ use super::stack_quality;
 use crate::core::garments::Quality;
 use crate::core::permissions::Action as PermissionAction;
 use crate::core::recreation::Weather;
-use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, Reason, Recipe, Slot, Vec3, World, nutrition};
+use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, LoomRecipe, Reason, Recipe, RecipeExecution, Slot, StonecutterRecipe, Vec3, World, nutrition};
 use mod_api::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -169,8 +169,87 @@ fn table_match_is_valid(host: &dyn Host, recipe: &Recipe, execution: &CraftingRe
         && found.remainders.len() == execution.slots.len()
 }
 
-fn recipe_execution_key(recipe: &Recipe) -> Option<(&str, u32, u32, &[Option<String>])> {
-    recipe.execution.as_ref().map(|execution| (execution.id.as_str(), execution.width, execution.height, execution.slots.as_slice()))
+fn is_stonecutter_block(block: &BlockView) -> bool {
+    block.id().map(crate::core::blueprint::acts_as) == Some("minecraft:stonecutter")
+}
+
+fn stonecutter_recipe_execution(id: &str, input: &str) -> StonecutterRecipe {
+    StonecutterRecipe { id: id.to_owned(), input: input.to_owned(), station: None }
+}
+
+fn stonecutter_input_stack(host: &dyn Host, execution: &StonecutterRecipe) -> Option<ItemStack> {
+    let id = Identifier::parse(&execution.input).ok()?;
+    ItemStack::new(host.item_key(&id)?, 1)
+}
+
+fn stonecutter_layout_is_valid(recipe: &Recipe, execution: &StonecutterRecipe) -> bool {
+    !execution.id.is_empty()
+        && !execution.input.is_empty()
+        && recipe.count > 0
+        && recipe.inputs.len() == 1
+        && recipe.inputs[0].0 == execution.input
+        && recipe.inputs[0].1 == 1
+}
+
+fn find_stonecutter_recipe<'a>(recipes: &'a [mod_api::Recipe], execution: &StonecutterRecipe) -> Option<(&'a Ingredient, &'a ItemStack)> {
+    recipes.iter().find_map(|recipe| {
+        if recipe.id != execution.id {
+            return None;
+        }
+        match &recipe.rule {
+            Some(RecipeRule::Stonecutting { input, result }) => Some((input, result)),
+            _ => None,
+        }
+    })
+}
+
+fn stonecutter_match_is_valid(host: &dyn Host, recipe: &Recipe, execution: &StonecutterRecipe, result: &ItemStack, found: &RecipeMatch) -> bool {
+    let Ok(expected_id) = Identifier::parse(&execution.id) else {
+        return false;
+    };
+    let exact_match_ok = found.recipe != expected_id
+        || (found.output.item().id(host) == Some(recipe.output.as_str()) && found.output.count() == recipe.count);
+    stonecutter_layout_is_valid(recipe, execution)
+        && result.item().id(host) == Some(recipe.output.as_str())
+        && result.count() == recipe.count
+        && found.remainders.len() == 1
+        && exact_match_ok
+}
+
+fn apply_stonecutter_outputs(
+    host: &dyn Host,
+    staged: &mut Cargo,
+    recipe: &Recipe,
+    execution: &StonecutterRecipe,
+    result: &ItemStack,
+    found: RecipeMatch,
+) -> Result<(), Reason> {
+    if !stonecutter_match_is_valid(host, recipe, execution, result, &found) {
+        return Err(Reason::Refused("stonecutting recipe changed".into()));
+    }
+    let expected_id = Identifier::parse(&execution.id).map_err(|_| Reason::Refused("invalid recipe id".into()))?;
+    let output = if found.recipe == expected_id { found.output } else { result.clone() };
+    for stack in std::iter::once(output).chain(found.remainders.into_iter().flatten()) {
+        if staged.inv_add(host, &stack) != stack.count() {
+            return Err(Reason::NoStorageSpace);
+        }
+    }
+    Ok(())
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum RecipeExecutionKey<'a> {
+    Crafting(&'a str, u32, u32, &'a [Option<String>]),
+    Stonecutting(&'a str, &'a str, Option<Pos>),
+    Looming(&'a str, &'a str, Option<Pos>),
+}
+
+fn recipe_execution_key(recipe: &Recipe) -> Option<RecipeExecutionKey<'_>> {
+    recipe.execution.as_ref().map(|execution| match execution {
+        RecipeExecution::Crafting(c) => RecipeExecutionKey::Crafting(c.id.as_str(), c.width, c.height, c.slots.as_slice()),
+        RecipeExecution::Stonecutting(s) => RecipeExecutionKey::Stonecutting(s.id.as_str(), s.input.as_str(), s.station),
+        RecipeExecution::Looming(l) => RecipeExecutionKey::Looming(l.pattern.as_str(), l.color.as_str(), l.station),
+    })
 }
 
 enum EquipmentChoice<'a> {
@@ -289,7 +368,7 @@ mod replacement_tests {
             inputs: vec![("minecraft:stick".into(), 1), ("minecraft:stone".into(), 1)],
             output: "minecraft:diamond".into(),
             count: 2,
-            execution: Some(execution.clone()),
+            execution: Some(RecipeExecution::Crafting(execution.clone())),
         };
         let found = RecipeMatch::new(
             Identifier::parse("test:bucket_recipe").unwrap(),
@@ -316,6 +395,55 @@ mod replacement_tests {
         let mut wrong_layout = execution;
         wrong_layout.slots.pop();
         assert!(!table_layout_is_valid(&recipe, &wrong_layout));
+    }
+
+    #[test]
+    fn stonecutter_transaction_preserves_metadata_remainders_and_rolls_back() {
+        let mut host = FakeHost::new();
+        let input_id = Identifier::parse("minecraft:stone").unwrap();
+        let output_id = Identifier::parse("minecraft:stone_bricks").unwrap();
+        let remainder_id = Identifier::parse("minecraft:bucket").unwrap();
+        host.registries.resolve_items(vec![input_id.clone(), output_id.clone(), remainder_id.clone()]).unwrap();
+        assert!(is_stonecutter_block(&BlockView::Block { id: "minecraft:stonecutter".into(), mature: false }));
+        assert!(!is_stonecutter_block(&BlockView::Block { id: "minecraft:crafting_table".into(), mature: false }));
+        assert!(!is_stonecutter_block(&BlockView::Air));
+
+        let execution = StonecutterRecipe { id: "test:stone_bricks".into(), input: "minecraft:stone".into(), station: Some([4, 64, 4]) };
+        let recipe = Recipe {
+            inputs: vec![("minecraft:stone".into(), 1)],
+            output: "minecraft:stone_bricks".into(),
+            count: 2,
+            execution: Some(RecipeExecution::Stonecutting(execution.clone())),
+        };
+        let named_output = ItemResource::of(&ItemStack::of(host.item_key(&output_id).unwrap()))
+            .with_component(&host, &ComponentId::new("minecraft:custom_name").unwrap(), Tag::String("cut".into()))
+            .unwrap()
+            .to_stack(2)
+            .unwrap();
+        let remainder = ItemStack::of(host.item_key(&remainder_id).unwrap());
+        let other_match = RecipeMatch::new(
+            Identifier::parse("test:other_stone_recipe").unwrap(),
+            ItemStack::of(host.item_key(&input_id).unwrap()),
+            vec![Some(remainder.clone())],
+            0.0,
+            0,
+        );
+        assert!(stonecutter_match_is_valid(&host, &recipe, &execution, &named_output, &other_match));
+
+        let mut cargo = Cargo { stacks: vec![ItemStack::of(host.item_key(&input_id).unwrap())], ..Default::default() };
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        let _taken = staged.take_one(&host, "minecraft:stone").unwrap();
+        apply_stonecutter_outputs(&host, &mut staged, &recipe, &execution, &named_output, other_match.clone()).unwrap();
+        cargo.stacks = staged.stacks;
+        assert_eq!(cargo.inv_count(&ItemResource::of(&named_output)), 2);
+        assert_eq!(cargo.inv_count(&ItemResource::of(&remainder)), 1);
+
+        let mut full = Cargo { stacks: vec![ItemStack::of(host.item_key(&input_id).unwrap()); 27], ..Default::default() };
+        let mut staged_full = Cargo { stacks: full.stacks.clone(), ..Default::default() };
+        let _taken = staged_full.take_one(&host, "minecraft:stone").unwrap();
+        let err = apply_stonecutter_outputs(&host, &mut staged_full, &recipe, &execution, &named_output, other_match);
+        assert!(matches!(err, Err(Reason::NoStorageSpace)));
+        assert_eq!(full.stacks.len(), 27, "original cargo stays untouched on rollback");
     }
 
     #[test]
@@ -754,7 +882,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     }
 
     /// Sets the main hand and remembers it (see [`Cargo::hand`]).
-    fn set_hand(&mut self, c: ColonistId, living: LivingRef, stack: Option<ItemStack>) -> bool {
+    pub(super) fn set_hand(&mut self, c: ColonistId, living: LivingRef, stack: Option<ItemStack>) -> bool {
         let host = &mut **self.host.get_mut();
         let ok = matches!(living.set_equipment(host, EquipmentSlot::MainHand, stack.clone()), Ok(true));
         if ok {
@@ -817,11 +945,12 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     fn act_facing(&mut self, c: ColonistId, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>) -> Result<ScopedActionResult, Reason> {
         let eye = self.eye(c).ok_or(Reason::Unloaded)?;
         let acting = self.uuids.get(&c).copied();
-        super::with_acting_colonist(acting, || self.act_from(eye, action, stack, point, sneak, facing))
+        super::with_acting_colonist(acting, || self.act_from(eye, action, stack, point, sneak, facing, true))
     }
 
-    /// [`Self::act_facing`] with the eyes at `eye`.
-    fn act_from(&mut self, eye: Vec3, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>) -> Result<ScopedActionResult, Reason> {
+    /// [`Self::act_facing`] with the eyes at `eye`; `log_refusal` is off for a caller that logs refusals itself.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn act_from(&mut self, eye: Vec3, action: PlayerAction, stack: Option<ItemStack>, point: Vec3, sneak: bool, facing: Option<f32>, log_refusal: bool) -> Result<ScopedActionResult, Reason> {
         let hands = self.hands.ok_or(Reason::Refused("no crew hands".into()))?;
         let (dx, dy, dz) = (point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]);
         let yaw = facing.unwrap_or_else(|| (-dx).atan2(dz).to_degrees() as f32);
@@ -831,7 +960,9 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         setup.full_attack_charge = matches!(action, PlayerAction::Attack { .. });
         let host = &mut **self.host.get_mut();
         hands.perform_action_scoped(host, action, setup).map_err(|e| {
-            log::warn!("foundry: crew action refused: {e:?}");
+            if log_refusal {
+                log::warn!("foundry: crew action refused: {e:?}");
+            }
             e
         }).map_err(|e| match e {
             ActionRefused::OutOfReach => Reason::NoPath,
@@ -840,7 +971,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         })
     }
 
-    fn living(&self, c: ColonistId) -> Option<LivingRef> {
+    pub(super) fn living(&self, c: ColonistId) -> Option<LivingRef> {
         let e = *self.entities.get(&c)?;
         self.host.borrow().living(e)
     }
@@ -982,7 +1113,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         carried.or_else(|| living?.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().filter(|s| is(s)))
     }
 
-    fn retain_output(&mut self, c: ColonistId, stack: ItemStack, drop_at_colonist: bool) -> Result<(), Reason> {
+    pub(super) fn retain_output(&mut self, c: ColonistId, stack: ItemStack, drop_at_colonist: bool) -> Result<(), Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let pos = drop_at_colonist.then(|| self.colonist_pos(c)).flatten();
         let level = self.level;
@@ -1000,7 +1131,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     }
 
     /// Puts a used tool back where it came from (a broken one is gone).
-    fn return_tool(&mut self, c: ColonistId, tool: Option<ItemStack>, to_hand: bool) {
+    pub(super) fn return_tool(&mut self, c: ColonistId, tool: Option<ItemStack>, to_hand: bool) {
         let id = tool.as_ref().and_then(|t| t.item().id(&**self.host.borrow()).map(str::to_owned));
         super::state::trace(format!("t={} c{} return_tool {id:?} to_hand={to_hand}", self.time, c.0));
         let Some(tool) = tool.filter(|t| t.count() > 0) else { return };
@@ -1069,6 +1200,55 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
                 return Err(Reason::NoStorageSpace);
             }
         }
+        cargo.stacks = staged.stacks;
+        Ok(())
+    }
+
+    fn craft_loom_recipe(&mut self, c: ColonistId, recipe: &Recipe, execution: &LoomRecipe) -> Result<(), Reason> {
+        let station = execution.station.ok_or_else(|| Reason::Refused("missing loom station".into()))?;
+        if self.block(station).id().map(crate::core::blueprint::acts_as) != Some("minecraft:loom") {
+            return Err(Reason::Refused("loom station missing".into()));
+        }
+        let point = [station[0] as f64 + 0.5, station[1] as f64 + 0.5, station[2] as f64 + 0.5];
+        block_work_preflight(self.eye(c), point, true)?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        let banner = recipe.inputs.first().map(|(item, _)| item.as_str()).filter(|item| *item == recipe.output).ok_or_else(|| Reason::Refused("invalid loom recipe".into()))?;
+        super::loom::apply(host, &mut staged, banner, &execution.pattern, &execution.color, execution.pattern_item.as_deref())?;
+        cargo.stacks = staged.stacks;
+        Ok(())
+    }
+
+    fn craft_stonecutter_recipe(&mut self, c: ColonistId, recipe: &Recipe, execution: &StonecutterRecipe) -> Result<(), Reason> {
+        let station = execution.station.ok_or_else(|| Reason::Refused("missing stonecutter station".into()))?;
+        if !is_stonecutter_block(&self.block(station)) {
+            return Err(Reason::Refused("stonecutter station missing".into()));
+        }
+        let point = [station[0] as f64 + 0.5, station[1] as f64 + 0.5, station[2] as f64 + 0.5];
+        block_work_preflight(self.eye(c), point, true)?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        let stonecutting = Identifier::parse("minecraft:stonecutting").expect("valid recipe type");
+        if !stonecutter_layout_is_valid(recipe, execution) {
+            return Err(Reason::Refused("invalid stonecutting recipe layout".into()));
+        }
+        let taken = staged.take_one(host, &execution.input).ok_or_else(|| Reason::WaitingFor(execution.input.clone()))?;
+        let recipes = host.recipes_of_type("minecraft:stonecutting");
+        let (ingredient, result) = find_stonecutter_recipe(&recipes, execution)
+            .ok_or_else(|| Reason::Refused("stonecutting recipe no longer exists".into()))?;
+        if !ingredient.test(host, &taken) {
+            return Err(Reason::Refused("stonecutting input no longer matches".into()));
+        }
+        let found = self.level.recipe_for(host, &stonecutting, &RecipeInput::Single(taken))
+            .map_err(|_| Reason::Refused("stonecutting recipe lookup failed".into()))?
+            .ok_or_else(|| Reason::Refused("stonecutting recipe no longer matches".into()))?;
+        apply_stonecutter_outputs(host, &mut staged, recipe, execution, result, found)?;
         cargo.stacks = staged.stacks;
         Ok(())
     }
@@ -1153,6 +1333,66 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl SunriseWorld<'_, '_> {
+    fn contents(&self, p: Pos, plain: bool) -> Option<Counts> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let cap = self.level.capability(host, &ITEMS, p, None)?;
+        let mut counts = Counts::new();
+        for i in 0..cap.size(host) {
+            let n = cap.amount(host, i);
+            if n == 0 {
+                continue;
+            }
+            if let Some(res) = cap.resource(host, i) {
+                if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) {
+                    continue;
+                }
+                if let Some(id) = super::state::logical_item_id(host, &res) {
+                    learn_armour(host, &id, &res);
+                    *counts.entry(id).or_default() += n;
+                }
+            }
+        }
+        Some(counts)
+    }
+
+    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool) -> Result<u32, Reason> {
+        let level = self.level;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let mut moved = 0;
+        {
+            let host = &mut **self.host.get_mut();
+            let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
+            let mut left = n;
+            // Clean pieces first, tainted armour only when no other is left.
+            let size = cap.size(host);
+            for (tainted, i) in [false, true].into_iter().flat_map(|t| (0..size).map(move |i| (t, i))) {
+                if left == 0 {
+                    break;
+                }
+                let Some(res) = cap.resource(host, i) else { continue };
+                if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) { continue; }
+                if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
+                    continue;
+                }
+                let want = left.min(cargo.inv_free(&*host, &res));
+                if want == 0 { continue; }
+                let taken = host.transaction(|h, tx| {
+                    let got = cap.extract_at(h, tx, i, &res, want).map_err(|_| ())?;
+                    if got == 0 { return Ok(None); }
+                    res.to_stack(got).map(Some).ok_or(())
+                });
+                if let Ok(Some(stack)) = taken {
+                    let got = cargo.inv_add(&*host, &stack);
+                    moved += got;
+                    left -= got;
+                }
+            }
+        }
+        Ok(moved)
+    }
+
     /// The whole shot; only valid outside any host transaction.
     pub(super) fn fire(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         let mut damage_nbt = Compound::new();
@@ -1583,23 +1823,17 @@ impl World for SunriseWorld<'_, '_> {
         members
     }
     fn container(&self, p: Pos) -> Option<Counts> {
-        let mut host = self.host.borrow_mut();
-        let host: &mut dyn ServerHost = &mut **host;
-        let cap = self.level.capability(host, &ITEMS, p, None)?;
-        let mut counts = Counts::new();
-        for i in 0..cap.size(host) {
-            let n = cap.amount(host, i);
-            if n == 0 {
-                continue;
-            }
-            if let Some(res) = cap.resource(host, i) {
-                if let Some(id) = super::state::logical_item_id(host, &res) {
-                    learn_armour(host, &id, &res);
-                    *counts.entry(id).or_default() += n;
-                }
-            }
-        }
-        Some(counts)
+        self.contents(p, false)
+    }
+
+    fn plain_container(&self, p: Pos) -> Option<Counts> {
+        self.contents(p, true)
+    }
+
+    fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 {
+        let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return 0 };
+        let host = self.host.borrow();
+        cargo.stacks.iter().filter(|s| super::loom::is_plain(s) && super::state::logical_item_id(&**host, &ItemResource::of(s)).as_deref() == Some(item)).map(|s| s.count()).sum()
     }
 
     fn furnace_slots(&self, p: Pos) -> Option<crate::core::furnace_orders::FurnaceSlots> {
@@ -1657,39 +1891,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        let level = self.level;
-        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
-        let cargo = self.cargo.entry(uuid).or_default();
-        let mut moved = 0;
-        {
-            let host = &mut **self.host.get_mut();
-            let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
-            let mut left = n;
-            // Clean pieces first, tainted armour only when no other is left.
-            let size = cap.size(host);
-            for (tainted, i) in [false, true].into_iter().flat_map(|t| (0..size).map(move |i| (t, i))) {
-                if left == 0 {
-                    break;
-                }
-                let Some(res) = cap.resource(host, i) else { continue };
-                if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
-                    continue;
-                }
-                let want = left.min(cargo.inv_free(&*host, &res));
-                if want == 0 { continue; }
-                let taken = host.transaction(|h, tx| {
-                    let got = cap.extract_at(h, tx, i, &res, want).map_err(|_| ())?;
-                    if got == 0 { return Ok(None); }
-                    res.to_stack(got).map(Some).ok_or(())
-                });
-                if let Ok(Some(stack)) = taken {
-                    let got = cargo.inv_add(&*host, &stack);
-                    moved += got;
-                    left -= got;
-                }
-            }
-        }
-        Ok(moved)
+        self.take_matching(c, from, face, item, n, false)
+    }
+
+    fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.take_matching(c, from, face, item, n, true)
     }
 
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
@@ -1932,7 +2138,7 @@ impl World for SunriseWorld<'_, '_> {
             }
             None => (None, false),
         };
-        let broke = super::townhall::with_crew_edit(|| self.act_from(eye, PlayerAction::BreakBlock { pos }, stack.clone(), point, false, None));
+        let broke = super::townhall::with_crew_edit(|| self.act_from(eye, PlayerAction::BreakBlock { pos }, stack.clone(), point, false, None, true));
         let r = match broke {
             Ok(r) => r,
             Err(e) => {
@@ -2559,6 +2765,27 @@ impl World for SunriseWorld<'_, '_> {
         if super::shots::queue(shot) { Ok(()) } else { Err(Reason::Refused("shot queue full".into())) }
     }
 
+    fn crossbow_loaded(&self, c: ColonistId) -> bool {
+        self.crossbow_is_loaded(c)
+    }
+
+    fn crossbow_quick_charge(&self, c: ColonistId) -> u32 {
+        self.crossbow_quick(c)
+    }
+
+    fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
+        self.load_crossbow(c)
+    }
+
+    fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
+        if self.host.borrow().transaction_matches(None) {
+            return self.fire_crossbow(c, from, velocity, weapon, wear);
+        }
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let shot = super::shots::QueuedShot { uuid, id: c, from, velocity, arrow: String::new(), weapon: weapon.to_owned(), wear, at: self.time };
+        if super::shots::queue(shot) { Ok(()) } else { Err(Reason::Refused("shot queue full".into())) }
+    }
+
     fn attack(&mut self, c: ColonistId, target: u64) -> Result<bool, Reason> {
         self.attack_equipped(c, target, None)
     }
@@ -2709,6 +2936,10 @@ impl World for SunriseWorld<'_, '_> {
         }).collect()
     }
 
+    fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
+        super::loom::pattern_item(&**self.host.borrow(), pattern)
+    }
+
     fn recipes_making(&self, output: &str) -> Vec<crate::core::craft_permission::Candidate> {
         use crate::core::craft_permission::{Candidate, Station};
         let host = self.host.borrow();
@@ -2752,7 +2983,7 @@ impl World for SunriseWorld<'_, '_> {
                         let Ok(Some(found)) = self.level.recipe_for(&**host, &Identifier::parse("minecraft:crafting").expect("valid recipe type"), &input) else { continue };
                         let candidate = Recipe { inputs: counts.into_iter().collect(), output: output.to_owned(), count, execution: None };
                         if !table_match_is_valid(&**host, &candidate, &execution, &found) { continue; }
-                        Recipe { execution: Some(execution), ..candidate }
+                        Recipe { execution: Some(RecipeExecution::Crafting(execution)), ..candidate }
                     } else {
                         Recipe { inputs: counts.into_iter().collect(), output: output.to_owned(), count, execution: None }
                     };
@@ -2760,10 +2991,33 @@ impl World for SunriseWorld<'_, '_> {
                 }
             }
         }
+        let stonecutting_type = Identifier::parse("minecraft:stonecutting").expect("valid recipe type");
+        for recipe in host.recipes_of_type("minecraft:stonecutting").iter() {
+            let Some(RecipeRule::Stonecutting { input, result }) = &recipe.rule else { continue };
+            if result.item().id(&**host) != Some(output) { continue; }
+            let Ok(count) = u32::try_from(result.count()) else { continue };
+            if count == 0 { continue; }
+            if input.custom.is_some() || input.children.is_some() || input.rule.is_some() || input.items.is_empty() { continue; }
+            let mut items: Vec<String> = input.items.iter().cloned().collect();
+            items.sort();
+            if items.len() > 16 { continue; }
+            for item in items {
+                let execution = stonecutter_recipe_execution(&recipe.id, &item);
+                let Some(stack) = stonecutter_input_stack(&**host, &execution) else { continue };
+                if !input.test(&**host, &stack) { continue; }
+                let Ok(Some(found)) = self.level.recipe_for(&**host, &stonecutting_type, &RecipeInput::Single(stack)) else { continue };
+                let candidate = Recipe { inputs: vec![(item, 1)], output: output.to_owned(), count, execution: None };
+                if !stonecutter_match_is_valid(&**host, &candidate, &execution, result, &found) { continue; }
+                out.push(Candidate {
+                    recipe: Recipe { execution: Some(RecipeExecution::Stonecutting(execution)), ..candidate },
+                    station: Station::Stonecutter,
+                });
+            }
+        }
         out.sort_by(|a, b| {
             let a_total = a.recipe.inputs.iter().map(|(_, n)| *n).sum::<u32>();
             let b_total = b.recipe.inputs.iter().map(|(_, n)| *n).sum::<u32>();
-            let station_order = |station: Station| match station { Station::Hand => 0, Station::Table => 1, Station::Furnace => 2 };
+            let station_order = |station: Station| match station { Station::Hand => 0, Station::Table => 1, Station::Stonecutter => 2, Station::Furnace => 3 };
             a_total.cmp(&b_total)
                 .then_with(|| a.recipe.inputs.cmp(&b.recipe.inputs))
                 .then_with(|| a.recipe.output.cmp(&b.recipe.output))
@@ -2893,7 +3147,11 @@ impl World for SunriseWorld<'_, '_> {
 
     fn craft(&mut self, c: ColonistId, recipe: &Recipe) -> Result<(), Reason> {
         if let Some(execution) = &recipe.execution {
-            return self.craft_table_recipe(c, recipe, execution);
+            return match execution {
+                RecipeExecution::Crafting(table) => self.craft_table_recipe(c, recipe, table),
+                RecipeExecution::Stonecutting(stonecutter) => self.craft_stonecutter_recipe(c, recipe, stonecutter),
+                RecipeExecution::Looming(loom) => self.craft_loom_recipe(c, recipe, loom),
+            };
         }
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
         self.craft_with_output(c, recipe, output)
