@@ -14,7 +14,6 @@ use super::camp::{overlaps, union, BuildOrder, Camp};
 use super::claims::Claim;
 use super::damage::GhostBlock;
 use super::hall::Txt;
-use super::line::Arg;
 use super::{Line, Pos};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -255,11 +254,7 @@ fn tight(cells: &[&GhostBlock]) -> Option<(Pos, Pos)> {
 }
 
 fn repair_label(camp: &Camp, building: Pos, left: usize) -> Txt {
-    let name: Arg = match camp.standing_orders().into_iter().find(|o| o.origin == building) {
-        Some(o) => o.blueprint.name.replace('_', " ").into(),
-        // The only footprint without a blueprint is the town hall block.
-        None => line!("block.foundry_settlements.town_hall", "Town Hall").into(),
-    };
+    let name = camp.damaged_building_name(building);
     Txt::from(line!("preview.foundry_settlements.repair", "Repair: %s (%s blocks)", name, left))
 }
 

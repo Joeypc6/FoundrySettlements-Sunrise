@@ -433,6 +433,14 @@ fn heard(snap: &Snapshot, change: Change) -> Verdict {
     verdict
 }
 
+/// A creature takes the claim's block at `pos`: queued ahead of `block_changed`, so the record names it.
+pub(crate) fn taken(pos: Pos, block: String, props: Props) {
+    let Some(camp) = townhall::claim_at(pos) else { return };
+    let building = snapshot().and_then(|s| s.cells.get(&pos).map(|site| site.building)).unwrap_or(pos);
+    let at = now();
+    hooked(|p| p.push(Note { camp, building, pos, at, what: What::Gone { block, props, turned: false, cause: Cause::Mob } }));
+}
+
 /// [`heard`] for a footprint block going at `pos`, as the re-entrancy table fires it.
 #[cfg(test)]
 pub(crate) fn changed_core(pos: Pos) {

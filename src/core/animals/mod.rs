@@ -127,6 +127,10 @@ pub struct CorpseState {
     pub mechanical: bool,
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 /// What an animal's entity attachment holds (spec 0.2).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -148,6 +152,11 @@ pub struct AnimalData {
     pub next_product: Vec<u64>,
     pub breed: u8,
     pub pack_key: u128,
+    /// The Enderman's last theft roll (day + 1) and when its loot is gone with it.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub theft_night: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub loot_until: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<super::health::CreatureBody>,
 }

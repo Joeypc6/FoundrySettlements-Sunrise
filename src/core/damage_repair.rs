@@ -4,6 +4,7 @@ use super::blueprint::{Blueprint, Part};
 use super::camp::{BuildOrder, Camp};
 use super::construction::Kind;
 use super::damage::{self, GhostBlock, prop};
+use super::mobs::enderman::TERRAIN;
 use super::{Pos, Work, World, building};
 
 /// A fire this near a building's bounds holds its repair.
@@ -166,6 +167,7 @@ impl Camp {
         }
         let (name, style, reserve, id) = match self.standing_orders().into_iter().find(|o| o.origin == building) {
             Some(o) => (o.blueprint.name.clone(), o.blueprint.style.clone(), o.plot(), o.blueprint.building_id()),
+            None if self.is_terrain(building) => (TERRAIN.to_owned(), None, self.building_box(building), None),
             None => ("town_hall".to_owned(), None, self.building_box(building), Some("townhall".to_owned())),
         };
         let order = BuildOrder {

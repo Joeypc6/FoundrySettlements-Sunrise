@@ -2,6 +2,7 @@
 
 use super::camp::{BuildOrder, Camp};
 use super::construction::{Class, Kind, classify};
+use super::mobs::enderman::TERRAIN;
 use super::rules::Rules;
 use super::{BlockView, Pos, World, blueprint, corpses, filth, work_orders_ui};
 use serde::{Deserialize, Serialize};
@@ -570,7 +571,7 @@ impl Camp {
     /// The newest finished order at each origin, unless that one removed the building.
     pub(crate) fn standing_orders(&self) -> Vec<&BuildOrder> {
         let mut seen = HashSet::new();
-        self.orders.iter().rev().filter(|o| o.done && seen.insert(o.origin) && o.kind != Kind::Remove).collect()
+        self.orders.iter().rev().filter(|o| o.done && o.blueprint.name != TERRAIN && seen.insert(o.origin) && o.kind != Kind::Remove).collect()
     }
 
     pub(crate) fn standing_order_mut(&mut self, building: Pos) -> Option<&mut BuildOrder> {
@@ -664,8 +665,15 @@ impl Camp {
     pub(crate) fn damaged_building_name(&self, building: Pos) -> super::Arg {
         match self.standing_orders().into_iter().find(|o| o.origin == building) {
             Some(o) => o.blueprint.name.replace('_', " ").into(),
+            None if self.is_terrain(building) => crate::line!("message.foundry_settlements.damage_land", "Colony land").into(),
             None => crate::line!("block.foundry_settlements.town_hall", "Town Hall").into(),
         }
+    }
+
+    /// A ghost key with no building behind it: a block taken from the claim's ground.
+    pub(crate) fn is_terrain(&self, building: Pos) -> bool {
+        let taken = |g: &GhostBlock| g.building == building && g.pos == building && g.cause == Cause::Mob && g.block != TOWN_HALL;
+        self.hall != Some(building) && self.damage.ghosts().iter().any(taken)
     }
 
     /// The watch, the cap's report, and the ghosts that are filled or whose building is coming down.
