@@ -2,6 +2,7 @@
 
 use super::build::{self, Targets};
 use super::compose::{self, Cmd, Env, Frame, Target, compose};
+use super::factions::{ColonyRow, RecentRow, RelationRow};
 use super::ids::{Act, Id};
 use super::layout::{self, TEXTURES};
 use super::list::ListGeom;
@@ -475,7 +476,7 @@ fn every_paper_text_exists_in_english_and_german() {
             let _ = compose(&view, scroll, &Env { measure: &measure, tr: &tr, pointer: [100.0, 60.0], pressed: None });
         }
     }
-    keys.extend(asked.into_inner());
+    keys.extend(asked.into_inner().into_iter().filter(|k| k != compose::LANGUAGE_CODE));
     keys.extend(registry::tabs(Window::Hut).iter().chain(&registry::tabs(Window::Body)).map(|t| t.title.to_owned()));
     keys.sort();
     keys.dedup();
@@ -703,7 +704,6 @@ fn mc_frame(view: &View, lang_name: &str) -> Frame {
 }
 
 #[test]
-#[ignore = "UI-SW: wrap accepts a first word wider than the line"]
 fn a_long_compound_word_stays_inside_its_column() {
     let word = "Holzfällerhüttenerweiterung";
     let row = Row::Part { label: Txt::lit(word), depth: 0, pct: 50, state: PartState::Natural, note: None, act: true };
@@ -718,7 +718,6 @@ fn a_long_compound_word_stays_inside_its_column() {
 }
 
 #[test]
-#[ignore = "UI-SW: an oversized first list row extends below the list"]
 fn a_row_taller_than_the_list_does_not_extend_below_it() {
     let geom = ListGeom::variable([0.0, 0.0, 100.0, 50.0], 10.0, vec![80.0]);
     let r = geom.row_rect(0, 0).expect("the only row");
@@ -726,7 +725,6 @@ fn a_row_taller_than_the_list_does_not_extend_below_it() {
 }
 
 #[test]
-#[ignore = "UI-SW: a goods row's 40px minimum text width runs under its controls"]
 fn goods_text_never_runs_under_the_row_buttons() {
     let button = |label: &str| RowButton { label: Txt::lit(label), tip: None, right: false, enabled: true, marked: false };
     let row = Row::Goods {
@@ -741,10 +739,17 @@ fn goods_text_never_runs_under_the_row_buttons() {
     let f = mc_frame(&one_row(Body::Operations, row), "de_de");
     let first_button = f.hits.iter().filter(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetRow)).map(|h| h.rect[0]).fold(f32::INFINITY, f32::min);
     assert!(first_button.is_finite());
-    let at_of = |want: &str| f.cmds.iter().find_map(|c| match c { Cmd::Text { text, at, .. } if text == want => Some(at[0]), _ => None }).expect("the text");
-    let right = at_of("Holzbrett") + mc_measure("Holzbrett");
-    let controls = at_of("x100000").min(first_button);
+    let at_of = |want: &str| f.cmds.iter().find_map(|c| match c { Cmd::Text { text, at, .. } if text == want => Some(*at), _ => None }).expect("the text");
+    let right = at_of("Holzbrett")[0] + mc_measure("Holzbrett");
+    let controls = at_of("x100000")[0].min(first_button);
     assert!(right <= controls, "title ends at {right}, the controls start at {controls}");
+    for want in ["Holzbrett", "x100000"] {
+        let [x, y] = at_of(want);
+        for h in f.hits.iter().filter(|h| matches!(h.target, Target::Send(i) if i.act == Act::SheetRow)) {
+            let [bx, by, bw, bh] = h.rect;
+            assert!(x + mc_measure(want) <= bx || x >= bx + bw || y + 8.0 <= by || y >= by + bh, "{want} runs under {:?}", h.rect);
+        }
+    }
 }
 
 #[test]
@@ -760,7 +765,6 @@ fn every_side_tab_is_pressed_exactly_where_it_is_painted() {
 }
 
 #[test]
-#[ignore = "UI-SW: the German Cancel label does not fit a placed order's 50px button"]
 fn a_placed_orders_german_cancel_label_is_whole() {
     let row = Row::PlacedOrder { title: Txt::lit("Hof"), sub: Txt::lit("12%"), priority: 0, can_cancel: true, manage: true, tip: None };
     let f = mc_frame(&one_row(Body::Build, row), "de_de");
@@ -769,15 +773,14 @@ fn a_placed_orders_german_cancel_label_is_whole() {
 }
 
 #[test]
-#[ignore = "UI-SW: a four digit trade quantity does not fit its cell"]
 fn a_four_digit_trade_quantity_is_whole() {
     let row = Row::Trade { icon: "minecraft:bread".into(), title: Txt::lit("Brot"), colony: 1000, trader: 1000, price: Txt::lit("3"), price_tone: Tone::Ink, qty: 1000, accepted: true, enabled: true, tip: None };
     let f = mc_frame(&one_row(Body::Trade, row), "de_de");
     assert!(f.cuts.iter().all(|c| c.full != "+1000"), "{:?}", f.cuts);
 }
 
-#[test]
-fn controls_stay_on_screen_match_their_paint_and_reach_every_row() {
+/// Every window of the hut, the body sheet and the colony sheets, for the owner and a friend.
+pub(crate) fn every_window() -> Vec<(View, String)> {
     let sheets = super::sheet_tests::fixture();
     let mut windows: Vec<(View, String)> = all_screens()
         .into_iter()
@@ -786,34 +789,202 @@ fn controls_stay_on_screen_match_their_paint_and_reach_every_row() {
     for who in [sheets.camp.owner, super::sheet_tests::FRIEND] {
         windows.extend(sheets.screens().into_iter().map(|screen| (build::view(&sheets.camp, screen, who, &sheets.live, 0).unwrap().0, format!("{screen:?}"))));
     }
+    windows
+}
+
+/// Where the menu centres its 420 x 244 layout on a screen.
+pub(crate) fn centred(screen: [f32; 2]) -> [f32; 2] {
+    [((screen[0] - 420.0) / 2.0).floor(), ((screen[1] - 244.0) / 2.0).floor()]
+}
+
+#[test]
+fn controls_stay_on_screen_match_their_paint_and_reach_every_row() {
     let tr = english();
-    for (view, name) in &windows {
+    for (view, name) in &every_window() {
         let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
-        let first = compose(view, 0, &env);
-        let geom = first.list.as_ref().map(|l| l.geom.clone());
-        let max = geom.as_ref().map_or(0, |g| g.max_scroll());
-        if let Some(g) = &geom {
-            let seen: std::collections::BTreeSet<usize> = (0..=max).flat_map(|s| g.window(s)).collect();
-            assert_eq!(seen.len(), view.rows(), "{name}: rows never shown");
-            assert_eq!(g.window(max).end, view.rows(), "{name}: the last row at max scroll");
-        }
-        for scroll in 0..=max {
-            let f = compose(view, scroll, &env);
-            for h in &f.hits {
-                for screen in [[1120.0f32, 630.0f32], [746.0, 420.0], [560.0, 315.0], [427.0, 240.0]] {
-                    let [ox, oy] = [((screen[0] - f.size[0]) / 2.0).floor(), ((screen[1] - f.size[1]) / 2.0).floor()];
-                    let [x, y, w, height] = h.rect;
-                    assert!(x >= 0.0 && y >= 0.0 && x + w <= f.size[0] && y + height <= f.size[1], "{name}: {h:?} outside the window");
-                    assert!(ox + x >= 0.0 && oy + y >= 0.0 && ox + x + w <= screen[0] && oy + y + height <= screen[1], "{name}: {h:?} off a {screen:?} screen");
+        for screen in [[1120.0f32, 630.0f32], [746.0, 420.0], [560.0, 315.0], [427.0, 240.0], [321.0, 241.0]] {
+            // Orders (with Requests, Rooms and Work) keeps the design's size: it isn't fitted to a narrow screen yet.
+            if screen[0] < 420.0 && !compose::reflows(view) {
+                continue;
+            }
+            let [ox, oy] = compose::paper_origin(view, centred(screen), screen);
+            let first = compose::compose_at_sized(view, 0, 0, screen, &env);
+            let geom = first.list.as_ref().map(|l| l.geom.clone());
+            let max = geom.as_ref().map_or(0, |g| g.max_scroll());
+            if let Some(g) = &geom {
+                let seen: std::collections::BTreeSet<usize> = (0..=max).flat_map(|s| g.window(s)).collect();
+                assert_eq!(seen.len(), view.rows(), "{name} {screen:?}: rows never shown");
+                assert_eq!(g.window(max).end, view.rows(), "{name} {screen:?}: the last row at max scroll");
+                for row in 0..view.rows() {
+                    assert!(g.row_height(row) <= g.rect[3], "{name} {screen:?}: row {row} is taller than the list");
                 }
             }
-            for c in &f.cmds {
-                if let Cmd::Sprite { tex, dst } = c
-                    && tex.starts_with("builder_button")
-                {
-                    assert!(f.hits.iter().any(|h| h.rect == *dst), "{name}: {tex} at {dst:?} has no matching hit");
+            for scroll in 0..=max {
+                let f = compose::compose_at_sized(view, scroll, 0, screen, &env);
+                for h in &f.hits {
+                    let [x, y, w, height] = h.rect;
+                    assert!(x >= 0.0 && y >= 0.0 && x + w <= f.size[0] && y + height <= f.size[1], "{name} {screen:?}: {h:?} outside the window");
+                    assert!(ox + x >= 0.0 && oy + y >= 0.0 && ox + x + w <= screen[0] && oy + y + height <= screen[1], "{name}: {h:?} off a {screen:?} screen");
+                }
+                for c in &f.cmds {
+                    if let Cmd::Sprite { tex, dst } = c
+                        && tex.starts_with("builder_button")
+                    {
+                        assert!(f.hits.iter().any(|h| h.rect == *dst), "{name} {screen:?}: {tex} at {dst:?} has no matching hit");
+                    }
                 }
             }
         }
     }
+}
+
+#[test]
+fn a_321_by_241_screen_shows_close_and_every_tab_where_they_are_pressed() {
+    let screen = [321.0, 241.0];
+    let tr = english();
+    for (view, name) in every_window().into_iter().filter(|(v, _)| compose::reflows(v)) {
+        let f = compose::compose_at_sized(&view, 0, 0, screen, &Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
+        assert_eq!(f.size, screen, "{name}");
+        assert_eq!(compose::paper_origin(&view, centred(screen), screen), [0.0, 0.0], "{name}");
+        let sent = |act: Act| f.hits.iter().filter(move |h| matches!(h.target, Target::Send(i) if i.act == act)).map(|h| h.rect);
+        let tabs: Vec<_> = sent(Act::PaperTab).chain(sent(Act::SheetTab)).collect();
+        assert_eq!(tabs.len(), view.body.strip().map_or(0, |w| registry::shown(w, view.hidden_tabs).count()), "{name}: every tab");
+        for [x, y, w, h] in tabs.into_iter().chain(sent(Act::Close)) {
+            assert!(x >= 0.0 && y >= 0.0 && x + w <= screen[0] && y + h <= screen[1], "{name}: {:?} off the screen", [x, y, w, h]);
+            assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Sprite { dst, .. } if *dst == [x, y, w, h])), "{name}: nothing painted at {:?}", [x, y, w, h]);
+        }
+        assert_eq!(sent(Act::Close).count(), 1, "{name}");
+    }
+}
+
+#[test]
+fn the_design_is_unchanged_wherever_it_fits_and_before_the_screen_is_known() {
+    let tr = english();
+    let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+    for (view, name) in every_window() {
+        for screen in [[0.0, 0.0], [420.0, 244.0], [427.0, 260.0], [1120.0, 630.0]] {
+            assert_eq!(compose::compose_at_sized(&view, 1, 0, screen, &env), compose::compose_at(&view, 1, 0, &env), "{name} {screen:?}");
+            assert_eq!(compose::paper_origin(&view, [7.0, 3.0], screen), [7.0, 3.0], "{name} {screen:?}");
+        }
+    }
+}
+
+#[test]
+fn a_row_taller_than_the_list_draws_and_presses_nothing_below_it() {
+    let row = Row::Text { text: Txt::lit("Brot ".repeat(400)), tone: Tone::Ink };
+    let view = one_row(Body::Letter, row);
+    let f = mc_frame(&view, "en_us");
+    let [_, y, _, h] = f.list.as_ref().map(|l| l.geom.rect).unwrap_or_else(|| compose::list_geom(&view).unwrap().rect);
+    let lines: Vec<f32> = f.cmds.iter().filter_map(|c| match c { Cmd::Text { text, at, .. } if text.starts_with("Brot") => Some(at[1]), _ => None }).collect();
+    assert!(!lines.is_empty() && lines.iter().all(|top| top + 8.0 <= y + h), "{lines:?}");
+}
+
+#[test]
+fn a_crowded_faction_page_stays_above_the_footer_on_the_smallest_screen() {
+    let (camp, _, _) = camp();
+    let screen = [320.0, 240.0];
+    let footer = screen[1] - 28.0;
+    let beliefs = ["Ahnenverehrung"; 5].join(", ");
+    for language in ["en_us", "de_de"] {
+        let dict = lang(language);
+        let tr = |k: &str| dict.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+        let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        for (pane, has_camp, filled) in (0..3).flat_map(|p| [(p, false, false), (p, true, false), (p, true, true)]) {
+            let case = format!("{language} pane {pane} camp {has_camp} filled {filled}");
+            let mut view = build::view(&camp, Screen::Factions { faction: 0, pane }, camp.owner, &Live::default(), 0).expect("a window").0;
+            let Body::Factions(page) = &mut view.body else { panic!("not the factions window") };
+            page.has_camp = has_camp;
+            let detail = page.detail.as_mut().expect("a faction");
+            detail.beliefs = vec![Txt::lit("Ahnenverehrung"); 5];
+            detail.recent = if filled { vec![RecentRow { day: 3, delta: -12, why: Txt::lit("Raid") }; 6] } else { Vec::new() };
+            detail.colonies = if filled { vec![ColonyRow { name: "Nordhafen".into(), distance: 900, dir: 0, state: Txt::lit("ok") }; 6] } else { Vec::new() };
+            let f = compose::compose_at_sized(&view, 0, 0, screen, &env);
+            assert!(f.hits.iter().any(|h| h.rect[1] == footer && matches!(h.target, Target::Send(i) if i.act == Act::Close)), "{case}: no Close");
+            for h in f.hits.iter().filter(|h| h.rect[1] != footer) {
+                assert!(h.rect[1] + h.rect[3] <= footer, "{case}: {h:?} runs into the footer");
+            }
+            for c in &f.cmds {
+                if let Cmd::Text { text, at, .. } = c {
+                    assert!(at[1] >= footer || at[1] + 8.0 <= footer, "{case}: {text:?} at {at:?} runs into the footer");
+                }
+            }
+            if let Some(list) = &f.list {
+                assert!(list.geom.rect[3] >= 42.0, "{case}: the scrollbar does not fit {:?}", list.geom.rect);
+            }
+            let drawn = f.cmds.iter().filter(|c| matches!(c, Cmd::Text { text, .. } if text.contains("Ahnenverehrung"))).count();
+            assert!(drawn == 5 || f.hits.iter().any(|h| h.tip.as_deref() == Some(beliefs.as_str())), "{case}: beliefs lost");
+        }
+        for (screen, rows, pane) in [screen, [420.0, 244.0]].into_iter().flat_map(|s| [6, 64].into_iter().flat_map(move |n| (0..3).map(move |p| (s, n, p)))) {
+            let case = format!("{language} {screen:?} pane {pane} with {rows} rows");
+            let mut view = build::view(&camp, Screen::Factions { faction: 0, pane }, camp.owner, &Live::default(), 0).expect("a window").0;
+            let Body::Factions(page) = &mut view.body else { panic!("not the factions window") };
+            page.has_camp = true;
+            let detail = page.detail.as_mut().expect("a faction");
+            detail.beliefs = vec![Txt::lit("Ahnenverehrung"); 5];
+            detail.recent = (0..rows).map(|i| RecentRow { day: i, delta: -12, why: Txt::lit("x") }).collect();
+            detail.relations = (0..rows).map(|i| RelationRow { name: format!("n{i}"), status: 1, status_name: Txt::lit("ok") }).collect();
+            detail.colonies = (0..rows).map(|i| ColonyRow { name: format!("c{i}"), distance: 900, dir: 0, state: Txt::lit("ok") }).collect();
+            let max = compose::compose_at_sized(&view, 0, 0, screen, &env).list.map_or(0, |l| l.geom.max_scroll());
+            let f = compose::compose_at_sized(&view, max, 0, screen, &env);
+            assert_eq!(f.scroll, max, "{case}: the scroll is not kept");
+            let last = rows - 1;
+            let marker = [format!(" {last}  "), format!("n{last}"), format!("c{last}")][usize::from(pane)].clone();
+            assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Text { text, .. } if text.contains(&marker))), "{case}: the last row is not drawn");
+            for h in &f.hits {
+                if let Target::Send(id) = h.target
+                    && matches!(id.act, Act::Close | Act::FactionGift)
+                {
+                    assert_eq!(usize::from(id.scroll), max, "{case}: {h:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_split_word_keeps_every_mark_with_its_letter() {
+    let tr = english();
+    for word in ["e\u{301}".repeat(60), "\u{645}\u{64F}\u{62D}\u{64E}\u{645}\u{651}\u{64E}\u{62F}".repeat(12)] {
+        let view = one_row(Body::Letter, Row::Text { text: Txt::lit(word.clone()), tone: Tone::Ink });
+        for glyph in [7.0f32, 8.0, 9.0, 10.0, 11.0] {
+            let measure = move |s: &str| s.chars().count() as f32 * glyph;
+            let f = compose(&view, 0, &Env { measure: &measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None });
+            let lines: Vec<&str> = f.cmds.iter().filter_map(|c| match c { Cmd::Text { text, .. } if word.contains(text.as_str()) => Some(text.as_str()), _ => None }).collect();
+            assert!(lines.len() > 1 && lines.concat() == word, "{glyph}: {lines:?}");
+            assert!(lines.iter().all(|l| !l.starts_with(['\u{301}', '\u{64E}', '\u{64F}', '\u{651}'])), "{glyph}: {lines:?}");
+        }
+    }
+}
+
+/// `paper_pin.txt` holds the widget places as 816d926c laid them out; `FOUNDRY_UI_PIN=1` rewrites it.
+#[test]
+fn full_size_widgets_stand_where_they_did_before_small_screens() {
+    let (mut camp, wp, worker) = camp();
+    hurt(&mut camp, 0);
+    let tr = english();
+    let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+    let screens = [Screen::Hut(wp), Screen::HutTab(wp, 1), Screen::HutTab(wp, 2), Screen::Colonist(worker), Screen::ColonistTab(worker, 1), Screen::Camp, Screen::Citizens, Screen::Permissions(2), Screen::Prison, Screen::Factions { faction: 0, pane: 0 }, Screen::Stock, Screen::Trade];
+    let mut windows: Vec<(String, View)> = screens.iter().map(|&s| (format!("{s:?}"), build::view(&camp, s, camp.owner, &Live::default(), 0).expect("a window").0)).collect();
+    let trade = Row::Trade { icon: "minecraft:bread".into(), title: Txt::lit("Bread"), colony: 4, trader: 9, price: Txt::lit("3"), price_tone: Tone::Ink, qty: 1, accepted: true, enabled: true, tip: None };
+    let button = RowButton { label: Txt::lit("Sell"), tip: None, right: false, enabled: true, marked: false };
+    let goods = Row::Goods { icon: "minecraft:bread".into(), title: Txt::lit("Bread"), sub: Txt::lit("x4"), value: Txt::lit("12"), tone: Tone::Ink, buttons: vec![button.clone(), button], tip: None };
+    let placed = Row::PlacedOrder { title: Txt::lit("Farm"), sub: Txt::lit("12%"), priority: 0, can_cancel: true, manage: true, tip: None };
+    windows.extend([("trade row".to_owned(), one_row(Body::Trade, trade)), ("goods row".to_owned(), one_row(Body::Trade, goods)), ("placed row".to_owned(), one_row(Body::Build, placed))]);
+    let mut now = String::new();
+    for (name, view) in windows {
+        let f = compose(&view, 0, &env);
+        now.push_str(&format!("== {name} {:?} list {:?}\n", f.size, f.list.as_ref().map(|l| l.geom.rect)));
+        for h in &f.hits {
+            now.push_str(&format!("  {:?} {:?}\n", h.rect, h.target));
+        }
+    }
+    let path = root().join("src/core/ui/paper_pin.txt");
+    if std::env::var_os("FOUNDRY_UI_PIN").is_some() {
+        std::fs::write(&path, &now).unwrap();
+    }
+    let want = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+    for (n, (got, want)) in now.lines().zip(want.lines()).enumerate() {
+        assert_eq!(got, want, "line {} of paper_pin.txt", n + 1);
+    }
+    assert_eq!(now.lines().count(), want.lines().count());
 }

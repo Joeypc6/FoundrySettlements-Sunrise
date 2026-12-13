@@ -441,6 +441,7 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
         .filter_map(|c| c.sickbed.or_else(|| c.asleep.then_some(c.bed).flatten()))
         .collect();
     occupied_beds.extend(claimed_beds.iter().copied());
+    occupied_beds.extend(camp.lain_beds());
     let hospital_beds = camp.hospital_beds();
 
     let mut best_colonist: Option<(f64, ColonistId, u32, Pos)> = None;

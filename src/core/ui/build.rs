@@ -6,6 +6,7 @@ use super::registry::{self, Subject, TabCtx};
 use super::view::{Body, CitizenRow, GuestRow, Overview, PermRow, Permissions, PrisonerRow, Txt, View};
 use crate::core::camp::{Camp, FULL, HUNGER_PER_TICK};
 use crate::core::chronicle::What;
+use crate::core::mobs::DangerKind;
 use crate::core::permissions::{Action, Rank};
 use crate::core::prison::Order;
 use crate::core::screens::{Click, Live, Screen};
@@ -397,6 +398,9 @@ fn recent_events(camp: &Camp) -> Vec<Txt> {
             What::Infestation => "event_infestation",
             What::Boss => "event_boss",
             What::Rumour => "event_rumour",
+            What::OldDanger(DangerKind::Monument) => "event_danger_monument",
+            What::OldDanger(DangerKind::TrialChambers) => "event_danger_trial_chambers",
+            What::OldDanger(DangerKind::AncientCity) => "event_danger_ancient_city",
         };
         dated.push((e.at, key(name, e.name.clone())));
     }

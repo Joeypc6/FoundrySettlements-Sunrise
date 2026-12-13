@@ -14,6 +14,7 @@ pub mod build_contribution;
 mod bed_preflight;
 pub mod workstation_rule;
 pub mod double_bed;
+pub mod container_sweeps;
 mod contribution_refunds;
 pub mod buildings;
 pub mod burns;
@@ -94,6 +95,7 @@ pub mod lang;
 pub mod part_block;
 pub mod part_item;
 pub mod legacy_bodies;
+pub mod legacy_sweep;
 pub mod part_player;
 pub mod iron_doors;
 pub mod pathing;
@@ -381,6 +383,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         if state.loaded && time % crate::core::part_spoil::PASS == 0 {
             part_block::placed_pass(host, level, state, time);
             part_player::pass(host, level, state, time);
+            legacy_sweep::pass(host, level, state, time);
         }
         if state.loaded {
             animals::level_tick(host, level, state, time);

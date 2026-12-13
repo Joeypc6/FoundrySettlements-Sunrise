@@ -1487,6 +1487,17 @@ impl PowerGrid {
             .collect()
     }
 
+    /// Every battery buffer as `(pos, comparator signal, chunk loaded)`.
+    pub fn buffer_signals(&self, rules: &Rules) -> Vec<(Pos, u8, bool)> {
+        self.nodes
+            .iter()
+            .filter_map(|(&pos, node)| match node {
+                PowerNode::BatteryBuffer(b) => Some((pos, b.comparator_signal(rules), self.is_pos_loaded(pos))),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Steps all loaded battery buffers: emits up to 1 A per charged battery out of `out_face`.
     pub fn step_battery_buffers(&mut self, rules: &Rules, events: &mut Vec<PowerEvent>) {
         if !rules.power_enabled {

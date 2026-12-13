@@ -420,7 +420,11 @@ fn a_sleeper_beside_a_fire_wakes_and_no_bed_there_is_used() {
     m.night = true;
     camp.colonists[0].priorities.set(Work::Firefight, 0);
     let bed = [0, 64, 0];
-    put(&mut m, bed, "minecraft:red_bed");
+    for (p, part) in [(bed, "head"), ([0, 64, -1], "foot")] {
+        put(&mut m, p, "foundry_settlements:single_bed");
+        m.props.insert((p, "part".into()), part.into());
+        m.props.insert((p, "facing".into()), "south".into());
+    }
     camp.colonists[0].bed = Some(bed);
     camp.plan(&m);
     camp.colonists[0].asleep = true;

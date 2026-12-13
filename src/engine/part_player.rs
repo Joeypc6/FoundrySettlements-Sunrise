@@ -176,10 +176,8 @@ pub fn set_held_rot(host: &mut dyn ServerHost, p: PlayerRef, rot: f32) -> Option
 
 /// A player opened a container: a part that got in by a way no hook sees (an older save, a command, another
 /// mod's pipe) comes out.
-pub fn container_opened(host: &mut dyn ServerHost, event: &ContainerOpenedEvent<'_>) {
-    let Some(pos) = event.pos else { return };
-    let Some(level) = host.level(super::DIMENSION) else { return };
-    let player = host.player(event.player);
+pub fn container_opened(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], player: u128) {
+    let player = host.player(player);
     strip_parts(host, level, pos, player);
 }
 

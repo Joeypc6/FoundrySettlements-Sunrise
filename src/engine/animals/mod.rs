@@ -30,6 +30,7 @@ pub mod window;
 use crate::core::animals::data::AnimalDef;
 use crate::core::animals::mobrules::MobRule;
 use crate::core::animals::{self, AnimalData, Note};
+use crate::core::events::{is_wild_animal_spawn, wildlife_roll, wildlife_spawn_kept};
 use crate::engine::state::State;
 use mod_api::*;
 use std::sync::OnceLock;
@@ -336,7 +337,41 @@ pub fn conversion(host: &mut dyn ServerHost, event: &mut LivingConversionPreEven
 }
 
 pub fn finalize_spawn(host: &dyn Host, event: &mut FinalizeSpawnEvent<'_>) -> Flow {
+    if thinned_by_events(host, event) {
+        event.spawn_cancelled = true;
+        return Flow::Continue;
+    }
     mobrules::finalize(host, event)
+}
+
+fn is_natural_spawn(reason: SpawnReason) -> bool {
+    matches!(reason, SpawnReason::Natural | SpawnReason::ChunkGeneration)
+}
+
+fn thinned_by_events(host: &dyn Host, event: &FinalizeSpawnEvent<'_>) -> bool {
+    if !is_natural_spawn(event.reason) || event.dimension != crate::engine::DIMENSION {
+        return false;
+    }
+    let pos = [event.pos[0].floor() as i32, event.pos[1].floor() as i32, event.pos[2].floor() as i32];
+    let Some((percent, published)) = crate::engine::crops::wildlife_percent_near(pos) else { return false };
+    let category = host
+        .entity_type_keys()
+        .into_iter()
+        .find(|&k| k.id(host).is_some_and(|n| n.as_str() == event.kind))
+        .and_then(|k| k.category(host));
+    let animal = matches!(
+        category,
+        Some(
+            MobCategory::Creature
+                | MobCategory::Axolotls
+                | MobCategory::Ambient
+                | MobCategory::UndergroundWaterCreature
+                | MobCategory::WaterCreature
+                | MobCategory::WaterAmbient
+        )
+    );
+    is_wild_animal_spawn(animal, def(host, event.kind).as_ref())
+        && !wildlife_spawn_kept(percent, wildlife_roll(pos, event.kind, published))
 }
 
 pub fn entity_size(host: &dyn Host, event: &mut EntitySizeEvent<'_>) {
@@ -348,7 +383,8 @@ pub fn render_living(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>
 }
 
 pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
-    butcher::interact(host, event)
+    creeper::interact(host, event)
+        .or_else(|| butcher::interact(host, event))
         .or_else(|| corpse::interact(host, event))
         .or_else(|| tame::interact(host, event))
         .or_else(|| gather::interact(host, event))
@@ -360,6 +396,9 @@ pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<
 
 pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
     if matches!(downed::change_target(host, event), Flow::Cancel) {
+        return Flow::Cancel;
+    }
+    if matches!(creeper::change_target(host, event), Flow::Cancel) {
         return Flow::Cancel;
     }
     if matches!(allegiance::change_target(host, event), Flow::Cancel) {
@@ -383,4 +422,20 @@ pub fn reset() {
     volatile_oil::reset();
     revenge::reset();
     trained::reset();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_levels_own_spawns_are_thinned() {
+        use SpawnReason::*;
+        assert!([Natural, ChunkGeneration].into_iter().all(is_natural_spawn));
+        let others = [
+            Spawner, TrialSpawner, Reinforcement, Patrol, Structure, Event, Command, SpawnItemUse, MobSummoned,
+            Conversion, Breeding, Triggered, Jockey, Dispenser, Bucket, Load, DimensionTravel,
+        ];
+        assert!(!others.into_iter().any(is_natural_spawn));
+    }
 }
