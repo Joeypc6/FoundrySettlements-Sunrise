@@ -10,6 +10,11 @@ pub const PIGLIN: &str = "minecraft:piglin";
 pub const BRUTE: &str = "minecraft:piglin_brute";
 pub const GIFT_ITEM: &str = "minecraft:gold_ingot";
 pub const INGOTS_PER_POINT: u32 = 4;
+/// The stock id of a strider sold with its saddle; no item, so it is spawned instead of delivered.
+pub const SADDLED_STRIDER: &str = "foundry_settlements:saddled_strider";
+pub const STRIDER_ICON: &str = "minecraft:strider_spawn_egg";
+pub const ALLY_ONLY: &str = "minecraft:ancient_debris";
+pub const RESTOCK_DAYS: u64 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PiglinStance {
@@ -62,6 +67,11 @@ pub fn stance(faction: Option<&Faction>) -> PiglinStance {
         Some(f) if f.goodwill.round() >= NEUTRAL_AT => PiglinStance::Friendly,
         _ => PiglinStance::Vanilla,
     }
+}
+
+/// Whether a piglin trades: it must like the player, be grown and not be going for them.
+pub fn deals(stance: Option<PiglinStance>, baby: bool, after_player: bool) -> bool {
+    stance == Some(PiglinStance::Friendly) && !baby && !after_player
 }
 
 /// Whether a piglin keeps the target it chose on a player of this stance.
@@ -122,6 +132,39 @@ pub fn spares(camp: &Camp, creature: &Creature) -> bool {
         && camp.factions.get(FactionKind::Piglins.slot()).is_none_or(|f| f.status != Status::Hostile)
 }
 
-pub fn offers(_uuid: u128, _day: u64, _ally: bool) -> (Vec<Offer>, u32) {
-    (Vec::new(), 0)
+/// Value units of the Nether goods, priced only by mob sellers so caravans don't start trading them.
+pub fn worth(item: &str) -> Option<u32> {
+    Some(match item {
+        "minecraft:blackstone" => 3,
+        "minecraft:nether_wart" => 8,
+        "minecraft:quartz" => 12,
+        "minecraft:magma_cream" => 20,
+        SADDLED_STRIDER => 200,
+        ALLY_ONLY => 450,
+        _ => return None,
+    })
+}
+
+pub fn player_ally(camps: &[Camp], player: u128) -> bool {
+    counting_camp(camps, player).is_some_and(|i| camps[i].factions.get(FactionKind::Piglins.slot()).is_some_and(|f| f.status == Status::Ally))
+}
+
+/// The day a stock period starts, never 0 so a fresh seller is always rolled.
+pub fn restock_day(day: u64) -> u64 {
+    day / RESTOCK_DAYS * RESTOCK_DAYS + 1
+}
+
+pub fn roll(uuid: u128, period: u64, salt: u64) -> u64 {
+    let mut z = (uuid as u64) ^ ((uuid >> 64) as u64) ^ period.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ salt.wrapping_mul(0xd1b5_4a32_d192_ed03);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+/// One period's stock: each row of the data map with 1 to its `left` lots.
+pub fn offers(uuid: u128, period: u64, base: &[Offer]) -> Vec<Offer> {
+    base.iter()
+        .enumerate()
+        .map(|(i, o)| Offer { left: 1 + (roll(uuid, period, i as u64) % u64::from(o.left.max(1))) as u32, ..o.clone() })
+        .collect()
 }

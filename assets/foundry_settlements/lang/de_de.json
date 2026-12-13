@@ -2537,6 +2537,7 @@
   "message.foundry_settlements.trade_empty": "Nichts zum Handeln ausgewählt.",
   "ui.foundry_settlements.seller_money": "Du hast %s: %s",
   "ui.foundry_settlements.seller_purse": "Der Händler hat %s",
+  "ui.foundry_settlements.saddled_strider": "Gesattelter Schreiter",
   "ui.foundry_settlements.seller_balance": "Saldo",
   "ui.foundry_settlements.seller_columns": "Gegenstand · Du · Preis · Handel · Händler",
   "message.foundry_settlements.seller_unusable": "Dieser Händler kann gerade nicht handeln.",

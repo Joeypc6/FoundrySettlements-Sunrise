@@ -73,15 +73,20 @@ pub trait Till {
     fn set_slot(&self, host: &mut dyn ServerHost, tx: &TransactionContext, player: u128, slot: u32, stack: Option<(&str, u32)>) -> Result<(), ()>;
     fn max_stack(&self, host: &dyn ServerHost, item: &str) -> Option<u32>;
     fn tell(&self, host: &mut dyn ServerHost, player: u128, line: &Line);
+    /// Stock ids of a `kind` seller this player may not see or buy.
+    fn hidden(&self, player: u128, kind: &str) -> &'static [&'static str];
+    /// A saddled strider beside `mob`; spawning isn't journaled, so a failed trade discards it.
+    fn spawn_strider(&self, host: &mut dyn ServerHost, mob: EntityRef) -> Option<EntityRef>;
+    fn discard(&self, host: &mut dyn ServerHost, entity: EntityRef);
 }
 
 fn gone() -> Line {
     line!("message.foundry_settlements.seller_gone", "The trader is out of reach.")
 }
 
-/// Per-kind refusals (the witch's provocation, piglin goodwill) belong to their slices.
-fn may_trade(_host: &mut dyn ServerHost, _player: PlayerRef, _mob: EntityRef) -> bool {
-    true
+/// Per-kind refusals (the witch's provocation, piglin goodwill); may run with the state held.
+fn may_trade(host: &mut dyn ServerHost, player: PlayerRef, mob: EntityRef) -> bool {
+    super::piglins::may_trade(&*host, player.uuid(), mob)
 }
 
 /// The player's inventory and the mob's attachment.
@@ -165,6 +170,46 @@ impl Till for Game {
             let _ = player.tell(host, crate::engine::lang::text(line));
         }
     }
+
+    fn hidden(&self, player: u128, kind: &str) -> &'static [&'static str] {
+        super::piglins::hidden_goods(player, kind)
+    }
+
+    fn spawn_strider(&self, host: &mut dyn ServerHost, mob: EntityRef) -> Option<EntityRef> {
+        let level = mob.level(&*host)?;
+        let at = mob.position(&*host)?;
+        let saddle = host.item_key(&Identifier::parse("minecraft:saddle").ok()?)?;
+        let saddle = ItemStack::new(saddle, 1)?;
+        let strider = level.spawn_mob(host, "minecraft:strider", at, SpawnReason::Event)?;
+        // Vanilla may seat a jockey on a fresh strider; the buyer pays for the strider only.
+        let mut riders = Vec::new();
+        let _ = strider.visit_passengers(&*host, &mut |rider| {
+            riders.push(rider);
+            std::ops::ControlFlow::Continue(())
+        });
+        for rider in riders {
+            self.discard(host, rider);
+        }
+        if !host.living(strider).is_some_and(|l| l.set_equipment(host, EquipmentSlot::Saddle, Some(saddle)).is_ok_and(|ok| ok)) {
+            self.discard(host, strider);
+            return None;
+        }
+        if let Some(mob) = host.mob(strider) {
+            let _ = mob.set_persistence_required(host);
+        }
+        Some(strider)
+    }
+
+    fn discard(&self, host: &mut dyn ServerHost, entity: EntityRef) {
+        if entity.discard(host).is_err() {
+            log::warn!("could not discard a sold strider or its rider");
+        }
+    }
+}
+
+fn visible(mut data: SellerData, hidden: &[&str]) -> SellerData {
+    data.stock.retain(|o| !hidden.contains(&o.item.as_str()));
+    data
 }
 
 fn tell(till: &dyn Till, host: &mut dyn ServerHost, player: u128, line: Line) -> Option<Line> {
@@ -248,6 +293,7 @@ fn viewers(s: &State, mob: u128) -> Vec<u128> {
 /// The window's contents and the session it starts with. An in-place redraw of an unchanged seller keeps the cart.
 pub(crate) fn view(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mob: u128, in_place: bool, scroll: u16) -> Option<(View, Targets, Session)> {
     let (_, data) = revalidate(till, host, player, mob).ok()?;
+    let data = visible(data, till.hidden(player, &data.kind));
     let slots = till.slots(host, player)?;
     let mut cart = if in_place { with_state(|s| session_of(s, player, mob)).filter(|x| x.rev == data.rev).map(|x| x.cart) } else { None }.unwrap_or_default();
     for item in cart.keys().cloned().collect::<Vec<_>>() {
@@ -278,7 +324,8 @@ pub(crate) fn press(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mo
         Deal::AdjustItem { item, delta } => {
             let slots = till.slots(host, player)?;
             let mut cart = session.cart;
-            trade::adjust(&data, &mut cart, &slots, item, *delta);
+            let shown = visible(data.clone(), till.hidden(player, &data.kind));
+            trade::adjust(&shown, &mut cart, &slots, item, *delta);
             with_state(|s| {
                 set_cart(s, player, cart);
                 redraw(s, player, mob, scroll);
@@ -292,7 +339,17 @@ pub(crate) fn press(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mo
             });
             None
         }
-        Deal::Accept => accept(till, host, player, mob, entity, &data, &session, scroll),
+        Deal::Accept => {
+            let hidden = till.hidden(player, &data.kind);
+            if session.cart.keys().any(|item| hidden.contains(&item.as_str())) {
+                with_state(|s| {
+                    set_cart(s, player, BTreeMap::new());
+                    redraw(s, player, mob, scroll);
+                });
+                return tell(till, host, player, line!("message.foundry_settlements.seller_changed", "The offer changed."));
+            }
+            accept(till, host, player, mob, entity, &data, &session, scroll)
+        }
         _ => None,
     }
 }
@@ -316,12 +373,27 @@ fn accept(till: &dyn Till, host: &mut dyn ServerHost, player: u128, mob: u128, e
             return tell(till, host, player, why.line());
         }
     };
+    let mut striders = Vec::new();
+    for _ in 0..deal.striders {
+        let Some(strider) = till.spawn_strider(host, entity) else {
+            for strider in striders {
+                till.discard(host, strider);
+            }
+            return finish(till, host, player, mob, scroll, Err(TransactionError::Unavailable));
+        };
+        striders.push(strider);
+    }
     let result = host.transaction(|h, tx| {
         for (slot, stack) in &deal.writes {
             till.set_slot(h, tx, player, *slot, stack.as_ref().map(|(item, n)| (item.as_str(), *n)))?;
         }
         till.write(h, tx, entity, &deal.data)
     });
+    if result.is_err() {
+        for strider in striders {
+            till.discard(host, strider);
+        }
+    }
     finish(till, host, player, mob, scroll, result)
 }
 

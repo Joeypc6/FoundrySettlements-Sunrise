@@ -2,6 +2,7 @@
 
 use crate::core::mobs::Note;
 use crate::core::mobs::piglins::{self as core, PiglinStance, Prey, is_piglin};
+use crate::engine::mobs::seller::{self, Till};
 use crate::engine::state::{self, Deferred, State};
 use crate::engine::{kind_of, killer_of};
 use mod_api::*;
@@ -16,8 +17,8 @@ const PUBLISH_EVERY: u64 = 10;
 const DRIVE_EVERY: u64 = 20;
 const DRIVE_REACH: f64 = 16.0;
 
-/// Stance toward each player of a colony; `None` while the rule is off.
-static STANCES: RwLock<Option<Arc<HashMap<u128, PiglinStance>>>> = RwLock::new(None);
+/// Stance toward, and alliance with, each player of a colony; `None` while the rule is off.
+static STANCES: RwLock<Option<Arc<HashMap<u128, (PiglinStance, bool)>>>> = RwLock::new(None);
 /// Attacker entity id to the game time its provocation ends.
 static PROVOKED: Mutex<Option<HashMap<u32, u64>>> = Mutex::new(None);
 static NOW: AtomicU64 = AtomicU64::new(0);
@@ -27,13 +28,27 @@ pub fn register(_r: &mut dyn Registrar) {}
 fn publish(state: &State) {
     let next = state.rules.piglin_faction.then(|| {
         let players = state.camps.iter().flat_map(|c| std::iter::once(c.owner).chain(c.permissions.players.iter().map(|p| p.0)));
-        Arc::new(players.filter_map(|p| core::player_stance(&state.camps, p).map(|s| (p, s))).collect())
+        Arc::new(players.filter_map(|p| core::player_stance(&state.camps, p).map(|s| (p, (s, core::player_ally(&state.camps, p))))).collect())
     });
     *STANCES.write().unwrap_or_else(|e| e.into_inner()) = next;
 }
 
-fn stance_of(player: u128) -> Option<PiglinStance> {
+fn standing(player: u128) -> Option<(PiglinStance, bool)> {
     STANCES.read().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&player).copied())
+}
+
+fn stance_of(player: u128) -> Option<PiglinStance> {
+    standing(player).map(|s| s.0)
+}
+
+/// Whether a seller of this mob's kind deals with `player`; other kinds always pass. Lock-free.
+pub(crate) fn may_trade(host: &dyn Host, player: u128, mob: EntityRef) -> bool {
+    kind_of(host, mob) != core::PIGLIN
+        || core::deals(stance_of(player), host.living(mob).is_none_or(|l| l.baby(host) == Some(true)), prey_of(host, mob) == Some(Prey::Player(player)))
+}
+
+pub(crate) fn hidden_goods(player: u128, kind: &str) -> &'static [&'static str] {
+    if kind == core::PIGLIN && !standing(player).is_some_and(|s| s.1) { &[core::ALLY_ONLY] } else { &[] }
 }
 
 /// Whom this piglin is going for, if a colonist or a player.
@@ -70,7 +85,7 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
 /// Hostile players are attacked even in gold, which vanilla piglins would let pass.
 fn drive(host: &mut dyn ServerHost) {
     let Some(map) = STANCES.read().unwrap_or_else(|e| e.into_inner()).clone() else { return };
-    for (&uuid, _) in map.iter().filter(|&(_, &s)| s == PiglinStance::Hostile) {
+    for (&uuid, _) in map.iter().filter(|&(_, &s)| s.0 == PiglinStance::Hostile) {
         let Some(player) = host.player(uuid) else { continue };
         if !matches!(player.game_mode(&*host), Some(GameMode::Survival | GameMode::Adventure)) || player.entity().is_alive(&*host) != Some(true) {
             continue;
@@ -134,12 +149,47 @@ fn try_gift_cost(player: u128, held: u32) -> Option<Option<u32>> {
     state::try_with_state(|state| state.rules.piglin_faction.then(|| core::gift_cost(&state.camps, player, held)).flatten())
 }
 
+/// Rolls a new period's stock and purse before the window opens.
+fn refresh(host: &mut dyn ServerHost, piglin: EntityRef, uuid: u128, day: u64) {
+    if !seller::ensure(&seller::Game, host, piglin, core::PIGLIN, uuid) {
+        return;
+    }
+    let period = core::restock_day(day);
+    let seller::Stored::Data(data) = seller::Game.read(host, piglin) else { return };
+    if data.rolled_day == period {
+        return;
+    }
+    let Some(def) = seller::Game.def(host, core::PIGLIN) else { return };
+    let stock = core::offers(uuid, period, &def.stock);
+    let purse = def.seed(core::PIGLIN, core::roll(uuid, period, u64::MAX)).purse;
+    state::try_with_state(|state| seller::restock(&seller::Game, host, state, piglin, uuid, stock, purse, period));
+}
+
+/// Empty-hand right-click on a piglin that likes the player: the trade window.
+fn trade(host: &mut dyn ServerHost, event: &EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    let player = host.players().acting_player()?;
+    if player.game_mode(&*host) == Some(GameMode::Spectator) {
+        return None;
+    }
+    let piglin = host.entity(u32::try_from(event.entity).ok()?)?;
+    if !may_trade(&*host, player.uuid(), piglin) {
+        return None;
+    }
+    let uuid = piglin.uuid(&*host)?;
+    let day = piglin.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64 / 24_000;
+    refresh(host, piglin, uuid, day);
+    seller::open(host, player, piglin).then_some(InteractionResult::Success)
+}
+
 /// Sneak-right-click on an adult piglin with gold: a gift. Vanilla bartering is left alone otherwise.
 pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
     let HostSide::Server(host) = host else { return None };
     let host: &mut dyn ServerHost = *host;
     if event.kind != core::PIGLIN || event.hand != Hand::Main {
         return None;
+    }
+    if event.stack.is_none_or(|s| s.count() == 0) {
+        return trade(host, event);
     }
     let stack = event.stack?;
     if stack.item().id(&*host) != Some(core::GIFT_ITEM) || stack.count() < core::INGOTS_PER_POINT {
@@ -193,7 +243,7 @@ pub fn reset() {
 /// Probe for `reentry_tests`: the hooks take the state lock only where they can be refused.
 #[cfg(test)]
 pub(crate) fn probe(id: u32) {
-    let _ = (stance_of(u128::from(id)), provoked(id));
+    let _ = (stance_of(u128::from(id)), provoked(id), hidden_goods(u128::from(id), core::PIGLIN));
     provoke(id, 0);
     state::defer(Deferred::Mob(Note::PiglinKilled { killer: u128::from(id), brute: false }));
     assert_eq!(try_gift_cost(u128::from(id), 4).is_none(), state::held());

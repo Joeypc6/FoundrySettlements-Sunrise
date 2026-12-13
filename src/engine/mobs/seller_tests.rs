@@ -2,6 +2,7 @@
 //! `FakeHost`'s real transaction.
 
 use super::*;
+use crate::core::mobs::piglins::SADDLED_STRIDER;
 use crate::core::mobs::seller::{PriceRule, plain_count};
 use crate::core::traders::{EMERALD, Offer};
 use crate::engine::screens::closed_core;
@@ -54,6 +55,10 @@ struct TestTill {
     slot_writes: Cell<usize>,
     data_writes: Cell<usize>,
     told: Mutex<Vec<(u128, Line)>>,
+    hidden: Cell<&'static [&'static str]>,
+    fail_strider: Cell<bool>,
+    striders: Cell<usize>,
+    discarded: Cell<usize>,
 }
 
 impl TestTill {
@@ -131,6 +136,22 @@ impl Till for TestTill {
     fn tell(&self, _host: &mut dyn ServerHost, player: u128, line: &Line) {
         self.told.lock().unwrap().push((player, line.clone()));
     }
+
+    fn hidden(&self, _player: u128, _kind: &str) -> &'static [&'static str] {
+        self.hidden.get()
+    }
+
+    fn spawn_strider(&self, _host: &mut dyn ServerHost, mob: EntityRef) -> Option<EntityRef> {
+        if self.fail_strider.get() {
+            return None;
+        }
+        self.striders.set(self.striders.get() + 1);
+        Some(mob)
+    }
+
+    fn discard(&self, _host: &mut dyn ServerHost, _entity: EntityRef) {
+        self.discarded.set(self.discarded.get() + 1);
+    }
 }
 
 /// Players `base` and `base + 1`, mobs `base + 100` and `base + 101`, each mob with 8 iron for sale.
@@ -157,6 +178,10 @@ fn rig(base: u128) -> Rig {
         slot_writes: Cell::new(0),
         data_writes: Cell::new(0),
         told: Mutex::new(Vec::new()),
+        hidden: Cell::new(&[]),
+        fail_strider: Cell::new(false),
+        striders: Cell::new(0),
+        discarded: Cell::new(0),
     };
     for who in [player, player + 1, mob, mob + 1] {
         host.join(who, who as u32);
@@ -434,6 +459,89 @@ fn a_changed_rev_queues_a_redraw_at_the_tick() {
     r.till.put(m, &data);
     recheck(&r.till, &mut r.host, &mut state);
     assert_eq!(state.redraw.len(), 1);
+}
+
+const GOLD: &str = "minecraft:gold_ingot";
+const DEBRIS: &str = "minecraft:ancient_debris";
+
+fn piglin_rig(base: u128) -> Rig {
+    let r = rig(base);
+    let data = SellerData {
+        kind: "minecraft:piglin".into(),
+        currency: GOLD.into(),
+        stock: vec![Offer { item: DEBRIS.into(), lot: 1, left: 1 }, Offer { item: SADDLED_STRIDER.into(), lot: 1, left: 1 }],
+        purse: 20,
+        ..Default::default()
+    };
+    r.till.put(r.mob, &data);
+    r.till.inventory(r.player, &[(GOLD, 64)]);
+    r
+}
+
+impl Rig {
+    fn add(&mut self, item: &str) {
+        let (p, m) = (self.player, self.mob);
+        assert_eq!(self.press(p, m, Deal::AdjustItem { item: item.into(), delta: 1 }), None);
+    }
+}
+
+#[test]
+fn a_bought_strider_is_spawned_once_and_never_delivered() {
+    let mut r = piglin_rig(38_100);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(SADDLED_STRIDER);
+    assert_eq!(r.press(p, m, Deal::Accept), None);
+    assert_eq!((r.till.striders.get(), r.till.discarded.get()), (1, 0));
+    assert_eq!((r.till.count(p, GOLD), r.till.count(p, SADDLED_STRIDER), r.till.data(m).purse), (54, 0, 30));
+    assert_eq!(r.till.data(m).stock_count(SADDLED_STRIDER), 0);
+}
+
+#[test]
+fn a_strider_that_cannot_spawn_charges_nothing() {
+    let mut r = piglin_rig(38_200);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(SADDLED_STRIDER);
+    r.till.fail_strider.set(true);
+    assert!(r.press(p, m, Deal::Accept).is_some());
+    assert_eq!((r.till.count(p, GOLD), r.till.slot_writes.get(), r.till.data(m).rev), (64, 0, 0));
+}
+
+#[test]
+fn a_rolled_back_trade_discards_its_strider() {
+    let mut r = piglin_rig(38_300);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(SADDLED_STRIDER);
+    r.till.fail_data_write.set(true);
+    assert!(r.press(p, m, Deal::Accept).is_some());
+    assert_eq!((r.till.striders.get(), r.till.discarded.get()), (1, 1));
+    assert_eq!((r.till.count(p, GOLD), r.till.data(m).rev), (64, 0));
+}
+
+#[test]
+fn a_hidden_good_cannot_be_picked_and_stays_in_stock() {
+    let mut r = piglin_rig(38_400);
+    let (p, m) = (r.player, r.mob);
+    r.till.hidden.set(&[DEBRIS]);
+    r.show(p, m, false);
+    r.add(DEBRIS);
+    assert_eq!(r.cart(p), Some(BTreeMap::new()));
+    r.add(SADDLED_STRIDER);
+    assert_eq!(r.press(p, m, Deal::Accept), None);
+    assert_eq!(r.till.data(m).stock_count(DEBRIS), 1);
+}
+
+#[test]
+fn a_good_hidden_after_it_was_picked_is_not_sold() {
+    let mut r = piglin_rig(38_500);
+    let (p, m) = (r.player, r.mob);
+    r.show(p, m, false);
+    r.add(DEBRIS);
+    r.till.hidden.set(&[DEBRIS]);
+    assert_eq!(r.press(p, m, Deal::Accept), changed());
+    assert_eq!((r.till.count(p, GOLD), r.till.slot_writes.get(), r.till.data(m).stock_count(DEBRIS)), (64, 0, 1));
 }
 
 /// The reads of `Game`'s click gate and data map, which `FakeHost` does not model.

@@ -2537,6 +2537,7 @@
   "message.foundry_settlements.trade_empty": "Nothing selected to trade.",
   "ui.foundry_settlements.seller_money": "You carry %s: %s",
   "ui.foundry_settlements.seller_purse": "The trader carries %s",
+  "ui.foundry_settlements.saddled_strider": "Saddled strider",
   "ui.foundry_settlements.seller_balance": "Balance",
   "ui.foundry_settlements.seller_columns": "Item · You · Price · Trade · Trader",
   "message.foundry_settlements.seller_unusable": "This trader cannot trade right now.",

@@ -2537,6 +2537,7 @@
   "message.foundry_settlements.trade_empty": "لم تحدد شيئًا للتبادل.",
   "ui.foundry_settlements.seller_money": "معك %s: %s",
   "ui.foundry_settlements.seller_purse": "يحمل التاجر %s",
+  "ui.foundry_settlements.saddled_strider": "سترايدر مسرج",
   "ui.foundry_settlements.seller_balance": "الرصيد",
   "ui.foundry_settlements.seller_columns": "الغرض · معك · السعر · التبادل · التاجر",
   "message.foundry_settlements.seller_unusable": "لا يستطيع هذا التاجر المتاجرة الآن.",

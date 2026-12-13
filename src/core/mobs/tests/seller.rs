@@ -142,7 +142,7 @@ fn every_shipped_seller_is_usable_and_lists_only_priced_items() {
             let data = def.clone().seed(kind, roll);
             assert!(data.usable(), "{kind}");
             assert!((lo..=hi).contains(&data.purse));
-            assert!(data.stock.iter().map(|o| &o.item).chain(&data.buys).all(|i| value(i).is_some()), "{kind}");
+            assert!(data.stock.iter().map(|o| &o.item).chain(&data.buys).all(|i| worth(i).is_some()), "{kind}");
         }
     }
 }

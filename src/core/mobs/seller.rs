@@ -1,5 +1,6 @@
 use crate::core::traders::{ENCHANTED_BOOK, EMERALD, Offer, UNITS, parse_book_move, sell_kind_mult, value};
 use crate::core::Line;
+use crate::core::mobs::piglins::SADDLED_STRIDER;
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -101,6 +102,8 @@ pub struct Settlement {
     /// Changed slots: the new plain stack, or empty.
     pub writes: Vec<(u32, Option<(String, u32)>)>,
     pub data: SellerData,
+    /// Saddled striders bought, spawned by the engine.
+    pub striders: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +148,11 @@ fn unit(currency: &str) -> Option<u32> {
     if currency == EMERALD { Some(UNITS) } else { value(currency).filter(|v| *v > 0) }
 }
 
+/// Value units of one `item` as a mob seller prices it.
+pub fn worth(item: &str) -> Option<u32> {
+    value(item).or_else(|| super::piglins::worth(item))
+}
+
 fn tenths(item: &str) -> u64 {
     (sell_kind_mult(item) * 10.0).round() as u64
 }
@@ -178,21 +186,21 @@ impl SellerData {
 
     /// Currency units for `n` of `item` bought by the player (rounded up, at least one).
     pub fn charge(&self, item: &str, n: u32) -> Option<u32> {
-        let (v, unit) = (value(item)?, unit(&self.currency)?);
+        let (v, unit) = (worth(item)?, unit(&self.currency)?);
         let top = u64::from(v).checked_mul(u64::from(n))?.checked_mul(u64::from(self.price.charge_pct))?;
         u32::try_from(top.div_ceil(100 * u64::from(unit)).max(1)).ok()
     }
 
     /// Currency units for `n` of `item` sold by the player (rounded down).
     pub fn pay(&self, item: &str, n: u32) -> Option<u32> {
-        let (v, unit) = (value(item)?, unit(&self.currency)?);
+        let (v, unit) = (worth(item)?, unit(&self.currency)?);
         let top = u64::from(v).checked_mul(u64::from(n))?.checked_mul(u64::from(self.price.pay_pct))?.checked_mul(tenths(item))?;
         u32::try_from(top / (1000 * u64::from(unit))).ok()
     }
 
     /// Price of one, unrounded, for display: (charge, pay).
     pub fn unit_prices(&self, item: &str) -> Option<(f64, f64)> {
-        let v = f64::from(value(item)?);
+        let v = f64::from(worth(item)?);
         let unit = f64::from(unit(&self.currency)?);
         let charge = v * f64::from(self.price.charge_pct) / (100.0 * unit);
         let pay = v * f64::from(self.price.pay_pct) * sell_kind_mult(item) / (100.0 * unit);
@@ -209,7 +217,7 @@ impl SellerData {
         }
         let (mut charge, mut pay) = (0u32, 0u32);
         for (item, &q) in cart.iter().filter(|(_, q)| **q != 0) {
-            if *item == self.currency || needs_components(item) || value(item).is_none() {
+            if *item == self.currency || needs_components(item) || worth(item).is_none() {
                 return Err(Refusal::NotTraded);
             }
             let n = q.unsigned_abs();
@@ -321,7 +329,7 @@ pub fn settle(data: &SellerData, cart: &BTreeMap<String, i32>, slots: &[Option<H
         if q < 0 && !remove(&mut after, item, q.unsigned_abs()) {
             return Err(Refusal::Missing);
         }
-        if q > 0 {
+        if q > 0 && item != SADDLED_STRIDER {
             arriving.push((item, q as u32));
         }
     }
@@ -354,7 +362,8 @@ pub fn settle(data: &SellerData, cart: &BTreeMap<String, i32>, slots: &[Option<H
         .filter(|(_, (a, b))| a != b)
         .map(|(i, (_, b))| (i as u32, b.as_ref().map(|h| (h.item.clone(), h.count))))
         .collect();
-    Ok(Settlement { writes, data: next })
+    let striders = cart.get(SADDLED_STRIDER).map_or(0, |&q| q.max(0) as u32);
+    Ok(Settlement { writes, data: next, striders })
 }
 
 /// Whether a player at `player` can still trade with a mob at `mob`.
