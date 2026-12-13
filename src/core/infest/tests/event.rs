@@ -203,3 +203,89 @@ fn a_cramped_floor_is_read_once_per_cell_and_a_spent_tick_carries_on() {
     let progress = advance(&mut camp.infest, 6, &mut Rng::new(1), &mut |_| [0, 0, 0], &mut |_, _| { looked += 1; 0.0 }, &|| true);
     assert_eq!((progress, looked), (Progress::Searching, 1));
 }
+
+mod mining {
+    use super::super::super::event::*;
+    use super::super::super::{Settings, SiteKind};
+    use crate::core::camp::Camp;
+    use crate::core::thoughts::DAY;
+
+    fn camp() -> Camp {
+        let mut camp = Camp::new(7, "Deephold", [0, 64, 0]);
+        camp.rt.infest_rules = Settings { mining_permille: 100, ..Settings::default() };
+        camp
+    }
+
+    #[test]
+    fn mining_needs_depth_the_roll_and_five_days_between() {
+        let rules = Settings::default();
+        assert!(mining_triggered(-1, 100, 0, &rules, 0));
+        assert!(mining_triggered(-1, 100, 0, &rules, 1_000));
+        assert!(!mining_triggered(-1, 100, 0, &rules, 1));
+        assert!(!mining_triggered(0, 100, 0, &rules, 0));
+        assert!(!mining_triggered(-1, 100 + MINING_COOLDOWN - 1, 100, &rules, 0));
+        assert!(mining_triggered(-1, 100 + MINING_COOLDOWN, 100, &rules, 0));
+        assert_eq!(MINING_COOLDOWN, 5 * DAY);
+        assert!(!mining_triggered(-1, 100, 0, &Settings { enabled: false, ..rules }, 0));
+        assert!(!mining_triggered(-1, 100, 0, &Settings { mining_permille: 0, ..rules }, 0));
+    }
+
+    /// Digs rock until a nest wakes; `None` after 2000 blocks.
+    fn dig(camp: &mut Camp, block: &str, y: i32, peaceful: bool) -> Option<u32> {
+        (0..2_000).find_map(|x| {
+            mined(camp, [x, y, 3], block, 500, peaceful);
+            camp.infest.wake.take().map(|(_, n)| n)
+        })
+    }
+
+    #[test]
+    fn deep_rock_wakes_three_to_six_insects_once() {
+        let mut deep = camp();
+        let n = dig(&mut deep, "minecraft:deepslate", -20, false).expect("a nest wakes");
+        assert!((3..=6).contains(&n));
+        assert_eq!(deep.infest.last_mining, 500);
+        assert_eq!(dig(&mut deep, "minecraft:deepslate", -20, false), None);
+        assert!(dig(&mut camp(), "minecraft:deepslate_iron_ore", -20, false).is_some());
+        for (block, y, peaceful) in [("minecraft:dirt", -20, false), ("minecraft:stone", 5, false), ("minecraft:stone", -20, true)] {
+            assert_eq!(dig(&mut camp(), block, y, peaceful), None, "{block} {y} {peaceful}");
+        }
+    }
+
+    #[test]
+    fn a_hive_block_is_tracked_once_and_pruned_when_gone() {
+        let mut camp = camp();
+        assert!(track_hive(&mut camp, [1, 2, 3], 0));
+        assert!(!track_hive(&mut camp, [1, 2, 3], 4));
+        assert!(track_hive(&mut camp, [9, 2, 3], 4));
+        assert_eq!(camp.infest_sites.iter().map(|s| (s.kind, s.outbreak)).collect::<Vec<_>>(), [(SiteKind::Hive, None), (SiteKind::Hive, Some(4))]);
+        let gone = prune_hives(&mut camp, |p| p == [9, 2, 3]);
+        assert_eq!(gone.iter().map(|s| s.pos).collect::<Vec<_>>(), [[9, 2, 3]]);
+        assert_eq!(standing_hives(&camp), 1);
+    }
+
+    #[test]
+    fn a_lost_hive_releases_insects_that_stay_only_while_the_outbreak_has_a_hive() {
+        let rules = Settings::default();
+        let mut camp = camp();
+        track_hive(&mut camp, [1, 2, 3], 4);
+        assert_eq!(avengers(&camp, 4, 0, false, &rules), Some(true));
+        assert_eq!(avengers(&camp, 5, 0, false, &rules), Some(false));
+        prune_hives(&mut camp, |_| true);
+        assert_eq!(avengers(&camp, 4, 0, false, &rules), Some(false));
+        assert_eq!(avengers(&camp, 4, 1, false, &rules), None);
+        assert_eq!(avengers(&camp, 4, 0, true, &rules), None);
+        assert_eq!(avengers(&camp, 4, 0, false, &Settings { enabled: false, ..rules }), None);
+    }
+
+    #[test]
+    fn a_miner_nest_spawns_on_separate_free_cells() {
+        let floor = |p: [i32; 3]| p[1] == 0 && p[0].abs() <= 2 && p[2].abs() <= 2;
+        let mut taken = Vec::new();
+        let guards = plan_spawns([0, 0, 0], 6, 1, &mut taken, &|_| true, &floor);
+        assert_eq!(guards.len(), 6);
+        for (i, g) in guards.iter().enumerate() {
+            assert!(guards[..i].iter().all(|o| o.cell != g.cell));
+        }
+        assert!(plan_spawns([0, 0, 0], 3, 0, &mut Vec::new(), &|_| false, &floor).is_empty());
+    }
+}

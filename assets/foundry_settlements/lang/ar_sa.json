@@ -3012,6 +3012,8 @@
   "ui.foundry_settlements.event_infestation": "غزو حشرات (%s)",
   "message.foundry_settlements.infest_none": "لا مواقع خلايا.",
   "message.foundry_settlements.infest_site_row": "#%s %s عند X %s Y %s Z %s",
+  "message.foundry_settlements.infest_hive_clocks": "الحشرات بعد %s، والانتشار بعد %s، والهلام بعد %s تكّة.",
+  "message.foundry_settlements.infest_wake": "اقتحم عمال المنجم عشًا! الحشرات تخرج من الصخر.",
   "message.foundry_settlements.infest_here": "الموقع: %s",
   "message.foundry_settlements.infest_probe_unavailable": "بيانات الموقع غير متاحة.",
   "message.foundry_settlements.infest_aged": "قُدّم عمر الخلايا بالنبضات: %s.",

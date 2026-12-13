@@ -3,10 +3,10 @@
 use super::spot;
 use crate::core::body::Rng;
 use crate::core::infest::{HIVE_BLOCK, Settings, event, hive, spot as rule};
-use crate::core::mobs::traits::{MobTag, event_spawn_allowed};
+use crate::core::mobs::traits::event_spawn_allowed;
 use crate::core::rules::Rules;
-use crate::core::{Pos, World, fire_fighting, raids};
-use crate::engine::animals::{self, table};
+use crate::core::{Pos, fire_fighting, raids};
+use crate::engine::animals;
 use crate::engine::commands::{Answer, player_of};
 use crate::engine::state::{State, with_state};
 use crate::engine::{damage, lang};
@@ -17,7 +17,7 @@ fn peaceful(host: &dyn ServerHost, level: LevelRef) -> bool {
     level.difficulty(host) == Some("peaceful")
 }
 
-fn spawns(host: &dyn ServerHost, rules: &Rules, kind: &str) -> bool {
+pub(super) fn spawns(host: &dyn ServerHost, rules: &Rules, kind: &str) -> bool {
     event_spawn_allowed(animals::mob_rule(host, kind).as_ref(), rules.mobs.get(kind))
 }
 
@@ -112,7 +112,7 @@ fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: u
     for (pos, pair) in hives.into_iter().zip(guards.chunks(event::GUARDS)) {
         if matches!(level.set_block(host, pos, block, BlockUpdateFlags::CLIENTS), Ok(true)) {
             placed.push(pos);
-            spawn.extend_from_slice(pair);
+            spawn.extend(pair.iter().map(|&guard| (pos, guard)));
         }
     }
     if placed.is_empty() {
@@ -121,19 +121,12 @@ fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: u
     let number = event::record_outbreak(&mut state.camps[ci], &placed, now);
     state.dirty = true;
     for &p in &placed {
-        let data = super::hive_to_nbt(&hive::new_hive(now, number));
-        if !host.block_entity(level, p).is_some_and(|e| e.merge_data(host, data).is_ok()) {
+        if !super::hive::write_hive(host, level, p, &hive::new_hive(now, number)) {
             log::warn!("foundry: the hive at {p:?} kept no data");
         }
     }
-    for guard in spawn {
-        let offset = if guard.kind == "minecraft:spider" { 1.0 } else { 0.5 };
-        let at = [f64::from(guard.cell[0]) + offset, f64::from(guard.cell[1]), f64::from(guard.cell[2]) + offset];
-        let Some(entity) = level.spawn_mob(host, guard.kind, at, SpawnReason::Event) else { continue };
-        if let Some(mob) = host.mob(entity) {
-            let _ = mob.set_persistence_required(host);
-        }
-        table::set_mob_tag(host, entity, MobTag::Hive, true);
+    for (pos, guard) in spawn {
+        super::hive::spawn_insect(host, level, &guard, &super::hive::insect_tags(pos, number), Some(pos));
     }
     let camp = &state.camps[ci];
     let way = lang::text(&fire_fighting::direction(camp.hall.unwrap_or(camp.center), placed[0]));
@@ -159,10 +152,7 @@ pub fn cmd_event(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
         let Some(ci) = crate::engine::camp_of(state, owner, at) else {
             return Err(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>."));
         };
-        {
-            let w = damage::view(host, level, &mut state.cargo, &mut state.creatures);
-            event::prune_hives(&mut state.camps[ci], |p| event::hive_gone(&w, p));
-        }
+        super::hive::drop_gone(host, level, state);
         if let Some(refusal) = refusal(host, level, state, ci) {
             return Err(lang::text(&refusal.line()));
         }

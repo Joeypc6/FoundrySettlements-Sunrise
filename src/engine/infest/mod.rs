@@ -105,6 +105,10 @@ pub fn break_block(host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) {
     sites::break_block(host, event);
 }
 
+pub fn item_expire(host: &mut dyn ServerHost, event: &mut ItemExpireEvent) {
+    hive::item_expire(host, event);
+}
+
 pub fn block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
     hive::block_drops(level, event)
 }
@@ -154,4 +158,18 @@ pub fn commands() -> Vec<CommandRegistration> {
             hive::cmd_clear(host, player)
         }),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hive_data_round_trips_and_old_or_bad_data_loads_unscheduled() {
+        let h = Hive { born: 5, next_insect: 6_000, next_spread: 48_000, next_jelly: 11_000, outbreak: 3 };
+        assert_eq!(hive_of_nbt(&hive_to_nbt(&h)), h);
+        assert_eq!(hive_of_nbt(&Compound::new()), Hive::default());
+        let bad = Compound::from([(JavaString::from("born"), Tag::Long(-4)), (JavaString::from("outbreak"), Tag::Long(2))]);
+        assert_eq!(hive_of_nbt(&bad), Hive::default());
+    }
 }

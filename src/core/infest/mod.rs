@@ -97,6 +97,9 @@ pub struct InfestState {
     pub search_left: u32,
     #[serde(skip)]
     pub search: event::Search,
+    /// A miner woke this many insects here; not saved, the adapter spawns them next tick.
+    #[serde(skip)]
+    pub wake: Option<(Pos, u32)>,
 }
 
 impl InfestState {

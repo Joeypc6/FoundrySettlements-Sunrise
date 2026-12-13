@@ -3012,6 +3012,8 @@
   "ui.foundry_settlements.event_infestation": "İstila (%s)",
   "message.foundry_settlements.infest_none": "Kovan alanı yok.",
   "message.foundry_settlements.infest_site_row": "#%s %s, konum: %s %s %s",
+  "message.foundry_settlements.infest_hive_clocks": "Böcek %s, yayılma %s, jöle %s tik sonra.",
+  "message.foundry_settlements.infest_wake": "Madenciler bir yuvaya girdi! Kayadan böcekler çıkıyor.",
   "message.foundry_settlements.infest_here": "Nokta: %s",
   "message.foundry_settlements.infest_probe_unavailable": "Nokta verisi yok.",
   "message.foundry_settlements.infest_aged": "Kovanlar %s tik yaşlandırıldı.",

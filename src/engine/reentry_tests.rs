@@ -207,6 +207,7 @@ enum Hook {
     InfestBreakBlock,
     InfestBlockDrops,
     InfestBlockBurn,
+    InfestItemExpire,
     MobJoined,
     MobLeft,
     MobFinalize,
@@ -241,7 +242,7 @@ enum Hook {
     VaultState,
 }
 
-const ALL_HOOKS: [Hook; 101] = [
+const ALL_HOOKS: [Hook; 102] = [
     Hook::DraftRightClick,
     Hook::DraftUseItemOn,
     Hook::DraftEntityInteract,
@@ -317,6 +318,7 @@ const ALL_HOOKS: [Hook; 101] = [
     Hook::InfestBreakBlock,
     Hook::InfestBlockDrops,
     Hook::InfestBlockBurn,
+    Hook::InfestItemExpire,
     Hook::MobJoined,
     Hook::MobLeft,
     Hook::MobFinalize,
@@ -534,14 +536,19 @@ impl Hook {
             }
             Hook::RaidProjectileImpact => super::raid_fire::queue_hit(POS),
             // INFESTATION (I0): hooks never lock `with_state`; state updates defer via `Deferred::Infest`.
-            Hook::InfestHiveTick
-            | Hook::InfestJoined
+            // The hive's block entity steps its clocks with `try_with_state`, so it skips a held state.
+            Hook::InfestHiveTick => {
+                let _ = state::try_with_state(|_| ());
+            }
+            Hook::InfestJoined
             | Hook::InfestChangeTarget
             | Hook::InfestChangeBlockPre
             | Hook::InfestEntityPlace
             | Hook::InfestBreakBlock
             | Hook::InfestBlockDrops
-            | Hook::InfestBlockBurn => {
+            | Hook::InfestBlockBurn
+            // Reads the item entity and the blocks around it.
+            | Hook::InfestItemExpire => {
                 let _ = super::animals::table::get(9999);
             }
             Hook::MobLeft => super::mobs::left(9999),
@@ -630,6 +637,7 @@ enum Op {
     Give,
     Explosion,
     GameFireTick,
+    ItemExpires,
     PrimeTnt,
     FireOddsRead,
     PlayerLeftClick,
@@ -655,7 +663,7 @@ enum Op {
     ChunkUnload,
 }
 
-const ALL_OPS: [Op; 54] = [
+const ALL_OPS: [Op; 55] = [
     Op::GameSmelt,
     Op::WorldSave,
     Op::HurtNonLethal,
@@ -688,6 +696,7 @@ const ALL_OPS: [Op; 54] = [
     Op::Give,
     Op::Explosion,
     Op::GameFireTick,
+    Op::ItemExpires,
     Op::PrimeTnt,
     Op::FireOddsRead,
     Op::PlayerLeftClick,
@@ -775,6 +784,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],
         Op::GuestMenuButton => &[Hook::MenuButtonValid, Hook::MenuButton],
+        Op::ItemExpires => &[Hook::InfestItemExpire],
         Op::GameFireTick => &[Hook::BlockIgnite, Hook::BlockSpread, Hook::BlockBurn, Hook::InfestBlockBurn],
         Op::PrimeTnt => &[Hook::RaiderJoined, Hook::AnimalJoined, Hook::InfestJoined],
         Op::FireOddsRead => &[Hook::FireOdds],

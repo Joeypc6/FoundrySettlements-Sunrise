@@ -37,7 +37,8 @@ const BIG_BLAZE: usize = 32;
 const LOOK: f64 = 48.0;
 
 /// The fire odds `(ignite, burn)` Foundry's own blocks answer vanilla with (FIRE.md section 2).
-const OWN_ODDS: [(&str, (i32, i32)); 12] = [
+const OWN_ODDS: [(&str, (i32, i32)); 13] = [
+    ("hive", (30, 20)),
     ("shingles", (30, 20)),
     ("chair", (30, 20)),
     ("dining_table", (30, 20)),

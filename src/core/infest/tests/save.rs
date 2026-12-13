@@ -6,7 +6,7 @@ use crate::core::camp::{Camp, decode, encode};
 #[test]
 fn round_trip_camp_and_hive_types() {
     let mut camp = Camp::new(42, "Deephold", [10, 64, -5]);
-    camp.infest = InfestState { last_outbreak: 240_000, next_site: 4, outbreaks: 2, last_mining: 120_000, checked_day: 11, search_left: 3, search: Default::default() };
+    camp.infest = InfestState { last_outbreak: 240_000, next_site: 4, outbreaks: 2, last_mining: 120_000, checked_day: 11, search_left: 3, search: Default::default(), wake: None };
     camp.infest_sites.push(Site {
         id: 1,
         kind: SiteKind::Hive,
