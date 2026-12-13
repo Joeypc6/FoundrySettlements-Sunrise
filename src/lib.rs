@@ -80,6 +80,7 @@ impl Hooks for Mod {
 
     fn entity_mob_griefing(&self, host: &dyn Host, event: &mut EntityMobGriefingEvent) {
         engine::animals::creeper::griefing(host, event);
+        engine::animals::tame::griefing(host, event);
         engine::mobs::entity_mob_griefing(host, event);
     }
 
@@ -228,6 +229,7 @@ impl Hooks for Mod {
             engine::mobs::joined(host, event.subject, event.kind);
             // RAIDS-R4B
             engine::raid_fire::arrow_joined(host, event.subject, event.kind);
+            engine::crossbow_arrow_joined(host, event.subject);
         }
         // VILLAGES-V1 / V2
         engine::village_infect::joined(host, event);
@@ -840,6 +842,7 @@ impl Hooks for Mod {
         // FACTIONS-EVO S4
         engine::colony_build::reset();
         engine::animals::reset();
+        engine::vehicle_nav::reset();
         engine::infest::reset();
         engine::mobs::reset();
         // VILLAGES-V1 / V2

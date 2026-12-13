@@ -2,8 +2,10 @@
 
 use super::super::data::AnimalDef;
 use super::super::{AnimalData, CorpseState, HerdAnimal, Marks, Owner, handle_of, herd, jobs, ranch, tame};
-use crate::core::camp::{Camp, Workplace, Zone, ZoneKind};
-use crate::core::jobs::{Action, Detail, Job, JobKey};
+use crate::core::animals::corpse::keeps_corpse;
+use crate::core::camp::{Camp, Task, TaskKind, Workplace, Zone, ZoneKind};
+use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
+use crate::core::titles::{built_in_titles, earned_titles};
 use crate::core::work::HERD_CAP;
 use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Pos, Priorities, Reason, Vec3, Work, World};
 use std::collections::HashMap;
@@ -543,4 +545,110 @@ fn herd_and_pens_round_trip_save_and_old_save_loads_empty() {
     let old: Camp = serde_json::from_value(val).expect("old save loads cleanly");
     assert!(old.herd.is_empty());
     assert!(old.pens.is_empty());
+}
+
+const HUNT_UUID: u128 = 7;
+
+fn start_hunt(camp: &mut Camp, target: u64) {
+    let hunt = TaskKind::Job(JobKey::Hunt { target });
+    camp.colonists[0].task = Some(Task::new(hunt, vec![Stage::new([1, 64, 1], Action::Attack { target })], vec![], 0));
+}
+
+fn hunted(camp: &Camp, i: usize) -> u64 {
+    camp.colonists[i].title_progress.counters.get("animals_hunted").copied().unwrap_or(0)
+}
+
+fn hunt_camp() -> (Camp, TestWorld) {
+    let mut camp = camp_with_id(1);
+    add_handler(&mut camp, HUNT_UUID, "Ada", 1, None);
+    (camp, TestWorld::default())
+}
+
+fn hunt_step(camp: &mut Camp, w: &mut TestWorld) {
+    camp.run_stage(0, w, [1.5, 64.0, 1.5], 100);
+}
+
+fn corpse_of(handle: u64) -> Creature {
+    Creature { handle, kind: "minecraft:chicken".into(), pos: [1.5, 64.0, 1.5], corpse: true, ..Default::default() }
+}
+
+#[test]
+fn a_hunt_kill_that_leaves_no_body_is_credited_once() {
+    for corpses in [true, false] {
+        let (mut camp, mut w) = hunt_camp();
+        camp.rt.animal_rules.animals = true;
+        camp.rt.animal_rules.corpses = corpses;
+        assert!(!keeps_corpse(&camp, true), "no butcher table");
+        start_hunt(&mut camp, 9);
+        assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0));
+        hunt_step(&mut camp, &mut w);
+        assert_eq!(hunted(&camp, 0), 1, "corpses {corpses}");
+        assert!(camp.colonists[0].task.is_none());
+        assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "the same kill again");
+        assert_eq!(hunted(&camp, 0), 1);
+    }
+}
+
+#[test]
+fn a_hunt_dropped_after_the_kill_keeps_its_one_credit() {
+    let (mut camp, mut w) = hunt_camp();
+    start_hunt(&mut camp, 9);
+    assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0));
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "reported twice");
+    camp.abort(0);
+    hunt_step(&mut camp, &mut w);
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "reported after the job was dropped");
+    assert_eq!(hunted(&camp, 0), 1);
+}
+
+#[test]
+fn a_hunt_kill_with_a_body_is_credited_once() {
+    let (mut camp, mut w) = hunt_camp();
+    camp.rt.dead_animals = vec![corpse_of(9)];
+    start_hunt(&mut camp, 9);
+    assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0));
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 9, 0), "seen twice before the stage ran");
+    hunt_step(&mut camp, &mut w);
+    assert_eq!(hunted(&camp, 0), 1);
+    start_hunt(&mut camp, 9);
+    hunt_step(&mut camp, &mut w);
+    assert_eq!(hunted(&camp, 0), 1, "the body alone is no kill");
+}
+
+#[test]
+fn a_death_the_hunter_did_not_cause_is_not_credited() {
+    let (mut camp, mut w) = hunt_camp();
+    add_handler(&mut camp, 8, "Bea", 1, None);
+    start_hunt(&mut camp, 9);
+    assert!(!jobs::confirm_hunt_kill(&mut camp, 8, 9, 0), "a colonist not on that hunt");
+    assert!(!jobs::confirm_hunt_kill(&mut camp, 99, 9, 0), "not a colonist");
+    assert!(!jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, 10, 0), "another animal");
+    camp.rt.dead_animals = vec![corpse_of(9)];
+    hunt_step(&mut camp, &mut w);
+    assert_eq!((hunted(&camp, 0), hunted(&camp, 1)), (0, 0));
+    assert!(camp.colonists[0].task.is_none(), "the hunt is over");
+}
+
+#[test]
+fn a_target_that_escapes_or_unloads_is_not_credited() {
+    let (mut camp, mut w) = hunt_camp();
+    start_hunt(&mut camp, 9);
+    hunt_step(&mut camp, &mut w);
+    assert_eq!(hunted(&camp, 0), 0);
+    assert!(camp.colonists[0].task.is_none());
+}
+
+#[test]
+fn thirty_hunt_kills_earn_the_hunter_title_and_twenty_nine_do_not() {
+    let (mut camp, mut w) = hunt_camp();
+    let titles = built_in_titles();
+    let has_title = |camp: &Camp| earned_titles(&titles, &camp.colonists[0].title_progress, 0).iter().any(|t| t.id == "hunter");
+    for target in 1..=30 {
+        assert!(!has_title(&camp), "after {} kills", target - 1);
+        start_hunt(&mut camp, target);
+        assert!(jobs::confirm_hunt_kill(&mut camp, HUNT_UUID, target, 0));
+        hunt_step(&mut camp, &mut w);
+    }
+    assert_eq!(hunted(&camp, 0), 30);
+    assert!(has_title(&camp));
 }

@@ -217,6 +217,17 @@ pub fn apply_release(data: &mut AnimalData) {
     data.train_want = [false; 4];
     data.next_train = 0;
     data.decay_at = 0;
+    data.made_persistent = false;
+}
+
+/// A tamed hostile kind changes no blocks: silverfish would hide in stone, ravagers trample crops.
+pub fn blocks_griefing(tamed: bool, def: Option<&AnimalDef>) -> bool {
+    tamed && def.is_some_and(AnimalDef::tame_only_when_downed)
+}
+
+/// Whether release lets the animal despawn again: only persistence Foundry set, and nothing a despawn would lose.
+pub fn may_despawn_again(def: Option<&AnimalDef>, data: &AnimalData, named: bool, equipped: bool) -> bool {
+    data.made_persistent && !named && !equipped && def.is_some_and(AnimalDef::tame_only_when_downed)
 }
 
 pub fn apply_give_to_colony(data: &mut AnimalData, colony_id: u32) {
