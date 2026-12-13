@@ -3133,6 +3133,7 @@
   "message.foundry_settlements.mobs_parrot_restless": "Papağanın huzursuz. Bir şeyler geliyor.",
   "message.foundry_settlements.mobs_predator_hunt": "Bir %s hayvanlarını avlıyor!",
   "message.foundry_settlements.mobs_enderman_took": "Bir Enderman aldı: %s x%s.",
+  "message.foundry_settlements.damage_land": "Koloni arazisi",
   "message.foundry_settlements.mobs_witch_refused": "Cadı seninle ticaret yapmayacak.",
   "message.foundry_settlements.mobs_cure_no_bed": "Boş hastane yatağı yok",
   "message.foundry_settlements.mobs_cure_no_apple": "Altın elma bekleniyor",

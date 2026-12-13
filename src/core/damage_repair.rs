@@ -4,6 +4,7 @@ use super::blueprint::{Blueprint, Part};
 use super::camp::{BuildOrder, Camp};
 use super::construction::Kind;
 use super::damage::{self, GhostBlock, prop};
+use super::mobs::enderman::{TERRAIN, TERRAIN_KEY};
 use super::{Pos, Work, World, building};
 
 /// A fire this near a building's bounds holds its repair.
@@ -18,7 +19,10 @@ pub struct Ordered {
     pub held: u32,
 }
 
-/// Which repairs go first (REPAIR.md 5.2); all above new work.
+/// Taken terrain sorts behind new work.
+const TERRAIN_PRIORITY: i32 = -1;
+
+/// Which building repairs go first (REPAIR.md 5.2); all above new work, unlike terrain (-1).
 pub fn priority(building_id: Option<&str>) -> i32 {
     let Some(id) = building_id else { return 3 };
     match (id, building::work_of(id)) {
@@ -42,6 +46,11 @@ fn workable(camp: &Camp, g: &GhostBlock) -> bool {
     g.item.is_some() && prop(&g.props, "type") != Some("double") && !with_first
 }
 
+/// The damage-record key a repair order answers to.
+fn order_key(o: &BuildOrder) -> Pos {
+    if o.blueprint.name == TERRAIN { TERRAIN_KEY } else { o.origin }
+}
+
 fn part_of(origin: Pos, g: &GhostBlock) -> Part {
     let facing = prop(&g.props, "facing").and_then(|f| ["south", "west", "north", "east"].iter().position(|s| *s == f)).map(|i| i as u8);
     Part {
@@ -56,12 +65,22 @@ fn part_of(origin: Pos, g: &GhostBlock) -> Part {
 impl Camp {
     /// The open repair order of the building at `building`.
     pub fn ghost_order(&self, building: Pos) -> Option<&BuildOrder> {
-        self.orders.iter().find(|o| o.ghosts && !o.done && o.origin == building)
+        self.orders.iter().find(|o| o.ghosts && !o.done && order_key(o) == building)
     }
 
     /// Cancels the building's repair order on the camp's own account (no pause).
     pub(crate) fn drop_ghost_order(&mut self, building: Pos) {
-        if let Some(id) = self.ghost_order(building).map(|o| o.id) {
+        self.cancel_repairs(|o| order_key(o) == building);
+    }
+
+    /// Cancels the repair order covering one ghost.
+    pub(crate) fn drop_order_at(&mut self, building: Pos, origin: Pos) {
+        self.cancel_repairs(|o| order_key(o) == building && o.origin == origin);
+    }
+
+    fn cancel_repairs(&mut self, which: impl Fn(&BuildOrder) -> bool) {
+        let ids: Vec<u32> = self.orders.iter().filter(|o| o.ghosts && !o.done && which(o)).map(|o| o.id).collect();
+        for id in ids {
             self.cancel_order(id);
         }
     }
@@ -70,7 +89,7 @@ impl Camp {
     pub fn cancel_by_player(&mut self, id: u32) -> bool {
         let repair = self.orders.iter().find(|o| o.id == id && o.ghosts && !o.done).map(|o| {
             let cells: Vec<Pos> = (0..o.blueprint.parts.len()).map(|i| o.part_pos(i)).collect();
-            (o.origin, cells)
+            (order_key(o), cells)
         });
         if !self.cancel_order(id) {
             return false;
@@ -89,7 +108,8 @@ impl Camp {
             }
             self.accept_ghosts(building, &accepted);
             self.remove_blueprint_cells(building, &removed);
-            if !self.damage.paused.contains(&building) && self.damage.ghosts().iter().any(|g| g.building == building) {
+            // Cancelling one terrain block's order says nothing about the other blocks.
+            if building != TERRAIN_KEY && !self.damage.paused.contains(&building) && self.damage.ghosts().iter().any(|g| g.building == building) {
                 self.damage.paused.push(building);
             }
         }
@@ -105,10 +125,7 @@ impl Camp {
         for (origin, cells) in by_building {
             self.remove_blueprint_cells(origin, &cells);
         }
-        let orders: Vec<Pos> = self.orders.iter().filter(|o| o.ghosts && !o.done && building.is_none_or(|b| b == o.origin)).map(|o| o.origin).collect();
-        for origin in orders {
-            self.drop_ghost_order(origin);
-        }
+        self.cancel_repairs(|o| building.is_none_or(|b| b == order_key(o)));
         self.clear_damage(building)
     }
 
@@ -128,7 +145,14 @@ impl Camp {
 
     /// Whether a fire holds the repair of the building at `building`.
     pub fn repair_held(&self, building: Pos) -> bool {
-        !self.fires.fires.is_empty() && self.fire_near(self.building_box(building))
+        if self.fires.fires.is_empty() {
+            return false;
+        }
+        if building == TERRAIN_KEY {
+            // Terrain is ordered block by block: held only when fire is at every one of them.
+            return self.damage.ghosts().iter().filter(|g| g.building == building).all(|g| self.fire_near((g.pos, g.pos)));
+        }
+        self.fire_near(self.building_box(building))
     }
 
     /// Whether a fire holds this order: repairs wait, new work does not.
@@ -155,6 +179,9 @@ impl Camp {
 
     /// Adds the ghosts to the building's repair order, making one if there is none; whether an order was made.
     fn order_ghosts(&mut self, building: Pos) -> bool {
+        if building == TERRAIN_KEY {
+            return self.order_terrain();
+        }
         let parts = self.new_parts(building);
         if parts.is_empty() {
             return false;
@@ -168,10 +195,35 @@ impl Camp {
             Some(o) => (o.blueprint.name.clone(), o.blueprint.style.clone(), o.plot(), o.blueprint.building_id()),
             None => ("town_hall".to_owned(), None, self.building_box(building), Some("townhall".to_owned())),
         };
+        let blueprint = Blueprint { name, parts, style, graves: Vec::new(), volume: None };
+        self.push_repair(building, blueprint, reserve, priority(id.as_deref()));
+        true
+    }
+
+    /// One order per taken block, standing at that block, behind new construction and building repairs.
+    fn order_terrain(&mut self) -> bool {
+        let open = |pos: Pos| self.orders.iter().any(|o| o.ghosts && !o.done && o.origin == pos && order_key(o) == TERRAIN_KEY);
+        let wanted: Vec<(Pos, Part)> = self
+            .damage
+            .ghosts()
+            .iter()
+            .filter(|g| g.building == TERRAIN_KEY && !open(g.pos) && workable(self, g) && !(!self.fires.fires.is_empty() && self.fire_near((g.pos, g.pos))))
+            .map(|g| (g.pos, part_of(g.pos, g)))
+            .collect();
+        let made = !wanted.is_empty();
+        for (pos, part) in wanted {
+            self.rt.last_plan = None;
+            let blueprint = Blueprint { name: TERRAIN.to_owned(), parts: vec![part], style: None, graves: Vec::new(), volume: None };
+            self.push_repair(pos, blueprint, (pos, pos), TERRAIN_PRIORITY);
+        }
+        made
+    }
+
+    fn push_repair(&mut self, origin: Pos, blueprint: Blueprint, reserve: (Pos, Pos), priority: i32) {
         let order = BuildOrder {
             id: self.next(),
-            blueprint: Blueprint { name, parts, style, graves: Vec::new(), volume: None },
-            origin: building,
+            blueprint,
+            origin,
             rot: 0,
             staging: None,
             urgent: false,
@@ -181,7 +233,7 @@ impl Camp {
             reserve: Some(reserve),
             stage: Default::default(),
             kind: Kind::Repair,
-            priority: priority(id.as_deref()),
+            priority,
             claimed_by: None,
             claimed_hut: None,
             ghosts: true,
@@ -189,7 +241,6 @@ impl Camp {
             fill_total: 0,
         };
         self.orders.push(order);
-        true
     }
 
     /// Orders one damaged building's repair now, lifting any pause; ignores `repair_auto` and delay, not fire.

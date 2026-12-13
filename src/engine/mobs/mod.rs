@@ -131,6 +131,7 @@ pub fn finalize_spawn(host: &dyn Host, event: &mut FinalizeSpawnEvent<'_>) -> Fl
 pub fn mob_despawn(host: &dyn Host, event: &mut MobDespawnEvent<'_>) {
     beasts::mob_despawn(host, event);
     risen::mob_despawn(host, event);
+    enderman::mob_despawn(host, event);
 }
 
 pub fn baby_entity_spawn(host: &mut dyn ServerHost, event: &mut BabyEntitySpawnEvent<'_>) -> Flow {

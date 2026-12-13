@@ -14,7 +14,6 @@ use super::camp::{overlaps, union, BuildOrder, Camp};
 use super::claims::Claim;
 use super::damage::GhostBlock;
 use super::hall::Txt;
-use super::line::Arg;
 use super::permissions::Action;
 use super::{Line, Pos};
 use crate::line;
@@ -268,11 +267,7 @@ fn tight(cells: &[&GhostBlock]) -> Option<(Pos, Pos)> {
 }
 
 fn repair_label(camp: &Camp, building: Pos, left: usize) -> Txt {
-    let name: Arg = match camp.standing_orders().into_iter().find(|o| o.origin == building) {
-        Some(o) => o.blueprint.name.replace('_', " ").into(),
-        // The only footprint without a blueprint is the town hall block.
-        None => line!("block.foundry_settlements.town_hall", "Town Hall").into(),
-    };
+    let name = camp.damaged_building_name(building);
     Txt::from(line!("preview.foundry_settlements.repair", "Repair: %s (%s blocks)", name, left))
 }
 
@@ -280,11 +275,11 @@ fn repair_label(camp: &Camp, building: Pos, left: usize) -> Txt {
 pub fn repairs_near(camps: &[Camp], at: [f64; 3], filled: impl Fn(Pos, &str) -> bool, mut budget: usize) -> Vec<Ghost> {
     let mut found = Vec::new();
     for camp in camps {
-        let mut buildings: BTreeMap<Pos, Vec<&GhostBlock>> = BTreeMap::new();
+        let mut buildings: BTreeMap<(Pos, Pos), Vec<&GhostBlock>> = BTreeMap::new();
         for g in camp.damage.ghosts() {
-            buildings.entry(g.building).or_default().push(g);
+            buildings.entry((g.building, g.order_origin())).or_default().push(g);
         }
-        for (building, mut cells) in buildings {
+        for ((building, origin), mut cells) in buildings {
             // Far buildings are dropped before the world is read.
             if !tight(&cells).is_some_and(|all| near(all, at, RANGE)) {
                 continue;
@@ -292,17 +287,17 @@ pub fn repairs_near(camps: &[Camp], at: [f64; 3], filled: impl Fn(Pos, &str) -> 
             // A turned block stands there; its ghost goes when the book drops it.
             cells.retain(|g| g.turned || !filled(g.pos, &g.block));
             if let Some(plot) = tight(&cells).filter(|plot| near(*plot, at, RANGE)) {
-                found.push((camp, building, plot, cells));
+                found.push((camp, building, origin, plot, cells));
             }
         }
     }
-    found.sort_by_key(|(_, _, plot, _)| distance(*plot, at));
+    found.sort_by_key(|(_, _, _, plot, _)| distance(*plot, at));
     let mut out = Vec::new();
-    for (camp, building, plot, cells) in found {
+    for (camp, building, origin, plot, cells) in found {
         if budget == 0 {
             break;
         }
-        let mut g = Ghost { origin: building, plot, ok: true, repair: true, label: repair_label(camp, building, cells.len()), ..Ghost::default() };
+        let mut g = Ghost { origin, plot, ok: true, repair: true, label: repair_label(camp, building, cells.len()), ..Ghost::default() };
         for cell in cells {
             // The server refuses a turned ghost, so it names no item.
             let item = cell.item.as_deref().filter(|_| !cell.turned).unwrap_or("");
@@ -331,7 +326,7 @@ pub fn visible(camps: &[Camp], own: Option<usize>, at: [f64; 3], placed: impl Fn
 pub fn withhold_items(camps: &[Camp], own: Option<usize>, player: u128, ghosts: &mut [Ghost]) {
     for g in ghosts {
         let camp = if g.repair {
-            camps.iter().find(|c| c.damage.ghosts().iter().any(|d| d.building == g.origin))
+            camps.iter().find(|c| c.damage.ghosts().iter().any(|d| d.order_origin() == g.origin))
         } else {
             own.and_then(|i| camps.get(i))
         };
@@ -455,6 +450,18 @@ mod tests {
         let camps = [camp];
         // The owner, a friend without the permission, and a stranger.
         for (player, told) in [(1, true), (2, false), (3, false)] {
+            let mut ghosts = repairs_near(&camps, [0.5, 64.0, 0.5], |_, _| false, 16);
+            withhold_items(&camps, None, player, &mut ghosts);
+            assert_eq!(ghosts[0].item_at([2, 64, 0]).is_some(), told, "{player}");
+        }
+    }
+
+    #[test]
+    fn the_owner_is_told_the_item_of_taken_terrain() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        assert!(camp.record_taken([2, 64, 0], "minecraft:dirt".into(), Vec::new(), 0));
+        let camps = [camp];
+        for (player, told) in [(1, true), (3, false)] {
             let mut ghosts = repairs_near(&camps, [0.5, 64.0, 0.5], |_, _| false, 16);
             withhold_items(&camps, None, player, &mut ghosts);
             assert_eq!(ghosts[0].item_at([2, 64, 0]).is_some(), told, "{player}");
@@ -633,6 +640,16 @@ mod tests {
         assert_eq!(farm.label.key, "preview.foundry_settlements.repair");
         assert_eq!((farm.label.args[0].en.as_str(), farm.label.args[1].en.as_str()), ("farm hut 1", "2"));
         assert_eq!(gs[0].label.args[0].key, "block.foundry_settlements.town_hall");
+    }
+
+    #[test]
+    fn taken_terrain_is_labelled_colony_land_at_its_block() {
+        let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+        assert!(camp.record_taken([3, 63, 3], "minecraft:dirt".into(), Vec::new(), 0));
+        let gs = repairs_near(&[camp], HERE, |_, _| false, MAX_ORDER_PARTS);
+        assert_eq!(gs.len(), 1);
+        assert_eq!(gs[0].origin, [3, 63, 3]);
+        assert_eq!(gs[0].label.args[0].key, "message.foundry_settlements.damage_land");
     }
 
     #[test]

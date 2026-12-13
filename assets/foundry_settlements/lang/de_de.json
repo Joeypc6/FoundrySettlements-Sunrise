@@ -3133,6 +3133,7 @@
   "message.foundry_settlements.mobs_parrot_restless": "Dein Papagei ist unruhig. Etwas kommt.",
   "message.foundry_settlements.mobs_predator_hunt": "Ein %s jagt eure Tiere!",
   "message.foundry_settlements.mobs_enderman_took": "Ein Enderman hat %s x%s mitgenommen.",
+  "message.foundry_settlements.damage_land": "Koloniegelände",
   "message.foundry_settlements.mobs_witch_refused": "Die Hexe handelt nicht mit dir.",
   "message.foundry_settlements.mobs_cure_no_bed": "Kein freies Krankenbett",
   "message.foundry_settlements.mobs_cure_no_apple": "Wartet auf einen goldenen Apfel",
