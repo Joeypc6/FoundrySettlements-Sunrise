@@ -593,6 +593,13 @@ pub(crate) fn contribute(host: &mut dyn ServerHost, player: PlayerRef, ask: Cont
     ContributionResult { validation }
 }
 
+/// Whether the crew-hands probe lets a player's contribution go on. During the player's own packet the
+/// game answers Busy (another player's turn), so only success or Busy pass; protection, missing hands and
+/// any other answer refuse. The player's own placement then enforces protection again.
+fn probe_allows(answer: &Result<(), Option<ActionRefused>>) -> bool {
+    matches!(answer, Ok(()) | Err(Some(ActionRefused::Busy)))
+}
+
 fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: ContributionRequest, guard: &mut ContributionGuard) -> Validation {
     let (camp, target) = match validate(host, player, ask) {
         Validation::Ready { camp, target } => (camp, target),
@@ -619,10 +626,8 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
     }));
     if !permitted { refuse!(); }
     for pos in std::iter::once(pos).chain(second) {
-        // Only a protection answer from the crew-hands probe refuses, as for the builder (world.rs set_exact); on
-        // the PC (round 2944) it answered Busy for every contribution, which refused them all.
         if !matches!(world::cell_state(host, level, pos), CellState::Air | CellState::Fluid)
-            || matches!(world::exact_placement_probe(host, level, pos), Err(crate::core::Reason::Protected)) { refuse!(); }
+            || !probe_allows(&world::typed_placement_probe(host, level, pos)) { refuse!(); }
         let min = pos.map(f64::from);
         let max = min.map(|v| v + 1.0);
         let mut occupied = false;
@@ -880,6 +885,17 @@ mod tests {
     #[test]
     fn door_companion_is_the_upper_cell() {
         assert_eq!(crate::core::blueprint::second_half("minecraft:oak_door", [2, 64, 0], Some(3)).map(|v| v.0), Some([2, 65, 0]));
+    }
+
+    #[test]
+    fn the_placement_probe_lets_only_success_or_busy_through() {
+        assert!(probe_allows(&Ok(())));
+        assert!(probe_allows(&Err(Some(ActionRefused::Busy))), "the player's own packet keeps the crew hands busy");
+        assert!(!probe_allows(&Err(Some(ActionRefused::Protected))));
+        assert!(!probe_allows(&Err(None)), "no crew hands");
+        for other in [ActionRefused::NotFake, ActionRefused::Stale, ActionRefused::OutOfReach, ActionRefused::InvalidSetup, ActionRefused::InvalidTarget] {
+            assert!(!probe_allows(&Err(Some(other))));
+        }
     }
 
     const GHOST: GhostTarget = GhostTarget { order: 7, origin: [2, 64, 0], repair: false, pos: [2, 64, 0] };

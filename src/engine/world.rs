@@ -4278,6 +4278,17 @@ pub(super) fn exact_build_state(host: &mut dyn ServerHost, level: LevelRef, pos:
 }
 
 fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos) -> Result<(), Reason> {
+    probe_raw(host, hands, pos).map_err(|e| {
+        log::warn!("foundry: crew action refused: {e:?}");
+        match e {
+            ActionRefused::Protected => Reason::Protected,
+            other => Reason::Refused(format!("{other:?}")),
+        }
+    })
+}
+
+/// The crew hands' use of the cell's top, with the game's refusal kept as it is.
+fn probe_raw(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos) -> Result<(), ActionRefused> {
     let top = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
     let eye = [top[0], top[1] + 1.0, top[2]];
     let (dx, dy, dz) = (top[0] - eye[0], top[1] - eye[1], top[2] - eye[2]);
@@ -4285,13 +4296,13 @@ fn exact_probe_with_hands(host: &mut dyn ServerHost, hands: PlayerRef, pos: Pos)
     let pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
     let action = PlayerAction::UseOn { hand: Hand::Main, pos, hit: BlockHit::new(top, [0, 1, 0], false) };
     let setup = PlayerActionSetup::new(None, eye, yaw, pitch, false);
-    hands.perform_action_scoped(host, action, setup).map(|_| ()).map_err(|e| {
-        log::warn!("foundry: crew action refused: {e:?}");
-        match e {
-            ActionRefused::Protected => Reason::Protected,
-            other => Reason::Refused(format!("{other:?}")),
-        }
-    })
+    hands.perform_action_scoped(host, action, setup).map(|_| ())
+}
+
+/// The placement probe with its typed answer: `Err(None)` when the crew hands are unavailable.
+pub(super) fn typed_placement_probe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Result<(), Option<ActionRefused>> {
+    let hands = host.fake_player(level, super::FAKE_UUID, "FoundryCrew").ok_or(None)?;
+    probe_raw(host, hands, pos).map_err(Some)
 }
 
 /// Uses the block at `pos` as the crew's hands would from `eye` (a lever, a button).
