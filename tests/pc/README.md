@@ -7,9 +7,24 @@ run without it. Both need the maintainer's game driver, passed as `-Harness`, wh
 
 The scenario writes screenshots to `tests/evidence/carryon/` (not committed).
 
+## Jade and kidnapping scenarios
+
+Dot-source these scenarios from a Windows PC driver that supplies `Ctl`, `Say`,
+`Note`, and `Shot`. The dedicated drivers and their fixtures are maintained
+outside this repository.
+
+- `jade.ps1` needs a fresh Jade-enabled instance. The driver supplies `$instance`,
+  `$log`, and a `$jadeProofToken` matching the instance's `.jade-proof-instance`
+  marker. The scenario writes Jade profiles and copies screenshots from the driver.
+- `kidnap-k11.ps1` needs an English SDK846 capture world and driver helpers
+  `Initialize-K11CaptureEnvironment`, `Set-K11CaptureVolume`,
+  `Confirm-K11CaptureAnchor`, `Assert-K11CaptureBedScan`, and `Set-K11CaptureBed`.
+  See [the manual K11 recipe](../recipes/kidnap-k11.md) for the fixture and
+  remaining proof steps.
+
 ## Horse travel (#532)
 
-Use the Windows driver with the same verified native build in an isolated muted
+Use the external Windows driver with a verified native build in an isolated muted
 profile. Use disposable colony saves, an English command locale, and the named
 offline player who owns the fixture. The driver verifies the fixture and live
 owner UUID before the scenario.
