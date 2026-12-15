@@ -1,6 +1,12 @@
-# Jade cases (specs/integrations/jade.md), dot-sourced by the maintainer's game driver in -Mode scenario.
+# Jade cases (specs/integrations/jade.md), dot-sourced by the dedicated isolated Jade runner.
+$instancePath = (Resolve-Path -LiteralPath $instance).Path
+$marker = Join-Path $instancePath '.jade-proof-instance'
+if (-not $jadeProofToken -or -not (Test-Path -LiteralPath $marker -PathType Leaf) -or
+    [IO.File]::ReadAllText($marker) -cne $jadeProofToken) {
+    throw 'The Jade scenario requires a fresh, dedicated instance before writing any profiles.'
+}
 
-$evidence = Join-Path $PSScriptRoot '../evidence/jade'
+$evidence = Join-Path (Split-Path -Parent $log) 'evidence/jade'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $narrateKey = 'key.keyboard.keypad.5'
 $spot = @(0.5, 100.0, 8.5)
@@ -9,7 +15,6 @@ $blocks = @{}
 
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Sel([string] $n) { "@e[type=foundry_settlements:colonist,name=$n,limit=1]" }
-function Chat-Of([string] $command) { (Ctl command $command | ConvertFrom-Json).chat -join ' | ' }
 function Gap($a, $b) { [math]::Sqrt([math]::Pow($a[0] - $b[0], 2) + [math]::Pow($a[1] - $b[1], 2) + [math]::Pow($a[2] - $b[2], 2)) }
 function Looking { Ctl looking-at | ConvertFrom-Json }
 
@@ -40,17 +45,33 @@ function Hover([scriptblock] $aim, [string] $expect) {
     $text
 }
 
-function Aim-Colonist([string] $n) {
-    Cmd "tp $(Sel $n) $($spot[0]) $($spot[1]) $($spot[2])" | Out-Null
-    Ctl wait 10 | Out-Null
-    foreach ($back in 1.8, 1.3, 2.4) {
+function Aim-Colonist([string] $n, [switch] $Stay) {
+    if (-not $Stay) {
+        # Isolate the target in the open before reading the nearest entity ID.
+        try {
+            Cmd "execute positioned 0.5 100 8.5 run tp @e[type=foundry_settlements:colonist,name=!$n,distance=..8] 14.5 100 8.5" | Out-Null
+        } catch {
+            if ("$_" -notmatch 'No entity was found') { throw }
+        }
+        Cmd "tp $(Sel $n) $($spot[0]) $($spot[1]) $($spot[2])" | Out-Null
+    }
+    foreach ($back in 1.8, 2.4, 1.3) {
         Go $spot[0] $spot[1] ($spot[2] + $back) 180 35
-        $hit = @((Ctl entities 8 foundry_settlements:colonist | ConvertFrom-Json).entities) | Sort-Object { Gap $_.pos $spot } | Select-Object -First 1
+        $hit = (Ctl entities 8 foundry_settlements:colonist | ConvertFrom-Json).entities |
+            Where-Object { (Gap $_.pos $spot) -lt 1 } |
+            Sort-Object { Gap $_.pos $spot } | Select-Object -First 1
         if (-not $hit) { continue }
         Ctl look-at-entity $hit.id | Out-Null
         Ctl wait 4 | Out-Null
         $at = Looking
         if ($at.kind -eq 'entity' -and $at.entity.id -eq $hit.id) { return }
+        if ($Stay) {
+            # The prone hitbox is at floor height. Aim below the standing target point.
+            Ctl look 180 ([math]::Round([math]::Atan2(1.35, $back) * 180 / [math]::PI, 2)) | Out-Null
+            Ctl wait 4 | Out-Null
+            $at = Looking
+            if ($at.kind -eq 'entity' -and $at.entity.id -eq $hit.id) { return }
+        }
     }
     throw "The crosshair never reached $n"
 }
@@ -104,7 +125,6 @@ function Case([string] $name, [scriptblock] $body) {
 }
 
 Flat-Site
-Cmd 'clear @s' | Out-Null
 Cmd 'effect give @s minecraft:instant_health 1 4 true' | Out-Null
 Ctl options-set narrator 3 | Out-Null
 $narrator = Ctl narration | ConvertFrom-Json
@@ -115,7 +135,7 @@ Say 'foundry found Ashford' | Out-Null
 Cmd 'setblock 8 100 40 minecraft:chest' | Out-Null
 Say 'foundry zone stockpile 7 100 39 9 100 43' | Out-Null
 foreach ($n in 1..4) { Say 'foundry recruit' | Out-Null }
-foreach ($r in 'masonry', 'medicine') { Say "foundry learn $r" | Out-Null }
+foreach ($r in 'masonry', 'stamina', 'medicine') { Say "foundry learn $r" | Out-Null }
 Finish-Hut 'medievaloak.doctor1' 0 100 30 0 -12 100 40 | Out-Null
 Finish-Hut 'medievaloak.residence1' -22 100 -12 0 8 100 40 | Out-Null
 Finish-Hut 'farm_hut' 20 100 -10 0 8 100 40 | Out-Null
@@ -141,18 +161,20 @@ Case 'colonist' {
 }
 
 Case 'wounded_health' {
-    Say 'foundry body hit Cora cut 5 left_leg' | Out-Null
-    $t = Hover { Aim-Colonist 'Cora' } 'Health \d+%'
-    Evidence-Shot 'colonist-wounded'
-    Say 'foundry body heal Cora' | Out-Null
-    ($t -match '\bCora\b') -and ($t -match 'Health \d+%')
+    Aim-Colonist 'Cora'
+    Say 'foundry body hit Cora blunt 5 left_arm' | Out-Null
+    try {
+        $t = Hover { Aim-Colonist 'Cora' } 'Health (\d{1,2})%'
+        Evidence-Shot 'colonist-wounded'
+        ($t -match '\bCora\b') -and ($t -match 'Health \d{1,2}%') -and ($t -notmatch 'Downed|Nitwit')
+    } finally { Say 'foundry body heal Cora' | Out-Null }
 }
 
 $hut = $null; $station = $null; $bed = $null
 try {
     $hut = Block-In 'foundry_settlements:hut_doctor' @(-16, 16, 16, 44)
     $station = Block-In 'minecraft:composter' @(16, 24, -15, -5)
-    $bed = Block-In 'minecraft:white_bed' @(-30, -11, -20, -3)
+    $bed = Block-In 'foundry_settlements:single_bed' @(-30, -11, -20, -3)
 } catch { Note "locating blocks: $_" }
 
 Case 'hut_block' {
@@ -208,28 +230,44 @@ Case 'toggle_room_off' {
     $hidden -and ($back -match 'Clean:')
 }
 
-# Last of the colonist cases: a downed colonist bleeds.
 Case 'downed' {
-    Say 'foundry body down Bram' | Out-Null
-    Ctl wait 20 | Out-Null
-    $down = 'Downed \(consciousness \d+%\)|Resting in a hospital bed'
-    $t = Hover { Aim-Colonist 'Bram' } $down
-    Evidence-Shot 'colonist-downed'
-    Say 'foundry body heal Bram' | Out-Null
-    ($t -match '\bBram\b') -and ($t -match $down) -and ($t -notmatch '(?i)nitwit')
+    Aim-Colonist 'Bram'
+    # The spine has 25 HP. A 24 HP bruise reduces Moving without starting bleeding.
+    Say 'foundry body hit Bram blunt 24 spine' | Out-Null
+    try {
+        $down = 'Downed \(consciousness \d+%\)'
+        $t = Hover { Aim-Colonist 'Bram' -Stay } $down
+        Evidence-Shot 'colonist-downed'
+        ($t -match '\bBram\b') -and ($t -match $down) -and ($t -notmatch 'Nitwit|Health \d+%')
+    } finally { Say 'foundry body heal Bram' | Out-Null }
 }
 
-# Screenshot only, to be read by eye: the three toggles on Jade's Plugin Settings screen.
+# Jade draws this custom screen itself. The vanilla button list is empty.
+# The pinned driver uses a 1280x720 window at GUI scale 2.
+$pluginSettingsPending = $false
 try {
     Ctl chat '/jadec config' | Out-Null
     Ctl wait 20 | Out-Null
-    Ctl click-button 'Plugin Settings' | Out-Null
+    Evidence-Shot 'plugin-settings-home'
+    Ctl click-at 380 180 | Out-Null
     Ctl wait 10 | Out-Null
-    foreach ($i in 1..30) { Ctl scroll-at 320 180 -10 | Out-Null }
-    Ctl wait 20 | Out-Null
-    Evidence-Shot 'plugin-settings'
-    Ctl key esc tap | Out-Null; Ctl wait 10 | Out-Null; Ctl key esc tap | Out-Null
-} catch { Note "plugin settings screenshot not taken: $_" }
+    Evidence-Shot 'plugin-settings-00'
+    foreach ($page in 1..14) {
+        Ctl scroll-at 320 180 -4 | Out-Null
+        Ctl wait 5 | Out-Null
+        Evidence-Shot ('plugin-settings-{0:00}' -f $page)
+    }
+    $pluginSettingsPending = $true
+    Note 'JADE plugin_settings PENDING: verify Colonists, Buildings and Rooms under Foundry Settlements in the screenshots'
+} catch {
+    Note "JADE plugin_settings FAIL: $_"
+    $checks['plugin_settings'] = $false
+} finally {
+    Ctl key esc tap | Out-Null
+    Ctl wait 10 | Out-Null
+    Ctl key esc tap | Out-Null
+}
 
 Ctl save | Out-Null
-$ok = -not ($checks.Values -contains $false)
+$automaticChecksPassed = -not ($checks.Values -contains $false)
+$ok = $automaticChecksPassed -and -not $pluginSettingsPending
