@@ -7,15 +7,26 @@ function Test-Case([string] $Name, [string] $ExpectedError) {
     $dir = Join-Path $OutputRoot $Name
     New-Item -ItemType Directory -Path $dir | Out-Null
     $log = Join-Path $dir 'transcript.txt'
-    $mock = @{ tick = 0; clicked = $false; drafted = $false; aimed = 0; quit = $false }
+    $identity = '00000001-ffff-fffe-0000-000300000004'
+    $mock = @{ tick = 0; clicked = $false; drafted = $false; aimed = 0; quit = $false; postReads = 0; ownerRead = $false }
     $control = {
         $text = $args -join ' '
         Add-Content -LiteralPath $log -Value "> $text"
-        if ($text -match '^command data get entity ' -and $args[1] -notmatch '^data get entity @e\[[^\]]*,limit=1\] ') {
+        if ($text -match '^command data get entity ' -and
+            $args[1] -notmatch '^data get entity @e\[[^\]]*,limit=1\] ' -and
+            $text -cne "command data get entity $identity equipment") {
             throw 'The pinned /data parser rejects unrestricted entity selectors.'
         }
         switch -Regex ($text) {
             '^execute ' { throw 'Missing command prefix' }
+            '^command execute if items entity ' {
+                $expected = 'command execute if items entity {0} weapon.mainhand minecraft:bow[minecraft:item_model="foundry_settlements:short_bow",minecraft:item_name={{translate:"item.foundry_settlements.short_bow"}},minecraft:custom_data={{foundry_settlements:{{weapon_profile:"foundry_settlements:short_bow"}}}},minecraft:count=1]' -f $identity
+                if ($text -cne $expected) { throw "Wrong actor or incomplete retained bow predicate: $text" }
+                if ($Name -in 'post-wrong-item','post-wrong-profile') {
+                    return [pscustomobject]@{success = $false; result = 0; chat = @('Test failed')}
+                }
+                return [pscustomobject]@{success = $true; result = 1}
+            }
             '^command execute if entity ' {
                 if ($text -match 'limit=') { throw 'A uniqueness count must check all matches.' }
                 $duplicate = switch ($Name) {
@@ -33,19 +44,38 @@ function Test-Case([string] $Name, [string] $ExpectedError) {
                 return [pscustomobject]@{entities = @([pscustomobject]@{type = $type; id = $id})}
             }
             '^command data get entity .* UUID$' {
-                $uuid = if ($text -match 'fs495_archer') { '[I; 1, -2, 3, 4]' } else { '[I; 5, 6, 7, 8]' }
+                $uuid = if ($text -match 'fs495_archer') {
+                    if ($Name -eq 'post-actor-swap' -and $mock.ownerRead) { '[I; 9, 9, 9, 9]' } else { '[I; 1, -2, 3, 4]' }
+                } else { '[I; 5, 6, 7, 8]' }
                 return [pscustomobject]@{success = $true; chat = @($uuid)}
+            }
+            'equipment.mainhand$' {
+                if ($Name -eq 'missing-live-mainhand' -and $mock.drafted) {
+                    return [pscustomobject]@{success = $false; chat = @('Found no elements matching equipment.mainhand')}
+                }
+                return [pscustomobject]@{success = $true; chat = @('{count: 1, id: "minecraft:bow", components: {"minecraft:custom_data": {foundry_settlements: {weapon_profile: "foundry_settlements:short_bow"}}}}')}
             }
             'equipment.offhand$' {
                 return [pscustomobject]@{success = $true; chat = @('{count: 1, id: "minecraft:arrow"}')}
             }
             'equipment$' {
+                $mock.postReads++
+                if ($Name -eq 'post-never-recovers' -or ($Name -eq 'post-transient' -and $mock.postReads -eq 1)) {
+                    return [pscustomobject]@{success = $false; chat = @('Found no elements matching equipment')}
+                }
+                if ($Name -eq 'post-read-error') {
+                    return [pscustomobject]@{success = $false; chat = @('No entity was found')}
+                }
                 $equipment = if ($Name -eq 'unspent') {
                     '{mainhand: {id: "minecraft:bow"}, offhand: {count: 1, id: "minecraft:arrow"}}'
+                } elseif ($Name -eq 'post-wrong-item') { '{mainhand: {id: "minecraft:stick"}}' }
+                elseif ($Name -eq 'post-wrong-profile') {
+                    '{mainhand: {id: "minecraft:bow", components: {"minecraft:custom_data": {foundry_settlements: {weapon_profile: "foundry_settlements:greatbow"}}}}}'
                 } else { '{mainhand: {id: "minecraft:bow"}}' }
                 return [pscustomobject]@{success = $true; chat = @($equipment)}
             }
             'Owner$' {
+                $mock.ownerRead = $true
                 $uuid = if ($Name -eq 'wrong-owner') { '[I; 0, 0, 0, 0]' } else { '[I; 1, -2, 3, 4]' }
                 return [pscustomobject]@{success = $true; chat = @($uuid)}
             }
@@ -60,11 +90,15 @@ function Test-Case([string] $Name, [string] $ExpectedError) {
             '^command foundry info ' {
                 if (!$mock.drafted) { throw 'Unexpected pre-draft info command.' }
                 $lines = @('Gear: MainHand short_bow, OffHand arrow')
-                if (!$mock.clicked) {
+                if ($Name -in 'sheet-missing-mainhand', 'missing-live-mainhand') {
+                    $lines = @('Doing: Drafted', 'Gear: OffHand arrow')
+                } elseif (!$mock.clicked) {
                     $lines += 'Archer: draw target none, ticks inactive, live ammo minecraft:arrow'
                 } elseif ($mock.tick -lt ($mock.clickTick + 81)) {
                     $lines += 'Archer: draw target 00000005000000060000000700000008, ticks 0/81, live ammo minecraft:arrow'
-                } elseif ($Name -eq 'refusal') {
+                } elseif ($Name -eq 'post-status-missing') {
+                    $lines += 'Archer: draw target none, ticks inactive, live ammo none'
+                } elseif ($Name -in 'refusal','post-refusal') {
                     $lines += 'Archer last release: refused: no projectile'
                 } else {
                     $lines += @('Archer: draw target none, ticks inactive, live ammo none', 'Archer last release: fired')
@@ -106,8 +140,28 @@ function Test-Case([string] $Name, [string] $ExpectedError) {
     if ($Name -eq 'duplicate-arrow' -and $transcript -match '(?m)^> (quit|command data get entity .* Owner)') {
         throw 'Duplicate projectiles were read as a singleton.'
     }
+    if ($Name -in 'sheet-missing-mainhand', 'missing-live-mainhand') {
+        $live = if ($Name -eq 'missing-live-mainhand') { 'False' } else { 'True' }
+        $before = '(?m)^MAINHAND before-draft ticks=\d+\.\.\d+ success=True .*weapon_profile'
+        $after = "(?m)^MAINHAND failed-draft-gate ticks=\d+\.\.\d+ success=$live "
+        if ($transcript -notmatch $before -or $transcript -notmatch $after -or
+            $transcript -notmatch '(?m)^Gear: OffHand arrow\r?$' -or
+            $transcript -match '(?m)^> mouse right click') {
+            throw 'Draft evidence is incomplete or the proof bypassed its equipment gate.'
+        }
+    }
     if ($Name -eq 'refusal' -and ($transcript -notmatch 'refused: no projectile' -or $transcript -notmatch 'failure.png')) {
         throw 'Refusal diagnostics were not collected.'
+    }
+    if ($Name -eq 'post-transient' -and
+        ([regex]::Matches($transcript, '(?m)^> mouse right click\r?$').Count -ne 1 -or
+         $transcript -notmatch '(?m)^POST-RELEASE .*offhand empty, fired')) {
+        throw 'Post-release recovery issued another attack or omitted final evidence.'
+    }
+    if ($Name -in 'post-wrong-item','post-wrong-profile' -and
+        ($transcript -notmatch '(?m)^Archer last release: fired\r?$' -or
+         [regex]::Matches($transcript, '(?m)^> mouse right click\r?$').Count -ne 1)) {
+        throw 'Expected one shot attempt and a false-positive sheet in the rejected live bow case.'
     }
     Write-Output "OK $Name"
 }
@@ -123,3 +177,13 @@ Test-Case 'unspent' 'offhand to be empty'
 Test-Case 'failed-quit' 'did not acknowledge quit'
 Test-Case 'failed-exit' 'did not exit cleanly'
 Test-Case 'refusal' 'one fresh non-player arrow'
+Test-Case 'sheet-missing-mainhand' 'Expected a freshly drafted archer'
+Test-Case 'missing-live-mainhand' 'Expected a freshly drafted archer'
+Test-Case 'post-transient' ''
+Test-Case 'post-never-recovers' 'Post-release gear and fired outcome were not verified'
+Test-Case 'post-read-error' 'Post-release equipment read failed'
+Test-Case 'post-actor-swap' 'Archer identity changed after release'
+Test-Case 'post-refusal' 'server reported a refused release'
+Test-Case 'post-wrong-item' 'does not contain the exact expected bow'
+Test-Case 'post-wrong-profile' 'does not contain the exact expected bow'
+Test-Case 'post-status-missing' 'Post-release gear and fired outcome were not verified'

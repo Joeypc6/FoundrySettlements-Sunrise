@@ -15,6 +15,12 @@ function Read-Uuid([string] $Text) {
     ($Matches[1..4] | ForEach-Object { ([int] $_).ToString('x8') }) -join ''
 }
 
+function Get-BowProofItem([string] $Mode, [switch] $ExactPredicate) {
+    $item = 'minecraft:bow[minecraft:item_model="foundry_settlements:{0}",minecraft:item_name={{translate:"item.foundry_settlements.{0}"}},minecraft:custom_data={{foundry_settlements:{{weapon_profile:"foundry_settlements:{0}"}}}}]' -f $Mode
+    if ($ExactPredicate) { return $item.TrimEnd(']') + ',minecraft:count=1]' }
+    $item
+}
+
 function Invoke-Proof($Control, [string] $Colonist, [string] $Bow, [string] $Evidence) {
     $warmup = @{ short_bow = 81; recurve_bow = 87; greatbow = 120 }[$Bow]
     $archer = '@e[type=foundry_settlements:colonist,tag=fs495_archer,distance=..16]'
@@ -56,6 +62,18 @@ function Invoke-Proof($Control, [string] $Colonist, [string] $Bow, [string] $Evi
         $Snapshot.projectiles | Where-Object { $_.kind -in 'Arrow', 'minecraft:arrow' }
     }
 
+    function Observe-MainHand([string] $Phase) {
+        try {
+            $before = (Snapshot).game_time
+            # Read the exact singleton already checked by UUID, independently of Foundry's sheet.
+            $hand = & $Control command "data get entity $archerData equipment.mainhand"
+            $after = (Snapshot).game_time
+            Add-Content -LiteralPath "$Evidence/transcript.txt" -Value "MAINHAND $Phase ticks=$before..$after success=$($hand.success) $($hand.chat -join ' ')"
+        } catch {
+            Add-Content -LiteralPath "$Evidence/transcript.txt" -Value "MAINHAND $Phase unavailable: $($_.Exception.Message)"
+        }
+    }
+
     $trusted = $false
     try {
         $archerId = Sole-Entity $archer 'foundry_settlements:colonist'
@@ -68,6 +86,7 @@ function Invoke-Proof($Control, [string] $Colonist, [string] $Bow, [string] $Evi
             throw 'Expected exactly one plain arrow in the archer offhand.'
         }
         Aim $archerId 'foundry_settlements:colonist'
+        Observe-MainHand 'before-draft'
         & $Control key r tap | Out-Null
         $draftDeadline = (Snapshot).game_time + 40
         do {
@@ -75,6 +94,7 @@ function Invoke-Proof($Control, [string] $Colonist, [string] $Bow, [string] $Evi
             $drafted = $info -match '(?m)^Archer: draw target none, ticks inactive, live ammo minecraft:arrow$'
         } until ($drafted -or (Snapshot).game_time -ge $draftDeadline)
         if (!$drafted -or $info -notmatch "(?m)^Gear: .*MainHand ${Bow}(?:,|$)" -or $info -match '(?m)^Archer last release:') {
+            Observe-MainHand 'failed-draft-gate'
             throw 'Expected a freshly drafted archer with the selected profile and no prior order or release.'
         }
 
@@ -108,12 +128,47 @@ function Invoke-Proof($Control, [string] $Colonist, [string] $Bow, [string] $Evi
         if ($same.Count -ne 1 -or $same[0].id -ne $arrows[0].id -or $same[0].player_owned -ne $false) {
             throw 'The arrow changed across the owner query.'
         }
-        $equipment = Chat "data get entity $archerData equipment"
-        if ($equipment -match '\boffhand"?\s*:') { throw 'Expected the archer offhand to be empty after release.' }
-        $outcome = Chat "foundry info $Colonist"
-        if ($outcome -notmatch '(?m)^Archer last release: fired$' -or $outcome -notmatch '(?m)^Archer: .*live ammo none$') {
-            throw 'Expected a fired outcome with no other eligible ammo.'
-        }
+        $archerActor = [guid]::ParseExact($archerUuid, 'N').ToString('D')
+        $retainedBow = Get-BowProofItem $Bow -ExactPredicate
+        $postStart = $confirmed.game_time
+        $postTick = $postStart
+        $postTimer = [Diagnostics.Stopwatch]::StartNew()
+        $postVerified = $false
+        do {
+            if ((Read-Uuid (Chat "data get entity $archerData UUID")) -ne $archerUuid) {
+                throw 'Archer identity changed after release.'
+            }
+            $gear = & $Control command "data get entity $archerActor equipment"
+            $equipment = $gear.chat -join "`n"
+            if ($gear.success -eq $true) {
+                if ($equipment -match '\boffhand"?\s*:') { throw 'Expected the archer offhand to be empty after release.' }
+                $outcome = Chat "foundry info $Colonist"
+                if ($outcome -match '(?m)^Archer last release: refused:') { throw 'The server reported a refused release.' }
+                $bowRetained = $false
+                if ($equipment -match '\bmainhand"?\s*:') {
+                    $exact = & $Control command "execute if items entity $archerActor weapon.mainhand $retainedBow"
+                    if ($exact.success -ne $true -or $exact.result -ne 1) {
+                        throw 'Post-release main hand does not contain the exact expected bow.'
+                    }
+                    $bowRetained = $true
+                }
+                $postVerified = $bowRetained -and $outcome -match "(?m)^Gear: .*MainHand ${Bow}(?:,|$)" -and
+                    $outcome -match '(?m)^Archer last release: fired$' -and
+                    $outcome -match '(?m)^Archer: .*live ammo none$'
+            } elseif ($equipment -notmatch '^Found no elements matching equipment$') {
+                throw "Post-release equipment read failed: $equipment"
+            }
+
+            $nextTick = (Snapshot).game_time
+            if ($nextTick -lt $postTick) { throw 'Server tick moved backward after release.' }
+            $postTick = $nextTick
+            if ($postTick -gt ($postStart + 120) -or $postTimer.Elapsed.TotalSeconds -ge 20) {
+                $postVerified = $false
+                break
+            }
+        } until ($postVerified -or $postTick -ge ($postStart + 120))
+        if (!$postVerified) { throw "Post-release gear and fired outcome were not verified (ticks $postStart..$postTick)." }
+        Add-Content -LiteralPath "$Evidence/transcript.txt" -Value "POST-RELEASE ticks=$postStart..$postTick actor=${archerUuid}: bow retained, offhand empty, fired"
         & $Control screenshot (Join-Path $Evidence "$Bow.png") | Out-Null
         "$Bow arrow=$($same[0].id) owner=$owner target=$targetUuid ticks=$($before.game_time)..$($confirmed.game_time) offhand=1->0"
     } catch {
