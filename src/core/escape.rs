@@ -5,7 +5,7 @@
 use std::cell::Cell as Flag;
 use std::collections::{HashMap, HashSet};
 
-use super::camp::{Camp, Task, TaskKind, block_of, standable};
+use super::camp::{Camp, DirectOrder, Task, TaskKind, block_of, standable};
 use super::jobs::{Action, Stage};
 use super::pathing::{self, Cell, Kind};
 use super::{BlockView, ColonistId, Pos, Vec3, World, short};
@@ -148,6 +148,33 @@ fn solid_cell(c: Cell) -> bool {
 /// Whether the colonist at `pos` can walk to any of `goals`.
 pub fn judge(w: &dyn World, pos: Vec3, goals: &[Pos], strict: Option<pathing::Traversal>) -> Verdict {
     judge_with(w, &HashMap::new(), pos, goals, strict)
+}
+
+fn defer_for_horse_approach(verdict: Verdict, progressing: impl FnOnce() -> bool) -> bool {
+    verdict == Verdict::Trapped && progressing()
+}
+
+#[cfg(test)]
+#[test]
+fn a_foot_escape_defers_only_a_trapped_verdict_with_a_certified_approach() {
+    assert!(defer_for_horse_approach(Verdict::Trapped, || true));
+    assert!(!defer_for_horse_approach(Verdict::Trapped, || false));
+    for verdict in [Verdict::Unknown, Verdict::Buried, Verdict::Free] {
+        assert!(!defer_for_horse_approach(verdict, || panic!("this verdict must retain its normal behavior")));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_sealed_room_with_a_goal_at_the_colonists_feet_still_needs_escape() {
+    let read = |p| if matches!(p, [0, 64..=65, 0]) { Cell::AIR } else { Cell::of("minecraft:stone", false, &FULL) };
+    let here = [0.5, 64.0, 0.5];
+    for strict in [None, Some(pathing::Traversal::default())] {
+        let home = route(&read, here, [5, 64, 0], strict);
+        assert_eq!(home, Verdict::Trapped);
+        assert_eq!(route(&read, here, [0, 64, 0], strict), Verdict::Free);
+        assert!(!defer_for_horse_approach(home, || false));
+    }
 }
 
 /// A partial route can guide walking, but cannot prove an escape or justify editing terrain.
@@ -562,9 +589,17 @@ impl Camp {
         }
         let goals = self.escape_goals(i);
         let verdict = judge(&*w, pos, &goals, self.rt.rules.task_queue.then(|| w.traversal(id)));
+        let c = &self.colonists[i];
+        // A progressing reserved approach is temporary access to transport for
+        // this order. Its controller already verified the actual approach path.
+        let approaching_horse = defer_for_horse_approach(verdict, ||
+            matches!(c.order, Some(DirectOrder::MoveTo(goal)) if c.task.as_ref().is_some_and(|task|
+                task.kind == TaskKind::Order && task.stages.front().is_some_and(|stage|
+                    stage.at == goal && matches!(stage.action, Action::Hold))) && w.progressing_horse_approach(id, goal)));
+        let verdict = if approaching_horse { Verdict::Free } else { verdict };
         match verdict {
             Verdict::Free => {
-                self.rt.escape.next.insert(id, now + CHECK_FREE);
+                self.rt.escape.next.insert(id, now + if approaching_horse { CHECK_TRAPPED } else { CHECK_FREE });
                 if let Some(case) = self.rt.escape.cases.remove(&id) {
                     self.escape_freed(i, w, case, &goals, now);
                 }

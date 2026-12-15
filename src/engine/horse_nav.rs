@@ -110,6 +110,8 @@ fn goal_distance(position: [f64; 3], goal: Pos) -> f64 {
     position.into_iter().zip(goal).map(|(a, b)| (a - f64::from(b)).powi(2)).sum::<f64>().sqrt()
 }
 
+const APPROACH_PROGRESS_TICKS: u64 = 20;
+
 #[derive(Clone, Copy)]
 struct Trip {
     level: LevelRef,
@@ -179,6 +181,9 @@ struct Approach {
     target: Pos,
     started: u64,
     refreshed: u64,
+    best_distance: f64,
+    last_progress: Option<u64>,
+    observed_at: [f64; 3],
 }
 
 impl Approach {
@@ -193,6 +198,55 @@ impl Approach {
             && now >= self.refreshed && now - self.refreshed <= 1
             && now >= self.started && now - self.started < 200
     }
+
+    fn refresh(&mut self, request: RouteRequest, at: [f64; 3], now: u64, complete_path: bool) -> bool {
+        if !complete_path {
+            self.last_progress = None;
+            return false;
+        }
+        let distance = goal_distance(at, self.target);
+        if distance + 0.5 <= self.best_distance {
+            self.best_distance = distance;
+            self.last_progress = Some(now);
+        }
+        self.request = request;
+        self.refreshed = now;
+        self.observed_at = at;
+        true
+    }
+
+    fn protects_escape(&self, level: LevelRef, rider: u128, goal: Pos, at: [f64; 3], now: u64) -> bool {
+        self.matches(level, rider, goal, now)
+            && self.last_progress.is_some_and(|progress| now >= progress && now - progress < APPROACH_PROGRESS_TICKS)
+            && self.observed_at.into_iter().zip(at).map(|(a, b)| (a - b).powi(2)).sum::<f64>() <= 4.0
+    }
+}
+
+pub(super) fn progressing_horse_approach(host: &dyn ServerHost, level: LevelRef, rider: EntityRef,
+    uuid: u128, goal: Pos, now: u64) -> bool {
+    if !REQUESTS.with(|requests| { let requests = requests.borrow(); requests.enabled && requests.horse })
+        || rider.is_alive(host) != Some(true) || rider.is_passenger(host) != Some(false)
+        || rider.on_ground(host) != Some(true) { return false; }
+    let Some(at) = rider.position(host) else { return false; };
+    let approach = NAV.with(|nav| reserved_progressing_approach(&nav.borrow(), level, uuid, goal, at, now));
+    let Some(approach) = approach else { return false; };
+    if !following_approach(approach.target, super::state::steering(rider).map(|(goal, _)| goal), super::pathing::end(rider)) {
+        return false;
+    }
+    let Some(horse) = level.entity_by_uuid(host, EntityUuid(approach.horse)) else { return false; };
+    horse.is_alive(host) == Some(true) && horse.is_vehicle(host) == Some(false)
+        && horse.position(host).is_some_and(|at| goal_distance(at, approach.target) <= 2.5)
+        && host.mob(horse).and_then(|mob| mob.is_done(host)) == Some(true)
+}
+
+fn following_approach(target: Pos, steering: Option<Pos>, complete_end: Option<[f64; 3]>) -> bool {
+    steering == Some(target)
+        && complete_end.is_some_and(|end| end.map(|coordinate| coordinate.floor() as i32) == target)
+}
+
+fn reserved_progressing_approach(nav: &Navigation, level: LevelRef, rider: u128, goal: Pos, at: [f64; 3], now: u64) -> Option<Approach> {
+    let horse = nav.horses.tracked_horse(level, rider)?;
+    nav.approaches.iter().copied().find(|a| a.horse == horse && a.protects_escape(level, rider, goal, at, now))
 }
 
 pub fn approach_target(level: LevelRef, rider: u128, goal: Pos, now: u64) -> Option<Pos> {
@@ -425,10 +479,9 @@ fn update_approaches(host: &mut dyn ServerHost, level: LevelRef, now: u64, reque
             if !valid { return false; }
             let Some(at) = rider.and_then(|rider| rider.position(&*host)) else { return false };
             let Some(horse_at) = horse.and_then(|horse| horse.position(&*host)) else { return false };
-            if goal_distance(horse_at, approach.target) > 2.5 || !super::pathing::reachable(&*host, level, at, approach.target, r.traversal) { return false; }
-            approach.request = *r;
-            approach.refreshed = now;
-            true
+            if goal_distance(horse_at, approach.target) > 2.5 { return false; }
+            let complete = super::pathing::reachable(&*host, level, at, approach.target, r.traversal);
+            approach.refresh(*r, at, now, complete)
         });
         if !valid {
             horses.abandon_expected(level, approach.request.rider, approach.horse);
@@ -447,7 +500,9 @@ fn update_approaches(host: &mut dyn ServerHost, level: LevelRef, now: u64, reque
             let Some(at) = rider.position(&*host) else { continue };
             if !super::pathing::reachable(&*host, level, at, candidate.approach, request.traversal) { continue; }
             if horses.reserve_approach(level, request.rider, candidate.horse_uuid) {
-                approaches.push(Approach { level, request: *request, horse: candidate.horse_uuid, target: candidate.approach, started: now, refreshed: now });
+                approaches.push(Approach { level, request: *request, horse: candidate.horse_uuid,
+                    target: candidate.approach, started: now, refreshed: now,
+                    best_distance: goal_distance(at, candidate.approach), last_progress: None, observed_at: at });
             }
         }
     }
@@ -647,6 +702,83 @@ mod tests {
     use super::*;
     use crate::engine::state;
 
+    fn escape_approach(rider: u128, horse: u128) -> Approach {
+        Approach {
+            level: level(),
+            request: RouteRequest { rider, colony: 1, goal: [439, 120, -118], legs: 1, hands: 2, traversal: Default::default() },
+            horse,
+            target: [396, 120, -118],
+            started: 100,
+            refreshed: 100,
+            best_distance: 9.0,
+            last_progress: None,
+            observed_at: [387.0, 120.0, -118.0],
+        }
+    }
+
+    #[test]
+    fn escape_protection_uses_progress_to_the_reserved_approach_instead_of_the_final_order() {
+        let mut nav = Navigation::default();
+        let mut approach = escape_approach(5, 50);
+        let at = [391.0, 120.0, -118.0];
+        let goal = approach.request.goal;
+        // Only the path to the actual approach has been checked. The distant
+        // order is an identity check, regardless of its reachability.
+        assert!(approach.refresh(approach.request, at, 110, true));
+        nav.approaches.push(approach);
+        assert!(reserved_progressing_approach(&nav, level(), 5, goal, at, 111).is_none());
+        assert!(nav.horses.reserve_approach(level(), 5, 50));
+        assert_eq!(reserved_progressing_approach(&nav, level(), 5, goal, at, 111).unwrap().target, [396, 120, -118]);
+        assert!(reserved_progressing_approach(&nav, level(), 5, [391, 120, -118], at, 111).is_none());
+        assert!(reserved_progressing_approach(&nav, level(), 5, goal, [391.0, 98.0, -118.0], 111).is_none());
+        assert!(reserved_progressing_approach(&nav, level(), 5, goal, at, 112).is_none());
+        nav.horses.abandon_expected(level(), 5, 50);
+        assert!(nav.horses.reserve_approach(level(), 5, 51));
+        assert!(reserved_progressing_approach(&nav, level(), 5, goal, at, 111).is_none());
+        nav.approaches.clear();
+        assert!(reserved_progressing_approach(&nav, level(), 5, goal, at, 111).is_none());
+    }
+
+    #[test]
+    fn a_stationary_or_incomplete_approach_cannot_protect_escape() {
+        let mut approach = escape_approach(5, 50);
+        let at = [391.0, 120.0, -118.0];
+        let goal = approach.request.goal;
+        let feet = [396.0, 120.0, -118.0];
+        let mut already_there = Approach { best_distance: 0.0, observed_at: feet, ..approach };
+        assert!(already_there.refresh(already_there.request, feet, 101, true));
+        assert!(!already_there.protects_escape(level(), 5, goal, feet, 101));
+        assert!(!approach.refresh(approach.request, at, 101, false));
+        assert!(!approach.protects_escape(level(), 5, goal, at, 101));
+        assert!(approach.refresh(approach.request, at, 110, true));
+        assert!(approach.refresh(approach.request, at, 129, true));
+        assert!(approach.protects_escape(level(), 5, goal, at, 129));
+        assert!(approach.refresh(approach.request, at, 130, true));
+        assert!(!approach.protects_escape(level(), 5, goal, at, 130));
+        assert!(approach.refresh(approach.request, feet, 299, true));
+        assert!(!approach.protects_escape(level(), 5, goal, feet, 300));
+        assert!(following_approach(approach.target, Some(approach.target), Some([396.5, 120.0, -117.5])));
+        assert!(!following_approach(approach.target, Some(approach.target), None));
+        assert!(!following_approach(approach.target, Some(approach.target), Some([395.5, 120.0, -117.5])));
+        assert!(!following_approach(approach.target, Some(goal), Some([396.5, 120.0, -117.5])));
+    }
+
+    #[test]
+    fn escape_protection_does_not_leak_to_other_colonists() {
+        let mut nav = Navigation::default();
+        let at = [391.0, 120.0, -118.0];
+        for rider in 1..=64 {
+            let mut approach = escape_approach(rider, rider + 100);
+            assert!(nav.horses.reserve_approach(level(), rider, approach.horse));
+            if rider == 16 { assert!(approach.refresh(approach.request, at, 101, true)); }
+            nav.approaches.push(approach);
+        }
+        let goal = nav.approaches[0].request.goal;
+        let protected: Vec<_> = (1..=64).filter(|&rider|
+            reserved_progressing_approach(&nav, level(), rider, goal, at, 101).is_some()).collect();
+        assert_eq!(protected, [16]);
+    }
+
     #[test]
     fn recovery_observation_requires_positive_live_identity() {
         use super::super::animals::horse_recovery::Observation;
@@ -675,7 +807,8 @@ mod tests {
     #[test]
     fn approach_redirect_requires_exact_fresh_request_and_expires() {
         let request = RouteRequest { rider: 1, colony: 2, goal: [40, 0, 0], legs: 1, hands: 0, traversal: Default::default() };
-        let approach = Approach { level: level(), request, horse: 10, target: [4, 0, 0], started: 10, refreshed: 20 };
+        let approach = Approach { level: level(), request, horse: 10, target: [4, 0, 0], started: 10, refreshed: 20,
+            best_distance: 4.0, last_progress: None, observed_at: [0.0; 3] };
         assert!(approach.matches(level(), 1, [40, 0, 0], 21));
         assert!(!approach.matches(level(), 2, [40, 0, 0], 21));
         assert!(!approach.matches(level(), 1, [41, 0, 0], 21));

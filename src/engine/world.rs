@@ -1548,6 +1548,11 @@ impl World for SunriseWorld<'_, '_> {
         self.entities.get(&c).is_some_and(|e| e.is_passenger(&**self.host.borrow()) == Some(true))
     }
 
+    fn progressing_horse_approach(&self, c: ColonistId, goal: Pos) -> bool {
+        let (Some(&rider), Some(&uuid)) = (self.entities.get(&c), self.uuids.get(&c)) else { return false; };
+        super::horse_nav::progressing_horse_approach(&**self.host.borrow(), self.level, rider, uuid, goal, self.time)
+    }
+
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
             if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
