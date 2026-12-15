@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " I ",
+    "GLG",
+    " C "
+  ],
+  "key": {
+    "I": "minecraft:iron_nugget",
+    "G": "minecraft:glass_pane",
+    "L": "foundry_settlements:electric_light",
+    "C": "foundry_settlements:tin_cable_1x"
+  },
+  "result": {
+    "id": "foundry_settlements:electric_lantern",
+    "count": 1
+  }
+}

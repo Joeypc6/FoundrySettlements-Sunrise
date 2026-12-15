@@ -686,10 +686,22 @@ pub struct PowerSummary {
     pub capacity_eu: u64,
     pub brownout: bool,
     pub shed_count: u32,
+    #[serde(default)]
+    pub battery_stored_eu: u64,
+    #[serde(default)]
+    pub battery_capacity_eu: u64,
+    #[serde(default)]
+    pub loaded_battery_eu: u64,
     pub lights_shed: bool,
     pub freezer_shed: bool,
     pub burnt_cables: u32,
     pub broken_machines: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct BatteryShipment {
+    swap: super::jobs::BatterySwap,
+    battery: super::battery::BatteryItem,
 }
 
 /// World-wide power grid state. Saved in `world.json`; networks are recomputed lazily when chunks
@@ -715,6 +727,8 @@ pub struct PowerGrid {
     sink_amps: BTreeMap<Pos, u32>,
     #[serde(skip)]
     scattered_batteries: Vec<(Pos, Vec<super::battery::BatteryItem>)>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    battery_shipments: BTreeMap<u128, BatteryShipment>,
 }
 
 impl PowerGrid {
@@ -903,8 +917,7 @@ impl PowerGrid {
                     c.reset_tick_telemetry();
                 }
                 PowerNode::BatteryBuffer(b) => {
-                    b.last_voltage = 0;
-                    b.last_amps = 0;
+                    b.reset_tick();
                 }
                 PowerNode::Generator(g) => {
                     g.reset_tick_telemetry();
@@ -1045,7 +1058,7 @@ impl PowerGrid {
         ) {
             let mut sent = 0;
             for _ in 0..packet.amps {
-                if self.deliver_to_sink(start, via_face.opposite(), packet.voltage, rules, events) {
+                if self.deliver_to_sink(start, via_face.opposite(), packet.voltage, packet.voltage, rules, events) {
                     sent += 1;
                 } else {
                     break;
@@ -1107,7 +1120,7 @@ impl PowerGrid {
                 continue;
             }
 
-            if self.deliver_to_sink(sink_pos, sink_face, delivered_v, rules, events) {
+            if self.deliver_to_sink(sink_pos, sink_face, delivered_v, packet.voltage, rules, events) {
                 sent += 1;
             } else {
                 break;
@@ -1373,7 +1386,7 @@ impl PowerGrid {
                     }
                     Some(PowerNode::BatteryBuffer(b)) => {
                         has_source = true;
-                        supply_eu = supply_eu.saturating_add(b.max_amps_out().saturating_mul(b.max_voltage()));
+                        supply_eu = supply_eu.saturating_add((b.max_amps_out() + b.output_amps_this_tick()).saturating_mul(b.max_voltage()));
                     }
                     Some(PowerNode::Consumer(c)) => {
                         consumers.push((cur, c.kind, c.kind.draw_eu_per_tick()));
@@ -1432,8 +1445,15 @@ impl PowerGrid {
                     s.capacity_eu = s.capacity_eu.saturating_add(u64::from(c.capacity_eu()));
                 }
                 PowerNode::BatteryBuffer(b) => {
-                    s.stored_eu = s.stored_eu.saturating_add(b.total_stored_eu());
-                    s.capacity_eu = s.capacity_eu.saturating_add(b.total_capacity_eu(rules));
+                    let stored = b.total_stored_eu();
+                    let capacity = b.total_capacity_eu(rules);
+                    s.stored_eu = s.stored_eu.saturating_add(stored);
+                    s.capacity_eu = s.capacity_eu.saturating_add(capacity);
+                    s.battery_stored_eu = s.battery_stored_eu.saturating_add(stored);
+                    s.battery_capacity_eu = s.battery_capacity_eu.saturating_add(capacity);
+                    if self.is_pos_loaded(pos) {
+                        s.loaded_battery_eu = s.loaded_battery_eu.saturating_add(b.dispatchable_eu());
+                    }
                 }
                 PowerNode::Transformer(t) => {
                     s.stored_eu = s.stored_eu.saturating_add(u64::from(t.stored_eu));
@@ -1485,6 +1505,156 @@ impl PowerGrid {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A standalone light or freezer uses an adjacent battery buffer as its battery dock.
+    fn remote_battery_dock(&self, at: Pos, buffer: &BatteryBufferState) -> bool {
+        let consumer = buffer.out_face.step(at);
+        self.is_pos_loaded(consumer)
+            && matches!(self.node(consumer), Some(PowerNode::Consumer(c))
+                if matches!(c.kind, ConsumerKind::ElectricLight | ConsumerKind::ElectricFreezer)
+                    && c.max_voltage() == buffer.max_voltage())
+            && Face::ALL.into_iter().all(|face| {
+                [at, consumer].into_iter().all(|pos| {
+                    let neighbor = face.step(pos);
+                    neighbor == at || neighbor == consumer
+                        || matches!(self.node(neighbor), None | Some(PowerNode::BurntCable))
+                })
+            })
+    }
+
+    pub(crate) fn battery_swap_candidates(&self, center: Pos, radius: i32) -> Vec<super::jobs::BatterySwap> {
+        let mut sources = Vec::new();
+        let mut targets = Vec::new();
+        for (&pos, node) in &self.nodes {
+            let PowerNode::BatteryBuffer(buffer) = node else { continue };
+            if !self.is_pos_loaded(pos)
+                || (i64::from(pos[0]) - i64::from(center[0])).abs() > i64::from(radius)
+                || (i64::from(pos[2]) - i64::from(center[2])).abs() > i64::from(radius)
+            {
+                continue;
+            }
+            let remote = self.remote_battery_dock(pos, buffer);
+            for (slot, battery) in buffer.slots.iter().enumerate() {
+                if self.battery_slot_reserved(pos, slot) {
+                    continue;
+                }
+                let Some(battery) = battery else { continue };
+                if battery.tier != buffer.tier {
+                    continue;
+                }
+                let voltage = u64::from(buffer.max_voltage());
+                if remote && battery.stored_eu < voltage {
+                    targets.push((pos, slot, buffer.tier));
+                } else if !remote && battery.stored_eu >= voltage {
+                    sources.push((pos, slot, buffer.tier));
+                }
+            }
+        }
+        targets
+            .into_iter()
+            .flat_map(|(target, target_slot, tier)| {
+                sources.iter().copied().filter(move |&(_, _, source_tier)| source_tier == tier)
+                    .map(move |(source, source_slot, _)| super::jobs::BatterySwap { source, source_slot, target, target_slot, tier })
+            })
+            .collect()
+    }
+
+    pub(crate) fn battery_slot_reserved(&self, pos: Pos, slot: usize) -> bool {
+        self.battery_shipments.values().any(|shipment| {
+            let swap = shipment.swap;
+            (swap.source == pos && swap.source_slot == slot) || (swap.target == pos && swap.target_slot == slot)
+        })
+    }
+
+    fn battery_swap_slots(&self, swap: &super::jobs::BatterySwap) -> Result<(&BatteryBufferState, &BatteryBufferState), super::Reason> {
+        if !self.is_pos_loaded(swap.source) || !self.is_pos_loaded(swap.target) {
+            return Err(super::Reason::Unloaded);
+        }
+        let valid = |pos, slot, remote| match self.node(pos) {
+            Some(PowerNode::BatteryBuffer(buffer))
+                if buffer.tier == swap.tier && slot < buffer.slot_count() && self.remote_battery_dock(pos, buffer) == remote => Some(buffer),
+            _ => None,
+        };
+        let refused = || super::Reason::Refused("battery swap unavailable".into());
+        Ok((valid(swap.source, swap.source_slot, false).ok_or_else(refused)?, valid(swap.target, swap.target_slot, true).ok_or_else(refused)?))
+    }
+
+    pub(crate) fn battery_swap_pickup(&mut self, courier: u128, swap: &super::jobs::BatterySwap) -> Result<(), super::Reason> {
+        let refused = || super::Reason::Refused("battery swap unavailable".into());
+        if self.battery_shipments.contains_key(&courier)
+            || self.battery_slot_reserved(swap.source, swap.source_slot)
+            || self.battery_slot_reserved(swap.target, swap.target_slot)
+        {
+            return Err(refused());
+        }
+        let (source, target) = self.battery_swap_slots(swap)?;
+        let voltage = u64::from(swap.tier.voltage());
+        let battery = source.slots[swap.source_slot].filter(|b| b.tier == swap.tier && b.stored_eu >= voltage).ok_or_else(refused)?;
+        if !target.slots[swap.target_slot].is_some_and(|b| b.tier == swap.tier && b.stored_eu < voltage) {
+            return Err(refused());
+        }
+        if let Some(PowerNode::BatteryBuffer(source)) = self.nodes.get_mut(&swap.source) {
+            source.slots[swap.source_slot] = None;
+        }
+        self.battery_shipments.insert(courier, BatteryShipment { swap: *swap, battery });
+        Ok(())
+    }
+
+    pub(crate) fn battery_swap(&mut self, courier: u128, swap: &super::jobs::BatterySwap) -> Result<(), super::Reason> {
+        let refused = || super::Reason::Refused("battery swap unavailable".into());
+        let shipment = self.battery_shipments.get(&courier).copied().filter(|shipment| shipment.swap == *swap).ok_or_else(refused)?;
+        let (source, target) = self.battery_swap_slots(swap)?;
+        if source.slots[swap.source_slot].is_some() {
+            return Err(refused());
+        }
+        let voltage = u64::from(swap.tier.voltage());
+        let depleted = target.slots[swap.target_slot].filter(|b| b.tier == swap.tier && b.stored_eu < voltage).ok_or_else(refused)?;
+        if let Some(PowerNode::BatteryBuffer(source)) = self.nodes.get_mut(&swap.source) {
+            source.slots[swap.source_slot] = Some(depleted);
+        }
+        if let Some(PowerNode::BatteryBuffer(target)) = self.nodes.get_mut(&swap.target) {
+            target.slots[swap.target_slot] = Some(shipment.battery);
+        }
+        self.battery_shipments.remove(&courier);
+        Ok(())
+    }
+
+    pub(crate) fn has_battery_shipments(&self) -> bool {
+        !self.battery_shipments.is_empty()
+    }
+
+    /// Put orphaned shipments back into their source, or propose a drop if that slot was lost.
+    /// A drop remains in escrow until the caller confirms it spawned.
+    pub(crate) fn recover_battery_swaps(&mut self, active: &[(u128, super::jobs::BatterySwap)], dirty: &mut bool) -> Vec<(u128, Pos, super::battery::BatteryItem)> {
+        let mut drops = Vec::new();
+        for (&courier, shipment) in &self.battery_shipments {
+            let swap = shipment.swap;
+            if active.contains(&(courier, swap)) || !self.loaded_chunks.contains(&chunk_of(swap.source)) {
+                continue;
+            }
+            let slot = match self.nodes.get_mut(&swap.source) {
+                Some(PowerNode::BatteryBuffer(source)) if source.tier == swap.tier => source.slots.get_mut(swap.source_slot),
+                _ => None,
+            };
+            if let Some(vacant @ None) = slot {
+                *vacant = Some(shipment.battery);
+                *dirty = true;
+            } else {
+                drops.push((courier, swap.source, shipment.battery));
+            }
+        }
+        self.battery_shipments.retain(|courier, shipment| {
+            let swap = shipment.swap;
+            active.contains(&(*courier, swap))
+                || !self.loaded_chunks.contains(&chunk_of(swap.source))
+                || drops.iter().any(|(try_drop, _, _)| try_drop == courier)
+        });
+        drops
+    }
+
+    pub(crate) fn confirm_battery_recovery_drop(&mut self, courier: u128) {
+        self.battery_shipments.remove(&courier);
     }
 
     /// Every battery buffer as `(pos, comparator signal, chunk loaded)`.
@@ -1624,7 +1794,7 @@ impl PowerGrid {
                 used < max_in
             }
             Some(PowerNode::RfConverter(c)) => face == c.out_face && voltage > VoltageTier::Lv.voltage(),
-            Some(PowerNode::BatteryBuffer(b)) => b.accepts_on_face(face) && used < b.max_amps_in(rules),
+            Some(PowerNode::BatteryBuffer(b)) => b.accepts_on_face(face) && (voltage > b.max_voltage() || (voltage == b.max_voltage() && b.max_amps_in(rules) > 0)),
             Some(PowerNode::Generator(g)) => g.emits_on_face(face) && voltage > g.max_voltage(),
             Some(PowerNode::Consumer(c)) => {
                 used < c.max_amps() && (voltage > c.max_voltage() || (!c.shed && c.stored_eu < c.capacity_eu()))
@@ -1633,8 +1803,8 @@ impl PowerGrid {
         }
     }
 
-    fn deliver_to_sink(&mut self, pos: Pos, face: Face, voltage: u32, rules: &Rules, events: &mut Vec<PowerEvent>) -> bool {
-        if !self.sink_can_accept(pos, face, voltage, rules) {
+    fn deliver_to_sink(&mut self, pos: Pos, face: Face, voltage: u32, nominal_voltage: u32, rules: &Rules, events: &mut Vec<PowerEvent>) -> bool {
+        if !self.sink_can_accept(pos, face, nominal_voltage, rules) {
             return false;
         }
         match self.nodes.get_mut(&pos) {

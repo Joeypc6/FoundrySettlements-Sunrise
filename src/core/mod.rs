@@ -942,6 +942,15 @@ pub trait World {
     /// Game time in ticks.
     fn time(&self) -> u64;
     /// Loaded generator positions in the claim around `heart`.
+    fn battery_swap_candidates(&self, _center: Pos, _radius: i32) -> Vec<jobs::BatterySwap> {
+        Vec::new()
+    }
+    fn battery_swap_pickup(&mut self, _courier: u128, _swap: &jobs::BatterySwap) -> Result<(), Reason> {
+        Err(Reason::Refused("battery swap unavailable".into()))
+    }
+    fn battery_swap(&mut self, _courier: u128, _swap: &jobs::BatterySwap) -> Result<(), Reason> {
+        Err(Reason::Refused("battery swap unavailable".into()))
+    }
     fn raid_generators(&self, _heart: Pos, _radius: i32) -> Vec<Pos> { Vec::new() }
     /// Whether colonists should be asleep.
     fn is_night(&self) -> bool;

@@ -152,6 +152,10 @@ pub(crate) fn open_seller(host: &mut dyn ServerHost, player: PlayerRef, mob: u12
     show(host, player, no_camp(), Screen::Seller { mob }, MenuReplace::CloseFirst, 0)
 }
 
+pub(crate) fn open_battery_buffer(host: &mut dyn ServerHost, player: PlayerRef, pos: crate::core::Pos) -> Result<(), Text> {
+    show(host, player, no_camp(), Screen::BatteryBuffer { pos }, MenuReplace::CloseFirst, 0)
+}
+
 /// Builds the window and (re)opens the menu.
 fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: Screen, replace: MenuReplace, scroll: u16) -> Result<(), Text> {
     let uuid = player.uuid();
@@ -180,6 +184,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
                     ui::factions::view_campless(&roster, &s.evolution.evolution, faction, pane, scroll)
                 })
             }
+            Screen::BatteryBuffer { pos } => super::battery::window_view(host, player, pos).ok_or_else(gone)?,
             Screen::Reactivate { pos } => {
                 let existing = with_state(|s| {
                     s.camps
@@ -477,6 +482,13 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         if id.act == ui::ids::Act::CargoOffer { consume_cargo_offer(s, uuid, id) } else { window_click(s, uuid, id) }
     }) else { return };
     let Some(player) = host.player(uuid) else { return };
+    if let (Screen::BatteryBuffer { pos }, Click::BatterySlot { pos: target, slot, extract }) = (screen, &click) {
+        if pos == *target {
+            super::battery::window_press(host, player, pos, usize::from(*slot), *extract);
+            go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
+        }
+        return;
+    }
     if let (Screen::Seller { mob }, Click::Seller(act)) = (screen, &click) {
         super::mobs::seller::press(&super::mobs::seller::Game, host, uuid, mob, act, id.scroll);
         return;

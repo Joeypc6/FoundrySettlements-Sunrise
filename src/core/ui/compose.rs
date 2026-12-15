@@ -251,6 +251,30 @@ pub fn compose_at(view: &View, scroll: usize, column: usize, env: &Env) -> Frame
 /// [`compose_at`] on a screen of `viewport` GUI pixels: a window that [`reflows`] fits itself to it.
 pub fn compose_at_sized(view: &View, scroll: usize, column: usize, viewport: [f32; 2], env: &Env) -> Frame {
     let page = Page::fitted(viewport);
+    if let Body::BatteryBuffer(buffer) = &view.body {
+        let n = buffer.slots.len();
+        let columns = (n as f32).sqrt() as usize;
+        let cell = if n == 1 { 112.0 } else { 68.0 };
+        let gap = 8.0;
+        let width = columns as f32 * cell + (columns.saturating_sub(1)) as f32 * gap;
+        let left = (paper::SIZE[0] - width) / 2.0;
+        let top = 68.0;
+        let mut cmds = vec![Cmd::Text { text: view.title.render(env.tr), at: [left, 40.0], argb: 0xFF302418, shadow: false, scale: 1.0 }, Cmd::Text { text: format!("{} • {}/{} EU", format!("{:?}", buffer.tier).to_uppercase(), buffer.slots.iter().flatten().map(|v| v.0).sum::<u64>(), buffer.slots.iter().flatten().map(|v| v.1).sum::<u64>()), at: [left, 54.0], argb: 0xFF514533, shadow: false, scale: 0.8 }];
+        let mut hits = Vec::new();
+        for (i, charge) in buffer.slots.iter().enumerate() {
+            let row = i / columns;
+            let col = i % columns;
+            let rect = [left + col as f32 * (cell + gap), top + row as f32 * (cell + gap), cell, cell];
+            cmds.push(Cmd::Fill { rect, argb: if charge.is_some() { 0xFF665437 } else { 0xFFB9AA89 } });
+            cmds.push(Cmd::Fill { rect: [rect[0] + 2.0, rect[1] + 2.0, cell - 4.0, cell - 4.0], argb: 0xFFE6D9B9 });
+            let label = match charge { Some((eu, cap)) => format!("{eu}/{cap} EU"), None => "Empty".to_owned() };
+            cmds.push(Cmd::Text { text: label, at: [rect[0] + 6.0, rect[1] + cell / 2.0 - 4.0], argb: 0xFF302418, shadow: false, scale: if n == 16 { 0.65 } else { 0.8 } });
+            if (charge.is_some() && buffer.can_extract) || (charge.is_none() && buffer.can_insert) {
+                hits.push(Hit { rect, target: Target::Send(Id::new(Act::BatterySlot, i as u16)), enabled: true, tip: None });
+            }
+        }
+        return Frame { size: paper::SIZE, cmds, hits, list: None, scroll: 0, pan: None, cuts: Vec::new() };
+    }
     if let Body::BuildPalette(p) = &view.body {
         return build_palette::compose_default(p, view.hidden_tabs, scroll, env);
     }

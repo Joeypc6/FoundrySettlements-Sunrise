@@ -2870,6 +2870,7 @@ impl Camp {
         self.plan_diet(w, now);
         self.plan_needs(now);
         self.plan_electrician(w, &mut board);
+        self.plan_battery_swaps(w, &mut board);
         self.plan_revivals(w, &mut board);
         self.rt.board = board;
     }
@@ -4734,6 +4735,14 @@ impl Camp {
             Action::TakePart { pos } => self.do_take_part(i, w, *pos, now),
             Action::PlacePart { pos } => self.do_place_part(i, w, *pos, now),
             Action::Haul { corpse, to, grave } => self.haul_corpse(id, w, *corpse, *to, *grave, now),
+            Action::BatterySwapPickup { swap } => {
+                w.battery_swap_pickup(self.colonists[i].uuid, swap)?;
+                Ok(true)
+            }
+            Action::BatterySwap { swap } => {
+                w.battery_swap(self.colonists[i].uuid, swap)?;
+                Ok(true)
+            }
             // FIRE-F4
             Action::Beat { pos } => self.do_beat(i, w, super::fire::BeatTarget::Fire(*pos)),
             Action::BeatOut { who } => self.do_beat(i, w, super::fire::BeatTarget::Colonist(ColonistId(*who))),
@@ -5117,6 +5126,19 @@ impl Camp {
                 urgent: true,
                 detail: Detail::RepairPower { block: rec.block_id.clone(), props: rec.props.clone(), clear_burnt },
             });
+        }
+    }
+
+    pub fn active_battery_swaps(&self) -> Vec<(u128, super::jobs::BatterySwap)> {
+        self.colonists.iter().filter_map(|c| match c.task.as_ref().map(|task| &task.kind) {
+            Some(TaskKind::Job(JobKey::BatterySwap { swap })) => Some((c.uuid, *swap)),
+            _ => None,
+        }).collect()
+    }
+
+    fn plan_battery_swaps(&self, w: &dyn World, board: &mut Vec<Job>) {
+        for swap in w.battery_swap_candidates(self.center, self.radius) {
+            board.push(Job { key: JobKey::BatterySwap { swap }, at: swap.source, urgent: true, detail: Detail::BatterySwap { swap } });
         }
     }
 
@@ -5580,6 +5602,7 @@ impl Camp {
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key) && !self.rt.reach.blocks(c.id, j.at)
             && !self.retry_later(c.id, &j.key)
             && !matches!(&j.detail, Detail::Place { item, .. } if self.awaiting_material(c.id, &j.key, item) && !cargo.get_or_init(|| w.cargo(c.id)).contains_key(item))
+            && !matches!(&j.key, JobKey::BatterySwap { swap } if self.rt.claims.keys().any(|key| matches!(key, JobKey::BatterySwap { swap: claimed } if swap.conflicts(*claimed))))
             && (!needs_working_hand(&j.detail) || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules)).is_ok())
             && (!overflow || matches!(j.key, JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. }));
         if let Some(DirectOrder::Prioritize(key)) = &c.order {
@@ -6479,6 +6502,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
 pub fn describe(job: &Job) -> Line {
     let at = super::line::coords;
     match &job.detail {
+        Detail::BatterySwap { swap } => line!("job.foundry_settlements.battery_swap", "Swap battery at %s", at(swap.target)),
         Detail::Trade { item, .. } => line!("job.foundry_settlements.trade", "Trade %s", Arg::item(item)),
         Detail::Place { item, pos, .. } if matches!(job.key, JobKey::Fill { .. }) => line!("job.foundry_settlements.fill", "Fill %s", at(*pos)),
         Detail::Place { item, pos, .. } => line!("job.foundry_settlements.place", "Place %s at %s", Arg::item(item), at(*pos)),

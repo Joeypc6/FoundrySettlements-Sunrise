@@ -712,7 +712,7 @@ pub struct SunriseWorld<'h, 'c> {
     pub hands: Option<PlayerRef>,
     pub time: u64,
     pub night: bool,
-    pub power: Option<&'c crate::core::power::PowerGrid>,
+    pub power: Option<(&'c mut crate::core::power::PowerGrid, &'c mut bool)>,
 }
 
 /// BP1 fallback for the missing hurt hook: each colonist entity's health at the last poll (tick, health).
@@ -1474,8 +1474,26 @@ impl World for SunriseWorld<'_, '_> {
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
         self.traversal.insert(c, traversal);
     }
+    fn battery_swap_candidates(&self, center: Pos, radius: i32) -> Vec<crate::core::jobs::BatterySwap> {
+        self.power.as_ref().map_or_else(Vec::new, |(grid, _)| grid.battery_swap_candidates(center, radius))
+    }
+
+    fn battery_swap_pickup(&mut self, courier: u128, swap: &crate::core::jobs::BatterySwap) -> Result<(), Reason> {
+        let (grid, dirty) = self.power.as_mut().ok_or_else(|| Reason::Refused("battery swap unavailable".into()))?;
+        grid.battery_swap_pickup(courier, swap)?;
+        **dirty = true;
+        Ok(())
+    }
+
+    fn battery_swap(&mut self, courier: u128, swap: &crate::core::jobs::BatterySwap) -> Result<(), Reason> {
+        let (grid, dirty) = self.power.as_mut().ok_or_else(|| Reason::Refused("battery swap unavailable".into()))?;
+        grid.battery_swap(courier, swap)?;
+        **dirty = true;
+        Ok(())
+    }
+
     fn raid_generators(&self, heart: Pos, radius: i32) -> Vec<Pos> {
-        let Some(power) = self.power else { return Vec::new() };
+        let Some((power, _)) = &self.power else { return Vec::new() };
         let home = crate::core::claims::chunk(heart);
         power.loaded_generators().into_iter().map(|(pos, _, _)| pos).filter(|&pos| {
             let at = crate::core::claims::chunk(pos);

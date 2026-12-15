@@ -404,6 +404,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             infest::level_tick(host, level, state, time);
             mobs::level_tick(host, level, state, time);
             power::level_tick(host, level, state, time);
+            battery::recover_shipments(host, level, state, time);
             lights::level_tick(state, time);
         }
         // Deaths the hooks saw while a command or a tick held the state (includes strays with no camp).
@@ -563,7 +564,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 hands,
                 time,
                 night,
-                power: Some(&state.power),
+                power: Some((&mut state.power, &mut state.dirty)),
             };
             w.keep_hands();
             for (player, work) in std::mem::take(&mut camp.rt.asks.suggest) {

@@ -4,6 +4,7 @@ use super::power::{
     VoltageTier, chunk_of,
 };
 use super::rules::Rules;
+use super::power_machines::{ConsumerKind, ConsumerState};
 use super::world_file::WorldFile;
 
 fn loaded_grid(positions: &[[i32; 3]]) -> PowerGrid {
@@ -256,4 +257,133 @@ fn buffer_signals_list_only_buffers_with_their_fill_level_and_load_state() {
     g.set_node(unloaded, buffer(100_000));
     g.set_node(cable, PowerNode::BurntCable);
     assert_eq!(g.buffer_signals(&r), vec![(empty, 0, true), (partial, 8, true), (full, 15, true), (unloaded, 15, false)]);
+}
+
+#[test]
+fn uneven_slots_each_transfer_at_most_once_per_direction_per_tick() {
+    let r = Rules::default();
+    let mut b = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S4, Face::East);
+    b.insert_battery(BatteryItem::with_charge(VoltageTier::Lv, 100, &r), &r);
+    b.insert_battery(BatteryItem::with_charge(VoltageTier::Lv, 1_000, &r), &r);
+    assert_eq!(b.accept_packet(32, &r), Ok(32));
+    assert_eq!(b.accept_packet(32, &r), Ok(32));
+    assert_eq!(b.accept_packet(32, &r), Ok(0));
+    assert_eq!(b.slots[0].unwrap().stored_eu, 132);
+    assert_eq!(b.slots[1].unwrap().stored_eu, 1_032);
+    assert_eq!(b.drain_one_packet(), Some(32));
+    assert_eq!(b.drain_one_packet(), Some(32));
+    assert_eq!(b.drain_one_packet(), None);
+    assert_eq!(b.slots[0].unwrap().stored_eu, 100);
+    assert_eq!(b.slots[1].unwrap().stored_eu, 1_000);
+    b.reset_tick();
+    assert_eq!(b.max_amps_in(&r), 2);
+    assert_eq!(b.max_amps_out(), 2);
+}
+
+#[test]
+fn buffer_overvoltage_is_detected_without_chargeable_slots() {
+    let r = Rules::default();
+    for tier in [VoltageTier::Lv, VoltageTier::Ulv] {
+        for populated in [false, true] {
+            let src = [-2, 0, 0];
+            let cable = [-1, 0, 0];
+            let pos = [0, 0, 0];
+            let mut grid = loaded_grid(&[src, cable, pos]);
+            let mut b = BatteryBufferState::new(tier, BufferSize::S1, Face::East);
+            if populated { b.insert_battery(BatteryItem::new_full(tier, &r), &r); }
+            grid.set_node(pos, PowerNode::BatteryBuffer(b));
+            grid.set_node(cable, PowerNode::cable(CableSpec::new(CableMaterial::Gold, CableThickness::X4, true)));
+            grid.begin_tick();
+            let mut events = Vec::new();
+            grid.inject_packet(src, Face::East, Packet::new(128, 1), &r, &mut events);
+            assert!(events.iter().any(|e| matches!(e, PowerEvent::Overvoltage { pos: p, .. } if *p == pos)));
+        }
+    }
+}
+
+#[test]
+fn buffer_accepts_nominal_tier_after_cable_loss_but_rejects_lower_tier() {
+    let r = Rules::default();
+    let src = [-2, 0, 0];
+    let cable = [-1, 0, 0];
+    let pos = [0, 0, 0];
+    let mut grid = loaded_grid(&[src, cable, pos]);
+    let mut b = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S1, Face::East);
+    b.insert_battery(BatteryItem::new_empty(VoltageTier::Lv), &r);
+    grid.set_node(pos, PowerNode::BatteryBuffer(b));
+    grid.set_node(cable, PowerNode::cable(CableSpec::new(CableMaterial::Copper, CableThickness::X1, true)));
+    grid.begin_tick();
+    let mut events = Vec::new();
+    assert_eq!(grid.inject_packet(src, Face::East, Packet::new(8, 1), &r, &mut events), 0);
+    assert_eq!(grid.inject_packet(src, Face::East, Packet::new(32, 1), &r, &mut events), 1);
+    let Some(PowerNode::BatteryBuffer(b)) = grid.node(pos) else { panic!("buffer missing") };
+    assert_eq!(b.total_stored_eu(), 32 - u64::from(CableSpec::new(CableMaterial::Copper, CableThickness::X1, true).loss_per_block()));
+}
+
+#[test]
+fn saved_buffer_powers_freezer_after_source_is_gone() {
+    let r = Rules::default();
+    let pos = [0, 0, 0];
+    let freezer = [1, 0, 0];
+    let mut grid = loaded_grid(&[pos, freezer]);
+    let mut b = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S1, Face::East);
+    b.insert_battery(BatteryItem::with_charge(VoltageTier::Lv, 320, &r), &r);
+    grid.set_node(pos, PowerNode::BatteryBuffer(b));
+    grid.set_node(freezer, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+    let mut wf = WorldFile::default();
+    wf.version = super::world_file::VERSION;
+    wf.power = grid;
+    let mut loaded: WorldFile = serde_json::from_str(&wf.encode()).unwrap();
+    loaded.power.on_chunk_load(chunk_of(pos));
+    loaded.power.begin_tick();
+    loaded.power.step_battery_buffers(&r, &mut Vec::new());
+    loaded.power.step_consumers(&r);
+    assert!(loaded.power.powered_consumers(ConsumerKind::ElectricFreezer).contains(&freezer));
+    let Some(PowerNode::BatteryBuffer(b)) = loaded.power.node(pos) else { panic!("buffer missing") };
+    assert_eq!(b.total_stored_eu(), 288);
+}
+
+#[test]
+fn battery_haul_reserves_real_charge_and_recovers_after_reload() {
+    let rules = Rules::default();
+    let source = [0, 64, 0];
+    let target = [8, 64, 0];
+    let freezer = Face::East.step(target);
+    let mut grid = loaded_grid(&[source, target, freezer]);
+    let mut supply = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S1, Face::East);
+    let charged = BatteryItem::with_charge(VoltageTier::Lv, 2048, &rules);
+    supply.slots[0] = Some(charged);
+    let mut dock = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S1, Face::East);
+    let depleted = BatteryItem::new_empty(VoltageTier::Lv);
+    dock.slots[0] = Some(depleted);
+    grid.set_node(source, PowerNode::BatteryBuffer(supply));
+    grid.set_node(target, PowerNode::BatteryBuffer(dock));
+    grid.set_node(freezer, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+
+    let options = grid.battery_swap_candidates(source, 16);
+    assert_eq!(options.len(), 1);
+    let swap = options[0];
+    let courier = u128::MAX - 7;
+    assert!(grid.battery_swap(courier, &swap).is_err());
+    grid.battery_swap_pickup(courier, &swap).unwrap();
+    assert!(matches!(grid.node(source), Some(PowerNode::BatteryBuffer(b)) if b.slots == [None]));
+    assert!(grid.battery_swap_pickup(courier - 1, &swap).is_err());
+    assert!(grid.battery_swap_candidates(source, 16).is_empty());
+    assert!(grid.battery_swap(courier - 1, &swap).is_err());
+
+    let saved = serde_json::to_string(&grid).unwrap();
+    let mut restored: PowerGrid = serde_json::from_str(&saved).unwrap();
+    let mut dirty = false;
+    assert!(restored.recover_battery_swaps(&[], &mut dirty).is_empty());
+    assert!(!dirty);
+    restored.on_chunk_load(chunk_of(source));
+    assert!(restored.recover_battery_swaps(&[], &mut dirty).is_empty());
+    assert!(dirty);
+    assert!(matches!(restored.node(source), Some(PowerNode::BatteryBuffer(b)) if b.slots == [Some(charged)]));
+    assert!(restored.recover_battery_swaps(&[], &mut dirty).is_empty());
+
+    grid.battery_swap(courier, &swap).unwrap();
+    assert!(matches!(grid.node(target), Some(PowerNode::BatteryBuffer(b)) if b.slots == [Some(charged)]));
+    assert!(matches!(grid.node(source), Some(PowerNode::BatteryBuffer(b)) if b.slots == [Some(depleted)]));
+    assert!(!grid.has_battery_shipments());
 }

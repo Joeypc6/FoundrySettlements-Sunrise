@@ -50,6 +50,7 @@ pub const LANTERN_ITEM: &str = "minecraft:lantern";
 pub const COLORED_LAMP_BLOCK: &str = "foundry_settlements:colored_lamp";
 pub const RAID_ALARM_BLOCK: &str = "foundry_settlements:raid_alarm_light";
 pub const LIGHTING_TOOL_ITEM: &str = "foundry_settlements:lighting_tool";
+pub const ELECTRIC_LANTERN_ITEM: &str = "foundry_settlements:electric_lantern";
 
 pub const LAMP_LEVEL: u8 = 15;
 pub const ALARM_LEVEL: u8 = 12;
@@ -255,6 +256,7 @@ pub enum LightSourceKind {
     SoulFire,
     Campfire,
     Festival,
+    ElectricLantern,
 }
 
 impl LightSourceKind {
@@ -274,6 +276,7 @@ impl LightSourceKind {
             Self::SoulFire => 10,
             Self::Campfire => 11,
             Self::Festival => 12,
+            Self::ElectricLantern => 4,
         }
     }
 
@@ -293,6 +296,7 @@ impl LightSourceKind {
             Self::SoulFire => 0x38C6FF,
             Self::Campfire => 0xFF8C2B,
             Self::Festival => 0xFF55AA,
+            Self::ElectricLantern => 0xFFE8B5,
         }
     }
 

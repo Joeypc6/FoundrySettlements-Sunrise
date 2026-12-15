@@ -5,10 +5,42 @@ use super::animals::Trainable;
 use super::{Face, Pos, Recipe, Slot, ToolKind, Work};
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct BatterySwap {
+    pub source: Pos,
+    pub source_slot: usize,
+    pub target: Pos,
+    pub target_slot: usize,
+    pub tier: super::power::VoltageTier,
+}
+
+impl BatterySwap {
+    pub fn conflicts(self, other: Self) -> bool {
+        let a = [(self.source, self.source_slot), (self.target, self.target_slot)];
+        let b = [(other.source, other.source_slot), (other.target, other.target_slot)];
+        a.iter().any(|slot| b.contains(slot))
+    }
+}
+
+#[cfg(test)]
+mod battery_swap_tests {
+    use super::*;
+
+    #[test]
+    fn reservations_cover_both_slots_in_either_role() {
+        let swap = BatterySwap { source: [0, 0, 0], source_slot: 0, target: [1, 0, 0], target_slot: 1, tier: super::super::power::VoltageTier::Lv };
+        assert!(swap.conflicts(swap));
+        assert!(swap.conflicts(BatterySwap { source: swap.target, source_slot: swap.target_slot, target: [2, 0, 0], target_slot: 0, ..swap }));
+        assert!(swap.conflicts(BatterySwap { source: [2, 0, 0], source_slot: 0, target: swap.source, target_slot: swap.source_slot, ..swap }));
+        assert!(!swap.conflicts(BatterySwap { source_slot: 1, target_slot: 0, ..swap }));
+    }
+}
+
 /// A job's identity. Jobs are derived from orders and the world on each planning pass; the key is what
 /// claims, backoff and pinned chains refer to.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum JobKey {
+    BatterySwap { swap: BatterySwap },
     /// Place blueprint part `part` of build order `order`.
     Place { order: u32, part: u32 },
     /// Carry `item` to build order `order`'s staging container (`batch` distinguishes parallel loads).
@@ -141,6 +173,7 @@ pub enum JobKey {
 impl JobKey {
     pub fn work(&self) -> Work {
         match self {
+            JobKey::BatterySwap { .. } => Work::Haul,
             JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } | JobKey::Prepare { .. } => Work::Build,
             JobKey::Deliver { .. } | JobKey::Courier { .. } | JobKey::Collect { .. } => Work::Haul,
             JobKey::Till { .. } | JobKey::Plant { .. } | JobKey::Harvest { .. } => Work::Farm,
@@ -216,6 +249,7 @@ pub struct Job {
 /// What a job needs, beyond its key.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Detail {
+    BatterySwap { swap: BatterySwap },
     Trade { trader: u128, item: String, count: u32, buy: bool },
     /// `props`: the block-state properties the builder sets after placing (rotated already).
     Place { pos: Pos, item: String, block: String, yaw: Option<f32>, stand: Pos, props: Vec<(String, String)> },
@@ -306,6 +340,8 @@ pub enum Detail {
 /// One thing a colonist does where it stands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Action {
+    BatterySwapPickup { swap: BatterySwap },
+    BatterySwap { swap: BatterySwap },
     Trade { trader: u128, item: String, count: u32, buy: bool },
     Take {
         from: Pos,
