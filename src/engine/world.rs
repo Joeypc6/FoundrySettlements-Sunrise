@@ -2459,6 +2459,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(&entity) = self.entities.get(&c) else { return };
         let host = &mut **self.host.get_mut();
         let Some(living) = host.living(entity) else { return };
+        let _ = entity.extinguish_fire(host);
         let _ = living.remove_all_effects(host);
         for (id, ticks, amplifier) in [
             ("minecraft:regeneration", 900, 1),

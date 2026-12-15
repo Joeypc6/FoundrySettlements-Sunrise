@@ -725,14 +725,17 @@ fn section<T>(data: &Compound, name: &str, state: &mut State, decode: impl FnOnc
 
 /// Writes the camps and cargo into the level attachment (saved with the world).
 pub fn save(host: &mut dyn ServerHost, state: &mut State) {
-    let Some(save) = SAVE_KEY.get() else { return };
-    save_to(save, host, state);
+    let _ = persist(host, state);
 }
 
-fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) {
+pub(crate) fn persist(host: &mut dyn ServerHost, state: &mut State) -> bool {
+    SAVE_KEY.get().is_some_and(|save| save_to(save, host, state))
+}
+
+fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) -> bool {
     // Not loaded yet: what the world saved is unknown, so it must not be replaced.
     if !state.loaded {
-        return;
+        return false;
     }
     let json = camp::encode_all(&state.camps);
     let mut data = Compound::new();
@@ -786,8 +789,11 @@ fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mu
     }
     if let Err(e) = save.set(host, Holder::Level, data) {
         log::warn!("Foundry Settlements: saving the camps failed: {e:?}");
+        state.dirty = true;
+        return false;
     }
     state.dirty = false;
+    true
 }
 
 fn load_strays(data: &Compound, state: &mut State) {
@@ -815,6 +821,34 @@ mod reentrancy_tests {
         let cargo = Cargo::default();
         assert!(cargo.stacks.is_empty());
         assert!(cargo.inv_overflow().is_empty());
+    }
+
+    #[test]
+    fn spent_totem_cargo_stays_spent_after_immediate_attachment_reload() {
+        use mod_api::testing::{FakeHost, install_attachment_fixture};
+        use mod_api::prelude::ItemsHost;
+
+        let mut host = FakeHost::new();
+        let save = install_attachment_fixture("foundry_settlements",
+            AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC));
+        let totem = Identifier::parse("minecraft:totem_of_undying").unwrap();
+        host.registries.resolve_items(vec![totem.clone()]).unwrap();
+        let mut state = State { loaded: true, ..State::default() };
+        let mut camp = camp::Camp::new(7, "Home", [0, 64, 0]);
+        camp.enlist(42, "Ada", 0);
+        state.camps.push(camp);
+        state.cargo.entry(42).or_default().stacks.push(ItemStack::of(host.item_key(&totem).unwrap()));
+        assert!(save_to(&save, &mut host, &mut state));
+
+        state.cargo.get_mut(&42).unwrap().take_one(&host, "minecraft:totem_of_undying").unwrap();
+        state.dirty = true;
+        assert!(save_to(&save, &mut host, &mut state));
+        let mut reloaded = State::default();
+        load_from(&save, &mut host, &mut reloaded);
+
+        assert!(reloaded.loaded);
+        assert!(reloaded.camps[0].by_uuid(42).is_some());
+        assert!(reloaded.cargo.get(&42).is_none_or(|cargo| cargo.stacks.is_empty()));
     }
 
     /// A kill fired from inside a command or the tick re-enters the hooks on the thread that holds the state:

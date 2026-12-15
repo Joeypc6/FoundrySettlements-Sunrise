@@ -376,6 +376,9 @@ pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: im
             };
             f(camp, &mut w)
         });
+        if std::mem::take(&mut state.camps[i].rt.totem_spent) {
+            super::state::persist(host, state);
+        }
         Some(lines)
     });
     let Some(lines) = lines else { return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")) };

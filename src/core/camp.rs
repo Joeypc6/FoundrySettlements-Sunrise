@@ -635,6 +635,7 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    pub(crate) totem_spent: bool,
     /// Colonies this camp ranks as enemies (`allegiance::Relations`).
     pub hostile_colonies: Vec<u32>,
     pub rising: Vec<super::mobs::risen::Rise>,
@@ -2422,15 +2423,12 @@ impl Camp {
                 let frac = c.body.health_fraction();
                 finished = super::downed::downed_roll(hit.fin.max(hit.raw), kind, frac, &mut c.body_rng);
             }
-        }
-        // The body decides lethality before the engine would run vanilla death protection.
-        if (finished || self.colonists[i].body.is_dead())
-            && w.consume(id, "minecraft:totem_of_undying").is_ok()
-        {
-            self.colonists[i].body.revive();
-            self.sync_body(i, w, now);
-            w.show_totem(id);
-            return;
+            if finished || self.colonists[i].body.is_dead() {
+                if matches!(hit_kind, super::body::HitKind::Instant) || !self.protect_with_totem(i, w, now) {
+                    break;
+                }
+                finished = false;
+            }
         }
         if finished {
             let name = self.colonists[i].name.clone();
@@ -2439,7 +2437,11 @@ impl Camp {
             return;
         }
         self.strip_unwearable(i, w);
-        self.sync_body(i, w, now);
+        if let Some(death) = self.colonists[i].body.death() {
+            self.kill_colonist(id, death, w);
+        } else {
+            self.sync_live_body(i, w, now);
+        }
     }
 
     /// BN2: takes off the leggings or boots a lost leg (or a peg) can no longer wear; the item goes to cargo and
@@ -2454,21 +2456,42 @@ impl Camp {
         }
     }
 
+    fn protect_with_totem(&mut self, i: usize, w: &mut dyn World, now: u64) -> bool {
+        let colonist = &mut self.colonists[i];
+        let id = colonist.id;
+        let mut recovered = colonist.body.clone();
+        recovered.revive();
+        if recovered.is_dead() || w.consume(id, "minecraft:totem_of_undying").is_err() {
+            return false;
+        }
+        self.rt.totem_spent = true;
+        colonist.body = recovered;
+        colonist.burning = None;
+        self.sync_live_body(i, w, now);
+        w.show_totem(id);
+        true
+    }
+
     /// Sets the entity's health to the body's share (never 0 while the body lives: only the body ends a
     /// colonist), reads whether the colonist is down, and kills the entity when the body is dead.
     pub(crate) fn sync_body(&mut self, i: usize, w: &mut dyn World, now: u64) {
+        if let Some(death) = self.colonists[i].body.death() {
+            if !self.protect_with_totem(i, w, now) {
+                self.kill_colonist(self.colonists[i].id, death, w);
+            }
+        } else {
+            self.sync_live_body(i, w, now);
+        }
+    }
+
+    fn sync_live_body(&mut self, i: usize, w: &mut dyn World, now: u64) {
         let id = self.colonists[i].id;
         let max = w.health(id).map_or(20.0, |(_, m)| m);
         let frac = self.colonists[i].body.health_fraction();
-        match self.colonists[i].body.death() {
-            None => {
-                let protected = w.protect_from_death(id, true);
-                w.set_health(id, super::downed::entity_health(frac, max, protected));
-                self.update_downed(i, w, now);
-                self.apply_body_speed(i, w, now);
-            }
-            Some(d) => self.kill_colonist(id, d, w),
-        }
+        let protected = w.protect_from_death(id, true);
+        w.set_health(id, super::downed::entity_health(frac, max, protected));
+        self.update_downed(i, w, now);
+        self.apply_body_speed(i, w, now);
     }
 
     /// C-downed-colonists: the one way a colonist ends: blood loss, a destroyed vital part (the body's

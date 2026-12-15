@@ -57,6 +57,7 @@ struct Mock {
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
+    totem_events: Vec<ColonistId>,
     /// What a test fixes for a colonist, whatever its body says.
     pinned_traversal: HashMap<ColonistId, pathing::Traversal>,
     allow_restore: bool,
@@ -918,6 +919,9 @@ impl World for Mock {
     fn set_health_bonus(&mut self, c: ColonistId, bonus: f32) -> bool {
         self.health_bonus.insert(c, bonus);
         true
+    }
+    fn show_totem(&mut self, c: ColonistId) {
+        self.totem_events.push(c);
     }
     fn kill(&mut self, c: ColonistId, cause: &Line) -> Result<(), Reason> {
         if self.kill_needs_entity && !self.pos.contains_key(&c) {

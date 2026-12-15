@@ -629,6 +629,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             }
             drop(w);
             state.dirty |= std::mem::take(&mut camp.rt.escape.repair_dirty);
+            state.dirty |= std::mem::take(&mut camp.rt.totem_spent);
             fire_records += camp.fires.fires.len();
             // FILTH-FL1: commands between ticks write unlimited.
             filth_writes = camp.rt.filth.allowance.take().unwrap_or(0);

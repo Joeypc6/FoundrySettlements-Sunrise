@@ -93,6 +93,60 @@ fn totem_is_spent_on_a_fatal_hit_only_once() {
 }
 
 #[test]
+fn each_lethal_hit_in_a_batch_requires_its_own_totem() {
+    for count in [1, 2] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let id = camp.colonists[0].id;
+        m.health.insert(id, (20.0, 20.0));
+        m.cargo.entry(id).or_default().insert("minecraft:totem_of_undying".into(), count);
+        let mut lethal = blow(200.0);
+        lethal.part = Some((Kind::Head, Side::Center));
+
+        camp.apply_hits(0, &mut m, vec![lethal.clone(), lethal], 1);
+
+        assert_eq!(m.totem_events, vec![id; count as usize]);
+        assert_eq!(m.killed.len(), if count == 1 { 1 } else { 0 });
+        assert!(camp.rt.totem_spent);
+    }
+}
+
+#[test]
+fn lethal_bleeding_uses_totem_and_clears_attached_fire() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    m.health.insert(id, (20.0, 20.0));
+    m.cargo.entry(id).or_default().insert("minecraft:totem_of_undying".into(), 1);
+    camp.colonists[0].body.blood = 0.0;
+    camp.colonists[0].burning = Some(crate::core::fire::Attached { size: 1.0, next: 30 });
+
+    camp.sync_body(0, &mut m, 1);
+
+    assert_eq!(m.totem_events, vec![id]);
+    assert!(m.killed.is_empty());
+    assert!(camp.colonists[0].burning.is_none());
+    assert!(camp.colonists[0].body.death().is_none());
+}
+
+#[test]
+fn forced_kill_does_not_spend_a_totem() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    let totem = "minecraft:totem_of_undying";
+    m.cargo.entry(id).or_default().insert(totem.into(), 1);
+    let mut kill = blow(200.0);
+    kill.source = "minecraft:generic_kill".into();
+
+    camp.apply_hits(0, &mut m, vec![kill], 1);
+
+    assert!(m.totem_events.is_empty());
+    assert_eq!(m.killed.len(), 1);
+    assert_eq!(m.cargo[&id].get(totem), Some(&1));
+}
+
+#[test]
 fn a_hit_on_a_standing_colonist_never_rolls() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
