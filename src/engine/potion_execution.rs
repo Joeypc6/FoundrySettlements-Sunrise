@@ -120,12 +120,31 @@ fn identity(state: &State, requester: u128, actor: u128, bypass: bool) -> Option
     }
     let id = camp.by_uuid(actor)?;
     let i = camp.index(id)?;
-    let c = &camp.colonists[i];
-    if !c.drafted || !camp.can_draft(i) || c.asleep || c.task.is_some() { return None; }
+    if camp.colonists.iter().filter(|c| c.uuid == actor).take(2).count() != 1 || !camp.ready_to_throw(i) { return None; }
     Some(Identity { owner: camp.owner, name: camp.name.clone(), id })
 }
 
-struct Facts { level: LevelRef, actor: EntityRef, target: EntityRef, player: EntityRef, from: [f64; 3], velocity: [f64; 3], now: u64, bypass: bool }
+struct Facts { level: LevelRef, actor: EntityRef, target: EntityRef, player: EntityRef, from: [f64; 3], drop_at: [f64; 3], velocity: [f64; 3], now: u64, bypass: bool }
+
+const DRAG: f64 = 0.99_f32 as f64;
+const GRAVITY: f64 = 0.05;
+const THROW_SPEED: f64 = 0.5;
+
+fn throw_velocity(delta: [f64; 3]) -> Option<[f64; 3]> {
+    if delta.iter().map(|d| d * d).sum::<f64>() <= f64::EPSILON { return None; }
+    let (mut scale, mut fall, mut step_scale, mut step_fall) = (0.0, 0.0, 1.0, 0.0);
+    for _ in 0..16 {
+        step_scale *= DRAG;
+        step_fall = (step_fall + GRAVITY) * DRAG;
+        scale += step_scale;
+        fall += step_fall;
+        let launch = [delta[0] / scale, (delta[1] + fall) / scale, delta[2] / scale];
+        if launch.iter().map(|v| v * v).sum::<f64>() <= THROW_SPEED * THROW_SPEED {
+            return Some(launch);
+        }
+    }
+    None
+}
 fn facts(host: &dyn ServerHost, requester: u128, actor: u128, target: u128) -> Option<Facts> {
     if actor == target { return None; }
     let player = host.player(requester)?;
@@ -133,6 +152,7 @@ fn facts(host: &dyn ServerHost, requester: u128, actor: u128, target: u128) -> O
     if player.level(host) != Some(level) { return None; }
     let a = level.entity_by_uuid(host, EntityUuid(actor))?;
     let t = level.entity_by_uuid(host, EntityUuid(target))?;
+    if super::kind_of(host, a) != super::COLONIST { return None; }
     if a.level(host) != Some(level) || t.level(host) != Some(level) || a.is_alive(host) != Some(true) || t.is_alive(host) != Some(true) || host.living(a).is_none() || host.living(t).is_none() { return None; }
     let p = player.entity().position(host)?;
     let ap = a.position(host)?;
@@ -142,12 +162,9 @@ fn facts(host: &dyn ServerHost, requester: u128, actor: u128, target: u128) -> O
     if !p.iter().chain(ap.iter()).chain(tp.iter()).chain(from.iter()).chain(aim.iter()).all(|x| x.is_finite()) { return None; }
     let near = |x: [f64; 3], y: [f64; 3]| (0..3).map(|i| (x[i] - y[i]).powi(2)).sum::<f64>() <= ORDER_REACH.powi(2);
     if !near(p, ap) || !near(p, tp) || !near(ap, tp) { return None; }
-    let delta = [aim[0]-from[0], aim[1]-from[1], aim[2]-from[2]];
-    let length = delta.iter().map(|v| v*v).sum::<f64>().sqrt();
-    if !length.is_finite() || length <= f64::EPSILON { return None; }
-    let velocity = delta.map(|v| v / length * 0.5);
-    if !velocity.iter().all(|v| v.is_finite()) { return None; }
-    Some(Facts { level, actor: a, target: t, player: player.entity(), from, velocity, now: level.game_time(host)?.max(0) as u64, bypass: townhall::op_bypass(host, requester) })
+    let delta = [aim[0] - from[0], (tp[1] + aim[1]) * 0.5 - from[1], aim[2] - from[2]];
+    let velocity = throw_velocity(delta)?;
+    Some(Facts { level, actor: a, target: t, player: player.entity(), from, drop_at: ap, velocity, now: level.game_time(host)?.max(0) as u64, bypass: townhall::op_bypass(host, requester) })
 }
 
 fn projectile_kind(host: &dyn Host, stack: &ItemStack) -> Option<&'static str> {
@@ -162,13 +179,15 @@ pub(crate) fn request(host: &mut dyn ServerHost, player: PlayerRef, actor: u128,
     let Some(epoch) = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).submission_epoch() else { return false };
     if slot >= Cargo::SLOTS || host.player(player.uuid()) != Some(player) { return false; }
     let Some(f) = facts(host, player.uuid(), actor, target) else { return false };
-    let Some(Some(snapshot)) = try_with_state(|state| {
-        identity(state, player.uuid(), actor, f.bypass)?;
-        state.cargo.get(&actor)?.stacks.get(slot).cloned()
-    }) else { return false };
-    if snapshot.count() == 0 || projectile_kind(host, &snapshot).is_none() { return false; }
-    let request = Request { requester: player.uuid(), actor, target, slot, snapshot, at: f.now, generation: 0 };
+    let Some(Some(request)) = try_with_state(|state| checked_request(host, state, player.uuid(), actor, target, slot, &f)) else { return false };
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).enqueue_if_current(request, epoch)
+}
+
+fn checked_request(host: &dyn Host, state: &State, requester: u128, actor: u128, target: u128, slot: usize, facts: &Facts) -> Option<Request> {
+    identity(state, requester, actor, facts.bypass)?;
+    let snapshot = state.cargo.get(&actor)?.stacks.get(slot)?.clone();
+    if snapshot.count() == 0 || projectile_kind(host, &snapshot).is_none() { return None; }
+    Some(Request { requester, actor, target, slot, snapshot, at: facts.now, generation: 0 })
 }
 
 pub(crate) fn tick(host: &mut dyn ServerHost) {
@@ -185,18 +204,8 @@ pub(crate) fn tick(host: &mut dyn ServerHost) {
     }
     for (actor, id, raw) in candidates {
         let Some(claim) = actor_reservations::prepare_claim(host, &raw) else { report_claim(1, actor, id); continue };
-        let Some(level) = host.level(DIMENSION) else { report_claim(0, actor, id); continue };
-        let Some(entity) = level.entity_by_uuid(host, EntityUuid(actor)) else { report_claim(0, actor, id); continue };
-        if entity.uuid(host) != Some(actor) || entity.level(host) != Some(level) || entity.is_alive(host) != Some(true) { report_claim(0, actor, id); continue; }
-        if level.entity_by_uuid(host, EntityUuid(actor)) != Some(entity) || entity.uuid(host) != Some(actor) || entity.level(host) != Some(level) || entity.is_alive(host) != Some(true) { report_claim(0, actor, id); continue; }
-        let queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-        if queue.epoch != epoch { break; }
-        let claimed = try_with_state(|s| {
-            if s.camps.iter().flat_map(|c| &c.colonists).filter(|c| c.uuid == actor).take(2).count() != 1 { return false; }
-            actor_reservations::claim_in(s, actor, id, &claim)
-        });
-        drop(queue);
-        if claimed == Some(false) { report_claim(2, actor, id); }
+        if QUEUE.lock().unwrap_or_else(|e| e.into_inner()).epoch != epoch { break; }
+        if !actor_reservations::recover(host, actor, id, &claim) { report_claim(2, actor, id); }
     }
     let Some(level) = host.level(DIMENSION) else { return };
     let Some(now) = level.game_time(host).map(|t| t.max(0) as u64) else { return };
@@ -214,19 +223,22 @@ fn execute(host: &mut dyn ServerHost, request: &Request) {
     }
 }
 
+fn execution_snapshot(state: &State, request: &Request, bypass: bool) -> Option<(Identity, Vec<ItemStack>)> {
+    let ident = identity(state, request.requester, request.actor, bypass)?;
+    Some((ident, state.cargo.get(&request.actor)?.stacks.clone()))
+}
+
 fn prepare_and_spawn(host: &mut dyn ServerHost, request: &Request) -> Option<()> {
     let first = facts(host, request.requester, request.actor, request.target)?;
     if first.now < request.at || first.now - request.at > MAX_AGE { return None; }
-    let (ident, stacks) = try_with_state(|s| {
-        let ident = identity(s, request.requester, request.actor, first.bypass)?;
-        Some((ident, s.cargo.get(&request.actor)?.stacks.clone()))
-    }).flatten()?;
+    let (ident, stacks) = try_with_state(|s| execution_snapshot(s, request, first.bypass)).flatten()?;
     let current = stacks.get(request.slot)?;
     if current.count() != request.snapshot.count() || !ItemResource::of(&request.snapshot).matches(current) { return None; }
     let kind = projectile_kind(host, current)?;
-    let prepared = actor_reservations::prepare(host, &stacks, request.slot)?;
+    let mut prepared = actor_reservations::prepare(host, &stacks, request.slot)?;
     let f = facts(host, request.requester, request.actor, request.target)?;
     if f.now < request.at || f.now - request.at > MAX_AGE || f.actor != first.actor || f.target != first.target || f.player != first.player || f.level != first.level || !host.transaction_matches(None) { return None; }
+    prepared.set_drop_position(f.drop_at);
     let reserved = {
         let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
         if !queue.current(request) { return None; }
@@ -242,16 +254,30 @@ fn prepare_and_spawn(host: &mut dyn ServerHost, request: &Request) -> Option<()>
         reservation
     };
     let (request_id, one) = reserved;
-    let mut spawn = EntitySpawn::new(SpawnBody::Thrown { item: one });
-    spawn.owner = Some(f.actor);
-    spawn.velocity = f.velocity;
-    let accepted = f.level.spawn_entity(host, kind, f.from, &spawn).is_some();
-    let outcome = if accepted { Outcome::Accepted } else { Outcome::Refused };
-    with_state(|s| {
-        actor_reservations::finish_in(s, request.actor, request_id, outcome)
+    let outcome = launch_reserved(host, super::state::persist, |host| {
+        let mut spawn = EntitySpawn::new(SpawnBody::Thrown { item: one });
+        spawn.owner = Some(f.actor);
+        spawn.velocity = f.velocity;
+        f.level.spawn_entity(host, kind, f.from, &spawn).is_some()
     });
+    if outcome == Outcome::Refused {
+        actor_reservations::refund(&mut *host, request.actor, request_id);
+    } else {
+        with_state(|s| {
+            actor_reservations::finish_in(s, request.actor, request_id, outcome);
+            super::state::persist(host, s);
+        });
+    }
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).remove(request);
     Some(())
+}
+
+fn launch_reserved(
+    host: &mut dyn ServerHost,
+    persist: impl FnOnce(&mut dyn ServerHost, &mut State) -> bool,
+    spawn: impl FnOnce(&mut dyn ServerHost) -> bool,
+) -> Outcome {
+    if with_state(|state| persist(host, state)) && spawn(host) { Outcome::Accepted } else { Outcome::Refused }
 }
 
 #[cfg(test)]
@@ -259,12 +285,97 @@ mod tests {
     use super::*;
     use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
+    use mod_api::WorldEpoch;
 
     fn request(actor: u128, at: u64) -> Request {
         let mut host = FakeHost::new();
         let id = Identifier::parse("minecraft:splash_potion").unwrap();
         host.registries.resolve_items(vec![id.clone()]).unwrap();
         Request { requester: 7, actor, target: 8, slot: 0, snapshot: ItemStack::of(host.item_key(&id).unwrap()), at, generation: 0 }
+    }
+
+    #[test]
+    fn potion_throw_flight_accounts_for_gravity_and_rejects_out_of_range() {
+        let delta = [4.0, 0.0, 0.0];
+        let mut velocity = throw_velocity(delta).unwrap();
+        let mut position = [0.0; 3];
+        for _ in 0..16 {
+            velocity[1] -= GRAVITY;
+            for (p, v) in position.iter_mut().zip(&mut velocity) {
+                *v *= DRAG;
+                *p += *v;
+            }
+            if (position[0] - delta[0]).abs() < 1e-9 { break; }
+        }
+        assert!((position[0] - delta[0]).abs() < 1e-9);
+        assert!(position[1].abs() < 1e-9);
+        assert!(throw_velocity([12.0, 0.0, 0.0]).is_none());
+        assert!(throw_velocity([0.0; 3]).is_none());
+    }
+
+    #[test]
+    fn potion_identity_is_revalidated_after_drafting_or_permission_changes() {
+        let mut state = State::default();
+        state.loaded = true;
+        let mut camp = crate::core::camp::Camp::new(7, "Home", [0, 64, 0]);
+        camp.enlist(42, "Ada", 0);
+        camp.colonists[0].drafted = true;
+        state.camps.push(camp);
+        let mut host = FakeHost::new();
+        let potion = Identifier::parse("minecraft:splash_potion").unwrap();
+        host.registries.resolve_items(vec![potion.clone()]).unwrap();
+        state.cargo.entry(42).or_default().stacks.push(ItemStack::of(host.item_key(&potion).unwrap()));
+        let epoch = WorldEpoch::new(1);
+        let facts = Facts {
+            level: host.level.level(), actor: EntityRef::new(epoch, 1), target: EntityRef::new(epoch, 2),
+            player: EntityRef::new(epoch, 3), from: [0.0; 3], drop_at: [0.0; 3],
+            velocity: [0.0; 3], now: 10, bypass: false,
+        };
+        let request = checked_request(&host, &state, 7, 42, 43, 0, &facts).unwrap();
+        assert!(execution_snapshot(&state, &request, false).is_some());
+        state.camps[0].owner = 8;
+        assert!(execution_snapshot(&state, &request, false).is_none());
+        assert_eq!(state.cargo[&42].stacks[0].count(), 1);
+        state.camps[0].owner = 7;
+        let duplicate = state.camps[0].colonists[0].clone();
+        state.camps[0].colonists.push(duplicate);
+        assert!(identity(&state, 7, 42, false).is_none());
+        state.camps[0].colonists.pop();
+        state.camps[0].colonists[0].drafted = false;
+        assert!(identity(&state, 7, 42, false).is_none());
+    }
+
+    #[test]
+    fn potion_launch_requires_save_and_releases_state_before_the_join_callback() {
+        let _guard = super::super::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = FakeHost::new();
+        assert_eq!(launch_reserved(&mut host, |_, _| false, |_| panic!("must save before launching")), Outcome::Refused);
+        assert_eq!(launch_reserved(&mut host, |_, _| {
+            assert!(try_with_state(|_| ()).is_none());
+            true
+        }, |_| {
+            assert!(try_with_state(|_| ()).is_some());
+            cancel(42);
+            false
+        }), Outcome::Refused);
+    }
+
+    #[test]
+    fn potion_tick_leaves_the_queue_untouched_in_a_host_transaction() {
+        let _guard = super::super::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        assert!(QUEUE.lock().unwrap().enqueue(request(42, 10)));
+        let mut host = FakeHost::new();
+        let mut check = |host: &mut dyn ServerHost, _: &TransactionContext| {
+            assert!(!host.transaction_matches(None));
+            tick(host);
+            let queue = QUEUE.lock().unwrap();
+            assert_eq!(queue.entries.len(), 1);
+            assert_eq!(queue.diagnostics.tick, 0);
+            false
+        };
+        assert!(!host.with_transaction_scope(&mut check).unwrap());
+        reset();
     }
 
     #[test]

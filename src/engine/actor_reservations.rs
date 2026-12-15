@@ -28,6 +28,12 @@ fn encode(host: &dyn Host, stack: &ItemStack) -> Option<Compound> {
 
 pub(crate) struct Prepared { stacks: Vec<ItemStack>, slot: usize, record: Compound }
 
+impl Prepared {
+    pub(crate) fn set_drop_position(&mut self, position: [f64; 3]) {
+        self.record.insert(field("drop_at"), Tag::List(position.into_iter().map(|v| Tag::Double(v.to_bits())).collect()));
+    }
+}
+
 pub(crate) fn prepare(host: &dyn Host, stacks: &[ItemStack], slot: usize) -> Option<Prepared> {
     prepare_with(stacks, slot, |stack| encode(host, stack))
 }
@@ -162,6 +168,78 @@ pub(crate) fn prepare_claim(host: &dyn Host, raw: &Tag) -> Option<Claim> {
     Some(Claim { raw: raw.clone(), one, limit })
 }
 
+fn refused_record(state: &State, actor: u128, id: u64) -> Option<Tag> {
+    let Some(Tag::Compound(records)) = &state.actor_reservations else { return None };
+    let key = record_key(actor, id);
+    let Tag::Compound(record) = records.get(&key)? else { return None };
+    (record.get(&field("status")) == Some(&Tag::Byte(1))).then(|| Tag::Compound(record.clone()))
+}
+
+pub(crate) fn refund(host: &mut dyn ServerHost, actor: u128, id: u64) {
+    let raw = super::state::with_state(|state| {
+        if !finish_in(state, actor, id, Outcome::Refused) { return None; }
+        refused_record(state, actor, id)
+    });
+    if raw.and_then(|raw| prepare_claim(host, &raw)).is_some_and(|claim| recover(host, actor, id, &claim)) {
+        return;
+    }
+    super::state::with_state(|state| { super::state::persist(host, state); });
+}
+
+pub(crate) fn recover(host: &mut dyn ServerHost, actor: u128, id: u64, claim: &Claim) -> bool {
+    use super::state::{persist, with_state};
+    if with_state(|state| claim_in(state, actor, id, claim)) {
+        with_state(|state| { persist(host, state); });
+        return true;
+    }
+    let Tag::Compound(record) = &claim.raw else { return false };
+    let Some(Tag::List(position)) = record.get(&field("drop_at")) else { return false };
+    let [Tag::Double(x), Tag::Double(y), Tag::Double(z)] = position.as_slice() else { return false };
+    let at = [*x, *y, *z].map(f64::from_bits);
+    if !at.iter().all(|v| v.is_finite()) { return false; }
+    let Some(level) = host.level(super::DIMENSION) else { return false };
+    if !level.is_loaded(host, at.map(|v| v.floor() as i32)) { return false; }
+
+    let key = record_key(actor, id);
+    let mut held = record.clone();
+    held.insert(field("status"), Tag::Byte(0));
+    let held = Tag::Compound(held);
+    let locked = with_state(|state| {
+        if !hold_orphan(state, actor, id, claim, &held) { return false; }
+        if persist(host, state) { return true; }
+        settle_orphan(state, &key, &held, claim, false);
+        false
+    });
+    if !locked { return false; }
+
+    let delivered = matches!(level.spawn_item(host, at[0], at[1] + 0.5, at[2], claim.one.clone(), 10), Ok(Some(_)));
+    with_state(|state| {
+        if settle_orphan(state, &key, &held, claim, delivered) { persist(host, state); }
+    });
+    delivered
+}
+
+fn hold_orphan(state: &mut State, actor: u128, id: u64, claim: &Claim, held: &Tag) -> bool {
+    if state.camps.iter().any(|camp| camp.by_uuid(actor).is_some())
+        || refused_record(state, actor, id).as_ref() != Some(&claim.raw)
+    {
+        return false;
+    }
+    let Some(Tag::Compound(records)) = state.actor_reservations.as_mut() else { return false };
+    records.insert(record_key(actor, id), held.clone());
+    state.dirty = true;
+    true
+}
+
+fn settle_orphan(state: &mut State, key: &JavaString, held: &Tag, claim: &Claim, delivered: bool) -> bool {
+    let Some(Tag::Compound(records)) = state.actor_reservations.as_mut() else { return false };
+    if records.get(key) != Some(held) { return false; }
+    if delivered { records.remove(key); }
+    else { records.insert(key.clone(), claim.raw.clone()); }
+    state.dirty = true;
+    true
+}
+
 pub(crate) fn claim_in(state: &mut State, actor: u128, id: u64, claim: &Claim) -> bool {
     if state.camps.iter().flat_map(|camp| &camp.colonists).filter(|colonist| colonist.uuid == actor).take(2).count() != 1 { return false; }
     let Some(Tag::Compound(records)) = &state.actor_reservations else { return false };
@@ -263,6 +341,41 @@ mod tests {
         assert!(claim_in(&mut state, 1, id, &claim));
         assert!(!claim_in(&mut state, 1, id, &claim));
         assert_eq!(state.cargo[&1].stacks[0].count(), 2);
+    }
+
+    #[test]
+    fn actor_removed_during_refused_spawn_leaves_one_recoverable_drop() {
+        let (_host, stack, mut prepared) = fixture();
+        prepared.set_drop_position([2.5, 64.0, 3.5]);
+        let mut state = state_with_actor(stack);
+        let (id, one) = reserve_in(&mut state, 1, 0, &prepared).unwrap();
+
+        // Simulate a synchronous spawn callback removing the actor and its cargo before refusal.
+        state.camps.clear();
+        state.cargo.remove(&1);
+        assert!(finish_in(&mut state, 1, id, Outcome::Refused));
+        let raw = refused_record(&state, 1, id).unwrap();
+        assert!(matches!(&raw, Tag::Compound(record) if record.get(&field("drop_at")).is_some()));
+        let claim = Claim { raw, one, limit: 64 };
+        assert!(!claim_in(&mut state, 1, id, &claim));
+        let Tag::Compound(mut record) = claim.raw.clone() else { unreachable!() };
+        record.insert(field("status"), Tag::Byte(0));
+        let held = Tag::Compound(record);
+        assert!(hold_orphan(&mut state, 1, id, &claim, &held));
+        assert!(!hold_orphan(&mut state, 1, id, &claim, &held));
+
+        let mut saved = Compound::new();
+        save(&mut saved, &state);
+        let mut reloaded = State::default();
+        load(&saved, &mut reloaded);
+        assert!(claim_candidates(&reloaded, None, 1).is_empty());
+
+        let key = record_key(1, id);
+        assert!(settle_orphan(&mut state, &key, &held, &claim, false));
+        assert!(hold_orphan(&mut state, 1, id, &claim, &held));
+        assert!(settle_orphan(&mut state, &key, &held, &claim, true));
+        assert!(!hold_orphan(&mut state, 1, id, &claim, &held));
+        assert!(claim_candidates(&state, None, 1).is_empty());
     }
 
     #[test]
