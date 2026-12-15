@@ -249,6 +249,63 @@ fn reserved_progressing_approach(nav: &Navigation, level: LevelRef, rider: u128,
     nav.approaches.iter().copied().find(|a| a.horse == horse && a.protects_escape(level, rider, goal, at, now))
 }
 
+/// Drives the production reservation and approach evidence in camp tests. The
+/// mock supplies observations that would otherwise require the SDK host.
+#[cfg(test)]
+pub(crate) struct EscapeApproachFixture {
+    nav: Navigation,
+    level: LevelRef,
+    request: RouteRequest,
+    steering: Option<Pos>,
+    complete_end: Option<[f64; 3]>,
+}
+
+#[cfg(test)]
+impl EscapeApproachFixture {
+    pub(crate) fn new(goal: Pos, target: Pos, start: [f64; 3], now: u64) -> Self {
+        let request = RouteRequest { rider: 16, colony: 1, goal, legs: 1, hands: 2, traversal: Default::default() };
+        let mut fixture = Self {
+            nav: Navigation::default(), level: LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD),
+            request, steering: None, complete_end: None,
+        };
+        fixture.replace(50, target, start, now);
+        fixture
+    }
+
+    pub(crate) fn replace(&mut self, horse: u128, target: Pos, start: [f64; 3], now: u64) {
+        self.cancel();
+        assert!(self.nav.horses.reserve_approach(self.level, self.request.rider, horse));
+        self.nav.approaches.push(Approach {
+            level: self.level, request: self.request, horse, target, started: now, refreshed: now,
+            best_distance: goal_distance(start, target), last_progress: None, observed_at: start,
+        });
+    }
+
+    pub(crate) fn cancel(&mut self) {
+        for approach in self.nav.approaches.drain(..) {
+            self.nav.horses.abandon_expected(self.level, self.request.rider, approach.horse);
+        }
+        self.steering = None;
+        self.complete_end = None;
+    }
+
+    pub(crate) fn observe(&mut self, at: [f64; 3], now: u64, complete_path: bool) {
+        let Some(approach) = self.nav.approaches.first_mut() else { return; };
+        if !approach.accepts(&self.request, now) || !approach.refresh(self.request, at, now, complete_path) {
+            self.cancel();
+            return;
+        }
+        self.steering = Some(approach.target);
+        let [x, y, z] = approach.target.map(f64::from);
+        self.complete_end = Some([x + 0.5, y, z + 0.5]);
+    }
+
+    pub(crate) fn progressing(&self, goal: Pos, at: [f64; 3], now: u64) -> bool {
+        reserved_progressing_approach(&self.nav, self.level, self.request.rider, goal, at, now)
+            .is_some_and(|approach| following_approach(approach.target, self.steering, self.complete_end))
+    }
+}
+
 pub fn approach_target(level: LevelRef, rider: u128, goal: Pos, now: u64) -> Option<Pos> {
     let enabled = REQUESTS.with(|requests| requests.borrow().enabled);
     if !enabled { return None; }

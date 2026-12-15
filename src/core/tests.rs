@@ -98,6 +98,8 @@ struct Mock {
     storage_pairs: HashMap<Pos, Vec<Pos>>,
     foreign_storage: Vec<Pos>,
     pos: HashMap<ColonistId, Vec3>,
+    horse_escape_approaches: HashMap<ColonistId, crate::engine::horse_nav::EscapeApproachFixture>,
+    horse_escape_queries: std::cell::RefCell<Vec<(ColonistId, Pos)>>,
     target: HashMap<ColonistId, Pos>,
     cargo: HashMap<ColonistId, Counts>,
     refuse_cargo_replacement: bool,
@@ -506,6 +508,11 @@ impl World for Mock {
     }
     fn colonist_is_passenger(&self, c: ColonistId) -> bool {
         self.passengers.contains(&c)
+    }
+    fn progressing_horse_approach(&self, c: ColonistId, goal: Pos) -> bool {
+        self.horse_escape_queries.borrow_mut().push((c, goal));
+        !self.passengers.contains(&c) && self.horse_escape_approaches.get(&c).is_some_and(|approach|
+            self.pos.get(&c).is_some_and(|&at| approach.progressing(goal, at, self.time)))
     }
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         self.sprinting.insert(c, false);

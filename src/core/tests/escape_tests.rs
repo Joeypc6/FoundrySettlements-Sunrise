@@ -112,6 +112,150 @@ fn partial_navigation_is_not_proof_of_escape() {
     assert_eq!(escape::judge(&m, here, &[goal, [3, 64, 0]], Some(Default::default())), Verdict::Free);
 }
 
+const HORSE_ORDER: Pos = [439, 120, -118];
+const HORSE_APPROACH: Pos = [396, 120, -118];
+const APPROACH_START: [f64; 3] = [387.5, 120.0, -117.5];
+const APPROACH_PROGRESS: [f64; 3] = [391.7866, 120.0, -117.4983];
+const RELOCATION_TICK: u64 = 97327;
+
+fn set_move_task(camp: &mut Camp, goal: Pos) {
+    camp.colonists[0].order = Some(DirectOrder::MoveTo(goal));
+    camp.colonists[0].task = Some(Task::new(TaskKind::Order, vec![jobs::Stage::new(goal, jobs::Action::Hold)], vec![], 97280));
+}
+
+fn horse_escape_scene(queue: bool) -> (Camp, Mock, ColonistId) {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.task_queue = queue;
+    camp.center = [390, 98, -140];
+    for x in 387..=393 {
+        for z in -143..=-137 { solid(&mut m, [x, 97, z], "minecraft:stone"); }
+    }
+    for x in 367..=443 {
+        for z in -122..=-114 { solid(&mut m, [x, 119, z], "minecraft:stone"); }
+    }
+    // The final goal is real but inaccessible from the horse approach.
+    for z in -122..=-114 {
+        for y in 120..=123 { solid(&mut m, [430, y, z], "minecraft:stone"); }
+    }
+    let id = camp.colonists[0].id;
+    m.pos.insert(id, APPROACH_PROGRESS);
+    set_move_task(&mut camp, HORSE_ORDER);
+    camp.rt.escape.cases.insert(id, escape::Case { first: 97280, last: 97280, step: escape::Step::Own, marks: vec![] });
+    m.horse_escape_approaches.insert(id, crate::engine::horse_nav::EscapeApproachFixture::new(
+        HORSE_ORDER, HORSE_APPROACH, APPROACH_START, 97284));
+    (camp, m, id)
+}
+
+fn horse_escape_check(camp: &mut Camp, m: &mut Mock, id: ColonistId, tick: u64) -> bool {
+    m.time = tick;
+    let at = m.pos[&id];
+    camp.escape_step(0, m, at, tick)
+}
+
+fn horse_home_verdict(camp: &Camp, m: &Mock, id: ColonistId) -> Verdict {
+    escape::judge(m, m.pos[&id], &camp.escape_goals(0), camp.rt.rules.task_queue.then(|| m.traversal(id)))
+}
+
+#[test]
+fn a_mature_escape_is_not_deferred_before_real_approach_progress() {
+    for queue in [false, true] {
+        let (mut camp, mut m, id) = horse_escape_scene(queue);
+        let early = [387.9, 120.0, -117.5];
+        m.pos.insert(id, early);
+        m.horse_escape_approaches.get_mut(&id).unwrap().observe(early, RELOCATION_TICK - 1, true);
+        assert_eq!(horse_home_verdict(&camp, &m, id), Verdict::Trapped);
+        assert!(horse_escape_check(&mut camp, &mut m, id, RELOCATION_TICK), "queue={queue}");
+        assert_eq!(m.placed.len(), 1);
+        assert_eq!(m.horse_escape_queries.borrow().as_slice(), [(id, HORSE_ORDER)]);
+    }
+}
+
+#[test]
+fn a_progressing_reserved_approach_defers_escape_only_until_the_next_invalidated_check() {
+    for queue in [false, true] {
+        for lost in ["stalled", "replaced", "cancelled", "blocked", "expired", "order replaced"] {
+            let (mut camp, mut m, id) = horse_escape_scene(queue);
+            assert_eq!(horse_home_verdict(&camp, &m, id), Verdict::Trapped);
+            let read = |p| escape::base(&m, p);
+            let traversal = m.traversal(id);
+            assert!(pathing::find_with_traversal(&read, APPROACH_PROGRESS, HORSE_APPROACH, traversal)
+                .is_some_and(|path| path.complete && path.nodes.last() == Some(&HORSE_APPROACH)));
+            assert!(!pathing::find_with_traversal(&read, APPROACH_PROGRESS, HORSE_ORDER, traversal)
+                .is_some_and(|path| path.complete && path.nodes.last() == Some(&HORSE_ORDER)));
+            let next = RELOCATION_TICK + 10;
+            let approach = m.horse_escape_approaches.get_mut(&id).unwrap();
+            approach.observe(APPROACH_PROGRESS, RELOCATION_TICK - 10, true);
+            approach.observe(APPROACH_PROGRESS, RELOCATION_TICK - 1, true);
+            assert!(!horse_escape_check(&mut camp, &mut m, id, RELOCATION_TICK), "queue={queue}, {lost}");
+            assert!(camp.rt.escape.cases.is_empty() && m.placed.is_empty());
+            assert_eq!(camp.rt.escape.next[&id], next);
+            let approach = m.horse_escape_approaches.get_mut(&id).unwrap();
+            match lost {
+                "stalled" => approach.observe(APPROACH_PROGRESS, next - 1, true),
+                "replaced" => approach.replace(51, [397, 120, -118], APPROACH_PROGRESS, next - 1),
+                "cancelled" => approach.cancel(),
+                "blocked" => approach.observe(APPROACH_PROGRESS, next - 1, false),
+                "expired" => {} // No refreshed validation before the next escape check.
+                "order replaced" => set_move_task(&mut camp, [440, 120, -118]),
+                _ => unreachable!(),
+            }
+            assert!(!horse_escape_check(&mut camp, &mut m, id, next - 1));
+            assert!(camp.rt.escape.cases.is_empty());
+            assert!(!horse_escape_check(&mut camp, &mut m, id, next), "queue={queue}, {lost}");
+            assert_eq!(camp.rt.escape.cases[&id].first, next);
+            for tick in next + 1..next + 40 {
+                if lost == "stalled" {
+                    m.horse_escape_approaches.get_mut(&id).unwrap().observe(APPROACH_PROGRESS, tick, true);
+                }
+                assert!(!horse_escape_check(&mut camp, &mut m, id, tick));
+                assert_eq!(camp.rt.escape.cases[&id].first, next);
+            }
+            assert!(horse_escape_check(&mut camp, &mut m, id, next + 40), "queue={queue}, {lost}");
+            assert_eq!(m.placed.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn a_sealed_room_and_unknown_or_buried_verdicts_keep_normal_escape_behavior() {
+    for queue in [false, true] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        camp.rt.rules.task_queue = queue;
+        let id = camp.colonists[0].id;
+        let feet = [5, 64, 5];
+        let at = [5.5, 64.0, 5.5];
+        room(&mut m, "minecraft:oak_planks");
+        m.pos.insert(id, at);
+        set_move_task(&mut camp, feet);
+        let mut approach = crate::engine::horse_nav::EscapeApproachFixture::new(feet, feet, at, 97284);
+        approach.observe(at, RELOCATION_TICK - 1, true);
+        m.horse_escape_approaches.insert(id, approach);
+        camp.rt.escape.cases.insert(id, escape::Case { first: 97280, last: 97280, step: escape::Step::Own, marks: vec![] });
+        assert_eq!(horse_home_verdict(&camp, &m, id), Verdict::Trapped);
+        assert!(horse_escape_check(&mut camp, &mut m, id, RELOCATION_TICK));
+        assert_eq!(m.placed.len(), 1);
+
+        let (mut camp, mut m, id) = horse_escape_scene(queue);
+        m.blocks.insert(camp.center, BlockView::Unloaded);
+        m.horse_escape_approaches.get_mut(&id).unwrap().observe(APPROACH_PROGRESS, RELOCATION_TICK - 1, true);
+        assert_eq!(horse_home_verdict(&camp, &m, id), Verdict::Unknown);
+        assert!(!horse_escape_check(&mut camp, &mut m, id, RELOCATION_TICK));
+        assert!(m.placed.is_empty() && m.horse_escape_queries.borrow().is_empty());
+        assert_eq!(camp.rt.escape.cases.contains_key(&id), !queue);
+
+        let (mut camp, mut m, id) = horse_escape_scene(queue);
+        let buried = [391.5, 120.0, -117.5];
+        m.pos.insert(id, buried);
+        for y in 120..=121 { solid(&mut m, [391, y, -118], "minecraft:stone"); }
+        m.horse_escape_approaches.get_mut(&id).unwrap().observe(buried, RELOCATION_TICK - 1, true);
+        assert_eq!(horse_home_verdict(&camp, &m, id), Verdict::Buried);
+        assert!(horse_escape_check(&mut camp, &mut m, id, RELOCATION_TICK));
+        assert!(m.horse_escape_queries.borrow().is_empty());
+    }
+}
+
 fn run_free(camp: &mut Camp, m: &mut Mock, ticks: u64) -> bool {
     run(camp, m, ticks, |c, mm| {
         (0..c.colonists.len()).all(|i| verdict(c, mm, i) == Verdict::Free)
