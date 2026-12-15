@@ -266,6 +266,15 @@ mod tests {
     }
 
     #[test]
+    fn older_save_without_reservation_fields_accepts_a_new_reservation() {
+        let (_host, stack, prepared) = fixture();
+        let mut state = state_with_actor(stack);
+        load(&Compound::new(), &mut state);
+        assert!(claim_candidates(&state, None, 10).is_empty());
+        assert!(reserve_in(&mut state, 1, 0, &prepared).is_some());
+    }
+
+    #[test]
     fn reload_retains_claimable_inflight_and_malformed_raw() {
         let (_host, stack, prepared) = fixture();
         let mut state = state_with_actor(stack);

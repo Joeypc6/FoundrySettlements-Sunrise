@@ -113,7 +113,11 @@ fn identity(state: &State, requester: u128, actor: u128, bypass: bool) -> Option
     if !state.loaded { return None; }
     let mut camps = state.camps.iter().filter(|c| c.by_uuid(actor).is_some());
     let camp = camps.next()?;
-    if camps.next().is_some() || !camp.may_draft(requester, bypass) { return None; }
+    if camps.next().is_some() || !camp.may_draft(requester, bypass)
+        || (!bypass && !camp.can(requester, crate::core::permissions::Action::ThrowPotion))
+    {
+        return None;
+    }
     let id = camp.by_uuid(actor)?;
     let i = camp.index(id)?;
     let c = &camp.colonists[i];
@@ -146,6 +150,14 @@ fn facts(host: &dyn ServerHost, requester: u128, actor: u128, target: u128) -> O
     Some(Facts { level, actor: a, target: t, player: player.entity(), from, velocity, now: level.game_time(host)?.max(0) as u64, bypass: townhall::op_bypass(host, requester) })
 }
 
+fn projectile_kind(host: &dyn Host, stack: &ItemStack) -> Option<&'static str> {
+    match stack.item().id(host)? {
+        "minecraft:splash_potion" => Some("minecraft:splash_potion"),
+        "minecraft:lingering_potion" => Some("minecraft:lingering_potion"),
+        _ => None,
+    }
+}
+
 pub(crate) fn request(host: &mut dyn ServerHost, player: PlayerRef, actor: u128, target: u128, slot: usize) -> bool {
     let Some(epoch) = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).submission_epoch() else { return false };
     if slot >= Cargo::SLOTS || host.player(player.uuid()) != Some(player) { return false; }
@@ -154,7 +166,7 @@ pub(crate) fn request(host: &mut dyn ServerHost, player: PlayerRef, actor: u128,
         identity(state, player.uuid(), actor, f.bypass)?;
         state.cargo.get(&actor)?.stacks.get(slot).cloned()
     }) else { return false };
-    if snapshot.count() == 0 || snapshot.item().id(host) != Some("minecraft:splash_potion") { return false; }
+    if snapshot.count() == 0 || projectile_kind(host, &snapshot).is_none() { return false; }
     let request = Request { requester: player.uuid(), actor, target, slot, snapshot, at: f.now, generation: 0 };
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).enqueue_if_current(request, epoch)
 }
@@ -211,6 +223,7 @@ fn prepare_and_spawn(host: &mut dyn ServerHost, request: &Request) -> Option<()>
     }).flatten()?;
     let current = stacks.get(request.slot)?;
     if current.count() != request.snapshot.count() || !ItemResource::of(&request.snapshot).matches(current) { return None; }
+    let kind = projectile_kind(host, current)?;
     let prepared = actor_reservations::prepare(host, &stacks, request.slot)?;
     let f = facts(host, request.requester, request.actor, request.target)?;
     if f.now < request.at || f.now - request.at > MAX_AGE || f.actor != first.actor || f.target != first.target || f.player != first.player || f.level != first.level || !host.transaction_matches(None) { return None; }
@@ -232,7 +245,7 @@ fn prepare_and_spawn(host: &mut dyn ServerHost, request: &Request) -> Option<()>
     let mut spawn = EntitySpawn::new(SpawnBody::Thrown { item: one });
     spawn.owner = Some(f.actor);
     spawn.velocity = f.velocity;
-    let accepted = f.level.spawn_entity(host, "minecraft:splash_potion", f.from, &spawn).is_some();
+    let accepted = f.level.spawn_entity(host, kind, f.from, &spawn).is_some();
     let outcome = if accepted { Outcome::Accepted } else { Outcome::Refused };
     with_state(|s| {
         actor_reservations::finish_in(s, request.actor, request_id, outcome)
@@ -252,6 +265,19 @@ mod tests {
         let id = Identifier::parse("minecraft:splash_potion").unwrap();
         host.registries.resolve_items(vec![id.clone()]).unwrap();
         Request { requester: 7, actor, target: 8, slot: 0, snapshot: ItemStack::of(host.item_key(&id).unwrap()), at, generation: 0 }
+    }
+
+    #[test]
+    fn chooses_projectile_from_the_cargo_item() {
+        let mut host = FakeHost::new();
+        let names = ["minecraft:splash_potion", "minecraft:lingering_potion", "minecraft:potion"];
+        let ids: Vec<_> = names.iter().map(|name| Identifier::parse(name).unwrap()).collect();
+        host.registries.resolve_items(ids.clone()).unwrap();
+
+        for (id, expected) in ids.iter().zip([Some(names[0]), Some(names[1]), None]) {
+            let stack = ItemStack::of(host.item_key(id).unwrap());
+            assert_eq!(projectile_kind(&host, &stack), expected);
+        }
     }
 
     #[test]

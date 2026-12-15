@@ -130,16 +130,16 @@ fn parse_uuid(value: &str) -> Option<u128> {
 fn potion_command(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation) -> Answer {
     let player = player_of(source)?;
     let actor = word(cmd, "actor_uuid").and_then(parse_uuid)
-        .ok_or_else(|| Box::new(lit("Invalid actor UUID.")))?;
+        .ok_or_else(|| Box::new(tr!("message.foundry_settlements.potion_actor_uuid", "Invalid actor UUID.")))?;
     let target = word(cmd, "target_uuid").and_then(parse_uuid)
-        .ok_or_else(|| Box::new(lit("Invalid target UUID.")))?;
+        .ok_or_else(|| Box::new(tr!("message.foundry_settlements.potion_target_uuid", "Invalid target UUID.")))?;
     let slot = int(cmd, "slot").filter(|slot| *slot >= 0)
-        .ok_or_else(|| Box::new(lit("Cargo slot must be a nonnegative integer.")))? as usize;
+        .ok_or_else(|| Box::new(tr!("message.foundry_settlements.potion_cargo_slot", "Cargo slot must be between 0 and 14.")))? as usize;
     if super::potion_execution::request(host, player, actor, target, slot) {
-        say(host, lit("Potion request queued."));
+        say(host, tr!("message.foundry_settlements.potion_queued", "Potion throw queued."));
         Ok(1)
     } else {
-        fail(lit("Potion request refused."))
+        fail(tr!("message.foundry_settlements.potion_refused", "Potion throw refused."))
     }
 }
 
@@ -1161,7 +1161,7 @@ fn blaze_ignite(host: &mut dyn ServerHost, source: &CommandSource, size: f32) ->
 
 pub fn all() -> Vec<CommandRegistration> {
     vec![
-        Command::new("foundry potion <actor_uuid:word> <target_uuid:word> <slot:integer(0,2147483647)>")
+        Command::new("foundry potion <actor_uuid:word> <target_uuid:word> <slot:integer(0,14)>")
             .executes(potion_command),
         // FACTIONS-EVO (begin): the factor and its breakdown; `set` is for tests and may lower it.
         Command::op("foundry evolution", 2).executes(|host, _source, _| {
