@@ -446,7 +446,7 @@ pub struct GuestRow {
 /// One installed battery's displayed charge, or an empty buffer slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BatteryBufferView {
-    pub tier: crate::core::battery::VoltageTier,
+    pub tier: crate::core::power::VoltageTier,
     pub slots: Vec<Option<(u64, u64)>>,
     pub can_insert: bool,
     pub can_extract: bool,
@@ -868,10 +868,10 @@ impl View {
             22 => Body::BuildPalette(BuildPalette::read(&mut r)?),
             23 => {
                 let tier = match r.u8()? {
-                    0 => crate::core::battery::VoltageTier::Ulv,
-                    1 => crate::core::battery::VoltageTier::Lv,
-                    2 => crate::core::battery::VoltageTier::Mv,
-                    3 => crate::core::battery::VoltageTier::Hv,
+                    0 => crate::core::power::VoltageTier::Ulv,
+                    1 => crate::core::power::VoltageTier::Lv,
+                    2 => crate::core::power::VoltageTier::Mv,
+                    3 => crate::core::power::VoltageTier::Hv,
                     _ => return None,
                 };
                 let count = usize::from(r.u8()?);

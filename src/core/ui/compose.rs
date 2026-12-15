@@ -165,7 +165,7 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
 fn list_geom_on(view: &View, page: Page) -> Option<ListGeom> {
     let iw = page.inner_w();
     match &view.body {
-        Body::Overview(_) => None,
+        Body::Overview(_) | Body::BatteryBuffer(_) => None,
         Body::Citizens(rows) => {
             let col = citizen_column(page);
             Some(ListGeom::fixed([LEFT + col + 10.0, 40.0, iw - col - 28.0, 153.0], 17.0, rows.len()))

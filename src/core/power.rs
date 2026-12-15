@@ -10,6 +10,7 @@
 //! Endpoints here implement [`EuEndpoint`] so a future shared Sunrise EU capability can be
 //! adopted directly without rewriting routing.
 
+use super::battery::BatteryBufferState;
 use super::power_machines::{ConsumerKind, ConsumerState, GeneratorKind, GeneratorState};
 use super::rf_converter::{self, RF_CONVERTER_BLOCK, RfConverterState};
 use super::rules::Rules;

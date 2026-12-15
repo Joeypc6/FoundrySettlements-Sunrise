@@ -806,3 +806,34 @@ fn every_former_book_window_opens_as_paper_and_no_book_assets_remain() {
     }
     assert_eq!(Id::decode(1 << 12), None, "removed Act::Tab wire id must not decode");
 }
+
+#[test]
+fn battery_wire_round_trips_wide_charge_and_rejects_prior_formats() {
+    use crate::core::power::VoltageTier;
+
+    let stored = u64::from(u32::MAX) + 123;
+    let capacity = u64::MAX - 9;
+    let view = View {
+        body: Body::BatteryBuffer(BatteryBufferView {
+            tier: VoltageTier::Hv,
+            slots: vec![Some((stored, capacity)), None, Some((0, capacity)), None],
+            can_insert: true,
+            can_extract: false,
+        }),
+        ..sample_overview()
+    };
+    let bytes = view.encode();
+    assert_eq!(View::decode(&bytes), Some(view));
+    assert_eq!(View::decode(&bytes[..bytes.len() - 1]), None);
+    for prior in 1..VERSION {
+        let mut old = bytes.clone();
+        old[0] = prior;
+        assert_eq!(View::decode(&old), None, "prior wire version {prior}");
+    }
+
+    let old_body = sample_overview();
+    let mut old_bytes = old_body.encode();
+    old_bytes[0] = VERSION - 1;
+    assert_eq!(View::decode(&old_bytes), None);
+    assert_eq!(View::decode(&old_body.encode()), Some(old_body));
+}

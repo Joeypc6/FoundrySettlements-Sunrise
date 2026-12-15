@@ -20,7 +20,7 @@ use crate::core::lights::{
 use crate::core::Pos;
 use crate::tr;
 use mod_api::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -76,7 +76,7 @@ static TOKEN: OnceLock<ToClient<LightFrame>> = OnceLock::new();
 static CLIENT_LIGHTS: Mutex<Option<LightFrame>> = Mutex::new(None);
 static LAST_OFFHAND: Mutex<Option<HashMap<u128, Option<&'static str>>>> = Mutex::new(None);
 static LAST_SENT: Mutex<Option<(bool, bool, Vec<([i32; 3], u8, u8, u32)>, u64)>> = Mutex::new(None);
-static ELECTRIC_LANTERN_LIGHTS: Mutex<HashMap<u128, DynamicLight>> = Mutex::new(HashMap::new());
+static ELECTRIC_LANTERN_LIGHTS: Mutex<BTreeMap<u128, DynamicLight>> = Mutex::new(BTreeMap::new());
 
 fn kind_to_u8(k: LightSourceKind) -> u8 {
     match k {
@@ -128,8 +128,8 @@ fn tick_electric_lanterns(host: &mut dyn ServerHost, level: LevelRef, time: u64)
             continue;
         }
         let living = player.entity();
-        let held = living
-            .with_equipment(&*host, EquipmentSlot::MainHand, |view| view.project())
+        let held = host.living(living)
+            .and_then(|entity| entity.with_hand_item(&*host, Hand::Main, |view| view.project()))
             .flatten()
             .and_then(|stack| stack.item().id(&*host).map(str::to_owned));
         if held.as_deref() != Some(crate::core::lights::ELECTRIC_LANTERN_ITEM) {
