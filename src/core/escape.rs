@@ -44,7 +44,7 @@ const BED_TOP: f64 = 0.5625;
 const FULL: [[f64; 6]; 1] = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
 
 /// One block changed on the way out, and what to do to undo it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mark {
     pub at: Pos,
     /// The block dug there (`None` for a block placed).
@@ -71,18 +71,20 @@ pub struct Case {
     pub marks: Vec<Mark>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Repair {
     pub marks: Vec<Mark>,
     pub since: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_at: Option<u64>,
 }
 
-/// Runtime state (not saved): a colonist's next look, its open case and the repairs it owes.
+/// Runtime state: the next escape check and any active escape cases.
 #[derive(Clone, Debug, Default)]
 pub struct Rt {
     pub cases: HashMap<ColonistId, Case>,
     pub next: HashMap<ColonistId, u64>,
-    pub repairs: HashMap<ColonistId, Repair>,
+    pub repair_dirty: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -534,6 +536,16 @@ impl Camp {
             self.rt.escape.cases.remove(&id);
             return false;
         }
+        if w.colonist_is_passenger(id) {
+            self.suspend_passenger_escape(id, now);
+            return false;
+        }
+        if let Some(repair) = self.escape_repairs.get_mut(&id) {
+            if let Some(paused_at) = repair.paused_at.take() {
+                repair.since = repair.since.saturating_add(now.saturating_sub(paused_at));
+                self.rt.escape.repair_dirty = true;
+            }
+        }
         self.escape_repair(i, w, now);
         let has_case = self.rt.escape.cases.contains_key(&id);
         if (!has_case || self.rt.rules.task_queue)
@@ -566,7 +578,8 @@ impl Camp {
                     if let Some(case) = self.rt.escape.cases.remove(&id) {
                         if let Step::Help { helper, rim, .. } = case.step { self.escape_release(helper, rim); }
                         if !case.marks.is_empty() {
-                            self.rt.escape.repairs.entry(id).or_insert(Repair { marks: Vec::new(), since: now }).marks.extend(case.marks);
+                            self.escape_repairs.entry(id).or_insert(Repair { marks: Vec::new(), since: now, paused_at: None }).marks.extend(case.marks);
+                            self.rt.escape.repair_dirty = true;
                         }
                     }
                 }
@@ -607,6 +620,34 @@ impl Camp {
                     self.rt.escape.cases.insert(id, case);
                 }
                 moved
+            }
+        }
+    }
+
+    /// A rider needs no foot escape. Drop the active case and its helper assignment,
+    /// retaining any edits as paused repair work until the rider is back on foot.
+    fn suspend_passenger_escape(&mut self, id: ColonistId, now: u64) {
+        if let Some(case) = self.rt.escape.cases.remove(&id) {
+            if let Step::Help { helper, rim, .. } = case.step {
+                self.escape_release(helper, rim);
+            }
+            if !case.marks.is_empty() {
+                let repair = self.escape_repairs.entry(id).or_insert(Repair {
+                    marks: Vec::new(),
+                    since: now,
+                    paused_at: None,
+                });
+                repair.marks.extend(case.marks);
+                // Give newly transferred edits a full repair window on dismount.
+                repair.since = now;
+                repair.paused_at = Some(now);
+                self.rt.escape.repair_dirty = true;
+            }
+        }
+        if let Some(repair) = self.escape_repairs.get_mut(&id) {
+            if repair.paused_at.is_none() {
+                repair.paused_at = Some(now);
+                self.rt.escape.repair_dirty = true;
             }
         }
     }
@@ -709,6 +750,9 @@ impl Camp {
                 || c.is_child(now)
                 || c.mind.active.is_some();
             if j == i || busy || self.rt.escape.cases.contains_key(&c.id) || self.off_board(j) {
+                continue;
+            }
+            if w.colonist_is_passenger(c.id) {
                 continue;
             }
             let Some(at) = w.colonist_pos(c.id) else {
@@ -845,7 +889,7 @@ impl Camp {
             return false;
         };
         log::warn!(
-            "foundry: {}: colonist c{} was trapped at {:?} and was moved to {:?}",
+            "foundry: {}: tick {now}: colonist c{} was trapped at {:?} and was moved to {:?}, escape goals {goals:?}",
             self.name,
             id.0,
             here,
@@ -875,20 +919,22 @@ impl Camp {
         if let (true, Some(goal)) = (idle, goals.first()) {
             w.walk_to(id, *goal, WALK);
         }
-        let entry = self.rt.escape.repairs.entry(id).or_insert(Repair {
+        let entry = self.escape_repairs.entry(id).or_insert(Repair {
             marks: Vec::new(),
             since: now,
+            paused_at: None,
         });
         entry.marks.extend(case.marks);
+        self.rt.escape.repair_dirty = true;
     }
 
     /// Puts back what was dug or placed, one block at a time, once nobody needs the way any more.
     fn escape_repair(&mut self, i: usize, w: &mut dyn World, now: u64) {
         let id = self.colonists[i].id;
-        let Some(repair) = self.rt.escape.repairs.get(&id).cloned() else {
+        let Some(repair) = self.escape_repairs.get(&id).cloned() else {
             return;
         };
-        if now > repair.since + REPAIR_TICKS || repair.marks.is_empty() {
+        if now.saturating_sub(repair.since) > REPAIR_TICKS || repair.marks.is_empty() {
             if !repair.marks.is_empty() {
                 log::warn!(
                     "foundry: {}: colonist c{} left {} dug blocks unrepaired",
@@ -897,7 +943,8 @@ impl Camp {
                     repair.marks.len()
                 );
             }
-            self.rt.escape.repairs.remove(&id);
+            self.escape_repairs.remove(&id);
+            self.rt.escape.repair_dirty = true;
             if self.colonists[i].task.is_none() {
                 w.stop(id);
             }
@@ -924,6 +971,9 @@ impl Camp {
         let mut doers = vec![mark.actor, id];
         doers.dedup();
         let doer = doers.into_iter().find(|d| {
+            if w.colonist_is_passenger(*d) {
+                return false;
+            }
             let near = w.colonist_pos(*d).is_some_and(|at| {
                 eye_dist(at, mark.at) <= REACH
                     && block_of(at) != mark.at
@@ -976,8 +1026,9 @@ impl Camp {
         };
         let settled = !matches!(w.block(mark.at), BlockView::Air) == item.is_some();
         if done || settled {
-            if let Some(r) = self.rt.escape.repairs.get_mut(&id) {
+            if let Some(r) = self.escape_repairs.get_mut(&id) {
                 r.marks.pop();
+                self.rt.escape.repair_dirty = true;
             }
         }
     }

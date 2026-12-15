@@ -1212,6 +1212,9 @@ pub struct Camp {
     pub away_ticks: u32,
     #[serde(default)]
     pub fully_abandoned: bool,
+    /// Pending escape edits survive a save, including while their owner rides.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub escape_repairs: BTreeMap<ColonistId, super::escape::Repair>,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -1383,6 +1386,7 @@ impl Camp {
             away_hours: 0,
             away_ticks: 0,
             fully_abandoned: false,
+            escape_repairs: BTreeMap::new(),
             rt: Runtime::default(),
         }
     }
@@ -1585,6 +1589,7 @@ impl Camp {
         if let Some(i) = self.index(id) {
             self.abort(i);
             self.colonists.remove(i);
+            self.rt.escape.repair_dirty |= self.escape_repairs.remove(&id).is_some();
         }
     }
 

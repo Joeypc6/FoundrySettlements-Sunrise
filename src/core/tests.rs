@@ -190,6 +190,7 @@ struct Mock {
     along: Vec<ColonistId>,
     path_ends: HashMap<ColonistId, Vec3>,
     recovery_requests: std::collections::HashSet<ColonistId>,
+    passengers: std::collections::HashSet<ColonistId>,
     repaths: Vec<(ColonistId, u64)>,
     /// Crawling: the last walk order's speed, and each colonist's (prone, crawling) body.
     walk_speeds: HashMap<ColonistId, f64>,
@@ -501,6 +502,9 @@ impl World for Mock {
     }
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
         self.pos.get(&c).copied()
+    }
+    fn colonist_is_passenger(&self, c: ColonistId) -> bool {
+        self.passengers.contains(&c)
     }
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         self.sprinting.insert(c, false);
@@ -3385,6 +3389,137 @@ use super::recreation::{self as rec, Activity, Breakdown, Venue};
 
 fn block(m: &mut Mock, p: Pos, id: &str) {
     m.blocks.insert(p, BlockView::Block { id: id.into(), mature: false });
+}
+
+fn isolated_escape_deck() -> (Camp, Mock, ColonistId, Vec3) {
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    let id = camp.colonists[0].id;
+    let goal = [45, 85, 0];
+    assert!(camp.command(id, Some(DirectOrder::MoveTo(goal))));
+    for x in 20..=45 {
+        for z in -4..=4 {
+            block(&mut world, [x, 84, z], "minecraft:stone");
+        }
+    }
+    let seat = [27.5, 86.44, 0.5];
+    world.pos.insert(id, seat);
+    (camp, world, id, seat)
+}
+
+#[test]
+fn foot_escape_waits_until_a_colonist_dismounts() {
+    let (mut camp, mut world, id, seat) = isolated_escape_deck();
+    assert_eq!(super::escape::judge(&world, seat, &[CENTER], None), super::escape::Verdict::Trapped);
+    world.passengers.insert(id);
+    for now in 0..100 {
+        assert!(!camp.escape_step(0, &mut world, seat, now));
+    }
+    assert!(world.placed.is_empty());
+    assert_eq!(world.pos[&id], seat);
+    assert_eq!(camp.colonists[0].order, Some(DirectOrder::MoveTo([45, 85, 0])));
+
+    world.passengers.remove(&id);
+    let feet = [seat[0], 85.0, seat[2]];
+    world.pos.insert(id, feet);
+    assert!((100..200).any(|now| camp.escape_step(0, &mut world, feet, now)));
+    assert_eq!(world.placed.len(), 1, "a trapped walker still uses the escape fallback");
+}
+
+#[test]
+fn mounted_escape_retains_trace01_deadline_in_both_modes() {
+    for enabled in [false, true] {
+        let (mut camp, mut world, id, seat) = isolated_escape_deck();
+        camp.rt.rules.task_queue = enabled;
+        let strict = enabled.then(|| world.traversal(id));
+        assert_eq!(super::escape::judge(&world, seat, &[CENTER], strict), super::escape::Verdict::Trapped);
+        camp.rt.escape.next.insert(id, 200);
+        camp.rt.escape.cases.insert(id, super::escape::Case {
+            first: 0, step: super::escape::Step::Own, last: 0, marks: Vec::new(),
+        });
+        world.passengers.insert(id);
+        assert!(!camp.escape_step(0, &mut world, seat, 100));
+        assert!(camp.rt.escape.cases.is_empty());
+        assert_eq!(camp.rt.escape.next[&id], 200);
+
+        world.passengers.remove(&id);
+        let feet = [seat[0], 85.0, seat[2]];
+        world.pos.insert(id, feet);
+        assert!(!camp.escape_step(0, &mut world, feet, 199));
+        assert!(camp.rt.escape.cases.is_empty());
+        assert!(!camp.escape_step(0, &mut world, feet, 200));
+        assert_eq!(camp.rt.escape.cases[&id].first, 200);
+        assert!(!camp.escape_step(0, &mut world, feet, 201));
+        assert_eq!(camp.rt.escape.next[&id], if enabled { 210 } else { 211 });
+    }
+}
+
+#[test]
+fn an_existing_foot_escape_cannot_relocate_a_passenger() {
+    let (mut camp, mut world, id, seat) = isolated_escape_deck();
+    let feet = [seat[0], 85.0, seat[2]];
+    world.pos.insert(id, feet);
+    assert!(!camp.escape_step(0, &mut world, feet, 100));
+    world.pos.insert(id, seat);
+    world.passengers.insert(id);
+    assert!(!camp.escape_step(0, &mut world, seat, 150));
+    assert!(world.placed.is_empty());
+    world.passengers.remove(&id);
+    world.pos.insert(id, feet);
+    assert!(!camp.escape_step(0, &mut world, feet, 151));
+    assert!((152..251).any(|now| camp.escape_step(0, &mut world, feet, now)));
+    assert_eq!(world.placed.len(), 1);
+}
+
+#[test]
+fn mounted_escape_releases_its_helper_and_preserves_repairs_through_reload() {
+    use super::escape::{Case, Mark, Repair, Step};
+
+    let mut world = Mock::default();
+    let mut camp = camp_with(2, &mut world);
+    let rider = camp.colonists[0].id;
+    let helper = camp.colonists[1].id;
+    let rim = [1, 64, 0];
+    let rider_at = [1.5, 65.44, 0.5];
+    let helper_at = [0.5, 64.0, 0.5];
+    world.pos.insert(rider, rider_at);
+    world.pos.insert(helper, helper_at);
+    let mark = |at, actor| Mark { at, dug: None, before: pathing::Cell::AIR, actor };
+    let rider_mark = mark([3, 64, 0], rider);
+    let helper_mark = mark([2, 64, 0], helper);
+    block(&mut world, rider_mark.at, "minecraft:stone");
+    block(&mut world, helper_mark.at, "minecraft:stone");
+    camp.colonists[1].task = Some(Task::new(TaskKind::Order, vec![jobs::Stage::new(rim, jobs::Action::Hold)], vec![], 90));
+    camp.rt.escape.cases.insert(rider, Case {
+        first: 50, step: Step::Help { from: 90, helper, rim }, last: 90, marks: vec![rider_mark.clone()],
+    });
+    camp.escape_repairs.insert(helper, Repair { marks: vec![helper_mark.clone()], since: 90, paused_at: None });
+    world.passengers.insert(rider);
+
+    assert!(!camp.escape_step(0, &mut world, rider_at, 100));
+    assert!(!camp.rt.escape.cases.contains_key(&rider));
+    assert!(std::mem::take(&mut camp.rt.escape.repair_dirty));
+    assert!(camp.colonists[1].task.is_none());
+    assert_eq!(camp.escape_repairs[&rider].marks, vec![rider_mark.clone()]);
+    assert_eq!(camp.escape_repairs[&rider].paused_at, Some(100));
+    camp.escape_step(1, &mut world, helper_at, 100);
+    assert!(matches!(world.block(helper_mark.at), BlockView::Air));
+    assert_eq!(camp.escape_repairs[&rider].marks, vec![rider_mark.clone()]);
+
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert!(!camp.escape_step(0, &mut world, rider_at, 10_000));
+    assert_eq!(camp.escape_repairs[&rider].paused_at, Some(100));
+    assert_eq!(camp.escape_repairs[&rider].marks, vec![rider_mark.clone()]);
+    world.passengers.remove(&rider);
+    let feet = [1.5, 64.0, 0.5];
+    world.pos.insert(rider, feet);
+    camp.escape_step(0, &mut world, feet, 10_001);
+    assert_eq!(camp.escape_repairs[&rider].since, 10_001);
+    assert_eq!(camp.escape_repairs[&rider].paused_at, None);
+    assert!(std::mem::take(&mut camp.rt.escape.repair_dirty));
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    camp.escape_step(0, &mut world, feet, 10_010);
+    assert!(matches!(world.block(rider_mark.at), BlockView::Air));
 }
 
 /// Colonist `i` starts playing `activity` at `spot` (venue: the game block).

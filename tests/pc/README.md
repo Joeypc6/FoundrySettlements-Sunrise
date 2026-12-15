@@ -6,3 +6,51 @@ run without it. Both need the maintainer's game driver, passed as `-Harness`, wh
     carryon-run.ps1 -Round <unique number> -Harness <driver.ps1> -Staging <dir> -CarryOn <carryon.smod>
 
 The scenario writes screenshots to `tests/evidence/carryon/` (not committed).
+
+## Horse travel (#532)
+
+Use the Windows driver with the same verified native build in an isolated muted
+profile. Use disposable colony saves, an English command locale, and the named
+offline player who owns the fixture. The driver verifies the fixture and live
+owner UUID before the scenario.
+
+Set `FOUNDRY_HORSE_RIDER` to a unique, able-bodied roster name and
+`FOUNDRY_HORSE_ORIGIN` to three integer coordinates inside its claim. The spawn
+eight blocks east must also be in the claim. Pick an open elevation. The
+scenario creates a 77-by-9 stone lane with four blocks of headroom, then sends
+the colonist 64 blocks east. It checks unique horse and rider selectors.
+
+Run each case with `FOUNDRY_HORSE_CASE` in a fresh copy, except for `reload`.
+
+- `arrival` observes the approach and mount, checks at least 32 blocks of
+  mounted progress toward the goal in XZ, and checks both entities are within
+  four horizontal blocks of the goal at the first passenger-less sample and
+  the first grounded sample. The grounded rider must be within three blocks
+  of the horse.
+- `cancel` changes the movement order during the ride. It checks the dismount
+  near the interruption and verifies that Brenna can approach, reserve and
+  ride the same horse.
+- `danger` incapacitates the horse through Foundry's animal command and checks
+  that the rider reaches a grounded exit near the interruption.
+- `blocked` adds a wall across the route ahead of the mounted pair and checks
+  that they stop and dismount before the goal.
+- `rule-off` sends the same long order with riding disabled and checks that
+  the rider walks to the goal.
+- `save` freezes the game while the expected rider is mounted, replaces the
+  long journey with a short movement order, rechecks the mounted pair, uses
+  the integrated control `save-all` operation, and writes a witness file to the
+  absolute path in `FOUNDRY_HORSE_STATE`. After a clean shutdown, run
+  `horse-save-proof.py mounted` against the closed save and witness. Confirm
+  the exact passenger hierarchy, recovery record and persisted short order
+  before launching `reload`
+  on that same copy. After recovery and a second clean shutdown, run
+  `horse-save-proof.py recovered` to check the grounded rider and cleared
+  passenger relationship and recovery record. If recovery finished before
+  the first reload sample, the rider can already be walking toward the saved
+  order. Both entities must still be within eight horizontal blocks of the
+  saved position. An observed dismount also requires the rider to be within
+  three horizontal blocks of the horse.
+
+Keep the artifact hashes, case logs, closed-save results and screenshots.
+Accept a case only after the scenario passes and the driver verifies clean
+shutdown. The horse riding rule remains opt-in while PC proof is pending.

@@ -960,6 +960,8 @@ pub trait World {
     }
     /// Where the colonist's entity is; `None` when it isn't loaded.
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3>;
+    /// Whether the loaded colonist is currently seated on another entity.
+    fn colonist_is_passenger(&self, _c: ColonistId) -> bool { false }
     /// Steer the colonist's own navigation toward `target` (it opens doors itself).
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
     /// Walk urgently, using the entity's sprint state where available.

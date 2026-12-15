@@ -1519,6 +1519,10 @@ impl World for SunriseWorld<'_, '_> {
         e.position(&**self.host.borrow())
     }
 
+    fn colonist_is_passenger(&self, c: ColonistId) -> bool {
+        self.entities.get(&c).is_some_and(|e| e.is_passenger(&**self.host.borrow()) == Some(true))
+    }
+
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
         if let Some(&e) = self.entities.get(&c) {
             if let Some(&uuid) = self.uuids.get(&c) { super::horse_nav::request_route(uuid, target); }
@@ -3508,6 +3512,13 @@ impl World for SunriseWorld<'_, '_> {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let level = self.level;
         let host = &mut **self.host.get_mut();
+        if log::log_enabled!(target: "foundry_settlements::horse_travel", log::Level::Info)
+            && e.is_passenger(&*host) == Some(true)
+        {
+            log::info!(target: "foundry_settlements::horse_travel",
+                "tick {}: relocating mounted colonist c{} from {:?} to {at:?}",
+                self.time, c.0, e.position(&*host));
+        }
         super::pathing::stop(host, level, e);
         let _ = e.teleport_to(host, at, None);
     }

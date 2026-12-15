@@ -19,7 +19,7 @@ pub(super) const MAX_VISITED: usize = 2000;
 const REPLAN_TICKS: u64 = 20;
 const RETRY_TICKS: u64 = 40;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Plain,
     /// A door or fence gate a colonist opens by hand.
@@ -34,7 +34,7 @@ pub enum Kind {
 }
 
 /// One block as a walker meets it.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Cell {
     pub kind: Kind,
     /// Lowest and highest collision over the cell's middle, block-local (a fence reaches 1.5).

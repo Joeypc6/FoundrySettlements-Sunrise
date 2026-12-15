@@ -292,7 +292,11 @@ fn request_walk(level: LevelRef, uuid: u128, target: Pos, passenger: Option<bool
     let tracked = NAV.with(|nav| {
         let mut nav = nav.borrow_mut();
         if let Some(trip) = nav.trips.iter_mut().find(|t| t.level == level && t.rider == uuid) {
-            if trip.goal != Some(target) { trip.exit_requested = true; }
+            if trip.goal != Some(target) && !trip.exit_requested {
+                log::info!(target: "foundry_settlements::horse_travel",
+                    "rider {uuid}: goal changed from {:?} to {target:?}, horse {}", trip.goal, trip.horse);
+                trip.exit_requested = true;
+            }
             true
         } else { false }
     });
@@ -450,16 +454,22 @@ fn tick_rides(host: &mut dyn ServerHost, level: LevelRef, now: u64, requests: &[
         if let Some(r) = requests.iter().find(|r| r.rider == ride.rider) { ride.legs = r.legs; ride.hands = r.hands; }
         let (legs, hands) = (ride.legs, ride.hands);
         let horse = level.entity_by_uuid(&*host, EntityUuid(ride.horse));
-        let steering = horse.and_then(|h| h.position(&*host)).and_then(|at| {
-            let target = crate::core::animals::horse::waypoint(at, ride.goal, crate::core::animals::horse::WAYPOINT_BLOCKS);
+        let position = horse.and_then(|h| h.position(&*host));
+        let waypoint = position.map(|at| crate::core::animals::horse::waypoint(at, ride.goal, crate::core::animals::horse::WAYPOINT_BLOCKS));
+        let steering = waypoint.and_then(|target| {
             horses.steer(host, level, ride.rider, ride.horse, ride.colony, target, |_| (legs, hands), super::animals::horse::is_busy)
         });
-        let (stop, penalty) = match steering {
-            None => (true, true),
-            Some(s) if crate::core::animals::horse::arrived(s.position, ride.goal) => (true, false),
-            Some(s) => (matches!(ride.progress.observe(s, now), ProgressStatus::Stuck | ProgressStatus::Airborne), true),
+        let (exit, penalty) = match steering {
+            None => (Some("steering unavailable"), true),
+            Some(s) if crate::core::animals::horse::arrived(s.position, ride.goal) => (Some("arrived"), false),
+            Some(s) if !s.accepted => (Some("navigation refused waypoint"), true),
+            Some(s) => (match ride.progress.observe(s, now) {
+                ProgressStatus::Stuck => Some("stalled"),
+                ProgressStatus::Airborne => Some("airborne"),
+                ProgressStatus::Moving | ProgressStatus::Waiting => None,
+            }, true),
         };
-        if !stop {
+        let Some(reason) = exit else {
             if now.saturating_sub(ride.saved_at) >= 100 {
                 ride.saved_at = now;
                 if let Some(cell) = horses.safe_last_good(&*host, level, ride.rider, ride.horse) {
@@ -471,6 +481,14 @@ fn tick_rides(host: &mut dyn ServerHost, level: LevelRef, now: u64, requests: &[
                 }
             }
             return true;
+        };
+        if log::log_enabled!(target: "foundry_settlements::horse_travel", log::Level::Info) {
+            let rider = level.entity_by_uuid(&*host, EntityUuid(ride.rider));
+            let passenger = rider.and_then(|r| r.is_passenger(&*host));
+            let expected_vehicle = horse.is_some() && rider.and_then(|r| r.vehicle(&*host)) == horse;
+            log::info!(target: "foundry_settlements::horse_travel",
+                "tick {now}: rider {} horse {} ending trip: {reason}; at {position:?}, waypoint {waypoint:?}, goal {:?}, steering {steering:?}, passenger {passenger:?}, expected vehicle {expected_vehicle}",
+                ride.rider, ride.horse, ride.goal);
         }
         if let Some(mob) = horse.and_then(|h| host.mob(h)) { mob.stop(host); }
         NAV.with(|nav| {

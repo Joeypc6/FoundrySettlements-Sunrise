@@ -145,7 +145,7 @@ fn successful_escape_edits_invalidate_only_the_trapped_deadline() {
         if !m.broken.is_empty() {
             camp.escape_step(0, &mut m, pos, now + 1);
             assert!(!camp.rt.escape.cases.contains_key(&id));
-            assert_eq!(camp.rt.escape.repairs[&id].marks.len(), m.broken.len());
+            assert_eq!(camp.escape_repairs[&id].marks.len(), m.broken.len());
             return;
         }
     }
