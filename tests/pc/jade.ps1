@@ -237,11 +237,27 @@ function Jade-Profile([int] $n) {
     Note "Jade confirmed profile $n and its three saved toggle values."
 }
 
+function Jade-Day-Tick {
+    # SDK846 reports the server timeline offset in the command's numeric result.
+    $reply = Cmd 'time query minecraft:day'
+    if ($reply.success -ne $true -or ($reply.result -isnot [int] -and $reply.result -isnot [long]) -or
+        $reply.result -lt 0 -or $reply.result -ge 24000) {
+        throw 'Could not verify the server day timeline tick.'
+    }
+    $reply.result
+}
+
 function Prepare-Awake-Colonist {
     $info = Say 'foundry info Ada'
     if ($info -notmatch 'traits: ([^|]+)\|') { throw "Could not read Ada's traits: $info" }
     $awakeTime = if ($Matches[1] -match '\bNight Owl\b') { 'midnight' } else { 'noon' }
-    Cmd "time set $awakeTime" | Out-Null
+    $awakeTick = if ($awakeTime -eq 'midnight') { 18000 } else { 6000 }
+    if ((Jade-Day-Tick) -ne $awakeTick) {
+        Cmd "time set $awakeTime" | Out-Null
+    }
+    if ((Jade-Day-Tick) -ne $awakeTick) {
+        throw "Server day timeline did not reach $awakeTime (tick $awakeTick)."
+    }
     foreach ($attempt in 1..4) {
         Ctl wait 20 | Out-Null
         $task = Current-Task 'Ada'

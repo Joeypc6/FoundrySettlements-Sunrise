@@ -170,21 +170,69 @@ foreach ($n in 0..3) {
 }
 'PASS native switch acknowledgement, persisted options, and four separate fixtures'
 
-function Cmd { $script:awakeTime = "$args" }
+function Cmd([string] $Command) {
+    switch -Exact ($Command) {
+        'time query minecraft:day' {
+            $script:clockQueries++
+            if ($script:clockFailure -eq 'query error') { throw 'World command failed: timeline unavailable' }
+            if ($script:clockFailure -eq 'missing result') { return @{ success = $true } }
+            return @{ success = $true; result = $script:clockTick }
+        }
+        { $_ -in @('time set noon', 'time set midnight') } {
+            $script:clockSets += $Command
+            $marker = if ($Command -eq 'time set noon') { 'noon' } else { 'midnight' }
+            $wanted = if ($marker -eq 'noon') { 6000 } else { 18000 }
+            if ($script:clockTick -eq $wanted) {
+                throw "World command failed: $Command (Clock minecraft:overworld is already at time marker minecraft:$marker)"
+            }
+            if ($script:clockFailure -eq 'set error') { throw 'World command failed: server denied the time command' }
+            if ($script:clockFailure -ne 'postcondition') { $script:clockTick = $wanted }
+            return @{ success = $true; result = $script:clockTick }
+        }
+        default { throw "Unexpected clock command: $Command" }
+    }
+}
 function Ctl { Assert ($args[0] -eq 'wait') 'Only bounded tick waits are expected while waking Ada.' }
-function Say { "Ada - level 1 colonist - happy - traits: $script:traits | Doing: Sleeping" }
-function Current-Task { 'Storing cargo' }
+function Say {
+    "Ada - level 1 colonist - content (0) - traits: $script:traits | Doing: Storing cargo | Skills: Hauler 1 (1 xp) | Health 20/20"
+}
+function Current-Task { $script:awakeTask }
+
+$script:clockSets = @()
+$script:clockQueries = 0
+$script:clockTick = 6000
+$script:clockFailure = ''
+$script:awakeTask = 'Storing cargo'
+$script:traits = 'Greedy'
+Prepare-Awake-Colonist
+Prepare-Awake-Colonist
+Assert ($clockSets.Count -eq 0 -and $clockQueries -eq 4) 'Round 3 already at noon must pass both awake checks without setting time.'
+'PASS round-3 noon no-op replay checks server time twice without issuing time set'
+
 $script:traits = 'Night Owl'
 Prepare-Awake-Colonist
-Assert ($awakeTime -eq 'time set midnight') 'Night Owls need the night fixture.'
+Prepare-Awake-Colonist
+Assert (($clockSets -join ',') -eq 'time set midnight') 'Repeated night checks should set midnight exactly once.'
 $script:traits = 'Brawler'
 Prepare-Awake-Colonist
-Assert ($awakeTime -eq 'time set noon') 'Day actors need the noon fixture.'
-function Current-Task { 'Sleeping' }
-$asleep = $false
-try { Prepare-Awake-Colonist } catch { $asleep = "$_" -match 'did not wake' }
-Assert $asleep 'A colonist that stays asleep must fail before the toggle case.'
-'PASS wake fixture chooses hours by traits and refuses a still-sleeping actor'
+Prepare-Awake-Colonist
+Assert (($clockSets -join ',') -eq 'time set midnight,time set noon') 'Repeated day checks should set noon exactly once.'
+
+foreach ($fixture in @(
+    @{ mode = 'query error'; reason = 'timeline unavailable' },
+    @{ mode = 'missing result'; reason = 'Could not verify' },
+    @{ mode = 'set error'; reason = 'denied the time command' },
+    @{ mode = 'postcondition'; reason = 'did not reach noon' },
+    @{ mode = 'sleeping'; reason = 'did not wake' }
+)) {
+    $script:clockTick = 1000
+    $script:clockFailure = $fixture.mode
+    $script:awakeTask = if ($fixture.mode -eq 'sleeping') { 'Sleeping' } else { 'Storing cargo' }
+    $failed = $false
+    try { Prepare-Awake-Colonist } catch { $failed = "$_" -match $fixture.reason }
+    Assert $failed "Awake preparation accepted $($fixture.mode)."
+}
+'PASS repeated midnight and noon, clock failures, invalid result, missed postcondition, and sleeping actor'
 
 function Get-ToggleCase([string]$name) {
     $body = ($ast.EndBlock.Statements | ForEach-Object {
@@ -229,3 +277,53 @@ Assert (-not (& $room)) 'A leaked bedroom card must fail.'
 $on.station = $off.station
 Assert (-not (& $building)) 'Failure to restore the workstation card must fail.'
 'PASS strict building and room cycles, bedroom leak, and lost workstation restoration'
+
+# Exercise every real CASE body with the real switch function, using the SDK-shaped
+# command replies and separately persisted profile values.
+$script:clockTick = 6000
+$script:clockFailure = ''
+$script:clockSets = @()
+$script:awakeTask = 'Storing cargo'
+$script:traits = 'Greedy'
+$script:profile = 0
+$script:profileSequence = @()
+$off.bed = 'Single Bed. Foundry Settlements'
+$on.station = 'Composter. Farm of Ashford, tier 1. 0 of 2 workers . Storeroom: awful (19). Minecraft'
+function Ctl {
+    if ($args[0] -eq 'wait') { return }
+    Assert ($args[0] -eq 'command' -and $args[1] -match '^jadec use_profile ([0-3])$') 'Unexpected switch command.'
+    $script:profile = [int]$Matches[1]
+    $script:profileSequence += $script:profile
+    @{ success = $true; chat = @("Jade profile #$script:profile") } | ConvertTo-Json -Compress
+}
+function Get-Content {
+    Assert ($args -contains "$instance/config/jade/jade.json") 'Use persisted switch confirmation.'
+    $jade = [ordered]@{ profile = "$script:profile"; enable_profiles = 'true' }
+    foreach ($key in $jadeOptions) {
+        $jade[$key] = if ($key -eq $jadeProfiles[$script:profile]) { 'false' } else { 'true' }
+    }
+    $jade | ConvertTo-Json -Compress
+}
+function Jade-Profile([int] $n) { & $profileSwitch $n }
+function Hover([scriptblock] $aim, [string] $expect) {
+    $which = switch -Regex ($aim.ToString()) {
+        'Aim-Colonist' { 'colonist' }
+        '\$hut\b' { 'hut' }
+        '\$station\b' { 'station' }
+        '\$bed\b' { 'bed' }
+    }
+    if ($which -eq 'colonist') {
+        if ($script:profile -eq 1) { return 'Ada. Foundry Settlements' }
+        return 'Ada. Level 1 colonist of Ashford. Storing cargo. Food 100, rest 100. Recreation 100. content. Foundry Settlements'
+    }
+    if ($script:profile -eq 0) { return $script:on[$which] }
+    $script:off[$which]
+}
+Prepare-Awake-Colonist
+Prepare-Awake-Colonist
+foreach ($name in 'toggle_colonist_off','toggle_building_off','toggle_room_off') {
+    Assert (& (Get-ToggleCase $name)) "Full switch sequence failed at $name."
+}
+Assert (($profileSequence -join ',') -eq '1,0,2,0,3,0') 'Expected every disable and restore switch in order.'
+Assert ($clockSets.Count -eq 0) 'The complete round-3 replay must preserve an already-correct server clock.'
+'PASS repeated round-3 awake checks and real switch sequence 1,0,2,0,3,0'
