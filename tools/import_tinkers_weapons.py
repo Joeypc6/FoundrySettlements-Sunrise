@@ -1,4 +1,4 @@
-"""Reproduce the approved Tinkers' Construct weapon and bow textures from its JAR."""
+"""Reproduce the approved melee weapon textures from the Tinkers' Construct JAR."""
 
 import argparse
 import io
@@ -22,11 +22,6 @@ WEAPONS = {
     'spear': 'javelin', 'axe': 'hand_axe', 'breach_axe': 'broad_axe',
     'mace': 'vein_hammer', 'warhammer': 'sledge_hammer',
 }
-BOWS = {
-    'short_bow': ('_stick', 'grip_stick', 'wood', 'wood'),
-    'recurve_bow': ('_metal', 'grip_metal', 'steel', 'wood'),
-    'greatbow': ('_metal', 'grip_metal', 'wood', 'steel'),
-}
 
 
 class Importer:
@@ -37,7 +32,6 @@ class Importer:
                        [tuple(int(c[i:i+2], 16) for i in (0, 2, 4)) for c in colors]))
                       for name, colors in MATERIALS.items() if colors is not None}
         self.ramps['steel'] = self.ramp('steel')
-        self.ramps['woodr'] = self.ramp('wood')
 
     def has(self, path):
         return f'assets/tconstruct/textures/{path}.png' in self.names
@@ -107,24 +101,6 @@ class Importer:
             out.alpha_composite(self.part(base + name, material))
         return out
 
-    def bow(self, variant, grip, grip_material, limb_material, frame):
-        base = 'item/tool/longbow/'
-        out = None
-        for name in ('limb_bottom', 'limb_top', 'bowstring', 'grip'):
-            texture = base + name + ('' if name == 'grip' else frame)
-            if name.startswith('limb'):
-                image = self.colour(self.image(texture + variant), 'woodr' if limb_material == 'wood' else limb_material)
-            elif name == 'grip':
-                image = self.colour(self.image(base + grip), 'woodr' if grip_material == 'wood' else grip_material)
-            else:
-                image = self.image(texture)
-            if out is None:
-                out = Image.new('RGBA', image.size)
-            out.alpha_composite(image)
-        if frame and self.has(base + 'arrow' + frame):
-            out.alpha_composite(self.image(base + 'arrow' + frame))
-        return out
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -137,11 +113,7 @@ def main():
                 importer.tool(source, material).save(OUTPUT / f'{material}_{name}.png')
             for name in ('ikwa', 'club'):
                 getattr(importer, name)(material).save(OUTPUT / f'{material}_{name}.png')
-        for name, params in BOWS.items():
-            for index, frame in enumerate(('', '_1', '_2', '_3')):
-                suffix = '' if index == 0 else f'_pulling_{index - 1}'
-                importer.bow(*params, frame).save(OUTPUT / f'{name}{suffix}.png')
-    print('Wrote 50 melee textures and 12 bow frames')
+    print('Wrote 50 melee textures')
 
 
 if __name__ == '__main__':

@@ -31,22 +31,36 @@ def family(i):
 
 
 def read_png(path):
-    data = open(path, "rb").read()
+    with open(path, "rb") as file:
+        data = file.read()
     assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
     pos, idat, ihdr = 8, b"", None
+    ended = False
     while pos < len(data):
+        assert pos + 12 <= len(data), "truncated PNG chunk"
         n, typ = struct.unpack(">I4s", data[pos:pos + 8])
-        body = data[pos + 8:pos + 8 + n]
+        end = pos + 8 + n
+        assert end + 4 <= len(data), "truncated PNG chunk data"
+        body = data[pos + 8:end]
+        expected_crc, = struct.unpack(">I", data[end:end + 4])
+        assert zlib.crc32(typ + body) == expected_crc, "invalid PNG chunk CRC"
+        if typ == b"IEND":
+            assert n == 0 and end + 4 == len(data), "invalid PNG end"
+            ended = True
+            break
         if typ == b"IHDR":
             ihdr = struct.unpack(">IIBBBBB", body)
         elif typ == b"IDAT":
             idat += body
         pos += 12 + n
+    assert ended and ihdr is not None and idat, "incomplete PNG"
     w, h, depth, ctype, _c, _f, interlace = ihdr
     assert (w, h, depth, ctype, interlace) == (16, 16, 8, 6, 0), f"want 16x16 RGBA 8-bit, got {ihdr}"
     raw, stride, rows, prev = zlib.decompress(idat), w * 4, [], bytearray(w * 4)
+    assert len(raw) == h * (stride + 1), "invalid PNG scanline length"
     for y in range(h):
         f, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        assert 0 <= f <= 4, "invalid PNG filter"
         for x in range(stride):
             a = line[x - 4] if x >= 4 else 0
             b, c = prev[x], (prev[x - 4] if x >= 4 else 0)
