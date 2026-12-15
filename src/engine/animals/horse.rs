@@ -50,6 +50,21 @@ fn safe_cell(host: &dyn Host, level: LevelRef, rider: EntityRef, cell: Pos) -> b
     safe_position(host, level, rider, [f64::from(cell[0]) + 0.5, f64::from(cell[1]), f64::from(cell[2]) + 0.5])
 }
 
+fn near_exit(position: [f64; 3], exit: Pos) -> bool {
+    (position[0] - (f64::from(exit[0]) + 0.5)).abs() <= 1.5
+        && (position[2] - (f64::from(exit[2]) + 0.5)).abs() <= 1.5
+        && (position[1] - f64::from(exit[1])).abs() <= 1.0
+}
+
+fn arrival_exit(steering: Steering, goal: Pos, landing: Option<[f64; 3]>,
+    safe_landing: impl FnOnce([f64; 3]) -> bool, safe_side: impl FnMut(Pos) -> bool) -> bool {
+    if !steering.on_ground || !horse::arrived(steering.position, goal) { return false; }
+    let Some(landing) = landing else { return false };
+    if !horse::arrived(landing, goal) || !safe_landing(landing) { return false; }
+    let at = steering.position.map(|v| v.floor() as i32);
+    horse::find_exit(at, safe_side).is_some_and(|exit| near_exit(landing, exit))
+}
+
 fn safe_position(host: &dyn Host, level: LevelRef, rider: EntityRef, target: [f64; 3]) -> bool {
     let Some(position) = rider.position(host) else { return false };
     let Some([min, max]) = rider.bounding_box(host) else { return false };
@@ -266,6 +281,18 @@ impl HorseTrips {
         safe_cell(host, level, rider, cell).then_some(cell)
     }
 
+    pub fn can_finish_ride(&self, host: &dyn ServerHost, level: LevelRef, rider_uuid: u128,
+        horse_uuid: u128, steering: Steering, goal: Pos) -> bool {
+        if !steering.on_ground || !horse::arrived(steering.position, goal) { return false; }
+        let Some(rider) = level.entity_by_uuid(host, EntityUuid(rider_uuid)) else { return false };
+        let Some(mount) = level.entity_by_uuid(host, EntityUuid(horse_uuid)) else { return false };
+        if rider.vehicle(host) != Some(mount) { return false; }
+        // The engine chooses the side. A horse inside the arrival radius can leave its rider outside it.
+        let landing = host.living(rider).and_then(|living| mount.dismount_location(host, living));
+        arrival_exit(steering, goal, landing, |pos| safe_position(host, level, rider, pos),
+            |cell| safe_cell(host, level, rider, cell))
+    }
+
     pub fn restore_expected(&mut self, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
         if let Some(existing) = self.reservations.iter().find(|r| r.level == level && r.rider_uuid == rider_uuid) {
             return existing.horse_uuid == horse_uuid && !existing.approaching;
@@ -321,7 +348,7 @@ impl HorseTrips {
         let mounted = rider.is_passenger(&*host);
         let actual = rider.position(&*host);
         let safe = actual.is_some_and(|pos| safe_position(&*host, level, rider, pos));
-        let near = actual.is_some_and(|pos| (pos[0] - (f64::from(exit[0]) + 0.5)).abs() <= 1.5 && (pos[2] - (f64::from(exit[2]) + 0.5)).abs() <= 1.5 && (pos[1] - f64::from(exit[1])).abs() <= 1.0);
+        let near = actual.is_some_and(|pos| near_exit(pos, exit));
         match horse::after_exit(mounted, safe, near) {
             horse::AfterExit::Retain => ExitOutcome::Retry,
             horse::AfterExit::Verify => { self.reservations[index].verify = true; ExitOutcome::CheckNextTick }
@@ -344,6 +371,38 @@ impl HorseTrips {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrival_waits_until_the_engine_landing_is_inside_the_goal_radius() {
+        let goal = [439, 120, -118];
+        let mut steering = Steering {
+            accepted: true,
+            position: [435.78813304268675, 120.0, -117.0001032996615],
+            on_ground: true,
+        };
+        let mut landing = [435.6001378276234, 120.0, -116.0018561002407];
+        assert!(horse::arrived(steering.position, goal));
+        assert!(!horse::arrived(landing, goal));
+        assert!(!arrival_exit(steering, goal, Some(landing), |_| true, |_| true));
+
+        steering.position[0] += 1.0;
+        landing[0] += 1.0;
+        assert!(arrival_exit(steering, goal, Some(landing), |_| true, |_| true));
+    }
+
+    #[test]
+    fn arrival_requires_ground_and_both_engine_and_fallback_clearance() {
+        let goal = [439, 120, -118];
+        let steering = Steering { accepted: true, position: [439.5, 120.0, -117.5], on_ground: true };
+        let landing = Some([439.5, 120.0, -116.5]);
+        assert!(arrival_exit(steering, goal, landing, |_| true, |cell| cell == [439, 120, -117]));
+        assert!(!arrival_exit(steering, goal, landing, |_| false, |_| true));
+        assert!(!arrival_exit(steering, goal, landing, |_| true, |_| false));
+        assert!(!arrival_exit(steering, goal, None, |_| true, |_| true));
+        assert!(!arrival_exit(Steering { on_ground: false, ..steering }, goal, landing, |_| true, |_| true));
+        assert!(!arrival_exit(Steering { position: [434.0, 120.0, -117.5], ..steering }, goal, landing, |_| true, |_| true));
+        assert!(!arrival_exit(steering, goal, Some([439.5, 121.5, -117.5]), |_| true, |_| true));
+    }
 
     #[test]
     fn restores_only_the_expected_assignment_without_conflicts() {

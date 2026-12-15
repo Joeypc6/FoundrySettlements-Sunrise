@@ -461,7 +461,7 @@ fn tick_rides(host: &mut dyn ServerHost, level: LevelRef, now: u64, requests: &[
         });
         let (exit, penalty) = match steering {
             None => (Some("steering unavailable"), true),
-            Some(s) if crate::core::animals::horse::arrived(s.position, ride.goal) => (Some("arrived"), false),
+            Some(s) if horses.can_finish_ride(&*host, level, ride.rider, ride.horse, s, ride.goal) => (Some("arrived"), false),
             Some(s) if !s.accepted => (Some("navigation refused waypoint"), true),
             Some(s) => (match ride.progress.observe(s, now) {
                 ProgressStatus::Stuck => Some("stalled"),
@@ -788,6 +788,14 @@ mod tests {
         NAV.with(|nav| nav.borrow_mut().trips[0].exit_requested = false);
         assert!(request_walk(level, 5, [41, 0, 0], Some(true)));
         assert!(NAV.with(|nav| nav.borrow().trips[0].exit_requested));
+        // A changed order exits through the interruption path even far from the original goal.
+        let mut host = ScriptedRide { rider: 5, vehicle: Some(50), refuse: false, verify: false, calls: 0 };
+        dispatch(level, |horses, trip| {
+            assert_eq!(trip.last_good, [0, 0, 0]);
+            host.exit(horses, trip)
+        });
+        assert_eq!(host.vehicle, None);
+        assert_eq!(host.calls, 1);
         reset();
     }
 
