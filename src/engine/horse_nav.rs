@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use mod_api::*;
 
 use crate::core::Pos;
-use super::animals::horse::{ExitOutcome, HorseTrips, MountOutcome, Progress, ProgressStatus, Steering};
+use super::animals::horse::{ExitOutcome, HorseTrips, MountOutcome, OwnedStop, Progress, ProgressStatus, Steering};
 use super::animals::horse_recovery::{self, Observation, RecoveryRecord};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,9 +118,34 @@ struct Trip {
     last_good: Pos,
     rescue: bool,
     exit_requested: bool,
+    cancel_stop: CancelStop,
     persisted: bool,
     missing_since: Option<u64>,
     goal: Option<Pos>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CancelStop { None, Pending }
+
+#[derive(Debug, PartialEq, Eq)]
+enum CancelExit { Wait, SafeExit, ReleaseStale }
+
+fn cancel_exit_gate(state: &mut CancelStop, stop: impl FnOnce() -> OwnedStop) -> CancelExit {
+    if *state == CancelStop::None { return CancelExit::SafeExit; }
+    match stop() {
+        OwnedStop::Retry => CancelExit::Wait,
+        OwnedStop::Cleared => {
+            *state = CancelStop::None;
+            CancelExit::SafeExit
+        }
+        OwnedStop::ForeignVehicle => CancelExit::ReleaseStale,
+    }
+}
+
+fn stop_cancelled_waypoint(host: &mut dyn ServerHost, trip: Trip, expected: bool) -> OwnedStop {
+    if !expected { return OwnedStop::ForeignVehicle; }
+    let Some(rider) = trip.level.entity_by_uuid(&*host, EntityUuid(trip.rider)) else { return OwnedStop::Retry; };
+    super::animals::horse::stop_owned_waypoint(host, trip.level, rider, trip.horse)
 }
 
 struct Ride {
@@ -220,7 +245,7 @@ pub fn track_mounted(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRe
         nav.horses = horses;
         nav.dispatching = false;
         if tracked {
-            nav.trips.push(Trip { level, rider: rider_uuid, horse: horse_uuid, last_good, rescue: false, exit_requested: false, persisted: false, missing_since: None, goal: None });
+            nav.trips.push(Trip { level, rider: rider_uuid, horse: horse_uuid, last_good, rescue: false, exit_requested: false, cancel_stop: CancelStop::None, persisted: false, missing_since: None, goal: None });
         }
     });
     tracked
@@ -232,7 +257,7 @@ pub fn restore_expected(level: LevelRef, rider: u128, horse: u128, last_good: Po
         if nav.dispatching || nav.trips.iter().any(|t| t.level == level && (t.rider == rider || t.horse == horse)) || !nav.horses.restore_expected(level, rider, horse) {
             return false;
         }
-        nav.trips.push(Trip { level, rider, horse, last_good, rescue: false, exit_requested: true, persisted: true, missing_since: None, goal: None });
+        nav.trips.push(Trip { level, rider, horse, last_good, rescue: false, exit_requested: true, cancel_stop: CancelStop::None, persisted: true, missing_since: None, goal: None });
         true
     })
 }
@@ -296,6 +321,7 @@ fn request_walk(level: LevelRef, uuid: u128, target: Pos, passenger: Option<bool
                 log::info!(target: "foundry_settlements::horse_travel",
                     "rider {uuid}: goal changed from {:?} to {target:?}, horse {}", trip.goal, trip.horse);
                 trip.exit_requested = true;
+                if trip.goal.is_some() { trip.cancel_stop = CancelStop::Pending; }
             }
             true
         } else { false }
@@ -320,23 +346,61 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     super::vehicle_nav::tick(host, level, now, if vehicles_on { &all } else { &[] }, &drain_colonists());
     abandon_raw_missing(host, level, now);
     abandon_missing(host, level, now);
-    dispatch(level, |horses, trip| {
-        let mut outcome = horses.safe_exit(host, level, trip.rider, trip.last_good, now);
-        if let ExitOutcome::MoveToward(target) = outcome {
-            let rider = level.entity_by_uuid(&*host, EntityUuid(trip.rider));
-            let horse = level.entity_by_uuid(&*host, EntityUuid(trip.horse));
-            if let (Some(rider), Some(horse)) = (rider, horse) {
-                if rider.is_passenger(&*host) == Some(true) && rider.vehicle(&*host) == Some(horse) && horses.tracked_horse(level, trip.rider) == Some(trip.horse) {
-                    if let Some(mob) = host.mob(horse) {
-                        let _ = mob.move_to(host, [f64::from(target[0]) + 0.5, f64::from(target[1]), f64::from(target[2]) + 0.5], 1.0);
-                    }
-                }
+    dispatch(level, |horses, trip| dispatch_trip_exit(
+        &mut (&mut *host, horses), trip,
+        |(host, horses)| stop_cancelled_waypoint(*host, trip, horses.tracked_horse(level, trip.rider) == Some(trip.horse)),
+        |(host, horses)| release_stale_pair(*host, horses, trip),
+        |(host, horses)| run_safe_exit(*host, horses, trip, now),
+    ));
+}
+
+fn release_stale_pair(host: &mut dyn ServerHost, horses: &mut HorseTrips, trip: Trip) -> (ExitOutcome, bool) {
+    let level = trip.level;
+    if trip.persisted && !horse_recovery::finish(host, level, trip.rider, trip.horse) {
+        let absent = horse_recovery::read_for_arbitration(host, level)
+            .is_some_and(|records| records.iter().all(|r| r.rider_uuid != trip.rider || r.horse_uuid != trip.horse));
+        if !absent { return (ExitOutcome::Retry, false); }
+    }
+    horses.abandon_expected(level, trip.rider, trip.horse);
+    (ExitOutcome::Finished, false)
+}
+
+fn run_safe_exit(host: &mut dyn ServerHost, horses: &mut HorseTrips, trip: Trip, now: u64) -> (ExitOutcome, bool) {
+    let level = trip.level;
+    let rider = level.entity_by_uuid(&*host, EntityUuid(trip.rider));
+    let actual = rider.and_then(|rider| rider.vehicle(&*host)).and_then(|vehicle| vehicle.uuid(&*host));
+    if let Some(rider) = rider.filter(|_| actual.is_some_and(|uuid| uuid != trip.horse)) {
+        if !horses.finish_foreign_navigation(host, level, rider, trip.rider, trip.horse) { return (ExitOutcome::Retry, false); }
+        return release_stale_pair(host, horses, trip);
+    }
+    let mut outcome = horses.safe_exit(host, level, trip.rider, trip.horse, trip.last_good, now);
+    if let ExitOutcome::MoveToward(target) = outcome {
+        horses.move_exit_toward(host, level, trip.rider, trip.horse, target);
+    }
+    let off = level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
+    outcome = finish_exit(outcome, off, trip.persisted, || super::animals::horse_recovery::finish(host, level, trip.rider, trip.horse));
+    (outcome, off)
+}
+
+fn dispatch_trip_exit<C>(context: &mut C, trip: Trip,
+    stop: impl FnOnce(&mut C) -> OwnedStop,
+    release_stale: impl FnOnce(&mut C) -> (ExitOutcome, bool),
+    safe_exit: impl FnOnce(&mut C) -> (ExitOutcome, bool)) -> (ExitOutcome, bool) {
+    let mut state = trip.cancel_stop;
+    let gate = cancel_exit_gate(&mut state, || stop(context));
+    if state != trip.cancel_stop {
+        NAV.with(|nav| {
+            if let Some(live) = nav.borrow_mut().trips.iter_mut()
+                .find(|live| live.level == trip.level && live.rider == trip.rider && live.horse == trip.horse) {
+                live.cancel_stop = state;
             }
-        }
-        let off = level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
-        outcome = finish_exit(outcome, off, trip.persisted, || super::animals::horse_recovery::finish(host, level, trip.rider, trip.horse));
-        (outcome, off)
-    });
+        });
+    }
+    match gate {
+        CancelExit::Wait => (ExitOutcome::Retry, false),
+        CancelExit::ReleaseStale => release_stale(context),
+        CancelExit::SafeExit => safe_exit(context),
+    }
 }
 
 fn update_approaches(host: &mut dyn ServerHost, level: LevelRef, now: u64, requests: &[RouteRequest]) {
@@ -420,7 +484,7 @@ fn try_mount(host: &mut dyn ServerHost, horses: &mut HorseTrips, level: LevelRef
     let Some(last_good) = super::animals::horse::safe_pre_mount(&*host, level, r.rider) else { return false };
     if !horse_recovery::write(host, level, r.rider, approach.horse, last_good) { return false; }
     let outcome = horses.mount(host, level, r.rider, approach.horse, r.colony, |_| (r.legs, r.hands), super::animals::horse::is_busy);
-    let trip = Trip { level, rider: r.rider, horse: approach.horse, last_good, rescue: false, exit_requested: outcome != MountOutcome::Mounted,
+    let trip = Trip { level, rider: r.rider, horse: approach.horse, last_good, rescue: false, exit_requested: outcome != MountOutcome::Mounted, cancel_stop: CancelStop::None,
         persisted: true, missing_since: None, goal: (outcome == MountOutcome::Mounted).then_some(r.goal) };
     match outcome {
         MountOutcome::Mounted => NAV.with(|nav| {
@@ -796,6 +860,86 @@ mod tests {
         });
         assert_eq!(host.vehicle, None);
         assert_eq!(host.calls, 1);
+        reset();
+    }
+
+    struct ExitHost {
+        stop: OwnedStop,
+        calls: Vec<(&'static str, u128)>,
+    }
+
+    impl ExitHost {
+        fn tick(&mut self, level: LevelRef) {
+            dispatch(level, |_, trip| dispatch_trip_exit(self, trip,
+                |host| { host.calls.push(("stop", trip.horse)); host.stop },
+                |host| { host.calls.push(("release stale", trip.horse)); (ExitOutcome::Finished, false) },
+                |host| { host.calls.push(("safe exit", trip.horse)); (ExitOutcome::Finished, true) },
+            ));
+        }
+    }
+
+    fn start_riding(level: LevelRef, rider: u128, horse: u128) {
+        assert!(restore_expected(level, rider, horse, [393, 120, -118]));
+        NAV.with(|nav| {
+            let mut nav = nav.borrow_mut();
+            let trip = nav.trips.iter_mut().find(|trip| trip.rider == rider).unwrap();
+            trip.goal = Some([439, 120, -118]);
+            trip.exit_requested = false;
+        });
+    }
+
+    #[test]
+    fn cancellation_retries_unavailable_or_refused_stop_before_safe_exit() {
+        reset();
+        let level = level();
+        start_riding(level, 5, 50);
+        start_riding(level, 6, 60);
+        assert!(request_walk(level, 5, [387, 120, -118], Some(true)));
+
+        let mut host = ExitHost { stop: OwnedStop::Retry, calls: Vec::new() };
+        host.tick(level);
+        host.stop = OwnedStop::Retry;
+        host.tick(level);
+        assert_eq!(host.calls, [("stop", 50), ("stop", 50)]);
+        host.stop = OwnedStop::Cleared;
+        host.tick(level);
+        host.tick(level);
+        assert_eq!(host.calls, [("stop", 50), ("stop", 50), ("stop", 50), ("safe exit", 50)]);
+        assert!(NAV.with(|nav| nav.borrow().trips.iter().any(|trip| trip.horse == 60 && !trip.exit_requested)));
+        reset();
+    }
+
+    #[test]
+    fn cancellation_does_not_dismount_a_foreign_vehicle_or_restop_a_normal_exit() {
+        reset();
+        let level = level();
+        start_riding(level, 5, 50);
+        start_riding(level, 6, 60);
+        assert!(request_walk(level, 5, [387, 120, -118], Some(true)));
+        NAV.with(|nav| nav.borrow_mut().trips[1].exit_requested = true);
+        let mut host = ExitHost { stop: OwnedStop::ForeignVehicle, calls: Vec::new() };
+        host.tick(level);
+        assert_eq!(host.calls, [("stop", 50), ("release stale", 50), ("safe exit", 60)]);
+        reset();
+    }
+
+    #[test]
+    fn cancellation_never_bypasses_a_pending_stop() {
+        reset();
+        let level = level();
+        start_riding(level, 5, 50);
+        start_riding(level, 6, 60);
+        assert!(request_walk(level, 5, [387, 120, -118], Some(true)));
+        let mut host = ExitHost { stop: OwnedStop::Retry, calls: Vec::new() };
+        host.tick(level);
+        host.tick(level);
+        assert_eq!(host.calls, [("stop", 50), ("stop", 50)]);
+        host.tick(level);
+        assert_eq!(host.calls, [("stop", 50), ("stop", 50), ("stop", 50)]);
+        assert!(request_walk(level, 6, [387, 120, -118], Some(false)));
+        host.stop = OwnedStop::Cleared;
+        host.tick(level);
+        assert_eq!(host.calls[3..], [("stop", 50), ("safe exit", 50), ("stop", 60), ("safe exit", 60)]);
         reset();
     }
 
