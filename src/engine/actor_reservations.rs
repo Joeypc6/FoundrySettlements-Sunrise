@@ -238,7 +238,7 @@ fn recover_with(
         let destination = player.with_inventory(host, |inventory| {
             (0..36).find_map(|slot| match inventory.get(slot) {
                 None => Some((slot, 0)),
-                Some(view) if view.count() < claim.limit && resource.matches_view(&view) => Some((slot, view.count())),
+                Some(view) if view.count() < claim.limit && view.project().is_some_and(|stack| resource.matches(&stack)) => Some((slot, view.count())),
                 _ => None,
             })
         }).flatten();
@@ -247,7 +247,7 @@ fn recover_with(
         if !matches!(place.insert(host, tx, &resource, 1), Ok(1)) { return false; }
         let resident = player.with_inventory(host, |inventory| {
             inventory.get(slot).is_some_and(|view| {
-                view.count() == before + 1 && resource.matches_view(&view)
+                view.count() == before + 1 && view.project().is_some_and(|stack| resource.matches(&stack))
             })
         });
         if resident != Some(true) { return false; }
