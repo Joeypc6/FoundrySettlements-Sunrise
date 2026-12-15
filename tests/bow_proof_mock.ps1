@@ -8,13 +8,15 @@ function Test-Case([string] $Name, [string] $ExpectedError) {
     New-Item -ItemType Directory -Path $dir | Out-Null
     $log = Join-Path $dir 'transcript.txt'
     $identity = '00000001-ffff-fffe-0000-000300000004'
+    $targetIdentity = '00000005-0000-0006-0000-000700000008'
     $mock = @{ tick = 0; clicked = $false; drafted = $false; aimed = 0; quit = $false; postReads = 0; ownerRead = $false }
     $control = {
         $text = $args -join ' '
         Add-Content -LiteralPath $log -Value "> $text"
         if ($text -match '^command data get entity ' -and
             $args[1] -notmatch '^data get entity @e\[[^\]]*,limit=1\] ' -and
-            $text -cne "command data get entity $identity equipment") {
+            $text -cnotin "command data get entity $identity equipment", "command data get entity $identity UUID",
+                "command data get entity $identity Pos", "command data get entity $targetIdentity Pos") {
             throw 'The pinned /data parser rejects unrestricted entity selectors.'
         }
         switch -Regex ($text) {
@@ -44,10 +46,24 @@ function Test-Case([string] $Name, [string] $ExpectedError) {
                 return [pscustomobject]@{entities = @([pscustomobject]@{type = $type; id = $id})}
             }
             '^command data get entity .* UUID$' {
-                $uuid = if ($text -match 'fs495_archer') {
+                if ($mock.ownerRead -and $text -cne "command data get entity $identity UUID") {
+                    throw 'Final identity lookup must use the verified UUID without a radius.'
+                }
+                if ($Name -eq 'post-actor-missing' -and $mock.ownerRead) {
+                    return [pscustomobject]@{success = $false; chat = @('No entity was found')}
+                }
+                $uuid = if ($text -match 'fs495_archer' -or $text -ceq "command data get entity $identity UUID") {
                     if ($Name -eq 'post-actor-swap' -and $mock.ownerRead) { '[I; 9, 9, 9, 9]' } else { '[I; 1, -2, 3, 4]' }
                 } else { '[I; 5, 6, 7, 8]' }
                 return [pscustomobject]@{success = $true; chat = @($uuid)}
+            }
+            ' Pos$' {
+                $position = if ($text -ceq "command data get entity $targetIdentity Pos") { '[10.5d, 100.0d, 0.5d]' }
+                    elseif ($Name -eq 'post-actor-outside' -and $mock.ownerRead) { '[-40.0d, 100.0d, -5.2d]' }
+                    elseif ($Name -eq 'post-actor-beyond-observer' -and $mock.ownerRead) { '[-5.207d, 100.0d, -5.207d]' }
+                    elseif ($Name -eq 'post-actor-invalid-pos' -and $mock.ownerRead) { '[1e400d, 100d, 0.5d]' }
+                    else { '[0.5d, 100.0d, 0.5d]' }
+                return [pscustomobject]@{success = $true; chat = @("Entity has the following entity data: $position")}
             }
             'equipment.mainhand$' {
                 if ($Name -eq 'missing-live-mainhand' -and $mock.drafted) {
@@ -187,3 +203,7 @@ Test-Case 'post-refusal' 'server reported a refused release'
 Test-Case 'post-wrong-item' 'does not contain the exact expected bow'
 Test-Case 'post-wrong-profile' 'does not contain the exact expected bow'
 Test-Case 'post-status-missing' 'Post-release gear and fired outcome were not verified'
+Test-Case 'post-actor-beyond-observer' ''
+Test-Case 'post-actor-missing' 'No entity was found'
+Test-Case 'post-actor-outside' 'left the bounded proof arena'
+Test-Case 'post-actor-invalid-pos' 'Non-finite entity position'

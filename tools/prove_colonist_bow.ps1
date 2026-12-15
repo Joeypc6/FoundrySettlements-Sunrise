@@ -15,6 +15,22 @@ function Read-Uuid([string] $Text) {
     ($Matches[1..4] | ForEach-Object { ([int] $_).ToString('x8') }) -join ''
 }
 
+function Read-BowProofPosition([string] $Text) {
+    $number = '([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)[dD]?'
+    if ($Text -notmatch "\[\s*$number\s*,\s*$number\s*,\s*$number\s*\]\s*$") {
+        throw "Expected a three-coordinate Pos: $Text"
+    }
+    foreach ($coordinate in $Matches[1..3]) {
+        $value = 0.0
+        if (![double]::TryParse($coordinate, [Globalization.NumberStyles]::Float,
+                [Globalization.CultureInfo]::InvariantCulture, [ref] $value) -or
+            [double]::IsNaN($value) -or [double]::IsInfinity($value)) {
+            throw 'Non-finite entity position.'
+        }
+        $value
+    }
+}
+
 function Get-BowProofItem([string] $Mode, [switch] $ExactPredicate) {
     $item = 'minecraft:bow[minecraft:item_model="foundry_settlements:{0}",minecraft:item_name={{translate:"item.foundry_settlements.{0}"}},minecraft:custom_data={{foundry_settlements:{{weapon_profile:"foundry_settlements:{0}"}}}}]' -f $Mode
     if ($ExactPredicate) { return $item.TrimEnd(']') + ',minecraft:count=1]' }
@@ -80,6 +96,14 @@ function Invoke-Proof($Control, [string] $Colonist, [string] $Bow, [string] $Evi
         $targetId = Sole-Entity $target 'minecraft:cow'
         $archerUuid = Read-Uuid (Chat "data get entity $archerData UUID")
         $targetUuid = Read-Uuid (Chat "data get entity $targetData UUID")
+        $archerActor = [guid]::ParseExact($archerUuid, 'N').ToString('D')
+        $targetActor = [guid]::ParseExact($targetUuid, 'N').ToString('D')
+        $archerStart = @(Read-BowProofPosition (Chat "data get entity $archerActor Pos"))
+        $targetStart = @(Read-BowProofPosition (Chat "data get entity $targetActor Pos"))
+        # Bound the later UUID lookup to the original arena, independent of the observer.
+        $margin = @(8, 4, 8)
+        $low = @(for ($axis = 0; $axis -lt 3; $axis++) { [Math]::Min($archerStart[$axis], $targetStart[$axis]) - $margin[$axis] })
+        $high = @(for ($axis = 0; $axis -lt 3; $axis++) { [Math]::Max($archerStart[$axis], $targetStart[$axis]) + $margin[$axis] })
         $trusted = $true
         $offhand = Chat "data get entity $archerData equipment.offhand"
         if ($offhand -notmatch '\bcount\s*:\s*1\b' -or $offhand -notmatch '\bid\s*:\s*"minecraft:arrow"') {
@@ -128,15 +152,20 @@ function Invoke-Proof($Control, [string] $Colonist, [string] $Bow, [string] $Evi
         if ($same.Count -ne 1 -or $same[0].id -ne $arrows[0].id -or $same[0].player_owned -ne $false) {
             throw 'The arrow changed across the owner query.'
         }
-        $archerActor = [guid]::ParseExact($archerUuid, 'N').ToString('D')
         $retainedBow = Get-BowProofItem $Bow -ExactPredicate
         $postStart = $confirmed.game_time
         $postTick = $postStart
         $postTimer = [Diagnostics.Stopwatch]::StartNew()
         $postVerified = $false
         do {
-            if ((Read-Uuid (Chat "data get entity $archerData UUID")) -ne $archerUuid) {
+            if ((Read-Uuid (Chat "data get entity $archerActor UUID")) -ne $archerUuid) {
                 throw 'Archer identity changed after release.'
+            }
+            $archerPos = @(Read-BowProofPosition (Chat "data get entity $archerActor Pos"))
+            for ($axis = 0; $axis -lt 3; $axis++) {
+                if ($archerPos[$axis] -lt $low[$axis] -or $archerPos[$axis] -gt $high[$axis]) {
+                    throw "Archer left the bounded proof arena after release (Pos $($archerPos -join ', '))."
+                }
             }
             $gear = & $Control command "data get entity $archerActor equipment"
             $equipment = $gear.chat -join "`n"
