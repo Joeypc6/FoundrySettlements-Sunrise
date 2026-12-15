@@ -65,6 +65,34 @@ fn a_hit_on_a_downed_colonist_rolls_and_can_kill() {
 }
 
 #[test]
+fn totem_is_spent_on_a_fatal_hit_only_once() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    let totem = "minecraft:totem_of_undying";
+    m.health.insert(id, (20.0, 20.0));
+    m.cargo.entry(id).or_default().insert(totem.into(), 1);
+
+    camp.apply_hits(0, &mut m, vec![blow(1.0)], 0);
+    assert_eq!(m.cargo[&id].get(totem), Some(&1));
+    assert!(m.killed.is_empty());
+
+    put_down(&mut camp, 0);
+    camp.update_downed(0, &mut m, 1);
+    assert!(camp.colonist_downed(id));
+    camp.apply_hits(0, &mut m, vec![blow(200.0)], 2);
+    assert_eq!(m.cargo[&id].get(totem).copied().unwrap_or(0), 0);
+    assert!(m.killed.is_empty());
+    assert!(camp.colonists[0].body.death().is_none());
+    assert!(!camp.colonist_downed(id));
+
+    put_down(&mut camp, 0);
+    camp.update_downed(0, &mut m, 3);
+    camp.apply_hits(0, &mut m, vec![blow(200.0)], 4);
+    assert_eq!(m.killed.len(), 1);
+}
+
+#[test]
 fn a_hit_on_a_standing_colonist_never_rolls() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

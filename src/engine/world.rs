@@ -2455,6 +2455,23 @@ impl World for SunriseWorld<'_, '_> {
         ok
     }
 
+    fn show_totem(&mut self, c: ColonistId) {
+        let Some(&entity) = self.entities.get(&c) else { return };
+        let host = &mut **self.host.get_mut();
+        let Some(living) = host.living(entity) else { return };
+        let _ = living.remove_all_effects(host);
+        for (id, ticks, amplifier) in [
+            ("minecraft:regeneration", 900, 1),
+            ("minecraft:absorption", 100, 1),
+            ("minecraft:fire_resistance", 800, 0),
+        ] {
+            if let Some(key) = host.effect_key(id) {
+                let _ = living.add_effect(host, &ActiveEffect::new(key, ticks, amplifier, false, true, true));
+            }
+        }
+        let _ = entity.broadcast_event(host, 35);
+    }
+
     fn kill(&mut self, c: ColonistId, cause: &Line) -> Result<(), Reason> {
         let entity = *self.entities.get(&c).ok_or(Reason::Unloaded)?;
         super::state::trace(format!("t={} c{} killed by its body: {}", self.time, c.0, cause.to_english()));

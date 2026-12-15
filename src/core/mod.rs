@@ -1181,6 +1181,8 @@ pub trait World {
         let _ = (c, bonus);
         false
     }
+    /// Plays the totem's effects after the colonist spends one from cargo.
+    fn show_totem(&mut self, _c: ColonistId) {}
     /// Kills the colonist's entity; `cause` is what the death message says.
     fn kill(&mut self, c: ColonistId, cause: &Line) -> Result<(), Reason> {
         let _ = (c, cause);

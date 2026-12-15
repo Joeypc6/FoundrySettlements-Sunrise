@@ -2423,6 +2423,15 @@ impl Camp {
                 finished = super::downed::downed_roll(hit.fin.max(hit.raw), kind, frac, &mut c.body_rng);
             }
         }
+        // The body decides lethality before the engine would run vanilla death protection.
+        if (finished || self.colonists[i].body.is_dead())
+            && w.consume(id, "minecraft:totem_of_undying").is_ok()
+        {
+            self.colonists[i].body.revive();
+            self.sync_body(i, w, now);
+            w.show_totem(id);
+            return;
+        }
         if finished {
             let name = self.colonists[i].name.clone();
             let cause = line!("message.foundry_settlements.downed_roll_death", "%s was finished off while down.", name);
