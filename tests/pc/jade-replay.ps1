@@ -89,10 +89,9 @@ $toggle = $ast.Find({
 Assert ($null -ne $toggle) 'Could not find the actual colonist toggle case.'
 $body = [scriptblock]::Create($toggle.CommandElements[2].ScriptBlock.EndBlock.Extent.Text)
 
-function Jade-Profile([int] $n, [string] $off) {
-    if ($n -eq 1) {
-        Assert ($off -eq 'plugin_foundry_settlements.colonist') 'The colonist option must be disabled.'
-    }
+$profileSwitch = ${function:Jade-Profile}
+
+function Jade-Profile([int] $n) {
     $script:profile = $n
     $script:profileSequence += $n
 }
@@ -125,3 +124,108 @@ Assert (-not (Replay-Colonist-Toggle 'Ada. joyful. Foundry Settlements' $full)) 
 Assert (-not (Replay-Colonist-Toggle 'Ada. Pick up Pale Moss Carpet. joyful. Foundry Settlements' $full)) 'A combined task and mood leak must fail.'
 'PASS exact disabled tooltip and full restoration'
 'PASS rejects a missing restored card and independent task, mood, and combined leaks'
+
+$jadeOptions = @('plugin_foundry_settlements.colonist','plugin_foundry_settlements.building','plugin_foundry_settlements.room')
+$jadeProfiles = @('', $jadeOptions[0], $jadeOptions[1], $jadeOptions[2])
+$script:reply = ''
+$script:saved = ''
+function Ctl {
+    Assert ($args[0] -eq 'command' -and $args[1] -eq 'jadec use_profile 3') 'Use the SDK native-client command response.'
+    $script:reply
+}
+function Get-Content {
+    Assert ($args -contains "$instance/config/jade/jade.json") 'Verify the active Jade settings file.'
+    $script:saved
+}
+$script:reply = '{"success":true,"chat":["Jade profile #3"]}'
+$script:saved = '{"profile":"3","enable_profiles":"true","plugin_foundry_settlements.colonist":"true","plugin_foundry_settlements.building":"true","plugin_foundry_settlements.room":"false"}'
+& $profileSwitch 3
+foreach ($failure in 'missing acknowledgment','stale acknowledgement','wrong saved value') {
+    $script:reply = '{"success":true,"chat":["Jade profile #3"]}'
+    $script:saved = '{"profile":"3","enable_profiles":"true","plugin_foundry_settlements.colonist":"true","plugin_foundry_settlements.building":"true","plugin_foundry_settlements.room":"false"}'
+    switch ($failure) {
+        'missing acknowledgment' { $script:reply = '{"success":true,"chat":["  - joined the camp"]}' }
+        'stale acknowledgement' { $script:saved = $script:saved.Replace('"profile":"3"','"profile":"2"') }
+        'wrong saved value' { $script:saved = $script:saved.Replace('settlements.room":"false"','settlements.room":"true"') }
+    }
+    $failed = $false
+    try { & $profileSwitch 3 } catch { $failed = "$_" -match 'acknowledge|persist' }
+    Assert $failed "Switch proof accepted $failure."
+}
+
+$script:saved = '{"profile":"0","enable_profiles":"true"}'
+$script:profileWrites = @{}
+function Set-Content {
+    param([Parameter(ValueFromPipeline)] [string]$Value, [string]$LiteralPath, [string]$Encoding)
+    process { $script:profileWrites[$LiteralPath] = $Value | ConvertFrom-Json }
+}
+Initialize-Jade-Profiles
+Assert ($profileWrites.Count -eq 4) 'Expected four separate fixture profiles.'
+foreach ($n in 0..3) {
+    $fixture = $profileWrites["$instance/config/jade/profile-$n.json"]
+    foreach ($key in $jadeOptions) {
+        $expect = if ($key -eq $jadeProfiles[$n]) { 'false' } else { 'true' }
+        Assert ($fixture.$key -ceq $expect) "Wrong fixture for $key in profile $n."
+    }
+}
+'PASS native switch acknowledgement, persisted options, and four separate fixtures'
+
+function Cmd { $script:awakeTime = "$args" }
+function Ctl { Assert ($args[0] -eq 'wait') 'Only bounded tick waits are expected while waking Ada.' }
+function Say { "Ada - level 1 colonist - happy - traits: $script:traits | Doing: Sleeping" }
+function Current-Task { 'Storing cargo' }
+$script:traits = 'Night Owl'
+Prepare-Awake-Colonist
+Assert ($awakeTime -eq 'time set midnight') 'Night Owls need the night fixture.'
+$script:traits = 'Brawler'
+Prepare-Awake-Colonist
+Assert ($awakeTime -eq 'time set noon') 'Day actors need the noon fixture.'
+function Current-Task { 'Sleeping' }
+$asleep = $false
+try { Prepare-Awake-Colonist } catch { $asleep = "$_" -match 'did not wake' }
+Assert $asleep 'A colonist that stays asleep must fail before the toggle case.'
+'PASS wake fixture chooses hours by traits and refuses a still-sleeping actor'
+
+function Get-ToggleCase([string]$name) {
+    $body = ($ast.EndBlock.Statements | ForEach-Object {
+        $_.Find({ param($node)
+            $node -is [Management.Automation.Language.CommandAst] -and
+                $node.GetCommandName() -eq 'Case' -and $node.CommandElements[1].Value -eq $name
+        }, $false)
+    } | Select-Object -First 1).CommandElements[2].ScriptBlock.EndBlock.Extent.Text
+    [scriptblock]::Create($body)
+}
+function Hover([scriptblock] $aim, [string] $expect) {
+    $which = switch -Regex ($aim.ToString()) {
+        '\$hut\b' { 'hut' }
+        '\$station\b' { 'station' }
+        '\$bed\b' { 'bed' }
+    }
+    if ($script:profile -eq 0) { return $script:on[$which] }
+    $script:off[$which]
+}
+
+$bed = @(1,2,3)
+$off = @{
+    hut = 'Hospital. Hospital: mediocre (31). Beauty 0.0 - Space 67 - Clean: Clean. Foundry Settlements'
+    station = 'Composter. Storeroom: awful (19). Beauty 0.0 - Space 12 - Clean: Clean. Minecraft'
+    bed = 'Single Bed. Foundry Settlements'
+}
+$on = @{
+    hut = 'Hospital. Hospital, level 1. 0 of 2 workers . Hospital: mediocre (31). Foundry Settlements'
+    station = 'Composter. Farm of Ashford, tier 1. 0 of 2 workers . Storeroom: awful (19). Minecraft'
+    bed = 'Single Bed. Bedroom: mediocre (32). Beauty -0.4 - Space 100 - Clean: Slightly dirty. Foundry Settlements'
+}
+$building = Get-ToggleCase 'toggle_building_off'
+$room = Get-ToggleCase 'toggle_room_off'
+$script:profileSequence = @()
+Assert (& $building) 'Building proof needs both hidden and restored cards.'
+Assert (($profileSequence -join ',') -eq '2,0') 'Building must use its own profile and restore 0.'
+$script:profileSequence = @()
+Assert (& $room) 'Room proof needs both hidden and restored cards.'
+Assert (($profileSequence -join ',') -eq '3,0') 'Room must use its own profile and restore 0.'
+$off.bed = $on.bed
+Assert (-not (& $room)) 'A leaked bedroom card must fail.'
+$on.station = $off.station
+Assert (-not (& $building)) 'Failure to restore the workstation card must fail.'
+'PASS strict building and room cycles, bedroom leak, and lost workstation restoration'

@@ -196,12 +196,58 @@ function Block-In([string] $kind, [int[]] $box) {
     , @([int]$p[0], [int]$p[1], [int]$p[2])
 }
 
-function Jade-Profile([int] $n, [string] $off) {
-    if ($off) { Set-Content "$instance/config/jade/profile-$n.json" "{`"$off`": `"false`"}" -Encoding ascii }
-    Ctl chat "/jadec use_profile $n" | Out-Null
-    Ctl wait 30 | Out-Null
-    $m = Ctl messages 4
-    if ($m -notmatch "Jade profile #$n") { throw "Jade did not switch to profile ${n}: $m" }
+$jadeOptions = @(
+    'plugin_foundry_settlements.colonist',
+    'plugin_foundry_settlements.building',
+    'plugin_foundry_settlements.room'
+)
+$jadeProfiles = @('', $jadeOptions[0], $jadeOptions[1], $jadeOptions[2])
+$jadeToggleOnly = $env:FOUNDRY_JADE_TOGGLES_ONLY -eq '1'
+
+function Initialize-Jade-Profiles {
+    $active = Get-Content -LiteralPath "$instance/config/jade/jade.json" -Raw | ConvertFrom-Json
+    if ($active.profile -cne '0' -or $active.enable_profiles -cne 'true') {
+        throw 'Fresh Jade fixture must have profile 0 active and profiles enabled.'
+    }
+    for ($n = 0; $n -lt $jadeProfiles.Count; $n++) {
+        $fixture = [ordered]@{ object_name = 'true'; mod_name = 'true' }
+        foreach ($key in $jadeOptions) {
+            $fixture[$key] = if ($key -eq $jadeProfiles[$n]) { 'false' } else { 'true' }
+        }
+        $fixture | ConvertTo-Json -Compress |
+            Set-Content -LiteralPath "$instance/config/jade/profile-$n.json" -Encoding ascii
+    }
+}
+
+function Jade-Profile([int] $n) {
+    # SDK846's command operation dispatches native client commands synchronously
+    # and returns the client chat lines directly in an integrated world.
+    $reply = Ctl command "jadec use_profile $n" | ConvertFrom-Json
+    if ($reply.success -ne $true -or $reply.chat -cnotcontains "Jade profile #$n") {
+        throw "Jade client did not acknowledge profile $n."
+    }
+    $active = Get-Content -LiteralPath "$instance/config/jade/jade.json" -Raw | ConvertFrom-Json
+    if ($active.profile -cne "$n" -or $active.enable_profiles -cne 'true') {
+        throw "Jade acknowledged profile $n but did not persist it as active."
+    }
+    foreach ($key in $jadeOptions) {
+        $expect = if ($key -eq $jadeProfiles[$n]) { 'false' } else { 'true' }
+        if ($active.$key -cne $expect) { throw "Jade profile $n did not persist $key=$expect." }
+    }
+    Note "Jade confirmed profile $n and its three saved toggle values."
+}
+
+function Prepare-Awake-Colonist {
+    $info = Say 'foundry info Ada'
+    if ($info -notmatch 'traits: ([^|]+)\|') { throw "Could not read Ada's traits: $info" }
+    $awakeTime = if ($Matches[1] -match '\bNight Owl\b') { 'midnight' } else { 'noon' }
+    Cmd "time set $awakeTime" | Out-Null
+    foreach ($attempt in 1..4) {
+        Ctl wait 20 | Out-Null
+        $task = Current-Task 'Ada'
+        if ($task -notmatch '^(Sleeping|Going to bed)$') { return }
+    }
+    throw "Ada did not wake at $awakeTime."
 }
 
 function Case([string] $name, [scriptblock] $body) {
@@ -219,7 +265,9 @@ Go 0.5 100 -3.5 0 5
 Say 'foundry found Ashford' | Out-Null
 Cmd 'setblock 8 100 40 minecraft:chest' | Out-Null
 Say 'foundry zone stockpile 7 100 39 9 100 43' | Out-Null
-foreach ($n in 1..4) { Say 'foundry recruit' | Out-Null }
+$recruits = if ($jadeToggleOnly) { 1 } else { 4 }
+foreach ($n in 1..$recruits) { Say 'foundry recruit' | Out-Null }
+if ($jadeToggleOnly) { Prepare-Awake-Colonist }
 foreach ($r in 'masonry', 'stamina', 'medicine') { Say "foundry learn $r" | Out-Null }
 Finish-Hut 'medievaloak.doctor1' 0 100 30 0 -12 100 40 | Out-Null
 Finish-Hut 'medievaloak.residence1' -22 100 -12 0 8 100 40 | Out-Null
@@ -230,28 +278,29 @@ Say 'foundry rooms' | Out-Null
 
 $colonistLines = 'Level \d+ .+ of Ashford'
 
-Case 'colonist' {
-    foreach ($try in 1..3) {
-        $before = Current-Task 'Ada'
-        $t = Hover { Aim-Colonist 'Ada' } $colonistLines
-        $after = Current-Task 'Ada'
-        if (Full-Colonist-Box $t @($before, $after)) {
-            Evidence-Shot 'colonist'
-            return $true
+if (-not $jadeToggleOnly) {
+    Case 'colonist' {
+        foreach ($try in 1..3) {
+            $before = Current-Task 'Ada'
+            $t = Hover { Aim-Colonist 'Ada' } $colonistLines
+            $after = Current-Task 'Ada'
+            if (Full-Colonist-Box $t @($before, $after)) {
+                Evidence-Shot 'colonist'
+                return $true
+            }
+            Note "task before '$before' and after '$after' did not match a full tooltip"
         }
-        Note "task before '$before' and after '$after' did not match a full tooltip"
+        $false
     }
-    $false
-}
-
-Case 'wounded_health' {
-    Aim-Colonist 'Cora' | Out-Null
-    Say 'foundry body hit Cora blunt 5 left_arm' | Out-Null
-    try {
-        $t = Hover { Aim-Colonist 'Cora' } 'Health (\d{1,2})%'
-        Evidence-Shot 'colonist-wounded'
-        ($t -match '\bCora\b') -and ($t -match 'Health \d{1,2}%') -and ($t -notmatch 'Downed|Nitwit')
-    } finally { Say 'foundry body heal Cora' | Out-Null }
+    Case 'wounded_health' {
+        Aim-Colonist 'Cora' | Out-Null
+        Say 'foundry body hit Cora blunt 5 left_arm' | Out-Null
+        try {
+            $t = Hover { Aim-Colonist 'Cora' } 'Health (\d{1,2})%'
+            Evidence-Shot 'colonist-wounded'
+            ($t -match '\bCora\b') -and ($t -match 'Health \d{1,2}%') -and ($t -notmatch 'Downed|Nitwit')
+        } finally { Say 'foundry body heal Cora' | Out-Null }
+    }
 }
 
 $hut = $null; $station = $null; $bed = $null
@@ -262,35 +311,38 @@ try {
 } catch { Note "locating blocks: $_" }
 try { $bed = Bedroom-Bed } catch { Note "locating bed: $_" }
 
-Case 'hut_block' {
-    $t = Hover { Aim-Block $hut } 'Hospital, level 1'
-    Evidence-Shot 'hut-block'
-    ($t -match 'Hospital, level 1') -and ($t -match '\d+ of \d+ workers')
-}
-
-Case 'workstation' {
-    $t = Hover { Aim-Block $station } 'of Ashford, tier 1'
-    Evidence-Shot 'workstation'
-    ($t -match 'Farm of Ashford, tier 1') -and ($t -match '\d+ of \d+ workers')
-}
-
 function Test-Bedroom-Box([string] $text) {
     ($text -match '\bSingle Bed\b') -and ($text -match 'Bedroom: .+\(-?\d+\)') -and
         ($text -match 'Beauty \S+ - Space \S+ - Clean: \S+')
 }
 
-Case 'room' {
-    if ($null -eq $bed) { throw 'Residence bed fixture unavailable.' }
-    $t = Hover { Aim-Block $bed } 'Clean:'
-    Evidence-Shot 'room'
-    Test-Bedroom-Box $t
+if (-not $jadeToggleOnly) {
+    Case 'hut_block' {
+        $t = Hover { Aim-Block $hut } 'Hospital, level 1'
+        Evidence-Shot 'hut-block'
+        ($t -match 'Hospital, level 1') -and ($t -match '\d+ of \d+ workers')
+    }
+    Case 'workstation' {
+        $t = Hover { Aim-Block $station } 'of Ashford, tier 1'
+        Evidence-Shot 'workstation'
+        ($t -match 'Farm of Ashford, tier 1') -and ($t -match '\d+ of \d+ workers')
+    }
+    Case 'room' {
+        if ($null -eq $bed) { throw 'Residence bed fixture unavailable.' }
+        $t = Hover { Aim-Block $bed } 'Clean:'
+        Evidence-Shot 'room'
+        Test-Bedroom-Box $t
+    }
 }
+
+Initialize-Jade-Profiles
+Prepare-Awake-Colonist
 
 Case 'toggle_colonist_off' {
     # With the provider disabled, Jade narrates only Ada's name and the mod name.
     $disabled = 'Ada. Foundry Settlements'
-    Jade-Profile 1 'plugin_foundry_settlements.colonist'
     try {
+        Jade-Profile 1
         $t = Hover { Aim-Colonist 'Ada' } ('\A' + [regex]::Escape($disabled) + '\z')
         Evidence-Shot 'toggle-colonist-off'
         $hidden = $t -ceq $disabled
@@ -298,32 +350,47 @@ Case 'toggle_colonist_off' {
     $before = Current-Task 'Ada'
     $back = Hover { Aim-Colonist 'Ada' } $colonistLines
     $after = Current-Task 'Ada'
+    Evidence-Shot 'toggle-colonist-on'
     $hidden -and (Full-Colonist-Box $back @($before, $after))
 }
 
 Case 'toggle_building_off' {
-    Jade-Profile 1 'plugin_foundry_settlements.building'
     try {
-        $h = Hover { Aim-Block $hut } 'Hospital'
+        Jade-Profile 2
+        $h = Hover { Aim-Block $hut } '\AHospital\. Hospital:'
         Evidence-Shot 'toggle-building-off-hut'
-        $s = Hover { Aim-Block $station } 'Composter'
+        $s = Hover { Aim-Block $station } '\AComposter\. Storeroom:'
         Evidence-Shot 'toggle-building-off-station'
-        $hidden = ($h -match 'Hospital') -and ($h -notmatch 'level \d|workers') -and ($s -match 'Composter') -and ($s -notmatch 'tier \d|workers')
+        $hidden = ($h -match '\AHospital\. Hospital:') -and ($s -match '\AComposter\. Storeroom:') -and
+            ($h -notmatch 'level \d|workers|Being built') -and ($s -notmatch 'tier \d|workers|Being built')
     } finally { Jade-Profile 0 }
-    $back = Hover { Aim-Block $hut } 'Hospital, level 1'
-    $hidden -and ($back -match 'Hospital, level 1')
+    $hutBack = Hover { Aim-Block $hut } 'Hospital, level 1'
+    Evidence-Shot 'toggle-building-on-hut'
+    $stationBack = Hover { Aim-Block $station } 'Farm of Ashford, tier 1'
+    Evidence-Shot 'toggle-building-on-station'
+    $hidden -and ($hutBack -match '\AHospital\. Hospital, level 1\. \d+ of \d+ workers') -and
+        ($stationBack -match '\AComposter\. Farm of Ashford, tier 1\. \d+ of \d+ workers')
 }
 
 Case 'toggle_room_off' {
     if ($null -eq $bed) { throw 'Residence bed fixture unavailable.' }
-    Jade-Profile 1 'plugin_foundry_settlements.room'
     try {
-        $t = Hover { Aim-Block $bed } 'Bed'
+        Jade-Profile 3
+        $disabled = 'Single Bed. Foundry Settlements'
+        $t = Hover { Aim-Block $bed } ('\A' + [regex]::Escape($disabled) + '\z')
         Evidence-Shot 'toggle-room-off'
-        $hidden = ($t -match 'Bed') -and ($t -notmatch 'Clean:|Beauty|Bedroom:')
+        $hidden = $t -ceq $disabled
     } finally { Jade-Profile 0 }
     $back = Hover { Aim-Block $bed } 'Clean:'
+    Evidence-Shot 'toggle-room-on'
     $hidden -and (Test-Bedroom-Box $back)
+}
+
+if ($jadeToggleOnly) {
+    Ctl save | Out-Null
+    $ok = $checks.Count -eq 3 -and -not ($checks.Values -contains $false)
+    $automaticChecksPassed = $ok
+    return
 }
 
 Case 'downed' {
