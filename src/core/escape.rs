@@ -167,7 +167,7 @@ fn a_foot_escape_defers_only_a_trapped_verdict_with_a_certified_approach() {
 #[cfg(test)]
 #[test]
 fn a_sealed_room_with_a_goal_at_the_colonists_feet_still_needs_escape() {
-    let read = |p| if matches!(p, [0, 64..=65, 0]) { Cell::AIR } else { Cell::of("minecraft:stone", false, &FULL) };
+    let read = |p: Pos| if matches!(p, [0, 64..=65, 0]) { Cell::AIR } else { Cell::of("minecraft:stone", false, &FULL) };
     let here = [0.5, 64.0, 0.5];
     for strict in [None, Some(pathing::Traversal::default())] {
         let home = route(&read, here, [5, 64, 0], strict);
