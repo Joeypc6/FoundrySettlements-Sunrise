@@ -29,8 +29,8 @@ fn encode(host: &dyn Host, stack: &ItemStack) -> Option<Compound> {
 pub(crate) struct Prepared { stacks: Vec<ItemStack>, slot: usize, record: Compound }
 
 impl Prepared {
-    pub(crate) fn set_drop_position(&mut self, position: [f64; 3]) {
-        self.record.insert(field("drop_at"), Tag::List(position.into_iter().map(|v| Tag::Double(v.to_bits())).collect()));
+    pub(crate) fn set_requester(&mut self, requester: u128) {
+        self.record.insert(field("requester"), Tag::String(field(&format!("{requester:032x}"))));
     }
 }
 
@@ -177,67 +177,88 @@ fn refused_record(state: &State, actor: u128, id: u64) -> Option<Tag> {
 
 pub(crate) fn refund(host: &mut dyn ServerHost, actor: u128, id: u64) {
     let raw = super::state::with_state(|state| {
-        if !finish_in(state, actor, id, Outcome::Refused) { return None; }
+        if !finish_in(state, actor, id, Outcome::Refused) || !super::state::persist(host, state) { return None; }
         refused_record(state, actor, id)
     });
-    if raw.and_then(|raw| prepare_claim(host, &raw)).is_some_and(|claim| recover(host, actor, id, &claim)) {
-        return;
+    if let Some(claim) = raw.and_then(|raw| prepare_claim(host, &raw)) {
+        recover(host, actor, id, &claim);
     }
-    super::state::with_state(|state| { super::state::persist(host, state); });
 }
 
 pub(crate) fn recover(host: &mut dyn ServerHost, actor: u128, id: u64, claim: &Claim) -> bool {
-    use super::state::{persist, with_state};
-    if with_state(|state| claim_in(state, actor, id, claim)) {
-        with_state(|state| { persist(host, state); });
-        return true;
-    }
-    let Tag::Compound(record) = &claim.raw else { return false };
-    let Some(Tag::List(position)) = record.get(&field("drop_at")) else { return false };
-    let [Tag::Double(x), Tag::Double(y), Tag::Double(z)] = position.as_slice() else { return false };
-    let at = [*x, *y, *z].map(f64::from_bits);
-    if !at.iter().all(|v| v.is_finite()) { return false; }
-    let Some(level) = host.level(super::DIMENSION) else { return false };
-    if !level.is_loaded(host, at.map(|v| v.floor() as i32)) { return false; }
+    recover_with(host, actor, id, claim, super::state::persist)
+}
 
+fn recover_with(
+    host: &mut dyn ServerHost,
+    actor: u128,
+    id: u64,
+    claim: &Claim,
+    mut persist: impl FnMut(&mut dyn ServerHost, &mut State) -> bool,
+) -> bool {
+    use super::state::with_state;
     let key = record_key(actor, id);
-    let mut held = record.clone();
-    held.insert(field("status"), Tag::Byte(0));
-    let held = Tag::Compound(held);
-    let locked = with_state(|state| {
-        if !hold_orphan(state, actor, id, claim, &held) { return false; }
-        if persist(host, state) { return true; }
-        settle_orphan(state, &key, &held, claim, false);
-        false
+    let cargo = with_state(|state| {
+        if refused_record(state, actor, id).as_ref() != Some(&claim.raw) || (state.dirty && !persist(host, state)) {
+            return Some(false);
+        }
+        let previous_stacks = state.cargo.get(&actor).map(|cargo| cargo.stacks.clone());
+        if !claim_in(state, actor, id, claim) { return None; }
+        if persist(host, state) { return Some(true); }
+        if let Some(stacks) = previous_stacks {
+            state.cargo.get_mut(&actor).unwrap().stacks = stacks;
+        } else {
+            state.cargo.remove(&actor);
+        }
+        restore_refusal(state, &key, claim);
+        Some(false)
     });
-    if !locked { return false; }
+    if let Some(result) = cargo { return result; }
 
-    let delivered = matches!(level.spawn_item(host, at[0], at[1] + 0.5, at[2], claim.one.clone(), 10), Ok(Some(_)));
-    with_state(|state| {
-        if settle_orphan(state, &key, &held, claim, delivered) { persist(host, state); }
+    let Tag::Compound(record) = &claim.raw else { return false };
+    let Some(Tag::String(requester)) = record.get(&field("requester")) else { return false };
+    let Some(requester) = requester.to_string().ok().and_then(|s| u128::from_str_radix(&s, 16).ok()) else { return false };
+    if host.player(requester).is_none() || !host.transaction_matches(None) { return false; }
+
+    // A world drop can be vetoed at outer commit. Inventory insertion and the attachment can abort together.
+    let resource = ItemResource::of(&claim.one);
+    let mut removed = false;
+    let committed = host.with_transaction_scope(&mut |host, tx| {
+        let absent = with_state(|state| {
+            !state.camps.iter().any(|camp| camp.by_uuid(actor).is_some())
+                && refused_record(state, actor, id).as_ref() == Some(&claim.raw)
+        });
+        if !absent { return false; }
+        let mut inserted = false;
+        for slot in 0..36 {
+            let place = ItemPlace::PlayerSlot { player: requester, slot };
+            match place.insert(host, tx, &resource, 1) {
+                Ok(0) => {}
+                Ok(1) => { inserted = true; break; }
+                _ => return false,
+            }
+        }
+        if !inserted { return false; }
+        with_state(|state| {
+            if refused_record(state, actor, id).as_ref() != Some(&claim.raw) { return false; }
+            let Some(Tag::Compound(records)) = state.actor_reservations.as_mut() else { return false };
+            records.remove(&key);
+            removed = true;
+            state.dirty = true;
+            persist(host, state)
+        })
     });
-    delivered
-}
-
-fn hold_orphan(state: &mut State, actor: u128, id: u64, claim: &Claim, held: &Tag) -> bool {
-    if state.camps.iter().any(|camp| camp.by_uuid(actor).is_some())
-        || refused_record(state, actor, id).as_ref() != Some(&claim.raw)
-    {
-        return false;
+    if matches!(committed, Ok(true)) { return true; }
+    if removed {
+        with_state(|state| restore_refusal(state, &key, claim));
     }
-    let Some(Tag::Compound(records)) = state.actor_reservations.as_mut() else { return false };
-    records.insert(record_key(actor, id), held.clone());
-    state.dirty = true;
-    true
+    false
 }
 
-fn settle_orphan(state: &mut State, key: &JavaString, held: &Tag, claim: &Claim, delivered: bool) -> bool {
-    let Some(Tag::Compound(records)) = state.actor_reservations.as_mut() else { return false };
-    if records.get(key) != Some(held) { return false; }
-    if delivered { records.remove(key); }
-    else { records.insert(key.clone(), claim.raw.clone()); }
+fn restore_refusal(state: &mut State, key: &JavaString, claim: &Claim) {
+    let Some(Tag::Compound(records)) = state.actor_reservations.as_mut() else { return };
+    records.insert(key.clone(), claim.raw.clone());
     state.dirty = true;
-    true
 }
 
 pub(crate) fn claim_in(state: &mut State, actor: u128, id: u64, claim: &Claim) -> bool {
@@ -344,38 +365,84 @@ mod tests {
     }
 
     #[test]
-    fn actor_removed_during_refused_spawn_leaves_one_recoverable_drop() {
-        let (_host, stack, mut prepared) = fixture();
-        prepared.set_drop_position([2.5, 64.0, 3.5]);
-        let mut state = state_with_actor(stack);
-        let (id, one) = reserve_in(&mut state, 1, 0, &prepared).unwrap();
+    fn failed_refund_settlement_preserves_exact_item_across_immediate_reload() {
+        use super::super::state::{CODEC, QUEUE_TEST_LOCK, load_from, save_to, with_state};
 
-        // Simulate a synchronous spawn callback removing the actor and its cargo before refusal.
-        state.camps.clear();
-        state.cargo.remove(&1);
-        assert!(finish_in(&mut state, 1, id, Outcome::Refused));
-        let raw = refused_record(&state, 1, id).unwrap();
-        assert!(matches!(&raw, Tag::Compound(record) if record.get(&field("drop_at")).is_some()));
-        let claim = Claim { raw, one, limit: 64 };
-        assert!(!claim_in(&mut state, 1, id, &claim));
-        let Tag::Compound(mut record) = claim.raw.clone() else { unreachable!() };
-        record.insert(field("status"), Tag::Byte(0));
-        let held = Tag::Compound(record);
-        assert!(hold_orphan(&mut state, 1, id, &claim, &held));
-        assert!(!hold_orphan(&mut state, 1, id, &claim, &held));
+        let _guard = QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for orphan in [false, true] {
+            let save_key = mod_api::testing::install_attachment_fixture("foundry_settlements",
+                AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC));
+            let (mut host, stack, mut prepared) = fixture();
+            let level = host.level.level();
+            host.players.join(10, 22, level);
+            prepared.set_requester(9);
+            let mut initial = state_with_actor(stack);
+            let (id, one) = reserve_in(&mut initial, 1, 0, &prepared).unwrap();
+            if orphan {
+                initial.camps[0].colonists.clear();
+                initial.cargo.remove(&1);
+            }
+            assert!(finish_in(&mut initial, 1, id, Outcome::Refused));
+            let claim = Claim { raw: refused_record(&initial, 1, id).unwrap(), one, limit: 2 };
+            assert!(save_to(&save_key, &mut host, &mut initial));
+            let previous = with_state(|state| std::mem::replace(state, initial));
+            if orphan {
+                assert!(!recover_with(&mut host, 1, id, &claim, |_, _| panic!("the requester is offline")));
+                assert!(host.players.get(10).unwrap().slots.is_empty(), "a different online player gets nothing");
+            }
+            let recipient = host.players.join(9, 21, level);
+            if orphan {
+                for slot in 0..36 {
+                    recipient.slots.insert(slot, ItemStack::of(claim.one.item()));
+                }
+                assert!(!recover_with(&mut host, 1, id, &claim, |_, _| panic!("the requester has no room")));
+                assert_eq!(host.players.get(9).unwrap().slots.len(), 36);
+                host.players.get_mut(9).unwrap().slots.clear();
+                let Tag::Compound(mut legacy) = claim.raw.clone() else { unreachable!() };
+                legacy.remove(&field("requester"));
+                let legacy_claim = Claim { raw: Tag::Compound(legacy), one: claim.one.clone(), limit: claim.limit };
+                let key = record_key(1, id);
+                with_state(|state| {
+                    restore_refusal(state, &key, &legacy_claim);
+                    assert!(save_to(&save_key, &mut host, state));
+                });
+                assert!(!recover_with(&mut host, 1, id, &legacy_claim, |_, _| panic!("legacy orphan has no requester")));
+                assert!(host.players.get(9).unwrap().slots.is_empty());
+                with_state(|state| {
+                    restore_refusal(state, &key, &claim);
+                    assert!(save_to(&save_key, &mut host, state));
+                });
+            }
+            let mut writes = 0;
+            assert!(!recover_with(&mut host, 1, id, &claim, |_, _| {
+                writes += 1;
+                false
+            }));
+            assert_eq!(writes, 1, "settlement reached the injected failure");
+            with_state(|state| {
+                assert_eq!(refused_record(state, 1, id), Some(claim.raw.clone()));
+                assert_eq!(state.cargo.get(&1).map(|cargo| cargo.stacks[0].count()), if orphan { None } else { Some(1) });
+            });
+            assert!(host.players.get(9).unwrap().slots.is_empty(), "a failed orphan write aborts inventory insertion");
 
-        let mut saved = Compound::new();
-        save(&mut saved, &state);
-        let mut reloaded = State::default();
-        load(&saved, &mut reloaded);
-        assert!(claim_candidates(&reloaded, None, 1).is_empty());
-
-        let key = record_key(1, id);
-        assert!(settle_orphan(&mut state, &key, &held, &claim, false));
-        assert!(hold_orphan(&mut state, 1, id, &claim, &held));
-        assert!(settle_orphan(&mut state, &key, &held, &claim, true));
-        assert!(!hold_orphan(&mut state, 1, id, &claim, &held));
-        assert!(claim_candidates(&state, None, 1).is_empty());
+            let mut reloaded = State::default();
+            load_from(&save_key, &mut host, &mut reloaded);
+            assert_eq!(refused_record(&reloaded, 1, id), Some(claim.raw.clone()));
+            with_state(|state| *state = reloaded);
+            assert!(recover_with(&mut host, 1, id, &claim, |host, state| save_to(&save_key, host, state)));
+            assert!(!recover_with(&mut host, 1, id, &claim, |host, state| save_to(&save_key, host, state)));
+            let mut settled = State::default();
+            load_from(&save_key, &mut host, &mut settled);
+            assert!(refused_record(&settled, 1, id).is_none());
+            if orphan {
+                let slots = &host.players.get(9).unwrap().slots;
+                assert_eq!(slots.len(), 1);
+                assert!(same(slots.values().next().unwrap(), &claim.one));
+            } else {
+                assert_eq!(settled.cargo[&1].stacks[0].count(), 2);
+            }
+            with_state(|state| *state = previous);
+        }
     }
 
     #[test]

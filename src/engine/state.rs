@@ -575,7 +575,7 @@ pub fn steering(entity: EntityRef) -> Option<(Pos, f64)> {
 
 pub static SAVE_KEY: OnceLock<AttachmentKey<Compound>> = OnceLock::new();
 
-const CODEC: AttachmentCodec<Compound> = AttachmentCodec { encode: |c, _| Ok(Some(c.clone())), decode: |c, _| Ok(c.clone()) };
+pub(super) const CODEC: AttachmentCodec<Compound> = AttachmentCodec { encode: |c, _| Ok(Some(c.clone())), decode: |c, _| Ok(c.clone()) };
 
 pub fn register(r: &mut dyn Registrar) {
     if let Ok(key) = r.register_attachment_type(AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC)) {
@@ -596,7 +596,7 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
     load_from(save, host, state);
 }
 
-fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) {
+pub(super) fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) {
     if state.camps_unreadable {
         return;
     }
@@ -732,7 +732,7 @@ pub(crate) fn persist(host: &mut dyn ServerHost, state: &mut State) -> bool {
     SAVE_KEY.get().is_some_and(|save| save_to(save, host, state))
 }
 
-fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) -> bool {
+pub(super) fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) -> bool {
     // Not loaded yet: what the world saved is unknown, so it must not be replaced.
     if !state.loaded {
         return false;

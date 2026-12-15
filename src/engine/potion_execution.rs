@@ -124,7 +124,7 @@ fn identity(state: &State, requester: u128, actor: u128, bypass: bool) -> Option
     Some(Identity { owner: camp.owner, name: camp.name.clone(), id })
 }
 
-struct Facts { level: LevelRef, actor: EntityRef, target: EntityRef, player: EntityRef, from: [f64; 3], drop_at: [f64; 3], velocity: [f64; 3], now: u64, bypass: bool }
+struct Facts { level: LevelRef, actor: EntityRef, target: EntityRef, player: EntityRef, from: [f64; 3], velocity: [f64; 3], now: u64, bypass: bool }
 
 const DRAG: f64 = 0.99_f32 as f64;
 const GRAVITY: f64 = 0.05;
@@ -164,7 +164,7 @@ fn facts(host: &dyn ServerHost, requester: u128, actor: u128, target: u128) -> O
     if !near(p, ap) || !near(p, tp) || !near(ap, tp) { return None; }
     let delta = [aim[0] - from[0], (tp[1] + aim[1]) * 0.5 - from[1], aim[2] - from[2]];
     let velocity = throw_velocity(delta)?;
-    Some(Facts { level, actor: a, target: t, player: player.entity(), from, drop_at: ap, velocity, now: level.game_time(host)?.max(0) as u64, bypass: townhall::op_bypass(host, requester) })
+    Some(Facts { level, actor: a, target: t, player: player.entity(), from, velocity, now: level.game_time(host)?.max(0) as u64, bypass: townhall::op_bypass(host, requester) })
 }
 
 fn projectile_kind(host: &dyn Host, stack: &ItemStack) -> Option<&'static str> {
@@ -238,7 +238,7 @@ fn prepare_and_spawn(host: &mut dyn ServerHost, request: &Request) -> Option<()>
     let mut prepared = actor_reservations::prepare(host, &stacks, request.slot)?;
     let f = facts(host, request.requester, request.actor, request.target)?;
     if f.now < request.at || f.now - request.at > MAX_AGE || f.actor != first.actor || f.target != first.target || f.player != first.player || f.level != first.level || !host.transaction_matches(None) { return None; }
-    prepared.set_drop_position(f.drop_at);
+    prepared.set_requester(request.requester);
     let reserved = {
         let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
         if !queue.current(request) { return None; }
@@ -328,7 +328,7 @@ mod tests {
         let epoch = WorldEpoch::new(1);
         let facts = Facts {
             level: host.level.level(), actor: EntityRef::new(epoch, 1), target: EntityRef::new(epoch, 2),
-            player: EntityRef::new(epoch, 3), from: [0.0; 3], drop_at: [0.0; 3],
+            player: EntityRef::new(epoch, 3), from: [0.0; 3],
             velocity: [0.0; 3], now: 10, bypass: false,
         };
         let request = checked_request(&host, &state, 7, 42, 43, 0, &facts).unwrap();

@@ -2382,6 +2382,7 @@ impl Camp {
     /// Applies the hits a colonist took to its body, then tells the entity how healthy it is.
     pub(crate) fn apply_hits(&mut self, i: usize, w: &mut dyn World, hits: Vec<super::Hit>, now: u64) {
         let id = self.colonists[i].id;
+        if self.rt.body_dead.contains(&id) { return; }
         let armour = w.armour(id);
         let burn_settings = super::burns::Settings::of(&self.rt.rules);
         let firefighting = matches!(
@@ -2459,6 +2460,7 @@ impl Camp {
     fn protect_with_totem(&mut self, i: usize, w: &mut dyn World, now: u64) -> bool {
         let colonist = &mut self.colonists[i];
         let id = colonist.id;
+        if self.rt.body_dead.contains(&id) || colonist.body.slain { return false; }
         let mut recovered = colonist.body.clone();
         recovered.revive();
         if recovered.is_dead() || w.consume(id, "minecraft:totem_of_undying").is_err() {
@@ -2475,6 +2477,7 @@ impl Camp {
     /// Sets the entity's health to the body's share (never 0 while the body lives: only the body ends a
     /// colonist), reads whether the colonist is down, and kills the entity when the body is dead.
     pub(crate) fn sync_body(&mut self, i: usize, w: &mut dyn World, now: u64) {
+        if self.rt.body_dead.contains(&self.colonists[i].id) { return; }
         if let Some(death) = self.colonists[i].body.death() {
             if !self.protect_with_totem(i, w, now) {
                 self.kill_colonist(self.colonists[i].id, death, w);

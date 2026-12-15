@@ -140,7 +140,11 @@ fn forced_kill_does_not_spend_a_totem() {
     kill.source = "minecraft:generic_kill".into();
 
     camp.apply_hits(0, &mut m, vec![kill], 1);
+    // A burn or another body update can run before the engine removes the dead actor.
+    camp.sync_body(0, &mut m, 2);
+    camp.apply_hits(0, &mut m, vec![blow(200.0)], 2);
 
+    assert!(camp.colonists[0].body.is_dead());
     assert!(m.totem_events.is_empty());
     assert_eq!(m.killed.len(), 1);
     assert_eq!(m.cargo[&id].get(totem), Some(&1));
