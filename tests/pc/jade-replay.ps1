@@ -81,3 +81,47 @@ $mid = Jade-Home-Midpoint $SettingsHome
 Assert (($mid -join ',') -eq '560,315') 'Round-1 settings center should reflect 2240x1260 at scale 2.'
 Assert ($mid[0] + 60 -eq 620) 'The click should be centered on the actual Plugin Settings button.'
 'PASS round-1 screenshot-derived coordinates'
+$toggle = $ast.Find({
+    param($node)
+    $node -is [Management.Automation.Language.CommandAst] -and
+        $node.GetCommandName() -eq 'Case' -and $node.CommandElements[1].Value -eq 'toggle_colonist_off'
+}, $false)
+Assert ($null -ne $toggle) 'Could not find the actual colonist toggle case.'
+$body = [scriptblock]::Create($toggle.CommandElements[2].ScriptBlock.EndBlock.Extent.Text)
+
+function Jade-Profile([int] $n, [string] $off) {
+    if ($n -eq 1) {
+        Assert ($off -eq 'plugin_foundry_settlements.colonist') 'The colonist option must be disabled.'
+    }
+    $script:profile = $n
+    $script:profileSequence += $n
+}
+function Hover([scriptblock] $aim, [string] $expect) {
+    if ($script:profile -eq 1) {
+        Assert ('Ada. Foundry Settlements' -cmatch $expect) 'The disabled hover must wait for the exact base tooltip.'
+        Assert ('Ada. joyful. Foundry Settlements' -cnotmatch $expect) 'The disabled hover must wait past a leaked card.'
+        return $script:disabledTooltip
+    }
+    $script:restoredTooltip
+}
+function Evidence-Shot { }
+function Current-Task { 'Pick up Pale Moss Carpet' }
+
+function Replay-Colonist-Toggle([string] $disabled, [string] $restored) {
+    $script:disabledTooltip = $disabled
+    $script:restoredTooltip = $restored
+    $script:profile = 0
+    $script:profileSequence = @()
+    $passed = & $body
+    Assert (($profileSequence -join ',') -eq '1,0') 'The scenario must restore the enabled profile.'
+    $passed
+}
+
+$baseTooltip = 'Ada. Foundry Settlements'
+Assert (Replay-Colonist-Toggle $baseTooltip $full) 'The exact disabled tooltip and full restored card should pass.'
+Assert (-not (Replay-Colonist-Toggle $baseTooltip $baseTooltip)) 'The restored profile must show the full card.'
+Assert (-not (Replay-Colonist-Toggle 'Ada. Pick up Pale Moss Carpet. Foundry Settlements' $full)) 'A task-only leak must fail.'
+Assert (-not (Replay-Colonist-Toggle 'Ada. joyful. Foundry Settlements' $full)) 'A mood-only leak must fail.'
+Assert (-not (Replay-Colonist-Toggle 'Ada. Pick up Pale Moss Carpet. joyful. Foundry Settlements' $full)) 'A combined task and mood leak must fail.'
+'PASS exact disabled tooltip and full restoration'
+'PASS rejects a missing restored card and independent task, mood, and combined leaks'

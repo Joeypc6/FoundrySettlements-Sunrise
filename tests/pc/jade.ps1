@@ -287,11 +287,13 @@ Case 'room' {
 }
 
 Case 'toggle_colonist_off' {
+    # With the provider disabled, Jade narrates only Ada's name and the mod name.
+    $disabled = 'Ada. Foundry Settlements'
     Jade-Profile 1 'plugin_foundry_settlements.colonist'
     try {
-        $t = Hover { Aim-Colonist 'Ada' } '\bAda\b'
+        $t = Hover { Aim-Colonist 'Ada' } ('\A' + [regex]::Escape($disabled) + '\z')
         Evidence-Shot 'toggle-colonist-off'
-        $hidden = ($t -match '\bAda\b') -and ($t -notmatch $colonistLines) -and ($t -notmatch '(?i)Nitwit|Food \d+|Recreation \d+')
+        $hidden = $t -ceq $disabled
     } finally { Jade-Profile 0 }
     $before = Current-Task 'Ada'
     $back = Hover { Aim-Colonist 'Ada' } $colonistLines
