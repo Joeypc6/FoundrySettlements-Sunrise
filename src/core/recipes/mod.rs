@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 pub mod mod_decode;
+pub mod plan;
 
 /// NBT values retain Java UTF-16 code units and floating-point bit patterns.
 #[derive(Clone, Debug, PartialEq, Eq)]
