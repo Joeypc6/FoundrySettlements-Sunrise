@@ -815,7 +815,7 @@ impl Hooks for Mod {
                 }
                 flow
             }
-            HostSide::Client(_) => Flow::Continue,
+            HostSide::Client(host) => engine::battery::predict_buffer_click(host, event),
         }
     }
 

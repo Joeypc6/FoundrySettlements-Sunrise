@@ -992,7 +992,12 @@ pub(crate) fn click_allowed() -> bool {
 
 /// Draws the screens clicks asked for (called each server tick, outside any click).
 pub fn flush(host: &mut dyn ServerHost, time: u64) {
-    let queued = with_state(|s| std::mem::take(&mut s.redraw));
+    let mut queued = with_state(|s| std::mem::take(&mut s.redraw));
+    if time % 40 == 0 {
+        queued.extend(with_state(|s| s.screens.iter().filter_map(|(&uuid, open)| {
+            matches!(open.screen, Screen::BatteryBuffer { .. }).then(|| (uuid, open.camp.clone(), open.screen, 0))
+        }).collect::<Vec<_>>()));
+    }
     let mut todo = Vec::with_capacity(queued.len());
     for entry in queued {
         todo.retain(|other| *other != entry);
@@ -1002,11 +1007,14 @@ pub fn flush(host: &mut dyn ServerHost, time: u64) {
     for (uuid, camp_id, screen, scroll) in todo {
         let Some(player) = host.player(uuid) else { continue };
         // The player closed it meanwhile: leave it closed.
-        if !with_state(|s| s.screens.get(&uuid).is_some_and(|o| !matches!(screen, Screen::Seller { .. }) || o.screen == screen)) {
+        if !with_state(|s| s.screens.get(&uuid).is_some_and(|o| !matches!(screen, Screen::Seller { .. } | Screen::BatteryBuffer { .. }) || o.screen == screen)) {
             continue;
         }
         redrawn.push(uuid);
-        if let Err(e) = show(host, player, camp_id, screen, MenuReplace::InPlace, scroll) {
+        if let Err(e) = show(host, player, camp_id.clone(), screen, MenuReplace::InPlace, scroll) {
+            if matches!(screen, Screen::BatteryBuffer { .. }) {
+                go_next(host, player, uuid, camp_id, screen, None, 0);
+            }
             super::state::trace(format!("redraw failed: {e:?}"));
         }
     }

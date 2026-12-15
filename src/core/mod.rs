@@ -951,6 +951,9 @@ pub trait World {
     fn battery_swap(&mut self, _courier: u128, _swap: &jobs::BatterySwap) -> Result<(), Reason> {
         Err(Reason::Refused("battery swap unavailable".into()))
     }
+    fn battery_swap_return(&mut self, _courier: u128, _swap: &jobs::BatterySwap) -> Result<(), Reason> {
+        Err(Reason::Refused("battery swap unavailable".into()))
+    }
     fn raid_generators(&self, _heart: Pos, _radius: i32) -> Vec<Pos> { Vec::new() }
     /// Whether colonists should be asleep.
     fn is_night(&self) -> bool;

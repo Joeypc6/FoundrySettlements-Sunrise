@@ -3527,6 +3527,7 @@
   "thought.foundry_settlements.brownout_darkness": "Power brownout (darkness)",
   "thought.foundry_settlements.brownout_food_risk": "Power brownout (food spoiling)",
   "job.foundry_settlements.battery_swap": "Swap battery at %s",
+  "screen.foundry_settlements.battery_buffer_empty": "Empty",
   "screen.foundry_settlements.battery_buffer_title": "Battery Buffer",
   "item.foundry_settlements.electric_lantern": "Electric Lantern",
   "message.foundry_settlements.multimeter_no_charge": "The multimeter needs a charged LV battery.",

@@ -384,6 +384,11 @@ fn battery_haul_reserves_real_charge_and_recovers_after_reload() {
 
     grid.battery_swap(courier, &swap).unwrap();
     assert!(matches!(grid.node(target), Some(PowerNode::BatteryBuffer(b)) if b.slots == [Some(charged)]));
+    assert!(matches!(grid.node(source), Some(PowerNode::BatteryBuffer(b)) if b.slots == [None]));
+    assert!(grid.has_battery_shipments());
+    assert!(grid.battery_swap(courier, &swap).is_err());
+    assert!(grid.battery_swap_return(courier - 1, &swap).is_err());
+    grid.battery_swap_return(courier, &swap).unwrap();
     assert!(matches!(grid.node(source), Some(PowerNode::BatteryBuffer(b)) if b.slots == [Some(depleted)]));
     assert!(!grid.has_battery_shipments());
 }

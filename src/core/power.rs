@@ -702,6 +702,8 @@ pub struct PowerSummary {
 struct BatteryShipment {
     swap: super::jobs::BatterySwap,
     battery: super::battery::BatteryItem,
+    #[serde(default)]
+    returning: bool,
 }
 
 /// World-wide power grid state. Saved in `world.json`; networks are recomputed lazily when chunks
@@ -1563,7 +1565,7 @@ impl PowerGrid {
     pub(crate) fn battery_slot_reserved(&self, pos: Pos, slot: usize) -> bool {
         self.battery_shipments.values().any(|shipment| {
             let swap = shipment.swap;
-            (swap.source == pos && swap.source_slot == slot) || (swap.target == pos && swap.target_slot == slot)
+            (swap.source == pos && swap.source_slot == slot) || (!shipment.returning && swap.target == pos && swap.target_slot == slot)
         })
     }
 
@@ -1597,25 +1599,39 @@ impl PowerGrid {
         if let Some(PowerNode::BatteryBuffer(source)) = self.nodes.get_mut(&swap.source) {
             source.slots[swap.source_slot] = None;
         }
-        self.battery_shipments.insert(courier, BatteryShipment { swap: *swap, battery });
+        self.battery_shipments.insert(courier, BatteryShipment { swap: *swap, battery, returning: false });
         Ok(())
     }
 
     pub(crate) fn battery_swap(&mut self, courier: u128, swap: &super::jobs::BatterySwap) -> Result<(), super::Reason> {
         let refused = || super::Reason::Refused("battery swap unavailable".into());
-        let shipment = self.battery_shipments.get(&courier).copied().filter(|shipment| shipment.swap == *swap).ok_or_else(refused)?;
+        let shipment = self.battery_shipments.get(&courier).copied().filter(|shipment| shipment.swap == *swap && !shipment.returning).ok_or_else(refused)?;
         let (source, target) = self.battery_swap_slots(swap)?;
         if source.slots[swap.source_slot].is_some() {
             return Err(refused());
         }
         let voltage = u64::from(swap.tier.voltage());
         let depleted = target.slots[swap.target_slot].filter(|b| b.tier == swap.tier && b.stored_eu < voltage).ok_or_else(refused)?;
-        if let Some(PowerNode::BatteryBuffer(source)) = self.nodes.get_mut(&swap.source) {
-            source.slots[swap.source_slot] = Some(depleted);
-        }
         if let Some(PowerNode::BatteryBuffer(target)) = self.nodes.get_mut(&swap.target) {
             target.slots[swap.target_slot] = Some(shipment.battery);
         }
+        self.battery_shipments.insert(courier, BatteryShipment { battery: depleted, returning: true, ..shipment });
+        Ok(())
+    }
+
+    pub(crate) fn battery_swap_return(&mut self, courier: u128, swap: &super::jobs::BatterySwap) -> Result<(), super::Reason> {
+        let refused = || super::Reason::Refused("battery swap unavailable".into());
+        if !self.is_pos_loaded(swap.source) {
+            return Err(super::Reason::Unloaded);
+        }
+        let shipment = self.battery_shipments.get(&courier).copied()
+            .filter(|shipment| shipment.swap == *swap && shipment.returning).ok_or_else(refused)?;
+        let Some(PowerNode::BatteryBuffer(source)) = self.nodes.get_mut(&swap.source) else { return Err(refused()) };
+        if source.tier != swap.tier {
+            return Err(refused());
+        }
+        let Some(vacant @ None) = source.slots.get_mut(swap.source_slot) else { return Err(refused()) };
+        *vacant = Some(shipment.battery);
         self.battery_shipments.remove(&courier);
         Ok(())
     }

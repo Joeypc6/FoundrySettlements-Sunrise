@@ -883,7 +883,7 @@ impl View {
                     slots.push(if r.bool()? {
                         let stored = r.u64()?;
                         let capacity = r.u64()?;
-                        if capacity == 0 || stored > capacity { return None; }
+                        if capacity == 0 { return None; }
                         Some((stored, capacity))
                     } else { None });
                 }

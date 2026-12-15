@@ -4743,6 +4743,10 @@ impl Camp {
                 w.battery_swap(self.colonists[i].uuid, swap)?;
                 Ok(true)
             }
+            Action::BatterySwapReturn { swap } => {
+                w.battery_swap_return(self.colonists[i].uuid, swap)?;
+                Ok(true)
+            }
             // FIRE-F4
             Action::Beat { pos } => self.do_beat(i, w, super::fire::BeatTarget::Fire(*pos)),
             Action::BeatOut { who } => self.do_beat(i, w, super::fire::BeatTarget::Colonist(ColonistId(*who))),

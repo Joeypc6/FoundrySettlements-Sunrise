@@ -1166,6 +1166,7 @@ impl Camp {
                 let target = self.stand_spot(w, swap.target, swap.target, i);
                 stages.push(Stage::timed(source, Action::BatterySwapPickup { swap: *swap }, 20));
                 stages.push(Stage::timed(target, Action::BatterySwap { swap: *swap }, 20));
+                stages.push(Stage::timed(source, Action::BatterySwapReturn { swap: *swap }, 20));
             }
             _ => return Err(Reason::Refused("unknown job".into())),
         }

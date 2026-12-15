@@ -1492,6 +1492,13 @@ impl World for SunriseWorld<'_, '_> {
         Ok(())
     }
 
+    fn battery_swap_return(&mut self, courier: u128, swap: &crate::core::jobs::BatterySwap) -> Result<(), Reason> {
+        let (grid, dirty) = self.power.as_mut().ok_or_else(|| Reason::Refused("battery swap unavailable".into()))?;
+        grid.battery_swap_return(courier, swap)?;
+        **dirty = true;
+        Ok(())
+    }
+
     fn raid_generators(&self, heart: Pos, radius: i32) -> Vec<Pos> {
         let Some((power, _)) = &self.power else { return Vec::new() };
         let home = crate::core::claims::chunk(heart);

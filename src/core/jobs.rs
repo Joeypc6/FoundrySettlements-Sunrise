@@ -342,6 +342,7 @@ pub enum Detail {
 pub enum Action {
     BatterySwapPickup { swap: BatterySwap },
     BatterySwap { swap: BatterySwap },
+    BatterySwapReturn { swap: BatterySwap },
     Trade { trader: u128, item: String, count: u32, buy: bool },
     Take {
         from: Pos,

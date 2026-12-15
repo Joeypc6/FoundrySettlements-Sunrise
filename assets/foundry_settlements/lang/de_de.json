@@ -3527,6 +3527,7 @@
   "thought.foundry_settlements.brownout_darkness": "Stromausfall (Dunkelheit)",
   "thought.foundry_settlements.brownout_food_risk": "Stromausfall (Lebensmittel gefährdet)",
   "job.foundry_settlements.battery_swap": "Batterie bei %s wechseln",
+  "screen.foundry_settlements.battery_buffer_empty": "Leer",
   "screen.foundry_settlements.battery_buffer_title": "Batteriepuffer",
   "item.foundry_settlements.electric_lantern": "Elektrische Laterne",
   "message.foundry_settlements.multimeter_no_charge": "Das Multimeter benötigt eine geladene LV-Batterie.",
