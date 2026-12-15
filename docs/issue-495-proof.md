@@ -14,12 +14,12 @@ Run one case at a time against an exact reviewed native 846e8b1 Windows build. T
 Use a fresh copy for each bow. Substitute the approved paths and hashes.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/prove_colonist_bow.ps1 -Client E:/build/sunrise-client.exe -Ctl E:/build/sunrise-ctl.exe -Resources E:/resources/26.3 -Profile E:/proof/profile -Evidence E:/proof/short -ClientSha256 <client-hash> -CtlSha256 <ctl-hash> -FixtureSha256 <staged-level-hash> -Colonist Ada -Bow short_bow
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/prove_colonist_bow.ps1 -Client ./build/sunrise-client.exe -Ctl ./build/sunrise-ctl.exe -Resources ./resources/26.3 -Profile ./proof/profile -Evidence ./proof/short -ClientSha256 <client-hash> -CtlSha256 <ctl-hash> -FixtureSha256 <staged-level-hash> -Colonist Ada -Bow short_bow
 ```
 
 A passing transcript contains a verified draw against the clicked target UUID, the configured draw duration, an empty pre-click projectile snapshot, one fresh authoritative arrow tracked across its owner query, a fired result, the offhand count changing from one to zero, and clean shutdown. Preserve the transcript, screenshot and game logs. Failures retain the exception and attempt to capture the final body sheet and a screenshot after fixture validation.
 
-Run the offline harness regression with `powershell -NoProfile -ExecutionPolicy Bypass -File tests/bow_proof_mock.ps1 -OutputRoot E:/proof/mock-evidence`. It does not start a game.
+Run the offline harness regression with `powershell -NoProfile -ExecutionPolicy Bypass -File tests/bow_proof_mock.ps1 -OutputRoot ./proof/mock-evidence`. It does not start a game.
 
 For live balance, use a separate fixture with spare arrows and a stationary durable target. Capture server ticks for successive releases and report range and cooldown separately from movement, aim and warm-up. Compare controlled hits against the same target with and without armor. Capture the three rendered player pull stages and idle sprites alongside vanilla for visual comparison.
 
