@@ -827,10 +827,29 @@ pub struct Runtime {
     pub build_need: Counts,
     /// Every item still to place, whatever is staged or carried, and those items in the order wanted.
     pub build_wanted: Counts,
+    pub demand: HashMap<u32, super::build_supply::Demand>,
     pub build_next: Vec<String>,
     /// A builder finished a block: give out work this tick; the planned blocks ran out: plan at once.
     pub dispatch_now: bool,
     pub replan: bool,
+    /// #676: per-colonist queue counters, this tick's finished blocks (colonist, order) and the last report.
+    pub queue_stats: HashMap<ColonistId, super::task_queue::QueueStats>,
+    pub followups: Vec<(ColonistId, u32, bool)>,
+    /// #676: orders whose last plan held back blocks a new plan could offer.
+    pub windowed: std::collections::HashSet<u32>,
+    pub queue_report_at: Option<u64>,
+    pub queue_order_done: bool,
+    pub queue_snapshot_sequence: u32,
+    pub queue_snapshot_pending: Option<(u32, u32, u64, String)>,
+    pub queue_snapshot_ready: Option<(u32, String)>,
+    /// #676: blocks a player took out of a queue: that colonist leaves them until the tick given.
+    pub queue_removed: Vec<(ColonistId, JobKey, u64)>,
+    /// Transient failures for one worker only. Other workers may still take the job.
+    pub retry_after: HashMap<ColonistId, HashMap<JobKey, u64>>,
+    /// Material shortages reported by individual workers, grouped by order and item.
+    pub material_wait: HashMap<u32, HashMap<String, HashMap<ColonistId, u64>>>,
+    /// Which order owns a builder's displayed shortage, independent of retry deadlines.
+    pub(super) material_status: HashMap<ColonistId, super::build_supply::MaterialStatus>,
     /// A colonist told to play an activity (`foundry play`), started at the next tick.
     pub force_play: Vec<(ColonistId, super::recreation::Activity)>,
     /// When this camp last planned (sister sites' needs date from their last plan).
@@ -1921,6 +1940,10 @@ impl Camp {
         self.cancel_draw(self.colonists[i].uuid);
         if let Some(task) = self.colonists[i].task.take() {
             if let TaskKind::Job(key) = &task.kind {
+                if self.rt.rules.task_queue && !task.reserved.is_empty()
+                    && matches!(key, JobKey::Place { .. } | JobKey::Fill { .. } | JobKey::Deliver { .. }) {
+                    self.rt.replan = true;
+                }
                 // RAIDS R5: a guard doubling up on a fight leaves the claim with its holder.
                 if !matches!(key, JobKey::Defend { .. }) || self.rt.claims.get(key) == Some(&self.colonists[i].id) {
                     self.rt.claims.remove(key);
@@ -2008,11 +2031,15 @@ impl Camp {
     }
 
     pub(crate) fn available_for_order(&self, w: &dyn World, pos: Pos, item: &str, order: Option<u32>) -> u32 {
+        self.unreserved_at(pos, item, order, || w.container(pos).and_then(|c| c.get(item).copied()).unwrap_or(0))
+    }
+
+    fn unreserved_at(&self, pos: Pos, item: &str, order: Option<u32>, count: impl FnOnce() -> u32) -> u32 {
         // TS3: ice inside an ice box is its fuel, not stock.
         if self.is_ice_stock(pos, item) {
             return 0;
         }
-        let have = w.container(pos).and_then(|c| c.get(item).copied()).unwrap_or(0);
+        let have = count();
         let task_res = self.rt.reserved.get(&(pos, item.to_owned())).copied().unwrap_or(0);
         let order_res = match order {
             Some(id) => self.rt.build_supply.reserved_by_others(id, pos, item),
@@ -2166,6 +2193,12 @@ impl Camp {
                 }
             }
         }
+        if !self.rt.rules.task_queue {
+            self.rt.reach.clear_pickup_work();
+            self.rt.retry_after.clear();
+            self.rt.material_wait.clear();
+            self.clear_material_status(None);
+        }
         self.rt.reach.begin(now);
         if self.rt.last_threats.is_none_or(|t| now >= t + THREAT_EVERY || now < t) {
             self.rt.last_threats = Some(now);
@@ -2199,11 +2232,17 @@ impl Camp {
         self.fight_tick(w, now);
         for i in 0..self.colonists.len() {
             self.rt.acting = Some(self.colonists[i].id);
+            let busy = self.colonists[i].task.is_some();
             self.step(i, w, now, dt, observed_tick, &claim);
+            // A failed or dropped task with blocks queued goes on to the next in this tick.
+            if busy && self.colonists[i].task.is_none() && !self.colonists[i].queue.is_empty() {
+                self.rt.dispatch_now = true;
+            }
         }
         self.rt.acting = None;
+        let hold = self.queue_follow_ups(w, now);
         // A builder done with a block takes the next at once (after the plan, if that must run first).
-        let next = !self.rt.replan && std::mem::take(&mut self.rt.dispatch_now);
+        let next = !hold && !self.rt.replan && std::mem::take(&mut self.rt.dispatch_now);
         if next || self.rt.last_dispatch.is_none_or(|t| now >= t + DISPATCH_EVERY || now < t) {
             self.rt.last_dispatch = Some(now);
             self.send_rescuers(w, now);
@@ -2214,6 +2253,7 @@ impl Camp {
             self.report_unfed(&unfed, now);
             super::defence::assign(self, w);
         }
+        self.queue_tally(now);
         if self.rt.last_social.is_none_or(|t| now >= t + SOCIAL_EVERY || now < t) {
             self.rt.last_social = Some(now);
             self.exposure_pass(w, now);
@@ -2249,6 +2289,7 @@ impl Camp {
         // REPAIR-RP1
         self.damage_tick(w, now);
         super::infest::tick(self, w, now);
+        if self.rt.queue_snapshot_pending.is_some() { self.capture_queue_snapshot(w, now); }
     }
 
     /// B-2: fills the faction book on first use and applies the daily drift.
@@ -2996,9 +3037,28 @@ impl Camp {
         let mut stages = Vec::new();
         self.release_stale_claims();
         self.rt.build_supply.clear();
+        self.rt.demand.clear();
+        self.rt.material_wait.retain(|_, items| {
+            items.retain(|_, workers| {
+                workers.retain(|_, until| self.rt.rules.task_queue && now < *until);
+                !workers.is_empty()
+            });
+            !items.is_empty()
+        });
+        let mut packs = if self.rt.rules.task_queue && !self.orders.is_empty() { self.builder_packs(w, now) } else { HashMap::new() };
+        self.rt.windowed.clear();
         let mut order_indices: Vec<usize> = (0..self.orders.len()).collect();
         order_indices.sort_by_key(|&o| (std::cmp::Reverse(self.orders[o].rank()), self.orders[o].id));
         let mut resumed_orders: Vec<(u32, Vec<String>)> = Vec::new();
+        // A peer can hold or reserve the whole order without leaving a single
+        // block for this worker. Share one snapshot across all interested workers.
+        let mut sources: HashMap<u32, HashMap<String, Vec<Pos>>> = HashMap::new();
+        for notice in self.rt.material_status.values() {
+            let items = sources.entry(notice.order).or_default();
+            for item in &notice.items { items.entry(item.clone()).or_default(); }
+        }
+        let mut stores: HashMap<Pos, Counts> = HashMap::new();
+        let mut loose: HashMap<String, Vec<(Pos, u32)>> = HashMap::new();
         let mut ground_left: Option<HashMap<String, Vec<u32>>> = None;
         for o in order_indices {
             if self.orders[o].done {
@@ -3014,7 +3074,11 @@ impl Camp {
                 continue;
             }
             if self.orders[o].kind == Kind::Remove {
+                let (id, before) = (self.orders[o].id, board.len());
                 self.plan_remove(o, w, board, now);
+                if board.len() - before >= PLACE_WINDOW {
+                    self.rt.windowed.insert(id);
+                }
                 continue;
             }
             // The site is dug clear before the blocks go up, as MineColonies' builders do.
@@ -3057,10 +3121,23 @@ impl Camp {
             let returns = super::site::dig_returns(&dug);
             let staging_pos = order.staging.filter(|s| w.container(*s).is_some());
             let staged_now = staging_pos.and_then(|s| w.container(s)).unwrap_or_default();
-            let claimed_cargo = order.claimed_by.map(|cid| w.cargo(cid)).unwrap_or_default();
+            let claimed_cargo = if self.rt.rules.task_queue {
+                packs.remove(&order.id).unwrap_or_default()
+            } else {
+                order.claimed_by.map(|cid| w.cargo(cid)).unwrap_or_default()
+            };
             let mut stock_order = self.supply_containers(w);
             let origin = order.origin;
             stock_order.sort_by_key(|&p| manhattan(p, origin));
+            if let Some(items) = sources.get_mut(&order.id) {
+                if let Some(p) = staging_pos { stores.entry(p).or_insert_with(|| staged_now.clone()); }
+                for &p in stock_order.iter().chain(staging_pos.iter()) {
+                    let counts = stores.entry(p).or_insert_with(|| w.container(p).unwrap_or_default());
+                    for (item, positions) in items.iter_mut() {
+                        if counts.get(item).copied().unwrap_or(0) > 0 { positions.push(p); }
+                    }
+                }
+            }
             // Dug stone covers the ground fill that dirt can't.
             let (fill_dirt, fill_stone) = {
                 let have = |item: &str| {
@@ -3080,6 +3157,7 @@ impl Camp {
             for &i in &pending {
                 add_need(&order.blueprint.parts[i].item, 1);
             }
+            let remaining = self.rt.rules.task_queue.then(|| order_items.iter().cloned().collect::<Counts>());
             let order_items = super::site::net_needs(order_items, &returns);
             let mut order_reserved: Vec<(Pos, String, u32)> = Vec::new();
             let mut order_missing: Vec<(String, u32)> = Vec::new();
@@ -3103,7 +3181,10 @@ impl Camp {
                     if left == 0 {
                         break;
                     }
-                    let avail = self.available(w, p, &item);
+                    let avail = match stores.get(&p) {
+                        Some(counts) => self.unreserved_at(p, &item, None, || counts.get(&item).copied().unwrap_or(0)),
+                        None => self.available(w, p, &item),
+                    };
                     if avail == 0 {
                         continue;
                     }
@@ -3116,7 +3197,10 @@ impl Camp {
                 if left > 0 {
                     let stacks = ground_left.get_or_insert_with(|| {
                         let mut by_item: HashMap<String, Vec<u32>> = HashMap::new();
-                        self.with_ground(w, |ground| ground.iter().for_each(|l| if l.count <= FETCH_STACK { by_item.entry(l.item.clone()).or_default().push(l.count) }));
+                        self.with_ground(w, |ground| ground.iter().for_each(|l| if l.count <= FETCH_STACK {
+                            by_item.entry(l.item.clone()).or_default().push(l.count);
+                            if !sources.is_empty() { loose.entry(l.item.clone()).or_default().push((block_of(l.pos), l.count)); }
+                        }));
                         by_item
                     });
                     if let Some(stack) = stacks.get_mut(&item) {
@@ -3126,6 +3210,11 @@ impl Camp {
                             left -= take;
                             got += take;
                         }
+                    }
+                }
+                if staged_n + got > 0 {
+                    if let Some(waiting) = self.rt.material_wait.get_mut(&order.id) {
+                        if waiting.remove(&item).is_some() { self.rt.dispatch_now = true; }
                     }
                 }
                 if staged_n + carried_n + inflight_n + got > 0 {
@@ -3171,7 +3260,10 @@ impl Camp {
             // sand and gravel last and bottom-up, then the parts with a neighbour first.
             let manual = self.builder_manual(order);
             let mut visible = construction::visible_parts(order, &pending, manual);
-            visible.sort_by_key(|&i| construction::order_key(order, i, manual, held(i)));
+            let later_stage = visible.len() < pending.len();
+            if !self.rt.rules.task_queue || !(clearing || filling || holding) {
+                visible.sort_by_key(|&i| construction::order_key(order, i, manual, held(i)));
+            }
             let stage = if clearing {
                 Some(construction::Stage::Clear)
             } else if filling {
@@ -3189,17 +3281,29 @@ impl Camp {
             // With a material short, the parts that can be finished go first; the rest wait for stock.
             let short = |i: usize| order_missing.iter().any(|(m, _)| *m == order.blueprint.parts[i].item);
             if visible.iter().any(|&i| !short(i) || ready_items.contains(&order.blueprint.parts[i].item)) {
-                visible.retain(|&i| !short(i) || ready_items.contains(&order.blueprint.parts[i].item) || blueprint::made(&order.blueprint.parts[i].item).is_some());
+                visible.retain(|&i| !short(i) || ready_items.contains(&order.blueprint.parts[i].item)
+                    || self.material_delayed(order.id, &order.blueprint.parts[i].item)
+                    || blueprint::made(&order.blueprint.parts[i].item).is_some());
             }
             let walls = construction::wall_holds(order, &pending, &order_missing, manual);
             visible.retain(|i| !walls.contains(i) && !first_load(&order.blueprint.parts[*i].item));
             // A part that just failed waits without holding a place in the window, so a few that can't be
             // done for now don't stop the rest (it stays listed, with its reason).
-            let waiting = |i: &usize| self.rt.backoff.contains_key(&JobKey::Place { order: order.id, part: *i as u32 });
+            let delayed = self.rt.material_wait.get(&order.id).filter(|_| self.rt.rules.task_queue);
+            let waiting = |i: &usize| self.rt.backoff.contains_key(&JobKey::Place { order: order.id, part: *i as u32 })
+                || delayed.is_some_and(|items| items.contains_key(&order.blueprint.parts[*i].item));
             // Blocks a builder holds in its queue stay listed and don't use up the window.
             let queued = self.queued_keys();
             let held_ahead = |i: &usize| queued.contains(&JobKey::Place { order: order.id, part: *i as u32 });
-            let window = visible.iter().filter(|i| held_ahead(i)).chain(visible.iter().filter(|i| !waiting(i) && !held_ahead(i)).take(PLACE_WINDOW)).chain(visible.iter().filter(|i| waiting(i)).take(PLACE_WINDOW));
+            let held_back = later_stage
+                || survey.dig.len() > PLACE_WINDOW
+                || survey.fill.len() > PLACE_WINDOW
+                || ((clearing || filling) && !pending.is_empty())
+                || visible.iter().filter(|i| !waiting(i) && !held_ahead(i)).nth(PLACE_WINDOW).is_some();
+            if held_back {
+                self.rt.windowed.insert(order.id);
+            }
+            let window = visible.iter().filter(|i| held_ahead(i)).chain(visible.iter().filter(|i| !waiting(i) && !held_ahead(i)).take(PLACE_WINDOW)).chain(visible.iter().filter(|i| waiting(i) && (!self.rt.rules.task_queue || !held_ahead(i))).take(PLACE_WINDOW));
             for &i in window {
                 let key = JobKey::Place { order: order.id, part: i as u32 };
                 let attempt = self.rt.attempts.get(&key).copied().unwrap_or(0);
@@ -3217,6 +3321,27 @@ impl Camp {
                     },
                     key,
                 });
+            }
+            if let Some(remaining) = remaining {
+                let mut next = Vec::new();
+                let mut load = Counts::new();
+                let mut room = BUILDER_LOAD;
+                for (item, n) in fill_needs {
+                    if n > 0 {
+                        next.push(item.to_owned());
+                        load.insert(item.to_owned(), n.min(room));
+                        room = room.saturating_sub(n);
+                    }
+                }
+                for &part in &visible {
+                    let item = &order.blueprint.parts[part].item;
+                    if !next.contains(item) { next.push(item.clone()); }
+                    if room > 0 {
+                        *load.entry(item.clone()).or_default() += 1;
+                        room -= 1;
+                    }
+                }
+                self.rt.demand.insert(order.id, super::build_supply::Demand { remaining, next, load });
             }
             // The materials in the order they will be wanted: this stage's, then the rest.
             for (item, n) in fill_needs {
@@ -3314,9 +3439,39 @@ impl Camp {
         self.rt.made_need = made;
         self.rt.build_wanted = wanted;
         self.rt.build_next = soon;
+        // Use the final reservations. A worker can use its order's allocation
+        // but never an active task's withdrawal or another order's allocation.
+        for (&order, items) in &mut sources {
+            for (item, positions) in items {
+                positions.retain(|p| self.unreserved_at(*p, item, Some(order), || stores[p][item]) > 0);
+            }
+        }
+        if !sources.is_empty() && ground_left.is_none() {
+            self.with_ground(w, |stacks| {
+                for l in stacks.iter().filter(|l| l.count <= FETCH_STACK) {
+                    loose.entry(l.item.clone()).or_default().push((block_of(l.pos), l.count));
+                }
+            });
+        }
         // What builders carry counts as had.
-        for c in &self.colonists {
-            for (item, n) in w.cargo(c.id) {
+        for c in &mut self.colonists {
+            let cargo = w.cargo(c.id);
+            if let Some(notice) = self.rt.material_status.get_mut(&c.id) {
+                let demand = self.rt.demand.get(&notice.order);
+                let items = sources.get(&notice.order);
+                let room = BUILDER_LOAD.saturating_sub(cargo.values().sum()).max(1);
+                let id = c.id;
+                let accessible = |p: &Pos| !self.rt.no_path.contains_key(&(id, *p)) && !self.rt.reach.blocks(id, *p);
+                if !notice.refresh(c, |item| {
+                    demand.and_then(|d| d.remaining.get(item)).is_some_and(|&n| n > 0)
+                        && cargo.get(item).copied().unwrap_or(0) == 0
+                        && !items.and_then(|by_item| by_item.get(item)).is_some_and(|ps| ps.iter().any(accessible))
+                        && !loose.get(item).is_some_and(|stacks| stacks.iter().any(|(p, n)| *n <= room && accessible(p)))
+                }) {
+                    self.rt.material_status.remove(&c.id);
+                }
+            }
+            for (item, n) in cargo {
                 if let Some(b) = build.get_mut(&item) {
                     *b = b.saturating_sub(n);
                 }
@@ -3375,6 +3530,7 @@ impl Camp {
         self.orders[o].done = true;
         let done_id = self.orders[o].id;
         self.rt.build_supply.release_order(done_id);
+        self.forget_demand(done_id);
         self.drop_order_work(done_id);
         let order = self.orders[o].clone();
         // REPAIR-RP4: a repair settles only its own cells: no workplace, no chronicle line.
@@ -3385,6 +3541,7 @@ impl Camp {
             self.remember_built(&order, now);
             return;
         }
+        self.rt.queue_order_done = true;
         // REPAIR-RP1: what was missing is built anew (or the building is gone).
         self.clear_damage(Some(order.origin));
         if order.kind == super::construction::Kind::Remove {
@@ -3845,6 +4002,24 @@ impl Camp {
             }
             return;
         }
+        // The loose entity may be off-centre or have fallen since planning. Never chase
+        // it into a different cell without checking that route on the next pass.
+        let pickup = match (&task.kind, &stage.action) {
+            (TaskKind::Job(key @ (JobKey::Collect { .. } | JobKey::Place { .. } | JobKey::Fill { .. } | JobKey::Deliver { .. })), Action::PickUp { handle }) if self.rt.rules.task_queue => {
+                let at = w.loose_position(*handle, stage.at);
+                let read = |p| super::escape::base(w, p);
+                if at.is_none_or(|p| !super::pathing::pickup_still_in_range(&read, stage.at, p)) {
+                    let key = key.clone();
+                    self.abort(i);
+                    if matches!(key, JobKey::Collect { .. }) { self.rt.board.retain(|j| j.key != key); }
+                    self.rt.replan = true;
+                    w.stop(id);
+                    return;
+                }
+                at.map(|p| (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0)
+            }
+            _ => None,
+        };
         let d2 = dist2(pos, stage.at);
         let close = match stage.action {
             // FIRE-F4: a fighter goes to its spot, not just within reach of it (which may be in the fire).
@@ -3860,7 +4035,12 @@ impl Camp {
             (TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. }), Action::Place { pos: block, .. }) => (up && within_build_range(pos, *block), in_cell(pos, *block)),
             (TaskKind::Job(JobKey::Place { .. }), Action::Turn { pos: block }) => (up && within_build_range(pos, *block), false),
             // Not the floor under its own feet.
-            (TaskKind::Job(JobKey::Clear { .. }), Action::Break { pos: block, .. }) => (up && within_build_range(pos, *block) && !stands_on(pos, *block), false),
+            (TaskKind::Job(JobKey::Clear { .. }), Action::Break { pos: block, .. }) => {
+                let under = if self.rt.rules.task_queue { supports_worker(w, pos, *block) } else { stands_on(pos, *block) };
+                let safe = up && !under;
+                (safe && within_build_range(pos, *block), self.rt.rules.task_queue && !safe)
+            }
+            (_, Action::PickUp { .. }) if pickup.is_some() => (pickup == Some(true), pickup == Some(false)),
             _ => (false, false),
         };
         if in_way || (d2 > close && !reached) {
@@ -3889,7 +4069,8 @@ impl Camp {
                 // MineColonies' stuck handler: a citizen that cannot walk out is moved to its work.
                 let kind = task.kind.clone();
                 let tried = task.rescued;
-                if !tried && !matches!(kind, TaskKind::Flee | TaskKind::Order | TaskKind::Draft | TaskKind::Loiter) {
+                if !tried && !matches!(kind, TaskKind::Flee | TaskKind::Order | TaskKind::Draft | TaskKind::Loiter)
+                    && pickup.is_none() {
                     // The end of its own path first (the last place known walkable), else a free spot by the work.
                     let end = w.path_end(id).filter(|end| !in_way && block_of(*end) != block_of(pos) && dist2(*end, stage.at) <= close);
                     let spot = end.or_else(|| self.freeing_spot(w, pos, stage.at, close).map(|p| [p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5]));
@@ -3984,6 +4165,9 @@ impl Camp {
                 }
             }
         }
+        // Leave an occupied block for its occupant before spending a full dig on it.
+        let starting = self.colonists[i].task.as_ref().is_some_and(|t| t.worked == 0 && t.dug == 0.);
+        if starting && self.release_occupied_clear(i, w, &stage.action, now) { return; }
         // Work there for the stage's time, faster with skill, mood and traits.
         let mut dwell = match stage.action {
             Action::Attack { .. } => w.melee_attack_pace(id) as u32,
@@ -4024,6 +4208,21 @@ impl Camp {
                 }
             }
         }
+        // Someone may have stepped onto the block after the first dig tick.
+        if !starting && self.release_occupied_clear(i, w, &stage.action, now) { return; }
+        // Surplus returns share a builder's supply trip. The player can change
+        // storage permissions or the stockpile filter while the worker walks.
+        if let Action::Put { to, item, .. } = &stage.action {
+            let returning = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind),
+                Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
+            if returning && (!self.rt.stockpiles.contains(to) || !self.accepts(*to, item)
+                || ((stage.colony_chest || w.is_colony_storage(*to)) && !self.may_use_colony_chest(w, *to))) {
+                self.rt.replan = true;
+                self.abort(i);
+                w.stop(id);
+                return;
+            }
+        }
         if let Action::Take { from, face, .. } = &stage.action {
             let food_take = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
                 Some(TaskKind::Eat) => true,
@@ -4054,6 +4253,10 @@ impl Camp {
                     return;
                 }
                 let carry = if matches!(task.kind, TaskKind::Job(ref k) if super::task_queue::queueable(k)) { task.worked.saturating_sub(stage.dwell * 100) } else { 0 };
+                let block = match &task.kind {
+                    TaskKind::Job(k) => super::task_queue::order_of(k),
+                    _ => None,
+                };
                 task.stages.pop_front();
                 task.last_at = Some(stage.at);
                 task.best = f64::INFINITY;
@@ -4065,13 +4268,17 @@ impl Camp {
                 task.repathed = false;
                 if task.stages.is_empty() {
                     self.finish(i, now);
-                    // The next queued block starts in this tick, with the work this one had over.
-                    if self.queue_next(i, &*w, now) {
+                    if let Some(order) = block {
+                        self.queue_block_done(i, order, &*w);
+                    }
+                    // A due errand goes first; else the next block starts now with this one's surplus work.
+                    if (block.is_some() || !self.colonists[i].queue.is_empty()) && w.cargo_overflow(id).is_empty()
+                        && !self.start_errand(i, &*w, now) && self.queue_next(i, &*w, now)
+                    {
                         if let Some(next) = self.colonists[i].task.as_mut() {
                             next.worked = carry;
                         }
                         self.queue_fill(i, &*w);
-                        self.run_stage(i, w, pos, now);
                     }
                 } else if self.fight_after_stage(i) {
                     // FIRE-F4: priorities 3 and 4 finish their stage, then go.
@@ -4090,6 +4297,20 @@ impl Camp {
             }
             Err(reason) => self.fail(i, reason, now),
         }
+    }
+
+    fn release_occupied_clear(&mut self, i: usize, w: &dyn World, action: &Action, now: u64) -> bool {
+        if !self.rt.rules.task_queue { return false; }
+        let Action::Break { pos, .. } = action else { return false };
+        let Some(TaskKind::Job(key @ JobKey::Clear { .. })) = self.colonists[i].task.as_ref().map(|t| &t.kind) else { return false };
+        let id = self.colonists[i].id;
+        if !self.colonists.iter().any(|c| c.id != id && w.colonist_pos(c.id).is_some_and(|p| supports_worker(w, p, *pos))) {
+            return false;
+        }
+        self.rt.retry_after.entry(id).or_default().insert(key.clone(), now + DISPATCH_EVERY);
+        self.abort(i);
+        self.rt.dispatch_now = true;
+        true
     }
 
     /// A spot by `at` for a stuck colonist two or more levels off it or on a building site, else `None`.
@@ -4215,7 +4436,21 @@ impl Camp {
                 }
                 let building = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
                 let block = if block.is_empty() { item } else { block };
+                let already_placed = self.rt.rules.task_queue && building
+                    && w.block(*pos).id().is_some_and(|id| blueprint::same_block(id, block));
                 super::construction::put_block(w, id, building, &super::construction::Placing { pos: *pos, item, block, yaw: *yaw, props })?;
+                if already_placed {
+                    // The last survey may already have accounted for a player placement.
+                    self.rt.last_plan = None;
+                } else if self.rt.rules.task_queue && building {
+                    if let Some(TaskKind::Job(key)) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
+                        if let Some(n) = super::task_queue::order_of(key).and_then(|o| self.rt.demand.get_mut(&o))
+                            .and_then(|d| d.remaining.get_mut(item)).filter(|n| **n > 0) {
+                            *n -= 1;
+                            if let Some(total) = self.rt.build_wanted.get_mut(item) { *total = total.saturating_sub(1); }
+                        }
+                    }
+                }
                 if building { self.colonists[i].title_progress.record("blocks_built", 1, now / 24_000); }
                 // REPAIR-RP4: the repaired cell stands as recorded at once.
                 if self.note_builder(i) {
@@ -4618,11 +4853,8 @@ impl Camp {
             if matches!(key, JobKey::Patrol { .. }) {
                 self.rt.backoff.insert(key.clone(), (now + 600, Reason::Refused("patrolled".into())));
             }
-            if let JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } = &key {
+            if let JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } = &key {
                 self.rt.dispatch_now = true;
-                // The last of the planned blocks: plan the next ones now.
-                let more = self.rt.board.iter().any(|j| matches!(&j.key, JobKey::Place { order: o, .. } | JobKey::Clear { order: o, .. } | JobKey::Fill { order: o, .. } if o == order) && !self.rt.backoff.contains_key(&j.key) && !self.rt.claims.contains_key(&j.key));
-                self.rt.replan |= !more && self.colonists[i].queue.is_empty();
             }
             self.gain(i, key.work(), 1 + extra.len() as u32, now);
             self.colonists[i].last_work = Some(key.work());
@@ -4666,6 +4898,9 @@ impl Camp {
     }
 
     fn fail(&mut self, i: usize, reason: Reason, now: u64) {
+        if matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(k)) if super::task_queue::queueable(k)) {
+            self.note_bypass(i, super::task_queue::Bypass::Fail);
+        }
         self.note_bad_store(i, &reason, now);
         // #192: a post that cannot be reached is given up; it holds where it stands.
         if self.colonists[i].task.as_ref().is_some_and(|t| t.kind == TaskKind::Draft) {
@@ -4678,18 +4913,20 @@ impl Camp {
             self.rt.sleep_retry.insert(self.colonists[i].id, now + BACKOFF_TICKS);
         }
         if let Some(TaskKind::Job(key)) = self.colonists[i].task.as_ref().map(|t| t.kind.clone()) {
+            self.report_failure(i, Some(&key), &reason);
             if matches!(key, JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. }) {
                 *self.rt.attempts.entry(key.clone()).or_default() += 1;
             }
             // FIRE-F4: a fire doesn't wait 20 s; only this fighter leaves it a moment.
             if super::fire_fighting::is_fire_work(&key) {
                 self.fight_failed(i, &key, now);
-            } else if !matches!(key, JobKey::Defend { .. }) {
+            } else if !matches!(key, JobKey::Defend { .. }) && !self.defer_shortage(i, &key, &reason, now) {
                 self.rt.backoff.insert(key, (now + BACKOFF_TICKS, reason.clone()));
             }
+        } else {
+            self.report_failure(i, None, &reason);
         }
         self.abort(i);
-        self.colonists[i].status = reason.line();
     }
 
     /// XP for confirmed work; level-ups and perks go into memory.
@@ -4944,7 +5181,18 @@ impl Camp {
         let light = cargo.values().sum::<u32>() <= BUILDER_LOAD;
         let uses = match &job.detail {
             Detail::Clear { .. } | Detail::Turn { .. } | Detail::BlockOrder { .. } => light,
-            Detail::Place { item, .. } => light || held.contains_key(item),
+            Detail::Place { item, .. } => {
+                // Ground stacks cannot be split. Unload surplus before a trip that
+                // would otherwise leave a full stack stranded on the stockpile.
+                let needs_space = self.rt.rules.task_queue && light && !cargo.is_empty() && !held.contains_key(item)
+                    && super::task_queue::order_of(&job.key).is_some_and(|o| self.rt.build_supply.order_reserved(o, item) == 0)
+                    && self.with_ground(w, |stacks| {
+                        let room = BUILDER_LOAD.saturating_sub(held.values().sum()).max(1);
+                        stacks.iter().filter(|s| s.item == *item && s.count <= FETCH_STACK)
+                            .map(|s| s.count).min().is_some_and(|n| n > room)
+                    });
+                held.contains_key(item) || (light && !needs_space)
+            }
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
             // FILTH-FL4: scrubbing needs no free hands.
@@ -4955,14 +5203,49 @@ impl Camp {
         (cargo, uses)
     }
 
+    /// Keep delayed work on the board for carriers, outside the ready window.
+    pub(super) fn material_delayed(&self, order: u32, item: &str) -> bool {
+        self.rt.rules.task_queue && self.rt.material_wait.get(&order).is_some_and(|items| items.contains_key(item))
+    }
+
+    pub(super) fn awaiting_material(&self, id: ColonistId, key: &JobKey, item: &str) -> bool {
+        self.rt.rules.task_queue && super::task_queue::order_of(key)
+            .and_then(|o| self.rt.material_wait.get(&o)).and_then(|m| m.get(item)).is_some_and(|m| m.contains_key(&id))
+    }
+
+    /// Another worker may already have the missing block in hand.
+    pub(super) fn defer_shortage(&mut self, i: usize, key: &JobKey, reason: &Reason, now: u64) -> bool {
+        let id = self.colonists[i].id;
+        if !self.rt.rules.task_queue { return false; }
+        if *reason == Reason::NoPath {
+            if self.rt.reach.deferred.remove(&(id, key.clone())) {
+                self.rt.dispatch_now = true;
+                return true;
+            }
+            return self.retry_later(id, key);
+        }
+        let (JobKey::Place { order, .. } | JobKey::Fill { order, .. }, Reason::WaitingFor(item)) = (key, reason) else { return false };
+        let workers = self.rt.material_wait.entry(*order).or_default().entry(item.clone()).or_default();
+        if workers.is_empty() {
+            self.rt.last_plan = None;
+            self.rt.dispatch_now = true;
+        }
+        workers.insert(id, now + PLAN_EVERY * 2);
+        true
+    }
+
     fn dispatch(&mut self, w: &dyn World, now: u64) {
         self.sync_wardrobe(w);
         let read = super::reach::reader(w);
         let mut probe = super::pathing::Probe::new(&read);
         let mut assigned = 0;
         for i in 0..self.colonists.len() {
-            if assigned >= ASSIGN_PER_PASS {
-                break;
+            // The cap bounds planner work; a queue holder's next block costs none and is never starved by it.
+            if assigned >= ASSIGN_PER_PASS && self.colonists[i].queue.is_empty() {
+                if self.colonists[i].task.is_none() && self.rt.queue_stats.contains_key(&self.colonists[i].id) {
+                    self.note_bypass(i, super::task_queue::Bypass::AssignCap);
+                }
+                continue;
             }
             if self.colonists[i].task.is_some() || w.colonist_pos(self.colonists[i].id).is_none() || self.colonists[i].asleep || self.off_board(i) || self.colonists[i].mind.active.is_some() || self.rt.downed.contains(&self.colonists[i].id) || self.colonists[i].is_child(now) {
                 continue;
@@ -5008,40 +5291,28 @@ impl Camp {
                 }
                 continue;
             }
-            // Better armour or a weapon in stock: put it on first.
-            if let Some(task) = self.plan_gear(i, w, now).or_else(|| self.plan_bow(i, w, now)) {
-                self.colonists[i].task = Some(task);
-                self.colonists[i].status = line!("status.foundry_settlements.gearing_up", "Gearing up");
-                assigned += 1;
-                continue;
-            }
-            // FIRE-F4: a Firefighter hut's worker carries a bucket.
-            if let Some(task) = self.plan_bucket(i, w, now) {
-                self.colonists[i].task = Some(task);
-                self.colonists[i].status = line!("status.foundry_settlements.gearing_up", "Gearing up");
-                assigned += 1;
-                continue;
-            }
-            // Clothes: put on the best the stock has by its outfit policy.
-            if let Some(task) = self.plan_outfit(i, w, now) {
-                self.colonists[i].task = Some(task);
-                self.colonists[i].status = line!("status.foundry_settlements.dressing", "Changing clothes");
-                assigned += 1;
-                continue;
-            }
-            // Low on recreation (or broken down): play first; a colonist that refuses work waits.
-            if let Some(task) = self.plan_recreation(i, w, now, false) {
-                self.colonists[i].task = Some(task);
-                assigned += 1;
-                continue;
-            }
-            if self.colonists[i].recreation.refuses() {
-                self.colonists[i].status = line!("status.foundry_settlements.breakdown_refuse", "Refusing to work: needs recreation");
+            if self.start_errand(i, w, now) {
+                assigned += usize::from(self.colonists[i].task.is_some());
                 continue;
             }
             if self.queue_next(i, w, now) {
                 self.queue_fill(i, w);
-                assigned += 1;
+                continue;
+            }
+            if self.rt.reach.route_waits(self.colonists[i].id) {
+                self.rt.dispatch_now = true;
+                continue;
+            }
+            // #676: nothing left for it but what others hold ahead: it takes one of those.
+            if self.rt.rules.task_queue && self.colonists[i].queue.is_empty() && self.choose(i, w).is_none_or(|j| super::task_queue::queueable(&j.key)) {
+                let order = self.rt.queue_stats.get(&self.colonists[i].id).and_then(|s| s.order);
+                if self.queue_transfer(i, order, w) && self.queue_next(i, w, now) {
+                    self.queue_fill(i, w);
+                    continue;
+                }
+            }
+            if assigned >= ASSIGN_PER_PASS {
+                self.note_bypass(i, super::task_queue::Bypass::AssignCap);
                 continue;
             }
             let Some(job) = self.choose_reachable(i, w, now, &mut probe) else {
@@ -5087,6 +5358,10 @@ impl Camp {
                 self.note_idle(i);
                 continue;
             };
+            if self.rt.reach.deferred.contains(&(self.colonists[i].id, job.key.clone())) {
+                self.rt.dispatch_now = true;
+                continue;
+            }
             // Carrying things the next job doesn't use: put them away first. Materials the open orders
             // still need stay with a builder.
             let (cargo, uses) = self.cargo_for(i, w, &job);
@@ -5139,6 +5414,7 @@ impl Camp {
                     }
                     self.colonists[i].status = describe(&job);
                     self.colonists[i].task = Some(task);
+                    self.queue_planner_start(i, &job.key);
                     self.queue_fill(i, w);
                     if matches!(&self.colonists[i].order, Some(DirectOrder::Prioritize(k)) if *k == job.key) {
                         self.colonists[i].order = None;
@@ -5146,8 +5422,10 @@ impl Camp {
                     assigned += 1;
                 }
                 Err(reason) => {
-                    self.colonists[i].status = reason.line();
-                    self.rt.backoff.insert(job.key.clone(), (now + BACKOFF_TICKS, reason));
+                    self.report_failure(i, Some(&job.key), &reason);
+                    if !self.defer_shortage(i, &job.key, &reason, now) {
+                        self.rt.backoff.insert(job.key.clone(), (now + BACKOFF_TICKS, reason));
+                    }
                 }
             }
         }
@@ -5159,6 +5437,42 @@ impl Camp {
                 c.order = None;
             }
         }
+    }
+
+    /// What comes before colonist `i`'s next block: gear, bucket, clothes, play. True when one of them has it.
+    fn start_errand(&mut self, i: usize, w: &dyn World, now: u64) -> bool {
+        // Better armour or a weapon in stock: put it on first.
+        if let Some(task) = self.plan_gear(i, w, now).or_else(|| self.plan_bow(i, w, now)) {
+            self.colonists[i].task = Some(task);
+            self.colonists[i].status = line!("status.foundry_settlements.gearing_up", "Gearing up");
+            return true;
+        }
+        // FIRE-F4: a Firefighter hut's worker carries a bucket.
+        if let Some(task) = self.plan_bucket(i, w, now) {
+            self.colonists[i].task = Some(task);
+            self.colonists[i].status = line!("status.foundry_settlements.gearing_up", "Gearing up");
+            return true;
+        }
+        // Clothes: put on the best the stock has by its outfit policy.
+        if let Some(task) = self.plan_outfit(i, w, now) {
+            self.colonists[i].task = Some(task);
+            self.colonists[i].status = line!("status.foundry_settlements.dressing", "Changing clothes");
+            return true;
+        }
+        // Low on recreation (or broken down): play first; a colonist that refuses work waits.
+        if let Some(task) = self.plan_recreation(i, w, now, false) {
+            // Play is long: the queued blocks go back to the others.
+            self.queue_release(i);
+            self.colonists[i].task = Some(task);
+            return true;
+        }
+        if self.colonists[i].recreation.refuses() {
+            // Nobody knows for how long: its blocks go back to the others.
+            self.queue_release(i);
+            self.colonists[i].status = line!("status.foundry_settlements.breakdown_refuse", "Refusing to work: needs recreation");
+            return true;
+        }
+        false
     }
 
     /// Whether colonist `r` can carry `patient`: someone else, fit and free, who doctors or hauls.
@@ -5222,7 +5536,10 @@ impl Camp {
         let c = &self.colonists[i];
         let here = w.colonist_pos(c.id).map(block_of).unwrap_or(self.center);
         let overflow = !w.cargo_overflow(c.id).is_empty();
+        let cargo = std::cell::OnceCell::new();
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key) && !self.rt.reach.blocks(c.id, j.at)
+            && !self.retry_later(c.id, &j.key)
+            && !matches!(&j.detail, Detail::Place { item, .. } if self.awaiting_material(c.id, &j.key, item) && !cargo.get_or_init(|| w.cargo(c.id)).contains_key(item))
             && (!needs_working_hand(&j.detail) || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules)).is_ok())
             && (!overflow || matches!(j.key, JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. }));
         if let Some(DirectOrder::Prioritize(key)) = &c.order {
@@ -5236,6 +5553,7 @@ impl Camp {
             .board
             .iter()
             .filter(open)
+            .filter(|j| !self.queue_excludes(c.id, &j.key))
             .filter(|j| super::chores::tidy_rank(j).is_none_or(|r| Some(r) == place))
             .filter(|j| self.permitted(c, j))
             .filter(|j| !super::infest::civilian_keep_out(self, c, j))
@@ -5253,6 +5571,8 @@ impl Camp {
                     std::cmp::Reverse(self.job_rank(j)),
                     c.last_work != Some(work),
                     u32::MAX - c.skill(work),
+                    self.rt.rules.task_queue && matches!(&j.detail, Detail::Place { item, .. }
+                        if !cargo.get_or_init(|| w.cargo(c.id)).contains_key(item)),
                     manhattan(here, j.at),
                 )
             })
@@ -5326,43 +5646,88 @@ impl Camp {
         };
         match &job.detail {
             Detail::Place { pos, item, block, yaw, stand, props } => {
+                let stand = self.stand_spot(w, *pos, *stand, i);
                 if !cargo.contains_key(item) {
                     let staging: Vec<Pos> = match job.key {
                         JobKey::Place { order, .. } | JobKey::Fill { order, .. } => self.orders.iter().filter(|o| o.id == order).filter_map(|o| o.staging).collect(),
                         _ => vec![],
                     };
                     // In stock but out of this colonist's reach reads as no path, not as missing.
-                    let need = |k: &str| self.rt.build_wanted.get(k).copied().unwrap_or(0).saturating_sub(cargo.get(k).copied().unwrap_or(0)).min(FETCH_STACK);
+                    let bounded = self.rt.rules.task_queue && job_order_id.is_some();
+                    let mut room = if bounded { BUILDER_LOAD.saturating_sub(cargo.values().sum()) } else { u32::MAX };
                     let source = self.source_for_order(w, item, *pos, &staging, job_order_id);
                     if source.is_none() {
                         // A pickup takes the whole stack; what the builder doesn't use is stored when it is idle.
-                        let l = self.ground_source(w, item, *pos, FETCH_STACK).ok_or_else(|| if self.stock_for_order(w, item, job_order_id) > 0 { Reason::NoPath } else { Reason::WaitingFor(item.clone()) })?;
+                        let Some(l) = self.ground_for_job(i, w, job, item, *pos, FETCH_STACK.min(room.max(1)), stand, now)? else {
+                            if self.stock_for_order(w, item, job_order_id) == 0 {
+                                return Err(Reason::WaitingFor(item.clone()));
+                            }
+                            // A worker who can reach the source or has room for the
+                            // whole stack can still do this job.
+                            if bounded {
+                                self.rt.retry_after.entry(id).or_default().insert(job.key.clone(), now + PLAN_EVERY);
+                            }
+                            return Err(Reason::NoPath);
+                        };
                         stages.push(Stage::new(block_of(l.pos), Action::PickUp { handle: l.handle }));
                     }
                     if let Some((src, n)) = source {
-                    // As much as the order still needs, and while there the other materials it will
-                    // want: MineColonies' builders carry their building's list, not one handful. While
-                    // a deliverer brings them to the staging chest, a handful from the stockpile does.
-                    let delivered = staging.iter().any(|s| *s != src && w.container(*s).is_some()) && self.colonists.iter().any(|c| c.id != id && c.priorities.get(Work::Haul).is_some());
-                    let n = n.min(if delivered { 8 } else { need(item).max(1) });
-                    stages.push(self.supply_take_stage(w, src, item.clone(), n));
-                    reserved.push((src, item.clone(), n));
-                    let mut kinds = 0;
-                    for other in self.rt.build_next.iter().filter(|k| !delivered && *k != item && !cargo.contains_key(*k)) {
-                        let m = self.available_for_order(w, src, other, job_order_id).min(need(other));
-                        if m == 0 {
-                            continue;
+                        let demand = job_order_id.and_then(|o| self.rt.demand.get(&o));
+                        // Leave surplus at the source on an existing trip. Don't count
+                        // the freed room before the put actually succeeds.
+                        if bounded && !cargo.is_empty() && self.rt.stockpiles.contains(&src) {
+                            for (extra, count) in self.cargo_for(i, w, job).0 {
+                                if self.accepts(src, &extra) && !self.rt.no_room.contains_key(&(src, extra.clone())) {
+                                    let mut put = Stage::new(src, Action::Put { to: src, face: Face::Up, item: extra, count });
+                                    put.colony_chest = w.is_colony_storage(src);
+                                    stages.push(put);
+                                }
+                            }
                         }
-                        stages.push(self.supply_take_stage(w, src, other.clone(), m));
-                        reserved.push((src, other.clone(), m));
-                        kinds += 1;
-                        if kinds == FETCH_KINDS {
-                            break;
+                        // As much as the order still needs, and while there the other materials it will
+                        // want: MineColonies' builders carry their building's list, not one handful. While
+                        // a deliverer brings them to the staging chest, a handful from the stockpile does.
+                        let delivered = staging.iter().any(|s| *s != src && w.container(*s).is_some()) && self.colonists.iter().any(|c| c.id != id && c.priorities.get(Work::Haul).is_some());
+                        let crew = job_order_id.filter(|_| bounded).map(|o| self.pickup_crew(i, job, o, w, now)).unwrap_or_default();
+                        let need = |k: &str| {
+                            let all = if bounded { demand.and_then(|d| d.remaining.get(k)) } else { self.rt.build_wanted.get(k) };
+                            let held = cargo.get(k).copied().unwrap_or(0);
+                            let total = all.copied().unwrap_or(0).saturating_sub(held);
+                            // Top up a partial stack on this trip only as far as the
+                            // next load calls for. Otherwise the last log can force a
+                            // separate walk even when this chest has all the planks.
+                            let load = if bounded {
+                                demand.and_then(|d| d.load.get(k)).copied().unwrap_or(0).saturating_sub(held)
+                            } else { FETCH_STACK };
+                            crew.share(k, total).min(load)
+                        };
+                        // A missing snapshot or a load already at the limit never authorizes
+                        // prefetch. Only the one indispensable unit may exceed the soft cap.
+                        let batch = if delivered && !bounded { 8 } else { need(item).max(1) };
+                        let n = n.min(batch).min(if delivered { 8 } else { FETCH_STACK }).min(room.max(1));
+                        room = room.saturating_sub(n);
+                        stages.push(self.supply_take_stage(w, src, item.clone(), n));
+                        reserved.push((src, item.clone(), n));
+                        let mut kinds = 0;
+                        let next = if bounded { demand.map_or(&[][..], |d| d.next.as_slice()) } else { &self.rt.build_next };
+                        for other in next.iter().filter(|k| !delivered && *k != item && (bounded || !cargo.contains_key(*k))) {
+                            if room == 0 { break; }
+                            let available = self.available_for_order(w, src, other, job_order_id);
+                            if available == 0 { continue; }
+                            let m = available.min(need(other)).min(room);
+                            if m == 0 {
+                                continue;
+                            }
+                            room -= m;
+                            stages.push(self.supply_take_stage(w, src, other.clone(), m));
+                            reserved.push((src, other.clone(), m));
+                            kinds += 1;
+                            if kinds == FETCH_KINDS {
+                                break;
+                            }
                         }
-                    }
                     }
                 }
-                let stand = self.stand_spot(w, *pos, *stand, i);
                 stages.push(Stage::timed(stand, Action::Place { pos: *pos, item: item.clone(), block: block.clone(), yaw: *yaw, props: props.clone() }, self.build_dwell(i, false)));
             }
             Detail::Turn { pos } => {
@@ -5389,7 +5754,7 @@ impl Camp {
                         (src, n)
                     }
                     None => {
-                        let l = self.ground_source(w, item, *to, FETCH_STACK).ok_or_else(|| Reason::WaitingFor(item.clone()))?;
+                        let l = self.ground_for_job(i, w, job, item, *to, FETCH_STACK, *to, now)?.ok_or_else(|| Reason::WaitingFor(item.clone()))?;
                         let at = block_of(l.pos);
                         stages.push(Stage::new(at, Action::PickUp { handle: l.handle }));
                         (at, l.count)
@@ -5475,6 +5840,7 @@ impl Camp {
             }
             _ => self.stage_profession(i, job, w, &cargo, &mut stages, &mut reserved)?,
         }
+        if self.rt.rules.task_queue { self.pickup_stages(i, w, job, &mut stages, now)?; }
         for (p, item, n) in &reserved {
             if let Some(oid) = job_order_id {
                 self.rt.build_supply.consume(oid, *p, item, *n);
@@ -5577,15 +5943,12 @@ impl Camp {
         best.map_or(planned, |(_, p)| p)
     }
 
-    /// Food in hand, else from colony supply. A container the colonist lately failed to walk to goes
-    /// last, but is still food the camp has; after a failed walk to eat, it waits [`BACKOFF_TICKS`].
-    pub(crate) fn plan_eat(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
+    /// Food in hand, else from supply; a store lately unwalkable goes last and waits [`BACKOFF_TICKS`].
+    pub(crate) fn food_source(&self, i: usize, w: &dyn World, now: u64) -> Option<(Option<Pos>, String)> {
         let id = self.colonists[i].id;
         let hunger = self.colonists[i].hunger;
         if let Some(item) = w.cargo(id).keys().find(|k| nutrition(k).is_some() && super::diet::takes(self, k, hunger)).cloned() {
-            let here = w.colonist_pos(id)?;
-            let at = block_of(here);
-            return Some(Task::new(TaskKind::Eat, vec![Stage::new(at, Action::Eat { item })], vec![], now));
+            return Some((None, item));
         }
         let near = self.center;
         let blocked = |p: Pos| self.rt.no_path.contains_key(&(id, p)) || self.rt.reach.blocks(id, p);
@@ -5598,6 +5961,15 @@ impl Camp {
         if blocked(src) && self.rt.eat_retry.get(&id).is_some_and(|&until| now < until) {
             return None;
         }
+        Some((Some(src), item))
+    }
+
+    pub(crate) fn plan_eat(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
+        let (src, item) = self.food_source(i, w, now)?;
+        let Some(src) = src else {
+            let at = block_of(w.colonist_pos(self.colonists[i].id)?);
+            return Some(Task::new(TaskKind::Eat, vec![Stage::new(at, Action::Eat { item })], vec![], now));
+        };
         self.reserve(src, &item, 1);
         Some(Task::new(
             TaskKind::Eat,
@@ -5943,14 +6315,25 @@ pub(crate) fn within_build_range(pos: Vec3, block: Pos) -> bool {
 }
 
 /// Whether the colonist's body (0.6 wide, 1.95 high) is in `block`'s cell: nothing can be placed there.
-fn in_cell(pos: Vec3, block: Pos) -> bool {
+pub(super) fn in_cell(pos: Vec3, block: Pos) -> bool {
     let over = |at: f64, cell: i32| at + 0.3 > cell as f64 && at - 0.3 < cell as f64 + 1.0;
     over(pos[0], block[0]) && over(pos[2], block[2]) && pos[1] < block[1] as f64 + 1.0 && pos[1] + 1.95 > block[1] as f64
 }
 
-fn stands_on(pos: Vec3, block: Pos) -> bool {
+pub(super) fn stands_on(pos: Vec3, block: Pos) -> bool {
     let feet = block_of(pos);
     block == [feet[0], feet[1] - 1, feet[2]]
+}
+
+/// A worker can balance on the edge of a block or stand on a partial-height surface.
+pub(super) fn supports_worker(w: &dyn World, pos: Vec3, block: Pos) -> bool {
+    let height = pos[1] - f64::from(block[1]);
+    if !(0.0..=1.501).contains(&height) || [0, 2].iter().any(|&k| (pos[k] - f64::from(block[k]) - 0.5).abs() >= 0.8) {
+        return false;
+    }
+    let top = w.walk_cell(block).and_then(|cell| cell.solid).map(|(_, top)| top);
+    // Without collision details, err on the side of keeping any possible support.
+    top.is_none_or(|top| height <= top + 0.001)
 }
 
 pub fn block_of(p: Vec3) -> Pos {

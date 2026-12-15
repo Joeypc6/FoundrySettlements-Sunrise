@@ -31,7 +31,85 @@ fn shaft(m: &mut Mock, id: ColonistId, x: i32, z: i32, depth: i32) {
 }
 
 fn verdict(camp: &Camp, m: &Mock, i: usize) -> Verdict {
-    escape::judge(m, m.pos[&camp.colonists[i].id], &[CENTER])
+    escape::judge(m, m.pos[&camp.colonists[i].id], &[CENTER], camp.rt.rules.task_queue.then(|| m.traversal(camp.colonists[i].id)))
+}
+
+#[test]
+fn strict_escape_obeys_the_workers_climbing_ability() {
+    let mut m = Mock::default();
+    for y in 59..=63 { solid(&mut m, [0,y,0], "minecraft:ladder"); }
+    let at = [0.5,59.,0.5];
+    assert_eq!(escape::judge(&m,at,&[[3,64,0]],Some(Default::default())), Verdict::Free);
+    let confined = pathing::Traversal { climb: false, swim: true };
+    assert_eq!(escape::judge(&m,at,&[[3,64,0]],Some(confined)), Verdict::Trapped);
+    // The exposed upper ledge is reachable only with climbing. Neither the edit
+    // candidates nor the before/after height scores may assume that ability.
+    for y in 59..=63 {
+        m.blocks.insert([0,y,0], BlockView::Air);
+        m.walk_shapes.insert([0,y,0], pathing::Cell { kind: pathing::Kind::Climb, ..pathing::Cell::AIR });
+    }
+    let dig = |p: Pos, _: &str| {
+        assert!(p[1] <= 61, "inspected an edit above reach at {p:?}");
+        p[0] == 1 && p[2] == 0
+    };
+    let edit = escape::plan(&m, &dig, at, &[[3,64,0]], &[], Some(confined));
+    assert!(matches!(edit, Some(escape::Edit::Dig(cells)) if cells.iter().any(|(p, _)| *p == [1,60,0])));
+    assert!(escape::plan(&m, &|_, _| true, at, &[[3,64,0]], &[], None).is_none());
+}
+
+#[test]
+fn an_isolated_pocket_near_a_goal_is_not_an_escape_destination() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.task_queue = true;
+    camp.center = [30,94,0];
+    let id = camp.colonists[0].id;
+    let at = [0.5,84.,0.5];
+    m.pos.insert(id,at);
+    for y in 84..=85 { solid(&mut m,[0,y,0],"minecraft:stone"); }
+    // The only fallback floor near the floating goal has no walk to it.
+    solid(&mut m,[27,93,0],"minecraft:stone");
+    camp.rt.escape.cases.insert(id,escape::Case { first:1, last:1, step:escape::Step::Own, marks:vec![] });
+    assert!(!camp.escape_step(0,&mut m,at,200));
+    assert!(m.placed.is_empty());
+    assert!(camp.rt.escape.next[&id]>201);
+}
+
+#[test]
+fn unknown_escape_suspends_helpers_and_respects_the_retry_deadline() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.rt.rules.task_queue = true;
+    let id = camp.colonists[0].id;
+    let helper = camp.colonists[1].id;
+    let rim = [1,64,0];
+    let stand = jobs::Stage::new(rim, jobs::Action::Hold);
+    camp.colonists[1].task = Some(Task::new(TaskKind::Order, vec![stand], vec![], 1));
+    camp.rt.escape.cases.insert(id, escape::Case {
+        first: 1, last: 1, marks: vec![], step: escape::Step::Help { from: 1, helper, rim },
+    });
+    camp.center = [12,74,0];
+    let pos = [0.5,64.,0.5];
+    assert!(!camp.escape_step(0, &mut m, pos, 200));
+    assert!(camp.rt.escape.cases.is_empty() && camp.colonists[1].task.is_none());
+    let next = camp.rt.escape.next[&id];
+    assert!(next > 201);
+    camp.center = CENTER;
+    assert!(!camp.escape_step(0, &mut m, pos, 201));
+    assert_eq!(camp.rt.escape.next[&id], next);
+}
+
+#[test]
+fn partial_navigation_is_not_proof_of_escape() {
+    let m = Mock::default();
+    let here = [0.5, 64.0, 0.5];
+    let goal = [12, 74, 0];
+    let path = pathing::find(&|p| escape::base(&m, p), here, goal).unwrap();
+    assert!(!path.complete && path.nodes.len() > 1);
+    assert_eq!(escape::judge(&m, here, &[goal], None), Verdict::Free);
+    assert_eq!(escape::judge(&m, here, &[goal], Some(Default::default())), Verdict::Unknown);
+    assert_eq!(escape::judge(&m, here, &[[0, 74, 0]], Some(Default::default())), Verdict::Unknown);
+    assert_eq!(escape::judge(&m, here, &[goal, [3, 64, 0]], Some(Default::default())), Verdict::Free);
 }
 
 fn run_free(camp: &mut Camp, m: &mut Mock, ticks: u64) -> bool {
@@ -52,6 +130,26 @@ fn a_one_deep_pit_is_walked_out_of_and_nothing_is_done() {
         m.advance();
     }
     assert!(m.broken.is_empty() && m.placed.is_empty());
+}
+
+#[test]
+fn successful_escape_edits_invalidate_only_the_trapped_deadline() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.task_queue = true;
+    let id = camp.colonists[0].id;
+    shaft(&mut m, id, 5, 5, 2);
+    let pos = m.pos[&id];
+    for now in 1..=100 {
+        camp.escape_step(0, &mut m, pos, now);
+        if !m.broken.is_empty() {
+            camp.escape_step(0, &mut m, pos, now + 1);
+            assert!(!camp.rt.escape.cases.contains_key(&id));
+            assert_eq!(camp.rt.escape.repairs[&id].marks.len(), m.broken.len());
+            return;
+        }
+    }
+    panic!("no escape edit");
 }
 
 #[test]

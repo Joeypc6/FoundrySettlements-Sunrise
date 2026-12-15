@@ -48,7 +48,7 @@ impl Camp {
         }
         // Only one that can walk out: a trapped colonist is the escape logic's.
         let pos = w.colonist_pos(id)?;
-        if super::escape::judge(w, pos, &self.escape_goals(i)) != super::escape::Verdict::Free {
+        if super::escape::judge(w, pos, &self.escape_goals(i), self.rt.rules.task_queue.then(|| w.traversal(id))) != super::escape::Verdict::Free {
             return None;
         }
         let anchor = self.colonists[i].bed.unwrap_or(self.center);

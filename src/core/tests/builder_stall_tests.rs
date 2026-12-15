@@ -321,6 +321,374 @@ fn a_builder_does_not_break_the_floor_under_its_own_feet() {
 }
 
 #[test]
+fn clear_checks_the_actual_worker_positions_even_at_the_planned_spot() {
+    for (other,standing) in [(false,[0.5,100.,23.5]),(true,[0.5,100.,23.5]),
+        (false,[0.5,99.5,23.5]),(true,[0.5,99.5,23.5]),(false,[1.1,100.,23.5]),(true,[1.1,100.,23.5])] {
+        let mut s = site(false);
+        s.camp.rt.rules.task_queue = true;
+        let under = [0, 99, 23];
+        let spot = [1, 100, 23];
+        let key = JobKey::Clear { order: s.order, pos: under };
+        let stage = jobs::Stage::new(spot, jobs::Action::Break { pos: under, tool: None });
+        let tail = JobKey::Clear { order: s.order, pos: [2,99,23] };
+        s.camp.colonists[0].queue.push(tail.clone());
+        s.camp.rt.claims.insert(tail.clone(), s.id);
+        s.m.pos.insert(s.id, standing);
+        if standing[1] < 100. {
+            s.m.blocks.insert(under, BlockView::Block { id:"minecraft:stone_slab".into(), mature:false });
+            s.m.walk_shapes.insert(under, pathing::Cell { solid: Some((0., 0.5)), ..pathing::Cell::AIR });
+        }
+        let beside = [1.5, 100., 23.5];
+        let bram = s.camp.recruit(101, "Bram", s.m.time).unwrap();
+        if other {
+            s.m.pos.insert(bram, standing);
+            s.m.pos.insert(s.id, beside);
+        }
+        s.camp.rt.claims.insert(key.clone(), s.id);
+        s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key.clone()), vec![stage], vec![], s.m.time));
+        let pos = s.m.pos[&s.id];
+        s.camp.run_stage(0, &mut s.m, pos, 1_000_001);
+        assert!(s.m.broken.is_empty());
+        if other {
+            assert!(!s.camp.rt.claims.contains_key(&key));
+            assert_eq!(s.camp.rt.claims.get(&tail), Some(&s.id));
+            assert_eq!(s.camp.colonists[0].queue, [tail]);
+            assert!(s.camp.retry_later(s.id, &key));
+            assert!(!s.camp.retry_later(bram, &key));
+        } else {
+            assert_eq!(s.m.target.get(&s.id), Some(&spot));
+            s.m.pos.insert(s.id, beside);
+            s.camp.run_stage(0, &mut s.m, beside, 1_000_002);
+            assert_eq!(s.m.broken, [under]);
+        }
+    }
+}
+
+#[test]
+fn a_clear_yields_before_dwell_and_rechecks_a_late_arrival() {
+    for late in [false, true] {
+        let mut s = site(false);
+        s.camp.rt.rules.task_queue = true;
+        let block = [0, 99, 23];
+        let key = JobKey::Clear { order: s.order, pos: block };
+        let spot = [1, 100, 23];
+        let stage = jobs::Stage::timed(spot, jobs::Action::Break { pos: block, tool: None }, 20);
+        let peer = s.camp.recruit(101, "Bram", s.m.time).unwrap();
+        let at = [1.5, 100., 23.5];
+        s.m.pos.insert(s.id, at);
+        s.camp.rt.claims.insert(key.clone(), s.id);
+        s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key.clone()), vec![stage], vec![], s.m.time));
+        if late {
+            s.camp.run_stage(0, &mut s.m, at, 1_000_001);
+            let task = s.camp.colonists[0].task.as_mut().unwrap();
+            assert!(task.worked > 0);
+            task.worked = 2_000;
+        }
+        s.m.pos.insert(peer, [0.5, 100., 23.5]);
+        s.camp.run_stage(0, &mut s.m, at, 1_000_002);
+        assert!(s.m.broken.is_empty());
+        assert!(s.camp.colonists[0].task.is_none());
+        assert!(s.camp.rt.dispatch_now && s.camp.retry_later(s.id, &key));
+        assert!(!s.camp.rt.claims.contains_key(&key) && !s.camp.retry_later(peer, &key));
+    }
+}
+
+#[test]
+fn collect_requires_three_blocks_to_the_stack_and_rechecks_a_falling_item() {
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = true;
+    let at = [3, 100, 23];
+    let key = JobKey::Collect { handle: 11 };
+    let stage = jobs::Stage::new(at, jobs::Action::PickUp { handle: 11 });
+    s.m.loose.push(Loose { handle: 11, pos: [3.9, 100., 23.5], count: 1, item: "minecraft:dirt".into() });
+    s.camp.rt.claims.insert(key.clone(), s.id);
+    s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key.clone()), vec![stage], vec![], s.m.time));
+    let pos = s.m.pos[&s.id];
+    s.camp.run_stage(0, &mut s.m, pos, 1_000_001);
+    assert_eq!(s.m.target.get(&s.id), Some(&at));
+    assert_eq!(s.m.loose.len(), 1);
+    s.m.loose[0].pos[1] -= 3.;
+    s.camp.run_stage(0, &mut s.m, pos, 1_000_002);
+    assert!(s.camp.colonists[0].task.is_none());
+    assert!(!s.camp.rt.claims.contains_key(&key));
+    assert_eq!(s.m.loose.len(), 1);
+}
+
+#[test]
+fn same_height_drop_with_one_way_approach_is_skipped_for_haul_and_build() {
+    let mut m = Mock::default();
+    m.walk_grid = true;
+    let mut camp = camp_with(1,&mut m);
+    camp.rt.rules.task_queue = true;
+    let id = camp.colonists[0].id;
+    m.pos.insert(id,[0.5,67.,0.5]);
+    let store = [-2,67,0];
+    camp.rt.stockpiles = vec![store];
+    m.containers.insert(store,Counts::new());
+    for x in -3..=14 {
+        let h = match x { -3..=0 | 8..=14 => 3, 6 => 1, 7 => 2, _ => 0 };
+        for y in 64..64+h { m.blocks.insert([x,y,0], BlockView::Block { id:"minecraft:stone".into(),mature:false }); }
+    }
+    let at = [12,67,0];
+    let pos = [12.5,67.,0.5];
+    let read = reach::reader(&m);
+    assert!(pathing::find(&read,m.pos[&id],at).is_some_and(|p|p.complete));
+    assert!(!pathing::find(&read,pos,store).is_some_and(|p|p.complete));
+    drop(read);
+    m.loose.push(Loose { handle: 42, item:STONE.into(), count:1, pos });
+    let mut job = jobs::Job { key: JobKey::Collect { handle:42 }, at, urgent:false, detail:jobs::Detail::Collect {item:STONE.into()} };
+    assert!(matches!(camp.stage_job(0,&job,&m,1), Err(Reason::NoPath)));
+    for key in [JobKey::Place { order:1,part:0 },JobKey::Deliver { order:1,item:STONE.into(),batch:0 }] {
+        job.key = key;
+        let mut stages = [jobs::Stage::new(at,jobs::Action::PickUp {handle:42}),jobs::Stage::new(store,jobs::Action::Hold)];
+        assert_eq!(camp.pickup_stages(0,&m,&job,&mut stages,1),Err(Reason::NoPath));
+    }
+    assert!(camp.rt.reserved.is_empty());
+}
+
+#[test]
+fn collect_reuses_the_last_budgeted_route_and_retries_deferred_work_next_tick() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.task_queue = true;
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.colonists[0].id;
+    camp.colonists[0].priorities.set(Work::Haul,1);
+    let at = [7,64,0];
+    let job = |handle| jobs::Job { key:JobKey::Collect { handle }, at, urgent:false, detail:jobs::Detail::Collect { item:STONE.into() } };
+    for handle in 1..=7 {
+        m.loose.push(Loose { handle, item:STONE.into(), count:1, pos:[7.5,64.,0.5] });
+    }
+    camp.rt.reach.begin(1);
+    for h in 1..=5 { camp.stage_job(0,&job(h),&m,1).unwrap(); }
+    camp.rt.board = vec![job(6)];
+    let read = reach::reader(&m);
+    let mut probe = pathing::Probe::new(&read);
+    assert!(camp.choose_reachable(0,&m,1,&mut probe).is_some());
+    assert!(camp.stage_job(0,&job(6),&m,1).is_ok());
+    assert!(matches!(camp.stage_job(0,&job(7),&m,1),Err(Reason::NoPath)));
+    assert!(camp.defer_shortage(0,&job(7).key,&Reason::NoPath,1));
+    assert!(!camp.retry_later(id,&job(7).key));
+    camp.rt.reach.begin(2);
+    assert!(camp.stage_job(0,&job(7),&m,2).is_ok());
+}
+
+#[test]
+fn collect_limits_failed_searches_and_rechecks_changes_without_penalising_deferred_work() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.task_queue = true;
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.colonists[0].id;
+    let pit = [6, 61, 0];
+    for y in 61..64 { m.blocks.insert([6,y,0], BlockView::Air); }
+    let mut job = |handle, at: Pos| {
+        m.loose.push(Loose { handle, item: STONE.into(), count: 1, pos: [f64::from(at[0])+0.5, f64::from(at[1]), 0.5] });
+        jobs::Job { key: JobKey::Collect { handle }, at, urgent: false, detail: jobs::Detail::Collect { item: STONE.into() } }
+    };
+    let blocked = job(26, pit);
+    let good = job(27, [5,64,0]);
+    camp.rt.reach.begin(1);
+    assert!(matches!(camp.stage_job(0, &blocked, &m, 1), Err(Reason::NoPath)));
+    assert!(camp.retry_later(id, &blocked.key));
+    assert!(matches!(camp.stage_job(0, &good, &m, 1), Err(Reason::NoPath)));
+    assert!(!camp.retry_later(id, &good.key));
+    assert!(camp.rt.reach.route_waits(id));
+    camp.rt.reach.begin(2);
+    // Exact repeat is cheap and does not consume the next tick's search.
+    assert!(matches!(camp.stage_job(0, &blocked, &m, 2), Err(Reason::NoPath)));
+    assert!(camp.stage_job(0, &good, &m, 2).is_ok());
+    for x in 7..=8 {
+        for y in 61+x-6..64 { m.blocks.insert([x,y,0], BlockView::Air); }
+    }
+    camp.rt.reach.touch([7,63,0]);
+    camp.rt.reach.begin(45);
+    assert!(camp.stage_job(0, &blocked, &m, 45).is_ok());
+}
+
+#[test]
+fn collect_rotates_the_route_budget_after_sustained_uncached_misses() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let first = camp.colonists[0].id;
+    let later = camp.colonists[1].id;
+    for c in &mut camp.colonists {
+        c.priorities = Priorities([0; WORKS]);
+        c.priorities.set(Work::Haul, 1);
+    }
+    camp.rt.rules.task_queue = true;
+    camp.rt.stockpiles = vec![STOCK];
+    // The first worker is on an isolated perch. Keep escape out of this dispatch
+    // test and keep changing the exact positions of its high-priority stacks.
+    block(&mut m, [0,68,0], STONE);
+    m.pos.insert(first, [0.5,69.,0.5]);
+    m.pos.remove(&later);
+    camp.rt.escape.next.insert(first, 1000);
+    for handle in 1..=64 {
+        m.loose.push(Loose { handle, pos: [4.5,69.,0.5], item: STONE.into(), count: 1 });
+    }
+    let target = JobKey::Collect { handle: 77 };
+    let mut assigned = None;
+    let mut worker_waits = 0;
+    let mut waits = 0;
+    let mut repeated = false;
+    for tick in 0..80 {
+        if tick == 50 {
+            m.pos.insert(later, [20.5,64.,0.5]);
+            m.loose.push(Loose { handle: 77, pos: [21.5,64.,0.5], item: PLANKS.into(), count: 1 });
+        }
+        for l in m.loose.iter_mut().filter(|l| l.handle != 77) { l.pos[0] += 0.001; }
+        // Feed a sustained board through the real dispatcher across a retry window.
+        camp.rt.board = m.loose.iter().map(|l| jobs::Job {
+            key: JobKey::Collect { handle: l.handle }, at: block_of(l.pos), urgent: false,
+            detail: jobs::Detail::Collect { item: l.item.clone() },
+        }).collect();
+        camp.rt.last_plan = Some(m.time);
+        camp.rt.dispatch_now = true;
+        let turn = camp.rt.reach.pickup_waiters().front().copied();
+        camp.tick(&mut m);
+        if tick > 41 && camp.retry_later(first, &JobKey::Collect {handle: 1}) { repeated = true; }
+        if tick >= 41 {
+            println!("tick={tick} turn={turn:?} charge={} fifo={:?} deferred={:?} claims={:?}",
+                camp.rt.reach.charged(), camp.rt.reach.pickup_waiters(), camp.rt.reach.deferred, camp.rt.claims);
+            assert!(camp.rt.reach.charged() <= super::super::reach::BUDGET);
+        }
+        if tick >= 50 && camp.rt.reach.route_waits(later) { worker_waits += 1; }
+        // The tick that collects this stack may also dispatch the worker again.
+        // Count only delays to this job and verify it was assigned before pickup.
+        if tick >= 50 && camp.rt.reach.deferred.contains(&(later, target.clone())) {
+            waits += 1;
+        }
+        if camp.rt.claims.get(&target) == Some(&later) {
+            assert!(matches!(camp.colonists[1].task.as_ref().map(|t| &t.kind),
+                Some(TaskKind::Job(key)) if key == &target));
+            assigned.get_or_insert(tick);
+        }
+        if m.cargo(later).get(PLANKS) == Some(&1) {
+            let claimed = assigned.expect("the reachable stack was never assigned");
+            println!("worker {later:?} deferred {worker_waits} times, handle 77 deferred {waits} times, assigned on tick {claimed}, collected on tick {tick}");
+            assert!(repeated, "no second wave of misses");
+            assert!((1..=2).contains(&waits), "{waits} deferred dispatches");
+            assert!(claimed <= 52, "first assignment on tick {claimed}");
+            assert!(tick <= 54, "first actual pickup on tick {tick}");
+            assert!(m.loose.iter().all(|l| l.handle != 77));
+            assert_eq!(m.loose.len(), 64);
+            return;
+        }
+        m.advance();
+    }
+    panic!("later worker starved after {waits} deferrals");
+}
+
+#[test]
+fn collect_from_a_slab_uses_the_same_surface_for_planning_and_pickup() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.task_queue = true;
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.colonists[0].id;
+    let feet = [5.5, 63.5, 0.5];
+    m.pos.insert(id, feet);
+    m.walk_shapes.insert([5, 63, 0], pathing::Cell { solid: Some((0., 0.5)), ..pathing::Cell::AIR });
+    let pos = [7.1, 61., 0.5];
+    for y in 61..64 { m.blocks.insert([7,y,0], BlockView::Air); }
+    m.loose.push(Loose { handle: 47, item: STONE.into(), count: 1, pos });
+    let job = jobs::Job { key: JobKey::Collect { handle: 47 }, at: [7,61,0], urgent: false, detail: jobs::Detail::Collect { item: STONE.into() } };
+    let task = camp.stage_job(0, &job, &m, 1).unwrap();
+    assert_eq!(task.stages[0].at, [5,64,0]);
+    assert!(dist2(pos, task.stages[0].at) > 9.);
+    camp.colonists[0].task = Some(task);
+    camp.run_stage(0, &mut m, feet, 2);
+    assert!(m.loose.is_empty());
+    assert_eq!(m.cargo(id).get(STONE), Some(&1));
+}
+
+#[test]
+fn collect_finds_a_longer_ledge_when_the_first_pickup_is_a_one_way_drop() {
+    let mut m = Mock::default();
+    m.walk_grid = true;
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.task_queue = true;
+    let store = [-1, 67, 0];
+    camp.rt.stockpiles = vec![store];
+    m.containers.insert(store, Counts::new());
+    let id = camp.colonists[0].id;
+    m.pos.insert(id, [0.5, 67., 0.5]);
+    // The short walk east drops onto a floor three blocks below the store.
+    // A U-shaped ledge instead approaches the stack from the south.
+    for x in -1..=7 {
+        for z in 0..=5 {
+            if x <= 0 || z == 5 || (x == 7 && z >= 1) {
+                for y in 64..67 { block(&mut m, [x,y,z], STONE); }
+            }
+        }
+    }
+    let pos = [7.5,64.5,0.5];
+    let read = reach::reader(&m);
+    assert!(pathing::find(&read,m.pos[&id],[7,64,0]).is_some_and(|p| p.complete));
+    assert!(!pathing::find(&read,[7.5,64.,0.5],store).is_some_and(|p| p.complete));
+    drop(read);
+    m.loose.push(Loose { handle: 48, item: STONE.into(), count: 1, pos });
+    let job = jobs::Job { key: JobKey::Collect { handle: 48 }, at: [7,64,0], urgent: false, detail: jobs::Detail::Collect { item: STONE.into() } };
+    let task = camp.stage_job(0, &job, &m, 1).unwrap();
+    assert_eq!(task.stages[0].at, [7,67,1]);
+    let feet = [7.5,67.,1.5];
+    m.pos.insert(id, feet);
+    camp.colonists[0].task = Some(task);
+    camp.run_stage(0, &mut m, feet, 2);
+    assert!(m.loose.is_empty());
+}
+
+#[test]
+fn shallow_drop_is_collected_from_a_returnable_rim() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1,&mut m);
+    camp.rt.rules.task_queue = true;
+    camp.rt.stockpiles = vec![STOCK];
+    let at = [6,62,0];
+    for y in 62..64 { m.blocks.insert([6,y,0],BlockView::Air); }
+    m.loose.push(Loose { handle: 45, item:STONE.into(), count:1, pos:[6.5,62.,0.5] });
+    let job = jobs::Job { key:JobKey::Collect { handle:45 }, at, urgent:false, detail:jobs::Detail::Collect { item:STONE.into() } };
+    let task = camp.stage_job(0,&job,&m,1).unwrap();
+    let stand = task.stages[0].at;
+    assert_eq!(stand[1],64);
+    assert!(dist2(m.loose[0].pos,stand)<=9.);
+    m.pos.insert(camp.colonists[0].id,[stand[0] as f64+0.5,64.,stand[2] as f64+0.5]);
+    let pos = m.pos[&camp.colonists[0].id];
+    camp.colonists[0].task = Some(task);
+    camp.run_stage(0,&mut m,pos,2);
+    assert!(m.loose.is_empty());
+}
+
+#[test]
+fn collect_honours_haul_first_unless_the_drop_has_no_return_route() {
+    for (enabled, stairs) in [(false, false), (true, false), (true, true)] {
+        let mut m = Mock::default();
+        m.walk_grid = true;
+        let mut camp = camp_with(1, &mut m);
+        camp.rt.rules.task_queue = enabled;
+        camp.rt.stockpiles = vec![STOCK];
+        let c = &mut camp.colonists[0];
+        c.priorities.set(Work::Haul, 1);
+        c.priorities.set(Work::Build, 3);
+        let id = c.id;
+        m.pos.insert(id, [0.5,64.,0.5]);
+        // A three-block drop that can be entered but not climbed.
+        for x in 6..=8 {
+            for y in (if stairs {61+x-6} else {61})..64 { m.blocks.insert([x,y,0], BlockView::Air); }
+        }
+        let collect = JobKey::Collect { handle: 22 };
+        m.loose.push(Loose { handle: 22, pos: [6.5,61.,0.5], item:"minecraft:dirt".into(), count:1 });
+        let build = material_test_job(1, 0, [1,64,0], "minecraft:cobblestone");
+        camp.rt.board = vec![build.clone(), jobs::Job { key: collect.clone(), at:[6,61,0], urgent:false, detail:jobs::Detail::Collect { item:"minecraft:dirt".into() } }];
+        let read = reach::reader(&m);
+        let mut probe = pathing::Probe::new(&read);
+        let chosen = camp.choose_reachable(0,&m,1,&mut probe).unwrap();
+        assert_eq!(chosen.key, if enabled && !stairs {build.key} else {collect});
+    }
+}
+
+#[test]
 fn parts_that_just_failed_do_not_hold_the_placing_window() {
     let mut s = site(true).dug();
     let places = |s: &Site| s.camp.rt.board.iter().filter(|j| matches!(j.key, JobKey::Place { .. }) && !s.camp.rt.backoff.contains_key(&j.key)).map(|j| j.key.clone()).collect::<Vec<_>>();
@@ -419,6 +787,7 @@ fn a_builder_sets_the_next_blocks_from_where_it_stands() {
 #[test]
 fn a_builder_takes_loads_and_keeps_what_the_order_still_needs() {
     let mut s = site(true).dug();
+    s.camp.rt.rules.task_queue = false;
     let mut most = 0;
     for _ in 0..3000 {
         s.camp.tick(&mut s.m);
@@ -428,6 +797,62 @@ fn a_builder_takes_loads_and_keeps_what_the_order_still_needs() {
     assert!(most > 32, "at most {most} logs carried");
     assert!(s.m.containers[&CHEST_A].get("minecraft:oak_log").is_none_or(|n| *n < 116), "none taken");
     assert!(s.m.containers[&CHEST_B].get("minecraft:oak_log").is_none(), "needed logs put back");
+}
+
+#[test]
+fn material_budget_a_queued_builder_keeps_a_mixed_load_of_needed_items() {
+    let mut s = site(true).dug();
+    s.camp.rt.rules.task_queue = true;
+    let o = s.camp.orders.iter().find(|o| o.id == s.order).unwrap().clone();
+    let logs = "minecraft:oak_log";
+    let initial = s.m.containers[&CHEST_A][logs];
+    let mut previous = initial;
+    let mut peak = 0;
+    let mut last_pack = Counts::new();
+    for _ in 0..3000 {
+        s.camp.tick(&mut s.m);
+        s.m.advance();
+        let stock = s.m.containers[&CHEST_A].get(logs).copied().unwrap_or(0);
+        assert!(stock <= previous, "returned logs to their source");
+        assert!(!s.m.containers[&CHEST_B].contains_key(logs), "returned logs to the other chest");
+        previous = stock;
+        let pack = s.m.cargo(s.id);
+        if pack == last_pack { continue; }
+        let mut need = o.blueprint.bill();
+        for (i, part) in o.blueprint.parts.iter().enumerate() {
+            if s.m.block(o.part_pos(i)).id().is_some_and(|b| blueprint::same_block(b, &part.block)) {
+                *need.get_mut(&part.item).unwrap() -= 1;
+            }
+        }
+        let useful: u32 = pack.iter().map(|(k, &n)| n.min(need.get(k).copied().unwrap_or(0))).sum();
+        assert!(useful <= BUILDER_LOAD, "carried {useful} needed items");
+        peak = peak.max(useful);
+        assert_eq!(stock + pack.get(logs).copied().unwrap_or(0), need[logs], "lost or duplicated logs");
+        last_pack = pack;
+    }
+    assert!(previous < initial, "no logs taken");
+    assert!(peak > 32, "at most {peak} needed items carried");
+}
+
+#[test]
+fn material_budget_a_queued_builder_takes_a_full_stack_for_one_kind() {
+    let mut s = material_site(64, 64);
+    s.camp.colonists[1].priorities.set(Work::Build, 0);
+    let mut peak = 0;
+    for _ in 0..6000 {
+        s.camp.tick(&mut s.m);
+        s.m.advance();
+        let held = s.m.cargo(s.id).get(STONE).copied().unwrap_or(0);
+        peak = peak.max(held);
+        let stored: u32 = s.m.containers.values().map(|bag| bag.get(STONE).copied().unwrap_or(0)).sum();
+        assert_eq!(stored + held + s.standing() as u32, 64);
+        if s.camp.orders.iter().any(|o| o.id == s.order && o.done) { break; }
+    }
+    assert_eq!(peak, 64);
+    assert_eq!(s.standing(), 64);
+    assert!(s.camp.orders.iter().any(|o| o.id == s.order && o.done));
+    assert!(s.camp.rt.reserved.is_empty());
+    assert_eq!(s.camp.rt.build_supply.reserved_total(STONE), 0);
 }
 
 #[test]
@@ -605,3 +1030,618 @@ fn a_block_still_in_the_cell_is_cleared_first() {
     assert_eq!((m.block(AT).id(), held(&m, c, stairs)), (Some("minecraft:chest"), 4));
 }
 
+
+
+fn material_test_job(order: u32, part: u32, at: Pos, item: &str) -> jobs::Job {
+    jobs::Job { key: jobs::JobKey::Place { order, part }, at, urgent: false,
+        detail: jobs::Detail::Place { pos: at, item: item.into(), block: item.into(), yaw: None, stand: at, props: vec![] } }
+}
+const STONE: &str = "minecraft:cobblestone";
+const PLANKS: &str = "minecraft:oak_planks";
+
+fn material_grid(stone: usize, planks: usize) -> Blueprint {
+    let parts = (0..stone + planks).map(|i| {
+        let item = if i < stone { STONE } else { PLANKS };
+        blueprint::Part { at: [(i % 8) as i32, 0, (i / 8) as i32], block: item.into(), item: item.into(), facing: None, props: vec![] }
+    }).collect();
+    Blueprint { name: "grid".into(), parts, style: None, graves: vec![], volume: None }
+}
+
+fn material_site(stone: usize, stock: u32) -> Site {
+    let mut s = site(true);
+    assert!(s.camp.cancel_order(s.order));
+    s.camp.rt.rules.task_queue = true;
+    let id = s.camp.recruit(101, "Bram", s.m.time).unwrap();
+    s.m.pos.insert(id, [1.5, 100.0, 24.5]);
+    for c in &mut s.camp.colonists {
+        c.traits.clear();
+        c.priorities = Priorities([0; WORKS]);
+        c.priorities.set(Work::Build, 1);
+    }
+    s.m.containers.insert(CHEST_A, Counts::from([(STONE.into(), stock)]));
+    s.order = s.camp.add_order(material_grid(stone, 0), [0, 100, 25], 0, None).unwrap();
+    s.camp.plan(&s.m);
+    s
+}
+
+fn material_jobs(s: &Site) -> Vec<jobs::Job> {
+    s.camp.rt.board.iter().filter(|j| matches!(j.key, JobKey::Place { order, .. } if order == s.order)).cloned().collect()
+}
+
+fn material_test_site() -> (Site, jobs::Job, jobs::Job) {
+    let mut s = material_site(20, 20);
+    let jobs = material_jobs(&s);
+    // Only two visible opportunities, even though the plan needs twenty blocks.
+    s.camp.rt.board = jobs[..2].to_vec();
+    (s, jobs[0].clone(), jobs[1].clone())
+}
+
+fn material_test_fetch(s: &mut Site, j: &jobs::Job, i: usize) -> u32 {
+    let task = s.camp.stage_job(i, j, &s.m, s.m.time).unwrap();
+    let stone = task.reserved.iter().filter(|(_,k,_)| k == STONE).map(|(_,_,n)| *n).sum();
+    s.camp.rt.claims.insert(j.key.clone(), s.camp.colonists[i].id);
+    s.camp.claim_order(i, &j.key);
+    s.camp.colonists[i].task = Some(task);
+    stone
+}
+#[test]
+fn material_budget_an_inaccessible_supply_does_not_block_another_worker() {
+    let (mut s, job, _) = material_test_site();
+    let peer = s.camp.colonists[1].id;
+    s.camp.rt.no_path.insert((s.id, CHEST_A), s.m.time + 100);
+    s.camp.rt.acting = Some(s.id);
+    assert!(matches!(s.camp.stage_job(0, &job, &s.m, s.m.time), Err(Reason::NoPath)));
+    assert!(s.camp.defer_shortage(0, &job.key, &Reason::NoPath, s.m.time));
+    assert!(s.camp.retry_later(s.id, &job.key));
+    assert!(!s.camp.retry_later(peer, &job.key));
+    assert!(s.camp.rt.reserved.is_empty());
+    s.camp.rt.acting = Some(peer);
+    assert!(material_test_fetch(&mut s, &job, 1) > 0);
+    assert_eq!(s.camp.rt.claims.get(&job.key), Some(&peer));
+}
+
+#[test]
+fn material_budget_respects_competing_and_solo_and_reservations() {
+    let (mut solo, a, _) = material_test_site();
+    solo.camp.colonists[1].priorities.set(Work::Build, 0);
+    assert_eq!(material_test_fetch(&mut solo, &a, 0), 20);
+    let (mut s, a, b) = material_test_site();
+    assert_eq!(material_test_fetch(&mut s, &a, 0), 10);
+    let n = material_test_fetch(&mut s, &b, 1);
+    assert_eq!(n, 10);
+    let reserved = s.camp.rt.reserved.get(&(CHEST_A, "minecraft:cobblestone".into())).copied().unwrap_or(0);
+    assert_eq!(reserved, 20);
+    s.camp.abort(0);
+    assert!(s.camp.rt.replan);
+    s.camp.plan(&s.m);
+    assert_eq!(s.camp.rt.build_supply.order_reserved(s.order, STONE), 10);
+    assert!(s.camp.cancel_order(s.order));
+    assert!(s.camp.rt.reserved.is_empty());
+    assert!(s.camp.rt.demand.is_empty());
+    assert_eq!(s.camp.rt.build_supply.reserved_total(STONE), 0);
+}
+#[test]
+fn material_budget_ignores_busy_unloaded_and_directed_workers() {
+    for mode in 0..4 {
+        let (mut s, a, _) = material_test_site();
+        match mode {
+            0 => s.camp.colonists[1].task = Some(Task::new(TaskKind::Eat, vec![], vec![], s.m.time)),
+            1 => { s.m.pos.remove(&s.camp.colonists[1].id); },
+            2 => s.camp.colonists[1].order = Some(DirectOrder::MoveTo([10,100,10])),
+            _ => { for j in &mut s.camp.rt.board { if let jobs::JobKey::Place { order, .. } = &mut j.key { *order += 100; } } },
+        }
+        assert_eq!(material_test_fetch(&mut s, &a, 0), 20, "mode={mode}");
+    }
+}
+#[test]
+fn material_budget_ignores_known_unreachable_workers() {
+    let (mut s, a, b) = material_test_site();
+    s.m.walk_grid = true;
+    s.m.pos.insert(s.camp.colonists[1].id, [15.5,100.0,25.5]);
+    for x in -6i32..=6 { for z in -6i32..=6 { if x.abs()==6 || z.abs()==6 { for y in 100..104 {
+        s.m.blocks.insert([x,y,25+z], BlockView::Block { id:"minecraft:stone".into(), mature:false });
+    } } } }
+    {
+        let read = super::super::reach::reader(&s.m);
+        let mut probe = super::super::pathing::Probe::new(&read);
+        assert!(!s.camp.reach_check(1, &s.m, s.m.time, &mut probe, a.at));
+        assert!(!s.camp.reach_check(1, &s.m, s.m.time, &mut probe, b.at));
+    }
+    assert_eq!(material_test_fetch(&mut s, &a, 0), 20);
+}
+
+
+#[test]
+fn material_budget_distinct_idle_opportunities_are_not_reused() {
+    let (mut s, a, _) = material_test_site();
+    let third = s.camp.recruit(102, "Cora", s.m.time).unwrap();
+    s.camp.colonists[2].traits.clear();
+    s.camp.colonists[2].priorities.set(Work::Build, 1);
+    s.m.pos.insert(third, [2.5, 100.0, 24.5]);
+    for part in 3..=5 {
+        let j = material_test_job(s.order, part, [part as i32,100,25], "minecraft:cobblestone");
+        s.camp.rt.claims.insert(j.key.clone(), s.camp.colonists[0].id);
+        s.camp.rt.board.push(j);
+    }
+    // Five visible placements, but only one distinct alternative for two idle workers.
+    assert_eq!(material_test_fetch(&mut s, &a, 0), 10);
+}
+#[test]
+fn material_budget_keeps_active_or_queued_same_order_builders() {
+    for queued in [false, true] {
+        let (mut s, a, b) = material_test_site();
+        s.camp.rt.claims.insert(b.key.clone(), s.camp.colonists[1].id);
+        if queued { s.camp.colonists[1].queue.push(b.key.clone()); }
+        else { s.camp.colonists[1].task = Some(Task::new(TaskKind::Job(b.key.clone()), vec![], vec![], s.m.time)); }
+        assert_eq!(material_test_fetch(&mut s, &a, 0), 10, "queued={queued}");
+    }
+}
+
+
+#[test]
+fn material_budget_waiting_status_is_local_to_the_worker_and_active_order() {
+    let mut s = material_site(2, 0);
+    let second = s.camp.add_order(material_grid(0, 1), [-14, 100, 15], 0, None).unwrap();
+    let first = s.camp.orders.iter_mut().find(|o| o.id == s.order).unwrap();
+    first.blueprint.parts[1].block = PLANKS.into();
+    first.blueprint.parts[1].item = PLANKS.into();
+    s.camp.plan(&s.m);
+    let stone = JobKey::Place { order: s.order, part: 0 };
+    let plank = JobKey::Place { order: s.order, part: 1 };
+    let other = JobKey::Place { order: second, part: 0 };
+    let missing = |item: &str| Reason::WaitingFor(item.into());
+    let wait = |s: &mut Site, i, key: &JobKey, item: &str| {
+        let job = s.camp.rt.board.iter().find(|j| j.key == *key).unwrap().clone();
+        let reason = s.camp.stage_job(i, &job, &s.m, s.m.time).unwrap_err();
+        assert_eq!(reason, missing(item));
+        s.camp.report_failure(i, Some(key), &reason);
+        assert!(s.camp.defer_shortage(i, key, &reason, s.m.time));
+    };
+    wait(&mut s, 0, &stone, STONE);
+    wait(&mut s, 0, &plank, PLANKS);
+    wait(&mut s, 1, &plank, PLANKS);
+    assert_eq!(s.camp.colonists[0].status, missing(STONE).line());
+    assert_eq!(s.camp.colonists[1].status, missing(PLANKS).line());
+    // The next order has the same missing planks but no stone requirement.
+    wait(&mut s, 0, &other, PLANKS);
+    assert_eq!(s.camp.colonists[0].status, missing(PLANKS).line());
+    assert!(s.camp.cancel_order(s.order));
+    assert_eq!(s.camp.colonists[0].status, missing(PLANKS).line());
+    assert_eq!(s.camp.colonists[1].status, idle());
+    assert!(s.camp.cancel_order(second));
+    assert_eq!(s.camp.colonists[0].status, idle());
+    assert!(s.camp.rt.material_status.is_empty());
+}
+
+#[test]
+fn material_budget_waiting_status_clears_only_its_own_line_when_disabled() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.rt.rules.task_queue = true;
+    for c in &mut camp.colonists {
+        c.priorities = Priorities([0; WORKS]);
+        c.priorities.set(Work::Build, 1);
+    }
+    let order = camp.add_order(material_grid(1, 0), [7,64,0], 0, None).unwrap();
+    // One dispatch fails and the next sees the deferred job.
+    for _ in 0..2 { camp.tick(&mut m); m.advance(); }
+    assert_eq!(camp.rt.material_status.len(), 2);
+    assert_eq!(camp.colonists[0].status, Reason::WaitingFor(STONE.into()).line());
+    camp.colonists[1].status = Reason::NoFood.line();
+    camp.rt.rules.task_queue = false;
+    camp.tick(&mut m);
+    assert!(camp.rt.material_status.is_empty());
+    assert_eq!(camp.colonists[0].status, idle());
+    assert_eq!(camp.colonists[1].status, Reason::NoFood.line());
+    m.advance();
+    add(m.containers.get_mut(&STOCK).unwrap(), STONE, 1);
+    assert!(camp.cancel_order(order));
+    camp.tick(&mut m);
+    assert_ne!(camp.colonists[0].status, Reason::WaitingFor(STONE.into()).line());
+    assert_eq!(camp.colonists[1].status, Reason::NoFood.line());
+}
+
+#[test]
+fn material_budget_waiting_status_survives_a_change_of_visible_stage_until_restock() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.task_queue = true;
+    camp.colonists[0].priorities = Priorities([0; WORKS]);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    let mut bp = material_grid(2, 0);
+    let torch = "minecraft:torch";
+    bp.parts[1].block = torch.into();
+    bp.parts[1].item = torch.into();
+    let pos = [7,64,0];
+    block(&mut m, pos, STONE);
+    let order = camp.add_order(bp, pos, 0, None).unwrap();
+    camp.tick(&mut m);
+    assert_eq!(camp.colonists[0].status, Reason::WaitingFor(torch.into()).line());
+    // Losing a solid part hides the torch from dispatch, but it is still missing.
+    m.blocks.remove(&pos);
+    m.advance();
+    camp.tick(&mut m);
+    let demand = &camp.rt.demand[&order];
+    assert_eq!(demand.remaining.get(torch), Some(&1));
+    assert!(!demand.next.iter().any(|k| k == torch));
+    assert_eq!(camp.colonists[0].status, Reason::WaitingFor(torch.into()).line());
+    add(m.containers.get_mut(&STOCK).unwrap(), torch, 1);
+    m.advance();
+    camp.tick(&mut m);
+    assert_eq!(camp.colonists[0].status, Reason::WaitingFor(STONE.into()).line());
+}
+
+#[test]
+fn material_budget_waiting_status_does_not_replace_other_activity_on_queue_or_take_failure() {
+    let mut s = material_site(1, 0);
+    let job = material_jobs(&s).remove(0);
+    s.camp.colonists[0].queue.push(job.key.clone());
+    s.camp.rt.claims.insert(job.key.clone(), s.id);
+    s.camp.colonists[0].status = Reason::NoFood.line();
+    assert!(!s.camp.queue_next(0, &s.m, s.m.time));
+    assert!(s.camp.awaiting_material(s.id, &job.key, STONE));
+    assert!(!s.camp.rt.claims.contains_key(&job.key));
+    assert_eq!(s.camp.colonists[0].status, Reason::NoFood.line());
+    assert!(s.camp.rt.material_status.is_empty());
+
+    // The chest loses its last item after staging but before the real take.
+    let mut s = material_site(1, 1);
+    let job = material_jobs(&s).remove(0);
+    let task = s.camp.stage_job(0, &job, &s.m, s.m.time).unwrap();
+    assert!(!task.reserved.is_empty());
+    s.camp.colonists[0].task = Some(task);
+    s.camp.colonists[0].status = Reason::NoFood.line();
+    s.m.containers.get_mut(&CHEST_A).unwrap().clear();
+    let here = [8.5,100.,39.5];
+    s.m.pos.insert(s.id, here);
+    let now = s.m.time;
+    s.camp.run_stage(0, &mut s.m, here, now);
+    assert!(s.camp.awaiting_material(s.id, &job.key, STONE));
+    assert!(s.camp.colonists[0].task.is_none());
+    assert_eq!(s.camp.colonists[0].status, Reason::NoFood.line());
+    assert!(s.camp.rt.reserved.is_empty());
+    assert!(s.camp.rt.material_status.is_empty());
+}
+
+#[test]
+fn material_budget_waiting_status_follows_restock_and_cargo_without_blocking_work() {
+    let mut s = material_site(2, 0);
+    let order = s.camp.orders.iter_mut().find(|o| o.id == s.order).unwrap();
+    order.blueprint.parts[1].block = PLANKS.into();
+    order.blueprint.parts[1].item = PLANKS.into();
+    s.camp.plan(&s.m);
+    let stone = JobKey::Place { order: s.order, part: 0 };
+    let plank = JobKey::Place { order: s.order, part: 1 };
+    for (key, item) in [(&stone, STONE), (&plank, PLANKS)] {
+        s.camp.report_failure(0, Some(key), &Reason::WaitingFor(item.into()));
+        assert!(s.camp.defer_shortage(0, key, &Reason::WaitingFor(item.into()), s.m.time));
+    }
+    s.camp.plan(&s.m);
+    assert_eq!(s.camp.colonists[0].status, Reason::WaitingFor(STONE.into()).line());
+    s.m.cargo.entry(s.id).or_default().insert(STONE.into(), 1);
+    s.camp.plan(&s.m);
+    assert_eq!(s.camp.colonists[0].status, Reason::WaitingFor(PLANKS.into()).line());
+    assert_eq!(s.camp.choose(0, &s.m).unwrap().key, stone);
+    s.m.containers.get_mut(&CHEST_A).unwrap().insert(PLANKS.into(), 1);
+    s.camp.plan(&s.m);
+    assert_eq!(s.camp.colonists[0].status, idle());
+    assert!(!s.camp.awaiting_material(s.id, &plank, PLANKS));
+    assert!(s.camp.rt.material_status.is_empty());
+    assert!(run(&mut s.camp, &mut s.m, 1000, |camp, _| camp.orders.iter().all(|o| o.done)));
+    assert!(s.camp.rt.reserved.is_empty());
+}
+
+#[test]
+fn material_budget_waiting_status_distinguishes_a_peers_pack_from_accessible_stock() {
+    let mut s = material_site(1, 0);
+    let peer = s.camp.colonists[1].id;
+    let spawn = s.m.pos.remove(&peer).unwrap();
+    s.camp.tick(&mut s.m);
+    let waiting = Reason::WaitingFor(STONE.into()).line();
+    assert_eq!(s.camp.colonists[0].status, waiting);
+    s.m.advance();
+    s.m.pos.insert(peer, spawn);
+    s.m.cargo.entry(peer).or_default().insert(STONE.into(), 1);
+    s.camp.tick(&mut s.m);
+    assert!(matches!(s.camp.colonists[1].task.as_ref().map(|t| &t.kind),
+        Some(TaskKind::Job(JobKey::Place { order, .. })) if *order == s.order));
+    s.camp.plan(&s.m);
+    assert!(s.camp.order_missing(s.order).is_empty());
+    assert_eq!(s.camp.rt.demand[&s.order].remaining[STONE], 1);
+    assert_eq!(s.camp.colonists[0].status, waiting);
+    s.m.advance();
+    assert!(run(&mut s.camp, &mut s.m, 1000, |camp, _| camp.orders.iter().all(|o| o.done)));
+    assert_eq!(s.standing(), 1);
+    assert_ne!(s.camp.colonists[0].status, waiting);
+    assert!(s.camp.rt.material_status.is_empty());
+    assert!(s.camp.rt.reserved.is_empty());
+}
+
+#[test]
+fn material_budget_waiting_status_follows_a_peers_reservation_and_worker_access() {
+    let mut s = material_site(1, 0);
+    let peer = s.camp.colonists[1].id;
+    let spawn = s.m.pos.remove(&peer).unwrap();
+    s.camp.tick(&mut s.m);
+    let waiting = Reason::WaitingFor(STONE.into()).line();
+    assert_eq!(s.camp.colonists[0].status, waiting);
+    s.m.advance();
+    s.m.pos.insert(peer, spawn);
+    s.m.containers.get_mut(&CHEST_A).unwrap().insert(STONE.into(), 1);
+    let job = material_jobs(&s).remove(0);
+    let task = s.camp.stage_job(1, &job, &s.m, s.m.time).unwrap();
+    s.camp.rt.claims.insert(job.key.clone(), peer);
+    s.camp.colonists[1].task = Some(task);
+    s.camp.plan(&s.m);
+    assert!(s.camp.order_missing(s.order).is_empty());
+    assert_eq!(s.camp.rt.reserved.get(&(CHEST_A, STONE.into())), Some(&1));
+    assert_eq!(s.camp.colonists[0].status, waiting);
+    s.camp.abort(1);
+    assert!(s.camp.rt.reserved.is_empty());
+    s.camp.rt.no_path.insert((s.id, CHEST_A), s.m.time + 100);
+    s.camp.plan(&s.m);
+    assert_eq!(s.camp.colonists[0].status, waiting);
+    s.camp.rt.no_path.remove(&(s.id, CHEST_A));
+    s.camp.plan(&s.m);
+    assert_eq!(s.camp.colonists[0].status, idle());
+    assert!(s.camp.rt.material_status.is_empty());
+    assert!(run(&mut s.camp, &mut s.m, 1000, |camp, _| camp.orders.iter().all(|o| o.done)));
+    assert_eq!(s.standing(), 1);
+    assert!(s.camp.rt.reserved.is_empty());
+    assert_eq!(s.camp.rt.build_supply.reserved_total(STONE), 0);
+}
+
+#[test]
+fn a_shortage_does_not_hide_the_seventh_job_or_block_a_carrier() {
+    let mut s = material_site(7, 7);
+    // First six jobs use stone and the last uses planks. Lose the chest's
+    // stone after planning, while another worker carries a single stone.
+    let order = s.camp.orders.iter_mut().find(|o|o.id==s.order).unwrap();
+    order.blueprint.parts[6].block = PLANKS.into();
+    order.blueprint.parts[6].item = PLANKS.into();
+    s.m.containers.get_mut(&CHEST_A).unwrap().insert(PLANKS.into(), 1);
+    s.camp.plan(&s.m);
+    let first = material_jobs(&s);
+    assert_eq!(first.len(), PLACE_WINDOW);
+    assert!(first.iter().all(|j| matches!(&j.detail,jobs::Detail::Place { item,.. } if item==STONE)));
+    s.m.containers.get_mut(&CHEST_A).unwrap().remove(STONE);
+    for i in 0..2 {
+        let err = s.camp.stage_job(i, &first[0], &s.m, s.m.time).unwrap_err();
+        assert_eq!(err, Reason::WaitingFor(STONE.into()));
+        assert!(s.camp.defer_shortage(i,&first[0].key,&err,s.m.time));
+    }
+    s.camp.plan(&s.m);
+    let seventh = JobKey::Place { order:s.order, part:6 };
+    assert_eq!(s.camp.choose(0,&s.m).unwrap().key,seventh);
+    let carrier = s.camp.colonists[1].id;
+    s.m.cargo.entry(carrier).or_default().insert(STONE.into(),1);
+    let held = s.camp.choose(1,&s.m).unwrap();
+    assert!(first.iter().any(|j| j.key==held.key));
+    assert!(!s.camp.rt.backoff.contains_key(&held.key));
+    s.m.containers.get_mut(&CHEST_A).unwrap().insert(STONE.into(), 5);
+    s.camp.plan(&s.m);
+    assert!(!s.camp.material_delayed(s.order,STONE));
+    assert!(s.camp.stage_job(0,&first[0],&s.m,s.m.time).is_ok());
+}
+
+#[test]
+fn a_fill_shortage_leaves_the_next_supplied_cell_visible() {
+    let mut s = material_site(8, 8);
+    let survey = crate::core::site::Survey {
+        dig:vec![], fill:(0..7).map(|x| [x,98,25]).collect(), blocked:None, unloaded:false,
+    };
+    let key = JobKey::Fill { order:s.order, pos:survey.fill[0] };
+    let missing = Reason::WaitingFor("minecraft:dirt".into());
+    assert!(s.camp.defer_shortage(0,&key,&missing,s.m.time));
+    let mut board = Vec::new();
+    let order = s.camp.orders.iter().find(|o|o.id==s.order).unwrap();
+    assert!(s.camp.plan_fill(order,&survey,1,&[],&mut board));
+    assert_eq!(board[0].at,survey.fill[6]);
+    assert!(board.iter().any(|j|j.key==key));
+    s.camp.rt.rules.task_queue = false;
+    board.clear();
+    assert!(s.camp.plan_fill(order,&survey,1,&[],&mut board));
+    assert_eq!(board.len(),PLACE_WINDOW);
+    assert!(!board.iter().any(|j|j.at==survey.fill[6]));
+}
+
+#[test]
+fn material_budget_unpinned_builders_honour_rank_and_finish_both_orders() {
+    let mut s = material_site(4,44);
+    let second = s.camp.add_order(material_grid(40,0),[-14,100,15],0,None).unwrap();
+    s.camp.set_priority(second,9).unwrap();
+    s.camp.plan(&s.m);
+    for i in 0..2 {
+        assert!(matches!(s.camp.choose(i,&s.m).unwrap().key,JobKey::Place { order,.. } if order==second));
+    }
+    let mut observed = [false;2];
+    for _ in 0..5000 {
+        s.camp.tick(&mut s.m);
+        for (i,c) in s.camp.colonists.iter().enumerate() {
+            if let Some(TaskKind::Job(JobKey::Place {order,..})) = c.task.as_ref().map(|t| &t.kind) {
+                if !observed[i] { assert_eq!(*order,second); observed[i] = true; }
+            }
+        }
+        let source = s.m.containers[&CHEST_A].get(STONE).copied().unwrap_or(0);
+        let promised = s.camp.rt.reserved.get(&(CHEST_A,STONE.into())).copied().unwrap_or(0)
+            + s.camp.rt.build_supply.reserved_at(CHEST_A,STONE);
+        assert!(promised <= source);
+        let placed: u32 = s.camp.orders.iter().map(|o| (0..o.blueprint.parts.len())
+            .filter(|&i| s.m.block(o.part_pos(i)).id()==Some(STONE)).count() as u32).sum();
+        let unplaced = s.m.containers.values().chain(s.m.cargo.values()).map(|p|p.get(STONE).copied().unwrap_or(0)).sum::<u32>();
+        assert_eq!(placed+unplaced,44);
+        if s.camp.orders.iter().all(|o|o.done) { break; }
+        s.m.advance();
+    }
+    assert_eq!(observed,[true,true]);
+    assert!(s.camp.orders.iter().all(|o|o.done));
+    assert!(s.camp.rt.reserved.is_empty());
+    assert!(!s.camp.rt.claims.keys().any(task_queue::queueable));
+}
+
+#[test]
+fn material_budget_two_orders_run_to_completion_with_tight_and_surplus_stock() {
+    for stock in [44, 100] {
+        let mut s = material_site(4, stock);
+        s.m.containers.get_mut(&CHEST_A).unwrap().insert(PLANKS.into(), 40);
+        let second = s.camp.add_order(material_grid(40, 40), [-14,100,15], 0, None).unwrap();
+        s.camp.set_priority(s.order, 10).unwrap();
+        let orders = [s.order, second];
+        for (i, oid) in orders.into_iter().enumerate() {
+            let c = &mut s.camp.colonists[i];
+            c.workplace = Some(10 + i as u32);
+            let o = s.camp.orders.iter_mut().find(|o| o.id == oid).unwrap();
+            o.claimed_by = Some(c.id);
+            o.claimed_hut = c.workplace;
+        }
+        s.camp.plan(&s.m);
+        let mut started = [false; 2];
+        for tick in 0..6000 {
+            s.camp.tick(&mut s.m);
+            let mut held = HashMap::new();
+            for (i,c) in s.camp.colonists.iter().enumerate() {
+                let Some(task) = &c.task else { continue };
+                if let TaskKind::Job(JobKey::Place { order, .. }) = task.kind {
+                    assert_eq!(order, orders[i]);
+                    if !task.reserved.is_empty() && !started[i] {
+                        started[i] = true;
+                        let n: u32 = task.reserved.iter().map(|r| r.2).sum();
+                        assert!(n <= BUILDER_LOAD);
+                        if i == 0 { assert_eq!(task.reserved, vec![(CHEST_A, STONE.into(), 4)]); }
+                    }
+                }
+                for (p, k, n) in &task.reserved { *held.entry((*p,k.clone())).or_insert(0u32) += n; }
+            }
+            assert_eq!(held, s.camp.rt.reserved, "tick {tick}");
+            for (item, initial) in [(STONE,stock),(PLANKS,40)] {
+                let chest = s.m.containers[&CHEST_A].get(item).copied().unwrap_or(0);
+                let promised = held.get(&(CHEST_A,item.into())).copied().unwrap_or(0)
+                    + s.camp.rt.build_supply.reserved_at(CHEST_A, item);
+                assert!(promised <= chest, "overcommitted {item} at tick {tick}");
+                let placed: u32 = s.camp.orders.iter().map(|o| (0..o.blueprint.parts.len())
+                    .filter(|&i| s.m.block(o.part_pos(i)).id() == Some(item)).count() as u32).sum();
+                let accounted: u32 = s.m.cargo.values().chain(s.m.containers.values()).map(|m| m.get(item).copied().unwrap_or(0)).sum();
+                let loose: u32 = s.m.loose.iter().filter(|l| l.item == item).map(|l| l.count).sum();
+                assert_eq!(initial, placed + accounted + loose, "{item} tick {tick}");
+            }
+            if s.camp.orders.iter().all(|o| o.done) { break; }
+            s.m.advance();
+        }
+        assert_eq!(started, [true, true]);
+        assert!(s.camp.orders.iter().all(|o| o.done));
+        assert!(s.camp.rt.reserved.is_empty() && s.camp.rt.demand.is_empty());
+        assert!(s.camp.rt.claims.keys().all(|key| !task_queue::queueable(key)));
+        for k in [STONE, PLANKS] { assert_eq!(s.camp.rt.build_supply.reserved_total(k), 0); }
+    }
+}
+
+#[test]
+fn material_budget_tops_up_partial_stacks_on_the_same_trip_only_to_demand() {
+    let mut s = material_site(4, 4);
+    assert!(s.camp.cancel_order(s.order));
+    s.camp.colonists[1].priorities.set(Work::Build, 0);
+    s.m.containers.get_mut(&CHEST_A).unwrap().insert(PLANKS.into(), 100);
+    s.m.cargo.entry(s.id).or_default().insert(PLANKS.into(), 3);
+    s.order = s.camp.add_order(material_grid(4, 8), [0, 100, 25], 0, None).unwrap();
+    s.camp.plan(&s.m);
+    let job = material_jobs(&s).into_iter().find(|j| matches!(&j.detail, jobs::Detail::Place { item, .. } if item == STONE)).unwrap();
+    assert_eq!(material_test_fetch(&mut s, &job, 0), 4);
+    assert_eq!(s.camp.rt.reserved.get(&(CHEST_A, PLANKS.into())), Some(&5));
+    assert_eq!(s.m.cargo(s.id).get(PLANKS), Some(&3));
+}
+
+#[test]
+fn material_budget_respects_load_and_missing_plan_and_returns_surplus() {
+    for (load, missing, expected) in [(62,false,2),(64,false,1),(0,true,1)] {
+        let (mut s,a,_) = material_test_site();
+        if missing { s.camp.rt.demand.clear(); }
+        if load > 0 { s.m.cargo.entry(s.id).or_default().insert("minecraft:dirt".into(),load); }
+        assert_eq!(material_test_fetch(&mut s,&a,0),expected);
+        if load > 0 {
+            let stage = s.camp.colonists[0].task.as_ref().unwrap().stages.front().unwrap();
+            assert!(matches!(&stage.action, jobs::Action::Put { item, count, .. } if item == "minecraft:dirt" && *count == load));
+        }
+    }
+}
+
+#[test]
+fn material_budget_surplus_returns_recheck_chest_permissions() {
+    for leave_claim in [true, false] {
+        let (mut s, job, _) = material_test_site();
+        s.m.cargo.entry(s.id).or_default().insert("minecraft:dirt".into(), 10);
+        assert!(material_test_fetch(&mut s, &job, 0) > 0);
+        let stage = s.camp.colonists[0].task.as_ref().unwrap().stages.front().unwrap();
+        assert!(matches!(stage.action, jobs::Action::Put { .. }) && stage.colony_chest);
+        if leave_claim { s.camp.center = [1000, 100, 1000]; }
+        else { s.camp.colony_chests.toggle_keep_out(CHEST_A); }
+        let at = [7.5, 100., 40.5];
+        s.m.pos.insert(s.id, at);
+        s.camp.run_stage(0, &mut s.m, at, 1_000_001);
+        assert!(s.camp.colonists[0].task.is_none());
+        assert!(s.camp.rt.reserved.is_empty() && !s.camp.rt.claims.contains_key(&job.key));
+        assert_eq!(s.m.cargo(s.id).get("minecraft:dirt"), Some(&10));
+        assert_eq!(s.m.containers[&CHEST_A], Counts::from([(STONE.into(), 20)]));
+    }
+}
+
+#[test]
+fn material_budget_charges_only_actual_placements_between_surveys() {
+    for external in [false, true] {
+        let (mut s, a, _) = material_test_site();
+        assert_eq!(s.m.take(s.id,CHEST_A,Face::Up,STONE,1),Ok(1));
+        s.camp.plan(&s.m);
+        assert_eq!(material_test_fetch(&mut s,&a,0),0);
+        s.camp.colonists[0].task.as_mut().unwrap().stages[0].dwell = 0;
+        if external {
+            s.m.blocks.insert(a.at,BlockView::Block { id:STONE.into(), mature:false });
+            s.camp.plan(&s.m);
+        }
+        let at = s.m.pos[&s.id];
+        s.camp.run_stage(0,&mut s.m,at,1_000_001);
+        assert_eq!(s.camp.rt.demand[&s.order].remaining[STONE],19);
+        assert_eq!(s.camp.rt.build_wanted[STONE],19);
+        assert_eq!(s.m.cargo(s.id).get(STONE).copied().unwrap_or(0),u32::from(external));
+    }
+}
+
+#[test]
+fn material_budget_credits_only_the_assigned_builder_and_only_once() {
+    let (mut s,a,b) = material_test_site();
+    let other = s.camp.colonists[1].id;
+    s.camp.claim_order(1, &b.key);
+    s.m.cargo.entry(other).or_default().insert(STONE.into(), 17);
+    assert_eq!(material_test_fetch(&mut s,&a,0),3);
+    s.camp.abort(0);
+    let second = s.camp.add_order(material_grid(20,0), [-14,100,15], 0, None).unwrap();
+    // A stale claim on A must not count the load that is working on B.
+    let key = JobKey::Place { order: second, part: 0 };
+    s.camp.colonists[1].task = Some(Task::new(TaskKind::Job(key),vec![],vec![],s.m.time));
+    let packs = s.camp.builder_packs(&s.m, s.m.time);
+    assert_eq!(packs[&second][STONE],17);
+    assert!(!packs.contains_key(&s.order));
+    s.camp.colonists[1].priorities.set(Work::Build,0);
+    assert!(s.camp.builder_packs(&s.m, s.m.time).is_empty());
+}
+
+#[test]
+fn material_budget_disabled_queue_preserves_legacy_batching() {
+    let (mut s, a, _) = material_test_site();
+    s.camp.rt.rules.set("task_queue", "false").unwrap();
+    assert_eq!(material_test_fetch(&mut s, &a, 0), 20);
+    let (mut enabled, a, _) = material_test_site();
+    enabled.camp.rt.rules.set("task_queue", "true").unwrap();
+    assert_eq!(material_test_fetch(&mut enabled, &a, 0), 10);
+}
+
+#[test]
+fn material_budget_ignores_backed_off_or_claimed_idle_opportunities() {
+    for backed_off in [false, true] {
+        let (mut s, a, b) = material_test_site();
+        if backed_off {
+            s.camp.rt.backoff.insert(b.key.clone(), (s.m.time + 100, Reason::NoPath));
+        } else {
+            s.camp.rt.claims.insert(b.key.clone(), s.camp.colonists[0].id);
+        }
+        assert_eq!(material_test_fetch(&mut s, &a, 0), 20, "backed_off={backed_off}");
+    }
+}

@@ -1321,6 +1321,10 @@ pub trait World {
     }
     /// Whether a lying item may be taken by a colonist (old enough, no pickup delay, no target or owner).
     fn ground_pickable(&self, _handle: u64) -> bool { true }
+    /// The current position of an explicitly assigned loose stack.
+    fn loose_position(&self, handle: u64, near: Pos) -> Option<Vec3> {
+        self.items(near, 3).into_iter().find(|l| l.handle == handle).map(|l| l.pos)
+    }
     /// Picks up a lying item into cargo (the colonist must be beside it); how many it took.
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         let _ = (c, handle);

@@ -607,6 +607,100 @@ fn a_stack_larger_than_the_need_is_fetched_whole_and_the_order_completes() {
 }
 
 #[test]
+fn ground_stack_selection_resumes_with_a_reachable_alternative_for_build_fill_and_delivery() {
+    use crate::core::jobs::{Action, Detail, Job};
+    for kind in 0..3 {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        camp.rt.rules.task_queue = true;
+        let id = camp.colonists[0].id;
+        camp.colonists[0].priorities = Priorities([0; WORKS]);
+        camp.colonists[0].priorities.set(Work::Build, 1);
+        flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+        camp.add_zone(ZoneKind::Stockpile, [3,61,3], [5,61,5]).unwrap();
+        for y in 61..64 { m.blocks.insert([4,y,4], BlockView::Air); }
+        m.loose = vec![loose_planks(1, [4.5,61.,4.5], 4), loose_planks(2, [10.5,64.,10.5], 2)];
+        let at = [5,64,5];
+        assert_eq!(camp.ground_source(&m, PLANKS, at, 64).unwrap().handle, 1);
+        if kind == 0 {
+            let order = camp.place_order(planks_bp(1), at, 0, None, &[], None).unwrap();
+            for _ in 0..500 {
+                camp.tick(&mut m);
+                assert!(camp.rt.reserved.is_empty());
+                assert!(!camp.rt.backoff.contains_key(&JobKey::Place { order, part: 0 }));
+                if camp.orders.iter().any(|o| o.id == order && o.done) { break; }
+                m.advance();
+            }
+            assert!(camp.orders.iter().any(|o| o.id == order && o.done));
+            assert_eq!(m.block(at).id(), Some(PLANKS));
+            assert_eq!(camp.rt.build_supply.reserved_total(PLANKS), 0);
+        } else {
+            let mut job = Job {
+                key: JobKey::Fill { order: 42, pos: at }, at, urgent: false,
+                detail: Detail::Place { pos: at, item: PLANKS.into(), block: PLANKS.into(), yaw: None, stand: at, props: vec![] },
+            };
+            if kind == 2 {
+                m.containers.insert(at, Counts::new());
+                job.key = JobKey::Deliver { order: 42, item: PLANKS.into(), batch: 0 };
+                job.detail = Detail::Deliver { item: PLANKS.into(), count: 4, to: at };
+            }
+            camp.rt.reach.begin(1);
+            assert!(matches!(camp.stage_job(0, &job, &m, 1), Err(Reason::NoPath)));
+            assert!(camp.rt.reach.route_waits(id) && !camp.retry_later(id, &job.key));
+            assert!(camp.rt.reserved.is_empty() && camp.claimed_pickups().is_empty());
+            // Even after a terrain notification invalidates the first result,
+            // resume the untested stack and reserve its actual amount.
+            camp.rt.reach.touch([4,63,4]);
+            camp.rt.reach.begin(2);
+            let task = camp.stage_job(0, &job, &m, 2).unwrap();
+            assert!(matches!(task.stages[0].action, Action::PickUp { handle: 2 }));
+            if kind == 2 { assert!(matches!(task.stages[1].action, Action::Put { count: 2, .. })); }
+            camp.colonists[0].task = Some(task);
+            camp.rt.claims.insert(job.key.clone(), id);
+            assert_eq!(camp.claimed_pickups().into_iter().collect::<Vec<_>>(), vec![2]);
+            for tick in 3..250 {
+                if camp.colonists[0].task.is_none() { break; }
+                let pos=m.pos[&id];
+                camp.run_stage(0, &mut m, pos, tick);
+                m.advance();
+            }
+            assert!(camp.colonists[0].task.is_none() && !camp.rt.claims.contains_key(&job.key));
+            if kind == 2 { assert_eq!(m.containers[&at].get(PLANKS), Some(&2)); }
+            else { assert_eq!(m.block(at).id(), Some(PLANKS)); }
+        }
+        assert_eq!(m.loose.len(), 1);
+        assert_eq!((m.loose[0].handle, m.loose[0].count), (1, 4));
+        assert!(camp.claimed_pickups().is_empty());
+    }
+}
+
+#[test]
+fn a_builder_stores_surplus_before_taking_a_whole_ground_stack() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.task_queue = true;
+    let id = camp.colonists[0].id;
+    camp.colonists[0].priorities = Priorities([0; WORKS]);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    add(m.cargo.entry(id).or_default(), "minecraft:dirt", 8);
+    m.loose = vec![loose_planks(1, [10.5, 64.0, 10.5], 64)];
+    let order = camp.place_order(planks_bp(2), [8, 64, 8], 0, None, &[], None).unwrap();
+    for _ in 0..500 {
+        camp.tick(&mut m);
+        assert!(m.cargo(id).values().sum::<u32>() <= camp::BUILDER_LOAD);
+        assert!(camp.rt.backoff.keys().all(|k| !matches!(k, JobKey::Place { order: o, .. } if *o == order)));
+        m.advance();
+        if camp.orders.iter().any(|o| o.id == order && o.done) { break; }
+    }
+    assert!(camp.orders.iter().any(|o| o.id == order && o.done));
+    assert!(m.loose.is_empty());
+    assert_eq!(m.containers[&STOCK].get("minecraft:dirt"), Some(&8));
+    let left = |bag: &Counts| bag.get(PLANKS).copied().unwrap_or(0);
+    assert_eq!(left(&m.cargo(id)) + left(&m.containers[&STOCK]), 62);
+}
+
+#[test]
 fn ground_stock_is_what_is_left_after_another_orders_reservation() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

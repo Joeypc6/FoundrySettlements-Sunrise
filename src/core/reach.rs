@@ -1,6 +1,6 @@
 //! #670, #674: one reach check, a cached and budgeted walk to a stand spot, decides both which monsters get fought and which jobs, chests and meals are taken.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::camp::{block_of, Camp};
 use super::jobs::{Job, JobKey};
@@ -11,10 +11,11 @@ use super::{manhattan, ColonistId, Creature, Pos, Vec3, World};
 pub const GIVE_UP_TICKS: u64 = 60;
 /// How long a given-up monster stays ignored while it stays where it was.
 const IGNORE_TICKS: u64 = 1200;
-/// Cells read and path searches paid per tick, over all colonists and monsters; past it a target is taken as reachable.
+/// Probe cells plus A* node allowances across all workers and monsters per tick.
+/// Without a remaining allowance, ordinary checks leave the verdict to walking.
 pub const BUDGET: usize = 24_000;
 /// What one A* search is charged: its visited-cell limit.
-const SEARCH_COST: usize = 2_000;
+const SEARCH_COST: usize = super::pathing::MAX_VISITED;
 /// Largest walkable area scanned around a target before the check gives up and lets the walk decide.
 const REGION_CAP: usize = 1_500;
 /// Answers kept at most; past it the cache starts over.
@@ -95,11 +96,24 @@ struct Seen {
     why: Option<&'static str>,
 }
 
+type PickupKey = (ColonistId, u64, Pos, Traversal);
+
 /// Runtime only.
 #[derive(Clone, Debug, Default)]
 pub struct ReachRt {
     pub now: u64,
     spent: usize,
+    pickups: HashMap<PickupKey, (Vec3, Vec3, Pos)>,
+    /// Only attempted searches may delay a repeat. An incomplete search waits
+    /// one planning interval. A deferred probe has no verdict or cooldown.
+    pickup_misses: HashMap<PickupKey, (Vec3, Vec3, u64)>,
+    missed_pickup_this_tick: bool,
+    /// A deferred worker gets the first new pickup probe on a later tick.
+    pickup_waiters: VecDeque<ColonistId>,
+    pickup_turn: Option<ColonistId>,
+    /// Which still-unclaimed ground stack to try when this job resumes.
+    ground_resume: HashMap<(ColonistId, JobKey), (u64, u64)>,
+    pub(super) deferred: HashSet<(ColonistId, JobKey)>,
     /// What each colonist could cross when last asked, so `blocks` reads the matching answer.
     ability: HashMap<ColonistId, Traversal>,
     seen: HashMap<(ColonistId, Subject, Traversal), Seen>,
@@ -121,13 +135,38 @@ fn centre(p: Pos) -> Vec3 {
 }
 
 impl ReachRt {
+    #[cfg(test)]
+    pub(super) fn charged(&self) -> usize { self.spent }
+
+    #[cfg(test)]
+    pub(super) fn pickup_waiters(&self) -> &VecDeque<ColonistId> { &self.pickup_waiters }
+
+    pub(super) fn clear_pickup_work(&mut self) {
+        self.pickup_waiters.clear();
+        self.pickup_turn = None;
+        self.ground_resume.clear();
+        self.pickup_misses.clear();
+        self.pickups.clear();
+        self.deferred.clear();
+        self.missed_pickup_this_tick = false;
+    }
+
     /// A new tick: the budget is renewed and stale answers are forgotten.
     pub fn begin(&mut self, now: u64) {
         if self.now == now {
             return;
         }
+        if now < self.now { self.clear_pickup_work(); }
         self.now = now;
-        self.spent = 0;
+        self.pickup_turn = self.pickup_waiters.pop_front();
+        // Charge the reserved probe now, within the existing budget. A worker
+        // that is no longer looking for a pickup loses its turn after one tick.
+        self.spent = if self.pickup_turn.is_some() { 2 * SEARCH_COST } else { 0 };
+        self.ground_resume.retain(|_, (_, until)| now < *until);
+        self.pickups.clear();
+        self.missed_pickup_this_tick = false;
+        self.pickup_misses.retain(|_, (_, _, until)| now < *until);
+        self.deferred.clear();
         self.seen.retain(|(_, subject, _), s| now >= s.at && now < s.at + subject.ttl(s.why.is_none()));
     }
 
@@ -137,8 +176,27 @@ impl ReachRt {
         self.seen.get(&(colonist, Subject::Site(target), ability)).is_some_and(|s| s.why.is_some())
     }
 
+    pub(super) fn route_waits(&self, id: ColonistId) -> bool {
+        self.deferred.iter().any(|(worker, _)| *worker == id)
+    }
+
+    fn take_pickup_turn(&mut self, id: ColonistId) -> bool {
+        if self.pickup_turn == Some(id) {
+            self.pickup_turn = None;
+            return true;
+        }
+        if self.pickup_turn.is_some() || self.missed_pickup_this_tick || self.spent + 2 * SEARCH_COST > BUDGET {
+            if !self.pickup_waiters.contains(&id) { self.pickup_waiters.push_back(id); }
+            return false;
+        }
+        self.spent += 2 * SEARCH_COST;
+        true
+    }
+
     /// A block changed at `p`: every verdict near it is forgotten.
     pub fn touch(&mut self, p: Pos) {
+        self.pickups.clear();
+        self.pickup_misses.clear();
         if self.seen.is_empty() {
             return;
         }
@@ -164,6 +222,13 @@ pub enum Verdict {
     Unreachable(&'static str),
     /// Not decided: unloaded, too big an area, or out of budget.
     Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pickup {
+    Ready(Pos),
+    Blocked,
+    Deferred,
 }
 
 /// The cells a colonist could stand on while working on `target`.
@@ -221,16 +286,30 @@ impl Camp {
                 return seen.why.is_none();
             }
         }
+        let bounded = self.rt.rules.task_queue;
+        // Reserve both possible searches, all five load samples and at least
+        // one new probe cell. Prior pickup reservations already count in spent.
+        if bounded && r.spent + 2 * SEARCH_COST + 5 >= BUDGET { return true; }
         let a = subject.spots().around;
         let loaded = [[0, 0], [a, a], [-a, -a], [a, -a], [-a, a]]
             .iter()
-            .all(|d| w.walk_cell([target[0] + d[0], target[1], target[2] + d[1]]).is_some() && !matches!(w.block([target[0] + d[0], target[1], target[2] + d[1]]), super::BlockView::Unloaded));
+            .all(|d| {
+                if bounded { r.spent += 1; }
+                let p = [target[0] + d[0], target[1], target[2] + d[1]];
+                w.walk_cell(p).is_some() && !matches!(w.block(p), super::BlockView::Unloaded)
+            });
         if !loaded || r.spent >= BUDGET {
             return true;
         }
         let before = probe.reads();
-        let answer = verdict(probe, from, target, subject.spots(), ability);
-        r.spent += probe.reads().saturating_sub(before) + 2 * SEARCH_COST;
+        let check = |p: &mut Probe| verdict(p, from, target, subject.spots(), ability);
+        let answer = if bounded {
+            probe.with_read_budget(BUDGET - r.spent - 2 * SEARCH_COST, check)
+        } else {
+            Some(check(probe))
+        };
+        r.spent += probe.reads() - before + 2 * SEARCH_COST;
+        let Some(answer) = answer else { return true };
         if r.seen.len() >= CACHE_MAX {
             r.seen.clear();
         }
@@ -271,11 +350,119 @@ impl Camp {
         !matches!(job.key, JobKey::Defend { .. }) && !super::fire_fighting::is_fire_work(&job.key)
     }
 
+    /// A path down need not work in reverse. Find a spot within actual pickup
+    /// range and check the onward leg before committing to either walk.
+    fn pickup_route(&mut self, i: usize, w: &dyn World, handle: u64, near: Pos, dest: Pos) -> Pickup {
+        let id = self.colonists[i].id;
+        let Some(from) = w.colonist_pos(id) else { return Pickup::Blocked };
+        let Some(at) = w.loose_position(handle, near).filter(|p| block_of(*p) == near) else { return Pickup::Blocked };
+        let ability = w.traversal(id);
+        let key = (id, handle, dest, ability);
+        let reach = &mut self.rt.reach;
+        if let Some(&(start, target, stand)) = reach.pickups.get(&key) {
+            if start == from && target == at { return Pickup::Ready(stand); }
+        }
+        if let Some(&(start, target, _)) = reach.pickup_misses.get(&key) {
+            if start == from && target == at { return Pickup::Blocked; }
+        }
+        // A failed return search can visit both entire frontiers. Spread clusters
+        // of inaccessible stacks across ticks while keeping higher priorities.
+        if !reach.take_pickup_turn(id) { return Pickup::Deferred; }
+        let read = |p| super::escape::base(w, p);
+        let (stand, incomplete) = super::pathing::pickup_spot(&read, from, at, dest, ability);
+        let Some(stand) = stand else {
+            reach.missed_pickup_this_tick = true;
+            let retry = if incomplete { super::camp::PLAN_EVERY } else { FRESH };
+            reach.pickup_misses.insert(key, (from, at, reach.now + retry));
+            return Pickup::Blocked;
+        };
+        reach.pickups.insert(key, (from, at, stand));
+        Pickup::Ready(stand)
+    }
+
+    fn collection_route(&mut self, i: usize, w: &dyn World, job: &Job) -> Pickup {
+        let (JobKey::Collect { handle }, super::jobs::Detail::Collect { item }) = (&job.key, &job.detail) else { return Pickup::Blocked };
+        let Some(store) = self.deposit_dest(item, self.center, &[]) else { return Pickup::Blocked };
+        self.pickup_route(i, w, *handle, job.at, store)
+    }
+
+    /// A nearer stack can sit at the bottom of a shaft. Try the next eligible
+    /// one, preserving progress if this tick cannot pay for another route check.
+    pub(super) fn ground_for_job(&mut self, i: usize, w: &dyn World, job: &Job, item: &str, near: Pos,
+        max: u32, dest: Pos, now: u64) -> Result<Option<super::Loose>, super::Reason> {
+        if !self.rt.rules.task_queue || !matches!(job.key, JobKey::Place { .. } | JobKey::Fill { .. } | JobKey::Deliver { .. }) {
+            return Ok(self.ground_source(w, item, near, max));
+        }
+        let mut stacks = self.with_ground(w, |all| all.iter().filter(|l| l.item == item && l.count <= max).cloned().collect::<Vec<_>>());
+        if stacks.is_empty() { return Ok(None); }
+        stacks.sort_by_key(|l| (manhattan(block_of(l.pos), near), l.handle));
+        let id = self.colonists[i].id;
+        let key = (id, job.key.clone());
+        let first = self.rt.reach.ground_resume.remove(&key)
+            .and_then(|(handle, _)| stacks.iter().position(|l| l.handle == handle)).unwrap_or(0);
+        for l in stacks.into_iter().skip(first) {
+            match self.pickup_route(i, w, l.handle, block_of(l.pos), dest) {
+                Pickup::Ready(_) => return Ok(Some(l)),
+                // Neither a partial approach nor an unreachable destination is
+                // safe. A later stack can still have a complete, cheaper route.
+                Pickup::Blocked => continue,
+                Pickup::Deferred => {
+                    self.rt.reach.ground_resume.insert(key.clone(), (l.handle, now + FRESH));
+                    self.rt.reach.deferred.insert(key);
+                    return Err(super::Reason::NoPath);
+                }
+            }
+        }
+        self.rt.retry_after.entry(id).or_default().insert(job.key.clone(), now + super::camp::PLAN_EVERY);
+        Err(super::Reason::NoPath)
+    }
+
+    /// Check ground sources too, before creating any reservations for the task.
+    pub(super) fn pickup_stages(&mut self, i: usize, w: &dyn World, job: &Job, stages: &mut [super::jobs::Stage], now: u64) -> Result<(), super::Reason> {
+        if !matches!(job.key, JobKey::Collect { .. } | JobKey::Place { .. } | JobKey::Fill { .. } | JobKey::Deliver { .. }) { return Ok(()); }
+        let id = self.colonists[i].id;
+        for idx in 0..stages.len() {
+            let super::jobs::Action::PickUp { handle } = stages[idx].action else { continue };
+            let route = match stages.get(idx + 1) {
+                Some(next) => self.pickup_route(i, w, handle, stages[idx].at, next.at),
+                None => self.collection_route(i, w, job),
+            };
+            match route {
+                Pickup::Ready(at) => stages[idx].at = at,
+                Pickup::Blocked => {
+                    self.rt.retry_after.entry(id).or_default().insert(job.key.clone(), now + 40);
+                    return Err(super::Reason::NoPath);
+                }
+                Pickup::Deferred => {
+                    self.rt.reach.deferred.insert((id,job.key.clone()));
+                    return Err(super::Reason::NoPath);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The best open job colonist `i` can walk to: an unreachable one is remembered and the next is taken at once.
     pub(crate) fn choose_reachable(&mut self, i: usize, w: &dyn World, now: u64, probe: &mut Probe) -> Option<Job> {
         let mut skipped = None;
         for _ in 0..TRIES {
             let Some(job) = self.choose(i, w) else { break };
+            if self.rt.rules.task_queue && matches!(job.key, JobKey::Collect { .. }) {
+                // A deferred higher priority job still outranks queued work. Dispatch
+                // will retry its check without marking either the job or site blocked.
+                let id = self.colonists[i].id;
+                match self.collection_route(i, w, &job) {
+                    Pickup::Ready(_) => return Some(job),
+                    Pickup::Deferred => {
+                        self.rt.reach.deferred.insert((id, job.key.clone()));
+                        return Some(job);
+                    }
+                    Pickup::Blocked => {}
+                }
+                self.rt.retry_after.entry(id).or_default().insert(job.key, now + 40);
+                skipped = Some(job.at);
+                continue;
+            }
             if !Self::checks_reach(&job) || self.reach_check(i, w, now, probe, job.at) {
                 return Some(job);
             }

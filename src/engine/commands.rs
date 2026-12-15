@@ -261,6 +261,46 @@ fn overworld_time(host: &mut dyn ServerHost) -> u64 {
     host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64
 }
 
+fn queue_snapshot_enabled(value: Option<&str>) -> bool { value == Some("1") }
+
+fn snapshot_in_session(snapshot: &str, session: &str) -> Option<serde_json::Value> {
+    let value = serde_json::from_str::<serde_json::Value>(snapshot).ok()?;
+    (value["session"].as_str() == Some(session)).then_some(value)
+}
+
+fn queue_snapshot_request(host: &mut dyn ServerHost, source: &CommandSource, id: u32, session: &str) -> Answer {
+    if !queue_snapshot_enabled(std::env::var("FOUNDRY_QUEUE_SNAPSHOT").ok().as_deref()) {
+        return fail(lit("Queue snapshots are disabled."));
+    }
+    let player = player_of(source)?;
+    let at = player.entity().position(&*host);
+    let request = with_state(|state| {
+        let i = camp_of(state, player.uuid(), at)?;
+        state.camps[i].request_queue_snapshot(id, session)
+    });
+    let Some((request_id, after_tick)) = request else { return fail(lit("Snapshot request refused.")) };
+    say(host, lit(::serde_json::json!({"session": session, "request_id": request_id, "after_tick": after_tick, "order": id}).to_string()));
+    Ok(1)
+}
+
+fn queue_snapshot(host: &mut dyn ServerHost, source: &CommandSource, request_id: u32, session: &str) -> Answer {
+    if !queue_snapshot_enabled(std::env::var("FOUNDRY_QUEUE_SNAPSHOT").ok().as_deref()) { return fail(lit("Queue snapshots are disabled.")); }
+    let player = player_of(source)?;
+    let Some(level) = host.level(DIMENSION) else { return fail(lit("The overworld is not loaded.")) };
+    let Some(time) = level.game_time(&*host).filter(|&t| t >= 0) else { return fail(lit("World time is unavailable.")) };
+    let at = player.entity().position(&*host);
+    let snapshot = with_state(|state| {
+        let i = camp_of(state, player.uuid(), at)?;
+        let (id, value) = state.camps[i].rt.queue_snapshot_ready.as_ref()?;
+        (*id == request_id).then(|| value.clone())
+    });
+    let Some(snapshot) = snapshot else { return fail(lit("Snapshot is not ready.")) };
+    let Some(mut value) = snapshot_in_session(&snapshot, session) else { return fail(lit("Snapshot session differs or is invalid.")) };
+    value["observed_world_tick"] = time.into();
+    say(host, lit(value.to_string()));
+    Ok(1)
+}
+
 fn mutate_camp_view<R>(state: &mut State, i: usize, f: impl FnOnce(&mut Camp, &mut State) -> R) -> R {
     let mut camp = std::mem::replace(&mut state.camps[i], Camp::new(0, "", [0, 0, 0]));
     let out = f(&mut camp, state);
@@ -1756,6 +1796,8 @@ pub fn all() -> Vec<CommandRegistration> {
                 }
             })
         }),
+        Command::op("foundry debug queue_snapshot_request <id:integer(1,1000000)> <session:word>", 2).executes(|host, source, cmd| queue_snapshot_request(host, source, int(cmd, "id").unwrap_or(0) as u32, word(cmd, "session").unwrap_or_default())),
+        Command::op("foundry debug queue_snapshot <request:integer(1,2147483647)> <session:word>", 2).executes(|host, source, cmd| queue_snapshot(host, source, int(cmd, "request").unwrap_or(0) as u32, word(cmd, "session").unwrap_or_default())),
         Command::new("foundry order <id:integer(1,1000000)>").executes(|host, source, cmd| {
             let id = int(cmd, "id").unwrap_or(0) as u32;
             with_view(host, source, |camp, w| {
@@ -3707,5 +3749,17 @@ mod kidnap_k11_command_tests {
             .into_iter()
             .find(|(usage, _)| usage == "foundry recipes stats");
         assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
+    }
+
+    #[test]
+    fn queue_snapshot_is_opt_in_and_operator_only() {
+        assert!(!super::queue_snapshot_enabled(None));
+        assert!(!super::queue_snapshot_enabled(Some("true")));
+        assert!(super::queue_snapshot_enabled(Some("1")));
+        assert!(super::snapshot_in_session(r#"{"session":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").is_some());
+        assert!(super::snapshot_in_session(r#"{"session":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").is_none());
+        for command in ["foundry debug queue_snapshot_request <id:integer(1,1000000)> <session:word>", "foundry debug queue_snapshot <request:integer(1,2147483647)> <session:word>"] {
+            assert!(registered_commands().iter().any(|(usage, level)| usage == command && *level == Some(2)));
+        }
     }
 }

@@ -1,7 +1,180 @@
 use super::modules::item_name;
-use super::{Line, Pos};
+use super::camp::{Camp, Colonist, TaskKind, HUNGRY, idle};
+use super::jobs::{Detail, Job, JobKey};
+use super::{Counts, Line, Pos, Reason, Work, World};
 use crate::line;
 use std::collections::HashMap;
+
+/// A worker's failed material requests in encounter order. Only the first
+/// unresolved request is displayed. Retry deadlines do not own the message.
+#[derive(Clone, Debug)]
+pub(super) struct MaterialStatus {
+    pub order: u32,
+    pub items: Vec<String>,
+}
+
+impl MaterialStatus {
+    fn owns(&self, c: &Colonist) -> bool {
+        c.task.as_ref().is_none_or(|t| t.kind == TaskKind::Loiter)
+            && self.items.first().is_some_and(|item| c.status == Reason::WaitingFor(item.clone()).line())
+    }
+
+    pub fn refresh(&mut self, c: &mut Colonist, keep: impl Fn(&String) -> bool) -> bool {
+        if !self.owns(c) { return false; }
+        self.items.retain(keep);
+        let Some(item) = self.items.first() else {
+            c.status = idle();
+            return false;
+        };
+        c.status = Reason::WaitingFor(item.clone()).line();
+        true
+    }
+}
+
+/// Remaining placements (including fill), and materials to collect on this stage's trips.
+#[derive(Clone, Debug, Default)]
+pub struct Demand {
+    pub remaining: Counts,
+    pub next: Vec<String>,
+    /// Composition of the next load in the stage's placement order.
+    pub load: Counts,
+}
+
+/// Cargo and uncollected reservations of distinct builders sharing one order.
+#[derive(Default)]
+pub(super) struct Crew {
+    workers: u32,
+    held: Counts,
+}
+
+impl Crew {
+    pub fn share(&self, item: &str, total: u32) -> u32 {
+        let left = total.saturating_sub(self.held.get(item).copied().unwrap_or(0));
+        left.min(total.div_ceil(self.workers + 1))
+    }
+}
+
+impl Camp {
+    /// Only dispatch and a failing active job report errors. Trying a queued
+    /// block can defer the job but must not replace another activity's status.
+    pub(super) fn report_failure(&mut self, i: usize, key: Option<&JobKey>, reason: &Reason) {
+        let c = &mut self.colonists[i];
+        let mut previous = self.rt.material_status.remove(&c.id);
+        let (true, Some(key @ (JobKey::Place { order, .. } | JobKey::Fill { order, .. })), Reason::WaitingFor(item))
+            = (self.rt.rules.task_queue, key, reason) else {
+                c.status = reason.line();
+                return;
+            };
+        if !previous.as_ref().is_some_and(|notice| notice.owns(c)) {
+            let ours = match c.task.as_ref().map(|t| &t.kind) {
+                None => c.status.key.is_empty() || c.status.key.starts_with("status.foundry_settlements.idle"),
+                Some(TaskKind::Job(active)) if active == key =>
+                    matches!(c.status.key, "job.foundry_settlements.place" | "job.foundry_settlements.fill"),
+                _ => false,
+            };
+            if !ours { return; }
+            previous = None;
+        }
+        let mut notice = previous.filter(|n| n.order == *order)
+            .unwrap_or_else(|| MaterialStatus { order: *order, items: Vec::new() });
+        if !notice.items.contains(item) { notice.items.push(item.clone()); }
+        c.status = Reason::WaitingFor(notice.items[0].clone()).line();
+        self.rt.material_status.insert(c.id, notice);
+    }
+
+    pub(super) fn clear_material_status(&mut self, order: Option<u32>) {
+        if self.rt.material_status.is_empty() { return; }
+        for c in &mut self.colonists {
+            if let Some(notice) = self.rt.material_status.get_mut(&c.id)
+                && order.is_none_or(|o| o == notice.order) {
+                notice.refresh(c, |_| false);
+            }
+        }
+        self.rt.material_status.retain(|_, n| order.is_some_and(|o| o != n.order));
+    }
+
+    /// An active task wins over a queue or a stale claim. A hauler's load is not
+    /// builder stock. Never credit one pack to two orders.
+    fn pack_order(&self, i: usize, w: &dyn World, now: u64) -> Option<u32> {
+        let c = &self.colonists[i];
+        if self.effective_priority(c, Work::Build).is_none() || c.asleep || c.order.is_some()
+            || self.off_board(i) || c.mind.active.is_some() || self.rt.downed.contains(&c.id)
+            || c.is_child(now) || w.colonist_pos(c.id).is_none() {
+            return None;
+        }
+        if let Some(t) = &c.task {
+            return match &t.kind {
+                TaskKind::Job(k) => super::task_queue::order_of(k),
+                _ => None,
+            };
+        }
+        if let Some(k) = c.queue.first() { return super::task_queue::order_of(k); }
+        let mut claims = self.orders.iter().filter(|o| !o.done && o.claimed_by == Some(c.id));
+        let first = claims.next()?.id;
+        claims.next().is_none().then_some(first)
+    }
+
+    pub(super) fn builder_packs(&self, w: &dyn World, now: u64) -> HashMap<u32, Counts> {
+        let mut packs: HashMap<u32, Counts> = HashMap::new();
+        for (i, c) in self.colonists.iter().enumerate() {
+            let Some(order) = self.pack_order(i, w, now) else { continue };
+            let pack = packs.entry(order).or_default();
+            for (item, n) in w.cargo(c.id) { *pack.entry(item).or_default() += n; }
+        }
+        packs
+    }
+
+    pub(super) fn pickup_crew(&self, i: usize, job: &Job, order: u32, w: &dyn World, now: u64) -> Crew {
+        let mut crew = Crew::default();
+        let mut idle_jobs = Vec::new();
+        for (j, c) in self.colonists.iter().enumerate() {
+            if j == i || !self.claim_allows(c, job) || self.effective_priority(c, Work::Build).is_none()
+                || c.asleep || c.order.is_some() || self.off_board(j) || c.mind.active.is_some()
+                || self.rt.downed.contains(&c.id) || c.is_child(now) || w.colonist_pos(c.id).is_none()
+                || (c.hunger < HUNGRY && self.food_source(j, w, now).is_some()) { continue; }
+            let assigned = self.pack_order(j, w, now);
+            if c.task.is_some() || !c.queue.is_empty() {
+                if assigned != Some(order) { continue; }
+            } else {
+                if assigned.is_some_and(|id| id != order) { continue; }
+                let Some(other) = self.rt.board.iter().find(|b| {
+                    super::task_queue::order_of(&b.key) == Some(order) && matches!(b.detail, Detail::Place { .. })
+                        && b.key != job.key && !idle_jobs.contains(&b.key) && !self.rt.claims.contains_key(&b.key)
+                        && !self.rt.backoff.contains_key(&b.key) && !self.rt.reach.blocks(c.id, b.at)
+                        && !self.queue_excludes(c.id, &b.key) && !self.retry_later(c.id, &b.key)
+                        && super::camp::still_open(b, w)
+                }) else { continue };
+                idle_jobs.push(other.key.clone());
+            }
+            crew.workers += 1;
+            for (item, n) in w.cargo(c.id) { *crew.held.entry(item).or_default() += n; }
+            if let Some(task) = &c.task {
+                for (_, item, n) in &task.reserved { *crew.held.entry(item.clone()).or_default() += n; }
+            }
+        }
+        crew
+    }
+
+    pub(super) fn forget_demand(&mut self, order: u32) {
+        self.rt.material_wait.remove(&order);
+        self.clear_material_status(Some(order));
+        if let Some(demand) = self.rt.demand.remove(&order) {
+            if self.rt.rules.task_queue {
+                for (item, n) in demand.remaining {
+                    if let Some(total) = self.rt.build_wanted.get_mut(&item) { *total = total.saturating_sub(n); }
+                }
+            }
+        }
+        if !self.rt.rules.task_queue { return; }
+        for c in &mut self.colonists {
+            c.queue.retain(|k| {
+                if super::task_queue::order_of(k) != Some(order) { return true; }
+                if self.rt.claims.get(k) == Some(&c.id) { self.rt.claims.remove(k); }
+                false
+            });
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OrderSupply {

@@ -249,8 +249,9 @@ impl Camp {
     pub(super) fn plan_fill(&self, order: &BuildOrder, survey: &Survey, stone: u32, hold: &[String], board: &mut Vec<Job>) -> bool {
         let key = |p: Pos| JobKey::Fill { order: order.id, pos: p };
         let item_of = |p: Pos| fill_item_at(survey.fill.iter().position(|q| *q == p).unwrap_or(0), survey.fill.len(), stone);
-        let (late, ready): (Vec<Pos>, Vec<Pos>) = survey.fill.iter().copied().partition(|&p| self.rt.backoff.contains_key(&key(p)));
         let queued = self.queued_keys();
+        let (late, ready): (Vec<Pos>, Vec<Pos>) = survey.fill.iter().copied().partition(|&p| self.rt.backoff.contains_key(&key(p))
+            || (self.rt.material_wait.contains_key(&order.id) && !queued.contains(&key(p)) && self.material_delayed(order.id, item_of(p))));
         let (held, ready): (Vec<Pos>, Vec<Pos>) = ready.into_iter().partition(|&p| queued.contains(&key(p)));
         for p in held.into_iter().chain(ready.into_iter().take(PLACE_WINDOW)).chain(late.into_iter().take(PLACE_WINDOW)) {
             let item = item_of(p);

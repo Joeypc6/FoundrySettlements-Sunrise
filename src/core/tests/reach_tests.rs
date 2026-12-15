@@ -38,6 +38,76 @@ fn verdict_of(m: &Mock, target: Pos) -> Verdict {
 }
 
 #[test]
+fn a_prepaid_pickup_cannot_be_spent_again_by_ordinary_probes() {
+    use crate::core::jobs::{Detail, Job};
+    let mut m = world();
+    let mut camp = camp_with(2, &mut m);
+    camp.rt.rules.task_queue = true;
+    camp.rt.stockpiles = vec![STOCK];
+    let cost = 2 * pathing::MAX_VISITED;
+    let job = |handle| Job {
+        key: JobKey::Collect { handle }, at: [2,64,0], urgent: false,
+        detail: Detail::Collect { item: "minecraft:dirt".into() },
+    };
+    for handle in 1..=7 {
+        m.loose.push(Loose { handle, item: "minecraft:dirt".into(), count: 1, pos: [2.5,64.,0.5] });
+    }
+    camp.rt.reach.begin(1);
+    for handle in 1..=6 { camp.stage_job(0, &job(handle), &m, 1).unwrap(); }
+    assert_eq!(camp.rt.reach.charged(), reach::BUDGET);
+    assert!(matches!(camp.stage_job(1, &job(7), &m, 1), Err(Reason::NoPath)));
+    assert!(camp.rt.reach.route_waits(camp.colonists[1].id));
+    camp.rt.reach.begin(2);
+    assert_eq!(camp.rt.reach.charged(), cost);
+    let read = reach::reader(&m);
+    let mut probe = Probe::new(&read);
+    let mut expected = cost;
+    let mut skipped = 0;
+    for x in 1..=8 {
+        let before = probe.reads();
+        assert!(camp.reach_check(0, &m, 2, &mut probe, [x,64,1]));
+        if expected + cost + 5 < reach::BUDGET {
+            expected += cost + 5 + probe.reads() - before;
+        } else {
+            skipped += 1;
+            assert_eq!(probe.reads(), before);
+        }
+        assert_eq!(camp.rt.reach.charged(), expected);
+        assert!(expected <= reach::BUDGET);
+    }
+    assert!(skipped > 0 && expected > reach::BUDGET - cost);
+    // The prepaid probe still runs even though another fresh one cannot.
+    camp.stage_job(1, &job(7), &m, 2).unwrap();
+    assert_eq!(camp.rt.reach.charged(), expected);
+    camp.stage_job(1, &job(7), &m, 2).unwrap();
+    assert_eq!(camp.rt.reach.charged(), expected);
+    assert!(matches!(camp.stage_job(0, &job(1), &m, 2), Err(Reason::NoPath)));
+    assert_eq!(camp.rt.reach.charged(), expected);
+    camp.rt.reach.begin(3);
+    camp.stage_job(0, &job(1), &m, 3).unwrap();
+    assert_eq!(camp.rt.reach.charged(), cost);
+    println!("prepaid={cost}, combined={expected}, limit={}, ordinary skipped={skipped}", reach::BUDGET);
+}
+
+#[test]
+fn ordinary_reach_scans_stop_at_the_remaining_cell_allowance_without_caching_unknowns() {
+    let m = world();
+    let calls = std::cell::Cell::new(0);
+    let read = |p| {
+        calls.set(calls.get() + 1);
+        m.walk_cell(p).unwrap()
+    };
+    let mut probe = Probe::new(&read);
+    let check = |p: &mut Probe| reach::verdict(p, START, [1,64,0], reach::WORK, Traversal::default());
+    assert_eq!(probe.with_read_budget(3, check), None);
+    assert_eq!((calls.get(), probe.reads()), (3,3));
+    assert_eq!(probe.with_read_budget(0, check), None);
+    assert_eq!((calls.get(), probe.reads()), (3,3));
+    assert_eq!(check(&mut probe), Verdict::Reachable);
+    assert_eq!(calls.get(), probe.reads());
+}
+
+#[test]
 fn open_ground_is_reachable() {
     assert_eq!(verdict_of(&world(), CHEST), Verdict::Reachable);
 }

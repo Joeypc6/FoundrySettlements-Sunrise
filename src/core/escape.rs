@@ -144,11 +144,23 @@ fn solid_cell(c: Cell) -> bool {
 }
 
 /// Whether the colonist at `pos` can walk to any of `goals`.
-pub fn judge(w: &dyn World, pos: Vec3, goals: &[Pos]) -> Verdict {
-    judge_with(w, &HashMap::new(), pos, goals)
+pub fn judge(w: &dyn World, pos: Vec3, goals: &[Pos], strict: Option<pathing::Traversal>) -> Verdict {
+    judge_with(w, &HashMap::new(), pos, goals, strict)
 }
 
-fn judge_with(w: &dyn World, over: &HashMap<Pos, Cell>, pos: Vec3, goals: &[Pos]) -> Verdict {
+/// A partial route can guide walking, but cannot prove an escape or justify editing terrain.
+fn route(read: &dyn Fn(Pos) -> Cell, pos: Vec3, goal: Pos, strict: Option<pathing::Traversal>) -> Verdict {
+    let (path, exhausted) = pathing::search(read, pos, goal, strict.unwrap_or_default());
+    if strict.is_some() && exhausted {
+        Verdict::Unknown
+    } else if path.is_some() {
+        Verdict::Free
+    } else {
+        Verdict::Trapped
+    }
+}
+
+fn judge_with(w: &dyn World, over: &HashMap<Pos, Cell>, pos: Vec3, goals: &[Pos], strict: Option<pathing::Traversal>) -> Verdict {
     let unknown = Flag::new(false);
     let read = |p: Pos| {
         let c = over.get(&p).copied().unwrap_or_else(|| base(w, p));
@@ -172,8 +184,10 @@ fn judge_with(w: &dyn World, over: &HashMap<Pos, Cell>, pos: Vec3, goals: &[Pos]
             continue;
         }
         known = true;
-        if pathing::find(&read, pos, *goal).is_some() {
-            return Verdict::Free;
+        match route(&read, pos, *goal, strict) {
+            Verdict::Free => return Verdict::Free,
+            Verdict::Unknown => unknown.set(true),
+            _ => {}
         }
     }
     if known && !unknown.get() {
@@ -298,18 +312,20 @@ pub fn plan(
     at: Vec3,
     goals: &[Pos],
     pack: &[String],
+    strict: Option<pathing::Traversal>,
 ) -> Option<Edit> {
     let read = |p: Pos| base(w, p);
-    let reach = pathing::reachable(&read, at, SCAN);
+    let traversal = strict.unwrap_or_default();
+    let reach = pathing::reachable_with_traversal(&read, at, SCAN, traversal);
     if reach.is_empty() {
         return None;
     }
     let score = |over: &HashMap<Pos, Cell>| -> Score {
         let read = |p: Pos| over.get(&p).copied().unwrap_or_else(|| base(w, p));
-        if goals.iter().any(|g| pathing::find(&read, at, *g).is_some()) {
+        if goals.iter().any(|g| route(&read, at, *g, strict) == Verdict::Free) {
             return Score::Out;
         }
-        let cells = pathing::reachable(&read, at, SCAN);
+        let cells = pathing::reachable_with_traversal(&read, at, SCAN, traversal);
         let top = cells.iter().map(|c| c[1]).max().unwrap_or(i32::MIN);
         let near = cells
             .iter()
@@ -520,7 +536,7 @@ impl Camp {
         }
         self.escape_repair(i, w, now);
         let has_case = self.rt.escape.cases.contains_key(&id);
-        if !has_case
+        if (!has_case || self.rt.rules.task_queue)
             && now
                 < self
                     .rt
@@ -533,7 +549,7 @@ impl Camp {
             return false;
         }
         let goals = self.escape_goals(i);
-        let verdict = judge(&*w, pos, &goals);
+        let verdict = judge(&*w, pos, &goals, self.rt.rules.task_queue.then(|| w.traversal(id)));
         match verdict {
             Verdict::Free => {
                 self.rt.escape.next.insert(id, now + CHECK_FREE);
@@ -544,6 +560,16 @@ impl Camp {
             }
             Verdict::Unknown => {
                 self.rt.escape.next.insert(id, now + CHECK_UNKNOWN);
+                // Suspend unproven cases. Active cases bypass the check deadline,
+                // occupy helpers and block every other worker's repairs.
+                if self.rt.rules.task_queue {
+                    if let Some(case) = self.rt.escape.cases.remove(&id) {
+                        if let Step::Help { helper, rim, .. } = case.step { self.escape_release(helper, rim); }
+                        if !case.marks.is_empty() {
+                            self.rt.escape.repairs.entry(id).or_insert(Repair { marks: Vec::new(), since: now }).marks.extend(case.marks);
+                        }
+                    }
+                }
                 false
             }
             Verdict::Trapped | Verdict::Buried => {
@@ -558,6 +584,7 @@ impl Camp {
                     return false;
                 }
                 let mut case = case.clone();
+                let edits = case.marks.len();
                 let moved = self.escape_advance(
                     i,
                     w,
@@ -571,6 +598,12 @@ impl Camp {
                     self.escape_freed(i, w, case, &goals, now);
                     self.rt.escape.cases.remove(&id);
                 } else {
+                    // An edit invalidates the trapped verdict. Recheck before the
+                    // next repair pass, while the worker still has the dug block.
+                    // ACT_GAP still limits edits. Unknown verdicts keep their delay.
+                    if self.rt.rules.task_queue && case.marks.len() != edits {
+                        self.rt.escape.next.insert(id, now);
+                    }
                     self.rt.escape.cases.insert(id, case);
                 }
                 moved
@@ -608,6 +641,7 @@ impl Camp {
                     pos,
                     goals,
                     &pack,
+                    self.rt.rules.task_queue.then(|| w.traversal(id)),
                 );
                 let done = edit.and_then(|e| self.escape_do(w, id, &e).ok());
                 match done {
@@ -632,6 +666,7 @@ impl Camp {
                     pos,
                     goals,
                     &pack,
+                    self.rt.rules.task_queue.then(|| w.traversal(id)),
                 ) else {
                     self.escape_release(helper, rim);
                     return self.escape_move(i, w, pos, goals, now);
@@ -702,14 +737,14 @@ impl Camp {
         });
         let outside: Vec<Pos> = cells
             .into_iter()
-            .filter(|p| pathing::find(&read, pos, *p).is_none())
+            .filter(|p| route(&read, pos, *p, self.rt.rules.task_queue.then(|| w.traversal(self.colonists[i].id))) == Verdict::Trapped)
             .take(8)
             .collect();
         for (_, j, at) in free.into_iter().take(4) {
             let Some(rim) = outside
                 .iter()
                 .copied()
-                .find(|p| pathing::find(&read, at, *p).is_some())
+                .find(|p| route(&read, at, *p, self.rt.rules.task_queue.then(|| w.traversal(self.colonists[j].id))) == Verdict::Free)
             else {
                 continue;
             };
@@ -790,7 +825,7 @@ impl Camp {
         let mut spot = spots.iter().copied().take(24).find(|p| {
             goals
                 .iter()
-                .any(|g| pathing::find(&read, centre(*p), *g).is_some())
+                .any(|g| route(&read, centre(*p), *g, self.rt.rules.task_queue.then(|| w.traversal(id))) == Verdict::Free)
         });
         if spot.is_none() {
             spot = goals
@@ -799,7 +834,11 @@ impl Camp {
                     (-3..=3)
                         .flat_map(move |dx| (-3..=3).map(move |dz| [g[0] + dx, g[1], g[2] + dz]))
                 })
-                .find(|p| standable(&*w, *p) && !self.burning_cell(*p));
+                .filter(|p| standable(&*w, *p) && !self.burning_cell(*p))
+                .take(24)
+                .find(|p| !self.rt.rules.task_queue || goals.iter().any(|g| {
+                    route(&read, centre(*p), *g, Some(w.traversal(id))) == Verdict::Free
+                }));
         }
         let Some(spot) = spot else {
             self.rt.escape.next.insert(id, now + CHECK_UNKNOWN);
@@ -875,7 +914,7 @@ impl Camp {
         }
         let over: HashMap<Pos, Cell> = repair.marks.iter().map(|m| (m.at, m.before)).collect();
         let goals = self.escape_goals(i);
-        if judge_with(&*w, &over, pos, &goals) != Verdict::Free {
+        if judge_with(&*w, &over, pos, &goals, self.rt.rules.task_queue.then(|| w.traversal(id))) != Verdict::Free {
             return;
         }
         let Some(mark) = repair.marks.last().cloned() else {
@@ -922,8 +961,8 @@ impl Camp {
                         + (p[2] - mark.at[2]).abs()
                 });
                 let stand = around.into_iter().take(24).find(|p| {
-                    pathing::find(&read, pos, *p).is_some()
-                        && judge_with(&*w, &over, centre(*p), &goals) == Verdict::Free
+                    route(&read, pos, *p, self.rt.rules.task_queue.then(|| w.traversal(id))) == Verdict::Free
+                        && judge_with(&*w, &over, centre(*p), &goals, self.rt.rules.task_queue.then(|| w.traversal(id))) == Verdict::Free
                 });
                 if let Some(stand) = stand {
                     w.walk_to(id, stand, WALK);

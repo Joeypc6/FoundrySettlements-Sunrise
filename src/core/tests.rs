@@ -104,6 +104,7 @@ struct Mock {
     frozen: Vec<ColonistId>,
     /// The reach checks read the blocks (#674); off, they stand aside.
     walk_grid: bool,
+    walk_shapes: HashMap<Pos, pathing::Cell>,
     asleep: HashMap<ColonistId, Pos>,
     eaten: u32,
     equipment: HashMap<ColonistId, std::collections::BTreeMap<Slot, String>>,
@@ -532,6 +533,7 @@ impl World for Mock {
         self.pinned_traversal.get(&c).or_else(|| self.traversal.get(&c)).copied().unwrap_or_default()
     }
     fn walk_cell(&self, p: Pos) -> Option<pathing::Cell> {
+        if let Some(&cell) = self.walk_shapes.get(&p) { return Some(cell); }
         self.walk_grid.then(|| match self.block(p) {
             BlockView::Unloaded => pathing::Cell::UNKNOWN,
             BlockView::Air => pathing::Cell::AIR,

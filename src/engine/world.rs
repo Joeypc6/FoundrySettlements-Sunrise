@@ -2752,6 +2752,10 @@ impl World for SunriseWorld<'_, '_> {
         crate::core::loose_items::eligible_metadata(item.age(host), item.pickup_delay(host), item.target(host), item.owner(host).is_some())
     }
 
+    fn loose_position(&self, handle: u64, _near: Pos) -> Option<Vec3> {
+        self.creature(handle)?.position(&**self.host.borrow())
+    }
+
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let e = self.creature(handle).ok_or(Reason::Refused("gone".into()))?;
