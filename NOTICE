@@ -102,8 +102,12 @@ Copyright (c) 2022 SlimeKnights
 https://github.com/SlimeKnights/TinkersConstruct
 MIT license: LICENSE-TinkersConstruct.txt
 
-The 50 material melee textures and 12 bow frames under assets/foundry_settlements/textures/item/
-are composed and recoloured from Tinkers' Construct tool textures by tools/import_tinkers_weapons.py.
-The melee files are {steel,plasteel,uranium,jade,gold}_{knife,gladius,longsword,ikwa,spear,axe,
-breach_axe,mace,warhammer,club}.png; the bow files are {short_bow,recurve_bow,greatbow}.png
-and their _pulling_{0,1,2}.png frames.
+The 50 material melee textures under assets/foundry_settlements/textures/item/ are composed and
+recoloured from Tinkers' Construct tool textures by tools/import_tinkers_weapons.py. These files are
+{steel,plasteel,uranium,jade,gold}_{knife,gladius,longsword,ikwa,spear,axe,breach_axe,mace,
+warhammer,club}.png.
+
+Original Foundry Settlements bow sprites
+
+The {short_bow,recurve_bow,greatbow}.png idle sprites and their nine _pulling_{0,1,2}.png
+frames are original artwork drawn by tools/draw_colony_bows.py.

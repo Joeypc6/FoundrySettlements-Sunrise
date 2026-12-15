@@ -104,6 +104,8 @@ pub mod iron_doors;
 pub mod pathing;
 pub mod placement;
 pub mod power;
+pub(crate) mod potion_execution;
+pub(crate) mod actor_reservations;
 pub mod preview;
 pub mod prone;
 pub mod recipes;
@@ -402,6 +404,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             infest::level_tick(host, level, state, time);
             mobs::level_tick(host, level, state, time);
             power::level_tick(host, level, state, time);
+            battery::recover_shipments(host, level, state, time);
             lights::level_tick(state, time);
         }
         // Deaths the hooks saw while a command or a tick held the state (includes strays with no camp).
@@ -561,7 +564,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 hands,
                 time,
                 night,
-                power: Some(&state.power),
+                power: Some((&mut state.power, &mut state.dirty)),
             };
             w.keep_hands();
             for (player, work) in std::mem::take(&mut camp.rt.asks.suggest) {
@@ -626,6 +629,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 days.push(crate::core::evolution::camp_day(&camp, &w));
             }
             drop(w);
+            state.dirty |= std::mem::take(&mut camp.rt.escape.repair_dirty);
+            state.dirty |= std::mem::take(&mut camp.rt.totem_spent);
             fire_records += camp.fires.fires.len();
             // FILTH-FL1: commands between ticks write unlimited.
             filth_writes = camp.rt.filth.allowance.take().unwrap_or(0);

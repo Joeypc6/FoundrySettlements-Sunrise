@@ -20,7 +20,7 @@ use crate::core::lights::{
 use crate::core::Pos;
 use crate::tr;
 use mod_api::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -76,6 +76,7 @@ static TOKEN: OnceLock<ToClient<LightFrame>> = OnceLock::new();
 static CLIENT_LIGHTS: Mutex<Option<LightFrame>> = Mutex::new(None);
 static LAST_OFFHAND: Mutex<Option<HashMap<u128, Option<&'static str>>>> = Mutex::new(None);
 static LAST_SENT: Mutex<Option<(bool, bool, Vec<([i32; 3], u8, u8, u32)>, u64)>> = Mutex::new(None);
+static ELECTRIC_LANTERN_LIGHTS: Mutex<BTreeMap<u128, DynamicLight>> = Mutex::new(BTreeMap::new());
 
 fn kind_to_u8(k: LightSourceKind) -> u8 {
     match k {
@@ -92,6 +93,7 @@ fn kind_to_u8(k: LightSourceKind) -> u8 {
         LightSourceKind::SoulFire => 10,
         LightSourceKind::Campfire => 11,
         LightSourceKind::Festival => 12,
+        LightSourceKind::ElectricLantern => 13,
     }
 }
 
@@ -110,8 +112,47 @@ fn kind_from_u8(v: u8) -> LightSourceKind {
         10 => LightSourceKind::SoulFire,
         11 => LightSourceKind::Campfire,
         12 => LightSourceKind::Festival,
+        13 => LightSourceKind::ElectricLantern,
         _ => LightSourceKind::CarriedItem,
     }
+}
+
+fn tick_electric_lanterns(host: &mut dyn ServerHost, level: LevelRef, time: u64) -> Vec<DynamicLight> {
+    let players = host.players().server_players();
+    let online: std::collections::HashSet<u128> = players.iter().map(|p| p.uuid()).collect();
+    let mut lights = ELECTRIC_LANTERN_LIGHTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    lights.retain(|uuid, _| online.contains(uuid));
+    for player in players {
+        if player.level(&*host) != Some(level) {
+            lights.remove(&player.uuid());
+            continue;
+        }
+        let living = player.entity();
+        let held = host.living(living)
+            .and_then(|entity| entity.with_hand_item(&*host, Hand::Main, |view| view.project()))
+            .flatten()
+            .and_then(|stack| stack.item().id(&*host).map(str::to_owned));
+        if held.as_deref() != Some(crate::core::lights::ELECTRIC_LANTERN_ITEM) {
+            lights.remove(&player.uuid());
+            continue;
+        }
+        let Some(pos) = living.position(&*host) else {
+            lights.remove(&player.uuid());
+            continue;
+        };
+        if time % 20 == 0 {
+            if super::battery::spend_player_charge(host, player, crate::core::power::VoltageTier::Lv, 8) {
+                lights.insert(player.uuid(), DynamicLight::new([pos[0], pos[1] + 1.0, pos[2]], LightSourceKind::ElectricLantern, 15));
+            } else {
+                lights.remove(&player.uuid());
+            }
+        } else if let Some(light) = lights.get_mut(&player.uuid()) {
+            light.pos = [pos[0], pos[1] + 1.0, pos[2]];
+        }
+    }
+    let snapshot = lights.values().copied().collect();
+    *ELECTRIC_LANTERN_LIGHTS.lock().unwrap_or_else(|e| e.into_inner()) = lights;
+    snapshot
 }
 
 impl From<&DynamicLight> for WireLight {
@@ -437,6 +478,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     if level != host.level(DIMENSION).unwrap_or(level) {
         return;
     }
+    let electric_lanterns = tick_electric_lanterns(host, level, time);
     // 0. Apply queued raid alarm block-state updates outside `with_state`.
     let alarm_updates: Vec<(Pos, bool)> = PENDING_ALARM_LIT
         .lock()
@@ -457,7 +499,8 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     if time % 5 != 0 {
         return;
     }
-    let snap = gather_snapshot(&*host, level);
+    let mut snap = gather_snapshot(&*host, level);
+    snap.visuals.extend(electric_lanterns);
 
     // 1. Keep burning colonists flagged on fire for Sunrise Extras dynamic lights.
     for uuid in snap.burning {
@@ -576,6 +619,9 @@ pub fn reset() {
     }
     if let Ok(mut g) = LAST_SENT.lock() {
         *g = None;
+    }
+    if let Ok(mut g) = ELECTRIC_LANTERN_LIGHTS.lock() {
+        g.clear();
     }
     let _ = take_notes();
     if let Ok(mut g) = PENDING_ALARM_LIT.lock() {

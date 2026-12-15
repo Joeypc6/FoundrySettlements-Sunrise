@@ -309,11 +309,22 @@ pub struct BatteryBufferState {
     pub last_voltage: u32,
     #[serde(skip)]
     pub last_amps: u32,
+    #[serde(skip)]
+    charged_slots: Vec<bool>,
+    #[serde(skip)]
+    discharged_slots: Vec<bool>,
 }
 
 impl BatteryBufferState {
     pub fn new(tier: VoltageTier, size: BufferSize, out_face: Face) -> Self {
-        Self { tier, out_face, slots: vec![None; size.slots()], last_voltage: 0, last_amps: 0 }
+        Self { tier, out_face, slots: vec![None; size.slots()], last_voltage: 0, last_amps: 0, charged_slots: Vec::new(), discharged_slots: Vec::new() }
+    }
+
+    pub fn reset_tick(&mut self) {
+        self.last_voltage = 0;
+        self.last_amps = 0;
+        self.charged_slots.clear();
+        self.discharged_slots.clear();
     }
 
     pub fn from_block(id: &str, facing: Option<&str>) -> Option<Self> {
@@ -345,8 +356,9 @@ impl BatteryBufferState {
     /// Number of rechargeable batteries with room to accept charge (1 A per slot limit).
     pub fn max_amps_in(&self, rules: &Rules) -> u32 {
         self.slots
-            .iter()
-            .filter_map(|s| s.as_ref())
+            .iter().enumerate()
+            .filter(|(i, _)| !self.charged_slots.get(*i).copied().unwrap_or(false))
+            .filter_map(|(_, s)| s.as_ref())
             .filter(|b| b.tier == self.tier && b.is_rechargeable() && b.stored_eu < b.capacity_eu(rules))
             .count() as u32
     }
@@ -354,7 +366,17 @@ impl BatteryBufferState {
     /// Number of batteries able to emit a full tier-voltage packet this tick (1 A per battery).
     pub fn max_amps_out(&self) -> u32 {
         let v = self.tier.voltage() as u64;
-        self.slots.iter().filter_map(|s| s.as_ref()).filter(|b| b.tier == self.tier && b.stored_eu >= v).count() as u32
+        self.slots.iter().enumerate().filter(|(i, _)| !self.discharged_slots.get(*i).copied().unwrap_or(false)).filter_map(|(_, s)| s.as_ref()).filter(|b| b.tier == self.tier && b.stored_eu >= v).count() as u32
+    }
+
+    pub fn output_amps_this_tick(&self) -> u32 {
+        self.discharged_slots.iter().filter(|used| **used).count() as u32
+    }
+
+    /// EU that can leave the buffer as whole packets.
+    pub fn dispatchable_eu(&self) -> u64 {
+        let voltage = u64::from(self.tier.voltage());
+        self.slots.iter().flatten().filter(|bat| bat.tier == self.tier).map(|bat| bat.stored_eu / voltage * voltage).sum()
     }
 
     pub fn total_stored_eu(&self) -> u64 {
@@ -413,13 +435,15 @@ impl BatteryBufferState {
         }
         let target = self
             .slots
-            .iter_mut()
-            .filter_map(|s| s.as_mut())
-            .filter(|b| b.tier == self.tier && b.is_rechargeable() && b.stored_eu < b.capacity_eu(rules))
-            .min_by_key(|b| b.stored_eu);
-        let Some(bat) = target else {
+            .iter().enumerate()
+            .filter(|(i, _)| !self.charged_slots.get(*i).copied().unwrap_or(false))
+            .filter_map(|(i, s)| s.as_ref().map(|b| (i, b)))
+            .filter(|(_, b)| b.tier == self.tier && b.is_rechargeable() && b.stored_eu < b.capacity_eu(rules))
+            .min_by_key(|(_, b)| b.stored_eu).map(|(i, _)| i);
+        let Some(idx) = target else {
             return Ok(0);
         };
+        let bat = self.slots[idx].as_mut().unwrap();
         let cap = bat.capacity_eu(rules);
         let space = cap.saturating_sub(bat.stored_eu);
         let taken = (voltage as u64).min(space);
@@ -427,6 +451,8 @@ impl BatteryBufferState {
             return Ok(0);
         }
         bat.stored_eu += taken;
+        self.charged_slots.resize(self.slots.len(), false);
+        self.charged_slots[idx] = true;
         self.last_voltage = self.last_voltage.max(voltage);
         self.last_amps = self.last_amps.saturating_add(1);
         Ok(taken as u32)
@@ -435,13 +461,17 @@ impl BatteryBufferState {
     /// Draws one tier-voltage packet from the most-charged battery when emitting to the grid.
     pub fn drain_one_packet(&mut self) -> Option<u32> {
         let v = self.tier.voltage();
-        let bat = self
+        let idx = self
             .slots
-            .iter_mut()
-            .filter_map(|s| s.as_mut())
-            .filter(|b| b.tier == self.tier && b.stored_eu >= v as u64)
-            .max_by_key(|b| b.stored_eu)?;
+            .iter().enumerate()
+            .filter(|(i, _)| !self.discharged_slots.get(*i).copied().unwrap_or(false))
+            .filter_map(|(i, s)| s.as_ref().map(|b| (i, b)))
+            .filter(|(_, b)| b.tier == self.tier && b.stored_eu >= v as u64)
+            .max_by_key(|(_, b)| b.stored_eu).map(|(i, _)| i)?;
+        let bat = self.slots[idx].as_mut().unwrap();
         bat.stored_eu -= v as u64;
+        self.discharged_slots.resize(self.slots.len(), false);
+        self.discharged_slots[idx] = true;
         self.last_voltage = self.last_voltage.max(v);
         self.last_amps = self.last_amps.saturating_add(1);
         Some(v)

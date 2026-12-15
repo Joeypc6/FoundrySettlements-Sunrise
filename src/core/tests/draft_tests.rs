@@ -57,9 +57,11 @@ fn the_drafted_stop_working_and_hold_where_they_are() {
     step(&mut camp, &mut m, 60);
     assert_eq!(kind(&camp, 0), Some(TaskKind::Draft), "no eating and no work");
     assert_eq!(stage_at(&camp, 0), Some([0, 64, 0]));
+    assert!(camp.ready_to_throw(0), "the persistent hold permits a potion throw");
     camp.draft(OWNER, id, false, false).unwrap();
     step(&mut camp, &mut m, 60);
     assert!(!camp.colonists[0].drafted);
+    assert!(!camp.ready_to_throw(0));
     assert_ne!(kind(&camp, 0), Some(TaskKind::Draft), "undrafting restores normal behaviour");
 }
 

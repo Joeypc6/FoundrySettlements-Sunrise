@@ -75,6 +75,13 @@ impl Camp {
         bypass || self.permissions.rank_of(player, self.owner).id() <= least.id()
     }
 
+    pub(crate) fn ready_to_throw(&self, i: usize) -> bool {
+        let c = &self.colonists[i];
+        c.drafted && self.can_draft(i) && !c.asleep
+            && c.task.as_ref().is_none_or(|task| task.kind == TaskKind::Draft
+                && task.stages.front().is_some_and(|stage| matches!(stage.action, Action::Hold)))
+    }
+
     pub fn can_draft(&self, i: usize) -> bool {
         let c = &self.colonists[i];
         c.prisoner.is_none() && c.leaving.is_none() && !c.is_child(self.rt.last_tick.unwrap_or(0)) && c.mind.active.is_none() && !self.rt.downed.contains(&c.id)

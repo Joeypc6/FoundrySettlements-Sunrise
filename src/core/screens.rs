@@ -78,6 +78,8 @@ pub enum Screen {
     CraftPermissions,
     /// A mob's trade window (MOBS T0), by the mob's UUID.
     Seller { mob: u128 },
+    /// Insert into or extract from one authoritative battery buffer slot.
+    BatteryBuffer { pos: super::Pos },
 }
 
 /// What a press on a window's button does.
@@ -102,6 +104,8 @@ pub enum Click {
     /// Give or take an armour piece or weapon on a colonist's gear slot.
     GearSlot { id: ColonistId, slot: Slot },
     CargoDrop { id: ColonistId, slot: usize, snapshot: Vec<u8> },
+    /// The expected operation prevents a stale insert hit from becoming an extraction.
+    BatterySlot { pos: super::Pos, slot: u8, extract: bool },
     /// The tailor hut's sewing orders: one more of the garment (left click), one fewer (right click).
     Sew { kind: super::garments::GarmentKind, material: super::garments::Material },
     /// A deal with the trader or a hireling (RC2).
@@ -525,7 +529,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             camp.set_outfit(*id, super::wardrobe::preset_name(*preset));
             Some(screen)
         }
-        Click::GearSlot { .. } => Some(screen),
+        Click::GearSlot { .. } | Click::BatterySlot { .. } => Some(screen),
         Click::CargoDrop { .. } => Some(screen),
         Click::Sew { kind, material } => {
             if right {

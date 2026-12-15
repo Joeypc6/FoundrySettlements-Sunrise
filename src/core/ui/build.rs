@@ -3,7 +3,7 @@
 
 use super::ids::{Act, Id, Link};
 use super::registry::{self, Subject, TabCtx};
-use super::view::{Body, CitizenRow, GuestRow, Overview, PermRow, Permissions, PrisonerRow, Txt, View};
+use super::view::{BatteryBufferView, Body, CitizenRow, GuestRow, Overview, PermRow, Permissions, PrisonerRow, Txt, View};
 use crate::core::camp::{Camp, FULL, HUNGER_PER_TICK};
 use crate::core::chronicle::What;
 use crate::core::mobs::DangerKind;
@@ -11,6 +11,7 @@ use crate::core::permissions::{Action, Rank};
 use crate::core::prison::Order;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::{nutrition, ColonistId, Counts};
+use crate::core::Pos;
 use crate::line;
 
 /// What a window's rows stand for, kept on the server (never sent).
@@ -30,10 +31,40 @@ pub struct Targets {
     pub ext: super::lane_c::Ext,
 }
 
+/// Builds a battery buffer window without requiring a Camp. Insert and extract availability
+/// are supplied by the authoritative engine snapshot for this viewer.
+pub fn battery_buffer_view(
+    snapshot: &crate::core::battery::BatteryBufferState,
+    rules: &crate::core::rules::Rules,
+    pos: Pos,
+    can_insert: bool,
+    can_extract: bool,
+) -> (View, Targets) {
+    let mut rows = Vec::with_capacity(snapshot.slots.len());
+    let slots = snapshot.slots.iter().enumerate().map(|(slot, battery)| {
+        let extract = battery.is_some();
+        if (extract && can_extract) || (!extract && can_insert) {
+            rows.push(Click::BatterySlot { pos, slot: slot as u8, extract });
+        } else {
+            rows.push(Click::Nothing);
+        }
+        if extract {
+            battery.as_ref().map(|battery| (battery.stored_eu, battery.capacity_eu(rules)))
+        } else {
+            None
+        }
+    }).collect();
+    let title = Txt::key("screen.foundry_settlements.battery_buffer_title");
+    let view = View { title: title.clone(), scroll: 0, manage: false, edit_perms: false, hidden_tabs: 0,
+        body: Body::BatteryBuffer(BatteryBufferView { tier: snapshot.tier, slots, can_insert, can_extract }) };
+    let targets = Targets { screen: Screen::BatteryBuffer { pos }, citizens: Vec::new(), prisoners: Vec::new(), guests: Vec::new(), players: Vec::new(), rank: 0, rows, ext: Default::default() };
+    (view, targets)
+}
+
 /// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
 /// walks every variant).
 pub fn is_window(screen: Screen) -> bool {
-    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work |Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Asks | Screen::Reactivate { .. } | Screen::Person(_)) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work |Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Asks | Screen::Reactivate { .. } | Screen::Person(_) | Screen::BatteryBuffer { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
 }
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
@@ -285,6 +316,13 @@ pub fn reactivate_view(pos: crate::core::Pos, name: &str, story_key: &str, takeo
 /// (an unknown action, another window's action, a row out of range). The server still checks the
 /// player's rank for the click (`screens::click_needs`) before it changes anything.
 pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
+    if let Screen::BatteryBuffer { .. } = t.screen {
+        return match id.act {
+            Act::Close => Some(Click::Close),
+            Act::BatterySlot => t.rows.get(usize::from(id.row)).filter(|click| **click != Click::Nothing).cloned(),
+            _ => None,
+        };
+    }
     if animal_screen(t.screen) {
         return match id.act {
             Act::Close => Some(Click::Close),

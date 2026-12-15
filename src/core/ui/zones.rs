@@ -40,6 +40,9 @@ pub(super) fn page(mut b: Rows) -> Sheet {
     if power.has_grid() {
         let tone = if power.brownout { Tone::Bad } else { Tone::Muted };
         b.push(Row::text(Txt::from(&hall::power_readout(&power)), tone));
+        if let Some(batteries) = hall::battery_readout(&power) {
+            b.push(Row::text(Txt::from(&batteries), Tone::Muted));
+        }
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.zones_workplaces")));
     for w in &camp.workplaces {

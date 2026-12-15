@@ -117,6 +117,8 @@ pub struct Rules {
     pub filth_weathering: bool,
     /// Off: rubble slows colonists only.
     pub rubble_slows_players: bool,
+    /// Off: builders hold no queue; every block start comes from the planner.
+    pub task_queue: bool,
     // REPAIR-RP1
     /// Off: no new damage is recorded (ghosts already there stay).
     pub repair_ghosts: bool,
@@ -436,6 +438,7 @@ impl Default for Rules {
             filth_blood_percent: 100,
             filth_weathering: true,
             rubble_slows_players: true,
+            task_queue: true,
             // REPAIR-RP1
             repair_ghosts: true,
             repair_auto: true,
@@ -618,7 +621,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 227] = [
+const KEYS: [(&str, Kind); 228] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -686,6 +689,7 @@ const KEYS: [(&str, Kind); 227] = [
     ("filth_blood_percent", Kind::Int(0, 300)),
     ("filth_weathering", Kind::Bool),
     ("rubble_slows_players", Kind::Bool),
+    ("task_queue", Kind::Bool),
     // REPAIR-RP1
     ("repair_ghosts", Kind::Bool),
     ("repair_auto", Kind::Bool),
@@ -1033,6 +1037,7 @@ impl Rules {
             "filth" => &mut self.filth,
             "filth_weathering" => &mut self.filth_weathering,
             "rubble_slows_players" => &mut self.rubble_slows_players,
+            "task_queue" => &mut self.task_queue,
             // REPAIR-RP1
             "repair_ghosts" => &mut self.repair_ghosts,
             "repair_auto" => &mut self.repair_auto,

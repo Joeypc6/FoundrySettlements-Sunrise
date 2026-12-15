@@ -1,9 +1,11 @@
 # KIDNAP K11: commands, guide, German and final proof
 
-Not yet run on the PC. One game, 15 minutes at most. Evidence (raw chat lines, shots) as `evidence/kidnap-*`.
+Final proof is pending. Use a dedicated, fully muted Windows test profile and control socket. Each game slot is at most 10 minutes. If a step needs another slot, resume from a save made in this profile. Record the Foundry source SHA, packed mod hash, and raw chat, log, and screenshot evidence under `evidence/kidnap-*`.
 Covers the end-to-end kidnap, Social tab, rumour letter, spy, guarded outpost rescue, rescue mood buffs, save/reload and `/foundry guide captives` proof from `specs/KIDNAP.md` ("Final PC proof").
 
-## PAD: run this at the start of EVERY game, after the usual day/advance_time/heal setup
+The scripted start in `tests/pc/kidnap-k11.ps1` raises a residence, prepares the raid pads, and recruits B near the live raiders after the raid begins. It captures the Social and Mood screens and saves the world for the remaining recipe. Check the carry-off message in the run log and inspect both screens before counting the first two steps as passed.
+
+## Prepare the home pad on a fresh scratch world
 
 The test world is not flat. Clear a 65x65 pad around 0 100 0:
 
@@ -17,35 +19,48 @@ The test world is not flat. Clear a 65x65 pad around 0 100 0:
     /weather clear
 
 Any fill that fails (for example "too many blocks") is a setup FAIL: stop and report it. Found the camp only AFTER
-the pad is done, on it, near 0 100 0. Everything below takes place on the pad. Where a recipe says "y=100", the
+the pad is done, on it, near 0 100 0. Do not repeat pad preparation when resuming or reloading a proof save. Where a recipe says "y=100", the
 ground top is 99.
 
 ## Setup (2 min)
 Usual day/advance_time/heal setup, `/difficulty normal` (NOT peaceful), `/gamemode creative`, and PAD above, then:
 
     /foundry found Kidnap
-    /foundry recruit            (six times: A, B, C, D, E, F; hire NO guards)
+    /foundry recruit            (six times; hire no guards)
+    /foundry roster
+
+Throughout this recipe, substitute the actual roster names for A and B. Verify both are present and no colonist has a guard job. Then run:
+
     /foundry kin A B lover
     /foundry config captive_tend_percent 100
 
-Place at least 6 home beds on the pad (so losing B stays under the 50% mercy rule), and a stockpile chest with emeralds for the spy check:
+Provide at least six recognized home bed slots on the pad (so losing B stays under the 50% mercy rule), and a stockpile chest with emeralds for the spy check:
 
     /setblock 8 100 6 minecraft:chest
     /item replace block 8 100 6 container.0 with minecraft:emerald 64
     /foundry zone stockpile 8 100 6 8 100 6
 
 ## 1. Real kidnap (3 min)
-Start a forced raid, move B to the side the raiders approach from (away from A, C, D, E, F so no standing defender is within 6 blocks), and down B:
+Use the prepared raid site from the Windows driver. A flat home pad alone does not prepare the spawn area. Keep the raid approach and exit loaded, with walkable ground between the raid site and home. Confirm the raid started and reached the raiding phase before downing B.
 
+    /foundry config rescue_downed
+    /foundry config rescue_downed false
     /foundry raid barbarian 10
-    /foundry move B <raider-side x> 100 <raider-side z>
-    /foundry body down B
+    /foundry debug raid state
 
-Wait for a kidnapper raider to pick B up and carry B off the map. If B is freed or dies, repeat with a healed or newly recruited colonist. Once B is carried off:
+Record the previous setting and restore it at the end of the capture attempt, including on failure. This setting applies to the scratch game's rules and prevents automatic bed rescue. Leave the home beds in place. Do not order any colonist to rescue B or pick B up as the player.
 
+    /foundry move B <raider-side x> <walkable y> <raider-side z>
+
+Wait for B to arrive before running `/foundry body down B`. Position B more than six blocks from every standing colonist and within 40 blocks of the approaching raiders, with an open route to their departure point. Keep other colonists away until the carrier exits. If the raid fails to spawn, B dies, or no kidnapper takes B, record the failure and retry from the prepared save. The raid rolls kidnapper roles, so a raid can start successfully without a carrier. A debug `/foundry captive take` run does not count as capture proof.
+
+After the carry-off message, record the roster and the known facts, end the raid if it is still running, and restore the original `rescue_downed` setting.
+
+    /foundry roster
+    /foundry captives
     /foundry raid end
 
-PASS: chat shows `B was carried off by raiders!` and B leaves `/foundry roster`.
+PASS: chat shows `B was carried off by raiders!` and B leaves `/foundry roster`. Before the letter is delivered, `/foundry captives` must withhold the camp coordinates and any unrevealed captive status.
 
 ## 2. Social tab and kidnapped mood (1 min)
     /foundry menu A social
@@ -69,7 +84,7 @@ PASS:
 - If a Frontier release on this build is installed, verify the outpost marker also appears on its map.
 
 ## 4. Guarded outpost and rescue (3 min)
-Teleport to within 100 blocks of the coordinates `x z` from the letter:
+Before approaching the outpost, keep the player outside its 128-block build radius and load the letter's `x z` columns. Capture the pre-build footprint using the Windows driver's `Save-K11OutpostFootprint before @(x,z) <name>` helper. Capture the same footprint with `built` after the camp and guards appear, before fighting or dismantling anything. Teleport to within 100 blocks of the letter coordinates:
 
     /tp @s <x> 120 <z>
 
@@ -94,7 +109,7 @@ PASS:
 Save and quit, reload the world, and check `/foundry roster` and `/foundry captive truth`.
 
 PASS:
-- One B in `/foundry roster`, no duplicate captive, guards or outpost blocks.
+- Exactly one B in `/foundry roster` and an empty `/foundry captive truth` response. After loading the old outpost area, there are no entities tagged `foundry_outpost`, and its blocks match the pre-build footprint.
 - `/foundry captive truth` is empty (`No captives.`).
 - `/foundry guide captives` displays all 6 lines cleanly (and in German when the client language is `de_de`).
 - TPS stays at 20 throughout.

@@ -144,8 +144,8 @@ impl BuildPalette {
 }
 
 /// The format's version: a client that gets another one draws nothing and closes.
-// 9 = per-viewer item names (#799), 10 = research ids (#800).
-pub const VERSION: u8 = 10;
+// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149).
+pub const VERSION: u8 = 11;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;
@@ -443,6 +443,15 @@ pub struct GuestRow {
     pub caravan: bool,
 }
 
+/// One installed battery's displayed charge, or an empty buffer slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatteryBufferView {
+    pub tier: crate::core::power::VoltageTier,
+    pub slots: Vec<Option<(u64, u64)>>,
+    pub can_insert: bool,
+    pub can_extract: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body {
     Overview(Overview),
@@ -477,6 +486,7 @@ pub enum Body {
     Activity(PaperView),
     Build(PaperView),
     BuildPalette(BuildPalette),
+    BatteryBuffer(BatteryBufferView),
     Person(PaperView),
 }
 
@@ -512,7 +522,7 @@ impl Body {
             Body::Colonist(_) => Some(Window::Body),
             Body::Build(_) | Body::BuildPalette(_) => Some(Window::Build),
             Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Some(Window::Colony),
-            Body::Prison(_) | Body::Arrest(_) | Body::Factions(_) | Body::Letter(_) | Body::Person(_) => None,
+            Body::Prison(_) | Body::Arrest(_) | Body::Factions(_) | Body::Letter(_) | Body::Person(_) | Body::BatteryBuffer(_) => None,
         }
     }
 }
@@ -544,6 +554,7 @@ impl View {
             Body::Permissions(p) => p.actions.len(),
             Body::Prison(r) => r.len(),
             Body::Arrest(r) => r.len(),
+            Body::BatteryBuffer(_) => 0,
             Body::Hut(p) | Body::Colonist(p) | Body::Stock(p) | Body::Zones(p) | Body::Trade(p) | Body::Operations(p) | Body::Bench(p) | Body::Letter(p) | Body::Activity(p) | Body::Build(p) | Body::Person(p) => p.rows.len(),
             Body::Orders(o) => o.rows.len(),
             Body::Requests(q) => q.rows.len(),
@@ -724,6 +735,20 @@ impl View {
             }
             Body::Person(p) => { w.u8(21); p.write(&mut w); }
             Body::BuildPalette(p) => { w.u8(22); p.write(&mut w); }
+            Body::BatteryBuffer(p) => {
+                w.u8(23);
+                w.u8(p.tier as u8);
+                w.u8(p.slots.len() as u8);
+                w.bool(p.can_insert);
+                w.bool(p.can_extract);
+                for slot in &p.slots {
+                    w.bool(slot.is_some());
+                    if let Some((stored, capacity)) = slot {
+                        w.u64(*stored);
+                        w.u64(*capacity);
+                    }
+                }
+            }
         }
         w.buf
     }
@@ -841,6 +866,29 @@ impl View {
             20 => Body::Build(PaperView::read(&mut r)?),
             21 => Body::Person(PaperView::read(&mut r)?),
             22 => Body::BuildPalette(BuildPalette::read(&mut r)?),
+            23 => {
+                let tier = match r.u8()? {
+                    0 => crate::core::power::VoltageTier::Ulv,
+                    1 => crate::core::power::VoltageTier::Lv,
+                    2 => crate::core::power::VoltageTier::Mv,
+                    3 => crate::core::power::VoltageTier::Hv,
+                    _ => return None,
+                };
+                let count = usize::from(r.u8()?);
+                if !matches!(count, 1 | 4 | 9 | 16) { return None; }
+                let can_insert = r.bool()?;
+                let can_extract = r.bool()?;
+                let mut slots = Vec::with_capacity(count);
+                for _ in 0..count {
+                    slots.push(if r.bool()? {
+                        let stored = r.u64()?;
+                        let capacity = r.u64()?;
+                        if capacity == 0 { return None; }
+                        Some((stored, capacity))
+                    } else { None });
+                }
+                Body::BatteryBuffer(BatteryBufferView { tier, slots, can_insert, can_extract })
+            }
             _ => return None,
         };
         r.done().then_some(View { title, scroll, manage, edit_perms, hidden_tabs, body })

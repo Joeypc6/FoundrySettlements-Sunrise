@@ -50,6 +50,21 @@ fn safe_cell(host: &dyn Host, level: LevelRef, rider: EntityRef, cell: Pos) -> b
     safe_position(host, level, rider, [f64::from(cell[0]) + 0.5, f64::from(cell[1]), f64::from(cell[2]) + 0.5])
 }
 
+fn near_exit(position: [f64; 3], exit: Pos) -> bool {
+    (position[0] - (f64::from(exit[0]) + 0.5)).abs() <= 1.5
+        && (position[2] - (f64::from(exit[2]) + 0.5)).abs() <= 1.5
+        && (position[1] - f64::from(exit[1])).abs() <= 1.0
+}
+
+fn arrival_exit(steering: Steering, goal: Pos, landing: Option<[f64; 3]>,
+    safe_landing: impl FnOnce([f64; 3]) -> bool, safe_side: impl FnMut(Pos) -> bool) -> bool {
+    if !steering.on_ground || !horse::arrived(steering.position, goal) { return false; }
+    let Some(landing) = landing else { return false };
+    if !horse::arrived(landing, goal) || !safe_landing(landing) { return false; }
+    let at = steering.position.map(|v| v.floor() as i32);
+    horse::find_exit(at, safe_side).is_some_and(|exit| near_exit(landing, exit))
+}
+
 fn safe_position(host: &dyn Host, level: LevelRef, rider: EntityRef, target: [f64; 3]) -> bool {
     let Some(position) = rider.position(host) else { return false };
     let Some([min, max]) = rider.bounding_box(host) else { return false };
@@ -134,6 +149,61 @@ struct Reservation {
     retry_since: Option<u64>,
     verify: bool,
     approaching: bool,
+    return_navigation: ExitNavigation,
+}
+
+#[derive(Default)]
+struct ExitNavigation(bool);
+
+impl ExitNavigation {
+    fn moved(&mut self, accepted: bool) { self.0 |= accepted; }
+
+    fn ready(&mut self, stop: impl FnOnce() -> bool) -> bool {
+        if self.0 && !stop() { return false; }
+        self.0 = false;
+        true
+    }
+
+    fn release<C: ?Sized>(&mut self, context: &mut C, stop: impl FnOnce(&mut C) -> bool, dismount: impl FnOnce(&mut C)) -> bool {
+        if !self.ready(|| stop(context)) { return false; }
+        dismount(context);
+        true
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnedStop { Cleared, Retry, ForeignVehicle }
+
+fn settle_owned_waypoint(on_expected: bool, on_foreign: bool, has_rider: bool, has_other: bool,
+    occupied: Option<bool>, stop: impl FnOnce() -> bool) -> OwnedStop {
+    if has_rider != on_expected { return OwnedStop::Retry; }
+    let cleared = if on_foreign { OwnedStop::ForeignVehicle } else { OwnedStop::Cleared };
+    if has_other { return cleared; }
+    if occupied == Some(on_expected) && stop() { cleared } else { OwnedStop::Retry }
+}
+
+/// Stop only navigation owned by this reservation. The caller verifies that the
+/// reservation still names this pair before invoking the host.
+pub fn stop_owned_waypoint(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef, horse_uuid: u128) -> OwnedStop {
+    let Some(mounted) = rider.is_passenger(&*host) else { return OwnedStop::Retry; };
+    let (actual, on_foreign) = if mounted {
+        let Some(vehicle) = rider.vehicle(&*host) else { return OwnedStop::Retry; };
+        let Some(uuid) = vehicle.uuid(host) else { return OwnedStop::Retry; };
+        (Some(vehicle), uuid != horse_uuid)
+    } else { (None, false) };
+    let Some(horse) = level.entity_by_uuid(&*host, EntityUuid(horse_uuid)) else { return OwnedStop::Retry; };
+    let on_expected = mounted && !on_foreign;
+    if on_expected && actual != Some(horse) { return OwnedStop::Retry; }
+    let mut has_rider = false;
+    let mut has_other = false;
+    if horse.visit_passengers(&*host, &mut |passenger| {
+        if passenger == rider { has_rider = true; } else { has_other = true; }
+        ControlFlow::Continue(())
+    }).is_err() { return OwnedStop::Retry; }
+    settle_owned_waypoint(on_expected, on_foreign, has_rider, has_other, horse.is_vehicle(&*host), ||
+        host.mob(horse).is_some_and(|mob| mob.stop(host))
+            || (level.entity_by_uuid(&*host, EntityUuid(horse_uuid)) == Some(horse)
+                && host.mob(horse).and_then(|mob| mob.is_done(&*host)) == Some(true)))
 }
 
 #[derive(Default)]
@@ -154,7 +224,7 @@ impl HorseTrips {
         if self.reservations.iter().any(|r| r.level == level && (r.rider_uuid == rider_uuid || r.horse_uuid == horse_uuid)) {
             return false;
         }
-        self.reservations.push(Reservation { level, rider_uuid, horse_uuid, retry_since: None, verify: false, approaching: true });
+        self.reservations.push(Reservation { level, rider_uuid, horse_uuid, retry_since: None, verify: false, approaching: true, return_navigation: ExitNavigation::default() });
         true
     }
 
@@ -266,12 +336,24 @@ impl HorseTrips {
         safe_cell(host, level, rider, cell).then_some(cell)
     }
 
+    pub fn can_finish_ride(&self, host: &dyn ServerHost, level: LevelRef, rider_uuid: u128,
+        horse_uuid: u128, steering: Steering, goal: Pos) -> bool {
+        if !steering.on_ground || !horse::arrived(steering.position, goal) { return false; }
+        let Some(rider) = level.entity_by_uuid(host, EntityUuid(rider_uuid)) else { return false };
+        let Some(mount) = level.entity_by_uuid(host, EntityUuid(horse_uuid)) else { return false };
+        if rider.vehicle(host) != Some(mount) { return false; }
+        // The engine chooses the side. A horse inside the arrival radius can leave its rider outside it.
+        let landing = host.living(rider).and_then(|living| mount.dismount_location(host, living));
+        arrival_exit(steering, goal, landing, |pos| safe_position(host, level, rider, pos),
+            |cell| safe_cell(host, level, rider, cell))
+    }
+
     pub fn restore_expected(&mut self, level: LevelRef, rider_uuid: u128, horse_uuid: u128) -> bool {
         if let Some(existing) = self.reservations.iter().find(|r| r.level == level && r.rider_uuid == rider_uuid) {
             return existing.horse_uuid == horse_uuid && !existing.approaching;
         }
         if self.reservations.iter().any(|r| r.level == level && r.horse_uuid == horse_uuid) { return false; }
-        self.reservations.push(Reservation { level, rider_uuid, horse_uuid, retry_since: None, verify: false, approaching: false });
+        self.reservations.push(Reservation { level, rider_uuid, horse_uuid, retry_since: None, verify: false, approaching: false, return_navigation: ExitNavigation::default() });
         true
     }
 
@@ -284,11 +366,39 @@ impl HorseTrips {
         self.restore_expected(level, rider_uuid, horse_uuid)
     }
 
-    pub fn safe_exit(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, last_good: Pos, now: u64) -> ExitOutcome {
-        let Some(index) = self.reservations.iter().position(|r| r.level == level && r.rider_uuid == rider_uuid) else { return ExitOutcome::Retry };
+    pub fn move_exit_toward(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128, target: Pos) {
+        let Some(reservation) = self.reservations.iter_mut()
+            .find(|r| r.level == level && r.rider_uuid == rider_uuid && r.horse_uuid == horse_uuid) else { return; };
+        let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(rider_uuid)) else { return; };
+        let Some(horse) = level.entity_by_uuid(&*host, EntityUuid(horse_uuid)) else { return; };
+        if rider.is_passenger(&*host) != Some(true) || rider.vehicle(&*host) != Some(horse) { return; }
+        let mut other = false;
+        let mut seen_rider = false;
+        if horse.visit_passengers(&*host, &mut |passenger| {
+            if passenger == rider { seen_rider = true; } else { other = true; }
+            ControlFlow::Continue(())
+        }).is_err() || !seen_rider || other { return; }
+        if let Some(mob) = host.mob(horse) {
+            reservation.return_navigation.moved(mob.move_to(host,
+                [f64::from(target[0]) + 0.5, f64::from(target[1]), f64::from(target[2]) + 0.5], 1.0));
+        }
+    }
+
+    pub fn finish_foreign_navigation(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider: EntityRef,
+        rider_uuid: u128, horse_uuid: u128) -> bool {
+        self.reservations.iter_mut().find(|r| r.level == level && r.rider_uuid == rider_uuid && r.horse_uuid == horse_uuid)
+            .is_none_or(|reservation| reservation.return_navigation.ready(||
+                stop_owned_waypoint(host, level, rider, horse_uuid) == OwnedStop::ForeignVehicle))
+    }
+
+    pub fn safe_exit(&mut self, host: &mut dyn ServerHost, level: LevelRef, rider_uuid: u128, horse_uuid: u128, last_good: Pos, now: u64) -> ExitOutcome {
+        let Some(index) = self.reservations.iter().position(|r| r.level == level && r.rider_uuid == rider_uuid && r.horse_uuid == horse_uuid) else { return ExitOutcome::Retry };
         let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(rider_uuid)) else { return ExitOutcome::Retry };
-        let horse = level.entity_by_uuid(&*host, EntityUuid(self.reservations[index].horse_uuid));
-        match rider.is_passenger(&*host) {
+        let horse = level.entity_by_uuid(&*host, EntityUuid(horse_uuid));
+        let passenger = rider.is_passenger(&*host);
+        if passenger == Some(false) && !self.reservations[index].return_navigation.ready(||
+            stop_owned_waypoint(host, level, rider, horse_uuid) == OwnedStop::Cleared) { return ExitOutcome::Retry; }
+        match passenger {
             None => return ExitOutcome::Retry,
             Some(false) if self.reservations[index].verify => {
                 let Some(pos) = rider.position(&*host) else { return ExitOutcome::Rescue };
@@ -317,11 +427,13 @@ impl HorseTrips {
             let since = *self.reservations[index].retry_since.get_or_insert(now);
             return if now.saturating_sub(since) >= 100 { ExitOutcome::MoveToward(last_good) } else { ExitOutcome::Retry };
         };
-        let _ = rider.stop_riding(host);
+        if !self.reservations[index].return_navigation.release(host,
+            |host| stop_owned_waypoint(host, level, rider, horse_uuid) == OwnedStop::Cleared,
+            |host| { let _ = rider.stop_riding(host); }) { return ExitOutcome::Retry; }
         let mounted = rider.is_passenger(&*host);
         let actual = rider.position(&*host);
         let safe = actual.is_some_and(|pos| safe_position(&*host, level, rider, pos));
-        let near = actual.is_some_and(|pos| (pos[0] - (f64::from(exit[0]) + 0.5)).abs() <= 1.5 && (pos[2] - (f64::from(exit[2]) + 0.5)).abs() <= 1.5 && (pos[1] - f64::from(exit[1])).abs() <= 1.0);
+        let near = actual.is_some_and(|pos| near_exit(pos, exit));
         match horse::after_exit(mounted, safe, near) {
             horse::AfterExit::Retain => ExitOutcome::Retry,
             horse::AfterExit::Verify => { self.reservations[index].verify = true; ExitOutcome::CheckNextTick }
@@ -344,6 +456,72 @@ impl HorseTrips {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn returning_mount_stops_before_dismount_after_a_safe_landing_is_found() {
+        let mut navigation = ExitNavigation::default();
+        let mut calls = vec!["move toward last good"];
+        navigation.moved(true);
+        navigation.moved(false); // A failed refresh does not erase the active return waypoint.
+        calls.push("safe landing found");
+        assert!(!navigation.release(&mut calls, |calls| { calls.push("stop refused"); false },
+            |_| panic!("dismounted before stopping")));
+        assert!(navigation.release(&mut calls, |calls| { calls.push("stop accepted"); true },
+            |calls| calls.push("dismount")));
+        assert_eq!(calls, ["move toward last good", "safe landing found", "stop refused", "stop accepted", "dismount"]);
+        assert!(navigation.ready(|| panic!("stop must not be repeated after confirmation")));
+    }
+
+    #[test]
+    fn external_dismount_cleans_owned_navigation_only_while_the_horse_is_empty() {
+        let mut navigation = ExitNavigation::default();
+        navigation.moved(true);
+        assert!(!navigation.ready(|| settle_owned_waypoint(false, false, false, false, None,
+            || panic!("unconfirmed occupancy")) == OwnedStop::Cleared));
+        assert!(!navigation.ready(|| settle_owned_waypoint(false, false, false, false, Some(false),
+            || false) == OwnedStop::Cleared));
+        assert!(navigation.ready(|| settle_owned_waypoint(false, false, false, false, Some(false),
+            || true) == OwnedStop::Cleared));
+
+        navigation.moved(true);
+        assert!(navigation.ready(|| settle_owned_waypoint(false, false, false, true, Some(true),
+            || panic!("new occupant's mount must not be stopped")) == OwnedStop::Cleared));
+        assert_eq!(settle_owned_waypoint(false, true, false, true, Some(true),
+            || panic!("new occupant's mount must not be stopped")), OwnedStop::ForeignVehicle);
+        assert_eq!(settle_owned_waypoint(false, true, false, false, Some(false), || true), OwnedStop::ForeignVehicle);
+    }
+
+    #[test]
+    fn arrival_waits_until_the_engine_landing_is_inside_the_goal_radius() {
+        let goal = [439, 120, -118];
+        let mut steering = Steering {
+            accepted: true,
+            position: [435.78813304268675, 120.0, -117.0001032996615],
+            on_ground: true,
+        };
+        let mut landing = [435.6001378276234, 120.0, -116.0018561002407];
+        assert!(horse::arrived(steering.position, goal));
+        assert!(!horse::arrived(landing, goal));
+        assert!(!arrival_exit(steering, goal, Some(landing), |_| true, |_| true));
+
+        steering.position[0] += 1.0;
+        landing[0] += 1.0;
+        assert!(arrival_exit(steering, goal, Some(landing), |_| true, |_| true));
+    }
+
+    #[test]
+    fn arrival_requires_ground_and_both_engine_and_fallback_clearance() {
+        let goal = [439, 120, -118];
+        let steering = Steering { accepted: true, position: [439.5, 120.0, -117.5], on_ground: true };
+        let landing = Some([439.5, 120.0, -116.5]);
+        assert!(arrival_exit(steering, goal, landing, |_| true, |cell| cell == [439, 120, -117]));
+        assert!(!arrival_exit(steering, goal, landing, |_| false, |_| true));
+        assert!(!arrival_exit(steering, goal, landing, |_| true, |_| false));
+        assert!(!arrival_exit(steering, goal, None, |_| true, |_| true));
+        assert!(!arrival_exit(Steering { on_ground: false, ..steering }, goal, landing, |_| true, |_| true));
+        assert!(!arrival_exit(Steering { position: [434.0, 120.0, -117.5], ..steering }, goal, landing, |_| true, |_| true));
+        assert!(!arrival_exit(steering, goal, Some([439.5, 121.5, -117.5]), |_| true, |_| true));
+    }
 
     #[test]
     fn restores_only_the_expected_assignment_without_conflicts() {

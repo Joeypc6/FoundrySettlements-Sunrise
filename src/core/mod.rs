@@ -942,6 +942,18 @@ pub trait World {
     /// Game time in ticks.
     fn time(&self) -> u64;
     /// Loaded generator positions in the claim around `heart`.
+    fn battery_swap_candidates(&self, _center: Pos, _radius: i32) -> Vec<jobs::BatterySwap> {
+        Vec::new()
+    }
+    fn battery_swap_pickup(&mut self, _courier: u128, _swap: &jobs::BatterySwap) -> Result<(), Reason> {
+        Err(Reason::Refused("battery swap unavailable".into()))
+    }
+    fn battery_swap(&mut self, _courier: u128, _swap: &jobs::BatterySwap) -> Result<(), Reason> {
+        Err(Reason::Refused("battery swap unavailable".into()))
+    }
+    fn battery_swap_return(&mut self, _courier: u128, _swap: &jobs::BatterySwap) -> Result<(), Reason> {
+        Err(Reason::Refused("battery swap unavailable".into()))
+    }
     fn raid_generators(&self, _heart: Pos, _radius: i32) -> Vec<Pos> { Vec::new() }
     /// Whether colonists should be asleep.
     fn is_night(&self) -> bool;
@@ -960,6 +972,10 @@ pub trait World {
     }
     /// Where the colonist's entity is; `None` when it isn't loaded.
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3>;
+    /// Whether the loaded colonist is currently seated on another entity.
+    fn colonist_is_passenger(&self, _c: ColonistId) -> bool { false }
+    /// A current reserved horse approach has a validated route and recent progress.
+    fn progressing_horse_approach(&self, _c: ColonistId, _goal: Pos) -> bool { false }
     /// Steer the colonist's own navigation toward `target` (it opens doors itself).
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64);
     /// Walk urgently, using the entity's sprint state where available.
@@ -1179,6 +1195,8 @@ pub trait World {
         let _ = (c, bonus);
         false
     }
+    /// Plays the totem's effects after the colonist spends one from cargo.
+    fn show_totem(&mut self, _c: ColonistId) {}
     /// Kills the colonist's entity; `cause` is what the death message says.
     fn kill(&mut self, c: ColonistId, cause: &Line) -> Result<(), Reason> {
         let _ = (c, cause);
@@ -1321,6 +1339,10 @@ pub trait World {
     }
     /// Whether a lying item may be taken by a colonist (old enough, no pickup delay, no target or owner).
     fn ground_pickable(&self, _handle: u64) -> bool { true }
+    /// The current position of an explicitly assigned loose stack.
+    fn loose_position(&self, handle: u64, near: Pos) -> Option<Vec3> {
+        self.items(near, 3).into_iter().find(|l| l.handle == handle).map(|l| l.pos)
+    }
     /// Picks up a lying item into cargo (the colonist must be beside it); how many it took.
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         let _ = (c, handle);

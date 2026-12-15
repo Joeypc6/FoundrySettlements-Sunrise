@@ -51,6 +51,7 @@ pub enum Act {
     /// Row = a row of the paper window's list (an index into the server's own `Targets::rows`).
     PaperRow = 33,
     CargoOffer = 34,
+    BatterySlot = 35,
     // Lane C (work orders, requests, rooms, research) takes 64 and up; lane B's windows have 32..63.
     /// Row = the order's row * 2 + 1 to raise its priority by one, + 0 to lower it.
     OrderStep = 64,
@@ -98,7 +99,7 @@ pub enum Act {
 }
 
 impl Act {
-    pub const ALL: [Act; 35] = [
+    pub const ALL: [Act; 36] = [
         Act::Close,
         Act::Back,
         Act::OpenCitizen,
@@ -113,6 +114,7 @@ impl Act {
         Act::PaperTab,
         Act::PaperRow,
         Act::CargoOffer,
+        Act::BatterySlot,
         Act::OrderStep,
         Act::OrderCancel,
         Act::OrderBuilder,

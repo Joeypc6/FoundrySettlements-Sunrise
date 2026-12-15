@@ -88,6 +88,9 @@ pub struct PowerView {
     pub demand_eu: u32,
     pub stored_eu: u64,
     pub capacity_eu: u64,
+    pub battery_stored_eu: u64,
+    pub battery_capacity_eu: u64,
+    pub battery_seconds: Option<u64>,
     pub brownout: bool,
     pub shed_count: u32,
     pub burnt_cables: u32,
@@ -107,6 +110,9 @@ pub fn power_view(camp: &Camp) -> PowerView {
         demand_eu: p.demand_eu,
         stored_eu: p.stored_eu,
         capacity_eu: p.capacity_eu,
+        battery_stored_eu: p.battery_stored_eu,
+        battery_capacity_eu: p.battery_capacity_eu,
+        battery_seconds: p.loaded_battery_eu.checked_div(u64::from(p.demand_eu) * 20),
         brownout: p.brownout,
         shed_count: p.shed_count,
         burnt_cables: p.burnt_cables,
@@ -137,6 +143,28 @@ pub fn power_readout(p: &PowerView) -> Txt {
         )
         .into()
     }
+}
+
+pub fn battery_readout(p: &PowerView) -> Option<Txt> {
+    if p.battery_capacity_eu == 0 {
+        return None;
+    }
+    let readout = match p.battery_seconds {
+        Some(seconds) => crate::line!(
+            "screen.foundry_settlements.hall_battery_runtime",
+            "Batteries: %s/%s EU · Est. %s s at current demand",
+            p.battery_stored_eu,
+            p.battery_capacity_eu,
+            seconds
+        ),
+        None => crate::line!(
+            "screen.foundry_settlements.hall_battery_idle",
+            "Batteries: %s/%s EU · No demand",
+            p.battery_stored_eu,
+            p.battery_capacity_eu
+        ),
+    };
+    Some(readout.into())
 }
 
 /// A hut, built or on order.

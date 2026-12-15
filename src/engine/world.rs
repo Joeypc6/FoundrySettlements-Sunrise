@@ -712,7 +712,7 @@ pub struct SunriseWorld<'h, 'c> {
     pub hands: Option<PlayerRef>,
     pub time: u64,
     pub night: bool,
-    pub power: Option<&'c crate::core::power::PowerGrid>,
+    pub power: Option<(&'c mut crate::core::power::PowerGrid, &'c mut bool)>,
 }
 
 /// BP1 fallback for the missing hurt hook: each colonist entity's health at the last poll (tick, health).
@@ -1474,8 +1474,33 @@ impl World for SunriseWorld<'_, '_> {
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
         self.traversal.insert(c, traversal);
     }
+    fn battery_swap_candidates(&self, center: Pos, radius: i32) -> Vec<crate::core::jobs::BatterySwap> {
+        self.power.as_ref().map_or_else(Vec::new, |(grid, _)| grid.battery_swap_candidates(center, radius))
+    }
+
+    fn battery_swap_pickup(&mut self, courier: u128, swap: &crate::core::jobs::BatterySwap) -> Result<(), Reason> {
+        let (grid, dirty) = self.power.as_mut().ok_or_else(|| Reason::Refused("battery swap unavailable".into()))?;
+        grid.battery_swap_pickup(courier, swap)?;
+        **dirty = true;
+        Ok(())
+    }
+
+    fn battery_swap(&mut self, courier: u128, swap: &crate::core::jobs::BatterySwap) -> Result<(), Reason> {
+        let (grid, dirty) = self.power.as_mut().ok_or_else(|| Reason::Refused("battery swap unavailable".into()))?;
+        grid.battery_swap(courier, swap)?;
+        **dirty = true;
+        Ok(())
+    }
+
+    fn battery_swap_return(&mut self, courier: u128, swap: &crate::core::jobs::BatterySwap) -> Result<(), Reason> {
+        let (grid, dirty) = self.power.as_mut().ok_or_else(|| Reason::Refused("battery swap unavailable".into()))?;
+        grid.battery_swap_return(courier, swap)?;
+        **dirty = true;
+        Ok(())
+    }
+
     fn raid_generators(&self, heart: Pos, radius: i32) -> Vec<Pos> {
-        let Some(power) = self.power else { return Vec::new() };
+        let Some((power, _)) = &self.power else { return Vec::new() };
         let home = crate::core::claims::chunk(heart);
         power.loaded_generators().into_iter().map(|(pos, _, _)| pos).filter(|&pos| {
             let at = crate::core::claims::chunk(pos);
@@ -1517,6 +1542,15 @@ impl World for SunriseWorld<'_, '_> {
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
         let e = *self.entities.get(&c)?;
         e.position(&**self.host.borrow())
+    }
+
+    fn colonist_is_passenger(&self, c: ColonistId) -> bool {
+        self.entities.get(&c).is_some_and(|e| e.is_passenger(&**self.host.borrow()) == Some(true))
+    }
+
+    fn progressing_horse_approach(&self, c: ColonistId, goal: Pos) -> bool {
+        let (Some(&rider), Some(&uuid)) = (self.entities.get(&c), self.uuids.get(&c)) else { return false; };
+        super::horse_nav::progressing_horse_approach(&**self.host.borrow(), self.level, rider, uuid, goal, self.time)
     }
 
     fn walk_to(&mut self, c: ColonistId, target: Pos, speed: f64) {
@@ -2451,6 +2485,24 @@ impl World for SunriseWorld<'_, '_> {
         ok
     }
 
+    fn show_totem(&mut self, c: ColonistId) {
+        let Some(&entity) = self.entities.get(&c) else { return };
+        let host = &mut **self.host.get_mut();
+        let Some(living) = host.living(entity) else { return };
+        let _ = entity.extinguish_fire(host);
+        let _ = living.remove_all_effects(host);
+        for (id, ticks, amplifier) in [
+            ("minecraft:regeneration", 900, 1),
+            ("minecraft:absorption", 100, 1),
+            ("minecraft:fire_resistance", 800, 0),
+        ] {
+            if let Some(key) = host.effect_key(id) {
+                let _ = living.add_effect(host, &ActiveEffect::new(key, ticks, amplifier, false, true, true));
+            }
+        }
+        let _ = entity.broadcast_event(host, 35);
+    }
+
     fn kill(&mut self, c: ColonistId, cause: &Line) -> Result<(), Reason> {
         let entity = *self.entities.get(&c).ok_or(Reason::Unloaded)?;
         super::state::trace(format!("t={} c{} killed by its body: {}", self.time, c.0, cause.to_english()));
@@ -2750,6 +2802,10 @@ impl World for SunriseWorld<'_, '_> {
         let host: &dyn Host = &**host;
         let Some(item) = host.item_entity(e) else { return false };
         crate::core::loose_items::eligible_metadata(item.age(host), item.pickup_delay(host), item.target(host), item.owner(host).is_some())
+    }
+
+    fn loose_position(&self, handle: u64, _near: Pos) -> Option<Vec3> {
+        self.creature(handle)?.position(&**self.host.borrow())
     }
 
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
@@ -3504,6 +3560,13 @@ impl World for SunriseWorld<'_, '_> {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let level = self.level;
         let host = &mut **self.host.get_mut();
+        if log::log_enabled!(target: "foundry_settlements::horse_travel", log::Level::Info)
+            && e.is_passenger(&*host) == Some(true)
+        {
+            log::info!(target: "foundry_settlements::horse_travel",
+                "tick {}: relocating mounted colonist c{} from {:?} to {at:?}",
+                self.time, c.0, e.position(&*host));
+        }
         super::pathing::stop(host, level, e);
         let _ = e.teleport_to(host, at, None);
     }

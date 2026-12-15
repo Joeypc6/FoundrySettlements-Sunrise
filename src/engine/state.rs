@@ -33,6 +33,29 @@ pub struct Cargo {
 impl Cargo {
     pub const SLOTS: usize = 15;
 
+    pub(crate) fn take_exact_slot(&mut self, slot: usize, snapshot: &ItemStack) -> Option<ItemStack> {
+        if slot >= Self::SLOTS { return None; }
+        let current = self.stacks.get(slot)?;
+        if current.count() == 0 || current.count() != snapshot.count() || !ItemResource::of(snapshot).matches(current) { return None; }
+        let one = ItemResource::of(current).to_stack(1)?;
+        let left = current.count() - 1;
+        if left == 0 { self.stacks.remove(slot); }
+        else { self.stacks[slot].set_count(left).ok()?; }
+        Some(one)
+    }
+
+    pub(crate) fn return_exact_one(&mut self, one: &ItemStack, limit: u32) -> bool {
+        if one.count() != 1 || limit == 0 { return false; }
+        let resource = ItemResource::of(one);
+        if let Some(stack) = self.stacks.iter_mut().take(Self::SLOTS)
+            .find(|stack| resource.matches(stack) && stack.count() < limit) {
+            return stack.set_count(stack.count() + 1).is_ok();
+        }
+        if self.stacks.len() >= Self::SLOTS { return false; }
+        self.stacks.push(one.clone());
+        true
+    }
+
     fn stack_limit(host: &dyn Host, resource: &ItemResource) -> u32 {
         let id = ComponentId::new("minecraft:max_stack_size").expect("valid component id");
         match resource.value(host, &id) {
@@ -197,6 +220,9 @@ pub struct State {
     pub contribution_refunds_held: Compound,
     pub contribution_refunds_in_flight: HashMap<u128, Tag>,
     pub contribution_refunds_warned: std::collections::HashSet<u128>,
+    pub(crate) actor_reservations: Option<Tag>,
+    pub(crate) actor_reservations_sequence: Option<Tag>,
+    pub(crate) actor_reservations_active: std::collections::HashSet<(u128, u64)>,
     pending_cargo: HashMap<u128, PendingCargo>,
     /// Creature handles the camps hold (targets for fights, feeding, shearing) to entity UUIDs.
     pub creatures: HashMap<u64, u128>,
@@ -549,7 +575,7 @@ pub fn steering(entity: EntityRef) -> Option<(Pos, f64)> {
 
 pub static SAVE_KEY: OnceLock<AttachmentKey<Compound>> = OnceLock::new();
 
-const CODEC: AttachmentCodec<Compound> = AttachmentCodec { encode: |c, _| Ok(Some(c.clone())), decode: |c, _| Ok(c.clone()) };
+pub(super) const CODEC: AttachmentCodec<Compound> = AttachmentCodec { encode: |c, _| Ok(Some(c.clone())), decode: |c, _| Ok(c.clone()) };
 
 pub fn register(r: &mut dyn Registrar) {
     if let Ok(key) = r.register_attachment_type(AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC)) {
@@ -570,7 +596,7 @@ pub fn load(host: &mut dyn ServerHost, state: &mut State) {
     load_from(save, host, state);
 }
 
-fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) {
+pub(super) fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) {
     if state.camps_unreadable {
         return;
     }
@@ -637,6 +663,7 @@ fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &
     // VILLAGES-V2: older saves have none
     load_strays(&data, state);
     super::contribution_refunds::load(&data, state);
+    super::actor_reservations::load(&data, state);
     if let Some(Tag::Compound(pending)) = data.get(&key("pending_cargo")) {
         for (k, v) in pending.iter() {
             let Ok(name) = k.to_string() else { continue };
@@ -698,14 +725,17 @@ fn section<T>(data: &Compound, name: &str, state: &mut State, decode: impl FnOnc
 
 /// Writes the camps and cargo into the level attachment (saved with the world).
 pub fn save(host: &mut dyn ServerHost, state: &mut State) {
-    let Some(save) = SAVE_KEY.get() else { return };
-    save_to(save, host, state);
+    let _ = persist(host, state);
 }
 
-fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) {
+pub(crate) fn persist(host: &mut dyn ServerHost, state: &mut State) -> bool {
+    SAVE_KEY.get().is_some_and(|save| save_to(save, host, state))
+}
+
+pub(super) fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mut State) -> bool {
     // Not loaded yet: what the world saved is unknown, so it must not be replaced.
     if !state.loaded {
-        return;
+        return false;
     }
     let json = camp::encode_all(&state.camps);
     let mut data = Compound::new();
@@ -753,13 +783,17 @@ fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost, state: &mu
     // VILLAGES-V2
     save_strays(&mut data, state);
     super::contribution_refunds::save(&mut data, state);
+    super::actor_reservations::save(&mut data, state);
     for (name, tag) in state.preserved.iter() {
         data.insert(name.clone(), tag.clone());
     }
     if let Err(e) = save.set(host, Holder::Level, data) {
         log::warn!("Foundry Settlements: saving the camps failed: {e:?}");
+        state.dirty = true;
+        return false;
     }
     state.dirty = false;
+    true
 }
 
 fn load_strays(data: &Compound, state: &mut State) {
@@ -787,6 +821,34 @@ mod reentrancy_tests {
         let cargo = Cargo::default();
         assert!(cargo.stacks.is_empty());
         assert!(cargo.inv_overflow().is_empty());
+    }
+
+    #[test]
+    fn spent_totem_cargo_stays_spent_after_immediate_attachment_reload() {
+        use mod_api::testing::{FakeHost, install_attachment_fixture};
+        use mod_api::prelude::ItemsHost;
+
+        let mut host = FakeHost::new();
+        let save = install_attachment_fixture("foundry_settlements",
+            AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC));
+        let totem = Identifier::parse("minecraft:totem_of_undying").unwrap();
+        host.registries.resolve_items(vec![totem.clone()]).unwrap();
+        let mut state = State { loaded: true, ..State::default() };
+        let mut camp = camp::Camp::new(7, "Home", [0, 64, 0]);
+        camp.enlist(42, "Ada", 0);
+        state.camps.push(camp);
+        state.cargo.entry(42).or_default().stacks.push(ItemStack::of(host.item_key(&totem).unwrap()));
+        assert!(save_to(&save, &mut host, &mut state));
+
+        state.cargo.get_mut(&42).unwrap().take_one(&host, "minecraft:totem_of_undying").unwrap();
+        state.dirty = true;
+        assert!(save_to(&save, &mut host, &mut state));
+        let mut reloaded = State::default();
+        load_from(&save, &mut host, &mut reloaded);
+
+        assert!(reloaded.loaded);
+        assert!(reloaded.camps[0].by_uuid(42).is_some());
+        assert!(reloaded.cargo.get(&42).is_none_or(|cargo| cargo.stacks.is_empty()));
     }
 
     /// A kill fired from inside a command or the tick re-enters the hooks on the thread that holds the state:

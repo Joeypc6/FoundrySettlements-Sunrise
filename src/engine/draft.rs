@@ -79,21 +79,26 @@ fn toggle_draft_by_uuid(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128
         return;
     }
     let bypass = townhall::op_bypass(host, who);
+    let _fence = super::potion_execution::fence_orders();
     let said = try_with_state(|s| {
         let camp = s.camps.iter_mut().find(|c| c.by_uuid(uuid).is_some())?;
         let id = camp.by_uuid(uuid)?;
         let c = &camp.colonists[camp.index(id)?];
         let (on, name) = (!c.drafted, c.name.clone());
-        let said = match camp.draft(who, id, on, bypass) {
+        let result = camp.draft(who, id, on, bypass);
+        let changed = result.is_ok();
+        let said = match result {
             Ok(()) if on => line!("message.foundry_settlements.drafted", "%s is drafted.", name),
             Ok(()) => line!("message.foundry_settlements.undrafted", "%s is back to work.", name),
             Err(why) => why.line(),
         };
         s.dirty = true;
-        Some(said)
+        Some((said, changed))
     })
     .flatten();
-    if let Some(said) = said {
+    if let Some((said, changed)) = said {
+        if changed { super::potion_execution::cancel(uuid); }
+        drop(_fence);
         tell(host, player, &said);
     }
 }
@@ -133,23 +138,32 @@ pub(crate) fn entity_order_core(
 }
 
 /// Runs `order` on every camp with drafted colonists that `player` commands, with a world view of it.
-fn each_squad(host: &mut dyn ServerHost, level: LevelRef, now: u64, player: u128, bypass: bool, order: impl Fn(&mut Camp, &dyn World) -> Option<Result<(), Refusal>>) -> Option<Result<(), Refusal>> {
-    try_with_state(|state| {
+fn each_squad(host: &mut dyn ServerHost, level: LevelRef, now: u64, player: u128, bypass: bool, order: impl Fn(&mut Camp, &dyn World) -> Option<(Result<(), Refusal>, Vec<u128>)>) -> Option<Result<(), Refusal>> {
+    let _fence = super::potion_execution::fence_orders();
+    let result = try_with_state(|state| {
         let State { camps, cargo, creatures, dirty, .. } = state;
         let mut answer: Option<Result<(), Refusal>> = None;
+        let mut affected = Vec::new();
         for camp in camps.iter_mut().filter(|c| commands(c, player, bypass)) {
             let uuids: HashMap<_, _> = camp.colonists.iter().map(|c| (c.id, c.uuid)).collect();
             let entities = uuids.iter().filter_map(|(id, u)| Some((*id, level.entity_by_uuid(&*host, EntityUuid(*u))?))).collect();
             let w = world::SunriseWorld { traversal: camp.colonists.iter().map(|c| (c.id, c.body.traversal())).collect(), host: RefCell::new(&mut *host), level, entities, cargo: &mut *cargo, known: RefCell::new(&mut *creatures), uuids, hands: None, time: now, night: false, power: None };
-            let Some(result) = order(camp, &w) else { continue };
+            let Some((result, actors)) = order(camp, &w) else { continue };
+            if result.is_ok() { affected.extend(actors); }
             *dirty = true;
             if answer != Some(Ok(())) {
                 answer = Some(result);
             }
         }
-        answer
-    })
-    .flatten()
+        (answer, affected)
+    });
+    let (answer, affected) = result?;
+    for uuid in affected { super::potion_execution::cancel(uuid); }
+    answer
+}
+
+fn squad_at(camp: &Camp, w: &dyn World, at: Pos) -> Vec<u128> {
+    camp.colonists.iter().filter(|c| c.drafted && w.colonist_pos(c.id).is_some_and(|p| crate::core::dist2(p, at) <= crate::core::draft::ORDER_REACH.powi(2))).map(|c| c.uuid).collect()
 }
 
 fn held_item_id<'a>(host: &'a dyn ServerHost, stack: Option<&ItemStack>) -> Option<&'a str> {
@@ -199,9 +213,12 @@ pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<
     let answer = each_squad(host, level, now, who, bypass, |camp, w| {
         if colonist {
             let id = camp.by_uuid(uuid)?;
-            Some(camp.order_rescue(w, who, id, bypass).map(|_| ()))
+            let result = camp.order_rescue(w, who, id, bypass);
+            let affected = result.as_ref().ok().and_then(|id| camp.index(*id)).map(|i| vec![camp.colonists[i].uuid]).unwrap_or_default();
+            Some((result.map(|_| ()), affected))
         } else {
-            Some(camp.order_attack(w, who, uuid, bypass).map(|_| ()))
+            let affected = w.raider_creature(uuid).map(|target| squad_at(camp, w, crate::core::camp::block_of(target.pos))).unwrap_or_default();
+            Some((camp.order_attack(w, who, uuid, bypass).map(|_| ()), affected))
         }
     });
     if let Some(Err(why)) = answer {
@@ -258,7 +275,10 @@ pub fn use_item_on_block(host: &mut dyn ServerHost, event: &mut UseItemOnBlockEv
     let (pos, face) = (event.click.pos, event.click.hit.face);
     let to: Pos = [pos[0] + face[0], pos[1] + face[1], pos[2] + face[2]];
     if pass(who, now) {
-        let answer = each_squad(host, level, now, who, bypass, |camp, w| Some(camp.order_move(w, who, to, bypass).map(|_| ())));
+        let answer = each_squad(host, level, now, who, bypass, |camp, w| {
+            let affected = squad_at(camp, w, to);
+            Some((camp.order_move(w, who, to, bypass).map(|_| ()), affected))
+        });
         if let Some(Err(why)) = answer {
             tell(host, player, &why.line());
         }

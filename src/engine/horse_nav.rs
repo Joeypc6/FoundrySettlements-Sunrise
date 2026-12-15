@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use mod_api::*;
 
 use crate::core::Pos;
-use super::animals::horse::{ExitOutcome, HorseTrips, MountOutcome, Progress, ProgressStatus, Steering};
+use super::animals::horse::{ExitOutcome, HorseTrips, MountOutcome, OwnedStop, Progress, ProgressStatus, Steering};
 use super::animals::horse_recovery::{self, Observation, RecoveryRecord};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +110,8 @@ fn goal_distance(position: [f64; 3], goal: Pos) -> f64 {
     position.into_iter().zip(goal).map(|(a, b)| (a - f64::from(b)).powi(2)).sum::<f64>().sqrt()
 }
 
+const APPROACH_PROGRESS_TICKS: u64 = 20;
+
 #[derive(Clone, Copy)]
 struct Trip {
     level: LevelRef,
@@ -118,9 +120,34 @@ struct Trip {
     last_good: Pos,
     rescue: bool,
     exit_requested: bool,
+    cancel_stop: CancelStop,
     persisted: bool,
     missing_since: Option<u64>,
     goal: Option<Pos>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CancelStop { None, Pending }
+
+#[derive(Debug, PartialEq, Eq)]
+enum CancelExit { Wait, SafeExit, ReleaseStale }
+
+fn cancel_exit_gate(state: &mut CancelStop, stop: impl FnOnce() -> OwnedStop) -> CancelExit {
+    if *state == CancelStop::None { return CancelExit::SafeExit; }
+    match stop() {
+        OwnedStop::Retry => CancelExit::Wait,
+        OwnedStop::Cleared => {
+            *state = CancelStop::None;
+            CancelExit::SafeExit
+        }
+        OwnedStop::ForeignVehicle => CancelExit::ReleaseStale,
+    }
+}
+
+fn stop_cancelled_waypoint(host: &mut dyn ServerHost, trip: Trip, expected: bool) -> OwnedStop {
+    if !expected { return OwnedStop::ForeignVehicle; }
+    let Some(rider) = trip.level.entity_by_uuid(&*host, EntityUuid(trip.rider)) else { return OwnedStop::Retry; };
+    super::animals::horse::stop_owned_waypoint(host, trip.level, rider, trip.horse)
 }
 
 struct Ride {
@@ -154,6 +181,9 @@ struct Approach {
     target: Pos,
     started: u64,
     refreshed: u64,
+    best_distance: f64,
+    last_progress: Option<u64>,
+    observed_at: [f64; 3],
 }
 
 impl Approach {
@@ -167,6 +197,112 @@ impl Approach {
         self.level == level && self.request.rider == rider && self.request.goal == goal
             && now >= self.refreshed && now - self.refreshed <= 1
             && now >= self.started && now - self.started < 200
+    }
+
+    fn refresh(&mut self, request: RouteRequest, at: [f64; 3], now: u64, complete_path: bool) -> bool {
+        if !complete_path {
+            self.last_progress = None;
+            return false;
+        }
+        let distance = goal_distance(at, self.target);
+        if distance + 0.5 <= self.best_distance {
+            self.best_distance = distance;
+            self.last_progress = Some(now);
+        }
+        self.request = request;
+        self.refreshed = now;
+        self.observed_at = at;
+        true
+    }
+
+    fn protects_escape(&self, level: LevelRef, rider: u128, goal: Pos, at: [f64; 3], now: u64) -> bool {
+        self.matches(level, rider, goal, now)
+            && self.last_progress.is_some_and(|progress| now >= progress && now - progress < APPROACH_PROGRESS_TICKS)
+            && self.observed_at.into_iter().zip(at).map(|(a, b)| (a - b).powi(2)).sum::<f64>() <= 4.0
+    }
+}
+
+pub(super) fn progressing_horse_approach(host: &dyn ServerHost, level: LevelRef, rider: EntityRef,
+    uuid: u128, goal: Pos, now: u64) -> bool {
+    if !REQUESTS.with(|requests| { let requests = requests.borrow(); requests.enabled && requests.horse })
+        || rider.is_alive(host) != Some(true) || rider.is_passenger(host) != Some(false)
+        || rider.on_ground(host) != Some(true) { return false; }
+    let Some(at) = rider.position(host) else { return false; };
+    let approach = NAV.with(|nav| reserved_progressing_approach(&nav.borrow(), level, uuid, goal, at, now));
+    let Some(approach) = approach else { return false; };
+    if !following_approach(approach.target, super::state::steering(rider).map(|(goal, _)| goal), super::pathing::end(rider)) {
+        return false;
+    }
+    let Some(horse) = level.entity_by_uuid(host, EntityUuid(approach.horse)) else { return false; };
+    horse.is_alive(host) == Some(true) && horse.is_vehicle(host) == Some(false)
+        && horse.position(host).is_some_and(|at| goal_distance(at, approach.target) <= 2.5)
+        && host.mob(horse).and_then(|mob| mob.is_done(host)) == Some(true)
+}
+
+fn following_approach(target: Pos, steering: Option<Pos>, complete_end: Option<[f64; 3]>) -> bool {
+    steering == Some(target)
+        && complete_end.is_some_and(|end| end.map(|coordinate| coordinate.floor() as i32) == target)
+}
+
+fn reserved_progressing_approach(nav: &Navigation, level: LevelRef, rider: u128, goal: Pos, at: [f64; 3], now: u64) -> Option<Approach> {
+    let horse = nav.horses.tracked_horse(level, rider)?;
+    nav.approaches.iter().copied().find(|a| a.horse == horse && a.protects_escape(level, rider, goal, at, now))
+}
+
+/// Drives the production reservation and approach evidence in camp tests. The
+/// mock supplies observations that would otherwise require the SDK host.
+#[cfg(test)]
+pub(crate) struct EscapeApproachFixture {
+    nav: Navigation,
+    level: LevelRef,
+    request: RouteRequest,
+    steering: Option<Pos>,
+    complete_end: Option<[f64; 3]>,
+}
+
+#[cfg(test)]
+impl EscapeApproachFixture {
+    pub(crate) fn new(goal: Pos, target: Pos, start: [f64; 3], now: u64) -> Self {
+        let request = RouteRequest { rider: 16, colony: 1, goal, legs: 1, hands: 2, traversal: Default::default() };
+        let mut fixture = Self {
+            nav: Navigation::default(), level: LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD),
+            request, steering: None, complete_end: None,
+        };
+        fixture.replace(50, target, start, now);
+        fixture
+    }
+
+    pub(crate) fn replace(&mut self, horse: u128, target: Pos, start: [f64; 3], now: u64) {
+        self.cancel();
+        assert!(self.nav.horses.reserve_approach(self.level, self.request.rider, horse));
+        self.nav.approaches.push(Approach {
+            level: self.level, request: self.request, horse, target, started: now, refreshed: now,
+            best_distance: goal_distance(start, target), last_progress: None, observed_at: start,
+        });
+    }
+
+    pub(crate) fn cancel(&mut self) {
+        for approach in self.nav.approaches.drain(..) {
+            self.nav.horses.abandon_expected(self.level, self.request.rider, approach.horse);
+        }
+        self.steering = None;
+        self.complete_end = None;
+    }
+
+    pub(crate) fn observe(&mut self, at: [f64; 3], now: u64, complete_path: bool) {
+        let Some(approach) = self.nav.approaches.first_mut() else { return; };
+        if !approach.accepts(&self.request, now) || !approach.refresh(self.request, at, now, complete_path) {
+            self.cancel();
+            return;
+        }
+        self.steering = Some(approach.target);
+        let [x, y, z] = approach.target.map(f64::from);
+        self.complete_end = Some([x + 0.5, y, z + 0.5]);
+    }
+
+    pub(crate) fn progressing(&self, goal: Pos, at: [f64; 3], now: u64) -> bool {
+        reserved_progressing_approach(&self.nav, self.level, self.request.rider, goal, at, now)
+            .is_some_and(|approach| following_approach(approach.target, self.steering, self.complete_end))
     }
 }
 
@@ -220,7 +356,7 @@ pub fn track_mounted(host: &mut dyn ServerHost, level: LevelRef, rider: EntityRe
         nav.horses = horses;
         nav.dispatching = false;
         if tracked {
-            nav.trips.push(Trip { level, rider: rider_uuid, horse: horse_uuid, last_good, rescue: false, exit_requested: false, persisted: false, missing_since: None, goal: None });
+            nav.trips.push(Trip { level, rider: rider_uuid, horse: horse_uuid, last_good, rescue: false, exit_requested: false, cancel_stop: CancelStop::None, persisted: false, missing_since: None, goal: None });
         }
     });
     tracked
@@ -232,7 +368,7 @@ pub fn restore_expected(level: LevelRef, rider: u128, horse: u128, last_good: Po
         if nav.dispatching || nav.trips.iter().any(|t| t.level == level && (t.rider == rider || t.horse == horse)) || !nav.horses.restore_expected(level, rider, horse) {
             return false;
         }
-        nav.trips.push(Trip { level, rider, horse, last_good, rescue: false, exit_requested: true, persisted: true, missing_since: None, goal: None });
+        nav.trips.push(Trip { level, rider, horse, last_good, rescue: false, exit_requested: true, cancel_stop: CancelStop::None, persisted: true, missing_since: None, goal: None });
         true
     })
 }
@@ -292,7 +428,12 @@ fn request_walk(level: LevelRef, uuid: u128, target: Pos, passenger: Option<bool
     let tracked = NAV.with(|nav| {
         let mut nav = nav.borrow_mut();
         if let Some(trip) = nav.trips.iter_mut().find(|t| t.level == level && t.rider == uuid) {
-            if trip.goal != Some(target) { trip.exit_requested = true; }
+            if trip.goal != Some(target) && !trip.exit_requested {
+                log::info!(target: "foundry_settlements::horse_travel",
+                    "rider {uuid}: goal changed from {:?} to {target:?}, horse {}", trip.goal, trip.horse);
+                trip.exit_requested = true;
+                if trip.goal.is_some() { trip.cancel_stop = CancelStop::Pending; }
+            }
             true
         } else { false }
     });
@@ -316,23 +457,61 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     super::vehicle_nav::tick(host, level, now, if vehicles_on { &all } else { &[] }, &drain_colonists());
     abandon_raw_missing(host, level, now);
     abandon_missing(host, level, now);
-    dispatch(level, |horses, trip| {
-        let mut outcome = horses.safe_exit(host, level, trip.rider, trip.last_good, now);
-        if let ExitOutcome::MoveToward(target) = outcome {
-            let rider = level.entity_by_uuid(&*host, EntityUuid(trip.rider));
-            let horse = level.entity_by_uuid(&*host, EntityUuid(trip.horse));
-            if let (Some(rider), Some(horse)) = (rider, horse) {
-                if rider.is_passenger(&*host) == Some(true) && rider.vehicle(&*host) == Some(horse) && horses.tracked_horse(level, trip.rider) == Some(trip.horse) {
-                    if let Some(mob) = host.mob(horse) {
-                        let _ = mob.move_to(host, [f64::from(target[0]) + 0.5, f64::from(target[1]), f64::from(target[2]) + 0.5], 1.0);
-                    }
-                }
+    dispatch(level, |horses, trip| dispatch_trip_exit(
+        &mut (&mut *host, horses), trip,
+        |(host, horses)| stop_cancelled_waypoint(*host, trip, horses.tracked_horse(level, trip.rider) == Some(trip.horse)),
+        |(host, horses)| release_stale_pair(*host, horses, trip),
+        |(host, horses)| run_safe_exit(*host, horses, trip, now),
+    ));
+}
+
+fn release_stale_pair(host: &mut dyn ServerHost, horses: &mut HorseTrips, trip: Trip) -> (ExitOutcome, bool) {
+    let level = trip.level;
+    if trip.persisted && !horse_recovery::finish(host, level, trip.rider, trip.horse) {
+        let absent = horse_recovery::read_for_arbitration(host, level)
+            .is_some_and(|records| records.iter().all(|r| r.rider_uuid != trip.rider || r.horse_uuid != trip.horse));
+        if !absent { return (ExitOutcome::Retry, false); }
+    }
+    horses.abandon_expected(level, trip.rider, trip.horse);
+    (ExitOutcome::Finished, false)
+}
+
+fn run_safe_exit(host: &mut dyn ServerHost, horses: &mut HorseTrips, trip: Trip, now: u64) -> (ExitOutcome, bool) {
+    let level = trip.level;
+    let rider = level.entity_by_uuid(&*host, EntityUuid(trip.rider));
+    let actual = rider.and_then(|rider| rider.vehicle(&*host)).and_then(|vehicle| vehicle.uuid(host));
+    if let Some(rider) = rider.filter(|_| actual.is_some_and(|uuid| uuid != trip.horse)) {
+        if !horses.finish_foreign_navigation(host, level, rider, trip.rider, trip.horse) { return (ExitOutcome::Retry, false); }
+        return release_stale_pair(host, horses, trip);
+    }
+    let mut outcome = horses.safe_exit(host, level, trip.rider, trip.horse, trip.last_good, now);
+    if let ExitOutcome::MoveToward(target) = outcome {
+        horses.move_exit_toward(host, level, trip.rider, trip.horse, target);
+    }
+    let off = level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
+    outcome = finish_exit(outcome, off, trip.persisted, || super::animals::horse_recovery::finish(host, level, trip.rider, trip.horse));
+    (outcome, off)
+}
+
+fn dispatch_trip_exit<C>(context: &mut C, trip: Trip,
+    stop: impl FnOnce(&mut C) -> OwnedStop,
+    release_stale: impl FnOnce(&mut C) -> (ExitOutcome, bool),
+    safe_exit: impl FnOnce(&mut C) -> (ExitOutcome, bool)) -> (ExitOutcome, bool) {
+    let mut state = trip.cancel_stop;
+    let gate = cancel_exit_gate(&mut state, || stop(context));
+    if state != trip.cancel_stop {
+        NAV.with(|nav| {
+            if let Some(live) = nav.borrow_mut().trips.iter_mut()
+                .find(|live| live.level == trip.level && live.rider == trip.rider && live.horse == trip.horse) {
+                live.cancel_stop = state;
             }
-        }
-        let off = level.entity_by_uuid(&*host, EntityUuid(trip.rider)).is_some_and(|r| r.is_passenger(&*host) == Some(false));
-        outcome = finish_exit(outcome, off, trip.persisted, || super::animals::horse_recovery::finish(host, level, trip.rider, trip.horse));
-        (outcome, off)
-    });
+        });
+    }
+    match gate {
+        CancelExit::Wait => (ExitOutcome::Retry, false),
+        CancelExit::ReleaseStale => release_stale(context),
+        CancelExit::SafeExit => safe_exit(context),
+    }
 }
 
 fn update_approaches(host: &mut dyn ServerHost, level: LevelRef, now: u64, requests: &[RouteRequest]) {
@@ -357,10 +536,9 @@ fn update_approaches(host: &mut dyn ServerHost, level: LevelRef, now: u64, reque
             if !valid { return false; }
             let Some(at) = rider.and_then(|rider| rider.position(&*host)) else { return false };
             let Some(horse_at) = horse.and_then(|horse| horse.position(&*host)) else { return false };
-            if goal_distance(horse_at, approach.target) > 2.5 || !super::pathing::reachable(&*host, level, at, approach.target, r.traversal) { return false; }
-            approach.request = *r;
-            approach.refreshed = now;
-            true
+            if goal_distance(horse_at, approach.target) > 2.5 { return false; }
+            let complete = super::pathing::reachable(&*host, level, at, approach.target, r.traversal);
+            approach.refresh(*r, at, now, complete)
         });
         if !valid {
             horses.abandon_expected(level, approach.request.rider, approach.horse);
@@ -379,7 +557,9 @@ fn update_approaches(host: &mut dyn ServerHost, level: LevelRef, now: u64, reque
             let Some(at) = rider.position(&*host) else { continue };
             if !super::pathing::reachable(&*host, level, at, candidate.approach, request.traversal) { continue; }
             if horses.reserve_approach(level, request.rider, candidate.horse_uuid) {
-                approaches.push(Approach { level, request: *request, horse: candidate.horse_uuid, target: candidate.approach, started: now, refreshed: now });
+                approaches.push(Approach { level, request: *request, horse: candidate.horse_uuid,
+                    target: candidate.approach, started: now, refreshed: now,
+                    best_distance: goal_distance(at, candidate.approach), last_progress: None, observed_at: at });
             }
         }
     }
@@ -416,7 +596,7 @@ fn try_mount(host: &mut dyn ServerHost, horses: &mut HorseTrips, level: LevelRef
     let Some(last_good) = super::animals::horse::safe_pre_mount(&*host, level, r.rider) else { return false };
     if !horse_recovery::write(host, level, r.rider, approach.horse, last_good) { return false; }
     let outcome = horses.mount(host, level, r.rider, approach.horse, r.colony, |_| (r.legs, r.hands), super::animals::horse::is_busy);
-    let trip = Trip { level, rider: r.rider, horse: approach.horse, last_good, rescue: false, exit_requested: outcome != MountOutcome::Mounted,
+    let trip = Trip { level, rider: r.rider, horse: approach.horse, last_good, rescue: false, exit_requested: outcome != MountOutcome::Mounted, cancel_stop: CancelStop::None,
         persisted: true, missing_since: None, goal: (outcome == MountOutcome::Mounted).then_some(r.goal) };
     match outcome {
         MountOutcome::Mounted => NAV.with(|nav| {
@@ -450,16 +630,22 @@ fn tick_rides(host: &mut dyn ServerHost, level: LevelRef, now: u64, requests: &[
         if let Some(r) = requests.iter().find(|r| r.rider == ride.rider) { ride.legs = r.legs; ride.hands = r.hands; }
         let (legs, hands) = (ride.legs, ride.hands);
         let horse = level.entity_by_uuid(&*host, EntityUuid(ride.horse));
-        let steering = horse.and_then(|h| h.position(&*host)).and_then(|at| {
-            let target = crate::core::animals::horse::waypoint(at, ride.goal, crate::core::animals::horse::WAYPOINT_BLOCKS);
+        let position = horse.and_then(|h| h.position(&*host));
+        let waypoint = position.map(|at| crate::core::animals::horse::waypoint(at, ride.goal, crate::core::animals::horse::WAYPOINT_BLOCKS));
+        let steering = waypoint.and_then(|target| {
             horses.steer(host, level, ride.rider, ride.horse, ride.colony, target, |_| (legs, hands), super::animals::horse::is_busy)
         });
-        let (stop, penalty) = match steering {
-            None => (true, true),
-            Some(s) if crate::core::animals::horse::arrived(s.position, ride.goal) => (true, false),
-            Some(s) => (matches!(ride.progress.observe(s, now), ProgressStatus::Stuck | ProgressStatus::Airborne), true),
+        let (exit, penalty) = match steering {
+            None => (Some("steering unavailable"), true),
+            Some(s) if horses.can_finish_ride(&*host, level, ride.rider, ride.horse, s, ride.goal) => (Some("arrived"), false),
+            Some(s) if !s.accepted => (Some("navigation refused waypoint"), true),
+            Some(s) => (match ride.progress.observe(s, now) {
+                ProgressStatus::Stuck => Some("stalled"),
+                ProgressStatus::Airborne => Some("airborne"),
+                ProgressStatus::Moving | ProgressStatus::Waiting => None,
+            }, true),
         };
-        if !stop {
+        let Some(reason) = exit else {
             if now.saturating_sub(ride.saved_at) >= 100 {
                 ride.saved_at = now;
                 if let Some(cell) = horses.safe_last_good(&*host, level, ride.rider, ride.horse) {
@@ -471,6 +657,14 @@ fn tick_rides(host: &mut dyn ServerHost, level: LevelRef, now: u64, requests: &[
                 }
             }
             return true;
+        };
+        if log::log_enabled!(target: "foundry_settlements::horse_travel", log::Level::Info) {
+            let rider = level.entity_by_uuid(&*host, EntityUuid(ride.rider));
+            let passenger = rider.and_then(|r| r.is_passenger(&*host));
+            let expected_vehicle = horse.is_some() && rider.and_then(|r| r.vehicle(&*host)) == horse;
+            log::info!(target: "foundry_settlements::horse_travel",
+                "tick {now}: rider {} horse {} ending trip: {reason}; at {position:?}, waypoint {waypoint:?}, goal {:?}, steering {steering:?}, passenger {passenger:?}, expected vehicle {expected_vehicle}",
+                ride.rider, ride.horse, ride.goal);
         }
         if let Some(mob) = horse.and_then(|h| host.mob(h)) { mob.stop(host); }
         NAV.with(|nav| {
@@ -565,6 +759,83 @@ mod tests {
     use super::*;
     use crate::engine::state;
 
+    fn escape_approach(rider: u128, horse: u128) -> Approach {
+        Approach {
+            level: level(),
+            request: RouteRequest { rider, colony: 1, goal: [439, 120, -118], legs: 1, hands: 2, traversal: Default::default() },
+            horse,
+            target: [396, 120, -118],
+            started: 100,
+            refreshed: 100,
+            best_distance: 9.0,
+            last_progress: None,
+            observed_at: [387.0, 120.0, -118.0],
+        }
+    }
+
+    #[test]
+    fn escape_protection_uses_progress_to_the_reserved_approach_instead_of_the_final_order() {
+        let mut nav = Navigation::default();
+        let mut approach = escape_approach(5, 50);
+        let at = [391.0, 120.0, -118.0];
+        let goal = approach.request.goal;
+        // Only the path to the actual approach has been checked. The distant
+        // order is an identity check, regardless of its reachability.
+        assert!(approach.refresh(approach.request, at, 110, true));
+        nav.approaches.push(approach);
+        assert!(reserved_progressing_approach(&nav, level(), 5, goal, at, 111).is_none());
+        assert!(nav.horses.reserve_approach(level(), 5, 50));
+        assert_eq!(reserved_progressing_approach(&nav, level(), 5, goal, at, 111).unwrap().target, [396, 120, -118]);
+        assert!(reserved_progressing_approach(&nav, level(), 5, [391, 120, -118], at, 111).is_none());
+        assert!(reserved_progressing_approach(&nav, level(), 5, goal, [391.0, 98.0, -118.0], 111).is_none());
+        assert!(reserved_progressing_approach(&nav, level(), 5, goal, at, 112).is_none());
+        nav.horses.abandon_expected(level(), 5, 50);
+        assert!(nav.horses.reserve_approach(level(), 5, 51));
+        assert!(reserved_progressing_approach(&nav, level(), 5, goal, at, 111).is_none());
+        nav.approaches.clear();
+        assert!(reserved_progressing_approach(&nav, level(), 5, goal, at, 111).is_none());
+    }
+
+    #[test]
+    fn a_stationary_or_incomplete_approach_cannot_protect_escape() {
+        let mut approach = escape_approach(5, 50);
+        let at = [391.0, 120.0, -118.0];
+        let goal = approach.request.goal;
+        let feet = [396.0, 120.0, -118.0];
+        let mut already_there = Approach { best_distance: 0.0, observed_at: feet, ..approach };
+        assert!(already_there.refresh(already_there.request, feet, 101, true));
+        assert!(!already_there.protects_escape(level(), 5, goal, feet, 101));
+        assert!(!approach.refresh(approach.request, at, 101, false));
+        assert!(!approach.protects_escape(level(), 5, goal, at, 101));
+        assert!(approach.refresh(approach.request, at, 110, true));
+        assert!(approach.refresh(approach.request, at, 129, true));
+        assert!(approach.protects_escape(level(), 5, goal, at, 129));
+        assert!(approach.refresh(approach.request, at, 130, true));
+        assert!(!approach.protects_escape(level(), 5, goal, at, 130));
+        assert!(approach.refresh(approach.request, feet, 299, true));
+        assert!(!approach.protects_escape(level(), 5, goal, feet, 300));
+        assert!(following_approach(approach.target, Some(approach.target), Some([396.5, 120.0, -117.5])));
+        assert!(!following_approach(approach.target, Some(approach.target), None));
+        assert!(!following_approach(approach.target, Some(approach.target), Some([395.5, 120.0, -117.5])));
+        assert!(!following_approach(approach.target, Some(goal), Some([396.5, 120.0, -117.5])));
+    }
+
+    #[test]
+    fn escape_protection_does_not_leak_to_other_colonists() {
+        let mut nav = Navigation::default();
+        let at = [391.0, 120.0, -118.0];
+        for rider in 1..=64 {
+            let mut approach = escape_approach(rider, rider + 100);
+            assert!(nav.horses.reserve_approach(level(), rider, approach.horse));
+            if rider == 16 { assert!(approach.refresh(approach.request, at, 101, true)); }
+            nav.approaches.push(approach);
+        }
+        let goal = nav.approaches[0].request.goal;
+        let protected: Vec<_> = (1..=64).filter(|&rider|
+            reserved_progressing_approach(&nav, level(), rider, goal, at, 101).is_some()).collect();
+        assert_eq!(protected, [16]);
+    }
+
     #[test]
     fn recovery_observation_requires_positive_live_identity() {
         use super::super::animals::horse_recovery::Observation;
@@ -593,7 +864,8 @@ mod tests {
     #[test]
     fn approach_redirect_requires_exact_fresh_request_and_expires() {
         let request = RouteRequest { rider: 1, colony: 2, goal: [40, 0, 0], legs: 1, hands: 0, traversal: Default::default() };
-        let approach = Approach { level: level(), request, horse: 10, target: [4, 0, 0], started: 10, refreshed: 20 };
+        let approach = Approach { level: level(), request, horse: 10, target: [4, 0, 0], started: 10, refreshed: 20,
+            best_distance: 4.0, last_progress: None, observed_at: [0.0; 3] };
         assert!(approach.matches(level(), 1, [40, 0, 0], 21));
         assert!(!approach.matches(level(), 2, [40, 0, 0], 21));
         assert!(!approach.matches(level(), 1, [41, 0, 0], 21));
@@ -770,6 +1042,94 @@ mod tests {
         NAV.with(|nav| nav.borrow_mut().trips[0].exit_requested = false);
         assert!(request_walk(level, 5, [41, 0, 0], Some(true)));
         assert!(NAV.with(|nav| nav.borrow().trips[0].exit_requested));
+        // A changed order exits through the interruption path even far from the original goal.
+        let mut host = ScriptedRide { rider: 5, vehicle: Some(50), refuse: false, verify: false, calls: 0 };
+        dispatch(level, |horses, trip| {
+            assert_eq!(trip.last_good, [0, 0, 0]);
+            host.exit(horses, trip)
+        });
+        assert_eq!(host.vehicle, None);
+        assert_eq!(host.calls, 1);
+        reset();
+    }
+
+    struct ExitHost {
+        stop: OwnedStop,
+        calls: Vec<(&'static str, u128)>,
+    }
+
+    impl ExitHost {
+        fn tick(&mut self, level: LevelRef) {
+            dispatch(level, |_, trip| dispatch_trip_exit(self, trip,
+                |host| { host.calls.push(("stop", trip.horse)); host.stop },
+                |host| { host.calls.push(("release stale", trip.horse)); (ExitOutcome::Finished, false) },
+                |host| { host.calls.push(("safe exit", trip.horse)); (ExitOutcome::Finished, true) },
+            ));
+        }
+    }
+
+    fn start_riding(level: LevelRef, rider: u128, horse: u128) {
+        assert!(restore_expected(level, rider, horse, [393, 120, -118]));
+        NAV.with(|nav| {
+            let mut nav = nav.borrow_mut();
+            let trip = nav.trips.iter_mut().find(|trip| trip.rider == rider).unwrap();
+            trip.goal = Some([439, 120, -118]);
+            trip.exit_requested = false;
+        });
+    }
+
+    #[test]
+    fn cancellation_retries_unavailable_or_refused_stop_before_safe_exit() {
+        reset();
+        let level = level();
+        start_riding(level, 5, 50);
+        start_riding(level, 6, 60);
+        assert!(request_walk(level, 5, [387, 120, -118], Some(true)));
+
+        let mut host = ExitHost { stop: OwnedStop::Retry, calls: Vec::new() };
+        host.tick(level);
+        host.stop = OwnedStop::Retry;
+        host.tick(level);
+        assert_eq!(host.calls, [("stop", 50), ("stop", 50)]);
+        host.stop = OwnedStop::Cleared;
+        host.tick(level);
+        host.tick(level);
+        assert_eq!(host.calls, [("stop", 50), ("stop", 50), ("stop", 50), ("safe exit", 50)]);
+        assert!(NAV.with(|nav| nav.borrow().trips.iter().any(|trip| trip.horse == 60 && !trip.exit_requested)));
+        reset();
+    }
+
+    #[test]
+    fn cancellation_does_not_dismount_a_foreign_vehicle_or_restop_a_normal_exit() {
+        reset();
+        let level = level();
+        start_riding(level, 5, 50);
+        start_riding(level, 6, 60);
+        assert!(request_walk(level, 5, [387, 120, -118], Some(true)));
+        NAV.with(|nav| nav.borrow_mut().trips[1].exit_requested = true);
+        let mut host = ExitHost { stop: OwnedStop::ForeignVehicle, calls: Vec::new() };
+        host.tick(level);
+        assert_eq!(host.calls, [("stop", 50), ("release stale", 50), ("safe exit", 60)]);
+        reset();
+    }
+
+    #[test]
+    fn cancellation_never_bypasses_a_pending_stop() {
+        reset();
+        let level = level();
+        start_riding(level, 5, 50);
+        start_riding(level, 6, 60);
+        assert!(request_walk(level, 5, [387, 120, -118], Some(true)));
+        let mut host = ExitHost { stop: OwnedStop::Retry, calls: Vec::new() };
+        host.tick(level);
+        host.tick(level);
+        assert_eq!(host.calls, [("stop", 50), ("stop", 50)]);
+        host.tick(level);
+        assert_eq!(host.calls, [("stop", 50), ("stop", 50), ("stop", 50)]);
+        assert!(request_walk(level, 6, [387, 120, -118], Some(false)));
+        host.stop = OwnedStop::Cleared;
+        host.tick(level);
+        assert_eq!(host.calls[3..], [("stop", 50), ("safe exit", 50), ("stop", 60), ("safe exit", 60)]);
         reset();
     }
 

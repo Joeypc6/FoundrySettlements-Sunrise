@@ -14,12 +14,12 @@ const JUMP: f64 = 1.125;
 const FALL: f64 = 3.0;
 const EPS: f64 = 1e-4;
 /// Cells expanded before a search settles for the closest node it saw.
-const MAX_VISITED: usize = 2000;
+pub(super) const MAX_VISITED: usize = 2000;
 /// Ticks between two searches for the same goal, and after one that found nothing.
 const REPLAN_TICKS: u64 = 20;
 const RETRY_TICKS: u64 = 40;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Plain,
     /// A door or fence gate a colonist opens by hand.
@@ -34,7 +34,7 @@ pub enum Kind {
 }
 
 /// One block as a walker meets it.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Cell {
     pub kind: Kind,
     /// Lowest and highest collision over the cell's middle, block-local (a fence reaches 1.5).
@@ -97,6 +97,8 @@ impl Default for Traversal {
 struct Grid<'a> {
     read: &'a dyn Fn(Pos) -> Cell,
     cells: HashMap<Pos, Cell>,
+    read_limit: usize,
+    exhausted: bool,
 }
 
 fn up([x, y, z]: Pos, by: i32) -> Pos {
@@ -105,10 +107,15 @@ fn up([x, y, z]: Pos, by: i32) -> Pos {
 
 impl<'a> Grid<'a> {
     fn new(read: &'a dyn Fn(Pos) -> Cell) -> Self {
-        Grid { read, cells: HashMap::new() }
+        Grid { read, cells: HashMap::new(), read_limit: usize::MAX, exhausted: false }
     }
 
     fn cell(&mut self, p: Pos) -> Cell {
+        if self.cells.len() >= self.read_limit {
+            if let Some(&cached) = self.cells.get(&p) { return cached; }
+            self.exhausted = true;
+            return Cell::UNKNOWN;
+        }
         let read = self.read;
         *self.cells.entry(p).or_insert_with(|| read(p))
     }
@@ -268,8 +275,14 @@ pub fn find(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos) -> Option<Path> {
 }
 
 pub fn find_with_traversal(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Traversal) -> Option<Path> {
+    search(read, at, goal, traversal).0
+}
+
+/// A bounded search can run out of nodes even when no step got closer to the goal.
+pub(super) fn search(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Traversal) -> (Option<Path>, bool) {
+    // Keep partial paths available to walking even when a strict check needs a complete one.
     let mut grid = Grid::new(read);
-    let start = grid.start(at)?;
+    let Some(start) = grid.start(at) else { return (None, false) };
     let exact = grid.feet(goal).is_some();
     let key = |f: f32| (f * 1000.0) as i64;
     let mut best: HashMap<Pos, (f32, Pos)> = HashMap::from([(start, (0.0, start))]);
@@ -310,7 +323,7 @@ pub fn find_with_traversal(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, trav
         Some(p) => (p, true),
         // A goal too far for one search: walk the best part of the way and search again.
         None if visited >= MAX_VISITED && closest != start => (closest, false),
-        None => return None,
+        None => return (None, visited >= MAX_VISITED),
     };
     let mut nodes = vec![end];
     let mut p = end;
@@ -319,7 +332,55 @@ pub fn find_with_traversal(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, trav
         nodes.push(p);
     }
     nodes.reverse();
-    Some(Path { nodes, complete })
+    (Some(Path { nodes, complete }), !complete)
+}
+
+fn in_pickup_range(grid: &mut Grid<'_>, p: Pos, loose: Vec3) -> bool {
+    grid.feet(p).is_some_and(|y| {
+        (loose[0] - f64::from(p[0]) - 0.5).powi(2) + (loose[1] - y).powi(2)
+            + (loose[2] - f64::from(p[2]) - 0.5).powi(2) <= 9.0
+    })
+}
+
+pub(super) fn pickup_still_in_range(read: &dyn Fn(Pos) -> Cell, stand: Pos, loose: Vec3) -> bool {
+    in_pickup_range(&mut Grid::new(read), stand, loose)
+}
+
+/// Search both legs together. Each cell has one cost before and one after pickup.
+/// A dead end below the stack need not rule out a longer walk to a safe ledge.
+/// The flag distinguishes incomplete searches from exhausted walkable regions.
+pub(super) fn pickup_spot(read: &dyn Fn(Pos) -> Cell, at: Vec3, loose: Vec3, dest: Pos, traversal: Traversal) -> (Option<Pos>, bool) {
+    let mut grid = Grid::new(read);
+    let Some(start) = grid.start(at) else { return (None, true) };
+    let goal = super::camp::block_of(loose);
+    let key = |f: f32| (f * 1000.0) as i64;
+    let mut open = BinaryHeap::from([Reverse((0i64, 0i64, start, None::<Pos>))]);
+    let mut best = [HashMap::from([(start, 0.0f32)]), HashMap::new()];
+    let mut next = Vec::new();
+    let mut left = [MAX_VISITED; 2];
+    while let Some(Reverse((_, pushed, p, stand))) = open.pop() {
+        let leg = usize::from(stand.is_some());
+        let g = best[leg][&p];
+        if key(g) < -pushed || left[leg] == 0 { continue; }
+        left[leg] -= 1;
+        if stand.is_some() && near(p, dest) { return (stand, false); }
+        if stand.is_none() && in_pickup_range(&mut grid, p, loose) && best[1].get(&p).is_none_or(|old| g < *old) {
+            best[1].insert(p, g);
+            open.push(Reverse((key(g + estimate(p, dest)), -key(g), p, Some(p))));
+        }
+        grid.neighbours(p, &mut next, traversal);
+        for &(q, cost) in &next {
+            let g = g + cost;
+            if best[leg].get(&q).is_none_or(|old| g < *old) {
+                let remaining = if stand.is_some() { estimate(q, dest) } else {
+                    estimate(q, goal) + estimate(goal, dest)
+                };
+                best[leg].insert(q, g);
+                open.push(Reverse((key(g + remaining), -key(g), q, stand)));
+            }
+        }
+    }
+    (None, left.contains(&0) || grid.cells.values().any(|c| *c == Cell::UNKNOWN))
 }
 
 /// The cell a colonist at `at` stands or hangs in, if it can stand anywhere there.
@@ -329,6 +390,10 @@ pub fn start_cell(read: &dyn Fn(Pos) -> Cell, at: Vec3) -> Option<Pos> {
 
 /// The cells a colonist at `at` can walk to, up to `limit` of them (empty when it cannot stand).
 pub fn reachable(read: &dyn Fn(Pos) -> Cell, at: Vec3, limit: usize) -> Vec<Pos> {
+    reachable_with_traversal(read, at, limit, Traversal::default())
+}
+
+pub(super) fn reachable_with_traversal(read: &dyn Fn(Pos) -> Cell, at: Vec3, limit: usize, traversal: Traversal) -> Vec<Pos> {
     let mut grid = Grid::new(read);
     let Some(start) = grid.start(at) else { return Vec::new() };
     let mut seen = HashMap::from([(start, ())]);
@@ -336,7 +401,7 @@ pub fn reachable(read: &dyn Fn(Pos) -> Cell, at: Vec3, limit: usize) -> Vec<Pos>
     let mut next = Vec::new();
     let mut i = 0;
     while i < order.len() && order.len() < limit {
-        grid.neighbours(order[i], &mut next, Traversal::default());
+        grid.neighbours(order[i], &mut next, traversal);
         for &(q, _) in &next {
             if seen.insert(q, ()).is_none() {
                 order.push(q);
@@ -418,8 +483,18 @@ impl<'a> Probe<'a> {
         self.0.cells.len()
     }
 
+    /// Limit only new cell reads. An incomplete scan cannot be used as evidence
+    /// of a wall. The synthetic unknowns never enter this probe's shared cache.
+    pub(super) fn with_read_budget<T>(&mut self, extra: usize, f: impl FnOnce(&mut Self) -> T) -> Option<T> {
+        self.0.read_limit = self.reads() + extra;
+        let result = f(self);
+        self.0.read_limit = usize::MAX;
+        (!std::mem::take(&mut self.0.exhausted)).then_some(result)
+    }
+
     /// Whether a complete path leads from `at` to `goal`.
     pub fn walkable(&mut self, at: Vec3, goal: Pos, traversal: Traversal) -> bool {
+        if self.0.exhausted { return false; }
         let read = self.0.read;
         find_with_traversal(read, at, goal, traversal).is_some_and(|path| path.complete)
     }

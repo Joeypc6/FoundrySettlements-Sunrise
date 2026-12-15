@@ -1161,6 +1161,13 @@ impl Camp {
                 }
                 stages.push(Stage::timed(stand, Action::Place { pos: job.at, item: block.clone(), block: block.clone(), yaw: None, props: props.clone() }, 15));
             }
+            Detail::BatterySwap { swap } => {
+                let source = self.stand_spot(w, swap.source, swap.source, i);
+                let target = self.stand_spot(w, swap.target, swap.target, i);
+                stages.push(Stage::timed(source, Action::BatterySwapPickup { swap: *swap }, 20));
+                stages.push(Stage::timed(target, Action::BatterySwap { swap: *swap }, 20));
+                stages.push(Stage::timed(source, Action::BatterySwapReturn { swap: *swap }, 20));
+            }
             _ => return Err(Reason::Refused("unknown job".into())),
         }
         Ok(())

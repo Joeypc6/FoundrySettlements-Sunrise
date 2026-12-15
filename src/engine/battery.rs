@@ -72,7 +72,8 @@ pub fn write_battery(host: &dyn Host, stack: ItemStack, bat: BatteryItem, rules:
 pub fn make_battery_stack(host: &dyn Host, bat: BatteryItem, rules: &Rules) -> Option<ItemStack> {
     let key = host.item_key(&Identifier::parse(bat.spec().item_id()).ok()?)?;
     let stack = ItemStack::new(key, 1)?;
-    Some(write_battery(host, stack, bat, rules))
+    let stack = write_battery(host, stack, bat, rules);
+    (read_battery(&ItemResource::of(&stack), bat.spec().item_id()) == Some(bat)).then_some(stack)
 }
 
 /// Tooltip lines for battery items (client-only; reads stack component, never locks state).
@@ -220,80 +221,196 @@ pub(crate) fn try_take_buffer_on_break(pos: Pos, now_tick: u64) -> Option<(Vec<B
 
 /// `Hooks::right_click_block` (server): insert a battery by right-clicking a buffer, or
 /// sneak + right-click with an empty hand to extract the last battery with its charge kept.
-pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
-    if event.click.hand != Hand::Main {
-        return Flow::Continue;
+fn buffer_at(host: &dyn ServerHost, player: PlayerRef, pos: Pos) -> Option<(LevelRef, BatteryBufferState)> {
+    let level = player.level(host)?;
+    if host.level(super::DIMENSION) != Some(level) {
+        return None;
     }
-    let Some(player) = host.player(event.click.player) else {
-        return Flow::Continue;
-    };
-    let Some(level) = player.level(&*host) else {
-        return Flow::Continue;
-    };
-    let pos = event.click.pos;
-    let Some(block_state) = level.block_state(&*host, pos) else {
-        return Flow::Continue;
-    };
-    let Some(block_id) = block_state.block().id(&*host) else {
-        return Flow::Continue;
-    };
-    if BatteryBufferSpec::from_block_id(block_id).is_none() {
-        return Flow::Continue;
+    let at = player.entity().position(host)?;
+    let distance_sq: f64 = at.into_iter().zip(pos).map(|(a, b)| (a - f64::from(b) - 0.5).powi(2)).sum();
+    if distance_sq > 64.0 {
+        return None;
+    }
+    let state = level.block_state(host, pos)?;
+    let id = state.block().id(host)?;
+    let facing = host.block_states().metadata().and_then(|meta| state.property(&*meta, "facing").ok().flatten().map(str::to_owned));
+    Some((level, BatteryBufferState::from_block(id, facing.as_deref())?))
+}
+
+fn may_use_buffer(host: &dyn ServerHost, player: PlayerRef, pos: Pos) -> bool {
+    use crate::core::permissions::Action;
+    [Action::RightclickBlock, Action::OpenContainer].into_iter().all(|action| {
+        super::townhall::may_with(player.uuid(), pos, action, || super::townhall::op_bypass(host, player.uuid()))
+    })
+}
+
+fn held_battery(host: &dyn ServerHost, player: PlayerRef) -> Option<(LivingRef, ItemStack, BatteryItem)> {
+    let living = host.living(player.entity())?;
+    let stack = living.with_hand_item(host, Hand::Main, |v| v.project()).flatten()?;
+    let battery = read_battery(&ItemResource::of(&stack), stack.item().id(host)?)?;
+    Some((living, stack, battery))
+}
+
+fn buffer_snapshot(pos: Pos, physical: BatteryBufferState) -> Option<(BatteryBufferState, Rules)> {
+    state::try_with_state(|state| {
+        let snapshot = match state.power.node(pos) {
+            Some(PowerNode::BatteryBuffer(b)) if b.tier == physical.tier && b.slot_count() == physical.slot_count() => b.clone(),
+            Some(_) => return None,
+            None => physical,
+        };
+        Some((snapshot, state.rules.clone()))
+    }).flatten()
+}
+
+pub(crate) fn window_view(host: &dyn ServerHost, player: PlayerRef, pos: Pos) -> Option<(crate::core::ui::view::View, crate::core::ui::build::Targets)> {
+    if !may_use_buffer(host, player, pos) {
+        return None;
+    }
+    let (_, physical) = buffer_at(host, player, pos)?;
+    let (snapshot, rules) = buffer_snapshot(pos, physical)?;
+    let can_insert = held_battery(host, player).is_some_and(|(_, _, battery)| battery.tier == snapshot.tier);
+    Some(crate::core::ui::build::battery_buffer_view(&snapshot, &rules, pos, can_insert, true))
+}
+
+fn insert_held(host: &mut dyn ServerHost, player: PlayerRef, pos: Pos, slot: usize, mut physical: BatteryBufferState, now: u64) {
+    let Some((living, stack, mut battery)) = held_battery(host, player) else { return };
+    let consume = player.game_mode(&*host) != Some(GameMode::Creative);
+    state::try_with_state(|state| {
+        if state.power.battery_slot_reserved(pos, slot) {
+            return;
+        }
+        let buffer = match state.power.node_mut(pos) {
+            Some(PowerNode::BatteryBuffer(buffer)) if buffer.tier == physical.tier && buffer.slot_count() == physical.slot_count() => buffer,
+            Some(_) => return,
+            None => &mut physical,
+        };
+        if battery.tier != buffer.tier {
+            return;
+        }
+        let Some(vacant @ None) = buffer.slots.get_mut(slot) else { return };
+        battery.apply_self_discharge(now, &state.rules);
+        battery.stored_eu = battery.stored_eu.min(battery.capacity_eu(&state.rules));
+        battery.last_tick = 0;
+        // Commit the buffer write only after the host confirms removal from the hand.
+        if consume && living.set_hand_item(host, Hand::Main, stack.shrink(1)) != Ok(true) {
+            return;
+        }
+        *vacant = Some(battery);
+        if state.power.node(pos).is_none() {
+            state.power.on_chunk_load(power::chunk_of(pos));
+            state.power.set_node(pos, PowerNode::BatteryBuffer(physical));
+        }
+        state.dirty = true;
+    });
+}
+
+fn extract_to_player(host: &mut dyn ServerHost, player: PlayerRef, level: LevelRef, pos: Pos, slot: usize, now: u64) {
+    state::try_with_state(|state| {
+        if state.power.battery_slot_reserved(pos, slot) {
+            return;
+        }
+        let Some(PowerNode::BatteryBuffer(buffer)) = state.power.node_mut(pos) else { return };
+        let Some(occupied) = buffer.slots.get_mut(slot) else { return };
+        let Some(mut battery) = *occupied else { return };
+        battery.last_tick = now;
+        let Some(stack) = make_battery_stack(&*host, battery, &state.rules) else { return };
+        let [x, y, z] = pos.map(|n| f64::from(n) + 0.5);
+        // Keep the slot authoritative through the host call. Reentrant battery actions
+        // fail closed on the state guard, and failed delivery leaves the charge untouched.
+        let delivered = match player.give_stack(host, stack) {
+            Ok(None) => true,
+            Ok(Some(rest)) => level.spawn_item(host, x, y, z, rest, 10).is_ok_and(|entity| entity.is_some()),
+            Err(_) => false,
+        };
+        if delivered {
+            *occupied = None;
+            state.dirty = true;
+        }
+    });
+}
+
+pub(crate) fn window_press(host: &mut dyn ServerHost, player: PlayerRef, pos: Pos, slot: usize, extract: bool) {
+    if !may_use_buffer(host, player, pos) {
+        return;
+    }
+    let Some((level, physical)) = buffer_at(host, player, pos) else { return };
+    let Some((snapshot, _)) = buffer_snapshot(pos, physical.clone()) else { return };
+    let Some(current) = snapshot.slots.get(slot) else { return };
+    if current.is_some() != extract {
+        return;
     }
     let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    if extract {
+        extract_to_player(host, player, level, pos, slot, now);
+    } else {
+        insert_held(host, player, pos, slot, physical, now);
+    }
+}
 
-    if let Some(stack) = event.click.stack {
-        let Some(item_id) = stack.item().id(&*host) else {
-            return Flow::Continue;
-        };
-        let Some(bat) = read_battery(&ItemResource::of(stack), item_id) else {
-            return Flow::Continue;
-        };
-        let facing = host.block_states().metadata().and_then(|m| block_state.property(&*m, "facing").ok().flatten().map(str::to_owned));
-        let fallback = BatteryBufferState::from_block(block_id, facing.as_deref()).map(PowerNode::BatteryBuffer);
-        let Some(res) = try_insert_battery(pos, bat, now, fallback) else {
-            return Flow::Continue;
-        };
-        let msg = match res {
-            InsertResult::Inserted { slot } => {
-                if player.game_mode(&*host) != Some(GameMode::Creative) {
-                    if let Some(living) = host.living(player.entity()) {
-                        let _ = living.set_hand_item(host, event.click.hand, stack.clone().shrink(1));
-                    }
-                }
-                tr!("message.foundry_settlements.battery_inserted", "Inserted %s battery into slot %s.", bat.tier.name(), slot + 1)
-            }
-            InsertResult::Full => tr!("message.foundry_settlements.battery_buffer_full", "Battery buffer is full."),
-            InsertResult::WrongTier { battery_tier, buffer_tier } => {
-                tr!("message.foundry_settlements.battery_wrong_tier", "Cannot place a %s battery into a %s buffer.", battery_tier.name(), buffer_tier.name())
-            }
-        };
-        let _ = player.tell(host, msg);
-        *event.cancellation_result = InteractionResult::SuccessServer;
+pub(crate) fn predict_buffer_click(host: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
+    if event.click.hand != Hand::Main || event.click.dimension != LevelDimension::Overworld {
+        return Flow::Continue;
+    }
+    let is_buffer = host.local_player().and_then(|player| player.entity().level(host))
+        .and_then(|level| level.block_state(host, event.click.pos))
+        .and_then(|state| state.block().id(host))
+        .is_some_and(|id| BatteryBufferSpec::from_block_id(id).is_some());
+    if !is_buffer {
+        return Flow::Continue;
+    }
+    *event.cancellation_result = InteractionResult::Success;
+    Flow::Cancel
+}
+
+pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
+    if event.click.dimension != LevelDimension::Overworld || event.click.hand != Hand::Main {
+        return Flow::Continue;
+    }
+    let Some(player) = host.player(event.click.player) else { return Flow::Continue };
+    let pos = event.click.pos;
+    let Some((level, physical)) = buffer_at(host, player, pos) else { return Flow::Continue };
+    if !may_use_buffer(host, player, pos) {
+        *event.cancellation_result = InteractionResult::Fail;
         return Flow::Cancel;
     }
 
-    if player.entity().is_crouching(&*host).unwrap_or(false) {
-        if let Some((bat, rules)) = try_extract_battery(pos, now) {
-            if let Some(stack) = make_battery_stack(&*host, bat, &rules) {
-                if let Ok(Some(rest)) = player.give_stack(host, stack) {
-                    let _ = level.spawn_item(host, f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5, rest, 10);
-                }
+    let crouching = player.entity().is_crouching(&*host).unwrap_or(false);
+    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    let mut open = true;
+    if let Some((snapshot, _)) = buffer_snapshot(pos, physical.clone()) {
+        if crouching && event.click.stack.is_none() {
+            if let Some(slot) = snapshot.slots.iter().rposition(Option::is_some) {
+                extract_to_player(host, player, level, pos, slot, now);
+                open = false;
             }
-            let _ = player.tell(
-                host,
-                tr!("message.foundry_settlements.battery_extracted", "Removed %s battery (%s/%s EU).", bat.tier.name(), bat.stored_eu, bat.capacity_eu(&rules)),
-            );
-            *event.cancellation_result = InteractionResult::SuccessServer;
-            return Flow::Cancel;
+        } else if !crouching && held_battery(host, player).is_some_and(|(_, _, battery)| battery.tier == snapshot.tier) {
+            if let Some(slot) = snapshot.slots.iter().position(Option::is_none) {
+                insert_held(host, player, pos, slot, physical, now);
+                open = false;
+            }
         }
     }
-    Flow::Continue
+    if open {
+        if let Err(message) = super::screens::open_battery_buffer(host, player, pos) {
+            let _ = player.tell(host, message);
+        }
+    }
+    *event.cancellation_result = InteractionResult::SuccessServer;
+    Flow::Cancel
 }
 
 /// `Hooks::break_block` (server): drops batteries from a broken buffer with their charge kept.
 pub fn break_block(host: &mut dyn ServerHost, event: &BreakBlockEvent<'_>) {
-    let Some(level) = host.level(super::DIMENSION) else { return };
+    // BreakBlockEvent carries no dimension. Resolve it from the acting player before
+    // touching the position-keyed Overworld grid.
+    let Some(player) = host.players().acting_player() else { return };
+    let Some(level) = player.level(&*host) else { return };
+    if host.level(super::DIMENSION) != Some(level) {
+        return;
+    }
+    if !event.state.block().id(&*host).is_some_and(|id| BatteryBufferSpec::from_block_id(id).is_some()) {
+        return;
+    }
     let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
     let Some((drops, rules)) = try_take_buffer_on_break(event.pos, now) else { return };
     for bat in drops {
@@ -322,15 +439,56 @@ pub fn spawn_scattered(host: &mut dyn ServerHost, level: LevelRef, state: &mut S
     }
 }
 
+/// Recover any cargo whose hauling task was interrupted or cleared by a reload.
+pub(crate) fn recover_shipments(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
+    if !state.power.has_battery_shipments() {
+        return;
+    }
+    let active: Vec<_> = state.camps.iter().flat_map(|camp| camp.active_battery_swaps()).collect();
+    for (courier, pos, mut battery) in state.power.recover_battery_swaps(&active, &mut state.dirty) {
+        battery.last_tick = now;
+        let Some(stack) = make_battery_stack(&*host, battery, &state.rules) else { continue };
+        let [x, y, z] = pos.map(|n| f64::from(n) + 0.5);
+        if level.spawn_item(host, x, y, z, stack, 10).is_ok_and(|entity| entity.is_some()) {
+            state.power.confirm_battery_recovery_drop(courier);
+            state.dirty = true;
+        }
+    }
+}
+
+/// Portable devices draw from one sufficiently charged battery of the device's tier.
+pub(crate) fn spend_player_charge(host: &mut dyn ServerHost, player: PlayerRef, tier: power::VoltageTier, eu: u64) -> bool {
+    let Some(rules) = state::try_with_state(|state| state.rules.clone()) else { return false };
+    if !rules.power_enabled || eu == 0 {
+        return false;
+    }
+    let Some(level) = host.level(super::DIMENSION) else { return false };
+    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    let candidate = player.with_inventory(&*host, |inventory| {
+        inventory.iter().filter(|(slot, _)| *slot <= LAST_SLOT).find_map(|(slot, view)| {
+            let stack = view.project()?;
+            let mut battery = read_battery(&ItemResource::of(&stack), stack.item().id(&*host)?)?;
+            if battery.tier != tier {
+                return None;
+            }
+            battery.apply_self_discharge(now, &rules);
+            if battery.stored_eu < eu || battery.discharge(tier.voltage(), eu).ok()? != eu {
+                return None;
+            }
+            let updated = write_battery(&*host, stack, battery, &rules);
+            let written = read_battery(&ItemResource::of(&updated), updated.item().id(&*host)?)?;
+            (written == battery).then_some((slot, updated))
+        })
+    }).flatten();
+    candidate.is_some_and(|(slot, updated)| player.set_inventory_slot(host, slot, Some(updated)).is_ok())
+}
+
 /// Periodically applies self-discharge to battery items carried in players' inventories.
-pub fn tick_player_batteries(host: &mut dyn ServerHost, level: LevelRef, state: &State, time: u64) {
+pub fn tick_player_batteries(host: &mut dyn ServerHost, state: &State, time: u64) {
     if !state.rules.battery_self_discharge || time % SELF_DISCHARGE_INTERVAL != 0 {
         return;
     }
     for p in host.players().server_players() {
-        if p.level(&*host) != Some(level) {
-            continue;
-        }
         let h: &dyn Host = &*host;
         let stacks: Vec<(u32, ItemStack, String)> = p
             .with_inventory(h, |view| {

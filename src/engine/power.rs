@@ -181,7 +181,7 @@ pub(crate) fn try_meter_action(pos: Pos, crouching: bool, fallback_node: Option<
 /// `Hooks::right_click_block` (server): right-clicking with the multimeter reads voltage, amps,
 /// cable loss or transformer EU; sneaking + right-clicking a transformer toggles StepDown/StepUp.
 pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
-    if event.click.hand != Hand::Main {
+    if event.click.dimension != LevelDimension::Overworld || event.click.hand != Hand::Main {
         return Flow::Continue;
     }
     let Some(stack) = event.click.stack else {
@@ -238,6 +238,14 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
         let facing = host.block_states().metadata().and_then(|m| s.property(&*m, "facing").ok().flatten().map(str::to_owned));
         PowerNode::from_block(id, facing.as_deref())
     });
+    if fallback.is_none() {
+        return Flow::Continue;
+    }
+    if !super::battery::spend_player_charge(host, player, power::VoltageTier::Lv, 1) {
+        let _ = player.tell(host, tr!("message.foundry_settlements.multimeter_no_charge", "The multimeter needs a charged LV battery."));
+        *event.cancellation_result = InteractionResult::SuccessServer;
+        return Flow::Cancel;
+    }
     let crouching = player.entity().is_crouching(&*host).unwrap_or(false);
     let Some(action) = try_meter_action(pos, crouching, fallback) else {
         return Flow::Continue;
@@ -390,6 +398,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 
     super::battery::publish_signals(host, level, &state.power, &state.rules);
 
+    super::battery::tick_player_batteries(host, state, time);
+
     let outage = state.camps.iter().any(|c| c.event_power_outage(time));
     if !state.rules.power_enabled || state.power.is_empty() || outage {
         for camp in &mut state.camps {
@@ -426,7 +436,6 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         apply_event(host, level, state, ev);
     }
     super::battery::spawn_scattered(host, level, state);
-    super::battery::tick_player_batteries(host, level, state, time);
 
     for camp in &mut state.camps {
         camp.sync_power_with_rules(&state.power, &state.rules);

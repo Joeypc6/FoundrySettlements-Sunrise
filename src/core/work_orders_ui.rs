@@ -99,6 +99,7 @@ impl Camp {
         let Some(at) = self.orders.iter().position(|o| o.id == id && !o.done) else { return false };
         let order = self.orders.remove(at);
         self.rt.build_supply.release_order(id);
+        self.forget_demand(id);
         if let Some(staging) = order.staging {
             self.rt.returns.push(staging);
         }

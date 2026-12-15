@@ -109,6 +109,40 @@ pub(super) fn int(cmd: &CommandInvocation, name: &str) -> Option<i32> {
     }
 }
 
+fn parse_uuid(value: &str) -> Option<u128> {
+    let bytes = value.as_bytes();
+    if bytes.len() != 36 || [8, 13, 18, 23].iter().any(|&i| bytes[i] != b'-') {
+        return None;
+    }
+    let mut hex = String::with_capacity(32);
+    for (i, byte) in bytes.iter().copied().enumerate() {
+        if [8, 13, 18, 23].contains(&i) {
+            continue;
+        }
+        if !byte.is_ascii_hexdigit() {
+            return None;
+        }
+        hex.push(byte as char);
+    }
+    u128::from_str_radix(&hex, 16).ok()
+}
+
+fn potion_command(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation) -> Answer {
+    let player = player_of(source)?;
+    let actor = word(cmd, "actor_uuid").and_then(parse_uuid)
+        .ok_or_else(|| Box::new(tr!("message.foundry_settlements.potion_actor_uuid", "Invalid actor UUID.")))?;
+    let target = word(cmd, "target_uuid").and_then(parse_uuid)
+        .ok_or_else(|| Box::new(tr!("message.foundry_settlements.potion_target_uuid", "Invalid target UUID.")))?;
+    let slot = int(cmd, "slot").filter(|slot| *slot >= 0)
+        .ok_or_else(|| Box::new(tr!("message.foundry_settlements.potion_cargo_slot", "Cargo slot must be between 0 and 14.")))? as usize;
+    if super::potion_execution::request(host, player, actor, target, slot) {
+        say(host, tr!("message.foundry_settlements.potion_queued", "Potion throw queued."));
+        Ok(1)
+    } else {
+        fail(tr!("message.foundry_settlements.potion_refused", "Potion throw refused."))
+    }
+}
+
 fn pos(cmd: &CommandInvocation, name: &str) -> Option<[i32; 3]> {
     match cmd.argument(name)? {
         CommandArgumentValue::BlockPos(p) => Some(*p),
@@ -261,6 +295,46 @@ fn overworld_time(host: &mut dyn ServerHost) -> u64 {
     host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64
 }
 
+fn queue_snapshot_enabled(value: Option<&str>) -> bool { value == Some("1") }
+
+fn snapshot_in_session(snapshot: &str, session: &str) -> Option<serde_json::Value> {
+    let value = serde_json::from_str::<serde_json::Value>(snapshot).ok()?;
+    (value["session"].as_str() == Some(session)).then_some(value)
+}
+
+fn queue_snapshot_request(host: &mut dyn ServerHost, source: &CommandSource, id: u32, session: &str) -> Answer {
+    if !queue_snapshot_enabled(std::env::var("FOUNDRY_QUEUE_SNAPSHOT").ok().as_deref()) {
+        return fail(lit("Queue snapshots are disabled."));
+    }
+    let player = player_of(source)?;
+    let at = player.entity().position(&*host);
+    let request = with_state(|state| {
+        let i = camp_of(state, player.uuid(), at)?;
+        state.camps[i].request_queue_snapshot(id, session)
+    });
+    let Some((request_id, after_tick)) = request else { return fail(lit("Snapshot request refused.")) };
+    say(host, lit(::serde_json::json!({"session": session, "request_id": request_id, "after_tick": after_tick, "order": id}).to_string()));
+    Ok(1)
+}
+
+fn queue_snapshot(host: &mut dyn ServerHost, source: &CommandSource, request_id: u32, session: &str) -> Answer {
+    if !queue_snapshot_enabled(std::env::var("FOUNDRY_QUEUE_SNAPSHOT").ok().as_deref()) { return fail(lit("Queue snapshots are disabled.")); }
+    let player = player_of(source)?;
+    let Some(level) = host.level(DIMENSION) else { return fail(lit("The overworld is not loaded.")) };
+    let Some(time) = level.game_time(&*host).filter(|&t| t >= 0) else { return fail(lit("World time is unavailable.")) };
+    let at = player.entity().position(&*host);
+    let snapshot = with_state(|state| {
+        let i = camp_of(state, player.uuid(), at)?;
+        let (id, value) = state.camps[i].rt.queue_snapshot_ready.as_ref()?;
+        (*id == request_id).then(|| value.clone())
+    });
+    let Some(snapshot) = snapshot else { return fail(lit("Snapshot is not ready.")) };
+    let Some(mut value) = snapshot_in_session(&snapshot, session) else { return fail(lit("Snapshot session differs or is invalid.")) };
+    value["observed_world_tick"] = time.into();
+    say(host, lit(value.to_string()));
+    Ok(1)
+}
+
 fn mutate_camp_view<R>(state: &mut State, i: usize, f: impl FnOnce(&mut Camp, &mut State) -> R) -> R {
     let mut camp = std::mem::replace(&mut state.camps[i], Camp::new(0, "", [0, 0, 0]));
     let out = f(&mut camp, state);
@@ -302,6 +376,9 @@ pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: im
             };
             f(camp, &mut w)
         });
+        if std::mem::take(&mut state.camps[i].rt.totem_spent) {
+            super::state::persist(host, state);
+        }
         Some(lines)
     });
     let Some(lines) = lines else { return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")) };
@@ -1087,6 +1164,8 @@ fn blaze_ignite(host: &mut dyn ServerHost, source: &CommandSource, size: f32) ->
 
 pub fn all() -> Vec<CommandRegistration> {
     vec![
+        Command::new("foundry potion <actor_uuid:word> <target_uuid:word> <slot:integer(0,14)>")
+            .executes(potion_command),
         // FACTIONS-EVO (begin): the factor and its breakdown; `set` is for tests and may lower it.
         Command::op("foundry evolution", 2).executes(|host, _source, _| {
             let (line, permille, today, clock) = with_state(|state| {
@@ -1756,6 +1835,8 @@ pub fn all() -> Vec<CommandRegistration> {
                 }
             })
         }),
+        Command::op("foundry debug queue_snapshot_request <id:integer(1,1000000)> <session:word>", 2).executes(|host, source, cmd| queue_snapshot_request(host, source, int(cmd, "id").unwrap_or(0) as u32, word(cmd, "session").unwrap_or_default())),
+        Command::op("foundry debug queue_snapshot <request:integer(1,2147483647)> <session:word>", 2).executes(|host, source, cmd| queue_snapshot(host, source, int(cmd, "request").unwrap_or(0) as u32, word(cmd, "session").unwrap_or_default())),
         Command::new("foundry order <id:integer(1,1000000)>").executes(|host, source, cmd| {
             let id = int(cmd, "id").unwrap_or(0) as u32;
             with_view(host, source, |camp, w| {
@@ -3505,6 +3586,28 @@ pub fn all() -> Vec<CommandRegistration> {
 }
 
 #[cfg(test)]
+mod potion_command_tests {
+    use super::parse_uuid;
+
+    #[test]
+    fn parses_canonical_uuid_and_rejects_malformed_values() {
+        assert_eq!(
+            parse_uuid("00112233-4455-6677-8899-aabbccddeeff"),
+            Some(0x00112233445566778899aabbccddeeff)
+        );
+        for invalid in [
+            "",
+            "00112233445566778899aabbccddeeff",
+            "00112233-4455-6677-8899-aabbccddeefg",
+            "00112233-4455-6677-8899-aabbccddeef",
+            "00112233_4455-6677-8899-aabbccddeeff",
+        ] {
+            assert_eq!(parse_uuid(invalid), None, "accepted {invalid:?}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod debug_colony_tests {
     use super::*;
 
@@ -3707,5 +3810,17 @@ mod kidnap_k11_command_tests {
             .into_iter()
             .find(|(usage, _)| usage == "foundry recipes stats");
         assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
+    }
+
+    #[test]
+    fn queue_snapshot_is_opt_in_and_operator_only() {
+        assert!(!super::queue_snapshot_enabled(None));
+        assert!(!super::queue_snapshot_enabled(Some("true")));
+        assert!(super::queue_snapshot_enabled(Some("1")));
+        assert!(super::snapshot_in_session(r#"{"session":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").is_some());
+        assert!(super::snapshot_in_session(r#"{"session":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").is_none());
+        for command in ["foundry debug queue_snapshot_request <id:integer(1,1000000)> <session:word>", "foundry debug queue_snapshot <request:integer(1,2147483647)> <session:word>"] {
+            assert!(registered_commands().iter().any(|(usage, level)| usage == command && *level == Some(2)));
+        }
     }
 }

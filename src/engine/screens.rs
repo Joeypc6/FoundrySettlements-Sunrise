@@ -152,6 +152,10 @@ pub(crate) fn open_seller(host: &mut dyn ServerHost, player: PlayerRef, mob: u12
     show(host, player, no_camp(), Screen::Seller { mob }, MenuReplace::CloseFirst, 0)
 }
 
+pub(crate) fn open_battery_buffer(host: &mut dyn ServerHost, player: PlayerRef, pos: crate::core::Pos) -> Result<(), Text> {
+    show(host, player, no_camp(), Screen::BatteryBuffer { pos }, MenuReplace::CloseFirst, 0)
+}
+
 /// Builds the window and (re)opens the menu.
 fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: Screen, replace: MenuReplace, scroll: u16) -> Result<(), Text> {
     let uuid = player.uuid();
@@ -180,6 +184,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
                     ui::factions::view_campless(&roster, &s.evolution.evolution, faction, pane, scroll)
                 })
             }
+            Screen::BatteryBuffer { pos } => super::battery::window_view(host, player, pos).ok_or_else(gone)?,
             Screen::Reactivate { pos } => {
                 let existing = with_state(|s| {
                     s.camps
@@ -477,6 +482,13 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         if id.act == ui::ids::Act::CargoOffer { consume_cargo_offer(s, uuid, id) } else { window_click(s, uuid, id) }
     }) else { return };
     let Some(player) = host.player(uuid) else { return };
+    if let (Screen::BatteryBuffer { pos }, Click::BatterySlot { pos: target, slot, extract }) = (screen, &click) {
+        if pos == *target {
+            super::battery::window_press(host, player, pos, usize::from(*slot), *extract);
+            go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
+        }
+        return;
+    }
     if let (Screen::Seller { mob }, Click::Seller(act)) = (screen, &click) {
         super::mobs::seller::press(&super::mobs::seller::Game, host, uuid, mob, act, id.scroll);
         return;
@@ -556,8 +568,29 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         return;
     }
     let lookup = &*host;
-    let next = with_state(|s| run_click(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
+    let fence = matches!(click, Click::Draft { .. }).then(super::potion_execution::fence_orders);
+    let (next, changed) = with_state(|s| run_click_tracking_draft(s, uuid, &camp_id, screen, &click, id.right, &|st, b, l| super::buildings::styled(lookup, st, b, l)));
+    if let Some(actor) = changed { super::potion_execution::cancel(actor); }
+    drop(fence);
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
+}
+
+fn draft_state(s: &State, camp_id: &CampKey, click: &Click) -> Option<(u128, bool)> {
+    let Click::Draft { id, .. } = click else { return None };
+    let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+    let c = &camp.colonists[camp.index(*id)?];
+    Some((c.uuid, c.drafted))
+}
+
+fn run_click_tracking_draft(s: &mut State, uuid: u128, camp_id: &CampKey, screen: Screen, click: &Click, right: bool, styled: screens::Styled) -> (Option<Screen>, Option<u128>) {
+    let before = draft_state(s, camp_id, click);
+    let next = run_click(s, uuid, camp_id, screen, click, right, styled);
+    let after = draft_state(s, camp_id, click);
+    let changed = match (before, after) {
+        (Some((actor, old)), Some((same, new))) if actor == same && old != new => Some(actor),
+        _ => None,
+    };
+    (next, changed)
 }
 
 fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, camp_id: &CampKey, screen: Screen, click: &crate::core::animals::AnimalClick, scroll: u16) {
@@ -959,7 +992,12 @@ pub(crate) fn click_allowed() -> bool {
 
 /// Draws the screens clicks asked for (called each server tick, outside any click).
 pub fn flush(host: &mut dyn ServerHost, time: u64) {
-    let queued = with_state(|s| std::mem::take(&mut s.redraw));
+    let mut queued = with_state(|s| std::mem::take(&mut s.redraw));
+    if time % 40 == 0 {
+        queued.extend(with_state(|s| s.screens.iter().filter_map(|(&uuid, open)| {
+            matches!(open.screen, Screen::BatteryBuffer { .. }).then(|| (uuid, open.camp.clone(), open.screen, 0))
+        }).collect::<Vec<_>>()));
+    }
     let mut todo = Vec::with_capacity(queued.len());
     for entry in queued {
         todo.retain(|other| *other != entry);
@@ -969,11 +1007,14 @@ pub fn flush(host: &mut dyn ServerHost, time: u64) {
     for (uuid, camp_id, screen, scroll) in todo {
         let Some(player) = host.player(uuid) else { continue };
         // The player closed it meanwhile: leave it closed.
-        if !with_state(|s| s.screens.get(&uuid).is_some_and(|o| !matches!(screen, Screen::Seller { .. }) || o.screen == screen)) {
+        if !with_state(|s| s.screens.get(&uuid).is_some_and(|o| !matches!(screen, Screen::Seller { .. } | Screen::BatteryBuffer { .. }) || o.screen == screen)) {
             continue;
         }
         redrawn.push(uuid);
-        if let Err(e) = show(host, player, camp_id, screen, MenuReplace::InPlace, scroll) {
+        if let Err(e) = show(host, player, camp_id.clone(), screen, MenuReplace::InPlace, scroll) {
+            if matches!(screen, Screen::BatteryBuffer { .. }) {
+                go_next(host, player, uuid, camp_id, screen, None, 0);
+            }
             super::state::trace(format!("redraw failed: {e:?}"));
         }
     }
@@ -1141,6 +1182,21 @@ mod window_tests {
         assert_eq!(press(&mut s, &key, owner, order_button(want)), Some(Some(Screen::Prison)));
         assert_ne!(order_of(&s, owner), before);
         assert!(s.dirty);
+    }
+
+    #[test]
+    fn screen_draft_tracking_reports_only_real_changes() {
+        let (mut s, key, owner) = state();
+        let colonist = &mut s.camps[0].colonists[0];
+        colonist.drafted = true;
+        let actor = colonist.uuid;
+        let click = Click::Draft { id: colonist.id, on: false };
+        let (_, changed) = run_click_tracking_draft(&mut s, STRANGER, &key, Screen::Camp, &click, false, NO_STYLE);
+        assert_eq!(changed, None);
+        let (_, changed) = run_click_tracking_draft(&mut s, owner, &key, Screen::Camp, &click, false, NO_STYLE);
+        assert_eq!(changed, Some(actor));
+        let (_, changed) = run_click_tracking_draft(&mut s, owner, &key, Screen::Camp, &click, false, NO_STYLE);
+        assert_eq!(changed, None);
     }
 
     #[test]
