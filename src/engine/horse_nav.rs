@@ -368,7 +368,7 @@ fn release_stale_pair(host: &mut dyn ServerHost, horses: &mut HorseTrips, trip: 
 fn run_safe_exit(host: &mut dyn ServerHost, horses: &mut HorseTrips, trip: Trip, now: u64) -> (ExitOutcome, bool) {
     let level = trip.level;
     let rider = level.entity_by_uuid(&*host, EntityUuid(trip.rider));
-    let actual = rider.and_then(|rider| rider.vehicle(&*host)).and_then(|vehicle| vehicle.uuid(&*host));
+    let actual = rider.and_then(|rider| rider.vehicle(&*host)).and_then(|vehicle| vehicle.uuid(host));
     if let Some(rider) = rider.filter(|_| actual.is_some_and(|uuid| uuid != trip.horse)) {
         if !horses.finish_foreign_navigation(host, level, rider, trip.rider, trip.horse) { return (ExitOutcome::Retry, false); }
         return release_stale_pair(host, horses, trip);

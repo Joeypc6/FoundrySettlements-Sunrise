@@ -188,7 +188,7 @@ pub fn stop_owned_waypoint(host: &mut dyn ServerHost, level: LevelRef, rider: En
     let Some(mounted) = rider.is_passenger(&*host) else { return OwnedStop::Retry; };
     let (actual, on_foreign) = if mounted {
         let Some(vehicle) = rider.vehicle(&*host) else { return OwnedStop::Retry; };
-        let Some(uuid) = vehicle.uuid(&*host) else { return OwnedStop::Retry; };
+        let Some(uuid) = vehicle.uuid(host) else { return OwnedStop::Retry; };
         (Some(vehicle), uuid != horse_uuid)
     } else { (None, false) };
     let Some(horse) = level.entity_by_uuid(&*host, EntityUuid(horse_uuid)) else { return OwnedStop::Retry; };
