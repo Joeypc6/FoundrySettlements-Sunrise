@@ -18,7 +18,9 @@ outside this repository.
   marker. The scenario writes Jade profiles and copies screenshots from the driver.
 - `kidnap-k11.ps1` needs an English SDK846 capture world and driver helpers
   `Initialize-K11CaptureEnvironment`, `Set-K11CaptureVolume`,
-  `Confirm-K11CaptureAnchor`, `Assert-K11CaptureBedScan`, and `Set-K11CaptureBed`.
+  `Confirm-K11CaptureAnchor`, `Confirm-K11FoundedAnchor`,
+  `Assert-K11CaptureBedScan`, `Set-K11CaptureBed`, `Get-K11FoundrySetting`,
+  and `Set-K11FoundrySetting`.
   See [the manual K11 recipe](../recipes/kidnap-k11.md) for the fixture and
   remaining proof steps.
 
