@@ -177,12 +177,17 @@ fn refused_record(state: &State, actor: u128, id: u64) -> Option<Tag> {
 
 pub(crate) fn refund(host: &mut dyn ServerHost, actor: u128, id: u64) {
     let raw = super::state::with_state(|state| {
-        if !finish_in(state, actor, id, Outcome::Refused) || !super::state::persist(host, state) { return None; }
-        refused_record(state, actor, id)
+        persist_refusal(state, actor, id, |state| super::state::persist(host, state))
     });
     if let Some(claim) = raw.and_then(|raw| prepare_claim(host, &raw)) {
         recover(host, actor, id, &claim);
     }
+}
+
+fn persist_refusal(state: &mut State, actor: u128, id: u64, mut persist: impl FnMut(&mut State) -> bool) -> Option<Tag> {
+    if !finish_in(state, actor, id, Outcome::Refused) { return None; }
+    if !persist(state) && !persist(state) { return None; }
+    refused_record(state, actor, id)
 }
 
 pub(crate) fn recover(host: &mut dyn ServerHost, actor: u128, id: u64, claim: &Claim) -> bool {
@@ -218,7 +223,8 @@ fn recover_with(
     let Tag::Compound(record) = &claim.raw else { return false };
     let Some(Tag::String(requester)) = record.get(&field("requester")) else { return false };
     let Some(requester) = requester.to_string().ok().and_then(|s| u128::from_str_radix(&s, 16).ok()) else { return false };
-    if host.player(requester).is_none() || !host.transaction_matches(None) { return false; }
+    let Some(player) = host.player(requester) else { return false };
+    if !host.transaction_matches(None) { return false; }
 
     // A world drop can be vetoed at outer commit. Inventory insertion and the attachment can abort together.
     let resource = ItemResource::of(&claim.one);
@@ -229,16 +235,22 @@ fn recover_with(
                 && refused_record(state, actor, id).as_ref() == Some(&claim.raw)
         });
         if !absent { return false; }
-        let mut inserted = false;
-        for slot in 0..36 {
-            let place = ItemPlace::PlayerSlot { player: requester, slot };
-            match place.insert(host, tx, &resource, 1) {
-                Ok(0) => {}
-                Ok(1) => { inserted = true; break; }
-                _ => return false,
-            }
-        }
-        if !inserted { return false; }
+        let destination = player.with_inventory(host, |inventory| {
+            (0..36).find_map(|slot| match inventory.get(slot) {
+                None => Some((slot, 0)),
+                Some(view) if view.count() < claim.limit && resource.matches_view(&view) => Some((slot, view.count())),
+                _ => None,
+            })
+        }).flatten();
+        let Some((slot, before)) = destination else { return false };
+        let place = ItemPlace::PlayerSlot { player: requester, slot: slot as i32 };
+        if !matches!(place.insert(host, tx, &resource, 1), Ok(1)) { return false; }
+        let resident = player.with_inventory(host, |inventory| {
+            inventory.get(slot).is_some_and(|view| {
+                view.count() == before + 1 && resource.matches_view(&view)
+            })
+        });
+        if resident != Some(true) { return false; }
         with_state(|state| {
             if refused_record(state, actor, id).as_ref() != Some(&claim.raw) { return false; }
             let Some(Tag::Compound(records)) = state.actor_reservations.as_mut() else { return false };
@@ -372,18 +384,20 @@ mod tests {
         for orphan in [false, true] {
             let save_key = mod_api::testing::install_attachment_fixture("foundry_settlements",
                 AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC));
-            let (mut host, stack, mut prepared) = fixture();
+            let (mut host, stack, _) = fixture();
+            let mut prepared = prepare(&host, std::slice::from_ref(&stack), 0).unwrap();
             let level = host.level.level();
             host.players.join(10, 22, level);
             prepared.set_requester(9);
             let mut initial = state_with_actor(stack);
-            let (id, one) = reserve_in(&mut initial, 1, 0, &prepared).unwrap();
+            let (id, _) = reserve_in(&mut initial, 1, 0, &prepared).unwrap();
             if orphan {
                 initial.camps[0].colonists.clear();
                 initial.cargo.remove(&1);
             }
             assert!(finish_in(&mut initial, 1, id, Outcome::Refused));
-            let claim = Claim { raw: refused_record(&initial, 1, id).unwrap(), one, limit: 2 };
+            let (_, _, raw) = claim_candidates(&initial, None, 1).pop().unwrap();
+            let claim = prepare_claim(&host, &raw).unwrap();
             assert!(save_to(&save_key, &mut host, &mut initial));
             let previous = with_state(|state| std::mem::replace(state, initial));
             if orphan {
@@ -392,15 +406,18 @@ mod tests {
             }
             let recipient = host.players.join(9, 21, level);
             if orphan {
+                let full = ItemResource::of(&claim.one).to_stack(claim.limit).unwrap();
                 for slot in 0..36 {
-                    recipient.slots.insert(slot, ItemStack::of(claim.one.item()));
+                    let stack = if slot % 2 == 0 { full.clone() } else { ItemStack::of(claim.one.item()) };
+                    recipient.slots.insert(slot, stack);
                 }
                 assert!(!recover_with(&mut host, 1, id, &claim, |_, _| panic!("the requester has no room")));
                 assert_eq!(host.players.get(9).unwrap().slots.len(), 36);
+                assert!(host.players.get(9).unwrap().given.is_empty(), "full inventory must never overflow");
                 host.players.get_mut(9).unwrap().slots.clear();
                 let Tag::Compound(mut legacy) = claim.raw.clone() else { unreachable!() };
                 legacy.remove(&field("requester"));
-                let legacy_claim = Claim { raw: Tag::Compound(legacy), one: claim.one.clone(), limit: claim.limit };
+                let legacy_claim = prepare_claim(&host, &Tag::Compound(legacy)).unwrap();
                 let key = record_key(1, id);
                 with_state(|state| {
                     restore_refusal(state, &key, &legacy_claim);
@@ -427,7 +444,8 @@ mod tests {
 
             let mut reloaded = State::default();
             load_from(&save_key, &mut host, &mut reloaded);
-            assert_eq!(refused_record(&reloaded, 1, id), Some(claim.raw.clone()));
+            let (_, _, raw) = claim_candidates(&reloaded, None, 1).pop().unwrap();
+            let claim = prepare_claim(&host, &raw).unwrap();
             with_state(|state| *state = reloaded);
             assert!(recover_with(&mut host, 1, id, &claim, |host, state| save_to(&save_key, host, state)));
             assert!(!recover_with(&mut host, 1, id, &claim, |host, state| save_to(&save_key, host, state)));
@@ -435,12 +453,61 @@ mod tests {
             load_from(&save_key, &mut host, &mut settled);
             assert!(refused_record(&settled, 1, id).is_none());
             if orphan {
-                let slots = &host.players.get(9).unwrap().slots;
+                let recipient = host.players.get(9).unwrap();
+                assert!(recipient.given.is_empty(), "the successful retry must stay in inventory");
+                let slots = &recipient.slots;
                 assert_eq!(slots.len(), 1);
                 assert!(same(slots.values().next().unwrap(), &claim.one));
             } else {
                 assert_eq!(settled.cargo[&1].stacks[0].count(), 2);
             }
+            with_state(|state| *state = previous);
+        }
+    }
+
+    #[test]
+    fn initial_refusal_write_retries_and_keeps_failed_writes_unsettled() {
+        use super::super::state::{CODEC, QUEUE_TEST_LOCK, load_from, save_to, with_state};
+
+        let _guard = QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for transient in [true, false] {
+            let save_key = mod_api::testing::install_attachment_fixture("foundry_settlements",
+                AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC));
+            let (mut host, stack, _) = fixture();
+            let prepared = prepare(&host, std::slice::from_ref(&stack), 0).unwrap();
+            let mut initial = state_with_actor(stack);
+            let (id, _) = reserve_in(&mut initial, 1, 0, &prepared).unwrap();
+            assert!(save_to(&save_key, &mut host, &mut initial));
+
+            let mut attempts = 0;
+            let refusal = persist_refusal(&mut initial, 1, id, |state| {
+                attempts += 1;
+                transient && attempts == 2 && save_to(&save_key, &mut host, state)
+            });
+            assert_eq!(attempts, 2);
+            assert_eq!(refusal.is_some(), transient);
+            assert_eq!(initial.cargo[&1].stacks[0].count(), 1);
+            assert_eq!(initial.dirty, !transient);
+
+            let mut reloaded = State::default();
+            load_from(&save_key, &mut host, &mut reloaded);
+            assert_eq!(reloaded.cargo[&1].stacks[0].count(), 1);
+            assert_eq!(claim_candidates(&reloaded, None, 1).len(), usize::from(transient));
+            if !transient {
+                // Nothing on disk establishes refusal. An interrupted or ambiguous launch stays held.
+                assert!(!finish_in(&mut reloaded, 1, id, Outcome::Refused));
+                reloaded = initial;
+            }
+
+            let (_, _, raw) = claim_candidates(&reloaded, None, 1).pop().unwrap();
+            let claim = prepare_claim(&host, &raw).unwrap();
+            let previous = with_state(|state| std::mem::replace(state, reloaded));
+            assert!(recover_with(&mut host, 1, id, &claim, |host, state| save_to(&save_key, host, state)));
+            assert!(!recover_with(&mut host, 1, id, &claim, |host, state| save_to(&save_key, host, state)));
+            let mut settled = State::default();
+            load_from(&save_key, &mut host, &mut settled);
+            assert!(claim_candidates(&settled, None, 1).is_empty());
+            assert_eq!(settled.cargo[&1].stacks[0].count(), 2);
             with_state(|state| *state = previous);
         }
     }
