@@ -12,6 +12,7 @@ $narrateKey = 'key.keyboard.keypad.5'
 $spot = @(0.5, 100.0, 8.5)
 $checks = [ordered]@{}
 $blocks = @{}
+$colonistIds = @{}
 
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Sel([string] $n) { "@e[type=foundry_settlements:colonist,name=$n,limit=1]" }
@@ -36,8 +37,20 @@ function Hover([scriptblock] $aim, [string] $expect) {
     foreach ($try in 1..3) {
         Ctl look 0 -90 | Out-Null
         Ctl wait 15 | Out-Null
-        & $aim
-        Ctl wait 40 | Out-Null
+        try {
+            $entityId = & $aim
+            Ctl wait 40 | Out-Null
+            if ($null -ne $entityId -and -not (Looking-At-Colonist $entityId)) {
+                Aim-Tracked-Colonist $entityId @(0.9, 0.28, 0.45, 1.25) | Out-Null
+                Ctl wait 12 | Out-Null
+                if (-not (Looking-At-Colonist $entityId)) {
+                    throw "Lost colonist entity $entityId while waiting for Jade"
+                }
+            }
+        } catch {
+            Note "hover attempt ${try}: $_"
+            continue
+        }
         $text = Read-Box
         if ($text -match $expect) { break }
     }
@@ -45,35 +58,104 @@ function Hover([scriptblock] $aim, [string] $expect) {
     $text
 }
 
+function Looking-At-Colonist([int] $id) {
+    $at = Looking
+    $at.kind -eq 'entity' -and $at.entity.id -eq $id
+}
+
+function Nearby-Colonists {
+    (Ctl entities 48 foundry_settlements:colonist | ConvertFrom-Json).entities
+}
+
 function Aim-Colonist([string] $n, [switch] $Stay) {
     if (-not $Stay) {
-        # Isolate the target in the open before reading the nearest entity ID.
+        Go $spot[0] $spot[1] ($spot[2] + 2) 180 35
         try {
             Cmd "execute positioned 0.5 100 8.5 run tp @e[type=foundry_settlements:colonist,name=!$n,distance=..8] 14.5 100 8.5" | Out-Null
         } catch {
             if ("$_" -notmatch 'No entity was found') { throw }
         }
         Cmd "tp $(Sel $n) $($spot[0]) $($spot[1]) $($spot[2])" | Out-Null
-    }
-    foreach ($back in 1.8, 2.4, 1.3) {
-        Go $spot[0] $spot[1] ($spot[2] + $back) 180 35
-        $hit = (Ctl entities 8 foundry_settlements:colonist | ConvertFrom-Json).entities |
-            Where-Object { (Gap $_.pos $spot) -lt 1 } |
-            Sort-Object { Gap $_.pos $spot } | Select-Object -First 1
-        if (-not $hit) { continue }
-        Ctl look-at-entity $hit.id | Out-Null
-        Ctl wait 4 | Out-Null
-        $at = Looking
-        if ($at.kind -eq 'entity' -and $at.entity.id -eq $hit.id) { return }
-        if ($Stay) {
-            # The prone hitbox is at floor height. Aim below the standing target point.
-            Ctl look 180 ([math]::Round([math]::Atan2(1.35, $back) * 180 / [math]::PI, 2)) | Out-Null
-            Ctl wait 4 | Out-Null
-            $at = Looking
-            if ($at.kind -eq 'entity' -and $at.entity.id -eq $hit.id) { return }
+        if (-not $colonistIds.ContainsKey($n)) {
+            foreach ($sample in 1..4) {
+                Ctl wait 2 | Out-Null
+                $atSpot = @(Nearby-Colonists | Where-Object { (Gap $_.pos $spot) -lt 0.75 })
+                if ($atSpot.Count -eq 1) {
+                    $colonistIds[$n] = [int]$atSpot[0].id
+                    break
+                }
+            }
         }
     }
-    throw "The crosshair never reached $n"
+    if (-not $colonistIds.ContainsKey($n)) { throw "No tracked entity ID for $n" }
+    $heights = if ($Stay) { @(0.28, 0.45, 0.12, 0.65) } else { @(0.9, 1.25, 0.55) }
+    Aim-Tracked-Colonist $colonistIds[$n] $heights
+}
+
+function Aim-Tracked-Colonist([int] $id, [double[]] $heights) {
+    $target = Nearby-Colonists | Where-Object id -eq $id
+    if (-not $target) { throw "Colonist entity $id is outside the tracked area" }
+    if ($target.distance -gt 3.5) {
+        $p = $target.pos
+        Go $p[0] $p[1] ($p[2] + 2) 180 35
+    }
+    foreach ($height in $heights) {
+        $target = Nearby-Colonists | Where-Object id -eq $id
+        if (-not $target) { throw "Colonist entity $id is outside the tracked area" }
+        $p = $target.pos
+        Ctl look-at $p[0] ($p[1] + $height) $p[2] | Out-Null
+        Ctl wait 2 | Out-Null
+        if (Looking-At-Colonist $id) { return $id }
+    }
+    throw "The crosshair never reached colonist entity $id at $($p -join ' ')"
+}
+
+function Bedroom-Bed {
+    # The completed residence has its two bed halves on this floor. Query the
+    # loaded room volume directly so the result is independent of crosshair
+    # position and the 16-nearest cap on find-block.
+    Go -20.5 106 -11.5 0 0
+    foreach ($attempt in 1..3) {
+        $room = Ctl blocks -24 101 -17 -17 105 -8 | ConvertFrom-Json
+        foreach ($block in $room.blocks) {
+            if ($block[3] -match '^foundry_settlements:single_bed(?:\[|$)') {
+                return , @([int]$block[0], [int]$block[1], [int]$block[2])
+            }
+        }
+        Ctl wait 10 | Out-Null
+    }
+    throw 'The finished residence bedroom contains no visible Foundry single bed in its fixture volume.'
+}
+
+function Jade-Home-Midpoint([string] $screenshot) {
+    $header = [IO.File]::ReadAllBytes($screenshot)
+    if ($header.Length -lt 24 -or [Text.Encoding]::ASCII.GetString($header,12,4) -ne 'IHDR') {
+        throw 'Jade Configuration screenshot lacks a PNG size header.'
+    }
+    $width = [uint32]($header[16] * 16777216 + $header[17] * 65536 + $header[18] * 256 + $header[19])
+    $height = [uint32]($header[20] * 16777216 + $header[21] * 65536 + $header[22] * 256 + $header[23])
+    # The dedicated runner sets guiScale:2; Jade lays its buttons out in GUI pixels.
+    $scale = @(Get-Content -LiteralPath "$instance/options.txt" | Where-Object { $_ -eq 'guiScale:2' })
+    if ($scale.Count -ne 1 -or $width -lt 640 -or $height -lt 480) {
+        throw 'The screenshot and profile must support GUI scale 2.'
+    }
+    @([int][math]::Floor($width / 4), [int][math]::Floor($height / 4))
+}
+
+function Current-Task([string] $name) {
+    $info = Say "foundry info $name"
+    if ($info -notmatch 'Doing: ([^|]+)') { throw "No task in: $info" }
+    $Matches[1].Trim().TrimEnd('.')
+}
+
+function Full-Colonist-Box([string] $text, [string[]] $tasks) {
+    if ($text -notmatch '\bAda\b' -or $text -notmatch $colonistLines -or
+        $text -notmatch 'Food \d+, rest \d+' -or $text -notmatch '\b(miserable|unhappy|content|happy|joyful)\b' -or
+        $text -match '(?i)nitwit') { return $false }
+    foreach ($task in $tasks) {
+        if ($text -match ('(?:^|\. )' + [regex]::Escape($task) + '(?:\. |$)')) { return $true }
+    }
+    $false
 }
 
 function Free-At([int] $x, [int] $y, [int] $z) { ((Block $x $y $z).block -match ':(cave_)?air\b') -and ((Block $x ($y + 1) $z).block -match ':(cave_)?air\b') }
@@ -83,7 +165,10 @@ function Aim-Block($pos) {
         $from = $blocks["$pos"]
         Go $from[0] $from[1] $from[2] 0 0
         Ctl look-at block $pos[0] $pos[1] $pos[2] | Out-Null
-        return
+        Ctl wait 4 | Out-Null
+        $at = Looking
+        if ($at.kind -eq 'block' -and (@($at.block.pos) -join ' ') -eq ($pos -join ' ')) { return }
+        $blocks.Remove("$pos")
     }
     foreach ($o in @(@(0, 0, 1), @(1, 0, 0), @(-1, 0, 0), @(0, 0, -1), @(0, 0, 2), @(2, 0, 0), @(-2, 0, 0), @(0, 0, -2), @(1, 0, 1), @(-1, 0, 1), @(1, 0, -1), @(-1, 0, -1), @(0, 1, 1), @(1, 1, 0), @(-1, 1, 0), @(0, 1, -1))) {
         $x = $pos[0] + $o[0]; $y = $pos[1] + $o[1]; $z = $pos[2] + $o[2]
@@ -146,22 +231,21 @@ Say 'foundry rooms' | Out-Null
 $colonistLines = 'Level \d+ .+ of Ashford'
 
 Case 'colonist' {
-    $good = $false
     foreach ($try in 1..3) {
-        $info = Say 'foundry info Ada'
-        if ($info -notmatch 'Doing: ([^|]+)') { throw "No task in: $info" }
-        $task = $Matches[1].Trim().TrimEnd('.')
+        $before = Current-Task 'Ada'
         $t = Hover { Aim-Colonist 'Ada' } $colonistLines
-        $good = ($t -match '\bAda\b') -and ($t -match $colonistLines) -and ($t -match [regex]::Escape($task)) -and ($t -match 'Food \d+, rest \d+') -and ($t -match '\b(miserable|unhappy|content|happy|joyful)\b') -and ($t -notmatch '(?i)nitwit')
-        if ($good) { break }
-        Note "task '$task' not matched yet"
+        $after = Current-Task 'Ada'
+        if (Full-Colonist-Box $t @($before, $after)) {
+            Evidence-Shot 'colonist'
+            return $true
+        }
+        Note "task before '$before' and after '$after' did not match a full tooltip"
     }
-    Evidence-Shot 'colonist'
-    $good
+    $false
 }
 
 Case 'wounded_health' {
-    Aim-Colonist 'Cora'
+    Aim-Colonist 'Cora' | Out-Null
     Say 'foundry body hit Cora blunt 5 left_arm' | Out-Null
     try {
         $t = Hover { Aim-Colonist 'Cora' } 'Health (\d{1,2})%'
@@ -174,8 +258,9 @@ $hut = $null; $station = $null; $bed = $null
 try {
     $hut = Block-In 'foundry_settlements:hut_doctor' @(-16, 16, 16, 44)
     $station = Block-In 'minecraft:composter' @(16, 24, -15, -5)
-    $bed = Block-In 'foundry_settlements:single_bed' @(-30, -11, -20, -3)
+
 } catch { Note "locating blocks: $_" }
+try { $bed = Bedroom-Bed } catch { Note "locating bed: $_" }
 
 Case 'hut_block' {
     $t = Hover { Aim-Block $hut } 'Hospital, level 1'
@@ -189,10 +274,16 @@ Case 'workstation' {
     ($t -match 'Farm of Ashford, tier 1') -and ($t -match '\d+ of \d+ workers')
 }
 
+function Test-Bedroom-Box([string] $text) {
+    ($text -match '\bSingle Bed\b') -and ($text -match 'Bedroom: .+\(-?\d+\)') -and
+        ($text -match 'Beauty \S+ - Space \S+ - Clean: \S+')
+}
+
 Case 'room' {
+    if ($null -eq $bed) { throw 'Residence bed fixture unavailable.' }
     $t = Hover { Aim-Block $bed } 'Clean:'
     Evidence-Shot 'room'
-    ($t -match 'Bedroom: .+\(-?\d+\)') -and ($t -match 'Beauty \S+ - Space \S+ - Clean: \S+')
+    Test-Bedroom-Box $t
 }
 
 Case 'toggle_colonist_off' {
@@ -200,10 +291,12 @@ Case 'toggle_colonist_off' {
     try {
         $t = Hover { Aim-Colonist 'Ada' } '\bAda\b'
         Evidence-Shot 'toggle-colonist-off'
-        $hidden = ($t -match '\bAda\b') -and ($t -notmatch $colonistLines) -and ($t -notmatch 'Food \d+') -and ($t -notmatch '(?i)nitwit')
+        $hidden = ($t -match '\bAda\b') -and ($t -notmatch $colonistLines) -and ($t -notmatch '(?i)Nitwit|Food \d+|Recreation \d+')
     } finally { Jade-Profile 0 }
+    $before = Current-Task 'Ada'
     $back = Hover { Aim-Colonist 'Ada' } $colonistLines
-    $hidden -and ($back -match $colonistLines)
+    $after = Current-Task 'Ada'
+    $hidden -and (Full-Colonist-Box $back @($before, $after))
 }
 
 Case 'toggle_building_off' {
@@ -220,6 +313,7 @@ Case 'toggle_building_off' {
 }
 
 Case 'toggle_room_off' {
+    if ($null -eq $bed) { throw 'Residence bed fixture unavailable.' }
     Jade-Profile 1 'plugin_foundry_settlements.room'
     try {
         $t = Hover { Aim-Block $bed } 'Bed'
@@ -227,11 +321,11 @@ Case 'toggle_room_off' {
         $hidden = ($t -match 'Bed') -and ($t -notmatch 'Clean:|Beauty|Bedroom:')
     } finally { Jade-Profile 0 }
     $back = Hover { Aim-Block $bed } 'Clean:'
-    $hidden -and ($back -match 'Clean:')
+    $hidden -and (Test-Bedroom-Box $back)
 }
 
 Case 'downed' {
-    Aim-Colonist 'Bram'
+    Aim-Colonist 'Bram' | Out-Null
     # The spine has 25 HP. A 24 HP bruise reduces Moving without starting bleeding.
     Say 'foundry body hit Bram blunt 24 spine' | Out-Null
     try {
@@ -243,17 +337,18 @@ Case 'downed' {
 }
 
 # Jade draws this custom screen itself. The vanilla button list is empty.
-# The pinned driver uses a 1280x720 window at GUI scale 2.
+# The driver requests GUI scale 2, but the physical framebuffer can be larger than the requested window.
 $pluginSettingsPending = $false
 try {
     Ctl chat '/jadec config' | Out-Null
     Ctl wait 20 | Out-Null
     Evidence-Shot 'plugin-settings-home'
-    Ctl click-at 380 180 | Out-Null
+    $mid = Jade-Home-Midpoint "$evidence/plugin-settings-home.png"
+    Ctl click-at ($mid[0] + 60) $mid[1] | Out-Null
     Ctl wait 10 | Out-Null
     Evidence-Shot 'plugin-settings-00'
     foreach ($page in 1..14) {
-        Ctl scroll-at 320 180 -4 | Out-Null
+        Ctl scroll-at $mid[0] $mid[1] -4 | Out-Null
         Ctl wait 5 | Out-Null
         Evidence-Shot ('plugin-settings-{0:00}' -f $page)
     }
