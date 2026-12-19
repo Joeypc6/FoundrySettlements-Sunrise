@@ -576,3 +576,57 @@ fn every_battery_buffer_is_in_the_pickaxe_mineable_tag() {
         assert!(values.contains(&id), "missing from mineable/pickaxe: {id}");
     }
 }
+
+#[test]
+fn generator_buffer_freezer_chain_wastes_no_packets_and_runs_the_freezer_until_the_buffer_is_drained() {
+    use super::power_machines::{GeneratorKind, GeneratorState};
+    let rules = Rules::default();
+    let (gen_pos, buf_pos, freezer) = ([0, 64, 0], [1, 64, 0], [2, 64, 0]);
+    let mut grid = loaded_grid(&[gen_pos, buf_pos, freezer]);
+    let mut generator = GeneratorState::new(GeneratorKind::CombustionLv, Face::East);
+    generator.fuel_eu = 6_688;
+    grid.set_node(gen_pos, PowerNode::Generator(generator));
+    let mut buffer = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S4, Face::East);
+    for _ in 0..4 {
+        buffer.insert_battery(BatteryItem::new_empty(VoltageTier::Lv), &rules);
+    }
+    grid.set_node(buf_pos, PowerNode::BatteryBuffer(buffer));
+    grid.set_node(freezer, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+
+    let mut events = Vec::new();
+    let mut tick = |grid: &mut PowerGrid| {
+        grid.begin_tick();
+        grid.step_generators(|_| (true, false), &rules, &mut events);
+        grid.step_battery_buffers(&rules, &mut events);
+        grid.step_consumers(&rules);
+    };
+    let buffer_eu = |grid: &PowerGrid| match grid.node(buf_pos) {
+        Some(PowerNode::BatteryBuffer(b)) => b.total_stored_eu(),
+        _ => panic!("buffer missing"),
+    };
+    let freezer_state = |grid: &PowerGrid| match grid.node(freezer) {
+        Some(PowerNode::Consumer(c)) => (c.stored_eu, c.powered),
+        _ => panic!("freezer missing"),
+    };
+
+    for _ in 0..205 {
+        tick(&mut grid);
+    }
+    assert!(buffer_eu(&grid) >= 3_000, "the buffer keeps the generator surplus instead of losing partial packets: {}", buffer_eu(&grid));
+    let (freezer_eu, _) = freezer_state(&grid);
+    assert!(freezer_eu <= 640, "the freezer never overfills: {freezer_eu}");
+
+    grid.remove_node(gen_pos);
+    let mut powered_ticks = 0;
+    for _ in 0..30 {
+        tick(&mut grid);
+        powered_ticks += u32::from(freezer_state(&grid).1);
+    }
+    assert_eq!(powered_ticks, 30, "the buffer keeps the freezer running after the generator is gone");
+
+    for _ in 0..2_000 {
+        tick(&mut grid);
+    }
+    assert!(!freezer_state(&grid).1, "the freezer stops once the buffer is drained");
+    assert!(buffer_eu(&grid) < 32);
+}

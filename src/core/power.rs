@@ -1814,7 +1814,7 @@ impl PowerGrid {
             Some(PowerNode::BatteryBuffer(b)) => b.accepts_on_face(face) && (voltage > b.max_voltage() || (voltage == b.max_voltage() && b.max_amps_in(rules) > 0)),
             Some(PowerNode::Generator(g)) => g.emits_on_face(face) && voltage > g.max_voltage(),
             Some(PowerNode::Consumer(c)) => {
-                used < c.max_amps() && (voltage > c.max_voltage() || (!c.shed && c.stored_eu < c.capacity_eu()))
+                used < c.max_amps() && (voltage > c.max_voltage() || (!c.shed && c.capacity_eu().saturating_sub(c.stored_eu) >= voltage))
             }
             _ => false,
         }
