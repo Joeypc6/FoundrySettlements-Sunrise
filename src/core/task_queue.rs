@@ -40,6 +40,8 @@ pub enum Bypass {
     AssignCap,
     /// Its last block went to a builder with nothing else to do.
     Transferred,
+    /// A block it was about to dig had someone standing on it.
+    Occupied,
 }
 
 /// What one colonist's block starts came from, since the camp loaded.
@@ -122,6 +124,7 @@ impl Bypass {
             Bypass::EmptyQueue => "empty_queue",
             Bypass::AssignCap => "assign_cap",
             Bypass::Transferred => "transferred",
+            Bypass::Occupied => "occupied",
         }
     }
 }
@@ -318,7 +321,7 @@ impl Camp {
     /// [`Camp::can_queue`] but for who holds `j`.
     fn could_queue(&self, i: usize, j: &Job, cargo: &Counts, w: &dyn World) -> bool {
         let c = &self.colonists[i];
-        if self.retry_later(c.id, &j.key) { return false; }
+        if self.retry_later(c.id, &j.key) || self.clear_occupied_elsewhere(i, w, j) { return false; }
         if self.rt.rules.task_queue && (!self.claim_allows(c, j) || super::infest::civilian_keep_out(self, c, j)) { return false; }
         let supplied = match &j.detail {
             // What its task reserved counts: that stock is gone for everyone else but not in hand yet.
@@ -493,6 +496,7 @@ impl Camp {
             let usable = job.filter(|j| {
                 self.rt.claims.get(&key) == Some(&id)
                     && !self.retry_later(id, &key)
+                    && !self.clear_occupied_elsewhere(i, w, j)
                     && self.claim_allows(&self.colonists[i], j)
                     && !super::infest::civilian_keep_out(self, &self.colonists[i], j)
                     && !self.rt.backoff.contains_key(&key)

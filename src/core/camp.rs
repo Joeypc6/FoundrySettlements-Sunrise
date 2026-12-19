@@ -4340,6 +4340,15 @@ impl Camp {
         }
     }
 
+    /// Whether another colonist stands on the block a Clear job would dig: it would be dug for nothing.
+    pub(crate) fn clear_occupied_elsewhere(&self, i: usize, w: &dyn World, job: &Job) -> bool {
+        if !self.rt.rules.task_queue || !matches!(job.key, JobKey::Clear { .. }) {
+            return false;
+        }
+        let id = self.colonists[i].id;
+        self.colonists.iter().any(|c| c.id != id && w.colonist_pos(c.id).is_some_and(|p| supports_worker(w, p, job.at)))
+    }
+
     fn release_occupied_clear(&mut self, i: usize, w: &dyn World, action: &Action, now: u64) -> bool {
         if !self.rt.rules.task_queue { return false; }
         let Action::Break { pos, .. } = action else { return false };
@@ -4349,6 +4358,7 @@ impl Camp {
             return false;
         }
         self.rt.retry_after.entry(id).or_default().insert(key.clone(), now + DISPATCH_EVERY);
+        self.note_bypass(i, super::task_queue::Bypass::Occupied);
         self.abort(i);
         self.rt.dispatch_now = true;
         true
@@ -4913,6 +4923,8 @@ impl Camp {
             self.colonists[i].last_work = Some(key.work());
             self.worked_beside(i, now);
         }
+        // #676: the next task starts in the tick this one ends, not at the next dispatch pass.
+        self.rt.dispatch_now |= self.rt.rules.task_queue;
         self.abort(i);
         self.colonists[i].status = idle();
     }
@@ -5259,6 +5271,12 @@ impl Camp {
                     });
                 held.contains_key(item) || (light && !needs_space)
             }
+            // A stack that still fits the load is picked up on the way instead of storing the load first.
+            Detail::Collect { item } => self.rt.rules.task_queue && cargo.len() == 1
+                && match (&job.key, cargo.get(item)) {
+                    (JobKey::Collect { handle }, Some(held)) => w.items(job.at, 1).iter().any(|l| l.handle == *handle && l.item == *item && held + l.count <= BUILDER_LOAD),
+                    _ => false,
+                },
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
             // FILTH-FL4: scrubbing needs no free hands.
@@ -5605,6 +5623,7 @@ impl Camp {
         let cargo = std::cell::OnceCell::new();
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key) && !self.rt.reach.blocks(c.id, j.at)
             && !self.retry_later(c.id, &j.key)
+            && !self.clear_occupied_elsewhere(i, w, j)
             && !matches!(&j.detail, Detail::Place { item, .. } if self.awaiting_material(c.id, &j.key, item) && !cargo.get_or_init(|| w.cargo(c.id)).contains_key(item))
             && !matches!(&j.key, JobKey::BatterySwap { swap } if self.rt.claims.keys().any(|key| matches!(key, JobKey::BatterySwap { swap: claimed } if swap.conflicts(*claimed))))
             && (!needs_working_hand(&j.detail) || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules)).is_ok())

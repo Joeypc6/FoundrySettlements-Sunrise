@@ -1645,3 +1645,171 @@ fn material_budget_ignores_backed_off_or_claimed_idle_opportunities() {
         assert_eq!(material_test_fetch(&mut s, &a, 0), 20, "backed_off={backed_off}");
     }
 }
+
+fn clear_job(order: u32, at: Pos) -> jobs::Job {
+    jobs::Job { key: JobKey::Clear { order, pos: at }, at, urgent: false, detail: jobs::Detail::Clear { tool: None } }
+}
+
+fn two_builders(queue: bool) -> (Site, ColonistId) {
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = queue;
+    let bram = s.camp.recruit(101, "Bram", s.m.time).unwrap();
+    s.camp.colonists[1].traits.clear();
+    s.camp.colonists[1].priorities.set(Work::Build, 1);
+    (s, bram)
+}
+
+#[test]
+fn a_block_under_another_colonist_is_not_dug_for_nothing() {
+    let (under, next, third) = ([0, 99, 23], [4, 99, 23], [6, 99, 23]);
+    for queue in [true, false] {
+        let (mut s, bram) = two_builders(queue);
+        s.camp.rt.board = [under, next, third].into_iter().map(|at| clear_job(s.order, at)).collect();
+        s.m.pos.insert(s.id, [0.5, 100., 23.5]);
+        s.m.pos.insert(bram, [1.5, 100., 23.5]);
+        let pick = |s: &Site, i: usize| s.camp.choose(i, &s.m).map(|j| j.at);
+        assert_eq!(pick(&s, 0), Some(under), "its own occupant may still dig it, queue {queue}");
+        assert_eq!(pick(&s, 1), Some(if queue { next } else { under }), "queue {queue}");
+        // Its occupant walks off: the block is open to the others again.
+        s.m.pos.insert(s.id, [10.5, 100., 23.5]);
+        assert_eq!(pick(&s, 1), Some(under), "queue {queue}");
+    }
+}
+
+#[test]
+fn a_queue_does_not_hold_a_block_someone_stands_on() {
+    let (mut s, bram) = two_builders(true);
+    let (under, now, next) = ([0, 99, 23], [4, 99, 23], [6, 99, 23]);
+    s.camp.rt.board = [under, now, next].into_iter().map(|at| clear_job(s.order, at)).collect();
+    s.m.pos.insert(s.id, [0.5, 100., 23.5]);
+    s.m.pos.insert(bram, [5.5, 100., 23.5]);
+    let key = JobKey::Clear { order: s.order, pos: now };
+    s.camp.rt.claims.insert(key.clone(), bram);
+    let stage = jobs::Stage::timed([5, 100, 23], jobs::Action::Break { pos: now, tool: None }, 50);
+    s.camp.colonists[1].task = Some(Task::new(TaskKind::Job(key), vec![stage], vec![], s.m.time));
+    s.camp.queue_fill(1, &s.m);
+    let queued: Vec<Pos> = s.camp.colonists[1].queue.iter().filter_map(|k| match k { JobKey::Clear { pos, .. } => Some(*pos), _ => None }).collect();
+    assert_eq!(queued, [next]);
+    // A queue that was filled before the occupant stepped there lets the block go on the next start.
+    s.camp.colonists[1].queue.insert(0, JobKey::Clear { order: s.order, pos: under });
+    s.camp.rt.claims.insert(JobKey::Clear { order: s.order, pos: under }, bram);
+    s.camp.colonists[1].task = None;
+    s.camp.rt.last_plan = Some(s.m.time);
+    s.camp.rt.replan = false;
+    assert!(s.camp.queue_next(1, &s.m, s.m.time));
+    assert_eq!(s.camp.colonists[1].task.as_ref().map(|t| &t.kind), Some(&TaskKind::Job(JobKey::Clear { order: s.order, pos: next })));
+    assert!(!s.camp.rt.claims.contains_key(&JobKey::Clear { order: s.order, pos: under }));
+}
+
+#[test]
+fn builders_hold_off_the_block_a_colleague_stands_on_instead_of_digging_it_for_nothing() {
+    let mut s = site(true);
+    s.camp.rt.rules.task_queue = true;
+    for (n, name) in [(101, "Bram"), (102, "Cora")] {
+        let id = s.camp.recruit(n, name, s.m.time).unwrap();
+        s.camp.colonists.last_mut().unwrap().traits.clear();
+        s.camp.colonists.last_mut().unwrap().priorities.set(Work::Build, 1);
+        s.m.pos.insert(id, [0.5 + (n - 100) as f64, 100.0, 23.5]);
+    }
+    let order = s.camp.orders.iter().find(|o| o.id == s.order).unwrap().clone();
+    let held = *s.camp.survey(&order, &s.m).dig.iter().find(|p| p[1] == 99).expect("a floor block");
+    // Ada waits on one block of the floor the others are digging.
+    s.camp.colonists[0].priorities = Priorities([0; WORKS]);
+    s.camp.colonists[0].order = Some(DirectOrder::MoveTo([held[0], 100, held[2]]));
+    s.m.pos.insert(s.id, [held[0] as f64 + 0.5, 100., held[2] as f64 + 0.5]);
+    for _ in 0..600 {
+        s.camp.tick(&mut s.m);
+        s.m.advance();
+        assert!(s.m.broken.iter().all(|p| *p != held), "dug the block under Ada");
+        assert!(s.camp.colonists.iter().all(|c| !matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Clear { pos, .. })) if *pos == held)));
+    }
+    assert!(s.m.broken.len() > 10, "the others kept digging: {}", s.m.broken.len());
+    let occupied: u32 = s.camp.rt.queue_stats.values().map(|q| q.bypass.get(&crate::core::task_queue::Bypass::Occupied).copied().unwrap_or(0)).sum();
+    assert_eq!(occupied, 0, "no dig started and then given up");
+    // Once Ada leaves, the block is dug like any other.
+    s.camp.colonists[0].order = None;
+    s.m.pos.insert(s.id, [held[0] as f64 + 6.5, 100., held[2] as f64 + 0.5]);
+    s.camp.abort(0);
+    for _ in 0..4000 {
+        if s.m.broken.contains(&held) { break; }
+        s.camp.tick(&mut s.m);
+        s.m.advance();
+    }
+    assert!(s.m.broken.contains(&held));
+}
+
+#[test]
+fn a_finished_hauling_task_hands_the_builder_its_next_block_in_the_same_tick() {
+    for queue in [true, false] {
+        let mut s = site(true);
+        s.camp.rt.rules.task_queue = queue;
+        // Too much to build with: the first task stores it.
+        s.m.cargo.entry(s.id).or_default().insert("minecraft:flint".into(), BUILDER_LOAD + 1);
+        let (mut idle, mut stored) = (0, false);
+        for _ in 0..1200 {
+            s.camp.tick(&mut s.m);
+            stored |= s.m.containers[&CHEST_B].get("minecraft:flint").is_some() || s.m.containers[&CHEST_A].get("minecraft:flint").is_some();
+            idle += u32::from(stored && s.camp.colonists[0].task.is_none());
+            s.m.advance();
+        }
+        assert!(stored, "queue {queue}");
+        assert!(queue == (idle == 0), "queue {queue}: {idle} idle ticks after the store trip");
+    }
+}
+
+fn collect_camp(load: u32, count: u32) -> (Camp, Mock, ColonistId, JobKey) {
+    let mut m = Mock::default();
+    m.walk_grid = true;
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.task_queue = true;
+    camp.rt.stockpiles = vec![STOCK];
+    camp.colonists[0].priorities = Priorities([0; WORKS]);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    let id = camp.colonists[0].id;
+    m.pos.insert(id, [0.5, 64., 0.5]);
+    m.cargo.insert(id, Counts::from([(STONE.into(), load)]));
+    m.loose.push(Loose { handle: 61, item: STONE.into(), count, pos: [1.5, 64., 0.5] });
+    let mut board = Vec::new();
+    camp.plan_collecting(&m, &mut board);
+    assert_eq!(board.len(), 1);
+    camp.rt.board = board;
+    camp.rt.last_plan = Some(m.time);
+    camp.rt.replan = false;
+    camp.rt.dispatch_now = true;
+    (camp, m, id, JobKey::Collect { handle: 61 })
+}
+
+#[test]
+fn a_stack_that_fits_the_load_is_picked_up_before_the_load_is_stored() {
+    let (mut camp, mut m, id, key) = collect_camp(61, 3);
+    camp.tick(&mut m);
+    assert_eq!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(&TaskKind::Job(key.clone())));
+    assert_eq!(camp.rt.claims.get(&key), Some(&id));
+    m.advance();
+    camp.tick(&mut m);
+    assert_eq!(held(&m, id, STONE), 64);
+    assert!(m.loose.is_empty() && !camp.rt.claims.contains_key(&key));
+    assert!(m.containers[&STOCK].is_empty(), "stored once, after the pickup");
+    // The whole load goes to the stockpile in the end, none of it lost.
+    assert!(run(&mut camp, &mut m, 300, |_, m| m.containers[&STOCK].get(STONE) == Some(&64)));
+    assert_eq!(held(&m, id, STONE), 0);
+    assert!(camp.rt.reserved.is_empty() && camp.rt.claims.is_empty());
+}
+
+#[test]
+fn a_stack_that_does_not_fit_or_a_mixed_load_is_stored_first() {
+    for case in ["off", "too_many", "mixed", "other_item"] {
+        let (mut camp, mut m, id, _) = collect_camp(61, if case == "too_many" { 4 } else { 3 });
+        match case {
+            "off" => camp.rt.rules.task_queue = false,
+            "mixed" => { m.cargo.get_mut(&id).unwrap().insert(PLANKS.into(), 1); }
+            "other_item" => {
+                m.loose[0].item = PLANKS.into();
+                camp.rt.board[0].detail = jobs::Detail::Collect { item: PLANKS.into() };
+            }
+            _ => {}
+        }
+        camp.tick(&mut m);
+        assert_eq!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(&TaskKind::Deposit), "{case}");
+    }
+}
