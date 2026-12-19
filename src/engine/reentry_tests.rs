@@ -1415,6 +1415,28 @@ fn battery_hooks_never_reenter_state() {
     assert!(super::battery::try_take_buffer_on_break(POS, 300).is_some());
 }
 
+/// BAT1/BAT2 dimension isolation: chunk hooks of other dimensions queue nothing for the overworld grid.
+#[test]
+fn battery_grid_ignores_other_dimensions() {
+    use crate::core::battery::{BatteryBufferState, BatteryItem, BufferSize};
+    use crate::core::power::{Face, PowerNode, VoltageTier};
+    let _q = queues();
+    super::power::reset();
+    for dimension in ["minecraft:the_nether", "minecraft:the_end", "example:moon"] {
+        super::power::chunk_load(dimension, [1, 1]);
+        super::power::chunk_unload(dimension, [1, 1]);
+    }
+    assert!(super::power::take_notes().is_empty());
+    super::power::chunk_load(super::DIMENSION, [1, 1]);
+    assert_eq!(super::power::take_notes(), vec![super::power::PowerNote::ChunkLoad([1, 1])]);
+    let buf = PowerNode::BatteryBuffer(BatteryBufferState::new(VoltageTier::Lv, BufferSize::S1, Face::North));
+    let bat = BatteryItem::new_empty(VoltageTier::Lv);
+    assert!(super::battery::try_extract_battery(POS, 1).is_none(), "no buffer is known before the overworld places one");
+    assert!(super::battery::try_insert_battery(POS, bat, 1, Some(buf)).is_some());
+    assert!(super::battery::try_take_buffer_on_break(POS, 2).is_some());
+    super::power::reset();
+}
+
 /// LIGHT1: client `visuals` hook ranking path reads only client-local state and never re-enters `STATE`.
 #[test]
 fn lights_visuals_hook_never_reenters_state() {

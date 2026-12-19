@@ -100,6 +100,11 @@ pub fn register(r: &mut dyn Registrar) {
     }
 }
 
+/// The power grid is keyed by overworld positions only, so no other dimension may reach it.
+fn on_grid_level(dimension: &LevelDimension) -> bool {
+    matches!(dimension, LevelDimension::Overworld)
+}
+
 /// The published signal; reads the snapshot only, so it is safe while `STATE` is held.
 fn signal_at(pos: Pos) -> u8 {
     SIGNALS.lock().unwrap_or_else(|e| e.into_inner()).get(&pos).copied().unwrap_or(0)
@@ -115,7 +120,7 @@ impl BlockPart for BufferPart {
     }
 
     fn analog_output(&self, _: &mut dyn LevelRandomHost, event: &mut AnalogOutputEvent) {
-        if event.dimension == LevelDimension::Overworld {
+        if on_grid_level(&event.dimension) {
             let pos = [event.pos.x, event.pos.y, event.pos.z];
             event.output = i32::from(signal_at(pos));
         }
@@ -348,7 +353,7 @@ pub(crate) fn window_press(host: &mut dyn ServerHost, player: PlayerRef, pos: Po
 }
 
 pub(crate) fn predict_buffer_click(host: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
-    if event.click.hand != Hand::Main || event.click.dimension != LevelDimension::Overworld {
+    if event.click.hand != Hand::Main || !on_grid_level(&event.click.dimension) {
         return Flow::Continue;
     }
     let is_buffer = host.local_player().and_then(|player| player.body(host)).and_then(|body| body.entity().level(host))
@@ -363,7 +368,7 @@ pub(crate) fn predict_buffer_click(host: &dyn ClientHost, event: &mut RightClick
 }
 
 pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
-    if event.click.dimension != LevelDimension::Overworld || event.click.hand != Hand::Main {
+    if !on_grid_level(&event.click.dimension) || event.click.hand != Hand::Main {
         return Flow::Continue;
     }
     let Some(player) = host.player(event.click.player) else { return Flow::Continue };
@@ -554,6 +559,13 @@ mod tests {
         assert_eq!(changed, vec![POS]);
         let (next, changed) = merge_signals(&BTreeMap::from([(POS, 0)]), &[]);
         assert!(next.is_empty() && changed.is_empty());
+    }
+
+    #[test]
+    fn only_the_overworld_reaches_the_buffer_grid() {
+        assert!(on_grid_level(&LevelDimension::Overworld));
+        assert!(!on_grid_level(&LevelDimension::Nether));
+        assert!(!on_grid_level(&LevelDimension::End));
     }
 
     #[test]
