@@ -161,8 +161,8 @@ pub fn begin_butchering(host: &mut dyn ServerHost, animal: EntityRef, factor: f3
         }
     }
     let until = game_time(&*host) + body::MARK_TTL;
-    super::downed::mark_forced(animal.id());
-    put_butchering(Butchering { id: animal.id(), factor, bones, at, gear, until });
+    super::downed::mark_forced(animal.id().get());
+    put_butchering(Butchering { id: animal.id().get(), factor, bones, at, gear, until });
 }
 
 /// Destroys a body that rotted away or was pushed out by the cap: only its gear drops.
@@ -180,7 +180,7 @@ fn read_corpse(host: &mut dyn ServerHost, animal: EntityRef) -> Option<(crate::c
 }
 
 pub(crate) fn is_corpse(host: &dyn Host, entity: EntityRef) -> bool {
-    super::table::get(entity.id()).corpse || has_tag(host, entity, TAG_CORPSE)
+    super::table::get(entity.id().get()).corpse || has_tag(host, entity, TAG_CORPSE)
 }
 
 fn make_room(host: &mut dyn ServerHost, settings: &Settings) {
@@ -272,7 +272,7 @@ fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_
     let missing = data.body.as_ref().map_or(0.0, |b| b.missing_fraction());
     data.corpse = Some(body::fresh_with(now, burnt, max_hp, mechanical, missing));
     super::write(host, entity, &data);
-    add_loaded(entity.id(), now, Stage::Fresh);
+    add_loaded(entity.id().get(), now, Stage::Fresh);
     if let Some(uuid) = entity.uuid(host) {
         state::defer(Deferred::Animal(Note::Died { uuid, cause: crate::core::short(damage_type).to_owned() }));
     }
@@ -312,7 +312,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     let _ = entity.set_silent(host, true);
     clear_death_spin(host, entity);
     apply_lying_pose(host, entity, kind, now);
-    add_loaded(entity.id(), saved.as_ref().map_or(now, |c| c.died), saved.as_ref().map_or(Stage::Fresh, body::stage));
+    add_loaded(entity.id().get(), saved.as_ref().map_or(now, |c| c.died), saved.as_ref().map_or(Stage::Fresh, body::stage));
 }
 
 /// A2.
@@ -585,8 +585,8 @@ pub fn mark_kill(host: &mut dyn ServerHost, animal: EntityRef, corpse: bool) {
     if !body::is_corpse_eligible_kind(&kind) || host.mob(animal).is_none() {
         return;
     }
-    super::downed::mark_forced(animal.id());
-    note_mark(animal.id(), corpse, game_time(&*host) + body::MARK_TTL);
+    super::downed::mark_forced(animal.id().get());
+    note_mark(animal.id().get(), corpse, game_time(&*host) + body::MARK_TTL);
 }
 
 /// Sets a body's rot to `permille / 1000` (`/foundry animal rot`). A2.
@@ -600,7 +600,7 @@ pub fn set_rot(host: &mut dyn ServerHost, animal: EntityRef, permille: u32) -> b
         return false;
     }
     let mut list = LOADED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(l) = list.iter_mut().find(|l| l.id == animal.id()) {
+    if let Some(l) = list.iter_mut().find(|l| l.id == animal.id().get()) {
         l.stage = st;
     }
     true

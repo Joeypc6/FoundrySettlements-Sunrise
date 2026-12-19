@@ -143,7 +143,7 @@ pub fn looks(host: &dyn ServerHost, level: LevelRef, camp: &Camp, out: &mut Vec<
         let (female, variant, suffix) = citizens::look_traits(&rec.info.name, rec.look);
         let pose = if camp.raid_ai.fates.is_down(uuid) { Pose::Lie as u8 } else { 0 };
         out.push(Look {
-            id: e.id(),
+            id: e.id().get(),
             job: "none".to_owned(),
             female,
             variant,

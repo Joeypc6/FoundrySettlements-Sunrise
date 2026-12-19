@@ -35,8 +35,8 @@ fn equipped(host: &dyn Host, entity: EntityRef, slot: EquipmentSlot) -> Option<S
     stack.item().id(host).map(str::to_owned)
 }
 
-fn empty_hand(host: &mut dyn ServerHost, player: PlayerRef, entity: EntityRef, kind: &str, data: &AnimalData) -> EmptyHand {
-    let clicker = player.entity().uuid(host);
+fn empty_hand(host: &mut dyn ServerHost, player_entity: EntityRef, entity: EntityRef, kind: &str, data: &AnimalData) -> EmptyHand {
+    let clicker = player_entity.uuid(host);
     let leashed_by_clicker = match entity.leash_holder(&*host) {
         Some(LeashHolder::Entity(holder)) => holder.uuid(host) == clicker,
         _ => false,
@@ -46,7 +46,7 @@ fn empty_hand(host: &mut dyn ServerHost, player: PlayerRef, entity: EntityRef, k
         vanilla_sits: vanilla_sits(host, entity, data),
         leashed_by_clicker,
         allay_holds_item: kind == "minecraft:allay" && equipped(host, entity, EquipmentSlot::MainHand).is_some(),
-        offhand_lead_or_tag: matches!(equipped(host, player.entity(), EquipmentSlot::OffHand).as_deref(), Some("minecraft:lead" | "minecraft:name_tag")),
+        offhand_lead_or_tag: matches!(equipped(host, player_entity, EquipmentSlot::OffHand).as_deref(), Some("minecraft:lead" | "minecraft:name_tag")),
     }
 }
 
@@ -72,7 +72,8 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
         return None;
     }
     let player = host.players().acting_player()?;
-    if player.entity().is_shift_key_down(&*host) == Some(true) || player.entity().is_crouching(&*host) == Some(true) {
+    let player_entity = player.body(&*host)?.entity();
+    if player_entity.is_shift_key_down(&*host) == Some(true) || player_entity.is_crouching(&*host) == Some(true) {
         return None;
     }
     let entity = host.entity(u32::try_from(event.entity).ok()?)?;
@@ -81,7 +82,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
         return None;
     }
     let data = super::read(host, entity)?;
-    if !stick && empty_hand(host, player, entity, event.kind, &data).passes() {
+    if !stick && empty_hand(host, player_entity, entity, event.kind, &data).passes() {
         return None;
     }
     let uuid = entity.uuid(host)?;

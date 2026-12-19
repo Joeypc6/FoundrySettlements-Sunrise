@@ -36,7 +36,8 @@ impl Preflight for Checks<'_> {
 }
 
 pub(crate) fn verify(host: &mut dyn ServerHost, player: PlayerRef, level: LevelRef, anchor: Pos, facing: Facing) -> Option<VerifiedFootprint> {
-    if player.is_fake(&*host) != Some(false) || player.entity().is_alive(&*host) != Some(true) || player.level(&*host) != Some(level) { return None; }
+    let body = player.body(&*host)?;
+    if player.is_fake(&*host) != Some(false) || body.entity().is_alive(&*host) != Some(true) || player.level(&*host) != Some(level) { return None; }
     preflight::verify(&mut Checks { host, level, player }, anchor, facing)
 }
 

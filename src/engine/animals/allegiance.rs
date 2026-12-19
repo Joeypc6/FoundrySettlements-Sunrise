@@ -36,9 +36,9 @@ pub(super) fn publish(host: &mut dyn ServerHost, level: LevelRef, state: &mut St
     let mut colonists = HashMap::new();
     for (uuid, side, colonist) in sides(&state.camps) {
         let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
-        people.insert(e.id(), side);
+        people.insert(e.id().get(), side);
         if let (Side::Colony(colony), Some(colonist)) = (side, colonist) {
-            colonists.insert((colony, colonist), e.id());
+            colonists.insert((colony, colonist), e.id().get());
         }
     }
     for (id, faction) in crate::engine::faction_npcs::live_factions() {
@@ -50,7 +50,7 @@ pub(super) fn publish(host: &mut dyn ServerHost, level: LevelRef, state: &mut St
         let Some(animal) = host.entity(id) else { continue };
         let Some(data) = super::read(host, animal) else { continue };
         let master = match (data.master, data.owner) {
-            (Some(MasterRef::Player(p)), _) | (None, Some(Owner::Player(p))) => host.player(p).map(|p| p.entity().id()),
+            (Some(MasterRef::Player(p)), _) | (None, Some(Owner::Player(p))) => host.player(p).and_then(|p| p.body(&*host)).map(|body| body.entity().id().get()),
             (Some(MasterRef::Colonist(c)), Some(Owner::Colony(colony))) => colonists.get(&(colony, c)).copied(),
             _ => None,
         };
@@ -73,11 +73,11 @@ fn kind_of(host: &dyn Host, entity: EntityRef) -> Option<String> {
 
 /// The side of `entity` as `owner`'s animals see it.
 pub(super) fn side_of(host: &dyn Host, snap: &Snapshot, owner: Side, entity: EntityRef) -> Side {
-    let flags = super::table::get(entity.id());
+    let flags = super::table::get(entity.id().get());
     if let Some(owner) = flags.owner.filter(|_| flags.tamed) {
         return Side::from(owner);
     }
-    if let Some(&side) = snap.people.get(&entity.id()) {
+    if let Some(&side) = snap.people.get(&entity.id().get()) {
         return side;
     }
     if let Some(player) = host.living(entity).and_then(|l| l.player(host)) {
@@ -104,18 +104,18 @@ fn provoked(snap: &Snapshot, animal: u32, target: u32) -> bool {
 
 /// Whether a tamed animal of `owner` must not hold `target`.
 pub(super) fn drops_target(host: &dyn Host, snap: &Snapshot, owner: Owner, animal: u32, target: EntityRef) -> bool {
-    clears_target(&snap.relations, owner, side_of(host, snap, Side::from(owner), target), provoked(snap, animal, target.id()))
+    clears_target(&snap.relations, owner, side_of(host, snap, Side::from(owner), target), provoked(snap, animal, target.id().get()))
 }
 
 pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
     let Some(target) = event.new_target.map(|t| t.entity()) else { return Flow::Continue };
     let Some(snap) = snapshot() else { return Flow::Continue };
     let mob = event.mob.entity();
-    let flags = super::table::get(mob.id());
+    let flags = super::table::get(mob.id().get());
     let clear = if flags.tamed {
-        flags.owner.is_some_and(|owner| drops_target(host, &snap, owner, mob.id(), target))
+        flags.owner.is_some_and(|owner| drops_target(host, &snap, owner, mob.id().get(), target))
     } else {
-        let victim = super::table::get(target.id());
+        let victim = super::table::get(target.id().get());
         victim.owner.filter(|_| victim.tamed).is_some_and(|owner| {
             let Some((kind, pos)) = kind_of(host, mob).zip(target.position(host)) else { return false };
             defender_clears(&snap.relations, &kind, owner, pos.map(|v| v.floor() as i32))

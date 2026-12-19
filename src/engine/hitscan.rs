@@ -64,7 +64,8 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
         return;
     }
     let Some(player) = host.players().acting_player() else { return };
-    let attacker = player.entity();
+    let Some(body) = player.body(&*host) else { return };
+    let attacker = body.entity();
     let Some(eye) = attacker.eye_position(&*host) else { return };
     let Some([yaw, pitch]) = attacker.rotation(&*host) else { return };
     let target_id = event.entity as u32;

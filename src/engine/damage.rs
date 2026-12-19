@@ -566,7 +566,7 @@ fn no_colony() -> Box<Text> {
 
 fn feet(host: &dyn ServerHost, source: &CommandSource) -> Result<Pos, Box<Text>> {
     let player = super::commands::player_of(source)?;
-    let at = player.entity().position(host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let at = player.body(host).and_then(|body| body.entity().position(host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     Ok([at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32])
 }
 

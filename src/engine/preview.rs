@@ -79,7 +79,7 @@ fn send(host: &mut dyn ServerHost, player: PlayerRef, token: Option<&ToClient<Ve
 
 /// An ask: the building the held block would order there, and whether it may go there.
 fn answer(host: &mut dyn ServerHost, player: PlayerRef, ask: Ask) {
-    let near = player.entity().position(&*host).is_some_and(|p| {
+    let near = player.body(&*host).and_then(|body| body.entity().position(&*host)).is_some_and(|p| {
         let d = [p[0] - ask.at[0] as f64 - 0.5, p[1] - ask.at[1] as f64, p[2] - ask.at[2] as f64 - 0.5];
         d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= ASK_REACH * ASK_REACH
     });
@@ -145,7 +145,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     let players = host.players().server_players();
     let mut out = Vec::new();
     for p in players {
-        let at = if p.level(&*host) == Some(level) { p.entity().position(&*host) } else { None };
+        let at = if p.level(&*host) == Some(level) { p.body(&*host).and_then(|body| body.entity().position(&*host)) } else { None };
         let ghosts = match at {
             Some(at) => with_state(|s| {
                 let own = super::camp_of(s, p.uuid(), Some(at));
@@ -254,7 +254,7 @@ fn pick_ghost(
 /// `eligible` accepts.
 pub(crate) fn aimed_order_ghost(host: &dyn ClientHost, eligible: impl Fn(&GhostTarget) -> bool) -> Option<GhostTarget> {
     let player = host.local_player()?;
-    let entity = player.entity();
+    let entity = player.body(host)?.entity();
     let eye = entity.eye_position(host)?;
     let [yaw, pitch] = entity.rotation(host)?;
     let (yaw, pitch) = ((yaw as f64).to_radians(), (pitch as f64).to_radians());
@@ -414,7 +414,7 @@ fn got_orders(host: &mut dyn ClientHost, ghosts: Vec<Ghost>) {
 /// The hut block or town hall the local player holds, if any.
 fn held(host: &dyn ClientHost, player: PlayerRef) -> Option<String> {
     let h: &dyn Host = host;
-    let living = h.living(player.entity())?;
+    let living = h.living(player.body(h)?.entity())?;
     let stack = living.with_hand_item(h, Hand::Main, |v| v.project())??;
     let id = stack.item().id(h)?.to_owned();
     (id == super::townhall::TOWN_HALL || preview::hut_of(&id).is_some()).then_some(id)
@@ -452,7 +452,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         let at = preview::placement_cell([pos.x, pos.y, pos.z], hit.face, host.block_states().replaceable(state) == Some(true));
         // The block faces the player: the opposite of the way they look. (`Entity.direction` is
         // server-only, so the client reads the yaw.)
-        let yaw = p.entity().rotation(&*host)?[0];
+        let yaw = p.body(&*host)?.entity().rotation(&*host)?[0];
         Some(Ask { item, at, facing: preview::facing_from_yaw(yaw) })
     });
     let mut want = WANT.lock().unwrap_or_else(|e| e.into_inner());

@@ -249,7 +249,7 @@ pub fn handle_unload(host: &mut dyn ServerHost, player: PlayerRef, animal_uuid: 
             return true;
         }
     }
-    if let (Some(level), Some(at)) = (player.level(&*host), player.entity().position(&*host)) {
+    if let (Some(level), Some(at)) = (player.level(&*host), player.body(&*host).and_then(|b| b.entity().position(&*host))) {
         let _ = level.spawn_item(host, at[0], at[1] + 0.5, at[2], stack, 0);
     }
     true

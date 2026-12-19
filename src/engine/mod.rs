@@ -325,7 +325,7 @@ pub fn is_protected(entity: i32) -> bool {
 /// The entity's death backstop: while the body lives (it is protected), heal it back to the floor and
 /// say the death is cancelled.
 pub fn colonist_death_vetoed(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
-    if !crate::core::downed::cancel_death(is_protected(entity.id() as i32), false) {
+    if !crate::core::downed::cancel_death(is_protected(entity.id().get() as i32), false) {
         return false;
     }
     if let Some(living) = host.living(entity) {
@@ -528,7 +528,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 if p.level(&*host) != Some(level) {
                     return None;
                 }
-                let pos = p.entity().position(&*host)?;
+                let pos = p.body(&*host)?.entity().position(&*host)?;
                 Some((p.uuid(), [pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32]))
             })
             .collect();
@@ -546,9 +546,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                     if let Ok(mut hits) = HITS.lock() {
                         let hits = hits.get_or_insert_with(HashMap::new);
                         if mult != 1.0 || dodge > 0.0 {
-                            hits.insert(e.id() as i32, (mult, dodge));
+                            hits.insert(e.id().get() as i32, (mult, dodge));
                         } else {
-                            hits.remove(&(e.id() as i32));
+                            hits.remove(&(e.id().get() as i32));
                         }
                     }
                 }

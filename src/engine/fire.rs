@@ -356,7 +356,7 @@ pub fn ticking(host: &dyn ServerHost, level: LevelRef, p: Pos) -> bool {
         .server_players()
         .into_iter()
         .filter(|player| player.level(host) == Some(level) && player.game_mode(host) != Some(GameMode::Spectator))
-        .filter_map(|player| player.entity().position(host));
+        .filter_map(|player| player.body(host).and_then(|body| body.entity().position(host)));
     near(radius, p, players)
 }
 
@@ -562,7 +562,7 @@ pub fn smoke_budget() -> u32 {
 
 /// The block `player` looks at.
 fn looked_at(host: &dyn ServerHost, player: PlayerRef) -> Option<Pos> {
-    let entity = player.entity();
+    let entity = player.body(host)?.entity();
     let level = player.level(host)?;
     let eye = entity.eye_position(host)?;
     let [yaw, pitch] = entity.rotation(host)?;

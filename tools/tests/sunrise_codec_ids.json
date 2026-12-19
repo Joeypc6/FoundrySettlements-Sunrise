@@ -1,10 +1,10 @@
 {
-  "source": "Sunrise 846e8b1944d5bfce2578a65685952165eb133aee",
+  "source": "Sunrise 206002f75491e35945f17d62335632c81f4a8c73",
   "sources": {
-    "condition": "crates/sunrise-world/src/loot_types/shapes/conditions.rs",
-    "function": "crates/sunrise-world/src/loot_types/shapes/functions.rs",
-    "entry": "crates/sunrise-world/src/loot_types/shapes/entries.rs TYPES",
-    "table": "crates/sunrise-world/src/loot_types/parameters.rs (recognized context sets; unknown sets default to generic)",
+    "condition": "crates/sunrise-world/src/loot/kinds.rs LootConditionKind::ALL",
+    "function": "crates/sunrise-world/src/loot/kinds.rs LootFunctionKind::ALL",
+    "entry": "crates/sunrise-world/src/loot/kinds.rs LootEntryKind::ALL",
+    "table": "crates/sunrise-gameplay/src/game/mobs/loot_facts.rs PARAM_SETS (recognized context sets; unknown sets default to generic)",
     "recipe": "crates/sunrise-sim/src/crafting.rs VANILLA_RECIPE_SERIALIZERS",
     "foundry": "No register_loot_* or register_*recipe calls in Foundry Rust sources"
   },

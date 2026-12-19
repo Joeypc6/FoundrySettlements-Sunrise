@@ -52,7 +52,7 @@ pub fn probe(camp: &Camp, w: &SunriseWorld<'_, '_>, p: Pos, stands: &dyn Fn(Pos)
 }
 
 pub fn cmd_here(host: &mut dyn ServerHost, player: PlayerRef) -> Answer {
-    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     let level = player.level(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     let p = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
     let verdict = with_state(|state| {

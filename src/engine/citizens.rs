@@ -1587,7 +1587,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     }
                 }).unwrap_or((0, 0));
                 all.push(Look {
-                    id: e.id(),
+                    id: e.id().get(),
                     job: trade.map_or("none", |w| w.name()).to_owned(),
                     female,
                     variant,
@@ -1621,7 +1621,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 let (female, variant, suffix) = look_traits(&rec.info.name, rec.look);
                 let pose = if rec.colonist.body.capacities().is_downed() { Pose::Lie as u8 } else { 0 };
                 all.push(Look {
-                    id: e.id(),
+                    id: e.id().get(),
                     job: "none".to_owned(),
                     female,
                     variant,
@@ -1652,7 +1652,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 if let Some(e) = level.entity_by_uuid(host, EntityUuid(c.uuid)) {
                     let (female, variant, suffix) = look_traits(&c.name, c.uuid);
                     all.push(Look {
-                        id: e.id(),
+                        id: e.id().get(),
                         job: "none".to_owned(),
                         female,
                         variant,
@@ -1683,7 +1683,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 if let Some(e) = level.entity_by_uuid(host, EntityUuid(v.uuid)) {
                     let (female, variant, suffix) = look_traits(&v.name, v.uuid);
                     all.push(Look {
-                        id: e.id(),
+                        id: e.id().get(),
                         job: "none".to_owned(),
                         female,
                         variant,
@@ -1717,7 +1717,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 let Some(e) = level.entity_by_uuid(host, EntityUuid(g.uuid)) else { continue };
                 let (female, variant, suffix) = look_traits(&g.name, g.uuid);
                 all.push(Look {
-                    id: e.id(),
+                    id: e.id().get(),
                     job: "none".to_owned(),
                     female,
                     variant,

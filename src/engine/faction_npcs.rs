@@ -166,7 +166,7 @@ pub fn joined(host: &dyn Host, entity: EntityRef, kind: &str) {
     }
     let Some(parsed) = read_entity_tags(host, entity) else { return };
     note(Note::Joined {
-        entity: entity.id(),
+        entity: entity.id().get(),
         region: parsed.region,
         site: parsed.site,
         activation: parsed.activation,
@@ -469,7 +469,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         if p.level(&*host) != Some(level) {
             continue;
         }
-        if let Some(at) = p.entity().position(&*host) {
+        if let Some(at) = p.body(&*host).and_then(|body| body.entity().position(&*host)) {
             players.push(at.map(|v| v.floor() as i32));
         }
     }
@@ -643,7 +643,7 @@ fn activate_site(
 
         let Some(entity) = spawned_entity else { continue };
         let Some(uuid) = entity.uuid(host) else { continue };
-        let eid = entity.id();
+        let eid = entity.id().get();
         tag_npc(host, entity, region, site, activation, is_leader);
         if let Some(name) = &npc.name {
             let _ = entity.set_custom_name(host, Some(lit(name)));

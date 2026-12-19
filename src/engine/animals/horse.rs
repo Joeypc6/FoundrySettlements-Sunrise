@@ -92,7 +92,7 @@ pub fn eligible_horse(host: &mut dyn ServerHost, horse: EntityRef, colony: u32, 
     eligible_for(host, horse, None, colony, busy)
 }
 
-pub fn is_busy(horse: EntityRef) -> bool { super::trained::is_busy(horse.id()) }
+pub fn is_busy(horse: EntityRef) -> bool { super::trained::is_busy(horse.id().get()) }
 
 fn safe_pre_mount_cell(position: [f64; 3], mut safe: impl FnMut([f64; 3], Pos) -> bool) -> Option<Pos> {
     if !position.iter().all(|v| v.is_finite()) { return None; }
@@ -114,7 +114,7 @@ fn eligible_for(host: &mut dyn ServerHost, horse: EntityRef, rider: Option<Entit
     let Some(living) = host.living(horse) else { return false };
     let Some(tags) = horse.tags(&*host) else { return false };
     let saddle = living.with_equipment(&*host, EquipmentSlot::Saddle, |stack| stack.project()).flatten();
-    let mut flags = super::table::get(horse.id());
+    let mut flags = super::table::get(horse.id().get());
     flags.owner = data.owner;
     flags.tamed = living.is_tamed(&*host) == Some(true) || tags.contains(crate::core::animals::TAG_TAMED);
     flags.downed = tags.contains(crate::core::animals::TAG_DOWNED);
@@ -130,7 +130,7 @@ fn eligible_for(host: &mut dyn ServerHost, horse: EntityRef, rider: Option<Entit
         horse.is_vehicle(&*host) != Some(true) || !seen_rider || other
     } else { horse.is_vehicle(&*host) != Some(false) };
     horse::eligible(&horse::Horse {
-        entity: horse.id(),
+        entity: horse.id().get(),
         is_horse: crate::engine::kind_of(&*host, horse) == "minecraft:horse",
         position: position.map(|v| v.floor() as i32),
         flags,

@@ -107,7 +107,7 @@ pub fn pass(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: 
         if player.level(&*host) != Some(level) {
             continue;
         }
-        let Some(here) = player.entity().position(&*host) else {
+        let Some(here) = player.body(&*host).and_then(|body| body.entity().position(&*host)) else {
             continue;
         };
         inventory(host, level, state, player, floor_pos(here), now);

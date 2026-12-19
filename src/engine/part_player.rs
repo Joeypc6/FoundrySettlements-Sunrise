@@ -43,7 +43,7 @@ pub fn pass(host: &mut dyn ServerHost, level: LevelRef, state: &State, now: u64)
         if p.level(&*host) != Some(level) {
             continue;
         }
-        let Some(at) = p.entity().position(&*host) else { continue };
+        let Some(at) = p.body(&*host).and_then(|body| body.entity().position(&*host)) else { continue };
         let pos = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
         let ctx = super::part_block::held_ctx(state, pos, Where::HeldPlayer);
         let part_rate = part_spoil::part_rate(&ctx);
@@ -158,7 +158,7 @@ pub fn strip_parts(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], to
 
 /// Test aid (`/foundry parts age`): the part or food in the main hand is set to `rot`; its name.
 pub fn set_held_rot(host: &mut dyn ServerHost, p: PlayerRef, rot: f32) -> Option<String> {
-    let living = host.living(p.entity())?;
+    let living = host.living(p.body(&*host)?.entity())?;
     let stack = living.with_equipment(&*host, EquipmentSlot::MainHand, |v| v.project()).flatten()?;
     let item = stack.item().id(&*host)?.to_owned();
     let now = super::part_block::now();

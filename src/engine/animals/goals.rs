@@ -47,6 +47,6 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, _state: &mut State
 
 /// On release the vanilla goals take over again, so only what Foundry drove is forgotten.
 pub fn released(host: &mut dyn ServerHost, animal: EntityRef) {
-    super::trained::stand_down(animal.id());
+    super::trained::stand_down(animal.id().get());
     clear_target(host, animal);
 }

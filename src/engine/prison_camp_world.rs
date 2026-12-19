@@ -112,7 +112,7 @@ pub fn joined(host: &dyn Host, entity: EntityRef, kind: &str) {
         return;
     }
     if entity.tags(host).is_some_and(|t| t.contains(OUTPOST_TAG)) {
-        note(Note::Joined { entity: entity.id() });
+        note(Note::Joined { entity: entity.id().get() });
     }
 }
 

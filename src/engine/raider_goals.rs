@@ -137,7 +137,7 @@ fn ladder_facing(host: &dyn Host, level: LevelRef, p: Pos) -> Option<String> {
 fn ladder(cx: &GoalContext<'_>) -> Option<[f64; 2]> {
     let host = cx.host();
     let entity = cx.mob().entity();
-    let order = order_of(entity.id())?;
+    let order = order_of(entity.id().get())?;
     let at = entity.position(host)?;
     let level = entity.level(host)?;
     let aim = target_pos(host, cx.mob()).unwrap_or_else(|| centre(order.to));
@@ -182,7 +182,7 @@ struct March {
 fn marching(cx: &GoalContext<'_>, camping: bool) -> Option<Order> {
     let host = cx.host();
     let entity = cx.mob().entity();
-    let order = order_of(entity.id()).filter(|o| o.camping == camping)?;
+    let order = order_of(entity.id().get()).filter(|o| o.camping == camping)?;
     let distance = target_pos(host, cx.mob()).zip(entity.position(host)).map(|(t, at)| dist(t, at));
     let hurt = host.living(entity).and_then(|l| l.last_attacker(host)).is_some();
     (!yields(camping, distance, hurt)).then_some(order)
@@ -231,7 +231,7 @@ impl Goal for CampWalk {
     fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
         let host = cx.host();
         let entity = cx.mob().entity();
-        let id = entity.id();
+        let id = entity.id().get();
         let Some(home) = camp_home_of(id) else { return false };
         let has_target = target_pos(host, cx.mob()).is_some();
         let hurt = host.living(entity).and_then(|l| l.last_attacker(host)).is_some();
@@ -245,11 +245,11 @@ impl Goal for CampWalk {
         let has_target = target_pos(host, cx.mob()).is_some();
         let hurt = host.living(entity).and_then(|l| l.last_attacker(host)).is_some();
         let elapsed = game_time(cx).saturating_sub(self.started);
-        raid_camp::keep_strolling(order_of(entity.id()).is_some(), has_target, hurt, at, target, elapsed)
+        raid_camp::keep_strolling(order_of(entity.id().get()).is_some(), has_target, hurt, at, target, elapsed)
     }
     fn start(&mut self, cx: &mut GoalContext<'_>) {
         let now = game_time(cx);
-        let id = cx.mob().entity().id();
+        let id = cx.mob().entity().id().get();
         self.started = now;
         self.target = step_camp_home(id, now);
         if let Some(target) = self.target {
@@ -293,13 +293,13 @@ pub fn door_paths(host: &mut dyn ServerHost, mob: MobRef) {
 
 pub fn walk(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, target: Pos, speed: f64) {
     if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-        send(entity.id(), target, speed, false);
+        send(entity.id().get(), target, speed, false);
     }
 }
 
 pub fn stroll(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, target: Pos, speed: f64) {
     if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-        send(entity.id(), target, speed, true);
+        send(entity.id().get(), target, speed, true);
     }
 }
 
@@ -308,7 +308,7 @@ fn nearest_player_pos(host: &dyn ServerHost, level: LevelRef, at: Vec3, range: f
         .server_players()
         .into_iter()
         .filter(|p| p.level(host) == Some(level) && matches!(p.game_mode(host), Some(GameMode::Survival | GameMode::Adventure)))
-        .filter_map(|p| p.entity().position(host))
+        .filter_map(|p| p.body(host).and_then(|b| b.entity().position(host)))
         .filter(|&pos| dist(at, pos) <= range)
         .min_by(|a, b| dist(at, *a).total_cmp(&dist(at, *b)))
 }

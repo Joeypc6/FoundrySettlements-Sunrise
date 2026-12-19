@@ -135,7 +135,7 @@ pub fn gather(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, pr
         return Err(Reason::Refused("wrong gather tool".into()));
     }
 
-    let roll = super::tame::next_roll(now ^ u64::from(animal.id()) ^ (u64::from(product_idx) << 32));
+    let roll = super::tame::next_roll(now ^ u64::from(animal.id().get()) ^ (u64::from(product_idx) << 32));
     let wasted = core_gather::is_wasted(skill, roll);
 
     let staged = if wasted {
@@ -194,7 +194,8 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
         return None;
     }
     let player = host.players().acting_player()?;
-    let sneaking = player.entity().is_shift_key_down(&*host) == Some(true) || player.entity().is_crouching(&*host) == Some(true);
+    let player_entity = player.body(&*host)?.entity();
+    let sneaking = player_entity.is_shift_key_down(&*host) == Some(true) || player_entity.is_crouching(&*host) == Some(true);
     if sneaking {
         return None;
     }
@@ -220,7 +221,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     let product = product.clone();
 
     if product.tool.as_deref().is_some_and(|t| !t.is_empty()) && player.game_mode(&*host) != Some(GameMode::Creative) {
-        if let (Some(living), Some(stack)) = (host.living(player.entity()), event.stack) {
+        if let (Some(living), Some(stack)) = (host.living(player_entity), event.stack) {
             if product.tool.as_deref().is_some_and(reusable_tool) {
                 let level = host.level(crate::engine::DIMENSION)?;
                 let worn = stack.hurt_and_break(host, level, 1, Some(player)).ok()?;

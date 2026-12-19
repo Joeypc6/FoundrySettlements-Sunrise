@@ -154,7 +154,7 @@ fn pos(cmd: &CommandInvocation, name: &str) -> Option<[i32; 3]> {
 fn with_camp(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut dyn ServerHost, &mut Camp) -> Answer) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
-    let at = player.entity().position(&*host);
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
     with_state(|state| {
         let Some(i) = camp_of(state, owner, at) else { return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")) };
         let answer = f(host, &mut state.camps[i]);
@@ -166,7 +166,7 @@ fn with_camp(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&
 fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut dyn ServerHost, &mut Camp) -> Answer) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
-    let at = player.entity().position(&*host);
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
     with_state(|state| {
         let Some(i) = camp_of(state, owner, at) else { return fail(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>.")) };
         let answer = f(host, &mut state.camps[i]);
@@ -179,7 +179,7 @@ fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl F
 /// The block the player looks at within reach and the face it is seen from, as a cell offset.
 fn aimed_block(host: &dyn ServerHost, source: &CommandSource) -> Option<([i32; 3], [i32; 3])> {
     let player = player_of(source).ok()?;
-    let entity = player.entity();
+    let entity = player.body(host)?.entity();
     let eye = entity.eye_position(host)?;
     let [yaw, pitch] = entity.rotation(host)?;
     let (yaw, pitch) = ((yaw as f64).to_radians(), (pitch as f64).to_radians());
@@ -307,7 +307,7 @@ fn queue_snapshot_request(host: &mut dyn ServerHost, source: &CommandSource, id:
         return fail(lit("Queue snapshots are disabled."));
     }
     let player = player_of(source)?;
-    let at = player.entity().position(&*host);
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
     let request = with_state(|state| {
         let i = camp_of(state, player.uuid(), at)?;
         state.camps[i].request_queue_snapshot(id, session)
@@ -322,7 +322,7 @@ fn queue_snapshot(host: &mut dyn ServerHost, source: &CommandSource, request_id:
     let player = player_of(source)?;
     let Some(level) = host.level(DIMENSION) else { return fail(lit("The overworld is not loaded.")) };
     let Some(time) = level.game_time(&*host).filter(|&t| t >= 0) else { return fail(lit("World time is unavailable.")) };
-    let at = player.entity().position(&*host);
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
     let snapshot = with_state(|state| {
         let i = camp_of(state, player.uuid(), at)?;
         let (id, value) = state.camps[i].rt.queue_snapshot_ready.as_ref()?;
@@ -347,7 +347,7 @@ fn mutate_camp_view<R>(state: &mut State, i: usize, f: impl FnOnce(&mut Camp, &m
 pub(super) fn with_view(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut Camp, &mut world::SunriseWorld<'_, '_>) -> Vec<Text>) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
-    let at = player.entity().position(&*host);
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
     let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
     let lines = with_state(|state: &mut State| {
         let i = camp_of(state, owner, at)?;
@@ -474,7 +474,7 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
 /// runs the completion a builder triggers on its last block.
 fn complete_order(host: &mut dyn ServerHost, source: &CommandSource, id: Option<u32>) -> Answer {
     let player = player_of(source)?;
-    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     let level = host.level(DIMENSION).ok_or_else(|| Box::new(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")))?;
     let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
     let mut job = None;
@@ -519,7 +519,7 @@ fn debug_captive(host: &mut dyn ServerHost, source: &CommandSource, name: Option
 fn with_raid_view(host: &mut dyn ServerHost, source: &CommandSource, dirty: bool, f: impl FnOnce(&mut Camp, &mut world::SunriseWorld<'_, '_>) -> Vec<Text>) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
-    let at = player.entity().position(&*host);
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
     let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
     let Some(lines) = super::state::try_with_state(|state: &mut State| {
         let i = camp_of(state, owner, at)?;
@@ -595,7 +595,7 @@ fn raids_status(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
 fn raids_toggle(host: &mut dyn ServerHost, source: &CommandSource, on: bool) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
-    let at = player.entity().position(&*host);
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
     let name = super::state::try_with_state(|state| {
         let i = camp_of(state, owner, at)?;
         state.camps[i].raids.enabled = on;
@@ -659,7 +659,7 @@ fn raid_end(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
 fn raid_rally(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
-    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
     let pos = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
@@ -700,7 +700,7 @@ fn ransom_pay(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&s
 /// `foundry wood [inside|outside] [allow|later|never|ask]` (#333): the colony's answers about cutting wild trees.
 fn wood_cmd(host: &mut dyn ServerHost, source: &CommandSource, scope: Option<&str>, answer: Option<&str>) -> Answer {
     let player = player_of(source)?;
-    let now = player.entity().level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    let now = player.body(&*host).and_then(|b| b.entity().level(&*host)).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     with_camp(host, source, |host, camp| match super::wood_ask::run(host, camp, scope, answer, now) {
         Ok(()) => Ok(1),
         Err(t) => fail(t),
@@ -754,7 +754,7 @@ fn smelt_lines(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item:
 /// `foundry mine [ask|later|never]` (#511): the colony's answer to starting a mine.
 fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&str>) -> Answer {
     let player = player_of(source)?;
-    let now = player.entity().level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
+    let now = player.body(&*host).and_then(|b| b.entity().level(&*host)).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     with_camp(host, source, |host, camp| match super::mine_ask::run(host, camp, answer, now) {
         Ok(()) => Ok(1),
         Err(t) => fail(t),
@@ -829,7 +829,7 @@ fn debug_raider(host: &mut dyn ServerHost, source: &CommandSource, culture: Opti
         "chief" => Role::Chief,
         _ => return fail(tr!("message.foundry_settlements.raider_role", "Roles: melee, archer, chief.")),
     };
-    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     let level = player.level(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     let kind = crate::core::raiders::kind_of(culture, role);
     let tier = tier.unwrap_or(0).clamp(0, 5) as u8;
@@ -1096,7 +1096,7 @@ fn debug_colony(host: &mut dyn ServerHost, source: &CommandSource, name: &str) -
     if player.level(&*host) != host.level(DIMENSION) {
         return fail(tr!("message.foundry_settlements.found_overworld_only", "Camps can only be founded in the overworld for now."));
     }
-    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     let center = at.map(|v| v.floor() as i32);
     with_state(|state| found_camp(state, FOREIGN_OWNER, name, center))?;
     say(host, tr!("message.foundry_settlements.debug_colony", "Founded %s at %s %s %s for another owner; you are not a member.", name.to_owned(), center[0], center[1], center[2]));
@@ -1106,7 +1106,7 @@ fn debug_colony(host: &mut dyn ServerHost, source: &CommandSource, name: &str) -
 fn debug_sites(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     let player = player_of(source)?;
     let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
-    let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     let at = at.map(|v| v.floor() as i32);
     let Some(seed) = level.seed(&*host) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
     let (roster, inhabited) = with_state(|s| (s.roster.clone().unwrap_or_default(), s.rules.faction_inhabited_percent));
@@ -1333,7 +1333,7 @@ pub fn all() -> Vec<CommandRegistration> {
             if level != host.level(DIMENSION) {
                 return fail(tr!("message.foundry_settlements.found_overworld_only", "Camps can only be founded in the overworld for now."));
             }
-            let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+            let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
             let center = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
             let answer = with_state(|state| found_camp(state, owner, &name, center))?;
             say(host, tr!("message.foundry_settlements.founded", "Founded %s at %s %s %s. Recruit colonists with /foundry recruit.", name, center[0], center[1], center[2]));
@@ -1343,7 +1343,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry abandon").executes(|host, source, _| {
             let player = player_of(source)?;
             let owner = player.uuid();
-            let at = player.entity().position(&*host);
+            let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
             let now = host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
             enum Outcome {
                 NoOwned,
@@ -1411,7 +1411,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let player = player_of(source)?;
             let owner = player.uuid();
             let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
-            let at = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+            let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
             let name = recruit_one(host, level, owner, at).map_err(Box::new)?;
             say(host, tr!("message.foundry_settlements.joined", "%s joined the camp.", name));
             Ok(1)
@@ -1419,13 +1419,14 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry welcome").executes(|host, source, _| {
             let player = player_of(source)?;
             let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+            let pb = player.body(&*host);
             let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
-            let living = host.living(player.entity()).ok_or_else(|| Box::new(tr!("message.foundry_settlements.cant_give", "You can't give anything.")))?;
+            let living = pb.and_then(|b| host.living(b.entity())).ok_or_else(|| Box::new(tr!("message.foundry_settlements.cant_give", "You can't give anything.")))?;
             let held = living.with_hand_item(&*host, Hand::Main, |v| v.project()).flatten();
             let held_id = held.as_ref().and_then(|s| s.item().id(&*host).map(str::to_owned));
             let held_n = held.as_ref().map_or(0, |s| s.count());
             let owner = player.uuid();
-            let at = player.entity().position(&*host);
+            let at = pb.and_then(|b| b.entity().position(&*host));
             let check = with_state(|s| {
                 let i = camp_of(s, owner, at)?;
                 Some(s.camps[i].visitor.clone().map(|v| (v.wants, v.count, v.name)))
@@ -1484,7 +1485,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 "bench" | "fabrication" => Screen::Bench,
                 _ => {
                     let owner = player.uuid();
-                    let at = player.entity().position(&*host);
+                    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
                     let id = with_state(|s| camp_of(s, owner, at).and_then(|i| named(&s.camps[i], &what)));
                     Screen::Colonist(id.ok_or_else(|| Box::new(tr!("message.foundry_settlements.menu_unknown", "Open roster, stock, research or a colonist's screen; no colonist named %s.", what)))?)
                 }
@@ -1506,7 +1507,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 _ => return fail(tr!("message.foundry_settlements.menu_tabs", "Tabs: overview, body, operations, mood, skills, gear, social.")),
             };
             let owner = player.uuid();
-            let at = player.entity().position(&*host);
+            let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
             let id = with_state(|s| camp_of(s, owner, at).and_then(|i| named(&s.camps[i], &who)));
             let id = id.ok_or_else(|| Box::new(tr!("message.foundry_settlements.menu_unknown", "Open roster, stock, research or a colonist's screen; no colonist named %s.", who)))?;
             super::screens::open(host, player, body::open(id, tab)).map_err(Box::new)?;
@@ -1902,7 +1903,10 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry body hitscan <colonist:word>", 2).executes(|host, source, cmd| {
             let name = word(cmd, "colonist").unwrap_or_default().to_owned();
             let player = player_of(source)?;
-            let entity = player.entity();
+            let Some(pb) = player.body(&*host) else {
+                return fail(tr!("error.foundry_settlements.hitscan_no_ray", "Could not read your aim ray."));
+            };
+            let entity = pb.entity();
             let Some(eye) = entity.eye_position(&*host) else {
                 return fail(tr!("error.foundry_settlements.hitscan_no_ray", "Could not read your aim ray."));
             };
@@ -2091,7 +2095,7 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry rooms").executes(|host, source, _| {
             // RM1: the rooms near the player with role and stats (every building is rescanned first).
-            let at = player_of(source)?.entity().position(&*host).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            let at = player_of(source)?.body(&*host).and_then(|b| b.entity().position(&*host)).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
             with_view(host, source, move |camp, w| {
                 camp.rescan_rooms(w);
                 super::rooms::report(camp, at, 64).into_iter().map(lit).collect()
@@ -2099,7 +2103,7 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry temp").executes(|host, source, _| {
             // TS1: outdoor and room temperature where the player stands, heaters and coolers there.
-            let at = player_of(source)?.entity().position(&*host).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            let at = player_of(source)?.body(&*host).and_then(|b| b.entity().position(&*host)).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
             with_view(host, source, move |camp, w| super::climate::report(camp, w, at).into_iter().map(lit).collect())
         }),
         Command::new("foundry icebox").executes(|host, source, _| {
@@ -2124,7 +2128,7 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry corpse strip").executes(|host, source, _| {
             // The Strip action: what the nearest body wears and holds comes off onto the ground.
-            let at = player_of(source)?.entity().position(&*host).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            let at = player_of(source)?.body(&*host).and_then(|b| b.entity().position(&*host)).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
             let uuid = player_of(source)?.uuid();
             let answer = with_view(host, source, move |camp, w| {
                 if !camp.can(uuid, crate::core::permissions::Action::ManageHuts) {
@@ -2145,7 +2149,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry corpse spawn <name:word>", 2).executes(|host, source, cmd| {
             // B-corpses test aid: a human corpse (a fallen raider) where the player stands; pair with /foundry rot set.
             let name = word(cmd, "name").unwrap_or_default().to_owned();
-            let at = player_of(source)?.entity().position(&*host).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            let at = player_of(source)?.body(&*host).and_then(|b| b.entity().position(&*host)).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
             with_camp(host, source, |host, camp| {
                 let now = camp.rt.last_tick.unwrap_or(0);
                 camp.raider_died(&name, None, at, now);
@@ -2224,7 +2228,7 @@ pub fn all() -> Vec<CommandRegistration> {
             // RM3: the room around the player's feet, as a screen.
             let player = player_of(source)?;
             let owner = player.uuid();
-            let at = player.entity().position(&*host);
+            let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
             let feet = at.map(|p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
             let key = with_state(|s| {
                 let i = camp_of(s, owner, at)?;
@@ -2618,7 +2622,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry sites near", 2).executes(|host, source, _| debug_sites(host, source)),
         Command::op("foundry sites known", 2).executes(|host, source, _| {
             let me = player_of(source)?;
-            let at = me.entity().position(&*host);
+            let at = me.body(&*host).and_then(|b| b.entity().position(&*host));
             let lines = with_state(|state| {
                 let Some(i) = super::camp_of(state, me.uuid(), at) else { return Vec::new() };
                 let camp = &state.camps[i];
@@ -2972,7 +2976,8 @@ pub fn all() -> Vec<CommandRegistration> {
             let player = player_of(source)?;
             let name = word(cmd, "colonist").unwrap_or_default().to_owned();
             let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
-            let me = player.entity().position(&*host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+            let pb = player.body(&*host);
+            let me = pb.and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
             let (id, uuid) = with_state(|state| {
                 let i = camp_of(state, player.uuid(), Some(me))?;
                 let id = state.camps[i].by_name(&name)?;
@@ -2984,7 +2989,7 @@ pub fn all() -> Vec<CommandRegistration> {
             if d2 > 36.0 {
                 return fail(tr!("message.foundry_settlements.gift_stand_next", "Stand next to %s to give them something.", name));
             }
-            let living = host.living(player.entity()).ok_or_else(|| Box::new(tr!("message.foundry_settlements.cant_give", "You can't give anything.")))?;
+            let living = pb.and_then(|b| host.living(b.entity())).ok_or_else(|| Box::new(tr!("message.foundry_settlements.cant_give", "You can't give anything.")))?;
             let held = living.with_hand_item(&*host, Hand::Main, |v| v.project()).flatten().ok_or_else(|| Box::new(tr!("message.foundry_settlements.gift_hold", "Hold what you want to give.")))?;
             let item = held.item().id(&*host).unwrap_or_default().to_owned();
             let count = held.count();
@@ -3019,7 +3024,7 @@ pub fn all() -> Vec<CommandRegistration> {
         // RC2 traders and RC3 events.
         Command::new("foundry trade").executes(|host, source, _| {
             let player = player_of(source)?;
-            let at = player.entity().position(&*host);
+            let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
             let seen = with_state(|s| {
                 let c = &s.camps[camp_of(s, player.uuid(), at)?];
                 Some((c.trade.caravan.as_ref().map(|c| c.uuid), c.trade.guests.iter().any(|g| g.role.hire_fee().is_some())))
@@ -3146,7 +3151,7 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::op("foundry event fire <id:id> here", 2).executes(|host, source, cmd| {
             let player = player_of(source)?;
-            let Some(p) = player.entity().position(&*host) else {
+            let Some(p) = player.body(&*host).and_then(|b| b.entity().position(&*host)) else {
                 return fail(tr!("message.foundry_settlements.only_player", "Only a player can run this."));
             };
             let here = [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32];
@@ -3230,7 +3235,7 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::op("foundry member strip", 2).executes(|host, source, _| {
             let player = player_of(source)?;
-            let at = player.entity().position(&*host).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+            let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).map_or([0, 64, 0], |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
             let uuid = player.uuid();
             let now = overworld_time(host);
             let mut done = None;

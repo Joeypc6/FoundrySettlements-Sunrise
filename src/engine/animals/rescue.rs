@@ -20,7 +20,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(row.uuid)) else {
                 continue;
             };
-            if !super::table::get(entity.id()).downed {
+            if !super::table::get(entity.id().get()).downed {
                 continue;
             }
             let Some(pos) = entity.position(&*host) else {

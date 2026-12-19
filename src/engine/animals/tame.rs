@@ -102,7 +102,7 @@ fn animal_label(host: &dyn Host, entity: EntityRef, kind: &str) -> Text {
 
 // Combines the live flag table with scoreboard tags so hooks stay accurate before and after table sync.
 pub(super) fn live_flags(host: &dyn Host, entity: EntityRef) -> Flags {
-    let mut f = super::table::get(entity.id());
+    let mut f = super::table::get(entity.id().get());
     if let Some(tags) = entity.tags(host) {
         f.tamed |= tags.contains(TAG_TAMED);
         f.downed |= tags.contains(TAG_DOWNED);
@@ -218,7 +218,7 @@ pub(super) fn keep_persistent(host: &mut dyn ServerHost, animal: EntityRef, data
 }
 
 pub fn griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
-    if !event.can_grief || !super::table::get(event.entity.id()).tamed {
+    if !event.can_grief || !super::table::get(event.entity.id().get()).tamed {
         return;
     }
     let def = super::def(host, &crate::engine::kind_of(host, event.entity));
@@ -248,7 +248,7 @@ fn tame_entity(
     if snapshot_settings().bonding && data.bonded.is_none() {
         let who = actor_player.map(MasterRef::Player).or(master);
         if let Some(who) = who {
-            let seed = now ^ u64::from(animal.id()) ^ 0x5441_4D45;
+            let seed = now ^ u64::from(animal.id().get()) ^ 0x5441_4D45;
             super::bond::roll_bond(host, animal, &mut data, who, crate::core::animals::bond::Cause::Tamed, seed);
         }
     }
@@ -262,8 +262,8 @@ fn tame_entity(
         nbt.insert(JavaString::from("Tame"), Tag::Byte(1));
         let _ = animal.merge_nbt(host, nbt);
     }
-    super::revenge::clear(animal.id());
-    track(animal.id());
+    super::revenge::clear(animal.id().get());
+    track(animal.id().get());
     spawn_particles(host, animal, HEART.get(), 7);
     if let Some(uuid) = animal.uuid(host) {
         state::defer(Deferred::Animal(Note::Tamed { uuid, player: actor_player.unwrap_or(0) }));
@@ -407,7 +407,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     let data = super::read(host, entity);
     let owner = data.as_ref().and_then(|d| d.owner).or(flags.owner);
     if flags.tamed || owner.is_some() {
-        track(entity.id());
+        track(entity.id().get());
         if let Some(o) = owner {
             super::table::set_tamed(host, entity, Some(o));
         }
@@ -445,7 +445,8 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
         return None;
     }
     let player = host.players().acting_player()?;
-    let sneaking = player.entity().is_shift_key_down(&*host) == Some(true) || player.entity().is_crouching(&*host) == Some(true);
+    let player_entity = player.body(&*host)?.entity();
+    let sneaking = player_entity.is_shift_key_down(&*host) == Some(true) || player_entity.is_crouching(&*host) == Some(true);
     if !sneaking {
         return None;
     }
@@ -493,7 +494,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
         let rev_roll = next_roll(seed.wrapping_add(1));
         let label = animal_label(&*host, entity, event.kind);
         if !flags.downed && core_tame::roll_succeeds(rev_p, rev_roll) {
-            super::revenge::trigger(host, entity, player.entity(), now);
+            super::revenge::trigger(host, entity, player_entity, now);
             let _ = player.tell(host, trx!("message.foundry_settlements.animal_revenge", "%s turns on you!", label));
         } else {
             let _ = player.tell(host, trx!("message.foundry_settlements.animal_tame_failed", "%s was not won over.", label));
@@ -547,7 +548,7 @@ pub fn attempt(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, i
     }
 
     let p = core_tame::chance(skill, def.wildness());
-    let seed = now ^ u64::from(animal.id()) ^ (colonist_uuid as u64);
+    let seed = now ^ u64::from(animal.id().get()) ^ (colonist_uuid as u64);
     let roll = next_roll(seed);
     if core_tame::roll_succeeds(p, roll) {
         let owner = Owner::Colony(colony_id);
@@ -742,7 +743,7 @@ pub fn release(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
         let now = game_time(&*host);
         super::downed::apply_lying_pose(host, animal, &kind, now);
     }
-    untrack(animal.id());
+    untrack(animal.id().get());
     if let Some(Owner::Colony(cid)) = old_owner {
         if let Some(uuid) = animal.uuid(host) {
             let _ = try_with_state(|s| {
@@ -863,7 +864,8 @@ pub(super) fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut
                         Some(MasterRef::Player(uuid)) => host
                             .player(uuid)
                             .filter(|p| p.level(&*host) == Some(level))
-                            .and_then(|p| p.entity().position(&*host)),
+                            .and_then(|p| p.body(&*host))
+                            .and_then(|body| body.entity().position(&*host)),
                         Some(MasterRef::Colonist(cid)) => state
                             .camps
                             .iter()
@@ -875,7 +877,8 @@ pub(super) fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut
                             Some(Owner::Player(uuid)) => host
                                 .player(uuid)
                                 .filter(|p| p.level(&*host) == Some(level))
-                                .and_then(|p| p.entity().position(&*host)),
+                                .and_then(|p| p.body(&*host))
+                                .and_then(|body| body.entity().position(&*host)),
                             _ => None,
                         },
                     };

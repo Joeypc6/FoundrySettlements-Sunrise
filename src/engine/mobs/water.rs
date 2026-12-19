@@ -64,7 +64,8 @@ pub fn debug_fish(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     };
     let pos = player_of(source)
         .ok()
-        .and_then(|p| p.entity().position(&*host))
+        .and_then(|p| p.body(&*host))
+        .and_then(|b| b.entity().position(&*host))
         .map(|p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32])
         .unwrap_or([0, 64, 0]);
     let enabled = with_state(|s| s.rules.fisher_water_life);

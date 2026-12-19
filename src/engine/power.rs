@@ -218,7 +218,7 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
             return Flow::Cancel;
         };
         if player.game_mode(&*host) != Some(GameMode::Creative) {
-            if let Some(living) = host.living(player.entity()) {
+            if let Some(living) = player.body(&*host).and_then(|body| host.living(body.entity())) {
                 let _ = living.set_hand_item(host, event.click.hand, stack.clone().shrink(1));
             }
             if let Some(ret_id) = return_item {
@@ -246,7 +246,7 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
         *event.cancellation_result = InteractionResult::SuccessServer;
         return Flow::Cancel;
     }
-    let crouching = player.entity().is_crouching(&*host).unwrap_or(false);
+    let crouching = player.body(&*host).and_then(|body| body.entity().is_crouching(&*host)).unwrap_or(false);
     let Some(action) = try_meter_action(pos, crouching, fallback) else {
         return Flow::Continue;
     };
@@ -691,7 +691,7 @@ fn apply_event(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ev
 
 fn warn_nearby(host: &mut dyn ServerHost, pos: Pos, msg: Text) {
     for p in host.players().server_players() {
-        let Some(at) = p.entity().position(&*host) else { continue };
+        let Some(at) = p.body(&*host).and_then(|body| body.entity().position(&*host)) else { continue };
         let dx = at[0] - (pos[0] as f64 + 0.5);
         let dy = at[1] - (pos[1] as f64 + 0.5);
         let dz = at[2] - (pos[2] as f64 + 0.5);
@@ -703,13 +703,14 @@ fn warn_nearby(host: &mut dyn ServerHost, pos: Pos, msg: Text) {
 
 fn apply_shocks(host: &mut dyn ServerHost, live_wires: &[(Pos, u32)]) {
     for p in host.players().server_players() {
-        let Some(at) = p.entity().position(&*host) else { continue };
+        let Some(body) = p.body(&*host) else { continue };
+        let Some(at) = body.entity().position(&*host) else { continue };
         let feet = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
         let below = [feet[0], feet[1] - 1, feet[2]];
         if let Some(&(_, v)) = live_wires.iter().find(|&&(wpos, _)| wpos == feet || wpos == below) {
             let dmg = power::shock_damage(v);
             if dmg > 0.0 {
-                let _ = p.entity().hurt(host, "minecraft:lightning_bolt", dmg, None, None);
+                let _ = body.entity().hurt(host, "minecraft:lightning_bolt", dmg, None, None);
             }
         }
     }

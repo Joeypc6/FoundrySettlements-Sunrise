@@ -84,7 +84,7 @@ struct Seen {
 
 /// The live tamed flag too: a vanilla taming can be ahead of the flag table.
 fn live_flags(host: &dyn Host, entity: EntityRef) -> Flags {
-    let mut flags = table::get(entity.id());
+    let mut flags = table::get(entity.id().get());
     flags.tamed |= !flags.corpse && host.living(entity).and_then(|l| l.is_tamed(host)) == Some(true);
     flags
 }
@@ -165,7 +165,7 @@ fn end_hunts(host: &mut dyn ServerHost, state: &State, enabled: bool, peaceful: 
     for (id, hunt) in open {
         let hunter = host.entity(id);
         let prey = host.entity(hunt.prey).and_then(|p| Some((p, p.uuid(host)?)));
-        let holds = hunter.and_then(|h| host.mob(h)).and_then(|m| m.target(&*host)).is_some_and(|t| t.entity().id() == hunt.prey);
+        let holds = hunter.and_then(|h| host.mob(h)).and_then(|m| m.target(&*host)).is_some_and(|t| t.entity().id().get() == hunt.prey);
         let goes_on = enabled
             && holds
             && now < hunt.until
@@ -207,7 +207,7 @@ fn hunt(
         let flags = s.flags;
         s.def.predator().is_some()
             && !(flags.baby || flags.mad || flags.hive || (flags.tamed && flags.owner.is_none()))
-            && hunting(s.entity.id()).is_none()
+            && hunting(s.entity.id().get()).is_none()
     });
     let mut hunters = 0;
     let colonists = if peaceful || predators.is_empty() { Vec::new() } else { lonely_colonists(host, level, state, camp) };
@@ -236,7 +236,7 @@ fn hunt(
         let entity = hunter.entity;
         hunters += 1;
         let Some(uuid) = entity.uuid(host) else { continue };
-        let hunt = Hunt { prey: target.id(), until: now + rules::HUNT_TICKS, colony, hunter: (flags.tamed, owner) };
+        let hunt = Hunt { prey: target.id().get(), until: now + rules::HUNT_TICKS, colony, hunter: (flags.tamed, owner) };
         if animals::write(host, entity, &data) && rules::hunt_roll(uuid, day) && start(host, entity, target, hunt) && penned {
             state.camps[camp].rt.jail.notes.push(rules::warning(&hunter.kind));
             state.dirty = true;
@@ -250,11 +250,11 @@ fn hunt(
 fn start(host: &mut dyn ServerHost, hunter: EntityRef, prey: EntityRef, hunt: Hunt) -> bool {
     let Some(living) = host.living(prey) else { return false };
     // Set first: the target filters ask `hunting` while the target is being set.
-    hunts().insert(hunter.id(), hunt);
+    hunts().insert(hunter.id().get(), hunt);
     drive_target(host, hunter, living);
     let holds = host.mob(hunter).and_then(|m| m.target(&*host)).is_some_and(|t| t.entity().id() == prey.id());
     if !holds {
-        hunts().remove(&hunter.id());
+        hunts().remove(&hunter.id().get());
     }
     holds
 }
@@ -403,7 +403,7 @@ fn settle_foxes(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, p
     let keys: Vec<u128> = state.cargo.keys().copied().collect();
     for key in keys {
         let Some(fox) = level.entity_by_uuid(&*host, EntityUuid(carrier_of(key))) else { continue };
-        let flags = table::get(fox.id());
+        let flags = table::get(fox.id().get());
         if !rules::lets_go(peaceful, flags.tamed, flags.downed) || !is_robber(&*host, fox) {
             continue;
         }
@@ -426,7 +426,7 @@ fn settle_foxes(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, p
 /// The shown copy must be gone before vanilla drops the mouth item; `pack::living_death` drops the real stack.
 pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) {
     let Some(entity) = host.entity(event.entity) else { return };
-    hunts().remove(&entity.id());
+    hunts().remove(&entity.id().get());
     if is_robber(&*host, entity) {
         clear_mouth(host, entity);
         table::set_mob_tag(host, entity, MobTag::Loot, false);

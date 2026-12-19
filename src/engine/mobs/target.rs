@@ -58,9 +58,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         let max = [pos[0] + SEARCH_RADIUS, pos[1] + 8.0, pos[2] + SEARCH_RADIUS];
         let mut best: Option<(f64, EntityRef)> = None;
         let _ = level.visit_entities_in(&*host, min, max, &mut |other| {
-            if other.id() != id && other.is_alive(&*host) == Some(true) && host.living(other).is_some() {
+            if other.id().get() != id && other.is_alive(&*host) == Some(true) && host.living(other).is_some() {
                 let other_kind = crate::engine::kind_of(&*host, other);
-                let other_flags = table::get(other.id());
+                let other_flags = table::get(other.id().get());
                 if valid_driver_target(flags, &kind, other_flags, &other_kind) {
                     if let Some(op) = other.position(&*host) {
                         let d2 = (op[0] - pos[0]).powi(2) + (op[1] - pos[1]).powi(2) + (op[2] - pos[2]).powi(2);

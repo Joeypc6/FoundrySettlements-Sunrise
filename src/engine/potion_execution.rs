@@ -154,7 +154,8 @@ fn facts(host: &dyn ServerHost, requester: u128, actor: u128, target: u128) -> O
     let t = level.entity_by_uuid(host, EntityUuid(target))?;
     if super::kind_of(host, a) != super::COLONIST { return None; }
     if a.level(host) != Some(level) || t.level(host) != Some(level) || a.is_alive(host) != Some(true) || t.is_alive(host) != Some(true) || host.living(a).is_none() || host.living(t).is_none() { return None; }
-    let p = player.entity().position(host)?;
+    let body = player.body(host)?;
+    let p = body.entity().position(host)?;
     let ap = a.position(host)?;
     let tp = t.position(host)?;
     let from = a.eye_position(host)?;
@@ -164,7 +165,7 @@ fn facts(host: &dyn ServerHost, requester: u128, actor: u128, target: u128) -> O
     if !near(p, ap) || !near(p, tp) || !near(ap, tp) { return None; }
     let delta = [aim[0] - from[0], (tp[1] + aim[1]) * 0.5 - from[1], aim[2] - from[2]];
     let velocity = throw_velocity(delta)?;
-    Some(Facts { level, actor: a, target: t, player: player.entity(), from, velocity, now: level.game_time(host)?.max(0) as u64, bypass: townhall::op_bypass(host, requester) })
+    Some(Facts { level, actor: a, target: t, player: body.entity(), from, velocity, now: level.game_time(host)?.max(0) as u64, bypass: townhall::op_bypass(host, requester) })
 }
 
 fn projectile_kind(host: &dyn Host, stack: &ItemStack) -> Option<&'static str> {
@@ -283,9 +284,8 @@ fn launch_reserved(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mod_api::prelude::ItemsHost;
+    use mod_api::prelude::{EntitiesHost, ItemsHost, PlayersHost};
     use mod_api::testing::FakeHost;
-    use mod_api::WorldEpoch;
 
     fn request(actor: u128, at: u64) -> Request {
         let mut host = FakeHost::new();
@@ -325,10 +325,13 @@ mod tests {
         let potion = Identifier::parse("minecraft:splash_potion").unwrap();
         host.registries.resolve_items(vec![potion.clone()]).unwrap();
         state.cargo.entry(42).or_default().stacks.push(ItemStack::of(host.item_key(&potion).unwrap()));
-        let epoch = WorldEpoch::new(1);
+        host.level.entity(1, "minecraft:villager");
+        host.level.entity(2, "minecraft:villager");
+        host.join(3, 3);
+        let player = host.player(3).unwrap().body(&host).unwrap().entity();
         let facts = Facts {
-            level: host.level.level(), actor: EntityRef::new(epoch, 1), target: EntityRef::new(epoch, 2),
-            player: EntityRef::new(epoch, 3), from: [0.0; 3],
+            level: host.level.level(), actor: host.entity(1).unwrap(), target: host.entity(2).unwrap(),
+            player, from: [0.0; 3],
             velocity: [0.0; 3], now: 10, bypass: false,
         };
         let request = checked_request(&host, &state, 7, 42, 43, 0, &facts).unwrap();

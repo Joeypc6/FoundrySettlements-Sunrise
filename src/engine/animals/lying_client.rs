@@ -187,13 +187,14 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     }
     let Some(player) = host.local_player() else { return };
     let Some(level) = player.level(&*host) else { return };
-    let Some(here) = player.entity().position(&*host) else { return };
+    let Some(body) = player.body(&*host) else { return };
+    let Some(here) = body.entity().position(&*host) else { return };
     let (min, max) = ([here[0] - ROT_RANGE, here[1] - ROT_RANGE, here[2] - ROT_RANGE], [here[0] + ROT_RANGE, here[1] + ROT_RANGE, here[2] + ROT_RANGE]);
     let mut spots = Vec::new();
     let _ = level.visit_entities_in(&*host, min, max, &mut |e: EntityRef| {
-        if rotting.contains(&e.id()) {
+        if rotting.contains(&e.id().get()) {
             if let Some(p) = e.position(&*host) {
-                spots.push((e.id(), p));
+                spots.push((e.id().get(), p));
             }
         }
         if spots.len() >= ROT_PARTICLE_CAP { std::ops::ControlFlow::Break(()) } else { std::ops::ControlFlow::Continue(()) }

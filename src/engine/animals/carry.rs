@@ -14,7 +14,7 @@ pub(super) fn set_no_gravity(host: &mut dyn ServerHost, entity: EntityRef, no_gr
 }
 
 fn is_tagged_animal(host: &dyn Host, entity: EntityRef) -> bool {
-    let f = super::table::get(entity.id());
+    let f = super::table::get(entity.id().get());
     if f.corpse || f.downed || f.tamed {
         return true;
     }
@@ -51,7 +51,7 @@ pub fn carry(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, to:
                 _ => f64::from(pos[1]) + 0.05,
             };
             let _ = animal.teleport_to(host, [f64::from(pos[0]) + 0.5, y, f64::from(pos[2]) + 0.5], None);
-            let f = super::table::get(animal.id());
+            let f = super::table::get(animal.id().get());
             if !f.downed && !f.corpse {
                 if let Some(mob) = host.mob(animal) {
                     let _ = mob.set_ai_paused(host, false);

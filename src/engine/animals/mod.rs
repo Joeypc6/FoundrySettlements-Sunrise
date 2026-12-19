@@ -183,7 +183,7 @@ pub fn food_value(host: &dyn Host, item: &str) -> Option<f32> {
 /// The animal's saved data. S0.
 pub fn read(host: &mut dyn ServerHost, animal: EntityRef) -> Option<AnimalData> {
     let saved = SAVED.get()?;
-    let data = saved.get_existing(host, Holder::Entity(animal.id()), |v| v.cloned()).ok()??;
+    let data = saved.get_existing(host, Holder::Entity(animal.id().get()), |v| v.cloned()).ok()??;
     let Some(Tag::ByteArray(bytes)) = data.get(&JavaString::from("json")) else { return None };
     ::serde_json::from_slice(bytes).map_err(|e| log::error!("an animal's saved data can't be read: {e}")).ok()
 }
@@ -194,14 +194,14 @@ pub fn write(host: &mut dyn ServerHost, animal: EntityRef, data: &AnimalData) ->
     let Ok(bytes) = ::serde_json::to_vec(data) else { return false };
     let mut out = Compound::new();
     out.insert(JavaString::from("json"), Tag::ByteArray(bytes));
-    saved.set(host, Holder::Entity(animal.id()), out).is_ok()
+    saved.set(host, Holder::Entity(animal.id().get()), out).is_ok()
 }
 
 /// The tameable animal nearest to a player, within 8 blocks. S0.
 pub fn nearest(host: &mut dyn ServerHost, player: PlayerRef) -> Option<EntityRef> {
     let host: &dyn Host = host;
     let level = host.level(crate::engine::DIMENSION)?;
-    let at = player.entity().position(host)?;
+    let at = player.body(host)?.entity().position(host)?;
     let (min, max) = ([at[0] - 8.0, at[1] - 8.0, at[2] - 8.0], [at[0] + 8.0, at[1] + 8.0, at[2] + 8.0]);
     let mut best: Option<(f64, EntityRef)> = None;
     let _ = level.visit_entities_in(host, min, max, &mut |e| {

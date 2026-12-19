@@ -189,7 +189,7 @@ pub fn right_click_item(host: &mut dyn ServerHost, event: &mut RightClickItemEve
     };
     if let Some(player) = host.player(event.click.player) {
         if player.game_mode(&*host) != Some(GameMode::Creative) {
-            if let Some(living) = host.living(player.entity()) {
+            if let Some(living) = player.body(&*host).and_then(|b| host.living(b.entity())) {
                 let _ = living.set_hand_item(host, event.click.hand, event.click.stack.clone().shrink(1));
             }
         }
@@ -248,10 +248,11 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     // Collect online players, block position, and water contact without holding STATE.
     let mut players: Vec<(PlayerRef, u128, Option<[i32; 3]>, bool)> = Vec::new();
     for p in host.players().server_players() {
-        let Some(uuid) = p.entity().uuid(host) else { continue };
+        let Some(pb) = p.body(host) else { continue };
+        let Some(uuid) = pb.entity().uuid(host) else { continue };
         let same_level = p.level(&*host) == Some(level);
         let pos = if same_level {
-            p.entity().position(&*host).map(|at| [at[0].floor() as i32, (at[1] + 0.1).floor() as i32, at[2].floor() as i32])
+            pb.entity().position(&*host).map(|at| [at[0].floor() as i32, (at[1] + 0.1).floor() as i32, at[2].floor() as i32])
         } else {
             None
         };
@@ -405,7 +406,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     for (uuid, dmg) in inf_damage {
         if let Some(p) = host.player(uuid) {
             if !matches!(p.game_mode(&*host), Some(GameMode::Creative | GameMode::Spectator)) {
-                if let Some(living) = host.living(p.entity()) {
+                if let Some(living) = p.body(&*host).and_then(|b| host.living(b.entity())) {
                     if let Some(cur) = living.health(&*host) {
                         let _ = living.set_health(host, (cur - dmg).max(1.0));
                     }
@@ -414,13 +415,15 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         }
     }
     for (p, mods) in mod_updates {
-        apply_modifiers(host, p.entity(), mods);
+        if let Some(body) = p.body(&*host) {
+            apply_modifiers(host, body.entity(), mods);
+        }
     }
     if !hud_updates.is_empty() {
         let mut smoking_ids = Vec::with_capacity(smoking_uuids.len());
         for cu in smoking_uuids {
             if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(cu)) {
-                smoking_ids.push(e.id());
+                smoking_ids.push(e.id().get());
             }
         }
         if let Some(tx) = NET_TX.get() {
@@ -502,11 +505,11 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     let Some(&(smoke_key, flame_key)) = PARTICLES.get() else { return };
     let Some(player) = host.local_player() else { return };
     let Some(level) = player.level(&*host) else { return };
-    let Some(here) = player.entity().position(&*host) else { return };
+    let Some(here) = player.body(&*host).and_then(|b| b.entity().position(&*host)) else { return };
     let (min, max) = ([here[0] - SMOKE_RANGE, here[1] - SMOKE_RANGE, here[2] - SMOKE_RANGE], [here[0] + SMOKE_RANGE, here[1] + SMOKE_RANGE, here[2] + SMOKE_RANGE]);
     let mut positions: Vec<[f64; 3]> = Vec::new();
     let _ = level.visit_entities_in(&*host, min, max, &mut |e: EntityRef| {
-        if ids.contains(&e.id()) {
+        if ids.contains(&e.id().get()) {
             if let Some(p) = e.position(&*host) {
                 positions.push(p);
             }
@@ -589,7 +592,9 @@ pub fn cmd_add(host: &mut dyn ServerHost, player: PlayerRef, source_name: &str, 
     });
     match res {
         Some(Ok((zone, mods, summary))) => {
-            apply_modifiers(host, player.entity(), mods);
+            if let Some(body) = player.body(&*host) {
+                apply_modifiers(host, body.entity(), mods);
+            }
             if let Some(tx) = NET_TX.get() {
                 let pkt = BurnHudPacket::from_summary(summary, Vec::new());
                 let _ = tx.send(host, player, &pkt);
@@ -618,7 +623,9 @@ pub fn cmd_cool(host: &mut dyn ServerHost, player: PlayerRef) -> Text {
     }) else {
         return tr!("message.foundry_settlements.burn_cool_none", "No fresh burns to cool.");
     };
-    apply_modifiers(host, player.entity(), mods);
+    if let Some(body) = player.body(&*host) {
+        apply_modifiers(host, body.entity(), mods);
+    }
     if let Some(tx) = NET_TX.get() {
         let pkt = BurnHudPacket::from_summary(summary, Vec::new());
         let _ = tx.send(host, player, &pkt);
@@ -664,7 +671,9 @@ pub fn cmd_tend(host: &mut dyn ServerHost, player: PlayerRef, med_name: Option<&
     }) else {
         return Ok(tr!("message.foundry_settlements.burn_tend_none", "No burns needed tending."));
     };
-    apply_modifiers(host, player.entity(), mods);
+    if let Some(body) = player.body(&*host) {
+        apply_modifiers(host, body.entity(), mods);
+    }
     if let Some(tx) = NET_TX.get() {
         let pkt = BurnHudPacket::from_summary(summary, Vec::new());
         let _ = tx.send(host, player, &pkt);
@@ -686,7 +695,9 @@ pub fn cmd_clear(host: &mut dyn ServerHost, player: PlayerRef) -> Text {
             state.dirty = true;
         }
     });
-    apply_modifiers(host, player.entity(), PlayerBurnModifiers::default());
+    if let Some(body) = player.body(&*host) {
+        apply_modifiers(host, body.entity(), PlayerBurnModifiers::default());
+    }
     if let Some(tx) = NET_TX.get() {
         let pkt = BurnHudPacket::default();
         let _ = tx.send(host, player, &pkt);

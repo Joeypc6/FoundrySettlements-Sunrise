@@ -101,7 +101,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
         if p.level(&*host) != Some(level) {
             continue;
         }
-        if let Some(at) = p.entity().position(&*host) {
+        if let Some(at) = p.body(&*host).and_then(|body| body.entity().position(&*host)) {
             players.push(at.map(|v| v.floor() as i32));
         }
     }
