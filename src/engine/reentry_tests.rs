@@ -459,6 +459,8 @@ impl Hook {
             // `register_goals` adds two goals that read only the order board.
             Hook::RaiderGoals => {
                 let _ = super::raider_goals::order_of(9);
+                let _ = super::raider_goals::is_carrying_order(9);
+                let _ = super::kidnap_world::is_carried(9);
             }
             Hook::RaiderConversion => assert!(matches!(super::raiders::conversion(RAIDER), mod_api::Flow::Cancel)),
             Hook::RaiderFinalize => assert!(matches!(super::raiders::finalize(RAIDER, mod_api::SpawnReason::Event, [0.0; 3]), mod_api::Flow::Cancel)),

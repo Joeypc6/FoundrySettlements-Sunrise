@@ -4010,6 +4010,11 @@ impl World for SunriseWorld<'_, '_> {
         super::raider_goals::walk(&mut **self.host.get_mut(), level, uuid, target, speed);
     }
 
+    fn raider_carry_walk(&mut self, uuid: u128, target: Pos, speed: f64) {
+        let level = self.level;
+        super::raider_goals::carry_walk(&mut **self.host.get_mut(), level, uuid, target, speed);
+    }
+
     fn raider_stroll(&mut self, uuid: u128, target: Pos, speed: f64) {
         let level = self.level;
         super::raider_goals::stroll(&mut **self.host.get_mut(), level, uuid, target, speed);

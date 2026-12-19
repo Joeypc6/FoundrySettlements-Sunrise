@@ -1787,6 +1787,10 @@ pub trait World {
     fn raider_walk(&mut self, uuid: u128, target: Pos, speed: f64) {
         let _ = (uuid, target, speed);
     }
+    /// Moves a raider that must ignore fights (approaching or carrying off a captive).
+    fn raider_carry_walk(&mut self, uuid: u128, target: Pos, speed: f64) {
+        self.raider_walk(uuid, target, speed);
+    }
     /// R3: walks the raider by its camp fires; it only chases what comes close.
     fn raider_stroll(&mut self, uuid: u128, target: Pos, speed: f64) {
         let _ = (uuid, target, speed);

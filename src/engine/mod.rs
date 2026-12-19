@@ -273,6 +273,7 @@ pub fn colonist_joined(host: &mut dyn ServerHost, entity: EntityRef) {
         let _ = mob.set_can_open_doors(host, true);
         let _ = mob.set_can_pass_doors(host, true);
     }
+    kidnap_world::joined(host, entity);
 }
 
 /// Colonists' damage traits by entity id (Tough, Delicate, Nimble), refreshed every tick for the

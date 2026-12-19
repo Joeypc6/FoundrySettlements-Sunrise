@@ -219,6 +219,9 @@ pub fn down(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, down: bool) 
         }
         let _ = mob.set_no_ai(host, down);
     }
+    if down {
+        super::raider_goals::forget(entity.id().get());
+    }
     super::prone::lie(&mut super::prone::Mob { host, entity }, down, false);
 }
 

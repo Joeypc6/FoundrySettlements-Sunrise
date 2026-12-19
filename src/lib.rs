@@ -45,6 +45,8 @@ impl Hooks for Mod {
     }
 
     fn living_change_target(&self, host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+        engine::raider_goals::change_target(event);
+        engine::kidnap_world::change_target(event);
         if matches!(engine::animals::change_target(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
@@ -266,6 +268,7 @@ impl Hooks for Mod {
             engine::faction_npcs::left(event.entity);
             engine::animals::left(event.entity);
             engine::mobs::left(event.entity);
+            engine::kidnap_world::forget(event.entity);
         }
     }
 
@@ -853,6 +856,7 @@ impl Hooks for Mod {
         engine::raid_world::reset();
         engine::raiders::reset();
         engine::raid_damage::reset();
+        engine::kidnap_world::reset();
         // RAIDS-R4B
         engine::raid_fire::reset();
         engine::preview::reset();

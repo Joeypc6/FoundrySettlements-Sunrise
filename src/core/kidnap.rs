@@ -477,7 +477,7 @@ fn follow_and_check(camp: &mut Camp, w: &mut dyn World, now: u64) {
             continue;
         }
         if now % STEP == 0 {
-            w.raider_walk(carry.carrier, carry.exit, CARRY_SPEED);
+            w.raider_carry_walk(carry.carrier, carry.exit, CARRY_SPEED);
         }
         kept.push(carry);
     }
@@ -548,11 +548,11 @@ fn seek_and_pickup(camp: &mut Camp, w: &mut dyn World) {
         if raid_ai::kidnap_reached(d) {
             if w.kidnap_carry(uuid, cid) {
                 camp.rt.kidnap.carrying.push(Carry { carrier: uuid, captive: cid, exit, pickup: block_of(cpos), by_kind });
-                w.raider_walk(uuid, exit, CARRY_SPEED);
+                w.raider_carry_walk(uuid, exit, CARRY_SPEED);
                 targets.remove(idx);
             }
         } else if !fleeing {
-            w.raider_walk(uuid, block_of(cpos), APPROACH_SPEED);
+            w.raider_carry_walk(uuid, block_of(cpos), APPROACH_SPEED);
             camp.rt.kidnap.seeking.insert(uuid);
         }
     }
