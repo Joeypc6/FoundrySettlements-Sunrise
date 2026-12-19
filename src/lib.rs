@@ -216,6 +216,13 @@ impl Hooks for Mod {
         }
     }
 
+    /// After the level's entities ran: gives back a main hand the villager brain emptied this tick.
+    fn level_tick_post(&self, host: HostSide<'_>, event: &mut LevelTickPostEvent) {
+        if let HostSide::Server(host) = host {
+            engine::level_tick_post(host, event.level);
+        }
+    }
+
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
             engine::recipes::refresh(host);

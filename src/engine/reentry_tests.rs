@@ -113,7 +113,9 @@
 //! LIGHT1: `Hooks::visuals` runs on the client thread only, reading only `engine/lights.rs`'s client-local
 //! `CLIENT_LIGHTS` mutex (populated by the play-to-client packet), never touching server `state`. Server
 //! `lights::sync` gathers a snapshot under `with_state` and releases the lock before calling `set_equipment`,
-//! `set_remaining_fire_ticks`, or sending the packet.
+//! `set_remaining_fire_ticks`, or sending the packet. `level_tick_post` (`restore_hands`) does the same: it snapshots the
+//! remembered main hands under `try_with_state` (skipping the pass when held), releases the lock before `set_equipment`,
+//! and takes a second `try_with_state` only to stash a tool the hand could not take.
 //!
 //! DRAFT (#192): `right_click_block`, `use_item_on_block` and `entity_interact` of `engine/draft.rs` use `try_with_state` and
 //! give no order while it is held; the draft key's payload handler is network input, never inside a host op.
