@@ -19,6 +19,22 @@
     "foundry_settlements:uranium_ore",
     "foundry_settlements:deepslate_uranium_ore",
     "foundry_settlements:jade_ore",
-    "foundry_settlements:deepslate_jade_ore"
+    "foundry_settlements:deepslate_jade_ore",
+    "foundry_settlements:battery_buffer_ulv_1",
+    "foundry_settlements:battery_buffer_ulv_4",
+    "foundry_settlements:battery_buffer_ulv_9",
+    "foundry_settlements:battery_buffer_ulv_16",
+    "foundry_settlements:battery_buffer_lv_1",
+    "foundry_settlements:battery_buffer_lv_4",
+    "foundry_settlements:battery_buffer_lv_9",
+    "foundry_settlements:battery_buffer_lv_16",
+    "foundry_settlements:battery_buffer_mv_1",
+    "foundry_settlements:battery_buffer_mv_4",
+    "foundry_settlements:battery_buffer_mv_9",
+    "foundry_settlements:battery_buffer_mv_16",
+    "foundry_settlements:battery_buffer_hv_1",
+    "foundry_settlements:battery_buffer_hv_4",
+    "foundry_settlements:battery_buffer_hv_9",
+    "foundry_settlements:battery_buffer_hv_16"
   ]
 }

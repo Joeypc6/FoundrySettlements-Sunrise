@@ -565,3 +565,14 @@ fn a_lost_source_slot_drops_the_cargo_only_until_the_drop_is_confirmed() {
     assert!(!h.grid.has_battery_shipments());
     assert!(h.grid.recover_battery_swaps(&[], &mut dirty).is_empty());
 }
+
+#[test]
+fn every_battery_buffer_is_in_the_pickaxe_mineable_tag() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/minecraft/tags/block/mineable/pickaxe.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("missing {}: {e}", path.display()));
+    let tag: serde_json::Value = serde_json::from_str(&text).expect("valid tag json");
+    let values: Vec<&str> = tag["values"].as_array().expect("values array").iter().filter_map(|v| v.as_str()).collect();
+    for id in ALL_BUFFER_IDS {
+        assert!(values.contains(&id), "missing from mineable/pickaxe: {id}");
+    }
+}
