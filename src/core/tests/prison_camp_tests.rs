@@ -597,3 +597,113 @@ fn intact_two_part_cot_is_untouched() {
     assert_eq!(w.full_state(head), Some((cot.to_owned(), state("north", "head"))));
     assert!(w.dropped.is_empty());
 }
+
+const FOOT: i32 = 4;
+
+fn bearing_dist(camp: &Camp, pos: Pos) -> i32 {
+    let origin = camp.hall.unwrap_or(camp.center);
+    let (dx, dz) = (f64::from(pos[0] - origin[0]), f64::from(pos[2] - origin[2]));
+    dx.hypot(dz).round().clamp(f64::from(prison_camp::OUTPOST_MIN_DIST), f64::from(prison_camp::OUTPOST_MAX_DIST)) as i32
+}
+
+fn bearing_spot(camp: &Camp, pos: Pos, step: usize, dist: i32) -> Pos {
+    let origin = camp.hall.unwrap_or(camp.center);
+    let base = f64::from(pos[2] - origin[2]).atan2(f64::from(pos[0] - origin[0]));
+    let angle = base + (step as f64) * (std::f64::consts::PI / 6.0);
+    [origin[0] + (f64::from(dist) * angle.cos()).round() as i32, origin[1], origin[2] + (f64::from(dist) * angle.sin()).round() as i32]
+}
+
+fn paint_water(w: &mut OutpostWorld, at: Pos) {
+    for dx in -FOOT..=FOOT {
+        for dz in -FOOT..=FOOT {
+            w.blocks.insert([at[0] + dx, 63, at[2] + dz], ("minecraft:water".to_owned(), Vec::new()));
+        }
+    }
+}
+
+fn paint_steep_corners(w: &mut OutpostWorld, at: Pos) {
+    for (dx, dz) in [(-FOOT, -FOOT), (FOOT, -FOOT), (-FOOT, FOOT), (FOOT, FOOT)] {
+        for y in 64..=71 {
+            w.blocks.insert([at[0] + dx, y, at[2] + dz], ("minecraft:stone".to_owned(), Vec::new()));
+        }
+    }
+}
+
+fn start_reveal(camp: &mut Camp, w: &mut OutpostWorld) -> Pos {
+    let rid = take_ada(camp, w, FactionKind::Barbarians.slot());
+    let pos = prison_camp::reveal_record(camp, w, rid).expect("reveal succeeds");
+    w.players.insert(OWNER, [f64::from(pos[0]) + 10.0, 64.0, f64::from(pos[2])]);
+    pos
+}
+
+#[test]
+fn surface_ignores_leaf_canopy_and_finds_forest_floor() {
+    let (mut camp, mut w) = setup_camp();
+    let pos = start_reveal(&mut camp, &mut w);
+    for dx in -FOOT..=0 {
+        for dz in -FOOT..=FOOT {
+            for y in 68..=70 {
+                w.blocks.insert([pos[0] + dx, y, pos[2] + dz], ("minecraft:birch_leaves".to_owned(), Vec::new()));
+            }
+        }
+    }
+    assert_eq!(prison_camp::find_build_surface(&camp, &w, pos), Ok([pos[0], 64, pos[2]]), "canopy must not count as ground");
+    let now = w.time;
+    prison_camp::pass(&mut camp, &mut w, now);
+    let rev = camp.kidnapped[0].reveal.as_ref().expect("reveal open");
+    assert!(rev.built, "outpost must be built under the canopy");
+    assert_eq!(rev.pos, [pos[0], 64, pos[2]], "outpost must sit on the forest floor, not on the treetops");
+}
+
+#[test]
+fn all_loaded_bearings_steep_with_water_current_falls_back_to_dry_bearing() {
+    let (mut camp, mut w) = setup_camp();
+    let pos = start_reveal(&mut camp, &mut w);
+    let dist = bearing_dist(&camp, pos);
+    paint_water(&mut w, pos);
+    for step in 1..prison_camp::BEARING_TRIES {
+        paint_steep_corners(&mut w, bearing_spot(&camp, pos, step, dist));
+    }
+    let first_dry = bearing_spot(&camp, pos, 1, dist);
+    assert_eq!(
+        prison_camp::find_build_surface(&camp, &w, pos),
+        Ok([first_dry[0], 64, first_dry[2]]),
+        "water current spot must fall back to the first dry bearing"
+    );
+    let now = w.time;
+    prison_camp::pass(&mut camp, &mut w, now);
+    let rev = camp.kidnapped[0].reveal.as_ref().expect("reveal open");
+    assert!(rev.built, "outpost must not deadlock on the water spot");
+    assert_eq!(rev.pos, [first_dry[0], 64, first_dry[2]]);
+}
+
+#[test]
+fn all_loaded_bearings_water_steps_to_alternate_radius() {
+    let (mut camp, mut w) = setup_camp();
+    let pos = start_reveal(&mut camp, &mut w);
+    let dist = bearing_dist(&camp, pos);
+    paint_water(&mut w, pos);
+    for step in 1..prison_camp::BEARING_TRIES {
+        paint_water(&mut w, bearing_spot(&camp, pos, step, dist));
+    }
+    let alt_d = [dist - 32, dist + 32, dist - 64, dist + 64]
+        .into_iter()
+        .map(|d| d.clamp(prison_camp::OUTPOST_MIN_DIST, prison_camp::OUTPOST_MAX_DIST))
+        .find(|&d| d != dist)
+        .expect("an alternate radius exists");
+    let alt = bearing_spot(&camp, pos, 0, alt_d);
+    assert_eq!(prison_camp::find_build_surface(&camp, &w, pos), Ok([alt[0], 64, alt[2]]), "ocean ring must widen to a dry radius");
+    let now = w.time;
+    prison_camp::pass(&mut camp, &mut w, now);
+    let rev = camp.kidnapped[0].reveal.as_ref().expect("reveal open");
+    assert!(rev.built && rev.pos == [alt[0], 64, alt[2]], "outpost must be built on the alternate radius");
+
+    let (mut camp, mut w) = setup_camp();
+    let pos = start_reveal(&mut camp, &mut w);
+    paint_water(&mut w, pos);
+    for step in 1..prison_camp::BEARING_TRIES {
+        paint_water(&mut w, bearing_spot(&camp, pos, step, dist));
+    }
+    w.unloaded_chunks.insert([alt[0].div_euclid(16), alt[2].div_euclid(16)]);
+    assert_eq!(prison_camp::find_build_surface(&camp, &w, pos), Err(Some(alt)), "unloaded alternate spot must shift the reveal");
+}
