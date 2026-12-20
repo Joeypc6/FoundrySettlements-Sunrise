@@ -416,6 +416,27 @@ fn spy_charges_once_and_is_exact() {
 }
 
 #[test]
+fn kidnap_tick_drains_spy_queue_and_requests_letter_redraw() {
+    let (mut camp, mut w, rid) = setup_camp_with_captive("Dana", FactionKind::Barbarians.slot());
+    let chest = [2, 64, 2];
+    camp.rt.stockpiles.push(chest);
+    w.stock.insert(chest, Counts::from([(EMERALD.to_owned(), 50)]));
+    camp.rt.rules.captive_spy_emeralds = 20;
+    rumour::deliver(&mut camp, &mut w, rid, 49_000, false).unwrap();
+    rumour::force_sleeper(&mut camp, "Dana", true).unwrap();
+
+    rumour::queue_spy(&mut camp, rid, OWNER, false).unwrap();
+    assert!(!camp.kidnapped[0].reveal.as_ref().unwrap().spied);
+    kidnap::tick(&mut camp, &mut w);
+
+    assert!(camp.rt.captivity.spy_queue.is_empty(), "queue drained without waiting for social_pass");
+    assert!(camp.kidnapped[0].reveal.as_ref().unwrap().spied);
+    assert_eq!(camp.rt.captivity.spy_redraw, vec![rid]);
+    let left = w.stock.get(&chest).and_then(|c| c.get(EMERALD)).copied().unwrap_or(0);
+    assert_eq!(left, 30);
+}
+
+#[test]
 fn sleeper_chance_by_days_beliefs_traits() {
     let rules = Rules::default();
     // Base (10) + 3 days * 2 = 16%

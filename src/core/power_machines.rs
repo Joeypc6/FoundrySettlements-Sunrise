@@ -404,14 +404,13 @@ impl ConsumerState {
             return Err(OvervoltageError { received_v: voltage, max_v });
         }
         let space = self.capacity_eu().saturating_sub(self.stored_eu);
-        if space == 0 {
+        if space < voltage {
             return Ok(0);
         }
-        let taken = voltage.min(space);
-        self.stored_eu += taken;
+        self.stored_eu += voltage;
         self.last_voltage = self.last_voltage.max(voltage);
         self.last_amps = self.last_amps.saturating_add(1);
-        Ok(taken)
+        Ok(voltage)
     }
 
     pub fn tick_consume(&mut self, active_load: bool) -> bool {

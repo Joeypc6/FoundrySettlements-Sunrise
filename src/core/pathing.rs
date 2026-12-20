@@ -335,11 +335,21 @@ pub(super) fn search(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal:
     (Some(Path { nodes, complete }), !complete)
 }
 
-fn in_pickup_range(grid: &mut Grid<'_>, p: Pos, loose: Vec3) -> bool {
-    grid.feet(p).is_some_and(|y| {
+const PICKUP_RANGE2: f64 = 9.0;
+/// 2.1 blocks: every corner of the 1x1 cell stays within 2.1 + 0.71 < 3.0 of the item.
+const SAFE_PICKUP_RANGE2: f64 = 4.41;
+/// More than the worst detour plus heuristic slack (1.5 + 2.1 + 3.0), so open ground always reaches the safe core first.
+const RIM_PICKUP_PENALTY: f32 = 8.0;
+
+fn pickup_dist2(grid: &mut Grid<'_>, p: Pos, loose: Vec3) -> Option<f64> {
+    grid.feet(p).map(|y| {
         (loose[0] - f64::from(p[0]) - 0.5).powi(2) + (loose[1] - y).powi(2)
-            + (loose[2] - f64::from(p[2]) - 0.5).powi(2) <= 9.0
+            + (loose[2] - f64::from(p[2]) - 0.5).powi(2)
     })
+}
+
+fn in_pickup_range(grid: &mut Grid<'_>, p: Pos, loose: Vec3) -> bool {
+    pickup_dist2(grid, p, loose).is_some_and(|d2| d2 <= PICKUP_RANGE2)
 }
 
 pub(super) fn pickup_still_in_range(read: &dyn Fn(Pos) -> Cell, stand: Pos, loose: Vec3) -> bool {
@@ -364,9 +374,14 @@ pub(super) fn pickup_spot(read: &dyn Fn(Pos) -> Cell, at: Vec3, loose: Vec3, des
         if key(g) < -pushed || left[leg] == 0 { continue; }
         left[leg] -= 1;
         if stand.is_some() && near(p, dest) { return (stand, false); }
-        if stand.is_none() && in_pickup_range(&mut grid, p, loose) && best[1].get(&p).is_none_or(|old| g < *old) {
-            best[1].insert(p, g);
-            open.push(Reverse((key(g + estimate(p, dest)), -key(g), p, Some(p))));
+        if stand.is_none() {
+            if let Some(d2) = pickup_dist2(&mut grid, p, loose).filter(|&d2| d2 <= PICKUP_RANGE2) {
+                let g1 = g + if d2 <= SAFE_PICKUP_RANGE2 { 0.0 } else { RIM_PICKUP_PENALTY };
+                if best[1].get(&p).is_none_or(|old| g1 < *old) {
+                    best[1].insert(p, g1);
+                    open.push(Reverse((key(g1 + estimate(p, dest)), -key(g1), p, Some(p))));
+                }
+            }
         }
         grid.neighbours(p, &mut next, traversal);
         for &(q, cost) in &next {

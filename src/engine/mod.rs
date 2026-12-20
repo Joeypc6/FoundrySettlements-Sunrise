@@ -273,6 +273,7 @@ pub fn colonist_joined(host: &mut dyn ServerHost, entity: EntityRef) {
         let _ = mob.set_can_open_doors(host, true);
         let _ = mob.set_can_pass_doors(host, true);
     }
+    kidnap_world::joined(host, entity);
 }
 
 /// Colonists' damage traits by entity id (Tough, Delicate, Nimble), refreshed every tick for the
@@ -629,6 +630,15 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 days.push(crate::core::evolution::camp_day(&camp, &w));
             }
             drop(w);
+            for record_id in std::mem::take(&mut camp.rt.captivity.spy_redraw) {
+                state.dirty = true;
+                let letter = crate::core::screens::Screen::Letter(record_id);
+                for (&uuid, open) in &state.screens {
+                    if open.camp.0 == camp.owner && open.camp.1 == camp.name && open.screen == letter {
+                        state.redraw.push((uuid, open.camp.clone(), open.screen, 0));
+                    }
+                }
+            }
             state.dirty |= std::mem::take(&mut camp.rt.escape.repair_dirty);
             state.dirty |= std::mem::take(&mut camp.rt.totem_spent);
             fire_records += camp.fires.fires.len();
@@ -725,6 +735,58 @@ fn end_day(host: &mut dyn ServerHost, state: &mut state::State, camps: &[(f64, u
     if let Some(tier) = crossed {
         let _ = host.messages().broadcast(lang::text(&crate::core::evolution::tier_crossed(tier)));
     }
+}
+
+/// After the level's entities ran: a villager brain (ShowTradesToPlayer, in `Step::Entities`) may have emptied a
+/// colonist's main hand since `level_tick` kept the hands, so the tool is put back before the tick ends.
+pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
+    if host.level(DIMENSION) != Some(level) {
+        return;
+    }
+    restore_hands(host, level);
+}
+
+/// A living colonist gets its remembered tool back only while its main hand is empty.
+fn should_restore_hand(health: Option<f32>, has_live_hand: bool) -> bool {
+    health.is_some_and(|h| h > 0.0) && !has_live_hand
+}
+
+/// Reads the remembered hands under the state, releases it, then touches the entities (a host call may fire a hook).
+fn restore_hands(host: &mut dyn ServerHost, level: LevelRef) {
+    let Some(hands) = state::try_with_state(|state| {
+        if !state.loaded || state.camps.is_empty() {
+            return Vec::new();
+        }
+        state.camps.iter().flat_map(|camp| camp.colonists.iter())
+            .filter_map(|c| Some((c.uuid, state.cargo.get(&c.uuid)?.hand.clone()?)))
+            .collect::<Vec<(u128, ItemStack)>>()
+    }) else {
+        return;
+    };
+    let mut carried: Vec<(u128, ItemStack)> = Vec::new();
+    for (uuid, lost) in hands {
+        let Some(living) = level.entity_by_uuid(&*host, EntityUuid(uuid)).and_then(|e| host.living(e)) else { continue };
+        let has_live_hand = living.with_equipment(&*host, EquipmentSlot::MainHand, |v| v.project()).flatten().is_some();
+        if !should_restore_hand(living.health(&*host), has_live_hand) {
+            continue;
+        }
+        if !matches!(living.set_equipment(host, EquipmentSlot::MainHand, Some(lost.clone())), Ok(true)) {
+            carried.push((uuid, lost));
+        }
+    }
+    if carried.is_empty() {
+        return;
+    }
+    // Can't hold it: carry it instead, never lose it.
+    let _ = state::try_with_state(|state| {
+        for (uuid, lost) in &carried {
+            let cargo = state.cargo.entry(*uuid).or_default();
+            if cargo.hand.as_ref() == Some(lost) && cargo.inv_free(&*host, &ItemResource::of(lost)) >= lost.count() {
+                cargo.inv_add(&*host, lost);
+                cargo.hand = None;
+            }
+        }
+    });
 }
 
 /// What the hooks saw while the state was held (see `state::try_with_state`), applied now that it is free.
@@ -1037,6 +1099,33 @@ mod tests {
     use crate::core::factions::FactionKind;
     use crate::core::goodwill::{self, Killer};
     use crate::core::traders::{Caravan, Kind as TraderKind};
+
+    #[test]
+    fn an_emptied_hand_is_restored_only_for_the_living() {
+        for health in [Some(1.0), Some(20.0)] {
+            assert!(should_restore_hand(health, false));
+            assert!(!should_restore_hand(health, true));
+        }
+        for health in [Some(0.0), Some(-1.0), Some(f32::NAN), None] {
+            assert!(!should_restore_hand(health, false));
+            assert!(!should_restore_hand(health, true));
+        }
+    }
+
+    #[test]
+    fn restoring_hands_while_the_state_is_held_neither_blocks_nor_touches_the_host() {
+        // Every host call on this stub is unexpected: the held state must end the pass first.
+        struct NoHostCalls;
+        impl Host for NoHostCalls {}
+        mod_api::impl_host_areas!(NoHostCalls);
+        impl ServerHost for NoHostCalls {}
+        mod_api::impl_server_host_areas!(NoHostCalls);
+
+        let mut host = NoHostCalls;
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        state::with_state(|_| restore_hands(&mut host, level));
+        assert!(state::try_with_state(|_| ()).is_some());
+    }
 
     #[test]
     fn colonist_and_guest_deaths_leave_one_corpse_without_a_body_item() {

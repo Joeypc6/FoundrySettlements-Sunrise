@@ -113,7 +113,9 @@
 //! LIGHT1: `Hooks::visuals` runs on the client thread only, reading only `engine/lights.rs`'s client-local
 //! `CLIENT_LIGHTS` mutex (populated by the play-to-client packet), never touching server `state`. Server
 //! `lights::sync` gathers a snapshot under `with_state` and releases the lock before calling `set_equipment`,
-//! `set_remaining_fire_ticks`, or sending the packet.
+//! `set_remaining_fire_ticks`, or sending the packet. `level_tick_post` (`restore_hands`) does the same: it snapshots the
+//! remembered main hands under `try_with_state` (skipping the pass when held), releases the lock before `set_equipment`,
+//! and takes a second `try_with_state` only to stash a tool the hand could not take.
 //!
 //! DRAFT (#192): `right_click_block`, `use_item_on_block` and `entity_interact` of `engine/draft.rs` use `try_with_state` and
 //! give no order while it is held; the draft key's payload handler is network input, never inside a host op.
@@ -457,6 +459,8 @@ impl Hook {
             // `register_goals` adds two goals that read only the order board.
             Hook::RaiderGoals => {
                 let _ = super::raider_goals::order_of(9);
+                let _ = super::raider_goals::is_carrying_order(9);
+                let _ = super::kidnap_world::is_carried(9);
             }
             Hook::RaiderConversion => assert!(matches!(super::raiders::conversion(RAIDER), mod_api::Flow::Cancel)),
             Hook::RaiderFinalize => assert!(matches!(super::raiders::finalize(RAIDER, mod_api::SpawnReason::Event, [0.0; 3]), mod_api::Flow::Cancel)),
@@ -1413,6 +1417,28 @@ fn battery_hooks_never_reenter_state() {
     );
     assert!(super::battery::try_extract_battery(POS, 200).is_some());
     assert!(super::battery::try_take_buffer_on_break(POS, 300).is_some());
+}
+
+/// BAT1/BAT2 dimension isolation: chunk hooks of other dimensions queue nothing for the overworld grid.
+#[test]
+fn battery_grid_ignores_other_dimensions() {
+    use crate::core::battery::{BatteryBufferState, BatteryItem, BufferSize};
+    use crate::core::power::{Face, PowerNode, VoltageTier};
+    let _q = queues();
+    super::power::reset();
+    for dimension in ["minecraft:the_nether", "minecraft:the_end", "example:moon"] {
+        super::power::chunk_load(dimension, [1, 1]);
+        super::power::chunk_unload(dimension, [1, 1]);
+    }
+    assert!(super::power::take_notes().is_empty());
+    super::power::chunk_load(super::DIMENSION, [1, 1]);
+    assert_eq!(super::power::take_notes(), vec![super::power::PowerNote::ChunkLoad([1, 1])]);
+    let buf = PowerNode::BatteryBuffer(BatteryBufferState::new(VoltageTier::Lv, BufferSize::S1, Face::North));
+    let bat = BatteryItem::new_empty(VoltageTier::Lv);
+    assert!(super::battery::try_extract_battery(POS, 1).is_none(), "no buffer is known before the overworld places one");
+    assert!(super::battery::try_insert_battery(POS, bat, 1, Some(buf)).is_some());
+    assert!(super::battery::try_take_buffer_on_break(POS, 2).is_some());
+    super::power::reset();
 }
 
 /// LIGHT1: client `visuals` hook ranking path reads only client-local state and never re-enters `STATE`.

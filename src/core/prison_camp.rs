@@ -302,6 +302,9 @@ pub fn is_replaceable_natural(block_id: &str) -> bool {
             | "minecraft:dead_bush"
             | "minecraft:snow"
             | "minecraft:vine"
+            | "minecraft:pale_hanging_moss"
+            | "minecraft:pale_moss_carpet"
+            | "minecraft:moss_carpet"
             | "minecraft:bush"
             | "minecraft:leaf_litter"
             | "minecraft:wildflowers"
@@ -328,6 +331,10 @@ pub fn is_replaceable_natural(block_id: &str) -> bool {
     )
 }
 
+fn is_foliage(block_id: &str) -> bool {
+    block_id.ends_with("_leaves")
+}
+
 /// Finds the ground surface `y` at `(x, z)` around `hint_y`. Returns `None` if unloaded or water.
 fn surface_y(w: &dyn World, x: i32, z: i32, hint_y: i32) -> Option<i32> {
     if w.block([x, hint_y, z]) == BlockView::Unloaded {
@@ -345,7 +352,7 @@ fn surface_y(w: &dyn World, x: i32, z: i32, hint_y: i32) -> Option<i32> {
         if w.is_water(ground) || w.is_water(at) {
             return None;
         }
-        let ground_solid = matches!(w.block(ground), BlockView::Block { ref id, .. } if !is_replaceable_natural(id));
+        let ground_solid = matches!(w.block(ground), BlockView::Block { ref id, .. } if !is_replaceable_natural(id) && !is_foliage(id));
         let at_free = w.block(at) == BlockView::Air
             || w.block_id(at).as_deref().is_some_and(is_replaceable_natural);
         let above_free = w.block(above) == BlockView::Air
@@ -585,6 +592,7 @@ pub(crate) fn find_build_surface(camp: &Camp, w: &dyn World, pos: Pos) -> Result
     let dist = dx.hypot(dz).round().clamp(f64::from(OUTPOST_MIN_DIST), f64::from(OUTPOST_MAX_DIST)) as i32;
     let base_angle = dz.atan2(dx);
     let claim = Claim::of(camp);
+    let mut dry_fallback: Option<Pos> = surface_y(w, pos[0], pos[2], pos[1]).map(|cy| [pos[0], cy, pos[2]]);
     for step in 1..BEARING_TRIES {
         let angle = base_angle + (step as f64) * (PI / 6.0);
         let cand = spot_along(origin, angle, dist);
@@ -597,11 +605,43 @@ pub(crate) fn find_build_surface(camp: &Camp, w: &dyn World, pos: Pos) -> Result
         if let Some(surface) = valid_surface(w, cand) {
             return Ok(surface);
         }
+        if dry_fallback.is_none() {
+            if let Some(cy) = surface_y(w, cand[0], cand[2], cand[1]) {
+                dry_fallback = Some([cand[0], cy, cand[2]]);
+            }
+        }
     }
-    if let Some(cy) = surface_y(w, pos[0], pos[2], pos[1]) {
-        return Ok([pos[0], cy, pos[2]]);
+    if dry_fallback.is_none() {
+        // Every bearing at `dist` is ocean: widen the ring instead of retrying the same water forever.
+        let mut radii: Vec<i32> = Vec::with_capacity(4);
+        for alt in [dist - 32, dist + 32, dist - 64, dist + 64] {
+            let alt = alt.clamp(OUTPOST_MIN_DIST, OUTPOST_MAX_DIST);
+            if alt != dist && !radii.contains(&alt) {
+                radii.push(alt);
+            }
+        }
+        for alt_d in radii {
+            for step in 0..BEARING_TRIES {
+                let angle = base_angle + (step as f64) * (PI / 6.0);
+                let cand = spot_along(origin, angle, alt_d);
+                if claim.holds(cand) || w.foreign_claim(cand, camp.center) {
+                    continue;
+                }
+                if w.block(cand) == BlockView::Unloaded {
+                    return Err(Some(cand));
+                }
+                if let Some(surface) = valid_surface(w, cand) {
+                    return Ok(surface);
+                }
+                if dry_fallback.is_none() {
+                    if let Some(cy) = surface_y(w, cand[0], cand[2], cand[1]) {
+                        dry_fallback = Some([cand[0], cy, cand[2]]);
+                    }
+                }
+            }
+        }
     }
-    Err(None)
+    dry_fallback.ok_or(None)
 }
 
 fn build_outpost_at(camp: &mut Camp, w: &mut dyn World, idx: usize, origin: Pos) {
@@ -634,40 +674,14 @@ fn try_build_revealed(camp: &mut Camp, w: &mut dyn World, idx: usize, now: u64) 
         learn_dead_at_outpost(camp, w, idx, now);
         return true;
     }
-    if w.block(rev.pos) == BlockView::Unloaded {
-        return false;
-    }
-    if let Some(surface) = valid_surface(w, rev.pos) {
-        build_outpost_at(camp, w, idx, surface);
-        return false;
-    }
-    // Water or slope > 4: rotate bearing by 30 degrees, up to 12 tries.
-    let origin = camp.hall.unwrap_or(camp.center);
-    let dx = f64::from(rev.pos[0] - origin[0]);
-    let dz = f64::from(rev.pos[2] - origin[2]);
-    let dist = dx.hypot(dz).round().clamp(f64::from(OUTPOST_MIN_DIST), f64::from(OUTPOST_MAX_DIST)) as i32;
-    let base_angle = dz.atan2(dx);
-    let claim = Claim::of(camp);
-    for step in 1..BEARING_TRIES {
-        let angle = base_angle + (step as f64) * (PI / 6.0);
-        let cand = spot_along(origin, angle, dist);
-        if claim.holds(cand) || w.foreign_claim(cand, camp.center) {
-            continue;
-        }
-        if w.block(cand) == BlockView::Unloaded {
+    match find_build_surface(camp, w, rev.pos) {
+        Ok(surface) => build_outpost_at(camp, w, idx, surface),
+        Err(Some(shifted)) => {
             if let Some(r) = camp.kidnapped[idx].reveal.as_mut() {
-                r.pos = cand;
+                r.pos = shifted;
             }
-            return false;
         }
-        if let Some(surface) = valid_surface(w, cand) {
-            build_outpost_at(camp, w, idx, surface);
-            return false;
-        }
-    }
-    // All 12 loaded spots had water/slope: fall back to current column's surface if dry.
-    if let Some(cy) = surface_y(w, rev.pos[0], rev.pos[2], rev.pos[1]) {
-        build_outpost_at(camp, w, idx, [rev.pos[0], cy, rev.pos[2]]);
+        Err(None) => {}
     }
     false
 }

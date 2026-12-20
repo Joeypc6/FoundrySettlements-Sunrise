@@ -392,3 +392,241 @@ fn battery_haul_reserves_real_charge_and_recovers_after_reload() {
     assert!(matches!(grid.node(source), Some(PowerNode::BatteryBuffer(b)) if b.slots == [Some(depleted)]));
     assert!(!grid.has_battery_shipments());
 }
+
+#[test]
+fn rf_from_another_mod_charges_a_buffer_at_one_amp_of_lv_and_never_flows_back() {
+    use super::rf_converter::RfConverterState;
+    let mut rules = Rules::default();
+    rules.power_cable_loss = false;
+    let (converter, buffer_pos) = ([0, 64, 0], [1, 64, 0]);
+    let mut grid = loaded_grid(&[converter, buffer_pos]);
+    let mut conv = RfConverterState::new(Face::East);
+    assert_eq!(conv.accept_rf(342, rules.power_rf_efficiency_percent), 64);
+    grid.set_node(converter, PowerNode::RfConverter(conv));
+    let mut buffer = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S4, Face::East);
+    for _ in 0..4 {
+        buffer.insert_battery(BatteryItem::new_empty(VoltageTier::Lv), &rules);
+    }
+    grid.set_node(buffer_pos, PowerNode::BatteryBuffer(buffer));
+
+    let mut events = Vec::new();
+    for expected in [32, 64] {
+        grid.begin_tick();
+        grid.step_rf_converters(&rules, &mut events);
+        let Some(PowerNode::BatteryBuffer(b)) = grid.node(buffer_pos) else { panic!("buffer missing") };
+        assert_eq!(b.total_stored_eu(), expected, "one amp of LV per tick, however many slots are free");
+    }
+    assert!(events.is_empty());
+    let Some(PowerNode::RfConverter(c)) = grid.node(converter) else { panic!("converter missing") };
+    assert_eq!(c.stored_eu, 0);
+
+    grid.begin_tick();
+    grid.step_battery_buffers(&rules, &mut events);
+    let Some(PowerNode::RfConverter(c)) = grid.node(converter) else { panic!("converter missing") };
+    assert_eq!(c.stored_eu, 0, "no path turns EU back into RF");
+    let Some(PowerNode::BatteryBuffer(b)) = grid.node(buffer_pos) else { panic!("buffer missing") };
+    assert_eq!(b.total_stored_eu(), 64, "an unaccepted packet leaves the batteries untouched");
+}
+
+struct Haul {
+    grid: PowerGrid,
+    source: [i32; 3],
+    target: [i32; 3],
+    charged: BatteryItem,
+    depleted: BatteryItem,
+    swap: super::jobs::BatterySwap,
+    courier: u128,
+}
+
+fn haul_fixture() -> Haul {
+    let rules = Rules::default();
+    let (source, target) = ([0, 64, 0], [8, 64, 0]);
+    let freezer = Face::East.step(target);
+    let mut grid = loaded_grid(&[source, target, freezer]);
+    let charged = BatteryItem::with_charge(VoltageTier::Lv, 2048, &rules);
+    let depleted = BatteryItem::new_empty(VoltageTier::Lv);
+    let mut supply = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S1, Face::East);
+    supply.slots[0] = Some(charged);
+    let mut dock = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S1, Face::East);
+    dock.slots[0] = Some(depleted);
+    grid.set_node(source, PowerNode::BatteryBuffer(supply));
+    grid.set_node(target, PowerNode::BatteryBuffer(dock));
+    grid.set_node(freezer, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+    let swap = grid.battery_swap_candidates(source, 16)[0];
+    Haul { grid, source, target, charged, depleted, swap, courier: 0xC0FFEE }
+}
+
+fn slots_of(grid: &PowerGrid, pos: [i32; 3]) -> Vec<Option<BatteryItem>> {
+    let Some(PowerNode::BatteryBuffer(b)) = grid.node(pos) else { panic!("buffer missing at {pos:?}") };
+    b.slots.clone()
+}
+
+fn reload(grid: &PowerGrid, positions: &[[i32; 3]]) -> PowerGrid {
+    let mut restored: PowerGrid = serde_json::from_str(&serde_json::to_string(grid).unwrap()).unwrap();
+    for &pos in positions {
+        restored.on_chunk_load(chunk_of(pos));
+    }
+    restored
+}
+
+#[test]
+fn a_completed_haul_swaps_the_charge_into_the_dock_and_returns_the_spent_battery() {
+    let mut h = haul_fixture();
+    h.grid.battery_swap_pickup(h.courier, &h.swap).unwrap();
+    assert_eq!(slots_of(&h.grid, h.source), [None]);
+    h.grid.battery_swap(h.courier, &h.swap).unwrap();
+    assert_eq!(slots_of(&h.grid, h.target), [Some(h.charged)]);
+    h.grid.battery_swap_return(h.courier, &h.swap).unwrap();
+    assert_eq!(slots_of(&h.grid, h.source), [Some(h.depleted)]);
+    assert!(!h.grid.has_battery_shipments());
+    let total: u64 = [h.source, h.target].into_iter().flat_map(|p| slots_of(&h.grid, p)).flatten().map(|b| b.stored_eu).sum();
+    assert_eq!(total, h.charged.stored_eu, "the haul neither creates nor loses charge");
+}
+
+#[test]
+fn cancelling_the_outbound_leg_puts_the_charged_battery_back_in_its_source_slot() {
+    let mut h = haul_fixture();
+    h.grid.battery_swap_pickup(h.courier, &h.swap).unwrap();
+    let mut dirty = false;
+    let active = [(h.courier, h.swap)];
+    assert!(h.grid.recover_battery_swaps(&active, &mut dirty).is_empty());
+    assert!(!dirty && h.grid.has_battery_shipments(), "a live job keeps its cargo");
+    assert!(h.grid.recover_battery_swaps(&[], &mut dirty).is_empty());
+    assert!(dirty && !h.grid.has_battery_shipments());
+    assert_eq!(slots_of(&h.grid, h.source), [Some(h.charged)]);
+    assert_eq!(slots_of(&h.grid, h.target), [Some(h.depleted)]);
+}
+
+#[test]
+fn cancelling_after_the_swap_returns_the_spent_battery_and_keeps_the_dock_charged() {
+    let mut h = haul_fixture();
+    h.grid.battery_swap_pickup(h.courier, &h.swap).unwrap();
+    h.grid.battery_swap(h.courier, &h.swap).unwrap();
+    let mut dirty = false;
+    assert!(h.grid.recover_battery_swaps(&[], &mut dirty).is_empty());
+    assert_eq!(slots_of(&h.grid, h.source), [Some(h.depleted)]);
+    assert_eq!(slots_of(&h.grid, h.target), [Some(h.charged)]);
+    assert!(!h.grid.has_battery_shipments());
+}
+
+#[test]
+fn reload_during_the_outbound_leg_resumes_or_recovers_the_cargo_exactly_once() {
+    let mut h = haul_fixture();
+    h.grid.battery_swap_pickup(h.courier, &h.swap).unwrap();
+    let positions = [h.source, h.target];
+
+    let mut resumed = reload(&h.grid, &positions);
+    let mut dirty = false;
+    assert!(resumed.recover_battery_swaps(&[(h.courier, h.swap)], &mut dirty).is_empty());
+    assert!(!dirty && resumed.has_battery_shipments());
+    resumed.battery_swap(h.courier, &h.swap).unwrap();
+    resumed.battery_swap_return(h.courier, &h.swap).unwrap();
+    assert_eq!(slots_of(&resumed, h.source), [Some(h.depleted)]);
+    assert_eq!(slots_of(&resumed, h.target), [Some(h.charged)]);
+
+    let mut lost = reload(&h.grid, &positions);
+    assert!(lost.recover_battery_swaps(&[], &mut dirty).is_empty());
+    assert_eq!(slots_of(&lost, h.source), [Some(h.charged)]);
+    assert!(lost.recover_battery_swaps(&[], &mut dirty).is_empty());
+    assert_eq!(slots_of(&lost, h.source), [Some(h.charged)], "a second pass cannot duplicate the battery");
+}
+
+#[test]
+fn reload_during_the_return_leg_returns_the_spent_battery_and_keeps_the_dock_charged() {
+    let mut h = haul_fixture();
+    h.grid.battery_swap_pickup(h.courier, &h.swap).unwrap();
+    h.grid.battery_swap(h.courier, &h.swap).unwrap();
+    let positions = [h.source, h.target];
+
+    let mut resumed = reload(&h.grid, &positions);
+    let mut dirty = false;
+    assert!(resumed.recover_battery_swaps(&[(h.courier, h.swap)], &mut dirty).is_empty());
+    resumed.battery_swap_return(h.courier, &h.swap).unwrap();
+    assert_eq!(slots_of(&resumed, h.source), [Some(h.depleted)]);
+
+    let mut lost = reload(&h.grid, &positions);
+    assert!(lost.recover_battery_swaps(&[], &mut dirty).is_empty());
+    assert_eq!(slots_of(&lost, h.source), [Some(h.depleted)]);
+    assert_eq!(slots_of(&lost, h.target), [Some(h.charged)]);
+    assert!(!lost.has_battery_shipments());
+}
+
+#[test]
+fn a_lost_source_slot_drops_the_cargo_only_until_the_drop_is_confirmed() {
+    let mut h = haul_fixture();
+    h.grid.battery_swap_pickup(h.courier, &h.swap).unwrap();
+    h.grid.remove_node(h.source);
+    let mut dirty = false;
+    let drops = h.grid.recover_battery_swaps(&[], &mut dirty);
+    assert_eq!(drops, vec![(h.courier, h.source, h.charged)]);
+    assert!(h.grid.has_battery_shipments(), "the cargo stays in escrow until the drop spawned");
+    assert_eq!(h.grid.recover_battery_swaps(&[], &mut dirty).len(), 1, "a failed spawn is retried");
+    h.grid.confirm_battery_recovery_drop(h.courier);
+    assert!(!h.grid.has_battery_shipments());
+    assert!(h.grid.recover_battery_swaps(&[], &mut dirty).is_empty());
+}
+
+#[test]
+fn every_battery_buffer_is_in_the_pickaxe_mineable_tag() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/minecraft/tags/block/mineable/pickaxe.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("missing {}: {e}", path.display()));
+    let tag: serde_json::Value = serde_json::from_str(&text).expect("valid tag json");
+    let values: Vec<&str> = tag["values"].as_array().expect("values array").iter().filter_map(|v| v.as_str()).collect();
+    for id in ALL_BUFFER_IDS {
+        assert!(values.contains(&id), "missing from mineable/pickaxe: {id}");
+    }
+}
+
+#[test]
+fn generator_buffer_freezer_chain_wastes_no_packets_and_runs_the_freezer_until_the_buffer_is_drained() {
+    use super::power_machines::{GeneratorKind, GeneratorState};
+    let rules = Rules::default();
+    let (gen_pos, buf_pos, freezer) = ([0, 64, 0], [1, 64, 0], [2, 64, 0]);
+    let mut grid = loaded_grid(&[gen_pos, buf_pos, freezer]);
+    let mut generator = GeneratorState::new(GeneratorKind::CombustionLv, Face::East);
+    generator.fuel_eu = 6_688;
+    grid.set_node(gen_pos, PowerNode::Generator(generator));
+    let mut buffer = BatteryBufferState::new(VoltageTier::Lv, BufferSize::S4, Face::East);
+    for _ in 0..4 {
+        buffer.insert_battery(BatteryItem::new_empty(VoltageTier::Lv), &rules);
+    }
+    grid.set_node(buf_pos, PowerNode::BatteryBuffer(buffer));
+    grid.set_node(freezer, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+
+    let mut events = Vec::new();
+    let mut tick = |grid: &mut PowerGrid| {
+        grid.begin_tick();
+        grid.step_generators(|_| (true, false), &rules, &mut events);
+        grid.step_battery_buffers(&rules, &mut events);
+        grid.step_consumers(&rules);
+    };
+    let buffer_eu = |grid: &PowerGrid| match grid.node(buf_pos) {
+        Some(PowerNode::BatteryBuffer(b)) => b.total_stored_eu(),
+        _ => panic!("buffer missing"),
+    };
+    let freezer_state = |grid: &PowerGrid| match grid.node(freezer) {
+        Some(PowerNode::Consumer(c)) => (c.stored_eu, c.powered),
+        _ => panic!("freezer missing"),
+    };
+
+    for _ in 0..205 {
+        tick(&mut grid);
+    }
+    assert!(buffer_eu(&grid) >= 3_000, "the buffer keeps the generator surplus instead of losing partial packets: {}", buffer_eu(&grid));
+    let (freezer_eu, _) = freezer_state(&grid);
+    assert!(freezer_eu <= 640, "the freezer never overfills: {freezer_eu}");
+
+    grid.remove_node(gen_pos);
+    let mut powered_ticks = 0;
+    for _ in 0..30 {
+        tick(&mut grid);
+        powered_ticks += u32::from(freezer_state(&grid).1);
+    }
+    assert_eq!(powered_ticks, 30, "the buffer keeps the freezer running after the generator is gone");
+
+    for _ in 0..2_000 {
+        tick(&mut grid);
+    }
+    assert!(!freezer_state(&grid).1, "the freezer stops once the buffer is drained");
+    assert!(buffer_eu(&grid) < 32);
+}

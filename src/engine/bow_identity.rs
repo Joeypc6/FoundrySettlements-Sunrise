@@ -67,11 +67,21 @@ pub fn grindstone(host: &dyn Host, event: &GrindstonePlaceEvent<'_>) -> Flow {
     if blocked { Flow::Cancel } else { Flow::Continue }
 }
 
+const VANILLA_BOW_USE_DURATION: i32 = 72_000;
+
+fn resolved_use_duration(current: i32, has_profile: bool) -> i32 {
+    if current == 0 && has_profile { VANILLA_BOW_USE_DURATION } else { current }
+}
+
 struct BowPart;
 #[mod_api::sunrise_part]
 impl ItemPart for BowPart {
     fn is_combine_repairable(&self, _context: &dyn LoopContext, event: &mut IsCombineRepairableEvent<'_>) {
         if profile(&event.stack).is_some() { event.repairable = false; }
+    }
+    // Sunrise's item_draw.rs seeds use_duration from minecraft:item_model, so reskinned bows start at 0 and never reach the pull thresholds.
+    fn use_duration(&self, _host: &dyn Host, event: &mut UseDurationEvent<'_>) {
+        event.duration = resolved_use_duration(event.duration, profile(&ItemStackView::from_stack(event.stack)).is_some());
     }
 }
 
@@ -94,6 +104,13 @@ mod tests {
         assert_eq!(profile_from_tag(&data("other", Tag::String("foundry_settlements:short_bow".into()))), None);
         assert_eq!(profile_from_tag(&data("foundry_settlements", Tag::String("other:short_bow".into()))), None);
         assert_eq!(profile_from_tag(&data("foundry_settlements", Tag::Int(1))), None);
+    }
+    #[test]
+    fn profiled_bow_keeps_vanilla_use_duration() {
+        assert_eq!(resolved_use_duration(0, true), 72_000);
+        assert_eq!(resolved_use_duration(72_000, true), 72_000);
+        assert_eq!(resolved_use_duration(0, false), 0);
+        assert_eq!(resolved_use_duration(200, true), 200);
     }
     #[test]
     fn mixed_identities_only() {

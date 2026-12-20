@@ -17,6 +17,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const CAMP_CHASE: f64 = 8.0;
 const CLIMB_PRIORITY: i32 = 0;
 const CAMP_PRIORITY: i32 = 1;
+// Above every combat goal (2-4): a raider seeking or carrying a captive never stops for a fight.
+const CARRY_PRIORITY: i32 = 1;
 // Lower priority than BowAttack (4), MeleeAttack (3/4), and RangedAttack (2) so fights preempt marching.
 const MARCH_PRIORITY: i32 = 5;
 // Lower priority than March (5) and combat goals (2-4), higher than vanilla RandomStroll (7).
@@ -27,12 +29,21 @@ const CLIMB_PUSH: f64 = 0.15;
 const CLIMB_UP: f64 = 0.2;
 const EXTRAS: [&str; 3] = [crate::core::raiders::WITCH, crate::core::raiders::EVOKER, crate::core::raiders::RAVAGER];
 
+/// What a raider's order is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderKind {
+    March,
+    Camp,
+    Carry,
+}
+
 /// Where a raider was last sent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Order {
     pub to: Pos,
     pub speed: f64,
     pub camping: bool,
+    pub kind: OrderKind,
     /// New for every request, so the goal asks for one path per request.
     pub seq: u64,
 }
@@ -43,6 +54,17 @@ static SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub fn order_of(entity: u32) -> Option<Order> {
     ORDERS.lock().ok().and_then(|o| o.get(&entity).copied())
+}
+
+pub fn is_carrying_order(entity: u32) -> bool {
+    order_of(entity).is_some_and(|o| o.kind == OrderKind::Carry)
+}
+
+/// A raider on a carry order takes no new fight target: it reads only the order board.
+pub fn change_target(event: &mut LivingChangeTargetEvent<'_>) {
+    if event.new_target.is_some() && is_carrying_order(event.mob.entity().id().get()) {
+        *event.new_target = None;
+    }
 }
 
 /// Registers a world-gen camp raider's stroll anchor (RAIDS R9, `CampWalkAI`).
@@ -66,10 +88,14 @@ fn step_camp_home(entity: u32, now: u64) -> Option<Pos> {
     home.step(now, &mut rng)
 }
 
-fn send(entity: u32, to: Pos, speed: f64, camping: bool) {
+fn send_kind(entity: u32, to: Pos, speed: f64, kind: OrderKind) {
     if let Ok(mut orders) = ORDERS.lock() {
-        orders.insert(entity, Order { to, speed, camping, seq: SEQ.fetch_add(1, Ordering::Relaxed) });
+        orders.insert(entity, Order { to, speed, camping: kind == OrderKind::Camp, kind, seq: SEQ.fetch_add(1, Ordering::Relaxed) });
     }
+}
+
+fn send(entity: u32, to: Pos, speed: f64, camping: bool) {
+    send_kind(entity, to, speed, if camping { OrderKind::Camp } else { OrderKind::March });
 }
 
 pub fn forget(entity: u32) {
@@ -93,6 +119,11 @@ pub fn reset() {
 /// Whether the march gives way to the raider's attack goal.
 fn yields(camping: bool, target_distance: Option<f64>, hurt: bool) -> bool {
     hurt || target_distance.is_some_and(|d| !camping || d <= CAMP_CHASE)
+}
+
+/// Whether a march goal of `kind` walks now: a carry order walks through any fight.
+fn should_march(kind: OrderKind, target_distance: Option<f64>, hurt: bool) -> bool {
+    kind == OrderKind::Carry || !yields(kind == OrderKind::Camp, target_distance, hurt)
 }
 
 fn dist(a: Vec3, b: Vec3) -> f64 {
@@ -175,17 +206,17 @@ impl Goal for Climb {
 
 /// Walks where the raid's movement sends the raider, while it has nobody to fight.
 struct March {
-    camping: bool,
+    kind: OrderKind,
     sent: u64,
 }
 
-fn marching(cx: &GoalContext<'_>, camping: bool) -> Option<Order> {
+fn marching(cx: &GoalContext<'_>, kind: OrderKind) -> Option<Order> {
     let host = cx.host();
     let entity = cx.mob().entity();
-    let order = order_of(entity.id().get()).filter(|o| o.camping == camping)?;
+    let order = order_of(entity.id().get()).filter(|o| o.kind == kind)?;
     let distance = target_pos(host, cx.mob()).zip(entity.position(host)).map(|(t, at)| dist(t, at));
     let hurt = host.living(entity).and_then(|l| l.last_attacker(host)).is_some();
-    (!yields(camping, distance, hurt)).then_some(order)
+    should_march(kind, distance, hurt).then_some(order)
 }
 
 impl Goal for March {
@@ -193,7 +224,7 @@ impl Goal for March {
         GoalFlags::MOVE
     }
     fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
-        marching(cx, self.camping).is_some()
+        marching(cx, self.kind).is_some()
     }
     fn start(&mut self, _cx: &mut GoalContext<'_>) {
         self.sent = 0;
@@ -202,13 +233,17 @@ impl Goal for March {
         cx.stop_navigation();
     }
     fn tick(&mut self, cx: &mut GoalContext<'_>) {
-        if let Some(order) = marching(cx, self.camping).filter(|o| o.seq != self.sent) {
+        if let Some(order) = marching(cx, self.kind).filter(|o| o.seq != self.sent) {
             self.sent = order.seq;
             cx.move_to(centre(order.to), order.speed);
         }
     }
     fn name(&self) -> &'static str {
-        if self.camping { "FoundryCamp" } else { "FoundryMarch" }
+        match self.kind {
+            OrderKind::Camp => "FoundryCamp",
+            OrderKind::Carry => "FoundryCarry",
+            OrderKind::March => "FoundryMarch",
+        }
     }
 }
 
@@ -272,8 +307,9 @@ struct RaiderPart;
 impl EntityPart for RaiderPart {
     fn register_goals(&self, _host: &mut dyn ServerHost, event: &mut RegisterGoalsEvent<'_, '_>) {
         event.goals.add_goal(CLIMB_PRIORITY, Climb);
-        event.goals.add_goal(CAMP_PRIORITY, March { camping: true, sent: 0 });
-        event.goals.add_goal(MARCH_PRIORITY, March { camping: false, sent: 0 });
+        event.goals.add_goal(CAMP_PRIORITY, March { kind: OrderKind::Camp, sent: 0 });
+        event.goals.add_goal(CARRY_PRIORITY, March { kind: OrderKind::Carry, sent: 0 });
+        event.goals.add_goal(MARCH_PRIORITY, March { kind: OrderKind::March, sent: 0 });
         event.goals.add_goal(CAMP_WALK_PRIORITY, CampWalk { target: None, started: 0 });
     }
 }
@@ -294,6 +330,16 @@ pub fn door_paths(host: &mut dyn ServerHost, mob: MobRef) {
 pub fn walk(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, target: Pos, speed: f64) {
     if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
         send(entity.id().get(), target, speed, false);
+    }
+}
+
+/// Walks a raider that approaches or carries off a captive: its fight target is dropped and the walk outranks every fight.
+pub fn carry_walk(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, target: Pos, speed: f64) {
+    if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+        if let Some(mob) = host.mob(entity) {
+            let _ = mob.set_target(host, None);
+        }
+        send_kind(entity.id().get(), target, speed, OrderKind::Carry);
     }
 }
 
@@ -373,6 +419,32 @@ mod tests {
         // BowAttack/Ravager MeleeAttack sit at priority 4, Zombie MeleeAttack at 3, Witch RangedAttack at 2.
         assert!(MARCH_PRIORITY > 4);
         assert!(CAMP_PRIORITY < 2);
+    }
+
+    #[test]
+    fn a_carry_order_outranks_every_combat_goal_and_never_yields() {
+        assert!(CARRY_PRIORITY < 2);
+        assert!(should_march(OrderKind::Carry, Some(1.0), true));
+        assert!(should_march(OrderKind::Carry, None, false));
+        assert!(!should_march(OrderKind::March, Some(1.0), false));
+        assert!(should_march(OrderKind::March, None, false));
+        assert!(!should_march(OrderKind::Camp, Some(5.0), false));
+    }
+
+    #[test]
+    fn a_carry_order_is_a_carrying_order_until_replaced_or_forgotten() {
+        let id = 4101;
+        forget(id);
+        assert!(!is_carrying_order(id));
+        send_kind(id, [1, 64, 1], 1.1, OrderKind::Carry);
+        assert!(is_carrying_order(id));
+        assert!(!order_of(id).unwrap().camping);
+        send(id, [1, 64, 1], 1.1, false);
+        assert!(!is_carrying_order(id));
+        assert_eq!(order_of(id).unwrap().kind, OrderKind::March);
+        send_kind(id, [1, 64, 1], 1.1, OrderKind::Carry);
+        forget(id);
+        assert!(!is_carrying_order(id));
     }
 
     #[test]

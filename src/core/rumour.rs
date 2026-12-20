@@ -277,6 +277,7 @@ pub fn process_spy_queue(camp: &mut Camp, w: &mut dyn World, now: u64) {
     let queued = std::mem::take(&mut camp.rt.captivity.spy_queue);
     for (record_id, player, use_goodwill) in queued {
         process_one_spy(camp, w, record_id, player, use_goodwill, now);
+        camp.rt.captivity.spy_redraw.push(record_id);
     }
 }
 

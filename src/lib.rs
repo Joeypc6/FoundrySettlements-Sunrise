@@ -45,6 +45,8 @@ impl Hooks for Mod {
     }
 
     fn living_change_target(&self, host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
+        engine::raider_goals::change_target(event);
+        engine::kidnap_world::change_target(event);
         if matches!(engine::animals::change_target(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
@@ -216,6 +218,13 @@ impl Hooks for Mod {
         }
     }
 
+    /// After the level's entities ran: gives back a main hand the villager brain emptied this tick.
+    fn level_tick_post(&self, host: HostSide<'_>, event: &mut LevelTickPostEvent) {
+        if let HostSide::Server(host) = host {
+            engine::level_tick_post(host, event.level);
+        }
+    }
+
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
             engine::recipes::refresh(host);
@@ -259,6 +268,7 @@ impl Hooks for Mod {
             engine::faction_npcs::left(event.entity);
             engine::animals::left(event.entity);
             engine::mobs::left(event.entity);
+            engine::kidnap_world::forget(event.entity);
         }
     }
 
@@ -846,6 +856,7 @@ impl Hooks for Mod {
         engine::raid_world::reset();
         engine::raiders::reset();
         engine::raid_damage::reset();
+        engine::kidnap_world::reset();
         // RAIDS-R4B
         engine::raid_fire::reset();
         engine::preview::reset();
