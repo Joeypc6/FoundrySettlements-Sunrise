@@ -56,6 +56,7 @@ pub struct CaptiveRt {
     pub kin_day: Option<u64>,
     pub pay_queue: Vec<(u32, u128)>,
     pub spy_queue: Vec<(u32, u128, bool)>,
+    pub spy_redraw: Vec<u32>,
     pub quest_queue: Vec<(String, u128)>,
     pub rumour_day: BTreeMap<u32, u32>,
 }

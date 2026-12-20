@@ -630,6 +630,15 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 days.push(crate::core::evolution::camp_day(&camp, &w));
             }
             drop(w);
+            for record_id in std::mem::take(&mut camp.rt.captivity.spy_redraw) {
+                state.dirty = true;
+                let letter = crate::core::screens::Screen::Letter(record_id);
+                for (&uuid, open) in &state.screens {
+                    if open.camp.0 == camp.owner && open.camp.1 == camp.name && open.screen == letter {
+                        state.redraw.push((uuid, open.camp.clone(), open.screen, 0));
+                    }
+                }
+            }
             state.dirty |= std::mem::take(&mut camp.rt.escape.repair_dirty);
             state.dirty |= std::mem::take(&mut camp.rt.totem_spent);
             fire_records += camp.fires.fires.len();

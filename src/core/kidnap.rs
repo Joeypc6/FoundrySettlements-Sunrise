@@ -564,6 +564,7 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     follow_and_check(camp, w, now);
     super::ransom::process_queue(camp, w, now);
     super::captive_quests::process_queue(camp, w, now);
+    super::rumour::process_spy_queue(camp, w, now);
     if now % STEP != 0 {
         return;
     }
