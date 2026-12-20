@@ -1813,3 +1813,77 @@ fn a_stack_that_does_not_fit_or_a_mixed_load_is_stored_first() {
         assert_eq!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(&TaskKind::Deposit), "{case}");
     }
 }
+
+#[test]
+fn break_spot_with_task_queue_avoids_supports_worker_edge_cells() {
+    let target = [0, 99, 23];
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = true;
+    let spot = s.camp.break_spot(&s.m, target, 0, 0);
+    assert_eq!(spot[1], 100);
+    assert!((spot[0] - target[0]).abs() >= 2 || (spot[2] - target[2]).abs() >= 2, "{spot:?}");
+    s.camp.rt.rules.task_queue = false;
+    let legacy = s.camp.break_spot(&s.m, target, 0, 0);
+    assert!((legacy[0] - target[0]).abs() <= 1 && (legacy[2] - target[2]).abs() <= 1, "{legacy:?}");
+}
+
+#[test]
+fn clear_in_way_at_planned_spot_steps_aside_instead_of_timing_out() {
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = true;
+    let (under, spot) = ([-2, 99, 31], [-3, 100, 31]);
+    let key = JobKey::Clear { order: s.order, pos: under };
+    let stage = jobs::Stage::new(spot, jobs::Action::Break { pos: under, tool: None });
+    let at = [-2.15, 100., 31.5];
+    s.m.pos.insert(s.id, at);
+    s.camp.rt.claims.insert(key.clone(), s.id);
+    s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key.clone()), vec![stage], vec![], s.m.time));
+    s.camp.run_stage(0, &mut s.m, at, 1_000_001);
+    assert_eq!(s.m.target.get(&s.id), Some(&spot));
+    for now in 1_000_002..=1_000_020 {
+        s.camp.run_stage(0, &mut s.m, at, now);
+    }
+    let task = s.camp.colonists[0].task.as_ref().expect("still working, not failed");
+    let aside = task.stages[0].at;
+    assert_ne!(aside, spot);
+    assert_eq!(s.m.target.get(&s.id), Some(&aside));
+    assert!(s.camp.rt.fails.is_empty());
+    let pos = [f64::from(aside[0]) + 0.5, f64::from(aside[1]), f64::from(aside[2]) + 0.5];
+    s.m.pos.insert(s.id, pos);
+    s.camp.run_stage(0, &mut s.m, pos, 1_000_021);
+    assert_eq!(s.m.broken, [under]);
+}
+
+fn gap2(a: Vec3, b: Vec3) -> f64 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum()
+}
+
+#[test]
+fn pickup_in_way_at_rim_cell_steps_closer_reversibly() {
+    let mut s = site(false);
+    s.camp.rt.rules.task_queue = true;
+    let spot = [3, 100, 23];
+    let key = JobKey::Collect { handle: 11 };
+    let loose = [6.4, 100., 23.5];
+    s.m.loose.push(Loose { handle: 11, pos: loose, count: 1, item: "minecraft:dirt".into() });
+    s.camp.rt.claims.insert(key.clone(), s.id);
+    let at = [3.3, 100., 23.5];
+    s.m.pos.insert(s.id, at);
+    s.camp.colonists[0].task = Some(Task::new(TaskKind::Job(key.clone()), vec![jobs::Stage::new(spot, jobs::Action::PickUp { handle: 11 })], vec![], s.m.time));
+    s.camp.run_stage(0, &mut s.m, at, 1_000_001);
+    assert_eq!(s.m.target.get(&s.id), Some(&spot));
+    assert!(gap2(at, loose) > 9.0);
+    for now in 1_000_002..=1_000_020 {
+        s.camp.run_stage(0, &mut s.m, at, now);
+    }
+    let task = s.camp.colonists[0].task.as_ref().expect("still working, not failed");
+    let closer = task.stages[0].at;
+    assert_ne!(closer, spot);
+    let center = [f64::from(closer[0]) + 0.5, f64::from(closer[1]), f64::from(closer[2]) + 0.5];
+    assert!(gap2(center, loose) < gap2(at, loose));
+    assert_eq!(s.m.target.get(&s.id), Some(&closer));
+    assert!(s.camp.rt.fails.is_empty());
+    s.m.pos.insert(s.id, center);
+    s.camp.run_stage(0, &mut s.m, center, 1_000_021);
+    assert!(s.m.loose.is_empty());
+}

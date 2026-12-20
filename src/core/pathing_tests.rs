@@ -682,3 +682,27 @@ fn a_shut_iron_door_with_a_control_is_walked_through_and_asked_to_open() {
     }
     assert!(knocked);
 }
+
+fn gap2(a: Vec3, b: Vec3) -> f64 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum()
+}
+
+fn pickup_center(p: Pos) -> Vec3 {
+    mid(p, f64::from(p[1]))
+}
+
+#[test]
+fn pickup_spot_prefers_safe_margin_over_outer_rim_and_still_uses_ledge_rim() {
+    let loose = [5.5, 1.0, 0.5];
+    let land = Land::flat();
+    let (stand, _) = pickup_spot(&land.read(), mid([0, 1, 0], 1.0), loose, [0, 1, 0], Traversal::default());
+    let stand = stand.expect("open ground has a stand cell");
+    assert!(gap2(pickup_center(stand), loose) <= 4.41, "rim cell {stand:?} chosen on open ground");
+
+    let mut ledge = Land::default();
+    ledge.fill([0, 0, 0], [2, 0, 0], &[FULL]);
+    let loose = [5.2, 1.0, 0.5];
+    let (stand, _) = pickup_spot(&ledge.read(), mid([0, 1, 0], 1.0), loose, [0, 1, 0], Traversal::default());
+    assert_eq!(stand, Some([2, 1, 0]));
+    assert!(gap2(pickup_center([2, 1, 0]), loose) > 4.41);
+}

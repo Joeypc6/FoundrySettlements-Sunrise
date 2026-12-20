@@ -533,7 +533,9 @@ impl Camp {
                     let level = (y - here[1]).abs() <= 1;
                     if reach || level {
                         let underfoot = dx == 0 && dz == 0 && y == target[1] + 1;
-                        spots.push(((underfoot, !level, !reach, (y - here[1]).abs(), dx * dx + dz * dz, super::manhattan(here, p)), p));
+                        // The queued worker's 0.8-block support box reaches a neighbour's edge: prefer cells two or more away.
+                        let edge_risk = self.rt.rules.task_queue && y == target[1] + 1 && dx.abs() <= 1 && dz.abs() <= 1;
+                        spots.push(((underfoot, !level, !reach, edge_risk, (y - here[1]).abs(), dx * dx + dz * dz, super::manhattan(here, p)), p));
                     }
                 }
             }

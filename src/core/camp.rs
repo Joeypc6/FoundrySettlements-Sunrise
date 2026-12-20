@@ -575,11 +575,13 @@ pub struct Task {
     pub dig_rate: Option<Option<f32>>,
     /// Dig progress so far on the current stage; the block breaks at 1.0.
     pub dug: f32,
+    /// Times the current in-the-way stage moved its spot aside (runtime only).
+    pub step_asides: u8,
 }
 
 impl Task {
     pub(crate) fn new(kind: TaskKind, stages: Vec<Stage>, reserved: Vec<(Pos, String, u32)>, now: u64) -> Task {
-        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0 }
+        Task { kind, stages: stages.into(), reserved, extra: Vec::new(), best: f64::INFINITY, since: now, worked: 0, last_at: None, rescued: false, repathed: false, bench: None, dig_rate: None, dug: 0.0, step_asides: 0 }
     }
 }
 
@@ -4025,7 +4027,7 @@ impl Camp {
             }
         }
         let Some(task) = self.colonists[i].task.as_mut() else { return };
-        let Some(stage) = task.stages.front().cloned() else {
+        let Some(mut stage) = task.stages.front().cloned() else {
             self.finish(i, now);
             return;
         };
@@ -4034,6 +4036,7 @@ impl Camp {
             task.since = now;
             task.best = f64::INFINITY;
             task.repathed = false;
+            task.step_asides = 0;
             w.stop(id);
             if let Action::Sleep { bed } = stage.action {
                 if let Err(reason) = w.sleep(id, Some(bed)) {
@@ -4045,7 +4048,7 @@ impl Camp {
         }
         // The loose entity may be off-centre or have fallen since planning. Never chase
         // it into a different cell without checking that route on the next pass.
-        let pickup = match (&task.kind, &stage.action) {
+        let (pickup, pickup_at) = match (&task.kind, &stage.action) {
             (TaskKind::Job(key @ (JobKey::Collect { .. } | JobKey::Place { .. } | JobKey::Fill { .. } | JobKey::Deliver { .. })), Action::PickUp { handle }) if self.rt.rules.task_queue => {
                 let at = w.loose_position(*handle, stage.at);
                 let read = |p| super::escape::base(w, p);
@@ -4057,9 +4060,9 @@ impl Camp {
                     w.stop(id);
                     return;
                 }
-                at.map(|p| (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0)
+                (at.map(|p| (0..3).map(|k| (p[k] - pos[k]).powi(2)).sum::<f64>() <= 9.0), at)
             }
-            _ => None,
+            _ => (None, None),
         };
         let d2 = dist2(pos, stage.at);
         let close = match stage.action {
@@ -4098,6 +4101,19 @@ impl Camp {
                 task.since = at;
                 task.repathed = false;
             }
+            let (since, asides) = (task.since, task.step_asides);
+            if self.rt.rules.task_queue && in_way && gained.is_none() && now >= since + 8 && asides < 2 {
+                if let Some(step) = self.step_aside_for_in_way(i, &*w, pos, stage.at, &stage.action, floor, pickup_at) {
+                    let task = self.colonists[i].task.as_mut().expect("task checked above");
+                    task.stages.front_mut().expect("stage checked above").at = step;
+                    stage.at = step;
+                    task.step_asides += 1;
+                    task.since = now;
+                    task.best = f64::INFINITY;
+                    task.repathed = false;
+                }
+            }
+            let task = self.colonists[i].task.as_mut().expect("task checked above");
             let timed_out = gained.is_none() && now > task.since + STUCK_TICKS;
             if let Action::Attack { target } = stage.action {
                 if gained.is_none() && now > task.since + super::reach::GIVE_UP_TICKS {
@@ -4181,6 +4197,7 @@ impl Camp {
         task.since = now;
         task.best = f64::INFINITY;
         task.repathed = false;
+        task.step_asides = 0;
         if matches!(stage.action, Action::Hold | Action::Watch) && matches!(task.kind, TaskKind::Order | TaskKind::Flee | TaskKind::Post | TaskKind::Draft) {
             w.stop(id);
             return;
@@ -4307,6 +4324,7 @@ impl Camp {
                 task.dug = 0.0;
                 task.rescued = false;
                 task.repathed = false;
+                task.step_asides = 0;
                 if task.stages.is_empty() {
                     self.finish(i, now);
                     if let Some(order) = block {
@@ -4362,6 +4380,66 @@ impl Camp {
         self.abort(i);
         self.rt.dispatch_now = true;
         true
+    }
+
+    /// A nearby cell a queued worker blocking its own work can step to: it keeps the work in reach and never overlaps the block.
+    #[allow(clippy::too_many_arguments)]
+    fn step_aside_for_in_way(&self, i: usize, w: &dyn World, pos: Vec3, stage_at: Pos, action: &Action, floor: i32, pickup_at: Option<Vec3>) -> Option<Pos> {
+        let here = block_of(pos);
+        let center = |p: Pos| [f64::from(p[0]) + 0.5, f64::from(p[1]), f64::from(p[2]) + 0.5];
+        let usable = |p: Pos| p != here && p != stage_at && standable(w, p) && !self.burning_cell(p);
+        let mut best: Option<((bool, i32, u32), Pos)> = None;
+        let mut offer = |score: (bool, i32, u32), p: Pos| {
+            if best.is_none_or(|(s, _)| score < s) {
+                best = Some((score, p));
+            }
+        };
+        match action {
+            Action::Break { pos: block, .. } | Action::Place { pos: block, .. } => {
+                let breaking = matches!(action, Action::Break { .. });
+                for dy in [0, 1, -1] {
+                    for dx in -3i32..=3 {
+                        for dz in -3i32..=3 {
+                            let p = [here[0] + dx, here[1] + dy, here[2] + dz];
+                            if p[1] < floor || !usable(p) || !within_build_range(center(p), *block) {
+                                continue;
+                            }
+                            let clear = if breaking { !supports_worker(w, center(p), *block) } else { !in_cell(center(p), *block) };
+                            if !clear {
+                                continue;
+                            }
+                            let level = if breaking { block[1] + 1 } else { block[1] };
+                            let beside = p[1] == level && (p[0] - block[0]).abs() <= 1 && (p[2] - block[2]).abs() <= 1;
+                            offer((beside, (p[1] - here[1]).abs(), manhattan(p, here)), p);
+                        }
+                    }
+                }
+            }
+            Action::PickUp { .. } => {
+                let loose = pickup_at?;
+                let read = |p| super::escape::base(w, p);
+                let cur_d2 = (0..3).map(|k| (loose[k] - pos[k]).powi(2)).sum::<f64>();
+                let ability = w.traversal(self.colonists[i].id);
+                for dy in [0, -1, 1] {
+                    for dx in -2i32..=2 {
+                        for dz in -2i32..=2 {
+                            let p = [here[0] + dx, here[1] + dy, here[2] + dz];
+                            if !usable(p) || !super::pathing::pickup_still_in_range(&read, p, loose) {
+                                continue;
+                            }
+                            let p_d2 = (0..3).map(|k| (loose[k] - center(p)[k]).powi(2)).sum::<f64>();
+                            // Strictly closer, and the way back must exist so the step never leads into a one-way drop.
+                            if p_d2 + 0.05 >= cur_d2 || !super::pathing::find_with_traversal(&read, center(p), here, ability).is_some_and(|path| path.complete) {
+                                continue;
+                            }
+                            offer((p_d2 > 4.41, (p_d2 * 1000.0) as i32, manhattan(p, here)), p);
+                        }
+                    }
+                }
+            }
+            _ => return None,
+        }
+        best.map(|(_, p)| p)
     }
 
     /// A spot by `at` for a stuck colonist two or more levels off it or on a building site, else `None`.
