@@ -24,13 +24,13 @@ pub(crate) fn note_hit(victim: u32, attacker: u32) {
 
 pub(super) fn trigger(host: &mut dyn ServerHost, animal: EntityRef, target: EntityRef, now: u64) {
     let state = RevengeState {
-        target: target.id(),
+        target: target.id().get(),
         until: now.saturating_add(core_tame::REVENGE_TICKS),
         next_step: now.saturating_add(core_tame::REVENGE_STEP_TICKS),
     };
     {
         let mut guard = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
-        guard.get_or_insert_with(HashMap::new).insert(animal.id(), state);
+        guard.get_or_insert_with(HashMap::new).insert(animal.id().get(), state);
     }
     if let (Some(mob), Some(lt)) = (host.mob(animal), host.living(target)) {
         let _ = mob.set_target(host, Some(lt)) || mob.set_brain_target(host, Some(lt));

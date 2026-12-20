@@ -227,7 +227,7 @@ fn enter_downed(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, now: u
     data.down_until = knock::wake_at(now, rules, false);
     super::write(host, entity, &data);
     let on_bed = host.level(crate::engine::DIMENSION).is_some_and(|l| on_animal_bed(&*host, l, entity));
-    set_on_bed(entity.id(), on_bed);
+    set_on_bed(entity.id().get(), on_bed);
     sync_herd_down_until(host, entity, data.down_until);
 }
 
@@ -268,14 +268,14 @@ pub fn register(_r: &mut dyn Registrar) {}
 /// A1.
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     crate::engine::mobs::cure::joined(host, entity, kind);
-    let downed = super::table::get(entity.id()).downed || has_tag(&*host, entity, TAG_DOWNED);
+    let downed = super::table::get(entity.id().get()).downed || has_tag(&*host, entity, TAG_DOWNED);
     if !downed {
         return;
     }
     let now = game_time(&*host);
     apply_lying_pose(host, entity, kind, now);
     if let Some(level) = host.level(crate::engine::DIMENSION) {
-        set_on_bed(entity.id(), on_animal_bed(&*host, level, entity));
+        set_on_bed(entity.id().get(), on_animal_bed(&*host, level, entity));
     }
 }
 
@@ -438,13 +438,13 @@ pub fn healed(event: &mut LivingHealEvent<'_>) -> Flow {
 
 /// A1.
 pub fn change_target(_host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
-    let self_flags = super::table::get(event.mob.entity().id());
+    let self_flags = super::table::get(event.mob.entity().id().get());
     if (self_flags.downed || self_flags.corpse) && event.new_target.is_some() {
         *event.new_target = None;
         return Flow::Continue;
     }
     if let Some(target) = *event.new_target {
-        let flags = super::table::get(target.id());
+        let flags = super::table::get(target.id().get());
         if flags.downed || flags.corpse {
             *event.new_target = None;
         }
@@ -595,7 +595,7 @@ pub fn knock_out(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     if !is_downable(&*host, animal, &kind) {
         return false;
     }
-    let flags = super::table::get(animal.id());
+    let flags = super::table::get(animal.id().get());
     if flags.downed || flags.corpse || has_tag(&*host, animal, TAG_DOWNED) || has_tag(&*host, animal, TAG_CORPSE) {
         return false;
     }
@@ -607,13 +607,13 @@ pub fn knock_out(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
 
 /// A1.
 pub fn wake(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
-    let downed = super::table::get(animal.id()).downed || has_tag(&*host, animal, TAG_DOWNED);
+    let downed = super::table::get(animal.id().get()).downed || has_tag(&*host, animal, TAG_DOWNED);
     if !downed {
         return false;
     }
     let kind = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
     let now = game_time(&*host);
-    set_on_bed(animal.id(), false);
+    set_on_bed(animal.id().get(), false);
     super::table::set_downed(host, animal, false);
     if let Some(living) = host.living(animal) {
         if let (Some(cur), Some(max)) = (living.health(&*host), living.max_health(&*host)) {
@@ -639,7 +639,7 @@ pub fn wake(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     data.down_until = 0;
     if let Some(body) = data.body.as_mut() {
         body.heal(4.0);
-        set_bleeding(animal.id(), body.bleed_rate() > 0.0 || body.blood_loss > 0.0);
+        set_bleeding(animal.id().get(), body.bleed_rate() > 0.0 || body.blood_loss > 0.0);
     }
     super::write(host, animal, &data);
     sync_herd_down_until(host, animal, 0);

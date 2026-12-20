@@ -127,7 +127,10 @@ fn tick_electric_lanterns(host: &mut dyn ServerHost, level: LevelRef, time: u64)
             lights.remove(&player.uuid());
             continue;
         }
-        let living = player.entity();
+        let Some(living) = player.body(&*host).map(|body| body.entity()) else {
+            lights.remove(&player.uuid());
+            continue;
+        };
         let held = host.living(living)
             .and_then(|entity| entity.with_hand_item(&*host, Hand::Main, |view| view.project()))
             .flatten()
@@ -360,7 +363,7 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
             (c, l)
         })
         .unwrap_or((LampColor::White, true));
-    let crouching = player.entity().is_crouching(&*host).unwrap_or(false);
+    let crouching = player.body(&*host).and_then(|body| body.entity().is_crouching(&*host)).unwrap_or(false);
     let Some(action) = try_lamp_interact(pos, &block_id, fallback_color, fallback_lit, dye, tool, crouching) else {
         return Flow::Continue;
     };
@@ -598,7 +601,7 @@ pub fn visuals(host: &dyn ClientHost, event: &mut VisualsEvent<'_>) {
     if !frame.enabled || frame.sources.is_empty() {
         return;
     }
-    let Some(viewer) = host.local_player().and_then(|p| p.entity().position(host)) else {
+    let Some(viewer) = host.local_player().and_then(|p| p.body(host)).and_then(|body| body.entity().position(host)) else {
         return;
     };
     let time_secs = CLIENT_START.get_or_init(Instant::now).elapsed().as_secs_f32();

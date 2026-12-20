@@ -75,7 +75,7 @@ fn entity_block_pos(host: &dyn Host, entity: EntityRef) -> Pos {
 }
 
 fn live_flags(host: &dyn Host, entity: EntityRef) -> Flags {
-    let mut f = super::table::get(entity.id());
+    let mut f = super::table::get(entity.id().get());
     if let Some(tags) = entity.tags(host) {
         f.tamed |= tags.contains(TAG_TAMED);
         f.downed |= tags.contains(TAG_DOWNED);
@@ -131,7 +131,10 @@ fn consume_hand_one(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand) ->
     if player.game_mode(&*host) == Some(GameMode::Creative) {
         return true;
     }
-    let Some(living) = host.living(player.entity()) else {
+    let Some(body) = player.body(&*host) else {
+        return false;
+    };
+    let Some(living) = host.living(body.entity()) else {
         return false;
     };
     let Some(stack) = living.with_hand_item(&*host, hand, |v| v.project()).flatten() else {
@@ -361,7 +364,8 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
         return None;
     }
     let player = host.players().acting_player()?;
-    let sneaking = player.entity().is_shift_key_down(&*host) == Some(true) || player.entity().is_crouching(&*host) == Some(true);
+    let player_entity = player.body(&*host)?.entity();
+    let sneaking = player_entity.is_shift_key_down(&*host) == Some(true) || player_entity.is_crouching(&*host) == Some(true);
     if sneaking {
         return None;
     }
@@ -871,7 +875,7 @@ pub fn set_food(host: &mut dyn ServerHost, animal: EntityRef, permille: u32) -> 
         return false;
     }
     if core_hunger::needs_food(&data, &def, flags.baby) {
-        queue_pass(animal.id());
+        queue_pass(animal.id().get());
     }
     true
 }

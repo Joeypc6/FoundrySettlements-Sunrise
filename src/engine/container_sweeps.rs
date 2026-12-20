@@ -52,7 +52,7 @@ mod tests {
     }
     impl PlayersHost for Opener {
         fn player(&self, uuid: u128) -> Option<PlayerRef> {
-            (uuid == PLAYER).then(|| player_ref(EntityRef::new(WorldEpoch::new(1), 1), uuid))
+            (uuid == PLAYER).then(|| player_ref(WorldEpoch::new(1), PlayerRecord::new(1).expect("a nonzero record"), uuid))
         }
     }
     impl PlayerWorldBackend for Opener {

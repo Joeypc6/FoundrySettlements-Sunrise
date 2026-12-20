@@ -26,7 +26,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let ticks = days.saturating_mul(crate::core::thoughts::DAY);
             let sender = player_of(source).ok();
             let player = sender.map(|p| p.uuid()).unwrap_or(0);
-            let at = sender.and_then(|p| p.entity().position(&*host));
+            let at = sender.and_then(|p| p.body(&*host)).and_then(|b| b.entity().position(&*host));
             let ok = with_state(|state| {
                 let idx = crate::engine::camp_of(state, player, at).or_else(|| (!state.camps.is_empty()).then_some(0))?;
                 let camp = &mut state.camps[idx];

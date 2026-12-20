@@ -50,7 +50,7 @@ impl Till for TestTill {
     }
 
     fn read(&self, _host: &mut dyn ServerHost, mob: EntityRef) -> Stored {
-        match self.mobs.lock().unwrap().get(&mob.id()) {
+        match self.mobs.lock().unwrap().get(&mob.id().get()) {
             None => Stored::Absent,
             Some(saved) => seller::from_saved(saved).map_or(Stored::Bad, Stored::Data),
         }
@@ -58,7 +58,7 @@ impl Till for TestTill {
 
     fn write(&self, host: &mut dyn ServerHost, tx: &TransactionContext, mob: EntityRef, data: &SellerData) -> Result<(), ()> {
         self.journal.update_snapshots(host, tx).map_err(|_| ())?;
-        self.mobs.lock().unwrap().insert(mob.id(), seller::to_saved(data).ok_or(())?);
+        self.mobs.lock().unwrap().insert(mob.id().get(), seller::to_saved(data).ok_or(())?);
         if self.fail_write.get() { Err(()) } else { Ok(()) }
     }
 
@@ -107,7 +107,7 @@ impl Rig {
     }
 
     fn put(&mut self, data: &SellerData) {
-        self.till.mobs.lock().unwrap().insert(self.witch.id(), seller::to_saved(data).unwrap());
+        self.till.mobs.lock().unwrap().insert(self.witch.id().get(), seller::to_saved(data).unwrap());
     }
 }
 

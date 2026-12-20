@@ -198,7 +198,7 @@ fn sample_cells(host: &mut dyn ServerHost, level: LevelRef, positions: &[Pos]) -
 
 fn in_reach(host: &dyn ServerHost, player: PlayerRef, at: Pos) -> Option<LevelRef> {
     let level = player.level(host).filter(|&l| host.level(DIMENSION) == Some(l))?;
-    let p = player.entity().position(host)?;
+    let p = player.body(host)?.entity().position(host)?;
     let d = [p[0] - at[0] as f64 - 0.5, p[1] - at[1] as f64, p[2] - at[2] as f64 - 0.5];
     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= ASK_REACH * ASK_REACH).then_some(level)
 }

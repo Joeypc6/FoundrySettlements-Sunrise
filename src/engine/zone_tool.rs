@@ -205,7 +205,7 @@ pub fn sync_overlays(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     if time % OVERLAY_INTERVAL != 0 || host.level(DIMENSION) != Some(level) { return; }
     let Some(token) = OVERLAY_TO_CLIENT.get() else { return };
     for player in host.players().server_players() {
-        let at = if player.level(&*host) == Some(level) { player.entity().position(&*host) } else { None };
+        let at = if player.level(&*host) == Some(level) { player.body(&*host).and_then(|body| body.entity().position(&*host)) } else { None };
         let packet = with_state(|s| {
             let Some(at) = at else { return OverlayPacket { authorized: false, build_open: false, zones: Vec::new() } };
             let pos = at.map(|n| n.floor() as i32);
@@ -273,7 +273,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
 }
 
 fn within_reach(host: &dyn ServerHost, player: PlayerRef, pos: Pos) -> bool {
-    player.entity().position(host).is_some_and(|p| {
+    player.body(host).and_then(|body| body.entity().position(host)).is_some_and(|p| {
         let d = [p[0] - (pos[0] as f64 + 0.5), p[1] - (pos[1] as f64 + 0.5), p[2] - (pos[2] as f64 + 0.5)];
         d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= ZONE_REACH * ZONE_REACH
     })
@@ -558,7 +558,7 @@ fn aimed_zone(host: &dyn ClientHost, zones: &[ZoneOutline]) -> Option<u32> {
         Some(CrosshairTarget::Block { pos, .. }) => Some([pos.x, pos.y, pos.z]),
         _ => None,
     };
-    let entity = player.entity();
+    let entity = player.body(host)?.entity();
     let (Some(eye), Some(dir)) = (entity.eye_position(host), entity.view_vector(host)) else {
         return fallback.and_then(|p| zones.iter().find(|z| z.contains(p)).map(|z| z.id));
     };

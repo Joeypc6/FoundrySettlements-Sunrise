@@ -73,7 +73,7 @@ pub fn attempt(
     let trainer = MasterRef::Colonist(c.0);
     let bonded = data.bonded == Some(trainer);
     let p = core_train::chance(skill, def.wildness(), bonded);
-    let seed = now ^ u64::from(animal.id()) ^ (colonist_uuid as u64) ^ (trainable.index() as u64);
+    let seed = now ^ u64::from(animal.id().get()) ^ (colonist_uuid as u64) ^ (trainable.index() as u64);
     let roll = super::tame::next_roll(seed);
 
     if core_tame::roll_succeeds(p, roll) {

@@ -2397,7 +2397,7 @@ impl World for SunriseWorld<'_, '_> {
     /// and its death is cancelled and healed (`living_death`). Off before the body's own kill.
     fn protect_from_death(&mut self, c: ColonistId, on: bool) -> bool {
         let Some(e) = self.entities.get(&c) else { return false };
-        super::set_protected(e.id() as i32, on);
+        super::set_protected(e.id().get() as i32, on);
         true
     }
 
@@ -2724,7 +2724,7 @@ impl World for SunriseWorld<'_, '_> {
         }
         let mut out = Vec::new();
         for (e, hostile, pos, kind, woolly) in seen {
-            let flags = super::animals::table::get(e.id());
+            let flags = super::animals::table::get(e.id().get());
             let Some(uuid) = e.uuid(host) else { continue };
             let handle = creature_handle(uuid);
             known.insert(handle, uuid);
@@ -4128,7 +4128,7 @@ impl World for SunriseWorld<'_, '_> {
             if p.level(host) != Some(self.level) || p.game_mode(host) == Some(GameMode::Spectator) {
                 return false;
             }
-            p.entity().position(host).is_some_and(|at| {
+            p.body(host).and_then(|body| body.entity().position(host)).is_some_and(|at| {
                 let dx = at[0] - cx;
                 let dz = at[2] - cz;
                 dx * dx + dz * dz <= r2
@@ -4143,7 +4143,7 @@ impl World for SunriseWorld<'_, '_> {
         if p.level(host) != Some(self.level) || p.game_mode(host) == Some(GameMode::Spectator) {
             return None;
         }
-        p.entity().position(host)
+        p.body(host)?.entity().position(host)
     }
 
     fn has_block_entity(&self, pos: Pos) -> bool {

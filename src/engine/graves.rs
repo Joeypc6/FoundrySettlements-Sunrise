@@ -105,7 +105,8 @@ pub fn read_epitaph(host: &mut dyn ServerHost, player: u128, pos: Pos) {
 pub fn open_corpse(host: &mut dyn ServerHost, event: &RightClickBlockEvent<'_>) -> Flow {
     if event.click.hand != Hand::Main || event.click.stack.is_some_and(|stack| stack.count() > 0) { return Flow::Continue; }
     let Some(player) = host.player(event.click.player) else { return Flow::Continue };
-    if player.entity().is_crouching(&*host).unwrap_or(false) || player.entity().is_shift_key_down(&*host).unwrap_or(false) { return Flow::Continue; }
+    let Some(body) = player.body(&*host) else { return Flow::Continue };
+    if body.entity().is_crouching(&*host).unwrap_or(false) || body.entity().is_shift_key_down(&*host).unwrap_or(false) { return Flow::Continue; }
     let Some(level) = player.level(&*host) else { return Flow::Continue };
     let pos = event.click.pos;
     if !level.block_state(&*host, pos).is_some_and(|s| s.block().id(&*host) == Some(corpses::BLOCK)) { return Flow::Continue; }
@@ -205,7 +206,7 @@ pub fn use_serum_on_corpse(host: &mut dyn ServerHost, event: &mut RightClickBloc
                 }
             }
             if player.game_mode(&*host) != Some(GameMode::Creative) {
-                if let Some(living) = host.living(player.entity()) {
+                if let Some(living) = player.body(&*host).and_then(|body| host.living(body.entity())) {
                     let _ = living.set_hand_item(host, event.click.hand, stack.clone().shrink(1));
                 }
             }

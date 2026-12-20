@@ -98,12 +98,13 @@ pub struct Game;
 impl Till for Game {
     fn check(&self, host: &mut dyn ServerHost, player: u128, mob: u128) -> Result<EntityRef, Line> {
         let player = host.player(player).ok_or_else(gone)?;
-        if player.entity().is_alive(&*host) != Some(true) || player.is_spectator(&*host) == Some(true) {
+        let body = player.body(&*host).ok_or_else(gone)?;
+        if body.entity().is_alive(&*host) != Some(true) || player.is_spectator(&*host) == Some(true) {
             return Err(gone());
         }
         let level = player.level(&*host).ok_or_else(gone)?;
         let entity = level.entity_by_uuid(&*host, EntityUuid(mob)).filter(|e| e.is_alive(&*host) == Some(true)).ok_or_else(gone)?;
-        let near = player.entity().position(&*host).zip(entity.position(&*host)).is_some_and(|(a, b)| trade::in_reach(a, b));
+        let near = body.entity().position(&*host).zip(entity.position(&*host)).is_some_and(|(a, b)| trade::in_reach(a, b));
         if !near {
             return Err(gone());
         }
@@ -117,7 +118,7 @@ impl Till for Game {
 
     fn read(&self, host: &mut dyn ServerHost, mob: EntityRef) -> Stored {
         let Some(saved) = SAVED.get() else { return Stored::Bad };
-        match saved.get_existing(host, Holder::Entity(mob.id()), |v| v.cloned()) {
+        match saved.get_existing(host, Holder::Entity(mob.id().get()), |v| v.cloned()) {
             Ok(None) => Stored::Absent,
             Ok(Some(data)) => from_saved(&data).map_or(Stored::Bad, Stored::Data),
             Err(_) => Stored::Bad,
@@ -127,7 +128,7 @@ impl Till for Game {
     fn write(&self, host: &mut dyn ServerHost, _tx: &TransactionContext, mob: EntityRef, data: &SellerData) -> Result<(), ()> {
         let saved = SAVED.get().ok_or(())?;
         let data = to_saved(data).ok_or(())?;
-        saved.set(host, Holder::Entity(mob.id()), data).map(|_| ()).map_err(|_| ())
+        saved.set(host, Holder::Entity(mob.id().get()), data).map(|_| ()).map_err(|_| ())
     }
 
     fn slots(&self, host: &mut dyn ServerHost, player: u128) -> Option<Vec<Option<Held>>> {

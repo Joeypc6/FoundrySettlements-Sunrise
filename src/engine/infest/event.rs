@@ -145,7 +145,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 pub fn cmd_event(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
-    let at = player.entity().position(&*host);
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
     let no_overworld = || Box::new(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded."));
     let level = host.level(crate::engine::DIMENSION).ok_or_else(no_overworld)?;
     with_state(|state| {

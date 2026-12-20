@@ -89,7 +89,7 @@ fn deliver<T: Clone>(stack: T, mut send: impl FnMut(T, bool) -> Result<Option<T>
 pub(crate) fn retry_player(host: &mut dyn ServerHost, uuid: u128) {
     if !pending(uuid) { return; }
     let Some(player) = host.player(uuid) else { return };
-    let entity = player.entity();
+    let Some(entity) = player.body(&*host).map(|body| body.entity()) else { return };
     let Some(level) = player.level(&*host) else { return };
     if entity.is_alive(&*host) != Some(true) || entity.level(&*host) != Some(level) || entity.position(&*host).is_none() { return; }
     let Some(raw) = with_state(|state| take(state, uuid)) else { return };

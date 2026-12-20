@@ -216,14 +216,14 @@ fn strip_vanilla_stroll(host: &mut dyn ServerHost, entity: EntityRef) {
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     if kind == crate::core::turned::ENTITY {
         if let Ok(mut loaded) = LOADED.lock() {
-            loaded.insert(entity.id());
+            loaded.insert(entity.id().get());
         }
         behave(host, entity, crate::core::turned::ENTITY);
         return;
     }
     let Some(static_kind) = raids::raider_id(kind) else { return };
     if let Ok(mut loaded) = LOADED.lock() {
-        loaded.insert(entity.id());
+        loaded.insert(entity.id().get());
     }
     behave(host, entity, static_kind);
     let Some(pos) = entity.position(&*host) else { return };
@@ -234,10 +234,10 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
         }
         equip_inner(host, entity, &raid_camp::camp_spawn(static_kind, pos), false);
         strip_vanilla_stroll(host, entity);
-        super::raider_goals::register_camp(entity.id(), block_pos(pos));
+        super::raider_goals::register_camp(entity.id().get(), block_pos(pos));
     } else if entity.tags(&*host).is_some_and(|t| t.contains(CAMP_TAG)) {
         strip_vanilla_stroll(host, entity);
-        super::raider_goals::register_camp(entity.id(), block_pos(pos));
+        super::raider_goals::register_camp(entity.id().get(), block_pos(pos));
     }
 }
 

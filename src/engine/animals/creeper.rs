@@ -116,7 +116,7 @@ pub fn incoming(_level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<
 /// K1: a tamed creeper targets nobody, whoever hits it.
 pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -> Flow {
     let entity = event.mob.entity();
-    if event.new_target.is_some() && settings().animals && super::table::get(entity.id()).tamed && is_creeper(host, entity) {
+    if event.new_target.is_some() && settings().animals && super::table::get(entity.id().get()).tamed && is_creeper(host, entity) {
         *event.new_target = None;
     }
     Flow::Continue
@@ -132,7 +132,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     if !flags.tamed || !settings().animals || !core::is_lighter(&held) || !is_creeper(&*host, host.entity(id)?) {
         return None;
     }
-    let player = host.players().acting_player()?.entity().uuid(host)?;
+    let player = host.players().acting_player()?.uuid();
     let manages = |colony| {
         try_with_state(|s| {
             s.camps.iter().find(|c| c.colony_id == colony).is_some_and(|c| c.permissions.can_with_bypass(player, c.owner, Action::ManageHuts, false))
@@ -145,7 +145,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
 /// K1.
 pub fn griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
     let health = host.living(event.entity).and_then(|l| l.health(host)).unwrap_or(0.0);
-    if core::swell_spares_blocks(&settings(), super::table::get(event.entity.id()).corpse, health) && is_creeper(host, event.entity) {
+    if core::swell_spares_blocks(&settings(), super::table::get(event.entity.id().get()).corpse, health) && is_creeper(host, event.entity) {
         event.can_grief = false;
     }
 }
@@ -158,13 +158,13 @@ pub fn explosion_start(host: &mut dyn ServerHost, event: &mut ExplosionStartEven
         return Flow::Continue;
     }
     let Some(entity) = blast.source else { return Flow::Continue };
-    if !is_creeper(&*host, entity) || super::table::get(entity.id()).corpse || entity.is_alive(&*host) != Some(true) {
+    if !is_creeper(&*host, entity) || super::table::get(entity.id().get()).corpse || entity.is_alive(&*host) != Some(true) {
         return Flow::Continue;
     }
     let Some(at) = entity.position(&*host) else { return Flow::Continue };
     let name = entity.custom_name(&*host).ok().flatten();
     let powered = powered(host, entity);
-    push(&SWELLS, SwellBody { id: entity.id(), at, name, powered });
+    push(&SWELLS, SwellBody { id: entity.id().get(), at, name, powered });
     Flow::Continue
 }
 

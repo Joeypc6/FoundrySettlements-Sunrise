@@ -87,21 +87,22 @@ fn drive(host: &mut dyn ServerHost) {
     let Some(map) = STANCES.read().unwrap_or_else(|e| e.into_inner()).clone() else { return };
     for (&uuid, _) in map.iter().filter(|&(_, &s)| s.0 == PiglinStance::Hostile) {
         let Some(player) = host.player(uuid) else { continue };
-        if !matches!(player.game_mode(&*host), Some(GameMode::Survival | GameMode::Adventure)) || player.entity().is_alive(&*host) != Some(true) {
+        let Some(body) = player.body(&*host) else { continue };
+        if !matches!(player.game_mode(&*host), Some(GameMode::Survival | GameMode::Adventure)) || body.entity().is_alive(&*host) != Some(true) {
             continue;
         }
         let Some(level) = player.level(&*host) else { continue };
         if level.difficulty(&*host) == Some("peaceful") {
             continue;
         }
-        let Some(at) = player.entity().position(&*host) else { continue };
+        let Some(at) = body.entity().position(&*host) else { continue };
         let min = [at[0] - DRIVE_REACH, at[1] - 8.0, at[2] - DRIVE_REACH];
         let max = [at[0] + DRIVE_REACH, at[1] + 8.0, at[2] + DRIVE_REACH];
         let mut idle = Vec::new();
         let _ = level.visit_entities_in(&*host, min, max, &mut |e| {
             if e.is_alive(&*host) == Some(true)
                 && is_piglin(&kind_of(&*host, e))
-                && host.living(e).is_some_and(|l| l.baby(&*host) != Some(true) && l.has_line_of_sight(&*host, player.entity()) == Some(true))
+                && host.living(e).is_some_and(|l| l.baby(&*host) != Some(true) && l.has_line_of_sight(&*host, body.entity()) == Some(true))
                 && host.mob(e).is_some_and(|m| m.target(&*host).is_none())
             {
                 idle.push(e);
@@ -109,7 +110,7 @@ fn drive(host: &mut dyn ServerHost) {
             ControlFlow::Continue(())
         });
         for piglin in idle {
-            let Some(target) = host.living(player.entity()) else { break };
+            let Some(target) = host.living(body.entity()) else { break };
             super::target::drive_target(host, piglin, target);
         }
     }
@@ -122,7 +123,7 @@ pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -
     }
     let Some(player) = host.living(target).and_then(|l| l.player(host)) else { return Flow::Continue };
     let Some(stance) = stance_of(player.uuid()) else { return Flow::Continue };
-    if !core::keeps_player(stance, provoked(target.id())) {
+    if !core::keeps_player(stance, provoked(target.id().get())) {
         *event.new_target = None;
     }
     Flow::Continue
@@ -199,7 +200,8 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
         return None;
     }
     let player = host.players().acting_player()?;
-    let sneaking = player.entity().is_shift_key_down(&*host) == Some(true) || player.entity().is_crouching(&*host) == Some(true);
+    let body = player.body(&*host)?;
+    let sneaking = body.entity().is_shift_key_down(&*host) == Some(true) || body.entity().is_crouching(&*host) == Some(true);
     if !sneaking || player.game_mode(&*host) == Some(GameMode::Spectator) {
         return None;
     }
@@ -212,7 +214,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     // The gold leaves the hand before any goodwill is credited.
     if player.game_mode(&*host) != Some(GameMode::Creative) {
         let left = stack.clone().shrink(used);
-        if !host.living(player.entity()).is_some_and(|living| living.set_hand_item(host, Hand::Main, left) == Ok(true)) {
+        if !host.living(body.entity()).is_some_and(|living| living.set_hand_item(host, Hand::Main, left) == Ok(true)) {
             return Some(InteractionResult::Fail);
         }
     }

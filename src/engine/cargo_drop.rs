@@ -51,8 +51,9 @@ pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &Cam
     if !matches!(screen, Screen::ColonistTab(who, tab) if who == id && tab == crate::core::ui::registry::slot(&crate::core::ui::body::INVENTORY)) || slot >= super::super::state::Cargo::SLOTS { return; }
     let Some(level) = host.level(DIMENSION) else { return };
     let staged = with_state(|state| {
-        if player.entity().level(&*host) != Some(level) { return None; }
-        let player_pos = player.entity().position(&*host)?;
+        let body = player.body(&*host)?;
+        if body.entity().level(&*host) != Some(level) { return None; }
+        let player_pos = body.entity().position(&*host)?;
         let camp = state.camps.iter().find(|camp| camp.owner == camp_id.0 && camp.name == camp_id.1)?;
         if !camp.admits(player.uuid()) || !camp.can(player.uuid(), Action::ManageHuts) { return None; }
         let uuid = camp.colonists.iter().find(|c| c.id == id)?.uuid;

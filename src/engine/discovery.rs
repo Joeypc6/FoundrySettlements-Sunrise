@@ -634,7 +634,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         if p.level(&*host) != Some(level) {
             continue;
         }
-        let Some(at) = p.entity().position(&*host) else { continue };
+        let Some(at) = p.body(&*host).and_then(|body| body.entity().position(&*host)) else { continue };
         let pos = at.map(|v| v.floor() as i32);
         player_pos.push(pos);
         player_ids.push((p.uuid(), pos));

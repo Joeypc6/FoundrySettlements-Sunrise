@@ -31,7 +31,7 @@ pub fn burned_stack(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], c
 
 pub fn joined(entity: EntityRef, kind: &str) {
     if kind == "minecraft:item" {
-        ITEMS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(OilItems::default).joined(entity.id());
+        ITEMS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(OilItems::default).joined(entity.id().get());
     }
 }
 
@@ -62,7 +62,7 @@ pub fn detonate(host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_
     if !ENABLED.load(Ordering::Relaxed) { return; }
     event.entities.retain(|entity| {
         let oil = count(&*host, *entity).is_some_and(|n| (1..=64).contains(&n));
-        if oil { EXPOSURE.lock().unwrap_or_else(|e| e.into_inner()).push(entity.id()); }
+        if oil { EXPOSURE.lock().unwrap_or_else(|e| e.into_inner()).push(entity.id().get()); }
         !oil
     });
 }

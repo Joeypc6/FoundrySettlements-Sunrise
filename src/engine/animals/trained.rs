@@ -112,7 +112,7 @@ fn camp_by_colony_mut(camps: &mut [Camp], colony_id: u32) -> Option<&mut Camp> {
 
 fn resolve_master(host: &dyn ServerHost, level: LevelRef, state: &State, data: &AnimalData) -> Option<EntityRef> {
     match data.master {
-        Some(MasterRef::Player(uuid)) => host.player(uuid).filter(|p| p.level(host) == Some(level)).map(|p| p.entity()),
+        Some(MasterRef::Player(uuid)) => host.player(uuid).filter(|p| p.level(host) == Some(level)).and_then(|p| p.body(host)).map(|body| body.entity()),
         Some(MasterRef::Colonist(cid)) => state
             .camps
             .iter()
@@ -120,7 +120,7 @@ fn resolve_master(host: &dyn ServerHost, level: LevelRef, state: &State, data: &
             .find(|c| c.id.0 == cid)
             .and_then(|c| level.entity_by_uuid(host, EntityUuid(c.uuid))),
         None => match data.owner {
-            Some(Owner::Player(uuid)) => host.player(uuid).filter(|p| p.level(host) == Some(level)).map(|p| p.entity()),
+            Some(Owner::Player(uuid)) => host.player(uuid).filter(|p| p.level(host) == Some(level)).and_then(|p| p.body(host)).map(|body| body.entity()),
             _ => None,
         },
     }
@@ -138,7 +138,7 @@ fn build_candidate(
         return None;
     }
     let pos = entity.position(&*host)?;
-    let flags = super::table::get(entity.id());
+    let flags = super::table::get(entity.id().get());
     let side = side_of(&*host, snap, Side::from(owner), entity);
     if let Side::Player(uuid) = side {
         let out_of_play = |p: PlayerRef| p.is_creative(&*host) == Some(true) || p.is_spectator(&*host) == Some(true);
@@ -151,7 +151,7 @@ fn build_candidate(
     let in_threats = entity.uuid(host).is_some_and(|u| threat_handles.contains(&handle_of(u)));
     let is_hostile = !is_ally && (in_threats || stance == Stance::Hostile);
     Some(TargetCandidate {
-        entity_id: entity.id(),
+        entity_id: entity.id().get(),
         dist_sq_from_anchor: core::dist_sq_3(anchor, pos),
         is_hostile,
         is_ally,
@@ -205,7 +205,7 @@ fn tick_combat(
     let can_guard = core::can_guard(data, guards_inherent);
     let can_release = core::can_release(data);
     if !can_guard && !can_release {
-        let had = with_rt(|rt| rt.combat.remove(&animal.id()).is_some());
+        let had = with_rt(|rt| rt.combat.remove(&animal.id().get()).is_some());
         if had {
             clear_combat_target(host, animal);
         }
@@ -223,14 +223,14 @@ fn tick_combat(
         Owner::Player(_) => Vec::new(),
     };
 
-    let current = with_rt(|rt| rt.combat.get(&animal.id()).copied());
+    let current = with_rt(|rt| rt.combat.get(&animal.id().get()).copied());
 
     // Re-evaluate Release target even while fighting so master focus switches promptly.
     let release_entity = if can_release {
         data.master
             .and_then(|m| find_guard_defend_target(host, level, state, m, anchor))
             .or_else(|| {
-                let mid = master_entity?.id();
+                let mid = master_entity?.id().get();
                 let tid = with_rt(|rt| rt.memory.recent_melee_target(mid, now))?;
                 host.entity(tid)
             })
@@ -240,7 +240,7 @@ fn tick_combat(
 
     let release_cand = release_entity.and_then(|e| build_candidate(host, snap, owner, anchor, e, &threat_handles));
 
-    let chosen_target = if let Some(rel_id) = core::pick_combat_target(animal.id(), release_cand, &[], &[]) {
+    let chosen_target = if let Some(rel_id) = core::pick_combat_target(animal.id().get(), release_cand, &[], &[]) {
         Some(rel_id)
     } else if let Some(job) = current {
         let valid = host
@@ -250,7 +250,7 @@ fn tick_combat(
         if valid { Some(job.target) } else { None }
     } else if can_guard {
         let mut retaliation = Vec::new();
-        if let Some(mid) = master_entity.map(|m| m.id()) {
+        if let Some(mid) = master_entity.map(|m| m.id().get()) {
             if let Some(att_id) = with_rt(|rt| rt.memory.recent_attacker(mid, now)) {
                 if let Some(att) = host.entity(att_id) {
                     if let Some(c) = build_candidate(host, snap, owner, anchor, att, &threat_handles) {
@@ -259,7 +259,7 @@ fn tick_combat(
                 }
             }
         }
-        if let Some(att_id) = with_rt(|rt| rt.memory.recent_attacker(animal.id(), now)) {
+        if let Some(att_id) = with_rt(|rt| rt.memory.recent_attacker(animal.id().get(), now)) {
             if let Some(att) = host.entity(att_id) {
                 if let Some(c) = build_candidate(host, snap, owner, anchor, att, &threat_handles) {
                     retaliation.push(c);
@@ -271,7 +271,7 @@ fn tick_combat(
         let min = [anchor[0] - r, anchor[1] - 8.0, anchor[2] - r];
         let max = [anchor[0] + r, anchor[1] + 8.0, anchor[2] + r];
         let _ = level.visit_entities_in(&*host, min, max, &mut |e| {
-            if e.id() != animal.id() && host.living(e).is_some() {
+            if e.id().get() != animal.id().get() && host.living(e).is_some() {
                 raw_nearby.push(e);
             }
             std::ops::ControlFlow::Continue(())
@@ -284,26 +284,26 @@ fn tick_combat(
                 }
             }
         }
-        core::pick_combat_target(animal.id(), None, &retaliation, &nearby)
+        core::pick_combat_target(animal.id().get(), None, &retaliation, &nearby)
     } else {
         None
     };
 
     let Some(target_id) = chosen_target else {
         if current.is_some() {
-            with_rt(|rt| rt.combat.remove(&animal.id()));
+            with_rt(|rt| rt.combat.remove(&animal.id().get()));
             clear_combat_target(host, animal);
         }
         return false;
     };
 
     let Some(target) = host.entity(target_id) else {
-        with_rt(|rt| rt.combat.remove(&animal.id()));
+        with_rt(|rt| rt.combat.remove(&animal.id().get()));
         clear_combat_target(host, animal);
         return false;
     };
     let Some(tp) = target.position(&*host) else {
-        with_rt(|rt| rt.combat.remove(&animal.id()));
+        with_rt(|rt| rt.combat.remove(&animal.id().get()));
         clear_combat_target(host, animal);
         return false;
     };
@@ -314,11 +314,11 @@ fn tick_combat(
     let in_reach = host.living(animal).and_then(|l| l.in_melee_range(&*host, target)).unwrap_or(d2_self <= 6.25);
 
     // Recorded before `set_target`, whose target filter must see the order.
-    with_rt(|rt| rt.combat.insert(animal.id(), job));
+    with_rt(|rt| rt.combat.insert(animal.id().get(), job));
 
     match core::combat_step(now, job.last_strike, d2_anchor, in_reach, target.is_alive(&*host) != Some(true)) {
         CombatStep::End => {
-            with_rt(|rt| rt.combat.remove(&animal.id()));
+            with_rt(|rt| rt.combat.remove(&animal.id().get()));
             clear_combat_target(host, animal);
             false
         }
@@ -331,7 +331,7 @@ fn tick_combat(
                 let _ = mob.clear_restriction(host);
                 let _ = mob.move_to(host, tp, 1.25);
             }
-            with_rt(|rt| rt.combat.insert(animal.id(), job));
+            with_rt(|rt| rt.combat.insert(animal.id().get(), job));
             true
         }
         CombatStep::Strike => {
@@ -347,7 +347,7 @@ fn tick_combat(
             let dmg = revenge_damage(atk);
             let _ = target.hurt(host, "minecraft:mob_attack", dmg, Some(animal), Some(animal));
             job.last_strike = now;
-            with_rt(|rt| rt.combat.insert(animal.id(), job));
+            with_rt(|rt| rt.combat.insert(animal.id().get(), job));
             true
         }
     }
@@ -463,7 +463,7 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
             continue;
         };
         if best_colonist.is_none_or(|(bd, _, _, _)| d2 < bd) {
-            best_colonist = Some((d2, cid, pe.id(), bed));
+            best_colonist = Some((d2, cid, pe.id().get(), bed));
         }
     }
     if let Some((_, cid, pe_id, bed)) = best_colonist {
@@ -485,10 +485,11 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
     let mut best_animal: Option<(f64, u32, Pos)> = None;
     for row in &camp.herd {
         let Some(ae) = level.entity_by_uuid(host, EntityUuid(row.uuid)) else { continue };
-        if ae.id() == animal_id || ae.is_alive(host) != Some(true) {
+        let ae_id = ae.id().get();
+        if ae_id == animal_id || ae.is_alive(host) != Some(true) {
             continue;
         }
-        let f = super::table::get(ae.id());
+        let f = super::table::get(ae_id);
         if !f.downed || !f.tamed || f.corpse {
             continue;
         }
@@ -498,7 +499,7 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
             occupied_animal_beds.push(bp);
             continue;
         }
-        if claimed_patients.contains(&RescuePatient::Animal(ae.id())) {
+        if claimed_patients.contains(&RescuePatient::Animal(ae_id)) {
             continue;
         }
         let d2 = core::dist_sq_3(animal_pos, ap);
@@ -509,7 +510,7 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
             continue;
         };
         if best_animal.is_none_or(|(bd, _, _)| d2 < bd) {
-            best_animal = Some((d2, ae.id(), bed));
+            best_animal = Some((d2, ae_id, bed));
         }
     }
     best_animal.map(|(_, ae_id, bed)| RescueJob {
@@ -523,11 +524,11 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
 }
 
 fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, animal: EntityRef, data: &AnimalData, now: u64) -> bool {
-    let existing = with_rt(|rt| rt.rescue.get(&animal.id()).copied());
+    let existing = with_rt(|rt| rt.rescue.get(&animal.id().get()).copied());
     if !core::can_rescue(data) {
         if let Some(job) = existing {
             let pos = animal.position(&*host);
-            abort_rescue(host, animal.id(), job, pos);
+            abort_rescue(host, animal.id().get(), job, pos);
         }
         return false;
     }
@@ -536,9 +537,9 @@ fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, an
 
     let mut job = match existing {
         Some(j) => j,
-        None => match start_rescue(&*host, level, state, animal.id(), ap, colony_id, now) {
+        None => match start_rescue(&*host, level, state, animal.id().get(), ap, colony_id, now) {
             Some(j) => {
-                with_rt(|rt| rt.rescue.insert(animal.id(), j));
+                with_rt(|rt| rt.rescue.insert(animal.id().get(), j));
                 j
             }
             None => return false,
@@ -557,7 +558,7 @@ fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, an
 
     match core::rescue_step(job.phase, now, job.started, target_d2, valid) {
         RescueStep::Abort => {
-            abort_rescue(host, animal.id(), job, Some(ap));
+            abort_rescue(host, animal.id().get(), job, Some(ap));
             false
         }
         RescueStep::MoveToPatient => {
@@ -575,10 +576,10 @@ fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, an
                 let _ = patient.teleport_to(host, [ap[0], ap[1] + CARRY_Y_OFFSET, ap[2]], None);
                 job.phase = RescuePhase::Carrying;
                 job.started = now;
-                with_rt(|rt| rt.rescue.insert(animal.id(), job));
+                with_rt(|rt| rt.rescue.insert(animal.id().get(), job));
                 true
             } else {
-                abort_rescue(host, animal.id(), job, Some(ap));
+                abort_rescue(host, animal.id().get(), job, Some(ap));
                 false
             }
         }
@@ -591,7 +592,7 @@ fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, an
             true
         }
         RescueStep::LayDown => {
-            with_rt(|rt| rt.rescue.remove(&animal.id()));
+            with_rt(|rt| rt.rescue.remove(&animal.id().get()));
             let bed_pt = [f64::from(job.bed[0]) + 0.5, f64::from(job.bed[1]) + 0.25, f64::from(job.bed[2]) + 0.5];
             if let Some(patient) = host.entity(job.patient_entity) {
                 set_down_carried(host, patient, bed_pt);
@@ -622,7 +623,7 @@ fn drop_main_hand(host: &mut dyn ServerHost, level: LevelRef, animal: EntityRef)
 }
 
 fn abort_haul(host: &mut dyn ServerHost, level: LevelRef, animal: EntityRef, job: HaulJob) {
-    with_rt(|rt| rt.haul.remove(&animal.id()));
+    with_rt(|rt| rt.haul.remove(&animal.id().get()));
     if job.phase == HaulPhase::Delivering {
         drop_main_hand(host, level, animal);
     }
@@ -664,7 +665,7 @@ fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64;
     let mut best: Option<(f64, u32, [f64; 3])> = None;
 
     let _ = level.visit_entities_in(host, min, max, &mut |e| {
-        if claimed.contains(&e.id()) {
+        if claimed.contains(&e.id().get()) {
             return std::ops::ControlFlow::Continue(());
         }
         let Some(ie) = host.item_entity(e) else {
@@ -684,7 +685,7 @@ fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64;
         if non_empty {
             let d2 = core::dist_sq_3(animal_pos, ip);
             if best.is_none_or(|(bd, _, _)| d2 < bd) {
-                best = Some((d2, e.id(), ip));
+                best = Some((d2, e.id().get(), ip));
             }
         }
         std::ops::ControlFlow::Continue(())
@@ -696,7 +697,7 @@ fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64;
 }
 
 fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: EntityRef, data: &AnimalData, now: u64) -> bool {
-    let existing = with_rt(|rt| rt.haul.get(&animal.id()).copied());
+    let existing = with_rt(|rt| rt.haul.get(&animal.id().get()).copied());
     if !core::can_haul(data) {
         if let Some(job) = existing {
             abort_haul(host, level, animal, job);
@@ -719,7 +720,7 @@ fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: 
             }
             match start_haul(&*host, level, state, ap, colony_id, now) {
                 Some(j) => {
-                    with_rt(|rt| rt.haul.insert(animal.id(), j));
+                    with_rt(|rt| rt.haul.insert(animal.id().get(), j));
                     j
                 }
                 None => return false,
@@ -773,7 +774,7 @@ fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: 
                 let _ = item_e.discard(host);
                 job.phase = HaulPhase::Delivering;
                 job.started = now;
-                with_rt(|rt| rt.haul.insert(animal.id(), job));
+                with_rt(|rt| rt.haul.insert(animal.id().get(), job));
                 true
             } else {
                 abort_haul(host, level, animal, job);
@@ -789,7 +790,7 @@ fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: 
             true
         }
         HaulStep::Deposit => {
-            with_rt(|rt| rt.haul.remove(&animal.id()));
+            with_rt(|rt| rt.haul.remove(&animal.id().get()));
             let Some(living) = host.living(animal) else { return false };
             let held = living.with_equipment(&*host, EquipmentSlot::MainHand, |v| v.project()).flatten();
             let _ = living.set_equipment(host, EquipmentSlot::MainHand, None);

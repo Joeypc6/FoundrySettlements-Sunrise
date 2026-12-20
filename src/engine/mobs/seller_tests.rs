@@ -10,7 +10,7 @@ use crate::engine::screens::closed_core;
 use crate::engine::state::{Deferred, QUEUE_TEST_LOCK, take_deferred};
 use crate::line;
 use mod_api::prelude::{
-    DataMapsBackend, EntitiesHost, EntityLifetimeBackend, EntityPositionBackend, LevelEntitiesBackend, LevelTimeBackend, PlayerModesBackend,
+    DataMapsBackend, EntitiesBackend, EntitiesHost, EntityLifetimeBackend, EntityPositionBackend, LevelEntitiesBackend, LevelTimeBackend, PlayerModesBackend,
     PlayerWorldBackend, PlayersHost,
 };
 use mod_api::testing::FakeHost;
@@ -100,7 +100,7 @@ impl Till for TestTill {
     }
 
     fn read(&self, _host: &mut dyn ServerHost, mob: EntityRef) -> Stored {
-        match self.store.lock().unwrap().mobs.get(&mob.id()) {
+        match self.store.lock().unwrap().mobs.get(&mob.id().get()) {
             None => Stored::Absent,
             Some(saved) => from_saved(saved).map_or(Stored::Bad, Stored::Data),
         }
@@ -112,7 +112,7 @@ impl Till for TestTill {
             return Err(());
         }
         self.data_writes.set(self.data_writes.get() + 1);
-        self.store.lock().unwrap().mobs.insert(mob.id(), to_saved(data).ok_or(())?);
+        self.store.lock().unwrap().mobs.insert(mob.id().get(), to_saved(data).ok_or(())?);
         Ok(())
     }
 
@@ -417,9 +417,9 @@ fn a_saved_seller_survives_the_codec_and_bad_data_is_never_reseeded() {
     r.till.def = Some(SellerDef { currency: EMERALD.into(), purse: [5, 5], ..Default::default() });
     let entity = r.host.entity(r.till.entities[&m]).unwrap();
     for saved in [bad, to_saved(&SellerData::default()).unwrap()] {
-        r.till.store.lock().unwrap().mobs.insert(entity.id(), saved.clone());
+        r.till.store.lock().unwrap().mobs.insert(entity.id().get(), saved.clone());
         assert!(!ensure(&r.till, &mut r.host, entity, "minecraft:witch", m));
-        assert_eq!(r.till.store.lock().unwrap().mobs[&entity.id()], saved);
+        assert_eq!(r.till.store.lock().unwrap().mobs[&entity.id().get()], saved);
     }
     r.till.store.lock().unwrap().mobs.clear();
     assert!(ensure(&r.till, &mut r.host, entity, "minecraft:witch", m));
@@ -600,7 +600,7 @@ impl Host for GateHost {
 }
 impl Backend for GateHost {}
 mod_api::impl_host_areas!(GateHost, except(entities, players));
-mod_api::impl_backend_areas!(GateHost, except(data_maps, entity_lifetime, entity_position, level_entities, level_time, player_modes, player_world));
+mod_api::impl_backend_areas!(GateHost, except(data_maps, entities, entity_lifetime, entity_position, level_entities, level_time, player_modes, player_world));
 impl ServerHost for GateHost {}
 mod_api::impl_server_host_areas!(GateHost);
 
@@ -617,6 +617,11 @@ impl PlayersHost for GateHost {
         self.fake.player(uuid)
     }
 }
+impl EntitiesBackend for GateHost {
+    fn player_body(&self, player: PlayerRef) -> Option<PlayerBodyRef> {
+        EntitiesBackend::player_body(&self.fake, player)
+    }
+}
 impl DataMapsBackend for GateHost {
     fn data_map_value(&self, registry: &str, entry: &str, map: &str) -> Result<Option<&Tag>, DataMapError> {
         assert_eq!((registry, map), ("minecraft:entity_type", DATA_MAP));
@@ -625,12 +630,12 @@ impl DataMapsBackend for GateHost {
 }
 impl EntityLifetimeBackend for GateHost {
     fn entity_is_alive(&self, entity: EntityRef) -> Option<bool> {
-        Some(!self.dead.contains(&entity.id()))
+        Some(!self.dead.contains(&entity.id().get()))
     }
 }
 impl EntityPositionBackend for GateHost {
     fn entity_position(&self, entity: EntityRef) -> Option<[f64; 3]> {
-        self.positions.get(&entity.id()).copied()
+        self.positions.get(&entity.id().get()).copied()
     }
 }
 impl LevelEntitiesBackend for GateHost {

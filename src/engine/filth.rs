@@ -276,8 +276,9 @@ pub fn slow_pass(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     for p in host.players().server_players() {
         // A player gone to another dimension, or the rule turned off, loses the modifier.
         let who = Walker::Player { slowed: players_too };
-        let want = if p.level(&*host) == Some(level) { underfoot(&*host, level, who, p.entity()) } else { 0.0 };
-        set_slow(host, p.entity(), want);
+        let Some(body) = p.body(&*host) else { continue };
+        let want = if p.level(&*host) == Some(level) { underfoot(&*host, level, who, body.entity()) } else { 0.0 };
+        set_slow(host, body.entity(), want);
     }
     for uuid in colonists {
         let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
@@ -399,7 +400,7 @@ pub fn jade_line(host: &mut dyn ServerHost, pos: Pos) -> Option<Line> {
 
 /// The block cell the player stands in.
 fn feet(host: &dyn ServerHost, source: &CommandSource) -> Result<Pos, Box<Text>> {
-    let at = player_of(source)?.entity().position(host).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
+    let at = player_of(source)?.body(host).and_then(|body| body.entity().position(host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
     // A hair up: standing on a decal's block or a path is still the cell above the floor.
     Ok([at[0].floor() as i32, (at[1] + 0.1).floor() as i32, at[2].floor() as i32])
 }

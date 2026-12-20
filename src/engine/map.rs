@@ -78,7 +78,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     let Some(areas) = cache.as_ref() else { return };
     for player in players {
         let uuid = player.uuid();
-        let Some(at) = player.entity().position(&*host) else { continue };
+        let Some(at) = player.body(&*host).and_then(|body| body.entity().position(&*host)) else { continue };
         let at = at.map(|v| v.floor() as i32);
         if player.level(&*host) == Some(level) {
             with_state(|s| {

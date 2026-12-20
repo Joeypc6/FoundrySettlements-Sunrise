@@ -31,7 +31,7 @@ pub fn colony_players(host: &dyn ServerHost, level: LevelRef, players: &[u128], 
             if player.level(host) != Some(level) || player.game_mode(host) == Some(GameMode::Spectator) {
                 return false;
             }
-            player.entity().position(host).is_some_and(|at| {
+            player.body(host).and_then(|b| b.entity().position(host)).is_some_and(|at| {
                 let c = chunk([at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32]);
                 (c[0] - home[0]).abs() <= chunks && (c[1] - home[1]).abs() <= chunks
             })

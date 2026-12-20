@@ -232,7 +232,7 @@ impl Hooks for Mod {
             engine::faction_npcs::joined(&*host, event.subject, event.kind);
         } else {
             engine::raiders::joined(host, event.subject, event.kind);
-            engine::raid_world::joined(event.subject.id(), event.kind);
+            engine::raid_world::joined(event.subject.id().get(), event.kind);
             engine::prison_camp_world::joined(&*host, event.subject, event.kind);
             // FACTIONS-EVO S3
             engine::faction_npcs::joined(&*host, event.subject, event.kind);

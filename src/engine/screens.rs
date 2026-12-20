@@ -59,7 +59,7 @@ pub struct Open {
 /// Opens `screen` of the player's camp (the nearest one they're admitted to).
 pub fn open(host: &mut dyn ServerHost, player: PlayerRef, screen: Screen) -> Result<(), Text> {
     let uuid = player.uuid();
-    let at = player.entity().position(&*host);
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
     let camp_id = with_state(|s| camp_of(s, uuid, at).map(|i| (s.camps[i].owner, s.camps[i].name.clone())));
     // FACTIONS-EVO U1 (begin): a player without a camp may still open Factions.
     let camp_id = match camp_id {
@@ -130,7 +130,7 @@ pub fn colonist_interact(host: &mut dyn ServerHost, event: &EntityInteractEvent<
 /// The animal window: a colony animal's own colony, else the player's nearest one or none. False when refused.
 pub(crate) fn open_animal(host: &mut dyn ServerHost, player: PlayerRef, animal: u128, data: &crate::core::animals::AnimalData) -> bool {
     let uuid = player.uuid();
-    let at = player.entity().position(&*host);
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
     let camp_id = try_with_state(|s| {
         let camp = match data.owner {
             Some(crate::core::animals::Owner::Colony(id)) => s.camps.iter().find(|c| c.colony_id == id),
@@ -171,7 +171,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
             }
         });
     }
-    let viewer_pos = player.entity().position(&*host).map(crate::core::camp::block_of);
+    let viewer_pos = player.body(&*host).and_then(|b| b.entity().position(&*host)).map(crate::core::camp::block_of);
     let now = host.level(DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     // FACTIONS-EVO U1 / W1-abandoned: campless windows (Factions without a camp, Reactivate).
     let mut seller = None;
@@ -505,11 +505,12 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         return;
     }
     if let Screen::Butcher(pos) = screen {
-        let near = player.entity().position(&*host).is_some_and(|at| {
+        let entity = player.body(&*host).map(|b| b.entity());
+        let near = entity.and_then(|e| e.position(&*host)).is_some_and(|at| {
             let d = [at[0] - f64::from(pos[0]) - 0.5, at[1] - f64::from(pos[1]) - 0.5, at[2] - f64::from(pos[2]) - 0.5];
             d.iter().map(|v| v * v).sum::<f64>() <= 64.0
         });
-        let present = player.entity().level(&*host).filter(|level| level.dimension().id(&*host) == Some(DIMENSION)).and_then(|l| l.block_state(&*host, pos)).and_then(|s| s.block().id(&*host)).is_some_and(|id| id == crate::core::animals::BUTCHER_TABLE);
+        let present = entity.and_then(|e| e.level(&*host)).filter(|level| level.dimension().id(&*host) == Some(DIMENSION)).and_then(|l| l.block_state(&*host, pos)).and_then(|s| s.block().id(&*host)).is_some_and(|id| id == crate::core::animals::BUTCHER_TABLE);
         if !near || !present { return }
     }
     // REPAIR-RP2 / REPAIR-RP5
@@ -634,7 +635,7 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
 fn mark_wild_animal(host: &mut dyn ServerHost, viewer: u128, camp_id: &CampKey, entity: EntityRef, click: &crate::core::animals::AnimalClick, data: &crate::core::animals::AnimalData) {
     let kind = crate::engine::kind_of(&*host, entity);
     let Some(def) = super::animals::def(&*host, &kind).filter(|d| d.tameable()) else { return };
-    let flags = super::animals::table::get(entity.id());
+    let flags = super::animals::table::get(entity.id().get());
     if flags.corpse {
         return;
     }
@@ -1030,7 +1031,7 @@ pub fn flush(host: &mut dyn ServerHost, time: u64) {
     });
     for (uuid, camp_id, scroll) in due {
         let Some(player) = host.player(uuid) else { continue };
-        let viewer_pos = player.entity().position(&*host).map(crate::core::camp::block_of);
+        let viewer_pos = player.body(&*host).and_then(|b| b.entity().position(&*host)).map(crate::core::camp::block_of);
         let built = with_camp(host, &camp_id, Screen::Activity, uuid, viewer_pos, |camp, live| ui::build::view(camp, Screen::Activity, uuid, live, scroll));
         let Some((view, targets)) = built else { continue };
         let bytes = view.encode();

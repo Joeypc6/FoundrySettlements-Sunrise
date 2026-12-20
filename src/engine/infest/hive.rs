@@ -354,7 +354,7 @@ fn known_hives(host: &dyn Host, level: LevelRef, state: &State, at: Option<Pos>)
 }
 
 fn block_pos(host: &dyn Host, player: PlayerRef) -> Option<Pos> {
-    player.entity().position(host).map(|p| p.map(|v| v.floor() as i32))
+    player.body(host)?.entity().position(host).map(|p| p.map(|v| v.floor() as i32))
 }
 
 fn at_text(p: Pos) -> [Text; 3] {

@@ -229,7 +229,7 @@ fn sync_blocks(host: &mut dyn ClientHost) {
     let code = if now.is_on() { 1 } else { 2 };
     let ep = epoch();
     if TINT_SYNCED.load(Ordering::Relaxed) != code || TINT_EPOCH.load(Ordering::Relaxed) != ep {
-        if let Some(pos) = host.local_player().and_then(|p| p.entity().position(&*host)) {
+        if let Some(pos) = host.local_player().and_then(|p| p.body(&*host)).and_then(|body| body.entity().position(&*host)) {
             TINT_SYNCED.store(code, Ordering::Relaxed);
             TINT_EPOCH.store(ep, Ordering::Relaxed);
             remesh_around(host, pos);
@@ -328,11 +328,11 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     }
     let Some(player) = host.local_player() else { return };
     let Some(level) = player.level(&*host) else { return };
-    let Some(here) = player.entity().position(&*host) else { return };
+    let Some(here) = player.body(&*host).and_then(|body| body.entity().position(&*host)) else { return };
     let (min, max) = ([here[0] - RANGE, here[1] - RANGE, here[2] - RANGE], [here[0] + RANGE, here[1] + RANGE, here[2] + RANGE]);
     let mut at: Vec<[f64; 3]> = Vec::new();
     let _ = level.visit_entities_in(&*host, min, max, &mut |e: EntityRef| {
-        if ids.contains(&e.id()) {
+        if ids.contains(&e.id().get()) {
             if let Some(p) = e.position(&*host) {
                 at.push(p);
             }

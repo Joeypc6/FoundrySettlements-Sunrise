@@ -43,7 +43,7 @@ fn entity_name(host: &dyn Host, entity: EntityRef, kind: &str) -> String {
 }
 
 fn sync_loaded_colony_animal(host: &mut dyn ServerHost, state: &mut State, entity: EntityRef, uuid: u128) {
-    if entity.is_alive(&*host) != Some(true) || super::table::get(entity.id()).corpse {
+    if entity.is_alive(&*host) != Some(true) || super::table::get(entity.id().get()).corpse {
         return;
     }
     let Some(data) = super::read(host, entity) else {
@@ -76,7 +76,7 @@ fn sync_loaded_colony_animal(host: &mut dyn ServerHost, state: &mut State, entit
 /// `entity_join_level`: queues a colony-owned animal so it re-adds/refreshes itself on the next tick.
 /// Never locks the state (spec 0.2, 5.7).
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, _kind: &str) {
-    let flags = super::table::get(entity.id());
+    let flags = super::table::get(entity.id().get());
     if flags.corpse {
         return;
     }
@@ -111,7 +111,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
                 i += 1;
                 continue;
             };
-            if entity.is_alive(&*host) != Some(true) || super::table::get(entity.id()).corpse {
+            if entity.is_alive(&*host) != Some(true) || super::table::get(entity.id().get()).corpse {
                 camp.herd.remove(i);
                 state.dirty = true;
                 continue;
@@ -237,7 +237,7 @@ fn format_herd_row(row: &HerdAnimal, loaded: bool) -> String {
 
 /// `/foundry animals`: lists the colony's herd rows for the camp the player is in (or owns).
 pub fn list(host: &mut dyn ServerHost, player: PlayerRef) -> Vec<Text> {
-    let pos = entity_pos_i32(&*host, player.entity());
+    let pos = player.body(&*host).map_or([0, 0, 0], |body| entity_pos_i32(&*host, body.entity()));
     let player_uuid = player.uuid();
     let rows: Vec<HerdAnimal> = try_with_state(|state| {
         if let Some(camp) = state.camps.iter().find(|c| Claim::of(c).holds(pos)) {
@@ -272,7 +272,7 @@ pub fn mark(host: &mut dyn ServerHost, animal: EntityRef, marks: Marks) -> bool 
     if core_tame::forbidden_kind(&kind) || super::def(&*host, &kind).is_none() {
         return false;
     }
-    let flags = super::table::get(animal.id());
+    let flags = super::table::get(animal.id().get());
     if flags.corpse {
         return false;
     }

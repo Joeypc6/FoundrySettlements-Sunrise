@@ -59,7 +59,7 @@ fn read_flags(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, prev: Op
 }
 
 fn mutate(host: &mut dyn ServerHost, entity: EntityRef, edit: impl FnOnce(&mut Flags)) {
-    let id = entity.id();
+    let id = entity.id().get();
     let present = TABLE.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|t| t.contains_key(&id));
     let seed = if present {
         None
@@ -86,7 +86,7 @@ pub fn join(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
         return;
     }
     let mut guard = TABLE.write().unwrap_or_else(|e| e.into_inner());
-    guard.get_or_insert_with(HashMap::new).insert(entity.id(), flags);
+    guard.get_or_insert_with(HashMap::new).insert(entity.id().get(), flags);
 }
 
 /// S0.
@@ -138,9 +138,10 @@ pub fn set_mob_tag(host: &mut dyn ServerHost, entity: EntityRef, tag: MobTag, on
     }
     let mut guard = TABLE.write().unwrap_or_else(|e| e.into_inner());
     let map = guard.get_or_insert_with(HashMap::new);
-    let prev = map.get(&entity.id()).copied().unwrap_or_default();
+    let id = entity.id().get();
+    let prev = map.get(&id).copied().unwrap_or_default();
     let updated = sync_flags(prev, &kind, def.as_ref(), &tags, data_rule.as_ref(), saved.as_ref(), false);
-    map.insert(entity.id(), updated);
+    map.insert(id, updated);
     updated
 }
 

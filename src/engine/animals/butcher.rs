@@ -22,7 +22,7 @@ pub fn register(r: &mut dyn Registrar) {
 }
 
 fn is_corpse(host: &dyn Host, entity: EntityRef) -> bool {
-    super::table::get(entity.id()).corpse || has_tag(host, entity, TAG_CORPSE)
+    super::table::get(entity.id().get()).corpse || has_tag(host, entity, TAG_CORPSE)
 }
 
 fn is_axe(host: &dyn Host, item: ItemKey) -> bool {
@@ -46,7 +46,8 @@ fn wear_player_hand(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRe
     if player.game_mode(&*host) == Some(GameMode::Creative) {
         return;
     }
-    let Some(living) = host.living(player.entity()) else { return };
+    let Some(body) = player.body(&*host) else { return };
+    let Some(living) = host.living(body.entity()) else { return };
     let Some(stack) = living.with_hand_item(&*host, hand, |v| v.project()).flatten() else { return };
     if let Ok(worn) = stack.hurt_and_break(host, level, 1, None) {
         let _ = living.set_hand_item(host, hand, worn);
@@ -91,7 +92,7 @@ pub fn butcher(w: &mut SunriseWorld<'_, '_>, _c: ColonistId, body_entity: Entity
     let stage = corpse_state.map(|cs| body::stage(&cs)).unwrap_or(Stage::Fresh);
     let parts_factor = corpse_state.map_or(1.0, |cs| body::parts_yield_factor(cs.missing_parts));
     let effective = factor.max(0.0) * body::yield_factor(stage) * stage_size_scale(&*host, body_entity) * parts_factor;
-    let roll = super::tame::next_roll(now ^ u64::from(body_entity.id()));
+    let roll = super::tame::next_roll(now ^ u64::from(body_entity.id().get()));
     let bones = body::bones_for(stage, roll);
     let burnt = corpse_state.is_some_and(|cs| cs.burnt);
     let drop_at = [f64::from(table[0]) + 0.5, f64::from(table[1]) + 1.0, f64::from(table[2]) + 0.5];
@@ -120,7 +121,8 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
         return None;
     }
     let player = host.players().acting_player()?;
-    let sneaking = player.entity().is_shift_key_down(&*host) == Some(true) || player.entity().is_crouching(&*host) == Some(true);
+    let player_entity = player.body(&*host)?.entity();
+    let sneaking = player_entity.is_shift_key_down(&*host) == Some(true) || player_entity.is_crouching(&*host) == Some(true);
     if !sneaking {
         return None;
     }
@@ -134,7 +136,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     let stage = corpse_state.map(|cs| body::stage(&cs)).unwrap_or(Stage::Fresh);
     let parts_factor = corpse_state.map_or(1.0, |cs| body::parts_yield_factor(cs.missing_parts));
     let factor = body::yield_factor(stage) * stage_size_scale(&*host, entity) * parts_factor;
-    let roll = super::tame::next_roll(now ^ u64::from(entity.id()));
+    let roll = super::tame::next_roll(now ^ u64::from(entity.id().get()));
     let bones = body::bones_for(stage, roll);
     let burnt = corpse_state.is_some_and(|cs| cs.burnt);
     let at = entity.position(&*host).unwrap_or_default();
@@ -146,7 +148,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     set_no_gravity(host, entity, false);
     super::table::set_corpse(host, entity, false);
 
-    let hurt_ok = entity.hurt(host, "minecraft:player_attack", PLAYER_BUTCHER_DAMAGE, Some(player.entity()), Some(player.entity())) == Some(true);
+    let hurt_ok = entity.hurt(host, "minecraft:player_attack", PLAYER_BUTCHER_DAMAGE, Some(player_entity), Some(player_entity)) == Some(true);
     if !hurt_ok || entity.is_alive(&*host) == Some(true) {
         let _ = entity.kill(host);
     }

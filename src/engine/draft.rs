@@ -105,7 +105,7 @@ fn toggle_draft_by_uuid(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128
 
 fn toggle_looked_at(host: &mut dyn ServerHost, player: PlayerRef) {
     let Some((level, now)) = here(host, player) else { return };
-    let me = player.entity();
+    let Some(me) = player.body(&*host).map(|body| body.entity()) else { return };
     let (Some(eye), Some(view)) = (me.eye_position(&*host), me.view_vector(&*host)) else { return };
     let end = [eye[0] + view[0] * REACH, eye[1] + view[1] * REACH, eye[2] + view[2] * REACH];
     let wall = me.pick(&*host, REACH, false).filter(|h| !h.miss).map(|h| (0..3).map(|k| (h.location[k] - eye[k]).powi(2)).sum::<f64>().sqrt());
@@ -195,7 +195,7 @@ pub fn entity_interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<
     if !colonist && !attackable_mob(colonist, is_mob, alive) {
         return None;
     }
-    let (at, target) = (player.entity().position(&*host)?, entity.position(&*host)?);
+    let (at, target) = (player.body(&*host)?.entity().position(&*host)?, entity.position(&*host)?);
     let uuid = entity.uuid(host)?;
     let who = player.uuid();
     let bypass = townhall::op_bypass(host, who);
@@ -240,7 +240,7 @@ fn move_click(host: &mut dyn ServerHost, click: &BlockClick<'_>) -> Option<MoveC
         return None;
     }
     let (level, now) = here(host, player)?;
-    let at = player.entity().position(&*host)?;
+    let at = player.body(&*host)?.entity().position(&*host)?;
     let bypass = townhall::op_bypass(host, player.uuid());
     let near = move_click_core(player.uuid(), bypass, at, click.pos, |u| level.entity_by_uuid(&*host, EntityUuid(u))?.position(&*host));
     (near == Some(true)).then_some(MoveClick { player, level, now, bypass })

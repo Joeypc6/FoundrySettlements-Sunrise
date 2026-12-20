@@ -130,7 +130,7 @@ fn take_raw_hits(id: u32) -> Vec<CapturedHit> {
 
 pub fn take_hits(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Vec<HitCtx> {
     let Some(entity) = find(host, level, uuid) else { return Vec::new() };
-    take_raw_hits(entity.id())
+    take_raw_hits(entity.id().get())
         .into_iter()
         .filter_map(|cap| match cap {
             CapturedHit::Resolved(hit) => Some(hit),
@@ -234,7 +234,7 @@ pub fn rules(host: &dyn ServerHost, level: LevelRef, uuid: u128, walking: bool, 
     if fight.len() >= FIGHT_CAP {
         fight.clear();
     }
-    let env = fight.entry(entity.id()).or_insert(Env { walking, floor, last: None });
+    let env = fight.entry(entity.id().get()).or_insert(Env { walking, floor, last: None });
     (env.walking, env.floor) = (walking, floor);
 }
 

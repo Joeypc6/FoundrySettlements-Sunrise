@@ -75,7 +75,7 @@ fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef,
 fn mob_facts(host: &mut dyn ServerHost, player: u128, e: EntityRef, kind: &str) -> jade_view::MobFacts {
     use crate::core::animals::TAG_CORPSE;
     use crate::core::mobs::{TAG_LOOT, TAG_RISEN, TAG_VISITOR};
-    let corpse = super::animals::table::get(e.id()).corpse;
+    let corpse = super::animals::table::get(e.id().get()).corpse;
     let tags = e.tags(&*host);
     let has = |tag: &str| tags.as_ref().is_some_and(|t| t.contains(tag));
     let mut facts = jade_view::MobFacts { corpse: corpse || has(TAG_CORPSE), risen: has(TAG_RISEN), visitor: has(TAG_VISITOR), stolen: has(TAG_LOOT), ..Default::default() };
@@ -152,7 +152,7 @@ fn animal_lines(host: &mut dyn ServerHost, req: &jade::Request, e: EntityRef, li
             }),
             None => (None, None, false),
         };
-        found = jade_view::lines(super::animals::table::get(e.id()), &data, def.as_ref(), owner_name.as_deref(), master_name.as_deref(), details, show_training, now);
+        found = jade_view::lines(super::animals::table::get(e.id().get()), &data, def.as_ref(), owner_name.as_deref(), master_name.as_deref(), details, show_training, now);
         facts.pack = details.then(|| pack_fill(&data, def.as_ref())).flatten();
     }
     found.extend(jade_view::mob_lines(facts));

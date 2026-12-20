@@ -62,7 +62,7 @@ fn due<S: PartialEq, P>(waiting: Vec<(u128, S, ContributionRequest)>, mut curren
 }
 
 fn session(host: &dyn ServerHost, player: PlayerRef) -> Option<Session> {
-    Some((player.entity().id(), player.level(host)?))
+    Some((player.body(host)?.entity().id().get(), player.level(host)?))
 }
 
 /// The packet side: it only reads the host and queues, since the game is busy with this player's turn.
@@ -79,7 +79,7 @@ pub fn drain(host: &mut dyn ServerHost) {
     let waiting = std::mem::take(&mut inbox().waiting);
     let asks = due(waiting, |uuid| {
         let player = host.player(uuid)?;
-        if player.entity().is_alive(&*host) != Some(true) { return None; }
+        if player.body(&*host)?.entity().is_alive(&*host) != Some(true) { return None; }
         Some((session(&*host, player)?, player))
     });
     for (player, ask) in asks {
@@ -367,7 +367,7 @@ fn ghost_cell_open(host: &dyn ClientHost, pos: Pos) -> bool {
 
 fn hand_item(host: &dyn ClientHost, hand: Hand) -> Option<String> {
     let player = host.local_player()?;
-    let stack = host.living(player.entity())?.with_hand_item(host, hand, |v| v.project())??;
+    let stack = host.living(player.body(host)?.entity())?.with_hand_item(host, hand, |v| v.project())??;
     (stack.count() > 0).then(|| stack.item().id(host).map(str::to_owned)).flatten()
 }
 
@@ -392,7 +392,7 @@ pub fn interaction_key(host: &mut dyn ClientHost, event: &mut InteractionKeyMapp
     // Sneaking with an item in hand skips the block's own use.
     let sneaking = player.and_then(|p| p.is_secondary_use_active(&*host)) == Some(true);
     let may_build = player.and_then(|p| p.may_build(&*host)) != Some(false);
-    let yaw = player.and_then(|p| p.entity().rotation(&*host)).map_or(0.0, |r| r[0]);
+    let yaw = player.and_then(|p| p.body(&*host)).and_then(|b| b.entity().rotation(&*host)).map_or(0.0, |r| r[0]);
     let aim = match host.crosshair_target() {
         Some(CrosshairTarget::Block { pos, state, hit }) => Some(Aim {
             pos: [pos.x, pos.y, pos.z],
@@ -599,7 +599,10 @@ pub(crate) fn validate(
     player: PlayerRef,
     ask: ContributionRequest,
 ) -> Validation {
-    if player.is_fake(&*host) != Some(false) || player.entity().is_alive(&*host) != Some(true) {
+    let Some(body) = player.body(&*host) else {
+        refuse!();
+    };
+    if player.is_fake(&*host) != Some(false) || body.entity().is_alive(&*host) != Some(true) {
         refuse!();
     }
     let Some(level) = player
@@ -608,7 +611,7 @@ pub(crate) fn validate(
     else {
         refuse!();
     };
-    let entity = player.entity();
+    let entity = body.entity();
     let Some(eye) = entity.eye_position(&*host) else {
         refuse!();
     };
@@ -710,7 +713,7 @@ impl RefundTransport<ItemStack> for PlayerRefund<'_> {
 }
 
 fn refund(host: &mut dyn ServerHost, player: PlayerRef, slot: u32, stack: ItemStack) -> Option<ItemStack> {
-    let entity = player.entity();
+    let Some(entity) = player.body(&*host).map(|b| b.entity()) else { return Some(stack) };
     let Some(level) = player.level(&*host) else { return Some(stack) };
     if entity.is_alive(&*host) != Some(true) || entity.level(&*host) != Some(level) || entity.position(&*host).is_none() {
         return Some(stack);

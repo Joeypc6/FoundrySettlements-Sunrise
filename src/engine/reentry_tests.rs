@@ -9,8 +9,8 @@
 //!
 //! ## The op -> hook table (`hooks_of`)
 //!
-//! It mirrors the SDK at the pin, main `846e8b1944d5bfce2578a65685952165eb133aee` (**re-check it whenever the SDK
-//! base moves**). It was checked against the source at `8d520dc2653fcc6d9c9dd76a4920df25dfd904f8`; review rollup 303 on
+//! It mirrors the SDK at the pin, main `206002f75491e35945f17d62335632c81f4a8c73` (**re-check it whenever the SDK
+//! base moves**). Against `846e8b1944d5bfce2578a65685952165eb133aee` no hook below was added, removed or moved: its fire sites only gained the `lp` turn argument. It was checked against the source at `8d520dc2653fcc6d9c9dd76a4920df25dfd904f8`; review rollup 303 on
 //! top of it (#7596, #7817, #7947, #8091, #8288: rendering, worldgen, registries) changes none of these dispatch paths,
 //! and neither does rollup 304 (#8289 loot luck, #8291 `entity_set_pose`, #8293 vetoes on item frames, composters
 //! and droppers: none of the ops below puts an item into one).

@@ -119,7 +119,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
                     if let Some(target) = target_living {
                         drive_target(host, phantom, target);
                     }
-                    tracked.push(Nightmare { entity_id: phantom.id(), camp_owner: camp.owner, colonist_id: c.id });
+                    tracked.push(Nightmare { entity_id: phantom.id().get(), camp_owner: camp.owner, colonist_id: c.id });
                     alive += 1;
                 }
             }
@@ -133,7 +133,7 @@ fn live_ward_near(host: &dyn ServerHost, level: LevelRef, at: [f64; 3]) -> bool 
     let max = [at[0] + r, at[1] + r, at[2] + r];
     let mut found = false;
     let _ = level.visit_entities_in(host, min, max, &mut |other| {
-        if other.is_alive(host) == Some(true) && table::get(other.id()).tamed {
+        if other.is_alive(host) == Some(true) && table::get(other.id().get()).tamed {
             let kind = crate::engine::kind_of(host, other);
             if animals::def(host, &kind).and_then(|d| d.ward()) == Some(WardKind::Phantom) {
                 if let Some(op) = other.position(host) {

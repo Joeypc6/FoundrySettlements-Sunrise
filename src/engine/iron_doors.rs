@@ -440,7 +440,7 @@ pub fn settle(host: &mut dyn ServerHost, level: LevelRef, now: u64, camps: &[Cam
     }
     for p in host.players().server_players() {
         if p.level(&*host) == Some(level) {
-            if let Some(at) = p.entity().position(&*host) {
+            if let Some(at) = p.body(&*host).and_then(|body| body.entity().position(&*host)) {
                 folk.push(at);
             }
         }

@@ -209,7 +209,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
                         MasterRef::Player(puuid) => host
                             .player(puuid)
                             .filter(|p| p.level(&*host) == Some(level))
-                            .and_then(|p| p.entity().position(&*host)),
+                            .and_then(|p| p.body(&*host))
+                            .and_then(|body| body.entity().position(&*host)),
                     };
                     if let Some(mp) = mp {
                         let d2 = (ap[0] - mp[0]).powi(2) + (ap[1] - mp[1]).powi(2) + (ap[2] - mp[2]).powi(2);
@@ -249,7 +250,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
                             nuzzle_hits.push(cid);
                             spawn_hearts(host, animal);
                         } else if let Some(player) = host.player(camp.owner).filter(|p| p.level(&*host) == Some(level)) {
-                            if let Some(pp) = player.entity().position(&*host) {
+                            if let Some(pp) = player.body(&*host).and_then(|body| body.entity().position(&*host)) {
                                 let d2 = (ap[0] - pp[0]).powi(2) + (ap[1] - pp[1]).powi(2) + (ap[2] - pp[2]).powi(2);
                                 if d2 <= nuzzle_d2 {
                                     spawn_hearts(host, animal);

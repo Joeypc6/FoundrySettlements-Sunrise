@@ -115,7 +115,7 @@ fn visit(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, camp: us
         return;
     }
     let inside = entity.position(&*host).is_some_and(|p| claim.holds(block_of(p)));
-    if !inside || data.theft_night == night + 1 || table::get(entity.id()).tamed || state.camps[camp].rt.stockpiles.is_empty() {
+    if !inside || data.theft_night == night + 1 || table::get(entity.id().get()).tamed || state.camps[camp].rt.stockpiles.is_empty() {
         return;
     }
     let Some(uuid) = entity.uuid(host) else { return };

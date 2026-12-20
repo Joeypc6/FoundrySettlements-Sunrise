@@ -154,7 +154,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     let rule = super::mob_rule(&*host, kind);
     let tags = read_tags(&*host, entity);
     let is_mob = host.mob(entity).is_some();
-    let id = entity.id();
+    let id = entity.id().get();
 
     let mut guard = CACHE.write().unwrap_or_else(|e| e.into_inner());
     let cache = guard.get_or_insert_with(Cache::default);
@@ -209,7 +209,7 @@ pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -
         return Flow::Continue;
     };
     let mob_entity = event.mob.entity();
-    let mob_id = mob_entity.id();
+    let mob_id = mob_entity.id().get();
     if super::table::get(mob_id).tamed {
         return Flow::Continue;
     }
@@ -247,7 +247,7 @@ pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -
         }
         Behaviour::Neutral => {
             let now = NOW.load(Ordering::Relaxed);
-            if !provoked_allows(mob_id as i32, target.entity().id() as i32, now) {
+            if !provoked_allows(mob_id as i32, target.entity().id().get() as i32, now) {
                 *event.new_target = None;
             }
             Flow::Continue
@@ -404,7 +404,7 @@ fn tick_driver(host: &mut dyn ServerHost, now: u64) {
                 }
                 match mob.target(&*host) {
                     Some(target) => {
-                        if !provoked_allows(id as i32, target.entity().id() as i32, now) {
+                        if !provoked_allows(id as i32, target.entity().id().get() as i32, now) {
                             clear_target(host, mob);
                         }
                     }

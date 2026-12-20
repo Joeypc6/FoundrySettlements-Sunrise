@@ -27,12 +27,12 @@ pub fn right_click(host: &mut dyn ServerHost, event: &mut RightClickItemEvent<'_
                 legacy_bodies::confirmed(&s.camps, &token, &body)
             }).unwrap_or(false);
             if committed {
-                if host.living(player.entity()).is_some_and(|living| living.set_hand_item(host, event.click.hand, None) == Ok(true)) {
+                if player.body(&*host).and_then(|body| host.living(body.entity())).is_some_and(|living| living.set_hand_item(host, event.click.hand, None) == Ok(true)) {
                     "The saved corpse is ready; the old body item was removed."
                 } else { "The old body item could not be removed; try again." }
             } else { "This body item is retained until its matching corpse is safely saved and the world is restarted, or because its identity is uncertain." }
         } else {
-            let location = player.entity().position(&*host);
+            let location = player.body(&*host).and_then(|body| body.entity().position(&*host));
             let overworld = player.level(&*host).is_some_and(|level| Some(level) == host.level(super::DIMENSION));
             if let Some(p) = location.filter(|_| overworld) {
                 let at = [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32];
@@ -56,7 +56,7 @@ pub fn right_click(host: &mut dyn ServerHost, event: &mut RightClickItemEvent<'_
                             Decision::Ready => {}
                         }
                         let Some(marked) = part_item::mark_body(&*host, stack, &body, &token) else { return "This body item could not be marked for migration."; };
-                        if !host.living(player.entity()).is_some_and(|living| living.set_hand_item(host, event.click.hand, Some(marked)) == Ok(true)) { return "This body item could not be marked for migration."; }
+                        if !player.body(&*host).and_then(|body| host.living(body.entity())).is_some_and(|living| living.set_hand_item(host, event.click.hand, Some(marked)) == Ok(true)) { return "This body item could not be marked for migration."; }
                         let now = player.level(&*host).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
                         legacy_bodies::create(&mut s.camps[target], token, body, at, now, colonist);
                         s.dirty = true;

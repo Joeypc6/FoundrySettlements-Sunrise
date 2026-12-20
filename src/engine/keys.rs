@@ -49,7 +49,7 @@ pub fn register(r: &mut dyn Registrar) {
 
 fn open_here(host: &mut dyn ServerHost, player: PlayerRef, screen: Screen) {
     let overworld = player.level(&*host).is_some_and(|l| host.level(DIMENSION) == Some(l));
-    let at = overworld.then(|| player.entity().position(&*host)).flatten();
+    let at = overworld.then(|| player.body(&*host).and_then(|body| body.entity().position(&*host))).flatten();
     let camp = at.and_then(|p| {
         let pos = p.map(|v| v.floor() as i32);
         with_state(|s| claims::own_colony_at(&s.camps, player.uuid(), pos).map(|i| (s.camps[i].owner, s.camps[i].name.clone())))

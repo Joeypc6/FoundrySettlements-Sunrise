@@ -226,7 +226,7 @@ fn buffer_at(host: &dyn ServerHost, player: PlayerRef, pos: Pos) -> Option<(Leve
     if host.level(super::DIMENSION) != Some(level) {
         return None;
     }
-    let at = player.entity().position(host)?;
+    let at = player.body(host)?.entity().position(host)?;
     let distance_sq: f64 = at.into_iter().zip(pos).map(|(a, b)| (a - f64::from(b) - 0.5).powi(2)).sum();
     if distance_sq > 64.0 {
         return None;
@@ -245,7 +245,7 @@ fn may_use_buffer(host: &dyn ServerHost, player: PlayerRef, pos: Pos) -> bool {
 }
 
 fn held_battery(host: &dyn ServerHost, player: PlayerRef) -> Option<(LivingRef, ItemStack, BatteryItem)> {
-    let living = host.living(player.entity())?;
+    let living = host.living(player.body(host)?.entity())?;
     let stack = living.with_hand_item(host, Hand::Main, |v| v.project()).flatten()?;
     let battery = read_battery(&ItemResource::of(&stack), stack.item().id(host)?)?;
     Some((living, stack, battery))
@@ -351,7 +351,7 @@ pub(crate) fn predict_buffer_click(host: &dyn ClientHost, event: &mut RightClick
     if event.click.hand != Hand::Main || event.click.dimension != LevelDimension::Overworld {
         return Flow::Continue;
     }
-    let is_buffer = host.local_player().and_then(|player| player.entity().level(host))
+    let is_buffer = host.local_player().and_then(|player| player.body(host)).and_then(|body| body.entity().level(host))
         .and_then(|level| level.block_state(host, event.click.pos))
         .and_then(|state| state.block().id(host))
         .is_some_and(|id| BatteryBufferSpec::from_block_id(id).is_some());
@@ -374,7 +374,7 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
         return Flow::Cancel;
     }
 
-    let crouching = player.entity().is_crouching(&*host).unwrap_or(false);
+    let crouching = player.body(&*host).and_then(|body| body.entity().is_crouching(&*host)).unwrap_or(false);
     let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
     let mut open = true;
     if let Some((snapshot, _)) = buffer_snapshot(pos, physical.clone()) {
