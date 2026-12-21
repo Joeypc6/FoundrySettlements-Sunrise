@@ -71,7 +71,21 @@ fn fill(cmds: &mut Vec<Cmd>, rect: Rect, colour: u32, bounds: Rect) {
     if let Some(rect) = clipped(rect, bounds) { cmds.push(Cmd::Fill { rect, argb: colour }); }
 }
 
-fn border(cmds: &mut Vec<Cmd>, r: Rect, colour: u32, bounds: Rect) {
+/// An unbroken curve of ink from one point to another, however far apart: short level and upright strokes that touch.
+fn ink_line([x0, y0]: [f32; 2], [x1, y1]: [f32; 2]) -> Vec<Rect> {
+    let point = |step: u8| {
+        let t = f32::from(step) / 64.0;
+        [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t * t * (3.0 - 2.0 * t)]
+    };
+    (0..64)
+        .flat_map(|step| {
+            let ([ax, ay], [bx, by]) = (point(step), point(step + 1));
+            [[ax.min(bx), ay, (bx - ax).abs() + 2.0, 2.0], [bx, ay.min(by), 2.0, (by - ay).abs() + 2.0]]
+        })
+        .collect()
+}
+
+pub(super) fn border(cmds: &mut Vec<Cmd>, r: Rect, colour: u32, bounds: Rect) {
     for side in [[r[0], r[1], r[2], 1.0], [r[0], r[1] + r[3] - 1.0, r[2], 1.0], [r[0], r[1], 1.0, r[3]], [r[0] + r[2] - 1.0, r[1], 1.0, r[3]]] {
         fill(cmds, side, colour, bounds);
     }
@@ -134,13 +148,7 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
         let b = card_rect(view, b.card.column, b.card.row);
         let (x0, y0, x1, y1) = (a[0] + a[2], a[1] + a[3] / 2.0, b[0], b[1] + b[3] / 2.0);
         let colour = if path[from] && path[to] { 0xFF9B5424 } else { 0xFF765B3D };
-        for step in 0..=64 {
-            let t = step as f32 / 64.0;
-            let smooth = t * t * (3.0 - 2.0 * t);
-            let x = x0 + (x1 - x0) * t;
-            let y = y0 + (y1 - y0) * smooth;
-            fill(cmds, [x, y, 2.0, 2.0], colour, bounds);
-        }
+        for piece in ink_line([x0, y0], [x1, y1]) { fill(cmds, piece, colour, bounds); }
     }
     let mut row = 0u16;
     for node in nodes {
@@ -194,6 +202,19 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_are_unbroken_however_long() {
+        for to in [[60.0, 5.0], [40.0, 2400.0], [900.0, -1500.0], [-300.0, 700.0]] {
+            let line = ink_line([10.0, 20.0], to);
+            for pair in line.windows(2) {
+                let [a, b] = [pair[0], pair[1]];
+                assert!(a[0] <= b[0] + b[2] && b[0] <= a[0] + a[2] && a[1] <= b[1] + b[3] && b[1] <= a[1] + a[3], "{to:?}: {a:?} {b:?}");
+            }
+            let last = line.last().unwrap();
+            assert!((last[0] - to[0]).abs() < 0.1 && to[1] >= last[1] - 0.1 && to[1] <= last[1] + last[3]);
+        }
+    }
 
     #[test]
     fn zoom_keeps_pointer_fixed_and_clamps() {

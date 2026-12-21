@@ -436,7 +436,7 @@ fn issues(b: &mut Rows, c: &Colonist) {
         };
         b.push(Row::Pair { left: Txt::key("ui.foundry_settlements.issue_break_risk"), right: Txt::key(level), tone: Tone::Bad });
     }
-    let neg: Vec<_> = c.thoughts.lines(camp.rt.last_tick.unwrap_or(0)).into_iter().filter(|(_, v)| *v < 0).collect();
+    let neg: Vec<_> = c.mood_lines(camp.rt.last_tick.unwrap_or(0)).into_iter().filter(|(_, v)| *v < 0).collect();
     if !neg.is_empty() {
         b.push(Row::Header(Txt::key("ui.foundry_settlements.issues_unhappy_because")));
         for (what, v) in neg {
@@ -480,7 +480,7 @@ fn mood(b: &mut Rows, c: &Colonist) {
     let camp = b.camp;
     push_mood_meter(b, c);
     b.push(Row::Header(Txt::key("ui.foundry_settlements.body_thoughts")));
-    let thoughts = c.thoughts.lines(camp.rt.last_tick.unwrap_or(0));
+    let thoughts = c.mood_lines(camp.rt.last_tick.unwrap_or(0));
     for (what, v) in &thoughts {
         b.push(Row::Pair { left: Txt::from(what), right: Txt::signed(&format!("{v:+}")), tone: if *v < 0 { Tone::Bad } else { Tone::Good } });
     }

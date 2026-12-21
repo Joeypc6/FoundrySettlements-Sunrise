@@ -235,6 +235,15 @@ fn pass(c: &Colonist, rooms: &RoomBook, w: &dyn World, now: u64) -> RoomMood {
     rm
 }
 
+impl Colonist {
+    /// Everything on this colonist's mind and what it does to the mood: its thoughts, then those about rooms and beauty.
+    pub fn mood_lines(&self, now: u64) -> Vec<(Line, i32)> {
+        let mut lines = self.thoughts.lines(now);
+        lines.extend(self.room_mood.thoughts(now).into_iter().map(|(line, raw)| (line, raw * SCALE)));
+        lines
+    }
+}
+
 impl Camp {
     /// RM2: refreshes every colonist's room mood (called from the social pass).
     pub fn room_mood_pass(&mut self, w: &dyn World, now: u64) {

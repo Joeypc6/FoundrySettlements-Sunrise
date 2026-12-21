@@ -1611,7 +1611,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 let id = colonist(camp, &name)?;
                 let i = camp.index(id).expect("named colonist");
                 let now = camp.rt.last_tick.unwrap_or(0);
-                let rows = camp.colonists[i].thoughts.lines(now);
+                let rows = camp.colonists[i].mood_lines(now);
                 if rows.is_empty() {
                     say(host, tr!("message.foundry_settlements.thoughts_none", "%s has no thoughts right now.", name));
                 }

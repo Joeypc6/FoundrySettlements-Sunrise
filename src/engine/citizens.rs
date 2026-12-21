@@ -814,6 +814,21 @@ fn crouch(root: &mut ModelPart, k: f32) {
     }
 }
 
+/// Where a sleeper's feet lie from its bed's head block, and the way its body faces: along the bed with the head on the
+/// pillow, whichever way it last looked (as the game lays villagers and players down).
+fn lie_in_bed(bed: Direction) -> ([f32; 3], f32) {
+    // The standing eye height less a tenth, as the game does; `lower` holds a body on bare ground a little higher.
+    const LENGTH: f32 = 1.52;
+    let ([x, z], yaw) = match bed {
+        Direction::North => ([0.0, 1.0], 0.0),
+        Direction::South => ([0.0, -1.0], 180.0),
+        Direction::West => ([1.0, 0.0], 270.0),
+        Direction::East => ([-1.0, 0.0], 90.0),
+        _ => return ([0.0; 3], 0.0),
+    };
+    ([x * LENGTH, -0.13, z * LENGTH], yaw)
+}
+
 /// Moves the whole model for a pose, in the entity's space (feet at 0, +y up): seated hips at the
 /// seat or the ground, a lying body turned onto its back just above the ground.
 fn lower(draw: &mut dyn BlockEntityDrawContext, pose: u8) {
@@ -1118,6 +1133,12 @@ impl EntityRenderLayer for CitizenLayer {
         } else { 0.0 };
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         draw.push();
+        if let Some(bed) = living.bed_orientation.filter(|_| body_pose == Pose::Lie as u8) {
+            let (feet, yaw) = lie_in_bed(bed);
+            draw.rotate_about([0.0, 1.0, 0.0], living.body_rot, [0.0; 3]);
+            draw.translate(feet);
+            draw.rotate_about([0.0, 1.0, 0.0], -yaw, [0.0; 3]);
+        }
         lower(draw, body_pose);
         // Both legs gone: the torso rests on the ground (render only; hitbox and eye height stay). Seated, lying and crawling poses place the body themselves.
         if !matches!(body_pose, 1 | 2 | 3 | 5 | 7 | 9) {
@@ -1935,6 +1956,18 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sleeper_lies_along_its_bed_with_the_head_on_the_pillow() {
+        for (bed, [x, z]) in [(Direction::North, [0.0, -1.0]), (Direction::South, [0.0, 1.0]), (Direction::West, [-1.0, 0.0]), (Direction::East, [1.0, 0.0])] {
+            let (feet, yaw) = lie_in_bed(bed);
+            // Lying on the back, the head is behind the way the body faces.
+            let (sin, cos) = yaw.to_radians().sin_cos();
+            let head = [feet[0] + sin * 1.7, feet[2] - cos * 1.7];
+            assert!((head[0] - x * 0.18).abs() < 0.01 && (head[1] - z * 0.18).abs() < 0.01, "{bed:?}: head at {head:?}");
+            assert!((feet[0] + x * 1.52).abs() < 0.01 && (feet[2] + z * 1.52).abs() < 0.01, "{bed:?}: feet at {feet:?}");
+        }
+    }
 
     #[test]
     fn live_draw_tracks_progress_and_clears_when_interrupted_or_hands_fail() {
