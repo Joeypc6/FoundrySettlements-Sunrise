@@ -4,7 +4,7 @@
   "ambientocclusion": false,
   "textures": {
     "4": "block/iron_block",
-    "5": "models/armor/leather_layer_1",
+    "5": "foundry_settlements:block/bedroll_leather",
     "6": "block/oak_planks",
     "7": "block/stripped_dark_oak_log",
     "9": "block/stripped_oak_log",
