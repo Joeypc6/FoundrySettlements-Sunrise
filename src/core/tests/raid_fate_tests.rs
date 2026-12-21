@@ -404,3 +404,13 @@ fn raider_hits_leave_blood_about_thirty_five_percent_of_the_time() {
     }
     assert!((45..=95).contains(&drops), "drops={drops}");
 }
+
+#[test]
+fn a_raider_leaves_one_body_in_a_raid_and_a_mob_body_outside_it() {
+    use crate::core::raid_fate::lays_body;
+    for kind in ["foundry_settlements:barbarian", "foundry_settlements:archerbarbarian", "minecraft:witch", crate::core::turned::ENTITY] {
+        assert!(lays_body(kind, true), "{kind}");
+        assert!(!lays_body(kind, false), "{kind}");
+    }
+    assert!(!lays_body("minecraft:cow", true));
+}

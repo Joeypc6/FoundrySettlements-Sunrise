@@ -332,6 +332,10 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
     if !mark.unwrap_or_else(|| body::death_keeps_body(event.source.damage_type)) {
         return Flow::Continue;
     }
+    let in_raid = has_tag(&*host, entity, crate::engine::raid_world::RAID_TAG);
+    if crate::core::raid_fate::lays_body(event.kind, in_raid) {
+        return Flow::Continue;
+    }
     make_corpse(host, entity, event.kind, event.source.damage_type, &settings);
     Flow::Cancel
 }

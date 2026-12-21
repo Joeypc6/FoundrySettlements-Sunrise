@@ -213,8 +213,8 @@ impl EntityRenderLayer for RaiderLayer {
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         let sprite = format!("foundry_settlements:entity/raiders/{}", textures[entity.id as usize % textures.len()]);
         draw.push();
-        // Downed (`raid_damage::down` gives the pose): flat on its back, as a citizen lies.
-        if living.pose == mod_api::Pose::Swimming && !living.is_in_water {
+        // Downed (`raid_damage::down` gives the pose) or dead outside a raid (sleeping): flat on its back, as a citizen lies.
+        if matches!(living.pose, mod_api::Pose::Swimming | mod_api::Pose::Sleeping) && !living.is_in_water {
             draw.translate([0.0, 0.15, 0.0]);
             draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
         }
