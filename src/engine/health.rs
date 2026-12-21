@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use mod_api::*;
 
 use crate::core::health::{Creature, CreatureBody, FOLDER, HealthData, Observed, Stage};
-use crate::engine::commands::{Answer, word};
+use crate::engine::commands::{Answer, id, word};
 use crate::{tr, trx};
 
 static DATA: LazyLock<RwLock<Arc<HealthData>>> = LazyLock::new(|| RwLock::new(Arc::new(HealthData::builtin())));
@@ -116,8 +116,7 @@ fn say(host: &mut dyn ServerHost, line: Text) {
 }
 
 fn show(host: &mut dyn ServerHost, cmd: &CommandInvocation, stage: Stage) -> Answer {
-    let Some(CommandArgumentValue::Id(id)) = cmd.argument("entity") else { return Ok(0) };
-    let entity = id.as_str();
+    let Some(entity) = id(cmd, "entity") else { return Ok(0) };
     let data = data();
     let Some(creature) = resolve(&data, &*host, entity) else {
         return Err(Box::new(trx!("message.foundry_settlements.health_none", "%s is not a known creature.", Text::literal(entity.to_owned()))));

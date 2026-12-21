@@ -37,6 +37,8 @@ struct OutpostWorld {
     removed_guests: Vec<u128>,
     cleared_tags: Vec<u128>,
     dropped: Vec<(Pos, String)>,
+    /// Each `join_block` call, with how many blocks stood by then.
+    joined: Vec<(Pos, usize)>,
 }
 
 impl Default for OutpostWorld {
@@ -59,6 +61,7 @@ impl Default for OutpostWorld {
             removed_guests: Vec::new(),
             cleared_tags: Vec::new(),
             dropped: Vec::new(),
+            joined: Vec::new(),
         }
     }
 }
@@ -118,6 +121,9 @@ impl World for OutpostWorld {
         }
         self.blocks.insert(pos, (block.to_owned(), props.to_vec()));
         true
+    }
+    fn join_block(&mut self, pos: Pos) {
+        self.joined.push((pos, self.blocks.len()));
     }
     fn clear_block(&mut self, pos: Pos, id: &str) -> Result<(), Reason> {
         if self.block(pos).id() != Some(id) {
@@ -281,6 +287,35 @@ fn reveal_and_build(camp: &mut Camp, w: &mut OutpostWorld, rid: u32) -> (Pos, u1
     assert!(camp.kidnapped[0].reveal.as_ref().unwrap().built, "outpost should be built");
     let captive_uuid = camp.outpost_sites[0].captive_entity.expect("captive spawned");
     (built_pos, captive_uuid)
+}
+
+#[test]
+fn camp_fences_and_bars_join_once_the_whole_camp_stands() {
+    let (mut camp, mut w) = setup_camp();
+    let rid = take_ada(&mut camp, &w, FactionKind::Barbarians.slot());
+    let (origin, _) = reveal_and_build(&mut camp, &mut w, rid);
+
+    let mut want: Vec<Pos> = prison_camp::outpost_layout()
+        .into_iter()
+        .filter(|(_, block, _)| matches!(*block, "minecraft:oak_fence" | "minecraft:oak_fence_gate" | "minecraft:iron_bars"))
+        .map(|(off, ..)| [origin[0] + off[0], origin[1] + off[1], origin[2] + off[2]])
+        .collect();
+    let mut got: Vec<Pos> = w.joined.iter().map(|&(p, _)| p).collect();
+    want.sort_unstable();
+    got.sort_unstable();
+    assert!(!want.is_empty());
+    assert_eq!(got, want, "every fence, gate and bar joins once, nothing else does");
+    assert!(w.joined.iter().all(|&(_, standing)| standing == w.blocks.len()), "no block was placed after the first join");
+}
+
+#[test]
+fn only_connecting_blocks_join() {
+    for id in ["minecraft:oak_fence", "minecraft:oak_fence_gate", "minecraft:iron_bars", "minecraft:glass_pane", "minecraft:cobblestone_wall"] {
+        assert!(crate::core::joins_neighbours(id), "{id}");
+    }
+    for id in ["minecraft:ladder", "minecraft:torch", "minecraft:campfire", "minecraft:oak_planks", "minecraft:white_wool"] {
+        assert!(!crate::core::joins_neighbours(id), "{id}");
+    }
 }
 
 #[test]

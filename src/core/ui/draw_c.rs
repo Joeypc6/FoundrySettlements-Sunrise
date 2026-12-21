@@ -100,7 +100,8 @@ fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_m
         c.small_button([close_x, y, close_w, BUTTON_H], &close, true, close_target, None, false);
     } else { c.paper_footer(true); }
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
-        c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+        let lines = c.tip_lines(&tip);
+        c.cmds.push(Cmd::Tooltip(lines));
     }
     Frame { size: if viewport.is_some() { size } else { paper::SIZE }, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
 }

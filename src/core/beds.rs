@@ -21,6 +21,15 @@ mod tests {
         }
         assert_eq!(head_pos([0, 0, 0], "foot", "unknown"), None);
     }
+
+    #[test]
+    fn a_bed_beside_this_one_is_not_this_bed() {
+        for (pos, part) in [([5, 204, 23], "head"), ([4, 204, 23], "foot")] {
+            let mine = halves(pos, part, "east").unwrap();
+            assert_eq!(mine, [[5, 204, 23], [4, 204, 23]]);
+            assert!(!mine.contains(&[5, 204, 22]) && !mine.contains(&[4, 204, 22]));
+        }
+    }
 }
 use serde::Deserialize;
 pub mod geometry;
@@ -50,6 +59,13 @@ pub fn head_pos(pos: Pos, part: &str, facing: &str) -> Option<Pos> {
     if part != "foot" { return None; }
     let (dx, dz) = match facing { "north" => (0, -1), "south" => (0, 1), "east" => (1, 0), "west" => (-1, 0), _ => return None };
     Some([pos[0] + dx, pos[1], pos[2] + dz])
+}
+
+/// The head and the foot of the bed `pos` is one half of: a neighbour's bed beside it is not this bed.
+pub fn halves(pos: Pos, part: &str, facing: &str) -> Option<[Pos; 2]> {
+    let head = head_pos(pos, part, facing)?;
+    let step = head_pos([0, 0, 0], "foot", facing)?;
+    Some([head, [head[0] - step[0], head[1], head[2] - step[2]]])
 }
 
 /// The other head of an intact double bed, given one of its heads.

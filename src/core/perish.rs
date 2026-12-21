@@ -556,7 +556,7 @@ impl Camp {
             let name = super::modules::item_name(&item);
             lines.push(match days {
                 Some(d) => line!("message.foundry_settlements.jade_rot", "%s x%s: spoils in %s days", name, n, format!("{d:.1}")),
-                None if self.is_icebox(pos) => line!("message.foundry_settlements.jade_rot_frozen", "%s x%s: preserved (ice box)", name, n),
+                None if self.is_icebox(pos) => line!("message.foundry_settlements.jade_rot_frozen", "%s x%s: %s", name, n, "preserved (ice box)"),
                 None => line!("message.foundry_settlements.jade_rot_frozen", "%s x%s: %s", name, n, if frozen { "frozen" } else { "kept" }),
             });
         }

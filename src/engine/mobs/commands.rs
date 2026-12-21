@@ -24,6 +24,10 @@ pub fn all() -> Vec<CommandRegistration> {
             let days = int(cmd, "days").unwrap_or(0).max(0) as u64;
             let now = host.level(crate::engine::DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
             let ticks = days.saturating_mul(crate::core::thoughts::DAY);
+            // A last sleep at tick 0 reads as "never set", so it would be lost.
+            if days > 0 && ticks >= now {
+                return Err(Box::new(trx!("message.foundry_settlements.mobs_awake_young", "The world is not %s days old yet, so nobody can have been awake that long.", lit(days.to_string()))));
+            }
             let sender = player_of(source).ok();
             let player = sender.map(|p| p.uuid()).unwrap_or(0);
             let at = sender.and_then(|p| p.body(&*host)).and_then(|b| b.entity().position(&*host));

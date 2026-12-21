@@ -162,6 +162,8 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
         Screen::Citizens => {
             let rows = free
                 .iter()
+                // Banished a moment ago: off the roster on the next tick.
+                .filter(|c| !camp.rt.banished.contains(&c.id))
                 .map(|c| {
                     t.citizens.push(c.id);
                     let health = live.health.iter().find(|h| h.0 == c.id).map(|h| (h.1, h.2)).or(c.health);

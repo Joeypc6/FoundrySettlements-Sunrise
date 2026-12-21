@@ -147,7 +147,8 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env)
     c.paper_footer_on(page, p.back);
     let list: Option<ListInfo> = c.scrollbar(geom, scroll);
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
-        c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+        let lines = c.tip_lines(&tip);
+        c.cmds.push(Cmd::Tooltip(lines));
     }
     Frame { size: page.size, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
 }
@@ -256,7 +257,8 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
     c.paper_footer_on(page, p.back);
     let list: Option<ListInfo> = c.scrollbar(geom, scroll);
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
-        c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+        let lines = c.tip_lines(&tip);
+        c.cmds.push(Cmd::Tooltip(lines));
     }
     Frame { size: page.size, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
 }

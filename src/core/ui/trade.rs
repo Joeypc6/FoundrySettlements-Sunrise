@@ -80,7 +80,7 @@ fn item_tip(item: &str, level: u32, talker: &str, accepted: bool, colony: u32, t
         if colony > 0 {
             if accepted {
                 if let Some(sv) = unit_sell_value(item, level) {
-                    lines.push(format!("Sell: {} silver each", fmt_price(sv)));
+                    lines.push(format!("Sell: {} emeralds each", fmt_price(sv)));
                 }
             } else {
                 lines.push("Trader will not buy this item".to_owned());
@@ -88,7 +88,7 @@ fn item_tip(item: &str, level: u32, talker: &str, accepted: bool, colony: u32, t
         }
         if trader > 0 {
             if let Some(bv) = unit_buy_value(item, level) {
-                lines.push(format!("Buy: {} silver each", fmt_price(bv)));
+                lines.push(format!("Buy: {} emeralds each", fmt_price(bv)));
             }
         }
         let km = sell_kind_mult(item);
@@ -99,7 +99,7 @@ fn item_tip(item: &str, level: u32, talker: &str, accepted: bool, colony: u32, t
         } else if (km - SCULPTURE_SELL_MULT).abs() < 1e-6 {
             lines.push("Sculpture sell modifier: x1.1".to_owned());
         }
-        lines.push(format!("Base value: {:.1} silver", f64::from(base) / 10.0));
+        lines.push(format!("Base value: {:.1} emeralds", f64::from(base) / 10.0));
     } else {
         lines.push("Trader will not buy this item".to_owned());
     }
@@ -137,7 +137,8 @@ pub(super) fn seller_page<'a>(mut b: Rows<'a>, data: &SellerData, cart: &BTreeMa
     b.push(Row::Pair { left: Txt::from(line!("ui.foundry_settlements.seller_balance", "Balance")), right: lit(total), tone });
     let why = quote.err().map(|r| Txt::from(r.line()));
     b.button(None, Txt::key("ui.foundry_settlements.trade_accept"), why, Click::Seller(Act::Accept), quote.is_ok(), false);
-    b.button(None, Txt::key("ui.foundry_settlements.trade_reset"), None, Click::Seller(Act::Reset), !empty, false);
+    let reset_tip = (empty && b.allowed(&Click::Seller(Act::Reset))).then(|| Txt::from(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade.")));
+    b.button(None, Txt::key("ui.foundry_settlements.trade_reset"), reset_tip, Click::Seller(Act::Reset), !empty, false);
 
     b.push(Row::Header(Txt::from(line!("ui.foundry_settlements.seller_columns", "Item \u{b7} You \u{b7} Price \u{b7} Trade \u{b7} Trader"))));
     for item in data.goods() {
@@ -245,7 +246,12 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 None
             };
             b.button(None, Txt::key("ui.foundry_settlements.trade_accept"), accept_tip, Click::Trade(Act::Accept), accept_ok, false);
-            b.button(None, Txt::key("ui.foundry_settlements.trade_reset"), None, Click::Trade(Act::Reset), !empty_cart && trading, false);
+            let reset_tip = if !trading {
+                gone()
+            } else {
+                (empty_cart && b.allowed(&Click::Trade(Act::Reset))).then(|| Txt::from(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade.")))
+            };
+            b.button(None, Txt::key("ui.foundry_settlements.trade_reset"), reset_tip, Click::Trade(Act::Reset), !empty_cart && trading, false);
 
             // Merge colony stock and caravan offers into one two-sided list.
             let mut merged: BTreeMap<String, (u32, u32)> = BTreeMap::new();
@@ -282,10 +288,11 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_columns")));
             for (item, col, trd) in &accepted_items {
                 let qty = camp.rt.trade.cart.item_qty(item);
-                let (icon, title) = match parse_book_move(item) {
-                    Some((id, ench, lvl)) => (id.to_owned(), lit(format!("{} ({} {})", item_name(id), crate::core::short(ench).replace('_', " "), roman(lvl)))),
-                    None => (item.clone(), lit(item_name(item))),
+                let (icon, name) = match parse_book_move(item) {
+                    Some((id, ench, lvl)) => (id.to_owned(), format!("{} ({} {})", item_name(id), crate::core::short(ench).replace('_', " "), roman(lvl))),
+                    None => (item.clone(), item_name(item)),
                 };
+                let title = lit(name.clone());
                 let (price_str, price_tone) = if qty > 0 || (*col == 0 && *trd > 0) {
                     (unit_buy_value(item, level).map_or_else(|| "-".to_owned(), fmt_price), buy_price_tone(level))
                 } else if qty < 0 || (*col > 0 && *trd == 0) {
@@ -315,8 +322,8 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 let buy = limit.and_then(|l| l.buy_to).map_or_else(|| "-".to_owned(), |n| n.to_string());
                 let sell = limit.and_then(|l| l.sell_to).map_or_else(|| "-".to_owned(), |n| n.to_string());
                 let tip = Some(Txt::from(line!("ui.foundry_settlements.trade_limit_tip", "Left click raises the limit; right click lowers or disables it. Buying above the sell limit pauses automatic trade.")));
-                b.button(None, Txt::from(line!("ui.foundry_settlements.trade_buy_limit", "Buy %s up to %s", item_name(item), buy)), tip.clone(), Click::Trade(Act::AdjustLimit { item: item.clone(), buy: true }), can_trade, false);
-                b.button(None, Txt::from(line!("ui.foundry_settlements.trade_sell_limit", "Sell %s above %s", item_name(item), sell)), tip, Click::Trade(Act::AdjustLimit { item: item.clone(), buy: false }), can_trade, false);
+                b.button(None, Txt::from(line!("ui.foundry_settlements.trade_buy_limit", "Buy %s up to %s", name.clone(), buy)), tip.clone(), Click::Trade(Act::AdjustLimit { item: item.clone(), buy: true }), can_trade, false);
+                b.button(None, Txt::from(line!("ui.foundry_settlements.trade_sell_limit", "Sell %s above %s", name, sell)), tip, Click::Trade(Act::AdjustLimit { item: item.clone(), buy: false }), can_trade, false);
             }
 
             // Slaver captives (buyable on trader side).

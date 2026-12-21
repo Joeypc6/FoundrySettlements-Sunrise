@@ -1434,7 +1434,7 @@ impl Camp {
                     self.rt.trade.stock.insert(EMERALD.to_owned(), emeralds - pay);
                     self.rt.trade.moves.push((EMERALD.to_owned(), -i64::from(pay)));
                 }
-                Ok(line!("message.foundry_settlements.hired", "%s will join the camp (%s emeralds).", g.name, pay))
+                Ok(line!("message.foundry_settlements.guest_hired", "%s will join the camp (%s emeralds).", g.name, pay))
             }
             Act::Accept => self.accept_cart(now),
             Act::GuestPage(_)

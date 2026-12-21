@@ -135,6 +135,28 @@ fn fresh_corpse_revives_with_skills_traits_and_bonds_intact() {
 }
 
 #[test]
+fn a_revived_colonist_can_die_again() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.rt.rules.revival_side_effects = false;
+    let id = camp.colonists[0].id;
+    let at = |camp: &Camp| camp.colonists.iter().position(|c| c.id == id).unwrap();
+
+    let i = at(&camp);
+    camp.colonists[i].body.slay();
+    camp.sync_body(i, &mut m, 1_000);
+    assert!(camp.rt.body_dead.contains(&id), "the first death is on its way");
+    let corpse_id = camp.died(id, "stab", [2, 64, 2], 1_000).expect("corpse recorded");
+    camp.revive_corpse(corpse_id, 0xFACE_0002, 1_500, &mut m).expect("revived");
+    assert!(!camp.rt.body_dead.contains(&id), "a living colonist is not marked dead");
+
+    let i = at(&camp);
+    camp.colonists[i].body.slay();
+    camp.sync_body(i, &mut m, 2_000);
+    assert!(camp.rt.body_dead.contains(&id), "the second death goes through as the first did");
+}
+
+#[test]
 fn deep_chest_serum_loot_is_rare_table_specific_and_switchable() {
     let enabled = Rules::default().revival_serum_loot;
     for table in revival::DEEP_CHEST_LOOT_TABLES {

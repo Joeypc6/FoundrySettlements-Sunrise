@@ -1640,12 +1640,22 @@ fn priority_tiers_and_off() {
 
 #[test]
 fn grower_plants_and_harvests() {
+    plants_and_harvests(64);
+}
+
+/// The zone wand marks the soil layer only.
+#[test]
+fn a_farm_zone_one_layer_high_is_harvested() {
+    plants_and_harvests(63);
+}
+
+fn plants_and_harvests(top: i32) {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     for x in 2..5 {
         m.blocks.insert([x, 63, 2], BlockView::Block { id: "minecraft:farmland".into(), mature: false });
     }
-    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [4, 64, 2]).unwrap();
+    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [4, top, 2]).unwrap();
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:wheat_seeds", 8);
     let planted = run(&mut camp, &mut m, 2000, |_, m| {
         (2..5).all(|x| m.blocks.get(&[x, 64, 2]).and_then(|b| b.id().map(str::to_owned)) == Some("minecraft:wheat".into()))
@@ -1870,6 +1880,20 @@ fn sleeper_already_in_bed_never_wakes_with_no_path() {
         assert!(camp.colonists[0].asleep, "sleeper woke with status {}", camp.colonists[0].status.to_english());
         assert_eq!(camp.colonists[0].status.to_english(), "Sleeping");
     }
+}
+
+#[test]
+fn a_colonist_on_the_foot_of_its_bed_lies_down() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let bed = [3, 64, 3];
+    ordinary_bed(&mut m, bed);
+    m.night = true;
+    let id = camp.colonists[0].id;
+    // A slab over the head: the walk ends on the foot, 1.4 blocks off, on top of the mattress.
+    m.pos.insert(id, [bed[0] as f64 + 0.5 - 1.4, bed[1] as f64 + 0.5625, bed[2] as f64 + 0.13]);
+    m.frozen.push(id);
+    assert!(run(&mut camp, &mut m, 40, |c, _| c.colonists[0].asleep), "got {}", camp.colonists[0].status.to_english());
 }
 
 #[test]

@@ -540,6 +540,10 @@ pub(crate) fn build_site_blocks_and_guards(
             });
         }
     }
+    // Only once everything stands: a fence or bar joins the neighbours placed after it too.
+    for sb in saved.iter().filter(|sb| super::joins_neighbours(&sb.placed)) {
+        w.join_block(sb.pos);
+    }
 
     // Spawn guards of the captor's culture with `raid_mods` gear.
     let culture = raids::culture_of_faction(faction).unwrap_or(Culture::Barbarian);

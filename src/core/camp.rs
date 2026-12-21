@@ -16,7 +16,7 @@
 
 use super::blueprint::{self, Blueprint};
 use super::hostility::{self, React, Response};
-use super::jobs::{Action, Detail, Job, JobKey, MELEE2, REACH2, Stage};
+use super::jobs::{Action, BED2, Detail, Job, JobKey, MELEE2, REACH2, Stage};
 use super::{Arg, Line};
 use super::people::{self, Bonds, EventKind, Memorial, Memory, Trait};
 use super::traits;
@@ -3628,13 +3628,19 @@ impl Camp {
             for p in z.cells() {
                 match w.block(p) {
                     BlockView::Block { id, .. } if id == "minecraft:farmland" => {
-                        if w.block([p[0], p[1] + 1, p[2]]) == BlockView::Air {
-                            board.push(Job {
+                        let above = [p[0], p[1] + 1, p[2]];
+                        match w.block(above) {
+                            BlockView::Air => board.push(Job {
                                 key: JobKey::Plant { pos: p },
                                 at: p,
                                 urgent: false,
                                 detail: Detail::Plant { seed: seed.to_owned() },
-                            });
+                            }),
+                            // The zone wand marks the soil only: the crop on it belongs to the zone too.
+                            BlockView::Block { id, mature: true } if above[1] > z.max[1] && CROPS.iter().any(|(_, c)| *c == id) => {
+                                board.push(Job { key: JobKey::Harvest { pos: above }, at: above, urgent: false, detail: Detail::Harvest });
+                            }
+                            _ => {}
                         }
                     }
                     BlockView::Block { id, .. } if (id == "minecraft:dirt" || id == "minecraft:grass_block") => {
@@ -4067,7 +4073,9 @@ impl Camp {
         let d2 = dist2(pos, stage.at);
         let close = match stage.action {
             // FIRE-F4: a fighter goes to its spot, not just within reach of it (which may be in the fire).
-            Action::Hold | Action::Sleep { .. } | Action::Watch | Action::Recreate { .. } | Action::Beat { .. } | Action::Splash { .. } => 2.0,
+            // From the foot of its own bed too: a slab over the head leaves no room to stand there.
+            Action::Sleep { .. } => BED2,
+            Action::Hold | Action::Watch | Action::Recreate { .. } | Action::Beat { .. } | Action::Splash { .. } => 2.0,
             Action::Attack { .. } | Action::Interact { .. } | Action::BeatOut { .. } | Action::Trade { .. } => MELEE2,
             _ if super::animals::action_target(&stage.action).is_some() || super::mobs::action_target(&stage.action).is_some() => MELEE2,
             _ => REACH2,

@@ -354,6 +354,9 @@ fn banish_asks_before_it_does_it() {
     assert!(row_of(&t, &Click::Open(Screen::Colonist(worker))).is_some(), "and offers to keep them");
     let next = screens::apply(&mut camp, confirm, &Click::Banish { id: worker }, false);
     assert_eq!(next, Some(Screen::Citizens), "their sheet is gone with them");
+    let (view, t) = build::view(&camp, Screen::Citizens, camp.owner, &live, 0).unwrap();
+    let Body::Citizens(rows) = view.body else { panic!("not the citizens page") };
+    assert!(!t.citizens.contains(&worker) && rows.len() == t.citizens.len(), "nor are they listed any more");
 }
 
 #[test]

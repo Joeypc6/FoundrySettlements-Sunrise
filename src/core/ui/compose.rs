@@ -145,6 +145,8 @@ pub fn size(_kind: Kind) -> [f32; 2] {
 }
 
 /// The left edge of the page's content.
+/// The widest line of a tooltip; it fits beside the pointer on the smallest window (427 wide).
+const TIP_W: f32 = 200.0;
 const LEFT: f32 = paper::PX + 26.0;
 
 /// A left column of `full` pixels on the design's 348; a narrower page gives it the same share.
@@ -369,7 +371,8 @@ fn compose_colony_core(view: &View, scroll: usize, page: Page, env: &Env) -> Fra
         _ => None,
     };
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
-        c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+        let lines = c.tip_lines(&tip);
+        c.cmds.push(Cmd::Tooltip(lines));
     }
     Frame { size: page.size, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
 }
@@ -826,6 +829,11 @@ impl C<'_> {
             }
         }
         info
+    }
+
+    /// A tooltip's lines, long ones wrapped: the game draws each as it is, past the screen's edge.
+    fn tip_lines(&self, tip: &str) -> Vec<String> {
+        tip.split('\n').flat_map(|line| if self.w(line) <= TIP_W { vec![line.to_owned()] } else { self.wrap(line, TIP_W) }).collect()
     }
 
     /// `s` broken into lines no wider than `w`: between words, and inside a word too long for a line.

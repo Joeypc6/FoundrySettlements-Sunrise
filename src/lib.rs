@@ -230,6 +230,7 @@ impl Hooks for Mod {
             engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
             engine::potion_execution::tick(host);
+            engine::village_extras::grant_advancements(host);
         }
     }
 
