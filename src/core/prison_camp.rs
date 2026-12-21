@@ -528,7 +528,8 @@ pub(crate) fn build_site_blocks_and_guards(
         let Some((prev_block, prev_props)) = w.full_state(p) else {
             continue;
         };
-        if !is_replaceable_natural(&prev_block) {
+        // Leaves too: a camp under trees otherwise has holes in its fence.
+        if !is_replaceable_natural(&prev_block) && !is_foliage(&prev_block) {
             continue;
         }
         if w.restore_block(p, block, &props) && saved.len() < RUINS_BLOCKS_CAP {

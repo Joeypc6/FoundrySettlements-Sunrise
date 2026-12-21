@@ -8,6 +8,10 @@ const CARD_W: f32 = 112.0;
 const CARD_H: f32 = 36.0;
 const COLUMN: f32 = 145.0;
 const ROW: f32 = 48.0;
+/// One line of a card's name, unscaled.
+const NAME_LINE: f32 = 9.0;
+/// Further out than this the items a topic unlocks are too small to tell apart, and its name takes their place.
+const UNLOCKS_FROM: f32 = 0.75;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewport {
@@ -73,6 +77,30 @@ fn border(cmds: &mut Vec<Cmd>, r: Rect, colour: u32, bounds: Rect) {
     }
 }
 
+/// A topic's name on its card: whole words over as many lines as fit under it, in smaller letters where the name is long.
+/// The lines and their text scale; cut only where even the smallest letters do not hold it.
+fn name_lines(name: &str, w: f32, h: f32, zoom: f32, measure: &dyn Fn(&str) -> f32) -> (f32, Vec<String>) {
+    let mut scale = zoom.min(1.0);
+    while scale > 0.29 {
+        let mut lines: Vec<String> = Vec::new();
+        for word in name.split_whitespace() {
+            match lines.last_mut() {
+                Some(line) if measure(&format!("{line} {word}")) * scale <= w => {
+                    line.push(' ');
+                    line.push_str(word);
+                }
+                _ => lines.push(word.to_owned()),
+            }
+        }
+        if lines.iter().all(|l| measure(l) * scale <= w) && lines.len() as f32 * NAME_LINE * scale <= h {
+            return (scale, lines);
+        }
+        scale -= 0.05;
+    }
+    let scale = zoom.min(1.0);
+    (scale, vec![ellipsize(name, w / scale, measure)])
+}
+
 // Coordinates and pointer are relative to the window's top left; pan is the graph origin in that space.
 pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll: u16, cmds: &mut Vec<Cmd>, hits: &mut Vec<Hit>) {
     if !view.zoom.is_finite() || !(0.5..=1.5).contains(&view.zoom) || view.pan.iter().any(|v| !v.is_finite()) { return; }
@@ -127,30 +155,35 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
         let icon = (14.0 * view.zoom).min(rect[3] - 4.0);
         cmds.push(Cmd::Item { item: node.card.icon.clone(), at: [rect[0] + 2.0, rect[1] + 2.0], size: icon });
         let name_x = rect[0] + icon + 4.0;
-        let name_width = (rect[2] - icon - 16.0).max(0.0);
+        // The state mark shrinks with the card, never grows.
+        let m = view.zoom.min(1.0);
+        let name_width = (rect[2] - icon - 4.0 - 12.0 * m).max(0.0);
         let name = title(&node.id).render(env.tr);
-        let shown = ellipsize(&name, name_width, env.measure);
-        cmds.push(Cmd::Text { text: shown, at: [name_x, rect[1] + 3.0], argb: ink, shadow: false, scale: 1.0 });
-        let mx = rect[0] + rect[2] - 10.0;
+        let unlock_size = (9.0 * view.zoom).min(9.0);
+        let unlocks: &[String] = if view.zoom >= UNLOCKS_FROM { &node.card.unlocks } else { &[] };
+        let name_height = rect[3] - 6.0 - if unlocks.is_empty() { 0.0 } else { unlock_size + 1.0 };
+        let (scale, lines) = name_lines(&name, name_width, name_height, view.zoom, env.measure);
+        for (i, line) in lines.into_iter().enumerate() {
+            cmds.push(Cmd::Text { text: line, at: [name_x, rect[1] + 3.0 + NAME_LINE * scale * i as f32], argb: ink, shadow: false, scale });
+        }
+        let mx = rect[0] + rect[2] - 2.0 - 8.0 * m;
         let my = rect[1] + 2.0;
+        let mark = [mx, my, 8.0 * m, 8.0 * m];
         match node.state {
             NodeState::Done => {
-                fill(cmds, [mx, my, 8.0, 8.0], 0xFF9F3529, bounds);
-                cmds.push(Cmd::Sprite { tex: "icon_check".into(), dst: [mx, my, 8.0, 8.0] });
+                fill(cmds, mark, 0xFF9F3529, bounds);
+                cmds.push(Cmd::Sprite { tex: "icon_check".into(), dst: mark });
             }
-            NodeState::Locked => cmds.push(Cmd::Sprite { tex: "locked_icon_light_gray".into(), dst: [mx, my, 8.0, 8.0] }),
+            NodeState::Locked => cmds.push(Cmd::Sprite { tex: "locked_icon_light_gray".into(), dst: mark }),
             NodeState::Running(_) => {
-                fill(cmds, [mx, my, 8.0, 1.0], ink, bounds);
-                fill(cmds, [mx + 1.0, my + 1.0, 6.0, 1.0], ink, bounds);
-                fill(cmds, [mx + 3.0, my + 2.0, 2.0, 4.0], ink, bounds);
-                fill(cmds, [mx + 1.0, my + 6.0, 6.0, 1.0], ink, bounds);
-                fill(cmds, [mx, my + 7.0, 8.0, 1.0], ink, bounds);
+                for [x, y, w, h] in [[0.0, 0.0, 8.0, 1.0], [1.0, 1.0, 6.0, 1.0], [3.0, 2.0, 2.0, 4.0], [1.0, 6.0, 6.0, 1.0], [0.0, 7.0, 8.0, 1.0]] {
+                    fill(cmds, [mx + x * m, my + y * m, w * m, h * m], ink, bounds);
+                }
             }
             NodeState::Available => {}
         }
         if let NodeState::Running(p) = node.state { fill(cmds, [rect[0] + 2.0, rect[1] + rect[3] - 3.0, (rect[2] - 4.0) * f32::from(p) / 100.0, 2.0], 0xFF86512B, bounds); }
-        let unlock_size = (9.0 * view.zoom).min(9.0);
-        for (i, item) in node.card.unlocks.iter().enumerate() {
+        for (i, item) in unlocks.iter().enumerate() {
             let x = rect[0] + 2.0 + i as f32 * (unlock_size + 1.0);
             if x + unlock_size <= rect[0] + rect[2] { cmds.push(Cmd::Item { item: item.clone(), at: [x, rect[1] + rect[3] - unlock_size - 4.0], size: unlock_size }); }
         }
@@ -183,6 +216,25 @@ mod tests {
         assert_eq!([card[0] + card[2] / 2.0, card[1] + card[3] / 2.0], [140.0, 125.0]);
         assert_eq!(clipped([35.0, 45.0, 10.0, 10.0], bounds), Some([40.0, 50.0, 5.0, 5.0]));
         assert!(clipped([0.0, 0.0, 10.0, 10.0], bounds).is_none());
+    }
+
+    #[test]
+    fn no_topic_name_is_cut_at_any_zoom() {
+        let measure = |s: &str| s.chars().map(|c| if "il.,:'! |".contains(c) { 3.5 } else { 6.0 }).sum::<f32>();
+        for lang in [include_str!("../../../../assets/foundry_settlements/lang/en_us.json"), include_str!("../../../../assets/foundry_settlements/lang/de_de.json")] {
+            let lang: std::collections::HashMap<String, String> = serde_json::from_str(lang).unwrap();
+            let tr = |key: &str| lang.get(key).cloned();
+            for node in &crate::core::research_tree::tree().nodes {
+                let name = title(&node.id).render(&tr);
+                for zoom in [0.5, 0.7, 0.75, 1.0, 1.5] {
+                    let r = card_rect(Viewport { pan: [0.0, 0.0], zoom }, 0, 0);
+                    let icon = (14.0 * zoom).min(r[3] - 4.0);
+                    let unlocks = if zoom >= UNLOCKS_FROM { (9.0 * zoom).min(9.0) + 1.0 } else { 0.0 };
+                    let (_, lines) = name_lines(&name, r[2] - icon - 4.0 - 12.0 * zoom.min(1.0), r[3] - 6.0 - unlocks, zoom, &measure);
+                    assert_eq!(lines.join(" "), name.split_whitespace().collect::<Vec<_>>().join(" "), "cut at zoom {zoom}");
+                }
+            }
+        }
     }
 
     #[test]

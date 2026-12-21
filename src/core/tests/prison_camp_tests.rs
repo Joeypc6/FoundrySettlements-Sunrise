@@ -309,6 +309,19 @@ fn camp_fences_and_bars_join_once_the_whole_camp_stands() {
 }
 
 #[test]
+fn a_camp_under_trees_has_no_holes_in_its_fence() {
+    let (mut camp, mut w) = setup_camp();
+    let pos = [194, 64, 307];
+    let (off, ..) = prison_camp::outpost_layout().into_iter().find(|(_, block, _)| *block == "minecraft:oak_fence").unwrap();
+    let post = [pos[0] + off[0], pos[1] + off[1], pos[2] + off[2]];
+    w.blocks.insert(post, ("minecraft:spruce_leaves".into(), vec![("distance".into(), "2".into())]));
+    let site = prison_camp::build_site_blocks_and_guards(&mut camp, &mut w, 1, FactionKind::Barbarians.slot(), 1, 0, "Ada", false, pos);
+    assert_eq!(w.blocks[&post].0, "minecraft:oak_fence");
+    let saved = site.blocks.iter().find(|b| b.pos == post).unwrap();
+    assert_eq!((saved.block.as_str(), saved.props.len()), ("minecraft:spruce_leaves", 1), "the leaves come back when the camp goes");
+}
+
+#[test]
 fn only_connecting_blocks_join() {
     for id in ["minecraft:oak_fence", "minecraft:oak_fence_gate", "minecraft:iron_bars", "minecraft:glass_pane", "minecraft:cobblestone_wall"] {
         assert!(crate::core::joins_neighbours(id), "{id}");
