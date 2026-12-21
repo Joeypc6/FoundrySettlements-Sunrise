@@ -80,6 +80,31 @@ fn wild_growth_counts_only_near_home_and_goods_and_buildings_count_more() {
 }
 
 #[test]
+fn a_cave_fire_far_under_the_camp_calls_nobody() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    calm(&mut camp);
+    let y = camp.hall.unwrap_or(camp.center)[1];
+    let (cave, cellar) = ([10, y - fight::DEEP - 1, 10], [10, y - fight::DEEP, 10]);
+    light(&mut camp, &mut m, cave, MAX_SIZE);
+    camp.plan(&m);
+    camp.rt.fight.notes.clear();
+    camp.fight_tick(&mut m, 1);
+    assert!(camp.rt.fight.targets.is_empty() && camp.rt.fight.notes.is_empty(), "no target, no alarm");
+    assert!(size(&camp, cave).is_some(), "it still burns and stays on record");
+    // One block higher it counts, and only that one.
+    light(&mut camp, &mut m, cellar, 1.0);
+    camp.fire_targets(&m);
+    assert_eq!(camp.rt.fight.targets.iter().map(|t| t.at).collect::<Vec<_>>(), [cellar]);
+    camp.fight_tick(&mut m, 2);
+    assert_eq!(camp.rt.fight.notes.len(), 1, "now the camp is told");
+    // By a building down there the deep one counts too.
+    camp.rt.stockpiles.push(cave);
+    camp.fire_targets(&m);
+    assert_eq!(camp.rt.fight.targets.len(), 2);
+}
+
+#[test]
 fn a_blow_takes_32_hundredths_and_three_put_a_full_fire_out() {
     let mut m = Mock::default();
     let mut camp = camp_with(0, &mut m);

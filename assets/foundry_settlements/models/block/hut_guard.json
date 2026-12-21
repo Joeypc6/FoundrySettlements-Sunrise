@@ -1231,7 +1231,7 @@
             9,
             16
           ],
-          "texture": "#missing"
+          "texture": "#9"
         },
         "up": {
           "uv": [
@@ -1653,7 +1653,7 @@
             15,
             6
           ],
-          "texture": "#missing"
+          "texture": "#6"
         },
         "east": {
           "uv": [

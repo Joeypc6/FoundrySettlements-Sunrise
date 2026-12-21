@@ -157,6 +157,11 @@ pub fn body_name(kind: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether the raid itself lays the body of this dead mob ([`died`]), so the mob must not stay behind as a second one.
+pub fn lays_body(kind: &str, in_raid: bool) -> bool {
+    in_raid && (body_name(kind).is_some() || kind == super::turned::ENTITY)
+}
+
 fn block_of(p: Vec3) -> Pos {
     [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]
 }

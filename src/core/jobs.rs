@@ -493,6 +493,8 @@ impl Stage {
 pub const REACH2: f64 = 3.5 * 3.5;
 /// Melee reach for attacks and interactions with creatures (squared).
 pub const MELEE2: f64 = 2.5 * 2.5;
+/// Squared reach (from feet) to lie down in a bed: up to standing on its foot half, but not a block beyond.
+pub const BED2: f64 = 3.0;
 
 /// Base ticks to dig a block by its id (vanilla hardness, roughly, with the right tool).
 pub fn dig_ticks(block: &str) -> u32 {

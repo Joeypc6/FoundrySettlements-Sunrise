@@ -2,7 +2,7 @@
 
 use crate::core::animals::mobrules::{Behaviour, Group, MobRule};
 use crate::core::animals::{AnimalData, Marks, Trainable};
-use crate::engine::commands::{Answer, int, player_of, word};
+use crate::engine::commands::{Answer, id, int, player_of, word};
 use crate::engine::state::with_state;
 use crate::{tr, trx};
 use mod_api::*;
@@ -54,10 +54,7 @@ fn parsed<T: ::serde::de::DeserializeOwned>(value: &str) -> Result<T, Box<Text>>
 }
 
 fn mob_of(cmd: &CommandInvocation) -> Result<String, Box<Text>> {
-    match cmd.argument("mob") {
-        Some(CommandArgumentValue::Id(id)) => Ok(id.as_str().to_owned()),
-        _ => Err(bad("mob")),
-    }
+    id(cmd, "mob").map(str::to_owned).ok_or_else(|| bad("mob"))
 }
 
 /// Shows the resolved rule for a mob, after `change`.

@@ -1027,6 +1027,12 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         got
     }
 
+    /// Both halves of the bed at `bed`, the head first; only `bed` itself where no bed stands.
+    fn bed_halves(&self, bed: Pos) -> [Pos; 2] {
+        let (part, facing) = (self.property(bed, "part"), self.property(bed, "facing"));
+        part.zip(facing).and_then(|(part, facing)| crate::core::beds::halves(bed, &part, &facing)).unwrap_or([bed, bed])
+    }
+
     /// The villager's own evening may move a sleeper to another vanilla bed, and the bed it left stays
     /// `occupied`. Wakes it there, and frees `bed` when no colonist sleeps in it.
     fn back_to_own_bed(&mut self, c: ColonistId, bed: Pos) {
@@ -1037,7 +1043,8 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             self.entities.iter().filter_map(|(id, e)| Some((*id, host.living(*e)?.sleeping_pos(host)?))).collect()
         };
         let double = self.block(bed).id().and_then(crate::core::beds::definition).is_some_and(|d| d.size == 2);
-        let in_it = |p: Pos| if double { p == bed } else { crate::core::manhattan(p, bed) <= 1 };
+        let halves = self.bed_halves(bed);
+        let in_it = |p: Pos| if double { p == bed } else { halves.contains(&p) };
         if sleepers.iter().any(|(id, p)| *id == c && in_it(*p)) {
             return;
         }
@@ -1727,6 +1734,20 @@ impl World for SunriseWorld<'_, '_> {
         matches!(level.set_block(host, pos, state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE), Ok(true))
     }
 
+    fn join_block(&mut self, pos: Pos) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(state) = level.block_state(&*host, pos) else { return };
+        if !state.block().id(&*host).is_some_and(crate::core::joins_neighbours) {
+            return;
+        }
+        let Ok(joined) = level.update_from_neighbour_shapes(host, pos, state) else { return };
+        if joined != state {
+            intend_state(&*host, pos, joined);
+            let _ = level.set_block(host, pos, joined, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE);
+        }
+    }
+
     fn chunk_ticking(&self, p: Pos) -> bool {
         let host = self.host.borrow();
         self.level.should_tick_blocks_at(&**host, p).unwrap_or(false)
@@ -2173,11 +2194,12 @@ impl World for SunriseWorld<'_, '_> {
         if let Some(b) = bed {
             self.back_to_own_bed(c, b);
         }
+        let own = bed.map(|b| self.bed_halves(b));
         let host = &mut **self.host.get_mut();
         let living = host.living(e).ok_or(Reason::Unloaded)?;
         let ok = match bed {
             // The game refuses an occupied bed even to its own sleeper, which the sleep task is after a carry.
-            Some(b) => living.sleeping_pos(&*host).is_some_and(|p| p == b || crate::core::manhattan(p, b) <= 1) || living.start_sleeping(host, b),
+            Some(b) => living.sleeping_pos(&*host).is_some_and(|p| own.is_some_and(|own| own.contains(&p))) || living.start_sleeping(host, b),
             None => living.stop_sleeping(host),
         };
         if ok || bed.is_none() { Ok(()) } else { Err(Reason::NoBed) }
@@ -4409,7 +4431,7 @@ pub(super) fn exact_build_state(host: &mut dyn ServerHost, level: LevelRef, pos:
         }
         state
     };
-    Some(if ["_fence", "_fence_gate", "_wall", "_pane", "_bars"].iter().any(|s| block.ends_with(s)) {
+    Some(if crate::core::joins_neighbours(block) {
         level.update_from_neighbour_shapes(host, pos, state).unwrap_or(state)
     } else {
         state

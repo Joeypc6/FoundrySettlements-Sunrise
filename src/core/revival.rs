@@ -538,6 +538,8 @@ impl Camp {
         // Clean up any stale corpse tracking.
         self.rt.corpse_seen.retain(|(_, cid), _| *cid != corpse_id);
         self.rt.carried_corpse.remove(&corpse_id);
+        // Same id as before the death: still marked dead, the next death would be skipped.
+        self.rt.body_dead.retain(|d| *d != id);
 
         self.colonists.push(colonist);
         Ok((ReviveOutcome { id, name, pos, side_effect }, placed))

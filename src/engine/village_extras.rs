@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Mutex;
 
 const PACK_DIR_NAME: &str = "foundry_vanilla_villages";
 
@@ -53,13 +54,17 @@ fn set_last_mode(mode: Mode) {
     LAST_MODE.store(mode as u8, Ordering::Relaxed);
 }
 
+/// Awards the game refused because the player could not be changed just then (dead, or suspended in
+/// another action): tried again next tick.
+static REFUSED: Mutex<Vec<(u128, Identifier)>> = Mutex::new(Vec::new());
+
 pub fn reset() {
     set_last_mode(Mode::Unknown);
+    REFUSED.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 pub fn tick(host: &mut dyn ServerHost) {
     sync_datapack(host);
-    grant_advancements(host);
 }
 
 fn pack_dir(world_dir: &Path) -> PathBuf {
@@ -185,7 +190,8 @@ fn plan_advancement_grants(pending: Vec<(Vec<u128>, VillageAdvancement)>) -> Vec
     grants
 }
 
-fn grant_advancements(host: &mut dyn ServerHost) {
+/// Runs at the end of the server tick: inside the level's tick the players can't be given advancements.
+pub fn grant_advancements(host: &mut dyn ServerHost) {
     let pending: Vec<(Vec<u128>, VillageAdvancement)> = state::with_state(|s| {
         let mut out = Vec::new();
         for camp in &mut s.camps {
@@ -199,13 +205,18 @@ fn grant_advancements(host: &mut dyn ServerHost) {
         }
         out
     });
-    if pending.is_empty() {
-        return;
+    let mut grants = std::mem::take(&mut *REFUSED.lock().unwrap_or_else(|e| e.into_inner()));
+    for grant in plan_advancement_grants(pending) {
+        if !grants.contains(&grant) {
+            grants.push(grant);
+        }
     }
-    for (uuid, id) in plan_advancement_grants(pending) {
+    for (uuid, id) in grants {
         let Some(player) = host.player(uuid) else { continue };
-        if let Err(err) = player.award_advancement(host, &id, None) {
-            log::warn!("Foundry Settlements: awarding `{id}` to {uuid:032x} failed: {err}");
+        match player.award_advancement(host, &id, None) {
+            Ok(_) => {}
+            Err(AdvancementError::PlayerUnavailable) => REFUSED.lock().unwrap_or_else(|e| e.into_inner()).push((uuid, id)),
+            Err(err) => log::warn!("Foundry Settlements: awarding `{id}` to {uuid:032x} failed: {err}"),
         }
     }
 }

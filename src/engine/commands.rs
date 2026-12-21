@@ -102,6 +102,15 @@ pub(super) fn word<'a>(cmd: &'a CommandInvocation, name: &str) -> Option<&'a str
     }
 }
 
+/// An `<name:id>` argument: the game delivers it as text, with `minecraft:` put before a bare name.
+pub(super) fn id<'a>(cmd: &'a CommandInvocation, name: &str) -> Option<&'a str> {
+    match cmd.argument(name)? {
+        CommandArgumentValue::String(s) => Some(s.as_str()),
+        CommandArgumentValue::Id(id) => Some(id.as_str()),
+        _ => None,
+    }
+}
+
 pub(super) fn int(cmd: &CommandInvocation, name: &str) -> Option<i32> {
     match cmd.argument(name)? {
         CommandArgumentValue::Integer(i) => Some(*i),
@@ -1602,7 +1611,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 let id = colonist(camp, &name)?;
                 let i = camp.index(id).expect("named colonist");
                 let now = camp.rt.last_tick.unwrap_or(0);
-                let rows = camp.colonists[i].thoughts.lines(now);
+                let rows = camp.colonists[i].mood_lines(now);
                 if rows.is_empty() {
                     say(host, tr!("message.foundry_settlements.thoughts_none", "%s has no thoughts right now.", name));
                 }
@@ -3103,12 +3112,12 @@ pub fn all() -> Vec<CommandRegistration> {
             })
         }),
         Command::op("foundry request fire <id:id>", 2).executes(|host, source, cmd| {
-            let Some(CommandArgumentValue::Id(raw_id)) = cmd.argument("id") else {
+            let Some(raw_id) = id(cmd, "id") else {
                 return fail(tr!("message.foundry_settlements.ask_unknown", "No such request."));
             };
             let reg = super::colonist_requests::get(&*host);
             let now = overworld_time(host);
-            let raw_id = raw_id.as_str().to_owned();
+            let raw_id = raw_id.to_owned();
             with_camp(host, source, |host, camp| match crate::core::colonist_requests::run::fire(camp, &reg, &raw_id, now) {
                 Ok(_) => {
                     say(host, tr!("message.foundry_settlements.ask_fired", "The %s request is open: /foundry menu asks.", raw_id));
@@ -3135,12 +3144,12 @@ pub fn all() -> Vec<CommandRegistration> {
             })
         }),
         Command::op("foundry event fire <id:id>", 2).executes(|host, source, cmd| {
-            let Some(CommandArgumentValue::Id(raw_id)) = cmd.argument("id") else {
+            let Some(raw_id) = id(cmd, "id") else {
                 return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", ""));
             };
             let reg = super::events::get(&*host);
-            let Some(def) = reg.get(raw_id.as_str()) else {
-                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", raw_id.as_str()));
+            let Some(def) = reg.get(raw_id) else {
+                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", raw_id));
             };
             let id = def.id.clone();
             with_camp(host, source, |host, camp| {
@@ -3155,12 +3164,12 @@ pub fn all() -> Vec<CommandRegistration> {
                 return fail(tr!("message.foundry_settlements.only_player", "Only a player can run this."));
             };
             let here = [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32];
-            let Some(CommandArgumentValue::Id(raw_id)) = cmd.argument("id") else {
+            let Some(raw_id) = id(cmd, "id") else {
                 return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", ""));
             };
             let reg = super::events::get(&*host);
-            let Some(def) = reg.get(raw_id.as_str()) else {
-                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", raw_id.as_str()));
+            let Some(def) = reg.get(raw_id) else {
+                return fail(tr!("message.foundry_settlements.event_unknown", "Unknown event: %s.", raw_id));
             };
             let id = def.id.clone();
             with_camp(host, source, |host, camp| {

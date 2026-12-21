@@ -218,15 +218,18 @@ pub fn jade_line(host: &mut dyn ServerHost, pos: Pos) -> Option<Line> {
     let def = core::def(block_id)?;
     let meta = host.block_states().metadata()?;
     let age = state.property(&*meta, "age").ok().flatten()?.parse::<u8>().ok()?;
-    let (temp_c, _) = climate_near(pos);
+    let (temp_c, light_offset) = climate_near(pos);
     let below = [pos[0], pos[1] - 1, pos[2]];
     let fertility = level
         .block_state(host, below)
         .and_then(|st| st.property(&*meta, "moisture").ok().flatten()?.parse::<u8>().ok())
         .map(core::farmland_fertility)
         .unwrap_or(core::FERTILITY_HYDRATED);
-    // Use optimal light fallback when level light query is unavailable; Jade still reports temp/soil.
-    let light = def.min_light;
+    // The light the growth hook sees; enough light where it can't be read, so temperature and soil still show.
+    let light = match (level.brightness(host, LightLayer::Block, pos), level.brightness(host, LightLayer::Sky, pos)) {
+        (Some(block), Some(sky)) => (block.max(sky - level.get_sky_darken(host).unwrap_or(0)) + light_offset).clamp(0, 15) as u8,
+        _ => def.min_light,
+    };
     Some(core::jade_status(def, age, temp_c, light, fertility))
 }
 

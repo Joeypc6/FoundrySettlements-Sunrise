@@ -782,6 +782,11 @@ pub fn spill_cell(w: &dyn World, at: Pos) -> Option<Pos> {
     })
 }
 
+/// Whether a block's shape follows its neighbours: fences, gates, walls, panes and bars.
+pub fn joins_neighbours(block: &str) -> bool {
+    ["_fence", "_fence_gate", "_wall", "_pane", "_bars"].iter().any(|s| block.ends_with(s))
+}
+
 /// Whether the camp reads a block as open air: air and what a placement replaces (grass, water). Not the
 /// hazards (lava and fire are replaceable, but no place to stand), nor the filth decals, which are
 /// replaceable but there to be seen and cleaned.
@@ -1445,6 +1450,9 @@ pub trait World {
     fn restore_block(&mut self, _pos: Pos, _block: &str, _props: &[(String, String)]) -> bool {
         false
     }
+    /// Joins the fence, pane, bar or wall at `pos` to what stands around it. `restore_block` runs no shape
+    /// updates, so a structure calls this for its connecting blocks once all of them stand.
+    fn join_block(&mut self, _pos: Pos) {}
     /// Whether `p` is in a ticking, writable chunk (not a non-ticking border chunk).
     fn chunk_ticking(&self, p: Pos) -> bool {
         self.block(p) != BlockView::Unloaded

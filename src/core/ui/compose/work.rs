@@ -92,7 +92,8 @@ pub fn compose(view: &View, w: &WorkView, scroll: usize, column: usize, env: &En
     let list = c.scrollbar(geom, scroll);
     let tip = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()).or_else(|| over_col.filter(|_| env.pointer[1] < ICON_Y - 1.0).map(|i| c.job_tip(Work::ALL[i])));
     if let Some(tip) = tip {
-        c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+        let lines = c.tip_lines(&tip);
+        c.cmds.push(Cmd::Tooltip(lines));
     }
     Frame { size: SIZE, cmds: c.cmds, hits: c.hits, list, scroll, pan: Some(ColumnScroll { column, max }), cuts: c.cuts }
 }

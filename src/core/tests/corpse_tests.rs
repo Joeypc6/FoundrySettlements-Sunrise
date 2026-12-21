@@ -316,6 +316,22 @@ fn psychopaths_bloodlusters_and_the_buried_or_carried_do_not_mind() {
 }
 
 #[test]
+fn a_dessicated_corpse_is_not_minded() {
+    let (mut m, mut camp) = setup(1);
+    m.pos.insert(camp.colonists[0].id, [6.5, 64.0, 5.5]);
+    lay(&mut camp, &mut m, [5, 64, 5]);
+    camp.corpses[0].rot = 2.1;
+    assert_eq!(camp.corpses[0].stage(), Stage::Dessicated);
+    camp.observe_corpses(&m, m.time);
+    let seen = |camp: &Camp| ["observed_corpse", "observed_rotting_corpse"].map(|k| thought(camp, 0, k, m.time));
+    assert_eq!(seen(&camp), [0, 0]);
+    // The same colonist does mind that body while it still rots.
+    camp.corpses[0].rot = 1.5;
+    camp.observe_corpses(&m, m.time);
+    assert_eq!(seen(&camp), [0, 1]);
+}
+
+#[test]
 fn corpses_and_burials_survive_a_save_and_old_saves_load() {
     let (mut m, mut camp, _) = grave_setup();
     lay(&mut camp, &mut m, [8, 64, 8]);

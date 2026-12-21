@@ -574,6 +574,32 @@ fn a_parts_operations_are_the_chest_pages_offers() {
 }
 
 #[test]
+fn trade_tooltips_wrap_and_books_have_readable_names() {
+    let mut f = fixture();
+    let book = "minecraft:enchanted_book#minecraft:loyalty=3";
+    let offer = &mut f.camp.trade.caravan.as_mut().unwrap().offers[0];
+    (offer.item, offer.lot, offer.left) = (book.to_owned(), 1, 1);
+    let (p, _) = f.sheet(Screen::Trade);
+    let shown = texts(&p);
+    assert!(shown.iter().any(|s| s == "Buy Enchanted book (loyalty III) up to -" || s == "Buy enchanted book (loyalty III) up to -"), "{shown:?}");
+    assert!(!shown.iter().any(|s| s.contains("#minecraft")), "{shown:?}");
+    let (view, _) = f.view(Screen::Trade, f.camp.owner);
+    let (mut hovered, mut wrapped) = (0, false);
+    for scroll in 0..60 {
+        for h in run(&view, scroll, [-1.0, -1.0]).hits.iter().filter(|h| h.tip.is_some()) {
+            let frame = run(&view, scroll, [h.rect[0] + 1.0, h.rect[1] + 1.0]);
+            for lines in frame.cmds.iter().filter_map(|c| match c { Cmd::Tooltip(l) => Some(l), _ => None }) {
+                hovered += 1;
+                wrapped |= lines.len() > 1 && lines[0].starts_with("Left click raises");
+                assert!(lines.iter().all(|l| measure(l) <= 200.0), "{lines:?}");
+                assert!(!lines.iter().any(|l| l.contains("silver")), "{lines:?}");
+            }
+        }
+    }
+    assert!(hovered > 0 && wrapped, "the limit tip was hovered and wrapped");
+}
+
+#[test]
 fn a_rank_without_the_right_sees_dead_buttons_and_can_still_look_around() {
     let f = fixture();
     let arm = part_of(&f.camp, f.worker, Kind::Arm, Side::Left);

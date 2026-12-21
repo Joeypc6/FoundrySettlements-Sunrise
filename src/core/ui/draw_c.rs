@@ -100,7 +100,8 @@ fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_m
         c.small_button([close_x, y, close_w, BUTTON_H], &close, true, close_target, None, false);
     } else { c.paper_footer(true); }
     if let Some(tip) = c.hits.iter().rev().find(|h| inside(h.rect, env.pointer)).and_then(|h| h.tip.clone()) {
-        c.cmds.push(Cmd::Tooltip(tip.split('\n').map(str::to_owned).collect()));
+        let lines = c.tip_lines(&tip);
+        c.cmds.push(Cmd::Tooltip(lines));
     }
     Frame { size: if viewport.is_some() { size } else { paper::SIZE }, cmds: c.cmds, hits: c.hits, list, scroll, pan: None, cuts: c.cuts }
 }
@@ -447,7 +448,11 @@ impl C<'_> {
         if let Some(d) = &r.detail {
             let note = research_note_bounds(size);
             self.hits = self.hits.drain(..).enumerate().filter_map(|(i, hit)| (i < first_card || hit.rect[0] + hit.rect[2] <= note[0]).then_some(hit)).collect();
+            // The paper picture is see-through at its edges, and the map would show behind the text.
+            self.cmds.push(Cmd::Fill { rect: note, argb: 0xFFFDF6E3 });
             self.sprite("builder_paper_wide2", note);
+            let edge = [note[0], note[1] - 1.0, note[2], note[3] + 1.0];
+            research_map::border(&mut self.cmds, edge, 0xFF422D1D, edge);
             self.research_detail(d, r.note.as_ref(), note[0] + 3.0, manage, note[1] + note[3]);
         }
         None

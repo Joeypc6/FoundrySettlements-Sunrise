@@ -159,6 +159,8 @@ fn the_beauty_need_rises_in_a_pretty_room_and_falls_in_filth() {
     }
     assert_eq!(camp.colonists[0].room_mood.beauty_need, 0.0);
     assert_eq!(camp.colonists[0].room_mood.mood, -30);
+    // The mood page lists it with the same value.
+    assert_eq!(camp.colonists[0].mood_lines(400 * 200).iter().map(|(_, v)| *v).collect::<Vec<_>>(), vec![-30]);
 }
 
 #[test]

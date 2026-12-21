@@ -528,7 +528,8 @@ pub(crate) fn build_site_blocks_and_guards(
         let Some((prev_block, prev_props)) = w.full_state(p) else {
             continue;
         };
-        if !is_replaceable_natural(&prev_block) {
+        // Leaves too: a camp under trees otherwise has holes in its fence.
+        if !is_replaceable_natural(&prev_block) && !is_foliage(&prev_block) {
             continue;
         }
         if w.restore_block(p, block, &props) && saved.len() < RUINS_BLOCKS_CAP {
@@ -539,6 +540,10 @@ pub(crate) fn build_site_blocks_and_guards(
                 placed: block.to_owned(),
             });
         }
+    }
+    // Only once everything stands: a fence or bar joins the neighbours placed after it too.
+    for sb in saved.iter().filter(|sb| super::joins_neighbours(&sb.placed)) {
+        w.join_block(sb.pos);
     }
 
     // Spawn guards of the captor's culture with `raid_mods` gear.
