@@ -201,10 +201,18 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     });
     let options = ParticleOptions::dust(*key, ROT_DUST_RGB, 0.9);
     for (id, p) in spots {
-        let a = ((tick.wrapping_add(u64::from(id))) as f64) * 2.399_963;
-        let at = [p[0] + a.cos() * 0.35, p[1] + 0.25, p[2] + a.sin() * 0.35];
-        let _ = host.add_particle(&options, at, [0.0, 0.02, 0.0]);
+        let Some(size) = noted(id) else { continue };
+        for n in 0..2 {
+            let turn = tick.wrapping_add(u64::from(id)).wrapping_add(n * 5) as f64 * 2.399_963;
+            let _ = host.add_particle(&options, rot_dust_at(p, size, turn), [0.0, 0.02, 0.0]);
+        }
     }
+}
+
+/// A spot just above a body lying on its side at `p`: that body is `width` high, so lower dust stays hidden inside it.
+fn rot_dust_at(p: [f64; 3], (width, height): (f32, f32), turn: f64) -> [f64; 3] {
+    let reach = f64::from(height) * 0.35;
+    [p[0] + turn.cos() * reach, p[1] + f64::from(width) + 0.1, p[2] + turn.sin() * reach]
 }
 
 /// A1.
@@ -243,6 +251,17 @@ pub fn posed(event: &mut LivingModelPosedEvent<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rot_dust_shows_above_the_lying_body() {
+        for (w, h) in [(0.9, 1.4), (0.4, 0.7), (1.4, 1.4)] {
+            for turn in [0.0, 1.0, 2.5, 4.0] {
+                let at = rot_dust_at([10.0, 64.0, -3.0], (w, h), turn);
+                assert!(at[1] > 64.0 + f64::from(w), "{w}x{h}");
+                assert!((at[0] - 10.0).hypot(at[2] + 3.0) <= f64::from(h) * 0.5, "{w}x{h}");
+            }
+        }
+    }
 
     #[test]
     fn lying_pose_rotates_ninety_degrees_and_places_flank_on_ground() {
