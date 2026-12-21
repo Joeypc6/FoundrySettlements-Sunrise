@@ -14,6 +14,23 @@ mod tests {
     }
 
     #[test]
+    fn a_beds_height_is_that_of_its_model() {
+        let beds = ["sleeping_spot", "bedroll", "single_bed", "double_bed_left", "double_bed_right", "double_bedroll_left", "double_bedroll_right", "royal_bed_left", "royal_bed_right", "prisoner_cot", "hospital_bed"];
+        for bed in beds {
+            let model = if bed.ends_with("_left") || bed.ends_with("_right") { format!("{bed}foot") } else { format!("{bed}_foot") };
+            let path = format!("{}/assets/foundry_settlements/models/block/{model}.json", env!("CARGO_MANIFEST_DIR"));
+            let model: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let at = |e: &serde_json::Value, end: &str, axis: usize| e[end][axis].as_f64().unwrap() as f32;
+            // What the legs lie on: the highest thing at the middle of the foot half, under any canopy.
+            let top = model["elements"].as_array().unwrap().iter()
+                .filter(|e| at(e, "from", 0) <= 8.0 && at(e, "to", 0) >= 8.0 && at(e, "from", 2) <= 6.0 && at(e, "to", 2) >= 6.0)
+                .map(|e| at(e, "to", 1)).filter(|top| *top < 16.0).fold(0.0, f32::max);
+            assert_eq!(super::top(&format!("foundry_settlements:{bed}")), top, "{bed}");
+        }
+        assert_eq!(super::top("minecraft:red_bed"), TOP);
+    }
+
+    #[test]
     fn both_parts_have_one_claim_and_pose() {
         for (facing, foot, head) in [("north", [4, 3, 5], [4, 3, 4]), ("south", [4, 3, 5], [4, 3, 6]), ("east", [4, 3, 5], [5, 3, 5]), ("west", [4, 3, 5], [3, 3, 5])] {
             assert_eq!(head_pos(foot, "foot", facing), Some(head));
@@ -52,6 +69,21 @@ pub fn definition(block: &str) -> Option<&'static Definition> {
     static BEDS: OnceLock<Vec<Definition>> = OnceLock::new();
     BEDS.get_or_init(|| serde_json::from_str(include_str!("../../data/foundry_settlements/beds.json")).expect("valid bed definitions"))
         .iter().find(|bed| bed.block == block)
+}
+
+/// How high a vanilla bed is, in pixels.
+pub const TOP: f32 = 9.0;
+
+/// How high one lies in a bed, in pixels: the blanket or mattress of its model, below the pillow.
+pub fn top(block: &str) -> f32 {
+    match block.strip_prefix("foundry_settlements:").unwrap_or_default() {
+        "sleeping_spot" => 1.0,
+        "bedroll" | "double_bedroll_left" | "double_bedroll_right" => 1.5,
+        "single_bed" | "double_bed_left" | "double_bed_right" => 6.25,
+        "royal_bed_left" | "royal_bed_right" => 7.0,
+        "prisoner_cot" => 7.85,
+        _ => TOP,
+    }
 }
 
 pub fn head_pos(pos: Pos, part: &str, facing: &str) -> Option<Pos> {

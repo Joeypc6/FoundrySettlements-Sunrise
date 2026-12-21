@@ -112,8 +112,8 @@ impl RoomMood {
         let mut v = Vec::new();
         if let Some((kind, t)) = self.slept.filter(|(_, t)| t.until > now) {
             let line = match kind {
-                Slept::Own => Line::new("thought.foundry_settlements.slept_own", "Slept in a %s bedroom").with(impressiveness_name(t.impressiveness)),
-                Slept::Shared => Line::new("thought.foundry_settlements.slept_shared", "Slept in a shared %s bedroom").with(impressiveness_name(t.impressiveness)),
+                Slept::Own => Line::new("thought.foundry_settlements.slept_own", "Slept in their own bedroom (%s)").with(impressiveness_name(t.impressiveness)),
+                Slept::Shared => Line::new("thought.foundry_settlements.slept_shared", "Slept in a shared bedroom (%s)").with(impressiveness_name(t.impressiveness)),
                 Slept::Barracks => Line::new("thought.foundry_settlements.slept_barracks", "Slept in barracks"),
                 Slept::Outside => Line::new("thought.foundry_settlements.slept_outside", "Slept outside"),
                 Slept::Ground => Line::new("thought.foundry_settlements.slept_ground", "Slept on the ground"),
@@ -121,10 +121,10 @@ impl RoomMood {
             v.push((line, t.raw));
         }
         if let Some(t) = self.dined.filter(|t| t.until > now) {
-            v.push((Line::new("thought.foundry_settlements.dined", "Ate in a %s dining room").with(impressiveness_name(t.impressiveness)), t.raw));
+            v.push((Line::new("thought.foundry_settlements.dined", "Ate in a dining room (%s)").with(impressiveness_name(t.impressiveness)), t.raw));
         }
         if let Some(t) = self.relaxed.filter(|t| t.until > now) {
-            v.push((Line::new("thought.foundry_settlements.relaxed", "Relaxed in a %s rec room").with(impressiveness_name(t.impressiveness)), t.raw));
+            v.push((Line::new("thought.foundry_settlements.relaxed", "Relaxed in a rec room (%s)").with(impressiveness_name(t.impressiveness)), t.raw));
         }
         let b = beauty::mood_for_need(self.beauty_need);
         if b != 0 {

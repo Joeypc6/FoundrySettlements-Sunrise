@@ -76,6 +76,8 @@ pub struct Look {
     pub wounds: Vec<u16>,
     /// Current bleeding scaled from 0 (none) to 255 (fastest drip cadence).
     pub bleed: u8,
+    /// How high the bed it sleeps in is, in quarter pixels; 0 when it is in none.
+    pub bed: u8,
 }
 
 pub(super) fn encode_bleed(body: &crate::core::body::Body) -> u8 {
@@ -815,10 +817,12 @@ fn crouch(root: &mut ModelPart, k: f32) {
 }
 
 /// Where a sleeper's feet lie from its bed's head block, and the way its body faces: along the bed with the head on the
-/// pillow, whichever way it last looked (as the game lays villagers and players down).
-fn lie_in_bed(bed: Direction) -> ([f32; 3], f32) {
-    // The standing eye height less a tenth, as the game does; `lower` holds a body on bare ground a little higher.
+/// pillow, whichever way it last looked (as the game lays villagers and players down). `top` is the bed's height in pixels.
+fn lie_in_bed(bed: Direction, top: f32) -> ([f32; 3], f32) {
+    // The standing eye height less a tenth, as the game does.
     const LENGTH: f32 = 1.52;
+    // The game holds a sleeper where it lies right on a vanilla bed; `lower` puts a body on bare ground a little higher.
+    let down = (top - crate::core::beds::TOP) / 16.0 - 0.14;
     let ([x, z], yaw) = match bed {
         Direction::North => ([0.0, 1.0], 0.0),
         Direction::South => ([0.0, -1.0], 180.0),
@@ -826,7 +830,7 @@ fn lie_in_bed(bed: Direction) -> ([f32; 3], f32) {
         Direction::East => ([-1.0, 0.0], 90.0),
         _ => return ([0.0; 3], 0.0),
     };
-    ([x * LENGTH, -0.13, z * LENGTH], yaw)
+    ([x * LENGTH, down, z * LENGTH], yaw)
 }
 
 /// Moves the whole model for a pose, in the entity's space (feet at 0, +y up): seated hips at the
@@ -1134,7 +1138,7 @@ impl EntityRenderLayer for CitizenLayer {
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         draw.push();
         if let Some(bed) = living.bed_orientation.filter(|_| body_pose == Pose::Lie as u8) {
-            let (feet, yaw) = lie_in_bed(bed);
+            let (feet, yaw) = lie_in_bed(bed, if look.bed == 0 { crate::core::beds::TOP } else { f32::from(look.bed) / 4.0 });
             draw.rotate_about([0.0, 1.0, 0.0], living.body_rot, [0.0; 3]);
             draw.translate(feet);
             draw.rotate_about([0.0, 1.0, 0.0], -yaw, [0.0; 3]);
@@ -1405,7 +1409,7 @@ fn limp_walking(body_pose: u8, bent: bool, entity_pose: mod_api::Pose, speed: f3
 
 /// Before any look arrived: an unemployed citizen chosen by the entity id.
 fn default_look(id: u32) -> Look {
-    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, action: 0, action_ticks: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0, limp: 0, wounds: Vec::new(), bleed: 0 }
+    Look { id, job: "none".into(), female: id % 2 == 0, variant: (id % 3) as u8 + 1, suffix: (id / 3 % 4) as u8, hand: String::new(), main_stack: None, off_stack: None, head_stack: None, armour: Vec::new(), working: false, meta: Vec::new(), pose: 0, act: 0, action: 0, action_ticks: 0, outfit: false, brk: 0, garments: Vec::new(), limbs: Vec::new(), mark: 0, limp: 0, wounds: Vec::new(), bleed: 0, bed: 0 }
 }
 
 /// Client: hides the villager body (and the layers drawn on it) of every colonist.
@@ -1631,6 +1635,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     limp: encode_limp(&c.body),
                     wounds: super::wound_wire::encode_body(&c.body),
                     bleed: encode_bleed(&c.body),
+                    bed: 0,
                     mark: if c.drafted { DRAFTED_MARK } else { 0 },
                 });
             }
@@ -1665,6 +1670,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     limp: encode_limp(&rec.colonist.body),
                     wounds: super::wound_wire::encode_body(&rec.colonist.body),
                     bleed: encode_bleed(&rec.colonist.body),
+                    bed: 0,
                     mark: 0,
                 });
             }
@@ -1696,6 +1702,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                         limp: 0,
                         wounds: Vec::new(),
                         bleed: 0,
+                        bed: 0,
                         mark: u8::from(crate::core::rumour::is_carrier(camp, c.uuid)),
                     });
                 }
@@ -1727,6 +1734,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                         limp: 0,
                         wounds: Vec::new(),
                         bleed: 0,
+                        bed: 0,
                         mark: u8::from(crate::core::rumour::is_carrier(camp, v.uuid)),
                     });
                 }
@@ -1761,12 +1769,19 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     limp: 0,
                     wounds: Vec::new(),
                     bleed: 0,
+                    bed: 0,
                     mark: u8::from(crate::core::rumour::is_carrier(camp, g.uuid)),
                 });
             }
             // KIDNAP K7b (end)
             // KIDNAP K10: render turned raiders with their saved colonist look and body_look.
             super::turned::looks(host, level, camp, &mut all);
+        }
+        for look in &mut all {
+            let bed = host.entity(look.id).and_then(|e| host.living(e)).and_then(|l| l.sleeping_pos(host)).and_then(|p| level.block_state(host, p));
+            if let Some(id) = bed.and_then(|state| state.block().id(host).map(str::to_owned)) {
+                look.bed = (crate::core::beds::top(&id) * 4.0).round() as u8;
+            }
         }
         Looks { all }
     })
@@ -1960,12 +1975,17 @@ mod tests {
     #[test]
     fn a_sleeper_lies_along_its_bed_with_the_head_on_the_pillow() {
         for (bed, [x, z]) in [(Direction::North, [0.0, -1.0]), (Direction::South, [0.0, 1.0]), (Direction::West, [-1.0, 0.0]), (Direction::East, [1.0, 0.0])] {
-            let (feet, yaw) = lie_in_bed(bed);
+            let (feet, yaw) = lie_in_bed(bed, 9.0);
             // Lying on the back, the head is behind the way the body faces.
             let (sin, cos) = yaw.to_radians().sin_cos();
             let head = [feet[0] + sin * 1.7, feet[2] - cos * 1.7];
             assert!((head[0] - x * 0.18).abs() < 0.01 && (head[1] - z * 0.18).abs() < 0.01, "{bed:?}: head at {head:?}");
             assert!((feet[0] + x * 1.52).abs() < 0.01 && (feet[2] + z * 1.52).abs() < 0.01, "{bed:?}: feet at {feet:?}");
+            // The back rests on the bed: held 11/16 over the block, raised by `lower`, half a body (2 pixels) thick.
+            for top in [1.0, 6.25, 9.0] {
+                let back = 0.6875 + lie_in_bed(bed, top).0[1] + 0.15 - 0.125;
+                assert!((0.0..0.03).contains(&(back - top / 16.0)), "{top}: back at {back}");
+            }
         }
     }
 

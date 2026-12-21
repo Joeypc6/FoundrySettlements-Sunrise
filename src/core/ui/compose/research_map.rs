@@ -140,14 +140,18 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
         let label = [x, bounds[1] + 2.0, COLUMN * view.zoom - 8.0, 9.0];
         if contained(label, bounds) { cmds.push(Cmd::Text { text: ellipsize(&title, label[2], env.measure), at: [label[0], label[1]], argb: 0xFF60452A, shadow: false, scale: 1.0 }); }
     }
-    for link in &research.graph.links {
+    // The hovered card's path goes on last, so no plain link covers it where they share a line.
+    let on_path = |i: usize| research.graph.links.get(i).is_some_and(|l| [l.from, l.to].iter().all(|&n| path.get(usize::from(n)) == Some(&true)));
+    let (lit, plain): (Vec<usize>, Vec<usize>) = (0..research.graph.links.len()).partition(|&i| on_path(i));
+    for i in plain.into_iter().chain(lit) {
+        let Some(link) = research.graph.links.get(i) else { continue };
         let (from, to) = (usize::from(link.from), usize::from(link.to));
         let (Some(a), Some(b)) = (nodes.get(from), nodes.get(to)) else { continue };
         if a.card.branch != research.branch || b.card.branch != research.branch { continue; }
         let a = card_rect(view, a.card.column, a.card.row);
         let b = card_rect(view, b.card.column, b.card.row);
         let (x0, y0, x1, y1) = (a[0] + a[2], a[1] + a[3] / 2.0, b[0], b[1] + b[3] / 2.0);
-        let colour = if path[from] && path[to] { 0xFF9B5424 } else { 0xFF765B3D };
+        let colour = if on_path(i) { 0xFF9B5424 } else { 0xFF765B3D };
         for piece in ink_line([x0, y0], [x1, y1]) { fill(cmds, piece, colour, bounds); }
     }
     let mut row = 0u16;
@@ -283,4 +287,28 @@ mod tests {
         assert!(cmds.iter().any(|c| matches!(c, Cmd::Fill { argb: 0xFF9B5424, .. })));
     }
 
+    #[test]
+    fn the_hovered_path_is_drawn_over_the_other_links() {
+        use crate::core::ui::research_layout::{Card, Graph, GraphNode, Link};
+        let node = |column, row, id: &str| GraphNode {
+            card: Card { branch: 0, column, row, icon: "minecraft:stone".into(), unlocks: vec![] },
+            id: id.into(), state: NodeState::Available,
+        };
+        // The plain link comes after the hovered one in the graph, and both leave the first card on one line.
+        let research = Research {
+            graph: Graph { branches: vec!["a".into()], nodes: vec![node(0, 0, "first"), node(1, 0, "second"), node(1, 1, "third")], links: vec![Link { from: 0, to: 1 }, Link { from: 0, to: 2 }] },
+            branches: vec![], branch: 0, nodes: vec![], selected: None, detail: None, note: None,
+        };
+        let measure = |s: &str| s.len() as f32 * 6.0;
+        let tr = |_: &str| None;
+        let view = Viewport { pan: [30.0, 50.0], zoom: 1.0 };
+        let card = card_rect(view, 1, 0);
+        let env = Env { measure: &measure, tr: &tr, pointer: [card[0] + 5.0, card[1] + 5.0], pressed: None };
+        let mut cmds = vec![];
+        draw(&research, [20.0, 20.0, 400.0, 250.0], view, &env, 0, &mut cmds, &mut vec![]);
+        let at = |colour: u32| cmds.iter().enumerate().filter(|(_, c)| matches!(c, Cmd::Fill { argb, .. } if *argb == colour)).map(|(i, _)| i).collect::<Vec<_>>();
+        let (plain, lit) = (at(0xFF765B3D), at(0xFF9B5424));
+        assert!(!plain.is_empty() && !lit.is_empty());
+        assert!(plain.iter().max() < lit.iter().min());
+    }
 }

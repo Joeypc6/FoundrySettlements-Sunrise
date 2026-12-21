@@ -197,6 +197,7 @@ fn to_citizen_look(c: &CorpseLook) -> Look {
         limp: 0,
         wounds: Vec::new(),
         bleed: 0,
+        bed: 0,
         mark: 0,
     }
 }
