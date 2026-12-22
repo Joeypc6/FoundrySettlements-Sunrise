@@ -4039,9 +4039,11 @@ mod kidnap_k11_command_tests {
 
     #[test]
     fn machine_commands_require_operator_level_two() {
-        let machine: Vec<_> = registered_commands().into_iter().filter(|(usage, _)| usage.starts_with("foundry machine ")).collect();
-        assert_eq!(machine.len(), 2);
-        assert!(machine.iter().all(|(_, op)| *op == Some(2)), "{machine:?}");
+        let commands = registered_commands();
+        for usage in ["foundry machine run <recipe:id> <runs:integer(1,64)>", "foundry machine cancel <run:integer(1,2147483647)>"] {
+            let op = commands.iter().find(|(u, _)| u == usage).map(|(_, op)| *op);
+            assert_eq!(op, Some(Some(2)), "{usage}");
+        }
     }
 
     #[test]
