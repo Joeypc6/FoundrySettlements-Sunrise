@@ -108,10 +108,25 @@ pub(super) fn tick(host: &mut dyn ServerHost, camp: &mut Camp, now: u64) {
         };
         super::tell(host, camp, || line.clone().append(Text::literal(" ")).append(button(tr!("message.foundry_settlements.ask_open", "[Answer]"), "/foundry menu asks", "green")));
     }
+    for event in std::mem::take(&mut camp.rt.mine_staffing) {
+        match event {
+            crate::core::mine_ask::StaffingEvent::Hired { colonist, .. } => {
+                super::tell(host, camp, || tr!("message.foundry_settlements.mine_hired", "%s is now working at the new mining site.", colonist.clone()));
+            }
+            crate::core::mine_ask::StaffingEvent::NeedsWorker { workplace } => {
+                let cmd = format!("/foundry menu hut_{workplace}");
+                super::tell(host, camp, || {
+                    tr!("message.foundry_settlements.mine_needs_worker", "The mining site is ready, but nobody is free to work it. Who should mine here?")
+                        .append(Text::literal(" "))
+                        .append(button(tr!("message.foundry_settlements.mine_pick_worker", "[Choose worker]"), &cmd, "green"))
+                });
+            }
+        }
+    }
 }
 
-/// A press in the request window: resolves it with the loaded kinds and starts the mine-zone tool when an answer asks for it.
-pub(super) fn handle_click(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &super::screens::CampKey, click: &AskClick) {
+/// A press in the request window: resolves it with the loaded kinds and opens the Build window's mining choice when an answer asks for it.
+pub(super) fn handle_click(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &super::screens::CampKey, click: &AskClick) -> Option<crate::core::screens::Screen> {
     let base = get(&*host);
     let uuid = player.uuid();
     let now = host.level(super::DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
@@ -133,8 +148,10 @@ pub(super) fn handle_click(host: &mut dyn ServerHost, player: PlayerRef, camp_id
     if spot == Some(uuid) {
         super::state::with_state(|s| s.build_selections.clear(uuid));
         super::deconstruct::cancel_for_player(host, player);
-        super::zone_tool::start_draw(host, player, camp_id.clone(), crate::core::camp::ZoneKind::Mine);
+        super::zone_tool::cancel_for(host, player);
+        return Some(crate::core::screens::Screen::Build(crate::core::ui::build_window::MINING_SLOT));
     }
+    None
 }
 
 /// Starts the build tool on the entry an answer named, and orders the upgrades it asked for.

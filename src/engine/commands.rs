@@ -1492,6 +1492,9 @@ pub fn all() -> Vec<CommandRegistration> {
                 "asks" | "wishes" => Screen::Asks,
                 "rooms" => Screen::Rooms,
                 "bench" | "fabrication" => Screen::Bench,
+                other if other.starts_with("hut_") && other[4..].parse::<u32>().is_ok() => {
+                    Screen::HutTab(other[4..].parse::<u32>().unwrap(), crate::core::ui::registry::slot(&crate::core::ui::hut::WORKERS))
+                }
                 _ => {
                     let owner = player.uuid();
                     let at = player.body(&*host).and_then(|b| b.entity().position(&*host));

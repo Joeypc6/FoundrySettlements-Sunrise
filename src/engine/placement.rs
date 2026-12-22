@@ -157,7 +157,7 @@ fn resolve_blueprint(host: &dyn Host, camp: &Camp, target: &EntryTarget) -> Opti
     }
 }
 
-fn needed_cells(bp: &Blueprint, origin: Pos, rot: u8) -> Vec<Pos> {
+fn needed_cells(bp: &Blueprint, origin: Pos, rot: u8, plot: (Pos, Pos)) -> Vec<Pos> {
     let rot = rot % 4;
     let mut set = HashSet::new();
     let mut min_y = i32::MAX;
@@ -178,6 +178,11 @@ fn needed_cells(bp: &Blueprint, origin: Pos, rot: u8) -> Vec<Pos> {
     for p in occupied {
         if p[1] == min_y {
             set.insert([p[0], p[1] - 1, p[2]]);
+        }
+    }
+    if min_y != i32::MAX && bp.building_id().is_some_and(|b| crate::core::mine_ask::is_mining_site(&b)) {
+        if let Some(ground) = crate::core::mine_ask::underground_box(plot, min_y) {
+            set.extend(crate::core::mine_ask::ground_sample_cells(ground));
         }
     }
     for (_, spot) in crate::core::work_spot::spots_of(bp, origin, rot) {
@@ -264,7 +269,7 @@ fn prepare_for_player(host: &dyn ServerHost, uuid: u128, entry_id: &str, at: Pos
         let entry = super::screens::selectable_entry(camp, uuid, entry_id)?;
         let (bp, levels) = resolve_blueprint(h, camp, &entry.target)?;
         let plot = placement::footprint(&bp, at, rot, &levels);
-        let positions = needed_cells(&bp, at, rot);
+        let positions = needed_cells(&bp, at, rot, plot);
         Some(PreparedPlacement {
             camp_id: sel.camp.clone(),
             entry,
@@ -332,7 +337,8 @@ fn handle_ask(host: &mut dyn ServerHost, player: PlayerRef, ask: PlaceAsk) {
             return Err(PlacementError::OutsideLand { colony: prep.camp_id.1.clone() });
         };
         let claim = Claim::of(camp);
-        placement::validate(camp, &claim, &prep.bp, ask.at, rot, prep.plot, |p| {
+        let other_claims: Vec<Claim> = s.camps.iter().filter(|c| c.owner != prep.camp_id.0 || c.name != prep.camp_id.1).map(Claim::of).collect();
+        placement::validate_with_claims(camp, &claim, &other_claims, &prep.bp, ask.at, rot, prep.plot, |p| {
             cells.get(&p).cloned().unwrap_or(CellState::Unloaded)
         })
     });
@@ -369,11 +375,12 @@ fn handle_action(host: &mut dyn ServerHost, player: PlayerRef, action: PlaceActi
             };
             let cells = sample_cells(host, level, &prep.positions);
             let placed = with_state(|s| {
+                let other_claims: Vec<Claim> = s.camps.iter().filter(|c| c.owner != prep.camp_id.0 || c.name != prep.camp_id.1).map(Claim::of).collect();
                 let Some(camp) = camp_by_key_mut(s, &prep.camp_id) else {
                     return Err(PlacementError::OutsideLand { colony: prep.camp_id.1.clone() }.line());
                 };
                 let claim = Claim::of(camp);
-                placement::validate(camp, &claim, &prep.bp, at, rot, prep.plot, |p| {
+                placement::validate_with_claims(camp, &claim, &other_claims, &prep.bp, at, rot, prep.plot, |p| {
                     cells.get(&p).cloned().unwrap_or(CellState::Unloaded)
                 })
                 .map_err(|e| e.line())?;

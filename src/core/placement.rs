@@ -27,9 +27,11 @@ impl CellState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlacementError {
     OutsideLand { colony: String },
+    OtherClaim { colony: String },
     OverlapsOrder { building: String, order_id: u32 },
     RestrictedZone(Pos),
     Blocked { pos: Pos, block: String },
+    WaterBelow(Pos),
     NoFloor(Pos),
     WorkSpotBlocked(Pos),
     WrongBuilding(super::workstation_rule::Violation),
@@ -41,6 +43,9 @@ impl PlacementError {
         match self {
             PlacementError::OutsideLand { colony } => {
                 line!("error.foundry_settlements.plot_off_land", "the plot reaches past %s's land", colony.clone())
+            }
+            PlacementError::OtherClaim { colony } => {
+                line!("error.foundry_settlements.overlaps_claim", "reaches into %s's claim", colony.clone())
             }
             PlacementError::OverlapsOrder { building, order_id } => line!(
                 "error.foundry_settlements.overlaps_building",
@@ -58,6 +63,9 @@ impl PlacementError {
                 "blocked by %s which may not be cleared",
                 item_name(block)
             ),
+            PlacementError::WaterBelow(_) => {
+                line!("error.foundry_settlements.mining_water_below", "water lies in the ground below")
+            }
             PlacementError::NoFloor(_) => line!("error.foundry_settlements.placement_no_floor", "needs a solid floor underneath"),
             PlacementError::WorkSpotBlocked(_) => {
                 line!("error.foundry_settlements.placement_work_spot", "the work spot in front of the station is blocked")
@@ -182,6 +190,9 @@ pub fn footprint(bp: &Blueprint, origin: Pos, rot: u8, levels: &[Blueprint]) -> 
             plot = union(plot, (other, other));
         }
     }
+    if bp.building_id().is_some_and(|b| super::mine_ask::is_mining_site(&b)) {
+        plot = super::mine_ask::site_plot(plot);
+    }
     plot
 }
 
@@ -218,9 +229,25 @@ pub fn validate(
     plot: (Pos, Pos),
     cell: impl Fn(Pos) -> CellState,
 ) -> Result<(), PlacementError> {
+    validate_with_claims(camp, claim, &[], bp, origin, rot, plot, cell)
+}
+
+pub fn validate_with_claims(
+    camp: &Camp,
+    claim: &Claim,
+    other_claims: &[Claim],
+    bp: &Blueprint,
+    origin: Pos,
+    rot: u8,
+    plot: (Pos, Pos),
+    cell: impl Fn(Pos) -> CellState,
+) -> Result<(), PlacementError> {
     let rot = rot % 4;
     let (a, b) = plot;
     for [x, z] in [[a[0], a[2]], [a[0], b[2]], [b[0], a[2]], [b[0], b[2]]] {
+        if let Some(other) = other_claims.iter().find(|c| c.holds([x, a[1], z])) {
+            return Err(PlacementError::OtherClaim { colony: other.name.clone() });
+        }
         if !claim.holds([x, a[1], z]) {
             return Err(PlacementError::OutsideLand { colony: claim.name.clone() });
         }
@@ -291,7 +318,19 @@ pub fn validate(
             }
         }
     }
-    if let Some(min_y) = occupied.iter().map(|(p, _)| p[1]).min() {
+    let min_y = occupied.iter().map(|(p, _)| p[1]).min();
+    if bp.building_id().is_some_and(|b| super::mine_ask::is_mining_site(&b)) {
+        if let Some(surface_y) = min_y
+            && let Some(ground) = super::mine_ask::underground_box(plot, surface_y)
+        {
+            for p in super::mine_ask::ground_sample_cells(ground) {
+                if matches!(cell(p), CellState::Fluid) {
+                    return Err(PlacementError::WaterBelow(p));
+                }
+            }
+        }
+    }
+    if let Some(min_y) = min_y {
         for &(p, _) in &occupied {
             if p[1] == min_y && !cell([p[0], p[1] - 1, p[2]]).is_floor() {
                 return Err(PlacementError::NoFloor(p));
@@ -521,5 +560,37 @@ mod tests {
         assert!(line.contains("Oak planks"));
         assert!(line.contains("Missing: 4 oak planks"));
         assert!(line.contains("needs a solid floor underneath"));
+    }
+
+    #[test]
+    fn mining_site_preview_extends_below_and_refuses_buildings_water_and_other_claims() {
+        let mut camp = test_camp();
+        let claim = Claim::of(&camp);
+        let bp = blueprint::hut(Work::Mine, 1);
+        let origin = [12, 64, 12];
+        let plot = footprint(&bp, origin, 0, &[]);
+        assert!(plot.0[1] <= origin[1] - super::super::mine_ask::UNDERGROUND_DEPTH);
+        assert_eq!(validate_with_claims(&camp, &claim, &[], &bp, origin, 0, plot, flat_ground), Ok(()));
+
+        // Water in the ground below is refused with WaterBelow.
+        let water_pos = [origin[0], origin[1] - 5, origin[2]];
+        let with_water = |p: Pos| if p == water_pos { CellState::Fluid } else { flat_ground(p) };
+        assert_eq!(validate_with_claims(&camp, &claim, &[], &bp, origin, 0, plot, with_water), Err(PlacementError::WaterBelow(water_pos)));
+
+        // Another colony's claim overlapping the site is refused with OtherClaim.
+        let other = Camp::new(9, "Rivermoor", [origin[0], 64, origin[2]]);
+        let other_claim = Claim::of(&other);
+        assert_eq!(
+            validate_with_claims(&camp, &claim, &[other_claim], &bp, origin, 0, plot, flat_ground),
+            Err(PlacementError::OtherClaim { colony: "Rivermoor".into() })
+        );
+
+        // An existing building underneath the mining site is refused with OverlapsOrder.
+        let cellar = block_blueprint("minecraft:oak_planks", "minecraft:oak_planks");
+        let cellar_id = camp.place_order(cellar, [origin[0], origin[1] - 6, origin[2]], 0, None, &[], None).unwrap();
+        assert!(matches!(
+            validate_with_claims(&camp, &claim, &[], &bp, origin, 0, plot, flat_ground),
+            Err(PlacementError::OverlapsOrder { order_id, .. }) if order_id == cellar_id
+        ));
     }
 }

@@ -13,6 +13,7 @@ use crate::core::work_orders_ui as wo;
 use crate::line;
 
 pub const PLACED_SLOT: u8 = 7;
+pub const MINING_SLOT: u8 = 8;
 
 pub const STRUCTURE: TabDef = TabDef::opens(Window::Build, "foundry:build/structure", "main", "ui.foundry_settlements.build_tab_structure", 100, Screen::Build(0));
 pub const PRODUCTION: TabDef = TabDef::opens(Window::Build, "foundry:build/production", "settings", "ui.foundry_settlements.build_tab_production", 200, Screen::Build(1));
@@ -182,6 +183,12 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         targets.ext.hidden_tabs = hidden;
         return Some((view, targets));
     }
+    if slot == MINING_SLOT {
+        let (mut view, mut targets) = mining_site_view(camp, viewer, scroll);
+        view.hidden_tabs = hidden;
+        targets.ext.hidden_tabs = hidden;
+        return Some((view, targets));
+    }
     let category = visible_category(slot, hidden)?;
     let (palette, targets) = palette_from_entries(camp, category, viewer, live, entries, hidden);
     let title = Txt::from(line!("ui.foundry_settlements.build_title", "Build - %s", category.title_line()));
@@ -304,6 +311,48 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
     let mut t = targets(Screen::Build(PLACED_SLOT), std::mem::take(&mut b.clicks));
     t.ext.orders = order_ids;
     (view, t)
+}
+
+fn mining_site_view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
+    let entries: Vec<build_menu::Entry> = ["hut:mine", "hut:quarry"]
+        .into_iter()
+        .filter_map(|id| build_menu::find_entry(camp, id, |m| camp.rt.mods.iter().any(|x| x == m)))
+        .collect();
+    mining_site_view_with_entries(camp, viewer, scroll, &entries)
+}
+
+fn mining_site_view_with_entries(camp: &Camp, viewer: u128, scroll: u16, entries: &[build_menu::Entry]) -> (View, Targets) {
+    let manage = camp.can(viewer, Action::ManageHuts);
+    let edit_perms = camp.can(viewer, Action::EditPermissions);
+    let mut b = Rows::new(camp, viewer);
+    for entry in entries {
+        let click = Click::BuildSelect { entry_id: entry.id.clone() };
+        let enabled = entry.locked.is_none() && rows_allowed(camp, viewer, &click);
+        let desc = match entry.id.as_str() {
+            "hut:quarry" => Txt::key("ui.foundry_settlements.build_mining_quarry_desc"),
+            _ => Txt::key("ui.foundry_settlements.build_mining_mine_desc"),
+        };
+        let tip = entry.locked.as_ref().map(|reason| Txt::from(reason.line()));
+        b.button(None, entry_title(entry), tip, if enabled { click } else { Click::Nothing }, enabled, false);
+        b.push(Row::text(desc, Tone::Muted));
+    }
+    let title = Txt::from(line!(
+        "ui.foundry_settlements.build_title",
+        "Build - %s",
+        line!("ui.foundry_settlements.build_tab_mining", "Mining site")
+    ));
+    let sub = Txt::from(line!("ui.foundry_settlements.build_mining_sub", "Choose a mining site for %s", &camp.name));
+    let paper = PaperView {
+        offer_base: 0,
+        tab: super::sheet::NO_TAB,
+        title: title.clone(),
+        sub,
+        row_h: 22,
+        rows: b.rows,
+        back: false,
+    };
+    let view = View { title, scroll, manage, edit_perms, hidden_tabs: 0, body: Body::Build(paper) };
+    (view, targets(Screen::Build(MINING_SLOT), b.clicks))
 }
 
 #[cfg(test)]
@@ -756,5 +805,27 @@ mod tests {
             let order = camp.orders.iter().find(|o| o.id == id).unwrap();
             assert_eq!(render(&order_title(order), &lang("de")), format!("#{id} {name} (Stufe 2)"));
         }
+    }
+
+    #[test]
+    fn mining_site_view_offers_mine_and_optional_quarry() {
+        let camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        let live = Live::default();
+        let (view, targets) = build::view(&camp, Screen::Build(MINING_SLOT), camp.owner, &live, 0).unwrap();
+        assert_eq!(View::decode(&view.encode()), Some(view.clone()));
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 0)), Some(Click::BuildSelect { entry_id: "hut:mine".into() }));
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 2)), None);
+
+        let (_, stranger_targets) = build::view(&camp, Screen::Build(MINING_SLOT), camp.owner + 1, &live, 0).unwrap();
+        assert_eq!(build::resolve(&stranger_targets, Id::new(Act::PaperRow, 0)), None);
+
+        let mine = build_menu::find_entry(&camp, "hut:mine", |_| false).unwrap();
+        let mut quarry = mine.clone();
+        quarry.id = "hut:quarry".into();
+        quarry.target = build_menu::EntryTarget::Hut { building_id: "quarry".into(), tier: 1 };
+        let (both, both_targets) = mining_site_view_with_entries(&camp, camp.owner, 0, &[mine, quarry]);
+        assert_eq!(View::decode(&both.encode()), Some(both));
+        assert_eq!(build::resolve(&both_targets, Id::new(Act::PaperRow, 0)), Some(Click::BuildSelect { entry_id: "hut:mine".into() }));
+        assert_eq!(build::resolve(&both_targets, Id::new(Act::PaperRow, 2)), Some(Click::BuildSelect { entry_id: "hut:quarry".into() }));
     }
 }

@@ -864,6 +864,7 @@ pub struct Runtime {
     pub sent: Vec<(String, String, u32, u64)>,
     /// What each courier job in progress carries (from its task's drop-off stages).
     pub loads: HashMap<JobKey, u32>,
+    pub mine_staffing: Vec<super::mine_ask::StaffingEvent>,
     /// When and where each colonist last finished a job (for bonds).
     pub last_done: HashMap<ColonistId, (u64, Pos)>,
     /// What the camp is short of against its stock targets, as of the last plan.
@@ -3644,6 +3645,9 @@ impl Camp {
             self.grave_spots.insert(id, spots);
         }
         self.workplaces.push(Workplace { id, work, tier, origin: order.origin, rot: order.rot, station, upgrading: None, style: order.blueprint.style.clone(), building });
+        if super::mine_ask::is_mining_site(self.workplaces.last().unwrap().building_id()) {
+            super::mine_ask::staff_new_site(self, id);
+        }
     }
 
     fn plan_farms(&mut self, w: &dyn World, board: &mut Vec<Job>) {

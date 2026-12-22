@@ -217,7 +217,7 @@ fn the_mine_question_keeps_its_old_answers_and_its_reason() {
     run::change(&mut camp, &reg, OWNER, "foundry_settlements:mine", "never", 80).unwrap();
     assert_eq!(camp.mining.answer, crate::core::mine_ask::Answer::Never);
     run::change(&mut camp, &reg, OWNER, "foundry_settlements:mine", "spot", 90).unwrap();
-    assert_eq!(camp.rt.asks.mine_spot, Some(OWNER), "the accept opens the mine-zone tool");
+    assert_eq!(camp.rt.asks.mine_spot, Some(OWNER), "the accept opens the mining site choice");
 }
 
 #[test]

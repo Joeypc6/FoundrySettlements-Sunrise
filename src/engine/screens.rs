@@ -565,8 +565,8 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         return;
     }
     if let Click::Ask(ref ask) = click {
-        super::colonist_requests::handle_click(host, player, &camp_id, ask);
-        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        let next = super::colonist_requests::handle_click(host, player, &camp_id, ask);
+        go_next(host, player, uuid, camp_id, screen, next.or(Some(screen)), id.scroll);
         return;
     }
     let lookup = &*host;
