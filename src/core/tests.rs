@@ -130,6 +130,7 @@ struct Mock {
     patterned_held: HashMap<(ColonistId, String), u32>,
     health: HashMap<ColonistId, (f32, f32)>,
     creatures: Vec<Creature>,
+    raiders_come: bool,
     guests: HashMap<u128, Vec3>,
     hp: HashMap<u64, u32>,
     fed: Vec<u64>,
@@ -1301,6 +1302,14 @@ impl World for Mock {
         }
         self.thrown.push(item.to_owned());
         Ok(())
+    }
+    fn spawn_raiders(&mut self, at: Pos, n: u32) -> u32 {
+        if !self.raiders_come {
+            return 0;
+        }
+        let pos = [at[0] as f64, at[1] as f64, at[2] as f64];
+        self.creatures.push(Creature { handle: 900, kind: "minecraft:pillager".into(), pos, hostile: true, ..Default::default() });
+        n
     }
     fn player_pos(&self, _player: u128) -> Option<Vec3> {
         self.player

@@ -144,6 +144,7 @@ pub enum CaravanEventKind {
     Repelled,
     Loot,
     SentHome,
+    AmbushWon,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -557,6 +558,10 @@ impl Camp {
             TravelMode::PlayerLed { player_uuid } if c.state.is_away() => Some(player_uuid),
             _ => None,
         }
+    }
+
+    pub(crate) fn caravan_ambush_site(&self, i: usize) -> Option<Pos> {
+        self.caravan(self.colonists[i].on_caravan?)?.trip.ambush?.site
     }
 
     /// Asks a led party to go home alone; the camp tick carries it out.

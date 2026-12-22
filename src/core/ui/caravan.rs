@@ -345,7 +345,7 @@ fn page(camp: &Camp, viewer: u128, sub: Txt, b: Rows, scroll: u16) -> (View, Tar
 fn row_title(c: &Caravan) -> Txt {
     Txt::Key {
         key: "screen.foundry_settlements.caravan_row".into(),
-        args: vec![Txt::lit(c.id.to_string()), Txt::key(purpose_key(c.purpose)), Txt::key(state_key(c.state))],
+        args: vec![Txt::lit(c.id.to_string()), Txt::key(purpose_key(c.purpose)), Txt::key(if c.trip.ambush.is_some() { "screen.foundry_settlements.caravan_state_ambushed" } else { state_key(c.state) })],
     }
 }
 
@@ -368,6 +368,7 @@ fn event_key(kind: Event) -> &'static str {
         Event::Repelled => "screen.foundry_settlements.caravan_log_repelled",
         Event::Loot => "screen.foundry_settlements.caravan_log_loot",
         Event::SentHome => "screen.foundry_settlements.caravan_log_sent_home",
+        Event::AmbushWon => "screen.foundry_settlements.caravan_log_ambush_won",
     }
 }
 
