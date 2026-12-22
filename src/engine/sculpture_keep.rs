@@ -13,7 +13,13 @@ fn material_at(list: &[SculptureMaterial], slot: usize) -> Option<&SculptureMate
     found.next().filter(|_| found.next().is_none())
 }
 
-fn keep_on_drops(host: &dyn Host, block: &str, material_id: &str, drops: &mut [ItemStack]) -> bool {
+fn keep_on_drops(
+    host: &dyn Host,
+    block: &str,
+    material_id: &str,
+    drops: &mut [ItemStack],
+    mut name: impl FnMut(&mut ItemStack),
+) -> bool {
     let mut changed = false;
     for drop in drops {
         if drop.item().id(host) != Some(block)
@@ -24,7 +30,7 @@ fn keep_on_drops(host: &dyn Host, block: &str, material_id: &str, drops: &mut [I
         let Some(mut tagged) = material_stack(host, drop, material_id) else {
             continue;
         };
-        let _ = name_material_stack(host, &mut tagged, material_id);
+        name(&mut tagged);
         *drop = tagged;
         changed = true;
     }
@@ -61,6 +67,9 @@ pub fn loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>)
                 &block,
                 &material.id,
                 std::slice::from_mut(&mut drop),
+                |tagged| {
+                    let _ = name_material_stack(&*host, tagged, &material.id);
+                },
             ) {
                 let _ = event.drops.set(index, drop);
             }
@@ -129,12 +138,16 @@ mod tests {
             .unwrap();
         let stack = |id| ItemStack::of(host.item_key(id).unwrap());
         let mut drops = vec![stack(&sculpture), stack(&other)];
-        keep_on_drops(
+        // FakeHost cannot encode text, so record what would be named instead.
+        let mut named = Vec::new();
+        assert!(keep_on_drops(
             &host,
             "foundry_settlements:sculpture_small",
             "granite",
             &mut drops,
-        );
+            |tagged| named.push(resource_material(&host, &ItemResource::of(tagged))),
+        ));
+        assert_eq!(named, [Ok(Some("granite".into()))]);
         assert_eq!(
             resource_material(&host, &ItemResource::of(&drops[0])),
             Ok(Some("granite".into()))
