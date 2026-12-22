@@ -66,6 +66,8 @@ fn a_wide_roof_warns_first_then_falls_and_hurts_who_is_under_it() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     m.time = 1_000;
+    // The mock reports full block states, which damage recording reads, only with this on.
+    m.raid.on = true;
     let (bounds, middle) = hall(&mut m);
     camp.note_pasted(bounds, 0);
     camp.update_rooms(&m);
