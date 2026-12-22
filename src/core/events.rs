@@ -484,6 +484,9 @@ impl Camp {
         {
             return false;
         }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::PrisonBreak {})) && !self.can_plot_break() {
+            return false;
+        }
         if self.event_drought(now) && def.effects.iter().any(|step| matches!(step, EffectStep::Weather { kind: event_registry::WeatherKind::Rain | event_registry::WeatherKind::Thunder, .. })) {
             return false;
         }
@@ -726,6 +729,7 @@ impl Camp {
                 self.rt.jail.notes.push(note);
                 true
             }
+            EffectStep::PrisonBreak {} => self.plot_break(now),
             EffectStep::TaxCollector {} => {
                 let Some(faction) = self.tax_faction() else { return false };
                 self.begin_caravan(w, now, TraderKind::TaxCollector, faction)

@@ -297,7 +297,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 28, "expected 28 shipped events, got {count}");
+    assert_eq!(count, 29, "expected 29 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -327,6 +327,7 @@ fn shipped_event_files_parse_and_validate() {
         "tax_collector",
         "lightning_storm",
         "drought",
+        "prison_break",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");

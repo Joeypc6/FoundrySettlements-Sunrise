@@ -6,6 +6,7 @@ use super::blueprint::Blueprint;
 use super::camp::*;
 use super::jail::Duty;
 use super::prison::{self, Kind, Order};
+use super::prison_break;
 use super::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -37,6 +38,7 @@ struct M {
     light: Option<u8>,
     /// Guests that turned on a colonist: guest uuid and victim.
     attacks: Vec<(u128, ColonistId)>,
+    strikes: Vec<(ColonistId, ColonistId, f32)>,
     /// The cells whose iron doors block walkers while shut (empty: nothing blocks, as in most tests).
     shut_cells: Vec<super::jail::WorldCell>,
     /// Doors (lower halves) that are open now.
@@ -56,6 +58,10 @@ impl World for M {
     }
     fn light_level(&self, _p: Pos) -> Option<u8> {
         self.light
+    }
+    fn strike(&mut self, c: ColonistId, victim: ColonistId, damage: f32) -> bool {
+        self.strikes.push((c, victim, damage));
+        true
     }
     fn guest_attack(&mut self, uuid: u128, victim: ColonistId, _damage: f32) -> bool {
         self.attacks.push((uuid, victim));
@@ -1167,6 +1173,51 @@ fn arrest_command_queues_and_the_tick_answers() {
     go(&mut camp, &mut m, 3, |_, _| false);
     assert!(camp.rt.jail.notes.iter().any(|n| n.to_english().contains("nobody you can arrest")));
     assert!(camp.rt.jail.arrests.is_empty());
+}
+
+#[test]
+fn a_plotted_break_warns_first_then_all_prisoners_run() {
+    let mut m = M::default();
+    let mut camp = jail_camp(2, true, &mut m);
+    assert!(!camp.can_plot_break(), "no prisoners");
+    let a = lock(&mut camp, &mut m, Kind::Raider);
+    let b = lock(&mut camp, &mut m, Kind::Pillager);
+    camp.fire_event_by_id(&mut m, 100, "prison_break", None).unwrap();
+    assert!(!camp.can_plot_break(), "one plot at a time");
+    let due = camp.jail_save.plot.unwrap();
+    assert_eq!(due, 100 + prison_break::PLOT_TICKS);
+    assert_eq!(decode(&encode(&camp)).unwrap().jail_save.plot, Some(due));
+    camp.jail_tick(&mut m, due - 1, 1);
+    assert!(camp.colonists.iter().all(|c| c.leaving.is_none()));
+    camp.jail_tick(&mut m, due, 1);
+    for id in [a, b] {
+        let i = camp.index(id).unwrap();
+        assert!(camp.colonists[i].leaving.as_ref().is_some_and(|l| l.escape));
+    }
+    assert_eq!(camp.jail_save.plot, None);
+}
+
+#[test]
+fn an_escapee_fights_the_colonist_in_its_way() {
+    let mut m = M::default();
+    let mut camp = jail_camp(2, true, &mut m);
+    let a = lock(&mut camp, &mut m, Kind::Raider);
+    m.pos.insert(camp.colonists[0].id, [0.0, 64.0, 0.0]);
+    let guard = camp.colonists[1].id;
+    let at = m.pos[&a];
+    m.pos.insert(guard, at);
+    camp.fight_out(&mut m, a, at, 100);
+    camp.fight_out(&mut m, a, at, 101);
+    assert_eq!(m.strikes, vec![(a, guard, 2.0)], "one blow per cooldown");
+    m.equipment.entry(a).or_default().insert(Slot::MainHand, "minecraft:iron_sword".to_owned());
+    camp.fight_out(&mut m, a, at, 200);
+    assert_eq!(m.strikes.last(), Some(&(a, guard, 6.0)));
+}
+
+#[test]
+fn old_jail_saves_load_without_a_plot() {
+    let save: super::jail::JailSave = serde_json::from_str("{\"transit\":[]}").unwrap();
+    assert!(save.plot.is_none() && save.is_empty());
 }
 
 #[test]

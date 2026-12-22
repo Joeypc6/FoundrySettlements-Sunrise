@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 28] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 29] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -36,9 +36,10 @@ pub const SHIPPED_EVENTS: [(&str, &str); 28] = [
     ("foundry_settlements:wild_person", include_str!("../../data/foundry_settlements/foundry_events/wild_person.json")),
     ("foundry_settlements:lightning_storm", include_str!("../../data/foundry_settlements/foundry_events/lightning_storm.json")),
     ("foundry_settlements:drought", include_str!("../../data/foundry_settlements/foundry_events/drought.json")),
+    ("foundry_settlements:prison_break", include_str!("../../data/foundry_settlements/foundry_events/prison_break.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 20] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 21] = [
     "weather",
     "health",
     "mood",
@@ -59,6 +60,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 20] = [
     "lightning_storm",
     "drought",
     "festival_lights",
+    "prison_break",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -333,6 +335,7 @@ pub enum HealthKind { FoodPoisoning, Cut, Stab, Bullet, Blunt, Burn, Bite, Heart
 pub enum EffectStep {
     RansomOffer {},
     TaxCollector {},
+    PrisonBreak {},
     Weather { kind: WeatherKind, duration_ticks: IntRange },
     Health { kind: HealthKind, #[serde(default)] amount: Option<f32>, #[serde(default)] targets: MoodTargets },
     Mood {
@@ -576,7 +579,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} => Ok(()),
+            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} => Ok(()),
         }
     }
 }

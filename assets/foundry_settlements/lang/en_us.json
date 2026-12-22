@@ -3665,6 +3665,7 @@
   "message.foundry_settlements.event_cold_snap": "A bitter cold snap has settled over the colony (-20 C).",
   "message.foundry_settlements.event_long_winter": "A long winter has set in: it is colder and darker, and fewer wild animals appear.",
   "message.foundry_settlements.event_lightning_storm": "A lightning storm is gathering: strikes may start fires.",
+  "message.foundry_settlements.event_prison_break": "The prisoners are plotting an escape. They will break out within two hours.",
   "message.foundry_settlements.event_drought": "A drought has set in: no rain for weeks, and unwatered crops grow at half speed.",
   "message.foundry_settlements.event_eclipse": "An eclipse has darkened the sky. Crops pause and solar power is cut.",
   "message.foundry_settlements.event_power_storm": "A magnetic power storm has knocked out the electric grid!",

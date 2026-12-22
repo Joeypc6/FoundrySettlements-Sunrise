@@ -3665,6 +3665,7 @@
   "message.foundry_settlements.event_cold_snap": "Ein bitterer Kälteeinbruch hat sich über die Kolonie gelegt (-20 °C).",
   "message.foundry_settlements.event_long_winter": "Ein langer Winter ist angebrochen: Es ist kälter und dunkler, und es erscheinen weniger Wildtiere.",
   "message.foundry_settlements.event_lightning_storm": "Ein Gewittersturm zieht auf: Blitzeinschläge können Brände auslösen.",
+  "message.foundry_settlements.event_prison_break": "Die Gefangenen planen einen Ausbruch. In spätestens zwei Stunden brechen sie aus.",
   "message.foundry_settlements.event_drought": "Eine Dürre ist ausgebrochen: wochenlang kein Regen, und unbewässerte Feldfrüchte wachsen nur halb so schnell.",
   "message.foundry_settlements.event_eclipse": "Eine Sonnenfinsternis verdunkelt den Himmel. Pflanzen pausieren und Solarstrom fällt aus.",
   "message.foundry_settlements.event_power_storm": "Ein magnetischer Sturm hat das Stromnetz lahmgelegt!",

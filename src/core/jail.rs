@@ -214,11 +214,13 @@ pub struct Transit {
 pub struct JailSave {
     #[serde(default)]
     pub transit: Vec<Transit>,
+    #[serde(default)]
+    pub plot: Option<u64>,
 }
 
 impl JailSave {
     pub fn is_empty(&self) -> bool {
-        self.transit.is_empty()
+        self.transit.is_empty() && self.plot.is_none()
     }
 }
 
@@ -247,6 +249,8 @@ pub struct Leave {
 /// The prison's runtime state (not saved: a restart restarts the clocks).
 #[derive(Clone, Debug, Default)]
 pub struct JailRt {
+    /// When each escapee may strike again.
+    pub strike_at: HashMap<ColonistId, u64>,
     /// Downed creatures a colonist is coming for: nobody finishes them off.
     pub spared: HashSet<u64>,
     /// Ticks the prisoners have been without a warden on duty.
@@ -465,6 +469,7 @@ impl Camp {
         mend_cots(w, &cells);
         let room_cots: Vec<Pos> = self.rt.rooms.rooms.iter().flat_map(|r| r.cots.iter().copied()).collect();
         mend_lone_cots(w, &room_cots);
+        self.plot_step(w, now, &cells);
         if cells.is_empty() && self.jail_save.transit.is_empty() && !self.colonists.iter().any(|c| c.prisoner.is_some() || c.duty.is_some()) {
             self.rt.jail.spared.clear();
             return;
@@ -668,7 +673,7 @@ impl Camp {
     }
 
     /// A prisoner leaves its cell: opens the door, and (an escape) goes for a weapon first.
-    fn start_leaving(&mut self, w: &mut dyn World, id: ColonistId, escape: bool, now: u64, cells: &[WorldCell]) {
+    pub(super) fn start_leaving(&mut self, w: &mut dyn World, id: ColonistId, escape: bool, now: u64, cells: &[WorldCell]) {
         let Some(i) = self.index(id) else { return };
         let Some(cot) = self.colonists[i].prisoner.as_ref().map(|p| p.cot) else { return };
         if let Some(door) = cells.iter().find(|c| c.cot == cot).and_then(|c| c.door) {
@@ -1204,6 +1209,9 @@ impl Camp {
                 continue;
             }
             w.walk_to(id, leave.to, 1.3);
+            if leave.escape {
+                self.fight_out(w, id, pos, now);
+            }
             self.colonists[i].leaving = Some(leave);
         }
     }

@@ -181,6 +181,7 @@ pub mod rf_converter;
 mod rf_converter_tests;
 pub mod presence;
 pub mod prison;
+pub mod prison_break;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;

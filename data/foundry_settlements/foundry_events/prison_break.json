@@ -1,0 +1,15 @@
+{
+  "category": "threat_small",
+  "weight": 0.6,
+  "cooldown_days": 10,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_prison_break",
+    "fallback": "The prisoners are plotting an escape. They will break out within two hours.",
+    "kind": "bad"
+  },
+  "effects": [
+    { "type": "prison_break" }
+  ]
+}
