@@ -837,7 +837,14 @@ impl Camp {
                 let (lo, hi) = (min_distance.unwrap_or(es::DEFAULT_MIN_DISTANCE), max_distance.unwrap_or(es::DEFAULT_MAX_DISTANCE));
                 self.place_event_structure(w, center, template, lo, hi, seed).is_some()
             }
-            EffectStep::BanditCamp {} => self.open_bandit_camp(w, now, at, seed),
+            EffectStep::BanditCamp {} => {
+                let opened = self.open_bandit_camp(w, now, at, seed);
+                // No room: cool down, or the scheduler retries this event every pass.
+                if !opened && self.trade.events.bandit.is_none() {
+                    self.trade.events.last.insert(def.id.clone(), now);
+                }
+                opened
+            }
             EffectStep::Mood { thought, raw, raw_range, duration_days, targets, area } => {
                 let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
                 let mut indices: Vec<usize> = (0..self.colonists.len())

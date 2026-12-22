@@ -1015,6 +1015,16 @@ fn bandit_camp_expires_without_reward() {
     assert_eq!(total_goodwill(&camp), goodwill);
 }
 
+#[test]
+fn bandit_camp_without_room_cools_down() {
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld { structure_size: Some([5, 4, 5]), structure_blocked: true, ..Default::default() };
+    assert!(camp.fire_event_by_id(&mut world, 100, "bandit_camp", None).is_err());
+    assert!(camp.trade.events.bandit.is_none());
+    let def = camp.event_registry().get("bandit_camp").unwrap().clone();
+    assert!(camp.event_cooldown_left(&def, 101) > 0);
+}
+
 const WINTER_AT: u64 = 1_000;
 
 fn wintered_camp() -> Camp {
