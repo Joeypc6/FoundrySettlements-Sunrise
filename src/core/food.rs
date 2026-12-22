@@ -234,10 +234,10 @@ pub fn effects(item: &str) -> &'static [FoodEffect] {
         "minecraft:golden_apple" => GOLDEN,
         "minecraft:enchanted_golden_apple" => ENCHANTED,
         "minecraft:pufferfish" => PUFFER,
-        "minecraft:rotten_flesh" => &[effect("minecraft:hunger", 600, 0, 0.8)],
-        "minecraft:chicken" => &[effect("minecraft:hunger", 600, 0, 0.3)],
-        "minecraft:spider_eye" => &[effect("minecraft:poison", 100, 0, 1.0)],
-        "minecraft:poisonous_potato" => &[effect("minecraft:poison", 100, 0, 0.6)],
+        "minecraft:rotten_flesh" => const { &[effect("minecraft:hunger", 600, 0, 0.8)] },
+        "minecraft:chicken" => const { &[effect("minecraft:hunger", 600, 0, 0.3)] },
+        "minecraft:spider_eye" => const { &[effect("minecraft:poison", 100, 0, 1.0)] },
+        "minecraft:poisonous_potato" => const { &[effect("minecraft:poison", 100, 0, 0.6)] },
         _ => &[],
     }
 }
