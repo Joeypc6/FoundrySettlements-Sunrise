@@ -1,8 +1,9 @@
-//! #752: six colonists from evening to morning, one downed farmer and a ripe field.
+//! #752: six colonists from evening to morning, one downed farmer, a ripe field and a mining lesson.
 
 use super::*;
 use crate::core::body::{Damage, Kind, Side};
 use crate::core::journal::{Milestone, Rescuer};
+use crate::core::mentor::MENTOR_SKILL;
 use crate::core::screens::{self, Click, Live, Screen};
 
 const START: u64 = 12_000;
@@ -11,6 +12,10 @@ const PATIENT: usize = 0;
 const DOCTOR: usize = 1;
 const BACKUP: usize = 3;
 const SPARE: usize = 5;
+const MENTOR: usize = 2;
+const APPRENTICE: usize = 4;
+/// `camp_with` founds the camp for this player.
+const OWNER: u128 = 7;
 const CROPS_AT: std::ops::Range<i32> = 2..8;
 const BREAD: u32 = 64;
 
@@ -42,9 +47,16 @@ fn evening() -> (Camp, Mock) {
     }
     camp.colonists[PATIENT].priorities.set(Work::Farm, 1);
     camp.colonists[DOCTOR].priorities.set(Work::Doctor, 1);
-    camp.colonists[2].priorities.set(Work::Haul, 1);
+    camp.colonists[MENTOR].priorities.set(Work::Mine, 1);
+    camp.colonists[MENTOR].priorities.set(Work::Haul, 2);
     camp.colonists[BACKUP].priorities.set(Work::Farm, 3);
-    camp.colonists[4].priorities.set(Work::Haul, 3);
+    camp.colonists[APPRENTICE].priorities.set(Work::Mine, 1);
+    camp.colonists[APPRENTICE].priorities.set(Work::Haul, 3);
+    camp.colonists[MENTOR].set_skill(Work::Mine, MENTOR_SKILL as i64);
+    let (mentor, apprentice) = (camp.colonists[MENTOR].id, camp.colonists[APPRENTICE].id);
+    camp.pair_mentor(OWNER, apprentice, mentor, START).unwrap();
+    camp.add_zone(ZoneKind::Mine, [2, 62, -4], [5, 63, -3]).unwrap();
+    stock(&mut m, "minecraft:wooden_shovel", 2);
     for k in 0..6 {
         ordinary_bed(&mut m, [2 * k - 6, 64, 6]);
     }
@@ -83,6 +95,7 @@ fn night_shift(player_order: bool) -> Evidence {
     let mut jobs: Vec<Option<JobKey>> = vec![None; 6];
     let mut crops = [0u64; 6];
     let (mut laid, mut treatments, mut wheat) = (0, 0, 0);
+    let mut taught = false;
     while m.time < END {
         let t = m.time;
         m.night = (13_000..23_000).contains(&m.day_time());
@@ -132,6 +145,10 @@ fn night_shift(player_order: bool) -> Evidence {
             }
             log.push(format!("t={t} C0 ate: hunger {hunger:.0} -> {now_hunger:.0}, fed by {}", who(helper)));
         }
+        if !taught && camp.colonists[APPRENTICE].journal.entries.iter().any(|e| matches!(e.what, Milestone::FirstLesson { .. })) {
+            taught = true;
+            log.push(format!("t={t} C{APPRENTICE} learned mining beside C{MENTOR}, xp {}", camp.colonists[APPRENTICE].xp.0[Work::Mine.index()]));
+        }
         let stored = m.containers[&STOCK].get("minecraft:wheat").copied().unwrap_or(0);
         if stored != wheat {
             wheat = stored;
@@ -180,20 +197,54 @@ fn assert_care(player_order: bool) -> Evidence {
     let carrier = camp.colonists[carriers[0]].name.clone();
     assert_eq!(kept(PATIENT), [Milestone::Rescued { by: Rescuer::Colonist(carrier) }], "{log}");
     for i in (0..6).filter(|&i| i != PATIENT) {
-        let first = if harvested(camp, i) > 0 { vec![Milestone::FirstHarvest] } else { Vec::new() };
+        let mut first = if harvested(camp, i) > 0 { vec![Milestone::FirstHarvest] } else { Vec::new() };
+        if i == APPRENTICE {
+            first.push(Milestone::FirstLesson { mentor: camp.colonists[MENTOR].name.clone() });
+        }
         assert_eq!(kept(i), first, "C{i}: {log}");
     }
     run
 }
 
+/// The next morning the patient can get up but still rests; a friend brings one more meal.
+fn friend_visit(evidence: &mut Evidence) {
+    let (camp, m) = (&mut evidence.camp, &mut evidence.world);
+    let patient = camp.colonists[PATIENT].id;
+    camp.colonists[PATIENT].body = camp.colonists[SPARE].body.clone();
+    let now = m.time;
+    camp.update_downed(PATIENT, m, now);
+    camp.colonists[PATIENT].hunger = 50.0;
+    m.health.insert(patient, (4.0, 20.0));
+    m.night = false;
+    camp.abort(SPARE);
+    camp.colonists[SPARE].hunger = 100.0;
+    camp.colonists[SPARE].bonds.colonists.insert(patient.0, 30);
+    let (visitor, stocked) = (std::cell::Cell::new(None), total(m, "minecraft:bread"));
+    let fed = run(camp, m, 3000, |c, _| {
+        let carrying = (0..6).find(|&i| c.colonists[i].task.as_ref().is_some_and(|t| t.stages.iter().any(|s| matches!(s.action, jobs::Action::Feed { .. }))));
+        visitor.set(visitor.get().or(carrying));
+        c.colonists[PATIENT].hunger > 55.0
+    });
+    let log = evidence.log.join("\n");
+    assert!(fed, "no friend brought a meal: {log}");
+    let visitor = visitor.get().expect("someone carried the meal");
+    assert_eq!(stocked - total(m, "minecraft:bread"), 1, "{log}");
+    assert!(camp.colonists[visitor].bonds.colonist(patient.0) > 0, "{log}");
+    let line = format!("t={} C0 visited by C{visitor}: hunger {:.0}", m.time, camp.colonists[PATIENT].hunger);
+    println!("{line}");
+    evidence.log.push(line);
+}
+
 #[test]
 fn care_scenario_without_intervention() {
-    let run = assert_care(false);
+    let mut run = assert_care(false);
     assert_eq!(harvested(&run.camp, SPARE), 0);
+    friend_visit(&mut run);
 }
 
 #[test]
 fn care_scenario_with_a_player_priority_order() {
-    let run = assert_care(true);
+    let mut run = assert_care(true);
     assert!(harvested(&run.camp, SPARE) > 0, "{}", run.log.join("\n"));
+    friend_visit(&mut run);
 }
