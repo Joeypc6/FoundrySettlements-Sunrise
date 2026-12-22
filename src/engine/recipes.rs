@@ -916,6 +916,20 @@ fn extract(
     recipe: &mod_api::Recipe,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> GraphRecipe {
+    extract_using(
+        host,
+        recipe,
+        &|host, json| host.recipe_ingredient(json).ok().flatten(),
+        diagnostics,
+    )
+}
+
+fn extract_using(
+    host: &dyn Host,
+    recipe: &mod_api::Recipe,
+    parse: &ParseIngredient,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> GraphRecipe {
     let serializer = recipe
         .json
         .get("type")
@@ -983,7 +997,7 @@ fn extract(
             add_reagent_remainder(
                 host,
                 recipe.json.get("reagent"),
-                &|host, json| host.recipe_ingredient(json).ok().flatten(),
+                parse,
                 &data_remainders,
                 outputs,
                 diagnostics,
@@ -1663,9 +1677,10 @@ mod tests {
             Arc::new(json),
         );
         let mut diagnostics = Vec::new();
-        let extracted = extract(
+        let extracted = extract_using(
             &mod_api::testing::FakeHost::new(),
             &recipe,
+            &|_, _| None,
             &mut diagnostics,
         );
         assert_eq!(
