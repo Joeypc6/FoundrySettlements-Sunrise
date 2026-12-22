@@ -18,7 +18,7 @@ use super::blueprint::{self, Blueprint};
 use super::hostility::{self, React, Response};
 use super::jobs::{Action, BED2, Detail, Job, JobKey, MELEE2, REACH2, Stage};
 use super::{Arg, Line};
-use super::people::{self, Bonds, EventKind, Memorial, Memory, Trait};
+use super::people::{self, Bonds, CauseKind, EventKind, Memorial, Memory, Trait};
 use super::traits;
 use super::{
     BlockView, COOKABLE, CROPS, ColonistId, Counts, Creature, FUELS, Face, Pos, Priorities, Reason, Slot, ToolKind,
@@ -1576,7 +1576,7 @@ impl Camp {
         }
         let id = self.enlist(uuid, name, now);
         let seed = self.seed();
-        super::kinship::on_join(self, id, seed);
+        super::kinship::on_join(self, id, seed, now);
         Some(id)
     }
 
@@ -4778,7 +4778,7 @@ impl Camp {
                     .map(|o| o.id)
                     .collect();
                 for o in near {
-                    self.bond(id, o, 2, now);
+                    self.bond(id, o, 2, CauseKind::Meal, now);
                 }
                 Ok(true)
             }
@@ -4853,7 +4853,7 @@ impl Camp {
                     self.colonists[i].title_progress.record("patients_treated", 1, now / 24_000);
                     self.colonists[p].memory.record(now, EventKind::Treated { by: healer });
                     self.note_visit(i, p);
-                    self.bond(id, patient, 5, now);
+                    self.bond(id, patient, 5, CauseKind::Care, now);
                 }
                 Ok(true)
             }
@@ -5223,13 +5223,14 @@ impl Camp {
             let sour = |c: &Colonist| traits::quarrel_mult(&c.traits);
             let m = self.index(o).map_or(1.0, |j| sour(&self.colonists[j]).max(sour(&self.colonists[i])));
             let roll = ((now ^ (id.0 as u64) << 20 ^ (o.0 as u64) << 40).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 54) as f32 / 1024.0;
-            self.bond(id, o, if roll < 0.05 * m { -3 } else { 1 }, now);
+            let (delta, why) = if roll < 0.05 * m { (-3, CauseKind::Quarrel) } else { (1, CauseKind::Worked) };
+            self.bond(id, o, delta, why, now);
         }
         self.rt.last_done.insert(id, (now, here));
     }
 
     /// Changes the bond between two colonists both ways (traits scale it); records new friends and rivals.
-    pub fn bond(&mut self, a: ColonistId, b: ColonistId, delta: i32, now: u64) {
+    pub fn bond(&mut self, a: ColonistId, b: ColonistId, delta: i32, why: CauseKind, now: u64) {
         let (Some(ia), Some(ib)) = (self.index(a), self.index(b)) else { return };
         let both_prickly = self.colonists[ia].has(Trait::Abrasive) && self.colonists[ib].has(Trait::Abrasive);
         for (x, y) in [(ia, ib), (ib, ia)] {
@@ -5249,6 +5250,9 @@ impl Camp {
             d += traits::appeal(&other_traits) + traits::work_ethic_opinion(&other_traits, &c.traits);
             if c.has(Trait::Psychopath) && d > 0 {
                 d = 0;
+            }
+            if d != 0 {
+                c.bonds.note(oid, why, now);
             }
             match c.bonds.adjust_colonist(oid, d) {
                 Some(people::Standing::Friend) => c.memory.record(now, EventKind::Friend { name: other }),

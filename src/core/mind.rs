@@ -19,7 +19,7 @@
 
 use super::camp::{Camp, Colonist, block_of};
 use super::jobs::REACH2;
-use super::people::{EventKind, Trait};
+use super::people::{CauseKind, EventKind, Trait};
 use super::prison::{self, Prisoner};
 use super::recreation::{roll, standable};
 use super::{ColonistId, Face, Line, Pos, Vec3, World, dist2, nutrition};
@@ -690,6 +690,8 @@ impl Camp {
         let v = &mut self.colonists[vi];
         v.mind.add_buff(kind, mood, now, span);
         v.bonds.adjust_colonist(by.0, opinion);
+        let why = if kind == BuffKind::Attacked { CauseKind::Attacked } else { CauseKind::Insulted };
+        v.bonds.note(by.0, why, now);
         if kind == BuffKind::Attacked {
             let by_name = self.colonists.iter().find(|c| c.id == by).map(|c| c.name.clone()).unwrap_or_default();
             self.colonists[vi].memory.record(now, EventKind::Attacked { by: by_name });

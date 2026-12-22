@@ -404,6 +404,7 @@ pub fn social_pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
         camp.rt.captivity.kin_day = Some(today);
         if advance_day {
             super::kinship::daily_pass(camp, now, world_seed);
+            super::kinship::settle_bonds(camp, now);
         }
     }
     super::births::pass(camp, w, now);

@@ -219,7 +219,7 @@ impl Camp {
         self.ate_from(i, p, item, now);
         let c = &mut self.colonists[p];
         c.hunger = (c.hunger + gain).min(super::camp::FULL);
-        self.bond(id, patient, 3, now);
+        self.bond(id, patient, 3, super::people::CauseKind::Care, now);
         Ok(true)
     }
 }

@@ -1,5 +1,6 @@
 use super::camp::Camp;
 use super::captivity;
+use super::people::CauseKind;
 use super::thoughts::{DAY, ThoughtDef};
 use super::{ColonistId, Line};
 use crate::line;
@@ -130,32 +131,20 @@ pub fn has_live_tie(camp: &Camp, target: ColonistId) -> bool {
     camp.colonists.iter().any(|c| c.prisoner.is_none() && relation(&camp.kin, c.id, target).is_some())
 }
 
-pub(crate) fn ensure_min_bond(camp: &mut Camp, a: ColonistId, b: ColonistId, min: i32) {
-    for c in &mut camp.colonists {
-        if c.id == a {
-            let e = c.bonds.colonists.entry(b.0).or_insert(0);
-            if *e < min {
-                *e = min;
-            }
+pub(crate) fn ensure_min_bond(camp: &mut Camp, a: ColonistId, b: ColonistId, min: i32, why: CauseKind, now: u64) {
+    let present = camp.colonists.iter_mut();
+    let taken = camp.kidnapped.iter_mut().map(|r| &mut r.colonist);
+    for c in present.chain(taken) {
+        let other = if c.id == a {
+            b
         } else if c.id == b {
-            let e = c.bonds.colonists.entry(a.0).or_insert(0);
-            if *e < min {
-                *e = min;
-            }
-        }
-    }
-    for r in &mut camp.kidnapped {
-        if r.colonist.id == a {
-            let e = r.colonist.bonds.colonists.entry(b.0).or_insert(0);
-            if *e < min {
-                *e = min;
-            }
-        } else if r.colonist.id == b {
-            let e = r.colonist.bonds.colonists.entry(a.0).or_insert(0);
-            if *e < min {
-                *e = min;
-            }
-        }
+            a
+        } else {
+            continue;
+        };
+        let e = c.bonds.colonists.entry(other.0).or_insert(0);
+        *e = (*e).max(min);
+        c.bonds.note(other.0, why, now);
     }
 }
 
@@ -172,7 +161,7 @@ pub(crate) fn add_symmetric_tie(camp: &mut Camp, a: ColonistId, b: ColonistId, k
 }
 
 /// Deterministic join-tie roll when a non-prisoner adult joins the camp (section 5.1).
-pub fn on_join(camp: &mut Camp, joined: ColonistId, seed: u64) {
+pub fn on_join(camp: &mut Camp, joined: ColonistId, seed: u64, now: u64) {
     let Some(c) = camp.colonists.iter().find(|c| c.id == joined) else { return };
     if c.prisoner.is_some() || c.child_until.is_some() || camp.kin.len() >= KIN_CAP {
         return;
@@ -206,7 +195,7 @@ pub fn on_join(camp: &mut Camp, joined: ColonistId, seed: u64) {
         }
         let pick = free[(rng.next_u64() as usize) % free.len()];
         if add_symmetric_tie(camp, joined, pick, TieKind::Lover) {
-            ensure_min_bond(camp, joined, pick, 40);
+            ensure_min_bond(camp, joined, pick, 40, CauseKind::Couple, now);
         }
     } else if r < couple_p.saturating_add(family_p) {
         let candidates: Vec<ColonistId> = adults
@@ -240,7 +229,7 @@ pub fn on_join(camp: &mut Camp, joined: ColonistId, seed: u64) {
                 break;
             }
             if add_symmetric_tie(camp, joined, s, TieKind::Sibling) {
-                ensure_min_bond(camp, joined, s, 20);
+                ensure_min_bond(camp, joined, s, 20, CauseKind::Family, now);
             }
         }
     }
@@ -272,6 +261,8 @@ pub fn daily_pass(camp: &mut Camp, now: u64, seed: u64) {
         } else {
             camp.colonists[ia].bonds.adjust_colonist(b.0, 1);
             camp.colonists[ib].bonds.adjust_colonist(a.0, 1);
+            camp.colonists[ia].bonds.note(b.0, CauseKind::Couple, now);
+            camp.colonists[ib].bonds.note(a.0, CauseKind::Couple, now);
         }
     }
     if !broken.is_empty() {
@@ -318,6 +309,15 @@ pub fn daily_pass(camp: &mut Camp, now: u64, seed: u64) {
                 break 'outer;
             }
         }
+    }
+}
+
+/// Daily fading and capping of every present colonist's bonds; kin ties are exempt.
+pub fn settle_bonds(camp: &mut Camp, now: u64) {
+    let kin = &camp.kin;
+    for c in &mut camp.colonists {
+        let id = c.id;
+        c.bonds.settle(now, |other| relation(kin, id, ColonistId(other)).is_some());
     }
 }
 

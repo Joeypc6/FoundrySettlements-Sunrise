@@ -584,7 +584,7 @@ impl Camp {
                         super::captive_thoughts::on_home_recruited(self, id, now);
                     } else if !p.was_colonist {
                         let seed = self.seed();
-                        super::kinship::on_join(self, id, seed);
+                        super::kinship::on_join(self, id, seed, now);
                     }
                     w.undress(id);
                     self.rt.jail.notes.push(line!("message.foundry_settlements.prisoner_recruited", "%s stopped resisting and joined the camp.", name));

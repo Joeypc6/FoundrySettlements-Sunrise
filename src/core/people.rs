@@ -316,6 +316,56 @@ pub fn carry(level: u32) -> u32 {
 pub struct Bonds {
     pub colonists: BTreeMap<u32, i32>,
     pub players: BTreeMap<u128, i32>,
+    /// What recently moved each colonist bond, oldest first.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub causes: BTreeMap<u32, Vec<BondCause>>,
+}
+
+/// Most partners a colonist keeps a bond with (kin are never dropped).
+pub const BOND_CAP: usize = 24;
+/// Causes remembered per partner.
+pub const CAUSE_CAP: usize = 3;
+/// Days without a new cause before a bond starts fading by one a day.
+pub const BOND_GRACE_DAYS: u64 = 3;
+/// Days a cause stays on the Social tab.
+pub const CAUSE_DAYS: u64 = 20;
+
+/// An observed interaction that moved a bond.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CauseKind {
+    Worked,
+    Quarrel,
+    Meal,
+    Visit,
+    Care,
+    BadCare,
+    Insulted,
+    Attacked,
+    Couple,
+    Family,
+}
+
+impl CauseKind {
+    pub fn key(self) -> &'static str {
+        match self {
+            CauseKind::Worked => "ui.foundry_settlements.social_cause_worked",
+            CauseKind::Quarrel => "ui.foundry_settlements.social_cause_quarrel",
+            CauseKind::Meal => "ui.foundry_settlements.social_cause_meal",
+            CauseKind::Visit => "ui.foundry_settlements.social_cause_visit",
+            CauseKind::Care => "ui.foundry_settlements.social_cause_care",
+            CauseKind::BadCare => "ui.foundry_settlements.social_cause_bad_care",
+            CauseKind::Insulted => "ui.foundry_settlements.social_cause_insulted",
+            CauseKind::Attacked => "ui.foundry_settlements.social_cause_attacked",
+            CauseKind::Couple => "ui.foundry_settlements.social_cause_couple",
+            CauseKind::Family => "ui.foundry_settlements.social_cause_family",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BondCause {
+    pub kind: CauseKind,
+    pub day: u64,
 }
 
 /// Where a bond stands, for views and effects.
@@ -375,6 +425,48 @@ impl Bonds {
     pub fn adjust_player(&mut self, player: u128, delta: i32) {
         let e = self.players.entry(player).or_insert(0);
         *e = (*e + delta).clamp(-BOND_MAX, BOND_MAX);
+    }
+
+    /// Remembers why the bond with `other` moved; a repeated kind moves to the newest place.
+    pub fn note(&mut self, other: u32, kind: CauseKind, now: u64) {
+        let list = self.causes.entry(other).or_default();
+        list.retain(|c| c.kind != kind);
+        list.push(BondCause { kind, day: now / super::thoughts::DAY });
+        if list.len() > CAUSE_CAP {
+            list.remove(0);
+        }
+    }
+
+    /// The daily pass: old causes expire, quiet bonds fade, and the weakest are dropped past the cap.
+    pub fn settle(&mut self, now: u64, kin: impl Fn(u32) -> bool) {
+        let today = now / super::thoughts::DAY;
+        let colonists = &mut self.colonists;
+        self.causes.retain(|id, list| {
+            list.retain(|c| c.day + CAUSE_DAYS >= today);
+            colonists.contains_key(id) && !list.is_empty()
+        });
+        let causes = &self.causes;
+        let last = |id: u32| causes.get(&id).and_then(|l| l.last()).map(|c| c.day);
+        colonists.retain(|&id, score| {
+            if kin(id) {
+                return true;
+            }
+            if last(id).is_none_or(|d| d + BOND_GRACE_DAYS < today) {
+                *score -= score.signum();
+            }
+            *score != 0 || last(id).is_some()
+        });
+        if colonists.len() > BOND_CAP {
+            let mut order: Vec<(bool, i32, Option<u64>, u32)> =
+                colonists.iter().map(|(&id, &s)| (kin(id), s.abs(), last(id), id)).collect();
+            order.sort_unstable_by(|a, b| b.cmp(a));
+            for &(is_kin, _, _, id) in &order[BOND_CAP..] {
+                if !is_kin {
+                    colonists.remove(&id);
+                }
+            }
+            self.causes.retain(|id, _| colonists.contains_key(id));
+        }
     }
 
     pub fn colonist(&self, other: u32) -> i32 {
@@ -464,4 +556,56 @@ pub fn sheet_head(c: &super::camp::Colonist, job: Line) -> Line {
     let mood = super::line::signed(&c.mood.to_string());
     let traits = Line::joined(c.traits.iter().map(|t| t.name_line()).collect(), ", ");
     crate::line!("message.foundry_settlements.sheet_head", "%s - level %s %s - %s (%s) - traits: %s", &c.name, c.level().to_string(), job, mood_line(c.mood), mood, traits)
+}
+
+#[cfg(test)]
+mod bond_tests {
+    use super::*;
+    use crate::core::thoughts::DAY;
+
+    #[test]
+    fn old_saves_load_without_causes() {
+        let b: Bonds = serde_json::from_str(r#"{"colonists":{"2":5},"players":{}}"#).unwrap();
+        assert!(b.causes.is_empty());
+        assert_eq!(b.colonist(2), 5);
+    }
+
+    #[test]
+    fn causes_are_capped_and_expire() {
+        let mut b = Bonds::default();
+        b.adjust_colonist(2, 50);
+        for k in [CauseKind::Worked, CauseKind::Meal, CauseKind::Visit, CauseKind::Care, CauseKind::Meal] {
+            b.note(2, k, 0);
+        }
+        let kinds: Vec<CauseKind> = b.causes[&2].iter().map(|c| c.kind).collect();
+        assert_eq!(kinds, [CauseKind::Visit, CauseKind::Care, CauseKind::Meal]);
+        b.settle((CAUSE_DAYS + 1) * DAY, |_| false);
+        assert!(b.causes.is_empty());
+    }
+
+    #[test]
+    fn quiet_bonds_fade_but_kin_and_recent_ones_stay() {
+        let mut b = Bonds::default();
+        for id in [1, 2, 3] {
+            b.adjust_colonist(id, 1);
+        }
+        b.note(3, CauseKind::Worked, 10 * DAY);
+        b.settle(10 * DAY, |id| id == 2);
+        assert_eq!(b.colonists.keys().copied().collect::<Vec<_>>(), [2, 3]);
+        assert_eq!((b.colonist(2), b.colonist(3)), (1, 1));
+    }
+
+    #[test]
+    fn the_weakest_bonds_are_dropped_past_the_cap() {
+        let mut b = Bonds::default();
+        for id in 0..BOND_CAP as u32 + 6 {
+            b.adjust_colonist(id, 10 + id as i32);
+            b.note(id, CauseKind::Worked, 0);
+        }
+        b.settle(0, |id| id == 0);
+        assert_eq!(b.colonists.len(), BOND_CAP);
+        assert_eq!(b.causes.len(), BOND_CAP);
+        assert!(b.colonists.contains_key(&0), "kin survive the cap");
+        assert!(!b.colonists.contains_key(&1));
+    }
 }

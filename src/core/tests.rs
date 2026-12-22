@@ -2759,13 +2759,13 @@ fn friends_rivals_and_players() {
     }
     camp.colonists[2].traits = vec![Trait::Prickly, Trait::Quick];
     camp.colonists[3].traits = vec![Trait::Prickly, Trait::Diligent];
-    camp.bond(ids[0], ids[1], 30, 1);
-    camp.bond(ids[0], ids[1], 30, 2);
+    camp.bond(ids[0], ids[1], 30, super::people::CauseKind::Worked, 1);
+    camp.bond(ids[0], ids[1], 30, super::people::CauseKind::Worked, 2);
     assert!(remembers(&camp.colonists[0], |e| matches!(e, EventKind::Friend { name } if name == "C1")));
     assert!(remembers(&camp.colonists[1], |e| matches!(e, EventKind::Friend { name } if name == "C0")));
     // Two prickly colonists sharing work fall out.
     for t in 0..5 {
-        camp.bond(ids[2], ids[3], 10, t);
+        camp.bond(ids[2], ids[3], 10, super::people::CauseKind::Worked, t);
     }
     assert!(camp.colonists[2].bonds.colonist(ids[3].0) <= -40);
     assert!(remembers(&camp.colonists[3], |e| matches!(e, EventKind::Rival { .. })));
