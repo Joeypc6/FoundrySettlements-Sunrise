@@ -52,7 +52,42 @@ pub(crate) fn accepts(
     cooking_recipe_cached(w, block, item, cache).is_some()
 }
 
+/// Whether the electric furnace can run this craft itself (#754); food stays manual, smiths do not unload it.
+pub(crate) fn machine_runs(recipe: &super::Recipe) -> bool {
+    matches!(recipe.inputs.as_slice(), [(input, 1)] if recipe.count == 1
+        && super::power_machines::smelt_recipe(input) == Some(recipe.output.as_str()))
+        && super::nutrition(&recipe.output).is_none()
+        && !super::perish::is_food(&recipe.output)
+}
+
 impl Camp {
+    pub(crate) fn takes_handoff(&self, w: &dyn World, at: Pos, recipe: &super::Recipe) -> bool {
+        machine_runs(recipe)
+            && self.rt.powered_furnaces.contains(&at)
+            && w.block(at).id() == Some(super::power_machines::ELECTRIC_FURNACE)
+    }
+
+    /// An electric furnace already holds `output` or an input that becomes it, powered or not.
+    pub(crate) fn machine_owes(&self, w: &dyn World, output: &str) -> bool {
+        self.rt.smelters.iter().any(|&p| {
+            w.block(p).id() == Some(super::power_machines::ELECTRIC_FURNACE)
+                && w.container(p).unwrap_or_default().keys().any(|i| {
+                    i == output || super::power_machines::smelt_recipe(i) == Some(output)
+                })
+        })
+    }
+
+    /// An empty, powered electric furnace nothing else is heading to.
+    pub(crate) fn idle_machine(&self, w: &dyn World, recipe: &super::Recipe, board: &[Job]) -> Option<Pos> {
+        self.rt.smelters.iter().copied().find(|&p| {
+            self.takes_handoff(w, p, recipe)
+                && w.container(p).is_some_and(|c| c.is_empty())
+                && !board.iter().any(|j| j.at == p)
+                && !self.colonists.iter().filter_map(|c| c.task.as_ref()).flat_map(|t| t.stages.iter())
+                    .any(|s| matches!(&s.action, super::jobs::Action::Put { to, .. } if *to == p))
+        })
+    }
+
     fn furnace_stations(&self) -> Vec<Pos> {
         let mut all = self.rt.smelters.clone();
         all.extend(

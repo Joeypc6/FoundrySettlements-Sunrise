@@ -65,9 +65,9 @@ pub fn equipment(host: &mut dyn ServerHost, entity: EntityRef) -> Vec<(Slot, Ite
     SLOTS.iter().filter_map(|(slot, e)| living.with_equipment(host, *e, |v| v.project()).flatten().map(|s| (*slot, s))).collect()
 }
 
-/// Puts `gear` on the corpse `body` of `camp`: the camp lists it, the returned stacks are kept under
-/// the returned cargo key. Tainted apparel is named so, as the garments are.
-pub fn lay_out(host: &mut dyn ServerHost, camp: &mut Camp, body: u32, uuid: u128, gear: Vec<(Slot, ItemStack)>) -> (u128, Cargo) {
+/// Puts `gear` and the `pack` on the corpse `body` of `camp`: the camp lists the gear, the returned stacks (gear
+/// first) are kept under the returned cargo key. Tainted apparel is named so, as the garments are.
+pub fn lay_out(host: &mut dyn ServerHost, camp: &mut Camp, body: u32, uuid: u128, gear: Vec<(Slot, ItemStack)>, pack: Vec<ItemStack>) -> (u128, Cargo) {
     let key = uuid ^ GEAR_KEY;
     let mut listed = Vec::new();
     let mut cargo = Cargo::default();
@@ -82,7 +82,8 @@ pub fn lay_out(host: &mut dyn ServerHost, camp: &mut Camp, body: u32, uuid: u128
         listed.push(g);
         cargo.stacks.push(stack);
     }
-    if !listed.is_empty() {
+    cargo.stacks.extend(pack);
+    if !cargo.stacks.is_empty() {
         camp.set_corpse_gear(body, key, listed);
     }
     (key, cargo)

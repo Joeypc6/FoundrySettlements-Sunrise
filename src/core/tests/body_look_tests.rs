@@ -9,6 +9,11 @@ use crate::core::garments::GarmentKind;
 const R: Side = Side::Right;
 const L: Side = Side::Left;
 
+fn legs_and_boots() -> body_armour::Armour {
+    let registry = crate::core::armour_data::ArmourRegistry::shipped();
+    ["minecraft:iron_leggings", "minecraft:iron_boots"].iter().map(|id| registry.get(id).unwrap()).collect()
+}
+
 fn set(b: &mut Body, kind: Kind, side: Side, state: State) {
     let i = b.find(kind, side).unwrap();
     b.parts[i].state = state;
@@ -254,7 +259,7 @@ fn armour_cover_matches_visual() {
         let hides = armour_parts(&limb_states(&b), 2).iter().all(|(n, _)| *n != "right_leg");
         assert_eq!(hides, drawn_hidden, "{}", LEGS[leg].0);
         let i = b.find(Kind::Leg, R).unwrap();
-        assert_eq!(body_armour::slot_for(Kind::Leg, &b.parts[i].state).is_none(), hidden, "{}", LEGS[leg].0);
+        assert_eq!(body_armour::guards(&legs_and_boots(), Kind::Leg, &b.parts[i].state).next().is_none(), hidden, "{}", LEGS[leg].0);
     }
     // No boot on a missing leg or a peg; the armour slot is gone for a peg's foot too.
     for leg in [1usize, 3] {
@@ -263,7 +268,7 @@ fn armour_cover_matches_visual() {
     }
     let peg = body_with(0, 3);
     let leg_i = peg.find(Kind::Leg, R).unwrap();
-    assert_eq!(body_armour::slot_for(Kind::Foot, &peg.parts[leg_i].state), None, "a wooden leg's foot never counts the boots");
+    assert!(body_armour::guards(&legs_and_boots(), Kind::Foot, &peg.parts[leg_i].state).next().is_none(), "a wooden leg's foot never counts the boots");
 }
 
 #[test]

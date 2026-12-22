@@ -229,8 +229,8 @@ pub fn take_worn<S>(corpse: &mut Corpse, stacks: &mut Vec<S>) -> Vec<(crate::cor
 /// Puts what a risen mob wore back with the rest of the body's stacks, so nothing is lost.
 pub fn put_back<S>(corpse: &mut Corpse, stacks: &mut Vec<S>, worn: Vec<(crate::core::Slot, String, S)>) {
     for (slot, item, stack) in worn {
+        stacks.insert(corpse.gear.len().min(stacks.len()), stack);
         corpse.gear.push(crate::core::corpses::Gear::from_slot(&item, slot));
-        stacks.push(stack);
     }
 }
 

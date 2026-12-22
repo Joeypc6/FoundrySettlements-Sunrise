@@ -817,7 +817,7 @@ impl Camp {
             if !burn_settings.fire_burns {
                 continue;
             }
-            let armour = w.armour(id);
+            let armour = super::body_armour::dressed(w.armour(id), self.colonists[i].apparel.worn());
             let raw = 0.5 + attached.size;
             let outcome = {
                 let c = &mut self.colonists[i];

@@ -128,6 +128,7 @@ fn split_continuations_have_a_bounded_call_stack_and_typed_failure() {
         path.extend([0, remaining - 1, 0, 0]);
     }
     let mut search = Search {
+        deadline: None,
         path,
         widths: Vec::new(),
         trace: Vec::new(),
@@ -545,7 +546,8 @@ fn blocked_preview_retains_path_to_local_leaf_blocker() {
         ],
         HashMap::new(),
     );
-    let Preview::Blocked(tree) = preview(Some(&r), 1, item("x"), 1, &[], &[], &station()) else {
+    let budget = Duration::from_secs(60);
+    let Preview::Blocked(tree) = preview(Some(&r), 1, item("x"), 1, &[], &[], &station(), budget) else {
         panic!("expected diagnostic tree")
     };
     let mut node = tree.root();
@@ -559,6 +561,15 @@ fn blocked_preview_retains_path_to_local_leaf_blocker() {
         node.blocker(),
         Some(&Blocker::NoKnownProducer(item("missing")))
     );
+}
+
+#[test]
+fn a_preview_out_of_time_reports_the_search_limit() {
+    let r = registry(vec![recipe("one", item("a"), item("x"))], HashMap::new());
+    let Preview::Blocked(tree) = preview(Some(&r), 1, item("x"), 1, &[], &[], &station(), Duration::ZERO) else {
+        panic!("expected a search limit")
+    };
+    assert_eq!(tree.root().blocker(), Some(&Blocker::SearchLimit));
 }
 
 #[test]

@@ -210,10 +210,17 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
     let Some([yaw, pitch]) = attacker.rotation(&*host) else { return };
     let Some((target, shape, size)) = animal_target(&*host, target_id, event.kind, event.pos) else { return };
     let dir = crate::core::hitboxes::look_dir(yaw, pitch);
+    let reach = crate::engine::hitscan::attack_reach(&*host, attacker).filter(|&reach| {
+        crate::core::hitboxes::melee_animal_ray_possible(eye, dir, reach, target, shape, size)
+    });
+    let Some(reach) = reach else {
+        take_part(target_id);
+        return;
+    };
     let part = crate::core::hitboxes::resolve_animal_ray(
         eye,
         dir,
-        crate::core::hitboxes::MELEE_MAX_REACH,
+        (reach + crate::core::hitboxes::MELEE_REACH_SLACK) as f32,
         target,
         shape,
         size,

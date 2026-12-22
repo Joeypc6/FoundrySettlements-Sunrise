@@ -337,6 +337,7 @@ pub enum Detail {
     RepairGolem { kind: String },
     BuildGolem { kind: super::mobs::GolemKind, pos: Pos },
     RepairPower { block: String, props: Vec<(String, String)>, clear_burnt: bool },
+    ServiceConverter,
 }
 
 /// One thing a colonist does where it stands.
@@ -345,6 +346,7 @@ pub enum Action {
     BatterySwapPickup { swap: BatterySwap },
     BatterySwap { swap: BatterySwap },
     BatterySwapReturn { swap: BatterySwap },
+    ServiceConverter { pos: Pos },
     Trade { trader: u128, item: String, count: u32, buy: bool },
     Take {
         from: Pos,

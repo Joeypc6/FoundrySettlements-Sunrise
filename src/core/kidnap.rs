@@ -39,6 +39,9 @@ pub const THOUGHT_DEFS: [&ThoughtDef; 4] = [&KIDNAPPED_COLONIST, &KIDNAPPED_FRIE
 
 const TAKEN_KEYS: [&str; 5] = ["kidnapped_colonist", "kidnapped_friend", "kidnapped_family", "kidnapped_lover", "my_rival_lost"];
 
+/// Faction slot of a record whose captor is a player's colony, not an NPC faction.
+pub const COLONY_CAPTOR: u8 = u8::MAX;
+
 pub const FLAG_DEMAND_MADE: u8 = 1 << 0;
 pub const FLAG_RUMOUR_USED: u8 = 1 << 1;
 pub const FLAG_OUTPOST_RESCUE: u8 = 1 << 2;
@@ -66,6 +69,8 @@ pub enum CaptiveState {
     Turned { raids: u8 },
     Betrayed { entity: u128 },
     Dead { cause: DeathCause },
+    /// Held by another player's colony (PvP raid).
+    Captured { by: u128 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -276,6 +281,9 @@ fn dist(a: Vec3, b: Vec3) -> f64 {
 }
 
 pub(crate) fn faction_title(camp: &Camp, faction: u8) -> Line {
+    if faction == COLONY_CAPTOR {
+        return line!("raid.foundry_settlements.rival_colony", "a rival colony");
+    }
     if let Some(f) = camp.factions.get(faction) {
         if !f.name.is_empty() {
             return Line::lit(f.name.clone());

@@ -429,6 +429,30 @@ fn build_hit_ray(boxes: &[PartBox], pose: Pose, l_origin: [f32; 3], l_dir: [f32;
 
 /// Whether a melee ray from `eye` along `dir` can have hit `target` with attack range `reach`.
 pub fn melee_ray_possible(eye: [f64; 3], dir: [f64; 3], reach: f64, target: TargetTransform) -> bool {
+    let boxes = humanoid_boxes(target.pose).iter().map(|b| (b.min, b.max));
+    melee_ray_reaches(eye, dir, reach, target, boxes)
+}
+
+/// [`melee_ray_possible`] against the boxes of an animal body plan.
+pub fn melee_animal_ray_possible(
+    eye: [f64; 3],
+    dir: [f64; 3],
+    reach: f64,
+    target: TargetTransform,
+    shape: AnimalShape,
+    size: Option<[f32; 2]>,
+) -> bool {
+    let boxes = scaled_animal_boxes(shape, target.pose, size).into_iter().map(|b| (b.min, b.max));
+    melee_ray_reaches(eye, dir, reach, target, boxes)
+}
+
+fn melee_ray_reaches(
+    eye: [f64; 3],
+    dir: [f64; 3],
+    reach: f64,
+    target: TargetTransform,
+    mut boxes: impl Iterator<Item = ([f32; 3], [f32; 3])>,
+) -> bool {
     let finite = eye.iter().chain(&dir).chain(&target.pos).all(|v| v.is_finite());
     if !finite || !target.yaw_deg.is_finite() || !reach.is_finite() || reach <= 0.0 {
         return false;
@@ -441,16 +465,16 @@ pub fn melee_ray_possible(eye: [f64; 3], dir: [f64; 3], reach: f64, target: Targ
     let dir = world_dir_to_local([dir[0] / len, dir[1] / len, dir[2] / len], target.yaw_deg);
     let max_t = (reach + MELEE_REACH_SLACK) as f32;
     let min_cos = MELEE_MAX_ANGLE_DEG.to_radians().cos();
-    humanoid_boxes(target.pose).iter().any(|b| {
-        if point_aabb_dist_sq(origin, b.min, b.max) > max_t * max_t {
+    boxes.any(|(min, max)| {
+        if point_aabb_dist_sq(origin, min, max) > max_t * max_t {
             return false;
         }
-        if ray_aabb(origin, dir, b.min, b.max, f32::MAX).is_some() {
+        if ray_aabb(origin, dir, min, max, f32::MAX).is_some() {
             return true;
         }
-        let center = std::array::from_fn(|i| 0.5 * (b.min[i] + b.max[i]));
+        let center = std::array::from_fn(|i| 0.5 * (min[i] + max[i]));
         let along = closest_point_on_segment(origin, dir, max_t, center);
-        let to: [f32; 3] = std::array::from_fn(|i| along[i].clamp(b.min[i], b.max[i]) - origin[i]);
+        let to: [f32; 3] = std::array::from_fn(|i| along[i].clamp(min[i], max[i]) - origin[i]);
         let dist = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
         dist < 1e-6 || (dir[0] * to[0] + dir[1] * to[1] + dir[2] * to[2]) / dist >= min_cos
     })

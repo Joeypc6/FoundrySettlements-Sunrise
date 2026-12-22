@@ -1231,6 +1231,25 @@ impl PowerGrid {
         }
     }
 
+    pub fn worn_converters(&self, center: Pos, radius: i32, rules: &Rules) -> Vec<Pos> {
+        if !(rules.power_enabled && rules.power_rf_converter && rules.power_rf_wear) {
+            return Vec::new();
+        }
+        self.nodes
+            .iter()
+            .filter(|(pos, _)| (pos[0] - center[0]).abs() <= radius && (pos[2] - center[2]).abs() <= radius && self.is_pos_loaded(**pos))
+            .filter_map(|(&pos, node)| matches!(node, PowerNode::RfConverter(c) if c.is_worn_out()).then_some(pos))
+            .collect()
+    }
+
+    pub(crate) fn service_converter(&mut self, pos: Pos) -> Result<(), super::Reason> {
+        let Some(PowerNode::RfConverter(c)) = self.nodes.get_mut(&pos) else {
+            return Err(super::Reason::Refused("no converter to repair".into()));
+        };
+        c.repair();
+        Ok(())
+    }
+
     pub fn loaded_rf_converters(&self) -> Vec<(Pos, Face)> {
         self.nodes
             .iter()

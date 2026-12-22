@@ -343,6 +343,7 @@ pub enum CauseKind {
     Attacked,
     Couple,
     Family,
+    Station,
 }
 
 impl CauseKind {
@@ -358,6 +359,7 @@ impl CauseKind {
             CauseKind::Attacked => "ui.foundry_settlements.social_cause_attacked",
             CauseKind::Couple => "ui.foundry_settlements.social_cause_couple",
             CauseKind::Family => "ui.foundry_settlements.social_cause_family",
+            CauseKind::Station => "ui.foundry_settlements.social_cause_station",
         }
     }
 }
@@ -366,6 +368,8 @@ impl CauseKind {
 pub struct BondCause {
     pub kind: CauseKind,
     pub day: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub station: Option<super::Pos>,
 }
 
 /// Where a bond stands, for views and effects.
@@ -431,9 +435,17 @@ impl Bonds {
     pub fn note(&mut self, other: u32, kind: CauseKind, now: u64) {
         let list = self.causes.entry(other).or_default();
         list.retain(|c| c.kind != kind);
-        list.push(BondCause { kind, day: now / super::thoughts::DAY });
+        list.push(BondCause { kind, day: now / super::thoughts::DAY, station: None });
         if list.len() > CAUSE_CAP {
             list.remove(0);
+        }
+    }
+
+    /// A `CauseKind::Station` cause at `station`.
+    pub fn note_station(&mut self, other: u32, station: super::Pos, now: u64) {
+        self.note(other, CauseKind::Station, now);
+        if let Some(cause) = self.causes.get_mut(&other).and_then(|l| l.last_mut()) {
+            cause.station = Some(station);
         }
     }
 

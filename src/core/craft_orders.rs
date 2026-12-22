@@ -127,7 +127,18 @@ impl Camp {
             }
             if let Some((step, times)) = plan.runnable(&stock) {
                 let mut recipe = step.candidate.recipe.clone();
-                let Some(at) = self.station_at(w, step.candidate.station, &mut stonecutter) else { continue };
+                let Some(mut at) = self.station_at(w, step.candidate.station, &mut stonecutter) else { continue };
+                if step.candidate.station == Station::Furnace {
+                    if self.machine_owes(w, &recipe.output) {
+                        continue;
+                    }
+                    if super::furnace_orders::machine_runs(&recipe)
+                        && self.rt.smelters.iter().any(|&p| self.takes_handoff(w, p, &recipe))
+                    {
+                        let Some(machine) = self.idle_machine(w, &recipe, board) else { continue };
+                        at = machine;
+                    }
+                }
                 if let Some(super::RecipeExecution::Stonecutting(execution)) = &mut recipe.execution {
                     execution.station = Some(at);
                 }

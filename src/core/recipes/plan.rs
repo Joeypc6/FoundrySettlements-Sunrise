@@ -2,6 +2,7 @@
 
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe, RecipeRegistry, TagMembership};
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stack {
@@ -293,6 +294,7 @@ struct Search {
     capture_partial: bool,
     frames: usize,
     work: usize,
+    deadline: Option<Instant>,
     exhausted: bool,
 }
 
@@ -452,6 +454,7 @@ pub fn plan_with_gatherables(
         stations,
         &mut None,
         false,
+        None,
     )
 }
 
@@ -465,6 +468,7 @@ pub fn preview(
     stock: &[Stack],
     gatherables: &[Gatherable],
     stations: &[Machine],
+    budget: Duration,
 ) -> Preview {
     let mut partial = None;
     match plan_internal(
@@ -477,6 +481,7 @@ pub fn preview(
         stations,
         &mut partial,
         true,
+        Instant::now().checked_add(budget),
     ) {
         Ok(plan) => Preview::Executable(plan),
         Err(error) => {
@@ -505,6 +510,7 @@ fn plan_internal(
     stations: &[Machine],
     partial: &mut Option<PartialNode>,
     capture_partial: bool,
+    deadline: Option<Instant>,
 ) -> Result<Plan, Blocker> {
     let registry = registry.ok_or(Blocker::PendingGeneration)?;
     if registry.graph().generation != generation {
@@ -575,6 +581,7 @@ fn plan_internal(
         capture_partial,
         frames: 0,
         work: 0,
+        deadline,
         exhausted: false,
     };
     let mut best: Option<(Plan, bool, BTreeMap<String, u64>, u64)> = None;
@@ -660,7 +667,7 @@ fn satisfy(
     active: &mut Vec<Ingredient>,
     search: &mut Search,
 ) -> Result<TreeNode, Blocker> {
-    if search.work >= MAX_SEARCH_WORK {
+    if search.work >= MAX_SEARCH_WORK || search.deadline.is_some_and(|d| Instant::now() >= d) {
         search.exhausted = true;
         return Err(Blocker::SearchLimit);
     }

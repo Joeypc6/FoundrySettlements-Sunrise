@@ -1,16 +1,20 @@
 //! The graveyard hut's section of the hut page: its dead (MineColonies' resting citizens), latest first.
 
 use super::hut;
-use super::paper::{Row, Rows, Tone};
+use super::paper::{Row, RowButton, Rows, Tone};
 use super::registry::SectionDef;
 use super::view::Txt;
 use crate::core::camp::{Camp, Workplace};
 use crate::core::corpses::{Corpse, Origin};
+use crate::core::permissions::Action;
+use crate::core::Slot;
 use crate::core::revival::{side_effect_chance, ReviveError, SERUM_ITEM};
 use crate::core::screens::{Click, Live, Screen};
 use super::sheet::{Sheet, NO_TAB};
 use super::view::Body;
 use crate::line;
+
+const PACK_SLOTS: usize = 15;
 
 fn revivable(camp: &Camp, corpse: &Corpse) -> bool {
     corpse.placed && match camp.can_revive_corpse(corpse.id) {
@@ -54,7 +58,43 @@ pub(super) fn corpse_page<'a>(mut b: Rows<'a>, id: u32, live: &Live) -> Option<S
     let corpse = b.camp.corpses.iter().find(|c| c.id == id && c.placed)?;
     let title = Txt::lit(corpse.name.clone());
     revival_button(&mut b, corpse, live);
+    loot(&mut b, corpse, live);
     Some(page(b, title))
+}
+
+fn loot(b: &mut Rows, corpse: &Corpse, live: &Live) {
+    let may_take = b.camp.admits(b.viewer) && b.camp.can(b.viewer, Action::TossItem);
+    if may_take && !live.corpse_loot.is_empty() {
+        b.button(None, Txt::key("ui.foundry_settlements.corpse_take_all"), None, Click::CorpseTakeAll { corpse: corpse.id }, true, false);
+    }
+    let gear = corpse.gear.len();
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_gear")));
+    for slot in [Slot::MainHand, Slot::OffHand, Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet] {
+        let label = Txt::from(crate::core::screens::slot_line(slot));
+        match corpse.gear.iter().position(|g| g.slot == Some(slot)).filter(|&i| i < live.corpse_loot.len()) {
+            Some(i) => stack_row(b, corpse.id, i, label, live, may_take),
+            None => b.push(Row::Pair { left: label, right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted }),
+        }
+    }
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.body_tab_inventory")));
+    for n in 0..PACK_SLOTS.max(live.corpse_loot.len().saturating_sub(gear)) {
+        let number = Txt::lit((n + 1).to_string());
+        if gear + n < live.corpse_loot.len() {
+            stack_row(b, corpse.id, gear + n, number, live, may_take);
+        } else {
+            b.push(Row::Pair { left: number, right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted });
+        }
+    }
+}
+
+fn stack_row(b: &mut Rows, corpse: u32, slot: usize, label: Txt, live: &Live, may_take: bool) {
+    let (item, count, snapshot) = &live.corpse_loot[slot];
+    let button = RowButton { label: Txt::key("ui.foundry_settlements.corpse_take"), tip: None, right: false, enabled: snapshot.is_some(), marked: false };
+    let row = Row::Goods { icon: item.clone(), title: Txt::lit(item.clone()), sub: label, value: Txt::lit(format!("x{count}")), tone: Tone::Ink, buttons: if may_take { vec![button] } else { vec![] }, tip: None };
+    match snapshot.clone().filter(|_| may_take) {
+        Some(snapshot) => b.act(row, Click::CorpseTake { corpse, slot, snapshot }),
+        None => b.push(row),
+    }
 }
 
 pub(super) fn memorials_page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {

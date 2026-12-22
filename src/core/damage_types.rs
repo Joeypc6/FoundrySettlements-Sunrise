@@ -24,7 +24,8 @@ pub struct Profile {
 
 impl Profile {
     pub fn hit_kind(&self) -> HitKind {
-        if self.bleed.is_none()
+        if self.armour == self.injury.armour_category()
+            && self.bleed.is_none()
             && self.pain.is_none()
             && self.organ_reach.is_none()
             && self.spread == 0.0

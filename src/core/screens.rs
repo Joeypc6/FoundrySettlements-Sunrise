@@ -118,6 +118,9 @@ pub enum Click {
     GearSlot { id: ColonistId, slot: Slot },
     /// `hand_over` puts the stack in the player's inventory instead of dropping it.
     CargoDrop { id: ColonistId, slot: usize, snapshot: Vec<u8>, hand_over: bool },
+    /// Take the stack at `slot` of a body's stacks (gear first, then the pack).
+    CorpseTake { corpse: u32, slot: usize, snapshot: Vec<u8> },
+    CorpseTakeAll { corpse: u32 },
     /// The expected operation prevents a stale insert hit from becoming an extraction.
     BatterySlot { pos: super::Pos, slot: u8, extract: bool },
     /// The tailor hut's sewing orders: one more of the garment (left click), one fewer (right click).
@@ -247,6 +250,8 @@ pub fn step(level: u8, back: bool) -> u8 {
 #[derive(Default)]
 pub struct Live {
     pub cargo_snapshots: Vec<(ColonistId, Vec<Option<Vec<u8>>>)>,
+    /// The open body's stacks: item, count, snapshot.
+    pub corpse_loot: Vec<(String, u32, Option<Vec<u8>>)>,
     /// Health and max health per colonist.
     pub health: Vec<(ColonistId, f32, f32)>,
     /// Worn and held gear per colonist.
@@ -561,7 +566,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             Some(screen)
         }
         Click::GearSlot { .. } | Click::BatterySlot { .. } => Some(screen),
-        Click::CargoDrop { .. } => Some(screen),
+        Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(screen),
         Click::Sew { kind, material } => {
             if right {
                 camp.cancel_garment(*kind, *material, 1);
@@ -702,7 +707,7 @@ pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
-        Click::CargoDrop { .. } => Some(Action::TossItem),
+        Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(Action::TossItem),
         _ => Some(Action::ManageHuts),
     }
 }

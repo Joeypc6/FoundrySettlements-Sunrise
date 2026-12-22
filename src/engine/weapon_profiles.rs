@@ -233,6 +233,25 @@ fn native_item_attack_damage(host: &dyn Host, stack: &ItemStack) -> Option<f64> 
     (total.is_finite() && total > 0.0).then_some(total)
 }
 
+/// Fixed penetration of the hit's weapon, or of a bare mob's bound attack; native values add none.
+pub fn hit_penetration(hit: &crate::core::Hit) -> f32 {
+    use crate::core::weapon_profiles::NativeOrFixed;
+    if !crate::core::body_armour::weapon_strikes(&hit.source) {
+        return 0.0;
+    }
+    let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
+    let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
+    let id = match (&hit.weapon, &hit.attacker) {
+        (Some(item), _) => bindings.profile_for_item(item),
+        (None, Some(entity)) => bindings.profile_for_entity(entity),
+        (None, None) => None,
+    };
+    match id.and_then(|id| profiles.raw_profile(id)).map(|raw| &raw.penetration) {
+        Some(NativeOrFixed::Fixed(value)) => *value as f32,
+        _ => 0.0,
+    }
+}
+
 pub fn native_attack_damage_type(entity: &str) -> Option<String> {
     let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
     let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));

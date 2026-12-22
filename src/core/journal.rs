@@ -24,6 +24,7 @@ pub enum Milestone {
     Rescued { by: Rescuer },
     FirstHarvest,
     FriendLost { id: u32, name: String },
+    FirstLesson { mentor: String },
 }
 
 impl Milestone {
@@ -34,6 +35,7 @@ impl Milestone {
             Milestone::Rescued { by: Rescuer::Player } => line!("journal.foundry_settlements.rescued_player", "Was rescued by a player"),
             Milestone::Rescued { by: Rescuer::Animal } => line!("journal.foundry_settlements.rescued_animal", "Was rescued by a camp animal"),
             Milestone::FirstHarvest => line!("journal.foundry_settlements.first_harvest", "Brought in their first harvest"),
+            Milestone::FirstLesson { mentor } => line!("journal.foundry_settlements.first_lesson", "Had a first mining lesson from %s", mentor),
             Milestone::FriendLost { name, .. } => line!("journal.foundry_settlements.friend_lost", "Lost their friend %s", name),
         }
     }
@@ -43,6 +45,7 @@ impl Milestone {
         match (self, old) {
             (Milestone::Rescued { .. }, Milestone::Rescued { .. }) => now.saturating_sub(then) < DAY,
             (Milestone::FirstHarvest, Milestone::FirstHarvest) => true,
+            (Milestone::FirstLesson { .. }, Milestone::FirstLesson { .. }) => true,
             (Milestone::FriendLost { id, .. }, Milestone::FriendLost { id: old, .. }) => id == old,
             _ => false,
         }

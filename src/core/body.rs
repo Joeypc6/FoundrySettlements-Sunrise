@@ -14,6 +14,7 @@
 //! `Body::tend`, the dispatcher scales a colonist's work speed by `Body::work_speed_factor` and the
 //! engine its walk speed by `Body::move_speed_factor`, and the hospital flow calls [`surgery`].
 
+use super::damage_types::ArmourCategory;
 use serde::{Deserialize, Serialize};
 
 /// The mod's namespace for item ids.
@@ -217,6 +218,15 @@ pub enum Damage {
 }
 
 impl Damage {
+    /// The armour rating a plain injury of this kind is checked against.
+    pub fn armour_category(self) -> ArmourCategory {
+        match self {
+            Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite => ArmourCategory::Sharp,
+            Damage::Blunt => ArmourCategory::Blunt,
+            Damage::Burn => ArmourCategory::Heat,
+        }
+    }
+
     /// Blood lost per hour, as a share of all blood, per point of untended injury.
     fn bleed_rate(self) -> f32 {
         match self {

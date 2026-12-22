@@ -1606,6 +1606,33 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::new("foundry mentor <apprentice:word> <mentor:word>").executes(|host, source, cmd| {
+            let who = player_of(source)?.uuid();
+            let apprentice = word(cmd, "apprentice").unwrap_or_default().to_owned();
+            let mentor = word(cmd, "mentor").unwrap_or_default().to_owned();
+            with_camp(host, source, move |host, camp| {
+                let (a, m) = (colonist(camp, &apprentice)?, colonist(camp, &mentor)?);
+                let now = camp.rt.last_tick.unwrap_or(0);
+                if let Err(e) = camp.pair_mentor(who, a, m, now) {
+                    return fail_s(e);
+                }
+                say(host, tr!("message.foundry_settlements.mentor_paired", "%s now teaches %s mining.", mentor.clone(), apprentice.clone()));
+                Ok(1)
+            })
+        }),
+        Command::new("foundry unmentor <apprentice:word>").executes(|host, source, cmd| {
+            let who = player_of(source)?.uuid();
+            let name = word(cmd, "apprentice").unwrap_or_default().to_owned();
+            with_camp(host, source, move |host, camp| {
+                let id = colonist(camp, &name)?;
+                let ended = camp.end_mentorship(who, id).map_err(|e| Box::new(text(&e)))?;
+                if !ended {
+                    return fail(tr!("message.foundry_settlements.mentor_none", "%s has no mentor.", name));
+                }
+                say(host, tr!("message.foundry_settlements.mentor_ended", "%s no longer has a mentor.", name));
+                Ok(1)
+            })
+        }),
         Command::new("foundry outfit <colonist:word> <policy:word>").executes(|host, source, cmd| {
             let name = word(cmd, "colonist").unwrap_or_default().to_owned();
             let policy = word(cmd, "policy").unwrap_or_default().to_owned();

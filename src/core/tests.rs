@@ -155,7 +155,6 @@ struct Mock {
     /// B-corpses: what was dropped off bodies as (item, tainted, where), gravestones laid, gear forgotten.
     dropped_gear: Vec<(String, bool, Pos)>,
     gravestones: Vec<(Pos, u8)>,
-    discarded: Vec<u128>,
     /// MB1: where the leader is, peaceful difficulty, blows between colonists and on the leader,
     /// fires lit, colonists dismissed.
     leader: Option<Vec3>,
@@ -175,7 +174,7 @@ struct Mock {
     dismissed: Vec<ColonistId>,
     /// BP1: blows queued for `drain_hits`, armour worn, health and walk speed set, colonists killed.
     hits: HashMap<ColonistId, Vec<Hit>>,
-    armour: Option<[(f32, f32); 4]>,
+    armour: Option<crate::core::body_armour::Armour>,
     set_hp: Vec<(ColonistId, f32)>,
     speeds: HashMap<ColonistId, f32>,
     health_bonus: HashMap<ColonistId, f32>,
@@ -615,9 +614,6 @@ impl World for Mock {
         self.dropped_gear.extend(gear.iter().map(|g| (g.item.clone(), g.tainted, at)));
         Ok(())
     }
-    fn discard_gear(&mut self, key: u128) {
-        self.discarded.push(key);
-    }
     fn lay_grave(&mut self, pos: Pos, facing: u8, name: &str, day: u64) -> Result<(), Reason> {
         self.inscribed.push((name.to_owned(), day));
         self.blocks.insert(pos, BlockView::Block { id: corpses::NAMED_GRAVE.to_owned(), mature: false });
@@ -924,8 +920,8 @@ impl World for Mock {
     fn drain_hits(&mut self, c: ColonistId) -> Vec<Hit> {
         self.hits.remove(&c).unwrap_or_default()
     }
-    fn armour(&self, _c: ColonistId) -> Option<[(f32, f32); 4]> {
-        self.armour
+    fn armour(&self, _c: ColonistId) -> Option<crate::core::body_armour::Armour> {
+        self.armour.clone()
     }
     fn set_health(&mut self, c: ColonistId, health: f32) -> bool {
         self.set_hp.push((c, health));
@@ -1020,6 +1016,9 @@ impl World for Mock {
     }
     fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
         self.patterns.get(pattern).cloned()
+    }
+    fn has_room(&self, p: Pos, _item: &str) -> bool {
+        !self.full.contains(&p)
     }
     fn furnace_slots(&self, p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         self.furnace_slots.get(&p).cloned()
@@ -2316,6 +2315,25 @@ fn miner_needs_a_tool_and_digs_top_layer_first() {
     assert!(dug, "dug {} of 8: {}", m.broken.len(), camp.colonists[0].status);
     let first_low = m.broken.iter().position(|p| p[1] == 62).unwrap();
     assert!(m.broken[..first_low].iter().filter(|p| p[1] == 63).count() == 4, "the top layer went first: {:?}", m.broken);
+}
+
+#[test]
+fn a_miner_records_an_unscanned_nest_and_mines_around_it() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let nest = [[2, 63, 2], [3, 63, 2]];
+    for p in nest {
+        m.blocks.insert(p, BlockView::Block { id: "minecraft:infested_stone".into(), mature: false });
+    }
+    camp.add_zone(ZoneKind::Mine, [2, 62, 2], [3, 63, 3]).unwrap();
+    stock(&mut m, "minecraft:wooden_shovel", 1);
+    stock(&mut m, "minecraft:wooden_pickaxe", 1);
+    let dug = run(&mut camp, &mut m, 8000, |_, m| m.broken.len() == 6);
+    assert!(dug, "dug {} of 6: {}", m.broken.len(), camp.colonists[0].status);
+    run(&mut camp, &mut m, 1000, |_, _| false);
+    assert!(nest.iter().all(|p| !m.broken.contains(p)), "{:?}", m.broken);
+    assert_eq!(camp.infest_sites.len(), 1);
+    assert!(nest.iter().all(|p| camp.infest_sites[0].cells.contains(p)));
 }
 
 #[test]
@@ -4572,6 +4590,7 @@ mod crawl_tests;
 mod escape_tests;
 mod carried_tests;
 mod journal_tests;
+mod mentor_tests;
 mod bed_feeding_tests;
 
 mod fishing_tests;
@@ -4602,6 +4621,7 @@ mod filth_sources_tests;
 mod filth_effects_tests;
 mod fire_fighting_tests;
 mod build_supply_tests;
+mod store_route_tests;
 mod craft_orders_tests;
 mod furnace_orders_tests;
 mod loom_orders_tests;
@@ -4655,6 +4675,7 @@ mod bed_convert_tests;
 mod bed_definition_tests;
 mod crops_tests;
 mod care_scenario_tests;
+mod friend_visit_tests;
 mod tool_tests;
 
 #[test]

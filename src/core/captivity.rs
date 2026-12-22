@@ -241,6 +241,10 @@ pub fn advance(record: &mut KidnappedRecord, rules: &Rules, ctx: AdvanceCtx) -> 
                 record.state_hour = new_done;
             }
         }
+        if matches!(record.state, CaptiveState::Captured { .. }) && new_done >= (rules.captive_max_days.max(1) as u32).saturating_mul(HOURS_PER_DAY) {
+            record.state = CaptiveState::Escaping { arrives: new_done + HOURS_PER_DAY, safe: true };
+            record.state_hour = new_done;
+        }
         if let CaptiveState::Dead { cause } = record.state {
             let captor_knows = matches!(cause, DeathCause::Wounds | DeathCause::Executed);
             let news_at = record.state_hour.saturating_add(HOURS_PER_DAY);
@@ -543,6 +547,7 @@ pub fn known_lines(camp: &Camp) -> Vec<Line> {
 fn state_tag(state: CaptiveState) -> &'static str {
     match state {
         CaptiveState::Held => "held",
+        CaptiveState::Captured { .. } => "captured",
         CaptiveState::Escorted { .. } => "escorted",
         CaptiveState::Escaping { .. } => "escaping",
         CaptiveState::Turned { .. } => "turned",

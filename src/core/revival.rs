@@ -491,6 +491,10 @@ impl Camp {
         let idx = self.corpses.iter().position(|c| c.id == corpse_id).ok_or(ReviveError::NoCorpse)?;
         self.unmark_revival(corpse_id);
         let corpse = self.corpses.remove(idx);
+        // Unlooted stacks drop where the body lay.
+        if corpse.gear_key != 0 {
+            self.rt.removals.push(super::corpses::Corpse { placed: false, apparel: Vec::new(), snapshot: None, ..corpse.clone() });
+        }
         let pos = corpse.pos;
         let placed = corpse.placed;
         let rot = corpse.rot;

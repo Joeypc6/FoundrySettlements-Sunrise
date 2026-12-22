@@ -48,11 +48,17 @@ pub fn reset() {
 /// The factors of the block at `p` when it is in the road tag.
 fn road(host: &dyn Host, level: LevelRef, p: Pos) -> Option<RoadData> {
     let state = level.block_state(host, p)?;
-    if host.block_states().is_air(state) == Some(true) || !super::fire::block_in_tag(host, level, p, TAG) {
+    if host.block_states().is_air(state) == Some(true) {
         return None;
     }
-    let data = state.block().id(host).and_then(|id| data_map_value(host, "minecraft:block", id, DATA_MAP).ok().flatten());
-    Some(data.and_then(|tag| super::animals::decoded(DATA_MAP, tag)).unwrap_or_default())
+    factors(super::fire::block_in_tag(host, level, p, TAG), || {
+        state.block().id(host).and_then(|id| data_map_value(host, "minecraft:block", id, DATA_MAP).ok().flatten())
+    })
+}
+
+/// Tag membership makes a road, whatever mod the block is from; its data map entry only tunes it.
+fn factors<'a>(tagged: bool, data: impl FnOnce() -> Option<&'a Tag>) -> Option<RoadData> {
+    tagged.then(|| data().and_then(|tag| super::animals::decoded(DATA_MAP, tag)).unwrap_or_default())
 }
 
 /// What a path step onto the colonist cell `p` costs.
@@ -173,6 +179,15 @@ mod tests {
         assert_eq!(bonus(s, None, false), 0.0);
         assert_eq!(bonus(s, ROAD, true), 0.0);
         assert_eq!(bonus(Settings { players: true, ..s }, ROAD, true), 0.5);
+    }
+
+    #[test]
+    fn any_tagged_block_is_a_road_and_its_data_map_entry_tunes_it() {
+        let s = Settings::default();
+        let own = Tag::Compound(Compound::from([(JavaString::from("speed_percent"), Tag::Int(200))]));
+        assert_eq!(bonus(s, factors(true, || None), false), 0.5);
+        assert_eq!(bonus(s, factors(true, || Some(&own)), false), 1.0);
+        assert_eq!(bonus(s, factors(false, || Some(&own)), false), 0.0);
     }
 
     #[test]

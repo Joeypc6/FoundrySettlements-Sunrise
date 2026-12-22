@@ -470,7 +470,7 @@ fn stripping_gives_tainted_apparel_and_untainted_tools() {
 }
 
 #[test]
-fn burial_removes_the_gear() {
+fn burial_drops_what_was_not_looted_beside_the_grave() {
     let (mut m, mut camp) = setup(2);
     let grave = [6, 64, 3];
     m.blocks.insert(grave, solid(GRAVE));
@@ -478,8 +478,9 @@ fn burial_removes_the_gear() {
     m.pos.insert(camp.colonists[0].id, [4.5, 64.0, 4.5]);
     camp.colonists[0].priorities.set(Work::Haul, 1);
     assert!(run(&mut camp, &mut m, 600, |c, _| c.corpses.is_empty()), "{}", camp.colonists[0].status);
-    assert_eq!(m.discarded, vec![99], "the stacks are buried with the body");
-    assert!(m.dropped_gear.is_empty() && camp.limbo.is_empty());
+    assert_eq!(m.dropped_gear.len(), 3);
+    assert!(m.dropped_gear.iter().all(|(.., at)| *at == [grave[0], grave[1] + 1, grave[2]]));
+    assert!(camp.limbo.is_empty());
 }
 
 #[test]

@@ -28,6 +28,9 @@ Foundry: `core/claims.rs` (`CLAIM_RADIUS = 4`), `core/camp.rs:46` (`MAX_SITES = 
 | `debug_away_speed` | 1 | **debug**: multiplier on the away timer (W1-abandoned.md) |
 | `op_bypass_level` | 2 | MineColonies `permissioneventbypassminpermlevel` 2 (range 0-4): ops in creative use the OP rank (H2-permissions.md) |
 | `creative_research_completion` | false | MineColonies `researchCreativeCompletion` (research A 8e) |
+| `road_speed_percent` | 150 | walking speed on a `#foundry_settlements:road` block, range 100-300 (#240) |
+| `road_preference` | true | colonist paths prefer roads (#240) |
+| `road_speed_players` | false | players get the road speed too (#240) |
 
 Validation: each key has a range (above); out of range refused with the range in the message. Changing `initial_colony_size` affects only **new** colonies (existing claims keep their radius, saved on the camp).
 `max_sites_per_owner` replaces the const (the const remains as the default).
