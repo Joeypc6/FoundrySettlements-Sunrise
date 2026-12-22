@@ -158,6 +158,12 @@ pub fn apply_hit_in(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&A
 }
 
 pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32, kind: HitKind, penetration: f32) -> Landed {
+    apply_hit_profiled(body, rng, hit, armour, cleanliness_factor, kind, penetration, 1.0)
+}
+
+/// [`apply_hit_kind`] with a factor on how deep the remaining damage reaches.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn apply_hit_profiled(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32, kind: HitKind, penetration: f32, depth_mult: f32) -> Landed {
     let mut blows = Vec::new();
     match kind {
         HitKind::Instant => body.slay(),
@@ -189,7 +195,7 @@ pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<
                 return Landed { blows, dealt: 0.0, death: body.death() };
             }
             let idx = match hit.ray {
-                Some(ray) => body.route_deep_hit(outer, &ray, kind, amount, organ_reach),
+                Some(ray) => body.route_deep_hit(outer, &ray, kind, amount * depth_mult, organ_reach),
                 None => outer,
             };
             let ctx = super::body::HurtCtx::roll(rng, cleanliness_factor);

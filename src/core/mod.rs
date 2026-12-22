@@ -15,6 +15,7 @@ mod battery_tests;
 pub mod mobs;
 pub mod alchemy;
 pub mod apparel;
+pub mod ballistics;
 pub mod blueprint;
 pub mod beauty;
 pub mod bed_feeding;
