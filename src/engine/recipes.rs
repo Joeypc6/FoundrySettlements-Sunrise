@@ -17,7 +17,7 @@ struct Snapshot {
     generation: u64,
     pending: bool,
     graph: Option<Arc<RecipeGraph>>,
-    registry: Option<RecipeRegistry>,
+    registry: Option<Arc<RecipeRegistry>>,
 }
 
 impl Snapshot {
@@ -45,7 +45,7 @@ impl Snapshot {
         if self.pending && self.generation == graph.generation {
             if let Ok(registry) = RecipeRegistry::new(graph.clone(), tags) {
                 self.graph = Some(Arc::new(graph));
-                self.registry = Some(registry);
+                self.registry = Some(Arc::new(registry));
                 self.pending = false;
                 return self.graph.clone();
             }
@@ -126,6 +126,11 @@ pub fn snapshot() -> Option<Arc<RecipeGraph>> {
         .unwrap_or_else(|e| e.into_inner())
         .graph
         .clone()
+}
+
+/// The current recipes with their tags; `None` while a capture is pending.
+pub fn registry() -> Option<Arc<RecipeRegistry>> {
+    SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).registry.clone()
 }
 
 pub fn reset() {

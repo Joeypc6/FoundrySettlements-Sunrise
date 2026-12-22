@@ -39,6 +39,8 @@ pub struct OrderRow {
     pub builder: Option<String>,
     /// A first cancel press was made: the next one confirms.
     pub armed: bool,
+    /// The order is missing materials.
+    pub short: bool,
     /// The tooltip: what the order still needs, or where it is.
     pub info: Txt,
 }
@@ -109,6 +111,7 @@ impl OrderRow {
             None => w.bool(false),
         }
         w.bool(self.armed);
+        w.bool(self.short);
         self.info.write(w);
     }
 }
@@ -173,6 +176,7 @@ impl Orders {
                 priority: r.i32()?,
                 builder: if r.bool()? { Some(r.str()?) } else { None },
                 armed: r.bool()?,
+                short: r.bool()?,
                 info: Txt::read(r, 0)?,
             });
         }
@@ -241,6 +245,7 @@ pub fn orders(camp: &Camp, live: &Live, t: &mut Ext) -> Orders {
             priority: o.priority,
             builder: builder.map(|b| b.1),
             armed: wo::armed(camp, o.id),
+            short: !camp.order_missing(o.id).is_empty(),
             info: Txt::from(info),
         };
         if !fits(&mut used, |w| row.write(w)) {
