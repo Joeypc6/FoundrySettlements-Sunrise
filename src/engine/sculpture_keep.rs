@@ -13,7 +13,8 @@ fn material_at(list: &[SculptureMaterial], slot: usize) -> Option<&SculptureMate
     found.next().filter(|_| found.next().is_none())
 }
 
-fn keep_on_drops(host: &dyn Host, block: &str, material_id: &str, drops: &mut [ItemStack]) {
+fn keep_on_drops(host: &dyn Host, block: &str, material_id: &str, drops: &mut [ItemStack]) -> bool {
+    let mut changed = false;
     for drop in drops {
         if drop.item().id(host) != Some(block)
             || resource_material(host, &ItemResource::of(drop)) != Ok(None)
@@ -25,7 +26,9 @@ fn keep_on_drops(host: &dyn Host, block: &str, material_id: &str, drops: &mut [I
         };
         let _ = name_material_stack(host, &mut tagged, material_id);
         *drop = tagged;
+        changed = true;
     }
+    changed
 }
 
 pub fn loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>) {
@@ -51,7 +54,18 @@ pub fn loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>)
     let Some(material) = slot.and_then(|slot| material_at(&materials, slot)) else {
         return;
     };
-    keep_on_drops(&*host, &block, &material.id, event.drops);
+    for index in 0..event.drops.len() {
+        if let Some(mut drop) = event.drops.get(index) {
+            if keep_on_drops(
+                &*host,
+                &block,
+                &material.id,
+                std::slice::from_mut(&mut drop),
+            ) {
+                let _ = event.drops.set(index, drop);
+            }
+        }
+    }
 }
 
 struct SculptureItem;
