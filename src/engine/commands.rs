@@ -184,7 +184,7 @@ fn pos(cmd: &CommandInvocation, name: &str) -> Option<[i32; 3]> {
 }
 
 /// Runs `f` on the player's camp.
-fn with_camp(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut dyn ServerHost, &mut Camp) -> Answer) -> Answer {
+pub(super) fn with_camp(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut dyn ServerHost, &mut Camp) -> Answer) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
     let at = player.body(&*host).and_then(|b| b.entity().position(&*host));

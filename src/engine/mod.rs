@@ -18,6 +18,7 @@ pub mod double_bed;
 pub mod container_sweeps;
 mod contribution_refunds;
 pub mod buildings;
+pub mod caravan_commands;
 pub mod burns;
 pub mod children;
 mod action_poses;

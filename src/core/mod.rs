@@ -41,6 +41,7 @@ pub mod building;
 pub mod burns;
 pub mod camp;
 pub mod caravan;
+pub mod caravan_trade;
 pub mod caravan_travel;
 pub mod attack_speed;
 pub mod ground_stock;

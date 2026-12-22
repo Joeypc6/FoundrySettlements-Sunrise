@@ -378,7 +378,7 @@ fn buy(c: &mut Caravan) -> bool {
     false
 }
 
-fn take(counts: &mut BTreeMap<String, u32>, item: &str, n: u32) {
+pub(crate) fn take(counts: &mut BTreeMap<String, u32>, item: &str, n: u32) {
     if let Some(have) = counts.get_mut(item) {
         *have = have.saturating_sub(n);
         if *have == 0 {
@@ -387,7 +387,7 @@ fn take(counts: &mut BTreeMap<String, u32>, item: &str, n: u32) {
     }
 }
 
-fn stow(c: &mut Caravan, item: &str, n: u32, at: u64) {
+pub(crate) fn stow(c: &mut Caravan, item: &str, n: u32, at: u64) {
     *c.cargo.entry(item.to_owned()).or_default() += n;
     if perish::tracked_item(item) {
         perish::merge_into(
@@ -556,6 +556,12 @@ fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
             super::peace_talks::conclude(camp, i, faction, rng.next_u64(), at);
         }
         c.record(at, Event::Visited, String::new());
+        return;
+    }
+    if let Purpose::Trade { .. } = c.purpose {
+        let party = living(camp, c);
+        c.record(at, Event::Visited, String::new());
+        super::caravan_trade::settle(camp, c, &party, at);
         return;
     }
     let Purpose::Expedition { kind, .. } = c.purpose else {

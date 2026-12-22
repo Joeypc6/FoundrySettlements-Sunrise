@@ -145,6 +145,9 @@ pub enum CaravanEventKind {
     Loot,
     SentHome,
     AmbushWon,
+    Bought,
+    Sold,
+    NoDeal,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,6 +284,7 @@ pub enum CaravanError {
     NotFound(CaravanId),
     InvalidState(CaravanState),
     NotPacked,
+    NoMarket,
 }
 
 impl CaravanError {
@@ -294,6 +298,7 @@ impl CaravanError {
             CaravanError::NotFound(_) => line!("error.foundry_settlements.caravan_missing", "Caravan not found."),
             CaravanError::InvalidState(_) => line!("error.foundry_settlements.caravan_bad_state", "Caravan cannot do that in its current state."),
             CaravanError::NotPacked => line!("error.foundry_settlements.caravan_not_packed", "Caravan is still packing."),
+            CaravanError::NoMarket => line!("error.foundry_settlements.caravan_no_market", "A trading caravan needs a friendly settlement to visit."),
         }
     }
 }
@@ -611,6 +616,11 @@ impl Camp {
             }
             animals.push(uuid);
         }
+        if let Purpose::Trade { site, .. } = draft.purpose {
+            if super::caravan_trade::market(self, site).is_none() {
+                return Err(CaravanError::NoMarket);
+            }
+        }
         let manifest: BTreeMap<String, u32> = draft.manifest.into_iter().filter(|(_, n)| *n > 0).collect();
         let capacity = party_capacity(self, &members, &animals, w);
         let load = total_load(&manifest, draft.silver);
@@ -649,7 +659,7 @@ impl Camp {
             departed_tick: 0,
             eta_tick: 0,
             travel_ticks,
-            trade_orders: draft.trade_orders,
+            trade_orders: if matches!(draft.purpose, Purpose::Trade { .. }) { draft.trade_orders } else { Vec::new() },
             assembled: Vec::new(),
             log: Vec::new(),
             trip: Default::default(),

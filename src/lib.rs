@@ -189,6 +189,7 @@ impl Hooks for Mod {
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.extend(engine::commands::all());
+        event.commands.extend(engine::caravan_commands::all());
         // FILTH-FL1
         event.commands.extend(engine::filth::commands());
         event.commands.extend(engine::animals::commands::all());
