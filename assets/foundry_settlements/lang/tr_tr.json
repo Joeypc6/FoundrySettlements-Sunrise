@@ -3700,6 +3700,8 @@
   "ui.foundry_settlements.activity_recent": "Son tamamlananlar",
   "ui.foundry_settlements.activity_made": "%s üretti: %s",
   "ui.foundry_settlements.activity_treated": "%s tedavi etti: %s",
+  "ui.foundry_settlements.activity_automated": "%s başka işe geçti; fırın %s üretti",
+  "ui.foundry_settlements.activity_hauled": "%s, %s için daha yakın depo kullandı",
   "ui.foundry_settlements.activity_now": "Şu anda",
   "ui.foundry_settlements.activity_fleeing": "Kaçıyor",
   "config.foundry_settlements.zombie_infection": "Sakinlerde zombi enfeksiyonu",

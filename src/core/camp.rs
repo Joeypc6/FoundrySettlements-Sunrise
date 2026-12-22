@@ -655,6 +655,7 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
     pub(crate) totem_spent: bool,
     /// Colonies this camp ranks as enemies (`allegiance::Relations`).
     pub hostile_colonies: Vec<u32>,
@@ -4649,6 +4650,7 @@ impl Camp {
                 }
                 let held = w.cargo(id).get(item).copied().unwrap_or(0);
                 self.ledger_took(id, *from, item, got, now, held, bad);
+                self.note_collected(i, *from, item);
                 Ok(true)
             }
             Action::PutOverflow { to, item, index, identity } => {
@@ -4659,6 +4661,7 @@ impl Camp {
                 let moved = w.put_overflow(id, *to, *index, identity)?;
                 if moved == 0 { Err(Reason::NoStorageSpace) } else {
                     self.ledger_put(id, *to, item, moved, now);
+                    self.note_stored(i, w, *to, item);
                     Ok(true)
                 }
             }
@@ -4671,6 +4674,7 @@ impl Camp {
                 let moved = w.put(id, *to, *face, item, want)?;
                 if moved > 0 {
                     self.ledger_put(id, *to, item, moved, now);
+                    self.note_stored(i, w, *to, item);
                 }
                 if moved > 0 && (self.rt.stations.contains(to) || self.rt.smelters.contains(to)) {
                     if *face == Face::Up {
@@ -5621,8 +5625,14 @@ impl Camp {
                     }
                 }
                 let id = self.colonists[i].id;
-                let selection = select_overflow(overflow, |item| self.deposit_by_route(w, id, item, &[]));
+                let mut shorter = Vec::new();
+                let selection = select_overflow(overflow, |item| {
+                    let (to, beat) = self.route_store(w, id, item, &[])?;
+                    shorter.extend(beat.then_some(to));
+                    Some(to)
+                });
                 if let Some((to, item, index, identity)) = selection {
+                    self.plan_shortcuts(id, shorter.into_iter().filter(|p| *p == to));
                     self.colonists[i].task = Some(Task::new(TaskKind::Deposit, vec![Stage::new(to, Action::PutOverflow { to, item, index, identity })], vec![], now));
                     self.colonists[i].status = line!("status.foundry_settlements.storing_cargo", "Storing cargo");
                     assigned += 1;
@@ -6576,12 +6586,18 @@ impl Camp {
             .collect()
     }
 
-    fn plan_deposit(&self, w: &dyn World, id: ColonistId, cargo: &Counts, spare: &[Pos], now: u64) -> Option<Task> {
+    fn plan_deposit(&mut self, w: &dyn World, id: ColonistId, cargo: &Counts, spare: &[Pos], now: u64) -> Option<Task> {
         // TS3: remains only go to a freezer; what has none stays in the colonist's hands.
+        let mut shorter = Vec::new();
         let stages: Vec<Stage> = cargo
             .iter()
-            .filter_map(|(item, n)| self.deposit_by_route(w, id, item, spare).map(|dest| Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *n })))
+            .filter_map(|(item, n)| {
+                let (dest, beat) = self.route_store(w, id, item, spare)?;
+                shorter.extend(beat.then_some(dest));
+                Some(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *n }))
+            })
             .collect();
+        self.plan_shortcuts(id, shorter);
         if stages.is_empty() {
             return None;
         }

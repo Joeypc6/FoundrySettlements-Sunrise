@@ -74,6 +74,7 @@ pub mod chores;
 pub mod idle_work;
 pub mod loiter;
 pub mod chronicle;
+pub mod benefits;
 pub mod construction;
 pub mod corpses;
 pub mod craft_orders;

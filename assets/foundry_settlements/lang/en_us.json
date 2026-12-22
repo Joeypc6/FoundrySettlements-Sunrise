@@ -3690,6 +3690,8 @@
   "ui.foundry_settlements.activity_recent": "Last completed",
   "ui.foundry_settlements.activity_made": "%s made %s",
   "ui.foundry_settlements.activity_treated": "%s treated %s",
+  "ui.foundry_settlements.activity_automated": "%s moved on; the furnace made %s",
+  "ui.foundry_settlements.activity_hauled": "%s used closer storage for %s",
   "ui.foundry_settlements.activity_now": "Right now",
   "ui.foundry_settlements.activity_fleeing": "Fleeing",
   "config.foundry_settlements.zombie_infection": "Colonist zombie infection",

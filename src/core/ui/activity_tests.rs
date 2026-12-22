@@ -189,6 +189,7 @@ fn activity_tab_shows_only_recorded_completions_and_old_saves_load() {
     camp.recent = Recent {
         made: Some(Made { by: "Ada".into(), item: "minecraft:iron_pickaxe".into(), pos: [40, 64, 0], station: Some("minecraft:smithing_table".into()) }),
         visit: None,
+        ..Default::default()
     };
     let loaded: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
     assert_eq!(loaded.recent, camp.recent);

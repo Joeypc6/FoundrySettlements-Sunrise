@@ -64,7 +64,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
 
 fn recent_rows(b: &mut Rows, origin: Pos) {
     let camp = b.camp;
-    if camp.recent.is_empty() {
+    if !camp.recent.has_completed() {
         return;
     }
     let name = |s: &str| Txt::lit(s.chars().take(64).collect::<String>());
@@ -82,6 +82,19 @@ fn recent_rows(b: &mut Rows, origin: Pos) {
     if let Some(v) = &camp.recent.visit {
         let title = Txt::Key { key: "ui.foundry_settlements.activity_treated".into(), args: vec![name(&v.doctor), name(&v.patient)] };
         b.push(Row::Item { title, sub: where_text(camp, Some(v.pos), origin), tone: Tone::Muted, act: false });
+    }
+    if let Some(a) = &camp.recent.automated {
+        let title = Txt::Key { key: "ui.foundry_settlements.activity_automated".into(), args: vec![name(&a.by), item(&a.item)] };
+        b.push(Row::Item { title, sub: where_text(camp, Some(a.pos), origin), tone: Tone::Muted, act: false });
+    }
+    if let Some(h) = &camp.recent.haul {
+        let title = Txt::Key { key: "ui.foundry_settlements.activity_hauled".into(), args: vec![name(&h.by), item(&h.item)] };
+        let place = where_text(camp, Some(h.pos), origin);
+        let sub = match &h.storage {
+            Some(block) => Txt::Template { en: "%s, %s".into(), args: vec![item(block), place] },
+            None => place,
+        };
+        b.push(Row::Item { title, sub, tone: Tone::Muted, act: false });
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.activity_now")));
 }

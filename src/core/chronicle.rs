@@ -3,6 +3,7 @@
 //! colonist's `joined`, a memorial's `died`), so the overview reads those where they are.
 
 use super::Pos;
+use super::benefits::{Handoff, Haul};
 use super::camp::{Camp, TaskKind};
 use super::jobs::JobKey;
 use serde::{Deserialize, Serialize};
@@ -60,11 +61,21 @@ pub struct Recent {
     pub made: Option<Made>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visit: Option<Visit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automated: Option<Handoff>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub haul: Option<Haul>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handed: Vec<Handoff>,
 }
 
 impl Recent {
     pub fn is_empty(&self) -> bool {
-        self.made.is_none() && self.visit.is_none()
+        !self.has_completed() && self.handed.is_empty()
+    }
+
+    pub fn has_completed(&self) -> bool {
+        self.made.is_some() || self.visit.is_some() || self.automated.is_some() || self.haul.is_some()
     }
 }
 
