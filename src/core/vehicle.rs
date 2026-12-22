@@ -24,6 +24,8 @@ pub const STUCK_TICKS: u64 = 80;
 pub const DETOUR_TICKS: u64 = 30;
 pub const OFF_RAIL_TICKS: u32 = 20;
 pub const PLANS_PER_TICK: usize = 2;
+pub const FETCH_BLOCKS: f64 = 24.0;
+pub const CART_REACH: i32 = 6;
 pub const RIDE_TAG: &str = "foundry_settlements:vehicle_ride";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +115,56 @@ pub fn plan_crossing(
         }
     }
     None
+}
+
+/// Stockpiles close enough to fetch a vehicle from, nearest first.
+pub fn reachable(at: [f64; 3], stockpiles: &[Pos]) -> Vec<Pos> {
+    let mut near: Vec<Pos> = stockpiles
+        .iter()
+        .copied()
+        .filter(|p| horizontal(at, center(*p)) <= FETCH_BLOCKS)
+        .collect();
+    near.sort_by(|a, b| horizontal(at, center(*a)).total_cmp(&horizontal(at, center(*b))));
+    near
+}
+
+/// The first surface water cell on the line from the shore cell toward the far shore.
+pub fn launch_cell(entry: Pos, exit: Pos, mut is_water: impl FnMut(Pos) -> bool) -> Option<Pos> {
+    let (dx, dz) = (f64::from(exit[0] - entry[0]), f64::from(exit[2] - entry[2]));
+    let length = (dx * dx + dz * dz).sqrt();
+    if length < 1.0 {
+        return None;
+    }
+    for step in 1..=4 {
+        let t = f64::from(step) / length;
+        let (x, z) = (
+            entry[0] + (dx * t).round() as i32,
+            entry[2] + (dz * t).round() as i32,
+        );
+        for y in (entry[1] - 6..=entry[1]).rev() {
+            if is_water([x, y, z]) && !is_water([x, y + 1, z]) {
+                return Some([x, y, z]);
+            }
+        }
+    }
+    None
+}
+
+/// The rail cell closest to `at` within `CART_REACH`.
+pub fn nearest_rail(at: Pos, mut is_rail: impl FnMut(Pos) -> bool) -> Option<Pos> {
+    let mut cells = Vec::new();
+    for dx in -CART_REACH..=CART_REACH {
+        for dz in -CART_REACH..=CART_REACH {
+            for dy in -2..=1 {
+                cells.push([dx, dy, dz]);
+            }
+        }
+    }
+    cells.sort_by_key(|[x, y, z]| x * x + y * y + z * z);
+    cells
+        .into_iter()
+        .map(|[x, y, z]| [at[0] + x, at[1] + y, at[2] + z])
+        .find(|p| is_rail(*p))
 }
 
 /// The sides a rail shape connects, as (dx, dz, dy): dy is 1 on the raised end of a slope.
@@ -464,6 +516,30 @@ mod tests {
         assert_eq!(cart_cap(Some(0.1), true), 0.1);
         assert_eq!(cart_cap(None, false), 0.4);
         assert_eq!(cart_cap(Some(f64::NAN), true), 0.2);
+    }
+
+    #[test]
+    fn only_near_stockpiles_supply_a_vehicle_nearest_first() {
+        let piles = [[20, 64, 0], [40, 64, 0], [2, 64, 0]];
+        assert_eq!(
+            reachable([0.5, 64.0, 0.5], &piles),
+            vec![[2, 64, 0], [20, 64, 0]]
+        );
+    }
+
+    #[test]
+    fn boats_launch_on_the_first_surface_water_past_the_shore() {
+        let water = |p: Pos| (10..=20).contains(&p[0]) && (60..=62).contains(&p[1]);
+        assert_eq!(launch_cell([9, 64, 0], [21, 64, 0], water), Some([10, 62, 0]));
+        assert_eq!(launch_cell([9, 64, 0], [9, 64, 0], water), None);
+        assert_eq!(launch_cell([0, 64, 0], [21, 64, 0], water), None);
+    }
+
+    #[test]
+    fn carts_are_set_on_the_closest_rail_in_reach() {
+        let rail = |p: Pos| p == [3, 64, 0] || p == [0, 63, 2];
+        assert_eq!(nearest_rail([0, 64, 0], rail), Some([0, 63, 2]));
+        assert_eq!(nearest_rail([30, 64, 0], rail), None);
     }
 
     #[test]

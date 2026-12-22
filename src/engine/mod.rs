@@ -130,6 +130,7 @@ pub mod colonist_titles;
 pub mod townhall;
 pub mod turned;
 pub mod vehicle_nav;
+mod vehicle_stock;
 // VILLAGES-V1 / V2
 pub mod village_convert;
 pub mod village_extras;

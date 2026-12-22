@@ -26,6 +26,7 @@ struct CampRequests {
     goals: Vec<(u128, Pos)>,
     ready: Vec<RouteRequest>,
     colonists: Vec<u128>,
+    stockpiles: Vec<(u32, Vec<Pos>)>,
 }
 
 thread_local! {
@@ -59,6 +60,7 @@ pub fn finish_camp(camp: &crate::core::camp::Camp) {
         requests.ready_horse = requests.horse;
         requests.ready_vehicles = requests.vehicles;
         requests.colonists.extend(camp.colonists.iter().map(|c| c.uuid));
+        if requests.vehicles { requests.stockpiles.push((camp.colony_id, camp.rt.stockpiles.clone())); }
         for (rider, goal) in goals {
             let Some(c) = camp.colonists.iter().find(|c| c.uuid == rider) else { continue };
             let legs = u8::from(c.body.has_working_leg());
@@ -73,6 +75,10 @@ fn drain_routes() -> (Vec<RouteRequest>, bool, bool) {
         let mut requests = requests.borrow_mut();
         (std::mem::take(&mut requests.ready), requests.ready_horse, requests.ready_vehicles)
     })
+}
+
+fn drain_stockpiles() -> Vec<(u32, Vec<Pos>)> {
+    REQUESTS.with(|requests| std::mem::take(&mut requests.borrow_mut().stockpiles))
 }
 
 fn drain_colonists() -> Vec<u128> {
@@ -454,7 +460,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     let requests: &[RouteRequest] = if horse_on { &all } else { &[] };
     update_approaches(host, level, now, requests);
     tick_rides(host, level, now, requests);
-    super::vehicle_nav::tick(host, level, now, if vehicles_on { &all } else { &[] }, &drain_colonists());
+    let stockpiles = drain_stockpiles();
+    super::vehicle_nav::tick(host, level, now, if vehicles_on { &all } else { &[] }, &drain_colonists(), &stockpiles);
     abandon_raw_missing(host, level, now);
     abandon_missing(host, level, now);
     dispatch(level, |horses, trip| dispatch_trip_exit(
