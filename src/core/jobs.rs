@@ -472,6 +472,9 @@ pub struct Stage {
     pub dwell: u32,
     #[serde(default)]
     pub colony_chest: bool,
+    /// A failed optional stage is skipped, not the task.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 impl Action {
@@ -483,11 +486,11 @@ impl Action {
 
 impl Stage {
     pub fn new(at: Pos, action: Action) -> Stage {
-        Stage { at, action, dwell: 0, colony_chest: false }
+        Stage { at, action, dwell: 0, colony_chest: false, optional: false }
     }
 
     pub fn timed(at: Pos, action: Action, dwell: u32) -> Stage {
-        Stage { at, action, dwell, colony_chest: false }
+        Stage { at, action, dwell, colony_chest: false, optional: false }
     }
 }
 

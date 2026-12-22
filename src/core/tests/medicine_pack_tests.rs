@@ -17,7 +17,7 @@ fn wounded(m: &mut Mock) -> (Camp, ColonistId) {
 fn restock(camp: &Camp, m: &Mock, at: Pos) -> (Counts, u32) {
     let job = Job { key: JobKey::Treat { patient: camp.colonists[1].id.0 }, at, urgent: false, detail: Detail::Treat { medicine: String::new() } };
     let (mut cargo, mut stages, mut reserved) = (Counts::new(), Vec::new(), Vec::new());
-    camp.restock_medicine(0, m, &job, &mut cargo, &mut stages, &mut reserved);
+    camp.restock_medicine(0, m, &job, &mut cargo, &mut stages, &mut reserved, &[]);
     let taken = stages.iter().map(|s| match &s.action { Action::Take { count, .. } => *count, _ => 0 }).sum();
     (cargo, taken)
 }
@@ -86,4 +86,29 @@ fn a_doctor_away_from_home_uses_only_the_pack() {
     assert_eq!(camp.tending_medicine(0, patient, &m, &Counts::new()), None);
     let pack = Counts::from([(HERBAL_MEDICINE.to_owned(), 1)]);
     assert_eq!(camp.tending_medicine(0, patient, &m, &pack), Some(HERBAL_MEDICINE));
+}
+
+#[test]
+fn a_full_pack_does_not_starve_jobs() {
+    let mut m = Mock::default();
+    let (mut camp, doctor) = wounded(&mut m);
+    stock(&mut m, INDUSTRIAL_MEDICINE, 5);
+    m.free_slots.insert(doctor, 0);
+    assert!(run(&mut camp, &mut m, 2000, |c, _| c.colonists[1].body.needing_tend().is_empty()), "{}", camp.colonists[0].status);
+    assert_eq!(in_stock(&m, INDUSTRIAL_MEDICINE), 5);
+}
+
+#[test]
+fn a_restock_that_cannot_be_taken_is_skipped() {
+    let mut m = Mock::default();
+    let (mut camp, doctor) = wounded(&mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    stock(&mut m, INDUSTRIAL_MEDICINE, 5);
+    let job = Job { key: JobKey::Patrol { post: 0 }, at: CENTER, urgent: false, detail: Detail::Patrol };
+    let task = camp.stage_job(0, &job, &m, 0).unwrap();
+    assert!(task.stages.len() == 2 && task.stages[0].optional);
+    camp.colonists[0].task = Some(task);
+    m.free_slots.insert(doctor, 0);
+    let skipped = run(&mut camp, &mut m, 500, |c, _| c.colonists[0].task.as_ref().is_some_and(|t| t.stages.front().is_some_and(|s| s.action == Action::Watch)));
+    assert!(skipped, "{}", camp.colonists[0].status);
 }

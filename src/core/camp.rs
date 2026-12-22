@@ -4389,16 +4389,19 @@ impl Camp {
                 return;
             }
         }
+        let mut barred = false;
         if stage.colony_chest {
             if let Action::Take { from, .. } = &stage.action {
-                if !self.may_use_colony_chest(w, *from) {
+                barred = !self.may_use_colony_chest(w, *from);
+                if barred && !stage.optional {
                     self.rt.replan = true;
                     self.fail(i, Reason::Refused(String::from("storage unavailable")), now);
                     return;
                 }
             }
         }
-        match self.act(i, w, &stage.action, now) {
+        let done = if barred { Ok(true) } else { self.act(i, w, &stage.action, now) };
+        match done.or_else(|reason| if stage.optional { Ok(true) } else { Err(reason) }) {
             Ok(true) => {
                 let Some(task) = self.colonists[i].task.as_mut() else { return };
                 if matches!(stage.action, Action::Sleep { .. }) {
@@ -5925,7 +5928,11 @@ impl Camp {
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
         let mut extra = Vec::new();
-        self.restock_medicine(i, w, job, &mut cargo, &mut stages, &mut reserved);
+        // Tending chooses from the restocked pack; other jobs claim their own slots first.
+        let tends = matches!(job.detail, Detail::Treat { .. });
+        if tends {
+            self.restock_medicine(i, w, job, &mut cargo, &mut stages, &mut reserved, &[]);
+        }
         let job_order_id = match job.key {
             JobKey::Place { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } => Some(order),
             _ => None,
@@ -6127,6 +6134,11 @@ impl Camp {
             _ => self.stage_profession(i, job, w, &cargo, &mut stages, &mut reserved)?,
         }
         if self.rt.rules.task_queue { self.pickup_stages(i, w, job, &mut stages, now)?; }
+        if !tends {
+            let mut front = Vec::new();
+            self.restock_medicine(i, w, job, &mut cargo, &mut front, &mut reserved, &stages);
+            stages.splice(0..0, front);
+        }
         for (p, item, n) in &reserved {
             if let Some(oid) = job_order_id {
                 self.rt.build_supply.consume(oid, *p, item, *n);

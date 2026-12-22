@@ -1086,6 +1086,8 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    /// Empty inventory slots.
+    fn cargo_free_slots(&self, _c: ColonistId) -> usize { usize::MAX }
     fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 { self.cargo(c).get(item).copied().unwrap_or(0) }
     fn has_material_sculpture(&self, _c: ColonistId, _item: &str, _material_id: &str) -> bool { false }
     fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }

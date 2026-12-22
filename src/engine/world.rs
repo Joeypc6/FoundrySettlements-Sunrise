@@ -1957,6 +1957,11 @@ impl World for SunriseWorld<'_, '_> {
         Some(crate::core::furnace_orders::FurnaceSlots { input: read(0), fuel: read(1), output: read(2) })
     }
 
+    fn cargo_free_slots(&self, c: ColonistId) -> usize {
+        let used = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)).map_or(0, |cargo| cargo.stacks.len());
+        Cargo::SLOTS.saturating_sub(used)
+    }
+
     fn cargo(&self, c: ColonistId) -> Counts {
         let Some(uuid) = self.uuids.get(&c) else { return Counts::new() };
         let host = self.host.borrow();

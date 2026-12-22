@@ -219,6 +219,7 @@ struct Mock {
     /// Builder stall: targets no path leads to, and containers that take no more items.
     unreachable: Vec<Pos>,
     full: Vec<Pos>,
+    free_slots: HashMap<ColonistId, usize>,
     /// Colonists walk like villagers (see `walk_like_a_villager`) instead of straight through blocks.
     solid_walk: bool,
     /// `kill` fails for a colonist with no position, as the game does with no entity.
@@ -639,7 +640,11 @@ impl World for Mock {
     fn has_material_sculpture(&self, c: ColonistId, item: &str, material_id: &str) -> bool {
         self.sculpture_cargo.get(&(c, item.to_owned(), material_id.to_owned())).copied().unwrap_or(0) > 0
     }
+    fn cargo_free_slots(&self, c: ColonistId) -> usize { self.free_slots.get(&c).copied().unwrap_or(usize::MAX) }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        if self.cargo_free_slots(c) == 0 && !self.cargo.get(&c).is_some_and(|held| held.contains_key(item)) {
+            return Ok(0);
+        }
         let stock = self.containers.get_mut(&from).ok_or(Reason::NoStation)?;
         let tainted = self.tainted_stored.entry((from, item.to_owned())).or_default();
         let clean = stock.get(item).copied().unwrap_or(0).saturating_sub(*tainted);
