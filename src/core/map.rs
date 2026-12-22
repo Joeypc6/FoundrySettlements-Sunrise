@@ -389,7 +389,10 @@ pub fn view_with_discovered(
     fires.sort_by_key(from_near);
     fires.dedup();
     let raids = raids.into_iter().map(|r| Mark { id: format!("raid-{}-{}", r[0], r[2]), letter: RAID_LETTER, color: RAID_COLOR, pos: r });
-    let captives = captives.into_iter().map(|m| Mark { id: m.id, letter: CAPTIVE_LETTER, color: m.colour, pos: m.pos });
+    let captives = captives.into_iter().map(|m| {
+        let letter = if m.id.starts_with(super::markers::PVP_PREFIX) { RAID_LETTER } else { CAPTIVE_LETTER };
+        Mark { id: m.id, letter, color: m.colour, pos: m.pos }
+    });
     let fires = fires.into_iter().map(|f| Mark { id: format!("fire-{}-{}-{}", f[0], f[1], f[2]), letter: FIRE_LETTER, color: FIRE_COLOR, pos: f });
     let mut dangers: Vec<Mark> = colonies.iter().filter(|c| c.claim.admits(player)).flat_map(|c| c.dangers.iter().map(|d| Mark {
         id: format!("danger-{}-{}-{}-{}", c.claim.center[0], c.claim.center[2], d.id, d.pos[0]), letter: 'D', color: RAID_COLOR, pos: d.pos,

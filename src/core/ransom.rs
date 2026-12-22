@@ -74,7 +74,7 @@ fn set_demand(camp: &mut Camp, idx: usize, open_hours: u32) -> (u32, String, u8)
 fn open_demand(camp: &mut Camp, idx: usize) -> Line {
     let open_hours = camp.rt.rules.captive_ransom_hours.max(1) as u32;
     let (amount, name, faction) = set_demand(camp, idx, open_hours);
-    let who = kidnap::faction_title(camp, faction);
+    let who = if faction == kidnap::COLONY_CAPTOR { Line::lit(camp.kidnapped[idx].info.by_kind.clone()) } else { kidnap::faction_title(camp, faction) };
     let cmd_name = name.replace(' ', "_");
     line!(
         "message.foundry_settlements.ransom_demand",
@@ -208,7 +208,7 @@ fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, playe
             captivity::close_record(camp, idx, NewsKind::Dead, now);
             return;
         }
-        CaptiveState::Held => {}
+        CaptiveState::Held | CaptiveState::Captured { .. } => {}
         _ => {
             camp.kidnapped[idx].demand = None;
             return;
@@ -226,6 +226,10 @@ fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, playe
         return;
     }
     take_silver(camp, w, cost);
+    if let CaptiveState::Captured { by } = camp.kidnapped[idx].state {
+        let captor = camp.kidnapped[idx].info.by_kind.clone();
+        camp.rt.pvp.seized.push((by, captor, SILVER.to_owned(), cost));
+    }
     let rec = &mut camp.kidnapped[idx];
     let captive_name = rec.info.name.clone();
     rec.demand = None;
@@ -268,7 +272,7 @@ pub fn pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
             continue;
         }
         let rec = &camp.kidnapped[i];
-        if (rec.flags & FLAG_DEMAND_MADE) != 0 || rec.state != CaptiveState::Held || rec.rumour.is_some() || rec.reveal.is_some() {
+        if (rec.flags & FLAG_DEMAND_MADE) != 0 || !matches!(rec.state, CaptiveState::Held | CaptiveState::Captured { .. }) || rec.rumour.is_some() || rec.reveal.is_some() {
             continue;
         }
         if rec.hours >= demand_hour(rec, &rules, world_seed, camp_seed) {

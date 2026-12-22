@@ -83,12 +83,21 @@ pub struct Target {
     pub refusal: Option<Refusal>,
 }
 
+/// Another colony's party marching on or standing at this one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Incoming {
+    pub from: String,
+    pub approach: Pos,
+    pub until: u64,
+}
+
 /// Unsaved: the picked party, the queued asks and what the window lists.
 #[derive(Clone, Debug, Default)]
 pub struct PvpRt {
     pub party: Vec<ColonistId>,
     pub asks: Vec<Ask>,
     pub targets: Vec<Target>,
+    pub incoming: Vec<Incoming>,
     pub horn: bool,
     pub seizures: Vec<Seizure>,
     /// Plunder taken here, waiting to join the captor's party: (captor, colony, item, count).
@@ -424,6 +433,7 @@ pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool,
         }
         let target = camps.iter().position(|c| is_target(c, raid));
         let (arrived, waited) = (raid.phase == PvpPhase::Marching && now >= raid.until, raid.phase == PvpPhase::Arrived && now >= raid.until);
+        let beaten = raid.phase == PvpPhase::Arrived && raid.landed && raid.party.iter().all(|&id| camps[a].colonist_downed(id));
         match target.filter(|_| rules.pvp_raids_enabled) {
             Some(d) if arrived => {
                 if let Some(raid) = camps[a].pvp.outgoing.as_mut() {
@@ -436,7 +446,7 @@ pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool,
                 camps[d].rt.pvp.horn = true;
                 changed = true;
             }
-            Some(_) if !waited => {}
+            Some(_) if !waited && !beaten => {}
             _ => {
                 withdraw(camps, a, rules, now);
                 camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_turned_back", "Your raid party is heading home."));
@@ -455,8 +465,21 @@ pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool,
                 .collect()
         })
         .collect();
-    for (camp, list) in camps.iter_mut().zip(targets) {
+    let incoming: Vec<Vec<Incoming>> = camps
+        .iter()
+        .map(|d| {
+            camps
+                .iter()
+                .filter_map(|a| {
+                    let raid = a.pvp.outgoing.as_ref().filter(|r| r.phase != PvpPhase::Returning && is_target(d, r))?;
+                    Some(Incoming { from: a.name.clone(), approach: raid.approach, until: raid.until })
+                })
+                .collect()
+        })
+        .collect();
+    for ((camp, list), coming) in camps.iter_mut().zip(targets).zip(incoming) {
         camp.rt.pvp.targets = list;
+        camp.rt.pvp.incoming = coming;
     }
     changed
 }

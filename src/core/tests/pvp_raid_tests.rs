@@ -256,3 +256,51 @@ fn plunder_leaves_stacks_with_components_and_waits_for_home_storage() {
     assert!(camps[0].pvp.unstored.is_empty());
     assert_eq!(m.containers[&STOCK]["minecraft:iron_sword"], 1);
 }
+
+#[test]
+fn a_party_with_every_member_down_retreats_early() {
+    let (mut camps, _, party, _, end) = standoff();
+    camps[0].rt.downed.extend(party.iter().copied().take(1));
+    tick(&mut camps, &rules(), &everyone, end - 100);
+    assert_eq!(raid(&camps).phase, PvpPhase::Arrived);
+    camps[0].rt.downed.extend(party.iter().copied().skip(1));
+    tick(&mut camps, &rules(), &everyone, end - 80);
+    assert_eq!(raid(&camps).phase, PvpPhase::Returning);
+}
+
+#[test]
+fn both_colonies_see_the_raid_on_the_map_until_the_retreat() {
+    let (mut camps, _) = world();
+    pick(&mut camps);
+    send(&mut camps, 100).unwrap();
+    tick(&mut camps, &rules(), &everyone, 101);
+    for i in 0..2 {
+        let marks = crate::core::markers::markers(&camps[i]);
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].pos, raid(&camps).approach);
+    }
+    camps[0].rt.pvp.asks.push(Ask::Recall);
+    tick(&mut camps, &rules(), &everyone, 120);
+    assert!((0..2).all(|i| crate::core::markers::markers(&camps[i]).is_empty()));
+}
+
+#[test]
+fn a_captured_colonist_is_ransomed_and_the_captor_gets_the_silver() {
+    let (mut camps, mut m, _, victim, end) = standoff();
+    tick(&mut camps, &rules(), &everyone, end);
+    m.time = end;
+    camp_tick(&mut camps[1], &mut m);
+    let cost = camps[1].kidnapped[0].info.ransom;
+    crate::core::ransom::pass(&mut camps[1], &mut m, end);
+    assert!(camps[1].kidnapped[0].demand.is_none());
+    camps[1].kidnapped[0].hours = camps[1].rt.rules.captive_demand_to_hour.max(1) as u32;
+    crate::core::ransom::pass(&mut camps[1], &mut m, end);
+    assert!(crate::core::kidnap::demand_open(&camps[1].kidnapped[0]));
+    let store = [641, 64, 0];
+    m.containers.insert(store, Counts::from([(crate::core::traders::SILVER.to_owned(), cost)]));
+    crate::core::ransom::queue_pay(&mut camps[1], victim.0, THERE).unwrap();
+    crate::core::ransom::pass(&mut camps[1], &mut m, end);
+    assert!(matches!(camps[1].kidnapped[0].state, CaptiveState::Escaping { safe: true, .. }));
+    tick(&mut camps, &rules(), &everyone, end + 20);
+    assert_eq!(raid(&camps).loot[crate::core::traders::SILVER], cost);
+}
