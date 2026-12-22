@@ -209,6 +209,13 @@ pub struct PowerOutageEffect {
     pub until: u64,
 }
 
+/// Colour-cycling festival light at the town hall while `until` is in the future.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FestivalEffect {
+    pub id: String,
+    pub until: u64,
+}
+
 /// `percent` is the share of new natural wild animal spawns that still happen.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WildlifeEffect {
@@ -280,6 +287,8 @@ pub struct EventState {
     pub storms: Vec<StormEffect>,
     #[serde(default)]
     pub droughts: Vec<DroughtEffect>,
+    #[serde(default)]
+    pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
     pub last_tick: u64,
     #[serde(default)]
@@ -559,6 +568,7 @@ impl Camp {
         self.trade.events.last_tick = now;
         self.trade.events.temp_offsets.retain(|o| o.until > now);
         self.trade.events.light_offsets.retain(|o| o.until > now);
+        self.trade.events.festivals.retain(|f| f.until > now);
         self.trade.events.power_outages.retain(|o| o.until > now);
         self.trade.events.wildlife.retain(|o| o.until > now);
         self.trade.events.markers.retain(|m| m.expires_at > now);
@@ -867,6 +877,11 @@ impl Camp {
                     delta: *delta,
                     until: now.saturating_add(span),
                 });
+                true
+            }
+            EffectStep::FestivalLights { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DAY / 4);
+                self.trade.events.festivals.push(FestivalEffect { id: def.id.clone(), until: now.saturating_add(span) });
                 true
             }
             EffectStep::LightningStorm { radius, duration_ticks } => {

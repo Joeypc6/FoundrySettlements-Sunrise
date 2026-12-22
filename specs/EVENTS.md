@@ -56,6 +56,8 @@ Each entry in `effects` is tagged by `"type"`:
 - **`light_offset`**: shifts effective daylight around the colony for a duration (pauses crops and cuts solar power during eclipses).
   - `delta` (integer `-15..=15`, required): light level offset.
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 1 day).
+- **`festival_lights`**: shows a colour-cycling light at the town hall (visual only, needs `lights_colored`; the cycle needs `lights_flicker`).
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 0.25 days).
 - **`power_effect`**: disrupts the colony's electric grid.
   - `action` (`"outage" | "short_circuit"`, required): `"outage"` pauses the electric grid while batteries hold; `"short_circuit"` sparks a small fire near an exposed power line or the event spot.
   - `duration_ticks` (integer, optional): outage duration override (defaults to rolled `duration` or 0.25 days).

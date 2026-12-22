@@ -690,6 +690,17 @@ fn every_easy_event_fires_with_seeded_rng() {
     let mut w = EventMockWorld { time: now, ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "colony_feast", None).unwrap(), "foundry_settlements:colony_feast");
     assert!(camp.colonists.iter().all(|c| c.thoughts.list.iter().any(|t| t.key == "attended_feast" && t.raw == 4)));
+    let until = camp.trade.events.festivals[0].until;
+    assert!((now + 2000..=now + 6000).contains(&until));
+    let mut settings = crate::core::lights::Settings::of(&camp.rt.rules);
+    settings.colored = true;
+    let light = crate::core::lights::festival_light(&camp, settings, until - 1).unwrap();
+    assert_eq!((light.kind, light.pos), (crate::core::lights::LightSourceKind::Festival, [0.5, 66.5, 0.5]));
+    assert!(crate::core::lights::festival_light(&camp, settings, until).is_none());
+    settings.colored = false;
+    assert!(crate::core::lights::festival_light(&camp, settings, now).is_none());
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.festivals, camp.trade.events.festivals);
 
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { time: now, ..Default::default() };

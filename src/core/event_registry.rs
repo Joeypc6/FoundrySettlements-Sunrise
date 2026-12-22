@@ -37,7 +37,7 @@ pub const SHIPPED_EVENTS: [(&str, &str); 28] = [
     ("foundry_settlements:drought", include_str!("../../data/foundry_settlements/foundry_events/drought.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 19] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 20] = [
     "weather",
     "health",
     "mood",
@@ -57,6 +57,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 19] = [
     "tax_collector",
     "lightning_storm",
     "drought",
+    "festival_lights",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -396,6 +397,10 @@ pub enum EffectStep {
         #[serde(default)]
         duration_ticks: Option<u64>,
     },
+    FestivalLights {
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
     CropEffect {
         action: CropAction,
         #[serde(default = "default_crop_radius")]
@@ -532,7 +537,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Drought { .. } => Ok(()),
+            EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } => Ok(()),
             EffectStep::CropEffect { radius, .. } => {
                 if *radius == 0 || *radius > 32 {
                     return Err(format!("crop_effect radius ({radius}) must be in 1..=32"));

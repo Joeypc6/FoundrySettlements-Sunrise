@@ -401,7 +401,7 @@ struct SyncSnapshot {
     burning: Vec<u128>,
 }
 
-fn gather_snapshot(host: &dyn ServerHost, level: LevelRef) -> SyncSnapshot {
+fn gather_snapshot(host: &dyn ServerHost, level: LevelRef, time: u64) -> SyncSnapshot {
     with_state(|s| {
         let settings = Settings::of(&s.rules);
         let enabled = settings.dynamic || settings.colored || settings.alarm;
@@ -410,6 +410,7 @@ fn gather_snapshot(host: &dyn ServerHost, level: LevelRef) -> SyncSnapshot {
         let mut burning = Vec::new();
         for camp in &s.camps {
             visuals.extend(lights::camp_colored_lights(camp, settings));
+            visuals.extend(lights::festival_light(camp, settings, time));
             for c in &camp.colonists {
                 let Some(e) = level.entity_by_uuid(host, EntityUuid(c.uuid)) else {
                     continue;
@@ -502,7 +503,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     if time % 5 != 0 {
         return;
     }
-    let mut snap = gather_snapshot(&*host, level);
+    let mut snap = gather_snapshot(&*host, level, time);
     snap.visuals.extend(electric_lanterns);
 
     // 1. Keep burning colonists flagged on fire for Sunrise Extras dynamic lights.

@@ -19,6 +19,7 @@
       "raw": 4,
       "duration_days": 10,
       "targets": "all"
-    }
+    },
+    { "type": "festival_lights" }
   ]
 }
