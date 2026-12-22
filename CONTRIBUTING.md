@@ -54,6 +54,7 @@ Unit tests prove pure logic only. A [FEATURES.md](FEATURES.md) row becomes **Don
 - `with_state` is a non-reentrant lock: use `try_with_state`, defer side effects, and add a `reentry_tests` case for
   every new hook.
 - Player-facing text goes in both `en_us.json` and `de_de.json`. Menus are drawn windows, not chest grids.
+  New tabs and sections: [docs/UI-TABS.md](docs/UI-TABS.md).
 - No names or art taken from other games in anything a player sees.
 - If Sunrise lacks a hook you need, note it in the issue with the evidence.
 

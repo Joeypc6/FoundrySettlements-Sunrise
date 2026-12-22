@@ -14,9 +14,12 @@ use crate::core::screens::{Click, Screen};
 use crate::core::{Counts, Pos, World, work_orders_ui as wo};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::Duration;
 
 /// The most of one item the window plans.
 const MAX_AMOUNT: u32 = 1000;
+/// The planner runs on the server thread, so it gets half a tick.
+const PLAN_BUDGET: Duration = Duration::from_millis(25);
 /// How deep the station search follows recipe inputs.
 const STATION_DEPTH: usize = 8;
 const STATION_IDS: usize = 500;
@@ -273,7 +276,7 @@ pub fn tree_rows(camp: &Camp, registry: Option<&RecipeRegistry>, item: &str, amo
     let stock: Vec<Stack> = stock.iter().filter(|(_, n)| **n > 0).map(|(id, n)| Stack { ingredient: exact(id), amount: u64::from(*n) }).collect();
     let target = Ingredient::Item { id: item.to_owned(), metadata: Metadata::IdOnly };
     let amount = u64::from(amount.clamp(1, MAX_AMOUNT));
-    match preview(Some(registry), registry.graph().generation, target, amount, &stock, &[], machines) {
+    match preview(Some(registry), registry.graph().generation, target, amount, &stock, &[], machines, PLAN_BUDGET) {
         Preview::Executable(plan) => plan_rows(camp, registry, &plan),
         Preview::Blocked(tree) => {
             let mut rows = vec![Row::Header(k("make_blocked"))];

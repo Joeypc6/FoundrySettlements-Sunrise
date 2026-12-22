@@ -5,12 +5,18 @@
 //! outranks normal work, not rescue, tending or an operation.
 
 use super::camp::{Camp, HUNGRY, STARVING, TaskKind, block_of, describe};
-use super::jobs::{Detail, Job, JobKey};
+use super::jobs::{Action, Detail, Job, JobKey};
+use super::people::{Standing, standing};
 use super::{ColonistId, Pos, Work, World, manhattan, nutrition};
 use crate::line;
 
 /// Ticks a patient waits with no food anywhere before the camp is told.
 pub const NO_FOOD_NOTE: u64 = 600;
+
+/// A friend brings a resting patient a meal while their hunger is below this.
+pub const FRIEND_MEAL_BELOW: f32 = 70.0;
+/// Ticks after a friend's meal before the same patient is brought another.
+pub const FRIEND_MEAL_EVERY: u64 = 12_000;
 
 /// A meal to bring: where it is taken from (None = already carried) and the item.
 pub(crate) type MealAt = (Option<Pos>, String);
@@ -30,6 +36,28 @@ impl Camp {
             return false;
         }
         c.asleep || c.hunger < STARVING || w.colonist_pos(c.id).is_some_and(|v| !self.rescue_possible(c, block_of(v)))
+    }
+
+    /// Resting in bed to recover, able to get up: not downed (that is `needs_feeding`) or a prisoner.
+    fn recovering(&self, p: usize) -> bool {
+        let c = &self.colonists[p];
+        c.sick && c.asleep && c.prisoner.is_none() && !self.rt.downed.contains(&c.id)
+    }
+
+    /// Whether colonist `i`, a friend of the recovering `patient`, may take them a meal now. A starving
+    /// patient gets up to eat, and one meal is on its way at a time.
+    pub(crate) fn friend_meal_due(&self, w: &dyn World, i: usize, patient: ColonistId, now: u64) -> bool {
+        let Some(p) = self.index(patient) else { return false };
+        let (c, patient_c) = (&self.colonists[i], &self.colonists[p]);
+        if i == p || !self.recovering(p) || !(STARVING..FRIEND_MEAL_BELOW).contains(&patient_c.hunger) || c.hunger < HUNGRY || c.recreation.breakdown.is_some() {
+            return false;
+        }
+        let friend = matches!(standing(c.bonds.colonist(patient.0)), Standing::Friendly | Standing::Friend);
+        let coming = self.colonists.iter().any(|o| o.task.as_ref().is_some_and(|t| t.stages.iter().any(|s| matches!(&s.action, Action::Feed { patient: q, .. } if *q == patient.0))));
+        if !friend || coming || self.rt.meal_retry.get(&patient).is_some_and(|&until| now < until) {
+            return false;
+        }
+        w.colonist_pos(patient).is_some_and(|at| self.patient_meal(w, Some(c.id), block_of(at), now).is_some())
     }
 
     fn carried(&self, id: ColonistId) -> bool {
@@ -191,7 +219,7 @@ impl Camp {
 
     /// Stages: take the meal (unless carried), carry it to the patient's side and serve it.
     pub(crate) fn stage_feeding(&self, w: &dyn World, i: usize, patient: u32, stages: &mut Vec<super::jobs::Stage>, reserved: &mut Vec<(Pos, String, u32)>) -> Result<(), super::Reason> {
-        use super::jobs::{Action, Stage};
+        use super::jobs::Stage;
         let lies = w.colonist_pos(ColonistId(patient)).map(block_of).ok_or(super::Reason::Unloaded)?;
         let id = self.colonists[i].id;
         let (src, item) = self.patient_meal(w, Some(id), lies, w.time()).ok_or(super::Reason::NoFood)?;
@@ -211,8 +239,14 @@ impl Camp {
         let id = self.colonists[i].id;
         // Up and about again (or gone): the meal stays with the feeder, to be stored.
         // So it does when they are on someone's shoulders just now.
-        let Some(p) = self.index(patient).filter(|_| self.rt.downed.contains(&patient) && !self.carried(patient)) else { return Ok(true) };
+        let waiting = |p: usize| {
+            self.rt.downed.contains(&patient) && !self.carried(patient) || self.recovering(p) && self.colonists[p].hunger < FRIEND_MEAL_BELOW
+        };
+        let Some(p) = self.index(patient).filter(|&p| waiting(p)) else { return Ok(true) };
         w.consume(id, item)?;
+        if !self.rt.downed.contains(&patient) {
+            self.rt.meal_retry.insert(patient, now + FRIEND_MEAL_EVERY);
+        }
         let sat = super::research_effects::saturation_mult(self);
         let gain = super::food::colonist_nutrition(item, self.rt.rules.food_rebalance)
             .map_or_else(|| nutrition(item).unwrap_or(1) as f32 * 5.0 * sat, |n| n * 5.0 * sat);

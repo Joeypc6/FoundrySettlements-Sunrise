@@ -96,6 +96,88 @@ pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &Cam
     with_state(|state| finish(state, uuid, ticket, left));
 }
 
+struct Taken {
+    ticket: super::super::state::CargoTicket,
+    key: u128,
+    gear: Option<crate::core::corpses::Gear>,
+}
+
+/// Takes the stack at `slot` of the body's stacks off the body into the pending ledger.
+fn lift(state: &mut super::super::state::State, camp: usize, corpse: u32, slot: usize) -> Option<(Taken, ItemStack)> {
+    let k = state.camps[camp].corpses.iter().position(|c| c.id == corpse)?;
+    let key = state.camps[camp].corpses[k].gear_key;
+    let cargo = state.cargo.get_mut(&key)?;
+    if slot >= cargo.stacks.len() { return None; }
+    let stack = cargo.stacks.remove(slot);
+    let offered = stack.clone();
+    match state.stage_pending_cargo(key, stack) {
+        Ok(ticket) => {
+            let gear = &mut state.camps[camp].corpses[k].gear;
+            let gear = (slot < gear.len()).then(|| gear.remove(slot));
+            state.dirty = true;
+            Some((Taken { ticket, key, gear }, offered))
+        }
+        Err(stack) => {
+            state.cargo.get_mut(&key).expect("cargo exists").stacks.insert(slot, stack);
+            None
+        }
+    }
+}
+
+/// Settles a lifted stack; `left` of its units go back to where it was.
+fn settle(state: &mut super::super::state::State, camp: usize, corpse: u32, slot: usize, taken: Taken, left: u32) {
+    let Some(mut stack) = state.take_pending_cargo(taken.key, taken.ticket) else { return };
+    let body = state.camps[camp].corpses.iter_mut().find(|c| c.id == corpse);
+    if left > 0 {
+        if left < stack.count() { stack.set_count(left).expect("nonempty remainder"); }
+        let stacks = &mut state.cargo.entry(taken.key).or_default().stacks;
+        stacks.insert(slot.min(stacks.len()), stack);
+        if let (Some(body), Some(gear)) = (body, taken.gear) {
+            body.gear.insert(slot.min(body.gear.len()), gear);
+        }
+    } else if state.cargo.get(&taken.key).is_some_and(|c| c.stacks.is_empty()) {
+        state.cargo.remove(&taken.key);
+        if let Some(body) = body { body.gear_key = 0; }
+    }
+    state.dirty = true;
+}
+
+/// Gives the player one of a body's stacks (`one`: its slot and snapshot), or all of them.
+pub(super) fn loot(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, screen: Screen, corpse: u32, one: Option<(usize, &[u8])>) {
+    if !host.transaction_matches(None) || screen != Screen::Corpse(corpse) { return; }
+    let Some(level) = host.level(DIMENSION) else { return };
+    let mut slot = one.map_or(0, |(slot, _)| slot);
+    let mut full = false;
+    loop {
+        let lifted = with_state(|state| {
+            let body = player.body(&*host)?;
+            if body.entity().level(&*host) != Some(level) { return None; }
+            let at = body.entity().position(&*host)?;
+            let ci = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+            let camp = &state.camps[ci];
+            if !may_take(camp, player.uuid()) { return None; }
+            let record = camp.corpses.iter().find(|c| c.id == corpse && c.placed)?;
+            if (0..3).map(|i| (f64::from(record.pos[i]) + 0.5 - at[i]).powi(2)).sum::<f64>() > 36.0 { return None; }
+            if let Some((_, expected)) = one {
+                let stack = state.cargo.get(&record.gear_key)?.stacks.get(slot)?;
+                if !matches_snapshot(expected, snapshot(&*host, stack)) { return None; }
+            }
+            lift(state, ci, corpse, slot).map(|(taken, stack)| (ci, taken, stack))
+        });
+        let Some((ci, taken, stack)) = lifted else { break };
+        let count = stack.count();
+        let left = match player.give_stack(host, stack) {
+            Ok(rest) => rest.map_or(0, |rest| rest.count()),
+            Err(_) => count,
+        };
+        with_state(|state| settle(state, ci, corpse, slot, taken, left));
+        full |= left > 0;
+        if one.is_some() { break; }
+        if left > 0 { slot += 1; }
+    }
+    if full { let _ = player.tell(host, tr!("message.foundry_settlements.hand_over_full", "Your inventory is full.")); }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{finish, matches_snapshot, snapshot, stage};
@@ -157,6 +239,41 @@ mod tests {
         finish(&mut state, 1, ticket, 3);
         assert_eq!(state.cargo[&1].inv_count(&stone), 3);
         assert!(state.take_pending_cargo(1, ticket).is_none());
+    }
+
+    #[test]
+    fn looting_a_body_neither_loses_nor_duplicates() {
+        use super::{lift, settle};
+        use crate::core::Slot;
+        use crate::core::corpses::{Gear, Origin};
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let stone = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let (mut camp, ..) = crate::core::ui::paper_tests::camp();
+        camp.raider_died("Ada", None, [0, 64, 0], 0);
+        let body = camp.corpses.last().unwrap().id;
+        camp.set_corpse_gear(body, 7, vec![Gear::from_slot("minecraft:stone", Slot::MainHand)]);
+        assert_eq!(camp.corpses.last().unwrap().origin, Origin::Raider);
+        let mut state = State::default();
+        state.camps.push(camp);
+        state.cargo.insert(7, Cargo { stacks: vec![stone.to_stack(1).unwrap(), stone.to_stack(10).unwrap()], ..Default::default() });
+        let at = |s: &State| s.camps[0].corpses.iter().find(|c| c.id == body).unwrap().clone();
+
+        let (taken, _) = lift(&mut state, 0, body, 0).unwrap();
+        assert!(at(&state).gear.is_empty() && lift(&mut state, 0, body, 0).is_none());
+        settle(&mut state, 0, body, 0, taken, 1);
+        assert_eq!((at(&state).gear.len(), state.cargo[&7].stacks[0].count()), (1, 1));
+
+        let (taken, _) = lift(&mut state, 0, body, 1).unwrap();
+        settle(&mut state, 0, body, 1, taken, 4);
+        assert_eq!(state.cargo[&7].stacks[1].count(), 4);
+        for _ in 0..2 {
+            let (taken, _) = lift(&mut state, 0, body, 0).unwrap();
+            settle(&mut state, 0, body, 0, taken, 0);
+        }
+        assert!(!state.cargo.contains_key(&7) && at(&state).gear_key == 0);
+        assert!(lift(&mut state, 0, body, 0).is_none());
     }
 
     #[test]

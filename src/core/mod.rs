@@ -60,6 +60,7 @@ pub mod colony_chests;
 #[cfg(test)]
 mod colony_chests_tests;
 pub mod map;
+pub mod mentor;
 pub mod area_titles;
 pub mod materials;
 pub mod mine_ask;
@@ -208,6 +209,7 @@ pub mod sculpture;
 pub mod sculpture_materials;
 pub mod site;
 pub mod sites;
+pub mod station_contention;
 pub mod stock;
 pub mod task_queue;
 pub mod surgery;
@@ -971,6 +973,9 @@ pub trait World {
     fn battery_swap_return(&mut self, _courier: u128, _swap: &jobs::BatterySwap) -> Result<(), Reason> {
         Err(Reason::Refused("battery swap unavailable".into()))
     }
+    fn service_converter(&mut self, _pos: Pos) -> Result<(), Reason> {
+        Err(Reason::Refused("converter repair unavailable".into()))
+    }
     fn raid_generators(&self, _heart: Pos, _radius: i32) -> Vec<Pos> { Vec::new() }
     /// Whether colonists should be asleep.
     fn is_night(&self) -> bool;
@@ -1058,8 +1063,6 @@ pub trait World {
     fn spill_gear(&mut self, _key: u128, _at: Pos, _apparel: &[garments::Garment], _gear: &[corpses::Gear]) -> Result<(), Reason> {
         Err(Reason::Refused("dropping unsupported".into()))
     }
-    /// Forgets the stacks kept under `key` (buried with their body).
-    fn discard_gear(&mut self, _key: u128) {}
     /// Sets a named gravestone at `pos` facing `facing` (0 south, 1 west, 2 north, 3 east).
     fn lay_grave(&mut self, _pos: Pos, _facing: u8, _name: &str, _day: u64) -> Result<(), Reason> {
         Err(Reason::Refused("gravestones unsupported".into()))
@@ -1076,6 +1079,8 @@ pub trait World {
     fn container(&self, p: Pos) -> Option<Counts>;
     /// The stacks without component changes; a world without item components has only those.
     fn plain_container(&self, p: Pos) -> Option<Counts> { self.container(p) }
+    /// Whether the container at `p` can take one more of `item`.
+    fn has_room(&self, _p: Pos, _item: &str) -> bool { true }
     /// A furnace-type container's input, fuel and output slots read apart; `None` where the world cannot.
     fn furnace_slots(&self, _p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         None
@@ -1198,9 +1203,14 @@ pub trait World {
     fn hit_kind(&self, hit: &Hit) -> body::HitKind {
         body::damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref())
     }
-    /// Armour points and toughness worn per slot, in `Slot::ARMOUR` order; `None` where unknown (a hit
-    /// then lands with the vanilla result).
-    fn armour(&self, c: ColonistId) -> Option<[(f32, f32); 4]> {
+    /// Armour penetration (0..=1) of the weapon or natural attack behind a hit.
+    fn penetration(&self, hit: &Hit) -> f32 {
+        let _ = hit;
+        0.0
+    }
+    /// The ratings of the worn armour pieces; `None` where unknown (a hit then lands with the vanilla
+    /// result).
+    fn armour(&self, c: ColonistId) -> Option<body_armour::Armour> {
         let _ = c;
         None
     }
@@ -1709,6 +1719,10 @@ pub trait World {
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         let _ = (at, item, n);
         0
+    }
+    /// `stock_take` limited to stacks without component changes, so an item id describes what was taken.
+    fn stock_take_plain(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        self.stock_take(at, item, n)
     }
     /// Puts up to `n` of `item` into the stockpile container at `at` (traded for); the count that fit.
     fn stock_give(&mut self, at: Pos, item: &str, n: u32) -> u32 {

@@ -23,7 +23,7 @@ use super::part_spoil::{PartSource, Where};
 use super::line::Line;
 use super::modules::{Reason as Why, RequestKind, RequestSource, RequestStatus, Scope};
 use super::thoughts::{ThoughtDef, DAY};
-use super::{manhattan, Counts, Face, Pos, Reason, Work, World};
+use super::{manhattan, ColonistId, Counts, Face, Pos, Reason, Work, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +59,8 @@ pub const MAX_CHILL: usize = 4;
 pub const MAX_FOOD_CHILL: usize = 2;
 /// Items one move job carries.
 const CARRY: u32 = 16;
+/// Walking searches a store trip spends once it knows one whole route.
+const ROUTE_SEARCHES: usize = 4;
 
 /// "No ice for the ice box": raw -1 (x2 scale) while a request starves (unverified, speccer choice).
 pub const NO_ICE: ThoughtDef = ThoughtDef {
@@ -386,6 +388,45 @@ impl Camp {
                 .min_by_key(|p| manhattan(*p, near))
         };
         nearest(&self.rt.stockpiles).or_else(|| nearest(spare))
+    }
+
+    /// Where colonist `id` stores `item`: as [`Camp::deposit_dest`], but only where it may put things,
+    /// and the shortest walk first; `spare` serves only when no stockpile does.
+    pub(crate) fn deposit_by_route(&self, w: &dyn World, id: ColonistId, item: &str, spare: &[Pos]) -> Option<Pos> {
+        let at = w.colonist_pos(id);
+        let near = at.map(super::camp::block_of).unwrap_or(self.center);
+        let read = super::reach::reader(w);
+        let ability = w.traversal(id);
+        // Where the walking grid can't place the colonist, no route is known and distance decides.
+        let from = at.filter(|&a| super::pathing::start_cell(&read, a).is_some());
+        let shortest = |list: &[Pos]| {
+            let mut open: Vec<Pos> = list.iter().copied()
+                .filter(|p| self.accepts(*p, item) && self.reachable(*p) && !self.rt.no_room.contains_key(&(*p, item.to_owned())))
+                .filter(|p| !w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p))
+                .collect();
+            open.sort_by_key(|p| manhattan(*p, near));
+            let Some(from) = from else { return open.first().copied() };
+            // Whether the path only goes part of the way, then its length.
+            let mut best: Option<((bool, u32), Pos)> = None;
+            for (searched, p) in open.into_iter().enumerate() {
+                if let Some((cost, _)) = best.filter(|(cost, _)| !cost.0) {
+                    if searched >= ROUTE_SEARCHES {
+                        break;
+                    }
+                    // No walk is shorter than the straight run, less the step beside the chest.
+                    if (p[0].abs_diff(near[0])).max(p[2].abs_diff(near[2])).saturating_sub(1) >= cost.1 {
+                        continue;
+                    }
+                }
+                let Some(path) = super::pathing::find_with_traversal(&read, from, p, ability) else { continue };
+                let cost = (!path.complete, if path.complete { path.nodes.len() as u32 - 1 } else { manhattan(p, near) });
+                if best.is_none_or(|(old, _)| cost < old) {
+                    best = Some((cost, p));
+                }
+            }
+            best.map(|(_, p)| p)
+        };
+        shortest(&self.rt.stockpiles).or_else(|| shortest(spare))
     }
 
     /// Keeps the box list in step with the blocks the scan found (`found`): new boxes join, boxes whose

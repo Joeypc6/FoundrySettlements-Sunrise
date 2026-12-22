@@ -69,7 +69,7 @@ fn drop_part(entity_id: u32) {
 }
 
 /// The attacker's melee range in blocks: the held item's `attack_range`, else the attribute (creative included).
-fn attack_reach(host: &dyn ServerHost, attacker: EntityRef) -> Option<f64> {
+pub(crate) fn attack_reach(host: &dyn ServerHost, attacker: EntityRef) -> Option<f64> {
     let living = host.living(attacker)?;
     let held = living.with_hand_item(host, Hand::Main, |v| v.project()).flatten();
     match held.and_then(|stack| ItemResource::of(&stack).entity_attack_range(host, living)) {

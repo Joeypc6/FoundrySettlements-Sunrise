@@ -1,8 +1,13 @@
-//! PVP1/PVP2: colony opt-in, raid eligibility, party selection, travel and arrival.
+//! PVP1-PVP3: colony opt-in, raid eligibility, party, travel, arrival, plunder and capture.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use super::{camp::Camp, caravan, line::Line, permissions::Rank, raid_run, raids, rules::Rules};
+use super::downed_fate::{self, Kidnapped};
+use super::kidnap::{self, CaptiveState, KidnappedRecord};
+use super::raid_ai::LOOT_STACKS;
 use super::{ColonistId, Pos, Work, World};
 use crate::line;
 
@@ -22,6 +27,8 @@ pub struct ColonyPvpState {
     pub last_launched_raid_at: Option<u64>,
     /// The colony's one party that is out.
     pub outgoing: Option<PvpRaid>,
+    /// Plunder that is home but has no stockpile room yet.
+    pub unstored: BTreeMap<String, u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +53,19 @@ pub struct PvpRaid {
     pub approach: Pos,
     /// The party's entities were moved to the defender.
     pub landed: bool,
+    /// Plunder carried home, by item.
+    pub loot: BTreeMap<String, u32>,
+}
+
+/// What a withdrawing party takes from a colony, carried out by that colony's own tick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seizure {
+    pub captor: u128,
+    pub captor_name: String,
+    pub stacks: usize,
+    pub captives: usize,
+    /// Who can be captured; `None` means any downed colonist.
+    pub only: Option<Vec<ColonistId>>,
 }
 
 /// What a command or window click asks for; the world tick checks and does it.
@@ -70,6 +90,9 @@ pub struct PvpRt {
     pub asks: Vec<Ask>,
     pub targets: Vec<Target>,
     pub horn: bool,
+    pub seizures: Vec<Seizure>,
+    /// Plunder taken here, waiting to join the captor's party: (captor, colony, item, count).
+    pub seized: Vec<(u128, String, String, u32)>,
 }
 
 impl ColonyPvpState {
@@ -288,6 +311,7 @@ pub fn launch(camps: &mut [Camp], a: usize, d: usize, rules: &Rules, online: &dy
         travel_ticks,
         approach: approach(&camps[d], from),
         landed: false,
+        loot: BTreeMap::new(),
     };
     let attacker = &mut camps[a];
     for id in party {
@@ -320,6 +344,35 @@ fn turn_back(raid: &mut PvpRaid, now: u64) {
     raid.until = now.saturating_add(ticks);
 }
 
+/// The party leaves the defender: the able ones carry plunder and captives, the downed ones are left behind.
+fn withdraw(camps: &mut [Camp], a: usize, rules: &Rules, now: u64) {
+    let Some(raid) = camps[a].pvp.outgoing.clone() else { return };
+    let target = camps.iter().position(|c| is_target(c, &raid));
+    if let Some(d) = target.filter(|_| rules.pvp_raids_enabled && raid.phase == PvpPhase::Arrived && raid.landed) {
+        let downed: Vec<ColonistId> = raid.party.iter().copied().filter(|&id| camps[a].colonist_downed(id)).collect();
+        let able = raid.party.len() - downed.len();
+        let order = Seizure {
+            captor: camps[a].owner,
+            captor_name: camps[a].name.clone(),
+            stacks: able * LOOT_STACKS,
+            captives: if rules.pvp_allow_kidnap { able } else { 0 },
+            only: None,
+        };
+        let left = Seizure {
+            captor: camps[d].owner,
+            captor_name: camps[d].name.clone(),
+            stacks: 0,
+            captives: if rules.pvp_allow_kidnap { downed.len() } else { 0 },
+            only: Some(downed),
+        };
+        camps[d].rt.pvp.seizures.push(order);
+        camps[a].rt.pvp.seizures.push(left);
+    }
+    if let Some(raid) = camps[a].pvp.outgoing.as_mut() {
+        turn_back(raid, now);
+    }
+}
+
 fn answer(camps: &mut [Camp], a: usize, ask: Ask, rules: &Rules, online: &dyn Fn(&[u128]) -> bool, now: u64) -> Result<(), Refusal> {
     match ask {
         Ask::OptIn(on) => {
@@ -331,8 +384,8 @@ fn answer(camps: &mut [Camp], a: usize, ask: Ask, rules: &Rules, online: &dyn Fn
             launch(camps, a, d, rules, online, now)
         }
         Ask::Recall => {
-            if let Some(raid) = camps[a].pvp.outgoing.as_mut().filter(|r| r.phase != PvpPhase::Returning) {
-                turn_back(raid, now);
+            if camps[a].pvp.outgoing.as_ref().is_some_and(|r| r.phase != PvpPhase::Returning) {
+                withdraw(camps, a, rules, now);
             }
             Ok(())
         }
@@ -342,6 +395,15 @@ fn answer(camps: &mut [Camp], a: usize, ask: Ask, rules: &Rules, online: &dyn Fn
 /// The part of a PvP raid that spans colonies; true when saved state changed.
 pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool, now: u64) -> bool {
     let mut changed = false;
+    for d in 0..camps.len() {
+        for (captor, name, item, n) in std::mem::take(&mut camps[d].rt.pvp.seized) {
+            if let Some(home) = camps.iter_mut().find(|c| c.owner == captor && c.name == name) {
+                let loot = home.pvp.outgoing.as_mut().map_or(&mut home.pvp.unstored, |raid| &mut raid.loot);
+                *loot.entry(item).or_default() += n;
+                changed = true;
+            }
+        }
+    }
     for camp in camps.iter_mut() {
         if online(&camp.permissions.managers(camp.owner)) {
             camp.pvp.note_member_online(now);
@@ -376,9 +438,7 @@ pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool,
             }
             Some(_) if !waited => {}
             _ => {
-                if let Some(raid) = camps[a].pvp.outgoing.as_mut() {
-                    turn_back(raid, now);
-                }
+                withdraw(camps, a, rules, now);
                 camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_turned_back", "Your raid party is heading home."));
                 changed = true;
             }
@@ -405,10 +465,100 @@ fn standing(at: Pos) -> [f64; 3] {
     [f64::from(at[0]) + 0.5, f64::from(at[1]), f64::from(at[2]) + 0.5]
 }
 
-/// The part that moves colonists: onto the defender's edge, and home again.
+/// Takes whole stacks from the colony's unlocked stockpiles.
+fn plunder(camp: &mut Camp, w: &mut dyn World, order: &Seizure) {
+    let mut left = order.stacks;
+    let mut total = 0;
+    let open: Vec<Pos> = camp.rt.stockpiles.iter().copied().filter(|&p| !w.is_colony_storage(p) || camp.may_use_colony_chest(w, p)).collect();
+    for at in open {
+        for (item, have) in w.plain_container(at).unwrap_or_default() {
+            let mut have = have;
+            while left > 0 && have > 0 {
+                let got = w.stock_take_plain(at, &item, have.min(64));
+                if got == 0 {
+                    break;
+                }
+                have -= got.min(have);
+                left -= 1;
+                total += got;
+                camp.rt.pvp.seized.push((order.captor, order.captor_name.clone(), item.clone(), got));
+            }
+        }
+    }
+    if total > 0 {
+        camp.rt.jail.notes.push(line!("message.foundry_settlements.pvp_plundered", "Raiders of %s carried off %s items from your stockpiles.", order.captor_name.clone(), total));
+    }
+}
+
+/// Puts downed colonists into captive records held by the captor colony.
+fn capture(camp: &mut Camp, w: &mut dyn World, order: &Seizure, now: u64) {
+    let room = (camp.rt.rules.captive_max_records.max(1) as usize).saturating_sub(camp.kidnapped.len());
+    let taken: Vec<ColonistId> = camp
+        .colonists
+        .iter()
+        .filter(|c| c.prisoner.is_none() && !c.is_child(now) && camp.colonist_downed(c.id))
+        .map(|c| c.id)
+        .filter(|id| order.only.as_ref().is_none_or(|only| only.contains(id)))
+        .filter(|&id| w.colonist_pos(id).is_some())
+        .take(order.captives.min(room))
+        .collect();
+    for id in taken {
+        let Some(i) = camp.index(id) else { continue };
+        let at = w.colonist_pos(id).map_or_else(|| heart(camp), |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
+        kidnap::drop_belongings(camp, w, id, at);
+        let mut saved = camp.colonists[i].clone();
+        let look = saved.look_id();
+        let name = saved.name.clone();
+        let info = Kidnapped {
+            record_id: id.0,
+            name: name.clone(),
+            faction: kidnap::COLONY_CAPTOR,
+            by_kind: order.captor_name.clone(),
+            since: now,
+            ransom: downed_fate::ransom_cost(saved.level()),
+            demanded: false,
+        };
+        kidnap::slim(&mut saved);
+        let mut record = KidnappedRecord::new(info, saved, look, now);
+        record.state = CaptiveState::Captured { by: order.captor };
+        camp.kidnapped.push(record);
+        w.dismiss(id);
+        camp.colonist_taken_at(id, now);
+        camp.rt.jail.notes.push(line!("message.foundry_settlements.pvp_captured", "%s was captured by %s.", name, order.captor_name.clone()));
+    }
+}
+
+/// Moves home plunder into the stockpiles; what does not fit stays saved for later.
+fn store(camp: &mut Camp, w: &mut dyn World) {
+    for (item, n) in &mut camp.pvp.unstored {
+        for &at in &camp.rt.stockpiles {
+            if *n == 0 {
+                break;
+            }
+            *n -= w.stock_give(at, item, *n).min(*n);
+        }
+    }
+    camp.pvp.unstored.retain(|_, n| *n > 0);
+}
+
+fn unload(camp: &mut Camp, loot: BTreeMap<String, u32>) {
+    for (item, n) in loot {
+        *camp.pvp.unstored.entry(item).or_default() += n;
+    }
+}
+
+/// The part that moves colonists and goods: seizures, onto the defender's edge, and home again.
 pub(crate) fn camp_tick(camp: &mut Camp, w: &mut dyn World) {
     if std::mem::take(&mut camp.rt.pvp.horn) {
         w.raid_sound(&raid_run::receivers(camp), HORN);
+    }
+    for order in std::mem::take(&mut camp.rt.pvp.seizures) {
+        let now = w.time();
+        plunder(camp, w, &order);
+        capture(camp, w, &order, now);
+    }
+    if !camp.pvp.unstored.is_empty() {
+        store(camp, w);
     }
     let Some(mut raid) = camp.pvp.outgoing.take() else { return };
     raid.party.retain(|&id| camp.index(id).is_some());
@@ -431,6 +581,8 @@ pub(crate) fn camp_tick(camp: &mut Camp, w: &mut dyn World) {
                         w.place_colonist(id, standing(cell));
                     }
                 }
+                unload(camp, raid.loot);
+                store(camp, w);
                 camp.rt.jail.notes.push(line!("message.foundry_settlements.pvp_home", "Your raid party is home."));
                 camp.rt.replan = true;
                 return;
@@ -438,7 +590,9 @@ pub(crate) fn camp_tick(camp: &mut Camp, w: &mut dyn World) {
         }
         _ => {}
     }
-    if !raid.party.is_empty() {
+    if raid.party.is_empty() {
+        unload(camp, raid.loot);
+    } else {
         camp.pvp.outgoing = Some(raid);
     }
 }

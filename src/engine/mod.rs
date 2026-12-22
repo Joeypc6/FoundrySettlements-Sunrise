@@ -1004,8 +1004,8 @@ pub fn kind_of(host: &dyn Host, e: EntityRef) -> String {
     e.kind(host).and_then(|k| k.id(host)).map(|n| n.as_str().to_owned()).unwrap_or_default()
 }
 
-/// A colonist died: the camp keeps a memorial, it drops what it carried (what it wore and held stays
-/// on the corpse), and it leaves the roster.
+/// A colonist died: the camp keeps a memorial, what it wore, held and carried stays on the corpse, and
+/// it leaves the roster.
 pub fn colonist_died(host: &mut dyn ServerHost, entity: EntityRef, cause: String, killer: Option<crate::core::goodwill::Killer>) {
     let Some(uuid) = entity.uuid(host) else { return };
     let pos = entity.position(&*host);
@@ -1060,7 +1060,8 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
                     held.push(h);
                 }
                 if let Some(body) = camp.died(id, cause, at, now) {
-                    on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear)));
+                    let pack = state.cargo.remove(&uuid).map_or_else(Vec::new, |c| c.stacks);
+                    on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear), pack));
                 }
                 found = true;
             } else {
@@ -1069,7 +1070,8 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
                 if camp.guest_died(uuid, Some(at), now) {
                     if camp.next_corpse != before {
                         let body = camp.next_corpse;
-                        on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear)));
+                        let pack = state.cargo.remove(&uuid).map_or_else(Vec::new, |c| c.stacks);
+                        on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear), pack));
                     }
                     found = true;
                 }

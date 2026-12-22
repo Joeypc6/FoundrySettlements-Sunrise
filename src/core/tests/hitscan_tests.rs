@@ -2,8 +2,14 @@ use super::*;
 use crate::core::body::{self, Body, Damage, Death, HitKind, Kind, Rng, Side, State};
 use crate::core::body_armour::{self, Armour};
 use crate::core::damage_types::{ArmourCategory, Profile};
-use crate::core::{Hit, Slot};
-use std::collections::BTreeMap;
+use crate::core::Hit;
+use crate::core::armour_data::{ArmourEntry, ArmourRegistry};
+use crate::core::garments::{ArmourRating, Coverage};
+
+fn worn(items: &[&str]) -> Armour {
+    let registry = ArmourRegistry::shipped();
+    items.iter().map(|id| registry.get(id).unwrap()).collect()
+}
 
 fn target_at(pos: [f64; 3], yaw_deg: f32, pose: Pose) -> TargetTransform {
     TargetTransform { pos, yaw_deg, pose }
@@ -111,14 +117,10 @@ fn arrow_segment_and_contact_point_map_to_exact_struck_part() {
 
 #[test]
 fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
-    // Iron helmet only (Slot::Head = (2.0, 0.0); chest/legs/feet bare).
-    let mut worn = BTreeMap::new();
-    worn.insert(Slot::Head, "minecraft:iron_helmet".to_owned());
-    let armour: Armour = body_armour::armour_from_equipment(&worn);
-    assert_eq!(armour[0], (2.0, 0.0));
-    assert_eq!(armour[1], (0.0, 0.0));
+    // A helmet that always stops the blow; chest, legs and feet bare.
+    let armour: Armour = vec![ArmourEntry { rating: ArmourRating { sharp: 2.0, blunt: 2.0, heat: 2.0 }, coverage: Coverage::HEAD }];
 
-    // Head hit is reduced by the helmet and lands on Head (never another part).
+    // A head hit is stopped by the helmet.
     let mut body_head = Body::new();
     let mut rng = Rng::new(1);
     let head_hit = Hit {
@@ -133,12 +135,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         from: None,
     };
     let res_head = body_armour::apply_hit(&mut body_head, &mut rng, &head_hit, Some(&armour));
-    let head_idx = body_head.find(Kind::Head, Side::Center).unwrap();
-    assert_eq!(res_head.blows.len(), 1);
-    assert_eq!(res_head.blows[0].part, head_idx);
-    let expected_reduced = body_armour::reduce(6.0, (2.0, 0.0));
-    assert!((res_head.dealt - expected_reduced).abs() < 1e-4);
-    assert!(res_head.dealt < 6.0, "helmet reduces head damage");
+    assert!(res_head.blows.is_empty() && res_head.dealt == 0.0);
 
     // Torso hit with only a helmet worn is unreduced and lands on Torso.
     let mut body_torso = Body::new();
@@ -159,7 +156,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
     assert!((res_torso.dealt - 6.0).abs() < 1e-4, "bare torso takes full damage");
 
     // Hand hit is never guarded even in full netherite armor.
-    let full_netherite: Armour = [(3.0, 3.0), (8.0, 3.0), (6.0, 3.0), (3.0, 3.0)];
+    let full_netherite = worn(&["minecraft:netherite_helmet", "minecraft:netherite_chestplate", "minecraft:netherite_leggings", "minecraft:netherite_boots"]);
     let mut body_hand = Body::new();
     let hand_hit = Hit {
         raw: 4.0,
@@ -199,17 +196,6 @@ fn missing_struck_part_lands_on_nearest_present_ancestor() {
     };
     let landed = body_armour::apply_hit(&mut body, &mut rng, &hit, None);
     assert_eq!(landed.blows[0].part, left_arm, "missing hand redirects hit to parent arm");
-}
-
-#[test]
-fn armour_from_equipment_maps_vanilla_slots_and_toughness() {
-    let mut worn = BTreeMap::new();
-    worn.insert(Slot::Head, "minecraft:diamond_helmet".to_owned());
-    worn.insert(Slot::Chest, "minecraft:iron_chestplate".to_owned());
-    worn.insert(Slot::Legs, "minecraft:netherite_leggings".to_owned());
-    worn.insert(Slot::Feet, "minecraft:leather_boots".to_owned());
-    let a = body_armour::armour_from_equipment(&worn);
-    assert_eq!(a, [(3.0, 2.0), (6.0, 0.0), (6.0, 3.0), (1.0, 0.0)]);
 }
 
 #[test]
@@ -367,9 +353,9 @@ fn armour_reducing_remaining_damage_stops_shallow_organ_penetration() {
     let bare_res = body_armour::apply_hit(&mut bare, &mut Rng::new(1), &hit, None);
     assert_eq!(bare_res.blows[0].part, bare.find(Kind::Heart, Side::Center).unwrap());
 
-    let mut worn = BTreeMap::new();
-    worn.insert(Slot::Chest, "minecraft:diamond_chestplate".to_owned());
-    let armour = body_armour::armour_from_equipment(&worn);
+    // A rating that halves seed 1's roll: the arrow arrives blunt and too weak to reach the heart.
+    let rating = Rng::new(1).f32() * 1.5;
+    let armour = vec![ArmourEntry { rating: ArmourRating { sharp: rating, blunt: 0.0, heat: 0.0 }, coverage: Coverage::TORSO }];
     let mut armoured = Body::new();
     let armoured_res = body_armour::apply_hit(&mut armoured, &mut Rng::new(1), &hit, Some(&armour));
     assert_eq!(armoured_res.blows[0].part, armoured.find(Kind::Torso, Side::Center).unwrap());
@@ -389,7 +375,7 @@ fn organ_reach_false_missing_organ_prone_pose_and_save_compatibility() {
         spread: 0.0,
     });
     let mut blocked = Body::new();
-    let blocked_res = body_armour::apply_hit_kind(&mut blocked, &mut Rng::new(2), &hit, None, 1.0, no_organ);
+    let blocked_res = body_armour::apply_hit_kind(&mut blocked, &mut Rng::new(2), &hit, None, 1.0, no_organ, 0.0);
     assert_eq!(blocked_res.blows[0].part, blocked.find(Kind::Torso, Side::Center).unwrap());
 
     let rear_ray = resolve_ray_hit([0.10, 0.94, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf);
@@ -571,6 +557,19 @@ fn melee_ray_outside_the_allowed_angle_is_refused() {
 }
 
 #[test]
+fn animal_melee_ray_out_of_reach_or_angle_is_refused() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let from = |dist: f64, yaw_off: f32| {
+        let dir = look_dir(180.0 + yaw_off, 0.0);
+        melee_animal_ray_possible([0.0, 0.9, dist], dir, 3.0, tf, AnimalShape::Quadruped, Some([0.9, 1.4]))
+    };
+    assert!(from(2.5, 0.0));
+    assert!(!from(7.0, 0.0), "out of reach");
+    assert!(!from(2.5, 90.0), "off angle");
+    assert!(!from(2.5, 180.0), "looking away");
+}
+
+#[test]
 fn melee_ray_with_non_finite_input_is_refused() {
     let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
     let (eye, dir) = ([0.0, 1.62, 2.0], [0.0, 0.0, -1.0]);
@@ -631,8 +630,8 @@ fn npc_aim_skill_shifts_hits_from_limbs_to_vitals() {
 
 #[test]
 fn skilled_npc_aim_seeks_the_unarmoured_head() {
-    let helmet: Armour = [(2.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
-    let chest: Armour = [(0.0, 0.0), (8.0, 2.0), (6.0, 2.0), (3.0, 2.0)];
+    let helmet = worn(&["minecraft:iron_helmet"]);
+    let chest = worn(&["minecraft:diamond_chestplate", "minecraft:diamond_leggings", "minecraft:diamond_boots"]);
     assert!(vital_share(10, Some(&chest)) > vital_share(10, Some(&helmet)) + 0.1);
 }
 

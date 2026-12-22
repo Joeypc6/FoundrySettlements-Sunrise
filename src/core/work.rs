@@ -652,7 +652,9 @@ impl Camp {
                 Some(s) => s.output.as_ref().filter(|(i, _)| !is_food(i)).map(|(i, n)| (i, n)),
                 None => inside.iter().find(|(i, _)| !is_ore(i) && !super::furnace_orders::accepts(w, block_id, i, &mut recipe_cache) && !FUELS.contains(&i.as_str()) && !is_food(i)).map(|(i, n)| (i, n)),
             };
-            if let Some((out, &n)) = finished {
+            // A running machine batch is collected once, unless its output has no room left.
+            let running = electric && inside.keys().any(|i| super::power_machines::smelt_recipe(i).is_some_and(|o| w.has_room(station, o)));
+            if let Some((out, &n)) = finished.filter(|_| !running) {
                 board.push(Job {
                     key: JobKey::SmeltUnload { station },
                     at: station,
@@ -1026,6 +1028,12 @@ impl Camp {
                         self.fetch(w, item, n * times, at, cargo, stages, reserved)?;
                     }
                 }
+                if self.takes_handoff(w, at, recipe) {
+                    let (input, _) = &recipe.inputs[0];
+                    // Face::Side: a craft handoff must not count down the player's furnace order.
+                    stages.push(Stage::timed(at, Action::Put { to: at, face: Face::Side, item: input.clone(), count: *times }, 10));
+                    return Ok(());
+                }
                 for _ in 0..*times {
                     stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, 10));
                 }
@@ -1173,6 +1181,10 @@ impl Camp {
                     stages.push(Stage::timed(stand, Action::Break { pos: job.at, tool: None }, 15));
                 }
                 stages.push(Stage::timed(stand, Action::Place { pos: job.at, item: block.clone(), block: block.clone(), yaw: None, props: props.clone() }, 15));
+            }
+            Detail::ServiceConverter => {
+                let stand = self.stand_spot(w, job.at, job.at, i);
+                stages.push(Stage::timed(stand, Action::ServiceConverter { pos: job.at }, 60));
             }
             Detail::BatterySwap { swap } => {
                 let source = self.stand_spot(w, swap.source, swap.source, i);

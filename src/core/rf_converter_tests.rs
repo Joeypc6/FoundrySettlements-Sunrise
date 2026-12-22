@@ -308,3 +308,28 @@ fn power_summary_lists_converter_supply_as_external() {
     camp.rt.power = Default::default();
     assert!(hall::external_readout(&hall::power_view(&camp)).is_none());
 }
+
+#[test]
+fn worn_converter_is_listed_for_the_electrician_until_serviced() {
+    let pos = [2, 64, 0];
+    let mut grid = loaded_grid(&[pos]);
+    let mut conv = RfConverterState::new(Face::East);
+    conv.wear = MAX_WEAR_TICKS;
+    grid.set_node(pos, PowerNode::RfConverter(conv));
+
+    let mut rules = Rules::default();
+    assert_eq!(grid.worn_converters([0, 64, 0], 16, &rules), vec![pos]);
+    assert!(grid.worn_converters([100, 64, 0], 16, &rules).is_empty());
+    rules.power_rf_wear = false;
+    assert!(grid.worn_converters([0, 64, 0], 16, &rules).is_empty());
+    rules.power_rf_wear = true;
+
+    let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+    camp.sync_power_with_rules(&grid, &rules);
+    assert_eq!(camp.rt.worn_converters, vec![pos]);
+
+    grid.service_converter(pos).expect("service");
+    camp.sync_power_with_rules(&grid, &rules);
+    assert!(camp.rt.worn_converters.is_empty());
+    assert!(grid.service_converter([9, 64, 9]).is_err());
+}

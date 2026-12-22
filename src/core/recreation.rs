@@ -789,7 +789,7 @@ impl Camp {
         // Visiting the sick.
         let chairs: Vec<Pos> = g.chairs.iter().map(|c| c.0).collect();
         for p in self.colonists.iter().filter(|o| o.id != c.id && o.sick && o.asleep) {
-            let Some(bed) = p.bed else { continue };
+            let Some(bed) = p.sickbed.or(p.bed) else { continue };
             if let Some(spot) = visit_spot(bed, &g.chairs, &taken, stand) {
                 let mut o = opt(Activity::VisitSick, None, spot, Some(centre(bed)));
                 o.patient = Some(p.id);
@@ -887,10 +887,23 @@ impl Camp {
 
     /// Picks an activity for colonist `i` and stages it, when it wants to play.
     pub(crate) fn plan_recreation(&mut self, i: usize, w: &dyn World, now: u64, idle: bool) -> Option<Task> {
-        if !self.wants_play(i, idle) || self.colonists[i].sick {
+        if self.colonists[i].sick {
+            return None;
+        }
+        // An idle friend takes a waiting meal round, whatever their own meter says.
+        let meal_due = |camp: &Camp, p: ColonistId| camp.friend_meal_due(w, i, p, now);
+        let round = idle && self.colonists.iter().any(|p| meal_due(self, p.id));
+        if !round && !self.wants_play(i, idle) {
             return None;
         }
         let options = self.play_options(i, w);
+        if let Some(pick) = options.iter().find(|o| o.patient.is_some_and(|p| meal_due(self, p))) {
+            let pick = pick.clone();
+            return Some(self.start_option(i, pick, w, now));
+        }
+        if !self.wants_play(i, idle) {
+            return None;
+        }
         let total: u32 = options.iter().map(|o| o.weight).sum();
         if total == 0 {
             return None;
@@ -905,22 +918,35 @@ impl Camp {
                 false
             }
         })?;
-        Some(self.start_option(i, pick, now))
+        Some(self.start_option(i, pick, w, now))
     }
 
     /// Plays `activity` now if the camp has a place for it (tests and admins: `foundry play`).
     pub fn force_play(&mut self, i: usize, w: &dyn World, activity: Activity, now: u64) -> Option<Task> {
         let pick = self.play_options(i, w).into_iter().find(|o| o.activity == activity)?;
-        Some(self.start_option(i, pick, now))
+        Some(self.start_option(i, pick, w, now))
     }
 
-    fn start_option(&mut self, i: usize, pick: PlayOption, now: u64) -> Task {
+    fn start_option(&mut self, i: usize, pick: PlayOption, w: &dyn World, now: u64) -> Task {
         let a = pick.activity;
-        let stages: Vec<Stage> = if a == Activity::Walk {
+        let mut stages: Vec<Stage> = if a == Activity::Walk {
             std::iter::once(pick.spot).chain(pick.more.iter().copied()).map(|p| Stage::new(p, Action::Recreate { activity: a })).collect()
         } else {
             vec![Stage::new(pick.spot, Action::Recreate { activity: a })]
         };
+        let mut reserved = Vec::new();
+        let mut meal_for = None;
+        if let Some(patient) = pick.patient.filter(|&p| self.friend_meal_due(w, i, p, now)) {
+            let mut meal = Vec::new();
+            if self.stage_feeding(w, i, patient.0, &mut meal, &mut reserved).is_ok() {
+                for (pos, item, n) in &reserved {
+                    self.reserve(*pos, item, *n);
+                }
+                meal.append(&mut stages);
+                stages = meal;
+                meal_for = self.index(patient).map(|p| self.colonists[p].name.clone());
+            }
+        }
         let built_at = if a == Activity::Snowman { pick.more.first().copied() } else { None };
         let c = &mut self.colonists[i];
         c.recreation.session = Some(Session {
@@ -932,8 +958,8 @@ impl Camp {
             patient: pick.patient,
             built: false,
         });
-        c.status = a.label(0);
-        Task::new(TaskKind::Recreate { activity: a, venue: pick.venue, spot: pick.spot }, stages, vec![], now)
+        c.status = meal_for.map_or_else(|| a.label(0), |name| line!("job.foundry_settlements.feed_patient", "Bring a meal to %s", name));
+        Task::new(TaskKind::Recreate { activity: a, venue: pick.venue, spot: pick.spot }, stages, reserved, now)
     }
 
     /// One tick of play at the spot. `Ok(true)` when this stage is done.

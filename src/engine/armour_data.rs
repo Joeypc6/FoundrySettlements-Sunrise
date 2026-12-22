@@ -62,6 +62,13 @@ pub fn add_reload_listener(listeners: &mut dyn ServerReloadListeners) {
     }
 }
 
+/// Colonists take the per-part armour roll instead of vanilla's one armour value.
+pub fn replace_native_armour(event: &mut LivingIncomingDamageEvent<'_>) {
+    if event.kind == super::COLONIST {
+        event.container.add_reduction_modifier(Reduction::Armor, |_, _| 0.0);
+    }
+}
+
 pub fn snapshot() -> Arc<ArmourRegistry> {
     Arc::clone(&DATA.read().unwrap_or_else(|e| e.into_inner()))
 }

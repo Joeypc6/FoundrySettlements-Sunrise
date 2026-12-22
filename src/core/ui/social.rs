@@ -9,13 +9,14 @@
 //! rows are `Row::Pair` rows so they never show a misleading "no rights" tooltip.
 
 use super::body;
+use super::hut;
 use super::paper::{Row, Rows, Tone};
 use super::registry::{TabDef, Window};
 use super::view::Txt;
 use crate::core::camp::Colonist;
 use crate::core::kidnap::NewsKind;
 use crate::core::kinship::{self, Relation};
-use crate::core::people::{self, Standing};
+use crate::core::people::{self, CauseKind, Standing};
 use crate::core::screens::{Click, Screen};
 use crate::core::{ColonistId, captive_quests, captivity, ransom, rumour};
 use crate::line;
@@ -151,6 +152,31 @@ fn button_row(b: &mut Rows<'_>, label: Txt, tip: Option<Txt>, click: Click) -> b
     true
 }
 
+/// The newest station dispute, with the work priorities and hut controls that end it; false when full.
+fn shared_station(b: &mut Rows<'_>, c: &Colonist) -> bool {
+    let camp = b.camp;
+    let newest = camp
+        .colonists
+        .iter()
+        .filter_map(|o| {
+            let cause = c.bonds.causes.get(&o.id.0)?.iter().find(|x| x.kind == CauseKind::Station)?;
+            Some((cause.day, o, cause.station?))
+        })
+        .max_by_key(|(day, o, _)| (*day, o.id.0));
+    let Some((_, other, at)) = newest else { return true };
+    if !push_header(b, "ui.foundry_settlements.social_station") {
+        return false;
+    }
+    let text = Txt::from(line!("ui.foundry_settlements.social_station_wait", "With %s at %s %s %s", other.name.clone(), at[0], at[1], at[2]));
+    if !push_row(b, Row::text(text, Tone::Bad)) || !button_row(b, Txt::key("screen.foundry_settlements.work_tab"), None, Click::Open(Screen::Work)) {
+        return false;
+    }
+    match camp.workplaces.iter().find(|w| w.station == at) {
+        Some(w) => button_row(b, Txt::key("ui.foundry_settlements.hut_tab_workers"), None, Click::Open(hut::open(w.id, &hut::WORKERS))),
+        None => true,
+    }
+}
+
 /// Builds the Social tab rows for colonist `c`.
 pub fn build(b: &mut Rows<'_>, c: &Colonist) {
     let camp = b.camp;
@@ -250,6 +276,10 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                 }
             }
         }
+    }
+
+    if !shared_station(b, c) {
+        return;
     }
 
     // Partition present non-prisoner colonists (excluding self) into Family, Friends, Rivals, Others.
@@ -352,7 +382,6 @@ mod tests {
     use crate::core::downed_fate::Kidnapped;
     use crate::core::kidnap::{CaptiveState, DeathCause, Demand, KidnappedRecord, News, NewsKind, Reveal};
     use crate::core::kinship::{Tie, TieKind};
-    use crate::core::people::CauseKind;
     use crate::core::permissions::Rank;
     use crate::core::screens::{self, Live};
     use crate::core::ui::build;
@@ -470,6 +499,18 @@ mod tests {
         camp.colonists.remove(1);
         let (p, _) = built(&camp, screen(ids[0]), &Live::default());
         assert!(!texts_of(&p).iter().any(|s| s.contains("Bram")));
+    }
+
+    #[test]
+    fn a_station_dispute_names_the_station_and_offers_work_priorities() {
+        let (mut camp, ids) = social_camp(&["Alda", "Bram"]);
+        camp.colonists[0].bonds.adjust_colonist(ids[1].0, -2);
+        camp.colonists[0].bonds.note_station(ids[1].0, [3, 64, 3], 100);
+        let (p, t) = built(&camp, screen(ids[0]), &Live::default());
+        let texts = texts_of(&p);
+        assert!(texts.iter().any(|s| s == "With Bram at 3 64 3"), "{texts:?}");
+        assert!(texts.iter().any(|s| s.ends_with(" - wanted the same station")), "{texts:?}");
+        assert!(row_of(&t, &Click::Open(Screen::Work)).is_some());
     }
 
     #[test]

@@ -319,6 +319,12 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
         }
+        if let Screen::Corpse(id) = screen {
+            if let Some(cargo) = camp.corpses.iter().find(|c| c.id == id).and_then(|c| w.cargo.get(&c.gear_key)) {
+                let host = w.host.borrow();
+                live.corpse_loot = cargo.stacks.iter().map(|s| (s.item().id(&**host).unwrap_or_default().to_owned(), s.count(), cargo_drop::snapshot(&**host, s))).collect();
+            }
+        }
         for c in &camp.colonists {
             if let Some((h, m)) = w.health(c.id) {
                 live.health.push((c.id, h, m));
@@ -560,6 +566,16 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     // FACTIONS-EVO U1 (end)
     if let Click::GearSlot { id: colonist, slot } = click {
         handle_gear_slot(host, player, uuid, camp_id, screen, colonist, slot, id.scroll);
+        return;
+    }
+    let taking = match click {
+        Click::CorpseTake { corpse, slot, ref snapshot } => Some((corpse, Some((slot, snapshot.as_slice())))),
+        Click::CorpseTakeAll { corpse } => Some((corpse, None)),
+        _ => None,
+    };
+    if let Some((corpse, one)) = taking {
+        cargo_drop::loot(host, player, &camp_id, screen, corpse, one);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
         return;
     }
     if let Click::CargoDrop { id: colonist, slot, ref snapshot, hand_over } = click {
@@ -1224,6 +1240,26 @@ mod window_tests {
         assert_eq!(press(&mut s, &key, owner, order_button(want)), Some(Some(Screen::Prison)));
         assert_ne!(order_of(&s, owner), before);
         assert!(s.dirty);
+    }
+
+    #[test]
+    fn guest_medicine_default_clicks_are_checked_on_the_server_and_saved() {
+        use crate::core::medical_policy::{MedGroup, MedicinePolicy};
+        let (mut s, key, owner) = state();
+        let click = Click::MedicineDefault { group: MedGroup::Guest };
+        let before = s.camps[0].default_guest_med;
+        for who in [FRIEND, STRANGER] {
+            run_click(&mut s, who, &key, Screen::Orders, &click, false, NO_STYLE);
+            assert_eq!(s.camps[0].default_guest_med, before, "{who:x}");
+            assert!(!s.dirty, "{who:x}");
+        }
+        assert_eq!(run_click(&mut s, owner, &key, Screen::Orders, &click, false, NO_STYLE), Some(Screen::Orders));
+        assert_eq!(s.camps[0].default_guest_med, before.next());
+        assert!(s.dirty);
+        let saved = serde_json::to_string(&s.camps[0]).unwrap();
+        let loaded: crate::core::camp::Camp = serde_json::from_str(&saved).unwrap();
+        assert_eq!(loaded.default_guest_med, before.next());
+        assert_ne!(loaded.default_guest_med, MedicinePolicy::Smart);
     }
 
     #[test]

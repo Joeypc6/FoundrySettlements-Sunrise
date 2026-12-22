@@ -362,6 +362,8 @@ pub struct Colonist {
     /// REL5: its milestones.
     #[serde(default)]
     pub journal: super::journal::Journal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentorship: Option<super::mentor::Mentorship>,
     #[serde(default)]
     pub bonds: Bonds,
     /// The job it was doing when its site unloaded; resumed first when it loads again.
@@ -735,6 +737,7 @@ pub struct Runtime {
     pub powered_furnaces: Vec<Pos>,
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
+    pub worn_converters: Vec<Pos>,
     /// Litter for cleaners: cobwebs and snow on floors, with the block id.
     pub litter: Vec<(Pos, String)>,
     /// Works of art standing in the camp.
@@ -793,6 +796,8 @@ pub struct Runtime {
     pub no_path: HashMap<(ColonistId, Pos), u64>,
     /// Colonists whose walk to food just failed: until when they leave such a container alone.
     pub eat_retry: HashMap<ColonistId, u64>,
+    /// Until when no friend takes a patient another meal: after one arrives, or fails to.
+    pub meal_retry: HashMap<ColonistId, u64>,
     /// Colonists whose walk to bed just failed with NoPath: until when they wait before retrying.
     pub sleep_retry: HashMap<ColonistId, u64>,
     /// Containers that took none of an item, until when.
@@ -853,6 +858,8 @@ pub struct Runtime {
     pub replan: bool,
     /// #676: per-colonist queue counters, this tick's finished blocks (colonist, order) and the last report.
     pub queue_stats: HashMap<ColonistId, super::task_queue::QueueStats>,
+    /// #750: (waiting, using) pairs turned away from a full station today.
+    pub station_waits: HashMap<(ColonistId, ColonistId), super::station_contention::Tally>,
     pub followups: Vec<(ColonistId, u32, bool)>,
     /// #676: orders whose last plan held back blocks a new plan could offer.
     pub windowed: std::collections::HashSet<u32>,
@@ -881,6 +888,8 @@ pub struct Runtime {
     pub mine_staffing: Vec<super::mine_ask::StaffingEvent>,
     /// When and where each colonist last finished a job (for bonds).
     pub last_done: HashMap<ColonistId, (u64, Pos)>,
+    /// When and where each colonist last completed a teachable job.
+    pub mentor_done: HashMap<ColonistId, (u64, Pos)>,
     /// What the camp is short of against its stock targets, as of the last plan.
     pub needs: Counts,
     /// The leader's other sites, as of this tick.
@@ -1610,6 +1619,7 @@ impl Camp {
             perks: Vec::new(),
             memory,
             journal: Default::default(),
+            mentorship: None,
             bonds: Bonds::default(),
             intent: None,
             queue: Vec::new(),
@@ -1662,6 +1672,11 @@ impl Camp {
         if let Some(i) = self.index(id) {
             self.abort(i);
             self.colonists.remove(i);
+            for c in &mut self.colonists {
+                if c.mentorship.is_some_and(|p| p.mentor == id) {
+                    c.mentorship = None;
+                }
+            }
             self.rt.escape.repair_dirty |= self.escape_repairs.remove(&id).is_some();
         }
     }
@@ -2464,7 +2479,7 @@ impl Camp {
     pub(crate) fn apply_hits(&mut self, i: usize, w: &mut dyn World, hits: Vec<super::Hit>, now: u64) {
         let id = self.colonists[i].id;
         if self.rt.body_dead.contains(&id) { return; }
-        let armour = w.armour(id);
+        let armour = super::body_armour::dressed(w.armour(id), self.colonists[i].apparel.worn());
         let burn_settings = super::burns::Settings::of(&self.rt.rules);
         let firefighting = matches!(
             self.colonists[i].task.as_ref().map(|t| &t.kind),
@@ -2476,9 +2491,10 @@ impl Camp {
                 continue;
             }
             let hit_kind = w.hit_kind(hit);
+            let penetration = w.penetration(hit);
             let was_down = self.rt.downed.contains(&id);
             let c = &mut self.colonists[i];
-            if let Some(burn_src) = super::burns::BurnSource::from_damage_type(&hit.source).filter(|_| burn_settings.fire_burns) {
+            let harmed = if let Some(burn_src) = super::burns::BurnSource::from_damage_type(&hit.source).filter(|_| burn_settings.fire_burns) {
                 let outcome = super::burns::apply_colonist_burn(
                     &mut c.body,
                     &mut c.body_rng,
@@ -2492,12 +2508,14 @@ impl Camp {
                 if outcome.burn_points > 0.0 {
                     *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
                 }
+                !outcome.blows.is_empty()
             } else {
                 let aimed = super::body_armour::aimed(&c.body, &mut c.body_rng, hit, hit_kind, armour.as_ref());
-                super::body_armour::apply_hit_kind(&mut c.body, &mut c.body_rng, aimed.as_ref().unwrap_or(hit), None, 1.0, hit_kind);
-            }
+                let landed = super::body_armour::apply_hit_kind(&mut c.body, &mut c.body_rng, aimed.as_ref().unwrap_or(hit), armour.as_ref(), 1.0, hit_kind, penetration);
+                !landed.blows.is_empty() || matches!(hit_kind, super::body::HitKind::Instant)
+            };
             // C: a hit on a colonist who was already down may finish them (theme B's roll).
-            if was_down && !finished && c.body.death().is_none() {
+            if harmed && was_down && !finished && c.body.death().is_none() {
                 let kind = match hit_kind {
                     super::body::HitKind::Wound(d) => d,
                     super::body::HitKind::Profiled(profile) => profile.injury,
@@ -4385,11 +4403,18 @@ impl Camp {
                 w.stop(id);
                 return;
             }
+            let storing = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Deposit));
+            if storing && w.is_colony_storage(*to) && !self.may_use_colony_chest(w, *to) {
+                self.rt.replan = true;
+                self.abort(i);
+                w.stop(id);
+                return;
+            }
         }
         if let Action::Take { from, face, .. } = &stage.action {
             let food_take = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
                 Some(TaskKind::Eat) => true,
-                Some(TaskKind::Job(JobKey::FeedPatient { .. })) => *face == Face::Up,
+                Some(TaskKind::Job(JobKey::FeedPatient { .. }) | TaskKind::Recreate { .. }) => *face == Face::Up,
                 _ => false,
             };
             if food_take && !self.food_supply_containers(w).contains(from) {
@@ -4711,6 +4736,12 @@ impl Camp {
             Action::Break { pos, tool } => {
                 self.block_order_guard(i, w, *pos)?;
                 let before = w.block(*pos).id().map(str::to_owned);
+                let digging = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Dig { .. })));
+                if let Some(id) = before.as_deref().filter(|_| digging) {
+                    if super::infest::sites::meets_nest(self, *pos, id, &|p| w.block(p).id().map(str::to_owned)) {
+                        return Err(Reason::InsectsInRock);
+                    }
+                }
                 let held = match tool {
                     Some(kind) => Some(self.ready_break_tool(i, w, *kind, before.as_deref())?),
                     None => None,
@@ -4727,7 +4758,7 @@ impl Camp {
                     w.set_active_mining_skill(None);
                 }
                 res?;
-                if let Some(before) = before.as_deref().filter(|_| matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Dig { .. })))) {
+                if let Some(before) = before.as_deref().filter(|_| digging) {
                     super::infest::event::mined(self, *pos, before, now, w.peaceful());
                 }
                 if let (Some(TaskKind::Job(job)), Some(before)) = (self.colonists[i].task.as_ref().map(|t| t.kind.clone()), before) {
@@ -4949,6 +4980,10 @@ impl Camp {
                 w.battery_swap(self.colonists[i].uuid, swap)?;
                 Ok(true)
             }
+            Action::ServiceConverter { pos } => {
+                w.service_converter(*pos)?;
+                Ok(true)
+            }
             Action::BatterySwapReturn { swap } => {
                 w.battery_swap_return(self.colonists[i].uuid, swap)?;
                 Ok(true)
@@ -5053,7 +5088,7 @@ impl Camp {
         }
         let mut give = Counts::new();
         give.insert(item, n);
-        if let Some(task) = self.plan_deposit(&give, &[], now) {
+        if let Some(task) = self.plan_deposit(&*w, self.colonists[i].id, &give, &[], now) {
             self.colonists[i].task = Some(task);
             self.colonists[i].status = line!("status.foundry_settlements.storing_cargo", "Storing cargo");
         }
@@ -5118,6 +5153,9 @@ impl Camp {
                 self.rt.dispatch_now = true;
             }
             self.gain(i, key.work(), 1 + extra.len() as u32, now);
+            if let Some(at) = self.colonists[i].task.as_ref().and_then(|t| t.last_at) {
+                self.note_mentored_work(i, key.work(), at, now);
+            }
             self.colonists[i].last_work = Some(key.work());
             self.worked_beside(i, now);
         }
@@ -5172,6 +5210,11 @@ impl Camp {
         if reason == Reason::NoPath && matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)) {
             self.rt.eat_retry.insert(self.colonists[i].id, now + BACKOFF_TICKS);
         }
+        if let Some(task) = self.colonists[i].task.as_ref().filter(|t| matches!(t.kind, TaskKind::Recreate { .. })) {
+            if let Some(patient) = task.stages.iter().find_map(|s| match s.action { Action::Feed { patient, .. } => Some(ColonistId(patient)), _ => None }) {
+                self.rt.meal_retry.insert(patient, now + BACKOFF_TICKS);
+            }
+        }
         if reason == Reason::NoPath && matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep)) {
             self.rt.sleep_retry.insert(self.colonists[i].id, now + BACKOFF_TICKS);
         }
@@ -5194,6 +5237,11 @@ impl Camp {
 
     /// XP for confirmed work; level-ups and perks go into memory.
     pub(crate) fn gain(&mut self, i: usize, work: Work, n: u32, now: u64) {
+        self.gain_at_least(i, work, n, 0, now);
+    }
+
+    /// [`Camp::gain`] that awards no fewer than `floor` XP after the learning multipliers.
+    pub(crate) fn gain_at_least(&mut self, i: usize, work: Work, n: u32, floor: u32, now: u64) {
         let xp = super::research_effects::xp_mult(self);
         let passion_mult = self.colonists[i].passions.xp_mult(work, &self.rt.rules);
         let c = &mut self.colonists[i];
@@ -5204,7 +5252,7 @@ impl Camp {
         // Learning speed: whole points, and the fraction by a roll seeded from the XP so far.
         let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp;
         let roll = ((c.xp.0[work.index()] as u64 ^ now.wrapping_mul(0x9E37_79B9)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 54) as f32 / 1024.0;
-        let n = total.floor() as u32 + u32::from(roll < total.fract());
+        let n = (total.floor() as u32 + u32::from(roll < total.fract())).max(floor);
         c.xp.0[work.index()] += n;
         let after = c.skill(work);
         for level in (before + 1)..=after {
@@ -5330,9 +5378,15 @@ impl Camp {
         self.rt.powered_furnaces = grid.powered_consumers(ConsumerKind::ElectricFurnace);
         self.rt.power = grid.colony_summary(self.center, self.radius, rules);
         self.rt.power_repairs = grid.repairs_in_range(self.center, self.radius);
+        self.rt.worn_converters = grid.worn_converters(self.center, self.radius, rules);
     }
 
     fn plan_electrician(&self, w: &dyn World, board: &mut Vec<Job>) {
+        for &pos in &self.rt.worn_converters {
+            if !self.burning_cell(pos) {
+                board.push(Job { key: JobKey::RepairPower { pos }, at: pos, urgent: true, detail: Detail::ServiceConverter });
+            }
+        }
         for rec in &self.rt.power_repairs {
             if self.burning_cell(rec.pos) || w.block(rec.pos).id() == Some(rec.block_id.as_str()) {
                 continue;
@@ -5566,14 +5620,8 @@ impl Camp {
                         }
                     }
                 }
-                let near = w.colonist_pos(self.colonists[i].id).map(block_of).unwrap_or(self.center);
-                let selection = select_overflow(overflow, |item| {
-                    let to = self.rt.stockpiles.iter().copied()
-                        .filter(|p| self.accepts(*p, item) && self.reachable(*p) && !self.rt.no_room.contains_key(&(*p, item.to_owned())))
-                        .filter(|p| !w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p))
-                        .min_by_key(|p| manhattan(*p, near))?;
-                    Some(to)
-                });
+                let id = self.colonists[i].id;
+                let selection = select_overflow(overflow, |item| self.deposit_by_route(w, id, item, &[]));
                 if let Some((to, item, index, identity)) = selection {
                     self.colonists[i].task = Some(Task::new(TaskKind::Deposit, vec![Stage::new(to, Action::PutOverflow { to, item, index, identity })], vec![], now));
                     self.colonists[i].status = line!("status.foundry_settlements.storing_cargo", "Storing cargo");
@@ -5607,7 +5655,9 @@ impl Camp {
                 self.note_bypass(i, super::task_queue::Bypass::AssignCap);
                 continue;
             }
-            let Some(job) = self.choose_reachable(i, w, now, &mut probe) else {
+            let job = self.choose_reachable(i, w, now, &mut probe);
+            self.note_station_contention(i, job.as_ref().map(|j| j.key.work()), now);
+            let Some(job) = job else {
                 // Nothing to do: put away what it carries and a tool in hand its profession doesn't
                 // use, so others can have them (armour and its own tools stay with it).
                 let id = self.colonists[i].id;
@@ -5626,7 +5676,7 @@ impl Camp {
                     *cargo.entry(h.clone()).or_default() += 1;
                 }
                 if !cargo.is_empty() {
-                    if let Some(mut task) = self.plan_deposit(&cargo, &self.builder_stores(i, w), now) {
+                    if let Some(mut task) = self.plan_deposit(w, self.colonists[i].id, &cargo, &self.builder_stores(i, w), now) {
                         if hand.is_some() {
                             let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
                             task.stages.push_front(Stage::new(here, Action::Unequip { slot: Slot::MainHand }));
@@ -5667,7 +5717,7 @@ impl Camp {
             let (cargo, uses) = self.cargo_for(i, w, &job);
             if !cargo.is_empty() && !uses {
                 // With nowhere to put it, the job goes on with the load still carried.
-                if let Some(task) = self.plan_deposit(&cargo, &self.builder_stores(i, w), now) {
+                if let Some(task) = self.plan_deposit(w, self.colonists[i].id, &cargo, &self.builder_stores(i, w), now) {
                     self.colonists[i].task = Some(task);
                     self.colonists[i].status = line!("status.foundry_settlements.storing_cargo", "Storing cargo");
                     assigned += 1;
@@ -5682,7 +5732,7 @@ impl Camp {
                 if wanted && kind != job_tool(&job.detail) && !keeps(&hand, self.colonists[i].hired, self.colonists[i].guards()) {
                     let mut give = Counts::new();
                     give.insert(hand.clone(), 1);
-                    if let Some(mut task) = self.plan_deposit(&give, &[], now) {
+                    if let Some(mut task) = self.plan_deposit(w, id, &give, &[], now) {
                         let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
                         task.stages.push_front(Stage::new(here, Action::Unequip { slot: Slot::MainHand }));
                         self.colonists[i].task = Some(task);
@@ -6526,11 +6576,11 @@ impl Camp {
             .collect()
     }
 
-    fn plan_deposit(&self, cargo: &Counts, spare: &[Pos], now: u64) -> Option<Task> {
+    fn plan_deposit(&self, w: &dyn World, id: ColonistId, cargo: &Counts, spare: &[Pos], now: u64) -> Option<Task> {
         // TS3: remains only go to a freezer; what has none stays in the colonist's hands.
         let stages: Vec<Stage> = cargo
             .iter()
-            .filter_map(|(item, n)| self.deposit_dest(item, self.center, spare).map(|dest| Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *n })))
+            .filter_map(|(item, n)| self.deposit_by_route(w, id, item, spare).map(|dest| Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *n })))
             .collect();
         if stages.is_empty() {
             return None;
@@ -6812,6 +6862,7 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Decorate { .. } | Detail::Furnish { .. } => w.block(job.at) == BlockView::Air,
         Detail::Fish { .. } => w.block_id(job.at).as_deref() == Some("minecraft:water"),
         Detail::RepairPower { block, .. } => w.block(job.at).id() != Some(block.as_str()),
+        Detail::ServiceConverter => w.block(job.at).id() == Some(super::rf_converter::RF_CONVERTER_BLOCK),
         _ => true,
     }
 }
@@ -6890,6 +6941,7 @@ pub fn describe(job: &Job) -> Line {
         | Detail::BuildGolem { .. } => super::mobs::describe(job),
         Detail::PackCaravan { .. } => super::caravan::describe(job),
         Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(block), at(job.at)),
+        Detail::ServiceConverter => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(super::rf_converter::RF_CONVERTER_BLOCK), at(job.at)),
     }
 }
 

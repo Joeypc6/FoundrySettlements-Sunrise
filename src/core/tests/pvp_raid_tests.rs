@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::kidnap::CaptiveState;
 use crate::core::pvp::{Ask, PvpPhase, PvpRaid, Refusal, STAY_TICKS, TICKS_PER_MINUTE, camp_tick, launch, tick};
 use crate::core::rules::Rules;
 use crate::core::screens::{self, Click, Screen};
@@ -166,4 +167,92 @@ fn a_window_click_only_queues_and_the_tick_answers() {
     assert_eq!(raid(&camps).target_name, "Brook");
     assert_eq!(camps[1].pvp.last_member_online_at, 100);
     assert_eq!(camps[0].rt.pvp.targets[0].refusal, Some(Refusal::DefenderAlreadyRaided));
+}
+
+/// Lands the party of two, fills the defender's stockpile and lays one of its colonists down.
+fn standoff() -> (Vec<Camp>, Mock, Vec<ColonistId>, ColonistId, u64) {
+    let (mut camps, mut m) = world();
+    let party = pick(&mut camps);
+    let victim = camps[1].recruit(500, "Vera", 0).unwrap();
+    m.pos.insert(victim, [640.0, 64.0, 0.0]);
+    camps[1].rt.downed.push(victim);
+    let store = [641, 64, 0];
+    camps[1].rt.stockpiles = [store].into_iter().collect();
+    m.containers.insert(store, Counts::from([("minecraft:iron_ingot".to_owned(), 200)]));
+    send(&mut camps, 100).unwrap();
+    let eta = raid(&camps).until;
+    tick(&mut camps, &rules(), &everyone, eta);
+    camps[0].pvp.outgoing.as_mut().unwrap().landed = true;
+    (camps, m, party, victim, eta + STAY_TICKS)
+}
+
+#[test]
+fn a_withdrawing_party_brings_plunder_home_and_leaves_a_captive_record() {
+    let (mut camps, mut m, _, victim, end) = standoff();
+    tick(&mut camps, &rules(), &everyone, end);
+    m.time = end;
+    camp_tick(&mut camps[1], &mut m);
+    assert_eq!(camps[1].index(victim), None);
+    assert_eq!(camps[1].kidnapped[0].state, CaptiveState::Captured { by: HOME });
+    assert_eq!(camps[1].kidnapped[0].info.name, "Vera");
+    tick(&mut camps, &rules(), &everyone, end + 20);
+    assert_eq!(raid(&camps).loot["minecraft:iron_ingot"], 200);
+
+    let json = serde_json::to_string(&camps[0]).unwrap();
+    let restored: Camp = serde_json::from_str(&json).unwrap();
+    assert_eq!(restored.pvp, camps[0].pvp);
+
+    camps[0].rt.stockpiles = vec![STOCK];
+    m.time = raid(&camps).until;
+    camp_tick(&mut camps[0], &mut m);
+    assert_eq!(camps[0].pvp.outgoing, None);
+    assert_eq!(m.containers[&STOCK]["minecraft:iron_ingot"], 200);
+}
+
+#[test]
+fn downed_attackers_are_captured_by_the_defender_and_carry_nothing() {
+    let (mut camps, mut m, party, _, end) = standoff();
+    camps[0].rt.downed.extend(party.iter().copied());
+    tick(&mut camps, &rules(), &everyone, end);
+    m.time = end;
+    for i in 0..2 {
+        camp_tick(&mut camps[i], &mut m);
+    }
+    assert_eq!(camps[0].kidnapped.len(), 2);
+    assert!(camps[0].kidnapped.iter().all(|r| r.state == CaptiveState::Captured { by: THERE }));
+    assert!(camps[1].kidnapped.is_empty() && camps[1].rt.pvp.seized.is_empty());
+}
+
+#[test]
+fn no_captives_when_the_server_forbids_kidnapping() {
+    let (mut camps, mut m, _, victim, end) = standoff();
+    let rules = Rules { pvp_allow_kidnap: false, ..rules() };
+    tick(&mut camps, &rules, &everyone, end);
+    m.time = end;
+    camp_tick(&mut camps[1], &mut m);
+    assert!(camps[1].index(victim).is_some() && camps[1].kidnapped.is_empty());
+}
+
+#[test]
+fn plunder_leaves_stacks_with_components_and_waits_for_home_storage() {
+    let (mut camps, mut m, _, _, end) = standoff();
+    let store = [641, 64, 0];
+    m.containers.insert(store, Counts::from([("minecraft:iron_sword".to_owned(), 3)]));
+    m.patterned_stored.insert((store, "minecraft:iron_sword".to_owned()), 2);
+    tick(&mut camps, &rules(), &everyone, end);
+    m.time = end;
+    camp_tick(&mut camps[1], &mut m);
+    assert_eq!(m.containers[&store]["minecraft:iron_sword"], 2);
+    tick(&mut camps, &rules(), &everyone, end + 20);
+
+    camps[0].rt.stockpiles = Vec::new();
+    m.time = raid(&camps).until;
+    camp_tick(&mut camps[0], &mut m);
+    assert_eq!(camps[0].pvp.outgoing, None);
+    assert_eq!(camps[0].pvp.unstored["minecraft:iron_sword"], 1);
+
+    camps[0].rt.stockpiles = vec![STOCK];
+    camp_tick(&mut camps[0], &mut m);
+    assert!(camps[0].pvp.unstored.is_empty());
+    assert_eq!(m.containers[&STOCK]["minecraft:iron_sword"], 1);
 }

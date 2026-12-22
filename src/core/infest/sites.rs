@@ -1,8 +1,9 @@
 //! I4: spawner filtering, infested-stone nest flood-fill and miner avoidance (specs/INFESTATION.md 5).
 
 use super::{Settings, Site, SiteKind, NEST_MAX_CELLS};
-use crate::core::Pos;
+use crate::core::{Line, Pos};
 use crate::core::camp::Camp;
+use crate::line;
 use std::collections::{HashSet, VecDeque};
 
 pub fn is_insect_spawner(entity_id: &str) -> bool {
@@ -47,6 +48,26 @@ pub fn register_nest(camp: &mut Camp, cells: Vec<Pos>, rules: &Settings) -> Opti
 
 pub fn miner_skip(camp: &Camp, pos: Pos, block: &str) -> bool {
     super::is_infested_block(block) && camp.infest_sites.iter().any(|s| s.kind == SiteKind::Nest && s.cells.contains(&pos))
+}
+
+/// A miner about to dig: true leaves the cell standing, recording a nest the scan has not reached yet.
+pub(crate) fn meets_nest(camp: &mut Camp, pos: Pos, block: &str, id_at: &dyn Fn(Pos) -> Option<String>) -> bool {
+    if miner_skip(camp, pos, block) { return true; }
+    let rules = camp.rt.infest_rules;
+    if !rules.sites || !super::is_infested_block(block) { return false; }
+    let cells = flood_nest(pos, &|p| id_at(p).is_some_and(|id| super::is_infested_block(&id) && !miner_skip(camp, p, &id)));
+    register_nest(camp, cells, &rules).is_some()
+}
+
+pub fn jade_line(camp: &Camp, pos: Pos) -> Option<Line> {
+    camp.infest_sites
+        .iter()
+        .any(|s| match s.kind {
+            SiteKind::Spawner => s.pos == pos,
+            SiteKind::Nest => s.cells.contains(&pos),
+            SiteKind::Hive => false,
+        })
+        .then(|| line!("message.foundry_settlements.jade_insect_nest", "Insect nest"))
 }
 
 pub(super) fn next_id(camp: &mut Camp) -> u32 {

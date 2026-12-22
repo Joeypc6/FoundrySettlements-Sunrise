@@ -2,8 +2,16 @@
 //! alignment numbers).
 
 use super::*;
+use crate::core::armour_data::ArmourEntry;
+use crate::core::damage_types::ArmourCategory;
+use crate::core::garments::{ArmourRating, Coverage};
 use crate::core::body::{self, Body, Damage, Death, HitKind, Kind, Medicine, Rest, Rng, Side, TendCtx, WorkClass, damage_kind};
 use crate::core::body_armour::{self, apply_hit};
+
+fn worn(items: &[&str]) -> body_armour::Armour {
+    let registry = crate::core::armour_data::ArmourRegistry::shipped();
+    items.iter().map(|id| registry.get(id).unwrap()).collect()
+}
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3
@@ -19,7 +27,7 @@ fn profile_spread_splits_fractional_damage_and_respects_parent_capacity() {
     let parent = body.parts[foot].parent.unwrap();
     let mut hit = blow("minecraft:fall", None, 6.5);
     hit.part = Some((Kind::Foot, Side::Left));
-    let result = body_armour::apply_hit_kind(&mut body, &mut Rng::new(7), &hit, None, 1.0, kind);
+    let result = body_armour::apply_hit_kind(&mut body, &mut Rng::new(7), &hit, None, 1.0, kind, 0.0);
     assert_eq!(result.blows.len(), 2);
     assert!(near(result.dealt, 6.5));
     assert!(near(result.blows[1].damage / body::DAMAGE_SCALE, 1.3));
@@ -30,14 +38,14 @@ fn profile_spread_splits_fractional_damage_and_respects_parent_capacity() {
     let mut limited = Body::new();
     let prior = limited.parts[parent].max_hp - 3.6;
     limited.parts[parent].injuries.push(body::Injury::new(Damage::Blunt, prior, 0.0));
-    let result = body_armour::apply_hit_kind(&mut limited, &mut Rng::new(7), &hit, None, 1.0, kind);
+    let result = body_armour::apply_hit_kind(&mut limited, &mut Rng::new(7), &hit, None, 1.0, kind, 0.0);
     assert!(near(result.dealt, 6.5));
     assert!(near(result.blows[1].damage, 3.6));
 
     let mut limited = Body::new();
     let prior = limited.parts[parent].max_hp - 2.9;
     limited.parts[parent].injuries.push(body::Injury::new(Damage::Blunt, prior, 0.0));
-    let result = body_armour::apply_hit_kind(&mut limited, &mut Rng::new(7), &hit, None, 1.0, kind);
+    let result = body_armour::apply_hit_kind(&mut limited, &mut Rng::new(7), &hit, None, 1.0, kind, 0.0);
     assert_eq!(result.blows.len(), 1);
     assert!(near(result.dealt, 6.5));
 }
@@ -54,7 +62,7 @@ fn profile_spread_requires_parent_and_one_post_armour_hp() {
         if missing { let parent = body.parts[idx].parent.unwrap(); body.parts[parent].state = body::State::Missing; }
         let mut hit = blow("minecraft:fall", None, amount);
         hit.part = Some((part, side));
-        let result = body_armour::apply_hit_kind(&mut body, &mut Rng::new(7), &hit, None, 1.0, kind);
+        let result = body_armour::apply_hit_kind(&mut body, &mut Rng::new(7), &hit, None, 1.0, kind, 0.0);
         assert_eq!(result.blows.len(), count);
     }
 }
@@ -69,7 +77,7 @@ fn profile_spread_override_is_applied_without_changing_omitted_default() {
     let mut hit = blow("other:hit", None, 3.0);
     hit.part = Some((Kind::Hand, Side::Left));
     let kind = sources.classify(&hit.source, None, None, &profiles);
-    let result = body_armour::apply_hit_kind(&mut body, &mut Rng::new(7), &hit, None, 1.0, kind);
+    let result = body_armour::apply_hit_kind(&mut body, &mut Rng::new(7), &hit, None, 1.0, kind, 0.0);
     assert!(near(result.blows[1].damage / body::DAMAGE_SCALE, 1.5));
     assert_eq!(profiles.get("foundry_settlements:cut").unwrap().spread, 0.0);
 }
@@ -84,9 +92,9 @@ fn damage_profile_modifiers_reach_wound_and_survive_save() {
     let mut hit = blow("other:hit", None, 1.0);
     hit.part = Some((Kind::Torso, Side::Center));
     let kind = sources.classify(&hit.source, None, None, &profiles);
-    body_armour::apply_hit_kind(&mut body, &mut Rng::new(1), &hit, None, 1.0, kind);
+    body_armour::apply_hit_kind(&mut body, &mut Rng::new(1), &hit, None, 1.0, kind, 0.0);
     let mut control = Body::new();
-    body_armour::apply_hit_kind(&mut control, &mut Rng::new(1), &hit, None, 1.0, HitKind::Wound(Damage::Cut));
+    body_armour::apply_hit_kind(&mut control, &mut Rng::new(1), &hit, None, 1.0, HitKind::Wound(Damage::Cut), 0.0);
     assert!(near(body.bleed_rate(), control.bleed_rate() * 2.0));
     assert!(near(body.pain(), control.pain() * 0.5));
     let saved = serde_json::to_string(&body).unwrap();
@@ -123,7 +131,7 @@ fn freeze_marks_only_new_wounds_without_changing_diffuse_mechanics() {
         let sources = crate::core::damage_types::SourceRegistry::shipped();
         let profiles = crate::core::damage_types::Registry::shipped();
         let kind = sources.classify(&hit.source, None, None, &profiles);
-        let actual = body_armour::apply_hit_kind(&mut cold, &mut cold_rng, &hit, None, 1.0, kind);
+        let actual = body_armour::apply_hit_kind(&mut cold, &mut cold_rng, &hit, None, 1.0, kind, 0.0);
         let expected = apply_hit(&mut control, &mut control_rng, &blow("minecraft:drown", None, 1.0), None);
         assert_eq!(actual, expected);
         assert_eq!(cold_rng, control_rng);
@@ -184,7 +192,7 @@ fn mapped_hit_keeps_the_precise_part_and_final_damage() {
     hit.fin = 2.0;
     hit.part = Some((Kind::Torso, Side::Center));
     let kind = sources.classify(&hit.source, None, None, &profiles);
-    let landed = body_armour::apply_hit_kind(&mut body, &mut Rng::new(1), &hit, None, 1.0, kind);
+    let landed = body_armour::apply_hit_kind(&mut body, &mut Rng::new(1), &hit, None, 1.0, kind, 0.0);
     assert!(near(landed.dealt, 2.0));
     assert!(body.parts[torso].injuries.iter().any(|injury| injury.kind == Damage::Cut));
     assert!(body.parts.iter().enumerate().all(|(i, part)| i == torso || part.injuries.is_empty()));
@@ -214,9 +222,9 @@ fn hit_lowers_health_fraction_and_entity() {
 #[test]
 fn camp_uses_native_resolved_damage_for_targeted_wounds() {
     for (armour, fin) in [
-        (Some([(0.0, 0.0), (20.0, 0.0), (0.0, 0.0), (0.0, 0.0)]), 2.0),
+        (Some(Vec::new()), 2.0),
         (None, 6.0),
-        (Some([(0.0, 0.0), (20.0, 0.0), (0.0, 0.0), (0.0, 0.0)]), 0.0),
+        (Some(Vec::new()), 0.0),
     ] {
         let mut m = Mock::default();
         let mut camp = camp_with(1, &mut m);
@@ -248,31 +256,53 @@ fn missing_arm_no_armour_credit() {
     let arm = b.find(Kind::Arm, Side::Left).unwrap();
     b.hurt(arm, 1000.0, Damage::Cut);
     assert!(b.is_missing(arm));
-    // Nothing guards a missing part; a hit aimed at it lands on the torso (nearest present parent: none, it is a root).
-    assert_eq!(body_armour::slot_for(Kind::Arm, &b.parts[arm].state), None);
+    let full = worn(&["minecraft:iron_helmet", "minecraft:iron_chestplate", "minecraft:iron_leggings", "minecraft:iron_boots"]);
+    let guarded = |kind, state: &body::State| body_armour::guards(&full, kind, state).next().is_some();
+    // Nothing guards a missing part, hands or the neck; organs share their region's piece.
+    assert!(!guarded(Kind::Arm, &b.parts[arm].state));
     let torso = b.find(Kind::Torso, Side::Center).unwrap();
-    assert_eq!(body_armour::slot_for(Kind::Torso, &b.parts[torso].state), Some(Slot::Chest));
-    // Hands and fingers wear no armour; heads, legs and feet have their slots.
-    assert_eq!(body_armour::slot_for(Kind::Hand, &body::State::Natural), None);
-    assert_eq!(body_armour::slot_for(Kind::Brain, &body::State::Natural), Some(Slot::Head));
-    assert_eq!(body_armour::slot_for(Kind::Leg, &body::State::Natural), Some(Slot::Legs));
-    assert_eq!(body_armour::slot_for(Kind::Toe, &body::State::Natural), Some(Slot::Feet));
-    // A peg foot wears no boot.
-    let peg = body::State::Fitted { item: "foundry_settlements:wooden_foot".into(), efficiency: 0.5 };
-    assert!(body_armour::slot_for(Kind::Foot, &peg).is_none() || crate::core::bionics::def("foundry_settlements:wooden_foot").is_none());
-    // No points: the hit lands whole. Points reduce it with Minecraft's formula.
-    assert!(near(body_armour::reduce(6.0, (0.0, 0.0)), 6.0));
-    let iron = body_armour::reduce(6.0, (6.0, 0.0));
-    assert!(iron < 6.0 && iron > 3.0, "{iron}");
-    assert!(body_armour::reduce(6.0, (20.0, 8.0)) < iron);
-    // With armour a chest hit is reduced by the chest piece only: a heavy chest, no other pieces.
-    let mut rng = Rng::new(3);
+    assert!(guarded(Kind::Torso, &b.parts[torso].state));
+    assert!(!guarded(Kind::Hand, &body::State::Natural) && !guarded(Kind::Neck, &body::State::Natural));
+    assert!(guarded(Kind::Brain, &body::State::Natural) && guarded(Kind::Leg, &body::State::Natural) && guarded(Kind::Toe, &body::State::Natural));
+}
+
+fn layer(sharp: f32) -> ArmourEntry {
+    ArmourEntry { rating: ArmourRating { sharp, blunt: 0.0, heat: 0.0 }, coverage: Coverage::TORSO }
+}
+
+fn roll(seed: u64, armour: &body_armour::Armour, penetration: f32) -> (f32, ArmourCategory) {
+    body_armour::armour_roll(&mut Rng::new(seed), armour, (Kind::Torso, &body::State::Natural), ArmourCategory::Sharp, 8.0, penetration)
+}
+
+#[test]
+fn armour_roll_deflects_halves_or_passes_after_penetration() {
+    let first = Rng::new(11).f32();
+    // The same roll against three ratings: under half deflects, under the rating halves, above passes.
+    assert_eq!(roll(11, &vec![layer(first * 2.5)], 0.0), (0.0, ArmourCategory::Sharp));
+    assert_eq!(roll(11, &vec![layer(first * 1.5)], 0.0), (4.0, ArmourCategory::Blunt));
+    assert_eq!(roll(11, &vec![layer(first * 0.5)], 0.0), (8.0, ArmourCategory::Sharp));
+    // Penetration lowers the rating; a rating it removes consumes no roll.
+    assert_eq!(roll(11, &vec![layer((first * 2.5).min(1.0))], 1.0), (8.0, ArmourCategory::Sharp));
+    let mut rng = Rng::new(11);
+    body_armour::armour_roll(&mut rng, &vec![layer(0.2)], (Kind::Torso, &body::State::Natural), ArmourCategory::Sharp, 8.0, 0.5);
+    assert_eq!(rng, Rng::new(11));
+    // A halved blow is checked as blunt by the layers under it.
+    assert_eq!(roll(11, &vec![layer(first * 1.5), layer(2.0)], 0.0), (4.0, ArmourCategory::Blunt));
+}
+
+#[test]
+fn a_halved_sharp_blow_bruises_and_bypassing_sources_ignore_armour() {
+    let first = Rng::new(11).f32();
+    let armour = vec![layer(first * 1.5)];
+    let mut hit = blow("minecraft:mob_attack", Some("minecraft:iron_sword"), 6.0);
+    hit.part = Some((Kind::Torso, Side::Center));
     let mut body = Body::new();
-    let chest_only: body_armour::Armour = [(0.0, 0.0), (20.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
-    let landed = apply_hit(&mut body, &mut rng, &blow("minecraft:mob_attack", None, 10.0), Some(&chest_only));
-    let part = &body.parts[landed.blows[0].part];
-    let guarded = matches!(body_armour::slot_for(part.kind, &part.state), Some(Slot::Chest));
-    assert!(guarded && landed.dealt < 10.0 || !guarded && near(landed.dealt, 10.0), "{:?} {}", part.kind, landed.dealt);
+    let landed = apply_hit(&mut body, &mut Rng::new(11), &hit, Some(&armour));
+    assert!(near(landed.dealt, 3.0));
+    assert_eq!(body.parts[landed.blows[0].part].injuries[0].kind, Damage::Blunt);
+    hit.source = "minecraft:fall".into();
+    let landed = apply_hit(&mut Body::new(), &mut Rng::new(11), &hit, Some(&vec![layer(2.0)]));
+    assert!(near(landed.dealt, 6.0), "{}", landed.dealt);
 }
 
 #[test]

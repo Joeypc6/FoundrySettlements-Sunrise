@@ -4,66 +4,68 @@
 //! reports, so the tests drive it with a bare [`Body`].
 
 use super::bionics::{self, Tier};
+use super::armour_data::ArmourEntry;
 use super::body::{Blow, Body, DAMAGE_SCALE, Damage, Death, HitKind, Kind, Rng, Side, State, damage_kind};
-use super::{Hit, Slot};
-use std::collections::BTreeMap;
+use super::damage_types::ArmourCategory;
+use super::garments::Garment;
+use super::Hit;
 
-/// Armour points and toughness per slot, in [`Slot::ARMOUR`] order (head, chest, legs, feet).
-pub type Armour = [(f32, f32); 4];
+/// Every worn layer, outermost first.
+pub type Armour = Vec<ArmourEntry>;
 
-/// Vanilla armour `(points, toughness)` for one worn item id (0, 0 for unknown or non-armour items).
-pub fn armour_stats(item_id: &str) -> (f32, f32) {
-    let short = item_id.rsplit(':').next().unwrap_or(item_id);
-    match short {
-        "leather_helmet" | "leather_boots" | "chainmail_boots" | "golden_boots" | "copper_boots" => (1.0, 0.0),
-        "leather_leggings" | "chainmail_helmet" | "golden_helmet" | "iron_helmet" | "iron_boots" | "turtle_helmet" | "copper_helmet" => (2.0, 0.0),
-        "leather_chestplate" | "golden_leggings" | "copper_leggings" => (3.0, 0.0),
-        "chainmail_leggings" | "copper_chestplate" => (4.0, 0.0),
-        "chainmail_chestplate" | "golden_chestplate" | "iron_leggings" => (5.0, 0.0),
-        "iron_chestplate" => (6.0, 0.0),
-        "diamond_helmet" | "diamond_boots" => (3.0, 2.0),
-        "diamond_leggings" => (6.0, 2.0),
-        "diamond_chestplate" => (8.0, 2.0),
-        "netherite_helmet" | "netherite_boots" => (3.0, 3.0),
-        "netherite_leggings" => (6.0, 3.0),
-        "netherite_chestplate" => (8.0, 3.0),
-        _ => (0.0, 0.0),
-    }
+/// The worn armour with the garments under it, outer layer first; unknown armour stays unknown.
+pub fn dressed(armour: Option<Armour>, garments: &[Garment]) -> Option<Armour> {
+    let mut layers = armour?;
+    let mut under: Vec<&Garment> = garments.iter().collect();
+    under.sort_by_key(|g| std::cmp::Reverse(g.layer));
+    layers.extend(under.iter().map(|g| ArmourEntry { rating: g.armour(), coverage: g.coverage }));
+    Some(layers)
 }
 
-/// Builds per-slot [`Armour`] from a colonist's equipped items map.
-pub fn armour_from_equipment(worn: &BTreeMap<Slot, String>) -> Armour {
-    let mut out: Armour = [(0.0, 0.0); 4];
-    for (i, slot) in Slot::ARMOUR.iter().enumerate() {
-        if let Some(id) = worn.get(slot) {
-            out[i] = armour_stats(id);
+/// The layers guarding a part; none on a missing part or the foot a wooden leg replaced.
+pub(crate) fn guards<'a>(armour: &'a Armour, kind: Kind, state: &State) -> impl Iterator<Item = &'a ArmourEntry> + use<'a> {
+    let bare = match state {
+        State::Missing => true,
+        // A peg foot cannot wear a boot.
+        State::Fitted { item, .. } => matches!(kind, Kind::Foot | Kind::Toe) && bionics::def(item).is_some_and(|d| d.tier == Tier::Wooden),
+        _ => false,
+    };
+    armour.iter().filter(move |e| !bare && e.coverage.covers_body_part(kind))
+}
+
+/// Rolls every guarding layer: penetration lowers the rating, then a layer deflects (below half the
+/// rating), halves (below the rating; sharp turns blunt) or lets the blow pass. Returns what is left.
+pub fn armour_roll(rng: &mut Rng, armour: &Armour, (kind, state): (Kind, &State), mut category: ArmourCategory, mut amount: f32, penetration: f32) -> (f32, ArmourCategory) {
+    for layer in guards(armour, kind, state) {
+        let rating = layer.rating.for_category(category) - penetration.clamp(0.0, 1.0);
+        if rating <= 0.0 {
+            continue;
+        }
+        let roll = rng.f32();
+        if roll < rating / 2.0 {
+            return (0.0, category);
+        }
+        if roll < rating {
+            amount /= 2.0;
+            if category == ArmourCategory::Sharp {
+                category = ArmourCategory::Blunt;
+            }
         }
     }
-    out
+    (amount, category)
 }
 
-/// The armour slot that guards a part, `None` when nothing can: a missing part, hands and fingers
-/// (gloves are not armour), and the foot a wooden leg replaced.
-pub fn slot_for(kind: Kind, state: &State) -> Option<Slot> {
-    match state {
-        State::Missing => return None,
-        // A peg foot cannot wear a boot.
-        State::Fitted { item, .. } if matches!(kind, Kind::Foot | Kind::Toe) && bionics::def(item).is_some_and(|d| d.tier == Tier::Wooden) => return None,
-        _ => {}
-    }
-    Some(match kind {
-        Kind::Head | Kind::Brain | Kind::Eye | Kind::Ear | Kind::Nose | Kind::Jaw => Slot::Head,
-        Kind::Torso | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney | Kind::Stomach | Kind::Spine | Kind::Arm => Slot::Chest,
-        Kind::Leg => Slot::Legs,
-        Kind::Foot | Kind::Toe => Slot::Feet,
-        Kind::Hand | Kind::Finger | Kind::Neck => return None,
-    })
+/// Whether worn armour can stop this source at all (vanilla's `bypasses_armor` sources cannot be).
+pub fn armour_applies(source: &str) -> bool {
+    !matches!(
+        source.rsplit(':').next(),
+        Some("fall" | "fly_into_wall" | "ender_pearl" | "stalagmite" | "in_wall" | "cramming" | "drown" | "starve" | "freeze" | "magic" | "indirect_magic" | "wither" | "sonic_boom" | "generic" | "dry_out" | "outside_border")
+    )
 }
 
-/// Minecraft's own armour formula: `raw x (1 - clamp(max(p/5, p - raw/(2 + t/4)), 0, 20)/25)`.
-pub fn reduce(raw: f32, (points, toughness): (f32, f32)) -> f32 {
-    let guarded = (points / 5.0).max(points - raw / (2.0 + toughness / 4.0)).clamp(0.0, 20.0);
-    raw * (1.0 - guarded / 25.0)
+/// Whether the attacker's weapon or natural attack is what strikes, so its penetration counts.
+pub fn weapon_strikes(source: &str) -> bool {
+    matches!(source.rsplit(':').next(), Some("mob_attack" | "player_attack" | "mob_attack_no_aggro" | "arrow" | "trident"))
 }
 
 /// Aim skill of an NPC attacker that is not a colonist: raiders by role, any other mob unskilled.
@@ -95,11 +97,7 @@ pub fn aim_part(body: &Body, rng: &mut Rng, skill: u32, damage: Damage, organ_re
                 Kind::Neck => 0.01 + 0.20 * t,
                 _ => return None,
             };
-            let bare = armour.is_some_and(|a| {
-                slot_for(p.kind, &p.state)
-                    .and_then(|s| Slot::ARMOUR.iter().position(|x| *x == s))
-                    .is_none_or(|k| a[k].0 <= 0.0)
-            });
+            let bare = armour.is_some_and(|a| guards(a, p.kind, &p.state).next().is_none());
             Some((i, if bare { weight * (1.0 + 2.0 * t) } else { weight }))
         })
         .collect();
@@ -147,9 +145,8 @@ pub struct Landed {
     pub death: Option<Death>,
 }
 
-/// Puts a hit on a body. With `armour` the part it lands on is guarded by its own slot's piece (the
-/// engine's `fin`, which spreads one armour value over the whole body, is not used); without it the
-/// vanilla result `fin` stands for the whole hit.
+/// Puts a hit on a body. With `armour` the layers over the part it lands on are rolled on `fin`
+/// (vanilla's own armour reduction is removed from colonists); without it `fin` stands whole.
 pub fn apply_hit(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>) -> Landed {
     apply_hit_in(body, rng, hit, armour, 1.0)
 }
@@ -157,18 +154,18 @@ pub fn apply_hit(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armo
 /// [`apply_hit`] with the room's infection factor (`infection::cleanliness_factor`; 1.0 outdoors or unknown).
 pub fn apply_hit_in(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32) -> Landed {
     let kind = damage_kind(&hit.source, hit.weapon.as_deref(), hit.attacker.as_deref());
-    apply_hit_kind(body, rng, hit, armour, cleanliness_factor, kind)
+    apply_hit_kind(body, rng, hit, armour, cleanliness_factor, kind, 0.0)
 }
 
-pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32, kind: HitKind) -> Landed {
+pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32, kind: HitKind, penetration: f32) -> Landed {
     let mut blows = Vec::new();
     match kind {
         HitKind::Instant => body.slay(),
         HitKind::Diffuse => blows = body.damage_diffuse_cold(rng, hit.fin * DAMAGE_SCALE, hit.source.rsplit(':').next() == Some("freeze")),
         HitKind::Wound(_) | HitKind::Profiled(_) => {
-            let (kind, bleed, pain, organ_reach, spread) = match kind {
-                HitKind::Wound(kind) => (kind, None, None, None, 0.0),
-                HitKind::Profiled(profile) => (profile.injury, profile.bleed, profile.pain, profile.organ_reach, profile.spread),
+            let (mut kind, category, mut bleed, mut pain, organ_reach, spread) = match kind {
+                HitKind::Wound(kind) => (kind, kind.armour_category(), None, None, None, 0.0),
+                HitKind::Profiled(profile) => (profile.injury, profile.armour, profile.bleed, profile.pain, profile.organ_reach, profile.spread),
                 _ => unreachable!(),
             };
             let picked = hit
@@ -177,13 +174,20 @@ pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<
                 .and_then(|(k, s)| body.find(k, s))
                 .unwrap_or_else(|| body.pick_with_organ_reach(rng, kind, organ_reach));
             let outer = body.landing(picked);
-            let amount = match armour {
-                Some(a) => match slot_for(body.parts[outer].kind, &body.parts[outer].state).and_then(|s| Slot::ARMOUR.iter().position(|x| *x == s)) {
-                    Some(k) => reduce(hit.raw, a[k]),
-                    None => hit.raw,
-                },
+            let amount = match armour.filter(|_| armour_applies(&hit.source)) {
+                Some(a) => {
+                    let part = &body.parts[outer];
+                    let (amount, left) = armour_roll(rng, a, (part.kind, &part.state), category, hit.fin, penetration);
+                    if left != category {
+                        (kind, bleed, pain) = (Damage::Blunt, None, None);
+                    }
+                    amount
+                }
                 None => hit.fin,
             };
+            if amount <= 0.0 {
+                return Landed { blows, dealt: 0.0, death: body.death() };
+            }
             let idx = match hit.ray {
                 Some(ray) => body.route_deep_hit(outer, &ray, kind, amount, organ_reach),
                 None => outer,

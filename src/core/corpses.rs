@@ -28,7 +28,8 @@
 //!
 //! Gear: what the dead wore and held stays on the corpse ([`Corpse::apparel`], [`Corpse::gear`]).
 //! [`Camp::strip_body`] takes it off onto the ground for the haulers; as in the colony sim, apparel (garments
-//! and armour) is tainted, held tools and weapons are not. A burial buries what is still on the body.
+//! and armour) is tainted, held tools and weapons are not. The pack stacks follow the gear under the same key;
+//! players loot them (`cargo_drop`), and a burial drops what is left beside the grave.
 
 use super::camp::{Camp, SOCIAL_EVERY};
 use super::jobs::{Detail, Job, JobKey};
@@ -246,7 +247,7 @@ pub struct Corpse {
     /// The armour and held items still on it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gear: Vec<Gear>,
-    /// Where the world keeps the gear's stacks (0: none).
+    /// Where the world keeps the gear's stacks, then the pack's (0: none).
     #[serde(default)]
     pub gear_key: u128,
     #[serde(default)]
@@ -322,7 +323,7 @@ impl Corpse {
 
     /// Whether anything is left to strip.
     pub fn dressed(&self) -> bool {
-        !self.apparel.is_empty() || !self.gear.is_empty()
+        !self.apparel.is_empty() || !self.gear.is_empty() || self.gear_key != 0
     }
 
     /// Nothing is left of it.
@@ -723,14 +724,17 @@ impl Camp {
     /// Buries record `k` at `to`: a graveyard spot gets its named gravestone, a grave block takes it as it stands.
     fn lay_to_rest(&mut self, w: &mut dyn World, k: usize, to: Pos, now: u64) -> Result<(), super::Reason> {
         let named = self.spot_at(to);
+        // What was not looted drops beside the grave.
+        let c = &mut self.corpses[k];
+        if c.gear_key != 0 {
+            w.spill_gear(c.gear_key, [to[0], to[1] + 1, to[2]], &[], &c.gear)?;
+            c.gear.clear();
+            c.gear_key = 0;
+        }
         if let Some((_, facing)) = named {
             w.lay_grave(to, facing, &self.corpses[k].name, self.corpses[k].died / DAY)?;
         }
         let c = self.corpses.remove(k);
-        // What is still on the body is buried with it.
-        if c.gear_key != 0 {
-            w.discard_gear(c.gear_key);
-        }
         if let Some(m) = self.memorials.iter_mut().find(|m| m.name == c.name && m.died == c.died) {
             m.buried = Some(to);
         }

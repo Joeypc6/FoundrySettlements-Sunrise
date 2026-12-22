@@ -1535,6 +1535,13 @@ impl World for SunriseWorld<'_, '_> {
         Ok(())
     }
 
+    fn service_converter(&mut self, pos: Pos) -> Result<(), Reason> {
+        let (grid, dirty) = self.power.as_mut().ok_or_else(|| Reason::Refused("converter repair unavailable".into()))?;
+        grid.service_converter(pos)?;
+        **dirty = true;
+        Ok(())
+    }
+
     fn raid_generators(&self, heart: Pos, radius: i32) -> Vec<Pos> {
         let Some((power, _)) = &self.power else { return Vec::new() };
         let home = crate::core::claims::chunk(heart);
@@ -1848,10 +1855,6 @@ impl World for SunriseWorld<'_, '_> {
         Ok(())
     }
 
-    fn discard_gear(&mut self, key: u128) {
-        self.cargo.remove(&key);
-    }
-
     fn lay_grave(&mut self, pos: Pos, facing: u8, name: &str, day: u64) -> Result<(), Reason> {
         let state = {
             let host = self.host.borrow();
@@ -1940,6 +1943,21 @@ impl World for SunriseWorld<'_, '_> {
         let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return 0 };
         let host = self.host.borrow();
         cargo.stacks.iter().filter(|s| super::loom::is_plain(s) && super::state::logical_item_id(&**host, &ItemResource::of(s)).as_deref() == Some(item)).map(|s| s.count()).sum()
+    }
+
+    fn has_room(&self, p: Pos, item: &str) -> bool {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return false };
+        let Some(stack) = Identifier::parse(item).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1)) else { return false };
+        let res = ItemResource::of(&stack);
+        let mut room = false;
+        // Always aborted: a probe only.
+        let _ = host.transaction(|h, tx| -> Result<(), ()> {
+            room = cap.insert(h, tx, &res, 1).unwrap_or(0) == 1;
+            Err(())
+        });
+        room
     }
 
     fn furnace_slots(&self, p: Pos) -> Option<crate::core::furnace_orders::FurnaceSlots> {
@@ -2471,9 +2489,19 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
-    fn armour(&self, c: ColonistId) -> Option<[(f32, f32); 4]> {
-        self.living(c)?;
-        Some(crate::core::body_armour::armour_from_equipment(&self.equipment(c)))
+    fn armour(&self, c: ColonistId) -> Option<crate::core::body_armour::Armour> {
+        let living = self.living(c)?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        Some([Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet]
+            .into_iter()
+            .filter_map(|slot| living.with_equipment(host, slot_of(slot), |v| v.project()).flatten())
+            .filter_map(|stack| super::armour_data::resolve_stack(host, &stack))
+            .collect())
+    }
+
+    fn penetration(&self, hit: &Hit) -> f32 {
+        super::weapon_profiles::hit_penetration(hit)
     }
 
     fn hit_kind(&self, hit: &Hit) -> crate::core::body::HitKind {
@@ -4506,6 +4534,26 @@ impl World for SunriseWorld<'_, '_> {
             }
             let want = left;
             let got = host.transaction(|h, tx| cap.extract(h, tx, &res, want).map_err(|_| ())).unwrap_or(0);
+            left -= got.min(left);
+        }
+        n - left
+    }
+
+    fn stock_take_plain(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else { return 0 };
+        let mut left = n;
+        for i in 0..cap.size(host) {
+            if left == 0 {
+                break;
+            }
+            let Some(res) = cap.resource(host, i) else { continue };
+            if !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) || super::state::logical_item_id(host, &res).as_deref() != Some(item) {
+                continue;
+            }
+            let want = left;
+            let got = host.transaction(|h, tx| cap.extract_at(h, tx, i, &res, want).map_err(|_| ())).unwrap_or(0);
             left -= got.min(left);
         }
         n - left

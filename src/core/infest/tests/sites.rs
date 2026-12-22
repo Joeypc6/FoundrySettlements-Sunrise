@@ -30,6 +30,18 @@ fn flood_fill_is_connected_bounded_and_miner_avoids_known_cells() {
 }
 
 #[test]
+fn jade_names_spawners_and_nest_cells_only() {
+    let mut camp = Camp::new(1, "Mine", [0, 64, 0]);
+    let rules = Settings::default();
+    register_spawner(&mut camp, [1, 2, 3], INSECTS[0], &rules).unwrap();
+    register_nest(&mut camp, vec![[5, 2, 3], [6, 2, 3]], &rules).unwrap();
+    for pos in [[1, 2, 3], [6, 2, 3]] {
+        assert_eq!(jade_line(&camp, pos).unwrap().to_english(), "Insect nest");
+    }
+    assert!(jade_line(&camp, [9, 2, 3]).is_none());
+}
+
+#[test]
 fn disabling_sites_prevents_new_records() {
     let mut camp = Camp::new(1, "Mine", [0, 64, 0]);
     let rules = Settings { sites: false, ..Settings::default() };

@@ -3,6 +3,7 @@ use crate::core::blueprint::{Blueprint, Part};
 use crate::core::craft_permission::{Answer, Candidate, Station};
 use crate::core::colonist_requests::{def::{craft_kind, Registry}, run::{self, RequestError}};
 use crate::core::jobs::{Detail, Job};
+use crate::core::power_machines::{smelt_recipe, ConsumerKind, ConsumerState, ELECTRIC_FURNACE_SMELT_TICKS};
 use crate::core::screens::{self, Click, Live, Screen};
 
 fn flat_floor(m: &mut Mock, min: Pos, max: Pos) {
@@ -282,4 +283,106 @@ fn a_cheaper_recipe_at_a_missing_station_does_not_block_one_the_colony_can_work(
         camp.answer_craft(STAIRS, Some(Answer::Allowed));
         assert_eq!(crafts(&plan(&mut camp, &m)), vec![(STAIRS.to_owned(), 3)]);
     }
+}
+
+/// The engine's furnace step over a mock container, with the core's power and recipe code.
+fn run_machine(machine: &mut ConsumerState, m: &mut Mock, at: Pos, ticks: u32, powered: bool) {
+    for _ in 0..ticks {
+        machine.stored_eu = if powered { machine.capacity_eu() } else { 0 };
+        let inside = m.containers.get_mut(&at).unwrap();
+        let found = inside.keys().find_map(|i| smelt_recipe(i).map(|out| (i.clone(), out)));
+        if !machine.advance_smelt(found.is_some(), 100) {
+            continue;
+        }
+        let (input, out) = found.unwrap();
+        *inside.get_mut(&input).unwrap() -= 1;
+        inside.retain(|_, n| *n > 0);
+        add(inside, out, 1);
+    }
+}
+
+#[test]
+fn a_powered_electric_furnace_takes_over_a_craft_and_survives_an_outage() {
+    use crate::core::jobs::Action;
+    use crate::core::power_machines::ELECTRIC_FURNACE;
+    const SAND: &str = "minecraft:sand";
+    const GLASS: &str = "minecraft:glass";
+    const MACHINE: Pos = [9, 64, 8];
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    add(m.containers.get_mut(&STOCK).unwrap(), SAND, 12);
+    m.making = vec![cand(&[(SAND, 1)], GLASS, 1, Station::Furnace)];
+    camp.place_order(bp(GLASS, 12), [4, 64, 4], 0, None, &[], None).unwrap();
+    camp.tick(&mut m);
+    camp.answer_craft(GLASS, Some(Answer::Allowed));
+    camp.rt.stockpiles = vec![STOCK];
+    camp.rt.smelters = vec![MACHINE];
+    m.blocks.insert(MACHINE, BlockView::Block { id: ELECTRIC_FURNACE.into(), mature: false });
+    m.containers.insert(MACHINE, Counts::new());
+
+    // Without power the colonist does the work by hand.
+    let job = plan(&mut camp, &m).remove(0);
+    let task = camp.stage_job(0, &job, &m, 0).unwrap();
+    assert_eq!(task.stages.iter().filter(|s| matches!(s.action, Action::Craft { .. })).count(), 8);
+    camp.colonists[0].task = Some(task);
+    camp.abort(0);
+
+    // Powered: take the input, hand it to the machine, done.
+    camp.rt.powered_furnaces = vec![MACHINE];
+    let job = plan(&mut camp, &m).remove(0);
+    assert_eq!(job.at, MACHINE);
+    let task = camp.stage_job(0, &job, &m, 0).unwrap();
+    assert!(!task.stages.iter().any(|s| matches!(s.action, Action::Craft { .. })));
+    assert!(matches!(&task.stages.back().unwrap().action, Action::Put { to: MACHINE, item, count: 8, .. } if item == SAND));
+    assert_eq!(task.reserved, vec![(STOCK, SAND.to_owned(), 8)]);
+
+    // The handoff happens, and priorities alone pick the worker's next job.
+    let id = camp.colonists[0].id;
+    for stage in &task.stages {
+        match &stage.action {
+            Action::Take { from, face, item, count, .. } => assert_eq!(m.take(id, *from, *face, item, *count), Ok(*count)),
+            Action::Put { to, face, item, count } => assert_eq!(m.put(id, *to, *face, item, *count), Ok(*count)),
+            _ => {}
+        }
+    }
+    let at = [3, 64, 3];
+    camp.rt.board = vec![
+        Job { key: JobKey::Dig { pos: at }, at, urgent: false, detail: Detail::Dig { tool: ToolKind::Pickaxe, ticks: 20 } },
+        Job { key: JobKey::Tidy { pos: at }, at, urgent: false, detail: Detail::Tidy { block: "minecraft:dirt".into(), rank: 0 } },
+    ];
+    camp.colonists[0].priorities.set(Work::Mine, 3);
+    camp.colonists[0].priorities.set(Work::Clean, 1);
+    assert!(matches!(camp.choose(0, &m).map(|j| j.key), Some(JobKey::Tidy { .. })));
+    camp.colonists[0].priorities.set(Work::Clean, 4);
+    assert!(matches!(camp.choose(0, &m).map(|j| j.key), Some(JobKey::Dig { .. })));
+
+    // The machine's own processing, cut off after three items.
+    let mut machine = ConsumerState::new(ConsumerKind::ElectricFurnace);
+    run_machine(&mut machine, &mut m, MACHINE, 3 * ELECTRIC_FURNACE_SMELT_TICKS + 1, true);
+    assert_eq!(m.containers[&MACHINE], Counts::from([(SAND.into(), 5), (GLASS.into(), 3)]));
+    camp.rt.powered_furnaces.clear();
+    run_machine(&mut machine, &mut m, MACHINE, ELECTRIC_FURNACE_SMELT_TICKS, false);
+    assert_eq!(m.containers[&MACHINE][GLASS], 3);
+    let mut board = plan(&mut camp, &m);
+    camp.plan_professions(&m, &mut board);
+    assert!(crafts(&board).is_empty());
+    assert!(!board.iter().any(|j| matches!(j.detail, Detail::SmeltUnload { .. })));
+
+    // A full machine is emptied even with input left, so it cannot stall.
+    m.full.push(MACHINE);
+    let mut board = Vec::new();
+    camp.plan_professions(&m, &mut board);
+    assert!(board.iter().any(|j| matches!(&j.detail, Detail::SmeltUnload { output, count: 3 } if output == GLASS)));
+    m.full.clear();
+
+    // Power returns: the batch finishes and is collected once.
+    run_machine(&mut machine, &mut m, MACHINE, 5 * ELECTRIC_FURNACE_SMELT_TICKS, true);
+    assert_eq!(m.containers[&MACHINE], Counts::from([(GLASS.into(), 8)]));
+    let mut board = Vec::new();
+    camp.plan_professions(&m, &mut board);
+    assert!(crafts(&board).is_empty());
+    let unloads: Vec<_> = board.iter().filter(|j| matches!(&j.detail, Detail::SmeltUnload { output, count: 8 } if output == GLASS)).collect();
+    assert_eq!(unloads.len(), 1);
 }

@@ -7,10 +7,10 @@
 //!   `core::body::Infection`, `core::body::Medicine`, `core::body::heal_per_day`, and `core::infection`.
 
 use super::body::{Blow, Body, DAMAGE_SCALE, Damage, Death, HurtCtx, Infection, Kind, Medicine, Rest, Rng, State, heal_per_day};
-use super::body_armour::{Armour, slot_for};
+use super::body_armour::{Armour, armour_roll};
+use super::damage_types::ArmourCategory;
 use super::infection::{self, InfectionEvent};
 use super::rules::Rules;
-use super::Slot;
 use serde::{Deserialize, Serialize};
 
 /// Surface burn pain multiplier per HP compared to cuts/blunt wounds.
@@ -128,15 +128,6 @@ pub fn burn_scar_chance(original: f32, tended: Option<f32>) -> f32 {
     }
 }
 
-/// Fire-protection multiplier from armour worn on `slot` (1.0 = unprotected, down to 0.45).
-pub fn fire_protection_factor(armour: Option<&Armour>, slot: Option<Slot>) -> f32 {
-    let (Some(a), Some(s)) = (armour, slot) else { return 1.0 };
-    let Some(k) = Slot::ARMOUR.iter().position(|x| *x == s) else { return 1.0 };
-    let (points, toughness) = a[k];
-    let reduction = (points * 0.025 + toughness * 0.02).clamp(0.0, 0.55);
-    1.0 - reduction
-}
-
 /// Picks an outer living/present body part for a burn, biased by heat source and firefighting role.
 pub fn pick_burn_part(body: &Body, rng: &mut Rng, source: BurnSource, firefighting: bool) -> usize {
     let mut candidates: Vec<(usize, f32)> = Vec::new();
@@ -232,8 +223,11 @@ pub fn apply_colonist_burn(
     for _ in 0..hits {
         let picked = pick_burn_part(body, rng, source, firefighting);
         let idx = body.landing(picked);
-        let slot = slot_for(body.parts[idx].kind, &body.parts[idx].state);
-        let amount = per_hit * fire_protection_factor(armour, slot);
+        let part = &body.parts[idx];
+        let amount = armour.map_or(per_hit, |a| armour_roll(rng, a, (part.kind, &part.state), ArmourCategory::Heat, per_hit, 0.0).0);
+        if amount <= 0.0 {
+            continue;
+        }
         let ctx = HurtCtx::roll(rng, cleanliness_factor);
         let hit = body.hurt_spill(idx, amount, Damage::Burn, ctx, None, None);
         burn_points += hit.iter().map(|b| b.damage).sum::<f32>();
