@@ -400,6 +400,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         if screen == Screen::Infestation {
             super::infest::view::populate(&*host, &camp, &mut live);
         }
+        if screen == Screen::Golems {
+            live.golems = super::mobs::golems::count_colony_golems(host, level, camp.colony_id, &crate::core::claims::Claim::of(&camp));
+        }
         if let Screen::Animal(animal_uuid) = screen {
             let player = host.player(viewer);
             super::mobs::pack::populate_live(host, state, player, animal_uuid, &mut live);
@@ -504,6 +507,31 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     if matches!(screen, Screen::Animals(_)) && let Click::Animal(ref animal_click @ (crate::core::animals::AnimalClick::SetOrder { .. } | crate::core::animals::AnimalClick::Slaughter { .. } | crate::core::animals::AnimalClick::ToggleTame { .. })) = click {
         handle_herd_click(host, player, uuid, &camp_id, screen, animal_click, id.scroll);
         return;
+    }
+    if screen == Screen::Golems && let Click::Mob(crate::core::mobs::MobClick::OrderGolem { kind, pos }) = click {
+        if let Some(level) = host.level(DIMENSION) {
+            let living = with_state(|s| {
+                s.camps
+                    .iter()
+                    .find(|c| c.owner == camp_id.0 && c.name == camp_id.1)
+                    .map(|c| (c.colony_id, crate::core::claims::Claim::of(c)))
+            })
+            .map_or(0, |(cid, claim)| super::mobs::golems::count_colony_golems(host, level, cid, &claim));
+            let next = with_state(|s| {
+                let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+                if !camp.admits(uuid) {
+                    return None;
+                }
+                if camp.can(uuid, crate::core::permissions::Action::ManageHuts)
+                    && crate::core::mobs::golems::order(camp, kind, pos, living).is_some()
+                {
+                    s.dirty = true;
+                }
+                Some(screen)
+            });
+            go_next(host, player, uuid, camp_id, screen, next, id.scroll);
+            return;
+        }
     }
     if let Screen::Butcher(pos) = screen {
         let entity = player.body(&*host).map(|b| b.entity());

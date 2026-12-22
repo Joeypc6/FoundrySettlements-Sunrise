@@ -2084,6 +2084,15 @@ pub trait World {
     fn spawn_caravan_animal(&mut self, _kind: &str, _at: Vec3, _leader: u128) -> Result<u128, ()> {
         Err(())
     }
+    fn colony_golems(&self, _colony_id: u32, _claim: &claims::Claim) -> Vec<(u64, String, Vec3, f32, f32)> {
+        Vec::new()
+    }
+    fn build_golem(&mut self, _c: ColonistId, _colony_id: u32, _claim: &claims::Claim, _kind: mobs::GolemKind, _pos: Pos) -> Result<(), Reason> {
+        Err(Reason::Refused("golem building unsupported".into()))
+    }
+    fn repair_golem(&mut self, _c: ColonistId, _target: u64, _amount: f32) -> Result<(), Reason> {
+        Err(Reason::Refused("golem repair unsupported".into()))
+    }
 }
 
 /// Squared distance from an entity position to a block centre.

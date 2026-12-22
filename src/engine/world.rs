@@ -2739,6 +2739,66 @@ impl World for SunriseWorld<'_, '_> {
         super::mobs::pack::spawn_caravan_animal(host, level, kind, at, leader)
     }
 
+    fn colony_golems(&self, colony_id: u32, claim: &crate::core::claims::Claim) -> Vec<(u64, String, Vec3, f32, f32)> {
+        let mut host = self.host.borrow_mut();
+        let golems = super::mobs::golems::colony_golems(&mut **host, self.level, colony_id, claim);
+        let mut known = self.known.borrow_mut();
+        golems
+            .into_iter()
+            .map(|(_, uuid, kind, pos, health, max_health)| {
+                let handle = creature_handle(uuid);
+                known.insert(handle, uuid);
+                (handle, kind, pos, health, max_health)
+            })
+            .collect()
+    }
+
+    fn build_golem(&mut self, c: ColonistId, colony_id: u32, claim: &crate::core::claims::Claim, kind: crate::core::mobs::GolemKind, pos: Pos) -> Result<(), Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let staged = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let cargo = self.cargo.get(&uuid).ok_or(Reason::Unloaded)?;
+            let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+            for &(item, count) in crate::core::mobs::golems::materials(kind) {
+                for _ in 0..count {
+                    staged.take_one(host, item).ok_or_else(|| Reason::WaitingFor(item.into()))?;
+                }
+            }
+            staged
+        };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        super::mobs::golems::spawn_colony_golem(host, level, colony_id, claim, kind, pos)?;
+        if let Some(cargo) = self.cargo.get_mut(&uuid) {
+            cargo.stacks = staged.stacks;
+        }
+        Ok(())
+    }
+
+    fn repair_golem(&mut self, c: ColonistId, target: u64, amount: f32) -> Result<(), Reason> {
+        let golem_uuid = self.known.borrow().get(&target).copied().ok_or(Reason::Unloaded)?;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let staged = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let cargo = self.cargo.get(&uuid).ok_or(Reason::Unloaded)?;
+            let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+            staged
+                .take_one(host, crate::core::mobs::golems::IRON_INGOT)
+                .ok_or_else(|| Reason::WaitingFor(crate::core::mobs::golems::IRON_INGOT.into()))?;
+            staged
+        };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        if super::mobs::golems::repair_colony_golem(host, level, golem_uuid, amount)? {
+            if let Some(cargo) = self.cargo.get_mut(&uuid) {
+                cargo.stacks = staged.stacks;
+            }
+        }
+        Ok(())
+    }
+
     fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
         let r = radius as f64;
         let min = [around[0] as f64 - r, around[1] as f64 - 8.0, around[2] as f64 - r];

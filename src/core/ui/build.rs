@@ -338,7 +338,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
         return match id.act {
             Act::Close => Some(Click::Close),
             Act::Back => Some(Click::Open(match t.screen {
-                Screen::Animal(_) => Screen::Animals(0),
+                Screen::Animal(_) | Screen::Golems => Screen::Animals(0),
                 Screen::HutAnimals(wp) => Screen::Hut(wp),
                 _ => Screen::Camp,
             })),

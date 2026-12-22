@@ -258,6 +258,7 @@ pub struct Live {
     pub viewer_pos: Option<super::Pos>,
     /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
     pub pack: Option<super::mobs::ui_pack::PackLive>,
+    pub golems: usize,
     pub herd: Vec<super::animals::ui_tab::HerdLive>,
     pub wild: Vec<super::animals::ui_tab::WildLive>,
     /// The animal the open animal window shows.
