@@ -57,7 +57,7 @@ fn costs_are_taken_only_at_the_start_and_a_short_stock_waits() {
     assert!(camp.research.queue_wait.is_some());
     assert_eq!(in_stock(&m, "minecraft:stone_bricks"), 31);
 
-    stock(&mut m, "minecraft:stone_bricks", 40);
+    stock(&mut m, "minecraft:stone_bricks", 9);
     run(&mut camp, &mut m, 2);
     assert_eq!(camp.research.active[0].id, "foundry/masonry");
     assert_eq!(camp.research.queue, ["foundry/metallurgy"]);

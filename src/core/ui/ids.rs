@@ -135,8 +135,6 @@ impl Act {
         Act::ResearchSelect,
         Act::ResearchStart,
         Act::ResearchCancel,
-        Act::ResearchQueue,
-        Act::ResearchUnqueue,
         Act::DamageRepair,
         // FACTIONS-EVO U1 (begin)
         Act::FactionSelect,
@@ -145,6 +143,8 @@ impl Act {
         // FACTIONS-EVO U1 (end)
         Act::OrderRecipe,
         Act::RequestRecipe,
+        Act::ResearchQueue,
+        Act::ResearchUnqueue,
         Act::SheetTab,
         Act::SheetRow,
         Act::WorkCell,
