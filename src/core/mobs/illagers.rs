@@ -51,6 +51,9 @@ pub struct IllagerState {
     /// Players whose running Bad Omen was already counted.
     #[serde(default)]
     pub omened: Vec<u128>,
+    /// The running raid's evokers, dead ones included: only their vexes are the raid's.
+    #[serde(default)]
+    pub evokers: Vec<u128>,
     /// First tick each patrol member was seen in reach.
     #[serde(skip)]
     pub patrol: BTreeMap<u128, u64>,
@@ -202,7 +205,27 @@ pub fn launched(camp: &mut Camp, culture: Culture) {
     }
 }
 
-pub(crate) fn tick(_camp: &mut Camp, _w: &mut dyn World, _now: u64) {}
+pub(crate) fn tick(camp: &mut Camp, _w: &mut dyn World, _now: u64) {
+    remember_evokers(camp);
+}
+
+pub fn remember_evokers(camp: &mut Camp) {
+    let Some(raid) = camp
+        .raids
+        .active
+        .as_ref()
+        .filter(|r| r.culture == Culture::Illager)
+    else {
+        return;
+    };
+    for member in raid.points.iter().flat_map(|p| &p.members) {
+        if member.kind == crate::core::raiders::EVOKER
+            && !camp.illagers.evokers.contains(&member.uuid)
+        {
+            camp.illagers.evokers.push(member.uuid);
+        }
+    }
+}
 
 pub fn ended(camp: &mut Camp, culture: Culture) {
     camp.illagers.sweep_vexes |= culture == Culture::Illager;

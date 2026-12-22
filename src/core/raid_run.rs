@@ -302,8 +302,8 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
         ship_blocks.append(&mut point.ship_blocks);
     }
     let (culture, initial, started) = (raid.culture, raid.initial, raid.started);
-    super::mobs::illagers::ended(camp, culture);
     let spawns: Vec<Pos> = raid.points.iter().map(|p| p.spawn).collect();
+    super::mobs::illagers::ended(camp, culture);
     camp.raids.restore.append(&mut blocks);
     if why == Ending::Defeated {
         camp.raids.ship_restore.append(&mut ship_blocks);

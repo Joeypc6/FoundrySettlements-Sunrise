@@ -1,6 +1,7 @@
 //! MOBS G5a: what the world shows the Illager culture (MOBS 11.2): patrols, outposts, Bad Omen and leftover vexes.
 
 use crate::core::Pos;
+use crate::core::animals::volatile_oil::thrower_uuid;
 use crate::core::camp::Camp;
 use crate::core::claims::{Claim, chunk};
 use crate::core::mobs::illagers::{
@@ -16,6 +17,9 @@ use std::sync::{Mutex, MutexGuard};
 const EVERY: u64 = 20;
 const LOCATE_EVERY: u64 = 1_200;
 const OUTPOST: &str = "minecraft:pillager_outpost";
+const VEX: &str = "minecraft:vex";
+/// A vex seen owned by one of the raid's evokers; the owner cannot be read once that evoker is gone.
+const VEX_TAG: &str = "foundry_raid_vex";
 
 /// Where outpost captains fell; the death hook only queues.
 static CAPTAINS: Mutex<Vec<Pos>> = Mutex::new(Vec::new());
@@ -26,7 +30,7 @@ fn captains() -> MutexGuard<'static, Vec<Pos>> {
 
 pub fn register(_r: &mut dyn Registrar) {}
 
-fn flag(host: &dyn Host, entity: EntityRef, key: &str) -> bool {
+fn flag(host: &mut dyn ServerHost, entity: EntityRef, key: &str) -> bool {
     entity
         .nbt(host)
         .is_some_and(|nbt| matches!(nbt.get(&JavaString::from(key)), Some(Tag::Byte(v)) if *v != 0))
@@ -92,16 +96,48 @@ fn ominous_players(host: &dyn ServerHost, level: LevelRef, camp: &Camp) -> Vec<u
         .collect()
 }
 
-fn patrol(host: &dyn ServerHost, level: LevelRef, camp: &Camp) -> Vec<u128> {
+fn patrol(host: &mut dyn ServerHost, level: LevelRef, camp: &Camp) -> Vec<u128> {
     let reach = camp.claim_radius * 16 + PATROL_REACH;
-    around(host, level, Claim::of(camp).heart(), reach, |e, kind| {
-        (kind == PILLAGER || kind == VINDICATOR)
-            && !raid_owned(host, e)
-            && flag(host, e, "Patrolling")
+    let illagers = around(&*host, level, Claim::of(camp).heart(), reach, |e, kind| {
+        (kind == PILLAGER || kind == VINDICATOR) && !raid_owned(&*host, e)
+    });
+    let mut members = Vec::new();
+    for e in illagers {
+        if flag(host, e, "Patrolling") {
+            members.extend(e.uuid(host));
+        }
+    }
+    members
+}
+
+fn vexes(host: &dyn ServerHost, level: LevelRef, camp: &Camp) -> Vec<EntityRef> {
+    let reach = camp.claim_radius * 16 + PATROL_REACH;
+    around(host, level, Claim::of(camp).heart(), reach, |_, kind| {
+        kind == VEX
     })
-    .into_iter()
-    .filter_map(|e| e.uuid(host))
-    .collect()
+}
+
+fn tag_vexes(host: &mut dyn ServerHost, level: LevelRef, camp: &Camp) {
+    for vex in vexes(&*host, level, camp) {
+        let owner = vex
+            .nbt(host)
+            .and_then(|nbt| match nbt.get(&JavaString::from("owner")) {
+                Some(Tag::IntArray(ints)) => thrower_uuid(ints),
+                _ => None,
+            });
+        if owner.is_some_and(|id| camp.illagers.evokers.contains(&id)) {
+            let _ = vex.add_tag(host, VEX_TAG);
+        }
+    }
+}
+
+/// Discards the ended raid's vexes; one whose owner was never confirmed stays.
+fn sweep_vexes(host: &mut dyn ServerHost, level: LevelRef, camp: &Camp) {
+    for vex in vexes(&*host, level, camp) {
+        if vex.tags(&*host).is_some_and(|t| t.contains(VEX_TAG)) {
+            let _ = vex.discard(host);
+        }
+    }
 }
 
 fn held(host: &dyn ServerHost, level: LevelRef, at: Pos) -> bool {
@@ -120,20 +156,20 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     let slain = std::mem::take(&mut *captains());
     let mut cleared: Vec<Pos> = Vec::new();
     for camp in &mut state.camps {
+        if !camp.illagers.evokers.is_empty() {
+            tag_vexes(host, level, camp);
+        }
         if std::mem::take(&mut camp.illagers.sweep_vexes) {
-            let reach = camp.claim_radius * 16 + PATROL_REACH;
-            for vex in around(&*host, level, Claim::of(camp).heart(), reach, |_, kind| {
-                kind == "minecraft:vex"
-            }) {
-                let _ = vex.discard(host);
-            }
+            sweep_vexes(host, level, camp);
+            camp.illagers.evokers.clear();
+            state.dirty = true;
         }
         if !camp.rt.mob_rules.illager_raids {
             continue;
         }
         let players = ominous_players(&*host, level, camp);
         state.dirty |= core::omen(camp, &players, now);
-        let members = patrol(&*host, level, camp);
+        let members = patrol(host, level, camp);
         state.dirty |= core::patrol_seen(camp, &members, now);
         if now % LOCATE_EVERY == 0 {
             let origin = Claim::of(camp).heart();
@@ -178,7 +214,7 @@ pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>)
     let Some(entity) = host.entity(event.entity) else {
         return;
     };
-    if raid_owned(&*host, entity) || !flag(&*host, entity, "PatrolLeader") {
+    if raid_owned(&*host, entity) || !flag(host, entity, "PatrolLeader") {
         return;
     }
     let Some(at) = entity.position(&*host) else {
