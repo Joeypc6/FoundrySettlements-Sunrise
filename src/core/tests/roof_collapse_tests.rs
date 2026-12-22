@@ -26,10 +26,22 @@ fn hall(m: &mut Mock) -> ((Pos, Pos), Pos) {
 /// A finished building whose blueprint holds one roof block.
 fn standing_roof(at: Pos) -> BuildOrder {
     let block = "minecraft:oak_planks".to_owned();
-    let part = Part { at: [0, 0, 0], block: block.clone(), item: block, facing: None, props: Vec::new() };
+    let part = Part {
+        at: [0, 0, 0],
+        block: block.clone(),
+        item: block,
+        facing: None,
+        props: Vec::new(),
+    };
     BuildOrder {
         id: 900,
-        blueprint: Blueprint { name: "test".into(), parts: vec![part], style: None, graves: Vec::new(), volume: None },
+        blueprint: Blueprint {
+            name: "test".into(),
+            parts: vec![part],
+            style: None,
+            graves: Vec::new(),
+            volume: None,
+        },
         origin: at,
         rot: 0,
         staging: None,
