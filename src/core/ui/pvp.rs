@@ -49,7 +49,7 @@ fn rows(b: &mut Rows, camp: &Camp) {
         let c = &camp.colonists[i];
         let picked = camp.rt.pvp.party.contains(&c.id);
         let label = Txt::key(if picked { "ui.foundry_settlements.pvp_picked" } else { "ui.foundry_settlements.pvp_pick" });
-        b.button(Some(camp.shown_name(c)), label, None, Click::Pvp(PvpClick::Toggle(c.id)), true, picked);
+        b.button(Some(Txt::from(&camp.shown_name(c))), label, None, Click::Pvp(PvpClick::Toggle(c.id)), true, picked);
     }
     for target in camp.rt.pvp.targets.iter().take(MAX_TARGET_ROWS) {
         let tip = target.refusal.map(|r| Txt::from(r.line()));
