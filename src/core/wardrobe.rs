@@ -77,8 +77,12 @@ impl Camp {
     pub(crate) fn sync_wardrobe(&mut self, w: &dyn World) {
         let crew: Vec<ColonistId> = self.colonists.iter().map(|c| c.id).collect();
         let mut have: BTreeMap<String, BTreeMap<Quality, u32>> = BTreeMap::new();
-        for (item, q, n) in w.garment_stock(&self.rt.stockpiles, &crew) {
+        let mut marked: BTreeMap<(String, Quality), u32> = BTreeMap::new();
+        for (item, q, tainted, n) in w.garment_stock(&self.rt.stockpiles, &crew) {
             if is_garment_item(&item) {
+                if tainted {
+                    *marked.entry((item.clone(), q)).or_default() += n;
+                }
                 *have.entry(item).or_default().entry(q).or_default() += n;
             }
         }
@@ -103,6 +107,27 @@ impl Camp {
                         }
                     };
                     self.wardrobe.push(g);
+                }
+                // Stacks marked by component (a command's) have no limbo record to carry the taint.
+                let mut unpaired = real.clone();
+                let mut backing: Vec<(&mut Garment, Quality)> = Vec::new();
+                for g in self.wardrobe.iter_mut().filter(|g| g.kind == kind && g.material == material) {
+                    // A record without a stack of its own quality stands for a plain (Normal) stack.
+                    let stack = match unpaired.get_mut(&g.quality) {
+                        Some(n) if *n > 0 => {
+                            *n -= 1;
+                            g.quality
+                        }
+                        _ => Quality::Normal,
+                    };
+                    backing.push((g, stack));
+                }
+                for q in Quality::ALL {
+                    let want = marked.get(&(item.clone(), q)).copied().unwrap_or(0) as usize;
+                    let known = backing.iter().filter(|(g, s)| *s == q && g.tainted).count();
+                    for (g, _) in backing.iter_mut().rev().filter(|(g, s)| *s == q && !g.tainted).take(want.saturating_sub(known)) {
+                        g.tainted = true;
+                    }
                 }
             }
         }

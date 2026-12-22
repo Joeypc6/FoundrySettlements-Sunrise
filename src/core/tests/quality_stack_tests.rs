@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 const SHIRT: &str = "foundry_settlements:wool_shirt";
 
-fn stock_of(list: &[(&str, Quality, u32)]) -> Option<Vec<(String, Quality, u32)>> {
-    Some(list.iter().map(|(i, q, n)| ((*i).to_owned(), *q, *n)).collect())
+fn stock_of(list: &[(&str, Quality, u32)]) -> Option<Vec<(String, Quality, bool, u32)>> {
+    Some(list.iter().map(|(i, q, n)| ((*i).to_owned(), *q, false, *n)).collect())
 }
 
 #[test]
@@ -223,4 +223,30 @@ fn refused_quality_replacement_records_the_plain_quality() {
     }).unwrap();
     camp.garment_crafted(0, &mut RefusingWorld, SHIRT, now);
     assert_eq!(camp.wardrobe.last().unwrap().quality, Quality::Normal);
+}
+
+#[test]
+fn marked_stack_enters_the_ledger_tainted() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    stock(&mut m, SHIRT, 2);
+    m.tainted_stored.insert((STOCK, SHIRT.into()), 1);
+    camp.sync_wardrobe(&m);
+    camp.sync_wardrobe(&m);
+    assert_eq!(camp.wardrobe.len(), 2);
+    assert_eq!(camp.wardrobe.iter().filter(|g| g.tainted).count(), 1);
+}
+
+#[test]
+fn marked_cargo_taints_an_existing_record() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let who = camp.colonists[0].id;
+    piece(&mut camp, Quality::Normal);
+    add(m.cargo.entry(who).or_default(), SHIRT, 1);
+    m.tainted_held.insert((who, SHIRT.into()), 1);
+    camp.sync_wardrobe(&m);
+    assert_eq!(camp.wardrobe.len(), 1);
+    assert!(camp.wardrobe[0].tainted);
 }

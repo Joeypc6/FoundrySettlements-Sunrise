@@ -663,6 +663,7 @@
   "block.foundry_settlements.horseshoe_pin": "At nalı kazığı",
   "status.foundry_settlements.breakdown_refuse": "Çalışmayı reddediyor: eğlenceye ihtiyacı var",
   "status.foundry_settlements.sick_in_bed": "Hasta yatağında",
+  "status.foundry_settlements.sick_in_bed_hypothermia": "Hasta yatağında (hipotermi)",
   "status.foundry_settlements.mischief_throw": "Öfkeyle fırlattı: %s",
   "status.foundry_settlements.mischief_break": "Öfkeyle bir bitkiyi ezdi",
   "status.foundry_settlements.billiards_wait": "Bilardo eşi bekliyor",

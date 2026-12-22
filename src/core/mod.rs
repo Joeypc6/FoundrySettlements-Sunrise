@@ -1667,8 +1667,8 @@ pub trait World {
         Err(Reason::Refused("cannot replace garment quality".into()))
     }
     /// The garment items in the stockpile containers and the colonists' cargo as `(item, quality,
-    /// count)`; items without the component are Normal. Other items may be listed too.
-    fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, garments::Quality, u32)> {
+    /// tainted by component, count)`; items without the quality component are Normal. Other items may be listed too.
+    fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, garments::Quality, bool, u32)> {
         quality_stack::stock_from_counts(self, stockpiles, colonists)
     }
     // ---- operations (BP2)

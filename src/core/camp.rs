@@ -779,6 +779,8 @@ pub struct Runtime {
     pub body_acc: f32,
     /// BP1: colonists whose body killed them (the kill is sent once).
     pub body_dead: Vec<ColonistId>,
+    /// The entity kill reports `generic_kill`, so the exposure cause waits here for [`Camp::died`].
+    pub exposure_deaths: HashMap<ColonistId, &'static str>,
     /// B-4: where each colonist last was (for who witnessed a death).
     pub last_pos: HashMap<ColonistId, Pos>,
     /// C-downed-colonists: colonists lying down (derived from the body each hour and after each hit).
@@ -1735,6 +1737,10 @@ impl Camp {
     /// What it wore stays on the corpse, tainted. Returns the corpse's id.
     pub fn died(&mut self, id: ColonistId, cause: &str, at: Pos, now: u64) -> Option<u32> {
         let i = self.index(id)?;
+        let cause = match self.rt.exposure_deaths.remove(&id) {
+            Some(exposure) if crate::core::short(cause) == "generic_kill" => exposure,
+            _ => cause,
+        };
         self.raid_lost(id);
         if let Some(p) = self.colonists[i].prisoner.clone() {
             // A prisoner's death leaves no memorial (the prison has already dealt with it), but a corpse.
@@ -2916,8 +2922,11 @@ impl Camp {
                         Cause::Hypothermia => line!("message.foundry_settlements.froze_to_death", "%s froze to death.", &name),
                         Cause::Heatstroke => line!("message.foundry_settlements.died_heatstroke", "%s died of heatstroke.", &name),
                     };
+                    self.rt.exposure_deaths.insert(id, cause.name());
                     if w.kill(id, &msg).is_ok() {
                         self.rt.jail.notes.push(msg);
+                    } else {
+                        self.rt.exposure_deaths.remove(&id);
                     }
                 }
             }

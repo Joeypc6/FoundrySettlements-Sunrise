@@ -649,6 +649,7 @@
   "block.foundry_settlements.horseshoe_pin": "Horseshoe Pin",
   "status.foundry_settlements.breakdown_refuse": "Refusing to work: needs recreation",
   "status.foundry_settlements.sick_in_bed": "Sick in bed",
+  "status.foundry_settlements.sick_in_bed_hypothermia": "Sick in bed (hypothermia)",
   "status.foundry_settlements.mischief_throw": "Threw away %s in a temper",
   "status.foundry_settlements.mischief_break": "Trampled a plant in a temper",
   "status.foundry_settlements.billiards_wait": "Waiting for a billiards partner",
