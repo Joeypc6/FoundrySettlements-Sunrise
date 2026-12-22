@@ -187,7 +187,7 @@ fn run_one_epoch(state: &mut RegionState, ctx: &EpochContext<'_>, epoch: u64, ep
             continue;
         }
         let old_faction = site.faction;
-        let new_faction = pick_resettler(ctx.seed, ctx.region, epoch, site.key, old_faction);
+        let new_faction = pick_resettler(ctx.seed, ctx.roster, ctx.region, epoch, site.key, old_faction);
         site.faction = new_faction;
         site.tier = site.tier.max(sites::faction_tier(new_faction, ctx.evo));
         site.state = SiteState::Planned;
@@ -205,11 +205,11 @@ fn run_one_epoch(state: &mut RegionState, ctx: &EpochContext<'_>, epoch: u64, ep
     }
 }
 
-fn pick_resettler(seed: u64, region: [i32; 2], epoch: u64, key: SiteKey, old_faction: u8) -> u8 {
+fn pick_resettler(seed: u64, roster: Option<&Roster>, region: [i32; 2], epoch: u64, key: SiteKey, old_faction: u8) -> u8 {
     let Some(old_kind) = FactionKind::from_id(old_faction) else { return old_faction };
     let enemies: Vec<u8> = FactionKind::ALL
         .into_iter()
-        .filter(|&k| k.settles_overworld() && diplomacy::relation(seed, old_kind, k) == Status::Hostile)
+        .filter(|&k| k.settles_overworld() && roster.and_then(|r| r.shifted(old_faction, k.slot())).unwrap_or_else(|| diplomacy::relation(seed, old_kind, k)) == Status::Hostile)
         .map(FactionKind::slot)
         .collect();
     if enemies.is_empty() || resettle_roll(seed, region, epoch, key, 1) & 1 == 0 {

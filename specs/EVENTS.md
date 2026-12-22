@@ -71,6 +71,7 @@ Each entry in `effects` is tagged by `"type"`:
   - One strike every 60 to 179 ticks, on the surface or the nearest lightning rod; unloaded columns are skipped. It is dry lightning: no rain.
 - **`drought`**: keeps the weather clear and halves crop growth on dry farmland (`moisture` 0) within 128 blocks of the camp.
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 14 days).
+- **`faction_politics`**: one world change (at most every 10 days): an alliance forms or breaks (goodwill +5/-5 with both factions), a faction hostile to a colony turns neutral there, or a leader dies (goodwill +8 or -8; the successor is named 3 days later). Permanent enemies take no part.
   - Events with a `rain` or `thunder` weather step are skipped while it lasts.
 - **`faction_goodwill`**: shifts goodwill with a world faction.
   - `faction` (`"random_friendly" | "random_non_hostile" | "random_any"` or `{ "named": "<name>" }`, default `"random_friendly"`).

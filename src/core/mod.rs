@@ -94,6 +94,7 @@ pub mod easy_events;
 pub mod bandit_camp;
 pub mod event_log;
 pub mod faction_demand;
+pub mod faction_politics;
 pub mod event_registry;
 pub mod narrator_styles;
 pub mod event_structures;

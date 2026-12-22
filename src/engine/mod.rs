@@ -568,7 +568,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             .collect();
         let mut abandon_notices: Vec<crate::core::Line> = Vec::new();
         let mut camp_notices: Vec<(u128, crate::core::Line)> = Vec::new();
+        // EV32: one political change per world, applied once every camp has ticked.
+        let politics_ready = state.rules.factions_enabled && state.roster.as_ref().is_some_and(|r| crate::core::faction_politics::ready(r, time));
+        let mut politics: Option<u64> = None;
         for mut camp in camps {
+            camp.rt.politics_ready = politics_ready;
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
             let mut uuids = HashMap::new();
@@ -697,7 +701,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             colonist_requests::tick(host, &mut camp, time);
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
+            politics = politics.or(camp.rt.politics.take());
             out.push(camp);
+        }
+        if let Some((seed, roster)) = politics.zip(state.roster.as_mut()) {
+            state.dirty |= crate::core::faction_politics::apply(roster, &mut out, seed, time).is_some();
         }
         state.camps = out;
         for p in host.players().server_players() {

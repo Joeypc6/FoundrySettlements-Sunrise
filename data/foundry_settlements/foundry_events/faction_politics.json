@@ -1,0 +1,14 @@
+{
+  "category": "neutral",
+  "weight": 0.6,
+  "cooldown_days": 20,
+  "min_colonists": 2,
+  "letter": {
+    "key": "message.foundry_settlements.event_faction_politics",
+    "fallback": "News has arrived about the other factions.",
+    "kind": "neutral"
+  },
+  "effects": [
+    { "type": "faction_politics" }
+  ]
+}

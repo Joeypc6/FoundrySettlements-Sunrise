@@ -511,6 +511,9 @@ impl Camp {
         if self.trade.events.bandit.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::BanditCamp {})) {
             return false;
         }
+        if !self.rt.politics_ready && def.effects.iter().any(|step| matches!(step, EffectStep::FactionPolitics {})) {
+            return false;
+        }
         if self.event_drought(now) && def.effects.iter().any(|step| matches!(step, EffectStep::Weather { kind: event_registry::WeatherKind::Rain | event_registry::WeatherKind::Thunder, .. })) {
             return false;
         }
@@ -755,6 +758,13 @@ impl Camp {
             EffectStep::DiseaseOutbreak { count } => {
                 // Counts as fired even with nobody to strike, or the scheduler retries it every pass.
                 self.disease_outbreak(w, now, count.roll(seed), seed);
+                true
+            }
+            EffectStep::FactionPolitics {} => {
+                if !std::mem::take(&mut self.rt.politics_ready) {
+                    return false;
+                }
+                self.rt.politics = Some(seed);
                 true
             }
             EffectStep::RansomOffer {} => {

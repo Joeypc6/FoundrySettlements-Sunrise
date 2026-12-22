@@ -662,6 +662,9 @@ pub use super::research_tree::Research;
 pub struct Runtime {
     pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
     pub(crate) totem_spent: bool,
+    /// EV32: whether the world may change now, and the drawn event's seed until the world applies it.
+    pub politics_ready: bool,
+    pub politics: Option<u64>,
     /// Colonies this camp ranks as enemies (`allegiance::Relations`).
     pub hostile_colonies: Vec<u32>,
     pub rising: Vec<super::mobs::risen::Rise>,
