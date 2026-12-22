@@ -1534,7 +1534,7 @@ pub fn all() -> Vec<CommandRegistration> {
                     lines.push(trx!(
                         "message.foundry_settlements.roster_row",
                         "%s (lv %s, %s): %s | food %s rest %s | %s",
-                        lit(c.name.clone()),
+                        super::lang::txt(&camp.shown_name(c)),
                         lit(c.level().to_string()),
                         job,
                         text(&c.status),
@@ -2009,7 +2009,7 @@ pub fn all() -> Vec<CommandRegistration> {
                     return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
                 };
                 let c = &camp.colonists[i];
-                let titles = super::colonist_titles::data();
+                let titles = crate::core::titles::data();
                 let earned = crate::core::titles::earned_titles(&titles, &c.title_progress, crate::core::World::time(w) / 24_000);
                 let mut lines = vec![tr!("message.foundry_settlements.titles_header", "Titles for %s:", c.name)];
                 for title in earned {

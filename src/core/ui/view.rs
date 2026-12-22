@@ -145,7 +145,7 @@ impl BuildPalette {
 
 /// The format's version: a client that gets another one draws nothing and closes.
 // 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149).
-pub const VERSION: u8 = 11;
+pub const VERSION: u8 = 12;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;
@@ -399,7 +399,7 @@ pub struct Overview {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CitizenRow {
-    pub name: String,
+    pub name: Txt,
     pub job: Txt,
     pub mood: i32,
     pub health: Option<(u16, u16)>,
@@ -610,7 +610,7 @@ impl View {
                 w.u8(1);
                 w.u16(rows.len().min(MAX_ROWS) as u16);
                 for c in rows.iter().take(MAX_ROWS) {
-                    w.str(&c.name);
+                    c.name.write(&mut w);
                     c.job.write(&mut w);
                     w.i32(c.mood);
                     match c.health {
@@ -797,7 +797,7 @@ impl View {
                 let mut rows = Vec::with_capacity(n);
                 for _ in 0..n {
                     rows.push(CitizenRow {
-                        name: r.str()?,
+                        name: Txt::read(&mut r, 0)?,
                         job: Txt::read(&mut r, 0)?,
                         mood: r.i32()?,
                         health: if r.bool()? { Some((r.u16()?, r.u16()?)) } else { None },

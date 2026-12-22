@@ -3,7 +3,7 @@
 //! Pieces that come from `core` arrive as a [`Line`] and become translatable text with [`text`];
 //! item ids go in as [`Arg::Item`], names as plain `%s` arguments.
 
-use crate::core::{Arg, Line};
+use crate::core::{Arg, Line, hall::Txt};
 use mod_api::Text;
 
 /// A translatable line: `key`, its English `fallback` template (`%s` placeholders) and the arguments.
@@ -19,6 +19,14 @@ pub fn trt(key: &str, fallback: &str, args: Vec<Text>) -> Text {
 /// Text that comes from `core` and is shown as is.
 pub fn lit(s: impl Into<String>) -> Text {
     Text::literal(s.into())
+}
+
+/// A `core::hall::Txt` as translatable text, recursively.
+pub fn txt(t: &Txt) -> Text {
+    if t.key.is_empty() {
+        return Text::literal(t.render(&|_| None));
+    }
+    Text::translate_with_fallback(t.key.clone(), t.en.clone(), t.args.iter().map(txt).collect())
 }
 
 /// A `core` line as translatable text, recursively. A line without a key is laid out piece by piece.
