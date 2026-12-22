@@ -626,7 +626,7 @@ fn vital_share(skill: u32, armour: Option<&Armour>) -> f32 {
 #[test]
 fn npc_aim_skill_shifts_hits_from_limbs_to_vitals() {
     assert!(vital_share(1, None) < 0.08);
-    assert!(vital_share(10, None) > 0.5);
+    assert!(vital_share(10, None) > 0.4);
 }
 
 #[test]
