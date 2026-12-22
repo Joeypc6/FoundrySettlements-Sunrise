@@ -706,6 +706,42 @@ fn ransom_pay(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&s
     })
 }
 
+/// `foundry pvpraid`: queues the ask; the world tick checks it and answers.
+fn pvp_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: &str, name: Option<&str>) -> Answer {
+    use crate::core::pvp::Ask;
+    let player = player_of(source)?;
+    let uuid = player.uuid();
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
+    let answer = with_state(|state| -> Result<Text, Box<Text>> {
+        let Some(i) = camp_of(state, uuid, at) else { return Err(Box::new(tr!("message.foundry_settlements.no_camp_found", "You have no camp. Found one with /foundry found <name>."))) };
+        if !state.camps[i].can(uuid, Action::ManageHuts) {
+            return Err(Box::new(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts.")));
+        }
+        let wanted = name.unwrap_or_default().replace('_', " ");
+        let own = state.camps[i].owner;
+        let target = state.camps.iter().find(|c| c.owner != own && c.name.eq_ignore_ascii_case(&wanted)).map(|c| (c.owner, c.name.clone()));
+        let camp = &mut state.camps[i];
+        match what {
+            "optin" => camp.rt.pvp.asks.push(Ask::OptIn(true)),
+            "optout" => camp.rt.pvp.asks.push(Ask::OptIn(false)),
+            "recall" => camp.rt.pvp.asks.push(Ask::Recall),
+            "pick" => {
+                let id = named(camp, name.unwrap_or_default()).filter(|&id| camp.index(id).is_some_and(|i| camp.pvp_candidate(i)) || camp.rt.pvp.party.contains(&id));
+                let Some(id) = id else { return Err(Box::new(text(&crate::core::pvp::Refusal::MemberUnavailable.line()))) };
+                camp.pvp_toggle_member(id);
+                return Ok(tr!("message.foundry_settlements.pvp_party_size", "Raid party: %s colonists.", camp.rt.pvp.party.len()));
+            }
+            _ => {
+                let Some((owner, name)) = target else { return Err(Box::new(text(&crate::core::pvp::Refusal::TargetGone.line()))) };
+                camp.rt.pvp.asks.push(Ask::Launch { owner, name });
+            }
+        }
+        Ok(tr!("message.foundry_settlements.pvp_asked", "PvP raid order received."))
+    })?;
+    say(host, answer);
+    Ok(1)
+}
+
 /// `foundry wood [inside|outside] [allow|later|never|ask]` (#333): the colony's answers about cutting wild trees.
 fn wood_cmd(host: &mut dyn ServerHost, source: &CommandSource, scope: Option<&str>, answer: Option<&str>) -> Answer {
     let player = player_of(source)?;
@@ -2891,6 +2927,11 @@ pub fn all() -> Vec<CommandRegistration> {
                 Err(message) => fail(message),
             }
         }),
+        Command::new("foundry pvpraid optin").executes(|host, source, _| pvp_cmd(host, source, "optin", None)),
+        Command::new("foundry pvpraid optout").executes(|host, source, _| pvp_cmd(host, source, "optout", None)),
+        Command::new("foundry pvpraid pick <name:word>").executes(|host, source, cmd| pvp_cmd(host, source, "pick", word(cmd, "name"))),
+        Command::new("foundry pvpraid launch <target:word>").executes(|host, source, cmd| pvp_cmd(host, source, "launch", word(cmd, "target"))),
+        Command::new("foundry pvpraid recall").executes(|host, source, _| pvp_cmd(host, source, "recall", None)),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
         Command::op("foundry debug hitboxes", 2).executes(|host, source, _| {
             let player = player_of(source)?;

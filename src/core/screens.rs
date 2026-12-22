@@ -183,6 +183,7 @@ pub enum Click {
     /// #682: answer or change a colonist's request (the server resolves it with the loaded request kinds).
     Ask(super::colonist_requests::ui::AskClick),
     Caravan(super::ui::caravan::CaravanClick),
+    Pvp(super::ui::pvp::PvpClick),
     // FACTIONS-EVO U1 (begin)
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
@@ -582,6 +583,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
         Click::Ask(_) => Some(screen),
         Click::Caravan(click) => super::ui::caravan::apply(camp, player, screen, click, right),
+        Click::Pvp(click) => super::ui::pvp::apply(camp, screen, click),
         Click::Mob(click) => match click {
             super::mobs::MobClick::PackLoad { .. } | super::mobs::MobClick::PackUnload { .. } => super::mobs::ui_pack::apply(camp, screen, click),
             _ => super::mobs::ui_golems::apply(camp, screen, click),

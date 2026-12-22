@@ -4583,6 +4583,7 @@ mod work_orders_ui_tests;
 mod hut_ui_tests;
 mod h1_styles;
 mod raid_ai_tests;
+mod pvp_raid_tests;
 mod thoughts_tests;
 mod death_thought_tests;
 mod heating_camp_tests;

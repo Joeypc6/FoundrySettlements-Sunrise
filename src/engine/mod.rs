@@ -491,6 +491,15 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         if hands.is_none() {
             log::warn!("foundry: no fake player for the overworld this tick");
         }
+        if time % 20 == 0 {
+            let present: Vec<u128> = host.players().server_players().into_iter().map(|p| p.uuid()).collect();
+            let online = |players: &[u128]| players.iter().any(|p| present.contains(p));
+            if crate::core::pvp::tick(&mut state.camps, &state.rules, &online, time) {
+                state.dirty = true;
+                let shown = state.screens.iter().filter(|(_, open)| open.screen == crate::core::screens::Screen::Camp);
+                state.redraw.extend(shown.map(|(&uuid, open)| (uuid, open.camp.clone(), open.screen, 0)));
+            }
+        }
         let mut camps = std::mem::take(&mut state.camps);
         // VILLAGES-V2: adopt loaded overworld strays every SCAN ticks, outside Camp::trade_tick.
         if time % crate::core::traders::SCAN == 0 && !state.strays.is_empty() {

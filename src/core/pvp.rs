@@ -1,12 +1,16 @@
-//! PVP1: server-authoritative colony opt-in and raid eligibility.
+//! PVP1/PVP2: colony opt-in, raid eligibility, party selection, travel and arrival.
 
 use serde::{Deserialize, Serialize};
 
-use super::{camp::Camp, line::Line, rules::Rules};
+use super::{camp::Camp, caravan, line::Line, permissions::Rank, raid_run, raids, rules::Rules};
+use super::{ColonistId, Pos, Work, World};
 use crate::line;
 
 pub const TICKS_PER_MINUTE: u64 = 20 * 60;
 pub const TICKS_PER_HOUR: u64 = 60 * TICKS_PER_MINUTE;
+/// How long an arrived party holds outside the defender's claim before it heads home.
+pub const STAY_TICKS: u64 = 24_000;
+const HORN: &str = "foundry_settlements:raid.raid_alert";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -16,6 +20,56 @@ pub struct ColonyPvpState {
     pub last_member_online_at: u64,
     pub last_raided_at: Option<u64>,
     pub last_launched_raid_at: Option<u64>,
+    /// The colony's one party that is out.
+    pub outgoing: Option<PvpRaid>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PvpPhase {
+    #[default]
+    Marching,
+    Arrived,
+    Returning,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PvpRaid {
+    pub target_owner: u128,
+    pub target_name: String,
+    pub party: Vec<ColonistId>,
+    pub phase: PvpPhase,
+    /// When the phase ends: arrival, the end of the stay, or home.
+    pub until: u64,
+    pub travel_ticks: u64,
+    /// Outside the defender's claim, on the attacker's side.
+    pub approach: Pos,
+    /// The party's entities were moved to the defender.
+    pub landed: bool,
+}
+
+/// What a command or window click asks for; the world tick checks and does it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    OptIn(bool),
+    Launch { owner: u128, name: String },
+    Recall,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub owner: u128,
+    pub name: String,
+    pub refusal: Option<Refusal>,
+}
+
+/// Unsaved: the picked party, the queued asks and what the window lists.
+#[derive(Clone, Debug, Default)]
+pub struct PvpRt {
+    pub party: Vec<ColonistId>,
+    pub asks: Vec<Ask>,
+    pub targets: Vec<Target>,
+    pub horn: bool,
 }
 
 impl ColonyPvpState {
@@ -62,6 +116,11 @@ pub enum Refusal {
     DefenderAlreadyRaided,
     OptInLockedDuringRaid,
     OptInGraceActive,
+    AlreadyOut,
+    EmptyParty,
+    PartyTooLarge,
+    MemberUnavailable,
+    TargetGone,
 }
 
 impl Refusal {
@@ -78,6 +137,11 @@ impl Refusal {
             Self::DefenderAlreadyRaided => line!("message.foundry_settlements.pvp_defender_already_raided", "That colony already has an active PvP raid."),
             Self::OptInLockedDuringRaid => line!("message.foundry_settlements.pvp_opt_in_locked", "PvP opt-in cannot be changed during an active or incoming raid."),
             Self::OptInGraceActive => line!("message.foundry_settlements.pvp_opt_in_grace", "PvP opt-in cannot be disabled during its protection grace period."),
+            Self::AlreadyOut => line!("message.foundry_settlements.pvp_already_out", "Your colony already has a PvP raid party out."),
+            Self::EmptyParty => line!("message.foundry_settlements.pvp_empty_party", "Pick at least one guard or drafted colonist first."),
+            Self::PartyTooLarge => line!("message.foundry_settlements.pvp_party_too_large", "The raid party is larger than the server allows."),
+            Self::MemberUnavailable => line!("message.foundry_settlements.pvp_member_unavailable", "A picked colonist cannot go on a raid right now."),
+            Self::TargetGone => line!("message.foundry_settlements.pvp_target_gone", "There is no such colony to raid."),
         }
     }
 }
@@ -130,6 +194,253 @@ pub fn eligibility(input: Eligibility<'_>) -> Result<(), Refusal> {
 
 fn cooldown_active(last: Option<u64>, now: u64, hours: i32) -> bool {
     last.is_some_and(|at| now < at.saturating_add(hours.max(0) as u64 * TICKS_PER_HOUR))
+}
+
+fn heart(camp: &Camp) -> Pos {
+    camp.hall.unwrap_or(camp.center)
+}
+
+fn is_target(camp: &Camp, raid: &PvpRaid) -> bool {
+    camp.owner == raid.target_owner && camp.name == raid.target_name
+}
+
+fn allied(a: &Camp, b: &Camp) -> bool {
+    let friendly = |camp: &Camp, other: u128| matches!(camp.permissions.rank_of(other, camp.owner), Rank::Owner | Rank::Officer | Rank::Friend);
+    friendly(a, b.owner) || friendly(b, a.owner)
+}
+
+/// A party is on its way to `camps[i]` or standing there.
+fn targeted(camps: &[Camp], i: usize) -> bool {
+    camps.iter().any(|c| c.pvp.outgoing.as_ref().is_some_and(|r| r.phase != PvpPhase::Returning && is_target(&camps[i], r)))
+}
+
+impl Camp {
+    /// Whether colonist `i` is out with the PvP party.
+    pub(crate) fn colonist_away_on_pvp(&self, i: usize) -> bool {
+        self.pvp.outgoing.as_ref().is_some_and(|r| r.party.contains(&self.colonists[i].id))
+    }
+
+    /// Healthy guards and drafted civilians who are at home.
+    pub fn pvp_candidate(&self, i: usize) -> bool {
+        let c = &self.colonists[i];
+        (c.hired == Some(Work::Guard) || c.drafted)
+            && caravan::eligible_colonist(self, c, self.rt.last_tick.unwrap_or(0))
+    }
+
+    pub fn pvp_toggle_member(&mut self, id: ColonistId) {
+        if let Some(at) = self.rt.pvp.party.iter().position(|&m| m == id) {
+            self.rt.pvp.party.remove(at);
+        } else if self.index(id).is_some_and(|i| self.pvp_candidate(i)) {
+            self.rt.pvp.party.push(id);
+        }
+    }
+}
+
+fn check(camps: &[Camp], a: usize, d: usize, rules: &Rules, online: &dyn Fn(&[u128]) -> bool, now: u64) -> Result<(), Refusal> {
+    let (attacker, defender) = (&camps[a], &camps[d]);
+    eligibility(Eligibility {
+        rules,
+        attacker,
+        defender,
+        defender_owner_or_officer_online: online(&defender.permissions.managers(defender.owner)),
+        allied: allied(attacker, defender),
+        defender_has_active_raid: targeted(camps, d),
+        now,
+    })
+}
+
+/// The cell the party gathers at: two chunks past the claim, toward the attacker.
+fn approach(defender: &Camp, from: Pos) -> Pos {
+    let to = heart(defender);
+    let (dx, dz) = (f64::from(from[0] - to[0]), f64::from(from[2] - to[2]));
+    let longest = dx.abs().max(dz.abs());
+    let (ux, uz) = if longest < 1.0 { (1.0, 0.0) } else { (dx / longest, dz / longest) };
+    let out = f64::from((defender.claim_radius + 2) * 16 + 16);
+    let c = defender.center;
+    [c[0] + (ux * out).round() as i32, to[1], c[2] + (uz * out).round() as i32]
+}
+
+/// Sends the picked party of `camps[a]` against `camps[d]`.
+pub fn launch(camps: &mut [Camp], a: usize, d: usize, rules: &Rules, online: &dyn Fn(&[u128]) -> bool, now: u64) -> Result<(), Refusal> {
+    let attacker = &camps[a];
+    if attacker.pvp.outgoing.is_some() {
+        return Err(Refusal::AlreadyOut);
+    }
+    let party = attacker.rt.pvp.party.clone();
+    if party.is_empty() {
+        return Err(Refusal::EmptyParty);
+    }
+    if party.len() > rules.pvp_max_party_size.max(0) as usize {
+        return Err(Refusal::PartyTooLarge);
+    }
+    if !party.iter().all(|&id| attacker.index(id).is_some_and(|i| attacker.pvp_candidate(i))) {
+        return Err(Refusal::MemberUnavailable);
+    }
+    check(camps, a, d, rules, online, now)?;
+    let from = heart(&camps[a]);
+    let travel_ticks = caravan::travel_ticks_for(from, heart(&camps[d]), 1.0);
+    let raid = PvpRaid {
+        target_owner: camps[d].owner,
+        target_name: camps[d].name.clone(),
+        party: party.clone(),
+        phase: PvpPhase::Marching,
+        until: now.saturating_add(travel_ticks),
+        travel_ticks,
+        approach: approach(&camps[d], from),
+        landed: false,
+    };
+    let attacker = &mut camps[a];
+    for id in party {
+        if let Some(i) = attacker.index(id) {
+            attacker.abort(i);
+            attacker.colonists[i].drafted = false;
+            attacker.colonists[i].duty = None;
+        }
+    }
+    attacker.pvp.outgoing = Some(raid);
+    attacker.pvp.note_raid_launched(now);
+    attacker.rt.pvp.party.clear();
+    attacker.rt.replan = true;
+    let from_name = attacker.name.clone();
+    let to_name = camps[d].name.clone();
+    let to_name_again = to_name.clone();
+    camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_departed", "Your raid party set out for %s.", to_name));
+    let note = line!("message.foundry_settlements.pvp_incoming", "%s has sent a raid party against %s! Prepare your defences.", from_name, to_name_again);
+    camps[d].rt.jail.notes.push(note);
+    camps[d].rt.pvp.horn = true;
+    Ok(())
+}
+
+fn turn_back(raid: &mut PvpRaid, now: u64) {
+    let ticks = match raid.phase {
+        PvpPhase::Marching => raid.travel_ticks.saturating_sub(raid.until.saturating_sub(now)),
+        _ => raid.travel_ticks,
+    };
+    raid.phase = PvpPhase::Returning;
+    raid.until = now.saturating_add(ticks);
+}
+
+fn answer(camps: &mut [Camp], a: usize, ask: Ask, rules: &Rules, online: &dyn Fn(&[u128]) -> bool, now: u64) -> Result<(), Refusal> {
+    match ask {
+        Ask::OptIn(on) => {
+            let busy = camps[a].pvp.outgoing.is_some() || targeted(camps, a);
+            camps[a].pvp.set_opt_in(on, now, busy, rules)
+        }
+        Ask::Launch { owner, name } => {
+            let d = (0..camps.len()).find(|&d| d != a && camps[d].owner == owner && camps[d].name == name).ok_or(Refusal::TargetGone)?;
+            launch(camps, a, d, rules, online, now)
+        }
+        Ask::Recall => {
+            if let Some(raid) = camps[a].pvp.outgoing.as_mut().filter(|r| r.phase != PvpPhase::Returning) {
+                turn_back(raid, now);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The part of a PvP raid that spans colonies; true when saved state changed.
+pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool, now: u64) -> bool {
+    let mut changed = false;
+    for camp in camps.iter_mut() {
+        if online(&camp.permissions.managers(camp.owner)) {
+            camp.pvp.note_member_online(now);
+        }
+    }
+    for a in 0..camps.len() {
+        for ask in std::mem::take(&mut camps[a].rt.pvp.asks) {
+            match answer(camps, a, ask, rules, online, now) {
+                Ok(()) => changed = true,
+                Err(refusal) => camps[a].rt.jail.notes.push(refusal.line()),
+            }
+        }
+    }
+    for a in 0..camps.len() {
+        let Some(raid) = camps[a].pvp.outgoing.as_ref() else { continue };
+        if raid.phase == PvpPhase::Returning {
+            continue;
+        }
+        let target = camps.iter().position(|c| is_target(c, raid));
+        let (arrived, waited) = (raid.phase == PvpPhase::Marching && now >= raid.until, raid.phase == PvpPhase::Arrived && now >= raid.until);
+        match target.filter(|_| rules.pvp_raids_enabled) {
+            Some(d) if arrived => {
+                if let Some(raid) = camps[a].pvp.outgoing.as_mut() {
+                    raid.phase = PvpPhase::Arrived;
+                    raid.until = now.saturating_add(STAY_TICKS);
+                }
+                let (from, to) = (camps[a].name.clone(), camps[d].name.clone());
+                camps[d].pvp.note_raid_received(now);
+                camps[d].rt.jail.notes.push(line!("message.foundry_settlements.pvp_arrived", "The raid party of %s has arrived at %s!", from, to));
+                camps[d].rt.pvp.horn = true;
+                changed = true;
+            }
+            Some(_) if !waited => {}
+            _ => {
+                if let Some(raid) = camps[a].pvp.outgoing.as_mut() {
+                    turn_back(raid, now);
+                }
+                camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_turned_back", "Your raid party is heading home."));
+                changed = true;
+            }
+        }
+    }
+    let targets: Vec<Vec<Target>> = (0..camps.len())
+        .map(|a| {
+            if !rules.pvp_raids_enabled {
+                return Vec::new();
+            }
+            (0..camps.len())
+                .filter(|&d| camps[d].owner != camps[a].owner)
+                .map(|d| Target { owner: camps[d].owner, name: camps[d].name.clone(), refusal: check(camps, a, d, rules, online, now).err() })
+                .collect()
+        })
+        .collect();
+    for (camp, list) in camps.iter_mut().zip(targets) {
+        camp.rt.pvp.targets = list;
+    }
+    changed
+}
+
+fn standing(at: Pos) -> [f64; 3] {
+    [f64::from(at[0]) + 0.5, f64::from(at[1]), f64::from(at[2]) + 0.5]
+}
+
+/// The part that moves colonists: onto the defender's edge, and home again.
+pub(crate) fn camp_tick(camp: &mut Camp, w: &mut dyn World) {
+    if std::mem::take(&mut camp.rt.pvp.horn) {
+        w.raid_sound(&raid_run::receivers(camp), HORN);
+    }
+    let Some(mut raid) = camp.pvp.outgoing.take() else { return };
+    raid.party.retain(|&id| camp.index(id).is_some());
+    let now = w.time();
+    let loaded = raid.party.iter().all(|&id| w.colonist_pos(id).is_some());
+    match raid.phase {
+        PvpPhase::Arrived if !raid.landed && loaded => {
+            if let Some(cell) = raids::floor_near(w, raid.approach, 12, 32) {
+                for &id in &raid.party {
+                    w.place_colonist(id, standing(cell));
+                }
+                raid.landed = true;
+            }
+        }
+        PvpPhase::Returning if now >= raid.until => {
+            let home = if raid.landed { raids::floor_near(w, heart(camp), 8, 8) } else { None };
+            if !raid.landed || (loaded && home.is_some()) {
+                if let Some(cell) = home {
+                    for &id in &raid.party {
+                        w.place_colonist(id, standing(cell));
+                    }
+                }
+                camp.rt.jail.notes.push(line!("message.foundry_settlements.pvp_home", "Your raid party is home."));
+                camp.rt.replan = true;
+                return;
+            }
+        }
+        _ => {}
+    }
+    if !raid.party.is_empty() {
+        camp.pvp.outgoing = Some(raid);
+    }
 }
 
 #[cfg(test)]

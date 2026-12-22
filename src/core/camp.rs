@@ -942,6 +942,7 @@ pub struct Runtime {
     pub rotting_animals: Vec<Pos>,
     /// RAIDS R3: what each raider of the running raid is doing.
     pub raid_move: super::raid_move::MoveRt,
+    pub pvp: super::pvp::PvpRt,
     // VILLAGES-V2: turning colonists (V5), restored gear on hire (V5), and advancement notes (V7).
     pub turning: Vec<ColonistId>,
     pub restored_gear: Vec<(u128, u128)>,
@@ -2364,6 +2365,7 @@ impl Camp {
         super::raid_move::tick(self, w);
         super::raid_fate::tick(self, w);
         super::raid_fire::tick(self, w);
+        super::pvp::camp_tick(self, w);
         super::kidnap::tick(self, w);
         // FIRE-F1
         self.fire_tick(w, now);
@@ -3807,6 +3809,10 @@ impl Camp {
     fn step(&mut self, i: usize, w: &mut dyn World, now: u64, dt: f32, observed_tick: bool, claim: &super::claims::Claim) {
         if self.colonist_away_on_caravan(i) {
             self.colonists[i].status = line!("status.foundry_settlements.on_caravan", "On caravan");
+            return;
+        }
+        if self.colonist_away_on_pvp(i) {
+            self.colonists[i].status = line!("status.foundry_settlements.on_pvp_raid", "On a colony raid");
             return;
         }
         let id = self.colonists[i].id;
