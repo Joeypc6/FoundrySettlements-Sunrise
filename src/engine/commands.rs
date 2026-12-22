@@ -64,6 +64,30 @@ fn fail_s(line: Line) -> Answer {
     fail(text(&line))
 }
 
+/// `foundry corpse stripping on|off`: the colony's strip-before-burial rule.
+fn stripping_rule(host: &mut dyn ServerHost, source: &CommandSource, on: bool) -> Answer {
+    let uuid = player_of(source)?.uuid();
+    with_camp(host, source, |host, camp| {
+        check_corpse_rights(camp, uuid)?;
+        camp.strip_before_bury = on;
+        say(host, if on { tr!("message.foundry_settlements.stripping_on", "Colonists now strip bodies before burial.") } else { tr!("message.foundry_settlements.stripping_off", "Colonists no longer strip bodies.") });
+        Ok(1)
+    })
+}
+
+/// `foundry corpse dontstrip <corpse> on|off`: one body's "Don't strip" mark.
+fn dont_strip(host: &mut dyn ServerHost, source: &CommandSource, corpse: u32, on: bool) -> Answer {
+    let uuid = player_of(source)?.uuid();
+    with_camp(host, source, |host, camp| {
+        check_corpse_rights(camp, uuid)?;
+        if !camp.set_corpse_dont_strip(corpse, on) {
+            return Err(Box::new(tr!("message.foundry_settlements.dont_strip_none", "No such body.")));
+        }
+        say(host, if on { tr!("message.foundry_settlements.dont_strip_on", "Body %s will not be stripped.", corpse) } else { tr!("message.foundry_settlements.dont_strip_off", "Body %s may be stripped.", corpse) });
+        Ok(1)
+    })
+}
+
 fn check_corpse_rights(camp: &Camp, player: u128) -> Result<(), Box<Text>> {
     if camp.can(player, Action::ManageHuts) { return Ok(()); }
     Err(Box::new(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts.")))
@@ -2362,6 +2386,10 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::new("foundry corpse stripping on").executes(|host, source, _| stripping_rule(host, source, true)),
+        Command::new("foundry corpse stripping off").executes(|host, source, _| stripping_rule(host, source, false)),
+        Command::new("foundry corpse dontstrip <corpse:integer(1,2147483647)> on").executes(|host, source, cmd| dont_strip(host, source, int(cmd, "corpse").unwrap_or(0) as u32, true)),
+        Command::new("foundry corpse dontstrip <corpse:integer(1,2147483647)> off").executes(|host, source, cmd| dont_strip(host, source, int(cmd, "corpse").unwrap_or(0) as u32, false)),
         Command::op("foundry rot set <rate:integer(1,100000)>", 2).executes(|host, source, cmd| {
             // TS2 test aid: multiplies the rot and deterioration clock (flagged in the log).
             let n = int(cmd, "rate").unwrap_or(1);

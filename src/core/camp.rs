@@ -1136,6 +1136,9 @@ pub struct Camp {
     /// AP1: garments dropped by the dead, whose items have not reached a stockpile yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limbo: Vec<super::garments::Garment>,
+    /// Colony rule: colonists strip bodies before burial.
+    #[serde(default = "strip_default")]
+    pub strip_before_bury: bool,
     /// The last garment id given out.
     #[serde(default)]
     pub next_garment: u32,
@@ -1389,6 +1392,7 @@ impl Camp {
             burials: Vec::new(),
             wardrobe: Vec::new(),
             limbo: Vec::new(),
+            strip_before_bury: true,
             next_garment: 0,
             research: Research::default(),
             heating: Default::default(),
@@ -5023,6 +5027,7 @@ impl Camp {
             Action::TakePart { pos } => self.do_take_part(i, w, *pos, now),
             Action::PlacePart { pos } => self.do_place_part(i, w, *pos, now),
             Action::Haul { corpse, to, grave } => self.haul_corpse(id, w, *corpse, *to, *grave, now),
+            Action::Strip { corpse } => self.finish_strip(*corpse, w),
             Action::BatterySwapPickup { swap } => {
                 w.battery_swap_pickup(self.colonists[i].uuid, swap)?;
                 Ok(true)
@@ -6908,6 +6913,10 @@ fn job_tool(detail: &Detail) -> Option<ToolKind> {
     }
 }
 
+fn strip_default() -> bool {
+    true
+}
+
 fn needs_working_hand(detail: &Detail) -> bool {
     job_tool(detail).is_some() || matches!(detail, Detail::Hunt { .. } | Detail::Defend { .. } | Detail::Fish { .. })
 }
@@ -6970,6 +6979,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::OperateCorpse { .. } => line!("job.foundry_settlements.operate_corpse", "Take a part from a body"),
         Detail::Rescue { .. } => line!("job.foundry_settlements.rescue", "Carry a downed colonist to a bed"),
         Detail::FeedPatient { name } => line!("job.foundry_settlements.feed_patient", "Bring a meal to %s", name.clone()),
+        Detail::Strip => line!("job.foundry_settlements.strip_corpse", "Strip a corpse"),
         Detail::Bury { grave: true, .. } => line!("job.foundry_settlements.bury", "Bury a corpse"),
         Detail::Bury { grave: false, .. } => line!("job.foundry_settlements.haul_corpse", "Carry a corpse out of the camp"),
         Detail::Study => line!("job.foundry_settlements.study", "Study"),

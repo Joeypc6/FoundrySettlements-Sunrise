@@ -58,8 +58,16 @@ pub(super) fn corpse_page<'a>(mut b: Rows<'a>, id: u32, live: &Live) -> Option<S
     let corpse = b.camp.corpses.iter().find(|c| c.id == id && c.placed)?;
     let title = Txt::lit(corpse.name.clone());
     revival_button(&mut b, corpse, live);
+    strip_buttons(&mut b, corpse);
     loot(&mut b, corpse, live);
     Some(page(b, title))
+}
+
+fn strip_buttons(b: &mut Rows, corpse: &Corpse) {
+    let (rule, kept) = (b.camp.strip_before_bury, corpse.kept_dressed());
+    let label = Txt::key(if rule { "ui.foundry_settlements.strip_rule_on" } else { "ui.foundry_settlements.strip_rule_off" });
+    b.button(None, label, None, Click::StripRule { on: !rule }, true, rule);
+    b.button(None, Txt::key("ui.foundry_settlements.dont_strip"), None, Click::DontStrip { corpse: corpse.id, on: !kept }, true, kept);
 }
 
 fn loot(b: &mut Rows, corpse: &Corpse, live: &Live) {

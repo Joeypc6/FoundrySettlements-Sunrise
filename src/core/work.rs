@@ -417,6 +417,7 @@ impl Camp {
         self.plan_corpse_operations(board);
         self.plan_rescue(w, board);
         self.plan_feeding(w, board);
+        self.plan_stripping(board);
         self.plan_burials(w, board);
         self.plan_research(w, board);
         self.plan_ranching(w, board);
@@ -1101,6 +1102,11 @@ impl Camp {
             Detail::FeedPatient { .. } => {
                 let JobKey::FeedPatient { patient } = job.key else { return Err(Reason::Refused("no patient".into())) };
                 self.stage_feeding(w, i, patient, stages, reserved)?;
+            }
+            Detail::Strip => {
+                let JobKey::Strip { corpse } = job.key else { return Err(Reason::Refused("no corpse".into())) };
+                let from = self.corpses.iter().find(|c| c.id == corpse).map(|c| c.pos).ok_or(Reason::Refused("no corpse".into()))?;
+                stages.push(Stage::timed(from, Action::Strip { corpse }, super::corpses::STRIP_TICKS));
             }
             Detail::Bury { to, grave } => {
                 let (JobKey::Bury { corpse, .. } | JobKey::Undertake { corpse, .. }) = job.key else { return Err(Reason::Refused("no corpse".into())) };

@@ -145,6 +145,8 @@ pub enum JobKey {
     Bury { corpse: u32, to: Pos },
     /// The graveyard Undertaker's burial of corpse `corpse` on the named-grave spot `to`.
     Undertake { corpse: u32, to: Pos },
+    /// Take everything off the body `corpse` before it is buried.
+    Strip { corpse: u32 },
     /// TS4: carry a body part from `from` to the free freezer cell `to` and set it down there.
     ChillPart { from: super::part_spoil::PartSource, to: Pos },
     /// BN1: make a prosthetic or bionic at the fabrication bench `bench`.
@@ -203,7 +205,7 @@ impl JobKey {
             JobKey::Sculpt { .. } => Work::Art,
             JobKey::Furnish { .. } => Work::Build,
             JobKey::Refuel { .. } | JobKey::Supply { .. } | JobKey::Chill { .. } | JobKey::ChillPart { .. } => Work::Haul,
-            JobKey::Rescue { .. } | JobKey::Bury { .. } => Work::Haul,
+            JobKey::Rescue { .. } | JobKey::Bury { .. } | JobKey::Strip { .. } => Work::Haul,
             JobKey::Operate { .. } | JobKey::OperateCorpse { .. } | JobKey::FeedPatient { .. } => Work::Doctor,
             JobKey::Tame { .. } | JobKey::Train { .. } | JobKey::FeedAnimal { .. } | JobKey::FillTrough { .. } | JobKey::DropFeed { .. } => Work::Ranch,
             JobKey::Gather { .. } | JobKey::Rope { .. } | JobKey::Slaughter { .. } | JobKey::RescueAnimal { .. } => Work::Ranch,
@@ -320,6 +322,7 @@ pub enum Detail {
     FeedPatient { name: String },
     /// Carry the corpse to `to`: a grave (buried there) or a dump cell (set down) (B-corpses).
     Bury { to: Pos, grave: bool },
+    Strip,
     /// TS4: carry the part `item` from the job's position to the freezer cell `to`.
     ChillPart { item: String, to: Pos },
     /// BN1: one piece of `item` for fabrication order `bill`, at the job's position.
@@ -423,6 +426,8 @@ pub enum Action {
     Operate { patient: u32, bill: u32 },
     /// Operate on the body `corpse` for bill `bill` (#329).
     OperateCorpse { corpse: u32, bill: u32 },
+    /// Strip the body `corpse`; the pieces drop beside it for the haulers.
+    Strip { corpse: u32 },
     /// Put on the garment `garment` (a camp wardrobe id) from cargo (AP1); what it clashes with comes off.
     Dress { garment: u32 },
     /// Take the worn garment `garment` off into cargo (the colonist's policy no longer allows it).
