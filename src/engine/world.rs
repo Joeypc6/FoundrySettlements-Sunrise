@@ -4442,9 +4442,15 @@ impl World for SunriseWorld<'_, '_> {
         made
     }
 
-    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> Option<u128> {
         let level = self.level;
         super::raiders::spawn_camp(&mut **self.host.get_mut(), level, kind, at)
+    }
+
+    fn mortar_burst(&mut self, at: Pos) {
+        let level = self.level;
+        let from = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
+        level.play_sound(&mut **self.host.get_mut(), "minecraft:entity.generic.explode", from, SoundSource::Hostile, 4.0, 0.8, None);
     }
 
     fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: crate::core::event_registry::MobDisposition) -> u32 {

@@ -6,7 +6,7 @@
   "dimensions": ["minecraft:overworld"],
   "letter": {
     "key": "message.foundry_settlements.event_siege_camp",
-    "fallback": "A hostile faction is pitching a siege camp outside the colony. Break all its supply barrels to end the siege.",
+    "fallback": "A hostile faction is pitching a siege camp outside the colony and will shell it with mortars. Break all its supply barrels, or break its morale.",
     "kind": "bad"
   },
   "effects": [

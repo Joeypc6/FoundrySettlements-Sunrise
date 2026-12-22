@@ -52,6 +52,11 @@ struct EventMockWorld {
     spawners: std::collections::BTreeSet<Pos>,
     crew: Vec<(&'static str, Pos)>,
     unloaded: bool,
+    watched: bool,
+    dead: std::collections::BTreeSet<u128>,
+    removed: Vec<u128>,
+    broken: Vec<Pos>,
+    bursts: Vec<Pos>,
 }
 
 impl World for EventMockWorld {
@@ -78,9 +83,31 @@ impl World for EventMockWorld {
         }
         true
     }
-    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> Option<u128> {
         self.crew.push((kind, at));
-        true
+        Some(self.crew.len() as u128)
+    }
+    fn player_within(&self, _pos: Pos, _radius: f64) -> bool {
+        self.watched
+    }
+    fn raider_health(&self, uuid: u128) -> Option<(f32, f32)> {
+        (!self.dead.contains(&uuid)).then_some((20.0, 20.0))
+    }
+    fn raider_remove(&mut self, uuid: u128) {
+        self.removed.push(uuid);
+    }
+    fn raider_break(&mut self, pos: Pos, _drop: bool) -> bool {
+        self.broken.push(pos);
+        self.blocks.remove(&pos).is_some()
+    }
+    fn mortar_burst(&mut self, at: Pos) {
+        self.bursts.push(at);
+    }
+    fn full_state(&self, p: Pos) -> Option<(String, Vec<(String, String)>)> {
+        self.blocks.get(&p).map(|id| (id.clone(), Vec::new()))
+    }
+    fn hardness(&self, _pos: Pos) -> Option<f32> {
+        Some(2.0)
     }
     fn event_run_function(&mut self, id: &str) -> bool {
         self.functions.push(id.to_owned());
@@ -1203,6 +1230,51 @@ fn siege_camp_pitches_crewed_and_ends_when_supplies_break() {
     camp.events_step(&mut world, 300);
     assert!(camp.trade.events.siege.is_none());
     assert!(camp.trade.events.markers.iter().all(|m| m.id != siege_camp::MARKER_ID));
+}
+
+#[test]
+fn siege_camp_mortars_shell_buildings_into_repair_records() {
+    let (mut camp, mut world) = (hostile_camp(), besieged_world());
+    camp.fire_event_by_id(&mut world, 100, "siege_camp", None).unwrap();
+    let hall = [0, 64, 0];
+    camp.hall = Some(hall);
+    world.blocks.insert(hall, "minecraft:oak_planks".to_owned());
+    camp.events_step(&mut world, 101);
+    assert!(world.bursts.is_empty());
+    camp.events_step(&mut world, 100 + siege_camp::SHELL_EVERY);
+    assert_eq!(world.bursts, [hall]);
+    assert_eq!(world.broken, [hall]);
+    assert_eq!(camp.damage.ghosts()[0].cause, crate::core::damage::Cause::Explosion);
+    assert_eq!(camp.trade.events.siege.as_ref().unwrap().shells, 1);
+
+    world.blocks.clear();
+    camp.events_step(&mut world, 100 + 2 * siege_camp::SHELL_EVERY);
+    assert!(camp.trade.events.siege.is_none());
+    assert_eq!(world.bursts.len(), 1, "a fallen camp stops firing");
+}
+
+#[test]
+fn siege_camp_morale_breaks_when_defenders_die() {
+    let (mut camp, mut world) = (hostile_camp(), besieged_world());
+    camp.fire_event_by_id(&mut world, 100, "siege_camp", None).unwrap();
+    world.dead.extend(1..=5);
+    camp.events_step(&mut world, 200);
+    camp.events_step(&mut world, 200 + siege_camp::DEAD_AFTER);
+    assert_eq!(camp.trade.events.siege.as_ref().unwrap().morale, siege_camp::MORALE, "unwatched is not dead");
+
+    world.watched = true;
+    camp.events_step(&mut world, 500);
+    camp.events_step(&mut world, 500 + siege_camp::DEAD_AFTER);
+    assert!(camp.trade.events.siege.is_none(), "chief and four defenders break morale");
+    assert_eq!(world.removed, [6, 7, 8]);
+    assert!(camp.trade.events.markers.iter().all(|m| m.id != siege_camp::MARKER_ID));
+}
+
+#[test]
+fn siege_camp_saved_before_mortars_still_loads() {
+    let old = r#"{"faction":1,"origin":[0,64,0],"size":[13,6,13],"supplies":[[5,64,5]]}"#;
+    let siege: siege_camp::SiegeCamp = serde_json::from_str(old).unwrap();
+    assert_eq!((siege.morale, siege.next_shell, siege.crew.len()), (siege_camp::MORALE, 0, 0));
 }
 
 #[test]

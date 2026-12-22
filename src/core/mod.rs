@@ -1761,10 +1761,14 @@ pub trait World {
         let _ = (at, n);
         0
     }
-    /// Posts one persistent, equipped siege camp defender (no raid ties); whether it came.
-    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+    /// Posts one persistent, equipped siege camp defender (no raid ties); its entity UUID.
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> Option<u128> {
         let _ = (kind, at);
-        false
+        None
+    }
+    /// The sound of a mortar shell landing at `at`.
+    fn mortar_burst(&mut self, at: Pos) {
+        let _ = at;
     }
     /// Spawns up to `count` mobs of `entity` at `at` for a random event; how many came.
     fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: event_registry::MobDisposition) -> u32 {
