@@ -4541,6 +4541,7 @@ mod shield_tests;
 mod crawl_tests;
 mod escape_tests;
 mod carried_tests;
+mod journal_tests;
 mod bed_feeding_tests;
 
 mod fishing_tests;

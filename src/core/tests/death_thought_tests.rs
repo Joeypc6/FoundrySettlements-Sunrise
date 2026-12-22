@@ -117,7 +117,7 @@ fn banished_and_lost_and_rescued() {
     let ids: Vec<_> = camp.colonists.iter().map(|c| c.id).collect();
     camp.colonists[1].bonds.colonists.insert(ids[0].0, 30);
     camp.colonists[2].bonds.colonists.insert(ids[0].0, -50);
-    camp.on_colonist_lost(ids[0], 10);
+    camp.on_colonist_lost(ids[0], "C0", 10);
     assert_eq!(span_of(&camp, 1, "colonist_lost"), 10 + 6 * DAY);
     assert_eq!(span_of(&camp, 1, "my_friend_lost"), 10 + 20 * DAY);
     assert_eq!(span_of(&camp, 2, "my_rival_lost"), 10 + 10 * DAY);

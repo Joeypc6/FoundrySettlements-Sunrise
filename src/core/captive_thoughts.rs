@@ -211,6 +211,7 @@ pub fn on_home(camp: &mut Camp, id: ColonistId, now: u64, from_outpost: bool) {
     remove_by_keys(camp, id.0, &TAKEN_KEYS);
     let rules = camp.rt.rules.clone();
     if from_outpost {
+        camp.note_rescue(id, super::journal::Rescuer::Unknown, now);
         if let Some(i) = camp.index(id) {
             let c = &mut camp.colonists[i];
             c.thoughts.add_def(&RESCUED_FROM_CAPTIVITY, rules.mood_rescued_from_captivity, now, &c.traits, source);

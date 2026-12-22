@@ -369,7 +369,7 @@ impl Camp {
         let name = self.colonists[i].name.clone();
         self.rt.jail.notes.push(line!("message.foundry_settlements.colonist_carried", "%s was carried to a bed.", name));
         if rescued {
-            self.on_colonist_rescued(id, now);
+            self.on_colonist_rescued_by(id, super::journal::Rescuer::Player, now);
         }
         true
     }
