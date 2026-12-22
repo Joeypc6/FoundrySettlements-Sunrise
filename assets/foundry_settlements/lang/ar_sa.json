@@ -4530,8 +4530,6 @@
   "message.foundry_settlements.faction_demand_paid": "سُلمت البضائع. سيتركونكم وشأنكم.",
   "message.foundry_settlements.faction_demand_gone": "%s لم يعد هنا ليُسلم. سقط الطلب.",
   "message.foundry_settlements.faction_demand_given": "تم تسليم %s.",
-  "ui.foundry_settlements.demand_tab": "الطلب",
-  "ui.foundry_settlements.demand_none": "لا أحد يطالب بشيء.",
   "ui.foundry_settlements.demand_refused": "رُفض الطلب. المغيرون في الطريق.",
   "ui.foundry_settlements.demand_hours": "بقي %s ساعة للرد.",
   "ui.foundry_settlements.demand_give": "سلّم",

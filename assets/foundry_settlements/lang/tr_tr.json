@@ -4530,8 +4530,6 @@
   "message.foundry_settlements.faction_demand_paid": "Mallar teslim edildi. Sizi rahat bırakıyorlar.",
   "message.foundry_settlements.faction_demand_gone": "%s artık burada değil, teslim edilemez. Talep düştü.",
   "message.foundry_settlements.faction_demand_given": "%s teslim edildi.",
-  "ui.foundry_settlements.demand_tab": "Talep",
-  "ui.foundry_settlements.demand_none": "Kimse bir şey istemiyor.",
   "ui.foundry_settlements.demand_refused": "Reddedildi. Akıncılar yolda.",
   "ui.foundry_settlements.demand_hours": "Yanıt için %s saat.",
   "ui.foundry_settlements.demand_give": "Ver",

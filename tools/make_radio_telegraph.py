@@ -102,7 +102,7 @@ def main():
     put(f"assets/{NS}/items/radio_telegraph.json", {"model": {"type": "minecraft:model", "model": f"{NS}:block/radio_telegraph"}})
     put(f"data/{NS}/sunrise/block/radio_telegraph.json", {
         "template": "minecraft:oak_planks",
-        "properties": {"hardness": 2.5, "explosion_resistance": 3.0, "sounds": "minecraft:wood", "occludes": False},
+        "properties": {"hardness": 2.5, "explosion_resistance": 3.0, "sounds": "minecraft:oak_planks", "occludes": False},
         "shapes": {"default": SHAPES},
         "collision_shapes": {"default": SHAPES},
     })

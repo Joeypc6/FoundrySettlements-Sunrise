@@ -4530,8 +4530,6 @@
   "message.foundry_settlements.faction_demand_paid": "Die Waren sind übergeben. Sie lassen euch in Ruhe.",
   "message.foundry_settlements.faction_demand_gone": "%s ist nicht mehr hier und kann nicht ausgeliefert werden. Die Forderung verfällt.",
   "message.foundry_settlements.faction_demand_given": "%s wurde ausgeliefert.",
-  "ui.foundry_settlements.demand_tab": "Forderung",
-  "ui.foundry_settlements.demand_none": "Niemand fordert etwas.",
   "ui.foundry_settlements.demand_refused": "Abgelehnt. Die Räuber sind unterwegs.",
   "ui.foundry_settlements.demand_hours": "Noch %s Stunden zum Antworten.",
   "ui.foundry_settlements.demand_give": "Geben",

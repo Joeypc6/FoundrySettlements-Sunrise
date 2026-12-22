@@ -4530,8 +4530,6 @@
   "message.foundry_settlements.faction_demand_paid": "The goods are handed over. They leave you alone.",
   "message.foundry_settlements.faction_demand_gone": "%s is no longer here to hand over. The demand is dropped.",
   "message.foundry_settlements.faction_demand_given": "%s was handed over.",
-  "ui.foundry_settlements.demand_tab": "Demand",
-  "ui.foundry_settlements.demand_none": "Nobody is demanding anything.",
   "ui.foundry_settlements.demand_refused": "Refused. The raiders are on their way.",
   "ui.foundry_settlements.demand_hours": "%s hours to answer.",
   "ui.foundry_settlements.demand_give": "Give it",

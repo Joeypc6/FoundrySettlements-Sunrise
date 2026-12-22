@@ -1,7 +1,8 @@
 //! #434: the town hall's Events tab, the newest of the camp's random events first.
 
+use super::faction_demand;
 use super::paper::{Row, Rows, Tone};
-use super::registry::{TabDef, Window};
+use super::registry::{self, TabDef, Window};
 use super::view::Txt;
 use crate::core::event_log::{Entry, Outcome};
 use crate::core::Work;
@@ -12,15 +13,20 @@ use crate::core::screens::Click;
 use crate::core::traders::DAY;
 use crate::line;
 
+const ID: &str = "foundry:colony/events";
+
 pub const TAB: TabDef = TabDef::rows(
     Window::Colony,
-    "foundry:colony/events",
+    ID,
     "info",
     "ui.foundry_settlements.events_tab",
     990,
     17,
     |b, _| {
         let camp = b.camp;
+        if let Some(owner) = registry::tab_id(ID) {
+            faction_demand::rows(b, owner);
+        }
         peace_talks(b);
         if camp.trade.events.log.is_empty() {
             b.push(Row::text(
@@ -46,7 +52,8 @@ pub const TAB: TabDef = TabDef::rows(
             b.push(Row::text(text(entry), tone));
         }
     },
-);
+)
+.on_click(faction_demand::press);
 
 fn peace_talks(b: &mut Rows<'_>) {
     let camp = b.camp;
