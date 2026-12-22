@@ -11,6 +11,7 @@ use super::body::Rng;
 use super::camp::{Camp, MAX_COLONISTS};
 use super::factions::FactionBook;
 use super::line::Line;
+use super::mobs::illagers;
 use super::{BlockView, ColonistId, Pos, Vec3, Work, World, manhattan};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -102,10 +103,11 @@ pub enum Culture {
     Egyptian,
     Norsemen,
     Amazon,
+    Illager,
 }
 
 impl Culture {
-    pub const ALL: [Culture; 5] = [Culture::Barbarian, Culture::Pirate, Culture::Egyptian, Culture::Norsemen, Culture::Amazon];
+    pub const ALL: [Culture; 6] = [Culture::Barbarian, Culture::Pirate, Culture::Egyptian, Culture::Norsemen, Culture::Amazon, Culture::Illager];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -114,6 +116,7 @@ impl Culture {
             Culture::Egyptian => "egyptian",
             Culture::Norsemen => "norsemen",
             Culture::Amazon => "amazon",
+            Culture::Illager => "illager",
         }
     }
 
@@ -128,6 +131,7 @@ impl Culture {
             Culture::Egyptian => line!("raid.foundry_settlements.egyptian", "Egyptians"),
             Culture::Norsemen => line!("raid.foundry_settlements.norsemen", "Norsemen"),
             Culture::Amazon => line!("raid.foundry_settlements.amazon", "Amazons"),
+            Culture::Illager => line!("raid.foundry_settlements.illager", "Illagers"),
         }
     }
 
@@ -168,6 +172,11 @@ pub fn raider(kind: &str) -> Option<(Culture, Role)> {
     RAIDERS.iter().find(|r| r.0 == kind).map(|r| (r.1, r.2))
 }
 
+/// The culture and role of anything a raid counts as its own unit, the vanilla cultures included.
+pub fn member(kind: &str) -> Option<(Culture, Role)> {
+    raider(kind).or_else(|| illagers::UNITS.iter().find(|r| r.0 == kind).map(|r| (r.1, r.2)))
+}
+
 /// The culture a faction sends (FACTIONS-EVO 3.4); None: the table of RAIDS 2.1 decides.
 pub fn culture_of_faction(id: u8) -> Option<Culture> {
     Some(match id {
@@ -176,6 +185,7 @@ pub fn culture_of_faction(id: u8) -> Option<Culture> {
         6 => Culture::Barbarian,
         7 => Culture::Egyptian,
         8 => Culture::Norsemen,
+        10 => Culture::Illager,
         _ => return None,
     })
 }
@@ -189,7 +199,12 @@ pub fn pick_faction(_book: &FactionBook, _seed: u64) -> Option<u8> {
 /// The faction a raid of `culture` belongs to: the picked one, else pirates are faction 3 and the
 /// others have none.
 pub fn raid_faction(picked: Option<u8>, culture: Culture) -> Option<u8> {
-    picked.or((culture == Culture::Pirate).then_some(super::factions::FactionKind::Pirates.slot()))
+    use super::factions::FactionKind;
+    picked.or_else(|| match culture {
+        Culture::Pirate => Some(FactionKind::Pirates.slot()),
+        Culture::Illager => Some(FactionKind::Illagers.slot()),
+        _ => None,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -842,7 +857,10 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
     if spawns.is_empty() {
         return Err(Start::NoSpawnPoint);
     }
-    let picked = if culture.is_some() { None } else { pick_faction(&camp.factions, rng.next_u64()) };
+    let picked = match culture {
+        Some(_) => None,
+        None => illagers::pick(camp, now, rng.next_u64()).or_else(|| pick_faction(&camp.factions, rng.next_u64())),
+    };
     let want = culture.or_else(|| picked.and_then(culture_of_faction));
     let biome = w.raid_biome(camp.center);
     let each = per_point(total, spawns.len() as u32);
@@ -884,6 +902,7 @@ pub fn start(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Option<C
     }
     camp.raids.spawn_adjust = adjust;
     camp.chronicle_add(super::chronicle::What::Raid, active.amount.to_string(), active.started);
+    illagers::launched(camp, active.culture);
     camp.raids.begin(active);
     Start::Started
 }

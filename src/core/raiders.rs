@@ -6,7 +6,8 @@
 use super::beauty::Quality;
 use super::body::Rng;
 use super::evolution::{Armour, extras, gear};
-use super::raids::{Culture, Horde, RAIDERS, Role, raider};
+use super::mobs::illagers::{PILLAGER, UNITS, VINDICATOR};
+use super::raids::{Culture, Horde, RAIDERS, Role, member, raider};
 
 /// Experience a raider drops (`BARBARIAN_EXP_DROP`).
 pub const XP: i32 = 5;
@@ -26,17 +27,19 @@ pub const MARKER_COLOUR: u32 = 0xFF3030;
 pub const WITCH: &str = "minecraft:witch";
 pub const EVOKER: &str = "minecraft:evoker";
 pub const RAVAGER: &str = "minecraft:ravager";
+/// An Illager raid brings one ravager for this many raiders.
+const RAIDERS_PER_RAVAGER: u32 = 12;
 
 /// The static id of anything a raid spawns: a raider type, a turned captive, or a tier's extra (hooks carry a borrowed one).
 pub fn unit_id(kind: &str) -> Option<&'static str> {
     super::raids::raider_id(kind)
         .or_else(|| (kind == super::turned::ENTITY).then_some(super::turned::ENTITY))
-        .or_else(|| [WITCH, EVOKER, RAVAGER].into_iter().find(|&k| k == kind))
+        .or_else(|| [WITCH, EVOKER, RAVAGER, PILLAGER, VINDICATOR].into_iter().find(|&k| k == kind))
 }
 
 /// The raider type of a culture and role.
 pub fn kind_of(culture: Culture, role: Role) -> &'static str {
-    RAIDERS.iter().find(|r| r.1 == culture && r.2 == role).map_or(RAIDERS[0].0, |r| r.0)
+    RAIDERS.iter().chain(&UNITS).find(|r| r.1 == culture && r.2 == role).map_or(RAIDERS[0].0, |r| r.0)
 }
 
 /// The id without the mod's namespace.
@@ -59,9 +62,13 @@ pub struct Stats {
 }
 
 /// The stats of a raider type at a colony raid level and difficulty modifier; `elite` doubles its
-/// health (a tier 4+ chief). None for anything that is not a raider (the vanilla extras keep theirs).
+/// health (a tier 4+ chief). None for anything that is not a raid's own unit (the tier's extras keep theirs).
 pub fn stats(kind: &str, level: u32, diff_mod: f64, elite: bool) -> Option<Stats> {
-    raider(kind)?;
+    member(kind)?;
+    // Only the Illager boss evoker is elite; a tier's extra evoker stays vanilla.
+    if kind == EVOKER && !elite {
+        return None;
+    }
     let health = (10.0 + f64::from(level) * 0.025).max(10.0) * diff_mod;
     let armour = diff_mod;
     let damage = 2.0 + diff_mod * f64::from((level / 400).min(3));
@@ -73,6 +80,7 @@ pub fn stats(kind: &str, level: u32, diff_mod: f64, elite: bool) -> Option<Stats
         "amazonchief" => (health * 1.5, 4.0 * diff_mod, damage + 1.0),
         "norsemenarcher" => (health / 1.25, armour, damage),
         "shieldmaiden" => (health / 1.25, 15.0, damage),
+        "evoker" => (health * 1.5, 2.0 * diff_mod, damage + 1.0),
         _ => (health, armour, damage),
     };
     Some(Stats {
@@ -227,7 +235,7 @@ pub fn units(culture: Culture, hordes: &[Horde], tier: u8, amount: u32) -> Vec<V
         .map(|h| {
             let mut list = Vec::new();
             for i in 0..h.chiefs {
-                let elite = i < elites;
+                let elite = i < elites || culture == Culture::Illager;
                 list.push(Unit { elite, ..unit(kind_of(culture, Role::Chief)) });
             }
             elites = elites.saturating_sub(h.chiefs);
@@ -237,6 +245,10 @@ pub fn units(culture: Culture, hordes: &[Horde], tier: u8, amount: u32) -> Vec<V
         })
         .collect();
     if let Some(first) = out.first_mut() {
+        if culture == Culture::Illager {
+            let rider = Some(kind_of(culture, Role::Archer));
+            first.extend((0..amount / RAIDERS_PER_RAVAGER).map(|_| Unit { rider, ..unit(RAVAGER) }));
+        }
         first.extend((0..more.witches).map(|_| unit(WITCH)));
         first.extend((0..more.evokers).map(|_| unit(EVOKER)));
         let rider = more.ravager_riders.then(|| kind_of(culture, Role::Archer));

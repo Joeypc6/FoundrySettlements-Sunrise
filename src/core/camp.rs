@@ -1247,6 +1247,8 @@ pub struct Camp {
     pub pets: super::mobs::pets::PetState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dangers: Vec<super::mobs::Danger>,
+    #[serde(default, skip_serializing_if = "super::mobs::illagers::IllagerState::is_empty")]
+    pub illagers: super::mobs::illagers::IllagerState,
     /// #371: known bats and when each last left guano.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roosts: Vec<(u128, u64)>,
@@ -1422,6 +1424,7 @@ impl Camp {
             kin: Vec::new(),
             ruins: Vec::new(),
             outpost_sites: Vec::new(),
+            illagers: Default::default(),
             rumour_carriers: Vec::new(),
             quests: Vec::new(),
             quest_state: Default::default(),

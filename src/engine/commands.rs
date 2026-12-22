@@ -631,7 +631,7 @@ fn raid_start(host: &mut dyn ServerHost, source: &CommandSource, culture: Option
         None => None,
         Some(key) => match Culture::from_key(key) {
             Some(c) => Some(c),
-            None => return fail(tr!("message.foundry_settlements.raider_culture", "Cultures: barbarian, pirate, egyptian, norsemen, amazon.")),
+            None => return fail(tr!("message.foundry_settlements.raider_culture", "Cultures: barbarian, pirate, egyptian, norsemen, amazon, illager.")),
         },
     };
     let count = amount.map(|n| n.max(1) as u32);
@@ -866,7 +866,7 @@ fn debug_raider(host: &mut dyn ServerHost, source: &CommandSource, culture: Opti
     use crate::core::raids::{Culture, Role, Spawn};
     let player = player_of(source)?;
     let Some(culture) = culture.and_then(Culture::from_key) else {
-        return fail(tr!("message.foundry_settlements.raider_culture", "Cultures: barbarian, pirate, egyptian, norsemen, amazon."));
+        return fail(tr!("message.foundry_settlements.raider_culture", "Cultures: barbarian, pirate, egyptian, norsemen, amazon, illager."));
     };
     let role = match role.unwrap_or("melee") {
         "melee" => Role::Melee,

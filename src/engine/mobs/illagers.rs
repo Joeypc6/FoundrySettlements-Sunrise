@@ -1,19 +1,247 @@
+//! MOBS G5a: what the world shows the Illager culture (MOBS 11.2): patrols, outposts, Bad Omen and leftover vexes.
+
+use crate::core::Pos;
+use crate::core::camp::Camp;
+use crate::core::claims::{Claim, chunk};
+use crate::core::mobs::illagers::{
+    self as core, CLEAR_RADIUS, PATROL_REACH, PILLAGER, UNITS, VINDICATOR,
+};
 use crate::engine::commands::Answer;
-use crate::engine::state::State;
+use crate::engine::raid_world::RAID_TAG;
+use crate::engine::state::{State, with_state};
 use mod_api::*;
+use std::ops::ControlFlow;
+use std::sync::{Mutex, MutexGuard};
+
+const EVERY: u64 = 20;
+const LOCATE_EVERY: u64 = 1_200;
+const OUTPOST: &str = "minecraft:pillager_outpost";
+
+/// Where outpost captains fell; the death hook only queues.
+static CAPTAINS: Mutex<Vec<Pos>> = Mutex::new(Vec::new());
+
+fn captains() -> MutexGuard<'static, Vec<Pos>> {
+    CAPTAINS.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub fn register(_r: &mut dyn Registrar) {}
 
-pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, _state: &mut State, _now: u64) {}
+fn flag(host: &dyn Host, entity: EntityRef, key: &str) -> bool {
+    entity
+        .nbt(host)
+        .is_some_and(|nbt| matches!(nbt.get(&JavaString::from(key)), Some(Tag::Byte(v)) if *v != 0))
+}
 
-pub fn living_death(_host: &mut dyn ServerHost, _event: &mut LivingDeathEvent<'_>) {}
+fn raid_owned(host: &dyn Host, entity: EntityRef) -> bool {
+    entity.tags(host).is_some_and(|t| t.contains(RAID_TAG))
+}
+
+/// The entities within `reach` blocks of `at` that `keep` accepts, at any height.
+fn around(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    at: Pos,
+    reach: i32,
+    keep: impl Fn(EntityRef, &str) -> bool,
+) -> Vec<EntityRef> {
+    let min = [f64::from(at[0] - reach), -64.0, f64::from(at[2] - reach)];
+    let max = [f64::from(at[0] + reach), 320.0, f64::from(at[2] + reach)];
+    let mut found = Vec::new();
+    let _ = level.visit_entities_in(host, min, max, &mut |e| {
+        if keep(e, &crate::engine::kind_of(host, e)) {
+            found.push(e);
+        }
+        ControlFlow::Continue(())
+    });
+    found
+}
+
+/// The colony's managers standing in its claim with Bad Omen.
+fn ominous_players(host: &dyn ServerHost, level: LevelRef, camp: &Camp) -> Vec<u128> {
+    let Some(key) = host.effect_key("minecraft:bad_omen") else {
+        return Vec::new();
+    };
+    let home = chunk(Claim::of(camp).heart());
+    camp.permissions
+        .managers(camp.owner)
+        .into_iter()
+        .filter(|&uuid| {
+            let Some(player) = host.player(uuid) else {
+                return false;
+            };
+            if player.level(host) != Some(level) {
+                return false;
+            }
+            let Some(body) = player.body(host).map(|b| b.entity()) else {
+                return false;
+            };
+            let inside = body.position(host).is_some_and(|at| {
+                let c = chunk([
+                    at[0].floor() as i32,
+                    at[1].floor() as i32,
+                    at[2].floor() as i32,
+                ]);
+                (c[0] - home[0]).abs() <= camp.claim_radius
+                    && (c[1] - home[1]).abs() <= camp.claim_radius
+            });
+            inside
+                && host
+                    .living(body)
+                    .is_some_and(|l| l.effect(host, key).is_some())
+        })
+        .collect()
+}
+
+fn patrol(host: &dyn ServerHost, level: LevelRef, camp: &Camp) -> Vec<u128> {
+    let reach = camp.claim_radius * 16 + PATROL_REACH;
+    around(host, level, Claim::of(camp).heart(), reach, |e, kind| {
+        (kind == PILLAGER || kind == VINDICATOR)
+            && !raid_owned(host, e)
+            && flag(host, e, "Patrolling")
+    })
+    .into_iter()
+    .filter_map(|e| e.uuid(host))
+    .collect()
+}
+
+fn held(host: &dyn ServerHost, level: LevelRef, at: Pos) -> bool {
+    !around(host, level, at, CLEAR_RADIUS, |e, kind| {
+        kind == PILLAGER
+            && !raid_owned(host, e)
+            && host.living(e).is_some_and(|l| l.alive(host) == Some(true))
+    })
+    .is_empty()
+}
+
+pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
+    if now % EVERY != 0 || host.level(crate::engine::DIMENSION) != Some(level) {
+        return;
+    }
+    let slain = std::mem::take(&mut *captains());
+    let mut cleared: Vec<Pos> = Vec::new();
+    for camp in &mut state.camps {
+        if std::mem::take(&mut camp.illagers.sweep_vexes) {
+            let reach = camp.claim_radius * 16 + PATROL_REACH;
+            for vex in around(&*host, level, Claim::of(camp).heart(), reach, |_, kind| {
+                kind == "minecraft:vex"
+            }) {
+                let _ = vex.discard(host);
+            }
+        }
+        if !camp.rt.mob_rules.illager_raids {
+            continue;
+        }
+        let players = ominous_players(&*host, level, camp);
+        state.dirty |= core::omen(camp, &players, now);
+        let members = patrol(&*host, level, camp);
+        state.dirty |= core::patrol_seen(camp, &members, now);
+        if now % LOCATE_EVERY == 0 {
+            let origin = Claim::of(camp).heart();
+            if let Some(site) =
+                level.find_nearest_structure(&*host, OUTPOST, StructureSearch::new(origin, 2))
+            {
+                state.dirty |= core::found_outpost(camp, site.position);
+            }
+        }
+        for &at in &slain {
+            state.dirty |= core::captain_slain(camp, at);
+        }
+        let open: Vec<Pos> = camp
+            .illagers
+            .outposts
+            .iter()
+            .filter(|o| o.captain_slain && !o.destroyed)
+            .map(|o| o.pos)
+            .collect();
+        for pos in open {
+            // An unloaded outpost shows no pillagers either.
+            if level.is_loaded(&*host, pos)
+                && !held(&*host, level, pos)
+                && core::destroy_outpost(camp, pos, now)
+            {
+                state.dirty = true;
+                if !cleared.contains(&pos) {
+                    cleared.push(pos);
+                }
+            }
+        }
+    }
+    for _ in cleared {
+        state.evolution.today.destroyed(&state.rules);
+    }
+}
+
+pub fn living_death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) {
+    if event.kind != PILLAGER {
+        return;
+    }
+    let Some(entity) = host.entity(event.entity) else {
+        return;
+    };
+    if raid_owned(&*host, entity) || !flag(&*host, entity, "PatrolLeader") {
+        return;
+    }
+    let Some(at) = entity.position(&*host) else {
+        return;
+    };
+    captains().push(at.map(|v| v.floor() as i32));
+}
+
+/// A raid's vanilla unit keeps its own goals and also goes for colonists.
+pub fn hunt_colonists(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    if !UNITS.iter().any(|u| u.0 == kind) {
+        return;
+    }
+    let Some(mob) = host.mob(entity) else { return };
+    crate::engine::raider_goals::door_paths(host, mob);
+    let prey = MobFilter::Species(vec![crate::engine::COLONIST.to_owned()]);
+    let _ = mob.add_target_goal(
+        host,
+        3,
+        &GoalSpec::NearestTarget {
+            prey,
+            must_see: false,
+            must_reach: false,
+            interval: 10,
+        },
+    );
+}
+
+/// Goals are not saved: a raid unit loaded again gets its own back.
+pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    if UNITS.iter().any(|u| u.0 == kind) && raid_owned(&*host, entity) {
+        hunt_colonists(host, entity, kind);
+    }
+}
 
 pub fn debug_patrol(_host: &mut dyn ServerHost, _source: &CommandSource) -> Answer {
-    Ok(0)
+    Ok(with_state(|state| {
+        let seen = state
+            .camps
+            .iter_mut()
+            .filter_map(|camp| core::scouted(camp).then_some(()))
+            .count();
+        state.dirty |= seen > 0;
+        seen as i32
+    }))
 }
 
-pub fn debug_raid(_host: &mut dyn ServerHost, _source: &CommandSource, _culture: Option<&str>) -> Answer {
-    Ok(0)
+pub fn debug_raid(
+    _host: &mut dyn ServerHost,
+    _source: &CommandSource,
+    _culture: Option<&str>,
+) -> Answer {
+    Ok(with_state(|state| {
+        let booked = state
+            .camps
+            .iter_mut()
+            .filter_map(|camp| core::omen(camp, &[0], 0).then_some(()))
+            .count();
+        state.dirty |= booked > 0;
+        booked as i32
+    }))
 }
 
-pub fn reset() {}
+pub fn reset() {
+    captains().clear();
+}

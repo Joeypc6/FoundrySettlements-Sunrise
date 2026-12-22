@@ -27,7 +27,13 @@ const CAMP_HOMES_CAP: usize = 1024;
 /// The push into the wall and up while on a ladder.
 const CLIMB_PUSH: f64 = 0.15;
 const CLIMB_UP: f64 = 0.2;
-const EXTRAS: [&str; 3] = [crate::core::raiders::WITCH, crate::core::raiders::EVOKER, crate::core::raiders::RAVAGER];
+const EXTRAS: [&str; 5] = [
+    crate::core::raiders::WITCH,
+    crate::core::raiders::EVOKER,
+    crate::core::raiders::RAVAGER,
+    crate::core::mobs::illagers::PILLAGER,
+    crate::core::mobs::illagers::VINDICATOR,
+];
 
 /// What a raider's order is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
