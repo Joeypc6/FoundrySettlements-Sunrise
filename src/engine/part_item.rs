@@ -161,12 +161,13 @@ impl TooltipAppender for PartTooltip {
     }
 }
 
-/// `item_tooltip`: a prosthetic's efficiency and slot, right under its name. A global hook, as the component
+/// `item_tooltip`: a prosthetic's efficiency and slot, or a medicine's strength, right under its name. A global hook, as the component
 /// appender above is not asked for a fresh part.
 pub fn bionic_tooltip(host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
     let Some(item) = event.stack.item().id(host) else { return };
     let mut lines = part_items::bionic_lines(item);
     lines.extend(crate::core::revival::tooltip_lines(item));
+    lines.extend(crate::core::body::medicine_tooltip_lines(item));
     for (i, line) in lines.iter().enumerate() {
         let mut style = TextStyle::default();
         style.color = Some(GREY.to_owned());

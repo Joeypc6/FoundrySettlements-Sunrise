@@ -126,7 +126,7 @@ pub enum Click {
     PermPlayer { player: u128 },
     /// BP2: order or cancel an operation.
     Op(super::operations::OpClick),
-    /// BN1: order one more of a prosthetic (left click) or take one off (right click); `def` indexes `bionics::DEFS`.
+    /// BN1: order one more of a bench product (left click) or take one off (right click); `def` indexes `fabrication::products()`.
     Fabricate { def: u8 },
     /// The butcher table: `limit` false toggles the bills on or off, true steps the meat limit (right click: down).
     ButcherBill { limit: bool },
@@ -458,7 +458,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             Some(screen)
         }
         Click::Fabricate { def } => {
-            if let Some(d) = super::bionics::DEFS.get(usize::from(*def)) {
+            if let Some(d) = super::fabrication::products().nth(usize::from(*def)) {
                 if right {
                     camp.unorder_part(d.id, 1);
                 } else {

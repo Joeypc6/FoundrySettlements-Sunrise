@@ -1,11 +1,12 @@
-//! The fabrication bench (BN1): the camp's orders for prosthetics and bionics, and the smith's job that
-//! makes one at a bench from stockpile materials.
+//! The fabrication bench (BN1): the camp's orders for prosthetics, bionics and advanced medicine, and the
+//! smith's job that makes one at a bench from stockpile materials.
 //!
 //! The orders are the camp's, not one bench's: any bench in the camp's reach works them, so a bench
 //! that is broken or moved loses nothing. An order is worked when its research is done, a smith is
 //! skilled enough and the stockpile holds the materials; the others wait without blocking it.
 
 use super::bionics::{self, Def};
+use super::body::{ADVANCED_MEDICINE, INDUSTRIAL_MEDICINE};
 use super::camp::{Camp, STORE_RETRY, TaskKind, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::{Counts, Face, Line, Pos, Reason, Recipe, Work, World, manhattan};
@@ -18,6 +19,52 @@ pub const MAX_BILLS: usize = 15;
 pub const MAX_COUNT: u32 = 16;
 /// Bench ticks of one second of a recipe's work.
 pub const TICKS_PER_SEC: u32 = 20;
+
+/// The research node that unlocks advanced medicine.
+pub const ADVANCED_MEDICINE_RESEARCH: &str = "foundry/advanced_medicine";
+
+/// What the bench can make: a body part (`bionics::DEFS`) or a medicine.
+#[derive(Clone, Copy, Debug)]
+pub struct Product {
+    pub id: &'static str,
+    pub ingredients: &'static [(&'static str, u32)],
+    pub work_secs: u32,
+    pub skill: u32,
+    /// Empty: no research needed.
+    pub research: &'static str,
+    pub craftable: bool,
+}
+
+impl From<&Def> for Product {
+    fn from(d: &Def) -> Product {
+        Product { id: d.id, ingredients: d.ingredients, work_secs: d.work_secs, skill: d.skill, research: d.research, craftable: d.is_craftable() }
+    }
+}
+
+const MEDICINES: [Product; 1] = [Product {
+    id: ADVANCED_MEDICINE,
+    ingredients: &[(INDUSTRIAL_MEDICINE, 2), ("foundry_settlements:plasteel", 1)],
+    work_secs: 240,
+    skill: 8,
+    research: ADVANCED_MEDICINE_RESEARCH,
+    craftable: true,
+}];
+
+/// Every product; `Click::Fabricate` indexes this order (body parts first).
+pub fn products() -> impl Iterator<Item = Product> {
+    bionics::DEFS.iter().map(Product::from).chain(MEDICINES)
+}
+
+/// The product behind an item id.
+pub fn product(id: &str) -> Option<Product> {
+    products().find(|p| p.id == id)
+}
+
+/// A product by its id or its short name (`advanced_medicine`).
+pub fn find(name: &str) -> Option<Product> {
+    let name = name.to_ascii_lowercase();
+    products().find(|p| p.id == name || super::short(p.id) == name)
+}
 
 /// One item on order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,27 +127,28 @@ fn needs_research(id: &str) -> Line {
 }
 
 /// The recipe a definition is crafted with.
-pub fn recipe(def: &Def) -> Recipe {
+pub fn recipe(def: &Product) -> Recipe {
     Recipe { inputs: def.ingredients.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: def.id.to_owned(), count: 1, execution: None }
 }
 
 /// The first material `stock` is short of for one piece.
-pub fn missing(def: &Def, stock: &Counts) -> Option<&'static str> {
+pub fn missing(def: &Product, stock: &Counts) -> Option<&'static str> {
     def.ingredients.iter().find(|(i, n)| stock.get(*i).copied().unwrap_or(0) < *n).map(|(i, _)| *i)
 }
 
 impl Camp {
     /// Whether the camp's research allows the recipe.
-    pub fn may_fabricate(&self, def: &Def) -> Result<(), Refusal> {
-        if !def.is_craftable() {
+    pub fn may_fabricate(&self, def: impl Into<Product>) -> Result<(), Refusal> {
+        let def = def.into();
+        if !def.craftable {
             return Err(Refusal::NotCraftable);
         }
-        if def.researched(&|r| self.research.has(r)) { Ok(()) } else { Err(Refusal::NeedsResearch(def.research)) }
+        if def.research.is_empty() || self.research.has(def.research) { Ok(()) } else { Err(Refusal::NeedsResearch(def.research)) }
     }
 
     /// Puts `count` more of `item` (an id or short name) on order; answers how many are on order now.
     pub fn order_part(&mut self, item: &str, count: u32) -> Result<u32, Refusal> {
-        let def = bionics::find(item).ok_or(Refusal::Unknown)?;
+        let def = find(item).ok_or(Refusal::Unknown)?;
         self.may_fabricate(def)?;
         let count = count.max(1);
         if let Some(b) = self.fabrication.bills.iter_mut().find(|b| b.item == def.id) {
@@ -121,7 +169,7 @@ impl Camp {
 
     /// Takes `count` of `item` off the order; answers how many are still on order.
     pub fn unorder_part(&mut self, item: &str, count: u32) -> u32 {
-        let Some(def) = bionics::find(item) else { return 0 };
+        let Some(def) = find(item) else { return 0 };
         if let Some(b) = self.fabrication.bills.iter_mut().find(|b| b.item == def.id) {
             b.left = b.left.saturating_sub(count);
         }
@@ -177,7 +225,8 @@ impl Camp {
     }
 
     /// Why nothing happens to an order of `def` just now, with what `stock` holds (`None`: it can be made).
-    pub fn fabrication_gap(&self, def: &Def, stock: &Counts) -> Option<Line> {
+    pub fn fabrication_gap(&self, def: impl Into<Product>, stock: &Counts) -> Option<Line> {
+        let def = def.into();
         if let Err(e) = self.may_fabricate(def) {
             return Some(e.line());
         }
@@ -190,7 +239,7 @@ impl Camp {
         if self.best_fabricator().is_none_or(|s| s < def.skill) {
             return Some(line!("fabrication.foundry_settlements.no_smith", "Needs a smith with skill %s", def.skill));
         }
-        missing(def, stock).map(|i| Reason::WaitingFor(i.to_owned()).line())
+        missing(&def, stock).map(|i| Reason::WaitingFor(i.to_owned()).line())
     }
 
     /// Jade over a fabrication bench: the pieces on order and what is being made there.
@@ -231,14 +280,14 @@ impl Camp {
         let Some(skill) = self.best_fabricator() else { return };
         // The materials the pieces already planned in this pass will take.
         let mut left_over = stock.clone();
-        let mut pieces: Vec<(u32, &'static Def)> = Vec::new();
+        let mut pieces: Vec<(u32, Product)> = Vec::new();
         for b in &self.fabrication.bills {
-            let Some(def) = bionics::def(&b.item) else { continue };
+            let Some(def) = product(&b.item) else { continue };
             if self.may_fabricate(def).is_err() || skill < def.skill {
                 continue;
             }
             for _ in self.being_made(b.id)..b.left {
-                if pieces.len() >= self.rt.benches.len() || missing(def, &left_over).is_some() {
+                if pieces.len() >= self.rt.benches.len() || missing(&def, &left_over).is_some() {
                     break;
                 }
                 for (item, n) in def.ingredients {
@@ -272,14 +321,14 @@ impl Camp {
         reserved: &mut Vec<(Pos, String, u32)>,
     ) -> Result<(), Reason> {
         let withdrawn = || Reason::Refused("order withdrawn".into());
-        let def = self.fabrication.bills.iter().find(|b| b.id == bill).and_then(|b| bionics::def(&b.item)).ok_or_else(withdrawn)?;
+        let def = self.fabrication.bills.iter().find(|b| b.id == bill).and_then(|b| product(&b.item)).ok_or_else(withdrawn)?;
         // Before anything is fetched: with no room there is nothing to carry back and forth.
         let spot = self.stand_at_bench(w, i, bench)?;
         for (item, n) in def.ingredients {
             self.fetch(w, item, *n, bench, cargo, stages, reserved)?;
         }
         let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, bench)).ok_or(Reason::NoStorageSpace)?;
-        stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: recipe(def) }, self.workstation_ticks(bench, def.work_secs * TICKS_PER_SEC)));
+        stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: recipe(&def) }, self.workstation_ticks(bench, def.work_secs * TICKS_PER_SEC)));
         stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: def.id.to_owned(), count: 1 }));
         Ok(())
     }
@@ -289,7 +338,7 @@ impl Camp {
     pub(crate) fn do_fabricate(&mut self, i: usize, w: &mut dyn World, bill: u32, recipe: &Recipe) -> Result<bool, Reason> {
         let id = self.colonists[i].id;
         let open = self.fabrication.bills.iter().any(|b| b.id == bill && b.item == recipe.output && b.left > 0);
-        let allowed = bionics::def(&recipe.output).is_some_and(|d| self.may_fabricate(d).is_ok());
+        let allowed = product(&recipe.output).is_some_and(|d| self.may_fabricate(d).is_ok());
         if !open || !allowed || !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Fabricate { .. }))) {
             return Err(Reason::Refused("order withdrawn".into()));
         }

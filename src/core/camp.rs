@@ -5767,7 +5767,7 @@ impl Camp {
             JobKey::Breed { .. } => self.research.has("Husbandry"),
             JobKey::Craft { .. } => self.research.has("Metallurgy"),
             // BN1: the recipe's research, and a smith skilled enough.
-            JobKey::Fabricate { .. } => matches!(&j.detail, Detail::Fabricate { item, .. } if super::bionics::def(item).is_some_and(|d| self.may_fabricate(d).is_ok() && c.skill(Work::Smith) >= d.skill)),
+            JobKey::Fabricate { .. } => matches!(&j.detail, Detail::Fabricate { item, .. } if super::fabrication::product(item).is_some_and(|d| self.may_fabricate(d).is_ok() && c.skill(Work::Smith) >= d.skill)),
             // A builder fetches for its own order: it doesn't haul to the staging chest first.
             JobKey::Deliver { order, .. } => !self.orders.iter().any(|o| o.id == *order && o.claimed_by == Some(c.id)),
             JobKey::Treat { patient } => *patient != c.id.0,
