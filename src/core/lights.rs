@@ -903,6 +903,16 @@ pub fn store_visual_lights(store: &LightStore, settings: Settings) -> Vec<Dynami
     out
 }
 
+/// The colour-cycling light above the town hall while a festive event runs.
+pub fn festival_light(camp: &Camp, settings: Settings, now: u64) -> Option<DynamicLight> {
+    if !settings.colored || !camp.trade.events.festivals.iter().any(|f| f.until > now) {
+        return None;
+    }
+    let at = camp.hall.unwrap_or(camp.center);
+    let pos = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 2.5, f64::from(at[2]) + 0.5];
+    Some(DynamicLight::new(pos, LightSourceKind::Festival, FESTIVAL_LEVEL))
+}
+
 /// Collects camp-derived coloured lights (medical bay cool white, pharaoh raid soul blue).
 pub fn camp_colored_lights(camp: &Camp, settings: Settings) -> Vec<DynamicLight> {
     let mut out = Vec::new();

@@ -228,6 +228,7 @@ impl Camp {
             }
         }
         self.wardrobe.push(Garment::new(id, kind, material, quality));
+        self.masterwork_made(i, quality, now);
     }
 
     /// A hit of `damage` on colonist `id`: the garments covering the part hit take their share.

@@ -56,6 +56,8 @@ Each entry in `effects` is tagged by `"type"`:
 - **`light_offset`**: shifts effective daylight around the colony for a duration (pauses crops and cuts solar power during eclipses).
   - `delta` (integer `-15..=15`, required): light level offset.
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 1 day).
+- **`festival_lights`**: shows a colour-cycling light at the town hall (visual only, needs `lights_colored`; the cycle needs `lights_flicker`).
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 0.25 days).
 - **`power_effect`**: disrupts the colony's electric grid.
   - `action` (`"outage" | "short_circuit"`, required): `"outage"` pauses the electric grid while batteries hold; `"short_circuit"` sparks a small fire near an exposed power line or the event spot.
   - `duration_ticks` (integer, optional): outage duration override (defaults to rolled `duration` or 0.25 days).
@@ -69,6 +71,7 @@ Each entry in `effects` is tagged by `"type"`:
   - One strike every 60 to 179 ticks, on the surface or the nearest lightning rod; unloaded columns are skipped. It is dry lightning: no rain.
 - **`drought`**: keeps the weather clear and halves crop growth on dry farmland (`moisture` 0) within 128 blocks of the camp.
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 14 days).
+- **`faction_politics`**: one world change (at most every 10 days): an alliance forms or breaks (goodwill +5/-5 with both factions), a faction hostile to a colony turns neutral there, or a leader dies (goodwill +8 or -8; the successor is named 3 days later). Permanent enemies take no part.
   - Events with a `rain` or `thunder` weather step are skipped while it lasts.
 - **`faction_goodwill`**: shifts goodwill with a world faction.
   - `faction` (`"random_friendly" | "random_non_hostile" | "random_any"` or `{ "named": "<name>" }`, default `"random_friendly"`).
@@ -121,6 +124,7 @@ The scheduler maintains a **threat budget** that scales with colony population, 
 - `events_enabled` (`true` / `false`, default `true`): enables or pauses automatic random events (forced `/foundry event fire` still runs).
 - `events_difficulty` (`"easy"` / `"normal"` / `"hard"`, default `"normal"`): scales the threat budget (`0.65x`, `1.0x`, `1.45x`) and spacing between events.
 - `events_min_gap_days` (`0..=30`, default `2`): minimum days between two `threat_big` events so major threats never stack back-to-back.
+- `events_narrator` (`"steady"` / `"rising"` / `"chaotic"`, default `"steady"`): pacing style; gaps are before the difficulty scale. `steady`: one event every 2 days; the event files' own weights. `rising`: tension grows over 8 days without a big threat (gap 2.5 to 1.25 days, big 0.25 to 2.0, small 0.5 to 1.5, good 1.5 to 0.5) and a big threat resets it. `chaotic`: random gap of 0.5 to 3.5 days; big and small threats 1.25, neutral 0.75, others 1.0.
 
 ## Commands
 

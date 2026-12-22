@@ -87,6 +87,7 @@ fn beaten(culture: Culture, from: Line) -> Line {
         Culture::Egyptian => line!("message.foundry_settlements.raid_beaten_egyptian", "The ancient mummies from the %s have returned to dust.", from),
         Culture::Norsemen => line!("message.foundry_settlements.raid_beaten_norsemen", "The Norsemen from the %s have departed for Valhalla.", from),
         Culture::Amazon => line!("message.foundry_settlements.raid_beaten_amazon", "The Amazon warriors from the %s have been pushed back into the forest.", from),
+        Culture::Illager => line!("message.foundry_settlements.raid_beaten_illager", "The Illagers from the %s have been driven off.", from),
     }
 }
 
@@ -302,6 +303,7 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
     }
     let (culture, initial, started) = (raid.culture, raid.initial, raid.started);
     let spawns: Vec<Pos> = raid.points.iter().map(|p| p.spawn).collect();
+    super::mobs::illagers::ended(camp, culture);
     camp.raids.restore.append(&mut blocks);
     if why == Ending::Defeated {
         camp.raids.ship_restore.append(&mut ship_blocks);

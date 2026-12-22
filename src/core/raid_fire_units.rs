@@ -139,7 +139,7 @@ fn sync(camp: &mut Camp) {
         .points
         .iter()
         .flat_map(|p| &p.members)
-        .filter_map(|m| raids::raider(&m.kind).map(|(_, role)| (m.uuid, role)))
+        .filter_map(|m| raids::member(&m.kind).map(|(_, role)| (m.uuid, role)))
         .collect();
     if camp.raid_ai.fire.raid != Some(started) {
         let mut rng = Rng::new(seed_of(camp, started));

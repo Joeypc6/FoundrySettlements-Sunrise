@@ -137,7 +137,7 @@ fn extras_join_on_top_of_the_horde() {
 fn culture_mapping() {
     for culture in Culture::ALL {
         for role in [Role::Melee, Role::Archer, Role::Chief] {
-            assert_eq!(raider(kind_of(culture, role)), Some((culture, role)));
+            assert_eq!(crate::core::raids::member(kind_of(culture, role)), Some((culture, role)));
         }
     }
     assert_eq!(kind_of(Culture::Egyptian, Role::Chief), "foundry_settlements:pharao");

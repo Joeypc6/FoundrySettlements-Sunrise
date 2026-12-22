@@ -203,7 +203,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
         Txt::from(line!("screen.foundry_settlements.trade_treasury_lore", "Silver in the stockpile pays for trade")),
         lit(""),
     ));
-    let trading = camp.trade.caravan.as_ref().is_some_and(|c| !c.departing);
+    let trading = camp.airship_reachable() && camp.trade.caravan.as_ref().is_some_and(|c| !c.departing);
     let can_trade = trading && b.allowed(&Click::Trade(Act::Accept));
     let gone = || Some(Txt::from(line!("message.foundry_settlements.no_caravan", "No trader is here.")));
     let sub: Txt = match &camp.trade.caravan {
@@ -217,6 +217,9 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_rates", "You sell at %s of the value and buy at %s", sell_pct, buy_pct)), Tone::Muted));
             if car.departing {
                 b.push(Row::text(Txt::key("ui.foundry_settlements.trade_leaving"), Tone::Bad));
+            }
+            if !camp.airship_reachable() {
+                b.push(Row::text(Txt::key("message.foundry_settlements.airship_no_radio"), Tone::Bad));
             }
 
             let summary = camp.trade_cart_summary();

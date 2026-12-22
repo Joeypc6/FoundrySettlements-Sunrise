@@ -148,6 +148,7 @@ pub fn body_name(kind: &str) -> Option<&'static str> {
             Culture::Egyptian => "Mummy",
             Culture::Norsemen => "Norse raider",
             Culture::Amazon => "Amazon",
+            Culture::Illager => "Illager",
         });
     }
     match short(kind) {

@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const OVERWORLD: &str = "minecraft:overworld";
 /// Frontier marker colour for revealed captive prison camps (`specs/MAP.md` §4).
 pub const CAPTIVE_COLOR: u32 = 0x8E44AD;
+/// Marker colour of a known Illager outpost.
+pub const OUTPOST_COLOR: u32 = 0x777777;
 /// Frontier marker letter for revealed captive prison camps (`specs/MAP.md` §4).
 pub const CAPTIVE_LETTER: char = 'K';
 
@@ -93,6 +95,17 @@ pub fn markers(camp: &Camp) -> Vec<MapMarker> {
             label: Line::lit(em.label_fallback.clone()),
             colour: em.colour,
             hours_left,
+        });
+    }
+
+    for o in camp.illagers.outposts.iter().filter(|o| !o.destroyed) {
+        out.push(MapMarker {
+            id: format!("illager-{}-{}", o.pos[0], o.pos[2]),
+            pos: o.pos,
+            dimension: OVERWORLD.to_owned(),
+            label: line!("marker.foundry_settlements.illager_outpost", "Illager outpost"),
+            colour: OUTPOST_COLOR,
+            hours_left: 24,
         });
     }
 

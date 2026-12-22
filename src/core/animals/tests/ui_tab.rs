@@ -198,7 +198,31 @@ fn herd_row_opens_the_animal_window_only_while_loaded() {
         matches!(paper.rows[at], Row::Button { enabled: true, .. })
     };
     assert!(!enabled(&Live::default()));
-    assert!(enabled(&Live { herd: vec![HerdLive { uuid: 42, baby: None, health: None, data: data.clone() }], ..Default::default() }));
+    assert!(enabled(&Live { herd: vec![HerdLive { uuid: 42, baby: None, health: None, data: data.clone(), hunger: None }], ..Default::default() }));
+}
+
+#[test]
+fn herd_and_pens_pages_show_who_is_hungry() {
+    use super::super::hunger::Hunger;
+    use super::super::ui_tab::HerdLive;
+    use crate::core::camp::{Zone, ZoneKind};
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.zones.push(Zone::new(3, ZoneKind::Pasture, [0, 64, 0], [8, 64, 8]));
+    let data = AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() };
+    for uuid in [42, 43] {
+        camp.herd.push(HerdAnimal { uuid, pen: Some(3), data: data.clone(), ..Default::default() });
+    }
+    let loaded = |uuid, hunger| HerdLive { uuid, baby: None, health: None, data: data.clone(), hunger: Some(hunger) };
+    let live = Live { herd: vec![loaded(42, Hunger::Starving), loaded(43, Hunger::Fed)], ..Default::default() };
+    let (herd, _) = paper_of(&camp, 0, &live);
+    assert!(herd.contains("animals_starving") && herd.contains("animals_fed"), "{herd}");
+    let (view, _) = build::view(&camp, Screen::Animals(2), camp.owner, &live, 0).unwrap();
+    let Body::Letter(paper) = view.body else { panic!("paper page") };
+    let pair = |key: &str, value: &str| Row::pair(crate::core::ui::view::Txt::key(key), crate::core::ui::view::Txt::lit(value));
+    for row in [pair("screen.foundry_settlements.pen_mouths", "2"), pair("screen.foundry_settlements.pen_hungry", "1")] {
+        assert!(paper.rows.iter().any(|r| format!("{r:?}") == format!("{row:?}")), "{:?}", paper.rows);
+    }
 }
 
 #[test]
@@ -228,7 +252,7 @@ fn herd_open_reaches_the_window_of_a_cow_and_of_a_pack_animal() {
     for (uuid, kind) in [(42, "minecraft:cow"), (43, "minecraft:donkey")] {
         camp.herd.push(HerdAnimal { uuid, kind: kind.into(), data: data.clone(), ..Default::default() });
     }
-    let loaded = |uuid| HerdLive { uuid, baby: None, health: None, data: data.clone() };
+    let loaded = |uuid| HerdLive { uuid, baby: None, health: None, data: data.clone(), hunger: None };
     let live = Live { herd: vec![loaded(42), loaded(43)], ..Default::default() };
     let (_, herd) = paper_of(&camp, 0, &live);
     for (uuid, kind) in [(42, "minecraft:cow"), (43, "minecraft:donkey")] {

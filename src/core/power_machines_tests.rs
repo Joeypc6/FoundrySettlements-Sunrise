@@ -275,19 +275,19 @@ fn pwr2_nodes_round_trip_json_and_have_all_assets() {
 
     let json = serde_json::to_string(&grid).expect("serialize");
     let mut restored: PowerGrid = serde_json::from_str(&json).expect("deserialize");
-    assert_eq!(restored.node_count(), 8);
-    for i in 0..8 {
+    assert_eq!(restored.node_count(), ALL_GENERATOR_IDS.len() + ALL_CONSUMER_IDS.len());
+    for i in 0..restored.node_count() as i32 {
         let pos = [i * 2, 64, 0];
         restored.on_chunk_load(chunk_of(pos));
         let line = restored.read_meter(pos).expect("meter reading").into_line();
-        if i < 4 {
+        if (i as usize) < ALL_GENERATOR_IDS.len() {
             assert!(matches!(line, MeterLine::Generator { .. }));
         } else {
             assert!(matches!(line, MeterLine::Consumer { .. }));
         }
     }
 
-    // Verify all 8 PWR2 blocks exist in data, assets, recipes, and EN/DE lang.
+    // Verify all PWR2 blocks exist in data, assets, recipes, and EN/DE lang.
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let en: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join("assets/foundry_settlements/lang/en_us.json")).unwrap()).unwrap();
     let de: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join("assets/foundry_settlements/lang/de_de.json")).unwrap()).unwrap();

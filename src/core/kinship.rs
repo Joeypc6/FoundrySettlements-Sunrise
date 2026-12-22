@@ -254,6 +254,8 @@ pub fn daily_pass(camp: &mut Camp, now: u64, seed: u64) {
         let op_ba = camp.colonists[ib].bonds.colonist(a.0);
         if op_ab < 0 || op_ba < 0 {
             broken.push((a, b));
+            let (first, second) = (camp.colonists[ia].name.clone(), camp.colonists[ib].name.clone());
+            camp.rt.jail.notes.push(line!("message.foundry_settlements.social_broke_up", "%s and %s broke up.", first, second));
             let traits_a = camp.colonists[ia].traits.clone();
             camp.colonists[ia].thoughts.add_def(&BROKE_UP, broke_raw, now, &traits_a, Some(b.0));
             let traits_b = camp.colonists[ib].traits.clone();
@@ -306,6 +308,8 @@ pub fn daily_pass(camp: &mut Camp, now: u64, seed: u64) {
             let mut rng = captivity::roll(seed, camp_seed, a.0, u64::from(b.0), PURPOSE_ROMANCE, day);
             if rng.next_u64() % 100 < pct {
                 add_symmetric_tie(camp, a, b, TieKind::Lover);
+                let (first, second) = (camp.colonists[ia].name.clone(), camp.colonists[ib].name.clone());
+                camp.rt.jail.notes.push(line!("message.foundry_settlements.social_lovers", "%s and %s became a couple.", first, second));
                 break 'outer;
             }
         }

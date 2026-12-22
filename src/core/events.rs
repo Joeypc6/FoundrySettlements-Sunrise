@@ -209,6 +209,13 @@ pub struct PowerOutageEffect {
     pub until: u64,
 }
 
+/// Colour-cycling festival light at the town hall while `until` is in the future.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FestivalEffect {
+    pub id: String,
+    pub until: u64,
+}
+
 /// `percent` is the share of new natural wild animal spawns that still happen.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WildlifeEffect {
@@ -280,10 +287,24 @@ pub struct EventState {
     pub storms: Vec<StormEffect>,
     #[serde(default)]
     pub droughts: Vec<DroughtEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bandit: Option<super::bandit_camp::BanditCamp>,
+    #[serde(default)]
+    pub festivals: Vec<FestivalEffect>,
+    #[serde(default)]
+    pub ash: super::ash_fall::AshState,
+    #[serde(default)]
+    pub sagging_roof: Option<super::roof_collapse::Sagging>,
+    #[serde(default)]
+    pub floods: Vec<super::river_flood::FloodEffect>,
     #[serde(default)]
     pub last_tick: u64,
     #[serde(default)]
     pub log: Vec<super::event_log::Entry>,
+    #[serde(default)]
+    pub peace_talks: Option<super::peace_talks::Invitation>,
+    #[serde(default)]
+    pub demand: Option<super::faction_demand::Demand>,
 }
 
 fn shipped_registry() -> Arc<EventRegistry> {
@@ -470,9 +491,34 @@ impl Camp {
         {
             return false;
         }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::AirshipTrader { .. }))
+            && (self.trade.caravan.is_some() || self.airship_sender(0).is_none())
+        {
+            return false;
+        }
         if def.effects.iter().any(|step| matches!(step, EffectStep::TaxCollector {}))
             && (self.trade.caravan.is_some() || self.tax_faction().is_none())
         {
+            return false;
+        }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::PrisonBreak {})) && !self.can_plot_break() {
+            return false;
+        }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::PeaceTalks {}))
+            && !super::peace_talks::can_invite(self)
+        {
+            return false;
+        }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::RoofCollapse {})) && !self.roof_can_sag() {
+            return false;
+        }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::FactionDemand {})) && !super::faction_demand::eligible(self) {
+            return false;
+        }
+        if self.trade.events.bandit.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::BanditCamp {})) {
+            return false;
+        }
+        if !self.rt.politics_ready && def.effects.iter().any(|step| matches!(step, EffectStep::FactionPolitics {})) {
             return false;
         }
         if self.event_drought(now) && def.effects.iter().any(|step| matches!(step, EffectStep::Weather { kind: event_registry::WeatherKind::Rain | event_registry::WeatherKind::Thunder, .. })) {
@@ -559,6 +605,7 @@ impl Camp {
         self.trade.events.last_tick = now;
         self.trade.events.temp_offsets.retain(|o| o.until > now);
         self.trade.events.light_offsets.retain(|o| o.until > now);
+        self.trade.events.festivals.retain(|f| f.until > now);
         self.trade.events.power_outages.retain(|o| o.until > now);
         self.trade.events.wildlife.retain(|o| o.until > now);
         self.trade.events.markers.retain(|m| m.expires_at > now);
@@ -569,8 +616,13 @@ impl Camp {
             w.guest_remove(uuid);
         }
         self.weather_events_step(w, now);
+        self.roof_collapse_step(w, now);
+        self.river_flood_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
+        super::peace_talks::expire(self, now);
+        super::faction_demand::step(self, w, now);
+        self.bandit_camp_step(w, now);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
             let _ = self.fire_event_by_id(w, now, &id, at);
             return;
@@ -621,9 +673,13 @@ impl Camp {
         if self.fire_event_def(w, now, &def, None, false) {
             self.trade.events.count += 1;
             let next_seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37);
-            let next_at = now + event_registry::next_event_delay(seed, settings);
+            let next_at = now + event_registry::next_event_delay(seed, settings, self.trade.events.last_big_threat_at, now);
             self.trade.events.next_at = next_at;
             self.plan_next(&reg, next_at, next_seed);
+        } else {
+            // A pick that cannot happen here is dropped, so the retry rolls a fresh one.
+            self.trade.events.next_at = now + DAY / 2;
+            self.trade.events.planned = None;
         }
     }
 
@@ -663,11 +719,25 @@ impl Camp {
     pub fn fire_event_def(&mut self, w: &mut dyn World, now: u64, def: &EventDef, at: Option<Pos>, _forced: bool) -> bool {
         let seed = self.seed() ^ now.wrapping_mul(31) ^ hash_id(&def.id);
         let rolled_duration = def.duration.map(|d| d.roll_ticks(seed ^ 0xD04A));
+        // The impact and its marker share one spot.
+        let impact = def.effects.iter().find_map(|step| match step {
+            EffectStep::Meteor { radius, .. } => Some(*radius),
+            _ => None,
+        });
+        let at = match impact {
+            Some(radius) if at.is_none() => {
+                let Some(spot) = self.meteor_spot(w, radius, seed ^ 0xE7E6) else { return false };
+                Some(spot)
+            }
+            _ => at,
+        };
         let mut done = 0;
         for (idx, step) in def.effects.iter().enumerate() {
             let step_seed = roll(seed ^ (idx as u64).wrapping_mul(0x9E37_79B9));
             if self.execute_effect(w, now, def, step, at, rolled_duration, step_seed) {
                 done += 1;
+            } else if matches!(step, EffectStep::Meteor { .. }) {
+                return false;
             }
         }
         if done == 0 {
@@ -711,15 +781,31 @@ impl Camp {
         seed: u64,
     ) -> bool {
         match step {
+            EffectStep::DiseaseOutbreak { count } => {
+                // Counts as fired even with nobody to strike, or the scheduler retries it every pass.
+                self.disease_outbreak(w, now, count.roll(seed), seed);
+                true
+            }
+            EffectStep::FactionPolitics {} => {
+                if !std::mem::take(&mut self.rt.politics_ready) {
+                    return false;
+                }
+                self.rt.politics = Some(seed);
+                true
+            }
             EffectStep::RansomOffer {} => {
                 let Some(note) = super::ransom::event_offer(self, seed) else { return false };
                 self.rt.jail.notes.push(note);
                 true
             }
+            EffectStep::PrisonBreak {} => self.plot_break(now),
+            EffectStep::RoofCollapse {} => self.begin_roof_collapse(now, seed),
+            EffectStep::FactionDemand {} => !w.peaceful() && super::faction_demand::open(self, now, seed),
             EffectStep::TaxCollector {} => {
                 let Some(faction) = self.tax_faction() else { return false };
                 self.begin_caravan(w, now, TraderKind::TaxCollector, faction)
             }
+            EffectStep::PeaceTalks {} => super::peace_talks::invite(self, now, seed),
             EffectStep::Weather { kind, duration_ticks } => {
                 use event_registry::WeatherKind;
                 let duration = duration_ticks.roll(seed) as i32;
@@ -785,19 +871,15 @@ impl Camp {
                 use super::event_structures as es;
                 let center = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
                 let (lo, hi) = (min_distance.unwrap_or(es::DEFAULT_MIN_DISTANCE), max_distance.unwrap_or(es::DEFAULT_MAX_DISTANCE));
-                let protected = es::protected_boxes(self);
-                for n in 0..es::ATTEMPTS {
-                    let col = es::candidate(center, lo, hi, seed, n);
-                    let Some(spot) = super::traders::ground(w, col[0], col[2], center[1]) else { continue };
-                    let Some(size) = w.event_structure_size(template, spot) else { return false };
-                    if es::in_claim(self, spot, size)
-                        && es::safe_volume(spot, size, center, hi as i32 + size[0].max(size[2]), &protected, |_| true)
-                        && w.event_volume_empty(spot, size)
-                    {
-                        return w.event_place_structure(template, spot);
-                    }
+                self.place_event_structure(w, center, template, lo, hi, seed).is_some()
+            }
+            EffectStep::BanditCamp {} => {
+                let opened = self.open_bandit_camp(w, now, at, seed);
+                // No room: cool down, or the scheduler retries this event every pass.
+                if !opened && self.trade.events.bandit.is_none() {
+                    self.trade.events.last.insert(def.id.clone(), now);
                 }
-                false
+                opened
             }
             EffectStep::Mood { thought, raw, raw_range, duration_days, targets, area } => {
                 let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
@@ -851,6 +933,14 @@ impl Camp {
                 let n = count.map_or(1, |r| r.roll(seed ^ 0x17E3));
                 w.spawn_event_items(pos, loot_table.as_deref(), item.as_deref(), n, *crates) > 0
             }
+            EffectStep::Crates { loot_table, count, at: mode } => {
+                let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E2 ^ seed) else { return false };
+                self.drop_crates(w, pos, loot_table, count.roll(seed ^ 0x17E3))
+            }
+            EffectStep::Meteor { radius, at: mode } => {
+                let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E6 ^ seed) else { return false };
+                self.meteor_strike(w, pos, *radius, seed)
+            }
             EffectStep::TemperatureOffset { delta_c, duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
                 self.trade.events.temp_offsets.push(TempOffsetEffect {
@@ -869,6 +959,11 @@ impl Camp {
                 });
                 true
             }
+            EffectStep::FestivalLights { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DAY / 4);
+                self.trade.events.festivals.push(FestivalEffect { id: def.id.clone(), until: now.saturating_add(span) });
+                true
+            }
             EffectStep::LightningStorm { radius, duration_ticks } => {
                 let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Edge, 0xE7E6 ^ seed) else { return false };
                 let span = duration_ticks.or(rolled_duration).unwrap_or(STORM_TICKS);
@@ -882,6 +977,10 @@ impl Camp {
                 });
                 true
             }
+            EffectStep::AirshipTrader { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(super::airship_trader::PASS_TICKS);
+                self.begin_airship(now, span, seed)
+            }
             EffectStep::Drought { duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DROUGHT_TICKS);
                 if !w.event_set_weather(span.min(i32::MAX as u64) as i32, 0, false, false) {
@@ -889,6 +988,15 @@ impl Camp {
                 }
                 self.trade.events.droughts.push(DroughtEffect { id: def.id.clone(), until: now.saturating_add(span) });
                 true
+            }
+            EffectStep::AshFall { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(super::ash_fall::ASH_TICKS);
+                self.trade.events.ash.start(now, span);
+                true
+            }
+            EffectStep::RiverFlood { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
+                self.start_river_flood(w, now, span)
             }
             EffectStep::Wildlife { percent, duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
@@ -910,14 +1018,13 @@ impl Camp {
                 }
                 PowerAction::ShortCircuit => {
                     let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Point, 0xE7E4 ^ seed) else { return false };
-                    w.event_short_circuit(pos, radius.unwrap_or(24))
+                    super::easy_events::short_circuit(w, pos, radius.unwrap_or(24), seed)
                 }
             },
             EffectStep::CropEffect { action, radius } => match action {
                 CropAction::Blight => {
                     let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Point, 0xE7E5 ^ seed) else { return false };
-                    let _ = w.event_crop_blight(pos, *radius, seed);
-                    true
+                    super::easy_events::crop_blight(w, pos, *radius, seed)
                 }
             },
             EffectStep::FactionGoodwill { faction, delta } => {
@@ -963,6 +1070,24 @@ impl Camp {
                 true
             }
         }
+    }
+
+    /// Places `template` on free ground in the claim around `center`; its corner and size.
+    pub(super) fn place_event_structure(&mut self, w: &mut dyn World, center: Pos, template: &str, lo: u32, hi: u32, seed: u64) -> Option<(Pos, Pos)> {
+        use super::event_structures as es;
+        let protected = es::protected_boxes(self);
+        for n in 0..es::ATTEMPTS {
+            let col = es::candidate(center, lo, hi, seed, n);
+            let Some(spot) = super::traders::ground(w, col[0], col[2], center[1]) else { continue };
+            let size = w.event_structure_size(template, spot)?;
+            if es::in_claim(self, spot, size)
+                && es::safe_volume(spot, size, center, hi as i32 + size[0].max(size[2]), &protected, |_| true)
+                && w.event_volume_empty(spot, size)
+            {
+                return w.event_place_structure(template, spot).then_some((spot, size));
+            }
+        }
+        None
     }
 
     /// Starts an event. False when there was no place to spawn (it is tried again at the next pass).

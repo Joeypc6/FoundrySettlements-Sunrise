@@ -196,6 +196,18 @@ pub struct Row {
 pub struct Roster {
     pub seed: u64,
     pub rows: Vec<Row>,
+    /// EV32: relations that politics moved away from the seed's.
+    pub shifts: Vec<Shift>,
+    /// EV32: game tick of the last political change.
+    pub politics_at: Option<u64>,
+}
+
+/// One pair's relation after politics; `a` is the lower faction id.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shift {
+    pub a: u8,
+    pub b: u8,
+    pub status: Status,
 }
 
 impl Roster {
@@ -207,7 +219,7 @@ impl Roster {
                 Row { id, name: kind.names()[(roll(seed, id, 0) % 24) as usize].to_owned(), leader: leader_name(seed, kind, 0), generation: 0, beliefs: beliefs(seed, id), seat: None, leader_dead_at: None }
             })
             .collect();
-        Roster { seed, rows }
+        Roster { seed, rows, ..Roster::default() }
     }
 
     /// Adds the rows a saved roster lacks (factions appended since it was saved); kept rows are untouched.
@@ -344,9 +356,19 @@ impl Roster {
     /// What faction `a` and faction `b` are to each other.
     pub fn relation(&self, a: u8, b: u8) -> Status {
         match (FactionKind::from_id(a), FactionKind::from_id(b)) {
-            (Some(a), Some(b)) => relation(self.seed, a, b),
+            (Some(x), Some(y)) => self.shifted(a, b).unwrap_or_else(|| relation(self.seed, x, y)),
             _ => Status::Neutral,
         }
+    }
+
+    pub fn shifted(&self, a: u8, b: u8) -> Option<Status> {
+        self.shifts.iter().find(|s| (s.a, s.b) == (a.min(b), a.max(b))).map(|s| s.status)
+    }
+
+    pub fn set_relation(&mut self, a: u8, b: u8, status: Status) {
+        let (a, b) = (a.min(b), a.max(b));
+        self.shifts.retain(|s| (s.a, s.b) != (a, b));
+        self.shifts.push(Shift { a, b, status });
     }
 
     /// The factions at war with `id`.

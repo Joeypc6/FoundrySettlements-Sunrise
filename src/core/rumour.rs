@@ -409,7 +409,7 @@ fn carrier_present(camp: &Camp, uuid: u128) -> bool {
 }
 
 fn pick_existing_carrier(camp: &Camp) -> Option<u128> {
-    if let Some(c) = camp.trade.caravan.as_ref().filter(|c| !c.departing) {
+    if let Some(c) = camp.trade.caravan.as_ref().filter(|c| !c.departing && c.uuid != 0) {
         return Some(c.uuid);
     }
     if let Some(v) = camp.visitor.as_ref() {

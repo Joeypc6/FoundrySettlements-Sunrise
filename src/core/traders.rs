@@ -51,10 +51,11 @@ pub enum Kind {
     Exotic,
     Slaver,
     TaxCollector,
+    Airship,
 }
 
 impl Kind {
-    /// The kinds caravans come as; the tax collector only comes by its event.
+    /// The kinds caravans come as; the tax collector and the airship only come by their events.
     pub const ALL: [Kind; 4] = [Kind::Bulk, Kind::Combat, Kind::Exotic, Kind::Slaver];
 
     pub fn key(self) -> &'static str {
@@ -64,6 +65,7 @@ impl Kind {
             Kind::Exotic => "exotic",
             Kind::Slaver => "slaver",
             Kind::TaxCollector => "tax_collector",
+            Kind::Airship => "airship",
         }
     }
 
@@ -78,6 +80,7 @@ impl Kind {
             Kind::Exotic => line!("trader.foundry_settlements.exotic", "Exotic merchant"),
             Kind::Slaver => line!("trader.foundry_settlements.slaver", "Slaver"),
             Kind::TaxCollector => line!("trader.foundry_settlements.tax_collector", "Tax collector"),
+            Kind::Airship => line!("trader.foundry_settlements.airship", "Airship trader"),
         }
     }
 
@@ -89,6 +92,7 @@ impl Kind {
             Kind::Exotic => (1_600, 1_000),
             Kind::Slaver => (1_000, 800),
             Kind::TaxCollector => (1_200, 800),
+            Kind::Airship => (2_000, 1_200),
         };
         lo + (r % span as u64) as u32
     }
@@ -135,7 +139,7 @@ impl Kind {
                 ("minecraft:cooked_beef", 8),
                 ("foundry_settlements:medicine", 2),
             ],
-            Kind::Exotic => &[
+            Kind::Exotic | Kind::Airship => &[
                 ("minecraft:diamond", 1),
                 ("minecraft:ender_pearl", 2),
                 ("minecraft:name_tag", 1),
@@ -166,7 +170,7 @@ impl Kind {
             Kind::TaxCollector => &[],
             Kind::Bulk => &[Category::Food, Category::Materials, Category::Medicine, Category::Misc],
             Kind::Combat => &[Category::Weapons, Category::Apparel, Category::Medicine, Category::Food],
-            Kind::Exotic => &[Category::Materials, Category::Medicine, Category::BodyParts, Category::Misc, Category::Food],
+            Kind::Exotic | Kind::Airship => &[Category::Materials, Category::Medicine, Category::BodyParts, Category::Misc, Category::Food],
             Kind::Slaver => &[Category::Weapons, Category::Apparel, Category::Food, Category::Materials],
         }
     }
@@ -498,7 +502,7 @@ pub struct Called {
 }
 
 /// Allies count this many times when a caravan picks its faction.
-const ALLY_CARAVANS: u64 = 2;
+pub(super) const ALLY_CARAVANS: u64 = 2;
 
 fn legacy_goodwill() -> i32 {
     50
@@ -1005,6 +1009,10 @@ impl Camp {
             self.caravan_due(w, now);
             return;
         };
+        if car.kind == Kind::Airship {
+            self.airship_step(car, now);
+            return;
+        }
         let pos = w.guest_pos(car.uuid);
         match pos {
             None => car.missing += 1,
@@ -1347,6 +1355,9 @@ impl Camp {
     }
 
     fn trade_act_inner(&mut self, act: &Act, all: bool, now: u64) -> Result<Line, Line> {
+        if !matches!(act, Act::Hire(_)) && !self.airship_reachable() {
+            return Err(line!("message.foundry_settlements.airship_no_radio", "The airship can only be reached by a powered radio telegraph."));
+        }
         let level = self.social_level();
         let silver = self.rt.trade.stock.get(SILVER).copied().unwrap_or(0);
         match act {

@@ -458,10 +458,7 @@ fn guard_kind(culture: Culture, index: u8, total: u8) -> &'static str {
     } else {
         Role::Melee
     };
-    raids::RAIDERS
-        .iter()
-        .find(|(_, c, r)| *c == culture && *r == role)
-        .map_or("foundry_settlements:barbarian", |r| r.0)
+    crate::core::raiders::kind_of(culture, role)
 }
 
 fn guard_spawn_pos(origin: Pos, idx: u8) -> Vec3 {

@@ -62,6 +62,7 @@ pub fn spawn(host: &mut dyn ServerHost, level: LevelRef, raider: &Spawn) -> Vec<
     }
     equip(host, entity, raider);
     behave(host, entity, raider.kind);
+    super::mobs::illagers::hunt_colonists(host, entity, raider.kind);
     let Some(uuid) = entity.uuid(host) else { return Vec::new() };
     let mut spawned = vec![uuid];
     // A ravager's rider spawns with it and mounts.
@@ -101,6 +102,11 @@ fn equip_inner(host: &mut dyn ServerHost, entity: EntityRef, raider: &Spawn, mar
     let _ = living.set_health(host, stats.health as f32);
     // The captain's set: either of the two, by where it appeared.
     let second = (raider.at[0].floor() as i64 ^ raider.at[2].floor() as i64) & 1 == 1;
+    if raids::raider(raider.kind).is_none() {
+        // Vanilla units keep their own gear.
+        protect(host, living, mark_chief && raider.elite && raids::member(raider.kind).is_some_and(|r| r.1 == Role::Chief));
+        return;
+    }
     let Loadout { hand, armour } = raiders::loadout(raider.kind, raider.tier, second);
     let held = hand.and_then(|h| hand_stack(&*host, h));
     // Every slot is written: what the template might have put there goes.
@@ -111,13 +117,17 @@ fn equip_inner(host: &mut dyn ServerHost, entity: EntityRef, raider: &Spawn, mar
             log::warn!("foundry: {} could not wear {slot:?}: {e:?}", raider.kind);
         }
     }
+    protect(host, living, mark_chief && raids::raider(raider.kind).is_some_and(|r| r.1 == Role::Chief));
+}
+
+fn protect(host: &mut dyn ServerHost, living: LivingRef, chief: bool) {
     let resistance = host.effect_key("minecraft:resistance");
     if let Some(key) = resistance {
         let _ = living.add_effect(host, &ActiveEffect::new(key, raiders::SPAWN_PROTECTION, 4, false, false, false));
     }
-    if mark_chief && raids::raider(raider.kind).is_some_and(|r| r.1 == Role::Chief) {
+    if chief {
         if !living.set_attribute_base(host, "minecraft:waypoint_transmit_range", raiders::MARKER_RANGE) {
-            log::warn!("foundry: {} has no minecraft:waypoint_transmit_range", raider.kind);
+            log::warn!("foundry: a raid chief has no minecraft:waypoint_transmit_range");
         }
         let _ = living.set_waypoint_color(host, Some(raiders::MARKER_COLOUR));
     }

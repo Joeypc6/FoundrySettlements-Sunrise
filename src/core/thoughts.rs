@@ -208,6 +208,28 @@ pub const DULL_WORK: ThoughtDef = ThoughtDef {
     nullified_by: &[],
 };
 
+pub const ASH_OUTDOORS: ThoughtDef = ThoughtDef {
+    key: "ash_outdoors",
+    lang: "thought.foundry_settlements.ash_outdoors",
+    en: "Out in the ash fall",
+    raw: -5,
+    span: super::camp::SOCIAL_EVERY * 2,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+pub const ASH_SICKNESS: ThoughtDef = ThoughtDef {
+    key: "ash_sickness",
+    lang: "thought.foundry_settlements.ash_sickness",
+    en: "Sick from breathing ash",
+    raw: -4,
+    span: super::camp::SOCIAL_EVERY * 2,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
 /// Every def the engine can name by key (lanes add theirs here).
 pub const KNOWN: &[&ThoughtDef] = &[
     &CATHARSIS,
@@ -220,6 +242,8 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &OVERHEATED,
     &SLEPT_COLD,
     &SLEPT_HOT,
+    &ASH_OUTDOORS,
+    &ASH_SICKNESS,
     &IN_DARKNESS,
     &BROWNOUT_DARKNESS,
     &BROWNOUT_FOOD_RISK,

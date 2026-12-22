@@ -836,6 +836,10 @@ impl Hooks for Mod {
                     if !matches!(meter, Flow::Continue) {
                         return meter;
                     }
+                    let radio = engine::radio_telegraph::right_click_block(host, event);
+                    if !matches!(radio, Flow::Continue) {
+                        return radio;
+                    }
                     // LIGHT2: coloured lamp dyeing / lighting tool & raid alarm inspection.
                     let lamp = engine::lights::right_click_block(host, event);
                     if !matches!(lamp, Flow::Continue) {

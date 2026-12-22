@@ -52,6 +52,7 @@ pub mod kinship;
 pub mod markers;
 pub mod prison_camp;
 pub mod ransom;
+pub mod river_flood;
 pub mod rumour;
 pub mod turned;
 // KIDNAP (end)
@@ -90,13 +91,19 @@ pub mod deteriorate;
 pub mod diplomacy;
 pub mod downed;
 pub mod downed_fate;
+pub mod easy_events;
+pub mod bandit_camp;
 pub mod event_log;
+pub mod faction_demand;
+pub mod faction_politics;
 pub mod event_registry;
+pub mod narrator_styles;
 pub mod event_structures;
 pub mod evolution;
 pub mod expansion;
 pub mod exposure;
 pub mod factions;
+pub mod peace_talks;
 pub mod diet;
 pub mod food;
 pub mod goodwill;
@@ -128,6 +135,7 @@ pub mod damage_types;
 pub mod weapon_profiles;
 #[cfg(test)]
 mod health_tests;
+pub mod disease_outbreak;
 pub mod heart_attack;
 pub mod hearth;
 pub mod heating;
@@ -180,6 +188,7 @@ pub mod rf_converter;
 mod rf_converter_tests;
 pub mod presence;
 pub mod prison;
+pub mod prison_break;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;
@@ -206,6 +215,7 @@ pub mod revival;
 pub mod room_info;
 pub mod room_mood;
 pub mod roads;
+pub mod roof_collapse;
 pub mod rooms;
 pub mod rules;
 pub mod screens;
@@ -263,6 +273,12 @@ mod rules_tests;
 #[cfg(test)]
 #[path = "tests/events_framework_tests.rs"]
 mod events_framework_tests;
+#[cfg(test)]
+#[path = "tests/peace_talks_tests.rs"]
+mod peace_talks_tests;
+#[cfg(test)]
+#[path = "tests/river_flood_tests.rs"]
+mod river_flood_tests;
 #[cfg(test)]
 mod tests;
 
@@ -1694,14 +1710,35 @@ pub trait World {
         let _ = (at, loot_table, item, count, crates);
         0
     }
+    /// The nearest river-biome water surface block within `radius` of `center`.
+    fn event_flood_river(&self, _center: Pos, _radius: i32) -> Option<Pos> {
+        None
+    }
+    fn event_flood_probe(&self, _p: Pos) -> river_flood::FloodProbe {
+        river_flood::FloodProbe::Keep
+    }
+    /// Puts flood water into an air or ground-cover cell; whether it did.
+    fn event_flood_fill(&mut self, _p: Pos) -> bool {
+        false
+    }
+    /// Restores a flood cell; false when it has to be tried again later.
+    fn event_flood_drain(&mut self, _p: Pos, _plant: Option<&str>) -> bool {
+        false
+    }
     /// Lightning on the surface of column (`x`, `z`); where it hit, None when unloaded or refused.
     fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
         let _ = (x, z);
         None
     }
-    fn event_short_circuit(&mut self, at: Pos, radius: u32) -> bool {
-        let _ = (at, radius);
-        true
+    /// Sets the default state of block `id` at `at` for an event; whether it changed.
+    fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
+        let _ = (at, id);
+        false
+    }
+    /// Places a barrel at `at` filled from `loot_table`; whether it was placed.
+    fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
+        let _ = (at, loot_table);
+        false
     }
     /// The size of structure template `id` placed at `at`, when it is loadable and holds no command, jigsaw or structure block.
     fn event_structure_size(&mut self, id: &str, at: Pos) -> Option<Pos> {
@@ -1722,10 +1759,6 @@ pub trait World {
     fn event_run_function(&mut self, id: &str) -> bool {
         let _ = id;
         false
-    }
-    fn event_crop_blight(&mut self, at: Pos, radius: u32, seed: u64) -> u32 {
-        let _ = (at, radius, seed);
-        0
     }
     /// Takes up to `n` of `item` out of the stockpile container at `at` (traded away); the count taken.
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
@@ -2190,7 +2223,9 @@ pub const CROPS: [(&str, &str); 9] = [
 pub mod events;
 pub mod wild;
 pub mod weather_events;
+pub mod ash_fall;
 pub mod traders;
+pub mod airship_trader;
 pub mod titles;
 
 #[cfg(test)]

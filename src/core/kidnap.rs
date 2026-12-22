@@ -241,6 +241,7 @@ pub fn faction_for_culture(culture: Culture) -> u8 {
         Culture::Barbarian => FactionKind::Barbarians.slot(),
         Culture::Egyptian => FactionKind::DesertRaiders.slot(),
         Culture::Norsemen => FactionKind::Norsemen.slot(),
+        Culture::Illager => FactionKind::Illagers.slot(),
     }
 }
 

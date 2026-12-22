@@ -519,6 +519,8 @@ pub enum Death {
     Blood,
     /// An infection reached full severity (BP1-infection).
     Infection,
+    /// An illness reached full severity (EV12).
+    Disease,
     /// Not a wound: the world or a command killed it outright.
     Other,
 }
@@ -535,6 +537,7 @@ impl Death {
             Death::Filtration => "organ failure",
             Death::Blood => "blood loss",
             Death::Infection => "infection",
+            Death::Disease => "disease",
             Death::Other => "unknown causes",
         }
     }
@@ -683,6 +686,8 @@ pub struct Body {
     pub revival_effects: Vec<super::revival::RevivalSideEffect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heart_attack: Option<super::heart_attack::HeartAttack>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disease: Option<super::disease_outbreak::Disease>,
 }
 
 #[derive(Deserialize)]
@@ -697,6 +702,8 @@ struct StoredBody {
     revival_effects: Vec<super::revival::RevivalSideEffect>,
     #[serde(default)]
     heart_attack: Option<super::heart_attack::HeartAttack>,
+    #[serde(default)]
+    disease: Option<super::disease_outbreak::Disease>,
 }
 
 impl From<StoredBody> for Body {
@@ -708,6 +715,7 @@ impl From<StoredBody> for Body {
             revival_sickness: s.revival_sickness,
             revival_effects: s.revival_effects,
             heart_attack: s.heart_attack,
+            disease: s.disease,
         };
         body.ensure_neck();
         body
@@ -782,7 +790,7 @@ impl Body {
         // BN2: the nose, last, so the indexes of every older body stay as they were.
         add(Kind::Nose, Side::Center, 0, Some(head), 0.04, false);
         add(Kind::Neck, Side::Center, 0, Some(torso), 0.05, false);
-        Body { parts, blood: 1.0, slain: false, revival_sickness: None, revival_effects: Vec::new(), heart_attack: None }
+        Body { parts, blood: 1.0, slain: false, revival_sickness: None, revival_effects: Vec::new(), heart_attack: None, disease: None }
     }
 
     pub fn ensure_neck(&mut self) {
@@ -1046,7 +1054,7 @@ impl Body {
 
     /// Whether nothing has touched it: no wound, no blood lost, every part natural and unscarred.
     pub fn is_unhurt(&self) -> bool {
-        !self.slain && self.heart_attack.is_none() && self.blood >= 0.999 && self.parts.iter().all(|p| p.injuries.is_empty() && p.scar == 0.0 && matches!(p.state, State::Natural))
+        !self.slain && self.heart_attack.is_none() && self.disease.is_none() && self.blood >= 0.999 && self.parts.iter().all(|p| p.injuries.is_empty() && p.scar == 0.0 && matches!(p.state, State::Natural))
     }
 
     /// Kills outright, without a wound.
@@ -1059,6 +1067,7 @@ impl Body {
     pub fn revive(&mut self) {
         self.slain = false;
         self.heart_attack = None;
+        self.disease = None;
         self.blood = 1.0;
         for p in &mut self.parts {
             p.injuries.clear();
@@ -1241,7 +1250,7 @@ impl Body {
 
     /// BP1-infection: whether an infection keeps the colonist in bed.
     pub fn needs_bed(&self) -> bool {
-        self.parts.iter().flat_map(|p| p.injuries.iter()).any(|i| i.infection.is_some())
+        self.disease.is_some() || self.parts.iter().flat_map(|p| p.injuries.iter()).any(|i| i.infection.is_some())
     }
 
     /// BP2 seam: a new wound (e.g. a surgery cut) may get infected. `base` is the base chance
@@ -1303,6 +1312,9 @@ impl Body {
         for eff in &self.revival_effects {
             consciousness = (consciousness * eff.consciousness_mult()).clamp(0.0, 1.0);
         }
+        if let Some(d) = self.disease {
+            consciousness = (consciousness - super::disease_outbreak::CONSCIOUSNESS_LOSS * d.severity.clamp(0.0, 1.0)).max(0.0);
+        }
         if self.heart_attack.is_some() {
             consciousness = consciousness.min(super::heart_attack::CONSCIOUSNESS);
         }
@@ -1362,6 +1374,9 @@ impl Body {
         if self.infection_load() >= 1.0 {
             return Some(Death::Infection);
         }
+        if self.disease.is_some_and(|d| d.severity >= 1.0) {
+            return Some(Death::Disease);
+        }
         if self.revival_effects.iter().any(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis && e.severity >= 1.0) {
             return Some(Death::Brain);
         }
@@ -1406,6 +1421,10 @@ impl Body {
             }
         }
         out.sort_by(|a, b| b.bleeding.partial_cmp(&a.bleeding).unwrap_or(std::cmp::Ordering::Equal).then(b.hp.partial_cmp(&a.hp).unwrap_or(std::cmp::Ordering::Equal)));
+        if self.disease.is_some_and(|d| d.needs_tend()) {
+            let part = self.find(Kind::Torso, Side::Center).unwrap_or(0);
+            out.insert(0, Wound { part, injury: super::disease_outbreak::SICKNESS, hp: 0.0, bleeding: 0.0 });
+        }
         // A failed attack is not listed: nothing can tend it, so a doctor would be sent for it forever.
         if self.heart_attack.is_some_and(|a| !a.failed) {
             let part = self.find(Kind::Heart, Side::Center).unwrap_or(0);
@@ -1421,6 +1440,14 @@ impl Body {
     pub fn tend(&mut self, rng: &mut Rng, part: usize, injury: usize, skill: u32, medicine: Medicine, ctx: TendCtx) -> Option<f32> {
         if injury == super::heart_attack::CARDIAC {
             return self.heart_attack.take_if(|a| !a.failed).map(|_| medicine.max_q());
+        }
+        if injury == super::disease_outbreak::SICKNESS {
+            let d = self.disease.as_mut().filter(|d| d.needs_tend())?;
+            let own = if ctx.self_tend { 0.7 } else { 1.0 };
+            let q = tend_quality(rng, skill, medicine, own, ctx.bed_bonus);
+            d.tended_q = Some(q);
+            d.tended_left = super::infection::TEND_HOURS;
+            return Some(q);
         }
         let inj = self.parts.get_mut(part)?.injuries.get_mut(injury)?;
         let infection_due = inj.infection.is_some_and(|f| f.tended_left <= 0.0);
@@ -1502,6 +1529,9 @@ impl Body {
         }
         for eff in &mut self.revival_effects {
             eff.tick(hours);
+        }
+        if let Some(mut d) = self.disease {
+            self.disease = d.step(hours, 1.0 + rest.bonus() / 100.0).then_some(d);
         }
     }
 }

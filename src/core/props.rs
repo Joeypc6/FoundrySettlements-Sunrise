@@ -90,6 +90,7 @@ const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/electric_freezer.json"),
     include_str!("../../data/foundry_settlements/recipe/electric_furnace.json"),
     include_str!("../../data/foundry_settlements/recipe/electric_workshop.json"),
+    include_str!("../../data/foundry_settlements/recipe/radio_telegraph.json"),
     include_str!("../../data/foundry_settlements/recipe/fabrication_bench.json"),
     include_str!("../../data/foundry_settlements/recipe/feed_trough.json"),
     include_str!("../../data/foundry_settlements/recipe/feeding_spot.json"),

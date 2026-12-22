@@ -214,6 +214,7 @@ fn industrious_faction_grows_and_expands_faster() {
             .into_iter()
             .map(|k| Row { id: k.slot(), name: k.names()[0].into(), leader: "Leader".into(), generation: 0, beliefs: vec![belief], ..Row::default() })
             .collect(),
+        ..Roster::default()
     };
     let plain = make_roster(Precept::Mercantile);
     let industrious = make_roster(Precept::Industrious);

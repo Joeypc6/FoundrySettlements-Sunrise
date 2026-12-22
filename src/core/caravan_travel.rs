@@ -318,6 +318,13 @@ fn fight(camp: &mut Camp, c: &mut Caravan, rng: &mut Rng, threat: f32, at: u64) 
 
 fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
     let mut rng = Rng::new(at ^ u64::from(c.id).wrapping_mul(0xBF58_476D_1CE4_E5B9));
+    if let Purpose::PeaceTalks { faction } = c.purpose {
+        if let Some(&i) = living(camp, c).first() {
+            super::peace_talks::conclude(camp, i, faction, rng.next_u64(), at);
+        }
+        c.record(at, Event::Visited, String::new());
+        return;
+    }
     let Purpose::Expedition { kind, .. } = c.purpose else {
         c.record(at, Event::Visited, String::new());
         return;

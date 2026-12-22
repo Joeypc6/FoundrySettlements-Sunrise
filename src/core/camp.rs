@@ -443,6 +443,9 @@ pub struct Colonist {
     /// TS1-comfort: hypothermia and heatstroke.
     #[serde(default)]
     pub exposure: super::exposure::Exposure,
+    /// Ash sickness severity, 0..=1.
+    #[serde(default)]
+    pub ash_sickness: f32,
     /// TS2: a food poisoning in progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poison: Option<super::poison::Poison>,
@@ -526,6 +529,7 @@ impl Colonist {
     /// takes its share of consciousness as the body's own pain does.
     pub fn capacities(&self) -> super::body::Capacities {
         let mut c = self.body.capacities();
+        super::ash_fall::apply(&mut c, self.ash_sickness);
         let pain = super::exposure::apply(&mut c, &self.exposure);
         if pain > 0.0 {
             c.consciousness *= (1.0 - pain).max(0.0);
@@ -658,6 +662,9 @@ pub use super::research_tree::Research;
 pub struct Runtime {
     pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
     pub(crate) totem_spent: bool,
+    /// EV32: whether the world may change now, and the drawn event's seed until the world applies it.
+    pub politics_ready: bool,
+    pub politics: Option<u64>,
     /// Colonies this camp ranks as enemies (`allegiance::Relations`).
     pub hostile_colonies: Vec<u32>,
     pub rising: Vec<super::mobs::risen::Rise>,
@@ -737,6 +744,7 @@ pub struct Runtime {
     pub powered_freezers: Vec<Pos>,
     pub powered_workshops: Vec<Pos>,
     pub powered_furnaces: Vec<Pos>,
+    pub powered_telegraphs: Vec<Pos>,
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
     pub worn_converters: Vec<Pos>,
@@ -1240,6 +1248,8 @@ pub struct Camp {
     pub pets: super::mobs::pets::PetState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dangers: Vec<super::mobs::Danger>,
+    #[serde(default, skip_serializing_if = "super::mobs::illagers::IllagerState::is_empty")]
+    pub illagers: super::mobs::illagers::IllagerState,
     /// #371: known bats and when each last left guano.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roosts: Vec<(u128, u64)>,
@@ -1415,6 +1425,7 @@ impl Camp {
             kin: Vec::new(),
             ruins: Vec::new(),
             outpost_sites: Vec::new(),
+            illagers: Default::default(),
             rumour_carriers: Vec::new(),
             quests: Vec::new(),
             quest_state: Default::default(),
@@ -1660,6 +1671,7 @@ impl Camp {
             body_rng: super::body::Rng::new(uuid as u64 ^ BODY_RNG_UNSEEDED),
             ops: Vec::new(),
             exposure: Default::default(),
+            ash_sickness: 0.0,
             poison: None,
             meal_log: Default::default(),
             hand: None,
@@ -2370,6 +2382,7 @@ impl Camp {
         if self.rt.last_social.is_none_or(|t| now >= t + SOCIAL_EVERY || now < t) {
             self.rt.last_social = Some(now);
             self.exposure_pass(w, now);
+            self.ash_pass(w, now);
             self.observe_corpses(w, now);
             // KIDNAP (begin)
             super::captivity::social_pass(self, w, now);
@@ -5391,6 +5404,9 @@ impl Camp {
         self.rt.powered_freezers = grid.powered_consumers(ConsumerKind::ElectricFreezer);
         self.rt.powered_workshops = grid.powered_consumers(ConsumerKind::ElectricWorkshop);
         self.rt.powered_furnaces = grid.powered_consumers(ConsumerKind::ElectricFurnace);
+        self.rt.powered_telegraphs = grid.powered_consumers(ConsumerKind::RadioTelegraph);
+        let (center, radius) = (self.center, self.radius);
+        self.rt.powered_telegraphs.retain(|p| (p[0] - center[0]).abs() <= radius && (p[2] - center[2]).abs() <= radius);
         self.rt.power = grid.colony_summary(self.center, self.radius, rules);
         self.rt.power_repairs = grid.repairs_in_range(self.center, self.radius);
         self.rt.worn_converters = grid.worn_converters(self.center, self.radius, rules);

@@ -1367,7 +1367,7 @@ impl PowerGrid {
                         light_changes.push((pos, now));
                     }
                 }
-                ConsumerKind::ElectricFreezer | ConsumerKind::ElectricWorkshop => {
+                ConsumerKind::ElectricFreezer | ConsumerKind::ElectricWorkshop | ConsumerKind::RadioTelegraph => {
                     c.tick_consume(true);
                 }
                 ConsumerKind::ElectricFurnace => {

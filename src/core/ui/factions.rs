@@ -352,12 +352,12 @@ fn evo_fields(evo: &Evolution) -> (u16, u8, Txt, [u16; 4], Txt) {
     (permille, tier, tier_name, breakdown, evo_tip(tier))
 }
 
-fn relations_for(seed: u64, kind: FactionKind, names: &[(u8, FactionKind, &str)]) -> Vec<RelationRow> {
+fn relations_for(seed: u64, roster: Option<&Roster>, kind: FactionKind, names: &[(u8, FactionKind, &str)]) -> Vec<RelationRow> {
     names
         .iter()
         .filter(|(_, k, _)| *k != kind)
         .map(|(_, k, name)| {
-            let s = diplomacy::relation(seed, kind, *k);
+            let s = roster.and_then(|r| r.shifted(kind.slot(), k.slot())).unwrap_or_else(|| diplomacy::relation(seed, kind, *k));
             RelationRow { name: (*name).to_owned(), status: status_code(s), status_name: Txt::from(s.title()) }
         })
         .collect()
@@ -413,7 +413,7 @@ pub fn view(camp: &Camp, live: &Live, faction: u8, pane: u8, t: &mut Targets) ->
             locked: f.locked(),
             beliefs: beliefs_txt(&f.beliefs),
             recent,
-            relations: relations_for(seed, f.kind, &name_table),
+            relations: relations_for(seed, live.roster.as_ref(), f.kind, &name_table),
             colonies: Vec::new(),
         }
     });
@@ -476,7 +476,7 @@ pub fn view_campless(roster: &Roster, evo: &Evolution, faction: u8, pane: u8, sc
             locked: kind.locked(),
             beliefs: beliefs_txt(&row.beliefs),
             recent: Vec::new(),
-            relations: relations_for(roster.seed, kind, &name_table),
+            relations: relations_for(roster.seed, Some(roster), kind, &name_table),
             colonies: Vec::new(),
         })
     });

@@ -109,9 +109,9 @@ pub fn choose_medicine_for(body: &Body, policy: MedicinePolicy, stock: &dyn Fn(&
         MedicinePolicy::Medicine => &[Medicine::Medicine, Medicine::Herbal],
         MedicinePolicy::Advanced => &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal],
         MedicinePolicy::Smart => {
-            if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING {
+            if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING || body.disease.is_some_and(|d| d.severity >= super::infection::LIFE_THREATENING) {
                 &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal]
-            } else if wounds.iter().any(|w| w.bleeding > 0.0) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
+            } else if body.disease.is_some() || wounds.iter().any(|w| w.bleeding > 0.0) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
                 &[Medicine::Medicine, Medicine::Herbal]
             } else {
                 &[Medicine::Herbal]
@@ -821,7 +821,7 @@ impl Camp {
             board.push(Job {
                 key: JobKey::Treat { patient: c.id.0 },
                 at: block_of(pos),
-                urgent: c.body.health_fraction() < 0.35 || c.body.bleed_rate() > 0.0 || c.body.infection_load() >= super::infection::LIFE_THREATENING,
+                urgent: c.body.health_fraction() < 0.35 || c.body.bleed_rate() > 0.0 || c.body.infection_load() >= super::infection::LIFE_THREATENING || c.body.disease.is_some_and(|d| d.severity >= super::infection::LIFE_THREATENING),
                 detail: Detail::Treat { medicine: pick.item.unwrap_or_default().to_owned() },
             });
         }

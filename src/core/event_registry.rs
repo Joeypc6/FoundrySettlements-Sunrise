@@ -1,4 +1,5 @@
 use super::events::Kind as GuestKind;
+use super::narrator_styles::NarratorStyle;
 use super::recreation::roll;
 use super::rules::Rules;
 use super::traders::DAY;
@@ -6,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 28] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 38] = [
+    ("foundry_settlements:faction_politics", include_str!("../../data/foundry_settlements/foundry_events/faction_politics.json")),
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -35,9 +37,19 @@ pub const SHIPPED_EVENTS: [(&str, &str); 28] = [
     ("foundry_settlements:wild_person", include_str!("../../data/foundry_settlements/foundry_events/wild_person.json")),
     ("foundry_settlements:lightning_storm", include_str!("../../data/foundry_settlements/foundry_events/lightning_storm.json")),
     ("foundry_settlements:drought", include_str!("../../data/foundry_settlements/foundry_events/drought.json")),
+    ("foundry_settlements:river_flood", include_str!("../../data/foundry_settlements/foundry_events/river_flood.json")),
+    ("foundry_settlements:airship_trader", include_str!("../../data/foundry_settlements/foundry_events/airship_trader.json")),
+    ("foundry_settlements:prison_break", include_str!("../../data/foundry_settlements/foundry_events/prison_break.json")),
+    ("foundry_settlements:ash_fall", include_str!("../../data/foundry_settlements/foundry_events/ash_fall.json")),
+    ("foundry_settlements:disease_outbreak", include_str!("../../data/foundry_settlements/foundry_events/disease_outbreak.json")),
+    ("foundry_settlements:peace_talks", include_str!("../../data/foundry_settlements/foundry_events/peace_talks.json")),
+    ("foundry_settlements:roof_collapse", include_str!("../../data/foundry_settlements/foundry_events/roof_collapse.json")),
+    ("foundry_settlements:faction_demand", include_str!("../../data/foundry_settlements/foundry_events/faction_demand.json")),
+    ("foundry_settlements:bandit_camp", include_str!("../../data/foundry_settlements/foundry_events/bandit_camp.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 19] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 32] = [
+    "faction_politics",
     "weather",
     "health",
     "mood",
@@ -47,6 +59,8 @@ pub const KNOWN_EFFECT_TYPES: [&str; 19] = [
     "light_offset",
     "power_effect",
     "crop_effect",
+    "crates",
+    "meteor",
     "faction_goodwill",
     "marker",
     "guest",
@@ -57,6 +71,16 @@ pub const KNOWN_EFFECT_TYPES: [&str; 19] = [
     "tax_collector",
     "lightning_storm",
     "drought",
+    "festival_lights",
+    "prison_break",
+    "ash_fall",
+    "disease_outbreak",
+    "peace_talks",
+    "roof_collapse",
+    "faction_demand",
+    "bandit_camp",
+    "airship_trader",
+    "river_flood",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -141,6 +165,7 @@ pub struct EventSettings {
     pub enabled: bool,
     pub difficulty: EventDifficulty,
     pub min_gap_days: u32,
+    pub narrator: NarratorStyle,
 }
 
 impl EventSettings {
@@ -149,6 +174,7 @@ impl EventSettings {
             enabled: r.events_enabled,
             difficulty: EventDifficulty::parse(&r.events_difficulty).unwrap_or(EventDifficulty::Normal),
             min_gap_days: r.events_min_gap_days.max(0) as u32,
+            narrator: NarratorStyle::parse(&r.events_narrator).unwrap_or_default(),
         }
     }
 
@@ -329,6 +355,17 @@ pub enum HealthKind { FoodPoisoning, Cut, Stab, Bullet, Blunt, Burn, Bite, Heart
 pub enum EffectStep {
     RansomOffer {},
     TaxCollector {},
+    PrisonBreak {},
+    DiseaseOutbreak { count: IntRange },
+    PeaceTalks {},
+    RoofCollapse {},
+    FactionDemand {},
+    BanditCamp {},
+    FactionPolitics {},
+    AirshipTrader {
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
     Weather { kind: WeatherKind, duration_ticks: IntRange },
     Health { kind: HealthKind, #[serde(default)] amount: Option<f32>, #[serde(default)] targets: MoodTargets },
     Mood {
@@ -364,6 +401,17 @@ pub enum EffectStep {
         #[serde(default)]
         at: SpawnAt,
     },
+    Crates {
+        loot_table: String,
+        count: IntRange,
+        #[serde(default)]
+        at: SpawnAt,
+    },
+    Meteor {
+        radius: u32,
+        #[serde(default)]
+        at: SpawnAt,
+    },
     TemperatureOffset {
         delta_c: f32,
         #[serde(default)]
@@ -393,6 +441,18 @@ pub enum EffectStep {
         duration_ticks: Option<u64>,
     },
     Drought {
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
+    FestivalLights {
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
+    AshFall {
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
+    RiverFlood {
         #[serde(default)]
         duration_ticks: Option<u64>,
     },
@@ -502,6 +562,19 @@ impl EffectStep {
                 }
                 Ok(())
             }
+            EffectStep::Crates { loot_table, count, .. } => {
+                let (lo, hi) = count.bounds();
+                if loot_table.trim().is_empty() || lo > hi || hi == 0 || hi > 16 {
+                    return Err("crates effect requires a loot_table and a count within 1..=16".into());
+                }
+                Ok(())
+            }
+            EffectStep::Meteor { radius, .. } => {
+                if *radius == 0 || *radius > 8 {
+                    return Err(format!("meteor radius ({radius}) must be in 1..=8"));
+                }
+                Ok(())
+            }
             EffectStep::TemperatureOffset { delta_c, .. } => {
                 if !delta_c.is_finite() {
                     return Err("temperature_offset delta_c must be finite".into());
@@ -532,7 +605,14 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Drought { .. } => Ok(()),
+            EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } | EffectStep::AshFall { .. } | EffectStep::RiverFlood { .. } => Ok(()),
+            EffectStep::DiseaseOutbreak { count } => {
+                let (lo, hi) = count.bounds();
+                if lo == 0 || lo > hi {
+                    return Err(format!("disease_outbreak count range [{lo}, {hi}] is invalid"));
+                }
+                Ok(())
+            }
             EffectStep::CropEffect { radius, .. } => {
                 if *radius == 0 || *radius > 32 {
                     return Err(format!("crop_effect radius ({radius}) must be in 1..=32"));
@@ -568,7 +648,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} => Ok(()),
+            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} | EffectStep::BanditCamp {} | EffectStep::FactionPolitics {} | EffectStep::AirshipTrader { .. } => Ok(()),
         }
     }
 }
@@ -826,7 +906,7 @@ pub fn pick_weighted_scaled<'a>(
     if filtered.is_empty() {
         return None;
     }
-    let weight = |e: &EventDef| e.weight * scale(e);
+    let weight = |e: &EventDef| e.weight * scale(e) * settings.narrator.category_weight(e.category, last_big_threat_at, now);
     let total: f64 = filtered.iter().map(|e| weight(e)).sum();
     if total <= 0.0 {
         return None;
@@ -842,8 +922,8 @@ pub fn pick_weighted_scaled<'a>(
     filtered.last().copied()
 }
 
-/// Computes the ticks until the next event pass after one fires, scaled by difficulty.
-pub fn next_event_delay(seed: u64, settings: EventSettings) -> u64 {
-    let base = DAY + roll(seed ^ 0xE7) % (2 * DAY);
+/// Ticks until the next event pass after one fires: the narrator's gap, scaled by difficulty.
+pub fn next_event_delay(seed: u64, settings: EventSettings, last_big_threat_at: Option<u64>, now: u64) -> u64 {
+    let base = settings.narrator.base_delay(seed, last_big_threat_at, now);
     ((base as f64) * settings.difficulty.gap_scale()).round().max((DAY / 2) as f64) as u64
 }

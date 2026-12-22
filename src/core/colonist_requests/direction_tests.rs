@@ -347,6 +347,7 @@ fn defence_holds_back_raids_and_trade_brings_visitors() {
         enabled: true,
         difficulty: EventDifficulty::Hard,
         min_gap_days: 0,
+        narrator: Default::default(),
     };
     let picks = |way: Option<&str>| {
         let mut camp = camp();

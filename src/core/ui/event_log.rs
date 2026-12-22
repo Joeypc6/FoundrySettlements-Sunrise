@@ -1,21 +1,33 @@
 //! #434: the town hall's Events tab, the newest of the camp's random events first.
 
-use super::paper::{Row, Tone};
-use super::registry::{TabDef, Window};
+use super::faction_demand;
+use super::paper::{Row, Rows, Tone};
+use super::registry::{self, TabDef, Window};
 use super::view::Txt;
 use crate::core::event_log::{Entry, Outcome};
+use crate::core::Work;
+use crate::core::caravan::eligible_colonist;
 use crate::core::event_registry::LetterKind;
+use crate::core::kidnap::faction_title;
+use crate::core::screens::Click;
 use crate::core::traders::DAY;
+use crate::line;
+
+const ID: &str = "foundry:colony/events";
 
 pub const TAB: TabDef = TabDef::rows(
     Window::Colony,
-    "foundry:colony/events",
+    ID,
     "info",
     "ui.foundry_settlements.events_tab",
     990,
     17,
     |b, _| {
         let camp = b.camp;
+        if let Some(owner) = registry::tab_id(ID) {
+            faction_demand::rows(b, owner);
+        }
+        peace_talks(b);
         if camp.trade.events.log.is_empty() {
             b.push(Row::text(
                 Txt::key("ui.foundry_settlements.events_empty"),
@@ -40,7 +52,21 @@ pub const TAB: TabDef = TabDef::rows(
             b.push(Row::text(text(entry), tone));
         }
     },
-);
+)
+.on_click(faction_demand::press);
+
+fn peace_talks(b: &mut Rows<'_>) {
+    let camp = b.camp;
+    let now = camp.rt.last_tick.unwrap_or(0);
+    let Some(open) = camp.trade.events.peace_talks.filter(|i| now < i.until) else { return };
+    let title = faction_title(camp, open.faction);
+    let days = (open.until - now).div_ceil(DAY);
+    b.push(Row::text(Txt::from(line!("ui.foundry_settlements.peace_open", "%s wait for a negotiator (%s days left).", title, days)), Tone::Ink));
+    for c in camp.colonists.iter().filter(|c| eligible_colonist(camp, c, now)) {
+        let label = Txt::from(line!("ui.foundry_settlements.peace_send", "Send %s (Social %s)", c.name.clone(), c.skill(Work::Warden)));
+        b.button(None, label, None, Click::SendNegotiator { id: c.id }, true, false);
+    }
+}
 
 /// Shipped texts translate on the client; a datapack's shows its own fallback.
 pub fn text(entry: &Entry) -> Txt {
@@ -53,7 +79,7 @@ pub fn text(entry: &Entry) -> Txt {
     }
     match entry.id.strip_prefix("foundry_settlements:") {
         Some(
-            name @ ("crash" | "heart_attack" | "ransom_offer" | "refugee" | "visitor" | "wanderer"),
+            name @ ("crash" | "peace_talks" | "disease_outbreak" | "heart_attack" | "ransom_offer" | "refugee" | "visitor" | "wanderer"),
         ) => Txt::key(&format!("ui.foundry_settlements.event_name_{name}")),
         _ => Txt::lit(entry.id.clone()),
     }

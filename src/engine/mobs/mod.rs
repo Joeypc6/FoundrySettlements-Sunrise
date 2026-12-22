@@ -114,6 +114,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     beasts::joined(host, entity, kind);
     golems::joined(host, entity, kind);
     risen::joined(host, entity, kind);
+    illagers::joined(host, entity, kind);
 }
 
 pub fn left(entity: u32) {

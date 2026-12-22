@@ -211,7 +211,7 @@ fn clear_line(w: &dyn World, from: Vec3, to: Vec3) -> bool {
 
 /// Whether the raider is fighting where it stands.
 fn engaged(w: &dyn World, kind: &str, at: Vec3, foe: Vec3) -> bool {
-    let reach = match raids::raider(kind) {
+    let reach = match raids::member(kind) {
         Some((_, Role::Archer)) => BOW_REACH,
         _ => MELEE_REACH,
     };

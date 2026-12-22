@@ -1,3 +1,4 @@
+use crate::core::bandit_camp;
 use crate::core::animals::data::AnimalDef;
 use crate::core::camp::Camp;
 use crate::core::diplomacy::Precept;
@@ -32,8 +33,9 @@ struct EventMockWorld {
     spawned_mobs: Vec<(String, Pos, u32, MobDisposition)>,
     spawned_items: Vec<(Pos, Option<String>, Option<String>, u32, bool)>,
     spawned_raiders: u32,
-    short_circuits: Vec<(Pos, u32)>,
-    crop_blights: Vec<(Pos, u32, u64)>,
+    blocks: std::collections::BTreeMap<Pos, String>,
+    set_blocks: std::collections::BTreeMap<Pos, String>,
+    crates: Vec<(Pos, String)>,
     weather_accept: bool,
     weather_calls: Vec<(i32, i32, bool, bool)>,
     strikes: Vec<[i32; 2]>,
@@ -41,6 +43,9 @@ struct EventMockWorld {
     structure_blocked: bool,
     placed: Vec<(String, Pos)>,
     functions: Vec<String>,
+    roofed: bool,
+    spawners: std::collections::BTreeSet<Pos>,
+    unloaded: bool,
 }
 
 impl World for EventMockWorld {
@@ -52,6 +57,9 @@ impl World for EventMockWorld {
     }
     fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
         self.placed.push((id.to_owned(), at));
+        if id == bandit_camp::TEMPLATE {
+            self.spawners.extend([[at[0] + 1, at[1], at[2] + 1], [at[0] + 3, at[1], at[2] + 3]]);
+        }
         true
     }
     fn event_run_function(&mut self, id: &str) -> bool {
@@ -81,7 +89,14 @@ impl World for EventMockWorld {
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
     fn block(&self, p: Pos) -> BlockView {
-        if p[1] < 64 {
+        if self.roofed && p[1] == 70 {
+            return BlockView::Block { id: "minecraft:stone".into(), mature: false };
+        }
+        if let Some(id) = self.blocks.get(&p) {
+            BlockView::Block { id: id.clone(), mature: false }
+        } else if self.spawners.contains(&p) {
+            if self.unloaded { BlockView::Unloaded } else { BlockView::Block { id: bandit_camp::SPAWNER.into(), mature: false } }
+        } else if p[1] < 64 {
             BlockView::Block { id: "minecraft:grass_block".into(), mature: false }
         } else {
             BlockView::Air
@@ -133,17 +148,24 @@ impl World for EventMockWorld {
         self.spawned_items.push((at, loot_table.map(str::to_owned), item.map(str::to_owned), count, crates));
         1
     }
-    fn event_short_circuit(&mut self, at: Pos, radius: u32) -> bool {
-        self.short_circuits.push((at, radius));
+    fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
+        self.set_blocks.insert(at, id.to_owned());
         true
     }
-    fn event_crop_blight(&mut self, at: Pos, radius: u32, seed: u64) -> u32 {
-        self.crop_blights.push((at, radius, seed));
-        3
+    fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
+        self.crates.push((at, loot_table.to_owned()));
+        true
     }
 }
 
-fn test_camp(colonists: usize) -> Camp {
+fn field_and_cable() -> std::collections::BTreeMap<Pos, String> {
+    [([2, 64, 0], "minecraft:wheat"), ([3, 64, 0], "minecraft:wheat"), ([-3, 64, 0], "foundry_settlements:copper_cable_1x")]
+        .into_iter()
+        .map(|(p, id)| (p, id.to_owned()))
+        .collect()
+}
+
+pub(super) fn test_camp(colonists: usize) -> Camp {
     let mut camp = Camp::new(1, "Testville", [0, 64, 0]);
     camp.factions.ensure(42, 50);
     for i in 0..colonists {
@@ -297,7 +319,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 28, "expected 28 shipped events, got {count}");
+    assert_eq!(count, 38, "expected 38 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -327,6 +349,18 @@ fn shipped_event_files_parse_and_validate() {
         "tax_collector",
         "lightning_storm",
         "drought",
+        "prison_break",
+        "ash_fall",
+        "roof_collapse",
+        "bandit_camp",
+        "faction_politics",
+        "airship_trader",
+        "disease_outbreak",
+        "faction_demand",
+        "peace_talks",
+        "wild_person",
+        "heart_attack",
+        "river_flood",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");
@@ -450,7 +484,7 @@ fn pacing_never_schedules_two_big_threats_inside_min_gap() {
         }"#,
     )
     .unwrap();
-    let settings = EventSettings { enabled: true, difficulty: EventDifficulty::Hard, min_gap_days: 3 };
+    let settings = EventSettings { enabled: true, difficulty: EventDifficulty::Hard, min_gap_days: 3, narrator: Default::default() };
     let t0 = 5 * DAY;
     assert!(can_schedule_big_threat(None, t0, settings));
     assert!(!can_schedule_big_threat(Some(t0), t0 + DAY, settings));
@@ -690,6 +724,17 @@ fn every_easy_event_fires_with_seeded_rng() {
     let mut w = EventMockWorld { time: now, ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "colony_feast", None).unwrap(), "foundry_settlements:colony_feast");
     assert!(camp.colonists.iter().all(|c| c.thoughts.list.iter().any(|t| t.key == "attended_feast" && t.raw == 4)));
+    let until = camp.trade.events.festivals[0].until;
+    assert!((now + 2000..=now + 6000).contains(&until));
+    let mut settings = crate::core::lights::Settings::of(&camp.rt.rules);
+    settings.colored = true;
+    let light = crate::core::lights::festival_light(&camp, settings, until - 1).unwrap();
+    assert_eq!((light.kind, light.pos), (crate::core::lights::LightSourceKind::Festival, [0.5, 66.5, 0.5]));
+    assert!(crate::core::lights::festival_light(&camp, settings, until).is_none());
+    settings.colored = false;
+    assert!(crate::core::lights::festival_light(&camp, settings, now).is_none());
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.festivals, camp.trade.events.festivals);
 
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { time: now, ..Default::default() };
@@ -709,15 +754,13 @@ fn every_easy_event_fires_with_seeded_rng() {
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { time: now, ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "supply_crates", None).unwrap(), "foundry_settlements:supply_crates");
-    assert_eq!(w.spawned_items.len(), 1);
-    assert!(w.spawned_items[0].4);
-    assert!((3..=6).contains(&w.spawned_items[0].3));
+    assert!((3..=6).contains(&w.crates.len()));
     assert!(markers::markers(&camp).iter().any(|m| m.id.starts_with("event-supply_crates") && m.label.to_english() == "Supply crates"));
 
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { time: now, ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "meteorite", None).unwrap(), "foundry_settlements:meteorite");
-    assert_eq!(w.spawned_items.len(), 3);
+    assert!(w.set_blocks.values().any(|id| id.ends_with("_ore")));
     assert!(markers::markers(&camp).iter().any(|m| m.id.starts_with("event-meteorite") && m.label.to_english() == "Meteorite"));
 
     let mut camp = test_camp(3);
@@ -751,10 +794,9 @@ fn every_easy_event_fires_with_seeded_rng() {
     assert!(!camp.event_power_outage(now + 13_000));
 
     let mut camp = test_camp(2);
-    let mut w = EventMockWorld { time: now, ..Default::default() };
+    let mut w = EventMockWorld { time: now, blocks: field_and_cable(), ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "short_circuit", None).unwrap(), "foundry_settlements:short_circuit");
-    assert_eq!(w.short_circuits.len(), 1);
-    assert_eq!(w.short_circuits[0].1, 24);
+    assert_eq!(w.set_blocks.values().filter(|id| *id == "minecraft:fire").count(), 1);
 
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { time: now, ..Default::default() };
@@ -764,10 +806,9 @@ fn every_easy_event_fires_with_seeded_rng() {
     assert_eq!(w.spawned_mobs[0].3, MobDisposition::Frenzied);
 
     let mut camp = test_camp(2);
-    let mut w = EventMockWorld { time: now, ..Default::default() };
+    let mut w = EventMockWorld { time: now, blocks: field_and_cable(), ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "crop_blight", None).unwrap(), "foundry_settlements:crop_blight");
-    assert_eq!(w.crop_blights.len(), 1);
-    assert_eq!(w.crop_blights[0].1, 3);
+    assert_eq!(w.set_blocks.values().filter(|id| *id == "minecraft:air").count(), 2);
 
     let mut camp = test_camp(3);
     let mut w = EventMockWorld { time: now, ..Default::default() };
@@ -779,7 +820,7 @@ fn every_easy_event_fires_with_seeded_rng() {
 #[test]
 fn cooldowns_enforced_for_blight_short_circuit_and_meteorite() {
     let mut camp = test_camp(3);
-    let mut w = EventMockWorld { time: 5 * DAY, ..Default::default() };
+    let mut w = EventMockWorld { time: 5 * DAY, blocks: field_and_cable(), ..Default::default() };
     let t0 = w.time;
     let reg = camp.event_registry();
 
@@ -925,6 +966,71 @@ fn run_function_effect_queues_exactly_the_function() {
     let mut world = EventMockWorld::default();
     assert!(camp.fire_event_def(&mut world, 42, &def, None, true));
     assert_eq!(world.functions, vec!["pack:events/boom"]);
+}
+
+fn bandit_camp_opened() -> (Camp, EventMockWorld) {
+    let mut camp = test_camp(3);
+    camp.factions.set(civil(), 0.0);
+    let mut world = EventMockWorld { structure_size: Some([5, 4, 5]), ..Default::default() };
+    camp.fire_event_by_id(&mut world, 100, "bandit_camp", None).unwrap();
+    (camp, world)
+}
+
+fn total_goodwill(camp: &Camp) -> f32 {
+    camp.factions.list.iter().map(|f| f.goodwill).sum()
+}
+
+#[test]
+fn bandit_camp_places_marks_and_saves_its_spawners() {
+    let (mut camp, mut world) = bandit_camp_opened();
+    let quest = camp.trade.events.bandit.clone().unwrap();
+    assert_eq!((quest.until, quest.spawners.len()), (100 + bandit_camp::TIME_LIMIT, 2));
+    assert!(camp.trade.events.markers.iter().any(|m| m.id == bandit_camp::MARKER_ID));
+    assert!(camp.fire_event_by_id(&mut world, 101, "bandit_camp", None).is_err());
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.bandit, camp.trade.events.bandit);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(old.bandit.is_none());
+}
+
+#[test]
+fn bandit_camp_rewards_only_once_every_spawner_is_broken() {
+    let (mut camp, mut world) = bandit_camp_opened();
+    let goodwill = total_goodwill(&camp);
+    world.unloaded = true;
+    camp.events_step(&mut world, 200);
+    assert_eq!(camp.trade.events.bandit.as_ref().unwrap().spawners.len(), 2);
+    world.unloaded = false;
+    world.spawners.pop_first();
+    camp.events_step(&mut world, 300);
+    assert_eq!(camp.trade.events.bandit.as_ref().unwrap().spawners.len(), 1);
+    assert!(world.spawned_items.is_empty());
+    world.spawners.clear();
+    camp.events_step(&mut world, 400);
+    assert!(camp.trade.events.bandit.is_none());
+    assert!(camp.trade.events.markers.iter().all(|m| m.id != bandit_camp::MARKER_ID));
+    assert_eq!(world.spawned_items.len(), 1);
+    assert!(total_goodwill(&camp) > goodwill);
+}
+
+#[test]
+fn bandit_camp_expires_without_reward() {
+    let (mut camp, mut world) = bandit_camp_opened();
+    let goodwill = total_goodwill(&camp);
+    camp.events_step(&mut world, 100 + bandit_camp::TIME_LIMIT);
+    assert!(camp.trade.events.bandit.is_none());
+    assert!(world.spawned_items.is_empty());
+    assert_eq!(total_goodwill(&camp), goodwill);
+}
+
+#[test]
+fn bandit_camp_without_room_cools_down() {
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld { structure_size: Some([5, 4, 5]), structure_blocked: true, ..Default::default() };
+    assert!(camp.fire_event_by_id(&mut world, 100, "bandit_camp", None).is_err());
+    assert!(camp.trade.events.bandit.is_none());
+    let def = camp.event_registry().get("bandit_camp").unwrap().clone();
+    assert!(camp.event_cooldown_left(&def, 101) > 0);
 }
 
 const WINTER_AT: u64 = 1_000;
@@ -1239,7 +1345,7 @@ fn events_tab_lists_the_newest_first_in_english_and_german() {
         include_str!("../../../assets/foundry_settlements/lang/de_de.json"),
     ] {
         let lang: serde_json::Value = serde_json::from_str(lang).unwrap();
-        for name in ["events_tab", "events_empty", "events_day", "events_done", "events_partial", "event_name_crash", "event_name_heart_attack", "event_name_ransom_offer", "event_name_refugee", "event_name_visitor", "event_name_wanderer"] {
+        for name in ["events_tab", "events_empty", "events_day", "events_done", "events_partial", "event_name_crash", "event_name_disease_outbreak", "event_name_heart_attack", "event_name_ransom_offer", "event_name_refugee", "event_name_visitor", "event_name_wanderer"] {
             assert!(lang.get(format!("ui.foundry_settlements.{name}")).is_some(), "missing {name}");
         }
     }
@@ -1352,4 +1458,119 @@ fn weather_event_state_saves_and_old_saves_load() {
     old.remove("droughts");
     let old: EventState = serde_json::from_value(saved).unwrap();
     assert!(old.storms.is_empty() && old.droughts.is_empty());
+}
+
+const ASH_AT: u64 = 1_000;
+
+fn ashen(w: &mut EventMockWorld) -> Camp {
+    let mut camp = test_camp(2);
+    camp.fire_event_by_id(w, ASH_AT, "ash_fall", None).unwrap();
+    camp
+}
+
+fn has_thought(camp: &Camp, key: &str) -> bool {
+    camp.colonists[0].thoughts.list.iter().any(|t| t.key == key)
+}
+
+#[test]
+fn ash_fall_lasts_between_two_and_a_half_and_ten_days() {
+    let camp = ashen(&mut EventMockWorld::default());
+    assert!((60_000..=240_000).contains(&(camp.trade.events.ash.until - ASH_AT)));
+}
+
+#[test]
+fn ash_fall_hurts_only_those_without_a_roof() {
+    let mut w = EventMockWorld { roofed: true, ..Default::default() };
+    let mut camp = ashen(&mut w);
+    camp.ash_pass(&mut w, ASH_AT);
+    assert_eq!(camp.colonists[0].ash_sickness, 0.0);
+    assert!(!has_thought(&camp, "ash_outdoors"));
+    w.roofed = false;
+    for n in 1..=200 {
+        camp.ash_pass(&mut w, ASH_AT + n * 200);
+    }
+    assert!(has_thought(&camp, "ash_outdoors"));
+    assert!(has_thought(&camp, "ash_sickness"));
+    let sick = camp.colonists[0].ash_sickness;
+    assert!((0.3..0.4).contains(&sick), "{sick}");
+    assert!(camp.colonists[0].capacities().breathing < camp.colonists[0].body.capacities().breathing);
+    w.roofed = true;
+    camp.ash_pass(&mut w, ASH_AT + 201 * 200);
+    assert!(camp.colonists[0].ash_sickness < sick);
+}
+
+#[test]
+fn ash_fall_withers_only_unroofed_farm_crops() {
+    let crop = [2, 64, 2];
+    for roofed in [true, false] {
+        let mut w = EventMockWorld { roofed, ..Default::default() };
+        w.blocks.insert(crop, "minecraft:wheat".into());
+        let mut camp = ashen(&mut w);
+        camp.zones.push(crate::core::camp::Zone::new(1, crate::core::camp::ZoneKind::Farm, [2, 63, 2], [2, 63, 2]));
+        for n in 0..100 {
+            camp.ash_pass(&mut w, ASH_AT + n * 1_200);
+        }
+        assert_eq!(w.set_blocks.get(&crop).map(String::as_str), (!roofed).then_some("minecraft:air"));
+        assert_eq!(w.set_blocks.len(), usize::from(!roofed));
+    }
+}
+
+#[test]
+fn ash_fall_survives_a_save_and_old_saves_load() {
+    let camp = ashen(&mut EventMockWorld::default());
+    let saved = serde_json::to_string(&camp.trade.events).unwrap();
+    let loaded: EventState = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded.ash, camp.trade.events.ash);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(!old.ash.active(0));
+}
+
+#[test]
+fn blight_spreads_through_a_field_but_not_to_a_distant_one() {
+    let crops = [[0, 64, 0], [3, 64, 0], [6, 64, 0], [20, 64, 0]].into_iter().collect();
+    assert_eq!(crate::core::easy_events::blight_spread(&crops, [0, 64, 0], 3), [[0, 64, 0], [3, 64, 0], [6, 64, 0]]);
+}
+
+#[test]
+fn short_circuit_and_blight_need_a_target() {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: 5 * DAY, ..Default::default() };
+    assert!(camp.fire_event_by_id(&mut w, 5 * DAY, "short_circuit", None).is_err());
+    assert!(camp.fire_event_by_id(&mut w, 5 * DAY, "crop_blight", None).is_err());
+}
+
+#[test]
+fn only_excellent_or_better_work_is_announced() {
+    use crate::core::garments::Quality;
+    let mut camp = test_camp(1);
+    camp.masterwork_made(0, Quality::Good, 100);
+    assert!(camp.rt.jail.notes.is_empty());
+    camp.masterwork_made(0, Quality::Masterwork, 100);
+    assert_eq!(camp.rt.jail.notes.len(), 1);
+    assert!(camp.colonists[0].thoughts.list.iter().any(|t| t.key == "crafted_masterwork"));
+}
+#[path = "airship_trader_tests.rs"]
+mod airship;
+
+#[test]
+fn meteorite_lands_and_is_marked_outside_the_claim() {
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: 5 * DAY, ..Default::default() };
+    camp.fire_event_by_id(&mut w, 5 * DAY, "meteorite", None).unwrap();
+    let claim = crate::core::claims::Claim::of(&camp);
+    assert!(w.set_blocks.values().any(|id| id.ends_with("_ore")));
+    assert!(w.set_blocks.keys().all(|&p| !claim.holds(p)));
+    assert!(camp.trade.events.markers.iter().all(|m| !claim.holds(m.pos)));
+    assert_eq!(camp.trade.events.markers.len(), 1);
+}
+
+#[test]
+fn meteorite_spares_built_blocks() {
+    let mut camp = test_camp(1);
+    let blocks = (117..=123).flat_map(|x| (-3..=3).map(move |z| ([x, 63, z], "minecraft:oak_planks".to_owned()))).collect();
+    let mut w = EventMockWorld { time: 5 * DAY, blocks, ..Default::default() };
+    assert!(camp.fire_event_by_id(&mut w, 5 * DAY, "meteorite", Some([120, 64, 0])).is_err());
+    assert!(camp.trade.events.markers.is_empty());
+    assert!(camp.rt.jail.notes.is_empty());
+    assert!(w.set_blocks.is_empty());
 }

@@ -237,6 +237,7 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
     prod_blocks.extend(power_machines::ALL_GENERATOR_IDS.into_iter().chain([
         power_machines::ELECTRIC_FURNACE,
         power_machines::ELECTRIC_WORKSHOP,
+        super::airship_trader::RADIO_TELEGRAPH,
         rf_converter::RF_CONVERTER_BLOCK,
     ]).map(str::to_owned));
     prod_blocks.extend(super::power::ALL_TRANSFORMER_IDS.into_iter().chain(
@@ -510,6 +511,7 @@ mod tests {
             (power_machines::ELECTRIC_FREEZER, Category::StorageZones, include_str!("../../data/foundry_settlements/sunrise/block/electric_freezer.json"), include_str!("../../data/foundry_settlements/recipe/electric_freezer.json")),
             (power_machines::ELECTRIC_FURNACE, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/electric_furnace.json"), include_str!("../../data/foundry_settlements/recipe/electric_furnace.json")),
             (power_machines::ELECTRIC_WORKSHOP, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/electric_workshop.json"), include_str!("../../data/foundry_settlements/recipe/electric_workshop.json")),
+            (super::super::airship_trader::RADIO_TELEGRAPH, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/radio_telegraph.json"), include_str!("../../data/foundry_settlements/recipe/radio_telegraph.json")),
             (recreation::Venue::Billiards.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/billiards_table.json"), include_str!("../../data/foundry_settlements/recipe/billiards_table.json")),
             (recreation::Venue::Chess.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/chess_table.json"), include_str!("../../data/foundry_settlements/recipe/chess_table.json")),
             (recreation::Venue::Poker.block(), Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/poker_table.json"), include_str!("../../data/foundry_settlements/recipe/poker_table.json")),
