@@ -287,6 +287,8 @@ pub struct EventState {
     pub storms: Vec<StormEffect>,
     #[serde(default)]
     pub droughts: Vec<DroughtEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bandit: Option<super::bandit_camp::BanditCamp>,
     #[serde(default)]
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
@@ -506,6 +508,9 @@ impl Camp {
         if def.effects.iter().any(|step| matches!(step, EffectStep::FactionDemand {})) && !super::faction_demand::eligible(self) {
             return false;
         }
+        if self.trade.events.bandit.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::BanditCamp {})) {
+            return false;
+        }
         if self.event_drought(now) && def.effects.iter().any(|step| matches!(step, EffectStep::Weather { kind: event_registry::WeatherKind::Rain | event_registry::WeatherKind::Thunder, .. })) {
             return false;
         }
@@ -606,6 +611,7 @@ impl Camp {
         self.cardiac_pass(w, now);
         super::peace_talks::expire(self, now);
         super::faction_demand::step(self, w, now);
+        self.bandit_camp_step(w, now);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
             let _ = self.fire_event_by_id(w, now, &id, at);
             return;
@@ -829,20 +835,9 @@ impl Camp {
                 use super::event_structures as es;
                 let center = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
                 let (lo, hi) = (min_distance.unwrap_or(es::DEFAULT_MIN_DISTANCE), max_distance.unwrap_or(es::DEFAULT_MAX_DISTANCE));
-                let protected = es::protected_boxes(self);
-                for n in 0..es::ATTEMPTS {
-                    let col = es::candidate(center, lo, hi, seed, n);
-                    let Some(spot) = super::traders::ground(w, col[0], col[2], center[1]) else { continue };
-                    let Some(size) = w.event_structure_size(template, spot) else { return false };
-                    if es::in_claim(self, spot, size)
-                        && es::safe_volume(spot, size, center, hi as i32 + size[0].max(size[2]), &protected, |_| true)
-                        && w.event_volume_empty(spot, size)
-                    {
-                        return w.event_place_structure(template, spot);
-                    }
-                }
-                false
+                self.place_event_structure(w, center, template, lo, hi, seed).is_some()
             }
+            EffectStep::BanditCamp {} => self.open_bandit_camp(w, now, at, seed),
             EffectStep::Mood { thought, raw, raw_range, duration_days, targets, area } => {
                 let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
                 let mut indices: Vec<usize> = (0..self.colonists.len())
@@ -1024,6 +1019,24 @@ impl Camp {
                 true
             }
         }
+    }
+
+    /// Places `template` on free ground in the claim around `center`; its corner and size.
+    pub(super) fn place_event_structure(&mut self, w: &mut dyn World, center: Pos, template: &str, lo: u32, hi: u32, seed: u64) -> Option<(Pos, Pos)> {
+        use super::event_structures as es;
+        let protected = es::protected_boxes(self);
+        for n in 0..es::ATTEMPTS {
+            let col = es::candidate(center, lo, hi, seed, n);
+            let Some(spot) = super::traders::ground(w, col[0], col[2], center[1]) else { continue };
+            let size = w.event_structure_size(template, spot)?;
+            if es::in_claim(self, spot, size)
+                && es::safe_volume(spot, size, center, hi as i32 + size[0].max(size[2]), &protected, |_| true)
+                && w.event_volume_empty(spot, size)
+            {
+                return w.event_place_structure(template, spot).then_some((spot, size));
+            }
+        }
+        None
     }
 
     /// Starts an event. False when there was no place to spawn (it is tried again at the next pass).

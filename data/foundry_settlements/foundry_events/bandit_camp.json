@@ -1,0 +1,15 @@
+{
+  "category": "neutral",
+  "weight": 2.0,
+  "cooldown_days": 15,
+  "min_colonists": 3,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_bandit_camp",
+    "fallback": "A bandit camp has appeared nearby. Break its spawners within 5 days for goodwill and loot.",
+    "kind": "neutral"
+  },
+  "effects": [
+    { "type": "bandit_camp" }
+  ]
+}

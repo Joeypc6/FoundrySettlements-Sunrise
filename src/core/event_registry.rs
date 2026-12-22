@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 34] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 35] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -42,9 +42,10 @@ pub const SHIPPED_EVENTS: [(&str, &str); 34] = [
     ("foundry_settlements:peace_talks", include_str!("../../data/foundry_settlements/foundry_events/peace_talks.json")),
     ("foundry_settlements:roof_collapse", include_str!("../../data/foundry_settlements/foundry_events/roof_collapse.json")),
     ("foundry_settlements:faction_demand", include_str!("../../data/foundry_settlements/foundry_events/faction_demand.json")),
+    ("foundry_settlements:bandit_camp", include_str!("../../data/foundry_settlements/foundry_events/bandit_camp.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 28] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 29] = [
     "weather",
     "health",
     "mood",
@@ -73,6 +74,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 28] = [
     "peace_talks",
     "roof_collapse",
     "faction_demand",
+    "bandit_camp",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -352,6 +354,7 @@ pub enum EffectStep {
     PeaceTalks {},
     RoofCollapse {},
     FactionDemand {},
+    BanditCamp {},
     Weather { kind: WeatherKind, duration_ticks: IntRange },
     Health { kind: HealthKind, #[serde(default)] amount: Option<f32>, #[serde(default)] targets: MoodTargets },
     Mood {
@@ -630,7 +633,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} => Ok(()),
+            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} | EffectStep::BanditCamp {} => Ok(()),
         }
     }
 }

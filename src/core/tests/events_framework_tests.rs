@@ -1,3 +1,4 @@
+use crate::core::bandit_camp;
 use crate::core::animals::data::AnimalDef;
 use crate::core::camp::Camp;
 use crate::core::diplomacy::Precept;
@@ -43,7 +44,8 @@ struct EventMockWorld {
     placed: Vec<(String, Pos)>,
     functions: Vec<String>,
     roofed: bool,
-    crop: Option<Pos>,
+    spawners: std::collections::BTreeSet<Pos>,
+    unloaded: bool,
 }
 
 impl World for EventMockWorld {
@@ -55,6 +57,9 @@ impl World for EventMockWorld {
     }
     fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
         self.placed.push((id.to_owned(), at));
+        if id == bandit_camp::TEMPLATE {
+            self.spawners.extend([[at[0] + 1, at[1], at[2] + 1], [at[0] + 3, at[1], at[2] + 3]]);
+        }
         true
     }
     fn event_run_function(&mut self, id: &str) -> bool {
@@ -84,14 +89,13 @@ impl World for EventMockWorld {
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
     fn block(&self, p: Pos) -> BlockView {
-        if self.crop == Some(p) {
-            return BlockView::Block { id: "minecraft:wheat".into(), mature: false };
-        }
         if self.roofed && p[1] == 70 {
             return BlockView::Block { id: "minecraft:stone".into(), mature: false };
         }
         if let Some(id) = self.blocks.get(&p) {
             BlockView::Block { id: id.clone(), mature: false }
+        } else if self.spawners.contains(&p) {
+            if self.unloaded { BlockView::Unloaded } else { BlockView::Block { id: bandit_camp::SPAWNER.into(), mature: false } }
         } else if p[1] < 64 {
             BlockView::Block { id: "minecraft:grass_block".into(), mature: false }
         } else {
@@ -315,7 +319,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 34, "expected 34 shipped events, got {count}");
+    assert_eq!(count, 35, "expected 35 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -348,6 +352,7 @@ fn shipped_event_files_parse_and_validate() {
         "prison_break",
         "ash_fall",
         "roof_collapse",
+        "bandit_camp",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");
@@ -953,6 +958,61 @@ fn run_function_effect_queues_exactly_the_function() {
     let mut world = EventMockWorld::default();
     assert!(camp.fire_event_def(&mut world, 42, &def, None, true));
     assert_eq!(world.functions, vec!["pack:events/boom"]);
+}
+
+fn bandit_camp_opened() -> (Camp, EventMockWorld) {
+    let mut camp = test_camp(3);
+    camp.factions.set(civil(), 0.0);
+    let mut world = EventMockWorld { structure_size: Some([5, 4, 5]), ..Default::default() };
+    camp.fire_event_by_id(&mut world, 100, "bandit_camp", None).unwrap();
+    (camp, world)
+}
+
+fn total_goodwill(camp: &Camp) -> f32 {
+    camp.factions.list.iter().map(|f| f.goodwill).sum()
+}
+
+#[test]
+fn bandit_camp_places_marks_and_saves_its_spawners() {
+    let (mut camp, mut world) = bandit_camp_opened();
+    let quest = camp.trade.events.bandit.clone().unwrap();
+    assert_eq!((quest.until, quest.spawners.len()), (100 + bandit_camp::TIME_LIMIT, 2));
+    assert!(camp.trade.events.markers.iter().any(|m| m.id == bandit_camp::MARKER_ID));
+    assert!(camp.fire_event_by_id(&mut world, 101, "bandit_camp", None).is_err());
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.bandit, camp.trade.events.bandit);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(old.bandit.is_none());
+}
+
+#[test]
+fn bandit_camp_rewards_only_once_every_spawner_is_broken() {
+    let (mut camp, mut world) = bandit_camp_opened();
+    let goodwill = total_goodwill(&camp);
+    world.unloaded = true;
+    camp.events_step(&mut world, 200);
+    assert_eq!(camp.trade.events.bandit.as_ref().unwrap().spawners.len(), 2);
+    world.unloaded = false;
+    world.spawners.pop_first();
+    camp.events_step(&mut world, 300);
+    assert_eq!(camp.trade.events.bandit.as_ref().unwrap().spawners.len(), 1);
+    assert!(world.spawned_items.is_empty());
+    world.spawners.clear();
+    camp.events_step(&mut world, 400);
+    assert!(camp.trade.events.bandit.is_none());
+    assert!(camp.trade.events.markers.iter().all(|m| m.id != bandit_camp::MARKER_ID));
+    assert_eq!(world.spawned_items.len(), 1);
+    assert!(total_goodwill(&camp) > goodwill);
+}
+
+#[test]
+fn bandit_camp_expires_without_reward() {
+    let (mut camp, mut world) = bandit_camp_opened();
+    let goodwill = total_goodwill(&camp);
+    camp.events_step(&mut world, 100 + bandit_camp::TIME_LIMIT);
+    assert!(camp.trade.events.bandit.is_none());
+    assert!(world.spawned_items.is_empty());
+    assert_eq!(total_goodwill(&camp), goodwill);
 }
 
 const WINTER_AT: u64 = 1_000;
