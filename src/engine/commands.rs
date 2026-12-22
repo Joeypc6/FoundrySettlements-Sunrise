@@ -796,6 +796,35 @@ fn smelt_lines(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item:
     }).collect()
 }
 
+/// `foundry machine run <recipe> <runs>` (#709): queues a server recipe on a camp machine.
+fn machine_run_cmd(host: &mut dyn ServerHost, source: &CommandSource, recipe: &str, runs: u64) -> Answer {
+    use crate::core::recipes::run::BatchError;
+    let Some(registry) = super::recipes::registry() else {
+        return fail(tr!("message.foundry_settlements.recipes_stats_unavailable", "Recipe snapshot unavailable; wait for the server recipe capture to finish."));
+    };
+    with_view(host, source, |camp, w| {
+        vec![match camp.start_recipe_run(&*w, &registry, recipe, runs) {
+            Ok(run) => tr!("message.foundry_settlements.machine_started", "Machine batch %s queued.", run),
+            Err(BatchError::Missing) => tr!("message.foundry_settlements.machine_missing", "The stores lack an ingredient."),
+            Err(BatchError::NoMachine) => tr!("message.foundry_settlements.machine_none", "The colony has no machine for that recipe."),
+            Err(BatchError::TooMany) => tr!("message.foundry_settlements.machine_too_many", "Too many machine batches are open."),
+            Err(BatchError::TooLarge) => tr!("message.foundry_settlements.machine_too_large", "That is more than one stack per slot."),
+            Err(BatchError::UnknownRecipe | BatchError::NotAMachine | BatchError::Unsupported) => tr!("message.foundry_settlements.machine_recipe", "That recipe cannot be run in a machine."),
+        }]
+    })
+}
+
+/// `foundry machine cancel <run>` (#709).
+fn machine_cancel_cmd(host: &mut dyn ServerHost, source: &CommandSource, run: u32) -> Answer {
+    with_camp(host, source, |host, camp| {
+        if !camp.cancel_machine_run(run) {
+            return fail(tr!("message.foundry_settlements.machine_unknown", "No such machine batch."));
+        }
+        say(host, tr!("message.foundry_settlements.machine_cancelled", "Machine batch %s cancelled.", run));
+        Ok(1)
+    })
+}
+
 /// `foundry mine [ask|later|never]` (#511): the colony's answer to starting a mine.
 fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&str>) -> Answer {
     let player = player_of(source)?;
@@ -3027,6 +3056,12 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
         Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {
+            machine_run_cmd(host, source, id(cmd, "recipe").unwrap_or_default(), int(cmd, "runs").unwrap_or(1).max(1) as u64)
+        }),
+        Command::op("foundry machine cancel <run:integer(1,2147483647)>", 2).executes(|host, source, cmd| {
+            machine_cancel_cmd(host, source, int(cmd, "run").unwrap_or(0).max(0) as u32)
+        }),
         Command::new("foundry mine").executes(|host, source, _| mine_cmd(host, source, None)),
         Command::new("foundry mine <answer:word>").executes(|host, source, cmd| mine_cmd(host, source, word(cmd, "answer"))),
         Command::new("foundry mine spot <camp:word>").executes(|host, source, cmd| {
@@ -4000,6 +4035,13 @@ mod kidnap_k11_command_tests {
             .into_iter()
             .find(|(usage, _)| usage == "foundry recipes stats");
         assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
+    }
+
+    #[test]
+    fn machine_commands_require_operator_level_two() {
+        let machine: Vec<_> = registered_commands().into_iter().filter(|(usage, _)| usage.starts_with("foundry machine ")).collect();
+        assert_eq!(machine.len(), 2);
+        assert!(machine.iter().all(|(_, op)| *op == Some(2)), "{machine:?}");
     }
 
     #[test]

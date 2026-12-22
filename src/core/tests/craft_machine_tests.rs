@@ -1,5 +1,9 @@
 use super::*;
-use crate::core::recipes::run::MachineBatch;
+use crate::core::recipes::run::{BatchError, MachineBatch};
+use crate::core::recipes::{
+    BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
+    RecipeRegistry, TagMembership, TagSnapshot,
+};
 
 const AT: Pos = [-5, 64, -5];
 
@@ -147,4 +151,70 @@ fn a_silent_powered_machine_reports_no_power_and_keeps_the_batch() {
         .any(|(_, r)| *r == Reason::NoPower)));
     assert_eq!(inside(&m, "minecraft:redstone"), 1);
     assert_eq!(camp.machine_runs.len(), 1);
+}
+
+fn registry() -> RecipeRegistry {
+    let glass = GraphRecipe {
+        id: "test:glass".into(),
+        kind: "minecraft:smelting".into(),
+        inputs: Some(vec![Input {
+            ingredient: Ingredient::ItemTag("test:sands".into()),
+            amount: Some(1),
+            consumption: Consumption::Consumed,
+        }]),
+        outputs: Some(vec![Output {
+            ingredient: Ingredient::Item {
+                id: "minecraft:glass".into(),
+                metadata: Metadata::IdOnly,
+            },
+            amount: Some(1),
+            chance: Some(1.0),
+        }]),
+        station: Some(BlockId("minecraft:furnace".into())),
+        time_ticks: Some(200),
+        energy: None,
+    };
+    let tags = [(
+        "test:sands".to_owned(),
+        TagMembership::Members(vec!["minecraft:red_sand".into(), "minecraft:sand".into()]),
+    )];
+    RecipeRegistry::new(
+        RecipeGraph {
+            generation: 1,
+            recipes: vec![glass],
+            diagnostics: Vec::new(),
+        },
+        TagSnapshot::new(1, tags.into_iter().collect(), Default::default()),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_server_recipe_is_checked_before_it_is_queued() {
+    let (mut m, mut camp) = setup("minecraft:furnace", &[("minecraft:sand", 2)]);
+    run(&mut camp, &mut m, 1, |_, _| false);
+    let recipes = registry();
+    assert_eq!(
+        camp.start_recipe_run(&m, &recipes, "test:none", 1),
+        Err(BatchError::UnknownRecipe)
+    );
+    assert_eq!(
+        camp.start_recipe_run(&m, &recipes, "test:glass", 3),
+        Err(BatchError::Missing)
+    );
+    let id = camp
+        .start_recipe_run(&m, &recipes, "test:glass", 2)
+        .unwrap();
+    assert_eq!(
+        camp.machine_runs[0].batch.inputs,
+        vec![("minecraft:sand".to_owned(), 2)]
+    );
+    assert!(camp.cancel_machine_run(id));
+    assert!(camp.machine_runs.is_empty());
+    assert!(!camp.cancel_machine_run(id));
+    m.blocks.remove(&AT);
+    assert_eq!(
+        camp.start_recipe_run(&m, &recipes, "test:glass", 1),
+        Err(BatchError::NoMachine)
+    );
 }

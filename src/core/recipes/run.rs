@@ -5,13 +5,22 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::plan::{Source, Step};
-use super::{Ingredient, Recipe};
+use super::{Consumption, Ingredient, Metadata, Recipe, RecipeRegistry, TagMembership};
 use crate::core::camp::{Camp, TaskKind};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::{ColonistId, Counts, FUELS, Face, Pos, Reason, World, manhattan};
 
 const POLL_TICKS: u32 = 20;
 const SLOT_MAX: u64 = 64;
+const MAX_RUNS_OPEN: usize = 16;
+/// Stations whose recipes go through container slots.
+const SLOT_MACHINES: [&str; 5] = [
+    "minecraft:furnace",
+    "minecraft:blast_furnace",
+    "minecraft:smoker",
+    "powah:energizing_orb",
+    "ae2:inscriber",
+];
 
 /// One batch for one machine: what goes in, what must come out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +42,12 @@ pub enum BatchError {
     TooLarge,
     /// The step is done by hand, not in machine slots.
     NotAMachine,
+    UnknownRecipe,
+    /// The stores lack an ingredient.
+    Missing,
+    /// The camp has no such machine.
+    NoMachine,
+    TooMany,
 }
 
 impl MachineBatch {
@@ -70,6 +85,74 @@ impl MachineBatch {
                 .collect::<Result<_, BatchError>>()?,
             outputs,
             ticks: recipe.time_ticks.unwrap_or(200).saturating_mul(step.runs),
+            powered: recipe.energy.is_some_and(|e| e > 0),
+        })
+    }
+
+    /// `runs` of the server recipe `id`, with tag inputs chosen from `stock`.
+    pub fn from_recipe(
+        registry: &RecipeRegistry,
+        id: &str,
+        runs: u64,
+        stock: &Counts,
+    ) -> Result<Self, BatchError> {
+        let graph = registry.graph();
+        let recipe = graph
+            .recipes
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or(BatchError::UnknownRecipe)?;
+        let machine = recipe
+            .station
+            .as_ref()
+            .map(|s| s.0.as_str())
+            .ok_or(BatchError::NotAMachine)?;
+        if !SLOT_MACHINES.contains(&machine) {
+            return Err(BatchError::NotAMachine);
+        }
+        let total = |amount: Option<u64>| {
+            amount
+                .and_then(|a| a.checked_mul(runs))
+                .ok_or(BatchError::Unsupported)
+        };
+        let mut inputs = BTreeMap::<String, u64>::new();
+        for input in recipe.inputs.as_ref().ok_or(BatchError::Unsupported)? {
+            if input.consumption != Consumption::Consumed {
+                return Err(BatchError::Unsupported);
+            }
+            let need = total(input.amount)?;
+            let mut choices = Vec::new();
+            item_choices(registry, &input.ingredient, &mut choices)?;
+            let item = choices
+                .into_iter()
+                .find(|i| {
+                    u64::from(stock.get(i).copied().unwrap_or(0))
+                        >= inputs.get(i).copied().unwrap_or(0).saturating_add(need)
+                })
+                .ok_or(BatchError::Missing)?;
+            *inputs.entry(item).or_default() += need;
+        }
+        let mut outputs = Vec::new();
+        for output in recipe.outputs.as_ref().ok_or(BatchError::Unsupported)? {
+            let Ingredient::Item { id, .. } = &output.ingredient else {
+                return Err(BatchError::Unsupported);
+            };
+            if output.chance != Some(1.0) {
+                return Err(BatchError::Unsupported);
+            }
+            outputs.push((id.clone(), slot(total(output.amount)?)?));
+        }
+        if inputs.is_empty() || outputs.is_empty() {
+            return Err(BatchError::Unsupported);
+        }
+        Ok(Self {
+            machine: machine.to_owned(),
+            inputs: inputs
+                .into_iter()
+                .map(|(i, n)| Ok((i, slot(n)?)))
+                .collect::<Result<_, BatchError>>()?,
+            outputs,
+            ticks: recipe.time_ticks.unwrap_or(200).saturating_mul(runs),
             powered: recipe.energy.is_some_and(|e| e > 0),
         })
     }
@@ -113,6 +196,38 @@ fn slot(n: u64) -> Result<u32, BatchError> {
     }
 }
 
+/// The plain item ids that satisfy `ingredient`.
+fn item_choices(
+    registry: &RecipeRegistry,
+    ingredient: &Ingredient,
+    out: &mut Vec<String>,
+) -> Result<(), BatchError> {
+    match ingredient {
+        Ingredient::Item {
+            id,
+            metadata:
+                Metadata::IdOnly
+                | Metadata::Exact {
+                    components: None,
+                    damage: None,
+                },
+        } => out.push(id.clone()),
+        Ingredient::ItemTag(tag) => {
+            match registry.resolve_item_tag(registry.graph().generation, tag) {
+                Ok(TagMembership::Members(members)) => out.extend(members.iter().cloned()),
+                _ => return Err(BatchError::Unsupported),
+            }
+        }
+        Ingredient::AnyOf(parts) => {
+            for part in parts {
+                item_choices(registry, part, out)?;
+            }
+        }
+        _ => return Err(BatchError::Unsupported),
+    }
+    Ok(())
+}
+
 /// A batch the camp still owes; saved so a loaded machine is never forgotten.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MachineRun {
@@ -145,15 +260,40 @@ impl Camp {
         id
     }
 
-    /// Withdraws a batch; what is already in the machine is brought back to storage.
-    pub fn cancel_machine_run(&mut self, id: u32) {
+    /// Queues a server recipe after checking that the camp has its machine and its inputs.
+    pub fn start_recipe_run(
+        &mut self,
+        w: &dyn World,
+        registry: &RecipeRegistry,
+        recipe: &str,
+        runs: u64,
+    ) -> Result<u32, BatchError> {
+        if self.machine_runs.len() >= MAX_RUNS_OPEN {
+            return Err(BatchError::TooMany);
+        }
+        let batch = MachineBatch::from_recipe(registry, recipe, runs, &self.craft_stock(w))?;
+        if !self
+            .machines_of(w, &batch.machine)
+            .into_iter()
+            .any(|p| w.container(p).is_some())
+        {
+            return Err(BatchError::NoMachine);
+        }
+        Ok(self.start_machine_run(batch))
+    }
+
+    /// Withdraws a batch; what is already in the machine is brought back to storage. `false`: no such batch.
+    pub fn cancel_machine_run(&mut self, id: u32) -> bool {
         let claimed = self.rt.claims.contains_key(&JobKey::MachineRun { run: id });
         if let Some(run) = self.machine_runs.iter_mut().find(|r| r.id == id) {
             run.cancelled = true;
+        } else {
+            return false;
         }
         self.machine_runs
             .retain(|r| r.id != id || r.loaded || claimed);
         self.rt.last_plan = None;
+        true
     }
 
     fn machines_of(&self, w: &dyn World, kind: &str) -> Vec<Pos> {
