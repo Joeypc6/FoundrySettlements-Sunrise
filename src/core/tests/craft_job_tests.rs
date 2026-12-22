@@ -170,6 +170,12 @@ fn a_mold_shared_by_two_machine_steps_is_held_once_and_returned() {
         let inside = m.containers.get_mut(&PRESS).unwrap();
         inside.remove(input);
         add(inside, output, 1);
+        // The cast is also the next step's input: wait until it has left the machine.
+        if output == "test:cast" {
+            assert!(run(&mut camp, &mut m, 3000, |c, _| c.craft_jobs[0].steps
+                [0]
+            .done));
+        }
     }
     assert!(run(&mut camp, &mut m, 3000, |c, m| c.craft_jobs.is_empty()
         && in_stock(m, "test:rod") == 1

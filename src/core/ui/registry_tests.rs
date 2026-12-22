@@ -151,9 +151,9 @@ fn a_hidden_slot_is_neither_drawn_nor_pressed() {
     for (screen, window, act) in [(Screen::Hut(wp), Window::Hut, Act::PaperTab), (Screen::Stock, Window::Colony, Act::SheetTab)] {
         let (mut view, mut t): (View, Targets) = build::view(&camp, screen, camp.owner, &Live::default(), 0).unwrap();
         let all = strip(&view);
-        assert_eq!(all.len(), tabs(window).len(), "{window:?}");
-        view.hidden_tabs = 0b10;
-        t.ext.hidden_tabs = 0b10;
+        assert_eq!(all.len(), tabs(window).len() - view.hidden_tabs.count_ones() as usize, "{window:?}");
+        view.hidden_tabs |= 0b10;
+        t.ext.hidden_tabs |= 0b10;
         let left = strip(&view);
         assert_eq!(left.iter().map(|s| s.1).collect::<Vec<_>>(), all.iter().map(|s| s.1).filter(|slot| *slot != 1).collect::<Vec<_>>(), "{window:?}");
         // The tabs below move up into the gap.

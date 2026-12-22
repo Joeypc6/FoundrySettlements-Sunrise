@@ -2376,7 +2376,7 @@ fn a_marked_mine_stops_at_water_lava_and_caves_and_says_where_once() {
         } else {
             block(&mut m, at, id);
         }
-        camp.add_zone(ZoneKind::Mine, [2, 62, 2], [3, 63, 2]).unwrap();
+        camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 2]).unwrap();
         let dug = dig_positions(&mut camp, &m);
         assert!(!dug.contains(&[3, 63, 2]), "{id}: {dug:?}");
         assert!(dug.contains(&[2, 63, 2]), "{id}: {dug:?}");

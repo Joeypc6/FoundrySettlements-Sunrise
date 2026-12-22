@@ -16,7 +16,7 @@ use crate::core::permissions::{Action, Rank};
 use crate::core::screens::{Click, Live, Screen};
 use std::collections::BTreeMap;
 
-pub const INFESTATION: TabDef = TabDef::opens(Window::Colony, "foundry:colony/infestation", "info", "screen.foundry_settlements.infest_title", 950, Screen::Infestation).visible(|ctx| !ctx.camp.infest_sites.is_empty());
+pub const INFESTATION: TabDef = TabDef::opens(Window::Colony, "foundry:colony/infestation", "info", "screen.foundry_settlements.infest_title", 995, Screen::Infestation).visible(|ctx| !ctx.camp.infest_sites.is_empty());
 pub const ROSTER: TabDef = TabDef::opens(Window::Colony, "foundry:colony/roster", "main", "screen.foundry_settlements.roster", 100, Screen::Camp);
 pub const CITIZENS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/citizens", "family", "ui.foundry_settlements.tab_citizens", 150, Screen::Citizens);
 pub const WORK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/work", "settings", "screen.foundry_settlements.work_tab", 800, Screen::Work);

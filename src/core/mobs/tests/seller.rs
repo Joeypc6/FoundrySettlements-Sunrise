@@ -294,11 +294,13 @@ fn a_press_resolves_only_to_drawn_rows_and_needs_no_colony_rank() {
 #[test]
 fn the_caravan_window_and_accept_keep_the_colony_settlement() {
     use crate::core::screens::apply;
+    use crate::core::ui::registry::{Window, shown};
     use crate::core::ui::sheet_tests::fixture;
     let mut f = fixture();
     f.camp.rt.trade.stock.insert(SILVER.into(), 1_000);
     let (view, targets) = crate::core::ui::build::view(&f.camp, Screen::Trade, f.camp.owner, &f.live, 0).unwrap();
-    assert_eq!(view.hidden_tabs, 0);
+    let hidden: Vec<_> = shown(Window::Colony, 0).filter(|(slot, _)| view.hidden_tabs & (1 << slot) != 0).map(|(_, tab)| tab.id).collect();
+    assert_eq!(hidden, ["foundry:colony/infestation"]);
     assert!(targets.rows.iter().all(|c| !matches!(c, Click::Seller(_))));
     let row = targets.rows.iter().position(|c| matches!(c, Click::Trade(Deal::AdjustItem { item, .. }) if item == "minecraft:bread")).unwrap() as u16;
     for (op, delta) in [(0, -1_000_000), (1, -10), (2, -1), (3, 1), (4, 10), (5, 1_000_000)] {
