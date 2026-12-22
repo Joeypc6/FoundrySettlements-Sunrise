@@ -3343,6 +3343,10 @@ impl World for SunriseWorld<'_, '_> {
         super::loom::pattern_item(&**self.host.borrow(), pattern)
     }
 
+    fn recipe_registry(&self) -> Option<std::sync::Arc<crate::core::recipes::RecipeRegistry>> {
+        super::recipes::registry()
+    }
+
     fn recipes_making(&self, output: &str) -> Vec<crate::core::craft_permission::Candidate> {
         use crate::core::craft_permission::{Candidate, Station};
         let host = self.host.borrow();

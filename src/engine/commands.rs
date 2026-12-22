@@ -795,10 +795,29 @@ fn wood_cmd(host: &mut dyn ServerHost, source: &CommandSource, scope: Option<&st
 fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&str>, item: Option<&str>, keep: Option<u32>) -> Answer {
     let player = player_of(source)?;
     let who = player.uuid();
+    if let (Some("make"), Some(item), Some(count)) = (what, item, keep) {
+        return with_view(host, source, |camp, w| vec![craft_make(camp, w, who, item, count)]);
+    }
     with_camp(host, source, |host, camp| match super::craft_ask::run(host, camp, who, what, item, keep) {
         Ok(()) => Ok(1),
         Err(t) => fail(t),
     })
+}
+
+fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: &str, count: u32) -> Text {
+    use crate::core::recipes::jobs::{CraftError, Requester};
+    if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageHuts) {
+        return tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.");
+    }
+    match camp.request_craft_job(&*w, item, count, Requester::Player(who)) {
+        Ok(_) => tr!("message.foundry_settlements.craft_job_started", "The colony will craft %s %s.", count, Text::literal(item)),
+        Err(CraftError::NoRecipes) => tr!("message.foundry_settlements.recipes_stats_unavailable", "Recipe snapshot unavailable; wait for the server recipe capture to finish."),
+        Err(CraftError::Open) => tr!("message.foundry_settlements.craft_job_open", "That item is already being crafted."),
+        Err(CraftError::TooMany) => tr!("message.foundry_settlements.craft_job_many", "Too many crafting orders are open."),
+        Err(CraftError::NeedsPermission(_) | CraftError::Refused(_) | CraftError::NoPlan | CraftError::Unsupported) => {
+            tr!("message.foundry_settlements.craft_job_impossible", "The colony cannot craft that from its stores and stations.")
+        }
+    }
 }
 
 /// `foundry smelt [<item> <count>]` (#524): orders `count` of an item through a furnace, smoker or blast furnace; 0 withdraws it.
@@ -3139,6 +3158,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry craft").executes(|host, source, _| craft_cmd(host, source, None, None, None)),
         Command::new("foundry craft <answer:word> <item:word>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), word(cmd, "item"), None)),
         Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::new("foundry craft make <item:word> <count:integer(1,64)>").executes(|host, source, cmd| craft_cmd(host, source, Some("make"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
         Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {

@@ -179,12 +179,15 @@ pub enum JobKey {
     BlockOrder { order: u32 },
     /// #709: carry out machine batch `run`.
     MachineRun { run: u32 },
+    /// #711: a hand step of colony craft job `job`.
+    CraftStep { job: u32, step: u32, work: Work },
 }
 
 impl JobKey {
     pub fn work(&self) -> Work {
         match self {
             JobKey::BatterySwap { .. } => Work::Haul,
+            JobKey::CraftStep { work, .. } => *work,
             JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } | JobKey::Prepare { .. } => Work::Build,
             JobKey::Deliver { .. } | JobKey::Courier { .. } | JobKey::Collect { .. } => Work::Haul,
             JobKey::Till { .. } | JobKey::Plant { .. } | JobKey::Harvest { .. } => Work::Farm,
@@ -297,6 +300,7 @@ pub enum Detail {
     MachineLoad { item: String, face: Face, count: u32 },
     MachineUnload { item: String, face: Face, count: u32 },
     MachineRun { run: u32 },
+    CraftStep { job: u32, step: u32, item: String },
     Hunt { kind: String },
     /// Litter of this block id, in a place of cleaning rank `rank` (`chores::clean_rank`).
     Tidy { block: String, rank: u8 },
@@ -362,6 +366,7 @@ pub enum Action {
     Trade { trader: u128, item: String, count: u32, buy: bool },
     /// Load, watch and empty the machine at the stage's position.
     MachineRun { run: u32 },
+    CraftDone { job: u32, step: u32 },
     Take {
         from: Pos,
         face: Face,

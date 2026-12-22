@@ -679,6 +679,10 @@ pub struct Runtime {
     pub wood_row: i32,
     /// #678: recipes found per item.
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
+    /// #711: held stock per container and item as (job, count), and the job being staged.
+    pub craft_holds: HashMap<(Pos, String), Vec<(u32, u32)>>,
+    pub craft_acting: Option<u32>,
+    pub craft_retry: HashMap<String, u64>,
     pub asks: super::colonist_requests::RequestRt,
     /// #683: when the colony next looks at its meals.
     pub diet_next: u64,
@@ -1096,6 +1100,8 @@ pub struct Camp {
     pub furnace_orders: Vec<super::furnace_orders::FurnaceOrder>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub machine_runs: Vec<super::recipes::run::MachineRun>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub craft_jobs: Vec<super::recipes::jobs::CraftJob>,
     /// #682: colonists' requests, promises and their log.
     #[serde(default, skip_serializing_if = "super::colonist_requests::RequestBook::is_empty")]
     pub asks: super::colonist_requests::RequestBook,
@@ -1411,6 +1417,7 @@ impl Camp {
             crafting: Default::default(),
             furnace_orders: Vec::new(),
             machine_runs: Vec::new(),
+            craft_jobs: Vec::new(),
             asks: Default::default(),
             diet: Default::default(),
             needs: Default::default(),
@@ -2184,7 +2191,7 @@ impl Camp {
             Some(id) => self.rt.build_supply.reserved_by_others(id, pos, item),
             None => self.rt.build_supply.reserved_at(pos, item),
         };
-        have.saturating_sub(task_res.saturating_add(order_res))
+        have.saturating_sub(task_res.saturating_add(order_res).saturating_add(self.craft_held_at(pos, item)))
     }
 
     /// Unreserved stacks without component changes; reservations are by item id, so they count against these first.
@@ -3032,6 +3039,7 @@ impl Camp {
             (have < *n).then(|| (item.clone(), n - have))
         }).collect();
         let mut board = Vec::new();
+        self.hold_craft_stock(w);
         self.plan_builds(w, &mut board, now);
         self.plan_farms(w, &mut board);
         self.plan_furnace_orders(w, &mut board);
@@ -4752,6 +4760,10 @@ impl Camp {
                     self.note_stored(i, w, *to, item);
                     Ok(true)
                 }
+            }
+            Action::CraftDone { job, step } => {
+                self.finish_craft_step(*job, *step);
+                Ok(true)
             }
             Action::MachineRun { run } => {
                 let at = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| s.at).ok_or(Reason::NoStation)?;
@@ -7046,6 +7058,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Collect { item } => line!("job.foundry_settlements.collect", "Pick up %s", Arg::item(item)),
         Detail::MachineLoad { item, .. } => line!("job.foundry_settlements.load", "Load %s", Arg::item(item)),
         Detail::MachineUnload { item, .. } => line!("job.foundry_settlements.unload", "Unload %s", Arg::item(item)),
+        Detail::CraftStep { item, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(item)),
         Detail::MachineRun { .. } => line!("job.foundry_settlements.machine_run", "Run a machine at %s", at(job.at)),
         Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", short(kind)),
         Detail::Tidy { block, .. } if super::beauty::is_filth_block(block) => {

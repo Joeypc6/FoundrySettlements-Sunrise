@@ -413,6 +413,7 @@ impl Camp {
         self.plan_block_orders(w, board);
         self.plan_smithing(w, board);
         self.plan_permitted_crafts(w, board);
+        self.plan_craft_jobs(w, board);
         self.plan_loom_orders(w, board);
         self.plan_arcana_orders(w, board);
         self.plan_smith_orders(w, board);
@@ -1156,7 +1157,13 @@ impl Camp {
                 let JobKey::Collect { handle } = job.key else { return Err(Reason::Refused("nothing there".into())) };
                 stages.push(Stage::new(at, Action::PickUp { handle }));
             }
-            Detail::MachineRun { run } => self.stage_machine_run(w, *run, at, cargo, stages, reserved)?,
+            Detail::MachineRun { run } => {
+                self.rt.craft_acting = self.craft_job_of_run(*run);
+                let staged = self.stage_machine_run(w, *run, at, cargo, stages, reserved);
+                self.rt.craft_acting = None;
+                staged?;
+            }
+            Detail::CraftStep { job, step, .. } => self.stage_craft_step(w, (*job, *step), at, cargo, stages, reserved)?,
             Detail::MachineLoad { item, face, count } | Detail::MachineUnload { item, face, count } => {
                 let (JobKey::MachineLoad { machine } | JobKey::MachineUnload { machine }) = job.key else {
                     return Err(Reason::Refused("no machine".into()));

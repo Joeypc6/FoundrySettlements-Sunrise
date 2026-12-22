@@ -36,7 +36,9 @@ pub(super) fn run(host: &mut dyn ServerHost, camp: &mut Camp, who: u128, what: O
         }
         let usage = || tr!("message.foundry_settlements.craft_usage", "Use /foundry craft <allow|deny|revoke> <item>, or /foundry craft keep <item> <count>.");
         let item = item.filter(|i| i.contains(':')).ok_or_else(usage)?;
-        if what == "keep" {
+        if what == "cancel" {
+            camp.cancel_crafts_of(item, true);
+        } else if what == "keep" {
             camp.crafting.set_keep(item, keep.ok_or_else(usage)?);
         } else {
             camp.answer_craft(item, parse(what).ok_or_else(usage)?);

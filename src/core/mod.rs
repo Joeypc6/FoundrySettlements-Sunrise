@@ -1505,6 +1505,10 @@ pub trait World {
     fn melee_recipes(&self) -> Vec<Recipe> {
         Vec::new()
     }
+    /// The server's recipe graph, once captured.
+    fn recipe_registry(&self) -> Option<std::sync::Arc<recipes::RecipeRegistry>> {
+        None
+    }
     /// The recipes (crafting, smelting) that make `output`, with the station each needs.
     fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {
         let _ = output;

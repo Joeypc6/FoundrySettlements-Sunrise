@@ -311,11 +311,12 @@ impl Camp {
         }
         self.machine_runs
             .retain(|r| r.id != id || r.occupies() || claimed);
+        self.craft_run_cancelled(id);
         self.rt.last_plan = None;
         true
     }
 
-    fn machines_of(&self, w: &dyn World, kind: &str) -> Vec<Pos> {
+    pub(super) fn machines_of(&self, w: &dyn World, kind: &str) -> Vec<Pos> {
         let is = |p: Pos| w.block(p).id() == Some(kind) && !self.machines.iter().any(|m| m.at == p);
         let mut found: Vec<Pos> = self
             .rt

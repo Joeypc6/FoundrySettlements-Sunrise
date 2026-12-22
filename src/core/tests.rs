@@ -54,6 +54,7 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
@@ -1032,6 +1033,9 @@ impl World for Mock {
     }
     fn installed(&self, item: &str) -> bool {
         self.installed.iter().any(|i| i == item)
+    }
+    fn recipe_registry(&self) -> Option<std::sync::Arc<recipes::RecipeRegistry>> {
+        self.registry.clone()
     }
     fn melee_recipes(&self) -> Vec<Recipe> {
         self.melee_recipes.clone()
@@ -4773,6 +4777,7 @@ mod fire_fighting_tests;
 mod build_supply_tests;
 mod store_route_tests;
 mod benefit_tests;
+mod craft_job_tests;
 mod craft_machine_tests;
 mod craft_reusable_tests;
 mod craft_orders_tests;
