@@ -1,8 +1,8 @@
 //! #752: six colonists from evening to morning, one downed farmer and a ripe field.
 
 use super::*;
-use crate::core::journal::{Milestone, Rescuer};
 use crate::core::body::{Damage, Kind, Side};
+use crate::core::journal::{Milestone, Rescuer};
 use crate::core::screens::{self, Click, Live, Screen};
 
 const START: u64 = 12_000;
