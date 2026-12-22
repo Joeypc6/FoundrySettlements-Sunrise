@@ -78,6 +78,16 @@ fn outbreak_insects(host: &dyn Host, level: LevelRef, camp: &Camp, also: Pos, ou
     count_tagged(host, level, min, max, &outbreak_tag(outbreak))
 }
 
+/// Living hive-born insects of `outbreak` around the box; a tamed one no longer counts.
+pub(super) fn living_insects(host: &dyn Host, level: LevelRef, min: Pos, max: Pos, outbreak: u32) -> usize {
+    let tag = outbreak_tag(outbreak);
+    let mut n = 0;
+    visit_box(host, level, min, max, CAMPLESS_REACH, &mut |e| {
+        n += usize::from(tagged(host, e, &tag) && tagged(host, e, crate::core::infest::TAG_HIVE));
+    });
+    n
+}
+
 /// Hive block entities within `reach` blocks sideways of `at`, listed or not.
 fn hive_blocks(host: &dyn Host, level: LevelRef, at: Pos, reach: i32) -> Vec<Pos> {
     let min = [at[0] - reach, i32::MIN, at[2] - reach];
@@ -422,6 +432,7 @@ pub fn cmd_clear(host: &mut dyn ServerHost, player: PlayerRef) -> Answer {
                 }
             }
             for camp in &mut state.camps {
+                camp.infest.open.clear();
                 state.dirty |= !event::prune_hives(camp, |p| cleared.contains(&p)).is_empty();
             }
             let mut born = Vec::new();

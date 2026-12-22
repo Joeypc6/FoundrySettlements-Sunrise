@@ -5272,6 +5272,8 @@ impl Camp {
     }
 
     fn fail(&mut self, i: usize, reason: Reason, now: u64) {
+        let clearing = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::ClearSite { .. })));
+        let reason = if clearing && reason == Reason::NoPath { Reason::NoPathToHive } else { reason };
         if matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(k)) if super::task_queue::queueable(k)) {
             self.note_bypass(i, super::task_queue::Bypass::Fail);
         }

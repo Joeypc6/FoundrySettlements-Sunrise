@@ -148,6 +148,7 @@ pub fn avengers(camp: &Camp, outbreak: u32, alive: usize, peaceful: bool, rules:
 
 /// Lists a hive block the colony has no site for; true when it was new.
 pub fn track_hive(camp: &mut Camp, pos: Pos, outbreak: u32) -> bool {
+    camp.infest.note_hive(outbreak, pos);
     if camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && s.pos == pos) {
         return false;
     }
@@ -325,6 +326,7 @@ pub fn record_outbreak(camp: &mut Camp, hives: &[Pos], now: u64) -> u32 {
     finish(&mut camp.infest);
     let outbreak = camp.infest.outbreaks;
     for &pos in hives {
+        camp.infest.note_hive(outbreak, pos);
         let id = super::sites::next_id(camp);
         camp.infest_sites.push(Site { id, kind: SiteKind::Hive, pos, outbreak: Some(outbreak), ..Default::default() });
     }

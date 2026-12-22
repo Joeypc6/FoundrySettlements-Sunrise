@@ -4678,6 +4678,8 @@ mod carried_tests;
 mod journal_tests;
 mod mentor_tests;
 mod bed_feeding_tests;
+#[path = "tests/infest_clear.rs"]
+mod infest_clear;
 #[path = "tests/roof_collapse_tests.rs"]
 mod roof_collapse_tests;
 

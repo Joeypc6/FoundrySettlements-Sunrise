@@ -1,0 +1,84 @@
+use super::super::infest::{HIVE_BLOCK, Site, SiteKind};
+use super::*;
+
+const HIVE: Pos = [5, 64, 3];
+
+fn guards(n: usize, m: &mut Mock) -> Camp {
+    let mut camp = camp_with(n, m);
+    for c in &mut camp.colonists {
+        c.hired = Some(Work::Guard);
+        c.priorities.set(Work::Guard, 1);
+        m.cargo
+            .entry(c.id)
+            .or_default()
+            .insert("minecraft:iron_sword".into(), 1);
+    }
+    m.blocks.insert(
+        HIVE,
+        BlockView::Block {
+            id: HIVE_BLOCK.into(),
+            mature: false,
+        },
+    );
+    camp.infest_sites.push(Site {
+        id: 1,
+        kind: SiteKind::Hive,
+        pos: HIVE,
+        outbreak: Some(1),
+        ..Default::default()
+    });
+    camp
+}
+
+#[test]
+fn a_lone_guard_waits_for_a_second_one() {
+    let mut m = Mock::default();
+    let mut camp = guards(1, &mut m);
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert!(!camp.infest_sites[0].gathered);
+    assert!(!m.broken.contains(&HIVE));
+    assert_eq!(camp.colonists[0].status.to_english(), "Needs 2 guards");
+}
+
+#[test]
+fn two_guards_gather_then_smash_the_hive() {
+    let mut m = Mock::default();
+    let mut camp = guards(2, &mut m);
+    let smashed = run(&mut camp, &mut m, 4000, |_, m| m.broken.contains(&HIVE));
+    assert!(
+        smashed,
+        "{} / {}",
+        camp.colonists[0].status, camp.colonists[1].status
+    );
+    assert!(camp.infest_sites[0].gathered);
+}
+
+#[test]
+fn guards_without_weapons_leave_the_hive() {
+    let mut m = Mock::default();
+    let mut camp = guards(2, &mut m);
+    m.cargo.clear();
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert!(!m.broken.contains(&HIVE));
+    assert_eq!(camp.infest_sites[0].party, [None, None]);
+}
+
+#[test]
+fn civilians_keep_away_from_a_living_hive() {
+    let mut m = Mock::default();
+    let camp = {
+        let mut camp = guards(1, &mut m);
+        camp.colonists[0].hired = Some(Work::Farm);
+        camp.colonists[0].priorities = Priorities::starting();
+        camp
+    };
+    let job = |x| jobs::Job {
+        key: JobKey::Patrol { post: 0 },
+        at: [x, 64, HIVE[2]],
+        urgent: false,
+        detail: jobs::Detail::Patrol,
+    };
+    let out = |x| super::super::infest::civilian_keep_out(&camp, &camp.colonists[0], &job(x));
+    assert!(out(HIVE[0] + 12));
+    assert!(!out(HIVE[0] + 13));
+}
