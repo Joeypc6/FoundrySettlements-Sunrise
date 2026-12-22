@@ -33,6 +33,9 @@ impl Camp {
                 *fee = from_emeralds(*fee);
             }
         }
+        if let Some(draft) = self.caravan_draft.as_mut() {
+            draft.silver = from_emeralds(draft.silver);
+        }
         self.caravans
             .iter_mut()
             .for_each(|c| c.silver = from_emeralds(c.silver));
@@ -74,13 +77,14 @@ mod tests {
     fn old_camps_convert_their_prices_once() {
         let mut camp = Camp::new(1, "a", [0, 64, 0]);
         camp.version = SILVER_VERSION - 1;
+        camp.caravan_draft = Some(serde_json::from_str(r#"{"emeralds":7}"#).unwrap());
         camp.migrate_silver();
         assert_eq!(camp.version, SILVER_VERSION);
         assert!(camp.treasury_in_emeralds);
         camp.treasury_in_emeralds = false;
         camp.migrate_silver();
         assert!(!camp.treasury_in_emeralds);
-        assert_eq!(from_emeralds(7), 70);
+        assert_eq!(camp.caravan_draft.unwrap().silver, 70);
     }
 
     #[test]

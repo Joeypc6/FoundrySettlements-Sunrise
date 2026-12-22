@@ -202,7 +202,7 @@ fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, playe
             super::captive_thoughts::on_learned_death(camp, id, &name, now);
             camp.rt.jail.notes.push(line!(
                 "message.foundry_settlements.ransom_dead",
-                "No silver were taken: word came back that %s is already dead.",
+                "No silver was taken: word came back that %s is already dead.",
                 name
             ));
             captivity::close_record(camp, idx, NewsKind::Dead, now);

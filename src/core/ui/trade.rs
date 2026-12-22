@@ -200,7 +200,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     b.push(goods(
         SILVER,
         Txt::from(line!("screen.foundry_settlements.trade_treasury", "Treasury: %s silver", silver)),
-        Txt::from(line!("screen.foundry_settlements.trade_treasury_lore", "Silver in the stockpile pay for trade")),
+        Txt::from(line!("screen.foundry_settlements.trade_treasury_lore", "Silver in the stockpile pays for trade")),
         lit(""),
     ));
     let trading = camp.trade.caravan.as_ref().is_some_and(|c| !c.departing);

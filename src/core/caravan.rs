@@ -243,6 +243,7 @@ pub struct CaravanDraft {
     pub members: Vec<ColonistId>,
     pub animals: Vec<AnimalId>,
     pub manifest: BTreeMap<String, u32>,
+    #[serde(alias = "emeralds")]
     pub silver: u32,
     pub trade_orders: Vec<TradeOrder>,
 }
