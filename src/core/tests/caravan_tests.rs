@@ -274,10 +274,11 @@ fn caravan_paper_window_builds_validates_clicks_and_enforces_rank() {
     let Body::Letter(paper) = friend_view.body else { panic!("expected paper view") };
     assert!(paper.rows.iter().all(|r| !matches!(r, crate::core::ui::paper::Row::Button { enabled: true, .. })), "friend without ManageHuts must see disabled buttons");
 
-    screens::apply_by(&mut camp, camp.owner, Screen::Caravans, &Click::Caravan(CaravanClick::ToggleMember(c0)), false, &|_, _, _| None);
-    screens::apply_by(&mut camp, camp.owner, Screen::Caravans, &Click::Caravan(CaravanClick::ToggleMode), false, &|_, _, _| None);
-    screens::apply_by(&mut camp, camp.owner, Screen::Caravans, &Click::Caravan(CaravanClick::AdjustItem { item: "minecraft:bread".into(), step: 4 }), false, &|_, _, _| None);
-    screens::apply_by(&mut camp, camp.owner, Screen::Caravans, &Click::Caravan(CaravanClick::Form), false, &|_, _, _| None);
+    let owner = camp.owner;
+    screens::apply_by(&mut camp, owner, Screen::Caravans, &Click::Caravan(CaravanClick::ToggleMember(c0)), false, &|_, _, _| None);
+    screens::apply_by(&mut camp, owner, Screen::Caravans, &Click::Caravan(CaravanClick::ToggleMode), false, &|_, _, _| None);
+    screens::apply_by(&mut camp, owner, Screen::Caravans, &Click::Caravan(CaravanClick::AdjustItem { item: "minecraft:bread".into(), step: 4 }), false, &|_, _, _| None);
+    screens::apply_by(&mut camp, owner, Screen::Caravans, &Click::Caravan(CaravanClick::Form), false, &|_, _, _| None);
 
     assert_eq!(camp.caravans.len(), 1);
     assert_eq!(camp.caravans[0].members, vec![c0]);

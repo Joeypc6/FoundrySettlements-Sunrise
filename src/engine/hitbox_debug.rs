@@ -159,7 +159,7 @@ mod tests {
         let target = TargetTransform { pos: [10.0, 2.0, 3.0], yaw_deg: 90.0, pose: Pose::Prone };
         let part = HitPart::new(Kind::Arm, Side::Left);
         let packet = snapshot(target, part);
-        assert_eq!(packet.boxes.len(), 10);
+        assert_eq!(packet.boxes.len(), 11);
         assert_eq!(packet.boxes.iter().filter(|b| b.hit).count(), 1);
         assert_eq!(packet.hit, "left_arm");
         let first = &packet.boxes[0];

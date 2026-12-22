@@ -7,7 +7,7 @@ use crate::core::mobs::{TAG_EVENT, TAG_NEUTRAL, TAG_OVERWORLD, TAG_PASSING};
 use crate::engine::animals::{self, table};
 use crate::engine::state::State;
 use mod_api::*;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -17,9 +17,9 @@ const PENDING_SPAWN_CAP: usize = 64;
 
 static OVERWORLD_HOGLINS: AtomicBool = AtomicBool::new(true);
 static PENDING_KIN_HITS: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
-static TRACKED_HOGLINS: Mutex<HashMap<u32, (String, [f64; 3])>> = Mutex::new(HashMap::new());
+static TRACKED_HOGLINS: Mutex<BTreeMap<u32, (String, [f64; 3])>> = Mutex::new(BTreeMap::new());
 static PENDING_HOGLIN_SPAWNS: Mutex<Vec<(String, [f64; 3])>> = Mutex::new(Vec::new());
-static PASSING_SNIFFERS: Mutex<HashMap<u32, u64>> = Mutex::new(HashMap::new());
+static PASSING_SNIFFERS: Mutex<BTreeMap<u32, u64>> = Mutex::new(BTreeMap::new());
 
 fn live_flags(host: &dyn Host, entity: EntityRef) -> Flags {
     let mut flags = table::get(entity.id().get());
@@ -247,7 +247,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
         TRACKED_HOGLINS.lock().unwrap_or_else(|e| e.into_inner()).insert(entity.id().get(), (dim, pos));
     }
     // Scheduled sniffers use the persisted MobEventClock deadline, including after reload.
-    if kind == rules::SNIFFER && tags.as_ref().is_some_and(|t| t.contains(TAG_PASSING) && !t.contains(TAG_EVENT)) {
+    if kind == rules::SNIFFER && entity.tags(&*host).as_ref().is_some_and(|t| t.contains(TAG_PASSING) && !t.contains(TAG_EVENT)) {
         if let Some(mob) = host.mob(entity) {
             let _ = mob.set_persistence_required(host);
         }

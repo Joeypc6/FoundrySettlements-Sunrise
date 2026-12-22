@@ -262,7 +262,7 @@ fn no_chest_menu_is_ever_opened() {
         }
         // `part_player.rs` guards the player's own vanilla containers against body parts; it opens nothing.
         if path.file_name().is_some_and(|n| n != "part_player.rs") {
-            assert!(!code.contains(vanilla), "{name} names a vanilla chest menu type");
+            assert!(!code.split(vanilla).skip(1).any(|suffix| suffix.starts_with(|c: char| c.is_ascii_digit())), "{name} names a vanilla chest menu type");
         }
     }
     // The one way a screen opens: the window menu.

@@ -313,11 +313,18 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
     Some((view, targets(Screen::Caravans, b.clicks)))
 }
 
+fn draft_mut(camp: &mut Camp) -> &mut CaravanDraft {
+    if camp.caravan_draft.is_none() {
+        camp.caravan_draft = Some(default_draft(camp));
+    }
+    camp.caravan_draft.as_mut().expect("draft initialized above")
+}
+
 pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &CaravanClick, right: bool) -> Option<Screen> {
     let now = camp.rt.last_tick.unwrap_or(0);
     match click {
         CaravanClick::ToggleMember(id) => {
-            let draft = camp.caravan_draft.get_or_insert_with(|| default_draft(camp));
+            let draft = draft_mut(camp);
             if let Some(pos) = draft.members.iter().position(|m| m == id) {
                 draft.members.remove(pos);
             } else {
@@ -325,7 +332,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
             }
         }
         CaravanClick::ToggleAnimal(uuid) => {
-            let draft = camp.caravan_draft.get_or_insert_with(|| default_draft(camp));
+            let draft = draft_mut(camp);
             if let Some(pos) = draft.animals.iter().position(|a| a == uuid) {
                 draft.animals.remove(pos);
             } else {
@@ -333,7 +340,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
             }
         }
         CaravanClick::CyclePurpose => {
-            let draft = camp.caravan_draft.get_or_insert_with(|| default_draft(camp));
+            let draft = draft_mut(camp);
             draft.purpose = match draft.purpose {
                 Purpose::Expedition { site, .. } => Purpose::Trade { site, faction: 0 },
                 Purpose::Trade { .. } => Purpose::Travel { target: draft.destination },
@@ -341,7 +348,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
             };
         }
         CaravanClick::ToggleMode => {
-            let draft = camp.caravan_draft.get_or_insert_with(|| default_draft(camp));
+            let draft = draft_mut(camp);
             draft.mode = match draft.mode {
                 TravelMode::Autonomous => TravelMode::PlayerLed { player_uuid: player },
                 TravelMode::PlayerLed { .. } => TravelMode::Autonomous,
@@ -350,7 +357,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
         CaravanClick::SelectKnown(index) => {
             if let Some(site) = camp.known.get(*index).cloned() {
                 let dest = [site.pos[0], camp.center[1], site.pos[1]];
-                let draft = camp.caravan_draft.get_or_insert_with(|| default_draft(camp));
+                let draft = draft_mut(camp);
                 draft.destination = dest;
                 draft.purpose = match draft.purpose {
                     Purpose::Trade { .. } => Purpose::Trade { site: Some(site.key), faction: site.faction },
@@ -361,7 +368,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
             }
         }
         CaravanClick::AdjustItem { item, step } => {
-            let draft = camp.caravan_draft.get_or_insert_with(|| default_draft(camp));
+            let draft = draft_mut(camp);
             let entry = draft.manifest.entry(item.clone()).or_insert(0);
             if right {
                 *entry = entry.saturating_sub(*step);
@@ -373,7 +380,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
             }
         }
         CaravanClick::AdjustEmeralds { step } => {
-            let draft = camp.caravan_draft.get_or_insert_with(|| default_draft(camp));
+            let draft = draft_mut(camp);
             if right {
                 draft.emeralds = draft.emeralds.saturating_sub(*step);
             } else {

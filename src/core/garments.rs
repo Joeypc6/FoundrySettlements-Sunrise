@@ -128,7 +128,7 @@ impl Coverage {
             BodyKind::Arm => Coverage::ARMS,
             BodyKind::Leg => Coverage::LEGS,
             BodyKind::Foot | BodyKind::Toe => Coverage::FEET,
-            BodyKind::Hand | BodyKind::Finger => return false,
+            BodyKind::Neck | BodyKind::Hand | BodyKind::Finger => return false,
         };
         self.overlaps(region)
     }

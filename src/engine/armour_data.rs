@@ -193,7 +193,7 @@ mod tests {
     fn armour_modifier(attr: &str, amount: f64, slot: &str) -> Tag {
         Tag::Compound(Compound::from([
             (JavaString::from("type"), Tag::String(attr.into())),
-            (JavaString::from("id"), Tag::String(format!("example:{attr}").into())),
+            (JavaString::from("id"), Tag::String(format!("example:{attr}").as_str().into())),
             (JavaString::from("amount"), Tag::Double(amount.to_bits())),
             (JavaString::from("operation"), Tag::String("add_value".into())),
             (JavaString::from("slot"), Tag::String(slot.into())),

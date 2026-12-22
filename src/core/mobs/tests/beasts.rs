@@ -171,7 +171,6 @@ fn shipped_beast_rows_match_spec_section_3() {
     assert!(bear.kin_revenge());
     assert!((bear.revenge_harm() - 0.9).abs() < 1e-6);
     assert_eq!(bear.predator(), Some(PredatorDef { max_prey_size: 1.0 }));
-    assert!((bear.body_size() - 2.2).abs() < 1e-6);
 
     let panda = &animals["minecraft:panda"];
     assert!(panda.kin_revenge());
@@ -191,13 +190,23 @@ fn shipped_beast_rows_match_spec_section_3() {
     assert!(ravager.tame_only_when_downed());
     assert!(ravager.guards());
     assert_eq!(ravager.trainability(), Trainability::Advanced);
-    assert!((ravager.body_size() - 2.5).abs() < 1e-6);
 
     let sniffer = &animals[SNIFFER];
     assert!((sniffer.wildness() - 0.97).abs() < 1e-6);
     assert_eq!(sniffer.min_handling(), 16);
-    assert!((sniffer.body_size() - 4.0).abs() < 1e-6);
     assert!((sniffer.revenge_harm() - 1.0).abs() < 1e-6);
     assert!((sniffer.revenge_tame() - 0.5).abs() < 1e-6);
     assert_eq!(sniffer.trainability(), Trainability::Intermediate);
+}
+
+#[test]
+fn shipped_beast_body_sizes_come_from_health_data() {
+    for (json, size) in [
+        (include_str!("../../../../data/foundry_settlements/foundry_health/polar_bear.json"), 2.2),
+        (include_str!("../../../../data/foundry_settlements/foundry_health/ravager.json"), 2.5),
+        (include_str!("../../../../data/foundry_settlements/foundry_health/sniffer.json"), 4.0),
+    ] {
+        let row: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(row["body_size"].as_f64(), Some(size), "{}", row["entity"]);
+    }
 }

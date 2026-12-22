@@ -36,7 +36,8 @@ fn defence_radius_measures_ten_blocks_from_any_outbreak_hive() {
     assert!(!within_defence([0.5, 64.5, 0.5], &[]));
     assert!(within_defence([0.5, 64.5, 0.5], &hives));
     assert!(within_defence([10.5, 64.5, 0.5], &hives));
-    assert!(!within_defence([10.51, 64.5, 0.5], &hives));
+    assert!(!within_defence([10.51, 64.5, 0.5], &hives[..1]));
+    assert!(within_defence([10.51, 64.5, 0.5], &hives));
     assert!(!within_defence([15.5, 64.5, 0.5], &[[0, 64, 0]]));
     assert!(within_defence([15.5, 64.5, 0.5], &hives));
 }
