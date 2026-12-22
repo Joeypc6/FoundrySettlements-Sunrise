@@ -1058,8 +1058,8 @@ fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(Stri
 /// `/foundry fabricate <item> [count]`: puts pieces on the fabrication order (research gated), or takes them off.
 fn fabricate(host: &mut dyn ServerHost, source: &CommandSource, item: String, count: i32) -> Answer {
     with_camp(host, source, |host, camp| {
-        let Some(def) = crate::core::bionics::find(&item) else {
-            let names: Vec<&str> = crate::core::bionics::DEFS.iter().filter(|d| d.is_craftable()).map(|d| crate::core::short(d.id)).collect();
+        let Some(def) = crate::core::fabrication::find(&item) else {
+            let names: Vec<&str> = crate::core::fabrication::products().filter(|d| d.craftable).map(|d| crate::core::short(d.id)).collect();
             return fail(tr!("message.foundry_settlements.fabricate_unknown", "The bench makes: %s", names.join(", ")));
         };
         let left = if count < 0 {

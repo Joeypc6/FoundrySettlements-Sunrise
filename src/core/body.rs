@@ -554,6 +554,19 @@ impl Medicine {
     }
 }
 
+/// A medicine item's tooltip: potency and best treatment quality (empty for anything else).
+pub fn medicine_tooltip_lines(item: &str) -> Vec<super::Line> {
+    let medicine = Medicine::of_item(item);
+    if medicine.item_id() != Some(item) {
+        return Vec::new();
+    }
+    let percent = |share: f32| (share * 100.0).round() as u32;
+    vec![
+        crate::line!("tooltip.foundry_settlements.medicine_potency", "Potency: %s%%", percent(medicine.potency())),
+        crate::line!("tooltip.foundry_settlements.medicine_quality_cap", "Quality cap: %s%%", percent(medicine.max_q())),
+    ]
+}
+
 /// The capacities, 1.0 = a healthy human (prosthetics can exceed it).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Capacities {
