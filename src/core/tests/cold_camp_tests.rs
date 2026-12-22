@@ -88,3 +88,25 @@ fn debug_temp_at_a_position_reaches_those_standing_near_it_and_clear_drops_it() 
     camp.clear_temp_override();
     assert_eq!(camp.forced_temp(id, [30, 64, 30], 5), None);
 }
+
+#[test]
+fn an_exposure_death_is_remembered_by_its_cause_not_the_kill_that_carried_it() {
+    for (temp, cause) in [(-60.0, "hypothermia"), (90.0, "heatstroke")] {
+        let mut m = Mock::default();
+        let mut camp = outdoors(&mut m, climate(0.8, 8_000));
+        let id = camp.colonists[0].id;
+        camp.set_temp_override(TempWho::Colonist(id), temp, None, m.time);
+        assert!(run(&mut camp, &mut m, 40_000, |_, m| !m.killed.is_empty()), "{cause}");
+        camp.died(id, "minecraft:generic_kill", [30, 64, 30], m.time);
+        assert_eq!(camp.memorials.last().map(|x| x.cause.as_str()), Some(cause));
+    }
+}
+
+#[test]
+fn a_kill_with_no_exposure_death_keeps_its_cause() {
+    let mut m = Mock::default();
+    let mut camp = outdoors(&mut m, climate(0.8, 8_000));
+    let id = camp.colonists[0].id;
+    camp.died(id, "minecraft:generic_kill", [30, 64, 30], m.time);
+    assert_eq!(camp.memorials.last().map(|x| x.cause.as_str()), Some("minecraft:generic_kill"));
+}
