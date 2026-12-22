@@ -259,6 +259,21 @@ pub fn native_attack_damage_type(entity: &str) -> Option<String> {
     resolve_entity(entity, &profiles, &bindings, &damage)
 }
 
+/// The damage type of a bound weapon's melee blow; a ranged weapon swung by hand has none.
+pub fn melee_item_damage_type(item: &str) -> Option<String> {
+    let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
+    let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
+    melee_damage_type(item, &profiles, &bindings)
+}
+
+fn melee_damage_type(item: &str, profiles: &Registry, bindings: &Bindings) -> Option<String> {
+    let raw = match bindings.profile_for_item(item) {
+        Some(id) => profiles.raw_profile(id),
+        None => profiles.raw_profile_for_item(item),
+    }?;
+    (raw.damage_type != "foundry_settlements:bullet").then(|| raw.damage_type.clone())
+}
+
 fn resolve_entity(
     entity: &str,
     profiles: &Registry,
@@ -624,6 +639,7 @@ mod tests {
                 Some(attacker),
                 &damage,
                 &native,
+                &|item| melee_damage_type(item, &profiles, &bindings),
             ))
         };
         assert_eq!(
@@ -637,6 +653,15 @@ mod tests {
             HitKind::Wound(Damage::Cut)
         );
         assert_eq!(
+            kind(Some("foundry_settlements:steel_mace"), "minecraft:player"),
+            HitKind::Wound(Damage::Blunt)
+        );
+        assert_eq!(
+            kind(Some("foundry_settlements:steel_spear"), "minecraft:player"),
+            HitKind::Wound(Damage::Stab)
+        );
+        assert_eq!(melee_damage_type("minecraft:bow", &profiles, &bindings), None);
+        assert_eq!(
             kind(None, "minecraft:skeleton"),
             HitKind::Wound(Damage::Blunt)
         );
@@ -646,7 +671,8 @@ mod tests {
                 None,
                 Some("minecraft:wolf"),
                 &damage,
-                &native
+                &native,
+                &|_| None
             )),
             HitKind::Wound(Damage::Blunt)
         );

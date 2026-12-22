@@ -207,10 +207,10 @@ impl SourceRegistry {
         attacker: Option<&str>,
         profiles: &Registry,
     ) -> HitKind {
-        self.classify_native(id, weapon, attacker, profiles, &|_| None)
+        self.classify_native(id, weapon, attacker, profiles, &|_| None, &|_| None)
     }
 
-    /// `native` names the damage type of an attacker's bound natural attack; it applies to a bare mob hit only.
+    /// `native` names the damage type of an attacker's bound natural attack (bare mob hit), `item` that of a bound weapon.
     pub fn classify_native(
         &self,
         id: &str,
@@ -218,16 +218,18 @@ impl SourceRegistry {
         attacker: Option<&str>,
         profiles: &Registry,
         native: &dyn Fn(&str) -> Option<String>,
+        item: &dyn Fn(&str) -> Option<String>,
     ) -> HitKind {
         let dependent = matches!(
             id.rsplit(':').next(),
             Some("mob_attack" | "player_attack" | "mob_attack_no_aggro")
         );
-        if dependent && weapon.is_none() {
-            if let Some(profile) = attacker
-                .and_then(native)
-                .and_then(|damage_type| profiles.get(&damage_type))
-            {
+        if dependent {
+            let bound = match weapon {
+                Some(weapon) => item(weapon),
+                None => attacker.and_then(native),
+            };
+            if let Some(profile) = bound.and_then(|damage_type| profiles.get(&damage_type)) {
                 return profile.hit_kind();
             }
         }

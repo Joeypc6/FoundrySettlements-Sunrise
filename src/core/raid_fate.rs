@@ -2,7 +2,7 @@
 //! flight and looting). Damage rules are MineColonies' (`AbstractEntityRaiderMob.java`, GPL-3.0; see
 //! NOTICE); downed and flight rules are B-downed's.
 
-use super::body::{Damage, Rng};
+use super::body::Rng;
 use super::camp::Camp;
 use super::corpses::Origin;
 use super::downed_fate::{self, BLEED_OUT, DAY, Fate, HIT_WINDOW, HitCtx, RollCtx};
@@ -278,16 +278,6 @@ pub fn hurt(camp: &mut Camp, uuid: u128, hit: HitCtx) -> bool {
         hits.remove(0);
     }
     true
-}
-
-/// The damage type a weapon deals, as far as the death roll cares.
-pub fn damage_of(weapon: Option<&str>) -> Damage {
-    match weapon.map(short) {
-        Some(w) if w.ends_with("_sword") || w.ends_with("_axe") || w.ends_with("scimitar") => Damage::Cut,
-        Some("bow" | "crossbow") => Damage::Bullet,
-        Some(w) if w == "trident" || w.ends_with("_spear") => Damage::Stab,
-        _ => Damage::Blunt,
-    }
 }
 
 fn roster(camp: &Camp) -> Vec<(u128, String)> {

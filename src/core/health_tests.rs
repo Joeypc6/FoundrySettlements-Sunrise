@@ -378,6 +378,20 @@ fn creature_body_targeted_hit_damages_aimed_part_and_redirects_missing_part_to_p
 }
 
 #[test]
+fn a_spreading_blow_carries_a_share_to_the_parent_part() {
+    let data = shipped();
+    let mut cow = CreatureBody::from_creature(&listed(&data, "minecraft:cow"), Stage::Adult);
+    let part = |cow: &CreatureBody, name: &str| cow.parts.iter().position(|p| p.name == name).unwrap();
+    let (leg, torso) = (part(&cow, "front_left_leg"), part(&cow, "torso"));
+    cow.hit_spread(Some("front_left_leg"), 4.0, false, 0.25, 1).expect("hit");
+    assert!(cow.parts[torso].damage > 0.0);
+    assert!((cow.parts[leg].damage / cow.parts[torso].damage - 3.0).abs() < 1e-3);
+    let before = cow.parts[torso].damage;
+    cow.hit_spread(Some("front_left_leg"), 1.0, false, 0.25, 2).expect("hit");
+    assert_eq!(cow.parts[torso].damage, before);
+}
+
+#[test]
 fn old_animal_data_saves_load_and_accept_targeted_hits() {
     let legacy = r#"{"owner":null,"down_until":0,"food":0.5,"order":"Free"}"#;
     let loaded: super::animals::AnimalData = serde_json::from_str(legacy).expect("legacy AnimalData");

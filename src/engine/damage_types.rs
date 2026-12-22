@@ -115,5 +115,6 @@ pub fn classify(hit: &Hit) -> HitKind {
         hit.attacker.as_deref(),
         &data.profiles,
         &super::weapon_profiles::native_attack_damage_type,
+        &super::weapon_profiles::melee_item_damage_type,
     )
 }
