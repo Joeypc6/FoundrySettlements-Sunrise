@@ -3468,6 +3468,7 @@
   "tooltip.foundry_settlements.food_raw_penalty": "طعام نيء (يخفض مزاج المستوطنين)",
   "message.foundry_settlements.animal_herd_empty": "لا حيوانات في القطيع.",
   "guide.foundry_settlements.people.4": "يمكن للأزواج المحبين (رجل وامرأة) ممن لديهم سرير شاغر في منزل قريب إنجاب أطفال، يأكلون وينامون ويحتمون حتى يكبروا.",
+  "guide.foundry_settlements.people.5": "المستوطن الجريح الذي لا يجد طبيبًا متفرغًا أو قريبًا يعالج نفسه بدواء من حقيبته إذا بلغت مهارة الطب 8 أو أكثر (/foundry config self_tend_min_skill)؛ وما دون ذلك يضمّد النزيف فقط.",
   "message.foundry_settlements.child_born": "وُلد %s لأبويه %s و%s!",
   "message.foundry_settlements.child_grew_up": "كبر %s!",
   "message.foundry_settlements.kin_child_no_lover": "لا يمكن للأطفال أن يكونوا أحبّاء.",

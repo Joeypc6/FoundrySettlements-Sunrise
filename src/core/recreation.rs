@@ -689,7 +689,7 @@ impl Camp {
             }
             return;
         }
-        let busy = matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Flee | TaskKind::Sleep | TaskKind::Eat | TaskKind::Job(super::jobs::JobKey::Defend { .. })));
+        let busy = matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Flee | TaskKind::Sleep | TaskKind::Eat | TaskKind::Job(super::jobs::JobKey::Defend { .. }))) || self.tends_self(i);
         // With a hospital and a doctor, the injured go to bed sooner: only there are they treated.
         let threshold = if self.has_doctor() && !self.hospital_beds().is_empty() { super::work::INJURED } else { SICK };
         if (frac < threshold || c.body.needs_bed()) && !busy && !c.asleep && !c.drafted {

@@ -246,6 +246,10 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
         if camp.colonists[i].body.needing_tend().is_empty() {
             continue;
         }
+        if party_of_one(&c.members) && skill < camp.rt.rules.self_tend_min_skill.max(0) as u32 {
+            camp.colonists[i].body.bandage();
+            continue;
+        }
         let carried = [
             (super::body::ADVANCED_MEDICINE, Medicine::Advanced),
             (super::body::INDUSTRIAL_MEDICINE, Medicine::Medicine),

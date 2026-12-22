@@ -256,6 +256,7 @@ fn animal_keys_have_the_spec_defaults_and_ranges() {
         ("animal_corpse_cap", 128, 0, 1024),
         ("tame_revenge_percent", 100, 0, 500),
         ("player_tame_skill", 8, 0, 20),
+        ("self_tend_min_skill", 8, 0, 10),
         ("animal_hunger_percent", 100, 0, 500),
     ] {
         assert_eq!(r.get(key), Some(default.to_string()), "{key}");

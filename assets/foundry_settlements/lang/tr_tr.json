@@ -3468,6 +3468,7 @@
   "tooltip.foundry_settlements.food_raw_penalty": "Çiğ yiyecek (sakinlerde ruh hâli cezası)",
   "message.foundry_settlements.animal_herd_empty": "Sürüde hayvan yok.",
   "guide.foundry_settlements.people.4": "Yakında boş bir ev yatağı olan sevgili çiftler (bir erkek ve bir kadın) çocuk sahibi olabilir; çocuklar büyüyene kadar yer, uyur ve sığınır.",
+  "guide.foundry_settlements.people.5": "Yakında veya boşta doktor yoksa yaralı bir kolonist, Doktorluk 8 veya üstündeyse (/foundry config self_tend_min_skill) çantasındaki ilaçla kendini tedavi eder; altındaysa yalnızca kanamayı sarar.",
   "message.foundry_settlements.child_born": "%s doğdu; ebeveynler: %s ve %s!",
   "message.foundry_settlements.child_grew_up": "%s büyüdü!",
   "message.foundry_settlements.kin_child_no_lover": "Çocuklar sevgili olamaz.",

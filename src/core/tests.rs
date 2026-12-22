@@ -4616,6 +4616,7 @@ mod medical_tests;
 mod medicine_policy_tests;
 mod loadout_tests;
 mod medicine_pack_tests;
+mod self_tend_tests;
 mod cold_camp_tests;
 mod body_look_camp_tests;
 

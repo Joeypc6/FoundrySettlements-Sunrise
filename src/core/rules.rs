@@ -82,6 +82,8 @@ pub struct Rules {
     pub draft_permission_rank: String,
     /// #192: colonists carry the downed to a bed on their own.
     pub rescue_downed: bool,
+    /// #346: the lowest Doctoring level that tends its own wounds; below it, only a bandage.
+    pub self_tend_min_skill: i32,
     /// Server-level opt-in for colony-versus-colony raids.
     pub pvp_raids_enabled: bool,
     pub pvp_offline_protection: bool,
@@ -436,6 +438,7 @@ impl Default for Rules {
             raid_doctors_shelter: false,
             draft_permission_rank: "officer".into(),
             rescue_downed: true,
+            self_tend_min_skill: 8,
             pvp_raids_enabled: false,
             pvp_offline_protection: true,
             pvp_offline_grace_minutes: 15,
@@ -704,6 +707,7 @@ const KEYS: [(&str, Kind); 243] = [
     ("raid_doctors_shelter", Kind::Bool),
     ("draft_permission_rank", Kind::Choice(&["owner", "officer", "friend"])),
     ("rescue_downed", Kind::Bool),
+    ("self_tend_min_skill", Kind::Int(0, 10)),
     ("pvp_raids_enabled", Kind::Bool),
     ("pvp_offline_protection", Kind::Bool),
     ("pvp_offline_grace_minutes", Kind::Int(0, 1440)),
@@ -980,6 +984,7 @@ impl Rules {
             "animal_corpse_cap" => &mut self.animal_corpse_cap,
             "tame_revenge_percent" => &mut self.tame_revenge_percent,
             "player_tame_skill" => &mut self.player_tame_skill,
+            "self_tend_min_skill" => &mut self.self_tend_min_skill,
             "animal_hunger_percent" => &mut self.animal_hunger_percent,
             // INFESTATION
             "infestation_first_day" => &mut self.infestation_first_day,

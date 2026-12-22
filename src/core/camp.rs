@@ -2380,6 +2380,7 @@ impl Camp {
         if next || self.rt.last_dispatch.is_none_or(|t| now >= t + DISPATCH_EVERY || now < t) {
             self.rt.last_dispatch = Some(now);
             self.send_rescuers(w, now);
+            self.send_self_tenders(w, now);
             // FIRE-F4: after the rescues, before any other work.
             self.send_firefighters(w, now);
             let unfed = self.send_feeders(w, now);
@@ -3966,7 +3967,7 @@ impl Camp {
         // A rescue, or tending someone who is down, is finished before bed.
         let emergency = match &kind {
             Some(TaskKind::Job(JobKey::Rescue { .. } | JobKey::FeedPatient { .. })) => true,
-            Some(TaskKind::Job(JobKey::Treat { patient })) => self.rt.downed.contains(&ColonistId(*patient)),
+            Some(TaskKind::Job(JobKey::Treat { patient })) => *patient == id.0 || self.rt.downed.contains(&ColonistId(*patient)),
             // FIRE-F4
             Some(TaskKind::Job(k)) if super::fire_fighting::is_fire_work(k) => true,
             _ => self.fight_holds(i),
@@ -4927,15 +4928,22 @@ impl Camp {
                 let skill = self.colonists[i].skill(Work::Doctor);
                 let ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
                 let medicine = super::body::Medicine::of_item(item);
+                let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
                 let c = &mut self.colonists[p];
-                if let Some(worst) = c.body.needing_tend().first().copied() {
+                if p != i {
+                    if let Some(worst) = c.body.needing_tend().first().copied() {
+                        c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
+                    }
+                } else if skill < min_skill {
+                    c.body.bandage();
+                } else if let Some(worst) = super::self_tend::own_wounds(&c.body).first().copied() {
                     c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
                 }
                 self.sync_body(p, w, now);
                 let healer = self.colonists[i].name.clone();
                 let name = self.colonists[p].name.clone();
                 self.colonists[i].status = line!("status.foundry_settlements.tending", "Tending %s (%s/%s)", name, *step as u32 + 1, *of as u32);
-                if *step + 1 >= *of {
+                if *step + 1 >= *of && p != i {
                     self.colonists[i].title_progress.record("patients_treated", 1, now / 24_000);
                     self.colonists[p].memory.record(now, EventKind::Treated { by: healer });
                     self.note_visit(i, p);
@@ -6527,6 +6535,11 @@ impl Camp {
         if self.colonists[i].asleep || matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep)) {
             self.stop_crawl(i, w);
             return false;
+        }
+        if self.tends_self(i) {
+            self.stop_crawl(i, w);
+            self.run_stage(i, w, pos, now);
+            return true;
         }
         if self.colonists[i].task.is_some() {
             self.abort(i);

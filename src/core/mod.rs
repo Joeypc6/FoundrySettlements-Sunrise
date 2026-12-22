@@ -151,6 +151,7 @@ pub mod hostility;
 pub mod draft;
 pub mod bow_draw;
 pub mod ranged;
+pub mod self_tend;
 pub mod shield;
 mod shield_camp;
 pub mod icebox;
