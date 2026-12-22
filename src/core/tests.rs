@@ -128,6 +128,7 @@ struct Mock {
     /// Stacks with component changes (patterned or named banners), counted within the container and cargo counts.
     patterned_stored: HashMap<(Pos, String), u32>,
     patterned_held: HashMap<(ColonistId, String), u32>,
+    worn: HashMap<(Pos, String), u32>,
     health: HashMap<ColonistId, (f32, f32)>,
     creatures: Vec<Creature>,
     raiders_come: bool,
@@ -690,6 +691,15 @@ impl World for Mock {
         let got = sub(self.containers.get_mut(&from).ok_or(Reason::NoStation)?, item, n.min(plain));
         add(self.cargo.entry(c).or_default(), item, got);
         Ok(got)
+    }
+    fn worn_container(&self, p: Pos) -> Option<Counts> {
+        Some(self.worn.iter().filter(|((at, _), n)| *at == p && **n > 0).map(|((_, i), n)| (i.clone(), *n)).collect())
+    }
+    fn take_worn(&mut self, c: ColonistId, from: Pos, f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        let worn = self.worn.entry((from, item.to_owned())).or_default();
+        let n = n.min(*worn);
+        *worn -= n;
+        self.take(c, from, f, item, n)
     }
     fn put(&mut self, c: ColonistId, to: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         if part_spoil::is_loose_part(item) {
@@ -4769,6 +4779,7 @@ mod craft_orders_tests;
 mod furnace_orders_tests;
 mod loom_orders_tests;
 mod arcana_orders_tests;
+mod smith_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;

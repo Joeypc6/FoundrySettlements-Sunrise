@@ -256,6 +256,7 @@ enum RecipeExecutionKey<'a> {
     Looming(&'a str, &'a str, &'a [LoomLayer], Option<Pos>),
     Brewing(&'a str, bool, Option<Pos>),
     Enchanting(u8, Option<Pos>),
+    Smithing(bool, Option<Pos>),
 }
 
 fn recipe_execution_key(recipe: &Recipe) -> Option<RecipeExecutionKey<'_>> {
@@ -265,6 +266,7 @@ fn recipe_execution_key(recipe: &Recipe) -> Option<RecipeExecutionKey<'_>> {
         RecipeExecution::Looming(l) => RecipeExecutionKey::Looming(l.pattern.as_str(), l.color.as_str(), &l.more, l.station),
         RecipeExecution::Brewing(b) => RecipeExecutionKey::Brewing(b.potion.as_str(), b.fuel, b.station),
         RecipeExecution::Enchanting(e) => RecipeExecutionKey::Enchanting(e.tier, e.station),
+        RecipeExecution::Smithing(s) => RecipeExecutionKey::Smithing(s.upgrade, s.station),
     })
 }
 
@@ -1423,7 +1425,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl SunriseWorld<'_, '_> {
-    fn contents(&self, p: Pos, plain: bool) -> Option<Counts> {
+    fn contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
@@ -1437,6 +1439,9 @@ impl SunriseWorld<'_, '_> {
                 if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) {
                     continue;
                 }
+                if worn && !res.to_stack(1).is_some_and(|s| s.is_damaged()) {
+                    continue;
+                }
                 if let Some(id) = super::state::logical_item_id(host, &res) {
                     learn_armour(host, &id, &res);
                     *counts.entry(id).or_default() += n;
@@ -1446,7 +1451,7 @@ impl SunriseWorld<'_, '_> {
         Some(counts)
     }
 
-    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool) -> Result<u32, Reason> {
+    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool, worn: bool) -> Result<u32, Reason> {
         let level = self.level;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let cargo = self.cargo.entry(uuid).or_default();
@@ -1463,6 +1468,7 @@ impl SunriseWorld<'_, '_> {
                 }
                 let Some(res) = cap.resource(host, i) else { continue };
                 if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) { continue; }
+                if worn && !res.to_stack(1).is_some_and(|s| s.is_damaged()) { continue; }
                 if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
                     continue;
                 }
@@ -1986,11 +1992,25 @@ impl World for SunriseWorld<'_, '_> {
         members
     }
     fn container(&self, p: Pos) -> Option<Counts> {
-        self.contents(p, false)
+        self.contents(p, false, false)
     }
 
     fn plain_container(&self, p: Pos) -> Option<Counts> {
-        self.contents(p, true)
+        self.contents(p, true, false)
+    }
+
+    fn worn_container(&self, p: Pos) -> Option<Counts> {
+        self.contents(p, false, true)
+    }
+
+    fn worn_cargo(&self, c: ColonistId, item: &str) -> u32 {
+        let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return 0 };
+        let host = self.host.borrow();
+        cargo.stacks.iter().filter(|s| s.is_damaged() && super::state::logical_item_id(&**host, &ItemResource::of(s)).as_deref() == Some(item)).map(|s| s.count()).sum()
+    }
+
+    fn take_worn(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.take_matching(c, from, face, item, n, false, true)
     }
 
     fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 {
@@ -2074,11 +2094,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.take_matching(c, from, face, item, n, false)
+        self.take_matching(c, from, face, item, n, false, false)
     }
 
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.take_matching(c, from, face, item, n, true)
+        self.take_matching(c, from, face, item, n, true, false)
     }
 
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
@@ -3536,6 +3556,11 @@ impl World for SunriseWorld<'_, '_> {
                 RecipeExecution::Looming(loom) => self.craft_loom_recipe(c, recipe, loom),
                 RecipeExecution::Brewing(b) => self.craft_at_arcana_station(c, b.station, "minecraft:brewing_stand", |host, staged| super::arcana::brew(host, staged, recipe, &b.potion)),
                 RecipeExecution::Enchanting(e) => self.craft_at_arcana_station(c, e.station, "minecraft:enchanting_table", |host, staged| super::arcana::enchant(host, staged, &recipe.output, e.tier)),
+                RecipeExecution::Smithing(s) if s.upgrade => self.craft_at_arcana_station(c, s.station, crate::core::smith_orders::SMITHING_TABLE, |host, staged| super::smithing::upgrade(host, staged, recipe)),
+                RecipeExecution::Smithing(s) => {
+                    let anvil = s.station.and_then(|p| self.block(p).id().filter(|id| crate::core::smith_orders::ANVILS.contains(id)).map(str::to_owned));
+                    self.craft_at_arcana_station(c, s.station, anvil.as_deref().unwrap_or("minecraft:anvil"), |host, staged| super::smithing::repair(host, staged, recipe))
+                }
             };
         }
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;

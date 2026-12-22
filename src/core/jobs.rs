@@ -117,6 +117,8 @@ pub enum JobKey {
     BrewOrder { order: u32 },
     /// One piece of the enchanting order `order`.
     EnchantOrder { order: u32 },
+    /// One repair or upgrade of the smith order `order` (see `smith_orders`).
+    SmithOrder { order: u32 },
     /// Craft a staple (`item`: planks, sticks, torches) from stock.
     Make { item: String },
     /// Make a work of art and set it at `pos`.
@@ -199,7 +201,7 @@ impl JobKey {
             JobKey::Hunt { .. } => Work::Hunt,
             JobKey::Tidy { .. } | JobKey::Undertake { .. } => Work::Clean,
             JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } => Work::Tailor,
-            JobKey::Make { .. } | JobKey::BrewOrder { .. } | JobKey::EnchantOrder { .. } => Work::Craft,
+            JobKey::Make { .. } | JobKey::BrewOrder { .. } | JobKey::EnchantOrder { .. } | JobKey::SmithOrder { .. } => Work::Craft,
             JobKey::Decorate { .. } => Work::Art,
             JobKey::Fish { .. } => Work::Fish,
             JobKey::Sculpt { .. } => Work::Art,
@@ -369,6 +371,8 @@ pub enum Action {
         plain: bool,
     },
     Put { to: Pos, face: Face, item: String, count: u32 },
+    /// Take one damaged piece of `item`.
+    TakeWorn { from: Pos, item: String },
     PutOverflow { to: Pos, item: String, #[serde(default)] index: usize, #[serde(default)] identity: Vec<u8> },
     Place {
         pos: Pos,

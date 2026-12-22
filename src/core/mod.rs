@@ -245,6 +245,7 @@ mod trip_load;
 pub mod surgery;
 pub mod tailoring;
 pub mod arcana_orders;
+pub mod smith_orders;
 pub mod loom_orders;
 pub mod temperature;
 pub mod thoughts;
@@ -791,6 +792,14 @@ pub enum RecipeExecution {
     Looming(LoomRecipe),
     Brewing(BrewRecipe),
     Enchanting(EnchantRecipe),
+    Smithing(SmithRecipe),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SmithRecipe {
+    pub upgrade: bool,
+    #[serde(default)]
+    pub station: Option<Pos>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1162,6 +1171,12 @@ pub trait World {
     fn container(&self, p: Pos) -> Option<Counts>;
     /// The stacks without component changes; a world without item components has only those.
     fn plain_container(&self, p: Pos) -> Option<Counts> { self.container(p) }
+    /// The stacks in `p` that have lost durability; a world without item components has none.
+    fn worn_container(&self, _p: Pos) -> Option<Counts> { None }
+    fn worn_cargo(&self, _c: ColonistId, _item: &str) -> u32 { 0 }
+    fn take_worn(&mut self, _c: ColonistId, _from: Pos, _face: Face, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Err(Reason::Refused("no durability here".into()))
+    }
     /// Whether the container at `p` can take one more of `item`.
     fn has_room(&self, _p: Pos, _item: &str) -> bool { true }
     /// A furnace-type container's input, fuel and output slots read apart; `None` where the world cannot.

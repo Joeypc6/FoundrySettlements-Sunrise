@@ -1226,6 +1226,41 @@ fn enchant(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(Str
     })
 }
 
+/// `/foundry smith [repair|upgrade item [count]]`: the smith orders; a count of 0 withdraws one.
+fn smith(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(String, bool)>, count: u32) -> Answer {
+    with_camp(host, source, |host, camp| {
+        if let Some((item, upgrade)) = order {
+            let item = if item.contains(':') { item } else { format!("minecraft:{item}") };
+            let workable = if upgrade {
+                crate::core::smith_orders::upgraded(&item).is_some()
+            } else {
+                crate::core::smith_orders::repair_material(&item).is_some()
+            };
+            if !workable {
+                return fail(tr!("message.foundry_settlements.smith_bad_item", "The smith cannot work on that."));
+            }
+            let left = if count == 0 { camp.cancel_smith(&item, upgrade, u32::MAX) } else { camp.order_smith(&item, upgrade, count) };
+            say(host, if upgrade {
+                tr!("message.foundry_settlements.smith_upgrade_set", "Upgrade order: %s x%s.", short(&item).to_owned(), left)
+            } else {
+                tr!("message.foundry_settlements.smith_repair_set", "Repair order: %s x%s.", short(&item).to_owned(), left)
+            });
+            return Ok(left as i32);
+        }
+        if camp.smithy.orders.is_empty() {
+            say(host, tr!("message.foundry_settlements.smith_none", "No smith orders."));
+        }
+        for o in &camp.smithy.orders {
+            say(host, if o.upgrade {
+                tr!("message.foundry_settlements.smith_upgrade_set", "Upgrade order: %s x%s.", short(&o.item).to_owned(), o.left)
+            } else {
+                tr!("message.foundry_settlements.smith_repair_set", "Repair order: %s x%s.", short(&o.item).to_owned(), o.left)
+            });
+        }
+        Ok(camp.smithy.orders.len() as i32)
+    })
+}
+
 /// `/foundry fabricate <item> [count]`: puts pieces on the fabrication order (research gated), or takes them off.
 fn fabricate(host: &mut dyn ServerHost, source: &CommandSource, item: String, count: i32) -> Answer {
     with_camp(host, source, |host, camp| {
@@ -2525,6 +2560,13 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry brew <potion:word>", 2).executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), 1)),
         Command::op("foundry brew <potion:word> <count:integer(0,16)>", 2)
             .executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), int(cmd, "count").unwrap_or(1).max(0) as u32)),
+        Command::op("foundry smith", 2).executes(|host, source, _| smith(host, source, None, 1)),
+        Command::op("foundry smith repair <item:word>", 2).executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), 1)),
+        Command::op("foundry smith repair <item:word> <count:integer(0,16)>", 2)
+            .executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), int(cmd, "count").unwrap_or(1).max(0) as u32)),
+        Command::op("foundry smith upgrade <item:word>", 2).executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), true)), 1)),
+        Command::op("foundry smith upgrade <item:word> <count:integer(0,16)>", 2)
+            .executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), true)), int(cmd, "count").unwrap_or(1).max(0) as u32)),
         Command::op("foundry enchant", 2).executes(|host, source, _| enchant(host, source, None, 1)),
         Command::op("foundry enchant <item:word> <tier:integer(1,3)>", 2).executes(|host, source, cmd| {
             enchant(host, source, word(cmd, "item").map(|i| (i.to_owned(), int(cmd, "tier").unwrap_or(1) as u8)), 1)

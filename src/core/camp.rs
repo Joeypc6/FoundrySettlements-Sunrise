@@ -1162,6 +1162,9 @@ pub struct Camp {
     /// #526: the potions and enchantments the player ordered.
     #[serde(default, skip_serializing_if = "super::arcana_orders::ArcanaBills::is_empty")]
     pub arcana: super::arcana_orders::ArcanaBills,
+    /// #525: the repairs and upgrades the player ordered.
+    #[serde(default, skip_serializing_if = "super::smith_orders::SmithBills::is_empty")]
+    pub smithy: super::smith_orders::SmithBills,
     /// BN1: the prosthetics and bionics on order at the fabrication benches.
     #[serde(default, skip_serializing_if = "super::fabrication::Orders::is_empty")]
     pub fabrication: super::fabrication::Orders,
@@ -1426,6 +1429,7 @@ impl Camp {
             sewing: Default::default(),
             looming: Default::default(),
             arcana: Default::default(),
+            smithy: Default::default(),
             fabrication: Default::default(),
             butcher_bills: Default::default(),
             mind_rules: Default::default(),
@@ -2188,6 +2192,25 @@ impl Camp {
         let of = |c: Option<Counts>| c.and_then(|c| c.get(item).copied()).unwrap_or(0);
         let reserved = of(w.container(pos)).saturating_sub(self.available(w, pos, item));
         of(w.plain_container(pos)).saturating_sub(reserved)
+    }
+
+    /// Unreserved damaged stacks; reservations are by item id, so they count against the whole ones first.
+    pub(crate) fn available_worn(&self, w: &dyn World, pos: Pos, item: &str) -> u32 {
+        let worn = w.worn_container(pos).and_then(|c| c.get(item).copied()).unwrap_or(0);
+        worn.min(self.available(w, pos, item))
+    }
+
+    /// `fetch` for one damaged piece.
+    pub(crate) fn fetch_worn(&self, w: &dyn World, who: ColonistId, item: &str, near: Pos, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>) -> Result<(), Reason> {
+        if w.worn_cargo(who, item) > 0 {
+            return Ok(());
+        }
+        let (src, _) = self.nearest_source(w, near, &[], |p| self.available_worn(w, p, item)).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        let mut stage = self.take_stage(w, src, item.to_owned(), 1, false);
+        stage.action = Action::TakeWorn { from: src, item: item.to_owned() };
+        stages.push(stage);
+        reserved.push((src, item.to_owned(), 1));
+        Ok(())
     }
 
     /// The nearest stockpile container (to `near`) with unreserved `item`, and how many.
@@ -4480,7 +4503,7 @@ impl Camp {
         }
         let mut barred = false;
         if stage.colony_chest {
-            if let Action::Take { from, .. } = &stage.action {
+            if let Action::Take { from, .. } | Action::TakeWorn { from, .. } = &stage.action {
                 barred = !self.may_use_colony_chest(w, *from);
                 if barred && !stage.optional {
                     self.rt.replan = true;
@@ -4704,6 +4727,17 @@ impl Camp {
                 }
                 let held = w.cargo(id).get(item).copied().unwrap_or(0);
                 self.ledger_took(id, *from, item, got, now, held, bad);
+                self.note_collected(i, w, *from, item);
+                Ok(true)
+            }
+            Action::TakeWorn { from, item } => {
+                let got = w.take_worn(id, *from, Face::Up, item, 1)?;
+                self.settle(i, *from, item, 1);
+                if got == 0 {
+                    return Err(Reason::WaitingFor(item.clone()));
+                }
+                let held = w.cargo(id).get(item).copied().unwrap_or(0);
+                self.ledger_took(id, *from, item, got, now, held, 0);
                 self.note_collected(i, w, *from, item);
                 Ok(true)
             }
@@ -5018,6 +5052,7 @@ impl Camp {
                 self.sew_order_crafted(i, &recipe.output);
                 self.loom_order_crafted(i, recipe);
                 self.arcana_crafted(i, recipe);
+                self.smith_crafted(i, recipe);
                 if let Some(kind) = [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel, ToolKind::Hoe, ToolKind::Shears, ToolKind::Sword]
                     .into_iter()
                     .find(|k| k.matches(&recipe.output))
@@ -5261,7 +5296,7 @@ impl Camp {
         let Some(stage) = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()) else { return };
         let (store, put) = match &stage.action {
             Action::Put { to, item, .. } | Action::PutOverflow { to, item, .. } => (*to, Some(item.clone())),
-            Action::Take { from, .. } => (*from, None),
+            Action::Take { from, .. } | Action::TakeWorn { from, .. } => (*from, None),
             _ => return,
         };
         match (reason, put) {
