@@ -106,7 +106,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let rows = std::mem::take(&mut b.rows);
     let clicks = std::mem::take(&mut b.clicks);
     let paper = PaperView { offer_base: 0, tab, title: title.clone(), sub, row_h, rows, back: true };
-    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: Body::Colonist(paper) };
+    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, extra_tabs: Vec::new(), body: Body::Colonist(paper) };
     Some((view, super::paper::targets(screen, clicks)))
 }
 
@@ -264,7 +264,7 @@ fn readonly_card(camp: &Camp, c: &Colonist, screen: Screen, scroll: u16) -> (Vie
     b.push(Row::text(Txt::from(crate::core::screens::doing(c)), Tone::Muted));
     b.push(Row::text(Txt::key("ui.foundry_settlements.card_readonly"), Tone::Muted));
     let paper = PaperView { offer_base: 0, tab: super::sheet::NO_TAB, title: title.clone(), sub, row_h: 17, rows: b.rows, back: false };
-    let view = View { title, scroll, manage: false, edit_perms: false, hidden_tabs: 0, body: Body::Colonist(paper) };
+    let view = View { title, scroll, manage: false, edit_perms: false, hidden_tabs: 0, extra_tabs: Vec::new(), body: Body::Colonist(paper) };
     (view, super::paper::targets(screen, b.clicks))
 }
 

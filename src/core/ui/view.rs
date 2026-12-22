@@ -6,6 +6,7 @@
 //! test suite checks every key exists in `en_us` and `de_de`), or literal text (names).
 
 use super::paper::{MAX_PAPER_ROWS, PaperView, Row};
+use super::data_tabs::{StripTab, read_strip, write_strip};
 use super::registry::Window;
 use super::wire::{Reader, Writer};
 use crate::core::{Arg, Line};
@@ -144,7 +145,7 @@ impl BuildPalette {
 }
 
 /// The format's version: a client that gets another one draws nothing and closes.
-// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149), 12 = shown names (#506) and order shortages (#712), 13 = overview rows (#468).
+// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149), 12 = shown names (#506) and order shortages (#712), 13 = overview rows (#468) and data tabs (#469).
 pub const VERSION: u8 = 13;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
@@ -513,6 +514,8 @@ pub struct View {
     pub edit_perms: bool,
     /// The side strip's slots to leave out, one bit each (`registry::hidden`).
     pub hidden_tabs: u32,
+    /// Data tabs, whose slots follow the registry's.
+    pub extra_tabs: Vec<StripTab>,
     pub body: Body,
 }
 
@@ -578,6 +581,7 @@ impl View {
         w.bool(self.manage);
         w.bool(self.edit_perms);
         w.u32(self.hidden_tabs);
+        write_strip(&self.extra_tabs, &mut w);
         match &self.body {
             Body::Overview(o) => {
                 w.u8(0);
@@ -773,6 +777,7 @@ impl View {
         let manage = r.bool()?;
         let edit_perms = r.bool()?;
         let hidden_tabs = r.u32()?;
+        let extra_tabs = read_strip(&mut r)?;
         let body = match r.u8()? {
             0 => Body::Overview(Overview {
                 name: r.str()?,
@@ -908,6 +913,6 @@ impl View {
             }
             _ => return None,
         };
-        r.done().then_some(View { title, scroll, manage, edit_perms, hidden_tabs, body })
+        r.done().then_some(View { title, scroll, manage, edit_perms, hidden_tabs, extra_tabs, body })
     }
 }

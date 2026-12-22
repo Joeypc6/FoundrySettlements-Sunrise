@@ -36,7 +36,7 @@ pub(crate) fn sample_overview() -> View {
         scroll: 0,
         manage: true,
         edit_perms: true,
-        hidden_tabs: 0,
+        hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Overview(Overview {
             name: "Ironhold".into(),
             colonists: 7,
@@ -79,7 +79,7 @@ pub(crate) fn sample_citizens(n: usize) -> View {
         scroll: 0,
         manage: true,
         edit_perms: true,
-        hidden_tabs: 0,
+        hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Citizens(
             (0..n)
                 .map(|i| CitizenRow {
@@ -100,7 +100,7 @@ pub(crate) fn sample_permissions(can: bool) -> View {
         scroll: 0,
         manage: can,
         edit_perms: can,
-        hidden_tabs: 0,
+        hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Permissions(Permissions {
             rank: 2,
             ranks: ["owner", "officer", "friend", "neutral", "hostile"].iter().map(|r| Txt::key(&format!("perm.rank.{r}"))).collect(),
@@ -120,7 +120,7 @@ pub(crate) fn sample_prison(manage: bool) -> View {
         scroll: 0,
         manage,
         edit_perms: false,
-        hidden_tabs: 0,
+        hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Prison(vec![
             PrisonerRow { name: "Grimbold Vane".into(), faction: "Ashen Raiders".into(), guilty: true, resistance: 62, resistance_max: 80, mood: -45, fed: 70, order: 1 },
             PrisonerRow { name: "Wanda Pike".into(), faction: "Ironhold".into(), guilty: false, resistance: 0, resistance_max: 70, mood: 10, fed: 100, order: 0 },
@@ -137,7 +137,7 @@ pub(crate) fn sample_arrest(n: usize) -> View {
         scroll: 0,
         manage: true,
         edit_perms: false,
-        hidden_tabs: 0,
+        hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Arrest((0..n).map(|i| GuestRow { name: format!("Visitor {i}"), caravan: i % 2 == 0 }).collect()),
     }
 }

@@ -4349,5 +4349,15 @@
   "ui.foundry_settlements.make_list_none": "Nothing is missing",
   "ui.foundry_settlements.make_list_requests": "Requests",
   "ui.foundry_settlements.make_show": "Show",
-  "ui.foundry_settlements.make_hint": "See how it is made"
+  "ui.foundry_settlements.make_hint": "See how it is made",
+  "ui.foundry_settlements.data_stat_colonists": "Colonists",
+  "ui.foundry_settlements.data_stat_cap": "Colonist limit",
+  "ui.foundry_settlements.data_stat_beds": "Beds in use",
+  "ui.foundry_settlements.data_stat_guards": "Guards",
+  "ui.foundry_settlements.data_stat_mood": "Average mood",
+  "ui.foundry_settlements.data_stat_fed": "Average food level",
+  "ui.foundry_settlements.data_stat_wealth": "Colony wealth",
+  "ui.foundry_settlements.data_stat_day": "Day",
+  "ui.foundry_settlements.data_stat_meal_target": "Meal target",
+  "ui.foundry_settlements.data_stat_researching": "Researches running"
 }

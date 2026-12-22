@@ -46,7 +46,7 @@ pub(super) fn compose_research(view: &View, scroll: usize, viewport: research_ma
 fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_map::Viewport>, size: [f32; 2], env: &Env) -> Frame {
     let geom = geom(view).unwrap_or_else(empty_geom);
     let scroll = geom.clamp(scroll as i64);
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: scroll as u16 };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: view.extra_tabs.clone(), scroll: scroll as u16 };
     let list = match &view.body {
         Body::Orders(o) => {
             let tab = crate::core::ui::sheet::tab_of(crate::core::screens::Screen::Requests);

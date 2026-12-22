@@ -35,6 +35,7 @@ pub const ROW_BUDGET: usize = 26_000;
 /// Whether `screen` is a colony sheet.
 pub fn is_sheet(screen: Screen) -> bool {
     matches!(screen, Screen::Stock | Screen::StockStorage(_) | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Butcher(_) | Screen::Activity | Screen::Corpse(_) | Screen::Memorials | Screen::CraftPermissions | Screen::MakeList(_) | Screen::Recipe(_) | Screen::Seller { .. })
+        || matches!(screen, Screen::Tab { window: Window::Colony, target: 0, tab_id } if tab_id.data_index().is_some())
         || matches!(screen, Screen::Tab { window: Window::Colony, target: 0, tab_id } if matches!(registry::by_id(tab_id), Some(tab) if tab.window == Window::Colony && matches!(tab.page, Page::Rows { .. })))
 }
 
@@ -147,7 +148,7 @@ fn fitting(rows: &[Row]) -> usize {
     rows.len()
 }
 
-fn finish(camp: &Camp, screen: Screen, viewer: u128, scroll: u16, s: Sheet) -> (View, Targets) {
+pub(super) fn finish(camp: &Camp, screen: Screen, viewer: u128, scroll: u16, s: Sheet) -> (View, Targets) {
     let Sheet { rows: mut b, title, sub, tab, row_h, back, body } = s;
     let keep = fitting(&b.rows);
     if keep < b.rows.len() {
@@ -157,7 +158,7 @@ fn finish(camp: &Camp, screen: Screen, viewer: u128, scroll: u16, s: Sheet) -> (
         b.push(Row::text(Txt::Key { key: "ui.foundry_settlements.sheet_more".into(), args: vec![Txt::lit(more.to_string())] }, Tone::Muted));
     }
     let paper = PaperView { offer_base: 0, tab, title: title.clone(), sub, row_h, rows: std::mem::take(&mut b.rows), back: true };
-    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, body: body(paper) };
+    let view = View { title, scroll, manage: camp.can(viewer, Action::ManageHuts), edit_perms: camp.can(viewer, Action::EditPermissions), hidden_tabs: 0, extra_tabs: Vec::new(), body: body(paper) };
     let mut t = targets(screen, std::mem::take(&mut b.clicks));
     t.ext.sheet_back = Some(back);
     (view, t)

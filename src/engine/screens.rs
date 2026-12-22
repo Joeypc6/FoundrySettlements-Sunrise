@@ -309,7 +309,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             power: None,
         };
         let herd_training_on = super::animals::tame::snapshot_settings().training;
-        let mut live = Live { viewer_pos, herd: herd_live, herd_homes, herd_training_on, release_armed, asks, ..Default::default() };
+        let mut live = Live { viewer_pos, herd: herd_live, herd_homes, herd_training_on, release_armed, asks, data_tabs: super::data_tabs::snapshot(), ..Default::default() };
         if screen == Screen::Animals(1) {
             live.wild = crate::core::animals::ui_tab::wild_animals(&camp, &w);
             let borrow = w.host.borrow();

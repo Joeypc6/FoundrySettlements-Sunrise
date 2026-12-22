@@ -12,6 +12,7 @@ pub mod bench;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
+pub mod data_tabs;
 pub mod workstation_rule;
 pub mod double_bed;
 pub mod container_sweeps;

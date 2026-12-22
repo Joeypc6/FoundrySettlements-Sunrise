@@ -724,7 +724,7 @@ fn gear_tab_shows_five_slots_with_give_and_take_buttons() {
 
 fn one_row(body: fn(PaperView) -> Body, row: Row) -> View {
     let paper = PaperView { offer_base: 0, tab: 0, title: Txt::lit("t"), sub: Txt::lit("s"), row_h: 20, rows: vec![row], back: true };
-    View { title: Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, body: body(paper) }
+    View { title: Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, extra_tabs: Vec::new(), body: body(paper) }
 }
 
 fn mc_frame(view: &View, lang_name: &str) -> Frame {

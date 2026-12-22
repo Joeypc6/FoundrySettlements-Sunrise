@@ -121,7 +121,7 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env)
     let window = view.body.strip();
     // The colony sheets have their own action ids, so a press made on one can't land on a hut or a body sheet.
     let (tab_act, row_act) = if window == Some(Window::Colony) { (Act::SheetTab, Act::SheetRow) } else { (Act::PaperTab, Act::PaperRow) };
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: 0 };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: view.extra_tabs.clone(), scroll: 0 };
     let base_h = f32::from(p.row_h);
     let list_rect = page.geom(p).rect;
     let heights: Vec<f32> = p.rows.iter().map(|row| c.paper_row_height(row, list_rect[2], base_h)).collect();
@@ -211,7 +211,7 @@ pub fn compose_stock(view: &View, p: &PaperView, scroll: usize, filter: StockFil
     }
 
     let window = view.body.strip();
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: 0 };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: view.extra_tabs.clone(), scroll: 0 };
     let base_h = f32::from(p.row_h);
     let list_rect = page.stock_geom(p).rect;
     let heights: Vec<f32> = visible.iter().map(|row| c.paper_row_height(row, list_rect[2], base_h)).collect();
@@ -314,20 +314,24 @@ impl C<'_> {
     }
 
     fn paper_tabs(&mut self, window: Window, hidden: u32, current: u8, act: Act, bottom: f32) {
-        let step = strip_step(registry::tabs(window).len(), TAB_STEP, TAB_Y, TAB[1], bottom);
+        let base = registry::tabs(window).len();
+        let step = strip_step(base + self.extra_tabs.len(), TAB_STEP, TAB_Y, TAB[1], bottom);
         let h = step.min(TAB[1]);
         let icon_s = (h - 6.0).min(20.0);
-        for (i, (slot, tab)) in registry::shown(window, hidden).enumerate() {
+        let mut strip: Vec<_> = registry::shown(window, hidden).map(|(slot, tab)| (tab.order, slot, tab.icon.to_owned(), Txt::key(tab.title))).collect();
+        strip.extend(self.extra_tabs.iter().enumerate().map(|(i, tab)| (tab.order, (base + i) as u8, tab.icon.clone(), tab.title.clone())));
+        strip.sort_by_key(|tab| tab.0);
+        for (i, (_, slot, icon, title)) in strip.into_iter().enumerate() {
             let y = TAB_Y + step * i as f32;
             // The page's tab sticks out of the page; the open one is drawn pushed in.
             let x = if current == slot { 6.0 } else { 0.0 };
             let rect = [x, y, TAB[0], h];
             self.sprite(SIDE_TEXTURES[i % SIDE_TEXTURES.len()], rect);
-            self.sprite(tab.icon, [x + 5.0 + (20.0 - icon_s) / 2.0, y + (h - icon_s) / 2.0, icon_s, icon_s]);
+            self.sprite(&icon, [x + 5.0 + (20.0 - icon_s) / 2.0, y + (h - icon_s) / 2.0, icon_s, icon_s]);
             if current != slot && self.hovered(rect) {
                 self.fill(rect, 0x30FFFFFF);
             }
-            let tip = Some(self.key(tab.title));
+            let tip = Some(self.txt(&title));
             let target = Target::Send(self.id(act, u16::from(slot)));
             self.hit(rect, target, true, tip);
         }
@@ -1022,7 +1026,7 @@ mod capital_tests {
             ],
             back: false,
         };
-        let view = View { title: Txt::lit("t"), scroll: 0, manage: false, edit_perms: false, hidden_tabs: 0, body: crate::core::ui::view::Body::Hut(p.clone()) };
+        let view = View { title: Txt::lit("t"), scroll: 0, manage: false, edit_perms: false, hidden_tabs: 0, extra_tabs: Vec::new(), body: crate::core::ui::view::Body::Hut(p.clone()) };
         // Real `language.code` values from the pinned 26.3 vanilla assets (assets/minecraft/lang/<file>.json):
         // tr_tr = tur_TR, az_az = aze_AZ, en_us = en_us, de_de = deu_DE, ar_sa = ara_SA.
         for (code, word, shown) in [("tur_TR", "iş", "İş"), ("aze_AZ", "iş", "İş"), ("en_us", "iron", "Iron"), ("deu_DE", "iron", "Iron"), ("ara_SA", "iron", "Iron")] {

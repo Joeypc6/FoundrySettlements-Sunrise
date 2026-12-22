@@ -57,6 +57,17 @@ impl TabId {
     pub const fn from_raw(raw: u16) -> Self {
         Self(raw)
     }
+
+    const DATA: u16 = 0x8000;
+
+    /// The id of the `index`th loaded data tab.
+    pub fn data(index: usize) -> Self {
+        Self(Self::DATA | index as u16)
+    }
+
+    pub fn data_index(self) -> Option<usize> {
+        (self.0 & Self::DATA != 0).then_some(usize::from(self.0 & !Self::DATA))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -235,7 +235,7 @@ fn action_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive, manage: 
 
 fn paper_view(camp: &Camp, player: u128, manage: bool, title: Txt, sub: Txt, rows: Vec<Row>, back: bool, scroll: u16) -> View {
     let paper = PaperView { offer_base: 0, tab: NO_TAB, title: title.clone(), sub, row_h: 18, rows, back };
-    View { title, scroll, manage, edit_perms: camp.can(player, Action::EditPermissions), hidden_tabs: 0, body: Body::Letter(paper) }
+    View { title, scroll, manage, edit_perms: camp.can(player, Action::EditPermissions), hidden_tabs: 0, extra_tabs: Vec::new(), body: Body::Letter(paper) }
 }
 
 /// One animal's window, with the Pack page's rows for a pack animal.

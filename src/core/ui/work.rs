@@ -101,7 +101,7 @@ pub fn view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
         scroll,
         manage: camp.can(viewer, Action::ManageHuts),
         edit_perms: camp.can(viewer, Action::EditPermissions),
-        hidden_tabs: 0,
+        hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Work(WorkView { simple: camp.simple_work, more, rows }),
     };
     (view, t)

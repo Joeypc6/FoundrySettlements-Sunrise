@@ -316,7 +316,7 @@ fn check_layout(label: &str, frame: &Frame, failures: &mut Vec<String>) {
 /// The rows with several columns, filled with long texts and large counts, and the Placed tab of real orders.
 fn crowded_rows() -> Vec<(String, View)> {
     let paper = |rows: Vec<Row>| PaperView { offer_base: 0, tab: 0, title: Txt::lit("Bauen"), sub: Txt::lit("Ashford"), row_h: 20, rows, back: true };
-    let view = |body: Body| View { title: Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, body };
+    let view = |body: Body| View { title: Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, extra_tabs: Vec::new(), body };
     let trade = |qty: i32, stock: u32| Row::Trade { icon: "minecraft:bread".into(), title: Txt::lit("Verzauberter goldener Apfel"), colony: stock, trader: stock, price: Txt::lit("12"), price_tone: Tone::Ink, qty, accepted: true, enabled: true, tip: None };
     let button = |label: &str| RowButton { label: Txt::lit(label), tip: None, right: false, enabled: true, marked: false };
     let goods = Row::Goods { icon: "minecraft:bread".into(), title: Txt::lit("Holzfällerhüttenerweiterung"), sub: Txt::lit("Benötigt wooden arm"), value: Txt::lit("x100000"), tone: Tone::Bad, buttons: vec![button("Gliedmaßen entfernen"), button("Behandlung abbrechen")], tip: None };

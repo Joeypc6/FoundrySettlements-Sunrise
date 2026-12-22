@@ -21,6 +21,7 @@ pub mod caravan;
 pub mod compose;
 pub mod factions;
 pub mod craft;
+pub mod data_tabs;
 pub mod graveyard;
 pub mod hut;
 pub mod ids;
@@ -117,6 +118,8 @@ mod tab_snapshot_tests;
 pub(crate) mod rtl_tests;
 #[cfg(test)]
 mod registry_tests;
+#[cfg(test)]
+mod data_tabs_tests;
 #[cfg(test)]
 mod work_tests;
 #[cfg(test)]

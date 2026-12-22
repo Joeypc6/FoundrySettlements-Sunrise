@@ -4349,5 +4349,15 @@
   "ui.foundry_settlements.make_list_none": "Nichts fehlt",
   "ui.foundry_settlements.make_list_requests": "Anfragen",
   "ui.foundry_settlements.make_show": "Zeigen",
-  "ui.foundry_settlements.make_hint": "Ansehen, wie es entsteht"
+  "ui.foundry_settlements.make_hint": "Ansehen, wie es entsteht",
+  "ui.foundry_settlements.data_stat_colonists": "Kolonisten",
+  "ui.foundry_settlements.data_stat_cap": "Kolonisten-Limit",
+  "ui.foundry_settlements.data_stat_beds": "Belegte Betten",
+  "ui.foundry_settlements.data_stat_guards": "Wachen",
+  "ui.foundry_settlements.data_stat_mood": "Durchschnittliche Stimmung",
+  "ui.foundry_settlements.data_stat_fed": "Durchschnittliche Sättigung",
+  "ui.foundry_settlements.data_stat_wealth": "Wohlstand der Kolonie",
+  "ui.foundry_settlements.data_stat_day": "Tag",
+  "ui.foundry_settlements.data_stat_meal_target": "Essensziel",
+  "ui.foundry_settlements.data_stat_researching": "Laufende Forschungen"
 }

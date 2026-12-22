@@ -322,7 +322,7 @@ pub fn compose_at_sized(view: &View, scroll: usize, column: usize, viewport: [f3
 mod draw_c;
 
 fn compose_colony_core(view: &View, scroll: usize, page: Page, env: &Env) -> Frame {
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: 0 };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: view.extra_tabs.clone(), scroll: 0 };
     let mut geom = list_geom_on(view, page);
     // On a narrow page an action's name wraps, and its row grows with it.
     if let (Body::Permissions(p), Some(g), true) = (&view.body, &mut geom, page.narrow()) {
@@ -419,6 +419,7 @@ struct C<'a> {
     cmds: Vec<Cmd>,
     hits: Vec<Hit>,
     cuts: Vec<Cut>,
+    extra_tabs: Vec<super::data_tabs::StripTab>,
     scroll: u16,
 }
 
