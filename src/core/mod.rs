@@ -788,8 +788,31 @@ pub struct LoomRecipe {
     pub color: String,
     #[serde(default)]
     pub pattern_item: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<LoomLayer>,
     #[serde(default)]
     pub station: Option<Pos>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct LoomLayer {
+    pub pattern: String,
+    pub color: String,
+    #[serde(default)]
+    pub pattern_item: Option<String>,
+}
+
+impl LoomRecipe {
+    /// Every layer of the step, bottom first, as (pattern, colour, pattern item).
+    pub fn layers(&self) -> impl Iterator<Item = (&str, &str, Option<&str>)> {
+        std::iter::once((self.pattern.as_str(), self.color.as_str(), self.pattern_item.as_deref()))
+            .chain(self.more.iter().map(|l| (l.pattern.as_str(), l.color.as_str(), l.pattern_item.as_deref())))
+    }
+
+    /// The pattern items the step needs and gives back, each once.
+    pub fn kept_items(&self) -> std::collections::BTreeSet<&str> {
+        self.layers().filter_map(|(_, _, item)| item).collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

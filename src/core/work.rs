@@ -1039,8 +1039,10 @@ impl Camp {
                 }
                 let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));
-                if let Some(super::RecipeExecution::Looming(super::LoomRecipe { pattern_item: Some(kept), .. })) = &recipe.execution {
-                    stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: kept.clone(), count: *times }));
+                if let Some(super::RecipeExecution::Looming(step)) = &recipe.execution {
+                    for kept in step.kept_items() {
+                        stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: kept.to_owned(), count: *times }));
+                    }
                 }
             }
             Detail::Defend { .. } => {

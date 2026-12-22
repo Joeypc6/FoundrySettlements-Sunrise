@@ -1201,10 +1201,10 @@ impl World for Mock {
             }
         }
         let kept = match &recipe.execution {
-            Some(RecipeExecution::Looming(LoomRecipe { pattern_item: Some(item), .. })) => Some(item.as_str()),
-            _ => None,
+            Some(RecipeExecution::Looming(step)) => step.kept_items(),
+            _ => Default::default(),
         };
-        for (i, n) in recipe.inputs.iter().filter(|(i, _)| Some(i.as_str()) != kept) {
+        for (i, n) in recipe.inputs.iter().filter(|(i, _)| !kept.contains(i.as_str())) {
             sub(cargo, i, *n);
         }
         add(cargo, &recipe.output, recipe.count);

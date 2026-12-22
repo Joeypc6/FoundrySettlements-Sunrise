@@ -6,7 +6,7 @@ use super::stack_quality;
 use crate::core::garments::Quality;
 use crate::core::permissions::Action as PermissionAction;
 use crate::core::recreation::Weather;
-use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, LoomRecipe, Reason, Recipe, RecipeExecution, Slot, StonecutterRecipe, Vec3, World};
+use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, LoomLayer, LoomRecipe, Reason, Recipe, RecipeExecution, Slot, StonecutterRecipe, Vec3, World};
 use mod_api::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -253,14 +253,14 @@ fn apply_stonecutter_outputs(
 enum RecipeExecutionKey<'a> {
     Crafting(&'a str, u32, u32, &'a [Option<String>]),
     Stonecutting(&'a str, &'a str, Option<Pos>),
-    Looming(&'a str, &'a str, Option<Pos>),
+    Looming(&'a str, &'a str, &'a [LoomLayer], Option<Pos>),
 }
 
 fn recipe_execution_key(recipe: &Recipe) -> Option<RecipeExecutionKey<'_>> {
     recipe.execution.as_ref().map(|execution| match execution {
         RecipeExecution::Crafting(c) => RecipeExecutionKey::Crafting(c.id.as_str(), c.width, c.height, c.slots.as_slice()),
         RecipeExecution::Stonecutting(s) => RecipeExecutionKey::Stonecutting(s.id.as_str(), s.input.as_str(), s.station),
-        RecipeExecution::Looming(l) => RecipeExecutionKey::Looming(l.pattern.as_str(), l.color.as_str(), l.station),
+        RecipeExecution::Looming(l) => RecipeExecutionKey::Looming(l.pattern.as_str(), l.color.as_str(), &l.more, l.station),
     })
 }
 
@@ -1253,7 +1253,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
         let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
         let banner = recipe.inputs.first().map(|(item, _)| item.as_str()).filter(|item| *item == recipe.output).ok_or_else(|| Reason::Refused("invalid loom recipe".into()))?;
-        super::loom::apply(host, &mut staged, banner, &execution.pattern, &execution.color, execution.pattern_item.as_deref())?;
+        super::loom::apply(host, &mut staged, banner, &execution.layers().collect::<Vec<_>>())?;
         cargo.stacks = staged.stacks;
         Ok(())
     }

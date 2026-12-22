@@ -1064,6 +1064,25 @@ fn tailor(host: &mut dyn ServerHost, source: &CommandSource, item: Option<String
     })
 }
 
+/// `/foundry loom layer <pattern> <color>`: one more layer on top of the newest banner order.
+fn loom_layer(host: &mut dyn ServerHost, source: &CommandSource, pattern: String, color: String) -> Answer {
+    with_camp(host, source, |host, camp| {
+        let pattern = if pattern.contains(':') { pattern } else { format!("minecraft:{pattern}") };
+        if !crate::core::loom_orders::COLORS.contains(&color.as_str()) {
+            return fail(tr!("message.foundry_settlements.loom_bad_color", "Colour is one of: %s", crate::core::loom_orders::COLORS.join(", ")));
+        }
+        if super::loom::pattern_item(&*host, &pattern).is_none() {
+            let names: Vec<String> = super::loom::pattern_ids(&*host).iter().map(|id| short(id).to_owned()).collect();
+            return fail(tr!("message.foundry_settlements.loom_bad_pattern", "Patterns: %s", names.join(", ")));
+        }
+        let Some(layers) = camp.add_banner_layer(&pattern, &color) else {
+            return fail(tr!("message.foundry_settlements.loom_no_layer", "Order a banner first; a banner holds at most %s layers.", crate::core::loom_orders::MAX_LAYERS.to_string()));
+        };
+        say(host, tr!("message.foundry_settlements.loom_layer_added", "Added %s %s; the newest banner order now has %s layers.", short(&pattern).to_owned(), color, layers.to_string()));
+        Ok(layers as i32)
+    })
+}
+
 /// `/foundry loom [pattern color [count]]`: the banner orders; with a pattern and a colour orders `count` banners
 /// with that layer (default 1, 0 withdraws them). Three usages, as `tailor` has.
 fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(String, String)>, count: u32) -> Answer {
@@ -1086,6 +1105,9 @@ fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(Stri
         }
         for o in &camp.looming.orders {
             say(host, tr!("message.foundry_settlements.loom_set", "Loom order: %s %s x%s.", short(&o.pattern).to_owned(), o.color.clone(), o.left));
+            for (pattern, color) in &o.more {
+                say(host, tr!("message.foundry_settlements.loom_more", "  + %s %s", short(pattern).to_owned(), color.clone()));
+            }
         }
         Ok(camp.looming.orders.len() as i32)
     })
@@ -2383,6 +2405,10 @@ pub fn all() -> Vec<CommandRegistration> {
         // AP debug: the sewing orders; with an item (`<material>_<kind>`, e.g. `wool_shirt`) orders `count`
         // of it (default 1, 0 withdraws it).
         Command::op("foundry loom", 2).executes(|host, source, _| loom(host, source, None, 1)),
+        Command::op("foundry loom layer <pattern:word> <color:word>", 2).executes(|host, source, cmd| {
+            let text = |name| word(cmd, name).map(str::to_owned).unwrap_or_default();
+            loom_layer(host, source, text("pattern"), text("color"))
+        }),
         Command::op("foundry loom <pattern:word> <color:word>", 2)
             .executes(|host, source, cmd| loom(host, source, word(cmd, "pattern").zip(word(cmd, "color")).map(|(p, c)| (p.to_owned(), c.to_owned())), 1)),
         Command::op("foundry loom <pattern:word> <color:word> <count:integer(0,16)>", 2).executes(|host, source, cmd| {

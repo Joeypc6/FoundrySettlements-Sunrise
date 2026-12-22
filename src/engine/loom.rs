@@ -44,14 +44,12 @@ pub(super) fn pattern_ids(host: &dyn Host) -> Vec<String> {
     out
 }
 
-/// One loom step: uses a plain banner and one dye, keeps the pattern item; a failure leaves `staged` as it was.
+/// One loom step: uses a plain banner and one dye per layer, keeps the pattern items; a failure leaves `staged` as it was.
 pub(super) fn apply(
     host: &dyn Host,
     staged: &mut Cargo,
     banner: &str,
-    pattern: &str,
-    color: &str,
-    pattern_item: Option<&str>,
+    layers: &[(&str, &str, Option<&str>)],
 ) -> Result<(), Reason> {
     let mut work = Cargo {
         stacks: staged.stacks.clone(),
@@ -67,22 +65,25 @@ pub(super) fn apply(
     if work.inv_take(&resource, 1) != 1 {
         return Err(Reason::WaitingFor(banner.to_owned()));
     }
-    let dye = format!("minecraft:{color}_dye");
-    work.take_one(host, &dye)
-        .ok_or_else(|| Reason::WaitingFor(dye))?;
-    if let Some(item) = pattern_item {
-        let kept = work
-            .take_one(host, item)
-            .ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
-        work.inv_add(host, &kept);
+    let mut list = Vec::new();
+    for (pattern, color, pattern_item) in layers {
+        let dye = format!("minecraft:{color}_dye");
+        work.take_one(host, &dye)
+            .ok_or_else(|| Reason::WaitingFor(dye))?;
+        if let Some(item) = pattern_item {
+            let kept = work
+                .take_one(host, item)
+                .ok_or_else(|| Reason::WaitingFor((*item).to_owned()))?;
+            work.inv_add(host, &kept);
+        }
+        list.push(Tag::Compound(Compound::from([
+            (JavaString::from("pattern"), Tag::String((*pattern).into())),
+            (JavaString::from("color"), Tag::String((*color).into())),
+        ])));
     }
-    let layer = Tag::Compound(Compound::from([
-        (JavaString::from("pattern"), Tag::String(pattern.into())),
-        (JavaString::from("color"), Tag::String(color.into())),
-    ]));
     let patch = Compound::from([(
         JavaString::from("minecraft:banner_patterns"),
-        Tag::List(vec![layer]),
+        Tag::List(list),
     )]);
     let mut out = resource
         .to_stack(1)
@@ -162,14 +163,7 @@ mod tests {
     fn a_layer_is_appended_and_one_dye_used_once() {
         let host = host();
         let mut c = cargo(&host, &[(BANNER, 2), ("minecraft:red_dye", 3)]);
-        apply(
-            &host,
-            &mut c,
-            BANNER,
-            "minecraft:stripe_bottom",
-            "red",
-            None,
-        )
+        apply(&host, &mut c, BANNER, &[("minecraft:stripe_bottom", "red", None)])
         .unwrap();
         assert_eq!(count(&host, &c, "minecraft:red_dye"), 2);
         assert_eq!(count(&host, &c, BANNER), 2);
@@ -190,7 +184,7 @@ mod tests {
 
     fn refused_and_untouched(host: &FakeHost, c: &mut Cargo) {
         let before = c.stacks.clone();
-        let err = apply(host, c, BANNER, "minecraft:circle", "red", None);
+        let err = apply(host, c, BANNER, &[("minecraft:circle", "red", None)]);
         assert!(matches!(err, Err(Reason::WaitingFor(_))));
         assert_eq!(c.stacks, before, "a refused step changes nothing");
     }
@@ -203,7 +197,7 @@ mod tests {
         named_only.inv_add(&host, &stack(&host, "minecraft:red_dye", 2));
         refused_and_untouched(&host, &mut named_only);
         let mut patterned = cargo(&host, &[(BANNER, 1), ("minecraft:red_dye", 2)]);
-        apply(&host, &mut patterned, BANNER, "minecraft:stripe_bottom", "red", None).unwrap();
+        apply(&host, &mut patterned, BANNER, &[("minecraft:stripe_bottom", "red", None)]).unwrap();
         refused_and_untouched(&host, &mut patterned);
     }
 
@@ -213,7 +207,7 @@ mod tests {
         let mut c = cargo(&host, &[(BANNER, 2), ("minecraft:red_dye", 2)]);
         c.inv_add(&host, &named(&host, BANNER));
         for _ in 0..2 {
-            apply(&host, &mut c, BANNER, "minecraft:circle", "red", None).unwrap();
+            apply(&host, &mut c, BANNER, &[("minecraft:circle", "red", None)]).unwrap();
         }
         let mut sizes: Vec<usize> = c
             .stacks
@@ -235,11 +229,33 @@ mod tests {
     }
 
     #[test]
+    fn several_layers_stack_in_order_and_fail_together() {
+        let host = host();
+        let layers = [("minecraft:stripe_bottom", "red", None), ("minecraft:circle", "red", None)];
+        let mut short = cargo(&host, &[(BANNER, 1), ("minecraft:red_dye", 1)]);
+        let before = short.stacks.clone();
+        assert!(apply(&host, &mut short, BANNER, &layers).is_err());
+        assert_eq!(short.stacks, before);
+        let mut c = cargo(&host, &[(BANNER, 1), ("minecraft:red_dye", 2)]);
+        apply(&host, &mut c, BANNER, &layers).unwrap();
+        assert_eq!(count(&host, &c, "minecraft:red_dye"), 0);
+        let made = banner_layers(&host, &c);
+        let patterns: Vec<_> = made[0]
+            .iter()
+            .map(|l| match l {
+                Tag::Compound(l) => l.get(&JavaString::from("pattern")).cloned(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(patterns, layers.map(|(p, _, _)| Some(Tag::String(p.into()))));
+    }
+
+    #[test]
     fn the_pattern_item_is_kept() {
         let host = host();
         let item = "minecraft:flower_banner_pattern";
         let mut c = cargo(&host, &[(BANNER, 1), ("minecraft:red_dye", 1), (item, 1)]);
-        apply(&host, &mut c, BANNER, "minecraft:flower", "red", Some(item)).unwrap();
+        apply(&host, &mut c, BANNER, &[("minecraft:flower", "red", Some(item))]).unwrap();
         assert_eq!(count(&host, &c, item), 1);
         assert_eq!(count(&host, &c, "minecraft:red_dye"), 0);
     }
@@ -250,28 +266,14 @@ mod tests {
         let item = "minecraft:flower_banner_pattern";
         let mut no_dye = cargo(&host, &[(BANNER, 1), (item, 1)]);
         assert!(matches!(
-            apply(
-                &host,
-                &mut no_dye,
-                BANNER,
-                "minecraft:flower",
-                "red",
-                Some(item)
-            ),
+            apply(&host, &mut no_dye, BANNER, &[("minecraft:flower", "red", Some(item))]),
             Err(Reason::WaitingFor(_))
         ));
         assert_eq!(count(&host, &no_dye, BANNER), 1);
         assert!(banner_layers(&host, &no_dye)[0].is_empty());
         let mut no_item = cargo(&host, &[(BANNER, 1), ("minecraft:red_dye", 1)]);
         assert!(matches!(
-            apply(
-                &host,
-                &mut no_item,
-                BANNER,
-                "minecraft:flower",
-                "red",
-                Some(item)
-            ),
+            apply(&host, &mut no_item, BANNER, &[("minecraft:flower", "red", Some(item))]),
             Err(Reason::WaitingFor(_))
         ));
         assert_eq!(count(&host, &no_item, "minecraft:red_dye"), 1);
