@@ -54,6 +54,9 @@ pub enum Purpose {
     Travel {
         target: Pos,
     },
+    PeaceTalks {
+        faction: u8,
+    },
 }
 
 impl Default for Purpose {

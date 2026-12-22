@@ -1,0 +1,10 @@
+{
+  "category": "neutral",
+  "weight": 1.5,
+  "cooldown_days": 30,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "effects": [
+    { "type": "peace_talks" }
+  ]
+}

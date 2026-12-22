@@ -194,6 +194,7 @@ pub enum Click {
     // FACTIONS-EVO U1 (end)
     // KIDNAP K5 (begin)
     PayRansom { record: u32 },
+    SendNegotiator { id: ColonistId },
     ReadLetter { record: u32 },
     // KIDNAP K5 (end)
     // KIDNAP K9 (begin)
@@ -515,6 +516,13 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         // KIDNAP K5 (begin)
         Click::PayRansom { record } => {
             let _ = super::ransom::queue_pay(camp, *record, player);
+            Some(screen)
+        }
+        Click::SendNegotiator { id } => {
+            let now = camp.rt.last_tick.unwrap_or(0);
+            if let Err(why) = super::peace_talks::send(camp, *id, now) {
+                camp.rt.jail.notes.push(why);
+            }
             Some(screen)
         }
         Click::ReadLetter { record } => {

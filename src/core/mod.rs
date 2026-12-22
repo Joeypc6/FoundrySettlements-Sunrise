@@ -99,6 +99,7 @@ pub mod evolution;
 pub mod expansion;
 pub mod exposure;
 pub mod factions;
+pub mod peace_talks;
 pub mod diet;
 pub mod food;
 pub mod goodwill;
@@ -267,6 +268,9 @@ mod rules_tests;
 #[cfg(test)]
 #[path = "tests/events_framework_tests.rs"]
 mod events_framework_tests;
+#[cfg(test)]
+#[path = "tests/peace_talks_tests.rs"]
+mod peace_talks_tests;
 #[cfg(test)]
 mod tests;
 

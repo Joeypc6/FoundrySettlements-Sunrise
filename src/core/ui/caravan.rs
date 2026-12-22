@@ -57,6 +57,7 @@ fn purpose_key(p: Purpose) -> &'static str {
         Purpose::Expedition { .. } => "screen.foundry_settlements.caravan_purpose_expedition",
         Purpose::Rescue { .. } => "screen.foundry_settlements.caravan_purpose_rescue",
         Purpose::Travel { .. } => "screen.foundry_settlements.caravan_purpose_travel",
+        Purpose::PeaceTalks { .. } => "screen.foundry_settlements.caravan_purpose_peace_talks",
     }
 }
 
@@ -417,7 +418,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
             draft.purpose = match draft.purpose {
                 Purpose::Expedition { site, .. } => Purpose::Trade { site, faction: 0 },
                 Purpose::Trade { .. } => Purpose::Travel { target: draft.destination },
-                Purpose::Travel { .. } | Purpose::Rescue { .. } => Purpose::Expedition { site: None, kind: ExpeditionKind::Scout },
+                Purpose::Travel { .. } | Purpose::Rescue { .. } | Purpose::PeaceTalks { .. } => Purpose::Expedition { site: None, kind: ExpeditionKind::Scout },
             };
         }
         CaravanClick::ToggleMode => {

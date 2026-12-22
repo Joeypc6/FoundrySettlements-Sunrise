@@ -295,6 +295,8 @@ pub struct EventState {
     pub last_tick: u64,
     #[serde(default)]
     pub log: Vec<super::event_log::Entry>,
+    #[serde(default)]
+    pub peace_talks: Option<super::peace_talks::Invitation>,
 }
 
 fn shipped_registry() -> Arc<EventRegistry> {
@@ -489,6 +491,11 @@ impl Camp {
         if def.effects.iter().any(|step| matches!(step, EffectStep::PrisonBreak {})) && !self.can_plot_break() {
             return false;
         }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::PeaceTalks {}))
+            && !super::peace_talks::can_invite(self)
+        {
+            return false;
+        }
         if self.event_drought(now) && def.effects.iter().any(|step| matches!(step, EffectStep::Weather { kind: event_registry::WeatherKind::Rain | event_registry::WeatherKind::Thunder, .. })) {
             return false;
         }
@@ -586,6 +593,7 @@ impl Camp {
         self.weather_events_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
+        super::peace_talks::expire(self, now);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
             let _ = self.fire_event_by_id(w, now, &id, at);
             return;
@@ -741,6 +749,7 @@ impl Camp {
                 let Some(faction) = self.tax_faction() else { return false };
                 self.begin_caravan(w, now, TraderKind::TaxCollector, faction)
             }
+            EffectStep::PeaceTalks {} => super::peace_talks::invite(self, now, seed),
             EffectStep::Weather { kind, duration_ticks } => {
                 use event_registry::WeatherKind;
                 let duration = duration_ticks.roll(seed) as i32;

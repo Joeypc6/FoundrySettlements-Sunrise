@@ -7,8 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 31] = [
-pub const SHIPPED_EVENTS: [(&str, &str); 31] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 32] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -40,9 +39,10 @@ pub const SHIPPED_EVENTS: [(&str, &str); 31] = [
     ("foundry_settlements:prison_break", include_str!("../../data/foundry_settlements/foundry_events/prison_break.json")),
     ("foundry_settlements:ash_fall", include_str!("../../data/foundry_settlements/foundry_events/ash_fall.json")),
     ("foundry_settlements:disease_outbreak", include_str!("../../data/foundry_settlements/foundry_events/disease_outbreak.json")),
+    ("foundry_settlements:peace_talks", include_str!("../../data/foundry_settlements/foundry_events/peace_talks.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 25] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 26] = [
     "weather",
     "health",
     "mood",
@@ -68,6 +68,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 25] = [
     "prison_break",
     "ash_fall",
     "disease_outbreak",
+    "peace_talks",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -344,6 +345,7 @@ pub enum EffectStep {
     TaxCollector {},
     PrisonBreak {},
     DiseaseOutbreak { count: IntRange },
+    PeaceTalks {},
     Weather { kind: WeatherKind, duration_ticks: IntRange },
     Health { kind: HealthKind, #[serde(default)] amount: Option<f32>, #[serde(default)] targets: MoodTargets },
     Mood {
@@ -622,7 +624,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} => Ok(()),
+            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} => Ok(()),
         }
     }
 }
