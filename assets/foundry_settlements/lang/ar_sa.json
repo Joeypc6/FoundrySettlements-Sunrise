@@ -3778,6 +3778,7 @@
   "thought.foundry_settlements.calm_wind": "نسيم هادئ",
   "thought.foundry_settlements.ash_outdoors": "في الخارج تحت الرماد",
   "thought.foundry_settlements.cursed": "تحت لعنة",
+  "thought.foundry_settlements.war_machine_dread": "آلة حرب تطنّ في الجوار",
   "thought.foundry_settlements.ash_sickness": "مريض من استنشاق الرماد",
   "message.foundry_settlements.health_none": "الكائن %s غير معروف.",
   "message.foundry_settlements.health_header": "الكائن %s: الجسد %s، مقياس الصحة %s، حجم الجسد %s",

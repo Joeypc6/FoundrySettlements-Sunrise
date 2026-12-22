@@ -241,6 +241,17 @@ pub const CURSED: ThoughtDef = ThoughtDef {
     nullified_by: &[],
 };
 
+pub const WAR_MACHINE_DREAD: ThoughtDef = ThoughtDef {
+    key: "war_machine_dread",
+    lang: "thought.foundry_settlements.war_machine_dread",
+    en: "A war machine hums nearby",
+    raw: -5,
+    span: DAY / 4,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
 /// Every def the engine can name by key (lanes add theirs here).
 pub const KNOWN: &[&ThoughtDef] = &[
     &CATHARSIS,
@@ -256,6 +267,7 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &ASH_OUTDOORS,
     &ASH_SICKNESS,
     &CURSED,
+    &WAR_MACHINE_DREAD,
     &IN_DARKNESS,
     &BROWNOUT_DARKNESS,
     &BROWNOUT_FOOD_RISK,

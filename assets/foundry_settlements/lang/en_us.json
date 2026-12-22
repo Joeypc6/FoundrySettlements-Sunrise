@@ -3764,6 +3764,7 @@
   "thought.foundry_settlements.calm_wind": "Calm wind",
   "thought.foundry_settlements.ash_outdoors": "Out in the ash fall",
   "thought.foundry_settlements.cursed": "Under a curse",
+  "thought.foundry_settlements.war_machine_dread": "A war machine hums nearby",
   "thought.foundry_settlements.ash_sickness": "Sick from breathing ash",
   "message.foundry_settlements.health_none": "%s is not a known creature.",
   "message.foundry_settlements.health_header": "%s: body %s, health scale %s, body size %s",

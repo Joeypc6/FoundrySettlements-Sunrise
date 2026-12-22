@@ -1,10 +1,11 @@
-//! EV22 (#455): a dormant war machine wreck lands nearby, wakes when damaged and drops rare parts when destroyed.
+//! EV22/EV23 (#455, #456): a war machine wreck lands nearby, saps mood while it stands, wakes with guards and drops rare parts.
 
 use super::camp::Camp;
 use super::event_structures as es;
+use super::event_registry::MobDisposition;
 use super::events::EventMarker;
 use super::traders::DAY;
-use super::{BlockView, Pos, World};
+use super::{BlockView, Pos, World, thoughts};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,9 @@ pub const MIN_DISTANCE: u32 = 16;
 pub const MAX_DISTANCE: u32 = 48;
 pub const MARKER_ID: &str = "event-war_machine";
 pub const SIZE: Pos = [3, 2, 3];
+pub const GUARD: &str = "minecraft:vindicator";
+pub const GUARDS: u32 = 3;
+pub const AURA_RADIUS: i32 = 100;
 /// Offsets from the wreck's low corner and the block placed there.
 pub const PARTS: [(Pos, &str); 8] = [
     ([1, 0, 1], "minecraft:blast_furnace"),
@@ -141,8 +145,10 @@ impl Camp {
             w.block(p) == BlockView::Unloaded || w.block_id(p).as_deref() == Some(id)
         });
         let destroyed = machine.intact.is_empty();
+        let mut woke = false;
         if machine.phase == Phase::Dormant && machine.intact.len() < PARTS.len() {
             machine.phase = Phase::Awake;
+            woke = true;
             if !destroyed {
                 self.rt.jail.notes.push(line!(
                     "message.foundry_settlements.war_machine_woke",
@@ -150,11 +156,15 @@ impl Camp {
                 ));
             }
         }
+        let centre = machine.centre();
+        if woke {
+            w.spawn_event_mobs(GUARD, [at[0] + SIZE[0], at[1], at[2]], GUARDS, MobDisposition::Hostile);
+        }
         if !destroyed {
             self.mark_war_machine(now);
+            self.war_machine_aura(w, centre, now);
             return;
         }
-        let centre = machine.centre();
         self.trade.events.war_machine = None;
         self.trade.events.markers.retain(|m| m.id != MARKER_ID);
         for (item, count) in RARE_PARTS {
@@ -164,5 +174,19 @@ impl Camp {
             "message.foundry_settlements.war_machine_destroyed",
             "The war machine is destroyed! Rare parts lie in its wreckage."
         ));
+    }
+
+    /// Unloaded colonists count as in range, as area mood effects do.
+    fn war_machine_aura(&mut self, w: &dyn World, centre: Pos, now: u64) {
+        let range = f64::from(AURA_RADIUS);
+        for c in self.colonists.iter_mut().filter(|c| c.prisoner.is_none()) {
+            let near = w.colonist_pos(c.id).is_none_or(|p| {
+                let (dx, dz) = (p[0] - f64::from(centre[0]), p[2] - f64::from(centre[2]));
+                dx * dx + dz * dz <= range * range
+            });
+            if near {
+                c.thoughts.add(&thoughts::WAR_MACHINE_DREAD, now, &c.traits);
+            }
+        }
     }
 }

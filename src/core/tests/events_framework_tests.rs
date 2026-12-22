@@ -1106,6 +1106,50 @@ fn war_machine_wakes_when_damaged_and_drops_rare_parts_when_destroyed() {
     assert_eq!(world.spawned_items.len(), war_machine::RARE_PARTS.len());
 }
 
+fn dreads(camp: &Camp) -> usize {
+    camp.colonists
+        .iter()
+        .filter(|c| c.thoughts.list.iter().any(|t| t.key == "war_machine_dread"))
+        .count()
+}
+
+#[test]
+fn war_machine_saps_mood_while_it_stands() {
+    let (mut camp, mut world) = war_machine_landed();
+    camp.events_step(&mut world, 200);
+    camp.events_step(&mut world, 300);
+    assert_eq!(dreads(&camp), camp.colonists.len());
+    assert!(camp.colonists.iter().all(|c| c.thoughts.list.iter().filter(|t| t.key == "war_machine_dread").count() == 1));
+}
+
+#[test]
+fn war_machine_aura_stops_past_its_range() {
+    let (mut camp, mut world) = war_machine_landed();
+    let machine = camp.trade.events.war_machine.as_mut().unwrap();
+    machine.at = [war_machine::AURA_RADIUS + 50, 64, 0];
+    for (i, (_, id)) in war_machine::PARTS.iter().enumerate() {
+        world.blocks.insert(machine.part_pos(i), (*id).to_owned());
+    }
+    camp.events_step(&mut world, 200);
+    assert!(camp.trade.events.war_machine.is_some());
+    assert_eq!(dreads(&camp), 0);
+}
+
+#[test]
+fn war_machine_spawns_guards_once_on_waking() {
+    let (mut camp, mut world) = war_machine_landed();
+    camp.events_step(&mut world, 200);
+    assert!(world.spawned_mobs.is_empty());
+    let wreck = camp.trade.events.war_machine.clone().unwrap();
+    world.blocks.remove(&wreck.part_pos(1));
+    camp.events_step(&mut world, 300);
+    let saved = serde_json::to_string(&camp.trade.events).unwrap();
+    camp.trade.events = serde_json::from_str(&saved).unwrap();
+    camp.events_step(&mut world, 400);
+    assert_eq!(world.spawned_mobs.len(), 1);
+    assert_eq!((world.spawned_mobs[0].0.as_str(), world.spawned_mobs[0].2), (war_machine::GUARD, war_machine::GUARDS));
+}
+
 #[test]
 fn war_machine_without_room_cools_down() {
     let mut camp = test_camp(5);

@@ -3764,6 +3764,7 @@
   "thought.foundry_settlements.calm_wind": "Sanfter Wind",
   "thought.foundry_settlements.ash_outdoors": "Draußen im Ascheregen",
   "thought.foundry_settlements.cursed": "Verflucht",
+  "thought.foundry_settlements.war_machine_dread": "Eine Kriegsmaschine brummt in der Nähe",
   "thought.foundry_settlements.ash_sickness": "Krank vom Ascheeinatmen",
   "message.foundry_settlements.health_none": "%s ist kein bekanntes Lebewesen.",
   "message.foundry_settlements.health_header": "%s: Körper %s, Gesundheitsfaktor %s, Körpergröße %s",
