@@ -96,6 +96,7 @@ pub mod easy_events;
 pub mod bandit_camp;
 pub mod war_machine;
 pub mod siege_camp;
+pub mod curse_stone;
 pub mod event_log;
 pub mod faction_demand;
 pub mod faction_politics;

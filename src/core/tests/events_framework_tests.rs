@@ -332,7 +332,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 38, "expected 38 shipped events, got {count}");
+    assert_eq!(count, 39, "expected 39 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -368,6 +368,7 @@ fn shipped_event_files_parse_and_validate() {
         "bandit_camp",
         "war_machine",
         "siege_camp",
+        "curse_stone",
         "faction_politics",
         "airship_trader",
         "disease_outbreak",
