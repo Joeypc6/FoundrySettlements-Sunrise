@@ -15,7 +15,7 @@ Comment `/claim` on an open issue before starting work so two contributors do no
 
 ## Setup
 
-The mod pins Sunrise main `206002f75491e35945f17d62335632c81f4a8c73` (`sunrise-mod.toml`). **No SDK is published for
+The mod pins Sunrise main `b3c3cd6483aad2734f6c57e2bd58477cc0819623` (`sunrise-mod.toml`). **No SDK is published for
 that commit yet**, so you need a local Sunrise developer build:
 
 1. Check out [sunrise-org/sunrise](https://github.com/sunrise-org/sunrise) at that commit.

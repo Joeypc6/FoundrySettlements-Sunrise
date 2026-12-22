@@ -404,6 +404,7 @@ impl Hooks for Mod {
     /// Tough, Delicate and Nimble colonists take less, more or no damage; no hit leaves a colonist whose body lives under 1 health.
     fn living_damage_pre(&self, level: &mut dyn HitHost, event: &mut LivingDamagePreEvent<'_>) {
         if event.kind == engine::COLONIST {
+            engine::armour_wear::note(event.entity, event.source.damage_type, &event.container);
             let health = level.victim().and_then(|v| v.health());
             engine::colonist_damage(event.entity, health, &mut event.container);
         }
@@ -853,6 +854,7 @@ impl Hooks for Mod {
         engine::potion_execution::reset();
         engine::burns::reset();
         engine::world::reset_colonist_hits();
+        engine::armour_wear::reset();
         engine::filth::reset();
         engine::raid_world::reset();
         engine::raiders::reset();

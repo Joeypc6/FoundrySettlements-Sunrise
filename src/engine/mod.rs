@@ -20,6 +20,7 @@ pub mod buildings;
 pub mod burns;
 pub mod children;
 mod action_poses;
+pub mod armour_wear;
 mod bow_ammo;
 mod crossbow;
 pub(crate) use crossbow::projectile_joined as crossbow_arrow_joined;
@@ -343,6 +344,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         hitscan::debug::sync(host, level, time.max(0) as u64);
     }
     village_infect::tick(host, level);
+    armour_wear::level_tick(host, level);
     // VILLAGES-V1: every level's joins, before the overworld-only return
     villages::drain(host, level);
     if host.level(DIMENSION) != Some(level) {

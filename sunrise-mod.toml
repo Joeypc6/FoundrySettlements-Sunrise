@@ -11,8 +11,8 @@ credits = "Citizen models and textures from MineColonies by ldtteam (GPL-3.0)."
 
 [native]
 game = "26.3"
-# Pinned to Sunrise main 206002f754 (review rollup 306, sunrise#8379). No SDK is published for it yet: the local developer build signs one.
-sunrise = "206002f75491e35945f17d62335632c81f4a8c73"
+# Pinned to Sunrise main b3c3cd6483 (LivingRef::hurt_armor, sunrise#8470). No SDK is published for it yet: the local developer build signs one.
+sunrise = "b3c3cd6483aad2734f6c57e2bd58477cc0819623"
 
 [dependencies]
 # Optional: colonist and block lines in Jade (src/engine/jade.rs).
