@@ -322,6 +322,9 @@ impl Camp {
         if !self.can(issuer, perm) || !super::claims::Claim::of(self).holds(pos) {
             return Err(Reason::Protected);
         }
+        if matches!(kind, BlockOrderKind::Place { item, .. } if item == super::rf_converter::RF_CONVERTER_BLOCK) && super::research_effects::converter_gate(self).is_err() {
+            return Err(Reason::Refused("research needed".into()));
+        }
         let live = w.block(pos);
         let own_block = |id: &str| id.starts_with("foundry_settlements:");
         let ours = live.id().is_some_and(own_block) || matches!(kind, BlockOrderKind::Break { expect, .. } if own_block(expect));

@@ -3555,6 +3555,7 @@
   "screen.foundry_settlements.hall_battery_idle": "Batterien: %s/%s EU · Kein Verbrauch",
   "screen.foundry_settlements.hall_power_ok": "Strom: %s/%s EU/t · Speicher %s/%s EU · OK",
   "screen.foundry_settlements.hall_power_brownout": "Strom: %s/%s EU/t · Speicher %s/%s EU · UNTERVERSORGUNG (%s abgeworfen)",
+  "screen.foundry_settlements.hall_power_external": "Extern (RF-Wandler): %s RF/t ein, %s EU/t",
   "perk.foundry_settlements.grounded": "Geerdet",
   "perk.foundry_settlements.circuit_savant": "Schaltungskenner",
   "perk.foundry_settlements.master_electrician": "Meisterelektriker",

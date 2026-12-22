@@ -1,5 +1,7 @@
+use super::Line;
 use super::power::{Face, VoltageTier};
 use super::rules::Rules;
+use crate::line;
 use serde::{Deserialize, Serialize};
 
 pub const RF_CONVERTER_BLOCK: &str = "foundry_settlements:rf_converter";
@@ -63,6 +65,28 @@ impl RfConverterState {
 
     pub const fn wear_percent(&self) -> u32 {
         ((self.wear as u64 * 100) / MAX_WEAR_TICKS as u64) as u32
+    }
+
+    /// The one readout the multimeter and Jade both show.
+    pub fn readout_line(&self, rules: &Rules) -> Line {
+        if !rules.power_enabled || !rules.power_rf_converter {
+            return line!("message.foundry_settlements.power_meter_rf_converter_disabled", "RF->LV Converter: disabled by power_rf_converter rule.");
+        }
+        if rules.power_rf_wear && self.is_worn_out() {
+            return line!("message.foundry_settlements.power_meter_rf_converter_worn", "RF->LV Converter: worn out (100%% wear) and needs repair.");
+        }
+        let eff = clamp_efficiency(rules.power_rf_efficiency_percent);
+        line!(
+            "message.foundry_settlements.power_meter_rf_converter",
+            "RF->LV Converter (%s%% eff, %s%% loss): %s RF/t in -> %s EU/t out, buffer %s/%s EU, wear %s%%.",
+            eff,
+            100 - eff,
+            self.last_rf_in,
+            self.last_eu_out,
+            self.stored_eu,
+            self.capacity_eu(),
+            self.wear_percent()
+        )
     }
 
     pub fn repair(&mut self) {

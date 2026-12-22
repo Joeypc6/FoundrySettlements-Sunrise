@@ -162,6 +162,7 @@ pub fn layout(tree: &rt::Tree) -> Layout {
         }).collect();
         if node.id == "foundry/sterile_tiles" { unlocks.push("foundry_settlements:sterile_tile".into()); }
         if node.id == "foundry/advanced_medicine" { unlocks.push("foundry_settlements:advanced_medicine".into()); }
+        if node.id == crate::core::research_effects::RF_CONVERTER_RESEARCH { unlocks.push(crate::core::rf_converter::RF_CONVERTER_BLOCK.into()); }
         let mut seen = HashSet::new();
         unlocks.retain(|icon| seen.insert(icon.clone()));
         unlocks.truncate(MAX_UNLOCK_ICONS);
