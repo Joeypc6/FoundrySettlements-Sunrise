@@ -48,7 +48,7 @@ impl World for Land {
         match self.event_flood_probe(p) {
             FloodProbe::Solid => BlockView::Block {
                 id: "minecraft:stone".into(),
-                props: Default::default(),
+                mature: false,
             },
             _ => BlockView::Air,
         }
