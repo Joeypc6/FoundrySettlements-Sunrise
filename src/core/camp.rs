@@ -1092,6 +1092,8 @@ pub struct Camp {
     /// #524: the player's explicit furnace orders.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub furnace_orders: Vec<super::furnace_orders::FurnaceOrder>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub machine_runs: Vec<super::recipes::run::MachineRun>,
     /// #682: colonists' requests, promises and their log.
     #[serde(default, skip_serializing_if = "super::colonist_requests::RequestBook::is_empty")]
     pub asks: super::colonist_requests::RequestBook,
@@ -1399,6 +1401,7 @@ impl Camp {
             mining: Default::default(),
             crafting: Default::default(),
             furnace_orders: Vec::new(),
+            machine_runs: Vec::new(),
             asks: Default::default(),
             diet: Default::default(),
             needs: Default::default(),
@@ -4695,6 +4698,10 @@ impl Camp {
                     Ok(true)
                 }
             }
+            Action::MachineRun { run } => {
+                let at = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| s.at).ok_or(Reason::NoStation)?;
+                self.work_machine_run(i, w, *run, at, now)
+            }
             Action::Put { to, face, item, count } => {
                 let have = w.cargo(id).get(item).copied().unwrap_or(0);
                 let want = (*count).min(have);
@@ -6957,6 +6964,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Collect { item } => line!("job.foundry_settlements.collect", "Pick up %s", Arg::item(item)),
         Detail::MachineLoad { item, .. } => line!("job.foundry_settlements.load", "Load %s", Arg::item(item)),
         Detail::MachineUnload { item, .. } => line!("job.foundry_settlements.unload", "Unload %s", Arg::item(item)),
+        Detail::MachineRun { .. } => line!("job.foundry_settlements.machine_run", "Run a machine at %s", at(job.at)),
         Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", short(kind)),
         Detail::Tidy { block, .. } if super::beauty::is_filth_block(block) => {
             let name = super::filth::Kind::of_block(block).map_or_else(|| Arg::item(block), |k| k.line().into());

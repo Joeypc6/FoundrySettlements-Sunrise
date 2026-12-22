@@ -1,0 +1,484 @@
+//! #709: a planned machine step carried out by colonists: fetch, load, wait, collect, store.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::plan::{Source, Step};
+use super::{Ingredient, Recipe};
+use crate::core::camp::{Camp, TaskKind};
+use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
+use crate::core::{ColonistId, Counts, FUELS, Face, Pos, Reason, World, manhattan};
+
+const POLL_TICKS: u32 = 20;
+const SLOT_MAX: u64 = 64;
+
+/// One batch for one machine: what goes in, what must come out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineBatch {
+    /// The machine's block id.
+    pub machine: String,
+    pub inputs: Vec<(String, u32)>,
+    pub outputs: Vec<(String, u32)>,
+    /// Expected processing time of the whole batch.
+    pub ticks: u64,
+    pub powered: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatchError {
+    /// Fluids, unresolved tags or reusable inputs.
+    Unsupported,
+    /// More than one stack in a slot.
+    TooLarge,
+    /// The step is done by hand, not in machine slots.
+    NotAMachine,
+}
+
+impl MachineBatch {
+    /// The batch of one planner step and the graph recipe it runs.
+    pub fn from_step(step: &Step, recipe: &Recipe) -> Result<Self, BatchError> {
+        let machine = step.machine.kind.0.clone();
+        if machine == "minecraft:crafting_table" {
+            return Err(BatchError::NotAMachine);
+        }
+        let mut inputs = BTreeMap::<String, u64>::new();
+        for a in &step.allocations {
+            let Ingredient::Item { id, .. } = &a.stack.ingredient else {
+                return Err(BatchError::Unsupported);
+            };
+            if a.reusable || matches!(a.source, Source::Gather(_)) {
+                return Err(BatchError::Unsupported);
+            }
+            *inputs.entry(id.clone()).or_default() += a.stack.amount;
+        }
+        let mut outputs = Vec::new();
+        for s in &step.outputs {
+            let Ingredient::Item { id, .. } = &s.ingredient else {
+                return Err(BatchError::Unsupported);
+            };
+            outputs.push((id.clone(), slot(s.amount)?));
+        }
+        if inputs.is_empty() || outputs.is_empty() {
+            return Err(BatchError::Unsupported);
+        }
+        Ok(Self {
+            machine,
+            inputs: inputs
+                .into_iter()
+                .map(|(i, n)| Ok((i, slot(n)?)))
+                .collect::<Result<_, BatchError>>()?,
+            outputs,
+            ticks: recipe.time_ticks.unwrap_or(200).saturating_mul(step.runs),
+            powered: recipe.energy.is_some_and(|e| e > 0),
+        })
+    }
+
+    fn burns_fuel(&self) -> bool {
+        matches!(
+            self.machine.as_str(),
+            "minecraft:furnace" | "minecraft:blast_furnace" | "minecraft:smoker"
+        )
+    }
+
+    /// How many of `fuel` burn long enough for the batch.
+    fn fuel_needed(&self, fuel: &str) -> u32 {
+        let per_item: u64 = match fuel {
+            "minecraft:coal" | "minecraft:charcoal" => 1600,
+            "minecraft:oak_log" | "minecraft:oak_planks" => 300,
+            _ => 200,
+        };
+        // Blast furnaces and smokers burn twice as fast as they are timed.
+        let speed = if self.machine == "minecraft:furnace" {
+            1
+        } else {
+            2
+        };
+        u32::try_from((self.ticks * speed).div_ceil(per_item))
+            .unwrap_or(u32::MAX)
+            .clamp(1, 64)
+    }
+
+    /// How long a loaded machine may stay silent before the colonist gives up for now.
+    fn patience(&self) -> u64 {
+        self.ticks.saturating_mul(2).saturating_add(200)
+    }
+}
+
+fn slot(n: u64) -> Result<u32, BatchError> {
+    if n == 0 || n > SLOT_MAX {
+        Err(BatchError::TooLarge)
+    } else {
+        Ok(n as u32)
+    }
+}
+
+/// A batch the camp still owes; saved so a loaded machine is never forgotten.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineRun {
+    pub id: u32,
+    pub batch: MachineBatch,
+    /// The machine chosen; fixed once loaded.
+    pub at: Option<Pos>,
+    pub loaded: bool,
+    pub cancelled: bool,
+    #[serde(default)]
+    pub fuel: Option<(String, u32)>,
+    /// When the current wait for output began.
+    #[serde(default)]
+    pub since: u64,
+}
+
+impl Camp {
+    pub fn start_machine_run(&mut self, batch: MachineBatch) -> u32 {
+        let id = self.next();
+        self.machine_runs.push(MachineRun {
+            id,
+            batch,
+            at: None,
+            loaded: false,
+            cancelled: false,
+            fuel: None,
+            since: 0,
+        });
+        self.rt.last_plan = None;
+        id
+    }
+
+    /// Withdraws a batch; what is already in the machine is brought back to storage.
+    pub fn cancel_machine_run(&mut self, id: u32) {
+        let claimed = self.rt.claims.contains_key(&JobKey::MachineRun { run: id });
+        if let Some(run) = self.machine_runs.iter_mut().find(|r| r.id == id) {
+            run.cancelled = true;
+        }
+        self.machine_runs
+            .retain(|r| r.id != id || r.loaded || claimed);
+        self.rt.last_plan = None;
+    }
+
+    fn machines_of(&self, w: &dyn World, kind: &str) -> Vec<Pos> {
+        let is = |p: Pos| w.block(p).id() == Some(kind) && !self.machines.iter().any(|m| m.at == p);
+        let mut found: Vec<Pos> = self
+            .rt
+            .smelters
+            .iter()
+            .chain(self.rt.stations.iter())
+            .copied()
+            .chain(self.workplaces.iter().map(|wp| wp.station))
+            .chain(
+                self.orders
+                    .iter()
+                    .filter(|o| o.done)
+                    .flat_map(|o| (0..o.blueprint.parts.len()).map(|k| o.part_pos(k))),
+            )
+            .filter(|&p| is(p))
+            .collect();
+        let (c, r) = (self.center, self.radius.min(16));
+        for y in c[1] - 4..=c[1] + 4 {
+            for x in c[0] - r..=c[0] + r {
+                for z in c[2] - r..=c[2] + r {
+                    if is([x, y, z]) {
+                        found.push([x, y, z]);
+                    }
+                }
+            }
+        }
+        found.sort_by_key(|&p| (manhattan(p, c), p));
+        found.dedup();
+        found
+    }
+
+    /// Empty but for fuel, and nobody else is using or heading to it.
+    fn machine_free(&self, w: &dyn World, at: Pos, run: u32, batch: &MachineBatch) -> bool {
+        w.container(at).is_some_and(|c| {
+            c.keys()
+                .all(|i| batch.burns_fuel() && FUELS.contains(&i.as_str()))
+        }) && !self
+            .machine_runs
+            .iter()
+            .any(|r| r.id != run && r.at == Some(at))
+            && !self
+                .colonists
+                .iter()
+                .filter_map(|c| c.task.as_ref())
+                .filter(|t| t.kind != TaskKind::Job(JobKey::MachineRun { run }))
+                .flat_map(|t| t.stages.iter())
+                .any(|s| matches!(&s.action, Action::Put { to, .. } if *to == at))
+    }
+
+    pub(crate) fn plan_machine_runs(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        // The furnace planners must not empty or refill a machine that holds a batch.
+        board.retain(|j| {
+            !matches!(
+                j.key,
+                JobKey::CookLoad { .. }
+                    | JobKey::CookUnload { .. }
+                    | JobKey::SmeltLoad { .. }
+                    | JobKey::SmeltUnload { .. }
+            ) || !self
+                .machine_runs
+                .iter()
+                .any(|r| r.loaded && r.at == Some(j.at))
+        });
+        let claims = &self.rt.claims;
+        self.machine_runs.retain(|r| {
+            !r.cancelled || r.loaded || claims.contains_key(&JobKey::MachineRun { run: r.id })
+        });
+        for k in 0..self.machine_runs.len() {
+            let run = self.machine_runs[k].clone();
+            let key = JobKey::MachineRun { run: run.id };
+            let at = if run.loaded || self.rt.claims.contains_key(&key) {
+                run.at
+            } else {
+                let free = self
+                    .machines_of(w, &run.batch.machine)
+                    .into_iter()
+                    .find(|&p| {
+                        !board.iter().any(|j| j.at == p)
+                            && self.machine_free(w, p, run.id, &run.batch)
+                    });
+                self.machine_runs[k].at = free;
+                free
+            };
+            let Some(at) = at else { continue };
+            board.push(Job {
+                key,
+                at,
+                urgent: false,
+                detail: Detail::MachineRun { run: run.id },
+            });
+        }
+    }
+
+    pub(crate) fn stage_machine_run(
+        &mut self,
+        w: &dyn World,
+        run: u32,
+        at: Pos,
+        cargo: &Counts,
+        stages: &mut Vec<Stage>,
+        reserved: &mut Vec<(Pos, String, u32)>,
+    ) -> Result<(), Reason> {
+        let Some(k) = self.machine_runs.iter().position(|r| r.id == run) else {
+            return Err(Reason::Refused("order withdrawn".into()));
+        };
+        let mut entry = self.machine_runs[k].clone();
+        let batch = &entry.batch;
+        let inside = w.container(at).ok_or(Reason::NoStation)?;
+        let dest = self
+            .rt
+            .stockpiles
+            .iter()
+            .copied()
+            .min_by_key(|p| manhattan(*p, at))
+            .ok_or(Reason::NoStorageSpace)?;
+        if !entry.cancelled {
+            if !entry.loaded {
+                for (item, n) in &batch.inputs {
+                    self.fetch(w, item, *n, at, cargo, stages, reserved)?;
+                }
+                entry.fuel = None;
+            }
+            let waiting = batch.inputs.iter().any(|(i, _)| inside.contains_key(i));
+            if batch.burns_fuel()
+                && (!entry.loaded || waiting)
+                && !inside.keys().any(|i| FUELS.contains(&i.as_str()))
+            {
+                let fuel = FUELS
+                    .iter()
+                    .find(|f| self.stock(w, f) >= batch.fuel_needed(f))
+                    .ok_or_else(|| Reason::WaitingFor(FUELS[0].to_owned()))?;
+                let n = batch.fuel_needed(fuel);
+                self.fetch(w, fuel, n, at, cargo, stages, reserved)?;
+                entry.fuel = Some(((*fuel).to_owned(), n));
+            }
+        }
+        let load = self.workstation_ticks(at, POLL_TICKS);
+        stages.push(Stage::timed(at, Action::MachineRun { run }, load));
+        // Stores whatever ends up carried: the products, or everything taken back after a cancel.
+        for (item, n) in entry
+            .batch
+            .outputs
+            .iter()
+            .chain(entry.batch.inputs.iter())
+            .chain(entry.fuel.iter())
+        {
+            stages.push(Stage::new(
+                dest,
+                Action::Put {
+                    to: dest,
+                    face: Face::Up,
+                    item: item.clone(),
+                    count: *n,
+                },
+            ));
+        }
+        self.machine_runs[k] = entry;
+        Ok(())
+    }
+
+    fn machine_take(
+        &mut self,
+        w: &mut dyn World,
+        who: ColonistId,
+        at: Pos,
+        item: &str,
+        n: u32,
+        now: u64,
+    ) -> Result<u32, Reason> {
+        let there = w
+            .container(at)
+            .and_then(|c| c.get(item).copied())
+            .unwrap_or(0)
+            .min(n);
+        if there == 0 {
+            return Ok(0);
+        }
+        let got = w.take(who, at, Face::Down, item, there)?;
+        let held = w.cargo(who).get(item).copied().unwrap_or(0);
+        self.ledger_took(who, at, item, got, now, held, 0);
+        Ok(got)
+    }
+
+    /// Takes back what a batch put in.
+    fn unload_machine(
+        &mut self,
+        w: &mut dyn World,
+        who: ColonistId,
+        at: Pos,
+        run: &MachineRun,
+        now: u64,
+    ) -> Result<(), Reason> {
+        for (item, n) in run.batch.inputs.iter().chain(run.fuel.iter()) {
+            self.machine_take(w, who, at, item, *n, now)?;
+        }
+        Ok(())
+    }
+
+    fn feed_machine(
+        &mut self,
+        w: &mut dyn World,
+        who: ColonistId,
+        at: Pos,
+        (item, n, face): (&str, u32, Face),
+        now: u64,
+    ) -> Result<(), Reason> {
+        if w.cargo(who).get(item).copied().unwrap_or(0) < n {
+            return Err(Reason::WaitingFor(item.to_owned()));
+        }
+        let moved = w.put(who, at, face, item, n)?;
+        if moved > 0 {
+            self.ledger_put(who, at, item, moved, now);
+        }
+        if moved < n {
+            Err(Reason::NoStorageSpace)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// One visit to the machine; `Ok(false)` keeps the colonist waiting beside it.
+    pub(crate) fn work_machine_run(
+        &mut self,
+        i: usize,
+        w: &mut dyn World,
+        id: u32,
+        at: Pos,
+        now: u64,
+    ) -> Result<bool, Reason> {
+        let who = self.colonists[i].id;
+        let Some(k) = self.machine_runs.iter().position(|r| r.id == id) else {
+            return Ok(true);
+        };
+        let mut run = self.machine_runs[k].clone();
+        if run.cancelled {
+            if run.loaded {
+                self.unload_machine(w, who, at, &run, now)?;
+            }
+            self.machine_runs.remove(k);
+            return Ok(true);
+        }
+        let unpowered = run.batch.powered
+            && w.block(at).id() == Some(crate::core::power_machines::ELECTRIC_FURNACE)
+            && !self.rt.powered_furnaces.contains(&at);
+        if !run.loaded {
+            if !self.machine_free(w, at, id, &run.batch) {
+                return Err(Reason::Refused("occupied".into()));
+            }
+            if unpowered {
+                return Err(Reason::NoPower);
+            }
+            let mut fed = Ok(());
+            if let Some((fuel, n)) = &run.fuel {
+                fed = self.feed_machine(w, who, at, (fuel, *n, Face::Side), now);
+            }
+            for (item, n) in &run.batch.inputs {
+                fed = fed.and_then(|()| self.feed_machine(w, who, at, (item, *n, Face::Up), now));
+            }
+            if let Err(reason) = fed {
+                // Never half-loaded: the task's store stages return what comes back out.
+                self.unload_machine(w, who, at, &run, now)?;
+                return Err(reason);
+            }
+            run.at = Some(at);
+            run.loaded = true;
+            run.since = now;
+            self.machine_runs[k] = run;
+            return Ok(false);
+        }
+        let inside = w.container(at).ok_or(Reason::NoStation)?;
+        // A refuel fetched on a return visit.
+        if let Some((fuel, n)) = &run.fuel
+            && !inside.contains_key(fuel)
+            && w.cargo(who).get(fuel).copied().unwrap_or(0) >= *n
+        {
+            self.feed_machine(w, who, at, (fuel, *n, Face::Side), now)?;
+            run.since = now;
+            self.machine_runs[k] = run;
+            return Ok(false);
+        }
+        let ready = run
+            .batch
+            .outputs
+            .first()
+            .is_some_and(|(item, n)| inside.get(item).is_some_and(|have| have >= n));
+        let consumed = !run
+            .batch
+            .inputs
+            .iter()
+            .any(|(item, _)| inside.contains_key(item));
+        let produced = run
+            .batch
+            .outputs
+            .iter()
+            .any(|(item, _)| inside.contains_key(item));
+        // Inputs and output both gone past the deadline: someone else emptied the machine.
+        let lost = consumed && !produced && now.saturating_sub(run.since) >= run.batch.patience();
+        if ready || (consumed && produced) || lost {
+            for (item, n) in &run.batch.outputs {
+                if self.machine_take(w, who, at, item, *n, now)? > 0 {
+                    self.note_stored(i, w, at, item);
+                }
+            }
+            self.machine_runs.remove(k);
+            return Ok(true);
+        }
+        if unpowered || now.saturating_sub(run.since) >= run.batch.patience() {
+            let reason = if run.batch.powered {
+                Reason::NoPower
+            } else {
+                Reason::WaitingFor(
+                    run.batch
+                        .outputs
+                        .first()
+                        .map(|o| o.0.clone())
+                        .unwrap_or_default(),
+                )
+            };
+            run.since = now;
+            self.machine_runs[k] = run;
+            return Err(reason);
+        }
+        Ok(false)
+    }
+}

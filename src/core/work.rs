@@ -424,6 +424,7 @@ impl Camp {
         super::infest::plan(self, w, board);
         super::mobs::plan(self, w, board);
         self.plan_machines(w, board);
+        self.plan_machine_runs(w, board);
         self.plan_couriers(w, board);
         self.plan_materials(w, board);
         self.plan_collecting(w, board);
@@ -1130,6 +1131,7 @@ impl Camp {
                 let JobKey::Collect { handle } = job.key else { return Err(Reason::Refused("nothing there".into())) };
                 stages.push(Stage::new(at, Action::PickUp { handle }));
             }
+            Detail::MachineRun { run } => self.stage_machine_run(w, *run, at, cargo, stages, reserved)?,
             Detail::MachineLoad { item, face, count } | Detail::MachineUnload { item, face, count } => {
                 let (JobKey::MachineLoad { machine } | JobKey::MachineUnload { machine }) = job.key else {
                     return Err(Reason::Refused("no machine".into()));

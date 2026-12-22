@@ -928,6 +928,8 @@ pub enum Reason {
     Protected,
     Unloaded,
     NoStation,
+    /// A powered machine got no energy.
+    NoPower,
     /// No side of the bench is free and reachable.
     NoBenchRoom,
     /// The cell in front of the station, where a colonist works it, is blocked.
@@ -956,6 +958,7 @@ impl Reason {
             Reason::Protected => Line::new("status.foundry_settlements.protected", "Protected"),
             Reason::Unloaded => Line::new("status.foundry_settlements.site_unloaded", "Site Unloaded"),
             Reason::NoStation => Line::new("status.foundry_settlements.no_station", "No Station"),
+            Reason::NoPower => Line::new("status.foundry_settlements.no_power", "No power"),
             Reason::NoBenchRoom => Line::new("status.foundry_settlements.no_bench_room", "No room to work at the bench"),
             Reason::WorkSpotBlocked => Line::new("status.foundry_settlements.work_spot_blocked", "Work spot blocked"),
             Reason::NoBed => Line::new("status.foundry_settlements.no_bed", "No Bed"),

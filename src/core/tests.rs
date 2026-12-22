@@ -4664,6 +4664,7 @@ mod fire_fighting_tests;
 mod build_supply_tests;
 mod store_route_tests;
 mod benefit_tests;
+mod craft_machine_tests;
 mod craft_orders_tests;
 mod furnace_orders_tests;
 mod loom_orders_tests;
