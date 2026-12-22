@@ -4,7 +4,7 @@
 //! reports, so the tests drive it with a bare [`Body`].
 
 use super::bionics::{self, Tier};
-use super::body::{Blow, Body, DAMAGE_SCALE, Death, HitKind, Kind, Rng, State, damage_kind};
+use super::body::{Blow, Body, DAMAGE_SCALE, Damage, Death, HitKind, Kind, Rng, Side, State, damage_kind};
 use super::{Hit, Slot};
 use std::collections::BTreeMap;
 
@@ -64,6 +64,78 @@ pub fn slot_for(kind: Kind, state: &State) -> Option<Slot> {
 pub fn reduce(raw: f32, (points, toughness): (f32, f32)) -> f32 {
     let guarded = (points / 5.0).max(points - raw / (2.0 + toughness / 4.0)).clamp(0.0, 20.0);
     raw * (1.0 - guarded / 25.0)
+}
+
+/// Aim skill of an NPC attacker that is not a colonist: raiders by role, any other mob unskilled.
+pub fn npc_aim(attacker: &str) -> u32 {
+    match super::raids::raider(attacker) {
+        Some((_, super::raids::Role::Melee)) => 4,
+        Some((_, super::raids::Role::Archer)) => 5,
+        Some((_, super::raids::Role::Chief)) => 8,
+        None => 2,
+    }
+}
+
+/// The part an NPC of `skill` picks: unskilled blows go to torso and limbs, skilled ones to head, neck and bare parts.
+pub fn aim_part(body: &Body, rng: &mut Rng, skill: u32, damage: Damage, organ_reach: Option<bool>, armour: Option<&Armour>) -> Option<(Kind, Side)> {
+    let max = super::people::MAX_LEVEL;
+    let t = (skill.clamp(1, max) - 1) as f32 / (max - 1) as f32;
+    let present: Vec<(usize, f32)> = body
+        .parts
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !matches!(p.state, State::Missing))
+        .filter_map(|(i, p)| {
+            let weight = match p.kind {
+                Kind::Torso => 0.46 * (1.0 - 0.5 * t),
+                Kind::Arm => 0.12 * (1.0 - 0.5 * t),
+                Kind::Leg => 0.14 * (1.0 - 0.5 * t),
+                Kind::Hand | Kind::Foot => 0.03,
+                Kind::Head => 0.02 + 0.40 * t,
+                Kind::Neck => 0.01 + 0.20 * t,
+                _ => return None,
+            };
+            let bare = armour.is_some_and(|a| {
+                slot_for(p.kind, &p.state)
+                    .and_then(|s| Slot::ARMOUR.iter().position(|x| *x == s))
+                    .is_none_or(|k| a[k].0 <= 0.0)
+            });
+            Some((i, if bare { weight * (1.0 + 2.0 * t) } else { weight }))
+        })
+        .collect();
+    let mut roll = rng.f32() * present.iter().map(|p| p.1).sum::<f32>();
+    let outer = present.iter().find(|p| {
+        roll -= p.1;
+        roll < 0.0
+    });
+    let mut idx = outer.or(present.last())?.0;
+    let inner: Vec<usize> = body.children(idx).into_iter().filter(|&c| body.parts[c].inside && !body.is_missing(c)).collect();
+    if matches!(body.parts[idx].state, State::Natural) && !inner.is_empty() && organ_reach != Some(false) && rng.chance(damage.inside_chance()) {
+        let mut roll = rng.f32() * inner.iter().map(|&c| body.parts[c].coverage).sum::<f32>();
+        idx = *inner
+            .iter()
+            .find(|&&c| {
+                roll -= body.parts[c].coverage;
+                roll < 0.0
+            })
+            .unwrap_or(&inner[0]);
+    }
+    Some((body.parts[idx].kind, body.parts[idx].side))
+}
+
+/// `hit` with the NPC attacker's chosen part, when no physical contact point decided it.
+pub fn aimed(body: &Body, rng: &mut Rng, hit: &Hit, kind: HitKind, armour: Option<&Armour>) -> Option<Hit> {
+    let skill = hit.aim?;
+    if hit.part.is_some() || hit.ray.is_some() {
+        return None;
+    }
+    let (damage, organ_reach) = match kind {
+        HitKind::Wound(damage) => (damage, None),
+        HitKind::Profiled(profile) => (profile.injury, profile.organ_reach),
+        HitKind::Instant | HitKind::Diffuse => return None,
+    };
+    let part = aim_part(body, rng, skill, damage, organ_reach, armour)?;
+    Some(Hit { part: Some(part), ..hit.clone() })
 }
 
 /// What one hit did.

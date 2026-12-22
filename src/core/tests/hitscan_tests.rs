@@ -129,6 +129,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Head, Side::Center)),
         ray: None,
+        aim: None,
         from: None,
     };
     let res_head = body_armour::apply_hit(&mut body_head, &mut rng, &head_hit, Some(&armour));
@@ -149,6 +150,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Torso, Side::Center)),
         ray: None,
+        aim: None,
         from: None,
     };
     let res_torso = body_armour::apply_hit(&mut body_torso, &mut rng, &torso_hit, Some(&armour));
@@ -167,6 +169,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Hand, Side::Left)),
         ray: None,
+        aim: None,
         from: None,
     };
     let res_hand = body_armour::apply_hit(&mut body_hand, &mut rng, &hand_hit, Some(&full_netherite));
@@ -191,6 +194,7 @@ fn missing_struck_part_lands_on_nearest_present_ancestor() {
         attacker: None,
         part: Some((Kind::Hand, Side::Left)),
         ray: None,
+        aim: None,
         from: None,
     };
     let landed = body_armour::apply_hit(&mut body, &mut rng, &hit, None);
@@ -285,6 +289,7 @@ fn ray_hit(source: &str, weapon: Option<&str>, raw: f32, ray: HitRay) -> Hit {
         attacker: Some("minecraft:player".into()),
         part: Some((ray.part.kind, ray.part.side)),
         ray: Some(ray),
+        aim: None,
         from: None,
     }
 }
@@ -603,4 +608,44 @@ fn thorns_damage_takes_no_melee_part() {
 #[test]
 fn mob_attack_takes_no_player_melee_part() {
     assert!(!Struck::Melee(7).matches(12, 12, "minecraft:mob_attack"));
+}
+
+fn vital_share(skill: u32, armour: Option<&Armour>) -> f32 {
+    let body = Body::new();
+    let mut rng = Rng::new(425);
+    let vital = (0..2000)
+        .filter(|_| {
+            let (kind, side) = body_armour::aim_part(&body, &mut rng, skill, Damage::Cut, Some(false), armour).unwrap();
+            assert!(body.find(kind, side).is_some());
+            matches!(kind, Kind::Head | Kind::Neck)
+        })
+        .count();
+    vital as f32 / 2000.0
+}
+
+#[test]
+fn npc_aim_skill_shifts_hits_from_limbs_to_vitals() {
+    assert!(vital_share(1, None) < 0.08);
+    assert!(vital_share(10, None) > 0.5);
+}
+
+#[test]
+fn skilled_npc_aim_seeks_the_unarmoured_head() {
+    let helmet: Armour = [(2.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
+    let chest: Armour = [(0.0, 0.0), (8.0, 2.0), (6.0, 2.0), (3.0, 2.0)];
+    assert!(vital_share(10, Some(&chest)) > vital_share(10, Some(&helmet)) + 0.1);
+}
+
+#[test]
+fn npc_aim_never_overrides_a_contact_point_or_a_player() {
+    let body = Body::new();
+    let mut rng = Rng::new(425);
+    let mut hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: None, part: None, ray: None, aim: None, from: None };
+    let cut = HitKind::Wound(Damage::Cut);
+    assert_eq!(body_armour::aimed(&body, &mut rng, &hit, cut, None), None);
+    hit.aim = Some(body_armour::npc_aim("foundry_settlements:chiefpirate"));
+    assert!(body_armour::aimed(&body, &mut rng, &hit, cut, None).unwrap().part.is_some());
+    hit.part = Some((Kind::Leg, Side::Left));
+    assert_eq!(body_armour::aimed(&body, &mut rng, &hit, cut, None), None);
+    assert!(body_armour::npc_aim("foundry_settlements:barbarian") > body_armour::npc_aim("minecraft:zombie"));
 }
