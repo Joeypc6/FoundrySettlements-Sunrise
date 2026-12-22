@@ -180,12 +180,18 @@ impl C<'_> {
                 let q = &o.rows[row];
                 self.fill([x, y + 29.0, w, 1.0], 0x30000000);
                 let name = self.txt(&q.name);
-                self.table_cell(&name, x, y + 3.0, 142.0, TITLE);
+                let name_w = if q.short { 124.0 } else { 142.0 };
+                self.table_cell(&name, x, y + 3.0, name_w, TITLE);
                 let what = self.txt(&q.what);
-                self.table_cell(&what, x, y + 16.0, 142.0, MUTED);
+                self.table_cell(&what, x, y + 16.0, name_w, MUTED);
                 let bxr = x + 146.0;
                 let tip = format!("{name}\n{what}\n{}", self.txt(&q.info));
                 self.info([x, y + 1.0, 224.0, 27.0], tip.clone());
+                if q.short {
+                    let hint = Some(self.key("ui.foundry_settlements.make_hint"));
+                    let target = Target::Send(self.id(Act::OrderRecipe, row as u16));
+                    self.button([x + 126.0, y + 7.0, 16.0, 16.0], "?", true, target, hint, false);
+                }
                 match &q.builder {
                     Some(who) => {
                         let target = Target::Send(self.id(Act::OrderBuilder, row as u16));
@@ -259,10 +265,13 @@ impl C<'_> {
             let [x, y, w, _] = r;
             self.fill([x, y + 29.0, w, 1.0], 0x30000000);
             let name = self.txt(&item.name);
-            self.table_cell(&name, x, y + 3.0, 194.0, TITLE);
+            self.table_cell(&name, x, y + 3.0, 176.0, TITLE);
             let who = self.txt(&item.who);
-            self.table_cell(&who, x, y + 16.0, 194.0, MUTED);
-            self.info([x, y + 1.0, 194.0, 27.0], format!("{name}\n{who}"));
+            self.table_cell(&who, x, y + 16.0, 176.0, MUTED);
+            self.info([x, y + 1.0, 176.0, 27.0], format!("{name}\n{who}"));
+            let hint = Some(self.key("ui.foundry_settlements.make_hint"));
+            let target = Target::Send(self.id(Act::RequestRecipe, row as u16));
+            self.button([x + 179.0, y + 7.0, 16.0, 16.0], "?", true, target, hint, false);
             let reason = self.txt(&item.reason);
             let (hand_in, tip) = if item.decor {
                 (self.key("ui.foundry_settlements.req_order_it"), format!("{}\n{reason}", self.key("ui.foundry_settlements.req_order_it_tip")))

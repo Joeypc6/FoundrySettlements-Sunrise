@@ -69,6 +69,7 @@ pub(crate) fn sample_orders(manage: bool, n: usize) -> View {
             priority: 4 - i as i32,
             builder: (i % 3 != 1).then(|| ["Alda", "Brannoch", "Cedrith"][i % 3].to_owned()),
             armed: i == 2,
+            short: i % 2 == 0,
             info: Txt::lit("Needs 12 oak_planks"),
         })
         .collect();

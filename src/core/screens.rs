@@ -76,6 +76,10 @@ pub enum Screen {
     Memorials,
     /// #678: what the colony may craft, with a switch and a revoke per item.
     CraftPermissions,
+    /// #712: what is still missing, for one order or the whole colony.
+    MakeList(Option<u32>),
+    /// #712: the planned tree of one missing item.
+    Recipe(super::ui::recipe_tree::RecipeRef),
     /// A mob's trade window (MOBS T0), by the mob's UUID.
     Seller { mob: u128 },
     /// Insert into or extract from one authoritative battery buffer slot.
@@ -268,6 +272,8 @@ pub struct Live {
     pub release_armed: Vec<u128>,
     /// The loaded request kinds (the window's texts); the shipped ones when `None`.
     pub asks: Option<std::sync::Arc<super::colonist_requests::Registry>>,
+    /// The open recipe tree's rows.
+    pub make: Option<super::ui::recipe_tree::MakeLive>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).

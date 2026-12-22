@@ -79,6 +79,10 @@ pub enum Act {
     ResearchCancel = 75,
     // REPAIR-RP5: damaged-building rows in the work orders window.
     DamageRepair = 76,
+    /// Row = the order's row: what it is short of.
+    OrderRecipe = 81,
+    /// Row = the request's row: how its item is made.
+    RequestRecipe = 82,
     // FACTIONS-EVO U1 (begin)
     FactionSelect = 78,
     FactionPane = 79,
@@ -99,7 +103,7 @@ pub enum Act {
 }
 
 impl Act {
-    pub const ALL: [Act; 36] = [
+    pub const ALL: [Act; 38] = [
         Act::Close,
         Act::Back,
         Act::OpenCitizen,
@@ -133,6 +137,8 @@ impl Act {
         Act::FactionPane,
         Act::FactionGift,
         // FACTIONS-EVO U1 (end)
+        Act::OrderRecipe,
+        Act::RequestRecipe,
         Act::SheetTab,
         Act::SheetRow,
         Act::WorkCell,
