@@ -4485,52 +4485,41 @@ impl World for SunriseWorld<'_, '_> {
         level.strike_lightning(host, at, false).then_some(pos)
     }
 
-    fn event_short_circuit(&mut self, at: Pos, _radius: u32) -> bool {
-        let spot = [at[0], at[1] + 1, at[2]];
-        if self.block(spot) != BlockView::Air {
-            return true;
-        }
-        let fire_state = {
+    fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
+        let state = {
             let host = self.host.borrow();
             let states = host.block_states();
-            states.metadata().and_then(|meta| meta.default_state(meta.key("minecraft:fire")?).ok())
+            states.metadata().and_then(|meta| meta.default_state(meta.key(id)?).ok())
         };
-        if let Some(state) = fire_state {
-            let level = self.level;
-            let host = &mut **self.host.get_mut();
-            let _ = level.set_block(host, spot, state, BlockUpdateFlags::CLIENTS);
-        }
-        true
+        let Some(state) = state else { return false };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        matches!(level.set_block(host, at, state, BlockUpdateFlags::CLIENTS), Ok(true))
     }
 
-    fn event_crop_blight(&mut self, at: Pos, radius: u32, _seed: u64) -> u32 {
-        let r = radius.min(16) as i32;
-        let air_state = {
-            let host = self.host.borrow();
-            let states = host.block_states();
-            states.metadata().and_then(|meta| meta.default_state(meta.key("minecraft:air")?).ok())
-        };
-        let Some(state) = air_state else { return 0 };
-        let mut targets = Vec::new();
-        for dx in -r..=r {
-            for dz in -r..=r {
-                for dy in -2..=2 {
-                    let p = [at[0] + dx, at[1] + dy, at[2] + dz];
-                    if self.block(p).id().is_some_and(|id| crate::core::crops::def(id).is_some()) {
-                        targets.push(p);
-                    }
-                }
-            }
+    fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
+        if !self.event_set_block(at, "minecraft:barrel") {
+            return false;
         }
         let level = self.level;
         let host = &mut **self.host.get_mut();
-        let mut cleared = 0u32;
-        for p in targets {
-            if matches!(level.set_block(host, p, state, BlockUpdateFlags::CLIENTS), Ok(true)) {
-                cleared += 1;
+        let centre = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
+        let Ok(Some(stacks)) = level.roll_loot(host, loot_table, centre, None, None, 0.0) else {
+            log::warn!("foundry: crate loot table {loot_table} did not roll");
+            return true;
+        };
+        let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else {
+            log::warn!("foundry: crate at {at:?} has no item storage");
+            return true;
+        };
+        for stack in stacks {
+            let res = ItemResource::of(&stack);
+            let Ok(count) = u32::try_from(stack.count()) else { continue };
+            if host.transaction(|h, tx| cap.insert(h, tx, &res, count).map_err(|_| ())).ok() != Some(count) {
+                log::warn!("foundry: crate at {at:?} refused loot");
             }
         }
-        cleared
+        true
     }
 
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {

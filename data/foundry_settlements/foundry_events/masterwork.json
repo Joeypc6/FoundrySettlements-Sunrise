@@ -1,6 +1,6 @@
 {
   "category": "good",
-  "weight": 0.6,
+  "weight": 0,
   "cooldown_days": 10,
   "min_colonists": 1,
   "letter": {

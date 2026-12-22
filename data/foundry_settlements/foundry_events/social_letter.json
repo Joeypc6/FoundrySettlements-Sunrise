@@ -1,6 +1,6 @@
 {
   "category": "neutral",
-  "weight": 1.0,
+  "weight": 0,
   "cooldown_days": 5,
   "min_colonists": 2,
   "letter": {

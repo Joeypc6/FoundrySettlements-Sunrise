@@ -90,6 +90,7 @@ pub mod deteriorate;
 pub mod diplomacy;
 pub mod downed;
 pub mod downed_fate;
+pub mod easy_events;
 pub mod event_log;
 pub mod event_registry;
 pub mod narrator_styles;
@@ -1701,9 +1702,15 @@ pub trait World {
         let _ = (x, z);
         None
     }
-    fn event_short_circuit(&mut self, at: Pos, radius: u32) -> bool {
-        let _ = (at, radius);
-        true
+    /// Sets the default state of block `id` at `at` for an event; whether it changed.
+    fn event_set_block(&mut self, at: Pos, id: &str) -> bool {
+        let _ = (at, id);
+        false
+    }
+    /// Places a barrel at `at` filled from `loot_table`; whether it was placed.
+    fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
+        let _ = (at, loot_table);
+        false
     }
     /// The size of structure template `id` placed at `at`, when it is loadable and holds no command, jigsaw or structure block.
     fn event_structure_size(&mut self, id: &str, at: Pos) -> Option<Pos> {
@@ -1724,10 +1731,6 @@ pub trait World {
     fn event_run_function(&mut self, id: &str) -> bool {
         let _ = id;
         false
-    }
-    fn event_crop_blight(&mut self, at: Pos, radius: u32, seed: u64) -> u32 {
-        let _ = (at, radius, seed);
-        0
     }
     /// Takes up to `n` of `item` out of the stockpile container at `at` (traded away); the count taken.
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {

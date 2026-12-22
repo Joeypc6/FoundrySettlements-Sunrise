@@ -867,6 +867,14 @@ impl Camp {
                 let n = count.map_or(1, |r| r.roll(seed ^ 0x17E3));
                 w.spawn_event_items(pos, loot_table.as_deref(), item.as_deref(), n, *crates) > 0
             }
+            EffectStep::Crates { loot_table, count, at: mode } => {
+                let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E2 ^ seed) else { return false };
+                self.drop_crates(w, pos, loot_table, count.roll(seed ^ 0x17E3))
+            }
+            EffectStep::Meteor { radius, at: mode } => {
+                let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E6 ^ seed) else { return false };
+                self.meteor_strike(w, pos, *radius, seed)
+            }
             EffectStep::TemperatureOffset { delta_c, duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
                 self.trade.events.temp_offsets.push(TempOffsetEffect {
@@ -936,14 +944,13 @@ impl Camp {
                 }
                 PowerAction::ShortCircuit => {
                     let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Point, 0xE7E4 ^ seed) else { return false };
-                    w.event_short_circuit(pos, radius.unwrap_or(24))
+                    super::easy_events::short_circuit(w, pos, radius.unwrap_or(24), seed)
                 }
             },
             EffectStep::CropEffect { action, radius } => match action {
                 CropAction::Blight => {
                     let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Point, 0xE7E5 ^ seed) else { return false };
-                    let _ = w.event_crop_blight(pos, *radius, seed);
-                    true
+                    super::easy_events::crop_blight(w, pos, *radius, seed)
                 }
             },
             EffectStep::FactionGoodwill { faction, delta } => {

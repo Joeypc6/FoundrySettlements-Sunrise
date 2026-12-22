@@ -453,6 +453,7 @@ impl Camp {
         if let Some(penalty) = table.and_then(|t| self.workstation_penalty(t)) {
             quality = Quality::ALL[penalty.lower(quality as usize)];
         }
+        self.masterwork_made(i, quality, now);
         let subject = self.sculpture_subject(o.about, seed);
         let mat = sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
         let beauty_val = mat.beauty(o.size, quality, &w.material_data());

@@ -10,24 +10,8 @@
   },
   "effects": [
     {
-      "type": "spawn_items",
-      "item": "minecraft:raw_iron",
-      "count": [10, 18],
-      "crates": true,
-      "at": "edge"
-    },
-    {
-      "type": "spawn_items",
-      "item": "minecraft:raw_copper",
-      "count": [8, 16],
-      "crates": true,
-      "at": "edge"
-    },
-    {
-      "type": "spawn_items",
-      "item": "minecraft:raw_gold",
-      "count": [3, 6],
-      "crates": true,
+      "type": "meteor",
+      "radius": 3,
       "at": "edge"
     },
     {

@@ -10,11 +10,9 @@
   },
   "effects": [
     {
-      "type": "spawn_items",
+      "type": "crates",
       "loot_table": "minecraft:chests/village/village_plains_house",
-      "item": "minecraft:bread",
       "count": [3, 6],
-      "crates": true,
       "at": "edge"
     },
     {

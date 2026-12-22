@@ -40,7 +40,7 @@ pub const SHIPPED_EVENTS: [(&str, &str); 30] = [
     ("foundry_settlements:ash_fall", include_str!("../../data/foundry_settlements/foundry_events/ash_fall.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 22] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 24] = [
     "weather",
     "health",
     "mood",
@@ -50,6 +50,8 @@ pub const KNOWN_EFFECT_TYPES: [&str; 22] = [
     "light_offset",
     "power_effect",
     "crop_effect",
+    "crates",
+    "meteor",
     "faction_goodwill",
     "marker",
     "guest",
@@ -373,6 +375,17 @@ pub enum EffectStep {
         #[serde(default)]
         at: SpawnAt,
     },
+    Crates {
+        loot_table: String,
+        count: IntRange,
+        #[serde(default)]
+        at: SpawnAt,
+    },
+    Meteor {
+        radius: u32,
+        #[serde(default)]
+        at: SpawnAt,
+    },
     TemperatureOffset {
         delta_c: f32,
         #[serde(default)]
@@ -516,6 +529,19 @@ impl EffectStep {
                     if lo > hi || hi == 0 {
                         return Err(format!("spawn_items count range [{lo}, {hi}] is invalid"));
                     }
+                }
+                Ok(())
+            }
+            EffectStep::Crates { loot_table, count, .. } => {
+                let (lo, hi) = count.bounds();
+                if loot_table.trim().is_empty() || lo > hi || hi == 0 || hi > 16 {
+                    return Err("crates effect requires a loot_table and a count within 1..=16".into());
+                }
+                Ok(())
+            }
+            EffectStep::Meteor { radius, .. } => {
+                if *radius == 0 || *radius > 8 {
+                    return Err(format!("meteor radius ({radius}) must be in 1..=8"));
                 }
                 Ok(())
             }
