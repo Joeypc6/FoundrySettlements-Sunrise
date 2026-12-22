@@ -117,6 +117,7 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
 }
 
 pub fn left(entity: u32) {
+    golems::left(entity);
     beasts::left(entity);
     witch::left(entity);
     enderman::left(entity);

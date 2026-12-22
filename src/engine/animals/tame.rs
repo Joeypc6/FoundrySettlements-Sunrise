@@ -222,7 +222,8 @@ pub fn griefing(host: &dyn Host, event: &mut EntityMobGriefingEvent) {
         return;
     }
     let def = super::def(host, &crate::engine::kind_of(host, event.entity));
-    if core_tame::blocks_griefing(true, def.as_ref()) {
+    // A hauling Allay must not also pocket items that match the stack in its hand.
+    if core_tame::blocks_griefing(true, def.as_ref()) || super::trained::hauling(event.entity.id().get()) {
         event.can_grief = false;
     }
 }

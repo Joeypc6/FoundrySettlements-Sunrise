@@ -6,7 +6,10 @@ use crate::core::permissions::Action;
 use crate::core::{Pos, Reason};
 use crate::engine::state::State;
 use mod_api::*;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, RwLock};
+
+const TURRET_SIGHT: f64 = 16.0;
 
 #[derive(Clone, Copy, Debug)]
 struct PumpkinNote {
@@ -17,6 +20,38 @@ struct PumpkinNote {
 
 static PUMPKINS: Mutex<Vec<PumpkinNote>> = Mutex::new(Vec::new());
 static SNAPSHOT: RwLock<Vec<(u32, Claim)>> = RwLock::new(Vec::new());
+static TURRETS: Mutex<Option<Turrets>> = Mutex::new(None);
+
+#[derive(Clone, Copy)]
+struct SnowPost {
+    post: Pos,
+    burning: bool,
+}
+
+// Read by damage hooks without the state lock.
+#[derive(Default)]
+struct Turrets {
+    posts: HashMap<u32, SnowPost>,
+    hostiles: HashSet<u32>,
+    slowed: Vec<u32>,
+    melts: bool,
+}
+
+fn with_turrets<R>(f: impl FnOnce(&mut Turrets) -> R) -> R {
+    let mut guard = TURRETS.lock().unwrap_or_else(|e| e.into_inner());
+    f(guard.get_or_insert_with(Turrets::default))
+}
+
+fn post_of(host: &dyn Host, entity: EntityRef) -> Option<Pos> {
+    entity.tags(host)?.iter_utf16().map(String::from_utf16_lossy).find_map(|t| core::parse_post_tag(&t))
+}
+
+fn station(host: &mut dyn ServerHost, entity: EntityRef, post: Pos) {
+    if let Some(mob) = host.mob(entity) {
+        let _ = mob.restrict_to(host, post, 0);
+    }
+    with_turrets(|t| t.posts.insert(entity.id().get(), SnowPost { post, burning: false }));
+}
 
 fn claim_block_radius(claim: &Claim) -> i32 {
     claim.radius.max(1) * 16
@@ -88,6 +123,10 @@ pub(crate) fn spawn_colony_golem(
         let _ = entity.merge_nbt(host, nbt);
     }
     adopt_colony_golem(host, entity, colony_id, claim);
+    if kind == GolemKind::Snow {
+        let _ = entity.add_tag(host, &core::post_tag(pos));
+        station(host, entity, pos);
+    }
     Ok(entity)
 }
 
@@ -178,7 +217,7 @@ pub(crate) fn repair_colony_golem(host: &mut dyn ServerHost, level: LevelRef, uu
 
 pub fn register(_r: &mut dyn Registrar) {}
 
-pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, state: &mut State, now: u64) {
+pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     let snap: Vec<(u32, Claim)> = state.camps.iter().map(|c| (c.colony_id, Claim::of(c))).collect();
     *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = snap;
     if now % 20 == 0 {
@@ -187,10 +226,88 @@ pub fn level_tick(_host: &mut dyn ServerHost, _level: LevelRef, state: &mut Stat
             .unwrap_or_else(|e| e.into_inner())
             .retain(|n| now.saturating_sub(n.tick) <= 2);
     }
+    with_turrets(|t| t.melts = state.rules.snow_golem_melts);
+    slow_hit(host);
+    if now % 10 == 0 {
+        tick_turrets(host, level);
+    }
+}
+
+fn slow_hit(host: &mut dyn ServerHost) {
+    let slowed = with_turrets(|t| std::mem::take(&mut t.slowed));
+    if slowed.is_empty() {
+        return;
+    }
+    let Some(key) = host.effect_key("minecraft:slowness") else { return };
+    for id in slowed {
+        if let Some(living) = host.entity(id).and_then(|e| host.living(e)) {
+            let _ = living.add_effect(host, &ActiveEffect::new(key, core::SLOW_TICKS, 0, false, true, true));
+        }
+    }
+}
+
+fn is_hostile_target(host: &dyn Host, entity: EntityRef) -> bool {
+    let kind = crate::engine::kind_of(host, entity);
+    if crate::core::raids::raider(&kind).is_some() || kind == crate::core::turned::ENTITY {
+        return true;
+    }
+    let flags = crate::engine::animals::table::get(entity.id().get());
+    entity.classification(host) == Some(MobCategory::Monster) && !flags.tamed && !flags.calm
+}
+
+fn tick_turrets(host: &mut dyn ServerHost, level: LevelRef) {
+    let posts: Vec<(u32, Pos)> = with_turrets(|t| t.posts.iter().map(|(&id, s)| (id, s.post)).collect());
+    let mut hostiles = HashSet::new();
+    for (id, post) in posts {
+        let Some(entity) = host.entity(id).filter(|e| e.is_alive(&*host) == Some(true)) else {
+            with_turrets(|t| t.posts.remove(&id));
+            continue;
+        };
+        let burning = entity.is_on_fire(&*host) == Some(true);
+        with_turrets(|t| t.posts.insert(id, SnowPost { post, burning }));
+        let Some(at) = entity.position(&*host) else { continue };
+        if core::off_post(post, at) {
+            if let Some(mob) = host.mob(entity) {
+                let _ = mob.move_to(host, [f64::from(post[0]) + 0.5, f64::from(post[1]), f64::from(post[2]) + 0.5], 1.0);
+            }
+        }
+        let min = [at[0] - TURRET_SIGHT, at[1] - 8.0, at[2] - TURRET_SIGHT];
+        let max = [at[0] + TURRET_SIGHT, at[1] + 8.0, at[2] + TURRET_SIGHT];
+        let view: &dyn Host = &*host;
+        let _ = level.visit_entities_in(view, min, max, &mut |e| {
+            if is_hostile_target(view, e) {
+                hostiles.insert(e.id().get());
+            }
+            std::ops::ControlFlow::Continue(())
+        });
+    }
+    with_turrets(|t| t.hostiles = hostiles);
+}
+
+/// A colony snow golem's snowball: 1 damage and Slowness on Hostiles.
+pub fn snowball(event: &mut LivingIncomingDamageEvent<'_>) {
+    if !core::is_snowball_damage(event.source.damage_type) {
+        return;
+    }
+    let (Ok(causing), Ok(victim)) = (u32::try_from(event.source.causing), u32::try_from(event.entity)) else { return };
+    with_turrets(|t| {
+        if t.posts.contains_key(&causing) && t.hostiles.contains(&victim) {
+            let _ = event.container.set_new_damage(core::SNOWBALL_DAMAGE);
+            if !t.slowed.contains(&victim) {
+                t.slowed.push(victim);
+            }
+        }
+    });
+}
+
+pub fn left(entity: u32) {
+    with_turrets(|t| {
+        t.posts.remove(&entity);
+    });
 }
 
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
-    if kind != core::IRON_GOLEM {
+    if !core::is_golem(kind) {
         return;
     }
     let Some(overworld) = host.level(crate::engine::DIMENSION) else { return };
@@ -199,12 +316,21 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     }
     if entity.tags(&*host).is_some_and(|t| t.contains(TAG_TAMED)) {
         if let Some(Owner::Colony(cid)) = crate::engine::animals::read(host, entity).and_then(|d| d.owner) {
-            if let Some(claim) = claim_by_colony(cid) {
+            // Snow golems need no claim: they can load before the first level tick publishes one.
+            if kind == core::SNOW_GOLEM {
+                if let Some(post) = post_of(&*host, entity).or_else(|| entity.position(&*host).map(block_of)) {
+                    let _ = entity.add_tag(host, &core::post_tag(post));
+                    station(host, entity, post);
+                }
+            } else if let Some(claim) = claim_by_colony(cid) {
                 if let Some(mob) = host.mob(entity) {
                     let _ = mob.restrict_to(host, claim.heart(), claim_block_radius(&claim));
                 }
             }
         }
+        return;
+    }
+    if kind != core::IRON_GOLEM {
         return;
     }
     // Village golems have PlayerCreated=0b and are left untouched.
@@ -238,8 +364,10 @@ pub fn entity_place(host: &mut dyn ServerHost, event: &mut EntityPlaceEvent) {
     record_pumpkin(player, [event.pos.x, event.pos.y, event.pos.z], tick);
 }
 
-pub fn incoming_damage(_level: &mut dyn HitHost, _event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
-    Flow::Continue
+pub fn incoming_damage(_level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+    let Ok(id) = u32::try_from(event.entity) else { return Flow::Continue };
+    let blocked = with_turrets(|t| t.posts.get(&id).is_some_and(|s| core::melt_blocked(event.source.damage_type, s.burning, t.melts)));
+    if blocked { Flow::Cancel } else { Flow::Continue }
 }
 
 pub fn note(_host: &mut dyn ServerHost, _state: &mut State, note: &Note) {
@@ -251,4 +379,5 @@ pub fn note(_host: &mut dyn ServerHost, _state: &mut State, note: &Note) {
 pub fn reset() {
     PUMPKINS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()).clear();
+    *TURRETS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }

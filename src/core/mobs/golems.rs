@@ -16,6 +16,10 @@ pub const IRON_INGOT: &str = "minecraft:iron_ingot";
 pub const REPAIR_THRESHOLD: f32 = 0.75;
 pub const REPAIR_AMOUNT: f32 = 25.0;
 pub const PUMPKIN_RANGE: i32 = 3;
+pub const SNOWBALL_DAMAGE: f32 = 1.0;
+pub const SLOW_TICKS: i32 = 40;
+pub const POST_SLACK: f64 = 1.0;
+pub const POST_TAG: &str = "foundry.post:";
 
 pub fn materials(kind: GolemKind) -> &'static [(&'static str, u32)] {
     match kind {
@@ -216,4 +220,29 @@ pub fn can_order(camp: &Camp, _kind: GolemKind, living_golems: usize) -> bool {
 
 pub fn needs_repair(health: f32, max_health: f32) -> bool {
     health.is_finite() && max_health.is_finite() && health > 0.0 && max_health > 0.0 && health < max_health * REPAIR_THRESHOLD
+}
+
+pub fn post_tag(pos: Pos) -> String {
+    format!("{POST_TAG}{},{},{}", pos[0], pos[1], pos[2])
+}
+
+pub fn parse_post_tag(tag: &str) -> Option<Pos> {
+    let mut parts = tag.strip_prefix(POST_TAG)?.split(',').map(|v| v.parse::<i32>().ok());
+    let pos = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(pos)
+}
+
+pub fn off_post(post: Pos, at: [f64; 3]) -> bool {
+    let dx = at[0] - (f64::from(post[0]) + 0.5);
+    let dz = at[2] - (f64::from(post[2]) + 0.5);
+    dx * dx + dz * dz > POST_SLACK * POST_SLACK
+}
+
+// Vanilla melts a snow golem with `on_fire` damage, the same type as burning.
+pub fn melt_blocked(damage_type: &str, burning: bool, melts: bool) -> bool {
+    !melts && !burning && crate::core::short(damage_type) == "on_fire"
+}
+
+pub fn is_snowball_damage(damage_type: &str) -> bool {
+    crate::core::short(damage_type) == "thrown"
 }
