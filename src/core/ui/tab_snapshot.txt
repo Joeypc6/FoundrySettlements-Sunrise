@@ -700,6 +700,14 @@
   Text { text: Key { key: "room.foundry_settlements.no_bedroom", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "room.foundry_settlements.no_dining", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "room.foundry_settlements.no_rec", args: [] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.loadout", args: [] }) => Nothing
+  Button { lead: Some(Key { key: "ui.foundry_settlements.loadout_meals", args: [] }), label: Key { key: "ui.foundry_settlements.loadout_count", args: [Lit("3")] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Loadout { id: ColonistId(1), act: Meals }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.loadout_medicine", args: [] }), label: Key { key: "ui.foundry_settlements.loadout_count", args: [Lit("1")] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Loadout { id: ColonistId(1), act: Medicine }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.loadout_torches", args: [] }), label: Key { key: "ui.foundry_settlements.loadout_count", args: [Lit("0")] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Loadout { id: ColonistId(1), act: Torches }
+  Button { lead: Some(Key { key: "ui.foundry_settlements.loadout_tool", args: [] }), label: Key { key: "ui.foundry_settlements.loadout_yes", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => Loadout { id: ColonistId(1), act: Tool }
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.loadout_save", args: [] }, tip: None, enabled: true, marked: false } => Loadout { id: ColonistId(1), act: SaveDefault }
+  Button { lead: None, label: Key { key: "ui.foundry_settlements.loadout_reset_default", args: [] }, tip: None, enabled: true, marked: false } => Loadout { id: ColonistId(1), act: ResetDefault }
+  Text { text: Key { key: "ui.foundry_settlements.loadout_default", args: [] }, tone: Muted } => Nothing
 == ColonistTab(ColonistId(1), 7)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
   sprite main [6.5, 13.0, 17.0, 17.0]

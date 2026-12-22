@@ -22,9 +22,8 @@ impl Colonist {
     }
 }
 
-/// Leaves up to [`PACK_MEALS`] meals out of what a colonist is about to put away.
-pub(crate) fn keep_pack(cargo: &mut Counts) {
-    let mut room = PACK_MEALS;
+/// Leaves up to `room` meals out of what a colonist is about to put away.
+pub(crate) fn keep_pack(cargo: &mut Counts, mut room: u32) {
     cargo.retain(|item, n| {
         if food::is_pack_meal(item) {
             let kept = room.min(*n);
@@ -63,8 +62,9 @@ impl Camp {
         let id = c.id;
         let hunger = c.hunger;
         let carried: u32 = w.cargo(id).iter().filter(|(k, _)| food::is_pack_meal(k)).map(|(_, n)| *n).sum();
-        // Refill from one meal or none, so a single bite does not send it back.
-        if carried > 1 {
+        let want = u32::from(self.loadout_of(i).meals);
+        // Refill from a third or less, so a single bite does not send it back.
+        if want == 0 || carried > want / 3 {
             return None;
         }
         let here = block_of(w.colonist_pos(id)?);
@@ -87,7 +87,7 @@ impl Camp {
             .into_iter()
             .filter(|(p, ..)| manhattan(*p, here) <= HOME_RANGE && !self.rt.reach.blocks(id, *p) && !self.rt.no_path.contains_key(&(id, *p)))
             .min_by_key(|(p, ..)| manhattan(*p, here))?;
-        let count = n.min(PACK_MEALS - carried);
+        let count = n.min(want - carried);
         let stage = self.supply_take_stage(w, src, item.clone(), count);
         self.reserve(src, &item, count);
         Some(Task::new(TaskKind::Gear, vec![stage], vec![(src, item, count)], now))

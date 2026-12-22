@@ -44,6 +44,7 @@ pub mod social;
 pub mod stock;
 pub mod queue;
 pub mod recipe_tree;
+mod loadout;
 mod medicine;
 pub mod pvp;
 pub mod threat;

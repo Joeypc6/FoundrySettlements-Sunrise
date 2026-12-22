@@ -147,6 +147,7 @@ pub mod jobs;
 pub mod lights;
 pub mod line;
 pub mod medical_policy;
+pub mod loadout;
 pub mod medicine_pack;
 pub mod mind;
 pub mod modules;

@@ -4593,6 +4593,7 @@ mod mind_tests;
 mod body_wiring_tests;
 mod medical_tests;
 mod medicine_policy_tests;
+mod loadout_tests;
 mod medicine_pack_tests;
 mod cold_camp_tests;
 mod body_look_camp_tests;

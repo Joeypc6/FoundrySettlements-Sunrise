@@ -1013,6 +1013,8 @@ pub struct Camp {
     pub orders: Vec<BuildOrder>,
     /// Cooked meals the cooks keep in the stockpile.
     pub meal_target: u32,
+    #[serde(default)]
+    pub loadouts: super::loadout::Loadouts,
     /// The Work window shows on/off boxes instead of priority numbers.
     #[serde(default)]
     pub simple_work: bool,
@@ -1347,6 +1349,7 @@ impl Camp {
             colony_chests: Default::default(),
             orders: Vec::new(),
             meal_target: 8,
+            loadouts: Default::default(),
             simple_work: false,
             default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
@@ -2212,7 +2215,7 @@ impl Camp {
         self.source_ranked_in(w, open.collect(), near, rank)
     }
 
-    fn source_ranked_in<R: Ord>(&self, w: &dyn World, from: Vec<Pos>, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
+    pub(crate) fn source_ranked_in<R: Ord>(&self, w: &dyn World, from: Vec<Pos>, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
         from.into_iter()
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| self.reachable(*p) && self.available(w, *p, k) > 0)
@@ -5519,9 +5522,8 @@ impl Camp {
     pub(crate) fn cargo_for(&self, i: usize, w: &dyn World, job: &Job) -> (Counts, bool) {
         let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
         cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards()));
-        super::pack_food::keep_pack(&mut cargo);
+        self.keep_loadout(i, &mut cargo);
         self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
-        self.keep_pack_medicine(i, &mut cargo);
         let held = cargo.clone();
         if matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
             cargo = self.surplus(cargo);
@@ -5682,9 +5684,8 @@ impl Camp {
                 let guard = self.colonists[i].guards();
                 let mut cargo = keepable(&w.cargo(id), hired, guard);
                 cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, hired, guard));
-                super::pack_food::keep_pack(&mut cargo);
+                self.keep_loadout(i, &mut cargo);
                 self.keep_ordered_sculptures(w, id, &mut cargo);
-                self.keep_pack_medicine(i, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
                     cargo = self.surplus(cargo);
                 }
@@ -5704,7 +5705,7 @@ impl Camp {
                         continue;
                     }
                 }
-                if let Some(task) = self.plan_restock(i, w, now) {
+                if let Some(task) = self.plan_restock(i, w, now).or_else(|| self.plan_loadout_restock(i, w, now)) {
                     self.colonists[i].task = Some(task);
                     self.colonists[i].status = line!("status.foundry_settlements.gearing_up", "Gearing up");
                     assigned += 1;
