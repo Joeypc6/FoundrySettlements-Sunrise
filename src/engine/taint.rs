@@ -53,7 +53,7 @@ fn set(host: &dyn Host, stack: ItemStack, id: &str, value: Tag) -> ItemStack {
         .ok()
         .and_then(|r| r.to_stack(stack.count()));
     changed.unwrap_or_else(|| {
-        log::warn!("foundry: tainted stack refused {id}");
+        log::warn!("foundry: tainted stack refused {id:?}");
         stack
     })
 }

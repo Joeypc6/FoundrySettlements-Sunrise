@@ -810,7 +810,7 @@ fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: 
         return tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.");
     }
     match camp.request_craft_job(&*w, item, count, Requester::Player(who)) {
-        Ok(_) => tr!("message.foundry_settlements.craft_job_started", "The colony will craft %s %s.", count, Text::literal(item)),
+        Ok(_) => tr!("message.foundry_settlements.craft_job_started", "The colony will craft %s %s.", count, item),
         Err(CraftError::NoRecipes) => tr!("message.foundry_settlements.recipes_stats_unavailable", "Recipe snapshot unavailable; wait for the server recipe capture to finish."),
         Err(CraftError::Open) => tr!("message.foundry_settlements.craft_job_open", "That item is already being crafted."),
         Err(CraftError::TooMany) => tr!("message.foundry_settlements.craft_job_many", "Too many crafting orders are open."),
