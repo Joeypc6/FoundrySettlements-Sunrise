@@ -123,6 +123,7 @@ The scheduler maintains a **threat budget** that scales with colony population, 
 - `events_enabled` (`true` / `false`, default `true`): enables or pauses automatic random events (forced `/foundry event fire` still runs).
 - `events_difficulty` (`"easy"` / `"normal"` / `"hard"`, default `"normal"`): scales the threat budget (`0.65x`, `1.0x`, `1.45x`) and spacing between events.
 - `events_min_gap_days` (`0..=30`, default `2`): minimum days between two `threat_big` events so major threats never stack back-to-back.
+- `events_narrator` (`"steady"` / `"rising"` / `"chaotic"`, default `"steady"`): pacing style; gaps are before the difficulty scale. `steady`: one event every 2 days; the event files' own weights. `rising`: tension grows over 8 days without a big threat (gap 2.5 to 1.25 days, big 0.25 to 2.0, small 0.5 to 1.5, good 1.5 to 0.5) and a big threat resets it. `chaotic`: random gap of 0.5 to 3.5 days; big and small threats 1.25, neutral 0.75, others 1.0.
 
 ## Commands
 

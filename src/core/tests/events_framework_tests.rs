@@ -450,7 +450,7 @@ fn pacing_never_schedules_two_big_threats_inside_min_gap() {
         }"#,
     )
     .unwrap();
-    let settings = EventSettings { enabled: true, difficulty: EventDifficulty::Hard, min_gap_days: 3 };
+    let settings = EventSettings { enabled: true, difficulty: EventDifficulty::Hard, min_gap_days: 3, narrator: Default::default() };
     let t0 = 5 * DAY;
     assert!(can_schedule_big_threat(None, t0, settings));
     assert!(!can_schedule_big_threat(Some(t0), t0 + DAY, settings));

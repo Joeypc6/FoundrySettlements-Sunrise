@@ -631,7 +631,7 @@ impl Camp {
         if self.fire_event_def(w, now, &def, None, false) {
             self.trade.events.count += 1;
             let next_seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37);
-            let next_at = now + event_registry::next_event_delay(seed, settings);
+            let next_at = now + event_registry::next_event_delay(seed, settings, self.trade.events.last_big_threat_at, now);
             self.trade.events.next_at = next_at;
             self.plan_next(&reg, next_at, next_seed);
         }

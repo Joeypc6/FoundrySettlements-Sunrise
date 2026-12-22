@@ -316,6 +316,7 @@ pub struct Rules {
     pub events_enabled: bool,
     pub events_difficulty: String,
     pub events_min_gap_days: i32,
+    pub events_narrator: String,
     pub events_threat_big: bool,
     pub events_threat_small: bool,
     pub events_good: bool,
@@ -626,6 +627,7 @@ impl Default for Rules {
             events_enabled: true,
             events_difficulty: "normal".to_owned(),
             events_min_gap_days: 2,
+            events_narrator: "steady".to_owned(),
             events_threat_big: true,
             events_threat_small: true,
             events_good: true,
@@ -905,6 +907,7 @@ const KEYS: [(&str, Kind); 242] = [
     ("events_enabled", Kind::Bool),
     ("events_difficulty", Kind::Choice(&["easy", "normal", "hard"])),
     ("events_min_gap_days", Kind::Int(0, 30)),
+    ("events_narrator", Kind::Choice(super::narrator_styles::CHOICES)),
     ("events_threat_big", Kind::Bool),
     ("events_threat_small", Kind::Bool),
     ("events_good", Kind::Bool),
@@ -1208,6 +1211,7 @@ impl Rules {
     fn choice_mut(&mut self, key: &str) -> Option<&mut String> {
         Some(match key {
             "events_difficulty" => &mut self.events_difficulty,
+            "events_narrator" => &mut self.events_narrator,
             "draft_permission_rank" => &mut self.draft_permission_rank,
             _ => return None,
         })

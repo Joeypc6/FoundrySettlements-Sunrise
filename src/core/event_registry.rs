@@ -1,4 +1,5 @@
 use super::events::Kind as GuestKind;
+use super::narrator_styles::NarratorStyle;
 use super::recreation::roll;
 use super::rules::Rules;
 use super::traders::DAY;
@@ -142,6 +143,7 @@ pub struct EventSettings {
     pub enabled: bool,
     pub difficulty: EventDifficulty,
     pub min_gap_days: u32,
+    pub narrator: NarratorStyle,
 }
 
 impl EventSettings {
@@ -150,6 +152,7 @@ impl EventSettings {
             enabled: r.events_enabled,
             difficulty: EventDifficulty::parse(&r.events_difficulty).unwrap_or(EventDifficulty::Normal),
             min_gap_days: r.events_min_gap_days.max(0) as u32,
+            narrator: NarratorStyle::parse(&r.events_narrator).unwrap_or_default(),
         }
     }
 
@@ -831,7 +834,7 @@ pub fn pick_weighted_scaled<'a>(
     if filtered.is_empty() {
         return None;
     }
-    let weight = |e: &EventDef| e.weight * scale(e);
+    let weight = |e: &EventDef| e.weight * scale(e) * settings.narrator.category_weight(e.category, last_big_threat_at, now);
     let total: f64 = filtered.iter().map(|e| weight(e)).sum();
     if total <= 0.0 {
         return None;
@@ -847,8 +850,8 @@ pub fn pick_weighted_scaled<'a>(
     filtered.last().copied()
 }
 
-/// Computes the ticks until the next event pass after one fires, scaled by difficulty.
-pub fn next_event_delay(seed: u64, settings: EventSettings) -> u64 {
-    let base = DAY + roll(seed ^ 0xE7) % (2 * DAY);
+/// Ticks until the next event pass after one fires: the narrator's gap, scaled by difficulty.
+pub fn next_event_delay(seed: u64, settings: EventSettings, last_big_threat_at: Option<u64>, now: u64) -> u64 {
+    let base = settings.narrator.base_delay(seed, last_big_threat_at, now);
     ((base as f64) * settings.difficulty.gap_scale()).round().max((DAY / 2) as f64) as u64
 }
