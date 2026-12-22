@@ -4707,7 +4707,7 @@ fn recruiting_credits_the_talking_warden_else_any_warden() {
 #[test]
 fn every_built_in_title_counter_has_a_place_that_records_it() {
     let sources = [
-        include_str!("camp.rs"), include_str!("jail.rs"), include_str!("raid_fate.rs"), include_str!("animals/jobs.rs"), include_str!("titles.rs"),
+        include_str!("camp.rs"), include_str!("jail.rs"), include_str!("journal.rs"), include_str!("raid_fate.rs"), include_str!("animals/jobs.rs"), include_str!("titles.rs"),
     ].concat();
     for title in titles::built_in_titles() {
         let call = format!("record(\"{}\"", title.condition.counter);

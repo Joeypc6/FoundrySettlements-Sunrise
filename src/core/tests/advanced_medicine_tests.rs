@@ -8,10 +8,11 @@ use crate::core::screens::{self, Click, Screen};
 
 #[test]
 fn tooltips_state_potency_and_quality_cap_from_the_treatment_numbers() {
+    // `%%` is the format escape for one percent sign.
     let english = |id: &str| medicine_tooltip_lines(id).iter().map(|l| l.to_english()).collect::<Vec<_>>();
-    assert_eq!(english(HERBAL_MEDICINE), ["Potency: 60%", "Quality cap: 100%"]);
-    assert_eq!(english(INDUSTRIAL_MEDICINE), ["Potency: 100%", "Quality cap: 130%"]);
-    assert_eq!(english(ADVANCED_MEDICINE), ["Potency: 160%", "Quality cap: 150%"]);
+    assert_eq!(english(HERBAL_MEDICINE), ["Potency: 60%%", "Quality cap: 100%%"]);
+    assert_eq!(english(INDUSTRIAL_MEDICINE), ["Potency: 100%%", "Quality cap: 130%%"]);
+    assert_eq!(english(ADVANCED_MEDICINE), ["Potency: 160%%", "Quality cap: 150%%"]);
     assert_eq!(Medicine::of_item("minecraft:golden_apple"), Medicine::Advanced);
     assert!(english("minecraft:golden_apple").is_empty(), "stand-ins keep their own tooltip");
 }
