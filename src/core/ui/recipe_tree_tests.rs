@@ -105,7 +105,7 @@ fn the_tree_fits_the_full_size_window_in_en_us_and_de_de() {
         for (without, kinds) in [("", &ALL[..]), ("minecraft:gold_ingot", &ALL[..]), ("", &ALL[1..])] {
             let live = Live { make: Some(MakeLive { item: PROCESSOR.into(), amount: 1, rows: rows(without, kinds) }), ..Default::default() };
             let (view, t) = build::view(&camp, Screen::Recipe(RecipeRef::Request(1)), camp.owner, &live, 0).expect("a window");
-            assert_eq!(View::decode(&view.encode()), Some(view.clone()));
+            assert_eq!(crate::core::ui::view::View::decode(&view.encode()), Some(view.clone()));
             assert_eq!(build::resolve(&t, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Requests)));
             let first = compose::compose(&view, 0, &env);
             let max = first.list.as_ref().map_or(0, |l| l.geom.max_scroll());
