@@ -80,6 +80,8 @@ pub enum Screen {
     Seller { mob: u128 },
     /// Insert into or extract from one authoritative battery buffer slot.
     BatteryBuffer { pos: super::Pos },
+    /// A window tab addressed by its registered tab id.
+    Tab { window: super::ui::registry::Window, target: u32, tab_id: super::ui::registry::TabId },
 }
 
 /// What a press on a window's button does.
@@ -302,6 +304,7 @@ pub fn apply_by(camp: &mut Camp, player: u128, screen: Screen, click: &Click, ri
             // From any tab of a body sheet, Back is that colonist's sheet.
             camp.rt.rooms.back = Some(match screen {
                 Screen::ColonistTab(id, _) => Screen::Colonist(id),
+                Screen::Tab { window: super::ui::registry::Window::Body, target, .. } => Screen::Colonist(ColonistId(target)),
                 other => other,
             });
         }
@@ -480,7 +483,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Banish { id } => {
             camp.banish(*id);
             // The colonist's own sheet is gone with them: back to the town hall's list.
-            Some(if matches!(screen, Screen::Colonist(_) | Screen::ColonistTab(..)) { Screen::Citizens } else { screen })
+            Some(if matches!(screen, Screen::Colonist(_) | Screen::ColonistTab(..) | Screen::Tab { window: super::ui::registry::Window::Body, .. }) { Screen::Citizens } else { screen })
         }
         // KIDNAP K5 (begin)
         Click::PayRansom { record } => {

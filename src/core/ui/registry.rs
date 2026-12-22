@@ -4,7 +4,8 @@ use super::paper::{Row, Rows};
 use super::view::Txt;
 use super::{body, build_window, craft, graveyard, hut, queue, sheet, social, threat};
 use crate::core::camp::{Camp, Colonist, Workplace};
-use crate::core::screens::{Live, Screen};
+use crate::core::screens::{Click, Live, Screen};
+use crate::core::ColonistId;
 
 pub static TABS: &[&TabDef] = &[
     &hut::HOME,
@@ -45,6 +46,19 @@ pub static TABS: &[&TabDef] = &[
 
 pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &craft::SECTION];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TabId(pub u16);
+
+impl TabId {
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+
+    pub const fn from_raw(raw: u16) -> Self {
+        Self(raw)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Window {
     Hut,
@@ -66,8 +80,9 @@ impl<'a> Subject<'a> {
     /// `None` when the hut or colonist `screen` shows is gone.
     pub fn of(camp: &'a Camp, screen: Screen) -> Option<Self> {
         match screen {
-            Screen::Hut(wp) | Screen::HutTab(wp, _) => camp.workplaces.iter().find(|w| w.id == wp).map(Subject::Hut),
+            Screen::Hut(wp) | Screen::HutTab(wp, _) | Screen::Tab { window: Window::Hut, target: wp, .. } => camp.workplaces.iter().find(|w| w.id == wp).map(Subject::Hut),
             Screen::Colonist(id) | Screen::ColonistTab(id, _) => camp.colonists.iter().find(|c| c.id == id).map(Subject::Colonist),
+            Screen::Tab { window: Window::Body, target, .. } => camp.colonists.iter().find(|c| c.id == ColonistId(target)).map(Subject::Colonist),
             _ => Some(Subject::Colony),
         }
     }
@@ -192,6 +207,106 @@ pub fn shown(window: Window, hidden: u32) -> impl Iterator<Item = (u8, &'static 
 /// The tab a strip press names; `None` for a slot the strip doesn't show.
 pub fn pressed(window: Window, row: u16, hidden: u32) -> Option<(u8, &'static TabDef)> {
     shown(window, hidden).find(|(slot, _)| u16::from(*slot) == row)
+}
+
+pub(super) fn interned<'a>(defs: &[&'a TabDef]) -> Vec<&'a TabDef> {
+    let mut all = defs.to_vec();
+    all.sort_by_key(|t| t.id);
+    all
+}
+
+pub(super) fn id_of_in(defs: &[&TabDef], id: &str) -> Option<TabId> {
+    interned(defs).iter().position(|t| t.id == id).and_then(|i| u16::try_from(i).ok()).map(TabId)
+}
+
+pub(super) fn by_id_in<'a>(defs: &[&'a TabDef], id: TabId) -> Option<&'a TabDef> {
+    interned(defs).get(usize::from(id.0)).copied()
+}
+
+pub fn tab_id(id: &str) -> Option<TabId> {
+    id_of_in(TABS, id)
+}
+
+pub fn id_of(tab: &TabDef) -> TabId {
+    tab_id(tab.id).expect("a registered tab")
+}
+
+pub fn by_id(id: TabId) -> Option<&'static TabDef> {
+    by_id_in(TABS, id)
+}
+
+pub fn by_str(id: &str) -> Option<&'static TabDef> {
+    TABS.iter().copied().find(|t| t.id == id)
+}
+
+pub fn slot_of_id(window: Window, id: TabId) -> Option<u8> {
+    let tab = by_id(id).filter(|t| t.window == window)?;
+    tabs(window).iter().position(|t| t.id == tab.id).and_then(|i| u8::try_from(i).ok())
+}
+
+pub fn tab_of_screen(screen: Screen) -> Option<&'static TabDef> {
+    match screen {
+        Screen::Tab { window, target, tab_id } => {
+            let tab = by_id(tab_id).filter(|t| t.window == window)?;
+            if matches!(window, Window::Colony | Window::Build) && target != 0 {
+                return None;
+            }
+            Some(tab)
+        }
+        Screen::Hut(_) => tabs(Window::Hut).into_iter().next(),
+        Screen::HutTab(_, slot) => tabs(Window::Hut).into_iter().nth(usize::from(slot)),
+        Screen::Colonist(_) => tabs(Window::Body).into_iter().next(),
+        Screen::ColonistTab(_, slot) => tabs(Window::Body).into_iter().nth(usize::from(slot)),
+        Screen::Build(slot) => tabs(Window::Build).into_iter().nth(usize::from(slot)),
+        Screen::Permissions(_) => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Permissions(_)))),
+        Screen::Animals(_) => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Animals(_)))),
+        other => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(s) if s == other)),
+    }
+}
+
+pub fn tab_id_of_screen(screen: Screen) -> Option<TabId> {
+    tab_of_screen(screen).map(id_of)
+}
+
+pub fn canonical_screen(screen: Screen) -> Screen {
+    match screen {
+        Screen::Tab { window, target: 0, tab_id } => match by_id(tab_id) {
+            Some(tab) if tab.window == window => match tab.page {
+                Page::Screen(inner) => inner,
+                Page::Rows { .. } => screen,
+            },
+            _ => screen,
+        },
+        other => other,
+    }
+}
+
+pub fn colony_tab_click(row: u16, hidden: u32, rank: Option<u8>) -> Option<Click> {
+    colony_tab_click_in(TABS, row, hidden, rank)
+}
+
+pub(super) fn colony_tab_click_in(defs: &[&TabDef], row: u16, hidden: u32, rank: Option<u8>) -> Option<Click> {
+    let tab = ordered(defs, Window::Colony)
+        .into_iter()
+        .enumerate()
+        .filter(|(slot, _)| hidden & (1 << slot) == 0)
+        .find(|(slot, _)| *slot == usize::from(row))
+        .map(|(_, t)| t)?;
+    Some(Click::Open(match tab.page {
+        Page::Screen(Screen::Permissions(default)) => Screen::Permissions(rank.unwrap_or(default)),
+        Page::Screen(screen) => screen,
+        Page::Rows { .. } => Screen::Tab { window: Window::Colony, target: 0, tab_id: id_of_in(defs, tab.id)? },
+    }))
+}
+
+pub(super) fn page_of<'a, 't>(defs: &[&'t TabDef], section_defs: &[&SectionDef], window: Window, tab_id: TabId, ctx: &TabCtx<'a>) -> Option<(u8, &'t TabDef, u8, Rows<'a>)> {
+    let tab = by_id_in(defs, tab_id).filter(|t| t.window == window)?;
+    let slot = ordered(defs, window).iter().position(|t| t.id == tab.id).and_then(|i| u8::try_from(i).ok())?;
+    let Page::Rows { row_h, build } = tab.page else { return None };
+    let mut b = Rows::new(ctx.camp, ctx.viewer);
+    build(&mut b, ctx);
+    add_sections(section_defs, tab.id, &mut b, ctx);
+    Some((slot, tab, row_h, b))
 }
 
 /// The hut or body list at `slot` (past the end: the last tab) with its sections, as (slot, row height, rows).

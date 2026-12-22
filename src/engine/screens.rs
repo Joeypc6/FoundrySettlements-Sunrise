@@ -158,6 +158,7 @@ pub(crate) fn open_battery_buffer(host: &mut dyn ServerHost, player: PlayerRef, 
 
 /// Builds the window and (re)opens the menu.
 fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: Screen, replace: MenuReplace, scroll: u16) -> Result<(), Text> {
+    let screen = ui::registry::canonical_screen(screen);
     let uuid = player.uuid();
     let gone = || if matches!(screen, Screen::Room(_)) { tr!("message.foundry_settlements.room_gone", "That room is gone.") } else { tr!("message.foundry_settlements.screen_gone", "That screen is gone.") };
     let failed = |e: String| tr!("message.foundry_settlements.screen_failed", "The screen couldn't open: %s", e);
@@ -222,7 +223,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
         with_camp(host, &camp_id, screen, uuid, viewer_pos, |camp, live| ui::build::view(camp, screen, uuid, live, scroll)).ok_or_else(gone)?
     };
     let screen = if matches!(screen, Screen::Build(_)) { targets.screen } else { screen };
-    let offer_base = if matches!(screen, Screen::ColonistTab(_, tab) if tab == ui::registry::slot(&ui::body::INVENTORY))
+    let offer_base = if ui::registry::tab_of_screen(screen).is_some_and(|t| t.id == ui::body::INVENTORY.id)
         && targets.rows.iter().any(|click| matches!(click, Click::CargoDrop { .. })) {
         match &mut view.body {
             ui::view::Body::Colonist(paper) => {
@@ -327,7 +328,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                     live.positions.push((c.id, crate::core::camp::block_of(p)));
                 }
             }
-            if matches!(screen, Screen::Colonist(id) | Screen::ColonistTab(id, _) if id == c.id) {
+            if matches!(screen, Screen::Colonist(id) | Screen::ColonistTab(id, _) if id == c.id) || matches!(screen, Screen::Tab { window: ui::registry::Window::Body, target, .. } if target == c.id.0) {
                 live.gear.push((c.id, w.equipment(c.id).into_iter().collect()));
                 if let Some(cargo) = w.cargo.get(&c.uuid) {
                     live.inventory.push((c.id, cargo.stacks.iter().map(|stack| (stack.item().id(&**w.host.borrow()).unwrap_or_default().to_owned(), stack.count())).collect()));
@@ -335,7 +336,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 }
             }
         }
-        if matches!(screen, Screen::WorkOrders(_) | Screen::Hut(_) | Screen::HutTab(..) | Screen::Build(_)) {
+        if matches!(screen, Screen::WorkOrders(_) | Screen::Hut(_) | Screen::HutTab(..) | Screen::Build(_) | Screen::Tab { window: ui::registry::Window::Hut | ui::registry::Window::Build, .. }) {
             for o in camp.orders.iter().filter(|o| !o.done) {
                 let (placed, total) = camp.order_progress(o, &w);
                 live.orders.push((o.id, placed, total));
@@ -343,7 +344,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         }
         // The overview's food, the stock the stock window lists, and the bills of the body sheet and the operations windows are
         // judged by (the doctor's medicine and parts).
-        let bills = matches!(screen, Screen::ColonistTab(_, slot) if slot == ui::registry::slot(&ui::body::OPERATIONS));
+        let bills = ui::registry::tab_of_screen(screen).is_some_and(|t| t.id == ui::body::OPERATIONS.id);
         if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Trade | Screen::Bench | Screen::Butcher(_) | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Build(_)) {
             if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Trade | Screen::Camp | Screen::Bench | Screen::Butcher(_)) {
                 camp.plan(&mut w);
@@ -359,7 +360,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, false);
             }
         }
-        let graveyard = matches!(screen, Screen::Hut(wp) | Screen::HutTab(wp, _) if camp.workplaces.iter().any(|p| p.id == wp && p.building_id() == "graveyard"));
+        let graveyard = matches!(screen, Screen::Hut(wp) | Screen::HutTab(wp, _) | Screen::Tab { window: ui::registry::Window::Hut, target: wp, .. } if camp.workplaces.iter().any(|p| p.id == wp && p.building_id() == "graveyard"));
         if graveyard || matches!(screen, Screen::Corpse(_) | Screen::Memorials) {
             let serum = crate::core::revival::SERUM_ITEM;
             live.stock.insert(serum.to_owned(), camp.stock(&w, serum));
@@ -380,7 +381,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         drop(w);
         // The hut window's materials: the styled buildings the adapter knows (Upgrade builds the next level,
         // Repair and Remove the standing one).
-        if let Screen::Hut(wp) | Screen::HutTab(wp, _) = screen {
+        if let Screen::Hut(wp) | Screen::HutTab(wp, _) | Screen::Tab { window: ui::registry::Window::Hut, target: wp, .. } = screen {
             if let Some(wk) = camp.workplaces.iter().find(|p| p.id == wp) {
                 let build = |level: u8| match wk.style.as_deref().and_then(|st| super::buildings::styled(&*host, st, wk.building_id(), level)) {
                     Some(bp) => bp.bill(),
@@ -977,7 +978,7 @@ pub(crate) fn window_click(s: &State, uuid: u128, id: Id) -> Option<(CampKey, Sc
 fn consume_cargo_offer(s: &mut State, viewer: u128, id: Id) -> Option<(CampKey, Screen, Click)> {
     if id.right { return None; }
     let open = s.screens.get_mut(&viewer)?;
-    if !matches!(open.screen, Screen::ColonistTab(_, tab) if tab == ui::registry::slot(&ui::body::INVENTORY)) { return None; }
+    if !ui::registry::tab_of_screen(open.screen).is_some_and(|t| t.id == ui::body::INVENTORY.id) { return None; }
     let Shown::CargoWindow(targets, base) = &mut open.shown else { return None };
     let offer = (u32::from(id.scroll) << 12) | u32::from(id.row);
     let row = usize::try_from(offer.checked_sub(*base)?).ok()?;

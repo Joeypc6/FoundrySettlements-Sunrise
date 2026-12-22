@@ -64,7 +64,7 @@ pub fn battery_buffer_view(
 /// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
 /// walks every variant).
 pub fn is_window(screen: Screen) -> bool {
-    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work |Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Asks | Screen::Reactivate { .. } | Screen::Person(_) | Screen::BatteryBuffer { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work |Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Asks | Screen::Reactivate { .. } | Screen::Person(_) | Screen::BatteryBuffer { .. } | Screen::Tab { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
 }
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
@@ -84,6 +84,15 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
 }
 
 fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
+    if let Screen::Tab { window: win, target, tab_id } = screen {
+        let tab = registry::by_id(tab_id).filter(|t| t.window == win)?;
+        if let registry::Page::Screen(inner) = tab.page {
+            if target != 0 {
+                return None;
+            }
+            return window(camp, inner, viewer, live, scroll);
+        }
+    }
     match screen {
         Screen::Animals(page) => return crate::core::animals::ui_tab::view(camp, page, viewer, live, scroll),
         Screen::Animal(uuid) => return crate::core::animals::ui_animal::view(camp, uuid, viewer, live, scroll),
@@ -362,11 +371,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     }
     let row = usize::from(id.row);
     Some(match id.act {
-        Act::SheetTab => super::registry::pressed(super::registry::Window::Colony, id.row, t.ext.hidden_tabs).and_then(|(_, tab)| match tab.page {
-            super::registry::Page::Screen(Screen::Permissions(_)) => Some(Click::Open(Screen::Permissions(t.rank))),
-            super::registry::Page::Screen(s) => Some(Click::Open(s)),
-            _ => None,
-        })?,
+        Act::SheetTab => super::registry::colony_tab_click(id.row, t.ext.hidden_tabs, Some(t.rank))?,
         Act::Close => Click::Close,
         Act::Back => Click::Open(if t.screen == Screen::Arrest { Screen::Prison } else { Screen::Camp }),
         Act::OpenCitizen => Click::Open(Screen::Colonist(*t.citizens.get(row)?)),

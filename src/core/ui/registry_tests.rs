@@ -5,8 +5,8 @@ use super::layout;
 use super::paper::{Row, Rows, Tone};
 use super::paper_tests::{built, camp, en, english, texts_of};
 use super::registry::*;
-use super::view::{Txt, View};
-use super::{body, sheet};
+use super::view::{Body, Txt, View};
+use super::{body, hut, sheet};
 use crate::core::screens::{Click, Live, Screen};
 
 fn root() -> std::path::PathBuf {
@@ -40,8 +40,11 @@ fn registered_tabs_have_unique_ids_and_the_page_their_window_needs() {
     ids.dedup();
     assert_eq!(ids.len(), TABS.len(), "two tabs share an id");
     for tab in TABS {
-        let rows = matches!(tab.page, Page::Rows { .. });
-        assert_eq!(rows, matches!(tab.window, Window::Hut | Window::Body), "{}", tab.id);
+        match tab.window {
+            Window::Hut | Window::Body => assert!(matches!(tab.page, Page::Rows { .. }), "{}", tab.id),
+            Window::Build => assert!(matches!(tab.page, Page::Screen(_)), "{}", tab.id),
+            Window::Colony => {}
+        }
     }
     for window in WINDOWS {
         let mut orders: Vec<u16> = tabs(window).iter().map(|t| t.order).collect();
@@ -180,4 +183,109 @@ fn the_graveyards_section_follows_the_hut_pages_own_rows_once() {
     assert_eq!(at.len(), 1, "{shown:?}");
     assert_eq!(&shown[at[0] + 1..], ["No one rests here yet"], "{shown:?}");
     assert!(!texts_of(&built(&camp, Screen::HutTab(wp, 1), &live).0).iter().any(|s| s == "Resting citizens"));
+}
+
+#[test]
+fn tab_ids_are_unique_deterministic_and_round_trip() {
+    let mut ids: Vec<TabId> = TABS.iter().map(|t| id_of(t)).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), TABS.len());
+    for tab in TABS {
+        let id = id_of(tab);
+        assert_eq!(tab_id(tab.id), Some(id));
+        assert_eq!(TabId::from_raw(id.raw()), id);
+        assert_eq!(by_id(id).map(|d| d.id), Some(tab.id));
+        assert_eq!(by_str(tab.id).map(|d| d.id), Some(tab.id));
+    }
+    assert!(by_id(TabId::from_raw(u16::MAX)).is_none());
+    assert!(tab_id("foundry:missing").is_none());
+
+    let (a, b, c) = (probe(Window::Colony, "foundry:colony/a", 300), probe(Window::Colony, "foundry:colony/b", 100), probe(Window::Hut, "foundry:hut/c", 200));
+    let first = [&a, &b, &c];
+    let second = [&c, &a, &b];
+    for tab in [&a, &b, &c] {
+        let id1 = id_of_in(&first, tab.id).expect("first");
+        let id2 = id_of_in(&second, tab.id).expect("second");
+        assert_eq!(id1, id2);
+        assert_eq!(by_id_in(&first, id1).map(|d| d.id), Some(tab.id));
+        assert_eq!(by_id_in(&second, id2).map(|d| d.id), Some(tab.id));
+    }
+}
+
+#[test]
+fn existing_screens_map_to_registered_tabs_and_open_via_screen_tab() {
+    let (camp, wp, worker) = camp();
+    let live = Live::default();
+    assert_eq!(tab_of_screen(Screen::Hut(wp)).map(|t| t.id), Some(hut::HOME.id));
+    assert_eq!(tab_of_screen(Screen::Colonist(worker)).map(|t| t.id), Some(body::OVERVIEW.id));
+
+    let hut_tab = Screen::Tab { window: Window::Hut, target: wp, tab_id: id_of(&hut::BUILD) };
+    assert_eq!(tab_id_of_screen(Screen::HutTab(wp, slot(&hut::BUILD))), Some(id_of(&hut::BUILD)));
+    assert_eq!(tab_of_screen(hut_tab).map(|t| t.id), Some(hut::BUILD.id));
+    let (v_old, _) = build::view(&camp, Screen::HutTab(wp, slot(&hut::BUILD)), camp.owner, &live, 0).unwrap();
+    let (v_new, t_new) = build::view(&camp, hut_tab, camp.owner, &live, 0).unwrap();
+    assert_eq!(v_new, v_old);
+    assert_eq!(View::decode(&v_new.encode()), Some(v_new));
+    assert_eq!(build::resolve(&t_new, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Orders)));
+    assert_eq!(build::resolve(&t_new, Id::new(Act::Close, 0)), Some(Click::Close));
+
+    let body_tab = Screen::Tab { window: Window::Body, target: worker.0, tab_id: id_of(&body::SKILLS) };
+    assert_eq!(tab_id_of_screen(Screen::ColonistTab(worker, slot(&body::SKILLS))), Some(id_of(&body::SKILLS)));
+    let (v_old, _) = build::view(&camp, Screen::ColonistTab(worker, slot(&body::SKILLS)), camp.owner, &live, 0).unwrap();
+    let (v_new, t_new) = build::view(&camp, body_tab, camp.owner, &live, 0).unwrap();
+    assert_eq!(v_new, v_old);
+    assert_eq!(View::decode(&v_new.encode()), Some(v_new));
+    assert_eq!(build::resolve(&t_new, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Citizens)));
+    assert_eq!(build::resolve(&t_new, Id::new(Act::Close, 0)), Some(Click::Close));
+
+    for existing in [Screen::Camp, Screen::Stock, Screen::Permissions(2), Screen::Build(0)] {
+        let tab = tab_of_screen(existing).expect("registered");
+        let via_id = Screen::Tab { window: tab.window, target: 0, tab_id: id_of(tab) };
+        assert_eq!(canonical_screen(via_id), existing);
+        let (v_old, _) = build::view(&camp, existing, camp.owner, &live, 0).unwrap();
+        let (v_new, _) = build::view(&camp, via_id, camp.owner, &live, 0).unwrap();
+        assert_eq!(v_new, v_old);
+    }
+
+    assert!(build::view(&camp, Screen::Tab { window: Window::Colony, target: 0, tab_id: TabId::from_raw(u16::MAX) }, camp.owner, &live, 0).is_none());
+    assert!(build::view(&camp, Screen::Tab { window: Window::Colony, target: 0, tab_id: id_of(&hut::HOME) }, camp.owner, &live, 0).is_none());
+    assert!(build::view(&camp, Screen::Tab { window: Window::Colony, target: 1, tab_id: id_of(&sheet::STOCK) }, camp.owner, &live, 0).is_none());
+    assert!(build::view(&camp, Screen::Tab { window: Window::Hut, target: 99_999, tab_id: id_of(&hut::HOME) }, camp.owner, &live, 0).is_none());
+    assert!(build::view(&camp, Screen::Tab { window: Window::Body, target: 99_999, tab_id: id_of(&body::OVERVIEW) }, camp.owner, &live, 0).is_none());
+}
+
+#[test]
+fn colony_rows_tab_opens_renders_includes_sections_and_resolves_clicks() {
+    let custom = TabDef::rows(Window::Colony, "foundry:colony/test_notes", "info", "screen.foundry_settlements.stock", 950, 18, |b, _| {
+        say(b, "custom row");
+        b.button(None, Txt::lit("open orders"), None, Click::Open(Screen::Orders), true, false);
+    });
+    let section = note(100, "foundry:colony/test_notes", Some("screen.foundry_settlements.stock"), |_| true, |b, _| say(b, "section row"));
+    let defs = [&sheet::ROSTER, &sheet::STOCK, &custom];
+    let custom_id = id_of_in(&defs, custom.id).expect("interned");
+    let screen = Screen::Tab { window: Window::Colony, target: 0, tab_id: custom_id };
+
+    assert_eq!(colony_tab_click_in(&defs, 0, 0, None), Some(Click::Open(Screen::Camp)));
+    assert_eq!(colony_tab_click_in(&defs, 2, 0, None), Some(Click::Open(screen)));
+    assert_eq!(colony_tab_click_in(&defs, 2, 1 << 2, None), None);
+
+    let (camp, ..) = camp();
+    let live = Live::default();
+    let (view, targets) = sheet::tab_view_in(&defs, &[&section], &camp, screen, custom_id, camp.owner, &live, 0).expect("colony tab view");
+    assert_eq!(View::decode(&view.encode()), Some(view.clone()));
+    let Body::Zones(ref paper) = view.body else { panic!("expected colony paper body") };
+    assert_eq!(paper.tab, 2);
+    assert_eq!(paper.row_h, 18);
+    assert!(paper.back);
+    assert_eq!(texts_of(paper), ["custom row", "open orders", "Stock", "section row"]);
+    let drawn = frame(&view);
+    assert!(drawn.cmds.iter().all(|c| match c {
+        Cmd::Sprite { dst, .. } => dst[0] >= -0.01 && dst[1] >= -0.01 && dst[0] + dst[2] <= drawn.size[0] + 0.01 && dst[1] + dst[3] <= drawn.size[1] + 0.01,
+        _ => true,
+    }));
+    assert_eq!(sheet::resolve(&targets, Id::new(Act::SheetRow, 1)), Some(Click::Open(Screen::Orders)));
+    assert_eq!(sheet::resolve(&targets, Id::new(Act::SheetRow, 0)), None);
+    assert_eq!(sheet::resolve(&targets, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Camp)));
+    assert_eq!(sheet::resolve(&targets, Id::new(Act::Close, 0)), Some(Click::Close));
 }
