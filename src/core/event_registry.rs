@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 25] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 26] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -32,6 +32,7 @@ pub const SHIPPED_EVENTS: [(&str, &str); 25] = [
     ("foundry_settlements:heart_attack", include_str!("../../data/foundry_settlements/foundry_events/heart_attack.json")),
     ("foundry_settlements:long_winter", include_str!("../../data/foundry_settlements/foundry_events/long_winter.json")),
     ("foundry_settlements:tax_collector", include_str!("../../data/foundry_settlements/foundry_events/tax_collector.json")),
+    ("foundry_settlements:wild_person", include_str!("../../data/foundry_settlements/foundry_events/wild_person.json")),
 ];
 
 pub const KNOWN_EFFECT_TYPES: [&str; 17] = [
@@ -283,6 +284,7 @@ pub enum GuestEventKind {
     Refugee,
     Crash,
     Visitor,
+    WildPerson,
 }
 
 impl GuestEventKind {
@@ -292,6 +294,7 @@ impl GuestEventKind {
             GuestEventKind::Refugee => GuestKind::Refugee,
             GuestEventKind::Crash => GuestKind::Crash,
             GuestEventKind::Visitor => GuestKind::Visitor,
+            GuestEventKind::WildPerson => GuestKind::WildPerson,
         }
     }
 }

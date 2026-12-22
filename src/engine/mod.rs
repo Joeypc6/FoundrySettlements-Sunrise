@@ -41,6 +41,7 @@ pub mod damage;
 pub mod deconstruct;
 // FACTIONS-EVO WS
 pub mod events;
+pub mod wild;
 pub mod event_structures;
 pub mod evolution;
 pub mod regions;
@@ -414,6 +415,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             animals::level_tick(host, level, state, time);
             infest::level_tick(host, level, state, time);
             mobs::level_tick(host, level, state, time);
+            wild::publish(&*host, level, &state.camps);
             power::level_tick(host, level, state, time);
             battery::recover_shipments(host, level, state, time);
             lights::level_tick(state, time);

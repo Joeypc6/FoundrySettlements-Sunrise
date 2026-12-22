@@ -40,9 +40,9 @@ pub const STAY_MAX: u64 = 3 * DAY;
 pub const SHELTER_FOR: u64 = 1_000;
 /// Squared distance that counts as "there".
 const THERE2: f64 = 6.0 * 6.0;
-const NEAR2: f64 = 3.0 * 3.0;
+pub(crate) const NEAR2: f64 = 3.0 * 3.0;
 /// A carry that takes longer than this is given up.
-const CARRY_TIMEOUT: u64 = 6_000;
+pub(crate) const CARRY_TIMEOUT: u64 = 6_000;
 
 /// The random events.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -51,6 +51,7 @@ pub enum Kind {
     Refugee,
     Crash,
     Visitor,
+    WildPerson,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +61,7 @@ pub enum EventTarget {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Wanderer, Kind::Refugee, Kind::Crash, Kind::Visitor];
+    pub const ALL: [Kind; 5] = [Kind::Wanderer, Kind::Refugee, Kind::Crash, Kind::Visitor, Kind::WildPerson];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -68,6 +69,7 @@ impl Kind {
             Kind::Refugee => "refugee",
             Kind::Crash => "crash",
             Kind::Visitor => "visitor",
+            Kind::WildPerson => "wild_person",
         }
     }
 
@@ -89,6 +91,7 @@ impl Kind {
             Kind::Refugee => 5 * DAY,
             Kind::Crash => 7 * DAY,
             Kind::Visitor => 4 * DAY,
+            Kind::WildPerson => 6 * DAY,
         }
     }
 }
@@ -127,6 +130,8 @@ pub enum Role {
     // KIDNAP K7b (begin): rumour messenger walking in with a letter.
     Messenger,
     // KIDNAP K7b (end)
+    /// Roams until tamed or knocked down (`wild.rs`).
+    Wild { skill: Work, level: u32, next_try: u64 },
 }
 
 impl Role {
@@ -134,7 +139,7 @@ impl Role {
         match self {
             Role::Hireable { fee, .. } => Some(*fee),
             Role::Settler { .. } | Role::Cured => Some(0),
-            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger => None,
+            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger | Role::Wild { .. } => None,
         }
     }
 }
@@ -313,7 +318,7 @@ impl Camp {
         let gi = self.trade.guests.iter().position(|g| g.uuid == uuid)?;
         let g = self.trade.guests[gi].clone();
         let (skill, level) = match g.role {
-            Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } => (skill, level),
+            Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } | Role::Wild { skill, level, .. } => (skill, level),
             Role::Cured => return super::infected::hire(self, uuid, now),
             Role::Escort | Role::Messenger => return None,
         };
@@ -339,7 +344,7 @@ impl Camp {
         let g = self.trade.guests.remove(gi);
         let note = match g.role {
             Role::Refugee { .. } => line!("message.foundry_settlements.refugee_killed", "%s the refugee was killed before they could find shelter.", g.name),
-            Role::Survivor { .. } => line!("message.foundry_settlements.survivor_died", "%s the crash survivor died.", g.name),
+            Role::Survivor { .. } => line!("message.foundry_settlements.survivor_died", "%s the downed survivor died.", g.name),
             _ => line!("message.foundry_settlements.guest_killed", "%s was killed.", g.name),
         };
         self.rt.jail.notes.push(note);
@@ -426,6 +431,7 @@ impl Camp {
             "refugee" => matches!(g.role, Role::Refugee { .. }),
             "survivor" | "crash" => matches!(g.role, Role::Survivor { .. }),
             "visitor" => matches!(g.role, Role::Hireable { tavern: true, .. }),
+            "wild_person" => matches!(g.role, Role::Wild { .. }),
             _ => false,
         })
     }
@@ -627,6 +633,7 @@ impl Camp {
             Kind::Refugee => self.room() && !present(&|r| matches!(r, Role::Refugee { .. })),
             Kind::Crash => (self.room() || !self.jail_cells().is_empty()) && !present(&|r| matches!(r, Role::Survivor { .. })),
             Kind::Visitor => self.tavern_spot().is_some() && self.room() && !present(&|r| matches!(r, Role::Hireable { tavern: true, .. })),
+            Kind::WildPerson => self.room() && !present(&|r| matches!(r, Role::Wild { .. })),
         }
     }
 
@@ -968,6 +975,18 @@ impl Camp {
                     Err(_) => false,
                 }
             }
+            Kind::WildPerson => {
+                let (skill, level) = skills(seed);
+                let name = pick_name(self, roll(seed ^ 5));
+                match w.guest_spawn(&format!("{name} (wild)"), centre(edge)) {
+                    Ok(uuid) => {
+                        self.rt.jail.notes.push(line!("message.foundry_settlements.wild_came", "A wild person wanders near %s: %s. A handler (Handling 7+) can tame them, or knock them down and rescue them.", self.name.clone(), name.clone()));
+                        self.trade.guests.push(Guest { uuid, name, role: Role::Wild { skill, level, next_try: now }, arrived: now, leaves: now + STAY_MAX, edge, ..Guest::default() });
+                        true
+                    }
+                    Err(_) => false,
+                }
+            }
             Kind::Refugee => {
                 let (skill, level) = skills(seed);
                 let name = pick_name(self, roll(seed ^ 2));
@@ -1132,7 +1151,7 @@ impl Camp {
             Role::Survivor { skill, level, rescue, capture } => match rescue {
                 Rescue::Down => {
                     if now >= g.leaves {
-                        self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_died", "%s the crash survivor died.", g.name.clone()));
+                        self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_died", "%s the downed survivor died.", g.name.clone()));
                         drop_guest(self, w, g.uuid);
                         return None;
                     }
@@ -1177,6 +1196,13 @@ impl Camp {
                 }
             }
             // KIDNAP K7b (end)
+            Role::Wild { next_try, .. } => {
+                if now >= g.leaves {
+                    g.leaving = true;
+                } else {
+                    self.wild_step(w, now, &g, next_try);
+                }
+            }
         }
         Some(g)
     }

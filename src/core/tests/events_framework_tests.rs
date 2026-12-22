@@ -16,7 +16,10 @@ use crate::core::temperature::{Climate, Dim, outdoor_c};
 use crate::core::traders::{
     Act, DAY, EMERALD, SILVER, Kind as TraderKind, TradeState, prisoner_sell_price, sell_price,
 };
-use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, World};
+use crate::core::events::Rescue;
+use crate::core::jail::Duty;
+use crate::core::wild::TAME_RETRY;
+use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, Work, World};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -24,6 +27,7 @@ use std::sync::Arc;
 struct EventMockWorld {
     time: u64,
     next_guest: u128,
+    guest_at: Option<Vec3>,
     climate: Option<Climate>,
     spawned_mobs: Vec<(String, Pos, u32, MobDisposition)>,
     spawned_items: Vec<(Pos, Option<String>, Option<String>, u32, bool)>,
@@ -108,6 +112,9 @@ impl World for EventMockWorld {
     fn guest_spawn(&mut self, _name: &str, _at: Vec3) -> Result<u128, Reason> {
         self.next_guest += 1;
         Ok(1000 + self.next_guest)
+    }
+    fn guest_pos(&self, _uuid: u128) -> Option<Vec3> {
+        self.guest_at
     }
     fn spawn_raiders(&mut self, _at: Pos, n: u32) -> u32 {
         self.spawned_raiders += n;
@@ -1229,4 +1236,56 @@ fn events_tab_lists_the_newest_first_in_english_and_german() {
             assert!(lang.get(format!("ui.foundry_settlements.{name}")).is_some(), "missing {name}");
         }
     }
+}
+
+fn wild_camp() -> (Camp, EventMockWorld) {
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: 10 * DAY, guest_at: Some([0.5, 64.0, 0.5]), ..Default::default() };
+    camp.fire_event_by_id(&mut w, 10 * DAY, "wild_person", None).unwrap();
+    assert!(matches!(camp.trade.guests[0].role, Role::Wild { .. }));
+    (camp, w)
+}
+
+#[test]
+fn only_a_skilled_handler_tames_a_wild_person() {
+    let (mut camp, mut w) = wild_camp();
+    camp.colonists[0].priorities.0[Work::Ranch.index()] = 1;
+    camp.colonists[0].set_skill(Work::Ranch, 6);
+    camp.guests_step(&mut w, 10 * DAY + 1);
+    assert!(camp.colonists[0].duty.is_none());
+    camp.colonists[0].set_skill(Work::Ranch, 7);
+    let uuid = camp.trade.guests[0].uuid;
+    let mut now = 10 * DAY + 2;
+    for _ in 0..40 {
+        camp.guests_step(&mut w, now);
+        assert!(matches!(camp.colonists[0].duty, Some(Duty::Tame { guest, .. }) if guest == uuid));
+        let (done, next) = camp.tame_round(&mut w, 0, now, uuid, now, Some([0.5, 64.0, 0.5]));
+        assert!(done && next.is_none());
+        camp.colonists[0].duty = None;
+        if camp.trade.guests.is_empty() {
+            break;
+        }
+        now += TAME_RETRY;
+    }
+    assert!(camp.trade.guests.is_empty());
+    assert_eq!(camp.colonists.len(), 2);
+}
+
+#[test]
+fn a_knocked_down_wild_person_waits_for_rescue() {
+    let (mut camp, _) = wild_camp();
+    let uuid = camp.trade.guests[0].uuid;
+    assert!(camp.knock_down_wild(uuid));
+    assert!(matches!(camp.trade.guests[0].role, Role::Survivor { rescue: Rescue::Down, capture: false, .. }));
+    assert!(!camp.knock_down_wild(uuid));
+}
+
+#[test]
+fn a_wild_person_survives_a_save_and_old_guests_still_load() {
+    let (camp, _) = wild_camp();
+    let saved = serde_json::to_string(&camp.trade).unwrap();
+    let loaded: TradeState = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded.guests, camp.trade.guests);
+    let old: Role = serde_json::from_str(r#"{"Wanderer":{"skill":"Farm","level":3}}"#).unwrap();
+    assert!(matches!(old, Role::Wanderer { level: 3, .. }));
 }

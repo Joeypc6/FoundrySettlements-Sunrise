@@ -386,6 +386,9 @@ impl Hooks for Mod {
         if u32::try_from(event.entity).is_ok_and(|id| engine::animals::table::get(id).corpse) {
             return engine::animals::corpse::incoming(level, event);
         }
+        if matches!(engine::wild::incoming_damage(level, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
         engine::mobs::golems::snowball(event);
         if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {
             return engine::raid_damage::incoming(level, event);
