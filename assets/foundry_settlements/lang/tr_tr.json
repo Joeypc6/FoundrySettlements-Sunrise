@@ -891,6 +891,7 @@
   "screen.foundry_settlements.garment_state": "Durum %%%s, %s",
   "screen.foundry_settlements.garment_worn_out": "Yıpranmış",
   "screen.foundry_settlements.garment_tainted": "Lekeli: ölen biri giydi",
+  "tooltip.foundry_settlements.tainted_from": "Lekeli: %s adlı kişinin cesedinden alındı",
   "message.foundry_settlements.outfit_help": "Kıyafetler: anything, worker veya soldier.",
   "message.foundry_settlements.outfit_set": "%s artık %s kıyafeti giyiyor.",
   "item.foundry_settlements.cloth_thermals": "Kumaş içlik",

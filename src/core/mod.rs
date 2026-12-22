@@ -244,6 +244,7 @@ pub mod task_queue;
 mod trip_load;
 pub mod surgery;
 pub mod tailoring;
+pub mod taint;
 pub mod arcana_orders;
 pub mod smith_orders;
 pub mod loom_orders;
@@ -1257,7 +1258,7 @@ pub trait World {
         let _ = c;
         Default::default()
     }
-    /// The armour slots whose piece is tainted (taken off a body).
+    /// The equipment slots whose piece is tainted (taken off a body).
     fn tainted_worn(&self, c: ColonistId) -> std::collections::BTreeSet<Slot> {
         let _ = c;
         Default::default()

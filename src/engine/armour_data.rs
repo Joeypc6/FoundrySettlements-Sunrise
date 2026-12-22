@@ -80,7 +80,16 @@ pub fn for_item(item: &str) -> Option<ArmourEntry> {
 pub fn resolve_stack(host: &dyn Host, stack: &ItemStack) -> Option<ArmourEntry> {
     let item = stack.item().id(host)?;
     let registry = snapshot();
-    resolve_stack_with(host, stack, item, &registry)
+    let mut entry = resolve_stack_with(host, stack, item, &registry)?;
+    // An estimate already read the reduced attributes; a data row does not look at the stack.
+    if registry.get(item).is_some() {
+        let lost = super::taint::percent(stack, "armour");
+        let rating = &mut entry.rating;
+        for value in [&mut rating.sharp, &mut rating.blunt, &mut rating.heat] {
+            *value = crate::core::taint::reduced(f64::from(*value), lost) as f32;
+        }
+    }
+    Some(entry)
 }
 
 fn resolve_stack_with(

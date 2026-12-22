@@ -24,12 +24,14 @@ pub struct DigEnv {
     pub break_speed: f32,
     /// What the held stack's `minecraft:tool` rules say; None where the host can't ask.
     pub harvests: Option<bool>,
+    /// Percent of mining speed the tool in hand loses for being tainted.
+    pub tainted_slow: i32,
 }
 
 impl DigEnv {
     /// A colonist on dry ground with no effects, for a block of `hardness`.
     pub fn plain(hardness: f32) -> DigEnv {
-        DigEnv { hardness, haste: None, fatigue: None, efficiency: 0, submerged: false, aqua_affinity: false, on_ground: true, break_speed: 1.0, harvests: None }
+        DigEnv { hardness, haste: None, fatigue: None, efficiency: 0, submerged: false, aqua_affinity: false, on_ground: true, break_speed: 1.0, harvests: None, tainted_slow: 0 }
     }
 }
 
@@ -103,6 +105,9 @@ pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> O
     if speed > 1.0 && env.efficiency > 0 {
         speed += (env.efficiency * env.efficiency + 1) as f32;
     }
+    if tool.is_some() {
+        speed *= 1.0 - env.tainted_slow.clamp(0, 100) as f32 / 100.0;
+    }
     if let Some(amp) = env.haste {
         speed *= 1.0 + (amp + 1) as f32 * 0.2;
     }
@@ -131,6 +136,15 @@ pub fn ticks(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tainted_tool_digs_slower() {
+        let env = DigEnv::plain(1.5);
+        let slow = DigEnv { tainted_slow: 20, ..env };
+        let pick = Some("minecraft:iron_pickaxe");
+        let (clean, tainted) = (progress_per_tick(STONE, pick, &env).unwrap(), progress_per_tick(STONE, pick, &slow).unwrap());
+        assert!((tainted / clean - 0.8).abs() < 1e-5);
+    }
 
     const STONE: BreakRule = BreakRule { tool: Some(ToolKind::Pickaxe), drop_tier: Some(ToolTier::Wood) };
     const OBSIDIAN: BreakRule = BreakRule { tool: Some(ToolKind::Pickaxe), drop_tier: Some(ToolTier::Diamond) };

@@ -308,7 +308,7 @@ fn worn_and_held_stacks_are_conserved_across_rise_recovery_and_kill() {
     put_back(&mut body, &mut stacks, vec![(Slot::Head, "minecraft:iron_helmet".into(), 10), (Slot::MainHand, "minecraft:iron_sword".into(), 20)]);
     assert_eq!(stacks, vec![10, 20]);
     assert_eq!(body.gear.iter().map(|g| (g.item.as_str(), g.slot)).collect::<Vec<_>>(), vec![("minecraft:iron_helmet", Some(Slot::Head)), ("minecraft:iron_sword", Some(Slot::MainHand))]);
-    assert!(body.gear[0].tainted && !body.gear[1].tainted);
+    assert!(body.gear[0].tainted && body.gear[1].tainted);
 }
 
 #[test]

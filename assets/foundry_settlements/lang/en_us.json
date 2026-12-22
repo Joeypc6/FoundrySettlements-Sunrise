@@ -881,6 +881,7 @@
   "screen.foundry_settlements.garment_state": "Condition %s%%, %s",
   "screen.foundry_settlements.garment_worn_out": "Worn out",
   "screen.foundry_settlements.garment_tainted": "Tainted: worn by someone who died",
+  "tooltip.foundry_settlements.tainted_from": "Tainted: taken from %s's body",
   "message.foundry_settlements.outfit_help": "Outfits: anything, worker or soldier.",
   "message.foundry_settlements.outfit_set": "%s wears %s clothes now.",
   "item.foundry_settlements.cloth_thermals": "Cloth Thermals",

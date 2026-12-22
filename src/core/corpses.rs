@@ -27,8 +27,8 @@
 //! A player may carry one with Carry On ([`Corpse::held_by`], rules in `carried.rs`).
 //!
 //! Gear: what the dead wore and held stays on the corpse ([`Corpse::apparel`], [`Corpse::gear`]).
-//! [`Camp::strip_body`] takes it off onto the ground for the haulers; as in the colony sim, apparel (garments
-//! and armour) is tainted, held tools and weapons are not. The pack stacks follow the gear under the same key;
+//! [`Camp::strip_body`] takes it off onto the ground for the haulers; apparel, armour, tools
+//! and weapons are tainted (#350). The pack stacks follow the gear under the same key;
 //! players loot them (`cargo_drop`), and a burial drops what is left beside the grave.
 
 use super::camp::{Camp, SOCIAL_EVERY};
@@ -120,7 +120,7 @@ pub struct Gear {
 
 impl Gear {
     pub fn from_slot(item: &str, slot: Slot) -> Self {
-        Gear { item: item.to_owned(), tainted: Slot::ARMOUR.contains(&slot), slot: Some(slot) }
+        Gear { item: item.to_owned(), tainted: super::taint::kinds(item).any(), slot: Some(slot) }
     }
 }
 

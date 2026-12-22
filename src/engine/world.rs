@@ -2406,6 +2406,7 @@ impl World for SunriseWorld<'_, '_> {
         };
         env.efficiency = enchants(EquipmentSlot::MainHand, "minecraft:efficiency");
         env.aqua_affinity = enchants(EquipmentSlot::Head, "minecraft:aqua_affinity") > 0;
+        env.tainted_slow = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().map_or(0, |s| super::taint::percent(&s, "speed"));
         Some(env)
     }
 
@@ -2446,6 +2447,7 @@ impl World for SunriseWorld<'_, '_> {
         let host: &dyn Host = &**host;
         Slot::ARMOUR
             .into_iter()
+            .chain([Slot::MainHand, Slot::OffHand])
             .filter(|s| living.with_equipment(host, slot_of(*s), |v| v.project()).flatten().is_some_and(|s| stack_quality::resource_tainted(&ItemResource::of(&s))))
             .collect()
     }

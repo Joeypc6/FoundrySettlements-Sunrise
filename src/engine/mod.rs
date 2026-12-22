@@ -127,6 +127,7 @@ pub mod screens;
 pub mod sculpture_keep;
 pub mod sculpture_stack;
 pub mod stack_quality;
+pub mod taint;
 pub mod stack_limits;
 pub mod state;
 pub mod titles;
@@ -255,6 +256,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     zone_tool::register(r);
     stack_limits::register(r);
     stack_quality::register(r);
+    taint::register(r);
     battery::register(r);
     part_item::register(r);
     part_block::register(r);
@@ -1086,7 +1088,7 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
                 }
                 if let Some(body) = camp.died(id, cause, at, now) {
                     let pack = state.cargo.remove(&uuid).map_or_else(Vec::new, |c| c.stacks);
-                    on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear), pack));
+                    on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear), pack, crate::core::taint::Penalties::of(&state.rules)));
                 }
                 found = true;
             } else {
@@ -1096,7 +1098,7 @@ pub(crate) fn apply_death(host: &mut dyn ServerHost, state: &mut state::State, d
                     if camp.next_corpse != before {
                         let body = camp.next_corpse;
                         let pack = state.cargo.remove(&uuid).map_or_else(Vec::new, |c| c.stacks);
-                        on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear), pack));
+                        on_corpse = Some(graves::lay_out(host, camp, body, uuid, std::mem::take(&mut gear), pack, crate::core::taint::Penalties::of(&state.rules)));
                     }
                     found = true;
                 }

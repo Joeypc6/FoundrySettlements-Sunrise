@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 /// The data component's id.
 pub const COMPONENT: &str = "foundry_settlements:quality";
-/// The mark on an armour stack taken off a body.
+/// The mark on an equipment or tool stack taken off a body.
 pub const TAINTED_COMPONENT: &str = "foundry_settlements:tainted";
 
 /// The quality a stack's component value stands for (`None`: no component, so Normal).

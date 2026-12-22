@@ -881,6 +881,7 @@
   "screen.foundry_settlements.garment_state": "Zustand %s%%, %s",
   "screen.foundry_settlements.garment_worn_out": "Abgetragen",
   "screen.foundry_settlements.garment_tainted": "Befleckt: von einem Toten getragen",
+  "tooltip.foundry_settlements.tainted_from": "Befleckt: von der Leiche von %s genommen",
   "message.foundry_settlements.outfit_help": "Kleidung: anything, worker oder soldier.",
   "message.foundry_settlements.outfit_set": "%s trägt jetzt %s-Kleidung.",
   "item.foundry_settlements.cloth_thermals": "Stoffthermounterwäsche",

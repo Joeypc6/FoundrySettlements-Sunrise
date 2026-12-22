@@ -891,6 +891,7 @@
   "screen.foundry_settlements.garment_state": "الحالة %s%%، %s",
   "screen.foundry_settlements.garment_worn_out": "مهترئ",
   "screen.foundry_settlements.garment_tainted": "ملوَّث: ارتداه ميت",
+  "tooltip.foundry_settlements.tainted_from": "ملوَّث: أُخذ من جثة %s",
   "message.foundry_settlements.outfit_help": "الأزياء: anything أو worker أو soldier.",
   "message.foundry_settlements.outfit_set": "يرتدي %s الآن ملابس %s.",
   "item.foundry_settlements.cloth_thermals": "ملابس داخلية حرارية قماشية",
