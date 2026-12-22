@@ -1281,13 +1281,21 @@ fn food_and_crop_hooks_never_reenter_state() {
 #[test]
 fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
     use crate::core::body::{Kind, Side};
-    use crate::core::hitboxes::HitPart;
+    use crate::core::hitboxes::{HitPart, Struck};
+    use mod_api::HurtSource;
     let _q = queues();
     let _ = take_deferred_hurts();
     super::hitscan::reset();
     with_state(|_| {
-        super::hitscan::record_part(9101, HitPart::new(Kind::Head, Side::Center));
-        let staged = super::hitscan::take_part(9101);
+        super::hitscan::record_part(9101, HitPart::new(Kind::Head, Side::Center), Struck::Melee(42));
+        let source = HurtSource { damage_type: "minecraft:player_attack", causing: 42, direct: 42, direct_type: None, position: None };
+        // A sweep hits another victim, thorns and mobs are other sources: none of them takes the part.
+        assert_eq!(super::hitscan::take_part(9102, &source), None);
+        for (damage_type, id) in [("minecraft:thorns", 42), ("minecraft:mob_attack", 77), ("minecraft:arrow", 88)] {
+            let other = HurtSource { damage_type, causing: id, direct: id, ..source };
+            assert_eq!(super::hitscan::take_part(9101, &other), None, "{damage_type}");
+        }
+        let staged = super::hitscan::take_part(9101, &source);
         assert_eq!(staged, Some(HitPart::new(Kind::Head, Side::Center)));
         state::note_hurt(state::ColonistHurt {
             victim: 9101,

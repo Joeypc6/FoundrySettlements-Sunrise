@@ -419,7 +419,7 @@ impl Hooks for Mod {
         engine::filth::damage_post(event);
         if event.kind == engine::COLONIST && event.entity > 0 {
             let victim = event.entity as u32;
-            let part = engine::hitscan::take_part(victim).map(|p| (p.kind, p.side));
+            let part = engine::hitscan::take_part(victim, event.source).map(|p| (p.kind, p.side));
             let weapon = level
                 .causing()
                 .and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten())
