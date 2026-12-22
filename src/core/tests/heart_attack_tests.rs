@@ -767,7 +767,7 @@ fn the_scheduler_respects_toggles_colonist_count_and_cooldown() {
 
 #[test]
 fn the_shipped_definition_is_registered_and_takes_no_amount() {
-    assert_eq!(SHIPPED_EVENTS.len(), 26);
+    assert_eq!(SHIPPED_EVENTS.len(), 28);
     let reg = EventRegistry::shipped();
     let def = reg.get("heart_attack").unwrap();
     assert_eq!(
