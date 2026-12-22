@@ -1,0 +1,95 @@
+//! Food in the pack: eating uses the item up, gives hunger, saturation and effects, and restocks at home.
+
+use super::*;
+use crate::core::food::{PACK_MEALS, effects, pack_rank, portion};
+use crate::core::pack_food::keep_pack;
+
+fn carry(m: &mut Mock, camp: &Camp, item: &str, n: u32) {
+    add(m.cargo.entry(camp.colonists[0].id).or_default(), item, n);
+}
+
+fn carried(m: &Mock, camp: &Camp, item: &str) -> u32 {
+    m.cargo.get(&camp.colonists[0].id).and_then(|c| c.get(item)).copied().unwrap_or(0)
+}
+
+#[test]
+fn treats_and_bad_food_have_portions_ranks_and_effects() {
+    assert_eq!(portion("minecraft:golden_apple", false), Some((4.0, 9.6)));
+    assert_eq!(portion("minecraft:rotten_flesh", true), Some((4.0, 0.8)));
+    assert_eq!(portion("minecraft:stone", true), None);
+    assert_eq!(pack_rank("minecraft:bread"), Some(0));
+    assert_eq!(pack_rank("minecraft:suspicious_stew"), Some(1));
+    assert_eq!(pack_rank("minecraft:rotten_flesh"), Some(2));
+    assert_eq!(effects("minecraft:golden_apple").len(), 2);
+    assert_eq!(effects("minecraft:rotten_flesh")[0].id, "minecraft:hunger");
+    assert!(effects("minecraft:bread").is_empty());
+}
+
+#[test]
+fn keeps_only_a_few_meals_back_from_storage() {
+    let mut cargo = Counts::new();
+    add(&mut cargo, "minecraft:bread", 10);
+    add(&mut cargo, "minecraft:stone", 4);
+    keep_pack(&mut cargo);
+    assert_eq!(cargo.get("minecraft:bread"), Some(&(10 - PACK_MEALS)));
+    assert_eq!(cargo.get("minecraft:stone"), Some(&4));
+}
+
+#[test]
+fn far_from_stock_eats_from_the_pack_with_hunger_saturation_and_effects() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    stock(&mut m, "minecraft:bread", 2);
+    m.pos.insert(camp.colonists[0].id, [200.0, 64.0, 0.0]);
+    carry(&mut m, &camp, "minecraft:golden_apple", 1);
+    camp.colonists[0].hunger = 10.0;
+    assert!(run(&mut camp, &mut m, 50, |_, m| m.eaten == 1));
+    assert_eq!(carried(&m, &camp, "minecraft:golden_apple"), 0);
+    assert!(camp.colonists[0].hunger > 10.0);
+    assert!(camp.colonists[0].saturation > 0.0);
+    assert!(m.effects.iter().any(|(e, ..)| e == "minecraft:regeneration"));
+    assert!(m.effects.iter().any(|(e, ..)| e == "minecraft:absorption"));
+}
+
+#[test]
+fn suspicious_stew_gives_the_effect_it_carries() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.stew = vec![("minecraft:night_vision".into(), 100)];
+    carry(&mut m, &camp, "minecraft:suspicious_stew", 1);
+    camp.colonists[0].hunger = 5.0;
+    assert!(run(&mut camp, &mut m, 50, |_, m| m.eaten == 1));
+    assert!(m.effects.contains(&("minecraft:night_vision".to_owned(), 100, 0)));
+}
+
+#[test]
+fn saturation_is_used_before_hunger() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = &mut camp.colonists[0];
+    c.hunger = 40.0;
+    c.feed(10.0, 8.0);
+    c.drain_hunger(5.0);
+    assert_eq!((c.hunger, c.saturation), (50.0, 3.0));
+    c.drain_hunger(5.0);
+    assert_eq!((c.hunger, c.saturation), (48.0, 0.0));
+}
+
+#[test]
+fn refills_the_pack_at_home_from_surplus_stock() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    stock(&mut m, "minecraft:bread", 20);
+    let id = camp.colonists[0].id;
+    assert!(run(&mut camp, &mut m, 1000, |_, m| m.cargo.get(&id).and_then(|c| c.get("minecraft:bread")) == Some(&PACK_MEALS)));
+    assert_eq!(total(&m, "minecraft:bread"), 20);
+}
+
+#[test]
+fn scarce_stock_is_not_pocketed() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    stock(&mut m, "minecraft:bread", 2);
+    run(&mut camp, &mut m, 400, |_, _| false);
+    assert_eq!(carried(&m, &camp, "minecraft:bread"), 0);
+}

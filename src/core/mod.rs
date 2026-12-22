@@ -153,6 +153,7 @@ pub mod legacy_bodies;
 pub mod corpse_ops;
 pub mod part_models;
 pub mod part_spoil;
+pub mod pack_food;
 pub mod passions;
 pub mod pathing;
 pub mod people;
@@ -1120,6 +1121,12 @@ pub trait World {
     fn use_on(&mut self, c: ColonistId, pos: Pos, item: &str) -> Result<(), Reason>;
     /// Eats one `item` from cargo; the hunger it restores.
     fn eat(&mut self, c: ColonistId, item: &str) -> Result<u32, Reason>;
+    /// The (effect id, ticks) carried by the `item` that [`World::eat`] would take next (suspicious stew).
+    fn stew_effects(&self, _c: ColonistId, _item: &str) -> Vec<(String, i32)> {
+        Vec::new()
+    }
+    /// Gives colonist `c` a status effect.
+    fn apply_effect(&mut self, _c: ColonistId, _effect: &str, _ticks: i32, _amplifier: i32) {}
     /// Puts the colonist to bed at `bed`, or wakes it (`None`).
     fn sleep(&mut self, c: ColonistId, bed: Option<Pos>) -> Result<(), Reason>;
 

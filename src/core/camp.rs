@@ -329,6 +329,8 @@ pub struct Colonist {
     pub name: String,
     pub priorities: Priorities,
     pub hunger: f32,
+    #[serde(default)]
+    pub saturation: f32,
     pub rest: f32,
     /// XP per work type, earned on confirmed jobs.
     pub xp: Xp,
@@ -1591,6 +1593,7 @@ impl Camp {
             name: name.to_owned(),
             priorities: Priorities::starting(),
             hunger: FULL,
+            saturation: 0.0,
             rest: FULL,
             xp: Xp::default(),
             title_progress: Default::default(),
@@ -3838,7 +3841,7 @@ impl Camp {
             let base_hunger = super::food::hunger_per_tick(&self.rt.rules);
             let c = &mut self.colonists[i];
             let hunger = base_hunger * traits::hunger_mult(&c.traits);
-            c.hunger = (c.hunger - hunger * dt).max(0.0);
+            c.drain_hunger(hunger * dt);
             let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
@@ -4760,13 +4763,14 @@ impl Camp {
                 w.use_on(id, *pos, &held).map(|_| true)
             }
             Action::Eat { item } => {
+                let stew = w.stew_effects(id, item);
                 let gained = w.eat(id, item)?;
                 let sat = super::research_effects::saturation_mult(self);
-                let gain = super::food::colonist_nutrition(item, self.rt.rules.food_rebalance)
-                    .map_or_else(|| gained as f32 * 5.0 * sat, |n| n * 5.0 * sat);
+                let (food, saturation) = super::food::portion(item, self.rt.rules.food_rebalance).unwrap_or((gained as f32, 0.0));
                 self.ate(i, item, now);
+                self.food_effects(i, w, item, stew);
                 let c = &mut self.colonists[i];
-                c.hunger = (c.hunger + gain).min(FULL);
+                c.feed(food * 5.0 * sat, saturation * 5.0 * sat);
                 c.recreation.on_eat(item);
                 // Meals together make friends.
                 let here = w.colonist_pos(id);
@@ -5446,6 +5450,7 @@ impl Camp {
     pub(crate) fn cargo_for(&self, i: usize, w: &dyn World, job: &Job) -> (Counts, bool) {
         let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
         cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards()));
+        super::pack_food::keep_pack(&mut cargo);
         self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
         self.keep_pack_medicine(i, &mut cargo);
         let held = cargo.clone();
@@ -5604,6 +5609,7 @@ impl Camp {
                 let guard = self.colonists[i].guards();
                 let mut cargo = keepable(&w.cargo(id), hired, guard);
                 cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, hired, guard));
+                super::pack_food::keep_pack(&mut cargo);
                 self.keep_ordered_sculptures(w, id, &mut cargo);
                 self.keep_pack_medicine(i, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
@@ -5624,6 +5630,12 @@ impl Camp {
                         assigned += 1;
                         continue;
                     }
+                }
+                if let Some(task) = self.plan_restock(i, w, now) {
+                    self.colonists[i].task = Some(task);
+                    self.colonists[i].status = line!("status.foundry_settlements.gearing_up", "Gearing up");
+                    assigned += 1;
+                    continue;
                 }
                 // Nothing to do and nothing to put away: play a while.
                 if let Some(task) = self.plan_recreation(i, w, now, true) {
@@ -6245,21 +6257,32 @@ impl Camp {
     pub(crate) fn food_source(&self, i: usize, w: &dyn World, now: u64) -> Option<(Option<Pos>, String)> {
         let id = self.colonists[i].id;
         let hunger = self.colonists[i].hunger;
-        if let Some(item) = w.cargo(id).keys().find(|k| nutrition(k).is_some() && super::diet::takes(self, k, hunger)).cloned() {
-            return Some((None, item));
-        }
+        let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
+        let packed = w
+            .cargo(id)
+            .into_keys()
+            .filter(|k| super::diet::takes(self, k, hunger))
+            .filter_map(|k| super::food::pack_rank(&k).map(|rank| (rank, k)))
+            .min();
         let near = self.center;
         let blocked = |p: Pos| self.rt.no_path.contains_key(&(id, p)) || self.rt.reach.blocks(id, p);
-        let (src, item) = self
+        let stock = self
             .food_supply_containers(w)
             .into_iter()
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0)
-            .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)))?;
-        if blocked(src) && self.rt.eat_retry.get(&id).is_some_and(|&until| now < until) {
-            return None;
+            .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
+        // The pack is eaten away from the stores; beside one, it is saved.
+        let at_home = stock.as_ref().is_some_and(|(p, _)| !blocked(*p) && manhattan(*p, here) <= super::pack_food::HOME_RANGE);
+        if let Some((rank, item)) = &packed {
+            if *rank < 2 && !at_home {
+                return Some((None, item.clone()));
+            }
         }
-        Some((Some(src), item))
+        match stock {
+            Some((src, item)) if !(blocked(src) && self.rt.eat_retry.get(&id).is_some_and(|&until| now < until)) => Some((Some(src), item)),
+            _ => packed.filter(|(rank, _)| *rank < 2 || hunger < STARVING).map(|(_, item)| (None, item)),
+        }
     }
 
     pub(crate) fn plan_eat(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {

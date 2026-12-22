@@ -110,6 +110,8 @@ struct Mock {
     walk_shapes: HashMap<Pos, pathing::Cell>,
     asleep: HashMap<ColonistId, Pos>,
     eaten: u32,
+    effects: Vec<(String, i32, i32)>,
+    stew: Vec<(String, i32)>,
     equipment: HashMap<ColonistId, std::collections::BTreeMap<Slot, String>>,
     /// #529: where colonists look, shield calls and offhand wear.
     yaw: Option<f32>,
@@ -287,6 +289,12 @@ struct RaidMock {
 }
 
 impl World for Mock {
+    fn stew_effects(&self, _c: ColonistId, _item: &str) -> Vec<(String, i32)> {
+        self.stew.clone()
+    }
+    fn apply_effect(&mut self, _c: ColonistId, effect: &str, ticks: i32, amplifier: i32) {
+        self.effects.push((effect.to_owned(), ticks, amplifier));
+    }
     fn block_tagged(&self, block: &str, tag: &str) -> bool {
         let values: &[&str] = match tag {
             "minecraft:mineable/pickaxe" => &["stone", "obsidian", "diamond_ore", "iron_door", "ender_chest", "nether_brick_fence"],
@@ -4640,6 +4648,7 @@ mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
 mod food_rebalance_tests;
+mod pack_food_tests;
 mod bed_convert_tests;
 mod bed_definition_tests;
 mod crops_tests;
