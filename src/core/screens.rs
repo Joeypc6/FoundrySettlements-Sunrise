@@ -116,7 +116,8 @@ pub enum Click {
     MedicineDefault { group: super::medical_policy::MedGroup },
     /// Give or take an armour piece or weapon on a colonist's gear slot.
     GearSlot { id: ColonistId, slot: Slot },
-    CargoDrop { id: ColonistId, slot: usize, snapshot: Vec<u8> },
+    /// `hand_over` puts the stack in the player's inventory instead of dropping it.
+    CargoDrop { id: ColonistId, slot: usize, snapshot: Vec<u8>, hand_over: bool },
     /// The expected operation prevents a stale insert hit from becoming an extraction.
     BatterySlot { pos: super::Pos, slot: u8, extract: bool },
     /// The tailor hut's sewing orders: one more of the garment (left click), one fewer (right click).
@@ -697,6 +698,7 @@ pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
+        Click::CargoDrop { .. } => Some(Action::TossItem),
         _ => Some(Action::ManageHuts),
     }
 }

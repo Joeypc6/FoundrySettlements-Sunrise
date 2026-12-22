@@ -137,8 +137,8 @@ pub fn compose(view: &View, p: &PaperView, scroll: usize, page: Page, env: &Env)
             if p.offer_base != 0 {
                 let offer = p.offer_base + row as u32;
                 for hit in &mut c.hits[first_hit..] {
-                    if matches!(hit.target, Target::Send(id) if id.act == Act::PaperRow) {
-                        hit.target = Target::Send(crate::core::ui::ids::Id::new(Act::CargoOffer, (offer & 0xfff) as u16).with_scroll((offer >> 12) as u16));
+                    if let Target::Send(id) = hit.target && id.act == Act::PaperRow {
+                        hit.target = Target::Send(crate::core::ui::ids::Id::new(Act::CargoOffer, (offer & 0xfff) as u16).with_scroll((offer >> 12) as u16).with_right(id.right));
                     }
                 }
             }

@@ -130,14 +130,16 @@ fn inventory(b: &mut Rows, c: &Colonist, live: &Live) {
     for slot in 0..15 {
         if let Some((item, count)) = stacks.get(slot) {
             let snapshot = snapshots.get(slot).and_then(|s| s.clone());
-            let buttons = if b.camp.can(b.viewer, Action::ManageHuts) {
-                vec![RowButton { label: Txt::key("perm.action.toss_item"), tip: None, right: false, enabled: snapshot.is_some(), marked: false }]
+            let may_take = b.camp.admits(b.viewer) && b.camp.can(b.viewer, Action::TossItem);
+            let buttons = if may_take {
+                let button = |key: &str, right| RowButton { label: Txt::key(key), tip: None, right, enabled: snapshot.is_some(), marked: false };
+                vec![button("perm.action.toss_item", false), button("ui.foundry_settlements.inventory_hand_over", true)]
             } else {
                 vec![]
             };
             let row = Row::Goods { icon: item.clone(), title: lit(item), sub: lit(""), value: lit(format!("{}: x{}", slot + 1, count)), tone: Tone::Ink, buttons, tip: None };
-            if let Some(snapshot) = snapshot.filter(|_| b.camp.can(b.viewer, Action::ManageHuts)) {
-                b.act(row, Click::CargoDrop { id: c.id, slot, snapshot });
+            if let Some(snapshot) = snapshot.filter(|_| may_take) {
+                b.act(row, Click::CargoDrop { id: c.id, slot, snapshot, hand_over: false });
             } else { b.push(row); }
         } else {
             b.push(Row::Pair { left: lit(format!("{}", slot + 1)), right: Txt::key("ui.foundry_settlements.inventory_empty"), tone: Tone::Muted });
@@ -175,7 +177,7 @@ mod inventory_tests {
         let live = Live { inventory: vec![(id, stacks)], ..Default::default() };
         let (paper, targets) = built(&camp, screen, &live);
         assert!(matches!(&paper.rows[8], Row::Goods { icon, value, .. } if icon == "example:widget" && en(value) == "2: x7"));
-        assert!(matches!(&paper.rows[8], Row::Goods { buttons, .. } if buttons.len() == 1 && !buttons[0].enabled));
+        assert!(matches!(&paper.rows[8], Row::Goods { buttons, .. } if buttons.len() == 2 && buttons.iter().all(|b| !b.enabled)));
         assert!(matches!(&paper.rows[22], Row::Header(text) if en(text) == "Retained legacy overflow"));
         assert!(matches!(&paper.rows[23], Row::Goods { icon, value, buttons, .. } if icon == "minecraft:diamond" && en(value) == "x3" && buttons.is_empty()));
         assert!(targets.rows.iter().all(|click| *click == Click::Nothing));
@@ -193,15 +195,22 @@ mod inventory_tests {
             ..Default::default()
         };
         let (paper, targets) = built(&camp, screen, &live);
-        assert!(matches!(&paper.rows[7], Row::Goods { buttons, .. } if buttons[0].enabled));
-        assert_eq!(targets.rows[7], Click::CargoDrop { id, slot: 0, snapshot: vec![1, 2, 3] });
+        assert!(matches!(&paper.rows[7], Row::Goods { buttons, .. } if buttons.len() == 2 && !buttons[0].right && buttons[1].right && buttons.iter().all(|b| b.enabled)));
+        assert_eq!(targets.rows[7], Click::CargoDrop { id, slot: 0, snapshot: vec![1, 2, 3], hand_over: false });
         let (mut sent, _) = view(&camp, screen, camp.owner, &live, 0).unwrap();
         let Body::Colonist(ref mut page) = sent.body else { panic!("colonist page") };
         page.offer_base = 5000;
         let received = super::super::view::View::decode(&sent.encode()).unwrap();
         let env = super::super::compose::Env { measure: &|s| s.len() as f32 * 6.0, tr: &|_| None, pointer: [0.0, 0.0], pressed: None };
         let frame = super::super::compose::compose_at(&received, 7, 0, &env);
-        assert!(frame.hits.iter().any(|hit| matches!(hit.target, super::super::compose::Target::Send(button) if button.act == super::super::ids::Act::CargoOffer && ((u32::from(button.scroll) << 12) | u32::from(button.row)) == 5007)));
+        for right in [false, true] {
+            assert!(frame.hits.iter().any(|hit| matches!(hit.target, super::super::compose::Target::Send(button) if button.act == super::super::ids::Act::CargoOffer && button.right == right && ((u32::from(button.scroll) << 12) | u32::from(button.row)) == 5007)));
+        }
+
+        let mut invited = camp.clone();
+        invited.permissions.set_rank(999, crate::core::permissions::Rank::Friend);
+        let (_, targets) = view(&invited, screen, 999, &live, 0).unwrap();
+        assert!(matches!(targets.rows[7], Click::CargoDrop { .. }));
 
         let (outside, targets) = view(&camp, screen, 999, &live, 0).unwrap();
         assert!(targets.rows.iter().all(|click| *click == Click::Nothing));

@@ -39,6 +39,8 @@
   "ui.foundry_settlements.body_tab_inventory": "المحتويات",
   "ui.foundry_settlements.inventory_empty": "فارغ",
   "ui.foundry_settlements.inventory_overflow": "فائض قديم محتفظ به",
+  "ui.foundry_settlements.inventory_hand_over": "تسليم",
+  "message.foundry_settlements.hand_over_full": "مخزونك ممتلئ.",
   "job.foundry_settlements.trade": "تجارة %s",
   "ui.foundry_settlements.trade_limit_tip": "النقرة اليسرى ترفع الحد، واليمنى تخفضه أو تعطّله. الشراء فوق حد البيع يوقف التجارة التلقائية.",
   "ui.foundry_settlements.trade_buy_limit": "شراء %s حتى %s",

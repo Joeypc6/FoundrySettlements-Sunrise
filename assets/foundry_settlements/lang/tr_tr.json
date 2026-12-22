@@ -39,6 +39,8 @@
   "ui.foundry_settlements.body_tab_inventory": "Envanter",
   "ui.foundry_settlements.inventory_empty": "Boş",
   "ui.foundry_settlements.inventory_overflow": "Eski sürümden kalan taşma",
+  "ui.foundry_settlements.inventory_hand_over": "Teslim al",
+  "message.foundry_settlements.hand_over_full": "Envanterin dolu.",
   "job.foundry_settlements.trade": "%s ticareti",
   "ui.foundry_settlements.trade_limit_tip": "Sol tık sınırı artırır; sağ tık azaltır veya kapatır. Satış sınırının üstünde alım otomatik ticareti duraklatır.",
   "ui.foundry_settlements.trade_buy_limit": "%s al, en fazla %s",
