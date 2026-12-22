@@ -48,10 +48,11 @@ mod on {
     fn chunk(host: &dyn ClientHost) -> Option<[i32; 2]> {
         let player = host.local_player()?;
         let h: &dyn Host = host;
-        if player.entity().is_alive(h) != Some(true) || player.dimension(h)?.to_string() != crate::engine::DIMENSION {
+        let body = player.body(h)?.entity();
+        if body.is_alive(h) != Some(true) || player.dimension(h)?.to_string() != crate::engine::DIMENSION {
             return None;
         }
-        let pos = player.entity().block_position(h)?;
+        let pos = body.block_position(h)?;
         Some(crate::core::claims::chunk(pos))
     }
 
