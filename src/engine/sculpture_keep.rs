@@ -28,7 +28,7 @@ fn keep_on_drops(host: &dyn Host, block: &str, material_id: &str, drops: &mut [I
     }
 }
 
-pub fn loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_>) {
+pub fn loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>) {
     let Some((_, state)) = event.context.block else {
         return;
     };

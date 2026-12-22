@@ -10,7 +10,7 @@ use std::sync::Mutex;
 /// Entity id and UUID of each loaded wild person: the hit hook cannot read an entity's UUID.
 static WILD: Mutex<Vec<(u32, u128)>> = Mutex::new(Vec::new());
 
-pub fn publish(host: &dyn Host, level: LevelRef, camps: &[Camp]) {
+pub fn publish(host: &dyn ServerHost, level: LevelRef, camps: &[Camp]) {
     let ids = camps
         .iter()
         .flat_map(|c| &c.trade.guests)

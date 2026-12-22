@@ -308,7 +308,7 @@ pub fn hireable(camp: &Camp, w: &mut dyn World, now: u64, edge: Pos, caravan: bo
 }
 
 impl Camp {
-    fn room(&self) -> bool {
+    pub(super) fn room(&self) -> bool {
         self.colonists.iter().filter(|c| c.prisoner.is_none()).count() < self.cap()
     }
 

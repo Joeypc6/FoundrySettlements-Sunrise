@@ -325,7 +325,7 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
-    fn loot_drops(&self, host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_>) {
+    fn loot_drops(&self, host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>) {
         engine::sculpture_keep::loot_drops(host, event);
     }
 
