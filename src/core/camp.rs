@@ -898,6 +898,8 @@ pub struct Runtime {
     /// What each courier job in progress carries (from its task's drop-off stages).
     pub loads: HashMap<JobKey, u32>,
     pub mine_staffing: Vec<super::mine_ask::StaffingEvent>,
+    /// Mine zones (by corners) already reported as stopped, per hazard.
+    pub mine_stops: std::collections::BTreeSet<(Pos, Pos, super::mine_hazard::Hazard)>,
     /// When and where each colonist last finished a job (for bonds).
     pub last_done: HashMap<ColonistId, (u64, Pos)>,
     /// When and where each colonist last completed a teachable job.

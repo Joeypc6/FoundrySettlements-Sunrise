@@ -63,6 +63,8 @@ struct Mock {
     allow_restore: bool,
     /// #670: no walking path leads to a cell below this height.
     walk_below: Option<i32>,
+    /// #515: air cells with no open sky above them.
+    roofed: std::collections::HashSet<Pos>,
     melee_ranks: HashMap<String, u32>,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
@@ -566,6 +568,9 @@ impl World for Mock {
     }
     fn path_end(&self, c: ColonistId) -> Option<Vec3> {
         self.path_ends.get(&c).copied()
+    }
+    fn sky_over(&self, p: Pos) -> Option<bool> {
+        self.roofed.contains(&p).then_some(false)
     }
     fn block(&self, p: Pos) -> BlockView {
         self.blocks.get(&p).cloned().unwrap_or(if p[1] < 64 {
@@ -2329,6 +2334,41 @@ fn dig_positions(camp: &mut Camp, m: &Mock) -> Vec<Pos> {
     let mut board = Vec::new();
     camp.plan_professions(m, &mut board);
     board.iter().filter_map(|j| if let JobKey::Dig { pos } = j.key { Some(pos) } else { None }).collect()
+}
+
+#[test]
+fn a_marked_mine_stops_at_water_lava_and_caves_and_says_where_once() {
+    for (id, at, text) in [
+        ("minecraft:water", [4, 63, 2], "The miners stopped at water (4 63 2)"),
+        ("minecraft:lava", [4, 63, 2], "The miners stopped at lava (4 63 2)"),
+        ("minecraft:air", [3, 62, 2], "The miners stopped at a cave (3 62 2)"),
+    ] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let cave = id == "minecraft:air";
+        if cave {
+            m.blocks.insert(at, BlockView::Air);
+            m.roofed.insert(at);
+        } else {
+            block(&mut m, at, id);
+        }
+        camp.add_zone(ZoneKind::Mine, [2, 62, 2], [3, 63, 2]).unwrap();
+        let dug = dig_positions(&mut camp, &m);
+        assert!(!dug.contains(&[3, 63, 2]), "{id}: {dug:?}");
+        assert!(dug.contains(&[2, 63, 2]), "{id}: {dug:?}");
+        dig_positions(&mut camp, &m);
+        let said: Vec<String> = camp.rt.notices.iter().map(|l| l.to_english()).collect();
+        assert_eq!(said, [text], "{id}");
+    }
+}
+
+#[test]
+fn a_marked_mine_digs_beside_open_air_at_the_surface() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 3]).unwrap();
+    assert_eq!(dig_positions(&mut camp, &m).len(), 4);
+    assert!(camp.rt.notices.is_empty());
 }
 
 #[test]

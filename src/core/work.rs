@@ -603,10 +603,11 @@ impl Camp {
         }
     }
 
-    fn plan_mines(&self, w: &dyn World, board: &mut Vec<Job>) {
+    fn plan_mines(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         if self.mining.satisfied(self.stock(w, "minecraft:cobblestone")) {
             return;
         }
+        let mut stops = Vec::new();
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Mine) {
             // The highest layer with anything left, so miners never dig themselves into pits.
             for y in (z.min[1]..=z.max[1]).rev() {
@@ -620,7 +621,9 @@ impl Camp {
                                 .iter()
                                 .any(|d| w.block([p[0] + d[0], p[1] + d[1], p[2] + d[2]]).id().is_some_and(super::hazard));
                             let skip = matches!(short(&id), "bedrock" | "water" | "lava" | "barrier") || super::hazard(&id) || opens_hazard || w.container(p).is_some() || super::infest::miner_skip_nest(self, p, &id) || (self.mining.skip_ores && is_ore(&id));
-                            if !skip {
+                            if let Some((hazard, at)) = super::mine_hazard::opened_by(&self.zones, z, p, w) {
+                                stops.push(((z.min, z.max, hazard), at));
+                            } else if !skip {
                                 layer.push((p, id));
                             }
                         }
@@ -638,6 +641,11 @@ impl Camp {
                     });
                 }
                 break;
+            }
+        }
+        for (key, at) in stops {
+            if self.rt.mine_stops.insert(key) {
+                self.rt.notices.push(super::mine_hazard::notice(key.2, at));
             }
         }
     }

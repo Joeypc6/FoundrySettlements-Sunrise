@@ -69,6 +69,7 @@ pub mod mentor;
 pub mod area_titles;
 pub mod materials;
 pub mod mine_ask;
+pub mod mine_hazard;
 pub mod colonist_requests;
 pub mod colony_needs;
 #[cfg(test)]
