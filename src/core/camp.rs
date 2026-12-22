@@ -5178,6 +5178,9 @@ impl Camp {
         let xp = super::research_effects::xp_mult(self);
         let passion_mult = self.colonists[i].passions.xp_mult(work, &self.rt.rules);
         let c = &mut self.colonists[i];
+        if !matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Recreate { .. })) {
+            c.thoughts.on_work(c.passions.get(work), &self.rt.rules, now, &c.traits);
+        }
         let before = c.skill(work);
         // Learning speed: whole points, and the fraction by a roll seeded from the XP so far.
         let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp;

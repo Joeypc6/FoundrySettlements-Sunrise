@@ -3,7 +3,9 @@
 //! traits nullify a thought. Numbers are stored raw (as the wiki prints them) and multiplied by
 //! [`SCALE`] where they are summed (-100..100 against the colony sim's 0..100).
 
+use super::passions::Passion;
 use super::people::Trait;
+use super::rules::Rules;
 use super::Line;
 use serde::{Deserialize, Serialize};
 
@@ -168,6 +170,44 @@ pub const BROWNOUT_FOOD_RISK: ThoughtDef = ThoughtDef {
     nullified_by: &[],
 };
 
+/// PASS2: how long a work mood lasts after confirmed work (one in-game hour).
+pub const WORK_SPAN: u64 = DAY / 24;
+/// A longer break than this between dull jobs ends the streak.
+pub const DULL_GAP: u64 = 2 * WORK_SPAN;
+
+pub const PASSION_INTERESTED: ThoughtDef = ThoughtDef {
+    key: "passion_interested",
+    lang: "thought.foundry_settlements.passion_interested",
+    en: "Enjoying the work",
+    raw: 2,
+    span: WORK_SPAN,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+pub const PASSION_BURNING: ThoughtDef = ThoughtDef {
+    key: "passion_burning",
+    lang: "thought.foundry_settlements.passion_burning",
+    en: "Burning passion at work",
+    raw: 4,
+    span: WORK_SPAN,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
+pub const DULL_WORK: ThoughtDef = ThoughtDef {
+    key: "dull_work",
+    lang: "thought.foundry_settlements.dull_work",
+    en: "Long hours of dull work",
+    raw: -2,
+    span: WORK_SPAN,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
 /// Every def the engine can name by key (lanes add theirs here).
 pub const KNOWN: &[&ThoughtDef] = &[
     &CATHARSIS,
@@ -183,6 +223,9 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &IN_DARKNESS,
     &BROWNOUT_DARKNESS,
     &BROWNOUT_FOOD_RISK,
+    &PASSION_INTERESTED,
+    &PASSION_BURNING,
+    &DULL_WORK,
     &super::jail::EXECUTED_GUILTY,
     &super::jail::EXECUTED_INNOCENT,
     &super::jail::COLONIST_EXECUTED,
@@ -282,11 +325,20 @@ impl Thought {
     }
 }
 
+/// First and latest job of an unbroken run without a passion.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DullStreak {
+    pub since: u64,
+    pub last: u64,
+}
+
 /// A colonist's thoughts, oldest first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ThoughtBook {
     #[serde(default)]
     pub list: Vec<Thought>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dull: Option<DullStreak>,
 }
 
 fn nullified(def_traits: &[Trait], traits: &[Trait]) -> bool {
@@ -325,6 +377,28 @@ impl ThoughtBook {
         while self.list.len() > MAX_THOUGHTS {
             let drop = self.list.iter().position(|t| !t.active(now)).unwrap_or(0);
             self.list.remove(drop);
+        }
+    }
+
+    /// PASS2: the mood of one confirmed job, by the colonist's passion for its skill.
+    pub fn on_work(&mut self, passion: Passion, rules: &Rules, now: u64, traits: &[Trait]) {
+        let (def, raw) = match passion {
+            Passion::Interested => (&PASSION_INTERESTED, rules.mood_passion_interested),
+            Passion::Burning => (&PASSION_BURNING, rules.mood_passion_burning),
+            Passion::None => {
+                let since = self.dull.filter(|d| now.saturating_sub(d.last) <= DULL_GAP).map_or(now, |d| d.since);
+                self.dull = Some(DullStreak { since, last: now });
+                let after = rules.passion_dull_after_hours.max(0) as u64 * (DAY / 24);
+                if after > 0 && rules.mood_dull_work != 0 && now.saturating_sub(since) >= after {
+                    self.add_def(&DULL_WORK, rules.mood_dull_work, now, traits, None);
+                }
+                return;
+            }
+        };
+        self.dull = None;
+        self.list.retain(|t| ![PASSION_INTERESTED.key, PASSION_BURNING.key, DULL_WORK.key].contains(&t.key.as_str()));
+        if raw != 0 {
+            self.add_def(def, raw, now, traits, None);
         }
     }
 

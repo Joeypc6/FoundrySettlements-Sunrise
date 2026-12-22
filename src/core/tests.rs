@@ -1482,6 +1482,7 @@ fn camp_with(n: usize, m: &mut Mock) -> Camp {
         c.traits.clear();
         c.passions = super::passions::Passions::interested_all();
     }
+    camp.rt.rules.mood_passion_interested = 0;
     m.containers.insert(STOCK, Counts::new());
     camp.add_zone(ZoneKind::Stockpile, [9, 64, 9], [11, 64, 11]).unwrap();
     camp

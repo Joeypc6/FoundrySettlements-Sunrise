@@ -1,6 +1,8 @@
 //! B-1: the timed-thought engine and the doubled trait offsets.
 
 use crate::core::mind;
+use crate::core::passions::Passion;
+use crate::core::rules::Rules;
 use crate::core::people::{Memory, Trait};
 use crate::core::thoughts::*;
 use crate::core::traits::{self, MoodCtx};
@@ -108,4 +110,64 @@ fn trait_offsets_doubled() {
     assert_eq!(traits::mood_offset(&[Trait::Pessimist], &cx(5)), -12);
     assert_eq!(traits::mood_offset(&[Trait::Depressive], &cx(5)), -24);
     assert_eq!(traits::mood_offset(&[Trait::Recluse], &cx(1)), 24);
+}
+
+fn keys(b: &ThoughtBook) -> Vec<&str> {
+    b.list.iter().map(|t| t.key.as_str()).collect()
+}
+
+#[test]
+fn passion_work_gives_one_bonus_by_level() {
+    let rules = Rules::default();
+    let mut b = ThoughtBook::default();
+    b.on_work(Passion::Interested, &rules, 0, &[]);
+    b.on_work(Passion::Interested, &rules, 10, &[]);
+    assert_eq!(keys(&b), ["passion_interested"]);
+    assert_eq!(b.total(10, &[]), 4);
+    b.on_work(Passion::Burning, &rules, 20, &[]);
+    assert_eq!(keys(&b), ["passion_burning"]);
+    assert_eq!(b.total(20, &[]), 8);
+    assert_eq!(b.total(20 + WORK_SPAN, &[]), 0);
+}
+
+#[test]
+fn long_dull_work_is_penalised_until_a_break_or_a_passion() {
+    let rules = Rules::default();
+    let mut b = ThoughtBook::default();
+    for hour in 0..4 {
+        b.on_work(Passion::None, &rules, hour * WORK_SPAN, &[]);
+        assert!(b.list.is_empty(), "penalised early at hour {hour}");
+    }
+    let now = 4 * WORK_SPAN;
+    b.on_work(Passion::None, &rules, now, &[]);
+    assert_eq!(keys(&b), ["dull_work"]);
+    assert_eq!(b.total(now, &[]), -4);
+    b.on_work(Passion::Interested, &rules, now + 1, &[]);
+    assert_eq!(keys(&b), ["passion_interested"]);
+    assert_eq!(b.dull, None);
+    b.on_work(Passion::None, &rules, now + 2, &[]);
+    let later = now + 3 + DULL_GAP;
+    b.on_work(Passion::None, &rules, later, &[]);
+    assert_eq!(b.dull, Some(DullStreak { since: later, last: later }));
+}
+
+#[test]
+fn passion_moods_can_be_switched_off() {
+    let mut rules = Rules::default();
+    rules.set("mood_passion_burning", "0").unwrap();
+    rules.set("passion_dull_after_hours", "0").unwrap();
+    let mut b = ThoughtBook::default();
+    b.on_work(Passion::Burning, &rules, 0, &[]);
+    for k in 0..10 {
+        b.on_work(Passion::None, &rules, k * WORK_SPAN, &[]);
+    }
+    assert!(b.list.is_empty());
+}
+
+#[test]
+fn old_thought_books_load_without_a_streak() {
+    let old: ThoughtBook = serde_json::from_str(r#"{"list":[]}"#).unwrap();
+    assert_eq!(old.dull, None);
+    let b = ThoughtBook { list: vec![], dull: Some(DullStreak { since: 1, last: 2 }) };
+    assert_eq!(serde_json::from_str::<ThoughtBook>(&serde_json::to_string(&b).unwrap()).unwrap(), b);
 }
