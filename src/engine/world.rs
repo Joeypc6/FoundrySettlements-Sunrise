@@ -4471,6 +4471,22 @@ impl World for SunriseWorld<'_, '_> {
         super::event_structures::queue_function(id)
     }
 
+    fn event_flood_river(&self, center: Pos, radius: i32) -> Option<Pos> {
+        super::river_flood::river(&**self.host.borrow(), self.level, center, radius)
+    }
+
+    fn event_flood_probe(&self, p: Pos) -> crate::core::river_flood::FloodProbe {
+        super::river_flood::probe(&**self.host.borrow(), self.level, p)
+    }
+
+    fn event_flood_fill(&mut self, p: Pos) -> bool {
+        super::river_flood::fill(&mut **self.host.get_mut(), self.level, p)
+    }
+
+    fn event_flood_drain(&mut self, p: Pos, plant: Option<&str>) -> bool {
+        super::river_flood::drain(&mut **self.host.get_mut(), self.level, p, plant)
+    }
+
     fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
         let level = self.level;
         let host = &mut **self.host.get_mut();

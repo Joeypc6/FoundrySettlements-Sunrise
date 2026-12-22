@@ -296,6 +296,8 @@ pub struct EventState {
     #[serde(default)]
     pub sagging_roof: Option<super::roof_collapse::Sagging>,
     #[serde(default)]
+    pub floods: Vec<super::river_flood::FloodEffect>,
+    #[serde(default)]
     pub last_tick: u64,
     #[serde(default)]
     pub log: Vec<super::event_log::Entry>,
@@ -615,6 +617,7 @@ impl Camp {
         }
         self.weather_events_step(w, now);
         self.roof_collapse_step(w, now);
+        self.river_flood_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
         super::peace_talks::expire(self, now);
@@ -972,6 +975,10 @@ impl Camp {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(super::ash_fall::ASH_TICKS);
                 self.trade.events.ash.start(now, span);
                 true
+            }
+            EffectStep::RiverFlood { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
+                self.start_river_flood(w, now, span)
             }
             EffectStep::Wildlife { percent, duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);

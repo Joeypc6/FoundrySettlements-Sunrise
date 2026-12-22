@@ -3680,6 +3680,7 @@
   "message.foundry_settlements.politics_split": "The alliance between %s and %s has broken.",
   "message.foundry_settlements.politics_thaw": "%s offer peace and are no longer hostile.",
   "message.foundry_settlements.politics_leader_died": "%s, leader of %s, has died. A successor will be chosen.",
+  "message.foundry_settlements.event_river_flood": "The river is flooding: the water will drop again in a few days.",
   "message.foundry_settlements.event_eclipse": "An eclipse has darkened the sky. Crops pause and solar power is cut.",
   "message.foundry_settlements.event_power_storm": "A magnetic power storm has knocked out the electric grid!",
   "message.foundry_settlements.event_tax_collector": "Tax collectors have come: they buy only gold and prisoners.",

@@ -3680,6 +3680,7 @@
   "message.foundry_settlements.politics_split": "Das Bündnis zwischen %s und %s ist zerbrochen.",
   "message.foundry_settlements.politics_thaw": "%s bieten Frieden an und sind nicht mehr feindlich.",
   "message.foundry_settlements.politics_leader_died": "%s, Anführer von %s, ist gestorben. Ein Nachfolger wird gewählt.",
+  "message.foundry_settlements.event_river_flood": "Der Fluss tritt über die Ufer: In ein paar Tagen sinkt das Wasser wieder.",
   "message.foundry_settlements.event_eclipse": "Eine Sonnenfinsternis verdunkelt den Himmel. Pflanzen pausieren und Solarstrom fällt aus.",
   "message.foundry_settlements.event_power_storm": "Ein magnetischer Sturm hat das Stromnetz lahmgelegt!",
   "message.foundry_settlements.event_tax_collector": "Steuereintreiber sind da: Sie kaufen nur Gold und Gefangene.",

@@ -52,6 +52,7 @@ pub mod kinship;
 pub mod markers;
 pub mod prison_camp;
 pub mod ransom;
+pub mod river_flood;
 pub mod rumour;
 pub mod turned;
 // KIDNAP (end)
@@ -275,6 +276,9 @@ mod events_framework_tests;
 #[cfg(test)]
 #[path = "tests/peace_talks_tests.rs"]
 mod peace_talks_tests;
+#[cfg(test)]
+#[path = "tests/river_flood_tests.rs"]
+mod river_flood_tests;
 #[cfg(test)]
 mod tests;
 
@@ -1705,6 +1709,21 @@ pub trait World {
     fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {
         let _ = (at, loot_table, item, count, crates);
         0
+    }
+    /// The nearest river-biome water surface block within `radius` of `center`.
+    fn event_flood_river(&self, _center: Pos, _radius: i32) -> Option<Pos> {
+        None
+    }
+    fn event_flood_probe(&self, _p: Pos) -> river_flood::FloodProbe {
+        river_flood::FloodProbe::Keep
+    }
+    /// Puts flood water into an air or ground-cover cell; whether it did.
+    fn event_flood_fill(&mut self, _p: Pos) -> bool {
+        false
+    }
+    /// Restores a flood cell; false when it has to be tried again later.
+    fn event_flood_drain(&mut self, _p: Pos, _plant: Option<&str>) -> bool {
+        false
     }
     /// Lightning on the surface of column (`x`, `z`); where it hit, None when unloaded or refused.
     fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
