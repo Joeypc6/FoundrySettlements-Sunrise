@@ -583,7 +583,15 @@ impl Camp {
     pub(crate) fn felled(&mut self, id: super::ColonistId, p: Pos, log: &str, w: &mut dyn World, tool: Option<&str>) {
         for dy in 1..=24 {
             let q = [p[0], p[1] + dy, p[2]];
-            if w.block(q).id() != Some(log) || w.break_with(id, q, tool).is_err() {
+            if w.block(q).id() != Some(log) {
+                break;
+            }
+            // A worn-out axe is replaced by the next one the colonist carries.
+            let held = match tool.map(|_| self.ready_tool(id, w, ToolKind::Axe)).transpose() {
+                Ok(held) => held,
+                Err(_) => break,
+            };
+            if w.break_with(id, q, held.as_deref()).is_err() {
                 break;
             }
         }

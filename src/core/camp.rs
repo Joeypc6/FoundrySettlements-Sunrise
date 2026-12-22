@@ -2176,16 +2176,20 @@ impl Camp {
             .min_by_key(|(p, _)| manhattan(*p, near))
     }
 
-    /// The nearest stockpile container with an unreserved item matching `pred`: container, item id.
+    /// The best unreserved item matching `pred` in any stockpile or colony chest, the nearest of equals.
     pub(crate) fn source_where(&self, w: &dyn World, near: Pos, pred: impl Fn(&str) -> bool) -> Option<(Pos, String)> {
-        self.source_ranked(w, near, |_, k| pred(k).then(|| gear_rank(k))).map(|(p, k, _)| (p, k))
+        self.source_ranked_in(w, self.supply_containers(w), near, |_, k| pred(k).then(|| gear_rank(k))).map(|(p, k, _)| (p, k))
     }
 
     /// The unreserved stockpile item `rank` puts highest (the nearest of equals), with its rank; `None` skips it.
     fn source_ranked<R: Ord>(&self, w: &dyn World, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
-        self.rt.stockpiles.iter()
-            .filter(|&&p| !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
-            .flat_map(|&p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
+        let open = self.rt.stockpiles.iter().copied().filter(|&p| !w.is_colony_storage(p) || self.may_use_colony_chest(w, p));
+        self.source_ranked_in(w, open.collect(), near, rank)
+    }
+
+    fn source_ranked_in<R: Ord>(&self, w: &dyn World, from: Vec<Pos>, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
+        from.into_iter()
+            .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| self.reachable(*p) && self.available(w, *p, k) > 0)
             .filter_map(|(p, k)| rank(p, &k).map(|r| (p, k, r)))
             .min_by(|a, b| b.2.cmp(&a.2).then_with(|| manhattan(a.0, near).cmp(&manhattan(b.0, near))))
@@ -4987,11 +4991,12 @@ impl Camp {
         }
     }
 
-    /// For a block-order break: vanilla damage per tick at the colonist's own tool and conditions, so the
-    /// stage takes one unit of progress. None for other work, or where the block's destroy time is unknown.
+    /// Digging work: vanilla damage per tick with the tool in hand; None for other work or unknown destroy time.
     fn vanilla_dig_progress(&mut self, i: usize, w: &mut dyn World, stage: &Stage) -> Option<f32> {
         let Action::Break { pos, tool } = &stage.action else { return None };
-        if !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. }))) {
+        let dig = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind),
+            Some(TaskKind::Job(JobKey::BlockOrder { .. } | JobKey::Dig { .. } | JobKey::Chop { .. } | JobKey::Clear { .. })));
+        if !dig {
             return None;
         }
         let id = self.colonists[i].id;

@@ -4638,6 +4638,7 @@ mod bed_convert_tests;
 mod bed_definition_tests;
 mod crops_tests;
 mod care_scenario_tests;
+mod tool_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {
