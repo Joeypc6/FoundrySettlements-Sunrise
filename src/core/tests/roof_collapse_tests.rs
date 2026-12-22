@@ -1,4 +1,7 @@
 use super::{CENTER, Mock, block, camp_with};
+use crate::core::blueprint::{Blueprint, Part};
+use crate::core::camp::BuildOrder;
+use crate::core::construction::Kind;
 use crate::core::roof_collapse::WARNING_TICKS;
 use crate::core::{BlockView, Pos, World};
 
@@ -20,6 +23,32 @@ fn hall(m: &mut Mock) -> ((Pos, Pos), Pos) {
     )
 }
 
+/// A finished building whose blueprint holds one roof block.
+fn standing_roof(at: Pos) -> BuildOrder {
+    let block = "minecraft:oak_planks".to_owned();
+    let part = Part { at: [0, 0, 0], block: block.clone(), item: block, facing: None, props: Vec::new() };
+    BuildOrder {
+        id: 900,
+        blueprint: Blueprint { name: "test".into(), parts: vec![part], style: None, graves: Vec::new(), volume: None },
+        origin: at,
+        rot: 0,
+        staging: None,
+        urgent: false,
+        done: true,
+        clear: false,
+        builders: Vec::new(),
+        reserve: None,
+        stage: Default::default(),
+        kind: Kind::Build,
+        priority: 0,
+        claimed_by: None,
+        claimed_hut: None,
+        ghosts: false,
+        clear_total: 0,
+        fill_total: 0,
+    }
+}
+
 #[test]
 fn a_wide_roof_warns_first_then_falls_and_hurts_who_is_under_it() {
     let mut m = Mock::default();
@@ -28,6 +57,7 @@ fn a_wide_roof_warns_first_then_falls_and_hurts_who_is_under_it() {
     let (bounds, middle) = hall(&mut m);
     camp.note_pasted(bounds, 0);
     camp.update_rooms(&m);
+    camp.orders.push(standing_roof(middle));
     let id = camp.colonists[0].id;
     m.pos.insert(
         id,
@@ -52,6 +82,8 @@ fn a_wide_roof_warns_first_then_falls_and_hurts_who_is_under_it() {
     assert_eq!(m.block(middle), BlockView::Air);
     assert!(camp.colonists[0].body.health_fraction() < healthy);
     assert!(camp.trade.events.sagging_roof.is_none());
+    assert!(camp.damage.get(middle).is_some());
+    assert!(camp.repair_building(middle));
 }
 
 #[test]
