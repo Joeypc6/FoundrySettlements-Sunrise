@@ -487,7 +487,8 @@ impl Camp {
             line!("status.foundry_settlements.op_failed", "The operation on %s went wrong", victim)
         };
         self.colonists[p].memory.record(now, EventKind::Treated { by: healer });
-        self.bond(id, ColonistId(patient), if report.success { 3 } else { -3 }, now);
+        let (delta, why) = if report.success { (3, super::people::CauseKind::Care) } else { (-3, super::people::CauseKind::BadCare) };
+        self.bond(id, ColonistId(patient), delta, why, now);
         Ok(true)
     }
 

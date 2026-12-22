@@ -309,7 +309,7 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             power: None,
         };
         let herd_training_on = super::animals::tame::snapshot_settings().training;
-        let mut live = Live { viewer_pos, herd: herd_live, herd_homes, herd_training_on, release_armed, asks, ..Default::default() };
+        let mut live = Live { viewer_pos, herd: herd_live, herd_homes, herd_training_on, release_armed, asks, data_tabs: super::data_tabs::snapshot(), ..Default::default() };
         if screen == Screen::Animals(1) {
             live.wild = crate::core::animals::ui_tab::wild_animals(&camp, &w);
             let borrow = w.host.borrow();
@@ -562,8 +562,8 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         handle_gear_slot(host, player, uuid, camp_id, screen, colonist, slot, id.scroll);
         return;
     }
-    if let Click::CargoDrop { id: colonist, slot, ref snapshot } = click {
-        cargo_drop::handle(host, player, &camp_id, screen, colonist, slot, snapshot);
+    if let Click::CargoDrop { id: colonist, slot, ref snapshot, hand_over } = click {
+        cargo_drop::handle(host, player, &camp_id, screen, colonist, slot, snapshot, hand_over);
         go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
         return;
     }
@@ -1010,7 +1010,6 @@ pub(crate) fn window_click(s: &State, uuid: u128, id: Id) -> Option<(CampKey, Sc
 }
 
 fn consume_cargo_offer(s: &mut State, viewer: u128, id: Id) -> Option<(CampKey, Screen, Click)> {
-    if id.right { return None; }
     let open = s.screens.get_mut(&viewer)?;
     if !ui::registry::tab_of_screen(open.screen).is_some_and(|t| t.id == ui::body::INVENTORY.id) { return None; }
     let Shown::CargoWindow(targets, base) = &mut open.shown else { return None };
@@ -1018,7 +1017,9 @@ fn consume_cargo_offer(s: &mut State, viewer: u128, id: Id) -> Option<(CampKey, 
     let row = usize::try_from(offer.checked_sub(*base)?).ok()?;
     let target = targets.rows.get_mut(row)?;
     if !matches!(target, Click::CargoDrop { .. }) { return None; }
-    Some((open.camp.clone(), open.screen, std::mem::replace(target, Click::Nothing)))
+    let mut click = std::mem::replace(target, Click::Nothing);
+    if let Click::CargoDrop { hand_over, .. } = &mut click { *hand_over = id.right; }
+    Some((open.camp.clone(), open.screen, click))
 }
 
 /// Whether a menu click may be handled now: not inside a host call made under the state's lock.
@@ -1139,7 +1140,7 @@ mod window_tests {
         let viewer = 11;
         let colonist = crate::core::ColonistId(7);
         let screen = Screen::ColonistTab(colonist, ui::registry::slot(&ui::body::INVENTORY));
-        let click = Click::CargoDrop { id: colonist, slot: 0, snapshot: vec![1, 2] };
+        let click = Click::CargoDrop { id: colonist, slot: 0, snapshot: vec![1, 2], hand_over: false };
         let mut state = State::default();
         let first = cargo_drop::allocate_offers(1).unwrap();
         let offer = |base: u32| Id::new(Act::CargoOffer, (base & 0xfff) as u16).with_scroll((base >> 12) as u16);
@@ -1152,6 +1153,11 @@ mod window_tests {
         assert!(consume_cargo_offer(&mut state, viewer, offer(first)).is_none());
         assert!(window_click(&state, viewer, Id::new(Act::PaperRow, 0)).is_none());
         assert_eq!(consume_cargo_offer(&mut state, viewer, offer(fresh)).unwrap().2, click);
+        let handed = cargo_drop::allocate_offers(1).unwrap();
+        state.screens.insert(viewer, Open { camp: (1, "camp".into()), screen, shown: Shown::CargoWindow(ui::paper::targets(screen, vec![click.clone()]), handed), window: Some(3) });
+        let right = consume_cargo_offer(&mut state, viewer, offer(handed).with_right(true)).unwrap().2;
+        assert!(matches!(right, Click::CargoDrop { hand_over: true, .. }));
+        assert!(consume_cargo_offer(&mut state, viewer, offer(handed)).is_none());
         state.screens.remove(&viewer);
         assert!(consume_cargo_offer(&mut state, viewer, offer(fresh)).is_none());
     }

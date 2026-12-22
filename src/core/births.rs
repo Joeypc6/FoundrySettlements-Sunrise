@@ -11,6 +11,7 @@
 use super::camp::Camp;
 use super::captivity;
 use super::kinship::{self, KIN_CAP, Tie, TieKind};
+use super::people::CauseKind;
 use super::thoughts::DAY;
 use super::{BlockView, ColonistId, Line, Pos, Work, World, people, traders};
 use crate::line;
@@ -176,11 +177,11 @@ pub fn birth_from_couple(
         if camp.kin.len() < KIN_CAP && !camp.kin.iter().any(|t| t.kind == TieKind::ParentOf && t.a == parent && t.b == child_id) {
             camp.kin.push(Tie { a: parent, b: child_id, kind: TieKind::ParentOf });
         }
-        kinship::ensure_min_bond(camp, parent, child_id, 40);
+        kinship::ensure_min_bond(camp, parent, child_id, 40, CauseKind::Family, now);
     }
     for sib in siblings {
         if kinship::add_symmetric_tie(camp, child_id, sib, TieKind::Sibling) {
-            kinship::ensure_min_bond(camp, child_id, sib, 20);
+            kinship::ensure_min_bond(camp, child_id, sib, 20, CauseKind::Family, now);
         }
     }
 

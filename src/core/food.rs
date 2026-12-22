@@ -166,6 +166,82 @@ pub fn is_prepared(item: &str) -> bool {
     def(item).is_some_and(|f| f.colonist_edible && !f.raw)
 }
 
+/// Meals or snacks a colonist keeps in its pack.
+pub const PACK_MEALS: u32 = 3;
+
+/// A status effect eating an item may give.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FoodEffect {
+    pub id: &'static str,
+    pub ticks: i32,
+    pub amplifier: i32,
+    pub chance: f32,
+}
+
+const fn effect(id: &'static str, ticks: i32, amplifier: i32, chance: f32) -> FoodEffect {
+    FoodEffect { id, ticks, amplifier, chance }
+}
+
+/// Vanilla foods missing from [`FOODS`]: (id, food points, saturation).
+const OTHER_FOODS: [(&str, f32, f32); 6] = [
+    ("minecraft:enchanted_golden_apple", 4.0, 9.6),
+    ("minecraft:suspicious_stew", 6.0, 7.2),
+    ("minecraft:rotten_flesh", 4.0, 0.8),
+    ("minecraft:spider_eye", 2.0, 3.2),
+    ("minecraft:poisonous_potato", 2.0, 1.2),
+    ("minecraft:pufferfish", 1.0, 0.2),
+];
+
+/// Food points and saturation one `item` gives whoever eats it, colonist stock food or not.
+pub fn portion(item: &str, rebalance: bool) -> Option<(f32, f32)> {
+    if let Some(n) = super::infest::jelly::nutrition(item) {
+        return Some((n as f32, 0.0));
+    }
+    if let Some(f) = def(item) {
+        return Some(if rebalance { (f.nutrition, f.saturation) } else { (f.vanilla_nutrition, f.vanilla_saturation) });
+    }
+    OTHER_FOODS.iter().find(|(id, ..)| *id == item).map(|(_, n, s)| (*n, *s))
+}
+
+/// How readily a colonist eats a carried `item`: 0 stock food, 1 treats, 2 only when starving.
+pub fn pack_rank(item: &str) -> Option<u8> {
+    if colonist_nutrition(item, false).is_some() {
+        return Some(0);
+    }
+    portion(item, false)?;
+    Some(match item {
+        "minecraft:golden_apple" | "minecraft:enchanted_golden_apple" | "minecraft:golden_carrot" | "minecraft:suspicious_stew" | "minecraft:cookie" | "minecraft:dried_kelp" => 1,
+        _ => 2,
+    })
+}
+
+/// Whether `item` is a meal or snack worth keeping in the pack.
+pub fn is_pack_meal(item: &str) -> bool {
+    pack_rank(item).is_some_and(|r| r < 2) && !gives_raw_mood_penalty(item)
+}
+
+/// The effects vanilla gives for eating `item` (a suspicious stew's come from its stack).
+pub fn effects(item: &str) -> &'static [FoodEffect] {
+    const GOLDEN: &[FoodEffect] = &[effect("minecraft:regeneration", 100, 1, 1.0), effect("minecraft:absorption", 2400, 0, 1.0)];
+    const ENCHANTED: &[FoodEffect] = &[
+        effect("minecraft:regeneration", 400, 1, 1.0),
+        effect("minecraft:absorption", 2400, 3, 1.0),
+        effect("minecraft:resistance", 6000, 0, 1.0),
+        effect("minecraft:fire_resistance", 6000, 0, 1.0),
+    ];
+    const PUFFER: &[FoodEffect] = &[effect("minecraft:poison", 1200, 1, 1.0), effect("minecraft:hunger", 300, 2, 1.0), effect("minecraft:nausea", 300, 0, 1.0)];
+    match item {
+        "minecraft:golden_apple" => GOLDEN,
+        "minecraft:enchanted_golden_apple" => ENCHANTED,
+        "minecraft:pufferfish" => PUFFER,
+        "minecraft:rotten_flesh" => const { &[effect("minecraft:hunger", 600, 0, 0.8)] },
+        "minecraft:chicken" => const { &[effect("minecraft:hunger", 600, 0, 0.3)] },
+        "minecraft:spider_eye" => const { &[effect("minecraft:poison", 100, 0, 1.0)] },
+        "minecraft:poisonous_potato" => const { &[effect("minecraft:poison", 100, 0, 0.6)] },
+        _ => &[],
+    }
+}
+
 /// Whether player food rebalance is active under `rules`.
 pub fn player_rebalance_active(rules: &Rules) -> bool {
     rules.food_rebalance && rules.food_rebalance_affects_player

@@ -2,6 +2,7 @@
 //! [`Targets`] the server keeps beside it so a button id can be resolved without trusting the client.
 
 use super::ids::{Act, Id, Link};
+use super::paper::Rows;
 use super::registry::{self, Subject, TabCtx};
 use super::view::{BatteryBufferView, Body, CitizenRow, GuestRow, Overview, PermRow, Permissions, PrisonerRow, Txt, View};
 use crate::core::camp::{Camp, FULL, HUNGER_PER_TICK};
@@ -13,6 +14,9 @@ use crate::core::screens::{Click, Live, Screen};
 use crate::core::{nutrition, ColonistId, Counts};
 use crate::core::Pos;
 use crate::line;
+
+/// The most section rows the town hall overview carries, well inside the view's byte budget.
+const MAX_OVERVIEW_ROWS: usize = 24;
 
 /// What a window's rows stand for, kept on the server (never sent).
 #[derive(Clone, Debug, PartialEq)]
@@ -55,7 +59,7 @@ pub fn battery_buffer_view(
         }
     }).collect();
     let title = Txt::key("screen.foundry_settlements.battery_buffer_title");
-    let view = View { title: title.clone(), scroll: 0, manage: false, edit_perms: false, hidden_tabs: 0,
+    let view = View { title: title.clone(), scroll: 0, manage: false, edit_perms: false, hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::BatteryBuffer(BatteryBufferView { tier: snapshot.tier, slots, can_insert, can_extract }) };
     let targets = Targets { screen: Screen::BatteryBuffer { pos }, citizens: Vec::new(), prisoners: Vec::new(), guests: Vec::new(), players: Vec::new(), rank: 0, rows, ext: Default::default() };
     (view, targets)
@@ -79,12 +83,16 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         let ctx = TabCtx { camp, viewer, live, subject: Subject::of(camp, screen)? };
         view.hidden_tabs |= registry::hidden(strip, &ctx);
         t.ext.hidden_tabs = view.hidden_tabs;
+        (view.extra_tabs, t.ext.data_tabs) = live.data_tabs.strip(strip);
     }
     Some((view, t))
 }
 
 fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
     if let Screen::Tab { window: win, target, tab_id } = screen {
+        if tab_id.data_index().is_some() {
+            return live.data_tabs.view(camp, screen, viewer, live, scroll);
+        }
         let tab = registry::by_id(tab_id).filter(|t| t.window == win)?;
         if let registry::Page::Screen(inner) = tab.page {
             if target != 0 {
@@ -166,6 +174,14 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
                 events: recent_events(camp),
                 abandoned: if camp.fully_abandoned { 2 } else if crate::core::abandon::is_abandoned(camp) { 1 } else { 0 },
                 away_hours: camp.away_hours,
+                rows: {
+                    let mut b = Rows::new(camp, viewer);
+                    registry::sections(super::sheet::ROSTER.id, &mut b, &TabCtx { camp, viewer, live, subject: Subject::Colony });
+                    b.rows.truncate(MAX_OVERVIEW_ROWS);
+                    b.clicks.truncate(MAX_OVERVIEW_ROWS);
+                    t.rows = b.clicks;
+                    b.rows
+                },
             };
             (title, Body::Overview(o))
         }
@@ -244,7 +260,7 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
         // FACTIONS-EVO U1 (end)
         _ => super::lane_c::view(camp, screen, live, &mut t, title)?,
     };
-    Some((View { title, scroll, manage, edit_perms, hidden_tabs: 0, body }, t))
+    Some((View { title, scroll, manage, edit_perms, hidden_tabs: 0, extra_tabs: Vec::new(), body }, t))
 }
 
 /// The faction a prisoner belongs to, by name (an arrested colonist belongs to none).
@@ -259,7 +275,7 @@ fn faction(camp: &Camp, pr: &crate::core::prison::Prisoner) -> String {
 /// Whether a window of `screen` takes a button of `act` at all.
 fn takes(screen: Screen, act: Act) -> bool {
     match screen {
-        Screen::Camp => matches!(act, Act::SheetTab | Act::Close | Act::Link),
+        Screen::Camp => matches!(act, Act::SheetTab | Act::SheetRow | Act::Close | Act::Link),
         Screen::Citizens => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::Link | Act::OpenCitizen),
         Screen::Permissions(_) => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::Link | Act::PermRank | Act::PermToggle | Act::PermPlayer),
         Screen::Prison => matches!(act, Act::Back | Act::Close | Act::PrisonerOrder | Act::PrisonerOps | Act::OpenArrest),
@@ -318,7 +334,7 @@ pub fn reactivate_view(pos: crate::core::Pos, name: &str, story_key: &str, takeo
         scroll,
         manage: true,
         edit_perms: false,
-        hidden_tabs: 0,
+        hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Trade(paper),
     };
     (view, targets(Screen::Reactivate { pos }, clicks))
@@ -328,6 +344,9 @@ pub fn reactivate_view(pos: crate::core::Pos, name: &str, story_key: &str, takeo
 /// (an unknown action, another window's action, a row out of range). The server still checks the
 /// player's rank for the click (`screens::click_needs`) before it changes anything.
 pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
+    if let Some(click) = data_tab_press(t, id) {
+        return Some(click);
+    }
     if let Screen::BatteryBuffer { .. } = t.screen {
         return match id.act {
             Act::Close => Some(Click::Close),
@@ -375,6 +394,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     Some(match id.act {
         Act::SheetTab => super::registry::colony_tab_click(id.row, t.ext.hidden_tabs, Some(t.rank))?,
         Act::Close => Click::Close,
+        Act::SheetRow => t.rows.get(row).filter(|c| **c != Click::Nothing)?.clone(),
         Act::Back => Click::Open(if t.screen == Screen::Arrest { Screen::Prison } else { Screen::Camp }),
         Act::OpenCitizen => Click::Open(Screen::Colonist(*t.citizens.get(row)?)),
         Act::PermRank => Click::Open(Screen::Permissions(Rank::from_id(row)?.id() as u8)),
@@ -430,7 +450,7 @@ fn larder(camp: &Camp, stock: &Counts) -> Larder {
 
 /// The last five things worth a line on the overview, each with its day, newest first: hostiles at the
 /// gate and a caravan trading (today), then arrivals, deaths, finished buildings and research, raids.
-fn recent_events(camp: &Camp) -> Vec<Txt> {
+pub(super) fn recent_events(camp: &Camp) -> Vec<Txt> {
     let key = |key: &str, arg: String| Txt::Key { key: format!("ui.foundry_settlements.{key}"), args: vec![Txt::lit(arg)] };
     let today = camp.rt.last_tick.unwrap_or(0);
     let mut dated: Vec<(u64, Txt)> = Vec::new();
@@ -474,4 +494,18 @@ fn recent_events(camp: &Camp) -> Vec<Txt> {
         .take(5)
         .map(|(at, what)| Txt::Key { key: "ui.foundry_settlements.event_line".into(), args: vec![Txt::lit((at / 24_000 + 1).to_string()), what] })
         .collect()
+}
+
+/// A press on a data tab, whose slot follows the registry's tabs.
+fn data_tab_press(t: &Targets, id: Id) -> Option<Click> {
+    use registry::Window;
+    let (window, target) = match (id.act, t.screen) {
+        (Act::SheetTab, _) => (Window::Colony, 0),
+        (Act::PaperTab, Screen::Hut(w) | Screen::HutTab(w, _) | Screen::Tab { window: Window::Hut, target: w, .. }) => (Window::Hut, w),
+        (Act::PaperTab, Screen::Colonist(c) | Screen::ColonistTab(c, _)) => (Window::Body, c.0),
+        (Act::PaperTab, Screen::Tab { window: Window::Body, target, .. }) => (Window::Body, target),
+        _ => return None,
+    };
+    let slot = usize::from(id.row).checked_sub(registry::tabs(window).len())?;
+    t.ext.data_tabs.get(slot).map(|&tab_id| Click::Open(Screen::Tab { window, target, tab_id }))
 }

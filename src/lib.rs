@@ -203,6 +203,7 @@ impl Hooks for Mod {
         engine::damage_types::add_reload_listener(event.listeners);
         engine::weapon_profiles::add_reload_listeners(event.listeners);
         engine::armour_data::add_reload_listener(event.listeners);
+        engine::data_tabs::add_reload_listener(event.listeners);
     }
 
     fn tags_updated(&self, _context: &dyn ReloadContext, event: &mut TagsUpdatedEvent) {
@@ -379,6 +380,7 @@ impl Hooks for Mod {
         if u32::try_from(event.entity).is_ok_and(|id| engine::animals::table::get(id).corpse) {
             return engine::animals::corpse::incoming(level, event);
         }
+        engine::mobs::golems::snowball(event);
         if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {
             return engine::raid_damage::incoming(level, event);
         }

@@ -10,12 +10,15 @@ use crate::core::animals::trained::{
 };
 use crate::core::animals::{AnimalData, FEEDING_SPOT, MasterRef, Owner, Settings, handle_of};
 use crate::core::camp::{Camp, TaskKind};
+use crate::core::claims::Claim;
 use crate::core::jobs::JobKey;
 use crate::core::{ColonistId, Pos};
 use crate::engine::state::State;
 use mod_api::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
+
+const HAULING_TAG: &str = "foundry.hauling";
 
 #[derive(Clone, Copy)]
 struct CombatJob {
@@ -63,6 +66,10 @@ pub(super) fn is_busy(entity_id: u32) -> bool {
 
 pub(super) fn ordered(animal: u32) -> Option<u32> {
     with_rt(|rt| rt.combat.get(&animal).map(|j| j.target))
+}
+
+pub(super) fn hauling(animal: u32) -> bool {
+    with_rt(|rt| rt.haul.contains_key(&animal))
 }
 
 pub(crate) fn hurt_by(victim: u32, now: u64) -> Option<u32> {
@@ -626,6 +633,7 @@ fn drop_main_hand(host: &mut dyn ServerHost, level: LevelRef, animal: EntityRef)
 
 fn abort_haul(host: &mut dyn ServerHost, level: LevelRef, animal: EntityRef, job: HaulJob) {
     with_rt(|rt| rt.haul.remove(&animal.id().get()));
+    let _ = animal.remove_tag(host, HAULING_TAG);
     if job.phase == HaulPhase::Delivering {
         drop_main_hand(host, level, animal);
     }
@@ -654,7 +662,7 @@ fn deposit_stack(host: &mut dyn ServerHost, level: LevelRef, stockpiles: &[Pos],
     Some(stack)
 }
 
-fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64; 3], colony_id: u32, now: u64) -> Option<HaulJob> {
+fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64; 3], colony_id: u32, in_claim_only: bool, now: u64) -> Option<HaulJob> {
     let camp = camp_by_colony(&state.camps, colony_id)?;
     if camp.rt.stockpiles.is_empty() {
         return None;
@@ -664,6 +672,7 @@ fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64;
     let min = [animal_pos[0] - r, animal_pos[1] - 4.0, animal_pos[2] - r];
     let max = [animal_pos[0] + r, animal_pos[1] + 4.0, animal_pos[2] + r];
     let camp_lim = f64::from(camp.radius + 8);
+    let claim = in_claim_only.then(|| Claim::of(camp));
     let mut best: Option<(f64, u32, [f64; 3])> = None;
 
     let _ = level.visit_entities_in(host, min, max, &mut |e| {
@@ -680,6 +689,9 @@ fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64;
             return std::ops::ControlFlow::Continue(());
         }
         let ib = [ip[0].floor() as i32, ip[1].floor() as i32, ip[2].floor() as i32];
+        if claim.as_ref().is_some_and(|c| !c.holds(ib)) {
+            return std::ops::ControlFlow::Continue(());
+        }
         if level.block_state(host, ib).and_then(|s| s.block().id(host)) == Some(FEEDING_SPOT) {
             return std::ops::ControlFlow::Continue(());
         }
@@ -698,9 +710,10 @@ fn start_haul(host: &dyn Host, level: LevelRef, state: &State, animal_pos: [f64;
     Some(HaulJob { colony_id, item_entity, stockpile, phase: HaulPhase::Seeking, started: now })
 }
 
-fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: EntityRef, data: &AnimalData, now: u64) -> bool {
+#[allow(clippy::too_many_arguments)]
+fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: EntityRef, data: &AnimalData, inherent: bool, now: u64) -> bool {
     let existing = with_rt(|rt| rt.haul.get(&animal.id().get()).copied());
-    if !core::can_haul(data) {
+    if !core::can_haul_as(data, inherent) {
         if let Some(job) = existing {
             abort_haul(host, level, animal, job);
         }
@@ -718,14 +731,23 @@ fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: 
                 .and_then(|l| l.with_equipment(&*host, EquipmentSlot::MainHand, |v| v.project().is_some()))
                 .unwrap_or(false);
             if holding {
-                return false;
-            }
-            match start_haul(&*host, level, state, ap, colony_id, now) {
-                Some(j) => {
-                    with_rt(|rt| rt.haul.insert(animal.id().get(), j));
-                    j
+                // A haul cut off by a reload: the tag says the held stack is colony stock.
+                if !animal.tags(&*host).is_some_and(|t| t.contains(HAULING_TAG)) {
+                    return false;
                 }
-                None => return false,
+                let stockpile = camp_by_colony(&state.camps, colony_id).and_then(|c| core::pick_stockpile(ap, &c.rt.stockpiles));
+                let Some(stockpile) = stockpile else { return false };
+                let j = HaulJob { colony_id, item_entity: 0, stockpile, phase: HaulPhase::Delivering, started: now };
+                with_rt(|rt| rt.haul.insert(animal.id().get(), j));
+                j
+            } else {
+                match start_haul(&*host, level, state, ap, colony_id, inherent, now) {
+                    Some(j) => {
+                        with_rt(|rt| rt.haul.insert(animal.id().get(), j));
+                        j
+                    }
+                    None => return false,
+                }
             }
         }
     };
@@ -774,6 +796,7 @@ fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: 
             };
             if living.set_equipment(host, EquipmentSlot::MainHand, Some(stack)).is_ok_and(|ok| ok) {
                 let _ = item_e.discard(host);
+                let _ = animal.add_tag(host, HAULING_TAG);
                 job.phase = HaulPhase::Delivering;
                 job.started = now;
                 with_rt(|rt| rt.haul.insert(animal.id().get(), job));
@@ -793,6 +816,7 @@ fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: 
         }
         HaulStep::Deposit => {
             with_rt(|rt| rt.haul.remove(&animal.id().get()));
+            let _ = animal.remove_tag(host, HAULING_TAG);
             let Some(living) = host.living(animal) else { return false };
             let held = living.with_equipment(&*host, EquipmentSlot::MainHand, |v| v.project()).flatten();
             let _ = living.set_equipment(host, EquipmentSlot::MainHand, None);
@@ -818,7 +842,7 @@ fn tick_haul(host: &mut dyn ServerHost, level: LevelRef, state: &State, animal: 
 
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     let settings = Settings::of(&state.rules);
-    if !settings.animals || !settings.training {
+    if !settings.animals {
         return;
     }
 
@@ -872,7 +896,15 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             continue;
         }
         let kind = crate::engine::kind_of(&*host, animal);
-        let guards_inherent = super::def(&*host, &kind).is_some_and(|d| d.guards());
+        let def = super::def(&*host, &kind);
+        let guards_inherent = def.as_ref().is_some_and(|d| d.guards());
+        let hauls_inherent = def.as_ref().is_some_and(|d| d.hauls());
+        if !settings.training {
+            if hauls_inherent {
+                let _ = tick_haul(host, level, state, animal, &data, true, now);
+            }
+            continue;
+        }
 
         let in_combat = tick_combat(host, level, state, &snap, animal, &data, guards_inherent, now);
         if in_combat {
@@ -888,7 +920,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         if rescuing {
             continue;
         }
-        let _ = tick_haul(host, level, state, animal, &data, now);
+        let _ = tick_haul(host, level, state, animal, &data, hauls_inherent, now);
     }
 }
 

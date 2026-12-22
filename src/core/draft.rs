@@ -84,12 +84,12 @@ impl Camp {
 
     pub fn can_draft(&self, i: usize) -> bool {
         let c = &self.colonists[i];
-        c.prisoner.is_none() && c.leaving.is_none() && !c.is_child(self.rt.last_tick.unwrap_or(0)) && c.mind.active.is_none() && !self.rt.downed.contains(&c.id)
+        c.prisoner.is_none() && c.leaving.is_none() && !c.is_child(self.rt.last_tick.unwrap_or(0)) && c.mind.active.is_none() && !self.rt.downed.contains(&c.id) && !self.colonist_away_on_pvp(i)
     }
 
     /// Prisoners, wardens on a round and the drafted take nothing off the job board.
     pub(crate) fn off_board(&self, i: usize) -> bool {
-        self.jail_busy(i) || self.colonists[i].drafted || self.colonist_away_on_caravan(i)
+        self.jail_busy(i) || self.colonists[i].drafted || self.colonist_away_on_caravan(i) || self.colonist_away_on_pvp(i)
     }
 
     pub fn draft(&mut self, player: u128, id: ColonistId, on: bool, bypass: bool) -> Result<(), Refusal> {

@@ -674,7 +674,7 @@ fn a_goods_row_survives_the_wire_and_a_third_button_is_refused() {
         tip: None,
     };
     let paper = PaperView { offer_base: 0, tab: 0, title: super::view::Txt::lit("t"), sub: super::view::Txt::lit("s"), row_h: 20, rows: vec![row.clone()], back: true };
-    let view = View { title: super::view::Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, body: Body::Stock(paper) };
+    let view = View { title: super::view::Txt::lit("t"), scroll: 0, manage: true, edit_perms: true, hidden_tabs: 0, extra_tabs: Vec::new(), body: Body::Stock(paper) };
     assert_eq!(View::decode(&view.encode()), Some(view.clone()));
     for cut in 0..view.encode().len() {
         assert_eq!(View::decode(&view.encode()[..cut]), None);
@@ -737,7 +737,7 @@ fn storage_access_page_lists_excluded_chests_and_paginates() {
 fn repair_tip(manage: bool, held: bool, ordered: bool) -> String {
     let damaged = vec![DamagedRow { name: Txt::lit("Farm"), blocks: 3, needs: Txt::lit("3 oak planks"), held, ordered, armed: false }];
     let body = Body::Orders(Orders { rows: Vec::new(), damaged, total: 0, requests: 0 });
-    let view = View { title: Txt::lit("t"), scroll: 0, manage, edit_perms: manage, hidden_tabs: 0, body };
+    let view = View { title: Txt::lit("t"), scroll: 0, manage, edit_perms: manage, hidden_tabs: 0, extra_tabs: Vec::new(), body };
     let hit = run(&view, 0, [-1.0, -1.0]).hits.into_iter().find(|h| matches!(h.target, Target::Send(i) if i.act == Act::DamageRepair)).expect("the repair button");
     assert_eq!(hit.enabled, manage && !held && !ordered);
     hit.tip.expect("a tooltip")

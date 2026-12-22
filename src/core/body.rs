@@ -236,7 +236,7 @@ impl Damage {
         }
     }
     /// The chance a hit on the torso or head goes through to an organ.
-    fn inside_chance(self) -> f32 {
+    pub(crate) fn inside_chance(self) -> f32 {
         match self {
             Damage::Stab | Damage::Bullet => 0.35,
             Damage::Cut | Damage::Bite => 0.2,

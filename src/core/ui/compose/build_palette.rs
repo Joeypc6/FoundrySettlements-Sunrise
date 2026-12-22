@@ -261,7 +261,7 @@ pub fn compose_with_hover(palette: &BuildPalette, hidden_tabs: u32, scroll: usiz
     let l = layout(palette, viewport, env);
     let geom = l.geom(palette.tiles.len());
     let scroll = scroll.min(geom.max_scroll());
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: scroll as u16 };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: Vec::new(), scroll: scroll as u16 };
     let tabs: Vec<_> = registry::shown(Window::Build, hidden_tabs).collect();
     let tab_rows = tabs.len().div_ceil(2);
     let panel_height = tab_rows as f32 * (l.category_height + GAP) + 6.0;
@@ -474,7 +474,7 @@ mod tests {
         let mut state = HoverScroll { tile: Some(2), tile_rect: [210.0, 90.0, 60.0, 60.0], ..HoverScroll::default() };
         let mut seen = std::collections::HashSet::new();
         loop {
-            let mut c = C { env: &env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: 0 };
+            let mut c = C { env: &env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: Vec::new(), scroll: 0 };
             hover_card(&mut c, &tile, DEFAULT_VIEWPORT, &mut state, 90.0, [0.0; 4]);
             for cmd in &c.cmds {
                 match cmd {

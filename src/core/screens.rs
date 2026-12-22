@@ -93,6 +93,8 @@ pub enum Screen {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Click {
     Nothing,
+    /// A button of a registered tab: the tab's handler gives `code` and `arg` their meaning.
+    Custom { owner: super::ui::registry::TabId, code: u16, arg: u32 },
     ToggleStorage { pos: super::Pos },
     RevivalMark { corpse: u32, pos: super::Pos, mark: bool },
     Open(Screen),
@@ -114,7 +116,8 @@ pub enum Click {
     MedicineDefault { group: super::medical_policy::MedGroup },
     /// Give or take an armour piece or weapon on a colonist's gear slot.
     GearSlot { id: ColonistId, slot: Slot },
-    CargoDrop { id: ColonistId, slot: usize, snapshot: Vec<u8> },
+    /// `hand_over` puts the stack in the player's inventory instead of dropping it.
+    CargoDrop { id: ColonistId, slot: usize, snapshot: Vec<u8>, hand_over: bool },
     /// The expected operation prevents a stale insert hit from becoming an extraction.
     BatterySlot { pos: super::Pos, slot: u8, extract: bool },
     /// The tailor hut's sewing orders: one more of the garment (left click), one fewer (right click).
@@ -180,6 +183,7 @@ pub enum Click {
     /// #682: answer or change a colonist's request (the server resolves it with the loaded request kinds).
     Ask(super::colonist_requests::ui::AskClick),
     Caravan(super::ui::caravan::CaravanClick),
+    Pvp(super::ui::pvp::PvpClick),
     // FACTIONS-EVO U1 (begin)
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
@@ -281,6 +285,8 @@ pub struct Live {
     pub release_armed: Vec<u128>,
     /// The loaded request kinds (the window's texts); the shipped ones when `None`.
     pub asks: Option<std::sync::Arc<super::colonist_requests::Registry>>,
+    /// The datapack's list tabs.
+    pub data_tabs: std::sync::Arc<super::ui::data_tabs::DataTabs>,
     /// The open recipe tree's rows.
     pub make: Option<super::ui::recipe_tree::MakeLive>,
 }
@@ -332,6 +338,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::RevivalMark { .. } => Some(screen),
         Click::ToggleStorage { .. } => Some(screen),
         Click::Nothing => Some(screen),
+        Click::Custom { owner, code, arg } => super::ui::registry::press(camp, *owner, &super::ui::registry::Press { player, screen, code: *code, arg: *arg, right }),
         Click::Open(s) => Some(*s),
         Click::Close => None,
         Click::Priority { id, work } => {
@@ -576,6 +583,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
         Click::Ask(_) => Some(screen),
         Click::Caravan(click) => super::ui::caravan::apply(camp, player, screen, click, right),
+        Click::Pvp(click) => super::ui::pvp::apply(camp, screen, click),
         Click::Mob(click) => match click {
             super::mobs::MobClick::PackLoad { .. } | super::mobs::MobClick::PackUnload { .. } => super::mobs::ui_pack::apply(camp, screen, click),
             _ => super::mobs::ui_golems::apply(camp, screen, click),
@@ -694,6 +702,7 @@ pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
+        Click::CargoDrop { .. } => Some(Action::TossItem),
         _ => Some(Action::ManageHuts),
     }
 }

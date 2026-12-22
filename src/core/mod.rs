@@ -26,6 +26,7 @@ pub(crate) mod body_armour;
 pub mod body_debug;
 pub mod body_look;
 pub mod body_sheet;
+mod body_spill;
 pub mod hand_use;
 pub mod hitboxes;
 pub mod break_visual;
@@ -143,6 +144,7 @@ pub mod jobs;
 pub mod lights;
 pub mod line;
 pub mod medical_policy;
+pub mod medicine_pack;
 pub mod mind;
 pub mod modules;
 pub mod operations;
@@ -151,6 +153,7 @@ pub mod legacy_bodies;
 pub mod corpse_ops;
 pub mod part_models;
 pub mod part_spoil;
+pub mod pack_food;
 pub mod passions;
 pub mod pathing;
 pub mod people;
@@ -679,6 +682,8 @@ pub struct Hit {
     /// Exact body part resolved by hit-scan (melee aim ray or arrow impact); `None` falls back to coverage roll.
     pub part: Option<(body::Kind, body::Side)>,
     pub ray: Option<hitboxes::HitRay>,
+    /// An NPC attacker's aim skill (1..=10); it picks the part when no contact point did.
+    pub aim: Option<u32>,
     /// Where the attacker stood when the blow landed, if it was known (#529: which side a shield guards).
     pub from: Option<Vec3>,
 }
@@ -1082,6 +1087,8 @@ pub trait World {
     }
     /// What the colonist carries.
     fn cargo(&self, c: ColonistId) -> Counts;
+    /// Empty inventory slots.
+    fn cargo_free_slots(&self, _c: ColonistId) -> usize { usize::MAX }
     fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 { self.cargo(c).get(item).copied().unwrap_or(0) }
     fn has_material_sculpture(&self, _c: ColonistId, _item: &str, _material_id: &str) -> bool { false }
     fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }
@@ -1114,6 +1121,12 @@ pub trait World {
     fn use_on(&mut self, c: ColonistId, pos: Pos, item: &str) -> Result<(), Reason>;
     /// Eats one `item` from cargo; the hunger it restores.
     fn eat(&mut self, c: ColonistId, item: &str) -> Result<u32, Reason>;
+    /// The (effect id, ticks) carried by the `item` that [`World::eat`] would take next (suspicious stew).
+    fn stew_effects(&self, _c: ColonistId, _item: &str) -> Vec<(String, i32)> {
+        Vec::new()
+    }
+    /// Gives colonist `c` a status effect.
+    fn apply_effect(&mut self, _c: ColonistId, _effect: &str, _ticks: i32, _amplifier: i32) {}
     /// Puts the colonist to bed at `bed`, or wakes it (`None`).
     fn sleep(&mut self, c: ColonistId, bed: Option<Pos>) -> Result<(), Reason>;
 

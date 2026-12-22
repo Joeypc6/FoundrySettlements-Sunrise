@@ -1,5 +1,6 @@
 use super::{CampKey, DIMENSION, Screen, with_state};
 use crate::core::{ColonistId, permissions::Action};
+use crate::tr;
 use mod_api::*;
 
 static NEXT_OFFER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
@@ -38,15 +39,25 @@ fn stage(state: &mut super::super::state::State, host: &dyn Host, uuid: u128, sl
     }
 }
 
-fn finish(state: &mut super::super::state::State, uuid: u128, ticket: super::super::state::CargoTicket, accepted: bool) {
-    if !accepted && !state.cargo.contains_key(&uuid) { return; }
-    if let Some(stack) = state.take_pending_cargo(uuid, ticket) {
-        if !accepted { state.cargo.get_mut(&uuid).expect("cargo exists").stacks.push(stack); }
+/// Settles a staged stack; `left` of its units stay with the colonist.
+fn finish(state: &mut super::super::state::State, uuid: u128, ticket: super::super::state::CargoTicket, left: u32) {
+    if left > 0 && !state.cargo.contains_key(&uuid) { return; }
+    if let Some(mut stack) = state.take_pending_cargo(uuid, ticket) {
+        if left > 0 {
+            if left < stack.count() { stack.set_count(left).expect("nonempty remainder"); }
+            state.cargo.get_mut(&uuid).expect("cargo exists").stacks.push(stack);
+        }
         state.dirty = true;
     }
 }
 
-pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, screen: Screen, id: ColonistId, slot: usize, expected: &[u8]) {
+/// Invited players (the Friend rank) and up may take from a colonist's pack.
+fn may_take(camp: &crate::core::camp::Camp, player: u128) -> bool {
+    camp.admits(player) && camp.can(player, Action::TossItem)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, screen: Screen, id: ColonistId, slot: usize, expected: &[u8], hand_over: bool) {
     if !host.transaction_matches(None) { return; }
     let is_inventory = matches!(screen, Screen::ColonistTab(who, _) if who == id)
         || matches!(screen, Screen::Tab { window: crate::core::ui::registry::Window::Body, target, .. } if target == id.0);
@@ -57,7 +68,7 @@ pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &Cam
         if body.entity().level(&*host) != Some(level) { return None; }
         let player_pos = body.entity().position(&*host)?;
         let camp = state.camps.iter().find(|camp| camp.owner == camp_id.0 && camp.name == camp_id.1)?;
-        if !camp.admits(player.uuid()) || !camp.can(player.uuid(), Action::ManageHuts) { return None; }
+        if !may_take(camp, player.uuid()) { return None; }
         let uuid = camp.colonists.iter().find(|c| c.id == id)?.uuid;
         let entity = level.entity_by_uuid(&*host, EntityUuid(uuid))?;
         if entity.is_alive(&*host) != Some(true) { return None; }
@@ -66,13 +77,23 @@ pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &Cam
         stage(state, &*host, uuid, slot, expected).map(|(ticket, stack)| (uuid, pos, ticket, stack))
     });
     let Some((uuid, pos, ticket, stack)) = staged else { return };
-    let result = level.spawn_item(host, pos[0], pos[1] + 0.5, pos[2], stack, 10);
-    if let Ok(Some(dropped)) = result {
+    let count = stack.count();
+    let left = if hand_over {
+        match player.give_stack(host, stack) {
+            Ok(rest) => {
+                let left = rest.map_or(0, |rest| rest.count());
+                if left > 0 { let _ = player.tell(host, tr!("message.foundry_settlements.hand_over_full", "Your inventory is full.")); }
+                left
+            }
+            Err(_) => count,
+        }
+    } else if let Ok(Some(dropped)) = level.spawn_item(host, pos[0], pos[1] + 0.5, pos[2], stack, 10) {
         if let Some(item) = host.item_entity(dropped) { let _ = item.set_target(host, Some(player.uuid())); }
-        with_state(|state| finish(state, uuid, ticket, true));
+        0
     } else {
-        with_state(|state| finish(state, uuid, ticket, false));
-    }
+        count
+    };
+    with_state(|state| finish(state, uuid, ticket, left));
 }
 
 #[cfg(test)]
@@ -104,22 +125,49 @@ mod tests {
         assert!(stage(&mut state, &host, 1, 0, &[0]).is_none());
         let (first, _) = stage(&mut state, &host, 1, 0, &offered).unwrap();
         assert!(stage(&mut state, &host, 1, 0, &offered).is_none());
-        finish(&mut state, 1, first, false);
+        finish(&mut state, 1, first, u32::MAX);
         assert_eq!(state.cargo[&1].stacks.len(), 2);
         assert!(named.matches(&state.cargo[&1].stacks[1]));
         assert_eq!(state.cargo[&1].stacks[1].count(), 4);
         let (second, _) = stage(&mut state, &host, 1, 0, &offered).unwrap();
-        finish(&mut state, 1, first, true);
+        finish(&mut state, 1, first, 0);
         assert!(stage(&mut state, &host, 1, 0, &offered).is_none());
         state.cargo.remove(&1);
-        finish(&mut state, 1, second, false);
+        finish(&mut state, 1, second, 4);
         let retained = state.take_pending_cargo(1, second).unwrap();
         assert!(named.matches(&retained));
         assert_eq!(retained.count(), 4);
         state.cargo.insert(1, Cargo { stacks: vec![retained], ..Default::default() });
         let (third, _) = stage(&mut state, &host, 1, 0, &offered).unwrap();
-        finish(&mut state, 1, third, true);
+        finish(&mut state, 1, third, 0);
         assert!(state.cargo[&1].stacks.is_empty());
         assert!(state.take_pending_cargo(1, third).is_none());
+    }
+
+    #[test]
+    fn partial_hand_over_keeps_only_the_remainder() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let stone = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let mut state = State::default();
+        state.cargo.insert(1, Cargo { stacks: vec![stone.to_stack(10).unwrap()], ..Default::default() });
+        let offered = snapshot(&host, &state.cargo[&1].stacks[0]).unwrap();
+        let (ticket, _) = stage(&mut state, &host, 1, 0, &offered).unwrap();
+        finish(&mut state, 1, ticket, 3);
+        assert_eq!(state.cargo[&1].inv_count(&stone), 3);
+        assert!(state.take_pending_cargo(1, ticket).is_none());
+    }
+
+    #[test]
+    fn only_invited_players_and_up_may_take() {
+        use crate::core::permissions::Rank;
+        let (mut camp, ..) = crate::core::ui::paper_tests::camp();
+        assert!(super::may_take(&camp, camp.owner));
+        assert!(!super::may_take(&camp, 999));
+        camp.permissions.set_rank(999, Rank::Friend);
+        assert!(super::may_take(&camp, 999));
+        camp.permissions.set_rank(999, Rank::Hostile);
+        assert!(!super::may_take(&camp, 999));
     }
 }

@@ -126,7 +126,7 @@ pub(crate) fn view(camp: &Camp, player: u128, live: &Live, scroll: u16) -> Optio
         scroll,
         manage,
         edit_perms: camp.can(player, Action::EditPermissions),
-        hidden_tabs: 0,
+        hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Letter(paper),
     };
     Some((view, targets(Screen::Golems, b.clicks)))

@@ -42,8 +42,22 @@ pub fn within_defence(pos: Vec3, hives: &[Pos]) -> bool {
     })
 }
 
-pub fn hive_blocks_tame(_camp: &Camp, _outbreak: Option<u32>) -> bool {
-    false
+pub fn hive_blocks_tame(camp: &Camp, outbreak: Option<u32>) -> bool {
+    !outbreak_hives(std::slice::from_ref(camp), outbreak).is_empty()
+}
+
+/// Whether a hive-born insect carries the tame lock; `home_hive` is `None` while its chunk is unloaded, which keeps the tag as it is.
+pub fn lock_wanted(camps: &[Camp], tags: &[String], home_hive: Option<bool>) -> Option<bool> {
+    let outbreak = outbreak_of_tags(tags);
+    if camps.iter().any(|c| hive_blocks_tame(c, outbreak)) {
+        return Some(true);
+    }
+    if home_of_tags(tags).is_none() { Some(false) } else { home_hive }
+}
+
+/// The tags a tamed insect sheds so it no longer counts towards its hive or outbreak.
+pub fn is_hive_link_tag(tag: &str) -> bool {
+    tag.starts_with("foundry.hive_of.") || tag.starts_with("foundry.hive_at.")
 }
 
 pub fn takes_heat_damage(temp_c: f32) -> bool {

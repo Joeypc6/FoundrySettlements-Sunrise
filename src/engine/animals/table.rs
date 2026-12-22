@@ -160,6 +160,16 @@ pub fn active_target_ids() -> Vec<u32> {
         .unwrap_or_default()
 }
 
+/// Living wild hive-born insects, downed ones included.
+pub fn hive_ids() -> Vec<u32> {
+    TABLE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|t| t.iter().filter(|(_, f)| f.hive && !f.corpse && !f.tamed).map(|(&id, _)| id).collect())
+        .unwrap_or_default()
+}
+
 /// S0 + P0: re-reads tags and baby state every 20 ticks for tracked entities so hand `/tag` edits are picked up.
 pub fn tick(host: &mut dyn ServerHost, _level: LevelRef, now: u64) {
     if now % REREAD_EVERY != 0 {

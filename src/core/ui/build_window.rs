@@ -198,6 +198,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         manage: camp.can(viewer, Action::ManageHuts),
         edit_perms: camp.can(viewer, Action::EditPermissions),
         hidden_tabs: hidden,
+        extra_tabs: Vec::new(),
         body: Body::BuildPalette(palette),
     };
     Some((view, targets))
@@ -234,7 +235,7 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
         scroll,
         manage,
         edit_perms,
-        hidden_tabs: 0,
+        hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Build(PaperView { offer_base: 0, tab: PLACED_SLOT, title: title.clone(), sub: sub.clone(), row_h: 24, rows, back: false }),
     };
     // The client declines a view over `MAX_BYTES`: orders that fit come first, their tips get what is left.
@@ -351,7 +352,7 @@ fn mining_site_view_with_entries(camp: &Camp, viewer: u128, scroll: u16, entries
         rows: b.rows,
         back: false,
     };
-    let view = View { title, scroll, manage, edit_perms, hidden_tabs: 0, body: Body::Build(paper) };
+    let view = View { title, scroll, manage, edit_perms, hidden_tabs: 0, extra_tabs: Vec::new(), body: Body::Build(paper) };
     (view, targets(Screen::Build(MINING_SLOT), b.clicks))
 }
 

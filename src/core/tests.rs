@@ -110,6 +110,8 @@ struct Mock {
     walk_shapes: HashMap<Pos, pathing::Cell>,
     asleep: HashMap<ColonistId, Pos>,
     eaten: u32,
+    effects: Vec<(String, i32, i32)>,
+    stew: Vec<(String, i32)>,
     equipment: HashMap<ColonistId, std::collections::BTreeMap<Slot, String>>,
     /// #529: where colonists look, shield calls and offhand wear.
     yaw: Option<f32>,
@@ -219,6 +221,7 @@ struct Mock {
     /// Builder stall: targets no path leads to, and containers that take no more items.
     unreachable: Vec<Pos>,
     full: Vec<Pos>,
+    free_slots: HashMap<ColonistId, usize>,
     /// Colonists walk like villagers (see `walk_like_a_villager`) instead of straight through blocks.
     solid_walk: bool,
     /// `kill` fails for a colonist with no position, as the game does with no entity.
@@ -286,6 +289,12 @@ struct RaidMock {
 }
 
 impl World for Mock {
+    fn stew_effects(&self, _c: ColonistId, _item: &str) -> Vec<(String, i32)> {
+        self.stew.clone()
+    }
+    fn apply_effect(&mut self, _c: ColonistId, effect: &str, ticks: i32, amplifier: i32) {
+        self.effects.push((effect.to_owned(), ticks, amplifier));
+    }
     fn block_tagged(&self, block: &str, tag: &str) -> bool {
         let values: &[&str] = match tag {
             "minecraft:mineable/pickaxe" => &["stone", "obsidian", "diamond_ore", "iron_door", "ender_chest", "nether_brick_fence"],
@@ -639,7 +648,11 @@ impl World for Mock {
     fn has_material_sculpture(&self, c: ColonistId, item: &str, material_id: &str) -> bool {
         self.sculpture_cargo.get(&(c, item.to_owned(), material_id.to_owned())).copied().unwrap_or(0) > 0
     }
+    fn cargo_free_slots(&self, c: ColonistId) -> usize { self.free_slots.get(&c).copied().unwrap_or(usize::MAX) }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        if self.cargo_free_slots(c) == 0 && !self.cargo.get(&c).is_some_and(|held| held.contains_key(item)) {
+            return Ok(0);
+        }
         let stock = self.containers.get_mut(&from).ok_or(Reason::NoStation)?;
         let tainted = self.tainted_stored.entry((from, item.to_owned())).or_default();
         let clean = stock.get(item).copied().unwrap_or(0).saturating_sub(*tainted);
@@ -1482,6 +1495,7 @@ fn camp_with(n: usize, m: &mut Mock) -> Camp {
         c.traits.clear();
         c.passions = super::passions::Passions::interested_all();
     }
+    camp.rt.rules.mood_passion_interested = 0;
     m.containers.insert(STOCK, Counts::new());
     camp.add_zone(ZoneKind::Stockpile, [9, 64, 9], [11, 64, 11]).unwrap();
     camp
@@ -2758,13 +2772,13 @@ fn friends_rivals_and_players() {
     }
     camp.colonists[2].traits = vec![Trait::Prickly, Trait::Quick];
     camp.colonists[3].traits = vec![Trait::Prickly, Trait::Diligent];
-    camp.bond(ids[0], ids[1], 30, 1);
-    camp.bond(ids[0], ids[1], 30, 2);
+    camp.bond(ids[0], ids[1], 30, super::people::CauseKind::Worked, 1);
+    camp.bond(ids[0], ids[1], 30, super::people::CauseKind::Worked, 2);
     assert!(remembers(&camp.colonists[0], |e| matches!(e, EventKind::Friend { name } if name == "C1")));
     assert!(remembers(&camp.colonists[1], |e| matches!(e, EventKind::Friend { name } if name == "C0")));
     // Two prickly colonists sharing work fall out.
     for t in 0..5 {
-        camp.bond(ids[2], ids[3], 10, t);
+        camp.bond(ids[2], ids[3], 10, super::people::CauseKind::Worked, t);
     }
     assert!(camp.colonists[2].bonds.colonist(ids[3].0) <= -40);
     assert!(remembers(&camp.colonists[3], |e| matches!(e, EventKind::Rival { .. })));
@@ -2902,13 +2916,14 @@ fn haulers_collect_loose_items_and_idle_hands_return_tools() {
     let mut camp = camp_with(1, &mut m);
     let c = camp.colonists[0].id;
     m.loose.push(Loose { handle: 5, item: "minecraft:iron_pickaxe".into(), count: 1, pos: [3.5, 64.0, -4.5] });
-    m.loose.push(Loose { handle: 6, item: "minecraft:bread".into(), count: 3, pos: [-2.5, 64.0, 2.5] });
+    m.loose.push(Loose { handle: 6, item: "minecraft:bread".into(), count: 6, pos: [-2.5, 64.0, 2.5] });
     m.equipment.entry(c).or_default().insert(Slot::MainHand, "minecraft:stone_shovel".into());
     let done = run(&mut camp, &mut m, 2000, |_, m| {
         in_stock(m, "minecraft:iron_pickaxe") == 1 && in_stock(m, "minecraft:bread") == 3 && in_stock(m, "minecraft:stone_shovel") == 1
     });
     assert!(done, "{:?} / {:?}", m.containers[&STOCK], m.equipment(c));
     assert!(m.loose.is_empty());
+    assert_eq!(m.cargo(c).get("minecraft:bread"), Some(&3), "three meals stay in the pack");
     // A hired miner keeps its pickaxe in hand.
     camp.colonists[0].hired = Some(Work::Mine);
     m.equipment.entry(c).or_default().insert(Slot::MainHand, "minecraft:stone_pickaxe".into());
@@ -4543,6 +4558,7 @@ mod mind_tests;
 mod body_wiring_tests;
 mod medical_tests;
 mod medicine_policy_tests;
+mod medicine_pack_tests;
 mod cold_camp_tests;
 mod body_look_camp_tests;
 
@@ -4568,6 +4584,7 @@ mod work_orders_ui_tests;
 mod hut_ui_tests;
 mod h1_styles;
 mod raid_ai_tests;
+mod pvp_raid_tests;
 mod thoughts_tests;
 mod death_thought_tests;
 mod heating_camp_tests;
@@ -4633,10 +4650,12 @@ mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
 mod food_rebalance_tests;
+mod pack_food_tests;
 mod bed_convert_tests;
 mod bed_definition_tests;
 mod crops_tests;
 mod care_scenario_tests;
+mod tool_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {

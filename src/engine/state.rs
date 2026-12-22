@@ -158,13 +158,17 @@ impl Cargo {
         self.stacks.push(stack);
     }
 
+    /// The stack [`Cargo::take_one`] takes from: a plain one first, a tainted one last.
+    pub fn pick(&self, host: &dyn Host, item: &str) -> Option<usize> {
+        (self.stacks.iter().enumerate())
+            .filter(|(_, s)| logical_item_id(host, &ItemResource::of(s)).as_deref() == Some(item))
+            .min_by_key(|(_, s)| (super::stack_quality::resource_tainted(&ItemResource::of(s)), s.components().is_some()))
+            .map(|(i, _)| i)
+    }
+
     /// Takes one of `item` out, as a one-count stack.
     pub fn take_one(&mut self, host: &dyn Host, item: &str) -> Option<ItemStack> {
-        // A plain stack first (a garment of Normal quality, not a named or quality one), a tainted one last.
-        let i = (self.stacks.iter().enumerate())
-            .filter(|(_, s)| logical_item_id(host, &ItemResource::of(s)).as_deref() == Some(item))
-            .min_by_key(|(_, s)| (super::stack_quality::resource_tainted(&ItemResource::of(s)), s.components().is_some()))?
-            .0;
+        let i = self.pick(host, item)?;
         let one = ItemResource::of(&self.stacks[i]).to_stack(1)?;
         let left = self.stacks[i].count() - 1;
         if left == 0 {

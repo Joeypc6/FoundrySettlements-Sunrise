@@ -6,7 +6,7 @@ use super::stack_quality;
 use crate::core::garments::Quality;
 use crate::core::permissions::Action as PermissionAction;
 use crate::core::recreation::Weather;
-use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, LoomRecipe, Reason, Recipe, RecipeExecution, Slot, StonecutterRecipe, Vec3, World, nutrition};
+use crate::core::{BlockView, ColonistId, Counts, CraftingRecipe, Creature, Face, Hit, Line, Loose, Pos, LoomRecipe, Reason, Recipe, RecipeExecution, Slot, StonecutterRecipe, Vec3, World};
 use mod_api::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -1957,6 +1957,11 @@ impl World for SunriseWorld<'_, '_> {
         Some(crate::core::furnace_orders::FurnaceSlots { input: read(0), fuel: read(1), output: read(2) })
     }
 
+    fn cargo_free_slots(&self, c: ColonistId) -> usize {
+        let used = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)).map_or(0, |cargo| cargo.stacks.len());
+        Cargo::SLOTS.saturating_sub(used)
+    }
+
     fn cargo(&self, c: ColonistId) -> Counts {
         let Some(uuid) = self.uuids.get(&c) else { return Counts::new() };
         let host = self.host.borrow();
@@ -2209,13 +2214,44 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn eat(&mut self, c: ColonistId, item: &str) -> Result<u32, Reason> {
-        let food = nutrition(item).ok_or(Reason::NoFood)?;
+        let food = crate::core::food::portion(item, false).map(|(n, _)| n.round().max(1.0) as u32).ok_or(Reason::NoFood)?;
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         self.cargo.get_mut(&uuid).and_then(|cargo| cargo.take_one(host, item)).ok_or(Reason::NoFood)?;
         super::citizens::emit_action_cue(uuid, super::action_poses::ActionPose::Eat, self.time);
         Ok(food)
+    }
+
+    fn stew_effects(&self, c: ColonistId, item: &str) -> Vec<(String, i32)> {
+        if item != "minecraft:suspicious_stew" {
+            return Vec::new();
+        }
+        let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return Vec::new() };
+        let host = self.host.borrow();
+        let Some(i) = cargo.pick(&**host, item) else { return Vec::new() };
+        let tag = ComponentId::new("minecraft:suspicious_stew_effects").and_then(|id| ItemResource::of(&cargo.stacks[i]).component(&id));
+        let Some(Tag::List(list)) = tag else { return Vec::new() };
+        list.iter()
+            .filter_map(|entry| {
+                let Tag::Compound(map) = entry else { return None };
+                let Some(Tag::String(id)) = map.get(&JavaString::from("id")) else { return None };
+                let ticks = match map.get(&JavaString::from("duration")) {
+                    Some(Tag::Int(t)) => *t,
+                    _ => 160,
+                };
+                Some((id.to_string().ok()?, ticks))
+            })
+            .collect()
+    }
+
+    fn apply_effect(&mut self, c: ColonistId, effect: &str, ticks: i32, amplifier: i32) {
+        let Some(&entity) = self.entities.get(&c) else { return };
+        let host = &mut **self.host.get_mut();
+        let Some(living) = host.living(entity) else { return };
+        if let Some(key) = host.effect_key(effect) {
+            let _ = living.add_effect(host, &ActiveEffect::new(key, ticks, amplifier, false, true, true));
+        }
     }
 
     fn sleep(&mut self, c: ColonistId, bed: Option<Pos>) -> Result<(), Reason> {
@@ -2429,7 +2465,7 @@ impl World for SunriseWorld<'_, '_> {
         let drop = seen.1 - now_hp;
         *seen = (self.time, now_hp);
         if drop > 0.01 {
-            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, ray: None, from: None }]
+            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, ray: None, aim: None, from: None }]
         } else {
             Vec::new()
         }

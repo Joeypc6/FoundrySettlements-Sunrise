@@ -485,6 +485,7 @@ pub fn eligible_colonist(camp: &Camp, c: &Colonist, now: u64) -> bool {
     c.prisoner.is_none()
         && c.leaving.is_none()
         && c.on_caravan.is_none()
+        && !camp.pvp.outgoing.as_ref().is_some_and(|r| r.party.contains(&c.id))
         && !c.is_child(now)
         && !camp.rt.downed.contains(&c.id)
         && !camp.rt.banished.contains(&c.id)

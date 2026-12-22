@@ -18,7 +18,7 @@ use super::blueprint::{self, Blueprint};
 use super::hostility::{self, React, Response};
 use super::jobs::{Action, BED2, Detail, Job, JobKey, MELEE2, REACH2, Stage};
 use super::{Arg, Line};
-use super::people::{self, Bonds, EventKind, Memorial, Memory, Trait};
+use super::people::{self, Bonds, CauseKind, EventKind, Memorial, Memory, Trait};
 use super::traits;
 use super::{
     BlockView, COOKABLE, CROPS, ColonistId, Counts, Creature, FUELS, Face, Pos, Priorities, Reason, Slot, ToolKind,
@@ -329,6 +329,8 @@ pub struct Colonist {
     pub name: String,
     pub priorities: Priorities,
     pub hunger: f32,
+    #[serde(default)]
+    pub saturation: f32,
     pub rest: f32,
     /// XP per work type, earned on confirmed jobs.
     pub xp: Xp,
@@ -940,6 +942,7 @@ pub struct Runtime {
     pub rotting_animals: Vec<Pos>,
     /// RAIDS R3: what each raider of the running raid is doing.
     pub raid_move: super::raid_move::MoveRt,
+    pub pvp: super::pvp::PvpRt,
     // VILLAGES-V2: turning colonists (V5), restored gear on hire (V5), and advancement notes (V7).
     pub turning: Vec<ColonistId>,
     pub restored_gear: Vec<(u128, u128)>,
@@ -1576,7 +1579,7 @@ impl Camp {
         }
         let id = self.enlist(uuid, name, now);
         let seed = self.seed();
-        super::kinship::on_join(self, id, seed);
+        super::kinship::on_join(self, id, seed, now);
         Some(id)
     }
 
@@ -1591,6 +1594,7 @@ impl Camp {
             name: name.to_owned(),
             priorities: Priorities::starting(),
             hunger: FULL,
+            saturation: 0.0,
             rest: FULL,
             xp: Xp::default(),
             title_progress: Default::default(),
@@ -2176,16 +2180,20 @@ impl Camp {
             .min_by_key(|(p, _)| manhattan(*p, near))
     }
 
-    /// The nearest stockpile container with an unreserved item matching `pred`: container, item id.
+    /// The best unreserved item matching `pred` in any stockpile or colony chest, the nearest of equals.
     pub(crate) fn source_where(&self, w: &dyn World, near: Pos, pred: impl Fn(&str) -> bool) -> Option<(Pos, String)> {
-        self.source_ranked(w, near, |_, k| pred(k).then(|| gear_rank(k))).map(|(p, k, _)| (p, k))
+        self.source_ranked_in(w, self.supply_containers(w), near, |_, k| pred(k).then(|| gear_rank(k))).map(|(p, k, _)| (p, k))
     }
 
     /// The unreserved stockpile item `rank` puts highest (the nearest of equals), with its rank; `None` skips it.
     fn source_ranked<R: Ord>(&self, w: &dyn World, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
-        self.rt.stockpiles.iter()
-            .filter(|&&p| !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
-            .flat_map(|&p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
+        let open = self.rt.stockpiles.iter().copied().filter(|&p| !w.is_colony_storage(p) || self.may_use_colony_chest(w, p));
+        self.source_ranked_in(w, open.collect(), near, rank)
+    }
+
+    fn source_ranked_in<R: Ord>(&self, w: &dyn World, from: Vec<Pos>, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
+        from.into_iter()
+            .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| self.reachable(*p) && self.available(w, *p, k) > 0)
             .filter_map(|(p, k)| rank(p, &k).map(|r| (p, k, r)))
             .min_by(|a, b| b.2.cmp(&a.2).then_with(|| manhattan(a.0, near).cmp(&manhattan(b.0, near))))
@@ -2357,6 +2365,7 @@ impl Camp {
         super::raid_move::tick(self, w);
         super::raid_fate::tick(self, w);
         super::raid_fire::tick(self, w);
+        super::pvp::camp_tick(self, w);
         super::kidnap::tick(self, w);
         // FIRE-F1
         self.fire_tick(w, now);
@@ -2484,7 +2493,8 @@ impl Camp {
                     *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
                 }
             } else {
-                super::body_armour::apply_hit_kind(&mut c.body, &mut c.body_rng, hit, None, 1.0, hit_kind);
+                let aimed = super::body_armour::aimed(&c.body, &mut c.body_rng, hit, hit_kind, armour.as_ref());
+                super::body_armour::apply_hit_kind(&mut c.body, &mut c.body_rng, aimed.as_ref().unwrap_or(hit), None, 1.0, hit_kind);
             }
             // C: a hit on a colonist who was already down may finish them (theme B's roll).
             if was_down && !finished && c.body.death().is_none() {
@@ -3801,6 +3811,10 @@ impl Camp {
             self.colonists[i].status = line!("status.foundry_settlements.on_caravan", "On caravan");
             return;
         }
+        if self.colonist_away_on_pvp(i) {
+            self.colonists[i].status = line!("status.foundry_settlements.on_pvp_raid", "On a colony raid");
+            return;
+        }
         let id = self.colonists[i].id;
         self.queue_guard(i, &*w);
         let Some(pos) = w.colonist_pos(id) else {
@@ -3833,7 +3847,7 @@ impl Camp {
             let base_hunger = super::food::hunger_per_tick(&self.rt.rules);
             let c = &mut self.colonists[i];
             let hunger = base_hunger * traits::hunger_mult(&c.traits);
-            c.hunger = (c.hunger - hunger * dt).max(0.0);
+            c.drain_hunger(hunger * dt);
             let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
@@ -4384,16 +4398,19 @@ impl Camp {
                 return;
             }
         }
+        let mut barred = false;
         if stage.colony_chest {
             if let Action::Take { from, .. } = &stage.action {
-                if !self.may_use_colony_chest(w, *from) {
+                barred = !self.may_use_colony_chest(w, *from);
+                if barred && !stage.optional {
                     self.rt.replan = true;
                     self.fail(i, Reason::Refused(String::from("storage unavailable")), now);
                     return;
                 }
             }
         }
-        match self.act(i, w, &stage.action, now) {
+        let done = if barred { Ok(true) } else { self.act(i, w, &stage.action, now) };
+        match done.or_else(|reason| if stage.optional { Ok(true) } else { Err(reason) }) {
             Ok(true) => {
                 let Some(task) = self.colonists[i].task.as_mut() else { return };
                 if matches!(stage.action, Action::Sleep { .. }) {
@@ -4752,13 +4769,14 @@ impl Camp {
                 w.use_on(id, *pos, &held).map(|_| true)
             }
             Action::Eat { item } => {
+                let stew = w.stew_effects(id, item);
                 let gained = w.eat(id, item)?;
                 let sat = super::research_effects::saturation_mult(self);
-                let gain = super::food::colonist_nutrition(item, self.rt.rules.food_rebalance)
-                    .map_or_else(|| gained as f32 * 5.0 * sat, |n| n * 5.0 * sat);
+                let (food, saturation) = super::food::portion(item, self.rt.rules.food_rebalance).unwrap_or((gained as f32, 0.0));
                 self.ate(i, item, now);
+                self.food_effects(i, w, item, stew);
                 let c = &mut self.colonists[i];
-                c.hunger = (c.hunger + gain).min(FULL);
+                c.feed(food * 5.0 * sat, saturation * 5.0 * sat);
                 c.recreation.on_eat(item);
                 // Meals together make friends.
                 let here = w.colonist_pos(id);
@@ -4773,7 +4791,7 @@ impl Camp {
                     .map(|o| o.id)
                     .collect();
                 for o in near {
-                    self.bond(id, o, 2, now);
+                    self.bond(id, o, 2, CauseKind::Meal, now);
                 }
                 Ok(true)
             }
@@ -4848,7 +4866,7 @@ impl Camp {
                     self.colonists[i].title_progress.record("patients_treated", 1, now / 24_000);
                     self.colonists[p].memory.record(now, EventKind::Treated { by: healer });
                     self.note_visit(i, p);
-                    self.bond(id, patient, 5, now);
+                    self.bond(id, patient, 5, CauseKind::Care, now);
                 }
                 Ok(true)
             }
@@ -4986,11 +5004,12 @@ impl Camp {
         }
     }
 
-    /// For a block-order break: vanilla damage per tick at the colonist's own tool and conditions, so the
-    /// stage takes one unit of progress. None for other work, or where the block's destroy time is unknown.
+    /// Digging work: vanilla damage per tick with the tool in hand; None for other work or unknown destroy time.
     fn vanilla_dig_progress(&mut self, i: usize, w: &mut dyn World, stage: &Stage) -> Option<f32> {
         let Action::Break { pos, tool } = &stage.action else { return None };
-        if !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. }))) {
+        let dig = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind),
+            Some(TaskKind::Job(JobKey::BlockOrder { .. } | JobKey::Dig { .. } | JobKey::Chop { .. } | JobKey::Clear { .. })));
+        if !dig {
             return None;
         }
         let id = self.colonists[i].id;
@@ -5178,6 +5197,9 @@ impl Camp {
         let xp = super::research_effects::xp_mult(self);
         let passion_mult = self.colonists[i].passions.xp_mult(work, &self.rt.rules);
         let c = &mut self.colonists[i];
+        if !matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Recreate { .. })) {
+            c.thoughts.on_work(c.passions.get(work), &self.rt.rules, now, &c.traits);
+        }
         let before = c.skill(work);
         // Learning speed: whole points, and the fraction by a roll seeded from the XP so far.
         let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp;
@@ -5214,13 +5236,14 @@ impl Camp {
             let sour = |c: &Colonist| traits::quarrel_mult(&c.traits);
             let m = self.index(o).map_or(1.0, |j| sour(&self.colonists[j]).max(sour(&self.colonists[i])));
             let roll = ((now ^ (id.0 as u64) << 20 ^ (o.0 as u64) << 40).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 54) as f32 / 1024.0;
-            self.bond(id, o, if roll < 0.05 * m { -3 } else { 1 }, now);
+            let (delta, why) = if roll < 0.05 * m { (-3, CauseKind::Quarrel) } else { (1, CauseKind::Worked) };
+            self.bond(id, o, delta, why, now);
         }
         self.rt.last_done.insert(id, (now, here));
     }
 
     /// Changes the bond between two colonists both ways (traits scale it); records new friends and rivals.
-    pub fn bond(&mut self, a: ColonistId, b: ColonistId, delta: i32, now: u64) {
+    pub fn bond(&mut self, a: ColonistId, b: ColonistId, delta: i32, why: CauseKind, now: u64) {
         let (Some(ia), Some(ib)) = (self.index(a), self.index(b)) else { return };
         let both_prickly = self.colonists[ia].has(Trait::Abrasive) && self.colonists[ib].has(Trait::Abrasive);
         for (x, y) in [(ia, ib), (ib, ia)] {
@@ -5240,6 +5263,9 @@ impl Camp {
             d += traits::appeal(&other_traits) + traits::work_ethic_opinion(&other_traits, &c.traits);
             if c.has(Trait::Psychopath) && d > 0 {
                 d = 0;
+            }
+            if d != 0 {
+                c.bonds.note(oid, why, now);
             }
             match c.bonds.adjust_colonist(oid, d) {
                 Some(people::Standing::Friend) => c.memory.record(now, EventKind::Friend { name: other }),
@@ -5430,7 +5456,9 @@ impl Camp {
     pub(crate) fn cargo_for(&self, i: usize, w: &dyn World, job: &Job) -> (Counts, bool) {
         let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
         cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards()));
+        super::pack_food::keep_pack(&mut cargo);
         self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
+        self.keep_pack_medicine(i, &mut cargo);
         let held = cargo.clone();
         if matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
             cargo = self.surplus(cargo);
@@ -5587,7 +5615,9 @@ impl Camp {
                 let guard = self.colonists[i].guards();
                 let mut cargo = keepable(&w.cargo(id), hired, guard);
                 cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, hired, guard));
+                super::pack_food::keep_pack(&mut cargo);
                 self.keep_ordered_sculptures(w, id, &mut cargo);
+                self.keep_pack_medicine(i, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
                     cargo = self.surplus(cargo);
                 }
@@ -5606,6 +5636,12 @@ impl Camp {
                         assigned += 1;
                         continue;
                     }
+                }
+                if let Some(task) = self.plan_restock(i, w, now) {
+                    self.colonists[i].task = Some(task);
+                    self.colonists[i].status = line!("status.foundry_settlements.gearing_up", "Gearing up");
+                    assigned += 1;
+                    continue;
                 }
                 // Nothing to do and nothing to put away: play a while.
                 if let Some(task) = self.plan_recreation(i, w, now, true) {
@@ -5905,11 +5941,16 @@ impl Camp {
             super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
         }
         let id = self.colonists[i].id;
-        let cargo = w.cargo(id);
+        let mut cargo = w.cargo(id);
         let kind = TaskKind::Job(job.key.clone());
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
         let mut extra = Vec::new();
+        // Tending chooses from the restocked pack; other jobs claim their own slots first.
+        let tends = matches!(job.detail, Detail::Treat { .. });
+        if tends {
+            self.restock_medicine(i, w, job, &mut cargo, &mut stages, &mut reserved, &[]);
+        }
         let job_order_id = match job.key {
             JobKey::Place { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } => Some(order),
             _ => None,
@@ -6111,6 +6152,11 @@ impl Camp {
             _ => self.stage_profession(i, job, w, &cargo, &mut stages, &mut reserved)?,
         }
         if self.rt.rules.task_queue { self.pickup_stages(i, w, job, &mut stages, now)?; }
+        if !tends {
+            let mut front = Vec::new();
+            self.restock_medicine(i, w, job, &mut cargo, &mut front, &mut reserved, &stages);
+            stages.splice(0..0, front);
+        }
         for (p, item, n) in &reserved {
             if let Some(oid) = job_order_id {
                 self.rt.build_supply.consume(oid, *p, item, *n);
@@ -6217,21 +6263,32 @@ impl Camp {
     pub(crate) fn food_source(&self, i: usize, w: &dyn World, now: u64) -> Option<(Option<Pos>, String)> {
         let id = self.colonists[i].id;
         let hunger = self.colonists[i].hunger;
-        if let Some(item) = w.cargo(id).keys().find(|k| nutrition(k).is_some() && super::diet::takes(self, k, hunger)).cloned() {
-            return Some((None, item));
-        }
+        let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
+        let packed = w
+            .cargo(id)
+            .into_keys()
+            .filter(|k| super::diet::takes(self, k, hunger))
+            .filter_map(|k| super::food::pack_rank(&k).map(|rank| (rank, k)))
+            .min();
         let near = self.center;
         let blocked = |p: Pos| self.rt.no_path.contains_key(&(id, p)) || self.rt.reach.blocks(id, p);
-        let (src, item) = self
+        let stock = self
             .food_supply_containers(w)
             .into_iter()
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0)
-            .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)))?;
-        if blocked(src) && self.rt.eat_retry.get(&id).is_some_and(|&until| now < until) {
-            return None;
+            .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
+        // The pack is eaten away from the stores; beside one, it is saved.
+        let at_home = stock.as_ref().is_some_and(|(p, _)| !blocked(*p) && manhattan(*p, here) <= super::pack_food::HOME_RANGE);
+        if let Some((rank, item)) = &packed {
+            if *rank < 2 && !at_home {
+                return Some((None, item.clone()));
+            }
         }
-        Some((Some(src), item))
+        match stock {
+            Some((src, item)) if !(blocked(src) && self.rt.eat_retry.get(&id).is_some_and(|&until| now < until)) => Some((Some(src), item)),
+            _ => packed.filter(|(rank, _)| *rank < 2 || hunger < STARVING).map(|(_, item)| (None, item)),
+        }
     }
 
     pub(crate) fn plan_eat(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {

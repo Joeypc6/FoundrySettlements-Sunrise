@@ -246,3 +246,34 @@ fn colony_golem_jade_line_and_save_roundtrip() {
     let decoded: GolemOrder = serde_json::from_str(&json).unwrap();
     assert_eq!(decoded, order);
 }
+
+#[test]
+fn snow_golem_post_tag_and_leash() {
+    assert_eq!(golems::parse_post_tag(&golems::post_tag([-3, 64, 7])), Some([-3, 64, 7]));
+    assert_eq!(golems::parse_post_tag("foundry.post:1,2"), None);
+    assert_eq!(golems::parse_post_tag("foundry.post:1,2,3,4"), None);
+    assert_eq!(golems::parse_post_tag("foundry.tamed"), None);
+    assert!(!golems::off_post([2, 64, 2], [3.0, 64.0, 2.5]));
+    assert!(golems::off_post([2, 64, 2], [4.0, 64.0, 2.5]));
+}
+
+#[test]
+fn snow_damage_rule_blocks_only_melting() {
+    assert!(golems::melt_blocked("minecraft:on_fire", false, false));
+    assert!(!golems::melt_blocked("minecraft:on_fire", true, false));
+    assert!(!golems::melt_blocked("minecraft:on_fire", false, true));
+    assert!(!golems::melt_blocked("minecraft:mob_attack", false, false));
+    assert!(golems::is_snowball_damage("minecraft:thrown"));
+    assert!(!golems::is_snowball_damage("minecraft:arrow"));
+}
+
+#[test]
+fn allay_hauls_for_the_colony_without_training() {
+    use crate::core::animals::{AnimalData, Owner, trained};
+    let colony = AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() };
+    assert!(trained::can_haul_as(&colony, true));
+    assert!(!trained::can_haul_as(&colony, false));
+    let player = AnimalData { owner: Some(Owner::Player(9)), ..Default::default() };
+    assert!(!trained::can_haul_as(&player, true));
+    assert!(!trained::can_haul_as(&AnimalData::default(), true));
+}

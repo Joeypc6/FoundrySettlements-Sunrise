@@ -79,6 +79,6 @@ impl Camp {
             }
         }
         let (_, spot) = best?;
-        Some(Task::new(TaskKind::Loiter, vec![Stage { at: spot, action: Action::Watch, dwell: REST_TICKS, colony_chest: false }], vec![], now))
+        Some(Task::new(TaskKind::Loiter, vec![Stage { at: spot, action: Action::Watch, dwell: REST_TICKS, colony_chest: false, optional: false }], vec![], now))
     }
 }

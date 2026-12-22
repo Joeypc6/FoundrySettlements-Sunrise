@@ -308,7 +308,7 @@ impl Row {
         }
     }
 
-    fn read(r: &mut Reader) -> Option<Row> {
+    pub(super) fn read(r: &mut Reader) -> Option<Row> {
         let tone = |r: &mut Reader| Tone::from_u8(r.u8()?);
         Some(match r.u8()? {
             0 => Row::Header(Txt::read(r, 0)?),

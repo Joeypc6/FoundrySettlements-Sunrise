@@ -21,6 +21,7 @@ pub mod caravan;
 pub mod compose;
 pub mod factions;
 pub mod craft;
+pub mod data_tabs;
 pub mod graveyard;
 pub mod hut;
 pub mod ids;
@@ -31,6 +32,7 @@ pub mod list;
 pub mod operations;
 pub mod orders;
 pub mod paper;
+pub mod power_section;
 pub mod person;
 pub mod registry;
 pub mod research;
@@ -42,6 +44,7 @@ pub mod stock;
 pub mod queue;
 pub mod recipe_tree;
 mod medicine;
+pub mod pvp;
 pub mod threat;
 pub mod trade;
 pub mod view;
@@ -116,6 +119,8 @@ mod tab_snapshot_tests;
 pub(crate) mod rtl_tests;
 #[cfg(test)]
 mod registry_tests;
+#[cfg(test)]
+mod data_tabs_tests;
 #[cfg(test)]
 mod work_tests;
 #[cfg(test)]

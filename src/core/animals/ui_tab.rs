@@ -123,7 +123,7 @@ pub(crate) fn view(camp: &Camp, page: u8, player: u128, live: &Live, scroll: u16
     if b.rows.len() == tabs { b.push(Row::text(Txt::key("screen.foundry_settlements.nothing"), Tone::Muted)); }
     let title = Txt::key(title);
     let paper = PaperView { offer_base: 0, tab: NO_TAB, title: title.clone(), sub: Txt::lit(""), row_h: 18, rows: b.rows, back: true };
-    let view = View { title, scroll, manage: camp.can(player, Action::ManageHuts), edit_perms: camp.can(player, Action::EditPermissions), hidden_tabs: 0, body: Body::Letter(paper) };
+    let view = View { title, scroll, manage: camp.can(player, Action::ManageHuts), edit_perms: camp.can(player, Action::EditPermissions), hidden_tabs: 0, extra_tabs: Vec::new(), body: Body::Letter(paper) };
     Some((view, targets(Screen::Animals(page), b.clicks)))
 }
 

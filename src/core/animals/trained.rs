@@ -173,6 +173,11 @@ pub fn can_haul(data: &AnimalData) -> bool {
         && train::learnt(data, Trainable::Haul)
 }
 
+/// A species that `hauls` (the Allay) needs no training once it is the colony's.
+pub fn can_haul_as(data: &AnimalData, hauls_inherent: bool) -> bool {
+    can_haul(data) || (hauls_inherent && matches!(data.owner, Some(Owner::Colony(_))) && data.corpse.is_none())
+}
+
 // Active trained tasks pause Follow/Stay movement overrides until the task completes or aborts.
 pub fn should_apply_order(order: Order, busy_trained: bool) -> bool {
     !busy_trained && matches!(order, Order::Follow | Order::Stay)

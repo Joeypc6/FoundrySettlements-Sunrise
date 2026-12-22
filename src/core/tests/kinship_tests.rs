@@ -33,8 +33,8 @@ fn join_ties_deterministic() {
 
     let d1 = c1.enlist(0xB001, "Dov", 200);
     let d2 = c2.enlist(0xB001, "Dov", 200);
-    kinship::on_join(&mut c1, d1, 0x1234_5678);
-    kinship::on_join(&mut c2, d2, 0x1234_5678);
+    kinship::on_join(&mut c1, d1, 0x1234_5678, 0);
+    kinship::on_join(&mut c2, d2, 0x1234_5678, 0);
 
     assert_eq!(c1.kin, c2.kin, "same seed and roster must produce identical join ties");
     assert!(!c1.kin.is_empty(), "100% combined join tie chance must create a tie");
@@ -76,7 +76,7 @@ fn one_lover_each() {
     camp.rt.rules.join_couple_percent = 100;
     camp.rt.rules.join_family_percent = 0;
     let d = camp.enlist(0xB002, "Dov", 300);
-    kinship::on_join(&mut camp, d, 99);
+    kinship::on_join(&mut camp, d, 99, 0);
     assert_eq!(kinship::lover_of(&camp.kin, d), Some(c));
     assert_eq!(kinship::lover_of(&camp.kin, a), Some(b));
 }
@@ -211,7 +211,7 @@ fn join_sibling_propagates_to_existing_siblings() {
     camp.rt.rules.join_family_percent = 100;
 
     let c = camp.enlist(0xB003, "Cora", 200);
-    kinship::on_join(&mut camp, c, 77);
+    kinship::on_join(&mut camp, c, 77, 0);
 
     assert_eq!(kinship::relation(&camp.kin, c, a), Some(Relation::Sibling));
     assert_eq!(kinship::relation(&camp.kin, c, b), Some(Relation::Sibling));

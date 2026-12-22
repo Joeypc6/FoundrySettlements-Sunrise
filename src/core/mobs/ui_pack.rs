@@ -44,7 +44,7 @@ pub(crate) fn view(camp: &Camp, uuid: u128, player: u128, live: &Live, scroll: u
         scroll,
         manage: camp.can(player, Action::ManageHuts),
         edit_perms: camp.can(player, Action::EditPermissions),
-        hidden_tabs: 0,
+        hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Letter(paper),
     };
     Some((view, targets(Screen::Animal(uuid), b.clicks)))

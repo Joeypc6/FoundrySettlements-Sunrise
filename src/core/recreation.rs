@@ -1049,7 +1049,7 @@ impl Camp {
             .collect();
         company.extend(s.patient);
         for o in company {
-            self.bond(id, o, 2, now);
+            self.bond(id, o, 2, super::people::CauseKind::Visit, now);
         }
         self.colonists[i].recreation.session = None;
         Ok(true)

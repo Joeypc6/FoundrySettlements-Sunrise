@@ -41,7 +41,7 @@ pub fn compose(view: &View, w: &WorkView, scroll: usize, column: usize, env: &En
     let scroll = geom.clamp(scroll as i64);
     let max = WORKS - COLUMNS;
     let column = column.min(max);
-    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), scroll: scroll as u16 };
+    let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: view.extra_tabs.clone(), scroll: scroll as u16 };
     c.paper_page(Some(Window::Colony), view.hidden_tabs, sheet::tab_of(Screen::Work), Act::SheetTab, &view.title);
     let rows_bottom = ROWS_Y + geom.window(scroll).len() as f32 * ROW_H;
     let over_row = geom.row_at(env.pointer, scroll);

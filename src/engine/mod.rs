@@ -12,6 +12,7 @@ pub mod bench;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
+pub mod data_tabs;
 pub mod workstation_rule;
 pub mod double_bed;
 pub mod container_sweeps;
@@ -138,7 +139,7 @@ mod window_c_tests;
 #[cfg(test)]
 mod window_d_tests;
 
-use crate::core::ColonistId;
+use crate::core::{ColonistId, Work};
 use crate::{tr, trx};
 use mod_api::*;
 use state::{steering, with_state};
@@ -449,6 +450,16 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 None => (hurt.damage.clone(), None, None),
             };
             let amount = hurt.fin.max(hurt.raw);
+            let aim = match attacker_kind.as_deref() {
+                Some("minecraft:player") | None => None,
+                Some(COLONIST) => host.entity(hurt.attacker.max(0) as u32).and_then(|e| e.uuid(host)).and_then(|id| {
+                    state.camps.iter().find_map(|camp| {
+                        let id = camp.by_uuid(id)?;
+                        camp.colonists.iter().find(|c| c.id == id).map(|c| c.skill(Work::Guard).max(c.skill(Work::Hunt)))
+                    })
+                }),
+                Some(kind) => Some(crate::core::body_armour::npc_aim(kind)),
+            };
             let from = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| e.position(host));
             if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
                 world::note_colonist_hit(
@@ -461,6 +472,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                         attacker: attacker_kind,
                         part: hurt.part,
                         ray: hurt.ray,
+                        aim,
                         from,
                     },
                 );
@@ -478,6 +490,15 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let hands = host.fake_player(level, FAKE_UUID, "FoundryCrew");
         if hands.is_none() {
             log::warn!("foundry: no fake player for the overworld this tick");
+        }
+        if time % 20 == 0 {
+            let present: Vec<u128> = host.players().server_players().into_iter().map(|p| p.uuid()).collect();
+            let online = |players: &[u128]| players.iter().any(|p| present.contains(p));
+            if crate::core::pvp::tick(&mut state.camps, &state.rules, &online, time) {
+                state.dirty = true;
+                let shown = state.screens.iter().filter(|(_, open)| open.screen == crate::core::screens::Screen::Camp);
+                state.redraw.extend(shown.map(|(&uuid, open)| (uuid, open.camp.clone(), open.screen, 0)));
+            }
         }
         let mut camps = std::mem::take(&mut state.camps);
         // VILLAGES-V2: adopt loaded overworld strays every SCAN ticks, outside Camp::trade_tick.

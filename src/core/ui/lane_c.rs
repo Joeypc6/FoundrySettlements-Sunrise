@@ -36,6 +36,8 @@ pub struct Ext {
     pub sheet_back: Option<Screen>,
     /// The strip's slots left out of the window (`registry::hidden`).
     pub hidden_tabs: u32,
+    /// The data tabs of the strip, in slot order.
+    pub data_tabs: Vec<super::registry::TabId>,
 }
 
 /// Whether `screen` is one of these windows.

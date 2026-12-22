@@ -98,9 +98,19 @@ fn captive_left(c: &Colonist, ties: &[kinship::Tie], name: &str, other: Colonist
     }
 }
 
-fn person_row(name: &str, score: i32, role: Txt) -> Row {
-    let title = Txt::lit(format!("{name}  {}", signed(score)));
-    let sub = Txt::Template { en: "%s - %s".into(), args: vec![role, Txt::key("ui.foundry_settlements.social_at_home")] };
+/// The two newest causes, newest first; without any, where the person is.
+fn recent_txt(c: &Colonist, other: ColonistId) -> Txt {
+    let mut newest = c.bonds.causes.get(&other.0).into_iter().flatten().rev().map(|cause| Txt::key(cause.kind.key()));
+    match (newest.next(), newest.next()) {
+        (Some(a), Some(b)) => Txt::Template { en: "%s, %s".into(), args: vec![a, b] },
+        (Some(a), None) => a,
+        _ => Txt::key("ui.foundry_settlements.social_at_home"),
+    }
+}
+
+fn person_row(c: &Colonist, other: &Colonist, score: i32, role: Txt) -> Row {
+    let title = Txt::lit(format!("{}  {}", other.name, signed(score)));
+    let sub = Txt::Template { en: "%s - %s".into(), args: vec![role, recent_txt(c, other.id)] };
     Row::Item { title, sub, tone: opinion_tone(score), act: true }
 }
 
@@ -273,7 +283,7 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
     family.sort_by_key(|(rel, score, other)| (relation_rank(*rel), Reverse(*score), other.id.0));
     if !family.is_empty() && push_header(b, "ui.foundry_settlements.social_family") {
         for (rel, score, other) in family {
-            let row = person_row(&other.name, score, relation_txt(rel));
+            let row = person_row(c, other, score, relation_txt(rel));
             if !act_row(b, row, Click::Open(screen(other.id))) {
                 return;
             }
@@ -284,7 +294,7 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
     friends.sort_by_key(|(score, other)| (Reverse(*score), other.id.0));
     if (!friends.is_empty() || owner_friend.is_some()) && push_header(b, "ui.foundry_settlements.social_friends") {
         for (score, other) in friends {
-            let row = person_row(&other.name, score, Txt::from(people::standing(score).line()));
+            let row = person_row(c, other, score, Txt::from(people::standing(score).line()));
             if !act_row(b, row, Click::Open(screen(other.id))) {
                 return;
             }
@@ -300,7 +310,7 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
     rivals.sort_by_key(|(score, other)| (*score, other.id.0));
     if (!rivals.is_empty() || owner_rival.is_some()) && push_header(b, "ui.foundry_settlements.social_rivals") {
         for (score, other) in rivals {
-            let row = person_row(&other.name, score, Txt::from(people::standing(score).line()));
+            let row = person_row(c, other, score, Txt::from(people::standing(score).line()));
             if !act_row(b, row, Click::Open(screen(other.id))) {
                 return;
             }
@@ -317,7 +327,7 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
     others.truncate(MAX_OTHERS);
     if (!others.is_empty() || owner_other.is_some()) && push_header(b, "ui.foundry_settlements.social_others") {
         for (score, other) in others {
-            let row = person_row(&other.name, score, Txt::from(people::standing(score).line()));
+            let row = person_row(c, other, score, Txt::from(people::standing(score).line()));
             if !act_row(b, row, Click::Open(screen(other.id))) {
                 return;
             }
@@ -342,6 +352,7 @@ mod tests {
     use crate::core::downed_fate::Kidnapped;
     use crate::core::kidnap::{CaptiveState, DeathCause, Demand, KidnappedRecord, News, NewsKind, Reveal};
     use crate::core::kinship::{Tie, TieKind};
+    use crate::core::people::CauseKind;
     use crate::core::permissions::Rank;
     use crate::core::screens::{self, Live};
     use crate::core::ui::build;
@@ -443,6 +454,22 @@ mod tests {
         assert!(matches!(p.rows[gwen_row], Row::Item { act: true, tone: Tone::Bad, .. }));
         let iris_row = p.rows.iter().position(|r| matches!(r, Row::Pair { left, .. } if en(left).contains("Iris"))).expect("Iris Pair");
         assert_eq!(t.rows[iris_row], Click::Nothing);
+    }
+
+    #[test]
+    fn friendship_and_cause_survive_reload_and_a_removed_partner_is_harmless() {
+        let (mut camp, ids) = social_camp(&["Alda", "Bram"]);
+        camp.colonists[0].bonds.adjust_colonist(ids[1].0, 30);
+        camp.colonists[0].bonds.note(ids[1].0, CauseKind::Worked, 100);
+        camp.colonists[0].bonds.note(999, CauseKind::Meal, 100);
+        let saved = serde_json::to_string(&camp.colonists[0].bonds).unwrap();
+        camp.colonists[0].bonds = serde_json::from_str(&saved).unwrap();
+        let (p, _) = built(&camp, screen(ids[0]), &Live::default());
+        let texts = texts_of(&p);
+        assert!(texts.iter().any(|s| s.ends_with(" - worked together")), "{texts:?}");
+        camp.colonists.remove(1);
+        let (p, _) = built(&camp, screen(ids[0]), &Live::default());
+        assert!(!texts_of(&p).iter().any(|s| s.contains("Bram")));
     }
 
     #[test]

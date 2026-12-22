@@ -327,6 +327,11 @@ pub struct Rules {
     pub passion_xp_none_percent: i32,
     pub passion_xp_interested_percent: i32,
     pub passion_xp_burning_percent: i32,
+    // PASS2 (#509)
+    pub mood_passion_interested: i32,
+    pub mood_passion_burning: i32,
+    pub mood_dull_work: i32,
+    pub passion_dull_after_hours: i32,
     pub caravan_speed_percent: i32,
     pub caravan_ambush_chance_percent: i32,
     pub max_active_caravans_per_camp: i32,
@@ -632,6 +637,11 @@ impl Default for Rules {
             passion_xp_none_percent: 35,
             passion_xp_interested_percent: 100,
             passion_xp_burning_percent: 150,
+            // PASS2 (#509)
+            mood_passion_interested: 2,
+            mood_passion_burning: 4,
+            mood_dull_work: -2,
+            passion_dull_after_hours: 4,
             caravan_speed_percent: 100,
             caravan_ambush_chance_percent: 100,
             max_active_caravans_per_camp: 4,
@@ -647,7 +657,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 238] = [
+const KEYS: [(&str, Kind); 242] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -906,6 +916,11 @@ const KEYS: [(&str, Kind); 238] = [
     ("passion_xp_none_percent", Kind::Int(0, 500)),
     ("passion_xp_interested_percent", Kind::Int(0, 500)),
     ("passion_xp_burning_percent", Kind::Int(0, 500)),
+    // PASS2 (#509)
+    ("mood_passion_interested", Kind::Int(-50, 50)),
+    ("mood_passion_burning", Kind::Int(-50, 50)),
+    ("mood_dull_work", Kind::Int(-50, 50)),
+    ("passion_dull_after_hours", Kind::Int(0, 24)),
     ("caravan_speed_percent", Kind::Int(10, 500)),
     ("caravan_ambush_chance_percent", Kind::Int(0, 500)),
     ("max_active_caravans_per_camp", Kind::Int(1, 16)),
@@ -1049,6 +1064,10 @@ impl Rules {
             "passion_xp_none_percent" => &mut self.passion_xp_none_percent,
             "passion_xp_interested_percent" => &mut self.passion_xp_interested_percent,
             "passion_xp_burning_percent" => &mut self.passion_xp_burning_percent,
+            "mood_passion_interested" => &mut self.mood_passion_interested,
+            "mood_passion_burning" => &mut self.mood_passion_burning,
+            "mood_dull_work" => &mut self.mood_dull_work,
+            "passion_dull_after_hours" => &mut self.passion_dull_after_hours,
             "caravan_speed_percent" => &mut self.caravan_speed_percent,
             "caravan_ambush_chance_percent" => &mut self.caravan_ambush_chance_percent,
             "max_active_caravans_per_camp" => &mut self.max_active_caravans_per_camp,

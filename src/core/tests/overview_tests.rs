@@ -28,6 +28,18 @@ fn events(camp: &Camp, m: &Mock) -> Vec<String> {
 }
 
 #[test]
+fn the_orders_page_no_longer_repeats_the_power_readout() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.power.generation_eu = 100;
+    let view = crate::core::ui::build::view(&camp, screens::Screen::Orders, camp.owner, &Default::default(), 0).unwrap().0;
+    let Body::Zones(p) = view.body else { panic!("{:?}", view.body) };
+    let mut keys = Vec::new();
+    p.rows.iter().for_each(|r| r.keys(&mut keys));
+    assert!(!keys.iter().any(|k| k.contains("hall_power")), "{keys:?}");
+}
+
+#[test]
 fn the_food_is_the_stock_against_the_meal_target_and_the_days_it_lasts() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);

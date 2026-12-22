@@ -7,6 +7,7 @@ use super::paper_tests::{built, camp, en, english, texts_of};
 use super::registry::*;
 use super::view::{Body, Txt, View};
 use super::{body, hut, sheet};
+use crate::core::camp::Camp;
 use crate::core::screens::{Click, Live, Screen};
 
 fn root() -> std::path::PathBuf {
@@ -55,12 +56,36 @@ fn registered_tabs_have_unique_ids_and_the_page_their_window_needs() {
 }
 
 #[test]
+fn the_town_hall_overview_takes_sections_and_carries_the_power_readout() {
+    let (mut camp, ..) = camp();
+    let overview = |camp: &crate::core::camp::Camp| {
+        let (view, t) = build::view(camp, Screen::Camp, camp.owner, &Live::default(), 0).unwrap();
+        assert_eq!(View::decode(&view.encode()), Some(view.clone()));
+        let Body::Overview(o) = &view.body else { panic!("{:?}", view.body) };
+        assert_eq!(t.rows.len(), o.rows.len());
+        (o.rows.clone(), view, t)
+    };
+    assert!(overview(&camp).0.is_empty(), "no grid, no section");
+    camp.rt.power.generation_eu = 100;
+    camp.rt.power.demand_eu = 40;
+    camp.rt.power.capacity_eu = 1000;
+    let (rows, view, t) = overview(&camp);
+    assert!(matches!(&rows[0], Row::Header(t) if en(t) == "Power"), "{rows:?}");
+    assert_eq!(rows.len(), 2);
+    let f = frame(&view);
+    let drawn: Vec<&str> = f.cmds.iter().filter_map(|c| match c { Cmd::Text { text, .. } => Some(text.as_str()), _ => None }).collect();
+    assert!(drawn.iter().any(|s| s.starts_with("Power: 100/40")), "{drawn:?}");
+    assert_eq!(build::resolve(&t, Id::new(Act::SheetRow, 0)), None, "a text row is no button");
+    assert_eq!(build::resolve(&t, Id::new(Act::SheetRow, 99)), None);
+}
+
+#[test]
 fn every_section_names_a_tab_that_builds_rows() {
     for section in SECTIONS {
         let tab = TABS.iter().find(|t| t.id == section.tab).unwrap_or_else(|| panic!("no tab {}", section.tab));
         match tab.page {
             Page::Rows { .. } => {}
-            Page::Screen(screen) => assert!(tab.window == Window::Colony && sheet::is_sheet(screen), "{}: its page takes no rows", tab.id),
+            Page::Screen(screen) => assert!(tab.window == Window::Colony && (sheet::is_sheet(screen) || screen == Screen::Camp), "{}: its page takes no rows", tab.id),
         }
     }
 }
@@ -288,4 +313,50 @@ fn colony_rows_tab_opens_renders_includes_sections_and_resolves_clicks() {
     assert_eq!(sheet::resolve(&targets, Id::new(Act::SheetRow, 0)), None);
     assert_eq!(sheet::resolve(&targets, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Camp)));
     assert_eq!(sheet::resolve(&targets, Id::new(Act::Close, 0)), Some(Click::Close));
+}
+
+fn rename(camp: &mut Camp, p: &Press) -> Option<Screen> {
+    camp.name = format!("{} {} {} {}", p.player, p.code, p.arg, p.right);
+    Some(Screen::Orders)
+}
+
+#[test]
+fn a_custom_click_reaches_only_its_tabs_handler_and_needs_manage_huts() {
+    let mine = TabDef::rows(Window::Colony, "foundry:colony/test_custom", "info", "screen.foundry_settlements.stock", 950, 18, |_, _| {}).on_click(rename);
+    let mute = TabDef::rows(Window::Colony, "foundry:colony/test_mute", "info", "screen.foundry_settlements.stock", 960, 18, |_, _| {});
+    let defs = [&mine, &mute];
+    let (owner, other) = (id_of_in(&defs, mine.id).unwrap(), id_of_in(&defs, mute.id).unwrap());
+    let on = |tab_id| Screen::Tab { window: Window::Colony, target: 0, tab_id };
+    let at = |screen| Press { player: 7, screen, code: 2, arg: 3, right: true };
+    let (mut camp, ..) = camp();
+    let before = camp.name.clone();
+
+    assert_eq!(press_in(&defs, &mut camp, owner, &at(on(other))), Some(on(other)));
+    assert_eq!(press_in(&defs, &mut camp, other, &at(on(other))), Some(on(other)));
+    assert_eq!(press_in(&defs, &mut camp, TabId::from_raw(u16::MAX), &at(on(owner))), Some(on(owner)));
+    assert_eq!(camp.name, before);
+    assert_eq!(press_in(&defs, &mut camp, owner, &at(on(owner))), Some(Screen::Orders));
+    assert_eq!(camp.name, "7 2 3 true");
+
+    let click = Click::Custom { owner, code: 2, arg: 3 };
+    assert_eq!(crate::core::screens::click_needs(&click), Some(crate::core::permissions::Action::ManageHuts));
+    let mut rows = Rows::new(&camp, camp.owner + 1);
+    assert!(!rows.allowed(&click));
+    rows.viewer = camp.owner;
+    assert!(rows.allowed(&click));
+}
+
+#[test]
+fn a_tabs_older_screen_forms_count_as_its_page() {
+    let (_, wp, worker) = camp();
+    for (tab, screen) in [
+        (&sheet::STOCK, Screen::Stock),
+        (&hut::HOME, Screen::Hut(wp)),
+        (&hut::BUILD, Screen::HutTab(wp, slot(&hut::BUILD))),
+        (&body::OVERVIEW, Screen::Colonist(worker)),
+        (&body::SKILLS, Screen::ColonistTab(worker, slot(&body::SKILLS))),
+    ] {
+        assert!(on_page(TABS, tab.id, screen), "{}", tab.id);
+        assert!(!on_page(TABS, sheet::ROSTER.id, screen), "{screen:?}");
+    }
 }

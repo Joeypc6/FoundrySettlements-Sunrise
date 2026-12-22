@@ -3,12 +3,13 @@
 use crate::core::animals::mobrules::Behaviour;
 use crate::core::camp::Camp;
 use crate::core::claims::Claim;
-use crate::core::infest::{HIVE_BLOCK, SiteKind, TAG_HIVE, insects as core};
-use crate::core::mobs::traits::entity_behaviour;
+use crate::core::infest::{HIVE_BLOCK, SiteKind, TAG_HIVE, TAG_HIVE_LOCKED, insects as core};
+use crate::core::mobs::traits::{MobTag, entity_behaviour};
 use crate::core::Pos;
 use crate::engine::animals::{self, table, trained};
 use crate::engine::damage;
-use crate::engine::state::State;
+use crate::engine::state::{State, try_with_state};
+use crate::tr;
 use mod_api::*;
 use std::collections::HashMap;
 use std::ops::ControlFlow;
@@ -106,6 +107,41 @@ fn apply_heatstroke(host: &mut dyn ServerHost, level: LevelRef, state: &mut Stat
     }
 }
 
+pub(crate) fn hive_locked(host: &dyn Host, entity: EntityRef) -> bool {
+    entity.tags(host).is_some_and(|t| t.contains(TAG_HIVE_LOCKED))
+}
+
+pub(crate) fn tell_hive_locked(host: &mut dyn ServerHost, player: PlayerRef) {
+    let _ = player.tell(host, tr!("message.foundry_settlements.infest_tame_locked", "Its hive still stands."));
+}
+
+fn sync_lock(host: &mut dyn ServerHost, level: LevelRef, camps: &[Camp], entity: EntityRef) {
+    let tags = read_tags(&*host, entity);
+    let home_hive = core::home_of_tags(&tags).and_then(|p| block_at(&*host, level, p).map(|b| b == HIVE_BLOCK));
+    let Some(wanted) = core::lock_wanted(camps, &tags, home_hive) else { return };
+    if wanted != tags.iter().any(|t| t == TAG_HIVE_LOCKED) {
+        table::set_mob_tag(host, entity, MobTag::HiveLocked, wanted);
+    }
+}
+
+/// Cuts a freshly tamed hive-born insect loose from its hive; returns whether it was one.
+pub(crate) fn tamed(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
+    let tags = read_tags(&*host, entity);
+    if !tags.iter().any(|t| t == TAG_HIVE) {
+        return false;
+    }
+    table::set_mob_tag(host, entity, MobTag::Hive, false);
+    table::set_mob_tag(host, entity, MobTag::HiveLocked, false);
+    for tag in tags.iter().filter(|t| core::is_hive_link_tag(t)) {
+        let _ = entity.remove_tag(host, tag);
+    }
+    if let Some(mob) = host.mob(entity) {
+        let _ = mob.clear_restriction(host);
+    }
+    clear_target(host, entity);
+    true
+}
+
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     let flags = table::get(entity.id().get());
     let is_hive = flags.hive || entity.tags(&*host).is_some_and(|t| t.contains(TAG_HIVE));
@@ -116,6 +152,13 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
     let tags = read_tags(&*host, entity);
     if let (Some(mob), Some(home)) = (host.mob(entity), core::home_of_tags(&tags)) {
         let _ = mob.restrict_to(host, home, core::DEFENCE_RADIUS as i32);
+    }
+    if let Some(level) = entity.level(&*host) {
+        try_with_state(|state| {
+            if state.loaded {
+                sync_lock(host, level, &state.camps, entity);
+            }
+        });
     }
 }
 
@@ -183,6 +226,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Snapshot { now, outbreaks }));
     if now % DRIVER_EVERY != 0 {
         return;
+    }
+    for id in table::hive_ids() {
+        let Some(entity) = host.entity(id) else { continue };
+        if entity.is_alive(&*host) == Some(true) && entity.level(&*host) == Some(level) {
+            sync_lock(host, level, &state.camps, entity);
+        }
     }
     let peaceful = level.difficulty(&*host) == Some("peaceful");
     let do_heat = now % HEAT_EVERY == 0;

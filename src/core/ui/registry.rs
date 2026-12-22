@@ -2,7 +2,7 @@
 
 use super::paper::{Row, Rows};
 use super::view::Txt;
-use super::{body, build_window, craft, graveyard, hut, medicine, queue, recipe_tree, sheet, social, threat};
+use super::{body, build_window, craft, graveyard, hut, medicine, power_section, pvp, queue, recipe_tree, sheet, social, threat};
 use crate::core::camp::{Camp, Colonist, Workplace};
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ColonistId;
@@ -44,7 +44,7 @@ pub static TABS: &[&TabDef] = &[
     &build_window::PLACED,
 ];
 
-pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &craft::SECTION, &recipe_tree::SECTION, &medicine::DEFAULTS];
+pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &craft::SECTION, &recipe_tree::SECTION, &medicine::DEFAULTS, &power_section::POWER, &pvp::SECTION];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TabId(pub u16);
@@ -56,6 +56,17 @@ impl TabId {
 
     pub const fn from_raw(raw: u16) -> Self {
         Self(raw)
+    }
+
+    const DATA: u16 = 0x8000;
+
+    /// The id of the `index`th loaded data tab.
+    pub fn data(index: usize) -> Self {
+        Self(Self::DATA | index as u16)
+    }
+
+    pub fn data_index(self) -> Option<usize> {
+        (self.0 & Self::DATA != 0).then_some(usize::from(self.0 & !Self::DATA))
     }
 }
 
@@ -114,6 +125,18 @@ impl<'a> TabCtx<'a> {
 pub type Visible = fn(&TabCtx) -> bool;
 pub type Build = fn(&mut Rows, &TabCtx);
 
+/// One press of a tab's own button, already rank-checked by the server.
+pub struct Press {
+    pub player: u128,
+    pub screen: Screen,
+    pub code: u16,
+    pub arg: u32,
+    pub right: bool,
+}
+
+/// Handles a tab's [`Click::Custom`] and returns the screen to show next (`None` closes).
+pub type Handle = fn(&mut Camp, &Press) -> Option<Screen>;
+
 pub enum Page {
     /// A list built into the hut window or the body sheet.
     Rows { row_h: u8, build: Build },
@@ -134,15 +157,22 @@ pub struct TabDef {
     /// Whether the strip shows the tab; a hidden one can still be opened by a button.
     pub visible: Visible,
     pub page: Page,
+    /// The handler of the tab's own buttons, those of its sections included.
+    pub click: Option<Handle>,
 }
 
 impl TabDef {
     pub const fn rows(window: Window, id: &'static str, icon: &'static str, title: &'static str, order: u16, row_h: u8, build: Build) -> TabDef {
-        TabDef { id, window, icon, title, order, visible: always, page: Page::Rows { row_h, build } }
+        TabDef { id, window, icon, title, order, visible: always, page: Page::Rows { row_h, build }, click: None }
     }
 
     pub const fn opens(window: Window, id: &'static str, icon: &'static str, title: &'static str, order: u16, screen: Screen) -> TabDef {
-        TabDef { id, window, icon, title, order, visible: always, page: Page::Screen(screen) }
+        TabDef { id, window, icon, title, order, visible: always, page: Page::Screen(screen), click: None }
+    }
+
+    pub const fn on_click(mut self, click: Handle) -> TabDef {
+        self.click = Some(click);
+        self
     }
 
     pub const fn hidden(mut self) -> TabDef {
@@ -158,7 +188,7 @@ impl TabDef {
 
 /// Rows a feature adds below a tab's own.
 pub struct SectionDef {
-    /// The id of the tab: a [`Page::Rows`] one, or a colony sheet's.
+    /// The id of the tab: a [`Page::Rows`] one, a colony sheet's, or the town hall overview's.
     pub tab: &'static str,
     pub order: u16,
     /// The lang key of a header above the rows.
@@ -297,6 +327,26 @@ pub(super) fn colony_tab_click_in(defs: &[&TabDef], row: u16, hidden: u32, rank:
         Page::Screen(screen) => screen,
         Page::Rows { .. } => Screen::Tab { window: Window::Colony, target: 0, tab_id: id_of_in(defs, tab.id)? },
     }))
+}
+
+/// Runs `owner`'s handler; a press from a screen that isn't that tab changes nothing.
+pub fn press(camp: &mut Camp, owner: TabId, press: &Press) -> Option<Screen> {
+    press_in(TABS, camp, owner, press)
+}
+
+pub(super) fn press_in(defs: &[&TabDef], camp: &mut Camp, owner: TabId, press: &Press) -> Option<Screen> {
+    match by_id_in(defs, owner) {
+        Some(&TabDef { id, click: Some(handle), .. }) if on_page(defs, id, press.screen) => handle(camp, press),
+        _ => Some(press.screen),
+    }
+}
+
+pub(super) fn on_page(defs: &[&TabDef], id: &str, screen: Screen) -> bool {
+    let shown = match screen {
+        Screen::Tab { tab_id, .. } => by_id_in(defs, tab_id),
+        other => tab_of_screen(other),
+    };
+    shown.is_some_and(|t| t.id == id)
 }
 
 pub(super) fn page_of<'a, 't>(defs: &[&'t TabDef], section_defs: &[&SectionDef], window: Window, tab_id: TabId, ctx: &TabCtx<'a>) -> Option<(u8, &'t TabDef, u8, Rows<'a>)> {
