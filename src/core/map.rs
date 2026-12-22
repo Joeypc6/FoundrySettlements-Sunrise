@@ -36,6 +36,8 @@ const MAX_PROBED: usize = 4096;
 pub const PALETTE: [u32; 8] = [0x3AB3DA, 0xE67E22, 0x2ECC71, 0x9B59B6, 0xF1C40F, 0xE84393, 0x16A085, 0xECF0F1];
 pub const RAID_COLOR: u32 = 0xE74C3C;
 pub const FIRE_COLOR: u32 = 0xFF7A1A;
+pub const INFEST_LETTER: char = 'I';
+pub const INFEST_COLOR: u32 = 0x8BC34A;
 pub const CAPTIVE_COLOR: u32 = super::markers::CAPTIVE_COLOR;
 pub const RAID_LETTER: char = 'R';
 pub const FIRE_LETTER: char = 'F';
@@ -116,6 +118,8 @@ pub struct Colony {
     /// Revealed captive outposts and quest spots (`core/markers.rs`, KIDNAP K8).
     pub captives: Vec<super::markers::MapMarker>,
     pub dangers: Vec<super::mobs::Danger>,
+    /// Known infestation sites: id and place.
+    pub infest: Vec<(u32, Pos)>,
 }
 
 impl Colony {
@@ -130,6 +134,7 @@ impl Colony {
             raid: camp.raids.active.as_ref().and_then(|a| a.points.first()).map(|p| p.spawn),
             captives: super::markers::markers(camp),
             dangers: camp.dangers.iter().filter(|d| enabled && !d.cleared).cloned().collect(),
+            infest: camp.infest_sites.iter().map(|s| (s.id, s.pos)).collect(),
         }
     }
 }
@@ -399,9 +404,14 @@ pub fn view_with_discovered(
     })).collect();
     dangers.sort_by_key(|m| (from_near(&m.pos), m.id.clone()));
 
+    let mut sites: Vec<Mark> = colonies.iter().filter(|c| c.claim.admits(player)).flat_map(|c| c.infest.iter().map(|&(id, pos)| Mark {
+        id: format!("infest-{}-{}-{}", c.claim.center[0], c.claim.center[2], id), letter: INFEST_LETTER, color: INFEST_COLOR, pos,
+    })).collect();
+    sites.sort_by_key(|m| (from_near(&m.pos), m.id.clone()));
+
     let mut out = View::default();
     let mut room = MAX_BYTES - json_len(&out);
-    for mark in raids.chain(captives).chain(fires).chain(dangers) {
+    for mark in raids.chain(captives).chain(fires).chain(sites).chain(dangers) {
         if out.marks.len() < MAX_MARKERS && take(&mut room, &mark) {
             out.marks.push(mark);
         }

@@ -78,7 +78,7 @@ fn mob_facts(host: &mut dyn ServerHost, player: u128, e: EntityRef, kind: &str) 
     let corpse = super::animals::table::get(e.id().get()).corpse;
     let tags = e.tags(&*host);
     let has = |tag: &str| tags.as_ref().is_some_and(|t| t.contains(tag));
-    let mut facts = jade_view::MobFacts { corpse: corpse || has(TAG_CORPSE), risen: has(TAG_RISEN), visitor: has(TAG_VISITOR), stolen: has(TAG_LOOT), ..Default::default() };
+    let mut facts = jade_view::MobFacts { corpse: corpse || has(TAG_CORPSE), risen: has(TAG_RISEN), visitor: has(TAG_VISITOR), stolen: has(TAG_LOOT), hive_born: has(crate::core::infest::TAG_HIVE), ..Default::default() };
     facts.trades = !facts.corpse && trades(host, player, e, kind);
     facts
 }
@@ -175,12 +175,14 @@ fn block_lines(host: &mut dyn ServerHost, req: &jade::Request, lines: &mut Vec<j
         let mut found: Vec<Txt> = s.camps.iter().flat_map(|c| jade_view::block_card(c, req.pos, show)).collect();
         found.extend(super::part_block::jade_lines(s, req.pos).into_iter().map(Txt::from));
         found.extend(s.camps.iter().find_map(|c| crate::core::infest::sites::jade_line(c, req.pos)).map(|l| Txt::from(&l)));
+        found.extend(s.camps.iter().find_map(|c| crate::core::infest::ui::marked_line(c, req.pos)).map(|l| Txt::from(&l)));
         found.extend(jade_view::converter_line(&s.power, req.pos, &s.rules).map(Txt::from));
         found
     });
     // FILTH-FL1: kind and thickness of a filth block; FOOD3: crop growth & limiting condition.
     found.extend(super::filth::jade_line(host, req.pos).map(Txt::from));
     found.extend(super::crops::jade_line(host, req.pos).map(Txt::from));
+    found.extend(super::infest::hive::jade_line(host, req.pos).map(|l| Txt::from(&l)));
     lines.extend(found.iter().map(|t| jade::Line::text(marker(t))));
 }
 

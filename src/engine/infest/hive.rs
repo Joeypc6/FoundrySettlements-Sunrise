@@ -4,6 +4,7 @@ use super::{hive_of_nbt, hive_to_nbt, spot};
 use crate::core::body::Rng;
 use crate::core::camp::Camp;
 use crate::core::claims::Claim;
+use crate::core::Line;
 use crate::core::infest::{HIVE_BLOCK, HIVE_JELLY, Hive, INSECTS, Note, Settings, SiteKind, event, hive, insects, spot as rule};
 use crate::core::mobs::traits::MobTag;
 use crate::core::{Pos, World};
@@ -289,6 +290,36 @@ fn tick_hive(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, pos:
     if data != before {
         write_hive(host, level, pos, &data);
     }
+}
+
+#[cfg_attr(not(feature = "jade"), allow(dead_code))]
+pub(crate) fn jade_line(host: &mut dyn ServerHost, pos: Pos) -> Option<Line> {
+    let level = host.level(DIMENSION)?;
+    if block_at(&*host, level, pos) != Some(HIVE_BLOCK) {
+        return None;
+    }
+    let data = read_hive(&*host, level, pos)?;
+    let now = u64::try_from(level.game_time(&*host)?).ok()?;
+    crate::engine::state::with_state(|state| {
+        let ci = camp_for(state, pos);
+        let campless;
+        let camp = match ci {
+            Some(i) => &state.camps[i],
+            None => {
+                campless = Camp::new(0, "", pos);
+                &campless
+            }
+        };
+        let temp = {
+            let w = damage::view(host, level, &mut state.cargo, &mut state.creatures);
+            let air = SIDES.iter().map(|&d| offset(pos, d)).find(|&p| w.plain_air(p)).unwrap_or(pos);
+            camp.temp_at(&w, air)
+        }?;
+        let rules = Settings::of(&state.rules);
+        let insects = count_tagged(&*host, level, pos, pos, &home_tag(pos));
+        let until = (rules.enabled && rules.spread && data.next_spread != 0).then(|| data.next_spread.saturating_sub(now));
+        Some(crate::core::infest::ui::hive_lines(insects, until, hive::is_dormant(temp)))
+    })
 }
 
 pub fn block_entity_tick(event: &mut BlockEntityTickEvent<'_>) {

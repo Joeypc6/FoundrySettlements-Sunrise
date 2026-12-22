@@ -166,7 +166,7 @@ fn mob(f: MobFacts) -> Vec<String> {
 #[test]
 fn mob_lines_show_each_shipped_state_in_order() {
     assert!(mob(MobFacts::default()).is_empty());
-    let all = MobFacts { risen: true, visitor: true, stolen: true, trades: true, colony_golem: false, pack: Some((2, 5)), corpse: false };
+    let all = MobFacts { risen: true, visitor: true, stolen: true, trades: true, colony_golem: false, pack: Some((2, 5)), corpse: false, hive_born: false };
     assert_eq!(mob(all), ["Risen", "Pack: 2/5", "Visiting with traders", "Carrying stolen goods", "Trades (right-click)"]);
 }
 
@@ -183,7 +183,7 @@ fn mob_lines_show_one_state_alone_and_no_pack_without_slots_or_permission() {
 
 #[test]
 fn a_corpse_keeps_only_what_it_was() {
-    let dead = MobFacts { corpse: true, risen: true, visitor: true, stolen: true, trades: true, colony_golem: false, pack: Some((2, 5)) };
+    let dead = MobFacts { corpse: true, risen: true, visitor: true, stolen: true, trades: true, colony_golem: false, pack: Some((2, 5)), hive_born: false };
     assert_eq!(mob(dead), ["Risen"]);
 }
 

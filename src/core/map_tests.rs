@@ -17,7 +17,7 @@ fn claim(owner: u128, center: [i32; 3], radius: i32) -> Claim {
 }
 
 fn colony(claim: Claim) -> Colony {
-    Colony { claim, fires: Vec::new(), raid: None, captives: Vec::new(), dangers: Vec::new() }
+    Colony { claim, fires: Vec::new(), raid: None, captives: Vec::new(), dangers: Vec::new(), infest: Vec::new() }
 }
 
 fn view_of(colonies: &[Colony], player: u128) -> map::View {
