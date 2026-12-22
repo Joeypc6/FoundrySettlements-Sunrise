@@ -2925,6 +2925,7 @@
   "thought.foundry_settlements.nuzzled": "تمسّح به حيوان",
   "block.foundry_settlements.butcher_table": "طاولة الجزّار",
   "block.foundry_settlements.animal_bed": "سرير حيوانات",
+  "block.foundry_settlements.animal_sleeping_spot": "مكان نوم الحيوانات",
   "block.foundry_settlements.feed_trough": "معلف",
   "block.foundry_settlements.feeding_spot": "موضع إطعام",
   "item.foundry_settlements.volatile_oil": "زيت متطاير",

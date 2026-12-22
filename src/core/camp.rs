@@ -917,6 +917,7 @@ pub struct Runtime {
     pub carried_animal: HashMap<u64, ColonistId>,
     pub butcher_tables: Vec<Pos>,
     pub animal_beds: Vec<Pos>,
+    pub animal_spots: Vec<Pos>,
     pub feed_troughs: Vec<Pos>,
     pub feeding_spots: Vec<Pos>,
     pub infest_rules: super::infest::Settings,
@@ -2912,6 +2913,7 @@ impl Camp {
         let mut production: Vec<(Pos, String)> = vec![];
         let mut graves: Vec<Pos> = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
+        let mut animal_spots = vec![];
         // FIRE-F4: the alarm sounds every bell the scan sees.
         let mut bells: Vec<Pos> = vec![];
         for y in c[1] - 4..=c[1] + 4 {
@@ -2933,6 +2935,8 @@ impl Camp {
                             }
                         } else if id == super::animals::ANIMAL_BED {
                             animal_beds.push(p);
+                        } else if id == super::animals::ANIMAL_SLEEPING_SPOT {
+                            animal_spots.push(p);
                         } else if id.ends_with("_bed") {
                             // One claimable position per bed: skip the second half.
                             if !beds.iter().any(|&b: &Pos| manhattan(b, p) == 1) {
@@ -3058,6 +3062,7 @@ impl Camp {
         self.rt.graves = graves;
         self.rt.butcher_tables = butcher_tables;
         self.rt.animal_beds = animal_beds;
+        self.rt.animal_spots = animal_spots;
         self.rt.feed_troughs = feed_troughs;
         self.rt.feeding_spots = feeding_spots;
         // TS3: ice boxes in the camp's radius are stockpile containers, whatever the zones say.

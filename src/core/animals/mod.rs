@@ -39,6 +39,7 @@ pub const TAG_CORPSE: &str = "foundry.corpse";
 pub const ATTACHMENT: &str = "foundry_settlements:animal";
 pub const BUTCHER_TABLE: &str = "foundry_settlements:butcher_table";
 pub const ANIMAL_BED: &str = "foundry_settlements:animal_bed";
+pub const ANIMAL_SLEEPING_SPOT: &str = "foundry_settlements:animal_sleeping_spot";
 pub const FEED_TROUGH: &str = "foundry_settlements:feed_trough";
 pub const FEEDING_SPOT: &str = "foundry_settlements:feeding_spot";
 
