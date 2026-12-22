@@ -78,6 +78,12 @@ impl MedicinePolicy {
         }
     }
 
+    /// Cycles back to the previous policy (right click).
+    pub fn prev(self) -> MedicinePolicy {
+        let i = Self::ALL.iter().position(|p| *p == self).unwrap_or(0);
+        Self::ALL[(i + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+
     /// The highest [`Medicine`] grade this policy allows; `None` for [`MedicinePolicy::NoCare`].
     pub fn max_medicine(self) -> Option<Medicine> {
         match self {
@@ -121,6 +127,43 @@ impl MedicinePolicy {
 /// Default medicine policy for newly captured prisoners.
 pub fn default_prisoner_policy() -> MedicinePolicy {
     MedicinePolicy::Herbal
+}
+
+/// Animals are not tended until the colony asks for it.
+pub fn default_animal_policy() -> MedicinePolicy {
+    MedicinePolicy::NoCare
+}
+
+/// Who a camp-default medicine rule is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MedGroup {
+    Colonist,
+    Prisoner,
+    Guest,
+    Animal,
+}
+
+impl MedGroup {
+    pub const ALL: [MedGroup; 4] = [MedGroup::Colonist, MedGroup::Prisoner, MedGroup::Guest, MedGroup::Animal];
+
+    pub fn parse(s: &str) -> Option<MedGroup> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "colonist" | "colonists" => Some(MedGroup::Colonist),
+            "prisoner" | "prisoners" => Some(MedGroup::Prisoner),
+            "guest" | "guests" => Some(MedGroup::Guest),
+            "animal" | "animals" => Some(MedGroup::Animal),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> Line {
+        match self {
+            MedGroup::Colonist => line!("ui.foundry_settlements.medicine_group_colonist", "Colonists"),
+            MedGroup::Prisoner => line!("ui.foundry_settlements.medicine_group_prisoner", "Prisoners"),
+            MedGroup::Guest => line!("ui.foundry_settlements.medicine_group_guest", "Guests"),
+            MedGroup::Animal => line!("ui.foundry_settlements.medicine_group_animal", "Animals"),
+        }
+    }
 }
 
 /// Whether the camp has unlocked industrial medicine crafting (`foundry/medicine`).

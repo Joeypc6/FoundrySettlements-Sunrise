@@ -165,7 +165,7 @@ impl Camp {
             .iter()
             .filter(|d| d.id != id && d.prisoner.is_none() && d.skill(Work::Doctor) >= need)
             .max_by_key(|d| d.skill(Work::Doctor))?;
-        let medicine = best_medicine_for(c.medicine_policy, &|m| stock.get(m).copied().unwrap_or(0)).map_or(Medicine::None, |m| m.1);
+        let medicine = best_medicine_for(self.medicine_policy_of(c), &|m| stock.get(m).copied().unwrap_or(0)).map_or(Medicine::None, |m| m.1);
         let hospital = !self.hospital_beds().is_empty();
         let room = self.rt.rooms.rooms.iter().find(|r| r.role == super::rooms::Role::Hospital);
         let caps = doctor.body.capacities();
@@ -254,11 +254,11 @@ impl Camp {
                     }
                     continue;
                 }
-                if !c.medicine_policy.allows_surgery(Medicine::Herbal) {
+                if !self.medicine_policy_of(c).allows_surgery(Medicine::Herbal) {
                     gaps.push(((c.id.0, b.id), Reason::Refused("medicine policy forbids surgery".into())));
                     continue;
                 }
-                let medicine = best_medicine_for(c.medicine_policy, &|m| self.stock(w, m)).map_or(HERBAL_MEDICINE, |m| m.0);
+                let medicine = best_medicine_for(self.medicine_policy_of(c), &|m| self.stock(w, m)).map_or(HERBAL_MEDICINE, |m| m.0);
                 board.push(Job {
                     key: JobKey::Operate { patient: c.id.0, bill: b.id },
                     at: block_of(pos),
@@ -371,7 +371,7 @@ impl Camp {
         let prisoner = self.colonists[p].prisoner.is_some();
         let kind = patient_kind(prisoner);
         // What the surgeon works with.
-        let policy = self.colonists[p].medicine_policy;
+        let policy = self.medicine_policy_of(&self.colonists[p]);
         if !policy.allows_surgery(Medicine::Herbal) {
             return Err(Reason::Refused("medicine policy forbids surgery".into()));
         }

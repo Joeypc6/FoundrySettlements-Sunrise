@@ -800,7 +800,7 @@ impl Camp {
             if hospital && !(c.sick && c.asleep) && !on_ground {
                 continue;
             }
-            let Some(pick) = choose_medicine_for(&c.body, c.medicine_policy, &|m| self.stock(w, m)) else { continue };
+            let Some(pick) = choose_medicine_for(&c.body, self.medicine_policy_of(c), &|m| self.stock(w, m)) else { continue };
             let Some(pos) = w.colonist_pos(c.id) else { continue };
             if self.raids.active.is_some() && !super::defence::in_shelter(self, c, block_of(pos)) {
                 continue;

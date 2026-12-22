@@ -6,7 +6,9 @@ use crate::core::body::{ADVANCED_MEDICINE, Body, Damage, HERBAL_MEDICINE, INDUST
 use crate::core::burns::{self, BurnSource, PlayerBurns};
 use crate::core::infection::{self, Place};
 use crate::core::jobs::Detail;
-use crate::core::medical_policy::{MedicinePolicy, industrial_medicine_unlocked};
+use crate::core::medical_policy::{MedGroup, MedicinePolicy, industrial_medicine_unlocked};
+use crate::core::permissions::Action;
+use crate::core::screens::Click;
 use crate::core::operations::best_medicine_for;
 use crate::core::perish;
 use crate::core::surgery::{self, Bed, Op, OpKind, PartRef, Setting};
@@ -99,7 +101,7 @@ fn no_care_skips_patient_and_no_medicine_uses_bare_hands() {
     assert!(camp.set_medicine_policy(patient, MedicinePolicy::NoCare));
     camp.plan(&m);
     assert!(!camp.rt.board.iter().any(|j| j.key == (JobKey::Treat { patient: patient.0 })), "NoCare must not plan a Treat job");
-    let lines = crate::core::body_sheet::wound_lines(&camp.colonists[1]);
+    let lines = crate::core::body_sheet::wound_lines(&camp, &camp.colonists[1]);
     assert!(lines.iter().any(|l| l.to_english().contains("no care")));
 
     // NoMedicine: doctor plans bare-hands treatment (empty item string) even when medicine is stocked.
@@ -264,4 +266,121 @@ fn burns_self_tend_accepts_dedicated_foundry_medicine_items() {
 
     assert!(q_herbal < q_ind && q_ind < q_adv, "burn self-tend quality scales by tier: {q_herbal} < {q_ind} < {q_adv}");
     assert!(burns3.scars[0] < 0.2, "advanced medicine heals burn scars");
+}
+
+fn treat_detail(camp: &mut Camp, m: &mut Mock, patient: ColonistId) -> Option<Detail> {
+    camp.plan(m);
+    camp.rt.board.iter().find(|j| j.key == (JobKey::Treat { patient: patient.0 })).map(|j| j.detail.clone())
+}
+
+#[test]
+fn followers_get_their_group_default_and_own_rules_override_it() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let patient = camp.colonists[1].id;
+    m.health.insert(patient, (14.0, 20.0));
+    wound(&mut camp.colonists[1], Kind::Torso, Side::Center, 6.0, Damage::Cut);
+    stock(&mut m, HERBAL_MEDICINE, 3);
+    stock(&mut m, ADVANCED_MEDICINE, 3);
+    assert!(camp.colonists[1].medicine_follows);
+
+    assert!(camp.set_default_medicine_policy("colonist", MedicinePolicy::Herbal));
+    assert_eq!(treat_detail(&mut camp, &mut m, patient), Some(Detail::Treat { medicine: HERBAL_MEDICINE.into() }));
+    assert!(camp.set_default_medicine_policy("colonist", MedicinePolicy::NoCare));
+    assert_eq!(treat_detail(&mut camp, &mut m, patient), None);
+
+    assert!(camp.set_medicine_policy(patient, MedicinePolicy::Advanced));
+    assert_eq!(treat_detail(&mut camp, &mut m, patient), Some(Detail::Treat { medicine: ADVANCED_MEDICINE.into() }));
+    assert!(camp.follow_medicine_default(patient));
+    assert_eq!(treat_detail(&mut camp, &mut m, patient), None);
+}
+
+#[test]
+fn a_prisoner_follower_is_treated_under_the_prisoner_default() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let id = camp.add_prisoner(900, "Grim", crate::core::prison::Kind::Raider, [5, 64, 5], 0);
+    let i = camp.index(id).unwrap();
+    assert!(camp.colonists[i].medicine_follows);
+    camp.default_colonist_med = MedicinePolicy::Advanced;
+    camp.default_prisoner_med = MedicinePolicy::NoMedicine;
+    assert_eq!(camp.medicine_policy_of(&camp.colonists[i]), MedicinePolicy::NoMedicine);
+    m.pos.insert(id, [3.0, 64.0, 0.0]);
+    m.health.insert(id, (14.0, 20.0));
+    wound(&mut camp.colonists[i], Kind::Torso, Side::Center, 6.0, Damage::Cut);
+    stock(&mut m, ADVANCED_MEDICINE, 3);
+    assert_eq!(treat_detail(&mut camp, &mut m, id), Some(Detail::Treat { medicine: String::new() }));
+}
+
+#[test]
+fn window_clicks_cycle_rules_need_manage_rights_and_ignore_unknown_colonists() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let id = camp.colonists[0].id;
+    let rule = Click::MedicineRule { id };
+    assert_eq!(screens::click_needs(&rule), Some(Action::ManageHuts));
+    let screen = screens::Screen::ColonistTab(id, 1);
+    screens::apply(&mut camp, screen, &rule, false);
+    assert!(!camp.colonists[0].medicine_follows);
+    assert_eq!(camp.colonists[0].medicine_policy, MedicinePolicy::NoCare);
+    screens::apply(&mut camp, screen, &rule, true);
+    assert!(camp.colonists[0].medicine_follows);
+    screens::apply(&mut camp, screen, &rule, true);
+    assert_eq!(camp.medicine_policy_of(&camp.colonists[0]), MedicinePolicy::Smart);
+    screens::apply(&mut camp, screen, &rule, false);
+    assert!(camp.colonists[0].medicine_follows);
+    assert!(!camp.cycle_medicine_rule(ColonistId(999), false));
+
+    for group in MedGroup::ALL {
+        let click = Click::MedicineDefault { group };
+        assert_eq!(screens::click_needs(&click), Some(Action::ManageHuts));
+        let before = camp.medicine_default(group);
+        screens::apply(&mut camp, screens::Screen::Orders, &click, false);
+        assert_eq!(camp.medicine_default(group), before.next(), "{group:?}");
+        screens::apply(&mut camp, screens::Screen::Orders, &click, true);
+        assert_eq!(camp.medicine_default(group), before, "{group:?}");
+    }
+}
+
+#[test]
+fn health_tab_and_town_hall_show_the_rules_and_whether_they_are_followed() {
+    use crate::core::ui::paper_tests::{built, texts_of};
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let id = camp.colonists[0].id;
+    let health = screens::Screen::ColonistTab(id, 1);
+    let (p, t) = built(&camp, health, &screens::Live::default());
+    assert_eq!(t.rows[0], Click::MedicineRule { id });
+    assert!(texts_of(&p).iter().any(|l| l == "Follows the colony default"));
+    camp.set_medicine_policy(id, MedicinePolicy::Herbal);
+    let (p, _) = built(&camp, health, &screens::Live::default());
+    assert!(texts_of(&p).iter().any(|l| l == "Own rule for this colonist"));
+
+    let (_, t) = crate::core::ui::build::view(&camp, screens::Screen::Orders, camp.owner, &screens::Live::default(), 0).unwrap();
+    for group in MedGroup::ALL {
+        assert!(t.rows.contains(&Click::MedicineDefault { group }), "{group:?}");
+    }
+}
+
+#[test]
+fn a_save_without_the_new_fields_keeps_each_colonists_rule() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.set_medicine_policy(camp.colonists[0].id, MedicinePolicy::Herbal);
+    camp.default_guest_med = MedicinePolicy::NoCare;
+    camp.default_animal_med = MedicinePolicy::Advanced;
+    let mut val = serde_json::to_value(&camp).unwrap();
+    let loaded: Camp = serde_json::from_value(val.clone()).unwrap();
+    assert_eq!((loaded.default_guest_med, loaded.default_animal_med), (MedicinePolicy::NoCare, MedicinePolicy::Advanced));
+
+    let obj = val.as_object_mut().unwrap();
+    obj.remove("default_guest_med");
+    obj.remove("default_animal_med");
+    for c in obj.get_mut("colonists").unwrap().as_array_mut().unwrap() {
+        c.as_object_mut().unwrap().remove("medicine_follows");
+    }
+    let old: Camp = serde_json::from_value(val).unwrap();
+    assert_eq!((old.default_guest_med, old.default_animal_med), (MedicinePolicy::Smart, MedicinePolicy::NoCare));
+    assert!(!old.colonists[0].medicine_follows);
+    assert_eq!(old.medicine_policy_of(&old.colonists[0]), MedicinePolicy::Herbal);
 }

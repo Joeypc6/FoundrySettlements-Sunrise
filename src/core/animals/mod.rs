@@ -17,6 +17,7 @@ pub mod pens;
 pub mod ranch;
 pub mod rescue;
 pub mod tame;
+mod tend;
 pub mod train;
 pub mod trained;
 pub mod ui_animal;

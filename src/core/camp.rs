@@ -404,6 +404,9 @@ pub struct Colonist {
     /// MED: per-colonist medicine allowance rule (defaults to `Smart`).
     #[serde(default)]
     pub medicine_policy: super::medical_policy::MedicinePolicy,
+    /// MED: the colonist uses the camp default for its group instead of `medicine_policy`.
+    #[serde(default)]
+    pub medicine_follows: bool,
     /// RC1: set while the colonist is a prisoner (it wears the uniform and does no work).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prisoner: Option<super::prison::Prisoner>,
@@ -993,6 +996,12 @@ pub struct Camp {
     /// MED: default medicine policy for newly captured prisoners.
     #[serde(default = "super::medical_policy::default_prisoner_policy")]
     pub default_prisoner_med: super::medical_policy::MedicinePolicy,
+    /// MED: default medicine policy for guests (saved and shown; guests are not treated yet).
+    #[serde(default)]
+    pub default_guest_med: super::medical_policy::MedicinePolicy,
+    /// MED: default medicine policy for tamed animals.
+    #[serde(default = "super::medical_policy::default_animal_policy")]
+    pub default_animal_med: super::medical_policy::MedicinePolicy,
     pub next_id: u32,
     #[serde(default)]
     pub workplaces: Vec<Workplace>,
@@ -1306,6 +1315,8 @@ impl Camp {
             simple_work: false,
             default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
+            default_guest_med: super::medical_policy::MedicinePolicy::Smart,
+            default_animal_med: super::medical_policy::default_animal_policy(),
             chronicle: Vec::new(),
             recent: Default::default(),
             workstation_notice: false,
@@ -1568,6 +1579,7 @@ impl Camp {
             apparel: super::apparel::Apparel::starting(),
             outfit: Default::default(),
             medicine_policy: self.default_colonist_med,
+            medicine_follows: true,
             prisoner: None,
             leaving: None,
             duty: None,
@@ -6180,26 +6192,80 @@ impl Camp {
         ))
     }
 
-    /// MED: sets a colonist's medicine allowance rule.
+    /// MED: sets a colonist's own medicine rule, overriding the camp default.
     pub fn set_medicine_policy(&mut self, id: ColonistId, policy: super::medical_policy::MedicinePolicy) -> bool {
         let Some(i) = self.index(id) else { return false };
         self.colonists[i].medicine_policy = policy;
+        self.colonists[i].medicine_follows = false;
         true
     }
 
-    /// MED: sets the camp default medicine rule for `"colonist"` / `"colonists"` or `"prisoner"` / `"prisoners"`.
-    pub fn set_default_medicine_policy(&mut self, group: &str, policy: super::medical_policy::MedicinePolicy) -> bool {
-        match group.trim().to_ascii_lowercase().as_str() {
-            "colonist" | "colonists" => {
-                self.default_colonist_med = policy;
-                true
-            }
-            "prisoner" | "prisoners" => {
-                self.default_prisoner_med = policy;
-                true
-            }
-            _ => false,
+    /// MED: makes a colonist follow the camp default of its group.
+    pub fn follow_medicine_default(&mut self, id: ColonistId) -> bool {
+        let Some(i) = self.index(id) else { return false };
+        self.colonists[i].medicine_follows = true;
+        true
+    }
+
+    /// MED: the rule a doctor uses on `c`.
+    pub fn medicine_policy_of(&self, c: &Colonist) -> super::medical_policy::MedicinePolicy {
+        use super::medical_policy::MedGroup;
+        if !c.medicine_follows {
+            return c.medicine_policy;
         }
+        self.medicine_default(if c.prisoner.is_some() { MedGroup::Prisoner } else { MedGroup::Colonist })
+    }
+
+    pub fn medicine_default(&self, group: super::medical_policy::MedGroup) -> super::medical_policy::MedicinePolicy {
+        use super::medical_policy::MedGroup;
+        match group {
+            MedGroup::Colonist => self.default_colonist_med,
+            MedGroup::Prisoner => self.default_prisoner_med,
+            MedGroup::Guest => self.default_guest_med,
+            MedGroup::Animal => self.default_animal_med,
+        }
+    }
+
+    /// MED: sets the camp default medicine rule of a group named as in [`MedGroup::parse`].
+    ///
+    /// [`MedGroup::parse`]: super::medical_policy::MedGroup::parse
+    pub fn set_default_medicine_policy(&mut self, group: &str, policy: super::medical_policy::MedicinePolicy) -> bool {
+        let Some(group) = super::medical_policy::MedGroup::parse(group) else { return false };
+        *self.medicine_default_mut(group) = policy;
+        true
+    }
+
+    fn medicine_default_mut(&mut self, group: super::medical_policy::MedGroup) -> &mut super::medical_policy::MedicinePolicy {
+        use super::medical_policy::MedGroup;
+        match group {
+            MedGroup::Colonist => &mut self.default_colonist_med,
+            MedGroup::Prisoner => &mut self.default_prisoner_med,
+            MedGroup::Guest => &mut self.default_guest_med,
+            MedGroup::Animal => &mut self.default_animal_med,
+        }
+    }
+
+    /// MED: one click on a colonist's rule: follow the default, then each own rule in turn.
+    pub fn cycle_medicine_rule(&mut self, id: ColonistId, back: bool) -> bool {
+        use super::medical_policy::MedicinePolicy;
+        let Some(i) = self.index(id) else { return false };
+        let c = &self.colonists[i];
+        let (first, last) = (MedicinePolicy::ALL[0], MedicinePolicy::ALL[MedicinePolicy::ALL.len() - 1]);
+        let next = match (c.medicine_follows, back) {
+            (true, false) => Some(first),
+            (true, true) => Some(last),
+            (false, false) => (c.medicine_policy != last).then(|| c.medicine_policy.next()),
+            (false, true) => (c.medicine_policy != first).then(|| c.medicine_policy.prev()),
+        };
+        match next {
+            Some(policy) => self.set_medicine_policy(id, policy),
+            None => self.follow_medicine_default(id),
+        }
+    }
+
+    pub fn cycle_medicine_default(&mut self, group: super::medical_policy::MedGroup, back: bool) {
+        let policy = self.medicine_default_mut(group);
+        *policy = if back { policy.prev() } else { policy.next() };
     }
 
     /// Beds of a doctor's hut, and beds inside a hospital room (RC4: a room of a Doctor building with a
