@@ -46,6 +46,7 @@ pub mod event_structures;
 pub mod evolution;
 pub mod regions;
 mod river_flood;
+mod lava_flow;
 // FACTIONS-EVO S2
 pub mod discovery;
 pub mod draft;

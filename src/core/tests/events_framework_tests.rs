@@ -363,6 +363,7 @@ fn shipped_event_files_parse_and_validate() {
         "wild_person",
         "heart_attack",
         "river_flood",
+        "lava_flow",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");

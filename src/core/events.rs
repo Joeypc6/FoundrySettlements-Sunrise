@@ -300,6 +300,8 @@ pub struct EventState {
     #[serde(default)]
     pub floods: Vec<super::river_flood::FloodEffect>,
     #[serde(default)]
+    pub lava: Vec<super::lava_flow::LavaFlow>,
+    #[serde(default)]
     pub last_tick: u64,
     #[serde(default)]
     pub log: Vec<super::event_log::Entry>,
@@ -623,6 +625,7 @@ impl Camp {
         self.weather_events_step(w, now);
         self.roof_collapse_step(w, now);
         self.river_flood_step(w, now);
+        self.lava_flow_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
         super::peace_talks::expire(self, now);
@@ -1008,6 +1011,7 @@ impl Camp {
                 self.trade.events.ash.start(now, span);
                 true
             }
+            EffectStep::LavaFlow {} => self.start_lava_flow(w, now, seed, at),
             EffectStep::RiverFlood { duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
                 self.start_river_flood(w, now, span)

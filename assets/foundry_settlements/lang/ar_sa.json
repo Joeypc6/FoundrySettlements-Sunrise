@@ -3690,6 +3690,7 @@
   "message.foundry_settlements.politics_split": "انفض التحالف بين %s و%s.",
   "message.foundry_settlements.politics_thaw": "%s يعرضون السلام ولم يعودوا معادين.",
   "message.foundry_settlements.politics_leader_died": "مات %s قائد %s. سيتم اختيار خلف له.",
+  "message.foundry_settlements.event_lava_flow": "الأرض تهتز: ستندلع الحمم بالقرب خلال ساعات قليلة.",
   "message.foundry_settlements.event_river_flood": "النهر يفيض: سينحسر الماء مجددًا بعد أيام قليلة.",
   "message.foundry_settlements.event_eclipse": "أظلم الكسوف السماء. تتوقف المحاصيل وتنقطع الطاقة الشمسية.",
   "message.foundry_settlements.event_power_storm": "عاصفة مغناطيسية عطلت شبكة الكهرباء!",

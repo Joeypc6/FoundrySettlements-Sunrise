@@ -4487,6 +4487,18 @@ impl World for SunriseWorld<'_, '_> {
         super::river_flood::drain(&mut **self.host.get_mut(), self.level, p, plant)
     }
 
+    fn event_lava_reach(&self, p: Pos) -> Option<u8> {
+        super::lava_flow::reach(&**self.host.borrow(), self.level, p)
+    }
+
+    fn event_lava_pour(&mut self, p: Pos) -> bool {
+        super::lava_flow::pour(&mut **self.host.get_mut(), self.level, p)
+    }
+
+    fn event_lava_cool(&mut self, p: Pos) -> bool {
+        super::lava_flow::cool(&mut **self.host.get_mut(), self.level, p)
+    }
+
     fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
         let level = self.level;
         let host = &mut **self.host.get_mut();

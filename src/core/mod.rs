@@ -53,6 +53,7 @@ pub mod markers;
 pub mod prison_camp;
 pub mod ransom;
 pub mod river_flood;
+pub mod lava_flow;
 pub mod rumour;
 pub mod turned;
 // KIDNAP (end)
@@ -280,6 +281,9 @@ mod peace_talks_tests;
 #[cfg(test)]
 #[path = "tests/river_flood_tests.rs"]
 mod river_flood_tests;
+#[cfg(test)]
+#[path = "tests/lava_flow_tests.rs"]
+mod lava_flow_tests;
 #[cfg(test)]
 mod tests;
 
@@ -1724,6 +1728,18 @@ pub trait World {
     }
     /// Restores a flood cell; false when it has to be tried again later.
     fn event_flood_drain(&mut self, _p: Pos, _plant: Option<&str>) -> bool {
+        false
+    }
+    /// How far lava runs at `p`, or None where no lava may break out.
+    fn event_lava_reach(&self, _p: Pos) -> Option<u8> {
+        None
+    }
+    /// Places a lava source; whether it did.
+    fn event_lava_pour(&mut self, _p: Pos) -> bool {
+        false
+    }
+    /// Turns a lava source to stone; false when it has to be tried again later.
+    fn event_lava_cool(&mut self, _p: Pos) -> bool {
         false
     }
     /// Lightning on the surface of column (`x`, `z`); where it hit, None when unloaded or refused.

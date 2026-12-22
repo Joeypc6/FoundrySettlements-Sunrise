@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 38] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 39] = [
     ("foundry_settlements:faction_politics", include_str!("../../data/foundry_settlements/foundry_events/faction_politics.json")),
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
@@ -38,6 +38,7 @@ pub const SHIPPED_EVENTS: [(&str, &str); 38] = [
     ("foundry_settlements:lightning_storm", include_str!("../../data/foundry_settlements/foundry_events/lightning_storm.json")),
     ("foundry_settlements:drought", include_str!("../../data/foundry_settlements/foundry_events/drought.json")),
     ("foundry_settlements:river_flood", include_str!("../../data/foundry_settlements/foundry_events/river_flood.json")),
+    ("foundry_settlements:lava_flow", include_str!("../../data/foundry_settlements/foundry_events/lava_flow.json")),
     ("foundry_settlements:airship_trader", include_str!("../../data/foundry_settlements/foundry_events/airship_trader.json")),
     ("foundry_settlements:prison_break", include_str!("../../data/foundry_settlements/foundry_events/prison_break.json")),
     ("foundry_settlements:ash_fall", include_str!("../../data/foundry_settlements/foundry_events/ash_fall.json")),
@@ -83,6 +84,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 33] = [
     "war_machine",
     "airship_trader",
     "river_flood",
+    "lava_flow",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -455,6 +457,7 @@ pub enum EffectStep {
         #[serde(default)]
         duration_ticks: Option<u64>,
     },
+    LavaFlow {},
     RiverFlood {
         #[serde(default)]
         duration_ticks: Option<u64>,
@@ -608,7 +611,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } | EffectStep::AshFall { .. } | EffectStep::RiverFlood { .. } => Ok(()),
+            EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } | EffectStep::AshFall { .. } | EffectStep::RiverFlood { .. } | EffectStep::LavaFlow {} => Ok(()),
             EffectStep::DiseaseOutbreak { count } => {
                 let (lo, hi) = count.bounds();
                 if lo == 0 || lo > hi {
