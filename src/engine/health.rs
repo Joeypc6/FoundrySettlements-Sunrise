@@ -99,6 +99,10 @@ pub fn creature_body(host: &dyn Host, entity: &str, stage: Stage) -> Option<Crea
     Some(CreatureBody::from_creature(&resolve(&data(), host, entity)?, stage))
 }
 
+pub fn plan_id(host: &dyn Host, entity: &str) -> Option<String> {
+    Some(resolve(&data(), host, entity)?.entry.body.clone())
+}
+
 pub fn stage_size_factor(host: &dyn Host, entity: &str, stage: Stage) -> f32 {
     resolve(&data(), host, entity).map_or(1.0, |c| c.stage_size_factor(stage))
 }

@@ -481,12 +481,38 @@ impl CreatureBody {
         self.hit_raw(damage, sharp, seed)
     }
 
+    pub fn hit_part(&mut self, part: &str, vanilla_damage: f32, sharp: bool, seed: u64) -> Option<HitOutcome> {
+        let damage = vanilla_damage * DAMAGE_SCALE;
+        self.hit_part_raw(part, damage, sharp, seed)
+    }
+
     pub fn hit_raw(&mut self, damage: f32, sharp: bool, seed: u64) -> Option<HitOutcome> {
         if !(damage > 0.0) || !damage.is_finite() {
             return None;
         }
         let mut rng = Rng::new(seed);
         let idx = self.pick_part(&mut rng)?;
+        Some(self.apply_damage(idx, damage, sharp))
+    }
+
+    pub fn hit_part_raw(&mut self, part: &str, damage: f32, sharp: bool, seed: u64) -> Option<HitOutcome> {
+        if !(damage > 0.0) || !damage.is_finite() {
+            return None;
+        }
+        let mut rng = Rng::new(seed);
+        let idx = self.resolve_part(part).or_else(|| self.pick_part(&mut rng))?;
+        Some(self.apply_damage(idx, damage, sharp))
+    }
+
+    fn resolve_part(&self, part: &str) -> Option<usize> {
+        let mut cur = self.parts.iter().position(|p| p.name == part)?;
+        while self.parts[cur].missing {
+            cur = self.parts[cur].parent?;
+        }
+        Some(cur)
+    }
+
+    fn apply_damage(&mut self, idx: usize, damage: f32, sharp: bool) -> HitOutcome {
         let part_name = self.parts[idx].name.clone();
         self.parts[idx].damage = (self.parts[idx].damage + damage).min(self.parts[idx].max_hp);
         let mut destroyed = Vec::new();
@@ -505,7 +531,7 @@ impl CreatureBody {
         }
         let vital_killed = self.is_dead();
         let downed = !vital_killed && self.is_downed();
-        Some(HitOutcome { part: part_name, damage, destroyed, vital_killed, downed })
+        HitOutcome { part: part_name, damage, destroyed, vital_killed, downed }
     }
 
     fn pick_part(&self, rng: &mut Rng) -> Option<usize> {

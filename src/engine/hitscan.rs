@@ -68,7 +68,11 @@ pub fn reset() {
 ///
 /// Uses the server-authoritative player eye position and look rotation; never locks `STATE`.
 pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
-    if event.kind != super::COLONIST || event.entity <= 0 {
+    if event.entity <= 0 {
+        return;
+    }
+    if event.kind != super::COLONIST {
+        super::animals::downed::attack_entity(host, event);
         return;
     }
     let Some(player) = host.players().acting_player() else { return };
@@ -92,7 +96,14 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
 /// Uses the swept segment from the arrow's previous position (or impact point minus velocity) to
 /// `event.at` against the colonist's pose-matched hitboxes; never locks `STATE`.
 pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEvent<'_>) {
-    if event.dimension != super::DIMENSION || event.entity_kind != super::COLONIST || !is_arrow(event.kind) {
+    if !is_arrow(event.kind) {
+        return;
+    }
+    if event.entity_kind != super::COLONIST {
+        super::animals::downed::projectile_impact(host, event);
+        return;
+    }
+    if event.dimension != super::DIMENSION {
         return;
     }
     let Some(target_id) = event.entity else { return };

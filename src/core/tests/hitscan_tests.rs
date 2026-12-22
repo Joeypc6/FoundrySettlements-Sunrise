@@ -411,3 +411,128 @@ fn organ_reach_false_missing_organ_prone_pose_and_save_compatibility() {
     let loaded: Body = serde_json::from_str(&saved).unwrap();
     assert_eq!(loaded, prone_body);
 }
+
+#[test]
+fn animal_box_tables_match_shipped_body_plans() {
+    use crate::core::health::{BIRD, FISH, FOLDER, GOLEM, HUMANOID, HealthData, INSECT, QUADRUPED, SLIME, UNDEAD_HUMANOID};
+    use std::path::PathBuf;
+
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements").join(FOLDER).join("body");
+    let mut raw = Vec::new();
+    for entry in std::fs::read_dir(&dir).expect("body folder") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_some_and(|e| e == "json") {
+            let stem = path.file_stem().expect("stem").to_string_lossy().into_owned();
+            raw.push((format!("body/{stem}"), std::fs::read_to_string(&path).expect("read")));
+        }
+    }
+    let (data, problems) = HealthData::load(raw.iter().map(|(p, t)| ("foundry_settlements", p.as_str(), t.as_str())));
+    assert!(problems.is_empty(), "{problems:?}");
+
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 0.9, 1.4), AnimalShape::Quadruped);
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 0.6, 0.85), AnimalShape::Quadruped);
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 1.4, 1.6), AnimalShape::Quadruped);
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 0.9, 1.87), AnimalShape::Tall);
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 1.7, 2.375), AnimalShape::Tall);
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 0.6, 1.7), AnimalShape::Tall);
+    assert_eq!(AnimalShape::for_plan(BIRD, 0.4, 0.7), AnimalShape::Bird);
+    assert_eq!(AnimalShape::for_plan(HUMANOID, 0.6, 1.95), AnimalShape::TallHumanoid);
+    assert_eq!(AnimalShape::for_plan(UNDEAD_HUMANOID, 0.6, 1.95), AnimalShape::TallHumanoid);
+    assert_eq!(AnimalShape::for_plan(GOLEM, 1.4, 2.7), AnimalShape::TallHumanoid);
+    assert_eq!(AnimalShape::for_plan(INSECT, 1.4, 0.9), AnimalShape::Insect);
+    assert_eq!(AnimalShape::for_plan(FISH, 0.5, 0.3), AnimalShape::Fish);
+    assert_eq!(AnimalShape::for_plan(SLIME, 0.52, 0.52), AnimalShape::Slime);
+
+    let pairs = [
+        (AnimalShape::Quadruped, QUADRUPED),
+        (AnimalShape::Tall, QUADRUPED),
+        (AnimalShape::Bird, BIRD),
+        (AnimalShape::TallHumanoid, HUMANOID),
+        (AnimalShape::TallHumanoid, UNDEAD_HUMANOID),
+        (AnimalShape::TallHumanoid, GOLEM),
+        (AnimalShape::Insect, INSECT),
+        (AnimalShape::Fish, FISH),
+        (AnimalShape::Slime, SLIME),
+    ];
+    for (shape, plan_id) in pairs {
+        let plan = data.plan(plan_id).unwrap_or_else(|| panic!("missing plan {plan_id}"));
+        for pose in [Pose::Standing, Pose::Crouching, Pose::Prone] {
+            let boxes = animal_boxes(shape, pose);
+            assert!(!boxes.is_empty(), "{shape:?} {pose:?}");
+            for b in boxes {
+                for axis in 0..3 {
+                    assert!(b.min[axis] < b.max[axis], "{shape:?} {pose:?} {} axis {axis}", b.part);
+                }
+                let p = plan.part(b.part).unwrap_or_else(|| panic!("{shape:?} part {} not in {plan_id}", b.part));
+                assert!(!p.inside, "{shape:?} part {} must be outer in {plan_id}", b.part);
+            }
+        }
+    }
+
+    for shape in [AnimalShape::Quadruped, AnimalShape::Bird, AnimalShape::Tall] {
+        let max_y = animal_boxes(shape, Pose::Prone).iter().map(|b| b.max[1]).fold(0.0_f32, f32::max);
+        assert!(max_y <= 0.50, "{shape:?} prone max_y {max_y} exceeds 0.50 m");
+    }
+}
+
+#[test]
+fn animal_melee_ray_hits_exact_part_on_quadruped_bird_and_tall() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let from_front = [0.0, 0.0, -1.0];
+    let cow = Some([0.9, 1.4]);
+    assert_eq!(resolve_animal_ray([0.0, 1.15, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "head");
+    assert_eq!(resolve_animal_ray([0.0, 0.85, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "torso");
+    assert_eq!(resolve_animal_ray([0.22, 0.32, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "front_left_leg");
+    assert_eq!(resolve_animal_ray([0.22, 0.07, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "front_left_foot");
+    assert_eq!(resolve_animal_ray([-0.22, 0.32, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "front_right_leg");
+    assert_eq!(resolve_animal_ray([0.22, 0.32, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "rear_left_leg");
+    assert_eq!(resolve_animal_ray([-0.22, 0.32, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "rear_right_leg");
+
+    // Rotated quadruped facing West (-X, yaw = 90 deg): its left side points South (+Z).
+    let west = target_at([10.0, 64.0, 20.0], 90.0, Pose::Standing);
+    assert_eq!(
+        resolve_animal_ray([8.0, 64.32, 20.22], [1.0, 0.0, 0.0], MELEE_MAX_REACH, west, AnimalShape::Quadruped, cow),
+        "front_left_leg"
+    );
+    assert_eq!(
+        resolve_animal_ray([8.0, 64.32, 19.78], [1.0, 0.0, 0.0], MELEE_MAX_REACH, west, AnimalShape::Quadruped, cow),
+        "front_right_leg"
+    );
+
+    // Baby cow (half size) places head around y = 0.58 instead of y = 1.15.
+    let baby_cow = Some([0.45, 0.7]);
+    assert_eq!(resolve_animal_ray([0.0, 0.58, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Quadruped, baby_cow), "head");
+
+    let chicken = Some([0.4, 0.7]);
+    assert_eq!(resolve_animal_ray([0.0, 0.53, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Bird, chicken), "beak");
+    assert_eq!(resolve_animal_ray([0.0, 0.65, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Bird, chicken), "head");
+    assert_eq!(resolve_animal_ray([0.0, 0.35, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf, AnimalShape::Bird, chicken), "tail");
+    assert_eq!(resolve_animal_ray([0.08, 0.13, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Bird, chicken), "left_leg");
+    assert_eq!(resolve_animal_ray([-0.08, 0.03, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Bird, chicken), "right_foot");
+
+    let llama = Some([0.9, 1.9]);
+    assert_eq!(resolve_animal_ray([0.0, 1.70, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Tall, llama), "head");
+    assert_eq!(resolve_animal_ray([0.0, 1.30, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Tall, llama), "neck");
+    assert_eq!(resolve_animal_ray([0.0, 0.95, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf, AnimalShape::Tall, llama), "torso");
+    assert_eq!(resolve_animal_ray([0.22, 0.45, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Tall, llama), "front_left_leg");
+}
+
+#[test]
+fn animal_arrow_segment_and_prone_hit_exact_part() {
+    let standing = target_at([5.0, 64.0, 5.0], 0.0, Pose::Standing);
+    let cow = Some([0.9, 1.4]);
+    assert_eq!(resolve_animal_segment([5.0, 65.15, 7.0], [5.0, 65.15, 5.85], standing, AnimalShape::Quadruped, cow), "head");
+    assert_eq!(resolve_animal_segment([4.78, 64.30, 3.0], [4.78, 64.30, 4.45], standing, AnimalShape::Quadruped, cow), "rear_right_leg");
+
+    let chicken = Some([0.4, 0.7]);
+    assert_eq!(resolve_animal_segment([5.0, 64.35, 3.5], [5.0, 64.35, 4.65], standing, AnimalShape::Bird, chicken), "tail");
+
+    let llama = Some([0.9, 1.9]);
+    assert_eq!(resolve_animal_segment([5.0, 65.30, 7.0], [5.0, 65.30, 5.45], standing, AnimalShape::Tall, llama), "neck");
+
+    let prone = target_at([5.0, 64.0, 5.0], 0.0, Pose::Prone);
+    let downed_cow = Some([0.9, 0.5]);
+    assert_eq!(resolve_animal_point([5.0, 64.25, 5.65], prone, AnimalShape::Quadruped, downed_cow), "head");
+    assert_eq!(resolve_animal_point([5.48, 64.15, 5.15], prone, AnimalShape::Quadruped, downed_cow), "front_left_leg");
+    assert_eq!(resolve_animal_point([5.0, 64.25, 4.80], prone, AnimalShape::Quadruped, downed_cow), "torso");
+}

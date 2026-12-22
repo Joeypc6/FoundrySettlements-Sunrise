@@ -1302,6 +1302,12 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
     });
     let hurts = take_deferred_hurts();
     assert!(hurts.iter().any(|h| h.victim == 9101 && h.part == Some((Kind::Head, Side::Center)) && h.raw == 6.0));
+    super::animals::downed::reset();
+    with_state(|_| {
+        super::animals::downed::record_part(9102, "front_left_leg");
+        assert_eq!(super::animals::downed::take_part(9102).as_deref(), Some("front_left_leg"));
+    });
+    super::animals::downed::reset();
     super::hitscan::reset();
 }
 
