@@ -62,7 +62,10 @@ fn dispatch_debug(host: &mut dyn ServerHost, source: &CommandSource, action: &st
     match action {
         "tick" => super::events::debug_tick(host, source, value.and_then(|v| v.parse::<u64>().ok()).unwrap_or(1200)),
         "patrol" => super::illagers::debug_patrol(host, source),
-        "danger" => super::dangers::debug_scan(host, source),
+        "danger" => {
+            super::illagers::debug_locate(host);
+            super::dangers::debug_scan(host, source)
+        }
         "fish" => super::water::debug_fish(host, source),
         "raid" => super::illagers::debug_raid(host, source, value),
         other => Err(Box::new(trx!("message.foundry_settlements.animal_bad_value", "Unknown value: %s", lit(other)))),

@@ -101,7 +101,7 @@ pub fn markers(camp: &Camp) -> Vec<MapMarker> {
         });
     }
 
-    for o in camp.illagers.outposts.iter().filter(|o| !o.destroyed) {
+    for o in camp.illagers.outposts.iter().filter(|o| !o.destroyed && camp.rt.mob_rules.illager_raids) {
         out.push(MapMarker {
             id: format!("illager-{}-{}", o.pos[0], o.pos[2]),
             pos: o.pos,

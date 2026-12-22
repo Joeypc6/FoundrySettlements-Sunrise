@@ -4,9 +4,11 @@ use crate::core::Pos;
 use crate::core::animals::volatile_oil::thrower_uuid;
 use crate::core::camp::Camp;
 use crate::core::claims::{Claim, chunk};
+use crate::core::factions::{FactionKind, Why};
 use crate::core::mobs::illagers::{
     self as core, CLEAR_RADIUS, PATROL_REACH, PILLAGER, UNITS, VINDICATOR,
 };
+use crate::core::presence::reward_enemies;
 use crate::engine::commands::Answer;
 use crate::engine::raid_world::RAID_TAG;
 use crate::engine::state::{State, with_state};
@@ -149,6 +151,25 @@ fn held(host: &dyn ServerHost, level: LevelRef, at: Pos) -> bool {
     .is_empty()
 }
 
+fn locate(host: &dyn ServerHost, level: LevelRef, camp: &mut Camp) -> bool {
+    let search = StructureSearch::new(Claim::of(camp).heart(), 2);
+    level
+        .find_nearest_structure(host, OUTPOST, search)
+        .is_some_and(|site| core::found_outpost(camp, site.position))
+}
+
+/// `/foundry debug mobs danger` also records outposts without waiting for the next search.
+pub fn debug_locate(host: &mut dyn ServerHost) {
+    let Some(level) = host.level(crate::engine::DIMENSION) else {
+        return;
+    };
+    with_state(|state| {
+        for camp in &mut state.camps {
+            state.dirty |= locate(&*host, level, camp);
+        }
+    });
+}
+
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     if now % EVERY != 0 || host.level(crate::engine::DIMENSION) != Some(level) {
         return;
@@ -172,12 +193,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         let members = patrol(host, level, camp);
         state.dirty |= core::patrol_seen(camp, &members, now);
         if now % LOCATE_EVERY == 0 {
-            let origin = Claim::of(camp).heart();
-            if let Some(site) =
-                level.find_nearest_structure(&*host, OUTPOST, StructureSearch::new(origin, 2))
-            {
-                state.dirty |= core::found_outpost(camp, site.position);
-            }
+            state.dirty |= locate(&*host, level, camp);
         }
         for &at in &slain {
             state.dirty |= core::captain_slain(camp, at);
@@ -196,6 +212,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
                 && core::destroy_outpost(camp, pos, now)
             {
                 state.dirty = true;
+                if let Some(roster) = state.roster.as_ref() {
+                    let id = FactionKind::Illagers.slot();
+                    let enemies = roster.enemies_of(id);
+                    let at = [pos[0], pos[2]];
+                    reward_enemies(camp, &enemies, id, at, Why::EnemyCampDestroyed, now);
+                }
                 if !cleared.contains(&pos) {
                     cleared.push(pos);
                 }
