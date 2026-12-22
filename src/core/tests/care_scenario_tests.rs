@@ -1,6 +1,7 @@
 //! #752: six colonists from evening to morning, one downed farmer and a ripe field.
 
 use super::*;
+use crate::core::journal::{Milestone, Rescuer};
 use crate::core::body::{Damage, Kind, Side};
 use crate::core::screens::{self, Click, Live, Screen};
 
@@ -139,6 +140,9 @@ fn night_shift(player_order: bool) -> Evidence {
         m.advance();
     }
     assert!(m.laid.iter().all(|(c, _)| *c == patient), "only the patient was carried");
+    for (i, c) in camp.colonists.iter().enumerate() {
+        log.extend(c.journal.entries.iter().map(|e| format!("journal C{i} day {}: {:?}", e.day(), e.what)));
+    }
     Evidence { log, care, meals, camp, world: m }
 }
 
@@ -171,7 +175,14 @@ fn assert_care(player_order: bool) -> Evidence {
     assert_eq!(harvested(camp, PATIENT), 0, "{log}");
     assert_eq!((0..6).map(|i| harvested(camp, i)).sum::<u64>(), 6, "{log}");
     assert!(harvested(camp, BACKUP) > 0, "{log}");
-    // JOURNAL (#751): assert the patient's rescue and the first harvest entries here once it is merged.
+
+    let kept = |i: usize| camp.colonists[i].journal.entries.iter().map(|e| e.what.clone()).collect::<Vec<_>>();
+    let carrier = camp.colonists[carriers[0]].name.clone();
+    assert_eq!(kept(PATIENT), [Milestone::Rescued { by: Rescuer::Colonist(carrier) }], "{log}");
+    for i in (0..6).filter(|&i| i != PATIENT) {
+        let first = if harvested(camp, i) > 0 { vec![Milestone::FirstHarvest] } else { Vec::new() };
+        assert_eq!(kept(i), first, "C{i}: {log}");
+    }
     run
 }
 
