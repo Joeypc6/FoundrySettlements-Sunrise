@@ -1,5 +1,20 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, LazyLock, RwLock};
+use super::camp::{Camp, Colonist};
+use super::hall::Txt;
+use crate::line;
+
+static DATA: LazyLock<RwLock<Arc<Vec<Title>>>> = LazyLock::new(|| RwLock::new(Arc::new(built_in_titles())));
+
+/// The loaded title table (the built-in one until a reload replaces it).
+pub fn data() -> Arc<Vec<Title>> {
+    Arc::clone(&DATA.read().unwrap_or_else(|e| e.into_inner()))
+}
+
+pub fn set_data(titles: Vec<Title>) {
+    *DATA.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(titles);
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -7,6 +22,9 @@ pub struct TitleProgress {
     pub counters: BTreeMap<String, u64>,
     pub last_action_day: BTreeMap<String, u64>,
     pub survival_ticks: u32,
+    /// Ids already announced; `None` in a save from before announcements, so held titles stay quiet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub announced: Option<BTreeSet<String>>,
 }
 
 impl TitleProgress {
@@ -16,6 +34,15 @@ impl TitleProgress {
             self.survival_ticks = 0;
             self.record("days_survived", 1, day);
         }
+    }
+
+    /// Titles earned for the first time; the first look only notes what is already held.
+    pub fn announce<'a>(&mut self, titles: &'a [Title], day: u64) -> Vec<&'a Title> {
+        let earned = earned_titles(titles, self, day);
+        let first = self.announced.is_none();
+        let seen = self.announced.get_or_insert_with(BTreeSet::new);
+        let new = earned.into_iter().filter(|t| seen.insert(t.id.clone())).collect();
+        if first { Vec::new() } else { new }
     }
 
     pub fn record(&mut self, counter: &str, amount: u64, day: u64) {
@@ -89,6 +116,27 @@ pub fn earned_titles<'a>(titles: &'a [Title], progress: &TitleProgress, day: u64
     earned
 }
 
+impl Camp {
+    /// The one name the nameplate, Jade, colonist window and rosters show: the name and the top title.
+    pub fn shown_name(&self, c: &Colonist) -> Txt {
+        let titles = data();
+        let day = self.rt.last_tick.unwrap_or(0) / 24_000;
+        let Some(title) = earned_titles(&titles, &c.title_progress, day).first().copied() else { return Txt::lit(c.name.clone()) };
+        let mut shown = Txt::from(line!("message.foundry_settlements.titled_name", "%s %s", &c.name, ""));
+        shown.args[1] = Txt { key: title.lang_key.clone(), en: title.id.clone(), args: Vec::new() };
+        shown
+    }
+
+    /// Newly earned titles as (colonist name, title).
+    pub fn new_titles<'a>(&mut self, titles: &'a [Title], day: u64) -> Vec<(String, &'a Title)> {
+        let mut out = Vec::new();
+        for c in &mut self.colonists {
+            out.extend(c.title_progress.announce(titles, day).into_iter().map(|t| (c.name.clone(), t)));
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +163,29 @@ mod tests {
         assert_eq!(earned_titles(&titles, &progress, 6).iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["top", "z"]);
         progress.record("work", 1, 6);
         assert_eq!(earned_titles(&titles, &progress, 6)[1].id, "a");
+    }
+
+    #[test]
+    fn titles_are_announced_once_also_across_save_and_reload() {
+        let titles = built_in_titles();
+        let mut progress = TitleProgress::default();
+        assert!(progress.announce(&titles, 0).is_empty());
+        progress.record("patients_treated", 20, 1);
+        assert_eq!(progress.announce(&titles, 1).iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["doctor"]);
+        assert!(progress.announce(&titles, 1).is_empty());
+        let mut loaded: TitleProgress = serde_json::from_str(&serde_json::to_string(&progress).unwrap()).unwrap();
+        assert!(loaded.announce(&titles, 1).is_empty());
+        loaded.record("raiders_downed", 20, 2);
+        assert_eq!(loaded.announce(&titles, 2).iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["fighter"]);
+    }
+
+    #[test]
+    fn a_save_with_titles_already_earned_stays_quiet() {
+        let titles = built_in_titles();
+        let mut old: TitleProgress = serde_json::from_str(r#"{"counters":{"patients_treated":25}}"#).unwrap();
+        assert!(old.announce(&titles, 5).is_empty());
+        old.record("raiders_downed", 20, 5);
+        assert_eq!(old.announce(&titles, 5).iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["fighter"]);
     }
 
     #[test]

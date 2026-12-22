@@ -360,6 +360,33 @@ fn banish_asks_before_it_does_it() {
 }
 
 #[test]
+fn an_earned_title_shows_on_the_roster_and_the_colonist_window() {
+    let (mut camp, _, worker) = camp();
+    let i = camp.index(worker).unwrap();
+    camp.colonists[i].title_progress.record("patients_treated", 20, 0);
+    camp.colonists[i].title_progress.record("days_survived", 30, 0);
+    let shown = camp.shown_name(&camp.colonists[i]);
+    assert_eq!(shown.key, "message.foundry_settlements.titled_name");
+    assert_eq!(shown.args[1].key, "title.foundry_settlements.doctor");
+    let shown = super::view::Txt::from(&shown);
+
+    let (view, t) = build::view(&camp, Screen::Citizens, camp.owner, &Live::default(), 0).unwrap();
+    let Body::Citizens(rows) = view.body else { panic!("not the citizens page") };
+    let row = t.citizens.iter().position(|c| *c == worker).unwrap();
+    assert_eq!(rows[row].name, shown);
+
+    let (view, _) = build::view(&camp, Screen::Colonist(worker), camp.owner, &Live::default(), 0).unwrap();
+    let super::view::Txt::Key { args, .. } = &view.title else { panic!("untranslated header") };
+    assert_eq!(args[0], shown);
+    let Body::Colonist(paper) = view.body else { panic!("not the colonist window") };
+    for key in ["ui.foundry_settlements.body_titles", "title.foundry_settlements.doctor", "title.foundry_settlements.survivor"] {
+        let mut keys = Vec::new();
+        paper.rows.iter().for_each(|r| if let Row::Header(t) | Row::Text { text: t, .. } = r { t.keys(&mut keys) });
+        assert!(keys.iter().any(|k| k == key), "{key} listed");
+    }
+}
+
+#[test]
 fn banish_is_greyed_without_manage_huts_on_both_steps() {
     let (mut camp, _, worker) = camp();
     let friend = camp.owner + 1;

@@ -651,6 +651,16 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             for note in std::mem::take(&mut camp.rt.jail.notes) {
                 tell(host, &camp, || lang::text(&note));
             }
+            if time % 20 == 0 {
+                let titles = crate::core::titles::data();
+                for (name, title) in camp.new_titles(&titles, time / 24_000) {
+                    state.dirty = true;
+                    tell(host, &camp, || {
+                        let earned = lang::trt(&title.lang_key, &title.id, Vec::new());
+                        lang::trt("message.foundry_settlements.title_earned", "%s earned the title %s", vec![lang::lit(name.clone()), earned])
+                    });
+                }
+            }
             colonist_requests::tick(host, &mut camp, time);
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);

@@ -1819,7 +1819,7 @@ pub fn visual_of(c: &crate::core::camp::Colonist) -> BreakVisual {
 static FX_KEYS: OnceLock<HashMap<&'static str, ParticleKey>> = OnceLock::new();
 
 /// What the server last showed for each colonist (name tag and start sound follow changes).
-static SHOWN: Mutex<Option<HashMap<u128, (BreakVisual, u8)>>> = Mutex::new(None);
+static SHOWN: Mutex<Option<HashMap<u128, (BreakVisual, u8, crate::core::hall::Txt)>>> = Mutex::new(None);
 
 const DOWN_LYING: u8 = 1;
 const DOWN_CRAWLING: u8 = 2;
@@ -1837,26 +1837,28 @@ fn down_state(camp: &crate::core::camp::Camp, c: &crate::core::camp::Colonist) -
 }
 
 /// Server, every tick: the particles over each colonist in a break, and (when a break starts or
-/// ends) its sound and name tag suffix.
+/// ends) its sound; the name tag follows the shown name and its suffix.
 fn break_effects(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     let Some(keys) = FX_KEYS.get() else { return };
-    let jobs: Vec<(u128, String, BreakVisual, u8)> = with_state(|s| {
-        s.camps.iter().flat_map(|camp| camp.colonists.iter().map(|c| (c.uuid, c.name.clone(), visual_of(c), down_state(camp, c)))).collect()
+    let jobs: Vec<(u128, crate::core::hall::Txt, BreakVisual, u8)> = with_state(|s| {
+        s.camps.iter().flat_map(|camp| camp.colonists.iter().map(|c| (c.uuid, camp.shown_name(c), visual_of(c), down_state(camp, c)))).collect()
     });
     let Ok(mut shown) = SHOWN.lock() else { return };
     let shown = shown.get_or_insert_with(HashMap::new);
     for (uuid, name, brk, down) in jobs {
-        let (was, was_down) = shown.get(&uuid).copied().unwrap_or_default();
-        if !brk.active() && !was.active() && down == 0 && was_down == 0 {
+        let last = shown.get(&uuid);
+        let was = last.map(|l| l.0).unwrap_or_default();
+        let changed = last.is_none_or(|(b, d, n)| (*b, *d) != (brk, down) || *n != name);
+        if !changed && !brk.active() {
             continue;
         }
         let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
-        if brk != was || down != was_down {
-            shown.insert(uuid, (brk, down));
+        if changed {
             let mut tag = match brk.tag_suffix() {
-                Some(suffix) => lang::lit(name).append(lang::lit(" ")).append(lang::text(&suffix)),
-                None => lang::lit(name),
+                Some(suffix) => lang::txt(&name).append(lang::lit(" ")).append(lang::text(&suffix)),
+                None => lang::txt(&name),
             };
+            shown.insert(uuid, (brk, down, name));
             match down {
                 DOWN_LYING => tag = tag.append(lang::lit(" ")).append(lang::text(&crate::line!("message.foundry_settlements.downed_tag", "(downed)"))),
                 DOWN_CRAWLING => tag = tag.append(lang::lit(" ")).append(lang::text(&crate::line!("message.foundry_settlements.crawling_tag", "(crawling)"))),
