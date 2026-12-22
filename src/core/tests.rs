@@ -2321,6 +2321,44 @@ fn miner_needs_a_tool_and_digs_top_layer_first() {
     assert!(m.broken[..first_low].iter().filter(|p| p[1] == 63).count() == 4, "the top layer went first: {:?}", m.broken);
 }
 
+fn dig_positions(camp: &mut Camp, m: &Mock) -> Vec<Pos> {
+    let mut board = Vec::new();
+    camp.plan_professions(m, &mut board);
+    board.iter().filter_map(|j| if let JobKey::Dig { pos } = j.key { Some(pos) } else { None }).collect()
+}
+
+#[test]
+fn a_marked_mine_leaves_ore_in_place_when_ores_are_off() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let ores = [[2, 63, 2], [3, 63, 2]];
+    for p in ores {
+        block(&mut m, p, "minecraft:iron_ore");
+    }
+    camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 3]).unwrap();
+    assert!(ores.iter().all(|p| dig_positions(&mut camp, &m).contains(p)));
+    camp.mining.skip_ores = true;
+    let dug = dig_positions(&mut camp, &m);
+    assert_eq!(dug.len(), 2, "{dug:?}");
+    assert!(ores.iter().all(|p| !dug.contains(p)), "{dug:?}");
+}
+
+#[test]
+fn a_marked_mine_stops_at_the_cobblestone_target_only_when_ores_are_off() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 3]).unwrap();
+    camp.mining.keep_cobblestone = 16;
+    camp.mining.skip_ores = true;
+    stock(&mut m, "minecraft:cobblestone", 15);
+    assert_eq!(dig_positions(&mut camp, &m).len(), 4);
+    stock(&mut m, "minecraft:cobblestone", 1);
+    assert!(dig_positions(&mut camp, &m).is_empty());
+    camp.mining.skip_ores = false;
+    assert_eq!(dig_positions(&mut camp, &m).len(), 4);
+}
+
 #[test]
 fn a_miner_records_an_unscanned_nest_and_mines_around_it() {
     let mut m = Mock::default();
