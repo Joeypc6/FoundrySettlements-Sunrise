@@ -322,12 +322,12 @@ mod tests {
         use crate::core::camp::Camp;
         use crate::core::events::{Guest, Role};
         use crate::core::screens::{self, Click, Screen};
-        use crate::core::traders::{Act, Caravan, EMERALD, Kind, Offer};
+        use crate::core::traders::{Act, Caravan, SILVER, Kind, Offer};
         use crate::core::Work;
 
         let mut camp = Camp::new(1, "Test", [0, 64, 0]);
         camp.rt.last_tick = Some(100);
-        camp.rt.trade.stock.insert(EMERALD.to_owned(), 100);
+        camp.rt.trade.stock.insert(SILVER.to_owned(), 1000);
         camp.trade.caravan = Some(Caravan {
             kind: Kind::Bulk,
             name: "Merchant".into(),
@@ -370,7 +370,7 @@ mod tests {
 
         // A failed trade (out of emeralds) does not push another advancement.
         camp.rt.advancements.clear();
-        camp.rt.trade.stock.insert(EMERALD.to_owned(), 0);
+        camp.rt.trade.stock.insert(SILVER.to_owned(), 0);
         screens::apply(&mut camp, Screen::Trade, &Click::Trade(Act::Buy(0)), false);
         assert!(camp.rt.advancements.is_empty());
     }

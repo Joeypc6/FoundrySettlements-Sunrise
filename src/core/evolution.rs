@@ -125,7 +125,7 @@ fn industry_cap(rules: &Rules) -> u32 {
     rules.evolution_industry_daily_cap.max(0) as u32
 }
 
-/// One camp's colony points: adult colonists + building levels + wealth in emeralds / 100.
+/// One camp's colony points: adult colonists + building levels + wealth in silver / 1000.
 pub fn camp_points(adults: usize, building_levels: u32, wealth_emeralds: f64) -> f64 {
     adults as f64 + f64::from(building_levels) + wealth_emeralds.max(0.0) / 100.0
 }
@@ -140,8 +140,8 @@ pub fn camp_day(camp: &Camp, w: &dyn World) -> (f64, u32) {
         .filter_map(|(item, n)| Some(f64::from(super::traders::value(&item)?) * f64::from(n)))
         .sum();
     let rooms: f64 = camp.rt.rooms.rooms.iter().map(|r| f64::from(r.stats.wealth)).sum();
-    let emeralds = (stock + rooms) / f64::from(super::factions::SILVER_PER_EMERALD);
-    (camp_points(free().count(), levels, emeralds), free().filter(|c| c.hired.is_some()).count() as u32)
+    let wealth = (stock + rooms) / f64::from(super::silver::PER_EMERALD);
+    (camp_points(free().count(), levels, wealth), free().filter(|c| c.hired.is_some()).count() as u32)
 }
 
 /// All camps' points: the largest counts fully, every other one a quarter.

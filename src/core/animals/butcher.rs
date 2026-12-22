@@ -2,7 +2,7 @@
 
 use super::corpse::{self, Stage as CorpseStage};
 use super::{BUTCHER_TABLE, jobs};
-use crate::core::camp::{Camp, TaskKind, block_of};
+use crate::core::camp::{Camp, Colonist, TaskKind, block_of};
 use crate::core::filth::Kind as FilthKind;
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::{Counts, Pos, Reason, Work, World, manhattan};
@@ -91,6 +91,34 @@ pub fn yield_for(level: u32, stage: CorpseStage) -> f32 {
 /// Nearest butcher table in the camp to `from`, if any.
 fn nearest_table(camp: &Camp, from: Pos) -> Option<Pos> {
     camp.rt.butcher_tables.iter().copied().min_by_key(|t| (manhattan(from, *t), *t))
+}
+
+/// The table a butcher job on `handle` is bound for, if a colonist has one.
+fn claimed_table(camp: &Camp, handle: u64) -> Option<Pos> {
+    camp.colonists.iter().find_map(|c| match c.task.as_ref().map(|t| &t.kind) {
+        Some(TaskKind::Job(JobKey::Butcher { target, table })) if *target == handle => Some(*table),
+        _ => None,
+    })
+}
+
+/// Corpses bound for `table`: claimed by a job there, else unclaimed with it as their nearest table.
+pub fn corpses_at(camp: &Camp, table: Pos) -> usize {
+    camp.rt
+        .dead_animals
+        .iter()
+        .filter(|d| d.corpse)
+        .filter(|d| {
+            let at = block_of(d.pos);
+            // A table just placed may not be in the scanned list yet.
+            let nearest = || nearest_table(camp, at).filter(|t| (manhattan(at, *t), *t) < (manhattan(at, table), table)).unwrap_or(table);
+            claimed_table(camp, d.handle).unwrap_or_else(nearest) == table
+        })
+        .count()
+}
+
+/// Colonists on a butcher job at `table`.
+pub fn workers_at(camp: &Camp, table: Pos) -> impl Iterator<Item = &Colonist> {
+    camp.colonists.iter().filter(move |c| matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Butcher { table: at, .. })) if *at == table))
 }
 
 fn has_table(camp: &Camp, w: &dyn World, table: Pos) -> bool {

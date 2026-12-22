@@ -11,19 +11,19 @@ pub const DOCTOR_PACK: u32 = 3;
 pub const TRAVEL_PACK: u32 = 1;
 
 /// Only Foundry's own medicines are packed: the vanilla fallbacks are food and treasure.
-fn is_pack_medicine(item: &str) -> bool {
+pub(crate) fn is_pack_medicine(item: &str) -> bool {
     matches!(item, HERBAL_MEDICINE | INDUSTRIAL_MEDICINE | ADVANCED_MEDICINE)
 }
 
 impl Camp {
-    fn pack_doctor(&self, i: usize) -> bool {
+    pub(crate) fn pack_doctor(&self, i: usize) -> bool {
         let c = &self.colonists[i];
         c.hired == Some(Work::Doctor) || c.priorities.get(Work::Doctor) == Some(1)
     }
 
     /// Takes the pack's share of medicine out of what `i` would put away.
     pub(crate) fn keep_pack_medicine(&self, i: usize, cargo: &mut Counts) {
-        let mut room = if self.pack_doctor(i) { DOCTOR_PACK } else { TRAVEL_PACK };
+        let mut room = u32::from(self.loadout_of(i).medicine);
         for (item, _) in MEDICINES.iter().filter(|m| is_pack_medicine(m.0)) {
             let Some(n) = cargo.get_mut(*item) else { continue };
             let kept = room.min(*n);
@@ -39,13 +39,10 @@ impl Camp {
         if matches!(job.detail, Detail::Defend { .. }) || matches!(job.key, JobKey::FeedPatient { .. }) {
             return;
         }
-        let want = if self.pack_doctor(i) {
-            DOCTOR_PACK
-        } else if !Claim::of(self).holds(job.at) {
-            TRAVEL_PACK
-        } else {
+        let want = u32::from(self.loadout_of(i).medicine);
+        if want == 0 || (!self.pack_doctor(i) && Claim::of(self).holds(job.at)) {
             return;
-        };
+        }
         let c = &self.colonists[i];
         if c.prisoner.is_some() || cargo.keys().any(|k| is_pack_medicine(k)) {
             return;

@@ -1,6 +1,7 @@
 use super::blueprint::{self, Blueprint, MOD_BLOCKS};
 use super::camp::Camp;
 use super::{BlockView, Pos, World};
+use serde::{Deserialize, Serialize};
 
 /// Station blocks that have a work spot (the huts' workstations, mod swaps and the bench blocks).
 pub fn is_station(block: &str) -> bool {
@@ -46,7 +47,29 @@ pub fn standable(w: &dyn World, p: Pos) -> bool {
     feet && w.block([p[0], p[1] + 1, p[2]]) == BlockView::Air && w.block([p[0], p[1] - 1, p[2]]).id().is_some_and(|id| !super::hazard(id))
 }
 
+pub const COLOR: u32 = 0xFFFF_70C0;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkArea {
+    pub spot: Pos,
+    pub station: String,
+}
+
+/// The areas of the candidates whose station block stands in the world.
+pub fn placed_areas(candidates: &[(Pos, Pos)], block_at: impl Fn(Pos) -> Option<String>) -> Vec<WorkArea> {
+    candidates
+        .iter()
+        .filter_map(|&(at, spot)| block_at(at).filter(|id| is_station(id)).map(|station| WorkArea { spot, station }))
+        .collect()
+}
+
 impl Camp {
+    /// Every (station, work spot) pair of the orders, one per station position.
+    pub fn spot_candidates(&self) -> Vec<(Pos, Pos)> {
+        let mut seen = std::collections::HashSet::new();
+        self.orders.iter().rev().flat_map(|o| spots_of(&o.blueprint, o.origin, o.rot)).filter(|(at, _)| seen.insert(*at)).collect()
+    }
+
     /// The work spot of the station block at `at`, from the order that built it.
     pub fn work_spot_of(&self, at: Pos) -> Option<Pos> {
         self.orders.iter().flat_map(|o| spots_of(&o.blueprint, o.origin, o.rot)).find(|(s, _)| *s == at).map(|(_, spot)| spot)

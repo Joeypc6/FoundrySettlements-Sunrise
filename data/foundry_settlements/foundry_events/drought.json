@@ -1,0 +1,16 @@
+{
+  "category": "weather",
+  "weight": 0.5,
+  "cooldown_days": 90,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "duration": { "ticks": [336000, 672000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_drought",
+    "fallback": "A drought has set in: no rain for weeks, and unwatered crops grow at half speed.",
+    "kind": "bad"
+  },
+  "effects": [
+    { "type": "drought" }
+  ]
+}

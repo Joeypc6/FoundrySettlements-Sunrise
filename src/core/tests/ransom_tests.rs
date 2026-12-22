@@ -9,7 +9,7 @@ use crate::core::kidnap::{
 };
 use crate::core::ransom::{self, WALK_HOURS};
 use crate::core::rules::Rules;
-use crate::core::traders::EMERALD;
+use crate::core::traders::SILVER;
 
 const OWNER: u128 = 0xCAFE_0001;
 const OUTSIDER: u128 = 0xCAFE_0002;
@@ -162,7 +162,7 @@ fn deadline_in_captive_time() {
 }
 
 #[test]
-fn too_few_emeralds() {
+fn too_few_silver() {
     let (mut camp, mut m) = setup_camp();
     camp.rt.rules.captive_demand_from_hour = 12;
     camp.rt.rules.captive_demand_to_hour = 12;
@@ -172,21 +172,21 @@ fn too_few_emeralds() {
 
     let stock = [4, 64, 4];
     camp.rt.stockpiles = vec![stock];
-    add(m.containers.entry(stock).or_default(), EMERALD, cost - 1);
+    add(m.containers.entry(stock).or_default(), SILVER, cost - 1);
 
     assert!(ransom::queue_pay(&mut camp, rid, OWNER).is_ok());
     kidnap::tick(&mut camp, &mut m);
 
-    assert_eq!(m.containers[&stock].get(EMERALD), Some(&(cost - 1)), "nothing taken");
+    assert_eq!(m.containers[&stock].get(SILVER), Some(&(cost - 1)), "nothing taken");
     assert!(ransom::is_open(&camp.kidnapped[0]), "demand stays open");
     assert_eq!(camp.kidnapped[0].state, CaptiveState::Held);
     assert!(camp.rt.jail.notes.iter().any(|l| l.key == "error.foundry_settlements.ransom_short"));
 
-    // Adding the missing emerald lets a retry succeed.
-    add(m.containers.entry(stock).or_default(), EMERALD, 1);
+    // Adding the missing silver lets a retry succeed.
+    add(m.containers.entry(stock).or_default(), SILVER, 1);
     assert!(ransom::queue_pay(&mut camp, rid, OWNER).is_ok());
     kidnap::tick(&mut camp, &mut m);
-    assert_eq!(m.containers[&stock].get(EMERALD).copied().unwrap_or(0), 0);
+    assert_eq!(m.containers[&stock].get(SILVER).copied().unwrap_or(0), 0);
     assert!(camp.kidnapped[0].demand.is_none());
     assert_eq!(camp.kidnapped[0].state, CaptiveState::Escaping { arrives: 12 + WALK_HOURS, safe: true });
 }
@@ -202,7 +202,7 @@ fn two_presses_pay_once() {
 
     let stock = [4, 64, 4];
     camp.rt.stockpiles = vec![stock];
-    add(m.containers.entry(stock).or_default(), EMERALD, cost * 3);
+    add(m.containers.entry(stock).or_default(), SILVER, cost * 3);
 
     // Two presses before the next camp tick both queue, but only the first charges.
     assert!(ransom::queue_pay(&mut camp, rid, OWNER).is_ok());
@@ -212,7 +212,7 @@ fn two_presses_pay_once() {
     kidnap::tick(&mut camp, &mut m);
 
     assert!(camp.rt.captivity.pay_queue.is_empty());
-    assert_eq!(m.containers[&stock].get(EMERALD), Some(&(cost * 2)), "charged exactly once");
+    assert_eq!(m.containers[&stock].get(SILVER), Some(&(cost * 2)), "charged exactly once");
     assert!(camp.kidnapped[0].demand.is_none());
     assert_eq!(camp.kidnapped[0].state, CaptiveState::Escaping { arrives: 12 + WALK_HOURS, safe: true });
     assert_eq!(camp.rt.jail.notes.iter().filter(|l| l.key == "message.foundry_settlements.ransom_paid").count(), 1);
@@ -234,12 +234,12 @@ fn dead_captive_costs_nothing() {
 
     let stock = [4, 64, 4];
     camp.rt.stockpiles = vec![stock];
-    add(m.containers.entry(stock).or_default(), EMERALD, cost * 2);
+    add(m.containers.entry(stock).or_default(), SILVER, cost * 2);
 
     assert!(ransom::queue_pay(&mut camp, rid, OWNER).is_ok());
     kidnap::tick(&mut camp, &mut m);
 
-    assert_eq!(m.containers[&stock].get(EMERALD), Some(&(cost * 2)), "zero emeralds taken");
+    assert_eq!(m.containers[&stock].get(SILVER), Some(&(cost * 2)), "zero silver taken");
     assert!(camp.kidnapped.is_empty(), "record closed once death is learned");
     assert_eq!(camp.past.len(), 1);
     assert_eq!(camp.past[0].id, rid);
@@ -262,7 +262,7 @@ fn paid_returns() {
 
     let stock = [4, 64, 4];
     camp.rt.stockpiles = vec![stock];
-    add(m.containers.entry(stock).or_default(), EMERALD, cost + 5);
+    add(m.containers.entry(stock).or_default(), SILVER, cost + 5);
 
     // Outsider without ManageHuts is refused.
     assert!(ransom::queue_pay_by_name(&mut camp, "Alice_Vale", OUTSIDER).is_err());
@@ -277,7 +277,7 @@ fn paid_returns() {
     assert!(ransom::queue_pay_by_name(&mut camp, "Alice_Vale", OWNER).is_ok());
     kidnap::tick(&mut camp, &mut m);
 
-    assert_eq!(m.containers[&stock].get(EMERALD), Some(&5));
+    assert_eq!(m.containers[&stock].get(SILVER), Some(&5));
     assert_eq!(camp.kidnapped.len(), 1);
     assert_eq!(camp.kidnapped[0].state, CaptiveState::Escaping { arrives: 12 + WALK_HOURS, safe: true });
     assert!(camp.index(victim).is_none(), "not home yet during 6h walk");

@@ -114,6 +114,8 @@ pub enum Click {
     MedicineRule { id: ColonistId },
     /// MED: cycle a camp-default medicine rule (right click: back).
     MedicineDefault { group: super::medical_policy::MedGroup },
+    /// #347: edit a colonist's loadout or its work type's default (right click: back).
+    Loadout { id: ColonistId, act: super::loadout::LoadoutAct },
     /// Give or take an armour piece or weapon on a colonist's gear slot.
     GearSlot { id: ColonistId, slot: Slot },
     /// `hand_over` puts the stack in the player's inventory instead of dropping it.
@@ -563,6 +565,10 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         Click::MedicineDefault { group } => {
             camp.cycle_medicine_default(*group, right);
+            Some(screen)
+        }
+        Click::Loadout { id, act } => {
+            camp.edit_loadout(*id, *act, right);
             Some(screen)
         }
         Click::GearSlot { .. } | Click::BatterySlot { .. } => Some(screen),

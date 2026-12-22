@@ -3,6 +3,7 @@
 //! colonist's `joined`, a memorial's `died`), so the overview reads those where they are.
 
 use super::Pos;
+use super::benefits::{Collected, Haul};
 use super::camp::{Camp, TaskKind};
 use super::jobs::JobKey;
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,8 @@ pub enum What {
     Boss,
     /// KIDNAP K7b: a rumour letter revealed a captive's outpost (`name`: the captive).
     Rumour,
+    /// An expedition came home or was lost (`name`: its number).
+    Caravan,
     OldDanger(super::mobs::DangerKind),
     MobEvent(super::mobs::MobEventKind),
 }
@@ -60,11 +63,15 @@ pub struct Recent {
     pub made: Option<Made>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visit: Option<Visit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collected: Option<Collected>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub haul: Option<Haul>,
 }
 
 impl Recent {
     pub fn is_empty(&self) -> bool {
-        self.made.is_none() && self.visit.is_none()
+        self.made.is_none() && self.visit.is_none() && self.collected.is_none() && self.haul.is_none()
     }
 }
 

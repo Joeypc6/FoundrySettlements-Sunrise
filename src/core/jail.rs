@@ -146,6 +146,8 @@ pub enum Duty {
     Feed { prisoner: ColonistId, item: Option<String>, since: u64 },
     /// RC3: carry a downed crash survivor to a bed or a cell (`events.rs`).
     Rescue { guest: u128, since: u64 },
+    /// A handler tames a wild person (`wild.rs`).
+    Tame { guest: u128, since: u64 },
     /// Walking back out of the cell with this cot, after a talk or a meal: a colonist cannot open the
     /// iron door, so it stays open until they are clear of it (the prisoner is held meanwhile).
     Out { cot: Pos, since: u64 },
@@ -705,6 +707,7 @@ impl Camp {
                 Duty::Talk { prisoner, since } => self.talk_round(w, i, now, prisoner, since, pos),
                 Duty::Feed { prisoner, item, since } => self.feed_round(w, i, now, prisoner, item, since, pos),
                 Duty::Rescue { guest, since } => self.rescue_round(w, i, now, guest, since, pos),
+                Duty::Tame { guest, since } => self.tame_round(w, i, now, guest, since, pos),
                 Duty::Out { cot, since } => self.out_round(w, i, now, cot, since, pos, cells),
             };
             // A round that ends with the warden still inside a cell walks them out first.

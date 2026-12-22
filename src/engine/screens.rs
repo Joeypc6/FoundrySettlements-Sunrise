@@ -884,11 +884,11 @@ fn handle_faction_gift(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128,
             .filter(|(slot, _)| *slot <= 40)
             .find_map(|(slot, v)| {
                 let id = v.item().id(h)?;
-                (id == "minecraft:emerald" && v.count() > 0).then(|| (slot, v.count()))
+                (id == crate::core::silver::SILVER && v.count() > 0).then(|| (slot, v.count()))
             })
     }).flatten();
     let Some((slot, count)) = stack else {
-        let _ = player.tell(host, tr!("message.foundry_settlements.gift_no_emeralds", "You have no emeralds to send."));
+        let _ = player.tell(host, tr!("message.foundry_settlements.gift_no_emeralds", "You have no silver to send."));
         go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
         return;
     };

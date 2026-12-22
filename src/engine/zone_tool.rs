@@ -6,6 +6,7 @@ use crate::core::Pos;
 use crate::core::camp::ZoneKind;
 use crate::core::claims::Claim;
 use crate::core::permissions::Action;
+use crate::core::work_spot::{self, WorkArea};
 use crate::core::zone_tool::{
     ClientAction, REMOVE_CONFIRM_COLOR, SyncPacket, ZONE_REACH, ZoneOutline, ZoneToolMode, aim_cell, cancel_mode,
     can_select_stockpile, pick_zone, preview_color, rename_selected_zone, snap_end, validate_box, validate_box_raw, validate_corner, zone_color,
@@ -51,6 +52,7 @@ struct OverlayPacket {
     authorized: bool,
     build_open: bool,
     zones: Vec<ZoneOutline>,
+    work: Vec<WorkArea>,
 }
 
 fn same_session(request: u64, current: u64) -> bool {
@@ -206,11 +208,12 @@ pub fn sync_overlays(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     let Some(token) = OVERLAY_TO_CLIENT.get() else { return };
     for player in host.players().server_players() {
         let at = if player.level(&*host) == Some(level) { player.body(&*host).and_then(|body| body.entity().position(&*host)) } else { None };
-        let packet = with_state(|s| {
-            let Some(at) = at else { return OverlayPacket { authorized: false, build_open: false, zones: Vec::new() } };
+        let denied = || (OverlayPacket { authorized: false, build_open: false, zones: Vec::new(), work: Vec::new() }, Vec::new());
+        let (mut packet, mut candidates) = with_state(|s| {
+            let Some(at) = at else { return denied() };
             let pos = at.map(|n| n.floor() as i32);
             let Some(i) = crate::core::claims::own_colony_at(&s.camps, player.uuid(), pos) else {
-                return OverlayPacket { authorized: false, build_open: false, zones: Vec::new() };
+                return denied();
             };
             let camp = &s.camps[i];
             let build_open = s.screens.get(&player.uuid()).is_some_and(|open| {
@@ -226,8 +229,15 @@ pub fn sync_overlays(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                 dist(a).total_cmp(&dist(b)).then(a.id.cmp(&b.id))
             });
             zones.truncate(MAX_OVERLAY_ZONES);
-            OverlayPacket { authorized: true, build_open, zones }
+            (OverlayPacket { authorized: true, build_open, zones, work: Vec::new() }, camp.spot_candidates())
         });
+        if let Some(at) = at {
+            let dist = |p: &Pos| (f64::from(p[0]) + 0.5 - at[0]).powi(2) + (f64::from(p[2]) + 0.5 - at[2]).powi(2);
+            candidates.sort_by(|a, b| dist(&a.1).total_cmp(&dist(&b.1)).then(a.0.cmp(&b.0)));
+        }
+        let view: &dyn Host = &*host;
+        packet.work = work_spot::placed_areas(&candidates, |p| level.block_state(view, p)?.block().id(view).map(str::to_owned));
+        packet.work.truncate(MAX_OVERLAY_ZONES);
         if let Ok(json) = ::serde_json::to_string(&packet) {
             if let Err(e) = token.send(host, player, &super::chunks(&json, 4000)) {
                 log::warn!("foundry: zone overlay sync wasn't sent: {e:?}");
@@ -701,6 +711,18 @@ fn label_pos(min: Pos, max: Pos) -> [f64; 3] {
     [(min[0] + max[0]) as f64 / 2.0 + 0.5, max[1] as f64 + 1.35, (min[2] + max[2]) as f64 / 2.0 + 0.5]
 }
 
+fn draw_work_areas(draw: &mut dyn WorldDrawContext, areas: &[WorkArea]) {
+    for area in areas {
+        let p = area.spot;
+        let [x, y, z] = [f64::from(p[0]), f64::from(p[1]) + 0.02, f64::from(p[2])];
+        let fill = (work_spot::COLOR & 0x00FF_FFFF) | 0x6000_0000;
+        let _ = draw.quads(&[WorldQuad::new([[x, y, z], [x, y, z + 1.0], [x + 1.0, y, z + 1.0], [x + 1.0, y, z]], fill, WorldDepth::Tested)]);
+        let _ = draw.lines(&box_lines(p, p, (work_spot::COLOR & 0x00FF_FFFF) | 0x9000_0000, 1.5, WorldDepth::Tested));
+        let key = format!("block.{}", area.station.replace(':', "."));
+        let _ = draw.name_tag(label_pos(p, p), &Text::translate(key, vec![]), NameTagOptions::new(true, true, 0xF0));
+    }
+}
+
 pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
     let snapshot = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mode = snapshot.as_ref().and_then(|state| state.active);
@@ -709,6 +731,7 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
     let key_down = host.mod_key_mapping("foundry_settlements", "build_menu").is_ok_and(|key| key.is_down(host).unwrap_or(false));
     let build_open = overlay.as_ref().is_some_and(|(packet, _)| packet.build_open);
     if !visible(always, build_open, key_down, mode.is_some()) { return; }
+    if let Some((packet, _)) = overlay.as_ref() { draw_work_areas(draw, &packet.work); }
     let zones = if let Some(state) = snapshot.as_ref().filter(|s| s.active.is_some()) {
         &state.zones
     } else if let Some((packet, _)) = overlay.as_ref() {

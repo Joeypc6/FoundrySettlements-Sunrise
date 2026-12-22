@@ -1,6 +1,6 @@
 use crate::core::camp::Camp;
 use crate::core::caravan::{
-    AnimalId, CaravanDraft, CaravanId, CaravanState, ExpeditionKind, Purpose, Terrain, TravelMode,
+    AnimalId, Caravan, CaravanDraft, CaravanEventKind as Event, CaravanId, CaravanState, ExpeditionKind, Purpose, Terrain, TravelMode,
     animal_pack_slots, colonist_carry_capacity, eligible_colonist, eligible_pack_animal,
     pack_animal_carry_capacity, summarize_draft,
 };
@@ -23,10 +23,12 @@ pub enum CaravanClick {
     ToggleMode,
     SelectKnown(usize),
     AdjustItem { item: String, step: u32 },
-    AdjustEmeralds { step: u32 },
+    AdjustSilver { step: u32 },
     Form,
     Depart(CaravanId),
     Cancel(CaravanId),
+    Report(CaravanId),
+    CloseReport,
 }
 
 pub fn default_draft(camp: &Camp) -> CaravanDraft {
@@ -44,7 +46,7 @@ pub fn default_draft(camp: &Camp) -> CaravanDraft {
         members: Vec::new(),
         animals: Vec::new(),
         manifest: Default::default(),
-        emeralds: 0,
+        silver: 0,
         trade_orders: Vec::new(),
     }
 }
@@ -70,6 +72,9 @@ fn state_key(s: CaravanState) -> &'static str {
 
 pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
     let now = camp.rt.last_tick.unwrap_or(0);
+    if let Some(done) = camp.caravan_report.and_then(|id| camp.caravan(id)) {
+        return Some(report(camp, viewer, done, scroll));
+    }
     let mut b = Rows::new(camp, viewer);
     let manage = camp.can(viewer, Action::ManageHuts);
     let draft = camp.caravan_draft.clone().unwrap_or_else(|| default_draft(camp));
@@ -83,14 +88,7 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
     } else {
         for c in &active {
             let hours = (c.travel_ticks as f32 / crate::core::caravan::TICKS_PER_HOUR).max(0.5);
-            let title = Txt::Key {
-                key: "screen.foundry_settlements.caravan_row".into(),
-                args: vec![
-                    Txt::lit(c.id.to_string()),
-                    Txt::key(purpose_key(c.purpose)),
-                    Txt::key(state_key(c.state)),
-                ],
-            };
+            let title = row_title(c);
             let sub = Txt::Key {
                 key: "screen.foundry_settlements.caravan_row_sub".into(),
                 args: vec![
@@ -120,6 +118,21 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
                     false,
                 );
             }
+        }
+    }
+
+    let done: Vec<_> = camp.caravans.iter().filter(|c| c.state == CaravanState::Returned).rev().collect();
+    if !done.is_empty() {
+        b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_reports")));
+        for c in done {
+            b.button(
+                Some(row_title(c)),
+                Txt::key("screen.foundry_settlements.caravan_read"),
+                None,
+                Click::Caravan(CaravanClick::Report(c.id)),
+                true,
+                false,
+            );
         }
     }
 
@@ -288,11 +301,15 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         can_form,
     );
 
-    let title = Txt::key("screen.foundry_settlements.caravan_title");
     let sub = Txt::Key {
         key: "screen.foundry_settlements.caravan_sub".into(),
         args: vec![Txt::lit(active.len().to_string()), Txt::lit(max_active.to_string())],
     };
+    Some(page(camp, viewer, sub, b, scroll))
+}
+
+fn page(camp: &Camp, viewer: u128, sub: Txt, b: Rows, scroll: u16) -> (View, Targets) {
+    let title = Txt::key("screen.foundry_settlements.caravan_title");
     let paper = PaperView {
         offer_base: 0,
         tab: NO_TAB,
@@ -305,12 +322,68 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
     let view = View {
         title,
         scroll,
-        manage,
+        manage: camp.can(viewer, Action::ManageHuts),
         edit_perms: camp.can(viewer, Action::EditPermissions),
         hidden_tabs: 0, extra_tabs: Vec::new(),
         body: Body::Letter(paper),
     };
-    Some((view, targets(Screen::Caravans, b.clicks)))
+    (view, targets(Screen::Caravans, b.clicks))
+}
+
+fn row_title(c: &Caravan) -> Txt {
+    Txt::Key {
+        key: "screen.foundry_settlements.caravan_row".into(),
+        args: vec![Txt::lit(c.id.to_string()), Txt::key(purpose_key(c.purpose)), Txt::key(state_key(c.state))],
+    }
+}
+
+fn event_key(kind: Event) -> &'static str {
+    match kind {
+        Event::Formed => "screen.foundry_settlements.caravan_log_formed",
+        Event::Packed => "screen.foundry_settlements.caravan_log_packed",
+        Event::Departed => "screen.foundry_settlements.caravan_log_departed",
+        Event::Arrived => "screen.foundry_settlements.caravan_log_arrived",
+        Event::Returned => "screen.foundry_settlements.caravan_log_returned",
+        Event::Cancelled => "screen.foundry_settlements.caravan_log_cancelled",
+        Event::Note => "screen.foundry_settlements.caravan_log_note",
+        Event::Ambush => "screen.foundry_settlements.caravan_log_ambush",
+        Event::Delay => "screen.foundry_settlements.caravan_log_delay",
+        Event::Injury => "screen.foundry_settlements.caravan_log_injury",
+        Event::Trader => "screen.foundry_settlements.caravan_log_trader",
+        Event::Spoiled => "screen.foundry_settlements.caravan_log_spoiled",
+        Event::Hungry => "screen.foundry_settlements.caravan_log_hungry",
+        Event::Visited => "screen.foundry_settlements.caravan_log_visited",
+        Event::Repelled => "screen.foundry_settlements.caravan_log_repelled",
+        Event::Loot => "screen.foundry_settlements.caravan_log_loot",
+    }
+}
+
+fn report(camp: &Camp, viewer: u128, c: &Caravan, scroll: u16) -> (View, Targets) {
+    let hour = crate::core::caravan_travel::HOUR;
+    let mut b = Rows::new(camp, viewer);
+    b.button(None, Txt::key("screen.foundry_settlements.caravan_close_report"), None, Click::Caravan(CaravanClick::CloseReport), true, false);
+    for (key, value) in [
+        ("screen.foundry_settlements.caravan_hours_away", (c.trip.returned_tick.saturating_sub(c.departed_tick) / hour).to_string()),
+        ("screen.foundry_settlements.caravan_eaten", c.trip.eaten.to_string()),
+        ("screen.foundry_settlements.caravan_spoiled", c.trip.spoiled.to_string()),
+        ("screen.foundry_settlements.caravan_injured", c.trip.injured.join(", ")),
+        ("screen.foundry_settlements.caravan_dead", c.trip.dead.join(", ")),
+    ] {
+        let value = if value.is_empty() { "-".to_owned() } else { value };
+        b.push(Row::pair(Txt::key(key), Txt::lit(value)));
+    }
+    if !c.trip.loot.is_empty() {
+        b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_found")));
+        for (item, n) in &c.trip.loot {
+            b.push(Row::pair(Txt::lit(short(item).replace('_', " ")), Txt::lit(n.to_string())));
+        }
+    }
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_journal")));
+    for e in &c.log {
+        let args = vec![Txt::lit((e.tick.saturating_sub(c.departed_tick) / hour).to_string()), Txt::lit(short(&e.detail).replace('_', " "))];
+        b.push(Row::text(Txt::Key { key: event_key(e.kind).into(), args }, Tone::Ink));
+    }
+    page(camp, viewer, row_title(c), b, scroll)
 }
 
 fn draft_mut(camp: &mut Camp) -> &mut CaravanDraft {
@@ -379,12 +452,12 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 *entry = entry.saturating_add(*step);
             }
         }
-        CaravanClick::AdjustEmeralds { step } => {
+        CaravanClick::AdjustSilver { step } => {
             let draft = draft_mut(camp);
             if right {
-                draft.emeralds = draft.emeralds.saturating_sub(*step);
+                draft.silver = draft.silver.saturating_sub(*step);
             } else {
-                draft.emeralds = draft.emeralds.saturating_add(*step);
+                draft.silver = draft.silver.saturating_add(*step);
             }
         }
         CaravanClick::Form => {
@@ -399,6 +472,10 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
         CaravanClick::Cancel(id) => {
             let _ = camp.cancel_caravan(*id, now);
         }
+        CaravanClick::Report(id) => {
+            camp.caravan_report = camp.caravan(*id).filter(|c| c.state == CaravanState::Returned).map(|c| c.id);
+        }
+        CaravanClick::CloseReport => camp.caravan_report = None,
     }
     Some(screen)
 }

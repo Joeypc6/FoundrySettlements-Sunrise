@@ -115,7 +115,8 @@ impl Hooks for Mod {
         engine::filth::explosion(event.dimension, event.blocks);
     }
 
-    fn modify_default_components(&self, _context: &dyn DataLoadContext, event: &mut ModifyDefaultComponentsEvent<'_>) {
+    fn modify_default_components(&self, context: &dyn DataLoadContext, event: &mut ModifyDefaultComponentsEvent<'_>) {
+        engine::stack_limits::default_components(context, event);
         engine::animals::volatile_oil::default_components(event);
     }
 
@@ -324,6 +325,10 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    fn loot_drops(&self, host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>) {
+        engine::sculpture_keep::loot_drops(host, event);
+    }
+
     /// RAIDS R4: raider drops, damage rules and no conversion.
     fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
         if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {
@@ -380,6 +385,9 @@ impl Hooks for Mod {
         engine::armour_data::replace_native_armour(event);
         if u32::try_from(event.entity).is_ok_and(|id| engine::animals::table::get(id).corpse) {
             return engine::animals::corpse::incoming(level, event);
+        }
+        if matches!(engine::wild::incoming_damage(level, event), Flow::Cancel) {
+            return Flow::Cancel;
         }
         engine::mobs::golems::snowball(event);
         if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {

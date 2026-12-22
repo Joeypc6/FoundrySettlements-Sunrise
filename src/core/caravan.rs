@@ -20,6 +20,7 @@ pub const MIN_TRAVEL_TICKS: u64 = 500;
 pub const COLONIST_BASE_CARRY: f32 = 35.0;
 pub const PACK_BASE_CARRY: f32 = 20.0;
 pub const PACK_PER_SLOT_CARRY: f32 = 15.0;
+pub const SILVER_WEIGHT: f32 = 0.005;
 pub const EMERALD_WEIGHT: f32 = 0.05;
 pub const ASSEMBLY_RADIUS: u32 = 8;
 pub const PACK_DWELL: u32 = 10;
@@ -130,6 +131,15 @@ pub enum CaravanEventKind {
     Returned,
     Cancelled,
     Note,
+    Ambush,
+    Delay,
+    Injury,
+    Trader,
+    Spoiled,
+    Hungry,
+    Visited,
+    Repelled,
+    Loot,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,7 +162,8 @@ pub struct Caravan {
     pub manifest: BTreeMap<String, u32>,
     pub cargo: BTreeMap<String, u32>,
     pub perishables: BTreeMap<String, Vec<Lot>>,
-    pub emeralds: u32,
+    #[serde(alias = "emeralds")]
+    pub silver: u32,
     pub origin: Pos,
     pub assembly: Pos,
     pub destination: Pos,
@@ -165,6 +176,7 @@ pub struct Caravan {
     pub trade_orders: Vec<TradeOrder>,
     pub assembled: Vec<ColonistId>,
     pub log: Vec<CaravanEvent>,
+    pub trip: super::caravan_travel::Trip,
 }
 
 impl Default for Caravan {
@@ -179,7 +191,7 @@ impl Default for Caravan {
             manifest: BTreeMap::new(),
             cargo: BTreeMap::new(),
             perishables: BTreeMap::new(),
-            emeralds: 0,
+            silver: 0,
             origin: [0, 64, 0],
             assembly: [0, 64, 0],
             destination: [0, 64, 0],
@@ -192,6 +204,7 @@ impl Default for Caravan {
             trade_orders: Vec::new(),
             assembled: Vec::new(),
             log: Vec::new(),
+            trip: Default::default(),
         }
     }
 }
@@ -230,7 +243,8 @@ pub struct CaravanDraft {
     pub members: Vec<ColonistId>,
     pub animals: Vec<AnimalId>,
     pub manifest: BTreeMap<String, u32>,
-    pub emeralds: u32,
+    #[serde(alias = "emeralds")]
+    pub silver: u32,
     pub trade_orders: Vec<TradeOrder>,
 }
 
@@ -333,6 +347,9 @@ pub fn pack_animal_carry_capacity(kind: &str, slots: u8) -> f32 {
 
 pub fn item_weight(item: &str) -> f32 {
     let s = short(item);
+    if s == "silver" {
+        return SILVER_WEIGHT;
+    }
     if s == "emerald" || s == "gold_nugget" || s == "iron_nugget" {
         return EMERALD_WEIGHT;
     }
@@ -351,9 +368,9 @@ pub fn item_weight(item: &str) -> f32 {
     1.0
 }
 
-pub fn total_load(items: &BTreeMap<String, u32>, emeralds: u32) -> f32 {
+pub fn total_load(items: &BTreeMap<String, u32>, silver: u32) -> f32 {
     let goods: f32 = items.iter().map(|(item, &count)| item_weight(item) * count as f32).sum();
-    goods + emeralds as f32 * EMERALD_WEIGHT
+    goods + silver as f32 * SILVER_WEIGHT
 }
 
 pub fn party_capacity(camp: &Camp, members: &[ColonistId], animals: &[AnimalId], w: Option<&dyn World>) -> f32 {
@@ -458,7 +475,7 @@ pub fn ration_forecast(
 
 pub fn summarize_draft(camp: &Camp, draft: &CaravanDraft, w: Option<&dyn World>) -> CaravanSummary {
     let capacity = party_capacity(camp, &draft.members, &draft.animals, w);
-    let load = total_load(&draft.manifest, draft.emeralds);
+    let load = total_load(&draft.manifest, draft.silver);
     let overweight = load > capacity + 0.001;
     let speed = party_speed(camp, &draft.members, &draft.animals, load, capacity, draft.terrain, &camp.rt.rules);
     let travel_ticks = travel_ticks_for(camp.center, draft.destination, speed);
@@ -566,7 +583,7 @@ impl Camp {
         }
         let manifest: BTreeMap<String, u32> = draft.manifest.into_iter().filter(|(_, n)| *n > 0).collect();
         let capacity = party_capacity(self, &members, &animals, w);
-        let load = total_load(&manifest, draft.emeralds);
+        let load = total_load(&manifest, draft.silver);
         if load > capacity + 0.001 {
             return Err(CaravanError::Overweight { load, capacity });
         }
@@ -592,7 +609,7 @@ impl Camp {
             manifest,
             cargo: BTreeMap::new(),
             perishables: BTreeMap::new(),
-            emeralds: draft.emeralds,
+            silver: draft.silver,
             origin: self.center,
             assembly,
             destination: draft.destination,
@@ -605,6 +622,7 @@ impl Camp {
             trade_orders: draft.trade_orders,
             assembled: Vec::new(),
             log: Vec::new(),
+            trip: Default::default(),
         };
         caravan.record(now, CaravanEventKind::Formed, String::new());
         self.caravans.push(caravan);
@@ -625,7 +643,7 @@ impl Camp {
         let members = self.caravans[idx].members.clone();
         let animals = self.caravans[idx].animals.clone();
         let capacity = party_capacity(self, &members, &animals, w);
-        let load = total_load(&self.caravans[idx].cargo, self.caravans[idx].emeralds);
+        let load = total_load(&self.caravans[idx].cargo, self.caravans[idx].silver);
         if load > capacity + 0.001 {
             return Err(CaravanError::Overweight { load, capacity });
         }
@@ -779,6 +797,7 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
 }
 
 pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
+    super::caravan_travel::tick(camp, w, now);
     let ready: Vec<CaravanId> = camp
         .caravans
         .iter()

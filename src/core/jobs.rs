@@ -496,6 +496,8 @@ impl Stage {
     }
 }
 
+/// The most one delivery job asks for.
+pub(crate) const HAUL_STACK: u32 = 64;
 /// How near a colonist must be to act (squared blocks from its feet to the block centre). Vanilla
 /// player reach is 4.5 from the eyes; this leaves room for the eye offset.
 pub const REACH2: f64 = 3.5 * 3.5;

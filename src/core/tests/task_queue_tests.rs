@@ -40,10 +40,6 @@ fn flat_site() -> (Camp, Mock, ColonistId, u32) {
     camp.colonists[0].traits.clear();
     camp.colonists[0].priorities.set(Work::Build, 1);
     m.pos.insert(id, [0.5, 100.0, 23.5]);
-    let mut bill = Counts::new();
-    for part in &bp.parts {
-        *bill.entry(part.item.clone()).or_default() += 1;
-    }
     m.blocks.insert(
         CHEST,
         BlockView::Block {
@@ -51,7 +47,7 @@ fn flat_site() -> (Camp, Mock, ColonistId, u32) {
             mature: false,
         },
     );
-    m.containers.insert(CHEST, bill);
+    m.containers.insert(CHEST, bill_of(&bp));
     camp.add_zone(ZoneKind::Stockpile, [7, 100, 39], [9, 100, 43])
         .unwrap();
     let order = camp.add_order(bp, ORIGIN, 0, Some([-12, 100, 40])).unwrap();
@@ -408,12 +404,23 @@ fn ticks(camp: &mut Camp, m: &mut Mock, n: u64) {
     }
 }
 
+fn bill_of(bp: &Blueprint) -> Counts {
+    let mut bill = Counts::new();
+    for part in &bp.parts {
+        *bill.entry(part.item.clone()).or_default() += 1;
+    }
+    bill
+}
+
 fn seeded_queue_builder() -> (Camp, Mock, u32) {
     let (mut camp, mut m, _, order) = flat_site();
     ticks(&mut camp, &mut m, 60);
     assert!((5..=task_queue::QUEUE_LEN).contains(&camp.colonists[0].queue.len()));
     // These interruption cases need both a real queue and other open board work.
     trim_queue(&mut camp, 3);
+    // One trip can empty the chest (#341); later blocks in these cases still need stock.
+    let bp = &camp.orders.iter().find(|o| o.id == order).unwrap().blueprint;
+    m.containers.insert(CHEST, bill_of(bp));
     (camp, m, order)
 }
 

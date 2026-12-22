@@ -206,7 +206,7 @@ pub struct Rules {
     pub captive_sleeper_zealous_scale: i32,
     pub captive_sleeper_lenient_scale: i32,
     pub captive_sleeper_delay_days: i32,
-    pub captive_spy_emeralds: i32,
+    pub captive_spy_silver: i32,
     pub captive_spy_goodwill: i32,
     pub captive_stranger_percent: i32,
     pub captive_stranger_known_percent: i32,
@@ -536,7 +536,7 @@ impl Default for Rules {
             captive_sleeper_zealous_scale: 150,
             captive_sleeper_lenient_scale: 75,
             captive_sleeper_delay_days: 2,
-            captive_spy_emeralds: 20,
+            captive_spy_silver: 200,
             captive_spy_goodwill: 10,
             captive_stranger_percent: 5,
             captive_stranger_known_percent: 50,
@@ -803,7 +803,7 @@ const KEYS: [(&str, Kind); 242] = [
     ("captive_sleeper_zealous_scale", Kind::Int(0, 1000)),
     ("captive_sleeper_lenient_scale", Kind::Int(0, 1000)),
     ("captive_sleeper_delay_days", Kind::Int(0, 20)),
-    ("captive_spy_emeralds", Kind::Int(0, 1000)),
+    ("captive_spy_silver", Kind::Int(0, 10000)),
     ("captive_spy_goodwill", Kind::Int(0, 1000)),
     ("captive_stranger_percent", Kind::Int(0, 100)),
     ("captive_stranger_known_percent", Kind::Int(0, 100)),
@@ -1015,7 +1015,7 @@ impl Rules {
             "captive_sleeper_zealous_scale" => &mut self.captive_sleeper_zealous_scale,
             "captive_sleeper_lenient_scale" => &mut self.captive_sleeper_lenient_scale,
             "captive_sleeper_delay_days" => &mut self.captive_sleeper_delay_days,
-            "captive_spy_emeralds" => &mut self.captive_spy_emeralds,
+            "captive_spy_silver" => &mut self.captive_spy_silver,
             "captive_spy_goodwill" => &mut self.captive_spy_goodwill,
             "captive_stranger_percent" => &mut self.captive_stranger_percent,
             "captive_stranger_known_percent" => &mut self.captive_stranger_known_percent,
@@ -1295,6 +1295,9 @@ impl Rules {
     /// Decodes saved rules; unreadable text gives the defaults.
     pub fn decode(text: &str) -> Rules {
         let mut rules: Rules = serde_json::from_str(text).unwrap_or_default();
+        if let Some(old) = serde_json::from_str::<serde_json::Value>(text).ok().and_then(|v| v.get("captive_spy_emeralds")?.as_u64()) {
+            rules.captive_spy_silver = super::silver::from_emeralds(old.min(1000) as u32) as i32;
+        }
         rules.hand_min_efficiency_percent = rules.hand_min_efficiency_percent.clamp(0, 100);
         rules.road_speed_percent = rules.road_speed_percent.clamp(100, 300);
         rules

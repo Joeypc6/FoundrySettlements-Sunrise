@@ -351,6 +351,7 @@ pub fn register(r: &mut dyn Registrar) {
 }
 
 pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
+    super::given_wolf::joined(host, entity);
     let mut born_tag: Option<(String, Owner)> = None;
     if let Some(tags) = entity.tags(&*host) {
         for raw in tags.iter_utf16() {
@@ -434,6 +435,10 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
     if let Some(stack) = event.stack {
         if let Some(item_id) = stack.item().id(&*host) {
             if core_tame::veto_mooshroom_shear(event.kind, item_id, flags) {
+                return Some(InteractionResult::Fail);
+            }
+            let vanilla_tamed = host.living(entity).and_then(|l| l.is_tamed(&*host)) == Some(true);
+            if super::given_wolf::vetoes_retame(flags, vanilla_tamed, event.kind, item_id) {
                 return Some(InteractionResult::Fail);
             }
         }
@@ -720,6 +725,7 @@ pub fn release(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     let _ = animal.remove_tag(host, TAG_TAMED);
     super::table::set_tamed(host, animal, None);
     super::goals::released(host, animal);
+    super::given_wolf::released(host, animal);
     let kind = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
     let named = matches!(animal.custom_name(&*host), Ok(Some(_)));
     let equipped = host.living(animal).is_some_and(|l| {

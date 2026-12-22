@@ -278,7 +278,11 @@ fn give(host: &mut dyn ServerHost, viewer: u128, camp_id: &CampKey, entity: Enti
         let _ = mob.clear_restriction(host);
     }
     let downed = super::tame::live_flags(&*host, entity).downed;
+    let pet_health = super::given_wolf::pet_health(host, entity);
     reset_vanilla_owner(host, entity, downed);
+    if let Some(health) = pet_health {
+        super::given_wolf::keep(host, entity, health);
+    }
     super::table::set_tamed(host, entity, Some(Owner::Colony(colony)));
     super::goals::tamed(host, entity, Owner::Colony(colony));
     with_state(|s| super::tame::note(host, s, &Note::Tamed { uuid, player: viewer }));

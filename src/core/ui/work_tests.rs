@@ -8,6 +8,7 @@ use super::paper_tests::{camp, cmd_json};
 use super::view::{Body, View};
 use super::work::WorkView;
 use crate::core::camp::Camp;
+use crate::core::passions::Passion;
 use crate::core::permissions::Rank;
 use crate::core::screens::{self, Click, Live, Screen};
 use crate::core::{ColonistId, WORKS, Work};
@@ -177,6 +178,18 @@ fn a_friend_looks_but_changes_nothing() {
     press(&mut camp, FRIEND, &t, Id::new(Act::WorkMode, 0), false);
     assert!(camp.colonists == before && !camp.simple_work);
     assert_eq!(build::resolve(&t, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Camp)));
+}
+
+#[test]
+fn a_cell_tooltip_names_the_colonists_passion_after_a_round_trip() {
+    let (mut camp, _) = colony();
+    camp.colonists[2].passions.set(Work::Farm, Passion::Burning);
+    camp.colonists[2].passions.set(Work::Mine, Passion::None);
+    let (view, _) = open(&camp, camp.owner);
+    let view = View::decode(&view.encode()).expect("the view decodes");
+    let tip = |work: Work| tooltip(&frame(&view, "en_us", 0, middle(2, work.index())));
+    assert!(tip(Work::Farm).contains(&"Passion: burning".to_owned()), "{:?}", tip(Work::Farm));
+    assert!(tip(Work::Mine).contains(&"Passion: none".to_owned()), "{:?}", tip(Work::Mine));
 }
 
 #[test]

@@ -353,3 +353,32 @@ fn stock_bills_work_independently_and_old_saves_load() {
     assert!(bills.needs(0, 32, 31));
     assert!(!bills.needs(0, 32, 32));
 }
+
+#[test]
+fn a_table_shows_only_its_own_corpses_and_workers() {
+    let (mut camp, _) = camp_with_cook(5);
+    camp.enlist(2, "Bram", 0);
+    let (near, far) = ([2, 64, 0], [20, 64, 0]);
+    camp.rt.butcher_tables = vec![near, far];
+    camp.rt.dead_animals = vec![
+        dead_creature(10, "minecraft:pig", [1.0, 64.0, 0.0]),
+        dead_creature(11, "minecraft:cow", [3.0, 64.0, 0.0]),
+        dead_creature(12, "minecraft:sheep", [19.0, 64.0, 0.0]),
+    ];
+    assert_eq!((butcher::corpses_at(&camp, near), butcher::corpses_at(&camp, far)), (2, 1));
+    assert_eq!(butcher::workers_at(&camp, near).count(), 0);
+
+    // A claimed corpse follows its job's table wherever it lies.
+    camp.colonists[1].task = Some(Task::new(TaskKind::Job(JobKey::Butcher { target: 11, table: far }), Vec::new(), Vec::new(), 0));
+    assert_eq!((butcher::corpses_at(&camp, near), butcher::corpses_at(&camp, far)), (1, 2));
+    assert_eq!(butcher::workers_at(&camp, near).count(), 0);
+    assert_eq!(butcher::workers_at(&camp, far).map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Bram"]);
+}
+
+#[test]
+fn a_table_not_yet_scanned_still_counts_its_nearest_corpses() {
+    let (mut camp, _) = camp_with_cook(5);
+    camp.rt.butcher_tables = vec![[20, 64, 0]];
+    camp.rt.dead_animals = vec![dead_creature(10, "minecraft:pig", [1.0, 64.0, 0.0])];
+    assert_eq!(butcher::corpses_at(&camp, [2, 64, 0]), 1);
+}

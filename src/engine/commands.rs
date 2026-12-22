@@ -3291,9 +3291,9 @@ pub fn all() -> Vec<CommandRegistration> {
             }
         }),
         // FACTIONS-EVO F2 (begin): gifts, calls and stripping.
-        Command::op("foundry gift <faction:word> <emeralds:integer(1,10000)>", 2).executes(|host, source, cmd| {
+        Command::op("foundry gift <faction:word> <silver:integer(1,100000)>", 2).executes(|host, source, cmd| {
             let name = word(cmd, "faction").unwrap_or_default().to_owned();
-            let n = int(cmd, "emeralds").unwrap_or(1).max(1) as u32;
+            let n = int(cmd, "silver").unwrap_or(1).max(1) as u32;
             let now = overworld_time(host);
             let answer = with_view(host, source, move |camp, w| {
                 let Some((id, fname)) = camp.factions.find(&name).map(|f| (f.id, f.name.clone())) else {

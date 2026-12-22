@@ -4471,6 +4471,20 @@ impl World for SunriseWorld<'_, '_> {
         super::event_structures::queue_function(id)
     }
 
+    fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let mut top = None;
+        let _ = level.visit_surface_heights(&*host, &[(x, z)], Heightmap::MotionBlocking, &mut |_, h| {
+            top = h;
+            std::ops::ControlFlow::Continue(())
+        });
+        let surface = [x, top?, z];
+        let pos = level.lightning_target(host, surface).unwrap_or(surface);
+        let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]), f64::from(pos[2]) + 0.5];
+        level.strike_lightning(host, at, false).then_some(pos)
+    }
+
     fn event_short_circuit(&mut self, at: Pos, _radius: u32) -> bool {
         let spot = [at[0], at[1] + 1, at[2]];
         if self.block(spot) != BlockView::Air {

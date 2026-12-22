@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 25] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 28] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -32,9 +32,12 @@ pub const SHIPPED_EVENTS: [(&str, &str); 25] = [
     ("foundry_settlements:heart_attack", include_str!("../../data/foundry_settlements/foundry_events/heart_attack.json")),
     ("foundry_settlements:long_winter", include_str!("../../data/foundry_settlements/foundry_events/long_winter.json")),
     ("foundry_settlements:tax_collector", include_str!("../../data/foundry_settlements/foundry_events/tax_collector.json")),
+    ("foundry_settlements:wild_person", include_str!("../../data/foundry_settlements/foundry_events/wild_person.json")),
+    ("foundry_settlements:lightning_storm", include_str!("../../data/foundry_settlements/foundry_events/lightning_storm.json")),
+    ("foundry_settlements:drought", include_str!("../../data/foundry_settlements/foundry_events/drought.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 17] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 19] = [
     "weather",
     "health",
     "mood",
@@ -52,6 +55,8 @@ pub const KNOWN_EFFECT_TYPES: [&str; 17] = [
     "ransom_offer",
     "wildlife",
     "tax_collector",
+    "lightning_storm",
+    "drought",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -283,6 +288,7 @@ pub enum GuestEventKind {
     Refugee,
     Crash,
     Visitor,
+    WildPerson,
 }
 
 impl GuestEventKind {
@@ -292,6 +298,7 @@ impl GuestEventKind {
             GuestEventKind::Refugee => GuestKind::Refugee,
             GuestEventKind::Crash => GuestKind::Crash,
             GuestEventKind::Visitor => GuestKind::Visitor,
+            GuestEventKind::WildPerson => GuestKind::WildPerson,
         }
     }
 }
@@ -379,6 +386,16 @@ pub enum EffectStep {
         #[serde(default)]
         radius: Option<u32>,
     },
+    LightningStorm {
+        #[serde(default = "default_storm_radius")]
+        radius: u32,
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
+    Drought {
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
     CropEffect {
         action: CropAction,
         #[serde(default = "default_crop_radius")]
@@ -413,6 +430,10 @@ pub enum EffectStep {
     RunFunction {
         function: String,
     },
+}
+
+fn default_storm_radius() -> u32 {
+    super::weather_events::STORM_RADIUS
 }
 
 fn default_crop_radius() -> u32 {
@@ -505,6 +526,13 @@ impl EffectStep {
                 }
                 Ok(())
             }
+            EffectStep::LightningStorm { radius, .. } => {
+                if *radius == 0 || *radius > super::weather_events::MAX_STORM_RADIUS {
+                    return Err(format!("lightning_storm radius ({radius}) must be in 1..=64"));
+                }
+                Ok(())
+            }
+            EffectStep::Drought { .. } => Ok(()),
             EffectStep::CropEffect { radius, .. } => {
                 if *radius == 0 || *radius > 32 {
                     return Err(format!("crop_effect radius ({radius}) must be in 1..=32"));

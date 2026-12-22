@@ -469,6 +469,7 @@ pub(super) fn recent_events(camp: &Camp) -> Vec<Txt> {
             What::Infestation => "event_infestation",
             What::Boss => "event_boss",
             What::Rumour => "event_rumour",
+            What::Caravan => "event_expedition",
             What::OldDanger(DangerKind::Monument) => "event_danger_monument",
             What::OldDanger(DangerKind::TrialChambers) => "event_danger_trial_chambers",
             What::OldDanger(DangerKind::AncientCity) => "event_danger_ancient_city",

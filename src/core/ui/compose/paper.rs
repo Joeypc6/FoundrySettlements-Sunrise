@@ -863,7 +863,9 @@ impl C<'_> {
                 let (cell, span, offset) = if single { (26.0, 56.0, 220.0) } else { (24.0, 94.0, 202.0) };
                 let qty_w = (self.w(&qty_s) + 4.0).ceil().max(cell);
                 let grown = qty_w - cell;
-                let bx = if narrow { x + ((w - span - grown) / 2.0).floor() } else { x + offset - (grown / 2.0).floor() };
+                let trd_s = if *trader > 0 { trader.to_string() } else { "-".to_owned() };
+                // A wide row's buttons shift left rather than run into the trader's count.
+                let bx = if narrow { x + ((w - span - grown) / 2.0).floor() } else { (x + offset - (grown / 2.0).floor()).min(x + w - 3.0 - self.w(&trd_s) - span - grown) };
                 let qty_y = by + 3.0;
                 if single {
                     step_btn(self, bx, 14.0, "-", 2, can_sell);
@@ -878,7 +880,6 @@ impl C<'_> {
                     step_btn(self, bx + 47.0 + qty_w, 10.0, ">", 4, can_buy);
                     step_btn(self, bx + 58.0 + qty_w, 12.0, ">>", 5, can_buy);
                 }
-                let trd_s = if *trader > 0 { trader.to_string() } else { "-".to_owned() };
                 self.right(&trd_s, x + w - 2.0, ty, if *trader > 0 { INK } else { OFF });
                 self.fill([x, y + h - 1.0, w, 1.0], 0x20000000);
             }

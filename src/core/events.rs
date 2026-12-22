@@ -7,6 +7,7 @@
 
 use super::animals::data::{AnimalDef, is_hostile};
 use super::camp::{Camp, block_of};
+use super::event_log::{self, Outcome};
 use super::event_registry::{
     self, CropAction, EffectStep, EventCategory, EventDef, EventRegistry, EventSettings, FactionTarget, MoodTargets,
     PowerAction, SpawnAt,
@@ -19,6 +20,7 @@ use super::prison;
 use super::recreation::roll;
 use super::thoughts::{self, DEFAULT_MULT};
 use super::traders::{DAY, Kind as TraderKind, centre, pick_name};
+use super::weather_events::{DROUGHT_TICKS, DroughtEffect, STORM_TICKS, StormEffect};
 use super::{ColonistId, Line, Pos, WORKS, Work, World, dist2};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -39,9 +41,9 @@ pub const STAY_MAX: u64 = 3 * DAY;
 pub const SHELTER_FOR: u64 = 1_000;
 /// Squared distance that counts as "there".
 const THERE2: f64 = 6.0 * 6.0;
-const NEAR2: f64 = 3.0 * 3.0;
+pub(crate) const NEAR2: f64 = 3.0 * 3.0;
 /// A carry that takes longer than this is given up.
-const CARRY_TIMEOUT: u64 = 6_000;
+pub(crate) const CARRY_TIMEOUT: u64 = 6_000;
 
 /// The random events.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -50,6 +52,7 @@ pub enum Kind {
     Refugee,
     Crash,
     Visitor,
+    WildPerson,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +62,7 @@ pub enum EventTarget {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Wanderer, Kind::Refugee, Kind::Crash, Kind::Visitor];
+    pub const ALL: [Kind; 5] = [Kind::Wanderer, Kind::Refugee, Kind::Crash, Kind::Visitor, Kind::WildPerson];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -67,6 +70,7 @@ impl Kind {
             Kind::Refugee => "refugee",
             Kind::Crash => "crash",
             Kind::Visitor => "visitor",
+            Kind::WildPerson => "wild_person",
         }
     }
 
@@ -88,6 +92,7 @@ impl Kind {
             Kind::Refugee => 5 * DAY,
             Kind::Crash => 7 * DAY,
             Kind::Visitor => 4 * DAY,
+            Kind::WildPerson => 6 * DAY,
         }
     }
 }
@@ -126,6 +131,8 @@ pub enum Role {
     // KIDNAP K7b (begin): rumour messenger walking in with a letter.
     Messenger,
     // KIDNAP K7b (end)
+    /// Roams until tamed or knocked down (`wild.rs`).
+    Wild { skill: Work, level: u32, next_try: u64 },
 }
 
 impl Role {
@@ -133,7 +140,7 @@ impl Role {
         match self {
             Role::Hireable { fee, .. } => Some(*fee),
             Role::Settler { .. } | Role::Cured => Some(0),
-            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger => None,
+            Role::Escort | Role::Wanderer { .. } | Role::Refugee { .. } | Role::Survivor { .. } | Role::Messenger | Role::Wild { .. } => None,
         }
     }
 }
@@ -270,7 +277,13 @@ pub struct EventState {
     #[serde(default)]
     pub markers: Vec<EventMarker>,
     #[serde(default)]
+    pub storms: Vec<StormEffect>,
+    #[serde(default)]
+    pub droughts: Vec<DroughtEffect>,
+    #[serde(default)]
     pub last_tick: u64,
+    #[serde(default)]
+    pub log: Vec<super::event_log::Entry>,
 }
 
 fn shipped_registry() -> Arc<EventRegistry> {
@@ -288,14 +301,14 @@ pub fn hireable(camp: &Camp, w: &mut dyn World, now: u64, edge: Pos, caravan: bo
     let (skill, level) = skills(r);
     let name = pick_name(camp, roll(r ^ 0x4817));
     let uuid = w.guest_spawn(&format!("{name} (looking for work)"), centre(edge)).map_err(|_| ())?;
-    let fee = level * 8 + (r >> 20) as u32 % 6;
+    let fee = level * 80 + (r >> 20) as u32 % 60;
     let stay = if caravan { super::traders::STAY } else { STAY_MAX };
     let faction = camp.factions.pick_friendly(roll(r ^ 0xFAC), 1);
     Ok(Guest { uuid, name, role: Role::Hireable { skill, level, fee, tavern: !caravan }, arrived: now, leaves: now + stay, caravan, edge, faction, ..Guest::default() })
 }
 
 impl Camp {
-    fn room(&self) -> bool {
+    pub(super) fn room(&self) -> bool {
         self.colonists.iter().filter(|c| c.prisoner.is_none()).count() < self.cap()
     }
 
@@ -310,7 +323,7 @@ impl Camp {
         let gi = self.trade.guests.iter().position(|g| g.uuid == uuid)?;
         let g = self.trade.guests[gi].clone();
         let (skill, level) = match g.role {
-            Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } => (skill, level),
+            Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } | Role::Wild { skill, level, .. } => (skill, level),
             Role::Cured => return super::infected::hire(self, uuid, now),
             Role::Escort | Role::Messenger => return None,
         };
@@ -336,7 +349,7 @@ impl Camp {
         let g = self.trade.guests.remove(gi);
         let note = match g.role {
             Role::Refugee { .. } => line!("message.foundry_settlements.refugee_killed", "%s the refugee was killed before they could find shelter.", g.name),
-            Role::Survivor { .. } => line!("message.foundry_settlements.survivor_died", "%s the crash survivor died.", g.name),
+            Role::Survivor { .. } => line!("message.foundry_settlements.survivor_died", "%s the downed survivor died.", g.name),
             _ => line!("message.foundry_settlements.guest_killed", "%s was killed.", g.name),
         };
         self.rt.jail.notes.push(note);
@@ -423,6 +436,7 @@ impl Camp {
             "refugee" => matches!(g.role, Role::Refugee { .. }),
             "survivor" | "crash" => matches!(g.role, Role::Survivor { .. }),
             "visitor" => matches!(g.role, Role::Hireable { tavern: true, .. }),
+            "wild_person" => matches!(g.role, Role::Wild { .. }),
             _ => false,
         })
     }
@@ -459,6 +473,9 @@ impl Camp {
         if def.effects.iter().any(|step| matches!(step, EffectStep::TaxCollector {}))
             && (self.trade.caravan.is_some() || self.tax_faction().is_none())
         {
+            return false;
+        }
+        if self.event_drought(now) && def.effects.iter().any(|step| matches!(step, EffectStep::Weather { kind: event_registry::WeatherKind::Rain | event_registry::WeatherKind::Thunder, .. })) {
             return false;
         }
         if self.event_cooldown_left(def, now) > 0 {
@@ -551,6 +568,7 @@ impl Camp {
         for uuid in std::mem::take(&mut self.rt.trade.despawn) {
             w.guest_remove(uuid);
         }
+        self.weather_events_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
@@ -624,6 +642,7 @@ impl Camp {
             Kind::Refugee => self.room() && !present(&|r| matches!(r, Role::Refugee { .. })),
             Kind::Crash => (self.room() || !self.jail_cells().is_empty()) && !present(&|r| matches!(r, Role::Survivor { .. })),
             Kind::Visitor => self.tavern_spot().is_some() && self.room() && !present(&|r| matches!(r, Role::Hireable { tavern: true, .. })),
+            Kind::WildPerson => self.room() && !present(&|r| matches!(r, Role::Wild { .. })),
         }
     }
 
@@ -644,16 +663,18 @@ impl Camp {
     pub fn fire_event_def(&mut self, w: &mut dyn World, now: u64, def: &EventDef, at: Option<Pos>, _forced: bool) -> bool {
         let seed = self.seed() ^ now.wrapping_mul(31) ^ hash_id(&def.id);
         let rolled_duration = def.duration.map(|d| d.roll_ticks(seed ^ 0xD04A));
-        let mut any_ok = false;
+        let mut done = 0;
         for (idx, step) in def.effects.iter().enumerate() {
             let step_seed = roll(seed ^ (idx as u64).wrapping_mul(0x9E37_79B9));
             if self.execute_effect(w, now, def, step, at, rolled_duration, step_seed) {
-                any_ok = true;
+                done += 1;
             }
         }
-        if !any_ok {
+        if done == 0 {
             return false;
         }
+        let outcome = if done == def.effects.len() { Outcome::Done } else { Outcome::Partial };
+        event_log::record(&mut self.trade.events.log, event_log::Entry::of(def, now, outcome));
         if let Some(letter) = &def.letter {
             let fallback = letter.fallback.clone().unwrap_or_else(|| letter.key.clone());
             self.rt.jail.notes.push(Line::lit(fallback));
@@ -848,6 +869,27 @@ impl Camp {
                 });
                 true
             }
+            EffectStep::LightningStorm { radius, duration_ticks } => {
+                let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Edge, 0xE7E6 ^ seed) else { return false };
+                let span = duration_ticks.or(rolled_duration).unwrap_or(STORM_TICKS);
+                self.trade.events.storms.push(StormEffect {
+                    id: def.id.clone(),
+                    pos,
+                    radius: *radius,
+                    until: now.saturating_add(span),
+                    next: now,
+                    seed,
+                });
+                true
+            }
+            EffectStep::Drought { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DROUGHT_TICKS);
+                if !w.event_set_weather(span.min(i32::MAX as u64) as i32, 0, false, false) {
+                    return false;
+                }
+                self.trade.events.droughts.push(DroughtEffect { id: def.id.clone(), until: now.saturating_add(span) });
+                true
+            }
             EffectStep::Wildlife { percent, duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
                 self.trade.events.wildlife.push(WildlifeEffect {
@@ -958,6 +1000,18 @@ impl Camp {
                         w.guest_walk(uuid, self.meeting_spot(), 0.9);
                         self.rt.jail.notes.push(line!("message.foundry_settlements.wanderer_came", "%s, a level %s %s, wanders toward %s and wants to join.", name.clone(), level, skill.title_line(), self.name.clone()));
                         self.trade.guests.push(Guest { uuid, name, role: Role::Wanderer { skill, level }, arrived: now, leaves: now + STAY_MAX, edge, ..Guest::default() });
+                        true
+                    }
+                    Err(_) => false,
+                }
+            }
+            Kind::WildPerson => {
+                let (skill, level) = skills(seed);
+                let name = pick_name(self, roll(seed ^ 5));
+                match w.guest_spawn(&format!("{name} (wild)"), centre(edge)) {
+                    Ok(uuid) => {
+                        self.rt.jail.notes.push(line!("message.foundry_settlements.wild_came", "A wild person wanders near %s: %s. A handler (Handling 7+) can tame them, or knock them down and rescue them.", self.name.clone(), name.clone()));
+                        self.trade.guests.push(Guest { uuid, name, role: Role::Wild { skill, level, next_try: now }, arrived: now, leaves: now + STAY_MAX, edge, ..Guest::default() });
                         true
                     }
                     Err(_) => false,
@@ -1127,7 +1181,7 @@ impl Camp {
             Role::Survivor { skill, level, rescue, capture } => match rescue {
                 Rescue::Down => {
                     if now >= g.leaves {
-                        self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_died", "%s the crash survivor died.", g.name.clone()));
+                        self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_died", "%s the downed survivor died.", g.name.clone()));
                         drop_guest(self, w, g.uuid);
                         return None;
                     }
@@ -1172,6 +1226,13 @@ impl Camp {
                 }
             }
             // KIDNAP K7b (end)
+            Role::Wild { next_try, .. } => {
+                if now >= g.leaves {
+                    g.leaving = true;
+                } else {
+                    self.wild_step(w, now, &g, next_try);
+                }
+            }
         }
         Some(g)
     }

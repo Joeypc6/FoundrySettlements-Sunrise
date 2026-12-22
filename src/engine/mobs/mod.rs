@@ -226,4 +226,5 @@ pub fn reset() {
     illagers::reset();
     dangers::reset();
     boss::reset();
+    super::wild::reset();
 }

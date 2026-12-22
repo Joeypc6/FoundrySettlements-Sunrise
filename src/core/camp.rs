@@ -18,6 +18,7 @@ use super::blueprint::{self, Blueprint};
 use super::hostility::{self, React, Response};
 use super::jobs::{Action, BED2, Detail, Job, JobKey, MELEE2, REACH2, Stage};
 use super::{Arg, Line};
+use super::trip_load::TripLoad;
 use super::people::{self, Bonds, CauseKind, EventKind, Memorial, Memory, Trait};
 use super::traits;
 use super::{
@@ -29,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// The save format's version.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = super::silver::SILVER_VERSION;
 /// Ticks between planning passes.
 pub const PLAN_EVERY: u64 = 40;
 /// Ticks between dispatch passes.
@@ -655,6 +656,7 @@ pub use super::research_tree::Research;
 /// The camp's runtime state: rebuilt after load.
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
+    pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
     pub(crate) totem_spent: bool,
     /// Colonies this camp ranks as enemies (`allegiance::Relations`).
     pub hostile_colonies: Vec<u32>,
@@ -990,6 +992,9 @@ pub struct Sister {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Camp {
     pub version: u32,
+    /// Set by the silver migration until the stockpiled emeralds are exchanged.
+    #[serde(default)]
+    pub treasury_in_emeralds: bool,
     pub owner: u128,
     pub name: String,
     /// The camp's building style (a MineColonies theme such as `medievaloak`): its huts are built
@@ -1008,6 +1013,8 @@ pub struct Camp {
     pub orders: Vec<BuildOrder>,
     /// Cooked meals the cooks keep in the stockpile.
     pub meal_target: u32,
+    #[serde(default)]
+    pub loadouts: super::loadout::Loadouts,
     /// The Work window shows on/off boxes instead of priority numbers.
     #[serde(default)]
     pub simple_work: bool,
@@ -1262,6 +1269,8 @@ pub struct Camp {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caravan_draft: Option<super::caravan::CaravanDraft>,
     #[serde(skip)]
+    pub caravan_report: Option<super::caravan::CaravanId>,
+    #[serde(skip)]
     pub rt: Runtime,
 }
 
@@ -1318,7 +1327,7 @@ const GIFTS: [(&str, u32); 6] = [
     ("minecraft:wheat", 16),
     ("minecraft:iron_ingot", 4),
     ("minecraft:cooked_beef", 6),
-    ("minecraft:emerald", 2),
+    ("foundry_settlements:silver", 20),
     ("minecraft:gold_ingot", 3),
 ];
 
@@ -1330,6 +1339,7 @@ impl Camp {
     pub fn new(owner: u128, name: &str, center: Pos) -> Camp {
         Camp {
             version: VERSION,
+            treasury_in_emeralds: false,
             owner,
             name: name.to_owned(),
             style: None,
@@ -1341,6 +1351,7 @@ impl Camp {
             colony_chests: Default::default(),
             orders: Vec::new(),
             meal_target: 8,
+            loadouts: Default::default(),
             simple_work: false,
             default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
@@ -1441,6 +1452,7 @@ impl Camp {
             caravans: Vec::new(),
             next_caravan_id: 0,
             caravan_draft: None,
+            caravan_report: None,
             rt: Runtime::default(),
         }
     }
@@ -2206,7 +2218,7 @@ impl Camp {
         self.source_ranked_in(w, open.collect(), near, rank)
     }
 
-    fn source_ranked_in<R: Ord>(&self, w: &dyn World, from: Vec<Pos>, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
+    pub(crate) fn source_ranked_in<R: Ord>(&self, w: &dyn World, from: Vec<Pos>, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
         from.into_iter()
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| self.reachable(*p) && self.available(w, *p, k) > 0)
@@ -3472,7 +3484,7 @@ impl Camp {
             if let Some(remaining) = remaining {
                 let mut next = Vec::new();
                 let mut load = Counts::new();
-                let mut room = BUILDER_LOAD;
+                let mut room = super::trip_load::FULL;
                 for (item, n) in fill_needs {
                     if n > 0 {
                         next.push(item.to_owned());
@@ -3550,7 +3562,7 @@ impl Camp {
                     let mut deficit = n.saturating_sub(staged_now.get(&item).copied().unwrap_or(0) + carried + incoming);
                     let mut batch = 0;
                     while deficit > 0 && batch < 3 {
-                        let count = deficit.min(16);
+                        let count = deficit.min(super::jobs::HAUL_STACK);
                         board.push(Job {
                             key: JobKey::Deliver { order: order.id, item: item.clone(), batch },
                             at: staging,
@@ -4649,6 +4661,7 @@ impl Camp {
                 }
                 let held = w.cargo(id).get(item).copied().unwrap_or(0);
                 self.ledger_took(id, *from, item, got, now, held, bad);
+                self.note_collected(i, w, *from, item);
                 Ok(true)
             }
             Action::PutOverflow { to, item, index, identity } => {
@@ -4659,6 +4672,7 @@ impl Camp {
                 let moved = w.put_overflow(id, *to, *index, identity)?;
                 if moved == 0 { Err(Reason::NoStorageSpace) } else {
                     self.ledger_put(id, *to, item, moved, now);
+                    self.note_stored(i, w, *to, item);
                     Ok(true)
                 }
             }
@@ -4671,6 +4685,7 @@ impl Camp {
                 let moved = w.put(id, *to, *face, item, want)?;
                 if moved > 0 {
                     self.ledger_put(id, *to, item, moved, now);
+                    self.note_stored(i, w, *to, item);
                 }
                 if moved > 0 && (self.rt.stations.contains(to) || self.rt.smelters.contains(to)) {
                     if *face == Face::Up {
@@ -5510,9 +5525,8 @@ impl Camp {
     pub(crate) fn cargo_for(&self, i: usize, w: &dyn World, job: &Job) -> (Counts, bool) {
         let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
         cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards()));
-        super::pack_food::keep_pack(&mut cargo);
+        self.keep_loadout(i, &mut cargo);
         self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
-        self.keep_pack_medicine(i, &mut cargo);
         let held = cargo.clone();
         if matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
             cargo = self.surplus(cargo);
@@ -5541,6 +5555,8 @@ impl Camp {
                 },
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
+            // Miners and fellers unload only once every slot is taken.
+            Detail::Chop { .. } | Detail::Dig { .. } => w.cargo_free_slots(self.colonists[i].id) > 0,
             // FILTH-FL4: scrubbing needs no free hands.
             Detail::Tidy { .. } => true,
             Detail::RepairPower { block, .. } => cargo.contains_key(block),
@@ -5621,8 +5637,14 @@ impl Camp {
                     }
                 }
                 let id = self.colonists[i].id;
-                let selection = select_overflow(overflow, |item| self.deposit_by_route(w, id, item, &[]));
+                let mut shorter = Vec::new();
+                let selection = select_overflow(overflow, |item| {
+                    let (to, beat) = self.route_store(w, id, item, &[])?;
+                    shorter.extend(beat.then_some(to));
+                    Some(to)
+                });
                 if let Some((to, item, index, identity)) = selection {
+                    self.plan_shortcuts(id, shorter.into_iter().filter(|p| *p == to));
                     self.colonists[i].task = Some(Task::new(TaskKind::Deposit, vec![Stage::new(to, Action::PutOverflow { to, item, index, identity })], vec![], now));
                     self.colonists[i].status = line!("status.foundry_settlements.storing_cargo", "Storing cargo");
                     assigned += 1;
@@ -5665,9 +5687,8 @@ impl Camp {
                 let guard = self.colonists[i].guards();
                 let mut cargo = keepable(&w.cargo(id), hired, guard);
                 cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, hired, guard));
-                super::pack_food::keep_pack(&mut cargo);
+                self.keep_loadout(i, &mut cargo);
                 self.keep_ordered_sculptures(w, id, &mut cargo);
-                self.keep_pack_medicine(i, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
                     cargo = self.surplus(cargo);
                 }
@@ -5687,7 +5708,7 @@ impl Camp {
                         continue;
                     }
                 }
-                if let Some(task) = self.plan_restock(i, w, now) {
+                if let Some(task) = self.plan_restock(i, w, now).or_else(|| self.plan_loadout_restock(i, w, now)) {
                     self.colonists[i].task = Some(task);
                     self.colonists[i].status = line!("status.foundry_settlements.gearing_up", "Gearing up");
                     assigned += 1;
@@ -6015,11 +6036,11 @@ impl Camp {
                     };
                     // In stock but out of this colonist's reach reads as no path, not as missing.
                     let bounded = self.rt.rules.task_queue && job_order_id.is_some();
-                    let mut room = if bounded { BUILDER_LOAD.saturating_sub(cargo.values().sum()) } else { u32::MAX };
+                    let mut load = TripLoad::new(w.cargo_free_slots(id));
                     let source = self.source_for_order(w, item, *pos, &staging, job_order_id);
                     if source.is_none() {
                         // A pickup takes the whole stack; what the builder doesn't use is stored when it is idle.
-                        let Some(l) = self.ground_for_job(i, w, job, item, *pos, FETCH_STACK.min(room.max(1)), stand, now)? else {
+                        let Some(l) = self.ground_for_job(i, w, job, item, *pos, FETCH_STACK.min(load.room().max(1)), stand, now)? else {
                             if self.stock_for_order(w, item, job_order_id) == 0 {
                                 return Err(Reason::WaitingFor(item.clone()));
                             }
@@ -6059,27 +6080,26 @@ impl Camp {
                             // separate walk even when this chest has all the planks.
                             let load = if bounded {
                                 demand.and_then(|d| d.load.get(k)).copied().unwrap_or(0).saturating_sub(held)
-                            } else { FETCH_STACK };
+                            } else { super::trip_load::FULL };
                             crew.share(k, total).min(load)
                         };
                         // A missing snapshot or a load already at the limit never authorizes
                         // prefetch. Only the one indispensable unit may exceed the soft cap.
                         let batch = if delivered && !bounded { 8 } else { need(item).max(1) };
-                        let n = n.min(batch).min(if delivered { 8 } else { FETCH_STACK }).min(room.max(1));
-                        room = room.saturating_sub(n);
+                        let n = n.min(batch).min(if delivered { 8 } else { u32::MAX }).min(load.room().max(1));
+                        load.take(n);
                         stages.push(self.supply_take_stage(w, src, item.clone(), n));
                         reserved.push((src, item.clone(), n));
                         let mut kinds = 0;
                         let next = if bounded { demand.map_or(&[][..], |d| d.next.as_slice()) } else { &self.rt.build_next };
                         for other in next.iter().filter(|k| !delivered && *k != item && (bounded || !cargo.contains_key(*k))) {
-                            if room == 0 { break; }
+                            if load.room() == 0 { break; }
                             let available = self.available_for_order(w, src, other, job_order_id);
                             if available == 0 { continue; }
-                            let m = available.min(need(other)).min(room);
+                            let m = load.take(available.min(need(other)));
                             if m == 0 {
                                 continue;
                             }
-                            room -= m;
                             stages.push(self.supply_take_stage(w, src, other.clone(), m));
                             reserved.push((src, other.clone(), m));
                             kinds += 1;
@@ -6106,10 +6126,11 @@ impl Camp {
             }
             Detail::Deliver { item, count, to } => {
                 let level = self.colonists[i].skill(Work::Haul);
-                let mut room = people::carry(level) + if self.research.has("Logistics") { 8 } else { 0 };
+                let per_slot = people::carry(level) + if self.research.has("Logistics") { 8 } else { 0 };
+                let mut load = TripLoad::hauler(w.cargo_free_slots(id), per_slot);
                 let (src, n) = match self.source_for_order(w, item, *to, &[], job_order_id) {
                     Some((src, n)) => {
-                        let n = n.min(*count).min(room);
+                        let n = n.min(*count).min(load.room().max(1));
                         stages.push(self.supply_take_stage(w, src, item.clone(), n));
                         reserved.push((src, item.clone(), n));
                         (src, n)
@@ -6124,7 +6145,7 @@ impl Camp {
                 if n == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
-                room = room.saturating_sub(n);
+                load.take(n);
                 let mut puts = vec![Stage::new(*to, Action::Put { to: *to, face: Face::Up, item: item.clone(), count: n })];
                 // Combined hauls: other open deliveries to the same place from the same container.
                 let others: Vec<Job> = self
@@ -6136,7 +6157,7 @@ impl Camp {
                     .cloned()
                     .collect();
                 for other in others {
-                    if room == 0 {
+                    if load.room() == 0 {
                         break;
                     }
                     let Detail::Deliver { item: oi, count: oc, .. } = &other.detail else { continue };
@@ -6145,11 +6166,10 @@ impl Camp {
                         _ => None,
                     };
                     let avail = self.available_for_order(w, src, oi, other_order).saturating_sub(reserved.iter().filter(|r| r.0 == src && r.1 == *oi).map(|r| r.2).sum());
-                    let m = avail.min(*oc).min(room);
+                    let m = load.take(avail.min(*oc));
                     if m == 0 {
                         continue;
                     }
-                    room -= m;
                     stages.push(self.supply_take_stage(w, src, oi.clone(), m));
                     reserved.push((src, oi.clone(), m));
                     puts.push(Stage::new(*to, Action::Put { to: *to, face: Face::Up, item: oi.clone(), count: m }));
@@ -6576,12 +6596,18 @@ impl Camp {
             .collect()
     }
 
-    fn plan_deposit(&self, w: &dyn World, id: ColonistId, cargo: &Counts, spare: &[Pos], now: u64) -> Option<Task> {
+    fn plan_deposit(&mut self, w: &dyn World, id: ColonistId, cargo: &Counts, spare: &[Pos], now: u64) -> Option<Task> {
         // TS3: remains only go to a freezer; what has none stays in the colonist's hands.
+        let mut shorter = Vec::new();
         let stages: Vec<Stage> = cargo
             .iter()
-            .filter_map(|(item, n)| self.deposit_by_route(w, id, item, spare).map(|dest| Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *n })))
+            .filter_map(|(item, n)| {
+                let (dest, beat) = self.route_store(w, id, item, spare)?;
+                shorter.extend(beat.then_some(dest));
+                Some(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *n }))
+            })
             .collect();
+        self.plan_shortcuts(id, shorter);
         if stages.is_empty() {
             return None;
         }
@@ -6966,6 +6992,7 @@ pub fn decode_all(text: &str) -> Result<Vec<Camp>, String> {
     camps.iter_mut().for_each(Camp::migrate_permissions);
     camps.iter_mut().for_each(Camp::migrate_passions);
     camps.iter_mut().for_each(|c| c.research.migrate());
+    camps.iter_mut().for_each(Camp::migrate_silver);
     Ok(camps)
 }
 
@@ -6978,6 +7005,7 @@ pub fn decode(text: &str) -> Result<Camp, String> {
     camp.migrate_permissions();
     camp.migrate_passions();
     camp.research.migrate();
+    camp.migrate_silver();
     Ok(camp)
 }
 

@@ -10,6 +10,7 @@ pub mod corpse;
 pub mod creeper;
 pub mod downed;
 pub mod gather;
+mod given_wolf;
 pub mod goals;
 pub mod herd;
 pub mod horse;

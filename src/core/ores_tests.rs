@@ -199,8 +199,14 @@ fn recipes_colony_miners_fire_and_trade_values_resolve() {
         assert_eq!(fire_materials::foundry(super::short(&b.block_id)), Some(None));
     }
     for row in reg.rows() {
-        assert!(traders::value(&row.drop_item).is_some_and(|v| v > 0), "missing trade value for {}", row.drop_item);
+        if row.drop_item == traders::SILVER {
+            assert_eq!(traders::value(&row.drop_item), None, "the currency is not a trade good");
+        } else {
+            assert!(traders::value(&row.drop_item).is_some_and(|v| v > 0), "missing trade value for {}", row.drop_item);
+        }
     }
+    assert!(reg.rows().any(|row| row.drop_item == traders::SILVER), "silver ore must yield the currency");
+    assert_eq!(traders::value(traders::EMERALD), Some(super::silver::PER_EMERALD));
     assert_eq!(traders::EMERALD, "minecraft:emerald");
 }
 

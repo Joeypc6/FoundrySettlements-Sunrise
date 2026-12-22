@@ -393,6 +393,11 @@ impl Camp {
     /// Where colonist `id` stores `item`: as [`Camp::deposit_dest`], but only where it may put things,
     /// and the shortest walk first; `spare` serves only when no stockpile does.
     pub(crate) fn deposit_by_route(&self, w: &dyn World, id: ColonistId, item: &str, spare: &[Pos]) -> Option<Pos> {
+        self.route_store(w, id, item, spare).map(|(p, _)| p)
+    }
+
+    /// [`Camp::deposit_by_route`], plus whether the walk beat the store nearest in a straight line.
+    pub(crate) fn route_store(&self, w: &dyn World, id: ColonistId, item: &str, spare: &[Pos]) -> Option<(Pos, bool)> {
         let at = w.colonist_pos(id);
         let near = at.map(super::camp::block_of).unwrap_or(self.center);
         let read = super::reach::reader(w);
@@ -405,7 +410,8 @@ impl Camp {
                 .filter(|p| !w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p))
                 .collect();
             open.sort_by_key(|p| manhattan(*p, near));
-            let Some(from) = from else { return open.first().copied() };
+            let Some(from) = from else { return open.first().map(|&p| (p, false)) };
+            let nearest = open.first().copied();
             // Whether the path only goes part of the way, then its length.
             let mut best: Option<((bool, u32), Pos)> = None;
             for (searched, p) in open.into_iter().enumerate() {
@@ -424,7 +430,7 @@ impl Camp {
                     best = Some((cost, p));
                 }
             }
-            best.map(|(_, p)| p)
+            best.map(|(_, p)| (p, Some(p) != nearest))
         };
         shortest(&self.rt.stockpiles).or_else(|| shortest(spare))
     }

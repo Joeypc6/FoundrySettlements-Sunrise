@@ -2850,6 +2850,44 @@ fn combined_haul_carries_several_deliveries_in_one_trip() {
 }
 
 #[test]
+fn a_miner_keeps_working_until_full_then_unloads() {
+    let mut m = Mock::default();
+    let camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    m.cargo.entry(id).or_default().insert("minecraft:cobblestone".into(), 200);
+    let job = jobs::Job { key: JobKey::Dig { pos: [0, 63, 0] }, at: [0, 63, 0], urgent: false, detail: jobs::Detail::Dig { tool: ToolKind::Pickaxe, ticks: 20 } };
+    m.free_slots.insert(id, 3);
+    let (cargo, uses) = camp.cargo_for(0, &m, &job);
+    assert!(uses);
+    assert_eq!(cargo.get("minecraft:cobblestone"), Some(&200));
+    m.free_slots.insert(id, 0);
+    let (cargo, uses) = camp.cargo_for(0, &m, &job);
+    assert!(!uses);
+    assert_eq!(cargo.get("minecraft:cobblestone"), Some(&200));
+}
+
+#[test]
+fn a_haul_trip_conserves_every_item_and_beats_the_old_load() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let parts = (0..40).map(|x| blueprint::Part { at: [x, 0, 0], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new() }).collect();
+    let bp = Blueprint { name: "row".into(), parts, style: None, graves: Vec::new(), volume: None };
+    stock(&mut m, "minecraft:oak_planks", 40);
+    m.containers.insert(STAGING, Counts::new());
+    camp.add_order(bp, [0, 64, -10], 0, Some(STAGING)).unwrap();
+    camp.colonists[0].priorities.set(Work::Build, 0);
+    camp.tick(&mut m);
+    let task = camp.colonists[0].task.as_ref().expect("a haul");
+    assert!(task.reserved.iter().map(|r| r.2).sum::<u32>() > people::carry(camp.colonists[0].skill(Work::Haul)));
+    let total = |m: &Mock| m.containers.values().chain(m.cargo.values()).map(|c| c.get("minecraft:oak_planks").copied().unwrap_or(0)).sum::<u32>();
+    let delivered = run(&mut camp, &mut m, 500, |_, m| {
+        assert_eq!(total(m), 40);
+        m.containers[&STAGING].get("minecraft:oak_planks") == Some(&40)
+    });
+    assert!(delivered);
+}
+
+#[test]
 fn stand_spot_avoids_others_and_stays_in_reach() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
@@ -4576,6 +4614,7 @@ mod mind_tests;
 mod body_wiring_tests;
 mod medical_tests;
 mod medicine_policy_tests;
+mod loadout_tests;
 mod medicine_pack_tests;
 mod cold_camp_tests;
 mod body_look_camp_tests;
@@ -4622,6 +4661,7 @@ mod filth_effects_tests;
 mod fire_fighting_tests;
 mod build_supply_tests;
 mod store_route_tests;
+mod benefit_tests;
 mod craft_orders_tests;
 mod furnace_orders_tests;
 mod loom_orders_tests;
@@ -4767,6 +4807,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
 }
 mod task_queue_tests;
 mod caravan_tests;
+mod caravan_travel_tests;
 
 #[test]
 fn a_busy_worker_eats_at_hungry_not_only_at_starving() {

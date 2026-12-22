@@ -1,7 +1,7 @@
 {
   "values": {
     "minecraft:witch": {
-      "currency": "minecraft:emerald",
+      "currency": "foundry_settlements:silver",
       "stock": [
         { "item": "minecraft:redstone", "lot": 8, "left": 4 },
         { "item": "minecraft:glowstone_dust", "lot": 8, "left": 4 },
@@ -10,7 +10,7 @@
         { "item": "foundry_settlements:herbal_medicine", "lot": 1, "left": 4 }
       ],
       "buys": ["minecraft:brown_mushroom", "minecraft:red_mushroom", "minecraft:spider_eye", "foundry_settlements:healing_herb"],
-      "purse": [60, 150]
+      "purse": [600, 1500]
     },
     "minecraft:piglin": {
       "currency": "minecraft:gold_ingot",

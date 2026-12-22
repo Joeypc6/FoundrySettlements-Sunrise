@@ -9,7 +9,7 @@ use crate::core::raid_fate;
 use crate::core::raid_run::{self, Ending};
 use crate::core::raids::{self, Culture, Phase, Start};
 use crate::core::ransom::{self, WALK_HOURS};
-use crate::core::traders::EMERALD;
+use crate::core::traders::SILVER;
 
 const OWNER: u128 = 0xB0B;
 const EXIT: Pos = [60, 64, 0];
@@ -221,24 +221,24 @@ fn ransom_restores_with_rescued() {
     assert!(camp.kidnapped[0].info.demanded);
     assert!(kidnap::demand_open(&camp.kidnapped[0]));
     assert!(camp.rt.jail.notes.iter().any(|l| l.key == "message.foundry_settlements.ransom_demand"));
-    // Too few emeralds: refused and demand stays open.
+    // Too little silver: refused and demand stays open.
     let stock = [4, 64, 4];
     camp.rt.stockpiles = vec![stock];
-    add(m.containers.entry(stock).or_default(), EMERALD, cost - 1);
+    add(m.containers.entry(stock).or_default(), SILVER, cost - 1);
     assert!(ransom::queue_pay_by_name(&mut camp, "C0", OWNER).is_ok());
     kidnap::tick(&mut camp, &mut m);
-    assert_eq!(m.containers[&stock].get(EMERALD), Some(&(cost - 1)), "nothing taken on refusal");
+    assert_eq!(m.containers[&stock].get(SILVER), Some(&(cost - 1)), "nothing taken on refusal");
     assert_eq!(camp.kidnapped.len(), 1);
     assert!(kidnap::demand_open(&camp.kidnapped[0]));
-    // Add the missing emeralds and pay; fill the camp to cap to prove return ignores population cap.
-    add(m.containers.entry(stock).or_default(), EMERALD, 11);
+    // Add the missing silver and pay; fill the camp to cap to prove return ignores population cap.
+    add(m.containers.entry(stock).or_default(), SILVER, 11);
     while camp.colonists.len() < camp.cap() {
         let k = camp.next_id as u128;
         camp.enlist(50_000 + k, &format!("Extra{k}"), 1040);
     }
     assert!(ransom::queue_pay_by_name(&mut camp, "C0", OWNER).is_ok());
     kidnap::tick(&mut camp, &mut m);
-    assert_eq!(m.containers[&stock].get(EMERALD), Some(&10), "exact ransom deducted");
+    assert_eq!(m.containers[&stock].get(SILVER), Some(&10), "exact ransom deducted");
     // 6 captive hours later: walks home and restores with same id, skills and thoughts.
     let pay_at = m.time + u64::from(WALK_HOURS) * HOUR_TICKS;
     m.time = pay_at;
@@ -293,10 +293,10 @@ fn expiry_keeps_record_without_second_demand() {
     assert!(!kidnap::demand_open(&camp.kidnapped[0]));
     assert_eq!(camp.rt.jail.notes.iter().filter(|l| l.key == "message.foundry_settlements.ransom_expired").count(), 1);
     assert_eq!(camp.colonists[camp.index(friend).unwrap()].thoughts.list.len(), thoughts_before, "no second thought at expiry");
-    // Late payment refused even with plenty of emeralds.
+    // Late payment refused even with plenty of silver.
     let stock = [4, 64, 4];
     camp.rt.stockpiles = vec![stock];
-    add(m.containers.entry(stock).or_default(), EMERALD, 500);
+    add(m.containers.entry(stock).or_default(), SILVER, 5000);
     assert!(ransom::queue_pay_by_name(&mut camp, "C0", OWNER).is_err());
     // Days later: still kept, no second demand, no duplicate expiry note.
     for d in 1..=5 {

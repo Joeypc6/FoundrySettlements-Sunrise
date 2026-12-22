@@ -30,7 +30,7 @@ fn keeps_only_a_few_meals_back_from_storage() {
     let mut cargo = Counts::new();
     add(&mut cargo, "minecraft:bread", 10);
     add(&mut cargo, "minecraft:stone", 4);
-    keep_pack(&mut cargo);
+    keep_pack(&mut cargo, PACK_MEALS);
     assert_eq!(cargo.get("minecraft:bread"), Some(&(10 - PACK_MEALS)));
     assert_eq!(cargo.get("minecraft:stone"), Some(&4));
 }

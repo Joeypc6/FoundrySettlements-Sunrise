@@ -1,0 +1,403 @@
+use super::body::{Damage, Medicine, Rng, TendCtx};
+use super::camp::Camp;
+use super::caravan::{
+    Caravan, CaravanEventKind as Event, CaravanId, CaravanState, ExpeditionKind, Purpose,
+    TravelMode, item_weight, party_capacity, total_load,
+};
+use super::chronicle::What;
+use super::{ColonistId, Work, World, food, perish, traits};
+use crate::line;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub const HOUR: u64 = 1000;
+pub const REPORTS_KEPT: usize = 4;
+const MAX_HOURS_PER_PASS: u32 = 24;
+const AMBUSH_CHANCE: f32 = 0.02;
+const DELAY_CHANCE: f32 = 0.02;
+const INJURY_CHANCE: f32 = 0.01;
+const TRADER_CHANCE: f32 = 0.01;
+const AMBUSH_THREAT: f32 = 2.0;
+const TRAIL_TEMP_C: f32 = 20.0;
+const SILVER: &str = "foundry_settlements:silver";
+const TRADER_PRICE: u32 = 10;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Trip {
+    pub hour_tick: u64,
+    pub roster: Vec<(ColonistId, String)>,
+    pub eaten: u32,
+    pub spoiled: u32,
+    pub hungry: bool,
+    pub loot: BTreeMap<String, u32>,
+    pub injured: Vec<String>,
+    pub dead: Vec<String>,
+    pub returned_tick: u64,
+}
+
+pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
+    let away: Vec<CaravanId> = camp
+        .caravans
+        .iter()
+        .filter(|c| c.mode == TravelMode::Autonomous && c.state.is_away())
+        .map(|c| c.id)
+        .collect();
+    for id in away {
+        let Some(idx) = camp.caravans.iter().position(|c| c.id == id) else {
+            continue;
+        };
+        let mut caravan = camp.caravans[idx].clone();
+        advance(camp, &mut caravan, w, now);
+        camp.caravans[idx] = caravan;
+    }
+    prune(camp);
+}
+
+fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
+    if c.trip.roster.is_empty() {
+        c.trip.roster = c
+            .members
+            .iter()
+            .filter_map(|&m| camp.index(m).map(|i| (m, camp.colonists[i].name.clone())))
+            .collect();
+        c.trip.hour_tick = c.departed_tick;
+    }
+    for _ in 0..MAX_HOURS_PER_PASS {
+        note_deaths(camp, c);
+        if living(camp, c).is_empty() {
+            finish(camp, c, now);
+            return;
+        }
+        let next_hour = c.trip.hour_tick.saturating_add(HOUR);
+        if c.state == CaravanState::AtSite {
+            resolve(camp, c, c.eta_tick);
+            c.state = CaravanState::Returning;
+            c.eta_tick = c.eta_tick.saturating_add(c.travel_ticks);
+        } else if next_hour <= now.min(c.eta_tick) {
+            c.trip.hour_tick = next_hour;
+            hour(camp, c, next_hour);
+        } else if c.eta_tick > now {
+            return;
+        } else if c.state == CaravanState::Outbound {
+            c.state = CaravanState::AtSite;
+            c.record(c.eta_tick, Event::Arrived, String::new());
+        } else {
+            // Unloading needs a loaded stockpile, or the goods would be dropped.
+            if camp
+                .rt
+                .stockpiles
+                .first()
+                .is_some_and(|&p| w.container(p).is_some())
+            {
+                finish(camp, c, now);
+            }
+            return;
+        }
+    }
+}
+
+fn living(camp: &Camp, c: &Caravan) -> Vec<usize> {
+    c.members
+        .iter()
+        .filter_map(|&m| camp.index(m))
+        .filter(|&i| camp.colonists[i].body.death().is_none())
+        .collect()
+}
+
+fn note_deaths(camp: &Camp, c: &mut Caravan) {
+    for (id, name) in &c.trip.roster {
+        let dead = camp
+            .index(*id)
+            .is_none_or(|i| camp.colonists[i].body.death().is_some());
+        if dead && !c.trip.dead.contains(name) {
+            c.trip.dead.push(name.clone());
+        }
+    }
+}
+
+fn hour(camp: &mut Camp, c: &mut Caravan, at: u64) {
+    let mut rng = Rng::new(
+        at ^ u64::from(c.id).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ c.formed_tick.rotate_left(32),
+    );
+    spoil(c, at);
+    eat(camp, c, at);
+    tend(camp, c);
+    let ambush = AMBUSH_CHANCE * camp.rt.rules.caravan_ambush_chance_percent.max(0) as f32 / 100.0;
+    if rng.chance(ambush) {
+        c.record(at, Event::Ambush, String::new());
+        fight(camp, c, &mut rng, AMBUSH_THREAT, at);
+    }
+    if rng.chance(DELAY_CHANCE) {
+        c.eta_tick = c.eta_tick.saturating_add(HOUR);
+        c.record(at, Event::Delay, String::new());
+    }
+    if rng.chance(INJURY_CHANCE) {
+        let party = living(camp, c);
+        if !party.is_empty() {
+            let i = party[(rng.next_u64() % party.len() as u64) as usize];
+            hurt(camp, c, i, &mut rng, 3.0, at);
+        }
+    }
+    if rng.chance(TRADER_CHANCE) && buy(c) {
+        stow(c, "minecraft:bread", 3, at);
+        c.record(at, Event::Trader, String::new());
+    }
+}
+
+fn buy(c: &mut Caravan) -> bool {
+    for purse in [&mut c.trip.loot, &mut c.cargo] {
+        if purse.get(SILVER).is_some_and(|&n| n >= TRADER_PRICE) {
+            take(purse, SILVER, TRADER_PRICE);
+            return true;
+        }
+    }
+    false
+}
+
+fn take(counts: &mut BTreeMap<String, u32>, item: &str, n: u32) {
+    if let Some(have) = counts.get_mut(item) {
+        *have = have.saturating_sub(n);
+        if *have == 0 {
+            counts.remove(item);
+        }
+    }
+}
+
+fn stow(c: &mut Caravan, item: &str, n: u32, at: u64) {
+    *c.cargo.entry(item.to_owned()).or_default() += n;
+    if perish::tracked_item(item) {
+        perish::merge_into(
+            c.perishables.entry(item.to_owned()).or_default(),
+            vec![perish::Lot::fresh(n, at, 0)],
+        );
+    }
+}
+
+fn spoil(c: &mut Caravan, at: u64) {
+    let mut ledger = perish::BoxLedger::new([0, 0, 0], at);
+    std::mem::swap(&mut ledger.lots, &mut c.perishables);
+    let roofed = super::deteriorate::Site {
+        roofed: true,
+        ..Default::default()
+    };
+    let (spoiled, _) = ledger.advance(TRAIL_TEMP_C, roofed, HOUR);
+    std::mem::swap(&mut ledger.lots, &mut c.perishables);
+    for s in spoiled {
+        take(&mut c.cargo, &s.item, s.n);
+        c.trip.spoiled += s.n;
+        c.record(at, Event::Spoiled, s.item);
+    }
+}
+
+fn days_left(c: &Caravan, item: &str) -> f32 {
+    let Some(days) = perish::rot_days(item) else {
+        return f32::INFINITY;
+    };
+    let oldest = c
+        .perishables
+        .get(item)
+        .map_or(0.0, |lots| lots.iter().map(|l| l.rot).fold(0.0, f32::max));
+    (1.0 - oldest) * days
+}
+
+fn eat(camp: &mut Camp, c: &mut Caravan, at: u64) {
+    let per_hour = food::hunger_per_tick(&camp.rt.rules) * HOUR as f32;
+    let rebalance = camp.rt.rules.food_rebalance;
+    let saturation = super::research_effects::saturation_mult(camp);
+    for i in living(camp, c) {
+        let drain = per_hour * traits::hunger_mult(&camp.colonists[i].traits);
+        camp.colonists[i].hunger = (camp.colonists[i].hunger - drain).max(0.0);
+        let next = c
+            .cargo
+            .keys()
+            .filter(|k| food::colonist_nutrition(k, rebalance).is_some())
+            .min_by(|a, b| days_left(c, a).total_cmp(&days_left(c, b)))
+            .cloned();
+        let Some(item) = next else {
+            if !c.trip.hungry && camp.colonists[i].hunger < 25.0 {
+                c.trip.hungry = true;
+                c.record(at, Event::Hungry, String::new());
+            }
+            continue;
+        };
+        let gain = food::colonist_hunger_gain(&item, rebalance, saturation);
+        if camp.colonists[i].hunger + gain <= 100.0 {
+            camp.colonists[i].hunger += gain;
+            take(&mut c.cargo, &item, 1);
+            if let Some(lots) = c.perishables.get_mut(&item) {
+                perish::take_oldest(lots, 1);
+            }
+            c.trip.eaten += 1;
+        }
+    }
+}
+
+fn tend(camp: &mut Camp, c: &mut Caravan) {
+    let party = living(camp, c);
+    let Some(skill) = party
+        .iter()
+        .map(|&i| camp.colonists[i].skill(Work::Doctor))
+        .max()
+    else {
+        return;
+    };
+    for i in party {
+        if camp.colonists[i].body.needing_tend().is_empty() {
+            continue;
+        }
+        let carried = [
+            (super::body::ADVANCED_MEDICINE, Medicine::Advanced),
+            (super::body::INDUSTRIAL_MEDICINE, Medicine::Medicine),
+            (super::body::HERBAL_MEDICINE, Medicine::Herbal),
+        ]
+        .into_iter()
+        .find(|(item, _)| c.cargo.get(*item).is_some_and(|&n| n > 0));
+        let medicine = carried.map_or(Medicine::None, |m| m.1);
+        let ctx = TendCtx {
+            self_tend: party_of_one(&c.members),
+            ..Default::default()
+        };
+        let who = &mut camp.colonists[i];
+        if who
+            .body
+            .tend_all(&mut who.body_rng, skill, medicine, ctx)
+            .is_some()
+        {
+            if let Some((item, _)) = carried {
+                take(&mut c.cargo, item, 1);
+                if let Some(lots) = c.perishables.get_mut(item) {
+                    perish::take_oldest(lots, 1);
+                }
+            }
+        }
+    }
+}
+
+fn party_of_one(members: &[ColonistId]) -> bool {
+    members.len() == 1
+}
+
+fn strength(camp: &Camp, c: &Caravan) -> f32 {
+    let party = living(camp, c);
+    let people: f32 = party
+        .iter()
+        .map(|&i| 1.0 + camp.colonists[i].skill(Work::Guard) as f32 / 4.0)
+        .sum();
+    let arms: u32 = c
+        .cargo
+        .iter()
+        .filter(|(k, _)| k.ends_with("_sword") || k.ends_with("bow") || k.ends_with("_axe"))
+        .map(|(_, n)| *n)
+        .sum();
+    people + 0.75 * arms.min(party.len() as u32) as f32
+}
+
+fn hurt(camp: &mut Camp, c: &mut Caravan, i: usize, rng: &mut Rng, amount: f32, at: u64) {
+    camp.colonists[i].body.damage(rng, amount, Damage::Cut);
+    let name = camp.colonists[i].name.clone();
+    c.record(at, Event::Injury, name.clone());
+    if !c.trip.injured.contains(&name) {
+        c.trip.injured.push(name);
+    }
+}
+
+/// Returns whether the party held the field.
+fn fight(camp: &mut Camp, c: &mut Caravan, rng: &mut Rng, threat: f32, at: u64) -> bool {
+    let strength = strength(camp, c);
+    let risk = threat / (threat + strength);
+    for i in living(camp, c) {
+        if rng.chance(risk) {
+            let amount = 4.0 + 8.0 * rng.f32();
+            hurt(camp, c, i, rng, amount, at);
+        }
+    }
+    note_deaths(camp, c);
+    rng.chance(1.0 - risk * 0.5)
+}
+
+fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
+    let mut rng = Rng::new(at ^ u64::from(c.id).wrapping_mul(0xBF58_476D_1CE4_E5B9));
+    let Purpose::Expedition { kind, .. } = c.purpose else {
+        c.record(at, Event::Visited, String::new());
+        return;
+    };
+    let (threat, table): (f32, &[(&str, u32)]) = match kind {
+        ExpeditionKind::Scout => (0.5, &[]),
+        ExpeditionKind::Resource => (
+            1.0,
+            &[
+                ("minecraft:coal", 8),
+                ("minecraft:raw_iron", 6),
+                ("minecraft:cobblestone", 16),
+            ],
+        ),
+        ExpeditionKind::Event => (2.0, &[(SILVER, 40), ("minecraft:bread", 4)]),
+        ExpeditionKind::Ruins => (3.0, &[(SILVER, 60), ("minecraft:iron_ingot", 6)]),
+    };
+    let won = fight(camp, c, &mut rng, threat, at);
+    let party = living(camp, c);
+    if !won || party.is_empty() {
+        c.record(at, Event::Repelled, String::new());
+        return;
+    }
+    let mut free = party_capacity(camp, &c.members, &c.animals, None) - total_load(&c.cargo, 0);
+    for &(item, each) in table {
+        let want = each * party.len() as u32;
+        let count = want.min((free / item_weight(item)).max(0.0) as u32);
+        if count == 0 {
+            continue;
+        }
+        free -= item_weight(item) * count as f32;
+        *c.trip.loot.entry(item.to_owned()).or_default() += count;
+    }
+    c.record(at, Event::Loot, String::new());
+}
+
+fn finish(camp: &mut Camp, c: &mut Caravan, now: u64) {
+    note_deaths(camp, c);
+    let survivors = living(camp, c);
+    if !survivors.is_empty() {
+        for (item, &n) in c.cargo.iter().chain(c.trip.loot.iter()) {
+            *camp.rt.refunds.entry(item.clone()).or_default() += n;
+        }
+    }
+    for i in survivors.iter().copied() {
+        camp.colonists[i].on_caravan = None;
+        camp.gain(i, Work::Haul, super::caravan::XP_PACK_CARAVAN, now);
+    }
+    c.state = CaravanState::Returned;
+    c.trip.returned_tick = now;
+    c.record(now, Event::Returned, String::new());
+    camp.chronicle_add(What::Caravan, format!("#{}", c.id), now);
+    camp.rt.jail.notes.push(if survivors.is_empty() {
+        line!(
+            "message.foundry_settlements.expedition_lost",
+            "Expedition #%s was lost.",
+            c.id
+        )
+    } else {
+        line!(
+            "message.foundry_settlements.expedition_returned",
+            "Expedition #%s has returned. Its report is in the caravan window.",
+            c.id
+        )
+    });
+    camp.rt.replan = true;
+}
+
+fn prune(camp: &mut Camp) {
+    let mut extra = camp
+        .caravans
+        .iter()
+        .filter(|c| c.state == CaravanState::Returned)
+        .count()
+        .saturating_sub(REPORTS_KEPT);
+    camp.caravans.retain(|c| {
+        let drop = extra > 0 && c.state == CaravanState::Returned;
+        if drop {
+            extra -= 1;
+        }
+        !drop
+    });
+}

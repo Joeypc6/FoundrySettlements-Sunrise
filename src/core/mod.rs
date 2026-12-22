@@ -39,6 +39,7 @@ pub mod building;
 pub mod burns;
 pub mod camp;
 pub mod caravan;
+pub mod caravan_travel;
 pub mod attack_speed;
 pub mod ground_stock;
 pub mod loose_items;
@@ -74,6 +75,7 @@ pub mod chores;
 pub mod idle_work;
 pub mod loiter;
 pub mod chronicle;
+pub mod benefits;
 pub mod construction;
 pub mod corpses;
 pub mod craft_orders;
@@ -88,6 +90,7 @@ pub mod deteriorate;
 pub mod diplomacy;
 pub mod downed;
 pub mod downed_fate;
+pub mod event_log;
 pub mod event_registry;
 pub mod event_structures;
 pub mod evolution;
@@ -145,6 +148,7 @@ pub mod jobs;
 pub mod lights;
 pub mod line;
 pub mod medical_policy;
+pub mod loadout;
 pub mod medicine_pack;
 pub mod mind;
 pub mod modules;
@@ -208,10 +212,13 @@ pub mod screens;
 pub mod sculpture;
 pub mod sculpture_materials;
 pub mod site;
+pub mod silver;
 pub mod sites;
+pub mod stack_limits;
 pub mod station_contention;
 pub mod stock;
 pub mod task_queue;
+mod trip_load;
 pub mod surgery;
 pub mod tailoring;
 pub mod loom_orders;
@@ -1687,6 +1694,11 @@ pub trait World {
         let _ = (at, loot_table, item, count, crates);
         0
     }
+    /// Lightning on the surface of column (`x`, `z`); where it hit, None when unloaded or refused.
+    fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
+        let _ = (x, z);
+        None
+    }
     fn event_short_circuit(&mut self, at: Pos, radius: u32) -> bool {
         let _ = (at, radius);
         true
@@ -2176,6 +2188,8 @@ pub const CROPS: [(&str, &str); 9] = [
 
 // RC2 traders and RC3 events.
 pub mod events;
+pub mod wild;
+pub mod weather_events;
 pub mod traders;
 pub mod titles;
 

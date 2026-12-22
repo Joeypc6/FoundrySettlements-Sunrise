@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::core::mobs::seller::{Held, SellerData, SellerDef};
-use crate::core::traders::{EMERALD, Offer};
+use crate::core::traders::{EMERALD, SILVER, Offer};
 use crate::core::Line;
 use mod_api::prelude::EntitiesHost;
 use mod_api::testing::FakeHost;
@@ -41,10 +41,10 @@ impl Till for TestTill {
 
     fn def(&self, _host: &mut dyn ServerHost, _kind: &str) -> Option<SellerDef> {
         Some(SellerDef {
-            currency: EMERALD.into(),
+            currency: SILVER.into(),
             buys: vec![EYE.into()],
             stock: vec![Offer { item: EYE.into(), lot: 4, left: 4 }],
-            purse: [60, 150],
+            purse: [600, 1500],
             ..Default::default()
         })
     }
@@ -117,7 +117,7 @@ fn she_rolls_once_and_again_only_after_three_days() {
     assert_eq!(r.serve(100), Ok(true));
     let first = r.data();
     assert_eq!(first.rolled_day, rules::stamp(0));
-    assert_eq!((first.stock.clone(), first.purse), rules::roll(&[Offer { item: EYE.into(), lot: 4, left: 4 }], [60, 150], r.uuid, 0));
+    assert_eq!((first.stock.clone(), first.purse), rules::roll(&[Offer { item: EYE.into(), lot: 4, left: 4 }], [600, 1500], r.uuid, 0));
 
     let sold = SellerData { stock: Vec::new(), ..first };
     r.put(&sold);
@@ -136,6 +136,19 @@ fn a_witch_saved_without_buys_takes_them_and_keeps_her_closed_time() {
     assert_eq!(r.serve(10), Ok(true));
     let now = r.data();
     assert_eq!((now.buys, now.closed_until, now.stock.len()), (vec![EYE.to_owned()], 5, 1));
+    assert_eq!(now.currency, SILVER);
+}
+
+#[test]
+fn an_emerald_wallet_converts_to_silver_once() {
+    let mut r = rig(39_250);
+    let old = SellerData { kind: rules::KIND.into(), currency: EMERALD.into(), purse: 70, rolled_day: rules::stamp(0), ..Default::default() };
+    r.put(&old);
+    assert_eq!(r.serve(10), Ok(true));
+    let converted = r.data();
+    assert_eq!((converted.currency.as_str(), converted.purse, converted.rev), (SILVER, 700, old.rev + 1));
+    assert_eq!(r.serve(20), Ok(true));
+    assert_eq!(r.data(), converted);
 }
 
 #[test]

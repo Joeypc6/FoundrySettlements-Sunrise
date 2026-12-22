@@ -5,7 +5,7 @@ use super::*;
 use crate::core::mobs::piglins::{self, SADDLED_STRIDER};
 use crate::core::mobs::witch;
 use crate::core::mobs::seller::{PriceRule, plain_count};
-use crate::core::traders::{EMERALD, Offer};
+use crate::core::traders::{SILVER, Offer};
 use crate::engine::screens::closed_core;
 use crate::engine::state::{Deferred, QUEUE_TEST_LOCK, take_deferred};
 use crate::line;
@@ -195,17 +195,17 @@ fn rig(base: u128) -> Rig {
     }
     let data = SellerData {
         kind: "minecraft:witch".into(),
-        currency: EMERALD.into(),
+        currency: SILVER.into(),
         buys: vec![IRON.into()],
         stock: vec![Offer { item: IRON.into(), lot: 8, left: 1 }],
-        purse: 50,
+        purse: 500,
         ..Default::default()
     };
     for m in [mob, mob + 1] {
         till.put(m, &data);
     }
     for p in [player, player + 1] {
-        till.inventory(p, &[(EMERALD, 30)]);
+        till.inventory(p, &[(SILVER, 300)]);
     }
     Rig { host, till, player, mob }
 }
@@ -253,9 +253,9 @@ fn accept_moves_money_goods_and_stock_once() {
     r.buy(p, m, 2);
     assert_eq!(r.press(p, m, Deal::Accept), None);
     let data = r.till.data(m);
-    assert_eq!((r.till.count(p, IRON), r.till.count(p, EMERALD), data.purse, data.stock_count(IRON), data.rev), (2, 25, 55, 6, 1));
+    assert_eq!((r.till.count(p, IRON), r.till.count(p, SILVER), data.purse, data.stock_count(IRON), data.rev), (2, 258, 542, 6, 1));
     assert_eq!(r.press(p, m, Deal::Accept), empty(), "the double click");
-    assert_eq!((r.till.count(p, EMERALD), r.till.data(m).rev), (25, 1));
+    assert_eq!((r.till.count(p, SILVER), r.till.data(m).rev), (258, 1));
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn a_stale_rev_and_an_accept_across_a_redraw_charge_nothing() {
     r.show(p, m, true);
     assert_eq!(r.cart(p), Some(BTreeMap::new()), "a new rev starts an empty cart");
     assert_eq!(r.press(p, m, Deal::Accept), empty());
-    assert_eq!((r.till.count(p, EMERALD), r.till.slot_writes.get()), (30, 0));
+    assert_eq!((r.till.count(p, SILVER), r.till.slot_writes.get()), (300, 0));
 }
 
 #[test]
@@ -298,7 +298,7 @@ fn two_sellers_stay_separate_and_one_last_lot_sells_once() {
     r.buy(b, m, 8);
     assert_eq!(r.press(a, m, Deal::Accept), None);
     assert_eq!(r.press(b, m, Deal::Accept), changed());
-    assert_eq!((r.till.count(a, IRON), r.till.count(b, IRON), r.till.count(b, EMERALD)), (8, 0, 30));
+    assert_eq!((r.till.count(a, IRON), r.till.count(b, IRON), r.till.count(b, SILVER)), (8, 0, 300));
     r.show(b, m, true);
     r.buy(b, m, 1);
     assert_eq!(r.press(b, m, Deal::Accept), empty(), "sold out clamps the cart to nothing");
@@ -314,7 +314,7 @@ fn a_failed_second_slot_write_rolls_back_slots_and_data() {
     r.till.fail_slot_write.set(Some(2));
     assert!(r.press(p, m, Deal::Accept).is_some());
     assert_eq!(r.till.slot_writes.get(), 1, "the first write happened");
-    assert_eq!((r.till.count(p, EMERALD), r.till.count(p, IRON), r.till.data(m).rev), (30, 0, 0));
+    assert_eq!((r.till.count(p, SILVER), r.till.count(p, IRON), r.till.data(m).rev), (300, 0, 0));
     assert_eq!(r.cart(p), Some(BTreeMap::from([(IRON.to_owned(), 2)])));
 }
 
@@ -327,7 +327,7 @@ fn a_failed_attachment_write_rolls_back_the_inventory() {
     r.till.fail_data_write.set(true);
     assert!(r.press(p, m, Deal::Accept).is_some());
     assert_eq!(r.till.slot_writes.get(), 2, "both slot writes happened before the failure");
-    assert_eq!((r.till.count(p, EMERALD), r.till.count(p, IRON), r.till.data(m).rev), (30, 0, 0));
+    assert_eq!((r.till.count(p, SILVER), r.till.count(p, IRON), r.till.data(m).rev), (300, 0, 0));
 }
 
 #[test]
@@ -349,7 +349,7 @@ fn a_full_inventory_refuses_and_writes_nothing() {
     let mut r = rig(37_400);
     let (p, m) = (r.player, r.mob);
     let mut stacks = vec![("minecraft:dirt", 64); trade::SLOTS as usize];
-    stacks[0] = (EMERALD, 30);
+    stacks[0] = (SILVER, 300);
     r.till.inventory(p, &stacks);
     r.show(p, m, false);
     r.buy(p, m, 2);
@@ -368,7 +368,7 @@ fn a_gone_mob_closes_the_window_and_charges_nothing() {
     assert_eq!(r.till.told.lock().unwrap().as_slice(), [(p, gone())]);
     assert_eq!(r.cart(p), None);
     assert!(view(&r.till, &mut r.host, p, m, false, 0).is_none());
-    assert_eq!(r.till.count(p, EMERALD), 30);
+    assert_eq!(r.till.count(p, SILVER), 300);
 }
 
 #[test]
@@ -385,7 +385,7 @@ fn logout_and_another_screen_drop_the_session() {
     r.show(p, m + 1, true);
     assert_eq!(r.press(p, m, Deal::Accept), None, "the other mob's screen is open");
     assert_eq!(r.cart(p), Some(BTreeMap::new()));
-    assert_eq!(r.till.count(p, EMERALD), 30);
+    assert_eq!(r.till.count(p, SILVER), 300);
 }
 
 #[test]
@@ -414,7 +414,7 @@ fn a_saved_seller_survives_the_codec_and_bad_data_is_never_reseeded() {
     assert_eq!(from_saved(&bad), None);
     assert_eq!(from_saved(&Compound::new()), None);
 
-    r.till.def = Some(SellerDef { currency: EMERALD.into(), purse: [5, 5], ..Default::default() });
+    r.till.def = Some(SellerDef { currency: SILVER.into(), purse: [5, 5], ..Default::default() });
     let entity = r.host.entity(r.till.entities[&m]).unwrap();
     for saved in [bad, to_saved(&SellerData::default()).unwrap()] {
         r.till.store.lock().unwrap().mobs.insert(entity.id().get(), saved.clone());
@@ -769,12 +769,12 @@ fn a_data_map_row_is_the_seller_def_and_a_missing_or_invalid_one_is_no_seller() 
     host.map.insert("minecraft:cow".into(), tag(&::serde_json::json!({ "purse": "lots" })));
     let def = Game.def(&mut host, "minecraft:witch").unwrap();
     let offer = |item: &str| Offer { item: item.into(), lot: 8, left: 4 };
-    assert_eq!(def.currency, EMERALD);
+    assert_eq!(def.currency, SILVER);
     assert_eq!(def.buys.len(), 4);
     assert_eq!(def.price, PriceRule::default());
     assert_eq!(def.stock[..2], [offer("minecraft:redstone"), offer("minecraft:glowstone_dust")]);
     assert_eq!(def.stock.len(), 5);
-    assert_eq!(def.purse, [60, 150]);
+    assert_eq!(def.purse, [600, 1500]);
     for kind in ["minecraft:piglin", "minecraft:cow", "minecraft:pig"] {
         assert!(Game.def(&mut host, kind).is_none(), "{kind}");
     }

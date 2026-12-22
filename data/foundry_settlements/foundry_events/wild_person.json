@@ -1,0 +1,16 @@
+{
+  "category": "good",
+  "weight": 0.6,
+  "cooldown_days": 6,
+  "dimensions": ["minecraft:overworld"],
+  "requires": {
+    "room": true,
+    "no_active_guest": "wild_person"
+  },
+  "effects": [
+    {
+      "type": "guest",
+      "kind": "wild_person"
+    }
+  ]
+}

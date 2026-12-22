@@ -75,3 +75,15 @@ fn a_blocked_spot_pauses_the_station_and_a_cleared_one_resumes_it() {
     assert!(!camp.work_spot_blocked(&m, [1, 64, 1]), "a block no order built has no spot");
     assert!(work_spot::is_station(SMOKER));
 }
+
+#[test]
+fn only_placed_stations_get_a_work_area_once() {
+    let mut camp = Camp::new(7, "Test", CENTER);
+    camp.place_order(station_bp(SMOKER), [10, 64, 10], 0, None, &[], None).unwrap();
+    let candidates = camp.spot_candidates();
+    assert_eq!(candidates, vec![([10, 64, 10], [10, 64, 9])]);
+    assert!(work_spot::placed_areas(&candidates, |_| None).is_empty());
+    assert!(work_spot::placed_areas(&candidates, |_| Some("minecraft:stone".into())).is_empty());
+    let areas = work_spot::placed_areas(&candidates, |_| Some(SMOKER.into()));
+    assert_eq!(areas, vec![work_spot::WorkArea { spot: [10, 64, 9], station: SMOKER.into() }]);
+}

@@ -14,9 +14,12 @@ use crate::core::prison::Kind as PrisonKind;
 use crate::core::rules::Rules;
 use crate::core::temperature::{Climate, Dim, outdoor_c};
 use crate::core::traders::{
-    Act, DAY, EMERALD, Kind as TraderKind, TradeState, prisoner_sell_price, sell_price,
+    Act, DAY, EMERALD, SILVER, Kind as TraderKind, TradeState, prisoner_sell_price, sell_price,
 };
-use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, World};
+use crate::core::events::Rescue;
+use crate::core::jail::Duty;
+use crate::core::wild::TAME_RETRY;
+use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, Work, World};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -24,6 +27,7 @@ use std::sync::Arc;
 struct EventMockWorld {
     time: u64,
     next_guest: u128,
+    guest_at: Option<Vec3>,
     climate: Option<Climate>,
     spawned_mobs: Vec<(String, Pos, u32, MobDisposition)>,
     spawned_items: Vec<(Pos, Option<String>, Option<String>, u32, bool)>,
@@ -32,6 +36,7 @@ struct EventMockWorld {
     crop_blights: Vec<(Pos, u32, u64)>,
     weather_accept: bool,
     weather_calls: Vec<(i32, i32, bool, bool)>,
+    strikes: Vec<[i32; 2]>,
     structure_size: Option<Pos>,
     structure_blocked: bool,
     placed: Vec<(String, Pos)>,
@@ -52,6 +57,10 @@ impl World for EventMockWorld {
     fn event_run_function(&mut self, id: &str) -> bool {
         self.functions.push(id.to_owned());
         true
+    }
+    fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
+        self.strikes.push([x, z]);
+        Some([x, 64, z])
     }
     fn event_set_weather(&mut self, clear: i32, duration: i32, rain: bool, thunder: bool) -> bool {
         self.weather_calls.push((clear, duration, rain, thunder));
@@ -108,6 +117,9 @@ impl World for EventMockWorld {
     fn guest_spawn(&mut self, _name: &str, _at: Vec3) -> Result<u128, Reason> {
         self.next_guest += 1;
         Ok(1000 + self.next_guest)
+    }
+    fn guest_pos(&self, _uuid: u128) -> Option<Vec3> {
+        self.guest_at
     }
     fn spawn_raiders(&mut self, _at: Pos, n: u32) -> u32 {
         self.spawned_raiders += n;
@@ -285,7 +297,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 25, "expected 25 shipped events, got {count}");
+    assert_eq!(count, 28, "expected 28 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -313,6 +325,8 @@ fn shipped_event_files_parse_and_validate() {
         "social_letter",
         "long_winter",
         "tax_collector",
+        "lightning_storm",
+        "drought",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");
@@ -1036,7 +1050,7 @@ fn tax_collector_comes_from_a_civil_settlement_and_sells_nothing() {
     assert_eq!(car.kind, TraderKind::TaxCollector);
     assert_eq!(car.faction, civil());
     assert!(car.offers.is_empty() && car.captives.is_empty());
-    assert!((120..200).contains(&car.purse), "{}", car.purse);
+    assert!((1_200..2_000).contains(&car.purse), "{}", car.purse);
     assert!(camp.trade.guests.iter().all(|g| g.role == Role::Escort));
     let saved = serde_json::to_string(&camp.trade).unwrap();
     let loaded: TradeState = serde_json::from_str(&saved).unwrap();
@@ -1095,10 +1109,10 @@ fn tax_collector_gold_sale_raises_goodwill_once() {
     let sell = Act::Sell(GOLD.to_owned());
     assert!(camp.trade_act(&sell, true, TAX_AT));
     assert!((civil_goodwill(&camp) - before - factor).abs() < 1e-3);
-    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&price));
+    assert_eq!(camp.rt.trade.stock.get(SILVER), Some(&price));
     assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, purse - price);
     assert!(!camp.trade_act(&sell, true, TAX_AT));
-    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&price));
+    assert_eq!(camp.rt.trade.stock.get(SILVER), Some(&price));
 }
 
 #[test]
@@ -1113,7 +1127,7 @@ fn tax_collector_cart_sells_gold_once_and_its_purse_runs_out() {
     assert!(camp.trade_act(&Act::Accept, false, TAX_AT));
     assert!(!camp.trade_act(&Act::Accept, false, TAX_AT));
     assert_eq!(camp.rt.trade.stock.get(GOLD), Some(&0));
-    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&purse));
+    assert_eq!(camp.rt.trade.stock.get(SILVER), Some(&purse));
     assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, 0);
     camp.rt.trade.stock.insert(GOLD.to_owned(), 64);
     assert!(!camp.trade_act(&Act::Sell(GOLD.to_owned()), true, TAX_AT));
@@ -1133,7 +1147,7 @@ fn tax_collector_takes_each_prisoner_once() {
     assert!(camp.trade_act(&Act::Accept, false, TAX_AT));
     camp.trade_act(&toggle, false, TAX_AT);
     assert!(!camp.trade_act(&Act::Accept, false, TAX_AT));
-    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&price));
+    assert_eq!(camp.rt.trade.stock.get(SILVER), Some(&price));
     assert!(camp.colonists.iter().all(|c| c.id != id));
 }
 
@@ -1147,7 +1161,7 @@ fn tax_collector_leaves_ordinary_caravans_alone() {
     assert_eq!(FactionKind::CivilSettlement.trader_kinds(), [Bulk, Exotic, Slaver]);
     assert_eq!(TraderKind::ALL.map(|k| k.pool().len()), [20, 14, 13, 6]);
     assert_eq!(TraderKind::ALL.map(TraderKind::accepts_prisoners), [false, false, false, true]);
-    assert_eq!(TraderKind::ALL.map(|k| k.purse(0)), [80, 60, 160, 100]);
+    assert_eq!(TraderKind::ALL.map(|k| k.purse(0)), [800, 600, 1_600, 1_000]);
     for item in [GOLD, "minecraft:gold_nugget", "minecraft:gold_block", "minecraft:raw_gold"] {
         assert!(TaxCollector.accepts_item(item), "{item}");
     }
@@ -1155,4 +1169,187 @@ fn tax_collector_leaves_ordinary_caravans_alone() {
         assert!(!TaxCollector.accepts_item(item), "{item}");
     }
     assert!(!TaxCollector.accepts_animals());
+}
+
+fn logged(json: &str) -> crate::core::event_registry::EventDef {
+    parse_event("test:logged", json).unwrap()
+}
+
+#[test]
+fn event_log_keeps_the_newest_thirty_with_letter_and_outcome() {
+    use crate::core::event_log::{MAX_ENTRIES, Outcome};
+    let whole = logged(
+        r#"{"category":"good","letter":{"key":"message.test.x","fallback":"A thing happened.","kind":"good"},
+            "effects":[{"type":"mood","thought":"test_mood","raw":2}]}"#,
+    );
+    let half = logged(
+        r#"{"category":"neutral","effects":[{"type":"mood","thought":"test_mood","raw":2},
+            {"type":"weather","kind":"clear","duration_ticks":100}]}"#,
+    );
+    let failed = logged(r#"{"category":"neutral","effects":[{"type":"weather","kind":"clear","duration_ticks":100}]}"#);
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld::default();
+    assert!(!camp.fire_event_def(&mut w, DAY, &failed, None, true));
+    assert!(camp.trade.events.log.is_empty());
+    for n in 0..MAX_ENTRIES as u64 + 2 {
+        assert!(camp.fire_event_def(&mut w, n, &whole, None, true));
+    }
+    assert!(camp.fire_event_def(&mut w, 100, &half, None, true));
+    let log = &camp.trade.events.log;
+    assert_eq!(log.len(), MAX_ENTRIES);
+    assert_eq!(log[0].at, 3);
+    assert_eq!(log[0].outcome, Outcome::Done);
+    assert_eq!(log[0].letter.as_ref().unwrap().fallback, "A thing happened.");
+    assert_eq!((log[MAX_ENTRIES - 1].at, log[MAX_ENTRIES - 1].outcome), (100, Outcome::Partial));
+}
+
+#[test]
+fn event_log_survives_a_save_and_old_saves_load_without_it() {
+    let event = logged(r#"{"category":"good","effects":[{"type":"mood","thought":"test_mood","raw":2}]}"#);
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld::default();
+    assert!(camp.fire_event_def(&mut w, DAY, &event, None, true));
+    let mut saved = serde_json::to_value(&camp.trade.events).unwrap();
+    assert_eq!(serde_json::from_value::<EventState>(saved.clone()).unwrap(), camp.trade.events);
+    saved.as_object_mut().unwrap().remove("log");
+    assert!(serde_json::from_value::<EventState>(saved).unwrap().log.is_empty());
+}
+
+#[test]
+fn events_tab_lists_the_newest_first_in_english_and_german() {
+    use crate::core::screens::{Live, Screen};
+    use crate::core::ui::view::{Body, Txt};
+    use crate::core::ui::{build, event_log, paper::Row, registry};
+    let screen = Screen::Tab { window: registry::Window::Colony, target: 0, tab_id: registry::id_of(&event_log::TAB) };
+    let rows = |camp: &Camp| match build::view(camp, screen, camp.owner, &Live::default(), 0).unwrap().0.body {
+        Body::Zones(p) => p.rows,
+        other => panic!("not a paper page: {other:?}"),
+    };
+    let mut camp = test_camp(1);
+    assert_eq!(rows(&camp).len(), 1);
+    let mut w = EventMockWorld::default();
+    for (at, id) in [(DAY, "calm_wind"), (2 * DAY, "eerie_hum")] {
+        camp.fire_event_by_id(&mut w, at, id, None).unwrap();
+    }
+    let shown = rows(&camp);
+    assert_eq!(shown.len(), 4);
+    assert!(matches!(&shown[1], Row::Text { text, .. } if *text == Txt::key("message.foundry_settlements.event_eerie_hum")));
+    for lang in [
+        include_str!("../../../assets/foundry_settlements/lang/en_us.json"),
+        include_str!("../../../assets/foundry_settlements/lang/de_de.json"),
+    ] {
+        let lang: serde_json::Value = serde_json::from_str(lang).unwrap();
+        for name in ["events_tab", "events_empty", "events_day", "events_done", "events_partial", "event_name_crash", "event_name_heart_attack", "event_name_ransom_offer", "event_name_refugee", "event_name_visitor", "event_name_wanderer"] {
+            assert!(lang.get(format!("ui.foundry_settlements.{name}")).is_some(), "missing {name}");
+        }
+    }
+}
+
+fn wild_camp() -> (Camp, EventMockWorld) {
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: 10 * DAY, guest_at: Some([0.5, 64.0, 0.5]), ..Default::default() };
+    camp.fire_event_by_id(&mut w, 10 * DAY, "wild_person", None).unwrap();
+    assert!(matches!(camp.trade.guests[0].role, Role::Wild { .. }));
+    (camp, w)
+}
+
+#[test]
+fn only_a_skilled_handler_tames_a_wild_person() {
+    let (mut camp, mut w) = wild_camp();
+    camp.colonists[0].priorities.0[Work::Ranch.index()] = 1;
+    camp.colonists[0].set_skill(Work::Ranch, 6);
+    camp.guests_step(&mut w, 10 * DAY + 1);
+    assert!(camp.colonists[0].duty.is_none());
+    camp.colonists[0].set_skill(Work::Ranch, 7);
+    let uuid = camp.trade.guests[0].uuid;
+    let mut now = 10 * DAY + 2;
+    for _ in 0..40 {
+        camp.guests_step(&mut w, now);
+        assert!(matches!(camp.colonists[0].duty, Some(Duty::Tame { guest, .. }) if guest == uuid));
+        let (done, next) = camp.tame_round(&mut w, 0, now, uuid, now, Some([0.5, 64.0, 0.5]));
+        assert!(done && next.is_none());
+        camp.colonists[0].duty = None;
+        if camp.trade.guests.is_empty() {
+            break;
+        }
+        now += TAME_RETRY;
+    }
+    assert!(camp.trade.guests.is_empty());
+    assert_eq!(camp.colonists.len(), 2);
+}
+
+#[test]
+fn a_knocked_down_wild_person_waits_for_rescue() {
+    let (mut camp, _) = wild_camp();
+    let uuid = camp.trade.guests[0].uuid;
+    assert!(camp.knock_down_wild(uuid));
+    assert!(matches!(camp.trade.guests[0].role, Role::Survivor { rescue: Rescue::Down, capture: false, .. }));
+    assert!(!camp.knock_down_wild(uuid));
+}
+
+#[test]
+fn a_wild_person_survives_a_save_and_old_guests_still_load() {
+    let (camp, _) = wild_camp();
+    let saved = serde_json::to_string(&camp.trade).unwrap();
+    let loaded: TradeState = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded.guests, camp.trade.guests);
+    let old: Role = serde_json::from_str(r#"{"Wanderer":{"skill":"Farm","level":3}}"#).unwrap();
+    assert!(matches!(old, Role::Wanderer { level: 3, .. }));
+}
+
+#[test]
+fn lightning_storm_strikes_inside_its_circle_then_ends() {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld::default();
+    camp.rt.rules.set("events_enabled", "false").unwrap();
+    camp.fire_event_by_id(&mut w, 1_000, "lightning_storm", Some([10, 64, 10])).unwrap();
+    for now in (1_000..3_200).step_by(20) {
+        camp.events_step(&mut w, now);
+    }
+    assert!((10..=34).contains(&w.strikes.len()), "{}", w.strikes.len());
+    assert!(w.strikes.iter().all(|[x, z]| (x - 10).pow(2) + (z - 10).pow(2) <= 24 * 24));
+    assert!(camp.trade.events.storms.is_empty());
+}
+
+#[test]
+fn drought_holds_the_sky_clear_and_blocks_rain_events() {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { weather_accept: true, ..Default::default() };
+    camp.rt.rules.set("events_enabled", "false").unwrap();
+    camp.fire_event_by_id(&mut w, 1_000, "drought", None).unwrap();
+    let until = camp.trade.events.droughts[0].until;
+    assert!((337_000..=673_000).contains(&until));
+    camp.events_step(&mut w, 1_020);
+    assert_eq!(w.weather_calls.last(), Some(&((until - 1_020) as i32, 0, false, false)));
+    let mut reg = EventRegistry::empty();
+    reg.load_json("test:rain", r#"{"category":"weather","effects":[{"type":"weather","kind":"rain","duration_ticks":100}]}"#).unwrap();
+    assert!(!camp.event_def_ok(reg.get("test:rain").unwrap(), 2_000));
+    assert!(camp.event_def_ok(reg.get("test:rain").unwrap(), until));
+    camp.events_step(&mut w, until);
+    assert!(camp.trade.events.droughts.is_empty());
+}
+
+#[test]
+fn drought_halves_only_dry_farmland() {
+    use crate::core::weather_events::drought_growth_factor;
+    assert_eq!(drought_growth_factor(true, Some(0)), 0.5);
+    assert_eq!(drought_growth_factor(true, Some(7)), 1.0);
+    assert_eq!(drought_growth_factor(true, None), 1.0);
+    assert_eq!(drought_growth_factor(false, Some(0)), 1.0);
+}
+
+#[test]
+fn weather_event_state_saves_and_old_saves_load() {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { weather_accept: true, ..Default::default() };
+    camp.fire_event_by_id(&mut w, 1_000, "lightning_storm", Some([10, 64, 10])).unwrap();
+    camp.fire_event_by_id(&mut w, 1_000, "drought", None).unwrap();
+    let mut saved = serde_json::to_value(&camp.trade.events).unwrap();
+    let loaded: EventState = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(loaded, camp.trade.events);
+    let old = saved.as_object_mut().unwrap();
+    old.remove("storms");
+    old.remove("droughts");
+    let old: EventState = serde_json::from_value(saved).unwrap();
+    assert!(old.storms.is_empty() && old.droughts.is_empty());
 }

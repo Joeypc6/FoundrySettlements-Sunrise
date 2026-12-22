@@ -14,7 +14,7 @@ use crate::core::mobs::seller::{Held, SellerData, plain_count};
 use crate::core::modules::item_name;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::traders::{
-    Act, BUY_MULT, EMERALD, FURNITURE_SELL_MULT, SCULPTURE_SELL_MULT, SELL_MULT, WEAPON_SELL_MULT,
+    Act, BUY_MULT, SILVER, FURNITURE_SELL_MULT, SCULPTURE_SELL_MULT, SELL_MULT, WEAPON_SELL_MULT,
     animal_sell_price, parse_book_move, prisoner_sell_price, sell_kind_mult, social_mult,
     unit_buy_value, unit_sell_value, value,
 };
@@ -80,7 +80,7 @@ fn item_tip(item: &str, level: u32, talker: &str, accepted: bool, colony: u32, t
         if colony > 0 {
             if accepted {
                 if let Some(sv) = unit_sell_value(item, level) {
-                    lines.push(format!("Sell: {} emeralds each", fmt_price(sv)));
+                    lines.push(format!("Sell: {} silver each", fmt_price(sv)));
                 }
             } else {
                 lines.push("Trader will not buy this item".to_owned());
@@ -88,7 +88,7 @@ fn item_tip(item: &str, level: u32, talker: &str, accepted: bool, colony: u32, t
         }
         if trader > 0 {
             if let Some(bv) = unit_buy_value(item, level) {
-                lines.push(format!("Buy: {} emeralds each", fmt_price(bv)));
+                lines.push(format!("Buy: {} silver each", fmt_price(bv)));
             }
         }
         let km = sell_kind_mult(item);
@@ -99,7 +99,7 @@ fn item_tip(item: &str, level: u32, talker: &str, accepted: bool, colony: u32, t
         } else if (km - SCULPTURE_SELL_MULT).abs() < 1e-6 {
             lines.push("Sculpture sell modifier: x1.1".to_owned());
         }
-        lines.push(format!("Base value: {:.1} emeralds", f64::from(base) / 10.0));
+        lines.push(format!("Base value: {:.0} silver", f64::from(base)));
     } else {
         lines.push("Trader will not buy this item".to_owned());
     }
@@ -196,11 +196,11 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     let camp = b.camp;
     let level = camp.social_level();
     let talker = camp.talker().map_or(String::new(), |t| t.0.to_owned());
-    let emeralds = camp.rt.trade.stock.get(EMERALD).copied().unwrap_or_else(|| live.stock.get(EMERALD).copied().unwrap_or(0));
+    let silver = camp.rt.trade.stock.get(SILVER).copied().unwrap_or_else(|| live.stock.get(SILVER).copied().unwrap_or(0));
     b.push(goods(
-        EMERALD,
-        Txt::from(line!("screen.foundry_settlements.trade_treasury", "Treasury: %s emeralds", emeralds)),
-        Txt::from(line!("screen.foundry_settlements.trade_treasury_lore", "Emeralds in the stockpile pay for trade")),
+        SILVER,
+        Txt::from(line!("screen.foundry_settlements.trade_treasury", "Treasury: %s silver", silver)),
+        Txt::from(line!("screen.foundry_settlements.trade_treasury_lore", "Silver in the stockpile pays for trade")),
         lit(""),
     ));
     let trading = camp.trade.caravan.as_ref().is_some_and(|c| !c.departing);
@@ -208,7 +208,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     let gone = || Some(Txt::from(line!("message.foundry_settlements.no_caravan", "No trader is here.")));
     let sub: Txt = match &camp.trade.caravan {
         Some(car) => {
-            let purse = Txt::from(line!("screen.foundry_settlements.trade_purse", "Carries %s emeralds", car.purse));
+            let purse = Txt::from(line!("screen.foundry_settlements.trade_purse", "Carries %s silver", car.purse));
             let kind = Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(car.kind.title()), purse] };
             b.push(goods("minecraft:villager_spawn_egg", lit(car.name.clone()), kind, lit("")));
             b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_talks", "%s talks for you (level %s)", talker.clone(), level)), Tone::Muted));
@@ -239,7 +239,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             } else if empty_cart {
                 Some(Txt::from(line!("message.foundry_settlements.trade_empty", "Nothing selected to trade.")))
             } else if !summary.can_afford {
-                Some(Txt::from(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s emeralds.", summary.colony_pays)))
+                Some(Txt::from(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s silver.", summary.colony_pays)))
             } else if !summary.has_cells {
                 Some(Txt::from(line!("message.foundry_settlements.no_cell", "No free prison cell for a captive.")))
             } else {
@@ -257,13 +257,13 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             let mut merged: BTreeMap<String, (u32, u32)> = BTreeMap::new();
             if !camp.rt.trade.stock.is_empty() {
                 for (item, &n) in &camp.rt.trade.stock {
-                    if item != EMERALD && n > 0 {
+                    if item != SILVER && n > 0 {
                         merged.entry(item.clone()).or_default().0 += n;
                     }
                 }
             } else {
                 for e in &live.stock_entries {
-                    if e.item != EMERALD && e.count > 0 {
+                    if e.item != SILVER && e.count > 0 {
                         merged.entry(e.item.clone()).or_default().0 += e.count;
                     }
                 }
@@ -333,7 +333,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                     let qty = if camp.rt.trade.cart.buy_captives.contains(&i) { 1 } else { 0 };
                     let tip = Some(Txt::from(line!(
                         "screen.foundry_settlements.trade_captive_lore",
-                        "A %s captive: %s emeralds, goes to a free cell",
+                        "A %s captive: %s silver, goes to a free cell",
                         c.kind.title(),
                         c.price
                     )));
@@ -364,7 +364,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                     for (pid, name, pkind) in prisoners {
                         let price = prisoner_sell_price(pkind, level);
                         let qty = if camp.rt.trade.cart.sell_prisoners.contains(&pid) { -1 } else { 0 };
-                        let tip = Some(lit(format!("Prisoner: sell for {price} emeralds\nSelling a prisoner causes a colony mood penalty")));
+                        let tip = Some(lit(format!("Prisoner: sell for {price} silver\nSelling a prisoner causes a colony mood penalty")));
                         b.act(
                             Row::Trade {
                                 icon: "minecraft:iron_bars".to_owned(),
@@ -396,7 +396,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                         let price = animal_sell_price(&a.kind, level);
                         let qty = if camp.rt.trade.cart.sell_animals.contains(&a.uuid) { -1 } else { 0 };
                         let label = if a.name.is_empty() { item_name(&a.kind) } else { format!("{} ({})", a.name, item_name(&a.kind)) };
-                        let tip = Some(lit(format!("Tamed animal: sell for {price} emeralds")));
+                        let tip = Some(lit(format!("Tamed animal: sell for {price} silver")));
                         b.act(
                             Row::Trade {
                                 icon: "minecraft:lead".to_owned(),
@@ -487,19 +487,19 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
         let (title, sub) = match &g.role {
             Role::Hireable { skill, level, fee, .. } => {
                 let free = events::stay_done(g, camp.rt.trade.last.unwrap_or(0));
-                let cost = if free { line!("screen.foundry_settlements.trade_hire_free", "Free: stayed long enough") } else { line!("screen.foundry_settlements.trade_hire_fee", "Fee: %s emeralds", *fee) };
+                let cost = if free { line!("screen.foundry_settlements.trade_hire_free", "Free: stayed long enough") } else { line!("screen.foundry_settlements.trade_hire_fee", "Fee: %s silver", *fee) };
                 let lore = line!("screen.foundry_settlements.trade_hire_lore", "Level %s %s", *level, skill.title_line());
                 (lit(g.name.clone()), Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(lore), Txt::from(cost)] })
             }
             Role::Settler { skill, level } => {
                 let title = Txt::from(line!("gui.foundry_settlements.trade.settler", "Settler: %s %s", g.name.clone(), skill.title_line()));
                 let lore = line!("screen.foundry_settlements.trade_hire_lore", "Level %s %s", *level, skill.title_line());
-                let cost = line!("screen.foundry_settlements.trade_hire_fee", "Fee: %s emeralds", 0u32);
+                let cost = line!("screen.foundry_settlements.trade_hire_fee", "Fee: %s silver", 0u32);
                 (title, Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(lore), Txt::from(cost)] })
             }
             Role::Cured => {
                 let title = Txt::from(line!("gui.foundry_settlements.trade.cured", "Cured: %s", g.name.clone()));
-                let cost = Txt::from(line!("screen.foundry_settlements.trade_hire_fee", "Fee: %s emeralds", 0u32));
+                let cost = Txt::from(line!("screen.foundry_settlements.trade_hire_fee", "Fee: %s silver", 0u32));
                 (title, cost)
             }
             _ => continue,
