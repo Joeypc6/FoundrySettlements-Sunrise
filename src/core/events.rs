@@ -7,6 +7,7 @@
 
 use super::animals::data::{AnimalDef, is_hostile};
 use super::camp::{Camp, block_of};
+use super::event_log::{self, Outcome};
 use super::event_registry::{
     self, CropAction, EffectStep, EventCategory, EventDef, EventRegistry, EventSettings, FactionTarget, MoodTargets,
     PowerAction, SpawnAt,
@@ -271,6 +272,8 @@ pub struct EventState {
     pub markers: Vec<EventMarker>,
     #[serde(default)]
     pub last_tick: u64,
+    #[serde(default)]
+    pub log: Vec<super::event_log::Entry>,
 }
 
 fn shipped_registry() -> Arc<EventRegistry> {
@@ -644,16 +647,18 @@ impl Camp {
     pub fn fire_event_def(&mut self, w: &mut dyn World, now: u64, def: &EventDef, at: Option<Pos>, _forced: bool) -> bool {
         let seed = self.seed() ^ now.wrapping_mul(31) ^ hash_id(&def.id);
         let rolled_duration = def.duration.map(|d| d.roll_ticks(seed ^ 0xD04A));
-        let mut any_ok = false;
+        let mut done = 0;
         for (idx, step) in def.effects.iter().enumerate() {
             let step_seed = roll(seed ^ (idx as u64).wrapping_mul(0x9E37_79B9));
             if self.execute_effect(w, now, def, step, at, rolled_duration, step_seed) {
-                any_ok = true;
+                done += 1;
             }
         }
-        if !any_ok {
+        if done == 0 {
             return false;
         }
+        let outcome = if done == def.effects.len() { Outcome::Done } else { Outcome::Partial };
+        event_log::record(&mut self.trade.events.log, event_log::Entry::of(def, now, outcome));
         if let Some(letter) = &def.letter {
             let fallback = letter.fallback.clone().unwrap_or_else(|| letter.key.clone());
             self.rt.jail.notes.push(Line::lit(fallback));

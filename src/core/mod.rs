@@ -89,6 +89,7 @@ pub mod deteriorate;
 pub mod diplomacy;
 pub mod downed;
 pub mod downed_fate;
+pub mod event_log;
 pub mod event_registry;
 pub mod event_structures;
 pub mod evolution;

@@ -1156,3 +1156,77 @@ fn tax_collector_leaves_ordinary_caravans_alone() {
     }
     assert!(!TaxCollector.accepts_animals());
 }
+
+fn logged(json: &str) -> crate::core::event_registry::EventDef {
+    parse_event("test:logged", json).unwrap()
+}
+
+#[test]
+fn event_log_keeps_the_newest_thirty_with_letter_and_outcome() {
+    use crate::core::event_log::{MAX_ENTRIES, Outcome};
+    let whole = logged(
+        r#"{"category":"good","letter":{"key":"message.test.x","fallback":"A thing happened.","kind":"good"},
+            "effects":[{"type":"mood","thought":"test_mood","raw":2}]}"#,
+    );
+    let half = logged(
+        r#"{"category":"neutral","effects":[{"type":"mood","thought":"test_mood","raw":2},
+            {"type":"weather","kind":"clear","duration_ticks":100}]}"#,
+    );
+    let failed = logged(r#"{"category":"neutral","effects":[{"type":"weather","kind":"clear","duration_ticks":100}]}"#);
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld::default();
+    assert!(!camp.fire_event_def(&mut w, DAY, &failed, None, true));
+    assert!(camp.trade.events.log.is_empty());
+    for n in 0..MAX_ENTRIES as u64 + 2 {
+        assert!(camp.fire_event_def(&mut w, n, &whole, None, true));
+    }
+    assert!(camp.fire_event_def(&mut w, 100, &half, None, true));
+    let log = &camp.trade.events.log;
+    assert_eq!(log.len(), MAX_ENTRIES);
+    assert_eq!(log[0].at, 3);
+    assert_eq!(log[0].outcome, Outcome::Done);
+    assert_eq!(log[0].letter.as_ref().unwrap().fallback, "A thing happened.");
+    assert_eq!((log[MAX_ENTRIES - 1].at, log[MAX_ENTRIES - 1].outcome), (100, Outcome::Partial));
+}
+
+#[test]
+fn event_log_survives_a_save_and_old_saves_load_without_it() {
+    let event = logged(r#"{"category":"good","effects":[{"type":"mood","thought":"test_mood","raw":2}]}"#);
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld::default();
+    assert!(camp.fire_event_def(&mut w, DAY, &event, None, true));
+    let mut saved = serde_json::to_value(&camp.trade.events).unwrap();
+    assert_eq!(serde_json::from_value::<EventState>(saved.clone()).unwrap(), camp.trade.events);
+    saved.as_object_mut().unwrap().remove("log");
+    assert!(serde_json::from_value::<EventState>(saved).unwrap().log.is_empty());
+}
+
+#[test]
+fn events_tab_lists_the_newest_first_in_english_and_german() {
+    use crate::core::screens::{Live, Screen};
+    use crate::core::ui::view::{Body, Txt};
+    use crate::core::ui::{build, event_log, paper::Row, registry};
+    let screen = Screen::Tab { window: registry::Window::Colony, target: 0, tab_id: registry::id_of(&event_log::TAB) };
+    let rows = |camp: &Camp| match build::view(camp, screen, camp.owner, &Live::default(), 0).unwrap().0.body {
+        Body::Zones(p) => p.rows,
+        other => panic!("not a paper page: {other:?}"),
+    };
+    let mut camp = test_camp(1);
+    assert_eq!(rows(&camp).len(), 1);
+    let mut w = EventMockWorld::default();
+    for (at, id) in [(DAY, "calm_wind"), (2 * DAY, "eerie_hum")] {
+        camp.fire_event_by_id(&mut w, at, id, None).unwrap();
+    }
+    let shown = rows(&camp);
+    assert_eq!(shown.len(), 4);
+    assert!(matches!(&shown[1], Row::Text { text, .. } if *text == Txt::key("message.foundry_settlements.event_eerie_hum")));
+    for lang in [
+        include_str!("../../../assets/foundry_settlements/lang/en_us.json"),
+        include_str!("../../../assets/foundry_settlements/lang/de_de.json"),
+    ] {
+        let lang: serde_json::Value = serde_json::from_str(lang).unwrap();
+        for name in ["events_tab", "events_empty", "events_day", "events_done", "events_partial", "event_name_crash", "event_name_heart_attack", "event_name_ransom_offer", "event_name_refugee", "event_name_visitor", "event_name_wanderer"] {
+            assert!(lang.get(format!("ui.foundry_settlements.{name}")).is_some(), "missing {name}");
+        }
+    }
+}

@@ -324,7 +324,9 @@ fn every_button_id_maps_to_the_click_it_stands_for() {
     assert_eq!(r(&hall, Act::SheetTab, 8), Some(Click::Open(Screen::Work)));
     assert_eq!(r(&hall, Act::SheetTab, 9), Some(Click::Open(Screen::Activity)));
     assert_eq!(r(&hall, Act::SheetTab, 10), Some(Click::Open(Screen::Animals(0))));
-    assert_eq!(r(&hall, Act::SheetTab, 11), None);
+    let events = crate::core::ui::registry::id_of(&crate::core::ui::event_log::TAB);
+    assert_eq!(r(&hall, Act::SheetTab, 11), Some(Click::Open(Screen::Tab { window: crate::core::ui::registry::Window::Colony, target: 0, tab_id: events })));
+    assert_eq!(r(&hall, Act::SheetTab, 12), None);
     assert_eq!(r(&hall, Act::Close, 0), Some(Click::Close));
     for link in Link::ALL {
         assert_eq!(r(&hall, Act::Link, link.row()), Some(Click::Open(link.screen())));
