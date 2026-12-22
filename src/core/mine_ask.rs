@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 pub const ASK_COOLDOWN: u64 = super::wood_permission::ASK_COOLDOWN;
 pub const UNDERGROUND_DEPTH: i32 = 16;
+pub const KEEP_STEP: u32 = 16;
+pub const KEEP_MAX: u32 = 2048;
 const MIN_GROUND_Y: i32 = -64;
 const FULL_GROUND_SCAN_LIMIT: i64 = 512;
 
@@ -117,12 +119,30 @@ pub struct Rules {
     pub answer: Answer,
     #[serde(default)]
     pub asked_at: Option<u64>,
+    /// Cobblestone the colony wants in stock; 0 sets no target.
+    #[serde(default)]
+    pub keep_cobblestone: u32,
+    #[serde(default)]
+    pub skip_ores: bool,
 }
 
 impl Rules {
     pub fn set(&mut self, answer: Answer, now: u64) {
         self.answer = answer;
         self.asked_at = (answer == Answer::NotNow).then_some(now);
+    }
+
+    pub fn step_keep(&mut self, down: bool) {
+        self.keep_cobblestone = if down {
+            self.keep_cobblestone.saturating_sub(KEEP_STEP)
+        } else {
+            self.keep_cobblestone.saturating_add(KEEP_STEP).min(KEEP_MAX)
+        };
+    }
+
+    /// Whether a marked mine has nothing left to do: the stone target is met and ores are not wanted.
+    pub fn satisfied(&self, cobblestone: u32) -> bool {
+        self.skip_ores && self.keep_cobblestone > 0 && cobblestone >= self.keep_cobblestone
     }
 
     pub fn should_ask(&self, shortage: Option<&'static str>, has_mine_zone: bool, now: u64) -> Option<&'static str> {
@@ -153,12 +173,14 @@ pub fn shortage<'a>(missing: impl IntoIterator<Item = (&'a str, u32)>) -> Option
     }
 }
 
-pub fn plan(camp: &mut Camp) {
+pub fn plan(camp: &mut Camp, cobblestone: u32) {
     let missing = camp
         .rt
         .build_supply
         .missing_items()
-        .chain(camp.rt.needs.iter().map(|(item, count)| (item.as_str(), *count)));
+        .chain(camp.rt.needs.iter().map(|(item, count)| (item.as_str(), *count)))
+        .chain([("minecraft:cobblestone", camp.mining.keep_cobblestone.saturating_sub(cobblestone))])
+        .filter(|(item, _)| !(camp.mining.skip_ores && is_ore(item)));
     let shortage = shortage(missing);
     let has_site = has_mining_site(camp);
     let now = camp.rt.planned_at;
@@ -203,6 +225,39 @@ mod tests {
     }
 
     #[test]
+    fn keep_target_asks_until_met_and_ores_can_be_turned_off() {
+        let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+        camp.mining.step_keep(false);
+        assert_eq!(camp.mining.keep_cobblestone, KEEP_STEP);
+        plan(&mut camp, KEEP_STEP);
+        assert!(camp.rt.asks.signals.is_empty());
+        plan(&mut camp, KEEP_STEP - 1);
+        assert!(camp.rt.asks.signals.iter().any(|s| s.name == "mine"));
+
+        camp.rt.asks.signals.clear();
+        camp.mining.step_keep(true);
+        camp.mining.step_keep(true);
+        assert_eq!(camp.mining.keep_cobblestone, 0);
+        camp.mining.skip_ores = true;
+        camp.rt.build_supply.set_order(1, Vec::new(), vec![("minecraft:iron_ore".into(), 2)]);
+        plan(&mut camp, 0);
+        assert!(camp.rt.asks.signals.is_empty());
+
+        for _ in 0..=KEEP_MAX / KEEP_STEP {
+            camp.mining.step_keep(false);
+        }
+        assert_eq!(camp.mining.keep_cobblestone, KEEP_MAX);
+        assert!(camp.mining.satisfied(KEEP_MAX));
+        assert!(!camp.mining.satisfied(KEEP_MAX - 1));
+    }
+
+    #[test]
+    fn saves_without_targets_load_with_no_target_and_ores_on() {
+        let rules: Rules = serde_json::from_str(r#"{"answer":"Never","asked_at":null}"#).unwrap();
+        assert_eq!((rules.keep_cobblestone, rules.skip_ores), (0, false));
+    }
+
+    #[test]
     fn answer_keys_round_trip() {
         for answer in [Answer::Unasked, Answer::NotNow, Answer::Never] {
             assert_eq!(Answer::parse(answer.key()), Some(answer));
@@ -215,19 +270,19 @@ mod tests {
         let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
         camp.rt.build_supply.set_order(1, Vec::new(), vec![("minecraft:cobblestone".into(), 4)]);
         camp.rt.planned_at = 10;
-        plan(&mut camp);
+        plan(&mut camp, 0);
         assert!(camp.rt.asks.signals.iter().any(|s| s.name == "mine"));
 
         camp.rt.asks.signals.clear();
         let bp = super::super::blueprint::hut(Work::Mine, 1);
         let order_id = camp.place_order(bp, [12, 64, 12], 0, None, &[], None).unwrap();
         assert!(has_mining_site(&camp));
-        plan(&mut camp);
+        plan(&mut camp, 0);
         assert!(camp.rt.asks.signals.is_empty());
 
         camp.finish_order(order_id, 20);
         assert!(has_mining_site(&camp));
-        plan(&mut camp);
+        plan(&mut camp, 0);
         assert!(camp.rt.asks.signals.is_empty());
     }
 
@@ -241,7 +296,7 @@ mod tests {
         assert!(has_mining_site(&loaded));
         loaded.rt.build_supply.set_order(1, Vec::new(), vec![("minecraft:cobblestone".into(), 8)]);
         loaded.rt.planned_at = 50;
-        plan(&mut loaded);
+        plan(&mut loaded, 0);
         assert!(loaded.rt.asks.signals.is_empty());
     }
 

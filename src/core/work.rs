@@ -603,6 +603,9 @@ impl Camp {
     }
 
     fn plan_mines(&self, w: &dyn World, board: &mut Vec<Job>) {
+        if self.mining.satisfied(self.stock(w, "minecraft:cobblestone")) {
+            return;
+        }
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Mine) {
             // The highest layer with anything left, so miners never dig themselves into pits.
             for y in (z.min[1]..=z.max[1]).rev() {
@@ -615,7 +618,7 @@ impl Camp {
                             let opens_hazard = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]
                                 .iter()
                                 .any(|d| w.block([p[0] + d[0], p[1] + d[1], p[2] + d[2]]).id().is_some_and(super::hazard));
-                            let skip = matches!(short(&id), "bedrock" | "water" | "lava" | "barrier") || super::hazard(&id) || opens_hazard || w.container(p).is_some() || super::infest::miner_skip_nest(self, p, &id);
+                            let skip = matches!(short(&id), "bedrock" | "water" | "lava" | "barrier") || super::hazard(&id) || opens_hazard || w.container(p).is_some() || super::infest::miner_skip_nest(self, p, &id) || (self.mining.skip_ores && is_ore(&id));
                             if !skip {
                                 layer.push((p, id));
                             }

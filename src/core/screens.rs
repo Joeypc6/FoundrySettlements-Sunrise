@@ -102,6 +102,10 @@ pub enum Click {
     Priority { id: ColonistId, work: Work },
     /// Switch the camp between priority numbers and simple on/off boxes.
     WorkMode,
+    /// The colony's cobblestone target: one step up (left click) or down (right click).
+    MiningKeep,
+    /// Whether miners dig ores.
+    MiningOres,
     /// The research window's shown branch (`tab`) and selected topic (`page`: topic + 1, 0 none); a view only.
     ResearchView { tab: u8, page: u8 },
     /// B-3: arrest this guest (by name; the prison tick does it).
@@ -364,6 +368,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
                 let now = camp.rt.last_tick.unwrap_or(0);
                 camp.note_order(*id, now);
             }
+            Some(screen)
+        }
+        Click::MiningKeep => {
+            camp.mining.step_keep(right);
+            Some(screen)
+        }
+        Click::MiningOres => {
+            camp.mining.skip_ores = !camp.mining.skip_ores;
             Some(screen)
         }
         Click::WorkMode => {

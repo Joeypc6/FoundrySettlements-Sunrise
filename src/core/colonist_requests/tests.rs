@@ -207,7 +207,7 @@ fn the_mine_question_keeps_its_old_answers_and_its_reason() {
     let mut camp = small();
     camp.rt.build_supply.set_order(1, Vec::new(), vec![("minecraft:iron_ore".into(), 2)]);
     camp.rt.planned_at = 50;
-    crate::core::mine_ask::plan(&mut camp);
+    crate::core::mine_ask::plan(&mut camp, 0);
     run::tick(&mut camp, &reg, 60);
     let open = &camp.asks.open[0];
     assert_eq!((open.kind.as_str(), open.detail.as_str()), ("foundry_settlements:mine", "message.foundry_settlements.mine_ore"));

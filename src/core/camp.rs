@@ -3001,7 +3001,8 @@ impl Camp {
         self.plan_cooking(w, &mut board);
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
-        super::mine_ask::plan(self);
+        let cobblestone = self.stock(w, "minecraft:cobblestone");
+        super::mine_ask::plan(self, cobblestone);
         self.plan_diet(w, now);
         self.plan_needs(now);
         self.plan_electrician(w, &mut board);
