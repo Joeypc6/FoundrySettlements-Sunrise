@@ -5152,6 +5152,53 @@ fn break_rules_give_each_block_its_tool_and_tier() {
 }
 
 #[test]
+fn a_break_order_uses_the_tool_the_colonist_carries() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let p = [3, 64, 3];
+    m.blocks.insert(p, BlockView::Block { id: "minecraft:obsidian".into(), mature: false });
+    m.cargo.entry(camp.colonists[0].id).or_default().insert("minecraft:diamond_pickaxe".into(), 1);
+    camp.add_block_order(&m, 7, p, BlockOrderKind::Break { expect: "minecraft:obsidian".into() }).unwrap();
+    let done = run(&mut camp, &mut m, 4000, |_, m| m.broken == vec![p]);
+    assert!(done, "{}", camp.colonists[0].status);
+}
+
+#[test]
+fn a_place_order_uses_the_block_the_colonist_carries() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let p = [3, 64, 3];
+    let id = camp.colonists[0].id;
+    m.cargo.entry(id).or_default().insert("minecraft:cobblestone".into(), 1);
+    camp.add_block_order(&m, 7, p, BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() }).unwrap();
+    let done = run(&mut camp, &mut m, 4000, |_, m| matches!(m.blocks.get(&p), Some(BlockView::Block { .. })));
+    assert!(done, "{}", camp.colonists[0].status);
+    assert_eq!(m.cargo.get(&id).and_then(|c| c.get("minecraft:cobblestone")).copied().unwrap_or(0), 0);
+}
+
+#[test]
+fn orders_stop_when_the_issuer_loses_the_right() {
+    use super::jobs::BlockOrderKind;
+    use super::permissions::Rank;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let (dig, put) = ([3, 64, 3], [5, 64, 3]);
+    stone_at(&mut m, dig);
+    let held = m.cargo.entry(camp.colonists[0].id).or_default();
+    held.insert("minecraft:wooden_pickaxe".into(), 1);
+    held.insert("minecraft:cobblestone".into(), 1);
+    camp.permissions.set_rank(2, Rank::Officer);
+    camp.add_block_order(&m, 2, dig, BlockOrderKind::Break { expect: "minecraft:stone".into() }).unwrap();
+    camp.add_block_order(&m, 2, put, BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() }).unwrap();
+    camp.permissions.set_rank(2, Rank::Neutral);
+    run(&mut camp, &mut m, 1000, |_, _| false);
+    assert!(m.broken.is_empty() && !matches!(m.blocks.get(&put), Some(BlockView::Block { .. })));
+    assert!(camp.block_orders.is_empty());
+}
+
+#[test]
 fn a_block_needing_an_unknown_tool_is_refused_not_waited_for() {
     use super::jobs::BlockOrderKind;
     let mut m = Mock::default();

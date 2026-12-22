@@ -2341,9 +2341,13 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn dig_env(&self, c: ColonistId, pos: Pos, held: Option<&str>) -> Option<crate::core::dig_time::DigEnv> {
-        let _ = held;
         let hardness = self.hardness(pos)?;
         let mut env = crate::core::dig_time::DigEnv::plain(hardness);
+        if let Some(stack) = held.and_then(|item| self.peek_tool(c, item)) {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            env.harvests = self.level.block_state(host, pos).and_then(|state| host.block_states().is_correct_tool_for_drops(&stack, state));
+        }
         let feet = self.colonist_pos(c)?;
         let below = [feet[0].floor() as i32, (feet[1] - 0.05).floor() as i32, feet[2].floor() as i32];
         env.on_ground = !self.is_water(below) && self.block(below) != BlockView::Air && feet[1] - (below[1] as f64) < 1.1;
@@ -2353,6 +2357,7 @@ impl World for SunriseWorld<'_, '_> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
         let amplifier = |id: &str| host.effect_key(id).and_then(|key| living.effect(host, key)).map(|e| e.amplifier);
+        env.break_speed = living.attribute_value(host, "minecraft:block_break_speed").map_or(1.0, |v| v as f32);
         env.haste = amplifier("minecraft:haste");
         env.fatigue = amplifier("minecraft:mining_fatigue");
         let enchants = |slot: EquipmentSlot, id: &str| -> u32 {

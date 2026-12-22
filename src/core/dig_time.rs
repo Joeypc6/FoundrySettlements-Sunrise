@@ -20,12 +20,16 @@ pub struct DigEnv {
     pub aqua_affinity: bool,
     /// Standing on solid ground.
     pub on_ground: bool,
+    /// The `block_break_speed` attribute.
+    pub break_speed: f32,
+    /// What the held stack's `minecraft:tool` rules say; None where the host can't ask.
+    pub harvests: Option<bool>,
 }
 
 impl DigEnv {
     /// A colonist on dry ground with no effects, for a block of `hardness`.
     pub fn plain(hardness: f32) -> DigEnv {
-        DigEnv { hardness, haste: None, fatigue: None, efficiency: 0, submerged: false, aqua_affinity: false, on_ground: true }
+        DigEnv { hardness, haste: None, fatigue: None, efficiency: 0, submerged: false, aqua_affinity: false, on_ground: true, break_speed: 1.0, harvests: None }
     }
 }
 
@@ -94,7 +98,7 @@ pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> O
         _ => tool_speed(t),
     });
     let correct = rule.drop_tier.is_none_or(|need| {
-        tool.is_some_and(|t| rule.tool != Some(ToolKind::Pickaxe) || pickaxe_tier(t).is_some_and(|tier| tier >= need))
+        env.harvests.unwrap_or_else(|| tool.is_some_and(|t| rule.tool != Some(ToolKind::Pickaxe) || pickaxe_tier(t).is_some_and(|tier| tier >= need)))
     });
     if speed > 1.0 && env.efficiency > 0 {
         speed += (env.efficiency * env.efficiency + 1) as f32;
@@ -105,6 +109,7 @@ pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> O
     if let Some(amp) = env.fatigue {
         speed *= [0.3, 0.09, 0.0027, 0.00081][amp.clamp(0, 3) as usize];
     }
+    speed *= env.break_speed;
     if env.submerged && !env.aqua_affinity {
         speed /= 5.0;
     }
@@ -159,6 +164,15 @@ mod tests {
         let wool = BreakRule { tool: Some(ToolKind::Shears), drop_tier: None };
         assert_eq!(t(wool, Some("minecraft:shears"), 0.8), 5);
         assert_eq!(t(wool, None, 0.8), 24);
+    }
+
+    #[test]
+    fn tool_rules_and_break_speed_override_the_name_table() {
+        let base = DigEnv::plain(1.5);
+        let wooden = Some("minecraft:wooden_pickaxe");
+        assert_eq!(ticks(STONE, wooden, &DigEnv { harvests: Some(false), ..base }), Some(75));
+        assert_eq!(ticks(STONE, None, &DigEnv { harvests: Some(true), ..base }), Some(45));
+        assert_eq!(ticks(STONE, wooden, &DigEnv { break_speed: 0.5, ..base }), Some(45));
     }
 
     #[test]
