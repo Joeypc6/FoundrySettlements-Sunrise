@@ -63,6 +63,13 @@ Each entry in `effects` is tagged by `"type"`:
 - **`crop_effect`**: affects planted crops near the colony.
   - `action` (`"blight"`, required): infects and clears crops within `radius` blocks of a planted field.
   - `radius` (integer `1..=32`, optional, default `3`): blight radius in blocks.
+- **`lightning_storm`**: strikes lightning over one area and lights what burns there.
+  - `radius` (integer `1..=64`, optional, default `24`).
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 2000, about 2 game hours).
+  - One strike every 60 to 179 ticks, on the surface or the nearest lightning rod; unloaded columns are skipped. It is dry lightning: no rain.
+- **`drought`**: keeps the weather clear and halves crop growth on dry farmland (`moisture` 0) within 128 blocks of the camp.
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 14 days).
+  - Events with a `rain` or `thunder` weather step are skipped while it lasts.
 - **`faction_goodwill`**: shifts goodwill with a world faction.
   - `faction` (`"random_friendly" | "random_non_hostile" | "random_any"` or `{ "named": "<name>" }`, default `"random_friendly"`).
   - `delta` (number, required): goodwill change.

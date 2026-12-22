@@ -36,6 +36,7 @@ struct EventMockWorld {
     crop_blights: Vec<(Pos, u32, u64)>,
     weather_accept: bool,
     weather_calls: Vec<(i32, i32, bool, bool)>,
+    strikes: Vec<[i32; 2]>,
     structure_size: Option<Pos>,
     structure_blocked: bool,
     placed: Vec<(String, Pos)>,
@@ -56,6 +57,10 @@ impl World for EventMockWorld {
     fn event_run_function(&mut self, id: &str) -> bool {
         self.functions.push(id.to_owned());
         true
+    }
+    fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
+        self.strikes.push([x, z]);
+        Some([x, 64, z])
     }
     fn event_set_weather(&mut self, clear: i32, duration: i32, rain: bool, thunder: bool) -> bool {
         self.weather_calls.push((clear, duration, rain, thunder));
@@ -320,6 +325,8 @@ fn shipped_event_files_parse_and_validate() {
         "social_letter",
         "long_winter",
         "tax_collector",
+        "lightning_storm",
+        "drought",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");
@@ -1288,4 +1295,61 @@ fn a_wild_person_survives_a_save_and_old_guests_still_load() {
     assert_eq!(loaded.guests, camp.trade.guests);
     let old: Role = serde_json::from_str(r#"{"Wanderer":{"skill":"Farm","level":3}}"#).unwrap();
     assert!(matches!(old, Role::Wanderer { level: 3, .. }));
+}
+
+#[test]
+fn lightning_storm_strikes_inside_its_circle_then_ends() {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld::default();
+    camp.rt.rules.set("events_enabled", "false").unwrap();
+    camp.fire_event_by_id(&mut w, 1_000, "lightning_storm", Some([10, 64, 10])).unwrap();
+    for now in (1_000..3_200).step_by(20) {
+        camp.events_step(&mut w, now);
+    }
+    assert!((10..=34).contains(&w.strikes.len()), "{}", w.strikes.len());
+    assert!(w.strikes.iter().all(|[x, z]| (x - 10).pow(2) + (z - 10).pow(2) <= 24 * 24));
+    assert!(camp.trade.events.storms.is_empty());
+}
+
+#[test]
+fn drought_holds_the_sky_clear_and_blocks_rain_events() {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { weather_accept: true, ..Default::default() };
+    camp.rt.rules.set("events_enabled", "false").unwrap();
+    camp.fire_event_by_id(&mut w, 1_000, "drought", None).unwrap();
+    let until = camp.trade.events.droughts[0].until;
+    assert!((337_000..=673_000).contains(&until));
+    camp.events_step(&mut w, 1_020);
+    assert_eq!(w.weather_calls.last(), Some(&((until - 1_020) as i32, 0, false, false)));
+    let mut reg = EventRegistry::empty();
+    reg.load_json("test:rain", r#"{"category":"weather","effects":[{"type":"weather","kind":"rain","duration_ticks":100}]}"#).unwrap();
+    assert!(!camp.event_def_ok(reg.get("test:rain").unwrap(), 2_000));
+    assert!(camp.event_def_ok(reg.get("test:rain").unwrap(), until));
+    camp.events_step(&mut w, until);
+    assert!(camp.trade.events.droughts.is_empty());
+}
+
+#[test]
+fn drought_halves_only_dry_farmland() {
+    use crate::core::weather_events::drought_growth_factor;
+    assert_eq!(drought_growth_factor(true, Some(0)), 0.5);
+    assert_eq!(drought_growth_factor(true, Some(7)), 1.0);
+    assert_eq!(drought_growth_factor(true, None), 1.0);
+    assert_eq!(drought_growth_factor(false, Some(0)), 1.0);
+}
+
+#[test]
+fn weather_event_state_saves_and_old_saves_load() {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { weather_accept: true, ..Default::default() };
+    camp.fire_event_by_id(&mut w, 1_000, "lightning_storm", Some([10, 64, 10])).unwrap();
+    camp.fire_event_by_id(&mut w, 1_000, "drought", None).unwrap();
+    let mut saved = serde_json::to_value(&camp.trade.events).unwrap();
+    let loaded: EventState = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(loaded, camp.trade.events);
+    let old = saved.as_object_mut().unwrap();
+    old.remove("storms");
+    old.remove("droughts");
+    let old: EventState = serde_json::from_value(saved).unwrap();
+    assert!(old.storms.is_empty() && old.droughts.is_empty());
 }

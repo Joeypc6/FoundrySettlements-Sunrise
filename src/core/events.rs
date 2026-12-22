@@ -20,6 +20,7 @@ use super::prison;
 use super::recreation::roll;
 use super::thoughts::{self, DEFAULT_MULT};
 use super::traders::{DAY, Kind as TraderKind, centre, pick_name};
+use super::weather_events::{DROUGHT_TICKS, DroughtEffect, STORM_TICKS, StormEffect};
 use super::{ColonistId, Line, Pos, WORKS, Work, World, dist2};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -276,6 +277,10 @@ pub struct EventState {
     #[serde(default)]
     pub markers: Vec<EventMarker>,
     #[serde(default)]
+    pub storms: Vec<StormEffect>,
+    #[serde(default)]
+    pub droughts: Vec<DroughtEffect>,
+    #[serde(default)]
     pub last_tick: u64,
     #[serde(default)]
     pub log: Vec<super::event_log::Entry>,
@@ -470,6 +475,9 @@ impl Camp {
         {
             return false;
         }
+        if self.event_drought(now) && def.effects.iter().any(|step| matches!(step, EffectStep::Weather { kind: event_registry::WeatherKind::Rain | event_registry::WeatherKind::Thunder, .. })) {
+            return false;
+        }
         if self.event_cooldown_left(def, now) > 0 {
             return false;
         }
@@ -560,6 +568,7 @@ impl Camp {
         for uuid in std::mem::take(&mut self.rt.trade.despawn) {
             w.guest_remove(uuid);
         }
+        self.weather_events_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
@@ -858,6 +867,27 @@ impl Camp {
                     delta: *delta,
                     until: now.saturating_add(span),
                 });
+                true
+            }
+            EffectStep::LightningStorm { radius, duration_ticks } => {
+                let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Edge, 0xE7E6 ^ seed) else { return false };
+                let span = duration_ticks.or(rolled_duration).unwrap_or(STORM_TICKS);
+                self.trade.events.storms.push(StormEffect {
+                    id: def.id.clone(),
+                    pos,
+                    radius: *radius,
+                    until: now.saturating_add(span),
+                    next: now,
+                    seed,
+                });
+                true
+            }
+            EffectStep::Drought { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DROUGHT_TICKS);
+                if !w.event_set_weather(span.min(i32::MAX as u64) as i32, 0, false, false) {
+                    return false;
+                }
+                self.trade.events.droughts.push(DroughtEffect { id: def.id.clone(), until: now.saturating_add(span) });
                 true
             }
             EffectStep::Wildlife { percent, duration_ticks } => {

@@ -3672,6 +3672,8 @@
   "message.foundry_settlements.event_heat_wave": "خيمت على المستعمرة موجة حر خانقة (الحرارة تزيد بمقدار 17 °م).",
   "message.foundry_settlements.event_cold_snap": "خيمت على المستعمرة موجة برد قارسة (الحرارة تنقص بمقدار 20 °م).",
   "message.foundry_settlements.event_long_winter": "حلّ شتاء طويل: الجو أبرد وأظلم، وتقل الحيوانات البرية.",
+  "message.foundry_settlements.event_lightning_storm": "تتجمع عاصفة رعدية: قد تشعل الصواعق الحرائق.",
+  "message.foundry_settlements.event_drought": "حلّ الجفاف: لا مطر لأسابيع، وتنمو المحاصيل غير المروية بنصف السرعة.",
   "message.foundry_settlements.event_eclipse": "أظلم الكسوف السماء. تتوقف المحاصيل وتنقطع الطاقة الشمسية.",
   "message.foundry_settlements.event_power_storm": "عاصفة مغناطيسية عطلت شبكة الكهرباء!",
   "message.foundry_settlements.event_tax_collector": "وصل جباة الضرائب: لا يشترون إلا الذهب والأسرى.",

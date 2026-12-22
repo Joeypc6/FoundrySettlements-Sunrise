@@ -11,6 +11,7 @@ use crate::core::crops as core;
 use crate::core::events::{wildlife_percent_at, wildlife_snapshot};
 use crate::core::rules::Rules;
 use crate::core::temperature::outdoor_c;
+use crate::core::weather_events;
 use mod_api::*;
 use std::sync::Mutex;
 
@@ -32,6 +33,7 @@ static CROP_CFG: Mutex<CropCfg> = Mutex::new(CropCfg { rebalance: true, growth_p
 /// does not expose `biome_at`/`biome_properties`. Crops within 128 blocks of a camp use that
 /// camp's outdoor temperature; crops outside any camp fall back to a temperate 20 C.
 static CAMP_TEMPS: Mutex<Vec<(Pos, f32, i32)>> = Mutex::new(Vec::new());
+static CAMP_DROUGHTS: Mutex<Vec<Pos>> = Mutex::new(Vec::new());
 static CAMP_WILDLIFE: Mutex<(u64, Vec<(Pos, u8)>)> = Mutex::new((0, Vec::new()));
 /// Cached `ItemKey`s for survival crop seeds so `block_drops` can add wild grass seed drops
 /// without needing `&dyn Host`.
@@ -54,6 +56,7 @@ pub fn publish_climates(host: &dyn Host, level: LevelRef, camps: &[Camp], time: 
         }
     }
     *CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()) = temps;
+    *CAMP_DROUGHTS.lock().unwrap_or_else(|e| e.into_inner()) = camps.iter().filter(|c| c.event_drought(time)).map(|c| c.center).collect();
     *CAMP_WILDLIFE.lock().unwrap_or_else(|e| e.into_inner()) = (time, wildlife_snapshot(camps, time));
     let mut keys = SEED_KEYS.lock().unwrap_or_else(|e| e.into_inner());
     if keys.is_empty() {
@@ -71,6 +74,7 @@ pub fn publish_climates(host: &dyn Host, level: LevelRef, camps: &[Camp], time: 
 pub fn reset() {
     *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner()) = CropCfg::default();
     CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    CAMP_DROUGHTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SEED_KEYS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *CAMP_WILDLIFE.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
 }
@@ -94,16 +98,28 @@ fn climate_near(pos: Pos) -> (f32, i32) {
         .map_or((20.0, 0), |(_, t, l)| (t, l))
 }
 
+fn drought_near(pos: Pos) -> bool {
+    CAMP_DROUGHTS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|c| (pos[0] - c[0]).abs() <= 128 && (pos[2] - c[2]).abs() <= 128)
+}
+
 /// `crop_grow_pre` hook: gates retuned crop random-tick growth by local temperature, light,
 /// farmland moisture/fertility, and `crop_growth_percent`.
 pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEvent<'_>) {
     let cfg = *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(block_id) = level.state_block(event.state) else { return };
-    let Some(def) = core::def(block_id) else { return };
-    if !cfg.rebalance && def.id != "foundry_settlements:healing_herb" {
-        return;
-    }
     let pos = [event.pos.x, event.pos.y, event.pos.z];
+    let below = [pos[0], pos[1] - 1, pos[2]];
+    let moisture = level.block_state(below).and_then(|st| {
+        let meta = level.block_states().metadata()?;
+        st.property(&*meta, "moisture").ok().flatten()?.parse::<u8>().ok()
+    });
+    let drought = weather_events::drought_growth_factor(drought_near(pos), moisture);
+    let def = level.state_block(event.state).and_then(core::def);
+    let Some(def) = def.filter(|d| cfg.rebalance || d.id == "foundry_settlements:healing_herb") else {
+        if drought < 1.0 && core::roll_at(pos, level.game_time().unwrap_or(0).max(0) as u64) >= drought {
+            *event.result = TriState::False;
+        }
+        return;
+    };
 
     let (temp_c, light_offset) = climate_near(pos);
 
@@ -111,19 +127,11 @@ pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEve
     let raw_light = level.raw_brightness(pos, sky_darken).clamp(0, 15);
     let light = (raw_light + light_offset).clamp(0, 15) as u8;
 
-    let below = [pos[0], pos[1] - 1, pos[2]];
-    let fertility = level
-        .block_state(below)
-        .and_then(|st| {
-            let meta = level.block_states().metadata()?;
-            let m = st.property(&*meta, "moisture").ok().flatten()?.parse::<u8>().ok()?;
-            Some(core::farmland_fertility(m))
-        })
-        .unwrap_or(core::FERTILITY_HYDRATED);
+    let fertility = moisture.map_or(core::FERTILITY_HYDRATED, core::farmland_fertility);
 
     let time = level.game_time().unwrap_or(0).max(0) as u64;
     let roll = core::roll_at(pos, time);
-    *event.result = if core::allow_growth_step(def, temp_c, light, fertility, cfg.growth_percent, roll) {
+    *event.result = if roll < core::growth_chance(def, temp_c, light, fertility, cfg.growth_percent) * drought {
         TriState::True
     } else {
         TriState::False

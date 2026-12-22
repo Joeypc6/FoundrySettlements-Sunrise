@@ -1694,6 +1694,11 @@ pub trait World {
         let _ = (at, loot_table, item, count, crates);
         0
     }
+    /// Lightning on the surface of column (`x`, `z`); where it hit, None when unloaded or refused.
+    fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
+        let _ = (x, z);
+        None
+    }
     fn event_short_circuit(&mut self, at: Pos, radius: u32) -> bool {
         let _ = (at, radius);
         true
@@ -2184,6 +2189,7 @@ pub const CROPS: [(&str, &str); 9] = [
 // RC2 traders and RC3 events.
 pub mod events;
 pub mod wild;
+pub mod weather_events;
 pub mod traders;
 pub mod titles;
 
