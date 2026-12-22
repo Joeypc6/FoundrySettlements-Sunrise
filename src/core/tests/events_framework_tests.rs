@@ -41,6 +41,8 @@ struct EventMockWorld {
     structure_blocked: bool,
     placed: Vec<(String, Pos)>,
     functions: Vec<String>,
+    roofed: bool,
+    crop: Option<Pos>,
 }
 
 impl World for EventMockWorld {
@@ -81,6 +83,12 @@ impl World for EventMockWorld {
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
     fn block(&self, p: Pos) -> BlockView {
+        if self.crop == Some(p) {
+            return BlockView::Block { id: "minecraft:wheat".into(), mature: false };
+        }
+        if self.roofed && p[1] == 70 {
+            return BlockView::Block { id: "minecraft:stone".into(), mature: false };
+        }
         if p[1] < 64 {
             BlockView::Block { id: "minecraft:grass_block".into(), mature: false }
         } else {
@@ -297,7 +305,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 29, "expected 29 shipped events, got {count}");
+    assert_eq!(count, 30, "expected 30 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -328,6 +336,7 @@ fn shipped_event_files_parse_and_validate() {
         "lightning_storm",
         "drought",
         "prison_break",
+        "ash_fall",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");
@@ -1364,4 +1373,67 @@ fn weather_event_state_saves_and_old_saves_load() {
     old.remove("droughts");
     let old: EventState = serde_json::from_value(saved).unwrap();
     assert!(old.storms.is_empty() && old.droughts.is_empty());
+}
+
+const ASH_AT: u64 = 1_000;
+
+fn ashen(w: &mut EventMockWorld) -> Camp {
+    let mut camp = test_camp(2);
+    camp.fire_event_by_id(w, ASH_AT, "ash_fall", None).unwrap();
+    camp
+}
+
+fn has_thought(camp: &Camp, key: &str) -> bool {
+    camp.colonists[0].thoughts.list.iter().any(|t| t.key == key)
+}
+
+#[test]
+fn ash_fall_lasts_between_two_and_a_half_and_ten_days() {
+    let camp = ashen(&mut EventMockWorld::default());
+    assert!((60_000..=240_000).contains(&(camp.trade.events.ash.until - ASH_AT)));
+}
+
+#[test]
+fn ash_fall_hurts_only_those_without_a_roof() {
+    let mut w = EventMockWorld { roofed: true, ..Default::default() };
+    let mut camp = ashen(&mut w);
+    camp.ash_pass(&mut w, ASH_AT);
+    assert_eq!(camp.colonists[0].ash_sickness, 0.0);
+    assert!(!has_thought(&camp, "ash_outdoors"));
+    w.roofed = false;
+    for n in 1..=200 {
+        camp.ash_pass(&mut w, ASH_AT + n * 200);
+    }
+    assert!(has_thought(&camp, "ash_outdoors"));
+    assert!(has_thought(&camp, "ash_sickness"));
+    let sick = camp.colonists[0].ash_sickness;
+    assert!((0.3..0.4).contains(&sick), "{sick}");
+    assert!(camp.colonists[0].capacities().breathing < camp.colonists[0].body.capacities().breathing);
+    w.roofed = true;
+    camp.ash_pass(&mut w, ASH_AT + 201 * 200);
+    assert!(camp.colonists[0].ash_sickness < sick);
+}
+
+#[test]
+fn ash_fall_withers_only_unroofed_farm_crops() {
+    let crop = [2, 64, 2];
+    for roofed in [true, false] {
+        let mut w = EventMockWorld { roofed, crop: Some(crop), ..Default::default() };
+        let mut camp = ashen(&mut w);
+        camp.zones.push(crate::core::camp::Zone::new(1, crate::core::camp::ZoneKind::Farm, [2, 63, 2], [2, 63, 2]));
+        for n in 0..100 {
+            camp.ash_pass(&mut w, ASH_AT + n * 1_200);
+        }
+        assert_eq!(w.crop_blights.iter().any(|b| b.0 == crop && b.1 == 0), !roofed);
+    }
+}
+
+#[test]
+fn ash_fall_survives_a_save_and_old_saves_load() {
+    let camp = ashen(&mut EventMockWorld::default());
+    let saved = serde_json::to_string(&camp.trade.events).unwrap();
+    let loaded: EventState = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded.ash, camp.trade.events.ash);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(!old.ash.active(0));
 }

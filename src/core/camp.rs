@@ -443,6 +443,9 @@ pub struct Colonist {
     /// TS1-comfort: hypothermia and heatstroke.
     #[serde(default)]
     pub exposure: super::exposure::Exposure,
+    /// Ash sickness severity, 0..=1.
+    #[serde(default)]
+    pub ash_sickness: f32,
     /// TS2: a food poisoning in progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poison: Option<super::poison::Poison>,
@@ -526,6 +529,7 @@ impl Colonist {
     /// takes its share of consciousness as the body's own pain does.
     pub fn capacities(&self) -> super::body::Capacities {
         let mut c = self.body.capacities();
+        super::ash_fall::apply(&mut c, self.ash_sickness);
         let pain = super::exposure::apply(&mut c, &self.exposure);
         if pain > 0.0 {
             c.consciousness *= (1.0 - pain).max(0.0);
@@ -1660,6 +1664,7 @@ impl Camp {
             body_rng: super::body::Rng::new(uuid as u64 ^ BODY_RNG_UNSEEDED),
             ops: Vec::new(),
             exposure: Default::default(),
+            ash_sickness: 0.0,
             poison: None,
             meal_log: Default::default(),
             hand: None,
@@ -2370,6 +2375,7 @@ impl Camp {
         if self.rt.last_social.is_none_or(|t| now >= t + SOCIAL_EVERY || now < t) {
             self.rt.last_social = Some(now);
             self.exposure_pass(w, now);
+            self.ash_pass(w, now);
             self.observe_corpses(w, now);
             // KIDNAP (begin)
             super::captivity::social_pass(self, w, now);

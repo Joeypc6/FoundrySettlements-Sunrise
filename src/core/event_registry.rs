@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 29] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 30] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -37,9 +37,10 @@ pub const SHIPPED_EVENTS: [(&str, &str); 29] = [
     ("foundry_settlements:lightning_storm", include_str!("../../data/foundry_settlements/foundry_events/lightning_storm.json")),
     ("foundry_settlements:drought", include_str!("../../data/foundry_settlements/foundry_events/drought.json")),
     ("foundry_settlements:prison_break", include_str!("../../data/foundry_settlements/foundry_events/prison_break.json")),
+    ("foundry_settlements:ash_fall", include_str!("../../data/foundry_settlements/foundry_events/ash_fall.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 21] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 22] = [
     "weather",
     "health",
     "mood",
@@ -61,6 +62,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 21] = [
     "drought",
     "festival_lights",
     "prison_break",
+    "ash_fall",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -407,6 +409,10 @@ pub enum EffectStep {
         #[serde(default)]
         duration_ticks: Option<u64>,
     },
+    AshFall {
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
     CropEffect {
         action: CropAction,
         #[serde(default = "default_crop_radius")]
@@ -543,7 +549,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } => Ok(()),
+            EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } | EffectStep::AshFall { .. } => Ok(()),
             EffectStep::CropEffect { radius, .. } => {
                 if *radius == 0 || *radius > 32 {
                     return Err(format!("crop_effect radius ({radius}) must be in 1..=32"));

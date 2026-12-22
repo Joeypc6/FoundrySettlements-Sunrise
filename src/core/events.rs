@@ -290,6 +290,8 @@ pub struct EventState {
     #[serde(default)]
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
+    pub ash: super::ash_fall::AshState,
+    #[serde(default)]
     pub last_tick: u64,
     #[serde(default)]
     pub log: Vec<super::event_log::Entry>,
@@ -907,6 +909,11 @@ impl Camp {
                     return false;
                 }
                 self.trade.events.droughts.push(DroughtEffect { id: def.id.clone(), until: now.saturating_add(span) });
+                true
+            }
+            EffectStep::AshFall { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(super::ash_fall::ASH_TICKS);
+                self.trade.events.ash.start(now, span);
                 true
             }
             EffectStep::Wildlife { percent, duration_ticks } => {

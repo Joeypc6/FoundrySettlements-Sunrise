@@ -1,0 +1,16 @@
+{
+  "category": "weather",
+  "weight": 0.5,
+  "cooldown_days": 90,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "duration": { "ticks": [60000, 240000] },
+  "letter": {
+    "key": "message.foundry_settlements.event_ash_fall",
+    "fallback": "Ash is falling: it is miserable outside, unroofed crops wither, and breathing it makes people sick.",
+    "kind": "bad"
+  },
+  "effects": [
+    { "type": "ash_fall" }
+  ]
+}
