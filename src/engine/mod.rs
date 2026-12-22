@@ -30,6 +30,7 @@ pub mod citizens;
 pub mod wound_wire;
 mod wound_layers;
 mod wound_render;
+pub mod mob_wounds;
 pub mod climate;
 pub mod commands;
 pub mod corpse_render;
@@ -224,6 +225,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     revival::register(r);
     citizens::register(r);
     corpse_render::register(r);
+    mob_wounds::register(r);
     townhall::register(r);
     keys::register(r);
     draft::register(r);
@@ -728,6 +730,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     // FACTIONS-EVO S3
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
+    mob_wounds::sync(host, level, time);
     preview::sync(host, level, time);
     zone_tool::sync_overlays(host, level, time);
     // FILTH-FL3

@@ -399,6 +399,15 @@ impl HealthData {
 }
 
 pub const CORPSE_HP_PER_ROOT: f32 = 2.5;
+pub const MARK_CUT: u8 = 1;
+pub const MARK_BURN: u8 = 2;
+pub const MARK_FROST: u8 = 4;
+pub const MARK_DEEP_CUT: u8 = MARK_CUT << 3;
+pub const MARK_DEEP_BURN: u8 = MARK_BURN << 3;
+pub const MARK_SCAR: u8 = 64;
+const MARK_LIVE: u8 = MARK_CUT | MARK_BURN | MARK_FROST;
+/// A blow of this many body hit points leaves a severe mark.
+pub const DEEP_MARK_HP: f32 = 5.0;
 pub const BLOOD_LOSS_DOWN: f32 = 0.60;
 pub const BLOOD_LOSS_DEAD: f32 = 1.0;
 pub const PAIN_DOWN: f32 = 0.80;
@@ -423,6 +432,12 @@ pub struct BodyPartState {
     pub inside: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vital: Option<String>,
+    #[serde(default, skip_serializing_if = "no_marks")]
+    pub marks: u8,
+}
+
+fn no_marks(marks: &u8) -> bool {
+    *marks == 0
 }
 
 impl BodyPartState {
@@ -471,6 +486,7 @@ impl CreatureBody {
                 coverage: p.coverage,
                 inside: p.inside,
                 vital: p.vital.clone(),
+                marks: 0,
             });
         }
         CreatureBody { plan_id: plan_id.to_owned(), health_scale: scale, bleeds: plan.bleeds, parts, blood_loss: 0.0 }
@@ -506,6 +522,49 @@ impl CreatureBody {
         let vital_killed = self.is_dead();
         let downed = !vital_killed && self.is_downed();
         Some(HitOutcome { part: part_name, damage, destroyed, vital_killed, downed })
+    }
+
+    /// Records a wound for the mob visuals on the outer part holding `part`; true when something changed.
+    pub fn mark(&mut self, kind: u8, deep: bool, part: &str) -> bool {
+        let Some(mut idx) = self.parts.iter().position(|p| p.name == part) else { return false };
+        while self.parts[idx].inside {
+            let Some(parent) = self.parts[idx].parent else { break };
+            idx = parent;
+        }
+        let kind = kind & MARK_LIVE;
+        let part = &mut self.parts[idx];
+        let marks = part.marks | kind | if deep { kind << 3 } else { 0 };
+        if part.missing || marks == part.marks {
+            return false;
+        }
+        part.marks = marks;
+        true
+    }
+
+    /// Closes the marks of unharmed parts once the mob is at full health; a deep one may scar.
+    pub fn close_wounds(&mut self, full_health: bool, seed: u64) -> bool {
+        if !full_health {
+            return false;
+        }
+        let mut changed = false;
+        for (i, p) in self.parts.iter_mut().enumerate() {
+            if p.marks & !MARK_SCAR == 0 || p.damage > 1e-4 || p.bleed > 0.0 {
+                continue;
+            }
+            let chance = if p.marks & MARK_DEEP_BURN != 0 {
+                super::burns::burn_scar_chance(super::burns::BURN_SCAR_MIN_HP + DEEP_MARK_HP, None)
+            } else if p.marks & MARK_DEEP_CUT != 0 {
+                super::body::scar_chance(2.0 * DEEP_MARK_HP)
+            } else {
+                0.0
+            };
+            if Rng::new(seed ^ i as u64).f32() < chance {
+                p.marks |= MARK_SCAR;
+            }
+            p.marks &= MARK_SCAR;
+            changed = true;
+        }
+        changed
     }
 
     fn pick_part(&self, rng: &mut Rng) -> Option<usize> {

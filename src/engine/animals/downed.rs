@@ -6,6 +6,8 @@ use crate::core::animals::knock::{
 };
 use crate::core::animals::{Settings, TAG_CORPSE, TAG_DOWNED};
 use crate::core::animals::rescue::rest_bonus;
+use crate::core::body::{Damage, HitKind, damage_kind};
+use crate::core::health::{DEEP_MARK_HP, MARK_BURN, MARK_CUT, MARK_FROST};
 use crate::engine::state::{State, try_with_state};
 use mod_api::*;
 use std::collections::{HashMap, HashSet};
@@ -45,7 +47,7 @@ static SETTINGS: RwLock<Settings> = RwLock::new(Settings {
 static AIR_ITEM: RwLock<Option<ItemKey>> = RwLock::new(None);
 static LAST_BLUNT: Mutex<Option<HashMap<u32, bool>>> = Mutex::new(None);
 static LOW_HEALTH: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
-static BODY_HITS: Mutex<Vec<(u32, f32, bool)>> = Mutex::new(Vec::new());
+static BODY_HITS: Mutex<Vec<(u32, f32, bool, u8)>> = Mutex::new(Vec::new());
 static FORCED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 static ON_BED: RwLock<Option<HashMap<u32, f32>>> = RwLock::new(None);
 static BLEEDING: RwLock<Option<HashSet<u32>>> = RwLock::new(None);
@@ -142,6 +144,18 @@ fn set_bleeding(entity: u32, active: bool) {
 
 fn is_bleeding_cached(entity: u32) -> bool {
     BLEEDING.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&entity))
+}
+
+fn wound_mark(damage_type: &str, sharp: bool) -> u8 {
+    if matches!(damage_kind(damage_type, None, None), HitKind::Wound(Damage::Burn)) {
+        MARK_BURN
+    } else if crate::core::short(damage_type) == "freeze" {
+        MARK_FROST
+    } else if sharp {
+        MARK_CUT
+    } else {
+        0
+    }
 }
 
 fn is_sharp_damage(damage_type: &str, blunt: bool) -> bool {
@@ -350,7 +364,7 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     {
         let mut hits = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         if hits.len() < MAP_CAP {
-            hits.push((id, dmg, sharp));
+            hits.push((id, dmg, sharp, wound_mark(event.source.damage_type, sharp)));
         }
     }
     let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return };
@@ -515,7 +529,7 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
         let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *queue)
     };
-    for (id, dmg, sharp) in hits {
+    for (id, dmg, sharp, mark) in hits {
         let Some(entity) = host.entity(id) else { continue };
         let Some(living) = host.living(entity) else { continue };
         if living.alive(&*host) != Some(true) {
@@ -537,6 +551,9 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
         let Some(body) = data.body.as_mut() else { continue };
         let seed = now ^ (u64::from(id) << 13) ^ ROLL_SEQ.fetch_add(1, Ordering::Relaxed);
         let Some(outcome) = body.hit(dmg, sharp, seed) else { continue };
+        if mark != 0 {
+            body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part);
+        }
         let bleeding = body.bleed_rate() > 0.0 || body.blood_loss > 0.0;
         set_bleeding(id, bleeding);
         super::write(host, entity, &data);
@@ -676,6 +693,15 @@ mod tests {
         let spot = rest_bonus(crate::core::animals::ANIMAL_SLEEPING_SPOT).map(bed_extra_ticks);
         assert_eq!(bed, Some(BED_TICK_STEP));
         assert_eq!(spot, Some(BED_TICK_STEP / 2));
+    }
+
+    #[test]
+    fn damage_types_pick_the_wound_mark() {
+        assert_eq!(wound_mark("minecraft:on_fire", false), MARK_BURN);
+        assert_eq!(wound_mark("minecraft:fireball", true), MARK_BURN);
+        assert_eq!(wound_mark("minecraft:freeze", false), MARK_FROST);
+        assert_eq!(wound_mark("minecraft:player_attack", true), MARK_CUT);
+        assert_eq!(wound_mark("minecraft:fall", false), 0);
     }
 
     #[test]

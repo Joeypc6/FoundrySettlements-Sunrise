@@ -474,6 +474,7 @@ impl Hooks for Mod {
     fn register_entity_layers(&self, _context: &RegistrationContext, event: &mut RegisterEntityLayersEvent<'_>) {
         engine::citizens::register_layers(event.layers);
         engine::raider_render::register_layers(event.layers);
+        engine::mob_wounds::register_layers(event.layers);
     }
 
     /// The colonists are drawn as MineColonies' citizens: the villager body under them is hidden.
@@ -503,6 +504,7 @@ impl Hooks for Mod {
         engine::zone_tool::client_tick(host);
         engine::hitscan::debug::client_tick(&*host);
         engine::gore_client::client_tick(host);
+        engine::mob_wounds::client_tick(host);
         engine::animals::lying_client::client_tick(host);
         engine::burns::client_tick(host);
         engine::jade::client_tick(host);
@@ -520,6 +522,7 @@ impl Hooks for Mod {
         engine::titles::clear();
         engine::corpse_render::clear();
         engine::animals::lying_client::clear();
+        engine::mob_wounds::clear();
         engine::zone_tool::clear_client();
         engine::hitscan::debug::clear_client();
     }
