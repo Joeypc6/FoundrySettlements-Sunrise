@@ -104,6 +104,16 @@ impl Camp {
                     };
                     self.wardrobe.push(g);
                 }
+                if real.is_empty() {
+                    continue;
+                }
+                // Stacks marked by component (a command's) have no limbo record to carry the taint.
+                let marked: u32 = self.rt.stockpiles.iter().map(|&p| w.tainted_in(p, &item)).chain(crew.iter().map(|&c| w.tainted_cargo(c, &item))).sum();
+                let mine = |g: &Garment| g.kind == kind && g.material == material;
+                let known = self.wardrobe.iter().filter(|&g| mine(g) && g.tainted).count();
+                for g in self.wardrobe.iter_mut().rev().filter(|g| mine(g) && !g.tainted).take((marked as usize).saturating_sub(known)) {
+                    g.tainted = true;
+                }
             }
         }
     }
