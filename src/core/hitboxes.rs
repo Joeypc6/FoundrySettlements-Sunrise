@@ -73,12 +73,13 @@ pub struct TargetTransform {
     pub pose: Pose,
 }
 
-/// Standing humanoid hitboxes (10 boxes; total height ~1.90 m, matching the 0.6 x 1.95 colonist hull).
+/// Standing humanoid hitboxes (11 boxes; total height ~1.90 m, matching the 0.6 x 1.95 colonist hull).
 ///
 /// Local space: `+X` = left, `-X` = right, `+Y` = up from feet, `+Z` = front.
-const STANDING_BOXES: [PartBox; 10] = [
-    PartBox { kind: Kind::Head, side: Side::Center, min: [-0.20, 1.45, -0.20], max: [0.20, 1.90, 0.20] },
-    PartBox { kind: Kind::Torso, side: Side::Center, min: [-0.22, 0.72, -0.14], max: [0.22, 1.45, 0.14] },
+const STANDING_BOXES: [PartBox; 11] = [
+    PartBox { kind: Kind::Head, side: Side::Center, min: [-0.20, 1.50, -0.20], max: [0.20, 1.90, 0.20] },
+    PartBox { kind: Kind::Neck, side: Side::Center, min: [-0.10, 1.38, -0.10], max: [0.10, 1.50, 0.10] },
+    PartBox { kind: Kind::Torso, side: Side::Center, min: [-0.22, 0.72, -0.14], max: [0.22, 1.38, 0.14] },
     PartBox { kind: Kind::Arm, side: Side::Left, min: [0.22, 0.92, -0.12], max: [0.40, 1.44, 0.12] },
     PartBox { kind: Kind::Hand, side: Side::Left, min: [0.22, 0.70, -0.11], max: [0.40, 0.92, 0.11] },
     PartBox { kind: Kind::Arm, side: Side::Right, min: [-0.40, 0.92, -0.12], max: [-0.22, 1.44, 0.12] },
@@ -89,10 +90,11 @@ const STANDING_BOXES: [PartBox; 10] = [
     PartBox { kind: Kind::Foot, side: Side::Right, min: [-0.22, 0.00, -0.14], max: [0.00, 0.22, 0.18] },
 ];
 
-/// Crouching humanoid hitboxes (10 boxes; total height ~1.52 m).
-const CROUCHING_BOXES: [PartBox; 10] = [
-    PartBox { kind: Kind::Head, side: Side::Center, min: [-0.20, 1.12, -0.12], max: [0.20, 1.52, 0.28] },
-    PartBox { kind: Kind::Torso, side: Side::Center, min: [-0.22, 0.56, -0.16], max: [0.22, 1.12, 0.18] },
+/// Crouching humanoid hitboxes (11 boxes; total height ~1.52 m).
+const CROUCHING_BOXES: [PartBox; 11] = [
+    PartBox { kind: Kind::Head, side: Side::Center, min: [-0.20, 1.18, -0.12], max: [0.20, 1.52, 0.28] },
+    PartBox { kind: Kind::Neck, side: Side::Center, min: [-0.10, 1.08, -0.08], max: [0.10, 1.18, 0.12] },
+    PartBox { kind: Kind::Torso, side: Side::Center, min: [-0.22, 0.56, -0.16], max: [0.22, 1.08, 0.18] },
     PartBox { kind: Kind::Arm, side: Side::Left, min: [0.22, 0.74, -0.10], max: [0.40, 1.12, 0.16] },
     PartBox { kind: Kind::Hand, side: Side::Left, min: [0.22, 0.54, -0.08], max: [0.40, 0.74, 0.18] },
     PartBox { kind: Kind::Arm, side: Side::Right, min: [-0.40, 0.74, -0.10], max: [-0.22, 1.12, 0.16] },
@@ -103,10 +105,11 @@ const CROUCHING_BOXES: [PartBox; 10] = [
     PartBox { kind: Kind::Foot, side: Side::Right, min: [-0.22, 0.00, -0.16], max: [0.00, 0.18, 0.16] },
 ];
 
-/// Prone / crawling humanoid hitboxes (10 boxes; height <= 0.56 m, lying along `+Z` forward).
-const PRONE_BOXES: [PartBox; 10] = [
-    PartBox { kind: Kind::Head, side: Side::Center, min: [-0.20, 0.10, 0.45], max: [0.20, 0.52, 0.88] },
-    PartBox { kind: Kind::Torso, side: Side::Center, min: [-0.22, 0.08, -0.20], max: [0.22, 0.48, 0.45] },
+/// Prone / crawling humanoid hitboxes (11 boxes; height <= 0.56 m, lying along `+Z` forward).
+const PRONE_BOXES: [PartBox; 11] = [
+    PartBox { kind: Kind::Head, side: Side::Center, min: [-0.20, 0.10, 0.52], max: [0.20, 0.52, 0.88] },
+    PartBox { kind: Kind::Neck, side: Side::Center, min: [-0.10, 0.12, 0.40], max: [0.10, 0.42, 0.52] },
+    PartBox { kind: Kind::Torso, side: Side::Center, min: [-0.22, 0.08, -0.20], max: [0.22, 0.48, 0.40] },
     PartBox { kind: Kind::Arm, side: Side::Left, min: [0.22, 0.08, 0.00], max: [0.40, 0.40, 0.45] },
     PartBox { kind: Kind::Hand, side: Side::Left, min: [0.22, 0.04, 0.45], max: [0.40, 0.32, 0.68] },
     PartBox { kind: Kind::Arm, side: Side::Right, min: [-0.40, 0.08, 0.00], max: [-0.22, 0.40, 0.45] },

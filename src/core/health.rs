@@ -95,7 +95,7 @@ fn humanoid() -> Plan {
         };
         if matches!(p.kind, Kind::Finger | Kind::Toe) { format!("{side}{kind}_{}", p.index + 1) } else { format!("{side}{kind}") }
     };
-    let vital = |k: Kind| matches!(k, Kind::Head | Kind::Brain | Kind::Torso | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney);
+    let vital = |k: Kind| matches!(k, Kind::Head | Kind::Brain | Kind::Torso | Kind::Neck | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney);
     let parts = (0..body.parts.len())
         .map(|i| {
             let p = &body.parts[i];

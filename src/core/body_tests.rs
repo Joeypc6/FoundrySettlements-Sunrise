@@ -97,7 +97,7 @@ fn a_new_body_has_every_part_and_full_capacities() {
     assert_eq!(b.all(Kind::Kidney).len(), 2);
     assert_eq!(b.all(Kind::Arm).len(), 2);
     assert_eq!(b.all(Kind::Leg).len(), 2);
-    for k in [Kind::Head, Kind::Brain, Kind::Jaw, Kind::Nose, Kind::Torso, Kind::Heart, Kind::Liver, Kind::Stomach, Kind::Spine] {
+    for k in [Kind::Head, Kind::Brain, Kind::Jaw, Kind::Nose, Kind::Neck, Kind::Torso, Kind::Heart, Kind::Liver, Kind::Stomach, Kind::Spine] {
         assert_eq!(b.all(k).len(), 1, "{k:?}");
     }
     let c = b.capacities();
@@ -126,7 +126,7 @@ fn hits_land_on_parts_by_coverage() {
     for _ in 0..n {
         let i = b.pick(&mut rng, Damage::Blunt);
         match b.parts[i].kind {
-            Kind::Torso | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney | Kind::Stomach | Kind::Spine => torso += 1,
+            Kind::Torso | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney | Kind::Stomach | Kind::Spine | Kind::Neck => torso += 1,
             Kind::Head | Kind::Brain | Kind::Eye | Kind::Ear | Kind::Nose | Kind::Jaw => head += 1,
             _ => limb += 1,
         }
@@ -349,6 +349,10 @@ fn vital_parts_kill() {
     let mut b = Body::new();
     let head = at(&b, Kind::Head, Side::Center);
     assert_eq!(b.hurt(head, 25.0, Damage::Blunt).death, Some(Death::Brain));
+
+    let mut b = Body::new();
+    let neck = at(&b, Kind::Neck, Side::Center);
+    assert_eq!(b.hurt(neck, 25.0, Damage::Cut).death, Some(Death::Neck));
 }
 
 #[test]

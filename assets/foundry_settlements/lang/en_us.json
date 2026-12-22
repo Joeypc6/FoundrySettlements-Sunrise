@@ -1575,6 +1575,7 @@
   "body.foundry_settlements.brain": "brain",
   "body.foundry_settlements.torso": "torso",
   "body.foundry_settlements.spine": "spine",
+  "body.foundry_settlements.neck": "neck",
   "body.foundry_settlements.left_of": "Left %s",
   "body.foundry_settlements.right_of": "Right %s",
   "operations.foundry_settlements.remove": "Remove",

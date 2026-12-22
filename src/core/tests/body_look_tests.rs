@@ -84,11 +84,12 @@ fn limb_states_from_body() {
 
 #[test]
 fn a_body_without_a_nose_is_still_natural() {
-    // A body saved before the nose existed has no such part.
     let mut b = Body::new();
     let nose = b.find(Kind::Nose, Side::Center).unwrap();
-    assert_eq!(nose, b.parts.len() - 1, "the nose is the last part, older indexes are unchanged");
-    b.parts.pop();
+    let neck = b.find(Kind::Neck, Side::Center).unwrap();
+    assert_eq!(neck, b.parts.len() - 1, "the neck is the last part, older indexes are unchanged");
+    assert_eq!(nose, b.parts.len() - 2, "the nose stays ahead of the neck, older indexes are unchanged");
+    b.parts.truncate(nose);
     assert!(limb_states(&b).is_natural());
 }
 

@@ -602,6 +602,7 @@ pub(crate) fn kind_line(kind: Kind) -> Line {
         Kind::Brain => line!("body.foundry_settlements.brain", "brain"),
         Kind::Torso => line!("body.foundry_settlements.torso", "torso"),
         Kind::Spine => line!("body.foundry_settlements.spine", "spine"),
+        Kind::Neck => line!("body.foundry_settlements.neck", "neck"),
     }
 }
 

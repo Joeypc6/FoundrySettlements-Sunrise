@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::body::{Body, Kind, Rng, Side, State};
+use crate::core::body::{Body, Damage, Death, Kind, Rng, Side, State};
 use crate::core::body_armour::{self, Armour};
 use crate::core::{Hit, Slot};
 use std::collections::BTreeMap;
@@ -13,9 +13,9 @@ fn humanoid_standing_crouching_and_prone_hitboxes_match_poses() {
     let standing = humanoid_boxes(Pose::Standing);
     let crouching = humanoid_boxes(Pose::Crouching);
     let prone = humanoid_boxes(Pose::Prone);
-    assert_eq!(standing.len(), 10);
-    assert_eq!(crouching.len(), 10);
-    assert_eq!(prone.len(), 10);
+    assert_eq!(standing.len(), 11);
+    assert_eq!(crouching.len(), 11);
+    assert_eq!(prone.len(), 11);
 
     let max_y = |boxes: &[PartBox]| boxes.iter().map(|b| b.max[1]).fold(0.0_f32, f32::max);
     assert!(max_y(standing) > 1.85, "standing head reaches ~1.9 m");
@@ -42,6 +42,7 @@ fn melee_ray_hits_exact_head_torso_arm_hand_leg_and_foot() {
     let dir = [0.0, 0.0, -1.0];
 
     assert_eq!(resolve_ray([0.0, 1.70, 2.0], dir, MELEE_MAX_REACH, tf), HitPart::new(Kind::Head, Side::Center));
+    assert_eq!(resolve_ray([0.0, 1.44, 2.0], dir, MELEE_MAX_REACH, tf), HitPart::new(Kind::Neck, Side::Center));
     assert_eq!(resolve_ray([0.0, 1.10, 2.0], dir, MELEE_MAX_REACH, tf), HitPart::new(Kind::Torso, Side::Center));
     // +X is the target's left side when facing +Z; -X is the target's right side.
     assert_eq!(resolve_ray([0.30, 1.20, 2.0], dir, MELEE_MAX_REACH, tf), HitPart::new(Kind::Arm, Side::Left));
@@ -89,6 +90,10 @@ fn arrow_segment_and_contact_point_map_to_exact_struck_part() {
     // Arrow flying from z = 7.0 to impact at z = 5.25 at head height -> Head.
     let head = resolve_segment([5.0, 65.65, 7.0], [5.0, 65.65, 5.25], standing);
     assert_eq!(head, HitPart::new(Kind::Head, Side::Center));
+    let neck = resolve_segment([5.0, 65.44, 7.0], [5.0, 65.44, 5.12], standing);
+    assert_eq!(neck, HitPart::new(Kind::Neck, Side::Center));
+    let crouching = target_at([5.0, 64.0, 5.0], 0.0, Pose::Crouching);
+    assert_eq!(resolve_ray([5.0, 65.13, 7.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, crouching), HitPart::new(Kind::Neck, Side::Center));
     // Arrow hitting left foot from side.
     let foot = resolve_segment([6.0, 64.10, 5.05], [5.25, 64.10, 5.05], standing);
     assert_eq!(foot, HitPart::new(Kind::Foot, Side::Left));
@@ -99,6 +104,7 @@ fn arrow_segment_and_contact_point_map_to_exact_struck_part() {
     // Prone colonist facing +Z: arrow hitting front (+Z = 5.65) strikes Head; back (-Z = 4.20) strikes Foot.
     let prone = target_at([5.0, 64.0, 5.0], 0.0, Pose::Prone);
     assert_eq!(resolve_point([5.0, 64.30, 5.65], prone), HitPart::new(Kind::Head, Side::Center));
+    assert_eq!(resolve_point([5.0, 64.25, 5.46], prone), HitPart::new(Kind::Neck, Side::Center));
     assert_eq!(resolve_point([5.10, 64.15, 4.20], prone), HitPart::new(Kind::Foot, Side::Left));
 }
 
@@ -205,4 +211,62 @@ fn local_to_world_round_trips_rotated_target_points() {
     for axis in 0..3 {
         assert!((actual[axis] - local[axis]).abs() < 1e-5);
     }
+}
+
+#[test]
+fn old_save_without_neck_migrates_cleanly() {
+    let mut legacy = Body::new();
+    let neck_idx = legacy.find(Kind::Neck, Side::Center).unwrap();
+    assert_eq!(neck_idx, legacy.parts.len() - 1);
+    let arm_idx = legacy.find(Kind::Arm, Side::Left).unwrap();
+    let finger_idx = legacy.find(Kind::Finger, Side::Left).unwrap();
+    legacy.hurt(arm_idx, 5.0, Damage::Cut);
+    legacy.force_state(finger_idx, State::Missing);
+    let expected_prefix: Vec<_> = legacy.parts[..neck_idx]
+        .iter()
+        .map(|p| (p.kind, p.side, p.index, p.parent, p.state.clone(), p.injuries.clone()))
+        .collect();
+    legacy.parts.pop();
+    assert!(legacy.find(Kind::Neck, Side::Center).is_none());
+
+    let json = serde_json::to_string(&legacy).unwrap();
+    let loaded: Body = serde_json::from_str(&json).unwrap();
+    assert_eq!(loaded.parts.len(), expected_prefix.len() + 1);
+    for (i, expected) in expected_prefix.iter().enumerate() {
+        let p = &loaded.parts[i];
+        assert_eq!((p.kind, p.side, p.index, p.parent, p.state.clone(), p.injuries.clone()), *expected);
+    }
+    let migrated_neck = loaded.find(Kind::Neck, Side::Center).unwrap();
+    assert_eq!(migrated_neck, loaded.parts.len() - 1);
+    assert_eq!(loaded.parts[migrated_neck].parent, loaded.find(Kind::Torso, Side::Center));
+    assert_eq!(loaded.parts[migrated_neck].state, State::Natural);
+    assert!((loaded.parts[migrated_neck].hp() - Kind::Neck.base_hp()).abs() < 1e-4);
+
+    let roundtrip: Body = serde_json::from_str(&serde_json::to_string(&loaded).unwrap()).unwrap();
+    assert_eq!(roundtrip.all(Kind::Neck).len(), 1);
+}
+
+#[test]
+fn neck_wound_bleeds_heavily_and_severing_kills() {
+    let mut neck_body = Body::new();
+    let mut arm_body = Body::new();
+    let neck = neck_body.find(Kind::Neck, Side::Center).unwrap();
+    let arm = arm_body.find(Kind::Arm, Side::Left).unwrap();
+
+    neck_body.hurt(neck, 10.0, Damage::Cut);
+    arm_body.hurt(arm, 10.0, Damage::Cut);
+    assert!((neck_body.bleed_rate() - arm_body.bleed_rate() * 3.5).abs() < 1e-6);
+    assert!(!neck_body.is_dead());
+
+    let blow = neck_body.hurt(neck, 20.0, Damage::Cut);
+    assert_eq!(blow.death, Some(Death::Neck));
+    assert_eq!(neck_body.death(), Some(Death::Neck));
+    assert!(neck_body.is_dead());
+    assert_eq!(Death::Neck.name(), "a severed neck");
+
+    neck_body.force_state(neck, State::Missing);
+    assert_eq!(neck_body.death(), Some(Death::Neck));
+    neck_body.revive();
+    assert_eq!(neck_body.parts[neck].state, State::Natural);
+    assert_eq!(neck_body.death(), None);
 }

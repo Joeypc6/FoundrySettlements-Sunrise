@@ -1575,6 +1575,7 @@
   "body.foundry_settlements.brain": "دماغ",
   "body.foundry_settlements.torso": "جذع",
   "body.foundry_settlements.spine": "عمود فقري",
+  "body.foundry_settlements.neck": "رقبة",
   "body.foundry_settlements.left_of": "%s يسرى",
   "body.foundry_settlements.right_of": "%s يمنى",
   "operations.foundry_settlements.remove": "استئصال",

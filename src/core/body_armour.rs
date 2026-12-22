@@ -56,7 +56,7 @@ pub fn slot_for(kind: Kind, state: &State) -> Option<Slot> {
         Kind::Torso | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney | Kind::Stomach | Kind::Spine | Kind::Arm => Slot::Chest,
         Kind::Leg => Slot::Legs,
         Kind::Foot | Kind::Toe => Slot::Feet,
-        Kind::Hand | Kind::Finger => return None,
+        Kind::Hand | Kind::Finger | Kind::Neck => return None,
     })
 }
 

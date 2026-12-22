@@ -80,7 +80,8 @@ fn the_humanoid_plan_is_the_colonist_body() {
     }
     let names: std::collections::BTreeSet<&str> = plan.parts.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names.len(), plan.parts.len());
-    assert!(["head", "torso", "heart", "left_lung", "right_arm", "left_finger_5", "right_toe_1", "nose"].iter().all(|n| names.contains(n)));
+    assert!(["head", "torso", "heart", "left_lung", "right_arm", "left_finger_5", "right_toe_1", "nose", "neck"].iter().all(|n| names.contains(n)));
+    assert_eq!(plan.part("neck").unwrap().vital.as_deref(), Some("neck"));
 }
 
 #[test]

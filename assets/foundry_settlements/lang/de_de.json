@@ -1575,6 +1575,7 @@
   "body.foundry_settlements.brain": "Gehirn",
   "body.foundry_settlements.torso": "Rumpf",
   "body.foundry_settlements.spine": "Wirbelsäule",
+  "body.foundry_settlements.neck": "Hals",
   "body.foundry_settlements.left_of": "Links: %s",
   "body.foundry_settlements.right_of": "Rechts: %s",
   "operations.foundry_settlements.remove": "Entfernen",

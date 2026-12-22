@@ -1575,6 +1575,7 @@
   "body.foundry_settlements.brain": "beyin",
   "body.foundry_settlements.torso": "gövde",
   "body.foundry_settlements.spine": "omurga",
+  "body.foundry_settlements.neck": "boyun",
   "body.foundry_settlements.left_of": "Sol %s",
   "body.foundry_settlements.right_of": "Sağ %s",
   "operations.foundry_settlements.remove": "Çıkar",
