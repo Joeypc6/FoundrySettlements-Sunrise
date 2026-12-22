@@ -32,11 +32,14 @@ pub struct MachineBatch {
     /// Expected processing time of the whole batch.
     pub ticks: u64,
     pub powered: bool,
+    /// Molds, dies and tools: in with the inputs, out again afterwards.
+    #[serde(default)]
+    pub reusable: Vec<(String, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BatchError {
-    /// Fluids, unresolved tags or reusable inputs.
+    /// Fluids, unresolved tags or unknown consumption.
     Unsupported,
     /// More than one stack in a slot.
     TooLarge,
@@ -58,14 +61,16 @@ impl MachineBatch {
             return Err(BatchError::NotAMachine);
         }
         let mut inputs = BTreeMap::<String, u64>::new();
+        let mut reusable = BTreeMap::<String, u64>::new();
         for a in &step.allocations {
             let Ingredient::Item { id, .. } = &a.stack.ingredient else {
                 return Err(BatchError::Unsupported);
             };
-            if a.reusable || matches!(a.source, Source::Gather(_)) {
+            if matches!(a.source, Source::Gather(_)) {
                 return Err(BatchError::Unsupported);
             }
-            *inputs.entry(id.clone()).or_default() += a.stack.amount;
+            let into = if a.reusable { &mut reusable } else { &mut inputs };
+            *into.entry(id.clone()).or_default() += a.stack.amount;
         }
         let mut outputs = Vec::new();
         for s in &step.outputs {
@@ -79,10 +84,8 @@ impl MachineBatch {
         }
         Ok(Self {
             machine,
-            inputs: inputs
-                .into_iter()
-                .map(|(i, n)| Ok((i, slot(n)?)))
-                .collect::<Result<_, BatchError>>()?,
+            inputs: slots(inputs)?,
+            reusable: slots(reusable)?,
             outputs,
             ticks: recipe.time_ticks.unwrap_or(200).saturating_mul(step.runs),
             powered: recipe.energy.is_some_and(|e| e > 0),
@@ -116,21 +119,29 @@ impl MachineBatch {
                 .ok_or(BatchError::Unsupported)
         };
         let mut inputs = BTreeMap::<String, u64>::new();
+        let mut reusable = BTreeMap::<String, u64>::new();
         for input in recipe.inputs.as_ref().ok_or(BatchError::Unsupported)? {
-            if input.consumption != Consumption::Consumed {
-                return Err(BatchError::Unsupported);
-            }
-            let need = total(input.amount)?;
+            let need = match input.consumption {
+                Consumption::Consumed => total(input.amount)?,
+                Consumption::Reusable => input.amount.ok_or(BatchError::Unsupported)?,
+                Consumption::Unknown => return Err(BatchError::Unsupported),
+            };
             let mut choices = Vec::new();
             item_choices(registry, &input.ingredient, &mut choices)?;
             let item = choices
                 .into_iter()
                 .find(|i| {
-                    u64::from(stock.get(i).copied().unwrap_or(0))
-                        >= inputs.get(i).copied().unwrap_or(0).saturating_add(need)
+                    let taken = inputs.get(i).copied().unwrap_or(0)
+                        + reusable.get(i).copied().unwrap_or(0);
+                    u64::from(stock.get(i).copied().unwrap_or(0)) >= taken.saturating_add(need)
                 })
                 .ok_or(BatchError::Missing)?;
-            *inputs.entry(item).or_default() += need;
+            let into = if input.consumption == Consumption::Reusable {
+                &mut reusable
+            } else {
+                &mut inputs
+            };
+            *into.entry(item).or_default() += need;
         }
         let mut outputs = Vec::new();
         for output in recipe.outputs.as_ref().ok_or(BatchError::Unsupported)? {
@@ -147,10 +158,8 @@ impl MachineBatch {
         }
         Ok(Self {
             machine: machine.to_owned(),
-            inputs: inputs
-                .into_iter()
-                .map(|(i, n)| Ok((i, slot(n)?)))
-                .collect::<Result<_, BatchError>>()?,
+            inputs: slots(inputs)?,
+            reusable: slots(reusable)?,
             outputs,
             ticks: recipe.time_ticks.unwrap_or(200).saturating_mul(runs),
             powered: recipe.energy.is_some_and(|e| e > 0),
@@ -194,6 +203,10 @@ fn slot(n: u64) -> Result<u32, BatchError> {
     } else {
         Ok(n as u32)
     }
+}
+
+fn slots(items: BTreeMap<String, u64>) -> Result<Vec<(String, u32)>, BatchError> {
+    items.into_iter().map(|(i, n)| Ok((i, slot(n)?))).collect()
 }
 
 /// The plain item ids that satisfy `ingredient`.
@@ -242,6 +255,9 @@ pub struct MachineRun {
     /// When the current wait for output began.
     #[serde(default)]
     pub since: u64,
+    /// Tools a previous batch left in the machine for this one.
+    #[serde(default)]
+    pub held: Vec<(String, u32)>,
 }
 
 impl Camp {
@@ -255,6 +271,7 @@ impl Camp {
             cancelled: false,
             fuel: None,
             since: 0,
+            held: Vec::new(),
         });
         self.rt.last_plan = None;
         id
@@ -271,7 +288,9 @@ impl Camp {
         if self.machine_runs.len() >= MAX_RUNS_OPEN {
             return Err(BatchError::TooMany);
         }
-        let batch = MachineBatch::from_recipe(registry, recipe, runs, &self.craft_stock(w))?;
+        let mut stock = self.craft_stock(w);
+        self.add_tools_in_machines(&mut stock);
+        let batch = MachineBatch::from_recipe(registry, recipe, runs, &stock)?;
         if !self
             .machines_of(w, &batch.machine)
             .into_iter()
@@ -291,7 +310,7 @@ impl Camp {
             return false;
         }
         self.machine_runs
-            .retain(|r| r.id != id || r.loaded || claimed);
+            .retain(|r| r.id != id || r.occupies() || claimed);
         self.rt.last_plan = None;
         true
     }
@@ -330,9 +349,12 @@ impl Camp {
 
     /// Empty but for fuel, and nobody else is using or heading to it.
     fn machine_free(&self, w: &dyn World, at: Pos, run: u32, batch: &MachineBatch) -> bool {
+        let own = self.machine_runs.iter().find(|r| r.id == run);
         w.container(at).is_some_and(|c| {
-            c.keys()
-                .all(|i| batch.burns_fuel() && FUELS.contains(&i.as_str()))
+            c.keys().all(|i| {
+                batch.burns_fuel() && FUELS.contains(&i.as_str())
+                    || own.is_some_and(|r| r.holds(i) > 0)
+            })
         }) && !self
             .machine_runs
             .iter()
@@ -347,6 +369,7 @@ impl Camp {
     }
 
     pub(crate) fn plan_machine_runs(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        self.prune_held_tools(w);
         // The furnace planners must not empty or refill a machine that holds a batch.
         board.retain(|j| {
             !matches!(
@@ -358,16 +381,16 @@ impl Camp {
             ) || !self
                 .machine_runs
                 .iter()
-                .any(|r| r.loaded && r.at == Some(j.at))
+                .any(|r| r.occupies() && r.at == Some(j.at))
         });
         let claims = &self.rt.claims;
         self.machine_runs.retain(|r| {
-            !r.cancelled || r.loaded || claims.contains_key(&JobKey::MachineRun { run: r.id })
+            !r.cancelled || r.occupies() || claims.contains_key(&JobKey::MachineRun { run: r.id })
         });
         for k in 0..self.machine_runs.len() {
             let run = self.machine_runs[k].clone();
             let key = JobKey::MachineRun { run: run.id };
-            let at = if run.loaded || self.rt.claims.contains_key(&key) {
+            let at = if run.occupies() || self.rt.claims.contains_key(&key) {
                 run.at
             } else {
                 let free = self
@@ -414,8 +437,8 @@ impl Camp {
             .ok_or(Reason::NoStorageSpace)?;
         if !entry.cancelled {
             if !entry.loaded {
-                for (item, n) in &batch.inputs {
-                    self.fetch(w, item, *n, at, cargo, stages, reserved)?;
+                for (item, n) in entry.to_load() {
+                    self.fetch(w, &item, n, at, cargo, stages, reserved)?;
                 }
                 entry.fuel = None;
             }
@@ -441,6 +464,7 @@ impl Camp {
             .outputs
             .iter()
             .chain(entry.batch.inputs.iter())
+            .chain(entry.batch.reusable.iter())
             .chain(entry.fuel.iter())
         {
             stages.push(Stage::new(
@@ -489,7 +513,14 @@ impl Camp {
         run: &MachineRun,
         now: u64,
     ) -> Result<(), Reason> {
-        for (item, n) in run.batch.inputs.iter().chain(run.fuel.iter()) {
+        // An unloaded batch holds only the tools left for it.
+        let inside: Vec<_> = if run.loaded {
+            let tools = run.batch.reusable.iter();
+            run.batch.inputs.iter().chain(tools).chain(run.fuel.iter()).collect()
+        } else {
+            run.held.iter().collect()
+        };
+        for (item, n) in inside {
             self.machine_take(w, who, at, item, *n, now)?;
         }
         Ok(())
@@ -532,7 +563,7 @@ impl Camp {
         };
         let mut run = self.machine_runs[k].clone();
         if run.cancelled {
-            if run.loaded {
+            if run.occupies() {
                 self.unload_machine(w, who, at, &run, now)?;
             }
             self.machine_runs.remove(k);
@@ -552,16 +583,20 @@ impl Camp {
             if let Some((fuel, n)) = &run.fuel {
                 fed = self.feed_machine(w, who, at, (fuel, *n, Face::Side), now);
             }
-            for (item, n) in &run.batch.inputs {
+            for (item, n) in &run.to_load() {
                 fed = fed.and_then(|()| self.feed_machine(w, who, at, (item, *n, Face::Up), now));
             }
             if let Err(reason) = fed {
+                // Everything the batch could have put in, held tools included.
+                run.loaded = true;
                 // Never half-loaded: the task's store stages return what comes back out.
                 self.unload_machine(w, who, at, &run, now)?;
+                self.machine_runs[k].held.clear();
                 return Err(reason);
             }
             run.at = Some(at);
             run.loaded = true;
+            run.held.clear();
             run.since = now;
             self.machine_runs[k] = run;
             return Ok(false);
@@ -599,6 +634,9 @@ impl Camp {
                 if self.machine_take(w, who, at, item, *n, now)? > 0 {
                     self.note_stored(i, w, at, item);
                 }
+            }
+            for (item, n) in self.hand_over_tools(k, &run.batch, at) {
+                self.machine_take(w, who, at, &item, n, now)?;
             }
             self.machine_runs.remove(k);
             return Ok(true);
