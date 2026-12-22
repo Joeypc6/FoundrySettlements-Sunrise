@@ -1,0 +1,15 @@
+{
+  "category": "threat_small",
+  "weight": 0.6,
+  "cooldown_days": 10,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_roof_collapse",
+    "fallback": "Timbers creak: a wide roof is about to give way!",
+    "kind": "bad"
+  },
+  "effects": [
+    { "type": "roof_collapse" }
+  ]
+}

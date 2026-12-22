@@ -4631,6 +4631,8 @@ mod carried_tests;
 mod journal_tests;
 mod mentor_tests;
 mod bed_feeding_tests;
+#[path = "tests/roof_collapse_tests.rs"]
+mod roof_collapse_tests;
 
 mod fishing_tests;
 mod h1_stable;

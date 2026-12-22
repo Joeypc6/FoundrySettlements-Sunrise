@@ -292,6 +292,8 @@ pub struct EventState {
     #[serde(default)]
     pub ash: super::ash_fall::AshState,
     #[serde(default)]
+    pub sagging_roof: Option<super::roof_collapse::Sagging>,
+    #[serde(default)]
     pub last_tick: u64,
     #[serde(default)]
     pub log: Vec<super::event_log::Entry>,
@@ -496,6 +498,9 @@ impl Camp {
         {
             return false;
         }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::RoofCollapse {})) && !self.roof_can_sag() {
+            return false;
+        }
         if self.event_drought(now) && def.effects.iter().any(|step| matches!(step, EffectStep::Weather { kind: event_registry::WeatherKind::Rain | event_registry::WeatherKind::Thunder, .. })) {
             return false;
         }
@@ -591,6 +596,7 @@ impl Camp {
             w.guest_remove(uuid);
         }
         self.weather_events_step(w, now);
+        self.roof_collapse_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
         super::peace_talks::expire(self, now);
@@ -745,6 +751,7 @@ impl Camp {
                 true
             }
             EffectStep::PrisonBreak {} => self.plot_break(now),
+            EffectStep::RoofCollapse {} => self.begin_roof_collapse(now, seed),
             EffectStep::TaxCollector {} => {
                 let Some(faction) = self.tax_faction() else { return false };
                 self.begin_caravan(w, now, TraderKind::TaxCollector, faction)

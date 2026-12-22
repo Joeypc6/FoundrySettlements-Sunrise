@@ -676,6 +676,11 @@ impl RoomBook {
         }
     }
 
+    /// Scanned at least once with nothing waiting.
+    pub fn settled(&self) -> bool {
+        self.last_all.is_some() && self.pending.is_empty()
+    }
+
     /// Buildings waiting for a rescan.
     pub fn pending(&self) -> usize {
         self.pending.len()
