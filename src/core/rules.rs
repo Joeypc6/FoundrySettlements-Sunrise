@@ -317,6 +317,8 @@ pub struct Rules {
     pub events_weather: bool,
     // ORES (#232)
     pub ore_worldgen: bool,
+    /// Plain biome titles of Traveler's Titles; never shown inside a colony.
+    pub biome_titles: bool,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -610,6 +612,7 @@ impl Default for Rules {
             events_weather: true,
             // ORES (#232)
             ore_worldgen: true,
+            biome_titles: false,
         }
     }
 }
@@ -621,7 +624,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 228] = [
+const KEYS: [(&str, Kind); 229] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -872,6 +875,7 @@ const KEYS: [(&str, Kind); 228] = [
     ("events_weather", Kind::Bool),
     // ORES (#232)
     ("ore_worldgen", Kind::Bool),
+    ("titles.biome", Kind::Bool),
 ];
 
 impl Rules {
@@ -1133,6 +1137,7 @@ impl Rules {
             "events_weather" => &mut self.events_weather,
             // ORES (#232)
             "ore_worldgen" => &mut self.ore_worldgen,
+            "titles.biome" => &mut self.biome_titles,
             _ => return None,
         })
     }

@@ -3506,6 +3506,7 @@
   "guide.foundry_settlements.burns.2": "Springe binnen 10 Sekunden in Wasser, um frische Verbrennungen zu kühlen, nutze Medizin per Rechtsklick oder ruhe nahe einem Kolonie-Krankenhausbett für einen Arzt.",
   "guide.foundry_settlements.burns.3": "Nutze /foundry burns für deinen Brandstatus sowie /foundry config fire_burns, player_burns oder burn_severity_percent zum Anpassen.",
   "title.foundry_settlements.entering": "Du betrittst %s",
+  "title.foundry_settlements.leaving": "Du verlässt %s",
   "block.foundry_settlements.steam_turbine_lv": "Einfache Dampfturbine (LV)",
   "block.foundry_settlements.combustion_generator_lv": "Einfacher Verbrennungsgenerator (LV)",
   "block.foundry_settlements.combustion_generator_mv": "Erweiterter Verbrennungsgenerator (MV)",

@@ -58,6 +58,7 @@ pub mod colony_chests;
 #[cfg(test)]
 mod colony_chests_tests;
 pub mod map;
+pub mod area_titles;
 pub mod materials;
 pub mod mine_ask;
 pub mod colonist_requests;
