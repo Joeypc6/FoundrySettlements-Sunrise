@@ -3793,6 +3793,7 @@
   "message.foundry_settlements.sealed_crypt_survivor": "كان %s مجمدًا في السرداب ويرقد عاجزًا. احملوه إلى سرير المستشفى.",
   "message.foundry_settlements.event_field_fortress": "هبط حصن ميداني للعدو في الجوار. إنه خامل: فككوه قطعة قطعة.",
   "marker.foundry_settlements.field_fortress": "حصن ميداني",
+  "message.foundry_settlements.field_fortress_unpowered": "فقدت الحصن الميداني طاقته.",
   "message.foundry_settlements.field_fortress_destroyed": "تم تفكيك الحصن الميداني.",
   "marker.foundry_settlements.supply_crates": "صناديق إمداد",
   "marker.foundry_settlements.meteorite": "نيزك",

@@ -3793,6 +3793,7 @@
   "message.foundry_settlements.sealed_crypt_survivor": "%s mezar odasında donmuştu ve çaresiz yatıyor. Onu bir hastane yatağına taşıyın.",
   "message.foundry_settlements.event_field_fortress": "Yakınlara bir düşman sahra kalesi indi. Uyku hâlinde: onu parça parça sökün.",
   "marker.foundry_settlements.field_fortress": "Sahra kalesi",
+  "message.foundry_settlements.field_fortress_unpowered": "Sahra kalesinin gücü kesildi.",
   "message.foundry_settlements.field_fortress_destroyed": "Sahra kalesi parça parça söküldü.",
   "marker.foundry_settlements.supply_crates": "Erzak sandıkları",
   "marker.foundry_settlements.meteorite": "Göktaşı",

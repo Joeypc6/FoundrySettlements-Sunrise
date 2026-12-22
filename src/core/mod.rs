@@ -1770,6 +1770,16 @@ pub trait World {
     fn mortar_burst(&mut self, at: Pos) {
         let _ = at;
     }
+    /// Chest positions of players in this level a turret may shoot, within `radius` of `at`.
+    fn turret_targets(&self, at: Pos, radius: f64) -> Vec<Vec3> {
+        let _ = (at, radius);
+        Vec::new()
+    }
+    /// Looses an unowned arrow that cannot be picked up; whether it was accepted.
+    fn turret_shoot(&mut self, from: Vec3, velocity: Vec3) -> bool {
+        let _ = (from, velocity);
+        false
+    }
     /// Spawns up to `count` mobs of `entity` at `at` for a random event; how many came.
     fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: event_registry::MobDisposition) -> u32 {
         let _ = (entity, at, count, disposition);

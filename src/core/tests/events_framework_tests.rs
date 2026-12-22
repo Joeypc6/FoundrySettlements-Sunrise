@@ -57,9 +57,18 @@ struct EventMockWorld {
     removed: Vec<u128>,
     broken: Vec<Pos>,
     bursts: Vec<Pos>,
+    targets: Vec<Vec3>,
+    turret_shots: u32,
 }
 
 impl World for EventMockWorld {
+    fn turret_targets(&self, _at: Pos, _radius: f64) -> Vec<Vec3> {
+        self.targets.clone()
+    }
+    fn turret_shoot(&mut self, _from: Vec3, _velocity: Vec3) -> bool {
+        self.turret_shots += 1;
+        true
+    }
     fn event_structure_size(&mut self, _id: &str, _at: Pos) -> Option<Pos> {
         self.structure_size
     }
@@ -1299,6 +1308,20 @@ fn field_fortress_drops_its_faction_template_and_saves() {
     assert_eq!(loaded.fortress, camp.trade.events.fortress);
     let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
     assert!(old.fortress.is_none());
+}
+
+#[test]
+fn field_fortress_fights_back_until_its_core_is_broken() {
+    let (mut camp, mut world) = fortress_opened();
+    let core = *world.blocks.iter().find(|b| b.1 == fortress::CORE).unwrap().0;
+    world.targets = vec![[core[0] as f64, 65.0, core[2] as f64 + 5.0]];
+    camp.events_step(&mut world, 200);
+    assert_eq!(world.turret_shots, 1);
+    assert_eq!(world.crew.len() + world.spawned_mobs.len(), 1);
+    world.blocks.remove(&core);
+    camp.events_step(&mut world, 2000);
+    assert_eq!(world.turret_shots, 1);
+    assert_eq!(world.crew.len() + world.spawned_mobs.len(), 1);
 }
 
 #[test]

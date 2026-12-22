@@ -4453,6 +4453,27 @@ impl World for SunriseWorld<'_, '_> {
         level.play_sound(&mut **self.host.get_mut(), "minecraft:entity.generic.explode", from, SoundSource::Hostile, 4.0, 0.8, None);
     }
 
+    fn turret_targets(&self, at: Pos, radius: f64) -> Vec<Vec3> {
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        let centre = at.map(|v| f64::from(v) + 0.5);
+        host.players()
+            .server_players()
+            .into_iter()
+            .filter(|p| {
+                p.level(host) == Some(self.level)
+                    && !matches!(p.game_mode(host), Some(GameMode::Spectator | GameMode::Creative))
+            })
+            .filter_map(|p| p.body(host)?.entity().position(host))
+            .map(|p| [p[0], p[1] + 1.0, p[2]])
+            .filter(|p| (0..3).map(|i| (p[i] - centre[i]).powi(2)).sum::<f64>() <= radius * radius)
+            .collect()
+    }
+
+    fn turret_shoot(&mut self, from: Vec3, velocity: Vec3) -> bool {
+        super::shots::queue_turret(from, velocity, self.time)
+    }
+
     fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: crate::core::event_registry::MobDisposition) -> u32 {
         use crate::core::event_registry::MobDisposition;
         let level = self.level;

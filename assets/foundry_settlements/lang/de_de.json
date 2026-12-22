@@ -3779,6 +3779,7 @@
   "message.foundry_settlements.sealed_crypt_survivor": "%s lag eingefroren in der Gruft und ist hilflos. Tragt die Person in ein Krankenhausbett.",
   "message.foundry_settlements.event_field_fortress": "In der Nähe ist eine feindliche Feldfestung gelandet. Sie ruht: Baut sie Stück für Stück ab.",
   "marker.foundry_settlements.field_fortress": "Feldfestung",
+  "message.foundry_settlements.field_fortress_unpowered": "Die Feldfestung hat keinen Strom mehr.",
   "message.foundry_settlements.field_fortress_destroyed": "Die Feldfestung wurde abgebaut.",
   "marker.foundry_settlements.supply_crates": "Vorratskisten",
   "marker.foundry_settlements.meteorite": "Meteorit",
