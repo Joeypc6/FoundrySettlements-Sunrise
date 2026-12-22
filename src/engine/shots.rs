@@ -25,6 +25,33 @@ pub(crate) struct QueuedShot {
 }
 
 static QUEUE: Mutex<Vec<QueuedShot>> = Mutex::new(Vec::new());
+static TURRETS: Mutex<Vec<(Vec3, Vec3, u64)>> = Mutex::new(Vec::new());
+
+/// Queues a turret arrow; false when the queue is full.
+pub(crate) fn queue_turret(from: Vec3, velocity: Vec3, at: u64) -> bool {
+    let mut queue = TURRETS.lock().unwrap_or_else(|e| e.into_inner());
+    if queue.len() >= MAX_QUEUED {
+        return false;
+    }
+    queue.push((from, velocity, at));
+    true
+}
+
+fn fire_turrets(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+    let shots = std::mem::take(&mut *TURRETS.lock().unwrap_or_else(|e| e.into_inner()));
+    for (from, velocity, at) in shots {
+        if now.saturating_sub(at) > MAX_AGE {
+            continue;
+        }
+        let nbt = Compound::from([
+            (JavaString::from("Motion"), Tag::List(velocity.map(|v| Tag::Double(v.to_bits())).to_vec())),
+            (JavaString::from("pickup"), Tag::Byte(0)),
+        ]);
+        if matches!(level.summon(host, "minecraft:arrow", from, nbt), Ok(Some(_))) {
+            level.play_sound(host, "minecraft:block.dispenser.launch", from, SoundSource::Hostile, 1.0, 1.0, None);
+        }
+    }
+}
 
 /// Queues a shot; a colonist's newer shot replaces its older one. False when the queue is full.
 pub(crate) fn queue(shot: QueuedShot) -> bool {
@@ -45,11 +72,12 @@ pub(crate) fn take(now: u64) -> Vec<QueuedShot> {
 
 /// Fires the queued shots outside any transaction, with the full checks of `World::shoot`.
 pub(crate) fn fire_queued(host: &mut dyn ServerHost) {
-    if !host.transaction_matches(None) || QUEUE.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+    if !host.transaction_matches(None) {
         return;
     }
     let Some(level) = host.level(DIMENSION) else { return };
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    fire_turrets(host, level, time);
     let shots = take(time);
     if shots.is_empty() {
         return;

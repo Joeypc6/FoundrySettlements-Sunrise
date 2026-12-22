@@ -170,11 +170,13 @@ struct Mock {
     raid: RaidMock,
     struck: Vec<(ColonistId, ColonistId, f32)>,
     player_hits: Vec<f32>,
+    player: Option<Vec3>,
     fires: Vec<Pos>,
     dismissed: Vec<ColonistId>,
     /// BP1: blows queued for `drain_hits`, armour worn, health and walk speed set, colonists killed.
     hits: HashMap<ColonistId, Vec<Hit>>,
     armour: Option<crate::core::body_armour::Armour>,
+    armour_wear: Vec<(ColonistId, crate::core::body::Kind, f32)>,
     set_hp: Vec<(ColonistId, f32)>,
     speeds: HashMap<ColonistId, f32>,
     health_bonus: HashMap<ColonistId, f32>,
@@ -923,6 +925,9 @@ impl World for Mock {
     fn armour(&self, _c: ColonistId) -> Option<crate::core::body_armour::Armour> {
         self.armour.clone()
     }
+    fn wear_armour(&mut self, c: ColonistId, part: crate::core::body::Kind, damage: f32) {
+        self.armour_wear.push((c, part, damage));
+    }
     fn set_health(&mut self, c: ColonistId, health: f32) -> bool {
         self.set_hp.push((c, health));
         if let Some(h) = self.health.get_mut(&c) {
@@ -1290,6 +1295,9 @@ impl World for Mock {
         }
         self.thrown.push(item.to_owned());
         Ok(())
+    }
+    fn player_pos(&self, _player: u128) -> Option<Vec3> {
+        self.player
     }
     fn leader_pos(&self, _owner: u128) -> Option<Vec3> {
         self.leader
@@ -2315,6 +2323,44 @@ fn miner_needs_a_tool_and_digs_top_layer_first() {
     assert!(dug, "dug {} of 8: {}", m.broken.len(), camp.colonists[0].status);
     let first_low = m.broken.iter().position(|p| p[1] == 62).unwrap();
     assert!(m.broken[..first_low].iter().filter(|p| p[1] == 63).count() == 4, "the top layer went first: {:?}", m.broken);
+}
+
+fn dig_positions(camp: &mut Camp, m: &Mock) -> Vec<Pos> {
+    let mut board = Vec::new();
+    camp.plan_professions(m, &mut board);
+    board.iter().filter_map(|j| if let JobKey::Dig { pos } = j.key { Some(pos) } else { None }).collect()
+}
+
+#[test]
+fn a_marked_mine_leaves_ore_in_place_when_ores_are_off() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let ores = [[2, 63, 2], [3, 63, 2]];
+    for p in ores {
+        block(&mut m, p, "minecraft:iron_ore");
+    }
+    camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 3]).unwrap();
+    assert!(ores.iter().all(|p| dig_positions(&mut camp, &m).contains(p)));
+    camp.mining.skip_ores = true;
+    let dug = dig_positions(&mut camp, &m);
+    assert_eq!(dug.len(), 2, "{dug:?}");
+    assert!(ores.iter().all(|p| !dug.contains(p)), "{dug:?}");
+}
+
+#[test]
+fn a_marked_mine_stops_at_the_cobblestone_target_only_when_ores_are_off() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 3]).unwrap();
+    camp.mining.keep_cobblestone = 16;
+    camp.mining.skip_ores = true;
+    stock(&mut m, "minecraft:cobblestone", 15);
+    assert_eq!(dig_positions(&mut camp, &m).len(), 4);
+    stock(&mut m, "minecraft:cobblestone", 1);
+    assert!(dig_positions(&mut camp, &m).is_empty());
+    camp.mining.skip_ores = false;
+    assert_eq!(dig_positions(&mut camp, &m).len(), 4);
 }
 
 #[test]
@@ -4377,8 +4423,8 @@ mod garment_wiring {
         let hp = camp.colonists[0].apparel.worn()[0].hp;
         assert!(hp < max && hp > max - 1.0, "{hp}");
         // Hits: many of them destroy it, and nothing else is worn after.
-        for k in 0..40 {
-            camp.garments_hit(id, 10.0, k);
+        for _ in 0..40 {
+            camp.garments_hit(id, super::super::body::Kind::Torso, 10.0);
         }
         assert!(camp.colonists[0].apparel.worn().is_empty());
         assert!(camp.colonists[0].apparel.wears(super::super::apparel::Layer::Underwear));
@@ -4616,6 +4662,7 @@ mod medical_tests;
 mod medicine_policy_tests;
 mod loadout_tests;
 mod medicine_pack_tests;
+mod self_tend_tests;
 mod cold_camp_tests;
 mod body_look_camp_tests;
 
@@ -4631,6 +4678,8 @@ mod carried_tests;
 mod journal_tests;
 mod mentor_tests;
 mod bed_feeding_tests;
+#[path = "tests/infest_clear.rs"]
+mod infest_clear;
 #[path = "tests/roof_collapse_tests.rs"]
 mod roof_collapse_tests;
 
@@ -4685,6 +4734,7 @@ mod triage7_tests;
 mod part_spoil_camp_tests;
 mod bench_tests;
 mod alchemy_tests;
+mod alchemy_treatment_tests;
 mod advanced_medicine_tests;
 mod loiter_tests;
 mod idle_work_tests;

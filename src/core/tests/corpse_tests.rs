@@ -103,7 +103,7 @@ fn a_corpse_rots_fresh_rotting_dessicated_then_is_gone() {
 #[test]
 fn cold_stops_the_rot_and_warmth_runs_it_at_the_ledger_rate() {
     assert_eq!((perish::rate(-5.0), perish::rate(0.0), perish::rate(5.0), perish::rate(20.0)), (0.0, 0.0, 0.5, 1.0));
-    let mut c = Corpse { id: 1, name: "x".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: [0, 64, 0], rot: 0.0, placed: true, last: 0, apparel: vec![], gear: vec![], gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None, ops: Vec::new(), cut: None };
+    let mut c = Corpse { id: 1, name: "x".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: [0, 64, 0], rot: 0.0, placed: true, last: 0, apparel: vec![], gear: vec![], gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None, ops: Vec::new(), cut: None, dont_strip: None };
     c.advance(0.0, 100 * DAY);
     assert_eq!(c.rot, 0.0);
     c.advance(0.5, (corpses::FRESH_DAYS * DAY as f32) as u64);
@@ -629,4 +629,58 @@ fn corpse_draw_link_spawn_reload_haul_burial_and_rot() {
     assert!(camp.corpses.is_empty());
     assert_ne!(m.block(dump).id(), Some(BLOCK));
     assert!(corpse_looks_for(&camp, |_| Vec::new()).is_empty());
+}
+
+#[test]
+fn a_hauler_strips_a_body_before_burial() {
+    let (mut m, mut camp) = setup(2);
+    m.blocks.insert([6, 64, 3], solid(GRAVE));
+    let body = dressed_death(&mut camp, &mut m);
+    camp.set_corpse_dont_strip(body, false);
+    m.pos.insert(camp.colonists[0].id, [4.5, 64.0, 4.5]);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    assert!(run(&mut camp, &mut m, 900, |c, _| c.corpses.iter().all(|x| !x.dressed())), "{}", camp.colonists[0].status);
+    assert!(camp.burials.is_empty(), "stripped before burial");
+    assert!(m.dropped_gear.iter().any(|(i, _, _)| i == "minecraft:iron_sword"));
+}
+
+#[test]
+fn the_strip_rule_and_dont_strip_stop_the_job_and_let_burial_go_on() {
+    let (mut m, mut camp) = setup(2);
+    m.blocks.insert([6, 64, 3], solid(GRAVE));
+    let body = dressed_death(&mut camp, &mut m);
+    camp.rt.graves = vec![[6, 64, 3]];
+    let jobs = |camp: &Camp, m: &Mock| {
+        let mut board = Vec::new();
+        camp.plan_stripping(&mut board);
+        camp.plan_burials(m, &mut board);
+        board.into_iter().map(|j| j.detail).collect::<Vec<_>>()
+    };
+    assert!(matches!(jobs(&camp, &m)[..], [Detail::Bury { .. }]), "colonists keep their gear by default");
+    assert!(camp.set_corpse_dont_strip(body, false));
+    assert!(matches!(jobs(&camp, &m)[..], [Detail::Strip]));
+    camp.strip_before_bury = false;
+    assert!(matches!(jobs(&camp, &m)[..], [Detail::Bury { .. }]));
+    assert_eq!(camp.finish_strip(body, &mut m), Ok(true));
+    assert!(camp.corpses[0].dressed(), "a rule turned off mid-job leaves the body dressed");
+    camp.strip_before_bury = true;
+    camp.set_corpse_dont_strip(body, true);
+    assert!(matches!(jobs(&camp, &m)[..], [Detail::Bury { .. }]));
+    let back: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert!(back.corpses[0].kept_dressed() && back.strip_before_bury);
+}
+
+#[test]
+fn the_corpse_window_toggles_the_rule_and_dont_strip() {
+    use crate::core::screens::{Click, Live, Screen};
+    let (mut m, mut camp) = setup(2);
+    let body = dressed_death(&mut camp, &mut m);
+    let view = |camp: &Camp| crate::core::ui::build::view(camp, Screen::Corpse(body), camp.owner, &Live::default(), 0).unwrap().1.rows;
+    let rows = view(&camp);
+    assert!(rows.contains(&Click::StripRule { on: false }) && rows.contains(&Click::DontStrip { corpse: body, on: false }));
+    assert_eq!(crate::core::screens::click_needs(&Click::StripRule { on: false }), Some(crate::core::permissions::Action::ManageHuts));
+    camp.strip_before_bury = false;
+    camp.set_corpse_dont_strip(body, false);
+    let rows = view(&camp);
+    assert!(rows.contains(&Click::StripRule { on: true }) && rows.contains(&Click::DontStrip { corpse: body, on: true }));
 }

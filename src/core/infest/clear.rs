@@ -1,46 +1,251 @@
 //! I5: clearing job, guard party coordination, civilian keep-out and reward (specs/INFESTATION.md 6).
 
-use super::{Settings, SiteKind};
-use crate::core::camp::{Camp, Colonist};
-use crate::core::jobs::{Action, Job, Stage};
-use crate::core::{Counts, Line, Pos, Reason, World};
+use super::{DEFEATED_INFESTATION, HIVE_BLOCK, KEEP_OUT_RADIUS, Open, Settings, Site, SiteKind, drop_site_at, is_infested_block};
+use crate::core::camp::{Camp, Colonist, Task, TaskKind, block_of, melee_rank};
+use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
+use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, hand_use, ranged};
 use crate::line;
 
-pub fn slots_needed(_kind: SiteKind) -> usize {
-    0
+/// A guard below this health falls back and stays off the job.
+pub const RETREAT_HEALTH: f32 = 0.35;
+pub const SMASH_TICKS: u32 = 200;
+pub const GUARD_XP: u32 = 6;
+const GATHER_REACH: f64 = 12.0;
+const GATHER_AT: f64 = 10.0;
+const FIGHT_REACH: f64 = 10.0;
+const WAIT_TICKS: u32 = 6_000;
+
+pub fn slots_needed(kind: SiteKind) -> usize {
+    match kind {
+        SiteKind::Hive | SiteKind::Spawner => 2,
+        SiteKind::Nest => 1,
+    }
 }
 
-pub fn auto_clear(_kind: SiteKind, _rules: &Settings) -> bool {
-    false
+pub fn auto_clear(kind: SiteKind, rules: &Settings) -> bool {
+    kind == SiteKind::Hive && rules.auto_clear
 }
 
-pub(crate) fn plan(_camp: &Camp, _w: &dyn World, _board: &mut Vec<Job>) {}
+fn wanted(site: &Site, rules: &Settings) -> bool {
+    site.clear || auto_clear(site.kind, rules)
+}
+
+pub(crate) fn plan(camp: &Camp, _w: &dyn World, board: &mut Vec<Job>) {
+    for s in camp.infest_sites.iter().filter(|s| wanted(s, &camp.rt.infest_rules)) {
+        for slot in 0..slots_needed(s.kind) as u8 {
+            let key = JobKey::ClearSite { site: s.id, slot };
+            board.push(Job { key, at: s.pos, urgent: true, detail: Detail::ClearSite { site: s.id, slot } });
+        }
+    }
+}
+
+fn distance(a: Vec3, p: Pos) -> f64 {
+    (0..3).map(|k| (a[k] - f64::from(p[k]) - 0.5).powi(2)).sum::<f64>().sqrt()
+}
+
+fn armed(camp: &Camp, i: usize, w: &dyn World) -> bool {
+    let id = camp.colonists[i].id;
+    let hands = hand_use::check_equip(&camp.colonists[i].body, Slot::MainHand, Some("weapon"), hand_use::threshold(&camp.rt.rules));
+    hands.is_ok()
+        && (w.equipment(id).get(&Slot::MainHand).is_some_and(|h| melee_rank(w, h).is_some())
+            || w.cargo(id).keys().any(|k| melee_rank(w, k).is_some())
+            || ranged::weapon(w, id).is_some())
+}
+
+/// Where guard `i` waits for its partner: where it stands if near enough, else a spot towards it.
+fn gather_cell(camp: &Camp, i: usize, w: &dyn World, site: Pos) -> Result<Pos, Reason> {
+    let at = w.colonist_pos(camp.colonists[i].id).ok_or(Reason::Unloaded)?;
+    let d = distance(at, site);
+    if d <= GATHER_REACH {
+        return Ok(block_of(at));
+    }
+    let near: Vec3 = std::array::from_fn(|k| f64::from(site[k]) + (at[k] - f64::from(site[k])) * GATHER_AT / d);
+    let near = block_of(near);
+    Ok(camp.stand_spot(w, near, near, i))
+}
+
+fn wait_stage(camp: &Camp, i: usize, w: &dyn World, site: Pos) -> Result<Stage, Reason> {
+    Ok(Stage::timed(gather_cell(camp, i, w, site)?, Action::Watch, WAIT_TICKS))
+}
+
+/// Fight what is around the site, then smash it (every cell of a nest).
+fn advance_stages(camp: &Camp, i: usize, w: &dyn World, site: &Site) -> Vec<Stage> {
+    let fights = camp.rt.threats.iter().filter(|t| distance(t.pos, site.pos) <= FIGHT_REACH);
+    let mut stages: Vec<Stage> = fights.map(|t| Stage::new(block_of(t.pos), Action::Attack { target: t.handle })).collect();
+    let cells = if site.cells.is_empty() { vec![site.pos] } else { site.cells.clone() };
+    for pos in cells {
+        stages.push(Stage::timed(camp.stand_spot(w, pos, pos, i), Action::Smash { pos }, SMASH_TICKS));
+    }
+    stages
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
-    _camp: &mut Camp,
-    _i: usize,
-    _job: &Job,
-    _w: &dyn World,
+    camp: &mut Camp,
+    i: usize,
+    job: &Job,
+    w: &dyn World,
     _cargo: &Counts,
-    _stages: &mut Vec<Stage>,
+    stages: &mut Vec<Stage>,
     _reserved: &mut Vec<(Pos, String, u32)>,
 ) -> Result<(), Reason> {
-    Err(Reason::Refused("unknown job".into()))
+    let JobKey::ClearSite { site, slot } = job.key else { return Err(Reason::Refused("unknown job".into())) };
+    let k = camp.infest_sites.iter().position(|s| s.id == site).ok_or(Reason::Refused("no hive site".into()))?;
+    if !armed(camp, i, w) {
+        return Err(Reason::GuardsNoWeapons);
+    }
+    let id = camp.colonists[i].id;
+    let party = &mut camp.infest_sites[k].party;
+    for p in party.iter_mut().filter(|p| **p == Some(id)) {
+        *p = None;
+    }
+    *party.get_mut(usize::from(slot)).ok_or(Reason::Refused("no such place".into()))? = Some(id);
+    if camp.infest_sites[k].gathered {
+        stages.extend(advance_stages(camp, i, w, &camp.infest_sites[k]));
+    } else {
+        stages.push(wait_stage(camp, i, w, camp.infest_sites[k].pos)?);
+    }
+    Ok(())
 }
 
-pub(crate) fn act(_camp: &mut Camp, _i: usize, _w: &mut dyn World, _action: &Action, _now: u64) -> Result<bool, Reason> {
+pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action, _now: u64) -> Result<bool, Reason> {
+    let Action::Smash { pos } = *action else { return Err(Reason::Refused("unknown job".into())) };
+    let Some(TaskKind::Job(JobKey::ClearSite { site, .. })) = camp.colonists[i].task.as_ref().map(|t| &t.kind) else {
+        return Ok(true);
+    };
+    let Some(kind) = camp.infest_sites.iter().find(|s| s.id == *site).map(|s| s.kind) else { return Ok(true) };
+    let view = w.block(pos);
+    if view == BlockView::Unloaded {
+        return Err(Reason::Unloaded);
+    }
+    let there = view.id().is_some_and(|id| match kind {
+        SiteKind::Hive => id == HIVE_BLOCK,
+        SiteKind::Spawner => matches!(id, "minecraft:spawner" | "minecraft:trial_spawner"),
+        SiteKind::Nest => is_infested_block(id),
+    });
+    if there {
+        w.break_with(camp.colonists[i].id, pos, None)?;
+    }
+    // A broken hive is left to the adapter, which also wakes its last defenders.
+    if kind != SiteKind::Hive {
+        drop_site_at(camp, pos);
+    }
     Ok(true)
 }
 
-pub(crate) fn permitted(_camp: &Camp, _c: &Colonist, _job: &Job) -> bool {
-    false
+pub(crate) fn permitted(camp: &Camp, c: &Colonist, job: &Job) -> bool {
+    let JobKey::ClearSite { site, slot } = job.key else { return false };
+    c.hired == Some(Work::Guard)
+        && c.body.health_fraction() >= RETREAT_HEALTH
+        && camp.infest_sites.iter().any(|s| s.id == site && usize::from(slot) < slots_needed(s.kind))
 }
 
-pub(crate) fn tick(_camp: &mut Camp, _w: &mut dyn World, _now: u64) {}
+/// Whether `id` still holds place `slot` at `site`: death, hunger, sleep or other work give it up.
+fn holds(camp: &Camp, id: ColonistId, site: u32, slot: usize) -> Option<usize> {
+    let i = camp.index(id)?;
+    let c = &camp.colonists[i];
+    let busy = match c.task.as_ref().map(|t| &t.kind) {
+        None | Some(TaskKind::Job(JobKey::Defend { .. })) => false,
+        Some(TaskKind::Job(JobKey::ClearSite { site: s, slot: k })) => *s != site || usize::from(*k) != slot,
+        Some(_) => true,
+    };
+    (!busy && c.hired == Some(Work::Guard) && !camp.rt.downed.contains(&id)).then_some(i)
+}
 
-pub(crate) fn civilian_keep_out(_camp: &Camp, _c: &Colonist, _job: &Job) -> bool {
-    false
+fn on_site(camp: &Camp, i: usize, site: u32) -> bool {
+    matches!(camp.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::ClearSite { site: s, .. })) if *s == site)
+}
+
+fn set_stages(camp: &mut Camp, i: usize, stages: Vec<Stage>, now: u64) {
+    if let Some(t) = camp.colonists[i].task.as_mut() {
+        t.stages = stages.into();
+        (t.worked, t.dug, t.since, t.best) = (0, 0.0, now, f64::INFINITY);
+        t.dig_rate = None;
+    }
+}
+
+pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
+    for i in 0..camp.colonists.len() {
+        let Some(TaskKind::Job(JobKey::ClearSite { site, .. })) = camp.colonists[i].task.as_ref().map(|t| &t.kind) else { continue };
+        if !camp.infest_sites.iter().any(|s| s.id == *site && wanted(s, &camp.rt.infest_rules)) {
+            camp.abort(i);
+        }
+    }
+    for k in 0..camp.infest_sites.len() {
+        let mut site = camp.infest_sites[k].clone();
+        if site.party == [None, None] {
+            camp.infest_sites[k].gathered = false;
+            continue;
+        }
+        let mut members = Vec::new();
+        for slot in 0..site.party.len() {
+            let Some(id) = site.party[slot] else { continue };
+            let held = holds(camp, id, site.id, slot).filter(|_| wanted(&site, &camp.rt.infest_rules));
+            match held {
+                Some(i) if camp.colonists[i].body.health_fraction() < RETREAT_HEALTH => {
+                    camp.abort(i);
+                    if let Ok(cell) = gather_cell(camp, i, w, site.pos) {
+                        camp.colonists[i].task = Some(Task::new(TaskKind::Loiter, vec![Stage::new(cell, Action::Watch)], vec![], now));
+                    }
+                    site.party[slot] = None;
+                }
+                Some(i) => members.push(i),
+                None => site.party[slot] = None,
+            }
+        }
+        let full = site.party.iter().take(slots_needed(site.kind)).all(Option::is_some);
+        if !full {
+            for &i in &members {
+                if site.gathered && on_site(camp, i, site.id) {
+                    if let Ok(stage) = wait_stage(camp, i, w, site.pos) {
+                        set_stages(camp, i, vec![stage], now);
+                    }
+                }
+                camp.colonists[i].status = Reason::NeedsTwoGuards.line();
+            }
+            site.gathered = false;
+        } else if !site.gathered {
+            let ready = |&i: &usize| on_site(camp, i, site.id) && w.colonist_pos(camp.colonists[i].id).is_some_and(|at| distance(at, site.pos) <= GATHER_REACH + 1.0);
+            if members.iter().all(ready) {
+                site.gathered = true;
+                for &i in &members {
+                    let stages = advance_stages(camp, i, w, &site);
+                    set_stages(camp, i, stages, now);
+                }
+            }
+        }
+        camp.infest_sites[k].party = site.party;
+        camp.infest_sites[k].gathered = site.gathered;
+    }
+}
+
+pub(crate) fn civilian_keep_out(camp: &Camp, c: &Colonist, job: &Job) -> bool {
+    let reach = i64::from(KEEP_OUT_RADIUS).pow(2);
+    let near = |p: Pos| (0..3).map(|k| (i64::from(p[k]) - i64::from(job.at[k])).pow(2)).sum::<i64>() <= reach;
+    !c.guards() && camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && near(s.pos))
+}
+
+/// Outbreaks whose last hive is gone; the adapter rewards each once no insect of it lives.
+pub fn hiveless(camp: &Camp) -> Vec<Open> {
+    let stands = |n: u32| camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && s.outbreak == Some(n));
+    camp.infest.open.iter().filter(|o| !stands(o.outbreak)).copied().collect()
+}
+
+/// The reward for a finished outbreak, once: a thought for everyone and XP for the guards.
+pub fn reward(camp: &mut Camp, outbreak: u32, now: u64) -> bool {
+    let before = camp.infest.open.len();
+    camp.infest.open.retain(|o| o.outbreak != outbreak);
+    if camp.infest.open.len() == before {
+        return false;
+    }
+    for i in 0..camp.colonists.len() {
+        let c = &mut camp.colonists[i];
+        c.thoughts.add(&DEFEATED_INFESTATION, now, &c.traits);
+        if c.hired == Some(Work::Guard) {
+            camp.gain(i, Work::Guard, GUARD_XP, now);
+        }
+    }
+    true
 }
 
 pub(crate) fn describe(job: &Job) -> Line {

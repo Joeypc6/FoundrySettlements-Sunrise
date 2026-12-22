@@ -293,6 +293,9 @@ pub struct Injury {
     pub pain_mult: Option<f32>,
     /// Quality of the treatment (None: untended).
     pub tended: Option<f32>,
+    /// An emergency bandage: no more bleeding, but still waiting for a real tending.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bandaged: bool,
     /// FILTH-FL3: the infection factor of the room it was first tended in (None: never tended since; a
     /// surgical cut has 1.0, its room already counted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,7 +354,7 @@ pub struct Infection {
 impl Injury {
     /// A wound with no infection chance.
     pub fn new(kind: Damage, hp: f32, rate: f32) -> Injury {
-        Injury { kind, cold_visual: false, hp, original: hp, rate, pain_mult: None, tended: None, tend_room: None, infect_p: 0.0, visual_seed: None, infect_in: None, infection: None, age: 0.0, stump_of: None }
+        Injury { kind, cold_visual: false, hp, original: hp, rate, pain_mult: None, tended: None, bandaged: false, tend_room: None, infect_p: 0.0, visual_seed: None, infect_in: None, infection: None, age: 0.0, stump_of: None }
     }
 
     /// The clotting time constant in hours; `None` for a stump, which never clots.
@@ -368,12 +371,12 @@ impl Injury {
 
     /// Blood lost per hour now.
     pub fn bleeding(&self) -> f32 {
-        if self.tended.is_some() { 0.0 } else { self.hp * self.rate * self.clot_factor() }
+        if self.tended.is_some() || self.bandaged { 0.0 } else { self.hp * self.rate * self.clot_factor() }
     }
 
     /// Blood lost over the next `hours` (the curve's area, up to the moment it clots).
     fn blood_over(&self, hours: f32) -> f32 {
-        if self.tended.is_some() {
+        if self.tended.is_some() || self.bandaged {
             return 0.0;
         }
         let full = self.hp * self.rate;
@@ -388,7 +391,7 @@ impl Injury {
         let f = self.clot_factor();
         if self.rate <= 0.0 {
             Flow::Dry
-        } else if self.tended.is_some() {
+        } else if self.tended.is_some() || self.bandaged {
             Flow::Tended
         } else if f <= 0.0 {
             Flow::Clotted
@@ -1431,6 +1434,20 @@ impl Body {
             out.insert(0, Wound { part, injury: super::heart_attack::CARDIAC, hp: 0.0, bleeding: 0.0 });
         }
         out
+    }
+
+    /// Stops every bleeding wound without tending it.
+    pub fn bandage(&mut self) {
+        for p in self.parts.iter_mut().filter(|p| !matches!(p.state, State::Missing)) {
+            for i in p.injuries.iter_mut().filter(|i| i.bleeding() > 0.0) {
+                i.bandaged = true;
+            }
+        }
+    }
+
+    /// Whether this wound's infection is waiting for a tending.
+    pub fn infection_due(&self, w: &Wound) -> bool {
+        self.parts.get(w.part).and_then(|p| p.injuries.get(w.injury)).is_some_and(|i| i.infection.is_some_and(|f| f.tended_left <= 0.0))
     }
 
     /// A doctor of skill `skill` (0 to 10) tends one wound; the quality stops the bleeding and speeds

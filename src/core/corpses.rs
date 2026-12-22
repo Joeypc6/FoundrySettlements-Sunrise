@@ -51,6 +51,7 @@ pub const GRAVE: &str = "foundry_settlements:grave";
 pub const NAMED_GRAVE: &str = "foundry_settlements:named_grave";
 /// Ticks the Undertaker takes to dig and fill a grave (MineColonies' `EFFORT_BURY` 400).
 pub const BURY_TICKS: u32 = 200;
+pub const STRIP_TICKS: u32 = 60;
 
 /// Days a corpse is fresh, then rotting, then dessicated before its remains are gone.
 pub const FRESH_DAYS: f32 = 2.5;
@@ -268,6 +269,9 @@ pub struct Corpse {
     /// The body after cuts, for a corpse with no revival snapshot (rebuilt from `look.legacy_body` on the first cut).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut: Option<super::body::Body>,
+    /// The player's "Don't strip" choice; `None` follows the origin (colonists keep their gear).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dont_strip: Option<bool>,
 }
 
 /// The rot value at which the remains are gone.
@@ -326,6 +330,11 @@ impl Corpse {
         !self.apparel.is_empty() || !self.gear.is_empty() || self.gear_key != 0
     }
 
+    /// Whether this body is marked "Don't strip".
+    pub fn kept_dressed(&self) -> bool {
+        self.dont_strip.unwrap_or(self.origin == Origin::Colonist)
+    }
+
     /// Nothing is left of it.
     pub fn gone(&self) -> bool {
         self.rot >= GONE_AT
@@ -371,7 +380,7 @@ impl Camp {
         let pos = if at == [0, 0, 0] { self.center } else { at };
         self.next_corpse += 1;
         let id = self.next_corpse;
-        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None, ops: Vec::new(), cut: None });
+        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None, ops: Vec::new(), cut: None, dont_strip: None });
         while self.corpses.len() > MAX_CORPSES {
             // Dessicated remains first, then a stranger's, then the oldest; never one in a player's arms.
             let first = |f: fn(&Corpse) -> bool| self.corpses.iter().position(|c| c.held_by.is_none() && f(c));
@@ -436,6 +445,32 @@ impl Camp {
             .filter(|c| c.dressed() && !self.corpse_aloft(c) && super::manhattan(c.pos, at) <= radius)
             .min_by_key(|c| super::manhattan(c.pos, at))
             .map(|c| c.id)
+    }
+
+    /// Whether colonists are to strip `c` before anyone buries it.
+    pub(crate) fn wants_strip(&self, c: &Corpse) -> bool {
+        self.strip_before_bury && c.dressed() && !c.kept_dressed() && !self.revival_marks.contains(&c.id)
+    }
+
+    pub fn set_corpse_dont_strip(&mut self, corpse: u32, on: bool) -> bool {
+        let Some(c) = self.corpses.iter_mut().find(|c| c.id == corpse) else { return false };
+        c.dont_strip = Some(on);
+        true
+    }
+
+    /// One haul job per body to be stripped.
+    pub(crate) fn plan_stripping(&self, board: &mut Vec<Job>) {
+        for c in self.corpses.iter().filter(|c| c.placed && !self.corpse_aloft(c) && self.wants_strip(c)) {
+            board.push(Job { key: JobKey::Strip { corpse: c.id }, at: c.pos, urgent: false, detail: Detail::Strip });
+        }
+    }
+
+    /// The end of a strip job; a rule or mark changed meanwhile leaves the body as it is.
+    pub(crate) fn finish_strip(&mut self, corpse: u32, w: &mut dyn World) -> Result<bool, super::Reason> {
+        if self.corpses.iter().any(|c| c.id == corpse && self.wants_strip(c)) {
+            self.strip_body(corpse, w)?;
+        }
+        Ok(true)
     }
 
     /// Off the ground: a colonist or a player has it.
@@ -642,7 +677,7 @@ impl Camp {
         let mut taken: Vec<Pos> = self.burials.iter().map(|b| b.grave).collect();
         // A graveyard spot is free while no gravestone stands there (MineColonies).
         let mut spots: Vec<Pos> = self.graveyards().flat_map(|(_, s)| s.iter().map(|(p, _)| *p)).filter(|p| w.block(*p) == BlockView::Air && !heading.contains(p)).collect();
-        let mut lying: Vec<&Corpse> = self.corpses.iter().filter(|c| c.placed && c.human && c.ops.is_empty() && !self.rt.carried_corpse.contains_key(&c.id)).collect();
+        let mut lying: Vec<&Corpse> = self.corpses.iter().filter(|c| c.placed && c.human && c.ops.is_empty() && !self.rt.carried_corpse.contains_key(&c.id) && !self.wants_strip(c)).collect();
         lying.sort_by_key(|c| (c.origin != Origin::Colonist, c.died, c.id));
         for c in lying {
             if self.temp_at(w, c.pos).is_some_and(|t| t < 0.0) {

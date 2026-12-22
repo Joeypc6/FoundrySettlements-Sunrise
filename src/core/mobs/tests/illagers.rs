@@ -131,3 +131,40 @@ fn state_saves_and_old_saves_load() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_cleared_outpost_pleases_a_known_enemy_of_the_illagers_and_its_marker_follows_the_rule() {
+    use crate::core::camp::Known;
+    use crate::core::diplomacy::Roster;
+    use crate::core::factions::{ENEMY_CAMP_DESTROYED, FactionKind, Why};
+    use crate::core::presence::reward_enemies;
+    use crate::core::sites::{SiteKey, SiteState};
+
+    let roster = Roster::new(55);
+    let mut camp = colony();
+    roster.apply(&mut camp.factions, 50);
+    let friend = FactionKind::CivilSettlement.slot();
+    let id = FactionKind::Illagers.slot();
+    let enemies = roster.enemies_of(id);
+    assert!(enemies.contains(&friend));
+    let why = Why::EnemyCampDestroyed;
+    assert!(reward_enemies(&mut camp, &enemies, id, [200, 0], why, 5).is_empty(), "not known");
+    camp.remember_site(Known {
+        key: SiteKey::Seed { set: 0, cx: 30, cz: 30 },
+        pos: [500, 500],
+        faction: friend,
+        name: "NearTown".into(),
+        state: SiteState::Inhabited,
+        seen_day: 1,
+    });
+    let before = camp.factions.get(friend).unwrap().goodwill;
+    assert_eq!(reward_enemies(&mut camp, &enemies, id, [200, 0], why, 5), vec![friend]);
+    let after = camp.factions.get(friend).unwrap().goodwill;
+    assert!((after - before - ENEMY_CAMP_DESTROYED).abs() < 1e-4);
+
+    let marked = |camp: &Camp| crate::core::markers::markers(camp).iter().any(|m| m.id == "illager-200-0");
+    illagers::found_outpost(&mut camp, [200, 0, 0]);
+    assert!(marked(&camp));
+    camp.rt.mob_rules.illager_raids = false;
+    assert!(!marked(&camp));
+}

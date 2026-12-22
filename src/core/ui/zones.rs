@@ -78,6 +78,21 @@ pub(super) fn page(mut b: Rows) -> Sheet {
     if camp.zones.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.zones_no_zones"), Tone::Muted));
     }
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.mining_targets")));
+    b.button(
+        None,
+        Txt::from(line!("ui.foundry_settlements.mining_keep", "Cobblestone to keep: %s", camp.mining.keep_cobblestone)),
+        Some(Txt::key("ui.foundry_settlements.mining_keep_tip")),
+        Click::MiningKeep,
+        true,
+        false,
+    );
+    let ores = if camp.mining.skip_ores {
+        line!("ui.foundry_settlements.mining_ores_off", "Mine ores: no")
+    } else {
+        line!("ui.foundry_settlements.mining_ores_on", "Mine ores: yes")
+    };
+    b.button(None, Txt::from(ores), None, Click::MiningOres, true, false);
     Sheet {
         title: Txt::from(line!("screen.foundry_settlements.orders_title", "%s - orders and zones", &camp.name)),
         sub: Txt::from(line!("ui.foundry_settlements.zones_sum", "Workplaces: %s, zones: %s", camp.workplaces.len(), camp.zones.len())),

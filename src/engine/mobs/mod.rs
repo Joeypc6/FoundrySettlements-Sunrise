@@ -7,7 +7,6 @@ pub mod dangers;
 pub mod enderman;
 pub mod events;
 pub mod golems;
-pub mod herds;
 pub mod illagers;
 pub mod pack;
 pub mod pets;
@@ -17,7 +16,6 @@ pub mod predator;
 pub mod risen;
 pub mod seller;
 pub mod target;
-pub mod undead_night;
 pub mod water;
 pub mod witch;
 
@@ -90,8 +88,6 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     witch::level_tick(host, level, state, now);
     golems::level_tick(host, level, state, now);
     events::level_tick(host, level, state, now);
-    herds::level_tick(host, level, state, now);
-    undead_night::level_tick(host, level, state, now);
     piglins::level_tick(host, level, state, now);
     illagers::level_tick(host, level, state, now);
     dangers::level_tick(host, level, state, now);

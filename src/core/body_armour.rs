@@ -143,6 +143,22 @@ pub struct Landed {
     /// Health points the body lost, before [`DAMAGE_SCALE`].
     pub dealt: f32,
     pub death: Option<Death>,
+    /// What the gear over the struck part wears.
+    pub wear: Option<PartWear>,
+}
+
+/// Durability damage owed by the gear covering one part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartWear {
+    pub kind: Kind,
+    pub damage: f32,
+}
+
+/// The absorbed damage plus the share of the blow the weapon's penetration drives into the piece.
+fn part_wear(kind: Kind, state: &State, blow: f32, absorbed: f32, penetration: f32) -> Option<PartWear> {
+    let damage = (absorbed + blow * penetration.clamp(0.0, 1.0)).min(blow);
+    let bare = matches!(state, State::Missing) || matches!(state, State::Fitted { item, .. } if matches!(kind, Kind::Foot | Kind::Toe) && bionics::def(item).is_some_and(|d| d.tier == Tier::Wooden));
+    (!bare && damage > 0.0).then_some(PartWear { kind, damage })
 }
 
 /// Puts a hit on a body. With `armour` the layers over the part it lands on are rolled on `fin`
@@ -158,7 +174,14 @@ pub fn apply_hit_in(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&A
 }
 
 pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32, kind: HitKind, penetration: f32) -> Landed {
+    apply_hit_profiled(body, rng, hit, armour, cleanliness_factor, kind, penetration, 1.0)
+}
+
+/// [`apply_hit_kind`] with a factor on how deep the remaining damage reaches.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn apply_hit_profiled(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32, kind: HitKind, penetration: f32, depth_mult: f32) -> Landed {
     let mut blows = Vec::new();
+    let mut wear = None;
     match kind {
         HitKind::Instant => body.slay(),
         HitKind::Diffuse => blows = body.damage_diffuse_cold(rng, hit.fin * DAMAGE_SCALE, hit.source.rsplit(':').next() == Some("freeze")),
@@ -185,11 +208,15 @@ pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<
                 }
                 None => hit.fin,
             };
+            if armour_applies(&hit.source) {
+                let part = &body.parts[outer];
+                wear = part_wear(part.kind, &part.state, hit.fin, hit.fin - amount, penetration);
+            }
             if amount <= 0.0 {
-                return Landed { blows, dealt: 0.0, death: body.death() };
+                return Landed { blows, dealt: 0.0, death: body.death(), wear };
             }
             let idx = match hit.ray {
-                Some(ray) => body.route_deep_hit(outer, &ray, kind, amount, organ_reach),
+                Some(ray) => body.route_deep_hit(outer, &ray, kind, amount * depth_mult, organ_reach),
                 None => outer,
             };
             let ctx = super::body::HurtCtx::roll(rng, cleanliness_factor);
@@ -210,5 +237,5 @@ pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<
             }
         }
     }
-    Landed { dealt: blows.iter().map(|b| b.damage).sum::<f32>() / DAMAGE_SCALE, death: body.death(), blows }
+    Landed { dealt: blows.iter().map(|b| b.damage).sum::<f32>() / DAMAGE_SCALE, death: body.death(), blows, wear }
 }

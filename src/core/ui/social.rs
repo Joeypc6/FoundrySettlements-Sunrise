@@ -14,7 +14,7 @@ use super::paper::{Row, Rows, Tone};
 use super::registry::{TabDef, Window};
 use super::view::Txt;
 use crate::core::camp::Colonist;
-use crate::core::kidnap::NewsKind;
+use crate::core::kidnap::{CaptiveState, NewsKind};
 use crate::core::kinship::{self, Relation};
 use crate::core::people::{self, CauseKind, Standing};
 use crate::core::screens::{Click, Screen};
@@ -193,12 +193,16 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                     return;
                 }
                 if let (Some(demand), Some(hours_left)) = (rec.demand, ransom::hours_left(rec)) {
-                    let label = Txt::from(line!(
-                        "ui.foundry_settlements.social_pay_ransom",
-                        "Pay %s silver (%s h left)",
-                        demand.amount,
-                        hours_left
-                    ));
+                    let label = Txt::from(if matches!(rec.state, CaptiveState::Captured { .. }) {
+                        line!("ui.foundry_settlements.social_pay_ransom_emeralds", "Pay %s emeralds (%s h left)", demand.amount, hours_left)
+                    } else {
+                        line!(
+                            "ui.foundry_settlements.social_pay_ransom",
+                            "Pay %s silver (%s h left)",
+                            demand.amount,
+                            hours_left
+                        )
+                    });
                     if !button_row(b, label, None, Click::PayRansom { record: rec.info.record_id }) {
                         return;
                     }

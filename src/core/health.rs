@@ -520,6 +520,27 @@ impl CreatureBody {
         Some(self.apply_damage(idx, damage, sharp))
     }
 
+    /// A hit of which `spread` carries on to the struck part's parent as blunt force.
+    pub fn hit_spread(&mut self, part: Option<&str>, vanilla_damage: f32, sharp: bool, spread: f32, seed: u64) -> Option<HitOutcome> {
+        let damage = vanilla_damage * DAMAGE_SCALE;
+        if !(damage > 0.0) || !damage.is_finite() {
+            return None;
+        }
+        let mut rng = Rng::new(seed);
+        let idx = part.and_then(|p| self.resolve_part(p)).or_else(|| self.pick_part(&mut rng))?;
+        let parent = self.parts[idx].parent.filter(|&p| !self.parts[p].missing);
+        let carried = parent.map_or(0.0, |p| (damage * spread).min(self.parts[p].max_hp - self.parts[p].damage));
+        let carried = if carried < DAMAGE_SCALE { 0.0 } else { carried };
+        let mut outcome = self.apply_damage(idx, damage - carried, sharp);
+        if let Some(p) = parent.filter(|_| carried > 0.0 && !self.parts[idx].missing) {
+            let second = self.apply_damage(p, carried, false);
+            outcome.destroyed.extend(second.destroyed);
+            outcome.vital_killed = second.vital_killed;
+            outcome.downed = second.downed;
+        }
+        Some(outcome)
+    }
+
     fn resolve_part(&self, part: &str) -> Option<usize> {
         let mut cur = self.parts.iter().position(|p| p.name == part)?;
         while self.parts[cur].missing {

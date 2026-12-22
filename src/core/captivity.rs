@@ -522,7 +522,8 @@ pub fn set_fate(camp: &mut Camp, w: &mut dyn World, name: &str, what: &str, now:
 }
 
 pub fn known_lines(camp: &Camp) -> Vec<Line> {
-    let revealed = super::markers::markers(camp);
+    let mut revealed = super::markers::markers(camp);
+    revealed.retain(|m| !m.id.starts_with(super::markers::PVP_PREFIX));
     let quests = super::captive_quests::quest_lines(camp);
     if camp.kidnapped.is_empty() && camp.past.is_empty() && revealed.is_empty() && quests.is_empty() {
         return vec![line!("message.foundry_settlements.captives_none", "No captives.")];

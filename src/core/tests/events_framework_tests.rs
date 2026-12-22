@@ -52,9 +52,23 @@ struct EventMockWorld {
     spawners: std::collections::BTreeSet<Pos>,
     crew: Vec<(&'static str, Pos)>,
     unloaded: bool,
+    watched: bool,
+    dead: std::collections::BTreeSet<u128>,
+    removed: Vec<u128>,
+    broken: Vec<Pos>,
+    bursts: Vec<Pos>,
+    targets: Vec<Vec3>,
+    turret_shots: u32,
 }
 
 impl World for EventMockWorld {
+    fn turret_targets(&self, _at: Pos, _radius: f64) -> Vec<Vec3> {
+        self.targets.clone()
+    }
+    fn turret_shoot(&mut self, _from: Vec3, _velocity: Vec3) -> bool {
+        self.turret_shots += 1;
+        true
+    }
     fn event_structure_size(&mut self, _id: &str, _at: Pos) -> Option<Pos> {
         self.structure_size
     }
@@ -78,9 +92,31 @@ impl World for EventMockWorld {
         }
         true
     }
-    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> Option<u128> {
         self.crew.push((kind, at));
-        true
+        Some(self.crew.len() as u128)
+    }
+    fn player_within(&self, _pos: Pos, _radius: f64) -> bool {
+        self.watched
+    }
+    fn raider_health(&self, uuid: u128) -> Option<(f32, f32)> {
+        (!self.dead.contains(&uuid)).then_some((20.0, 20.0))
+    }
+    fn raider_remove(&mut self, uuid: u128) {
+        self.removed.push(uuid);
+    }
+    fn raider_break(&mut self, pos: Pos, _drop: bool) -> bool {
+        self.broken.push(pos);
+        self.blocks.remove(&pos).is_some()
+    }
+    fn mortar_burst(&mut self, at: Pos) {
+        self.bursts.push(at);
+    }
+    fn full_state(&self, p: Pos) -> Option<(String, Vec<(String, String)>)> {
+        self.blocks.get(&p).map(|id| (id.clone(), Vec::new()))
+    }
+    fn hardness(&self, _pos: Pos) -> Option<f32> {
+        Some(2.0)
     }
     fn event_run_function(&mut self, id: &str) -> bool {
         self.functions.push(id.to_owned());
@@ -1106,6 +1142,50 @@ fn war_machine_wakes_when_damaged_and_drops_rare_parts_when_destroyed() {
     assert_eq!(world.spawned_items.len(), war_machine::RARE_PARTS.len());
 }
 
+fn dreads(camp: &Camp) -> usize {
+    camp.colonists
+        .iter()
+        .filter(|c| c.thoughts.list.iter().any(|t| t.key == "war_machine_dread"))
+        .count()
+}
+
+#[test]
+fn war_machine_saps_mood_while_it_stands() {
+    let (mut camp, mut world) = war_machine_landed();
+    camp.events_step(&mut world, 200);
+    camp.events_step(&mut world, 300);
+    assert_eq!(dreads(&camp), camp.colonists.len());
+    assert!(camp.colonists.iter().all(|c| c.thoughts.list.iter().filter(|t| t.key == "war_machine_dread").count() == 1));
+}
+
+#[test]
+fn war_machine_aura_stops_past_its_range() {
+    let (mut camp, mut world) = war_machine_landed();
+    let machine = camp.trade.events.war_machine.as_mut().unwrap();
+    machine.at = [war_machine::AURA_RADIUS + 50, 64, 0];
+    for (i, (_, id)) in war_machine::PARTS.iter().enumerate() {
+        world.blocks.insert(machine.part_pos(i), (*id).to_owned());
+    }
+    camp.events_step(&mut world, 200);
+    assert!(camp.trade.events.war_machine.is_some());
+    assert_eq!(dreads(&camp), 0);
+}
+
+#[test]
+fn war_machine_spawns_guards_once_on_waking() {
+    let (mut camp, mut world) = war_machine_landed();
+    camp.events_step(&mut world, 200);
+    assert!(world.spawned_mobs.is_empty());
+    let wreck = camp.trade.events.war_machine.clone().unwrap();
+    world.blocks.remove(&wreck.part_pos(1));
+    camp.events_step(&mut world, 300);
+    let saved = serde_json::to_string(&camp.trade.events).unwrap();
+    camp.trade.events = serde_json::from_str(&saved).unwrap();
+    camp.events_step(&mut world, 400);
+    assert_eq!(world.spawned_mobs.len(), 1);
+    assert_eq!((world.spawned_mobs[0].0.as_str(), world.spawned_mobs[0].2), (war_machine::GUARD, war_machine::GUARDS));
+}
+
 #[test]
 fn war_machine_without_room_cools_down() {
     let mut camp = test_camp(5);
@@ -1162,6 +1242,51 @@ fn siege_camp_pitches_crewed_and_ends_when_supplies_break() {
 }
 
 #[test]
+fn siege_camp_mortars_shell_buildings_into_repair_records() {
+    let (mut camp, mut world) = (hostile_camp(), besieged_world());
+    camp.fire_event_by_id(&mut world, 100, "siege_camp", None).unwrap();
+    let hall = [0, 64, 0];
+    camp.hall = Some(hall);
+    world.blocks.insert(hall, "minecraft:oak_planks".to_owned());
+    camp.events_step(&mut world, 101);
+    assert!(world.bursts.is_empty());
+    camp.events_step(&mut world, 100 + siege_camp::SHELL_EVERY);
+    assert_eq!(world.bursts, [hall]);
+    assert_eq!(world.broken, [hall]);
+    assert_eq!(camp.damage.ghosts()[0].cause, crate::core::damage::Cause::Explosion);
+    assert_eq!(camp.trade.events.siege.as_ref().unwrap().shells, 1);
+
+    world.blocks.clear();
+    camp.events_step(&mut world, 100 + 2 * siege_camp::SHELL_EVERY);
+    assert!(camp.trade.events.siege.is_none());
+    assert_eq!(world.bursts.len(), 1, "a fallen camp stops firing");
+}
+
+#[test]
+fn siege_camp_morale_breaks_when_defenders_die() {
+    let (mut camp, mut world) = (hostile_camp(), besieged_world());
+    camp.fire_event_by_id(&mut world, 100, "siege_camp", None).unwrap();
+    world.dead.extend(1..=5);
+    camp.events_step(&mut world, 200);
+    camp.events_step(&mut world, 200 + siege_camp::DEAD_AFTER);
+    assert_eq!(camp.trade.events.siege.as_ref().unwrap().morale, siege_camp::MORALE, "unwatched is not dead");
+
+    world.watched = true;
+    camp.events_step(&mut world, 500);
+    camp.events_step(&mut world, 500 + siege_camp::DEAD_AFTER);
+    assert!(camp.trade.events.siege.is_none(), "chief and four defenders break morale");
+    assert_eq!(world.removed, [6, 7, 8]);
+    assert!(camp.trade.events.markers.iter().all(|m| m.id != siege_camp::MARKER_ID));
+}
+
+#[test]
+fn siege_camp_saved_before_mortars_still_loads() {
+    let old = r#"{"faction":1,"origin":[0,64,0],"size":[13,6,13],"supplies":[[5,64,5]]}"#;
+    let siege: siege_camp::SiegeCamp = serde_json::from_str(old).unwrap();
+    assert_eq!((siege.morale, siege.next_shell, siege.crew.len()), (siege_camp::MORALE, 0, 0));
+}
+
+#[test]
 fn siege_camp_without_room_cools_down() {
     let mut camp = hostile_camp();
     let mut world = EventMockWorld { structure_blocked: true, ..besieged_world() };
@@ -1183,6 +1308,20 @@ fn field_fortress_drops_its_faction_template_and_saves() {
     assert_eq!(loaded.fortress, camp.trade.events.fortress);
     let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
     assert!(old.fortress.is_none());
+}
+
+#[test]
+fn field_fortress_fights_back_until_its_core_is_broken() {
+    let (mut camp, mut world) = fortress_opened();
+    let core = *world.blocks.iter().find(|b| b.1 == fortress::CORE).unwrap().0;
+    world.targets = vec![[core[0] as f64, 65.0, core[2] as f64 + 5.0]];
+    camp.events_step(&mut world, 200);
+    assert_eq!(world.turret_shots, 1);
+    assert_eq!(world.crew.len() + world.spawned_mobs.len(), 1);
+    world.blocks.remove(&core);
+    camp.events_step(&mut world, 2000);
+    assert_eq!(world.turret_shots, 1);
+    assert_eq!(world.crew.len() + world.spawned_mobs.len(), 1);
 }
 
 #[test]

@@ -15,6 +15,7 @@ mod battery_tests;
 pub mod mobs;
 pub mod alchemy;
 pub mod apparel;
+pub mod ballistics;
 pub mod blueprint;
 pub mod beauty;
 pub mod bed_feeding;
@@ -150,6 +151,7 @@ pub mod hostility;
 pub mod draft;
 pub mod bow_draw;
 pub mod ranged;
+pub mod self_tend;
 pub mod shield;
 mod shield_camp;
 pub mod icebox;
@@ -1292,6 +1294,10 @@ pub trait World {
         let _ = c;
         None
     }
+    /// Wears the one worn armour item covering `part` for a blow that cost it `damage`.
+    fn wear_armour(&mut self, c: ColonistId, part: body::Kind, damage: f32) {
+        let _ = (c, part, damage);
+    }
     /// Sets the entity's health (the body's share of its maximum); whether it was set.
     fn set_health(&mut self, c: ColonistId, health: f32) -> bool {
         let _ = (c, health);
@@ -1755,9 +1761,23 @@ pub trait World {
         let _ = (at, n);
         0
     }
-    /// Posts one persistent, equipped siege camp defender (no raid ties); whether it came.
-    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+    /// Posts one persistent, equipped siege camp defender (no raid ties); its entity UUID.
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> Option<u128> {
         let _ = (kind, at);
+        None
+    }
+    /// The sound of a mortar shell landing at `at`.
+    fn mortar_burst(&mut self, at: Pos) {
+        let _ = at;
+    }
+    /// Chest positions of players in this level a turret may shoot, within `radius` of `at`.
+    fn turret_targets(&self, at: Pos, radius: f64) -> Vec<Vec3> {
+        let _ = (at, radius);
+        Vec::new()
+    }
+    /// Looses an unowned arrow that cannot be picked up; whether it was accepted.
+    fn turret_shoot(&mut self, from: Vec3, velocity: Vec3) -> bool {
+        let _ = (from, velocity);
         false
     }
     /// Spawns up to `count` mobs of `entity` at `at` for a random event; how many came.
@@ -2229,6 +2249,8 @@ pub trait World {
     fn is_desert(&self, _pos: Pos) -> bool {
         false
     }
+    /// Walks an expedition's pack animal toward `to`, or puts it there.
+    fn escort_animal(&mut self, _uuid: u128, _to: Vec3, _place: bool) {}
     fn spawn_caravan_animal(&mut self, _kind: &str, _at: Vec3, _leader: u128) -> Result<u128, ()> {
         Err(())
     }

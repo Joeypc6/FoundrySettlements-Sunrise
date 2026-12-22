@@ -115,7 +115,7 @@ fn roll_once_per_handle() {
     let (mut camp, mut m) = raided(20);
     let all = uuids(&camp);
     for &u in &all {
-        raid_fate::hurt(&mut camp, u, HitCtx::new(None, 3.0, raid_fate::damage_of(None)));
+        raid_fate::hurt(&mut camp, u, HitCtx::new(None, 3.0, crate::core::body::Damage::Blunt));
         m.raid.health.insert(u, 5.0);
     }
     at(&mut camp, &mut m, 1010);
@@ -396,7 +396,7 @@ fn raider_hits_leave_blood_about_thirty_five_percent_of_the_time() {
         m.blocks.remove(&cell);
         m.thickness.remove(&cell);
         camp.filth.remove(cell);
-        m.raid.hits.insert(u, vec![HitCtx::new(None, 4.0, raid_fate::damage_of(None))]);
+        m.raid.hits.insert(u, vec![HitCtx::new(None, 4.0, crate::core::body::Damage::Blunt)]);
         at(&mut camp, &mut m, 1010 + i * 10);
         if m.filth_at(cell) == Some((Filth::Blood, 1)) {
             drops += 1;

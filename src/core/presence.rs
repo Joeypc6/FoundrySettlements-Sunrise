@@ -395,35 +395,13 @@ pub fn destroy_site(
         } else {
             Why::EnemyCampDestroyed
         };
-        let reach2 = i64::from(REWARD_REACH) * i64::from(REWARD_REACH);
-
         for camp in camps.iter_mut().filter(|c| answers_for(c, k)) {
             let applied = camp.factions.colony_destroyed(faction, now);
             push_goodwill_note(camp, faction, applied.delta, Why::ColonyDestroyed);
 
-            for &enemy_id in &enemies {
-                if enemy_id == faction {
-                    continue;
-                }
-                let non_hostile = camp
-                    .factions
-                    .get(enemy_id)
-                    .is_some_and(|f| !f.locked() && f.status != Status::Hostile);
-                if !non_hostile {
-                    continue;
-                }
-                let has_known_near = camp.known.iter().any(|known| {
-                    known.faction == enemy_id
-                        && matches!(known.state, SiteState::Inhabited | SiteState::Planned)
-                        && dist2_2d(known.pos, pos) <= reach2
-                });
-                if !has_known_near {
-                    continue;
-                }
-                let bonus = camp.factions.record(enemy_id, reward_why, now);
-                push_goodwill_note(camp, enemy_id, bonus.delta, reward_why);
-                if !rewarded.contains(&enemy_id) {
-                    rewarded.push(enemy_id);
+            for id in reward_enemies(camp, &enemies, faction, pos, reward_why, now) {
+                if !rewarded.contains(&id) {
+                    rewarded.push(id);
                 }
             }
         }
@@ -433,6 +411,30 @@ pub fn destroy_site(
         destroyed: true,
         rewarded_factions: rewarded,
     }
+}
+
+/// Rewards `camp` with each non-hostile faction of `enemies` that has a known site near the destroyed one.
+pub fn reward_enemies(camp: &mut Camp, enemies: &[u8], destroyed: u8, pos: [i32; 2], why: Why, now: u64) -> Vec<u8> {
+    let reach2 = i64::from(REWARD_REACH) * i64::from(REWARD_REACH);
+    let mut rewarded = Vec::new();
+    for &enemy_id in enemies {
+        if enemy_id == destroyed {
+            continue;
+        }
+        let non_hostile = camp.factions.get(enemy_id).is_some_and(|f| !f.locked() && f.status != Status::Hostile);
+        let has_known_near = camp.known.iter().any(|known| {
+            known.faction == enemy_id
+                && matches!(known.state, SiteState::Inhabited | SiteState::Planned)
+                && dist2_2d(known.pos, pos) <= reach2
+        });
+        if !non_hostile || !has_known_near {
+            continue;
+        }
+        let bonus = camp.factions.record(enemy_id, why, now);
+        push_goodwill_note(camp, enemy_id, bonus.delta, why);
+        rewarded.push(enemy_id);
+    }
+    rewarded
 }
 
 #[cfg(test)]

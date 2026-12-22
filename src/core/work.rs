@@ -111,7 +111,7 @@ pub fn choose_medicine_for(body: &Body, policy: MedicinePolicy, stock: &dyn Fn(&
         MedicinePolicy::Smart => {
             if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING || body.disease.is_some_and(|d| d.severity >= super::infection::LIFE_THREATENING) {
                 &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal]
-            } else if body.disease.is_some() || wounds.iter().any(|w| w.bleeding > 0.0) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
+            } else if body.disease.is_some() || wounds.iter().any(|w| w.bleeding > 0.0 || body.infection_due(w)) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
                 &[Medicine::Medicine, Medicine::Herbal]
             } else {
                 &[Medicine::Herbal]
@@ -417,6 +417,7 @@ impl Camp {
         self.plan_corpse_operations(board);
         self.plan_rescue(w, board);
         self.plan_feeding(w, board);
+        self.plan_stripping(board);
         self.plan_burials(w, board);
         self.plan_research(w, board);
         self.plan_ranching(w, board);
@@ -603,6 +604,9 @@ impl Camp {
     }
 
     fn plan_mines(&self, w: &dyn World, board: &mut Vec<Job>) {
+        if self.mining.satisfied(self.stock(w, "minecraft:cobblestone")) {
+            return;
+        }
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Mine) {
             // The highest layer with anything left, so miners never dig themselves into pits.
             for y in (z.min[1]..=z.max[1]).rev() {
@@ -615,7 +619,7 @@ impl Camp {
                             let opens_hazard = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]
                                 .iter()
                                 .any(|d| w.block([p[0] + d[0], p[1] + d[1], p[2] + d[2]]).id().is_some_and(super::hazard));
-                            let skip = matches!(short(&id), "bedrock" | "water" | "lava" | "barrier") || super::hazard(&id) || opens_hazard || w.container(p).is_some() || super::infest::miner_skip_nest(self, p, &id);
+                            let skip = matches!(short(&id), "bedrock" | "water" | "lava" | "barrier") || super::hazard(&id) || opens_hazard || w.container(p).is_some() || super::infest::miner_skip_nest(self, p, &id) || (self.mining.skip_ores && is_ore(&id));
                             if !skip {
                                 layer.push((p, id));
                             }
@@ -1098,6 +1102,11 @@ impl Camp {
             Detail::FeedPatient { .. } => {
                 let JobKey::FeedPatient { patient } = job.key else { return Err(Reason::Refused("no patient".into())) };
                 self.stage_feeding(w, i, patient, stages, reserved)?;
+            }
+            Detail::Strip => {
+                let JobKey::Strip { corpse } = job.key else { return Err(Reason::Refused("no corpse".into())) };
+                let from = self.corpses.iter().find(|c| c.id == corpse).map(|c| c.pos).ok_or(Reason::Refused("no corpse".into()))?;
+                stages.push(Stage::timed(from, Action::Strip { corpse }, super::corpses::STRIP_TICKS));
             }
             Detail::Bury { to, grave } => {
                 let (JobKey::Bury { corpse, .. } | JobKey::Undertake { corpse, .. }) = job.key else { return Err(Reason::Refused("no corpse".into())) };

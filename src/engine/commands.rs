@@ -64,6 +64,30 @@ fn fail_s(line: Line) -> Answer {
     fail(text(&line))
 }
 
+/// `foundry corpse stripping on|off`: the colony's strip-before-burial rule.
+fn stripping_rule(host: &mut dyn ServerHost, source: &CommandSource, on: bool) -> Answer {
+    let uuid = player_of(source)?.uuid();
+    with_camp(host, source, |host, camp| {
+        check_corpse_rights(camp, uuid)?;
+        camp.strip_before_bury = on;
+        say(host, if on { tr!("message.foundry_settlements.stripping_on", "Colonists now strip bodies before burial.") } else { tr!("message.foundry_settlements.stripping_off", "Colonists no longer strip bodies.") });
+        Ok(1)
+    })
+}
+
+/// `foundry corpse dontstrip <corpse> on|off`: one body's "Don't strip" mark.
+fn dont_strip(host: &mut dyn ServerHost, source: &CommandSource, corpse: u32, on: bool) -> Answer {
+    let uuid = player_of(source)?.uuid();
+    with_camp(host, source, |host, camp| {
+        check_corpse_rights(camp, uuid)?;
+        if !camp.set_corpse_dont_strip(corpse, on) {
+            return Err(Box::new(tr!("message.foundry_settlements.dont_strip_none", "No such body.")));
+        }
+        say(host, if on { tr!("message.foundry_settlements.dont_strip_on", "Body %s will not be stripped.", corpse) } else { tr!("message.foundry_settlements.dont_strip_off", "Body %s may be stripped.", corpse) });
+        Ok(1)
+    })
+}
+
 fn check_corpse_rights(camp: &Camp, player: u128) -> Result<(), Box<Text>> {
     if camp.can(player, Action::ManageHuts) { return Ok(()); }
     Err(Box::new(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts.")))
@@ -703,6 +727,21 @@ fn ransom_pay(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&s
             }
             Err(line) => fail(text(&line)),
         }
+    })
+}
+
+/// `foundry ransom demand <name> <emeralds>`: a captor colony's price, checked by the world tick.
+fn ransom_demand(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&str>, emeralds: Option<&str>) -> Answer {
+    let uuid = player_of(source)?.uuid();
+    let captive = name.unwrap_or_default().to_string();
+    let emeralds = emeralds.and_then(|n| n.parse().ok()).unwrap_or(0);
+    with_camp(host, source, |host, camp| {
+        if !camp.can(uuid, Action::ManageHuts) {
+            return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+        }
+        camp.rt.pvp.asks.push(crate::core::pvp::Ask::Demand { captive, emeralds });
+        say(host, tr!("message.foundry_settlements.pvp_demand_queued", "Ransom demand received."));
+        Ok(1)
     })
 }
 
@@ -2362,6 +2401,10 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::new("foundry corpse stripping on").executes(|host, source, _| stripping_rule(host, source, true)),
+        Command::new("foundry corpse stripping off").executes(|host, source, _| stripping_rule(host, source, false)),
+        Command::new("foundry corpse dontstrip <corpse:integer(1,2147483647)> on").executes(|host, source, cmd| dont_strip(host, source, int(cmd, "corpse").unwrap_or(0) as u32, true)),
+        Command::new("foundry corpse dontstrip <corpse:integer(1,2147483647)> off").executes(|host, source, cmd| dont_strip(host, source, int(cmd, "corpse").unwrap_or(0) as u32, false)),
         Command::op("foundry rot set <rate:integer(1,100000)>", 2).executes(|host, source, cmd| {
             // TS2 test aid: multiplies the rot and deterioration clock (flagged in the log).
             let n = int(cmd, "rate").unwrap_or(1);
@@ -3077,6 +3120,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry pvpraid launch <target:word>").executes(|host, source, cmd| pvp_cmd(host, source, "launch", word(cmd, "target"))),
         Command::new("foundry pvpraid recall").executes(|host, source, _| pvp_cmd(host, source, "recall", None)),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
+        Command::new("foundry ransom demand <name:word> <emeralds:word>").executes(|host, source, cmd| ransom_demand(host, source, word(cmd, "name"), word(cmd, "emeralds"))),
         Command::op("foundry debug hitboxes", 2).executes(|host, source, _| {
             let player = player_of(source)?;
             let enabled = super::hitscan::debug::toggle(&*host, player)
@@ -4016,6 +4060,7 @@ mod kidnap_k11_command_tests {
         let kidnap_player = [
             "foundry captives",
             "foundry ransom pay <name:word>",
+            "foundry ransom demand <name:word> <emeralds:word>",
             "foundry quest accept <name:word>",
             "foundry captive compass <name:word>",
             "foundry captive letter <name:word>",

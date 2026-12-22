@@ -3,6 +3,7 @@ use crate::core::kidnap::CaptiveState;
 use crate::core::pvp::{Ask, PvpPhase, PvpRaid, Refusal, STAY_TICKS, TICKS_PER_MINUTE, camp_tick, launch, tick};
 use crate::core::rules::Rules;
 use crate::core::screens::{self, Click, Screen};
+use crate::core::silver::EMERALD;
 use crate::core::ui::pvp::PvpClick;
 
 const HOME: u128 = 7;
@@ -255,4 +256,81 @@ fn plunder_leaves_stacks_with_components_and_waits_for_home_storage() {
     camp_tick(&mut camps[0], &mut m);
     assert!(camps[0].pvp.unstored.is_empty());
     assert_eq!(m.containers[&STOCK]["minecraft:iron_sword"], 1);
+}
+
+#[test]
+fn a_party_with_every_member_down_retreats_early() {
+    let (mut camps, _, party, _, end) = standoff();
+    camps[0].rt.downed.extend(party.iter().copied().take(1));
+    tick(&mut camps, &rules(), &everyone, end - 100);
+    assert_eq!(raid(&camps).phase, PvpPhase::Arrived);
+    camps[0].rt.downed.extend(party.iter().copied().skip(1));
+    tick(&mut camps, &rules(), &everyone, end - 80);
+    assert_eq!(raid(&camps).phase, PvpPhase::Returning);
+}
+
+#[test]
+fn both_colonies_see_the_raid_on_the_map_until_the_retreat() {
+    let (mut camps, _) = world();
+    pick(&mut camps);
+    send(&mut camps, 100).unwrap();
+    tick(&mut camps, &rules(), &everyone, 101);
+    for i in 0..2 {
+        let marks = crate::core::markers::markers(&camps[i]);
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].pos, raid(&camps).approach);
+    }
+    camps[0].rt.pvp.asks.push(Ask::Recall);
+    tick(&mut camps, &rules(), &everyone, 120);
+    assert!((0..2).all(|i| crate::core::markers::markers(&camps[i]).is_empty()));
+}
+
+/// Vera is held by the attacker, who has asked 12 emeralds; the defender has 20.
+fn ransom_due() -> (Vec<Camp>, Mock, ColonistId, u64) {
+    let (mut camps, mut m, _, victim, end) = standoff();
+    tick(&mut camps, &rules(), &everyone, end);
+    m.time = end;
+    camp_tick(&mut camps[1], &mut m);
+    camps[0].rt.pvp.asks.push(Ask::Demand { captive: "vera".into(), emeralds: 12 });
+    tick(&mut camps, &rules(), &everyone, end + 20);
+    camps[1].rt.stockpiles = [[641, 64, 0]].into_iter().collect();
+    m.containers.insert([641, 64, 0], Counts::from([(EMERALD.to_owned(), 20)]));
+    (camps, m, victim, end)
+}
+
+#[test]
+fn a_ransom_in_emeralds_survives_a_reload_and_reaches_the_captor() {
+    let (mut camps, mut m, victim, end) = ransom_due();
+    assert_eq!(camps[1].kidnapped[0].demand.map(|d| d.amount), Some(12));
+    crate::core::ransom::queue_pay(&mut camps[1], victim.0, THERE).unwrap();
+    crate::core::ransom::queue_pay(&mut camps[1], victim.0, THERE).unwrap();
+    crate::core::ransom::process_queue(&mut camps[1], &mut m, end);
+    assert_eq!(m.containers[&[641, 64, 0]][EMERALD], 8);
+    assert!(matches!(camps[1].kidnapped[0].state, CaptiveState::Escaping { safe: true, .. }));
+    let json = serde_json::to_string(&camps[1]).unwrap();
+    let restored: Camp = serde_json::from_str(&json).unwrap();
+    assert_eq!(restored.pvp.ransom_due, camps[1].pvp.ransom_due);
+    tick(&mut camps, &rules(), &everyone, end + 40);
+    assert!(camps[1].pvp.ransom_due.is_empty());
+    assert_eq!(camps[0].pvp.unstored[EMERALD], 12);
+}
+
+#[test]
+fn a_ransom_is_returned_when_the_captor_colony_is_gone() {
+    let (mut camps, mut m, victim, end) = ransom_due();
+    crate::core::ransom::queue_pay(&mut camps[1], victim.0, THERE).unwrap();
+    crate::core::ransom::process_queue(&mut camps[1], &mut m, end);
+    camps.remove(0);
+    tick(&mut camps, &rules(), &everyone, end + 40);
+    assert_eq!(camps[0].pvp.unstored[EMERALD], 12);
+}
+
+#[test]
+fn only_the_captor_can_price_a_captive_once_within_limits() {
+    let (mut camps, _, _, end) = ransom_due();
+    for (who, emeralds) in [(0, 30), (0, 0), (0, 641), (1, 5)] {
+        camps[who].rt.pvp.asks.push(Ask::Demand { captive: "Vera".into(), emeralds });
+    }
+    tick(&mut camps, &rules(), &everyone, end + 40);
+    assert_eq!(camps[1].kidnapped[0].demand.map(|d| d.amount), Some(12));
 }

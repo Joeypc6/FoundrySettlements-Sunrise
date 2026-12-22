@@ -158,7 +158,7 @@ impl Camp {
         self.corpses[k].held_by = Some(player);
         self.corpses[k].placed = false;
         let body = self.corpses[k].id;
-        let of_body = |k: &JobKey| matches!(k, JobKey::Bury { corpse, .. } | JobKey::Undertake { corpse, .. } if *corpse == body);
+        let of_body = |k: &JobKey| matches!(k, JobKey::Bury { corpse, .. } | JobKey::Undertake { corpse, .. } | JobKey::Strip { corpse } if *corpse == body);
         for j in 0..self.colonists.len() {
             if matches!(self.colonists[j].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(k)) if of_body(k)) {
                 self.abort(j);

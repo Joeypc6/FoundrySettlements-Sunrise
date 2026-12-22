@@ -7,6 +7,7 @@ use crate::core::animals::knock::{
 use crate::core::animals::{Settings, TAG_CORPSE, TAG_DOWNED};
 use crate::core::animals::rescue::rest_bonus;
 use crate::core::body::{Damage, HitKind, damage_kind};
+use crate::core::damage_types::ArmourCategory;
 use crate::core::health::{DEEP_MARK_HP, MARK_BURN, MARK_CUT, MARK_FROST};
 use crate::engine::state::{State, try_with_state};
 use mod_api::*;
@@ -47,9 +48,11 @@ static SETTINGS: RwLock<Settings> = RwLock::new(Settings {
 struct BodyHit {
     entity: u32,
     damage: f32,
-    sharp: bool,
+    source: String,
+    weapon: Option<ItemKey>,
+    attacker: Option<EntityTypeKey>,
+    blunt: bool,
     part: Option<String>,
-    mark: u8,
 }
 
 static AIR_ITEM: RwLock<Option<ItemKey>> = RwLock::new(None);
@@ -306,12 +309,14 @@ fn wound_mark(damage_type: &str, sharp: bool) -> u8 {
     }
 }
 
-fn is_sharp_damage(damage_type: &str, blunt: bool) -> bool {
-    !blunt
-        && !matches!(
-            crate::core::short(damage_type),
-            "fall" | "in_fire" | "on_fire" | "lava" | "drown" | "starve" | "magic" | "indirect_magic" | "wither" | "freeze" | "cramming"
-        )
+/// Whether the blow cuts, and the share of it that carries on to the parent part.
+fn wound_shape(kind: HitKind, blunt: bool) -> (bool, f32) {
+    let (category, spread) = match kind {
+        HitKind::Wound(damage) => (damage.armour_category(), 0.0),
+        HitKind::Profiled(profile) => (profile.armour, profile.spread),
+        HitKind::Diffuse | HitKind::Instant => return (false, 0.0),
+    };
+    (!blunt && category == ArmourCategory::Sharp, spread)
 }
 
 fn block_id_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<&str> {
@@ -511,12 +516,14 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     }
     let blunt = take_blunt(id);
     let part = take_part(id).filter(|_| is_aimed_damage(event.source.damage_type, event.source.causing, event.source.direct));
-    let sharp = is_sharp_damage(event.source.damage_type, blunt);
     let dmg = event.container.health_damage();
+    let causing = level.causing();
+    let attacker = causing.as_ref().and_then(|c| c.kind());
+    let weapon = causing.and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten()).map(|s| s.item());
     {
         let mut hits = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         if hits.len() < MAP_CAP {
-            hits.push(BodyHit { entity: id, damage: dmg, sharp, part, mark: wound_mark(event.source.damage_type, sharp) });
+            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, blunt, part });
         }
     }
     let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return };
@@ -703,13 +710,22 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
         }
         let Some(body) = data.body.as_mut() else { continue };
         let seed = now ^ (u64::from(id) << 13) ^ ROLL_SEQ.fetch_add(1, Ordering::Relaxed);
-        let outcome = match hit.part.as_deref() {
-            Some(part) => body.hit_part(part, hit.damage, hit.sharp, seed),
-            None => body.hit(hit.damage, hit.sharp, seed),
-        };
-        let Some(outcome) = outcome else { continue };
-        if hit.mark != 0 {
-            body.mark(hit.mark, outcome.damage >= DEEP_MARK_HP, &outcome.part);
+        let kind_of_hit = crate::engine::damage_types::classify(&crate::core::Hit {
+            raw: hit.damage,
+            fin: hit.damage,
+            source: hit.source.clone(),
+            weapon: hit.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
+            attacker: hit.attacker.and_then(|k| k.id(&*host).map(|n| n.as_str().to_owned())),
+            part: None,
+            ray: None,
+            aim: None,
+            from: None,
+        });
+        let (sharp, spread) = wound_shape(kind_of_hit, hit.blunt);
+        let Some(outcome) = body.hit_spread(hit.part.as_deref(), hit.damage, sharp, spread, seed) else { continue };
+        let mark = wound_mark(&hit.source, sharp);
+        if mark != 0 {
+            body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part);
         }
         let bleeding = body.bleed_rate() > 0.0 || body.blood_loss > 0.0;
         set_bleeding(id, bleeding);
@@ -860,6 +876,15 @@ mod tests {
         assert_eq!(wound_mark("minecraft:freeze", false), MARK_FROST);
         assert_eq!(wound_mark("minecraft:player_attack", true), MARK_CUT);
         assert_eq!(wound_mark("minecraft:fall", false), 0);
+    }
+
+    #[test]
+    fn the_damage_profile_decides_cut_and_spread() {
+        let profiles = crate::core::damage_types::Registry::shipped();
+        let shape = |id: &str, blunt| wound_shape(profiles.get(id).unwrap().hit_kind(), blunt);
+        assert_eq!(shape("foundry_settlements:stab", false), (true, 0.0));
+        assert_eq!(shape("foundry_settlements:blunt", false), (false, 0.2));
+        assert_eq!(shape("foundry_settlements:cut", true), (false, 0.0));
     }
 
     #[test]

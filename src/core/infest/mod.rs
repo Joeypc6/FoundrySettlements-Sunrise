@@ -100,11 +100,38 @@ pub struct InfestState {
     /// A miner woke this many insects here; not saved, the adapter spawns them next tick.
     #[serde(skip)]
     pub wake: Option<(Pos, u32)>,
+    /// Outbreaks with hives that have not been rewarded yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub open: Vec<Open>,
+}
+
+/// The box an outbreak's hives have covered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Open {
+    pub outbreak: u32,
+    pub min: Pos,
+    pub max: Pos,
 }
 
 impl InfestState {
     pub fn is_empty(&self) -> bool {
-        self.last_outbreak == 0 && self.next_site == 0 && self.outbreaks == 0 && self.last_mining == 0 && self.checked_day == 0 && self.search_left == 0
+        self.last_outbreak == 0 && self.next_site == 0 && self.outbreaks == 0 && self.last_mining == 0 && self.checked_day == 0 && self.search_left == 0 && self.open.is_empty()
+    }
+
+    pub fn note_hive(&mut self, outbreak: u32, pos: Pos) {
+        if outbreak == 0 {
+            return;
+        }
+        match self.open.iter_mut().find(|o| o.outbreak == outbreak) {
+            Some(o) => {
+                for k in 0..3 {
+                    o.min[k] = o.min[k].min(pos[k]);
+                    o.max[k] = o.max[k].max(pos[k]);
+                }
+            }
+            None => self.open.push(Open { outbreak, min: pos, max: pos }),
+        }
     }
 }
 

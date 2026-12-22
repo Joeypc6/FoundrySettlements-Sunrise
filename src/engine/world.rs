@@ -2520,6 +2520,28 @@ impl World for SunriseWorld<'_, '_> {
             .collect())
     }
 
+    fn wear_armour(&mut self, c: ColonistId, part: crate::core::body::Kind, damage: f32) {
+        let Some(living) = self.living(c) else { return };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let covering = [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet].into_iter().find_map(|slot| {
+            let stack = living.with_equipment(&*host, slot_of(slot), |v| v.project()).flatten()?;
+            let entry = super::armour_data::resolve_stack(&*host, &stack)?;
+            entry.coverage.covers_body_part(part).then_some((slot, stack))
+        });
+        let Some((slot, stack)) = covering else { return };
+        // Vanilla's armour rule: a quarter of the damage, at least one point.
+        let points = ((damage / 4.0) as i32).max(1);
+        match stack.hurt_and_break(host, level, points, None) {
+            Ok(left) => {
+                if let Err(error) = living.set_equipment(host, slot_of(slot), left) {
+                    log::warn!("armour wear not written back: {error:?}");
+                }
+            }
+            Err(error) => log::warn!("armour wear failed: {error:?}"),
+        }
+    }
+
     fn penetration(&self, hit: &Hit) -> f32 {
         super::weapon_profiles::hit_penetration(hit)
     }
@@ -3790,6 +3812,23 @@ impl World for SunriseWorld<'_, '_> {
         let _ = e.teleport_to(host, at, None);
     }
 
+    fn escort_animal(&mut self, uuid: u128, to: Vec3, place: bool) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return };
+        if place {
+            let _ = e.teleport_to(host, to, None);
+            return;
+        }
+        let Some(from) = e.position(&*host) else { return };
+        let d2: f64 = (0..3).map(|i| (from[i] - to[i]).powi(2)).sum();
+        let Some(mob) = host.mob(e) else { return };
+        let _ = mob.clear_restriction(host);
+        if crate::core::animals::tame::follow_step(d2) != crate::core::animals::tame::FollowStep::Idle {
+            let _ = mob.move_to(host, to, 1.15);
+        }
+    }
+
     fn sit(&mut self, c: ColonistId, at: Vec3, face: Vec3) {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let (dx, dz) = (face[0] - at[0], face[2] - at[2]);
@@ -4420,9 +4459,36 @@ impl World for SunriseWorld<'_, '_> {
         made
     }
 
-    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> Option<u128> {
         let level = self.level;
         super::raiders::spawn_camp(&mut **self.host.get_mut(), level, kind, at)
+    }
+
+    fn mortar_burst(&mut self, at: Pos) {
+        let level = self.level;
+        let from = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
+        level.play_sound(&mut **self.host.get_mut(), "minecraft:entity.generic.explode", from, SoundSource::Hostile, 4.0, 0.8, None);
+    }
+
+    fn turret_targets(&self, at: Pos, radius: f64) -> Vec<Vec3> {
+        let host = self.host.borrow();
+        let host: &dyn ServerHost = &**host;
+        let centre = at.map(|v| f64::from(v) + 0.5);
+        host.players()
+            .server_players()
+            .into_iter()
+            .filter(|p| {
+                p.level(host) == Some(self.level)
+                    && !matches!(p.game_mode(host), Some(GameMode::Spectator | GameMode::Creative))
+            })
+            .filter_map(|p| p.body(host)?.entity().position(host))
+            .map(|p| [p[0], p[1] + 1.0, p[2]])
+            .filter(|p| (0..3).map(|i| (p[i] - centre[i]).powi(2)).sum::<f64>() <= radius * radius)
+            .collect()
+    }
+
+    fn turret_shoot(&mut self, from: Vec3, velocity: Vec3) -> bool {
+        super::shots::queue_turret(from, velocity, self.time)
     }
 
     fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: crate::core::event_registry::MobDisposition) -> u32 {

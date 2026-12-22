@@ -1,13 +1,14 @@
-//! EV24 (#457): a hostile faction pitches a fortified camp; breaking its supply barrels ends it.
+//! EV24/EV25: a hostile faction's fortified camp shells the colony until its supplies break or its morale does.
 
 use super::camp::Camp;
+use super::damage::Cause;
 use super::events::EventMarker;
 use super::presence::culture_of;
 use super::raiders::kind_of;
 use super::raids::Role;
 use super::recreation::roll;
 use super::traders::DAY;
-use super::{BlockView, Pos, World};
+use super::{BlockView, Pos, World, filth, raid_move};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +17,16 @@ pub const SUPPLY: &str = "minecraft:barrel";
 pub const MIN_DISTANCE: u32 = 40;
 pub const MAX_DISTANCE: u32 = 64;
 pub const MARKER_ID: &str = "event-siege_camp";
+/// Ticks between mortar shells.
+pub const SHELL_EVERY: u64 = 600;
+pub const MORALE: u32 = 100;
+const BARREL_MORALE: u32 = 20;
+const CREW_MORALE: u32 = 15;
+const CHIEF_MORALE: u32 = 40;
+/// A defender missing this long while a player keeps the camp loaded is dead.
+pub const DEAD_AFTER: u64 = 200;
+const WATCH_RADIUS: f64 = 32.0;
+const BLAST: [Pos; 5] = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
 
 /// Offsets into the template (`tools/make_siege_camp.py`): the four turret decks, then the yard.
 pub const CREW: [(Role, Pos); 8] = [
@@ -36,6 +47,27 @@ pub struct SiegeCamp {
     pub size: Pos,
     /// Supply barrels not yet seen broken.
     pub supplies: Vec<Pos>,
+    #[serde(default = "full_morale")]
+    pub morale: u32,
+    #[serde(default)]
+    pub crew: Vec<Defender>,
+    /// Tick of the next shell; 0 until the first step.
+    #[serde(default)]
+    pub next_shell: u64,
+    #[serde(default)]
+    pub shells: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Defender {
+    pub uuid: u128,
+    pub chief: bool,
+    #[serde(default)]
+    pub missing_since: Option<u64>,
+}
+
+fn full_morale() -> u32 {
+    MORALE
 }
 
 impl SiegeCamp {
@@ -100,17 +132,22 @@ impl Camp {
         if supplies.is_empty() {
             return false;
         }
+        let mut crew = Vec::new();
         for (role, off) in CREW {
-            w.siege_crew(
-                kind_of(culture, role),
-                [spot[0] + off[0], spot[1] + off[1], spot[2] + off[2]],
-            );
+            let at = [spot[0] + off[0], spot[1] + off[1], spot[2] + off[2]];
+            if let Some(uuid) = w.siege_crew(kind_of(culture, role), at) {
+                crew.push(Defender { uuid, chief: role == Role::Chief, missing_since: None });
+            }
         }
         let siege = SiegeCamp {
             faction,
             origin: spot,
             size,
             supplies,
+            morale: MORALE,
+            crew,
+            next_shell: now.saturating_add(SHELL_EVERY),
+            shells: 0,
         };
         self.mark_siege(&siege, now);
         self.trade.events.siege = Some(siege);
@@ -134,9 +171,12 @@ impl Camp {
         let Some(mut siege) = self.trade.events.siege.take() else {
             return;
         };
+        let barrels = siege.supplies.len();
         siege.supplies.retain(|&p| {
             w.block(p) == BlockView::Unloaded || w.block_id(p).as_deref() == Some(SUPPLY)
         });
+        let lost = (barrels - siege.supplies.len()) as u32 * BARREL_MORALE;
+        siege.morale = siege.morale.saturating_sub(lost + crew_losses(&mut siege, w, now));
         if siege.supplies.is_empty() {
             self.trade.events.markers.retain(|m| m.id != MARKER_ID);
             self.rt.jail.notes.push(line!(
@@ -145,7 +185,77 @@ impl Camp {
             ));
             return;
         }
+        if siege.morale == 0 {
+            for d in &siege.crew {
+                w.raider_remove(d.uuid);
+            }
+            self.trade.events.markers.retain(|m| m.id != MARKER_ID);
+            self.rt.jail.notes.push(line!(
+                "message.foundry_settlements.siege_camp_routed",
+                "The besiegers have lost heart and abandoned their camp. The siege is over!"
+            ));
+            return;
+        }
+        if siege.next_shell == 0 {
+            siege.next_shell = now.saturating_add(SHELL_EVERY);
+        } else if now >= siege.next_shell {
+            siege.next_shell = now.saturating_add(SHELL_EVERY);
+            if self.mortar_shell(w, siege.shells, now) {
+                if siege.shells == 0 {
+                    self.rt.jail.notes.push(line!(
+                        "message.foundry_settlements.siege_mortars",
+                        "The siege camp's mortars are shelling the colony!"
+                    ));
+                }
+                siege.shells = siege.shells.saturating_add(1);
+            }
+        }
         self.mark_siege(&siege, now);
         self.trade.events.siege = Some(siege);
     }
+
+    /// Lands one shell on a loaded colony building; the lost blocks are recorded for repair.
+    fn mortar_shell(&mut self, w: &mut dyn World, shell: u32, now: u64) -> bool {
+        let targets: Vec<Pos> = self
+            .footprint_cells()
+            .into_iter()
+            .map(|(p, _)| p)
+            .filter(|&p| !raid_move::spared(self, w, p))
+            .collect();
+        if targets.is_empty() {
+            return false;
+        }
+        let hit = targets[(roll(now ^ u64::from(shell)) % targets.len() as u64) as usize];
+        w.mortar_burst(hit);
+        for off in BLAST {
+            let p = [hit[0] + off[0], hit[1] + off[1], hit[2] + off[2]];
+            if self.footprint(p).is_none() || raid_move::spared(self, w, p) {
+                continue;
+            }
+            self.damage(w, p, Cause::Explosion);
+            if w.raider_break(p, true) {
+                self.add_filth(w, p, filth::Kind::Rubble, raid_move::BREAK_RUBBLE);
+            }
+        }
+        true
+    }
+}
+
+/// Morale lost to defenders found dead since the last step.
+fn crew_losses(siege: &mut SiegeCamp, w: &dyn World, now: u64) -> u32 {
+    let watched = w.player_within(siege.centre(), WATCH_RADIUS);
+    let mut lost = 0;
+    siege.crew.retain_mut(|d| {
+        if !watched || w.raider_health(d.uuid).is_some_and(|(health, _)| health > 0.0) {
+            d.missing_since = None;
+            return true;
+        }
+        let since = *d.missing_since.get_or_insert(now);
+        if now.saturating_sub(since) < DEAD_AFTER {
+            return true;
+        }
+        lost += if d.chief { CHIEF_MORALE } else { CREW_MORALE };
+        false
+    });
+    lost
 }

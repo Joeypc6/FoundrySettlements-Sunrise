@@ -6,6 +6,7 @@
 use super::camp::Camp;
 use super::captivity;
 use super::permissions::Action;
+use super::pvp::PvpPhase;
 use super::raid_run;
 use super::{Line, Pos};
 use crate::line;
@@ -19,6 +20,8 @@ pub const CAPTIVE_COLOR: u32 = 0x8E44AD;
 pub const OUTPOST_COLOR: u32 = 0x777777;
 /// Frontier marker letter for revealed captive prison camps (`specs/MAP.md` §4).
 pub const CAPTIVE_LETTER: char = 'K';
+/// Id prefix of colony raid markers.
+pub const PVP_PREFIX: &str = "pvp-";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapMarker {
@@ -98,7 +101,7 @@ pub fn markers(camp: &Camp) -> Vec<MapMarker> {
         });
     }
 
-    for o in camp.illagers.outposts.iter().filter(|o| !o.destroyed) {
+    for o in camp.illagers.outposts.iter().filter(|o| !o.destroyed && camp.rt.mob_rules.illager_raids) {
         out.push(MapMarker {
             id: format!("illager-{}-{}", o.pos[0], o.pos[2]),
             pos: o.pos,
@@ -107,6 +110,25 @@ pub fn markers(camp: &Camp) -> Vec<MapMarker> {
             colour: OUTPOST_COLOR,
             hours_left: 24,
         });
+    }
+
+    let now = camp.rt.last_tick.unwrap_or(0);
+    let raid_marker = |id: String, pos: Pos, label: Line, until: u64| MapMarker {
+        id,
+        pos,
+        dimension: OVERWORLD.to_owned(),
+        label,
+        colour: super::map::RAID_COLOR,
+        hours_left: (until.saturating_sub(now) / captivity::HOUR_TICKS) as u32,
+    };
+    if let Some(raid) = camp.pvp.outgoing.as_ref().filter(|r| r.phase != PvpPhase::Returning) {
+        let label = line!("marker.foundry_settlements.pvp_target", "Raid target: %s", raid.target_name.clone());
+        out.push(raid_marker(format!("{PVP_PREFIX}out-{}-{}", camp.center[0], camp.center[2]), raid.approach, label, raid.until));
+    }
+    for raid in &camp.rt.pvp.incoming {
+        let label = line!("marker.foundry_settlements.pvp_incoming", "Raiders of %s", raid.from.clone());
+        let id = format!("{PVP_PREFIX}in-{}-{}-{}-{}", camp.center[0], camp.center[2], raid.approach[0], raid.approach[2]);
+        out.push(raid_marker(id, raid.approach, label, raid.until));
     }
 
     out.sort_by(|a, b| a.id.cmp(&b.id));

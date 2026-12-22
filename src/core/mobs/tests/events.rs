@@ -227,6 +227,10 @@ fn undead_night_kinds_and_dawn_cleanup() {
     assert_eq!(events::undead_kind(false, true), "minecraft:bogged");
     assert_eq!(events::undead_kind(true, true), "minecraft:bogged");
 
+    assert!(crate::core::mobs::undead_night::can_start(18_000));
+    assert!(!crate::core::mobs::undead_night::can_start(1_000));
+    assert!(!crate::core::mobs::undead_night::can_start(12_000));
+
     assert!(!events::should_discard_undead(18_000, true, false));
     assert!(events::should_discard_undead(1_000, true, false));
     assert!(!events::should_discard_undead(1_000, false, false));

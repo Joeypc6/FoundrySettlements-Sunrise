@@ -42,6 +42,8 @@ fn the_legless_are_down_wait_for_help_then_crawl_to_bed() {
     let mut m = Mock::default();
     let (mut camp, id) = alone(&mut m);
     assert!(camp.colonist_downed(id), "at once");
+    // #346: keep the wound untreated; no self-tend.
+    assert!(camp.set_medicine_policy(id, crate::core::medical_policy::MedicinePolicy::NoCare));
     stock(&mut m, "minecraft:oak_log", 4);
     for _ in 0..WAIT_TICKS {
         camp.tick(&mut m);

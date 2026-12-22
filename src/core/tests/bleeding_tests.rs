@@ -164,6 +164,8 @@ fn drips_stop_once_the_wound_has_clotted() {
     camp.colonists[0].priorities = Priorities([0; WORKS]);
     let leg = at(&camp.colonists[0].body, Kind::Leg, Side::Left);
     camp.colonists[0].body.hurt(leg, 3.0, Damage::Cut);
+    // #346: keep the wound untreated; no self-tend.
+    assert!(camp.set_medicine_policy(id, crate::core::medical_policy::MedicinePolicy::NoCare));
     // FILTH-FL1: the drops pool underfoot, one level each.
     let drops = |m: &Mock| m.blocks.keys().filter_map(|p| m.filth_at(*p)).map(|(_, level)| u32::from(level)).sum::<u32>();
     for _ in 0..100 {

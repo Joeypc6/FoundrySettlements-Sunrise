@@ -1136,6 +1136,9 @@ pub struct Camp {
     /// AP1: garments dropped by the dead, whose items have not reached a stockpile yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limbo: Vec<super::garments::Garment>,
+    /// Colony rule: colonists strip bodies before burial.
+    #[serde(default = "strip_default")]
+    pub strip_before_bury: bool,
     /// The last garment id given out.
     #[serde(default)]
     pub next_garment: u32,
@@ -1389,6 +1392,7 @@ impl Camp {
             burials: Vec::new(),
             wardrobe: Vec::new(),
             limbo: Vec::new(),
+            strip_before_bury: true,
             next_garment: 0,
             research: Research::default(),
             heating: Default::default(),
@@ -2340,6 +2344,7 @@ impl Camp {
             super::animals::tick(self, w, now);
             super::mobs::tick(self, w, now);
             super::caravan::tick(self, w, now);
+            super::caravan_travel::lead(self, w, now);
             super::defence::threats(self, w);
             self.draft_threats(w);
             self.guard_upkeep(w, now);
@@ -2380,6 +2385,7 @@ impl Camp {
         if next || self.rt.last_dispatch.is_none_or(|t| now >= t + DISPATCH_EVERY || now < t) {
             self.rt.last_dispatch = Some(now);
             self.send_rescuers(w, now);
+            self.send_self_tenders(w, now);
             // FIRE-F4: after the rescues, before any other work.
             self.send_firefighters(w, now);
             let unfed = self.send_feeders(w, now);
@@ -2546,8 +2552,14 @@ impl Camp {
             } else {
                 let aimed = super::body_armour::aimed(&c.body, &mut c.body_rng, hit, hit_kind, armour.as_ref());
                 let landed = super::body_armour::apply_hit_kind(&mut c.body, &mut c.body_rng, aimed.as_ref().unwrap_or(hit), armour.as_ref(), 1.0, hit_kind, penetration);
-                !landed.blows.is_empty() || matches!(hit_kind, super::body::HitKind::Instant)
+                let harmed = !landed.blows.is_empty() || matches!(hit_kind, super::body::HitKind::Instant);
+                if let Some(wear) = landed.wear {
+                    self.garments_hit(id, wear.kind, wear.damage);
+                    w.wear_armour(id, wear.kind, wear.damage);
+                }
+                harmed
             };
+            let c = &mut self.colonists[i];
             // C: a hit on a colonist who was already down may finish them (theme B's roll).
             if harmed && was_down && !finished && c.body.death().is_none() {
                 let kind = match hit_kind {
@@ -3001,7 +3013,8 @@ impl Camp {
         self.plan_cooking(w, &mut board);
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
-        super::mine_ask::plan(self);
+        let cobblestone = self.stock(w, "minecraft:cobblestone");
+        super::mine_ask::plan(self, cobblestone);
         self.plan_diet(w, now);
         self.plan_needs(now);
         self.plan_electrician(w, &mut board);
@@ -3929,6 +3942,10 @@ impl Camp {
             self.draft_step(i, w, pos, now);
             return;
         }
+        if let Some(leader) = self.caravan_leader(i).filter(|_| !down) {
+            self.escort_step(i, w, pos, leader, now);
+            return;
+        }
         self.rec_step(i, w, pos, now, dt);
         self.safety(i, w, pos, now);
         // RAIDS R5: a civilian shelters at home during a raid (it still fights when cornered).
@@ -3965,7 +3982,7 @@ impl Camp {
         // A rescue, or tending someone who is down, is finished before bed.
         let emergency = match &kind {
             Some(TaskKind::Job(JobKey::Rescue { .. } | JobKey::FeedPatient { .. })) => true,
-            Some(TaskKind::Job(JobKey::Treat { patient })) => self.rt.downed.contains(&ColonistId(*patient)),
+            Some(TaskKind::Job(JobKey::Treat { patient })) => *patient == id.0 || self.rt.downed.contains(&ColonistId(*patient)),
             // FIRE-F4
             Some(TaskKind::Job(k)) if super::fire_fighting::is_fire_work(k) => true,
             _ => self.fight_holds(i),
@@ -4918,23 +4935,36 @@ impl Camp {
                 w.interact(id, *target, item).map(|_| true)
             }
             Action::Treat { patient, item, step, of } => {
-                if !item.is_empty() && *step == 0 {
-                    w.consume(id, item).map_err(|_| Reason::WaitingFor(item.clone()))?;
-                }
                 let patient = ColonistId(*patient);
                 let Some(p) = self.index(patient) else { return Ok(true) };
+                let medicine = super::body::Medicine::of_item(item);
+                if !self.medicine_policy_of(&self.colonists[p]).allows(medicine) {
+                    return Err(Reason::Refused("medicine rule changed".into()));
+                }
+                if !item.is_empty() && *step == 0 {
+                    if self.colonists[p].body.needing_tend().is_empty() {
+                        return Err(Reason::Refused("nothing to tend".into()));
+                    }
+                    w.consume(id, item).map_err(|_| Reason::WaitingFor(item.clone()))?;
+                }
                 let skill = self.colonists[i].skill(Work::Doctor);
                 let ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
-                let medicine = super::body::Medicine::of_item(item);
+                let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
                 let c = &mut self.colonists[p];
-                if let Some(worst) = c.body.needing_tend().first().copied() {
+                if p != i {
+                    if let Some(worst) = c.body.needing_tend().first().copied() {
+                        c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
+                    }
+                } else if skill < min_skill {
+                    c.body.bandage();
+                } else if let Some(worst) = super::self_tend::own_wounds(&c.body).first().copied() {
                     c.body.tend(&mut c.body_rng, worst.part, worst.injury, skill, medicine, ctx);
                 }
                 self.sync_body(p, w, now);
                 let healer = self.colonists[i].name.clone();
                 let name = self.colonists[p].name.clone();
                 self.colonists[i].status = line!("status.foundry_settlements.tending", "Tending %s (%s/%s)", name, *step as u32 + 1, *of as u32);
-                if *step + 1 >= *of {
+                if *step + 1 >= *of && p != i {
                     self.colonists[i].title_progress.record("patients_treated", 1, now / 24_000);
                     self.colonists[p].memory.record(now, EventKind::Treated { by: healer });
                     self.note_visit(i, p);
@@ -5014,6 +5044,7 @@ impl Camp {
             Action::TakePart { pos } => self.do_take_part(i, w, *pos, now),
             Action::PlacePart { pos } => self.do_place_part(i, w, *pos, now),
             Action::Haul { corpse, to, grave } => self.haul_corpse(id, w, *corpse, *to, *grave, now),
+            Action::Strip { corpse } => self.finish_strip(*corpse, w),
             Action::BatterySwapPickup { swap } => {
                 w.battery_swap_pickup(self.colonists[i].uuid, swap)?;
                 Ok(true)
@@ -5241,6 +5272,8 @@ impl Camp {
     }
 
     fn fail(&mut self, i: usize, reason: Reason, now: u64) {
+        let clearing = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::ClearSite { .. })));
+        let reason = if clearing && reason == Reason::NoPath { Reason::NoPathToHive } else { reason };
         if matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(k)) if super::task_queue::queueable(k)) {
             self.note_bypass(i, super::task_queue::Bypass::Fail);
         }
@@ -6527,6 +6560,11 @@ impl Camp {
             self.stop_crawl(i, w);
             return false;
         }
+        if self.tends_self(i) {
+            self.stop_crawl(i, w);
+            self.run_stage(i, w, pos, now);
+            return true;
+        }
         if self.colonists[i].task.is_some() {
             self.abort(i);
         }
@@ -6894,6 +6932,10 @@ fn job_tool(detail: &Detail) -> Option<ToolKind> {
     }
 }
 
+fn strip_default() -> bool {
+    true
+}
+
 fn needs_working_hand(detail: &Detail) -> bool {
     job_tool(detail).is_some() || matches!(detail, Detail::Hunt { .. } | Detail::Defend { .. } | Detail::Fish { .. })
 }
@@ -6956,6 +6998,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::OperateCorpse { .. } => line!("job.foundry_settlements.operate_corpse", "Take a part from a body"),
         Detail::Rescue { .. } => line!("job.foundry_settlements.rescue", "Carry a downed colonist to a bed"),
         Detail::FeedPatient { name } => line!("job.foundry_settlements.feed_patient", "Bring a meal to %s", name.clone()),
+        Detail::Strip => line!("job.foundry_settlements.strip_corpse", "Strip a corpse"),
         Detail::Bury { grave: true, .. } => line!("job.foundry_settlements.bury", "Bury a corpse"),
         Detail::Bury { grave: false, .. } => line!("job.foundry_settlements.haul_corpse", "Carry a corpse out of the camp"),
         Detail::Study => line!("job.foundry_settlements.study", "Study"),

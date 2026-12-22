@@ -97,11 +97,19 @@ pub enum Click {
     Custom { owner: super::ui::registry::TabId, code: u16, arg: u32 },
     ToggleStorage { pos: super::Pos },
     RevivalMark { corpse: u32, pos: super::Pos, mark: bool },
+    /// One body's "Don't strip" mark.
+    DontStrip { corpse: u32, on: bool },
+    /// The colony rule: strip bodies before burial.
+    StripRule { on: bool },
     Open(Screen),
     /// Left or right click on a priority: the next or previous number, or on/off with simple priorities.
     Priority { id: ColonistId, work: Work },
     /// Switch the camp between priority numbers and simple on/off boxes.
     WorkMode,
+    /// The colony's cobblestone target: one step up (left click) or down (right click).
+    MiningKeep,
+    /// Whether miners dig ores.
+    MiningOres,
     /// The research window's shown branch (`tab`) and selected topic (`page`: topic + 1, 0 none); a view only.
     ResearchView { tab: u8, page: u8 },
     /// B-3: arrest this guest (by name; the prison tick does it).
@@ -347,6 +355,14 @@ pub fn apply_by(camp: &mut Camp, player: u128, screen: Screen, click: &Click, ri
 fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, right: bool, styled: Styled) -> Option<Screen> {
     match click {
         Click::RevivalMark { .. } => Some(screen),
+        Click::DontStrip { corpse, on } => {
+            camp.set_corpse_dont_strip(*corpse, *on);
+            Some(screen)
+        }
+        Click::StripRule { on } => {
+            camp.strip_before_bury = *on;
+            Some(screen)
+        }
         Click::ToggleStorage { .. } => Some(screen),
         Click::Nothing => Some(screen),
         Click::Custom { owner, code, arg } => super::ui::registry::press(camp, *owner, &super::ui::registry::Press { player, screen, code: *code, arg: *arg, right }),
@@ -364,6 +380,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
                 let now = camp.rt.last_tick.unwrap_or(0);
                 camp.note_order(*id, now);
             }
+            Some(screen)
+        }
+        Click::MiningKeep => {
+            camp.mining.step_keep(right);
+            Some(screen)
+        }
+        Click::MiningOres => {
+            camp.mining.skip_ores = !camp.mining.skip_ores;
             Some(screen)
         }
         Click::WorkMode => {

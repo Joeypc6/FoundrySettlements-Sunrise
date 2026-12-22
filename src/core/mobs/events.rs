@@ -1,7 +1,8 @@
 use super::{ActiveEventMob, MobEventKind, Settings};
 use crate::core::camp::Camp;
 use crate::core::chronicle::What;
-use crate::core::mobs::phantom::is_night_time;
+pub use super::herds::{MIGRATION_DURATION, MIGRATION_MAX, MIGRATION_MIN, far_edge, migrant_action, migration_candidates, migration_count};
+pub use super::undead_night::{should_discard_undead, undead_kind};
 pub use crate::core::thoughts::DAY;
 use crate::core::{Line, Pos, World};
 use crate::line;
@@ -11,14 +12,11 @@ pub const MIN_DAY_TICKS: u64 = (MIN_DAY - 1) * DAY;
 pub const MAD_DURATION: u64 = DAY;
 pub const SNIFFER_DURATION: u64 = 2 * DAY;
 pub const SNIFFER_LEAVE_GRACE: u64 = 6_000;
-pub const MIGRATION_DURATION: u64 = 2 * DAY;
 pub const INSANITY_SEARCH_RADIUS: f64 = 96.0;
 pub const INSANITY_PACK_RADIUS: f64 = 32.0;
 pub const INSANITY_PACK_PERCENT: u64 = 40;
 pub const EVENT_SIZE_MIN: u32 = 3;
 pub const EVENT_SIZE_MAX: u32 = 20;
-pub const MIGRATION_MIN: u32 = 5;
-pub const MIGRATION_MAX: u32 = 12;
 pub const UNDEAD_WALK_EVERY: u64 = 100;
 pub const SNIFFER_HEALTH: f32 = 100.0;
 const RETRY_DELAY: u64 = 1_200;
@@ -31,7 +29,7 @@ pub enum EventMobAction {
     Discard,
 }
 
-fn mix(seed: u64) -> u64 {
+pub(super) fn mix(seed: u64) -> u64 {
     let mut x = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
     x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -142,48 +140,11 @@ pub fn rampage_candidates(cold: bool, forest: bool, overworld_hoglins: bool) -> 
     out
 }
 
-pub fn migration_candidates(mountain: bool, dry: bool, cold: bool) -> Vec<&'static str> {
-    if mountain {
-        vec!["minecraft:goat", "minecraft:llama", "minecraft:sheep"]
-    } else if dry {
-        vec!["minecraft:rabbit", "minecraft:llama", "minecraft:sheep"]
-    } else if cold {
-        vec!["minecraft:rabbit", "minecraft:goat", "minecraft:sheep"]
-    } else {
-        vec!["minecraft:cow", "minecraft:sheep", "minecraft:llama", "minecraft:rabbit", "minecraft:goat"]
-    }
-}
-
-pub fn migration_count(seed: u64) -> u32 {
-    MIGRATION_MIN + (mix(seed) % u64::from(MIGRATION_MAX - MIGRATION_MIN + 1)) as u32
-}
-
-pub fn undead_kind(cold: bool, swamp: bool) -> &'static str {
-    if swamp {
-        "minecraft:bogged"
-    } else if cold {
-        "minecraft:stray"
-    } else {
-        "minecraft:skeleton"
-    }
-}
-
 pub fn insanity_pack_roll(seed: u64) -> bool {
     mix(seed) % 100 < INSANITY_PACK_PERCENT
 }
 
-pub fn far_edge(center: Pos, start: Pos, claim_radius_chunks: i32) -> Pos {
-    let dx = f64::from(center[0] - start[0]);
-    let dz = f64::from(center[2] - start[2]);
-    let len = (dx * dx + dz * dz).sqrt();
-    let dist = f64::from(claim_radius_chunks.max(2) * 16 + 16);
-    if len < 1.0 {
-        return [center[0] + dist as i32, center[1], center[2]];
-    }
-    [center[0] + (dx / len * dist).round() as i32, center[1], center[2] + (dz / len * dist).round() as i32]
-}
-
-fn horiz_dist_sq(a: Pos, b: Pos) -> i64 {
+pub(super) fn horiz_dist_sq(a: Pos, b: Pos) -> i64 {
     let dx = i64::from(a[0]) - i64::from(b[0]);
     let dz = i64::from(a[2]) - i64::from(b[2]);
     dx * dx + dz * dz
@@ -191,16 +152,6 @@ fn horiz_dist_sq(a: Pos, b: Pos) -> i64 {
 
 pub fn should_calm_mad(now: u64, until: u64, downed: bool, tamed: bool, corpse: bool) -> bool {
     downed || tamed || corpse || now >= until
-}
-
-pub fn migrant_action(now: u64, until: u64, at: Pos, dest: Pos, tamed: bool, penned: bool) -> EventMobAction {
-    if tamed || penned {
-        EventMobAction::Keep
-    } else if now >= until || horiz_dist_sq(at, dest) <= 64 {
-        EventMobAction::Discard
-    } else {
-        EventMobAction::Walk(dest)
-    }
 }
 
 pub fn sniffer_action(now: u64, until: u64, at: Pos, dest: Pos, tamed: bool) -> EventMobAction {
@@ -213,10 +164,6 @@ pub fn sniffer_action(now: u64, until: u64, at: Pos, dest: Pos, tamed: bool) -> 
     } else {
         EventMobAction::Wander
     }
-}
-
-pub fn should_discard_undead(day_time: u64, saw_night: bool, day_jumped_back: bool) -> bool {
-    !is_night_time(day_time) && (saw_night || day_jumped_back)
 }
 
 pub fn entity_display_name(kind: &str) -> String {

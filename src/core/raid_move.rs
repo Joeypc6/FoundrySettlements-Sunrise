@@ -226,16 +226,20 @@ fn live_generators(camp: &Camp, w: &dyn World) -> Vec<Pos> {
 
 /// Raiders never break huts, containers, beds, graves, bedrock, anything unbreakable, or the raid's own blocks.
 pub fn breakable(camp: &Camp, w: &dyn World, raid: &Active, p: Pos) -> bool {
-    let BlockView::Block { id, .. } = w.block(p) else { return false };
+    !(spared(camp, w, p) || raid.points.iter().any(|point| point.restore.iter().any(|r| r.pos == p) || super::raid_ships::is_ship_block(point, p)))
+}
+
+/// What no attack breaks: air, unloaded cells, huts, containers, beds, closed-off doors and unbreakables.
+pub(super) fn spared(camp: &Camp, w: &dyn World, p: Pos) -> bool {
+    let BlockView::Block { id, .. } = w.block(p) else { return true };
     let generator = super::power_machines::ALL_GENERATOR_IDS.contains(&id.as_str())
         && w.raid_generators(camp.hall.unwrap_or(camp.center), camp.claim_radius).contains(&p);
-    !(id.starts_with("foundry_settlements:") && !generator
+    id.starts_with("foundry_settlements:") && !generator
         || blueprint::acts_as(&id).ends_with("_bed")
         || matches!(id.as_str(), "minecraft:bedrock" | "minecraft:water" | "minecraft:lava")
         || (id.ends_with("_door") && !camp.rt.raid_settings.break_doors)
-        || raid.points.iter().any(|point| point.restore.iter().any(|r| r.pos == p) || super::raid_ships::is_ship_block(point, p))
         || w.container(p).is_some()
-        || w.hardness(p).is_none_or(|h| h < 0.0))
+        || w.hardness(p).is_none_or(|h| h < 0.0)
 }
 
 fn smash(camp: &mut Camp, w: &mut dyn World, raid: &Active, p: Pos) -> bool {

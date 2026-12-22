@@ -4,6 +4,7 @@ use crate::core::body::Rng;
 use crate::core::camp::ZoneKind;
 use crate::core::mobs::events::{self, EventMobAction};
 use crate::core::mobs::phantom::is_night_time;
+use crate::core::mobs::undead_night;
 use crate::core::mobs::traits::{MobTag, entity_behaviour, event_spawn_allowed, pick_event_kind};
 use crate::core::mobs::{ActiveEventMob, MobEventKind, Settings, TAG_EVENT, TAG_HELD, TAG_HIVE, TAG_PASSING, TAG_RAID, TAG_RISEN, TAG_VISITOR};
 use crate::core::raid_run;
@@ -257,6 +258,9 @@ fn run_event(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: 
             Ok(1)
         }
         MobEventKind::Undead => {
+            if !undead_night::can_start(day_time) {
+                return Err(tr!("message.foundry_settlements.mobs_event_day", "Cannot start %s by day.", kind.key()));
+            }
             let (start, _, count) = border_spawn_and_amount(host, level, state, ci, seed);
             let b = biome_at(&*host, level, start);
             let primary = events::undead_kind(b.cold, b.swamp);
