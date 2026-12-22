@@ -1495,13 +1495,15 @@ fn ash_fall_hurts_only_those_without_a_roof() {
 fn ash_fall_withers_only_unroofed_farm_crops() {
     let crop = [2, 64, 2];
     for roofed in [true, false] {
-        let mut w = EventMockWorld { roofed, crop: Some(crop), ..Default::default() };
+        let mut w = EventMockWorld { roofed, ..Default::default() };
+        w.blocks.insert(crop, "minecraft:wheat".into());
         let mut camp = ashen(&mut w);
         camp.zones.push(crate::core::camp::Zone::new(1, crate::core::camp::ZoneKind::Farm, [2, 63, 2], [2, 63, 2]));
         for n in 0..100 {
             camp.ash_pass(&mut w, ASH_AT + n * 1_200);
         }
-        assert_eq!(w.crop_blights.iter().any(|b| b.0 == crop && b.1 == 0), !roofed);
+        assert_eq!(w.set_blocks.get(&crop).map(String::as_str), (!roofed).then_some("minecraft:air"));
+        assert_eq!(w.set_blocks.len(), usize::from(!roofed));
     }
 }
 

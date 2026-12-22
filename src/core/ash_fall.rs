@@ -113,7 +113,7 @@ impl Camp {
             }
         }
         for at in hit {
-            w.event_crop_blight(at, 0, now);
+            w.event_set_block(at, "minecraft:air");
         }
     }
 }
