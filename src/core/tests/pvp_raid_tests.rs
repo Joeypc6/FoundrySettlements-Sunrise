@@ -147,7 +147,8 @@ fn a_raid_on_the_way_locks_the_opt_in_and_survives_a_save() {
         camps[i].rt.jail.notes.clear();
         camps[i].rt.pvp.asks.push(Ask::OptIn(false));
     }
-    tick(&mut camps, &rules(), &everyone, later.min(raid(&camps).until - 1));
+    let before_arrival = later.min(raid(&camps).until - 1);
+    tick(&mut camps, &rules(), &everyone, before_arrival);
     assert!(camps[0].pvp.pvp_opt_in && camps[1].pvp.pvp_opt_in);
     let json = serde_json::to_string(&camps[0]).unwrap();
     let restored: Camp = serde_json::from_str(&json).unwrap();
