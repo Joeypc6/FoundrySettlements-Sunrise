@@ -383,6 +383,7 @@ impl Hooks for Mod {
         if engine::colonist_shielded(event.kind) {
             return Flow::Cancel;
         }
+        engine::unarmed::incoming(event);
         engine::bow_identity::incoming(&*level, event);
         engine::armour_data::replace_native_armour(event);
         if u32::try_from(event.entity).is_ok_and(|id| engine::animals::table::get(id).corpse) {
