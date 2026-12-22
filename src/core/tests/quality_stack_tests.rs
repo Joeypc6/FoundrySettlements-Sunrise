@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 const SHIRT: &str = "foundry_settlements:wool_shirt";
 
-fn stock_of(list: &[(&str, Quality, u32)]) -> Option<Vec<(String, Quality, u32)>> {
-    Some(list.iter().map(|(i, q, n)| ((*i).to_owned(), *q, *n)).collect())
+fn stock_of(list: &[(&str, Quality, u32)]) -> Option<Vec<(String, Quality, bool, u32)>> {
+    Some(list.iter().map(|(i, q, n)| ((*i).to_owned(), *q, false, *n)).collect())
 }
 
 #[test]

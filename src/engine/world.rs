@@ -3692,8 +3692,8 @@ impl World for SunriseWorld<'_, '_> {
         }
         self.retain_output(c, stack, true)
     }
-    fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, Quality, u32)> {
-        let mut tally: BTreeMap<(String, Quality), u32> = BTreeMap::new();
+    fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, Quality, bool, u32)> {
+        let mut tally: BTreeMap<(String, Quality, bool), u32> = BTreeMap::new();
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         for &p in stockpiles {
@@ -3705,7 +3705,7 @@ impl World for SunriseWorld<'_, '_> {
                 }
                 let Some(res) = cap.resource(host, i) else { continue };
                 if let Some(id) = item_id(host, &res) {
-                    *tally.entry((id, stack_quality::resource_quality(&res))).or_default() += n;
+                    *tally.entry((id, stack_quality::resource_quality(&res), stack_quality::resource_tainted(&res))).or_default() += n;
                 }
             }
         }
@@ -3713,11 +3713,12 @@ impl World for SunriseWorld<'_, '_> {
             let Some(cargo) = self.uuids.get(c).and_then(|u| self.cargo.get(u)) else { continue };
             for s in &cargo.stacks {
                 if let Some(id) = s.item().id(&*host) {
-                    *tally.entry((id.to_owned(), stack_quality::resource_quality(&ItemResource::of(s)))).or_default() += s.count();
+                    let res = ItemResource::of(s);
+                    *tally.entry((id.to_owned(), stack_quality::resource_quality(&res), stack_quality::resource_tainted(&res))).or_default() += s.count();
                 }
             }
         }
-        tally.into_iter().map(|((i, q), n)| (i, q, n)).collect()
+        tally.into_iter().map(|((i, q, t), n)| (i, q, t, n)).collect()
     }
 
     // ---- recreation

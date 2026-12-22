@@ -77,7 +77,7 @@ pub fn lines_for_item(item: &str, component: Option<i32>) -> Vec<(Line, &'static
 /// The stock a world reports by default: every item at Normal quality, from the stockpile
 /// containers' and the colonists' cargo counts. Worlds whose stacks carry the component override
 /// [`World::garment_stock`].
-pub fn stock_from_counts<W: World + ?Sized>(w: &W, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, Quality, u32)> {
+pub fn stock_from_counts<W: World + ?Sized>(w: &W, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, Quality, bool, u32)> {
     let mut have = Counts::new();
     let mut count = |c: Counts| {
         for (k, n) in c {
@@ -92,7 +92,14 @@ pub fn stock_from_counts<W: World + ?Sized>(w: &W, stockpiles: &[Pos], colonists
     for &c in colonists {
         count(w.cargo(c));
     }
-    have.into_iter().map(|(k, n)| (k, Quality::Normal, n)).collect()
+    have.into_iter()
+        .flat_map(|(k, n)| {
+            let marked: u32 = stockpiles.iter().map(|&p| w.tainted_in(p, &k)).chain(colonists.iter().map(|&c| w.tainted_cargo(c, &k))).sum();
+            let marked = marked.min(n);
+            [(k.clone(), Quality::Normal, false, n - marked), (k, Quality::Normal, true, marked)]
+        })
+        .filter(|row| row.3 > 0)
+        .collect()
 }
 
 /// How the ledger pieces of one garment item and the real stacks match up.

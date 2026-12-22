@@ -216,7 +216,7 @@ struct Mock {
     /// AP-quality-stack: items given with a quality (non-Normal ones), and the per-quality stock the
     /// world reports instead of the plain counts when set.
     given_quality: Vec<(ColonistId, String, garments::Quality)>,
-    stock_quality: Option<Vec<(String, garments::Quality, u32)>>,
+    stock_quality: Option<Vec<(String, garments::Quality, bool, u32)>>,
     /// TS2: the non-Normal stacks each container holds.
     container_q: HashMap<Pos, Vec<(String, u8, u32)>>,
     /// TS4: the placed-part ledger.
@@ -1184,7 +1184,7 @@ impl World for Mock {
         self.given_quality.push((c, item.to_owned(), quality));
         Ok(())
     }
-    fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, garments::Quality, u32)> {
+    fn garment_stock(&self, stockpiles: &[Pos], colonists: &[ColonistId]) -> Vec<(String, garments::Quality, bool, u32)> {
         match &self.stock_quality {
             Some(v) => v.clone(),
             None => quality_stack::stock_from_counts(self, stockpiles, colonists),
@@ -4795,6 +4795,21 @@ mod smith_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
+
+#[test]
+fn taint_stays_with_its_quality() {
+    use garments::Quality;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let shirt = "foundry_settlements:wool_shirt".to_owned();
+    m.stock_quality = Some(vec![(shirt.clone(), Quality::Poor, true, 1), (shirt, Quality::Good, false, 1)]);
+    camp.sync_wardrobe(&m);
+    camp.sync_wardrobe(&m);
+    let mut got: Vec<(Quality, bool)> = camp.wardrobe.iter().map(|g| (g.quality, g.tainted)).collect();
+    got.sort();
+    assert_eq!(got, vec![(Quality::Poor, true), (Quality::Good, false)]);
+}
 mod research_queue_tests;
 mod research_tests;
 mod surgery_tests;
