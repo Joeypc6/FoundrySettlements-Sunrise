@@ -32,23 +32,26 @@ pub struct Product {
     pub skill: u32,
     /// Empty: no research needed.
     pub research: &'static str,
+    /// An optional mod's block that must be installed.
+    pub requires: Option<&'static str>,
     pub craftable: bool,
 }
 
 impl From<&Def> for Product {
     fn from(d: &Def) -> Product {
-        Product { id: d.id, ingredients: d.ingredients, work_secs: d.work_secs, skill: d.skill, research: d.research, craftable: d.is_craftable() }
+        Product { id: d.id, ingredients: d.ingredients, work_secs: d.work_secs, skill: d.skill, research: d.research, requires: None, craftable: d.is_craftable() }
     }
 }
 
-const MEDICINES: [Product; 1] = [Product {
+const MEDICINES: [Product; 2] = [Product {
     id: ADVANCED_MEDICINE,
     ingredients: &[(INDUSTRIAL_MEDICINE, 2), ("foundry_settlements:plasteel", 1)],
     work_secs: 240,
     skill: 8,
     research: ADVANCED_MEDICINE_RESEARCH,
+    requires: None,
     craftable: true,
-}];
+}, super::alchemy::MEDICINE];
 
 /// Every product; `Click::Fabricate` indexes this order (body parts first).
 pub fn products() -> impl Iterator<Item = Product> {
@@ -109,6 +112,8 @@ pub enum Refusal {
     Full,
     /// A relic part: nobody can make it.
     NotCraftable,
+    /// The brew's optional mod is not installed.
+    NeedsBloodMagic,
 }
 
 impl Refusal {
@@ -117,6 +122,7 @@ impl Refusal {
             Refusal::Unknown => line!("fabrication.foundry_settlements.unknown", "The fabrication bench doesn't make that."),
             Refusal::NeedsResearch(id) => needs_research(id),
             Refusal::NotCraftable => line!("fabrication.foundry_settlements.not_craftable", "Nobody can make that; traders sometimes sell it."),
+            Refusal::NeedsBloodMagic => line!("fabrication.foundry_settlements.needs_blood_magic", "Needs the Blood Magic mod for blank slates"),
             Refusal::Full => line!("fabrication.foundry_settlements.full", "That order is full (%s pieces).", MAX_COUNT),
         }
     }
@@ -142,6 +148,9 @@ impl Camp {
         let def = def.into();
         if !def.craftable {
             return Err(Refusal::NotCraftable);
+        }
+        if def.requires.is_some_and(|block| !self.rt.mods.iter().any(|m| m == block)) {
+            return Err(Refusal::NeedsBloodMagic);
         }
         if def.research.is_empty() || self.research.has(def.research) { Ok(()) } else { Err(Refusal::NeedsResearch(def.research)) }
     }

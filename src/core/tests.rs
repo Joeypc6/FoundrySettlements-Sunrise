@@ -4681,6 +4681,7 @@ mod triage6_tests;
 mod triage7_tests;
 mod part_spoil_camp_tests;
 mod bench_tests;
+mod alchemy_tests;
 mod advanced_medicine_tests;
 mod loiter_tests;
 mod idle_work_tests;

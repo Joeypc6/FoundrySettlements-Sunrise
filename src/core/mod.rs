@@ -13,6 +13,7 @@ pub mod battery;
 #[cfg(test)]
 mod battery_tests;
 pub mod mobs;
+pub mod alchemy;
 pub mod apparel;
 pub mod blueprint;
 pub mod beauty;
