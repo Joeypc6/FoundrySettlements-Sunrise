@@ -3,9 +3,9 @@
 use super::camp::Camp;
 use super::event_registry::MobDisposition;
 use super::event_structures as es;
-use super::events::{EventMarker, Guest, Rescue, Role, DOWNED_FOR};
+use super::events::{DOWNED_FOR, EventMarker, Guest, Rescue, Role};
 use super::recreation::roll;
-use super::traders::{centre, ground, pick_name, DAY};
+use super::traders::{DAY, centre, ground, pick_name};
 use super::{BlockView, Pos, Work, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
