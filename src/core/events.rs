@@ -297,6 +297,8 @@ pub struct EventState {
     pub curse: Option<super::curse_stone::CurseStone>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crypt: Option<super::sealed_crypt::SealedCrypt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fortress: Option<super::fortress::Fortress>,
     #[serde(default)]
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
@@ -540,6 +542,9 @@ impl Camp {
         if (self.trade.events.crypt.is_some() || self.rt.crypt_elsewhere) && def.effects.iter().any(|step| matches!(step, EffectStep::SealedCrypt {})) {
             return false;
         }
+        if self.trade.events.fortress.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::FieldFortress {})) {
+            return false;
+        }
         if !self.rt.politics_ready && def.effects.iter().any(|step| matches!(step, EffectStep::FactionPolitics {})) {
             return false;
         }
@@ -650,6 +655,7 @@ impl Camp {
         self.siege_camp_step(w, now);
         self.curse_stone_step(w, now);
         self.sealed_crypt_step(w, now);
+        self.field_fortress_step(w);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
             let _ = self.fire_event_by_id(w, now, &id, at);
             return;
@@ -921,6 +927,14 @@ impl Camp {
                 let opened = self.open_siege_camp(w, now, at, seed);
                 // No room: cool down, or the scheduler retries this event every pass.
                 if !opened && self.trade.events.siege.is_none() {
+                    self.trade.events.last.insert(def.id.clone(), now);
+                }
+                opened
+            }
+            EffectStep::FieldFortress {} => {
+                let opened = self.open_field_fortress(w, at, seed);
+                // No room: cool down, or the scheduler retries this event every pass.
+                if !opened && self.trade.events.fortress.is_none() {
                     self.trade.events.last.insert(def.id.clone(), now);
                 }
                 opened

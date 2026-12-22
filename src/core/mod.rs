@@ -99,6 +99,7 @@ pub mod war_machine;
 pub mod siege_camp;
 pub mod curse_stone;
 pub mod sealed_crypt;
+pub mod fortress;
 pub mod event_log;
 pub mod faction_demand;
 pub mod faction_politics;
