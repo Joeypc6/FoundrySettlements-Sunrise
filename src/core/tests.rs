@@ -2850,6 +2850,23 @@ fn combined_haul_carries_several_deliveries_in_one_trip() {
 }
 
 #[test]
+fn a_miner_keeps_working_until_full_then_unloads() {
+    let mut m = Mock::default();
+    let camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    m.cargo.entry(id).or_default().insert("minecraft:cobblestone".into(), 200);
+    let job = jobs::Job { key: JobKey::Dig { pos: [0, 63, 0] }, at: [0, 63, 0], urgent: false, detail: jobs::Detail::Dig { tool: ToolKind::Pickaxe, ticks: 20 } };
+    m.free_slots.insert(id, 3);
+    let (cargo, uses) = camp.cargo_for(0, &m, &job);
+    assert!(uses);
+    assert_eq!(cargo.get("minecraft:cobblestone"), Some(&200));
+    m.free_slots.insert(id, 0);
+    let (cargo, uses) = camp.cargo_for(0, &m, &job);
+    assert!(!uses);
+    assert_eq!(cargo.get("minecraft:cobblestone"), Some(&200));
+}
+
+#[test]
 fn stand_spot_avoids_others_and_stays_in_reach() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);

@@ -215,6 +215,7 @@ pub mod sites;
 pub mod station_contention;
 pub mod stock;
 pub mod task_queue;
+mod trip_load;
 pub mod surgery;
 pub mod tailoring;
 pub mod loom_orders;

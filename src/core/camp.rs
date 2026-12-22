@@ -18,6 +18,7 @@ use super::blueprint::{self, Blueprint};
 use super::hostility::{self, React, Response};
 use super::jobs::{Action, BED2, Detail, Job, JobKey, MELEE2, REACH2, Stage};
 use super::{Arg, Line};
+use super::trip_load::TripLoad;
 use super::people::{self, Bonds, CauseKind, EventKind, Memorial, Memory, Trait};
 use super::traits;
 use super::{
@@ -3477,7 +3478,7 @@ impl Camp {
             if let Some(remaining) = remaining {
                 let mut next = Vec::new();
                 let mut load = Counts::new();
-                let mut room = BUILDER_LOAD;
+                let mut room = super::trip_load::FULL;
                 for (item, n) in fill_needs {
                     if n > 0 {
                         next.push(item.to_owned());
@@ -3555,7 +3556,7 @@ impl Camp {
                     let mut deficit = n.saturating_sub(staged_now.get(&item).copied().unwrap_or(0) + carried + incoming);
                     let mut batch = 0;
                     while deficit > 0 && batch < 3 {
-                        let count = deficit.min(16);
+                        let count = deficit.min(super::jobs::HAUL_STACK);
                         board.push(Job {
                             key: JobKey::Deliver { order: order.id, item: item.clone(), batch },
                             at: staging,
@@ -5549,6 +5550,8 @@ impl Camp {
                 },
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
+            // Miners and fellers unload only once every slot is taken.
+            Detail::Chop { .. } | Detail::Dig { .. } => w.cargo_free_slots(self.colonists[i].id) > 0,
             // FILTH-FL4: scrubbing needs no free hands.
             Detail::Tidy { .. } => true,
             Detail::RepairPower { block, .. } => cargo.contains_key(block),
@@ -6029,11 +6032,11 @@ impl Camp {
                     };
                     // In stock but out of this colonist's reach reads as no path, not as missing.
                     let bounded = self.rt.rules.task_queue && job_order_id.is_some();
-                    let mut room = if bounded { BUILDER_LOAD.saturating_sub(cargo.values().sum()) } else { u32::MAX };
+                    let mut load = TripLoad::new(w.cargo_free_slots(id));
                     let source = self.source_for_order(w, item, *pos, &staging, job_order_id);
                     if source.is_none() {
                         // A pickup takes the whole stack; what the builder doesn't use is stored when it is idle.
-                        let Some(l) = self.ground_for_job(i, w, job, item, *pos, FETCH_STACK.min(room.max(1)), stand, now)? else {
+                        let Some(l) = self.ground_for_job(i, w, job, item, *pos, FETCH_STACK.min(load.room().max(1)), stand, now)? else {
                             if self.stock_for_order(w, item, job_order_id) == 0 {
                                 return Err(Reason::WaitingFor(item.clone()));
                             }
@@ -6073,27 +6076,26 @@ impl Camp {
                             // separate walk even when this chest has all the planks.
                             let load = if bounded {
                                 demand.and_then(|d| d.load.get(k)).copied().unwrap_or(0).saturating_sub(held)
-                            } else { FETCH_STACK };
+                            } else { super::trip_load::FULL };
                             crew.share(k, total).min(load)
                         };
                         // A missing snapshot or a load already at the limit never authorizes
                         // prefetch. Only the one indispensable unit may exceed the soft cap.
                         let batch = if delivered && !bounded { 8 } else { need(item).max(1) };
-                        let n = n.min(batch).min(if delivered { 8 } else { FETCH_STACK }).min(room.max(1));
-                        room = room.saturating_sub(n);
+                        let n = n.min(batch).min(if delivered { 8 } else { u32::MAX }).min(load.room().max(1));
+                        load.take(n);
                         stages.push(self.supply_take_stage(w, src, item.clone(), n));
                         reserved.push((src, item.clone(), n));
                         let mut kinds = 0;
                         let next = if bounded { demand.map_or(&[][..], |d| d.next.as_slice()) } else { &self.rt.build_next };
                         for other in next.iter().filter(|k| !delivered && *k != item && (bounded || !cargo.contains_key(*k))) {
-                            if room == 0 { break; }
+                            if load.room() == 0 { break; }
                             let available = self.available_for_order(w, src, other, job_order_id);
                             if available == 0 { continue; }
-                            let m = available.min(need(other)).min(room);
+                            let m = load.take(available.min(need(other)));
                             if m == 0 {
                                 continue;
                             }
-                            room -= m;
                             stages.push(self.supply_take_stage(w, src, other.clone(), m));
                             reserved.push((src, other.clone(), m));
                             kinds += 1;
@@ -6119,11 +6121,10 @@ impl Camp {
                 stages.push(Stage::timed(stand, Action::Break { pos: job.at, tool: *tool }, self.build_dwell(i, true)));
             }
             Detail::Deliver { item, count, to } => {
-                let level = self.colonists[i].skill(Work::Haul);
-                let mut room = people::carry(level) + if self.research.has("Logistics") { 8 } else { 0 };
+                let mut load = TripLoad::new(w.cargo_free_slots(id));
                 let (src, n) = match self.source_for_order(w, item, *to, &[], job_order_id) {
                     Some((src, n)) => {
-                        let n = n.min(*count).min(room);
+                        let n = n.min(*count).min(load.room().max(1));
                         stages.push(self.supply_take_stage(w, src, item.clone(), n));
                         reserved.push((src, item.clone(), n));
                         (src, n)
@@ -6138,7 +6139,7 @@ impl Camp {
                 if n == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
-                room = room.saturating_sub(n);
+                load.take(n);
                 let mut puts = vec![Stage::new(*to, Action::Put { to: *to, face: Face::Up, item: item.clone(), count: n })];
                 // Combined hauls: other open deliveries to the same place from the same container.
                 let others: Vec<Job> = self
@@ -6150,7 +6151,7 @@ impl Camp {
                     .cloned()
                     .collect();
                 for other in others {
-                    if room == 0 {
+                    if load.room() == 0 {
                         break;
                     }
                     let Detail::Deliver { item: oi, count: oc, .. } = &other.detail else { continue };
@@ -6159,11 +6160,10 @@ impl Camp {
                         _ => None,
                     };
                     let avail = self.available_for_order(w, src, oi, other_order).saturating_sub(reserved.iter().filter(|r| r.0 == src && r.1 == *oi).map(|r| r.2).sum());
-                    let m = avail.min(*oc).min(room);
+                    let m = load.take(avail.min(*oc));
                     if m == 0 {
                         continue;
                     }
-                    room -= m;
                     stages.push(self.supply_take_stage(w, src, oi.clone(), m));
                     reserved.push((src, oi.clone(), m));
                     puts.push(Stage::new(*to, Action::Put { to: *to, face: Face::Up, item: oi.clone(), count: m }));
