@@ -18,7 +18,7 @@ Recalled from the reference colony sim's stack limits, not re-checked against it
 
 ## Gaps in the pinned SDK
 
-- Sizes stop at 99 (the vanilla component cap), so a 500 stack cannot exist or be tested.
+- Foundry caps overrides at 99 because the pinned SDK documents this limit for stack writes and serialization. Larger defaults alone do not guarantee a 500-item stack survives a transfer or save.
 - `modify_default_components` cannot read datapacks: no `data/<ns>/foundry_stacks/` overrides, only the bundled table.
 - It cannot read item tags, so rows name items one by one; modded logs and ingots are not covered unless listed.
 - It runs once at load: no reload, and client and server each read their own toggle, so set both alike.
