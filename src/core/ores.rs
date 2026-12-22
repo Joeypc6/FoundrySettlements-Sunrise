@@ -355,7 +355,7 @@ pub fn pickaxe_tier(item_id: &str) -> Option<ToolTier> {
         ToolTier::Diamond
     } else if path.starts_with("iron_") {
         ToolTier::Iron
-    } else if path.starts_with("stone_") {
+    } else if path.starts_with("stone_") || path.starts_with("copper_") {
         ToolTier::Stone
     } else {
         ToolTier::Wood

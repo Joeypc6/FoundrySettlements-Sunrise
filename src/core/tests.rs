@@ -305,12 +305,13 @@ impl World for Mock {
             "minecraft:mineable/hoe" => &["hay_block"],
             "minecraft:needs_diamond_tool" => &["obsidian"],
             "minecraft:needs_iron_tool" => &["diamond_ore"],
+            "minecraft:wool" => &["red_wool"],
             _ => &[],
         };
         block.strip_prefix("minecraft:").is_some_and(|path| values.contains(&path))
     }
     fn requires_correct_tool(&self, block: &str) -> bool {
-        ["stone", "obsidian", "diamond_ore", "iron_door", "ender_chest", "nether_brick_fence", "cobweb"].iter().any(|p| block.strip_prefix("minecraft:") == Some(p))
+        ["stone", "obsidian", "diamond_ore", "iron_door", "ender_chest", "nether_brick_fence", "cobweb", "modded_gizmo"].iter().any(|p| block.strip_prefix("minecraft:") == Some(p))
     }
     fn block_state(&self, p: Pos) -> Option<String> {
         self.block_states.get(&p).cloned().unwrap_or_else(|| self.block(p).id().map(str::to_owned))
@@ -5146,6 +5147,20 @@ fn break_rules_give_each_block_its_tool_and_tier() {
     assert_eq!(rule("hay_block"), is(Some(ToolKind::Hoe), None));
     assert_eq!(rule("cobweb"), is(Some(ToolKind::Shears), Some(Wood)));
     assert_eq!(rule("white_wool"), is(None, None));
+    assert_eq!(rule("red_wool"), is(Some(ToolKind::Shears), None));
+    assert_eq!(rule("modded_gizmo"), is(None, Some(Wood)));
+}
+
+#[test]
+fn a_block_needing_an_unknown_tool_is_refused_not_waited_for() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    let p = [3, 64, 3];
+    m.blocks.insert(p, BlockView::Block { id: "minecraft:modded_gizmo".into(), mature: false });
+    let kind = BlockOrderKind::Break { expect: "minecraft:modded_gizmo".into() };
+    assert_eq!(camp.add_block_order(&m, 7, p, kind), Err(Reason::Refused("no known tool".into())));
+    assert!(camp.block_orders.is_empty());
 }
 
 #[test]

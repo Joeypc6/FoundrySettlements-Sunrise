@@ -295,6 +295,10 @@ impl Camp {
             if expect.is_empty() || matches!(short(expect), "bedrock" | "barrier") {
                 return Err(Reason::Refused("cannot be broken".into()));
             }
+            let rule = break_rule(w, expect);
+            if rule.tool.is_none() && rule.drop_tier.is_some() {
+                return Err(Reason::Refused("no known tool".into()));
+            }
         }
         if self.restricted(pos) {
             return Err(Reason::Refused("restricted".into()));

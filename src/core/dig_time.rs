@@ -50,8 +50,9 @@ pub fn break_rule(w: &dyn World, block: &str) -> BreakRule {
     let ore = min_tool_tier(block);
     let needs_tool = ore.is_some() || w.requires_correct_tool(block);
     let mineable = MINEABLE.iter().find(|(_, tag)| w.block_tagged(block, tag)).map(|(kind, _)| *kind);
-    // Cobweb needs a tool and carries no mineable tag.
-    let tool = mineable.or_else(|| ore.map(|_| ToolKind::Pickaxe)).or(needs_tool.then_some(ToolKind::Shears));
+    // Cobweb and wool carry no mineable tag; shears are their tool.
+    let shears = short(block) == "cobweb" || w.block_tagged(block, "minecraft:wool");
+    let tool = mineable.or_else(|| ore.map(|_| ToolKind::Pickaxe)).or(shears.then_some(ToolKind::Shears));
     let tagged_tier = || {
         [ToolTier::Diamond, ToolTier::Iron, ToolTier::Stone]
             .into_iter()
@@ -70,6 +71,7 @@ pub fn tool_speed(item: &str) -> f32 {
     match path.split('_').next().unwrap_or("") {
         "wooden" => 2.0,
         "stone" => 4.0,
+        "copper" => 5.0,
         "iron" => 6.0,
         "diamond" => 8.0,
         "netherite" => 9.0,
@@ -85,7 +87,12 @@ pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> O
         return None;
     }
     let tool = held.filter(|h| rule.tool.is_some_and(|k| k.matches(h)));
-    let mut speed = tool.map_or(1.0, tool_speed);
+    // Shears are fast only on cobweb (the one that needs them for drops) and wool.
+    let mut speed = tool.map_or(1.0, |t| match rule.tool {
+        Some(ToolKind::Shears) if rule.drop_tier.is_some() => 15.0,
+        Some(ToolKind::Shears) => 5.0,
+        _ => tool_speed(t),
+    });
     let correct = rule.drop_tier.is_none_or(|need| {
         tool.is_some_and(|t| rule.tool != Some(ToolKind::Pickaxe) || pickaxe_tier(t).is_some_and(|tier| tier >= need))
     });
@@ -142,6 +149,16 @@ mod tests {
     #[test]
     fn stone_by_hand_is_slow_and_wrong_for_drops() {
         assert_eq!(t(STONE, None, 1.5), 150);
+    }
+
+    #[test]
+    fn copper_pickaxe_and_shears_match_vanilla() {
+        assert_eq!(t(STONE, Some("minecraft:copper_pickaxe"), 1.5), 9);
+        let web = BreakRule { tool: Some(ToolKind::Shears), drop_tier: Some(ToolTier::Wood) };
+        assert_eq!(t(web, Some("minecraft:shears"), 4.0), 8);
+        let wool = BreakRule { tool: Some(ToolKind::Shears), drop_tier: None };
+        assert_eq!(t(wool, Some("minecraft:shears"), 0.8), 5);
+        assert_eq!(t(wool, None, 0.8), 24);
     }
 
     #[test]
