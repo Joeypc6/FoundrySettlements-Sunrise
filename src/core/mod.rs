@@ -237,6 +237,7 @@ pub mod task_queue;
 mod trip_load;
 pub mod surgery;
 pub mod tailoring;
+pub mod arcana_orders;
 pub mod loom_orders;
 pub mod temperature;
 pub mod thoughts;
@@ -781,6 +782,23 @@ pub enum RecipeExecution {
     Crafting(CraftingRecipe),
     Stonecutting(StonecutterRecipe),
     Looming(LoomRecipe),
+    Brewing(BrewRecipe),
+    Enchanting(EnchantRecipe),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrewRecipe {
+    pub potion: String,
+    pub fuel: bool,
+    #[serde(default)]
+    pub station: Option<Pos>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnchantRecipe {
+    pub tier: u8,
+    #[serde(default)]
+    pub station: Option<Pos>,
 }
 
 /// One loom step: a banner and a dye (and the pattern item, which stays) become the banner with one more layer.

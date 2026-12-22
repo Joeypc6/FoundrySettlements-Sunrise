@@ -410,6 +410,7 @@ impl Camp {
         self.plan_smithing(w, board);
         self.plan_permitted_crafts(w, board);
         self.plan_loom_orders(w, board);
+        self.plan_arcana_orders(w, board);
         self.plan_guarding(board);
         self.plan_doctoring(w, board);
         self.plan_operations(w, board);
@@ -1020,9 +1021,9 @@ impl Camp {
                 }
                 // Sewing is done beside the station, not in it; no room: nothing is fetched.
                 let spot = if matches!(job.key, JobKey::Sew { .. } | JobKey::SewOrder { .. }) { self.stand_at_bench(w, i, at)? } else { at };
-                let banner = matches!(recipe.execution, Some(super::RecipeExecution::Looming(_))).then_some(&recipe.output);
+                let unchanged = matches!(recipe.execution, Some(super::RecipeExecution::Looming(_) | super::RecipeExecution::Enchanting(_))).then_some(&recipe.output);
                 for (item, n) in &recipe.inputs {
-                    if banner == Some(item) {
+                    if unchanged == Some(item) {
                         self.fetch_plain(w, self.colonists[i].id, item, n * times, at, stages, reserved)?;
                     } else {
                         self.fetch(w, item, n * times, at, cargo, stages, reserved)?;

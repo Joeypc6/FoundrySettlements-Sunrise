@@ -1113,6 +1113,51 @@ fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(Stri
     })
 }
 
+/// `/foundry brew [potion [count]]`: the potion orders; a count of 0 withdraws one.
+fn brew(host: &mut dyn ServerHost, source: &CommandSource, potion: Option<String>, count: u32) -> Answer {
+    use crate::core::arcana_orders::{POTIONS, reagent};
+    with_camp(host, source, |host, camp| {
+        if let Some(potion) = potion {
+            if reagent(&potion).is_none() {
+                let names: Vec<&str> = POTIONS.iter().map(|(p, _)| *p).collect();
+                return fail(tr!("message.foundry_settlements.brew_bad_potion", "Potions: %s", names.join(", ")));
+            }
+            let left = if count == 0 { camp.cancel_brew(&potion, u32::MAX) } else { camp.order_brew(&potion, count) };
+            say(host, tr!("message.foundry_settlements.brew_set", "Brewing order: %s x%s.", short(&potion).to_owned(), left));
+            return Ok(left as i32);
+        }
+        if camp.arcana.brews.is_empty() {
+            say(host, tr!("message.foundry_settlements.brew_none", "No brewing orders."));
+        }
+        for o in &camp.arcana.brews {
+            say(host, tr!("message.foundry_settlements.brew_set", "Brewing order: %s x%s.", short(&o.potion).to_owned(), o.left));
+        }
+        Ok(camp.arcana.brews.len() as i32)
+    })
+}
+
+/// `/foundry enchant [item tier [count]]`: the enchanting orders; a count of 0 withdraws one.
+fn enchant(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(String, u8)>, count: u32) -> Answer {
+    with_camp(host, source, |host, camp| {
+        if let Some((item, tier)) = order {
+            let item = if item.contains(':') { item } else { format!("minecraft:{item}") };
+            if crate::core::arcana_orders::enchants_for(&item, tier).is_empty() {
+                return fail(tr!("message.foundry_settlements.enchant_bad_item", "The table cannot enchant that."));
+            }
+            let left = if count == 0 { camp.cancel_enchant(&item, tier, u32::MAX) } else { camp.order_enchant(&item, tier, count) };
+            say(host, tr!("message.foundry_settlements.enchant_set", "Enchanting order: %s tier %s x%s.", short(&item).to_owned(), u32::from(tier), left));
+            return Ok(left as i32);
+        }
+        if camp.arcana.enchants.is_empty() {
+            say(host, tr!("message.foundry_settlements.enchant_none", "No enchanting orders."));
+        }
+        for o in &camp.arcana.enchants {
+            say(host, tr!("message.foundry_settlements.enchant_set", "Enchanting order: %s tier %s x%s.", short(&o.item).to_owned(), u32::from(o.tier), o.left));
+        }
+        Ok(camp.arcana.enchants.len() as i32)
+    })
+}
+
 /// `/foundry fabricate <item> [count]`: puts pieces on the fabrication order (research gated), or takes them off.
 fn fabricate(host: &mut dyn ServerHost, source: &CommandSource, item: String, count: i32) -> Answer {
     with_camp(host, source, |host, camp| {
@@ -2404,6 +2449,17 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         // AP debug: the sewing orders; with an item (`<material>_<kind>`, e.g. `wool_shirt`) orders `count`
         // of it (default 1, 0 withdraws it).
+        Command::op("foundry brew", 2).executes(|host, source, _| brew(host, source, None, 1)),
+        Command::op("foundry brew <potion:word>", 2).executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), 1)),
+        Command::op("foundry brew <potion:word> <count:integer(0,16)>", 2)
+            .executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), int(cmd, "count").unwrap_or(1).max(0) as u32)),
+        Command::op("foundry enchant", 2).executes(|host, source, _| enchant(host, source, None, 1)),
+        Command::op("foundry enchant <item:word> <tier:integer(1,3)>", 2).executes(|host, source, cmd| {
+            enchant(host, source, word(cmd, "item").map(|i| (i.to_owned(), int(cmd, "tier").unwrap_or(1) as u8)), 1)
+        }),
+        Command::op("foundry enchant <item:word> <tier:integer(1,3)> <count:integer(0,16)>", 2).executes(|host, source, cmd| {
+            enchant(host, source, word(cmd, "item").map(|i| (i.to_owned(), int(cmd, "tier").unwrap_or(1) as u8)), int(cmd, "count").unwrap_or(1).max(0) as u32)
+        }),
         Command::op("foundry loom", 2).executes(|host, source, _| loom(host, source, None, 1)),
         Command::op("foundry loom layer <pattern:word> <color:word>", 2).executes(|host, source, cmd| {
             let text = |name| word(cmd, name).map(str::to_owned).unwrap_or_default();

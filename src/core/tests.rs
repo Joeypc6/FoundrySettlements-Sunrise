@@ -4667,6 +4667,7 @@ mod benefit_tests;
 mod craft_orders_tests;
 mod furnace_orders_tests;
 mod loom_orders_tests;
+mod arcana_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;

@@ -66,6 +66,7 @@ pub mod guide_pages;
 pub mod wood_ask;
 pub mod craft_ask;
 pub mod loom;
+mod arcana;
 pub mod colonist_requests;
 pub mod mine_ask;
 pub mod health;

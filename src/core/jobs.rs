@@ -113,6 +113,10 @@ pub enum JobKey {
     SewOrder { order: u32 },
     /// One layer of the player's loom order `order` (see `loom_orders`).
     LoomOrder { order: u32 },
+    /// One brew of the potion order `order` (see `arcana_orders`).
+    BrewOrder { order: u32 },
+    /// One piece of the enchanting order `order`.
+    EnchantOrder { order: u32 },
     /// Craft a staple (`item`: planks, sticks, torches) from stock.
     Make { item: String },
     /// Make a work of art and set it at `pos`.
@@ -191,7 +195,7 @@ impl JobKey {
             JobKey::Hunt { .. } => Work::Hunt,
             JobKey::Tidy { .. } | JobKey::Undertake { .. } => Work::Clean,
             JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } => Work::Tailor,
-            JobKey::Make { .. } => Work::Craft,
+            JobKey::Make { .. } | JobKey::BrewOrder { .. } | JobKey::EnchantOrder { .. } => Work::Craft,
             JobKey::Decorate { .. } => Work::Art,
             JobKey::Fish { .. } => Work::Fish,
             JobKey::Sculpt { .. } => Work::Art,

@@ -254,6 +254,8 @@ enum RecipeExecutionKey<'a> {
     Crafting(&'a str, u32, u32, &'a [Option<String>]),
     Stonecutting(&'a str, &'a str, Option<Pos>),
     Looming(&'a str, &'a str, &'a [LoomLayer], Option<Pos>),
+    Brewing(&'a str, bool, Option<Pos>),
+    Enchanting(u8, Option<Pos>),
 }
 
 fn recipe_execution_key(recipe: &Recipe) -> Option<RecipeExecutionKey<'_>> {
@@ -261,6 +263,8 @@ fn recipe_execution_key(recipe: &Recipe) -> Option<RecipeExecutionKey<'_>> {
         RecipeExecution::Crafting(c) => RecipeExecutionKey::Crafting(c.id.as_str(), c.width, c.height, c.slots.as_slice()),
         RecipeExecution::Stonecutting(s) => RecipeExecutionKey::Stonecutting(s.id.as_str(), s.input.as_str(), s.station),
         RecipeExecution::Looming(l) => RecipeExecutionKey::Looming(l.pattern.as_str(), l.color.as_str(), &l.more, l.station),
+        RecipeExecution::Brewing(b) => RecipeExecutionKey::Brewing(b.potion.as_str(), b.fuel, b.station),
+        RecipeExecution::Enchanting(e) => RecipeExecutionKey::Enchanting(e.tier, e.station),
     })
 }
 
@@ -1254,6 +1258,22 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
         let banner = recipe.inputs.first().map(|(item, _)| item.as_str()).filter(|item| *item == recipe.output).ok_or_else(|| Reason::Refused("invalid loom recipe".into()))?;
         super::loom::apply(host, &mut staged, banner, &execution.layers().collect::<Vec<_>>())?;
+        cargo.stacks = staged.stacks;
+        Ok(())
+    }
+
+    fn craft_at_arcana_station(&mut self, c: ColonistId, station: Option<Pos>, block: &str, apply: impl FnOnce(&dyn Host, &mut Cargo) -> Result<(), Reason>) -> Result<(), Reason> {
+        let station = station.ok_or_else(|| Reason::Refused("missing station".into()))?;
+        if self.block(station).id().map(crate::core::blueprint::acts_as) != Some(block) {
+            return Err(Reason::Refused("station missing".into()));
+        }
+        let point = [station[0] as f64 + 0.5, station[1] as f64 + 0.5, station[2] as f64 + 0.5];
+        block_work_preflight(self.eye(c), point, true)?;
+        let host = self.host.borrow();
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.get_mut(&uuid).ok_or(Reason::Unloaded)?;
+        let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+        apply(&**host, &mut staged)?;
         cargo.stacks = staged.stacks;
         Ok(())
     }
@@ -3453,6 +3473,8 @@ impl World for SunriseWorld<'_, '_> {
                 RecipeExecution::Crafting(table) => self.craft_table_recipe(c, recipe, table),
                 RecipeExecution::Stonecutting(stonecutter) => self.craft_stonecutter_recipe(c, recipe, stonecutter),
                 RecipeExecution::Looming(loom) => self.craft_loom_recipe(c, recipe, loom),
+                RecipeExecution::Brewing(b) => self.craft_at_arcana_station(c, b.station, "minecraft:brewing_stand", |host, staged| super::arcana::brew(host, staged, recipe, &b.potion)),
+                RecipeExecution::Enchanting(e) => self.craft_at_arcana_station(c, e.station, "minecraft:enchanting_table", |host, staged| super::arcana::enchant(host, staged, &recipe.output, e.tier)),
             };
         }
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;
