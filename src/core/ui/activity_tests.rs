@@ -176,3 +176,41 @@ fn empty_colony_shows_empty_row_and_hut_and_stuck_helpers_behave() {
     assert_eq!(stuck_secs(&c, &c.colonists[0]), None);
     let _ = id;
 }
+
+#[test]
+fn activity_tab_shows_only_recorded_completions_and_old_saves_load() {
+    use crate::core::chronicle::{Made, Recent, Visit};
+    let (mut camp, live) = fixture();
+    let mut old = serde_json::to_value(&camp).unwrap();
+    assert!(old.get("recent").is_none());
+    old.as_object_mut().unwrap().remove("recent");
+    assert!(serde_json::from_value::<Camp>(old).unwrap().recent.is_empty());
+
+    camp.recent = Recent {
+        made: Some(Made { by: "Ada".into(), item: "minecraft:iron_pickaxe".into(), pos: [40, 64, 0], station: Some("minecraft:smithing_table".into()) }),
+        visit: None,
+    };
+    let loaded: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert_eq!(loaded.recent, camp.recent);
+    let tr = english();
+    let rows = |camp: &Camp| {
+        let (view, _) = build::view(camp, Screen::Activity, camp.owner, &live, 0).expect("activity window");
+        let Body::Activity(page) = view.body else { panic!("expected Body::Activity") };
+        page.rows
+            .iter()
+            .map(|r| match r {
+                Row::Header(t) => t.render(&tr),
+                Row::Item { title, sub, .. } => format!("{} | {}", title.render(&tr), sub.render(&tr)),
+                other => panic!("unexpected row {other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let shown = rows(&camp);
+    assert_eq!(shown.len(), 11);
+    assert_eq!(shown[0], "Last completed");
+    assert!(shown[1].starts_with("Ada made ") && shown[1].ends_with("at 40, 64, 0 (E)"), "{}", shown[1]);
+    assert_eq!(shown[2], "Right now");
+
+    camp.recent.visit = Some(Visit { doctor: "Bram".into(), patient: "Cora".into(), pos: [0, 64, 0] });
+    assert_eq!(rows(&camp)[2], "Bram treated Cora | in Town Hall");
+}

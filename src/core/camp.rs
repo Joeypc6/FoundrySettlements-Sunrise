@@ -1116,6 +1116,9 @@ pub struct Camp {
     /// Dated events for the town hall's overview (`chronicle`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chronicle: Vec<super::chronicle::Entry>,
+    /// #758: the last finished bench piece and doctor's visit.
+    #[serde(default, skip_serializing_if = "super::chronicle::Recent::is_empty")]
+    pub recent: super::chronicle::Recent,
     /// The notice about production blocks outside their building was told.
     #[serde(default)]
     pub workstation_notice: bool,
@@ -1300,6 +1303,7 @@ impl Camp {
             default_colonist_med: super::medical_policy::MedicinePolicy::Smart,
             default_prisoner_med: super::medical_policy::default_prisoner_policy(),
             chronicle: Vec::new(),
+            recent: Default::default(),
             workstation_notice: false,
             next_id: 1,
             workplaces: Vec::new(),
@@ -4764,6 +4768,7 @@ impl Camp {
                 if *step + 1 >= *of {
                     self.colonists[i].title_progress.record("patients_treated", 1, now / 24_000);
                     self.colonists[p].memory.record(now, EventKind::Treated { by: healer });
+                    self.note_visit(i, p);
                     self.bond(id, patient, 5, now);
                 }
                 Ok(true)
@@ -4784,7 +4789,13 @@ impl Camp {
             }
             Action::Operate { patient, bill } => self.do_operate(i, w, *patient, *bill, now),
             Action::OperateCorpse { corpse, bill } => self.do_operate_corpse(i, w, *corpse, *bill, now),
-            Action::Fabricate { bill, recipe } => self.do_fabricate(i, w, *bill, recipe),
+            Action::Fabricate { bill, recipe } => {
+                let done = self.do_fabricate(i, w, *bill, recipe)?;
+                if done {
+                    self.note_made(i, w, &recipe.output);
+                }
+                Ok(done)
+            }
             Action::Craft { recipe } => {
                 for (item, n) in &recipe.inputs {
                     if w.cargo(id).get(item).copied().unwrap_or(0) < *n {
@@ -4795,9 +4806,11 @@ impl Camp {
                     let o = self.studio.orders.iter().find(|o| o.id == *order).ok_or_else(|| Reason::Refused("order withdrawn".into()))?;
                     let mat = super::sculpture_materials::resolve_or_category(o.material_id.as_deref(), o.material);
                     w.craft_material_sculpture(id, recipe, &mat.id)?;
+                    self.note_made(i, w, &recipe.output);
                     return Ok(true);
                 }
                 w.craft(id, recipe)?;
+                self.note_made(i, w, &recipe.output);
                 self.garment_crafted(i, w, &recipe.output, now);
                 self.sew_order_crafted(i, &recipe.output);
                 self.loom_order_crafted(i, recipe);
