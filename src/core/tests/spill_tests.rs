@@ -195,6 +195,8 @@ fn a_walking_bleeder_drips_too_at_the_same_rate_and_cap_and_stops_when_tended() 
     // A cut that bleeds, blood nearly full: on its feet, not downed.
     let torso = camp.colonists[0].body.find(Kind::Torso, Side::Center).unwrap();
     camp.colonists[0].body.hurt(torso, 11.0, Damage::Cut);
+    // #346: keep the wound untreated; no self-tend.
+    assert!(camp.set_medicine_policy(hurt, crate::core::medical_policy::MedicinePolicy::NoCare));
     // Over half its blood a day: every 40 ticks drips.
     assert!(camp.colonists[0].body.bleed_rate() * 2400.0 >= 50.0);
     for _ in 0..85 {
