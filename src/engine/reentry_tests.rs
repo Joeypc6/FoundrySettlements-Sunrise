@@ -1287,8 +1287,8 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
     super::hitscan::reset();
     with_state(|_| {
         super::hitscan::record_part(9101, HitPart::new(Kind::Head, Side::Center));
-        let staged = super::hitscan::take_part(9101);
-        assert_eq!(staged, Some(HitPart::new(Kind::Head, Side::Center)));
+        let staged = super::hitscan::take_ray(9101);
+        assert_eq!(staged.map(|r| r.part), Some(HitPart::new(Kind::Head, Side::Center)));
         state::note_hurt(state::ColonistHurt {
             victim: 9101,
             attacker: 42,
@@ -1296,7 +1296,8 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
             raw: 6.0,
             fin: 5.0,
             weapon: None,
-            part: staged.map(|p| (p.kind, p.side)),
+            part: staged.map(|r| (r.part.kind, r.part.side)),
+            ray: staged,
         });
     });
     let hurts = take_deferred_hurts();

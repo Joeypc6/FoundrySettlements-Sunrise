@@ -99,14 +99,22 @@ pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<
                 HitKind::Profiled(profile) => (profile.injury, profile.bleed, profile.pain, profile.organ_reach, profile.spread),
                 _ => unreachable!(),
             };
-            let picked = hit.part.and_then(|(k, s)| body.find(k, s)).unwrap_or_else(|| body.pick_with_organ_reach(rng, kind, organ_reach));
-            let idx = body.landing(picked);
+            let picked = hit
+                .part
+                .or_else(|| hit.ray.map(|r| (r.part.kind, r.part.side)))
+                .and_then(|(k, s)| body.find(k, s))
+                .unwrap_or_else(|| body.pick_with_organ_reach(rng, kind, organ_reach));
+            let outer = body.landing(picked);
             let amount = match armour {
-                Some(a) => match slot_for(body.parts[idx].kind, &body.parts[idx].state).and_then(|s| Slot::ARMOUR.iter().position(|x| *x == s)) {
+                Some(a) => match slot_for(body.parts[outer].kind, &body.parts[outer].state).and_then(|s| Slot::ARMOUR.iter().position(|x| *x == s)) {
                     Some(k) => reduce(hit.raw, a[k]),
                     None => hit.raw,
                 },
                 None => hit.fin,
+            };
+            let idx = match hit.ray {
+                Some(ray) => body.route_deep_hit(outer, &ray, kind, amount, organ_reach),
+                None => outer,
             };
             let ctx = super::body::HurtCtx::roll(rng, cleanliness_factor);
             let parent = body.parts[idx].parent.filter(|&p| !body.is_missing(p));

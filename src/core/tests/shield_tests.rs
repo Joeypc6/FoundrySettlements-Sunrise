@@ -3,7 +3,7 @@
 use super::*;
 
 fn arrow(from: Vec3) -> Hit {
-    Hit { raw: 6.0, fin: 6.0, source: "minecraft:arrow".into(), weapon: None, attacker: None, part: None, from: Some(from) }
+    Hit { raw: 6.0, fin: 6.0, source: "minecraft:arrow".into(), weapon: None, attacker: None, part: None, ray: None, from: Some(from) }
 }
 
 /// A one-colonist camp holding a shield, facing +Z at the origin, with a skeleton 9 blocks ahead.
@@ -62,7 +62,7 @@ fn a_blow_from_behind_and_an_axe_cooldown() {
     let (mut m, mut camp, id) = guarded();
     camp.guard_tick(0, &mut m, [0.5, 64.0, 0.5], 10);
     assert!(!camp.shield_blocks(0, &mut m, &arrow([0.5, 64.0, -9.5]), 10));
-    let axe = Hit { raw: 5.0, fin: 5.0, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_axe".into()), attacker: None, part: None, from: Some([0.5, 64.0, 2.5]) };
+    let axe = Hit { raw: 5.0, fin: 5.0, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_axe".into()), attacker: None, part: None, ray: None, from: Some([0.5, 64.0, 2.5]) };
     assert!(camp.shield_blocks(0, &mut m, &axe, 10));
     assert!(!camp.rt.shield_raised.contains(&id));
     camp.guard_tick(0, &mut m, [0.5, 64.0, 0.5], 20);

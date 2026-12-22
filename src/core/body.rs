@@ -244,6 +244,27 @@ impl Damage {
             Damage::Burn => 0.0,
         }
     }
+    pub fn depth_factor(self) -> f32 {
+        match self {
+            Damage::Bullet => 1.35,
+            Damage::Stab => 1.0,
+            Damage::Cut => 0.55,
+            Damage::Bite => 0.50,
+            Damage::Blunt => 0.35,
+            Damage::Burn => 0.0,
+        }
+    }
+}
+
+pub const DEPTH_PER_HP: f32 = 0.022;
+pub const MAX_PENETRATION_DEPTH: f32 = 0.45;
+
+pub fn penetration_depth(kind: Damage, remaining_damage: f32, cos_angle: f32) -> f32 {
+    if !remaining_damage.is_finite() || remaining_damage <= 0.0 || !cos_angle.is_finite() {
+        return 0.0;
+    }
+    let angle = cos_angle.clamp(0.0, 1.0);
+    (remaining_damage * DEPTH_PER_HP * kind.depth_factor() * angle).clamp(0.0, MAX_PENETRATION_DEPTH)
 }
 
 /// One wound on one part.
@@ -948,6 +969,31 @@ impl Body {
             }
         }
         idx
+    }
+
+    pub fn route_deep_hit(
+        &self,
+        outer: usize,
+        ray: &super::hitboxes::HitRay,
+        kind: Damage,
+        remaining_damage: f32,
+        organ_reach: Option<bool>,
+    ) -> usize {
+        if organ_reach == Some(false) || !matches!(self.parts[outer].state, State::Natural) {
+            return outer;
+        }
+        let depth = penetration_depth(kind, remaining_damage, ray.cos_angle);
+        if depth <= 0.0 {
+            return outer;
+        }
+        for (organ, _) in super::hitboxes::organs_along_ray(ray, depth) {
+            if let Some(idx) = self.find(organ.kind, organ.side) {
+                if self.parts[idx].inside && self.parts[idx].parent == Some(outer) && !self.is_missing(idx) {
+                    return idx;
+                }
+            }
+        }
+        outer
     }
 
     /// A blow spread over three picked parts, no bleeding (drowning, cold, magic).

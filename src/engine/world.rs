@@ -2400,7 +2400,7 @@ impl World for SunriseWorld<'_, '_> {
         let drop = seen.1 - now_hp;
         *seen = (self.time, now_hp);
         if drop > 0.01 {
-            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, from: None }]
+            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, ray: None, from: None }]
         } else {
             Vec::new()
         }

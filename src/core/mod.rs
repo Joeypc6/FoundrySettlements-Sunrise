@@ -674,6 +674,7 @@ pub struct Hit {
     pub attacker: Option<String>,
     /// Exact body part resolved by hit-scan (melee aim ray or arrow impact); `None` falls back to coverage roll.
     pub part: Option<(body::Kind, body::Side)>,
+    pub ray: Option<hitboxes::HitRay>,
     /// Where the attacker stood when the blow landed, if it was known (#529: which side a shield guards).
     pub from: Option<Vec3>,
 }

@@ -1,6 +1,7 @@
 use super::*;
-use crate::core::body::{Body, Damage, Death, Kind, Rng, Side, State};
+use crate::core::body::{self, Body, Damage, Death, HitKind, Kind, Rng, Side, State};
 use crate::core::body_armour::{self, Armour};
+use crate::core::damage_types::{ArmourCategory, Profile};
 use crate::core::{Hit, Slot};
 use std::collections::BTreeMap;
 
@@ -127,6 +128,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         weapon: Some("minecraft:iron_sword".into()),
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Head, Side::Center)),
+        ray: None,
         from: None,
     };
     let res_head = body_armour::apply_hit(&mut body_head, &mut rng, &head_hit, Some(&armour));
@@ -146,6 +148,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         weapon: None,
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Torso, Side::Center)),
+        ray: None,
         from: None,
     };
     let res_torso = body_armour::apply_hit(&mut body_torso, &mut rng, &torso_hit, Some(&armour));
@@ -163,6 +166,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         weapon: Some("minecraft:iron_sword".into()),
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Hand, Side::Left)),
+        ray: None,
         from: None,
     };
     let res_hand = body_armour::apply_hit(&mut body_hand, &mut rng, &hand_hit, Some(&full_netherite));
@@ -186,6 +190,7 @@ fn missing_struck_part_lands_on_nearest_present_ancestor() {
         weapon: None,
         attacker: None,
         part: Some((Kind::Hand, Side::Left)),
+        ray: None,
         from: None,
     };
     let landed = body_armour::apply_hit(&mut body, &mut rng, &hit, None);
@@ -269,4 +274,140 @@ fn neck_wound_bleeds_heavily_and_severing_kills() {
     neck_body.revive();
     assert_eq!(neck_body.parts[neck].state, State::Natural);
     assert_eq!(neck_body.death(), None);
+}
+
+fn ray_hit(source: &str, weapon: Option<&str>, raw: f32, ray: HitRay) -> Hit {
+    Hit {
+        raw,
+        fin: raw,
+        source: source.into(),
+        weapon: weapon.map(str::to_owned),
+        attacker: Some("minecraft:player".into()),
+        part: Some((ray.part.kind, ray.part.side)),
+        ray: Some(ray),
+        from: None,
+    }
+}
+
+#[test]
+fn penetration_depth_scales_with_damage_type_remaining_damage_and_angle() {
+    let bullet = body::penetration_depth(Damage::Bullet, 6.0, 1.0);
+    let stab = body::penetration_depth(Damage::Stab, 6.0, 1.0);
+    let cut = body::penetration_depth(Damage::Cut, 6.0, 1.0);
+    let bite = body::penetration_depth(Damage::Bite, 6.0, 1.0);
+    let blunt = body::penetration_depth(Damage::Blunt, 6.0, 1.0);
+    let burn = body::penetration_depth(Damage::Burn, 20.0, 1.0);
+    assert!(bullet > stab && stab > cut && cut > bite && bite > blunt && blunt > 0.0);
+    assert_eq!(burn, 0.0);
+
+    let weak = body::penetration_depth(Damage::Stab, 2.0, 1.0);
+    assert!(stab > weak && weak > 0.0);
+    let angled = body::penetration_depth(Damage::Stab, 6.0, 0.5);
+    assert!((angled - stab * 0.5).abs() < 1e-5);
+    assert_eq!(body::penetration_depth(Damage::Stab, 6.0, 0.0), 0.0);
+    assert_eq!(body::penetration_depth(Damage::Stab, 0.0, 1.0), 0.0);
+    assert_eq!(body::penetration_depth(Damage::Stab, f32::NAN, 1.0), 0.0);
+}
+
+#[test]
+fn pierce_reaches_inner_organs_by_depth_while_burn_stays_surface() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let cases = [
+        ([0.03, 1.20, 2.0], [0.0, 0.0, -1.0], Kind::Heart, Side::Center),
+        ([0.12, 1.25, 2.0], [0.0, 0.0, -1.0], Kind::Lung, Side::Left),
+        ([-0.12, 1.25, 2.0], [0.0, 0.0, -1.0], Kind::Lung, Side::Right),
+        ([-0.09, 1.02, 2.0], [0.0, 0.0, -1.0], Kind::Liver, Side::Center),
+        ([0.09, 1.00, 2.0], [0.0, 0.0, -1.0], Kind::Stomach, Side::Center),
+        ([0.0, 1.10, -2.0], [0.0, 0.0, 1.0], Kind::Spine, Side::Center),
+        ([0.10, 0.94, -2.0], [0.0, 0.0, 1.0], Kind::Kidney, Side::Left),
+        ([0.0, 1.72, 2.0], [0.0, 0.0, -1.0], Kind::Brain, Side::Center),
+    ];
+    for (origin, dir, expected_kind, expected_side) in cases {
+        let mut body = Body::new();
+        let mut rng = Rng::new(3);
+        let ray = resolve_ray_hit(origin, dir, MELEE_MAX_REACH, tf);
+        let hit = ray_hit("minecraft:arrow", None, 6.0, ray);
+        let res = body_armour::apply_hit(&mut body, &mut rng, &hit, None);
+        let expected = body.find(expected_kind, expected_side).unwrap();
+        assert_eq!(res.blows[0].part, expected, "expected {expected_kind:?} ({expected_side:?})");
+    }
+
+    let heart_ray = resolve_ray_hit([0.03, 1.20, 2.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, tf);
+    let mut burn_body = Body::new();
+    let burn_hit = ray_hit("minecraft:on_fire", None, 20.0, heart_ray);
+    let burn_res = body_armour::apply_hit(&mut burn_body, &mut Rng::new(3), &burn_hit, None);
+    assert_eq!(burn_res.blows[0].part, burn_body.find(Kind::Torso, Side::Center).unwrap());
+
+    let mut weak_body = Body::new();
+    let weak_hit = ray_hit("minecraft:arrow", None, 2.0, heart_ray);
+    let weak_res = body_armour::apply_hit(&mut weak_body, &mut Rng::new(3), &weak_hit, None);
+    assert_eq!(weak_res.blows[0].part, weak_body.find(Kind::Torso, Side::Center).unwrap());
+
+    let oblique_ray = resolve_ray_hit([0.03, 0.8184, 0.26], [0.0, 0.953939, -0.3], MELEE_MAX_REACH, tf);
+    assert_eq!(oblique_ray.part, HitPart::new(Kind::Torso, Side::Center));
+    assert!(oblique_ray.cos_angle < 0.35);
+    let mut oblique_body = Body::new();
+    let oblique_hit = ray_hit("minecraft:arrow", None, 6.0, oblique_ray);
+    let oblique_res = body_armour::apply_hit(&mut oblique_body, &mut Rng::new(3), &oblique_hit, None);
+    assert_eq!(oblique_res.blows[0].part, oblique_body.find(Kind::Torso, Side::Center).unwrap());
+}
+
+#[test]
+fn armour_reducing_remaining_damage_stops_shallow_organ_penetration() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let ray = resolve_ray_hit([0.03, 1.20, 2.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, tf);
+    let hit = ray_hit("minecraft:arrow", None, 3.2, ray);
+
+    let mut bare = Body::new();
+    let bare_res = body_armour::apply_hit(&mut bare, &mut Rng::new(1), &hit, None);
+    assert_eq!(bare_res.blows[0].part, bare.find(Kind::Heart, Side::Center).unwrap());
+
+    let mut worn = BTreeMap::new();
+    worn.insert(Slot::Chest, "minecraft:diamond_chestplate".to_owned());
+    let armour = body_armour::armour_from_equipment(&worn);
+    let mut armoured = Body::new();
+    let armoured_res = body_armour::apply_hit(&mut armoured, &mut Rng::new(1), &hit, Some(&armour));
+    assert_eq!(armoured_res.blows[0].part, armoured.find(Kind::Torso, Side::Center).unwrap());
+}
+
+#[test]
+fn organ_reach_false_missing_organ_prone_pose_and_save_compatibility() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let heart_ray = resolve_ray_hit([0.03, 1.20, 2.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, tf);
+    let hit = ray_hit("minecraft:arrow", None, 6.0, heart_ray);
+    let no_organ = HitKind::Profiled(Profile {
+        armour: ArmourCategory::Sharp,
+        injury: Damage::Stab,
+        bleed: None,
+        pain: None,
+        organ_reach: Some(false),
+        spread: 0.0,
+    });
+    let mut blocked = Body::new();
+    let blocked_res = body_armour::apply_hit_kind(&mut blocked, &mut Rng::new(2), &hit, None, 1.0, no_organ);
+    assert_eq!(blocked_res.blows[0].part, blocked.find(Kind::Torso, Side::Center).unwrap());
+
+    let rear_ray = resolve_ray_hit([0.10, 0.94, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf);
+    let rear_hit = ray_hit("minecraft:arrow", None, 6.0, rear_ray);
+    let mut with_kidney = Body::new();
+    let first_res = body_armour::apply_hit(&mut with_kidney, &mut Rng::new(2), &rear_hit, None);
+    let left_kidney = with_kidney.find(Kind::Kidney, Side::Left).unwrap();
+    assert_eq!(first_res.blows[0].part, left_kidney);
+
+    let mut no_kidney = Body::new();
+    no_kidney.force_state(left_kidney, State::Missing);
+    let second_res = body_armour::apply_hit(&mut no_kidney, &mut Rng::new(2), &rear_hit, None);
+    assert_eq!(second_res.blows[0].part, no_kidney.find(Kind::Stomach, Side::Center).unwrap());
+
+    let prone = target_at([0.0, 0.0, 0.0], 0.0, Pose::Prone);
+    let prone_ray = resolve_segment_hit([0.0, 2.0, 0.12], [0.0, 0.40, 0.12], prone);
+    assert_eq!(prone_ray.part, HitPart::new(Kind::Torso, Side::Center));
+    let mut prone_body = Body::new();
+    let prone_hit = ray_hit("minecraft:arrow", None, 6.0, prone_ray);
+    let prone_res = body_armour::apply_hit(&mut prone_body, &mut Rng::new(2), &prone_hit, None);
+    assert_eq!(prone_res.blows[0].part, prone_body.find(Kind::Spine, Side::Center).unwrap());
+
+    let saved = serde_json::to_string(&prone_body).unwrap();
+    let loaded: Body = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded, prone_body);
 }

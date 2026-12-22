@@ -200,11 +200,12 @@ pub struct ColonistHurt {
     pub weapon: Option<ItemKey>,
     /// Exact body part resolved by hit-scan (`attack_entity` or `projectile_impact`), if any.
     pub part: Option<(crate::core::body::Kind, crate::core::body::Side)>,
+    pub ray: Option<crate::core::hitboxes::HitRay>,
 }
 
 impl ColonistHurt {
     pub fn simple(victim: u32, attacker: i32, damage: String, amount: f32) -> Self {
-        Self { victim, attacker, damage, raw: amount, fin: amount, weapon: None, part: None }
+        Self { victim, attacker, damage, raw: amount, fin: amount, weapon: None, part: None, ray: None }
     }
 }
 

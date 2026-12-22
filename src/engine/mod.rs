@@ -456,6 +456,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                         weapon: hurt.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
                         attacker: attacker_kind,
                         part: hurt.part,
+                        ray: hurt.ray,
                         from,
                     },
                 );
