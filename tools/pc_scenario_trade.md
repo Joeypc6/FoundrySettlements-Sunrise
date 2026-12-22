@@ -3,23 +3,23 @@
 Run on the Windows PC (never the VM) with a fresh world, peaceful off for the refugee step. Op level 2.
 
 Setup: `/foundry found Test`, build a stockpile zone with a chest in it (`/foundry zone stockpile ...`), put in
-about 100 emeralds, 40 iron ingots, 16 bread. Hire two colonists. Optional: a finished Prison (slaver step) and a
+about 1,000 silver, 40 iron ingots, 16 bread. Hire two colonists. Optional: a finished Prison (slaver step) and a
 Tavern and a hospital bed (visitor and crash steps).
 
 ## RC2 traders
 1. `/foundry caravan bulk` - a trader and one or two guards walk in from the colony edge to the stockpile (or the
    Tavern). Chat: "A caravan came to Test ...", then "... is ready to trade".
-2. Walk within 12 blocks, `/foundry trade`. Screen: treasury (emeralds), trader info (purse, who talks, buy/sell %),
+2. Walk within 12 blocks, `/foundry trade`. Screen: treasury (silver), trader info (purse, who talks, buy/sell %),
    their goods on row 2, what the colony can sell on rows 4-5, Back/Close at the bottom.
-3. Click a good: the stockpile loses the emeralds and gains the lot within a second. Click an iron ingot: it sells one
-   lot (right click sells all); the trader's purse drops; nothing sells for less than an emerald; a trader without
-   enough emeralds refuses.
+3. Click a good: the stockpile loses the silver and gains the lot within a second. Click an iron ingot: it sells one
+   lot (right click sells all); the trader's purse drops; nothing sells for less than one silver; a trader without
+   enough silver refuses.
 4. `/foundry caravan combat`, `exotic`: different goods and purses. `/foundry caravan slaver` with a prison: the
    captives sit on row 3; buying one locks them in a free cell (`/foundry prisoners`, then
    `/foundry prisoner <name> recruit`). Without a free cell: "No free prison cell for a captive".
 5. Wait a day (`/time add 24000`): the caravan walks to the edge and vanishes. Kill a trader: the caravan breaks up
    and goodwill drops (`/foundry guests`).
-6. Hirelings: some caravans have one; `/foundry trade` shows "Hire <name>" on row 3 (fee in emeralds), or `/foundry hire`.
+6. Hirelings: some caravans have one; `/foundry trade` shows "Hire <name>" on row 3 (fee in silver), or `/foundry hire`.
 
 ## RC3 events
 1. `/foundry event wanderer` - walks in, joins on arrival ("joined the camp"), keeps their skill.
