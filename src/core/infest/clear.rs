@@ -1,9 +1,9 @@
 //! I5: clearing job, guard party coordination, civilian keep-out and reward (specs/INFESTATION.md 6).
 
 use super::{DEFEATED_INFESTATION, HIVE_BLOCK, KEEP_OUT_RADIUS, Open, Settings, Site, SiteKind, drop_site_at, is_infested_block};
-use crate::core::camp::{Camp, Colonist, Task, TaskKind, block_of, melee_rank};
+use crate::core::camp::{Camp, Colonist, DirectOrder, Task, TaskKind, block_of, melee_rank};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, hand_use, ranged};
+use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, fire_fighting, hand_use, ranged};
 use crate::line;
 
 /// A guard below this health falls back and stays off the job.
@@ -164,7 +164,22 @@ fn set_stages(camp: &mut Camp, i: usize, stages: Vec<Stage>, now: u64) {
     }
 }
 
+/// Drops routine work a hive now covers; emergencies and the player's own order stay.
+fn leave_zone(camp: &mut Camp) {
+    for i in 0..camp.colonists.len() {
+        let c = &camp.colonists[i];
+        let Some(TaskKind::Job(key)) = c.task.as_ref().map(|t| &t.kind) else { continue };
+        let emergency = matches!(key, JobKey::Defend { .. } | JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. })
+            || fire_fighting::is_fire_work(key)
+            || matches!(&c.order, Some(DirectOrder::Prioritize(k)) if k == key);
+        if !emergency && camp.rt.board.iter().any(|j| j.key == *key && civilian_keep_out(camp, c, j)) {
+            camp.abort(i);
+        }
+    }
+}
+
 pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
+    leave_zone(camp);
     for i in 0..camp.colonists.len() {
         let Some(TaskKind::Job(JobKey::ClearSite { site, .. })) = camp.colonists[i].task.as_ref().map(|t| &t.kind) else { continue };
         if !camp.infest_sites.iter().any(|s| s.id == *site && wanted(s, &camp.rt.infest_rules)) {

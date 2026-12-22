@@ -95,3 +95,23 @@ fn civilians_keep_away_from_a_living_hive() {
     assert!(out(HIVE[0] + 12));
     assert!(!out(HIVE[0] + 13));
 }
+
+#[test]
+fn a_civilian_drops_routine_work_a_hive_covers() {
+    let mut m = Mock::default();
+    let mut camp = guards(1, &mut m);
+    camp.colonists[0].hired = Some(Work::Farm);
+    camp.colonists[0].priorities = Priorities::starting();
+    let key = JobKey::Patrol { post: 0 };
+    camp.rt.board = vec![jobs::Job { key: key.clone(), at: HIVE, urgent: false, detail: jobs::Detail::Patrol }];
+    let id = camp.colonists[0].id;
+    camp.colonists[0].task = Some(super::super::camp::Task::new(TaskKind::Job(key.clone()), vec![], vec![], 0));
+    camp.rt.claims.insert(key.clone(), id);
+    camp.colonists[0].order = Some(super::super::camp::DirectOrder::Prioritize(key.clone()));
+    super::super::infest::tick(&mut camp, &mut m, 1);
+    assert!(camp.colonists[0].task.is_some());
+    camp.colonists[0].order = None;
+    super::super::infest::tick(&mut camp, &mut m, 2);
+    assert!(camp.colonists[0].task.is_none());
+    assert!(!camp.rt.claims.contains_key(&key));
+}
