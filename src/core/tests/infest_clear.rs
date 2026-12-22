@@ -44,13 +44,26 @@ fn a_lone_guard_waits_for_a_second_one() {
 fn two_guards_gather_then_smash_the_hive() {
     let mut m = Mock::default();
     let mut camp = guards(2, &mut m);
+    let together = run(&mut camp, &mut m, 4000, |c, _| c.infest_sites[0].gathered);
+    assert!(
+        together,
+        "{} / {}",
+        camp.colonists[0].status, camp.colonists[1].status
+    );
+    assert!(!m.broken.contains(&HIVE));
+    for c in &camp.colonists {
+        assert!(c.task.as_ref().is_some_and(|t| {
+            t.stages
+                .iter()
+                .any(|s| s.action == jobs::Action::Smash { pos: HIVE })
+        }));
+    }
     let smashed = run(&mut camp, &mut m, 4000, |_, m| m.broken.contains(&HIVE));
     assert!(
         smashed,
         "{} / {}",
         camp.colonists[0].status, camp.colonists[1].status
     );
-    assert!(camp.infest_sites[0].gathered);
 }
 
 #[test]
