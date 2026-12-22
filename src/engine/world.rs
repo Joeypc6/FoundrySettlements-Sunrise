@@ -3812,6 +3812,23 @@ impl World for SunriseWorld<'_, '_> {
         let _ = e.teleport_to(host, at, None);
     }
 
+    fn escort_animal(&mut self, uuid: u128, to: Vec3, place: bool) {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return };
+        if place {
+            let _ = e.teleport_to(host, to, None);
+            return;
+        }
+        let Some(from) = e.position(&*host) else { return };
+        let d2: f64 = (0..3).map(|i| (from[i] - to[i]).powi(2)).sum();
+        let Some(mob) = host.mob(e) else { return };
+        let _ = mob.clear_restriction(host);
+        if crate::core::animals::tame::follow_step(d2) != crate::core::animals::tame::FollowStep::Idle {
+            let _ = mob.move_to(host, to, 1.15);
+        }
+    }
+
     fn sit(&mut self, c: ColonistId, at: Vec3, face: Vec3) {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let (dx, dz) = (face[0] - at[0], face[2] - at[2]);

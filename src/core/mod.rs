@@ -2249,6 +2249,8 @@ pub trait World {
     fn is_desert(&self, _pos: Pos) -> bool {
         false
     }
+    /// Walks an expedition's pack animal toward `to`, or puts it there.
+    fn escort_animal(&mut self, _uuid: u128, _to: Vec3, _place: bool) {}
     fn spawn_caravan_animal(&mut self, _kind: &str, _at: Vec3, _leader: u128) -> Result<u128, ()> {
         Err(())
     }

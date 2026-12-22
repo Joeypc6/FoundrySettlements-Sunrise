@@ -27,6 +27,7 @@ pub enum CaravanClick {
     Form,
     Depart(CaravanId),
     Cancel(CaravanId),
+    SendHome(CaravanId),
     Report(CaravanId),
     CloseReport,
 }
@@ -99,6 +100,16 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
                 ],
             };
             b.push(Row::Item { title, sub, tone: Tone::Ink, act: false });
+            if c.state.is_away() && matches!(c.mode, TravelMode::PlayerLed { .. }) {
+                b.button(
+                    None,
+                    Txt::key("screen.foundry_settlements.caravan_send_home"),
+                    None,
+                    Click::Caravan(CaravanClick::SendHome(c.id)),
+                    manage && !c.trip.recall,
+                    false,
+                );
+            }
             if c.state == CaravanState::Packing {
                 if c.is_packed() {
                     b.button(
@@ -356,6 +367,7 @@ fn event_key(kind: Event) -> &'static str {
         Event::Visited => "screen.foundry_settlements.caravan_log_visited",
         Event::Repelled => "screen.foundry_settlements.caravan_log_repelled",
         Event::Loot => "screen.foundry_settlements.caravan_log_loot",
+        Event::SentHome => "screen.foundry_settlements.caravan_log_sent_home",
     }
 }
 
@@ -472,6 +484,9 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
         }
         CaravanClick::Cancel(id) => {
             let _ = camp.cancel_caravan(*id, now);
+        }
+        CaravanClick::SendHome(id) => {
+            let _ = camp.recall_caravan(*id);
         }
         CaravanClick::Report(id) => {
             camp.caravan_report = camp.caravan(*id).filter(|c| c.state == CaravanState::Returned).map(|c| c.id);

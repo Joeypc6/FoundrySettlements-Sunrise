@@ -161,3 +161,75 @@ fn caravan_saved_before_travel_loads_with_an_empty_trip() {
     let old: Caravan = serde_json::from_str(r#"{"id":3,"state":"Outbound"}"#).unwrap();
     assert_eq!(old.trip, caravan_travel::Trip::default());
 }
+
+fn set_out_led(camp: &mut Camp, members: Vec<ColonistId>, x: i32) -> CaravanId {
+    let draft = CaravanDraft {
+        purpose: Purpose::Expedition { site: None, kind: ExpeditionKind::Resource },
+        mode: TravelMode::PlayerLed { player_uuid: 42 },
+        destination: [x, 64, 0],
+        members,
+        ..Default::default()
+    };
+    let id = camp.form_caravan(None, draft, 0).unwrap();
+    camp.depart_caravan(id, None, 0).unwrap();
+    id
+}
+
+fn walk_party(camp: &Camp, m: &mut Mock, leader: [f64; 3]) {
+    m.player = Some(leader);
+    for c in &camp.colonists {
+        m.pos.insert(c.id, leader);
+    }
+}
+
+#[test]
+fn led_party_collects_at_the_site_and_returns_with_its_leader() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let member = camp.colonists[0].id;
+    let id = set_out_led(&mut camp, vec![member], 500);
+    assert_eq!(camp.caravan_leader(0), Some(42));
+    assert!(!camp.colonist_away_on_caravan(0));
+
+    walk_party(&camp, &mut m, [500.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, 10);
+    let car = camp.caravan(id).unwrap();
+    assert_eq!(car.state, CaravanState::Returning);
+    assert!(!car.trip.loot.is_empty());
+
+    walk_party(&camp, &mut m, [0.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, 20);
+    assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Returned);
+    assert_eq!(camp.colonists[0].on_caravan, None);
+}
+
+#[test]
+fn a_left_or_recalled_party_goes_home_alone() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let member = camp.colonists[0].id;
+    let id = set_out_led(&mut camp, vec![member], 500);
+
+    caravan_travel::lead(&mut camp, &mut m, 10_000);
+    assert!(matches!(camp.caravan(id).unwrap().mode, TravelMode::PlayerLed { .. }));
+
+    walk_party(&camp, &mut m, [200.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, 10_010);
+    m.player = None;
+    caravan_travel::lead(&mut camp, &mut m, 10_020);
+    caravan_travel::lead(&mut camp, &mut m, 10_020 + caravan_travel::LEFT_GRACE);
+    let car = camp.caravan(id).unwrap();
+    assert_eq!(car.mode, TravelMode::Autonomous);
+    assert_eq!(car.state, CaravanState::Returning);
+    assert!(camp.colonist_away_on_caravan(0));
+
+    let id = {
+        camp.caravans.clear();
+        camp.colonists[0].on_caravan = None;
+        set_out_led(&mut camp, vec![member], 500)
+    };
+    camp.recall_caravan(id).unwrap();
+    caravan_travel::lead(&mut camp, &mut m, 10);
+    assert_eq!(camp.caravan(id).unwrap().mode, TravelMode::Autonomous);
+}

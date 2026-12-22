@@ -1,6 +1,8 @@
 //! #192: drafting. A drafted colonist drops its work and needs, holds a post and obeys move, attack and rescue orders.
 
 use super::camp::{Camp, DANGER, Task, TaskKind, block_of};
+use super::caravan::distance_2d;
+use super::caravan_travel::LEFT_BEHIND;
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::permissions::Rank;
 use super::{ColonistId, Line, Pos, Vec3, World, dist2, ranged};
@@ -89,7 +91,7 @@ impl Camp {
 
     /// Prisoners, wardens on a round and the drafted take nothing off the job board.
     pub(crate) fn off_board(&self, i: usize) -> bool {
-        self.jail_busy(i) || self.colonists[i].drafted || self.colonist_away_on_caravan(i) || self.colonist_away_on_pvp(i)
+        self.jail_busy(i) || self.colonists[i].drafted || self.colonist_away_on_caravan(i) || self.caravan_leader(i).is_some() || self.colonist_away_on_pvp(i)
     }
 
     pub fn draft(&mut self, player: u128, id: ColonistId, on: bool, bypass: bool) -> Result<(), Refusal> {
@@ -270,6 +272,21 @@ impl Camp {
             Some(TaskKind::Job(JobKey::Defend { target })) => Some(*target),
             _ => None,
         }
+    }
+
+    /// Keeps a led colonist at its leader's side, fighting what comes close.
+    pub(crate) fn escort_step(&mut self, i: usize, w: &mut dyn World, pos: Vec3, leader: u128, now: u64) {
+        let here = block_of(pos);
+        let post = w
+            .player_pos(leader)
+            .map(block_of)
+            .filter(|&at| distance_2d(here, at) <= LEFT_BEHIND)
+            .unwrap_or(here);
+        self.hold(i, w, pos, post, now);
+        if self.colonists[i].task.as_ref().is_some_and(|t| t.kind == TaskKind::Draft) {
+            self.colonists[i].status = line!("status.foundry_settlements.on_caravan", "On caravan");
+        }
+        self.run_stage(i, w, pos, now);
     }
 
     /// Walks to the post; there, or when cornered, fights what comes close.

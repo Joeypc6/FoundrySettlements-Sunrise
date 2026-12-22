@@ -4572,6 +4572,8 @@
   "screen.foundry_settlements.caravan_log_visited": "%s h: زاروا الوجهة %s",
   "screen.foundry_settlements.caravan_log_repelled": "%s h: طُردوا خاليي الوفاض %s",
   "screen.foundry_settlements.caravan_log_loot": "%s h: فتشوا الموقع %s",
+  "screen.foundry_settlements.caravan_log_sent_home": "%s h: أُرسلت المجموعة إلى المنزل.",
+  "screen.foundry_settlements.caravan_send_home": "أرسلهم إلى المنزل",
   "status.foundry_settlements.on_caravan": "في قافلة",
   "status.foundry_settlements.packing_caravan": "يجهز القافلة",
   "ui.foundry_settlements.make_title": "كيف نصنعه",

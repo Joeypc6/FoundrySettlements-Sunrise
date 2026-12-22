@@ -4558,6 +4558,8 @@
   "screen.foundry_settlements.caravan_log_visited": "%s h: visited the destination %s",
   "screen.foundry_settlements.caravan_log_repelled": "%s h: driven off empty-handed %s",
   "screen.foundry_settlements.caravan_log_loot": "%s h: searched the site %s",
+  "screen.foundry_settlements.caravan_log_sent_home": "%s h: the party was sent home.",
+  "screen.foundry_settlements.caravan_send_home": "Send home",
   "status.foundry_settlements.on_caravan": "On caravan",
   "status.foundry_settlements.packing_caravan": "Packing caravan",
   "ui.foundry_settlements.make_title": "How we make it",

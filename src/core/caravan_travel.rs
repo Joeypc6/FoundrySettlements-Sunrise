@@ -1,11 +1,11 @@
 use super::body::{Damage, Medicine, Rng, TendCtx};
-use super::camp::Camp;
+use super::camp::{Camp, block_of};
 use super::caravan::{
-    Caravan, CaravanEventKind as Event, CaravanId, CaravanState, ExpeditionKind, Purpose,
-    TravelMode, item_weight, party_capacity, total_load,
+    Caravan, CaravanEventKind as Event, CaravanId, CaravanState, ExpeditionKind, MIN_TRAVEL_TICKS,
+    Purpose, TravelMode, distance_2d, item_weight, party_capacity, total_load,
 };
 use super::chronicle::What;
-use super::{ColonistId, Work, World, food, perish, traits};
+use super::{ColonistId, Pos, Work, World, food, perish, traits};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -21,6 +21,12 @@ const AMBUSH_THREAT: f32 = 2.0;
 const TRAIL_TEMP_C: f32 = 20.0;
 const SILVER: &str = "foundry_settlements:silver";
 const TRADER_PRICE: u32 = 10;
+/// A led party farther than this from its leader stays put.
+pub const LEFT_BEHIND: f32 = 64.0;
+/// Ticks a leader may be gone before the party goes home alone.
+pub const LEFT_GRACE: u64 = 600;
+pub const SITE_REACH: f32 = 24.0;
+const WATCH_RADIUS: i32 = 16;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -34,6 +40,12 @@ pub struct Trip {
     pub injured: Vec<String>,
     pub dead: Vec<String>,
     pub returned_tick: u64,
+    /// Where the leader last had the party; `None` until they first met.
+    pub at: Option<Pos>,
+    /// Where a led party set out from, and is put back when it goes home alone.
+    pub muster: Option<Pos>,
+    pub lost_since: Option<u64>,
+    pub recall: bool,
 }
 
 pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
@@ -54,7 +66,132 @@ pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
     prune(camp);
 }
 
-fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
+/// Player-led parties: the rest of their trip is walked in the world.
+pub(crate) fn lead(camp: &mut Camp, w: &mut dyn World, now: u64) {
+    let led: Vec<CaravanId> = camp
+        .caravans
+        .iter()
+        .filter(|c| matches!(c.mode, TravelMode::PlayerLed { .. }) && c.state.is_away())
+        .map(|c| c.id)
+        .collect();
+    for id in led {
+        let Some(idx) = camp.caravans.iter().position(|c| c.id == id) else {
+            continue;
+        };
+        let mut caravan = camp.caravans[idx].clone();
+        accompany(camp, &mut caravan, w, now);
+        camp.caravans[idx] = caravan;
+    }
+    prune(camp);
+}
+
+fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
+    let TravelMode::PlayerLed { player_uuid } = c.mode else {
+        return;
+    };
+    muster(camp, c);
+    note_deaths(camp, c);
+    let party = living(camp, c);
+    if party.is_empty() {
+        finish(camp, c, now);
+        return;
+    }
+    if c.trip.muster.is_none() {
+        c.trip.muster = w.colonist_pos(camp.colonists[party[0]].id).map(block_of);
+    }
+    for _ in 0..MAX_HOURS_PER_PASS {
+        let next_hour = c.trip.hour_tick.saturating_add(HOUR);
+        if next_hour > now {
+            break;
+        }
+        c.trip.hour_tick = next_hour;
+        hour(camp, c, next_hour);
+    }
+    if c.trip.recall {
+        send_home(camp, c, w, now);
+        return;
+    }
+    let leader = w.player_pos(player_uuid).map(block_of);
+    let left = leader.is_none_or(|at| {
+        party.iter().any(|&i| {
+            let id = camp.colonists[i].id;
+            !camp.rt.downed.contains(&id)
+                && w.colonist_pos(id)
+                    .is_none_or(|p| distance_2d(block_of(p), at) > LEFT_BEHIND)
+        })
+    });
+    let Some(at) = leader.filter(|_| !left) else {
+        // Before the first meeting the party just waits.
+        if c.trip.at.is_some()
+            && now.saturating_sub(*c.trip.lost_since.get_or_insert(now)) >= LEFT_GRACE
+        {
+            send_home(camp, c, w, now);
+        }
+        return;
+    };
+    c.trip.lost_since = None;
+    c.trip.at = Some(at);
+    for creature in w.creatures(at, WATCH_RADIUS) {
+        if camp.is_threat(&creature) && !camp.rt.threats.iter().any(|t| t.handle == creature.handle)
+        {
+            camp.rt.threats.push(creature);
+        }
+    }
+    for &animal in &c.animals {
+        w.escort_animal(animal, centre(at), false);
+    }
+    if c.state == CaravanState::Outbound && distance_2d(at, c.destination) <= SITE_REACH {
+        c.record(now, Event::Arrived, String::new());
+        resolve(camp, c, now);
+        c.state = CaravanState::Returning;
+    } else if c.state == CaravanState::Returning
+        && distance_2d(at, camp.center) <= camp.radius.max(16) as f32
+        && stockpile_loaded(camp, w)
+    {
+        finish(camp, c, now);
+    }
+}
+
+fn centre(p: Pos) -> [f64; 3] {
+    [
+        f64::from(p[0]) + 0.5,
+        f64::from(p[1]),
+        f64::from(p[2]) + 0.5,
+    ]
+}
+
+fn send_home(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
+    let from = c.trip.at.unwrap_or(c.origin);
+    let whole = distance_2d(c.origin, c.destination).max(1.0);
+    let share = (distance_2d(from, c.origin) / whole).min(1.0);
+    let left = ((c.travel_ticks as f32 * share) as u64).max(MIN_TRAVEL_TICKS);
+    c.mode = TravelMode::Autonomous;
+    c.state = CaravanState::Returning;
+    c.eta_tick = now.saturating_add(left);
+    c.trip.hour_tick = now;
+    c.trip.recall = false;
+    c.record(now, Event::SentHome, String::new());
+    for i in living(camp, c) {
+        camp.abort(i);
+        if let Some(at) = c.trip.muster {
+            w.place_colonist(camp.colonists[i].id, centre(at));
+        }
+    }
+    if let Some(at) = c.trip.muster {
+        for &animal in &c.animals {
+            w.escort_animal(animal, centre(at), true);
+        }
+    }
+}
+
+fn stockpile_loaded(camp: &Camp, w: &dyn World) -> bool {
+    camp.rt
+        .stockpiles
+        .first()
+        .is_some_and(|&p| w.container(p).is_some())
+}
+
+fn muster(camp: &Camp, c: &mut Caravan) {
     if c.trip.roster.is_empty() {
         c.trip.roster = c
             .members
@@ -63,6 +200,10 @@ fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
             .collect();
         c.trip.hour_tick = c.departed_tick;
     }
+}
+
+fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
+    muster(camp, c);
     for _ in 0..MAX_HOURS_PER_PASS {
         note_deaths(camp, c);
         if living(camp, c).is_empty() {
@@ -84,12 +225,7 @@ fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
             c.record(c.eta_tick, Event::Arrived, String::new());
         } else {
             // Unloading needs a loaded stockpile, or the goods would be dropped.
-            if camp
-                .rt
-                .stockpiles
-                .first()
-                .is_some_and(|&p| w.container(p).is_some())
-            {
+            if stockpile_loaded(camp, w) {
                 finish(camp, c, now);
             }
             return;
@@ -123,6 +259,10 @@ fn hour(camp: &mut Camp, c: &mut Caravan, at: u64) {
     spoil(c, at);
     eat(camp, c, at);
     tend(camp, c);
+    // A led party meets its dangers in the world.
+    if matches!(c.mode, TravelMode::PlayerLed { .. }) {
+        return;
+    }
     let ambush = AMBUSH_CHANCE * camp.rt.rules.caravan_ambush_chance_percent.max(0) as f32 / 100.0;
     if rng.chance(ambush) {
         c.record(at, Event::Ambush, String::new());
@@ -205,6 +345,12 @@ fn eat(camp: &mut Camp, c: &mut Caravan, at: u64) {
     let per_hour = food::hunger_per_tick(&camp.rt.rules) * HOUR as f32;
     let rebalance = camp.rt.rules.food_rebalance;
     let saturation = super::research_effects::saturation_mult(camp);
+    // A led colonist's hunger already drains in the colony step.
+    let per_hour = if c.mode == TravelMode::Autonomous {
+        per_hour
+    } else {
+        0.0
+    };
     for i in living(camp, c) {
         let drain = per_hour * traits::hunger_mult(&camp.colonists[i].traits);
         camp.colonists[i].hunger = (camp.colonists[i].hunger - drain).max(0.0);
@@ -346,7 +492,7 @@ fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
         ExpeditionKind::Event => (2.0, &[(SILVER, 40), ("minecraft:bread", 4)]),
         ExpeditionKind::Ruins => (3.0, &[(SILVER, 60), ("minecraft:iron_ingot", 6)]),
     };
-    let won = fight(camp, c, &mut rng, threat, at);
+    let won = c.mode != TravelMode::Autonomous || fight(camp, c, &mut rng, threat, at);
     let party = living(camp, c);
     if !won || party.is_empty() {
         c.record(at, Event::Repelled, String::new());
@@ -374,6 +520,7 @@ fn finish(camp: &mut Camp, c: &mut Caravan, now: u64) {
         }
     }
     for i in survivors.iter().copied() {
+        camp.abort(i);
         camp.colonists[i].on_caravan = None;
         camp.gain(i, Work::Haul, super::caravan::XP_PACK_CARAVAN, now);
     }

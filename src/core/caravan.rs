@@ -143,6 +143,7 @@ pub enum CaravanEventKind {
     Visited,
     Repelled,
     Loot,
+    SentHome,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -546,7 +547,28 @@ impl Camp {
         self.colonists[i]
             .on_caravan
             .and_then(|cid| self.caravan(cid))
-            .is_some_and(|c| c.state.is_away())
+            .is_some_and(|c| c.state.is_away() && c.mode == TravelMode::Autonomous)
+    }
+
+    /// The player whom colonist `i` is following on an expedition.
+    pub(crate) fn caravan_leader(&self, i: usize) -> Option<u128> {
+        let c = self.caravan(self.colonists[i].on_caravan?)?;
+        match c.mode {
+            TravelMode::PlayerLed { player_uuid } if c.state.is_away() => Some(player_uuid),
+            _ => None,
+        }
+    }
+
+    /// Asks a led party to go home alone; the camp tick carries it out.
+    pub fn recall_caravan(&mut self, id: CaravanId) -> Result<(), CaravanError> {
+        let Some(c) = self.caravan_mut(id) else {
+            return Err(CaravanError::NotFound(id));
+        };
+        if !matches!(c.mode, TravelMode::PlayerLed { .. }) || !c.state.is_away() {
+            return Err(CaravanError::InvalidState(c.state));
+        }
+        c.trip.recall = true;
+        Ok(())
     }
 
     pub fn form_caravan(&mut self, w: Option<&dyn World>, draft: CaravanDraft, now: u64) -> Result<CaravanId, CaravanError> {

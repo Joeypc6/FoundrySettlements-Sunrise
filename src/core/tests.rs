@@ -170,6 +170,7 @@ struct Mock {
     raid: RaidMock,
     struck: Vec<(ColonistId, ColonistId, f32)>,
     player_hits: Vec<f32>,
+    player: Option<Vec3>,
     fires: Vec<Pos>,
     dismissed: Vec<ColonistId>,
     /// BP1: blows queued for `drain_hits`, armour worn, health and walk speed set, colonists killed.
@@ -1294,6 +1295,9 @@ impl World for Mock {
         }
         self.thrown.push(item.to_owned());
         Ok(())
+    }
+    fn player_pos(&self, _player: u128) -> Option<Vec3> {
+        self.player
     }
     fn leader_pos(&self, _owner: u128) -> Option<Vec3> {
         self.leader

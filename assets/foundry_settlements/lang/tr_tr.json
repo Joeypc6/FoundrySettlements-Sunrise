@@ -4572,6 +4572,8 @@
   "screen.foundry_settlements.caravan_log_visited": "%s h: hedef ziyaret edildi %s",
   "screen.foundry_settlements.caravan_log_repelled": "%s h: eli boş püskürtüldü %s",
   "screen.foundry_settlements.caravan_log_loot": "%s h: alan arandı %s",
+  "screen.foundry_settlements.caravan_log_sent_home": "%s h: grup eve gönderildi.",
+  "screen.foundry_settlements.caravan_send_home": "Eve gönder",
   "status.foundry_settlements.on_caravan": "Kervanda",
   "status.foundry_settlements.packing_caravan": "Kervani hazirliyor",
   "ui.foundry_settlements.make_title": "Nasıl yapıyoruz",

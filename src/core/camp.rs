@@ -2344,6 +2344,7 @@ impl Camp {
             super::animals::tick(self, w, now);
             super::mobs::tick(self, w, now);
             super::caravan::tick(self, w, now);
+            super::caravan_travel::lead(self, w, now);
             super::defence::threats(self, w);
             self.draft_threats(w);
             self.guard_upkeep(w, now);
@@ -3939,6 +3940,10 @@ impl Camp {
         // #192: the drafted do nothing but what they are told.
         if !down && self.colonists[i].drafted {
             self.draft_step(i, w, pos, now);
+            return;
+        }
+        if let Some(leader) = self.caravan_leader(i).filter(|_| !down) {
+            self.escort_step(i, w, pos, leader, now);
             return;
         }
         self.rec_step(i, w, pos, now, dt);

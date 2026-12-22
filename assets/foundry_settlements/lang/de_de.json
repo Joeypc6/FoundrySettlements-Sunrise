@@ -4558,6 +4558,8 @@
   "screen.foundry_settlements.caravan_log_visited": "%s h: Ziel besucht %s",
   "screen.foundry_settlements.caravan_log_repelled": "%s h: mit leeren Händen vertrieben %s",
   "screen.foundry_settlements.caravan_log_loot": "%s h: Ort durchsucht %s",
+  "screen.foundry_settlements.caravan_log_sent_home": "%s Std.: Die Gruppe wurde heimgeschickt.",
+  "screen.foundry_settlements.caravan_send_home": "Heimschicken",
   "status.foundry_settlements.on_caravan": "Auf Karawane",
   "status.foundry_settlements.packing_caravan": "Packt Karawane",
   "ui.foundry_settlements.make_title": "So stellen wir es her",
