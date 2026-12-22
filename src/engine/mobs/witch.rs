@@ -3,6 +3,7 @@
 use crate::core::animals::mobrules::{TAG_HOSTILE, TAG_NEUTRAL};
 use crate::core::mobs::Note;
 use crate::core::mobs::witch as rules;
+use crate::core::silver::{EMERALD, SILVER, from_emeralds};
 use crate::core::thoughts::DAY;
 use crate::engine::animals::{self, mobrules::reason_of};
 use crate::engine::mobs::seller::{self, Game, Stored, Till};
@@ -59,18 +60,30 @@ pub(crate) fn serve(till: &dyn Till, host: &mut dyn ServerHost, state: &mut Stat
         return Err(line!("message.foundry_settlements.mobs_witch_refused", "The witch will not trade with you."));
     }
     let day = now / DAY;
-    if !rules::restock_due(data.rolled_day, day) {
+    let due = rules::restock_due(data.rolled_day, day);
+    let emerald_wallet = data.currency == EMERALD;
+    if !due && !emerald_wallet {
         return Ok(true);
     }
     let Some(def) = till.def(host, rules::KIND) else { return Ok(false) };
-    let (stock, purse) = rules::roll(&def.stock, def.purse, uuid, day);
-    // A witch saved before she bought anything takes the current list.
-    if data.buys != def.buys {
-        data.buys = def.buys;
-        if host.transaction(|h, tx| till.write(h, tx, mob, &data)).is_err() {
-            return Ok(false);
-        }
+    let convert = emerald_wallet && def.currency == SILVER;
+    if convert {
+        data.currency = def.currency.clone();
+        data.purse = from_emeralds(data.purse);
+        data.rev = data.rev.wrapping_add(1);
     }
+    // A witch saved before she bought anything takes the current list.
+    let relist = due && data.buys != def.buys;
+    if relist {
+        data.buys = def.buys;
+    }
+    if (convert || relist) && host.transaction(|h, tx| till.write(h, tx, mob, &data)).is_err() {
+        return Ok(false);
+    }
+    if !due {
+        return Ok(true);
+    }
+    let (stock, purse) = rules::roll(&def.stock, def.purse, uuid, day);
     Ok(seller::restock(till, host, state, mob, uuid, stock, purse, rules::stamp(day)))
 }
 

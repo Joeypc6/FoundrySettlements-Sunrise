@@ -35,7 +35,7 @@ fn root() -> std::path::PathBuf {
 }
 
 /// What the sheets show: a camp with a farm hut, zones, a trading slaver caravan, a visitor looking
-/// for work, goods and emeralds in the stockpile, an ordered operation and a prisoner.
+/// for work, goods and silver in the stockpile, an ordered operation and a prisoner.
 pub(crate) struct Fixture {
     pub camp: Camp,
     pub wp: u32,
@@ -69,13 +69,13 @@ pub(crate) fn fixture() -> Fixture {
         uuid: 900,
         arrived: 0,
         leaves: 24_000,
-        purse: 120,
+        purse: 1200,
         offers: vec![
             Offer { item: "minecraft:iron_sword".into(), lot: 1, left: 2 },
             Offer { item: "minecraft:arrow".into(), lot: 16, left: 0 },
             Offer { item: "minecraft:bread".into(), lot: 8, left: 3 },
         ],
-        captives: vec![Captive { name: "Wren of the Marsh".into(), kind: prison::Kind::Innocent, price: 27 }],
+        captives: vec![Captive { name: "Wren of the Marsh".into(), kind: prison::Kind::Innocent, price: 270 }],
         spot: [0, 64, 0],
         edge: [40, 64, 0],
         departing: false,
@@ -86,8 +86,8 @@ pub(crate) fn fixture() -> Fixture {
     });
     // BN1: one order the camp can't make yet (no bench) and one locked recipe beside it.
     camp.order_part("peg_leg", 2).unwrap();
-    camp.trade.guests.push(Guest { uuid: 901, name: "Hartley".into(), role: Role::Hireable { skill: Work::Mine, level: 4, fee: 18, tavern: true }, ..Guest::default() });
-    for (item, n) in [(traders::EMERALD, 64), ("minecraft:iron_ingot", 40), ("minecraft:wheat", 120), ("minecraft:dirt", 12)] {
+    camp.trade.guests.push(Guest { uuid: 901, name: "Hartley".into(), role: Role::Hireable { skill: Work::Mine, level: 4, fee: 180, tavern: true }, ..Guest::default() });
+    for (item, n) in [(traders::SILVER, 640), ("minecraft:iron_ingot", 40), ("minecraft:wheat", 120), ("minecraft:dirt", 12)] {
         camp.rt.trade.stock.insert(item.into(), n);
     }
     let eye = left_eye(&camp, worker);
@@ -481,10 +481,11 @@ fn orders_and_zones_open_the_work_orders_and_every_hut() {
 #[test]
 fn the_trade_rows_stand_for_the_chest_pages_deals() {
     let mut f = fixture();
+    f.camp.rt.trade.stock.insert(traders::EMERALD.into(), 3);
     let (p, t) = f.sheet(Screen::Trade);
     let adj = |item: &str| Click::Trade(Deal::AdjustItem { item: item.into(), delta: 0 });
     // Two-sided trade window: Accept, Reset, merged accepted items (sorted), captive, then hireling.
-    // Never emeralds; unaccepted items (dirt) are greyed out with Click::Nothing.
+    // Never silver, the currency; emeralds are goods; unaccepted items (dirt) are greyed out with Click::Nothing.
     let c = clicks(&t);
     assert!(c.contains(&Click::Trade(Deal::Accept)));
     assert!(c.contains(&Click::Trade(Deal::Reset)));
@@ -492,9 +493,10 @@ fn the_trade_rows_stand_for_the_chest_pages_deals() {
     assert!(c.contains(&adj("minecraft:wheat")));
     assert!(c.contains(&Click::Trade(Deal::ToggleCaptive(0))));
     assert!(c.contains(&Click::Trade(Deal::Hire(901))));
-    assert!(!c.contains(&adj("minecraft:emerald")));
+    assert!(c.contains(&adj(traders::EMERALD)));
+    assert!(!c.contains(&adj(traders::SILVER)));
     assert!(!c.contains(&adj("minecraft:dirt")));
-    for want in ["Treasury: 64 emeralds", "Carries 120 emeralds", "Hartley", "Fee: 18 emeralds"] {
+    for want in ["Treasury: 640 silver", "Carries 1200 silver", "Hartley", "Fee: 180 silver"] {
         assert!(texts_and_values(&p).iter().any(|s| s.contains(want)), "{want}");
     }
     // Quantity controls send Act::TradeStep with row * 8 + op.
@@ -594,7 +596,7 @@ fn trade_tooltips_wrap_and_books_have_readable_names() {
                 hovered += 1;
                 wrapped |= lines.len() > 1 && lines[0].starts_with("Left click raises");
                 assert!(lines.iter().all(|l| measure(l) <= 200.0), "{lines:?}");
-                assert!(!lines.iter().any(|l| l.contains("silver")), "{lines:?}");
+                assert!(!lines.iter().any(|l| l.contains("emerald")), "{lines:?}");
             }
         }
     }

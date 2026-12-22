@@ -136,6 +136,19 @@ fn a_witch_saved_without_buys_takes_them_and_keeps_her_closed_time() {
     assert_eq!(r.serve(10), Ok(true));
     let now = r.data();
     assert_eq!((now.buys, now.closed_until, now.stock.len()), (vec![EYE.to_owned()], 5, 1));
+    assert_eq!(now.currency, SILVER);
+}
+
+#[test]
+fn an_emerald_wallet_converts_to_silver_once() {
+    let mut r = rig(39_250);
+    let old = SellerData { kind: rules::KIND.into(), currency: EMERALD.into(), purse: 70, rolled_day: rules::stamp(0), ..Default::default() };
+    r.put(&old);
+    assert_eq!(r.serve(10), Ok(true));
+    let converted = r.data();
+    assert_eq!((converted.currency.as_str(), converted.purse, converted.rev), (SILVER, 700, old.rev + 1));
+    assert_eq!(r.serve(20), Ok(true));
+    assert_eq!(r.data(), converted);
 }
 
 #[test]
