@@ -4650,7 +4650,7 @@ impl Camp {
                 }
                 let held = w.cargo(id).get(item).copied().unwrap_or(0);
                 self.ledger_took(id, *from, item, got, now, held, bad);
-                self.note_collected(i, *from, item);
+                self.note_collected(i, w, *from, item);
                 Ok(true)
             }
             Action::PutOverflow { to, item, index, identity } => {

@@ -3690,7 +3690,7 @@
   "ui.foundry_settlements.activity_recent": "Last completed",
   "ui.foundry_settlements.activity_made": "%s made %s",
   "ui.foundry_settlements.activity_treated": "%s treated %s",
-  "ui.foundry_settlements.activity_automated": "%s moved on; the furnace made %s",
+  "ui.foundry_settlements.activity_collected": "%s collected %s from the electric furnace",
   "ui.foundry_settlements.activity_hauled": "%s used closer storage for %s",
   "ui.foundry_settlements.activity_now": "Right now",
   "ui.foundry_settlements.activity_fleeing": "Fleeing",

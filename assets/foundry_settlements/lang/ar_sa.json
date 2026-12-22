@@ -3700,7 +3700,7 @@
   "ui.foundry_settlements.activity_recent": "آخر ما اكتمل",
   "ui.foundry_settlements.activity_made": "صنع %s: %s",
   "ui.foundry_settlements.activity_treated": "عالج %s: %s",
-  "ui.foundry_settlements.activity_automated": "انتقل %s إلى عمل آخر؛ صنع الفرن %s",
+  "ui.foundry_settlements.activity_collected": "جمع %s %s من الفرن الكهربائي",
   "ui.foundry_settlements.activity_hauled": "استخدم %s مخزنًا أقرب من أجل %s",
   "ui.foundry_settlements.activity_now": "الآن",
   "ui.foundry_settlements.activity_fleeing": "يفرّ",

@@ -1,14 +1,16 @@
 use super::*;
-use crate::core::craft_permission::{Answer, Candidate, Station};
-use crate::core::jobs::Job;
+use crate::core::jobs::{Job, JobKey};
 use crate::core::power_machines::ELECTRIC_FURNACE;
 
-const SAND: &str = "minecraft:sand";
 const GLASS: &str = "minecraft:glass";
 const LOG: &str = "minecraft:oak_log";
 const MACHINE: Pos = [9, 64, 8];
 
-fn floor(m: &mut Mock) {
+/// Has the colonist run the unload job for a furnace of `block` holding glass.
+fn unload(block: &str) -> (Camp, Mock) {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Smith, 1);
     for x in 0..=20 {
         for z in 0..=20 {
             m.blocks.insert(
@@ -20,84 +22,53 @@ fn floor(m: &mut Mock) {
             );
         }
     }
-}
-
-#[test]
-fn a_machine_order_is_reported_only_once_its_output_is_collected() {
-    let mut m = Mock::default();
-    let mut camp = camp_with(1, &mut m);
-    camp.colonists[0].priorities.set(Work::Build, 1);
-    let name = camp.colonists[0].name.clone();
-    floor(&mut m);
-    add(m.containers.get_mut(&STOCK).unwrap(), SAND, 8);
-    m.making = vec![Candidate {
-        recipe: Recipe {
-            inputs: vec![(SAND.into(), 1)],
-            output: GLASS.into(),
-            count: 1,
-            execution: None,
-        },
-        station: Station::Furnace,
-    }];
-    let part = crate::core::blueprint::Part {
-        at: [0, 0, 0],
-        block: GLASS.into(),
-        item: GLASS.into(),
-        facing: None,
-        props: Vec::new(),
-    };
-    let parts = (0..8)
-        .map(|x| crate::core::blueprint::Part {
-            at: [x, 0, 0],
-            ..part.clone()
-        })
-        .collect();
-    let wall = crate::core::blueprint::Blueprint {
-        name: "wall".into(),
-        parts,
-        style: None,
-        graves: Vec::new(),
-        volume: None,
-    };
-    camp.place_order(wall, [4, 64, 4], 0, None, &[], None)
-        .unwrap();
-    camp.tick(&mut m);
-    camp.answer_craft(GLASS, Some(Answer::Allowed));
     camp.rt.stockpiles = vec![STOCK];
     camp.rt.smelters = vec![MACHINE];
     camp.rt.powered_furnaces = vec![MACHINE];
     m.blocks.insert(
         MACHINE,
         BlockView::Block {
-            id: ELECTRIC_FURNACE.into(),
+            id: block.into(),
             mature: false,
         },
     );
-    m.containers.insert(MACHINE, Counts::new());
-
-    let mut board: Vec<Job> = Vec::new();
-    camp.plan_permitted_crafts(&m, &mut board);
-    let job = board.remove(0);
-    let task = camp.stage_job(0, &job, &m, 0).unwrap();
-    camp.colonists[0].task = Some(task);
-    assert!(run(&mut camp, &mut m, 1000, |c, _| !c
-        .recent
-        .handed
-        .is_empty()));
-    assert!(camp.recent.automated.is_none() && !camp.recent.has_completed());
-
     m.containers
         .insert(MACHINE, Counts::from([(GLASS.into(), 8)]));
-    assert!(run(&mut camp, &mut m, 2000, |c, _| c
-        .recent
-        .automated
-        .is_some()));
-    let done = camp.recent.automated.as_ref().unwrap();
-    assert_eq!(
-        (done.by.as_str(), done.item.as_str(), done.pos),
-        (name.as_str(), GLASS, MACHINE)
+    let mut board: Vec<Job> = Vec::new();
+    camp.plan_professions(&m, &mut board);
+    let job = board
+        .iter()
+        .find(|j| matches!(j.key, JobKey::SmeltUnload { .. }))
+        .unwrap()
+        .clone();
+    let task = camp.stage_job(0, &job, &m, 0).unwrap();
+    camp.colonists[0].task = Some(task);
+    assert!(
+        camp.recent.collected.is_none(),
+        "planning is not collecting"
     );
-    assert!(camp.recent.handed.is_empty());
+    assert!(run(&mut camp, &mut m, 1000, |_, m| m.containers[&MACHINE]
+        .get(GLASS)
+        .copied()
+        .unwrap_or(0)
+        == 0));
+    (camp, m)
+}
+
+#[test]
+fn the_collector_of_an_electric_furnace_output_is_reported() {
+    let (camp, _) = unload(ELECTRIC_FURNACE);
+    let seen = camp.recent.collected.as_ref().unwrap();
+    assert_eq!(
+        (seen.by.as_str(), seen.item.as_str(), seen.pos),
+        (camp.colonists[0].name.as_str(), GLASS, MACHINE)
+    );
+}
+
+#[test]
+fn an_ordinary_furnace_output_is_not_reported() {
+    let (camp, _) = unload("minecraft:furnace");
+    assert!(camp.recent.collected.is_none());
 }
 
 fn haul_fixture(walled: bool) -> (Mock, Camp) {

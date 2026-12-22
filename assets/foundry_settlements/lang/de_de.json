@@ -3690,7 +3690,7 @@
   "ui.foundry_settlements.activity_recent": "Zuletzt erledigt",
   "ui.foundry_settlements.activity_made": "%s hat %s hergestellt",
   "ui.foundry_settlements.activity_treated": "%s hat %s behandelt",
-  "ui.foundry_settlements.activity_automated": "%s ist weiter; der Ofen stellte %s her",
+  "ui.foundry_settlements.activity_collected": "%s hat %s aus dem Elektroofen geholt",
   "ui.foundry_settlements.activity_hauled": "%s nutzte ein näheres Lager für %s",
   "ui.foundry_settlements.activity_now": "Gerade jetzt",
   "ui.foundry_settlements.activity_fleeing": "Flieht",
