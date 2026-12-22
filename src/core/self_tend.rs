@@ -27,6 +27,7 @@ impl Camp {
     fn doctor_at_hand(&self, patient: usize, w: &dyn World, at: super::Pos, now: u64) -> bool {
         self.colonists.iter().enumerate().any(|(j, c)| {
             j != patient
+                && !super::infest::keeps_out(self, c, at)
                 && (c.hired == Some(Work::Doctor) || c.priorities.get(Work::Doctor).is_some())
                 && c.prisoner.is_none()
                 && !c.sick
@@ -84,7 +85,7 @@ impl Camp {
             }) else {
                 continue;
             };
-            if self.doctor_at_hand(i, &*w, at, now) {
+            if super::infest::keeps_out(self, c, at) || self.doctor_at_hand(i, &*w, at, now) {
                 continue;
             }
             let item = if skilled {

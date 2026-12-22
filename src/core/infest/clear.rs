@@ -1,9 +1,9 @@
 //! I5: clearing job, guard party coordination, civilian keep-out and reward (specs/INFESTATION.md 6).
 
-use super::{DEFEATED_INFESTATION, HIVE_BLOCK, KEEP_OUT_RADIUS, Open, Settings, Site, SiteKind, drop_site_at, is_infested_block};
-use crate::core::camp::{Camp, Colonist, DirectOrder, Task, TaskKind, block_of, melee_rank};
+use super::{DEFEATED_INFESTATION, HIVE_BLOCK, INSECTS, KEEP_OUT_RADIUS, Open, Settings, Site, SiteKind, drop_site_at, is_infested_block};
+use crate::core::camp::{Camp, Colonist, Task, TaskKind, block_of, melee_rank};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, fire_fighting, hand_use, ranged};
+use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, Creature, hand_use, ranged};
 use crate::line;
 
 /// A guard below this health falls back and stays off the job.
@@ -164,15 +164,20 @@ fn set_stages(camp: &mut Camp, i: usize, stages: Vec<Stage>, now: u64) {
     }
 }
 
-/// Drops routine work a hive now covers; emergencies and the player's own order stay.
+/// Drops civilian work a hive now covers; a fight already joined is self-defence and stays.
 fn leave_zone(camp: &mut Camp) {
+    if !camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive) {
+        return;
+    }
     for i in 0..camp.colonists.len() {
         let c = &camp.colonists[i];
-        let Some(TaskKind::Job(key)) = c.task.as_ref().map(|t| &t.kind) else { continue };
-        let emergency = matches!(key, JobKey::Defend { .. } | JobKey::Rescue { .. } | JobKey::FeedPatient { .. } | JobKey::Treat { .. } | JobKey::Operate { .. })
-            || fire_fighting::is_fire_work(key)
-            || matches!(&c.order, Some(DirectOrder::Prioritize(k)) if k == key);
-        if !emergency && camp.rt.board.iter().any(|j| j.key == *key && civilian_keep_out(camp, c, j)) {
+        let Some(t) = c.task.as_ref() else { continue };
+        let TaskKind::Job(key) = &t.kind else { continue };
+        if c.guards() || matches!(key, JobKey::Defend { .. }) {
+            continue;
+        }
+        let at = camp.rt.board.iter().find(|j| j.key == *key).map(|j| j.at).or_else(|| t.stages.front().map(|s| s.at));
+        if at.is_some_and(|at| keeps_out(camp, c, at)) {
             camp.abort(i);
         }
     }
@@ -234,10 +239,18 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     }
 }
 
-pub(crate) fn civilian_keep_out(camp: &Camp, c: &Colonist, job: &Job) -> bool {
+fn near_hive(camp: &Camp, at: Pos) -> bool {
     let reach = i64::from(KEEP_OUT_RADIUS).pow(2);
-    let near = |p: Pos| (0..3).map(|k| (i64::from(p[k]) - i64::from(job.at[k])).pow(2)).sum::<i64>() <= reach;
-    !c.guards() && camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && near(s.pos))
+    let near = |p: Pos| (0..3).map(|k| (i64::from(p[k]) - i64::from(at[k])).pow(2)).sum::<i64>() <= reach;
+    camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && near(s.pos))
+}
+
+pub(crate) fn keeps_out(camp: &Camp, c: &Colonist, at: Pos) -> bool {
+    !c.guards() && near_hive(camp, at)
+}
+
+pub(crate) fn hive_insect(camp: &Camp, t: &Creature) -> bool {
+    INSECTS.contains(&t.kind.as_str()) && near_hive(camp, block_of(t.pos))
 }
 
 /// Outbreaks whose last hive is gone; the adapter rewards each once no insect of it lives.

@@ -4060,7 +4060,9 @@ impl Camp {
         let c = &self.colonists[i];
         let react = threat.as_ref().map_or(React::CarryOn, |t| {
             let cornered = dist2(pos, block_of(t.pos)) < 2.5 * 2.5;
-            let react = hostility::react(self.response_of(c), cornered, c.is_child(now), self.rt.downed.contains(&c.id));
+            let insect = !c.guards() && !c.drafted && super::infest::hive_insect(self, t);
+            let response = if insect { Response::Flee } else { self.response_of(c) };
+            let react = hostility::react(response, cornered, c.is_child(now), self.rt.downed.contains(&c.id));
             if react == React::Fight && (reach == super::reach::Reach::Cover || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err()) { React::Flee } else { react }
         });
         match threat {
@@ -5938,7 +5940,7 @@ impl Camp {
                 continue;
             }
             let best = (0..self.colonists.len())
-                .filter(|&i| self.can_rescue(i, ColonistId(patient)))
+                .filter(|&i| self.can_rescue(i, ColonistId(patient)) && !super::infest::civilian_keep_out(self, &self.colonists[i], &job))
                 // Not from a fight, a flight, a player's order, an operation or another rescue.
                 .filter(|&i| !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Order | TaskKind::Flee | TaskKind::Job(JobKey::Defend { .. } | JobKey::Rescue { .. } | JobKey::Operate { .. }))))
                 .filter_map(|i| {
@@ -5975,6 +5977,7 @@ impl Camp {
         let cargo = std::cell::OnceCell::new();
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key) && !self.rt.reach.blocks(c.id, j.at)
             && !self.retry_later(c.id, &j.key)
+            && !super::infest::civilian_keep_out(self, c, j)
             && !self.clear_occupied_elsewhere(i, w, j)
             && !matches!(&j.detail, Detail::Place { item, .. } if self.awaiting_material(c.id, &j.key, item) && !cargo.get_or_init(|| w.cargo(c.id)).contains_key(item))
             && !matches!(&j.key, JobKey::BatterySwap { swap } if self.rt.claims.keys().any(|key| matches!(key, JobKey::BatterySwap { swap: claimed } if swap.conflicts(*claimed))))
@@ -5994,7 +5997,6 @@ impl Camp {
             .filter(|j| !self.queue_excludes(c.id, &j.key))
             .filter(|j| super::chores::tidy_rank(j).is_none_or(|r| Some(r) == place))
             .filter(|j| self.permitted(c, j))
-            .filter(|j| !super::infest::civilian_keep_out(self, c, j))
             .filter(|j| self.claim_allows(c, j))
             .filter_map(|j| {
                 Some((self.effective_priority(c, j.key.work())?, j))

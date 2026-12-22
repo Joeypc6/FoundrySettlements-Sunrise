@@ -333,7 +333,7 @@ impl Camp {
             let to = self.rescue_dest(&self.colonists[p], at)?;
             Some(Job { key: key.clone(), at, urgent: true, detail: Detail::Rescue { to } })
         });
-        let task = job.and_then(|job| self.stage_job(i, &job, &*w, now).ok());
+        let task = job.filter(|job| !super::infest::civilian_keep_out(self, &self.colonists[i], job)).and_then(|job| self.stage_job(i, &job, &*w, now).ok());
         let Some(task) = task else {
             self.colonists[i].draft_order = None;
             return;

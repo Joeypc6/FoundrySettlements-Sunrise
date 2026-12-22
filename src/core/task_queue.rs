@@ -322,7 +322,7 @@ impl Camp {
     fn could_queue(&self, i: usize, j: &Job, cargo: &Counts, w: &dyn World) -> bool {
         let c = &self.colonists[i];
         if self.retry_later(c.id, &j.key) || self.clear_occupied_elsewhere(i, w, j) { return false; }
-        if self.rt.rules.task_queue && (!self.claim_allows(c, j) || super::infest::civilian_keep_out(self, c, j)) { return false; }
+        if super::infest::civilian_keep_out(self, c, j) || (self.rt.rules.task_queue && !self.claim_allows(c, j)) { return false; }
         let supplied = match &j.detail {
             // What its task reserved counts: that stock is gone for everyone else but not in hand yet.
             Detail::Place { item, .. } => {

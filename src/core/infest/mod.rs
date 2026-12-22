@@ -261,7 +261,15 @@ pub(crate) fn describe(job: &Job) -> Line {
 }
 
 pub(crate) fn civilian_keep_out(camp: &Camp, c: &Colonist, job: &Job) -> bool {
-    clear::civilian_keep_out(camp, c, job)
+    keeps_out(camp, c, job.at)
+}
+
+pub(crate) fn keeps_out(camp: &Camp, c: &Colonist, at: Pos) -> bool {
+    clear::keeps_out(camp, c, at)
+}
+
+pub(crate) fn hive_insect(camp: &Camp, t: &crate::core::Creature) -> bool {
+    clear::hive_insect(camp, t)
 }
 
 pub(crate) fn miner_skip_nest(camp: &Camp, pos: Pos, block: &str) -> bool {
