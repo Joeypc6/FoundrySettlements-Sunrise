@@ -253,6 +253,12 @@ fn slanted(ctx: &mut dyn DrawContext, text: &str, end: [f32; 2], argb: u32) {
     }
 }
 
+/// The id a press sends; a cargo button keeps its own bit so a mouse button never swaps Drop and Hand over.
+fn sent_id(id: crate::core::ui::ids::Id, right: bool) -> crate::core::ui::ids::Id {
+    if id.act == crate::core::ui::ids::Act::CargoOffer { return id; }
+    id.with_right(right || id.right)
+}
+
 /// A press: a button goes to the server (its id carries the scroll); an arrow or the track scrolls here.
 fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 2], gui_size: [i32; 2], right: bool) -> Option<i32> {
     let mut ui = ui.lock().ok()?;
@@ -276,8 +282,7 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32;
         Target::Send(id) => {
             ui.pressed = Some((id.encode(), host.millis()));
             ui.research_redraw_pending = matches!(ui.view.body, Body::Research(_));
-            // A button that stands for a right click (sell all, cancel) keeps its bit on a left press.
-            Some(id.with_right(right || id.right).encode())
+            Some(sent_id(id, right).encode())
         }
         Target::Scroll(rows) => {
             if let Some(list) = &frame.list {
@@ -480,6 +485,16 @@ mod tests {
     fn palette_uses_viewport_coordinates_and_other_windows_remain_local() {
         assert_eq!(pointer_at(true, [80.0, 40.0], [12.5, 30.0]), [92.5, 70.0]);
         assert_eq!(pointer_at(false, [80.0, 40.0], [12.5, 30.0]), [12.5, 30.0]);
+    }
+    #[test]
+    fn right_click_never_swaps_the_cargo_buttons() {
+        use crate::core::ui::ids::{Act, Id};
+        for own in [false, true] {
+            for mouse in [false, true] {
+                assert_eq!(sent_id(Id::new(Act::CargoOffer, 7).with_right(own), mouse).right, own);
+            }
+        }
+        assert!(sent_id(Id::new(Act::PaperRow, 7), true).right);
     }
     #[test]
     fn research_drag_stays_inside_map() {
