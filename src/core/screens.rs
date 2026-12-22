@@ -77,6 +77,10 @@ pub enum Screen {
     Memorials,
     /// #678: what the colony may craft, with a switch and a revoke per item.
     CraftPermissions,
+    /// #712: what is still missing, for one order or the whole colony.
+    MakeList(Option<u32>),
+    /// #712: the planned tree of one missing item.
+    Recipe(super::ui::recipe_tree::RecipeRef),
     /// A mob's trade window (MOBS T0), by the mob's UUID.
     Seller { mob: u128 },
     /// Insert into or extract from one authoritative battery buffer slot.
@@ -104,6 +108,10 @@ pub enum Click {
     Order { id: ColonistId, order: super::prison::Order },
     /// Give a colonist an outfit policy (anything, worker, soldier).
     Outfit { id: ColonistId, preset: super::garments::Preset },
+    /// MED: cycle a colonist's medicine rule (right click: back).
+    MedicineRule { id: ColonistId },
+    /// MED: cycle a camp-default medicine rule (right click: back).
+    MedicineDefault { group: super::medical_policy::MedGroup },
     /// Give or take an armour piece or weapon on a colonist's gear slot.
     GearSlot { id: ColonistId, slot: Slot },
     CargoDrop { id: ColonistId, slot: usize, snapshot: Vec<u8> },
@@ -129,7 +137,7 @@ pub enum Click {
     PermPlayer { player: u128 },
     /// BP2: order or cancel an operation.
     Op(super::operations::OpClick),
-    /// BN1: order one more of a prosthetic (left click) or take one off (right click); `def` indexes `bionics::DEFS`.
+    /// BN1: order one more of a bench product (left click) or take one off (right click); `def` indexes `fabrication::products()`.
     Fabricate { def: u8 },
     /// The butcher table: `limit` false toggles the bills on or off, true steps the meat limit (right click: down).
     ButcherBill { limit: bool },
@@ -273,6 +281,8 @@ pub struct Live {
     pub release_armed: Vec<u128>,
     /// The loaded request kinds (the window's texts); the shipped ones when `None`.
     pub asks: Option<std::sync::Arc<super::colonist_requests::Registry>>,
+    /// The open recipe tree's rows.
+    pub make: Option<super::ui::recipe_tree::MakeLive>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).
@@ -464,7 +474,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             Some(screen)
         }
         Click::Fabricate { def } => {
-            if let Some(d) = super::bionics::DEFS.get(usize::from(*def)) {
+            if let Some(d) = super::fabrication::products().nth(usize::from(*def)) {
                 if right {
                     camp.unorder_part(d.id, 1);
                 } else {
@@ -533,6 +543,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         Click::Outfit { id, preset } => {
             camp.set_outfit(*id, super::wardrobe::preset_name(*preset));
+            Some(screen)
+        }
+        Click::MedicineRule { id } => {
+            camp.cycle_medicine_rule(*id, right);
+            Some(screen)
+        }
+        Click::MedicineDefault { group } => {
+            camp.cycle_medicine_default(*group, right);
             Some(screen)
         }
         Click::GearSlot { .. } | Click::BatterySlot { .. } => Some(screen),

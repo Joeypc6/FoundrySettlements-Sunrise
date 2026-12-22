@@ -173,6 +173,17 @@ pub fn hut_gate(camp: &Camp, building_id: &str) -> Result<(), Line> {
     Err(line!("error.foundry_settlements.needs_research", "the %s needs the %s research", building::title(&id), research_text::node(nodes[0])))
 }
 
+/// The research colonists need before they build an RF converter.
+pub const RF_CONVERTER_RESEARCH: &str = "foundry/metallurgy";
+
+pub fn converter_gate(camp: &Camp) -> Result<(), Line> {
+    if camp.research.has(RF_CONVERTER_RESEARCH) {
+        return Ok(());
+    }
+    let name = line!("block.foundry_settlements.rf_converter", "RF-to-LV Converter");
+    Err(line!("error.foundry_settlements.needs_research", "the %s needs the %s research", name, research_text::node_by_id(RF_CONVERTER_RESEARCH)))
+}
+
 /// The effect's state for a page: does it do anything yet.
 pub fn works(e: &Effect) -> bool {
     super::research_tree::effect_works(e)

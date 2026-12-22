@@ -34,6 +34,8 @@ fn doctor_carries(m: &mut Mock, camp: &Camp, item: &str, n: u32) {
 }
 
 fn make_prisoner(c: &mut Colonist) {
+    // The prisoners' default (herbal) would leave `MED` unused.
+    c.medicine_follows = false;
     c.prisoner = Some(crate::core::prison::Prisoner {
         id: 1,
         kind: crate::core::prison::Kind::Raider,

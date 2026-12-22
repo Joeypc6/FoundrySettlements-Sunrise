@@ -122,6 +122,9 @@ fn a_smith_makes_the_ordered_part_from_stock_and_stores_it() {
     let made = run(&mut camp, &mut m, 6000, |_, m| in_stock(m, &id("peg_leg")) == 1);
     assert!(made, "{} / {:?}", camp.colonists[0].status, m.containers[&STOCK]);
     assert!(camp.fabrication.is_empty(), "the order is counted off");
+    let last = camp.recent.made.as_ref().expect("the finished piece is recorded");
+    assert_eq!((&last.by, &last.item), (&camp.colonists[0].name, &id("peg_leg")));
+    assert!(last.station.is_some(), "{last:?}");
     // One piece's materials, no more.
     assert_eq!((in_stock(&m, "minecraft:stick"), in_stock(&m, "minecraft:leather")), (12, 2));
     assert!(camp.colonists[0].xp.0[Work::Smith.index()] > 0);

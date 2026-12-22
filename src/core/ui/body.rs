@@ -18,7 +18,7 @@ use crate::core::hall::shown_priority;
 use crate::core::operations::{chance_line, op_line, part_line};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
-use crate::core::{ColonistId, Line, Reason, Slot, Work, body_sheet, people, short};
+use crate::core::{ColonistId, Line, Reason, Slot, Work, body_sheet, people, short, titles};
 use crate::line;
 
 pub(super) fn member(x: &TabCtx) -> bool {
@@ -98,7 +98,9 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         return Some(readonly_card(camp, c, screen, scroll));
     }
     let (tab, row_h, mut b) = registry::page(Window::Body, slot, &TabCtx { camp, viewer, live, subject: Subject::Colonist(c) })?;
-    let title = Txt::from(line!("screen.foundry_settlements.colonist_title", "%s - level %s", &c.name, c.level()));
+    let mut heading = crate::core::hall::Txt::from(line!("screen.foundry_settlements.colonist_title", "%s - level %s", "", c.level()));
+    heading.args[0] = camp.shown_name(c);
+    let title = Txt::from(&heading);
     let role: Line = c.hired.map_or_else(|| line!("message.foundry_settlements.colonist_cap", "Colonist"), |w| w.title_line());
     let sub = Txt::from(line!("screen.foundry_settlements.sheet_role_mood", "%s - %s", role, people::mood_line(c.mood)));
     let rows = std::mem::take(&mut b.rows);
@@ -244,7 +246,7 @@ fn meter(key: &str, value: Txt, share: f32) -> Row {
 
 fn readonly_card(camp: &Camp, c: &Colonist, screen: Screen, scroll: u16) -> (View, Targets) {
     let role: Line = c.hired.map_or_else(|| line!("message.foundry_settlements.colonist_cap", "Colonist"), |w| w.title_line());
-    let title = lit(&c.name);
+    let title = Txt::from(&camp.shown_name(c));
     let sub = Txt::from(line!("screen.foundry_settlements.colonist_card_sub", "%s - %s", &camp.name, role.clone()));
     let mut b = Rows::new(camp, 0);
     b.push(Row::pair(Txt::key("ui.foundry_settlements.card_colony"), lit(&camp.name)));
@@ -261,6 +263,18 @@ fn push_mood_meter(b: &mut Rows, c: &Colonist) {
     let share = (c.mood as f32 + 100.0) / 200.0;
     let value = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::from(people::mood_line(c.mood)), Txt::signed(&format!("{:+}", c.mood))] };
     b.push(meter("ui.foundry_settlements.body_mood", value, share));
+}
+
+fn push_titles(b: &mut Rows, c: &Colonist) {
+    let data = titles::data();
+    let day = b.camp.rt.last_tick.unwrap_or(0) / 24_000;
+    let earned = titles::earned_titles(&data, &c.title_progress, day);
+    if !earned.is_empty() {
+        b.push(Row::Header(Txt::key("ui.foundry_settlements.body_titles")));
+        for title in earned {
+            b.push(Row::text(Txt::key(&title.lang_key), Tone::Good));
+        }
+    }
 }
 
 fn push_traits(b: &mut Rows, c: &Colonist) {
@@ -295,12 +309,14 @@ fn overview(b: &mut Rows, c: &Colonist, live: &Live) {
     if let Some(stage) = c.poison.as_ref().and_then(|p| crate::core::poison::stage(p, camp.rt.last_tick.unwrap_or(0))) {
         b.push(Row::text(Txt::from(line!("screen.foundry_settlements.food_poisoning", "Food poisoning (%s)", stage.line())), Tone::Bad));
     }
+    push_titles(b, c);
     push_traits(b, c);
     b.button(None, Txt::key("screen.foundry_settlements.operations_button"), Some(Txt::from(line!("screen.foundry_settlements.operations_lore", "Order surgery: remove, install or replace parts"))), Click::Open(Screen::Operations(c.id)), true, false);
     b.button(None, Txt::key("ui.foundry_settlements.body_banish"), Some(Txt::key("ui.foundry_settlements.body_banish_tip")), Click::Open(open(c.id, &CONFIRM)), c.prisoner.is_none() && b.allowed(&Click::Banish { id: c.id }), false);
 }
 
 fn body(b: &mut Rows, c: &Colonist) {
+    super::medicine::colonist_rows(b, c);
     let caps = c.body.capacities();
     b.push(Row::Header(Txt::key("ui.foundry_settlements.body_capacities")));
     for (key, v) in [
@@ -496,6 +512,19 @@ fn mood(b: &mut Rows, c: &Colonist) {
     }
     if mem.is_empty() {
         b.push(Row::text(Txt::key("screen.foundry_settlements.no_memories"), Tone::Muted));
+    }
+    journal(b, c);
+}
+
+/// REL5: the milestones, newest first.
+fn journal(b: &mut Rows, c: &Colonist) {
+    if c.journal.entries.is_empty() {
+        return;
+    }
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.journal")));
+    for e in c.journal.shown() {
+        let what = Txt::from(e.what.line());
+        b.push(Row::text(Txt::Key { key: "ui.foundry_settlements.event_line".into(), args: vec![Txt::lit(e.day().to_string()), what] }, Tone::Ink));
     }
 }
 

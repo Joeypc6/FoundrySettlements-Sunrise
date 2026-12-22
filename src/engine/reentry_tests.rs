@@ -36,6 +36,7 @@
 //! | a LAN guest's press of a window button          | `menu_button_valid`, then `menu_button` (the drawn windows; `engine/window.rs`) |
 //! | (startup) `block_entity_type_add_blocks`        | none run inside a host op: it fires at registration, before any level, and touches no state (`freezer::add_blocks` only reads two keys) |
 //! | (client) `register_block_state_models`, the gore block model property and `refresh_block_model_properties` | client thread only: the property is asked at resource load and inside the refresh `gore_client` makes from `client_tick_post`; both read the setting and never the state |
+//! | (client) Traveler's Titles posting `title_display` (#194) | client thread only, never inside a host op: `engine/titles.rs` keeps its own lock, not the state |
 //! | `/foundry body down`, `body hit ... <part>`, `body set`, `body heal`, `debug captive`, `debug temp` | no new hook: they use `set_health`, `kill` of a body (`living_death`, deferred) and spawn (none), as `body hit` does |
 //! | any changed state through the level (`set_block`, a place, a break, an explosion, pistons, fluids, commands) | `block_changed` (REPAIR-RP2) |
 //! | `set_block` (also the corpse marker's `spill`, `clear_block` and the fireplace's `lit`), the builder's `play_sound`, equip, spawn (item, body item), teleport, sleep, give, `open_mod_menu`, stack component writes | no other |
@@ -1281,13 +1282,21 @@ fn food_and_crop_hooks_never_reenter_state() {
 #[test]
 fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
     use crate::core::body::{Kind, Side};
-    use crate::core::hitboxes::HitPart;
+    use crate::core::hitboxes::{HitPart, Struck};
+    use mod_api::HurtSource;
     let _q = queues();
     let _ = take_deferred_hurts();
     super::hitscan::reset();
     with_state(|_| {
-        super::hitscan::record_part(9101, HitPart::new(Kind::Head, Side::Center));
-        let staged = super::hitscan::take_ray(9101);
+        super::hitscan::record_part(9101, HitPart::new(Kind::Head, Side::Center), Struck::Melee(42));
+        let source = HurtSource { damage_type: "minecraft:player_attack", causing: 42, direct: 42, direct_type: None, position: None };
+        // A sweep hits another victim, thorns and mobs are other sources: none of them takes the part.
+        assert_eq!(super::hitscan::take_part(9102, &source), None);
+        for (damage_type, id) in [("minecraft:thorns", 42), ("minecraft:mob_attack", 77), ("minecraft:arrow", 88)] {
+            let other = HurtSource { damage_type, causing: id, direct: id, ..source };
+            assert_eq!(super::hitscan::take_part(9101, &other), None, "{damage_type}");
+        }
+        let staged = super::hitscan::take_ray(9101, &source);
         assert_eq!(staged.map(|r| r.part), Some(HitPart::new(Kind::Head, Side::Center)));
         state::note_hurt(state::ColonistHurt {
             victim: 9101,

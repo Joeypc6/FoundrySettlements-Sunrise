@@ -60,6 +60,7 @@
   [0.0, 148.0, 32.0, 23.0] Send(Id { act: PaperTab, row: 6, scroll: 0, right: false })
   [0.0, 171.0, 32.0, 23.0] Send(Id { act: PaperTab, row: 7, scroll: 0, right: false })
   [0.0, 194.0, 32.0, 23.0] Send(Id { act: PaperTab, row: 8, scroll: 0, right: false })
+  [290.0, 47.0, 86.0, 17.0] Send(Id { act: PaperRow, row: 0, scroll: 0, right: false })
   [44.0, 216.0, 86.0, 17.0] Send(Id { act: Back, row: 0, scroll: 0, right: false })
   [310.0, 216.0, 86.0, 17.0] Send(Id { act: Close, row: 0, scroll: 0, right: false })
   [380.0, 46.0, 14.0, 15.0] Scroll(-1)

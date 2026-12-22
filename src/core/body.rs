@@ -535,6 +535,11 @@ pub const HERBAL_MEDICINE: &str = "foundry_settlements:herbal_medicine";
 pub const INDUSTRIAL_MEDICINE: &str = "foundry_settlements:medicine";
 pub const ADVANCED_MEDICINE: &str = "foundry_settlements:advanced_medicine";
 
+/// How well one treatment goes, up to the medicine's cap.
+pub fn tend_quality(rng: &mut Rng, skill: u32, medicine: Medicine, own: f32, bonus: f32) -> f32 {
+    ((0.2 + 0.09 * skill.min(10) as f32) * medicine.potency() * (0.75 + 0.5 * rng.f32()) * own + bonus).clamp(0.0, medicine.max_q())
+}
+
 /// The medicine a doctor uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Medicine {
@@ -581,6 +586,19 @@ impl Medicine {
             _ => Medicine::None,
         }
     }
+}
+
+/// A medicine item's tooltip: potency and best treatment quality (empty for anything else).
+pub fn medicine_tooltip_lines(item: &str) -> Vec<super::Line> {
+    let medicine = Medicine::of_item(item);
+    if medicine.item_id() != Some(item) {
+        return Vec::new();
+    }
+    let percent = |share: f32| (share * 100.0).round() as u32;
+    vec![
+        crate::line!("tooltip.foundry_settlements.medicine_potency", "Potency: %s%%", percent(medicine.potency())),
+        crate::line!("tooltip.foundry_settlements.medicine_quality_cap", "Quality cap: %s%%", percent(medicine.max_q())),
+    ]
 }
 
 /// The capacities, 1.0 = a healthy human (prosthetics can exceed it).
@@ -1400,7 +1418,7 @@ impl Body {
             return None;
         }
         let own = if ctx.self_tend { 0.7 } else { 1.0 };
-        let q = ((0.2 + 0.09 * skill.min(10) as f32) * medicine.potency() * (0.75 + 0.5 * rng.f32()) * own + ctx.bed_bonus).clamp(0.0, medicine.max_q());
+        let q = tend_quality(rng, skill, medicine, own, ctx.bed_bonus);
         if inj.tended.is_none() {
             inj.tended = Some(q);
             inj.tend_room = inj.tend_room.or(ctx.room_factor);

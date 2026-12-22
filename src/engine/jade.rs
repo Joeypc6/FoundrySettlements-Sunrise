@@ -174,6 +174,7 @@ fn block_lines(host: &mut dyn ServerHost, req: &jade::Request, lines: &mut Vec<j
     let mut found = super::state::with_state(|s| {
         let mut found: Vec<Txt> = s.camps.iter().flat_map(|c| jade_view::block_card(c, req.pos, show)).collect();
         found.extend(super::part_block::jade_lines(s, req.pos).into_iter().map(Txt::from));
+        found.extend(jade_view::converter_line(&s.power, req.pos, &s.rules).map(Txt::from));
         found
     });
     // FILTH-FL1: kind and thickness of a filth block; FOOD3: crop growth & limiting condition.

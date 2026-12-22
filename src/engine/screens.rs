@@ -365,6 +365,12 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             let serum = crate::core::revival::SERUM_ITEM;
             live.stock.insert(serum.to_owned(), camp.stock(&w, serum));
         }
+        if let Screen::Recipe(target) = screen {
+            if camp.rt.stockpiles.is_empty() {
+                camp.plan(&mut w);
+            }
+            live.make = crate::core::ui::recipe_tree::gather(&camp, &w, super::recipes::registry().as_deref(), target);
+        }
         if matches!(screen, Screen::StockStorage(_)) {
             let mut seen = std::collections::BTreeSet::new();
             for &pos in camp.colony_chests.known.iter().chain(camp.rt.stockpiles.iter()) {

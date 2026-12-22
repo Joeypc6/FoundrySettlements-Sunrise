@@ -47,6 +47,7 @@ pub fn carry(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, to:
             let block_id = level.block_state(&*host, pos).and_then(|bs| bs.block().id(&*host).map(str::to_owned));
             let y = match block_id.as_deref() {
                 Some(crate::core::animals::ANIMAL_BED) => f64::from(pos[1]) + 0.35,
+                Some(crate::core::animals::ANIMAL_SLEEPING_SPOT) => f64::from(pos[1]) + 0.0625,
                 Some(id) if id != "minecraft:air" && id != "minecraft:cave_air" && id != "minecraft:void_air" => f64::from(pos[1]) + 1.0,
                 _ => f64::from(pos[1]) + 0.05,
             };

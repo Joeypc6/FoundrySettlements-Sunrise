@@ -10,6 +10,12 @@ use super::health::{BIRD, FISH, GOLEM, HUMANOID, INSECT, QUADRUPED, SLIME, UNDEA
 /// Default maximum reach (blocks) for resolving a player melee aim ray (includes lag slack).
 pub const MELEE_MAX_REACH: f32 = 6.0;
 
+/// Extra blocks past the attack range that a lagging melee ray may still cover.
+pub const MELEE_REACH_SLACK: f64 = 0.75;
+
+/// Widest angle (degrees) between the look direction and the target for a melee ray.
+pub const MELEE_MAX_ANGLE_DEG: f32 = 25.0;
+
 /// Target body posture governing per-part hitbox layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Pose {
@@ -90,6 +96,25 @@ impl HitPart {
             Side::Center => k,
             Side::Left => format!("left_{k}"),
             Side::Right => format!("right_{k}"),
+        }
+    }
+}
+
+/// The one hit a staged body part belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck {
+    /// Direct melee by this attacker entity.
+    Melee(u32),
+    /// Impact of this projectile entity.
+    Arrow(u32),
+}
+
+impl Struck {
+    /// Whether a damage source with these entity ids and type is the staged hit.
+    pub fn matches(self, causing: i32, direct: i32, damage_type: &str) -> bool {
+        match self {
+            Struck::Melee(by) => i64::from(causing) == i64::from(by) && causing == direct && damage_type != "minecraft:thorns",
+            Struck::Arrow(arrow) => i64::from(direct) == i64::from(arrow),
         }
     }
 }
@@ -402,6 +427,36 @@ fn build_hit_ray(boxes: &[PartBox], pose: Pose, l_origin: [f32; 3], l_dir: [f32;
     })
 }
 
+/// Whether a melee ray from `eye` along `dir` can have hit `target` with attack range `reach`.
+pub fn melee_ray_possible(eye: [f64; 3], dir: [f64; 3], reach: f64, target: TargetTransform) -> bool {
+    let finite = eye.iter().chain(&dir).chain(&target.pos).all(|v| v.is_finite());
+    if !finite || !target.yaw_deg.is_finite() || !reach.is_finite() || reach <= 0.0 {
+        return false;
+    }
+    let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+    if !len.is_finite() || len < 1e-6 {
+        return false;
+    }
+    let origin = world_to_local(eye, target);
+    let dir = world_dir_to_local([dir[0] / len, dir[1] / len, dir[2] / len], target.yaw_deg);
+    let max_t = (reach + MELEE_REACH_SLACK) as f32;
+    let min_cos = MELEE_MAX_ANGLE_DEG.to_radians().cos();
+    humanoid_boxes(target.pose).iter().any(|b| {
+        if point_aabb_dist_sq(origin, b.min, b.max) > max_t * max_t {
+            return false;
+        }
+        if ray_aabb(origin, dir, b.min, b.max, f32::MAX).is_some() {
+            return true;
+        }
+        let center = std::array::from_fn(|i| 0.5 * (b.min[i] + b.max[i]));
+        let along = closest_point_on_segment(origin, dir, max_t, center);
+        let to: [f32; 3] = std::array::from_fn(|i| along[i].clamp(b.min[i], b.max[i]) - origin[i]);
+        let dist = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
+        dist < 1e-6 || (dir[0] * to[0] + dir[1] * to[1] + dir[2] * to[2]) / dist >= min_cos
+    })
+}
+
+/// Like [`resolve_ray`], keeping the local entry point, direction and impact angle.
 pub fn resolve_ray_hit(origin: [f64; 3], dir: [f64; 3], max_dist: f32, target: TargetTransform) -> HitRay {
     let boxes = humanoid_boxes(target.pose);
     let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();

@@ -13,7 +13,9 @@ use super::power_machines;
 use super::prison;
 use super::props;
 use super::recreation;
+use super::research_effects;
 use super::research_tree;
+use super::rf_converter;
 use super::sculpture;
 use super::{Line, Pos, Work};
 use crate::line;
@@ -235,12 +237,17 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
     prod_blocks.extend(power_machines::ALL_GENERATOR_IDS.into_iter().chain([
         power_machines::ELECTRIC_FURNACE,
         power_machines::ELECTRIC_WORKSHOP,
+        rf_converter::RF_CONVERTER_BLOCK,
     ]).map(str::to_owned));
     prod_blocks.extend(super::power::ALL_TRANSFORMER_IDS.into_iter().chain(
         super::battery::ALL_BUFFER_IDS.into_iter().filter(|id| id.ends_with("_1")),
     ).map(str::to_owned));
     for block in prod_blocks {
-        let lock = station_lock(camp, &block);
+        let lock = if block == rf_converter::RF_CONVERTER_BLOCK {
+            research_effects::converter_gate(camp).err().map(|_| LockReason::Research(super::research_text::node_by_id(research_effects::RF_CONVERTER_RESEARCH)))
+        } else {
+            station_lock(camp, &block)
+        };
         push(block_entry(Category::Production, &block, props::prop_cost(&block), lock));
     }
     for m in MOD_BLOCKS {
@@ -259,6 +266,7 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         "foundry_settlements:sleeping_spot",
         "foundry_settlements:bedroll",
         animals::ANIMAL_BED,
+        animals::ANIMAL_SLEEPING_SPOT,
         animals::FEED_TROUGH,
         animals::FEEDING_SPOT,
         recreation::Venue::Billiards.block(),
@@ -493,6 +501,7 @@ mod tests {
             ("foundry_settlements:bedroll", Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/bedroll.json"), include_str!("../../data/foundry_settlements/recipe/bedroll.json")),
             ("foundry_settlements:sleeping_spot", Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/sleeping_spot.json"), include_str!("../../data/foundry_settlements/recipe/sleeping_spot.json")),
             (animals::FEED_TROUGH, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/feed_trough.json"), include_str!("../../data/foundry_settlements/recipe/feed_trough.json")),
+            (animals::ANIMAL_SLEEPING_SPOT, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/animal_sleeping_spot.json"), include_str!("../../data/foundry_settlements/recipe/animal_sleeping_spot.json")),
             (animals::FEEDING_SPOT, Category::Furniture, include_str!("../../data/foundry_settlements/sunrise/block/feeding_spot.json"), include_str!("../../data/foundry_settlements/recipe/feeding_spot.json")),
             (power_machines::STEAM_TURBINE_LV, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/steam_turbine_lv.json"), include_str!("../../data/foundry_settlements/recipe/steam_turbine_lv.json")),
             (power_machines::COMBUSTION_GEN_LV, Category::Production, include_str!("../../data/foundry_settlements/sunrise/block/combustion_generator_lv.json"), include_str!("../../data/foundry_settlements/recipe/combustion_generator_lv.json")),

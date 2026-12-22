@@ -10,6 +10,7 @@
 //! - Client: draws the ghosts see-through in `submit_custom_geometry` (block state models, cached per
 //!   state and dropped on a resource reload) with their plots outlined and labelled.
 
+use super::lang::txt;
 use super::state::with_state;
 use super::{buildings, huts, DIMENSION};
 use crate::core::claims::{self, Claim};
@@ -308,13 +309,6 @@ fn solid(id: &str) -> bool {
         "lever", "rail", "ladder", "bed", "chest", "wall", "leaves", "chain", "plate", "candle", "pot", "barrel", "hut_", "town_hall",
     ];
     !OPEN.iter().any(|w| id.contains(w)) && !id.ends_with("_bars") && !id.contains("grass") && !id.contains("water")
-}
-
-fn txt(t: &Txt) -> Text {
-    if t.key.is_empty() {
-        return Text::literal(t.render(&|_| None));
-    }
-    Text::translate_with_fallback(t.key.clone(), t.en.clone(), t.args.iter().map(txt).collect())
 }
 
 fn state_key(block: &str, props: &[(String, String)]) -> String {

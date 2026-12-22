@@ -178,7 +178,7 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
                     t.citizens.push(c.id);
                     let health = live.health.iter().find(|h| h.0 == c.id).map(|h| (h.1, h.2)).or(c.health);
                     CitizenRow {
-                        name: c.name.clone(),
+                        name: Txt::from(&camp.shown_name(c)),
                         job: Txt::from(c.hired.map_or_else(|| line!("message.foundry_settlements.colonist_cap", "Colonist"), |w| w.title_line())),
                         mood: c.mood,
                         health: health.map(|(h, m)| (h.round().max(0.0) as u16, m.round().max(1.0) as u16)),

@@ -536,3 +536,71 @@ fn animal_arrow_segment_and_prone_hit_exact_part() {
     assert_eq!(resolve_animal_point([5.48, 64.15, 5.15], prone, AnimalShape::Quadruped, downed_cow), "front_left_leg");
     assert_eq!(resolve_animal_point([5.0, 64.25, 4.80], prone, AnimalShape::Quadruped, downed_cow), "torso");
 }
+
+/// Eye 1.62 m up, `dist` m in front of a standing target at the origin, turned `yaw_off` degrees off it.
+fn melee_from(dist: f64, yaw_off: f32, reach: f64) -> bool {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    melee_ray_possible([0.0, 1.62, dist], look_dir(180.0 + yaw_off, 0.0), reach, tf)
+}
+
+#[test]
+fn melee_ray_out_of_reach_is_refused_with_latency_slack() {
+    assert!(melee_from(2.5, 0.0, 3.0));
+    // The head's front face is 0.2 m out, so 3.0 + 0.75 slack reaches 3.95 m.
+    assert!(melee_from(3.9, 0.0, 3.0));
+    assert!(!melee_from(4.1, 0.0, 3.0));
+}
+
+#[test]
+fn melee_reach_follows_the_attack_range_and_creative() {
+    assert!(!melee_from(5.0, 0.0, 3.0));
+    assert!(melee_from(5.0, 0.0, 5.0));
+    assert!(!melee_from(2.5, 0.0, 1.0));
+}
+
+#[test]
+fn melee_ray_outside_the_allowed_angle_is_refused() {
+    assert!(melee_from(2.0, 15.0, 3.0), "a near miss inside the tolerance");
+    assert!(!melee_from(2.0, 50.0, 3.0));
+    assert!(!melee_from(2.0, 180.0, 3.0), "looking away");
+}
+
+#[test]
+fn melee_ray_with_non_finite_input_is_refused() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let (eye, dir) = ([0.0, 1.62, 2.0], [0.0, 0.0, -1.0]);
+    assert!(melee_ray_possible(eye, dir, 3.0, tf));
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert!(!melee_ray_possible([bad, 1.62, 2.0], dir, 3.0, tf));
+        assert!(!melee_ray_possible(eye, [0.0, bad, -1.0], 3.0, tf));
+        assert!(!melee_ray_possible(eye, dir, bad, tf));
+        assert!(!melee_ray_possible(eye, dir, 3.0, target_at([0.0, bad, 0.0], 0.0, Pose::Standing)));
+    }
+    assert!(!melee_ray_possible(eye, dir, 3.0, target_at([0.0, 0.0, 0.0], f32::NAN, Pose::Standing)));
+    assert!(!melee_ray_possible(eye, [0.0; 3], 3.0, tf));
+}
+
+#[test]
+fn staged_melee_part_goes_to_the_direct_hit_of_its_attacker() {
+    assert!(Struck::Melee(7).matches(7, 7, "minecraft:player_attack"));
+    assert!(!Struck::Melee(7).matches(8, 8, "minecraft:player_attack"));
+}
+
+#[test]
+fn projectile_damage_keeps_its_impact_part_and_takes_no_melee_part() {
+    // No range or angle gate on impacts: an arrow from 40 m still resolves the head.
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    assert_eq!(resolve_segment([0.0, 1.70, 40.0], [0.0, 1.70, 0.2], tf), HitPart::new(Kind::Head, Side::Center));
+    assert!(Struck::Arrow(30).matches(7, 30, "minecraft:arrow"));
+    assert!(!Struck::Melee(7).matches(7, 30, "minecraft:arrow"));
+}
+
+#[test]
+fn thorns_damage_takes_no_melee_part() {
+    assert!(!Struck::Melee(7).matches(7, 7, "minecraft:thorns"));
+}
+
+#[test]
+fn mob_attack_takes_no_player_melee_part() {
+    assert!(!Struck::Melee(7).matches(12, 12, "minecraft:mob_attack"));
+}

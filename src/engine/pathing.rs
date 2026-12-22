@@ -142,7 +142,10 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     let target = follow.recovery.unwrap_or(goal);
     super::iron_doors::tick(now);
     let mut iron = std::mem::take(&mut follow.iron);
-    let (order, doors) = follow.walker.drive_with_traversal(&|p| cell(&*host, level, p), at, target, now, recovery_traversal(traversal, recovering));
+    let settings = super::roads::settings();
+    let road = |p: Pos| super::roads::path_cost(&*host, level, settings, p);
+    let road: Option<crate::core::pathing::RoadCost> = if settings.preference { Some(&road) } else { None };
+    let (order, doors) = follow.walker.drive_on_roads(&|p| cell(&*host, level, p), road, at, target, now, recovery_traversal(traversal, recovering));
     follow.own = follow.swimming || cautious || order != Order::Vanilla;
     let knocks = follow.walker.take_knocks();
     let (stand, gave_up) = super::iron_doors::work(&mut iron, host, level, entity, at, &knocks, now);

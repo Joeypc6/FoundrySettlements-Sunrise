@@ -4,7 +4,7 @@
 //! `living_damage_post`. They resolve the struck body part using `core::hitboxes` and stage it in
 //! a slice-local map keyed by victim entity id — never touching `STATE`.
 
-use crate::core::hitboxes::{self, HitPart, HitRay, MELEE_MAX_REACH, Pose, TargetTransform};
+use crate::core::hitboxes::{self, HitPart, HitRay, MELEE_REACH_SLACK, Pose, Struck, TargetTransform};
 use mod_api::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -14,7 +14,7 @@ pub mod debug;
 
 const PENDING_CAP: usize = 64;
 
-static PENDING_PARTS: Mutex<Option<HashMap<u32, HitRay>>> = Mutex::new(None);
+static PENDING_PARTS: Mutex<Option<HashMap<u32, (HitRay, Struck)>>> = Mutex::new(None);
 
 fn is_arrow(kind: &str) -> bool {
     matches!(kind, "minecraft:arrow" | "minecraft:spectral_arrow")
@@ -34,26 +34,48 @@ pub fn target_transform(host: &dyn ServerHost, entity: EntityRef, fallback_pos: 
 }
 
 /// Stages a resolved body part for victim entity `entity_id` (consumed by `living_damage_post`).
-pub fn record_part(entity_id: u32, part: HitPart) {
-    record_ray(entity_id, HitRay::surface(part, Pose::Standing));
+pub fn record_part(entity_id: u32, part: HitPart, struck: Struck) {
+    record_ray(entity_id, HitRay::surface(part, Pose::Standing), struck);
 }
 
-pub fn record_ray(entity_id: u32, ray: HitRay) {
+pub fn record_ray(entity_id: u32, ray: HitRay, struck: Struck) {
     let mut guard = PENDING_PARTS.lock().unwrap_or_else(|e| e.into_inner());
     let map = guard.get_or_insert_with(HashMap::new);
     if map.len() >= PENDING_CAP && !map.contains_key(&entity_id) {
         map.clear();
     }
-    map.insert(entity_id, ray);
+    map.insert(entity_id, (ray, struck));
 }
 
-/// Takes and removes the staged body part for victim entity `entity_id`, if any.
-pub fn take_part(entity_id: u32) -> Option<HitPart> {
-    take_ray(entity_id).map(|r| r.part)
+/// Takes the body part staged for victim entity `entity_id`, if `source` is the hit it was staged for.
+pub fn take_part(entity_id: u32, source: &HurtSource<'_>) -> Option<HitPart> {
+    take_ray(entity_id, source).map(|r| r.part)
 }
 
-pub fn take_ray(entity_id: u32) -> Option<HitRay> {
-    PENDING_PARTS.lock().ok()?.as_mut()?.remove(&entity_id)
+pub fn take_ray(entity_id: u32, source: &HurtSource<'_>) -> Option<HitRay> {
+    let mut guard = PENDING_PARTS.lock().ok()?;
+    let map = guard.as_mut()?;
+    let struck = map.get(&entity_id)?.1;
+    if !struck.matches(source.causing, source.direct, source.damage_type) {
+        return None;
+    }
+    map.remove(&entity_id).map(|(ray, _)| ray)
+}
+
+fn drop_part(entity_id: u32) {
+    if let Some(map) = PENDING_PARTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        map.remove(&entity_id);
+    }
+}
+
+/// The attacker's melee range in blocks: the held item's `attack_range`, else the attribute (creative included).
+fn attack_reach(host: &dyn ServerHost, attacker: EntityRef) -> Option<f64> {
+    let living = host.living(attacker)?;
+    let held = living.with_hand_item(host, Hand::Main, |v| v.project()).flatten();
+    match held.and_then(|stack| ItemResource::of(&stack).entity_attack_range(host, living)) {
+        Some(range) => Some(f64::from(range.max + range.hitbox_margin)),
+        None => living.attribute_value(host, "minecraft:entity_interaction_range"),
+    }
 }
 
 /// Clears staged hit-scan parts (server stop / tests).
@@ -66,7 +88,8 @@ pub fn reset() {
 
 /// `Hooks::attack_entity`: resolves which colonist body part the attacking player's aim ray strikes.
 ///
-/// Uses the server-authoritative player eye position and look rotation; never locks `STATE`.
+/// Uses the server-authoritative eye and look; an impossible ray stages no part and leaves the damage alone,
+/// since `PlayerRef::attack` fires this hook too. Never locks `STATE`.
 pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
     if event.entity <= 0 {
         return;
@@ -86,9 +109,14 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
         None => TargetTransform { pos: event.pos, yaw_deg: 0.0, pose: Pose::Standing },
     };
     let dir = hitboxes::look_dir(yaw, pitch);
-    let ray = hitboxes::resolve_ray_hit(eye, dir, MELEE_MAX_REACH, target);
+    let reach = attack_reach(&*host, attacker).filter(|&reach| hitboxes::melee_ray_possible(eye, dir, reach, target));
+    let Some(reach) = reach else {
+        drop_part(target_id);
+        return;
+    };
+    let ray = hitboxes::resolve_ray_hit(eye, dir, (reach + MELEE_REACH_SLACK) as f32, target);
     debug::record(player.level(&*host), target, ray.part);
-    record_ray(target_id, ray);
+    record_ray(target_id, ray, Struck::Melee(attacker.id().get()));
 }
 
 /// `Hooks::projectile_impact`: resolves which colonist body part an arrow impact strikes.
@@ -119,5 +147,5 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
         None => hitboxes::resolve_point_hit(event.at, target),
     };
     debug::record(target_entity.level(&*host), target, ray.part);
-    record_ray(target_id, ray);
+    record_ray(target_id, ray, Struck::Arrow(event.projectile));
 }

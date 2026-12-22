@@ -788,12 +788,13 @@ impl C<'_> {
             let button = [r[0], r[1], r[2], BUTTON_H];
             let target = Target::Send(self.id(Act::OpenCitizen, row as u16));
             let job_full = self.txt(&c.job);
-            self.button(button, "", true, target, Some(format!("{} - {job_full}", c.name)), false);
+            let name = self.txt(&c.name);
+            self.button(button, "", true, target, Some(format!("{name} - {job_full}")), false);
             self.face(c.mood, button[0] + 4.0, button[1] + 3.0, 11.0);
             let job = self.txt(&c.job);
             let jw = self.w(&job).min(48.0);
             let name_w = r[2] - 18.0 - jw - 6.0;
-            self.table_cell(&c.name, button[0] + 18.0, button[1] + 5.0, name_w, INK);
+            self.table_cell(&name, button[0] + 18.0, button[1] + 5.0, name_w, INK);
             self.table_cell_right(&job, button[0] + r[2] - 4.0, button[1] + 5.0, 48.0, MUTED);
         }
         let hover = geom.row_at(self.env.pointer, scroll).and_then(|i| rows.get(i));
@@ -801,7 +802,8 @@ impl C<'_> {
         let mut y = 42.0;
         match hover {
             Some(c) => {
-                y += self.fit_or_wrap(page, &c.name, lx, y, col_w, TITLE) + 16.0;
+                let name = self.txt(&c.name);
+                y += self.fit_or_wrap(page, &name, lx, y, col_w, TITLE) + 16.0;
                 let job = Txt::Key { key: "ui.foundry_settlements.detail_job".into(), args: vec![c.job.clone()] };
                 let s = self.txt(&job);
                 y += self.fit_or_wrap(page, &s, lx, y, col_w, INK) + 14.0;

@@ -391,3 +391,28 @@ fn old_animal_data_saves_load_and_accept_targeted_hits() {
     let out = round_tripped.body.as_mut().expect("body").hit_part("tail", 1.0, true, 7).expect("tail hit");
     assert_eq!(out.part, "tail");
 }
+
+#[test]
+fn wound_marks_land_outside_load_from_old_saves_and_close_at_full_health() {
+    let data = shipped();
+    let mut cow = CreatureBody::from_creature(&listed(&data, "minecraft:cow"), Stage::Adult);
+    let old = serde_json::to_string(&cow).unwrap();
+    assert!(!old.contains("marks"));
+    assert_eq!(serde_json::from_str::<CreatureBody>(&old).unwrap(), cow);
+    let torso = cow.parts.iter().position(|p| p.name == "torso").unwrap();
+    assert!(cow.mark(MARK_BURN, false, "heart"));
+    assert_eq!(cow.parts[torso].marks, MARK_BURN);
+    assert!(!cow.mark(MARK_BURN, false, "heart"));
+    assert!(cow.mark(MARK_CUT, true, "torso"));
+    assert_eq!(cow.parts[torso].marks, MARK_BURN | MARK_CUT | MARK_DEEP_CUT);
+    assert!(!cow.mark(MARK_CUT, false, "no_such_part"));
+    assert!(!cow.close_wounds(false, 3));
+    cow.parts[torso].damage = 4.0;
+    assert!(!cow.close_wounds(true, 3));
+    cow.parts[torso].damage = 0.0;
+    assert!(cow.close_wounds(true, 3));
+    assert_eq!(cow.parts[torso].marks & !MARK_SCAR, 0);
+    assert!(!cow.close_wounds(true, 3));
+    assert!(cow.mark(MARK_FROST, false, "left_lung"));
+    assert!(cow.parts[torso].marks & MARK_FROST != 0);
+}

@@ -420,7 +420,7 @@ impl Hooks for Mod {
         engine::filth::damage_post(event);
         if event.kind == engine::COLONIST && event.entity > 0 {
             let victim = event.entity as u32;
-            let ray = engine::hitscan::take_ray(victim);
+            let ray = engine::hitscan::take_ray(victim, event.source);
             let part = ray.map(|r| (r.part.kind, r.part.side));
             let weapon = level
                 .causing()
@@ -477,6 +477,7 @@ impl Hooks for Mod {
     fn register_entity_layers(&self, _context: &RegistrationContext, event: &mut RegisterEntityLayersEvent<'_>) {
         engine::citizens::register_layers(event.layers);
         engine::raider_render::register_layers(event.layers);
+        engine::mob_wounds::register_layers(event.layers);
     }
 
     /// The colonists are drawn as MineColonies' citizens: the villager body under them is hidden.
@@ -490,6 +491,15 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    #[cfg(feature = "travelerstitles")]
+    #[subscribe]
+    fn travelerstitles_title(&self, host: &mut dyn ClientHost, event: &mut travelerstitles::TitleDisplayEvent) -> Flow {
+        if event.kind == travelerstitles::TitleKind::Biome && !engine::titles::biome_allowed(&*host) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         engine::placement::client_tick(host);
         engine::preview::client_tick(host);
@@ -497,6 +507,7 @@ impl Hooks for Mod {
         engine::zone_tool::client_tick(host);
         engine::hitscan::debug::client_tick(&*host);
         engine::gore_client::client_tick(host);
+        engine::mob_wounds::client_tick(host);
         engine::animals::lying_client::client_tick(host);
         engine::burns::client_tick(host);
         engine::jade::client_tick(host);
@@ -514,6 +525,7 @@ impl Hooks for Mod {
         engine::titles::clear();
         engine::corpse_render::clear();
         engine::animals::lying_client::clear();
+        engine::mob_wounds::clear();
         engine::zone_tool::clear_client();
         engine::hitscan::debug::clear_client();
     }

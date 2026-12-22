@@ -2,7 +2,9 @@
 //! else (a building finished, a research done, raiders). Arrivals and deaths are already dated (a
 //! colonist's `joined`, a memorial's `died`), so the overview reads those where they are.
 
-use super::camp::Camp;
+use super::Pos;
+use super::camp::{Camp, TaskKind};
+use super::jobs::JobKey;
 use serde::{Deserialize, Serialize};
 
 /// The most entries a save keeps (the overview shows five).
@@ -34,7 +36,54 @@ pub struct Entry {
     pub name: String,
 }
 
+/// The last piece a colonist finished at a bench.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Made {
+    pub by: String,
+    pub item: String,
+    pub pos: Pos,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub station: Option<String>,
+}
+
+/// The last finished doctor's visit, at where the patient lay.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Visit {
+    pub doctor: String,
+    pub patient: String,
+    pub pos: Pos,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<Made>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visit: Option<Visit>,
+}
+
+impl Recent {
+    pub fn is_empty(&self) -> bool {
+        self.made.is_none() && self.visit.is_none()
+    }
+}
+
 impl Camp {
+    pub(crate) fn note_made(&mut self, i: usize, w: &dyn super::World, item: &str) {
+        let c = &self.colonists[i];
+        let Some(task) = &c.task else { return };
+        if !matches!(task.kind, TaskKind::Job(JobKey::Craft { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } | JobKey::Sculpt { .. } | JobKey::Fabricate { .. })) {
+            return;
+        }
+        let Some(pos) = task.bench.or_else(|| task.stages.front().map(|s| s.at)) else { return };
+        self.recent.made = Some(Made { by: c.name.clone(), item: item.to_owned(), pos, station: w.block_id(pos) });
+    }
+
+    pub(crate) fn note_visit(&mut self, doctor: usize, patient: usize) {
+        let Some(pos) = self.colonists[doctor].task.as_ref().and_then(|t| t.stages.front()).map(|s| s.at) else { return };
+        self.recent.visit = Some(Visit { doctor: self.colonists[doctor].name.clone(), patient: self.colonists[patient].name.clone(), pos });
+    }
+
     /// Writes an event into the chronicle, dropping the oldest past [`KEEP`].
     pub fn chronicle_add(&mut self, what: What, name: impl Into<String>, at: u64) {
         self.chronicle.push(Entry { at, what, name: name.into() });
