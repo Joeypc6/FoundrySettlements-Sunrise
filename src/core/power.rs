@@ -693,6 +693,10 @@ pub struct PowerSummary {
     pub battery_capacity_eu: u64,
     #[serde(default)]
     pub loaded_battery_eu: u64,
+    #[serde(default)]
+    pub external_rf_in: u32,
+    #[serde(default)]
+    pub external_eu: u32,
     pub lights_shed: bool,
     pub freezer_shed: bool,
     pub burnt_cables: u32,
@@ -1443,6 +1447,8 @@ impl PowerGrid {
                     if self.is_pos_loaded(pos) && rules.power_rf_converter && c.is_active(rules) {
                         let avail = c.last_eu_out.max(if c.stored_eu >= VoltageTier::Lv.voltage() { VoltageTier::Lv.voltage() } else { 0 });
                         s.generation_eu = s.generation_eu.saturating_add(avail);
+                        s.external_eu = s.external_eu.saturating_add(avail);
+                        s.external_rf_in = s.external_rf_in.saturating_add(c.last_rf_in);
                     }
                     s.stored_eu = s.stored_eu.saturating_add(u64::from(c.stored_eu));
                     s.capacity_eu = s.capacity_eu.saturating_add(u64::from(c.capacity_eu()));

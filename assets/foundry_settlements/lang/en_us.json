@@ -3537,6 +3537,7 @@
   "screen.foundry_settlements.hall_battery_idle": "Batteries: %s/%s EU · No demand",
   "screen.foundry_settlements.hall_power_ok": "Power: %s/%s EU/t · Stored %s/%s EU · OK",
   "screen.foundry_settlements.hall_power_brownout": "Power: %s/%s EU/t · Stored %s/%s EU · BROWNOUT (%s shed)",
+  "screen.foundry_settlements.hall_power_external": "External (RF converters): %s RF/t in, %s EU/t",
   "perk.foundry_settlements.grounded": "Grounded",
   "perk.foundry_settlements.circuit_savant": "Circuit Savant",
   "perk.foundry_settlements.master_electrician": "Master Electrician",

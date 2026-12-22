@@ -87,6 +87,7 @@ pub fn has_facing(block: &str) -> bool {
         || short.ends_with("_button")
         || short.starts_with("sculpture_")
         || short.starts_with("hut_")
+        || short == "rf_converter"
         || matches!(
             short,
             "chest"

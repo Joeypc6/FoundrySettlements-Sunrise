@@ -113,16 +113,7 @@ pub fn block_changed(level: &dyn LevelHost, event: &BlockChangedEvent) {
 /// State-free / `try_with_state` half of the multimeter right-click (callable from `reentry_tests`).
 pub(crate) enum MeterAction {
     Reading(MeterLine),
-    RfConverter {
-        stored_eu: u32,
-        capacity_eu: u32,
-        last_rf_in: u32,
-        last_eu_out: u32,
-        wear_percent: u32,
-        worn_out: bool,
-        eff_percent: u32,
-        enabled: bool,
-    },
+    RfConverter(crate::core::Line),
     Toggled(TransformerMode),
 }
 
@@ -161,19 +152,10 @@ pub(crate) fn try_meter_action(pos: Pos, crouching: bool, fallback_node: Option<
                 return Some(MeterAction::Toggled(mode));
             }
         }
-        state.power.read_meter_with_rules(pos, &state.rules).map(|r| match r.into_line() {
-            MeterLine::RfConverter { stored_eu, capacity_eu, last_rf_in, last_eu_out, wear_percent, worn_out } => MeterAction::RfConverter {
-                stored_eu,
-                capacity_eu,
-                last_rf_in,
-                last_eu_out,
-                wear_percent,
-                worn_out: worn_out && state.rules.power_rf_wear,
-                eff_percent: rf_converter::clamp_efficiency(state.rules.power_rf_efficiency_percent),
-                enabled: state.rules.power_enabled && state.rules.power_rf_converter,
-            },
-            line => MeterAction::Reading(line),
-        })
+        if let Some(PowerNode::RfConverter(c)) = state.power.node(pos) {
+            return Some(MeterAction::RfConverter(c.readout_line(&state.rules)));
+        }
+        state.power.read_meter_with_rules(pos, &state.rules).map(|r| MeterAction::Reading(r.into_line()))
     })
     .flatten()
 }
@@ -300,20 +282,7 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
         MeterAction::Reading(MeterLine::RfConverter { .. }) => {
             tr!("message.foundry_settlements.power_meter_rf_converter_disabled", "RF->LV Converter: disabled by power_rf_converter rule.")
         }
-        MeterAction::RfConverter { stored_eu, capacity_eu, last_rf_in, last_eu_out, wear_percent, worn_out, eff_percent, enabled } => {
-            if !enabled {
-                tr!("message.foundry_settlements.power_meter_rf_converter_disabled", "RF->LV Converter: disabled by power_rf_converter rule.")
-            } else if worn_out {
-                tr!("message.foundry_settlements.power_meter_rf_converter_worn", "RF->LV Converter: worn out (100%% wear) and needs repair.")
-            } else {
-                let loss_percent = 100u32.saturating_sub(eff_percent);
-                tr!(
-                    "message.foundry_settlements.power_meter_rf_converter",
-                    "RF->LV Converter (%s%% eff, %s%% loss): %s RF/t in -> %s EU/t out, buffer %s/%s EU, wear %s%%.",
-                    eff_percent, loss_percent, last_rf_in, last_eu_out, stored_eu, capacity_eu, wear_percent
-                )
-            }
-        }
+        MeterAction::RfConverter(line) => super::lang::text(&line),
         MeterAction::Reading(MeterLine::BatteryBuffer { tier, batteries, slots, stored_eu, capacity_eu, comparator, voltage, amps }) => {
             tr!(
                 "message.foundry_settlements.power_meter_battery_buffer",

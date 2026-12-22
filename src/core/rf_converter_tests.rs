@@ -1,3 +1,9 @@
+use super::build_menu::{self, LockReason};
+use super::camp::Camp;
+use super::hall::{self, Txt};
+use super::jade_view::converter_line;
+use super::placement::block_blueprint;
+use super::research_effects::RF_CONVERTER_RESEARCH;
 use super::power::{
     CableMaterial, CableSpec, CableThickness, Face, MachineNode, MeterReading, Packet, PowerEvent, PowerGrid, PowerNode, VoltageTier, chunk_of,
 };
@@ -234,4 +240,71 @@ fn multimeter_reads_converter_and_grid_round_trips_json() {
     assert_eq!(c.out_face, Face::West);
     assert_eq!(c.stored_eu, 32);
     assert_eq!(c.scaled_eu_rem, 25);
+}
+
+#[test]
+fn jade_and_multimeter_read_the_same_line() {
+    let pos = [3, 64, 3];
+    let mut grid = loaded_grid(&[pos]);
+    let mut conv = RfConverterState::new(Face::East);
+    conv.accept_rf(16, 75);
+    grid.set_node(pos, PowerNode::RfConverter(conv.clone()));
+
+    let mut rules = Rules::default();
+    let line = converter_line(&grid, pos, &rules).expect("converter line");
+    assert_eq!(line, conv.readout_line(&rules));
+    assert_eq!(
+        Txt::from(&line).english(),
+        "RF->LV Converter (75%% eff, 25%% loss): 16 RF/t in -> 0 EU/t out, buffer 3/64 EU, wear 0%%."
+    );
+    assert!(converter_line(&grid, [0, 0, 0], &rules).is_none());
+
+    rules.power_rf_converter = false;
+    let off = converter_line(&grid, pos, &rules).expect("converter line");
+    assert_eq!(off.key, "message.foundry_settlements.power_meter_rf_converter_disabled");
+    rules.power_rf_converter = true;
+    conv.wear = MAX_WEAR_TICKS;
+    assert_eq!(conv.readout_line(&rules).key, "message.foundry_settlements.power_meter_rf_converter_worn");
+}
+
+#[test]
+fn colonists_need_metallurgy_to_build_a_converter() {
+    let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+    let id = format!("block:{RF_CONVERTER_BLOCK}");
+    let plan = block_blueprint(RF_CONVERTER_BLOCK, RF_CONVERTER_BLOCK);
+    assert_eq!(plan.parts[0].facing, Some(2));
+    let entry = build_menu::find_entry(&camp, &id, |_| false).expect("converter entry");
+    assert!(matches!(entry.locked, Some(LockReason::Research(_))));
+    let refused = camp.add_order(plan.clone(), [4, 64, 0], 0, None).expect_err("locked");
+    assert_eq!(refused.key, "error.foundry_settlements.needs_research");
+    assert!(camp.orders.is_empty());
+
+    camp.research.grant(RF_CONVERTER_RESEARCH);
+    let entry = build_menu::find_entry(&camp, &id, |_| false).expect("converter entry");
+    assert_eq!(entry.locked, None);
+    assert!(camp.add_order(plan, [4, 64, 0], 0, None).is_ok());
+}
+
+#[test]
+fn power_summary_lists_converter_supply_as_external() {
+    let conv_pos = [0, 64, 0];
+    let sink_pos = [1, 64, 0];
+    let mut grid = loaded_grid(&[conv_pos, sink_pos]);
+    let mut conv = RfConverterState::new(Face::East);
+    conv.accept_rf(rf_converter::max_rf_per_tick(75), 75);
+    grid.set_node(conv_pos, PowerNode::RfConverter(conv));
+    grid.set_node(sink_pos, PowerNode::Machine(MachineNode::new(VoltageTier::Lv, 1, 128)));
+
+    let rules = Rules::default();
+    grid.step_rf_converters(&rules, &mut Vec::new());
+    let summary = grid.colony_summary([0, 64, 0], 16, &rules);
+    assert_eq!((summary.external_rf_in, summary.external_eu), (171, 32));
+    assert_eq!(summary.generation_eu, 32);
+
+    let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
+    camp.rt.power = summary;
+    let line = hall::external_readout(&hall::power_view(&camp)).expect("external line");
+    assert_eq!(line.english(), "External (RF converters): 171 RF/t in, 32 EU/t");
+    camp.rt.power = Default::default();
+    assert!(hall::external_readout(&hall::power_view(&camp)).is_none());
 }

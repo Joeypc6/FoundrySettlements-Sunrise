@@ -5,7 +5,17 @@ use super::camp::{Camp, Colonist};
 use super::hall::{self, HutView, Txt};
 use super::mobs::seller::SellerData;
 use super::mobs::witch;
+use super::power::{PowerGrid, PowerNode};
+use super::rules::Rules;
 use super::{Line, Pos, blueprint, construction, icebox, room_info};
+
+/// The RF converter's line at `pos`, the same one the multimeter reads.
+pub fn converter_line(grid: &PowerGrid, pos: Pos, rules: &Rules) -> Option<Line> {
+    match grid.node(pos)? {
+        PowerNode::RfConverter(c) => Some(c.readout_line(rules)),
+        _ => None,
+    }
+}
 
 /// The tooltip lines of one tameable animal. Filled by J1.
 pub fn lines(flags: Flags, data: &AnimalData, def: Option<&super::animals::data::AnimalDef>, owner_name: Option<&str>, master_name: Option<&str>, show_details: bool, show_training: bool, now: u64) -> Vec<Line> {

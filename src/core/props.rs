@@ -107,6 +107,7 @@ const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/sculpture_large.json"),
     include_str!("../../data/foundry_settlements/recipe/sculpture_small.json"),
     include_str!("../../data/foundry_settlements/recipe/shingles.json"),
+    include_str!("../../data/foundry_settlements/recipe/rf_converter.json"),
     include_str!("../../data/foundry_settlements/recipe/solar_panel_ulv.json"),
     include_str!("../../data/foundry_settlements/recipe/steam_turbine_lv.json"),
     include_str!("../../data/foundry_settlements/recipe/timber_frame.json"),

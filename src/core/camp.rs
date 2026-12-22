@@ -1748,6 +1748,9 @@ impl Camp {
         if let Some((building, level)) = blueprint.name.rsplit_once("_hut_").and_then(|(b, l)| Some((b, l.parse::<u8>().ok()?))) {
             super::modules::gate(self, building, level)?;
         }
+        if blueprint.parts.iter().any(|p| p.block == super::rf_converter::RF_CONVERTER_BLOCK) {
+            super::research_effects::converter_gate(self)?;
+        }
         let mut order = BuildOrder {
             id: 0,
             blueprint,
