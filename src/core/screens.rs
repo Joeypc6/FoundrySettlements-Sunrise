@@ -93,6 +93,8 @@ pub enum Screen {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Click {
     Nothing,
+    /// A button of a registered tab: the tab's handler gives `code` and `arg` their meaning.
+    Custom { owner: super::ui::registry::TabId, code: u16, arg: u32 },
     ToggleStorage { pos: super::Pos },
     RevivalMark { corpse: u32, pos: super::Pos, mark: bool },
     Open(Screen),
@@ -332,6 +334,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::RevivalMark { .. } => Some(screen),
         Click::ToggleStorage { .. } => Some(screen),
         Click::Nothing => Some(screen),
+        Click::Custom { owner, code, arg } => super::ui::registry::press(camp, *owner, &super::ui::registry::Press { player, screen, code: *code, arg: *arg, right }),
         Click::Open(s) => Some(*s),
         Click::Close => None,
         Click::Priority { id, work } => {
