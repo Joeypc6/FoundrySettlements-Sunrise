@@ -1508,7 +1508,7 @@ fn material_budget_two_orders_run_to_completion_with_tight_and_surplus_stock() {
                     if !task.reserved.is_empty() && !started[i] {
                         started[i] = true;
                         let n: u32 = task.reserved.iter().map(|r| r.2).sum();
-                        assert!(n <= BUILDER_LOAD);
+                        assert!(n <= crate::core::trip_load::FULL);
                         if i == 0 { assert_eq!(task.reserved, vec![(CHEST_A, STONE.into(), 4)]); }
                     }
                 }
@@ -1554,8 +1554,9 @@ fn material_budget_tops_up_partial_stacks_on_the_same_trip_only_to_demand() {
 
 #[test]
 fn material_budget_respects_load_and_missing_plan_and_returns_surplus() {
-    for (load, missing, expected) in [(62,false,2),(64,false,1),(0,true,1)] {
+    for (free, load, missing, expected) in [(1,64,false,10),(0,64,false,1),(15,0,true,1)] {
         let (mut s,a,_) = material_test_site();
+        s.m.free_slots.insert(s.id, free);
         if missing { s.camp.rt.demand.clear(); }
         if load > 0 { s.m.cargo.entry(s.id).or_default().insert("minecraft:dirt".into(),load); }
         assert_eq!(material_test_fetch(&mut s,&a,0),expected);
