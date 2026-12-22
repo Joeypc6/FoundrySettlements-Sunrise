@@ -268,7 +268,11 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                 if entity.is_alive(&*host) != Some(true) { continue; }
                 let Some(data) = super::animals::read(host, entity) else { continue };
                 let (baby, health) = super::animals::herd::vitals(host, entity);
-                herd_live.push(crate::core::animals::ui_tab::HerdLive { uuid: row.uuid, baby, health, data });
+                let rules = super::animals::tame::snapshot_settings();
+                let hunger = super::animals::def(&*host, &row.kind)
+                    .filter(|_| rules.animals && rules.hunger)
+                    .map(|def| crate::core::animals::hunger::hunger_stage(&data, &def, baby.unwrap_or(false)));
+                herd_live.push(crate::core::animals::ui_tab::HerdLive { uuid: row.uuid, baby, health, data, hunger });
             }
         }
         let mut herd_homes: Vec<crate::core::animals::ui_animal::HerdKind> = Vec::new();

@@ -156,7 +156,7 @@ fn a_loaded_hut_row_has_order_train_slaughter_and_two_click_release() {
     let mut camp = camp();
     camp.workplaces.push(ranch(4));
     camp.herd.push(HerdAnimal { uuid: 1, kind: "minecraft:cow".into(), data: owned(Owner::Colony(1)), ..Default::default() });
-    let herd = vec![super::super::ui_tab::HerdLive { uuid: 1, baby: Some(false), health: Some((10.0, 10.0)), data: owned(Owner::Colony(1)) }];
+    let herd = vec![super::super::ui_tab::HerdLive { uuid: 1, baby: Some(false), health: Some((10.0, 10.0)), data: owned(Owner::Colony(1)), hunger: None }];
     let mut live = Live { herd, herd_homes: vec![home("minecraft:cow", "cowboy")], herd_training_on: true, ..Default::default() };
     let (view, targets) = build::view(&camp, Screen::HutAnimals(4), LEADER, &live, 0).expect("hut page");
     for click in [

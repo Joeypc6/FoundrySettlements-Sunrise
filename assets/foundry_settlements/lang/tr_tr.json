@@ -2946,6 +2946,8 @@
   "screen.foundry_settlements.pen_name": "Ağıl %s",
   "screen.foundry_settlements.pen_any_kind": "Burada her hayvan yaşayabilir",
   "screen.foundry_settlements.pen_max_adults": "En fazla yetişkin",
+  "screen.foundry_settlements.pen_mouths": "Beslenecek hayvan",
+  "screen.foundry_settlements.pen_hungry": "Aç hayvan",
   "screen.foundry_settlements.pen_no_limit": "Sınır yok",
   "screen.foundry_settlements.animals_tame": "Evcilleştir",
   "screen.foundry_settlements.animals_train": "Eğit",

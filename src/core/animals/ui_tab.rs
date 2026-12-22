@@ -1,4 +1,4 @@
-use super::{AnimalClick, AnimalData, HerdAnimal, Marks, Order, Owner, data::is_huntable, herd as core_herd, pens, tame};
+use super::{AnimalClick, AnimalData, HerdAnimal, Marks, Order, Owner, data::is_huntable, herd as core_herd, hunger::Hunger, pens, tame};
 use crate::core::camp::{Camp, ZoneKind, block_of};
 use crate::core::claims::Claim;
 use crate::core::{Pos, World};
@@ -19,6 +19,8 @@ pub struct HerdLive {
     pub baby: Option<bool>,
     pub health: Option<(f32, f32)>,
     pub data: AnimalData,
+    /// `None` while the hunger rule is off or the kind has no definition.
+    pub hunger: Option<Hunger>,
 }
 
 /// A tameable wild animal loaded in the claim.
@@ -117,7 +119,7 @@ pub(crate) fn view(camp: &Camp, page: u8, player: u128, live: &Live, scroll: u16
     let tabs = b.rows.len();
     let title = match page {
         1 => { wild_rows(camp, live, &mut b); "screen.foundry_settlements.animals_wild" }
-        2 => { pen_rows(camp, &mut b); "screen.foundry_settlements.animals_pens" }
+        2 => { pen_rows(camp, live, &mut b); "screen.foundry_settlements.animals_pens" }
         _ => { herd_rows(camp, page, live, &mut b); "screen.foundry_settlements.animals_herd" }
     };
     if b.rows.len() == tabs { b.push(Row::text(Txt::key("screen.foundry_settlements.nothing"), Tone::Muted)); }
@@ -145,7 +147,8 @@ fn herd_rows(camp: &Camp, page: u8, live: &Live, b: &mut Rows) {
         let age = current.and_then(|a| a.baby).or(animal.baby).map_or("screen.foundry_settlements.herd_unavailable", |baby| if baby { "screen.foundry_settlements.herd_young" } else { "screen.foundry_settlements.herd_adult" });
         let health = current.and_then(|a| a.health).or(animal.health).map(|(h, m)| Txt::lit(format!("{h:.1}/{m:.1}"))).unwrap_or_else(|| Txt::key("screen.foundry_settlements.herd_unavailable"));
         b.push(Row::pair(Txt::key(age), health));
-        b.push(Row::pair(Txt::key("screen.foundry_settlements.herd_food"), Txt::lit(format!("{:.1}", data.food))));
+        let food = current.and_then(|a| a.hunger).map_or_else(|| Txt::lit(format!("{:.1}", data.food)), |h| Txt::from(h.line()));
+        b.push(Row::pair(Txt::key("screen.foundry_settlements.herd_food"), food));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.herd_training"), training_values(data.training)));
         b.button(None, Txt::key("screen.foundry_settlements.animals_open"), None, Click::Open(Screen::Animal(animal.uuid)), current.is_some(), false);
         let next = match data.order { Order::Free => Order::Follow, Order::Follow => Order::Stay, Order::Stay => Order::Free };
@@ -184,12 +187,16 @@ fn pen_kinds(camp: &Camp, zone: u32) -> std::collections::BTreeSet<String> {
     herd.chain(camp.pens.get(&zone).into_iter().flat_map(|p| p.kinds.iter().cloned())).filter(|k| !k.is_empty()).collect()
 }
 
-fn pen_rows(camp: &Camp, b: &mut Rows) {
+fn pen_rows(camp: &Camp, live: &Live, b: &mut Rows) {
     for zone in camp.zones.iter().filter(|z| z.kind == ZoneKind::Pasture) {
         if b.rows.len() >= crate::core::ui::paper::MAX_PAPER_ROWS / 2 { break; }
         let pen = camp.pens.get(&zone.id).cloned().unwrap_or_default();
         let name = zone.name.clone().map(Txt::lit).unwrap_or_else(|| Txt::Key { key: "screen.foundry_settlements.pen_name".into(), args: vec![Txt::lit(zone.id.to_string())] });
         b.push(Row::Header(name));
+        let mouths: Vec<u128> = camp.herd.iter().filter(|a| a.pen == Some(zone.id) && a.data.owner == Some(Owner::Colony(camp.colony_id)) && a.data.corpse.is_none()).map(|a| a.uuid).collect();
+        let hungry = live.herd.iter().filter(|a| mouths.contains(&a.uuid) && a.hunger.is_some_and(|h| h != Hunger::Fed)).count();
+        b.push(Row::pair(Txt::key("screen.foundry_settlements.pen_mouths"), Txt::lit(mouths.len().to_string())));
+        b.push(Row::pair(Txt::key("screen.foundry_settlements.pen_hungry"), Txt::lit(hungry.to_string())));
         if pen.kinds.is_empty() {
             b.push(Row::text(Txt::key("screen.foundry_settlements.pen_any_kind"), Tone::Muted));
         }

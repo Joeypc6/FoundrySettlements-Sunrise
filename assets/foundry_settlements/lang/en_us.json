@@ -2936,6 +2936,8 @@
   "screen.foundry_settlements.pen_name": "Pen %s",
   "screen.foundry_settlements.pen_any_kind": "Any animal may live here",
   "screen.foundry_settlements.pen_max_adults": "Most adults",
+  "screen.foundry_settlements.pen_mouths": "Mouths",
+  "screen.foundry_settlements.pen_hungry": "Hungry animals",
   "screen.foundry_settlements.pen_no_limit": "No limit",
   "screen.foundry_settlements.animals_tame": "Tame",
   "screen.foundry_settlements.animals_train": "Train",

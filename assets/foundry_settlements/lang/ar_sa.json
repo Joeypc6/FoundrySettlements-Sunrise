@@ -2946,6 +2946,8 @@
   "screen.foundry_settlements.pen_name": "الحظيرة %s",
   "screen.foundry_settlements.pen_any_kind": "يمكن لأي حيوان العيش هنا",
   "screen.foundry_settlements.pen_max_adults": "أقصى عدد للبالغين",
+  "screen.foundry_settlements.pen_mouths": "الأفواه",
+  "screen.foundry_settlements.pen_hungry": "الحيوانات الجائعة",
   "screen.foundry_settlements.pen_no_limit": "بلا حد",
   "screen.foundry_settlements.animals_tame": "ترويض",
   "screen.foundry_settlements.animals_train": "تدريب",

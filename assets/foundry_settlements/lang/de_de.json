@@ -2936,6 +2936,8 @@
   "screen.foundry_settlements.pen_name": "Gehege %s",
   "screen.foundry_settlements.pen_any_kind": "Jedes Tier darf hier leben",
   "screen.foundry_settlements.pen_max_adults": "Höchstzahl Erwachsene",
+  "screen.foundry_settlements.pen_mouths": "Mäuler",
+  "screen.foundry_settlements.pen_hungry": "Hungrige Tiere",
   "screen.foundry_settlements.pen_no_limit": "Ohne Grenze",
   "screen.foundry_settlements.animals_tame": "Zähmen",
   "screen.foundry_settlements.animals_train": "Abrichten",
