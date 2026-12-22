@@ -79,6 +79,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         if let Some((_, target_entity)) = best {
             if let Some(target) = host.living(target_entity) {
                 drive_target(host, entity, target);
+                if flags.mad
+                    && host.living(entity).and_then(|l| l.attribute_value(&*host, "minecraft:attack_damage")).is_none()
+                    && !crate::engine::animals::revenge::is_active(id)
+                {
+                    crate::engine::animals::revenge::trigger(host, entity, target_entity, now);
+                }
             }
         }
     }

@@ -182,6 +182,24 @@ impl MobEventKind {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ActiveEventMob {
+    pub uuid: u128,
+    pub kind: MobEventKind,
+    pub started: u64,
+    pub until: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dest: Option<Pos>,
+    pub saw_night: bool,
+}
+
+impl Default for ActiveEventMob {
+    fn default() -> Self {
+        ActiveEventMob { uuid: 0, kind: MobEventKind::Rampage, started: 0, until: 0, dest: None, saw_night: false }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MobEventClock {
@@ -190,14 +208,24 @@ pub struct MobEventClock {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forced: Option<MobEventKind>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending: Option<MobEventKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub forced_raid_culture: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub last: BTreeMap<String, u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub active: Vec<ActiveEventMob>,
 }
 
 impl MobEventClock {
     pub fn is_empty(&self) -> bool {
-        self.next_at == 0 && self.count == 0 && self.forced.is_none() && self.forced_raid_culture.is_none() && self.last.is_empty()
+        self.next_at == 0
+            && self.count == 0
+            && self.forced.is_none()
+            && self.pending.is_none()
+            && self.forced_raid_culture.is_none()
+            && self.last.is_empty()
+            && self.active.is_empty()
     }
 }
 

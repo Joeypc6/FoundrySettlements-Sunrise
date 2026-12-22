@@ -3,7 +3,7 @@ use crate::core::animals::{Flags, Settings as AnimalSettings, TAG_TAMED};
 use crate::core::claims::Claim;
 use crate::core::mobs::beasts::{self as rules, PassingAction};
 use crate::core::mobs::traits::entity_behaviour;
-use crate::core::mobs::{TAG_NEUTRAL, TAG_OVERWORLD, TAG_PASSING};
+use crate::core::mobs::{TAG_EVENT, TAG_NEUTRAL, TAG_OVERWORLD, TAG_PASSING};
 use crate::engine::animals::{self, table};
 use crate::engine::state::State;
 use mod_api::*;
@@ -246,7 +246,8 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
         let pos = entity.position(&*host).unwrap_or_default();
         TRACKED_HOGLINS.lock().unwrap_or_else(|e| e.into_inner()).insert(entity.id().get(), (dim, pos));
     }
-    if kind == rules::SNIFFER && tags.as_ref().is_some_and(|t| t.contains(TAG_PASSING)) {
+    // Scheduled sniffers use the persisted MobEventClock deadline, including after reload.
+    if kind == rules::SNIFFER && tags.as_ref().is_some_and(|t| t.contains(TAG_PASSING) && !t.contains(TAG_EVENT)) {
         if let Some(mob) = host.mob(entity) {
             let _ = mob.set_persistence_required(host);
         }

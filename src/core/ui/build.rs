@@ -450,6 +450,11 @@ fn recent_events(camp: &Camp) -> Vec<Txt> {
             What::OldDanger(DangerKind::Monument) => "event_danger_monument",
             What::OldDanger(DangerKind::TrialChambers) => "event_danger_trial_chambers",
             What::OldDanger(DangerKind::AncientCity) => "event_danger_ancient_city",
+            What::MobEvent(crate::core::mobs::MobEventKind::Rampage) => "event_mob_rampage",
+            What::MobEvent(crate::core::mobs::MobEventKind::Insanity) => "event_mob_insanity",
+            What::MobEvent(crate::core::mobs::MobEventKind::Migration) => "event_mob_migration",
+            What::MobEvent(crate::core::mobs::MobEventKind::Sniffer) => "event_mob_sniffer",
+            What::MobEvent(crate::core::mobs::MobEventKind::Undead) => "event_mob_undead",
         };
         dated.push((e.at, key(name, e.name.clone())));
     }

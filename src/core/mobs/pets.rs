@@ -77,7 +77,8 @@ fn elapsed(last: Option<u64>, now: u64, every: u64) -> bool {
 }
 
 fn parrot_warning(camp: &mut Camp, w: &mut dyn World, now: u64) {
-    let coming = camp.raids.next.as_ref().is_some_and(|p| p.forced || (camp.rt.raid_settings.enabled && camp.raids.enabled));
+    let raid_coming = camp.raids.next.as_ref().is_some_and(|p| p.forced || (camp.rt.raid_settings.enabled && camp.raids.enabled));
+    let coming = raid_coming || super::events::threat_due_tonight(camp, now);
     if !coming || w.peaceful() || !DUSK.contains(&(w.day_time() % DAY)) {
         return;
     }
