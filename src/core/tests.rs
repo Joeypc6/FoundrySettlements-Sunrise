@@ -2916,13 +2916,14 @@ fn haulers_collect_loose_items_and_idle_hands_return_tools() {
     let mut camp = camp_with(1, &mut m);
     let c = camp.colonists[0].id;
     m.loose.push(Loose { handle: 5, item: "minecraft:iron_pickaxe".into(), count: 1, pos: [3.5, 64.0, -4.5] });
-    m.loose.push(Loose { handle: 6, item: "minecraft:bread".into(), count: 3, pos: [-2.5, 64.0, 2.5] });
+    m.loose.push(Loose { handle: 6, item: "minecraft:bread".into(), count: 6, pos: [-2.5, 64.0, 2.5] });
     m.equipment.entry(c).or_default().insert(Slot::MainHand, "minecraft:stone_shovel".into());
     let done = run(&mut camp, &mut m, 2000, |_, m| {
         in_stock(m, "minecraft:iron_pickaxe") == 1 && in_stock(m, "minecraft:bread") == 3 && in_stock(m, "minecraft:stone_shovel") == 1
     });
     assert!(done, "{:?} / {:?}", m.containers[&STOCK], m.equipment(c));
     assert!(m.loose.is_empty());
+    assert_eq!(m.cargo(c).get("minecraft:bread"), Some(&3), "three meals stay in the pack");
     // A hired miner keeps its pickaxe in hand.
     camp.colonists[0].hired = Some(Work::Mine);
     m.equipment.entry(c).or_default().insert(Slot::MainHand, "minecraft:stone_pickaxe".into());

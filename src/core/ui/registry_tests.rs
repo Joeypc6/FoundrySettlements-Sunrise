@@ -340,7 +340,7 @@ fn a_custom_click_reaches_only_its_tabs_handler_and_needs_manage_huts() {
 
     let click = Click::Custom { owner, code: 2, arg: 3 };
     assert_eq!(crate::core::screens::click_needs(&click), Some(crate::core::permissions::Action::ManageHuts));
-    let mut rows = Rows::new(&camp, 7);
+    let mut rows = Rows::new(&camp, camp.owner + 1);
     assert!(!rows.allowed(&click));
     rows.viewer = camp.owner;
     assert!(rows.allowed(&click));
