@@ -295,6 +295,8 @@ pub struct EventState {
     pub siege: Option<super::siege_camp::SiegeCamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curse: Option<super::curse_stone::CurseStone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crypt: Option<super::sealed_crypt::SealedCrypt>,
     #[serde(default)]
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
@@ -535,6 +537,9 @@ impl Camp {
         if self.trade.events.curse.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::CurseStone {})) {
             return false;
         }
+        if (self.trade.events.crypt.is_some() || self.rt.crypt_elsewhere) && def.effects.iter().any(|step| matches!(step, EffectStep::SealedCrypt {})) {
+            return false;
+        }
         if !self.rt.politics_ready && def.effects.iter().any(|step| matches!(step, EffectStep::FactionPolitics {})) {
             return false;
         }
@@ -644,6 +649,7 @@ impl Camp {
         self.war_machine_step(w, now);
         self.siege_camp_step(w, now);
         self.curse_stone_step(w, now);
+        self.sealed_crypt_step(w, now);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
             let _ = self.fire_event_by_id(w, now, &id, at);
             return;
@@ -918,6 +924,14 @@ impl Camp {
                     self.trade.events.last.insert(def.id.clone(), now);
                 }
                 opened
+            }
+            EffectStep::SealedCrypt {} => {
+                let buried = self.bury_sealed_crypt(w, now, at, seed);
+                // No room: cool down, or the scheduler retries this event every pass.
+                if !buried && self.trade.events.crypt.is_none() {
+                    self.trade.events.last.insert(def.id.clone(), now);
+                }
+                buried
             }
             EffectStep::Mood { thought, raw, raw_range, duration_days, targets, area } => {
                 let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));

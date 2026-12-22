@@ -2,6 +2,7 @@ use crate::core::bandit_camp;
 use crate::core::war_machine::{self, Phase};
 use crate::core::siege_camp;
 use crate::core::factions::Status as FactionStatus;
+use crate::core::sealed_crypt;
 use crate::core::animals::data::AnimalDef;
 use crate::core::camp::Camp;
 use crate::core::diplomacy::Precept;
@@ -369,6 +370,7 @@ fn shipped_event_files_parse_and_validate() {
         "war_machine",
         "siege_camp",
         "curse_stone",
+        "sealed_crypt",
         "faction_politics",
         "airship_trader",
         "disease_outbreak",
@@ -1695,4 +1697,65 @@ fn meteorite_spares_built_blocks() {
     assert!(camp.trade.events.markers.is_empty());
     assert!(camp.rt.jail.notes.is_empty());
     assert!(w.set_blocks.is_empty());
+}
+
+fn crypt_buried() -> (Camp, EventMockWorld) {
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld::default();
+    camp.fire_event_by_id(&mut world, 100, "sealed_crypt", None).unwrap();
+    world.blocks = world.set_blocks.clone();
+    (camp, world)
+}
+
+#[test]
+fn sealed_crypt_is_buried_once_with_loot_and_stays_quiet() {
+    let (mut camp, mut world) = crypt_buried();
+    let crypt = camp.trade.events.crypt.clone().unwrap();
+    assert!(!crypt.opened);
+    assert_eq!(crypt.at[1], 64 - sealed_crypt::COVER - sealed_crypt::SIZE[1]);
+    for (p, id) in sealed_crypt::shell(crypt.at) {
+        assert_eq!(world.set_blocks.get(&p).map(String::as_str), Some(id));
+    }
+    assert_eq!(world.crates.len(), 1);
+    assert!(camp.trade.events.markers.iter().any(|m| m.id == sealed_crypt::MARKER_ID));
+    camp.events_step(&mut world, 101);
+    assert!(world.spawned_mobs.is_empty() && camp.trade.guests.is_empty());
+    assert!(camp.fire_event_by_id(&mut world, 100 + 40 * DAY, "sealed_crypt", None).is_err());
+    let saved = serde_json::to_string(&camp.trade.events).unwrap();
+    assert_eq!(serde_json::from_str::<EventState>(&saved).unwrap().crypt, Some(crypt));
+}
+
+#[test]
+fn opening_the_sealed_crypt_wakes_guards_once_and_may_free_a_survivor() {
+    let (mut camp, mut world) = crypt_buried();
+    camp.trade.events.crypt.as_mut().unwrap().survivor = true;
+    let (breach, _) = sealed_crypt::shell(camp.trade.events.crypt.as_ref().unwrap().at).next().unwrap();
+    world.blocks.insert(breach, "minecraft:air".into());
+    camp.events_step(&mut world, 101);
+    camp.events_step(&mut world, 102);
+    assert_eq!(world.spawned_mobs.len(), 1);
+    assert_eq!(world.spawned_mobs[0].0, sealed_crypt::GUARD);
+    assert_eq!(camp.trade.guests.len(), 1);
+    assert!(matches!(camp.trade.guests[0].role, Role::Survivor { rescue: Rescue::Down, .. }));
+    let crypt = camp.trade.events.crypt.as_ref().unwrap();
+    assert!(crypt.opened && !crypt.survivor);
+    assert!(!camp.trade.events.markers.iter().any(|m| m.id == sealed_crypt::MARKER_ID));
+}
+
+#[test]
+fn sealed_crypt_is_refused_when_another_camp_has_it_or_the_ground_is_built_on() {
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld::default();
+    camp.rt.crypt_elsewhere = true;
+    assert!(camp.fire_event_by_id(&mut world, 100, "sealed_crypt", None).is_err());
+    camp.rt.crypt_elsewhere = false;
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld::default();
+    for x in -40..=40 {
+        for z in -40..=40 {
+            world.blocks.insert([x, 60, z], "minecraft:oak_planks".into());
+        }
+    }
+    assert!(camp.fire_event_by_id(&mut world, 100, "sealed_crypt", None).is_err());
+    assert!(world.set_blocks.is_empty() && camp.trade.events.crypt.is_none());
 }
