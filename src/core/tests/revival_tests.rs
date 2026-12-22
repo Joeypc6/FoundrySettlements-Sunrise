@@ -270,7 +270,7 @@ fn exotic_trader_stocks_revival_serum_rarely_at_high_price() {
 
     let price = traders::buy_price(SERUM_ITEM, 1, 1).expect("serum has a buy price");
     let relic_price = traders::buy_price(traders::RELIC_PARTS[0], 1, 1).expect("relic has a buy price");
-    assert!(price >= 130 && price <= 150, "expected 130-150 emeralds, got {price}");
+    assert_eq!(price, 1400, "serum price in silver");
     assert!(price > relic_price, "revival serum ({price}) must cost more than a relic part ({relic_price})");
 }
 

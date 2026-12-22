@@ -190,8 +190,8 @@ fn corpse_queue_capped_at_64() {
 
 #[test]
 fn kidnap_window_and_ransom() {
-    assert_eq!(ransom_cost(0), 60);
-    assert_eq!(ransom_cost(3), 90);
+    assert_eq!(ransom_cost(0), 600);
+    assert_eq!(ransom_cost(3), 900);
     let mut k = Kidnapped { record_id: 4, name: "Ada".into(), faction: 1, by_kind: "pillager".into(), since: 100, ransom: ransom_cost(2), demanded: false };
     assert!(!k.demand_due(100 + KIDNAP_DEMAND_AFTER - 1));
     assert!(k.demand_due(100 + KIDNAP_DEMAND_AFTER));

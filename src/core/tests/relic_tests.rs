@@ -123,8 +123,8 @@ fn only_an_exotic_merchant_rarely_brings_one_and_dearly() {
     assert!((40..=160).contains(&with), "about one visit in eight of 800: {with}");
     assert_eq!(seen.len(), 3, "arm, leg and eye all turn up");
     for id in RELIC_PARTS {
-        assert_eq!(traders::buy_price(id, 1, 1), Some(90), "{id}");
-        assert!(traders::sell_price(id, 1, 10).unwrap() < 90);
+        assert_eq!(traders::buy_price(id, 1, 1), Some(896), "{id}");
+        assert!(traders::sell_price(id, 1, 10).unwrap() < 896);
     }
 }
 
