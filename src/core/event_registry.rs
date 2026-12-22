@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 38] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 44] = [
     ("foundry_settlements:faction_politics", include_str!("../../data/foundry_settlements/foundry_events/faction_politics.json")),
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
@@ -38,6 +38,7 @@ pub const SHIPPED_EVENTS: [(&str, &str); 38] = [
     ("foundry_settlements:lightning_storm", include_str!("../../data/foundry_settlements/foundry_events/lightning_storm.json")),
     ("foundry_settlements:drought", include_str!("../../data/foundry_settlements/foundry_events/drought.json")),
     ("foundry_settlements:river_flood", include_str!("../../data/foundry_settlements/foundry_events/river_flood.json")),
+    ("foundry_settlements:lava_flow", include_str!("../../data/foundry_settlements/foundry_events/lava_flow.json")),
     ("foundry_settlements:airship_trader", include_str!("../../data/foundry_settlements/foundry_events/airship_trader.json")),
     ("foundry_settlements:prison_break", include_str!("../../data/foundry_settlements/foundry_events/prison_break.json")),
     ("foundry_settlements:ash_fall", include_str!("../../data/foundry_settlements/foundry_events/ash_fall.json")),
@@ -46,9 +47,14 @@ pub const SHIPPED_EVENTS: [(&str, &str); 38] = [
     ("foundry_settlements:roof_collapse", include_str!("../../data/foundry_settlements/foundry_events/roof_collapse.json")),
     ("foundry_settlements:faction_demand", include_str!("../../data/foundry_settlements/foundry_events/faction_demand.json")),
     ("foundry_settlements:bandit_camp", include_str!("../../data/foundry_settlements/foundry_events/bandit_camp.json")),
+    ("foundry_settlements:war_machine", include_str!("../../data/foundry_settlements/foundry_events/war_machine.json")),
+    ("foundry_settlements:siege_camp", include_str!("../../data/foundry_settlements/foundry_events/siege_camp.json")),
+    ("foundry_settlements:curse_stone", include_str!("../../data/foundry_settlements/foundry_events/curse_stone.json")),
+    ("foundry_settlements:sealed_crypt", include_str!("../../data/foundry_settlements/foundry_events/sealed_crypt.json")),
+    ("foundry_settlements:field_fortress", include_str!("../../data/foundry_settlements/foundry_events/field_fortress.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 32] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 38] = [
     "faction_politics",
     "weather",
     "health",
@@ -79,8 +85,14 @@ pub const KNOWN_EFFECT_TYPES: [&str; 32] = [
     "roof_collapse",
     "faction_demand",
     "bandit_camp",
+    "war_machine",
+    "siege_camp",
+    "sealed_crypt",
+    "field_fortress",
     "airship_trader",
     "river_flood",
+    "lava_flow",
+    "curse_stone",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -361,6 +373,11 @@ pub enum EffectStep {
     RoofCollapse {},
     FactionDemand {},
     BanditCamp {},
+    WarMachine {},
+    SiegeCamp {},
+    CurseStone {},
+    SealedCrypt {},
+    FieldFortress {},
     FactionPolitics {},
     AirshipTrader {
         #[serde(default)]
@@ -452,6 +469,7 @@ pub enum EffectStep {
         #[serde(default)]
         duration_ticks: Option<u64>,
     },
+    LavaFlow {},
     RiverFlood {
         #[serde(default)]
         duration_ticks: Option<u64>,
@@ -605,7 +623,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } | EffectStep::AshFall { .. } | EffectStep::RiverFlood { .. } => Ok(()),
+            EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } | EffectStep::AshFall { .. } | EffectStep::RiverFlood { .. } | EffectStep::LavaFlow {} => Ok(()),
             EffectStep::DiseaseOutbreak { count } => {
                 let (lo, hi) = count.bounds();
                 if lo == 0 || lo > hi {
@@ -648,7 +666,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} | EffectStep::BanditCamp {} | EffectStep::FactionPolitics {} | EffectStep::AirshipTrader { .. } => Ok(()),
+            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} | EffectStep::BanditCamp {} | EffectStep::WarMachine {} | EffectStep::FieldFortress {} | EffectStep::SealedCrypt {} | EffectStep::CurseStone {} | EffectStep::SiegeCamp {} | EffectStep::FactionPolitics {} | EffectStep::AirshipTrader { .. } => Ok(()),
         }
     }
 }

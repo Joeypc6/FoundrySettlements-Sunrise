@@ -159,7 +159,7 @@ pub(crate) fn sample_research(manage: bool, selected: Option<u16>, state: NodeSt
         }).collect(),
         links: vec![],
     };
-    view(manage, Body::Research(Research { graph, branches, branch: 0, nodes, selected, detail, note: Some(Txt::lit("Needs 8 iron ingot in the stockpile")) }))
+    view(manage, Body::Research(Research { graph, branches, branch: 0, nodes, selected, detail, note: Some(Txt::lit("Needs 8 iron ingot in the stockpile")), queue: vec![], waiting: None }))
 }
 
 fn all_samples() -> Vec<(&'static str, View)> {
@@ -348,6 +348,8 @@ fn every_changing_click_needs_manage_huts_and_looking_needs_nothing() {
         Click::RequestWithdraw(1),
         Click::ResearchStart("civilian/stamina"),
         Click::ResearchCancel("civilian/stamina"),
+        Click::ResearchQueue("civilian/stamina"),
+        Click::ResearchUnqueue("civilian/stamina"),
     ] {
         assert_eq!(click_needs(&click), Some(Action::ManageHuts), "{click:?}");
     }
@@ -679,7 +681,7 @@ fn every_topic_of_the_tree_is_shown_whole() {
                 };
                 let d = NodeDetail { state, status, ..real.clone() };
                 let rows = vec![NodeRow { id: d.id.clone(), depth: 0, state }];
-                let body = Research { graph: Default::default(), branches: vec![], branch: 0, nodes: rows, selected: Some(0), detail: Some(d.clone()), note: Some(needs_note()) };
+                let body = Research { graph: Default::default(), branches: vec![], branch: 0, nodes: rows, selected: Some(0), detail: Some(d.clone()), note: Some(needs_note()), queue: vec![], waiting: None };
                 let f = compose(&view(true, Body::Research(body)), 0, &Env { measure: &measure, tr: &tr, pointer: [0.0, 0.0], pressed: None });
                 let shown = right_page(&f).join(" ");
                 // A word wider than the note is split over lines, so the lines are rejoined as drawn.

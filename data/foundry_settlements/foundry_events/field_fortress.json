@@ -1,0 +1,15 @@
+{
+  "category": "threat_big",
+  "weight": 1.0,
+  "cooldown_days": 30,
+  "min_colonists": 5,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_field_fortress",
+    "fallback": "An enemy field fortress has dropped nearby. It is dormant: take it apart piece by piece.",
+    "kind": "bad"
+  },
+  "effects": [
+    { "type": "field_fortress" }
+  ]
+}

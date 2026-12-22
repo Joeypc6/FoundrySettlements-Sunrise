@@ -1201,10 +1201,10 @@ impl World for Mock {
             }
         }
         let kept = match &recipe.execution {
-            Some(RecipeExecution::Looming(LoomRecipe { pattern_item: Some(item), .. })) => Some(item.as_str()),
-            _ => None,
+            Some(RecipeExecution::Looming(step)) => step.kept_items(),
+            _ => Default::default(),
         };
-        for (i, n) in recipe.inputs.iter().filter(|(i, _)| Some(i.as_str()) != kept) {
+        for (i, n) in recipe.inputs.iter().filter(|(i, _)| !kept.contains(i.as_str())) {
             sub(cargo, i, *n);
         }
         add(cargo, &recipe.output, recipe.count);
@@ -4664,12 +4664,15 @@ mod fire_fighting_tests;
 mod build_supply_tests;
 mod store_route_tests;
 mod benefit_tests;
+mod craft_machine_tests;
 mod craft_orders_tests;
 mod furnace_orders_tests;
 mod loom_orders_tests;
+mod arcana_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
+mod research_queue_tests;
 mod research_tests;
 mod surgery_tests;
 mod part_items_tests;
@@ -4681,6 +4684,7 @@ mod triage6_tests;
 mod triage7_tests;
 mod part_spoil_camp_tests;
 mod bench_tests;
+mod alchemy_tests;
 mod advanced_medicine_tests;
 mod loiter_tests;
 mod idle_work_tests;

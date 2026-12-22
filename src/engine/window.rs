@@ -12,6 +12,7 @@ use crate::core::ui::compose::{self, Cmd, Env, Frame, StockFilter, StockSort, Ta
 use crate::core::ui::ids::Id;
 use crate::core::ui::layout::{SPRITE_DIR, texture_size};
 use crate::core::ui::list::{inside, wheel_rows};
+use crate::core::ui::research_search::{self, Search};
 use crate::core::ui::view::{Body, View};
 use mod_api::client::hud_layout::PoseOp;
 use mod_api::prelude::*;
@@ -87,6 +88,10 @@ struct Ui {
     research_initialized: bool,
     research_drag_allowed: bool,
     research_jump_branch: Option<u8>,
+    research_query: String,
+    /// The topic Enter last went to, and whether the map still has to move there.
+    research_match: Option<String>,
+    research_match_pending: bool,
 }
 
 /// The window open on this client (the wheel hook has no handle on it).
@@ -127,6 +132,9 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
     } else { None };
     let (research_viewport, previous_size, mut research_initialized, jump_branch) = previous.unwrap_or((compose::research_map::Viewport::default(), [427.0, 240.0], false, None));
     if matches!(&view.body, Body::Research(r) if Some(r.branch) == jump_branch && jump_branch.is_some()) { research_initialized = false; }
+    let (research_query, research_match, research_match_pending, search_focused) = if matches!(view.body, Body::Research(_)) {
+        ACTIVE.lock().ok().and_then(|active| active.clone()).and_then(|ui| ui.lock().ok().and_then(|ui| matches!(ui.view.body, Body::Research(_)).then(|| (ui.research_query.clone(), ui.research_match.clone(), ui.research_match_pending, ui.search_focused))))
+    } else { None }.unwrap_or_default();
     let [width, height] = compose::size(view.kind());
     let ui = Arc::new(Mutex::new(Ui {
         scroll: usize::from(view.scroll),
@@ -137,13 +145,16 @@ pub(crate) fn create(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option
         hover: compose::build_palette::HoverScroll::default(),
         stock_query: String::new(),
         stock_sort: StockSort::Count,
-        search_focused: false,
+        search_focused,
         viewport: previous_size,
         research_viewport,
         research_initialized,
         research_redraw_pending: false,
         research_drag_allowed: false,
         research_jump_branch: None,
+        research_query,
+        research_match,
+        research_match_pending,
     }));
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(ui.clone());
     let layout = MenuScreenLayout {
@@ -190,7 +201,8 @@ fn frame_of(ui: &mut Ui, host: &dyn ClientHost, measure: &dyn Fn(&str) -> f32, p
     let frame = if let Body::BuildPalette(palette) = &ui.view.body {
         compose::build_palette::compose_with_hover(palette, ui.view.hidden_tabs, ui.scroll, ui.viewport, &env, &mut ui.hover)
     } else if matches!(ui.view.body, Body::Research(_)) {
-        compose::compose_research_sized(&ui.view, ui.scroll, ui.research_viewport, ui.viewport, &env)
+        let search = Search { query: &ui.research_query, focused: ui.search_focused, current: ui.research_match.as_deref() };
+        compose::compose_research_searched(&ui.view, ui.scroll, ui.research_viewport, ui.viewport, search, &env)
     } else if matches!(ui.view.body, Body::Stock(_)) {
         let filter = StockFilter { query: &ui.stock_query, sort: ui.stock_sort, focused: ui.search_focused };
         compose::compose_stock_sized(&ui.view, ui.scroll, filter, ui.viewport, &env)
@@ -275,11 +287,14 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32;
         ui.search_focused = false;
         return None;
     }
-    if hit.target != Target::StockSearch {
+    if !matches!(hit.target, Target::StockSearch | Target::ResearchSearch) {
         ui.search_focused = false;
     }
     match hit.target {
-        Target::Send(id) => {
+        Target::Send(mut id) => {
+            if id.act == crate::core::ui::ids::Act::ResearchSelect && host.modifiers().shift() {
+                id.act = crate::core::ui::ids::Act::ResearchQueue;
+            }
             ui.pressed = Some((id.encode(), host.millis()));
             ui.research_redraw_pending = matches!(ui.view.body, Body::Research(_));
             Some(sent_id(id, right).encode())
@@ -304,7 +319,7 @@ fn press(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32;
             }
             None
         }
-        Target::StockSearch => {
+        Target::StockSearch | Target::ResearchSearch => {
             ui.search_focused = true;
             None
         }
@@ -397,7 +412,7 @@ fn resize_viewport(ui: &mut Ui, size: [f32; 2]) {
     if let Body::Research(research) = &ui.view.body {
         let bounds = compose::research_map_bounds(size);
         if !ui.research_initialized {
-            ui.research_viewport.pan = [bounds[0] + 4.0, bounds[1] + 14.0];
+            ui.research_viewport.pan = [bounds[0] + 4.0, bounds[1] + 26.0];
             let mut focus = bounds;
             if research.detail.is_some() { focus[2] -= compose::research_note_bounds(size)[2]; }
             ui.research_viewport.center_running(research, focus);
@@ -408,6 +423,55 @@ fn resize_viewport(ui: &mut Ui, size: [f32; 2]) {
         }
     }
     ui.viewport = size;
+    if ui.research_match_pending && center_match(ui) { ui.research_match_pending = false; }
+}
+
+/// Moves the map to Enter's topic, if the shown branch has it.
+fn center_match(ui: &mut Ui) -> bool {
+    let Body::Research(r) = &ui.view.body else { return false };
+    let Some(node) = r.graph.nodes.iter().find(|n| Some(n.id.as_str()) == ui.research_match.as_deref()) else { return false };
+    if node.card.branch != r.branch { return false; }
+    let mut focus = compose::research_map_bounds(ui.viewport);
+    if r.detail.is_some() { focus[2] -= compose::research_note_bounds(ui.viewport)[2]; }
+    ui.research_viewport.center_on(focus, node.card.column, node.card.row);
+    true
+}
+
+/// Enter in the research search: the next match, switching branch through the server when it is elsewhere.
+fn jump_to_match(ui: &mut Ui, host: &mut dyn ClientHost) {
+    let Body::Research(r) = &ui.view.body else { return };
+    let found = research_search::matches(&r.graph, &ui.research_query, &translator(&*host));
+    let Some(at) = research_search::next(&r.graph, &found, ui.research_match.as_deref()) else { return };
+    let node = &r.graph.nodes[at];
+    let (branch, shown) = (node.card.branch, r.branch);
+    ui.research_match = Some(node.id.clone());
+    if branch == shown {
+        center_match(ui);
+        return;
+    }
+    ui.research_match_pending = true;
+    ui.research_redraw_pending = true;
+    let button = Id::new(crate::core::ui::ids::Act::ResearchTab, u16::from(branch)).with_scroll(ui.scroll as u16).encode();
+    if let Some(menu) = host.local_player().and_then(|player| player.container_menu(&*host)) {
+        menu.click_button(host, button);
+    }
+}
+
+fn research_key(ui: &mut Ui, host: &mut dyn ClientHost, key: &str) -> Flow {
+    match key {
+        "key.keyboard.backspace" => {
+            ui.research_query.pop();
+            ui.research_match = None;
+        }
+        "key.keyboard.escape" => {
+            ui.research_query.clear();
+            ui.research_match = None;
+            ui.search_focused = false;
+        }
+        "key.keyboard.enter" | "key.keyboard.keypad.enter" => jump_to_match(ui, host),
+        _ => {}
+    }
+    Flow::Cancel
 }
 
 fn research_drag(viewport: &mut compose::research_map::Viewport, bounds: [f32; 4], at: [f32; 2], delta: [f32; 2]) -> bool {
@@ -417,7 +481,7 @@ fn research_drag(viewport: &mut compose::research_map::Viewport, bounds: [f32; 4
     true
 }
 
-pub fn key_pressed(event: &ScreenKeyPressedPreEvent<'_>) -> Flow {
+pub fn key_pressed(host: &mut dyn ClientHost, event: &ScreenKeyPressedPreEvent<'_>) -> Flow {
     if event.screen.menu != Some(MENU) {
         return Flow::Continue;
     }
@@ -427,6 +491,9 @@ pub fn key_pressed(event: &ScreenKeyPressedPreEvent<'_>) -> Flow {
     let Ok(mut ui) = active.lock() else {
         return Flow::Continue;
     };
+    if matches!(ui.view.body, Body::Research(_)) && ui.search_focused {
+        return research_key(&mut ui, host, event.key);
+    }
     if !matches!(ui.view.body, Body::Stock(_)) || !ui.search_focused {
         return Flow::Continue;
     }
@@ -462,6 +529,13 @@ pub fn char_typed(event: &ScreenCharTypedPreEvent<'_>) -> Flow {
     let Ok(mut ui) = active.lock() else {
         return Flow::Continue;
     };
+    if matches!(ui.view.body, Body::Research(_)) && ui.search_focused {
+        if !event.c.is_control() && ui.research_query.chars().count() < research_search::MAX_QUERY {
+            ui.research_query.push(event.c);
+            ui.research_match = None;
+        }
+        return Flow::Cancel;
+    }
     if !matches!(ui.view.body, Body::Stock(_)) || !ui.search_focused {
         return Flow::Continue;
     }

@@ -837,6 +837,25 @@ fn add_remainders(
     }
 }
 
+type ParseIngredient = dyn Fn(&dyn Host, &str) -> Option<mod_api::Ingredient>;
+
+fn add_reagent_remainder(
+    host: &dyn Host,
+    reagent: Option<&serde_json::Value>,
+    parse: &ParseIngredient,
+    remainders: &Remainders,
+    outputs: &mut Vec<Output>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Some(parsed) = reagent
+        .and_then(|reagent| reagent.get("item"))
+        .and_then(|item| parse(host, &item.to_string()))
+    else {
+        return;
+    };
+    add_remainders(host, &[(&parsed, Some(1))], remainders, outputs, diagnostics);
+}
+
 fn compound_nbt(value: &Compound) -> Nbt {
     let mut entries: Vec<_> = value
         .iter()
@@ -895,6 +914,20 @@ fn core_json(value: &mod_api::serde_json::Value) -> Option<::serde_json::Value> 
 fn extract(
     host: &dyn Host,
     recipe: &mod_api::Recipe,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> GraphRecipe {
+    extract_using(
+        host,
+        recipe,
+        &|host, json| host.recipe_ingredient(json).ok().flatten(),
+        diagnostics,
+    )
+}
+
+fn extract_using(
+    host: &dyn Host,
+    recipe: &mod_api::Recipe,
+    parse: &ParseIngredient,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> GraphRecipe {
     let serializer = recipe
@@ -960,6 +993,16 @@ fn extract(
             .get("output")
             .and_then(brewing_output)
             .map(|output| vec![output]);
+        if let Some(outputs) = &mut result.outputs {
+            add_reagent_remainder(
+                host,
+                recipe.json.get("reagent"),
+                parse,
+                &data_remainders,
+                outputs,
+                diagnostics,
+            );
+        }
     } else if plain && recipe.rule.is_none() {
         let sources = vanilla_sources(
             serializer.as_deref().unwrap_or_default(),
@@ -1634,9 +1677,10 @@ mod tests {
             Arc::new(json),
         );
         let mut diagnostics = Vec::new();
-        let extracted = extract(
+        let extracted = extract_using(
             &mod_api::testing::FakeHost::new(),
             &recipe,
+            &|_, _| None,
             &mut diagnostics,
         );
         assert_eq!(
@@ -1694,6 +1738,29 @@ mod tests {
             );
         }
         assert_eq!(outputs, [bucket.clone(), bucket]);
+        assert_eq!(diagnostics.len(), 1);
+    }
+
+    #[test]
+    fn brewing_reagent_returns_its_container() {
+        let host = mod_api::testing::FakeHost::new();
+        let bottle = template_output(Some("minecraft:glass_bottle"), Some(1));
+        let remainder = bottle.clone();
+        let remainders = move |_: &dyn Host, _: &mod_api::Ingredient| vec![Some(remainder.clone())];
+        let parse = |_: &dyn Host, json: &str| {
+            (json == "\"minecraft:dragon_breath\"").then(|| mod_api::Ingredient::of(vec![]))
+        };
+        let reagent = serde_json::json!({"item": "minecraft:dragon_breath"});
+        let (mut outputs, mut diagnostics) = (Vec::new(), Vec::new());
+        add_reagent_remainder(
+            &host,
+            Some(&reagent),
+            &parse,
+            &remainders,
+            &mut outputs,
+            &mut diagnostics,
+        );
+        assert_eq!(outputs, [bottle]);
         assert_eq!(diagnostics.len(), 1);
     }
 

@@ -175,7 +175,8 @@ impl<'a> Grid<'a> {
 
     /// Where one step toward `x`, `z` from a node with feet `from` lands.
     fn step(&mut self, a: Pos, from: f64, x: i32, z: i32) -> Option<(Pos, f64)> {
-        let hung = self.floor(a).is_none();
+        // A swimmer is not hung by its hands: it may climb out onto a bank.
+        let hung = self.floor(a).is_none() && self.cell(a).kind != Kind::Water;
         for y in (a[1] - 3..=a[1] + 1).rev() {
             let p = [x, y, z];
             let Some(to) = self.feet(p) else { continue };

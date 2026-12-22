@@ -77,6 +77,10 @@ pub enum Act {
     ResearchStart = 74,
     /// Cancel the selected research (if it runs).
     ResearchCancel = 75,
+    /// Row = a node of the shown branch: queue it (shift + click).
+    ResearchQueue = 83,
+    /// Row = a queued topic: take it out.
+    ResearchUnqueue = 84,
     // REPAIR-RP5: damaged-building rows in the work orders window.
     DamageRepair = 76,
     /// Row = the order's row: what it is short of.
@@ -103,7 +107,7 @@ pub enum Act {
 }
 
 impl Act {
-    pub const ALL: [Act; 38] = [
+    pub const ALL: [Act; 40] = [
         Act::Close,
         Act::Back,
         Act::OpenCitizen,
@@ -139,6 +143,8 @@ impl Act {
         // FACTIONS-EVO U1 (end)
         Act::OrderRecipe,
         Act::RequestRecipe,
+        Act::ResearchQueue,
+        Act::ResearchUnqueue,
         Act::SheetTab,
         Act::SheetRow,
         Act::WorkCell,

@@ -1,0 +1,15 @@
+{
+  "category": "threat_big",
+  "weight": 0.6,
+  "cooldown_days": 30,
+  "min_colonists": 5,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_war_machine",
+    "fallback": "An ancient war machine has crashed nearby. It lies dormant until someone damages it.",
+    "kind": "bad"
+  },
+  "effects": [
+    { "type": "war_machine" }
+  ]
+}

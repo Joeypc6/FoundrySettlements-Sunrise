@@ -46,6 +46,7 @@ pub mod event_structures;
 pub mod evolution;
 pub mod regions;
 mod river_flood;
+mod lava_flow;
 // FACTIONS-EVO S2
 pub mod discovery;
 pub mod draft;
@@ -65,6 +66,7 @@ pub mod guide_pages;
 pub mod wood_ask;
 pub mod craft_ask;
 pub mod loom;
+mod arcana;
 pub mod colonist_requests;
 pub mod mine_ask;
 pub mod health;
@@ -129,6 +131,7 @@ pub mod colonist_titles;
 pub mod townhall;
 pub mod turned;
 pub mod vehicle_nav;
+mod vehicle_stock;
 // VILLAGES-V1 / V2
 pub mod village_convert;
 pub mod village_extras;
@@ -573,7 +576,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         // EV32: one political change per world, applied once every camp has ticked.
         let politics_ready = state.rules.factions_enabled && state.roster.as_ref().is_some_and(|r| crate::core::faction_politics::ready(r, time));
         let mut politics: Option<u64> = None;
+        let mut crypt_found = camps.iter().any(|c| c.trade.events.crypt.is_some());
         for mut camp in camps {
+            camp.rt.crypt_elsewhere = crypt_found && camp.trade.events.crypt.is_none();
             camp.rt.politics_ready = politics_ready;
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
@@ -659,6 +664,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             horse_nav::begin_camp(state.rules.horse_riding, state.rules.vehicle_riding);
             townhall::with_crew_camp(camp.owner, camp.name.clone(), || camp.tick(&mut w));
             horse_nav::finish_camp(&camp);
+            crypt_found |= camp.trade.events.crypt.is_some();
             for note in std::mem::take(&mut camp.rt.notices) {
                 camp_notices.extend(online_managers.iter().filter(|(player, _)| camp.is_manager(*player)).map(|(player, _)| (*player, note.clone())));
             }

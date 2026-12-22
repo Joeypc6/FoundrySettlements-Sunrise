@@ -56,6 +56,8 @@ pub enum Target {
     StockSort,
     ResearchJumpRunning,
     ResearchCloseNote,
+    /// Focus the research window's search box.
+    ResearchSearch,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -247,12 +249,17 @@ pub fn research_note_bounds(size: [f32; 2]) -> Rect {
 
 /// Compose with the client-owned research graph viewport.
 pub fn compose_research(view: &View, scroll: usize, viewport: research_map::Viewport, env: &Env) -> Frame {
-    if matches!(&view.body, Body::Research(_)) { return draw_c::compose_research(view, scroll, viewport, paper::SIZE, env); }
+    if matches!(&view.body, Body::Research(_)) { return draw_c::compose_research(view, scroll, viewport, paper::SIZE, Default::default(), env); }
     compose_at(view, scroll, 0, env)
 }
 
 pub fn compose_research_sized(view: &View, scroll: usize, viewport: research_map::Viewport, size: [f32; 2], env: &Env) -> Frame {
-    if matches!(&view.body, Body::Research(_)) { return draw_c::compose_research(view, scroll, viewport, size, env); }
+    compose_research_searched(view, scroll, viewport, size, Default::default(), env)
+}
+
+/// [`compose_research_sized`] with the client's search box.
+pub fn compose_research_searched(view: &View, scroll: usize, viewport: research_map::Viewport, size: [f32; 2], search: crate::core::ui::research_search::Search<'_>, env: &Env) -> Frame {
+    if matches!(&view.body, Body::Research(_)) { return draw_c::compose_research(view, scroll, viewport, size, search, env); }
     compose_at(view, scroll, 0, env)
 }
 
@@ -302,7 +309,7 @@ pub fn compose_at_sized(view: &View, scroll: usize, column: usize, viewport: [f3
     if matches!(&view.body, Body::Research(_)) {
         let bounds = research_map_bounds(paper::SIZE);
         let viewport = research_map::Viewport { pan: [bounds[0] + 4.0, bounds[1] + 14.0], zoom: 1.0 };
-        return draw_c::compose_research(view, scroll, viewport, paper::SIZE, env);
+        return draw_c::compose_research(view, scroll, viewport, paper::SIZE, Default::default(), env);
     }
     if matches!(&view.body, Body::Orders(_) | Body::Requests(_) | Body::Rooms(_)) {
         return draw_c::compose(view, scroll, env);
@@ -320,6 +327,8 @@ pub fn compose_at_sized(view: &View, scroll: usize, column: usize, viewport: [f3
 // Lane C's drawing (work orders, requests, rooms, research): a child, so it uses `C`'s helpers as they are.
 #[path = "draw_c.rs"]
 mod draw_c;
+#[path = "research_strip.rs"]
+mod research_strip;
 
 fn compose_colony_core(view: &View, scroll: usize, page: Page, env: &Env) -> Frame {
     let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: view.extra_tabs.clone(), scroll: 0 };

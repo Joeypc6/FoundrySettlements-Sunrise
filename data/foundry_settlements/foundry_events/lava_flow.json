@@ -1,0 +1,15 @@
+{
+  "category": "weather",
+  "weight": 0.4,
+  "cooldown_days": 60,
+  "min_colonists": 2,
+  "dimensions": ["minecraft:overworld", "minecraft:the_nether"],
+  "letter": {
+    "key": "message.foundry_settlements.event_lava_flow",
+    "fallback": "The ground is rumbling: lava will break out nearby within a few hours.",
+    "kind": "bad"
+  },
+  "effects": [
+    { "type": "lava_flow" }
+  ]
+}

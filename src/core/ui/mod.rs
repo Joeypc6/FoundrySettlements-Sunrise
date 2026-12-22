@@ -39,6 +39,7 @@ pub mod person;
 pub mod registry;
 pub mod research;
 pub mod research_layout;
+pub mod research_search;
 pub mod rooms;
 pub mod sheet;
 pub mod social;

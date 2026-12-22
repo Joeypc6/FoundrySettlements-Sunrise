@@ -31,6 +31,7 @@ pub struct Ext {
     pub branches: usize,
     pub branch: u8,
     pub nodes: Vec<&'static str>,
+    pub queue: Vec<&'static str>,
     pub selected: Option<usize>,
     /// Where the Back button of a colony sheet leads (`sheet.rs`).
     pub sheet_back: Option<Screen>,
@@ -96,6 +97,8 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Option<Click>> {
             Act::ResearchSelect if t.screen == Screen::Research && row < e.nodes.len() => Click::ResearchView { tab: e.branch, page: u8::try_from(row + 1).ok()? },
             Act::ResearchStart if t.screen == Screen::Research => Click::ResearchStart(e.nodes.get(e.selected?)?),
             Act::ResearchCancel if t.screen == Screen::Research => Click::ResearchCancel(e.nodes.get(e.selected?)?),
+            Act::ResearchQueue if t.screen == Screen::Research => Click::ResearchQueue(e.nodes.get(row)?),
+            Act::ResearchUnqueue if t.screen == Screen::Research => Click::ResearchUnqueue(e.queue.get(row)?),
             _ => return None,
         })
     })())

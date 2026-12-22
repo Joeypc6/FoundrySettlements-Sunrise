@@ -410,6 +410,7 @@ impl Camp {
         self.plan_smithing(w, board);
         self.plan_permitted_crafts(w, board);
         self.plan_loom_orders(w, board);
+        self.plan_arcana_orders(w, board);
         self.plan_guarding(board);
         self.plan_doctoring(w, board);
         self.plan_operations(w, board);
@@ -423,6 +424,7 @@ impl Camp {
         super::infest::plan(self, w, board);
         super::mobs::plan(self, w, board);
         self.plan_machines(w, board);
+        self.plan_machine_runs(w, board);
         self.plan_couriers(w, board);
         self.plan_materials(w, board);
         self.plan_collecting(w, board);
@@ -1020,9 +1022,9 @@ impl Camp {
                 }
                 // Sewing is done beside the station, not in it; no room: nothing is fetched.
                 let spot = if matches!(job.key, JobKey::Sew { .. } | JobKey::SewOrder { .. }) { self.stand_at_bench(w, i, at)? } else { at };
-                let banner = matches!(recipe.execution, Some(super::RecipeExecution::Looming(_))).then_some(&recipe.output);
+                let unchanged = matches!(recipe.execution, Some(super::RecipeExecution::Looming(_) | super::RecipeExecution::Enchanting(_))).then_some(&recipe.output);
                 for (item, n) in &recipe.inputs {
-                    if banner == Some(item) {
+                    if unchanged == Some(item) {
                         self.fetch_plain(w, self.colonists[i].id, item, n * times, at, stages, reserved)?;
                     } else {
                         self.fetch(w, item, n * times, at, cargo, stages, reserved)?;
@@ -1039,8 +1041,10 @@ impl Camp {
                 }
                 let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));
-                if let Some(super::RecipeExecution::Looming(super::LoomRecipe { pattern_item: Some(kept), .. })) = &recipe.execution {
-                    stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: kept.clone(), count: *times }));
+                if let Some(super::RecipeExecution::Looming(step)) = &recipe.execution {
+                    for kept in step.kept_items() {
+                        stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: kept.to_owned(), count: *times }));
+                    }
                 }
             }
             Detail::Defend { .. } => {
@@ -1127,6 +1131,7 @@ impl Camp {
                 let JobKey::Collect { handle } = job.key else { return Err(Reason::Refused("nothing there".into())) };
                 stages.push(Stage::new(at, Action::PickUp { handle }));
             }
+            Detail::MachineRun { run } => self.stage_machine_run(w, *run, at, cargo, stages, reserved)?,
             Detail::MachineLoad { item, face, count } | Detail::MachineUnload { item, face, count } => {
                 let (JobKey::MachineLoad { machine } | JobKey::MachineUnload { machine }) = job.key else {
                     return Err(Reason::Refused("no machine".into()));

@@ -289,6 +289,16 @@ pub struct EventState {
     pub droughts: Vec<DroughtEffect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bandit: Option<super::bandit_camp::BanditCamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub war_machine: Option<super::war_machine::WarMachine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub siege: Option<super::siege_camp::SiegeCamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curse: Option<super::curse_stone::CurseStone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crypt: Option<super::sealed_crypt::SealedCrypt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fortress: Option<super::fortress::Fortress>,
     #[serde(default)]
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
@@ -297,6 +307,8 @@ pub struct EventState {
     pub sagging_roof: Option<super::roof_collapse::Sagging>,
     #[serde(default)]
     pub floods: Vec<super::river_flood::FloodEffect>,
+    #[serde(default)]
+    pub lava: Vec<super::lava_flow::LavaFlow>,
     #[serde(default)]
     pub last_tick: u64,
     #[serde(default)]
@@ -518,6 +530,21 @@ impl Camp {
         if self.trade.events.bandit.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::BanditCamp {})) {
             return false;
         }
+        if self.trade.events.war_machine.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::WarMachine {})) {
+            return false;
+        }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::SiegeCamp {})) && !super::siege_camp::eligible(self) {
+            return false;
+        }
+        if self.trade.events.curse.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::CurseStone {})) {
+            return false;
+        }
+        if (self.trade.events.crypt.is_some() || self.rt.crypt_elsewhere) && def.effects.iter().any(|step| matches!(step, EffectStep::SealedCrypt {})) {
+            return false;
+        }
+        if self.trade.events.fortress.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::FieldFortress {})) {
+            return false;
+        }
         if !self.rt.politics_ready && def.effects.iter().any(|step| matches!(step, EffectStep::FactionPolitics {})) {
             return false;
         }
@@ -618,11 +645,17 @@ impl Camp {
         self.weather_events_step(w, now);
         self.roof_collapse_step(w, now);
         self.river_flood_step(w, now);
+        self.lava_flow_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
         super::peace_talks::expire(self, now);
         super::faction_demand::step(self, w, now);
         self.bandit_camp_step(w, now);
+        self.war_machine_step(w, now);
+        self.siege_camp_step(w, now);
+        self.curse_stone_step(w, now);
+        self.sealed_crypt_step(w, now);
+        self.field_fortress_step(w);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
             let _ = self.fire_event_by_id(w, now, &id, at);
             return;
@@ -873,6 +906,7 @@ impl Camp {
                 let (lo, hi) = (min_distance.unwrap_or(es::DEFAULT_MIN_DISTANCE), max_distance.unwrap_or(es::DEFAULT_MAX_DISTANCE));
                 self.place_event_structure(w, center, template, lo, hi, seed).is_some()
             }
+            EffectStep::CurseStone {} => self.open_curse_stone(w, now, at, seed),
             EffectStep::BanditCamp {} => {
                 let opened = self.open_bandit_camp(w, now, at, seed);
                 // No room: cool down, or the scheduler retries this event every pass.
@@ -880,6 +914,38 @@ impl Camp {
                     self.trade.events.last.insert(def.id.clone(), now);
                 }
                 opened
+            }
+            EffectStep::WarMachine {} => {
+                let landed = self.land_war_machine(w, now, at, seed);
+                // No room: cool down, or the scheduler retries this event every pass.
+                if !landed && self.trade.events.war_machine.is_none() {
+                    self.trade.events.last.insert(def.id.clone(), now);
+                }
+                landed
+            }
+            EffectStep::SiegeCamp {} => {
+                let opened = self.open_siege_camp(w, now, at, seed);
+                // No room: cool down, or the scheduler retries this event every pass.
+                if !opened && self.trade.events.siege.is_none() {
+                    self.trade.events.last.insert(def.id.clone(), now);
+                }
+                opened
+            }
+            EffectStep::FieldFortress {} => {
+                let opened = self.open_field_fortress(w, at, seed);
+                // No room: cool down, or the scheduler retries this event every pass.
+                if !opened && self.trade.events.fortress.is_none() {
+                    self.trade.events.last.insert(def.id.clone(), now);
+                }
+                opened
+            }
+            EffectStep::SealedCrypt {} => {
+                let buried = self.bury_sealed_crypt(w, now, at, seed);
+                // No room: cool down, or the scheduler retries this event every pass.
+                if !buried && self.trade.events.crypt.is_none() {
+                    self.trade.events.last.insert(def.id.clone(), now);
+                }
+                buried
             }
             EffectStep::Mood { thought, raw, raw_range, duration_days, targets, area } => {
                 let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
@@ -994,6 +1060,7 @@ impl Camp {
                 self.trade.events.ash.start(now, span);
                 true
             }
+            EffectStep::LavaFlow {} => self.start_lava_flow(w, now, seed, at),
             EffectStep::RiverFlood { duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
                 self.start_river_flood(w, now, span)

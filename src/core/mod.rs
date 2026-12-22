@@ -13,6 +13,7 @@ pub mod battery;
 #[cfg(test)]
 mod battery_tests;
 pub mod mobs;
+pub mod alchemy;
 pub mod apparel;
 pub mod blueprint;
 pub mod beauty;
@@ -53,6 +54,7 @@ pub mod markers;
 pub mod prison_camp;
 pub mod ransom;
 pub mod river_flood;
+pub mod lava_flow;
 pub mod rumour;
 pub mod turned;
 // KIDNAP (end)
@@ -93,6 +95,11 @@ pub mod downed;
 pub mod downed_fate;
 pub mod easy_events;
 pub mod bandit_camp;
+pub mod war_machine;
+pub mod siege_camp;
+pub mod curse_stone;
+pub mod sealed_crypt;
+pub mod fortress;
 pub mod event_log;
 pub mod faction_demand;
 pub mod faction_politics;
@@ -192,6 +199,7 @@ pub mod prison_break;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;
+pub mod research_queue;
 pub mod research_text;
 pub mod research_tree;
 pub mod preview;
@@ -231,6 +239,7 @@ pub mod task_queue;
 mod trip_load;
 pub mod surgery;
 pub mod tailoring;
+pub mod arcana_orders;
 pub mod loom_orders;
 pub mod temperature;
 pub mod thoughts;
@@ -279,6 +288,9 @@ mod peace_talks_tests;
 #[cfg(test)]
 #[path = "tests/river_flood_tests.rs"]
 mod river_flood_tests;
+#[cfg(test)]
+#[path = "tests/lava_flow_tests.rs"]
+mod lava_flow_tests;
 #[cfg(test)]
 mod tests;
 
@@ -772,6 +784,23 @@ pub enum RecipeExecution {
     Crafting(CraftingRecipe),
     Stonecutting(StonecutterRecipe),
     Looming(LoomRecipe),
+    Brewing(BrewRecipe),
+    Enchanting(EnchantRecipe),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrewRecipe {
+    pub potion: String,
+    pub fuel: bool,
+    #[serde(default)]
+    pub station: Option<Pos>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnchantRecipe {
+    pub tier: u8,
+    #[serde(default)]
+    pub station: Option<Pos>,
 }
 
 /// One loom step: a banner and a dye (and the pattern item, which stays) become the banner with one more layer.
@@ -781,8 +810,31 @@ pub struct LoomRecipe {
     pub color: String,
     #[serde(default)]
     pub pattern_item: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<LoomLayer>,
     #[serde(default)]
     pub station: Option<Pos>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct LoomLayer {
+    pub pattern: String,
+    pub color: String,
+    #[serde(default)]
+    pub pattern_item: Option<String>,
+}
+
+impl LoomRecipe {
+    /// Every layer of the step, bottom first, as (pattern, colour, pattern item).
+    pub fn layers(&self) -> impl Iterator<Item = (&str, &str, Option<&str>)> {
+        std::iter::once((self.pattern.as_str(), self.color.as_str(), self.pattern_item.as_deref()))
+            .chain(self.more.iter().map(|l| (l.pattern.as_str(), l.color.as_str(), l.pattern_item.as_deref())))
+    }
+
+    /// The pattern items the step needs and gives back, each once.
+    pub fn kept_items(&self) -> std::collections::BTreeSet<&str> {
+        self.layers().filter_map(|(_, _, item)| item).collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -877,6 +929,8 @@ pub enum Reason {
     Protected,
     Unloaded,
     NoStation,
+    /// A powered machine got no energy.
+    NoPower,
     /// No side of the bench is free and reachable.
     NoBenchRoom,
     /// The cell in front of the station, where a colonist works it, is blocked.
@@ -905,6 +959,7 @@ impl Reason {
             Reason::Protected => Line::new("status.foundry_settlements.protected", "Protected"),
             Reason::Unloaded => Line::new("status.foundry_settlements.site_unloaded", "Site Unloaded"),
             Reason::NoStation => Line::new("status.foundry_settlements.no_station", "No Station"),
+            Reason::NoPower => Line::new("status.foundry_settlements.no_power", "No power"),
             Reason::NoBenchRoom => Line::new("status.foundry_settlements.no_bench_room", "No room to work at the bench"),
             Reason::WorkSpotBlocked => Line::new("status.foundry_settlements.work_spot_blocked", "Work spot blocked"),
             Reason::NoBed => Line::new("status.foundry_settlements.no_bed", "No Bed"),
@@ -1700,6 +1755,11 @@ pub trait World {
         let _ = (at, n);
         0
     }
+    /// Posts one persistent, equipped siege camp defender (no raid ties); whether it came.
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+        let _ = (kind, at);
+        false
+    }
     /// Spawns up to `count` mobs of `entity` at `at` for a random event; how many came.
     fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: event_registry::MobDisposition) -> u32 {
         let _ = (entity, at, count, disposition);
@@ -1723,6 +1783,18 @@ pub trait World {
     }
     /// Restores a flood cell; false when it has to be tried again later.
     fn event_flood_drain(&mut self, _p: Pos, _plant: Option<&str>) -> bool {
+        false
+    }
+    /// How far lava runs at `p`, or None where no lava may break out.
+    fn event_lava_reach(&self, _p: Pos) -> Option<u8> {
+        None
+    }
+    /// Places a lava source; whether it did.
+    fn event_lava_pour(&mut self, _p: Pos) -> bool {
+        false
+    }
+    /// Turns a lava source to stone; false when it has to be tried again later.
+    fn event_lava_cool(&mut self, _p: Pos) -> bool {
         false
     }
     /// Lightning on the surface of column (`x`, `z`); where it hit, None when unloaded or refused.

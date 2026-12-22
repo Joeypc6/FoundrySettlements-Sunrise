@@ -1,4 +1,9 @@
 use crate::core::bandit_camp;
+use crate::core::war_machine::{self, Phase};
+use crate::core::siege_camp;
+use crate::core::factions::Status as FactionStatus;
+use crate::core::sealed_crypt;
+use crate::core::fortress;
 use crate::core::animals::data::AnimalDef;
 use crate::core::camp::Camp;
 use crate::core::diplomacy::Precept;
@@ -45,6 +50,7 @@ struct EventMockWorld {
     functions: Vec<String>,
     roofed: bool,
     spawners: std::collections::BTreeSet<Pos>,
+    crew: Vec<(&'static str, Pos)>,
     unloaded: bool,
 }
 
@@ -57,9 +63,23 @@ impl World for EventMockWorld {
     }
     fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
         self.placed.push((id.to_owned(), at));
+        if id.starts_with("foundry_settlements:fortress/") {
+            for (i, part) in fortress::PARTS.iter().enumerate() {
+                self.blocks.insert([at[0] + i as i32, at[1], at[2]], (*part).to_owned());
+            }
+        }
         if id == bandit_camp::TEMPLATE {
             self.spawners.extend([[at[0] + 1, at[1], at[2] + 1], [at[0] + 3, at[1], at[2] + 3]]);
         }
+        if id == siege_camp::TEMPLATE {
+            for p in [[5, 0, 5], [7, 0, 7]] {
+                self.blocks.insert([at[0] + p[0], at[1] + p[1], at[2] + p[2]], siege_camp::SUPPLY.into());
+            }
+        }
+        true
+    }
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+        self.crew.push((kind, at));
         true
     }
     fn event_run_function(&mut self, id: &str) -> bool {
@@ -319,7 +339,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 38, "expected 38 shipped events, got {count}");
+    assert_eq!(count, 44, "expected 44 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -353,6 +373,11 @@ fn shipped_event_files_parse_and_validate() {
         "ash_fall",
         "roof_collapse",
         "bandit_camp",
+        "war_machine",
+        "siege_camp",
+        "curse_stone",
+        "sealed_crypt",
+        "field_fortress",
         "faction_politics",
         "airship_trader",
         "disease_outbreak",
@@ -361,6 +386,7 @@ fn shipped_event_files_parse_and_validate() {
         "wild_person",
         "heart_attack",
         "river_flood",
+        "lava_flow",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
         assert!(shipped.get(&format!("minecraft:{key}")).is_some(), "bare command id lookup failed for {key}");
@@ -1033,6 +1059,164 @@ fn bandit_camp_without_room_cools_down() {
     assert!(camp.event_cooldown_left(&def, 101) > 0);
 }
 
+fn war_machine_landed() -> (Camp, EventMockWorld) {
+    let mut camp = test_camp(5);
+    let mut world = EventMockWorld::default();
+    camp.fire_event_by_id(&mut world, 100, "war_machine", None).unwrap();
+    world.blocks = world.set_blocks.clone();
+    (camp, world)
+}
+
+fn fortress_opened() -> (Camp, EventMockWorld) {
+    let mut camp = test_camp(5);
+    let mut world = EventMockWorld { structure_size: Some([13, 7, 13]), ..Default::default() };
+    camp.fire_event_by_id(&mut world, 100, "field_fortress", None).unwrap();
+    (camp, world)
+}
+
+#[test]
+fn war_machine_lands_dormant_marks_and_saves() {
+    let (mut camp, mut world) = war_machine_landed();
+    let wreck = camp.trade.events.war_machine.clone().unwrap();
+    assert_eq!((wreck.phase, wreck.intact.len()), (Phase::Dormant, war_machine::PARTS.len()));
+    assert_eq!(world.set_blocks.len(), war_machine::PARTS.len());
+    assert!(camp.trade.events.markers.iter().any(|m| m.id == war_machine::MARKER_ID));
+    assert!(camp.fire_event_by_id(&mut world, 101, "war_machine", None).is_err());
+    camp.events_step(&mut world, 200);
+    assert_eq!(camp.trade.events.war_machine.as_ref().unwrap().phase, Phase::Dormant);
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.war_machine, camp.trade.events.war_machine);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(old.war_machine.is_none());
+}
+
+#[test]
+fn war_machine_wakes_when_damaged_and_drops_rare_parts_when_destroyed() {
+    let (mut camp, mut world) = war_machine_landed();
+    let wreck = camp.trade.events.war_machine.clone().unwrap();
+    world.blocks.remove(&wreck.part_pos(1));
+    camp.events_step(&mut world, 200);
+    let woken = camp.trade.events.war_machine.as_ref().unwrap();
+    assert_eq!((woken.phase, woken.intact.len()), (Phase::Awake, war_machine::PARTS.len() - 1));
+    assert!(world.spawned_items.is_empty());
+    world.blocks.clear();
+    camp.events_step(&mut world, 300);
+    assert!(camp.trade.events.war_machine.is_none());
+    assert!(camp.trade.events.markers.iter().all(|m| m.id != war_machine::MARKER_ID));
+    assert_eq!(world.spawned_items.len(), war_machine::RARE_PARTS.len());
+}
+
+#[test]
+fn war_machine_without_room_cools_down() {
+    let mut camp = test_camp(5);
+    let mut world = EventMockWorld { structure_blocked: true, ..Default::default() };
+    assert!(camp.fire_event_by_id(&mut world, 100, "war_machine", None).is_err());
+    assert!(camp.trade.events.war_machine.is_none());
+    assert!(world.set_blocks.is_empty());
+    let def = camp.event_registry().get("war_machine").unwrap().clone();
+    assert!(camp.event_cooldown_left(&def, 101) > 0);
+}
+
+fn besieged_world() -> EventMockWorld {
+    EventMockWorld { structure_size: Some([13, 6, 13]), ..Default::default() }
+}
+
+fn hostile_camp() -> Camp {
+    let mut camp = test_camp(5);
+    camp.factions.set(FactionKind::Barbarians.slot(), -100.0);
+    camp
+}
+
+#[test]
+fn siege_camp_needs_a_hostile_raider_faction() {
+    let mut camp = test_camp(5);
+    for f in &mut camp.factions.list {
+        f.status = FactionStatus::Neutral;
+    }
+    let mut world = besieged_world();
+    assert!(camp.fire_event_by_id(&mut world, 100, "siege_camp", None).is_err());
+    assert!(world.placed.is_empty() && camp.trade.events.siege.is_none());
+}
+
+#[test]
+fn siege_camp_pitches_crewed_and_ends_when_supplies_break() {
+    let (mut camp, mut world) = (hostile_camp(), besieged_world());
+    camp.fire_event_by_id(&mut world, 100, "siege_camp", None).unwrap();
+    let siege = camp.trade.events.siege.clone().unwrap();
+    assert_eq!(siege.supplies.len(), 2);
+    assert_eq!(world.crew.len(), siege_camp::CREW.len());
+    assert!(camp.trade.events.markers.iter().any(|m| m.id == siege_camp::MARKER_ID));
+    assert!(camp.fire_event_by_id(&mut world, 101, "siege_camp", None).is_err());
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.siege, camp.trade.events.siege);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(old.siege.is_none());
+
+    world.blocks.remove(&siege.supplies[0]);
+    camp.events_step(&mut world, 200);
+    assert_eq!(camp.trade.events.siege.as_ref().unwrap().supplies.len(), 1);
+    world.blocks.clear();
+    camp.events_step(&mut world, 300);
+    assert!(camp.trade.events.siege.is_none());
+    assert!(camp.trade.events.markers.iter().all(|m| m.id != siege_camp::MARKER_ID));
+}
+
+#[test]
+fn siege_camp_without_room_cools_down() {
+    let mut camp = hostile_camp();
+    let mut world = EventMockWorld { structure_blocked: true, ..besieged_world() };
+    assert!(camp.fire_event_by_id(&mut world, 100, "siege_camp", None).is_err());
+    assert!(camp.trade.events.siege.is_none());
+    let def = camp.event_registry().get("siege_camp").unwrap().clone();
+    assert!(camp.event_cooldown_left(&def, 101) > 0);
+}
+
+#[test]
+fn field_fortress_drops_its_faction_template_and_saves() {
+    let (mut camp, mut world) = fortress_opened();
+    let state = camp.trade.events.fortress.clone().unwrap();
+    assert_eq!(state.parts.len(), fortress::PARTS.len());
+    assert_eq!(world.placed[0].0, fortress::template(state.faction));
+    assert!(camp.trade.events.markers.iter().any(|m| m.id == fortress::MARKER_ID));
+    assert!(camp.fire_event_by_id(&mut world, 101, "field_fortress", None).is_err());
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.fortress, camp.trade.events.fortress);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(old.fortress.is_none());
+}
+
+#[test]
+fn field_fortress_ends_only_once_every_part_is_broken() {
+    let (mut camp, mut world) = fortress_opened();
+    world.blocks.pop_first();
+    camp.events_step(&mut world, 200);
+    assert_eq!(camp.trade.events.fortress.as_ref().unwrap().parts.len(), 2);
+    world.blocks.clear();
+    camp.events_step(&mut world, 300);
+    assert!(camp.trade.events.fortress.is_none());
+    assert!(camp.trade.events.markers.iter().all(|m| m.id != fortress::MARKER_ID));
+}
+
+#[test]
+fn field_fortress_without_room_cools_down() {
+    let mut camp = test_camp(5);
+    let mut world = EventMockWorld { structure_size: Some([13, 7, 13]), structure_blocked: true, ..Default::default() };
+    assert!(camp.fire_event_by_id(&mut world, 100, "field_fortress", None).is_err());
+    assert!(camp.trade.events.fortress.is_none());
+    let def = camp.event_registry().get("field_fortress").unwrap().clone();
+    assert!(camp.event_cooldown_left(&def, 101) > 0);
+}
+
+#[test]
+fn every_enemy_faction_has_a_fortress_template_on_disk() {
+    for style in fortress::STYLES {
+        let id = fortress::template(style);
+        let path = id.strip_prefix("foundry_settlements:").unwrap();
+        let file = format!("{}/data/foundry_settlements/structure/{path}.nbt", env!("CARGO_MANIFEST_DIR"));
+        assert!(std::path::Path::new(&file).is_file(), "{file}");
+    }
+}
+
 const WINTER_AT: u64 = 1_000;
 
 fn wintered_camp() -> Camp {
@@ -1573,4 +1757,65 @@ fn meteorite_spares_built_blocks() {
     assert!(camp.trade.events.markers.is_empty());
     assert!(camp.rt.jail.notes.is_empty());
     assert!(w.set_blocks.is_empty());
+}
+
+fn crypt_buried() -> (Camp, EventMockWorld) {
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld::default();
+    camp.fire_event_by_id(&mut world, 100, "sealed_crypt", None).unwrap();
+    world.blocks = world.set_blocks.clone();
+    (camp, world)
+}
+
+#[test]
+fn sealed_crypt_is_buried_once_with_loot_and_stays_quiet() {
+    let (mut camp, mut world) = crypt_buried();
+    let crypt = camp.trade.events.crypt.clone().unwrap();
+    assert!(!crypt.opened);
+    assert_eq!(crypt.at[1], 64 - sealed_crypt::COVER - sealed_crypt::SIZE[1]);
+    for (p, id) in sealed_crypt::shell(crypt.at) {
+        assert_eq!(world.set_blocks.get(&p).map(String::as_str), Some(id));
+    }
+    assert_eq!(world.crates.len(), 1);
+    assert!(camp.trade.events.markers.iter().any(|m| m.id == sealed_crypt::MARKER_ID));
+    camp.events_step(&mut world, 101);
+    assert!(world.spawned_mobs.is_empty() && camp.trade.guests.is_empty());
+    assert!(camp.fire_event_by_id(&mut world, 100 + 40 * DAY, "sealed_crypt", None).is_err());
+    let saved = serde_json::to_string(&camp.trade.events).unwrap();
+    assert_eq!(serde_json::from_str::<EventState>(&saved).unwrap().crypt, Some(crypt));
+}
+
+#[test]
+fn opening_the_sealed_crypt_wakes_guards_once_and_may_free_a_survivor() {
+    let (mut camp, mut world) = crypt_buried();
+    camp.trade.events.crypt.as_mut().unwrap().survivor = true;
+    let (breach, _) = sealed_crypt::shell(camp.trade.events.crypt.as_ref().unwrap().at).next().unwrap();
+    world.blocks.insert(breach, "minecraft:air".into());
+    camp.events_step(&mut world, 101);
+    camp.events_step(&mut world, 102);
+    assert_eq!(world.spawned_mobs.len(), 1);
+    assert_eq!(world.spawned_mobs[0].0, sealed_crypt::GUARD);
+    assert_eq!(camp.trade.guests.len(), 1);
+    assert!(matches!(camp.trade.guests[0].role, Role::Survivor { rescue: Rescue::Down, .. }));
+    let crypt = camp.trade.events.crypt.as_ref().unwrap();
+    assert!(crypt.opened && !crypt.survivor);
+    assert!(!camp.trade.events.markers.iter().any(|m| m.id == sealed_crypt::MARKER_ID));
+}
+
+#[test]
+fn sealed_crypt_is_refused_when_another_camp_has_it_or_the_ground_is_built_on() {
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld::default();
+    camp.rt.crypt_elsewhere = true;
+    assert!(camp.fire_event_by_id(&mut world, 100, "sealed_crypt", None).is_err());
+    camp.rt.crypt_elsewhere = false;
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld::default();
+    for x in -40..=40 {
+        for z in -40..=40 {
+            world.blocks.insert([x, 60, z], "minecraft:oak_planks".into());
+        }
+    }
+    assert!(camp.fire_event_by_id(&mut world, 100, "sealed_crypt", None).is_err());
+    assert!(world.set_blocks.is_empty() && camp.trade.events.crypt.is_none());
 }

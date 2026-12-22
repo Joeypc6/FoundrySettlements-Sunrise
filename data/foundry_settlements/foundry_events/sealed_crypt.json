@@ -1,0 +1,15 @@
+{
+  "category": "neutral",
+  "weight": 1.0,
+  "cooldown_days": 15,
+  "min_colonists": 3,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_sealed_crypt",
+    "fallback": "Scouts found signs of a sealed crypt underground nearby. Break its seal to see what sleeps inside.",
+    "kind": "neutral"
+  },
+  "effects": [
+    { "type": "sealed_crypt" }
+  ]
+}

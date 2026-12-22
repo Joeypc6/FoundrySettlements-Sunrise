@@ -664,6 +664,8 @@ pub struct Runtime {
     pub(crate) totem_spent: bool,
     /// EV32: whether the world may change now, and the drawn event's seed until the world applies it.
     pub politics_ready: bool,
+    /// EV29: another camp in the world already holds the one sealed crypt.
+    pub crypt_elsewhere: bool,
     pub politics: Option<u64>,
     /// Colonies this camp ranks as enemies (`allegiance::Relations`).
     pub hostile_colonies: Vec<u32>,
@@ -1090,6 +1092,8 @@ pub struct Camp {
     /// #524: the player's explicit furnace orders.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub furnace_orders: Vec<super::furnace_orders::FurnaceOrder>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub machine_runs: Vec<super::recipes::run::MachineRun>,
     /// #682: colonists' requests, promises and their log.
     #[serde(default, skip_serializing_if = "super::colonist_requests::RequestBook::is_empty")]
     pub asks: super::colonist_requests::RequestBook,
@@ -1150,6 +1154,9 @@ pub struct Camp {
     /// The banner patterns the player ordered at the colony's looms.
     #[serde(default, skip_serializing_if = "super::loom_orders::LoomBills::is_empty")]
     pub looming: super::loom_orders::LoomBills,
+    /// #526: the potions and enchantments the player ordered.
+    #[serde(default, skip_serializing_if = "super::arcana_orders::ArcanaBills::is_empty")]
+    pub arcana: super::arcana_orders::ArcanaBills,
     /// BN1: the prosthetics and bionics on order at the fabrication benches.
     #[serde(default, skip_serializing_if = "super::fabrication::Orders::is_empty")]
     pub fabrication: super::fabrication::Orders,
@@ -1394,6 +1401,7 @@ impl Camp {
             mining: Default::default(),
             crafting: Default::default(),
             furnace_orders: Vec::new(),
+            machine_runs: Vec::new(),
             asks: Default::default(),
             diet: Default::default(),
             needs: Default::default(),
@@ -1411,6 +1419,7 @@ impl Camp {
             studio: Default::default(),
             sewing: Default::default(),
             looming: Default::default(),
+            arcana: Default::default(),
             fabrication: Default::default(),
             butcher_bills: Default::default(),
             mind_rules: Default::default(),
@@ -4689,6 +4698,10 @@ impl Camp {
                     Ok(true)
                 }
             }
+            Action::MachineRun { run } => {
+                let at = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| s.at).ok_or(Reason::NoStation)?;
+                self.work_machine_run(i, w, *run, at, now)
+            }
             Action::Put { to, face, item, count } => {
                 let have = w.cargo(id).get(item).copied().unwrap_or(0);
                 let want = (*count).min(have);
@@ -4970,6 +4983,7 @@ impl Camp {
                 self.garment_crafted(i, w, &recipe.output, now);
                 self.sew_order_crafted(i, &recipe.output);
                 self.loom_order_crafted(i, recipe);
+                self.arcana_crafted(i, recipe);
                 if let Some(kind) = [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel, ToolKind::Hoe, ToolKind::Shears, ToolKind::Sword]
                     .into_iter()
                     .find(|k| k.matches(&recipe.output))
@@ -6950,6 +6964,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Collect { item } => line!("job.foundry_settlements.collect", "Pick up %s", Arg::item(item)),
         Detail::MachineLoad { item, .. } => line!("job.foundry_settlements.load", "Load %s", Arg::item(item)),
         Detail::MachineUnload { item, .. } => line!("job.foundry_settlements.unload", "Unload %s", Arg::item(item)),
+        Detail::MachineRun { .. } => line!("job.foundry_settlements.machine_run", "Run a machine at %s", at(job.at)),
         Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", short(kind)),
         Detail::Tidy { block, .. } if super::beauty::is_filth_block(block) => {
             let name = super::filth::Kind::of_block(block).map_or_else(|| Arg::item(block), |k| k.line().into());

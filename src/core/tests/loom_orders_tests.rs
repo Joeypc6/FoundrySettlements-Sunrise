@@ -186,3 +186,34 @@ fn each_banner_of_an_order_gets_one_layer_on_its_own_plain_banner() {
     assert!(done, "stock {:?}, {}", m.containers[&STOCK], camp.colonists[0].status);
     assert_eq!(m.patterned_stored[&(STOCK, BANNER.to_owned())], 3);
 }
+
+#[test]
+fn a_layered_order_uses_one_dye_per_layer_and_returns_each_pattern_item() {
+    let (mut m, mut camp) = world(&[("minecraft:flower", Some(FLOWER_ITEM)), ("minecraft:circle", None)]);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    place_loom(&mut m);
+    stock_up(&mut m, &[(BANNER, 1), (DYE, 3), (FLOWER_ITEM, 1)]);
+    assert_eq!(camp.add_banner_layer("minecraft:circle", "red"), None, "no order yet");
+    camp.order_banner("minecraft:flower", "red", 1);
+    assert_eq!(camp.add_banner_layer("minecraft:circle", "red"), Some(2));
+    assert_eq!(camp.add_banner_layer("minecraft:flower", "red"), Some(3));
+    let back: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert_eq!(back.looming, camp.looming);
+    let done = run(&mut camp, &mut m, 6000, |c, m| {
+        c.looming.orders.is_empty() && in_stock(m, BANNER) == 1 && in_stock(m, FLOWER_ITEM) == 1
+    });
+    assert!(done, "stock {:?}, {}", m.containers[&STOCK], camp.colonists[0].status);
+    assert_eq!(in_stock(&m, DYE), 0);
+}
+
+#[test]
+fn a_banner_holds_at_most_six_layers() {
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.order_banner("minecraft:circle", "red", 1);
+    for n in 2..=crate::core::loom_orders::MAX_LAYERS {
+        assert_eq!(camp.add_banner_layer("minecraft:circle", "red"), Some(n));
+    }
+    assert_eq!(camp.add_banner_layer("minecraft:circle", "red"), None);
+    assert_eq!(camp.order_banner("minecraft:circle", "red", 1), 1);
+    assert_eq!(camp.looming.orders.len(), 2, "a plain order never merges into a layered one");
+}

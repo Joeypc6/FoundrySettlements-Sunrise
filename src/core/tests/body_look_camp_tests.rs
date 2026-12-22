@@ -138,3 +138,16 @@ fn strip_unwearable_removes_boots_after_leg_lost() {
     let worn = m2.equipment(c2);
     assert!(!worn.contains_key(&Slot::Feet) && worn.contains_key(&Slot::Legs), "{worn:?}");
 }
+
+#[test]
+fn window_says_why_hands_limit_the_colonist() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let text = |camp: &Camp| crate::core::body_sheet::lines(camp, &camp.colonists[0]).iter().map(|l| l.to_english()).collect::<Vec<_>>().join("\n");
+    assert!(!text(&camp).contains("hand"));
+    for (side, want) in [(Side::Right, "needs two hands"), (Side::Left, "No working hand")] {
+        let body = &mut camp.colonists[0].body;
+        body.force_state(body.find(Kind::Arm, side).unwrap(), State::Missing);
+        assert!(text(&camp).contains(want));
+    }
+}

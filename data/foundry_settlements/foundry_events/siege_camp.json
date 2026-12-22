@@ -1,0 +1,15 @@
+{
+  "category": "threat_big",
+  "weight": 0.6,
+  "cooldown_days": 30,
+  "min_colonists": 5,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_siege_camp",
+    "fallback": "A hostile faction is pitching a siege camp outside the colony. Break all its supply barrels to end the siege.",
+    "kind": "bad"
+  },
+  "effects": [
+    { "type": "siege_camp" }
+  ]
+}

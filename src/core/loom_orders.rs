@@ -4,7 +4,7 @@
 
 use super::camp::{Camp, TaskKind};
 use super::jobs::{Detail, Job, JobKey};
-use super::{LoomRecipe, Recipe, RecipeExecution, World};
+use super::{LoomLayer, LoomRecipe, Recipe, RecipeExecution, World};
 use serde::{Deserialize, Serialize};
 
 /// Banners one order holds at most.
@@ -30,13 +30,18 @@ pub const COLORS: [&str; 16] = [
     "black",
 ];
 
-/// `left` banners still to get the `pattern` layer in `color`.
+/// Layers one banner can carry, as at the game's loom.
+pub const MAX_LAYERS: usize = 6;
+
+/// `left` banners still to get the `pattern` layer in `color`, then the `more` layers on top.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoomOrder {
     pub id: u32,
     pub pattern: String,
     pub color: String,
     pub left: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,7 +69,7 @@ impl Camp {
             .looming
             .orders
             .iter_mut()
-            .find(|o| o.pattern == pattern && o.color == color)
+            .find(|o| o.pattern == pattern && o.color == color && o.more.is_empty())
         {
             o.left = o.left.saturating_add(count).min(MAX_PER_ORDER);
             return o.left;
@@ -77,10 +82,21 @@ impl Camp {
                 pattern: pattern.to_owned(),
                 color: color.to_owned(),
                 left,
+                more: Vec::new(),
             });
             return left;
         }
         0
+    }
+
+    /// Adds one more layer to every banner of the newest order; its layer count, or None without room or an order.
+    pub fn add_banner_layer(&mut self, pattern: &str, color: &str) -> Option<usize> {
+        let o = self.looming.orders.last_mut()?;
+        if !COLORS.contains(&color) || o.more.len() + 1 >= MAX_LAYERS {
+            return None;
+        }
+        o.more.push((pattern.to_owned(), color.to_owned()));
+        Some(o.more.len() + 1)
     }
 
     /// Takes `count` banners off the order; the banners still on order.
@@ -131,7 +147,17 @@ impl Camp {
             let Some(pattern_item) = w.banner_pattern(&o.pattern) else {
                 continue;
             };
-            let dye = format!("minecraft:{}_dye", o.color);
+            let Some(more) = o
+                .more
+                .iter()
+                .map(|(pattern, color)| {
+                    let pattern_item = w.banner_pattern(pattern)?;
+                    Some(LoomLayer { pattern: pattern.clone(), color: color.clone(), pattern_item })
+                })
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
             let Some(banner) = banners
                 .iter()
                 .find(|(_, n)| **n > 0)
@@ -139,8 +165,20 @@ impl Camp {
             else {
                 continue;
             };
-            let mut inputs = vec![(banner.clone(), 1), (dye, 1)];
-            inputs.extend(pattern_item.clone().map(|i| (i, 1)));
+            let execution = LoomRecipe {
+                pattern: o.pattern.clone(),
+                color: o.color.clone(),
+                pattern_item,
+                more,
+                station: Some(at),
+            };
+            let mut dyes = super::Counts::new();
+            for (_, color, _) in execution.layers() {
+                *dyes.entry(format!("minecraft:{color}_dye")).or_default() += 1;
+            }
+            let mut inputs = vec![(banner.clone(), 1)];
+            inputs.extend(dyes);
+            inputs.extend(execution.kept_items().into_iter().map(|i| (i.to_owned(), 1)));
             if !inputs
                 .iter()
                 .all(|(i, n)| stock.get(i).copied().unwrap_or(0) >= *n)
@@ -155,12 +193,6 @@ impl Camp {
                     *have -= n;
                 }
             }
-            let execution = LoomRecipe {
-                pattern: o.pattern.clone(),
-                color: o.color.clone(),
-                pattern_item,
-                station: Some(at),
-            };
             let recipe = Recipe {
                 inputs,
                 output: banner,
@@ -190,11 +222,19 @@ impl Camp {
             .looming
             .orders
             .iter()
-            .find(|o| o.id == order && o.pattern == step.pattern && o.color == step.color)
+            .find(|o| {
+                let layers = std::iter::once((&o.pattern, &o.color)).chain(o.more.iter().map(|(p, c)| (p, c)));
+                o.id == order && layers.map(|(p, c)| (p.as_str(), c.as_str())).eq(step.layers().map(|(p, c, _)| (p, c)))
+            })
         else {
             return;
         };
-        let (pattern, color) = (o.pattern.clone(), o.color.clone());
-        self.cancel_banner(&pattern, &color, 1);
+        let id = o.id;
+        self.looming.orders.retain_mut(|o| {
+            if o.id == id {
+                o.left = o.left.saturating_sub(1);
+            }
+            o.left > 0
+        });
     }
 }

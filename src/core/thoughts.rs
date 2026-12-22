@@ -230,6 +230,17 @@ pub const ASH_SICKNESS: ThoughtDef = ThoughtDef {
     nullified_by: &[],
 };
 
+pub const CURSED: ThoughtDef = ThoughtDef {
+    key: "cursed",
+    lang: "thought.foundry_settlements.cursed",
+    en: "Under a curse",
+    raw: -5,
+    span: DAY,
+    stack_limit: 1,
+    stack_mult: DEFAULT_MULT,
+    nullified_by: &[],
+};
+
 /// Every def the engine can name by key (lanes add theirs here).
 pub const KNOWN: &[&ThoughtDef] = &[
     &CATHARSIS,
@@ -244,6 +255,7 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &SLEPT_HOT,
     &ASH_OUTDOORS,
     &ASH_SICKNESS,
+    &CURSED,
     &IN_DARKNESS,
     &BROWNOUT_DARKNESS,
     &BROWNOUT_FOOD_RISK,

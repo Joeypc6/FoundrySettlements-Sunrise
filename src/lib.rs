@@ -606,8 +606,9 @@ impl Hooks for Mod {
     }
 
     fn screen_key_pressed_pre(&self, host: &mut dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
-        if engine::keys::screen_key(host, event) == Flow::Cancel { return Flow::Cancel; }
-        engine::window::key_pressed(event)
+        // A focused search box takes its letters before the key bindings do.
+        if engine::window::key_pressed(host, event) == Flow::Cancel { return Flow::Cancel; }
+        engine::keys::screen_key(host, event)
     }
 
     fn screen_render_pre(&self, _host: &dyn ClientHost, event: &mut ScreenRenderPreEvent<'_>) -> Flow {

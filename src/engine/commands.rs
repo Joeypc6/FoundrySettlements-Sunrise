@@ -796,6 +796,35 @@ fn smelt_lines(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item:
     }).collect()
 }
 
+/// `foundry machine run <recipe> <runs>` (#709): queues a server recipe on a camp machine.
+fn machine_run_cmd(host: &mut dyn ServerHost, source: &CommandSource, recipe: &str, runs: u64) -> Answer {
+    use crate::core::recipes::run::BatchError;
+    let Some(registry) = super::recipes::registry() else {
+        return fail(tr!("message.foundry_settlements.recipes_stats_unavailable", "Recipe snapshot unavailable; wait for the server recipe capture to finish."));
+    };
+    with_view(host, source, |camp, w| {
+        vec![match camp.start_recipe_run(&*w, &registry, recipe, runs) {
+            Ok(run) => tr!("message.foundry_settlements.machine_started", "Machine batch %s queued.", run),
+            Err(BatchError::Missing) => tr!("message.foundry_settlements.machine_missing", "The stores lack an ingredient."),
+            Err(BatchError::NoMachine) => tr!("message.foundry_settlements.machine_none", "The colony has no machine for that recipe."),
+            Err(BatchError::TooMany) => tr!("message.foundry_settlements.machine_too_many", "Too many machine batches are open."),
+            Err(BatchError::TooLarge) => tr!("message.foundry_settlements.machine_too_large", "That is more than one stack per slot."),
+            Err(BatchError::UnknownRecipe | BatchError::NotAMachine | BatchError::Unsupported) => tr!("message.foundry_settlements.machine_recipe", "That recipe cannot be run in a machine."),
+        }]
+    })
+}
+
+/// `foundry machine cancel <run>` (#709).
+fn machine_cancel_cmd(host: &mut dyn ServerHost, source: &CommandSource, run: u32) -> Answer {
+    with_camp(host, source, |host, camp| {
+        if !camp.cancel_machine_run(run) {
+            return fail(tr!("message.foundry_settlements.machine_unknown", "No such machine batch."));
+        }
+        say(host, tr!("message.foundry_settlements.machine_cancelled", "Machine batch %s cancelled.", run));
+        Ok(1)
+    })
+}
+
 /// `foundry mine [ask|later|never]` (#511): the colony's answer to starting a mine.
 fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&str>) -> Answer {
     let player = player_of(source)?;
@@ -1064,6 +1093,25 @@ fn tailor(host: &mut dyn ServerHost, source: &CommandSource, item: Option<String
     })
 }
 
+/// `/foundry loom layer <pattern> <color>`: one more layer on top of the newest banner order.
+fn loom_layer(host: &mut dyn ServerHost, source: &CommandSource, pattern: String, color: String) -> Answer {
+    with_camp(host, source, |host, camp| {
+        let pattern = if pattern.contains(':') { pattern } else { format!("minecraft:{pattern}") };
+        if !crate::core::loom_orders::COLORS.contains(&color.as_str()) {
+            return fail(tr!("message.foundry_settlements.loom_bad_color", "Colour is one of: %s", crate::core::loom_orders::COLORS.join(", ")));
+        }
+        if super::loom::pattern_item(&*host, &pattern).is_none() {
+            let names: Vec<String> = super::loom::pattern_ids(&*host).iter().map(|id| short(id).to_owned()).collect();
+            return fail(tr!("message.foundry_settlements.loom_bad_pattern", "Patterns: %s", names.join(", ")));
+        }
+        let Some(layers) = camp.add_banner_layer(&pattern, &color) else {
+            return fail(tr!("message.foundry_settlements.loom_no_layer", "Order a banner first; a banner holds at most %s layers.", crate::core::loom_orders::MAX_LAYERS.to_string()));
+        };
+        say(host, tr!("message.foundry_settlements.loom_layer_added", "Added %s %s; the newest banner order now has %s layers.", short(&pattern).to_owned(), color, layers.to_string()));
+        Ok(layers as i32)
+    })
+}
+
 /// `/foundry loom [pattern color [count]]`: the banner orders; with a pattern and a colour orders `count` banners
 /// with that layer (default 1, 0 withdraws them). Three usages, as `tailor` has.
 fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(String, String)>, count: u32) -> Answer {
@@ -1086,8 +1134,56 @@ fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(Stri
         }
         for o in &camp.looming.orders {
             say(host, tr!("message.foundry_settlements.loom_set", "Loom order: %s %s x%s.", short(&o.pattern).to_owned(), o.color.clone(), o.left));
+            for (pattern, color) in &o.more {
+                say(host, tr!("message.foundry_settlements.loom_more", "  + %s %s", short(pattern).to_owned(), color.clone()));
+            }
         }
         Ok(camp.looming.orders.len() as i32)
+    })
+}
+
+/// `/foundry brew [potion [count]]`: the potion orders; a count of 0 withdraws one.
+fn brew(host: &mut dyn ServerHost, source: &CommandSource, potion: Option<String>, count: u32) -> Answer {
+    use crate::core::arcana_orders::{POTIONS, reagent};
+    with_camp(host, source, |host, camp| {
+        if let Some(potion) = potion {
+            if reagent(&potion).is_none() {
+                let names: Vec<&str> = POTIONS.iter().map(|(p, _)| *p).collect();
+                return fail(tr!("message.foundry_settlements.brew_bad_potion", "Potions: %s", names.join(", ")));
+            }
+            let left = if count == 0 { camp.cancel_brew(&potion, u32::MAX) } else { camp.order_brew(&potion, count) };
+            say(host, tr!("message.foundry_settlements.brew_set", "Brewing order: %s x%s.", short(&potion).to_owned(), left));
+            return Ok(left as i32);
+        }
+        if camp.arcana.brews.is_empty() {
+            say(host, tr!("message.foundry_settlements.brew_none", "No brewing orders."));
+        }
+        for o in &camp.arcana.brews {
+            say(host, tr!("message.foundry_settlements.brew_set", "Brewing order: %s x%s.", short(&o.potion).to_owned(), o.left));
+        }
+        Ok(camp.arcana.brews.len() as i32)
+    })
+}
+
+/// `/foundry enchant [item tier [count]]`: the enchanting orders; a count of 0 withdraws one.
+fn enchant(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(String, u8)>, count: u32) -> Answer {
+    with_camp(host, source, |host, camp| {
+        if let Some((item, tier)) = order {
+            let item = if item.contains(':') { item } else { format!("minecraft:{item}") };
+            if crate::core::arcana_orders::enchants_for(&item, tier).is_empty() {
+                return fail(tr!("message.foundry_settlements.enchant_bad_item", "The table cannot enchant that."));
+            }
+            let left = if count == 0 { camp.cancel_enchant(&item, tier, u32::MAX) } else { camp.order_enchant(&item, tier, count) };
+            say(host, tr!("message.foundry_settlements.enchant_set", "Enchanting order: %s tier %s x%s.", short(&item).to_owned(), u32::from(tier), left));
+            return Ok(left as i32);
+        }
+        if camp.arcana.enchants.is_empty() {
+            say(host, tr!("message.foundry_settlements.enchant_none", "No enchanting orders."));
+        }
+        for o in &camp.arcana.enchants {
+            say(host, tr!("message.foundry_settlements.enchant_set", "Enchanting order: %s tier %s x%s.", short(&o.item).to_owned(), u32::from(o.tier), o.left));
+        }
+        Ok(camp.arcana.enchants.len() as i32)
     })
 }
 
@@ -2382,7 +2478,22 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         // AP debug: the sewing orders; with an item (`<material>_<kind>`, e.g. `wool_shirt`) orders `count`
         // of it (default 1, 0 withdraws it).
+        Command::op("foundry brew", 2).executes(|host, source, _| brew(host, source, None, 1)),
+        Command::op("foundry brew <potion:word>", 2).executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), 1)),
+        Command::op("foundry brew <potion:word> <count:integer(0,16)>", 2)
+            .executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), int(cmd, "count").unwrap_or(1).max(0) as u32)),
+        Command::op("foundry enchant", 2).executes(|host, source, _| enchant(host, source, None, 1)),
+        Command::op("foundry enchant <item:word> <tier:integer(1,3)>", 2).executes(|host, source, cmd| {
+            enchant(host, source, word(cmd, "item").map(|i| (i.to_owned(), int(cmd, "tier").unwrap_or(1) as u8)), 1)
+        }),
+        Command::op("foundry enchant <item:word> <tier:integer(1,3)> <count:integer(0,16)>", 2).executes(|host, source, cmd| {
+            enchant(host, source, word(cmd, "item").map(|i| (i.to_owned(), int(cmd, "tier").unwrap_or(1) as u8)), int(cmd, "count").unwrap_or(1).max(0) as u32)
+        }),
         Command::op("foundry loom", 2).executes(|host, source, _| loom(host, source, None, 1)),
+        Command::op("foundry loom layer <pattern:word> <color:word>", 2).executes(|host, source, cmd| {
+            let text = |name| word(cmd, name).map(str::to_owned).unwrap_or_default();
+            loom_layer(host, source, text("pattern"), text("color"))
+        }),
         Command::op("foundry loom <pattern:word> <color:word>", 2)
             .executes(|host, source, cmd| loom(host, source, word(cmd, "pattern").zip(word(cmd, "color")).map(|(p, c)| (p.to_owned(), c.to_owned())), 1)),
         Command::op("foundry loom <pattern:word> <color:word> <count:integer(0,16)>", 2).executes(|host, source, cmd| {
@@ -2945,6 +3056,12 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
         Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {
+            machine_run_cmd(host, source, id(cmd, "recipe").unwrap_or_default(), int(cmd, "runs").unwrap_or(1).max(1) as u64)
+        }),
+        Command::op("foundry machine cancel <run:integer(1,2147483647)>", 2).executes(|host, source, cmd| {
+            machine_cancel_cmd(host, source, int(cmd, "run").unwrap_or(0).max(0) as u32)
+        }),
         Command::new("foundry mine").executes(|host, source, _| mine_cmd(host, source, None)),
         Command::new("foundry mine <answer:word>").executes(|host, source, cmd| mine_cmd(host, source, word(cmd, "answer"))),
         Command::new("foundry mine spot <camp:word>").executes(|host, source, cmd| {
@@ -3918,6 +4035,15 @@ mod kidnap_k11_command_tests {
             .into_iter()
             .find(|(usage, _)| usage == "foundry recipes stats");
         assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
+    }
+
+    #[test]
+    fn machine_commands_require_operator_level_two() {
+        let commands = registered_commands();
+        for usage in ["foundry machine run <recipe:id> <runs:integer(1,64)>", "foundry machine cancel <run:integer(1,2147483647)>"] {
+            let op = commands.iter().find(|(u, _)| u == usage).map(|(_, op)| *op);
+            assert_eq!(op, Some(Some(2)), "{usage}");
+        }
     }
 
     #[test]

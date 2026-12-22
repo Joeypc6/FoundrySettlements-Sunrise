@@ -1,0 +1,15 @@
+{
+  "category": "threat_small",
+  "weight": 0.4,
+  "cooldown_days": 60,
+  "min_colonists": 3,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_curse_stone",
+    "fallback": "A curse stone has risen far from the colony. Follow the map marker and break it to lift the curse.",
+    "kind": "bad"
+  },
+  "effects": [
+    { "type": "curse_stone" }
+  ]
+}

@@ -113,6 +113,10 @@ pub enum JobKey {
     SewOrder { order: u32 },
     /// One layer of the player's loom order `order` (see `loom_orders`).
     LoomOrder { order: u32 },
+    /// One brew of the potion order `order` (see `arcana_orders`).
+    BrewOrder { order: u32 },
+    /// One piece of the enchanting order `order`.
+    EnchantOrder { order: u32 },
     /// Craft a staple (`item`: planks, sticks, torches) from stock.
     Make { item: String },
     /// Make a work of art and set it at `pos`.
@@ -169,6 +173,8 @@ pub enum JobKey {
     Fill { order: u32, pos: Pos },
     /// A player's targeted block order (see [`BlockOrder`]).
     BlockOrder { order: u32 },
+    /// #709: carry out machine batch `run`.
+    MachineRun { run: u32 },
 }
 
 impl JobKey {
@@ -186,12 +192,12 @@ impl JobKey {
             JobKey::Treat { .. } | JobKey::Revive { .. } => Work::Doctor,
             JobKey::Study { .. } => Work::Research,
             JobKey::Breed { .. } | JobKey::Shear { .. } => Work::Ranch,
-            JobKey::MachineLoad { .. } | JobKey::MachineUnload { .. } => Work::Operate,
+            JobKey::MachineLoad { .. } | JobKey::MachineUnload { .. } | JobKey::MachineRun { .. } => Work::Operate,
             JobKey::Extinguish { .. } | JobKey::BeatOut { .. } => Work::Firefight,
             JobKey::Hunt { .. } => Work::Hunt,
             JobKey::Tidy { .. } | JobKey::Undertake { .. } => Work::Clean,
             JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } => Work::Tailor,
-            JobKey::Make { .. } => Work::Craft,
+            JobKey::Make { .. } | JobKey::BrewOrder { .. } | JobKey::EnchantOrder { .. } => Work::Craft,
             JobKey::Decorate { .. } => Work::Art,
             JobKey::Fish { .. } => Work::Fish,
             JobKey::Sculpt { .. } => Work::Art,
@@ -286,6 +292,7 @@ pub enum Detail {
     Collect { item: String },
     MachineLoad { item: String, face: Face, count: u32 },
     MachineUnload { item: String, face: Face, count: u32 },
+    MachineRun { run: u32 },
     Hunt { kind: String },
     /// Litter of this block id, in a place of cleaning rank `rank` (`chores::clean_rank`).
     Tidy { block: String, rank: u8 },
@@ -348,6 +355,8 @@ pub enum Action {
     BatterySwapReturn { swap: BatterySwap },
     ServiceConverter { pos: Pos },
     Trade { trader: u128, item: String, count: u32, buy: bool },
+    /// Load, watch and empty the machine at the stage's position.
+    MachineRun { run: u32 },
     Take {
         from: Pos,
         face: Face,

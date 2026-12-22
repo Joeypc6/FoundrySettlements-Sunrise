@@ -35,6 +35,10 @@ struct Trip {
     detours: u8,
     detour_until: u64,
     off_rail: u32,
+    /// The stock item still to be set down at `entry`; `vehicle` is 0 until then.
+    supply: Option<String>,
+    /// The item of a vehicle this trip set down, returned when the trip ends.
+    placed: Option<ItemStack>,
 }
 
 #[derive(Default)]
@@ -195,6 +199,7 @@ fn plan(
     rider: EntityRef,
     request: &RouteRequest,
     taken: &[u128],
+    stockpiles: &[Pos],
     now: u64,
 ) -> Option<Trip> {
     let at = rider.position(&*host)?;
@@ -204,6 +209,68 @@ fn plan(
     }
     plan_boat(host, level, rider, request, start, taken, now)
         .or_else(|| plan_cart(host, level, rider, request, at, taken, now))
+        .or_else(|| supply_boat(host, level, rider, request, start, stockpiles, now))
+        .or_else(|| supply_cart(host, level, rider, request, at, stockpiles, now))
+}
+
+fn supply_boat(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    rider: EntityRef,
+    request: &RouteRequest,
+    start: Pos,
+    stockpiles: &[Pos],
+    now: u64,
+) -> Option<Trip> {
+    let crossing = v::plan_crossing(start, request.goal, |x, z| {
+        column(&*host, level, x, z, start[1])
+    })?;
+    let rider_uuid = rider.uuid(host)?;
+    let at = rider.position(&*host)?;
+    let item = super::vehicle_stock::fetch(host, level, rider_uuid, at, stockpiles, v::is_boat)?;
+    let mut trip = new_trip(
+        level,
+        rider_uuid,
+        0,
+        Kind::Boat,
+        request.goal,
+        crossing.entry,
+        crossing.exit,
+        Vec::new(),
+        now,
+    );
+    trip.supply = Some(item);
+    Some(trip)
+}
+
+fn supply_cart(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    rider: EntityRef,
+    request: &RouteRequest,
+    at: [f64; 3],
+    stockpiles: &[Pos],
+    now: u64,
+) -> Option<Trip> {
+    let here = at.map(|c| c.floor() as i32);
+    let cell = v::nearest_rail(here, |p| rail_shape(&*host, level, p).is_some())?;
+    let path = rail_route(&*host, level, cell, request, at)?;
+    let rider_uuid = rider.uuid(host)?;
+    let item = super::vehicle_stock::fetch(host, level, rider_uuid, at, stockpiles, v::is_cart)?;
+    let (entry, exit) = (path[0], *path.last()?);
+    let mut trip = new_trip(
+        level,
+        rider_uuid,
+        0,
+        Kind::Cart,
+        request.goal,
+        entry,
+        exit,
+        path,
+        now,
+    );
+    trip.supply = Some(item);
+    Some(trip)
 }
 
 fn new_trip(
@@ -237,6 +304,8 @@ fn new_trip(
         detours: 0,
         detour_until: 0,
         off_rail: 0,
+        supply: None,
+        placed: None,
     }
 }
 
@@ -370,6 +439,7 @@ pub fn tick(
     now: u64,
     requests: &[RouteRequest],
     colonists: &[u128],
+    stockpiles: &[(u32, Vec<Pos>)],
 ) {
     NAV.with(|nav| prune_other_levels(&mut nav.borrow_mut(), level));
     adopt_orphans(host, level, now, colonists);
@@ -411,7 +481,11 @@ pub fn tick(
                 .map(|t| t.vehicle)
                 .collect::<Vec<_>>()
         });
-        let trip = plan(host, level, rider, request, &taken, now);
+        let own = stockpiles
+            .iter()
+            .find(|(colony, _)| *colony == request.colony)
+            .map_or(&[][..], |(_, piles)| piles.as_slice());
+        let trip = plan(host, level, rider, request, &taken, own, now);
         NAV.with(|nav| {
             let mut nav = nav.borrow_mut();
             match trip {
@@ -425,7 +499,13 @@ pub fn tick(
         if trip.phase == Phase::Ride && now.saturating_sub(trip.refreshed) > 2 {
             trip.exit_requested = true;
         }
-        step(host, trip, now)
+        let keep = step(host, trip, now);
+        if !keep {
+            if let Some(stack) = trip.placed.take() {
+                super::vehicle_stock::pick_up(host, trip.level, trip.rider, trip.vehicle, stack);
+            }
+        }
+        keep
     });
     NAV.with(|nav| nav.borrow_mut().trips = trips);
 }
@@ -671,6 +751,9 @@ fn approach(
     now: u64,
 ) -> bool {
     let level = trip.level;
+    if trip.supply.is_some() {
+        return set_down(host, trip, rider, now);
+    }
     let Some(vehicle) = vehicle else {
         return false;
     };
@@ -725,6 +808,56 @@ fn approach(
     trip.started = now;
     trip.refreshed = now;
     trip.watch = v::Watch::new(b, now);
+    true
+}
+
+/// Walks a rider with a stock vehicle to the entry, then sets the vehicle down there.
+fn set_down(host: &mut dyn ServerHost, trip: &mut Trip, rider: EntityRef, now: u64) -> bool {
+    let level = trip.level;
+    let kept = now.saturating_sub(trip.refreshed) <= 1
+        && now.saturating_sub(trip.started) <= v::APPROACH_TICKS
+        && rider.is_passenger(&*host) == Some(false);
+    let Some(at) = rider.position(&*host) else {
+        return false;
+    };
+    if kept
+        && ((at[1] - f64::from(trip.entry[1])).abs() > 3.0
+            || v::horizontal(at, v::center(trip.entry)).powi(2) > v::BOARD_BLOCKS_SQ)
+    {
+        return true;
+    }
+    let spot = match trip.kind {
+        Kind::Boat => v::launch_cell(trip.entry, trip.exit, |p| {
+            block_id(&*host, level, p).as_deref() == Some("minecraft:water")
+        })
+        .map(|p| [f64::from(p[0]) + 0.5, f64::from(p[1]) + 0.9, f64::from(p[2]) + 0.5]),
+        Kind::Cart => rail_shape(&*host, level, trip.entry).map(|_| {
+            let c = v::center(trip.entry);
+            [c[0], c[1] + 0.0625, c[2]]
+        }),
+    };
+    let item = trip.supply.take();
+    let placed = match (kept, spot, item) {
+        (true, Some(spot), Some(item)) => {
+            super::vehicle_stock::place(host, level, trip.rider, &item, spot)
+        }
+        _ => None,
+    };
+    let Some((vehicle, stack)) = placed else {
+        NAV.with(|nav| {
+            start_cooldown(
+                &mut nav.borrow_mut(),
+                level,
+                trip.rider,
+                now,
+                v::COOLDOWN_TICKS,
+            )
+        });
+        return false;
+    };
+    trip.vehicle = vehicle;
+    trip.placed = Some(stack);
+    trip.started = now;
     true
 }
 
