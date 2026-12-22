@@ -3683,6 +3683,7 @@
   "message.foundry_settlements.event_long_winter": "Uzun bir kış başladı: hava daha soğuk ve karanlık, vahşi hayvanlar daha az görünüyor.",
   "message.foundry_settlements.event_lightning_storm": "Bir yıldırım fırtınası yaklaşıyor: düşen yıldırımlar yangın çıkarabilir.",
   "message.foundry_settlements.event_drought": "Kuraklık başladı: haftalarca yağmur yok, sulanmayan ekinler yarı hızda büyür.",
+  "message.foundry_settlements.event_prison_break": "Mahkûmlar kaçmayı planlıyor. İki saat içinde kaçacaklar.",
   "message.foundry_settlements.event_ash_fall": "Kül yağıyor: dışarısı perişan, üstü açık ekinler soluyor ve külü solumak hasta ediyor.",
   "message.foundry_settlements.event_faction_politics": "Diğer gruplardan haber geldi.",
   "message.foundry_settlements.politics_alliance": "%s ve %s bir ittifak kurdu.",

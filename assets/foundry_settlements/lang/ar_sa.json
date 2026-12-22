@@ -3683,6 +3683,7 @@
   "message.foundry_settlements.event_long_winter": "حلّ شتاء طويل: الجو أبرد وأظلم، وتقل الحيوانات البرية.",
   "message.foundry_settlements.event_lightning_storm": "تتجمع عاصفة رعدية: قد تشعل الصواعق الحرائق.",
   "message.foundry_settlements.event_drought": "حلّ الجفاف: لا مطر لأسابيع، وتنمو المحاصيل غير المروية بنصف السرعة.",
+  "message.foundry_settlements.event_prison_break": "يخطط السجناء للهرب. سيهربون خلال ساعتين.",
   "message.foundry_settlements.event_ash_fall": "الرماد يتساقط: البقاء في الخارج بائس، والمزروعات غير المسقوفة تذبل، واستنشاقه يسبب المرض.",
   "message.foundry_settlements.event_faction_politics": "وصلت أخبار عن الفصائل الأخرى.",
   "message.foundry_settlements.politics_alliance": "أقام %s و%s تحالفًا.",
