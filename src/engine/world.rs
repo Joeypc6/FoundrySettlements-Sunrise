@@ -857,10 +857,24 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             };
             ([p[0], p[1] + 0.8, p[2]], stack)
         };
-        let pace = self.melee_attack_pace(c);
+        let fist = match body {
+            Some((body, _)) if super::weapon_stats::is_unarmed(&**self.host.borrow(), stack.as_ref()) => {
+                let fists = super::unarmed::snapshot();
+                let fist = fists.best(body).ok_or(Reason::Refused("no fist".into()))?;
+                Some((fist.native_damage(), fist.pace(body.capacities().manipulation)))
+            }
+            _ => None,
+        };
+        let pace = match fist {
+            Some((_, pace)) => pace,
+            None => self.melee_attack_pace(c),
+        };
         let now = self.time;
         if !self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing) {
             return Ok(false);
+        }
+        if let Some((damage, _)) = fist {
+            return self.punch(c, living, e, damage);
         }
         if stack.is_some() && !self.set_hand(c, living, None) {
             return Err(Reason::Refused("can't remove equipped weapon".into()));
@@ -885,6 +899,26 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             }
         }
         result.map(|r| r.outcome == ActionOutcome::Consumed)
+    }
+
+    /// #238: the blow is the body's own, so whatever the hand holds stays there and adds nothing.
+    fn punch(&mut self, c: ColonistId, living: LivingRef, target: EntityRef, damage: f32) -> Result<bool, Reason> {
+        let a = *self.entities.get(&c).ok_or(Reason::Unloaded)?;
+        let now = self.time;
+        if let Some(k) = self.cargo_mut(c) {
+            k.last_swing = now;
+        }
+        let motion = self.motion(c);
+        let before = self.creature_health(target);
+        let hit = {
+            let host = &mut **self.host.get_mut();
+            let _ = living.swing(host, Hand::Main, false);
+            matches!(target.hurt(host, "minecraft:mob_attack", damage, Some(a), Some(a)), Some(true))
+        };
+        if let (Some(m), Some(before)) = (motion, before) {
+            self.crit_bonus(c, target, before, m);
+        }
+        Ok(hit)
     }
 
     fn creature_health(&self, e: EntityRef) -> Option<f32> {

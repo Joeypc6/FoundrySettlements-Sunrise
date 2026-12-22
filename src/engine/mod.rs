@@ -72,6 +72,7 @@ pub mod mine_ask;
 pub mod health;
 pub mod armour_data;
 pub mod damage_types;
+pub mod unarmed;
 pub mod weapon_profiles;
 pub mod horse_nav;
 pub mod hitscan;

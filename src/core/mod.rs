@@ -141,6 +141,7 @@ pub mod garments;
 pub mod hall;
 pub mod health;
 pub mod damage_types;
+pub mod unarmed;
 pub mod weapon_profiles;
 #[cfg(test)]
 mod health_tests;
