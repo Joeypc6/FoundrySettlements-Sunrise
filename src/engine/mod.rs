@@ -116,6 +116,7 @@ pub mod resync;
 pub mod roads;
 pub mod rooms;
 pub mod screens;
+pub mod sculpture_keep;
 pub mod sculpture_stack;
 pub mod stack_quality;
 pub mod state;
@@ -246,6 +247,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     battery::register(r);
     part_item::register(r);
     part_block::register(r);
+    sculpture_keep::register(r);
     bow_identity::register(r);
     part_player::register(r);
     raiders::register(r);

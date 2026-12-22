@@ -324,6 +324,10 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    fn loot_drops(&self, host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_>) {
+        engine::sculpture_keep::loot_drops(host, event);
+    }
+
     /// RAIDS R4: raider drops, damage rules and no conversion.
     fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
         if crate::core::raids::raider(event.kind).is_some() || event.kind == crate::core::turned::ENTITY {
