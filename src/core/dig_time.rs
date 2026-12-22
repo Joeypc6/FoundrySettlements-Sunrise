@@ -20,12 +20,18 @@ pub struct DigEnv {
     pub aqua_affinity: bool,
     /// Standing on solid ground.
     pub on_ground: bool,
+    /// The `block_break_speed` attribute.
+    pub break_speed: f32,
+    /// What the held stack's `minecraft:tool` rules say; None where the host can't ask.
+    pub harvests: Option<bool>,
+    /// Percent of mining speed the tool in hand loses for being tainted.
+    pub tainted_slow: i32,
 }
 
 impl DigEnv {
     /// A colonist on dry ground with no effects, for a block of `hardness`.
     pub fn plain(hardness: f32) -> DigEnv {
-        DigEnv { hardness, haste: None, fatigue: None, efficiency: 0, submerged: false, aqua_affinity: false, on_ground: true }
+        DigEnv { hardness, haste: None, fatigue: None, efficiency: 0, submerged: false, aqua_affinity: false, on_ground: true, break_speed: 1.0, harvests: None, tainted_slow: 0 }
     }
 }
 
@@ -50,8 +56,9 @@ pub fn break_rule(w: &dyn World, block: &str) -> BreakRule {
     let ore = min_tool_tier(block);
     let needs_tool = ore.is_some() || w.requires_correct_tool(block);
     let mineable = MINEABLE.iter().find(|(_, tag)| w.block_tagged(block, tag)).map(|(kind, _)| *kind);
-    // Cobweb needs a tool and carries no mineable tag.
-    let tool = mineable.or_else(|| ore.map(|_| ToolKind::Pickaxe)).or(needs_tool.then_some(ToolKind::Shears));
+    // Cobweb and wool carry no mineable tag; shears are their tool.
+    let shears = short(block) == "cobweb" || w.block_tagged(block, "minecraft:wool");
+    let tool = mineable.or_else(|| ore.map(|_| ToolKind::Pickaxe)).or(shears.then_some(ToolKind::Shears));
     let tagged_tier = || {
         [ToolTier::Diamond, ToolTier::Iron, ToolTier::Stone]
             .into_iter()
@@ -70,6 +77,7 @@ pub fn tool_speed(item: &str) -> f32 {
     match path.split('_').next().unwrap_or("") {
         "wooden" => 2.0,
         "stone" => 4.0,
+        "copper" => 5.0,
         "iron" => 6.0,
         "diamond" => 8.0,
         "netherite" => 9.0,
@@ -85,12 +93,20 @@ pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> O
         return None;
     }
     let tool = held.filter(|h| rule.tool.is_some_and(|k| k.matches(h)));
-    let mut speed = tool.map_or(1.0, tool_speed);
+    // Shears are fast only on cobweb (the one that needs them for drops) and wool.
+    let mut speed = tool.map_or(1.0, |t| match rule.tool {
+        Some(ToolKind::Shears) if rule.drop_tier.is_some() => 15.0,
+        Some(ToolKind::Shears) => 5.0,
+        _ => tool_speed(t),
+    });
     let correct = rule.drop_tier.is_none_or(|need| {
-        tool.is_some_and(|t| rule.tool != Some(ToolKind::Pickaxe) || pickaxe_tier(t).is_some_and(|tier| tier >= need))
+        env.harvests.unwrap_or_else(|| tool.is_some_and(|t| rule.tool != Some(ToolKind::Pickaxe) || pickaxe_tier(t).is_some_and(|tier| tier >= need)))
     });
     if speed > 1.0 && env.efficiency > 0 {
         speed += (env.efficiency * env.efficiency + 1) as f32;
+    }
+    if tool.is_some() {
+        speed *= 1.0 - env.tainted_slow.clamp(0, 100) as f32 / 100.0;
     }
     if let Some(amp) = env.haste {
         speed *= 1.0 + (amp + 1) as f32 * 0.2;
@@ -98,6 +114,7 @@ pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> O
     if let Some(amp) = env.fatigue {
         speed *= [0.3, 0.09, 0.0027, 0.00081][amp.clamp(0, 3) as usize];
     }
+    speed *= env.break_speed;
     if env.submerged && !env.aqua_affinity {
         speed /= 5.0;
     }
@@ -119,6 +136,15 @@ pub fn ticks(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tainted_tool_digs_slower() {
+        let env = DigEnv::plain(1.5);
+        let slow = DigEnv { tainted_slow: 20, ..env };
+        let pick = Some("minecraft:iron_pickaxe");
+        let (clean, tainted) = (progress_per_tick(STONE, pick, &env).unwrap(), progress_per_tick(STONE, pick, &slow).unwrap());
+        assert!((tainted / clean - 0.8).abs() < 1e-5);
+    }
 
     const STONE: BreakRule = BreakRule { tool: Some(ToolKind::Pickaxe), drop_tier: Some(ToolTier::Wood) };
     const OBSIDIAN: BreakRule = BreakRule { tool: Some(ToolKind::Pickaxe), drop_tier: Some(ToolTier::Diamond) };
@@ -142,6 +168,25 @@ mod tests {
     #[test]
     fn stone_by_hand_is_slow_and_wrong_for_drops() {
         assert_eq!(t(STONE, None, 1.5), 150);
+    }
+
+    #[test]
+    fn copper_pickaxe_and_shears_match_vanilla() {
+        assert_eq!(t(STONE, Some("minecraft:copper_pickaxe"), 1.5), 9);
+        let web = BreakRule { tool: Some(ToolKind::Shears), drop_tier: Some(ToolTier::Wood) };
+        assert_eq!(t(web, Some("minecraft:shears"), 4.0), 8);
+        let wool = BreakRule { tool: Some(ToolKind::Shears), drop_tier: None };
+        assert_eq!(t(wool, Some("minecraft:shears"), 0.8), 5);
+        assert_eq!(t(wool, None, 0.8), 24);
+    }
+
+    #[test]
+    fn tool_rules_and_break_speed_override_the_name_table() {
+        let base = DigEnv::plain(1.5);
+        let wooden = Some("minecraft:wooden_pickaxe");
+        assert_eq!(ticks(STONE, wooden, &DigEnv { harvests: Some(false), ..base }), Some(75));
+        assert_eq!(ticks(STONE, None, &DigEnv { harvests: Some(true), ..base }), Some(45));
+        assert_eq!(ticks(STONE, wooden, &DigEnv { break_speed: 0.5, ..base }), Some(45));
     }
 
     #[test]

@@ -33,6 +33,7 @@ pub static TABS: &[&TabDef] = &[
     &sheet::ROOMS,
     &sheet::PERMISSIONS,
     &sheet::ACTIVITY,
+    &sheet::INFESTATION,
     &crate::core::animals::ui_tab::TAB,
     &event_log::TAB,
     &build_window::STRUCTURE,

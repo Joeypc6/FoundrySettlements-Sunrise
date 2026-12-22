@@ -54,6 +54,7 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
     traversal: HashMap<ColonistId, pathing::Traversal>,
@@ -63,6 +64,8 @@ struct Mock {
     allow_restore: bool,
     /// #670: no walking path leads to a cell below this height.
     walk_below: Option<i32>,
+    /// #515: air cells with no open sky above them.
+    roofed: std::collections::HashSet<Pos>,
     melee_ranks: HashMap<String, u32>,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
@@ -126,8 +129,10 @@ struct Mock {
     /// Stacks with component changes (patterned or named banners), counted within the container and cargo counts.
     patterned_stored: HashMap<(Pos, String), u32>,
     patterned_held: HashMap<(ColonistId, String), u32>,
+    worn: HashMap<(Pos, String), u32>,
     health: HashMap<ColonistId, (f32, f32)>,
     creatures: Vec<Creature>,
+    raiders_come: bool,
     guests: HashMap<u128, Vec3>,
     hp: HashMap<u64, u32>,
     fed: Vec<u64>,
@@ -303,12 +308,13 @@ impl World for Mock {
             "minecraft:mineable/hoe" => &["hay_block"],
             "minecraft:needs_diamond_tool" => &["obsidian"],
             "minecraft:needs_iron_tool" => &["diamond_ore"],
+            "minecraft:wool" => &["red_wool"],
             _ => &[],
         };
         block.strip_prefix("minecraft:").is_some_and(|path| values.contains(&path))
     }
     fn requires_correct_tool(&self, block: &str) -> bool {
-        ["stone", "obsidian", "diamond_ore", "iron_door", "ender_chest", "nether_brick_fence", "cobweb"].iter().any(|p| block.strip_prefix("minecraft:") == Some(p))
+        ["stone", "obsidian", "diamond_ore", "iron_door", "ender_chest", "nether_brick_fence", "cobweb", "modded_gizmo"].iter().any(|p| block.strip_prefix("minecraft:") == Some(p))
     }
     fn block_state(&self, p: Pos) -> Option<String> {
         self.block_states.get(&p).cloned().unwrap_or_else(|| self.block(p).id().map(str::to_owned))
@@ -567,6 +573,9 @@ impl World for Mock {
     fn path_end(&self, c: ColonistId) -> Option<Vec3> {
         self.path_ends.get(&c).copied()
     }
+    fn sky_over(&self, p: Pos) -> Option<bool> {
+        self.roofed.contains(&p).then_some(false)
+    }
     fn block(&self, p: Pos) -> BlockView {
         self.blocks.get(&p).cloned().unwrap_or(if p[1] < 64 {
             BlockView::Block { id: "minecraft:dirt".into(), mature: false }
@@ -683,6 +692,15 @@ impl World for Mock {
         let got = sub(self.containers.get_mut(&from).ok_or(Reason::NoStation)?, item, n.min(plain));
         add(self.cargo.entry(c).or_default(), item, got);
         Ok(got)
+    }
+    fn worn_container(&self, p: Pos) -> Option<Counts> {
+        Some(self.worn.iter().filter(|((at, _), n)| *at == p && **n > 0).map(|((_, i), n)| (i.clone(), *n)).collect())
+    }
+    fn take_worn(&mut self, c: ColonistId, from: Pos, f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        let worn = self.worn.entry((from, item.to_owned())).or_default();
+        let n = n.min(*worn);
+        *worn -= n;
+        self.take(c, from, f, item, n)
     }
     fn put(&mut self, c: ColonistId, to: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         if part_spoil::is_loose_part(item) {
@@ -1016,6 +1034,9 @@ impl World for Mock {
     fn installed(&self, item: &str) -> bool {
         self.installed.iter().any(|i| i == item)
     }
+    fn recipe_registry(&self) -> Option<std::sync::Arc<recipes::RecipeRegistry>> {
+        self.registry.clone()
+    }
     fn melee_recipes(&self) -> Vec<Recipe> {
         self.melee_recipes.clone()
     }
@@ -1295,6 +1316,14 @@ impl World for Mock {
         }
         self.thrown.push(item.to_owned());
         Ok(())
+    }
+    fn spawn_raiders(&mut self, at: Pos, n: u32) -> u32 {
+        if !self.raiders_come {
+            return 0;
+        }
+        let pos = [at[0] as f64, at[1] as f64, at[2] as f64];
+        self.creatures.push(Creature { handle: 900, kind: "minecraft:pillager".into(), pos, hostile: true, ..Default::default() });
+        n
     }
     fn player_pos(&self, _player: u128) -> Option<Vec3> {
         self.player
@@ -2329,6 +2358,41 @@ fn dig_positions(camp: &mut Camp, m: &Mock) -> Vec<Pos> {
     let mut board = Vec::new();
     camp.plan_professions(m, &mut board);
     board.iter().filter_map(|j| if let JobKey::Dig { pos } = j.key { Some(pos) } else { None }).collect()
+}
+
+#[test]
+fn a_marked_mine_stops_at_water_lava_and_caves_and_says_where_once() {
+    for (id, at, text) in [
+        ("minecraft:water", [4, 63, 2], "The miners stopped at water (4 63 2)"),
+        ("minecraft:lava", [4, 63, 2], "The miners stopped at lava (4 63 2)"),
+        ("minecraft:air", [3, 62, 2], "The miners stopped at a cave (3 62 2)"),
+    ] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let cave = id == "minecraft:air";
+        if cave {
+            m.blocks.insert(at, BlockView::Air);
+            m.roofed.insert(at);
+        } else {
+            block(&mut m, at, id);
+        }
+        camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 2]).unwrap();
+        let dug = dig_positions(&mut camp, &m);
+        assert!(!dug.contains(&[3, 63, 2]), "{id}: {dug:?}");
+        assert!(dug.contains(&[2, 63, 2]), "{id}: {dug:?}");
+        dig_positions(&mut camp, &m);
+        let said: Vec<String> = camp.rt.notices.iter().map(|l| l.to_english()).collect();
+        assert_eq!(said, [text], "{id}");
+    }
+}
+
+#[test]
+fn a_marked_mine_digs_beside_open_air_at_the_surface() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 3]).unwrap();
+    assert_eq!(dig_positions(&mut camp, &m).len(), 4);
+    assert!(camp.rt.notices.is_empty());
 }
 
 #[test]
@@ -4713,11 +4777,14 @@ mod fire_fighting_tests;
 mod build_supply_tests;
 mod store_route_tests;
 mod benefit_tests;
+mod craft_job_tests;
 mod craft_machine_tests;
+mod craft_reusable_tests;
 mod craft_orders_tests;
 mod furnace_orders_tests;
 mod loom_orders_tests;
 mod arcana_orders_tests;
+mod smith_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
@@ -4865,6 +4932,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
 }
 mod task_queue_tests;
 mod caravan_tests;
+mod caravan_trade_tests;
 mod caravan_travel_tests;
 
 #[test]
@@ -5106,6 +5174,67 @@ fn break_rules_give_each_block_its_tool_and_tier() {
     assert_eq!(rule("hay_block"), is(Some(ToolKind::Hoe), None));
     assert_eq!(rule("cobweb"), is(Some(ToolKind::Shears), Some(Wood)));
     assert_eq!(rule("white_wool"), is(None, None));
+    assert_eq!(rule("red_wool"), is(Some(ToolKind::Shears), None));
+    assert_eq!(rule("modded_gizmo"), is(None, Some(Wood)));
+}
+
+#[test]
+fn a_break_order_uses_the_tool_the_colonist_carries() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let p = [3, 64, 3];
+    m.blocks.insert(p, BlockView::Block { id: "minecraft:obsidian".into(), mature: false });
+    m.cargo.entry(camp.colonists[0].id).or_default().insert("minecraft:diamond_pickaxe".into(), 1);
+    camp.add_block_order(&m, 7, p, BlockOrderKind::Break { expect: "minecraft:obsidian".into() }).unwrap();
+    let done = run(&mut camp, &mut m, 4000, |_, m| m.broken == vec![p]);
+    assert!(done, "{}", camp.colonists[0].status);
+}
+
+#[test]
+fn a_place_order_uses_the_block_the_colonist_carries() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let p = [3, 64, 3];
+    let id = camp.colonists[0].id;
+    m.cargo.entry(id).or_default().insert("minecraft:cobblestone".into(), 1);
+    camp.add_block_order(&m, 7, p, BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() }).unwrap();
+    let done = run(&mut camp, &mut m, 4000, |_, m| matches!(m.blocks.get(&p), Some(BlockView::Block { .. })));
+    assert!(done, "{}", camp.colonists[0].status);
+    assert_eq!(m.cargo.get(&id).and_then(|c| c.get("minecraft:cobblestone")).copied().unwrap_or(0), 0);
+}
+
+#[test]
+fn orders_stop_when_the_issuer_loses_the_right() {
+    use super::jobs::BlockOrderKind;
+    use super::permissions::Rank;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let (dig, put) = ([3, 64, 3], [5, 64, 3]);
+    stone_at(&mut m, dig);
+    let held = m.cargo.entry(camp.colonists[0].id).or_default();
+    held.insert("minecraft:wooden_pickaxe".into(), 1);
+    held.insert("minecraft:cobblestone".into(), 1);
+    camp.permissions.set_rank(2, Rank::Officer);
+    camp.add_block_order(&m, 2, dig, BlockOrderKind::Break { expect: "minecraft:stone".into() }).unwrap();
+    camp.add_block_order(&m, 2, put, BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() }).unwrap();
+    camp.permissions.set_rank(2, Rank::Neutral);
+    run(&mut camp, &mut m, 1000, |_, _| false);
+    assert!(m.broken.is_empty() && !matches!(m.blocks.get(&put), Some(BlockView::Block { .. })));
+    assert!(camp.block_orders.is_empty());
+}
+
+#[test]
+fn a_block_needing_an_unknown_tool_is_refused_not_waited_for() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(0, &mut m);
+    let p = [3, 64, 3];
+    m.blocks.insert(p, BlockView::Block { id: "minecraft:modded_gizmo".into(), mature: false });
+    let kind = BlockOrderKind::Break { expect: "minecraft:modded_gizmo".into() };
+    assert_eq!(camp.add_block_order(&m, 7, p, kind), Err(Reason::Refused("no known tool".into())));
+    assert!(camp.block_orders.is_empty());
 }
 
 #[test]

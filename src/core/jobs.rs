@@ -117,6 +117,8 @@ pub enum JobKey {
     BrewOrder { order: u32 },
     /// One piece of the enchanting order `order`.
     EnchantOrder { order: u32 },
+    /// One repair or upgrade of the smith order `order` (see `smith_orders`).
+    SmithOrder { order: u32 },
     /// Craft a staple (`item`: planks, sticks, torches) from stock.
     Make { item: String },
     /// Make a work of art and set it at `pos`.
@@ -177,12 +179,15 @@ pub enum JobKey {
     BlockOrder { order: u32 },
     /// #709: carry out machine batch `run`.
     MachineRun { run: u32 },
+    /// #711: a hand step of colony craft job `job`.
+    CraftStep { job: u32, step: u32, work: Work },
 }
 
 impl JobKey {
     pub fn work(&self) -> Work {
         match self {
             JobKey::BatterySwap { .. } => Work::Haul,
+            JobKey::CraftStep { work, .. } => *work,
             JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } | JobKey::Prepare { .. } => Work::Build,
             JobKey::Deliver { .. } | JobKey::Courier { .. } | JobKey::Collect { .. } => Work::Haul,
             JobKey::Till { .. } | JobKey::Plant { .. } | JobKey::Harvest { .. } => Work::Farm,
@@ -199,7 +204,7 @@ impl JobKey {
             JobKey::Hunt { .. } => Work::Hunt,
             JobKey::Tidy { .. } | JobKey::Undertake { .. } => Work::Clean,
             JobKey::Sew { .. } | JobKey::SewOrder { .. } | JobKey::LoomOrder { .. } => Work::Tailor,
-            JobKey::Make { .. } | JobKey::BrewOrder { .. } | JobKey::EnchantOrder { .. } => Work::Craft,
+            JobKey::Make { .. } | JobKey::BrewOrder { .. } | JobKey::EnchantOrder { .. } | JobKey::SmithOrder { .. } => Work::Craft,
             JobKey::Decorate { .. } => Work::Art,
             JobKey::Fish { .. } => Work::Fish,
             JobKey::Sculpt { .. } => Work::Art,
@@ -295,6 +300,7 @@ pub enum Detail {
     MachineLoad { item: String, face: Face, count: u32 },
     MachineUnload { item: String, face: Face, count: u32 },
     MachineRun { run: u32 },
+    CraftStep { job: u32, step: u32, item: String },
     Hunt { kind: String },
     /// Litter of this block id, in a place of cleaning rank `rank` (`chores::clean_rank`).
     Tidy { block: String, rank: u8 },
@@ -360,6 +366,7 @@ pub enum Action {
     Trade { trader: u128, item: String, count: u32, buy: bool },
     /// Load, watch and empty the machine at the stage's position.
     MachineRun { run: u32 },
+    CraftDone { job: u32, step: u32 },
     Take {
         from: Pos,
         face: Face,
@@ -369,6 +376,8 @@ pub enum Action {
         plain: bool,
     },
     Put { to: Pos, face: Face, item: String, count: u32 },
+    /// Take one damaged piece of `item`.
+    TakeWorn { from: Pos, item: String },
     PutOverflow { to: Pos, item: String, #[serde(default)] index: usize, #[serde(default)] identity: Vec<u8> },
     Place {
         pos: Pos,

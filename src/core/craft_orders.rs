@@ -110,16 +110,13 @@ impl Camp {
                 all
             });
             // With no chain the colony can work, the cheapest one only names the station it lacks.
-            let Some(plan) = usable.or_else(|| cp::solve(&item, count, &stock, &mut |o| self.candidates(w, o))) else { continue };
+            let Some(plan) = usable.or_else(|| cp::solve(&item, count, &stock, &mut |o| self.candidates(w, o))) else {
+                self.request_build_craft(w, &item, count);
+                continue;
+            };
             let lacks = plan.stations().into_iter().find(|s| self.station_at(w, *s, &mut stonecutter).is_none());
             if answer.is_none() {
-                let now = self.rt.last_tick.unwrap_or(0);
-                let kind = super::colonist_requests::def::craft_kind(&item);
-                let asker = self.colonists.first().map(|c| c.id);
-                super::colonist_requests::run::raise_signal_for(self, &kind, asker, "", &item, now);
-                if let Some(signal) = self.rt.asks.signals.iter_mut().find(|signal| signal.name == kind) {
-                    signal.craft = Some(CraftAsk { item, count, from: plan.uses.into_iter().collect(), lacks });
-                }
+                self.ask_craft(item, count, plan.uses.into_iter().collect(), lacks);
                 continue;
             }
             if lacks.is_some() {
@@ -158,6 +155,17 @@ impl Camp {
         }
     }
 
+    /// Raises the colony's one question about `item`.
+    pub(super) fn ask_craft(&mut self, item: String, count: u32, from: Vec<(String, u32)>, lacks: Option<Station>) {
+        let now = self.rt.last_tick.unwrap_or(0);
+        let kind = super::colonist_requests::def::craft_kind(&item);
+        let asker = self.colonists.first().map(|c| c.id);
+        super::colonist_requests::run::raise_signal_for(self, &kind, asker, "", &item, now);
+        if let Some(signal) = self.rt.asks.signals.iter_mut().find(|signal| signal.name == kind) {
+            signal.craft = Some(CraftAsk { item, count, from, lacks });
+        }
+    }
+
     /// Saves the player's answer for `item`; a revoke makes the colony ask again.
     pub fn answer_craft(&mut self, item: &str, answer: Option<Answer>) {
         match answer {
@@ -166,6 +174,10 @@ impl Camp {
                 self.crafting.revoke(item);
             }
         }
+        if answer != Some(Answer::Allowed) {
+            self.cancel_crafts_of(item, false);
+        }
+        self.rt.craft_retry.clear();
         let kind = super::colonist_requests::def::craft_kind(item);
         self.rt.asks.signals.retain(|signal| signal.name != kind);
         let closed: std::collections::BTreeSet<u32> = self.asks.open.iter().filter(|request| request.kind == kind).map(|request| request.id).collect();

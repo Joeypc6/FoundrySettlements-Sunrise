@@ -2,8 +2,10 @@
 
 use std::collections::HashMap;
 
+pub mod jobs;
 pub mod mod_decode;
 pub mod plan;
+pub mod reusable;
 pub mod run;
 
 /// NBT values retain Java UTF-16 code units and floating-point bit patterns.

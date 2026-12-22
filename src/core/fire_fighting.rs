@@ -535,7 +535,7 @@ impl Camp {
                 .fight
                 .targets
                 .iter()
-                .filter(|t| t.what != BeatTarget::Colonist(id))
+                .filter(|t| t.what != BeatTarget::Colonist(id) && !super::infest::keeps_out(self, &self.colonists[i], t.at))
                 .filter(|t| self.still_burns(t.what) && self.fighters_on(t.what) < slots(t.size))
                 .filter(|t| !self.rt.fight.skip.iter().any(|s| s.0 == id && s.1 == t.at))
                 .map(|t| (score(t.weight, t.size, (manhattan(t.at, here)) as f32), *t))

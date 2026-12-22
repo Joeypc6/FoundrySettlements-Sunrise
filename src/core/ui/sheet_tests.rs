@@ -234,6 +234,14 @@ fn every_enabled_button_resolves_to_a_click_of_the_servers_list() {
 }
 
 #[test]
+fn the_infestation_tab_shows_after_events_once_a_site_exists() {
+    let mut f = fixture();
+    f.camp.infest_sites.push(crate::core::infest::Site { id: 1, ..Default::default() });
+    let (_, t) = f.sheet(Screen::Stock);
+    assert_eq!(build::resolve(&t, Id::new(Act::SheetTab, 12)), Some(Click::Open(Screen::Infestation)));
+}
+
+#[test]
 fn the_side_tabs_back_and_close_are_the_chest_pages_bottom_row() {
     let f = fixture();
     let events = Screen::Tab { window: Window::Colony, target: 0, tab_id: registry::tab_id("foundry:colony/events").unwrap() };

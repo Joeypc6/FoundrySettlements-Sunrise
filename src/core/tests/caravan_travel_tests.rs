@@ -233,3 +233,60 @@ fn a_left_or_recalled_party_goes_home_alone() {
     caravan_travel::lead(&mut camp, &mut m, 10);
     assert_eq!(camp.caravan(id).unwrap().mode, TravelMode::Autonomous);
 }
+
+#[test]
+fn an_ambushed_party_cannot_move_until_it_wins() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.colonists[0].set_skill(Work::Guard, 20);
+    let member = camp.colonists[0].id;
+    let id = set_out(&mut camp, vec![member], ExpeditionKind::Scout, 32);
+    camp.caravan_mut(id).unwrap().trip.ambush = Some(caravan_travel::Ambush::default());
+    let eta = camp.caravan(id).unwrap().eta_tick;
+
+    caravan_travel::tick(&mut camp, &m, eta + 1);
+    assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Outbound);
+
+    come_home(&mut camp, &m, id);
+    let car = camp.caravan(id).unwrap();
+    assert!(car.trip.ambush.is_none());
+    let at = |k| car.log.iter().position(|e| e.kind == k);
+    if car.trip.dead.is_empty() {
+        assert!(at(CaravanEventKind::AmbushWon).unwrap() < at(CaravanEventKind::Arrived).unwrap());
+        assert!(car.eta_tick > eta);
+    }
+}
+
+#[test]
+fn a_led_party_holds_through_an_ambush_and_ignores_recall() {
+    let mut m = Mock {
+        raiders_come: true,
+        ..Default::default()
+    };
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.caravan_ambush_chance_percent = 500;
+    let member = camp.colonists[0].id;
+    let id = set_out_led(&mut camp, vec![member], 5000);
+    walk_party(&camp, &mut m, [100.0, 64.0, 0.0]);
+
+    let mut now = 10;
+    caravan_travel::lead(&mut camp, &mut m, now);
+    while camp.caravan(id).unwrap().trip.ambush.is_none() && now < 500 * HOUR {
+        now += HOUR;
+        caravan_travel::lead(&mut camp, &mut m, now);
+    }
+    assert!(camp.caravan(id).unwrap().trip.ambush.is_some());
+    camp.recall_caravan(id).unwrap();
+    caravan_travel::lead(&mut camp, &mut m, now + 1);
+    let car = camp.caravan(id).unwrap();
+    assert!(matches!(car.mode, TravelMode::PlayerLed { .. }));
+    assert_eq!(camp.caravan_ambush_site(0), Some([100, 64, 0]));
+
+    m.creatures.clear();
+    caravan_travel::lead(&mut camp, &mut m, now + 2);
+    let car = camp.caravan(id).unwrap();
+    assert!(car.log.iter().any(|e| e.kind == CaravanEventKind::AmbushWon));
+    caravan_travel::lead(&mut camp, &mut m, now + 3);
+    assert_eq!(camp.caravan(id).unwrap().mode, TravelMode::Autonomous);
+}

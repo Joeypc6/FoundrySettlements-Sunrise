@@ -29,15 +29,9 @@ pub fn with_quality(host: &dyn Host, stack: ItemStack, quality: Quality) -> Item
     ItemResource::of(&stack).with_component(host, &id, Tag::Int(value)).ok().and_then(|r| r.to_stack(stack.count())).unwrap_or(stack)
 }
 
-/// Whether the resource is an armour piece taken off a body.
+/// Whether the resource is a piece taken off a body.
 pub fn resource_tainted(res: &ItemResource) -> bool {
     ComponentId::new(TAINTED_COMPONENT).is_some_and(|id| res.component(&id).is_some())
-}
-
-/// `stack` marked as taken off a body.
-pub fn with_taint(host: &dyn Host, stack: ItemStack) -> ItemStack {
-    let Some(id) = ComponentId::new(TAINTED_COMPONENT) else { return stack };
-    ItemResource::of(&stack).with_component(host, &id, Tag::Int(1)).ok().and_then(|r| r.to_stack(stack.count())).unwrap_or(stack)
 }
 
 /// The lines under a garment's name.

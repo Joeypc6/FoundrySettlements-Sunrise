@@ -277,11 +277,12 @@ impl Camp {
     /// Keeps a led colonist at its leader's side, fighting what comes close.
     pub(crate) fn escort_step(&mut self, i: usize, w: &mut dyn World, pos: Vec3, leader: u128, now: u64) {
         let here = block_of(pos);
-        let post = w
-            .player_pos(leader)
-            .map(block_of)
-            .filter(|&at| distance_2d(here, at) <= LEFT_BEHIND)
-            .unwrap_or(here);
+        let post = self.caravan_ambush_site(i).unwrap_or_else(|| {
+            w.player_pos(leader)
+                .map(block_of)
+                .filter(|&at| distance_2d(here, at) <= LEFT_BEHIND)
+                .unwrap_or(here)
+        });
         self.hold(i, w, pos, post, now);
         if self.colonists[i].task.as_ref().is_some_and(|t| t.kind == TaskKind::Draft) {
             self.colonists[i].status = line!("status.foundry_settlements.on_caravan", "On caravan");
@@ -333,7 +334,7 @@ impl Camp {
             let to = self.rescue_dest(&self.colonists[p], at)?;
             Some(Job { key: key.clone(), at, urgent: true, detail: Detail::Rescue { to } })
         });
-        let task = job.and_then(|job| self.stage_job(i, &job, &*w, now).ok());
+        let task = job.filter(|job| !super::infest::civilian_keep_out(self, &self.colonists[i], job)).and_then(|job| self.stage_job(i, &job, &*w, now).ok());
         let Some(task) = task else {
             self.colonists[i].draft_order = None;
             return;

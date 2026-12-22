@@ -84,6 +84,11 @@ pub struct Rules {
     pub rescue_downed: bool,
     /// #346: the lowest Doctoring level that tends its own wounds; below it, only a bandage.
     pub self_tend_min_skill: i32,
+    /// #350: what a tainted piece loses, in percent.
+    pub taint_armour_percent: i32,
+    pub taint_tool_speed_percent: i32,
+    pub taint_tool_wear_percent: i32,
+    pub taint_weapon_damage_percent: i32,
     /// Server-level opt-in for colony-versus-colony raids.
     pub pvp_raids_enabled: bool,
     pub pvp_offline_protection: bool,
@@ -439,6 +444,10 @@ impl Default for Rules {
             draft_permission_rank: "officer".into(),
             rescue_downed: true,
             self_tend_min_skill: 8,
+            taint_armour_percent: 25,
+            taint_tool_speed_percent: 20,
+            taint_tool_wear_percent: 50,
+            taint_weapon_damage_percent: 15,
             pvp_raids_enabled: false,
             pvp_offline_protection: true,
             pvp_offline_grace_minutes: 15,
@@ -662,7 +671,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 244] = [
+const KEYS: [(&str, Kind); 248] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -708,6 +717,10 @@ const KEYS: [(&str, Kind); 244] = [
     ("draft_permission_rank", Kind::Choice(&["owner", "officer", "friend"])),
     ("rescue_downed", Kind::Bool),
     ("self_tend_min_skill", Kind::Int(0, 10)),
+    ("taint_armour_percent", Kind::Int(0, 100)),
+    ("taint_tool_speed_percent", Kind::Int(0, 100)),
+    ("taint_tool_wear_percent", Kind::Int(0, 500)),
+    ("taint_weapon_damage_percent", Kind::Int(0, 100)),
     ("pvp_raids_enabled", Kind::Bool),
     ("pvp_offline_protection", Kind::Bool),
     ("pvp_offline_grace_minutes", Kind::Int(0, 1440)),
@@ -985,6 +998,10 @@ impl Rules {
             "tame_revenge_percent" => &mut self.tame_revenge_percent,
             "player_tame_skill" => &mut self.player_tame_skill,
             "self_tend_min_skill" => &mut self.self_tend_min_skill,
+            "taint_armour_percent" => &mut self.taint_armour_percent,
+            "taint_tool_speed_percent" => &mut self.taint_tool_speed_percent,
+            "taint_tool_wear_percent" => &mut self.taint_tool_wear_percent,
+            "taint_weapon_damage_percent" => &mut self.taint_weapon_damage_percent,
             "animal_hunger_percent" => &mut self.animal_hunger_percent,
             // INFESTATION
             "infestation_first_day" => &mut self.infestation_first_day,

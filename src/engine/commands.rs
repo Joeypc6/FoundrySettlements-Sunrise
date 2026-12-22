@@ -184,7 +184,7 @@ fn pos(cmd: &CommandInvocation, name: &str) -> Option<[i32; 3]> {
 }
 
 /// Runs `f` on the player's camp.
-fn with_camp(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut dyn ServerHost, &mut Camp) -> Answer) -> Answer {
+pub(super) fn with_camp(host: &mut dyn ServerHost, source: &CommandSource, f: impl FnOnce(&mut dyn ServerHost, &mut Camp) -> Answer) -> Answer {
     let player = player_of(source)?;
     let owner = player.uuid();
     let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
@@ -795,10 +795,29 @@ fn wood_cmd(host: &mut dyn ServerHost, source: &CommandSource, scope: Option<&st
 fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&str>, item: Option<&str>, keep: Option<u32>) -> Answer {
     let player = player_of(source)?;
     let who = player.uuid();
+    if let (Some("make"), Some(item), Some(count)) = (what, item, keep) {
+        return with_view(host, source, |camp, w| vec![craft_make(camp, w, who, item, count)]);
+    }
     with_camp(host, source, |host, camp| match super::craft_ask::run(host, camp, who, what, item, keep) {
         Ok(()) => Ok(1),
         Err(t) => fail(t),
     })
+}
+
+fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: &str, count: u32) -> Text {
+    use crate::core::recipes::jobs::{CraftError, Requester};
+    if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageHuts) {
+        return tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.");
+    }
+    match camp.request_craft_job(&*w, item, count, Requester::Player(who)) {
+        Ok(_) => tr!("message.foundry_settlements.craft_job_started", "The colony will craft %s %s.", count, item),
+        Err(CraftError::NoRecipes) => tr!("message.foundry_settlements.recipes_stats_unavailable", "Recipe snapshot unavailable; wait for the server recipe capture to finish."),
+        Err(CraftError::Open) => tr!("message.foundry_settlements.craft_job_open", "That item is already being crafted."),
+        Err(CraftError::TooMany) => tr!("message.foundry_settlements.craft_job_many", "Too many crafting orders are open."),
+        Err(CraftError::NeedsPermission(_) | CraftError::Refused(_) | CraftError::NoPlan | CraftError::Unsupported) => {
+            tr!("message.foundry_settlements.craft_job_impossible", "The colony cannot craft that from its stores and stations.")
+        }
+    }
 }
 
 /// `foundry smelt [<item> <count>]` (#524): orders `count` of an item through a furnace, smoker or blast furnace; 0 withdraws it.
@@ -1223,6 +1242,41 @@ fn enchant(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(Str
             say(host, tr!("message.foundry_settlements.enchant_set", "Enchanting order: %s tier %s x%s.", short(&o.item).to_owned(), u32::from(o.tier), o.left));
         }
         Ok(camp.arcana.enchants.len() as i32)
+    })
+}
+
+/// `/foundry smith [repair|upgrade item [count]]`: the smith orders; a count of 0 withdraws one.
+fn smith(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(String, bool)>, count: u32) -> Answer {
+    with_camp(host, source, |host, camp| {
+        if let Some((item, upgrade)) = order {
+            let item = if item.contains(':') { item } else { format!("minecraft:{item}") };
+            let workable = if upgrade {
+                crate::core::smith_orders::upgraded(&item).is_some()
+            } else {
+                crate::core::smith_orders::repair_material(&item).is_some()
+            };
+            if !workable {
+                return fail(tr!("message.foundry_settlements.smith_bad_item", "The smith cannot work on that."));
+            }
+            let left = if count == 0 { camp.cancel_smith(&item, upgrade, u32::MAX) } else { camp.order_smith(&item, upgrade, count) };
+            say(host, if upgrade {
+                tr!("message.foundry_settlements.smith_upgrade_set", "Upgrade order: %s x%s.", short(&item).to_owned(), left)
+            } else {
+                tr!("message.foundry_settlements.smith_repair_set", "Repair order: %s x%s.", short(&item).to_owned(), left)
+            });
+            return Ok(left as i32);
+        }
+        if camp.smithy.orders.is_empty() {
+            say(host, tr!("message.foundry_settlements.smith_none", "No smith orders."));
+        }
+        for o in &camp.smithy.orders {
+            say(host, if o.upgrade {
+                tr!("message.foundry_settlements.smith_upgrade_set", "Upgrade order: %s x%s.", short(&o.item).to_owned(), o.left)
+            } else {
+                tr!("message.foundry_settlements.smith_repair_set", "Repair order: %s x%s.", short(&o.item).to_owned(), o.left)
+            });
+        }
+        Ok(camp.smithy.orders.len() as i32)
     })
 }
 
@@ -2525,6 +2579,13 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry brew <potion:word>", 2).executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), 1)),
         Command::op("foundry brew <potion:word> <count:integer(0,16)>", 2)
             .executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), int(cmd, "count").unwrap_or(1).max(0) as u32)),
+        Command::op("foundry smith", 2).executes(|host, source, _| smith(host, source, None, 1)),
+        Command::op("foundry smith repair <item:word>", 2).executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), 1)),
+        Command::op("foundry smith repair <item:word> <count:integer(0,16)>", 2)
+            .executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), int(cmd, "count").unwrap_or(1).max(0) as u32)),
+        Command::op("foundry smith upgrade <item:word>", 2).executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), true)), 1)),
+        Command::op("foundry smith upgrade <item:word> <count:integer(0,16)>", 2)
+            .executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), true)), int(cmd, "count").unwrap_or(1).max(0) as u32)),
         Command::op("foundry enchant", 2).executes(|host, source, _| enchant(host, source, None, 1)),
         Command::op("foundry enchant <item:word> <tier:integer(1,3)>", 2).executes(|host, source, cmd| {
             enchant(host, source, word(cmd, "item").map(|i| (i.to_owned(), int(cmd, "tier").unwrap_or(1) as u8)), 1)
@@ -3097,6 +3158,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry craft").executes(|host, source, _| craft_cmd(host, source, None, None, None)),
         Command::new("foundry craft <answer:word> <item:word>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), word(cmd, "item"), None)),
         Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::new("foundry craft make <item:word> <count:integer(1,64)>").executes(|host, source, cmd| craft_cmd(host, source, Some("make"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
         Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {

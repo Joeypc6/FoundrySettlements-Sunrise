@@ -16,6 +16,7 @@ use crate::core::permissions::{Action, Rank};
 use crate::core::screens::{Click, Live, Screen};
 use std::collections::BTreeMap;
 
+pub const INFESTATION: TabDef = TabDef::opens(Window::Colony, "foundry:colony/infestation", "info", "screen.foundry_settlements.infest_title", 995, Screen::Infestation).visible(|ctx| !ctx.camp.infest_sites.is_empty());
 pub const ROSTER: TabDef = TabDef::opens(Window::Colony, "foundry:colony/roster", "main", "screen.foundry_settlements.roster", 100, Screen::Camp);
 pub const CITIZENS: TabDef = TabDef::opens(Window::Colony, "foundry:colony/citizens", "family", "ui.foundry_settlements.tab_citizens", 150, Screen::Citizens);
 pub const WORK: TabDef = TabDef::opens(Window::Colony, "foundry:colony/work", "settings", "screen.foundry_settlements.work_tab", 800, Screen::Work);
@@ -34,7 +35,7 @@ pub const ROW_BUDGET: usize = 26_000;
 
 /// Whether `screen` is a colony sheet.
 pub fn is_sheet(screen: Screen) -> bool {
-    matches!(screen, Screen::Stock | Screen::StockStorage(_) | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Butcher(_) | Screen::Activity | Screen::Corpse(_) | Screen::Memorials | Screen::CraftPermissions | Screen::MakeList(_) | Screen::Recipe(_) | Screen::Seller { .. })
+    matches!(screen, Screen::Stock | Screen::StockStorage(_) | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Butcher(_) | Screen::Activity | Screen::Infestation | Screen::Corpse(_) | Screen::Memorials | Screen::CraftPermissions | Screen::MakeList(_) | Screen::Recipe(_) | Screen::Seller { .. })
         || matches!(screen, Screen::Tab { window: Window::Colony, target: 0, tab_id } if tab_id.data_index().is_some())
         || matches!(screen, Screen::Tab { window: Window::Colony, target: 0, tab_id } if matches!(registry::by_id(tab_id), Some(tab) if tab.window == Window::Colony && matches!(tab.page, Page::Rows { .. })))
 }
@@ -148,7 +149,7 @@ fn fitting(rows: &[Row]) -> usize {
     rows.len()
 }
 
-pub(super) fn finish(camp: &Camp, screen: Screen, viewer: u128, scroll: u16, s: Sheet) -> (View, Targets) {
+pub(crate) fn finish(camp: &Camp, screen: Screen, viewer: u128, scroll: u16, s: Sheet) -> (View, Targets) {
     let Sheet { rows: mut b, title, sub, tab, row_h, back, body } = s;
     let keep = fitting(&b.rows);
     if keep < b.rows.len() {

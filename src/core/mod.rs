@@ -41,6 +41,7 @@ pub mod building;
 pub mod burns;
 pub mod camp;
 pub mod caravan;
+pub mod caravan_trade;
 pub mod caravan_travel;
 pub mod attack_speed;
 pub mod ground_stock;
@@ -69,6 +70,7 @@ pub mod mentor;
 pub mod area_titles;
 pub mod materials;
 pub mod mine_ask;
+pub mod mine_hazard;
 pub mod colonist_requests;
 pub mod colony_needs;
 #[cfg(test)]
@@ -140,6 +142,7 @@ pub mod garments;
 pub mod hall;
 pub mod health;
 pub mod damage_types;
+pub mod unarmed;
 pub mod weapon_profiles;
 #[cfg(test)]
 mod health_tests;
@@ -241,7 +244,9 @@ pub mod task_queue;
 mod trip_load;
 pub mod surgery;
 pub mod tailoring;
+pub mod taint;
 pub mod arcana_orders;
+pub mod smith_orders;
 pub mod loom_orders;
 pub mod temperature;
 pub mod thoughts;
@@ -788,6 +793,14 @@ pub enum RecipeExecution {
     Looming(LoomRecipe),
     Brewing(BrewRecipe),
     Enchanting(EnchantRecipe),
+    Smithing(SmithRecipe),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SmithRecipe {
+    pub upgrade: bool,
+    #[serde(default)]
+    pub station: Option<Pos>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1159,6 +1172,12 @@ pub trait World {
     fn container(&self, p: Pos) -> Option<Counts>;
     /// The stacks without component changes; a world without item components has only those.
     fn plain_container(&self, p: Pos) -> Option<Counts> { self.container(p) }
+    /// The stacks in `p` that have lost durability; a world without item components has none.
+    fn worn_container(&self, _p: Pos) -> Option<Counts> { None }
+    fn worn_cargo(&self, _c: ColonistId, _item: &str) -> u32 { 0 }
+    fn take_worn(&mut self, _c: ColonistId, _from: Pos, _face: Face, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Err(Reason::Refused("no durability here".into()))
+    }
     /// Whether the container at `p` can take one more of `item`.
     fn has_room(&self, _p: Pos, _item: &str) -> bool { true }
     /// A furnace-type container's input, fuel and output slots read apart; `None` where the world cannot.
@@ -1239,7 +1258,7 @@ pub trait World {
         let _ = c;
         Default::default()
     }
-    /// The armour slots whose piece is tainted (taken off a body).
+    /// The equipment slots whose piece is tainted (taken off a body).
     fn tainted_worn(&self, c: ColonistId) -> std::collections::BTreeSet<Slot> {
         let _ = c;
         Default::default()
@@ -1486,6 +1505,10 @@ pub trait World {
     }
     fn melee_recipes(&self) -> Vec<Recipe> {
         Vec::new()
+    }
+    /// The server's recipe graph, once captured.
+    fn recipe_registry(&self) -> Option<std::sync::Arc<recipes::RecipeRegistry>> {
+        None
     }
     /// The recipes (crafting, smelting) that make `output`, with the station each needs.
     fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {

@@ -4,6 +4,7 @@ use super::lang;
 use super::state::{self, Cargo};
 use crate::core::camp::Camp;
 use crate::core::corpses::{self, Gear};
+use crate::core::taint::Penalties;
 use crate::core::{Pos, Slot};
 use crate::line;
 use mod_api::*;
@@ -66,23 +67,21 @@ pub fn equipment(host: &mut dyn ServerHost, entity: EntityRef) -> Vec<(Slot, Ite
 }
 
 /// Puts `gear` and the `pack` on the corpse `body` of `camp`: the camp lists the gear, the returned stacks (gear
-/// first) are kept under the returned cargo key. Tainted apparel is named so, as the garments are.
-pub fn lay_out(host: &mut dyn ServerHost, camp: &mut Camp, body: u32, uuid: u128, gear: Vec<(Slot, ItemStack)>, pack: Vec<ItemStack>) -> (u128, Cargo) {
+/// first) are kept under the returned cargo key. Equipment and tools, pack ones too, are tainted.
+pub fn lay_out(host: &mut dyn ServerHost, camp: &mut Camp, body: u32, uuid: u128, gear: Vec<(Slot, ItemStack)>, pack: Vec<ItemStack>, penalties: Penalties) -> (u128, Cargo) {
+    let owner = camp.corpses.iter().find(|c| c.id == body).map(|c| c.name.clone()).unwrap_or_default();
     let key = uuid ^ GEAR_KEY;
     let mut listed = Vec::new();
     let mut cargo = Cargo::default();
     for (slot, mut stack) in gear {
         let Some(id) = stack.item().id(&*host).map(str::to_owned) else { continue };
-        let g = Gear::from_slot(&id, slot);
-        if g.tainted {
-            let name = id.rsplit(':').next().unwrap_or(&id).replace('_', " ");
-            let _ = stack.set_custom_name(&*host, Some(&Text::literal(format!("tainted {name}"))));
-            stack = super::stack_quality::with_taint(&*host, stack);
-        }
+        let mut g = Gear::from_slot(&id, slot);
+        g.tainted = super::taint::kinds(&*host, &stack).any();
+        stack = super::taint::apply(&*host, stack, &owner, penalties);
         listed.push(g);
         cargo.stacks.push(stack);
     }
-    cargo.stacks.extend(pack);
+    cargo.stacks.extend(pack.into_iter().map(|s| super::taint::apply(&*host, s, &owner, penalties)));
     if !cargo.stacks.is_empty() {
         camp.set_corpse_gear(body, key, listed);
     }

@@ -27,6 +27,8 @@ pub const LEFT_BEHIND: f32 = 64.0;
 pub const LEFT_GRACE: u64 = 600;
 pub const SITE_REACH: f32 = 24.0;
 const WATCH_RADIUS: i32 = 16;
+const RAIDER: &str = "minecraft:pillager";
+const RAIDER_DISTANCE: i32 = 8;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -46,6 +48,15 @@ pub struct Trip {
     pub muster: Option<Pos>,
     pub lost_since: Option<u64>,
     pub recall: bool,
+    /// Set while raiders hold the party on the road.
+    pub ambush: Option<Ambush>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ambush {
+    /// Where the raiders of a led party were met; an autonomous party fights off the map.
+    pub site: Option<Pos>,
 }
 
 pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
@@ -106,8 +117,9 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
         }
         c.trip.hour_tick = next_hour;
         hour(camp, c, next_hour);
+        road_ambush(camp, c, w, next_hour);
     }
-    if c.trip.recall {
+    if c.trip.recall && c.trip.ambush.is_none() {
         send_home(camp, c, w, now);
         return;
     }
@@ -137,8 +149,20 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
             camp.rt.threats.push(creature);
         }
     }
+    let post = c.trip.ambush.and_then(|a| a.site);
     for &animal in &c.animals {
-        w.escort_animal(animal, centre(at), false);
+        w.escort_animal(animal, centre(post.unwrap_or(at)), false);
+    }
+    if let Some(site) = post {
+        let reach = WATCH_RADIUS * 2;
+        let raiders_left = w
+            .creatures(site, reach)
+            .iter()
+            .any(|cr| cr.kind == RAIDER && camp.is_threat(cr));
+        if raiders_left || distance_2d(at, site) > reach as f32 {
+            return;
+        }
+        ambush_won(camp, c, now);
     }
     if c.state == CaravanState::Outbound && distance_2d(at, c.destination) <= SITE_REACH {
         c.record(now, Event::Arrived, String::new());
@@ -149,6 +173,52 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
         && stockpile_loaded(camp, w)
     {
         finish(camp, c, now);
+    }
+}
+
+fn road_ambush(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, at: u64) {
+    let Some(site) = c.trip.at else {
+        return;
+    };
+    let mut rng = Rng::new(at ^ u64::from(c.id).wrapping_mul(0x94D0_49BB_1331_11EB));
+    if c.trip.ambush.is_some() || !rng.chance(ambush_chance(camp)) {
+        return;
+    }
+    let spot = [site[0] + RAIDER_DISTANCE, site[1], site[2]];
+    if w.spawn_raiders(spot, 2 + (rng.next_u64() % 3) as u32) == 0 {
+        return;
+    }
+    ambushed(camp, c, Some(site), at);
+}
+
+fn ambush_chance(camp: &Camp) -> f32 {
+    AMBUSH_CHANCE * camp.rt.rules.caravan_ambush_chance_percent.max(0) as f32 / 100.0
+}
+
+fn ambushed(camp: &mut Camp, c: &mut Caravan, site: Option<Pos>, at: u64) {
+    c.trip.ambush = Some(Ambush { site });
+    c.record(at, Event::Ambush, String::new());
+    camp.rt.jail.notes.push(line!(
+        "message.foundry_settlements.caravan_ambushed",
+        "Expedition #%s has been ambushed and cannot move until it wins the fight.",
+        c.id
+    ));
+}
+
+fn ambush_won(camp: &mut Camp, c: &mut Caravan, at: u64) {
+    c.trip.ambush = None;
+    c.record(at, Event::AmbushWon, String::new());
+    camp.rt.jail.notes.push(line!(
+        "message.foundry_settlements.caravan_ambush_won",
+        "Expedition #%s has beaten off its ambush.",
+        c.id
+    ));
+}
+
+/// One abstract round of an autonomous party's fight.
+fn skirmish(camp: &mut Camp, c: &mut Caravan, rng: &mut Rng, at: u64) {
+    if fight(camp, c, rng, AMBUSH_THREAT, at) && !living(camp, c).is_empty() {
+        ambush_won(camp, c, at);
     }
 }
 
@@ -211,7 +281,14 @@ fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
             return;
         }
         let next_hour = c.trip.hour_tick.saturating_add(HOUR);
-        if c.state == CaravanState::AtSite {
+        if c.trip.ambush.is_some() {
+            if next_hour > now {
+                return;
+            }
+            c.trip.hour_tick = next_hour;
+            c.eta_tick = c.eta_tick.saturating_add(HOUR);
+            hour(camp, c, next_hour);
+        } else if c.state == CaravanState::AtSite {
             resolve(camp, c, c.eta_tick);
             c.state = CaravanState::Returning;
             c.eta_tick = c.eta_tick.saturating_add(c.travel_ticks);
@@ -263,10 +340,16 @@ fn hour(camp: &mut Camp, c: &mut Caravan, at: u64) {
     if matches!(c.mode, TravelMode::PlayerLed { .. }) {
         return;
     }
-    let ambush = AMBUSH_CHANCE * camp.rt.rules.caravan_ambush_chance_percent.max(0) as f32 / 100.0;
-    if rng.chance(ambush) {
-        c.record(at, Event::Ambush, String::new());
-        fight(camp, c, &mut rng, AMBUSH_THREAT, at);
+    if c.trip.ambush.is_some() {
+        skirmish(camp, c, &mut rng, at);
+        return;
+    }
+    if rng.chance(ambush_chance(camp)) {
+        ambushed(camp, c, None, at);
+        skirmish(camp, c, &mut rng, at);
+        if c.trip.ambush.is_some() {
+            return;
+        }
     }
     if rng.chance(DELAY_CHANCE) {
         c.eta_tick = c.eta_tick.saturating_add(HOUR);
@@ -295,7 +378,7 @@ fn buy(c: &mut Caravan) -> bool {
     false
 }
 
-fn take(counts: &mut BTreeMap<String, u32>, item: &str, n: u32) {
+pub(crate) fn take(counts: &mut BTreeMap<String, u32>, item: &str, n: u32) {
     if let Some(have) = counts.get_mut(item) {
         *have = have.saturating_sub(n);
         if *have == 0 {
@@ -304,7 +387,7 @@ fn take(counts: &mut BTreeMap<String, u32>, item: &str, n: u32) {
     }
 }
 
-fn stow(c: &mut Caravan, item: &str, n: u32, at: u64) {
+pub(crate) fn stow(c: &mut Caravan, item: &str, n: u32, at: u64) {
     *c.cargo.entry(item.to_owned()).or_default() += n;
     if perish::tracked_item(item) {
         perish::merge_into(
@@ -473,6 +556,12 @@ fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
             super::peace_talks::conclude(camp, i, faction, rng.next_u64(), at);
         }
         c.record(at, Event::Visited, String::new());
+        return;
+    }
+    if let Purpose::Trade { .. } = c.purpose {
+        let party = living(camp, c);
+        c.record(at, Event::Visited, String::new());
+        super::caravan_trade::settle(camp, c, &party, at);
         return;
     }
     let Purpose::Expedition { kind, .. } = c.purpose else {

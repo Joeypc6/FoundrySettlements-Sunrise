@@ -189,6 +189,7 @@ impl Hooks for Mod {
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.extend(engine::commands::all());
+        event.commands.extend(engine::caravan_commands::all());
         // FILTH-FL1
         event.commands.extend(engine::filth::commands());
         event.commands.extend(engine::animals::commands::all());
@@ -205,6 +206,7 @@ impl Hooks for Mod {
         engine::weapon_profiles::add_reload_listeners(event.listeners);
         engine::armour_data::add_reload_listener(event.listeners);
         engine::data_tabs::add_reload_listener(event.listeners);
+        engine::unarmed::add_reload_listener(event.listeners);
     }
 
     fn tags_updated(&self, _context: &dyn ReloadContext, event: &mut TagsUpdatedEvent) {
@@ -381,6 +383,7 @@ impl Hooks for Mod {
         if engine::colonist_shielded(event.kind) {
             return Flow::Cancel;
         }
+        engine::unarmed::incoming(event);
         engine::bow_identity::incoming(&*level, event);
         engine::armour_data::replace_native_armour(event);
         if u32::try_from(event.entity).is_ok_and(|id| engine::animals::table::get(id).corpse) {

@@ -66,6 +66,14 @@ fn rank_profiled_stack(host: &dyn Host, stack: &ItemStack, profile: &crate::core
     Some((score * 4.0 / 9.6).round().clamp(1.0, u32::MAX as f64) as u32)
 }
 
+/// #238: empty hands, or something that is no weapon (a severed or prosthetic arm): the body's fist strikes.
+pub(super) fn is_unarmed(host: &dyn Host, stack: Option<&ItemStack>) -> bool {
+    let Some(stack) = stack else { return true };
+    let component = ComponentId::new("minecraft:attribute_modifiers").and_then(|id| ItemResource::of(stack).value(host, &id));
+    matches!(modifiers_for(component, "attack_damage"), Ok((rows, _)) if rows.is_empty())
+        && super::weapon_profiles::resolved_equipment_stats_for_stack(host, stack).is_none()
+}
+
 pub(super) fn melee_pace(host: &dyn Host, living: LivingRef, stack: Option<&ItemStack>) -> Result<u64, ()> {
     let component = stack.and_then(|stack| ItemResource::of(stack).value(host, &ComponentId::new("minecraft:attribute_modifiers").unwrap()));
     let (mut modifiers, has_burn) = modifiers(component)?;
@@ -162,6 +170,27 @@ mod tests {
         let mut ranged = profile.clone();
         ranged.accuracy.push(crate::core::weapon_profiles::AccuracyPoint { distance: 1.0, chance: 1.0 });
         assert_eq!(rank_profiled_stack(&host, &stack, &ranged), None);
+    }
+
+    #[test]
+    fn a_held_arm_item_is_a_bare_fist_and_a_weapon_is_not() {
+        let mut host = FakeHost::new();
+        let arm = Identifier::parse("foundry_settlements:bionic_arm").unwrap();
+        let sword = Identifier::parse("example:sword").unwrap();
+        host.registries.resolve_items(vec![arm.clone(), sword.clone()]).unwrap();
+        let damage = Tag::Compound(Compound::from([
+            (JavaString::from("type"), Tag::String(JavaString::from("minecraft:attack_damage"))),
+            (JavaString::from("id"), Tag::String(JavaString::from("example:damage"))),
+            (JavaString::from("amount"), Tag::Double(5.0_f64.to_bits())),
+            (JavaString::from("operation"), Tag::String(JavaString::from("add_value"))),
+            (JavaString::from("slot"), Tag::String(JavaString::from("mainhand"))),
+        ]));
+        host.registries.item_component("example:sword", "minecraft:attribute_modifiers", Tag::List(vec![damage]));
+        let arm = ItemStack::of(host.item_key(&arm).unwrap());
+        let sword = ItemStack::of(host.item_key(&sword).unwrap());
+        assert!(is_unarmed(&host, None));
+        assert!(is_unarmed(&host, Some(&arm)));
+        assert!(!is_unarmed(&host, Some(&sword)));
     }
 
     #[test]

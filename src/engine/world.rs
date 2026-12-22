@@ -256,6 +256,7 @@ enum RecipeExecutionKey<'a> {
     Looming(&'a str, &'a str, &'a [LoomLayer], Option<Pos>),
     Brewing(&'a str, bool, Option<Pos>),
     Enchanting(u8, Option<Pos>),
+    Smithing(bool, Option<Pos>),
 }
 
 fn recipe_execution_key(recipe: &Recipe) -> Option<RecipeExecutionKey<'_>> {
@@ -265,6 +266,7 @@ fn recipe_execution_key(recipe: &Recipe) -> Option<RecipeExecutionKey<'_>> {
         RecipeExecution::Looming(l) => RecipeExecutionKey::Looming(l.pattern.as_str(), l.color.as_str(), &l.more, l.station),
         RecipeExecution::Brewing(b) => RecipeExecutionKey::Brewing(b.potion.as_str(), b.fuel, b.station),
         RecipeExecution::Enchanting(e) => RecipeExecutionKey::Enchanting(e.tier, e.station),
+        RecipeExecution::Smithing(s) => RecipeExecutionKey::Smithing(s.upgrade, s.station),
     })
 }
 
@@ -857,11 +859,24 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             };
             ([p[0], p[1] + 0.8, p[2]], stack)
         };
-        let pace = self.melee_attack_pace(c);
+        let fist = match body {
+            Some((body, _)) if super::weapon_stats::is_unarmed(&**self.host.borrow(), stack.as_ref()) => {
+                let fists = super::unarmed::snapshot();
+                let fist = fists.best(body).ok_or(Reason::Refused("no fist".into()))?;
+                Some((fist.native_damage(), fist.pace(body.capacities().manipulation)))
+            }
+            _ => None,
+        };
+        let pace = match fist {
+            Some((_, pace)) => pace,
+            None => self.melee_attack_pace(c),
+        };
         let now = self.time;
         if !self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing) {
             return Ok(false);
         }
+        // A punch is an empty-handed attack: what the colonist holds stays in its hand.
+        let stack = if fist.is_some() { None } else { stack };
         if stack.is_some() && !self.set_hand(c, living, None) {
             return Err(Reason::Refused("can't remove equipped weapon".into()));
         }
@@ -870,7 +885,8 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         }
         let motion = self.motion(c);
         let health_before = self.creature_health(e);
-        let result = self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false);
+        let punch = fist.map(|(damage, _)| (e.id().get() as i32, damage));
+        let result = super::unarmed::with_punch(punch, || self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false));
         if let (Some(m), Some(before)) = (motion, health_before) {
             self.crit_bonus(c, e, before, m);
         }
@@ -1389,7 +1405,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 impl SunriseWorld<'_, '_> {
-    fn contents(&self, p: Pos, plain: bool) -> Option<Counts> {
+    fn contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
@@ -1403,6 +1419,9 @@ impl SunriseWorld<'_, '_> {
                 if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) {
                     continue;
                 }
+                if worn && !res.to_stack(1).is_some_and(|s| s.is_damaged()) {
+                    continue;
+                }
                 if let Some(id) = super::state::logical_item_id(host, &res) {
                     learn_armour(host, &id, &res);
                     *counts.entry(id).or_default() += n;
@@ -1412,7 +1431,7 @@ impl SunriseWorld<'_, '_> {
         Some(counts)
     }
 
-    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool) -> Result<u32, Reason> {
+    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool, worn: bool) -> Result<u32, Reason> {
         let level = self.level;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let cargo = self.cargo.entry(uuid).or_default();
@@ -1429,6 +1448,7 @@ impl SunriseWorld<'_, '_> {
                 }
                 let Some(res) = cap.resource(host, i) else { continue };
                 if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) { continue; }
+                if worn && !res.to_stack(1).is_some_and(|s| s.is_damaged()) { continue; }
                 if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
                     continue;
                 }
@@ -1952,11 +1972,25 @@ impl World for SunriseWorld<'_, '_> {
         members
     }
     fn container(&self, p: Pos) -> Option<Counts> {
-        self.contents(p, false)
+        self.contents(p, false, false)
     }
 
     fn plain_container(&self, p: Pos) -> Option<Counts> {
-        self.contents(p, true)
+        self.contents(p, true, false)
+    }
+
+    fn worn_container(&self, p: Pos) -> Option<Counts> {
+        self.contents(p, false, true)
+    }
+
+    fn worn_cargo(&self, c: ColonistId, item: &str) -> u32 {
+        let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return 0 };
+        let host = self.host.borrow();
+        cargo.stacks.iter().filter(|s| s.is_damaged() && super::state::logical_item_id(&**host, &ItemResource::of(s)).as_deref() == Some(item)).map(|s| s.count()).sum()
+    }
+
+    fn take_worn(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.take_matching(c, from, face, item, n, false, true)
     }
 
     fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 {
@@ -2040,11 +2074,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.take_matching(c, from, face, item, n, false)
+        self.take_matching(c, from, face, item, n, false, false)
     }
 
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.take_matching(c, from, face, item, n, true)
+        self.take_matching(c, from, face, item, n, true, false)
     }
 
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
@@ -2341,9 +2375,13 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn dig_env(&self, c: ColonistId, pos: Pos, held: Option<&str>) -> Option<crate::core::dig_time::DigEnv> {
-        let _ = held;
         let hardness = self.hardness(pos)?;
         let mut env = crate::core::dig_time::DigEnv::plain(hardness);
+        if let Some(stack) = held.and_then(|item| self.peek_tool(c, item)) {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            env.harvests = self.level.block_state(host, pos).and_then(|state| host.block_states().is_correct_tool_for_drops(&stack, state));
+        }
         let feet = self.colonist_pos(c)?;
         let below = [feet[0].floor() as i32, (feet[1] - 0.05).floor() as i32, feet[2].floor() as i32];
         env.on_ground = !self.is_water(below) && self.block(below) != BlockView::Air && feet[1] - (below[1] as f64) < 1.1;
@@ -2353,6 +2391,7 @@ impl World for SunriseWorld<'_, '_> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
         let amplifier = |id: &str| host.effect_key(id).and_then(|key| living.effect(host, key)).map(|e| e.amplifier);
+        env.break_speed = living.attribute_value(host, "minecraft:block_break_speed").map_or(1.0, |v| v as f32);
         env.haste = amplifier("minecraft:haste");
         env.fatigue = amplifier("minecraft:mining_fatigue");
         let enchants = |slot: EquipmentSlot, id: &str| -> u32 {
@@ -2367,6 +2406,7 @@ impl World for SunriseWorld<'_, '_> {
         };
         env.efficiency = enchants(EquipmentSlot::MainHand, "minecraft:efficiency");
         env.aqua_affinity = enchants(EquipmentSlot::Head, "minecraft:aqua_affinity") > 0;
+        env.tainted_slow = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().map_or(0, |s| super::taint::percent(&s, "speed"));
         Some(env)
     }
 
@@ -2407,6 +2447,7 @@ impl World for SunriseWorld<'_, '_> {
         let host: &dyn Host = &**host;
         Slot::ARMOUR
             .into_iter()
+            .chain([Slot::MainHand, Slot::OffHand])
             .filter(|s| living.with_equipment(host, slot_of(*s), |v| v.project()).flatten().is_some_and(|s| stack_quality::resource_tainted(&ItemResource::of(&s))))
             .collect()
     }
@@ -3284,6 +3325,10 @@ impl World for SunriseWorld<'_, '_> {
         super::loom::pattern_item(&**self.host.borrow(), pattern)
     }
 
+    fn recipe_registry(&self) -> Option<std::sync::Arc<crate::core::recipes::RecipeRegistry>> {
+        super::recipes::registry()
+    }
+
     fn recipes_making(&self, output: &str) -> Vec<crate::core::craft_permission::Candidate> {
         use crate::core::craft_permission::{Candidate, Station};
         let host = self.host.borrow();
@@ -3497,6 +3542,11 @@ impl World for SunriseWorld<'_, '_> {
                 RecipeExecution::Looming(loom) => self.craft_loom_recipe(c, recipe, loom),
                 RecipeExecution::Brewing(b) => self.craft_at_arcana_station(c, b.station, "minecraft:brewing_stand", |host, staged| super::arcana::brew(host, staged, recipe, &b.potion)),
                 RecipeExecution::Enchanting(e) => self.craft_at_arcana_station(c, e.station, "minecraft:enchanting_table", |host, staged| super::arcana::enchant(host, staged, &recipe.output, e.tier)),
+                RecipeExecution::Smithing(s) if s.upgrade => self.craft_at_arcana_station(c, s.station, crate::core::smith_orders::SMITHING_TABLE, |host, staged| super::smithing::upgrade(host, staged, recipe)),
+                RecipeExecution::Smithing(s) => {
+                    let anvil = s.station.and_then(|p| self.block(p).id().filter(|id| crate::core::smith_orders::ANVILS.contains(id)).map(str::to_owned));
+                    self.craft_at_arcana_station(c, s.station, anvil.as_deref().unwrap_or("minecraft:anvil"), |host, staged| super::smithing::repair(host, staged, recipe))
+                }
             };
         }
         let output = self.stack_of(&recipe.output, recipe.count).ok_or_else(|| Reason::Refused("unknown output".into()))?;

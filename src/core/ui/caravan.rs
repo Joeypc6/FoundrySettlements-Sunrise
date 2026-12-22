@@ -291,7 +291,8 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_spoil_warn"), Tone::Bad));
     }
 
-    let can_form = !draft.members.is_empty() && !summary.overweight && active.len() < max_active;
+    let no_market = matches!(draft.purpose, Purpose::Trade { site, .. } if crate::core::caravan_trade::market(camp, site).is_none());
+    let can_form = !draft.members.is_empty() && !summary.overweight && active.len() < max_active && !no_market;
     let tip = if draft.members.is_empty() {
         Some(Txt::key("error.foundry_settlements.caravan_no_members"))
     } else if summary.overweight {
@@ -301,6 +302,8 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
             key: "error.foundry_settlements.caravan_cap".into(),
             args: vec![Txt::lit(max_active.to_string())],
         })
+    } else if no_market {
+        Some(Txt::key("error.foundry_settlements.caravan_no_market"))
     } else {
         None
     };
@@ -345,7 +348,7 @@ fn page(camp: &Camp, viewer: u128, sub: Txt, b: Rows, scroll: u16) -> (View, Tar
 fn row_title(c: &Caravan) -> Txt {
     Txt::Key {
         key: "screen.foundry_settlements.caravan_row".into(),
-        args: vec![Txt::lit(c.id.to_string()), Txt::key(purpose_key(c.purpose)), Txt::key(state_key(c.state))],
+        args: vec![Txt::lit(c.id.to_string()), Txt::key(purpose_key(c.purpose)), Txt::key(if c.trip.ambush.is_some() { "screen.foundry_settlements.caravan_state_ambushed" } else { state_key(c.state) })],
     }
 }
 
@@ -368,6 +371,10 @@ fn event_key(kind: Event) -> &'static str {
         Event::Repelled => "screen.foundry_settlements.caravan_log_repelled",
         Event::Loot => "screen.foundry_settlements.caravan_log_loot",
         Event::SentHome => "screen.foundry_settlements.caravan_log_sent_home",
+        Event::AmbushWon => "screen.foundry_settlements.caravan_log_ambush_won",
+        Event::Bought => "screen.foundry_settlements.caravan_log_bought",
+        Event::Sold => "screen.foundry_settlements.caravan_log_sold",
+        Event::NoDeal => "screen.foundry_settlements.caravan_log_no_deal",
     }
 }
 

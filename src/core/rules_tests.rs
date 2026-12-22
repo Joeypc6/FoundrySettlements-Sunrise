@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 244);
+    assert_eq!(r.list().len(), 248);
     assert!(!Rules::decode("{}").biome_titles);
     let mut titles = r.clone();
     assert!(titles.set("titles.biome", "on").is_ok());
@@ -257,6 +257,10 @@ fn animal_keys_have_the_spec_defaults_and_ranges() {
         ("tame_revenge_percent", 100, 0, 500),
         ("player_tame_skill", 8, 0, 20),
         ("self_tend_min_skill", 8, 0, 10),
+        ("taint_armour_percent", 25, 0, 100),
+        ("taint_tool_speed_percent", 20, 0, 100),
+        ("taint_tool_wear_percent", 50, 0, 500),
+        ("taint_weapon_damage_percent", 15, 0, 100),
         ("animal_hunger_percent", 100, 0, 500),
     ] {
         assert_eq!(r.get(key), Some(default.to_string()), "{key}");

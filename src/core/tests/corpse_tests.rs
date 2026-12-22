@@ -455,7 +455,7 @@ fn what_the_dead_wore_and_held_stays_on_the_corpse() {
 }
 
 #[test]
-fn stripping_gives_tainted_apparel_and_untainted_tools() {
+fn stripping_gives_tainted_apparel_and_tools() {
     let (mut m, mut camp) = setup(2);
     let body = dressed_death(&mut camp, &mut m);
     let at = camp.corpses[0].pos;
@@ -463,7 +463,7 @@ fn stripping_gives_tainted_apparel_and_untainted_tools() {
     assert_eq!(camp.strip_body(body, &mut m), Ok(4));
     let tainted: Vec<(&str, bool)> = m.dropped_gear.iter().map(|(i, t, _)| (i.as_str(), *t)).collect();
     let shirt = GarmentKind::Shirt.item_id(Material::Wool);
-    assert_eq!(tainted, [(shirt.as_str(), true), ("minecraft:iron_chestplate", true), ("minecraft:iron_sword", false), ("minecraft:shield", false)]);
+    assert_eq!(tainted, [(shirt.as_str(), true), ("minecraft:iron_chestplate", true), ("minecraft:iron_sword", true), ("minecraft:shield", true)]);
     assert!(!camp.corpses[0].dressed() && camp.limbo.len() == 1);
     assert_eq!(camp.strippable_near(at, 8), None);
     assert_eq!(camp.strip_body(body, &mut m), Ok(0), "nothing twice");

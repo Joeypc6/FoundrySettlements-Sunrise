@@ -679,6 +679,10 @@ pub struct Runtime {
     pub wood_row: i32,
     /// #678: recipes found per item.
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
+    /// #711: held stock per container and item as (job, count), and the job being staged.
+    pub craft_holds: HashMap<(Pos, String), Vec<(u32, u32)>>,
+    pub craft_acting: Option<u32>,
+    pub craft_retry: HashMap<String, u64>,
     pub asks: super::colonist_requests::RequestRt,
     /// #683: when the colony next looks at its meals.
     pub diet_next: u64,
@@ -898,6 +902,8 @@ pub struct Runtime {
     /// What each courier job in progress carries (from its task's drop-off stages).
     pub loads: HashMap<JobKey, u32>,
     pub mine_staffing: Vec<super::mine_ask::StaffingEvent>,
+    /// Mine zones (by corners) already reported as stopped, per hazard.
+    pub mine_stops: std::collections::BTreeSet<(Pos, Pos, super::mine_hazard::Hazard)>,
     /// When and where each colonist last finished a job (for bonds).
     pub last_done: HashMap<ColonistId, (u64, Pos)>,
     /// When and where each colonist last completed a teachable job.
@@ -1094,6 +1100,8 @@ pub struct Camp {
     pub furnace_orders: Vec<super::furnace_orders::FurnaceOrder>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub machine_runs: Vec<super::recipes::run::MachineRun>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub craft_jobs: Vec<super::recipes::jobs::CraftJob>,
     /// #682: colonists' requests, promises and their log.
     #[serde(default, skip_serializing_if = "super::colonist_requests::RequestBook::is_empty")]
     pub asks: super::colonist_requests::RequestBook,
@@ -1160,6 +1168,9 @@ pub struct Camp {
     /// #526: the potions and enchantments the player ordered.
     #[serde(default, skip_serializing_if = "super::arcana_orders::ArcanaBills::is_empty")]
     pub arcana: super::arcana_orders::ArcanaBills,
+    /// #525: the repairs and upgrades the player ordered.
+    #[serde(default, skip_serializing_if = "super::smith_orders::SmithBills::is_empty")]
+    pub smithy: super::smith_orders::SmithBills,
     /// BN1: the prosthetics and bionics on order at the fabrication benches.
     #[serde(default, skip_serializing_if = "super::fabrication::Orders::is_empty")]
     pub fabrication: super::fabrication::Orders,
@@ -1406,6 +1417,7 @@ impl Camp {
             crafting: Default::default(),
             furnace_orders: Vec::new(),
             machine_runs: Vec::new(),
+            craft_jobs: Vec::new(),
             asks: Default::default(),
             diet: Default::default(),
             needs: Default::default(),
@@ -1424,6 +1436,7 @@ impl Camp {
             sewing: Default::default(),
             looming: Default::default(),
             arcana: Default::default(),
+            smithy: Default::default(),
             fabrication: Default::default(),
             butcher_bills: Default::default(),
             mind_rules: Default::default(),
@@ -2178,7 +2191,7 @@ impl Camp {
             Some(id) => self.rt.build_supply.reserved_by_others(id, pos, item),
             None => self.rt.build_supply.reserved_at(pos, item),
         };
-        have.saturating_sub(task_res.saturating_add(order_res))
+        have.saturating_sub(task_res.saturating_add(order_res).saturating_add(self.craft_held_at(pos, item)))
     }
 
     /// Unreserved stacks without component changes; reservations are by item id, so they count against these first.
@@ -2186,6 +2199,25 @@ impl Camp {
         let of = |c: Option<Counts>| c.and_then(|c| c.get(item).copied()).unwrap_or(0);
         let reserved = of(w.container(pos)).saturating_sub(self.available(w, pos, item));
         of(w.plain_container(pos)).saturating_sub(reserved)
+    }
+
+    /// Unreserved damaged stacks; reservations are by item id, so they count against the whole ones first.
+    pub(crate) fn available_worn(&self, w: &dyn World, pos: Pos, item: &str) -> u32 {
+        let worn = w.worn_container(pos).and_then(|c| c.get(item).copied()).unwrap_or(0);
+        worn.min(self.available(w, pos, item))
+    }
+
+    /// `fetch` for one damaged piece.
+    pub(crate) fn fetch_worn(&self, w: &dyn World, who: ColonistId, item: &str, near: Pos, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>) -> Result<(), Reason> {
+        if w.worn_cargo(who, item) > 0 {
+            return Ok(());
+        }
+        let (src, _) = self.nearest_source(w, near, &[], |p| self.available_worn(w, p, item)).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        let mut stage = self.take_stage(w, src, item.to_owned(), 1, false);
+        stage.action = Action::TakeWorn { from: src, item: item.to_owned() };
+        stages.push(stage);
+        reserved.push((src, item.to_owned(), 1));
+        Ok(())
     }
 
     /// The nearest stockpile container (to `near`) with unreserved `item`, and how many.
@@ -3007,6 +3039,7 @@ impl Camp {
             (have < *n).then(|| (item.clone(), n - have))
         }).collect();
         let mut board = Vec::new();
+        self.hold_craft_stock(w);
         self.plan_builds(w, &mut board, now);
         self.plan_farms(w, &mut board);
         self.plan_furnace_orders(w, &mut board);
@@ -4058,7 +4091,9 @@ impl Camp {
         let c = &self.colonists[i];
         let react = threat.as_ref().map_or(React::CarryOn, |t| {
             let cornered = dist2(pos, block_of(t.pos)) < 2.5 * 2.5;
-            let react = hostility::react(self.response_of(c), cornered, c.is_child(now), self.rt.downed.contains(&c.id));
+            let insect = !c.guards() && !c.drafted && super::infest::hive_insect(self, t);
+            let response = if insect { Response::Flee } else { self.response_of(c) };
+            let react = hostility::react(response, cornered, c.is_child(now), self.rt.downed.contains(&c.id));
             if react == React::Fight && (reach == super::reach::Reach::Cover || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err()) { React::Flee } else { react }
         });
         match threat {
@@ -4476,7 +4511,7 @@ impl Camp {
         }
         let mut barred = false;
         if stage.colony_chest {
-            if let Action::Take { from, .. } = &stage.action {
+            if let Action::Take { from, .. } | Action::TakeWorn { from, .. } = &stage.action {
                 barred = !self.may_use_colony_chest(w, *from);
                 if barred && !stage.optional {
                     self.rt.replan = true;
@@ -4703,6 +4738,17 @@ impl Camp {
                 self.note_collected(i, w, *from, item);
                 Ok(true)
             }
+            Action::TakeWorn { from, item } => {
+                let got = w.take_worn(id, *from, Face::Up, item, 1)?;
+                self.settle(i, *from, item, 1);
+                if got == 0 {
+                    return Err(Reason::WaitingFor(item.clone()));
+                }
+                let held = w.cargo(id).get(item).copied().unwrap_or(0);
+                self.ledger_took(id, *from, item, got, now, held, 0);
+                self.note_collected(i, w, *from, item);
+                Ok(true)
+            }
             Action::PutOverflow { to, item, index, identity } => {
                 if !self.rt.stockpiles.contains(to) || !self.accepts(*to, item) || (w.is_colony_storage(*to) && !self.may_use_colony_chest(w, *to)) {
                     return Err(Reason::Refused("storage unavailable".into()));
@@ -4714,6 +4760,10 @@ impl Camp {
                     self.note_stored(i, w, *to, item);
                     Ok(true)
                 }
+            }
+            Action::CraftDone { job, step } => {
+                self.finish_craft_step(*job, *step);
+                Ok(true)
             }
             Action::MachineRun { run } => {
                 let at = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()).map(|s| s.at).ok_or(Reason::NoStation)?;
@@ -5014,6 +5064,7 @@ impl Camp {
                 self.sew_order_crafted(i, &recipe.output);
                 self.loom_order_crafted(i, recipe);
                 self.arcana_crafted(i, recipe);
+                self.smith_crafted(i, recipe);
                 if let Some(kind) = [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel, ToolKind::Hoe, ToolKind::Shears, ToolKind::Sword]
                     .into_iter()
                     .find(|k| k.matches(&recipe.output))
@@ -5257,7 +5308,7 @@ impl Camp {
         let Some(stage) = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()) else { return };
         let (store, put) = match &stage.action {
             Action::Put { to, item, .. } | Action::PutOverflow { to, item, .. } => (*to, Some(item.clone())),
-            Action::Take { from, .. } => (*from, None),
+            Action::Take { from, .. } | Action::TakeWorn { from, .. } => (*from, None),
             _ => return,
         };
         match (reason, put) {
@@ -5936,7 +5987,7 @@ impl Camp {
                 continue;
             }
             let best = (0..self.colonists.len())
-                .filter(|&i| self.can_rescue(i, ColonistId(patient)))
+                .filter(|&i| self.can_rescue(i, ColonistId(patient)) && !super::infest::civilian_keep_out(self, &self.colonists[i], &job))
                 // Not from a fight, a flight, a player's order, an operation or another rescue.
                 .filter(|&i| !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Order | TaskKind::Flee | TaskKind::Job(JobKey::Defend { .. } | JobKey::Rescue { .. } | JobKey::Operate { .. }))))
                 .filter_map(|i| {
@@ -5973,6 +6024,7 @@ impl Camp {
         let cargo = std::cell::OnceCell::new();
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key) && !self.rt.reach.blocks(c.id, j.at)
             && !self.retry_later(c.id, &j.key)
+            && !super::infest::civilian_keep_out(self, c, j)
             && !self.clear_occupied_elsewhere(i, w, j)
             && !matches!(&j.detail, Detail::Place { item, .. } if self.awaiting_material(c.id, &j.key, item) && !cargo.get_or_init(|| w.cargo(c.id)).contains_key(item))
             && !matches!(&j.key, JobKey::BatterySwap { swap } if self.rt.claims.keys().any(|key| matches!(key, JobKey::BatterySwap { swap: claimed } if swap.conflicts(*claimed))))
@@ -5992,7 +6044,6 @@ impl Camp {
             .filter(|j| !self.queue_excludes(c.id, &j.key))
             .filter(|j| super::chores::tidy_rank(j).is_none_or(|r| Some(r) == place))
             .filter(|j| self.permitted(c, j))
-            .filter(|j| !super::infest::civilian_keep_out(self, c, j))
             .filter(|j| self.claim_allows(c, j))
             .filter_map(|j| {
                 Some((self.effective_priority(c, j.key.work())?, j))
@@ -7007,6 +7058,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Collect { item } => line!("job.foundry_settlements.collect", "Pick up %s", Arg::item(item)),
         Detail::MachineLoad { item, .. } => line!("job.foundry_settlements.load", "Load %s", Arg::item(item)),
         Detail::MachineUnload { item, .. } => line!("job.foundry_settlements.unload", "Unload %s", Arg::item(item)),
+        Detail::CraftStep { item, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(item)),
         Detail::MachineRun { .. } => line!("job.foundry_settlements.machine_run", "Run a machine at %s", at(job.at)),
         Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", short(kind)),
         Detail::Tidy { block, .. } if super::beauty::is_filth_block(block) => {
