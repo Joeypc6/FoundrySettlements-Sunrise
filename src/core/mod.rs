@@ -1294,6 +1294,10 @@ pub trait World {
         let _ = c;
         None
     }
+    /// Wears the one worn armour item covering `part` for a blow that cost it `damage`.
+    fn wear_armour(&mut self, c: ColonistId, part: body::Kind, damage: f32) {
+        let _ = (c, part, damage);
+    }
     /// Sets the entity's health (the body's share of its maximum); whether it was set.
     fn set_health(&mut self, c: ColonistId, health: f32) -> bool {
         let _ = (c, health);

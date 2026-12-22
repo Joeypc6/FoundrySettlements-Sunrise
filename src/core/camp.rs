@@ -2551,8 +2551,14 @@ impl Camp {
             } else {
                 let aimed = super::body_armour::aimed(&c.body, &mut c.body_rng, hit, hit_kind, armour.as_ref());
                 let landed = super::body_armour::apply_hit_kind(&mut c.body, &mut c.body_rng, aimed.as_ref().unwrap_or(hit), armour.as_ref(), 1.0, hit_kind, penetration);
-                !landed.blows.is_empty() || matches!(hit_kind, super::body::HitKind::Instant)
+                let harmed = !landed.blows.is_empty() || matches!(hit_kind, super::body::HitKind::Instant);
+                if let Some(wear) = landed.wear {
+                    self.garments_hit(id, wear.kind, wear.damage);
+                    w.wear_armour(id, wear.kind, wear.damage);
+                }
+                harmed
             };
+            let c = &mut self.colonists[i];
             // C: a hit on a colonist who was already down may finish them (theme B's roll).
             if harmed && was_down && !finished && c.body.death().is_none() {
                 let kind = match hit_kind {

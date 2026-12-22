@@ -432,10 +432,9 @@ pub fn wear_tick(worn: &mut Vec<Garment>, ticks: u64, working: bool) -> Vec<Garm
     take_destroyed(worn)
 }
 
-/// A hit of `damage` lands on `part`: every garment covering it takes [`HIT_SHARE`] of it. Returns the
-/// garments destroyed (removed from `worn`).
-pub fn hit(worn: &mut Vec<Garment>, part: Coverage, damage: f32) -> Vec<Garment> {
-    for g in worn.iter_mut().filter(|g| g.coverage.overlaps(part)) {
+/// The outermost garment over the struck part takes [`HIT_SHARE`] of `damage`; returns the destroyed.
+pub fn hit(worn: &mut Vec<Garment>, part: BodyKind, damage: f32) -> Vec<Garment> {
+    if let Some(g) = worn.iter_mut().filter(|g| g.coverage.covers_body_part(part)).max_by_key(|g| g.layer) {
         g.hp = (g.hp - damage.max(0.0) * HIT_SHARE).max(0.0);
     }
     take_destroyed(worn)

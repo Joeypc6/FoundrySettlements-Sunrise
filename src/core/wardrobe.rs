@@ -11,7 +11,8 @@
 //! - the Tailor sews garments for those short of them and rolls their quality by its skill.
 
 use super::camp::{Camp, Task, TaskKind, block_of};
-use super::garments::{self, Coverage, Garment, GarmentKind, Material, Policy, Quality, Swap};
+use super::body::Kind;
+use super::garments::{self, Garment, GarmentKind, Material, Policy, Quality, Swap};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::quality_stack;
 use super::{ColonistId, Counts, Pos, Reason, Work, World};
@@ -231,19 +232,9 @@ impl Camp {
         self.masterwork_made(i, quality, now);
     }
 
-    /// A hit of `damage` on colonist `id`: the garments covering the part hit take their share.
-    pub fn garments_hit(&mut self, id: ColonistId, damage: f32, now: u64) {
+    /// A hit of `damage` on `part` of colonist `id`: the outermost garment over it takes its share.
+    pub fn garments_hit(&mut self, id: ColonistId, part: Kind, damage: f32) {
         let Some(i) = self.index(id) else { return };
-        if self.colonists[i].apparel.worn().is_empty() {
-            return;
-        }
-        let roll = (now ^ u64::from(id.0).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33;
-        let part = match roll % 100 {
-            0..=44 => Coverage::TORSO,
-            45..=64 => Coverage::ARMS,
-            65..=84 => Coverage::LEGS,
-            _ => Coverage::HEAD,
-        };
         // FILTH-FL2: what wears through leaves trash.
         let gone = garments::hit(self.colonists[i].apparel.worn_mut(), part, damage);
         self.rt.filth.sources.broken.extend(gone.iter().map(|_| id));

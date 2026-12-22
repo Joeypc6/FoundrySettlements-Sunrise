@@ -607,3 +607,37 @@ fn debug_set_part_updates_move_speed_for_peg_healthy_and_bionic_legs() {
     let bionic = m.speeds[&id];
     assert!(peg_missing < healthy && healthy < bionic, "{peg_missing} < {healthy} < {bionic}");
 }
+
+#[test]
+fn a_hit_wears_only_the_gear_over_the_struck_part() {
+    use crate::core::garments::{Garment, GarmentKind, Material, Quality};
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    // A rating of 2 always deflects, so the whole blow is absorbed.
+    let rating = crate::core::garments::ArmourRating { sharp: 2.0, blunt: 2.0, heat: 2.0 };
+    m.armour = Some(vec![ArmourEntry { rating, coverage: Coverage::TORSO }]);
+    let id = camp.colonists[0].id;
+    for (n, kind) in [GarmentKind::Shirt, GarmentKind::Jacket, GarmentKind::Trousers].into_iter().enumerate() {
+        camp.colonists[0].apparel.dress(Garment::new(900 + n as u32, kind, Material::Cloth, Quality::Normal));
+    }
+    let mut hit = blow("minecraft:mob_attack", Some("minecraft:iron_sword"), 6.0);
+    hit.part = Some((Kind::Torso, Side::Center));
+    camp.apply_hits(0, &mut m, vec![hit], 100);
+    for g in camp.colonists[0].apparel.worn() {
+        assert_eq!(g.hp < g.max_hp, g.kind == GarmentKind::Jacket, "{:?}", g.kind);
+    }
+    assert_eq!(m.armour_wear, vec![(id, Kind::Torso, 6.0)]);
+}
+
+#[test]
+fn wear_follows_absorbed_damage_and_penetration() {
+    let kind = HitKind::Wound(Damage::Cut);
+    let mut hit = blow("minecraft:mob_attack", None, 6.0);
+    hit.part = Some((Kind::Torso, Side::Center));
+    let wear = |hit: &Hit, penetration: f32| body_armour::apply_hit_kind(&mut Body::new(), &mut Rng::new(1), hit, None, 1.0, kind, penetration).wear;
+    assert_eq!(wear(&hit, 0.0), None);
+    let pierced = wear(&hit, 0.5).unwrap();
+    assert_eq!((pierced.kind, pierced.damage), (Kind::Torso, 3.0));
+    hit.source = "minecraft:fall".into();
+    assert_eq!(wear(&hit, 0.5), None);
+}

@@ -2520,6 +2520,28 @@ impl World for SunriseWorld<'_, '_> {
             .collect())
     }
 
+    fn wear_armour(&mut self, c: ColonistId, part: crate::core::body::Kind, damage: f32) {
+        let Some(living) = self.living(c) else { return };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let covering = [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet].into_iter().find_map(|slot| {
+            let stack = living.with_equipment(&*host, slot_of(slot), |v| v.project()).flatten()?;
+            let entry = super::armour_data::resolve_stack(&*host, &stack)?;
+            entry.coverage.covers_body_part(part).then_some((slot, stack))
+        });
+        let Some((slot, stack)) = covering else { return };
+        // Vanilla's armour rule: a quarter of the damage, at least one point.
+        let points = ((damage / 4.0) as i32).max(1);
+        match stack.hurt_and_break(host, level, points, None) {
+            Ok(left) => {
+                if let Err(error) = living.set_equipment(host, slot_of(slot), left) {
+                    log::warn!("armour wear not written back: {error:?}");
+                }
+            }
+            Err(error) => log::warn!("armour wear failed: {error:?}"),
+        }
+    }
+
     fn penetration(&self, hit: &Hit) -> f32 {
         super::weapon_profiles::hit_penetration(hit)
     }

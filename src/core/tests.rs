@@ -175,6 +175,7 @@ struct Mock {
     /// BP1: blows queued for `drain_hits`, armour worn, health and walk speed set, colonists killed.
     hits: HashMap<ColonistId, Vec<Hit>>,
     armour: Option<crate::core::body_armour::Armour>,
+    armour_wear: Vec<(ColonistId, crate::core::body::Kind, f32)>,
     set_hp: Vec<(ColonistId, f32)>,
     speeds: HashMap<ColonistId, f32>,
     health_bonus: HashMap<ColonistId, f32>,
@@ -922,6 +923,9 @@ impl World for Mock {
     }
     fn armour(&self, _c: ColonistId) -> Option<crate::core::body_armour::Armour> {
         self.armour.clone()
+    }
+    fn wear_armour(&mut self, c: ColonistId, part: crate::core::body::Kind, damage: f32) {
+        self.armour_wear.push((c, part, damage));
     }
     fn set_health(&mut self, c: ColonistId, health: f32) -> bool {
         self.set_hp.push((c, health));
@@ -4377,8 +4381,8 @@ mod garment_wiring {
         let hp = camp.colonists[0].apparel.worn()[0].hp;
         assert!(hp < max && hp > max - 1.0, "{hp}");
         // Hits: many of them destroy it, and nothing else is worn after.
-        for k in 0..40 {
-            camp.garments_hit(id, 10.0, k);
+        for _ in 0..40 {
+            camp.garments_hit(id, super::super::body::Kind::Torso, 10.0);
         }
         assert!(camp.colonists[0].apparel.worn().is_empty());
         assert!(camp.colonists[0].apparel.wears(super::super::apparel::Layer::Underwear));

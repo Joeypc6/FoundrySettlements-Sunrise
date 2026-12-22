@@ -1,5 +1,6 @@
 //! Unit tests for the garment rules (AP1-AP3).
 
+use super::body::Kind;
 use super::garments::*;
 use super::Recipe;
 
@@ -87,7 +88,7 @@ fn garments_wear_through_and_are_removed() {
 fn hits_damage_only_garments_covering_the_part() {
     let mut w = vec![shirt(1, Quality::Normal), g(2, GarmentKind::Trousers, Material::Cloth, Quality::Normal), g(3, GarmentKind::Hat, Material::Cloth, Quality::Normal)];
     let (s0, t0) = (w[0].hp, w[1].hp);
-    assert!(hit(&mut w, Coverage::TORSO, 10.0).is_empty());
+    assert!(hit(&mut w, Kind::Torso, 10.0).is_empty());
     assert!((s0 - w[0].hp - 10.0 * HIT_SHARE).abs() < 1e-3);
     assert_eq!(w[1].hp, t0);
     assert_eq!(w[2].hp, w[2].max_hp);
@@ -96,16 +97,17 @@ fn hits_damage_only_garments_covering_the_part() {
 #[test]
 fn a_big_hit_destroys_the_garment() {
     let mut w = vec![g(1, GarmentKind::Cap, Material::Cloth, Quality::Awful)];
-    let gone = hit(&mut w, Coverage::HEAD, 1000.0);
+    let gone = hit(&mut w, Kind::Head, 1000.0);
     assert_eq!(gone.len(), 1);
     assert!(w.is_empty());
 }
 
 #[test]
-fn outer_and_inner_layers_both_take_a_hit() {
+fn only_the_outermost_garment_takes_a_hit() {
     let mut w = vec![shirt(1, Quality::Normal), g(2, GarmentKind::Jacket, Material::Cloth, Quality::Normal)];
-    hit(&mut w, Coverage::ARMS, 8.0);
-    assert!(w.iter().all(|x| x.hp < x.max_hp));
+    hit(&mut w, Kind::Arm, 8.0);
+    assert_eq!(w[0].hp, w[0].max_hp);
+    assert!(w[1].hp < w[1].max_hp);
 }
 
 #[test]
