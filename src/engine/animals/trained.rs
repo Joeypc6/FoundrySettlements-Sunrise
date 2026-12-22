@@ -65,7 +65,7 @@ pub(super) fn ordered(animal: u32) -> Option<u32> {
     with_rt(|rt| rt.combat.get(&animal).map(|j| j.target))
 }
 
-pub(super) fn hurt_by(victim: u32, now: u64) -> Option<u32> {
+pub(crate) fn hurt_by(victim: u32, now: u64) -> Option<u32> {
     with_rt(|rt| rt.memory.recent_attacker(victim, now))
 }
 

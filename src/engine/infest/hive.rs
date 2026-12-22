@@ -130,6 +130,7 @@ pub(super) fn spawn_insect(host: &mut dyn ServerHost, level: LevelRef, guard: &e
     for tag in tags {
         let _ = entity.add_tag(host, tag);
     }
+    super::insects::apply_stats(host, entity, guard.kind);
     true
 }
 

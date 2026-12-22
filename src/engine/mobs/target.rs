@@ -40,6 +40,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             continue;
         }
         let flags = table::get(id);
+        // Hive insects have their own 10-tick defence driver in engine::infest::insects.
+        if flags.hive && !flags.mad {
+            continue;
+        }
         let kind = crate::engine::kind_of(&*host, entity);
         let tags: Vec<String> = entity.tags(&*host).map(|t| t.iter_utf16().map(String::from_utf16_lossy).collect()).unwrap_or_default();
         let data_rule = animals::mob_rule(&*host, &kind);
