@@ -5,13 +5,28 @@ use super::captivity::{self, PURPOSE_DEMAND_HOUR};
 use super::downed_fate;
 use super::kidnap::{self, CaptiveState, Demand, FLAG_DEMAND_MADE, KidnappedRecord, News, NewsKind};
 use super::permissions::Action;
+use super::pvp::RansomDue;
 use super::rules::Rules;
+use super::silver::EMERALD;
 use super::traders::SILVER;
 use super::{Line, World};
 use crate::line;
 
 /// Captive hours a ransomed colonist takes to walk home safely (`KIDNAP.md` 6.1).
 pub const WALK_HOURS: u32 = 6;
+/// Most emeralds a colony may ask for one of its captives.
+pub const MAX_PVP_RANSOM: u32 = 640;
+
+/// A colony captor's demand on its captive; false while an earlier one is still open.
+pub(crate) fn captor_demand(rec: &mut KidnappedRecord, emeralds: u32, open_hours: u32) -> bool {
+    if is_open(rec) {
+        return false;
+    }
+    rec.demand = Some(Demand { amount: emeralds, until: rec.hours.saturating_add(open_hours) });
+    rec.flags |= FLAG_DEMAND_MADE;
+    rec.info.demanded = true;
+    true
+}
 
 /// Deterministic captive hour at which the single ransom demand opens (`captive_demand_from_hour..=captive_demand_to_hour`).
 pub fn demand_hour(record: &KidnappedRecord, rules: &Rules, world_seed: u64, camp_seed: u64) -> u32 {
@@ -33,22 +48,22 @@ pub fn hours_left(record: &KidnappedRecord) -> Option<u32> {
     (record.hours < d.until).then(|| d.until - record.hours)
 }
 
-fn count_silver(camp: &Camp, w: &dyn World) -> u32 {
+fn count_coin(camp: &Camp, w: &dyn World, item: &str) -> u32 {
     camp.rt
         .stockpiles
         .iter()
         .filter_map(|&p| w.container(p))
-        .map(|c| c.get(SILVER).copied().unwrap_or(0))
+        .map(|c| c.get(item).copied().unwrap_or(0))
         .sum()
 }
 
-fn take_silver(camp: &Camp, w: &mut dyn World, cost: u32) {
+fn take_coin(camp: &Camp, w: &mut dyn World, item: &str, cost: u32) {
     let mut left = cost;
     for &p in &camp.rt.stockpiles {
         if left == 0 {
             break;
         }
-        left -= w.stock_take(p, SILVER, left).min(left);
+        left -= w.stock_take(p, item, left).min(left);
     }
 }
 
@@ -74,7 +89,7 @@ fn set_demand(camp: &mut Camp, idx: usize, open_hours: u32) -> (u32, String, u8)
 fn open_demand(camp: &mut Camp, idx: usize) -> Line {
     let open_hours = camp.rt.rules.captive_ransom_hours.max(1) as u32;
     let (amount, name, faction) = set_demand(camp, idx, open_hours);
-    let who = if faction == kidnap::COLONY_CAPTOR { Line::lit(camp.kidnapped[idx].info.by_kind.clone()) } else { kidnap::faction_title(camp, faction) };
+    let who = kidnap::faction_title(camp, faction);
     let cmd_name = name.replace(' ', "_");
     line!(
         "message.foundry_settlements.ransom_demand",
@@ -215,20 +230,29 @@ fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, playe
         }
     }
     let cost = demand.amount;
-    let have = count_silver(camp, w);
+    let captor = match camp.kidnapped[idx].state {
+        CaptiveState::Captured { by } => Some(by),
+        _ => None,
+    };
+    let coin = if captor.is_some() { EMERALD } else { SILVER };
+    let have = count_coin(camp, w, coin);
     if have < cost {
-        camp.rt.jail.notes.push(line!(
-            "error.foundry_settlements.ransom_short",
-            "Not enough silver in the stockpile: need %s, have %s.",
-            cost,
-            have
-        ));
+        camp.rt.jail.notes.push(if captor.is_some() {
+            line!("error.foundry_settlements.ransom_short_emeralds", "Not enough emeralds in the stockpile: need %s, have %s.", cost, have)
+        } else {
+            line!(
+                "error.foundry_settlements.ransom_short",
+                "Not enough silver in the stockpile: need %s, have %s.",
+                cost,
+                have
+            )
+        });
         return;
     }
-    take_silver(camp, w, cost);
-    if let CaptiveState::Captured { by } = camp.kidnapped[idx].state {
-        let captor = camp.kidnapped[idx].info.by_kind.clone();
-        camp.rt.pvp.seized.push((by, captor, SILVER.to_owned(), cost));
+    take_coin(camp, w, coin, cost);
+    if let Some(captor) = captor {
+        let name = camp.kidnapped[idx].info.by_kind.clone();
+        camp.pvp.ransom_due.push(RansomDue { captor, name, emeralds: cost });
     }
     let rec = &mut camp.kidnapped[idx];
     let captive_name = rec.info.name.clone();
@@ -237,12 +261,16 @@ fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, playe
     rec.state = CaptiveState::Escaping { arrives, safe: true };
     rec.state_hour = rec.hours;
     rec.news = News { what: NewsKind::Alive, hour: rec.hours };
-    camp.rt.jail.notes.push(line!(
-        "message.foundry_settlements.ransom_paid",
-        "%s was ransomed for %s silver and is on the way home.",
-        captive_name,
-        cost
-    ));
+    camp.rt.jail.notes.push(if captor.is_some() {
+        line!("message.foundry_settlements.ransom_paid_emeralds", "%s was ransomed for %s emeralds and is on the way home.", captive_name, cost)
+    } else {
+        line!(
+            "message.foundry_settlements.ransom_paid",
+            "%s was ransomed for %s silver and is on the way home.",
+            captive_name,
+            cost
+        )
+    });
 }
 
 /// Applies all queued ransom payments in one step so duplicate presses only charge once.
@@ -272,7 +300,7 @@ pub fn pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
             continue;
         }
         let rec = &camp.kidnapped[i];
-        if (rec.flags & FLAG_DEMAND_MADE) != 0 || !matches!(rec.state, CaptiveState::Held | CaptiveState::Captured { .. }) || rec.rumour.is_some() || rec.reveal.is_some() {
+        if (rec.flags & FLAG_DEMAND_MADE) != 0 || rec.state != CaptiveState::Held || rec.rumour.is_some() || rec.reveal.is_some() {
             continue;
         }
         if rec.hours >= demand_hour(rec, &rules, world_seed, camp_seed) {
