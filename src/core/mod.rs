@@ -93,6 +93,7 @@ pub mod downed;
 pub mod downed_fate;
 pub mod easy_events;
 pub mod bandit_camp;
+pub mod war_machine;
 pub mod event_log;
 pub mod faction_demand;
 pub mod faction_politics;

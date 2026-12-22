@@ -289,6 +289,8 @@ pub struct EventState {
     pub droughts: Vec<DroughtEffect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bandit: Option<super::bandit_camp::BanditCamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub war_machine: Option<super::war_machine::WarMachine>,
     #[serde(default)]
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
@@ -518,6 +520,9 @@ impl Camp {
         if self.trade.events.bandit.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::BanditCamp {})) {
             return false;
         }
+        if self.trade.events.war_machine.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::WarMachine {})) {
+            return false;
+        }
         if !self.rt.politics_ready && def.effects.iter().any(|step| matches!(step, EffectStep::FactionPolitics {})) {
             return false;
         }
@@ -623,6 +628,7 @@ impl Camp {
         super::peace_talks::expire(self, now);
         super::faction_demand::step(self, w, now);
         self.bandit_camp_step(w, now);
+        self.war_machine_step(w, now);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
             let _ = self.fire_event_by_id(w, now, &id, at);
             return;
@@ -880,6 +886,14 @@ impl Camp {
                     self.trade.events.last.insert(def.id.clone(), now);
                 }
                 opened
+            }
+            EffectStep::WarMachine {} => {
+                let landed = self.land_war_machine(w, now, at, seed);
+                // No room: cool down, or the scheduler retries this event every pass.
+                if !landed && self.trade.events.war_machine.is_none() {
+                    self.trade.events.last.insert(def.id.clone(), now);
+                }
+                landed
             }
             EffectStep::Mood { thought, raw, raw_range, duration_days, targets, area } => {
                 let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));

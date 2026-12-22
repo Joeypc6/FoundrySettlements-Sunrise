@@ -1,4 +1,5 @@
 use crate::core::bandit_camp;
+use crate::core::war_machine::{self, Phase};
 use crate::core::animals::data::AnimalDef;
 use crate::core::camp::Camp;
 use crate::core::diplomacy::Precept;
@@ -353,6 +354,7 @@ fn shipped_event_files_parse_and_validate() {
         "ash_fall",
         "roof_collapse",
         "bandit_camp",
+        "war_machine",
         "faction_politics",
         "airship_trader",
         "disease_outbreak",
@@ -1030,6 +1032,57 @@ fn bandit_camp_without_room_cools_down() {
     assert!(camp.fire_event_by_id(&mut world, 100, "bandit_camp", None).is_err());
     assert!(camp.trade.events.bandit.is_none());
     let def = camp.event_registry().get("bandit_camp").unwrap().clone();
+    assert!(camp.event_cooldown_left(&def, 101) > 0);
+}
+
+fn war_machine_landed() -> (Camp, EventMockWorld) {
+    let mut camp = test_camp(5);
+    let mut world = EventMockWorld::default();
+    camp.fire_event_by_id(&mut world, 100, "war_machine", None).unwrap();
+    world.blocks = world.set_blocks.clone();
+    (camp, world)
+}
+
+#[test]
+fn war_machine_lands_dormant_marks_and_saves() {
+    let (mut camp, mut world) = war_machine_landed();
+    let wreck = camp.trade.events.war_machine.clone().unwrap();
+    assert_eq!((wreck.phase, wreck.intact.len()), (Phase::Dormant, war_machine::PARTS.len()));
+    assert_eq!(world.set_blocks.len(), war_machine::PARTS.len());
+    assert!(camp.trade.events.markers.iter().any(|m| m.id == war_machine::MARKER_ID));
+    assert!(camp.fire_event_by_id(&mut world, 101, "war_machine", None).is_err());
+    camp.events_step(&mut world, 200);
+    assert_eq!(camp.trade.events.war_machine.as_ref().unwrap().phase, Phase::Dormant);
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.war_machine, camp.trade.events.war_machine);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(old.war_machine.is_none());
+}
+
+#[test]
+fn war_machine_wakes_when_damaged_and_drops_rare_parts_when_destroyed() {
+    let (mut camp, mut world) = war_machine_landed();
+    let wreck = camp.trade.events.war_machine.clone().unwrap();
+    world.blocks.remove(&wreck.part_pos(1));
+    camp.events_step(&mut world, 200);
+    let woken = camp.trade.events.war_machine.as_ref().unwrap();
+    assert_eq!((woken.phase, woken.intact.len()), (Phase::Awake, war_machine::PARTS.len() - 1));
+    assert!(world.spawned_items.is_empty());
+    world.blocks.clear();
+    camp.events_step(&mut world, 300);
+    assert!(camp.trade.events.war_machine.is_none());
+    assert!(camp.trade.events.markers.iter().all(|m| m.id != war_machine::MARKER_ID));
+    assert_eq!(world.spawned_items.len(), war_machine::RARE_PARTS.len());
+}
+
+#[test]
+fn war_machine_without_room_cools_down() {
+    let mut camp = test_camp(5);
+    let mut world = EventMockWorld { structure_blocked: true, ..Default::default() };
+    assert!(camp.fire_event_by_id(&mut world, 100, "war_machine", None).is_err());
+    assert!(camp.trade.events.war_machine.is_none());
+    assert!(world.set_blocks.is_empty());
+    let def = camp.event_registry().get("war_machine").unwrap().clone();
     assert!(camp.event_cooldown_left(&def, 101) > 0);
 }
 
