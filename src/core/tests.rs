@@ -4807,6 +4807,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
 }
 mod task_queue_tests;
 mod caravan_tests;
+mod caravan_travel_tests;
 
 #[test]
 fn a_busy_worker_eats_at_hungry_not_only_at_starving() {

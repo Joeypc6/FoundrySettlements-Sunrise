@@ -25,6 +25,8 @@ pub enum What {
     Boss,
     /// KIDNAP K7b: a rumour letter revealed a captive's outpost (`name`: the captive).
     Rumour,
+    /// An expedition came home or was lost (`name`: its number).
+    Caravan,
     OldDanger(super::mobs::DangerKind),
     MobEvent(super::mobs::MobEventKind),
 }

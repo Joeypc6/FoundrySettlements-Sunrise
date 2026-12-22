@@ -1269,6 +1269,8 @@ pub struct Camp {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caravan_draft: Option<super::caravan::CaravanDraft>,
     #[serde(skip)]
+    pub caravan_report: Option<super::caravan::CaravanId>,
+    #[serde(skip)]
     pub rt: Runtime,
 }
 
@@ -1450,6 +1452,7 @@ impl Camp {
             caravans: Vec::new(),
             next_caravan_id: 0,
             caravan_draft: None,
+            caravan_report: None,
             rt: Runtime::default(),
         }
     }

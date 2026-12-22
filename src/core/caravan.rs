@@ -131,6 +131,15 @@ pub enum CaravanEventKind {
     Returned,
     Cancelled,
     Note,
+    Ambush,
+    Delay,
+    Injury,
+    Trader,
+    Spoiled,
+    Hungry,
+    Visited,
+    Repelled,
+    Loot,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +176,7 @@ pub struct Caravan {
     pub trade_orders: Vec<TradeOrder>,
     pub assembled: Vec<ColonistId>,
     pub log: Vec<CaravanEvent>,
+    pub trip: super::caravan_travel::Trip,
 }
 
 impl Default for Caravan {
@@ -194,6 +204,7 @@ impl Default for Caravan {
             trade_orders: Vec::new(),
             assembled: Vec::new(),
             log: Vec::new(),
+            trip: Default::default(),
         }
     }
 }
@@ -610,6 +621,7 @@ impl Camp {
             trade_orders: draft.trade_orders,
             assembled: Vec::new(),
             log: Vec::new(),
+            trip: Default::default(),
         };
         caravan.record(now, CaravanEventKind::Formed, String::new());
         self.caravans.push(caravan);
@@ -784,6 +796,7 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
 }
 
 pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
+    super::caravan_travel::tick(camp, w, now);
     let ready: Vec<CaravanId> = camp
         .caravans
         .iter()
