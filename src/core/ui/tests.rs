@@ -62,6 +62,7 @@ pub(crate) fn sample_overview() -> View {
             ],
             abandoned: 0,
             away_hours: 0,
+            rows: Vec::new(),
         }),
     }
 }

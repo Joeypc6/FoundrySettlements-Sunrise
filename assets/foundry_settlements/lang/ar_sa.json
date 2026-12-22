@@ -1853,6 +1853,7 @@
   "ui.foundry_settlements.overview_defence": "الدفاع",
   "ui.foundry_settlements.defence_value": "الحراس: %s، الأعداء: %s",
   "ui.foundry_settlements.events_title": "الأحداث الأخيرة",
+  "ui.foundry_settlements.overview_power": "الطاقة",
   "ui.foundry_settlements.events_none": "لا شيء بعد.",
   "ui.foundry_settlements.event_died": "مات %s",
   "ui.foundry_settlements.event_caravan": "قافلة %s تتاجر",

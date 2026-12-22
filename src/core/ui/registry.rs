@@ -2,7 +2,7 @@
 
 use super::paper::{Row, Rows};
 use super::view::Txt;
-use super::{body, build_window, craft, graveyard, hut, medicine, queue, recipe_tree, sheet, social, threat};
+use super::{body, build_window, craft, graveyard, hut, medicine, power_section, queue, recipe_tree, sheet, social, threat};
 use crate::core::camp::{Camp, Colonist, Workplace};
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ColonistId;
@@ -44,7 +44,7 @@ pub static TABS: &[&TabDef] = &[
     &build_window::PLACED,
 ];
 
-pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &craft::SECTION, &recipe_tree::SECTION, &medicine::DEFAULTS];
+pub static SECTIONS: &[&SectionDef] = &[&graveyard::RESTING, &queue::QUEUE, &threat::THREAT, &craft::SECTION, &recipe_tree::SECTION, &medicine::DEFAULTS, &power_section::POWER];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TabId(pub u16);
@@ -177,7 +177,7 @@ impl TabDef {
 
 /// Rows a feature adds below a tab's own.
 pub struct SectionDef {
-    /// The id of the tab: a [`Page::Rows`] one, or a colony sheet's.
+    /// The id of the tab: a [`Page::Rows`] one, a colony sheet's, or the town hall overview's.
     pub tab: &'static str,
     pub order: u16,
     /// The lang key of a header above the rows.

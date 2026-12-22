@@ -1853,6 +1853,7 @@
   "ui.foundry_settlements.overview_defence": "Savunma",
   "ui.foundry_settlements.defence_value": "Muhafız: %s, düşman: %s",
   "ui.foundry_settlements.events_title": "Son olaylar",
+  "ui.foundry_settlements.overview_power": "Güç",
   "ui.foundry_settlements.events_none": "Henüz bir şey yok.",
   "ui.foundry_settlements.event_died": "%s öldü",
   "ui.foundry_settlements.event_caravan": "%s kervanı ticaret yapıyor",

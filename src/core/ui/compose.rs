@@ -12,6 +12,7 @@ pub mod work;
 use super::ids::{Act, Id, Link};
 use super::layout::*;
 use super::list::{ListGeom, Rect, ellipsize, inside};
+use super::paper::{Row, Tone};
 use super::registry::Window;
 use super::view::{Body, CitizenRow, GuestRow, Kind, Overview, Permissions, PrisonerRow, Txt, View};
 use crate::core::people;
@@ -159,6 +160,15 @@ fn citizen_column(page: Page) -> f32 {
     if page.narrow() { (page.inner_w() * 0.42).floor() } else { 156.0 }
 }
 
+const OVERVIEW_ROW_H: f32 = 11.0;
+
+/// The overview's lower right: where section rows and events scroll.
+fn overview_list(page: Page) -> Rect {
+    let col_w = column(page, 178.0);
+    let w = page.inner_w() - col_w - 16.0 - ARROW[0] - 4.0;
+    [LEFT + col_w + 16.0, 146.0, w, page.footer_y() - 3.0 - 146.0]
+}
+
 /// The list a view scrolls: its geometry (`None` for a view without one).
 pub fn list_geom(view: &View) -> Option<ListGeom> {
     list_geom_on(view, Page::FULL)
@@ -167,7 +177,8 @@ pub fn list_geom(view: &View) -> Option<ListGeom> {
 fn list_geom_on(view: &View, page: Page) -> Option<ListGeom> {
     let iw = page.inner_w();
     match &view.body {
-        Body::Overview(_) | Body::BatteryBuffer(_) => None,
+        Body::Overview(o) => (!o.rows.is_empty()).then(|| ListGeom::fixed(overview_list(page), OVERVIEW_ROW_H, o.rows.len() + 1 + o.events.len().clamp(1, 3))),
+        Body::BatteryBuffer(_) => None,
         Body::Citizens(rows) => {
             let col = citizen_column(page);
             Some(ListGeom::fixed([LEFT + col + 10.0, 40.0, iw - col - 28.0, 153.0], 17.0, rows.len()))
@@ -325,9 +336,12 @@ fn compose_colony_core(view: &View, scroll: usize, page: Page, env: &Env) -> Fra
         Body::Overview(o) => {
             let tab = super::sheet::tab_of(crate::core::screens::Screen::Camp);
             c.paper_page_on(page, Some(Window::Colony), view.hidden_tabs, tab, Act::SheetTab, &Txt::lit(o.name.clone()));
-            c.overview(o, page);
+            let list = c.overview(o, scroll, page);
+            if let Some((_, at)) = &list {
+                scroll = *at;
+            }
             c.paper_footer_on(page, false);
-            None
+            list.and_then(|(geom, at)| c.scrollbar(geom, at))
         }
         Body::Citizens(rows) => {
             let tab = super::sheet::tab_of(crate::core::screens::Screen::Citizens);
@@ -622,7 +636,8 @@ impl C<'_> {
         if page.narrow() && self.w(&s) + 4.0 + value_w > col_w { y + 10.0 } else { y }
     }
 
-    fn overview(&mut self, o: &Overview, page: Page) {
+    /// Draws the page; with section rows, returns the scrolled list holding them and the events.
+    fn overview(&mut self, o: &Overview, scroll: usize, page: Page) -> Option<(ListGeom, usize)> {
         let lx = LEFT;
         let col_w = column(page, 178.0);
         let right = lx + col_w;
@@ -756,6 +771,9 @@ impl C<'_> {
             let target = Target::Send(self.id(Act::Link, link.row()));
             self.button([rx, 48.0 + i as f32 * 19.0, rw, BUTTON_H], &label, true, target, None, false);
         }
+        if !o.rows.is_empty() {
+            return Some(self.overview_list_rows(o, scroll, page));
+        }
         let caption = self.key("ui.foundry_settlements.events_title");
         let ey = 148.0;
         self.text(&caption, rx, ey, MUTED, false);
@@ -777,6 +795,28 @@ impl C<'_> {
                 cur_y += 9.5;
             }
         }
+        None
+    }
+
+    /// The section rows, then the recent events, scrolled together.
+    fn overview_list_rows(&mut self, o: &Overview, scroll: usize, page: Page) -> (ListGeom, usize) {
+        let mut rows = o.rows.clone();
+        rows.push(Row::Header(Txt::key("ui.foundry_settlements.events_title")));
+        if o.events.is_empty() {
+            rows.push(Row::text(Txt::key("ui.foundry_settlements.events_none"), Tone::Off));
+        }
+        rows.extend(o.events.iter().take(3).map(|e| Row::text(e.clone(), Tone::Ink)));
+        let rect = overview_list(page);
+        let heights = rows.iter().map(|row| self.paper_row_height(row, rect[2], OVERVIEW_ROW_H)).collect();
+        let geom = ListGeom::variable(rect, OVERVIEW_ROW_H, heights);
+        let scroll = geom.clamp(scroll as i64);
+        self.scroll = scroll as u16;
+        for i in geom.window(scroll) {
+            if let Some(r) = geom.row_rect(i, scroll) {
+                self.list_row(&rows[i], (Act::SheetRow, i), r, geom.row_height(i));
+            }
+        }
+        (geom, scroll)
     }
 
     fn citizens(&mut self, rows: &[CitizenRow], geom: ListGeom, scroll: usize, page: Page) -> Option<ListInfo> {

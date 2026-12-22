@@ -5,7 +5,7 @@
 //! Text travels as a [`Txt`]: a translation key with arguments (the client translates it and the
 //! test suite checks every key exists in `en_us` and `de_de`), or literal text (names).
 
-use super::paper::PaperView;
+use super::paper::{MAX_PAPER_ROWS, PaperView, Row};
 use super::registry::Window;
 use super::wire::{Reader, Writer};
 use crate::core::{Arg, Line};
@@ -144,8 +144,8 @@ impl BuildPalette {
 }
 
 /// The format's version: a client that gets another one draws nothing and closes.
-// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149), 12 = shown names (#506) and order shortages (#712).
-pub const VERSION: u8 = 12;
+// 9 = per-viewer item names (#799), 10 = research ids (#800), 11 = battery buffers (#149), 12 = shown names (#506) and order shortages (#712), 13 = overview rows (#468).
+pub const VERSION: u8 = 13;
 /// The most the client will take (the SDK's budget is 32 KiB; stay under).
 pub const MAX_BYTES: usize = 30_000;
 const MAX_DEPTH: usize = 6;
@@ -395,6 +395,8 @@ pub struct Overview {
     pub abandoned: u8,
     /// W1-abandoned: whole hours with no manager in range (0 when active).
     pub away_hours: u32,
+    /// Rows features add to the page (`registry::SECTIONS`).
+    pub rows: Vec<Row>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -549,7 +551,7 @@ impl View {
     /// The rows of the window's list, if it has one.
     pub fn rows(&self) -> usize {
         match &self.body {
-            Body::Overview(_) => 0,
+            Body::Overview(o) => o.rows.len(),
             Body::Citizens(r) => r.len(),
             Body::Permissions(p) => p.actions.len(),
             Body::Prison(r) => r.len(),
@@ -605,6 +607,10 @@ impl View {
                 write_args(&mut w, &o.events);
                 w.u8(o.abandoned);
                 w.u32(o.away_hours);
+                w.u16(o.rows.len().min(MAX_PAPER_ROWS) as u16);
+                for row in o.rows.iter().take(MAX_PAPER_ROWS) {
+                    row.write(&mut w);
+                }
             }
             Body::Citizens(rows) => {
                 w.u8(1);
@@ -791,6 +797,17 @@ impl View {
                 events: read_args(&mut r, 0)?,
                 abandoned: r.u8()?,
                 away_hours: r.u32()?,
+                rows: {
+                    let n = r.count(1)?;
+                    if n > MAX_PAPER_ROWS {
+                        return None;
+                    }
+                    let mut rows = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        rows.push(Row::read(&mut r)?);
+                    }
+                    rows
+                },
             }),
             1 => {
                 let n = r.count(8)?;

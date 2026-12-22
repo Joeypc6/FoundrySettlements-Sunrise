@@ -2,6 +2,7 @@
 //! [`Targets`] the server keeps beside it so a button id can be resolved without trusting the client.
 
 use super::ids::{Act, Id, Link};
+use super::paper::Rows;
 use super::registry::{self, Subject, TabCtx};
 use super::view::{BatteryBufferView, Body, CitizenRow, GuestRow, Overview, PermRow, Permissions, PrisonerRow, Txt, View};
 use crate::core::camp::{Camp, FULL, HUNGER_PER_TICK};
@@ -13,6 +14,9 @@ use crate::core::screens::{Click, Live, Screen};
 use crate::core::{nutrition, ColonistId, Counts};
 use crate::core::Pos;
 use crate::line;
+
+/// The most section rows the town hall overview carries, well inside the view's byte budget.
+const MAX_OVERVIEW_ROWS: usize = 24;
 
 /// What a window's rows stand for, kept on the server (never sent).
 #[derive(Clone, Debug, PartialEq)]
@@ -166,6 +170,14 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
                 events: recent_events(camp),
                 abandoned: if camp.fully_abandoned { 2 } else if crate::core::abandon::is_abandoned(camp) { 1 } else { 0 },
                 away_hours: camp.away_hours,
+                rows: {
+                    let mut b = Rows::new(camp, viewer);
+                    registry::sections(super::sheet::ROSTER.id, &mut b, &TabCtx { camp, viewer, live, subject: Subject::Colony });
+                    b.rows.truncate(MAX_OVERVIEW_ROWS);
+                    b.clicks.truncate(MAX_OVERVIEW_ROWS);
+                    t.rows = b.clicks;
+                    b.rows
+                },
             };
             (title, Body::Overview(o))
         }
@@ -259,7 +271,7 @@ fn faction(camp: &Camp, pr: &crate::core::prison::Prisoner) -> String {
 /// Whether a window of `screen` takes a button of `act` at all.
 fn takes(screen: Screen, act: Act) -> bool {
     match screen {
-        Screen::Camp => matches!(act, Act::SheetTab | Act::Close | Act::Link),
+        Screen::Camp => matches!(act, Act::SheetTab | Act::SheetRow | Act::Close | Act::Link),
         Screen::Citizens => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::Link | Act::OpenCitizen),
         Screen::Permissions(_) => matches!(act, Act::SheetTab | Act::Back | Act::Close | Act::Link | Act::PermRank | Act::PermToggle | Act::PermPlayer),
         Screen::Prison => matches!(act, Act::Back | Act::Close | Act::PrisonerOrder | Act::PrisonerOps | Act::OpenArrest),
@@ -375,6 +387,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     Some(match id.act {
         Act::SheetTab => super::registry::colony_tab_click(id.row, t.ext.hidden_tabs, Some(t.rank))?,
         Act::Close => Click::Close,
+        Act::SheetRow => t.rows.get(row).filter(|c| **c != Click::Nothing)?.clone(),
         Act::Back => Click::Open(if t.screen == Screen::Arrest { Screen::Prison } else { Screen::Camp }),
         Act::OpenCitizen => Click::Open(Screen::Colonist(*t.citizens.get(row)?)),
         Act::PermRank => Click::Open(Screen::Permissions(Rank::from_id(row)?.id() as u8)),

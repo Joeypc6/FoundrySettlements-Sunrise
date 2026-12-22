@@ -367,7 +367,7 @@ impl C<'_> {
         }
     }
 
-    fn paper_row_height(&self, row: &Row, w: f32, base_h: f32) -> f32 {
+    pub(super) fn paper_row_height(&self, row: &Row, w: f32, base_h: f32) -> f32 {
         match row {
             Row::Header(t) => Self::lines_h(self.wrap(&self.txt(t), w).len(), base_h),
             Row::Text { text, .. } => Self::lines_h(self.wrap(&self.txt(text), w - 4.0).len(), base_h),
@@ -526,7 +526,7 @@ impl C<'_> {
     }
 
     /// One row of a scrolling list; a row taller than the list is cut off at the list's bottom.
-    fn list_row(&mut self, row: &Row, index: (Act, usize), r: Rect, full_h: f32) {
+    pub(super) fn list_row(&mut self, row: &Row, index: (Act, usize), r: Rect, full_h: f32) {
         let (first_cmd, first_hit) = (self.cmds.len(), self.hits.len());
         self.paper_row(row, index, r, index.1 % 2 == 1);
         if r[3] < full_h {

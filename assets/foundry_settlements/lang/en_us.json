@@ -1853,6 +1853,7 @@
   "ui.foundry_settlements.overview_defence": "Defence",
   "ui.foundry_settlements.defence_value": "%s guards, %s hostile",
   "ui.foundry_settlements.events_title": "Recent events",
+  "ui.foundry_settlements.overview_power": "Power",
   "ui.foundry_settlements.events_none": "Nothing yet.",
   "ui.foundry_settlements.event_died": "%s died",
   "ui.foundry_settlements.event_caravan": "%s's caravan is trading",

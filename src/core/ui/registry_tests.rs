@@ -56,12 +56,36 @@ fn registered_tabs_have_unique_ids_and_the_page_their_window_needs() {
 }
 
 #[test]
+fn the_town_hall_overview_takes_sections_and_carries_the_power_readout() {
+    let (mut camp, ..) = camp();
+    let overview = |camp: &crate::core::camp::Camp| {
+        let (view, t) = build::view(camp, Screen::Camp, camp.owner, &Live::default(), 0).unwrap();
+        assert_eq!(View::decode(&view.encode()), Some(view.clone()));
+        let Body::Overview(o) = &view.body else { panic!("{:?}", view.body) };
+        assert_eq!(t.rows.len(), o.rows.len());
+        (o.rows.clone(), view, t)
+    };
+    assert!(overview(&camp).0.is_empty(), "no grid, no section");
+    camp.rt.power.generation_eu = 100;
+    camp.rt.power.demand_eu = 40;
+    camp.rt.power.capacity_eu = 1000;
+    let (rows, view, t) = overview(&camp);
+    assert!(matches!(&rows[0], Row::Header(t) if en(t) == "Power"), "{rows:?}");
+    assert_eq!(rows.len(), 2);
+    let f = frame(&view);
+    let drawn: Vec<&str> = f.cmds.iter().filter_map(|c| match c { Cmd::Text { text, .. } => Some(text.as_str()), _ => None }).collect();
+    assert!(drawn.iter().any(|s| s.starts_with("Power: 100/40")), "{drawn:?}");
+    assert_eq!(build::resolve(&t, Id::new(Act::SheetRow, 0)), None, "a text row is no button");
+    assert_eq!(build::resolve(&t, Id::new(Act::SheetRow, 99)), None);
+}
+
+#[test]
 fn every_section_names_a_tab_that_builds_rows() {
     for section in SECTIONS {
         let tab = TABS.iter().find(|t| t.id == section.tab).unwrap_or_else(|| panic!("no tab {}", section.tab));
         match tab.page {
             Page::Rows { .. } => {}
-            Page::Screen(screen) => assert!(tab.window == Window::Colony && sheet::is_sheet(screen), "{}: its page takes no rows", tab.id),
+            Page::Screen(screen) => assert!(tab.window == Window::Colony && (sheet::is_sheet(screen) || screen == Screen::Camp), "{}: its page takes no rows", tab.id),
         }
     }
 }
