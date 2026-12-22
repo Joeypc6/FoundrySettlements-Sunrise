@@ -1,6 +1,6 @@
 //! #711: a planned recipe tree carried out as colony jobs, with its materials held for it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -164,14 +164,20 @@ fn steps_of(
     let mut held = BTreeMap::<String, u32>::new();
     let mut feeds = vec![BTreeMap::<String, u32>::new(); plan.steps.len()];
     let mut inputs = Vec::new();
+    // A tool shared by several steps keeps one allocation id and is held once.
+    let mut tools = BTreeSet::new();
     for step in &plan.steps {
         let mut need = BTreeMap::<String, u32>::new();
         for a in &step.allocations {
             let item = item_id(&a.stack.ingredient).ok_or_else(|| bad.clone())?;
             let n = count(a.stack.amount)?;
-            if a.reusable {
-                return Err(bad);
-            }
+            let n = if !a.reusable {
+                n
+            } else if tools.insert(a.id) {
+                count(a.reserved_amount)?
+            } else {
+                continue;
+            };
             match &a.source {
                 Source::Stock(_) => *held.entry(item.to_owned()).or_default() += n,
                 Source::Step(k) => {
@@ -183,7 +189,10 @@ fn steps_of(
                 }
                 Source::Gather(_) => return Err(bad),
             }
-            *need.entry(item.to_owned()).or_default() += n;
+            // Tools stay held until the job ends, so releasing a step must not count them.
+            if !a.reusable {
+                *need.entry(item.to_owned()).or_default() += n;
+            }
         }
         inputs.push(need.into_iter().collect::<Vec<_>>());
     }
@@ -194,7 +203,7 @@ fn steps_of(
             let [output] = step.outputs.as_slice() else {
                 return Err(bad);
             };
-            if step.runs > MAX_HAND_RUNS {
+            if step.runs > MAX_HAND_RUNS || step.allocations.iter().any(|a| a.reusable) {
                 return Err(bad);
             }
             let runs = count(step.runs)?;

@@ -123,3 +123,56 @@ fn two_colonists_share_a_tree() {
         && in_stock(m, "test:gear") == 1));
     assert_eq!(total(&m, "test:ore") + total(&m, "test:plate"), 0);
 }
+
+#[test]
+fn a_mold_shared_by_two_machine_steps_is_held_once_and_returned() {
+    const PRESS: Pos = [-5, 64, 5];
+    const MOLD: &str = "test:mold";
+    let (mut m, mut camp) = setup(1);
+    camp.colonists[0].priorities.set(Work::Operate, 1);
+    m.blocks.insert(
+        PRESS,
+        BlockView::Block {
+            id: "ae2:inscriber".into(),
+            mature: false,
+        },
+    );
+    m.containers.insert(PRESS, Counts::new());
+    let press = |id: &str, input: &str, output: &str| {
+        let mut r = recipe(id, &[(input, 1), (MOLD, 1)], output);
+        r.kind = "ae2:inscriber".into();
+        r.station = Some(BlockId("ae2:inscriber".into()));
+        r.inputs.as_mut().unwrap()[1].consumption = Consumption::Reusable;
+        r
+    };
+    let graph = RecipeGraph {
+        generation: 1,
+        recipes: vec![
+            press("test:d", "test:ore", "test:cast"),
+            press("test:e", "test:cast", "test:rod"),
+        ],
+        diagnostics: Vec::new(),
+    };
+    let tags = TagSnapshot::new(1, Default::default(), Default::default());
+    m.registry = RecipeRegistry::new(graph, tags)
+        .ok()
+        .map(std::sync::Arc::new);
+    stock(&mut m, MOLD, 1);
+    camp.request_craft_job(&m, "test:rod", 1, Requester::Player(1))
+        .unwrap();
+    assert_eq!(camp.craft_jobs[0].held.get(MOLD), Some(&1));
+    assert_eq!(camp.stock(&m, MOLD), 0);
+    for (input, output) in [("test:ore", "test:cast"), ("test:cast", "test:rod")] {
+        assert!(run(&mut camp, &mut m, 3000, |_, m| {
+            let inside = &m.containers[&PRESS];
+            inside.get(input) == Some(&1) && inside.get(MOLD) == Some(&1)
+        }));
+        let inside = m.containers.get_mut(&PRESS).unwrap();
+        inside.remove(input);
+        add(inside, output, 1);
+    }
+    assert!(run(&mut camp, &mut m, 3000, |c, m| c.craft_jobs.is_empty()
+        && in_stock(m, "test:rod") == 1
+        && in_stock(m, MOLD) == 1));
+    assert_eq!(camp.stock(&m, MOLD), 1);
+}
