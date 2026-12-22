@@ -10,6 +10,31 @@ use crate::core::ui::view::{Body, Txt, View};
 use crate::core::{Line, Pos};
 use crate::line;
 
+/// Horizontal blocks from the town hall, and blocks below it (negative: above).
+pub fn place(camp: &Camp, pos: Pos) -> (u32, i32) {
+    let hall = camp.hall.unwrap_or(camp.center);
+    (
+        crate::core::markers::distance_blocks(hall, pos),
+        hall[1].saturating_sub(pos[1]),
+    )
+}
+
+fn detail_line(camp: &Camp, live: &Live, site: &Site) -> Txt {
+    let (distance, depth) = place(camp, site.pos);
+    let insects = live
+        .infest
+        .iter()
+        .find(|i| i.0 == site.id)
+        .map_or_else(|| "?".to_owned(), |i| i.1.to_string());
+    Txt::from(line!(
+        "screen.foundry_settlements.infest_detail",
+        "%s blocks away, depth %s, insects alive: %s",
+        distance,
+        depth,
+        insects
+    ))
+}
+
 fn row_line(site: &Site) -> Txt {
     let at = crate::core::line::coords(site.pos);
     Txt::from(line!(
@@ -20,12 +45,7 @@ fn row_line(site: &Site) -> Txt {
     ))
 }
 
-pub(crate) fn view(
-    camp: &Camp,
-    viewer: u128,
-    _live: &Live,
-    scroll: u16,
-) -> Option<(View, Targets)> {
+pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
     let screen = Screen::Infestation;
     let mut b = Rows::new(camp, viewer);
     if camp.infest_sites.is_empty() {
@@ -52,6 +72,7 @@ pub(crate) fn view(
             true,
             site.clear,
         );
+        b.push(Row::text(detail_line(camp, live, site), Tone::Muted));
         if clear::auto_clear(site.kind, &camp.rt.infest_rules) {
             b.push(Row::text(
                 Txt::key("screen.foundry_settlements.infest_auto"),

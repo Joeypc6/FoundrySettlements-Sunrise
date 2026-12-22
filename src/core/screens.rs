@@ -304,6 +304,8 @@ pub struct Live {
     pub release_armed: Vec<u128>,
     /// The loaded request kinds (the window's texts); the shipped ones when `None`.
     pub asks: Option<std::sync::Arc<super::colonist_requests::Registry>>,
+    /// Living insects per loaded infestation site id.
+    pub infest: Vec<(u32, usize)>,
     /// The datapack's list tabs.
     pub data_tabs: std::sync::Arc<super::ui::data_tabs::DataTabs>,
     /// The open recipe tree's rows.

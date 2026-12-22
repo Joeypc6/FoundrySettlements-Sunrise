@@ -3107,6 +3107,7 @@
   "message.foundry_settlements.jade_hive_born": "Hive-born",
   "message.foundry_settlements.jade_hive_dormant": "Dormant (too cold)",
   "message.foundry_settlements.jade_hive": "Insects %s, next hive in %s",
+  "screen.foundry_settlements.infest_detail": "%s blocks away, depth %s, insects alive: %s",
   "thought.foundry_settlements.defeated_infestation": "Defeated an insect infestation",
   "message.foundry_settlements.infest_spot_eligible": "eligible",
   "message.foundry_settlements.infest_spot_sky": "has sky",

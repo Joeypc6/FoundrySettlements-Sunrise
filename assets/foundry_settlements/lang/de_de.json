@@ -3107,6 +3107,7 @@
   "message.foundry_settlements.jade_hive_born": "Aus dem Stock",
   "message.foundry_settlements.jade_hive_dormant": "Ruht (zu kalt)",
   "message.foundry_settlements.jade_hive": "Insekten %s, nächster Stock in %s",
+  "screen.foundry_settlements.infest_detail": "%s Blöcke entfernt, Tiefe %s, lebende Insekten: %s",
   "thought.foundry_settlements.defeated_infestation": "Insektenbefall besiegt",
   "message.foundry_settlements.infest_spot_eligible": "geeignet",
   "message.foundry_settlements.infest_spot_sky": "unter freiem Himmel",

@@ -22,6 +22,8 @@ const STEP_EVERY: u64 = 20;
 const COUNT_REACH: i32 = 32;
 const CAMPLESS_REACH: i32 = 64;
 const COMMAND_REACH: i32 = 32;
+/// A spawner's activation range.
+const NEAR_REACH: i32 = 16;
 const SPREAD_DRAWS: usize = 512;
 const SPREAD_PROBES: usize = 24;
 
@@ -85,6 +87,22 @@ pub(super) fn living_insects(host: &dyn Host, level: LevelRef, min: Pos, max: Po
     let mut n = 0;
     visit_box(host, level, min, max, CAMPLESS_REACH, &mut |e| {
         n += usize::from(tagged(host, e, &tag) && tagged(host, e, crate::core::infest::TAG_HIVE));
+    });
+    n
+}
+
+/// Living insects of a site: a hive's own brood, else any insect close by.
+pub(super) fn insects_at(host: &dyn Host, level: LevelRef, kind: SiteKind, pos: Pos) -> usize {
+    let tag = home_tag(pos);
+    let reach = if kind == SiteKind::Hive { COUNT_REACH } else { NEAR_REACH };
+    let mut n = 0;
+    visit_box(host, level, pos, pos, reach, &mut |e| {
+        let counts = if kind == SiteKind::Hive {
+            tagged(host, e, &tag) && tagged(host, e, crate::core::infest::TAG_HIVE)
+        } else {
+            crate::core::infest::is_insect(&crate::engine::kind_of(host, e))
+        };
+        n += usize::from(counts && e.is_alive(host) != Some(false));
     });
     n
 }
@@ -316,7 +334,7 @@ pub(crate) fn jade_line(host: &mut dyn ServerHost, pos: Pos) -> Option<Line> {
             camp.temp_at(&w, air)
         }?;
         let rules = Settings::of(&state.rules);
-        let insects = count_tagged(&*host, level, pos, pos, &home_tag(pos));
+        let insects = insects_at(&*host, level, SiteKind::Hive, pos);
         let until = (rules.enabled && rules.spread && data.next_spread != 0).then(|| data.next_spread.saturating_sub(now));
         Some(crate::core::infest::ui::hive_lines(insects, until, hive::is_dormant(temp)))
     })

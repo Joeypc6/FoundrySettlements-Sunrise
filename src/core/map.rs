@@ -118,8 +118,8 @@ pub struct Colony {
     /// Revealed captive outposts and quest spots (`core/markers.rs`, KIDNAP K8).
     pub captives: Vec<super::markers::MapMarker>,
     pub dangers: Vec<super::mobs::Danger>,
-    /// Known infestation sites: id and place.
-    pub infest: Vec<(u32, Pos)>,
+    /// One place per outbreak with a living hive: outbreak (or site) key and place.
+    pub infest: Vec<(String, Pos)>,
 }
 
 impl Colony {
@@ -134,9 +134,23 @@ impl Colony {
             raid: camp.raids.active.as_ref().and_then(|a| a.points.first()).map(|p| p.spawn),
             captives: super::markers::markers(camp),
             dangers: camp.dangers.iter().filter(|d| enabled && !d.cleared).cloned().collect(),
-            infest: camp.infest_sites.iter().map(|s| (s.id, s.pos)).collect(),
+            infest: hive_marks(camp),
         }
     }
+}
+
+fn hive_marks(camp: &Camp) -> Vec<(String, Pos)> {
+    let mut out: Vec<(String, Pos)> = Vec::new();
+    for s in camp.infest_sites.iter().filter(|s| s.kind == super::infest::SiteKind::Hive) {
+        let key = match s.outbreak {
+            Some(n) if n != 0 => format!("o{n}"),
+            _ => format!("s{}", s.id),
+        };
+        if !out.iter().any(|m| m.0 == key) {
+            out.push((key, s.pos));
+        }
+    }
+    out
 }
 
 /// A colony's chunks as rows of runs `[z, x_from, x_to]` (inclusive), so a colony costs a few bytes.
@@ -404,8 +418,8 @@ pub fn view_with_discovered(
     })).collect();
     dangers.sort_by_key(|m| (from_near(&m.pos), m.id.clone()));
 
-    let mut sites: Vec<Mark> = colonies.iter().filter(|c| c.claim.admits(player)).flat_map(|c| c.infest.iter().map(|&(id, pos)| Mark {
-        id: format!("infest-{}-{}-{}", c.claim.center[0], c.claim.center[2], id), letter: INFEST_LETTER, color: INFEST_COLOR, pos,
+    let mut sites: Vec<Mark> = colonies.iter().filter(|c| c.claim.admits(player)).flat_map(|c| c.infest.iter().map(|(key, pos)| Mark {
+        id: format!("infest-{}-{}-{}", c.claim.center[0], c.claim.center[2], key), letter: INFEST_LETTER, color: INFEST_COLOR, pos: *pos,
     })).collect();
     sites.sort_by_key(|m| (from_near(&m.pos), m.id.clone()));
 
