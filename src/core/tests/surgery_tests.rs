@@ -296,7 +296,7 @@ fn a_colonist_cannot_give_what_would_kill_them() {
 #[test]
 fn head_brain_torso_and_spine_cannot_be_taken_out() {
     let b = Body::new();
-    for k in [Kind::Head, Kind::Brain, Kind::Torso, Kind::Spine] {
+    for k in [Kind::Head, Kind::Brain, Kind::Torso, Kind::Spine, Kind::Neck] {
         let mut x = b.clone();
         let i = at(&b, k, Side::Center);
         assert_eq!(surgery::remove(&mut x, &mut Rng::new(1), i, &Setting::good(10), Patient::Prisoner).unwrap_err(), Refusal::NotRemovable, "{k:?}");

@@ -202,6 +202,7 @@ impl Hooks for Mod {
         engine::materials::add_reload_listener(event.listeners);
         engine::damage_types::add_reload_listener(event.listeners);
         engine::weapon_profiles::add_reload_listeners(event.listeners);
+        engine::armour_data::add_reload_listener(event.listeners);
     }
 
     fn tags_updated(&self, _context: &dyn ReloadContext, event: &mut TagsUpdatedEvent) {
@@ -419,7 +420,8 @@ impl Hooks for Mod {
         engine::filth::damage_post(event);
         if event.kind == engine::COLONIST && event.entity > 0 {
             let victim = event.entity as u32;
-            let part = engine::hitscan::take_part(victim, event.source).map(|p| (p.kind, p.side));
+            let ray = engine::hitscan::take_ray(victim, event.source);
+            let part = ray.map(|r| (r.part.kind, r.part.side));
             let weapon = level
                 .causing()
                 .and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten())
@@ -432,6 +434,7 @@ impl Hooks for Mod {
                 fin: event.container.new_damage(),
                 weapon,
                 part,
+                ray,
             };
             engine::state::note_hurt(hit);
         }

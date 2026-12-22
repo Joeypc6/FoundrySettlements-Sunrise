@@ -22,7 +22,11 @@ pub(crate) fn note_hit(victim: u32, attacker: u32) {
     }
 }
 
-pub(super) fn trigger(host: &mut dyn ServerHost, animal: EntityRef, target: EntityRef, now: u64) {
+pub(crate) fn is_active(animal_id: u32) -> bool {
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|m| m.contains_key(&animal_id))
+}
+
+pub(crate) fn trigger(host: &mut dyn ServerHost, animal: EntityRef, target: EntityRef, now: u64) {
     let state = RevengeState {
         target: target.id().get(),
         until: now.saturating_add(core_tame::REVENGE_TICKS),

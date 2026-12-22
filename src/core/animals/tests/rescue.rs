@@ -111,6 +111,8 @@ fn camp_with_handler() -> (Camp, ColonistId) {
     let mut camp = Camp::new(1, "TestCamp", [0, 64, 0]);
     camp.colony_id = 7;
     camp.enlist(1, "Ada", 0);
+    camp.colonists[0].traits.clear();
+    camp.colonists[0].passions.set(Work::Ranch, crate::core::passions::Passion::Interested);
     let id = camp.colonists[0].id;
     (camp, id)
 }

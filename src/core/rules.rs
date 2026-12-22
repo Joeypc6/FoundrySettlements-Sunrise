@@ -323,6 +323,13 @@ pub struct Rules {
     pub events_weather: bool,
     // ORES (#232)
     pub ore_worldgen: bool,
+    // PASS1 (#508)
+    pub passion_xp_none_percent: i32,
+    pub passion_xp_interested_percent: i32,
+    pub passion_xp_burning_percent: i32,
+    pub caravan_speed_percent: i32,
+    pub caravan_ambush_chance_percent: i32,
+    pub max_active_caravans_per_camp: i32,
     /// Plain biome titles of Traveler's Titles; never shown inside a colony.
     pub biome_titles: bool,
 }
@@ -621,6 +628,13 @@ impl Default for Rules {
             events_weather: true,
             // ORES (#232)
             ore_worldgen: true,
+            // PASS1 (#508)
+            passion_xp_none_percent: 35,
+            passion_xp_interested_percent: 100,
+            passion_xp_burning_percent: 150,
+            caravan_speed_percent: 100,
+            caravan_ambush_chance_percent: 100,
+            max_active_caravans_per_camp: 4,
             biome_titles: false,
         }
     }
@@ -633,7 +647,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 232] = [
+const KEYS: [(&str, Kind); 238] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -888,6 +902,13 @@ const KEYS: [(&str, Kind); 232] = [
     ("events_weather", Kind::Bool),
     // ORES (#232)
     ("ore_worldgen", Kind::Bool),
+    // PASS1 (#508)
+    ("passion_xp_none_percent", Kind::Int(0, 500)),
+    ("passion_xp_interested_percent", Kind::Int(0, 500)),
+    ("passion_xp_burning_percent", Kind::Int(0, 500)),
+    ("caravan_speed_percent", Kind::Int(10, 500)),
+    ("caravan_ambush_chance_percent", Kind::Int(0, 500)),
+    ("max_active_caravans_per_camp", Kind::Int(1, 16)),
     ("titles.biome", Kind::Bool),
 ];
 
@@ -1024,6 +1045,13 @@ impl Rules {
             "power_rf_efficiency_percent" => &mut self.power_rf_efficiency_percent,
             // EVENTS (#172)
             "events_min_gap_days" => &mut self.events_min_gap_days,
+            // PASS1 (#508)
+            "passion_xp_none_percent" => &mut self.passion_xp_none_percent,
+            "passion_xp_interested_percent" => &mut self.passion_xp_interested_percent,
+            "passion_xp_burning_percent" => &mut self.passion_xp_burning_percent,
+            "caravan_speed_percent" => &mut self.caravan_speed_percent,
+            "caravan_ambush_chance_percent" => &mut self.caravan_ambush_chance_percent,
+            "max_active_caravans_per_camp" => &mut self.max_active_caravans_per_camp,
             _ => return None,
         })
     }

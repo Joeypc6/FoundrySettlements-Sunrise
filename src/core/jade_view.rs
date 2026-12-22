@@ -125,6 +125,7 @@ pub struct MobFacts {
     pub visitor: bool,
     pub stolen: bool,
     pub trades: bool,
+    pub colony_golem: bool,
     /// Stacks held and pack slots; only set for a player who may see the owner's details.
     pub pack: Option<(usize, u8)>,
 }
@@ -148,6 +149,9 @@ pub fn mob_lines(f: MobFacts) -> Vec<Line> {
     }
     if f.trades {
         out.push(crate::line!("message.foundry_settlements.mobs_jade_trades", "Trades (right-click)"));
+    }
+    if f.colony_golem {
+        out.push(crate::line!("message.foundry_settlements.mobs_jade_colony_golem", "Colony golem"));
     }
     out
 }

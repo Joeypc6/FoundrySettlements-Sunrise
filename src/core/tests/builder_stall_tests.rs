@@ -38,6 +38,8 @@ fn site(stockpile: bool) -> Site {
     let mut camp = Camp::new(7, "Ashford", [0, 100, 22]);
     let id = camp.recruit(100, "Ada", 0).unwrap();
     camp.colonists[0].traits.clear();
+    // Rolled passions scale XP, and with it work speed: pin the neutral 100%.
+    camp.colonists[0].passions = crate::core::passions::Passions::interested_all();
     camp.colonists[0].priorities.set(Work::Build, 1);
     m.pos.insert(id, [0.5, 100.0, 23.5]);
     if stockpile {

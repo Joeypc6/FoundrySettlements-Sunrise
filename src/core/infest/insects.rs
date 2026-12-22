@@ -1,10 +1,13 @@
 //! I3: hive-born insect stats, defence radius, heatstroke and tame lock (specs/INFESTATION.md 4).
 
+use crate::core::animals::mobrules::Behaviour;
 use crate::core::camp::Camp;
 use crate::core::{Pos, Vec3};
 
 pub const DEFENCE_RADIUS: f64 = 10.0;
 pub const HEATSTROKE_TEMP_C: f32 = 100.0;
+pub const HEATSTROKE_DAMAGE: f32 = 2.0;
+pub const HEATSTROKE_FIRE_TICKS: i32 = 40;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stats {
@@ -13,8 +16,13 @@ pub struct Stats {
     pub attack: f32,
 }
 
-pub fn stats(_kind: &str) -> Option<Stats> {
-    None
+pub fn stats(kind: &str) -> Option<Stats> {
+    match kind {
+        "minecraft:spider" => Some(Stats { max_health: 40.0, armour: 4.0, attack: 5.0 }),
+        "minecraft:cave_spider" => Some(Stats { max_health: 24.0, armour: 3.0, attack: 3.0 }),
+        "minecraft:silverfish" => Some(Stats { max_health: 10.0, armour: 12.0, attack: 2.0 }),
+        _ => None,
+    }
 }
 
 /// Guard kinds in turn; an off or oversized kind gives its turn to another.
@@ -24,14 +32,74 @@ pub fn pick_kind(wide_2x2: bool, index: usize, allowed: &dyn Fn(&str) -> bool) -
     [turn, cave_spider, silverfish, spider].into_iter().find(|&k| allowed(k) && (k != spider || wide_2x2))
 }
 
-pub fn within_defence(_pos: Vec3, _hives: &[Pos]) -> bool {
-    false
+pub fn within_defence(pos: Vec3, hives: &[Pos]) -> bool {
+    let limit = DEFENCE_RADIUS * DEFENCE_RADIUS;
+    hives.iter().any(|&h| {
+        let dx = pos[0] - (f64::from(h[0]) + 0.5);
+        let dy = pos[1] - (f64::from(h[1]) + 0.5);
+        let dz = pos[2] - (f64::from(h[2]) + 0.5);
+        dx * dx + dy * dy + dz * dz <= limit
+    })
 }
 
 pub fn hive_blocks_tame(_camp: &Camp, _outbreak: Option<u32>) -> bool {
     false
 }
 
-pub fn takes_heat_damage(_temp_c: f32) -> bool {
-    false
+pub fn takes_heat_damage(temp_c: f32) -> bool {
+    temp_c.is_finite() && temp_c > HEATSTROKE_TEMP_C
+}
+
+pub fn outbreak_of_tags(tags: &[String]) -> Option<u32> {
+    tags.iter().find_map(|t| t.strip_prefix("foundry.hive_of.")?.parse().ok())
+}
+
+pub fn home_of_tags(tags: &[String]) -> Option<Pos> {
+    tags.iter().find_map(|t| {
+        let mut parts = t.strip_prefix("foundry.hive_at.")?.split('.');
+        let x = parts.next()?.parse().ok()?;
+        let y = parts.next()?.parse().ok()?;
+        let z = parts.next()?.parse().ok()?;
+        parts.next().is_none().then_some([x, y, z])
+    })
+}
+
+pub fn outbreak_hives(camps: &[Camp], outbreak: Option<u32>) -> Vec<Pos> {
+    let Some(outbreak) = outbreak else { return Vec::new() };
+    camps
+        .iter()
+        .flat_map(|c| &c.infest_sites)
+        .filter(|s| s.kind == super::SiteKind::Hive && s.outbreak == Some(outbreak))
+        .map(|s| s.pos)
+        .collect()
+}
+
+pub fn may_target(
+    behaviour: Behaviour,
+    target_in_defence: bool,
+    retaliating: bool,
+    target_is_hive: bool,
+    target_downed_or_corpse: bool,
+    has_hives: bool,
+) -> bool {
+    if target_is_hive || target_downed_or_corpse {
+        return false;
+    }
+    match behaviour {
+        Behaviour::Harmless => false,
+        Behaviour::Neutral => retaliating,
+        Behaviour::Vanilla => retaliating || !has_hives || target_in_defence,
+    }
+}
+
+pub fn blocks_block_change(kind: &str, hive: bool, tamed: bool) -> bool {
+    hive || (tamed && kind == super::INSECTS[2])
+}
+
+pub fn needs_initial_stats(current_max_health: f32, target: Stats) -> bool {
+    (current_max_health - target.max_health).abs() > 0.01
+}
+
+pub fn should_release_persistence(has_outbreak_or_home: bool, has_standing_hives: bool) -> bool {
+    has_outbreak_or_home && !has_standing_hives
 }

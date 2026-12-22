@@ -54,6 +54,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let (wp, slot) = match screen {
         Screen::Hut(wp) => (wp, 0),
         Screen::HutTab(wp, slot) => (wp, slot),
+        Screen::Tab { window: Window::Hut, target: wp, tab_id } => (wp, registry::slot_of_id(Window::Hut, tab_id)?),
         _ => return None,
     };
     let w = camp.workplaces.iter().find(|w| w.id == wp)?;

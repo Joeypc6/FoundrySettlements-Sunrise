@@ -1,0 +1,404 @@
+use crate::core::camp::Camp;
+use crate::core::caravan::{
+    AnimalId, CaravanDraft, CaravanId, CaravanState, ExpeditionKind, Purpose, Terrain, TravelMode,
+    animal_pack_slots, colonist_carry_capacity, eligible_colonist, eligible_pack_animal,
+    pack_animal_carry_capacity, summarize_draft,
+};
+use crate::core::permissions::Action;
+use crate::core::screens::{Click, Live, Screen};
+use crate::core::ui::build::Targets;
+use crate::core::ui::paper::{PaperView, Row, RowButton, Rows, Tone, targets};
+use crate::core::ui::sheet::NO_TAB;
+use crate::core::ui::view::{Body, Txt, View};
+use crate::core::{ColonistId, short};
+
+const DEFAULT_SCOUT_DIST: i32 = 256;
+const MAX_STOCK_ROWS: usize = 20;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CaravanClick {
+    ToggleMember(ColonistId),
+    ToggleAnimal(AnimalId),
+    CyclePurpose,
+    ToggleMode,
+    SelectKnown(usize),
+    AdjustItem { item: String, step: u32 },
+    AdjustEmeralds { step: u32 },
+    Form,
+    Depart(CaravanId),
+    Cancel(CaravanId),
+}
+
+pub fn default_draft(camp: &Camp) -> CaravanDraft {
+    let destination = camp
+        .known
+        .first()
+        .map_or([camp.center[0] + DEFAULT_SCOUT_DIST, camp.center[1], camp.center[2]], |k| {
+            [k.pos[0], camp.center[1], k.pos[1]]
+        });
+    CaravanDraft {
+        purpose: Purpose::Expedition { site: camp.known.first().map(|k| k.key), kind: ExpeditionKind::Scout },
+        mode: TravelMode::Autonomous,
+        destination,
+        terrain: Terrain::Plains,
+        members: Vec::new(),
+        animals: Vec::new(),
+        manifest: Default::default(),
+        emeralds: 0,
+        trade_orders: Vec::new(),
+    }
+}
+
+fn purpose_key(p: Purpose) -> &'static str {
+    match p {
+        Purpose::Trade { .. } => "screen.foundry_settlements.caravan_purpose_trade",
+        Purpose::Expedition { .. } => "screen.foundry_settlements.caravan_purpose_expedition",
+        Purpose::Rescue { .. } => "screen.foundry_settlements.caravan_purpose_rescue",
+        Purpose::Travel { .. } => "screen.foundry_settlements.caravan_purpose_travel",
+    }
+}
+
+fn state_key(s: CaravanState) -> &'static str {
+    match s {
+        CaravanState::Packing => "screen.foundry_settlements.caravan_state_packing",
+        CaravanState::Outbound => "screen.foundry_settlements.caravan_state_outbound",
+        CaravanState::AtSite => "screen.foundry_settlements.caravan_state_at_site",
+        CaravanState::Returning => "screen.foundry_settlements.caravan_state_returning",
+        CaravanState::Returned => "screen.foundry_settlements.caravan_state_returned",
+    }
+}
+
+pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
+    let now = camp.rt.last_tick.unwrap_or(0);
+    let mut b = Rows::new(camp, viewer);
+    let manage = camp.can(viewer, Action::ManageHuts);
+    let draft = camp.caravan_draft.clone().unwrap_or_else(|| default_draft(camp));
+    let summary = summarize_draft(camp, &draft, None);
+    let active: Vec<_> = camp.active_caravans().collect();
+    let max_active = camp.rt.rules.max_active_caravans_per_camp.max(1) as usize;
+
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_active")));
+    if active.is_empty() {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_none"), Tone::Muted));
+    } else {
+        for c in &active {
+            let hours = (c.travel_ticks as f32 / crate::core::caravan::TICKS_PER_HOUR).max(0.5);
+            let title = Txt::Key {
+                key: "screen.foundry_settlements.caravan_row".into(),
+                args: vec![
+                    Txt::lit(c.id.to_string()),
+                    Txt::key(purpose_key(c.purpose)),
+                    Txt::key(state_key(c.state)),
+                ],
+            };
+            let sub = Txt::Key {
+                key: "screen.foundry_settlements.caravan_row_sub".into(),
+                args: vec![
+                    Txt::lit(c.members.len().to_string()),
+                    Txt::lit(c.animals.len().to_string()),
+                    Txt::lit(format!("{hours:.1}")),
+                ],
+            };
+            b.push(Row::Item { title, sub, tone: Tone::Ink, act: false });
+            if c.state == CaravanState::Packing {
+                if c.is_packed() {
+                    b.button(
+                        None,
+                        Txt::key("screen.foundry_settlements.caravan_depart"),
+                        None,
+                        Click::Caravan(CaravanClick::Depart(c.id)),
+                        true,
+                        true,
+                    );
+                }
+                b.button(
+                    None,
+                    Txt::key("screen.foundry_settlements.caravan_cancel"),
+                    None,
+                    Click::Caravan(CaravanClick::Cancel(c.id)),
+                    true,
+                    false,
+                );
+            }
+        }
+    }
+
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_form")));
+    b.button(
+        Some(Txt::key("screen.foundry_settlements.caravan_purpose")),
+        Txt::key(purpose_key(draft.purpose)),
+        None,
+        Click::Caravan(CaravanClick::CyclePurpose),
+        true,
+        false,
+    );
+    let mode_key = match draft.mode {
+        TravelMode::Autonomous => "screen.foundry_settlements.caravan_mode_alone",
+        TravelMode::PlayerLed { .. } => "screen.foundry_settlements.caravan_mode_follow",
+    };
+    b.button(
+        Some(Txt::key("screen.foundry_settlements.caravan_mode")),
+        Txt::key(mode_key),
+        None,
+        Click::Caravan(CaravanClick::ToggleMode),
+        true,
+        false,
+    );
+    b.push(Row::pair(
+        Txt::key("screen.foundry_settlements.caravan_destination"),
+        Txt::lit(format!("{}, {}", draft.destination[0], draft.destination[2])),
+    ));
+    for (idx, site) in camp.known.iter().take(6).enumerate() {
+        let selected = draft.destination[0] == site.pos[0] && draft.destination[2] == site.pos[1];
+        b.button(
+            Some(Txt::lit(site.name.clone())),
+            Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }),
+            None,
+            Click::Caravan(CaravanClick::SelectKnown(idx)),
+            true,
+            selected,
+        );
+    }
+
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_party")));
+    let mut any_member = false;
+    for c in camp.colonists.iter().filter(|c| eligible_colonist(camp, c, now)) {
+        any_member = true;
+        let selected = draft.members.contains(&c.id);
+        let cap = colonist_carry_capacity(c).round() as u32;
+        b.button(
+            Some(Txt::lit(format!("{} ({cap} kg)", c.name))),
+            Txt::key(if selected { "screen.foundry_settlements.caravan_remove" } else { "screen.foundry_settlements.caravan_add" }),
+            None,
+            Click::Caravan(CaravanClick::ToggleMember(c.id)),
+            true,
+            selected,
+        );
+    }
+    if !any_member {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_no_colonists"), Tone::Muted));
+    }
+
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_animals")));
+    let mut any_animal = false;
+    for animal in camp.herd.iter().filter(|a| eligible_pack_animal(camp, a, None)) {
+        any_animal = true;
+        let selected = draft.animals.contains(&animal.uuid);
+        let slots = animal_pack_slots(animal, None);
+        let cap = pack_animal_carry_capacity(&animal.kind, slots).round() as u32;
+        let label = if animal.name.is_empty() { short(&animal.kind).replace('_', " ") } else { animal.name.clone() };
+        b.button(
+            Some(Txt::lit(format!("{label} (+{cap} kg)"))),
+            Txt::key(if selected { "screen.foundry_settlements.caravan_remove" } else { "screen.foundry_settlements.caravan_add" }),
+            None,
+            Click::Caravan(CaravanClick::ToggleAnimal(animal.uuid)),
+            true,
+            selected,
+        );
+    }
+    if !any_animal {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_no_animals"), Tone::Muted));
+    }
+
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_supplies")));
+    for (item, &avail) in live.stock.iter().filter(|(_, n)| **n > 0).take(MAX_STOCK_ROWS) {
+        let picked = draft.manifest.get(item).copied().unwrap_or(0);
+        let add_btn = RowButton {
+            label: Txt::lit("+4"),
+            tip: None,
+            right: false,
+            enabled: manage && picked < avail,
+            marked: false,
+        };
+        let sub_btn = RowButton {
+            label: Txt::lit("-4"),
+            tip: None,
+            right: true,
+            enabled: manage && picked > 0,
+            marked: false,
+        };
+        let row = Row::Goods {
+            icon: item.clone(),
+            title: Txt::lit(short(item).replace('_', " ")),
+            sub: Txt::lit(String::new()),
+            value: Txt::lit(format!("{picked}/{avail}")),
+            tone: Tone::Ink,
+            tip: None,
+            buttons: vec![add_btn, sub_btn],
+        };
+        b.act(row, Click::Caravan(CaravanClick::AdjustItem { item: item.clone(), step: 4 }));
+    }
+
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_summary")));
+    let pct = if summary.capacity > 0.0 {
+        ((summary.load / summary.capacity) * 100.0).round().clamp(0.0, 100.0) as u8
+    } else if summary.load > 0.0 {
+        100
+    } else {
+        0
+    };
+    b.push(Row::Meter {
+        label: Txt::key("screen.foundry_settlements.caravan_load"),
+        value: Txt::lit(format!("{:.1}/{:.1} kg", summary.load, summary.capacity)),
+        pct,
+        tone: if summary.overweight { Tone::Bad } else { Tone::Good },
+    });
+    let hours = (summary.travel_ticks as f32 / crate::core::caravan::TICKS_PER_HOUR).max(0.5);
+    b.push(Row::pair(
+        Txt::key("screen.foundry_settlements.caravan_eta"),
+        Txt::Key {
+            key: "screen.foundry_settlements.caravan_hours_each_way".into(),
+            args: vec![Txt::lit(format!("{hours:.1}"))],
+        },
+    ));
+    b.push(Row::Pair {
+        left: Txt::key("screen.foundry_settlements.caravan_rations"),
+        right: Txt::Key {
+            key: "screen.foundry_settlements.caravan_days_ratio".into(),
+            args: vec![
+                Txt::lit(format!("{:.1}", summary.rations.food_days)),
+                Txt::lit(format!("{:.1}", summary.rations.required_days)),
+            ],
+        },
+        tone: if summary.rations.low_food { Tone::Bad } else { Tone::Good },
+    });
+    if summary.rations.spoilage_warning {
+        b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_spoil_warn"), Tone::Bad));
+    }
+
+    let can_form = !draft.members.is_empty() && !summary.overweight && active.len() < max_active;
+    let tip = if draft.members.is_empty() {
+        Some(Txt::key("error.foundry_settlements.caravan_no_members"))
+    } else if summary.overweight {
+        Some(Txt::key("error.foundry_settlements.caravan_overweight"))
+    } else if active.len() >= max_active {
+        Some(Txt::Key {
+            key: "error.foundry_settlements.caravan_cap".into(),
+            args: vec![Txt::lit(max_active.to_string())],
+        })
+    } else {
+        None
+    };
+    b.button(
+        None,
+        Txt::key("screen.foundry_settlements.caravan_launch"),
+        tip,
+        Click::Caravan(CaravanClick::Form),
+        can_form,
+        can_form,
+    );
+
+    let title = Txt::key("screen.foundry_settlements.caravan_title");
+    let sub = Txt::Key {
+        key: "screen.foundry_settlements.caravan_sub".into(),
+        args: vec![Txt::lit(active.len().to_string()), Txt::lit(max_active.to_string())],
+    };
+    let paper = PaperView {
+        offer_base: 0,
+        tab: NO_TAB,
+        title: title.clone(),
+        sub,
+        row_h: 18,
+        rows: b.rows,
+        back: true,
+    };
+    let view = View {
+        title,
+        scroll,
+        manage,
+        edit_perms: camp.can(viewer, Action::EditPermissions),
+        hidden_tabs: 0,
+        body: Body::Letter(paper),
+    };
+    Some((view, targets(Screen::Caravans, b.clicks)))
+}
+
+fn draft_mut(camp: &mut Camp) -> &mut CaravanDraft {
+    if camp.caravan_draft.is_none() {
+        camp.caravan_draft = Some(default_draft(camp));
+    }
+    camp.caravan_draft.as_mut().expect("draft initialized above")
+}
+
+pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &CaravanClick, right: bool) -> Option<Screen> {
+    let now = camp.rt.last_tick.unwrap_or(0);
+    match click {
+        CaravanClick::ToggleMember(id) => {
+            let draft = draft_mut(camp);
+            if let Some(pos) = draft.members.iter().position(|m| m == id) {
+                draft.members.remove(pos);
+            } else {
+                draft.members.push(*id);
+            }
+        }
+        CaravanClick::ToggleAnimal(uuid) => {
+            let draft = draft_mut(camp);
+            if let Some(pos) = draft.animals.iter().position(|a| a == uuid) {
+                draft.animals.remove(pos);
+            } else {
+                draft.animals.push(*uuid);
+            }
+        }
+        CaravanClick::CyclePurpose => {
+            let draft = draft_mut(camp);
+            draft.purpose = match draft.purpose {
+                Purpose::Expedition { site, .. } => Purpose::Trade { site, faction: 0 },
+                Purpose::Trade { .. } => Purpose::Travel { target: draft.destination },
+                Purpose::Travel { .. } | Purpose::Rescue { .. } => Purpose::Expedition { site: None, kind: ExpeditionKind::Scout },
+            };
+        }
+        CaravanClick::ToggleMode => {
+            let draft = draft_mut(camp);
+            draft.mode = match draft.mode {
+                TravelMode::Autonomous => TravelMode::PlayerLed { player_uuid: player },
+                TravelMode::PlayerLed { .. } => TravelMode::Autonomous,
+            };
+        }
+        CaravanClick::SelectKnown(index) => {
+            if let Some(site) = camp.known.get(*index).cloned() {
+                let dest = [site.pos[0], camp.center[1], site.pos[1]];
+                let draft = draft_mut(camp);
+                draft.destination = dest;
+                draft.purpose = match draft.purpose {
+                    Purpose::Trade { .. } => Purpose::Trade { site: Some(site.key), faction: site.faction },
+                    Purpose::Expedition { kind, .. } => Purpose::Expedition { site: Some(site.key), kind },
+                    Purpose::Travel { .. } => Purpose::Travel { target: dest },
+                    other => other,
+                };
+            }
+        }
+        CaravanClick::AdjustItem { item, step } => {
+            let draft = draft_mut(camp);
+            let entry = draft.manifest.entry(item.clone()).or_insert(0);
+            if right {
+                *entry = entry.saturating_sub(*step);
+                if *entry == 0 {
+                    draft.manifest.remove(item);
+                }
+            } else {
+                *entry = entry.saturating_add(*step);
+            }
+        }
+        CaravanClick::AdjustEmeralds { step } => {
+            let draft = draft_mut(camp);
+            if right {
+                draft.emeralds = draft.emeralds.saturating_sub(*step);
+            } else {
+                draft.emeralds = draft.emeralds.saturating_add(*step);
+            }
+        }
+        CaravanClick::Form => {
+            let draft = camp.caravan_draft.clone().unwrap_or_else(|| default_draft(camp));
+            if camp.form_caravan(None, draft, now).is_ok() {
+                camp.caravan_draft = None;
+            }
+        }
+        CaravanClick::Depart(id) => {
+            let _ = camp.depart_caravan(*id, None, now);
+        }
+        CaravanClick::Cancel(id) => {
+            let _ = camp.cancel_caravan(*id, now);
+        }
+    }
+    Some(screen)
+}

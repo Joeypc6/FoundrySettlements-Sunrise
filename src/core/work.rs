@@ -1154,6 +1154,7 @@ impl Camp {
             | Detail::Cure { .. }
             | Detail::RepairGolem { .. }
             | Detail::BuildGolem { .. } => super::mobs::stage(self, i, job, w, cargo, stages, reserved)?,
+            Detail::PackCaravan { .. } => super::caravan::stage(self, i, job, w, cargo, stages, reserved)?,
             Detail::RepairPower { block, props, clear_burnt } => {
                 if !cargo.contains_key(block) {
                     self.fetch(w, block, 1, job.at, cargo, stages, reserved)?;

@@ -90,6 +90,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     let (id, slot) = match screen {
         Screen::Colonist(id) => (id, 0),
         Screen::ColonistTab(id, slot) => (id, slot),
+        Screen::Tab { window: Window::Body, target, tab_id } => (ColonistId(target), registry::slot_of_id(Window::Body, tab_id)?),
         _ => return None,
     };
     let c = camp.colonists.iter().find(|c| c.id == id)?;

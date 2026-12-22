@@ -420,6 +420,22 @@ impl Camp {
                 Ok(()) => {}
             }
         }
+        let expected_output = match &self.colonists[p].body.parts[idx].state {
+            State::Natural => PartItem::natural(self.colonists[p].body.parts[idx].kind, self.colonists[p].body.eff_hp(idx)),
+            State::Fitted { item, .. } => Some(PartItem::artificial(item, self.colonists[p].body.eff_hp(idx))),
+            State::Missing => None,
+        };
+        if let Some(out) = &expected_output {
+            let mut consumed: Vec<(&str, u32)> = vec![(med_item, need)];
+            if let Some(item) = &install_item {
+                if !part_spoil::is_loose_part(&item.item) {
+                    consumed.push((item.item.as_str(), 1));
+                }
+            }
+            if !self.can_hold_surgery_output(i, w, &consumed, out) {
+                return Err(Reason::NoStorageSpace);
+            }
+        }
         for _ in 0..need {
             w.consume(id, med_item).map_err(|_| Reason::WaitingFor(med_item.to_owned()))?;
         }
@@ -515,8 +531,32 @@ impl Camp {
         !self.free_parts(w, item, part_spoil::INSTALL_MAX_ROT).is_empty() || self.colonists.iter().any(|c| c.hand.as_ref().is_some_and(|h| h.item == item && h.rot <= part_spoil::INSTALL_MAX_ROT))
     }
 
+    pub(crate) fn free_part_cell(&self, i: usize, w: &dyn World) -> Option<Pos> {
+        let here = w.colonist_pos(self.colonists[i].id).map_or(self.center, super::camp::block_of);
+        for d in 1..=3i32 {
+            for (dx, dz) in [(d, 0), (-d, 0), (0, d), (0, -d), (d, d), (-d, -d), (d, -d), (-d, d)] {
+                let cell = [here[0] + dx, here[1], here[2] + dz];
+                let below = [cell[0], cell[1] - 1, cell[2]];
+                if w.block(cell) == super::BlockView::Air
+                    && matches!(w.block(below), super::BlockView::Block { ref id, .. } if part_spoil::sturdy_top(id))
+                {
+                    return Some(cell);
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) fn can_hold_surgery_output(&self, i: usize, w: &dyn World, consumed: &[(&str, u32)], out: &PartItem) -> bool {
+        if part_spoil::is_loose_part(&out.item) {
+            self.colonists[i].hand.is_none() || self.free_part_cell(i, w).is_some()
+        } else {
+            w.can_store_part_after(self.colonists[i].id, consumed, &out.item, part_items::part_component(out))
+        }
+    }
+
     /// Takes a part that came out of a body: into colonist `i`'s hand, else set down on a free cell nearby,
-    /// else dropped as an item (its rot lost; the last resort).
+    /// else dropped as a part-data item (the last resort).
     pub(crate) fn hold_part(&mut self, i: usize, w: &mut dyn World, out: &PartItem, now: u64) {
         let id = self.colonists[i].id;
         let part = part_spoil::HeldPart::new(&out.item, out.hp, part_spoil::rot_of_age(out.age_days), now);
@@ -534,7 +574,7 @@ impl Camp {
                 }
             }
         }
-        w.stock_spill(here, &part.item, 1);
+        let _ = w.spill_part(here, &out.item, part_items::part_component(out));
     }
 
     // ------------------------------------------------------------------------------- aging
@@ -602,6 +642,7 @@ pub(crate) fn kind_line(kind: Kind) -> Line {
         Kind::Brain => line!("body.foundry_settlements.brain", "brain"),
         Kind::Torso => line!("body.foundry_settlements.torso", "torso"),
         Kind::Spine => line!("body.foundry_settlements.spine", "spine"),
+        Kind::Neck => line!("body.foundry_settlements.neck", "neck"),
     }
 }
 

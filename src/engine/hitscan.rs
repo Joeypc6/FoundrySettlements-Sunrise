@@ -4,7 +4,7 @@
 //! `living_damage_post`. They resolve the struck body part using `core::hitboxes` and stage it in
 //! a slice-local map keyed by victim entity id — never touching `STATE`.
 
-use crate::core::hitboxes::{self, HitPart, MELEE_REACH_SLACK, Pose, Struck, TargetTransform};
+use crate::core::hitboxes::{self, HitPart, HitRay, MELEE_REACH_SLACK, Pose, Struck, TargetTransform};
 use mod_api::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -14,7 +14,7 @@ pub mod debug;
 
 const PENDING_CAP: usize = 64;
 
-static PENDING_PARTS: Mutex<Option<HashMap<u32, (HitPart, Struck)>>> = Mutex::new(None);
+static PENDING_PARTS: Mutex<Option<HashMap<u32, (HitRay, Struck)>>> = Mutex::new(None);
 
 fn is_arrow(kind: &str) -> bool {
     matches!(kind, "minecraft:arrow" | "minecraft:spectral_arrow")
@@ -35,24 +35,31 @@ pub fn target_transform(host: &dyn ServerHost, entity: EntityRef, fallback_pos: 
 
 /// Stages a resolved body part for victim entity `entity_id` (consumed by `living_damage_post`).
 pub fn record_part(entity_id: u32, part: HitPart, struck: Struck) {
+    record_ray(entity_id, HitRay::surface(part, Pose::Standing), struck);
+}
+
+pub fn record_ray(entity_id: u32, ray: HitRay, struck: Struck) {
     let mut guard = PENDING_PARTS.lock().unwrap_or_else(|e| e.into_inner());
     let map = guard.get_or_insert_with(HashMap::new);
     if map.len() >= PENDING_CAP && !map.contains_key(&entity_id) {
         map.clear();
     }
-    map.insert(entity_id, (part, struck));
+    map.insert(entity_id, (ray, struck));
 }
 
 /// Takes the body part staged for victim entity `entity_id`, if `source` is the hit it was staged for.
 pub fn take_part(entity_id: u32, source: &HurtSource<'_>) -> Option<HitPart> {
+    take_ray(entity_id, source).map(|r| r.part)
+}
+
+pub fn take_ray(entity_id: u32, source: &HurtSource<'_>) -> Option<HitRay> {
     let mut guard = PENDING_PARTS.lock().ok()?;
     let map = guard.as_mut()?;
-    let &(part, struck) = map.get(&entity_id)?;
+    let struck = map.get(&entity_id)?.1;
     if !struck.matches(source.causing, source.direct, source.damage_type) {
         return None;
     }
-    map.remove(&entity_id);
-    Some(part)
+    map.remove(&entity_id).map(|(ray, _)| ray)
 }
 
 fn drop_part(entity_id: u32) {
@@ -84,7 +91,11 @@ pub fn reset() {
 /// Uses the server-authoritative eye and look; an impossible ray stages no part and leaves the damage alone,
 /// since `PlayerRef::attack` fires this hook too. Never locks `STATE`.
 pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
-    if event.kind != super::COLONIST || event.entity <= 0 {
+    if event.entity <= 0 {
+        return;
+    }
+    if event.kind != super::COLONIST {
+        super::animals::downed::attack_entity(host, event);
         return;
     }
     let Some(player) = host.players().acting_player() else { return };
@@ -103,9 +114,9 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
         drop_part(target_id);
         return;
     };
-    let part = hitboxes::resolve_ray(eye, dir, (reach + MELEE_REACH_SLACK) as f32, target);
-    debug::record(player.level(&*host), target, part);
-    record_part(target_id, part, Struck::Melee(attacker.id().get()));
+    let ray = hitboxes::resolve_ray_hit(eye, dir, (reach + MELEE_REACH_SLACK) as f32, target);
+    debug::record(player.level(&*host), target, ray.part);
+    record_ray(target_id, ray, Struck::Melee(attacker.id().get()));
 }
 
 /// `Hooks::projectile_impact`: resolves which colonist body part an arrow impact strikes.
@@ -113,7 +124,14 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
 /// Uses the swept segment from the arrow's previous position (or impact point minus velocity) to
 /// `event.at` against the colonist's pose-matched hitboxes; never locks `STATE`.
 pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEvent<'_>) {
-    if event.dimension != super::DIMENSION || event.entity_kind != super::COLONIST || !is_arrow(event.kind) {
+    if !is_arrow(event.kind) {
+        return;
+    }
+    if event.entity_kind != super::COLONIST {
+        super::animals::downed::projectile_impact(host, event);
+        return;
+    }
+    if event.dimension != super::DIMENSION {
         return;
     }
     let Some(target_id) = event.entity else { return };
@@ -124,10 +142,10 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
             proj.delta_movement(&*host).map(|v| [event.at[0] - v[0], event.at[1] - v[1], event.at[2] - v[2]])
         })
     });
-    let part = match start {
-        Some(prev) => hitboxes::resolve_segment(prev, event.at, target),
-        None => hitboxes::resolve_point(event.at, target),
+    let ray = match start {
+        Some(prev) => hitboxes::resolve_segment_hit(prev, event.at, target),
+        None => hitboxes::resolve_point_hit(event.at, target),
     };
-    debug::record(target_entity.level(&*host), target, part);
-    record_part(target_id, part, Struck::Arrow(event.projectile));
+    debug::record(target_entity.level(&*host), target, ray.part);
+    record_ray(target_id, ray, Struck::Arrow(event.projectile));
 }

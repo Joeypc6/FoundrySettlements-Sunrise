@@ -106,3 +106,35 @@ fn a_colonist_who_died_is_cut_through_the_revival_snapshot() {
     assert!(matches!(body.parts[eye.resolve(body).unwrap()].state, crate::core::body::State::Missing));
     assert!(c.cut.is_none());
 }
+
+#[test]
+fn corpse_surgery_preflight_refuses_when_output_cannot_be_stored() {
+    let mut m = Mock::default();
+    m.time = 1_000_000;
+    let mut camp = camp_with(2, &mut m);
+    camp.colonists[0].xp.0[Work::Doctor.index()] = 1_000_000;
+    let hand_idx = camp.colonists[1].body.find(Kind::Hand, Side::Left).unwrap();
+    camp.colonists[1].body.force_state(hand_idx, crate::core::body::State::Fitted { item: "foundry_settlements:wooden_hand".into(), efficiency: 0.5 });
+    let victim = camp.colonists[1].id;
+    camp.died(victim, "minecraft:zombie", AT, m.time);
+    let corpse = camp.corpses.iter().find(|c| c.origin == Origin::Colonist).unwrap().id;
+    camp.corpse_pass(&mut m);
+    let hand = part_of(Kind::Hand, Side::Left);
+    let bill = camp.add_corpse_bill(corpse, hand, m.time).unwrap();
+    m.refuse_surgery_part = true;
+    assert_eq!(camp.do_operate_corpse(0, &mut m, corpse, bill, 1_000_000), Err(Reason::NoStorageSpace));
+    let c = camp.corpses.iter().find(|c| c.id == corpse).unwrap();
+    assert_eq!(c.ops.len(), 1);
+    let body = &c.snapshot.as_ref().unwrap().colonist.body;
+    assert!(matches!(body.parts[hand.resolve(body).unwrap()].state, crate::core::body::State::Fitted { .. }));
+
+    let (mut m2, mut camp2, id) = morgue(true);
+    let kidney = part_of(Kind::Kidney, Side::Left);
+    camp2.add_corpse_bill(id, kidney, m2.time).unwrap();
+    m2.pos.insert(camp2.colonists[0].id, [5.5, 70.0, 5.5]);
+    camp2.colonists[0].hand = Some(crate::core::part_spoil::HeldPart::new("foundry_settlements:part_kidney", 1.0, 0.0, m2.time));
+    assert_eq!(camp2.do_operate_corpse(0, &mut m2, id, 1, 1_000_000), Err(Reason::NoStorageSpace));
+    let c2 = camp2.corpses.iter().find(|c| c.id == id).unwrap();
+    assert_eq!(c2.ops.len(), 1);
+    assert!(c2.cut.is_none());
+}

@@ -25,8 +25,8 @@ pub(super) fn pick_spot(host: &mut dyn ServerHost, player: PlayerRef, token: &st
     }
     super::state::with_state(|state| state.build_selections.clear(player.uuid()));
     super::deconstruct::cancel_for_player(host, player);
-    super::zone_tool::start_draw(host, player, key, crate::core::camp::ZoneKind::Mine);
-    Ok(())
+    super::zone_tool::cancel_for(host, player);
+    super::screens::open_in(host, player, key, crate::core::screens::Screen::Build(crate::core::ui::build_window::MINING_SLOT))
 }
 
 #[cfg(test)]

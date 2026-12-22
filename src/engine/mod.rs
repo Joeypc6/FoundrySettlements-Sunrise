@@ -65,6 +65,7 @@ pub mod loom;
 pub mod colonist_requests;
 pub mod mine_ask;
 pub mod health;
+pub mod armour_data;
 pub mod damage_types;
 pub mod weapon_profiles;
 pub mod horse_nav;
@@ -459,6 +460,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                         weapon: hurt.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
                         attacker: attacker_kind,
                         part: hurt.part,
+                        ray: hurt.ray,
                         from,
                     },
                 );

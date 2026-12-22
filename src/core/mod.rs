@@ -37,6 +37,7 @@ pub mod props;
 pub mod building;
 pub mod burns;
 pub mod camp;
+pub mod caravan;
 pub mod attack_speed;
 pub mod ground_stock;
 pub mod loose_items;
@@ -114,6 +115,7 @@ pub mod fire_weather;
 pub mod fishing;
 pub mod furniture;
 pub mod gore;
+pub mod armour_data;
 pub mod garments;
 pub mod hall;
 pub mod health;
@@ -149,6 +151,7 @@ pub mod legacy_bodies;
 pub mod corpse_ops;
 pub mod part_models;
 pub mod part_spoil;
+pub mod passions;
 pub mod pathing;
 pub mod people;
 pub mod perish;
@@ -675,6 +678,7 @@ pub struct Hit {
     pub attacker: Option<String>,
     /// Exact body part resolved by hit-scan (melee aim ray or arrow impact); `None` falls back to coverage roll.
     pub part: Option<(body::Kind, body::Side)>,
+    pub ray: Option<hitboxes::HitRay>,
     /// Where the attacker stood when the blow landed, if it was known (#529: which side a shield guards).
     pub from: Option<Vec3>,
 }
@@ -1576,6 +1580,13 @@ pub trait World {
         let _ = data;
         self.give(c, item, None)
     }
+    fn can_store_part_after(&self, _c: ColonistId, _consumed: &[(&str, u32)], _item: &str, _data: part_items::PartData) -> bool {
+        true
+    }
+    fn spill_part(&mut self, at: Pos, item: &str, _data: part_items::PartData) -> Result<(), Reason> {
+        self.stock_spill(at, item, 1);
+        Ok(())
+    }
     /// Drops a body item (`item`: `colonist_body` or `stranger_body`) carrying `data` at `at`.
     fn spawn_body_item(&mut self, at: Vec3, item: &str, data: &part_items::BodyData) -> Result<(), Reason> {
         let _ = (at, item, data);
@@ -2076,6 +2087,15 @@ pub trait World {
     }
     fn spawn_caravan_animal(&mut self, _kind: &str, _at: Vec3, _leader: u128) -> Result<u128, ()> {
         Err(())
+    }
+    fn colony_golems(&self, _colony_id: u32, _claim: &claims::Claim) -> Vec<(u64, String, Vec3, f32, f32)> {
+        Vec::new()
+    }
+    fn build_golem(&mut self, _c: ColonistId, _colony_id: u32, _claim: &claims::Claim, _kind: mobs::GolemKind, _pos: Pos) -> Result<(), Reason> {
+        Err(Reason::Refused("golem building unsupported".into()))
+    }
+    fn repair_golem(&mut self, _c: ColonistId, _target: u64, _amount: f32) -> Result<(), Reason> {
+        Err(Reason::Refused("golem repair unsupported".into()))
     }
 }
 

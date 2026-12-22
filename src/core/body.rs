@@ -78,6 +78,7 @@ pub enum Kind {
     Toe,
     /// BN2: the nose (a missing nose is drawn as a patch on the face; no prosthetic exists for it).
     Nose,
+    Neck,
 }
 
 impl Kind {
@@ -103,12 +104,17 @@ impl Kind {
             Kind::Foot => 25.0,
             Kind::Toe => 8.0,
             Kind::Nose => 10.0,
+            Kind::Neck => 25.0,
         }
     }
 
     /// Blood loss multiplier of a wound on this part (the colony sim: the heart bleeds five times as much).
     pub fn bleed_mult(self) -> f32 {
-        if self == Kind::Heart { 5.0 } else { 1.0 }
+        match self {
+            Kind::Heart => 5.0,
+            Kind::Neck => 3.5,
+            _ => 1.0,
+        }
     }
 
     /// Limbs, digits and the head's outer parts: they drop off (go missing) when destroyed. Organs
@@ -119,7 +125,7 @@ impl Kind {
 
     /// Whether surgery may take the natural part out of a living body (the rest is not removable).
     pub fn is_removable(self) -> bool {
-        !matches!(self, Kind::Head | Kind::Brain | Kind::Torso | Kind::Spine)
+        !matches!(self, Kind::Head | Kind::Brain | Kind::Torso | Kind::Spine | Kind::Neck)
     }
 
     /// The natural part's item id (head, brain, torso and spine are not items).
@@ -140,7 +146,7 @@ impl Kind {
             Kind::Finger => "foundry_settlements:part_finger",
             Kind::Toe => "foundry_settlements:part_toe",
             Kind::Nose => "foundry_settlements:part_nose",
-            Kind::Head | Kind::Brain | Kind::Torso | Kind::Spine => return None,
+            Kind::Head | Kind::Brain | Kind::Torso | Kind::Spine | Kind::Neck => return None,
         })
     }
 
@@ -238,6 +244,27 @@ impl Damage {
             Damage::Burn => 0.0,
         }
     }
+    pub fn depth_factor(self) -> f32 {
+        match self {
+            Damage::Bullet => 1.35,
+            Damage::Stab => 1.0,
+            Damage::Cut => 0.55,
+            Damage::Bite => 0.50,
+            Damage::Blunt => 0.35,
+            Damage::Burn => 0.0,
+        }
+    }
+}
+
+pub const DEPTH_PER_HP: f32 = 0.022;
+pub const MAX_PENETRATION_DEPTH: f32 = 0.45;
+
+pub fn penetration_depth(kind: Damage, remaining_damage: f32, cos_angle: f32) -> f32 {
+    if !remaining_damage.is_finite() || remaining_damage <= 0.0 || !cos_angle.is_finite() {
+        return 0.0;
+    }
+    let angle = cos_angle.clamp(0.0, 1.0);
+    (remaining_damage * DEPTH_PER_HP * kind.depth_factor() * angle).clamp(0.0, MAX_PENETRATION_DEPTH)
 }
 
 /// One wound on one part.
@@ -475,6 +502,7 @@ pub struct Blow {
 pub enum Death {
     Brain,
     Torso,
+    Neck,
     Heart,
     Breathing,
     Filtration,
@@ -491,6 +519,7 @@ impl Death {
         match self {
             Death::Brain => "a brain injury",
             Death::Torso => "a crushed torso",
+            Death::Neck => "a severed neck",
             Death::Heart => "heart failure",
             Death::Breathing => "suffocation",
             Death::Filtration => "organ failure",
@@ -628,6 +657,7 @@ impl Capacities {
 // ------------------------------------------------------------------------------------------- body
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "StoredBody")]
 pub struct Body {
     pub parts: Vec<Part>,
     /// Blood left, 1.0 = full.
@@ -643,6 +673,35 @@ pub struct Body {
     pub revival_effects: Vec<super::revival::RevivalSideEffect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heart_attack: Option<super::heart_attack::HeartAttack>,
+}
+
+#[derive(Deserialize)]
+struct StoredBody {
+    parts: Vec<Part>,
+    blood: f32,
+    #[serde(default)]
+    slain: bool,
+    #[serde(default)]
+    revival_sickness: Option<super::revival::RevivalSickness>,
+    #[serde(default)]
+    revival_effects: Vec<super::revival::RevivalSideEffect>,
+    #[serde(default)]
+    heart_attack: Option<super::heart_attack::HeartAttack>,
+}
+
+impl From<StoredBody> for Body {
+    fn from(s: StoredBody) -> Self {
+        let mut body = Body {
+            parts: s.parts,
+            blood: s.blood,
+            slain: s.slain,
+            revival_sickness: s.revival_sickness,
+            revival_effects: s.revival_effects,
+            heart_attack: s.heart_attack,
+        };
+        body.ensure_neck();
+        body
+    }
 }
 
 impl Default for Body {
@@ -712,7 +771,28 @@ impl Body {
         }
         // BN2: the nose, last, so the indexes of every older body stay as they were.
         add(Kind::Nose, Side::Center, 0, Some(head), 0.04, false);
+        add(Kind::Neck, Side::Center, 0, Some(torso), 0.05, false);
         Body { parts, blood: 1.0, slain: false, revival_sickness: None, revival_effects: Vec::new(), heart_attack: None }
+    }
+
+    pub fn ensure_neck(&mut self) {
+        if self.find(Kind::Neck, Side::Center).is_some() {
+            return;
+        }
+        let torso = self.find(Kind::Torso, Side::Center);
+        self.parts.push(Part {
+            kind: Kind::Neck,
+            side: Side::Center,
+            index: 0,
+            parent: torso,
+            max_hp: Kind::Neck.base_hp(),
+            coverage: 0.05,
+            inside: false,
+            state: State::Natural,
+            injuries: Vec::new(),
+            scar: 0.0,
+            scar_marks: 0,
+        });
     }
 
     // ---- lookup
@@ -909,6 +989,31 @@ impl Body {
         idx
     }
 
+    pub fn route_deep_hit(
+        &self,
+        outer: usize,
+        ray: &super::hitboxes::HitRay,
+        kind: Damage,
+        remaining_damage: f32,
+        organ_reach: Option<bool>,
+    ) -> usize {
+        if organ_reach == Some(false) || !matches!(self.parts[outer].state, State::Natural) {
+            return outer;
+        }
+        let depth = penetration_depth(kind, remaining_damage, ray.cos_angle);
+        if depth <= 0.0 {
+            return outer;
+        }
+        for (organ, _) in super::hitboxes::organs_along_ray(ray, depth) {
+            if let Some(idx) = self.find(organ.kind, organ.side) {
+                if self.parts[idx].inside && self.parts[idx].parent == Some(outer) && !self.is_missing(idx) {
+                    return idx;
+                }
+            }
+        }
+        outer
+    }
+
     /// A blow spread over three picked parts, no bleeding (drowning, cold, magic).
     pub fn damage_diffuse(&mut self, rng: &mut Rng, amount: f32) -> Vec<Blow> {
         self.damage_diffuse_cold(rng, amount, false)
@@ -950,7 +1055,7 @@ impl Body {
             if p.state == State::Missing
                 && matches!(
                     p.kind,
-                    Kind::Head | Kind::Brain | Kind::Torso | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney | Kind::Stomach
+                    Kind::Head | Kind::Brain | Kind::Torso | Kind::Neck | Kind::Heart | Kind::Lung | Kind::Liver | Kind::Kidney | Kind::Stomach
                 )
             {
                 p.state = State::Natural;
@@ -1015,7 +1120,7 @@ impl Body {
             self.parts[idx].injuries.push(inj);
             self.parts[idx].normalize_visual_seeds();
         }
-        if self.parts[idx].hp() <= 0.0 && !matches!(self.parts[idx].kind, Kind::Head | Kind::Brain | Kind::Torso) {
+        if self.parts[idx].hp() <= 0.0 && !matches!(self.parts[idx].kind, Kind::Head | Kind::Brain | Kind::Torso | Kind::Neck) {
             destroyed = self.destroy(idx, true);
         }
         Blow { part: idx, damage: dealt, destroyed, death: self.death() }
@@ -1235,6 +1340,11 @@ impl Body {
         }
         if self.parts[torso].hp() <= 0.0 {
             return Some(Death::Torso);
+        }
+        if let Some(neck) = self.find(Kind::Neck, Side::Center) {
+            if self.parts[neck].hp() <= 0.0 || self.is_missing(neck) {
+                return Some(Death::Neck);
+            }
         }
         if self.blood <= 0.0 {
             return Some(Death::Blood);

@@ -113,6 +113,7 @@ pub(crate) fn view(camp: &Camp, page: u8, player: u128, live: &Live, scroll: u16
     for (to, key, current) in [(0, "screen.foundry_settlements.animals_herd", page == 0 || page > 2), (1, "screen.foundry_settlements.animals_wild", page == 1), (2, "screen.foundry_settlements.animals_pens", page == 2)] {
         b.button(None, Txt::key(key), None, Click::Open(Screen::Animals(to)), true, current);
     }
+    b.button(None, Txt::key("screen.foundry_settlements.mobs_golems"), None, Click::Open(Screen::Golems), true, false);
     let tabs = b.rows.len();
     let title = match page {
         1 => { wild_rows(camp, live, &mut b); "screen.foundry_settlements.animals_wild" }

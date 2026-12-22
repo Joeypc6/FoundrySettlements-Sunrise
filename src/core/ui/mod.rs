@@ -17,6 +17,7 @@ pub mod body;
 pub mod build;
 pub mod butcher;
 pub mod build_window;
+pub mod caravan;
 pub mod compose;
 pub mod factions;
 pub mod craft;
@@ -52,7 +53,7 @@ use crate::core::screens::{Click, Screen};
 
 /// Whether `screen` is the hut window or the body sheet (both are paper windows).
 pub fn paper_screen(screen: Screen) -> bool {
-    matches!(screen, Screen::Hut(_) | Screen::HutTab(..) | Screen::Colonist(_) | Screen::ColonistTab(..) | Screen::Build(_) | Screen::Person(_))
+    matches!(screen, Screen::Hut(_) | Screen::HutTab(..) | Screen::Colonist(_) | Screen::ColonistTab(..) | Screen::Build(_) | Screen::Person(_) | Screen::Tab { window: registry::Window::Hut | registry::Window::Body | registry::Window::Build, .. })
 }
 
 /// The click a button id stands for in a paper window: a side tab, Back, Close, or a row of the
@@ -63,9 +64,10 @@ pub fn paper_resolve(t: &build::Targets, id: ids::Id) -> Option<Click> {
     use registry::Window;
     let row = usize::from(id.row);
     let (window, who) = match t.screen {
-        Screen::Hut(w) | Screen::HutTab(w, _) => (Window::Hut, w),
+        Screen::Hut(w) | Screen::HutTab(w, _) | Screen::Tab { window: Window::Hut, target: w, .. } => (Window::Hut, w),
         Screen::Colonist(c) | Screen::ColonistTab(c, _) => (Window::Body, c.0),
-        Screen::Build(_) => (Window::Build, 0),
+        Screen::Tab { window: Window::Body, target, .. } => (Window::Body, target),
+        Screen::Build(_) | Screen::Tab { window: Window::Build, .. } => (Window::Build, 0),
         Screen::Person(_) => return match id.act { Act::Close => Some(Click::Close), _ => None },
         _ => return None,
     };

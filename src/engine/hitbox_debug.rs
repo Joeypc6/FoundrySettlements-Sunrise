@@ -40,6 +40,29 @@ pub(super) fn record(level: Option<LevelRef>, target: TargetTransform, hit: HitP
     }
 }
 
+fn animal_snapshot(target: TargetTransform, shape: hitboxes::AnimalShape, size: Option<[f32; 2]>, hit: &str) -> Snapshot {
+    let boxes = hitboxes::scaled_animal_boxes(shape, target.pose, size).into_iter().map(|b| {
+        let corners = std::array::from_fn(|i| {
+            let point = std::array::from_fn(|axis| if i & (1 << axis) == 0 { b.min[axis] } else { b.max[axis] });
+            hitboxes::local_to_world(point, target)
+        });
+        BoxOutline { corners, hit: b.part == hit }
+    }).collect();
+    Snapshot { boxes, hit: hit.to_owned() }
+}
+
+pub(crate) fn record_animal(
+    level: Option<LevelRef>,
+    target: TargetTransform,
+    shape: hitboxes::AnimalShape,
+    size: Option<[f32; 2]>,
+    hit: &str,
+) {
+    if let Some(level) = level {
+        *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((level, animal_snapshot(target, shape, size, hit)));
+    }
+}
+
 pub fn register(r: &mut dyn Registrar) {
     let mut payloads = r.payload_handlers();
     let mut reg = payloads.registrar("1");
@@ -136,12 +159,25 @@ mod tests {
         let target = TargetTransform { pos: [10.0, 2.0, 3.0], yaw_deg: 90.0, pose: Pose::Prone };
         let part = HitPart::new(Kind::Arm, Side::Left);
         let packet = snapshot(target, part);
-        assert_eq!(packet.boxes.len(), 10);
+        assert_eq!(packet.boxes.len(), 11);
         assert_eq!(packet.boxes.iter().filter(|b| b.hit).count(), 1);
         assert_eq!(packet.hit, "left_arm");
         let first = &packet.boxes[0];
         let local = hitboxes::world_to_local(first.corners[0], target);
         let expected = hitboxes::humanoid_boxes(Pose::Prone)[0].min;
+        for axis in 0..3 { assert!((local[axis] - expected[axis]).abs() < 1e-5); }
+    }
+
+    #[test]
+    fn animal_snapshot_scales_rotates_and_marks_only_struck_part() {
+        let target = TargetTransform { pos: [4.0, 64.0, -2.0], yaw_deg: 90.0, pose: Pose::Standing };
+        let packet = animal_snapshot(target, hitboxes::AnimalShape::Quadruped, Some([0.45, 0.7]), "front_left_leg");
+        assert_eq!(packet.boxes.len(), 11);
+        assert_eq!(packet.boxes.iter().filter(|b| b.hit).count(), 1);
+        assert_eq!(packet.hit, "front_left_leg");
+        let first = &packet.boxes[0];
+        let local = hitboxes::world_to_local(first.corners[0], target);
+        let expected = hitboxes::scaled_animal_boxes(hitboxes::AnimalShape::Quadruped, Pose::Standing, Some([0.45, 0.7]))[0].min;
         for axis in 0..3 { assert!((local[axis] - expected[axis]).abs() < 1e-5); }
     }
 }

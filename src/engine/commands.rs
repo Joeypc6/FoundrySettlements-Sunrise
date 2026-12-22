@@ -1490,8 +1490,12 @@ pub fn all() -> Vec<CommandRegistration> {
                 "prison" | "prisoners" => Screen::Prison,
                 "requests" | "request" => Screen::Requests,
                 "asks" | "wishes" => Screen::Asks,
+                "caravans" | "caravan" | "expeditions" | "expedition" => Screen::Caravans,
                 "rooms" => Screen::Rooms,
                 "bench" | "fabrication" => Screen::Bench,
+                other if other.starts_with("hut_") && other[4..].parse::<u32>().is_ok() => {
+                    Screen::HutTab(other[4..].parse::<u32>().unwrap(), crate::core::ui::registry::slot(&crate::core::ui::hut::WORKERS))
+                }
                 _ => {
                     let owner = player.uuid();
                     let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
@@ -1877,7 +1881,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
                     return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
                 };
-                let hit = crate::core::Hit { raw: amount, fin: amount, source: src.to_owned(), weapon: weapon.map(str::to_owned), attacker: attacker.map(str::to_owned), part: None, from: None };
+                let hit = crate::core::Hit { raw: amount, fin: amount, source: src.to_owned(), weapon: weapon.map(str::to_owned), attacker: attacker.map(str::to_owned), part: None, ray: None, from: None };
                 let now = w.time();
                 camp.apply_hits(i, w, vec![hit], now);
                 vec![tr!("message.foundry_settlements.body_hit", "%s took a %s hit of %s.", name, kind, amount as i32)]
@@ -3601,6 +3605,20 @@ pub fn all() -> Vec<CommandRegistration> {
             answer
         }),
         // KIDNAP (end)
+        Command::op("foundry passion <name:word> <skill:word> <level:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let skill = word(cmd, "skill").unwrap_or_default().to_owned();
+            let level = word(cmd, "level").unwrap_or_default().to_owned();
+            let answer = with_camp(host, source, |host, camp| match crate::core::passions::set_by_name(camp, &name, &skill, &level) {
+                Ok(line) => {
+                    say(host, text(&line));
+                    Ok(1)
+                }
+                Err(line) => fail(text(&line)),
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
     ]
 }
 
@@ -3828,6 +3846,14 @@ mod kidnap_k11_command_tests {
         let command = registered_commands()
             .into_iter()
             .find(|(usage, _)| usage == "foundry recipes stats");
+        assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
+    }
+
+    #[test]
+    fn passion_command_requires_operator_level_two() {
+        let command = registered_commands()
+            .into_iter()
+            .find(|(usage, _)| usage == "foundry passion <name:word> <skill:word> <level:word>");
         assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
     }
 

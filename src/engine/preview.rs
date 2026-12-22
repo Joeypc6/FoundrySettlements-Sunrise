@@ -99,12 +99,14 @@ fn ghost_for(host: &dyn ServerHost, uuid: u128, ask: &Ask) -> Option<Ghost> {
     with_state(|s| {
         let list: Vec<Claim> = s.camps.iter().map(Claim::of).collect();
         let verdict = hall.then(|| claims::founding(&list, uuid, ask.at, &s.rules));
-        let camp = claims::claimed_by(&list, ask.at).filter(|i| list[*i].admits(uuid)).map(|i| (&s.camps[i], &list[i]));
-        ghost_in(host, ask, building, hall, facing, verdict, camp)
+        let own = claims::claimed_by(&list, ask.at).filter(|i| list[*i].admits(uuid));
+        let camp = own.map(|i| (&s.camps[i], &list[i]));
+        let others: Vec<&Claim> = list.iter().enumerate().filter(|(i, _)| Some(*i) != own).map(|(_, c)| c).collect();
+        ghost_in(host, ask, building, hall, facing, verdict, camp, &others)
     })
 }
 
-fn ghost_in(host: &dyn Host, ask: &Ask, building: &str, hall: bool, facing: usize, verdict: Option<Result<claims::Founding, crate::core::Line>>, camp: Option<(&crate::core::camp::Camp, &Claim)>) -> Option<Ghost> {
+fn ghost_in(host: &dyn Host, ask: &Ask, building: &str, hall: bool, facing: usize, verdict: Option<Result<claims::Founding, crate::core::Line>>, camp: Option<(&crate::core::camp::Camp, &Claim)>, others: &[&Claim]) -> Option<Ghost> {
     let style = camp.and_then(|(c, _)| c.style.clone()).unwrap_or_else(|| buildings::FALLBACK.to_owned());
     let bp = if hall {
         buildings::building(host, &style, building, 1).or_else(|| buildings::building(host, buildings::FALLBACK, building, 1))?
@@ -117,14 +119,22 @@ fn ghost_in(host: &dyn Host, ask: &Ask, building: &str, hall: bool, facing: usiz
     };
     let rot = huts::turn(&bp, facing);
     let levels = buildings::levels(host, &bp);
-    let plot = preview::plot_of(&bp, ask.at, rot, &levels);
+    let mut plot = preview::plot_of(&bp, ask.at, rot, &levels);
+    if crate::core::mine_ask::is_mining_site(building) {
+        plot = crate::core::mine_ask::site_plot(plot);
+    }
     let mut g = preview::of_blueprint(&bp, ask.at, rot, plot);
     let title = crate::line!("preview.foundry_settlements.hut", "%s, level 1 (%s style)", bp.name.replace('_', " "), style.clone());
-    let verdict = match (hall, verdict, camp) {
-        (true, Some(Err(why)), _) => Err(why),
-        (true, _, _) => Ok(()),
-        (false, _, Some((c, claim))) => preview::check_plot(c, claim, plot),
-        (false, _, None) => Err(crate::line!("error.foundry_settlements.preview_off_land", "not on your colony's land")),
+    let (a, b) = plot;
+    let other_claim = [[a[0], a[2]], [a[0], b[2]], [b[0], a[2]], [b[0], b[2]]]
+        .into_iter()
+        .find_map(|[x, z]| others.iter().find(|c| c.holds([x, a[1], z])).copied());
+    let verdict = match (hall, verdict, camp, other_claim) {
+        (true, Some(Err(why)), _, _) => Err(why),
+        (true, _, _, _) => Ok(()),
+        (false, _, _, Some(other)) => Err(crate::line!("error.foundry_settlements.overlaps_claim", "reaches into %s's claim", other.name.clone())),
+        (false, _, Some((c, claim)), None) => preview::check_plot(c, claim, plot),
+        (false, _, None, None) => Err(crate::line!("error.foundry_settlements.preview_off_land", "not on your colony's land")),
     };
     g.ok = verdict.is_ok();
     g.label = match verdict {

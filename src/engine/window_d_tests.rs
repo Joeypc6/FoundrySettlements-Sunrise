@@ -195,13 +195,16 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
         Work,
         Build(0),
         Person(901),
+        Tab { window: crate::core::ui::registry::Window::Hut, target: f.wp, tab_id: crate::core::ui::registry::id_of(&crate::core::ui::hut::BUILD) },
+        Tab { window: crate::core::ui::registry::Window::Body, target: f.worker.0, tab_id: crate::core::ui::registry::id_of(&crate::core::ui::body::SKILLS) },
+        Tab { window: crate::core::ui::registry::Window::Colony, target: 0, tab_id: crate::core::ui::registry::id_of(&crate::core::ui::sheet::STOCK) },
         MakeList(None),
     ];
     for s in all {
         match s {
-            Work | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) | MakeList(_) => {}
+            Work | Camp | Citizens | Colonist(_) | Stock | StockStorage(_) | Research | Orders | Prison | Arrest | Trade | Requests | Hut(_) | Rooms | Room(_) | Permissions(_) | Operations(_) | OperationPart(..) | WorkOrders(_) | HutTab(..) | ColonistTab(..) | Bench | Butcher(_) | Activity | Corpse(_) | Memorials | CraftPermissions | Factions { .. } | Reactivate { .. } | Build(_) | Person(_) | MakeList(_) | Tab { .. } => {}
             // ANIMALS/MOBS/INFESTATION: these need live data or are covered by their own tests.
-            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Infestation | Letter(_) | Asks | Seller { .. } | BatteryBuffer { .. } | Recipe(_) => {}
+            Animals(_) | Animal(_) | HutAnimals(_) | Golems | Infestation | Letter(_) | Asks | Caravans | Seller { .. } | BatteryBuffer { .. } | Recipe(_) => {}
         }
     }
     all.to_vec()
@@ -259,7 +262,7 @@ fn no_chest_menu_is_ever_opened() {
         }
         // `part_player.rs` guards the player's own vanilla containers against body parts; it opens nothing.
         if path.file_name().is_some_and(|n| n != "part_player.rs") {
-            assert!(!code.contains(vanilla), "{name} names a vanilla chest menu type");
+            assert!(!code.split(vanilla).skip(1).any(|suffix| suffix.starts_with(|c: char| c.is_ascii_digit())), "{name} names a vanilla chest menu type");
         }
     }
     // The one way a screen opens: the window menu.

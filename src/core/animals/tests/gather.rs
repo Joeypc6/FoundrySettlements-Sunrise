@@ -297,6 +297,7 @@ fn act_gather_calls_world_awards_xp_and_refreshes_herd() {
     camp.colony_id = 1;
     camp.enlist(100, "Ada", 0);
     camp.colonists[0].traits.clear();
+    camp.colonists[0].passions.set(Work::Ranch, crate::core::passions::Passion::Interested);
     let cow = 42u128;
     let handle = handle_of(cow);
     camp.herd.push(herd_row(cow, "minecraft:cow", 2.0));

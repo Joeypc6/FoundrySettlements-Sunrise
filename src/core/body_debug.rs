@@ -25,9 +25,9 @@ pub fn parse_part(word: &str) -> Option<(Kind, Option<Side>)> {
     ALL.iter().copied().find(|k| format!("{k:?}").to_lowercase() == name).map(|k| (k, side))
 }
 
-const ALL: [Kind; 19] = [
+const ALL: [Kind; 20] = [
     Kind::Head, Kind::Brain, Kind::Eye, Kind::Ear, Kind::Jaw, Kind::Torso, Kind::Heart, Kind::Lung, Kind::Liver, Kind::Kidney, Kind::Stomach,
-    Kind::Spine, Kind::Arm, Kind::Hand, Kind::Finger, Kind::Leg, Kind::Foot, Kind::Toe, Kind::Nose,
+    Kind::Spine, Kind::Arm, Kind::Hand, Kind::Finger, Kind::Leg, Kind::Foot, Kind::Toe, Kind::Nose, Kind::Neck,
 ];
 
 /// `Err` carries the reason.
@@ -108,6 +108,7 @@ pub fn age(body: &mut Body, rng: &mut Rng, hours: u32) {
 
 /// Restores every natural part: states, wounds and blood.
 pub fn heal(body: &mut Body) {
+    body.ensure_neck();
     let fresh = Body::new();
     if fresh.parts.len() == body.parts.len() {
         for (p, f) in body.parts.iter_mut().zip(fresh.parts) {
@@ -169,7 +170,7 @@ mod tests {
         assert!(b.death().is_none(), "{:?}", b.death());
         assert!(crate::core::downed::status(&b).is);
         assert!(b.bleed_rate() > 0.0, "the cuts bleed");
-        for kind in [Kind::Head, Kind::Brain, Kind::Heart] {
+        for kind in [Kind::Head, Kind::Brain, Kind::Heart, Kind::Neck] {
             assert!(b.all(kind).iter().all(|&i| b.parts[i].injuries.is_empty()), "{kind:?} untouched");
         }
         // Nothing is lost: every limb is still there.
@@ -205,6 +206,7 @@ mod tests {
     fn words_map_to_parts_and_states() {
         assert_eq!(parse_part("right_arm"), Some((Kind::Arm, Some(Side::Right))));
         assert_eq!(parse_part("nose"), Some((Kind::Nose, None)));
+        assert_eq!(parse_part("neck"), Some((Kind::Neck, None)));
         assert_eq!(parse_part("left_eye"), Some((Kind::Eye, Some(Side::Left))));
         assert_eq!(parse_part("tail"), None);
         assert_eq!(parse_state("peg"), Ok(Want::Fitted(Tier::Wooden)));

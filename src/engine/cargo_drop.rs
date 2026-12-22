@@ -48,7 +48,9 @@ fn finish(state: &mut super::super::state::State, uuid: u128, ticket: super::sup
 
 pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, screen: Screen, id: ColonistId, slot: usize, expected: &[u8]) {
     if !host.transaction_matches(None) { return; }
-    if !matches!(screen, Screen::ColonistTab(who, tab) if who == id && tab == crate::core::ui::registry::slot(&crate::core::ui::body::INVENTORY)) || slot >= super::super::state::Cargo::SLOTS { return; }
+    let is_inventory = matches!(screen, Screen::ColonistTab(who, _) if who == id)
+        || matches!(screen, Screen::Tab { window: crate::core::ui::registry::Window::Body, target, .. } if target == id.0);
+    if !is_inventory || !crate::core::ui::registry::tab_of_screen(screen).is_some_and(|t| t.id == crate::core::ui::body::INVENTORY.id) || slot >= super::super::state::Cargo::SLOTS { return; }
     let Some(level) = host.level(DIMENSION) else { return };
     let staged = with_state(|state| {
         let body = player.body(&*host)?;

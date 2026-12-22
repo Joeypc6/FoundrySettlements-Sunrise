@@ -35,10 +35,11 @@ pub const ROW_BUDGET: usize = 26_000;
 /// Whether `screen` is a colony sheet.
 pub fn is_sheet(screen: Screen) -> bool {
     matches!(screen, Screen::Stock | Screen::StockStorage(_) | Screen::Orders | Screen::Trade | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Bench | Screen::Butcher(_) | Screen::Activity | Screen::Corpse(_) | Screen::Memorials | Screen::CraftPermissions | Screen::MakeList(_) | Screen::Recipe(_) | Screen::Seller { .. })
+        || matches!(screen, Screen::Tab { window: Window::Colony, target: 0, tab_id } if matches!(registry::by_id(tab_id), Some(tab) if tab.window == Window::Colony && matches!(tab.page, Page::Rows { .. })))
 }
 
 fn tab_opening(screen: Screen) -> Option<&'static TabDef> {
-    registry::tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(s) if s == screen))
+    registry::tab_of_screen(screen).filter(|t| t.window == Window::Colony)
 }
 
 /// The side tab that opens `screen` ([`NO_TAB`] for none).
@@ -62,6 +63,9 @@ pub struct Sheet<'a> {
 /// The window for `screen` if it is a colony sheet (`None` for another screen, or a colonist or part
 /// that is gone).
 pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
+    if let Screen::Tab { window: Window::Colony, target: 0, tab_id } = screen {
+        return tab_view_in(registry::TABS, registry::SECTIONS, camp, screen, tab_id, viewer, live, scroll);
+    }
     let rows = Rows::new(camp, viewer);
     let mut sheet = match screen {
         Screen::Stock => super::stock::page(rows, live),
@@ -83,6 +87,30 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
     if let Some(tab) = tab_opening(screen) {
         registry::sections(tab.id, &mut sheet.rows, &TabCtx { camp, viewer, live, subject: Subject::Colony });
     }
+    Some(finish(camp, screen, viewer, scroll, sheet))
+}
+
+pub(super) fn tab_view_in(
+    defs: &[&TabDef],
+    sections: &[&registry::SectionDef],
+    camp: &Camp,
+    screen: Screen,
+    tab_id: registry::TabId,
+    viewer: u128,
+    live: &Live,
+    scroll: u16,
+) -> Option<(View, Targets)> {
+    let ctx = TabCtx { camp, viewer, live, subject: Subject::Colony };
+    let (slot, tab, row_h, rows) = registry::page_of(defs, sections, Window::Colony, tab_id, &ctx)?;
+    let sheet = Sheet {
+        rows,
+        title: Txt::key(tab.title),
+        sub: Txt::lit(camp.name.clone()),
+        tab: slot,
+        row_h,
+        back: Screen::Camp,
+        body: Body::Zones,
+    };
     Some(finish(camp, screen, viewer, scroll, sheet))
 }
 
@@ -142,10 +170,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     match id.act {
         Act::Close => Some(Click::Close),
         Act::Back => t.ext.sheet_back.map(Click::Open),
-        Act::SheetTab => registry::pressed(Window::Colony, id.row, t.ext.hidden_tabs).and_then(|(_, tab)| match tab.page {
-            Page::Screen(screen) => Some(Click::Open(screen)),
-            Page::Rows { .. } => None,
-        }),
+        Act::SheetTab => registry::colony_tab_click(id.row, t.ext.hidden_tabs, None),
         Act::SheetRow => t.rows.get(row).filter(|c| **c != Click::Nothing).cloned(),
         Act::TradeStep => {
             let r = row / 8;

@@ -99,6 +99,8 @@ fn dead_creature(handle: u64, kind: &str, pos: Vec3) -> Creature {
 fn camp_with_cook(level: i64) -> (Camp, ColonistId) {
     let mut camp = Camp::new(1, "TestCamp", [0, 64, 0]);
     camp.enlist(1, "Ada", 0);
+    camp.colonists[0].traits.clear();
+    camp.colonists[0].passions.set(Work::Cook, crate::core::passions::Passion::Interested);
     camp.colonists[0].set_skill(Work::Cook, level);
     let id = camp.colonists[0].id;
     (camp, id)

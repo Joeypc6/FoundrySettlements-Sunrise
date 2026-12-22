@@ -44,10 +44,19 @@ static SETTINGS: RwLock<Settings> = RwLock::new(Settings {
     creeper_swell_block_damage: true,
     volatile_oil_explodes: true,
 });
+struct BodyHit {
+    entity: u32,
+    damage: f32,
+    sharp: bool,
+    part: Option<String>,
+    mark: u8,
+}
+
 static AIR_ITEM: RwLock<Option<ItemKey>> = RwLock::new(None);
 static LAST_BLUNT: Mutex<Option<HashMap<u32, bool>>> = Mutex::new(None);
+static PENDING_PARTS: Mutex<Option<HashMap<u32, String>>> = Mutex::new(None);
 static LOW_HEALTH: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
-static BODY_HITS: Mutex<Vec<(u32, f32, bool, u8)>> = Mutex::new(Vec::new());
+static BODY_HITS: Mutex<Vec<BodyHit>> = Mutex::new(Vec::new());
 static FORCED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 static ON_BED: RwLock<Option<HashMap<u32, f32>>> = RwLock::new(None);
 static BLEEDING: RwLock<Option<HashSet<u32>>> = RwLock::new(None);
@@ -96,6 +105,138 @@ fn take_blunt(entity: u32) -> bool {
         .as_mut()
         .and_then(|m| m.remove(&entity))
         .unwrap_or(false)
+}
+
+pub fn record_part(entity: u32, part: &str) {
+    let mut map = PENDING_PARTS.lock().unwrap_or_else(|e| e.into_inner());
+    let map = map.get_or_insert_with(HashMap::new);
+    if map.len() >= MAP_CAP && !map.contains_key(&entity) {
+        map.clear();
+    }
+    map.insert(entity, part.to_owned());
+}
+
+pub fn take_part(entity: u32) -> Option<String> {
+    PENDING_PARTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut()?.remove(&entity)
+}
+
+fn is_aimed_damage(damage_type: &str, causing: i32, direct: i32) -> bool {
+    let short = crate::core::short(damage_type);
+    if matches!(short, "arrow" | "trident") {
+        return true;
+    }
+    causing > 0
+        && direct == causing
+        && !matches!(
+            short,
+            "thorns"
+                | "explosion"
+                | "player_explosion"
+                | "magic"
+                | "indirect_magic"
+                | "on_fire"
+                | "in_fire"
+                | "lava"
+                | "fall"
+                | "drown"
+                | "starve"
+                | "freeze"
+                | "cramming"
+                | "wither"
+                | "generic_kill"
+                | "out_of_world"
+        )
+}
+
+fn animal_target(
+    host: &dyn ServerHost,
+    entity_id: u32,
+    kind: &str,
+    fallback_pos: [f64; 3],
+) -> Option<(crate::core::hitboxes::TargetTransform, crate::core::hitboxes::AnimalShape, Option<[f32; 2]>)> {
+    if is_hard_excluded_kind(kind) {
+        return None;
+    }
+    let flags = super::table::get(entity_id);
+    if flags.corpse {
+        return None;
+    }
+    let plan = crate::engine::health::plan_id(host, kind)?;
+    let entity = host.entity(entity_id);
+    let pos = entity.and_then(|e| e.position(host)).unwrap_or(fallback_pos);
+    let yaw_deg = entity
+        .and_then(|e| e.body_yaw(host).or_else(|| e.rotation(host).map(|r| r[0])))
+        .unwrap_or(0.0);
+    let downed = flags.downed || entity.is_some_and(|e| has_tag(host, e, TAG_DOWNED));
+    let pose = if downed {
+        crate::core::hitboxes::Pose::Prone
+    } else {
+        crate::core::hitboxes::Pose::from_name(
+            entity.and_then(|e| e.pose(host)),
+            entity.and_then(|e| e.is_crouching(host)).unwrap_or(false),
+            entity.and_then(|e| e.is_swimming(host)).unwrap_or(false),
+        )
+    };
+    let base = host.entity_type_dimensions(kind);
+    let baby = entity.and_then(|e| host.living(e)).and_then(|l| l.baby(host)) == Some(true);
+    let shape_size = base.map(|d| {
+        let factor = if baby { 0.5 } else { 1.0 };
+        [d.width * factor, d.height * factor]
+    });
+    let size = shape_size.map(|[w, h]| {
+        if downed {
+            let box_dim = downed_box(w);
+            [box_dim[0], box_dim[1]]
+        } else {
+            [w, h]
+        }
+    });
+    let shape = match shape_size {
+        Some([w, h]) => crate::core::hitboxes::AnimalShape::for_plan(&plan, w, h),
+        None => crate::core::hitboxes::AnimalShape::for_plan(&plan, 0.0, 0.0),
+    };
+    Some((crate::core::hitboxes::TargetTransform { pos, yaw_deg, pose }, shape, size))
+}
+
+pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
+    if event.entity <= 0 {
+        return;
+    }
+    let target_id = event.entity as u32;
+    let Some(player) = host.players().acting_player() else { return };
+    let Some(body) = player.body(&*host) else { return };
+    let attacker = body.entity();
+    let Some(eye) = attacker.eye_position(&*host) else { return };
+    let Some([yaw, pitch]) = attacker.rotation(&*host) else { return };
+    let Some((target, shape, size)) = animal_target(&*host, target_id, event.kind, event.pos) else { return };
+    let dir = crate::core::hitboxes::look_dir(yaw, pitch);
+    let part = crate::core::hitboxes::resolve_animal_ray(
+        eye,
+        dir,
+        crate::core::hitboxes::MELEE_MAX_REACH,
+        target,
+        shape,
+        size,
+    );
+    crate::engine::hitscan::debug::record_animal(player.level(&*host), target, shape, size, part);
+    record_part(target_id, part);
+}
+
+pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEvent<'_>) {
+    let Some(target_id) = event.entity else { return };
+    let Some((target, shape, size)) = animal_target(&*host, target_id, event.entity_kind, event.at) else { return };
+    let start = host.entity(event.projectile).and_then(|proj| {
+        proj.previous_position(&*host).or_else(|| {
+            proj.delta_movement(&*host).map(|v| [event.at[0] - v[0], event.at[1] - v[1], event.at[2] - v[2]])
+        })
+    });
+    let part = match start {
+        Some(prev) => crate::core::hitboxes::resolve_animal_segment(prev, event.at, target, shape, size),
+        None => crate::core::hitboxes::resolve_animal_point(event.at, target, shape, size),
+    };
+    let level = host.entity(target_id).and_then(|e| e.level(&*host));
+    crate::engine::hitscan::debug::record_animal(level, target, shape, size, part);
+    record_part(target_id, part);
 }
 
 /// Marks an entity's next lethal blow as forced death (no knock-out roll); called by A2's `corpse::mark_kill`.
@@ -347,24 +488,28 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     let Ok(id) = u32::try_from(event.entity) else { return };
     if is_hard_excluded_kind(event.kind) || is_forced_damage_type(event.source.damage_type) {
         let _ = take_blunt(id);
+        let _ = take_part(id);
         return;
     }
     if event.container.health_damage() <= 0.0 {
         let _ = take_blunt(id);
+        let _ = take_part(id);
         return;
     }
     let flags = super::table::get(id);
     if flags.downed || flags.corpse {
         let _ = take_blunt(id);
+        let _ = take_part(id);
         return;
     }
     let blunt = take_blunt(id);
+    let part = take_part(id).filter(|_| is_aimed_damage(event.source.damage_type, event.source.causing, event.source.direct));
     let sharp = is_sharp_damage(event.source.damage_type, blunt);
     let dmg = event.container.health_damage();
     {
         let mut hits = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         if hits.len() < MAP_CAP {
-            hits.push((id, dmg, sharp, wound_mark(event.source.damage_type, sharp)));
+            hits.push(BodyHit { entity: id, damage: dmg, sharp, part, mark: wound_mark(event.source.damage_type, sharp) });
         }
     }
     let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return };
@@ -529,7 +674,8 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
         let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *queue)
     };
-    for (id, dmg, sharp, mark) in hits {
+    for hit in hits {
+        let id = hit.entity;
         let Some(entity) = host.entity(id) else { continue };
         let Some(living) = host.living(entity) else { continue };
         if living.alive(&*host) != Some(true) {
@@ -550,9 +696,13 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
         }
         let Some(body) = data.body.as_mut() else { continue };
         let seed = now ^ (u64::from(id) << 13) ^ ROLL_SEQ.fetch_add(1, Ordering::Relaxed);
-        let Some(outcome) = body.hit(dmg, sharp, seed) else { continue };
-        if mark != 0 {
-            body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part);
+        let outcome = match hit.part.as_deref() {
+            Some(part) => body.hit_part(part, hit.damage, hit.sharp, seed),
+            None => body.hit(hit.damage, hit.sharp, seed),
+        };
+        let Some(outcome) = outcome else { continue };
+        if hit.mark != 0 {
+            body.mark(hit.mark, outcome.damage >= DEEP_MARK_HP, &outcome.part);
         }
         let bleeding = body.bleed_rate() > 0.0 || body.blood_loss > 0.0;
         set_bleeding(id, bleeding);
@@ -676,6 +826,7 @@ pub fn reset() {
     *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = Settings::default();
     *AIR_ITEM.write().unwrap_or_else(|e| e.into_inner()) = None;
     *LAST_BLUNT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *PENDING_PARTS.lock().unwrap_or_else(|e| e.into_inner()) = None;
     LOW_HEALTH.lock().unwrap_or_else(|e| e.into_inner()).clear();
     BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *FORCED.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -730,5 +881,25 @@ mod tests {
         assert!(!take_forced(99));
         assert!(!take_blunt(99));
         assert_eq!(bed_bonus_cached(99), None);
+    }
+
+    #[test]
+    fn pending_part_cache_and_aimed_damage_filter() {
+        reset();
+        record_part(55, "front_left_leg");
+        assert_eq!(take_part(55).as_deref(), Some("front_left_leg"));
+        assert_eq!(take_part(55), None);
+
+        record_part(56, "head");
+        reset();
+        assert_eq!(take_part(56), None);
+
+        assert!(is_aimed_damage("minecraft:player_attack", 1, 1));
+        assert!(is_aimed_damage("minecraft:mob_attack", 2, 2));
+        assert!(is_aimed_damage("minecraft:arrow", 1, 99));
+        assert!(!is_aimed_damage("minecraft:in_fire", 0, 0));
+        assert!(!is_aimed_damage("minecraft:fall", 0, 0));
+        assert!(!is_aimed_damage("minecraft:explosion", 1, 1));
+        assert!(!is_aimed_damage("minecraft:generic_kill", 1, 1));
     }
 }

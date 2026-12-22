@@ -162,6 +162,7 @@ fn rope_job_planned_staged_and_acted_for_stray_pen_animal() {
     camp.colony_id = 1;
     camp.enlist(100, "Ada", 0);
     camp.colonists[0].traits.clear();
+    camp.colonists[0].passions.set(Work::Ranch, crate::core::passions::Passion::Interested);
     camp.zones.push(pasture(3, [0, 64, 0], [8, 64, 8]));
 
     let mut w = TestWorld::default();
@@ -249,6 +250,7 @@ fn slaughter_job_planned_staged_and_acted() {
     camp.colony_id = 1;
     camp.enlist(100, "Ada", 0);
     camp.colonists[0].traits.clear();
+    camp.colonists[0].passions.set(Work::Ranch, crate::core::passions::Passion::Interested);
 
     let mut w = TestWorld::default();
     let cow = 30u128;

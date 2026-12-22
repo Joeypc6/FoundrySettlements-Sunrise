@@ -1,6 +1,7 @@
 use super::*;
-use crate::core::body::{Body, Kind, Rng, Side, State};
+use crate::core::body::{self, Body, Damage, Death, HitKind, Kind, Rng, Side, State};
 use crate::core::body_armour::{self, Armour};
+use crate::core::damage_types::{ArmourCategory, Profile};
 use crate::core::{Hit, Slot};
 use std::collections::BTreeMap;
 
@@ -13,9 +14,9 @@ fn humanoid_standing_crouching_and_prone_hitboxes_match_poses() {
     let standing = humanoid_boxes(Pose::Standing);
     let crouching = humanoid_boxes(Pose::Crouching);
     let prone = humanoid_boxes(Pose::Prone);
-    assert_eq!(standing.len(), 10);
-    assert_eq!(crouching.len(), 10);
-    assert_eq!(prone.len(), 10);
+    assert_eq!(standing.len(), 11);
+    assert_eq!(crouching.len(), 11);
+    assert_eq!(prone.len(), 11);
 
     let max_y = |boxes: &[PartBox]| boxes.iter().map(|b| b.max[1]).fold(0.0_f32, f32::max);
     assert!(max_y(standing) > 1.85, "standing head reaches ~1.9 m");
@@ -42,6 +43,7 @@ fn melee_ray_hits_exact_head_torso_arm_hand_leg_and_foot() {
     let dir = [0.0, 0.0, -1.0];
 
     assert_eq!(resolve_ray([0.0, 1.70, 2.0], dir, MELEE_MAX_REACH, tf), HitPart::new(Kind::Head, Side::Center));
+    assert_eq!(resolve_ray([0.0, 1.44, 2.0], dir, MELEE_MAX_REACH, tf), HitPart::new(Kind::Neck, Side::Center));
     assert_eq!(resolve_ray([0.0, 1.10, 2.0], dir, MELEE_MAX_REACH, tf), HitPart::new(Kind::Torso, Side::Center));
     // +X is the target's left side when facing +Z; -X is the target's right side.
     assert_eq!(resolve_ray([0.30, 1.20, 2.0], dir, MELEE_MAX_REACH, tf), HitPart::new(Kind::Arm, Side::Left));
@@ -89,6 +91,10 @@ fn arrow_segment_and_contact_point_map_to_exact_struck_part() {
     // Arrow flying from z = 7.0 to impact at z = 5.25 at head height -> Head.
     let head = resolve_segment([5.0, 65.65, 7.0], [5.0, 65.65, 5.25], standing);
     assert_eq!(head, HitPart::new(Kind::Head, Side::Center));
+    let neck = resolve_segment([5.0, 65.44, 7.0], [5.0, 65.44, 5.12], standing);
+    assert_eq!(neck, HitPart::new(Kind::Neck, Side::Center));
+    let crouching = target_at([5.0, 64.0, 5.0], 0.0, Pose::Crouching);
+    assert_eq!(resolve_ray([5.0, 65.13, 7.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, crouching), HitPart::new(Kind::Neck, Side::Center));
     // Arrow hitting left foot from side.
     let foot = resolve_segment([6.0, 64.10, 5.05], [5.25, 64.10, 5.05], standing);
     assert_eq!(foot, HitPart::new(Kind::Foot, Side::Left));
@@ -99,6 +105,7 @@ fn arrow_segment_and_contact_point_map_to_exact_struck_part() {
     // Prone colonist facing +Z: arrow hitting front (+Z = 5.65) strikes Head; back (-Z = 4.20) strikes Foot.
     let prone = target_at([5.0, 64.0, 5.0], 0.0, Pose::Prone);
     assert_eq!(resolve_point([5.0, 64.30, 5.65], prone), HitPart::new(Kind::Head, Side::Center));
+    assert_eq!(resolve_point([5.0, 64.25, 5.46], prone), HitPart::new(Kind::Neck, Side::Center));
     assert_eq!(resolve_point([5.10, 64.15, 4.20], prone), HitPart::new(Kind::Foot, Side::Left));
 }
 
@@ -121,6 +128,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         weapon: Some("minecraft:iron_sword".into()),
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Head, Side::Center)),
+        ray: None,
         from: None,
     };
     let res_head = body_armour::apply_hit(&mut body_head, &mut rng, &head_hit, Some(&armour));
@@ -140,6 +148,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         weapon: None,
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Torso, Side::Center)),
+        ray: None,
         from: None,
     };
     let res_torso = body_armour::apply_hit(&mut body_torso, &mut rng, &torso_hit, Some(&armour));
@@ -157,6 +166,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         weapon: Some("minecraft:iron_sword".into()),
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Hand, Side::Left)),
+        ray: None,
         from: None,
     };
     let res_hand = body_armour::apply_hit(&mut body_hand, &mut rng, &hand_hit, Some(&full_netherite));
@@ -180,6 +190,7 @@ fn missing_struck_part_lands_on_nearest_present_ancestor() {
         weapon: None,
         attacker: None,
         part: Some((Kind::Hand, Side::Left)),
+        ray: None,
         from: None,
     };
     let landed = body_armour::apply_hit(&mut body, &mut rng, &hit, None);
@@ -205,6 +216,325 @@ fn local_to_world_round_trips_rotated_target_points() {
     for axis in 0..3 {
         assert!((actual[axis] - local[axis]).abs() < 1e-5);
     }
+}
+
+#[test]
+fn old_save_without_neck_migrates_cleanly() {
+    let mut legacy = Body::new();
+    let neck_idx = legacy.find(Kind::Neck, Side::Center).unwrap();
+    assert_eq!(neck_idx, legacy.parts.len() - 1);
+    let arm_idx = legacy.find(Kind::Arm, Side::Left).unwrap();
+    let finger_idx = legacy.find(Kind::Finger, Side::Left).unwrap();
+    legacy.hurt(arm_idx, 5.0, Damage::Cut);
+    legacy.force_state(finger_idx, State::Missing);
+    let expected_prefix: Vec<_> = legacy.parts[..neck_idx]
+        .iter()
+        .map(|p| (p.kind, p.side, p.index, p.parent, p.state.clone(), p.injuries.clone()))
+        .collect();
+    legacy.parts.pop();
+    assert!(legacy.find(Kind::Neck, Side::Center).is_none());
+
+    let json = serde_json::to_string(&legacy).unwrap();
+    let loaded: Body = serde_json::from_str(&json).unwrap();
+    assert_eq!(loaded.parts.len(), expected_prefix.len() + 1);
+    for (i, expected) in expected_prefix.iter().enumerate() {
+        let p = &loaded.parts[i];
+        assert_eq!((p.kind, p.side, p.index, p.parent, p.state.clone(), p.injuries.clone()), *expected);
+    }
+    let migrated_neck = loaded.find(Kind::Neck, Side::Center).unwrap();
+    assert_eq!(migrated_neck, loaded.parts.len() - 1);
+    assert_eq!(loaded.parts[migrated_neck].parent, loaded.find(Kind::Torso, Side::Center));
+    assert_eq!(loaded.parts[migrated_neck].state, State::Natural);
+    assert!((loaded.parts[migrated_neck].hp() - Kind::Neck.base_hp()).abs() < 1e-4);
+
+    let roundtrip: Body = serde_json::from_str(&serde_json::to_string(&loaded).unwrap()).unwrap();
+    assert_eq!(roundtrip.all(Kind::Neck).len(), 1);
+}
+
+#[test]
+fn neck_wound_bleeds_heavily_and_severing_kills() {
+    let mut neck_body = Body::new();
+    let mut arm_body = Body::new();
+    let neck = neck_body.find(Kind::Neck, Side::Center).unwrap();
+    let arm = arm_body.find(Kind::Arm, Side::Left).unwrap();
+
+    neck_body.hurt(neck, 10.0, Damage::Cut);
+    arm_body.hurt(arm, 10.0, Damage::Cut);
+    assert!((neck_body.bleed_rate() - arm_body.bleed_rate() * 3.5).abs() < 1e-6);
+    assert!(!neck_body.is_dead());
+
+    let blow = neck_body.hurt(neck, 20.0, Damage::Cut);
+    assert_eq!(blow.death, Some(Death::Neck));
+    assert_eq!(neck_body.death(), Some(Death::Neck));
+    assert!(neck_body.is_dead());
+    assert_eq!(Death::Neck.name(), "a severed neck");
+
+    neck_body.force_state(neck, State::Missing);
+    assert_eq!(neck_body.death(), Some(Death::Neck));
+    neck_body.revive();
+    assert_eq!(neck_body.parts[neck].state, State::Natural);
+    assert_eq!(neck_body.death(), None);
+}
+
+fn ray_hit(source: &str, weapon: Option<&str>, raw: f32, ray: HitRay) -> Hit {
+    Hit {
+        raw,
+        fin: raw,
+        source: source.into(),
+        weapon: weapon.map(str::to_owned),
+        attacker: Some("minecraft:player".into()),
+        part: Some((ray.part.kind, ray.part.side)),
+        ray: Some(ray),
+        from: None,
+    }
+}
+
+#[test]
+fn penetration_depth_scales_with_damage_type_remaining_damage_and_angle() {
+    let bullet = body::penetration_depth(Damage::Bullet, 6.0, 1.0);
+    let stab = body::penetration_depth(Damage::Stab, 6.0, 1.0);
+    let cut = body::penetration_depth(Damage::Cut, 6.0, 1.0);
+    let bite = body::penetration_depth(Damage::Bite, 6.0, 1.0);
+    let blunt = body::penetration_depth(Damage::Blunt, 6.0, 1.0);
+    let burn = body::penetration_depth(Damage::Burn, 20.0, 1.0);
+    assert!(bullet > stab && stab > cut && cut > bite && bite > blunt && blunt > 0.0);
+    assert_eq!(burn, 0.0);
+
+    let weak = body::penetration_depth(Damage::Stab, 2.0, 1.0);
+    assert!(stab > weak && weak > 0.0);
+    let angled = body::penetration_depth(Damage::Stab, 6.0, 0.5);
+    assert!((angled - stab * 0.5).abs() < 1e-5);
+    assert_eq!(body::penetration_depth(Damage::Stab, 6.0, 0.0), 0.0);
+    assert_eq!(body::penetration_depth(Damage::Stab, 0.0, 1.0), 0.0);
+    assert_eq!(body::penetration_depth(Damage::Stab, f32::NAN, 1.0), 0.0);
+}
+
+#[test]
+fn pierce_reaches_inner_organs_by_depth_while_burn_stays_surface() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let cases = [
+        ([0.03, 1.20, 2.0], [0.0, 0.0, -1.0], Kind::Heart, Side::Center),
+        ([0.12, 1.25, 2.0], [0.0, 0.0, -1.0], Kind::Lung, Side::Left),
+        ([-0.12, 1.25, 2.0], [0.0, 0.0, -1.0], Kind::Lung, Side::Right),
+        ([-0.09, 1.02, 2.0], [0.0, 0.0, -1.0], Kind::Liver, Side::Center),
+        ([0.09, 1.00, 2.0], [0.0, 0.0, -1.0], Kind::Stomach, Side::Center),
+        ([0.0, 1.10, -2.0], [0.0, 0.0, 1.0], Kind::Spine, Side::Center),
+        ([0.10, 0.94, -2.0], [0.0, 0.0, 1.0], Kind::Kidney, Side::Left),
+        ([0.0, 1.72, 2.0], [0.0, 0.0, -1.0], Kind::Brain, Side::Center),
+    ];
+    for (origin, dir, expected_kind, expected_side) in cases {
+        let mut body = Body::new();
+        let mut rng = Rng::new(3);
+        let ray = resolve_ray_hit(origin, dir, MELEE_MAX_REACH, tf);
+        let hit = ray_hit("minecraft:arrow", None, 6.0, ray);
+        let res = body_armour::apply_hit(&mut body, &mut rng, &hit, None);
+        let expected = body.find(expected_kind, expected_side).unwrap();
+        assert_eq!(res.blows[0].part, expected, "expected {expected_kind:?} ({expected_side:?})");
+    }
+
+    let heart_ray = resolve_ray_hit([0.03, 1.20, 2.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, tf);
+    let mut burn_body = Body::new();
+    let burn_hit = ray_hit("minecraft:on_fire", None, 20.0, heart_ray);
+    let burn_res = body_armour::apply_hit(&mut burn_body, &mut Rng::new(3), &burn_hit, None);
+    assert_eq!(burn_res.blows[0].part, burn_body.find(Kind::Torso, Side::Center).unwrap());
+
+    let mut weak_body = Body::new();
+    let weak_hit = ray_hit("minecraft:arrow", None, 2.0, heart_ray);
+    let weak_res = body_armour::apply_hit(&mut weak_body, &mut Rng::new(3), &weak_hit, None);
+    assert_eq!(weak_res.blows[0].part, weak_body.find(Kind::Torso, Side::Center).unwrap());
+
+    let oblique_ray = resolve_ray_hit([0.03, 0.8184, 0.26], [0.0, 0.953939, -0.3], MELEE_MAX_REACH, tf);
+    assert_eq!(oblique_ray.part, HitPart::new(Kind::Torso, Side::Center));
+    assert!(oblique_ray.cos_angle < 0.35);
+    let mut oblique_body = Body::new();
+    let oblique_hit = ray_hit("minecraft:arrow", None, 6.0, oblique_ray);
+    let oblique_res = body_armour::apply_hit(&mut oblique_body, &mut Rng::new(3), &oblique_hit, None);
+    assert_eq!(oblique_res.blows[0].part, oblique_body.find(Kind::Torso, Side::Center).unwrap());
+}
+
+#[test]
+fn armour_reducing_remaining_damage_stops_shallow_organ_penetration() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let ray = resolve_ray_hit([0.03, 1.20, 2.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, tf);
+    let hit = ray_hit("minecraft:arrow", None, 3.2, ray);
+
+    let mut bare = Body::new();
+    let bare_res = body_armour::apply_hit(&mut bare, &mut Rng::new(1), &hit, None);
+    assert_eq!(bare_res.blows[0].part, bare.find(Kind::Heart, Side::Center).unwrap());
+
+    let mut worn = BTreeMap::new();
+    worn.insert(Slot::Chest, "minecraft:diamond_chestplate".to_owned());
+    let armour = body_armour::armour_from_equipment(&worn);
+    let mut armoured = Body::new();
+    let armoured_res = body_armour::apply_hit(&mut armoured, &mut Rng::new(1), &hit, Some(&armour));
+    assert_eq!(armoured_res.blows[0].part, armoured.find(Kind::Torso, Side::Center).unwrap());
+}
+
+#[test]
+fn organ_reach_false_missing_organ_prone_pose_and_save_compatibility() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let heart_ray = resolve_ray_hit([0.03, 1.20, 2.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, tf);
+    let hit = ray_hit("minecraft:arrow", None, 6.0, heart_ray);
+    let no_organ = HitKind::Profiled(Profile {
+        armour: ArmourCategory::Sharp,
+        injury: Damage::Stab,
+        bleed: None,
+        pain: None,
+        organ_reach: Some(false),
+        spread: 0.0,
+    });
+    let mut blocked = Body::new();
+    let blocked_res = body_armour::apply_hit_kind(&mut blocked, &mut Rng::new(2), &hit, None, 1.0, no_organ);
+    assert_eq!(blocked_res.blows[0].part, blocked.find(Kind::Torso, Side::Center).unwrap());
+
+    let rear_ray = resolve_ray_hit([0.10, 0.94, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf);
+    let rear_hit = ray_hit("minecraft:arrow", None, 6.0, rear_ray);
+    let mut with_kidney = Body::new();
+    let first_res = body_armour::apply_hit(&mut with_kidney, &mut Rng::new(2), &rear_hit, None);
+    let left_kidney = with_kidney.find(Kind::Kidney, Side::Left).unwrap();
+    assert_eq!(first_res.blows[0].part, left_kidney);
+
+    let mut no_kidney = Body::new();
+    no_kidney.force_state(left_kidney, State::Missing);
+    let second_res = body_armour::apply_hit(&mut no_kidney, &mut Rng::new(2), &rear_hit, None);
+    assert_eq!(second_res.blows[0].part, no_kidney.find(Kind::Stomach, Side::Center).unwrap());
+
+    let prone = target_at([0.0, 0.0, 0.0], 0.0, Pose::Prone);
+    let prone_ray = resolve_segment_hit([0.0, 2.0, 0.12], [0.0, 0.40, 0.12], prone);
+    assert_eq!(prone_ray.part, HitPart::new(Kind::Torso, Side::Center));
+    let mut prone_body = Body::new();
+    let prone_hit = ray_hit("minecraft:arrow", None, 6.0, prone_ray);
+    let prone_res = body_armour::apply_hit(&mut prone_body, &mut Rng::new(2), &prone_hit, None);
+    assert_eq!(prone_res.blows[0].part, prone_body.find(Kind::Spine, Side::Center).unwrap());
+
+    let saved = serde_json::to_string(&prone_body).unwrap();
+    let loaded: Body = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded, prone_body);
+}
+
+#[test]
+fn animal_box_tables_match_shipped_body_plans() {
+    use crate::core::health::{BIRD, FISH, FOLDER, GOLEM, HUMANOID, HealthData, INSECT, QUADRUPED, SLIME, UNDEAD_HUMANOID};
+    use std::path::PathBuf;
+
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/foundry_settlements").join(FOLDER).join("body");
+    let mut raw = Vec::new();
+    for entry in std::fs::read_dir(&dir).expect("body folder") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_some_and(|e| e == "json") {
+            let stem = path.file_stem().expect("stem").to_string_lossy().into_owned();
+            raw.push((format!("body/{stem}"), std::fs::read_to_string(&path).expect("read")));
+        }
+    }
+    let (data, problems) = HealthData::load(raw.iter().map(|(p, t)| ("foundry_settlements", p.as_str(), t.as_str())));
+    assert!(problems.is_empty(), "{problems:?}");
+
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 0.9, 1.4), AnimalShape::Quadruped);
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 0.6, 0.85), AnimalShape::Quadruped);
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 1.4, 1.6), AnimalShape::Quadruped);
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 0.9, 1.87), AnimalShape::Tall);
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 1.7, 2.375), AnimalShape::Tall);
+    assert_eq!(AnimalShape::for_plan(QUADRUPED, 0.6, 1.7), AnimalShape::Tall);
+    assert_eq!(AnimalShape::for_plan(BIRD, 0.4, 0.7), AnimalShape::Bird);
+    assert_eq!(AnimalShape::for_plan(HUMANOID, 0.6, 1.95), AnimalShape::TallHumanoid);
+    assert_eq!(AnimalShape::for_plan(UNDEAD_HUMANOID, 0.6, 1.95), AnimalShape::TallHumanoid);
+    assert_eq!(AnimalShape::for_plan(GOLEM, 1.4, 2.7), AnimalShape::TallHumanoid);
+    assert_eq!(AnimalShape::for_plan(INSECT, 1.4, 0.9), AnimalShape::Insect);
+    assert_eq!(AnimalShape::for_plan(FISH, 0.5, 0.3), AnimalShape::Fish);
+    assert_eq!(AnimalShape::for_plan(SLIME, 0.52, 0.52), AnimalShape::Slime);
+
+    let pairs = [
+        (AnimalShape::Quadruped, QUADRUPED),
+        (AnimalShape::Tall, QUADRUPED),
+        (AnimalShape::Bird, BIRD),
+        (AnimalShape::TallHumanoid, HUMANOID),
+        (AnimalShape::TallHumanoid, UNDEAD_HUMANOID),
+        (AnimalShape::TallHumanoid, GOLEM),
+        (AnimalShape::Insect, INSECT),
+        (AnimalShape::Fish, FISH),
+        (AnimalShape::Slime, SLIME),
+    ];
+    for (shape, plan_id) in pairs {
+        let plan = data.plan(plan_id).unwrap_or_else(|| panic!("missing plan {plan_id}"));
+        for pose in [Pose::Standing, Pose::Crouching, Pose::Prone] {
+            let boxes = animal_boxes(shape, pose);
+            assert!(!boxes.is_empty(), "{shape:?} {pose:?}");
+            for b in boxes {
+                for axis in 0..3 {
+                    assert!(b.min[axis] < b.max[axis], "{shape:?} {pose:?} {} axis {axis}", b.part);
+                }
+                let p = plan.part(b.part).unwrap_or_else(|| panic!("{shape:?} part {} not in {plan_id}", b.part));
+                assert!(!p.inside, "{shape:?} part {} must be outer in {plan_id}", b.part);
+            }
+        }
+    }
+
+    for shape in [AnimalShape::Quadruped, AnimalShape::Bird, AnimalShape::Tall] {
+        let max_y = animal_boxes(shape, Pose::Prone).iter().map(|b| b.max[1]).fold(0.0_f32, f32::max);
+        assert!(max_y <= 0.50, "{shape:?} prone max_y {max_y} exceeds 0.50 m");
+    }
+}
+
+#[test]
+fn animal_melee_ray_hits_exact_part_on_quadruped_bird_and_tall() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let from_front = [0.0, 0.0, -1.0];
+    let cow = Some([0.9, 1.4]);
+    assert_eq!(resolve_animal_ray([0.0, 1.15, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "head");
+    assert_eq!(resolve_animal_ray([0.0, 0.85, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "torso");
+    assert_eq!(resolve_animal_ray([0.22, 0.32, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "front_left_leg");
+    assert_eq!(resolve_animal_ray([0.22, 0.07, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "front_left_foot");
+    assert_eq!(resolve_animal_ray([-0.22, 0.32, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "front_right_leg");
+    assert_eq!(resolve_animal_ray([0.22, 0.32, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "rear_left_leg");
+    assert_eq!(resolve_animal_ray([-0.22, 0.32, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf, AnimalShape::Quadruped, cow), "rear_right_leg");
+
+    // Rotated quadruped facing West (-X, yaw = 90 deg): its left side points South (+Z).
+    let west = target_at([10.0, 64.0, 20.0], 90.0, Pose::Standing);
+    assert_eq!(
+        resolve_animal_ray([8.0, 64.32, 20.22], [1.0, 0.0, 0.0], MELEE_MAX_REACH, west, AnimalShape::Quadruped, cow),
+        "front_left_leg"
+    );
+    assert_eq!(
+        resolve_animal_ray([8.0, 64.32, 19.78], [1.0, 0.0, 0.0], MELEE_MAX_REACH, west, AnimalShape::Quadruped, cow),
+        "front_right_leg"
+    );
+
+    // Baby cow (half size) places head around y = 0.58 instead of y = 1.15.
+    let baby_cow = Some([0.45, 0.7]);
+    assert_eq!(resolve_animal_ray([0.0, 0.58, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Quadruped, baby_cow), "head");
+
+    let chicken = Some([0.4, 0.7]);
+    assert_eq!(resolve_animal_ray([0.0, 0.53, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Bird, chicken), "beak");
+    assert_eq!(resolve_animal_ray([0.0, 0.65, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Bird, chicken), "head");
+    assert_eq!(resolve_animal_ray([0.0, 0.35, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf, AnimalShape::Bird, chicken), "tail");
+    assert_eq!(resolve_animal_ray([0.08, 0.13, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Bird, chicken), "left_leg");
+    assert_eq!(resolve_animal_ray([-0.08, 0.03, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Bird, chicken), "right_foot");
+
+    let llama = Some([0.9, 1.9]);
+    assert_eq!(resolve_animal_ray([0.0, 1.70, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Tall, llama), "head");
+    assert_eq!(resolve_animal_ray([0.0, 1.30, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Tall, llama), "neck");
+    assert_eq!(resolve_animal_ray([0.0, 0.95, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf, AnimalShape::Tall, llama), "torso");
+    assert_eq!(resolve_animal_ray([0.22, 0.45, 2.0], from_front, MELEE_MAX_REACH, tf, AnimalShape::Tall, llama), "front_left_leg");
+}
+
+#[test]
+fn animal_arrow_segment_and_prone_hit_exact_part() {
+    let standing = target_at([5.0, 64.0, 5.0], 0.0, Pose::Standing);
+    let cow = Some([0.9, 1.4]);
+    assert_eq!(resolve_animal_segment([5.0, 65.15, 7.0], [5.0, 65.15, 5.85], standing, AnimalShape::Quadruped, cow), "head");
+    assert_eq!(resolve_animal_segment([4.78, 64.30, 3.0], [4.78, 64.30, 4.45], standing, AnimalShape::Quadruped, cow), "rear_right_leg");
+
+    let chicken = Some([0.4, 0.7]);
+    assert_eq!(resolve_animal_segment([5.0, 64.35, 3.5], [5.0, 64.35, 4.65], standing, AnimalShape::Bird, chicken), "tail");
+
+    let llama = Some([0.9, 1.9]);
+    assert_eq!(resolve_animal_segment([5.0, 65.30, 7.0], [5.0, 65.30, 5.45], standing, AnimalShape::Tall, llama), "neck");
+
+    let prone = target_at([5.0, 64.0, 5.0], 0.0, Pose::Prone);
+    let downed_cow = Some([0.9, 0.5]);
+    assert_eq!(resolve_animal_point([5.0, 64.25, 5.65], prone, AnimalShape::Quadruped, downed_cow), "head");
+    assert_eq!(resolve_animal_point([5.48, 64.15, 5.15], prone, AnimalShape::Quadruped, downed_cow), "front_left_leg");
+    assert_eq!(resolve_animal_point([5.0, 64.25, 4.80], prone, AnimalShape::Quadruped, downed_cow), "torso");
 }
 
 /// Eye 1.62 m up, `dist` m in front of a standing target at the origin, turned `yaw_off` degrees off it.

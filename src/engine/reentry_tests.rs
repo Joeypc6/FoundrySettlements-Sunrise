@@ -1296,8 +1296,8 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
             let other = HurtSource { damage_type, causing: id, direct: id, ..source };
             assert_eq!(super::hitscan::take_part(9101, &other), None, "{damage_type}");
         }
-        let staged = super::hitscan::take_part(9101, &source);
-        assert_eq!(staged, Some(HitPart::new(Kind::Head, Side::Center)));
+        let staged = super::hitscan::take_ray(9101, &source);
+        assert_eq!(staged.map(|r| r.part), Some(HitPart::new(Kind::Head, Side::Center)));
         state::note_hurt(state::ColonistHurt {
             victim: 9101,
             attacker: 42,
@@ -1305,11 +1305,18 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
             raw: 6.0,
             fin: 5.0,
             weapon: None,
-            part: staged.map(|p| (p.kind, p.side)),
+            part: staged.map(|r| (r.part.kind, r.part.side)),
+            ray: staged,
         });
     });
     let hurts = take_deferred_hurts();
     assert!(hurts.iter().any(|h| h.victim == 9101 && h.part == Some((Kind::Head, Side::Center)) && h.raw == 6.0));
+    super::animals::downed::reset();
+    with_state(|_| {
+        super::animals::downed::record_part(9102, "front_left_leg");
+        assert_eq!(super::animals::downed::take_part(9102).as_deref(), Some("front_left_leg"));
+    });
+    super::animals::downed::reset();
     super::hitscan::reset();
 }
 

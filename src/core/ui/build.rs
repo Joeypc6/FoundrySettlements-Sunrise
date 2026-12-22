@@ -64,7 +64,7 @@ pub fn battery_buffer_view(
 /// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
 /// walks every variant).
 pub fn is_window(screen: Screen) -> bool {
-    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work |Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Asks | Screen::Reactivate { .. } | Screen::Person(_) | Screen::BatteryBuffer { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work |Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Asks | Screen::Caravans | Screen::Reactivate { .. } | Screen::Person(_) | Screen::BatteryBuffer { .. } | Screen::Tab { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
 }
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
@@ -84,6 +84,15 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
 }
 
 fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -> Option<(View, Targets)> {
+    if let Screen::Tab { window: win, target, tab_id } = screen {
+        let tab = registry::by_id(tab_id).filter(|t| t.window == win)?;
+        if let registry::Page::Screen(inner) = tab.page {
+            if target != 0 {
+                return None;
+            }
+            return window(camp, inner, viewer, live, scroll);
+        }
+    }
     match screen {
         Screen::Animals(page) => return crate::core::animals::ui_tab::view(camp, page, viewer, live, scroll),
         Screen::Animal(uuid) => return crate::core::animals::ui_animal::view(camp, uuid, viewer, live, scroll),
@@ -103,6 +112,7 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
             return crate::core::colonist_requests::ui::view(camp, viewer, reg, scroll);
         }
         Screen::Person(uuid) => return super::person::view(camp, uuid, viewer, scroll),
+        Screen::Caravans => return super::caravan::view(camp, viewer, live, scroll),
         Screen::Build(_) => return super::build_window::view(camp, screen, viewer, live, scroll),
         Screen::Reactivate { pos } => {
             let (name, story) = crate::core::abandon::reactivate_proposal(pos, &[], camp.fully_abandoned.then_some(camp.name.as_str()));
@@ -329,7 +339,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
         return match id.act {
             Act::Close => Some(Click::Close),
             Act::Back => Some(Click::Open(match t.screen {
-                Screen::Animal(_) => Screen::Animals(0),
+                Screen::Animal(_) | Screen::Golems => Screen::Animals(0),
                 Screen::HutAnimals(wp) => Screen::Hut(wp),
                 _ => Screen::Camp,
             })),
@@ -338,9 +348,10 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
             _ => None,
         };
     }
-    if matches!(t.screen, Screen::Letter(_) | Screen::Asks) {
+    if matches!(t.screen, Screen::Letter(_) | Screen::Asks | Screen::Caravans) {
         return match id.act {
             Act::Close => Some(Click::Close),
+            Act::Back if t.screen == Screen::Caravans => Some(Click::Open(Screen::Camp)),
             Act::PaperRow => t.rows.get(usize::from(id.row)).filter(|c| **c != Click::Nothing).cloned(),
             _ => None,
         };
@@ -362,11 +373,7 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     }
     let row = usize::from(id.row);
     Some(match id.act {
-        Act::SheetTab => super::registry::pressed(super::registry::Window::Colony, id.row, t.ext.hidden_tabs).and_then(|(_, tab)| match tab.page {
-            super::registry::Page::Screen(Screen::Permissions(_)) => Some(Click::Open(Screen::Permissions(t.rank))),
-            super::registry::Page::Screen(s) => Some(Click::Open(s)),
-            _ => None,
-        })?,
+        Act::SheetTab => super::registry::colony_tab_click(id.row, t.ext.hidden_tabs, Some(t.rank))?,
         Act::Close => Click::Close,
         Act::Back => Click::Open(if t.screen == Screen::Arrest { Screen::Prison } else { Screen::Camp }),
         Act::OpenCitizen => Click::Open(Screen::Colonist(*t.citizens.get(row)?)),
@@ -445,6 +452,11 @@ fn recent_events(camp: &Camp) -> Vec<Txt> {
             What::OldDanger(DangerKind::Monument) => "event_danger_monument",
             What::OldDanger(DangerKind::TrialChambers) => "event_danger_trial_chambers",
             What::OldDanger(DangerKind::AncientCity) => "event_danger_ancient_city",
+            What::MobEvent(crate::core::mobs::MobEventKind::Rampage) => "event_mob_rampage",
+            What::MobEvent(crate::core::mobs::MobEventKind::Insanity) => "event_mob_insanity",
+            What::MobEvent(crate::core::mobs::MobEventKind::Migration) => "event_mob_migration",
+            What::MobEvent(crate::core::mobs::MobEventKind::Sniffer) => "event_mob_sniffer",
+            What::MobEvent(crate::core::mobs::MobEventKind::Undead) => "event_mob_undead",
         };
         dated.push((e.at, key(name, e.name.clone())));
     }

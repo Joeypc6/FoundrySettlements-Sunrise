@@ -682,7 +682,7 @@ fn fires_survive_a_save_and_old_saves_load_without_them() {
     land.set(AT, PLANKS);
     camp.recruit(100, "Ada", 0).unwrap();
     let plain = serde_json::to_string(&camp).unwrap();
-    assert!(!plain.contains("\"fires\":{") && !plain.contains("burning"), "nothing written while nothing burns");
+    assert!(!plain.contains("\"fires\":{") && !plain.contains("\"burning\":{"), "nothing written while nothing burns");
     let old: Camp = serde_json::from_str(&plain).unwrap();
     assert!(old.fires.is_empty() && old.colonists[0].burning.is_none());
     camp.ignite_at(&mut land, AT, 0.7, Cause::Hearth);

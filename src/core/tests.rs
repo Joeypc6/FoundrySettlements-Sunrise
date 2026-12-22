@@ -183,6 +183,8 @@ struct Mock {
     cargo_part_data: HashMap<(ColonistId, String), part_items::PartData>,
     /// BP2: part items given with their data, in order.
     parts_given: Vec<(ColonistId, String, part_items::PartData)>,
+    parts_spilled: Vec<(Pos, String, part_items::PartData)>,
+    refuse_surgery_part: bool,
     /// C-downed-colonists: the engine has no death hook (the fallback health band), beds colonists were
     /// laid in, poses set, colonists moved while carried.
     no_protect: bool,
@@ -1125,6 +1127,14 @@ impl World for Mock {
         self.parts_given.push((c, item.to_owned(), data));
         self.give(c, item, None)
     }
+    fn can_store_part_after(&self, _c: ColonistId, _consumed: &[(&str, u32)], _item: &str, _data: part_items::PartData) -> bool {
+        !self.refuse_surgery_part
+    }
+    fn spill_part(&mut self, at: Pos, item: &str, data: part_items::PartData) -> Result<(), Reason> {
+        self.parts_spilled.push((at, item.to_owned(), data));
+        self.stock_spill(at, item, 1);
+        Ok(())
+    }
     fn give_quality(&mut self, c: ColonistId, item: &str, quality: garments::Quality, label: Option<&str>) -> Result<(), Reason> {
         self.given_quality.push((c, item.to_owned(), quality));
         self.give(c, item, label)
@@ -1467,9 +1477,10 @@ fn camp_with(n: usize, m: &mut Mock) -> Camp {
         let id = camp.recruit(100 + k as u128, &format!("C{k}"), 0).unwrap();
         m.pos.insert(id, [k as f64, 64.0, 0.0]);
     }
-    // No random traits in tests (a night owl would sleep through them); tests set the ones they need.
+    // No random traits or passions in tests; tests set the ones they need.
     for c in &mut camp.colonists {
         c.traits.clear();
+        c.passions = super::passions::Passions::interested_all();
     }
     m.containers.insert(STOCK, Counts::new());
     camp.add_zone(ZoneKind::Stockpile, [9, 64, 9], [11, 64, 11]).unwrap();
@@ -4715,6 +4726,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
     }
 }
 mod task_queue_tests;
+mod caravan_tests;
 
 #[test]
 fn a_busy_worker_eats_at_hungry_not_only_at_starving() {

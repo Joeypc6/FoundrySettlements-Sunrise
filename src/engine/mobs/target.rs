@@ -40,6 +40,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             continue;
         }
         let flags = table::get(id);
+        // Hive insects have their own 10-tick defence driver in engine::infest::insects.
+        if flags.hive && !flags.mad {
+            continue;
+        }
         let kind = crate::engine::kind_of(&*host, entity);
         let tags: Vec<String> = entity.tags(&*host).map(|t| t.iter_utf16().map(String::from_utf16_lossy).collect()).unwrap_or_default();
         let data_rule = animals::mob_rule(&*host, &kind);
@@ -75,6 +79,12 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         if let Some((_, target_entity)) = best {
             if let Some(target) = host.living(target_entity) {
                 drive_target(host, entity, target);
+                if flags.mad
+                    && host.living(entity).and_then(|l| l.attribute_value(&*host, "minecraft:attack_damage")).is_none()
+                    && !crate::engine::animals::revenge::is_active(id)
+                {
+                    crate::engine::animals::revenge::trigger(host, entity, target_entity, now);
+                }
             }
         }
     }

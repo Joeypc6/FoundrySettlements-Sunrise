@@ -155,6 +155,7 @@ fn plan_stage_and_act_for_training_job() {
     camp.colony_id = 3;
     let c = camp.enlist(101, "Ada", 0);
     camp.colonists[0].traits.clear();
+    camp.colonists[0].passions.set(Work::Ranch, crate::core::passions::Passion::Interested);
     let uuid = 0xAA01u128;
     let handle = handle_of(uuid);
 

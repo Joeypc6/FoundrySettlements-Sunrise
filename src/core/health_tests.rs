@@ -80,7 +80,8 @@ fn the_humanoid_plan_is_the_colonist_body() {
     }
     let names: std::collections::BTreeSet<&str> = plan.parts.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names.len(), plan.parts.len());
-    assert!(["head", "torso", "heart", "left_lung", "right_arm", "left_finger_5", "right_toe_1", "nose"].iter().all(|n| names.contains(n)));
+    assert!(["head", "torso", "heart", "left_lung", "right_arm", "left_finger_5", "right_toe_1", "nose", "neck"].iter().all(|n| names.contains(n)));
+    assert_eq!(plan.part("neck").unwrap().vital.as_deref(), Some("neck"));
 }
 
 #[test]
@@ -348,6 +349,47 @@ fn jade_animal_health_lines_show_injured_and_missing_parts() {
     assert_eq!(lines.len(), 2);
     assert!(lines[0].to_english().contains("bleeding"), "{}", lines[0].to_english());
     assert!(lines[1].to_english().contains("front left leg (missing)"), "{}", lines[1].to_english());
+}
+
+#[test]
+fn creature_body_targeted_hit_damages_aimed_part_and_redirects_missing_part_to_parent() {
+    let data = shipped();
+    let mut cow = CreatureBody::from_creature(&listed(&data, "minecraft:cow"), Stage::Adult);
+
+    for seed in 1..=8 {
+        let out = cow.hit_part("front_left_foot", 0.5, true, seed).expect("foot hit");
+        assert_eq!(out.part, "front_left_foot");
+    }
+
+    let foot_idx = cow.parts.iter().position(|p| p.name == "front_left_foot").expect("foot");
+    let leg_idx = cow.parts.iter().position(|p| p.name == "front_left_leg").expect("leg");
+    cow.parts[foot_idx].missing = true;
+
+    let redirected = cow.hit_part("front_left_foot", 2.0, true, 19).expect("redirected");
+    assert_eq!(redirected.part, "front_left_leg");
+    assert!(cow.parts[leg_idx].damage > 0.0);
+
+    cow.parts[leg_idx].missing = true;
+    let to_torso = cow.hit_part("front_left_foot", 2.0, false, 23).expect("torso");
+    assert_eq!(to_torso.part, "torso");
+
+    let fallback = cow.hit_part("nonexistent_part", 1.0, false, 31);
+    assert!(fallback.is_some());
+}
+
+#[test]
+fn old_animal_data_saves_load_and_accept_targeted_hits() {
+    let legacy = r#"{"owner":null,"down_until":0,"food":0.5,"order":"Free"}"#;
+    let loaded: super::animals::AnimalData = serde_json::from_str(legacy).expect("legacy AnimalData");
+    assert!(loaded.body.is_none());
+
+    let data = shipped();
+    let mut with_body = loaded;
+    with_body.body = Some(CreatureBody::from_creature(&listed(&data, "minecraft:chicken"), Stage::Adult));
+    let json = serde_json::to_string(&with_body).expect("serialize");
+    let mut round_tripped: super::animals::AnimalData = serde_json::from_str(&json).expect("deserialize");
+    let out = round_tripped.body.as_mut().expect("body").hit_part("tail", 1.0, true, 7).expect("tail hit");
+    assert_eq!(out.part, "tail");
 }
 
 #[test]

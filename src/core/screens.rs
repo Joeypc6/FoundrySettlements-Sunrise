@@ -63,6 +63,7 @@ pub enum Screen {
     // KIDNAP K7b (end)
     /// #682: the colonists' requests, promises and past answers.
     Asks,
+    Caravans,
     // W1-abandoned
     Reactivate { pos: super::Pos },
     /// The work priority grid (`ui::work`).
@@ -84,6 +85,8 @@ pub enum Screen {
     Seller { mob: u128 },
     /// Insert into or extract from one authoritative battery buffer slot.
     BatteryBuffer { pos: super::Pos },
+    /// A window tab addressed by its registered tab id.
+    Tab { window: super::ui::registry::Window, target: u32, tab_id: super::ui::registry::TabId },
 }
 
 /// What a press on a window's button does.
@@ -176,6 +179,7 @@ pub enum Click {
     Mob(super::mobs::MobClick),
     /// #682: answer or change a colonist's request (the server resolves it with the loaded request kinds).
     Ask(super::colonist_requests::ui::AskClick),
+    Caravan(super::ui::caravan::CaravanClick),
     // FACTIONS-EVO U1 (begin)
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
@@ -264,6 +268,7 @@ pub struct Live {
     pub viewer_pos: Option<super::Pos>,
     /// Live pack animal state for the Pack page (`core/mobs/ui_pack.rs`).
     pub pack: Option<super::mobs::ui_pack::PackLive>,
+    pub golems: usize,
     pub herd: Vec<super::animals::ui_tab::HerdLive>,
     pub wild: Vec<super::animals::ui_tab::WildLive>,
     /// The animal the open animal window shows.
@@ -312,6 +317,7 @@ pub fn apply_by(camp: &mut Camp, player: u128, screen: Screen, click: &Click, ri
             // From any tab of a body sheet, Back is that colonist's sheet.
             camp.rt.rooms.back = Some(match screen {
                 Screen::ColonistTab(id, _) => Screen::Colonist(id),
+                Screen::Tab { window: super::ui::registry::Window::Body, target, .. } => Screen::Colonist(ColonistId(target)),
                 other => other,
             });
         }
@@ -490,7 +496,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Banish { id } => {
             camp.banish(*id);
             // The colonist's own sheet is gone with them: back to the town hall's list.
-            Some(if matches!(screen, Screen::Colonist(_) | Screen::ColonistTab(..)) { Screen::Citizens } else { screen })
+            Some(if matches!(screen, Screen::Colonist(_) | Screen::ColonistTab(..) | Screen::Tab { window: super::ui::registry::Window::Body, .. }) { Screen::Citizens } else { screen })
         }
         // KIDNAP K5 (begin)
         Click::PayRansom { record } => {
@@ -569,6 +575,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Op(op) => super::operations::apply_click(camp, op, right, screen),
         Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
         Click::Ask(_) => Some(screen),
+        Click::Caravan(click) => super::ui::caravan::apply(camp, player, screen, click, right),
         Click::Mob(click) => match click {
             super::mobs::MobClick::PackLoad { .. } | super::mobs::MobClick::PackUnload { .. } => super::mobs::ui_pack::apply(camp, screen, click),
             _ => super::mobs::ui_golems::apply(camp, screen, click),

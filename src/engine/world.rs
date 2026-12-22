@@ -12,6 +12,18 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
 
+fn can_store_part_after_consumed(host: &dyn Host, cargo: &Cargo, consumed: &[(&str, u32)], stack: &ItemStack) -> bool {
+    let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+    for &(item, count) in consumed {
+        for _ in 0..count {
+            if staged.take_one(host, item).is_none() {
+                return false;
+            }
+        }
+    }
+    staged.inv_free(host, &ItemResource::of(stack)) >= stack.count()
+}
+
 fn retain_stack(host: &dyn Host, cargo: &mut Cargo, stack: ItemStack, drop: impl FnOnce(&ItemStack) -> bool) {
     let accepted = cargo.inv_add(host, &stack);
     if accepted < stack.count() {
@@ -695,6 +707,25 @@ mod replacement_tests {
         assert_eq!(cargo.inv_count(&stone), 896);
         assert_eq!(cargo.inv_count(&sword), 1);
     }
+
+    #[test]
+    fn surgery_part_preflight_accounts_for_consumed_inputs() {
+        let mut host = FakeHost::new();
+        let stone_id = Identifier::parse("minecraft:stone").unwrap();
+        let med_id = Identifier::parse("minecraft:glistering_melon_slice").unwrap();
+        let sword_id = Identifier::parse("minecraft:diamond_sword").unwrap();
+        host.registries.resolve_items(vec![stone_id.clone(), med_id.clone(), sword_id.clone()]).unwrap();
+        host.registries.item_component("minecraft:diamond_sword", "minecraft:max_stack_size", Tag::Int(1));
+        let stone = ItemResource::of(&ItemStack::of(host.item_key(&stone_id).unwrap()));
+        let med = ItemResource::of(&ItemStack::of(host.item_key(&med_id).unwrap()));
+        let out = ItemStack::of(host.item_key(&sword_id).unwrap());
+        let mut cargo = Cargo::default();
+        assert_eq!(cargo.inv_add(&host, &stone.to_stack(14 * 64).unwrap()), 14 * 64);
+        assert_eq!(cargo.inv_add(&host, &med.to_stack(2).unwrap()), 2);
+        assert!(!can_store_part_after_consumed(&host, &cargo, &[("minecraft:glistering_melon_slice", 1)], &out));
+        assert!(can_store_part_after_consumed(&host, &cargo, &[("minecraft:glistering_melon_slice", 2)], &out));
+        assert!(!can_store_part_after_consumed(&host, &cargo, &[("minecraft:glistering_melon_slice", 3)], &out));
+    }
 }
 
 /// One camp's view of its level for one tick.
@@ -846,9 +877,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
                 matches!(super::weapon_stats::read_main_hand(&**host, living), Ok(None))
             };
             if !empty || !self.set_hand(c, living, Some(returned.clone())) {
-                if let Some(cargo) = self.cargo_mut(c) {
-                    cargo.add(returned);
-                }
+                let _ = self.retain_output(c, returned, true);
             }
         }
         result.map(|r| r.outcome == ActionOutcome::Consumed)
@@ -2400,7 +2429,7 @@ impl World for SunriseWorld<'_, '_> {
         let drop = seen.1 - now_hp;
         *seen = (self.time, now_hp);
         if drop > 0.01 {
-            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, from: None }]
+            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, ray: None, from: None }]
         } else {
             Vec::new()
         }
@@ -2708,6 +2737,66 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         super::mobs::pack::spawn_caravan_animal(host, level, kind, at, leader)
+    }
+
+    fn colony_golems(&self, colony_id: u32, claim: &crate::core::claims::Claim) -> Vec<(u64, String, Vec3, f32, f32)> {
+        let mut host = self.host.borrow_mut();
+        let golems = super::mobs::golems::colony_golems(&mut **host, self.level, colony_id, claim);
+        let mut known = self.known.borrow_mut();
+        golems
+            .into_iter()
+            .map(|(_, uuid, kind, pos, health, max_health)| {
+                let handle = creature_handle(uuid);
+                known.insert(handle, uuid);
+                (handle, kind, pos, health, max_health)
+            })
+            .collect()
+    }
+
+    fn build_golem(&mut self, c: ColonistId, colony_id: u32, claim: &crate::core::claims::Claim, kind: crate::core::mobs::GolemKind, pos: Pos) -> Result<(), Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let staged = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let cargo = self.cargo.get(&uuid).ok_or(Reason::Unloaded)?;
+            let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+            for &(item, count) in crate::core::mobs::golems::materials(kind) {
+                for _ in 0..count {
+                    staged.take_one(host, item).ok_or_else(|| Reason::WaitingFor(item.into()))?;
+                }
+            }
+            staged
+        };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        super::mobs::golems::spawn_colony_golem(host, level, colony_id, claim, kind, pos)?;
+        if let Some(cargo) = self.cargo.get_mut(&uuid) {
+            cargo.stacks = staged.stacks;
+        }
+        Ok(())
+    }
+
+    fn repair_golem(&mut self, c: ColonistId, target: u64, amount: f32) -> Result<(), Reason> {
+        let golem_uuid = self.known.borrow().get(&target).copied().ok_or(Reason::Unloaded)?;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let staged = {
+            let host = self.host.borrow();
+            let host: &dyn Host = &**host;
+            let cargo = self.cargo.get(&uuid).ok_or(Reason::Unloaded)?;
+            let mut staged = Cargo { stacks: cargo.stacks.clone(), ..Default::default() };
+            staged
+                .take_one(host, crate::core::mobs::golems::IRON_INGOT)
+                .ok_or_else(|| Reason::WaitingFor(crate::core::mobs::golems::IRON_INGOT.into()))?;
+            staged
+        };
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        if super::mobs::golems::repair_colony_golem(host, level, golem_uuid, amount)? {
+            if let Some(cargo) = self.cargo.get_mut(&uuid) {
+                cargo.stacks = staged.stacks;
+            }
+        }
+        Ok(())
     }
 
     fn creatures(&self, around: Pos, radius: i32) -> Vec<Creature> {
@@ -3398,6 +3487,28 @@ impl World for SunriseWorld<'_, '_> {
             stack = super::part_item::part_stack(&**host, stack, data);
         }
         self.retain_output(c, stack, true)
+    }
+    fn can_store_part_after(&self, c: ColonistId, consumed: &[(&str, u32)], item: &str, data: crate::core::part_items::PartData) -> bool {
+        let Some(uuid) = self.uuids.get(&c) else { return false };
+        let Some(mut stack) = self.stack_of(item, 1) else { return false };
+        let host = self.host.borrow();
+        stack = super::part_item::part_stack(&**host, stack, data);
+        let empty = Cargo::default();
+        let cargo = self.cargo.get(uuid).unwrap_or(&empty);
+        can_store_part_after_consumed(&**host, cargo, consumed, &stack)
+    }
+    fn spill_part(&mut self, at: Pos, item: &str, data: crate::core::part_items::PartData) -> Result<(), Reason> {
+        let mut stack = self.stack_of(item, 1).ok_or_else(|| Reason::Refused("unknown item".into()))?;
+        {
+            let host = self.host.borrow();
+            stack = super::part_item::part_stack(&**host, stack, data);
+        }
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        match level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 1.2, f64::from(at[2]) + 0.5, stack, 10) {
+            Ok(Some(_)) => Ok(()),
+            _ => Err(Reason::NoStorageSpace),
+        }
     }
     fn spawn_body_item(&mut self, at: Vec3, item: &str, data: &crate::core::part_items::BodyData) -> Result<(), Reason> {
         let level = self.level;

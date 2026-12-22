@@ -492,6 +492,8 @@ fn standing_starving_animal_plans_feed_only_when_no_food_reachable() {
 fn feed_and_stock_actions_award_handling_xp_and_refresh_herd() {
     let mut camp = Camp::new(1, "XPTest", [0, 64, 0]);
     camp.enlist(0xBB, "Sam", 0);
+    camp.colonists[0].traits.clear();
+    camp.colonists[0].passions.set(Work::Ranch, crate::core::passions::Passion::Interested);
     let uuid = 0x5555_u128;
     let handle = handle_of(uuid);
     camp.herd.push(HerdAnimal {

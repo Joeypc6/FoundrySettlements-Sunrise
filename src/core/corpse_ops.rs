@@ -159,6 +159,11 @@ impl Camp {
                 return Ok(true);
             }
         };
+        for out in report.item.iter().chain(report.replaced.iter()) {
+            if !self.can_hold_surgery_output(i, w, &[], out) {
+                return Err(Reason::NoStorageSpace);
+            }
+        }
         let name = self.corpses[k].name.clone();
         let sig = super::body_look::limb_states(&body);
         let head_missing = body.find(super::body::Kind::Head, super::body::Side::Center).is_some_and(|h| matches!(body.parts[h].state, super::body::State::Missing));

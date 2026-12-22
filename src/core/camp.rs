@@ -352,6 +352,8 @@ pub struct Colonist {
     #[serde(default)]
     pub traits: Vec<Trait>,
     #[serde(default)]
+    pub passions: super::passions::Passions,
+    #[serde(default)]
     pub perks: Vec<String>,
     #[serde(default)]
     pub memory: Memory,
@@ -468,6 +470,8 @@ pub struct Colonist {
     pub carried_light_kind: Option<super::lights::LightSourceKind>,
     #[serde(skip)]
     pub carried_light_item: Option<&'static str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_caravan: Option<super::caravan::CaravanId>,
 }
 
 /// The placeholder generator of a colonist saved before BP1: [`Camp::body_pass`] seeds it from the UUID.
@@ -484,6 +488,10 @@ impl Colonist {
 
     pub fn is_child(&self, now: u64) -> bool {
         self.child_until.is_some_and(|u| now < u)
+    }
+
+    pub fn on_caravan(&self) -> bool {
+        self.on_caravan.is_some()
     }
 
     /// Skill level (1-10) in a work type.
@@ -868,6 +876,7 @@ pub struct Runtime {
     pub sent: Vec<(String, String, u32, u64)>,
     /// What each courier job in progress carries (from its task's drop-off stages).
     pub loads: HashMap<JobKey, u32>,
+    pub mine_staffing: Vec<super::mine_ask::StaffingEvent>,
     /// When and where each colonist last finished a job (for bonds).
     pub last_done: HashMap<ColonistId, (u64, Pos)>,
     /// What the camp is short of against its stock targets, as of the last plan.
@@ -1234,6 +1243,12 @@ pub struct Camp {
     /// Pending escape edits survive a save, including while their owner rides.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub escape_repairs: BTreeMap<ColonistId, super::escape::Repair>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub caravans: Vec<super::caravan::Caravan>,
+    #[serde(default)]
+    pub next_caravan_id: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caravan_draft: Option<super::caravan::CaravanDraft>,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -1277,6 +1292,8 @@ pub struct Visitor {
     pub level: u32,
     pub wants: String,
     pub count: u32,
+    #[serde(default)]
+    pub passions: super::passions::Passions,
 }
 
 /// Ticks between travellers (a little over half a day) and how long one stays (a day).
@@ -1409,6 +1426,9 @@ impl Camp {
             away_ticks: 0,
             fully_abandoned: false,
             escape_repairs: BTreeMap::new(),
+            caravans: Vec::new(),
+            next_caravan_id: 0,
+            caravan_draft: None,
             rt: Runtime::default(),
         }
     }
@@ -1482,6 +1502,26 @@ impl Camp {
         self.permissions.migrate(&members);
     }
 
+    pub fn migrate_passions(&mut self) {
+        for c in &mut self.colonists {
+            c.passions.ensure_rolled(c.uuid);
+        }
+        if let Some(v) = self.visitor.as_mut() {
+            v.passions.ensure_rolled(v.uuid);
+        }
+        for r in &mut self.kidnapped {
+            r.colonist.passions.ensure_rolled(r.colonist.uuid);
+        }
+        for r in &mut self.infected {
+            r.colonist.passions.ensure_rolled(r.colonist.uuid);
+        }
+        for corpse in &mut self.corpses {
+            if let Some(snap) = corpse.snapshot.as_mut() {
+                snap.colonist.passions.ensure_rolled(snap.colonist.uuid);
+            }
+        }
+    }
+
     /// Whether a traveller should arrive now: room in the camp, someone living there, nobody visiting,
     /// and enough time since the last one.
     pub fn visit_due(&self, now: u64) -> bool {
@@ -1498,7 +1538,7 @@ impl Camp {
         let (item, n) = GIFTS[(((uuid >> 16) as usize) + level as usize) % GIFTS.len()];
         self.last_visit = now;
         self.rt.visit_now = false;
-        self.visitor.insert(Visitor { uuid, name: name.to_owned(), arrived: now, skill, level, wants: item.to_owned(), count: n })
+        self.visitor.insert(Visitor { uuid, name: name.to_owned(), arrived: now, skill, level, wants: item.to_owned(), count: n, passions: super::passions::Passions::roll(uuid) })
     }
 
     /// The traveller's stay ended: it leaves (the adapter removes its entity).
@@ -1519,6 +1559,9 @@ impl Camp {
         let i = self.index(id)?;
         let c = &mut self.colonists[i];
         c.xp.0[v.skill.index()] = people::xp_for(v.level);
+        if v.passions.rolled {
+            c.passions = v.passions;
+        }
         c.hired = None;
         c.priorities.0[v.skill.index()] = 1;
         c.memory.record(now, EventKind::Welcomed);
@@ -1559,6 +1602,7 @@ impl Camp {
             hired: None,
             workplace: None,
             traits: Trait::pick(uuid),
+            passions: super::passions::Passions::roll(uuid),
             perks: Vec::new(),
             memory,
             journal: Default::default(),
@@ -1604,6 +1648,7 @@ impl Camp {
             carried_light: 0,
             carried_light_kind: None,
             carried_light_item: None,
+            on_caravan: None,
         });
         id
     }
@@ -2238,6 +2283,7 @@ impl Camp {
             self.watch(w);
             super::animals::tick(self, w, now);
             super::mobs::tick(self, w, now);
+            super::caravan::tick(self, w, now);
             super::defence::threats(self, w);
             self.draft_threats(w);
             self.guard_upkeep(w, now);
@@ -2899,6 +2945,7 @@ impl Camp {
         self.plan_electrician(w, &mut board);
         self.plan_battery_swaps(w, &mut board);
         self.plan_revivals(w, &mut board);
+        super::caravan::plan(self, w, &mut board);
         self.rt.board = board;
     }
 
@@ -3645,6 +3692,9 @@ impl Camp {
             self.grave_spots.insert(id, spots);
         }
         self.workplaces.push(Workplace { id, work, tier, origin: order.origin, rot: order.rot, station, upgrading: None, style: order.blueprint.style.clone(), building });
+        if super::mine_ask::is_mining_site(self.workplaces.last().unwrap().building_id()) {
+            super::mine_ask::staff_new_site(self, id);
+        }
     }
 
     fn plan_farms(&mut self, w: &dyn World, board: &mut Vec<Job>) {
@@ -3747,6 +3797,10 @@ impl Camp {
     // ---------------------------------------------------------------- colonists
 
     fn step(&mut self, i: usize, w: &mut dyn World, now: u64, dt: f32, observed_tick: bool, claim: &super::claims::Claim) {
+        if self.colonist_away_on_caravan(i) {
+            self.colonists[i].status = line!("status.foundry_settlements.on_caravan", "On caravan");
+            return;
+        }
         let id = self.colonists[i].id;
         self.queue_guard(i, &*w);
         let Some(pos) = w.colonist_pos(id) else {
@@ -4906,6 +4960,7 @@ impl Camp {
             | Action::CureMob { .. }
             | Action::RepairGolem { .. }
             | Action::BuildGolem { .. } => super::mobs::act(self, i, w, action, now),
+            Action::PackCaravan { .. } => super::caravan::act(self, i, w, action, now),
         }
     }
 
@@ -5121,10 +5176,11 @@ impl Camp {
     /// XP for confirmed work; level-ups and perks go into memory.
     pub(crate) fn gain(&mut self, i: usize, work: Work, n: u32, now: u64) {
         let xp = super::research_effects::xp_mult(self);
+        let passion_mult = self.colonists[i].passions.xp_mult(work, &self.rt.rules);
         let c = &mut self.colonists[i];
         let before = c.skill(work);
         // Learning speed: whole points, and the fraction by a roll seeded from the XP so far.
-        let total = n as f32 * traits::learn_mult(&c.traits) * xp;
+        let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp;
         let roll = ((c.xp.0[work.index()] as u64 ^ now.wrapping_mul(0x9E37_79B9)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 54) as f32 / 1024.0;
         let n = total.floor() as u32 + u32::from(roll < total.fract());
         c.xp.0[work.index()] += n;
@@ -5797,6 +5853,9 @@ impl Camp {
 
     /// Jobs that need a hire or research.
     fn permitted(&self, c: &Colonist, j: &Job) -> bool {
+        if c.on_caravan.is_some() && !matches!(j.key, JobKey::PackCaravan { .. }) {
+            return false;
+        }
         match &j.key {
             // Fighting is for guards or the willing (priority set); patrols only for hired guards.
             JobKey::Plant { .. } => !matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds" && c.skill(Work::Farm) < 4),
@@ -5835,6 +5894,7 @@ impl Camp {
             | JobKey::Cure { .. }
             | JobKey::RepairGolem { .. }
             | JobKey::BuildGolem { .. } => super::mobs::permitted(self, c, j),
+            JobKey::PackCaravan { .. } => super::caravan::permitted(self, c, j),
             _ => true,
         }
     }
@@ -6771,6 +6831,7 @@ pub fn describe(job: &Job) -> Line {
         | Detail::Cure { .. }
         | Detail::RepairGolem { .. }
         | Detail::BuildGolem { .. } => super::mobs::describe(job),
+        Detail::PackCaravan { .. } => super::caravan::describe(job),
         Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(block), at(job.at)),
     }
 }
@@ -6794,6 +6855,7 @@ pub fn decode_all(text: &str) -> Result<Vec<Camp>, String> {
     }
     let mut camps = camps;
     camps.iter_mut().for_each(Camp::migrate_permissions);
+    camps.iter_mut().for_each(Camp::migrate_passions);
     camps.iter_mut().for_each(|c| c.research.migrate());
     Ok(camps)
 }
@@ -6805,6 +6867,7 @@ pub fn decode(text: &str) -> Result<Camp, String> {
         return Err(format!("saved by a newer Foundry Settlements (format {})", camp.version));
     }
     camp.migrate_permissions();
+    camp.migrate_passions();
     camp.research.migrate();
     Ok(camp)
 }
