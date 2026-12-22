@@ -2481,6 +2481,9 @@ fn doctor_treats_an_injured_colonist() {
     let p = &camp.colonists[1];
     assert!(remembers(p, |e| matches!(e, EventKind::Treated { .. })));
     assert!(p.bonds.colonist(doc.0) > 0, "the patient likes the doctor");
+    let visit = camp.recent.visit.as_ref().expect("the finished visit is recorded");
+    assert_eq!((&visit.doctor, &visit.patient), (&camp.colonists[0].name, &camp.colonists[1].name));
+    assert!(camp.recent.made.is_none());
 }
 
 #[test]

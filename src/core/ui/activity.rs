@@ -17,6 +17,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     free.sort_by(|a, c| a.name.to_ascii_lowercase().cmp(&c.name.to_ascii_lowercase()).then(a.id.0.cmp(&c.id.0)));
     let mut active = 0usize;
     let mut stuck_count = 0usize;
+    recent_rows(&mut b, origin);
     for c in &free {
         let phrase = activity_phrase(camp, c);
         if is_active(camp, c) {
@@ -59,6 +60,30 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
         back: Screen::Camp,
         body: Body::Activity,
     }
+}
+
+fn recent_rows(b: &mut Rows, origin: Pos) {
+    let camp = b.camp;
+    if camp.recent.is_empty() {
+        return;
+    }
+    let name = |s: &str| Txt::lit(s.chars().take(64).collect::<String>());
+    let item = |s: &str| Txt::item(&s.chars().take(128).collect::<String>());
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.activity_recent")));
+    if let Some(m) = &camp.recent.made {
+        let title = Txt::Key { key: "ui.foundry_settlements.activity_made".into(), args: vec![name(&m.by), item(&m.item)] };
+        let place = where_text(camp, Some(m.pos), origin);
+        let sub = match &m.station {
+            Some(block) => Txt::Template { en: "%s, %s".into(), args: vec![item(block), place] },
+            None => place,
+        };
+        b.push(Row::Item { title, sub, tone: Tone::Muted, act: false });
+    }
+    if let Some(v) = &camp.recent.visit {
+        let title = Txt::Key { key: "ui.foundry_settlements.activity_treated".into(), args: vec![name(&v.doctor), name(&v.patient)] };
+        b.push(Row::Item { title, sub: where_text(camp, Some(v.pos), origin), tone: Tone::Muted, act: false });
+    }
+    b.push(Row::Header(Txt::key("ui.foundry_settlements.activity_now")));
 }
 
 pub fn activity_phrase(camp: &Camp, c: &Colonist) -> Txt {
