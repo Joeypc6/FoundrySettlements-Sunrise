@@ -18,6 +18,8 @@ struct Follow {
     swimming: bool,
     cautious: bool,
     recovery: Option<Pos>,
+    /// The goal a swim was last planned to, so it is not searched again every tick.
+    crossing: Option<Pos>,
     iron: super::iron_doors::IronWork,
 }
 
@@ -121,18 +123,22 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
             let _ = entity.set_delta_movement(host, [0.0; 3]);
             return;
         }
-        let bank = follow.recovery.or_else(|| crate::core::pathing::bank(&|p| cell(&*host, level, p), at));
-        if bank != follow.recovery {
-            follow.walker.repath();
-            follow.recovery = bank;
-        }
-        if bank.is_none() {
-            mob.stop(host);
-            follow.own = true;
-            follow.swimming = true;
-            follows(|m| m.insert(entity, follow));
-            let _ = entity.set_delta_movement(host, [0.0; 3]);
-            return;
+        if follow.recovery.is_none() && (follow.crossing == Some(goal) || swims_across(&|p| cell(&*host, level, p), at, goal, traversal)) {
+            follow.crossing = Some(goal);
+        } else {
+            let bank = follow.recovery.or_else(|| crate::core::pathing::bank(&|p| cell(&*host, level, p), at));
+            if bank != follow.recovery {
+                follow.walker.repath();
+                follow.recovery = bank;
+            }
+            if bank.is_none() {
+                mob.stop(host);
+                follow.own = true;
+                follow.swimming = true;
+                follows(|m| m.insert(entity, follow));
+                let _ = entity.set_delta_movement(host, [0.0; 3]);
+                return;
+            }
         }
     } else if follow.recovery.take().is_some() {
         follow.walker.repath();
@@ -153,6 +159,9 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
         follow.walker.repath();
     }
     follow.iron = iron;
+    if matches!(order, Order::Vanilla | Order::Blocked) {
+        follow.crossing = None;
+    }
     follows(|m| m.insert(entity, follow));
     for (p, open) in doors {
         set_open(host, level, p, open);
@@ -194,6 +203,11 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
             let _ = entity.set_delta_movement(host, [0.0, velocity[1], 0.0]);
         }
     }
+}
+
+/// Whether a colonist in water goes on to `goal` instead of making for the nearest bank.
+fn swims_across(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Traversal) -> bool {
+    traversal.swim && crate::core::pathing::find_with_traversal(read, at, goal, traversal).is_some()
 }
 
 fn recovery_traversal(mut traversal: Traversal, recovering: bool) -> Traversal {
@@ -283,6 +297,21 @@ mod movement_tests {
         let injured = Traversal { swim: false, climb: false };
         assert_eq!(recovery_traversal(injured, false), injured);
         assert_eq!(recovery_traversal(injured, true), Traversal { swim: true, climb: false });
+    }
+
+    #[test]
+    fn a_swimmer_keeps_its_goal_across_water() {
+        // Banks at x 0 and 4, deep water between them.
+        let read = |p: Pos| match p {
+            [x, _, z] if !(-2..=7).contains(&x) || z.abs() > 2 => Cell::UNKNOWN,
+            [1..=3, -1..=0, _] => WATER,
+            [_, y, _] if y <= 0 => FLOOR,
+            _ => Cell::AIR,
+        };
+        let at = [2.5, 0.0, 0.5];
+        assert!(swims_across(&read, at, [5, 1, 0], Traversal::default()));
+        assert!(!swims_across(&read, at, [5, 1, 0], Traversal { swim: false, climb: true }));
+        assert!(!swims_across(&read, at, [5, 6, 0], Traversal::default()));
     }
 
     #[test]

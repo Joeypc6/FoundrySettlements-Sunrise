@@ -69,6 +69,24 @@ fn mid(p: Pos, y: f64) -> Vec3 {
 }
 
 #[test]
+fn swimmers_cross_deep_and_shallow_moats() {
+    for depth in [1, 2] {
+        let mut land = Land::flat();
+        land.fill([-12, -depth, -12], [12, -depth, 12], &[FULL]);
+        for x in 1..=3 {
+            for z in -12..=12 {
+                for y in 1 - depth..=0 {
+                    land.set([x, y, z], "minecraft:water", false, &[]);
+                }
+            }
+        }
+        let path = land.path([0, 1, 0], [5, 1, 0]).expect("a way across");
+        assert!(path.contains(&[2, 0, 0]), "depth {depth}: {path:?}");
+        assert_eq!(path.last(), Some(&[5, 1, 0]));
+    }
+}
+
+#[test]
 fn restricted_swimmer_takes_dry_alternative_and_replans_when_injured() {
     let mut land = Land::flat();
     land.air([1, 0, 0]);
