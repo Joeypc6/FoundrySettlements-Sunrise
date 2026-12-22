@@ -5444,6 +5444,7 @@ impl Camp {
         let mut cargo = keepable(&w.cargo(self.colonists[i].id), self.colonists[i].hired, self.colonists[i].guards());
         cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, self.colonists[i].hired, self.colonists[i].guards()));
         self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
+        self.keep_pack_medicine(i, &mut cargo);
         let held = cargo.clone();
         if matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
             cargo = self.surplus(cargo);
@@ -5601,6 +5602,7 @@ impl Camp {
                 let mut cargo = keepable(&w.cargo(id), hired, guard);
                 cargo.retain(|k, _| !self.keeps_ranged(i, w, k) && !keeps_profiled_melee(w, k, hired, guard));
                 self.keep_ordered_sculptures(w, id, &mut cargo);
+                self.keep_pack_medicine(i, &mut cargo);
                 if self.orders.iter().any(|o| !o.done && o.claimed_by == Some(id)) {
                     cargo = self.surplus(cargo);
                 }
@@ -5918,11 +5920,12 @@ impl Camp {
             super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
         }
         let id = self.colonists[i].id;
-        let cargo = w.cargo(id);
+        let mut cargo = w.cargo(id);
         let kind = TaskKind::Job(job.key.clone());
         let mut stages = Vec::new();
         let mut reserved = Vec::new();
         let mut extra = Vec::new();
+        self.restock_medicine(i, w, job, &mut cargo, &mut stages, &mut reserved);
         let job_order_id = match job.key {
             JobKey::Place { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } => Some(order),
             _ => None,

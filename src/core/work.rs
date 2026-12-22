@@ -1042,10 +1042,11 @@ impl Camp {
             Detail::Patrol => {
                 stages.push(Stage::timed(at, Action::Watch, 100));
             }
-            Detail::Treat { medicine } => {
+            Detail::Treat { .. } => {
                 let JobKey::Treat { patient } = job.key else { return Err(Reason::Refused("no patient".into())) };
-                if !medicine.is_empty() {
-                    self.fetch(w, medicine, 1, at, cargo, stages, reserved)?;
+                let medicine = self.tending_medicine(i, patient, w, cargo);
+                if let Some(item) = medicine {
+                    self.fetch(w, item, 1, at, cargo, stages, reserved)?;
                 }
                 let lies = w.colonist_pos(super::ColonistId(patient)).map(block_of).ok_or(Reason::Unloaded)?;
                 // The doctor stands beside the patient: a bed (or a wall) takes the patient's own cell.
@@ -1054,7 +1055,7 @@ impl Camp {
                 // One timed stage per untended wound (worst bleeder first); one medicine for the visit.
                 let wounds = self.index(super::ColonistId(patient)).map_or(1, |p| self.colonists[p].body.needing_tend().len().clamp(1, 255)) as u8;
                 for step in 0..wounds {
-                    stages.push(Stage::timed(at, Action::Treat { patient, item: medicine.clone(), step, of: wounds }, 30));
+                    stages.push(Stage::timed(at, Action::Treat { patient, item: medicine.unwrap_or_default().to_owned(), step, of: wounds }, 30));
                 }
             }
             Detail::Revive => {
