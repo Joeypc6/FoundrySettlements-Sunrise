@@ -2,7 +2,7 @@
 
 use super::super::butcher::{self, CARRY_LIFT_TICKS};
 use super::super::rescue::{self, RESCUE_XP, bed_occupied, free_bed, is_on_bed};
-use super::super::{ANIMAL_BED, AnimalData, HerdAnimal, Order, Owner, handle_of};
+use super::super::{ANIMAL_BED, ANIMAL_SLEEPING_SPOT, AnimalData, HerdAnimal, Order, Owner, handle_of};
 use crate::core::camp::{Camp, Task, TaskKind};
 use crate::core::jobs::{Action, JobKey};
 use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Pos, Reason, Vec3, Work, World};
@@ -295,4 +295,56 @@ fn animal_bed_assets_and_recipe_match_spec() {
     assert!(recipe.contains("#minecraft:wool"));
     assert!(recipe.contains("#minecraft:planks"));
     assert!(recipe.contains("foundry_settlements:animal_bed"));
+}
+
+#[test]
+fn a_free_bed_beats_a_nearer_sleeping_spot_and_the_spot_is_the_fallback() {
+    let (mut camp, _) = camp_with_handler();
+    camp.rt.animal_beds = vec![[20, 64, 0]];
+    camp.rt.animal_spots = vec![[1, 64, 0]];
+    assert_eq!(free_bed(&camp, [0, 64, 0], None, &[]), Some([20, 64, 0]));
+    assert_eq!(free_bed(&camp, [0, 64, 0], None, &[[20, 64, 0]]), Some([1, 64, 0]));
+    assert_eq!(free_bed(&camp, [0, 64, 0], None, &[[20, 64, 0], [1, 64, 0]]), None);
+}
+
+#[test]
+fn a_spot_alone_gets_a_rescue_and_is_released_by_death_or_removal() {
+    let (mut camp, _) = camp_with_handler();
+    let mut w = RescueWorld::default();
+    let spot = [2, 64, 0];
+    w.blocks.insert(spot, ANIMAL_SLEEPING_SPOT.to_owned());
+    camp.rt.animal_spots = vec![spot];
+    camp.rt.downed_animals = vec![downed_creature(1, "minecraft:wolf", [8.5, 64.0, 0.5], true)];
+    let mut board = Vec::new();
+    rescue::plan(&camp, &w, &mut board);
+    assert_eq!(board.iter().map(|j| j.key.clone()).collect::<Vec<_>>(), [JobKey::RescueAnimal { target: 1, bed: spot }]);
+
+    camp.rt.downed_animals = vec![downed_creature(2, "minecraft:wolf", [2.5, 64.0625, 0.5], true)];
+    assert!(bed_occupied(&camp, spot, None));
+    camp.rt.downed_animals[0].corpse = true;
+    assert!(!bed_occupied(&camp, spot, None));
+    camp.rt.downed_animals.clear();
+    assert!(!bed_occupied(&camp, spot, None));
+}
+
+#[test]
+fn scan_indexes_sleeping_spots_and_drops_a_removed_one() {
+    let (mut camp, _) = camp_with_handler();
+    let mut w = RescueWorld::default();
+    let spot = [2, 64, 0];
+    w.blocks.insert(spot, ANIMAL_SLEEPING_SPOT.to_owned());
+    camp.scan(&w);
+    assert_eq!(camp.rt.animal_spots, [spot]);
+    assert!(camp.rt.animal_beds.is_empty());
+    assert!(!camp.rt.beds.contains(&spot) && !camp.rt.home_beds.contains(&spot));
+    w.blocks.remove(&spot);
+    camp.scan(&w);
+    assert!(camp.rt.animal_spots.is_empty());
+}
+
+#[test]
+fn a_sleeping_spot_rests_worse_than_a_bed() {
+    let spot = rescue::rest_bonus(ANIMAL_SLEEPING_SPOT).unwrap();
+    assert!(spot > 1.0 && spot < rescue::rest_bonus(ANIMAL_BED).unwrap());
+    assert_eq!(rescue::rest_bonus("minecraft:stone"), None);
 }

@@ -4,7 +4,8 @@ use crate::core::animals::knock::{
     self, BED_TICK_STEP, Blow, Hit, LOW_HEALTH_SHARE, downed_box, is_forced_damage_type,
     is_hard_excluded_kind, wake_health,
 };
-use crate::core::animals::{ANIMAL_BED, Settings, TAG_CORPSE, TAG_DOWNED};
+use crate::core::animals::{Settings, TAG_CORPSE, TAG_DOWNED};
+use crate::core::animals::rescue::rest_bonus;
 use crate::engine::state::{State, try_with_state};
 use mod_api::*;
 use std::collections::{HashMap, HashSet};
@@ -46,7 +47,7 @@ static LAST_BLUNT: Mutex<Option<HashMap<u32, bool>>> = Mutex::new(None);
 static LOW_HEALTH: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
 static BODY_HITS: Mutex<Vec<(u32, f32, bool)>> = Mutex::new(Vec::new());
 static FORCED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
-static ON_BED: RwLock<Option<HashSet<u32>>> = RwLock::new(None);
+static ON_BED: RwLock<Option<HashMap<u32, f32>>> = RwLock::new(None);
 static BLEEDING: RwLock<Option<HashSet<u32>>> = RwLock::new(None);
 static ROLL_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -109,21 +110,21 @@ fn take_forced(entity: u32) -> bool {
     FORCED.lock().unwrap_or_else(|e| e.into_inner()).as_mut().is_some_and(|s| s.remove(&entity))
 }
 
-fn set_on_bed(entity: u32, on: bool) {
-    let mut set = ON_BED.write().unwrap_or_else(|e| e.into_inner());
-    let set = set.get_or_insert_with(HashSet::new);
-    if on {
-        if set.len() >= MAP_CAP {
-            set.clear();
+fn set_on_bed(entity: u32, bonus: Option<f32>) {
+    let mut map = ON_BED.write().unwrap_or_else(|e| e.into_inner());
+    let map = map.get_or_insert_with(HashMap::new);
+    if let Some(bonus) = bonus {
+        if map.len() >= MAP_CAP {
+            map.clear();
         }
-        set.insert(entity);
+        map.insert(entity, bonus);
     } else {
-        set.remove(&entity);
+        map.remove(&entity);
     }
 }
 
-fn is_on_bed_cached(entity: u32) -> bool {
-    ON_BED.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&entity))
+fn bed_bonus_cached(entity: u32) -> Option<f32> {
+    ON_BED.read().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&entity).copied())
 }
 
 fn set_bleeding(entity: u32, active: bool) {
@@ -155,10 +156,10 @@ fn block_id_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<&str> 
     level.block_state(host, pos)?.block().id(host)
 }
 
-fn on_animal_bed(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool {
-    let Some(pos) = entity.position(host) else { return false };
+fn on_animal_bed(host: &dyn Host, level: LevelRef, entity: EntityRef) -> Option<f32> {
+    let pos = entity.position(host)?;
     let (x, y, z) = (pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32);
-    block_id_at(host, level, [x, y, z]) == Some(ANIMAL_BED) || block_id_at(host, level, [x, y - 1, z]) == Some(ANIMAL_BED)
+    block_id_at(host, level, [x, y, z]).and_then(rest_bonus).or_else(|| block_id_at(host, level, [x, y - 1, z]).and_then(rest_bonus))
 }
 
 pub(super) fn in_fire_or_lava(host: &dyn Host, level: LevelRef, entity: EntityRef) -> bool {
@@ -226,7 +227,7 @@ fn enter_downed(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, now: u
     super::tame::keep_persistent(host, entity, &mut data);
     data.down_until = knock::wake_at(now, rules, false);
     super::write(host, entity, &data);
-    let on_bed = host.level(crate::engine::DIMENSION).is_some_and(|l| on_animal_bed(&*host, l, entity));
+    let on_bed = host.level(crate::engine::DIMENSION).and_then(|l| on_animal_bed(&*host, l, entity));
     set_on_bed(entity.id().get(), on_bed);
     sync_herd_down_until(host, entity, data.down_until);
 }
@@ -321,7 +322,7 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
         return Flow::Cancel;
     }
     if already_down {
-        set_on_bed(event.entity, false);
+        set_on_bed(event.entity, None);
         super::table::set_downed(host, entity, false);
     }
     Flow::Continue
@@ -419,8 +420,8 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         super::write(host, entity, &data);
         return;
     }
-    if on_bed {
-        data.down_until = data.down_until.saturating_sub(BED_TICK_STEP);
+    if let Some(bonus) = on_bed {
+        data.down_until = data.down_until.saturating_sub(bed_extra_ticks(bonus));
         super::write(host, entity, &data);
     }
     if now >= data.down_until {
@@ -428,10 +429,17 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     }
 }
 
+/// Wake time taken off per bed tick, on top of the time that passes anyway.
+fn bed_extra_ticks(bonus: f32) -> u64 {
+    (BED_TICK_STEP as f32 * (bonus - 1.0)) as u64
+}
+
 /// A1.
 pub fn healed(event: &mut LivingHealEvent<'_>) -> Flow {
-    if event.amount > 0.0 && is_on_bed_cached(event.entity) {
-        event.amount *= 2.0;
+    if event.amount > 0.0 {
+        if let Some(bonus) = bed_bonus_cached(event.entity) {
+            event.amount *= bonus;
+        }
     }
     Flow::Continue
 }
@@ -613,7 +621,7 @@ pub fn wake(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     }
     let kind = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()).unwrap_or_default();
     let now = game_time(&*host);
-    set_on_bed(animal.id().get(), false);
+    set_on_bed(animal.id().get(), None);
     super::table::set_downed(host, animal, false);
     if let Some(living) = host.living(animal) {
         if let (Some(cur), Some(max)) = (living.health(&*host), living.max_health(&*host)) {
@@ -663,6 +671,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_sleeping_spot_wakes_a_downed_animal_slower_than_a_bed() {
+        let bed = rest_bonus(crate::core::animals::ANIMAL_BED).map(bed_extra_ticks);
+        let spot = rest_bonus(crate::core::animals::ANIMAL_SLEEPING_SPOT).map(bed_extra_ticks);
+        assert_eq!(bed, Some(BED_TICK_STEP));
+        assert_eq!(spot, Some(BED_TICK_STEP / 2));
+    }
+
+    #[test]
     fn forced_blunt_and_bed_caches_round_trip_and_reset() {
         reset();
         mark_forced(42);
@@ -676,17 +692,17 @@ mod tests {
         assert!(take_blunt(8));
         assert!(!take_blunt(8));
 
-        set_on_bed(11, true);
-        assert!(is_on_bed_cached(11));
-        set_on_bed(11, false);
-        assert!(!is_on_bed_cached(11));
+        set_on_bed(11, Some(1.5));
+        assert_eq!(bed_bonus_cached(11), Some(1.5));
+        set_on_bed(11, None);
+        assert_eq!(bed_bonus_cached(11), None);
 
         mark_forced(99);
         set_blunt(99, true);
-        set_on_bed(99, true);
+        set_on_bed(99, Some(2.0));
         reset();
         assert!(!take_forced(99));
         assert!(!take_blunt(99));
-        assert!(!is_on_bed_cached(99));
+        assert_eq!(bed_bonus_cached(99), None);
     }
 }

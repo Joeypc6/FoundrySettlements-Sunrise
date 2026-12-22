@@ -72,6 +72,7 @@ fn resolve_tag(spec: &str) -> String {
 
 const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/animal_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/animal_sleeping_spot.json"),
     include_str!("../../data/foundry_settlements/recipe/battery_buffer_ulv_1.json"),
     include_str!("../../data/foundry_settlements/recipe/battery_buffer_lv_1.json"),
     include_str!("../../data/foundry_settlements/recipe/battery_buffer_mv_1.json"),

@@ -1,7 +1,7 @@
 //! Carrying hurt animals to animal beds (spec 5.5). H4.
 
 use crate::core::animals::Order;
-use crate::core::animals::rescue::is_on_bed;
+use crate::core::animals::rescue::{is_on_bed, rest_places};
 use crate::engine::state::State;
 use mod_api::*;
 
@@ -13,9 +13,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         return;
     }
     for camp in &mut state.camps {
-        if camp.rt.animal_beds.is_empty() {
+        if rest_places(camp).next().is_none() {
             continue;
         }
+        let beds: Vec<_> = rest_places(camp).collect();
         for row in &mut camp.herd {
             let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(row.uuid)) else {
                 continue;
@@ -26,10 +27,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             let Some(pos) = entity.position(&*host) else {
                 continue;
             };
-            if !camp.rt.animal_beds.iter().any(|&bed| is_on_bed(pos, bed)) {
+            if !beds.iter().any(|&bed| is_on_bed(pos, bed)) {
                 continue;
             }
-            // Spec 5.5: a downed animal resting on an animal bed stays Free after waking.
+            // Spec 5.5: a downed animal resting on an animal bed or spot stays Free after waking.
             let mut data = super::read(host, entity).unwrap_or_else(|| row.data.clone());
             if data.order != Order::Free {
                 data.order = Order::Free;
