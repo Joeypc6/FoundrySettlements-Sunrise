@@ -255,7 +255,7 @@ pub const FOUNDRY_NODES: &[FoundryNode] = &[
     FoundryNode {
         id: "foundry/logistics",
         name: "Logistics",
-        blurb: "Haulers carry 8 more",
+        blurb: "Haulers carry up to 8 more per slot",
         parent: None,
         costs: &[("minecraft:barrel", 4)],
         building: None,
