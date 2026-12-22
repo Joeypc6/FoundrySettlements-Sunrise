@@ -235,11 +235,10 @@ pub fn apply_colonist_burn(
         let slot = slot_for(body.parts[idx].kind, &body.parts[idx].state);
         let amount = per_hit * fire_protection_factor(armour, slot);
         let ctx = HurtCtx::roll(rng, cleanliness_factor);
-        let blow = body.hurt_ctx(idx, amount, Damage::Burn, ctx);
-        burn_points += blow.damage;
-        let dead = blow.death.is_some();
-        blows.push(blow);
-        if dead {
+        let hit = body.hurt_spill(idx, amount, Damage::Burn, ctx, None, None);
+        burn_points += hit.iter().map(|b| b.damage).sum::<f32>();
+        blows.extend(hit);
+        if body.is_dead() {
             break;
         }
     }
