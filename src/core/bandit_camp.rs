@@ -26,12 +26,20 @@ pub struct BanditCamp {
 }
 
 impl Camp {
-    pub(super) fn open_bandit_camp(&mut self, w: &mut dyn World, now: u64, at: Option<Pos>, seed: u64) -> bool {
+    pub(super) fn open_bandit_camp(
+        &mut self,
+        w: &mut dyn World,
+        now: u64,
+        at: Option<Pos>,
+        seed: u64,
+    ) -> bool {
         if self.trade.events.bandit.is_some() {
             return false;
         }
         let center = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
-        let Some((spot, size)) = self.place_event_structure(w, center, TEMPLATE, MIN_DISTANCE, MAX_DISTANCE, seed) else {
+        let Some((spot, size)) =
+            self.place_event_structure(w, center, TEMPLATE, MIN_DISTANCE, MAX_DISTANCE, seed)
+        else {
             return false;
         };
         let mut spawners = Vec::new();
@@ -63,8 +71,12 @@ impl Camp {
     }
 
     pub(super) fn bandit_camp_step(&mut self, w: &mut dyn World, now: u64) {
-        let Some(quest) = self.trade.events.bandit.as_mut() else { return };
-        quest.spawners.retain(|&p| w.block(p) == BlockView::Unloaded || w.block_id(p).as_deref() == Some(SPAWNER));
+        let Some(quest) = self.trade.events.bandit.as_mut() else {
+            return;
+        };
+        quest.spawners.retain(|&p| {
+            w.block(p) == BlockView::Unloaded || w.block_id(p).as_deref() == Some(SPAWNER)
+        });
         let (cleared, expired) = (quest.spawners.is_empty(), now >= quest.until);
         if !cleared && !expired {
             return;
@@ -79,9 +91,16 @@ impl Camp {
             return;
         }
         if let Some(faction) = self.factions.pick_friendly(roll(self.seed() ^ now), 1) {
-            self.factions.change_goodwill(faction, GOODWILL, Why::Event, now);
+            self.factions
+                .change_goodwill(faction, GOODWILL, Why::Event, now);
         }
-        w.spawn_event_items(self.hall.unwrap_or(self.center), Some(LOOT_TABLE), None, 1, false);
+        w.spawn_event_items(
+            self.hall.unwrap_or(self.center),
+            Some(LOOT_TABLE),
+            None,
+            1,
+            false,
+        );
         self.rt.jail.notes.push(line!(
             "message.foundry_settlements.bandit_camp_destroyed",
             "The bandit camp is destroyed! The loot was brought to the colony."
