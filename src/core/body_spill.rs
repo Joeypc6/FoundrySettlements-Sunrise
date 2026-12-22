@@ -128,6 +128,7 @@ mod tests {
     fn a_combat_hit_spills() {
         let mut b = Body::new();
         let hit = crate::core::Hit {
+            aim: None,
             raw: 10.0,
             fin: 10.0,
             source: "minecraft:player_attack".into(),
