@@ -335,6 +335,29 @@ fn is_foliage(block_id: &str) -> bool {
     block_id.ends_with("_leaves")
 }
 
+/// Solid natural terrain that a camp digs out to level its site.
+fn is_natural_ground(block_id: &str) -> bool {
+    matches!(
+        block_id,
+        "minecraft:snow_block"
+            | "minecraft:powder_snow"
+            | "minecraft:moss_block"
+            | "minecraft:pale_moss_block"
+            | "minecraft:grass_block"
+            | "minecraft:dirt"
+            | "minecraft:coarse_dirt"
+            | "minecraft:rooted_dirt"
+            | "minecraft:podzol"
+            | "minecraft:mycelium"
+            | "minecraft:mud"
+            | "minecraft:sand"
+            | "minecraft:red_sand"
+            | "minecraft:gravel"
+            | "minecraft:clay"
+            | "minecraft:stone"
+    )
+}
+
 /// Finds the ground surface `y` at `(x, z)` around `hint_y`. Returns `None` if unloaded or water.
 fn surface_y(w: &dyn World, x: i32, z: i32, hint_y: i32) -> Option<i32> {
     if w.block([x, hint_y, z]) == BlockView::Unloaded {
@@ -517,7 +540,23 @@ pub(crate) fn build_site_blocks_and_guards(
 
     // Place blocks: only air and replaceable natural blocks, never a block entity.
     let mut saved: Vec<SavedBlock> = Vec::new();
-    for (off, block, props) in outpost_layout() {
+    let layout = outpost_layout();
+    let mut plan = layout.clone();
+    // The rest of the fence line (the opening, and ground rising above the fence) is dug out.
+    for dx in -HALF..=HALF {
+        for dz in -HALF..=HALF {
+            if dx.abs().max(dz.abs()) != HALF {
+                continue;
+            }
+            for dy in 0..=MAX_SLOPE {
+                let off = [dx, dy, dz];
+                if !layout.iter().any(|(o, ..)| *o == off) {
+                    plan.push((off, "minecraft:air", Vec::new()));
+                }
+            }
+        }
+    }
+    for (off, block, props) in plan {
         let p = [origin[0] + off[0], origin[1] + off[1], origin[2] + off[2]];
         if w.has_block_entity(p) {
             continue;
@@ -525,8 +564,9 @@ pub(crate) fn build_site_blocks_and_guards(
         let Some((prev_block, prev_props)) = w.full_state(p) else {
             continue;
         };
-        // Leaves too: a camp under trees otherwise has holes in its fence.
-        if !is_replaceable_natural(&prev_block) && !is_foliage(&prev_block) {
+        // Leaves and ground too: a camp under trees or in a slope otherwise has holes in its fence.
+        let soft = block != "minecraft:air" && (is_replaceable_natural(&prev_block) || is_foliage(&prev_block));
+        if !soft && !is_natural_ground(&prev_block) {
             continue;
         }
         if w.restore_block(p, block, &props) && saved.len() < RUINS_BLOCKS_CAP {

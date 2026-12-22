@@ -322,6 +322,41 @@ fn a_camp_under_trees_has_no_holes_in_its_fence() {
 }
 
 #[test]
+fn a_camp_levels_snow_and_moss_out_of_its_fence_line() {
+    let (mut camp, mut w) = setup_camp();
+    let pos = [194, 64, 307];
+    let at = |dx, dy, dz| [pos[0] + dx, pos[1] + dy, pos[2] + dz];
+    let ground = [
+        (at(-4, 0, 0), "minecraft:snow_block", "minecraft:oak_fence"),
+        (at(4, 0, 0), "minecraft:moss_block", "minecraft:oak_fence"),
+        (at(-4, 1, 0), "minecraft:snow_block", "minecraft:air"),
+        (at(0, 0, -4), "minecraft:moss_block", "minecraft:air"),
+    ];
+    for (p, block, _) in ground {
+        w.blocks.insert(p, (block.into(), Vec::new()));
+    }
+    let chest = at(4, 0, 1);
+    w.blocks.insert(chest, ("minecraft:chest".into(), Vec::new()));
+    w.block_entities.insert(chest);
+    let built = at(4, 0, -1);
+    w.blocks.insert(built, ("minecraft:bricks".into(), Vec::new()));
+
+    let site = prison_camp::build_site_blocks_and_guards(&mut camp, &mut w, 1, FactionKind::Barbarians.slot(), 1, 0, "Ada", false, pos);
+    for (p, block, placed) in ground {
+        assert_eq!(w.blocks[&p].0, placed);
+        let saved = site.blocks.iter().find(|b| b.pos == p).unwrap();
+        assert_eq!(saved.block, block);
+    }
+    assert_eq!((w.blocks[&chest].0.as_str(), w.blocks[&built].0.as_str()), ("minecraft:chest", "minecraft:bricks"));
+
+    prison_camp::move_blocks_to_ruins(&mut camp, pos, site.blocks);
+    prison_camp::restore_ruins(&mut camp, &mut w);
+    for (p, block, _) in ground {
+        assert_eq!(w.blocks[&p].0, block);
+    }
+}
+
+#[test]
 fn only_connecting_blocks_join() {
     for id in ["minecraft:oak_fence", "minecraft:oak_fence_gate", "minecraft:iron_bars", "minecraft:glass_pane", "minecraft:cobblestone_wall"] {
         assert!(crate::core::joins_neighbours(id), "{id}");
