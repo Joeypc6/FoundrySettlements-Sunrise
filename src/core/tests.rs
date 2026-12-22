@@ -2867,6 +2867,27 @@ fn a_miner_keeps_working_until_full_then_unloads() {
 }
 
 #[test]
+fn a_haul_trip_conserves_every_item_and_beats_the_old_load() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let parts = (0..40).map(|x| blueprint::Part { at: [x, 0, 0], block: "minecraft:oak_planks".into(), item: "minecraft:oak_planks".into(), facing: None, props: Vec::new() }).collect();
+    let bp = Blueprint { name: "row".into(), parts, style: None, graves: Vec::new(), volume: None };
+    stock(&mut m, "minecraft:oak_planks", 40);
+    m.containers.insert(STAGING, Counts::new());
+    camp.add_order(bp, [0, 64, -10], 0, Some(STAGING)).unwrap();
+    camp.colonists[0].priorities.set(Work::Build, 0);
+    camp.tick(&mut m);
+    let task = camp.colonists[0].task.as_ref().expect("a haul");
+    assert!(task.reserved.iter().map(|r| r.2).sum::<u32>() > people::carry(camp.colonists[0].skill(Work::Haul)));
+    let total = |m: &Mock| m.containers.values().chain(m.cargo.values()).map(|c| c.get("minecraft:oak_planks").copied().unwrap_or(0)).sum::<u32>();
+    let delivered = run(&mut camp, &mut m, 500, |_, m| {
+        assert_eq!(total(m), 40);
+        m.containers[&STAGING].get("minecraft:oak_planks") == Some(&40)
+    });
+    assert!(delivered);
+}
+
+#[test]
 fn stand_spot_avoids_others_and_stays_in_reach() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);

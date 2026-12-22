@@ -6122,7 +6122,9 @@ impl Camp {
                 stages.push(Stage::timed(stand, Action::Break { pos: job.at, tool: *tool }, self.build_dwell(i, true)));
             }
             Detail::Deliver { item, count, to } => {
-                let mut load = TripLoad::new(w.cargo_free_slots(id));
+                let level = self.colonists[i].skill(Work::Haul);
+                let per_slot = people::carry(level) + if self.research.has("Logistics") { 8 } else { 0 };
+                let mut load = TripLoad::hauler(w.cargo_free_slots(id), per_slot);
                 let (src, n) = match self.source_for_order(w, item, *to, &[], job_order_id) {
                     Some((src, n)) => {
                         let n = n.min(*count).min(load.room().max(1));

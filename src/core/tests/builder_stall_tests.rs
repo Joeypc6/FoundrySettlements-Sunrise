@@ -827,7 +827,7 @@ fn material_budget_a_queued_builder_keeps_a_mixed_load_of_needed_items() {
             }
         }
         let useful: u32 = pack.iter().map(|(k, &n)| n.min(need.get(k).copied().unwrap_or(0))).sum();
-        assert!(useful <= BUILDER_LOAD, "carried {useful} needed items");
+        assert!(useful <= crate::core::trip_load::FULL, "carried {useful} needed items");
         peak = peak.max(useful);
         assert_eq!(stock + pack.get(logs).copied().unwrap_or(0), need[logs], "lost or duplicated logs");
         last_pack = pack;

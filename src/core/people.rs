@@ -299,6 +299,18 @@ pub fn speed(level: u32, mood: i32, traits: &[Trait]) -> f32 {
     s * super::traits::work_mult(traits)
 }
 
+/// How many items a hauler carries per trip at a skill level (Strong Back and Pack Mule add more).
+pub fn carry(level: u32) -> u32 {
+    let mut n = 16 + 4 * level.saturating_sub(1);
+    if level >= 3 {
+        n += 8;
+    }
+    if level >= 6 {
+        n += 16;
+    }
+    n.min(64)
+}
+
 /// Relationships: colonists by camp id, players by UUID. Scores -100..=100.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bonds {
