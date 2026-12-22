@@ -3113,9 +3113,12 @@ pub fn all() -> Vec<CommandRegistration> {
             let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
             let seen = with_state(|s| {
                 let c = &s.camps[camp_of(s, player.uuid(), at)?];
-                Some((c.trade.caravan.as_ref().map(|c| c.uuid), c.trade.guests.iter().any(|g| g.role.hire_fee().is_some())))
+                Some((c.trade.caravan.as_ref().map(|c| c.uuid), c.trade.guests.iter().any(|g| g.role.hire_fee().is_some()), c.airship_overhead()))
             });
-            let Some((leader, hirelings)) = seen else { return fail(tr!("message.foundry_settlements.no_camp", "You have no camp.")) };
+            let Some((leader, hirelings, airship)) = seen else { return fail(tr!("message.foundry_settlements.no_camp", "You have no camp.")) };
+            if airship {
+                return fail(tr!("message.foundry_settlements.airship_no_radio", "The airship can only be reached by a powered radio telegraph."));
+            }
             if leader.is_none() && !hirelings {
                 return fail(tr!("message.foundry_settlements.nobody_to_trade", "No trader or hireling is at the camp."));
             }

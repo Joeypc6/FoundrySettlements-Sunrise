@@ -489,6 +489,11 @@ impl Camp {
         {
             return false;
         }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::AirshipTrader { .. }))
+            && (self.trade.caravan.is_some() || self.airship_sender(0).is_none())
+        {
+            return false;
+        }
         if def.effects.iter().any(|step| matches!(step, EffectStep::TaxCollector {}))
             && (self.trade.caravan.is_some() || self.tax_faction().is_none())
         {
@@ -950,6 +955,10 @@ impl Camp {
                     seed,
                 });
                 true
+            }
+            EffectStep::AirshipTrader { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(super::airship_trader::PASS_TICKS);
+                self.begin_airship(now, span, seed)
             }
             EffectStep::Drought { duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DROUGHT_TICKS);

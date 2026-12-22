@@ -325,6 +325,11 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
                     "Electric Furnace (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
                     tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
                 ),
+                ConsumerKind::RadioTelegraph => tr!(
+                    "message.foundry_settlements.power_meter_radio_telegraph",
+                    "Radio Telegraph (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",
+                    tier, status, stored_eu, capacity_eu, draw_eu, voltage, amps
+                ),
                 ConsumerKind::ElectricWorkshop => tr!(
                     "message.foundry_settlements.power_meter_electric_workshop",
                     "Electric Workshop (%s, %s): %s/%s EU, draw %s EU/t, last %s V @ %s A.",

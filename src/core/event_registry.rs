@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 36] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 37] = [
     ("foundry_settlements:faction_politics", include_str!("../../data/foundry_settlements/foundry_events/faction_politics.json")),
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
@@ -37,6 +37,7 @@ pub const SHIPPED_EVENTS: [(&str, &str); 36] = [
     ("foundry_settlements:wild_person", include_str!("../../data/foundry_settlements/foundry_events/wild_person.json")),
     ("foundry_settlements:lightning_storm", include_str!("../../data/foundry_settlements/foundry_events/lightning_storm.json")),
     ("foundry_settlements:drought", include_str!("../../data/foundry_settlements/foundry_events/drought.json")),
+    ("foundry_settlements:airship_trader", include_str!("../../data/foundry_settlements/foundry_events/airship_trader.json")),
     ("foundry_settlements:prison_break", include_str!("../../data/foundry_settlements/foundry_events/prison_break.json")),
     ("foundry_settlements:ash_fall", include_str!("../../data/foundry_settlements/foundry_events/ash_fall.json")),
     ("foundry_settlements:disease_outbreak", include_str!("../../data/foundry_settlements/foundry_events/disease_outbreak.json")),
@@ -46,7 +47,7 @@ pub const SHIPPED_EVENTS: [(&str, &str); 36] = [
     ("foundry_settlements:bandit_camp", include_str!("../../data/foundry_settlements/foundry_events/bandit_camp.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 30] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 31] = [
     "faction_politics",
     "weather",
     "health",
@@ -77,6 +78,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 30] = [
     "roof_collapse",
     "faction_demand",
     "bandit_camp",
+    "airship_trader",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -358,6 +360,10 @@ pub enum EffectStep {
     FactionDemand {},
     BanditCamp {},
     FactionPolitics {},
+    AirshipTrader {
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
     Weather { kind: WeatherKind, duration_ticks: IntRange },
     Health { kind: HealthKind, #[serde(default)] amount: Option<f32>, #[serde(default)] targets: MoodTargets },
     Mood {
@@ -636,7 +642,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} | EffectStep::BanditCamp {} | EffectStep::FactionPolitics {} => Ok(()),
+            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} | EffectStep::BanditCamp {} | EffectStep::FactionPolitics {} | EffectStep::AirshipTrader { .. } => Ok(()),
         }
     }
 }

@@ -744,6 +744,7 @@ pub struct Runtime {
     pub powered_freezers: Vec<Pos>,
     pub powered_workshops: Vec<Pos>,
     pub powered_furnaces: Vec<Pos>,
+    pub powered_telegraphs: Vec<Pos>,
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
     pub worn_converters: Vec<Pos>,
@@ -5403,6 +5404,9 @@ impl Camp {
         self.rt.powered_freezers = grid.powered_consumers(ConsumerKind::ElectricFreezer);
         self.rt.powered_workshops = grid.powered_consumers(ConsumerKind::ElectricWorkshop);
         self.rt.powered_furnaces = grid.powered_consumers(ConsumerKind::ElectricFurnace);
+        self.rt.powered_telegraphs = grid.powered_consumers(ConsumerKind::RadioTelegraph);
+        let (center, radius) = (self.center, self.radius);
+        self.rt.powered_telegraphs.retain(|p| (p[0] - center[0]).abs() <= radius && (p[2] - center[2]).abs() <= radius);
         self.rt.power = grid.colony_summary(self.center, self.radius, rules);
         self.rt.power_repairs = grid.repairs_in_range(self.center, self.radius);
         self.rt.worn_converters = grid.worn_converters(self.center, self.radius, rules);

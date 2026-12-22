@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " C ",
+    "IRI",
+    "PWP"
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone",
+    "P": "#minecraft:planks",
+    "W": "foundry_settlements:copper_cable_1x"
+  },
+  "result": {
+    "id": "foundry_settlements:radio_telegraph",
+    "count": 1
+  }
+}

@@ -114,6 +114,7 @@ pub mod preview;
 pub mod prone;
 pub mod recipes;
 pub mod resync;
+pub mod radio_telegraph;
 pub mod roads;
 pub mod rooms;
 pub mod screens;

@@ -1,0 +1,15 @@
+{
+  "category": "good",
+  "weight": 4.0,
+  "cooldown_days": 20,
+  "min_colonists": 3,
+  "dimensions": ["minecraft:overworld"],
+  "letter": {
+    "key": "message.foundry_settlements.event_airship_trader",
+    "fallback": "An airship is passing overhead. Call its trader with a powered radio telegraph.",
+    "kind": "good"
+  },
+  "effects": [
+    { "type": "airship_trader", "duration_ticks": 12000 }
+  ]
+}

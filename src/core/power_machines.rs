@@ -10,9 +10,10 @@ pub const ELECTRIC_LIGHT: &str = "foundry_settlements:electric_light";
 pub const ELECTRIC_FREEZER: &str = "foundry_settlements:electric_freezer";
 pub const ELECTRIC_FURNACE: &str = "foundry_settlements:electric_furnace";
 pub const ELECTRIC_WORKSHOP: &str = "foundry_settlements:electric_workshop";
+use super::airship_trader::RADIO_TELEGRAPH;
 
 pub const ALL_GENERATOR_IDS: [&str; 4] = [STEAM_TURBINE_LV, COMBUSTION_GEN_LV, COMBUSTION_GEN_MV, SOLAR_PANEL_ULV];
-pub const ALL_CONSUMER_IDS: [&str; 4] = [ELECTRIC_LIGHT, ELECTRIC_FREEZER, ELECTRIC_FURNACE, ELECTRIC_WORKSHOP];
+pub const ALL_CONSUMER_IDS: [&str; 5] = [ELECTRIC_LIGHT, ELECTRIC_FREEZER, ELECTRIC_FURNACE, ELECTRIC_WORKSHOP, RADIO_TELEGRAPH];
 
 pub const STEAM_TANK_CAPACITY_MB: u32 = 24_000;
 pub const STEAM_EU_PER_OP: u32 = 3;
@@ -287,6 +288,7 @@ pub enum ConsumerKind {
     ElectricFreezer,
     ElectricFurnace,
     ElectricWorkshop,
+    RadioTelegraph,
 }
 
 impl ConsumerKind {
@@ -307,6 +309,7 @@ impl ConsumerKind {
             ConsumerKind::ElectricLight => 2,
             ConsumerKind::ElectricFreezer => 8,
             ConsumerKind::ElectricWorkshop => 12,
+            ConsumerKind::RadioTelegraph => 4,
             ConsumerKind::ElectricFurnace => 16,
         }
     }
@@ -314,6 +317,7 @@ impl ConsumerKind {
     pub const fn keep_priority(self) -> u8 {
         match self {
             ConsumerKind::ElectricWorkshop => 1,
+            ConsumerKind::RadioTelegraph => 2,
             ConsumerKind::ElectricFurnace => 2,
             ConsumerKind::ElectricLight => 3,
             ConsumerKind::ElectricFreezer => 4,
@@ -325,6 +329,7 @@ impl ConsumerKind {
             ConsumerKind::ElectricLight => 128,
             ConsumerKind::ElectricFreezer => 640,
             ConsumerKind::ElectricWorkshop => 1024,
+            ConsumerKind::RadioTelegraph => 256,
             ConsumerKind::ElectricFurnace => 1024,
         }
     }
@@ -335,6 +340,7 @@ impl ConsumerKind {
             ConsumerKind::ElectricFreezer => ELECTRIC_FREEZER,
             ConsumerKind::ElectricFurnace => ELECTRIC_FURNACE,
             ConsumerKind::ElectricWorkshop => ELECTRIC_WORKSHOP,
+            ConsumerKind::RadioTelegraph => RADIO_TELEGRAPH,
         }
     }
 
@@ -344,6 +350,7 @@ impl ConsumerKind {
             ELECTRIC_FREEZER => ConsumerKind::ElectricFreezer,
             ELECTRIC_FURNACE => ConsumerKind::ElectricFurnace,
             ELECTRIC_WORKSHOP => ConsumerKind::ElectricWorkshop,
+            RADIO_TELEGRAPH => ConsumerKind::RadioTelegraph,
             _ => return None,
         })
     }

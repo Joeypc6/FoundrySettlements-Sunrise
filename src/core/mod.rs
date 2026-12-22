@@ -2206,6 +2206,7 @@ pub mod wild;
 pub mod weather_events;
 pub mod ash_fall;
 pub mod traders;
+pub mod airship_trader;
 pub mod titles;
 
 #[cfg(test)]
