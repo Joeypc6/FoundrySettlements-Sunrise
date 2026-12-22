@@ -4930,14 +4930,20 @@ impl Camp {
                 w.interact(id, *target, item).map(|_| true)
             }
             Action::Treat { patient, item, step, of } => {
-                if !item.is_empty() && *step == 0 {
-                    w.consume(id, item).map_err(|_| Reason::WaitingFor(item.clone()))?;
-                }
                 let patient = ColonistId(*patient);
                 let Some(p) = self.index(patient) else { return Ok(true) };
+                let medicine = super::body::Medicine::of_item(item);
+                if !self.medicine_policy_of(&self.colonists[p]).allows(medicine) {
+                    return Err(Reason::Refused("medicine rule changed".into()));
+                }
+                if !item.is_empty() && *step == 0 {
+                    if self.colonists[p].body.needing_tend().is_empty() {
+                        return Err(Reason::Refused("nothing to tend".into()));
+                    }
+                    w.consume(id, item).map_err(|_| Reason::WaitingFor(item.clone()))?;
+                }
                 let skill = self.colonists[i].skill(Work::Doctor);
                 let ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
-                let medicine = super::body::Medicine::of_item(item);
                 let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
                 let c = &mut self.colonists[p];
                 if p != i {

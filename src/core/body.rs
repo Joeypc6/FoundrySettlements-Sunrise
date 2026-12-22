@@ -1445,6 +1445,11 @@ impl Body {
         }
     }
 
+    /// Whether this wound's infection is waiting for a tending.
+    pub fn infection_due(&self, w: &Wound) -> bool {
+        self.parts.get(w.part).and_then(|p| p.injuries.get(w.injury)).is_some_and(|i| i.infection.is_some_and(|f| f.tended_left <= 0.0))
+    }
+
     /// A doctor of skill `skill` (0 to 10) tends one wound; the quality stops the bleeding and speeds
     /// healing (the colony sim: skill 20% at 0 to 110% at 10, x medicine potency, random 0.75 to 1.25, x0.7 on
     /// oneself, plus the bed's bonus, never above what the medicine allows). None when the wound is gone

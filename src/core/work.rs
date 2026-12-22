@@ -111,7 +111,7 @@ pub fn choose_medicine_for(body: &Body, policy: MedicinePolicy, stock: &dyn Fn(&
         MedicinePolicy::Smart => {
             if body.capacities().consciousness < 0.5 || body.blood < 0.4 || body.infection_load() >= super::infection::LIFE_THREATENING || body.disease.is_some_and(|d| d.severity >= super::infection::LIFE_THREATENING) {
                 &[Medicine::Advanced, Medicine::Medicine, Medicine::Herbal]
-            } else if body.disease.is_some() || wounds.iter().any(|w| w.bleeding > 0.0) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
+            } else if body.disease.is_some() || wounds.iter().any(|w| w.bleeding > 0.0 || body.infection_due(w)) || wounds.iter().map(|w| w.hp).sum::<f32>() >= 5.0 {
                 &[Medicine::Medicine, Medicine::Herbal]
             } else {
                 &[Medicine::Herbal]
