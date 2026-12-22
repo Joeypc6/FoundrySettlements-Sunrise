@@ -167,14 +167,13 @@ fn medicine_research_adds_0_1() {
 fn colonist_page_lines_count_untended_wounds() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
-    assert!(crate::core::body_sheet::wound_lines(&camp.colonists[0]).is_empty());
+    assert!(crate::core::body_sheet::wound_lines(&camp, &camp.colonists[0]).is_empty());
     wound(&mut camp.colonists[0], Kind::Torso, Side::Center, 4.0, Damage::Cut);
-    let l = crate::core::body_sheet::wound_lines(&camp.colonists[0]);
+    let l = crate::core::body_sheet::wound_lines(&camp, &camp.colonists[0]);
     assert_eq!(l.len(), 2);
     assert!(l[0].to_english().contains("Untended wounds: 1"));
-    let c = &mut camp.colonists[0];
-    c.body.tend_all(&mut Rng::new(1), 5, Medicine::Medicine, TendCtx::default());
-    let l = crate::core::body_sheet::wound_lines(c);
+    camp.colonists[0].body.tend_all(&mut Rng::new(1), 5, Medicine::Medicine, TendCtx::default());
+    let l = crate::core::body_sheet::wound_lines(&camp, &camp.colonists[0]);
     assert_eq!(l.len(), 1);
     assert!(l[0].to_english().contains("Untended wounds: 0"));
 }

@@ -91,9 +91,9 @@ pub(crate) fn stage(
     i: usize,
     job: &Job,
     w: &dyn World,
-    _cargo: &Counts,
+    cargo: &Counts,
     stages: &mut Vec<Stage>,
-    _reserved: &mut Vec<(Pos, String, u32)>,
+    reserved: &mut Vec<(Pos, String, u32)>,
 ) -> Result<(), Reason> {
     let (JobKey::RescueAnimal { target, bed }, Detail::RescueAnimal { .. }) = (&job.key, &job.detail) else {
         return Err(Reason::Refused("unknown job".into()));
@@ -111,6 +111,7 @@ pub(crate) fn stage(
         }
     }
     let from = super::seen(camp, *target).map(|c| block_of(c.pos)).unwrap_or(job.at);
+    super::tend::fetch(camp, w, *target, job.at, cargo, stages, reserved);
     stages.push(Stage::timed(from, Action::CarryAnimal { target: *target, to: *bed }, CARRY_LIFT_TICKS));
     stages.push(Stage::new(*bed, Action::LayAnimal { target: *target, to: *bed }));
     Ok(())
@@ -135,6 +136,7 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
     camp.rt.carried_animal.remove(target);
     if let Some(mut data) = w.animal_data(*target) {
         data.order = Order::Free;
+        super::tend::apply(camp, i, w, &mut data);
         let _ = w.set_animal_data(*target, &data);
     }
     if let Some(row) = camp.herd.iter_mut().find(|r| super::handle_of(r.uuid) == *target) {

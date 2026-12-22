@@ -1583,6 +1583,11 @@ pub fn all() -> Vec<CommandRegistration> {
             let raw = word(cmd, "policy").unwrap_or_default().to_owned();
             with_camp(host, source, |host, camp| {
                 let id = colonist(camp, &name)?;
+                if raw.eq_ignore_ascii_case("default") {
+                    camp.follow_medicine_default(id);
+                    say(host, tr!("message.foundry_settlements.medicine_policy_follows", "%s follows the colony medicine default now.", name));
+                    return Ok(1);
+                }
                 let Some(policy) = crate::core::medical_policy::MedicinePolicy::parse(&raw) else {
                     return fail(tr!("message.foundry_settlements.medicine_policy_help", "Medicine policies: no_care, no_medicine, herbal, medicine, advanced, smart."));
                 };
@@ -1599,7 +1604,7 @@ pub fn all() -> Vec<CommandRegistration> {
                     return fail(tr!("message.foundry_settlements.medicine_policy_help", "Medicine policies: no_care, no_medicine, herbal, medicine, advanced, smart."));
                 };
                 if !camp.set_default_medicine_policy(&group, policy) {
-                    return fail(tr!("message.foundry_settlements.medicine_default_help", "Groups: colonist or prisoner."));
+                    return fail(tr!("message.foundry_settlements.medicine_default_help", "Groups: colonist, prisoner, guest or animal."));
                 }
                 say(host, trx!("message.foundry_settlements.medicine_default_set", "Default %s medicine policy set to %s.", lit(group.to_ascii_lowercase()), text(&policy.label())));
                 Ok(1)

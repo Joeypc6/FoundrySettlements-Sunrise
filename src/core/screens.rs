@@ -101,6 +101,10 @@ pub enum Click {
     Order { id: ColonistId, order: super::prison::Order },
     /// Give a colonist an outfit policy (anything, worker, soldier).
     Outfit { id: ColonistId, preset: super::garments::Preset },
+    /// MED: cycle a colonist's medicine rule (right click: back).
+    MedicineRule { id: ColonistId },
+    /// MED: cycle a camp-default medicine rule (right click: back).
+    MedicineDefault { group: super::medical_policy::MedGroup },
     /// Give or take an armour piece or weapon on a colonist's gear slot.
     GearSlot { id: ColonistId, slot: Slot },
     CargoDrop { id: ColonistId, slot: usize, snapshot: Vec<u8> },
@@ -527,6 +531,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         Click::Outfit { id, preset } => {
             camp.set_outfit(*id, super::wardrobe::preset_name(*preset));
+            Some(screen)
+        }
+        Click::MedicineRule { id } => {
+            camp.cycle_medicine_rule(*id, right);
+            Some(screen)
+        }
+        Click::MedicineDefault { group } => {
+            camp.cycle_medicine_default(*group, right);
             Some(screen)
         }
         Click::GearSlot { .. } | Click::BatterySlot { .. } => Some(screen),

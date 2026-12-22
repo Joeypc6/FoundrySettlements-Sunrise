@@ -166,7 +166,7 @@ pub fn on_captured(camp: &mut Camp, record_id: u32, cot: Pos, now: u64) -> Optio
     let cap = prison::capture_of(seed, u64::from(id.0), Kind::Raider, Some(rec.info.faction), true, false, Some(cot))?;
     let prisoner = Prisoner { was_turned_captive: true, was_colonist: true, ..cap.prisoner };
     restored.prisoner = Some(prisoner);
-    restored.medicine_policy = camp.default_prisoner_med;
+    restored.medicine_follows = true;
     restored.status = line!("status.foundry_settlements.prisoner", "Prisoner");
     camp.next_id = camp.next_id.max(id.0 + 1);
     camp.colonists.push(restored);

@@ -612,6 +612,19 @@ impl CreatureBody {
         self.blood_loss = (self.blood_loss - vanilla_amount * 0.03).max(0.0);
     }
 
+    /// Whether there is a wound a tending would help.
+    pub fn needs_tend(&self) -> bool {
+        self.parts.iter().any(|p| !p.missing && (p.damage > 1e-4 || p.bleed > 0.0))
+    }
+
+    /// Dresses the wounds with a treatment of quality `q`: bleeding slows and some health returns.
+    pub fn tend(&mut self, q: f32) {
+        for p in &mut self.parts {
+            p.bleed *= (1.0 - q).clamp(0.0, 1.0);
+        }
+        self.heal(4.0 * q);
+    }
+
     pub fn pain(&self) -> f32 {
         let total: f32 = self.parts.iter().map(|p| p.damage).sum();
         let scale = (LOAD_FOR_ZERO * self.health_scale).max(1.0);

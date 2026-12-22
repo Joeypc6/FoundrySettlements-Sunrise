@@ -5,6 +5,7 @@ use super::super::rescue::{self, RESCUE_XP, bed_occupied, free_bed, is_on_bed};
 use super::super::{ANIMAL_BED, AnimalData, HerdAnimal, Order, Owner, handle_of};
 use crate::core::camp::{Camp, Task, TaskKind};
 use crate::core::jobs::{Action, JobKey};
+use crate::core::medical_policy::MedicinePolicy;
 use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Pos, Reason, Vec3, Work, World};
 use std::collections::HashMap;
 use std::path::Path;
@@ -16,6 +17,7 @@ struct RescueWorld {
     colonists: HashMap<ColonistId, Vec3>,
     animal_data: HashMap<u64, AnimalData>,
     carries: Vec<(ColonistId, u64, Option<Pos>)>,
+    cargo: Counts,
 }
 
 impl World for RescueWorld {
@@ -40,7 +42,16 @@ impl World for RescueWorld {
         None
     }
     fn cargo(&self, _c: ColonistId) -> Counts {
-        Counts::new()
+        self.cargo.clone()
+    }
+    fn consume(&mut self, _c: ColonistId, item: &str) -> Result<(), Reason> {
+        match self.cargo.get_mut(item) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                Ok(())
+            }
+            _ => Err(Reason::WaitingFor(item.to_owned())),
+        }
     }
     fn take(&mut self, _c: ColonistId, _from: Pos, _face: Face, _item: &str, _n: u32) -> Result<u32, Reason> {
         Ok(0)
@@ -295,4 +306,33 @@ fn animal_bed_assets_and_recipe_match_spec() {
     assert!(recipe.contains("#minecraft:wool"));
     assert!(recipe.contains("#minecraft:planks"));
     assert!(recipe.contains("foundry_settlements:animal_bed"));
+}
+
+#[test]
+fn laying_a_hurt_animal_tends_it_only_as_the_animal_rule_allows() {
+    let body: crate::core::health::CreatureBody = serde_json::from_value(serde_json::json!({
+        "plan_id": "quadruped", "health_scale": 1.0, "bleeds": true,
+        "parts": [{"name": "torso", "max_hp": 40.0, "damage": 20.0, "bleed": 0.5, "coverage": 1.0}]
+    }))
+    .unwrap();
+    let herbal = crate::core::body::HERBAL_MEDICINE;
+    let lay = |policy: MedicinePolicy, carried: u32| {
+        let (mut camp, handler) = camp_with_handler();
+        camp.default_animal_med = policy;
+        let bed = [2, 64, 0];
+        let mut w = RescueWorld::default();
+        w.blocks.insert(bed, ANIMAL_BED.to_owned());
+        w.colonists.insert(handler, [2.0, 64.0, 0.0]);
+        w.animal_data.insert(10, AnimalData { owner: Some(Owner::Colony(7)), body: Some(body.clone()), ..Default::default() });
+        w.cargo.insert(herbal.to_owned(), carried);
+        rescue::act(&mut camp, 0, &mut w, &Action::LayAnimal { target: 10, to: bed }, 100).expect("lay down");
+        (w.animal_data[&10].body.clone().unwrap(), w.cargo[herbal])
+    };
+    let (untended, left) = lay(MedicinePolicy::NoCare, 1);
+    assert_eq!((untended, left), (body.clone(), 1));
+    let (bare, left) = lay(MedicinePolicy::NoMedicine, 1);
+    assert!(bare.bleed_rate() < body.bleed_rate() && left == 1);
+    let (dressed, left) = lay(MedicinePolicy::Herbal, 1);
+    assert!(dressed.bleed_rate() < body.bleed_rate() && dressed.parts[0].damage < body.parts[0].damage);
+    assert_eq!(left, 0);
 }
