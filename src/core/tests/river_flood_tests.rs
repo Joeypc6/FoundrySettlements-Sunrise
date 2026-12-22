@@ -13,6 +13,12 @@ struct River {
 }
 
 impl World for River {
+    fn eat(&mut self, _c: ColonistId, _item: &str) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn sleep(&mut self, _c: ColonistId, _bed: Option<Pos>) -> Result<(), Reason> {
+        Ok(())
+    }
     fn event_flood_river(&self, _center: Pos, _radius: i32) -> Option<Pos> {
         Some([0, 63, 0])
     }

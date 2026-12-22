@@ -202,7 +202,7 @@ impl Camp {
 
     /// The masterwork letter and pride of colonist `i`, when what they made is Excellent or better.
     pub(crate) fn masterwork_made(&mut self, i: usize, quality: Quality, now: u64) {
-        if quality < Quality::Excellent {
+        if !self.event_settings().enabled || quality < Quality::Excellent {
             return;
         }
         let Some(def) = self.event_registry().get("masterwork").cloned() else {

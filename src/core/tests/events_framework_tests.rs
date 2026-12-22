@@ -355,6 +355,11 @@ fn shipped_event_files_parse_and_validate() {
         "bandit_camp",
         "faction_politics",
         "airship_trader",
+        "disease_outbreak",
+        "faction_demand",
+        "peace_talks",
+        "wild_person",
+        "heart_attack",
         "river_flood",
     ] {
         assert!(shipped.get(key).is_some(), "missing shipped event {key}");
