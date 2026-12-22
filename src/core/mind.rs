@@ -674,7 +674,7 @@ impl Camp {
             w.dismiss(id);
             self.remove(id);
             // B-4: the others mourn one who left (friends grieve, rivals rejoice).
-            self.on_colonist_lost(id, now);
+            self.on_colonist_lost(id, &name, now);
             self.rt.last_pos.remove(&id);
             if kind == BreakKind::RunWild {
                 self.rt.jail.notes.push(line!("message.foundry_settlements.ran_wild", "%s ran off into the wild and is gone.", name));

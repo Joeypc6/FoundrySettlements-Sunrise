@@ -706,3 +706,60 @@ fn pickup_spot_prefers_safe_margin_over_outer_rim_and_still_uses_ledge_rim() {
     assert_eq!(stand, Some([2, 1, 0]));
     assert!(gap2(pickup_center([2, 1, 0]), loose) > 4.41);
 }
+
+/// A floor wide enough for a walk of twenty with a road beside the straight way.
+fn road_land(road_z: i32, road: bool) -> (Vec<Pos>, Vec<Pos>) {
+    let mut land = Land::default();
+    land.fill([-2, 0, -12], [22, 0, 12], &[FULL]);
+    let cost = move |p: Pos| if road && p[2] == road_z { 2.0 / 3.0 } else { 1.0 };
+    let (read, at) = (land.read(), mid([0, 1, 0], 1.0));
+    let path = find_on_roads(&read, Some(&cost), at, [20, 1, 0], Traversal::default()).unwrap();
+    assert!(path.complete);
+    let on_road = path.nodes.iter().copied().filter(|p| p[2] == road_z).collect();
+    (path.nodes, on_road)
+}
+
+#[test]
+fn a_path_takes_a_road_beside_it() {
+    let (nodes, on_road) = road_land(3, true);
+    assert!(on_road.len() >= 10, "{nodes:?}");
+    assert_eq!(nodes.last(), Some(&[20, 1, 0]), "it leaves the road for its target");
+    assert!(road_land(3, false).1.is_empty());
+}
+
+#[test]
+fn a_road_too_far_off_is_left_alone() {
+    let (nodes, on_road) = road_land(11, true);
+    assert!(on_road.is_empty(), "{nodes:?}");
+}
+
+#[test]
+fn without_road_preference_the_path_is_straight() {
+    let mut land = Land::default();
+    land.fill([-2, 0, -12], [22, 0, 12], &[FULL]);
+    let path = find_on_roads(&land.read(), None, mid([0, 1, 0], 1.0), [20, 1, 0], Traversal::default()).unwrap();
+    assert!(path.nodes.iter().all(|p| p[2] == 0), "{:?}", path.nodes);
+}
+
+#[test]
+fn a_long_way_without_roads_still_arrives() {
+    let read = |p: Pos| if p[1] == 0 { Cell { solid: Some((0.0, 1.0)), ..Cell::AIR } } else { Cell::AIR };
+    let path = find_on_roads(&read, Some(&|_| 1.0), [0.5, 1.0, 0.5], [150, 1, 0], Traversal::default()).unwrap();
+    assert!(path.complete);
+}
+
+#[test]
+fn a_walker_plans_again_when_road_preference_changes() {
+    let mut land = Land::default();
+    land.fill([-2, 0, -12], [22, 0, 12], &[FULL]);
+    let cost = |p: Pos| if p[2] == 3 { 2.0 / 3.0 } else { 1.0 };
+    let (read, at) = (land.read(), mid([0, 1, 0], 1.0));
+    let mut walker = Walker::default();
+    let z = |order: &Order| match order {
+        Order::Follow(nodes) => nodes.iter().map(|p| p[2]).max(),
+        _ => None,
+    };
+    let (plain, _) = walker.drive_on_roads(&read, None, at, [20, 1, 0], 0, Traversal::default());
+    let (roads, _) = walker.drive_on_roads(&read, Some(&cost), at, [20, 1, 0], 1, Traversal::default());
+    assert_eq!((z(&plain), z(&roads)), (Some(0), Some(3)));
+}

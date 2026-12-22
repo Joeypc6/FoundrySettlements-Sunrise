@@ -1,9 +1,7 @@
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::Arc;
 
 use mod_api::*;
-use crate::core::titles::{Title, built_in_titles, parse_titles};
-
-static DATA: LazyLock<RwLock<Arc<Vec<Title>>>> = LazyLock::new(|| RwLock::new(Arc::new(built_in_titles())));
+use crate::core::titles::{parse_titles, set_data};
 
 struct Reload;
 
@@ -22,7 +20,7 @@ impl ServerReloadListener for Reload {
             }
         }
         let titles = titles.into_values().collect();
-        Ok(Box::new(move || *DATA.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(titles)))
+        Ok(Box::new(move || set_data(titles)))
     }
 }
 
@@ -32,8 +30,4 @@ pub fn add_reload_listener(listeners: &mut dyn ServerReloadListeners) {
         .zip(FileToIdConverter::json("titles").ok())
         .is_some_and(|(id, files)| listeners.add_listener(id, files, Arc::new(Reload)).is_ok());
     if !added { log::error!("foundry: could not register the title data reload listener"); }
-}
-
-pub fn data() -> Arc<Vec<Title>> {
-    Arc::clone(&DATA.read().unwrap_or_else(|e| e.into_inner()))
 }

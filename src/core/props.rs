@@ -72,6 +72,7 @@ fn resolve_tag(spec: &str) -> String {
 
 const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/animal_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/animal_sleeping_spot.json"),
     include_str!("../../data/foundry_settlements/recipe/battery_buffer_ulv_1.json"),
     include_str!("../../data/foundry_settlements/recipe/battery_buffer_lv_1.json"),
     include_str!("../../data/foundry_settlements/recipe/battery_buffer_mv_1.json"),
@@ -107,6 +108,7 @@ const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/sculpture_large.json"),
     include_str!("../../data/foundry_settlements/recipe/sculpture_small.json"),
     include_str!("../../data/foundry_settlements/recipe/shingles.json"),
+    include_str!("../../data/foundry_settlements/recipe/rf_converter.json"),
     include_str!("../../data/foundry_settlements/recipe/solar_panel_ulv.json"),
     include_str!("../../data/foundry_settlements/recipe/steam_turbine_lv.json"),
     include_str!("../../data/foundry_settlements/recipe/timber_frame.json"),

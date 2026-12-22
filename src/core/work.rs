@@ -322,6 +322,9 @@ impl Camp {
         if !self.can(issuer, perm) || !super::claims::Claim::of(self).holds(pos) {
             return Err(Reason::Protected);
         }
+        if matches!(kind, BlockOrderKind::Place { item, .. } if item == super::rf_converter::RF_CONVERTER_BLOCK) && super::research_effects::converter_gate(self).is_err() {
+            return Err(Reason::Refused("research needed".into()));
+        }
         let live = w.block(pos);
         let own_block = |id: &str| id.starts_with("foundry_settlements:");
         let ours = live.id().is_some_and(own_block) || matches!(kind, BlockOrderKind::Break { expect, .. } if own_block(expect));
@@ -797,7 +800,7 @@ impl Camp {
             if hospital && !(c.sick && c.asleep) && !on_ground {
                 continue;
             }
-            let Some(pick) = choose_medicine_for(&c.body, c.medicine_policy, &|m| self.stock(w, m)) else { continue };
+            let Some(pick) = choose_medicine_for(&c.body, self.medicine_policy_of(c), &|m| self.stock(w, m)) else { continue };
             let Some(pos) = w.colonist_pos(c.id) else { continue };
             if self.raids.active.is_some() && !super::defence::in_shelter(self, c, block_of(pos)) {
                 continue;

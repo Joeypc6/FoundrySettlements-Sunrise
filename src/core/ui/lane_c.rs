@@ -5,6 +5,7 @@
 
 use super::build::Targets;
 use super::ids::{Act, Id};
+use super::recipe_tree::RecipeRef;
 use super::view::{Body, Txt};
 use super::{orders, research, rooms};
 use crate::core::{ColonistId, Pos};
@@ -86,6 +87,8 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Option<Click>> {
             Act::DamageRepair if matches!(t.screen, Screen::WorkOrders(_)) => Click::DamageRepair { building: *e.damaged.get(row)? },
             Act::RequestHandIn if t.screen == Screen::Requests => Click::RequestHandIn(*e.requests.get(row)?),
             Act::RequestWithdraw if t.screen == Screen::Requests => Click::RequestWithdraw(*e.requests.get(row)?),
+            Act::OrderRecipe if matches!(t.screen, Screen::WorkOrders(_)) => Click::Open(Screen::MakeList(Some(*e.orders.get(row)?))),
+            Act::RequestRecipe if t.screen == Screen::Requests => Click::Open(Screen::Recipe(RecipeRef::Request(*e.requests.get(row)?))),
             // Rooms.
             Act::RoomSelect if matches!(t.screen, Screen::Rooms | Screen::Room(_)) => Click::Open(Screen::Room(rooms::key_at(e, row)?)),
             Act::RoomOwner if matches!(t.screen, Screen::Rooms | Screen::Room(_)) => Click::Open(Screen::Colonist(*e.owners.get(row)?)),

@@ -335,6 +335,17 @@ pub const FOUNDRY_NODES: &[FoundryNode] = &[
         requires: &[],
         icon: "minecraft:carved_pumpkin",
     },
+    // MED4: appended, so earlier nodes keep their order and rows.
+    FoundryNode {
+        id: "foundry/advanced_medicine",
+        name: "Advanced Medicine",
+        blurb: "Smiths make advanced medicine",
+        parent: Some("foundry/bionics"),
+        costs: &[("minecraft:diamond", 64)],
+        building: Some(("university", 5)),
+        requires: &[],
+        icon: "foundry_settlements:advanced_medicine",
+    },
 ];
 
 /// The camp's old eight topics: the Foundry node it became, the other nodes it marks done (a hut it

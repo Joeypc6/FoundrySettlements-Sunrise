@@ -95,6 +95,8 @@ pub struct PowerView {
     pub shed_count: u32,
     pub burnt_cables: u32,
     pub broken_machines: u32,
+    pub external_rf_in: u32,
+    pub external_eu: u32,
 }
 
 impl PowerView {
@@ -117,7 +119,16 @@ pub fn power_view(camp: &Camp) -> PowerView {
         shed_count: p.shed_count,
         burnt_cables: p.burnt_cables,
         broken_machines: p.broken_machines,
+        external_rf_in: p.external_rf_in,
+        external_eu: p.external_eu,
     }
+}
+
+/// Converter supply, listed apart from the colony's own generators.
+pub fn external_readout(p: &PowerView) -> Option<Txt> {
+    (p.external_rf_in > 0 || p.external_eu > 0).then(|| {
+        crate::line!("screen.foundry_settlements.hall_power_external", "External (RF converters): %s RF/t in, %s EU/t", p.external_rf_in, p.external_eu).into()
+    })
 }
 
 pub fn power_readout(p: &PowerView) -> Txt {

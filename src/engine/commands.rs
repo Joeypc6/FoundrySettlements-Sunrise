@@ -1058,8 +1058,8 @@ fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(Stri
 /// `/foundry fabricate <item> [count]`: puts pieces on the fabrication order (research gated), or takes them off.
 fn fabricate(host: &mut dyn ServerHost, source: &CommandSource, item: String, count: i32) -> Answer {
     with_camp(host, source, |host, camp| {
-        let Some(def) = crate::core::bionics::find(&item) else {
-            let names: Vec<&str> = crate::core::bionics::DEFS.iter().filter(|d| d.is_craftable()).map(|d| crate::core::short(d.id)).collect();
+        let Some(def) = crate::core::fabrication::find(&item) else {
+            let names: Vec<&str> = crate::core::fabrication::products().filter(|d| d.craftable).map(|d| crate::core::short(d.id)).collect();
             return fail(tr!("message.foundry_settlements.fabricate_unknown", "The bench makes: %s", names.join(", ")));
         };
         let left = if count < 0 {
@@ -1534,7 +1534,7 @@ pub fn all() -> Vec<CommandRegistration> {
                     lines.push(trx!(
                         "message.foundry_settlements.roster_row",
                         "%s (lv %s, %s): %s | food %s rest %s | %s",
-                        lit(c.name.clone()),
+                        super::lang::txt(&camp.shown_name(c)),
                         lit(c.level().to_string()),
                         job,
                         text(&c.status),
@@ -1583,6 +1583,11 @@ pub fn all() -> Vec<CommandRegistration> {
             let raw = word(cmd, "policy").unwrap_or_default().to_owned();
             with_camp(host, source, |host, camp| {
                 let id = colonist(camp, &name)?;
+                if raw.eq_ignore_ascii_case("default") {
+                    camp.follow_medicine_default(id);
+                    say(host, tr!("message.foundry_settlements.medicine_policy_follows", "%s follows the colony medicine default now.", name));
+                    return Ok(1);
+                }
                 let Some(policy) = crate::core::medical_policy::MedicinePolicy::parse(&raw) else {
                     return fail(tr!("message.foundry_settlements.medicine_policy_help", "Medicine policies: no_care, no_medicine, herbal, medicine, advanced, smart."));
                 };
@@ -1599,7 +1604,7 @@ pub fn all() -> Vec<CommandRegistration> {
                     return fail(tr!("message.foundry_settlements.medicine_policy_help", "Medicine policies: no_care, no_medicine, herbal, medicine, advanced, smart."));
                 };
                 if !camp.set_default_medicine_policy(&group, policy) {
-                    return fail(tr!("message.foundry_settlements.medicine_default_help", "Groups: colonist or prisoner."));
+                    return fail(tr!("message.foundry_settlements.medicine_default_help", "Groups: colonist, prisoner, guest or animal."));
                 }
                 say(host, trx!("message.foundry_settlements.medicine_default_set", "Default %s medicine policy set to %s.", lit(group.to_ascii_lowercase()), text(&policy.label())));
                 Ok(1)
@@ -2009,7 +2014,7 @@ pub fn all() -> Vec<CommandRegistration> {
                     return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
                 };
                 let c = &camp.colonists[i];
-                let titles = super::colonist_titles::data();
+                let titles = crate::core::titles::data();
                 let earned = crate::core::titles::earned_titles(&titles, &c.title_progress, crate::core::World::time(w) / 24_000);
                 let mut lines = vec![tr!("message.foundry_settlements.titles_header", "Titles for %s:", c.name)];
                 for title in earned {

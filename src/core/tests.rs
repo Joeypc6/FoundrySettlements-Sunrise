@@ -2481,6 +2481,9 @@ fn doctor_treats_an_injured_colonist() {
     let p = &camp.colonists[1];
     assert!(remembers(p, |e| matches!(e, EventKind::Treated { .. })));
     assert!(p.bonds.colonist(doc.0) > 0, "the patient likes the doctor");
+    let visit = camp.recent.visit.as_ref().expect("the finished visit is recorded");
+    assert_eq!((&visit.doctor, &visit.patient), (&camp.colonists[0].name, &camp.colonists[1].name));
+    assert!(camp.recent.made.is_none());
 }
 
 #[test]
@@ -4541,6 +4544,7 @@ mod shield_tests;
 mod crawl_tests;
 mod escape_tests;
 mod carried_tests;
+mod journal_tests;
 mod bed_feeding_tests;
 
 mod fishing_tests;
@@ -4587,6 +4591,7 @@ mod triage6_tests;
 mod triage7_tests;
 mod part_spoil_camp_tests;
 mod bench_tests;
+mod advanced_medicine_tests;
 mod loiter_tests;
 mod idle_work_tests;
 mod work_spot_tests;
@@ -4620,6 +4625,7 @@ mod food_rebalance_tests;
 mod bed_convert_tests;
 mod bed_definition_tests;
 mod crops_tests;
+mod care_scenario_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {
@@ -4701,7 +4707,7 @@ fn recruiting_credits_the_talking_warden_else_any_warden() {
 #[test]
 fn every_built_in_title_counter_has_a_place_that_records_it() {
     let sources = [
-        include_str!("camp.rs"), include_str!("jail.rs"), include_str!("raid_fate.rs"), include_str!("animals/jobs.rs"), include_str!("titles.rs"),
+        include_str!("camp.rs"), include_str!("jail.rs"), include_str!("journal.rs"), include_str!("raid_fate.rs"), include_str!("animals/jobs.rs"), include_str!("titles.rs"),
     ].concat();
     for title in titles::built_in_titles() {
         let call = format!("record(\"{}\"", title.condition.counter);

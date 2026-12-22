@@ -478,7 +478,7 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
     }
 
     // 2. Otherwise rescue a downed tamed animal of the colony onto a free animal bed.
-    if camp.rt.animal_beds.is_empty() {
+    if crate::core::animals::rescue::rest_places(camp).next().is_none() {
         return None;
     }
     let mut occupied_animal_beds = claimed_beds;
@@ -495,7 +495,7 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
         }
         let Some(ap) = ae.position(host) else { continue };
         let bp = [ap[0].floor() as i32, ap[1].floor() as i32, ap[2].floor() as i32];
-        if camp.rt.animal_beds.contains(&bp) {
+        if crate::core::animals::rescue::rest_places(camp).any(|p| p == bp) {
             occupied_animal_beds.push(bp);
             continue;
         }
@@ -506,7 +506,9 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
         if d2 > RESCUE_SEEK_RANGE * RESCUE_SEEK_RANGE {
             continue;
         }
-        let Some(bed) = core::pick_animal_bed(ap, &camp.rt.animal_beds, &occupied_animal_beds) else {
+        let Some(bed) = core::pick_animal_bed(ap, &camp.rt.animal_beds, &occupied_animal_beds)
+            .or_else(|| core::pick_animal_bed(ap, &camp.rt.animal_spots, &occupied_animal_beds))
+        else {
             continue;
         };
         if best_animal.is_none_or(|(bd, _, _)| d2 < bd) {
@@ -601,7 +603,7 @@ fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, an
                 if let Some(camp) = camp_by_colony_mut(&mut state.camps, job.colony_id) {
                     if let Some(ci) = camp.colonists.iter().position(|c| c.id == cid) {
                         camp.settle_in_bed(ci, job.bed, now);
-                        camp.on_colonist_rescued(cid, now);
+                        camp.on_colonist_rescued_by(cid, crate::core::journal::Rescuer::Animal, now);
                         state.dirty = true;
                     }
                 }

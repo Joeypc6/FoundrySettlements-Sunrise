@@ -30,6 +30,7 @@ pub mod citizens;
 pub mod wound_wire;
 mod wound_layers;
 mod wound_render;
+pub mod mob_wounds;
 pub mod climate;
 pub mod commands;
 pub mod corpse_render;
@@ -110,6 +111,7 @@ pub mod preview;
 pub mod prone;
 pub mod recipes;
 pub mod resync;
+pub mod roads;
 pub mod rooms;
 pub mod screens;
 pub mod sculpture_stack;
@@ -223,6 +225,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     revival::register(r);
     citizens::register(r);
     corpse_render::register(r);
+    mob_wounds::register(r);
     townhall::register(r);
     keys::register(r);
     draft::register(r);
@@ -246,6 +249,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     raiders::register(r);
     raider_goals::register(r);
     filth::register(r);
+    roads::register(r);
     // FIRE-F2
     fire::register(r);
     burns::register(r);
@@ -651,6 +655,16 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             for note in std::mem::take(&mut camp.rt.jail.notes) {
                 tell(host, &camp, || lang::text(&note));
             }
+            if time % 20 == 0 {
+                let titles = crate::core::titles::data();
+                for (name, title) in camp.new_titles(&titles, time / 24_000) {
+                    state.dirty = true;
+                    tell(host, &camp, || {
+                        let earned = lang::trt(&title.lang_key, &title.id, Vec::new());
+                        lang::trt("message.foundry_settlements.title_earned", "%s earned the title %s", vec![lang::lit(name.clone()), earned])
+                    });
+                }
+            }
             colonist_requests::tick(host, &mut camp, time);
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
@@ -716,10 +730,13 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     // FACTIONS-EVO S3
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
+    mob_wounds::sync(host, level, time);
     preview::sync(host, level, time);
     zone_tool::sync_overlays(host, level, time);
     // FILTH-FL3
     filth::slow_pass(host, level, time);
+    // ROADS (#240)
+    roads::speed_pass(host, level, time);
     // BURN2
     burns::tick(host, level, time);
     // Last, so a panic in earlier tick work cannot roll back a placed contribution while its credit stays.

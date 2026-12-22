@@ -1,7 +1,7 @@
 //! Animal bed and rescue (spec 5.5). H4.
 
 use super::butcher::CARRY_LIFT_TICKS;
-use super::{ANIMAL_BED, Order, Owner};
+use super::{ANIMAL_BED, ANIMAL_SLEEPING_SPOT, Order, Owner};
 use crate::core::camp::{Camp, TaskKind, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::{Counts, Pos, Reason, Vec3, Work, World, manhattan};
@@ -13,8 +13,22 @@ pub fn is_on_bed(pos: Vec3, bed: Pos) -> bool {
     at == bed || [at[0], at[1] - 1, at[2]] == bed
 }
 
+/// Recovery multiplier of the block an animal rests on; `None` if it is no resting place.
+pub fn rest_bonus(block: &str) -> Option<f32> {
+    match block {
+        ANIMAL_BED => Some(2.0),
+        ANIMAL_SLEEPING_SPOT => Some(1.5),
+        _ => None,
+    }
+}
+
+/// Every animal bed and sleeping spot of the camp, beds first.
+pub fn rest_places(camp: &Camp) -> impl Iterator<Item = Pos> + '_ {
+    camp.rt.animal_beds.iter().chain(&camp.rt.animal_spots).copied()
+}
+
 fn has_bed(camp: &Camp, w: &dyn World, bed: Pos) -> bool {
-    w.block(bed).id() == Some(ANIMAL_BED) || camp.rt.animal_beds.contains(&bed)
+    w.block(bed).id().and_then(rest_bonus).is_some() || rest_places(camp).any(|p| p == bed)
 }
 
 pub fn bed_occupied(camp: &Camp, bed: Pos, exclude_handle: Option<u64>) -> bool {
@@ -38,12 +52,13 @@ pub fn bed_occupied(camp: &Camp, bed: Pos, exclude_handle: Option<u64>) -> bool 
 }
 
 pub fn free_bed(camp: &Camp, from: Pos, exclude_handle: Option<u64>, extra_taken: &[Pos]) -> Option<Pos> {
-    camp.rt
-        .animal_beds
-        .iter()
-        .copied()
-        .filter(|bed| !extra_taken.contains(bed) && !bed_occupied(camp, *bed, exclude_handle))
-        .min_by_key(|bed| (manhattan(from, *bed), *bed))
+    let nearest = |beds: &[Pos]| {
+        beds.iter()
+            .copied()
+            .filter(|bed| !extra_taken.contains(bed) && !bed_occupied(camp, *bed, exclude_handle))
+            .min_by_key(|bed| (manhattan(from, *bed), *bed))
+    };
+    nearest(&camp.rt.animal_beds).or_else(|| nearest(&camp.rt.animal_spots))
 }
 
 fn belongs_to_camp(camp: &Camp, w: &dyn World, handle: u64) -> bool {
@@ -54,7 +69,7 @@ fn belongs_to_camp(camp: &Camp, w: &dyn World, handle: u64) -> bool {
 }
 
 pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
-    if !camp.rt.animal_rules.animals || !camp.rt.animal_rules.downed || camp.rt.animal_beds.is_empty() {
+    if !camp.rt.animal_rules.animals || !camp.rt.animal_rules.downed || rest_places(camp).next().is_none() {
         return;
     }
     let mut reserved_beds = Vec::new();
@@ -68,7 +83,7 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
         if camp.rt.carried_animal.contains_key(&animal.handle) {
             continue;
         }
-        if camp.rt.animal_beds.iter().any(|&bed| is_on_bed(animal.pos, bed)) {
+        if rest_places(camp).any(|bed| is_on_bed(animal.pos, bed)) {
             continue;
         }
         let at = block_of(animal.pos);
@@ -91,9 +106,9 @@ pub(crate) fn stage(
     i: usize,
     job: &Job,
     w: &dyn World,
-    _cargo: &Counts,
+    cargo: &Counts,
     stages: &mut Vec<Stage>,
-    _reserved: &mut Vec<(Pos, String, u32)>,
+    reserved: &mut Vec<(Pos, String, u32)>,
 ) -> Result<(), Reason> {
     let (JobKey::RescueAnimal { target, bed }, Detail::RescueAnimal { .. }) = (&job.key, &job.detail) else {
         return Err(Reason::Refused("unknown job".into()));
@@ -111,6 +126,7 @@ pub(crate) fn stage(
         }
     }
     let from = super::seen(camp, *target).map(|c| block_of(c.pos)).unwrap_or(job.at);
+    super::tend::fetch(camp, w, *target, job.at, cargo, stages, reserved);
     stages.push(Stage::timed(from, Action::CarryAnimal { target: *target, to: *bed }, CARRY_LIFT_TICKS));
     stages.push(Stage::new(*bed, Action::LayAnimal { target: *target, to: *bed }));
     Ok(())
@@ -135,6 +151,7 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
     camp.rt.carried_animal.remove(target);
     if let Some(mut data) = w.animal_data(*target) {
         data.order = Order::Free;
+        super::tend::apply(camp, i, w, &mut data);
         let _ = w.set_animal_data(*target, &data);
     }
     if let Some(row) = camp.herd.iter_mut().find(|r| super::handle_of(r.uuid) == *target) {

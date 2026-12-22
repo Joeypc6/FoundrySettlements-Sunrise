@@ -117,6 +117,12 @@ pub struct Rules {
     pub filth_weathering: bool,
     /// Off: rubble slows colonists only.
     pub rubble_slows_players: bool,
+    /// Walking speed on a road block, in percent (100..=300).
+    pub road_speed_percent: i32,
+    /// Off: paths ignore roads.
+    pub road_preference: bool,
+    /// Players get the road speed too.
+    pub road_speed_players: bool,
     /// Off: builders hold no queue; every block start comes from the planner.
     pub task_queue: bool,
     // REPAIR-RP1
@@ -317,6 +323,8 @@ pub struct Rules {
     pub events_weather: bool,
     // ORES (#232)
     pub ore_worldgen: bool,
+    /// Plain biome titles of Traveler's Titles; never shown inside a colony.
+    pub biome_titles: bool,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -438,6 +446,9 @@ impl Default for Rules {
             filth_blood_percent: 100,
             filth_weathering: true,
             rubble_slows_players: true,
+            road_speed_percent: 150,
+            road_preference: true,
+            road_speed_players: false,
             task_queue: true,
             // REPAIR-RP1
             repair_ghosts: true,
@@ -610,6 +621,7 @@ impl Default for Rules {
             events_weather: true,
             // ORES (#232)
             ore_worldgen: true,
+            biome_titles: false,
         }
     }
 }
@@ -621,7 +633,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 228] = [
+const KEYS: [(&str, Kind); 232] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -689,6 +701,10 @@ const KEYS: [(&str, Kind); 228] = [
     ("filth_blood_percent", Kind::Int(0, 300)),
     ("filth_weathering", Kind::Bool),
     ("rubble_slows_players", Kind::Bool),
+    // ROADS (#240)
+    ("road_speed_percent", Kind::Int(100, 300)),
+    ("road_preference", Kind::Bool),
+    ("road_speed_players", Kind::Bool),
     ("task_queue", Kind::Bool),
     // REPAIR-RP1
     ("repair_ghosts", Kind::Bool),
@@ -872,6 +888,7 @@ const KEYS: [(&str, Kind); 228] = [
     ("events_weather", Kind::Bool),
     // ORES (#232)
     ("ore_worldgen", Kind::Bool),
+    ("titles.biome", Kind::Bool),
 ];
 
 impl Rules {
@@ -887,6 +904,7 @@ impl Rules {
             "debug_away_speed" => &mut self.debug_away_speed,
             "op_bypass_level" => &mut self.op_bypass_level,
             "max_placed_parts" => &mut self.max_placed_parts,
+            "road_speed_percent" => &mut self.road_speed_percent,
             // FACTIONS-EVO
             "evolution_time_weight" => &mut self.evolution_time_weight,
             "evolution_colony_weight" => &mut self.evolution_colony_weight,
@@ -1037,6 +1055,8 @@ impl Rules {
             "filth" => &mut self.filth,
             "filth_weathering" => &mut self.filth_weathering,
             "rubble_slows_players" => &mut self.rubble_slows_players,
+            "road_preference" => &mut self.road_preference,
+            "road_speed_players" => &mut self.road_speed_players,
             "task_queue" => &mut self.task_queue,
             // REPAIR-RP1
             "repair_ghosts" => &mut self.repair_ghosts,
@@ -1133,6 +1153,7 @@ impl Rules {
             "events_weather" => &mut self.events_weather,
             // ORES (#232)
             "ore_worldgen" => &mut self.ore_worldgen,
+            "titles.biome" => &mut self.biome_titles,
             _ => return None,
         })
     }
@@ -1228,6 +1249,7 @@ impl Rules {
     pub fn decode(text: &str) -> Rules {
         let mut rules: Rules = serde_json::from_str(text).unwrap_or_default();
         rules.hand_min_efficiency_percent = rules.hand_min_efficiency_percent.clamp(0, 100);
+        rules.road_speed_percent = rules.road_speed_percent.clamp(100, 300);
         rules
     }
 }

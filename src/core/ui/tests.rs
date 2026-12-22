@@ -82,7 +82,7 @@ pub(crate) fn sample_citizens(n: usize) -> View {
         body: Body::Citizens(
             (0..n)
                 .map(|i| CitizenRow {
-                    name: format!("{} the {}", names[i % names.len()], i),
+                    name: Txt::lit(format!("{} the {}", names[i % names.len()], i)),
                     job: job(jobs[i % jobs.len()]),
                     mood: [-60, -20, 5, 30, 70][i % 5],
                     health: Some((20 - (i as u16 % 7), 20)),
@@ -660,7 +660,10 @@ fn every_window_text_exists_in_english_and_german() {
         let mut keys = vec![];
         view.title.keys(&mut keys);
         match &view.body {
-            Body::Citizens(rows) => rows.iter().for_each(|r| r.job.keys(&mut keys)),
+            Body::Citizens(rows) => rows.iter().for_each(|r| {
+                r.name.keys(&mut keys);
+                r.job.keys(&mut keys)
+            }),
             Body::Permissions(p) => p.ranks.iter().chain(p.players.iter().map(|x| &x.1)).for_each(|t| t.keys(&mut keys)),
             _ => {}
         }
