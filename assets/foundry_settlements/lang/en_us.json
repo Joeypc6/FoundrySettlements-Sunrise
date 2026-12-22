@@ -3370,6 +3370,7 @@
   "ui.foundry_settlements.event_mob_migration": "Passing herd (%s)",
   "ui.foundry_settlements.event_mob_sniffer": "Passing sniffer (%s)",
   "ui.foundry_settlements.event_mob_undead": "Undead night (%s)",
+  "message.foundry_settlements.mobs_event_day": "Cannot start %s by day.",
   "message.foundry_settlements.mobs_event_disabled": "Mob event %s is disabled.",
   "message.foundry_settlements.mobs_event_during_raid": "Cannot start a mob event during a raid.",
   "message.foundry_settlements.mobs_event_peaceful": "Cannot start %s on Peaceful difficulty.",

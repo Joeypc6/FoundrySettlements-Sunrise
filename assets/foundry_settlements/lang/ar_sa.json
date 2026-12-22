@@ -3384,6 +3384,7 @@
   "ui.foundry_settlements.event_mob_migration": "قطيع عابر (%s)",
   "ui.foundry_settlements.event_mob_sniffer": "سنيفر عابر (%s)",
   "ui.foundry_settlements.event_mob_undead": "ليلة الموتى (%s)",
+  "message.foundry_settlements.mobs_event_day": "لا يمكن بدء %s في النهار.",
   "message.foundry_settlements.mobs_event_disabled": "حدث الوحوش %s معطّل.",
   "message.foundry_settlements.mobs_event_during_raid": "لا يمكن بدء حدث وحوش أثناء غارة.",
   "message.foundry_settlements.mobs_event_peaceful": "لا يمكن بدء %s على صعوبة سلمي.",

@@ -3370,6 +3370,7 @@
   "ui.foundry_settlements.event_mob_migration": "Durchziehende Herde (%s)",
   "ui.foundry_settlements.event_mob_sniffer": "Durchziehender Schnüffler (%s)",
   "ui.foundry_settlements.event_mob_undead": "Nacht der Untoten (%s)",
+  "message.foundry_settlements.mobs_event_day": "%s kann nicht am Tag starten.",
   "message.foundry_settlements.mobs_event_disabled": "Mob-Ereignis %s ist deaktiviert.",
   "message.foundry_settlements.mobs_event_during_raid": "Während eines Überfalls kann kein Mob-Ereignis starten.",
   "message.foundry_settlements.mobs_event_peaceful": "%s kann auf Friedlich nicht starten.",

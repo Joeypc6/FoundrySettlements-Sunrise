@@ -3384,6 +3384,7 @@
   "ui.foundry_settlements.event_mob_migration": "Geçen sürü (%s)",
   "ui.foundry_settlements.event_mob_sniffer": "Geçen sniffer (%s)",
   "ui.foundry_settlements.event_mob_undead": "Ölüler gecesi (%s)",
+  "message.foundry_settlements.mobs_event_day": "%s gündüz başlatılamaz.",
   "message.foundry_settlements.mobs_event_disabled": "Canavar olayı %s devre dışı.",
   "message.foundry_settlements.mobs_event_during_raid": "Baskın sırasında canavar olayı başlatılamaz.",
   "message.foundry_settlements.mobs_event_peaceful": "%s Barışçıl zorlukta başlatılamaz.",
