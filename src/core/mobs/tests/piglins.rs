@@ -49,7 +49,7 @@ fn capability_table() {
     }
     assert_eq!((Piglins.faction_type(), Piglins.start(), Piglins.currency()), (FactionType::Outlanders, -20.0, Some("minecraft:gold_ingot")));
     assert_eq!((Illagers.faction_type(), Illagers.start(), Illagers.currency()), (FactionType::Enemy, -100.0, None));
-    assert_eq!(FactionKind::CivilGuild.currency(), Some("minecraft:emerald"));
+    assert_eq!(FactionKind::CivilGuild.currency(), Some(crate::core::silver::SILVER));
     assert!(Illagers.locked() && !Piglins.locked());
     for k in [Piglins, Illagers] {
         assert!(k.trader_kinds().is_empty() && k.culture().is_none(), "{k:?}");
