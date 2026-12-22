@@ -25,8 +25,6 @@ pub const ALLY_AT: f32 = 75.0;
 pub const DRIFT_DOWN: f32 = 0.4;
 /// Per day, goodwill below the natural minimum rises by this.
 pub const DRIFT_UP: f32 = 0.2;
-/// One emerald is this many silver (O12: 1 goodwill per 50 emeralds traded).
-pub const SILVER_PER_EMERALD: f32 = 10.0;
 /// Silver traded per goodwill point.
 pub const SILVER_PER_TRADE_POINT: f32 = 500.0;
 /// Days between two caravan calls to one faction.
@@ -240,7 +238,7 @@ impl FactionKind {
         match self {
             FactionKind::Piglins => Some("minecraft:gold_ingot"),
             FactionKind::Illagers => None,
-            _ => Some("minecraft:emerald"),
+            _ => Some(super::silver::SILVER),
         }
     }
 
@@ -517,7 +515,7 @@ pub struct Faction {
     /// When a caravan was last called from it.
     #[serde(default)]
     pub last_call: Option<u64>,
-    /// Emeralds traded and not yet worth a point.
+    /// Silver traded and not yet worth a point.
     #[serde(default)]
     pub trade_rest: u32,
     /// The leader's name (the world roster's).
@@ -791,14 +789,14 @@ impl FactionBook {
         true
     }
 
-    /// Trade: +1 goodwill per 500 silver traded (50 emeralds); returns the points given.
-    pub fn add_trade(&mut self, id: u8, emeralds: u32, now: u64) -> f32 {
-        let per = (SILVER_PER_TRADE_POINT / SILVER_PER_EMERALD) as u32;
+    /// Trade: +1 goodwill per 500 silver traded; returns the points given.
+    pub fn add_trade(&mut self, id: u8, silver: u32, now: u64) -> f32 {
+        let per = SILVER_PER_TRADE_POINT as u32;
         let Some(f) = self.get_mut(id) else { return 0.0 };
         if f.locked() {
             return 0.0;
         }
-        let total = f.trade_rest.saturating_add(emeralds);
+        let total = f.trade_rest.saturating_add(silver);
         f.trade_rest = total % per;
         let points = total / per;
         if points == 0 {
@@ -807,9 +805,17 @@ impl FactionBook {
         self.change_goodwill(id, points as f32, Why::Trade, now).delta
     }
 
-    /// A gift of emeralds; returns the points given.
-    pub fn gift(&mut self, id: u8, emeralds: u32, now: u64) -> f32 {
-        self.gift_silver(id, emeralds as f32 * SILVER_PER_EMERALD, now)
+    /// A gift of silver; returns the points given.
+    pub fn gift(&mut self, id: u8, silver: u32, now: u64) -> f32 {
+        self.gift_silver(id, silver as f32, now)
+    }
+
+    pub(crate) fn scale_trade_rest(&mut self, by: u32) {
+        for id in 0..=u8::MAX {
+            if let Some(f) = self.get_mut(id) {
+                f.trade_rest = f.trade_rest.saturating_mul(by);
+            }
+        }
     }
 
     pub fn gift_silver(&mut self, id: u8, silver: f32, now: u64) -> f32 {

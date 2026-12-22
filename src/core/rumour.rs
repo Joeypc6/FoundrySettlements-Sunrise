@@ -20,7 +20,7 @@ use super::prison_camp;
 use super::raids::{self, Culture};
 use super::turned::{self, TurnedSpawn};
 use super::rules::Rules;
-use super::traders::{self, EMERALD};
+use super::traders::{self, SILVER};
 use super::{BlockView, ColonistId, Line, Pos, Vec3, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -174,22 +174,22 @@ pub fn best_spy_faction(camp: &Camp, captor: u8, cost: i32) -> Option<(u8, Strin
         .map(|f| (f.id, f.name.clone()))
 }
 
-fn count_emeralds(camp: &Camp, w: &dyn World) -> u32 {
+fn count_silver(camp: &Camp, w: &dyn World) -> u32 {
     camp.rt
         .stockpiles
         .iter()
         .filter_map(|&p| w.container(p))
-        .map(|c| c.get(EMERALD).copied().unwrap_or(0))
+        .map(|c| c.get(SILVER).copied().unwrap_or(0))
         .sum()
 }
 
-fn take_emeralds(camp: &Camp, w: &mut dyn World, cost: u32) {
+fn take_silver(camp: &Camp, w: &mut dyn World, cost: u32) {
     let mut left = cost;
     for &p in &camp.rt.stockpiles {
         if left == 0 {
             break;
         }
-        left -= w.stock_take(p, EMERALD, left).min(left);
+        left -= w.stock_take(p, SILVER, left).min(left);
     }
 }
 
@@ -247,18 +247,18 @@ fn process_one_spy(camp: &mut Camp, w: &mut dyn World, record_id: u32, player: u
         };
         camp.factions.change_goodwill(fid, -(cost as f32), Why::Spy, now);
     } else {
-        let cost = camp.rt.rules.captive_spy_emeralds.max(0) as u32;
-        let have = count_emeralds(camp, w);
+        let cost = camp.rt.rules.captive_spy_silver.max(0) as u32;
+        let have = count_silver(camp, w);
         if have < cost {
             camp.rt.jail.notes.push(line!(
                 "error.foundry_settlements.ransom_short",
-                "Not enough emeralds in the stockpile: need %s, have %s.",
+                "Not enough silver in the stockpile: need %s, have %s.",
                 cost,
                 have
             ));
             return;
         }
-        take_emeralds(camp, w, cost);
+        take_silver(camp, w, cost);
     }
     let sleeper = if let Some(rev) = camp.kidnapped[idx].reveal.as_mut() {
         rev.spied = true;

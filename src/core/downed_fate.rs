@@ -255,9 +255,9 @@ pub struct Kidnapped {
     pub demanded: bool,
 }
 
-/// Ransom in emeralds: 60 + 10 x level.
+/// Ransom in silver: 600 + 100 x level.
 pub fn ransom_cost(level: u32) -> u32 {
-    60 + 10 * level
+    600 + 100 * level
 }
 
 impl Kidnapped {

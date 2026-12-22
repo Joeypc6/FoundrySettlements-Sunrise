@@ -210,6 +210,7 @@ pub mod screens;
 pub mod sculpture;
 pub mod sculpture_materials;
 pub mod site;
+pub mod silver;
 pub mod sites;
 pub mod station_contention;
 pub mod stock;

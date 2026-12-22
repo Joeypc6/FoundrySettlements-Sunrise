@@ -187,11 +187,6 @@
     "yield": 40,
     "min_tool_tier": "stone",
     "explosion_resistance": 3.0,
-    "trade_value": 3,
-    "trader_pool": {
-      "kind": "bulk",
-      "lot": 20
-    },
     "worldgen": {
       "feature": "foundry_settlements:ore_silver",
       "vein_size": 9,

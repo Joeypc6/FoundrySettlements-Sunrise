@@ -19,7 +19,7 @@ use super::prison_camp::{
     self, BUILD_RADIUS, ESCORT_LAG_RADIUS, OutpostSite, TRAVEL_BLOCKS_PER_HOUR,
 };
 use super::raid_run;
-use super::traders::{self, EMERALD};
+use super::traders::{self, SILVER};
 use super::{BlockView, ColonistId, Line, Pos, Vec3, WORKS, Work, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,7 @@ pub const RESCUE_OFFER_EXPIRY_HOURS: u64 = 48;
 /// Captive-clock hours after accepting before scouts bring the outpost reveal.
 pub const RESCUE_SCOUT_HOURS: u64 = 12;
 /// Stockpile cost to send rescue scouts.
-pub const RESCUE_EMERALDS: u32 = 8;
+pub const RESCUE_SILVER: u32 = 80;
 pub const RESCUE_BREAD: u32 = 8;
 pub const BREAD: &str = "minecraft:bread";
 
@@ -344,20 +344,20 @@ fn process_one_accept(camp: &mut Camp, w: &mut dyn World, name: &str, player: u1
     if rec.state != CaptiveState::Held || rec.reveal.is_some() {
         return;
     }
-    let have_emeralds = count_item(camp, w, EMERALD);
+    let have_silver = count_item(camp, w, SILVER);
     let have_bread = count_item(camp, w, BREAD);
-    if have_emeralds < RESCUE_EMERALDS || have_bread < RESCUE_BREAD {
+    if have_silver < RESCUE_SILVER || have_bread < RESCUE_BREAD {
         camp.rt.jail.notes.push(line!(
             "error.foundry_settlements.quest_short",
-            "Not enough supplies in the stockpile: need %s emeralds and %s bread (have %s emeralds, %s bread).",
-            RESCUE_EMERALDS,
+            "Not enough supplies in the stockpile: need %s silver and %s bread (have %s silver, %s bread).",
+            RESCUE_SILVER,
             RESCUE_BREAD,
-            have_emeralds,
+            have_silver,
             have_bread
         ));
         return;
     }
-    take_item(camp, w, EMERALD, RESCUE_EMERALDS);
+    take_item(camp, w, SILVER, RESCUE_SILVER);
     take_item(camp, w, BREAD, RESCUE_BREAD);
     camp.quest_state.rescue_accepted = true;
     camp.quests[qi].until = camp
@@ -365,8 +365,8 @@ fn process_one_accept(camp: &mut Camp, w: &mut dyn World, name: &str, player: u1
         .saturating_add(RESCUE_SCOUT_HOURS.saturating_mul(HOUR_TICKS));
     camp.rt.jail.notes.push(line!(
         "message.foundry_settlements.quest_scouts_sent",
-        "Scouts left with %s emeralds and %s bread to find %s (%s h).",
-        RESCUE_EMERALDS,
+        "Scouts left with %s silver and %s bread to find %s (%s h).",
+        RESCUE_SILVER,
         RESCUE_BREAD,
         rec_name,
         RESCUE_SCOUT_HOURS
@@ -423,10 +423,10 @@ fn try_offer_rescue(camp: &mut Camp) {
         camp.quest_state.rescue_accepted = false;
         camp.rt.jail.notes.push(line!(
             "message.foundry_settlements.quest_rescue_offered",
-            "%s asks you to find %s (%s emeralds, %s bread; /foundry quest accept %s).",
+            "%s asks you to find %s (%s silver, %s bread; /foundry quest accept %s).",
             offerer_name,
             rec_name,
-            RESCUE_EMERALDS,
+            RESCUE_SILVER,
             RESCUE_BREAD,
             cmd_name
         ));

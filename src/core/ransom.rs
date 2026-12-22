@@ -6,7 +6,7 @@ use super::downed_fate;
 use super::kidnap::{self, CaptiveState, Demand, FLAG_DEMAND_MADE, KidnappedRecord, News, NewsKind};
 use super::permissions::Action;
 use super::rules::Rules;
-use super::traders::EMERALD;
+use super::traders::SILVER;
 use super::{Line, World};
 use crate::line;
 
@@ -33,22 +33,22 @@ pub fn hours_left(record: &KidnappedRecord) -> Option<u32> {
     (record.hours < d.until).then(|| d.until - record.hours)
 }
 
-fn count_emeralds(camp: &Camp, w: &dyn World) -> u32 {
+fn count_silver(camp: &Camp, w: &dyn World) -> u32 {
     camp.rt
         .stockpiles
         .iter()
         .filter_map(|&p| w.container(p))
-        .map(|c| c.get(EMERALD).copied().unwrap_or(0))
+        .map(|c| c.get(SILVER).copied().unwrap_or(0))
         .sum()
 }
 
-fn take_emeralds(camp: &Camp, w: &mut dyn World, cost: u32) {
+fn take_silver(camp: &Camp, w: &mut dyn World, cost: u32) {
     let mut left = cost;
     for &p in &camp.rt.stockpiles {
         if left == 0 {
             break;
         }
-        left -= w.stock_take(p, EMERALD, left).min(left);
+        left -= w.stock_take(p, SILVER, left).min(left);
     }
 }
 
@@ -78,7 +78,7 @@ fn open_demand(camp: &mut Camp, idx: usize) -> Line {
     let cmd_name = name.replace(' ', "_");
     line!(
         "message.foundry_settlements.ransom_demand",
-        "%s demand %s emeralds for %s (%s h left; /foundry ransom pay %s).",
+        "%s demand %s silver for %s (%s h left; /foundry ransom pay %s).",
         who,
         amount,
         name,
@@ -117,7 +117,7 @@ pub(crate) fn event_offer(camp: &mut Camp, selection: u64) -> Option<Line> {
     let cmd_name = name.replace(' ', "_");
     Some(line!(
         "message.foundry_settlements.ransom_offer",
-        "%s offers %s back for %s emeralds (%s h left; /foundry ransom pay %s).",
+        "%s offers %s back for %s silver (%s h left; /foundry ransom pay %s).",
         who,
         name,
         amount,
@@ -202,7 +202,7 @@ fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, playe
             super::captive_thoughts::on_learned_death(camp, id, &name, now);
             camp.rt.jail.notes.push(line!(
                 "message.foundry_settlements.ransom_dead",
-                "No emeralds were taken: word came back that %s is already dead.",
+                "No silver were taken: word came back that %s is already dead.",
                 name
             ));
             captivity::close_record(camp, idx, NewsKind::Dead, now);
@@ -215,17 +215,17 @@ fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, playe
         }
     }
     let cost = demand.amount;
-    let have = count_emeralds(camp, w);
+    let have = count_silver(camp, w);
     if have < cost {
         camp.rt.jail.notes.push(line!(
             "error.foundry_settlements.ransom_short",
-            "Not enough emeralds in the stockpile: need %s, have %s.",
+            "Not enough silver in the stockpile: need %s, have %s.",
             cost,
             have
         ));
         return;
     }
-    take_emeralds(camp, w, cost);
+    take_silver(camp, w, cost);
     let rec = &mut camp.kidnapped[idx];
     let captive_name = rec.info.name.clone();
     rec.demand = None;
@@ -235,7 +235,7 @@ fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, playe
     rec.news = News { what: NewsKind::Alive, hour: rec.hours };
     camp.rt.jail.notes.push(line!(
         "message.foundry_settlements.ransom_paid",
-        "%s was ransomed for %s emeralds and is on the way home.",
+        "%s was ransomed for %s silver and is on the way home.",
         captive_name,
         cost
     ));

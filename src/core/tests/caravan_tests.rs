@@ -187,7 +187,7 @@ fn caravan_and_on_caravan_colonists_survive_save_reload() {
                 mode: TravelMode::PlayerLed { player_uuid: 42 },
                 destination: [500, 64, 200],
                 members: vec![c0],
-                emeralds: 25,
+                silver: 25,
                 ..Default::default()
             },
             100,
@@ -200,7 +200,7 @@ fn caravan_and_on_caravan_colonists_survive_save_reload() {
     assert_eq!(loaded.caravans.len(), 1);
     let car = loaded.caravan(id).unwrap();
     assert_eq!(car.state, CaravanState::Outbound);
-    assert_eq!(car.emeralds, 25);
+    assert_eq!(car.silver, 25);
     assert_eq!(car.members, vec![c0]);
     assert_eq!(car.departed_tick, 200);
     assert!(car.eta_tick > 200);

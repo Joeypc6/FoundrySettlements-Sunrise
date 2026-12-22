@@ -1,4 +1,4 @@
-use crate::core::traders::{ENCHANTED_BOOK, EMERALD, Offer, UNITS, parse_book_move, sell_kind_mult, value};
+use crate::core::traders::{ENCHANTED_BOOK, SILVER, Offer, parse_book_move, sell_kind_mult, value};
 use crate::core::Line;
 use crate::core::mobs::piglins::SADDLED_STRIDER;
 use crate::line;
@@ -145,7 +145,7 @@ pub fn needs_components(item: &str) -> bool {
 
 /// Value units in one of `currency`.
 fn unit(currency: &str) -> Option<u32> {
-    if currency == EMERALD { Some(UNITS) } else { value(currency).filter(|v| *v > 0) }
+    if currency == SILVER { Some(1) } else { value(currency).filter(|v| *v > 0) }
 }
 
 /// Value units of one `item` as a mob seller prices it.

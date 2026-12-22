@@ -158,6 +158,7 @@ fn is_material(s: &str) -> bool {
                 | "charcoal"
                 | "diamond"
                 | "emerald"
+                | "silver"
                 | "lapis_lazuli"
                 | "redstone"
                 | "quartz"

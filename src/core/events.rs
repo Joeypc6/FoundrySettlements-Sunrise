@@ -291,7 +291,7 @@ pub fn hireable(camp: &Camp, w: &mut dyn World, now: u64, edge: Pos, caravan: bo
     let (skill, level) = skills(r);
     let name = pick_name(camp, roll(r ^ 0x4817));
     let uuid = w.guest_spawn(&format!("{name} (looking for work)"), centre(edge)).map_err(|_| ())?;
-    let fee = level * 8 + (r >> 20) as u32 % 6;
+    let fee = level * 80 + (r >> 20) as u32 % 60;
     let stay = if caravan { super::traders::STAY } else { STAY_MAX };
     let faction = camp.factions.pick_friendly(roll(r ^ 0xFAC), 1);
     Ok(Guest { uuid, name, role: Role::Hireable { skill, level, fee, tavern: !caravan }, arrived: now, leaves: now + stay, caravan, edge, faction, ..Guest::default() })

@@ -19,7 +19,7 @@ use crate::core::raid_fate;
 use crate::core::rules::Rules;
 use crate::core::rumour;
 use crate::core::screens::{Live, Screen};
-use crate::core::traders::{Caravan, EMERALD, Kind as TraderKind};
+use crate::core::traders::{Caravan, SILVER, Kind as TraderKind};
 use crate::core::turned::{self, TurnedSpawn};
 use crate::core::ui::build;
 use crate::core::ui::paper::Row;
@@ -374,8 +374,8 @@ fn spy_charges_once_and_is_exact() {
     let (mut camp, mut w, rid) = setup_camp_with_captive("Ada", FactionKind::Barbarians.slot());
     let chest = [2, 64, 2];
     camp.rt.stockpiles.push(chest);
-    w.stock.insert(chest, Counts::from([(EMERALD.to_owned(), 50)]));
-    camp.rt.rules.captive_spy_emeralds = 20;
+    w.stock.insert(chest, Counts::from([(SILVER.to_owned(), 50)]));
+    camp.rt.rules.captive_spy_silver = 20;
     camp.rt.rules.captive_spy_goodwill = 10;
 
     rumour::deliver(&mut camp, &mut w, rid, 49_000, false).unwrap();
@@ -386,7 +386,7 @@ fn spy_charges_once_and_is_exact() {
     rumour::queue_spy(&mut camp, rid, OWNER, false).unwrap();
     rumour::pass(&mut camp, &mut w, 49_200);
 
-    let left = w.stock.get(&chest).and_then(|c| c.get(EMERALD)).copied().unwrap_or(0);
+    let left = w.stock.get(&chest).and_then(|c| c.get(SILVER)).copied().unwrap_or(0);
     assert_eq!(left, 30, "charged exactly once (50 - 20 = 30)");
     assert!(camp.kidnapped[0].reveal.as_ref().unwrap().spied);
     assert!(
@@ -420,8 +420,8 @@ fn kidnap_tick_drains_spy_queue_and_requests_letter_redraw() {
     let (mut camp, mut w, rid) = setup_camp_with_captive("Dana", FactionKind::Barbarians.slot());
     let chest = [2, 64, 2];
     camp.rt.stockpiles.push(chest);
-    w.stock.insert(chest, Counts::from([(EMERALD.to_owned(), 50)]));
-    camp.rt.rules.captive_spy_emeralds = 20;
+    w.stock.insert(chest, Counts::from([(SILVER.to_owned(), 50)]));
+    camp.rt.rules.captive_spy_silver = 20;
     rumour::deliver(&mut camp, &mut w, rid, 49_000, false).unwrap();
     rumour::force_sleeper(&mut camp, "Dana", true).unwrap();
 
@@ -432,7 +432,7 @@ fn kidnap_tick_drains_spy_queue_and_requests_letter_redraw() {
     assert!(camp.rt.captivity.spy_queue.is_empty(), "queue drained without waiting for social_pass");
     assert!(camp.kidnapped[0].reveal.as_ref().unwrap().spied);
     assert_eq!(camp.rt.captivity.spy_redraw, vec![rid]);
-    let left = w.stock.get(&chest).and_then(|c| c.get(EMERALD)).copied().unwrap_or(0);
+    let left = w.stock.get(&chest).and_then(|c| c.get(SILVER)).copied().unwrap_or(0);
     assert_eq!(left, 30);
 }
 

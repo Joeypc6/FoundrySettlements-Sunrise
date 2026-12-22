@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// The save format's version.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = super::silver::SILVER_VERSION;
 /// Ticks between planning passes.
 pub const PLAN_EVERY: u64 = 40;
 /// Ticks between dispatch passes.
@@ -991,6 +991,9 @@ pub struct Sister {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Camp {
     pub version: u32,
+    /// Set by the silver migration until the stockpiled emeralds are exchanged.
+    #[serde(default)]
+    pub treasury_in_emeralds: bool,
     pub owner: u128,
     pub name: String,
     /// The camp's building style (a MineColonies theme such as `medievaloak`): its huts are built
@@ -1319,7 +1322,7 @@ const GIFTS: [(&str, u32); 6] = [
     ("minecraft:wheat", 16),
     ("minecraft:iron_ingot", 4),
     ("minecraft:cooked_beef", 6),
-    ("minecraft:emerald", 2),
+    ("foundry_settlements:silver", 20),
     ("minecraft:gold_ingot", 3),
 ];
 
@@ -1331,6 +1334,7 @@ impl Camp {
     pub fn new(owner: u128, name: &str, center: Pos) -> Camp {
         Camp {
             version: VERSION,
+            treasury_in_emeralds: false,
             owner,
             name: name.to_owned(),
             style: None,
@@ -6982,6 +6986,7 @@ pub fn decode_all(text: &str) -> Result<Vec<Camp>, String> {
     camps.iter_mut().for_each(Camp::migrate_permissions);
     camps.iter_mut().for_each(Camp::migrate_passions);
     camps.iter_mut().for_each(|c| c.research.migrate());
+    camps.iter_mut().for_each(Camp::migrate_silver);
     Ok(camps)
 }
 
@@ -6994,6 +6999,7 @@ pub fn decode(text: &str) -> Result<Camp, String> {
     camp.migrate_permissions();
     camp.migrate_passions();
     camp.research.migrate();
+    camp.migrate_silver();
     Ok(camp)
 }
 

@@ -2,7 +2,7 @@
 //! 60-day year, six or more days apart, none in the first five days; a friendly neighbourhood sends
 //! more), a lead trader the player talks to (`/foundry trade`), the colony sells at 60% of an item's
 //! value and buys at 140% (better with the talker's skill), the trader's purse is limited, and the
-//! currency is vanilla emeralds (the stockpile is the treasury). Four kinds of caravan: bulk goods, a
+//! currency is Foundry silver (the stockpile is the treasury). Four kinds of caravan: bulk goods, a
 //! combat supplier, exotic wares, a slaver (sells captives into a free prison cell, where the warden
 //! can recruit them: the `jail.rs` path). Some visitors can be hired.
 //!
@@ -33,10 +33,7 @@ pub const FIRST_DAY: u64 = 5;
 pub const MIN_GAP_DAYS: u64 = 6;
 /// How long a caravan stays.
 pub const STAY: u64 = DAY;
-/// The currency.
-pub const EMERALD: &str = "minecraft:emerald";
-/// Value units in one emerald.
-pub const UNITS: u32 = 10;
+pub use super::silver::{EMERALD, SILVER};
 /// The colony sells to a trader at this share of the value, and buys from one at this multiple.
 pub const SELL_MULT: f64 = 0.6;
 pub const BUY_MULT: f64 = 1.4;
@@ -84,14 +81,14 @@ impl Kind {
         }
     }
 
-    /// Emeralds the trader carries.
+    /// Silver the trader carries.
     pub fn purse(self, r: u64) -> u32 {
         let (lo, span): (u32, u32) = match self {
-            Kind::Bulk => (80, 60),
-            Kind::Combat => (60, 50),
-            Kind::Exotic => (160, 100),
-            Kind::Slaver => (100, 80),
-            Kind::TaxCollector => (120, 80),
+            Kind::Bulk => (800, 600),
+            Kind::Combat => (600, 500),
+            Kind::Exotic => (1_600, 1_000),
+            Kind::Slaver => (1_000, 800),
+            Kind::TaxCollector => (1_200, 800),
         };
         lo + (r % span as u64) as u32
     }
@@ -175,7 +172,7 @@ impl Kind {
     }
 
     pub fn accepts_item(self, item: &str) -> bool {
-        if item == EMERALD || value(item).is_none() {
+        if item == SILVER || value(item).is_none() {
             return false;
         }
         if self == Kind::TaxCollector {
@@ -234,7 +231,7 @@ pub fn is_furniture(item: &str) -> bool {
 }
 
 pub fn is_precious(item: &str) -> bool {
-    if item == EMERALD {
+    if item == SILVER {
         return false;
     }
     let s = short(item);
@@ -254,10 +251,12 @@ pub fn sell_kind_mult(item: &str) -> f64 {
     }
 }
 
-/// An item's value in units (ten make an emerald); `None`: the trader won't take it.
+/// An item's value in silver; `None`: the trader won't take it.
 pub fn value(item: &str) -> Option<u32> {
     let item = parse_book_move(item).map_or(item, |(id, _, _)| id);
     Some(match item {
+        SILVER => return None,
+        EMERALD => super::silver::PER_EMERALD,
         "minecraft:cobblestone" => 1,
         "minecraft:wheat"
         | "minecraft:carrot"
@@ -313,9 +312,9 @@ pub fn value(item: &str) -> Option<u32> {
         "foundry_settlements:herbal_medicine" => 55,
         "foundry_settlements:medicine" => 150,
         "foundry_settlements:advanced_medicine" => 400,
-        // The colony sim's 2 800 silver at 30 to the emerald is about 90 emeralds to buy (640 x 1.4 / 10).
+        // About 900 silver to buy (640 x 1.4).
         i if RELIC_PARTS.contains(&i) => RELIC_VALUE,
-        // Revival serum: ~140 emeralds to buy (1000 x 1.4 / 10), rarer and pricier than relic parts.
+        // Revival serum: ~1400 silver to buy, rarer and pricier than relic parts.
         i if i == super::revival::SERUM_ITEM => REVIVAL_SERUM_VALUE,
         _ => return super::ores::trade_value(item),
     })
@@ -327,7 +326,7 @@ const RELIC_VALUE: u32 = 640;
 pub const RELIC_PARTS: [&str; 3] = ["foundry_settlements:relic_arm", "foundry_settlements:relic_leg", "foundry_settlements:relic_eye"];
 /// One exotic caravan in this many brings a relic part.
 pub const RELIC_ONE_IN: u64 = 8;
-/// What a revival serum is worth, in value units (~140 emeralds to buy at level 1).
+/// What a revival serum is worth, in value units (~1400 silver to buy at level 1).
 const REVIVAL_SERUM_VALUE: u32 = 1000;
 /// One exotic caravan in this many brings a revival serum (rarer than relic parts).
 pub const REVIVAL_SERUM_ONE_IN: u64 = 12;
@@ -388,24 +387,24 @@ pub fn social_mult(level: u32) -> f64 {
     1.0 + 0.03 * f64::from(level.clamp(1, 10) - 1)
 }
 
-/// Emeralds the colony gets for `n` of `item` (rounded down; 0: not worth the trip).
+/// Silver the colony gets for `n` of `item` (rounded down; 0: not worth the trip).
 pub fn sell_price(item: &str, n: u32, level: u32) -> Option<u32> {
     let v = value(item)?;
-    Some((f64::from(v) * f64::from(n) * SELL_MULT * sell_kind_mult(item) * social_mult(level) / f64::from(UNITS) + 1e-9).floor() as u32)
+    Some((f64::from(v) * f64::from(n) * SELL_MULT * sell_kind_mult(item) * social_mult(level) + 1e-9).floor() as u32)
 }
 
-/// Emeralds the colony pays for `n` of `item` (rounded up, at least one).
+/// Silver the colony pays for `n` of `item` (rounded up, at least one).
 pub fn buy_price(item: &str, n: u32, level: u32) -> Option<u32> {
     let v = value(item)?;
-    Some(((f64::from(v) * f64::from(n) * BUY_MULT / social_mult(level) / f64::from(UNITS) - 1e-9).ceil() as u32).max(1))
+    Some(((f64::from(v) * f64::from(n) * BUY_MULT / social_mult(level) - 1e-9).ceil() as u32).max(1))
 }
 
 pub fn unit_sell_value(item: &str, level: u32) -> Option<f64> {
-    Some(f64::from(value(item)?) * SELL_MULT * sell_kind_mult(item) * social_mult(level) / f64::from(UNITS))
+    Some(f64::from(value(item)?) * SELL_MULT * sell_kind_mult(item) * social_mult(level))
 }
 
 pub fn unit_buy_value(item: &str, level: u32) -> Option<f64> {
-    Some(f64::from(value(item)?) * BUY_MULT / social_mult(level) / f64::from(UNITS))
+    Some(f64::from(value(item)?) * BUY_MULT / social_mult(level))
 }
 
 pub fn prisoner_sell_price(kind: prison::Kind, level: u32) -> u32 {
@@ -414,7 +413,7 @@ pub fn prisoner_sell_price(kind: prison::Kind, level: u32) -> u32 {
         prison::Kind::Barbarian => 350,
         _ => 300,
     };
-    ((f64::from(base) * SELL_MULT * social_mult(level) / f64::from(UNITS) + 1e-9).floor() as u32).max(1)
+    ((f64::from(base) * SELL_MULT * social_mult(level) + 1e-9).floor() as u32).max(1)
 }
 
 pub fn animal_value(kind: &str) -> u32 {
@@ -427,10 +426,10 @@ pub fn animal_value(kind: &str) -> u32 {
 }
 
 pub fn animal_sell_price(kind: &str, level: u32) -> u32 {
-    ((f64::from(animal_value(kind)) * SELL_MULT * social_mult(level) / f64::from(UNITS) + 1e-9).floor() as u32).max(1)
+    ((f64::from(animal_value(kind)) * SELL_MULT * social_mult(level) + 1e-9).floor() as u32).max(1)
 }
 
-/// How many of `item` one click sells: the fewest that pay at least an emerald (all of a dear item is one).
+/// How many of `item` one click sells: the fewest that pay at least one silver (all of a dear item is one).
 pub fn sell_lot(item: &str) -> u32 {
     (1..=64).find(|n| sell_price(item, *n, 1).is_some_and(|p| p >= 1)).unwrap_or(64)
 }
@@ -473,7 +472,7 @@ pub struct Caravan {
     pub uuid: u128,
     pub arrived: u64,
     pub leaves: u64,
-    /// Emeralds the trader has left to pay with.
+    /// Silver the trader has left to pay with.
     pub purse: u32,
     pub offers: Vec<Offer>,
     pub captives: Vec<Captive>,
@@ -613,7 +612,7 @@ pub struct CartSummary {
 /// The trade's runtime: the stockpile as the trade sees it, and the item moves still to do.
 #[derive(Clone, Debug, Default)]
 pub struct TradeRt {
-    /// Stockpile counts of the sellable items and emeralds, as of the last pass (clicks adjust it).
+    /// Stockpile counts of the sellable items and silver, as of the last pass (clicks adjust it).
     pub stock: Counts,
     /// Moves to make in the stockpile: item and signed count.
     pub moves: Vec<(String, i64)>,
@@ -679,11 +678,11 @@ impl Camp {
         let containers = self.colonist_trade_containers(w);
         let stock = |item: &str| containers.iter().map(|p| self.available(w, *p, item)).fold(0u32, u32::saturating_add);
         for (item, limit) in &self.trade.limits {
-            if item == EMERALD || parse_book_move(item).is_some() { continue; }
+            if item == SILVER || parse_book_move(item).is_some() { continue; }
             if limit.buy_to.zip(limit.sell_to).is_some_and(|(buy, sell)| buy > sell) { continue; }
             let have = stock(item);
             let buy_count = limit.buy_to.unwrap_or(0).saturating_sub(have).min(self.trader_item_count(item)).min(16);
-            let buy_count = (1..=buy_count).rev().find(|&n| buy_price(item, n, self.social_level()).is_some_and(|p| p <= stock(EMERALD))).unwrap_or(0);
+            let buy_count = (1..=buy_count).rev().find(|&n| buy_price(item, n, self.social_level()).is_some_and(|p| p <= stock(SILVER))).unwrap_or(0);
             let sell_count = limit.sell_to.map_or(0, |n| have.saturating_sub(n)).min(16);
             let sell_count = (1..=sell_count).rev().find(|&n| car.kind.accepts_item(item) && sell_price(item, n, self.social_level()).is_some_and(|p| p > 0 && p <= car.purse)).unwrap_or(0);
             let (count, buy) = if buy_count > 0 { (buy_count, true) } else { (sell_count, false) };
@@ -714,7 +713,7 @@ impl Camp {
         if buy && (self.trader_item_count(item) < count || car.purse.checked_add(price).is_none()) || !buy && (!car.kind.accepts_item(item) || car.purse < price) {
             return false;
         }
-        let (input, input_count, output, output_count) = if buy { (EMERALD, price, item, count) } else { (item, count, EMERALD, price) };
+        let (input, input_count, output, output_count) = if buy { (SILVER, price, item, count) } else { (item, count, SILVER, price) };
         let mut remaining = input_count;
         let mut take = Vec::new();
         for &pos in &containers {
@@ -895,6 +894,7 @@ impl Camp {
     fn trade_stock(&mut self, w: &mut dyn World) {
         let stockpiles = self.rt.stockpiles.clone();
         let containers = self.trade_containers();
+        self.exchange_treasury(w, &containers);
         for (item, delta) in std::mem::take(&mut self.rt.trade.moves) {
             if delta < 0 {
                 let mut left = (-delta) as u32;
@@ -943,7 +943,7 @@ impl Camp {
     /// Computes totals, net silver balance, trader silver cap, and gift excess for the pending cart.
     pub fn trade_cart_summary(&self) -> CartSummary {
         let level = self.social_level();
-        let emeralds = self.rt.trade.stock.get(EMERALD).copied().unwrap_or(0);
+        let silver = self.rt.trade.stock.get(SILVER).copied().unwrap_or(0);
         let purse = self.trade.caravan.as_ref().map_or(0, |c| c.purse);
         let mut buy_total: u32 = 0;
         let mut sell_total: u32 = 0;
@@ -994,7 +994,7 @@ impl Camp {
             trader_pays,
             gift_excess,
             colony_pays,
-            can_afford: colony_pays <= emeralds,
+            can_afford: colony_pays <= silver,
             has_cells,
         }
     }
@@ -1217,12 +1217,12 @@ impl Camp {
                     self.rt.jail.notes.push(line!("message.foundry_settlements.captive_locked", "%s was led to a cell.", name));
                 }
                 None => {
-                    self.rt.trade.moves.push((EMERALD.to_owned(), i64::from(price)));
-                    self.rt.trade.stock.entry(EMERALD.to_owned()).and_modify(|n| *n += price).or_insert(price);
+                    self.rt.trade.moves.push((SILVER.to_owned(), i64::from(price)));
+                    self.rt.trade.stock.entry(SILVER.to_owned()).and_modify(|n| *n += price).or_insert(price);
                     if let Some(c) = self.trade.caravan.as_mut() {
                         c.purse = c.purse.saturating_sub(price);
                     }
-                    self.rt.jail.notes.push(line!("message.foundry_settlements.captive_refund", "No cell was free for %s: the emeralds came back.", name));
+                    self.rt.jail.notes.push(line!("message.foundry_settlements.captive_refund", "No cell was free for %s: the silver came back.", name));
                 }
             }
         }
@@ -1281,7 +1281,7 @@ impl Camp {
 
     fn cart_adjust_item(&mut self, item: &str, delta: i32) -> Result<(), Line> {
         let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
-        if item == EMERALD {
+        if item == SILVER {
             return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
         }
         let max_buy = self.trader_item_count(item) as i32;
@@ -1348,26 +1348,26 @@ impl Camp {
 
     fn trade_act_inner(&mut self, act: &Act, all: bool, now: u64) -> Result<Line, Line> {
         let level = self.social_level();
-        let emeralds = self.rt.trade.stock.get(EMERALD).copied().unwrap_or(0);
+        let silver = self.rt.trade.stock.get(SILVER).copied().unwrap_or(0);
         match act {
             Act::Buy(i) => {
                 let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
                 let offer = car.offers.get(*i).filter(|o| o.left > 0).ok_or_else(|| line!("message.foundry_settlements.sold_out", "Sold out."))?.clone();
                 let price = buy_price(&offer.item, offer.lot, level).ok_or_else(|| line!("message.foundry_settlements.not_for_sale", "Not for sale."))?;
-                if emeralds < price {
-                    return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s emeralds.", price));
+                if silver < price {
+                    return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s silver.", price));
                 }
                 let car = self.trade.caravan.as_mut().ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
                 car.offers[*i].left -= 1;
                 car.purse += price;
                 let faction = car.faction;
                 self.factions.add_trade(faction, price, now);
-                self.rt.trade.stock.insert(EMERALD.to_owned(), emeralds - price);
+                self.rt.trade.stock.insert(SILVER.to_owned(), silver - price);
                 let base = parse_book_move(&offer.item).map_or(offer.item.as_str(), |(id, _, _)| id);
                 *self.rt.trade.stock.entry(base.to_owned()).or_default() += offer.lot;
-                self.rt.trade.moves.push((EMERALD.to_owned(), -i64::from(price)));
+                self.rt.trade.moves.push((SILVER.to_owned(), -i64::from(price)));
                 self.rt.trade.moves.push((offer.item.clone(), i64::from(offer.lot)));
-                Ok(line!("message.foundry_settlements.bought", "Bought %s %s for %s emeralds.", offer.lot, short(base).replace('_', " "), price))
+                Ok(line!("message.foundry_settlements.bought", "Bought %s %s for %s silver.", offer.lot, short(base).replace('_', " "), price))
             }
             Act::Sell(item) => {
                 let car = self.trade.caravan.as_ref().filter(|c| !c.departing).ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
@@ -1381,26 +1381,26 @@ impl Camp {
                 }
                 let price = sell_price(item, n, level).unwrap_or(0);
                 if price == 0 {
-                    return Err(line!("message.foundry_settlements.worth_nothing", "That is worth less than an emerald."));
+                    return Err(line!("message.foundry_settlements.worth_nothing", "That is worth less than one silver."));
                 }
                 if car.purse < price {
-                    return Err(line!("message.foundry_settlements.trader_poor", "%s can't pay %s emeralds (has %s).", car.name.clone(), price, car.purse));
+                    return Err(line!("message.foundry_settlements.trader_poor", "%s can't pay %s silver (has %s).", car.name.clone(), price, car.purse));
                 }
                 let car = self.trade.caravan.as_mut().ok_or_else(|| line!("message.foundry_settlements.no_caravan", "No trader is here."))?;
                 car.purse -= price;
                 let faction = car.faction;
                 self.factions.add_trade(faction, price, now);
                 self.rt.trade.stock.insert(item.clone(), have - n);
-                *self.rt.trade.stock.entry(EMERALD.to_owned()).or_default() += price;
+                *self.rt.trade.stock.entry(SILVER.to_owned()).or_default() += price;
                 self.rt.trade.moves.push((item.clone(), -i64::from(n)));
-                self.rt.trade.moves.push((EMERALD.to_owned(), i64::from(price)));
-                Ok(line!("message.foundry_settlements.sold", "Sold %s %s for %s emeralds.", n, short(item).replace('_', " "), price))
+                self.rt.trade.moves.push((SILVER.to_owned(), i64::from(price)));
+                Ok(line!("message.foundry_settlements.sold", "Sold %s %s for %s silver.", n, short(item).replace('_', " "), price))
             }
             Act::Captive(i) => {
                 let car = self.trade.caravan.as_ref().filter(|c| !c.departing && c.kind == Kind::Slaver).ok_or_else(|| line!("message.foundry_settlements.no_slaver", "No slaver is here."))?;
                 let cap = car.captives.get(*i).ok_or_else(|| line!("message.foundry_settlements.sold_out", "Sold out."))?.clone();
-                if emeralds < cap.price {
-                    return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s emeralds.", cap.price));
+                if silver < cap.price {
+                    return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s silver.", cap.price));
                 }
                 let cells = self.jail_cells();
                 let held = self.rt.trade.captives.len();
@@ -1412,18 +1412,18 @@ impl Camp {
                 car.purse += cap.price;
                 let faction = car.faction;
                 self.factions.add_trade(faction, cap.price, now);
-                self.rt.trade.stock.insert(EMERALD.to_owned(), emeralds - cap.price);
-                self.rt.trade.moves.push((EMERALD.to_owned(), -i64::from(cap.price)));
+                self.rt.trade.stock.insert(SILVER.to_owned(), silver - cap.price);
+                self.rt.trade.moves.push((SILVER.to_owned(), -i64::from(cap.price)));
                 self.rt.trade.captives.push((cap.name.clone(), cap.kind, cap.price));
-                Ok(line!("message.foundry_settlements.captive_bought", "Bought %s for %s emeralds.", cap.name, cap.price))
+                Ok(line!("message.foundry_settlements.captive_bought", "Bought %s for %s silver.", cap.name, cap.price))
             }
             Act::Hire(uuid) => {
                 let g = self.trade.guests.iter().find(|g| g.uuid == *uuid).cloned().ok_or_else(|| line!("message.foundry_settlements.no_hireling", "Nobody here is looking for work."))?;
                 let fee = g.role.hire_fee().ok_or_else(|| line!("message.foundry_settlements.no_hireling", "Nobody here is looking for work."))?;
                 let free = events::stay_done(&g, now);
                 let pay = if free { 0 } else { fee };
-                if emeralds < pay {
-                    return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s emeralds.", pay));
+                if silver < pay {
+                    return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s silver.", pay));
                 }
                 if self.colonists.iter().filter(|c| c.prisoner.is_none()).count() >= self.cap() {
                     return Err(line!("message.foundry_settlements.camp_full", "The camp is full."));
@@ -1431,10 +1431,10 @@ impl Camp {
                 // The roster entry exists now; the adapter renames the entity on its next pass.
                 self.join_guest(*uuid, now).ok_or_else(|| line!("message.foundry_settlements.camp_full", "The camp is full."))?;
                 if pay > 0 {
-                    self.rt.trade.stock.insert(EMERALD.to_owned(), emeralds - pay);
-                    self.rt.trade.moves.push((EMERALD.to_owned(), -i64::from(pay)));
+                    self.rt.trade.stock.insert(SILVER.to_owned(), silver - pay);
+                    self.rt.trade.moves.push((SILVER.to_owned(), -i64::from(pay)));
                 }
-                Ok(line!("message.foundry_settlements.guest_hired", "%s will join the camp (%s emeralds).", g.name, pay))
+                Ok(line!("message.foundry_settlements.guest_hired", "%s will join the camp (%s silver).", g.name, pay))
             }
             Act::Accept => self.accept_cart(now),
             Act::GuestPage(_)
@@ -1497,7 +1497,7 @@ impl Camp {
         }
         let summary = self.trade_cart_summary();
         if !summary.can_afford {
-            return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s emeralds.", summary.colony_pays));
+            return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s silver.", summary.colony_pays));
         }
         if !summary.has_cells {
             return Err(line!("message.foundry_settlements.no_cell", "No free prison cell for a captive."));
@@ -1569,16 +1569,16 @@ impl Camp {
         }
 
         // Settle silver / emeralds and goodwill (excess beyond trader purse becomes a gift).
-        let emeralds = self.rt.trade.stock.get(EMERALD).copied().unwrap_or(0);
+        let silver = self.rt.trade.stock.get(SILVER).copied().unwrap_or(0);
         if summary.colony_pays > 0 {
-            self.rt.trade.stock.insert(EMERALD.to_owned(), emeralds.saturating_sub(summary.colony_pays));
-            self.rt.trade.moves.push((EMERALD.to_owned(), -i64::from(summary.colony_pays)));
+            self.rt.trade.stock.insert(SILVER.to_owned(), silver.saturating_sub(summary.colony_pays));
+            self.rt.trade.moves.push((SILVER.to_owned(), -i64::from(summary.colony_pays)));
             if let Some(car) = self.trade.caravan.as_mut() {
                 car.purse = car.purse.saturating_add(summary.colony_pays);
             }
         } else if summary.trader_pays > 0 {
-            self.rt.trade.stock.insert(EMERALD.to_owned(), emeralds.saturating_add(summary.trader_pays));
-            self.rt.trade.moves.push((EMERALD.to_owned(), i64::from(summary.trader_pays)));
+            self.rt.trade.stock.insert(SILVER.to_owned(), silver.saturating_add(summary.trader_pays));
+            self.rt.trade.moves.push((SILVER.to_owned(), i64::from(summary.trader_pays)));
             if let Some(car) = self.trade.caravan.as_mut() {
                 car.purse = car.purse.saturating_sub(summary.trader_pays);
             }
@@ -1592,7 +1592,7 @@ impl Camp {
         }
         self.rt.trade.cart.clear();
         if summary.gift_excess > 0 {
-            Ok(line!("message.foundry_settlements.trade_done_gift", "Trade completed (%s emeralds as gift).", summary.gift_excess))
+            Ok(line!("message.foundry_settlements.trade_done_gift", "Trade completed (%s silver as gift).", summary.gift_excess))
         } else {
             Ok(line!("message.foundry_settlements.trade_done", "Trade completed."))
         }
@@ -1654,13 +1654,13 @@ pub fn make_captives(camp: &Camp, r: u64) -> Vec<Captive> {
                 _ => prison::Kind::Raider,
             };
             let base = match kind {
-                prison::Kind::Innocent => 25,
-                prison::Kind::Barbarian => 35,
-                _ => 30,
+                prison::Kind::Innocent => 250,
+                prison::Kind::Barbarian => 350,
+                _ => 300,
             };
             let mut name = pick_name(camp, x >> 8);
             name = format!("{name} {}", ["the Quiet", "of the Marsh", "the Tall", "Two-Rivers"][(x >> 16) as usize % 4]);
-            Captive { name, kind, price: base + ((x >> 24) % 15) as u32 }
+            Captive { name, kind, price: base + ((x >> 24) % 150) as u32 }
         })
         .collect()
 }

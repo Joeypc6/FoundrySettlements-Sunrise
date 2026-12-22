@@ -4,7 +4,7 @@ use super::camp::{Camp, block_of};
 use super::events::{Rescue, Role};
 use super::factions::{Status, Why};
 use super::permissions::Action;
-use super::traders::{Called, DAY, EMERALD};
+use super::traders::{Called, DAY, SILVER};
 use super::{Line, Pos, World, manhattan};
 use crate::line;
 
@@ -75,28 +75,28 @@ impl Camp {
         self.rt.jail.notes.push(line!("message.foundry_settlements.goodwill_moved", "%s: %s goodwill (%s).", name, crate::core::line::signed(&format!("{:+.0}", applied.delta)), why.title()));
     }
 
-    /// Emeralds from the stockpile sent as a gift; the goodwill gained.
-    pub fn send_gift(&mut self, w: &mut dyn World, faction: u8, emeralds: u32, now: u64) -> Result<f32, Line> {
+    /// Silver from the stockpile sent as a gift; the goodwill gained.
+    pub fn send_gift(&mut self, w: &mut dyn World, faction: u8, silver: u32, now: u64) -> Result<f32, Line> {
         let f = self.factions.get(faction).ok_or_else(|| line!("message.foundry_settlements.gift_nobody", "There is no such faction."))?;
         if f.locked() {
             return Err(line!("message.foundry_settlements.faction_locked", "%s never changes its mind.", f.name.clone()));
         }
         let stockpiles = self.rt.stockpiles.clone();
         let held = |p: &Pos| {
-            let kept = self.rt.reserved.get(&(*p, EMERALD.to_owned())).copied().unwrap_or(0);
-            w.container(*p).and_then(|c| c.get(EMERALD).copied()).unwrap_or(0).saturating_sub(kept)
+            let kept = self.rt.reserved.get(&(*p, SILVER.to_owned())).copied().unwrap_or(0);
+            w.container(*p).and_then(|c| c.get(SILVER).copied()).unwrap_or(0).saturating_sub(kept)
         };
         let free: Vec<(Pos, u32)> = stockpiles.iter().map(|p| (*p, held(p))).collect();
-        if free.iter().map(|(_, n)| n).sum::<u32>() < emeralds {
-            return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s emeralds.", emeralds));
+        if free.iter().map(|(_, n)| n).sum::<u32>() < silver {
+            return Err(line!("message.foundry_settlements.cant_afford", "The stockpile does not hold %s silver.", silver));
         }
-        let mut left = emeralds;
+        let mut left = silver;
         for (p, n) in free {
             if left > 0 && n > 0 {
-                left -= w.stock_take(p, EMERALD, left.min(n)).min(left);
+                left -= w.stock_take(p, SILVER, left.min(n)).min(left);
             }
         }
-        Ok(self.factions.gift(faction, emeralds - left, now))
+        Ok(self.factions.gift(faction, silver - left, now))
     }
 
     /// Asks `faction` for a caravan: -15 goodwill, once per 4 days; it sets out within a day.

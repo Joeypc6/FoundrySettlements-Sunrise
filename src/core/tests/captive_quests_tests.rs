@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::core::captive_quests::{
-    self, BREAD, NAME_REVEAL_RADIUS, QuestKind, RESCUE_BREAD, RESCUE_EMERALDS,
+    self, BREAD, NAME_REVEAL_RADIUS, QuestKind, RESCUE_BREAD, RESCUE_SILVER,
     RESCUE_OFFER_AFTER_HOURS, RESCUE_OFFER_EXPIRY_HOURS, RESCUE_SCOUT_HOURS, STRANGER_EXPIRY_HOURS,
     UNKNOWN_ENTITY_NAME,
 };
@@ -14,7 +14,7 @@ use crate::core::markers;
 use crate::core::people;
 use crate::core::prison_camp::{self, BUILD_RADIUS};
 use crate::core::raids::Spawn;
-use crate::core::traders::EMERALD;
+use crate::core::traders::SILVER;
 use std::collections::{HashMap, HashSet};
 
 const OWNER: u128 = 0xBB00_0001;
@@ -303,22 +303,22 @@ fn scouts_take_goods_once() {
     assert!(captive_quests::queue_accept(&mut camp, "Bram", OUTSIDER).is_err());
 
     // Insufficient supplies: nothing deducted, quest remains unaccepted.
-    w.set_stock(EMERALD, RESCUE_EMERALDS);
+    w.set_stock(SILVER, RESCUE_SILVER);
     w.set_stock(BREAD, RESCUE_BREAD - 1);
     captive_quests::queue_accept(&mut camp, "Bram", OWNER).expect("queued");
     captive_quests::process_queue(&mut camp, &mut w, 1_020);
     assert!(!camp.quest_state.rescue_accepted);
-    assert_eq!(w.stock_of(EMERALD), RESCUE_EMERALDS);
+    assert_eq!(w.stock_of(SILVER), RESCUE_SILVER);
     assert_eq!(w.stock_of(BREAD), RESCUE_BREAD - 1);
 
     // Stockpile has plenty; two presses before the tick only take 8 emeralds + 8 bread ONCE.
-    w.set_stock(EMERALD, 20);
+    w.set_stock(SILVER, 20);
     w.set_stock(BREAD, 20);
     captive_quests::queue_accept(&mut camp, "Bram", OWNER).expect("first press queued");
     captive_quests::queue_accept(&mut camp, "Bram", OWNER).expect("second press queued before tick");
     captive_quests::process_queue(&mut camp, &mut w, 1_040);
     assert!(camp.quest_state.rescue_accepted);
-    assert_eq!(w.stock_of(EMERALD), 20 - RESCUE_EMERALDS);
+    assert_eq!(w.stock_of(SILVER), 20 - RESCUE_SILVER);
     assert_eq!(w.stock_of(BREAD), 20 - RESCUE_BREAD);
 
     // Further accepts after acceptance are rejected.
@@ -549,12 +549,12 @@ fn queue_accept_record_takes_goods_once_and_rejects_forged() {
     assert!(captive_quests::queue_accept_record(&mut camp, 99999, OWNER).is_err());
 
     // Duplicate button clicks queue twice, but stockpile is charged only once.
-    w.set_stock(EMERALD, 20);
+    w.set_stock(SILVER, 20);
     w.set_stock(BREAD, 20);
     assert!(captive_quests::queue_accept_record(&mut camp, bob.0, OWNER).is_ok());
     assert!(captive_quests::queue_accept_record(&mut camp, bob.0, OWNER).is_ok());
     captive_quests::process_queue(&mut camp, &mut w, 1_200);
-    assert_eq!(w.stock_of(EMERALD), 20 - RESCUE_EMERALDS);
+    assert_eq!(w.stock_of(SILVER), 20 - RESCUE_SILVER);
     assert_eq!(w.stock_of(BREAD), 20 - RESCUE_BREAD);
     assert!(camp.quest_state.rescue_accepted);
     assert!(captive_quests::queue_accept_record(&mut camp, bob.0, OWNER).is_err());

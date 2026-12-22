@@ -85,14 +85,14 @@ pub fn view(camp: &Camp, record_id: u32, viewer: u128, scroll: u16) -> Option<(V
         let tone = if rev.sleeper { Tone::Bad } else { Tone::Good };
         b.push(Row::text(Txt::from(rumour::spy_verdict_line(&name, rev.sleeper)), tone));
     } else {
-        let em_cost = camp.rt.rules.captive_spy_emeralds.max(0);
+        let em_cost = camp.rt.rules.captive_spy_silver.max(0);
         let gw_cost = camp.rt.rules.captive_spy_goodwill.max(0);
         let no_rights = (!camp.can(viewer, Action::ManageHuts))
             .then(|| Txt::key("message.foundry_settlements.no_manage_huts"));
 
         b.button(
             None,
-            Txt::from(line!("ui.foundry_settlements.letter_spy_emeralds", "Pay %s emeralds", em_cost)),
+            Txt::from(line!("ui.foundry_settlements.letter_spy_silver", "Pay %s silver", em_cost)),
             no_rights.clone(),
             Click::Spy { record: record_id, use_goodwill: false },
             true,

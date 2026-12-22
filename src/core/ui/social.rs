@@ -195,7 +195,7 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                 if let (Some(demand), Some(hours_left)) = (rec.demand, ransom::hours_left(rec)) {
                     let label = Txt::from(line!(
                         "ui.foundry_settlements.social_pay_ransom",
-                        "Pay %s emeralds (%s h left)",
+                        "Pay %s silver (%s h left)",
                         demand.amount,
                         hours_left
                     ));
@@ -240,9 +240,9 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                         ));
                         let tip = Some(Txt::from(line!(
                             "ui.foundry_settlements.social_accept_quest_tip",
-                            "Find %s (%s emeralds, %s bread)",
+                            "Find %s (%s silver, %s bread)",
                             rec.info.name.clone(),
-                            captive_quests::RESCUE_EMERALDS,
+                            captive_quests::RESCUE_SILVER,
                             captive_quests::RESCUE_BREAD
                         )));
                         if !button_row(b, label, tip, Click::AcceptRescueQuest { record: rec.info.record_id }) {
@@ -601,7 +601,7 @@ mod tests {
         match &p_owner.rows[pay_idx] {
             Row::Button { label, enabled, .. } => {
                 assert!(*enabled);
-                assert_eq!(en(label), "Pay 80 emeralds (18 h left)");
+                assert_eq!(en(label), "Pay 800 silver (18 h left)");
             }
             other => panic!("expected Button, got {other:?}"),
         }
@@ -880,7 +880,7 @@ mod tests {
                 assert_eq!(en(label), "Send scouts (48 h left)");
                 assert_eq!(label.render(&de_tr), "Späher senden (48 Std.)");
                 let tip = tip.as_ref().expect("tooltip");
-                assert_eq!(en(tip), "Find Bram (8 emeralds, 8 bread)");
+                assert_eq!(en(tip), "Find Bram (80 silver, 8 bread)");
                 assert_eq!(tip.render(&de_tr), "Bram suchen (8 Smaragde, 8 Brot)");
             }
             other => panic!("expected Button, got {other:?}"),

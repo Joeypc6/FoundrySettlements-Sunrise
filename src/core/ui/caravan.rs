@@ -23,7 +23,7 @@ pub enum CaravanClick {
     ToggleMode,
     SelectKnown(usize),
     AdjustItem { item: String, step: u32 },
-    AdjustEmeralds { step: u32 },
+    AdjustSilver { step: u32 },
     Form,
     Depart(CaravanId),
     Cancel(CaravanId),
@@ -44,7 +44,7 @@ pub fn default_draft(camp: &Camp) -> CaravanDraft {
         members: Vec::new(),
         animals: Vec::new(),
         manifest: Default::default(),
-        emeralds: 0,
+        silver: 0,
         trade_orders: Vec::new(),
     }
 }
@@ -379,12 +379,12 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 *entry = entry.saturating_add(*step);
             }
         }
-        CaravanClick::AdjustEmeralds { step } => {
+        CaravanClick::AdjustSilver { step } => {
             let draft = draft_mut(camp);
             if right {
-                draft.emeralds = draft.emeralds.saturating_sub(*step);
+                draft.silver = draft.silver.saturating_sub(*step);
             } else {
-                draft.emeralds = draft.emeralds.saturating_add(*step);
+                draft.silver = draft.silver.saturating_add(*step);
             }
         }
         CaravanClick::Form => {
