@@ -3731,6 +3731,7 @@
   "ui.foundry_settlements.work_child": "Çalışamaz: henüz çocuk",
   "ui.foundry_settlements.work_hired": "Bu iş için alındı: her zaman 1",
   "ui.foundry_settlements.work_hired_as": "Görevi %s: bu iş 1'de kalır",
+  "ui.foundry_settlements.work_passion": "Tutku: %s",
   "ui.foundry_settlements.work_skill": "%s: beceri %s",
   "ui.foundry_settlements.work_click": "Sol tık: ileri, sağ tık: geri",
   "ui.foundry_settlements.work_click_simple": "Açıp kapatmak için tıkla",

@@ -7,6 +7,7 @@ use super::view::{Body, Txt, View};
 use super::wire::{MAX_STR, Reader, Writer};
 use crate::core::camp::Camp;
 use crate::core::hall::shown_priority;
+use crate::core::passions::Passion;
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Screen};
 use crate::core::{WORKS, Work};
@@ -25,6 +26,7 @@ pub struct WorkRow {
     /// 0 is off, 1 to 4 by importance.
     pub prio: [u8; WORKS],
     pub skill: [u8; WORKS],
+    pub passion: [Passion; WORKS],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,13 +48,14 @@ impl WorkView {
             w.bool(row.child);
             w.u8(row.hired.unwrap_or(NOT_HIRED));
             row.prio.iter().chain(&row.skill).for_each(|v| w.u8(*v));
+            row.passion.iter().for_each(|p| w.u8(*p as u8));
         }
     }
 
     pub(super) fn read(r: &mut Reader) -> Option<WorkView> {
         let simple = r.bool()?;
         let more = r.u16()?;
-        let n = r.count(4 + 2 * WORKS)?;
+        let n = r.count(4 + 3 * WORKS)?;
         if n > MAX_WORK_ROWS {
             return None;
         }
@@ -65,12 +68,20 @@ impl WorkView {
                 w if usize::from(w) < WORKS => Some(w),
                 _ => return None,
             };
-            let mut row = WorkRow { name, child, hired, prio: [0; WORKS], skill: [0; WORKS] };
+            let mut row = WorkRow { name, child, hired, prio: [0; WORKS], skill: [0; WORKS], passion: [Passion::None; WORKS] };
             for v in &mut row.prio {
                 *v = r.u8().filter(|p| *p <= 4)?;
             }
             for v in &mut row.skill {
                 *v = r.u8()?;
+            }
+            for v in &mut row.passion {
+                *v = match r.u8()? {
+                    0 => Passion::None,
+                    1 => Passion::Interested,
+                    2 => Passion::Burning,
+                    _ => return None,
+                };
             }
             rows.push(row);
         }
@@ -82,7 +93,7 @@ pub fn view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
     let mut t = targets(Screen::Work, Vec::new());
     let (mut rows, mut more, mut bytes) = (Vec::new(), 0u16, 0);
     for c in camp.colonists.iter().filter(|c| c.prisoner.is_none()) {
-        bytes += 4 + c.name.len().min(MAX_STR) + 2 * WORKS;
+        bytes += 4 + c.name.len().min(MAX_STR) + 3 * WORKS;
         if rows.len() == MAX_WORK_ROWS || bytes > ROW_BUDGET {
             more = more.saturating_add(1);
             continue;
@@ -94,6 +105,7 @@ pub fn view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
             hired: c.hired.map(|w| w.index() as u8),
             prio: Work::ALL.map(|w| shown_priority(c, w)),
             skill: Work::ALL.map(|w| c.skill(w).min(255) as u8),
+            passion: Work::ALL.map(|w| c.passions.get(w)),
         });
     }
     let view = View {

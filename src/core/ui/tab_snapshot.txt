@@ -1221,10 +1221,10 @@
   tab [0.0, 190.0, 32.0, 20.0] Some("Activity") -> Some(Open(Activity))
   tab [0.0, 210.0, 32.0, 20.0] Some("Herd") -> Some(Open(Animals(0)))
   work simple false title Key { key: "screen.foundry_settlements.work_title", args: [Lit("Test")] }
-  WorkRow { name: "C0", child: false, hired: Some(1), prio: [3, 1, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }
-  WorkRow { name: "C1", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }
-  WorkRow { name: "C2", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }
-  WorkRow { name: "C3", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }
+  WorkRow { name: "C0", child: false, hired: Some(1), prio: [3, 1, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, Interested, None, None, None, None, None, None, None, None, None, None, Interested, None, None, None, None, None, None, Burning, None] }
+  WorkRow { name: "C1", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, Interested, None, None, None, None, None, None, None, None, Interested, None, None, None, Interested, None, None, None, None] }
+  WorkRow { name: "C2", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, None, None, None, None, None, None, None, Interested, None, None, Interested, None, Burning, None, None, None, None, None] }
+  WorkRow { name: "C3", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, None, Interested, None, Interested, None, None, None, None, None, None, None, None, None, None, Interested, None, None, None] }
 == Trade
   sprite tab_left_side1 [0.0, 10.0, 32.0, 20.0]
   sprite main [8.0, 13.0, 14.0, 14.0]

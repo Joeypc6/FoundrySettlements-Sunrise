@@ -172,6 +172,7 @@ impl C<'_> {
     fn cell_tip(&self, manage: bool, simple: bool, p: &WorkRow, i: usize) -> String {
         let key = |key: &str, args: Vec<Txt>| self.txt(&Txt::Key { key: format!("ui.foundry_settlements.{key}"), args });
         let skill = key("work_skill", vec![Txt::lit(p.name.clone()), Txt::lit(p.skill[i].to_string())]);
+        let passion = key("work_passion", vec![Txt::from(p.passion[i].label())]);
         let state = if p.child {
             key("work_child", Vec::new())
         } else if p.hired == Some(i as u8) {
@@ -181,7 +182,7 @@ impl C<'_> {
         } else {
             key("body_prio", vec![Txt::lit(p.prio[i].to_string())])
         };
-        let mut lines = vec![self.job_tip(Work::ALL[i]), skill, state];
+        let mut lines = vec![self.job_tip(Work::ALL[i]), skill, passion, state];
         if !manage {
             lines.push(self.key("ui.foundry_settlements.no_rights"));
         } else if !p.child && p.hired != Some(i as u8) {

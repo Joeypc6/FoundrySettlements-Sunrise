@@ -3721,6 +3721,7 @@
   "ui.foundry_settlements.work_child": "Kann nicht arbeiten: noch ein Kind",
   "ui.foundry_settlements.work_hired": "Dafür angestellt: immer 1",
   "ui.foundry_settlements.work_hired_as": "Angestellt als %s: diese Arbeit bleibt 1",
+  "ui.foundry_settlements.work_passion": "Leidenschaft: %s",
   "ui.foundry_settlements.work_skill": "%s: Fertigkeit %s",
   "ui.foundry_settlements.work_click": "Linksklick: weiter, Rechtsklick: zurück",
   "ui.foundry_settlements.work_click_simple": "Klicken zum An- und Ausschalten",

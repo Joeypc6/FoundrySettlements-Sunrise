@@ -3731,6 +3731,7 @@
   "ui.foundry_settlements.work_child": "لا يعمل: ما زال طفلًا",
   "ui.foundry_settlements.work_hired": "موظَّف لهذا العمل: دائمًا 1",
   "ui.foundry_settlements.work_hired_as": "موظَّف بصفة %s: يبقى عمله 1",
+  "ui.foundry_settlements.work_passion": "الشغف: %s",
   "ui.foundry_settlements.work_skill": "%s: المهارة %s",
   "ui.foundry_settlements.work_click": "نقرة يسرى: التالي، يمنى: السابق",
   "ui.foundry_settlements.work_click_simple": "انقر للتشغيل أو الإيقاف",
