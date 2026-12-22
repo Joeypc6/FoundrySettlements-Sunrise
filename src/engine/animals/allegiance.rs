@@ -113,7 +113,8 @@ pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -
     let mob = event.mob.entity();
     let flags = super::table::get(mob.id().get());
     let clear = if flags.tamed {
-        flags.owner.is_some_and(|owner| drops_target(host, &snap, owner, mob.id().get(), target))
+        super::given_wolf::blocks_hunt(host, flags, mob, target)
+            || flags.owner.is_some_and(|owner| drops_target(host, &snap, owner, mob.id().get(), target))
     } else {
         let victim = super::table::get(target.id().get());
         victim.owner.filter(|_| victim.tamed).is_some_and(|owner| {
