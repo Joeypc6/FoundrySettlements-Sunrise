@@ -115,8 +115,19 @@ fn name_lines(name: &str, w: f32, h: f32, zoom: f32, measure: &dyn Fn(&str) -> f
     (scale, vec![ellipsize(name, w / scale, measure)])
 }
 
-// Coordinates and pointer are relative to the window's top left; pan is the graph origin in that space.
+/// What the search marks on the cards: the matching graph nodes (all others fade) and Enter's last stop.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Marks<'a> {
+    pub strong: Option<&'a [usize]>,
+    pub current: Option<&'a str>,
+}
+
 pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll: u16, cmds: &mut Vec<Cmd>, hits: &mut Vec<Hit>) {
+    draw_marked(research, bounds, view, env, scroll, Marks::default(), cmds, hits);
+}
+
+// Coordinates and pointer are relative to the window's top left; pan is the graph origin in that space.
+pub fn draw_marked(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll: u16, marks: Marks<'_>, cmds: &mut Vec<Cmd>, hits: &mut Vec<Hit>) {
     if !view.zoom.is_finite() || !(0.5..=1.5).contains(&view.zoom) || view.pan.iter().any(|v| !v.is_finite()) { return; }
     fill(cmds, bounds, 0xFFE3D1A2, bounds);
     let nodes = &research.graph.nodes;
@@ -137,7 +148,7 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
         let band = [x - 6.0 * view.zoom, bounds[1], COLUMN * view.zoom, bounds[3]];
         fill(cmds, band, if col % 2 == 0 { 0x182F1A08 } else { 0x10FFFFFF }, bounds);
         let title = (env.tr)(era_key(col)).unwrap_or_else(|| era_key(col).to_owned());
-        let label = [x, bounds[1] + 2.0, COLUMN * view.zoom - 8.0, 9.0];
+        let label = [x, bounds[1] + 15.0, COLUMN * view.zoom - 8.0, 9.0];
         if contained(label, bounds) { cmds.push(Cmd::Text { text: ellipsize(&title, label[2], env.measure), at: [label[0], label[1]], argb: 0xFF60452A, shadow: false, scale: 1.0 }); }
     }
     // The hovered card's path goes on last, so no plain link covers it where they share a line.
@@ -155,7 +166,7 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
         for piece in ink_line([x0, y0], [x1, y1]) { fill(cmds, piece, colour, bounds); }
     }
     let mut row = 0u16;
-    for node in nodes {
+    for (index, node) in nodes.iter().enumerate() {
         if node.card.branch != research.branch { continue; }
         let current = row;
         row = row.saturating_add(1);
@@ -199,6 +210,8 @@ pub fn draw(research: &Research, bounds: Rect, view: Viewport, env: &Env, scroll
             let x = rect[0] + 2.0 + i as f32 * (unlock_size + 1.0);
             if x + unlock_size <= rect[0] + rect[2] { cmds.push(Cmd::Item { item: item.clone(), at: [x, rect[1] + rect[3] - unlock_size - 4.0], size: unlock_size }); }
         }
+        if marks.strong.is_some_and(|strong| !strong.contains(&index)) { fill(cmds, rect, 0xB0E3D1A2, bounds); }
+        if marks.current == Some(node.id.as_str()) { border(cmds, [rect[0] - 1.0, rect[1] - 1.0, rect[2] + 2.0, rect[3] + 2.0], 0xFFB8860B, bounds); }
         hits.push(Hit { rect, target: Target::Send(Id::new(Act::ResearchSelect, current).with_scroll(scroll)), enabled: true, tip: Some(name) });
     }
 }
@@ -271,7 +284,7 @@ mod tests {
         };
         let research = Research {
             graph: Graph { branches: vec!["a".into(), "b".into()], nodes: vec![node(1, 0, "other"), node(0, 0, "first"), node(0, 1, "second")], links: vec![Link { from: 1, to: 2 }] },
-            branches: vec![], branch: 0, nodes: vec![], selected: Some(1), detail: None, note: None,
+            branches: vec![], branch: 0, nodes: vec![], selected: Some(1), detail: None, note: None, queue: vec![], waiting: None,
         };
         let measure = |s: &str| s.len() as f32 * 6.0;
         let tr = |_: &str| Some("Era".to_owned());
@@ -297,7 +310,7 @@ mod tests {
         // The plain link comes after the hovered one in the graph, and both leave the first card on one line.
         let research = Research {
             graph: Graph { branches: vec!["a".into()], nodes: vec![node(0, 0, "first"), node(1, 0, "second"), node(1, 1, "third")], links: vec![Link { from: 0, to: 1 }, Link { from: 0, to: 2 }] },
-            branches: vec![], branch: 0, nodes: vec![], selected: None, detail: None, note: None,
+            branches: vec![], branch: 0, nodes: vec![], selected: None, detail: None, note: None, queue: vec![], waiting: None,
         };
         let measure = |s: &str| s.len() as f32 * 6.0;
         let tr = |_: &str| None;

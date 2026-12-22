@@ -160,6 +160,9 @@ pub enum Click {
     /// The research window's buttons: start or cancel (the id is a tree node's), whatever mouse button pressed them.
     ResearchStart(&'static str),
     ResearchCancel(&'static str),
+    /// Add a topic and what it still needs to the queue, or take a queued one out.
+    ResearchQueue(&'static str),
+    ResearchUnqueue(&'static str),
     /// Hut window: order the next level (MineColonies' hut window Build button).
     HutUpgrade { wp: u32 },
     /// Hut page: order a repair of the hut (MineColonies' hut window Repair button).
@@ -391,6 +394,14 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         Click::ResearchCancel(id) => {
             camp.research.requests.push(super::research_tree::Request::Cancel((*id).to_owned()));
+            Some(screen)
+        }
+        Click::ResearchQueue(id) => {
+            camp.research.requests.push(super::research_tree::Request::Queue((*id).to_owned()));
+            Some(screen)
+        }
+        Click::ResearchUnqueue(id) => {
+            camp.research.requests.push(super::research_tree::Request::Unqueue((*id).to_owned()));
             Some(screen)
         }
         Click::Setting { wp, key } => {

@@ -494,6 +494,8 @@ pub struct Active {
 pub enum Request {
     Start(String),
     Cancel(String),
+    Queue(String),
+    Unqueue(String),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -503,6 +505,12 @@ pub struct Research {
     pub done: BTreeSet<String>,
     #[serde(default)]
     pub active: Vec<Active>,
+    /// Topics to start next, first first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queue: Vec<String>,
+    /// Why the first queued topic can't start.
+    #[serde(skip)]
+    pub queue_wait: Option<Line>,
     /// The game time the last progress unit was counted at.
     #[serde(default)]
     pub last_unit: u64,
@@ -785,10 +793,16 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
         let result = match &req {
             Request::Start(id) => start(camp, w, id, now),
             Request::Cancel(id) => cancel(camp, w, id),
+            Request::Queue(id) => super::research_queue::add(camp, id),
+            Request::Unqueue(id) => {
+                super::research_queue::remove(camp, id);
+                Ok(())
+            }
         };
         camp.research.note = result.err();
     }
     auto_start(camp, 0);
+    super::research_queue::run(camp, w, now);
     let speed = if camp.rt.research_speed > 0 { camp.rt.research_speed as u64 } else { 100 };
     let speed = (speed * super::colonist_requests::direction::research_pct(camp) / 100).max(1);
     let step = (UNIT_TICKS * 100 / speed).max(1);

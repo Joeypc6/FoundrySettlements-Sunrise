@@ -199,6 +199,7 @@ pub mod prison_break;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;
+pub mod research_queue;
 pub mod research_text;
 pub mod research_tree;
 pub mod preview;

@@ -4672,6 +4672,7 @@ mod arcana_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
+mod research_queue_tests;
 mod research_tests;
 mod surgery_tests;
 mod part_items_tests;

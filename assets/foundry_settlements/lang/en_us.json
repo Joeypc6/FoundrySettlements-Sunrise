@@ -4573,5 +4573,9 @@
   "ui.foundry_settlements.demand_refused": "Refused. The raiders are on their way.",
   "ui.foundry_settlements.demand_hours": "%s hours to answer.",
   "ui.foundry_settlements.demand_give": "Give it",
-  "ui.foundry_settlements.demand_refuse": "Refuse"
+  "ui.foundry_settlements.demand_refuse": "Refuse",
+  "ui.foundry_settlements.research_queue_hint": "Shift + click a topic to queue it",
+  "ui.foundry_settlements.research_queue_remove": "Click to remove",
+  "ui.foundry_settlements.research_queue_waits": "Queue waits: %s",
+  "error.foundry_settlements.research_queue_full": "The research queue is full"
 }

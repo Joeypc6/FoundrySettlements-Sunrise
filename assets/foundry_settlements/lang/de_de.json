@@ -4573,5 +4573,9 @@
   "ui.foundry_settlements.demand_refused": "Abgelehnt. Die Räuber sind unterwegs.",
   "ui.foundry_settlements.demand_hours": "Noch %s Stunden zum Antworten.",
   "ui.foundry_settlements.demand_give": "Geben",
-  "ui.foundry_settlements.demand_refuse": "Ablehnen"
+  "ui.foundry_settlements.demand_refuse": "Ablehnen",
+  "ui.foundry_settlements.research_queue_hint": "Umschalt + Klick reiht ein Thema ein",
+  "ui.foundry_settlements.research_queue_remove": "Klicken zum Entfernen",
+  "ui.foundry_settlements.research_queue_waits": "Warteschlange wartet: %s",
+  "error.foundry_settlements.research_queue_full": "Die Forschungsliste ist voll"
 }

@@ -11,6 +11,7 @@ use super::research_layout::Graph;
 use super::view::{BuildMaterial, Txt};
 use super::wire::{Reader, Writer};
 use crate::core::camp::Camp;
+use crate::core::research_queue::MAX_QUEUE;
 use crate::core::research_tree as rt;
 use crate::core::{Line, research_text};
 use crate::line;
@@ -95,6 +96,9 @@ pub struct Research {
     pub detail: Option<NodeDetail>,
     /// The last thing the research tick said (a missing cost, a full queue).
     pub note: Option<Txt>,
+    pub queue: Vec<String>,
+    /// Why the queue's first topic waits.
+    pub waiting: Option<Txt>,
 }
 
 impl Research {
@@ -154,6 +158,17 @@ impl Research {
             }
             None => w.bool(false),
         }
+        w.u8(self.queue.len().min(MAX_QUEUE) as u8);
+        for id in self.queue.iter().take(MAX_QUEUE) {
+            w.str(id);
+        }
+        match &self.waiting {
+            Some(why) => {
+                w.bool(true);
+                why.write(w);
+            }
+            None => w.bool(false),
+        }
     }
 
     pub fn read(r: &mut Reader) -> Option<Research> {
@@ -181,11 +196,15 @@ impl Research {
             None
         };
         let note = if r.bool()? { Some(Txt::read(r, 0)?) } else { None };
+        let count = usize::from(r.u8()?);
+        if count > MAX_QUEUE { return None; }
+        let queue = (0..count).map(|_| r.str()).collect::<Option<Vec<_>>>()?;
+        let waiting = if r.bool()? { Some(Txt::read(r, 0)?) } else { None };
         if selected.is_some_and(|s| usize::from(s) >= nodes.len()) || (!branches.is_empty() && usize::from(branch) >= branches.len()) {
             return None;
         }
         let graph = Graph::read(r)?;
-        Some(Research { graph, branches, branch, nodes, selected, detail, note })
+        Some(Research { graph, branches, branch, nodes, selected, detail, note, queue, waiting })
     }
 }
 
@@ -308,9 +327,11 @@ pub fn research(camp: &Camp, live: &crate::core::screens::Live, t: &mut Ext) -> 
     let nodes = list.iter().map(|n| NodeRow { id: n.id.clone(),depth: n.depth.saturating_sub(1).min(8) as u8, state: state_of(camp, n) }).collect();
     let selected = usize::from(sel).checked_sub(1).filter(|i| *i < list.len());
     t.selected = selected;
+    let queued: Vec<&rt::TreeNode> = camp.research.queue.iter().filter_map(|id| rt::tree().node(id)).take(MAX_QUEUE).collect();
+    t.queue = queued.iter().map(|n| n.id.as_str()).collect();
     let title = Txt::from(line!("ui.foundry_settlements.research_window_title", "%s - research (%s running, %s researchers)", &camp.name, camp.research.active.len(), rt::researchers(camp)));
     let detail = selected.map(|i| { let mut d = detail(camp, list[i]); for (material, have) in d.materials.iter_mut().zip(&live.research_stock) { material.have = *have; } d });
-    let r = Research { graph: Graph::from_tree(rt::tree(), camp), branches, branch: tab as u8, nodes, selected: selected.map(|i| i as u16), detail, note: camp.research.note.clone().map(Txt::from) };
+    let r = Research { graph: Graph::from_tree(rt::tree(), camp), branches, branch: tab as u8, nodes, selected: selected.map(|i| i as u16), detail, note: camp.research.note.clone().map(Txt::from), queue: queued.iter().map(|n| n.id.clone()).collect(), waiting: camp.research.queue_wait.clone().map(Txt::from) };
     (title, r)
 }
 

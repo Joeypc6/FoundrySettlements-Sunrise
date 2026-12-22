@@ -10,6 +10,7 @@ use super::*;
 use crate::core::ui::orders::{Orders, Requests};
 use crate::core::ui::research::{NodeState, Research, branch_title, effects, subtitle, title};
 use crate::core::ui::rooms::Rooms;
+use crate::core::ui::research_search::{self, Search};
 
 /// The lists' rows and rectangles on the shared paper page.
 pub(super) fn geom(view: &View) -> Option<ListGeom> {
@@ -36,14 +37,14 @@ const DETAIL_W: f32 = 178.0;
 const ROOM_DETAIL_Y: f32 = 136.0;
 
 pub(super) fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
-    compose_with_viewport(view, scroll, None, paper::SIZE, env)
+    compose_with_viewport(view, scroll, None, paper::SIZE, Search::default(), env)
 }
 
-pub(super) fn compose_research(view: &View, scroll: usize, viewport: research_map::Viewport, size: [f32; 2], env: &Env) -> Frame {
-    compose_with_viewport(view, scroll, Some(viewport), size, env)
+pub(super) fn compose_research(view: &View, scroll: usize, viewport: research_map::Viewport, size: [f32; 2], search: Search<'_>, env: &Env) -> Frame {
+    compose_with_viewport(view, scroll, Some(viewport), size, search, env)
 }
 
-fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_map::Viewport>, size: [f32; 2], env: &Env) -> Frame {
+fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_map::Viewport>, size: [f32; 2], search: Search<'_>, env: &Env) -> Frame {
     let geom = geom(view).unwrap_or_else(empty_geom);
     let scroll = geom.clamp(scroll as i64);
     let mut c = C { env, cmds: Vec::new(), hits: Vec::new(), cuts: Vec::new(), extra_tabs: view.extra_tabs.clone(), scroll: scroll as u16 };
@@ -72,7 +73,7 @@ fn compose_with_viewport(view: &View, scroll: usize, viewport: Option<research_m
             if c.w(&title) > strip_w {
                 c.info([paper::PX + 30.0, 16.0, strip_w, 8.0], title);
             }
-            c.research(view, r, viewport.expect("research viewport"), size)
+            c.research(view, r, viewport.expect("research viewport"), size, search)
         }
         _ => None,
     };
@@ -113,7 +114,7 @@ fn lit(v: impl ToString) -> Txt {
 }
 
 impl C<'_> {
-    fn fmt(&self, key: &str, args: Vec<Txt>) -> String {
+    pub(super) fn fmt(&self, key: &str, args: Vec<Txt>) -> String {
         self.txt(&Txt::Key { key: key.to_owned(), args })
     }
 
@@ -420,7 +421,7 @@ impl C<'_> {
 
     // ------------------------------------------------------------------ research
 
-    fn research(&mut self, view: &View, r: &Research, viewport: research_map::Viewport, size: [f32; 2]) -> Option<ListInfo> {
+    fn research(&mut self, view: &View, r: &Research, viewport: research_map::Viewport, size: [f32; 2], search: Search<'_>) -> Option<ListInfo> {
         let x0 = CONTENT_X;
         let manage = view.manage;
         let names: Vec<String> = r.branches.iter().map(|b| self.txt(&branch_title(&b.id))).collect();
@@ -453,7 +454,17 @@ impl C<'_> {
         }
         let map = research_map_bounds(size);
         let first_card = self.hits.len();
-        research_map::draw(r, map, viewport, self.env, self.scroll, &mut self.cmds, &mut self.hits);
+        let tr = self.env.tr;
+        let found = (!search.query.trim().is_empty()).then(|| research_search::matches(&r.graph, search.query, tr));
+        let marks = research_map::Marks { strong: found.as_deref(), current: search.current };
+        research_map::draw_marked(r, map, viewport, self.env, self.scroll, marks, &mut self.cmds, &mut self.hits);
+        let free = if r.detail.is_some() { research_note_bounds(size)[0] - map[0] } else { map[2] };
+        let covered = self.research_strip(r, [map[0], map[1], free, map[3]], manage, search);
+        let under = |a: Rect, b: &Rect| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+        self.hits = self.hits.drain(..).enumerate().filter_map(|(i, hit)| {
+            let card = i >= first_card && matches!(hit.target, Target::Send(id) if id.act == Act::ResearchSelect);
+            (!card || !covered.iter().any(|c| under(hit.rect, c))).then_some(hit)
+        }).collect();
         if let Some(d) = &r.detail {
             let note = research_note_bounds(size);
             self.hits = self.hits.drain(..).enumerate().filter_map(|(i, hit)| (i < first_card || hit.rect[0] + hit.rect[2] <= note[0]).then_some(hit)).collect();
