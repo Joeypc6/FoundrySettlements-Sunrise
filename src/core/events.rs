@@ -726,6 +726,11 @@ impl Camp {
         seed: u64,
     ) -> bool {
         match step {
+            EffectStep::DiseaseOutbreak { count } => {
+                // Counts as fired even with nobody to strike, or the scheduler retries it every pass.
+                self.disease_outbreak(w, now, count.roll(seed), seed);
+                true
+            }
             EffectStep::RansomOffer {} => {
                 let Some(note) = super::ransom::event_offer(self, seed) else { return false };
                 self.rt.jail.notes.push(note);

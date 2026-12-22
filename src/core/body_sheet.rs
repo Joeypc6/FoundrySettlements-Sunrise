@@ -175,6 +175,9 @@ pub fn illnesses(camp: &Camp, c: &Colonist) -> Vec<(Line, Line)> {
             out.push((label, line!("ui.foundry_settlements.affects_pain_cons", "Pain, Consciousness")));
         }
     }
+    if let Some(l) = disease_line(c) {
+        out.push((l, line!("ui.foundry_settlements.affects_exposure", "Consciousness, Moving, Manipulation")));
+    }
     if let Some(stage) = c.poison.as_ref().and_then(|p| super::poison::stage(p, now)) {
         out.push((
             line!("screen.foundry_settlements.food_poisoning", "Food poisoning (%s)", stage.line()),
@@ -203,8 +206,20 @@ pub fn lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
     let mut out = pain_lines(c);
     out.extend(wound_lines(camp, c));
     out.extend(revival_lines(c));
+    out.extend(disease_line(c));
     out.extend(downed_lines(camp, c));
     out
+}
+
+fn disease_line(c: &Colonist) -> Option<Line> {
+    let d = c.body.disease?;
+    let severity = format!("{:.0}", d.severity.clamp(0.0, 1.0) * 100.0);
+    let immunity = format!("{:.0}", d.immunity.clamp(0.0, 1.0) * 100.0);
+    Some(if d.tended_left > 0.0 {
+        line!("screen.foundry_settlements.disease_line_tended", "%s: %s%%, immunity %s%% (tended)", d.kind.line(), severity, immunity)
+    } else {
+        line!("screen.foundry_settlements.disease_line", "%s: %s%%, immunity %s%%", d.kind.line(), severity, immunity)
+    })
 }
 
 /// Revival sickness and decay side effects, with severity percentages.

@@ -130,6 +130,7 @@ pub mod damage_types;
 pub mod weapon_profiles;
 #[cfg(test)]
 mod health_tests;
+pub mod disease_outbreak;
 pub mod heart_attack;
 pub mod hearth;
 pub mod heating;

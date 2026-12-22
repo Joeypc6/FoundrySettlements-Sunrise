@@ -53,7 +53,7 @@ pub fn text(entry: &Entry) -> Txt {
     }
     match entry.id.strip_prefix("foundry_settlements:") {
         Some(
-            name @ ("crash" | "heart_attack" | "ransom_offer" | "refugee" | "visitor" | "wanderer"),
+            name @ ("crash" | "disease_outbreak" | "heart_attack" | "ransom_offer" | "refugee" | "visitor" | "wanderer"),
         ) => Txt::key(&format!("ui.foundry_settlements.event_name_{name}")),
         _ => Txt::lit(entry.id.clone()),
     }

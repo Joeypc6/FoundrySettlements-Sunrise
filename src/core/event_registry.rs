@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 30] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 31] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 31] = [
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
     ("foundry_settlements:crash", include_str!("../../data/foundry_settlements/foundry_events/crash.json")),
@@ -38,9 +39,10 @@ pub const SHIPPED_EVENTS: [(&str, &str); 30] = [
     ("foundry_settlements:drought", include_str!("../../data/foundry_settlements/foundry_events/drought.json")),
     ("foundry_settlements:prison_break", include_str!("../../data/foundry_settlements/foundry_events/prison_break.json")),
     ("foundry_settlements:ash_fall", include_str!("../../data/foundry_settlements/foundry_events/ash_fall.json")),
+    ("foundry_settlements:disease_outbreak", include_str!("../../data/foundry_settlements/foundry_events/disease_outbreak.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 24] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 25] = [
     "weather",
     "health",
     "mood",
@@ -65,6 +67,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 24] = [
     "festival_lights",
     "prison_break",
     "ash_fall",
+    "disease_outbreak",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -340,6 +343,7 @@ pub enum EffectStep {
     RansomOffer {},
     TaxCollector {},
     PrisonBreak {},
+    DiseaseOutbreak { count: IntRange },
     Weather { kind: WeatherKind, duration_ticks: IntRange },
     Health { kind: HealthKind, #[serde(default)] amount: Option<f32>, #[serde(default)] targets: MoodTargets },
     Mood {
@@ -576,6 +580,13 @@ impl EffectStep {
                 Ok(())
             }
             EffectStep::Drought { .. } | EffectStep::FestivalLights { .. } | EffectStep::AshFall { .. } => Ok(()),
+            EffectStep::DiseaseOutbreak { count } => {
+                let (lo, hi) = count.bounds();
+                if lo == 0 || lo > hi {
+                    return Err(format!("disease_outbreak count range [{lo}, {hi}] is invalid"));
+                }
+                Ok(())
+            }
             EffectStep::CropEffect { radius, .. } => {
                 if *radius == 0 || *radius > 32 {
                     return Err(format!("crop_effect radius ({radius}) must be in 1..=32"));

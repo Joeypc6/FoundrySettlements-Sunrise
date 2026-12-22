@@ -315,7 +315,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 30, "expected 30 shipped events, got {count}");
+    assert_eq!(count, 31, "expected 31 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [
@@ -1266,7 +1266,7 @@ fn events_tab_lists_the_newest_first_in_english_and_german() {
         include_str!("../../../assets/foundry_settlements/lang/de_de.json"),
     ] {
         let lang: serde_json::Value = serde_json::from_str(lang).unwrap();
-        for name in ["events_tab", "events_empty", "events_day", "events_done", "events_partial", "event_name_crash", "event_name_heart_attack", "event_name_ransom_offer", "event_name_refugee", "event_name_visitor", "event_name_wanderer"] {
+        for name in ["events_tab", "events_empty", "events_day", "events_done", "events_partial", "event_name_crash", "event_name_disease_outbreak", "event_name_heart_attack", "event_name_ransom_offer", "event_name_refugee", "event_name_visitor", "event_name_wanderer"] {
             assert!(lang.get(format!("ui.foundry_settlements.{name}")).is_some(), "missing {name}");
         }
     }
