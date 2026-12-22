@@ -593,7 +593,7 @@ mod tests {
         assert!(row_of(&t, &Click::PayRansom { record: rec_id }).is_none());
 
         // Open demand: owner gets enabled Pay button; Friend (no ManageHuts) gets disabled button.
-        camp.kidnapped[0].demand = Some(Demand { amount: 80, until: 24 });
+        camp.kidnapped[0].demand = Some(Demand { amount: 800, until: 24 });
         camp.kidnapped[0].hours = 6;
 
         let (p_owner, t_owner) = built(&camp, screen(alda), &Live::default());
@@ -881,7 +881,7 @@ mod tests {
                 assert_eq!(label.render(&de_tr), "Späher senden (48 Std.)");
                 let tip = tip.as_ref().expect("tooltip");
                 assert_eq!(en(tip), "Find Bram (80 silver, 8 bread)");
-                assert_eq!(tip.render(&de_tr), "Bram suchen (8 Smaragde, 8 Brot)");
+                assert_eq!(tip.render(&de_tr), "Bram suchen (80 Silber, 8 Brot)");
             }
             other => panic!("expected Button, got {other:?}"),
         }

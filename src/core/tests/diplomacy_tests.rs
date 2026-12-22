@@ -325,8 +325,8 @@ fn row_gift_is_a_quarter_better_toward_natural() {
 #[test]
 fn belief_mercantile() {
     let mut b = believer(0, 0.0, Precept::Mercantile);
-    assert_eq!(b.add_trade(0, 200, DAY), 5.0);
-    assert_eq!(plain(0, 0.0).add_trade(0, 200, DAY), 4.0);
+    assert_eq!(b.add_trade(0, 2_000, DAY), 5.0);
+    assert_eq!(plain(0, 0.0).add_trade(0, 2_000, DAY), 4.0);
 }
 
 #[test]

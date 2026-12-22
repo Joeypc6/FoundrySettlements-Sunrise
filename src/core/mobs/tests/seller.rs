@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::core::mobs::seller::*;
 use crate::core::screens::{Click, Screen, click_needs};
-use crate::core::traders::{Act as Deal, EMERALD, Offer, buy_price, sell_price, value};
+use crate::core::traders::{Act as Deal, EMERALD, SILVER, Offer, buy_price, sell_price, value};
 use crate::core::ui::build::{Targets, resolve};
 use crate::core::ui::ids::{Act, Id};
 use crate::core::ui::paper::Row;
@@ -53,15 +53,15 @@ fn after(slots: &[Option<Held>], deal: &Settlement) -> Vec<Option<Held>> {
 
 #[test]
 fn money_and_goods_are_conserved_both_ways() {
-    for currency in [EMERALD, GOLD] {
+    for currency in [SILVER, GOLD] {
         let data = seller(currency, vec![offer(IRON, 8, 2)], &[WHEAT]);
-        let slots = inventory(&[plain(currency, 40), plain(WHEAT, 64)]);
+        let slots = inventory(&[plain(currency, 400), plain(WHEAT, 64)]);
         let max = stacks(&[(IRON, 64), (currency, 64)]);
         for (deal_cart, iron, wheat) in [(cart(&[(IRON, 5)]), 5i64, 0i64), (cart(&[(WHEAT, -40)]), 0, -40)] {
             let deal = settle(&data, &deal_cart, &slots, &max).unwrap();
             let now = after(&slots, &deal);
             let player = i64::from(plain_count(&now, currency));
-            assert_eq!(player + i64::from(deal.data.purse), 40 + 100, "{currency}");
+            assert_eq!(player + i64::from(deal.data.purse), 400 + 100, "{currency}");
             assert_eq!(i64::from(plain_count(&now, IRON)), iron);
             assert_eq!(i64::from(plain_count(&now, WHEAT)), 64 + wheat);
             assert_eq!(i64::from(deal.data.stock_count(IRON)), 16 - iron);
@@ -72,18 +72,18 @@ fn money_and_goods_are_conserved_both_ways() {
 
 #[test]
 fn a_mixed_cart_settles_the_difference() {
-    let data = seller(EMERALD, vec![offer(IRON, 1, 10)], &[WHEAT]);
-    let slots = inventory(&[plain(EMERALD, 5), plain(WHEAT, 64)]);
+    let data = seller(SILVER, vec![offer(IRON, 1, 10)], &[WHEAT]);
+    let slots = inventory(&[plain(SILVER, 10), plain(WHEAT, 64)]);
     let (charge, pay) = data.quote(&cart(&[(IRON, 2), (WHEAT, -30)])).unwrap();
-    let deal = settle(&data, &cart(&[(IRON, 2), (WHEAT, -30)]), &slots, &stacks(&[(IRON, 64), (EMERALD, 64)])).unwrap();
+    let deal = settle(&data, &cart(&[(IRON, 2), (WHEAT, -30)]), &slots, &stacks(&[(IRON, 64), (SILVER, 64)])).unwrap();
     let now = after(&slots, &deal);
-    assert_eq!(i64::from(plain_count(&now, EMERALD)), 5 - i64::from(charge) + i64::from(pay));
+    assert_eq!(i64::from(plain_count(&now, SILVER)), 10 - i64::from(charge) + i64::from(pay));
     assert_eq!(i64::from(deal.data.purse), 100 + i64::from(charge) - i64::from(pay));
 }
 
 #[test]
-fn emerald_prices_equal_the_caravans_at_level_one() {
-    let data = seller(EMERALD, Vec::new(), &[]);
+fn silver_prices_equal_the_caravans_at_level_one() {
+    let data = seller(SILVER, Vec::new(), &[]);
     for item in [WHEAT, IRON, CHEST, "minecraft:red_bed", SCULPTURE, "minecraft:iron_sword", GOLD, "minecraft:diamond", "minecraft:cobblestone"] {
         for n in 1..=500 {
             assert_eq!(data.charge(item, n), buy_price(item, n, 1), "buy {n} {item}");
@@ -94,15 +94,15 @@ fn emerald_prices_equal_the_caravans_at_level_one() {
 
 #[test]
 fn gold_carries_the_margins_and_nothing_turns_a_profit() {
-    let emerald = seller(EMERALD, Vec::new(), &[]);
+    let silver = seller(SILVER, Vec::new(), &[]);
     let gold = seller(GOLD, Vec::new(), &[]);
     assert_eq!(gold.charge(IRON, 100), Some(70));
     assert_eq!(gold.pay(IRON, 100), Some(30));
-    let units = |data: &SellerData, money: u32| u64::from(money) * u64::from(if data.currency == EMERALD { 10 } else { value(GOLD).unwrap() });
+    let units = |data: &SellerData, money: u32| u64::from(money) * u64::from(if data.currency == SILVER { 1 } else { value(GOLD).unwrap() });
     for item in [WHEAT, IRON, CHEST, SCULPTURE, "minecraft:diamond", "minecraft:cobblestone"] {
         for n in 1..=200 {
-            for from in [&emerald, &gold] {
-                for to in [&emerald, &gold] {
+            for from in [&silver, &gold] {
+                for to in [&silver, &gold] {
                     assert!(units(to, to.pay(item, n).unwrap()) <= units(from, from.charge(item, n).unwrap()), "{n} {item} {} -> {}", from.currency, to.currency);
                 }
             }
@@ -112,7 +112,7 @@ fn gold_carries_the_margins_and_nothing_turns_a_profit() {
 
 #[test]
 fn a_missing_price_rule_is_140_and_60_and_a_low_charge_is_unusable() {
-    let data: SellerData = serde_json::from_str(r#"{"currency":"minecraft:emerald","buys":["foundry_settlements:sculpture_small"]}"#).unwrap();
+    let data: SellerData = serde_json::from_str(r#"{"currency":"foundry_settlements:silver","buys":["foundry_settlements:sculpture_small"]}"#).unwrap();
     assert_eq!(data.price, PriceRule { charge_pct: 140, pay_pct: 60 });
     assert!(data.usable());
     for (charge_pct, usable) in [(0, false), (65, false), (66, true)] {
@@ -151,35 +151,35 @@ fn every_shipped_seller_is_usable_and_lists_only_priced_items() {
 fn zero_pay_books_and_the_currency_are_refused() {
     let book = "minecraft:enchanted_book";
     let potion = "minecraft:potion";
-    let data = seller(EMERALD, vec![offer(book, 1, 1), offer("minecraft:enchanted_book#minecraft:mending=1", 1, 1), offer(potion, 1, 1)], &["minecraft:cobblestone", book, EMERALD]);
-    let slots = inventory(&[plain("minecraft:cobblestone", 64), plain(EMERALD, 64), plain(book, 1)]);
-    let max = stacks(&[(EMERALD, 64), (book, 1), (potion, 1)]);
+    let data = seller(SILVER, vec![offer(book, 1, 1), offer("minecraft:enchanted_book#minecraft:mending=1", 1, 1), offer(potion, 1, 1)], &["minecraft:cobblestone", book, SILVER]);
+    let slots = inventory(&[plain("minecraft:cobblestone", 64), plain(SILVER, 64), plain(book, 1)]);
+    let max = stacks(&[(SILVER, 64), (book, 1), (potion, 1)]);
     let sell = |c| settle(&data, &c, &slots, &max).map(|_| ());
     assert_eq!(sell(cart(&[("minecraft:cobblestone", -1)])), Err(Refusal::PaysNothing));
     for item in [book, "minecraft:enchanted_book#minecraft:mending=1", potion] {
         assert_eq!(sell(cart(&[(item, 1)])), Err(Refusal::NotTraded), "{item}");
     }
     assert_eq!(sell(cart(&[(book, -1)])), Err(Refusal::NotTraded));
-    assert_eq!(sell(cart(&[(EMERALD, -1)])), Err(Refusal::NotTraded));
-    assert!(data.goods().iter().all(|g| !needs_components(g) && g != EMERALD));
+    assert_eq!(sell(cart(&[(SILVER, -1)])), Err(Refusal::NotTraded));
+    assert!(data.goods().iter().all(|g| !needs_components(g) && g != SILVER));
 }
 
 #[test]
 fn only_plain_stacks_count() {
-    let data = seller(EMERALD, Vec::new(), &[WHEAT]);
+    let data = seller(SILVER, Vec::new(), &[WHEAT]);
     let named = Some(Held { item: WHEAT.into(), count: 64, plain: false });
     let slots = inventory(&[named.clone(), plain(WHEAT, 10)]);
-    assert_eq!(settle(&data, &cart(&[(WHEAT, -20)]), &slots, &stacks(&[(EMERALD, 64)])), Err(Refusal::Missing));
-    let deal = settle(&data, &cart(&[(WHEAT, -10)]), &slots, &stacks(&[(EMERALD, 64)])).unwrap();
+    assert_eq!(settle(&data, &cart(&[(WHEAT, -20)]), &slots, &stacks(&[(SILVER, 64)])), Err(Refusal::Missing));
+    let deal = settle(&data, &cart(&[(WHEAT, -10)]), &slots, &stacks(&[(SILVER, 64)])).unwrap();
     assert!(deal.writes.iter().all(|(slot, _)| *slot != 0));
 }
 
 #[test]
 fn delivery_keeps_to_every_max_stack_size() {
     for max in [1u32, 16, 64] {
-        let data = seller(EMERALD, vec![offer(IRON, 1, 200)], &[]);
+        let data = seller(SILVER, vec![offer(IRON, 1, 200)], &[]);
         let n = max + max / 2 + 1;
-        let money = vec![plain(EMERALD, 64); 4];
+        let money = vec![plain(SILVER, 1024); 4];
         let empty_handed = inventory(&money);
         let deal = settle(&data, &cart(&[(IRON, n as i32)]), &empty_handed, &stacks(&[(IRON, max)])).unwrap();
         let now = after(&empty_handed, &deal);
@@ -195,44 +195,44 @@ fn delivery_keeps_to_every_max_stack_size() {
         assert_eq!(now[4].as_ref().unwrap().count, max, "the part stack fills first");
         assert!(now.iter().flatten().filter(|h| h.item == IRON).all(|h| h.count <= max), "{max}");
     }
-    let data = seller(EMERALD, vec![offer(IRON, 1, 1)], &[]);
-    assert_eq!(settle(&data, &cart(&[(IRON, 1)]), &inventory(&[plain(EMERALD, 64)]), &BTreeMap::new()), Err(Refusal::Unusable));
+    let data = seller(SILVER, vec![offer(IRON, 1, 1)], &[]);
+    assert_eq!(settle(&data, &cart(&[(IRON, 1)]), &inventory(&[plain(SILVER, 64)]), &BTreeMap::new()), Err(Refusal::Unusable));
 }
 
 #[test]
 fn a_full_inventory_changes_nothing_unless_the_payment_frees_a_slot() {
-    let data = seller(EMERALD, vec![offer(COBBLE, 1, 64)], &[]);
+    let data = seller(SILVER, vec![offer(COBBLE, 1, 64)], &[]);
     let max = stacks(&[(COBBLE, 64)]);
     let mut full = vec![plain("minecraft:dirt", 64); SLOTS as usize];
-    full[0] = plain(EMERALD, 64);
+    full[0] = plain(SILVER, 64);
     assert_eq!(settle(&data, &cart(&[(COBBLE, 2)]), &full, &max), Err(Refusal::Full));
-    full[0] = plain(EMERALD, 1);
+    full[0] = plain(SILVER, 2);
     let deal = settle(&data, &cart(&[(COBBLE, 1)]), &full, &max).unwrap();
     assert_eq!(deal.writes, vec![(0, Some((COBBLE.to_owned(), 1)))]);
 }
 
 #[test]
 fn money_stock_and_overflow_refusals() {
-    let data = seller(EMERALD, vec![offer(IRON, 4, 1)], &[IRON]);
-    let max = stacks(&[(IRON, 64), (EMERALD, 64)]);
+    let data = seller(SILVER, vec![offer(IRON, 4, 1)], &[IRON]);
+    let max = stacks(&[(IRON, 64), (SILVER, 64)]);
     let settle_with = |c, slots: &[Option<Held>]| settle(&data, &c, slots, &max).map(|_| ());
     assert_eq!(settle_with(cart(&[]), &inventory(&[])), Err(Refusal::Empty));
     assert_eq!(settle_with(cart(&[(IRON, 1)]), &inventory(&[])), Err(Refusal::NoMoney));
-    assert_eq!(settle_with(cart(&[(IRON, 5)]), &inventory(&[plain(EMERALD, 64)])), Err(Refusal::SoldOut));
+    assert_eq!(settle_with(cart(&[(IRON, 5)]), &inventory(&[plain(SILVER, 64)])), Err(Refusal::SoldOut));
     assert_eq!(settle_with(cart(&[(IRON, -64)]), &inventory(&[plain(IRON, 8)])), Err(Refusal::Missing));
     let mut poor = data.clone();
     poor.purse = 0;
     assert_eq!(settle(&poor, &cart(&[(IRON, -8)]), &inventory(&[plain(IRON, 8)]), &max), Err(Refusal::PoorSeller));
     let apple = "minecraft:enchanted_golden_apple";
-    assert_eq!(seller(EMERALD, Vec::new(), &[apple]).quote(&cart(&[(apple, -i32::MAX)])), Err(Refusal::Overflow));
+    assert_eq!(seller(SILVER, Vec::new(), &[apple]).quote(&cart(&[(apple, -i32::MAX)])), Err(Refusal::Overflow));
     let mut rich = data.clone();
     rich.purse = u32::MAX;
-    assert_eq!(settle(&rich, &cart(&[(IRON, 4)]), &inventory(&[plain(EMERALD, 64)]), &max), Err(Refusal::Overflow));
+    assert_eq!(settle(&rich, &cart(&[(IRON, 4)]), &inventory(&[plain(SILVER, 100)]), &max), Err(Refusal::Overflow));
 }
 
 #[test]
 fn adjust_stays_within_stock_and_plain_items() {
-    let data = seller(EMERALD, vec![offer(IRON, 4, 2)], &[WHEAT]);
+    let data = seller(SILVER, vec![offer(IRON, 4, 2)], &[WHEAT]);
     let slots = inventory(&[plain(WHEAT, 12), plain(IRON, 5)]);
     let mut c = BTreeMap::new();
     adjust(&data, &mut c, &slots, IRON, 1_000_000);
@@ -249,7 +249,7 @@ fn adjust_stays_within_stock_and_plain_items() {
 
 #[test]
 fn restock_bumps_rev() {
-    let mut data = seller(EMERALD, Vec::new(), &[]);
+    let mut data = seller(SILVER, Vec::new(), &[]);
     data.restock(vec![offer(IRON, 1, 1)], 7, 3);
     assert_eq!((data.rev, data.purse, data.rolled_day, data.stock_count(IRON)), (1, 7, 3, 1));
 }
@@ -266,8 +266,8 @@ fn trade_rows(view: &View) -> Vec<(String, u32)> {
 #[test]
 fn rows_keep_their_place_when_sold_out() {
     let slots = inventory(&[]);
-    let full = seller(EMERALD, vec![offer(IRON, 4, 1), offer(CHEST, 1, 1)], &[WHEAT, IRON]);
-    let sold = seller(EMERALD, vec![offer(IRON, 4, 0), offer(CHEST, 1, 1)], &[WHEAT, IRON]);
+    let full = seller(SILVER, vec![offer(IRON, 4, 1), offer(CHEST, 1, 1)], &[WHEAT, IRON]);
+    let sold = seller(SILVER, vec![offer(IRON, 4, 0), offer(CHEST, 1, 1)], &[WHEAT, IRON]);
     let names = |d| trade_rows(&window(d, &BTreeMap::new(), &slots).0).into_iter().map(|r| r.0).collect::<Vec<_>>();
     assert_eq!(names(&full), vec![IRON.to_owned(), CHEST.to_owned(), WHEAT.to_owned()]);
     assert_eq!(names(&full), names(&sold));
@@ -276,8 +276,8 @@ fn rows_keep_their_place_when_sold_out() {
 
 #[test]
 fn a_press_resolves_only_to_drawn_rows_and_needs_no_colony_rank() {
-    let data = seller(EMERALD, vec![offer(IRON, 4, 1)], &[]);
-    let (view, targets) = window(&data, &BTreeMap::new(), &inventory(&[plain(EMERALD, 9)]));
+    let data = seller(SILVER, vec![offer(IRON, 4, 1)], &[]);
+    let (view, targets) = window(&data, &BTreeMap::new(), &inventory(&[plain(SILVER, 9)]));
     assert_eq!(view.hidden_tabs, u32::MAX);
     let row = targets.rows.iter().position(|c| matches!(c, Click::Seller(Deal::AdjustItem { .. }))).unwrap() as u16;
     let step = |r: u16, op: u16| resolve(&targets, Id::new(Act::TradeStep, r * 8 + op));
@@ -296,6 +296,7 @@ fn the_caravan_window_and_accept_keep_the_colony_settlement() {
     use crate::core::screens::apply;
     use crate::core::ui::sheet_tests::fixture;
     let mut f = fixture();
+    f.camp.rt.trade.stock.insert(SILVER.into(), 1_000);
     let (view, targets) = crate::core::ui::build::view(&f.camp, Screen::Trade, f.camp.owner, &f.live, 0).unwrap();
     assert_eq!(view.hidden_tabs, 0);
     assert!(targets.rows.iter().all(|c| !matches!(c, Click::Seller(_))));
@@ -324,7 +325,7 @@ fn reach_ends_just_past_8_blocks() {
 #[test]
 fn the_shipped_witch_and_piglin_are_usable_with_every_item_priced() {
     let file: serde_json::Value = serde_json::from_str(include_str!("../../../../data/foundry_settlements/data_maps/entity_type/sellers.json")).unwrap();
-    for (kind, currency) in [("minecraft:witch", EMERALD), ("minecraft:piglin", "minecraft:gold_ingot")] {
+    for (kind, currency) in [("minecraft:witch", SILVER), ("minecraft:piglin", "minecraft:gold_ingot")] {
         let def: SellerDef = serde_json::from_value(file["values"][kind].clone()).unwrap();
         let data = def.seed(kind, 7);
         assert!(data.usable() && data.currency == currency && !data.stock.is_empty(), "{kind}");
@@ -335,4 +336,14 @@ fn the_shipped_witch_and_piglin_are_usable_with_every_item_priced() {
     for item in ["minecraft:spider_eye", "minecraft:sugar", "minecraft:brown_mushroom", "minecraft:red_mushroom", "foundry_settlements:healing_herb"] {
         assert!(value(item).is_some() && worth(item) == value(item), "{item}");
     }
+}
+
+#[test]
+fn an_emerald_is_a_trade_good_worth_ten_silver() {
+    let data = seller(SILVER, Vec::new(), &[EMERALD]);
+    assert_eq!((value(EMERALD), data.charge(EMERALD, 1), data.pay(EMERALD, 1)), (Some(10), Some(14), Some(6)));
+    let slots = inventory(&[plain(EMERALD, 2)]);
+    let deal = settle(&data, &cart(&[(EMERALD, -2)]), &slots, &stacks(&[(SILVER, 64)])).unwrap();
+    let now = after(&slots, &deal);
+    assert_eq!((plain_count(&now, EMERALD), plain_count(&now, SILVER), deal.data.purse), (0, 12, 88));
 }

@@ -14,7 +14,7 @@ use crate::core::prison::Kind as PrisonKind;
 use crate::core::rules::Rules;
 use crate::core::temperature::{Climate, Dim, outdoor_c};
 use crate::core::traders::{
-    Act, DAY, EMERALD, Kind as TraderKind, TradeState, prisoner_sell_price, sell_price,
+    Act, DAY, EMERALD, SILVER, Kind as TraderKind, TradeState, prisoner_sell_price, sell_price,
 };
 use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, World};
 use std::path::Path;
@@ -1036,7 +1036,7 @@ fn tax_collector_comes_from_a_civil_settlement_and_sells_nothing() {
     assert_eq!(car.kind, TraderKind::TaxCollector);
     assert_eq!(car.faction, civil());
     assert!(car.offers.is_empty() && car.captives.is_empty());
-    assert!((120..200).contains(&car.purse), "{}", car.purse);
+    assert!((1_200..2_000).contains(&car.purse), "{}", car.purse);
     assert!(camp.trade.guests.iter().all(|g| g.role == Role::Escort));
     let saved = serde_json::to_string(&camp.trade).unwrap();
     let loaded: TradeState = serde_json::from_str(&saved).unwrap();
@@ -1095,10 +1095,10 @@ fn tax_collector_gold_sale_raises_goodwill_once() {
     let sell = Act::Sell(GOLD.to_owned());
     assert!(camp.trade_act(&sell, true, TAX_AT));
     assert!((civil_goodwill(&camp) - before - factor).abs() < 1e-3);
-    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&price));
+    assert_eq!(camp.rt.trade.stock.get(SILVER), Some(&price));
     assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, purse - price);
     assert!(!camp.trade_act(&sell, true, TAX_AT));
-    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&price));
+    assert_eq!(camp.rt.trade.stock.get(SILVER), Some(&price));
 }
 
 #[test]
@@ -1113,7 +1113,7 @@ fn tax_collector_cart_sells_gold_once_and_its_purse_runs_out() {
     assert!(camp.trade_act(&Act::Accept, false, TAX_AT));
     assert!(!camp.trade_act(&Act::Accept, false, TAX_AT));
     assert_eq!(camp.rt.trade.stock.get(GOLD), Some(&0));
-    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&purse));
+    assert_eq!(camp.rt.trade.stock.get(SILVER), Some(&purse));
     assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, 0);
     camp.rt.trade.stock.insert(GOLD.to_owned(), 64);
     assert!(!camp.trade_act(&Act::Sell(GOLD.to_owned()), true, TAX_AT));
@@ -1133,7 +1133,7 @@ fn tax_collector_takes_each_prisoner_once() {
     assert!(camp.trade_act(&Act::Accept, false, TAX_AT));
     camp.trade_act(&toggle, false, TAX_AT);
     assert!(!camp.trade_act(&Act::Accept, false, TAX_AT));
-    assert_eq!(camp.rt.trade.stock.get(EMERALD), Some(&price));
+    assert_eq!(camp.rt.trade.stock.get(SILVER), Some(&price));
     assert!(camp.colonists.iter().all(|c| c.id != id));
 }
 
@@ -1147,7 +1147,7 @@ fn tax_collector_leaves_ordinary_caravans_alone() {
     assert_eq!(FactionKind::CivilSettlement.trader_kinds(), [Bulk, Exotic, Slaver]);
     assert_eq!(TraderKind::ALL.map(|k| k.pool().len()), [20, 14, 13, 6]);
     assert_eq!(TraderKind::ALL.map(TraderKind::accepts_prisoners), [false, false, false, true]);
-    assert_eq!(TraderKind::ALL.map(|k| k.purse(0)), [80, 60, 160, 100]);
+    assert_eq!(TraderKind::ALL.map(|k| k.purse(0)), [800, 600, 1_600, 1_000]);
     for item in [GOLD, "minecraft:gold_nugget", "minecraft:gold_block", "minecraft:raw_gold"] {
         assert!(TaxCollector.accepts_item(item), "{item}");
     }

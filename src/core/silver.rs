@@ -36,9 +36,12 @@ impl Camp {
         self.caravans
             .iter_mut()
             .for_each(|c| c.silver = from_emeralds(c.silver));
-        self.kidnapped
-            .iter_mut()
-            .for_each(|k| k.ransom = from_emeralds(k.ransom));
+        for k in &mut self.kidnapped {
+            k.info.ransom = from_emeralds(k.info.ransom);
+            if let Some(d) = k.demand.as_mut() {
+                d.amount = from_emeralds(d.amount);
+            }
+        }
         self.factions.scale_trade_rest(PER_EMERALD);
     }
 

@@ -311,14 +311,14 @@ fn scouts_take_goods_once() {
     assert_eq!(w.stock_of(SILVER), RESCUE_SILVER);
     assert_eq!(w.stock_of(BREAD), RESCUE_BREAD - 1);
 
-    // Stockpile has plenty; two presses before the tick only take 8 emeralds + 8 bread ONCE.
-    w.set_stock(SILVER, 20);
+    // Stockpile has plenty; two presses before the tick only take 80 silver + 8 bread ONCE.
+    w.set_stock(SILVER, 200);
     w.set_stock(BREAD, 20);
     captive_quests::queue_accept(&mut camp, "Bram", OWNER).expect("first press queued");
     captive_quests::queue_accept(&mut camp, "Bram", OWNER).expect("second press queued before tick");
     captive_quests::process_queue(&mut camp, &mut w, 1_040);
     assert!(camp.quest_state.rescue_accepted);
-    assert_eq!(w.stock_of(SILVER), 20 - RESCUE_SILVER);
+    assert_eq!(w.stock_of(SILVER), 200 - RESCUE_SILVER);
     assert_eq!(w.stock_of(BREAD), 20 - RESCUE_BREAD);
 
     // Further accepts after acceptance are rejected.
@@ -549,12 +549,12 @@ fn queue_accept_record_takes_goods_once_and_rejects_forged() {
     assert!(captive_quests::queue_accept_record(&mut camp, 99999, OWNER).is_err());
 
     // Duplicate button clicks queue twice, but stockpile is charged only once.
-    w.set_stock(SILVER, 20);
+    w.set_stock(SILVER, 200);
     w.set_stock(BREAD, 20);
     assert!(captive_quests::queue_accept_record(&mut camp, bob.0, OWNER).is_ok());
     assert!(captive_quests::queue_accept_record(&mut camp, bob.0, OWNER).is_ok());
     captive_quests::process_queue(&mut camp, &mut w, 1_200);
-    assert_eq!(w.stock_of(SILVER), 20 - RESCUE_SILVER);
+    assert_eq!(w.stock_of(SILVER), 200 - RESCUE_SILVER);
     assert_eq!(w.stock_of(BREAD), 20 - RESCUE_BREAD);
     assert!(camp.quest_state.rescue_accepted);
     assert!(captive_quests::queue_accept_record(&mut camp, bob.0, OWNER).is_err());

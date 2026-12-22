@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use crate::core::animals::mobrules::{Behaviour, MobRule, Reason, TAG_HOSTILE};
 use crate::core::mobs::{TAG_RAID, TAG_VISITOR};
-use crate::core::mobs::seller::{Held, Refusal, SLOTS, SellerData, settle};
+use crate::core::mobs::seller::{Held, SLOTS, SellerData, settle};
 use crate::core::mobs::witch::*;
-use crate::core::traders::{EMERALD, Kind, Offer, buy_price, sell_price, value};
+use crate::core::traders::{SILVER, Kind, Offer, buy_price, sell_price, value};
 
 const EYE: &str = "minecraft:spider_eye";
 
@@ -17,7 +17,7 @@ fn pool() -> Vec<Offer> {
 }
 
 fn witch(stock: Vec<Offer>) -> SellerData {
-    SellerData { kind: KIND.into(), currency: EMERALD.into(), buys: vec![EYE.into()], stock, purse: 100, ..Default::default() }
+    SellerData { kind: KIND.into(), currency: SILVER.into(), buys: vec![EYE.into()], stock, purse: 100, ..Default::default() }
 }
 
 fn inventory(item: &str, count: u32) -> Vec<Option<Held>> {
@@ -88,17 +88,15 @@ fn provocation_closes_her_for_one_day_and_never_shortens() {
 #[test]
 fn spider_eyes_trade_both_ways_with_rounding() {
     let data = witch(vec![Offer { item: EYE.into(), lot: 4, left: 2 }]);
-    assert_eq!((data.charge(EYE, 1), data.charge(EYE, 8)), (Some(1), Some(5)));
-    assert_eq!((data.pay(EYE, 4), data.pay(EYE, 5), data.pay(EYE, 20)), (Some(0), Some(1), Some(4)));
-    let max = BTreeMap::from([(EYE.to_owned(), 64), (EMERALD.to_owned(), 64)]);
+    assert_eq!((data.charge(EYE, 1), data.charge(EYE, 8)), (Some(6), Some(45)));
+    assert_eq!((data.pay(EYE, 4), data.pay(EYE, 5), data.pay(EYE, 20)), (Some(9), Some(12), Some(48)));
+    let max = BTreeMap::from([(EYE.to_owned(), 64), (SILVER.to_owned(), 64)]);
 
-    let bought = settle(&data, &BTreeMap::from([(EYE.to_owned(), 8)]), &inventory(EMERALD, 10), &max).unwrap();
-    assert_eq!((bought.data.purse, bought.data.stock_count(EYE)), (105, 0));
+    let bought = settle(&data, &BTreeMap::from([(EYE.to_owned(), 8)]), &inventory(SILVER, 50), &max).unwrap();
+    assert_eq!((bought.data.purse, bought.data.stock_count(EYE)), (145, 0));
 
     let sold = settle(&data, &BTreeMap::from([(EYE.to_owned(), -5)]), &inventory(EYE, 5), &max).unwrap();
-    assert_eq!(sold.data.purse, 99);
-    let short = BTreeMap::from([(EYE.to_owned(), -4)]);
-    assert_eq!(settle(&data, &short, &inventory(EYE, 4), &max), Err(Refusal::PaysNothing));
+    assert_eq!(sold.data.purse, 88);
 }
 
 #[test]
@@ -106,7 +104,7 @@ fn the_new_values_price_her_goods_and_open_them_to_caravans() {
     for (item, v) in [(EYE, 4), ("minecraft:sugar", 3), ("minecraft:brown_mushroom", 3), ("minecraft:red_mushroom", 3), ("foundry_settlements:healing_herb", 4)] {
         assert_eq!(value(item), Some(v), "{item}");
     }
-    assert_eq!((sell_price(EYE, 5, 1), buy_price(EYE, 4, 1)), (Some(1), Some(3)));
+    assert_eq!((sell_price(EYE, 5, 1), buy_price(EYE, 4, 1)), (Some(12), Some(23)));
 }
 
 #[test]

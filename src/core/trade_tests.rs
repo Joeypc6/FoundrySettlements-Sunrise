@@ -1,5 +1,5 @@
 //! Traders (RC2) and random events (RC3) against a small mock world: the caravan schedule, prices, a
-//! trade that moves emeralds and goods, the slaver's captives, hirelings, and the four events with
+//! trade that moves silver and goods, the slaver's captives, hirelings, and the four events with
 //! their cooldowns, shelter, rescue and capture.
 
 use super::blueprint::Blueprint;
@@ -9,6 +9,7 @@ use super::factions::{FactionKind, Status};
 use super::goodwill::{self, Killer};
 use super::jail::Duty;
 use super::prison;
+use super::silver::{EMERALD, SILVER};
 use super::traders::{self, Act, Kind as Tr};
 use super::*;
 use std::collections::HashMap;
@@ -186,7 +187,7 @@ impl World for M {
 fn colonist_exchange_rechecks_storage_access_before_settlement() {
     for foreign in [false, true] {
         let mut m = M::default();
-        let mut camp = camp_with(1, 200, &mut m);
+        let mut camp = camp_with(1, 2000, &mut m);
         m.storage.insert(STOCK);
         arrived(&mut camp, &mut m, Tr::Bulk);
         let car = camp.trade.caravan.clone().unwrap();
@@ -206,7 +207,7 @@ fn colonist_exchange_rechecks_storage_access_before_settlement() {
 #[test]
 fn colonist_exchange_does_not_deposit_into_excluded_storage() {
     let mut m = M::default();
-    let mut camp = camp_with(1, 200, &mut m);
+    let mut camp = camp_with(1, 2000, &mut m);
     let excluded = [11, 64, 10];
     m.containers.insert(excluded, Counts::new());
     m.storage.insert(excluded);
@@ -225,7 +226,7 @@ fn colonist_exchange_does_not_deposit_into_excluded_storage() {
 #[test]
 fn colonist_sale_rechecks_storage_access_before_settlement() {
     let mut m = M::default();
-    let mut camp = camp_with(1, 200, &mut m);
+    let mut camp = camp_with(1, 2000, &mut m);
     m.storage.insert(STOCK);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ingot", 20);
     arrived(&mut camp, &mut m, Tr::Bulk);
@@ -247,7 +248,7 @@ fn colonist_sale_rechecks_storage_access_before_settlement() {
 #[test]
 fn colonist_exchange_rejects_removed_stockpile_zone() {
     let mut m = M::default();
-    let mut camp = camp_with(1, 200, &mut m);
+    let mut camp = camp_with(1, 2000, &mut m);
     arrived(&mut camp, &mut m, Tr::Bulk);
     let car = camp.trade.caravan.clone().unwrap();
     let offer = car.offers[0].clone();
@@ -284,8 +285,8 @@ impl M {
     }
 }
 
-/// A camp of `n` colonists with a stockpile of `emeralds`.
-fn camp_with(n: usize, emeralds: u32, m: &mut M) -> Camp {
+/// A camp of `n` colonists with a stockpile of `silver`.
+fn camp_with(n: usize, silver: u32, m: &mut M) -> Camp {
     let mut camp = Camp::new(7, "Test", [0, 64, 0]);
     for k in 0..n {
         let id = camp.recruit(100 + k as u128, &format!("C{k}"), 0).unwrap();
@@ -296,7 +297,7 @@ fn camp_with(n: usize, emeralds: u32, m: &mut M) -> Camp {
         c.priorities = Priorities([0; WORKS]);
     }
     let mut stock = Counts::new();
-    add(&mut stock, traders::EMERALD, emeralds);
+    add(&mut stock, SILVER, silver);
     m.containers.insert(STOCK, stock);
     camp.add_zone(ZoneKind::Stockpile, [9, 64, 9], [11, 64, 11]).unwrap();
     camp
@@ -331,8 +332,8 @@ fn run(camp: &mut Camp, m: &mut M, steps: u32, until: impl Fn(&Camp, &M) -> bool
     false
 }
 
-fn emeralds(m: &M) -> u32 {
-    m.containers[&STOCK].get(traders::EMERALD).copied().unwrap_or(0)
+fn silver(m: &M) -> u32 {
+    m.containers[&STOCK].get(SILVER).copied().unwrap_or(0)
 }
 
 fn stock_of(m: &M, item: &str) -> u32 {
@@ -373,10 +374,10 @@ fn friendlier_neighbours_send_more() {
 
 #[test]
 fn the_colony_sells_at_sixty_and_buys_at_one_forty_percent_better_with_skill() {
-    // A diamond is worth 12 emeralds.
+    // A diamond is worth 120 silver.
     assert_eq!(traders::value("minecraft:diamond"), Some(120));
-    assert_eq!(traders::sell_price("minecraft:diamond", 1, 1), Some(7));
-    assert_eq!(traders::buy_price("minecraft:diamond", 1, 1), Some(17));
+    assert_eq!(traders::sell_price("minecraft:diamond", 1, 1), Some(72));
+    assert_eq!(traders::buy_price("minecraft:diamond", 1, 1), Some(168));
     // Skill helps both ways.
     assert!(traders::sell_price("minecraft:diamond", 1, 10) > traders::sell_price("minecraft:diamond", 1, 1));
     assert!(traders::buy_price("minecraft:diamond", 1, 10) < traders::buy_price("minecraft:diamond", 1, 1));
@@ -385,7 +386,7 @@ fn the_colony_sells_at_sixty_and_buys_at_one_forty_percent_better_with_skill() {
 }
 
 #[test]
-fn no_trade_loop_makes_emeralds_from_nothing() {
+fn no_trade_loop_makes_silver_from_nothing() {
     for k in Tr::ALL {
         for o in traders::make_offers(k, 12345) {
             for level in [1, 5, 10] {
@@ -399,7 +400,7 @@ fn no_trade_loop_makes_emeralds_from_nothing() {
     for item in ["minecraft:wheat", "minecraft:cobblestone", "minecraft:bread", "minecraft:iron_ingot"] {
         let n = traders::sell_lot(item);
         let got = traders::sell_price(item, n, 1).unwrap();
-        assert!(f64::from(got) <= f64::from(traders::value(item).unwrap()) * f64::from(n) * 0.6 / 10.0 + 1e-6);
+        assert!(f64::from(got) <= f64::from(traders::value(item).unwrap()) * f64::from(n) * 0.6 + 1e-6);
     }
 }
 
@@ -422,7 +423,7 @@ fn each_kind_brings_its_own_goods() {
 #[test]
 fn a_caravan_walks_in_from_the_edge_to_the_meeting_spot() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 50, &mut m);
+    let mut camp = camp_with(3, 500, &mut m);
     camp.rt.trade.force_caravan = Some(Tr::Bulk);
     camp.tick(&mut m);
     let car = camp.trade.caravan.clone().expect("a caravan came");
@@ -431,7 +432,7 @@ fn a_caravan_walks_in_from_the_edge_to_the_meeting_spot() {
     assert!(d >= f64::from(camp.radius), "starts at the colony's edge, {d} blocks out");
     assert!(m.named[&car.uuid].contains("Bulk goods"));
     assert_eq!(car.kind, Tr::Bulk);
-    assert!(car.offers.len() >= 5 && car.purse >= 80);
+    assert!(car.offers.len() >= 5 && car.purse >= 800);
     assert!(run(&mut camp, &mut m, 200, |c, _| c.trade.caravan.as_ref().is_some_and(|k| k.met)), "reaches the spot");
     let notes: Vec<String> = camp.rt.jail.notes.iter().map(|l| l.to_english()).collect();
     assert!(notes.iter().any(|n| n.contains("A caravan of")) && notes.iter().any(|n| n.contains("ready to trade")), "{notes:?}");
@@ -440,7 +441,7 @@ fn a_caravan_walks_in_from_the_edge_to_the_meeting_spot() {
 #[test]
 fn colonist_exchange_rejects_changed_or_removed_limit_after_planning() {
     let mut m = M::default();
-    let mut camp = camp_with(1, 200, &mut m);
+    let mut camp = camp_with(1, 2000, &mut m);
     arrived(&mut camp, &mut m, Tr::Bulk);
     let car = camp.trade.caravan.clone().unwrap();
     let item = car.offers[0].item.clone();
@@ -464,7 +465,7 @@ fn colonist_exchange_rejects_changed_or_removed_limit_after_planning() {
 #[test]
 fn colonist_exchange_rejects_stock_changes_after_planning() {
     let mut m = M::default();
-    let mut camp = camp_with(1, 200, &mut m);
+    let mut camp = camp_with(1, 2000, &mut m);
     arrived(&mut camp, &mut m, Tr::Bulk);
     let car = camp.trade.caravan.clone().unwrap();
     let item = car.offers[0].item.clone();
@@ -501,7 +502,7 @@ fn colonist_exchange_rejects_stock_changes_after_planning() {
 #[test]
 fn colonist_exchange_rejects_failed_transfer_without_settlement() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 200, &mut m);
+    let mut camp = camp_with(3, 2000, &mut m);
     arrived(&mut camp, &mut m, Tr::Bulk);
     let car = camp.trade.caravan.clone().unwrap();
     let offer = car.offers[0].clone();
@@ -517,12 +518,12 @@ fn colonist_exchange_rejects_failed_transfer_without_settlement() {
 #[test]
 fn colonist_exchange_rejects_short_stock_and_departed_trader() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 200, &mut m);
+    let mut camp = camp_with(3, 2000, &mut m);
     arrived(&mut camp, &mut m, Tr::Bulk);
     let car = camp.trade.caravan.clone().unwrap();
     let offer = car.offers[0].clone();
     camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(offer.lot), sell_to: None });
-    m.containers.get_mut(&STOCK).unwrap().remove(traders::EMERALD);
+    m.containers.get_mut(&STOCK).unwrap().remove(SILVER);
     let stock = m.containers.clone();
     assert!(!camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
     assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
@@ -535,14 +536,14 @@ fn colonist_exchange_rejects_short_stock_and_departed_trader() {
 #[test]
 fn colonist_exchange_commits_payment_and_goods_together() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 200, &mut m);
+    let mut camp = camp_with(3, 2000, &mut m);
     arrived(&mut camp, &mut m, Tr::Bulk);
     let car = camp.trade.caravan.clone().unwrap();
     let offer = car.offers[0].clone();
     camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(offer.lot), sell_to: None });
     let price = traders::buy_price(&offer.item, offer.lot, camp.social_level()).unwrap();
     assert!(camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
-    assert_eq!(emeralds(&m), 200 - price);
+    assert_eq!(silver(&m), 2_000 - price);
     assert_eq!(stock_of(&m, &offer.item), offer.lot);
     assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, car.purse + price);
     assert_eq!(camp.trade.caravan.as_ref().unwrap().offers[0].left, offer.left - 1);
@@ -552,7 +553,7 @@ fn colonist_exchange_commits_payment_and_goods_together() {
 #[test]
 fn colonist_walks_to_caravan_and_buys_up_to_limit() {
     let mut m = M::default();
-    let mut camp = camp_with(1, 200, &mut m);
+    let mut camp = camp_with(1, 2000, &mut m);
     arrived(&mut camp, &mut m, Tr::Bulk);
     camp.colonists[0].priorities.set(Work::Haul, 1);
     let offer = camp.trade.caravan.as_ref().unwrap().offers[0].clone();
@@ -570,7 +571,7 @@ fn colonist_sells_only_stock_above_limit() {
     camp.colonists[0].priorities.set(Work::Haul, 1);
     camp.trade.limits.insert("minecraft:iron_ingot".into(), traders::TradeLimit { buy_to: None, sell_to: Some(6) });
     assert!(run(&mut camp, &mut m, 500, |_, w| stock_of(w, "minecraft:iron_ingot") == 6));
-    assert!(emeralds(&m) > 0);
+    assert!(silver(&m) > 0);
 }
 
 #[test]
@@ -588,12 +589,12 @@ fn trade_limits_round_trip_and_legacy_state_loads() {
 #[test]
 fn colonist_exchange_respects_reserved_stock() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 200, &mut m);
+    let mut camp = camp_with(3, 2000, &mut m);
     arrived(&mut camp, &mut m, Tr::Bulk);
     let car = camp.trade.caravan.clone().unwrap();
     let offer = car.offers[0].clone();
     camp.trade.limits.insert(offer.item.clone(), traders::TradeLimit { buy_to: Some(offer.lot), sell_to: None });
-    camp.reserve(STOCK, traders::EMERALD, 200);
+    camp.reserve(STOCK, SILVER, 2_000);
     let stock = m.containers.clone();
     assert!(!camp.colonist_exchange(&mut m, car.uuid, &offer.item, offer.lot, true, 0));
     assert_eq!(camp.trade.caravan.as_ref(), Some(&car));
@@ -601,9 +602,9 @@ fn colonist_exchange_respects_reserved_stock() {
 }
 
 #[test]
-fn buying_pays_emeralds_and_stocks_the_pile() {
+fn buying_pays_silver_and_stocks_the_pile() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 200, &mut m);
+    let mut camp = camp_with(3, 2000, &mut m);
     arrived(&mut camp, &mut m, Tr::Bulk);
     let offer = camp.trade.caravan.as_ref().unwrap().offers[0].clone();
     let price = traders::buy_price(&offer.item, offer.lot, camp.social_level()).unwrap();
@@ -611,24 +612,24 @@ fn buying_pays_emeralds_and_stocks_the_pile() {
     assert_eq!(camp.trade.caravan.as_ref().unwrap().offers[0].left, offer.left - 1);
     // The moves happen at the next pass.
     run(&mut camp, &mut m, 3, |_, _| false);
-    assert_eq!(emeralds(&m), 200 - price);
+    assert_eq!(silver(&m), 2_000 - price);
     assert_eq!(stock_of(&m, &offer.item), offer.lot);
     assert!(camp.trade.caravan.as_ref().unwrap().purse >= price);
 }
 
 #[test]
-fn buying_without_the_emeralds_changes_nothing() {
+fn buying_without_the_silver_changes_nothing() {
     let mut m = M::default();
     let mut camp = camp_with(3, 0, &mut m);
     arrived(&mut camp, &mut m, Tr::Exotic);
     assert!(!camp.trade_act(&Act::Buy(0), false, m.time));
     run(&mut camp, &mut m, 3, |_, _| false);
-    assert_eq!(emeralds(&m), 0);
+    assert_eq!(silver(&m), 0);
     assert!(camp.rt.jail.notes.iter().any(|l| l.to_english().contains("does not hold")));
 }
 
 #[test]
-fn selling_takes_goods_and_pays_in_emeralds_within_the_traders_purse() {
+fn selling_takes_goods_and_pays_in_silver_within_the_traders_purse() {
     let mut m = M::default();
     let mut camp = camp_with(3, 0, &mut m);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ingot", 40);
@@ -641,7 +642,7 @@ fn selling_takes_goods_and_pays_in_emeralds_within_the_traders_purse() {
     assert!(camp.trade_act(&Act::Sell("minecraft:iron_ingot".into()), false, m.time));
     run(&mut camp, &mut m, 3, |_, _| false);
     assert_eq!(stock_of(&m, "minecraft:iron_ingot"), 40 - n);
-    assert_eq!(emeralds(&m), price);
+    assert_eq!(silver(&m), price);
     assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, purse - price);
     // A right click sells it all, until the purse runs out.
     camp.trade.caravan.as_mut().unwrap().purse = 3;
@@ -650,7 +651,7 @@ fn selling_takes_goods_and_pays_in_emeralds_within_the_traders_purse() {
 }
 
 #[test]
-fn something_worth_less_than_an_emerald_is_refused() {
+fn something_worth_less_than_one_silver_is_refused() {
     let mut m = M::default();
     let mut camp = camp_with(3, 0, &mut m);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:cobblestone", 1);
@@ -674,7 +675,7 @@ fn a_better_talker_gets_better_prices() {
 #[test]
 fn the_caravan_leaves_after_its_stay_and_takes_its_people_away() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 50, &mut m);
+    let mut camp = camp_with(3, 500, &mut m);
     arrived(&mut camp, &mut m, Tr::Combat);
     let uuid = camp.trade.caravan.as_ref().unwrap().uuid;
     let escorts: Vec<u128> = camp.trade.guests.iter().map(|g| g.uuid).collect();
@@ -731,7 +732,7 @@ fn killing_the_trader_ends_the_caravan() {
 #[test]
 fn a_slavers_captive_goes_to_a_free_cell_where_the_warden_can_recruit_them() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 300, &mut m);
+    let mut camp = camp_with(3, 3000, &mut m);
     with_prison(&mut camp);
     arrived(&mut camp, &mut m, Tr::Slaver);
     let cap = camp.trade.caravan.as_ref().unwrap().captives[0].clone();
@@ -745,20 +746,20 @@ fn a_slavers_captive_goes_to_a_free_cell_where_the_warden_can_recruit_them() {
     assert_eq!(p.order, prison::Order::ReduceResistance);
     let id = camp.colonists[prisoners[0]].id;
     assert!(camp.set_prisoner_order(id, prison::Order::Recruit), "the jail's recruit path");
-    assert_eq!(emeralds(&m), 300 - cap.price);
+    assert_eq!(silver(&m), 3_000 - cap.price);
     assert!(camp.trade.caravan.as_ref().unwrap().captives.iter().all(|c| c.name != cap.name));
 }
 
 #[test]
 fn a_captive_needs_a_free_cell() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 300, &mut m);
+    let mut camp = camp_with(3, 3000, &mut m);
     arrived(&mut camp, &mut m, Tr::Slaver);
     assert!(!camp.trade_act(&Act::Captive(0), false, m.time), "no prison at all");
     assert!(camp.rt.jail.notes.iter().any(|l| l.to_english().contains("No free prison cell")));
     // Only a slaver sells captives.
     let mut m2 = M::default();
-    let mut camp2 = camp_with(3, 300, &mut m2);
+    let mut camp2 = camp_with(3, 3000, &mut m2);
     with_prison(&mut camp2);
     arrived(&mut camp2, &mut m2, Tr::Bulk);
     assert!(!camp2.trade_act(&Act::Captive(0), false, m2.time));
@@ -767,7 +768,7 @@ fn a_captive_needs_a_free_cell() {
 #[test]
 fn a_hireling_joins_for_a_fee_with_the_skill_they_came_with() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 100, &mut m);
+    let mut camp = camp_with(3, 1000, &mut m);
     let edge = camp.edge_spot(&m, 1).unwrap();
     let g = events::hireable(&camp, &mut m, 0, edge, false, 424_242).unwrap();
     let Role::Hireable { skill, level, fee, .. } = g.role.clone() else { panic!() };
@@ -780,7 +781,7 @@ fn a_hireling_joins_for_a_fee_with_the_skill_they_came_with() {
     assert_eq!(c.skill(skill), level, "keeps their skill");
     assert!(camp.trade.guests.iter().all(|g| g.uuid != uuid));
     run(&mut camp, &mut m, 3, |_, _| false);
-    assert_eq!(emeralds(&m), 100 - fee);
+    assert_eq!(silver(&m), 1_000 - fee);
     assert_eq!(m.named[&uuid], c.name.clone(), "the entity got the plain name");
 }
 
@@ -793,7 +794,7 @@ fn hiring_needs_the_fee_and_room() {
     let uuid = g.uuid;
     camp.trade.guests.push(g);
     camp.tick(&mut m);
-    assert!(!camp.trade_act(&Act::Hire(uuid), false, m.time), "no emeralds");
+    assert!(!camp.trade_act(&Act::Hire(uuid), false, m.time), "no silver");
     assert_eq!(camp.colonists.len(), 3);
     // A full camp refuses even a free hire.
     let cap = camp.cap();
@@ -1050,7 +1051,7 @@ fn guests_who_vanish_are_dropped() {
 #[test]
 fn the_trade_state_survives_a_save() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 50, &mut m);
+    let mut camp = camp_with(3, 500, &mut m);
     arrived(&mut camp, &mut m, Tr::Slaver);
     camp.trade.guests.push(Guest { uuid: 9, name: "Ivo".into(), role: Role::Survivor { skill: Work::Farm, level: 3, rescue: Rescue::Resting { since: 5, bed: [1, 2, 3] }, capture: true }, ..Guest::default() });
     let json = serde_json::to_string(&camp).unwrap();
@@ -1068,7 +1069,7 @@ fn the_trade_state_survives_a_save() {
 #[test]
 fn the_trade_page_lists_goods_hirelings_and_what_the_colony_can_sell() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 80, &mut m);
+    let mut camp = camp_with(3, 800, &mut m);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ingot", 20);
     arrived(&mut camp, &mut m, Tr::Slaver);
     run(&mut camp, &mut m, 2, |_, _| false);
@@ -1078,7 +1079,7 @@ fn the_trade_page_lists_goods_hirelings_and_what_the_colony_can_sell() {
     assert!(clicks.iter().any(|a| matches!(a, Act::AdjustItem { item, .. } if *item == first_offer)), "the trader's goods");
     assert!(clicks.iter().any(|a| matches!(a, Act::ToggleCaptive(0))), "the slaver's captives");
     assert!(clicks.iter().any(|a| matches!(a, Act::AdjustItem { item, .. } if item == "minecraft:iron_ingot")), "what the colony can sell");
-    assert!(!clicks.iter().any(|a| matches!(a, Act::AdjustItem { item, .. } if item == traders::EMERALD)), "emeralds are the currency, not goods");
+    assert!(!clicks.iter().any(|a| matches!(a, Act::AdjustItem { item, .. } if item == SILVER)), "silver is the currency, not goods");
     assert!(clicks.iter().any(|a| matches!(a, Act::Accept)), "accept button");
     assert!(clicks.iter().any(|a| matches!(a, Act::Reset)), "reset button");
     // A click through the screen's own `apply` adjusts cart and accepts the trade.
@@ -1131,21 +1132,21 @@ fn a_caravan_belongs_to_a_friendly_faction_and_so_do_its_people() {
 }
 
 #[test]
-fn every_fifty_emeralds_traded_is_a_point() {
+fn every_five_hundred_silver_traded_is_a_point() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 2_000, &mut m);
+    let mut camp = camp_with(3, 20_000, &mut m);
     arrived(&mut camp, &mut m, Tr::Bulk);
     run(&mut camp, &mut m, 3, |_, _| false);
     let faction = camp.trade.caravan.as_ref().unwrap().faction;
     let before = goodwill(&camp, faction);
     let mut spent = 0;
     for i in 0..camp.trade.caravan.as_ref().unwrap().offers.len() {
-        let have = camp.rt.trade.stock[traders::EMERALD];
+        let have = camp.rt.trade.stock[SILVER];
         while camp.trade_act(&Act::Buy(i), false, m.time) {}
-        spent += have - camp.rt.trade.stock[traders::EMERALD];
+        spent += have - camp.rt.trade.stock[SILVER];
     }
-    assert!(spent >= 50, "{spent}");
-    assert!(goodwill(&camp, faction) - before >= (spent / 50) as f32, "{spent}");
+    assert!(spent >= 500, "{spent}");
+    assert!(goodwill(&camp, faction) - before >= (spent / 500) as f32, "{spent}");
 }
 
 #[test]
@@ -1264,16 +1265,18 @@ fn a_stranger_in_a_cell_angers_nobody() {
 }
 
 #[test]
-fn a_gift_takes_emeralds_from_the_stockpile() {
+fn a_gift_takes_silver_and_leaves_emeralds_in_the_stockpile() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 40, &mut m);
+    let mut camp = camp_with(3, 400, &mut m);
     camp.tick(&mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), EMERALD, 50);
     let guild = FactionKind::CivilGuild.slot();
     let now = m.time;
-    assert!(camp.send_gift(&mut m, guild, 41, now).is_err());
-    assert!(camp.send_gift(&mut m, FactionKind::Pirates.slot(), 4, now).is_err());
-    assert!(camp.send_gift(&mut m, guild, 40, now).unwrap() > 0.0);
-    assert_eq!(emeralds(&m), 0);
+    assert!(camp.send_gift(&mut m, guild, 401, now).is_err(), "emeralds don't count");
+    assert!(camp.send_gift(&mut m, FactionKind::Pirates.slot(), 40, now).is_err());
+    assert!(camp.send_gift(&mut m, guild, 400, now).unwrap() > 0.0);
+    assert_eq!(silver(&m), 0);
+    assert_eq!(stock_of(&m, EMERALD), 50);
 }
 
 #[test]
@@ -1297,7 +1300,7 @@ fn a_called_caravan_costs_fifteen_and_comes_within_a_day() {
 #[test]
 fn an_evolution_day_counts_free_colonists_workers_and_stock_wealth() {
     let mut m = M::default();
-    let mut camp = camp_with(2, 100, &mut m);
+    let mut camp = camp_with(2, 1000, &mut m);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:diamond", 100);
     camp.colonists[0].hired = Some(Work::ALL[0]);
     camp.rt.stockpiles = vec![STOCK];
@@ -1405,7 +1408,7 @@ fn stray_trader_starts_bulk_caravan_or_joins_as_escort() {
     use super::strays::{self, Stray, StrayKind};
     let mut m = M::default();
     let empty = Camp::new(1, "Empty", [0, 64, 0]);
-    let active = camp_with(1, 50, &mut m);
+    let active = camp_with(1, 500, &mut m);
     let mut camps = vec![empty, active];
     // Near the empty camp only: stays a stray.
     m.guests.insert(401, [5.5, 64.0, 5.5]);
@@ -1436,8 +1439,8 @@ fn stray_trader_starts_bulk_caravan_or_joins_as_escort() {
 
 #[test]
 fn exotic_caravan_sells_globe_pattern_and_enchanted_books_with_mending() {
-    assert_eq!(traders::buy_price(traders::GLOBE_PATTERN, 1, 1), Some(16));
-    assert_eq!(traders::buy_price(traders::ENCHANTED_BOOK, 1, 1), Some(32));
+    assert_eq!(traders::buy_price(traders::GLOBE_PATTERN, 1, 1), Some(160));
+    assert_eq!(traders::buy_price(traders::ENCHANTED_BOOK, 1, 1), Some(320));
     let mut saw_mending = false;
     for seed in 0..400u64 {
         let offers = traders::make_offers(Tr::Exotic, seed);
@@ -1454,7 +1457,7 @@ fn exotic_caravan_sells_globe_pattern_and_enchanted_books_with_mending() {
     assert!(saw_mending, "mending is in the enchanted book pool");
     // Buying an enchanted book queues the encoded book move for engine/world.rs.
     let mut m = M::default();
-    let mut camp = camp_with(1, 100, &mut m);
+    let mut camp = camp_with(1, 1000, &mut m);
     arrived(&mut camp, &mut m, Tr::Exotic);
     let idx = camp.trade.caravan.as_ref().unwrap().offers.iter().position(|o| traders::parse_book_move(&o.item).is_some()).unwrap();
     let expected = camp.trade.caravan.as_ref().unwrap().offers[idx].item.clone();
@@ -1490,9 +1493,9 @@ fn trade_window_shows_settlers_cured_and_pages_hundreds_without_capping() {
 
 #[test]
 fn trade_price_math_multipliers_and_social_bonus() {
-    // Base 60% sell / 140% buy on a normal item (diamond = 120 units = 12 silver).
-    assert_eq!(traders::sell_price("minecraft:diamond", 1, 1), Some(7));
-    assert_eq!(traders::buy_price("minecraft:diamond", 1, 1), Some(17));
+    // Base 60% sell / 140% buy on a normal item (diamond = 120 silver).
+    assert_eq!(traders::sell_price("minecraft:diamond", 1, 1), Some(72));
+    assert_eq!(traders::buy_price("minecraft:diamond", 1, 1), Some(168));
     // Negotiator social bonus (+3% per level above 1) improves both buy and sell.
     assert!(traders::sell_price("minecraft:diamond", 10, 10).unwrap() > traders::sell_price("minecraft:diamond", 10, 1).unwrap());
     assert!(traders::buy_price("minecraft:diamond", 10, 10).unwrap() < traders::buy_price("minecraft:diamond", 10, 1).unwrap());
@@ -1500,12 +1503,12 @@ fn trade_price_math_multipliers_and_social_bonus() {
     assert!((traders::sell_kind_mult("foundry_settlements:dining_table") - 0.7).abs() < 1e-9);
     assert!((traders::sell_kind_mult("foundry_settlements:sculpture_large") - 1.1).abs() < 1e-9);
     assert!((traders::sell_kind_mult("minecraft:diamond_sword") - 0.2).abs() < 1e-9);
-    // 10 dining tables (val 30 each -> 300 units): 300 * 0.6 * 0.7 / 10 = 12.6 -> 12.
-    assert_eq!(traders::sell_price("foundry_settlements:dining_table", 10, 1), Some(12));
-    // 1 large sculpture (val 240): 240 * 0.6 * 1.1 / 10 = 15.84 -> 15.
-    assert_eq!(traders::sell_price("foundry_settlements:sculpture_large", 1, 1), Some(15));
-    // 1 diamond sword (val 280): 280 * 0.6 * 0.2 / 10 = 3.36 -> 3.
-    assert_eq!(traders::sell_price("minecraft:diamond_sword", 1, 1), Some(3));
+    // 10 dining tables (val 30 each -> 300 units): 300 * 0.6 * 0.7 = 126.
+    assert_eq!(traders::sell_price("foundry_settlements:dining_table", 10, 1), Some(126));
+    // 1 large sculpture (val 240): 240 * 0.6 * 1.1 = 158.4 -> 158.
+    assert_eq!(traders::sell_price("foundry_settlements:sculpture_large", 1, 1), Some(158));
+    // 1 diamond sword (val 280): 280 * 0.6 * 0.2 = 33.6 -> 33.
+    assert_eq!(traders::sell_price("minecraft:diamond_sword", 1, 1), Some(33));
     // Price tones: weapons/furniture sell poor (Bad), sculptures sell good (Good), lv1 buy expensive (Bad), lv10 buy cheap (Good).
     assert_eq!(super::ui::trade::sell_price_tone("minecraft:diamond_sword", 1), super::ui::paper::Tone::Bad);
     assert_eq!(super::ui::trade::sell_price_tone("foundry_settlements:dining_table", 1), super::ui::paper::Tone::Bad);
@@ -1517,7 +1520,7 @@ fn trade_price_math_multipliers_and_social_bonus() {
 #[test]
 fn unaccepted_items_are_refused_and_greyed_out_at_bottom() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 50, &mut m);
+    let mut camp = camp_with(3, 500, &mut m);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:diamond_sword", 2);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:dirt", 10);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:gold_ingot", 4);
@@ -1566,21 +1569,21 @@ fn trader_silver_cap_turns_excess_into_gift_and_boosts_goodwill() {
     arrived(&mut camp, &mut m, Tr::Bulk);
     run(&mut camp, &mut m, 2, |_, _| false);
 
-    // Cap trader purse to 10 emeralds; selling 20 gold ingots at level 1 is worth 36 emeralds -> 10 paid, 26 gift.
+    // Cap trader purse to 100 silver; selling 20 gold ingots at level 1 is worth 360 -> 100 paid, 260 gift.
     let faction = camp.trade.caravan.as_ref().unwrap().faction;
-    camp.trade.caravan.as_mut().unwrap().purse = 10;
+    camp.trade.caravan.as_mut().unwrap().purse = 100;
     let gw_before = goodwill(&camp, faction);
 
     camp.trade_act(&Act::AdjustItem { item: "minecraft:gold_ingot".into(), delta: -20 }, false, m.time);
     let summary = camp.trade_cart_summary();
-    assert_eq!(summary.sell_total, 36);
-    assert_eq!(summary.trader_pays, 10);
-    assert_eq!(summary.gift_excess, 26);
+    assert_eq!(summary.sell_total, 360);
+    assert_eq!(summary.trader_pays, 100);
+    assert_eq!(summary.gift_excess, 260);
 
     assert!(camp.trade_act(&Act::Accept, false, m.time));
     run(&mut camp, &mut m, 3, |_, _| false);
     assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, 0);
-    assert_eq!(emeralds(&m), 10);
+    assert_eq!(silver(&m), 100);
     assert_eq!(stock_of(&m, "minecraft:gold_ingot"), 0);
     assert!(goodwill(&camp, faction) > gw_before, "gift excess must raise faction goodwill");
 }
@@ -1588,7 +1591,7 @@ fn trader_silver_cap_turns_excess_into_gift_and_boosts_goodwill() {
 #[test]
 fn accepting_two_sided_trade_moves_items_both_ways() {
     let mut m = M::default();
-    let mut camp = camp_with(3, 100, &mut m);
+    let mut camp = camp_with(3, 1000, &mut m);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ingot", 20);
     arrived(&mut camp, &mut m, Tr::Bulk);
     run(&mut camp, &mut m, 2, |_, _| false);
@@ -1608,8 +1611,8 @@ fn accepting_two_sided_trade_moves_items_both_ways() {
     assert_eq!(stock_of(&m, "minecraft:iron_ingot"), 20 - sell_qty);
     assert_eq!(stock_of(&m, &buy_item), buy_qty);
     assert_eq!(camp.trader_item_count(&buy_item), trader_before - buy_qty);
-    let expected_emeralds = (100i64 + i64::from(summary.trader_pays) - i64::from(summary.colony_pays)) as u32;
-    assert_eq!(emeralds(&m), expected_emeralds);
+    let expected_silver = (1_000i64 + i64::from(summary.trader_pays) - i64::from(summary.colony_pays)) as u32;
+    assert_eq!(silver(&m), expected_silver);
 }
 
 #[test]
@@ -1643,14 +1646,14 @@ fn selling_prisoner_gives_mood_hit_and_selling_animal_removes_from_herd() {
     assert!(camp.colonists[0].thoughts.list.iter().any(|t| t.key == "prisoner_sold"), "mood hit applied");
 
     run(&mut camp, &mut m, 3, |_, _| false);
-    assert!(emeralds(&m) > 0, "received payment for prisoner and animal");
+    assert!(silver(&m) > 0, "received payment for prisoner and animal");
     assert!(m.removed.contains(&animal_uuid), "sold animal despawned");
 }
 
 #[test]
 fn trade_step_click_resolution_validates_all_ops_and_rejects_bad_ids() {
     let mut m = M::default();
-    let mut camp = camp_with(2, 80, &mut m);
+    let mut camp = camp_with(2, 800, &mut m);
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:iron_ingot", 25);
     arrived(&mut camp, &mut m, Tr::Bulk);
     run(&mut camp, &mut m, 2, |_, _| false);
@@ -1679,4 +1682,85 @@ fn trade_step_click_resolution_validates_all_ops_and_rejects_bad_ids() {
     assert_eq!(camp.rt.trade.cart.item_qty("minecraft:iron_ingot"), -10);
     camp.trade_act(&Act::Reset, false, m.time);
     assert!(camp.rt.trade.cart.is_empty());
+}
+
+// ---------------------------------------------------------------- silver currency (#229)
+
+#[test]
+fn emeralds_are_trade_goods_bought_and_sold_for_silver() {
+    let mut m = M::default();
+    let mut camp = camp_with(3, 0, &mut m);
+    add(m.containers.get_mut(&STOCK).unwrap(), EMERALD, 5);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    run(&mut camp, &mut m, 2, |_, _| false);
+    assert_eq!(stock_of(&m, EMERALD), 5, "a new camp's emeralds stay emeralds");
+    let price = traders::sell_price(EMERALD, 1, camp.social_level()).unwrap();
+    assert_eq!(price, 6);
+    let purse = camp.trade.caravan.as_ref().unwrap().purse;
+    assert!(camp.trade_act(&Act::Sell(EMERALD.into()), false, m.time));
+    run(&mut camp, &mut m, 3, |_, _| false);
+    assert_eq!((stock_of(&m, EMERALD), silver(&m)), (4, price));
+    assert_eq!(camp.trade.caravan.as_ref().unwrap().purse, purse - price);
+}
+
+fn old_emerald_camp(m: &mut M) -> Camp {
+    let mut camp = camp_with(1, 0, m);
+    add(m.containers.get_mut(&STOCK).unwrap(), EMERALD, 7);
+    camp.version = super::silver::SILVER_VERSION - 1;
+    camp.migrate_silver();
+    camp
+}
+
+#[test]
+fn the_migrated_treasury_pays_ten_silver_an_emerald_once() {
+    let mut m = M::default();
+    let mut camp = old_emerald_camp(&mut m);
+    let second = [11, 64, 10];
+    m.containers.insert(second, Counts::from([(EMERALD.to_owned(), 3)]));
+    camp.exchange_treasury(&mut m, &[]);
+    assert!(camp.treasury_in_emeralds, "no storage yet: still owed");
+    camp.exchange_treasury(&mut m, &[STOCK, second]);
+    assert_eq!((silver(&m), stock_of(&m, EMERALD)), (70, 0));
+    assert_eq!(m.containers[&second], Counts::from([(EMERALD.to_owned(), 0), (SILVER.to_owned(), 30)]));
+    assert!(!camp.treasury_in_emeralds);
+    add(m.containers.get_mut(&STOCK).unwrap(), EMERALD, 2);
+    camp.exchange_treasury(&mut m, &[STOCK]);
+    assert_eq!((silver(&m), stock_of(&m, EMERALD)), (70, 2), "later emeralds are goods");
+}
+
+#[test]
+fn a_refused_treasury_exchange_is_retried_by_the_next_trade_pass() {
+    let mut m = M::default();
+    let mut camp = old_emerald_camp(&mut m);
+    m.reject_exchange = true;
+    camp.exchange_treasury(&mut m, &[STOCK]);
+    assert_eq!((silver(&m), stock_of(&m, EMERALD)), (0, 7));
+    assert!(camp.treasury_in_emeralds);
+    m.reject_exchange = false;
+    assert!(run(&mut camp, &mut m, 100, |c, _| !c.treasury_in_emeralds));
+    assert_eq!((silver(&m), stock_of(&m, EMERALD)), (70, 0));
+}
+
+#[test]
+fn an_old_save_converts_the_traders_purse_captives_and_fees_once() {
+    let mut m = M::default();
+    let mut camp = camp_with(3, 0, &mut m);
+    arrived(&mut camp, &mut m, Tr::Slaver);
+    let edge = camp.edge_spot(&m, 1).unwrap();
+    let hire = events::hireable(&camp, &mut m, 0, edge, false, 9).unwrap();
+    camp.trade.guests.push(hire);
+    let car = camp.trade.caravan.as_mut().unwrap();
+    car.purse = 12;
+    car.captives[0].price = 30;
+    if let Role::Hireable { fee, .. } = &mut camp.trade.guests.last_mut().unwrap().role {
+        *fee = 8;
+    }
+    camp.version = super::silver::SILVER_VERSION - 1;
+    let loaded = decode(&serde_json::to_string(&camp).unwrap()).unwrap();
+    let car = loaded.trade.caravan.as_ref().unwrap();
+    assert_eq!((car.purse, car.captives[0].price), (120, 300));
+    assert_eq!(loaded.trade.guests.last().unwrap().role.hire_fee(), Some(80));
+    let again = decode(&serde_json::to_string(&loaded).unwrap()).unwrap();
+    assert_eq!(again.trade.caravan, loaded.trade.caravan);
+    assert_eq!(again.trade.guests, loaded.trade.guests);
 }

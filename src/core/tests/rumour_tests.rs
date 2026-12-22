@@ -374,20 +374,20 @@ fn spy_charges_once_and_is_exact() {
     let (mut camp, mut w, rid) = setup_camp_with_captive("Ada", FactionKind::Barbarians.slot());
     let chest = [2, 64, 2];
     camp.rt.stockpiles.push(chest);
-    w.stock.insert(chest, Counts::from([(SILVER.to_owned(), 50)]));
-    camp.rt.rules.captive_spy_silver = 20;
+    w.stock.insert(chest, Counts::from([(SILVER.to_owned(), 500)]));
+    camp.rt.rules.captive_spy_silver = 200;
     camp.rt.rules.captive_spy_goodwill = 10;
 
     rumour::deliver(&mut camp, &mut w, rid, 49_000, false).unwrap();
     rumour::force_sleeper(&mut camp, "Ada", true).unwrap();
 
-    // Queue two emerald spy clicks before the next pass: only charged once!
+    // Queue two silver spy clicks before the next pass: only charged once!
     rumour::queue_spy(&mut camp, rid, OWNER, false).unwrap();
     rumour::queue_spy(&mut camp, rid, OWNER, false).unwrap();
     rumour::pass(&mut camp, &mut w, 49_200);
 
     let left = w.stock.get(&chest).and_then(|c| c.get(SILVER)).copied().unwrap_or(0);
-    assert_eq!(left, 30, "charged exactly once (50 - 20 = 30)");
+    assert_eq!(left, 300, "charged exactly once (500 - 200 = 300)");
     assert!(camp.kidnapped[0].reveal.as_ref().unwrap().spied);
     assert!(
         camp.rt.jail.notes.iter().any(|n| n.key == "message.foundry_settlements.captive_spy_turned"),
@@ -420,8 +420,8 @@ fn kidnap_tick_drains_spy_queue_and_requests_letter_redraw() {
     let (mut camp, mut w, rid) = setup_camp_with_captive("Dana", FactionKind::Barbarians.slot());
     let chest = [2, 64, 2];
     camp.rt.stockpiles.push(chest);
-    w.stock.insert(chest, Counts::from([(SILVER.to_owned(), 50)]));
-    camp.rt.rules.captive_spy_silver = 20;
+    w.stock.insert(chest, Counts::from([(SILVER.to_owned(), 500)]));
+    camp.rt.rules.captive_spy_silver = 200;
     rumour::deliver(&mut camp, &mut w, rid, 49_000, false).unwrap();
     rumour::force_sleeper(&mut camp, "Dana", true).unwrap();
 
@@ -433,7 +433,7 @@ fn kidnap_tick_drains_spy_queue_and_requests_letter_redraw() {
     assert!(camp.kidnapped[0].reveal.as_ref().unwrap().spied);
     assert_eq!(camp.rt.captivity.spy_redraw, vec![rid]);
     let left = w.stock.get(&chest).and_then(|c| c.get(SILVER)).copied().unwrap_or(0);
-    assert_eq!(left, 30);
+    assert_eq!(left, 300);
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::core::mobs::seller::{Held, SellerData, SellerDef};
-use crate::core::traders::{EMERALD, Offer};
+use crate::core::traders::{EMERALD, SILVER, Offer};
 use crate::core::Line;
 use mod_api::prelude::EntitiesHost;
 use mod_api::testing::FakeHost;
@@ -41,10 +41,10 @@ impl Till for TestTill {
 
     fn def(&self, _host: &mut dyn ServerHost, _kind: &str) -> Option<SellerDef> {
         Some(SellerDef {
-            currency: EMERALD.into(),
+            currency: SILVER.into(),
             buys: vec![EYE.into()],
             stock: vec![Offer { item: EYE.into(), lot: 4, left: 4 }],
-            purse: [60, 150],
+            purse: [600, 1500],
             ..Default::default()
         })
     }
@@ -117,7 +117,7 @@ fn she_rolls_once_and_again_only_after_three_days() {
     assert_eq!(r.serve(100), Ok(true));
     let first = r.data();
     assert_eq!(first.rolled_day, rules::stamp(0));
-    assert_eq!((first.stock.clone(), first.purse), rules::roll(&[Offer { item: EYE.into(), lot: 4, left: 4 }], [60, 150], r.uuid, 0));
+    assert_eq!((first.stock.clone(), first.purse), rules::roll(&[Offer { item: EYE.into(), lot: 4, left: 4 }], [600, 1500], r.uuid, 0));
 
     let sold = SellerData { stock: Vec::new(), ..first };
     r.put(&sold);

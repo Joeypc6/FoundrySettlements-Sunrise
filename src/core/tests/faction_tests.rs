@@ -98,25 +98,25 @@ fn gift_curve() {
         assert!(pts <= last + 1e-5);
         last = pts;
     }
-    // Emerald ratio: 4 emeralds below zero = +1 (+25% toward natural), 16 at 75+.
+    // Silver ratio: 40 silver below zero = +1 (+25% toward natural), 160 at 75+.
     b.set(1, -20.0);
-    assert!((b.gift(1, 4, 0) - 1.25).abs() < 1e-5);
+    assert!((b.gift(1, 40, 0) - 1.25).abs() < 1e-5);
     b.set(1, 80.0);
-    assert!((b.gift(1, 16, 0) - 1.0).abs() < 1e-5);
-    assert_eq!(b.gift(3, 100, 0), 0.0);
+    assert!((b.gift(1, 160, 0) - 1.0).abs() < 1e-5);
+    assert_eq!(b.gift(3, 1_000, 0), 0.0);
 }
 
 #[test]
 fn trade_adds_per_500_silver() {
     let mut b = book();
     b.list.iter_mut().for_each(|f| f.beliefs.clear());
-    assert_eq!(b.add_trade(0, 49, 0), 0.0);
-    assert_eq!(b.get(0).unwrap().trade_rest, 49);
+    assert_eq!(b.add_trade(0, 499, 0), 0.0);
+    assert_eq!(b.get(0).unwrap().trade_rest, 499);
     assert_eq!(gw(&b, 0), 0.0);
     assert_eq!(b.add_trade(0, 1, 0), 1.0);
     assert_eq!(gw(&b, 0), 1.0);
     assert_eq!(b.get(0).unwrap().trade_rest, 0);
-    assert_eq!(b.add_trade(3, 500, 0), 0.0);
+    assert_eq!(b.add_trade(3, 5_000, 0), 0.0);
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn save_round_trip_and_empty_default() {
     let mut b = book();
     b.change_goodwill(0, 33.5, Why::Gift, 0);
     b.call(1, DAY);
-    b.add_trade(0, 12, DAY);
+    b.add_trade(0, 120, DAY);
     b.daily(3 * DAY);
     let json = serde_json::to_string(&b).unwrap();
     let back: FactionBook = serde_json::from_str(&json).unwrap();
