@@ -3,7 +3,7 @@
 //! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
 
 /// Pages in reading order, with how many lines each has.
-pub const PAGES: [(&str, usize); 32] = [
+pub const PAGES: [(&str, usize); 36] = [
     ("start", 4),
     ("zones", 4),
     ("building", 5),
@@ -36,6 +36,10 @@ pub const PAGES: [(&str, usize); 32] = [
     ("volatile_oil", 5),
     ("animal_tab", 5),
     ("animal_window", 5),
+    ("infestation", 4),
+    ("hives", 5),
+    ("clearing", 5),
+    ("hive_jelly", 3),
 ];
 
 use mod_api::text::{TextClick, TextHover, TextStyle};
@@ -217,6 +221,23 @@ mod tests {
         for lang in ["en_us.json", "de_de.json", "ar_sa.json", "tr_tr.json"] {
             let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
             for name in ["allies", "hostile", "creepers", "volatile_oil", "animal_tab", "animal_window"] {
+                let lines = PAGES.iter().find(|p| p.0 == name).expect(name).1;
+                assert!(lines <= 5, "{name} is too long");
+                assert!(map[format!("guide.foundry_settlements.{name}")].is_string(), "{lang} {name} title");
+                for n in 0..lines {
+                    assert!(map[format!("guide.foundry_settlements.{name}.{n}")].is_string(), "{lang} {name} line {n}");
+                }
+                assert!(map[format!("guide.foundry_settlements.{name}.{lines}")].is_null(), "{lang} {name} has an unlisted line");
+            }
+        }
+    }
+
+    #[test]
+    fn infestation_pages_have_every_line_in_every_locale() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        for lang in ["en_us.json", "de_de.json", "ar_sa.json", "tr_tr.json"] {
+            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            for name in ["infestation", "hives", "clearing", "hive_jelly"] {
                 let lines = PAGES.iter().find(|p| p.0 == name).expect(name).1;
                 assert!(lines <= 5, "{name} is too long");
                 assert!(map[format!("guide.foundry_settlements.{name}")].is_string(), "{lang} {name} title");
