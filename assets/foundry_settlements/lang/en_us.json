@@ -1312,6 +1312,8 @@
   "setting.foundry_settlements.zone_overlay.tip": "Show colony zone overlays even when the Build window and zone tools are closed.",
   "setting.foundry_settlements.gore": "Gore",
   "setting.foundry_settlements.gore.tip": "Show raw body-part icons (and other gore visuals). Gameplay is the same either way.",
+  "setting.foundry_settlements.stack_overrides": "Larger stacks",
+  "setting.foundry_settlements.stack_overrides.tip": "Raise the stack size of resources such as wood, stone and metals (up to 99). Needs a restart.",
   "faction.foundry_settlements.kind_settlement": "Civil settlement",
   "faction.foundry_settlements.kind_guild": "Civil guild",
   "faction.foundry_settlements.kind_union": "Rough union",

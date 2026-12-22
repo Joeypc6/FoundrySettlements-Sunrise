@@ -1312,6 +1312,8 @@
   "setting.foundry_settlements.zone_overlay.tip": "Koloniezonen auch bei geschlossenem Baumenü und Zonenwerkzeug anzeigen.",
   "setting.foundry_settlements.gore": "Gore",
   "setting.foundry_settlements.gore.tip": "Rohe Körperteil-Symbole (und andere Gore-Darstellungen) anzeigen. Das Spiel bleibt gleich.",
+  "setting.foundry_settlements.stack_overrides": "Größere Stapel",
+  "setting.foundry_settlements.stack_overrides.tip": "Erhöht die Stapelgröße von Rohstoffen wie Holz, Stein und Metallen (bis 99). Neustart nötig.",
   "faction.foundry_settlements.kind_settlement": "Zivile Siedlung",
   "faction.foundry_settlements.kind_guild": "Zivile Gilde",
   "faction.foundry_settlements.kind_union": "Raue Vereinigung",

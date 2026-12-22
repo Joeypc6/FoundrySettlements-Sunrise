@@ -115,7 +115,8 @@ impl Hooks for Mod {
         engine::filth::explosion(event.dimension, event.blocks);
     }
 
-    fn modify_default_components(&self, _context: &dyn DataLoadContext, event: &mut ModifyDefaultComponentsEvent<'_>) {
+    fn modify_default_components(&self, context: &dyn DataLoadContext, event: &mut ModifyDefaultComponentsEvent<'_>) {
+        engine::stack_limits::default_components(context, event);
         engine::animals::volatile_oil::default_components(event);
     }
 

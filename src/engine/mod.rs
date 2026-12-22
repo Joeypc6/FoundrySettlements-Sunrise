@@ -119,6 +119,7 @@ pub mod screens;
 pub mod sculpture_keep;
 pub mod sculpture_stack;
 pub mod stack_quality;
+pub mod stack_limits;
 pub mod state;
 pub mod titles;
 pub mod colonist_titles;
@@ -243,6 +244,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     double_bed::register(r);
     deconstruct::register(r);
     zone_tool::register(r);
+    stack_limits::register(r);
     stack_quality::register(r);
     battery::register(r);
     part_item::register(r);

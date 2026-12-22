@@ -1322,6 +1322,8 @@
   "setting.foundry_settlements.zone_overlay.tip": "İnşaat penceresi ve bölge araçları kapalıyken de koloni bölge katmanlarını gösterir.",
   "setting.foundry_settlements.gore": "Vahşet",
   "setting.foundry_settlements.gore.tip": "Çıplak beden parçası simgelerini (ve diğer vahşet görsellerini) gösterir. Oynanış her iki durumda da aynıdır.",
+  "setting.foundry_settlements.stack_overrides": "Daha büyük yığınlar",
+  "setting.foundry_settlements.stack_overrides.tip": "Odun, taş ve metal gibi kaynakların yığın boyutunu artırır (en fazla 99). Yeniden başlatma gerekir.",
   "faction.foundry_settlements.kind_settlement": "Sivil yerleşim",
   "faction.foundry_settlements.kind_guild": "Sivil lonca",
   "faction.foundry_settlements.kind_union": "Sert birlik",

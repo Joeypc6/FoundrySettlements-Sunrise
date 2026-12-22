@@ -1322,6 +1322,8 @@
   "setting.foundry_settlements.zone_overlay.tip": "يعرض طبقات مناطق المستعمرة حتى عند إغلاق نافذة البناء وأدوات المناطق.",
   "setting.foundry_settlements.gore": "الدموية",
   "setting.foundry_settlements.gore.tip": "يعرض أيقونات أعضاء الجسد الصريحة (وغيرها من المشاهد الدموية). طريقة اللعب لا تتغير.",
+  "setting.foundry_settlements.stack_overrides": "مكدسات أكبر",
+  "setting.foundry_settlements.stack_overrides.tip": "يزيد حجم تكديس الموارد مثل الخشب والحجر والمعادن (حتى 99). يتطلب إعادة التشغيل.",
   "faction.foundry_settlements.kind_settlement": "مستوطنة مدنية",
   "faction.foundry_settlements.kind_guild": "نقابة مدنية",
   "faction.foundry_settlements.kind_union": "اتحاد خشن",
