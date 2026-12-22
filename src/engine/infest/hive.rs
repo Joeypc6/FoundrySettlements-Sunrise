@@ -127,6 +127,9 @@ pub(super) fn spawn_insect(host: &mut dyn ServerHost, level: LevelRef, guard: &e
         let _ = mob.restrict_to(host, home, insects::DEFENCE_RADIUS as i32);
     }
     table::set_mob_tag(host, entity, MobTag::Hive, true);
+    if home.is_some() {
+        table::set_mob_tag(host, entity, MobTag::HiveLocked, true);
+    }
     for tag in tags {
         let _ = entity.add_tag(host, tag);
     }

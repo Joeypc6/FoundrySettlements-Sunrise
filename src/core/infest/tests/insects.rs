@@ -103,3 +103,31 @@ fn block_changes_stats_guard_and_persistence_release() {
     assert!(!should_release_persistence(true, true));
     assert!(!should_release_persistence(false, false));
 }
+
+#[test]
+fn tame_lock_holds_while_any_outbreak_hive_stands_and_lifts_after() {
+    let tags = vec!["foundry.hive_of.7".to_owned(), "foundry.hive_at.1.2.3".to_owned()];
+    let mut camp = Camp::new(1, "Deephold", [0, 64, 0]);
+    camp.infest_sites.push(Site { id: 1, kind: SiteKind::Hive, pos: [1, 2, 3], outbreak: Some(7), ..Default::default() });
+    camp.infest_sites.push(Site { id: 2, kind: SiteKind::Hive, pos: [4, 5, 6], outbreak: Some(7), ..Default::default() });
+    assert!(hive_blocks_tame(&camp, Some(7)));
+    assert!(!hive_blocks_tame(&camp, Some(8)));
+    assert!(!hive_blocks_tame(&camp, None));
+
+    camp.infest_sites.remove(0);
+    assert_eq!(lock_wanted(&[camp.clone()], &tags, Some(false)), Some(true));
+    camp.infest_sites.clear();
+    assert_eq!(lock_wanted(&[camp.clone()], &tags, Some(false)), Some(false));
+    assert_eq!(lock_wanted(&[], &tags, Some(true)), Some(true));
+    assert_eq!(lock_wanted(&[], &tags, None), None);
+    assert_eq!(lock_wanted(&[], &[], None), Some(false));
+}
+
+#[test]
+fn only_hive_link_tags_are_shed_on_taming() {
+    assert!(is_hive_link_tag("foundry.hive_of.7"));
+    assert!(is_hive_link_tag("foundry.hive_at.1.2.3"));
+    assert!(!is_hive_link_tag("foundry.hive"));
+    assert!(!is_hive_link_tag("foundry.hive_locked"));
+    assert!(!is_hive_link_tag("foundry.tamed"));
+}

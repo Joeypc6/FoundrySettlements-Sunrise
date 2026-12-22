@@ -252,6 +252,7 @@ fn tame_entity(
             super::bond::roll_bond(host, animal, &mut data, who, crate::core::animals::bond::Cause::Tamed, seed);
         }
     }
+    data.made_persistent |= crate::engine::infest::insects::tamed(host, animal);
     keep_persistent(host, animal, &mut data);
     let _ = super::write(host, animal, &data);
     let _ = animal.add_tag(host, TAG_TAMED);
@@ -451,12 +452,17 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
         return None;
     }
     let stack = event.stack?;
-    if core_tame::forbidden_kind(event.kind) || has_forbidden_tags(&*host, entity) {
+    let locked = crate::engine::infest::insects::hive_locked(&*host, entity);
+    if core_tame::forbidden_kind(event.kind) || (!locked && has_forbidden_tags(&*host, entity)) {
         return None;
     }
     let def = super::def(&*host, event.kind)?;
     if !is_food_key(&*host, &def, stack.item()) {
         return None;
+    }
+    if locked {
+        crate::engine::infest::insects::tell_hive_locked(host, player);
+        return Some(InteractionResult::Consume);
     }
 
     let mut data = super::read(host, entity).unwrap_or_default();
@@ -515,6 +521,9 @@ pub fn attempt(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, i
         .and_then(|k| k.id(&*host))
         .map(|n| n.as_str().to_owned())
         .ok_or_else(|| Reason::Refused("unknown animal".into()))?;
+    if crate::engine::infest::insects::hive_locked(&*host, animal) {
+        return Err(Reason::Refused("its hive still stands".into()));
+    }
     if core_tame::forbidden_kind(&kind) || has_forbidden_tags(&*host, animal) {
         return Err(Reason::Refused("not tameable".into()));
     }
@@ -666,6 +675,10 @@ pub fn force_tame(host: &mut dyn ServerHost, animal: EntityRef, player: PlayerRe
     let Some(kind) = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else {
         return false;
     };
+    if crate::engine::infest::insects::hive_locked(&*host, animal) {
+        crate::engine::infest::insects::tell_hive_locked(host, player);
+        return false;
+    }
     if core_tame::forbidden_kind(&kind) || has_forbidden_tags(&*host, animal) {
         return false;
     }
