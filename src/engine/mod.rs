@@ -491,7 +491,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             for camp in &mut state.camps {
                 if let Some(id) = camp.by_uuid(uuid) {
                     camp.attacked(id, &by, player, amount, now);
-                    camp.garments_hit(id, amount, now);
+
                 }
             }
         }

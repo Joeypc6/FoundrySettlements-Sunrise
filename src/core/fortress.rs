@@ -242,7 +242,7 @@ impl Camp {
         fortress.operate(&live, &targets, now, |action| match action {
             Action::Shoot { from, velocity } => w.turret_shoot(from, velocity),
             Action::Guard(at) if faction.culture().is_some() => {
-                w.siege_crew(kind_of(culture_of(faction), Role::Melee), at)
+                w.siege_crew(kind_of(culture_of(faction), Role::Melee), at).is_some()
             }
             Action::Guard(at) => {
                 w.spawn_event_mobs("minecraft:vindicator", at, 1, MobDisposition::Hostile) > 0

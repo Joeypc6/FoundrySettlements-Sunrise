@@ -715,7 +715,7 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
             fin: hit.damage,
             source: hit.source.clone(),
             weapon: hit.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
-            attacker: hit.attacker.and_then(|k| k.id(&*host).map(str::to_owned)),
+            attacker: hit.attacker.and_then(|k| k.id(&*host).map(|n| n.as_str().to_owned())),
             part: None,
             ray: None,
             aim: None,

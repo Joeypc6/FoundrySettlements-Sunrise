@@ -136,7 +136,7 @@ pub fn take_hits(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Vec<HitC
         .filter_map(|cap| match cap {
             CapturedHit::Resolved(hit) => Some(hit),
             CapturedHit::Raw { source, weapon, enchanted, amount, by_kind } => {
-                let attacker = by_kind.and_then(|k| k.id(host).map(str::to_owned));
+                let attacker = by_kind.and_then(|k| k.id(host).map(|n| n.as_str().to_owned()));
                 if attacker.as_deref().is_some_and(|k| unit_id(k).is_some()) {
                     return None;
                 }
