@@ -113,6 +113,7 @@ pub mod fire_weather;
 pub mod fishing;
 pub mod furniture;
 pub mod gore;
+pub mod armour_data;
 pub mod garments;
 pub mod hall;
 pub mod health;

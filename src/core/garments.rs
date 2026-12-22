@@ -9,9 +9,40 @@
 //! damage), [`on_death`] (taint) and [`strip_corpse`], [`mood_offset`] (worn-out and tainted
 //! penalties), [`tailor_recipes`] and [`craft_quality`] (the Tailor's output).
 
-use super::Recipe;
+use super::body::Kind as BodyKind;
+use super::damage_types::ArmourCategory;
+use super::{Recipe, Slot};
+pub use super::armour_data::{ArmourEntry, ArmourRegistry, estimate_from_points};
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
+
+pub const MAX_ARMOUR_RATING: f32 = 2.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ArmourRating {
+    pub sharp: f32,
+    pub blunt: f32,
+    pub heat: f32,
+}
+
+impl ArmourRating {
+    pub fn for_category(self, category: ArmourCategory) -> f32 {
+        match category {
+            ArmourCategory::Sharp => self.sharp,
+            ArmourCategory::Blunt => self.blunt,
+            ArmourCategory::Heat => self.heat,
+        }
+    }
+
+    pub fn scaled(self, factor: f32) -> ArmourRating {
+        let f = if factor.is_finite() { factor.max(0.0) } else { 0.0 };
+        ArmourRating {
+            sharp: (self.sharp * f).clamp(0.0, MAX_ARMOUR_RATING),
+            blunt: (self.blunt * f).clamp(0.0, MAX_ARMOUR_RATING),
+            heat: (self.heat * f).clamp(0.0, MAX_ARMOUR_RATING),
+        }
+    }
+}
 
 /// Ticks in a Minecraft day.
 pub const DAY: u64 = 24_000;
@@ -51,10 +82,12 @@ pub enum Layer {
 pub struct Coverage(pub u8);
 
 impl Coverage {
+    pub const EMPTY: Coverage = Coverage(0);
     pub const TORSO: Coverage = Coverage(1);
     pub const ARMS: Coverage = Coverage(2);
     pub const LEGS: Coverage = Coverage(4);
     pub const HEAD: Coverage = Coverage(8);
+    pub const FEET: Coverage = Coverage(16);
 
     pub const fn or(self, o: Coverage) -> Coverage {
         Coverage(self.0 | o.0)
@@ -68,6 +101,36 @@ impl Coverage {
     }
     pub fn parts(self) -> u32 {
         self.0.count_ones()
+    }
+    pub fn from_part_name(name: &str) -> Option<Coverage> {
+        match name {
+            "torso" => Some(Coverage::TORSO),
+            "arms" => Some(Coverage::ARMS),
+            "legs" => Some(Coverage::LEGS),
+            "head" => Some(Coverage::HEAD),
+            "feet" => Some(Coverage::FEET),
+            _ => None,
+        }
+    }
+    pub fn for_slot(slot: Slot) -> Option<Coverage> {
+        match slot {
+            Slot::Head => Some(Coverage::HEAD),
+            Slot::Chest => Some(Coverage::TORSO.or(Coverage::ARMS)),
+            Slot::Legs => Some(Coverage::LEGS),
+            Slot::Feet => Some(Coverage::FEET),
+            Slot::MainHand | Slot::OffHand => None,
+        }
+    }
+    pub fn covers_body_part(self, kind: BodyKind) -> bool {
+        let region = match kind {
+            BodyKind::Head | BodyKind::Brain | BodyKind::Eye | BodyKind::Ear | BodyKind::Nose | BodyKind::Jaw => Coverage::HEAD,
+            BodyKind::Torso | BodyKind::Heart | BodyKind::Lung | BodyKind::Liver | BodyKind::Kidney | BodyKind::Stomach | BodyKind::Spine => Coverage::TORSO,
+            BodyKind::Arm => Coverage::ARMS,
+            BodyKind::Leg => Coverage::LEGS,
+            BodyKind::Foot | BodyKind::Toe => Coverage::FEET,
+            BodyKind::Hand | BodyKind::Finger => return false,
+        };
+        self.overlaps(region)
     }
 }
 
@@ -168,6 +231,13 @@ impl Material {
             Material::Leather => (30.0, 12.0),
         }
     }
+    pub fn armour_base(self) -> ArmourRating {
+        match self {
+            Material::Cloth => ArmourRating { sharp: 0.36, blunt: 0.0, heat: 0.18 },
+            Material::Wool => ArmourRating { sharp: 0.36, blunt: 0.0, heat: 0.24 },
+            Material::Leather => ArmourRating { sharp: 0.64, blunt: 0.24, heat: 0.36 },
+        }
+    }
     /// Small bonus in the choice score: leather for soldiers, wool for warmth.
     fn pref(self, policy: &Policy) -> i32 {
         match (self, policy.leather_first) {
@@ -247,6 +317,13 @@ impl GarmentKind {
             GarmentKind::Cap => (0.50, 0.00),
         }
     }
+    pub fn armour_factor(self) -> f32 {
+        match self {
+            GarmentKind::Thermals | GarmentKind::Cap => 0.15,
+            GarmentKind::Shirt | GarmentKind::Trousers | GarmentKind::Parka | GarmentKind::Hat => 0.20,
+            GarmentKind::Jacket | GarmentKind::Duster => 0.30,
+        }
+    }
     pub fn id(self) -> &'static str {
         match self {
             GarmentKind::Thermals => "thermals",
@@ -315,6 +392,9 @@ impl Garment {
         let (kc, kh) = self.kind.insulation_factors();
         let q = self.quality.insulation();
         (mc * kc * q, mh * kh * q)
+    }
+    pub fn armour(&self) -> ArmourRating {
+        self.material.armour_base().scaled(self.kind.armour_factor() * self.quality.factor())
     }
     pub fn worn_out(&self) -> bool {
         self.hp <= self.max_hp * WORN_OUT
