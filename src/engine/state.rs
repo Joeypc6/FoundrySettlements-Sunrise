@@ -825,6 +825,48 @@ mod reentrancy_tests {
     }
 
     #[test]
+    fn fifteen_slot_cargo_saves_reloads_and_migrates_empty_old_save() {
+        use mod_api::testing::{FakeHost, install_attachment_fixture};
+        use mod_api::prelude::ItemsHost;
+
+        let mut host = FakeHost::new();
+        let save = install_attachment_fixture("foundry_settlements",
+            AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC));
+        let stone_id = Identifier::parse("minecraft:stone").unwrap();
+        let sword_id = Identifier::parse("minecraft:diamond_sword").unwrap();
+        host.registries.resolve_items(vec![stone_id.clone(), sword_id.clone()]).unwrap();
+        host.registries.item_component("minecraft:diamond_sword", "minecraft:max_stack_size", Tag::Int(1));
+        let stone = ItemResource::of(&ItemStack::of(host.item_key(&stone_id).unwrap()));
+        let sword = ItemResource::of(&ItemStack::of(host.item_key(&sword_id).unwrap()));
+
+        let mut old_data = Compound::new();
+        let mut camp = camp::Camp::new(7, "Home", [0, 64, 0]);
+        camp.enlist(42, "Ada", 0);
+        old_data.insert(key("json"), Tag::ByteArray(camp::encode_all(&[camp.clone()]).into_bytes()));
+        save.set(&mut host, Holder::Level, old_data).unwrap();
+        let mut migrated = State::default();
+        load_from(&save, &mut host, &mut migrated);
+        assert!(migrated.loaded);
+        assert!(migrated.cargo.is_empty());
+
+        let mut state = State { loaded: true, camps: vec![camp], ..State::default() };
+        let cargo = state.cargo.entry(42).or_default();
+        assert_eq!(cargo.inv_add(&host, &stone.to_stack(14 * 64).unwrap()), 14 * 64);
+        assert_eq!(cargo.inv_add(&host, &sword.to_stack(1).unwrap()), 1);
+        assert_eq!(cargo.inv_free(&host, &stone), 0);
+        assert!(save_to(&save, &mut host, &mut state));
+
+        let mut reloaded = State::default();
+        load_from(&save, &mut host, &mut reloaded);
+        let back = reloaded.cargo.get(&42).expect("cargo saved");
+        assert_eq!(back.stacks.len(), Cargo::SLOTS);
+        assert_eq!(back.inv_count(&stone), 14 * 64);
+        assert_eq!(back.inv_count(&sword), 1);
+        assert_eq!(back.inv_free(&host, &stone), 0);
+        assert!(back.inv_overflow().is_empty());
+    }
+
+    #[test]
     fn spent_totem_cargo_stays_spent_after_immediate_attachment_reload() {
         use mod_api::testing::{FakeHost, install_attachment_fixture};
         use mod_api::prelude::ItemsHost;

@@ -676,3 +676,52 @@ mod fetch {
         assert_eq!(Reason::PartRotten(FINGER.into()).line().key, "status.foundry_settlements.part_rotten");
     }
 }
+
+#[test]
+fn surgery_preflight_refuses_full_cargo_without_consuming_inputs_or_cutting() {
+    let mut m = Mock::default();
+    let mut camp = ward(&mut m);
+    let pat = camp.colonists[1].id;
+    let hand_idx = camp.colonists[1].body.find(Kind::Hand, Side::Left).unwrap();
+    camp.colonists[1].body.force_state(hand_idx, crate::core::body::State::Fitted { item: "foundry_settlements:wooden_hand".into(), efficiency: 0.5 });
+    let slot = PartRef::of(&camp.colonists[1].body, hand_idx).unwrap();
+    let bill = camp.add_bill(pat, slot, OpKind::Remove, None).unwrap();
+    doctor_carries(&mut m, &camp, MED, 1);
+    m.refuse_surgery_part = true;
+    assert_eq!(camp.do_operate(0, &mut m, pat.0, bill, 10), Err(Reason::NoStorageSpace));
+    assert_eq!(m.cargo(camp.colonists[0].id).get(MED).copied(), Some(1));
+    assert_eq!(camp.colonists[1].ops.len(), 1);
+    assert!(matches!(camp.colonists[1].body.parts[hand_idx].state, crate::core::body::State::Fitted { .. }));
+    assert!(m.parts_given.is_empty());
+}
+
+#[test]
+fn surgery_preflight_refuses_natural_part_when_hand_is_full_and_no_floor_cell_is_free() {
+    let mut m = Mock::default();
+    let mut camp = ward(&mut m);
+    let pat = camp.colonists[1].id;
+    let kidney_idx = camp.colonists[1].body.find(Kind::Kidney, Side::Left).unwrap();
+    let slot = PartRef::of(&camp.colonists[1].body, kidney_idx).unwrap();
+    let bill = camp.add_bill(pat, slot, OpKind::Remove, None).unwrap();
+    doctor_carries(&mut m, &camp, MED, 1);
+    m.pos.insert(camp.colonists[0].id, [3.5, 70.0, 3.5]);
+    camp.colonists[0].hand = Some(HeldPart::new(KIDNEY, 1.0, 0.0, 0));
+    assert_eq!(camp.do_operate(0, &mut m, pat.0, bill, 10), Err(Reason::NoStorageSpace));
+    assert_eq!(m.cargo(camp.colonists[0].id).get(MED).copied(), Some(1));
+    assert_eq!(camp.colonists[1].ops.len(), 1);
+    assert!(matches!(camp.colonists[1].body.parts[kidney_idx].state, crate::core::body::State::Natural));
+}
+
+#[test]
+fn natural_part_fallback_spills_with_part_data_when_hand_is_full_and_no_cell_is_free() {
+    let mut m = Mock::default();
+    let mut camp = ward(&mut m);
+    m.pos.insert(camp.colonists[0].id, [3.5, 70.0, 3.5]);
+    camp.colonists[0].hand = Some(HeldPart::new(KIDNEY, 1.0, 0.0, 0));
+    let out = crate::core::body::PartItem { item: KIDNEY.into(), hp: 0.6, age_days: 1.5 };
+    camp.hold_part(0, &mut m, &out, 100);
+    assert_eq!(m.parts_spilled.len(), 1);
+    assert_eq!(m.parts_spilled[0].1, KIDNEY);
+    assert!((m.parts_spilled[0].2.hp - 0.6).abs() < 1e-6);
+    assert!((m.parts_spilled[0].2.age - 1.5).abs() < 1e-6);
+}

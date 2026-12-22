@@ -1576,6 +1576,13 @@ pub trait World {
         let _ = data;
         self.give(c, item, None)
     }
+    fn can_store_part_after(&self, _c: ColonistId, _consumed: &[(&str, u32)], _item: &str, _data: part_items::PartData) -> bool {
+        true
+    }
+    fn spill_part(&mut self, at: Pos, item: &str, _data: part_items::PartData) -> Result<(), Reason> {
+        self.stock_spill(at, item, 1);
+        Ok(())
+    }
     /// Drops a body item (`item`: `colonist_body` or `stranger_body`) carrying `data` at `at`.
     fn spawn_body_item(&mut self, at: Vec3, item: &str, data: &part_items::BodyData) -> Result<(), Reason> {
         let _ = (at, item, data);

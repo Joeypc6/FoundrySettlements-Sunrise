@@ -183,6 +183,8 @@ struct Mock {
     cargo_part_data: HashMap<(ColonistId, String), part_items::PartData>,
     /// BP2: part items given with their data, in order.
     parts_given: Vec<(ColonistId, String, part_items::PartData)>,
+    parts_spilled: Vec<(Pos, String, part_items::PartData)>,
+    refuse_surgery_part: bool,
     /// C-downed-colonists: the engine has no death hook (the fallback health band), beds colonists were
     /// laid in, poses set, colonists moved while carried.
     no_protect: bool,
@@ -1124,6 +1126,14 @@ impl World for Mock {
     fn give_part(&mut self, c: ColonistId, item: &str, data: part_items::PartData) -> Result<(), Reason> {
         self.parts_given.push((c, item.to_owned(), data));
         self.give(c, item, None)
+    }
+    fn can_store_part_after(&self, _c: ColonistId, _consumed: &[(&str, u32)], _item: &str, _data: part_items::PartData) -> bool {
+        !self.refuse_surgery_part
+    }
+    fn spill_part(&mut self, at: Pos, item: &str, data: part_items::PartData) -> Result<(), Reason> {
+        self.parts_spilled.push((at, item.to_owned(), data));
+        self.stock_spill(at, item, 1);
+        Ok(())
     }
     fn give_quality(&mut self, c: ColonistId, item: &str, quality: garments::Quality, label: Option<&str>) -> Result<(), Reason> {
         self.given_quality.push((c, item.to_owned(), quality));
