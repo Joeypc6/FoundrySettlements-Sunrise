@@ -1,5 +1,7 @@
 use crate::core::bandit_camp;
 use crate::core::war_machine::{self, Phase};
+use crate::core::siege_camp;
+use crate::core::factions::Status as FactionStatus;
 use crate::core::animals::data::AnimalDef;
 use crate::core::camp::Camp;
 use crate::core::diplomacy::Precept;
@@ -46,6 +48,7 @@ struct EventMockWorld {
     functions: Vec<String>,
     roofed: bool,
     spawners: std::collections::BTreeSet<Pos>,
+    crew: Vec<(&'static str, Pos)>,
     unloaded: bool,
 }
 
@@ -61,6 +64,15 @@ impl World for EventMockWorld {
         if id == bandit_camp::TEMPLATE {
             self.spawners.extend([[at[0] + 1, at[1], at[2] + 1], [at[0] + 3, at[1], at[2] + 3]]);
         }
+        if id == siege_camp::TEMPLATE {
+            for p in [[5, 0, 5], [7, 0, 7]] {
+                self.blocks.insert([at[0] + p[0], at[1] + p[1], at[2] + p[2]], siege_camp::SUPPLY.into());
+            }
+        }
+        true
+    }
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+        self.crew.push((kind, at));
         true
     }
     fn event_run_function(&mut self, id: &str) -> bool {
@@ -355,6 +367,7 @@ fn shipped_event_files_parse_and_validate() {
         "roof_collapse",
         "bandit_camp",
         "war_machine",
+        "siege_camp",
         "faction_politics",
         "airship_trader",
         "disease_outbreak",
@@ -1084,6 +1097,60 @@ fn war_machine_without_room_cools_down() {
     assert!(camp.trade.events.war_machine.is_none());
     assert!(world.set_blocks.is_empty());
     let def = camp.event_registry().get("war_machine").unwrap().clone();
+    assert!(camp.event_cooldown_left(&def, 101) > 0);
+}
+
+fn besieged_world() -> EventMockWorld {
+    EventMockWorld { structure_size: Some([13, 6, 13]), ..Default::default() }
+}
+
+fn hostile_camp() -> Camp {
+    let mut camp = test_camp(5);
+    camp.factions.set(FactionKind::Barbarians.slot(), -100.0);
+    camp
+}
+
+#[test]
+fn siege_camp_needs_a_hostile_raider_faction() {
+    let mut camp = test_camp(5);
+    for f in &mut camp.factions.list {
+        f.status = FactionStatus::Neutral;
+    }
+    let mut world = besieged_world();
+    assert!(camp.fire_event_by_id(&mut world, 100, "siege_camp", None).is_err());
+    assert!(world.placed.is_empty() && camp.trade.events.siege.is_none());
+}
+
+#[test]
+fn siege_camp_pitches_crewed_and_ends_when_supplies_break() {
+    let (mut camp, mut world) = (hostile_camp(), besieged_world());
+    camp.fire_event_by_id(&mut world, 100, "siege_camp", None).unwrap();
+    let siege = camp.trade.events.siege.clone().unwrap();
+    assert_eq!(siege.supplies.len(), 2);
+    assert_eq!(world.crew.len(), siege_camp::CREW.len());
+    assert!(camp.trade.events.markers.iter().any(|m| m.id == siege_camp::MARKER_ID));
+    assert!(camp.fire_event_by_id(&mut world, 101, "siege_camp", None).is_err());
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.siege, camp.trade.events.siege);
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(old.siege.is_none());
+
+    world.blocks.remove(&siege.supplies[0]);
+    camp.events_step(&mut world, 200);
+    assert_eq!(camp.trade.events.siege.as_ref().unwrap().supplies.len(), 1);
+    world.blocks.clear();
+    camp.events_step(&mut world, 300);
+    assert!(camp.trade.events.siege.is_none());
+    assert!(camp.trade.events.markers.iter().all(|m| m.id != siege_camp::MARKER_ID));
+}
+
+#[test]
+fn siege_camp_without_room_cools_down() {
+    let mut camp = hostile_camp();
+    let mut world = EventMockWorld { structure_blocked: true, ..besieged_world() };
+    assert!(camp.fire_event_by_id(&mut world, 100, "siege_camp", None).is_err());
+    assert!(camp.trade.events.siege.is_none());
+    let def = camp.event_registry().get("siege_camp").unwrap().clone();
     assert!(camp.event_cooldown_left(&def, 101) > 0);
 }
 

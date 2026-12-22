@@ -80,6 +80,17 @@ pub fn spawn(host: &mut dyn ServerHost, level: LevelRef, raider: &Spawn) -> Vec<
     spawned
 }
 
+/// A persistent defender with camp gear that strolls around `at`, on no raid roster.
+pub fn spawn_camp(host: &mut dyn ServerHost, level: LevelRef, kind: &'static str, at: [i32; 3]) -> bool {
+    let pos = [f64::from(at[0]) + 0.5, f64::from(at[1]), f64::from(at[2]) + 0.5];
+    let Some(&uuid) = spawn(host, level, &raid_camp::camp_spawn(kind, pos)).first() else { return false };
+    let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return false };
+    let _ = entity.add_tag(host, CAMP_TAG);
+    strip_vanilla_stroll(host, entity);
+    super::raider_goals::register_camp(entity.id().get(), at);
+    true
+}
+
 /// Stats, gear, spawn protection and (for raid chiefs) the locator-bar marker.
 fn equip(host: &mut dyn ServerHost, entity: EntityRef, raider: &Spawn) {
     equip_inner(host, entity, raider, true);

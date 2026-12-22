@@ -4398,6 +4398,11 @@ impl World for SunriseWorld<'_, '_> {
         made
     }
 
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+        let level = self.level;
+        super::raiders::spawn_camp(&mut **self.host.get_mut(), level, kind, at)
+    }
+
     fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: crate::core::event_registry::MobDisposition) -> u32 {
         use crate::core::event_registry::MobDisposition;
         let level = self.level;

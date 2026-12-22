@@ -95,6 +95,7 @@ pub mod downed_fate;
 pub mod easy_events;
 pub mod bandit_camp;
 pub mod war_machine;
+pub mod siege_camp;
 pub mod event_log;
 pub mod faction_demand;
 pub mod faction_politics;
@@ -1704,6 +1705,11 @@ pub trait World {
     fn spawn_raiders(&mut self, at: Pos, n: u32) -> u32 {
         let _ = (at, n);
         0
+    }
+    /// Posts one persistent, equipped siege camp defender (no raid ties); whether it came.
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> bool {
+        let _ = (kind, at);
+        false
     }
     /// Spawns up to `count` mobs of `entity` at `at` for a random event; how many came.
     fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: event_registry::MobDisposition) -> u32 {

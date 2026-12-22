@@ -48,6 +48,7 @@ pub const SHIPPED_EVENTS: [(&str, &str); 39] = [
     ("foundry_settlements:faction_demand", include_str!("../../data/foundry_settlements/foundry_events/faction_demand.json")),
     ("foundry_settlements:bandit_camp", include_str!("../../data/foundry_settlements/foundry_events/bandit_camp.json")),
     ("foundry_settlements:war_machine", include_str!("../../data/foundry_settlements/foundry_events/war_machine.json")),
+    ("foundry_settlements:siege_camp", include_str!("../../data/foundry_settlements/foundry_events/siege_camp.json")),
 ];
 
 pub const KNOWN_EFFECT_TYPES: [&str; 33] = [
@@ -82,6 +83,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 33] = [
     "faction_demand",
     "bandit_camp",
     "war_machine",
+    "siege_camp",
     "airship_trader",
     "river_flood",
     "lava_flow",
@@ -366,6 +368,7 @@ pub enum EffectStep {
     FactionDemand {},
     BanditCamp {},
     WarMachine {},
+    SiegeCamp {},
     FactionPolitics {},
     AirshipTrader {
         #[serde(default)]
@@ -654,7 +657,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} | EffectStep::BanditCamp {} | EffectStep::WarMachine {} | EffectStep::FactionPolitics {} | EffectStep::AirshipTrader { .. } => Ok(()),
+            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} | EffectStep::BanditCamp {} | EffectStep::WarMachine {} | EffectStep::SiegeCamp {} | EffectStep::FactionPolitics {} | EffectStep::AirshipTrader { .. } => Ok(()),
         }
     }
 }

@@ -291,6 +291,8 @@ pub struct EventState {
     pub bandit: Option<super::bandit_camp::BanditCamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub war_machine: Option<super::war_machine::WarMachine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub siege: Option<super::siege_camp::SiegeCamp>,
     #[serde(default)]
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
@@ -525,6 +527,9 @@ impl Camp {
         if self.trade.events.war_machine.is_some() && def.effects.iter().any(|step| matches!(step, EffectStep::WarMachine {})) {
             return false;
         }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::SiegeCamp {})) && !super::siege_camp::eligible(self) {
+            return false;
+        }
         if !self.rt.politics_ready && def.effects.iter().any(|step| matches!(step, EffectStep::FactionPolitics {})) {
             return false;
         }
@@ -632,6 +637,7 @@ impl Camp {
         super::faction_demand::step(self, w, now);
         self.bandit_camp_step(w, now);
         self.war_machine_step(w, now);
+        self.siege_camp_step(w, now);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
             let _ = self.fire_event_by_id(w, now, &id, at);
             return;
@@ -897,6 +903,14 @@ impl Camp {
                     self.trade.events.last.insert(def.id.clone(), now);
                 }
                 landed
+            }
+            EffectStep::SiegeCamp {} => {
+                let opened = self.open_siege_camp(w, now, at, seed);
+                // No room: cool down, or the scheduler retries this event every pass.
+                if !opened && self.trade.events.siege.is_none() {
+                    self.trade.events.last.insert(def.id.clone(), now);
+                }
+                opened
             }
             EffectStep::Mood { thought, raw, raw_range, duration_days, targets, area } => {
                 let origin = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
