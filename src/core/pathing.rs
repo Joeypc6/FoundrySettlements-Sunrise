@@ -3,7 +3,11 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
+use super::roads::MIN_PATH_COST;
 use super::{Pos, Vec3};
+
+/// What a step onto the cell costs, open ground being 1; never below [`MIN_PATH_COST`].
+pub type RoadCost<'a> = &'a dyn Fn(Pos) -> f32;
 
 /// A colonist's body: a column this far into the cell from each side, this tall.
 const BODY: [f64; 2] = [0.2, 0.8];
@@ -278,15 +282,35 @@ pub fn find_with_traversal(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, trav
     search(read, at, goal, traversal).0
 }
 
+/// [`find_with_traversal`] preferring roads; the plain search answers when the weighted one runs out of nodes.
+pub fn find_on_roads(read: &dyn Fn(Pos) -> Cell, road: Option<RoadCost>, at: Vec3, goal: Pos, traversal: Traversal) -> Option<Path> {
+    let Some(road) = road else { return find_with_traversal(read, at, goal, traversal) };
+    let weighted = search_weighted(read, Some(road), at, goal, traversal).0;
+    if weighted.as_ref().is_some_and(|p| p.complete) {
+        return weighted;
+    }
+    match find_with_traversal(read, at, goal, traversal) {
+        Some(plain) if plain.complete || weighted.is_none() => Some(plain),
+        _ => weighted,
+    }
+}
+
 /// A bounded search can run out of nodes even when no step got closer to the goal.
 pub(super) fn search(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Traversal) -> (Option<Path>, bool) {
+    search_weighted(read, None, at, goal, traversal)
+}
+
+fn search_weighted(read: &dyn Fn(Pos) -> Cell, road: Option<RoadCost>, at: Vec3, goal: Pos, traversal: Traversal) -> (Option<Path>, bool) {
+    // Scaled by the cheapest road step, the heuristic never overestimates.
+    let scale = if road.is_some() { MIN_PATH_COST } else { 1.0 };
+    let mut costs: HashMap<Pos, f32> = HashMap::new();
     // Keep partial paths available to walking even when a strict check needs a complete one.
     let mut grid = Grid::new(read);
     let Some(start) = grid.start(at) else { return (None, false) };
     let exact = grid.feet(goal).is_some();
     let key = |f: f32| (f * 1000.0) as i64;
     let mut best: HashMap<Pos, (f32, Pos)> = HashMap::from([(start, (0.0, start))]);
-    let mut open = BinaryHeap::from([Reverse((key(estimate(start, goal)), 0i64, start))]);
+    let mut open = BinaryHeap::from([Reverse((key(scale * estimate(start, goal)), 0i64, start))]);
     let (mut beside, mut closest) = (None, start);
     let mut next = Vec::new();
     let mut visited = 0;
@@ -312,10 +336,11 @@ pub(super) fn search(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal:
         }
         grid.neighbours(p, &mut next, traversal);
         for &(q, c) in &next {
-            let g = g + c;
+            let factor = road.map_or(1.0, |road| *costs.entry(q).or_insert_with(|| road(q).clamp(MIN_PATH_COST, 1.0)));
+            let g = g + c * factor;
             if best.get(&q).is_none_or(|(old, _)| g < *old) {
                 best.insert(q, (g, p));
-                open.push(Reverse((key(g + estimate(q, goal)), -key(g), q)));
+                open.push(Reverse((key(g + scale * estimate(q, goal)), -key(g), q)));
             }
         }
     }
@@ -544,6 +569,8 @@ pub struct Walker {
     progressed: u64,
     planned: Option<u64>,
     opened: Vec<Pos>,
+    /// Whether the last plan preferred roads.
+    on_roads: bool,
     /// Shut iron doors just ahead, for the engine to open with their controls.
     knocks: Vec<Pos>,
 }
@@ -576,12 +603,12 @@ impl Walker {
         std::mem::take(&mut self.knocks)
     }
 
-    fn plan(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, now: u64) {
+    fn plan(&mut self, read: &dyn Fn(Pos) -> Cell, road: Option<RoadCost>, at: Vec3, now: u64) {
         self.planned = Some(now);
         self.nodes.clear();
         self.feet.clear();
         self.hung.clear();
-        let Some(path) = self.goal.and_then(|goal| find_with_traversal(read, at, goal, self.traversal)) else { return };
+        let Some(path) = self.goal.and_then(|goal| find_on_roads(read, road, at, goal, self.traversal)) else { return };
         let mut grid = Grid::new(read);
         for &p in &path.nodes {
             let floor = grid.floor(p);
@@ -607,7 +634,12 @@ impl Walker {
     }
 
     pub fn drive_with_traversal(&mut self, read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, now: u64, traversal: Traversal) -> (Order, Vec<(Pos, bool)>) {
-        if self.traversal != traversal {
+        self.drive_on_roads(read, None, at, goal, now, traversal)
+    }
+
+    pub fn drive_on_roads(&mut self, read: &dyn Fn(Pos) -> Cell, road: Option<RoadCost>, at: Vec3, goal: Pos, now: u64, traversal: Traversal) -> (Order, Vec<(Pos, bool)>) {
+        if self.traversal != traversal || self.on_roads != road.is_some() {
+            self.on_roads = road.is_some();
             self.traversal = traversal;
             self.repath();
         }
@@ -615,14 +647,14 @@ impl Walker {
         let since = self.planned.map(|t| now.saturating_sub(t));
         if moved.is_none_or(|m| m > 2) {
             (self.goal, self.best_left, self.progressed) = (Some(goal), usize::MAX, now);
-            self.plan(read, at, now);
+            self.plan(read, road, at, now);
         } else if since.is_none() {
             self.goal = Some(goal);
-            self.plan(read, at, now);
+            self.plan(read, road, at, now);
         } else if self.nodes.is_empty() {
             if since.is_some_and(|s| s >= RETRY_TICKS) {
                 self.goal = Some(goal);
-                self.plan(read, at, now);
+                self.plan(read, road, at, now);
             }
         } else {
             let (p, y) = (self.nodes[self.next], self.feet[self.next]);
@@ -634,7 +666,7 @@ impl Walker {
                     self.best_left = usize::MAX;
                 }
                 self.goal = Some(goal);
-                self.plan(read, at, now);
+                self.plan(read, road, at, now);
             }
         }
         if self.nodes.is_empty() {

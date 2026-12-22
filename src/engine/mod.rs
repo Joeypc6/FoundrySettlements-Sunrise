@@ -110,6 +110,7 @@ pub mod preview;
 pub mod prone;
 pub mod recipes;
 pub mod resync;
+pub mod roads;
 pub mod rooms;
 pub mod screens;
 pub mod sculpture_stack;
@@ -246,6 +247,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     raiders::register(r);
     raider_goals::register(r);
     filth::register(r);
+    roads::register(r);
     // FIRE-F2
     fire::register(r);
     burns::register(r);
@@ -730,6 +732,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     zone_tool::sync_overlays(host, level, time);
     // FILTH-FL3
     filth::slow_pass(host, level, time);
+    // ROADS (#240)
+    roads::speed_pass(host, level, time);
     // BURN2
     burns::tick(host, level, time);
     // Last, so a panic in earlier tick work cannot roll back a placed contribution while its credit stays.

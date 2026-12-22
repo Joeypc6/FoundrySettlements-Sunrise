@@ -1,0 +1,20 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:dirt_path",
+    "minecraft:gravel",
+    "minecraft:stone_slab",
+    "minecraft:smooth_stone_slab",
+    "minecraft:stone_brick_slab",
+    "minecraft:mossy_stone_brick_slab",
+    "minecraft:cobblestone_slab",
+    "minecraft:mossy_cobblestone_slab",
+    "minecraft:brick_slab",
+    "minecraft:stone_stairs",
+    "minecraft:stone_brick_stairs",
+    "minecraft:mossy_stone_brick_stairs",
+    "minecraft:cobblestone_stairs",
+    "minecraft:mossy_cobblestone_stairs",
+    "minecraft:brick_stairs"
+  ]
+}

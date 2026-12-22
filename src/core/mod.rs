@@ -194,6 +194,7 @@ pub mod recreation;
 pub mod revival;
 pub mod room_info;
 pub mod room_mood;
+pub mod roads;
 pub mod rooms;
 pub mod rules;
 pub mod screens;
