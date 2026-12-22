@@ -4057,6 +4057,12 @@ fn visitors_sit_facing_the_patient_or_stand_beside_the_bed() {
     run(&mut camp, &mut m, 100, |_, _| false);
     assert!(camp.colonists[1].recreation.level > 20.0);
     assert_eq!(camp.colonists[1].status.to_english(), "Sick in bed");
+    camp.colonists[1].exposure.hypo = 0.5;
+    run(&mut camp, &mut m, 2, |_, _| false);
+    assert_eq!(camp.colonists[1].status.to_english(), "Sick in bed (hypothermia)");
+    camp.colonists[1].exposure.hypo = 0.0;
+    run(&mut camp, &mut m, 2, |_, _| false);
+    assert_eq!(camp.colonists[1].status.to_english(), "Sick in bed");
     // Bed rest heals slowly; once mostly healed it gets up.
     let before = m.health[&camp.colonists[1].id].0;
     run(&mut camp, &mut m, 2 * rec::HEAL_EVERY, |_, _| false);

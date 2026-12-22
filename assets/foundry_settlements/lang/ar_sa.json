@@ -663,6 +663,7 @@
   "block.foundry_settlements.horseshoe_pin": "وتد حدوة الحصان",
   "status.foundry_settlements.breakdown_refuse": "يرفض العمل: يحتاج إلى ترفيه",
   "status.foundry_settlements.sick_in_bed": "مريض في السرير",
+  "status.foundry_settlements.sick_in_bed_hypothermia": "مريض في السرير (انخفاض الحرارة)",
   "status.foundry_settlements.mischief_throw": "رمى %s في نوبة غضب",
   "status.foundry_settlements.mischief_break": "داس نبتة في نوبة غضب",
   "status.foundry_settlements.billiards_wait": "بانتظار شريك للبلياردو",

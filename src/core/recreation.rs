@@ -616,6 +616,14 @@ fn centre(p: Pos) -> Vec3 {
     [p[0] as f64 + 0.5, p[1] as f64 + 0.5, p[2] as f64 + 0.5]
 }
 
+fn bed_status(c: &super::camp::Colonist) -> super::Line {
+    if super::exposure::stage(c.exposure.hypo) == super::exposure::Stage::None {
+        line!("status.foundry_settlements.sick_in_bed", "Sick in bed")
+    } else {
+        line!("status.foundry_settlements.sick_in_bed_hypothermia", "Sick in bed (hypothermia)")
+    }
+}
+
 impl Camp {
     /// Recreation's part of a colonist's tick: the meter, breakdowns, sickness in bed, mischief.
     pub(crate) fn rec_step(&mut self, i: usize, w: &mut dyn World, pos: Vec3, now: u64, dt: f32) {
@@ -681,7 +689,7 @@ impl Camp {
                         let _ = w.sleep(id, Some(bed));
                     }
                 }
-                let sick = line!("status.foundry_settlements.sick_in_bed", "Sick in bed");
+                let sick = bed_status(&self.colonists[i]);
                 // "Hungry in bed: no food" says more than being sick.
                 if self.colonists[i].status != sick && !self.rt.unfed.contains_key(&id) {
                     self.colonists[i].status = sick;
@@ -697,7 +705,7 @@ impl Camp {
                 self.abort(i);
                 self.colonists[i].task = Some(task);
                 self.colonists[i].sick = true;
-                self.colonists[i].status = line!("status.foundry_settlements.sick_in_bed", "Sick in bed");
+                self.colonists[i].status = bed_status(&self.colonists[i]);
             }
         }
     }

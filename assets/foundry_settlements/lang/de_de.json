@@ -649,6 +649,7 @@
   "block.foundry_settlements.horseshoe_pin": "Hufeisenpflock",
   "status.foundry_settlements.breakdown_refuse": "Verweigert die Arbeit: braucht Erholung",
   "status.foundry_settlements.sick_in_bed": "Krank im Bett",
+  "status.foundry_settlements.sick_in_bed_hypothermia": "Krank im Bett (Unterkühlung)",
   "status.foundry_settlements.mischief_throw": "Hat %s im Zorn weggeworfen",
   "status.foundry_settlements.mischief_break": "Hat im Zorn eine Pflanze zertrampelt",
   "status.foundry_settlements.billiards_wait": "Wartet auf einen Billardpartner",
