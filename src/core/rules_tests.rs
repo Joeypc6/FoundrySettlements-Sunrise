@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 228);
+    assert_eq!(r.list().len(), 231);
     assert!(!r.ghost_contribute);
     assert!(!Rules::decode("{}").ghost_contribute);
     let mut enabled = r.clone();
@@ -63,6 +63,8 @@ fn defaults_match_the_table() {
     assert!(r.events_threat_big && r.events_threat_small && r.events_good && r.events_neutral && r.events_weather);
     // ORES (#232)
     assert!(r.ore_worldgen);
+    // PASS1 (#508)
+    assert_eq!((r.passion_xp_none_percent, r.passion_xp_interested_percent, r.passion_xp_burning_percent), (35, 100, 150));
     // TS4: held spoilage is on by default, the cap of placed parts is 256.
     assert_eq!((r.held_spoilage, r.max_placed_parts), (true, 256));
     assert!(r.list().iter().all(|(_, v, d)| v == d));

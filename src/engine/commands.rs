@@ -3596,6 +3596,20 @@ pub fn all() -> Vec<CommandRegistration> {
             answer
         }),
         // KIDNAP (end)
+        Command::op("foundry passion <name:word> <skill:word> <level:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let skill = word(cmd, "skill").unwrap_or_default().to_owned();
+            let level = word(cmd, "level").unwrap_or_default().to_owned();
+            let answer = with_camp(host, source, |host, camp| match crate::core::passions::set_by_name(camp, &name, &skill, &level) {
+                Ok(line) => {
+                    say(host, text(&line));
+                    Ok(1)
+                }
+                Err(line) => fail(text(&line)),
+            });
+            with_state(|state| state.dirty = true);
+            answer
+        }),
     ]
 }
 
@@ -3823,6 +3837,14 @@ mod kidnap_k11_command_tests {
         let command = registered_commands()
             .into_iter()
             .find(|(usage, _)| usage == "foundry recipes stats");
+        assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
+    }
+
+    #[test]
+    fn passion_command_requires_operator_level_two() {
+        let command = registered_commands()
+            .into_iter()
+            .find(|(usage, _)| usage == "foundry passion <name:word> <skill:word> <level:word>");
         assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
     }
 

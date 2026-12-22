@@ -317,6 +317,10 @@ pub struct Rules {
     pub events_weather: bool,
     // ORES (#232)
     pub ore_worldgen: bool,
+    // PASS1 (#508)
+    pub passion_xp_none_percent: i32,
+    pub passion_xp_interested_percent: i32,
+    pub passion_xp_burning_percent: i32,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -610,6 +614,10 @@ impl Default for Rules {
             events_weather: true,
             // ORES (#232)
             ore_worldgen: true,
+            // PASS1 (#508)
+            passion_xp_none_percent: 35,
+            passion_xp_interested_percent: 100,
+            passion_xp_burning_percent: 150,
         }
     }
 }
@@ -872,6 +880,10 @@ const KEYS: [(&str, Kind); 228] = [
     ("events_weather", Kind::Bool),
     // ORES (#232)
     ("ore_worldgen", Kind::Bool),
+    // PASS1 (#508)
+    ("passion_xp_none_percent", Kind::Int(0, 500)),
+    ("passion_xp_interested_percent", Kind::Int(0, 500)),
+    ("passion_xp_burning_percent", Kind::Int(0, 500)),
 ];
 
 impl Rules {
@@ -1006,6 +1018,10 @@ impl Rules {
             "power_rf_efficiency_percent" => &mut self.power_rf_efficiency_percent,
             // EVENTS (#172)
             "events_min_gap_days" => &mut self.events_min_gap_days,
+            // PASS1 (#508)
+            "passion_xp_none_percent" => &mut self.passion_xp_none_percent,
+            "passion_xp_interested_percent" => &mut self.passion_xp_interested_percent,
+            "passion_xp_burning_percent" => &mut self.passion_xp_burning_percent,
             _ => return None,
         })
     }

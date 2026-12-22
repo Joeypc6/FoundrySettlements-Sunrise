@@ -1467,9 +1467,10 @@ fn camp_with(n: usize, m: &mut Mock) -> Camp {
         let id = camp.recruit(100 + k as u128, &format!("C{k}"), 0).unwrap();
         m.pos.insert(id, [k as f64, 64.0, 0.0]);
     }
-    // No random traits in tests (a night owl would sleep through them); tests set the ones they need.
+    // No random traits or passions in tests; tests set the ones they need.
     for c in &mut camp.colonists {
         c.traits.clear();
+        c.passions = super::passions::Passions::interested_all();
     }
     m.containers.insert(STOCK, Counts::new());
     camp.add_zone(ZoneKind::Stockpile, [9, 64, 9], [11, 64, 11]).unwrap();

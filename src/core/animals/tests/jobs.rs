@@ -93,6 +93,8 @@ fn camp_with_id(colony_id: u32) -> Camp {
 fn add_handler(camp: &mut Camp, uuid: u128, name: &str, level: u32, hired_wp: Option<u32>) -> ColonistId {
     let id = camp.recruit(uuid, name, 0).expect("recruit handler");
     let c = camp.colonists.iter_mut().find(|c| c.id == id).unwrap();
+    c.traits.clear();
+    c.passions.set(Work::Ranch, crate::core::passions::Passion::Interested);
     c.priorities = Priorities::starting();
     c.priorities.set(Work::Ranch, 1);
     c.set_skill(Work::Ranch, i64::from(level));

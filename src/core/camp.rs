@@ -352,6 +352,8 @@ pub struct Colonist {
     #[serde(default)]
     pub traits: Vec<Trait>,
     #[serde(default)]
+    pub passions: super::passions::Passions,
+    #[serde(default)]
     pub perks: Vec<String>,
     #[serde(default)]
     pub memory: Memory,
@@ -1261,6 +1263,8 @@ pub struct Visitor {
     pub level: u32,
     pub wants: String,
     pub count: u32,
+    #[serde(default)]
+    pub passions: super::passions::Passions,
 }
 
 /// Ticks between travellers (a little over half a day) and how long one stays (a day).
@@ -1463,6 +1467,26 @@ impl Camp {
         self.permissions.migrate(&members);
     }
 
+    pub fn migrate_passions(&mut self) {
+        for c in &mut self.colonists {
+            c.passions.ensure_rolled(c.uuid);
+        }
+        if let Some(v) = self.visitor.as_mut() {
+            v.passions.ensure_rolled(v.uuid);
+        }
+        for r in &mut self.kidnapped {
+            r.colonist.passions.ensure_rolled(r.colonist.uuid);
+        }
+        for r in &mut self.infected {
+            r.colonist.passions.ensure_rolled(r.colonist.uuid);
+        }
+        for corpse in &mut self.corpses {
+            if let Some(snap) = corpse.snapshot.as_mut() {
+                snap.colonist.passions.ensure_rolled(snap.colonist.uuid);
+            }
+        }
+    }
+
     /// Whether a traveller should arrive now: room in the camp, someone living there, nobody visiting,
     /// and enough time since the last one.
     pub fn visit_due(&self, now: u64) -> bool {
@@ -1479,7 +1503,7 @@ impl Camp {
         let (item, n) = GIFTS[(((uuid >> 16) as usize) + level as usize) % GIFTS.len()];
         self.last_visit = now;
         self.rt.visit_now = false;
-        self.visitor.insert(Visitor { uuid, name: name.to_owned(), arrived: now, skill, level, wants: item.to_owned(), count: n })
+        self.visitor.insert(Visitor { uuid, name: name.to_owned(), arrived: now, skill, level, wants: item.to_owned(), count: n, passions: super::passions::Passions::roll(uuid) })
     }
 
     /// The traveller's stay ended: it leaves (the adapter removes its entity).
@@ -1500,6 +1524,9 @@ impl Camp {
         let i = self.index(id)?;
         let c = &mut self.colonists[i];
         c.xp.0[v.skill.index()] = people::xp_for(v.level);
+        if v.passions.rolled {
+            c.passions = v.passions;
+        }
         c.hired = None;
         c.priorities.0[v.skill.index()] = 1;
         c.memory.record(now, EventKind::Welcomed);
@@ -1540,6 +1567,7 @@ impl Camp {
             hired: None,
             workplace: None,
             traits: Trait::pick(uuid),
+            passions: super::passions::Passions::roll(uuid),
             perks: Vec::new(),
             memory,
             bonds: Bonds::default(),
@@ -5083,10 +5111,11 @@ impl Camp {
     /// XP for confirmed work; level-ups and perks go into memory.
     pub(crate) fn gain(&mut self, i: usize, work: Work, n: u32, now: u64) {
         let xp = super::research_effects::xp_mult(self);
+        let passion_mult = self.colonists[i].passions.xp_mult(work, &self.rt.rules);
         let c = &mut self.colonists[i];
         let before = c.skill(work);
         // Learning speed: whole points, and the fraction by a roll seeded from the XP so far.
-        let total = n as f32 * traits::learn_mult(&c.traits) * xp;
+        let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp;
         let roll = ((c.xp.0[work.index()] as u64 ^ now.wrapping_mul(0x9E37_79B9)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 54) as f32 / 1024.0;
         let n = total.floor() as u32 + u32::from(roll < total.fract());
         c.xp.0[work.index()] += n;
@@ -6702,6 +6731,7 @@ pub fn decode_all(text: &str) -> Result<Vec<Camp>, String> {
     }
     let mut camps = camps;
     camps.iter_mut().for_each(Camp::migrate_permissions);
+    camps.iter_mut().for_each(Camp::migrate_passions);
     camps.iter_mut().for_each(|c| c.research.migrate());
     Ok(camps)
 }
@@ -6713,6 +6743,7 @@ pub fn decode(text: &str) -> Result<Camp, String> {
         return Err(format!("saved by a newer Foundry Settlements (format {})", camp.version));
     }
     camp.migrate_permissions();
+    camp.migrate_passions();
     camp.research.migrate();
     Ok(camp)
 }

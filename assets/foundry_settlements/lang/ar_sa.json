@@ -4173,5 +4173,12 @@
   "message.foundry_settlements.recipes_stats_total": "الجيل %s من لقطة الوصفات: %s وصفة.",
   "message.foundry_settlements.recipes_stats_type": "النوع %s: %s",
   "message.foundry_settlements.recipes_stats_station": "المحطة %s: %s",
-  "message.foundry_settlements.recipes_stats_incomplete": "لقطة غير مكتملة: %s من تشخيصات الوصفات و%s من قيود اللقطة؛ لم تُحدَّد محطة لعدد %s من الوصفات."
+  "message.foundry_settlements.recipes_stats_incomplete": "لقطة غير مكتملة: %s من تشخيصات الوصفات و%s من قيود اللقطة؛ لم تُحدَّد محطة لعدد %s من الوصفات.",
+  "passion.foundry_settlements.none": "بلا شغف",
+  "passion.foundry_settlements.interested": "مهتم",
+  "passion.foundry_settlements.burning": "متّقد",
+  "message.foundry_settlements.passion_unknown_colonist": "لا يوجد مستوطن باسم %s في %s.",
+  "message.foundry_settlements.passion_unknown_skill": "مهارة غير معروفة: %s.",
+  "message.foundry_settlements.passion_unknown_level": "مستوى شغف غير معروف: %s. استخدم none أو interested أو burning.",
+  "message.foundry_settlements.passion_set": "ضُبط شغف %s في %s على %s."
 }

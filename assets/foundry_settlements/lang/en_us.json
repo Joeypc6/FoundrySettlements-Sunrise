@@ -4173,5 +4173,12 @@
   "message.foundry_settlements.recipes_stats_total": "Recipe snapshot generation %s: %s recipes.",
   "message.foundry_settlements.recipes_stats_type": "Type %s: %s",
   "message.foundry_settlements.recipes_stats_station": "Station %s: %s",
-  "message.foundry_settlements.recipes_stats_incomplete": "Incomplete: %s recipe diagnostics and %s snapshot limitations; station is unspecified for %s recipes."
+  "message.foundry_settlements.recipes_stats_incomplete": "Incomplete: %s recipe diagnostics and %s snapshot limitations; station is unspecified for %s recipes.",
+  "passion.foundry_settlements.none": "none",
+  "passion.foundry_settlements.interested": "interested",
+  "passion.foundry_settlements.burning": "burning",
+  "message.foundry_settlements.passion_unknown_colonist": "No colonist named %s in %s.",
+  "message.foundry_settlements.passion_unknown_skill": "Unknown skill %s.",
+  "message.foundry_settlements.passion_unknown_level": "Unknown passion %s. Use none, interested or burning.",
+  "message.foundry_settlements.passion_set": "Set %s's %s passion to %s."
 }

@@ -148,6 +148,7 @@ pub mod legacy_bodies;
 pub mod corpse_ops;
 pub mod part_models;
 pub mod part_spoil;
+pub mod passions;
 pub mod pathing;
 pub mod people;
 pub mod perish;

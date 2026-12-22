@@ -4173,5 +4173,12 @@
   "message.foundry_settlements.recipes_stats_total": "Tarif anlık görüntüsü, nesil %s: %s tarif.",
   "message.foundry_settlements.recipes_stats_type": "Tür %s: %s",
   "message.foundry_settlements.recipes_stats_station": "İstasyon %s: %s",
-  "message.foundry_settlements.recipes_stats_incomplete": "Eksik: %s tarif tanısı ve %s anlık görüntü sınırlaması; %s tarif için istasyon belirtilmemiş."
+  "message.foundry_settlements.recipes_stats_incomplete": "Eksik: %s tarif tanısı ve %s anlık görüntü sınırlaması; %s tarif için istasyon belirtilmemiş.",
+  "passion.foundry_settlements.none": "yok",
+  "passion.foundry_settlements.interested": "ilgili",
+  "passion.foundry_settlements.burning": "tutkulu",
+  "message.foundry_settlements.passion_unknown_colonist": "%s yerleşiminde %s adlı bir sakin yok.",
+  "message.foundry_settlements.passion_unknown_skill": "Bilinmeyen beceri: %s.",
+  "message.foundry_settlements.passion_unknown_level": "Bilinmeyen tutku: %s. none, interested veya burning kullan.",
+  "message.foundry_settlements.passion_set": "%s için %s tutkusu %s olarak ayarlandı."
 }

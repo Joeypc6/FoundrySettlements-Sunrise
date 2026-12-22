@@ -4173,5 +4173,12 @@
   "message.foundry_settlements.recipes_stats_total": "Rezeptübersicht Generation %s: %s Rezepte.",
   "message.foundry_settlements.recipes_stats_type": "Typ %s: %s",
   "message.foundry_settlements.recipes_stats_station": "Arbeitsplatz %s: %s",
-  "message.foundry_settlements.recipes_stats_incomplete": "Unvollständig: %s Rezeptdiagnosen und %s Einschränkungen der Übersicht; für %s Rezepte ist keine Station angegeben."
+  "message.foundry_settlements.recipes_stats_incomplete": "Unvollständig: %s Rezeptdiagnosen und %s Einschränkungen der Übersicht; für %s Rezepte ist keine Station angegeben.",
+  "passion.foundry_settlements.none": "keine",
+  "passion.foundry_settlements.interested": "interessiert",
+  "passion.foundry_settlements.burning": "brennend",
+  "message.foundry_settlements.passion_unknown_colonist": "Kein Kolonist namens %s in %s.",
+  "message.foundry_settlements.passion_unknown_skill": "Unbekannte Fertigkeit %s.",
+  "message.foundry_settlements.passion_unknown_level": "Unbekannte Leidenschaft %s. Nutze none, interested oder burning.",
+  "message.foundry_settlements.passion_set": "Leidenschaft von %s für %s auf %s gesetzt."
 }
