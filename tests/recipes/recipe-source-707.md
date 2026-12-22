@@ -16,7 +16,7 @@
 | Smelting, blasting, smoking, campfire | ingredient, result, cooking ticks | furnace, blast furnace, smoker, campfire |
 | Stonecutting | ingredient, result | stonecutter |
 | Smithing transform / trim | template, base, addition keeping source tags, all consumed; transform has an output, trim has none | smithing table |
-| Brewing | 1 bottle + 1 reagent gives 1 potion, potion contents as metadata (in game one reagent brews up to 3 bottles) | brewing stand |
+| Brewing | 1 bottle + 1 reagent gives 1 potion, potion contents as metadata (in game one reagent brews up to 3 bottles); the reagent's item remainder (dragon's breath returns a glass bottle) as an extra output | brewing stand |
 
 Remainders are the item's data remainder; the `crafting_remainder` hook may change them at runtime (noted in one diagnostic). If the accepted items of a slot leave different remainders, that output is unknown.
 
@@ -61,14 +61,13 @@ A graph is paired with an item and fluid tag snapshot of the same generation; ta
 
 ## Known gaps
 
-- Brewing reagent remainders (for example the dragon's breath bottle) are not added.
 - `FakeHost` cannot serve recipes (sunrise#7746), so tests feed the `capture` seam and call `extract` directly.
 - The outer `tags_updated` event cannot be constructed in tests.
 - Nothing shows how these rows compare with matching or crafting in game.
 
 ## Unit tests
 
-- `src/engine/recipes.rs`: `component_nbt_preserves_values_and_sorts_utf16_keys`, `compound_order_is_independent_of_sdk_insertion_history`, `reload_invalidates_and_rejects_stale_publication`, `mismatched_tag_generation_cannot_publish`, `gross_debit_requires_a_verified_serializer_and_kind`, `vanilla_source_slots_preserve_pattern_order_and_repeated_tags`, `shapeless_and_cooking_sources_preserve_each_occurrence`, `source_tags_without_enumeration_remain_unknown`, `reset_rejects_inflight_capture_even_after_another_invalidation`, `powah_consumes_a_whole_stack_of_unknown_size`, `parsed_shapes_and_source_tags_survive_without_a_backend`, `tag_loss_diagnostic_only_flags_source_tags_missing_from_inputs`, `station_counts_distinguish_supported_recipes`, `reload_replaces_an_overridden_recipe`, `reload_drops_a_removed_recipe`, `capture_reads_only_the_server_listing`, `recipe_source_has_no_client_surface`, `repeated_tag_loss_marks_inputs_and_diagnoses`, `smithing_transform_keeps_tags_and_result`, `brewing_recipe_has_stand_inputs_and_output`, `special_crafting_is_on_the_crafting_table`, `crafting_remainders_are_outputs_noted_once`, `mod_recipe_kinds_go_through_the_mod_decoder`.
+- `src/engine/recipes.rs`: `component_nbt_preserves_values_and_sorts_utf16_keys`, `compound_order_is_independent_of_sdk_insertion_history`, `reload_invalidates_and_rejects_stale_publication`, `mismatched_tag_generation_cannot_publish`, `gross_debit_requires_a_verified_serializer_and_kind`, `vanilla_source_slots_preserve_pattern_order_and_repeated_tags`, `shapeless_and_cooking_sources_preserve_each_occurrence`, `source_tags_without_enumeration_remain_unknown`, `reset_rejects_inflight_capture_even_after_another_invalidation`, `powah_consumes_a_whole_stack_of_unknown_size`, `parsed_shapes_and_source_tags_survive_without_a_backend`, `tag_loss_diagnostic_only_flags_source_tags_missing_from_inputs`, `station_counts_distinguish_supported_recipes`, `reload_replaces_an_overridden_recipe`, `reload_drops_a_removed_recipe`, `capture_reads_only_the_server_listing`, `recipe_source_has_no_client_surface`, `repeated_tag_loss_marks_inputs_and_diagnoses`, `smithing_transform_keeps_tags_and_result`, `brewing_recipe_has_stand_inputs_and_output`, `brewing_reagent_returns_its_container`, `special_crafting_is_on_the_crafting_table`, `crafting_remainders_are_outputs_noted_once`, `mod_recipe_kinds_go_through_the_mod_decoder`.
 - `src/core/recipes/mod_decode_tests.rs`: `inscriber_inscribe_keeps_the_press`, `inscriber_press_consumes_all_slots`, `charger`, `transform`, `entropy`, `matter_cannon_has_no_output`, `reaction_with_a_fluid_output`, `unknown_kind_is_left_to_the_caller`, `malformed_json_gives_unknown_ingredients`.
 - `src/core/recipes/vanilla_26_3_extraction_tests.rs`: `offline_vanilla_entries_route_station_and_cooking_fields`, `offline_vanilla_serializer_with_wrong_sdk_kind_keeps_station_but_no_inputs_or_outputs`.
 
