@@ -3,10 +3,11 @@
 //! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
 
 /// Pages in reading order, with how many lines each has.
-pub const PAGES: [(&str, usize); 30] = [
+pub const PAGES: [(&str, usize); 31] = [
     ("start", 4),
     ("zones", 4),
     ("building", 5),
+    ("build_orders", 4),
     ("professions", 4),
     ("hiring", 3),
     ("people", 5),
@@ -118,9 +119,25 @@ mod tests {
             "villages",
         ];
         assert_eq!(
-            PAGES.iter().take(old.len()).map(|p| p.0).collect::<Vec<_>>(),
+            PAGES.iter().map(|p| p.0).filter(|p| old.contains(p)).collect::<Vec<_>>(),
             old
         );
+    }
+
+    #[test]
+    fn build_menu_pages_are_complete_in_every_locale() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        for lang in ["en_us.json", "de_de.json", "ar_sa.json", "tr_tr.json"] {
+            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            for name in ["building", "build_orders"] {
+                let lines = PAGES.iter().find(|p| p.0 == name).expect(name).1;
+                assert!(map[format!("guide.foundry_settlements.{name}")].is_string(), "{lang} {name} title");
+                for n in 0..lines {
+                    assert!(map[format!("guide.foundry_settlements.{name}.{n}")].is_string(), "{lang} {name} line {n}");
+                }
+                assert!(map[format!("guide.foundry_settlements.{name}.{lines}")].is_null(), "{lang} {name} has an unlisted line");
+            }
+        }
     }
 
     #[test]
