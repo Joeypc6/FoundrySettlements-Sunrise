@@ -2476,6 +2476,8 @@
   "ui.foundry_settlements.cap_consciousness": "Bilinç",
   "ui.foundry_settlements.cap_moving": "Hareket",
   "ui.foundry_settlements.cap_manipulation": "El becerisi",
+  "ui.foundry_settlements.hands_none": "Çalışan el yok: alet veya silah kullanılamaz",
+  "ui.foundry_settlements.hands_one": "Yay veya kalkan kullanılamaz: iki el gerekir",
   "ui.foundry_settlements.cap_sight": "Görme",
   "ui.foundry_settlements.cap_hearing": "İşitme",
   "ui.foundry_settlements.cap_breathing": "Solunum",

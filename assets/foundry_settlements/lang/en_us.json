@@ -2466,6 +2466,8 @@
   "ui.foundry_settlements.cap_consciousness": "Consciousness",
   "ui.foundry_settlements.cap_moving": "Moving",
   "ui.foundry_settlements.cap_manipulation": "Manipulation",
+  "ui.foundry_settlements.hands_none": "No working hand: can't use tools or weapons",
+  "ui.foundry_settlements.hands_one": "Can't use a bow or shield: needs two hands",
   "ui.foundry_settlements.cap_sight": "Sight",
   "ui.foundry_settlements.cap_hearing": "Hearing",
   "ui.foundry_settlements.cap_breathing": "Breathing",

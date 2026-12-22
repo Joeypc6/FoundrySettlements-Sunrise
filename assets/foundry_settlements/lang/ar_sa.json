@@ -2476,6 +2476,8 @@
   "ui.foundry_settlements.cap_consciousness": "الوعي",
   "ui.foundry_settlements.cap_moving": "الحركة",
   "ui.foundry_settlements.cap_manipulation": "المناولة",
+  "ui.foundry_settlements.hands_none": "لا توجد يد سليمة: لا يمكن استخدام الأدوات أو الأسلحة",
+  "ui.foundry_settlements.hands_one": "لا يمكن استخدام قوس أو درع: يلزم يدان",
   "ui.foundry_settlements.cap_sight": "البصر",
   "ui.foundry_settlements.cap_hearing": "السمع",
   "ui.foundry_settlements.cap_breathing": "التنفس",

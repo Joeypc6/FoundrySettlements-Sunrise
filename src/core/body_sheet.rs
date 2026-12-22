@@ -208,7 +208,17 @@ pub fn lines(camp: &Camp, c: &Colonist) -> Vec<Line> {
     out.extend(revival_lines(c));
     out.extend(disease_line(c));
     out.extend(downed_lines(camp, c));
+    out.extend(hand_limit_line(camp, c));
     out
+}
+
+pub fn hand_limit_line(camp: &Camp, c: &Colonist) -> Option<Line> {
+    let hands = super::hand_use::working_hands(&c.body, super::hand_use::threshold(&camp.rt.rules));
+    match (hands.left, hands.right) {
+        (true, true) => None,
+        (false, false) => Some(line!("ui.foundry_settlements.hands_none", "No working hand: can't use tools or weapons")),
+        _ => Some(line!("ui.foundry_settlements.hands_one", "Can't use a bow or shield: needs two hands")),
+    }
 }
 
 fn disease_line(c: &Colonist) -> Option<Line> {
