@@ -4499,5 +4499,19 @@
   "ui.foundry_settlements.data_stat_wealth": "Colony wealth",
   "ui.foundry_settlements.data_stat_day": "Day",
   "ui.foundry_settlements.data_stat_meal_target": "Meal target",
-  "ui.foundry_settlements.data_stat_researching": "Researches running"
+  "ui.foundry_settlements.data_stat_researching": "Researches running",
+  "message.foundry_settlements.event_faction_demand": "A hostile faction has sent a demand. Answer it at the town hall.",
+  "message.foundry_settlements.faction_demand_goods": "%s demand %s x %s.",
+  "message.foundry_settlements.faction_demand_colonist": "%s demand that you hand over %s.",
+  "message.foundry_settlements.faction_demand_refused": "You refused %s. They are coming.",
+  "message.foundry_settlements.faction_demand_short": "The stockpile holds only %s of %s.",
+  "message.foundry_settlements.faction_demand_paid": "The goods are handed over. They leave you alone.",
+  "message.foundry_settlements.faction_demand_gone": "%s is no longer here to hand over. The demand is dropped.",
+  "message.foundry_settlements.faction_demand_given": "%s was handed over.",
+  "ui.foundry_settlements.demand_tab": "Demand",
+  "ui.foundry_settlements.demand_none": "Nobody is demanding anything.",
+  "ui.foundry_settlements.demand_refused": "Refused. The raiders are on their way.",
+  "ui.foundry_settlements.demand_hours": "%s hours to answer.",
+  "ui.foundry_settlements.demand_give": "Give it",
+  "ui.foundry_settlements.demand_refuse": "Refuse"
 }

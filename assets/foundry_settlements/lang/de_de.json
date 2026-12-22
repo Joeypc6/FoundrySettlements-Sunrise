@@ -4499,5 +4499,19 @@
   "ui.foundry_settlements.data_stat_wealth": "Wohlstand der Kolonie",
   "ui.foundry_settlements.data_stat_day": "Tag",
   "ui.foundry_settlements.data_stat_meal_target": "Essensziel",
-  "ui.foundry_settlements.data_stat_researching": "Laufende Forschungen"
+  "ui.foundry_settlements.data_stat_researching": "Laufende Forschungen",
+  "message.foundry_settlements.event_faction_demand": "Eine feindliche Fraktion stellt eine Forderung. Antworte im Rathaus.",
+  "message.foundry_settlements.faction_demand_goods": "%s fordern %s x %s.",
+  "message.foundry_settlements.faction_demand_colonist": "%s fordern, dass ihr %s ausliefert.",
+  "message.foundry_settlements.faction_demand_refused": "Du hast %s abgewiesen. Sie kommen.",
+  "message.foundry_settlements.faction_demand_short": "Im Lager liegen nur %s von %s.",
+  "message.foundry_settlements.faction_demand_paid": "Die Waren sind übergeben. Sie lassen euch in Ruhe.",
+  "message.foundry_settlements.faction_demand_gone": "%s ist nicht mehr hier und kann nicht ausgeliefert werden. Die Forderung verfällt.",
+  "message.foundry_settlements.faction_demand_given": "%s wurde ausgeliefert.",
+  "ui.foundry_settlements.demand_tab": "Forderung",
+  "ui.foundry_settlements.demand_none": "Niemand fordert etwas.",
+  "ui.foundry_settlements.demand_refused": "Abgelehnt. Die Räuber sind unterwegs.",
+  "ui.foundry_settlements.demand_hours": "Noch %s Stunden zum Antworten.",
+  "ui.foundry_settlements.demand_give": "Geben",
+  "ui.foundry_settlements.demand_refuse": "Ablehnen"
 }

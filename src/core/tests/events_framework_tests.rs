@@ -315,7 +315,7 @@ fn shipped_event_files_parse_and_validate() {
         reg.load_json(&id, &raw).unwrap_or_else(|e| panic!("shipped file failed: {e}"));
         count += 1;
     }
-    assert_eq!(count, 33, "expected 33 shipped events, got {count}");
+    assert_eq!(count, 34, "expected 34 shipped events, got {count}");
     let shipped = EventRegistry::shipped();
     assert_eq!(shipped.len(), count);
     for key in [

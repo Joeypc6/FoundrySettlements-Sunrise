@@ -299,6 +299,8 @@ pub struct EventState {
     pub log: Vec<super::event_log::Entry>,
     #[serde(default)]
     pub peace_talks: Option<super::peace_talks::Invitation>,
+    #[serde(default)]
+    pub demand: Option<super::faction_demand::Demand>,
 }
 
 fn shipped_registry() -> Arc<EventRegistry> {
@@ -501,6 +503,9 @@ impl Camp {
         if def.effects.iter().any(|step| matches!(step, EffectStep::RoofCollapse {})) && !self.roof_can_sag() {
             return false;
         }
+        if def.effects.iter().any(|step| matches!(step, EffectStep::FactionDemand {})) && !super::faction_demand::eligible(self) {
+            return false;
+        }
         if self.event_drought(now) && def.effects.iter().any(|step| matches!(step, EffectStep::Weather { kind: event_registry::WeatherKind::Rain | event_registry::WeatherKind::Thunder, .. })) {
             return false;
         }
@@ -600,6 +605,7 @@ impl Camp {
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
         super::peace_talks::expire(self, now);
+        super::faction_demand::step(self, w, now);
         if let Some((id, at)) = self.rt.trade.force_event_id.take() {
             let _ = self.fire_event_by_id(w, now, &id, at);
             return;
@@ -752,6 +758,7 @@ impl Camp {
             }
             EffectStep::PrisonBreak {} => self.plot_break(now),
             EffectStep::RoofCollapse {} => self.begin_roof_collapse(now, seed),
+            EffectStep::FactionDemand {} => !w.peaceful() && super::faction_demand::open(self, now, seed),
             EffectStep::TaxCollector {} => {
                 let Some(faction) = self.tax_faction() else { return false };
                 self.begin_caravan(w, now, TraderKind::TaxCollector, faction)

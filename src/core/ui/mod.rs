@@ -23,6 +23,7 @@ pub mod factions;
 pub mod craft;
 pub mod data_tabs;
 pub mod event_log;
+pub mod faction_demand;
 pub mod graveyard;
 pub mod hut;
 pub mod ids;

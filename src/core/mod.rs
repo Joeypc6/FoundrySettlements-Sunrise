@@ -92,6 +92,7 @@ pub mod downed;
 pub mod downed_fate;
 pub mod easy_events;
 pub mod event_log;
+pub mod faction_demand;
 pub mod event_registry;
 pub mod narrator_styles;
 pub mod event_structures;
