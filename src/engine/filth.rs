@@ -226,13 +226,13 @@ pub const SLOW_EVERY: u64 = 5;
 const SPEED: &str = "minecraft:movement_speed";
 const RUBBLE_MODIFIER: &str = "foundry_settlements:rubble";
 
-/// Gives `entity` the rubble modifier `want` (0: none), writing only when it differs from what it has.
-fn set_slow(host: &mut dyn ServerHost, entity: EntityRef, want: f64) {
+/// Gives `entity` the speed modifier `name` at `want` (0: none), writing only when it differs from what it has.
+pub(super) fn set_speed_modifier(host: &mut dyn ServerHost, entity: EntityRef, name: &str, want: f64) {
     let Some(living) = host.living(entity) else { return };
     let mut has = 0.0;
     // Read from the entity, not remembered: the modifier is transient and goes with a reload or a relog.
     let _ = living.visit_attribute_modifiers(&*host, SPEED, &mut |m| {
-        if m.id == RUBBLE_MODIFIER {
+        if m.id == name {
             has = m.amount;
             ControlFlow::Break(())
         } else {
@@ -242,7 +242,7 @@ fn set_slow(host: &mut dyn ServerHost, entity: EntityRef, want: f64) {
     if (has - want).abs() < 1e-9 {
         return;
     }
-    let Ok(id) = Identifier::parse(RUBBLE_MODIFIER) else { return };
+    let Ok(id) = Identifier::parse(name) else { return };
     if want == 0.0 {
         living.remove_attribute_modifier(host, SPEED, &id);
     } else {
@@ -278,12 +278,12 @@ pub fn slow_pass(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         let who = Walker::Player { slowed: players_too };
         let Some(body) = p.body(&*host) else { continue };
         let want = if p.level(&*host) == Some(level) { underfoot(&*host, level, who, body.entity()) } else { 0.0 };
-        set_slow(host, body.entity(), want);
+        set_speed_modifier(host, body.entity(), RUBBLE_MODIFIER, want);
     }
     for uuid in colonists {
         let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
         let want = underfoot(&*host, level, Walker::Colonist, e);
-        set_slow(host, e, want);
+        set_speed_modifier(host, e, RUBBLE_MODIFIER, want);
     }
 }
 
