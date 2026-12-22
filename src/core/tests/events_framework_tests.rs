@@ -1551,3 +1551,26 @@ fn only_excellent_or_better_work_is_announced() {
 }
 #[path = "airship_trader_tests.rs"]
 mod airship;
+
+#[test]
+fn meteorite_lands_and_is_marked_outside_the_claim() {
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: 5 * DAY, ..Default::default() };
+    camp.fire_event_by_id(&mut w, 5 * DAY, "meteorite", None).unwrap();
+    let claim = crate::core::claims::Claim::of(&camp);
+    assert!(w.set_blocks.values().any(|id| id.ends_with("_ore")));
+    assert!(w.set_blocks.keys().all(|&p| !claim.holds(p)));
+    assert!(camp.trade.events.markers.iter().all(|m| !claim.holds(m.pos)));
+    assert_eq!(camp.trade.events.markers.len(), 1);
+}
+
+#[test]
+fn meteorite_spares_built_blocks() {
+    let mut camp = test_camp(1);
+    let blocks = (117..=123).flat_map(|x| (-3..=3).map(move |z| ([x, 63, z], "minecraft:oak_planks".to_owned()))).collect();
+    let mut w = EventMockWorld { time: 5 * DAY, blocks, ..Default::default() };
+    assert!(camp.fire_event_by_id(&mut w, 5 * DAY, "meteorite", Some([120, 64, 0])).is_err());
+    assert!(camp.trade.events.markers.is_empty());
+    assert!(camp.rt.jail.notes.is_empty());
+    assert!(w.set_blocks.is_empty());
+}

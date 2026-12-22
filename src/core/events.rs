@@ -676,6 +676,10 @@ impl Camp {
             let next_at = now + event_registry::next_event_delay(seed, settings, self.trade.events.last_big_threat_at, now);
             self.trade.events.next_at = next_at;
             self.plan_next(&reg, next_at, next_seed);
+        } else {
+            // A pick that cannot happen here is dropped, so the retry rolls a fresh one.
+            self.trade.events.next_at = now + DAY / 2;
+            self.trade.events.planned = None;
         }
     }
 
@@ -715,11 +719,25 @@ impl Camp {
     pub fn fire_event_def(&mut self, w: &mut dyn World, now: u64, def: &EventDef, at: Option<Pos>, _forced: bool) -> bool {
         let seed = self.seed() ^ now.wrapping_mul(31) ^ hash_id(&def.id);
         let rolled_duration = def.duration.map(|d| d.roll_ticks(seed ^ 0xD04A));
+        // The impact and its marker share one spot.
+        let impact = def.effects.iter().find_map(|step| match step {
+            EffectStep::Meteor { radius, .. } => Some(*radius),
+            _ => None,
+        });
+        let at = match impact {
+            Some(radius) if at.is_none() => {
+                let Some(spot) = self.meteor_spot(w, radius, seed ^ 0xE7E6) else { return false };
+                Some(spot)
+            }
+            _ => at,
+        };
         let mut done = 0;
         for (idx, step) in def.effects.iter().enumerate() {
             let step_seed = roll(seed ^ (idx as u64).wrapping_mul(0x9E37_79B9));
             if self.execute_effect(w, now, def, step, at, rolled_duration, step_seed) {
                 done += 1;
+            } else if matches!(step, EffectStep::Meteor { .. }) {
+                return false;
             }
         }
         if done == 0 {

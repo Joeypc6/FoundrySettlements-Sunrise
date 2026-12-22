@@ -7,6 +7,7 @@ use super::garments::Quality;
 use super::power::PowerNode;
 use super::recreation::roll;
 use super::thoughts::{DAY, DEFAULT_MULT};
+use super::traders;
 use super::{BlockView, Line, Pos, World};
 use crate::line;
 use std::collections::BTreeSet;
@@ -139,7 +140,28 @@ fn ore(seed: u64) -> &'static str {
 }
 
 impl Camp {
-    /// Carves a bowl of natural ground around `at` and lines it with ore; claimed ground is spared.
+    /// Loaded ground just past the claim's edge, far enough that the whole crater lies outside it.
+    pub(crate) fn meteor_spot(&self, w: &dyn World, radius: u32, seed: u64) -> Option<Pos> {
+        let claim = Claim::of(self);
+        let heart = claim.heart();
+        let (cx, cz) = (heart[0].div_euclid(16), heart[2].div_euclid(16));
+        let margin = radius as i32 + 1;
+        let low = |c: i32| (c - claim.radius) * 16 - margin;
+        let high = |c: i32| (c + claim.radius) * 16 + 15 + margin;
+        (0..16u64).find_map(|k| {
+            let pick = roll(seed ^ k.wrapping_mul(0x51));
+            let along = ((pick >> 8) % 33) as i32 - 16;
+            let (x, z) = match (pick % 4 + k) % 4 {
+                0 => (low(cx), heart[2] + along),
+                1 => (high(cx), heart[2] + along),
+                2 => (heart[0] + along, low(cz)),
+                _ => (heart[0] + along, high(cz)),
+            };
+            traders::ground(w, x, z, self.center[1])
+        })
+    }
+
+    /// Carves a bowl of natural ground around `at` and lines it with ore; claimed ground and built blocks are spared.
     pub(crate) fn meteor_strike(
         &mut self,
         w: &mut dyn World,
