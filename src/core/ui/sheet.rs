@@ -74,7 +74,7 @@ pub fn view(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16)
         Screen::Orders => super::zones::page(rows),
         Screen::Trade => super::trade::page(rows, live),
         Screen::Bench => super::bench::page(rows, live),
-        Screen::Butcher(_) => super::butcher::page(rows, live),
+        Screen::Butcher(table) => super::butcher::page(rows, live, table),
         Screen::Activity => super::activity::page(rows, live),
         Screen::Corpse(id) => super::graveyard::corpse_page(rows, id, live)?,
         Screen::Memorials => super::graveyard::memorials_page(rows, live),
