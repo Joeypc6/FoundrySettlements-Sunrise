@@ -345,8 +345,8 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         // The overview's food, the stock the stock window lists, and the bills of the body sheet and the operations windows are
         // judged by (the doctor's medicine and parts).
         let bills = ui::registry::tab_of_screen(screen).is_some_and(|t| t.id == ui::body::OPERATIONS.id);
-        if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Trade | Screen::Bench | Screen::Butcher(_) | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Build(_)) {
-            if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Trade | Screen::Camp | Screen::Bench | Screen::Butcher(_)) {
+        if bills || matches!(screen, Screen::Camp | Screen::Stock | Screen::Trade | Screen::Bench | Screen::Butcher(_) | Screen::Golems | Screen::Operations(_) | Screen::OperationPart(..) | Screen::Build(_) | Screen::Caravans) {
+            if camp.rt.stockpiles.is_empty() && matches!(screen, Screen::Stock | Screen::Trade | Screen::Camp | Screen::Bench | Screen::Butcher(_) | Screen::Caravans) {
                 camp.plan(&mut w);
             }
             for &p in &camp.rt.stockpiles {

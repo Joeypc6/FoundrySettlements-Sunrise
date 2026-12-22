@@ -464,6 +464,8 @@ pub struct Colonist {
     pub carried_light_kind: Option<super::lights::LightSourceKind>,
     #[serde(skip)]
     pub carried_light_item: Option<&'static str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_caravan: Option<super::caravan::CaravanId>,
 }
 
 /// The placeholder generator of a colonist saved before BP1: [`Camp::body_pass`] seeds it from the UUID.
@@ -480,6 +482,10 @@ impl Colonist {
 
     pub fn is_child(&self, now: u64) -> bool {
         self.child_until.is_some_and(|u| now < u)
+    }
+
+    pub fn on_caravan(&self) -> bool {
+        self.on_caravan.is_some()
     }
 
     /// Skill level (1-10) in a work type.
@@ -1221,6 +1227,12 @@ pub struct Camp {
     /// Pending escape edits survive a save, including while their owner rides.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub escape_repairs: BTreeMap<ColonistId, super::escape::Repair>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub caravans: Vec<super::caravan::Caravan>,
+    #[serde(default)]
+    pub next_caravan_id: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caravan_draft: Option<super::caravan::CaravanDraft>,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -1395,6 +1407,9 @@ impl Camp {
             away_ticks: 0,
             fully_abandoned: false,
             escape_repairs: BTreeMap::new(),
+            caravans: Vec::new(),
+            next_caravan_id: 0,
+            caravan_draft: None,
             rt: Runtime::default(),
         }
     }
@@ -1612,6 +1627,7 @@ impl Camp {
             carried_light: 0,
             carried_light_kind: None,
             carried_light_item: None,
+            on_caravan: None,
         });
         id
     }
@@ -2243,6 +2259,7 @@ impl Camp {
             self.watch(w);
             super::animals::tick(self, w, now);
             super::mobs::tick(self, w, now);
+            super::caravan::tick(self, w, now);
             super::defence::threats(self, w);
             self.draft_threats(w);
             self.guard_upkeep(w, now);
@@ -2903,6 +2920,7 @@ impl Camp {
         self.plan_electrician(w, &mut board);
         self.plan_battery_swaps(w, &mut board);
         self.plan_revivals(w, &mut board);
+        super::caravan::plan(self, w, &mut board);
         self.rt.board = board;
     }
 
@@ -3750,6 +3768,10 @@ impl Camp {
     // ---------------------------------------------------------------- colonists
 
     fn step(&mut self, i: usize, w: &mut dyn World, now: u64, dt: f32, observed_tick: bool, claim: &super::claims::Claim) {
+        if self.colonist_away_on_caravan(i) {
+            self.colonists[i].status = line!("status.foundry_settlements.on_caravan", "On caravan");
+            return;
+        }
         let id = self.colonists[i].id;
         self.queue_guard(i, &*w);
         let Some(pos) = w.colonist_pos(id) else {
@@ -4900,6 +4922,7 @@ impl Camp {
             | Action::CureMob { .. }
             | Action::RepairGolem { .. }
             | Action::BuildGolem { .. } => super::mobs::act(self, i, w, action, now),
+            Action::PackCaravan { .. } => super::caravan::act(self, i, w, action, now),
         }
     }
 
@@ -5792,6 +5815,9 @@ impl Camp {
 
     /// Jobs that need a hire or research.
     fn permitted(&self, c: &Colonist, j: &Job) -> bool {
+        if c.on_caravan.is_some() && !matches!(j.key, JobKey::PackCaravan { .. }) {
+            return false;
+        }
         match &j.key {
             // Fighting is for guards or the willing (priority set); patrols only for hired guards.
             JobKey::Plant { .. } => !matches!(&j.detail, Detail::Plant { seed } if seed == "foundry_settlements:healing_herb_seeds" && c.skill(Work::Farm) < 4),
@@ -5830,6 +5856,7 @@ impl Camp {
             | JobKey::Cure { .. }
             | JobKey::RepairGolem { .. }
             | JobKey::BuildGolem { .. } => super::mobs::permitted(self, c, j),
+            JobKey::PackCaravan { .. } => super::caravan::permitted(self, c, j),
             _ => true,
         }
     }
@@ -6712,6 +6739,7 @@ pub fn describe(job: &Job) -> Line {
         | Detail::Cure { .. }
         | Detail::RepairGolem { .. }
         | Detail::BuildGolem { .. } => super::mobs::describe(job),
+        Detail::PackCaravan { .. } => super::caravan::describe(job),
         Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(block), at(job.at)),
     }
 }

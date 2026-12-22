@@ -89,7 +89,7 @@ impl Camp {
 
     /// Prisoners, wardens on a round and the drafted take nothing off the job board.
     pub(crate) fn off_board(&self, i: usize) -> bool {
-        self.jail_busy(i) || self.colonists[i].drafted
+        self.jail_busy(i) || self.colonists[i].drafted || self.colonist_away_on_caravan(i)
     }
 
     pub fn draft(&mut self, player: u128, id: ColonistId, on: bool, bypass: bool) -> Result<(), Refusal> {

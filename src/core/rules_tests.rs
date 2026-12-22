@@ -10,7 +10,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 231);
+    assert_eq!(r.list().len(), 234);
     assert!(!r.ghost_contribute);
     assert!(!Rules::decode("{}").ghost_contribute);
     let mut enabled = r.clone();
@@ -65,6 +65,7 @@ fn defaults_match_the_table() {
     assert!(r.ore_worldgen);
     // PASS1 (#508)
     assert_eq!((r.passion_xp_none_percent, r.passion_xp_interested_percent, r.passion_xp_burning_percent), (35, 100, 150));
+    assert_eq!((r.caravan_speed_percent, r.caravan_ambush_chance_percent, r.max_active_caravans_per_camp), (100, 100, 4));
     // TS4: held spoilage is on by default, the cap of placed parts is 256.
     assert_eq!((r.held_spoilage, r.max_placed_parts), (true, 256));
     assert!(r.list().iter().all(|(_, v, d)| v == d));
@@ -398,4 +399,22 @@ fn ghost_contribute_saved_values_survive_reload() {
         assert_eq!(saved.ghost_contribute, value);
         assert_eq!(Rules::decode(&saved.encode()).ghost_contribute, value);
     }
+}
+
+#[test]
+fn caravan_rules_validate_ranges_and_old_saves_keep_defaults() {
+    let mut r = Rules::default();
+    for (key, default, low, high) in [
+        ("caravan_speed_percent", 100, 10, 500),
+        ("caravan_ambush_chance_percent", 100, 0, 500),
+        ("max_active_caravans_per_camp", 4, 1, 16),
+    ] {
+        assert_eq!(r.get(key), Some(default.to_string()), "{key}");
+        r.set(key, &low.to_string()).unwrap();
+        r.set(key, &high.to_string()).unwrap();
+        assert!(r.set(key, &(low - 1).to_string()).is_err(), "{key}");
+        assert!(r.set(key, &(high + 1).to_string()).is_err(), "{key}");
+    }
+    let old = Rules::decode(r#"{"research_speed":250}"#);
+    assert_eq!((old.caravan_speed_percent, old.caravan_ambush_chance_percent, old.max_active_caravans_per_camp), (100, 100, 4));
 }

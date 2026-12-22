@@ -1490,6 +1490,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 "prison" | "prisoners" => Screen::Prison,
                 "requests" | "request" => Screen::Requests,
                 "asks" | "wishes" => Screen::Asks,
+                "caravans" | "caravan" | "expeditions" | "expedition" => Screen::Caravans,
                 "rooms" => Screen::Rooms,
                 "bench" | "fabrication" => Screen::Bench,
                 other if other.starts_with("hut_") && other[4..].parse::<u32>().is_ok() => {

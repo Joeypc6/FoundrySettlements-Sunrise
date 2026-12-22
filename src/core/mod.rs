@@ -37,6 +37,7 @@ pub mod props;
 pub mod building;
 pub mod burns;
 pub mod camp;
+pub mod caravan;
 pub mod attack_speed;
 pub mod ground_stock;
 pub mod loose_items;

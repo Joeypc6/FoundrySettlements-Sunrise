@@ -63,6 +63,7 @@ pub enum Screen {
     // KIDNAP K7b (end)
     /// #682: the colonists' requests, promises and past answers.
     Asks,
+    Caravans,
     // W1-abandoned
     Reactivate { pos: super::Pos },
     /// The work priority grid (`ui::work`).
@@ -170,6 +171,7 @@ pub enum Click {
     Mob(super::mobs::MobClick),
     /// #682: answer or change a colonist's request (the server resolves it with the loaded request kinds).
     Ask(super::colonist_requests::ui::AskClick),
+    Caravan(super::ui::caravan::CaravanClick),
     // FACTIONS-EVO U1 (begin)
     FactionGift { faction: u8 },
     // FACTIONS-EVO U1 (end)
@@ -555,6 +557,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Op(op) => super::operations::apply_click(camp, op, right, screen),
         Click::Animal(click) => super::animals::ui_tab::apply(camp, screen, click),
         Click::Ask(_) => Some(screen),
+        Click::Caravan(click) => super::ui::caravan::apply(camp, player, screen, click, right),
         Click::Mob(click) => match click {
             super::mobs::MobClick::PackLoad { .. } | super::mobs::MobClick::PackUnload { .. } => super::mobs::ui_pack::apply(camp, screen, click),
             _ => super::mobs::ui_golems::apply(camp, screen, click),
