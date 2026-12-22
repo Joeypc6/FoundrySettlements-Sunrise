@@ -355,6 +355,9 @@ pub struct Colonist {
     pub perks: Vec<String>,
     #[serde(default)]
     pub memory: Memory,
+    /// REL5: its milestones.
+    #[serde(default)]
+    pub journal: super::journal::Journal,
     #[serde(default)]
     pub bonds: Bonds,
     /// The job it was doing when its site unloaded; resumed first when it loads again.
@@ -1543,6 +1546,7 @@ impl Camp {
             traits: Trait::pick(uuid),
             perks: Vec::new(),
             memory,
+            journal: Default::default(),
             bonds: Bonds::default(),
             intent: None,
             queue: Vec::new(),
@@ -2650,7 +2654,8 @@ impl Camp {
         let name = self.colonists[p].name.clone();
         self.rt.jail.notes.push(line!("message.foundry_settlements.colonist_carried", "%s was carried to a bed.", name));
         // B-4: the one carried to safety is "Rescued" (the colony sim's Rescue job gives it to the rescued pawn).
-        self.on_colonist_rescued(patient, now);
+        let carrier = self.colonists[i].name.clone();
+        self.on_colonist_rescued_by(patient, super::journal::Rescuer::Colonist(carrier), now);
         Ok(true)
     }
 
@@ -4607,7 +4612,7 @@ impl Camp {
             }
             Action::Harvest { pos } => {
                 w.harvest(id, *pos)?;
-                self.colonists[i].title_progress.record("crops_harvested", 1, now / 24_000);
+                self.colonists[i].record_harvest(now);
                 Ok(true)
             },
             Action::Fish { water } => self.do_fish(i, w, *water),

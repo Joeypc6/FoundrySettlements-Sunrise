@@ -496,6 +496,19 @@ fn mood(b: &mut Rows, c: &Colonist) {
     if mem.is_empty() {
         b.push(Row::text(Txt::key("screen.foundry_settlements.no_memories"), Tone::Muted));
     }
+    journal(b, c);
+}
+
+/// REL5: the milestones, newest first.
+fn journal(b: &mut Rows, c: &Colonist) {
+    if c.journal.entries.is_empty() {
+        return;
+    }
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.journal")));
+    for e in c.journal.shown() {
+        let what = Txt::from(e.what.line());
+        b.push(Row::text(Txt::Key { key: "ui.foundry_settlements.event_line".into(), args: vec![Txt::lit(e.day().to_string()), what] }, Tone::Ink));
+    }
 }
 
 fn skills(b: &mut Rows, c: &Colonist) {

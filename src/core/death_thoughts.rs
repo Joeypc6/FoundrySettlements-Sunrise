@@ -5,6 +5,7 @@
 //! [`Camp::observe_corpses`] (`corpses.rs`, which also owns [`Camp::observed_corpse`]).
 
 use super::camp::Camp;
+use super::journal::Rescuer;
 use super::people::{self, Trait};
 use super::thoughts::{DAY, DEFAULT_MULT, ThoughtDef};
 use super::{ColonistId, Pos};
@@ -116,6 +117,8 @@ impl Camp {
     pub(crate) fn apply_death_mourning(&mut self, dead: ColonistId, witness_at: Option<Pos>, now: u64) {
         let mood_lover = self.rt.rules.mood_my_lover_died;
         let mood_family = self.rt.rules.mood_my_family_died;
+        let dead_name = self.index(dead).map(|i| self.colonists[i].name.clone())
+            .or_else(|| self.kidnapped.iter().find(|r| r.info.record_id == dead.0).map(|r| r.colonist.name.clone()));
         let observers: Vec<(ColonistId, i32, Option<super::kinship::Relation>, Option<Pos>)> = self
             .colonists
             .iter()
@@ -146,7 +149,12 @@ impl Camp {
                     self.give_raw(id, &MY_FAMILY_DIED, mood_family, Some(dead.0), now);
                 }
                 None => match people::standing(score) {
-                    people::Standing::Friend | people::Standing::Friendly => self.give(id, &MY_FRIEND_DIED, now),
+                    people::Standing::Friend | people::Standing::Friendly => {
+                        self.give(id, &MY_FRIEND_DIED, now);
+                        if let Some(name) = &dead_name {
+                            self.note_friend_lost(id, dead, name, now);
+                        }
+                    }
                     people::Standing::Rival => self.give(id, &MY_RIVAL_DIED, now),
                     _ => {}
                 },
@@ -194,12 +202,15 @@ impl Camp {
     }
 
     /// A colonist is gone for good (kidnapped past the rescue window): the camp mourns them lost.
-    pub fn on_colonist_lost(&mut self, lost: ColonistId, now: u64) {
+    pub fn on_colonist_lost(&mut self, lost: ColonistId, name: &str, now: u64) {
         let scores: Vec<(ColonistId, i32)> = self.colonists.iter().filter(|c| c.id != lost && c.prisoner.is_none()).map(|c| (c.id, c.bonds.colonists.get(&lost.0).copied().unwrap_or(0))).collect();
         for (id, score) in scores {
             self.give(id, &COLONIST_LOST, now);
             match people::standing(score) {
-                people::Standing::Friend | people::Standing::Friendly => self.give(id, &MY_FRIEND_LOST, now),
+                people::Standing::Friend | people::Standing::Friendly => {
+                    self.give(id, &MY_FRIEND_LOST, now);
+                    self.note_friend_lost(id, lost, name, now);
+                }
                 people::Standing::Rival => self.give(id, &MY_RIVAL_LOST, now),
                 _ => {}
             }
@@ -208,7 +219,12 @@ impl Camp {
 
     /// A colonist who was taken is brought back.
     pub fn on_colonist_rescued(&mut self, id: ColonistId, now: u64) {
+        self.on_colonist_rescued_by(id, Rescuer::Unknown, now);
+    }
+
+    pub fn on_colonist_rescued_by(&mut self, id: ColonistId, by: Rescuer, now: u64) {
         self.give(id, &RESCUED, now);
+        self.note_rescue(id, by, now);
     }
 
     pub fn on_raid_held_off(&mut self, now: u64) {

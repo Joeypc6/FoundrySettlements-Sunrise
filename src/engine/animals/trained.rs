@@ -603,7 +603,7 @@ fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, an
                 if let Some(camp) = camp_by_colony_mut(&mut state.camps, job.colony_id) {
                     if let Some(ci) = camp.colonists.iter().position(|c| c.id == cid) {
                         camp.settle_in_bed(ci, job.bed, now);
-                        camp.on_colonist_rescued(cid, now);
+                        camp.on_colonist_rescued_by(cid, crate::core::journal::Rescuer::Animal, now);
                         state.dirty = true;
                     }
                 }

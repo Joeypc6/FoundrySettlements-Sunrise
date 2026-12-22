@@ -134,6 +134,7 @@ pub mod infection;
 pub mod infest;
 pub mod jade_view;
 pub mod jail;
+pub mod journal;
 pub mod dig_time;
 pub mod jobs;
 pub mod lights;
