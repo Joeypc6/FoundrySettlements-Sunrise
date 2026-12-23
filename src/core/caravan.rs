@@ -317,7 +317,7 @@ impl CaravanError {
             CaravanError::NotFound(_) => line!("error.foundry_settlements.caravan_missing", "Caravan not found."),
             CaravanError::InvalidState(_) => line!("error.foundry_settlements.caravan_bad_state", "Caravan cannot do that in its current state."),
             CaravanError::NotPacked => line!("error.foundry_settlements.caravan_not_packed", "Caravan is still packing."),
-            CaravanError::NoMarket => line!("error.foundry_settlements.caravan_no_market", "A trading caravan needs a friendly settlement to visit."),
+            CaravanError::NoMarket => line!("error.foundry_settlements.caravan_no_market", "A trading caravan needs a friendly settlement or an allied colony to visit."),
         }
     }
 }
