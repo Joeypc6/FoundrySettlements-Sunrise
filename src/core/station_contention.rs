@@ -1,7 +1,7 @@
 //! #750: a cook or smith who keeps finding the only station taken falls out a little with its user.
 
-use super::camp::{Camp, TaskKind};
-use super::jobs::JobKey;
+use super::camp::{Camp, DirectOrder, TaskKind};
+use super::jobs::{Job, JobKey};
 use super::people::Standing;
 use super::{ColonistId, Pos, Work};
 
@@ -31,12 +31,19 @@ fn station_of(key: &JobKey) -> Option<Pos> {
 
 impl Camp {
     /// Call when colonist `i` looks for work and gets `got`; only observes, never changes dispatch.
-    pub(crate) fn note_station_contention(&mut self, i: usize, got: Option<Work>, now: u64) {
+    pub(crate) fn note_station_contention(&mut self, i: usize, got: Option<&Job>, now: u64) {
         let c = &self.colonists[i];
         let Some(work) = c.hired.filter(|w| matches!(w, Work::Cook | Work::Smith)) else {
             return;
         };
-        if got == Some(work)
+        // Urgent work and the player's order are not a turn-away.
+        let excused = got.is_some_and(|j| {
+            j.key.work() == work
+                || j.urgent
+                || super::camp::emergency_rank(&j.key) < 2
+                || matches!(&c.order, Some(DirectOrder::Prioritize(k)) if *k == j.key)
+        });
+        if excused
             || self
                 .rt
                 .board
@@ -55,9 +62,12 @@ impl Camp {
             })
             .collect();
         // A free second station means the wait is for material, not for room.
-        if self
-            .rt
-            .smelters
+        let stations = if work == Work::Cook {
+            &self.rt.stations
+        } else {
+            &self.rt.smelters
+        };
+        if stations
             .iter()
             .any(|s| used.iter().all(|(_, p)| p != s))
         {
@@ -118,7 +128,7 @@ mod tests {
         for c in &mut camp.colonists {
             c.hired = Some(Work::Cook);
         }
-        camp.rt.smelters = vec![STATION];
+        camp.rt.stations = vec![STATION];
         camp.colonists[1].task = Some(Task::new(
             TaskKind::Job(JobKey::CookLoad { station: STATION }),
             vec![],
@@ -155,15 +165,69 @@ mod tests {
     #[test]
     fn a_second_station_or_a_sleeping_partner_stops_contention() {
         let (mut camp, _, b) = kitchen();
-        camp.rt.smelters.push([5, 64, 3]);
+        camp.rt.stations.push([5, 64, 3]);
         for t in 0..10 {
             camp.note_station_contention(0, None, t * GAP);
         }
-        camp.rt.smelters.pop();
+        camp.rt.stations.pop();
         camp.colonists[1].task = None;
         for t in 10..20 {
             camp.note_station_contention(0, None, t * GAP);
         }
         assert_eq!(camp.colonists[0].bonds.colonist(b.0), 0);
+    }
+
+    #[test]
+    fn each_trade_counts_only_its_own_stations() {
+        let (mut camp, _, b) = kitchen();
+        camp.rt.smelters = vec![[9, 64, 9]];
+        for t in 0..3 {
+            camp.note_station_contention(0, None, t * GAP);
+        }
+        assert_eq!(camp.colonists[0].bonds.colonist(b.0), BOND_DELTA, "an idle smelter is no room for a cook");
+
+        let (mut camp, _, b) = kitchen();
+        for c in &mut camp.colonists {
+            c.hired = Some(Work::Smith);
+        }
+        camp.rt.smelters = vec![STATION, [5, 64, 3]];
+        for t in 0..3 {
+            camp.note_station_contention(0, None, t * GAP);
+        }
+        assert_eq!(camp.colonists[0].bonds.colonist(b.0), 0, "a second smelter is room for a smith");
+    }
+
+    #[test]
+    fn a_partner_off_shift_in_bed_stops_contention() {
+        let (mut camp, _, b) = kitchen();
+        camp.colonists[1].task = Some(Task::new(TaskKind::Sleep, vec![], vec![], 0));
+        for t in 0..10 {
+            camp.note_station_contention(0, None, t * GAP);
+        }
+        assert_eq!(camp.colonists[0].bonds.colonist(b.0), 0);
+    }
+
+    #[test]
+    fn urgent_work_and_ordered_work_are_not_turns_away() {
+        let haul = |urgent| Job {
+            key: JobKey::Rescue { patient: 9 },
+            at: STATION,
+            urgent,
+            detail: super::super::jobs::Detail::Rescue { to: STATION },
+        };
+        let (mut camp, _, b) = kitchen();
+        for t in 0..10 {
+            camp.note_station_contention(0, Some(&haul(true)), t * GAP);
+        }
+        camp.colonists[0].order = Some(DirectOrder::Prioritize(haul(false).key));
+        for t in 10..20 {
+            camp.note_station_contention(0, Some(&haul(false)), t * GAP);
+        }
+        assert_eq!(camp.colonists[0].bonds.colonist(b.0), 0);
+        camp.colonists[0].order = None;
+        for t in 20..23 {
+            camp.note_station_contention(0, Some(&haul(false)), t * GAP);
+        }
+        assert_eq!(camp.colonists[0].bonds.colonist(b.0), BOND_DELTA, "plain filler work still counts");
     }
 }

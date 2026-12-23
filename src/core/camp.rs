@@ -5840,7 +5840,7 @@ impl Camp {
                 continue;
             }
             let job = self.choose_reachable(i, w, now, &mut probe);
-            self.note_station_contention(i, job.as_ref().map(|j| j.key.work()), now);
+            self.note_station_contention(i, job.as_ref(), now);
             let Some(job) = job else {
                 // Nothing to do: put away what it carries and a tool in hand its profession doesn't
                 // use, so others can have them (armour and its own tools stay with it).
