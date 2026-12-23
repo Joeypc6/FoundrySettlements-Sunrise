@@ -369,6 +369,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     // VILLAGES-V1: every level's joins, before the overworld-only return
     villages::drain(host, level);
     if host.level(DIMENSION) != Some(level) {
+        // Mobs here are hurt and marked too (#220-#224).
+        animals::downed::away_tick(host, level);
+        if let Some(time) = level.game_time(&*host) {
+            mob_wounds::sync(host, level, time.max(0) as u64);
+        }
         return;
     }
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;

@@ -460,6 +460,14 @@ pub struct Part {
     /// Healed cut and burn marks shown on the skin, independent of scar efficiency.
     #[serde(default)]
     pub scar_marks: u8,
+    /// The visual slot of the wound behind each scar mark (cut, burn), so the scar stays where the wound was.
+    #[serde(default = "old_scar_seeds")]
+    pub scar_seeds: [u8; 2],
+}
+
+/// The slots scars were drawn in before they were saved.
+fn old_scar_seeds() -> [u8; 2] {
+    [0, 1]
 }
 
 impl Part {
@@ -757,7 +765,7 @@ impl Body {
     pub fn new() -> Body {
         let mut parts: Vec<Part> = Vec::new();
         let mut add = |kind: Kind, side: Side, index: u8, parent: Option<usize>, coverage: f32, inside: bool| -> usize {
-            parts.push(Part { kind, side, index, parent, max_hp: kind.base_hp(), coverage, inside, state: State::Natural, injuries: Vec::new(), scar: 0.0, scar_marks: 0 });
+            parts.push(Part { kind, side, index, parent, max_hp: kind.base_hp(), coverage, inside, state: State::Natural, injuries: Vec::new(), scar: 0.0, scar_marks: 0, scar_seeds: old_scar_seeds() });
             parts.len() - 1
         };
         let head = add(Kind::Head, Side::Center, 0, None, 0.08, false);
@@ -813,6 +821,7 @@ impl Body {
             injuries: Vec::new(),
             scar: 0.0,
             scar_marks: 0,
+            scar_seeds: old_scar_seeds(),
         });
     }
 
@@ -1531,10 +1540,14 @@ impl Body {
                 let scar_p = if i.kind == Damage::Burn { super::burns::burn_scar_chance(i.original, i.tended) } else { scar_chance(i.original) };
                 if was_open && i.hp <= 0.0 && natural && (brain || rng.chance(scar_p)) {
                     scar += 0.05;
-                    match i.kind {
-                        Damage::Cut => p.scar_marks |= 1,
-                        Damage::Burn => p.scar_marks |= 2,
-                        _ => {}
+                    let mark = match i.kind {
+                        Damage::Cut => Some((1_u8, 0)),
+                        Damage::Burn => Some((2_u8, 1)),
+                        _ => None,
+                    };
+                    if let Some((bit, slot)) = mark.filter(|(bit, _)| p.scar_marks & bit == 0) {
+                        p.scar_marks |= bit;
+                        p.scar_seeds[slot] = i.visual_seed.unwrap_or(p.scar_seeds[slot]);
                     }
                 }
             }

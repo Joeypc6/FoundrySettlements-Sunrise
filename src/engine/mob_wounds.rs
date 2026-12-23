@@ -1,16 +1,17 @@
-//! Wound marks on four-legged animals and birds: the server syncs each tracked body, a layer draws the marks.
+//! Wound marks on mobs: the server syncs each tracked body, a layer draws the marks.
 
-use super::DIMENSION;
 use super::wound_layers::{self, BodyArea, Surface, WoundKind, WoundVisual};
 use super::wound_wire::WireKind;
-use crate::core::health::{CreatureBody, MARK_BURN, MARK_CUT, MARK_DEEP_BURN, MARK_DEEP_CUT, MARK_FROST, MARK_SCAR};
+use crate::core::health::{CreatureBody, MARK_BURN, MARK_CUT, MARK_DEEP_BURN, MARK_DEEP_CUT, MARK_FROST, MARK_SCAR, MARK_SCAR_BURN};
 use mod_api::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const MAX_MOBS: usize = 128;
+const MAX_CANDIDATES: usize = 1024;
 const MAX_MARKS: usize = 8;
+const MAX_LEVELS: usize = 16;
 const RANGE: f64 = 48.0;
 const RANGE_Y: f64 = 32.0;
 const EVERY: u64 = 10;
@@ -18,63 +19,202 @@ const RESEND: u64 = 100;
 const OFFSET: f32 = 0.03;
 const BLEED_SEVERE: f32 = 0.35;
 const NET: &str = "foundry_settlements:mob_wounds";
-/// The kinds whose renderer draws the baked vanilla layer without a scale of its own.
-const KINDS: [&str; 7] = ["minecraft:cow", "minecraft:mooshroom", "minecraft:pig", "minecraft:sheep", "minecraft:goat", "minecraft:wolf", "minecraft:chicken"];
-const MODEL_PARTS: [&str; 8] = ["head", "body", "right_front_leg", "left_front_leg", "right_hind_leg", "left_hind_leg", "right_leg", "left_leg"];
+const SHEEP: &str = "minecraft:sheep";
+/// The boxes a model draws around a part; a mark sits on the outer one.
+const OVERLAYS: [&str; 5] = ["jacket", "left_sleeve", "right_sleeve", "left_pants", "right_pants"];
+
+/// How a kind's model is built, which says where each body plan part is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Beast,
+    Horse,
+    Biped,
+    /// Villagers and illagers, whose arms can be one crossed part.
+    Folk,
+    Spider,
+    Bird,
+}
+
+/// The kinds whose size is in the baked vanilla layer, so their renderer adds no scale of its own.
+const KINDS: &[(&str, Shape)] = &[
+    ("minecraft:cow", Shape::Beast),
+    ("minecraft:mooshroom", Shape::Beast),
+    ("minecraft:pig", Shape::Beast),
+    (SHEEP, Shape::Beast),
+    ("minecraft:goat", Shape::Beast),
+    ("minecraft:wolf", Shape::Beast),
+    ("minecraft:cat", Shape::Beast),
+    ("minecraft:ocelot", Shape::Beast),
+    ("minecraft:fox", Shape::Beast),
+    ("minecraft:polar_bear", Shape::Beast),
+    ("minecraft:panda", Shape::Beast),
+    ("minecraft:camel", Shape::Beast),
+    ("minecraft:hoglin", Shape::Beast),
+    ("minecraft:zoglin", Shape::Beast),
+    ("minecraft:creeper", Shape::Beast),
+    ("minecraft:turtle", Shape::Beast),
+    ("minecraft:rabbit", Shape::Beast),
+    ("minecraft:ravager", Shape::Beast),
+    ("minecraft:sniffer", Shape::Beast),
+    ("minecraft:armadillo", Shape::Beast),
+    ("minecraft:horse", Shape::Horse),
+    ("minecraft:donkey", Shape::Horse),
+    ("minecraft:mule", Shape::Horse),
+    ("minecraft:zombie_horse", Shape::Horse),
+    ("minecraft:skeleton_horse", Shape::Horse),
+    ("minecraft:llama", Shape::Beast),
+    ("minecraft:trader_llama", Shape::Beast),
+    ("minecraft:zombie", Shape::Biped),
+    ("minecraft:husk", Shape::Biped),
+    ("minecraft:drowned", Shape::Biped),
+    ("minecraft:skeleton", Shape::Biped),
+    ("minecraft:stray", Shape::Biped),
+    ("minecraft:bogged", Shape::Biped),
+    ("minecraft:parched", Shape::Biped),
+    ("minecraft:wither_skeleton", Shape::Biped),
+    ("minecraft:giant", Shape::Biped),
+    ("minecraft:zombie_villager", Shape::Biped),
+    ("minecraft:zombified_piglin", Shape::Biped),
+    ("minecraft:piglin", Shape::Biped),
+    ("minecraft:piglin_brute", Shape::Biped),
+    ("minecraft:enderman", Shape::Biped),
+    ("minecraft:iron_golem", Shape::Biped),
+    ("minecraft:villager", Shape::Folk),
+    ("minecraft:wandering_trader", Shape::Folk),
+    ("minecraft:witch", Shape::Folk),
+    ("minecraft:pillager", Shape::Folk),
+    ("minecraft:vindicator", Shape::Folk),
+    ("minecraft:evoker", Shape::Folk),
+    ("minecraft:illusioner", Shape::Folk),
+    ("minecraft:spider", Shape::Spider),
+    ("minecraft:cave_spider", Shape::Spider),
+    ("minecraft:chicken", Shape::Bird),
+    ("minecraft:parrot", Shape::Bird),
+    ("minecraft:strider", Shape::Bird),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Spot {
     Any,
+    /// The last third of a limb.
     Foot,
+    /// The very end of a limb, in the middle.
+    Tip,
     /// On the face looking forward: across from the animal's right (0) to its left (1), and down from the top.
     Front(f32, f32),
 }
 
-/// Body plan part, model part, where on it. The wire names a part by its index here.
-const PARTS: [(&str, &str, Spot); 22] = [
-    ("torso", "body", Spot::Any),
-    ("neck", "head", Spot::Any),
-    ("head", "head", Spot::Any),
-    ("left_eye", "head", Spot::Front(0.8, 0.3)),
-    ("right_eye", "head", Spot::Front(0.2, 0.3)),
-    ("left_ear", "head", Spot::Front(1.0, 0.0)),
-    ("right_ear", "head", Spot::Front(0.0, 0.0)),
-    ("nose", "head", Spot::Front(0.5, 0.65)),
-    ("jaw", "head", Spot::Front(0.5, 1.0)),
-    ("beak", "head", Spot::Front(0.5, 0.5)),
-    ("front_left_leg", "left_front_leg", Spot::Any),
-    ("front_left_foot", "left_front_leg", Spot::Foot),
-    ("front_right_leg", "right_front_leg", Spot::Any),
-    ("front_right_foot", "right_front_leg", Spot::Foot),
-    ("rear_left_leg", "left_hind_leg", Spot::Any),
-    ("rear_left_foot", "left_hind_leg", Spot::Foot),
-    ("rear_right_leg", "right_hind_leg", Spot::Any),
-    ("rear_right_foot", "right_hind_leg", Spot::Foot),
-    ("left_leg", "left_leg", Spot::Any),
-    ("left_foot", "left_leg", Spot::Foot),
-    ("right_leg", "right_leg", Spot::Any),
-    ("right_foot", "right_leg", Spot::Foot),
+/// Body plan part and where on its model part. The wire names a part by its index here.
+const PARTS: &[(&str, Spot)] = &[
+    ("torso", Spot::Any),
+    ("neck", Spot::Any),
+    ("head", Spot::Any),
+    ("left_eye", Spot::Front(0.8, 0.3)),
+    ("right_eye", Spot::Front(0.2, 0.3)),
+    ("left_ear", Spot::Front(1.0, 0.0)),
+    ("right_ear", Spot::Front(0.0, 0.0)),
+    ("nose", Spot::Front(0.5, 0.65)),
+    ("jaw", Spot::Front(0.5, 1.0)),
+    ("beak", Spot::Front(0.5, 0.5)),
+    ("front_left_leg", Spot::Any),
+    ("front_left_foot", Spot::Foot),
+    ("front_right_leg", Spot::Any),
+    ("front_right_foot", Spot::Foot),
+    ("rear_left_leg", Spot::Any),
+    ("rear_left_foot", Spot::Foot),
+    ("rear_right_leg", Spot::Any),
+    ("rear_right_foot", Spot::Foot),
+    ("left_leg", Spot::Any),
+    ("left_foot", Spot::Foot),
+    ("right_leg", Spot::Any),
+    ("right_foot", Spot::Foot),
+    ("tail", Spot::Any),
+    ("thorax", Spot::Any),
+    ("left_antenna", Spot::Front(0.8, 0.0)),
+    ("right_antenna", Spot::Front(0.2, 0.0)),
+    ("leg_1", Spot::Any),
+    ("leg_2", Spot::Any),
+    ("leg_3", Spot::Any),
+    ("leg_4", Spot::Any),
+    ("leg_5", Spot::Any),
+    ("leg_6", Spot::Any),
+    ("left_arm", Spot::Any),
+    ("right_arm", Spot::Any),
+    ("left_hand", Spot::Foot),
+    ("right_hand", Spot::Foot),
+    ("left_finger", Spot::Tip),
+    ("right_finger", Spot::Tip),
+    ("left_toe", Spot::Foot),
+    ("right_toe", Spot::Foot),
+    ("left_sensor", Spot::Front(0.8, 0.3)),
+    ("right_sensor", Spot::Front(0.2, 0.3)),
 ];
+
+/// The wire index of a body plan part; the fingers (and toes) of one side share one.
+fn part_code(name: &str) -> Option<usize> {
+    let name = if name.contains("finger_") || name.contains("toe_") { name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_') } else { name };
+    PARTS.iter().position(|p| p.0 == name)
+}
+
+/// The model parts a body plan part may be drawn on; the first one the model shows is used.
+fn model_parts(shape: Shape, part: &str) -> &'static [&'static str] {
+    match (part, shape) {
+        ("torso", Shape::Spider) => &["body1"],
+        ("torso", _) => &["body"],
+        ("thorax", _) => &["body0"],
+        ("neck", Shape::Horse) => &["head_parts"],
+        ("neck", Shape::Beast) => &["neck", "head"],
+        ("nose" | "jaw", Shape::Horse) => &["upper_mouth", "head"],
+        ("tail", _) => &["tail"],
+        ("front_left_leg" | "front_left_foot", _) => &["left_front_leg"],
+        ("front_right_leg" | "front_right_foot", _) => &["right_front_leg"],
+        ("rear_left_leg" | "rear_left_foot", _) => &["left_hind_leg"],
+        ("rear_right_leg" | "rear_right_foot", _) => &["right_hind_leg"],
+        ("left_leg" | "left_foot" | "left_toe", _) => &["left_leg"],
+        ("right_leg" | "right_foot" | "right_toe", _) => &["right_leg"],
+        ("left_arm" | "left_hand" | "left_finger", Shape::Folk) => &["left_arm", "arms:left"],
+        ("right_arm" | "right_hand" | "right_finger", Shape::Folk) => &["right_arm", "arms:right"],
+        ("left_arm" | "left_hand" | "left_finger", _) => &["left_arm"],
+        ("right_arm" | "right_hand" | "right_finger", _) => &["right_arm"],
+        ("leg_1", _) => &["left_front_leg"],
+        ("leg_2", _) => &["right_front_leg"],
+        ("leg_3", _) => &["left_middle_front_leg"],
+        ("leg_4", _) => &["right_middle_front_leg"],
+        ("leg_5", _) => &["left_hind_leg"],
+        ("leg_6", _) => &["right_hind_leg"],
+        _ => &["head"],
+    }
+}
+
+fn spot_of(shape: Shape, code: usize) -> Spot {
+    let (name, spot) = PARTS[code];
+    match (shape, name) {
+        (Shape::Biped | Shape::Folk, "left_ear") => Spot::Front(1.0, 0.5),
+        (Shape::Biped | Shape::Folk, "right_ear") => Spot::Front(0.0, 0.5),
+        _ => spot,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Mark {
     part: usize,
     kind: WireKind,
     severe: bool,
+    tended: bool,
     seed: u8,
 }
 
 impl Mark {
     fn encode(self) -> u16 {
-        self.part as u16 | ((self.kind as u16) << 5) | ((self.severe as u16) << 8) | (u16::from(self.seed & 15) << 9)
+        self.part as u16 | ((self.kind as u16) << 6) | ((self.severe as u16) << 9) | (u16::from(self.seed & 15) << 10) | ((self.tended as u16) << 14)
     }
 
     fn decode(raw: u16) -> Option<Mark> {
-        let part = usize::from(raw & 31);
-        if raw & 0xe000 != 0 || part >= PARTS.len() {
+        let part = usize::from(raw & 63);
+        if raw & 0x8000 != 0 || part >= PARTS.len() {
             return None;
         }
-        let kind = match (raw >> 5) & 7 {
+        let kind = match (raw >> 6) & 7 {
             0 => WireKind::Cut,
             1 => WireKind::Burn,
             2 => WireKind::Infection,
@@ -83,7 +223,7 @@ impl Mark {
             5 => WireKind::Scar,
             _ => return None,
         };
-        Some(Mark { part, kind, severe: raw & 256 != 0, seed: ((raw >> 9) & 15) as u8 })
+        Some(Mark { part, kind, severe: raw & 512 != 0, tended: raw & 0x4000 != 0, seed: ((raw >> 10) & 15) as u8 })
     }
 }
 
@@ -101,23 +241,34 @@ fn encode_body(body: &CreatureBody, base: u64) -> Vec<u16> {
         if part.inside || part.missing {
             continue;
         }
-        let Some(code) = PARTS.iter().position(|p| p.0 == part.name) else { continue };
-        let mark = |kind: WireKind, severe: bool| {
-            Mark { part: code, kind, severe, seed: (mix(base ^ ((code as u64) << 8) ^ kind as u64) & 15) as u8 }.encode()
+        let Some(code) = part_code(&part.name) else { continue };
+        // The seed follows the wound that made the mark, so bleeding, clotted and scarred it stays put.
+        let mark = |kind: WireKind, wound: WireKind, severe: bool| {
+            let tended = part.dressed && matches!(kind, WireKind::Bleeding | WireKind::Cut | WireKind::Burn);
+            Mark { part: code, kind, severe, tended, seed: (mix(base ^ ((code as u64) << 8) ^ wound as u64) & 15) as u8 }.encode()
+        };
+        let mut add = |raw: u16| {
+            if !open.contains(&raw) {
+                open.push(raw);
+            }
         };
         if body.bleeds && part.bleed > 0.0 {
-            open.push(mark(WireKind::Bleeding, part.bleed >= BLEED_SEVERE || part.marks & MARK_DEEP_CUT != 0));
+            add(mark(WireKind::Bleeding, WireKind::Cut, part.bleed >= BLEED_SEVERE || part.marks & MARK_DEEP_CUT != 0));
         } else if part.marks & MARK_CUT != 0 {
-            open.push(mark(WireKind::Cut, part.marks & MARK_DEEP_CUT != 0));
+            add(mark(WireKind::Cut, WireKind::Cut, part.marks & MARK_DEEP_CUT != 0));
         }
         if part.marks & MARK_BURN != 0 {
-            open.push(mark(WireKind::Burn, part.marks & MARK_DEEP_BURN != 0));
+            add(mark(WireKind::Burn, WireKind::Burn, part.marks & MARK_DEEP_BURN != 0));
         }
         if part.marks & MARK_FROST != 0 {
-            open.push(mark(WireKind::Frostbite, part.marks & (MARK_FROST << 3) != 0));
+            add(mark(WireKind::Frostbite, WireKind::Frostbite, part.marks & (MARK_FROST << 3) != 0));
         }
         if part.marks & MARK_SCAR != 0 {
-            scars.push(mark(WireKind::Scar, false));
+            let wound = if part.marks & MARK_SCAR_BURN != 0 { WireKind::Burn } else { WireKind::Cut };
+            let raw = mark(WireKind::Scar, wound, false);
+            if !scars.contains(&raw) {
+                scars.push(raw);
+            }
         }
     }
     open.extend(scars);
@@ -125,11 +276,23 @@ fn encode_body(body: &CreatureBody, base: u64) -> Vec<u16> {
     open
 }
 
+/// The drip cadence of a body's bleeding, on the colonists' scale; `rate` is the share of the blood lost a day.
+fn bleed_byte(rate: f32) -> u8 {
+    if !rate.is_finite() || rate <= 0.0 {
+        return 0;
+    }
+    ((rate * 2.0).clamp(0.1, 1.0) * 255.0).round() as u8
+}
+
 #[derive(Wire, Clone, Debug, PartialEq, Default)]
 pub struct MobWound {
     /// The entity's network id.
     pub id: u32,
     pub marks: Vec<u16>,
+    /// A sheep without its wool.
+    pub shorn: bool,
+    /// Current bleeding, 0 (none) to 255 (fastest drip cadence).
+    pub bleed: u8,
 }
 
 #[derive(Wire, Clone, Debug, PartialEq, Default)]
@@ -138,8 +301,8 @@ pub struct MobWounds {
 }
 
 static TOKEN: OnceLock<ToClient<MobWounds>> = OnceLock::new();
-static SEEN: Mutex<Option<HashMap<u32, Vec<u16>>>> = Mutex::new(None);
-static GEOMETRY: Mutex<Option<HashMap<(&'static str, bool), Geometry>>> = Mutex::new(None);
+static SEEN: Mutex<Option<HashMap<u32, MobWound>>> = Mutex::new(None);
+static GEOMETRY: Mutex<Option<HashMap<(&'static str, bool, bool), Geometry>>> = Mutex::new(None);
 static PLANE: Mutex<Option<ModelPart>> = Mutex::new(None);
 static GORE_ON: AtomicBool = AtomicBool::new(true);
 
@@ -147,7 +310,8 @@ static GORE_ON: AtomicBool = AtomicBool::new(true);
 // Server
 // ---------------------------------------------------------------------------------------------
 
-fn mobs_near_players(host: &dyn ServerHost, level: LevelRef) -> Vec<EntityRef> {
+/// The drawn kinds near the level's players, each with whether it is a sheep.
+fn mobs_near_players(host: &dyn ServerHost, level: LevelRef) -> Vec<(EntityRef, bool)> {
     let mut centres = Vec::new();
     for p in host.players().server_players() {
         if p.level(host) != Some(level) {
@@ -162,11 +326,12 @@ fn mobs_near_players(host: &dyn ServerHost, level: LevelRef) -> Vec<EntityRef> {
     for at in centres {
         let (min, max) = ([at[0] - RANGE, at[1] - RANGE_Y, at[2] - RANGE], [at[0] + RANGE, at[1] + RANGE_Y, at[2] + RANGE]);
         let _ = level.visit_entities_in(host, min, max, &mut |e: EntityRef| {
-            if found.len() >= MAX_MOBS {
+            if found.len() >= MAX_CANDIDATES {
                 return std::ops::ControlFlow::Break(());
             }
-            if KINDS.contains(&super::kind_of(host, e).as_str()) && ids.insert(e.id().get()) {
-                found.push(e);
+            let kind = super::kind_of(host, e);
+            if KINDS.iter().any(|k| k.0 == kind) && ids.insert(e.id().get()) {
+                found.push((e, kind == SHEEP));
             }
             std::ops::ControlFlow::Continue(())
         });
@@ -177,7 +342,10 @@ fn mobs_near_players(host: &dyn ServerHost, level: LevelRef) -> Vec<EntityRef> {
 fn collect(host: &mut dyn ServerHost, level: LevelRef) -> MobWounds {
     let invisibility = host.effect_key("minecraft:invisibility");
     let mut all = Vec::new();
-    for entity in mobs_near_players(&*host, level) {
+    for (entity, sheep) in mobs_near_players(&*host, level) {
+        if all.len() >= MAX_MOBS {
+            break;
+        }
         let Some(living) = host.living(entity) else { continue };
         if living.alive(&*host) != Some(true) || invisibility.and_then(|k| living.effect(&*host, k)).is_some() {
             continue;
@@ -188,45 +356,52 @@ fn collect(host: &mut dyn ServerHost, level: LevelRef) -> MobWounds {
         let base = entity.uuid(host).map_or(u64::from(entity.id().get()), |u| (u as u64) ^ ((u >> 64) as u64));
         let closed = body.close_wounds(full, base);
         let marks = encode_body(body, base);
+        let bleed = bleed_byte(body.drip_rate());
         if closed {
             super::animals::write(host, entity, &data);
         }
         if !marks.is_empty() {
-            all.push(MobWound { id: entity.id().get(), marks });
+            let shorn = sheep && entity.nbt(host).is_some_and(|nbt| super::animals::gather::is_shorn(&nbt));
+            all.push(MobWound { id: entity.id().get(), marks, shorn, bleed });
         }
     }
     all.sort_by_key(|w| w.id);
     MobWounds { all }
 }
 
-/// Server: sends the marks when they changed, and every 5 s for players who came near since.
+/// Server, every level: sends its players the marks when they changed, and every 5 s for those who came near since.
 pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
-    static LAST: Mutex<Option<(MobWounds, u64)>> = Mutex::new(None);
-    if time % EVERY != 0 || level != host.level(DIMENSION).unwrap_or(level) {
+    static LAST: Mutex<Option<HashMap<LevelRef, (MobWounds, u64)>>> = Mutex::new(None);
+    if time % EVERY != 0 {
         return;
     }
     let Some(token) = TOKEN.get() else { return };
     let now = collect(host, level);
-    let Ok(mut last) = LAST.lock() else { return };
-    if now.all.is_empty() && last.as_ref().is_none_or(|(l, _)| l.all.is_empty()) {
+    let Ok(mut guard) = LAST.lock() else { return };
+    let last = guard.get_or_insert_with(HashMap::new);
+    let before = last.get(&level);
+    if now.all.is_empty() && before.is_none_or(|(l, _)| l.all.is_empty()) {
         return;
     }
-    if last.as_ref().is_none_or(|(l, at)| *l != now || time >= at + RESEND || time < *at) {
-        if let Err(e) = token.send_to_all(host, &now) {
+    if before.is_none_or(|(l, at)| *l != now || time >= at + RESEND || time < *at) {
+        if let Err(e) = token.send_in_level(host, level, &now) {
             log::warn!("foundry: mob wounds not sent: {e:?}");
         }
-        *last = Some((now, time));
+        if last.len() >= MAX_LEVELS {
+            last.clear();
+        }
+        last.insert(level, (now, time));
     }
 }
 
-fn received(wounds: MobWounds) -> HashMap<u32, Vec<u16>> {
+fn received(wounds: MobWounds) -> HashMap<u32, MobWound> {
     wounds
         .all
         .into_iter()
         .take(MAX_MOBS)
         .map(|mut w| {
             w.marks.truncate(MAX_MARKS);
-            (w.id, w.marks)
+            (w.id, w)
         })
         .collect()
 }
@@ -249,18 +424,15 @@ pub fn register(r: &mut dyn Registrar) {
 // Geometry
 // ---------------------------------------------------------------------------------------------
 
-/// The largest box of a model part, and the model part that holds it.
+type Bounds = ([f32; 3], [f32; 3]);
+
+/// One box of a model part, the model part that holds it, and its rotations at rest, its own first.
 #[derive(Clone, Debug, PartialEq)]
 struct Cube {
     part: String,
     min: [f32; 3],
     max: [f32; 3],
-}
-
-impl Cube {
-    fn volume(&self) -> f32 {
-        (0..3).map(|i| self.max[i] - self.min[i]).product()
-    }
+    rest: Vec<[f32; 3]>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -270,32 +442,91 @@ struct Geometry {
     woolly: bool,
 }
 
-fn largest_cube(name: &str, part: &ModelPart) -> Option<Cube> {
-    let own = part.polygons.chunks(6).filter_map(|faces| {
-        let mut points = faces.iter().flat_map(|f| f.vertices.iter().map(|v| v.pos));
-        let first = points.next()?;
-        let (min, max) = points.fold((first, first), |(a, b), p| ([a[0].min(p[0]), a[1].min(p[1]), a[2].min(p[2])], [b[0].max(p[0]), b[1].max(p[1]), b[2].max(p[2])]));
-        Some(Cube { part: name.to_owned(), min, max })
-    });
-    let below = part.children().filter_map(|(child, p)| largest_cube(child, p));
-    own.chain(below).max_by(|a, b| a.volume().total_cmp(&b.volume()))
+fn volume((min, max): &Bounds) -> f32 {
+    (0..3).map(|i| max[i] - min[i]).product()
 }
 
-fn geometry(root: &ModelPart) -> Geometry {
-    let parts = MODEL_PARTS.iter().filter_map(|&name| Some((name, largest_cube(name, root.get_child(name)?)?))).collect();
+fn rotation(part: &ModelPart) -> [f32; 3] {
+    [part.x_rot, part.y_rot, part.z_rot]
+}
+
+/// The part's own boxes, six faces each.
+fn boxes(part: &ModelPart) -> impl Iterator<Item = Bounds> + '_ {
+    part.polygons.chunks(6).filter_map(|faces| {
+        let mut points = faces.iter().flat_map(|f| f.vertices.iter().map(|v| v.pos));
+        let first = points.next()?;
+        Some(points.fold((first, first), |(a, b), p| ([a[0].min(p[0]), a[1].min(p[1]), a[2].min(p[2])], [b[0].max(p[0]), b[1].max(p[1]), b[2].max(p[2])])))
+    })
+}
+
+/// The named part anywhere below `part`, with the rest rotations from it up to `part`.
+fn find<'a>(part: &'a ModelPart, name: &str) -> Option<(&'a ModelPart, Vec<[f32; 3]>)> {
+    if let Some(child) = part.get_child(name) {
+        return Some((child, vec![rotation(child), rotation(part)]));
+    }
+    part.children().find_map(|(_, c)| find(c, name)).map(|(found, mut rest)| {
+        rest.push(rotation(part));
+        (found, rest)
+    })
+}
+
+/// The part's own largest box (widened to the clothing boxes drawn around it), else the largest one below it.
+fn main_cube(name: &str, part: &ModelPart, rest: Vec<[f32; 3]>) -> Option<Cube> {
+    if let Some((mut min, mut max)) = boxes(part).max_by(|a, b| volume(a).total_cmp(&volume(b))) {
+        for over in OVERLAYS.iter().filter_map(|n| part.get_child(n)).flat_map(boxes) {
+            for i in [0, 2] {
+                min[i] = min[i].min(over.0[i]);
+                max[i] = max[i].max(over.1[i]);
+            }
+        }
+        return Some(Cube { part: name.to_owned(), min, max, rest });
+    }
+    part.children()
+        .filter_map(|(child, p)| {
+            let mut chain = vec![rotation(p)];
+            chain.extend_from_slice(&rest);
+            main_cube(child, p, chain)
+        })
+        .max_by(|a, b| volume(&(a.min, a.max)).total_cmp(&volume(&(b.min, b.max))))
+}
+
+/// The box of a [`model_parts`] name; `arms:left` and `arms:right` are one side of the crossed arms.
+fn cube_of(root: &ModelPart, name: &str) -> Option<Cube> {
+    let Some((group, side)) = name.split_once(':') else {
+        let (part, rest) = find(root, name)?;
+        return main_cube(name, part, rest);
+    };
+    let (part, rest) = find(root, group)?;
+    let across = |b: &Bounds| b.0[0] + b.1[0];
+    let by_side = |a: &Bounds, b: &Bounds| across(a).total_cmp(&across(b));
+    let (min, max) = if side == "left" { boxes(part).max_by(by_side) } else { boxes(part).min_by(by_side) }?;
+    Some(Cube { part: group.to_owned(), min, max, rest })
+}
+
+fn geometry(root: &ModelPart, shape: Shape) -> Geometry {
+    let mut parts = HashMap::new();
+    for &name in PARTS.iter().flat_map(|p| model_parts(shape, p.0)) {
+        if !parts.contains_key(name) {
+            if let Some(cube) = cube_of(root, name) {
+                parts.insert(name, cube);
+            }
+        }
+    }
     Geometry { parts, woolly: false }
 }
 
-fn bake_all(bake: impl Fn(&str) -> Option<ModelPart>) -> HashMap<(&'static str, bool), Geometry> {
+/// Every kind's boxes by (kind, baby, shorn); only a sheep has a shorn set.
+fn bake_all(bake: impl Fn(&str) -> Option<ModelPart>) -> HashMap<(&'static str, bool, bool), Geometry> {
     let mut all = HashMap::new();
-    for kind in KINDS {
+    for &(kind, shape) in KINDS {
         for baby in [false, true] {
             let name = if baby { format!("{kind}_baby") } else { kind.to_owned() };
             let Some(root) = bake(&format!("{name}#main")) else { continue };
-            let mut found = geometry(&root);
-            if kind == "minecraft:sheep" {
+            let mut found = geometry(&root, shape);
+            if kind == SHEEP {
+                all.insert((kind, baby, true), found.clone());
                 if let Some(wool) = bake(&format!("{name}#wool")) {
-                    let wool = geometry(&wool);
+                    let wool = geometry(&wool, shape);
                     for part in ["head", "body"] {
                         if let Some(cube) = wool.parts.get(part) {
                             found.parts.insert(part, cube.clone());
@@ -304,7 +535,7 @@ fn bake_all(bake: impl Fn(&str) -> Option<ModelPart>) -> HashMap<(&'static str, 
                     found.woolly = !baby;
                 }
             }
-            all.insert((kind, baby), found);
+            all.insert((kind, baby, false), found);
         }
     }
     all
@@ -333,6 +564,18 @@ fn axis(index: usize, sign: f32) -> [f32; 3] {
     v
 }
 
+/// A leg or arm that stands upright at rest.
+fn is_limb(name: &str, cube: &Cube) -> bool {
+    let mut extent = [0.0_f32; 3];
+    for k in 0..3 {
+        let direction = to_model(axis(k, 1.0), &cube.rest);
+        for i in 0..3 {
+            extent[i] += direction[i].abs() * (cube.max[k] - cube.min[k]);
+        }
+    }
+    (name.ends_with("leg") || name.contains("arm")) && extent[1] > extent[0].max(extent[2])
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Placement {
     center: [f32; 3],
@@ -341,15 +584,16 @@ struct Placement {
     size: f32,
 }
 
-/// Where on the box a mark sits: stable for its seed, on a face that can be seen.
-fn place(cube: &Cube, chain: &[[f32; 3]], spot: Spot, leg: bool, woolly: bool, seed: u64) -> Option<Placement> {
+/// Where on the box a mark sits: stable for its seed whatever the pose, on a face that shows at rest.
+fn place(cube: &Cube, spot: Spot, limb: bool, woolly: bool, seed: u64) -> Option<Placement> {
+    let chain = cube.rest.as_slice();
     let faces: Vec<(usize, f32, [f32; 3])> = (0..3).flat_map(|k| [-1.0, 1.0].map(|s| (k, s, to_model(axis(k, s), chain)))).collect();
     let hash = mix(seed.wrapping_add(0x9e37_79b9_7f4a_7c15));
     // Model space has y down and the animal looks along -z.
     let (k, sign) = if matches!(spot, Spot::Front(..)) {
         faces.iter().min_by(|a, b| a.2[2].total_cmp(&b.2[2])).map(|f| (f.0, f.1))?
     } else {
-        let seen: Vec<_> = faces.iter().filter(|f| if leg { f.2[1].abs() < 0.7 } else { f.2[1] < 0.7 }).collect();
+        let seen: Vec<_> = faces.iter().filter(|f| if limb { f.2[1].abs() < 0.7 } else { f.2[1] < 0.7 }).collect();
         let face = seen.get((hash % seen.len().max(1) as u64) as usize)?;
         (face.0, face.1)
     };
@@ -366,7 +610,8 @@ fn place(cube: &Cube, chain: &[[f32; 3]], spot: Spot, leg: bool, woolly: bool, s
     let (mut across, mut down) = match spot {
         Spot::Front(h, d) => (h, d),
         Spot::Foot => (random(8), 0.65 + 0.35 * random(16)),
-        Spot::Any if leg && woolly => (random(8), 0.55 + 0.45 * random(16)),
+        Spot::Tip => (0.5, 1.0),
+        Spot::Any if limb && woolly => (random(8), 0.55 + 0.45 * random(16)),
         Spot::Any => (random(8), random(16)),
     };
     if spot == Spot::Foot && woolly {
@@ -399,14 +644,25 @@ fn face_turn(axis: usize, sign: f32) -> ([f32; 3], f32) {
     }
 }
 
+/// Where a point of a part's own space is in the world, through the same steps the mark is drawn with.
+fn world_point(position: [f64; 3], body_rot: f32, scale: f32, poses: &[PartPose], point: [f32; 3]) -> [f64; 3] {
+    let mut p = point.map(|v| v / 16.0);
+    for pose in poses.iter().rev() {
+        p = turn([p[0] * pose.x_scale, p[1] * pose.y_scale, p[2] * pose.z_scale], [pose.x_rot, pose.y_rot, pose.z_rot]);
+        p = [p[0] + pose.x / 16.0, p[1] + pose.y / 16.0, p[2] + pose.z / 16.0];
+    }
+    let [x, y, z] = [p[0], -(p[1] - 1.501), -p[2]].map(|v| f64::from(v * scale));
+    let (s, c) = (-f64::from(body_rot).to_radians()).sin_cos();
+    [position[0] + x * c + z * s, position[1] + y, position[2] - x * s + z * c]
+}
+
 // ---------------------------------------------------------------------------------------------
 // Drawing
 // ---------------------------------------------------------------------------------------------
 
-/// The overlay sprites of a mark: skin only, and no bandage as nobody dresses a mob's wound.
-fn sprites(mark: Mark, gore: bool, leg: bool) -> Vec<wound_layers::Layer> {
+/// The overlay sprites of a mark: on the skin, or the bandage that covers it.
+fn sprites(mark: Mark, gore: bool, limb: bool) -> Vec<wound_layers::Layer> {
     let kind = match mark.kind {
-        WireKind::Bleeding if !gore => WoundKind::Cut,
         WireKind::Bleeding => WoundKind::Bleeding,
         WireKind::Cut => WoundKind::Cut,
         WireKind::Burn => WoundKind::Burn,
@@ -414,9 +670,65 @@ fn sprites(mark: Mark, gore: bool, leg: bool) -> Vec<wound_layers::Layer> {
         WireKind::Frostbite => WoundKind::Frostbite,
         WireKind::Scar => WoundKind::Scar,
     };
-    let area = if leg { BodyArea::Limb } else { BodyArea::HeadOrTorso };
-    let visual = WoundVisual { kind, severe: mark.severe, tended: false, seed: mark.seed, area };
-    wound_layers::layers(visual, gore).into_iter().filter(|layer| layer.surface == Surface::Skin).collect()
+    let area = if limb { BodyArea::Limb } else { BodyArea::HeadOrTorso };
+    let visual = WoundVisual { kind, severe: mark.severe, tended: mark.tended, seed: mark.seed, area };
+    wound_layers::layers(visual, gore).into_iter().filter(|layer| layer.surface != Surface::Clothing).collect()
+}
+
+/// One quad on a box: where, on which face, how large, and whether its height runs along its own x.
+#[derive(Clone, Copy, Debug)]
+struct Face {
+    center: [f32; 3],
+    axis: usize,
+    sign: f32,
+    size: [f32; 2],
+    turn: bool,
+}
+
+/// The four faces of a band round the box's longest axis, at the height of `at`.
+fn wrap(cube: &Cube, at: [f32; 3], limb: bool) -> Vec<Face> {
+    let extent: [f32; 3] = std::array::from_fn(|i| cube.max[i] - cube.min[i]);
+    let long = (0..3).max_by(|&a, &b| extent[a].total_cmp(&extent[b])).unwrap_or(1);
+    let band = extent[long].min(if limb { 3.0 } else { 6.0 });
+    let middle = at[long].max(cube.min[long] + band / 2.0).min(cube.max[long] - band / 2.0);
+    let mut faces = Vec::with_capacity(4);
+    for k in (0..3).filter(|&k| k != long) {
+        let other = 3 - k - long;
+        for sign in [-1.0, 1.0] {
+            let mut center = [0.0; 3];
+            center[k] = if sign < 0.0 { cube.min[k] - 2.0 * OFFSET } else { cube.max[k] + 2.0 * OFFSET };
+            center[long] = middle;
+            center[other] = (cube.min[other] + cube.max[other]) / 2.0;
+            // A quad turned onto an x or z face stands along y, onto a y face along z.
+            let up = if k == 1 { 2 } else { 1 };
+            faces.push(Face { center, axis: k, sign, size: [extent[other], band], turn: up != long });
+        }
+    }
+    faces
+}
+
+/// Draws `quad` on a face of the part posed by `poses`.
+fn draw_face(draw: &mut dyn BlockEntityDrawContext, scale: f32, poses: &[PartPose], face: Face, quad: &ModelPart, sprite: &str, tint: u32) {
+    draw.push();
+    draw.scale([scale; 3]);
+    draw.scale([1.0, -1.0, -1.0]);
+    draw.translate([0.0, -1.501, 0.0]);
+    for p in poses {
+        draw.translate([p.x / 16.0, p.y / 16.0, p.z / 16.0]);
+        draw.rotate_about([0.0, 0.0, 1.0], p.z_rot.to_degrees(), [0.0; 3]);
+        draw.rotate_about([0.0, 1.0, 0.0], p.y_rot.to_degrees(), [0.0; 3]);
+        draw.rotate_about([1.0, 0.0, 0.0], p.x_rot.to_degrees(), [0.0; 3]);
+        draw.scale([p.x_scale, p.y_scale, p.z_scale]);
+    }
+    draw.translate(face.center.map(|v| v / 16.0));
+    let (around, degrees) = face_turn(face.axis, face.sign);
+    draw.rotate_about(around, degrees, [0.0; 3]);
+    if face.turn {
+        draw.rotate_about([0.0, 0.0, 1.0], 90.0, [0.0; 3]);
+    }
+    draw.scale([face.size[0] / 8.0, face.size[1] / 8.0, 1.0]);
+    draw.model_part(quad, sprite, tint);
+    draw.pop();
 }
 
 fn plane() -> ModelPart {
@@ -448,6 +760,7 @@ fn chain(model: &dyn FrameModel, name: &str) -> Option<Vec<PartPose>> {
 
 struct MobWoundLayer {
     kind: &'static str,
+    shape: Shape,
 }
 
 impl EntityRenderLayer for MobWoundLayer {
@@ -456,52 +769,54 @@ impl EntityRenderLayer for MobWoundLayer {
         if living.death_time > 0.0 {
             return Ok(());
         }
-        let Some(marks) = SEEN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&entity.id).cloned())) else { return Ok(()) };
+        let Some(seen) = SEEN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&entity.id).cloned())) else { return Ok(()) };
         let Ok(geometry) = GEOMETRY.lock() else { return Ok(()) };
-        let Some(geometry) = geometry.as_ref().and_then(|g| g.get(&(self.kind, living.is_baby))) else { return Ok(()) };
+        let Some(geometry) = geometry.as_ref().and_then(|g| g.get(&(self.kind, living.is_baby, seen.shorn))) else { return Ok(()) };
         let Ok(mut guard) = PLANE.lock() else { return Ok(()) };
         let quad = guard.get_or_insert_with(plane);
         let gore = GORE_ON.load(Ordering::Relaxed);
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
-        for mark in marks.iter().filter_map(|&raw| Mark::decode(raw)) {
-            let (_, name, spot) = PARTS[mark.part];
-            let Some(cube) = geometry.parts.get(name) else { continue };
-            let Some(poses) = chain(model, &cube.part) else { continue };
-            let rotations: Vec<[f32; 3]> = poses.iter().rev().map(|p| [p.x_rot, p.y_rot, p.z_rot]).collect();
-            let leg = name.ends_with("leg");
+        // A lying mob is turned by the renderer in a way a drip's world point does not follow.
+        let mut drip = gore && !matches!(living.pose, Pose::Sleeping);
+        // One bandage a part, however many wounds are under it.
+        let mut wrapped: Vec<&str> = Vec::new();
+        for mark in seen.marks.iter().filter_map(|&raw| Mark::decode(raw)) {
+            let shown = model_parts(self.shape, PARTS[mark.part].0).iter().find_map(|&name| {
+                let cube = geometry.parts.get(name)?;
+                Some((name, cube, chain(model, &cube.part)?))
+            });
+            let Some((name, cube, poses)) = shown else { continue };
+            let limb = is_limb(name, cube);
             let seed = u64::from(mark.seed) | ((mark.part as u64) << 8);
-            let Some(at) = place(cube, &rotations, spot, leg, geometry.woolly, seed) else { continue };
-            for layer in sprites(mark, gore, leg) {
-                draw.push();
-                draw.scale([living.scale; 3]);
-                draw.scale([1.0, -1.0, -1.0]);
-                draw.translate([0.0, -1.501, 0.0]);
-                for p in &poses {
-                    draw.translate([p.x / 16.0, p.y / 16.0, p.z / 16.0]);
-                    draw.rotate_about([0.0, 0.0, 1.0], p.z_rot.to_degrees(), [0.0; 3]);
-                    draw.rotate_about([0.0, 1.0, 0.0], p.y_rot.to_degrees(), [0.0; 3]);
-                    draw.rotate_about([1.0, 0.0, 0.0], p.x_rot.to_degrees(), [0.0; 3]);
-                    draw.scale([p.x_scale, p.y_scale, p.z_scale]);
+            let Some(at) = place(cube, spot_of(self.shape, mark.part), limb, geometry.woolly, seed) else { continue };
+            if drip && mark.kind == WireKind::Bleeding && !mark.tended {
+                drip = false;
+                super::wound_render::note_mob_drip(entity.id, world_point(entity.position, living.body_rot, living.scale, &poses, at.center), seen.bleed);
+            }
+            for layer in sprites(mark, gore, limb) {
+                let sprite = wound_layers::texture_id(layer);
+                if !layer.wraps_all_faces() {
+                    let face = Face { center: at.center, axis: at.axis, sign: at.sign, size: [at.size; 2], turn: false };
+                    draw_face(draw, living.scale, &poses, face, quad, &sprite, tint);
+                } else if !wrapped.contains(&name) {
+                    wrapped.push(name);
+                    for face in wrap(cube, at.center, limb) {
+                        draw_face(draw, living.scale, &poses, face, quad, &sprite, tint);
+                    }
                 }
-                draw.translate(at.center.map(|v| v / 16.0));
-                let (around, degrees) = face_turn(at.axis, at.sign);
-                draw.rotate_about(around, degrees, [0.0; 3]);
-                draw.scale([at.size / 8.0, at.size / 8.0, 1.0]);
-                draw.model_part(quad, &wound_layers::texture_id(layer), tint);
-                draw.pop();
             }
         }
         Ok(())
     }
 }
 
-/// Client: the mark layer on each supported animal. Asked on every resource load, so the baked boxes are dropped.
+/// Client: the mark layer on each supported mob. Asked on every resource load, so the baked boxes are dropped.
 pub fn register_layers(layers: &mut dyn EntityLayers) {
     if let Ok(mut g) = GEOMETRY.lock() {
         *g = None;
     }
-    for kind in KINDS {
-        if let Err(e) = layers.add(LayerTarget::Entity(kind.to_owned()), Arc::new(MobWoundLayer { kind })) {
+    for &(kind, shape) in KINDS {
+        if let Err(e) = layers.add(LayerTarget::Entity(kind.to_owned()), Arc::new(MobWoundLayer { kind, shape })) {
             log::warn!("foundry: the {kind} wound layer was refused: {e}");
         }
     }
@@ -520,7 +835,7 @@ pub fn clear() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::health::Plan;
+    use crate::core::health::{HealthData, Plan, HUMANOID};
 
     fn body(plan: &str) -> CreatureBody {
         let path = format!("data/foundry_settlements/foundry_health/body/{plan}.json");
@@ -537,27 +852,29 @@ mod tests {
     }
 
     #[test]
-    fn every_outer_part_of_both_plans_has_a_model_part() {
-        for plan in ["quadruped", "bird"] {
-            for p in body(plan).parts.iter().filter(|p| !p.inside && p.name != "tail") {
-                let row = PARTS.iter().find(|row| row.0 == p.name).unwrap_or_else(|| panic!("{plan}: {}", p.name));
-                assert!(MODEL_PARTS.contains(&row.1), "{}", row.1);
+    fn every_outer_part_of_the_drawn_plans_has_a_wire_code() {
+        let humanoid = CreatureBody::from_plan("test", HealthData::builtin().plan(HUMANOID).unwrap(), 1.0);
+        for body in [body("quadruped"), body("bird"), body("insect"), body("golem"), humanoid] {
+            for p in body.parts.iter().filter(|p| !p.inside) {
+                assert!(part_code(&p.name).is_some(), "{}", p.name);
             }
         }
-        assert!(PARTS.len() <= 32);
+        assert_eq!(part_code("left_finger_1"), part_code("left_finger_5"));
+        assert_ne!(part_code("leg_1"), part_code("leg_2"));
+        assert!(PARTS.len() <= 64);
     }
 
     #[test]
     fn wire_round_trips_and_refuses_bad_codes() {
-        let mark = Mark { part: 21, kind: WireKind::Infection, severe: true, seed: 13 };
+        let mark = Mark { part: PARTS.len() - 1, kind: WireKind::Infection, severe: true, tended: true, seed: 13 };
         assert_eq!(Mark::decode(mark.encode()), Some(mark));
-        for raw in [22, 31, 6 << 5, 7 << 5, 0x2000, 0x8000] {
+        for raw in [PARTS.len() as u16, 63, 6 << 6, 7 << 6, 0x8000, 0xc000] {
             assert_eq!(Mark::decode(raw), None, "{raw}");
         }
-        let wounds = MobWounds { all: (0..MAX_MOBS as u32 + 5).map(|id| MobWound { id, marks: vec![0; 40] }).collect() };
+        let wounds = MobWounds { all: (0..MAX_MOBS as u32 + 5).map(|id| MobWound { id, marks: vec![0; 40], shorn: false, bleed: 0 }).collect() };
         let seen = received(wounds);
         assert_eq!(seen.len(), MAX_MOBS);
-        assert!(seen.values().all(|m| m.len() == MAX_MARKS));
+        assert!(seen.values().all(|w| w.marks.len() == MAX_MARKS));
     }
 
     #[test]
@@ -580,48 +897,192 @@ mod tests {
     }
 
     #[test]
-    fn mobs_get_skin_sprites_and_no_blood_or_bandage_without_gore() {
-        let mut mark = Mark { part: 0, kind: WireKind::Bleeding, severe: false, seed: 0 };
+    fn a_wound_keeps_its_place_from_bleeding_to_scar() {
+        let mut cow = body("quadruped");
+        let torso = part(&cow, "torso");
+        for base in 0..32 {
+            let only = |cow: &CreatureBody| {
+                let marks: Vec<Mark> = encode_body(cow, base).into_iter().map(|raw| Mark::decode(raw).unwrap()).collect();
+                assert_eq!(marks.len(), 1);
+                (marks[0].part, marks[0].seed)
+            };
+            cow.parts[torso].marks = MARK_CUT;
+            cow.parts[torso].bleed = 0.4;
+            let bleeding = only(&cow);
+            cow.parts[torso].bleed = 0.0;
+            assert_eq!(only(&cow), bleeding);
+            cow.parts[torso].marks = MARK_SCAR;
+            assert_eq!(only(&cow), bleeding);
+            cow.parts[torso].marks = MARK_BURN;
+            let burn = only(&cow);
+            cow.parts[torso].marks = MARK_SCAR | MARK_SCAR_BURN;
+            assert_eq!(only(&cow), burn);
+        }
+    }
+
+    #[test]
+    fn mobs_get_a_bandage_when_dressed_or_bleeding_without_gore() {
+        let mut mark = Mark { part: 0, kind: WireKind::Bleeding, severe: false, tended: false, seed: 0 };
         assert!(sprites(mark, true, false)[0].sprite.starts_with("bleed_skin"));
-        assert_eq!(sprites(mark, false, false)[0].sprite, "faint_mark");
+        assert_eq!(sprites(mark, false, false)[0].sprite, "bandage_diagonal");
+        assert_eq!(sprites(mark, false, true)[0].sprite, "bandage_limb");
+        mark.tended = true;
+        assert_eq!(sprites(mark, true, true)[0].sprite, "bandage_limb_blood");
+        mark.tended = false;
         for kind in [WireKind::Cut, WireKind::Burn, WireKind::Infection, WireKind::Frostbite, WireKind::Scar] {
             mark.kind = kind;
             for gore in [false, true] {
-                assert_eq!(sprites(mark, gore, true).len(), 1, "{kind:?}");
+                let layers = sprites(mark, gore, true);
+                assert!(layers.len() == 1 && !layers[0].wraps_all_faces(), "{kind:?}");
             }
         }
     }
 
     #[test]
-    fn the_largest_box_is_found_through_child_parts() {
+    fn a_dressed_wound_is_sent_as_tended() {
+        let mut cow = body("quadruped");
+        let torso = part(&cow, "torso");
+        cow.parts[torso].marks = MARK_CUT | MARK_FROST;
+        assert!(decoded(&cow).iter().all(|m| !m.tended));
+        cow.parts[torso].dressed = true;
+        let tended: Vec<_> = decoded(&cow).iter().map(|m| (m.kind, m.tended)).collect();
+        assert_eq!(tended, [(WireKind::Cut, true), (WireKind::Frostbite, false)]);
+    }
+
+    #[test]
+    fn a_bandage_goes_round_the_long_axis_and_stays_on_the_part() {
+        let leg = cube([-2.0, 0.0, -2.0], [2.0, 12.0, 2.0], [0.0; 3]);
+        for at in [0.0, 6.0, 12.0] {
+            let faces = wrap(&leg, [2.0, at, 0.0], true);
+            assert_eq!(faces.len(), 4);
+            for f in faces {
+                assert!(f.axis != 1 && !f.turn);
+                assert_eq!(f.size, [4.0, 3.0]);
+                assert!(f.center[1] >= 1.5 && f.center[1] <= 10.5);
+            }
+        }
+        // Long along z: faces on x and y, each quad's height turned onto z.
+        let body = cube([-4.0, -4.0, -9.0], [4.0, 4.0, 9.0], [0.0; 3]);
+        for f in wrap(&body, [0.0; 3], false) {
+            assert!(f.axis != 2 && f.size == [8.0, 6.0]);
+            assert_eq!(f.turn, f.axis == 0);
+        }
+    }
+
+    #[test]
+    fn drip_cadence_follows_the_bleeding() {
+        assert_eq!(bleed_byte(0.0), 0);
+        assert_eq!(bleed_byte(f32::NAN), 0);
+        assert!(bleed_byte(0.1) > 0);
+        assert!(bleed_byte(0.1) < bleed_byte(0.3));
+        assert_eq!(bleed_byte(2.0), 255);
+    }
+
+    /// Adds `name` under `parent` with one box of `size` standing on the part's origin.
+    fn add(mesh: &mut MeshDefinition, parent: PartId, name: &str, size: [f32; 3]) -> PartId {
+        let cubes = if size == [0.0; 3] { CubeListBuilder::create() } else { CubeListBuilder::create().add_box([-size[0] / 2.0, 0.0, -size[2] / 2.0], size) };
+        mesh.add_or_replace_child(parent, name, cubes, PartPose::ZERO)
+    }
+
+    fn baked(build: impl FnOnce(&mut MeshDefinition, PartId)) -> ModelPart {
         let mut mesh = MeshDefinition::new();
         let root = mesh.root();
-        let head = mesh.add_or_replace_child(root, "head", CubeListBuilder::create(), PartPose::ZERO);
-        mesh.add_or_replace_child(head, "real_head", CubeListBuilder::create().add_box([-2.0, -3.0, -2.0], [6.0, 6.0, 4.0]).add_box([0.0, 0.0, -5.0], [1.0, 1.0, 1.0]), PartPose::ZERO);
-        let found = geometry(&LayerDefinition::create(mesh, 64, 32).bake_root());
-        assert_eq!(found.parts["head"], Cube { part: "real_head".into(), min: [-2.0, -3.0, -2.0], max: [4.0, 3.0, 2.0] });
-        assert!(!found.parts.contains_key("body"));
+        build(&mut mesh, root);
+        LayerDefinition::create(mesh, 64, 64).bake_root()
+    }
+
+    fn size(cube: &Cube) -> [f32; 3] {
+        std::array::from_fn(|i| cube.max[i] - cube.min[i])
+    }
+
+    #[test]
+    fn nested_parts_are_found_and_a_parts_own_box_beats_a_bigger_child() {
+        // Vanilla's rabbit: head and front legs under the body, hind legs that hold only a haunch.
+        let rabbit = baked(|mesh, root| {
+            let body = add(mesh, root, "body", [8.0, 6.0, 10.0]);
+            add(mesh, body, "head", [5.0, 5.0, 5.0]);
+            let front = add(mesh, body, "frontlegs", [0.0; 3]);
+            add(mesh, front, "left_front_leg", [2.0, 4.0, 2.0]);
+            let back = add(mesh, root, "backlegs", [0.0; 3]);
+            let hind = add(mesh, back, "left_hind_leg", [0.0; 3]);
+            add(mesh, hind, "left_haunch", [2.0, 1.0, 6.0]);
+        });
+        let found = geometry(&rabbit, Shape::Beast).parts;
+        assert_eq!(size(&found["head"]), [5.0, 5.0, 5.0]);
+        assert_eq!(size(&found["left_front_leg"]), [2.0, 4.0, 2.0]);
+        assert_eq!(found["left_hind_leg"].part, "left_haunch");
+        assert!(!found.contains_key("right_hind_leg"));
+        // A zombie's hat is bigger than its head.
+        let zombie = baked(|mesh, root| {
+            let head = add(mesh, root, "head", [8.0, 8.0, 8.0]);
+            add(mesh, head, "hat", [9.0, 9.0, 9.0]);
+        });
+        assert_eq!(size(&geometry(&zombie, Shape::Biped).parts["head"]), [8.0, 8.0, 8.0]);
         assert!(bake_all(|_| None).is_empty());
     }
 
     #[test]
+    fn folk_get_each_side_of_the_crossed_arms_and_marks_on_the_jacket() {
+        let villager = baked(|mesh, root| {
+            let arms = CubeListBuilder::create().add_box([-8.0, -2.0, -2.0], [4.0, 8.0, 4.0]).add_box([4.0, -2.0, -2.0], [4.0, 8.0, 4.0]).add_box([-4.0, 2.0, -2.0], [8.0, 4.0, 4.0]);
+            mesh.add_or_replace_child(root, "arms", arms, PartPose::ZERO);
+            let body = add(mesh, root, "body", [8.0, 12.0, 6.0]);
+            add(mesh, body, "jacket", [9.0, 21.0, 7.0]);
+        });
+        let found = geometry(&villager, Shape::Folk).parts;
+        assert_eq!((found["arms:left"].min[0], found["arms:right"].min[0]), (4.0, -8.0));
+        assert_eq!(found["arms:left"].part, "arms");
+        // As wide and deep as the jacket, as tall as the body.
+        assert_eq!(size(&found["body"]), [9.0, 12.0, 7.0]);
+        assert_eq!(model_parts(Shape::Folk, "left_hand"), ["left_arm", "arms:left"]);
+    }
+
+    #[test]
+    fn a_shorn_sheep_is_marked_on_its_skin_not_on_the_missing_wool() {
+        let sheep = |head: f32, body: [f32; 3]| {
+            baked(|mesh, root| {
+                add(mesh, root, "head", [head, head, head]);
+                add(mesh, root, "body", body);
+            })
+        };
+        let all = bake_all(|layer| match layer {
+            "minecraft:sheep#main" => Some(sheep(6.0, [8.0, 16.0, 6.0])),
+            "minecraft:sheep#wool" => Some(sheep(7.0, [11.5, 19.5, 9.5])),
+            _ => None,
+        });
+        let wool = &all[&(SHEEP, false, false)];
+        let shorn = &all[&(SHEEP, false, true)];
+        assert_eq!((size(&wool.parts["body"]), wool.woolly), ([11.5, 19.5, 9.5], true));
+        assert_eq!((size(&shorn.parts["body"]), shorn.woolly), ([8.0, 16.0, 6.0], false));
+        assert_eq!(size(&shorn.parts["head"]), [6.0, 6.0, 6.0]);
+    }
+
+    fn cube(min: [f32; 3], max: [f32; 3], rest: [f32; 3]) -> Cube {
+        Cube { part: "c".into(), min, max, rest: vec![rest] }
+    }
+
+    #[test]
     fn marks_sit_on_seen_faces_inside_the_part() {
-        let leg = Cube { part: "l".into(), min: [-2.0, 0.0, -2.0], max: [2.0, 12.0, 2.0] };
+        let leg = cube([-2.0, 0.0, -2.0], [2.0, 12.0, 2.0], [0.0; 3]);
+        assert!(is_limb("left_front_leg", &leg));
+        assert!(!is_limb("body", &leg));
+        assert!(!is_limb("left_front_leg", &cube([-6.0, 0.0, -2.0], [7.0, 1.0, 3.0], [0.0; 3])), "a flipper");
         for seed in 0..64 {
-            let at = place(&leg, &[[0.0; 3]], Spot::Any, true, false, seed).unwrap();
+            let at = place(&leg, Spot::Any, true, false, seed).unwrap();
             assert_ne!(at.axis, 1);
             assert!((at.center[at.axis].abs() - 2.03).abs() < 1e-4);
             assert!(at.center[1] - at.size / 2.0 >= -1e-4 && at.center[1] + at.size / 2.0 <= 12.0 + 1e-4);
-            assert_eq!(at.center, place(&leg, &[[0.0; 3]], Spot::Any, true, false, seed).unwrap().center);
-            assert!(place(&leg, &[[0.0; 3]], Spot::Foot, true, false, seed).unwrap().center[1] > 7.0);
+            assert_eq!(at.center, place(&leg, Spot::Any, true, false, seed).unwrap().center);
+            assert!(place(&leg, Spot::Foot, true, false, seed).unwrap().center[1] > 7.0);
+            assert!(place(&leg, Spot::Tip, true, false, seed).unwrap().center[1] > 10.0);
         }
         // A cow's body is turned a quarter about x: its -z face is the belly and never chosen.
-        let body = Cube { part: "b".into(), min: [-6.0, -10.0, -7.0], max: [6.0, 8.0, 3.0] };
-        let turned = [[std::f32::consts::FRAC_PI_2, 0.0, 0.0]];
+        let turned = [std::f32::consts::FRAC_PI_2, 0.0, 0.0];
+        let body = cube([-6.0, -10.0, -7.0], [6.0, 8.0, 3.0], turned);
         let mut faces = HashSet::new();
         for seed in 0..256 {
-            let at = place(&body, &turned, Spot::Any, false, false, seed).unwrap();
-            assert!(to_model(axis(at.axis, at.sign), &turned)[1] < 0.7);
+            let at = place(&body, Spot::Any, false, false, seed).unwrap();
+            assert!(to_model(axis(at.axis, at.sign), &[turned])[1] < 0.7);
             faces.insert((at.axis, at.sign < 0.0));
         }
         assert_eq!(faces.len(), 5);
@@ -629,12 +1090,21 @@ mod tests {
 
     #[test]
     fn head_spots_face_forward_with_left_and_right_apart() {
-        let head = Cube { part: "h".into(), min: [-4.0, -4.0, -6.0], max: [4.0, 4.0, 0.0] };
-        let spot = |name: &str| place(&head, &[[0.0; 3]], PARTS.iter().find(|p| p.0 == name).unwrap().2, false, false, 1).unwrap();
+        let head = cube([-4.0, -4.0, -6.0], [4.0, 4.0, 0.0], [0.0; 3]);
+        let spot = |name: &str| place(&head, spot_of(Shape::Beast, part_code(name).unwrap()), false, false, 1).unwrap();
         let (left, right, jaw) = (spot("left_eye"), spot("right_eye"), spot("jaw"));
         assert_eq!((left.axis, left.sign), (2, -1.0));
         assert!(left.center[0] > 0.0 && right.center[0] < 0.0);
         assert!(jaw.center[1] > left.center[1]);
+    }
+
+    #[test]
+    fn a_drip_starts_where_the_mark_is_drawn() {
+        let ahead = |yaw: f32| world_point([10.0, 20.0, 30.0], yaw, 1.0, &[], [0.0, 0.0, -16.0]);
+        let south = ahead(0.0);
+        assert!((south[0] - 10.0).abs() < 1e-5 && (south[1] - 21.501).abs() < 1e-5 && (south[2] - 31.0).abs() < 1e-5);
+        let west = ahead(90.0);
+        assert!((west[0] - 9.0).abs() < 1e-5 && (west[2] - 30.0).abs() < 1e-5);
     }
 
     #[test]
