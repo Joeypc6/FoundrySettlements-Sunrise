@@ -1,7 +1,8 @@
-//! EV8: ash fall. Whoever has no roof overhead suffers for it: colonists and farm crops.
+//! EV8: ash fall. Whoever has no roof overhead suffers for it: colonists and planted crops.
 
 use super::body::Capacities;
 use super::camp::{Camp, SOCIAL_EVERY, ZoneKind};
+use super::claims::{self, Claim};
 use super::recreation::roll;
 use super::{Pos, World, deteriorate, exposure, thoughts};
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,13 @@ pub const FELT: f32 = 0.2;
 pub const WITHER_EVERY: u64 = 1_200;
 /// One in this many unroofed crops withers each pass.
 const WITHER_ODDS: u64 = 10;
+/// Ticks between two rows of the claim read for crops outside farm zones; one row keeps each tick cheap.
+const SWEEP_EVERY: u64 = 50;
+/// One in this many unroofed crops withers each time the sweep reaches it.
+const SWEEP_ODDS: u64 = 2;
+/// How far below and above the claim's heart the sweep looks.
+const SWEEP_DEPTH: i32 = 16;
+const SWEEP_HEIGHT: i32 = 32;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -23,6 +31,9 @@ pub struct AshState {
     pub until: u64,
     pub last: u64,
     pub next_wither: u64,
+    /// The next row of the claim the sweep reads.
+    pub row: u32,
+    pub next_sweep: u64,
 }
 
 impl AshState {
@@ -46,6 +57,10 @@ pub fn apply(c: &mut Capacities, severity: f32) {
 
 fn roofed(w: &dyn World, p: Pos) -> bool {
     deteriorate::roof_scan(|dy| w.block([p[0], p[1] + dy, p[2]]).id().is_some())
+}
+
+fn wither_seed(now: u64, at: Pos) -> u64 {
+    now ^ (at[0] as u64).wrapping_mul(0x9E37_79B9) ^ (at[2] as u64).wrapping_mul(0x85EB_CA6B)
 }
 
 impl Camp {
@@ -92,6 +107,48 @@ impl Camp {
         }
     }
 
+    /// Withers open-sky crops the player planted outside farm zones, one row of the claim at a time.
+    pub(crate) fn ash_sweep(&mut self, w: &mut dyn World, now: u64) {
+        let ash = &mut self.trade.events.ash;
+        if !ash.active(now) || (now < ash.next_sweep && ash.next_sweep <= now + SWEEP_EVERY) {
+            return;
+        }
+        ash.next_sweep = now + SWEEP_EVERY;
+        let claim = Claim::of(self);
+        let heart = claim.heart();
+        let [cx, cz] = claims::chunk(heart);
+        let width = (2 * claim.radius + 1) * 16;
+        let (x0, z0) = ((cx - claim.radius) * 16, (cz - claim.radius) * 16);
+        let farmed = |p: Pos| {
+            let soil = [p[0], p[1] - 1, p[2]];
+            self.zones
+                .iter()
+                .any(|z| z.kind == ZoneKind::Farm && (z.contains(p) || z.contains(soil)))
+        };
+        let row = self.trade.events.ash.row % width.max(1) as u32;
+        let z = z0 + row as i32;
+        let mut hit = Vec::new();
+        for x in x0..x0 + width {
+            // The first block from above: anything under it is sheltered.
+            let top = (heart[1] - SWEEP_DEPTH..=heart[1] + SWEEP_HEIGHT)
+                .rev()
+                .find_map(|y| Some(([x, y, z], w.block([x, y, z]).id()?.to_owned())));
+            let Some((at, id)) = top else { continue };
+            if super::crops::def(&id).is_some()
+                && !farmed(at)
+                && !w.foreign_claim(at, heart)
+                && roll(wither_seed(now, at)) % SWEEP_ODDS == 0
+                && !roofed(w, at)
+            {
+                hit.push(at);
+            }
+        }
+        self.trade.events.ash.row = (row + 1) % width.max(1) as u32;
+        for at in hit {
+            w.event_set_block(at, "minecraft:air");
+        }
+    }
+
     fn ash_wither(&mut self, w: &mut dyn World, now: u64) {
         let mut hit = Vec::new();
         for z in self.zones.iter().filter(|z| z.kind == ZoneKind::Farm) {
@@ -102,10 +159,10 @@ impl Camp {
                         .block(at)
                         .id()
                         .is_some_and(|id| super::crops::def(id).is_some());
-                    let seed = now
-                        ^ (at[0] as u64).wrapping_mul(0x9E37_79B9)
-                        ^ (at[2] as u64).wrapping_mul(0x85EB_CA6B);
-                    if crop && !hit.contains(&at) && roll(seed) % WITHER_ODDS == 0 && !roofed(w, at)
+                    if crop
+                        && !hit.contains(&at)
+                        && roll(wither_seed(now, at)) % WITHER_ODDS == 0
+                        && !roofed(w, at)
                     {
                         hit.push(at);
                     }

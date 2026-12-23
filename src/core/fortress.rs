@@ -8,7 +8,7 @@ use super::presence::culture_of;
 use super::raiders::kind_of;
 use super::raids::Role;
 use super::recreation::roll;
-use super::{BlockView, Pos, Vec3, World};
+use super::{BlockView, Pos, Vec3, World, raid_move};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +28,8 @@ pub const SPAWNER: &str = "minecraft:crying_obsidian";
 pub const RANGE: f64 = 24.0;
 pub const SHOT_TICKS: u64 = 40;
 const ARROW_SPEED: f64 = 1.6;
+/// Most targets a turret checks for a clear line, nearest first.
+const SIGHT_CHECKS: usize = 8;
 pub const WAVE_TICKS: u64 = 1200;
 /// Guards each spawner housing can ever send out.
 pub const WAVES: u32 = 3;
@@ -75,16 +77,21 @@ impl Fortress {
             return;
         }
         if now >= self.next_shot {
+            let (mut tried, mut fired) = (false, false);
             for &(p, ref id) in live {
                 if id != TURRET {
                     continue;
                 }
                 let from = muzzle(p);
-                if let Some(velocity) = aim(from, targets) {
-                    if act(Action::Shoot { from, velocity }) {
-                        self.next_shot = now + SHOT_TICKS;
-                    }
+                let seen = in_range(from, targets).into_iter().take(SIGHT_CHECKS).find(|&to| act(Action::Sees { from, to }));
+                if let Some(to) = seen {
+                    tried = true;
+                    fired |= act(Action::Shoot { from, velocity: aim(from, to) });
                 }
+            }
+            // A blind turret also waits out the reload, which bounds the sight checks.
+            if fired || !tried {
+                self.next_shot = now + SHOT_TICKS;
             }
         }
         if now < self.next_wave {
@@ -106,6 +113,7 @@ impl Fortress {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
+    Sees { from: Vec3, to: Vec3 },
     Shoot { from: Vec3, velocity: Vec3 },
     Guard(Pos),
 }
@@ -118,18 +126,20 @@ fn distance_sq(a: Vec3, b: Vec3) -> f64 {
     (0..3).map(|i| (a[i] - b[i]) * (a[i] - b[i])).sum()
 }
 
-/// Arrow velocity toward the nearest target in range, lifted for the arrow's drop.
-fn aim(from: Vec3, targets: &[Vec3]) -> Option<Vec3> {
-    let to = targets
-        .iter()
-        .copied()
-        .filter(|&t| distance_sq(from, t) <= RANGE * RANGE)
-        .min_by(|&a, &b| distance_sq(from, a).total_cmp(&distance_sq(from, b)))?;
+/// The targets in range of `from`, nearest first.
+fn in_range(from: Vec3, targets: &[Vec3]) -> Vec<Vec3> {
+    let mut near: Vec<Vec3> = targets.iter().copied().filter(|&t| distance_sq(from, t) <= RANGE * RANGE).collect();
+    near.sort_by(|&a, &b| distance_sq(from, a).total_cmp(&distance_sq(from, b)));
+    near
+}
+
+/// Arrow velocity toward `to`, lifted for the arrow's drop.
+fn aim(from: Vec3, to: Vec3) -> Vec3 {
     let distance = distance_sq(from, to).sqrt().max(1.0);
     let ticks = distance / ARROW_SPEED;
     let mut velocity = [0, 1, 2].map(|i| (to[i] - from[i]) / distance * ARROW_SPEED);
     velocity[1] += 0.025 * ticks;
-    Some(velocity)
+    velocity
 }
 
 impl Camp {
@@ -240,6 +250,7 @@ impl Camp {
         };
         let faction = fortress.faction;
         fortress.operate(&live, &targets, now, |action| match action {
+            Action::Sees { from, to } => raid_move::clear_ray(&*w, from, to),
             Action::Shoot { from, velocity } => w.turret_shoot(from, velocity),
             Action::Guard(at) if faction.culture().is_some() => {
                 w.siege_crew(kind_of(culture_of(faction), Role::Melee), at).is_some()
@@ -277,6 +288,7 @@ mod tests {
         let (mut shots, mut guards) = (0, 0);
         f.operate(live, &[NEAR], now, |action| {
             match action {
+                Action::Sees { .. } => {}
                 Action::Shoot { .. } => shots += 1,
                 Action::Guard(_) => guards += 1,
             }
@@ -308,11 +320,37 @@ mod tests {
     }
 
     #[test]
-    fn aim_takes_the_nearest_target_in_range_and_lifts_the_arrow() {
+    fn targets_are_taken_nearest_first_and_the_arrow_is_lifted() {
         let from = [0.0, 64.0, 0.0];
-        let v = aim(from, &[[0.0, 64.0, 20.0], [10.0, 64.0, 0.0]]).unwrap();
+        let near = in_range(from, &[[0.0, 64.0, 20.0], [10.0, 64.0, 0.0], [RANGE + 1.0, 64.0, 0.0]]);
+        assert_eq!(near, [[10.0, 64.0, 0.0], [0.0, 64.0, 20.0]]);
+        let v = aim(from, near[0]);
         assert!(v[0] > 0.0 && v[1] > 0.0 && v[2] == 0.0);
-        assert!(aim(from, &[[RANGE + 1.0, 64.0, 0.0]]).is_none());
+    }
+
+    #[test]
+    fn a_turret_shoots_the_nearest_target_it_can_see_and_waits_when_it_sees_none() {
+        let (mut f, live) = fortress();
+        let hidden = [1.0, 65.0, 3.0];
+        let open = [1.0, 65.0, 9.0];
+        let mut at = Vec::new();
+        let mut checks = 0;
+        f.operate(&live, &[open, hidden], 0, |action| {
+            if let Action::Sees { to, .. } = action {
+                return to == open;
+            }
+            if let Action::Shoot { velocity, .. } = action {
+                at.push(velocity);
+            }
+            true
+        });
+        assert_eq!(at, [aim(muzzle(live[0].0), open)]);
+        f.next_shot = 0;
+        f.operate(&live, &[open], 100, |action| {
+            checks += usize::from(matches!(action, Action::Sees { .. }));
+            !matches!(action, Action::Sees { .. } | Action::Shoot { .. })
+        });
+        assert_eq!((checks, f.next_shot), (1, 100 + SHOT_TICKS));
     }
 
     #[test]

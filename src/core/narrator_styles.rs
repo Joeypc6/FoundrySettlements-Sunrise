@@ -74,9 +74,9 @@ pub fn tension(last_big_threat_at: Option<u64>, now: u64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::event_registry::{EventDifficulty, EventSettings, next_event_delay};
+    use crate::core::event_registry::{EventDef, EventDifficulty, EventRegistry, EventSettings, next_event_delay, pick_weighted};
     use crate::core::rules::Rules;
-    use EventCategory::{Good, ThreatBig};
+    use EventCategory::{Good, Neutral, ThreatBig, ThreatSmall, Weather};
 
     #[test]
     fn steady_spaces_events_evenly() {
@@ -116,6 +116,35 @@ mod tests {
             .collect();
         assert!(gaps.iter().all(|g| (DAY / 2..=DAY * 7 / 2).contains(g)));
         assert!(gaps.iter().any(|g| *g < DAY) && gaps.iter().any(|g| *g > 3 * DAY));
+    }
+
+    #[test]
+    fn styles_draw_the_categories_in_different_shares() {
+        let registry = EventRegistry::shipped();
+        let template = registry.get("war_machine").unwrap();
+        let categories = [ThreatBig, ThreatSmall, Good, Neutral, Weather];
+        let defs: Vec<EventDef> = categories
+            .iter()
+            .map(|&category| EventDef { category, weight: 1.0, ..template.clone() })
+            .collect();
+        let candidates: Vec<&EventDef> = defs.iter().collect();
+        let shares = |narrator, now| {
+            let settings = EventSettings { enabled: true, difficulty: EventDifficulty::Normal, min_gap_days: 0, narrator };
+            let mut drawn = [0.0; 5];
+            for seed in 0..20_000 {
+                let def = pick_weighted(&candidates, 1e9, Some(0), now, settings, seed).unwrap();
+                drawn[categories.iter().position(|&c| c == def.category).unwrap()] += 1.0 / 20_000.0;
+            }
+            drawn
+        };
+        let near = |got: [f64; 5], weights: [f64; 5]| {
+            let total: f64 = weights.iter().sum();
+            assert!(got.iter().zip(weights).all(|(g, w)| (g - w / total).abs() < 0.015), "{got:?} for {weights:?}");
+        };
+        near(shares(NarratorStyle::Steady, 0), [1.0; 5]);
+        near(shares(NarratorStyle::Chaotic, 0), [1.25, 1.25, 1.0, 0.75, 1.0]);
+        near(shares(NarratorStyle::Rising, 0), [0.25, 0.5, 1.5, 1.0, 1.0]);
+        near(shares(NarratorStyle::Rising, BUILD_UP), [2.0, 1.5, 0.5, 1.0, 1.0]);
     }
 
     #[test]

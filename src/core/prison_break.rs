@@ -17,7 +17,7 @@ impl Camp {
         self.prisoners()
             .into_iter()
             .map(|i| &self.colonists[i])
-            .filter(|c| c.leaving.is_none() && !self.rt.downed.contains(&c.id))
+            .filter(|c| c.leaving.is_none() && !self.rt.downed.contains(&c.id) && !self.pvp.holds(c.id))
             .map(|c| c.id)
             .collect()
     }

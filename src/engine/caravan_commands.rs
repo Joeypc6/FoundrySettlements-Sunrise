@@ -1,18 +1,133 @@
-//! `/foundry expedition ...`: CAR4 trading caravans; orders go into the caravan window's draft.
+//! `/foundry expedition ...` and the game side of caravans: hand loading and the stall window.
 
 use super::commands::{Answer, id, int, player_of, with_camp, word};
-use super::state::with_state;
+use super::screens::{CampKey, open_in};
+use super::state::{logical_item_id, try_with_state, with_state};
 use super::{DIMENSION, camp_of};
-use crate::core::Line;
 use crate::core::camp::Camp;
-use crate::core::caravan::{CaravanDraft, Purpose};
+use crate::core::caravan::{AnimalId, CaravanDraft, CaravanId};
 use crate::core::caravan_trade::{self, MAX_ORDERS};
 use crate::core::permissions::Action;
+use crate::core::screens::Screen;
 use crate::core::traders::SILVER;
 use crate::core::ui::caravan::default_draft;
+use crate::core::{Arg, Line};
 use crate::line;
 use crate::tr;
 use mod_api::*;
+use std::sync::Mutex;
+
+/// Stall windows the camp tick asked for; opened once the state is released.
+static OPENINGS: Mutex<Vec<(u128, CampKey)>> = Mutex::new(Vec::new());
+
+pub fn note_openings(camp: &mut Camp) {
+    let key = (camp.owner, camp.name.clone());
+    if let Ok(mut queue) = OPENINGS.lock() {
+        queue.extend(camp.rt.caravan.open.drain(..).map(|player| (player, key.clone())));
+    }
+}
+
+pub fn open_windows(host: &mut dyn ServerHost) {
+    let queued = OPENINGS.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
+    for (uuid, key) in queued {
+        if let Some(player) = host.player(uuid) {
+            let _ = open_in(host, player, key, Screen::Caravans);
+        }
+    }
+}
+
+/// The camp, the caravan and how many of `item` fit, when `player` leads the party `animal` walks with.
+pub(super) fn load_room(
+    player: u128,
+    animal: AnimalId,
+    item: &str,
+    count: u32,
+) -> Option<(usize, CaravanId, u32)> {
+    try_with_state(|s| {
+        s.camps.iter().enumerate().find_map(|(n, camp)| {
+            let id = camp.led_pack_animal(player, animal)?;
+            Some((n, id, camp.caravan_room(id, item, count)))
+        })
+    })
+    .flatten()
+}
+
+/// Takes `n` items from the stack in `hand`; a creative player keeps theirs.
+fn take_from_hand(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, n: u32) -> bool {
+    if player.game_mode(&*host) == Some(GameMode::Creative) {
+        return true;
+    }
+    let slot = match hand {
+        Hand::Main => match player.selected_slot(&*host) {
+            Some(s) => s as u32,
+            None => return false,
+        },
+        Hand::Off => 40,
+    };
+    let Some(mut stack) = player
+        .with_inventory(&*host, |inv| inv.get(slot).and_then(|v| v.project()))
+        .flatten()
+    else {
+        return false;
+    };
+    let have = stack.count();
+    if have < n {
+        false
+    } else if have == n {
+        player.set_inventory_slot(host, slot, None).is_ok()
+    } else if stack.set_count(have - n).is_ok() {
+        player.set_inventory_slot(host, slot, Some(stack)).is_ok()
+    } else {
+        false
+    }
+}
+
+/// #412: a sneaking leader puts the stack in hand on a pack animal of their party.
+pub fn entity_interact(
+    host: &mut HostSide<'_>,
+    event: &mut EntityInteractEvent<'_>,
+) -> Option<InteractionResult> {
+    let HostSide::Server(host) = host else { return None };
+    let host: &mut dyn ServerHost = &mut **host;
+    let player = host.players().acting_player()?;
+    let body = player.body(&*host)?.entity();
+    if body.is_shift_key_down(&*host) != Some(true) && body.is_crouching(&*host) != Some(true) {
+        return None;
+    }
+    let stack = event.stack?;
+    let count = stack.count();
+    if count == 0 {
+        return None;
+    }
+    let animal = host.entity(u32::try_from(event.entity).ok()?)?.uuid(host)?;
+    let item = logical_item_id(host, &ItemResource::of(stack))?;
+    let plain = super::loom::is_plain(stack);
+    let (n, caravan, fits) = load_room(player.uuid(), animal, &item, count)?;
+    let message = if !plain {
+        line!("message.foundry_settlements.caravan_load_plain", "Pack animals only take plain goods.")
+    } else if fits == 0 {
+        line!("message.foundry_settlements.caravan_load_full", "The party cannot carry any more.")
+    } else {
+        if !take_from_hand(host, player, event.hand, fits) {
+            return Some(InteractionResult::Fail);
+        }
+        try_with_state(|s| {
+            let camp = s.camps.get_mut(n)?;
+            let now = camp.rt.last_tick.unwrap_or(0);
+            camp.load_caravan(caravan, &item, fits, now);
+            s.dirty = true;
+            Some(())
+        });
+        line!(
+            "message.foundry_settlements.caravan_loaded",
+            "Loaded %s %s on the pack animals.",
+            fits,
+            Arg::item(item.clone())
+        )
+    };
+    let _ = player.tell(host, super::lang::text(&message));
+    Some(InteractionResult::Consume)
+}
 
 fn say(host: &mut dyn ServerHost, line: &Line) {
     let _ = host.commands().feedback(super::lang::text(line), false);
@@ -102,13 +217,13 @@ fn markets(camp: &Camp, _now: u64) -> Vec<Line> {
 }
 
 fn offers(camp: &Camp, n: usize, now: u64) -> Vec<Line> {
-    let Some(known) = caravan_trade::markets(camp).get(n.wrapping_sub(1)).copied() else {
+    let Some(known) = caravan_trade::markets(camp).into_iter().nth(n.wrapping_sub(1)) else {
         return vec![line!(
             "message.foundry_settlements.expedition_bad_market",
             "No such settlement. See /foundry expedition markets."
         )];
     };
-    let Some((kind, purse, offers)) = caravan_trade::wares(camp, known, now) else {
+    let Some((kind, purse, offers)) = caravan_trade::wares(camp, &known, now) else {
         return Vec::new();
     };
     let level = camp.social_level();
@@ -173,19 +288,14 @@ pub fn all() -> Vec<CommandRegistration> {
             |host, source, cmd| {
                 let n = int(cmd, "market").unwrap_or(0).max(0) as usize;
                 change(host, source, |camp, draft| {
-                    let Some(k) = caravan_trade::markets(camp)
-                        .get(n.wrapping_sub(1))
-                        .map(|k| (*k).clone())
+                    let Some(k) = caravan_trade::markets(camp).into_iter().nth(n.wrapping_sub(1))
                     else {
                         return Err(line!(
                             "message.foundry_settlements.expedition_bad_market",
                             "No such settlement. See /foundry expedition markets."
                         ));
                     };
-                    draft.purpose = Purpose::Trade {
-                        site: Some(k.key),
-                        faction: k.faction,
-                    };
+                    draft.purpose = k.purpose;
                     draft.destination = [k.pos[0], camp.center[1], k.pos[1]];
                     keep(camp, draft);
                     Ok(line!(

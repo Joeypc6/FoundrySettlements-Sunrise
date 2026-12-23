@@ -1,5 +1,6 @@
 use super::*;
 use crate::core::recipes::run::{BatchError, MachineBatch};
+use crate::core::recipes::plan::{Allocation, Machine, Source, Stack, Step};
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
     RecipeRegistry, TagMembership, TagSnapshot,
@@ -217,5 +218,121 @@ fn a_server_recipe_is_checked_before_it_is_queued() {
     assert_eq!(
         camp.start_recipe_run(&m, &recipes, "test:glass", 1),
         Err(BatchError::NoMachine)
+    );
+}
+
+#[test]
+fn a_busy_machine_is_passed_over_for_a_free_one() {
+    const OTHER: Pos = [-6, 64, -5]; // farther from the centre than the busy one
+    let (mut m, mut camp) = setup("ae2:inscriber", &[("minecraft:redstone", 1)]);
+    add(m.containers.get_mut(&AT).unwrap(), "minecraft:diamond", 1);
+    m.blocks.insert(
+        OTHER,
+        BlockView::Block {
+            id: "ae2:inscriber".into(),
+            mature: false,
+        },
+    );
+    m.containers.insert(OTHER, Counts::new());
+    camp.start_machine_run(batch(
+        "ae2:inscriber",
+        &[("minecraft:redstone", 1)],
+        "test:circuit",
+        true,
+    ));
+    assert!(run(&mut camp, &mut m, 2000, |_, m| m.containers[&OTHER]
+        .contains_key("minecraft:redstone")));
+    assert_eq!(inside(&m, "minecraft:redstone"), 0);
+    assert_eq!(inside(&m, "minecraft:diamond"), 1);
+}
+
+const ORB: &str = "powah:energizing_orb";
+
+fn orb_recipe(id: &str, inputs: &[&str]) -> GraphRecipe {
+    let item = |id: &str| Ingredient::Item {
+        id: id.into(),
+        metadata: Metadata::IdOnly,
+    };
+    GraphRecipe {
+        id: id.into(),
+        kind: "powah:energizing".into(),
+        inputs: Some(
+            inputs
+                .iter()
+                .map(|i| Input {
+                    ingredient: item(i),
+                    amount: Some(1),
+                    consumption: Consumption::Consumed,
+                })
+                .collect(),
+        ),
+        outputs: Some(vec![Output {
+            ingredient: item("test:crystal"),
+            amount: Some(1),
+            chance: Some(1.0),
+        }]),
+        station: Some(BlockId(ORB.into())),
+        time_ticks: None,
+        energy: Some(1000),
+    }
+}
+
+#[test]
+fn an_energizing_orb_batch_takes_one_item_per_slot() {
+    let recipes = vec![
+        orb_recipe("test:mixed", &["test:iron", "test:gold"]),
+        orb_recipe("test:doubled", &["test:iron", "test:iron"]),
+    ];
+    let graph = RecipeGraph {
+        generation: 1,
+        recipes,
+        diagnostics: Vec::new(),
+    };
+    let tags = TagSnapshot::new(1, Default::default(), Default::default());
+    let registry = RecipeRegistry::new(graph, tags).unwrap();
+    let stock: Counts = [("test:iron".to_owned(), 4), ("test:gold".to_owned(), 4)]
+        .into_iter()
+        .collect();
+    let one = MachineBatch::from_recipe(&registry, "test:mixed", 1, &stock).unwrap();
+    assert_eq!(one.inputs.len(), 2);
+    assert!(one.powered);
+    let twice = MachineBatch::from_recipe(&registry, "test:doubled", 1, &stock).unwrap();
+    assert_eq!(twice.inputs, vec![("test:iron".to_owned(), 2)]);
+    for id in ["test:mixed", "test:doubled"] {
+        assert_eq!(
+            MachineBatch::from_recipe(&registry, id, 2, &stock),
+            Err(BatchError::Unsupported)
+        );
+    }
+
+    let stack = |amount| Stack {
+        ingredient: Ingredient::Item {
+            id: "test:iron".into(),
+            metadata: Metadata::IdOnly,
+        },
+        amount,
+    };
+    let step = |runs: u64| Step {
+        recipe_id: "test:mixed".into(),
+        machine: Machine {
+            id: ORB.into(),
+            kind: BlockId(ORB.into()),
+        },
+        runs,
+        prerequisites: Vec::new(),
+        allocations: vec![Allocation {
+            id: 0,
+            source: Source::Stock(0),
+            stack: stack(runs),
+            reusable: false,
+            reserved_amount: runs,
+        }],
+        outputs: vec![stack(runs)],
+    };
+    let recipe = &registry.graph().recipes[0];
+    assert!(MachineBatch::from_step(&step(1), recipe).is_ok());
+    assert_eq!(
+        MachineBatch::from_step(&step(2), recipe),
+        Err(BatchError::Unsupported)
     );
 }

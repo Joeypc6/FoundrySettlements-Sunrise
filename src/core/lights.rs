@@ -11,6 +11,7 @@
 //!   Sunrise Extras' built-in dynamic lights.
 
 use super::camp::{Camp, Colonist, TaskKind, block_of};
+use super::events::FestivalKind;
 use super::power::{PowerGrid, PowerNode};
 use super::raids::Culture;
 use super::rooms::{Role, Room};
@@ -485,7 +486,7 @@ pub fn colonist_carried_light(camp: &Camp, c: &Colonist, w: &dyn World) -> Optio
         .filter(|id| item_light_level(id) > 0)
         .max_by_key(|id| item_light_level(id))
         .map(String::as_str);
-    carried_light_for_colonist(
+    let mut light = carried_light_for_colonist(
         burning,
         c.asleep,
         downed,
@@ -497,7 +498,12 @@ pub fn colonist_carried_light(camp: &Camp, c: &Colonist, w: &dyn World) -> Optio
         held_item,
         cargo_light,
         camp.rt.lights.dynamic,
-    )
+    )?;
+    // Without a second working hand the light still shines, but there is nothing to show it in.
+    if super::hand_use::working_hands(&c.body, super::hand_use::threshold(&camp.rt.rules)).off_hand().is_none() {
+        light.offhand_item = None;
+    }
+    Some(light)
 }
 
 /// Distance-attenuated light contribution from a single source at `src` with level `level`
@@ -903,15 +909,32 @@ pub fn store_visual_lights(store: &LightStore, settings: Settings) -> Vec<Dynami
     out
 }
 
-/// The colour-cycling light above the town hall while a festive event runs.
-pub fn festival_light(camp: &Camp, settings: Settings, now: u64) -> Option<DynamicLight> {
-    if !settings.colored || !camp.trade.events.festivals.iter().any(|f| f.until > now) {
-        return None;
+/// The colour-cycling lights of running festive events: over the town hall or the feast, or spread over the colony.
+pub fn festival_lights(camp: &Camp, settings: Settings, now: u64) -> Vec<DynamicLight> {
+    let mut out = Vec::new();
+    if !settings.colored {
+        return out;
     }
-    let at = camp.hall.unwrap_or(camp.center);
-    let pos = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 2.5, f64::from(at[2]) + 0.5];
-    Some(DynamicLight::new(pos, LightSourceKind::Festival, FESTIVAL_LEVEL))
+    let heart = camp.hall.unwrap_or(camp.center);
+    let mut push = |at: Pos, dy: f64| {
+        let pos = [f64::from(at[0]) + 0.5, f64::from(at[1]) + dy, f64::from(at[2]) + 0.5];
+        out.push(DynamicLight::new(pos, LightSourceKind::Festival, FESTIVAL_LEVEL));
+    };
+    for festival in camp.trade.events.festivals.iter().filter(|f| f.until > now) {
+        match festival.kind {
+            FestivalKind::Lights => push(heart, 2.5),
+            FestivalKind::Feast { at } => push(at, 2.5),
+            FestivalKind::Sky => {
+                for [dx, dz] in SKY_SPREAD {
+                    push([heart[0] + dx, heart[1], heart[2] + dz], 8.5);
+                }
+            }
+        }
+    }
+    out
 }
+
+const SKY_SPREAD: [[i32; 2]; 4] = [[-10, -10], [10, -10], [-10, 10], [10, 10]];
 
 /// Collects camp-derived coloured lights (medical bay cool white, pharaoh raid soul blue).
 pub fn camp_colored_lights(camp: &Camp, settings: Settings) -> Vec<DynamicLight> {

@@ -7,22 +7,21 @@ use super::kidnap::{self, CaptiveState, Demand, FLAG_DEMAND_MADE, KidnappedRecor
 use super::permissions::Action;
 use super::pvp::RansomDue;
 use super::rules::Rules;
-use super::silver::EMERALD;
 use super::traders::SILVER;
 use super::{Line, World};
 use crate::line;
 
 /// Captive hours a ransomed colonist takes to walk home safely (`KIDNAP.md` 6.1).
 pub const WALK_HOURS: u32 = 6;
-/// Most emeralds a colony may ask for one of its captives.
-pub const MAX_PVP_RANSOM: u32 = 640;
+/// Most silver a colony may ask for one of its captives.
+pub const MAX_PVP_RANSOM: u32 = 6_400;
 
 /// A colony captor's demand on its captive; false while an earlier one is still open.
-pub(crate) fn captor_demand(rec: &mut KidnappedRecord, emeralds: u32, open_hours: u32) -> bool {
+pub(crate) fn captor_demand(rec: &mut KidnappedRecord, silver: u32, open_hours: u32) -> bool {
     if is_open(rec) {
         return false;
     }
-    rec.demand = Some(Demand { amount: emeralds, until: rec.hours.saturating_add(open_hours) });
+    rec.demand = Some(Demand { amount: silver, until: rec.hours.saturating_add(open_hours) });
     rec.flags |= FLAG_DEMAND_MADE;
     rec.info.demanded = true;
     true
@@ -48,22 +47,22 @@ pub fn hours_left(record: &KidnappedRecord) -> Option<u32> {
     (record.hours < d.until).then(|| d.until - record.hours)
 }
 
-fn count_coin(camp: &Camp, w: &dyn World, item: &str) -> u32 {
+fn count_silver(camp: &Camp, w: &dyn World) -> u32 {
     camp.rt
         .stockpiles
         .iter()
         .filter_map(|&p| w.container(p))
-        .map(|c| c.get(item).copied().unwrap_or(0))
+        .map(|c| c.get(SILVER).copied().unwrap_or(0))
         .sum()
 }
 
-fn take_coin(camp: &Camp, w: &mut dyn World, item: &str, cost: u32) {
+fn take_silver(camp: &Camp, w: &mut dyn World, cost: u32) {
     let mut left = cost;
     for &p in &camp.rt.stockpiles {
         if left == 0 {
             break;
         }
-        left -= w.stock_take(p, item, left).min(left);
+        left -= w.stock_take(p, SILVER, left).min(left);
     }
 }
 
@@ -182,15 +181,26 @@ pub fn queue_pay(camp: &mut Camp, record_id: u32, player: u128) -> Result<(), Li
     Ok(())
 }
 
-/// Queues a ransom payment for the captive matching `name` (spaces or underscores) by `player`.
+/// Queues a ransom payment for the captive with this record number or name (spaces or underscores) by `player`.
 pub fn queue_pay_by_name(camp: &mut Camp, name: &str, player: u128) -> Result<(), Line> {
     if !camp.can(player, Action::ManageHuts) {
         return Err(line!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
     }
-    let Some(idx) = captivity::find_record(camp, name) else {
-        return Err(line!("error.foundry_settlements.ransom_unknown", "No captive named %s.", name));
+    if let Some(id) = name.parse::<u32>().ok().filter(|n| camp.kidnapped.iter().any(|r| r.info.record_id == *n)) {
+        return queue_pay(camp, id, player);
+    }
+    let spaced = name.replace('_', " ");
+    let named: Vec<&KidnappedRecord> = camp.kidnapped.iter().filter(|r| r.info.name.eq_ignore_ascii_case(name) || r.info.name.eq_ignore_ascii_case(&spaced)).collect();
+    let open: Vec<u32> = named.iter().filter(|r| is_open(r)).map(|r| r.info.record_id).collect();
+    let record_id = match (open.as_slice(), named.first()) {
+        ([one], _) => *one,
+        ([], Some(first)) => first.info.record_id,
+        ([], None) => return Err(line!("error.foundry_settlements.ransom_unknown", "No captive named %s.", name)),
+        _ => {
+            let numbers = open.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+            return Err(line!("error.foundry_settlements.ransom_same_name", "Several captives named %s have a demand: use /foundry ransom pay with a number (%s).", spaced, numbers));
+        }
     };
-    let record_id = camp.kidnapped[idx].info.record_id;
     queue_pay(camp, record_id, player)
 }
 
@@ -234,25 +244,15 @@ fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, playe
         CaptiveState::Captured { by } => Some(by),
         _ => None,
     };
-    let coin = if captor.is_some() { EMERALD } else { SILVER };
-    let have = count_coin(camp, w, coin);
+    let have = count_silver(camp, w);
     if have < cost {
-        camp.rt.jail.notes.push(if captor.is_some() {
-            line!("error.foundry_settlements.ransom_short_emeralds", "Not enough emeralds in the stockpile: need %s, have %s.", cost, have)
-        } else {
-            line!(
-                "error.foundry_settlements.ransom_short",
-                "Not enough silver in the stockpile: need %s, have %s.",
-                cost,
-                have
-            )
-        });
+        camp.rt.jail.notes.push(line!("error.foundry_settlements.ransom_short", "Not enough silver in the stockpile: need %s, have %s.", cost, have));
         return;
     }
-    take_coin(camp, w, coin, cost);
+    take_silver(camp, w, cost);
     if let Some(captor) = captor {
         let name = camp.kidnapped[idx].info.by_kind.clone();
-        camp.pvp.ransom_due.push(RansomDue { captor, name, emeralds: cost });
+        camp.pvp.ransom_due.push(RansomDue { captor, name, silver: cost });
     }
     let rec = &mut camp.kidnapped[idx];
     let captive_name = rec.info.name.clone();
@@ -261,16 +261,7 @@ fn process_one_payment(camp: &mut Camp, w: &mut dyn World, record_id: u32, playe
     rec.state = CaptiveState::Escaping { arrives, safe: true };
     rec.state_hour = rec.hours;
     rec.news = News { what: NewsKind::Alive, hour: rec.hours };
-    camp.rt.jail.notes.push(if captor.is_some() {
-        line!("message.foundry_settlements.ransom_paid_emeralds", "%s was ransomed for %s emeralds and is on the way home.", captive_name, cost)
-    } else {
-        line!(
-            "message.foundry_settlements.ransom_paid",
-            "%s was ransomed for %s silver and is on the way home.",
-            captive_name,
-            cost
-        )
-    });
+    camp.rt.jail.notes.push(line!("message.foundry_settlements.ransom_paid", "%s was ransomed for %s silver and is on the way home.", captive_name, cost));
 }
 
 /// Applies all queued ransom payments in one step so duplicate presses only charge once.

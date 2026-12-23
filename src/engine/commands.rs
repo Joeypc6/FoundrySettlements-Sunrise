@@ -283,14 +283,11 @@ fn block_order(host: &mut dyn ServerHost, source: &CommandSource, cells: Vec<[i3
                     continue;
                 }
             };
-            let (what, item) = match &kind {
-                BlockOrderKind::Break { expect, .. } => ("break", short(expect).to_owned()),
-                BlockOrderKind::Place { item, .. } => ("place", short(item).to_owned()),
-            };
+            let ordered = kind.clone();
             match camp.add_block_order(&*w, me, at, kind) {
                 Ok(id) => {
                     added += 1;
-                    last = vec![tr!("message.foundry_settlements.order_added", "Block order #%s: %s %s at %s %s %s.", id, what, item, at[0], at[1], at[2])];
+                    last = vec![text(&order_added(id, &ordered, at))];
                 }
                 Err(e) => {
                     skipped += 1;
@@ -304,6 +301,16 @@ fn block_order(host: &mut dyn ServerHost, source: &CommandSource, cells: Vec<[i3
             last
         }
     })
+}
+
+/// The reply to a taken order, in the player's language with the item's name.
+fn order_added(id: u32, kind: &crate::core::jobs::BlockOrderKind, at: [i32; 3]) -> Line {
+    use crate::core::jobs::BlockOrderKind;
+    use crate::core::line::Arg;
+    match kind {
+        BlockOrderKind::Break { expect } => line!("message.foundry_settlements.order_added_break", "Block order #%s: break %s at %s %s %s.", id, Arg::item(expect.clone()), at[0], at[1], at[2]),
+        BlockOrderKind::Place { item, .. } => line!("message.foundry_settlements.order_added_place", "Block order #%s: place %s at %s %s %s.", id, Arg::item(item.clone()), at[0], at[1], at[2]),
+    }
 }
 
 /// `/foundry order place`: the item must be a block item; the cells come from the command.
@@ -730,16 +737,16 @@ fn ransom_pay(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&s
     })
 }
 
-/// `foundry ransom demand <name> <emeralds>`: a captor colony's price, checked by the world tick.
-fn ransom_demand(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&str>, emeralds: Option<&str>) -> Answer {
+/// `foundry ransom demand <name> <silver>`: a captor colony's price, checked by the world tick.
+fn ransom_demand(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&str>, silver: Option<&str>) -> Answer {
     let uuid = player_of(source)?.uuid();
     let captive = name.unwrap_or_default().to_string();
-    let emeralds = emeralds.and_then(|n| n.parse().ok()).unwrap_or(0);
+    let silver = silver.and_then(|n| n.parse().ok()).unwrap_or(0);
     with_camp(host, source, |host, camp| {
         if !camp.can(uuid, Action::ManageHuts) {
             return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
         }
-        camp.rt.pvp.asks.push(crate::core::pvp::Ask::Demand { captive, emeralds });
+        camp.rt.pvp.asks.push(crate::core::pvp::Ask::Demand { captive, silver });
         say(host, tr!("message.foundry_settlements.pvp_demand_queued", "Ransom demand received."));
         Ok(1)
     })
@@ -804,7 +811,7 @@ fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&st
     })
 }
 
-fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: &str, count: u32) -> Text {
+pub(super) fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: &str, count: u32) -> Text {
     use crate::core::recipes::jobs::{CraftError, Requester};
     if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageHuts) {
         return tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.");
@@ -1170,6 +1177,21 @@ fn loom_layer(host: &mut dyn ServerHost, source: &CommandSource, pattern: String
     })
 }
 
+/// `/foundry loom cancel <pattern color ...>`: withdraws the orders with exactly these layers.
+fn loom_cancel(host: &mut dyn ServerHost, source: &CommandSource, text: String) -> Answer {
+    with_camp(host, source, |host, camp| {
+        let Some(layers) = crate::core::loom_orders::parse_layers(&text) else {
+            return fail(tr!("message.foundry_settlements.loom_cancel_usage", "Name every layer of the order, bottom first: pattern colour pattern colour."));
+        };
+        let layers: Vec<(&str, &str)> = layers.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+        if camp.cancel_banner(&layers, u32::MAX).is_none() {
+            return fail(tr!("message.foundry_settlements.loom_no_match", "No banner order has exactly these layers."));
+        }
+        say(host, tr!("message.foundry_settlements.loom_cancelled", "Banner order withdrawn."));
+        Ok(1)
+    })
+}
+
 /// `/foundry loom [pattern color [count]]`: the banner orders; with a pattern and a colour orders `count` banners
 /// with that layer (default 1, 0 withdraws them). Three usages, as `tailor` has.
 fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(String, String)>, count: u32) -> Answer {
@@ -1183,7 +1205,14 @@ fn loom(host: &mut dyn ServerHost, source: &CommandSource, pattern: Option<(Stri
                 let names: Vec<String> = super::loom::pattern_ids(&*host).iter().map(|id| short(id).to_owned()).collect();
                 return fail(tr!("message.foundry_settlements.loom_bad_pattern", "Patterns: %s", names.join(", ")));
             }
-            let left = if count == 0 { camp.cancel_banner(&pattern, &color, u32::MAX) } else { camp.order_banner(&pattern, &color, count) };
+            let left = if count == 0 {
+                let Some(left) = camp.cancel_banner(&[(pattern.as_str(), color.as_str())], u32::MAX) else {
+                    return fail(tr!("message.foundry_settlements.loom_no_match", "No banner order has exactly these layers."));
+                };
+                left
+            } else {
+                camp.order_banner(&pattern, &color, count)
+            };
             say(host, tr!("message.foundry_settlements.loom_set", "Loom order: %s %s x%s.", short(&pattern).to_owned(), color, left));
             return Ok(left as i32);
         }
@@ -2312,7 +2341,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 if camp.banish(id) {
                     vec![tr!("message.foundry_settlements.banish_ordered", "%s will be banished.", name)]
                 } else {
-                    vec![tr!("message.foundry_settlements.banish_refused", "%s can't be banished (a prisoner, or already leaving).", name)]
+                    vec![tr!("message.foundry_settlements.banish_refused", "%s can't be banished (a prisoner, away with a caravan, or already leaving).", name)]
                 }
             })
         }),
@@ -2622,6 +2651,8 @@ pub fn all() -> Vec<CommandRegistration> {
             let text = |name| word(cmd, name).map(str::to_owned).unwrap_or_default();
             loom_layer(host, source, text("pattern"), text("color"))
         }),
+        Command::op("foundry loom cancel <layers:text>", 2)
+            .executes(|host, source, cmd| loom_cancel(host, source, word(cmd, "layers").unwrap_or_default().to_owned())),
         Command::op("foundry loom <pattern:word> <color:word>", 2)
             .executes(|host, source, cmd| loom(host, source, word(cmd, "pattern").zip(word(cmd, "color")).map(|(p, c)| (p.to_owned(), c.to_owned())), 1)),
         Command::op("foundry loom <pattern:word> <color:word> <count:integer(0,16)>", 2).executes(|host, source, cmd| {
@@ -3182,7 +3213,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry craft").executes(|host, source, _| craft_cmd(host, source, None, None, None)),
         Command::new("foundry craft <answer:word> <item:word>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), word(cmd, "item"), None)),
         Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
-        Command::new("foundry craft make <item:word> <count:integer(1,64)>").executes(|host, source, cmd| craft_cmd(host, source, Some("make"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::new("foundry craft make <item:id> <count:integer(1,64)>").executes(|host, source, cmd| craft_cmd(host, source, Some("make"), id(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
         Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {
@@ -3206,7 +3237,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry pvpraid launch <target:word>").executes(|host, source, cmd| pvp_cmd(host, source, "launch", word(cmd, "target"))),
         Command::new("foundry pvpraid recall").executes(|host, source, _| pvp_cmd(host, source, "recall", None)),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
-        Command::new("foundry ransom demand <name:word> <emeralds:word>").executes(|host, source, cmd| ransom_demand(host, source, word(cmd, "name"), word(cmd, "emeralds"))),
+        Command::new("foundry ransom demand <name:word> <silver:word>").executes(|host, source, cmd| ransom_demand(host, source, word(cmd, "name"), word(cmd, "silver"))),
         Command::op("foundry debug hitboxes", 2).executes(|host, source, _| {
             let player = player_of(source)?;
             let enabled = super::hitscan::debug::toggle(&*host, player)
@@ -4146,7 +4177,7 @@ mod kidnap_k11_command_tests {
         let kidnap_player = [
             "foundry captives",
             "foundry ransom pay <name:word>",
-            "foundry ransom demand <name:word> <emeralds:word>",
+            "foundry ransom demand <name:word> <silver:word>",
             "foundry quest accept <name:word>",
             "foundry captive compass <name:word>",
             "foundry captive letter <name:word>",

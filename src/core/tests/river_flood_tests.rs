@@ -111,7 +111,7 @@ impl World for River {
 
 #[test]
 fn water_rises_one_block_within_bounds() {
-    let (wet, _) = plan_flood(&River::default(), [0, 63, 0]);
+    let (wet, _) = plan_flood(&River::default(), [0, 63, 0], &[]);
     assert!(!wet.is_empty() && wet.len() <= MAX_FLOOD_CELLS);
     assert!(wet.iter().all(|c| c.pos[1] == 64
         && c.pos[0].abs() <= FLOOD_RADIUS
@@ -122,12 +122,43 @@ fn water_rises_one_block_within_bounds() {
 fn player_blocks_are_neither_filled_nor_within_spill_reach() {
     let mut w = River::default();
     w.blocks.insert([5, 64, 0], FloodProbe::Keep);
-    let (wet, rim) = plan_flood(&w, [0, 63, 0]);
+    let (wet, rim) = plan_flood(&w, [0, 63, 0], &[]);
     assert!(
         wet.iter()
             .chain(&rim)
             .all(|c| (c.pos[0] - 5).abs() + c.pos[2].abs() >= 7)
     );
+}
+
+#[test]
+fn fields_and_huts_stay_out_of_spill_reach() {
+    use crate::core::Work;
+    use crate::core::camp::{Workplace, Zone, ZoneKind};
+    let mut camp = super::events_framework_tests::test_camp(2);
+    camp.zones
+        .push(Zone::new(1, ZoneKind::Farm, [8, 63, -12], [10, 63, -10]));
+    camp.workplaces.push(Workplace {
+        id: 1,
+        work: Work::Farm,
+        tier: 1,
+        origin: [12, 64, 12],
+        rot: 0,
+        station: [12, 64, 12],
+        upgrading: None,
+        style: None,
+        building: String::new(),
+    });
+    let mut w = River::default();
+    assert!(camp.start_river_flood(&mut w, 0, 10));
+    let cells = &camp.trade.events.floods[0].cells;
+    assert!(!cells.is_empty());
+    for c in cells {
+        let [x, _, z] = c.pos;
+        // The zone is padded one block, the hut four; water runs seven.
+        let field = (7 - x).max(x - 11).max(0) + (-13 - z).max(z + 9).max(0);
+        let hut = (8 - x).max(x - 16).max(0) + (8 - z).max(z - 16).max(0);
+        assert!(field >= 7 && hut >= 7, "{:?}", c.pos);
+    }
 }
 
 #[test]

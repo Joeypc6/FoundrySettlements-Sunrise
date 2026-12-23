@@ -237,3 +237,63 @@ fn raid_sounds_have_their_files() {
         assert!(sounds.get(key).is_some(), "{key}");
     }
 }
+
+fn iron() -> crate::core::body_armour::Armour {
+    let registry = crate::core::armour_data::ArmourRegistry::shipped();
+    ["helmet", "chestplate", "leggings", "boots"].iter().map(|p| registry.get(&format!("minecraft:iron_{p}")).unwrap()).collect()
+}
+
+fn blow(source: &str, fin: f32) -> crate::core::Hit {
+    crate::core::Hit { raw: fin, fin, source: source.into(), weapon: None, attacker: None, part: None, ray: None, aim: None, from: None }
+}
+
+#[test]
+fn a_raiders_roll_is_the_colonists_roll() {
+    use crate::core::body::{Body, Damage, HitKind};
+    use crate::core::body_armour::{apply_hit_kind, raider_roll};
+    let (armour, kind, hit) = (iron(), HitKind::Wound(Damage::Cut), blow("minecraft:mob_attack", 6.0));
+    let mut stopped = 0;
+    for seed in 0..200 {
+        let colonist = apply_hit_kind(&mut Body::new(), &mut Rng::new(seed), &hit, Some(&armour), 1.0, kind, 0.1);
+        let (through, wear) = raider_roll(&mut Rng::new(seed), &armour, &hit.source, kind, hit.fin, 0.1);
+        assert_eq!(wear, colonist.wear, "seed {seed}: the same part takes and stops the same");
+        assert!([0.0, 3.0, 6.0].contains(&through), "seed {seed}: {through}");
+        stopped += u32::from(through < 6.0);
+    }
+    assert!(stopped > 40 && stopped < 180, "{stopped}");
+}
+
+#[test]
+fn penetration_lowers_a_raiders_armour() {
+    use crate::core::body::{Damage, HitKind};
+    use crate::core::body_armour::raider_roll;
+    let armour = iron();
+    let through = |penetration: f32| -> f32 { (0..300).map(|seed| raider_roll(&mut Rng::new(seed), &armour, "minecraft:mob_attack", HitKind::Wound(Damage::Cut), 8.0, penetration).0).sum() };
+    assert!(through(0.0) < through(0.3) && through(0.3) < through(1.0));
+    assert!((through(1.0) - 2400.0).abs() < 1e-3, "no rating is left");
+}
+
+#[test]
+fn a_raiders_armour_stops_nothing_it_cannot() {
+    use crate::core::body::{Damage, HitKind};
+    use crate::core::body_armour::raider_roll;
+    let armour = iron();
+    for seed in 0..100 {
+        assert_eq!(raider_roll(&mut Rng::new(seed), &armour, "minecraft:magic", HitKind::Wound(Damage::Cut), 5.0, 0.0), (5.0, None));
+        assert_eq!(raider_roll(&mut Rng::new(seed), &armour, "minecraft:generic_kill", HitKind::Instant, 5.0, 0.0), (5.0, None));
+        assert_eq!(raider_roll(&mut Rng::new(seed), &armour, "minecraft:drown", HitKind::Diffuse, 5.0, 0.0), (5.0, None));
+    }
+}
+
+#[test]
+fn only_the_own_armour_stat_keeps_vanillas_reduction() {
+    // All stat: vanilla's reduction stands. All gear: nothing of it is left.
+    assert_eq!(innate_reduction(3.0, 8.0, 15.0, 15.0, 0.0), 3.0);
+    assert_eq!(innate_reduction(3.0, 8.0, 0.0, 15.0, 0.0), 0.0);
+    // Stat 2 under 15 worn: vanilla's share for 2 points alone, 2 * 0.2 / 25 of the blow.
+    let all = 8.0 * (17.0 - 8.0 / 2.0) / 25.0;
+    assert!((innate_reduction(all, 8.0, 2.0, 17.0, 0.0) - 8.0 * 0.4 / 25.0).abs() < 1e-5);
+    // A source that bypasses armour has no reduction to keep, and huge modded armour is no error.
+    assert_eq!(innate_reduction(0.0, 8.0, 15.0, 15.0, 0.0), 0.0);
+    assert!(innate_reduction(2.0, 8.0, 150.0, 300.0, 40.0) <= 2.0);
+}

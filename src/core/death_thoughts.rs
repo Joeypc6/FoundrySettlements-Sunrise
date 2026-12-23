@@ -42,13 +42,16 @@ pub const ORGAN_HARVESTED_MINE: ThoughtDef = def("organ_harvested_mine", "though
 pub const ENJOYED_OPERATION: ThoughtDef = def("enjoyed_operation", "thought.foundry_settlements.enjoyed_operation", "Enjoyed the operation", 4, 7.5, 1, DEFAULT_MULT, &[]);
 pub const HELD_OFF_RAID: ThoughtDef = def("held_off_raid", "thought.foundry_settlements.held_off_raid", "We held off the raid", 3, 3.0, 1, DEFAULT_MULT, &[]);
 pub const RAIDERS_BROKE_US: ThoughtDef = def("raiders_broke_us", "thought.foundry_settlements.raiders_broke_us", "Raiders broke us", -4, 3.0, 1, DEFAULT_MULT, &[]);
+pub const RAID_PAID_OFF: ThoughtDef = def("raid_paid_off", "thought.foundry_settlements.raid_paid_off", "Our raid paid off", 3, 3.0, 1, DEFAULT_MULT, &[]);
+pub const RAID_FAILED: ThoughtDef = def("raid_failed", "thought.foundry_settlements.raid_failed", "Our raid failed", -4, 3.0, 1, DEFAULT_MULT, &[]);
 
 /// Every def of this lane, for `thoughts::KNOWN`.
-pub const DEFS: [&ThoughtDef; 19] = [
+pub const DEFS: [&ThoughtDef; 21] = [
     &COLONIST_DIED, &WITNESSED_ALLY_DEATH, &WITNESSED_OUTSIDER_DEATH, &WITNESSED_FAMILY_DEATH, &MY_FRIEND_DIED, &MY_RIVAL_DIED,
     &MY_LOVER_DIED, &MY_FAMILY_DIED,
     &TRAVELER_DIED, &COLONIST_LOST, &RESCUED, &MY_FRIEND_LOST, &MY_RIVAL_LOST, &COLONIST_BANISHED,
     &ORGAN_HARVESTED_COLONY, &ORGAN_HARVESTED_MINE, &ENJOYED_OPERATION, &HELD_OFF_RAID, &RAIDERS_BROKE_US,
+    &RAID_PAID_OFF, &RAID_FAILED,
 ];
 
 /// Blocks within which a colonist sees an ally die (line of sight is not checked).
@@ -235,6 +238,10 @@ impl Camp {
         self.give_all(&RAIDERS_BROKE_US, None, now);
     }
 
+    pub fn on_own_raid_ended(&mut self, took: bool, now: u64) {
+        self.give_all(if took { &RAID_PAID_OFF } else { &RAID_FAILED }, None, now);
+    }
+
     /// A colonist was banished (B-8): everyone left gets "Colonist banished". The banished is
     /// already off the roster when this runs.
     pub fn on_colonist_banished(&mut self, now: u64) {
@@ -246,13 +253,28 @@ impl Camp {
         if self.index(id).is_none_or(|i| self.colonists[i].prisoner.is_some()) || self.rt.banished.contains(&id) {
             return false;
         }
+        if self.held_by_caravan(id) {
+            return false;
+        }
         self.rt.banished.push(id);
+        true
+    }
+
+    /// Whether `id` is out of the world with a caravan, so it can't leave the roster; says so in the camp.
+    pub(crate) fn held_by_caravan(&mut self, id: ColonistId) -> bool {
+        let Some(i) = self.index(id).filter(|&i| self.colonist_away_on_caravan(i)) else { return false };
+        let name = self.colonists[i].name.clone();
+        self.rt.jail.notes.push(crate::line!("message.foundry_settlements.colonist_on_caravan", "%s is with a caravan.", name));
         true
     }
 
     /// Each tick: the banished leave the camp (the body is dismissed), the rest are shaken.
     pub(crate) fn banish_pass(&mut self, w: &mut dyn super::World, now: u64) {
         for id in std::mem::take(&mut self.rt.banished) {
+            // It may have left with a caravan since the order.
+            if self.held_by_caravan(id) {
+                continue;
+            }
             let Some(i) = self.index(id) else { continue };
             let name = self.colonists[i].name.clone();
             w.dismiss(id);

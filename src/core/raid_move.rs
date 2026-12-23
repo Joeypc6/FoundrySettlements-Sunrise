@@ -197,10 +197,14 @@ fn waypoints(w: &dyn World, point: &Point, buildings: &[Pos]) -> Vec<Pos> {
         .collect()
 }
 
-/// Whether nothing solid is between the two.
+/// Whether nothing solid is between the eyes of two standing at `from` and `to`.
 fn clear_line(w: &dyn World, from: Vec3, to: Vec3) -> bool {
     let eye = |p: Vec3| [p[0], p[1] + 1.5, p[2]];
-    let (a, b) = (eye(from), eye(to));
+    clear_ray(w, eye(from), eye(to))
+}
+
+/// Whether no solid block or door is between the points `a` and `b`.
+pub(super) fn clear_ray(w: &dyn World, a: Vec3, b: Vec3) -> bool {
     let steps = (dist(a, b) * 2.0).ceil().max(1.0);
     (1..steps as u32).all(|i| {
         let t = f64::from(i) / steps;

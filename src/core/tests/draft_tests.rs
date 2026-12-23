@@ -608,6 +608,26 @@ fn a_refused_crossbow_shot_is_retried_with_a_growing_wait() {
 }
 
 #[test]
+fn another_loaded_crossbow_fires_without_the_old_retry_wait() {
+    let (mut camp, mut m, id, at) = crossbow_fight(2);
+    m.crossbow_loaded.insert(id);
+    m.crossbow_refuses = true;
+    run_to(&mut camp, &mut m, at, 0, 131);
+    assert_eq!(m.crossbow_tries, 3, "the first crossbow waits until tick 280");
+    m.crossbow_stamp = 1;
+    camp.run_stage(0, &mut m, at, 132);
+    assert_eq!(m.crossbow_tries, 4, "the other crossbow is tried at once");
+    run_to(&mut camp, &mut m, at, 133, 171);
+    assert_eq!(m.crossbow_tries, 4);
+    camp.run_stage(0, &mut m, at, 172);
+    assert_eq!(m.crossbow_tries, 5, "its wait starts short again");
+    m.crossbow_refuses = false;
+    m.crossbow_stamp = 2;
+    camp.run_stage(0, &mut m, at, 173);
+    assert_eq!(m.shots.len(), 1);
+}
+
+#[test]
 fn a_loaded_crossbow_counts_as_able_to_shoot_without_arrows() {
     let (camp, mut m, id, _) = crossbow_fight(0);
     let target = creature(9, "minecraft:zombie", [17.0, 64.0, 0.5], true);
@@ -842,4 +862,83 @@ fn draw_restarts_for_changed_identity_and_cancels_on_hand_loss() {
     camp.run_stage(0, &mut m, at, 40);
     assert!(camp.bow_draw_cue(id, 40).is_none());
     assert!(m.shots.is_empty());
+}
+
+fn lose(camp: &mut Camp, kind: crate::core::body::Kind, side: crate::core::body::Side) {
+    let body = &mut camp.colonists[0].body;
+    let part = body.find(kind, side).unwrap();
+    body.force_state(part, crate::core::body::State::Missing);
+}
+
+fn holding(m: &mut Mock, id: ColonistId, main: &str) {
+    let worn = m.equipment.entry(id).or_default();
+    worn.insert(Slot::MainHand, main.into());
+    worn.insert(Slot::OffHand, "minecraft:shield".into());
+}
+
+fn carried(m: &Mock, id: ColonistId, item: &str) -> u32 {
+    m.cargo.get(&id).and_then(|cargo| cargo.get(item)).copied().unwrap_or(0)
+}
+
+#[test]
+fn losing_a_hand_puts_the_bow_and_shield_in_the_inventory_once() {
+    use crate::core::body::{Kind, Side};
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    holding(&mut m, id, "minecraft:bow");
+    camp.tick(&mut m);
+    assert_eq!(m.equipment[&id].len(), 2, "two good hands keep both");
+    lose(&mut camp, Kind::Hand, Side::Left);
+    for _ in 0..3 {
+        m.advance();
+        camp.tick(&mut m);
+    }
+    assert!(!m.equipment[&id].contains_key(&Slot::MainHand));
+    assert!(!m.equipment[&id].contains_key(&Slot::OffHand));
+    assert_eq!((carried(&m, id, "minecraft:bow"), carried(&m, id, "minecraft:shield")), (1, 1));
+}
+
+#[test]
+fn one_hand_keeps_a_one_handed_weapon_and_no_hand_keeps_nothing() {
+    use crate::core::body::{Kind, Side};
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    holding(&mut m, id, "minecraft:iron_sword");
+    lose(&mut camp, Kind::Arm, Side::Right);
+    camp.release_lost_hands(0, &mut m);
+    assert_eq!(m.equipment[&id].get(&Slot::MainHand).map(String::as_str), Some("minecraft:iron_sword"));
+    assert_eq!(carried(&m, id, "minecraft:shield"), 1);
+    lose(&mut camp, Kind::Arm, Side::Left);
+    camp.release_lost_hands(0, &mut m);
+    assert!(m.equipment[&id].is_empty());
+    assert_eq!((carried(&m, id, "minecraft:iron_sword"), carried(&m, id, "minecraft:shield")), (1, 1));
+}
+
+#[test]
+fn the_light_shown_in_a_lost_hand_never_becomes_an_item() {
+    use crate::core::body::{Kind, Side};
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    m.equipment.entry(id).or_default().insert(Slot::OffHand, "minecraft:torch".into());
+    lose(&mut camp, Kind::Arm, Side::Left);
+    camp.release_lost_hands(0, &mut m);
+    assert_eq!(carried(&m, id, "minecraft:torch"), 0);
+    let light = crate::core::lights::colonist_carried_light(&camp, &camp.colonists[0], &m).expect("the torch still shines");
+    assert_eq!(light.offhand_item, None, "the lights pass takes the torch away");
+}
+
+#[test]
+fn one_hand_takes_up_a_sword_but_not_a_bow() {
+    use crate::core::body::{Kind, Side};
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    let carried_now = m.cargo.entry(id).or_default();
+    carried_now.insert("minecraft:bow".into(), 1);
+    carried_now.insert("minecraft:iron_sword".into(), 1);
+    lose(&mut camp, Kind::Hand, Side::Left);
+    let body = &camp.colonists[0].body;
+    let min = crate::core::hand_use::MIN_HAND_EFFICIENCY;
+    assert!(crate::core::hand_use::equip(body, &mut m, id, Slot::MainHand, Some("minecraft:bow"), min).is_err());
+    assert!(crate::core::hand_use::equip(body, &mut m, id, Slot::MainHand, Some("minecraft:iron_sword"), min).is_ok());
+    assert_eq!(carried(&m, id, "minecraft:bow"), 1);
 }

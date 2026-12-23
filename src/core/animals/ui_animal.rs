@@ -243,13 +243,14 @@ fn training_rows(b: &mut Rows, a: &AnimalLive, manage: bool) {
 
 fn action_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive, manage: bool) {
     let uuid = a.uuid;
+    let caravan = camp.animal_on_caravan(uuid);
     b.push(Row::Header(key("animal_actions")));
     if matches!(a.data.owner, Some(Owner::Colony(_))) {
         let row = camp.herd.iter().find(|r| r.uuid == uuid);
         let marked = row.is_some_and(|r| r.marks.slaughter);
         let tip = a.data.bonded.is_some().then(|| key("herd_bonded_confirm"));
         let label = key(if a.slaughter_armed { "animal_slaughter_again" } else { "animals_slaughter" });
-        button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage && row.is_some(), marked);
+        button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage && row.is_some() && (marked || !caravan), marked);
     } else {
         if may_give(camp, player, a.op, &a.data) {
             button(b, None, key("animals_give"), Some(key("animal_give_tip")), Click::Animal(AnimalClick::GiveToColony { uuid }), true, false);
@@ -262,7 +263,7 @@ fn action_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive, manage: 
         }
     }
     let label = key(if a.release_armed { "animal_release_again" } else { "animals_release" });
-    button(b, None, label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), manage, a.release_armed);
+    button(b, None, label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), manage && !caravan, a.release_armed);
 }
 
 fn paper_view(camp: &Camp, player: u128, manage: bool, title: Txt, sub: Txt, rows: Vec<Row>, back: bool, scroll: u16) -> View {
@@ -329,10 +330,10 @@ pub(crate) fn hut_view(camp: &Camp, wp: u32, player: u128, live: &Live, scroll: 
             button(&mut b, None, key("animals_train"), None, Click::Animal(AnimalClick::Train { uuid }), may && (trains || wanted), wanted);
         }
         let tip = data.bonded.is_some().then(|| key("herd_bonded_confirm"));
-        button(&mut b, None, key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), may, animal.marks.slaughter);
+        button(&mut b, None, key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), may && (animal.marks.slaughter || !camp.animal_on_caravan(uuid)), animal.marks.slaughter);
         let armed = live.release_armed.contains(&uuid);
         let label = key(if armed { "animal_release_again" } else { "animals_release" });
-        button(&mut b, None, label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), may, armed);
+        button(&mut b, None, label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), may && !camp.animal_on_caravan(uuid), armed);
     }
     if herd.len() > HUT_ANIMALS {
         let more = (herd.len() - HUT_ANIMALS).to_string();

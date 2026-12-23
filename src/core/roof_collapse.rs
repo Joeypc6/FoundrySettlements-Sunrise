@@ -1,7 +1,8 @@
 //! EV15: a wide roof with no wall or pillar near enough sags, then falls.
 
 use super::camp::{Camp, block_of};
-use super::damage::Cause;
+use super::damage::{Cause, Seen};
+use super::mobs::enderman::TERRAIN_KEY;
 use super::recreation::roll;
 use super::{Pos, World};
 use crate::line;
@@ -12,6 +13,8 @@ use std::collections::{BTreeMap, HashSet};
 pub const SPAN: i32 = 6;
 pub const WARNING_TICKS: u64 = 6_000;
 pub const DAMAGE: f32 = 14.0;
+/// How far below the roof someone can stand and be hit.
+const DROP: i32 = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sagging {
@@ -78,6 +81,13 @@ impl Camp {
         true
     }
 
+    fn record_fallen(&mut self, w: &dyn World, pos: Pos) {
+        let Some((block, props)) = w.full_state(pos) else { return };
+        if super::damage::ghostable(&block, &props) {
+            self.record_removed(TERRAIN_KEY, vec![Seen { pos, block, props, turned: false }], w.time());
+        }
+    }
+
     pub(crate) fn roof_collapse_step(&mut self, w: &mut dyn World, now: u64) {
         let Some(sag) = &self.trade.events.sagging_roof else {
             return;
@@ -105,7 +115,10 @@ impl Camp {
                 continue;
             }
             // Recorded before it goes, so the repair system can read the block.
-            self.damage(&*w, pos, Cause::Other);
+            if !self.damage(&*w, pos, Cause::Other) && self.footprint(pos).is_none() {
+                // A roof no blueprint covers is repaired block by block, as colony land.
+                self.record_fallen(&*w, pos);
+            }
             if w.clear_block(pos, &id).is_ok() {
                 fallen.push(pos);
             }
@@ -122,6 +135,7 @@ impl Camp {
                 f[0] == p[0] && f[2] == p[2] && p[1] < f[1] && self.rt.rooms.room_at(p).is_some()
             })
         };
+        self.crush_others(w, &fallen, &under);
         let hit: Vec<_> = self
             .colonists
             .iter()
@@ -134,6 +148,22 @@ impl Camp {
             c.body
                 .damage(&mut c.body_rng, DAMAGE, super::body::Damage::Blunt);
             self.sync_body(i, w, now);
+        }
+    }
+}
+
+impl Camp {
+    /// Everyone but the colonists (guests, raiders, players, animals) under what fell.
+    fn crush_others(&self, w: &mut dyn World, fallen: &[Pos], under: &dyn Fn(Pos) -> bool) {
+        let span = |i: usize| {
+            let at = fallen.iter().map(|p| p[i]);
+            (at.clone().min().unwrap_or_default(), at.max().unwrap_or_default())
+        };
+        let [x, y, z] = [span(0), span(1), span(2)];
+        for (uuid, pos) in w.living_in([x.0, y.0 - DROP, z.0], [x.1, y.1, z.1]) {
+            if under(block_of(pos)) && !self.colonists.iter().any(|c| c.uuid == uuid) {
+                w.raider_hurt(uuid, DAMAGE);
+            }
         }
     }
 }

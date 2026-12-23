@@ -301,6 +301,8 @@ pub const KNOWN: &[&ThoughtDef] = &[
     &super::death_thoughts::ENJOYED_OPERATION,
     &super::death_thoughts::HELD_OFF_RAID,
     &super::death_thoughts::RAIDERS_BROKE_US,
+    &super::death_thoughts::RAID_PAID_OFF,
+    &super::death_thoughts::RAID_FAILED,
     &super::kidnap::KIDNAPPED_COLONIST,
     &super::kidnap::KIDNAPPED_FRIEND,
     &super::kidnap::HOME_COLONIST,
@@ -368,7 +370,7 @@ pub struct Thought {
 }
 
 impl Thought {
-    fn active(&self, now: u64) -> bool {
+    pub(crate) fn active(&self, now: u64) -> bool {
         self.until > now
     }
 }

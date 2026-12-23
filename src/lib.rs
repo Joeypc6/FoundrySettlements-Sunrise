@@ -235,12 +235,14 @@ impl Hooks for Mod {
             engine::power::sync_converter_recipe(host);
             engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
+            engine::caravan_commands::open_windows(host);
             engine::potion_execution::tick(host);
             engine::village_extras::grant_advancements(host);
         }
     }
 
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
+        engine::raid_damage::note_kind(&*host, event.subject, event.kind);
         if event.kind == engine::COLONIST {
             engine::colonist_joined(host, event.subject);
             engine::prison_camp_world::joined(&*host, event.subject, event.kind);
@@ -385,6 +387,8 @@ impl Hooks for Mod {
             return Flow::Cancel;
         }
         engine::unarmed::incoming(event);
+        // Before bow_identity, whose penetration also scales the raider's own armour.
+        engine::raid_damage::replace_worn_armour(&*level, event);
         engine::bow_identity::incoming(&*level, event);
         engine::taint::incoming(event);
         engine::armour_data::replace_native_armour(event);
@@ -424,6 +428,11 @@ impl Hooks for Mod {
             let health = level.victim().and_then(|v| v.health());
             engine::colonist_damage(event.entity, health, &mut event.container);
         }
+        engine::raid_damage::armour_roll(level, event);
+    }
+
+    fn living_equipment_change(&self, host: &mut dyn ServerHost, event: &mut LivingEquipmentChangeEvent<'_>) {
+        engine::raid_damage::equipment_changed(&*host, event.entity);
     }
 
     /// Hits on colonists feed their memories and their feelings about players (resolved next tick).
@@ -753,6 +762,10 @@ impl Hooks for Mod {
     /// TS4: no armor stand or allay takes a body part.
     fn entity_interact(&self, mut host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
         if let Some(result) = engine::draft::entity_interact(&mut host, event) {
+            return Some(result);
+        }
+        // #412: before the animals, so food in hand loads a led pack animal instead of feeding it.
+        if let Some(result) = engine::caravan_commands::entity_interact(&mut host, event) {
             return Some(result);
         }
         if let Some(result) = engine::animals::entity_interact(&mut host, event) {

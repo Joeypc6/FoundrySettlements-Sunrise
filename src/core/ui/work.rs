@@ -5,16 +5,28 @@ use super::ids::{Act, Id};
 use super::paper::targets;
 use super::view::{Body, Txt, View};
 use super::wire::{MAX_STR, Reader, Writer};
-use crate::core::camp::Camp;
+use crate::core::camp::{Camp, Colonist};
 use crate::core::hall::shown_priority;
+use crate::core::hand_use;
 use crate::core::passions::Passion;
+use crate::core::people::Trait;
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Screen};
-use crate::core::{WORKS, Work};
+use crate::core::rules::Rules;
+use crate::core::{Slot, WORKS, Work};
 
 pub const MAX_WORK_ROWS: usize = 300;
 const ROW_BUDGET: usize = 26_000;
 const NOT_HIRED: u8 = u8::MAX;
+
+/// Whether the game refuses every job of `work` to `c`, as `Camp::choose` and `Camp::can_fight` do.
+pub fn cant_do(rules: &Rules, c: &Colonist, work: Work) -> bool {
+    match work {
+        Work::Mine | Work::Hunt | Work::Fish => hand_use::check_equip(&c.body, Slot::MainHand, Some("tool"), hand_use::threshold(rules)).is_err(),
+        Work::Firefight => c.has(Trait::Pyromaniac),
+        _ => false,
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkRow {
@@ -27,6 +39,14 @@ pub struct WorkRow {
     pub prio: [u8; WORKS],
     pub skill: [u8; WORKS],
     pub passion: [Passion; WORKS],
+    /// One bit per `Work::ALL` index: the colonist can never do that work as they are.
+    pub cant: u32,
+}
+
+impl WorkRow {
+    pub fn cant(&self, i: usize) -> bool {
+        self.cant & (1 << i) != 0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,13 +69,14 @@ impl WorkView {
             w.u8(row.hired.unwrap_or(NOT_HIRED));
             row.prio.iter().chain(&row.skill).for_each(|v| w.u8(*v));
             row.passion.iter().for_each(|p| w.u8(*p as u8));
+            w.u32(row.cant);
         }
     }
 
     pub(super) fn read(r: &mut Reader) -> Option<WorkView> {
         let simple = r.bool()?;
         let more = r.u16()?;
-        let n = r.count(4 + 3 * WORKS)?;
+        let n = r.count(8 + 3 * WORKS)?;
         if n > MAX_WORK_ROWS {
             return None;
         }
@@ -68,7 +89,7 @@ impl WorkView {
                 w if usize::from(w) < WORKS => Some(w),
                 _ => return None,
             };
-            let mut row = WorkRow { name, child, hired, prio: [0; WORKS], skill: [0; WORKS], passion: [Passion::None; WORKS] };
+            let mut row = WorkRow { name, child, hired, prio: [0; WORKS], skill: [0; WORKS], passion: [Passion::None; WORKS], cant: 0 };
             for v in &mut row.prio {
                 *v = r.u8().filter(|p| *p <= 4)?;
             }
@@ -83,6 +104,7 @@ impl WorkView {
                     _ => return None,
                 };
             }
+            row.cant = r.u32().filter(|v| v >> WORKS == 0)?;
             rows.push(row);
         }
         Some(WorkView { simple, more, rows })
@@ -93,7 +115,7 @@ pub fn view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
     let mut t = targets(Screen::Work, Vec::new());
     let (mut rows, mut more, mut bytes) = (Vec::new(), 0u16, 0);
     for c in camp.colonists.iter().filter(|c| c.prisoner.is_none()) {
-        bytes += 4 + c.name.len().min(MAX_STR) + 3 * WORKS;
+        bytes += 8 + c.name.len().min(MAX_STR) + 3 * WORKS;
         if rows.len() == MAX_WORK_ROWS || bytes > ROW_BUDGET {
             more = more.saturating_add(1);
             continue;
@@ -106,6 +128,7 @@ pub fn view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
             prio: Work::ALL.map(|w| shown_priority(c, w)),
             skill: Work::ALL.map(|w| c.skill(w).min(255) as u8),
             passion: Work::ALL.map(|w| c.passions.get(w)),
+            cant: Work::ALL.iter().filter(|w| cant_do(&camp.rt.rules, c, **w)).fold(0u32, |bits, w| bits | 1 << w.index()),
         });
     }
     let view = View {

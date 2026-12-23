@@ -622,6 +622,10 @@ impl Camp {
     /// Starts a break (a forced one too: `target` for a rage). False when it can't (a rage with
     /// nobody to go for).
     pub fn start_break(&mut self, i: usize, w: &mut dyn World, kind: BreakKind, tier: Tier, target: Option<Target>, cause: Cause, now: u64) -> bool {
+        // Out with a caravan there is nobody here to break, and a walk-out would leave them behind.
+        if self.colonist_away_on_caravan(i) {
+            return false;
+        }
         let id = self.colonists[i].id;
         let mut target = target;
         if kind == BreakKind::MurderousRage && target.is_none() {

@@ -54,7 +54,7 @@ impl Camp {
             return;
         }
         // The restock never takes a slot the job needs, nor the last one.
-        let claimed = job_stages.iter().filter(|s| matches!(s.action, Action::Take { .. } | Action::PickUp { .. })).count();
+        let claimed = job_stages.iter().filter(|s| matches!(s.action, Action::Take { .. } | Action::TakeSturdiest { .. } | Action::PickUp { .. })).count();
         let mut slots = w.cargo_free_slots(c.id).saturating_sub(claimed.saturating_add(1));
         if slots == 0 {
             return;

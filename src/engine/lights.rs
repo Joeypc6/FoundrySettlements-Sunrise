@@ -410,7 +410,7 @@ fn gather_snapshot(host: &dyn ServerHost, level: LevelRef, time: u64) -> SyncSna
         let mut burning = Vec::new();
         for camp in &s.camps {
             visuals.extend(lights::camp_colored_lights(camp, settings));
-            visuals.extend(lights::festival_light(camp, settings, time));
+            visuals.extend(lights::festival_lights(camp, settings, time));
             for c in &camp.colonists {
                 let Some(e) = level.entity_by_uuid(host, EntityUuid(c.uuid)) else {
                     continue;

@@ -429,6 +429,9 @@ pub fn take_colonist(camp: &mut Camp, w: &mut dyn World, id: ColonistId, faction
     if camp.colonists[i].prisoner.is_some() || camp.colonists[i].is_child(now) {
         return Err(line!("error.foundry_settlements.captive_cannot_take", "Prisoners and children cannot be taken."));
     }
+    if camp.colonist_away_on_caravan(i) {
+        return Err(line!("message.foundry_settlements.colonist_on_caravan", "%s is with a caravan.", camp.colonists[i].name.clone()));
+    }
     let at = w
         .colonist_pos(id)
         .map(|p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32])
