@@ -1042,7 +1042,7 @@
   "message.foundry_settlements.rage_leader_warning": "احذر! فقد %s أعصابه وهو قادم إليك!",
   "message.foundry_settlements.banished": "نُفي %s من المخيم.",
   "message.foundry_settlements.banish_ordered": "سيُنفى %s.",
-  "message.foundry_settlements.banish_refused": "لا يمكن نفي %s (سجين أو مغادر بالفعل).",
+  "message.foundry_settlements.banish_refused": "لا يمكن نفي %s (سجين أو مع قافلة أو مغادر بالفعل).",
   "message.foundry_settlements.ran_wild": "هرب %s إلى البرية ورحل.",
   "message.foundry_settlements.gave_up": "استسلم %s وغادر المخيم.",
   "message.foundry_settlements.no_break_kind": "لا يوجد انهيار %s (جرّب sad_wander، food_binge، hide، insult، tantrum، daze، bender، berserk، run_wild، fire، give_up، rage، rage_leader، catatonic).",
@@ -4788,5 +4788,7 @@
   "thought.foundry_settlements.raid_paid_off": "أتت غارتنا بثمارها",
   "thought.foundry_settlements.raid_failed": "فشلت غارتنا",
   "screen.foundry_settlements.pen_grass": "العشب للأكل",
-  "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية"
+  "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية",
+  "message.foundry_settlements.animal_on_caravan": "هذا الحيوان مع قافلة.",
+  "message.foundry_settlements.colonist_on_caravan": "%s مع قافلة."
 }

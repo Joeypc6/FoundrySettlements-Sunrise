@@ -1042,7 +1042,7 @@
   "message.foundry_settlements.rage_leader_warning": "Dikkat! %s çileden çıktı ve sana geliyor!",
   "message.foundry_settlements.banished": "%s kamptan sürgün edildi.",
   "message.foundry_settlements.banish_ordered": "%s sürgün edilecek.",
-  "message.foundry_settlements.banish_refused": "%s sürgün edilemez (mahkûm veya zaten ayrılıyor).",
+  "message.foundry_settlements.banish_refused": "%s sürgün edilemez (mahkûm, kervanda veya zaten ayrılıyor).",
   "message.foundry_settlements.ran_wild": "%s yabana kaçtı, artık yok.",
   "message.foundry_settlements.gave_up": "%s vazgeçip kamptan ayrıldı.",
   "message.foundry_settlements.no_break_kind": "Kriz türü yok: %s (dene: sad_wander, food_binge, hide, insult, tantrum, daze, bender, berserk, run_wild, fire, give_up, rage, rage_leader, catatonic).",
@@ -4788,5 +4788,7 @@
   "thought.foundry_settlements.raid_paid_off": "Baskınımız işe yaradı",
   "thought.foundry_settlements.raid_failed": "Baskınımız başarısız oldu",
   "screen.foundry_settlements.pen_grass": "Otlanacak çim",
-  "status.foundry_settlements.hive_nearby": "Kovandan uzak duruyor"
+  "status.foundry_settlements.hive_nearby": "Kovandan uzak duruyor",
+  "message.foundry_settlements.animal_on_caravan": "O hayvan bir kervanla yolda.",
+  "message.foundry_settlements.colonist_on_caravan": "%s bir kervanla yolda."
 }
