@@ -892,15 +892,16 @@ impl Camp {
             Action::Carry { patient: p, to } if p != patient.id.0 => Some(to),
             _ => None,
         }));
-        // FIRE-F4: never into a burning room.
-        if let Some(bed) = self.hospital_beds().into_iter().find(|b| !held.contains(b) && !self.burning_near(*b)) {
-            return Some(bed);
-        }
-        if let Some(bed) = patient.bed.filter(|b| !self.burning_near(*b)) {
-            return Some(bed);
-        }
         let owned: Vec<Pos> = self.colonists.iter().filter(|o| o.id != patient.id).filter_map(|o| o.bed).collect();
-        self.rt.beds.iter().copied().filter(|b| !held.contains(b) && !owned.contains(b) && !self.burning_near(*b)).min_by_key(|b| manhattan(*b, from))
+        let pick = |by_hive: bool| {
+            // FIRE-F4: never into a burning room.
+            let open = |b: Pos| !self.burning_near(b) && (by_hive || !super::infest::near_hive(self, b));
+            self.hospital_beds().into_iter().find(|&b| !held.contains(&b) && open(b))
+                .or_else(|| patient.bed.filter(|&b| open(b)))
+                .or_else(|| self.rt.beds.iter().copied().filter(|&b| !held.contains(&b) && !owned.contains(&b) && open(b)).min_by_key(|b| manhattan(*b, from)))
+        };
+        // A bed by a hive is the last resort: only a guard may carry there.
+        pick(false).or_else(|| pick(true))
     }
 
     fn plan_research(&self, w: &dyn World, board: &mut Vec<Job>) {
@@ -1068,7 +1069,7 @@ impl Camp {
                 for _ in 0..*times {
                     stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, 10));
                 }
-                let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
+                let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));
                 if let Some(super::RecipeExecution::Looming(step)) = &recipe.execution {
                     for kept in step.kept_items() {
@@ -1195,7 +1196,7 @@ impl Camp {
                     reserved.push((src, item.clone(), n));
                     stages.push(Stage::timed(at, Action::Put { to: at, face: *face, item: item.clone(), count: n }, 10));
                 } else {
-                    let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
+                    let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
                     stages.push(Stage::timed(at, Action::Take { from: at, face: *face, item: item.clone(), count: *count, plain: false }, 10));
                     stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *count }));
                 }
