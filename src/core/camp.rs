@@ -3883,7 +3883,7 @@ impl Camp {
 
     pub(crate) fn plan_cooking(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let jelly_cook = super::infest::jelly::cook_recipe();
-        let meals: u32 = COOKABLE.iter().map(|(_, out)| out).chain(["minecraft:bread"].iter()).filter(|out| !self.diet.forbids(out)).map(|out| self.stock(w, out)).sum();
+        let meals = self.cooked_meals(w);
         let stock_items = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys()).collect::<std::collections::BTreeSet<_>>();
         let is_prior_input = |item: &str| COOKABLE.iter().any(|(raw, _)| *raw == item) || jelly_cook.iter().any(|(raw, _)| *raw == item);
         let is_cooked_output = |item: &str| COOKABLE.iter().chain(jelly_cook.iter()).any(|(_, cooked)| *cooked == item);

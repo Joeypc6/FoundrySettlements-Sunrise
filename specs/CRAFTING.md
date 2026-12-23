@@ -13,7 +13,7 @@ Checked offline or read from the code; nothing here is verified in the game yet.
 | `minecraft:brewing` | Not by recipe jobs | Adapter for the brewing stand and potion contents |
 | `ae2:inscriber` | Machine batch; presses swap between steps (`craft_pack_tests`) | Live check of the slot sides |
 | `ae2:charger` | Machine batch (`craft_pack_tests`) | Live check of the slot |
-| `powah:energizing` | Machine batch, one run with one item per slot, amounts come from the #707 decoder | Splitting larger orders into single batches |
+| `powah:energizing` | Machine batches of one run with one item per slot, amounts come from the #707 decoder | |
 | `advanced_ae:reaction` | No | Data adapter: fluid input |
 | `ae2:transform`, `ae2:entropy` | No: made in the world, not in a machine | An in-world adapter |
 | `ae2:matter_cannon` | No: an ammo table with no product | Nothing |

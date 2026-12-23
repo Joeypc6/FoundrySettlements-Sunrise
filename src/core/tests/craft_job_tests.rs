@@ -1,12 +1,16 @@
 use super::*;
 use crate::core::craft_permission::Answer;
-use crate::core::recipes::jobs::{CraftError, Requester};
+use crate::core::ToolKind;
+use crate::core::recipes::jobs::{CraftError, Requester, StepKind};
+use crate::core::recipes::run::MachineBatch;
 use crate::core::recipes::{
     BlockId, Consumption, Ingredient, Input, Metadata, Output, Recipe as GraphRecipe, RecipeGraph,
     RecipeRegistry, TagSnapshot,
 };
 
 const TABLE: Pos = [-5, 64, -5];
+const PRESS: Pos = [-5, 64, 5];
+const MOLD: &str = "test:mold";
 
 fn exact(id: &str) -> Ingredient {
     Ingredient::Item {
@@ -124,20 +128,34 @@ fn two_colonists_share_a_tree() {
     assert_eq!(total(&m, "test:ore") + total(&m, "test:plate"), 0);
 }
 
-#[test]
-fn a_mold_shared_by_two_machine_steps_is_held_once_and_returned() {
-    const PRESS: Pos = [-5, 64, 5];
-    const MOLD: &str = "test:mold";
-    let (mut m, mut camp) = setup(1);
+fn publish(m: &mut Mock, recipes: Vec<GraphRecipe>) {
+    let graph = RecipeGraph {
+        generation: 1,
+        recipes,
+        diagnostics: Vec::new(),
+    };
+    let tags = TagSnapshot::new(1, Default::default(), Default::default());
+    m.registry = RecipeRegistry::new(graph, tags)
+        .ok()
+        .map(std::sync::Arc::new);
+}
+
+fn machine(m: &mut Mock, camp: &mut Camp, block: &str) {
     camp.colonists[0].priorities.set(Work::Operate, 1);
     m.blocks.insert(
         PRESS,
         BlockView::Block {
-            id: "ae2:inscriber".into(),
+            id: block.into(),
             mature: false,
         },
     );
     m.containers.insert(PRESS, Counts::new());
+}
+
+/// An inscriber that casts ore into a cast and the cast into a rod, with one mold.
+fn presses() -> (Mock, Camp) {
+    let (mut m, mut camp) = setup(1);
+    machine(&mut m, &mut camp, "ae2:inscriber");
     let press = |id: &str, input: &str, output: &str| {
         let mut r = recipe(id, &[(input, 1), (MOLD, 1)], output);
         r.kind = "ae2:inscriber".into();
@@ -145,19 +163,20 @@ fn a_mold_shared_by_two_machine_steps_is_held_once_and_returned() {
         r.inputs.as_mut().unwrap()[1].consumption = Consumption::Reusable;
         r
     };
-    let graph = RecipeGraph {
-        generation: 1,
-        recipes: vec![
+    publish(
+        &mut m,
+        vec![
             press("test:d", "test:ore", "test:cast"),
             press("test:e", "test:cast", "test:rod"),
         ],
-        diagnostics: Vec::new(),
-    };
-    let tags = TagSnapshot::new(1, Default::default(), Default::default());
-    m.registry = RecipeRegistry::new(graph, tags)
-        .ok()
-        .map(std::sync::Arc::new);
+    );
     stock(&mut m, MOLD, 1);
+    (m, camp)
+}
+
+#[test]
+fn a_mold_shared_by_two_machine_steps_is_held_once_and_returned() {
+    let (mut m, mut camp) = presses();
     camp.request_craft_job(&m, "test:rod", 1, Requester::Player(1))
         .unwrap();
     assert_eq!(camp.craft_jobs[0].held.get(MOLD), Some(&1));
@@ -181,4 +200,213 @@ fn a_mold_shared_by_two_machine_steps_is_held_once_and_returned() {
         && in_stock(m, "test:rod") == 1
         && in_stock(m, MOLD) == 1));
     assert_eq!(camp.stock(&m, MOLD), 1);
+}
+
+#[test]
+fn a_mold_in_the_machine_does_not_also_hold_the_spare() {
+    let (mut m, mut camp) = presses();
+    stock(&mut m, MOLD, 1);
+    camp.request_craft_job(&m, "test:cast", 1, Requester::Player(1))
+        .unwrap();
+    assert_eq!(camp.stock(&m, MOLD), 1, "one of the two is held");
+    assert!(run(&mut camp, &mut m, 3000, |_, m| m.containers[&PRESS].get(MOLD)
+        == Some(&1)
+        && m.containers[&PRESS].get("test:ore") == Some(&1)));
+    camp.hold_craft_stock(&m);
+    assert_eq!(camp.stock(&m, MOLD), 1, "the spare stays free");
+}
+
+#[test]
+fn a_silent_powered_machine_marks_its_run() {
+    let (mut m, mut camp) = presses();
+    camp.start_machine_run(MachineBatch {
+        machine: "ae2:inscriber".into(),
+        inputs: vec![("test:ore".into(), 1)],
+        outputs: vec![("test:cast".into(), 1)],
+        ticks: 200,
+        powered: true,
+        reusable: Vec::new(),
+    });
+    assert!(!camp.station_unpowered("ae2:inscriber"));
+    assert!(run(&mut camp, &mut m, 3000, |c, _| c.station_unpowered("ae2:inscriber")));
+}
+
+#[test]
+fn an_order_over_one_hand_batch_is_split_and_finished() {
+    let (mut m, mut camp) = setup(2);
+    stock(&mut m, "test:ore", 129);
+    camp.request_craft_job(&m, "test:plate", 130, Requester::Player(1))
+        .unwrap();
+    let sizes: Vec<usize> = camp.craft_jobs[0]
+        .steps
+        .iter()
+        .map(|s| match &s.kind {
+            StepKind::Hand { runs, .. } => runs.len(),
+            StepKind::Machine { .. } => 0,
+        })
+        .collect();
+    assert_eq!(sizes, [64, 64, 2]);
+    assert!(run(&mut camp, &mut m, 8000, |c, m| c.craft_jobs.is_empty()
+        && in_stock(m, "test:plate") == 130));
+}
+
+#[test]
+fn each_hand_craft_gets_one_of_every_ingredient() {
+    let (mut m, mut camp) = setup(1);
+    stock(&mut m, "test:plate", 2);
+    stock(&mut m, "test:wire", 2);
+    camp.request_craft_job(&m, "test:gear", 2, Requester::Player(1))
+        .unwrap();
+    let StepKind::Hand { runs, .. } = &camp.craft_jobs[0].steps[0].kind else {
+        panic!("a hand step")
+    };
+    let one = vec![("test:plate".to_owned(), 1), ("test:wire".to_owned(), 1)];
+    assert_eq!(runs, &vec![one.clone(), one]);
+}
+
+#[test]
+fn an_orb_order_of_three_runs_is_done_as_three_single_batches() {
+    let (mut m, mut camp) = setup(1);
+    machine(&mut m, &mut camp, "powah:energizing_orb");
+    let mut orb = recipe(
+        "test:orb",
+        &[("test:ore", 1), ("test:wire_raw", 1)],
+        "test:crystal",
+    );
+    orb.kind = "powah:energizing".into();
+    orb.station = Some(BlockId("powah:energizing_orb".into()));
+    orb.energy = Some(100);
+    publish(&mut m, vec![orb]);
+    stock(&mut m, "test:ore", 2);
+    stock(&mut m, "test:wire_raw", 2);
+    camp.request_craft_job(&m, "test:crystal", 3, Requester::Player(1))
+        .unwrap();
+    assert_eq!(camp.craft_jobs[0].steps.len(), 3);
+    for _ in 0..3 {
+        assert!(run(&mut camp, &mut m, 3000, |_, m| {
+            let inside = &m.containers[&PRESS];
+            inside.get("test:ore") == Some(&1) && inside.get("test:wire_raw") == Some(&1)
+        }));
+        let inside = m.containers.get_mut(&PRESS).unwrap();
+        inside.clear();
+        add(inside, "test:crystal", 1);
+    }
+    assert!(run(&mut camp, &mut m, 3000, |c, m| c.craft_jobs.is_empty()
+        && in_stock(m, "test:crystal") == 3));
+}
+
+#[test]
+fn a_tool_is_the_smiths_work_and_the_crafters_when_nobody_smiths() {
+    let (mut m, mut camp) = setup(1);
+    publish(
+        &mut m,
+        vec![recipe(
+            "test:pick",
+            &[("test:ore", 3)],
+            "minecraft:iron_pickaxe",
+        )],
+    );
+    stock(&mut m, "test:ore", 2);
+    camp.request_craft_job(&m, "minecraft:iron_pickaxe", 1, Requester::Player(1))
+        .unwrap();
+    let board = |camp: &mut Camp, m: &Mock| {
+        let mut board = Vec::new();
+        camp.plan_craft_jobs(m, &mut board);
+        board.into_iter().map(|j| j.key).collect::<Vec<_>>()
+    };
+    let work = |keys: &[JobKey]| keys.iter().map(JobKey::work).collect::<Vec<_>>();
+    let smiths = board(&mut camp, &m);
+    assert_eq!(work(&smiths), [Work::Smith]);
+    let id = camp.colonists[0].id;
+    camp.rt.claims.insert(smiths[0].clone(), id);
+    camp.colonists[0].priorities.set(Work::Smith, 0);
+    assert_eq!(board(&mut camp, &m), smiths, "a claimed step keeps its key");
+    camp.rt.claims.clear();
+    assert_eq!(work(&board(&mut camp, &m)), [Work::Craft]);
+}
+
+#[test]
+fn a_wanted_tool_is_crafted_through_its_whole_chain_once_allowed() {
+    let (mut m, mut camp) = setup(1);
+    publish(
+        &mut m,
+        vec![
+            recipe(
+                "test:planks",
+                &[("minecraft:oak_log", 1)],
+                "minecraft:oak_planks",
+            ),
+            recipe(
+                "test:pick",
+                &[("minecraft:oak_planks", 3)],
+                "minecraft:wooden_pickaxe",
+            ),
+        ],
+    );
+    stock(&mut m, "minecraft:oak_log", 3);
+    camp.rt.tool_demand.insert(ToolKind::Pickaxe, 1);
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    assert!(camp.craft_jobs.is_empty(), "nobody has allowed it yet");
+    camp.answer_craft("minecraft:oak_planks", Some(Answer::Allowed));
+    camp.answer_craft("minecraft:wooden_pickaxe", Some(Answer::Allowed));
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    assert_eq!(camp.craft_jobs.len(), 1);
+    assert_eq!(camp.craft_jobs[0].item, "minecraft:wooden_pickaxe");
+    assert_eq!(camp.craft_jobs[0].steps.len(), 2);
+}
+
+#[test]
+fn a_huts_food_request_becomes_a_craft_job() {
+    let (mut m, mut camp) = setup(1);
+    let order = camp
+        .place_order(
+            crate::core::blueprint::hut(Work::Cook, 1),
+            [40, 64, 40],
+            0,
+            None,
+            &[],
+            None,
+        )
+        .unwrap();
+    camp.finish_order(order, 1);
+    publish(
+        &mut m,
+        vec![recipe(
+            "test:hay",
+            &[("minecraft:hay_block", 1)],
+            "minecraft:wheat",
+        )],
+    );
+    stock(&mut m, "minecraft:hay_block", 4);
+    camp.answer_craft("minecraft:wheat", Some(Answer::Allowed));
+    crate::core::modules::sync_requests(&mut camp, &Counts::new(), 0);
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    let jobs: Vec<(&str, u32)> = camp
+        .craft_jobs
+        .iter()
+        .map(|j| (j.item.as_str(), j.count))
+        .collect();
+    assert_eq!(jobs, [("minecraft:wheat", 4)]);
+}
+
+#[test]
+fn a_colony_short_of_meals_orders_bread() {
+    let (mut m, mut camp) = setup(1);
+    publish(
+        &mut m,
+        vec![recipe(
+            "test:bread",
+            &[("minecraft:wheat", 3)],
+            "minecraft:bread",
+        )],
+    );
+    stock(&mut m, "minecraft:wheat", 24);
+    camp.answer_craft("minecraft:bread", Some(Answer::Allowed));
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    let jobs: Vec<(&str, u32)> = camp
+        .craft_jobs
+        .iter()
+        .map(|j| (j.item.as_str(), j.count))
+        .collect();
+    assert_eq!(jobs, [("minecraft:bread", 8)]);
 }
