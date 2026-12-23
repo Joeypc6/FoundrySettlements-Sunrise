@@ -39,6 +39,8 @@ struct Trip {
     supply: Option<String>,
     /// The item of a vehicle this trip set down, returned when the trip ends.
     placed: Option<ItemStack>,
+    /// A boat found on open water after a reload, sailing to shore whatever the colonist's job wants.
+    adrift: bool,
 }
 
 #[derive(Default)]
@@ -62,7 +64,7 @@ pub fn block_walk(level: LevelRef, rider: u128, target: Pos) -> bool {
         else {
             return false;
         };
-        if !follow_goal(trip, target) {
+        if !trip.adrift && !follow_goal(trip, target) {
             trip.exit_requested = true;
         }
         true
@@ -179,18 +181,22 @@ fn nearby(
     found
 }
 
+/// Vehicles a colonist is already going for or riding.
+fn reserved_vehicles(nav: &Nav) -> Vec<u128> {
+    nav.trips.iter().map(|t| t.vehicle).filter(|v| *v != 0).collect()
+}
+
 fn free_vehicle(
     host: &mut dyn ServerHost,
     level: LevelRef,
     e: EntityRef,
     want: fn(&str) -> bool,
-    taken: &[u128],
 ) -> bool {
     let id = super::kind_of(&*host, e);
     if !want(&id) || e.is_alive(&*host) != Some(true) || e.is_vehicle(&*host) != Some(false) {
         return false;
     }
-    e.level(&*host) == Some(level) && e.uuid(host).is_some_and(|u| !taken.contains(&u))
+    e.level(&*host) == Some(level)
 }
 
 fn plan(
@@ -306,6 +312,7 @@ fn new_trip(
         off_rail: 0,
         supply: None,
         placed: None,
+        adrift: false,
     }
 }
 
@@ -327,17 +334,16 @@ fn plan_boat(
         level,
         v::center(crossing.entry),
         [3.0, 3.0, 3.0],
-        |h, e| free_vehicle(h, level, e, v::is_boat, taken),
+        |h, e| free_vehicle(h, level, e, v::is_boat),
     );
-    let free = boats
-        .into_iter()
-        .filter_map(|e| Some((e, e.position(&*host)?)))
-        .min_by(|a, b| {
-            v::horizontal(a.1, v::center(crossing.entry))
-                .total_cmp(&v::horizontal(b.1, v::center(crossing.entry)))
-        })
-        .and_then(|boat| boat.0.uuid(host));
-    let uuid = free?;
+    let mut free = Vec::new();
+    for boat in boats {
+        let (Some(at), Some(uuid)) = (boat.position(&*host), boat.uuid(host)) else {
+            continue;
+        };
+        free.push((uuid, v::horizontal(at, v::center(crossing.entry))));
+    }
+    let uuid = v::nearest_free(free, taken)?;
     Some(new_trip(
         level,
         rider_uuid,
@@ -373,11 +379,11 @@ fn plan_cart(
 ) -> Option<Trip> {
     let rider_uuid = rider.uuid(host)?;
     let carts = nearby(host, level, at, [6.0, 3.0, 6.0], |h, e| {
-        free_vehicle(h, level, e, v::is_cart, taken)
+        free_vehicle(h, level, e, v::is_cart)
             && h.minecart(e)
                 .is_some_and(|c| c.is_on_rails(&*h) == Some(true))
     });
-    let free = carts
+    let mut free = carts
         .into_iter()
         .filter_map(|e| {
             let position = e.position(&*host)?;
@@ -390,9 +396,9 @@ fn plan_cart(
             )?;
             Some((path, e.uuid(host)?, v::horizontal(position, at)))
         })
-        .min_by(|a, b| a.2.total_cmp(&b.2))
-        .map(|(path, uuid, _)| (path, uuid));
-    let (path, uuid) = free?;
+        .collect::<Vec<_>>();
+    let uuid = v::nearest_free(free.iter().map(|c| (c.1, c.2)), taken)?;
+    let path = free.swap_remove(free.iter().position(|c| c.1 == uuid)?).0;
     let (entry, exit) = (path[0], *path.last()?);
     Some(new_trip(
         level,
@@ -452,6 +458,9 @@ pub fn tick(
                 .iter_mut()
                 .find(|t| t.level == level && t.rider == request.rider)
             {
+                if t.adrift {
+                    return true;
+                }
                 if rider_eligible(request.legs, request.hands) && follow_goal(t, request.goal) {
                     t.refreshed = now;
                 } else if t.phase == Phase::Ride {
@@ -474,13 +483,7 @@ pub fn tick(
             continue;
         }
         plans += 1;
-        let taken = NAV.with(|nav| {
-            nav.borrow()
-                .trips
-                .iter()
-                .map(|t| t.vehicle)
-                .collect::<Vec<_>>()
-        });
+        let taken = NAV.with(|nav| reserved_vehicles(&nav.borrow()));
         let own = stockpiles
             .iter()
             .find(|(colony, _)| *colony == request.colony)
@@ -496,7 +499,7 @@ pub fn tick(
     }
     let mut trips = NAV.with(|nav| std::mem::take(&mut nav.borrow_mut().trips));
     trips.retain_mut(|trip| {
-        if trip.phase == Phase::Ride && now.saturating_sub(trip.refreshed) > 2 {
+        if trip.phase == Phase::Ride && !trip.adrift && now.saturating_sub(trip.refreshed) > 2 {
             trip.exit_requested = true;
         }
         let keep = step(host, trip, now);
@@ -530,16 +533,29 @@ struct Seat {
     passenger: Option<bool>,
     vehicle: Option<(u128, Kind)>,
     at: Option<[f64; 3]>,
+    /// Vehicles set down for this rider and not yet taken back.
+    own: Vec<u128>,
+    /// The item of the vehicle sat in, when it is one of `own`.
+    stack: Option<ItemStack>,
+    shore: Option<Pos>,
 }
 
-/// Gives each tagged rider with no trip a landing trip; returns the riders whose tag is stale.
+#[derive(Default)]
+struct Recovered {
+    /// Riders whose ride tag is stale.
+    stale: Vec<u128>,
+    /// `(rider, vehicle)` pairs set down but left behind.
+    strays: Vec<(u128, u128)>,
+}
+
+/// Gives each tagged rider with no trip a trip that gets them out, to the shore first when on open water.
 fn recover(
     level: LevelRef,
     colonists: &[u128],
     now: u64,
     mut seat: impl FnMut(u128) -> Option<Seat>,
-) -> Vec<u128> {
-    let mut stale = Vec::new();
+) -> Recovered {
+    let mut out = Recovered::default();
     for &rider in colonists {
         let tracked = NAV.with(|nav| {
             nav.borrow()
@@ -553,54 +569,112 @@ fn recover(
         let Some(seat) = seat(rider) else {
             continue;
         };
+        let reserved = NAV.with(|nav| reserved_vehicles(&nav.borrow()));
+        let sat_in = seat.vehicle.map(|v| v.0);
+        out.strays.extend(
+            seat.own
+                .iter()
+                .filter(|v| sat_in != Some(**v) && !reserved.contains(v))
+                .map(|v| (rider, *v)),
+        );
         match orphan_action(seat.tagged, seat.passenger, seat.vehicle.is_some()) {
             Orphan::Ignore => {}
-            Orphan::ClearTag => stale.push(rider),
+            Orphan::ClearTag => out.stale.push(rider),
             Orphan::Land => {
                 let (Some((vehicle, kind)), Some(at)) = (seat.vehicle, seat.at) else {
                     continue;
                 };
                 let here = at.map(|c| c.floor() as i32);
+                let to = seat.shore.unwrap_or(here);
                 let mut trip =
-                    new_trip(level, rider, vehicle, kind, here, here, here, Vec::new(), now);
-                begin_landing(&mut trip, now, true);
+                    new_trip(level, rider, vehicle, kind, to, here, to, Vec::new(), now);
+                trip.placed = seat.stack;
+                if seat.shore.is_some() {
+                    trip.phase = Phase::Ride;
+                    trip.adrift = true;
+                } else {
+                    begin_landing(&mut trip, now, true);
+                }
                 NAV.with(|nav| nav.borrow_mut().trips.push(trip));
             }
         }
     }
-    stale
+    out
+}
+
+fn vehicle_kind(id: &str) -> Option<Kind> {
+    if v::is_boat(id) {
+        Some(Kind::Boat)
+    } else if v::is_cart(id) {
+        Some(Kind::Cart)
+    } else {
+        None
+    }
+}
+
+/// The item of a vehicle entity: the entity and its item share the id.
+fn vehicle_item(host: &dyn ServerHost, id: &str) -> Option<ItemStack> {
+    vehicle_kind(id)?;
+    host.item_key(&Identifier::parse(id).ok()?).map(ItemStack::of)
 }
 
 fn seat_of(host: &mut dyn ServerHost, level: LevelRef, rider: u128) -> Option<Seat> {
     let rider = level.entity_by_uuid(&*host, EntityUuid(rider))?;
-    let tagged = rider
-        .tags(&*host)
-        .is_some_and(|tags| tags.contains(v::RIDE_TAG));
+    let (tagged, own) = rider.tags(&*host).map_or((false, Vec::new()), |tags| {
+        let own = tags
+            .iter_utf16()
+            .filter_map(|t| v::placed_vehicle(&String::from_utf16_lossy(t)))
+            .collect();
+        (tags.contains(v::RIDE_TAG), own)
+    });
     let passenger = rider.is_passenger(&*host);
+    let mut stack = None;
     let vehicle = rider.vehicle(&*host).and_then(|ve| {
         let id = super::kind_of(&*host, ve);
-        let kind = if v::is_boat(&id) {
-            Kind::Boat
-        } else if v::is_cart(&id) {
-            Kind::Cart
-        } else {
-            return None;
-        };
-        Some((ve.uuid(host)?, kind))
+        let kind = vehicle_kind(&id)?;
+        let uuid = ve.uuid(host)?;
+        if own.contains(&uuid) {
+            stack = vehicle_item(&*host, &id);
+        }
+        Some((uuid, kind))
     });
+    let at = rider.position(&*host);
+    let shore = match (tagged, vehicle, at) {
+        (true, Some((_, Kind::Boat)), Some(at)) => {
+            let here = at.map(|c| c.floor() as i32);
+            let afloat = column(&*host, level, here[0], here[2], here[1]) == Column::Water;
+            afloat
+                .then(|| v::nearest_shore(here, |x, z| column(&*host, level, x, z, here[1])))
+                .flatten()
+        }
+        _ => None,
+    };
     Some(Seat {
         tagged,
         passenger,
         vehicle,
-        at: rider.position(&*host),
+        at,
+        own,
+        stack,
+        shore,
     })
 }
 
 /// Recovery covers every loaded camp colonist, whatever the riding rules say.
 fn adopt_orphans(host: &mut dyn ServerHost, level: LevelRef, now: u64, colonists: &[u128]) {
-    for rider in recover(level, colonists, now, |uuid| seat_of(host, level, uuid)) {
+    let found = recover(level, colonists, now, |uuid| seat_of(host, level, uuid));
+    for rider in found.stale {
         if let Some(rider) = level.entity_by_uuid(&*host, EntityUuid(rider)) {
             let _ = rider.remove_tag(host, v::RIDE_TAG);
+        }
+    }
+    for (rider, vehicle) in found.strays {
+        let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(vehicle)) else {
+            continue;
+        };
+        let id = super::kind_of(&*host, entity);
+        if let Some(stack) = vehicle_item(&*host, &id) {
+            super::vehicle_stock::pick_up(host, level, rider, vehicle, stack);
         }
     }
 }
@@ -855,6 +929,7 @@ fn set_down(host: &mut dyn ServerHost, trip: &mut Trip, rider: EntityRef, now: u
         });
         return false;
     };
+    let _ = rider.add_tag(host, &v::placed_tag(vehicle));
     trip.vehicle = vehicle;
     trip.placed = Some(stack);
     trip.started = now;
@@ -1186,6 +1261,9 @@ mod tests {
             passenger: Some(true),
             vehicle: Some((2, Kind::Boat)),
             at: Some([12.5, 63.0, 0.5]),
+            own: Vec::new(),
+            stack: None,
+            shore: None,
         }
     }
 
@@ -1193,7 +1271,7 @@ mod tests {
     fn a_tagged_rider_is_landed_and_walks_again_with_the_rule_off() {
         let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
         reset();
-        assert!(recover(level, &[1], 100, |_| Some(seated(true))).is_empty());
+        assert!(recover(level, &[1], 100, |_| Some(seated(true))).stale.is_empty());
         assert!(block_walk(level, 1, [40, 64, 0]));
         let mut trip = NAV.with(|nav| nav.borrow_mut().trips.remove(0));
         assert_eq!(trip.phase, Phase::Landing);
@@ -1207,7 +1285,7 @@ mod tests {
     fn an_untagged_rider_is_left_in_the_vehicle() {
         let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
         reset();
-        assert!(recover(level, &[1], 100, |_| Some(seated(false))).is_empty());
+        assert!(recover(level, &[1], 100, |_| Some(seated(false))).stale.is_empty());
         assert!(NAV.with(|nav| nav.borrow().trips.is_empty()));
         assert!(!block_walk(level, 1, [40, 64, 0]));
         reset();
@@ -1227,7 +1305,7 @@ mod tests {
                 ..seated(true)
             })
         });
-        assert_eq!(stale, vec![3]);
+        assert_eq!(stale.stale, vec![3]);
         reset();
     }
 
@@ -1238,6 +1316,62 @@ mod tests {
         assert!(!rides_elsewhere(&t, Some(true), Some(t.vehicle)));
         assert!(!rides_elsewhere(&t, Some(false), None));
         assert!(!rides_elsewhere(&t, Some(true), None));
+    }
+
+    #[test]
+    fn a_vehicle_a_colonist_goes_for_is_reserved_until_the_trip_ends() {
+        let mut nav = Nav::default();
+        nav.trips.push(trip(Phase::Approach));
+        let boats = [(2, 0.5), (9, 4.0)];
+        assert_eq!(v::nearest_free(boats, &reserved_vehicles(&nav)), Some(9));
+        assert_eq!(v::nearest_free([(2, 0.5)], &reserved_vehicles(&nav)), None);
+        nav.trips[0].vehicle = 0;
+        assert!(reserved_vehicles(&nav).is_empty());
+        nav.trips.clear();
+        assert_eq!(v::nearest_free(boats, &reserved_vehicles(&nav)), Some(2));
+    }
+
+    fn stack() -> ItemStack {
+        use mod_api::prelude::ItemsHost;
+        let mut host = mod_api::testing::FakeHost::new();
+        let id = Identifier::parse("minecraft:oak_boat").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        ItemStack::of(host.item_key(&id).unwrap())
+    }
+
+    #[test]
+    fn a_rider_found_on_open_water_sails_to_shore_whatever_its_job_wants() {
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        reset();
+        let item = stack();
+        recover(level, &[1], 100, |_| {
+            Some(Seat { own: vec![2], stack: Some(item.clone()), shore: Some([21, 64, 0]), ..seated(true) })
+        });
+        assert!(block_walk(level, 1, [-200, 64, 0]));
+        NAV.with(|nav| {
+            let t = &mut nav.borrow_mut().trips[0];
+            assert_eq!((t.phase, t.exit, t.adrift), (Phase::Ride, [21, 64, 0], true));
+            assert!(!t.exit_requested);
+            assert!(t.placed.is_some(), "the boat is still the colony's to take back");
+            end_ride(t, true, 101);
+            assert_eq!(t.phase, Phase::Ride);
+        });
+        reset();
+    }
+
+    #[test]
+    fn a_placed_vehicle_left_empty_is_reported_unless_a_trip_has_it() {
+        let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
+        reset();
+        let walking = |own: u128| Some(Seat { tagged: false, passenger: Some(false), vehicle: None, own: vec![own], ..seated(false) });
+        assert_eq!(recover(level, &[5], 100, |_| walking(7)).strays, vec![(5, 7)]);
+        NAV.with(|nav| nav.borrow_mut().trips.push(trip(Phase::Approach)));
+        assert!(recover(level, &[5], 101, |_| walking(2)).strays.is_empty());
+        let sitting = Seat { own: vec![2], ..seated(true) };
+        reset();
+        let mut sitting = Some(sitting);
+        assert!(recover(level, &[5], 102, |_| sitting.take()).strays.is_empty());
+        reset();
     }
 
     #[test]
