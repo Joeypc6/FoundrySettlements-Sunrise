@@ -217,7 +217,7 @@ impl Camp {
                     && (hungry || marked(a))
                     && !self.restricted(block_of(a.pos))
                     && !self.herd.iter().any(|h| {
-                        super::animals::handle_of(h.uuid) == a.handle && (h.data.owner.is_some() || h.pen.is_some())
+                        super::animals::handle_of(h.uuid) == a.handle && (h.data.owner.is_some() || h.pen.is_some() || self.animal_on_caravan(h.uuid))
                     })
             })
             .collect();

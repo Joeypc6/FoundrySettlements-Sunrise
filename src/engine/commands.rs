@@ -2291,7 +2291,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 if camp.banish(id) {
                     vec![tr!("message.foundry_settlements.banish_ordered", "%s will be banished.", name)]
                 } else {
-                    vec![tr!("message.foundry_settlements.banish_refused", "%s can't be banished (a prisoner, or already leaving).", name)]
+                    vec![tr!("message.foundry_settlements.banish_refused", "%s can't be banished (a prisoner, away with a caravan, or already leaving).", name)]
                 }
             })
         }),

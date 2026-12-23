@@ -665,6 +665,7 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
                 with_state(|s| {
                     let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
                     if !crate::core::animals::ui_tab::eligible(camp, viewer, animal_uuid, &data) { return; }
+                    let caravan = camp.animal_on_caravan(animal_uuid);
                     let Some(row) = camp.herd.iter_mut().find(|a| a.uuid == animal_uuid) else { return };
                     match click {
                         AnimalClick::SetOrder { order, .. } => {
@@ -674,6 +675,7 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
                             if super::animals::write(host, entity, &data) { row.data = data; s.dirty = true; }
                         }
                         AnimalClick::Slaughter { .. } => {
+                            if caravan && !row.marks.slaughter { return; }
                             if !row.marks.slaughter && data.bonded.is_some() && !super::state::confirm_herd_slaughter(&mut s.herd_slaughter_confirm, camp_id, viewer, animal_uuid, std::time::Instant::now()) { return; }
                             s.herd_slaughter_confirm.remove(&(camp_id.clone(), viewer, animal_uuid));
                             row.data = data;
