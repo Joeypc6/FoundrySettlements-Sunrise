@@ -1,9 +1,11 @@
 //! The animal window and the hut Animals page (spec 7.2, 7.3). U2.
 
 use super::data::AnimalDef;
+use super::herd::SlaughterOrder;
 use super::{AnimalClick, AnimalData, MasterRef, Order, Owner, Trainable, gather, jobs, tame, train};
-use crate::core::Work;
 use crate::core::camp::Camp;
+use crate::core::claims::Claim;
+use crate::core::{Pos, Work};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::short;
@@ -68,6 +70,28 @@ pub(crate) fn may_click(camp: &Camp, player: u128, op: bool, data: &AnimalData) 
 /// Whether a player animal may be given to `camp`'s colony by `player`.
 pub(crate) fn may_give(camp: &Camp, player: u128, op: bool, data: &AnimalData) -> bool {
     matches!(data.owner, Some(Owner::Player(owner)) if op || owner == player) && camp.colony_id != 0 && camp.can(player, Action::ManageHuts)
+}
+
+/// Whether `player` may order `camp`'s colonists to slaughter this player-owned animal (spec 4.3).
+pub(crate) fn may_order_slaughter(camp: &Camp, player: u128, op: bool, data: &AnimalData) -> bool {
+    may_give(camp, player, op, data) && data.corpse.is_none()
+}
+
+/// Sets or takes back the slaughter order for a player-owned animal standing at `pos`; true if the camp changed.
+pub(crate) fn toggle_slaughter_order(camp: &mut Camp, player: u128, op: bool, uuid: u128, pos: Pos, data: &AnimalData) -> bool {
+    let Some(Owner::Player(owner)) = data.owner else { return false };
+    if let Some(at) = camp.player_slaughter.iter().position(|o| o.uuid == uuid) {
+        if !(op || owner == player) {
+            return false;
+        }
+        camp.player_slaughter.remove(at);
+        return true;
+    }
+    if !may_order_slaughter(camp, player, op, data) || !Claim::of(camp).holds(pos) {
+        return false;
+    }
+    camp.player_slaughter.push(SlaughterOrder { uuid, owner });
+    true
 }
 
 /// Whether a master picked in the window exists: nobody, the picker or a colonist.
@@ -226,8 +250,16 @@ fn action_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive, manage: 
         let tip = a.data.bonded.is_some().then(|| key("herd_bonded_confirm"));
         let label = key(if a.slaughter_armed { "animal_slaughter_again" } else { "animals_slaughter" });
         button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage && row.is_some(), marked);
-    } else if may_give(camp, player, a.op, &a.data) {
-        button(b, None, key("animals_give"), Some(key("animal_give_tip")), Click::Animal(AnimalClick::GiveToColony { uuid }), true, false);
+    } else {
+        if may_give(camp, player, a.op, &a.data) {
+            button(b, None, key("animals_give"), Some(key("animal_give_tip")), Click::Animal(AnimalClick::GiveToColony { uuid }), true, false);
+        }
+        let marked = camp.player_slaughter.iter().any(|o| o.uuid == uuid);
+        if marked || may_order_slaughter(camp, player, a.op, &a.data) {
+            let tip = a.data.bonded.is_some().then(|| key("herd_bonded_confirm"));
+            let label = key(if a.slaughter_armed { "animal_slaughter_again" } else { "animals_slaughter" });
+            button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage, marked);
+        }
     }
     let label = key(if a.release_armed { "animal_release_again" } else { "animals_release" });
     button(b, None, label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), manage, a.release_armed);
