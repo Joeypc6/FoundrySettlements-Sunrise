@@ -939,18 +939,6 @@ mod tests {
     }
 
     #[test]
-    fn a_hit_in_another_level_marks_the_part_and_hurts_nothing() {
-        let hit = BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: Some("torso".into()), misses: 0 };
-        let (whole, mut marked) = (cow(), cow());
-        assert!(mark_only(&mut marked, swing("minecraft:iron_sword"), &hit, 7));
-        assert_ne!(marked, whole);
-        for part in &mut marked.parts {
-            part.marks = 0;
-        }
-        assert_eq!(marked, whole, "only the mark differs");
-    }
-
-    #[test]
     fn damage_types_pick_the_wound_mark() {
         assert_eq!(wound_mark("minecraft:on_fire", false), MARK_BURN);
         assert_eq!(wound_mark("minecraft:fireball", true), MARK_BURN);
@@ -1051,6 +1039,18 @@ mod damage_model_tests {
             &|_| None,
             &|item| crate::engine::weapon_profiles::item_damage_type(item, &profiles, &bindings, &Default::default()),
         )
+    }
+
+    #[test]
+    fn a_hit_in_another_level_marks_the_part_and_hurts_nothing() {
+        let hit = BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: Some("torso".into()), misses: 0 };
+        let (whole, mut marked) = (cow(), cow());
+        assert!(mark_only(&mut marked, swing("minecraft:iron_sword"), &hit, 7));
+        assert_ne!(marked, whole);
+        for part in &mut marked.parts {
+            part.marks = 0;
+        }
+        assert_eq!(marked, whole, "only the mark differs");
     }
 
     #[test]
