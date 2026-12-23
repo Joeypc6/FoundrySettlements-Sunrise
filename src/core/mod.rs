@@ -1818,6 +1818,16 @@ pub trait World {
         let _ = (entity, at, count, disposition);
         0
     }
+    /// Tame animals that walk in and join colony `colony`'s herd.
+    fn event_spawn_herd(&mut self, colony: u32, entity: &str, at: Pos, count: u32) -> u32 {
+        let _ = colony;
+        self.spawn_event_mobs(entity, at, count, event_registry::MobDisposition::Tame)
+    }
+    /// Tames into the herd, or maddens, one wild animal within `radius` of `near`; false when there is none.
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: event_registry::AnimalChange, seed: u64) -> bool {
+        let _ = (colony, near, radius, change, seed);
+        false
+    }
     /// Spawns event items at `at` from `loot_table` or `item` (with optional `count` and sky `crates`); how many stacks dropped.
     fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {
         let _ = (at, loot_table, item, count, crates);

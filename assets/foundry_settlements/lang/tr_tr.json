@@ -4766,5 +4766,13 @@
   "guide.foundry_settlements.medicine.4": "Boşta veya yakında doktor yoksa Doktorluk 8 olan kolonici kendi yarasını tedavi eder; altında yalnızca kanamayı durdurur. Kurtarılan kazazede yatakta tedavi edilir.",
   "ui.foundry_settlements.activity_tending_guest": "Misafiri tedavi ediyor",
   "screen.foundry_settlements.pen_grass": "Otlanacak çim",
-  "status.foundry_settlements.hive_nearby": "Kovandan uzak duruyor"
+  "status.foundry_settlements.hive_nearby": "Kovandan uzak duruyor",
+  "recreation.foundry_settlements.feast": "Koloni şöleninde",
+  "message.foundry_settlements.feast_host": "%s koloni şöleni veriyor!",
+  "guide.foundry_settlements.events": "Olaylar",
+  "guide.foundry_settlements.events.0": "Kolonine rastgele iyi, nötr, kötü ve hava olayları gelir. İlki, takvim başladıktan 3 ila 4 gün sonra olur.",
+  "guide.foundry_settlements.events.1": "Olayların çoğu sohbete mektup gönderir. Belediye binasındaki Olaylar sekmesi son 30 olayı, en yenisi üstte, saklar.",
+  "guide.foundry_settlements.events.2": "/foundry event list tüm olayları ve bekleme sürelerini gösterir. Operatörler: /foundry event fire <id> [here] birini başlatır, /foundry event next sıradakini gösterir.",
+  "guide.foundry_settlements.events.3": "/foundry config: events_enabled, events_difficulty, events_min_gap_days (büyük tehditler arası gün), events_threat_big, events_threat_small, events_good, events_neutral, events_weather.",
+  "guide.foundry_settlements.events.4": "events_narrator temposunu belirler: steady (eşit aralıklar), rising (sakin zamanda tehdit artar, sonunda büyüğü gelir) veya chaotic (rastgele aralıklar)."
 }

@@ -4586,6 +4586,19 @@ impl World for SunriseWorld<'_, '_> {
         made
     }
 
+    fn event_spawn_herd(&mut self, colony: u32, entity: &str, at: Pos, count: u32) -> u32 {
+        if super::animals::def(&**self.host.borrow(), entity).is_none() {
+            return self.spawn_event_mobs(entity, at, count, crate::core::event_registry::MobDisposition::Tame);
+        }
+        let (level, now) = (self.level, self.time);
+        super::animals::tame::event_herd(&mut **self.host.get_mut(), level, colony, entity, at, count, now)
+    }
+
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: crate::core::event_registry::AnimalChange, seed: u64) -> bool {
+        let (level, now) = (self.level, self.time);
+        super::animals::tame::event_wild(&mut **self.host.get_mut(), level, colony, near, radius, change, seed, now)
+    }
+
     fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {
         let x = f64::from(at[0]) + 0.5;
         let y = f64::from(at[1]) + if crates { 16.0 } else { 1.2 };

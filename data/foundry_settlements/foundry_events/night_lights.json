@@ -10,12 +10,6 @@
     "kind": "good"
   },
   "effects": [
-    {
-      "type": "mood",
-      "thought": "saw_night_lights",
-      "raw": 7,
-      "duration_days": 1,
-      "targets": "all"
-    }
+    { "type": "sky_lights" }
   ]
 }

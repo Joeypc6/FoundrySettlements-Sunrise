@@ -196,6 +196,8 @@ pub fn on_join(camp: &mut Camp, joined: ColonistId, seed: u64, now: u64) {
         let pick = free[(rng.next_u64() as usize) % free.len()];
         if add_symmetric_tie(camp, joined, pick, TieKind::Lover) {
             ensure_min_bond(camp, joined, pick, 40, CauseKind::Couple, now);
+            let (first, second) = (person_name(camp, joined), person_name(camp, pick));
+            camp.rt.jail.notes.push(line!("message.foundry_settlements.social_lovers", "%s and %s became a couple.", first, second));
         }
     } else if r < couple_p.saturating_add(family_p) {
         let candidates: Vec<ColonistId> = adults

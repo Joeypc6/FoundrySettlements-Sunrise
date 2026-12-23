@@ -215,11 +215,22 @@ pub struct PowerOutageEffect {
     pub until: u64,
 }
 
-/// Colour-cycling festival light at the town hall while `until` is in the future.
+/// Where a festive event's lights and company are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FestivalKind {
+    #[default]
+    Lights,
+    Sky,
+    Feast { at: Pos },
+}
+
+/// Colour-cycling festival light while `until` is in the future.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FestivalEffect {
     pub id: String,
     pub until: u64,
+    #[serde(default)]
+    pub kind: FestivalKind,
 }
 
 /// `percent` is the share of new natural wild animal spawns that still happen.
@@ -309,6 +320,8 @@ pub struct EventState {
     pub festivals: Vec<FestivalEffect>,
     #[serde(default)]
     pub ash: super::ash_fall::AshState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blight: Option<super::easy_events::Blight>,
     #[serde(default)]
     pub sagging_roof: Option<super::roof_collapse::Sagging>,
     #[serde(default)]
@@ -323,6 +336,16 @@ pub struct EventState {
     pub peace_talks: Option<super::peace_talks::Invitation>,
     #[serde(default)]
     pub demand: Option<super::faction_demand::Demand>,
+}
+
+impl EventState {
+    /// Where the running feast is.
+    pub fn feast_at(&self, now: u64) -> Option<Pos> {
+        self.festivals.iter().filter(|f| f.until > now).find_map(|f| match f.kind {
+            FestivalKind::Feast { at } => Some(at),
+            _ => None,
+        })
+    }
 }
 
 fn shipped_registry() -> Arc<EventRegistry> {
@@ -645,6 +668,8 @@ impl Camp {
         self.trade.events.temp_offsets.retain(|o| o.until > now);
         self.trade.events.light_offsets.retain(|o| o.until > now);
         self.trade.events.festivals.retain(|f| f.until > now);
+        self.gathering_step(w, now);
+        self.blight_step(w, now);
         self.trade.events.power_outages.retain(|o| o.until > now);
         self.trade.events.wildlife.retain(|o| o.until > now);
         self.trade.events.markers.retain(|m| m.expires_at > now);
@@ -761,7 +786,11 @@ impl Camp {
     }
 
     /// Runs a registered event's effects and records cooldown and pacing state.
-    pub fn fire_event_def(&mut self, w: &mut dyn World, now: u64, def: &EventDef, at: Option<Pos>, _forced: bool) -> bool {
+    pub fn fire_event_def(&mut self, w: &mut dyn World, now: u64, def: &EventDef, at: Option<Pos>, forced: bool) -> bool {
+        // The schedule shows sky lights only at night; a failed pick is retried half a day later.
+        if !forced && !w.is_night() && def.effects.iter().any(|step| matches!(step, EffectStep::SkyLights { .. })) {
+            return false;
+        }
         let seed = self.seed() ^ now.wrapping_mul(31) ^ hash_id(&def.id);
         let rolled_duration = def.duration.map(|d| d.roll_ticks(seed ^ 0xD04A));
         // The impact and its marker share one spot.
@@ -1002,10 +1031,20 @@ impl Camp {
                 }
                 true
             }
-            EffectStep::SpawnMobs { entity, count, disposition, at: mode } => {
+            EffectStep::SpawnMobs { entity, also, count, disposition, at: mode } => {
                 let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E1 ^ seed) else { return false };
                 let n = count.roll(seed ^ 0xA10B);
-                w.spawn_event_mobs(entity, pos, n, *disposition) > 0
+                let pick = (roll(seed ^ 0x517E) % (also.len() as u64 + 1)) as usize;
+                let entity = pick.checked_sub(1).and_then(|k| also.get(k)).unwrap_or(entity);
+                if *disposition == event_registry::MobDisposition::Tame {
+                    w.event_spawn_herd(self.colony_id, entity, pos, n) > 0
+                } else {
+                    w.spawn_event_mobs(entity, pos, n, *disposition) > 0
+                }
+            }
+            EffectStep::WildAnimal { change, radius } => {
+                let near = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
+                w.event_wild_animal(self.colony_id, near, *radius, *change, seed)
             }
             EffectStep::SpawnItems { loot_table, item, count, crates, at: mode } => {
                 let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E2 ^ seed) else { return false };
@@ -1040,7 +1079,23 @@ impl Camp {
             }
             EffectStep::FestivalLights { duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DAY / 4);
-                self.trade.events.festivals.push(FestivalEffect { id: def.id.clone(), until: now.saturating_add(span) });
+                self.trade.events.festivals.push(FestivalEffect { id: def.id.clone(), until: now.saturating_add(span), kind: FestivalKind::Lights });
+                true
+            }
+            EffectStep::SkyLights { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DAY / 4);
+                self.trade.events.festivals.push(FestivalEffect { id: def.id.clone(), until: now.saturating_add(span), kind: FestivalKind::Sky });
+                self.gathering_step(w, now);
+                true
+            }
+            EffectStep::Feast { duration_ticks } => {
+                let span = duration_ticks.or(rolled_duration).unwrap_or(DAY / 6);
+                self.host_feast(w, now, now.saturating_add(span), &def.id, seed)
+            }
+            EffectStep::GrassFire { chance } => {
+                let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Edge, 0xE7E7 ^ seed) else { return true };
+                // A spared colony still had its heat wave.
+                super::easy_events::grass_fire(self, w, pos, *chance, seed);
                 true
             }
             EffectStep::LightningStorm { radius, duration_ticks } => {
@@ -1104,7 +1159,7 @@ impl Camp {
             EffectStep::CropEffect { action, radius } => match action {
                 CropAction::Blight => {
                     let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Point, 0xE7E5 ^ seed) else { return false };
-                    super::easy_events::crop_blight(w, pos, *radius, seed)
+                    self.start_blight(w, pos, *radius, seed, now)
                 }
             },
             EffectStep::FactionGoodwill { faction, delta } => {

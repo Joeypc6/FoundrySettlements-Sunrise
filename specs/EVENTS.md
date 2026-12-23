@@ -42,7 +42,8 @@ Each entry in `effects` is tagged by `"type"`:
 - **`spawn_mobs`**: spawns mobs at the colony edge or event point.
   - `entity` (string, required): entity type id (e.g. `"minecraft:wolf"`).
   - `count` (integer or `[min, max]`, required): number of mobs to spawn.
-  - `disposition` (`"hostile" | "frenzied" | "tame"`, default `"hostile"`).
+  - `disposition` (`"hostile" | "frenzied" | "tame"`, default `"hostile"`). Tame animals join the colony's herd.
+  - `also` (string[], optional): other entity ids, one of which may come instead of `entity`.
   - `at` (`"edge" | "point"`, default `"edge"`).
 - **`spawn_items`**: drops items from a loot table or an explicit item id.
   - `loot_table` (string, optional): loot table id to roll.
@@ -58,12 +59,18 @@ Each entry in `effects` is tagged by `"type"`:
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 1 day).
 - **`festival_lights`**: shows a colour-cycling light at the town hall (visual only, needs `lights_colored`; the cycle needs `lights_flicker`).
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 0.25 days).
+- **`feast`**: a free colonist hosts a gathering at the Tavern, else the Town Hall; idle colonists walk there and everyone who comes remembers it for 10 days. Colour-cycling lights mark the spot.
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 4000).
+- **`sky_lights`**: four colour-cycling lights above the colony; colonists under open sky get the night-lights mood. The schedule fires it only at night.
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 6000).
+- **`grass_fire`**: with `chance` percent, sets fire to one tuft of grass near the colony edge, outside every claim.
+- **`wild_animal`**: tames into the herd (`change: "tame"`) or maddens (`change: "mad"`) one loaded wild animal within `radius` blocks (`1..=128`) of the town hall.
 - **`power_effect`**: disrupts the colony's electric grid.
   - `action` (`"outage" | "short_circuit"`, required): `"outage"` pauses the electric grid while batteries hold; `"short_circuit"` sparks a small fire near an exposed power line or the event spot.
   - `duration_ticks` (integer, optional): outage duration override (defaults to rolled `duration` or 0.25 days).
   - `radius` (integer `1..=64`, optional): search radius for `"short_circuit"` (default `24`).
 - **`crop_effect`**: affects planted crops near the colony.
-  - `action` (`"blight"`, required): infects and clears crops within `radius` blocks of a planted field.
+  - `action` (`"blight"`, required): kills one planted crop; every 1200 ticks the infected crops die and infect the crops within `radius` blocks, up to 48 in all. A crop harvested in time passes nothing on.
   - `radius` (integer `1..=32`, optional, default `3`): blight radius in blocks.
 - **`lightning_storm`**: strikes lightning over one area and lights what burns there.
   - `radius` (integer `1..=64`, optional, default `24`).

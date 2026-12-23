@@ -250,3 +250,21 @@ fn marked_cargo_taints_an_existing_record() {
     assert_eq!(camp.wardrobe.len(), 1);
     assert!(camp.wardrobe[0].tainted);
 }
+
+#[test]
+fn a_fine_crafted_garment_sends_the_masterwork_letter() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].xp.0[Work::Tailor.index()] = crate::core::people::xp_for(crate::core::people::MAX_LEVEL);
+    let who = camp.colonists[0].id;
+    add(m.cargo.entry(who).or_default(), SHIRT, 1);
+    let id = camp.next_garment + 1;
+    let skill = camp.colonists[0].skill(Work::Tailor).saturating_sub(1) * 2;
+    let now = (0..400u64).find(|now| {
+        let roll = (now ^ u64::from(id).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33;
+        garments::craft_quality(skill, roll) >= Quality::Excellent
+    }).unwrap();
+    camp.rt.jail.notes.clear();
+    camp.garment_crafted(0, &mut m, SHIRT, now);
+    assert!(camp.rt.jail.notes.iter().any(|n| n.to_english().contains("crafted a")), "{:?}", camp.rt.jail.notes);
+}

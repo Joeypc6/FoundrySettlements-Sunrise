@@ -1,8 +1,9 @@
-//! World effects and letters of the easy random events (#173).
+//! World effects, gatherings and letters of the easy random events (#173).
 
-use super::camp::Camp;
+use super::camp::{Camp, block_of};
 use super::claims::Claim;
 use super::event_log::{self, Outcome};
+use super::events::{FestivalEffect, FestivalKind};
 use super::garments::Quality;
 use super::power::PowerNode;
 use super::recreation::roll;
@@ -10,10 +11,17 @@ use super::thoughts::{DAY, DEFAULT_MULT};
 use super::traders;
 use super::{BlockView, Line, Pos, World};
 use crate::line;
-use std::collections::BTreeSet;
+use serde::{Deserialize, Serialize};
 
 pub(crate) const BLIGHT_SEARCH: i32 = 32;
-pub(crate) const BLIGHT_MAX: usize = 48;
+pub(crate) const BLIGHT_MAX: u32 = 48;
+/// Ticks an infected crop lives before it dies and passes the blight on.
+pub(crate) const BLIGHT_STEP: u64 = 1200;
+/// Blocks from the gathering spot that count as being at the feast.
+const FEAST_REACH2: f64 = 36.0;
+pub(crate) const FEAST_THOUGHT: &str = "attended_feast";
+const SKY_THOUGHT: &str = "saw_night_lights";
+const GRASS_SEARCH: i32 = 16;
 
 const NATURAL: [&str; 17] = [
     "grass_block",
@@ -83,51 +91,67 @@ pub(crate) fn short_circuit(w: &mut dyn World, at: Pos, radius: u32, seed: u64) 
     w.event_set_block(spot, "minecraft:fire")
 }
 
-/// The crops a blight starting at `first` reaches: each infected crop infects those within `radius`.
-pub(crate) fn blight_spread(crops: &BTreeSet<Pos>, first: Pos, radius: i32) -> Vec<Pos> {
-    let mut infected = vec![first];
-    let mut seen = BTreeSet::from([first]);
-    let mut k = 0;
-    while k < infected.len() {
-        let from = infected[k];
-        k += 1;
-        for &p in crops {
-            let near = (p[0] - from[0]).abs() <= radius
-                && (p[2] - from[2]).abs() <= radius
-                && (p[1] - from[1]).abs() <= 1;
-            if near && infected.len() < BLIGHT_MAX && seen.insert(p) {
-                infected.push(p);
-            }
-        }
-    }
-    infected
+/// A blight still at work: the crops that are infected but not yet dead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Blight {
+    pub sick: Vec<Pos>,
+    /// Crops infected so far, dead ones included.
+    pub taken: u32,
+    pub radius: u32,
+    pub next: u64,
 }
 
-/// Kills the crops of one field near `at`; false when no crop is there.
-pub(crate) fn crop_blight(w: &mut dyn World, at: Pos, radius: u32, seed: u64) -> bool {
-    let mut crops = BTreeSet::new();
-    for dx in -BLIGHT_SEARCH..=BLIGHT_SEARCH {
-        for dz in -BLIGHT_SEARCH..=BLIGHT_SEARCH {
-            for dy in -6..=6 {
-                let p = offset(at, dx, dy, dz);
-                if matches!(w.block(p), BlockView::Block { ref id, .. } if super::crops::def(id).is_some())
-                {
-                    crops.insert(p);
+fn is_crop(w: &dyn World, p: Pos) -> bool {
+    matches!(w.block(p), BlockView::Block { ref id, .. } if super::crops::def(id).is_some())
+}
+
+/// Infects the healthy crops within reach of `from`.
+fn infect(w: &dyn World, from: Pos, heart: Pos, blight: &mut Blight) {
+    let r = blight.radius.min(32) as i32;
+    for dx in -r..=r {
+        for dz in -r..=r {
+            for dy in -1..=1 {
+                let p = offset(from, dx, dy, dz);
+                if p != from && blight.taken < BLIGHT_MAX && !blight.sick.contains(&p) && is_crop(w, p) && !w.foreign_claim(p, heart) {
+                    blight.sick.push(p);
+                    blight.taken += 1;
                 }
             }
         }
     }
-    if crops.is_empty() {
+}
+
+/// Sets fire to tall grass near `near`, outside every claim, with `chance` percent.
+pub(crate) fn grass_fire(camp: &Camp, w: &mut dyn World, near: Pos, chance: u8, seed: u64) -> bool {
+    if roll(seed) % 100 >= u64::from(chance) {
         return false;
     }
-    let Some(&first) = crops.iter().nth((roll(seed) % crops.len() as u64) as usize) else {
-        return false;
-    };
-    let mut killed = false;
-    for p in blight_spread(&crops, first, radius as i32) {
-        killed |= w.event_set_block(p, "minecraft:air");
+    let claim = Claim::of(camp);
+    let heart = claim.heart();
+    let mut grass = Vec::new();
+    for dx in -GRASS_SEARCH..=GRASS_SEARCH {
+        for dz in -GRASS_SEARCH..=GRASS_SEARCH {
+            for dy in -6..=6 {
+                let p = offset(near, dx, dy, dz);
+                if matches!(w.block(p), BlockView::Block { ref id, .. } if id == "minecraft:short_grass" || id == "minecraft:tall_grass")
+                    && !claim.holds(p)
+                    && !w.foreign_claim(p, heart)
+                {
+                    grass.push(p);
+                }
+            }
+        }
     }
-    killed
+    if grass.is_empty() {
+        return false;
+    }
+    let spot = grass[(roll(seed ^ 0x6A55) % grass.len() as u64) as usize];
+    w.event_set_block(spot, "minecraft:fire")
+}
+
+/// What a falling crate smashes through.
+fn fragile(id: &str) -> bool {
+    id.ends_with("_leaves") || id.contains("glass") || id == "minecraft:ice"
 }
 
 fn ore(seed: u64) -> &'static str {
@@ -157,7 +181,10 @@ impl Camp {
                 2 => (heart[0] + along, low(cz)),
                 _ => (heart[0] + along, high(cz)),
             };
-            traders::ground(w, x, z, self.center[1])
+            let spot = traders::ground(w, x, z, self.center[1])?;
+            let r = radius.min(8) as i32;
+            let taken = [-r, 0, r].into_iter().any(|dx| [-r, 0, r].into_iter().any(|dz| w.foreign_claim(offset(spot, dx, 0, dz), heart)));
+            (!taken).then_some(spot)
         })
     }
 
@@ -181,7 +208,7 @@ impl Camp {
                 let Some(top) = ground(w, offset(at, dx, 0, dz)) else {
                     continue;
                 };
-                if claim.holds(top) {
+                if claim.holds(top) || w.foreign_claim(top, claim.heart()) {
                     continue;
                 }
                 let depth = 1 + (r * r - out) * (r - 1) / (r * r);
@@ -217,9 +244,120 @@ impl Camp {
             let Some(spot) = ground(w, offset(at, (k % 3) * 2, 0, (k / 3) * 2)) else {
                 continue;
             };
-            placed += u32::from(w.event_crate(spot, loot_table));
+            let under = offset(spot, 0, -1, 0);
+            let lands = match w.block(under) {
+                BlockView::Block { ref id, .. } if fragile(id) => under,
+                _ => spot,
+            };
+            placed += u32::from(w.event_crate(lands, loot_table));
         }
         placed > 0
+    }
+
+    /// Kills one crop near `at` and leaves its neighbours infected; false when no crop is there.
+    pub(crate) fn start_blight(&mut self, w: &mut dyn World, at: Pos, radius: u32, seed: u64, now: u64) -> bool {
+        let heart = Claim::of(self).heart();
+        let mut crops = Vec::new();
+        for dx in -BLIGHT_SEARCH..=BLIGHT_SEARCH {
+            for dz in -BLIGHT_SEARCH..=BLIGHT_SEARCH {
+                for dy in -6..=6 {
+                    let p = offset(at, dx, dy, dz);
+                    if is_crop(w, p) && !w.foreign_claim(p, heart) {
+                        crops.push(p);
+                    }
+                }
+            }
+        }
+        if crops.is_empty() {
+            return false;
+        }
+        let first = crops[(roll(seed) % crops.len() as u64) as usize];
+        let mut blight = Blight { sick: Vec::new(), taken: 1, radius, next: now + BLIGHT_STEP };
+        infect(w, first, heart, &mut blight);
+        if !w.event_set_block(first, "minecraft:air") {
+            return false;
+        }
+        self.trade.events.blight = (!blight.sick.is_empty()).then_some(blight);
+        true
+    }
+
+    /// The infected crops die and pass the blight on; one harvested in time passes nothing on.
+    pub(crate) fn blight_step(&mut self, w: &mut dyn World, now: u64) {
+        if self.trade.events.blight.as_ref().is_none_or(|b| now < b.next) {
+            return;
+        }
+        let heart = Claim::of(self).heart();
+        let Some(mut blight) = self.trade.events.blight.take() else { return };
+        blight.next = now + BLIGHT_STEP;
+        for p in std::mem::take(&mut blight.sick) {
+            if w.block(p) == BlockView::Unloaded {
+                blight.sick.push(p);
+            } else if is_crop(w, p) && w.event_set_block(p, "minecraft:air") {
+                infect(w, p, heart, &mut blight);
+            }
+        }
+        self.trade.events.blight = (!blight.sick.is_empty()).then_some(blight);
+    }
+
+    /// A free colonist hosts a gathering at the Tavern, else the Town Hall.
+    pub(crate) fn host_feast(&mut self, w: &mut dyn World, now: u64, until: u64, event: &str, seed: u64) -> bool {
+        let Some(at) = self.tavern_spot().or(self.hall) else { return false };
+        let free: Vec<usize> = (0..self.colonists.len())
+            .filter(|&i| {
+                let c = &self.colonists[i];
+                c.prisoner.is_none() && c.leaving.is_none() && !c.sick && !c.asleep && !c.drafted && !c.is_child(now)
+                    && !self.rt.downed.contains(&c.id)
+                    && !matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(_) | super::camp::TaskKind::Flee))
+            })
+            .collect();
+        if free.is_empty() {
+            return false;
+        }
+        let host = free[(roll(seed) % free.len() as u64) as usize];
+        self.trade.events.festivals.push(FestivalEffect { id: event.to_owned(), until, kind: FestivalKind::Feast { at } });
+        let name = self.colonists[host].name.clone();
+        self.rt.jail.notes.push(line!("message.foundry_settlements.feast_host", "%s is hosting a colony feast!", name));
+        if let Some(task) = self.plan_feast(host, w, now) {
+            self.abort(host);
+            self.colonists[host].task = Some(task);
+        }
+        self.gathering_step(w, now);
+        true
+    }
+
+    /// Gives colonist `i` the mood of a gathering, once while it lasts in memory.
+    pub(crate) fn remember_gathering(&mut self, i: usize, key: &str, raw: i32, span: u64, now: u64) {
+        let thoughts = &mut self.colonists[i].thoughts;
+        if !thoughts.list.iter().any(|t| t.key == key && t.active(now)) {
+            thoughts.add_raw(key, raw, span, 1, DEFAULT_MULT, now, None);
+        }
+    }
+
+    /// Everyone at a running feast, or outdoors under the night lights, gets its mood.
+    pub(crate) fn gathering_step(&mut self, w: &dyn World, now: u64) {
+        let running: Vec<FestivalKind> = self.trade.events.festivals.iter().filter(|f| f.until > now).map(|f| f.kind).collect();
+        for kind in running {
+            for i in 0..self.colonists.len() {
+                let c = &self.colonists[i];
+                if c.prisoner.is_some() || c.asleep || self.rt.downed.contains(&c.id) {
+                    continue;
+                }
+                let Some(p) = w.colonist_pos(c.id) else { continue };
+                match kind {
+                    FestivalKind::Lights => {}
+                    FestivalKind::Sky => {
+                        if w.open_sky(block_of(p)) {
+                            self.remember_gathering(i, SKY_THOUGHT, 7, DAY, now);
+                        }
+                    }
+                    FestivalKind::Feast { at } => {
+                        if super::dist2(p, at) <= FEAST_REACH2 {
+                            self.remember_gathering(i, FEAST_THOUGHT, 4, 10 * DAY, now);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The masterwork letter and pride of colonist `i`, when what they made is Excellent or better.
