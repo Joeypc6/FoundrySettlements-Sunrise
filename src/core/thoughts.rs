@@ -368,7 +368,7 @@ pub struct Thought {
 }
 
 impl Thought {
-    fn active(&self, now: u64) -> bool {
+    pub(crate) fn active(&self, now: u64) -> bool {
         self.until > now
     }
 }

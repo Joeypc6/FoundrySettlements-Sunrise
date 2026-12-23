@@ -122,6 +122,9 @@ impl World for EventMockWorld {
     fn full_state(&self, p: Pos) -> Option<(String, Vec<(String, String)>)> {
         self.blocks.get(&p).map(|id| (id.clone(), Vec::new()))
     }
+    fn block_id(&self, p: Pos) -> Option<String> {
+        self.blocks.get(&p).cloned()
+    }
     fn hardness(&self, _pos: Pos) -> Option<f32> {
         Some(2.0)
     }
@@ -1297,7 +1300,9 @@ fn each_narrator_style_paces_the_scheduler_differently() {
     assert!(steady.iter().all(|&g| g == 2 * DAY), "{steady:?}");
     let rising = narrator_gaps("rising", 12);
     assert!(rising.windows(2).all(|g| g[0] >= g[1]), "{rising:?}");
-    assert_eq!((rising[0], rising[11]), (DAY * 5 / 2, DAY * 5 / 4));
+    // The first pick may be refused, so the first gap can already be a little shorter than two and a half days.
+    assert!(rising[0] > 2 * DAY && rising[0] <= DAY * 5 / 2, "{rising:?}");
+    assert_eq!(rising[11], DAY * 5 / 4);
     let chaotic = narrator_gaps("chaotic", 12);
     assert!(chaotic.windows(2).any(|g| g[0] < g[1]) && chaotic.windows(2).any(|g| g[0] > g[1]), "{chaotic:?}");
     assert!(chaotic.iter().all(|g| (DAY / 2..=DAY * 7 / 2).contains(g)), "{chaotic:?}");

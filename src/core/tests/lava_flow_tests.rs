@@ -198,7 +198,9 @@ fn a_hole_dug_while_it_runs_cools_the_sources_that_reach_it() {
     assert_eq!(w.lava.len(), 3);
     let reaches = |a: Pos, b: Pos| (a[0] - b[0]).abs() + (a[2] - b[2]).abs() <= 3;
     let near = w.lava[0];
-    let hole = [near[0] + 1, near[1] - 1, near[2]];
+    // Beside the vent, under a cell the flow has not poured yet.
+    let hole = [near[0], near[1] - 1, near[2] + 1];
+    assert!(!w.lava.contains(&[hole[0], near[1], hole[2]]));
     w.blocks.insert(hole, FloodProbe::Air);
     let fed: Vec<Pos> = w.lava.iter().copied().filter(|&p| reaches(p, hole)).collect();
     camp.lava_flow_step(&mut w, now);
