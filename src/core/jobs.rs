@@ -359,6 +359,7 @@ pub enum Detail {
 /// One thing a colonist does where it stands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Action {
+    TendGuest { guest: u128, item: String },
     BatterySwapPickup { swap: BatterySwap },
     BatterySwap { swap: BatterySwap },
     BatterySwapReturn { swap: BatterySwap },

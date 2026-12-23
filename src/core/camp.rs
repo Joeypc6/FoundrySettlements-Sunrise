@@ -566,6 +566,8 @@ pub enum TaskKind {
     Post,
     /// #671: resting at a spot off the building sites, pits and narrow ways.
     Loiter,
+    /// #416: tending a wounded guest.
+    TendGuest { guest: u128 },
     /// #192: a drafted colonist going to or holding its post.
     Draft,
     /// Playing: the activity, the game block it plays at, and its spot.
@@ -1042,7 +1044,7 @@ pub struct Camp {
     /// MED: default medicine policy for newly captured prisoners.
     #[serde(default = "super::medical_policy::default_prisoner_policy")]
     pub default_prisoner_med: super::medical_policy::MedicinePolicy,
-    /// MED: default medicine policy for guests (saved and shown; guests are not treated yet).
+    /// MED: default medicine policy for guests (#416, `guest_care.rs`).
     #[serde(default)]
     pub default_guest_med: super::medical_policy::MedicinePolicy,
     /// MED: default medicine policy for tamed animals.
@@ -2424,6 +2426,7 @@ impl Camp {
             self.rt.last_dispatch = Some(now);
             self.send_rescuers(w, now);
             self.send_self_tenders(w, now);
+            self.send_guest_tenders(w, now);
             // FIRE-F4: after the rescues, before any other work.
             self.send_firefighters(w, now);
             let unfed = self.send_feeders(w, now);
@@ -4993,6 +4996,7 @@ impl Camp {
                 }
                 w.interact(id, *target, item).map(|_| true)
             }
+            Action::TendGuest { guest, item } => self.tend_guest(i, w, *guest, item, now),
             Action::Treat { patient, item, step, of } => {
                 let patient = ColonistId(*patient);
                 let Some(p) = self.index(patient) else { return Ok(true) };

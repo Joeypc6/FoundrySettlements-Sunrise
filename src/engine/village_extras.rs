@@ -360,6 +360,7 @@ mod tests {
             faction: None,
             going_home: false,
             stripped: false,
+            tended: false,
         });
 
         screens::apply(&mut camp, Screen::Trade, &Click::Trade(Act::Hire(42)), false);
