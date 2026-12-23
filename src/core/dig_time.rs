@@ -97,6 +97,13 @@ pub fn tool_tier(item: &str) -> ToolTier {
     }
 }
 
+/// Whether `item` gets drops from `block`: the game's own tool rules where it answers, else the material by name.
+pub fn harvests(w: &dyn World, item: &str, block: &str, min_tier: ToolTier) -> bool {
+    // Foundry ores name their own tier, finer than the game's tags (netherite).
+    let game = if min_tool_tier(block).is_some() { None } else { w.tool_harvests(item, block) };
+    game.unwrap_or_else(|| tool_tier(item) >= min_tier)
+}
+
 /// Damage per tick `held` (the tool item in hand, if any) deals to a block of `rule` in `env`: 1.0 or more
 /// breaks it in one tick. None when the block cannot be broken.
 pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> Option<f32> {

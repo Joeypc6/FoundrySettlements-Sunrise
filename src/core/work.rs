@@ -5,7 +5,6 @@
 use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE, Medicine};
 use super::camp::{Camp, TaskKind, ZoneKind, block_of};
 use super::dig_time::break_rule;
-use super::ores::ToolTier;
 use super::jobs::{Action, BlockOrder, BlockOrderKind, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
 use super::permissions::Action as Perm;
 use super::medical_policy::MedicinePolicy;
@@ -337,8 +336,8 @@ impl Camp {
             || self.workplaces.iter().any(|wp| wp.origin == pos || wp.station == pos)
             || self.rt.stockpiles.contains(&pos)
             || self.orders.iter().any(|o| !o.done && super::build_orders::order_covers(o, pos))
-            // A lost building block or taken terrain waits for its repair, which would undo a block put there.
-            || self.damage.contains(pos)
+            // A lost block waits for its repair, which would undo a block put there; one nothing can rebuild does not.
+            || self.damage.contains(pos) && self.damage.get(pos).is_some_and(|g| g.turned || g.item.is_some())
         {
             return Err(Reason::Refused("part of the colony".into()));
         }
@@ -346,6 +345,11 @@ impl Camp {
             return Err(Reason::Protected);
         }
         Ok(())
+    }
+
+    /// Whether a Break order waits for the block at `pos`.
+    pub fn break_ordered(&self, pos: Pos) -> bool {
+        self.block_orders.iter().any(|o| o.pos == pos && matches!(o.kind, BlockOrderKind::Break { .. }))
     }
 
     /// Withdraws order `id`; whether it existed.
@@ -611,6 +615,8 @@ impl Camp {
     }
 
     fn plan_mines(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        let zones = &self.zones;
+        self.mine_stops.retain(|k| zones.iter().any(|z| z.kind == ZoneKind::Mine && (z.min, z.max) == (k.0, k.1)));
         if self.mining.satisfied(self.stock(w, "minecraft:cobblestone")) {
             return;
         }
@@ -651,7 +657,7 @@ impl Camp {
             }
         }
         for (key, at) in stops {
-            if self.rt.mine_stops.insert(key) {
+            if self.mine_stops.insert(key) {
                 self.rt.notices.push(super::mine_hazard::notice(key.2, at));
             }
         }
@@ -981,7 +987,8 @@ impl Camp {
             }
             Detail::Dig { tool, ticks } => {
                 if let Some(tier) = w.block(at).id().and_then(super::ores::min_tool_tier) {
-                    self.fetch_tool_tier(i, w, *tool, tier, cargo, stages, reserved)?;
+                    let block = w.block(at).id().unwrap_or("").to_owned();
+                    self.fetch_tool_tier(i, w, *tool, tier, &block, cargo, stages, reserved)?;
                 } else {
                     self.fetch_tool(i, w, *tool, cargo, stages, reserved)?;
                 }
@@ -997,8 +1004,8 @@ impl Camp {
                         // A tool the drops need is waited for; a faster one is taken only if the colony has it.
                         let tool = rule.tool.filter(|k| rule.drop_tier.is_some() || (w.hardness(at) != Some(0.0) && self.has_tool(i, w, *k, cargo)));
                         if let Some(tool) = tool {
-                            match rule.drop_tier.filter(|t| *t > ToolTier::Wood) {
-                                Some(tier) => self.fetch_tool_tier(i, w, tool, tier, cargo, stages, reserved)?,
+                            match rule.drop_tier {
+                                Some(tier) => self.fetch_tool_tier(i, w, tool, tier, expect, cargo, stages, reserved)?,
                                 None => self.fetch_tool(i, w, tool, cargo, stages, reserved)?,
                             }
                         }
