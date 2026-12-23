@@ -133,6 +133,23 @@ fn a_smith_makes_the_ordered_part_from_stock_and_stores_it() {
 }
 
 #[test]
+fn a_data_only_work_factor_slows_the_bench() {
+    let ticks = |rows: std::sync::Arc<materials::MaterialData>| {
+        let mut m = Mock::default();
+        let mut camp = workshop(1, &mut m);
+        m.material_rows = rows;
+        materials(&mut m, "peg_leg", 1);
+        camp.order_part("peg_leg", 1).unwrap();
+        let made = run(&mut camp, &mut m, 6000, |_, m| in_stock(m, &id("peg_leg")) == 1);
+        assert!(made, "{}", camp.colonists[0].status);
+        m.time
+    };
+    let first = bionics::find("peg_leg").unwrap().ingredients[0].0;
+    let (plain, slow) = (ticks(Default::default()), ticks(super::material_data_tests::mythril(&[first], &[])));
+    assert!(slow > plain, "{plain} {slow}");
+}
+
+#[test]
 fn nothing_is_made_without_a_bench_or_materials_and_a_waiting_order_blocks_no_other() {
     let mut m = Mock::default();
     let mut camp = workshop(1, &mut m);

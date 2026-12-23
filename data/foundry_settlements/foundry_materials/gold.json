@@ -11,5 +11,7 @@
     "armor_heat":  0.36,
     "melee_sharp_damage":  0.75,
     "melee_blunt_damage":  1,
-    "melee_cooldown":  1
+    "melee_cooldown":  1,
+    "items":  ["minecraft:gold_ingot"],
+    "blocks":  ["minecraft:gold_block"]
 }

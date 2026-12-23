@@ -67,6 +67,7 @@ struct Mock {
     /// #515: air cells with no open sky above them.
     roofed: std::collections::HashSet<Pos>,
     melee_ranks: HashMap<String, u32>,
+    material_rows: std::sync::Arc<materials::MaterialData>,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
     sculpture_place_attempts: Vec<String>,
@@ -1053,6 +1054,9 @@ impl World for Mock {
     }
     fn furnace_slots(&self, p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         self.furnace_slots.get(&p).cloned()
+    }
+    fn material_data(&self) -> std::sync::Arc<materials::MaterialData> {
+        self.material_rows.clone()
     }
     fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {
         self.making.iter().filter(|c| c.recipe.output == output).cloned().collect()
@@ -4795,6 +4799,7 @@ mod craft_machine_tests;
 mod craft_pack_tests;
 mod craft_reusable_tests;
 mod craft_orders_tests;
+mod material_data_tests;
 mod furnace_orders_tests;
 mod loom_orders_tests;
 mod arcana_orders_tests;

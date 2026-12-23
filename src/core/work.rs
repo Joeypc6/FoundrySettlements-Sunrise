@@ -1033,7 +1033,7 @@ impl Camp {
                 for (item, n) in &recipe.inputs {
                     self.fetch(w, item, *n, at, cargo, stages, reserved)?;
                 }
-                stages.push(Stage::timed(at, Action::Craft { recipe: recipe.clone() }, 40));
+                stages.push(Stage::timed(at, Action::Craft { recipe: recipe.clone() }, w.material_data().work_ticks(&recipe.inputs, 40)));
             }
             Detail::Prepare { recipe, times } => {
                 if self.work_spot_blocked(w, at) {
@@ -1058,8 +1058,12 @@ impl Camp {
                     stages.push(Stage::timed(at, Action::Put { to: at, face: Face::Side, item: input.clone(), count: *times }, 10));
                     return Ok(());
                 }
+                let ticks = match recipe.execution {
+                    Some(super::RecipeExecution::Smithing(_)) => 10,
+                    _ => w.material_data().work_ticks(&recipe.inputs, 10),
+                };
                 for _ in 0..*times {
-                    stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, 10));
+                    stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, ticks));
                 }
                 let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));

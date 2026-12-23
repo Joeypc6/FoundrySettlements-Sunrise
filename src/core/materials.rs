@@ -19,6 +19,12 @@ pub struct Material {
     pub melee_sharp_damage: f32,
     pub melee_blunt_damage: f32,
     pub melee_cooldown: f32,
+    /// Ingredient items that are this material, beside the row's own id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<String>,
+    /// Blocks built from this material: they take its beauty and flammability.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<String>,
 }
 
 impl Material {
@@ -43,6 +49,9 @@ impl Material {
             if !value.is_finite() || value < 0.0 {
                 return Err(format!("{name} must be finite and non-negative"));
             }
+        }
+        if let Some(id) = self.items.iter().chain(&self.blocks).find(|id| !id.split_once(':').is_some_and(|(ns, path)| valid_id(ns, path))) {
+            return Err(format!("invalid namespaced id: {id}"));
         }
         Ok(())
     }
@@ -77,6 +86,36 @@ impl MaterialData {
 
     pub fn get(&self, id: &str) -> Option<&Material> {
         self.rows.get(id)
+    }
+
+    /// The material an ingredient item is.
+    pub fn of_ingredient(&self, item: &str) -> Option<&Material> {
+        self.get(item).or_else(|| self.rows.values().find(|m| m.items.iter().any(|i| i == item)))
+    }
+
+    /// The material a block is built from.
+    pub fn of_block(&self, block: &str) -> Option<&Material> {
+        self.rows.values().find(|m| m.blocks.iter().any(|b| b == block))
+    }
+
+    /// `base` crafting ticks for a recipe: every ingredient weighs by its count, a material by its work factor.
+    pub fn work_ticks(&self, inputs: &[(String, u32)], base: u32) -> u32 {
+        let (mut sum, mut units) = (0.0f32, 0u32);
+        for (item, n) in inputs {
+            sum += self.of_ingredient(item).map_or(1.0, |m| m.work_to_make_factor) * *n as f32;
+            units += n;
+        }
+        if units == 0 { base } else { (base as f32 * sum / units as f32).round().max(1.0) as u32 }
+    }
+
+    /// The rows the mod ships, for readers that have no reloaded data.
+    pub fn shipped() -> Self {
+        macro_rules! row {
+            ($name:literal) => {
+                ("foundry_settlements", $name, include_str!(concat!("../../data/foundry_settlements/foundry_materials/", $name, ".json")))
+            };
+        }
+        Self::load([row!("steel"), row!("plasteel"), row!("uranium"), row!("jade"), row!("gold")]).0
     }
 }
 

@@ -110,6 +110,12 @@ pub fn sculpture_with_data(material: &super::sculpture_materials::SculptureMater
     }
 }
 
+/// A block built from a material burns by that material's flammability; `None` for every other block.
+pub fn built(id: &str, data: &super::materials::MaterialData) -> Option<Option<Material>> {
+    let row = data.of_block(id)?;
+    Some(if row.flammability > 0.0 { m(row.flammability, 90.0 * row.max_hp_factor) } else { NEVER })
+}
+
 /// Vanilla's odds as a class (`(ignite, burn)`), for blocks the table doesn't know.
 pub fn by_odds(odds: Option<(i32, i32)>) -> Option<Material> {
     match odds {
