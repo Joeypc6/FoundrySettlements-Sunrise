@@ -5,7 +5,7 @@ use crate::core::blueprint;
 use crate::core::body::{Damage, Kind, Side};
 use crate::core::camp::{Camp, Workplace};
 use crate::core::construction;
-use crate::core::jade_view::{BlockShow, MobFacts, block_card, health_line, hut_card, mob_lines, owner_details, seller_ready};
+use crate::core::jade_view::{BlockShow, MobFacts, block_card, health_line, hut_card, mob_lines, owner_details, passion_line, seller_ready};
 use crate::core::permissions::Rank;
 use crate::core::mobs::seller::{PriceRule, SellerData};
 use crate::core::room_info::tests::camp_with_rooms;
@@ -223,4 +223,31 @@ fn owner_details_of_a_colony_animal_follow_the_colony_without_op_bypass() {
 #[test]
 fn a_wild_animal_has_no_owner_details() {
     assert!(!owner_details(None, 1, true, &[camp()]));
+}
+
+#[test]
+fn the_passion_line_lists_burning_first_and_is_absent_without_a_passion() {
+    use crate::core::passions::{Passion, Passions};
+    let mut passions = Passions::default();
+    assert!(passion_line(&passions).is_none());
+    passions.set(Work::Farm, Passion::Interested);
+    assert_eq!(passion_line(&passions).unwrap().to_english(), "Passions: Farmer (interested)");
+    passions.set(Work::Cook, Passion::Burning);
+    passions.set(Work::Mine, Passion::Interested);
+    let line = passion_line(&passions).unwrap();
+    let text = line.to_english();
+    let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle} missing in {text}"));
+    assert!(at("(burning)") < at("(interested)"), "{text}");
+    assert_eq!(text.matches("(interested)").count(), 2);
+    assert_eq!(line.key, "message.foundry_settlements.jade_passions");
+}
+
+#[test]
+fn a_colonist_saved_without_passions_loads_and_shows_the_rolled_line() {
+    let mut camp = camp();
+    camp.recruit(11, "Ada", 0).unwrap();
+    let mut raw: serde_json::Value = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    raw["colonists"][0].as_object_mut().unwrap().remove("passions");
+    let loaded = crate::core::camp::decode(&raw.to_string()).unwrap();
+    assert!(passion_line(&loaded.colonists[0].passions).is_some());
 }

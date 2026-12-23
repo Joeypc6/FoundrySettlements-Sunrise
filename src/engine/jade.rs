@@ -55,6 +55,7 @@ fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef,
             Some(vec![
                 down.unwrap_or_default(),
                 jade_view::health_line(camp, c).unwrap_or_default(),
+                jade_view::passion_line(&c.passions).unwrap_or_default(),
                 crate::line!("message.foundry_settlements.jade_level", "Level %s %s of %s", c.level(), role, &camp.name),
                 c.status.clone(),
                 crate::line!("message.foundry_settlements.jade_needs", "Food %s, rest %s", format!("{:.0}", c.hunger), format!("{:.0}", c.rest)),
