@@ -87,3 +87,23 @@ fn only_placed_stations_get_a_work_area_once() {
     let areas = work_spot::placed_areas(&candidates, |_| Some(SMOKER.into()));
     assert_eq!(areas, vec![work_spot::WorkArea { spot: [10, 64, 9], station: SMOKER.into() }]);
 }
+
+#[test]
+fn hand_placed_stations_get_the_spot_their_front_faces() {
+    let at = [10, 64, 10];
+    assert_eq!(work_spot::hand_spot(at, Some("north")), (at, [10, 64, 9]));
+    assert_eq!(work_spot::hand_spot(at, Some("east")), (at, [11, 64, 10]));
+    assert_eq!(work_spot::hand_spot(at, None), (at, [10, 65, 10]), "no front: the top of the station");
+    assert_eq!(work_spot::hand_spot(at, Some("up")), (at, [10, 65, 10]));
+}
+
+#[test]
+fn only_stations_no_order_built_count_as_hand_placed() {
+    let mut camp = Camp::new(7, "Test", CENTER);
+    let (built, smoker, bench) = ([10, 64, 10], [20, 64, 20], [12, 64, 12]);
+    camp.place_order(station_bp(SMOKER), built, 0, None, &[], None).unwrap();
+    camp.rt.stations = vec![built, smoker];
+    camp.rt.benches = vec![bench];
+    camp.rt.production = vec![(smoker, SMOKER.into())];
+    assert_eq!(camp.hand_stations(), vec![bench, smoker]);
+}
