@@ -412,6 +412,7 @@ impl Camp {
         self.plan_mines(w, board);
         self.plan_block_orders(w, board);
         self.plan_smithing(w, board);
+        self.plan_fletching(w, board);
         self.plan_permitted_crafts(w, board);
         self.plan_craft_jobs(w, board);
         self.plan_loom_orders(w, board);
@@ -751,7 +752,8 @@ impl Camp {
                 self.rt.stockpiles.iter().copied().filter(|p| self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)))
                     .map(|p| self.available(w, p, item)).sum::<u32>() >= *n
             }))
-            .filter_map(|recipe| w.registered_melee_rank(&recipe.output).map(|rank| (rank, recipe)))
+            .filter(|recipe| w.registered_melee_rank(&recipe.output).is_some())
+            .filter_map(|recipe| super::camp::melee_rank(w, &recipe.output).map(|rank| (rank, recipe)))
             .max_by_key(|(rank, _)| *rank).map(|(_, recipe)| recipe);
         if let Some(recipe) = recipe {
             let key = JobKey::Craft { item: recipe.output.clone() };

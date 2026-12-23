@@ -136,6 +136,7 @@ pub mod fire_fighting;
 pub mod fire_materials;
 pub mod fire_weather;
 pub mod fishing;
+pub mod fletching;
 pub mod furniture;
 pub mod gore;
 pub mod armour_data;

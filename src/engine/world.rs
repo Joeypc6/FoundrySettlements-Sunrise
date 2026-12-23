@@ -176,7 +176,7 @@ fn table_layout_is_valid(recipe: &Recipe, execution: &CraftingRecipe) -> bool {
 fn table_match_is_valid(host: &dyn Host, recipe: &Recipe, execution: &CraftingRecipe, found: &RecipeMatch) -> bool {
     table_layout_is_valid(recipe, execution)
         && Identifier::parse(&execution.id).ok().as_ref() == Some(&found.recipe)
-        && found.output.item().id(host) == Some(recipe.output.as_str())
+        && super::state::logical_item_id(host, &ItemResource::of(&found.output)).as_deref() == Some(recipe.output.as_str())
         && found.output.count() == recipe.count
         && found.remainders.len() == execution.slots.len()
 }
@@ -413,6 +413,27 @@ mod replacement_tests {
         let mut wrong_layout = execution;
         wrong_layout.slots.pop();
         assert!(!table_layout_is_valid(&recipe, &wrong_layout));
+    }
+
+    #[test]
+    fn a_table_recipe_matches_a_profiled_bow_by_its_counted_id() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:bow").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let data = Tag::Compound(Compound::from([(JavaString::from("foundry_settlements"), Tag::Compound(Compound::from([
+            (JavaString::from("weapon_profile"), Tag::String("foundry_settlements:short_bow".into())),
+        ])))]));
+        let bow = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()))
+            .with_component(&host, &ComponentId::new("minecraft:custom_data").unwrap(), data)
+            .unwrap()
+            .to_stack(1)
+            .unwrap();
+        let execution = CraftingRecipe { id: "foundry_settlements:short_bow".into(), width: 1, height: 1, slots: vec![Some("minecraft:string".into())] };
+        let recipe = Recipe { inputs: vec![("minecraft:string".into(), 1)], output: "foundry_settlements:short_bow".into(), count: 1, execution: None };
+        let found = RecipeMatch::new(Identifier::parse("foundry_settlements:short_bow").unwrap(), bow, vec![None], 0.0, 0);
+        assert!(table_match_is_valid(&host, &recipe, &execution, &found));
+        let plain = Recipe { output: "minecraft:bow".into(), ..recipe };
+        assert!(!table_match_is_valid(&host, &plain, &execution, &found));
     }
 
     #[test]
@@ -862,17 +883,24 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         let fist = match body {
             Some((body, _)) if super::weapon_stats::is_unarmed(&**self.host.borrow(), stack.as_ref()) => {
                 let fists = super::unarmed::snapshot();
-                let fist = fists.best(body).ok_or(Reason::Refused("no fist".into()))?;
-                Some((fist.native_damage(), fist.pace(body.capacities().manipulation)))
+                Some(fists.best(body).ok_or(Reason::Refused("no fist".into()))?.clone())
             }
             _ => None,
         };
-        let pace = match fist {
-            Some((_, pace)) => pace,
-            None => self.melee_attack_pace(c),
+        let pace = match (&fist, body) {
+            (Some(fist), Some((body, _))) => fist.pace(body.capacities().manipulation),
+            _ => self.melee_attack_pace(c),
         };
         let now = self.time;
         if !self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing) {
+            return Ok(false);
+        }
+        // A miss still costs the swing.
+        let seed = now ^ (u64::from(c.0) << 32) ^ target;
+        if body.is_some_and(|(body, _)| !crate::core::unarmed::melee_lands(body.capacities().manipulation, seed)) {
+            if let Some(k) = self.cargo_mut(c) {
+                k.last_swing = now;
+            }
             return Ok(false);
         }
         // A punch is an empty-handed attack: what the colonist holds stays in its hand.
@@ -885,7 +913,13 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         }
         let motion = self.motion(c);
         let health_before = self.creature_health(e);
-        let punch = fist.map(|(damage, _)| (e.id().get() as i32, damage));
+        let punch = fist.map(|f| super::unarmed::Punch {
+            target: e.id().get() as i32,
+            damage: f.native_damage(),
+            penetration: f.penetration as f32,
+            damage_type: f.damage_type,
+            spent: false,
+        });
         let result = super::unarmed::with_punch(punch, || self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false));
         if let (Some(m), Some(before)) = (motion, health_before) {
             self.crit_bonus(c, e, before, m);
@@ -2005,7 +2039,7 @@ impl World for SunriseWorld<'_, '_> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return false };
-        let Some(stack) = Identifier::parse(item).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1)) else { return false };
+        let Some(stack) = Identifier::parse(crate::core::fletching::native_id(item)).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1)) else { return false };
         let res = ItemResource::of(&stack);
         let mut room = false;
         // Always aborted: a probe only.
@@ -2032,7 +2066,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn max_stack(&self, item: &str) -> u32 {
-        let Some(stack) = self.stack_of(item, 1) else { return 64 };
+        let Some(stack) = self.stack_of(crate::core::fletching::native_id(item), 1) else { return 64 };
         let Some(id) = ComponentId::new("minecraft:max_stack_size") else { return 64 };
         let host = self.host.borrow();
         match ItemResource::of(&stack).value(&**host, &id) {
@@ -3353,7 +3387,7 @@ impl World for SunriseWorld<'_, '_> {
             for recipe in host.recipes_of_type(kind).iter() {
                 if recipe.results.len() != 1 || recipe.rule.is_some() { continue; }
                 let result = &recipe.results[0];
-                if result.item().id(&**host) != Some(output) { continue; }
+                if super::state::logical_item_id(&**host, &ItemResource::of(result)).as_deref() != Some(output) { continue; }
                 let Ok(count) = u32::try_from(result.count()) else { continue };
                 let ty = recipe.json.get("type").and_then(|t| t.as_str()).unwrap_or_default();
                 let station = if smelt {

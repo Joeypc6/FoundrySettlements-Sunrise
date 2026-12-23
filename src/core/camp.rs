@@ -6999,8 +6999,14 @@ pub fn is_weapon(item: &str) -> bool {
     ToolKind::Sword.matches(item) || ToolKind::Axe.matches(item)
 }
 
+/// The weapons guards prefer (spears and longswords).
+pub const GUARD_WEAPONS: &str = "foundry_settlements:guard_weapons";
+/// Ranks a preferred weapon counts above its own: it beats another up to one rank better.
+const PREFERRED: u32 = 2;
+
 pub(crate) fn melee_rank(w: &dyn World, item: &str) -> Option<u32> {
-    if is_weapon(item) && item.starts_with("minecraft:") { Some(gear_rank(item)) } else { w.registered_melee_rank(item).or_else(|| is_weapon(item).then(|| gear_rank(item))) }
+    let rank = if is_weapon(item) && item.starts_with("minecraft:") { Some(gear_rank(item)) } else { w.registered_melee_rank(item).or_else(|| is_weapon(item).then(|| gear_rank(item))) };
+    rank.map(|r| if w.item_in_tag(item, GUARD_WEAPONS) { r + PREFERRED } else { r })
 }
 
 pub(crate) fn keeps_profiled_melee(w: &dyn World, item: &str, hired: Option<Work>, guard: bool) -> bool {
