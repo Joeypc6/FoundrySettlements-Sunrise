@@ -83,6 +83,10 @@ fn recent_rows(b: &mut Rows, origin: Pos) {
         let title = Txt::Key { key: "ui.foundry_settlements.activity_treated".into(), args: vec![name(&v.doctor), name(&v.patient)] };
         b.push(Row::Item { title, sub: where_text(camp, Some(v.pos), origin), tone: Tone::Muted, act: false });
     }
+    if let Some(s) = &camp.recent.switched {
+        let title = Txt::Key { key: "ui.foundry_settlements.activity_switched".into(), args: vec![name(&s.by), Txt::from(&s.work.title_line()), item(&s.item)] };
+        b.push(Row::Item { title, sub: where_text(camp, Some(s.pos), origin), tone: Tone::Muted, act: false });
+    }
     if let Some(a) = &camp.recent.collected {
         let title = Txt::Key { key: "ui.foundry_settlements.activity_collected".into(), args: vec![name(&a.by), item(&a.item)] };
         b.push(Row::Item { title, sub: where_text(camp, Some(a.pos), origin), tone: Tone::Muted, act: false });

@@ -666,6 +666,7 @@ pub use super::research_tree::Research;
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
     pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
+    pub(crate) freed: std::collections::BTreeMap<ColonistId, super::benefits::Handoff>,
     pub(crate) totem_spent: bool,
     /// EV32: whether the world may change now, and the drawn event's seed until the world applies it.
     pub politics_ready: bool,
@@ -2450,6 +2451,7 @@ impl Camp {
             self.report_unfed(&unfed, now);
             super::defence::assign(self, w);
         }
+        self.note_switches();
         self.queue_tally(now);
         if self.rt.last_social.is_none_or(|t| now >= t + SOCIAL_EVERY || now < t) {
             self.rt.last_social = Some(now);
