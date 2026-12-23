@@ -1266,7 +1266,7 @@ fn smith(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(Strin
             });
             return Ok(left as i32);
         }
-        if camp.smithy.orders.is_empty() {
+        if camp.smithy.orders.is_empty() && camp.armour_orders.is_empty() {
             say(host, tr!("message.foundry_settlements.smith_none", "No smith orders."));
         }
         for o in &camp.smithy.orders {
@@ -1276,7 +1276,28 @@ fn smith(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(Strin
                 tr!("message.foundry_settlements.smith_repair_set", "Repair order: %s x%s.", short(&o.item).to_owned(), o.left)
             });
         }
-        Ok(camp.smithy.orders.len() as i32)
+        for o in &camp.armour_orders.orders {
+            say(host, tr!("message.foundry_settlements.smith_make_set", "Armour order: %s x%s.", short(&o.item).to_owned(), o.left));
+        }
+        Ok((camp.smithy.orders.len() + camp.armour_orders.orders.len()) as i32)
+    })
+}
+
+/// `/foundry smith make <item> [count]` (#236): orders new armour from the smithy; a count of 0 withdraws it.
+fn smith_make(host: &mut dyn ServerHost, source: &CommandSource, item: &str, count: u32) -> Answer {
+    with_view(host, source, |camp, w| {
+        let item = if item.contains(':') {
+            item.to_owned()
+        } else {
+            let own = format!("foundry_settlements:{item}");
+            if crate::core::Slot::of_armour(&own).is_some() && !crate::core::World::recipes_making(&*w, &own).is_empty() { own } else { format!("minecraft:{item}") }
+        };
+        let left = if count == 0 { camp.cancel_make(&item, u32::MAX) } else { camp.order_make(&*w, &item, count) };
+        vec![if left == 0 && count > 0 {
+            tr!("message.foundry_settlements.smith_bad_item", "The smith cannot work on that.")
+        } else {
+            tr!("message.foundry_settlements.smith_make_set", "Armour order: %s x%s.", short(&item).to_owned(), left)
+        }]
     })
 }
 
@@ -2583,6 +2604,9 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry smith repair <item:word>", 2).executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), 1)),
         Command::op("foundry smith repair <item:word> <count:integer(0,16)>", 2)
             .executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), int(cmd, "count").unwrap_or(1).max(0) as u32)),
+        Command::op("foundry smith make <item:word>", 2).executes(|host, source, cmd| smith_make(host, source, word(cmd, "item").unwrap_or_default(), 1)),
+        Command::op("foundry smith make <item:word> <count:integer(0,16)>", 2)
+            .executes(|host, source, cmd| smith_make(host, source, word(cmd, "item").unwrap_or_default(), int(cmd, "count").unwrap_or(1).max(0) as u32)),
         Command::op("foundry smith upgrade <item:word>", 2).executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), true)), 1)),
         Command::op("foundry smith upgrade <item:word> <count:integer(0,16)>", 2)
             .executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), true)), int(cmd, "count").unwrap_or(1).max(0) as u32)),

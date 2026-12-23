@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "MMM",
+    "M M",
+    "M M"
+  ],
+  "key": {
+    "M": "foundry_settlements:jade"
+  },
+  "result": {
+    "id": "foundry_settlements:jade_leggings",
+    "count": 1
+  }
+}

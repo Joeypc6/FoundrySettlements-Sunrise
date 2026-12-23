@@ -1,0 +1,28 @@
+{
+  "template": "minecraft:iron_boots",
+  "components": {
+    "minecraft:max_damage": 195,
+    "minecraft:equippable": {
+      "slot": "feet",
+      "asset_id": "foundry_settlements:steel_boots",
+      "equip_sound": "minecraft:item.armor.equip_iron"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "foundry_settlements:steel_boots_armor",
+        "amount": 2.0,
+        "operation": "add_value",
+        "slot": "feet"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "foundry_settlements:steel_boots_armor_toughness",
+        "amount": 1.0,
+        "operation": "add_value",
+        "slot": "feet"
+      }
+    ],
+    "!minecraft:repairable": {}
+  }
+}

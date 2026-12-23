@@ -350,7 +350,9 @@ impl Camp {
             self.fetch(w, item, *n, bench, cargo, stages, reserved)?;
         }
         let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, bench)).ok_or(Reason::NoStorageSpace)?;
-        stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: recipe(&def) }, self.workstation_ticks(bench, def.work_secs * TICKS_PER_SEC)));
+        let made = recipe(&def);
+        let ticks = w.material_data().work_ticks(&made.inputs, def.work_secs * TICKS_PER_SEC);
+        stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: made }, self.workstation_ticks(bench, ticks)));
         stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: def.id.to_owned(), count: 1 }));
         Ok(())
     }

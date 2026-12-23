@@ -1,9 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 
-use super::Slot;
 use super::garments::{ArmourRating, Coverage, MAX_ARMOUR_RATING};
+use super::materials::MaterialData;
+use super::{Slot, gear_rank};
 
 pub const FOLDER: &str = "foundry_armour";
 
@@ -13,13 +15,24 @@ pub struct ArmourEntry {
     pub coverage: Coverage,
 }
 
+/// A row gives its ratings, or a `material` whose armour factors its `base` scales.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Row {
-    sharp: f32,
-    blunt: f32,
-    heat: f32,
+    sharp: Option<f32>,
+    blunt: Option<f32>,
+    heat: Option<f32>,
+    material: Option<String>,
+    base: Option<f32>,
+    /// Colonists prefer the higher rank; vanilla pieces count as ten times their gear rank.
+    rank: Option<u32>,
     coverage: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+enum Stored {
+    Fixed(ArmourEntry),
+    Made { material: String, base: f32, coverage: Coverage },
 }
 
 fn slot_scale(slot: Slot) -> Option<f32> {
@@ -62,15 +75,24 @@ impl FallbackLogOnce {
 
 #[derive(Default)]
 pub struct ArmourRegistry {
-    entries: BTreeMap<String, ArmourEntry>,
+    entries: BTreeMap<String, Stored>,
+    ranks: BTreeMap<String, u32>,
+    materials: MaterialData,
+}
+
+/// The shipped rows, for readers that have no reloaded data.
+pub fn shipped() -> &'static ArmourRegistry {
+    static SHIPPED: LazyLock<ArmourRegistry> = LazyLock::new(ArmourRegistry::shipped);
+    &SHIPPED
 }
 
 impl ArmourRegistry {
     pub fn shipped() -> Self {
-        let mut registry = Self::default();
+        let mut registry = Self { materials: MaterialData::shipped(), ..Self::default() };
         for json in [
             include_str!("../../data/foundry_settlements/foundry_armour/vanilla.json"),
             include_str!("../../data/foundry_settlements/foundry_armour/foundry.json"),
+            include_str!("../../data/foundry_settlements/foundry_armour/materials.json"),
         ] {
             let rows: BTreeMap<String, serde_json::Value> =
                 serde_json::from_str(json).expect("shipped armour data must be valid JSON");
@@ -83,8 +105,27 @@ impl ArmourRegistry {
         registry
     }
 
+    /// The row of `item`; a material row reads the shipped materials.
     pub fn get(&self, item: &str) -> Option<ArmourEntry> {
-        self.entries.get(item).copied()
+        self.get_with(item, &self.materials)
+    }
+
+    /// The row of `item`, a material row reading `materials`.
+    pub fn get_with(&self, item: &str, materials: &MaterialData) -> Option<ArmourEntry> {
+        match self.entries.get(item)? {
+            Stored::Fixed(entry) => Some(*entry),
+            Stored::Made { material, base, coverage } => {
+                let m = materials.get(material)?;
+                let scaled = |factor: f32| (factor * base).clamp(0.0, MAX_ARMOUR_RATING);
+                let rating = ArmourRating { sharp: scaled(m.armor_sharp), blunt: scaled(m.armor_blunt), heat: scaled(m.armor_heat) };
+                Some(ArmourEntry { rating, coverage: *coverage })
+            }
+        }
+    }
+
+    /// How colonists order armour in stock.
+    pub fn rank(&self, item: &str) -> u32 {
+        self.ranks.get(item).copied().unwrap_or_else(|| gear_rank(item) * 10)
     }
 
     pub fn len(&self) -> usize {
@@ -101,7 +142,7 @@ impl ArmourRegistry {
         }
         let row: Row = serde_json::from_str(json).map_err(|error| error.to_string())?;
         for (name, value) in [("sharp", row.sharp), ("blunt", row.blunt), ("heat", row.heat)] {
-            if !value.is_finite() || !(0.0..=MAX_ARMOUR_RATING).contains(&value) {
+            if value.is_some_and(|v| !v.is_finite() || !(0.0..=MAX_ARMOUR_RATING).contains(&v)) {
                 return Err(format!("{name} rating must be finite and in 0..={MAX_ARMOUR_RATING}"));
             }
         }
@@ -115,17 +156,18 @@ impl ArmourRegistry {
             };
             coverage = coverage.or(part);
         }
-        self.entries.insert(
-            id.to_owned(),
-            ArmourEntry {
-                rating: ArmourRating {
-                    sharp: row.sharp,
-                    blunt: row.blunt,
-                    heat: row.heat,
-                },
-                coverage,
-            },
-        );
+        let stored = match (row.sharp, row.blunt, row.heat, row.material, row.base) {
+            (Some(sharp), Some(blunt), Some(heat), None, None) => Stored::Fixed(ArmourEntry { rating: ArmourRating { sharp, blunt, heat }, coverage }),
+            (None, None, None, Some(material), Some(base)) if valid_id(&material) && base.is_finite() && base >= 0.0 => {
+                Stored::Made { material, base, coverage }
+            }
+            _ => return Err("a row needs sharp, blunt and heat, or material and a non-negative base".into()),
+        };
+        self.entries.insert(id.to_owned(), stored);
+        match row.rank {
+            Some(rank) => self.ranks.insert(id.to_owned(), rank),
+            None => self.ranks.remove(id),
+        };
         Ok(())
     }
 

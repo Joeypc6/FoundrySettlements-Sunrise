@@ -3878,6 +3878,9 @@ impl World for SunriseWorld<'_, '_> {
         burned
     }
 
+    fn armour_rank(&self, item: &str) -> u32 {
+        super::armour_data::snapshot().rank(item)
+    }
     fn registered_melee_rank(&self, item: &str) -> Option<u32> {
         let stack = self.stack_of(item, 1)?;
         super::weapon_stats::registered_melee_rank(&**self.host.borrow(), &stack)

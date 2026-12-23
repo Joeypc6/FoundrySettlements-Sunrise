@@ -1,0 +1,7 @@
+{
+  "material": "foundry_settlements:steel",
+  "tint": "8C9BB0",
+  "points": {"helmet": 2, "chestplate": 6, "leggings": 5, "boots": 2},
+  "toughness": 1.0,
+  "rank": 50
+}

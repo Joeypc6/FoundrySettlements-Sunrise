@@ -173,6 +173,7 @@ pub fn perceived_beauty(rooms: &RoomBook, w: &dyn World, pos: Pos) -> f32 {
         return r.stats.beauty;
     }
     let r = (SIGHT_SQ as f32).sqrt() as i32;
+    let materials = w.material_data();
     let mut sum = 0.0f32;
     let mut n = 0u32;
     for dx in -r..=r {
@@ -186,7 +187,7 @@ pub fn perceived_beauty(rooms: &RoomBook, w: &dyn World, pos: Pos) -> f32 {
                 if let BlockView::Block { id, .. } = w.block([pos[0] + dx, pos[1] + dy, pos[2] + dz]) {
                     // FILTH-FL3: cells outside every room show filth at its outdoor value.
                     let cell = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
-                    sum += if beauty::is_filth_block(&id) && rooms.room_at(cell).is_none() { beauty::outdoor_beauty_of(&id) } else { beauty::beauty_of(&id, None) };
+                    sum += if beauty::is_filth_block(&id) && rooms.room_at(cell).is_none() { beauty::outdoor_beauty_of(&id) } else { beauty::beauty_with(&id, None, &materials) };
                 }
             }
         }
