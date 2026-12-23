@@ -55,6 +55,31 @@ pub fn armour_roll(rng: &mut Rng, armour: &Armour, (kind, state): (Kind, &State)
     (amount, category)
 }
 
+/// A blow on one part: what [`armour_roll`] lets through, as what category, and what the gear there wears.
+fn strike(rng: &mut Rng, armour: Option<&Armour>, source: &str, (kind, state): (Kind, &State), category: ArmourCategory, blow: f32, penetration: f32) -> (f32, ArmourCategory, Option<PartWear>) {
+    if !armour_applies(source) {
+        return (blow, category, None);
+    }
+    let (amount, left) = match armour {
+        Some(a) => armour_roll(rng, a, (kind, state), category, blow, penetration),
+        None => (blow, category),
+    };
+    (amount, left, part_wear(kind, state, blow, blow - amount, penetration))
+}
+
+/// The same roll for a target with no [`Body`] of its own (a raider): the part is picked on a healthy frame.
+pub fn raider_roll(rng: &mut Rng, armour: &Armour, source: &str, kind: HitKind, blow: f32, penetration: f32) -> (f32, Option<PartWear>) {
+    let (damage, category, organ_reach) = match kind {
+        HitKind::Wound(damage) => (damage, damage.armour_category(), None),
+        HitKind::Profiled(profile) => (profile.injury, profile.armour, profile.organ_reach),
+        HitKind::Instant | HitKind::Diffuse => return (blow, None),
+    };
+    let frame = Body::new();
+    let part = &frame.parts[frame.pick_with_organ_reach(rng, damage, organ_reach)];
+    let (amount, _, wear) = strike(rng, Some(armour), source, (part.kind, &part.state), category, blow, penetration);
+    (amount, wear)
+}
+
 /// Whether worn armour can stop this source at all (vanilla's `bypasses_armor` sources cannot be).
 pub fn armour_applies(source: &str) -> bool {
     !matches!(
@@ -197,21 +222,12 @@ pub(crate) fn apply_hit_profiled(body: &mut Body, rng: &mut Rng, hit: &Hit, armo
                 .and_then(|(k, s)| body.find(k, s))
                 .unwrap_or_else(|| body.pick_with_organ_reach(rng, kind, organ_reach));
             let outer = body.landing(picked);
-            let amount = match armour.filter(|_| armour_applies(&hit.source)) {
-                Some(a) => {
-                    let part = &body.parts[outer];
-                    let (amount, left) = armour_roll(rng, a, (part.kind, &part.state), category, hit.fin, penetration);
-                    if left != category {
-                        (kind, bleed, pain) = (Damage::Blunt, None, None);
-                    }
-                    amount
-                }
-                None => hit.fin,
-            };
-            if armour_applies(&hit.source) {
-                let part = &body.parts[outer];
-                wear = part_wear(part.kind, &part.state, hit.fin, hit.fin - amount, penetration);
+            let part = &body.parts[outer];
+            let (amount, left, worn) = strike(rng, armour, &hit.source, (part.kind, &part.state), category, hit.fin, penetration);
+            if left != category {
+                (kind, bleed, pain) = (Damage::Blunt, None, None);
             }
+            wear = worn;
             if amount <= 0.0 {
                 return Landed { blows, dealt: 0.0, death: body.death(), wear };
             }

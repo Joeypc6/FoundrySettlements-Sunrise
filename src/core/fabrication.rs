@@ -53,9 +53,22 @@ const MEDICINES: [Product; 2] = [Product {
     craftable: true,
 }, super::alchemy::MEDICINE];
 
-/// Every product; `Click::Fabricate` indexes this order (body parts first).
+pub const SILVER_TILE: &str = "foundry_settlements:silver_tile";
+
+/// Building pieces too costly for a crafting grid.
+const BUILDING: [Product; 1] = [Product {
+    id: SILVER_TILE,
+    ingredients: &[(super::silver::SILVER, 70)],
+    work_secs: 40,
+    skill: 0,
+    research: "",
+    requires: None,
+    craftable: true,
+}];
+
+/// Every product; `Click::Fabricate` indexes this order (body parts first, so only append).
 pub fn products() -> impl Iterator<Item = Product> {
-    bionics::DEFS.iter().map(Product::from).chain(MEDICINES)
+    bionics::DEFS.iter().map(Product::from).chain(MEDICINES).chain(BUILDING)
 }
 
 /// The product behind an item id.
@@ -337,7 +350,9 @@ impl Camp {
             self.fetch(w, item, *n, bench, cargo, stages, reserved)?;
         }
         let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, bench)).ok_or(Reason::NoStorageSpace)?;
-        stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: recipe(&def) }, self.workstation_ticks(bench, def.work_secs * TICKS_PER_SEC)));
+        let made = recipe(&def);
+        let ticks = w.material_data().work_ticks(&made.inputs, def.work_secs * TICKS_PER_SEC);
+        stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: made }, self.workstation_ticks(bench, ticks)));
         stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: def.id.to_owned(), count: 1 }));
         Ok(())
     }

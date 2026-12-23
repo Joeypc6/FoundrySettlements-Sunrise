@@ -7,10 +7,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / 'assets/foundry_settlements'
 MATERIAL_TINTS: dict[str, int] = {
-    'steel': 0x8C9BB0,
-    'plasteel': 0xDDE6EA,
-    'uranium': 0x7F9A72,
-    'jade': 0x5FBF86,
+    path.stem: int(json.loads(path.read_text(encoding='utf-8'))['tint'], 16)
+    for path in sorted((ROOT / 'data/foundry_settlements/foundry_armour_sets').glob('*.json'))
 }
 
 KINDS = ('helmet', 'chestplate', 'leggings', 'boots')

@@ -7,6 +7,8 @@ use crate::core::Slot;
 use crate::core::armour_data::{
     ArmourEntry, ArmourRegistry, FOLDER, FallbackLogOnce, estimate_from_points,
 };
+use crate::core::body::Kind;
+use crate::core::body_armour::Armour;
 
 static DATA: LazyLock<RwLock<Arc<ArmourRegistry>>> =
     LazyLock::new(|| RwLock::new(Arc::new(ArmourRegistry::shipped())));
@@ -74,15 +76,49 @@ pub fn snapshot() -> Arc<ArmourRegistry> {
 }
 
 pub fn for_item(item: &str) -> Option<ArmourEntry> {
-    snapshot().get(item)
+    snapshot().get_with(item, &super::materials::data())
+}
+
+const WORN_SLOTS: [EquipmentSlot; 4] = [EquipmentSlot::Head, EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet];
+
+/// The armour a living entity really wears, head first.
+pub fn worn_pieces(host: &dyn Host, living: LivingRef) -> Armour {
+    WORN_SLOTS
+        .into_iter()
+        .filter_map(|slot| living.with_equipment(host, slot, |v| v.project()).flatten())
+        .filter_map(|stack| resolve_stack(host, &stack))
+        .collect()
+}
+
+/// Wears the outermost piece over `part`, as vanilla wears armour.
+pub fn wear_struck(host: &mut dyn ServerHost, level: LevelRef, living: LivingRef, part: Kind, damage: f32) {
+    let covering = WORN_SLOTS.into_iter().find_map(|slot| {
+        let stack = living.with_equipment(&*host, slot, |v| v.project()).flatten()?;
+        resolve_stack(&*host, &stack)?.coverage.covers_body_part(part).then_some((slot, stack))
+    });
+    let Some((slot, stack)) = covering else { return };
+    // Vanilla's armour rule: a quarter of the damage, at least one point.
+    let points = ((damage / 4.0) as i32).max(1);
+    match stack.hurt_and_break(host, level, points, None) {
+        Ok(left) => {
+            if let Err(error) = living.set_equipment(host, slot, left) {
+                log::warn!("armour wear not written back: {error:?}");
+            }
+        }
+        Err(error) => log::warn!("armour wear failed: {error:?}"),
+    }
 }
 
 pub fn resolve_stack(host: &dyn Host, stack: &ItemStack) -> Option<ArmourEntry> {
     let item = stack.item().id(host)?;
     let registry = snapshot();
-    let mut entry = resolve_stack_with(host, stack, item, &registry)?;
+    let row = registry.get_with(item, &super::materials::data());
+    let mut entry = match row {
+        Some(entry) => entry,
+        None => resolve_stack_with(host, stack, item, &registry)?,
+    };
     // An estimate already read the reduced attributes; a data row does not look at the stack.
-    if registry.get(item).is_some() {
+    if row.is_some() || registry.get(item).is_some() {
         let lost = super::taint::percent(stack, "armour");
         let rating = &mut entry.rating;
         for value in [&mut rating.sharp, &mut rating.blunt, &mut rating.heat] {

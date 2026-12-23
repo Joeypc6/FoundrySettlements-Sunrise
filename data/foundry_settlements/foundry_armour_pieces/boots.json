@@ -1,0 +1,9 @@
+{
+  "slot": "feet",
+  "coverage": ["feet"],
+  "base": 0.86,
+  "durability": 195,
+  "pattern": ["M M", "M M"],
+  "template": "minecraft:iron_boots",
+  "tag": "minecraft:foot_armor"
+}

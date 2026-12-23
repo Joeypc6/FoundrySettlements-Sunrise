@@ -48,6 +48,9 @@ fn hostile(camp: &Camp) -> Vec<u8> {
 fn hand_over_pool(camp: &Camp) -> Vec<(ColonistId, String)> {
     camp.colonists
         .iter()
+        .enumerate()
+        .filter(|&(i, _)| !camp.colonist_away_on_caravan(i))
+        .map(|(_, c)| c)
         .filter(|c| {
             c.prisoner.is_none()
                 && c.child_until.is_none()
@@ -226,6 +229,10 @@ fn give(camp: &mut Camp, w: &mut dyn World, want: &Want, now: u64) -> bool {
         }
         Want::Colonist { id, name } => {
             let id = *id;
+            // The demand stays open until they are back.
+            if camp.held_by_caravan(id) {
+                return false;
+            }
             if !hand_over_pool(camp).iter().any(|(c, _)| *c == id) {
                 camp.rt.jail.notes.push(line!(
                     "message.foundry_settlements.faction_demand_gone",

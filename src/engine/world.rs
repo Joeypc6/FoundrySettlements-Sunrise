@@ -35,7 +35,7 @@ fn retain_stack(host: &dyn Host, cargo: &mut Cargo, stack: ItemStack, drop: impl
     }
 }
 
-fn overflow_identity(host: &dyn Host, stack: &ItemStack) -> Option<Vec<u8>> {
+pub(super) fn overflow_identity(host: &dyn Host, stack: &ItemStack) -> Option<Vec<u8>> {
     stack.to_nbt(host).and_then(|nbt| Vec::<u8>::try_from(&Tag::Compound(nbt)).ok())
 }
 
@@ -176,7 +176,7 @@ fn table_layout_is_valid(recipe: &Recipe, execution: &CraftingRecipe) -> bool {
 fn table_match_is_valid(host: &dyn Host, recipe: &Recipe, execution: &CraftingRecipe, found: &RecipeMatch) -> bool {
     table_layout_is_valid(recipe, execution)
         && Identifier::parse(&execution.id).ok().as_ref() == Some(&found.recipe)
-        && found.output.item().id(host) == Some(recipe.output.as_str())
+        && super::state::logical_item_id(host, &ItemResource::of(&found.output)).as_deref() == Some(recipe.output.as_str())
         && found.output.count() == recipe.count
         && found.remainders.len() == execution.slots.len()
 }
@@ -413,6 +413,27 @@ mod replacement_tests {
         let mut wrong_layout = execution;
         wrong_layout.slots.pop();
         assert!(!table_layout_is_valid(&recipe, &wrong_layout));
+    }
+
+    #[test]
+    fn a_table_recipe_matches_a_profiled_bow_by_its_counted_id() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:bow").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let data = Tag::Compound(Compound::from([(JavaString::from("foundry_settlements"), Tag::Compound(Compound::from([
+            (JavaString::from("weapon_profile"), Tag::String("foundry_settlements:short_bow".into())),
+        ])))]));
+        let bow = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()))
+            .with_component(&host, &ComponentId::new("minecraft:custom_data").unwrap(), data)
+            .unwrap()
+            .to_stack(1)
+            .unwrap();
+        let execution = CraftingRecipe { id: "foundry_settlements:short_bow".into(), width: 1, height: 1, slots: vec![Some("minecraft:string".into())] };
+        let recipe = Recipe { inputs: vec![("minecraft:string".into(), 1)], output: "foundry_settlements:short_bow".into(), count: 1, execution: None };
+        let found = RecipeMatch::new(Identifier::parse("foundry_settlements:short_bow").unwrap(), bow, vec![None], 0.0, 0);
+        assert!(table_match_is_valid(&host, &recipe, &execution, &found));
+        let plain = Recipe { output: "minecraft:bow".into(), ..recipe };
+        assert!(!table_match_is_valid(&host, &plain, &execution, &found));
     }
 
     #[test]
@@ -844,6 +865,15 @@ pub(crate) fn stockpile_counts(host: &mut dyn ServerHost, level: LevelRef, stock
 }
 
 impl<'h, 'c> SunriseWorld<'h, 'c> {
+    /// The mod state goes into the same save as the entities just removed or added.
+    fn save_soon(&mut self) {
+        if let Some((_, dirty)) = &mut self.power {
+            **dirty = true;
+        }
+        let level = self.level;
+        level.request_save(&mut **self.host.get_mut());
+    }
+
     fn attack_equipped(&mut self, c: ColonistId, target: u64, body: Option<(&crate::core::body::Body, f32)>) -> Result<bool, Reason> {
         let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
@@ -862,17 +892,24 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         let fist = match body {
             Some((body, _)) if super::weapon_stats::is_unarmed(&**self.host.borrow(), stack.as_ref()) => {
                 let fists = super::unarmed::snapshot();
-                let fist = fists.best(body).ok_or(Reason::Refused("no fist".into()))?;
-                Some((fist.native_damage(), fist.pace(body.capacities().manipulation)))
+                Some(fists.best(body).ok_or(Reason::Refused("no fist".into()))?.clone())
             }
             _ => None,
         };
-        let pace = match fist {
-            Some((_, pace)) => pace,
-            None => self.melee_attack_pace(c),
+        let pace = match (&fist, body) {
+            (Some(fist), Some((body, _))) => fist.pace(body.capacities().manipulation),
+            _ => self.melee_attack_pace(c),
         };
         let now = self.time;
         if !self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing) {
+            return Ok(false);
+        }
+        // A miss still costs the swing.
+        let seed = now ^ (u64::from(c.0) << 32) ^ target;
+        if body.is_some_and(|(body, _)| !crate::core::unarmed::melee_lands(body.capacities().manipulation, seed)) {
+            if let Some(k) = self.cargo_mut(c) {
+                k.last_swing = now;
+            }
             return Ok(false);
         }
         // A punch is an empty-handed attack: what the colonist holds stays in its hand.
@@ -885,7 +922,13 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         }
         let motion = self.motion(c);
         let health_before = self.creature_health(e);
-        let punch = fist.map(|(damage, _)| (e.id().get() as i32, damage));
+        let punch = fist.map(|f| super::unarmed::Punch {
+            target: e.id().get() as i32,
+            damage: f.native_damage(),
+            penetration: f.penetration as f32,
+            damage_type: f.damage_type,
+            spent: false,
+        });
         let result = super::unarmed::with_punch(punch, || self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false));
         if let (Some(m), Some(before)) = (motion, health_before) {
             self.crit_bonus(c, e, before, m);
@@ -1404,7 +1447,66 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     }
 }
 
+/// Uses a stack has left; `None` for one that does not wear out.
+fn uses_left(host: &dyn Host, res: &ItemResource) -> Option<u32> {
+    let max = match res.value(host, &ComponentId::new("minecraft:max_damage")?) {
+        Some(Tag::Int(n)) => u32::try_from(n).ok()?,
+        _ => return None,
+    };
+    Some(max.saturating_sub(res.to_stack(1)?.damage()))
+}
+
 impl SunriseWorld<'_, '_> {
+    /// Moves up to `n` of `item` from cargo into the container; `apart`: one to each empty slot.
+    fn put_stacks(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32, apart: bool) -> Result<u32, Reason> {
+        // TS4: no container takes a body part.
+        if crate::core::part_spoil::is_loose_part(item) {
+            return Err(Reason::Refused("no container takes a body part".into()));
+        }
+        let level = self.level;
+        let Some(uuid) = self.uuids.get(&c).copied() else { return Err(Reason::Unloaded) };
+        let host = &mut **self.host.get_mut();
+        let cap = level.capability(host, &ITEMS, to, direction(face)).ok_or(Reason::NoStation)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let mut moved = 0;
+        let mut emptied = Vec::new();
+        for (i, stack) in cargo.stacks.iter_mut().enumerate() {
+            if moved >= n {
+                break;
+            }
+            if super::state::logical_item_id(host, &ItemResource::of(stack)).as_deref() != Some(item) {
+                continue;
+            }
+            let res = ItemResource::of(stack);
+            let want = (n - moved).min(stack.count());
+            let got = host.transaction(|h, tx| {
+                if !apart {
+                    return cap.insert(h, tx, &res, want).map_err(|_| ());
+                }
+                let mut got = 0;
+                for slot in 0..cap.size(h) {
+                    if got < want && cap.amount(h, slot) == 0 {
+                        got += cap.insert_at(h, tx, slot, &res, 1).map_err(|_| ())?;
+                    }
+                }
+                Ok::<u32, ()>(got)
+            }).unwrap_or(0);
+            if got > 0 {
+                moved += got;
+                // `set_count(0)` is refused (a stack is never empty): drop the stack instead.
+                if got >= stack.count() {
+                    emptied.push(i);
+                } else {
+                    let _ = stack.set_count(stack.count() - got);
+                }
+            }
+        }
+        for i in emptied.into_iter().rev() {
+            cargo.stacks.remove(i);
+        }
+        Ok(moved)
+    }
+
     fn contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
@@ -1431,7 +1533,8 @@ impl SunriseWorld<'_, '_> {
         Some(counts)
     }
 
-    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool, worn: bool) -> Result<u32, Reason> {
+    #[allow(clippy::too_many_arguments)]
+    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool, worn: bool, sturdy: bool) -> Result<u32, Reason> {
         let level = self.level;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let cargo = self.cargo.entry(uuid).or_default();
@@ -1441,8 +1544,11 @@ impl SunriseWorld<'_, '_> {
             let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
             let mut left = n;
             // Clean pieces first, tainted armour only when no other is left.
-            let size = cap.size(host);
-            for (tainted, i) in [false, true].into_iter().flat_map(|t| (0..size).map(move |i| (t, i))) {
+            let mut order: Vec<_> = (0..cap.size(host)).collect();
+            if sturdy {
+                order.sort_by_cached_key(|&i| std::cmp::Reverse(cap.resource(host, i).and_then(|res| uses_left(host, &res))));
+            }
+            for (tainted, i) in [false, true].into_iter().flat_map(|t| order.iter().map(move |&i| (t, i))) {
                 if left == 0 {
                     break;
                 }
@@ -1757,6 +1863,15 @@ impl World for SunriseWorld<'_, '_> {
         state.and_then(|state| host.block_states().requires_correct_tool(state)) == Some(true)
     }
 
+    fn tool_harvests(&self, item: &str, block: &str) -> Option<bool> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let stack = ItemStack::new(host.item_key(&Identifier::parse(item).ok()?)?, 1)?;
+        let meta = host.block_states().metadata()?;
+        let state = meta.default_state(meta.key(block)?).ok()?;
+        host.block_states().is_correct_tool_for_drops(&stack, state)
+    }
+
     fn spill(&mut self, pos: Pos, block: &str) -> Result<(), Reason> {
         if block != crate::core::corpses::BLOCK {
             return Err(Reason::Refused("not a decal".into()));
@@ -1985,6 +2100,27 @@ impl World for SunriseWorld<'_, '_> {
         self.contents(p, false, true)
     }
 
+    fn durability_left(&self, p: Pos, item: &str) -> Option<u32> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let cap = self.level.capability(host, &ITEMS, p, None)?;
+        let mut best: Option<u32> = None;
+        for i in 0..cap.size(host) {
+            if cap.amount(host, i) == 0 {
+                continue;
+            }
+            let Some(res) = cap.resource(host, i) else { continue };
+            if super::state::logical_item_id(host, &res).as_deref() == Some(item) {
+                best = best.max(uses_left(host, &res));
+            }
+        }
+        best
+    }
+
+    fn take_sturdiest(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.take_matching(c, from, face, item, n, false, false, true)
+    }
+
     fn worn_cargo(&self, c: ColonistId, item: &str) -> u32 {
         let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return 0 };
         let host = self.host.borrow();
@@ -1992,7 +2128,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn take_worn(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.take_matching(c, from, face, item, n, false, true)
+        self.take_matching(c, from, face, item, n, false, true, false)
     }
 
     fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 {
@@ -2005,7 +2141,7 @@ impl World for SunriseWorld<'_, '_> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return false };
-        let Some(stack) = Identifier::parse(item).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1)) else { return false };
+        let Some(stack) = Identifier::parse(crate::core::fletching::native_id(item)).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1)) else { return false };
         let res = ItemResource::of(&stack);
         let mut room = false;
         // Always aborted: a probe only.
@@ -2032,7 +2168,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn max_stack(&self, item: &str) -> u32 {
-        let Some(stack) = self.stack_of(item, 1) else { return 64 };
+        let Some(stack) = self.stack_of(crate::core::fletching::native_id(item), 1) else { return 64 };
         let Some(id) = ComponentId::new("minecraft:max_stack_size") else { return 64 };
         let host = self.host.borrow();
         match ItemResource::of(&stack).value(&**host, &id) {
@@ -2086,49 +2222,19 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.take_matching(c, from, face, item, n, false, false)
+        self.take_matching(c, from, face, item, n, false, false, false)
     }
 
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.take_matching(c, from, face, item, n, true, false)
+        self.take_matching(c, from, face, item, n, true, false, false)
     }
 
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        // TS4: no container takes a body part.
-        if crate::core::part_spoil::is_loose_part(item) {
-            return Err(Reason::Refused("no container takes a body part".into()));
-        }
-        let level = self.level;
-        let Some(uuid) = self.uuids.get(&c).copied() else { return Err(Reason::Unloaded) };
-        let host = &mut **self.host.get_mut();
-        let cap = level.capability(host, &ITEMS, to, direction(face)).ok_or(Reason::NoStation)?;
-        let cargo = self.cargo.entry(uuid).or_default();
-        let mut moved = 0;
-        let mut emptied = Vec::new();
-        for (i, stack) in cargo.stacks.iter_mut().enumerate() {
-            if moved >= n {
-                break;
-            }
-            if super::state::logical_item_id(host, &ItemResource::of(stack)).as_deref() != Some(item) {
-                continue;
-            }
-            let res = ItemResource::of(stack);
-            let want = (n - moved).min(stack.count());
-            let got = host.transaction(|h, tx| cap.insert(h, tx, &res, want).map_err(|_| ())).unwrap_or(0);
-            if got > 0 {
-                moved += got;
-                // `set_count(0)` is refused (a stack is never empty): drop the stack instead.
-                if got >= stack.count() {
-                    emptied.push(i);
-                } else {
-                    let _ = stack.set_count(stack.count() - got);
-                }
-            }
-        }
-        for i in emptied.into_iter().rev() {
-            cargo.stacks.remove(i);
-        }
-        Ok(moved)
+        self.put_stacks(c, to, face, item, n, false)
+    }
+
+    fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.put_stacks(c, to, face, item, n, true)
     }
 
     fn place(&mut self, c: ColonistId, pos: Pos, item: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
@@ -2568,34 +2674,13 @@ impl World for SunriseWorld<'_, '_> {
     fn armour(&self, c: ColonistId) -> Option<crate::core::body_armour::Armour> {
         let living = self.living(c)?;
         let host = self.host.borrow();
-        let host: &dyn Host = &**host;
-        Some([Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet]
-            .into_iter()
-            .filter_map(|slot| living.with_equipment(host, slot_of(slot), |v| v.project()).flatten())
-            .filter_map(|stack| super::armour_data::resolve_stack(host, &stack))
-            .collect())
+        Some(super::armour_data::worn_pieces(&**host, living))
     }
 
     fn wear_armour(&mut self, c: ColonistId, part: crate::core::body::Kind, damage: f32) {
         let Some(living) = self.living(c) else { return };
         let level = self.level;
-        let host = &mut **self.host.get_mut();
-        let covering = [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet].into_iter().find_map(|slot| {
-            let stack = living.with_equipment(&*host, slot_of(slot), |v| v.project()).flatten()?;
-            let entry = super::armour_data::resolve_stack(&*host, &stack)?;
-            entry.coverage.covers_body_part(part).then_some((slot, stack))
-        });
-        let Some((slot, stack)) = covering else { return };
-        // Vanilla's armour rule: a quarter of the damage, at least one point.
-        let points = ((damage / 4.0) as i32).max(1);
-        match stack.hurt_and_break(host, level, points, None) {
-            Ok(left) => {
-                if let Err(error) = living.set_equipment(host, slot_of(slot), left) {
-                    log::warn!("armour wear not written back: {error:?}");
-                }
-            }
-            Err(error) => log::warn!("armour wear failed: {error:?}"),
-        }
+        super::armour_data::wear_struck(&mut **self.host.get_mut(), level, living, part, damage);
     }
 
     fn penetration(&self, hit: &Hit) -> f32 {
@@ -3174,6 +3259,14 @@ impl World for SunriseWorld<'_, '_> {
         self.crossbow_quick(c)
     }
 
+    fn crossbow_stamp(&self, c: ColonistId) -> u64 {
+        self.crossbow_mark(c)
+    }
+
+    fn release_held(&mut self, c: ColonistId, slot: Slot) -> Result<bool, Reason> {
+        self.release_hand(c, slot)
+    }
+
     fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
         self.load_crossbow(c)
     }
@@ -3353,7 +3446,7 @@ impl World for SunriseWorld<'_, '_> {
             for recipe in host.recipes_of_type(kind).iter() {
                 if recipe.results.len() != 1 || recipe.rule.is_some() { continue; }
                 let result = &recipe.results[0];
-                if result.item().id(&**host) != Some(output) { continue; }
+                if super::state::logical_item_id(&**host, &ItemResource::of(result)).as_deref() != Some(output) { continue; }
                 let Ok(count) = u32::try_from(result.count()) else { continue };
                 let ty = recipe.json.get("type").and_then(|t| t.as_str()).unwrap_or_default();
                 let station = if smelt {
@@ -3844,6 +3937,9 @@ impl World for SunriseWorld<'_, '_> {
         burned
     }
 
+    fn armour_rank(&self, item: &str) -> u32 {
+        super::armour_data::snapshot().rank(item)
+    }
     fn registered_melee_rank(&self, item: &str) -> Option<u32> {
         let stack = self.stack_of(item, 1)?;
         super::weapon_stats::registered_melee_rank(&**self.host.borrow(), &stack)
@@ -3894,6 +3990,62 @@ impl World for SunriseWorld<'_, '_> {
         if crate::core::animals::tame::follow_step(d2) != crate::core::animals::tame::FollowStep::Idle {
             let _ = mob.move_to(host, to, 1.15);
         }
+    }
+
+    fn animal_pos(&self, uuid: u128) -> Option<Vec3> {
+        let host = self.host.borrow();
+        self.level.entity_by_uuid(&**host, EntityUuid(uuid))?.position(&**host)
+    }
+
+    fn hold_chunk(&mut self, at: Pos, hold: bool) -> bool {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        level.chunk_ref(&*host, crate::core::claims::chunk(at)).is_some_and(|c| c.set_forced(host, hold))
+    }
+
+    fn stow_entity(&mut self, uuid: u128) -> bool {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return false };
+        if entity.is_alive(&*host) != Some(true) {
+            return false;
+        }
+        let kind = super::kind_of(&*host, entity);
+        let Some(mut saved) = entity.nbt(host) else { return false };
+        saved.remove_str("Passengers");
+        saved.insert(JavaString::from("id"), Tag::String(JavaString::from(kind.as_str())));
+        super::pathing::stop(host, level, entity);
+        if kind.is_empty() || !entity.discard(host) {
+            return false;
+        }
+        self.cargo.entry(uuid).or_default().entity = Some(saved);
+        self.entities.retain(|c, _| self.uuids.get(c) != Some(&uuid));
+        self.save_soon();
+        true
+    }
+
+    fn restore_entity(&mut self, uuid: u128, at: Vec3) -> bool {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        // Still in the world when the server stopped before the removal was saved.
+        let entity = if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+            let _ = entity.teleport_to(host, at, None);
+            entity
+        } else {
+            let Some(saved) = self.cargo.get(&uuid).and_then(|c| c.entity.clone()) else { return false };
+            let Some(Tag::String(kind)) = saved.get_str("id") else { return false };
+            let Ok(kind) = kind.to_string() else { return false };
+            let Ok(Some(entity)) = level.summon(host, &kind, at, saved) else { return false };
+            entity
+        };
+        if let Some(cargo) = self.cargo.get_mut(&uuid) {
+            cargo.entity = None;
+        }
+        if let Some((&c, _)) = self.uuids.iter().find(|(_, u)| **u == uuid) {
+            self.entities.insert(c, entity);
+        }
+        self.save_soon();
+        true
     }
 
     fn sit(&mut self, c: ColonistId, at: Vec3, face: Vec3) {
@@ -4176,6 +4328,11 @@ impl World for SunriseWorld<'_, '_> {
                 Err(Reason::Refused("nothing placed".into()))
             }
         }
+    }
+
+    fn living_in(&self, min: Pos, max: Pos) -> Vec<(u128, Vec3)> {
+        let mut host = self.host.borrow_mut();
+        super::roof_collapse::living_in(&mut **host, self.level, min, max)
     }
 
     // ---- guests and trade (RC2, RC3)
@@ -4531,6 +4688,11 @@ impl World for SunriseWorld<'_, '_> {
         super::raiders::spawn_camp(&mut **self.host.get_mut(), level, kind, at)
     }
 
+    fn siege_post(&mut self, uuid: u128) {
+        let level = self.level;
+        super::raiders::hold_post(&mut **self.host.get_mut(), level, uuid);
+    }
+
     fn mortar_burst(&mut self, at: Pos) {
         let level = self.level;
         let from = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
@@ -4579,6 +4741,19 @@ impl World for SunriseWorld<'_, '_> {
             }
         }
         made
+    }
+
+    fn event_spawn_herd(&mut self, colony: u32, entity: &str, at: Pos, count: u32) -> u32 {
+        if super::animals::def(&**self.host.borrow(), entity).is_none() {
+            return self.spawn_event_mobs(entity, at, count, crate::core::event_registry::MobDisposition::Tame);
+        }
+        let (level, now) = (self.level, self.time);
+        super::animals::tame::event_herd(&mut **self.host.get_mut(), level, colony, entity, at, count, now)
+    }
+
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: crate::core::event_registry::AnimalChange, seed: u64) -> bool {
+        let (level, now) = (self.level, self.time);
+        super::animals::tame::event_wild(&mut **self.host.get_mut(), level, colony, near, radius, change, seed, now)
     }
 
     fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {

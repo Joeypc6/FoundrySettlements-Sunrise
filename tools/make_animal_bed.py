@@ -261,15 +261,15 @@ def render_cushion_options(path):
             if n > 0:
                 elements = cushion_elements(n, "rim", "cloth")
                 size = 320
-                scale = 2.0
+                scale = 4.5
                 center = (8 * n, 5.0, 8 * n)
                 tex = dict(texmap, rim_top=fleece_texture(rim_rgb, pinch_spacing=n))
             elif n == 0:
                 elements = trough_model["elements"]
-                size, scale, center, tex = 320, 9.5, (8, 5, 8), trough_tex
+                size, scale, center, tex = 320, 4.5, (8, 5, 8), trough_tex
             else:
                 elements = iron_block
-                size, scale, center, tex = 320, 10.0, (8, 8, 8), {"iron": iron}
+                size, scale, center, tex = 320, 4.5, (8, 8, 8), {"iron": iron}
             image = cot.render_iso(elements, tex, size=size, yaw_deg=yaw, pitch_deg=30,
                                    scale=scale, center=center)
             sheet.alpha_composite(image, (x, y0 + 28))

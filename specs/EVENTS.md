@@ -42,7 +42,8 @@ Each entry in `effects` is tagged by `"type"`:
 - **`spawn_mobs`**: spawns mobs at the colony edge or event point.
   - `entity` (string, required): entity type id (e.g. `"minecraft:wolf"`).
   - `count` (integer or `[min, max]`, required): number of mobs to spawn.
-  - `disposition` (`"hostile" | "frenzied" | "tame"`, default `"hostile"`).
+  - `disposition` (`"hostile" | "frenzied" | "tame"`, default `"hostile"`). Tame animals join the colony's herd.
+  - `also` (string[], optional): other entity ids, one of which may come instead of `entity`.
   - `at` (`"edge" | "point"`, default `"edge"`).
 - **`spawn_items`**: drops items from a loot table or an explicit item id.
   - `loot_table` (string, optional): loot table id to roll.
@@ -58,12 +59,18 @@ Each entry in `effects` is tagged by `"type"`:
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 1 day).
 - **`festival_lights`**: shows a colour-cycling light at the town hall (visual only, needs `lights_colored`; the cycle needs `lights_flicker`).
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 0.25 days).
+- **`feast`**: a free colonist hosts a gathering at the Tavern, else the Town Hall; idle colonists walk there and everyone who comes remembers it for 10 days. Colour-cycling lights mark the spot.
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 4000).
+- **`sky_lights`**: four colour-cycling lights above the colony; colonists under open sky get the night-lights mood. The schedule fires it only at night.
+  - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 6000).
+- **`grass_fire`**: with `chance` percent, sets fire to one tuft of grass near the colony edge, outside every claim.
+- **`wild_animal`**: tames into the herd (`change: "tame"`) or maddens (`change: "mad"`) one loaded wild animal within `radius` blocks (`1..=128`) of the town hall.
 - **`power_effect`**: disrupts the colony's electric grid.
   - `action` (`"outage" | "short_circuit"`, required): `"outage"` pauses the electric grid while batteries hold; `"short_circuit"` sparks a small fire near an exposed power line or the event spot.
   - `duration_ticks` (integer, optional): outage duration override (defaults to rolled `duration` or 0.25 days).
   - `radius` (integer `1..=64`, optional): search radius for `"short_circuit"` (default `24`).
 - **`crop_effect`**: affects planted crops near the colony.
-  - `action` (`"blight"`, required): infects and clears crops within `radius` blocks of a planted field.
+  - `action` (`"blight"`, required): kills one planted crop; every 1200 ticks the infected crops die and infect the crops within `radius` blocks, up to 48 in all. A crop a colonist harvests in time passes nothing on; one a player harvests and replants before the next step still counts as sick.
   - `radius` (integer `1..=32`, optional, default `3`): blight radius in blocks.
 - **`lightning_storm`**: strikes lightning over one area and lights what burns there.
   - `radius` (integer `1..=64`, optional, default `24`).
@@ -100,7 +107,7 @@ World steps:
 
 - `{"type":"structure","template":"my_pack:camp","min_distance":8,"max_distance":32}` places a structure template on the ground near the colony (distances default `8` and `32`, at most `64`). It tries up to 12 spots in a ring around the event spot and places at the first where the whole volume is loaded, inside the world border, completely air, and inside the colony's own claim, and clear of every hut plot, zone, workstation, machine, memorial and the town hall (one block padded). Templates up to 65,536 blocks are accepted. A template holding a command, chain or repeating command block, structure block, jigsaw or test block is refused. The step fails when no spot fits, so the event does not count as fired if it was the only effect.
 - `{"type":"run_function","function":"my_pack:events/boom"}` runs one datapack function (`function my_pack:events/boom`) on the next level tick, once the colony state is free. The id must be a single lowercase `namespace:path`: no tags (`#`), arguments, spaces or `..`. At most 32 calls wait at once. The function runs with the server console's permissions, as any datapack function does, so only install event packs you trust.
-- `{"type":"war_machine"}` lands a dormant wreck of blocks on free ground in the claim. Breaking any part wakes it; breaking every part destroys it and drops plasteel and steel. One wreck at a time. While it stands it lowers the mood of colonists within 100 blocks; on waking it spawns 3 hostile vindicators.
+- `{"type":"war_machine"}` lands a dormant wreck of blocks on free ground in the claim. Breaking any part wakes it; breaking every part destroys it and drops plasteel and steel. One wreck at a time. While it stands it lowers the mood of loaded colonists within 100 blocks. On waking it sends 3 hostile vindicators onto free ground beside the wreck (up to 4 blocks out); a guard with nowhere to stand is tried again 200 ticks later, as long as the wreck stands.
 - `{"type":"wildlife","percent":50}` lets only that share (0 to 100) of new wild animal spawns happen within 128 blocks of the camp, for `duration_ticks` or the event's duration. It applies to overworld `natural` and `chunk_generation` spawns of creature, ambient, axolotl and water mobs that the animal data map does not mark hostile. Existing animals stay, and monsters, spawners, breeding, eggs and commands are not affected. Where affected camps overlap the lowest share applies once. The spawn check reads a snapshot refreshed every 200 ticks, so it starts and ends up to 200 ticks late.
 
 `long_winter` (`weather`, weight 0.5, 2 colonists) lasts 180000 to 960000 ticks (7.5 to 40 days of 24000 ticks):

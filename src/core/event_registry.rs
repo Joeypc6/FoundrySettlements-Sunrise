@@ -59,7 +59,11 @@ pub const SHIPPED_EVENTS: [(&str, &str); 49] = [
     ("foundry_settlements:undead", include_str!("../../data/foundry_settlements/foundry_events/undead.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 39] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 43] = [
+    "feast",
+    "sky_lights",
+    "grass_fire",
+    "wild_animal",
     "faction_politics",
     "weather",
     "health",
@@ -298,6 +302,14 @@ pub enum MoodTargets {
     Random(u32),
 }
 
+/// What a `wild_animal` step does to one wild animal near the colony.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnimalChange {
+    Tame,
+    Mad,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MobDisposition {
@@ -406,6 +418,9 @@ pub enum EffectStep {
     },
     SpawnMobs {
         entity: String,
+        /// Other kinds one of which may come instead of `entity`.
+        #[serde(default)]
+        also: Vec<String>,
         count: IntRange,
         #[serde(default)]
         disposition: MobDisposition,
@@ -470,6 +485,21 @@ pub enum EffectStep {
     FestivalLights {
         #[serde(default)]
         duration_ticks: Option<u64>,
+    },
+    Feast {
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
+    SkyLights {
+        #[serde(default)]
+        duration_ticks: Option<u64>,
+    },
+    GrassFire {
+        chance: u8,
+    },
+    WildAnimal {
+        change: AnimalChange,
+        radius: u32,
     },
     AshFall {
         #[serde(default)]
@@ -565,8 +595,21 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::SpawnMobs { entity, count, .. } => {
-                if entity.trim().is_empty() {
+            EffectStep::Feast { .. } | EffectStep::SkyLights { .. } => Ok(()),
+            EffectStep::GrassFire { chance } => {
+                if *chance > 100 {
+                    return Err(format!("grass_fire chance ({chance}) must be in 0..=100"));
+                }
+                Ok(())
+            }
+            EffectStep::WildAnimal { radius, .. } => {
+                if *radius == 0 || *radius > 128 {
+                    return Err(format!("wild_animal radius ({radius}) must be in 1..=128"));
+                }
+                Ok(())
+            }
+            EffectStep::SpawnMobs { entity, also, count, .. } => {
+                if entity.trim().is_empty() || also.iter().any(|e| e.trim().is_empty()) {
                     return Err("spawn_mobs effect requires a non-empty entity id".into());
                 }
                 let (lo, hi) = count.bounds();

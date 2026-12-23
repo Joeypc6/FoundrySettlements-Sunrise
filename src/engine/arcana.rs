@@ -140,7 +140,13 @@ mod tests {
         brew(&host, &mut c, &recipe, "minecraft:healing").unwrap();
         assert_eq!(count(&host, &c, POTION), 3);
         assert_eq!(count(&host, &c, BOTTLE), 0);
-        assert!(c.stacks.iter().all(|s| !super::super::loom::is_plain(s)));
+        let contents = ComponentId::new("minecraft:potion_contents").unwrap();
+        for stack in &c.stacks {
+            let Some(Tag::Compound(potion)) = ItemResource::of(stack).component(&contents) else {
+                panic!("a brewed potion has contents")
+            };
+            assert_eq!(potion.get(&JavaString::from("potion")), Some(&Tag::String("minecraft:healing".into())));
+        }
     }
 
     #[test]

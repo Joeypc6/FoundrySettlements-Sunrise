@@ -616,6 +616,11 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
         return;
     }
+    if let Click::CraftOrder { target } = click {
+        order_craft(host, player, uuid, &camp_id, target);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        return;
+    }
     if let Click::RevivalMark { corpse, pos, mark } = click {
         set_revival_mark(host, uuid, &camp_id, corpse, pos, mark);
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
@@ -665,6 +670,7 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
                 with_state(|s| {
                     let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
                     if !crate::core::animals::ui_tab::eligible(camp, viewer, animal_uuid, &data) { return; }
+                    let caravan = camp.animal_on_caravan(animal_uuid);
                     let Some(row) = camp.herd.iter_mut().find(|a| a.uuid == animal_uuid) else { return };
                     match click {
                         AnimalClick::SetOrder { order, .. } => {
@@ -674,6 +680,7 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
                             if super::animals::write(host, entity, &data) { row.data = data; s.dirty = true; }
                         }
                         AnimalClick::Slaughter { .. } => {
+                            if caravan && !row.marks.slaughter { return; }
                             if !row.marks.slaughter && data.bonded.is_some() && !super::state::confirm_herd_slaughter(&mut s.herd_slaughter_confirm, camp_id, viewer, animal_uuid, std::time::Instant::now()) { return; }
                             s.herd_slaughter_confirm.remove(&(camp_id.clone(), viewer, animal_uuid));
                             row.data = data;
@@ -721,6 +728,26 @@ fn toggle_storage(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, pos:
         if camp.toggle_storage_access(&w, uuid, pos) { state.dirty = true; }
         state.camps[i] = camp;
     });
+}
+
+/// #711: a player orders what a recipe tree shows; `craft_make` checks the rank and says how it went.
+fn order_craft(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: &CampKey, target: ui::recipe_tree::RecipeRef) {
+    let Some(level) = host.level(DIMENSION) else { return };
+    let line = with_state(|state| {
+        let i = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
+        let (item, amount) = ui::recipe_tree::resolve(&state.camps[i], target)?;
+        let mut camp = std::mem::replace(&mut state.camps[i], crate::core::camp::Camp::new(0, "", [0, 0, 0]));
+        let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        let mut w = world::SunriseWorld { traversal: Default::default(), host: RefCell::new(&mut *host), level, entities: HashMap::new(), cargo: &mut state.cargo, known: RefCell::new(&mut state.creatures), uuids: HashMap::new(), hands: None, time, night: false, power: None };
+        let line = super::commands::craft_make(&mut camp, &mut w, uuid, &item, amount.min(ui::recipe_tree::MAX_AMOUNT));
+        drop(w);
+        state.camps[i] = camp;
+        state.dirty = true;
+        Some(line)
+    });
+    if let Some(line) = line {
+        let _ = player.tell(host, line);
+    }
 }
 
 fn set_revival_mark(host: &mut dyn ServerHost, uuid: u128, camp_id: &CampKey, corpse: u32, pos: crate::core::Pos, mark: bool) {

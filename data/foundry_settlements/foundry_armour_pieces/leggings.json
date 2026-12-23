@@ -1,0 +1,9 @@
+{
+  "slot": "legs",
+  "coverage": ["legs"],
+  "base": 0.95,
+  "durability": 225,
+  "pattern": ["MMM", "M M", "M M"],
+  "template": "minecraft:iron_leggings",
+  "tag": "minecraft:leg_armor"
+}

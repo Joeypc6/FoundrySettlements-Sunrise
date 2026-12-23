@@ -96,6 +96,25 @@ fn enchanting_higher_tiers_need_bookshelves() {
 }
 
 #[test]
+fn changed_gear_is_never_planned_for_the_table() {
+    let (mut m, mut camp) = world();
+    block(&mut m, TABLE, "minecraft:enchanting_table");
+    stock_up(&mut m, &[(SWORD, 1), (LAPIS, 1)]);
+    m.patterned_stored.insert((STOCK, SWORD.to_owned()), 1);
+    camp.order_enchant(SWORD, 1, 1);
+    assert!(plan(&mut camp, &m).is_empty(), "the only sword is already changed");
+    stock_up(&mut m, &[(SWORD, 1)]);
+    assert_eq!(plan(&mut camp, &m).len(), 1);
+}
+
+#[test]
+fn a_mace_can_be_ordered_for_the_table() {
+    let (_, mut camp) = world();
+    assert_eq!(camp.order_enchant("minecraft:mace", 3, 1), 1);
+    assert_eq!(enchants_for("minecraft:mace", 3), vec![("minecraft:density", 4), ("minecraft:unbreaking", 3)]);
+}
+
+#[test]
 fn a_colonist_brews_and_enchants_until_the_orders_are_done() {
     let (mut m, mut camp) = world();
     block(&mut m, STAND, "minecraft:brewing_stand");

@@ -338,4 +338,59 @@ mod tests {
         assert!(result.cards.iter().any(|c| c.unlocks.iter().any(|i| i.starts_with("foundry_settlements:hut_"))));
         for (card, node) in result.cards.iter().zip(&tree.nodes) { assert_eq!(card.icon, node.icon); }
     }
+
+    #[test]
+    fn search_queue_and_note_stay_in_the_window_without_overlap_at_gui_scales_two_to_four() {
+        use crate::core::ui::compose::{Cmd, Env, Target, compose_research_searched, research_map::Viewport, research_map_bounds};
+        use crate::core::ui::ids::Act;
+        use crate::core::ui::no_cut_tests::mc_measure;
+        use crate::core::ui::research::{NodeState, title};
+        use crate::core::ui::research_search::Search;
+        use crate::core::ui::view::{Body, Txt};
+
+        let queue: Vec<String> = rt::tree().nodes.iter().take(12).map(|n| n.id.clone()).collect();
+        for lang in [include_str!("../../../assets/foundry_settlements/lang/en_us.json"), include_str!("../../../assets/foundry_settlements/lang/de_de.json")] {
+            let lang: HashMap<String, String> = serde_json::from_str(lang).unwrap();
+            let tr = |key: &str| lang.get(key).cloned();
+            // A 1708 x 960 window at GUI scales 2, 3 and 4.
+            for size in [[854.0_f32, 480.0_f32], [569.0, 320.0], [427.0, 240.0]] {
+                for selected in [None, Some(1)] {
+                    let mut view = crate::core::ui::lane_c_tests::sample_research(true, selected, NodeState::Available);
+                    let Body::Research(r) = &mut view.body else { panic!("research") };
+                    r.queue = queue.clone();
+                    r.waiting = Some(Txt::lit("iron ingot 3 of 8 and a finished research bench"));
+                    let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+                    let map = research_map_bounds(size);
+                    let viewport = Viewport { pan: [map[0] + 4.0, map[1] + 16.0], zoom: 1.0 };
+                    let search = Search { query: "a long search for every workshop upgrade", focused: true, current: None };
+                    let f = compose_research_searched(&view, 0, viewport, size, search, &env);
+                    let at = format!("{size:?} {selected:?}");
+                    let within = |r: [f32; 4]| r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= size[0] + 0.01 && r[1] + r[3] <= size[1] + 0.01;
+                    for c in &f.cmds {
+                        match c {
+                            Cmd::Fill { rect, .. } | Cmd::Sprite { dst: rect, .. } => assert!(within(*rect), "{at}: {c:?}"),
+                            Cmd::Text { text, at: p, scale, .. } => assert!(within([p[0], p[1], mc_measure(text) * scale, 8.0 * scale]), "{at}: {c:?}"),
+                            Cmd::Item { at: p, size: s, .. } => assert!(within([p[0], p[1], *s, *s]), "{at}: {c:?}"),
+                            _ => {}
+                        }
+                    }
+                    let presses: Vec<_> = f.hits.iter().filter(|h| h.target != Target::Info).collect();
+                    for (i, a) in presses.iter().enumerate() {
+                        assert!(within(a.rect), "{at}: {a:?}");
+                        for b in &presses[i + 1..] {
+                            let (p, q) = (a.rect, b.rect);
+                            assert!(p[0] + p[2] <= q[0] || q[0] + q[2] <= p[0] || p[1] + p[3] <= q[1] || q[1] + q[3] <= p[1], "{at}: {a:?} overlaps {b:?}");
+                        }
+                    }
+                    assert!(presses.iter().any(|h| h.target == Target::ResearchSearch), "{at}");
+                    let notes: Vec<_> = presses.iter().filter(|h| matches!(h.target, Target::Send(id) if id.act == Act::ResearchUnqueue)).collect();
+                    assert!(!notes.is_empty(), "{at}");
+                    for (i, note) in notes.iter().enumerate() {
+                        let name = title(&queue[i]).render(&tr);
+                        assert!(note.tip.as_deref().is_some_and(|t| t.starts_with(&name)), "{at}: a shortened note keeps {name} whole in its tip");
+                    }
+                }
+            }
+        }
+    }
 }

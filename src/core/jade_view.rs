@@ -5,6 +5,7 @@ use super::camp::{Camp, Colonist};
 use super::hall::{self, HutView, Txt};
 use super::mobs::seller::SellerData;
 use super::mobs::witch;
+use super::passions::{Passion, Passions};
 use super::power::{PowerGrid, PowerNode};
 use super::rules::Rules;
 use super::{Line, Pos, blueprint, construction, icebox, room_info};
@@ -15,6 +16,18 @@ pub fn converter_line(grid: &PowerGrid, pos: Pos, rules: &Rules) -> Option<Line>
         PowerNode::RfConverter(c) => Some(c.readout_line(rules)),
         _ => None,
     }
+}
+
+/// A colonist's passions, burning ones first; `None` without any.
+pub fn passion_line(passions: &Passions) -> Option<Line> {
+    let mut entries: Vec<_> = passions.levels.iter().filter(|(_, p)| **p != Passion::None).collect();
+    entries.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    let list = entries
+        .into_iter()
+        .rev()
+        .map(|(work, passion)| crate::line!("message.foundry_settlements.jade_passion", "%s (%s)", work.title_line(), passion.label()))
+        .reduce(|rest, entry| crate::line!("message.foundry_settlements.jade_list_pair", "%s, %s", entry, rest))?;
+    Some(crate::line!("message.foundry_settlements.jade_passions", "Passions: %s", list))
 }
 
 /// The tooltip lines of one tameable animal. Filled by J1.

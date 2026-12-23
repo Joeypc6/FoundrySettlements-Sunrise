@@ -958,6 +958,7 @@ mod tests {
 
     #[test]
     fn forced_blunt_and_bed_caches_round_trip_and_reset() {
+        let _q = crate::engine::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         mark_forced(42);
         assert!(take_forced(42));
@@ -986,6 +987,7 @@ mod tests {
 
     #[test]
     fn pending_part_cache_and_aimed_damage_filter() {
+        let _q = crate::engine::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         record_part(55, "front_left_leg");
         assert_eq!(take_part(55).as_deref(), Some("front_left_leg"));

@@ -31,6 +31,9 @@ pub struct WorldFile {
     /// LIGHT2: placed coloured lamps and raid alarm lights.
     #[serde(default, skip_serializing_if = "LightStore::is_empty")]
     pub lights: LightStore,
+    /// #462: the one sealed crypt of this world has been buried, whether or not its camp still exists.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crypt_found: bool,
 }
 
 /// What reading the file found.

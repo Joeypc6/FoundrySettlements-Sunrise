@@ -56,7 +56,7 @@ pub fn is_crossbow(item: &str) -> bool {
     item == "minecraft:crossbow" || item.ends_with("_crossbow")
 }
 
-fn is_ranged(w: &dyn World, item: &str) -> bool {
+pub(crate) fn is_ranged(w: &dyn World, item: &str) -> bool {
     matches!(item, "foundry_settlements:short_bow" | "foundry_settlements:recurve_bow" | "foundry_settlements:greatbow")
         || w.item_in_tag(item, WEAPONS)
 }
@@ -178,7 +178,7 @@ impl Camp {
 
     /// Backs off a refused crossbow shot, logging only the first refusal in a row.
     fn crossbow_refused(&mut self, id: ColonistId, uuid: u128, reason: &Reason) {
-        let Some((_, refusals)) = self.rt.crossbow_refusals.get_mut(&uuid) else { return };
+        let Some((_, refusals, _)) = self.rt.crossbow_refusals.get_mut(&uuid) else { return };
         *refusals = refusals.saturating_add(1);
         if *refusals == 1 {
             log::warn!("foundry: {}: colonist c{} crossbow shot refused, retrying less often: {reason:?}", self.name, id.0);
@@ -186,7 +186,7 @@ impl Camp {
     }
 
     fn crossbow_due(&self, uuid: u128, now: u64) -> bool {
-        self.rt.crossbow_refusals.get(&uuid).is_none_or(|&(at, refusals)| {
+        self.rt.crossbow_refusals.get(&uuid).is_none_or(|&(at, refusals, _)| {
             let wait = (REFUSED_RETRY << refusals.min(6)).min(REFUSED_RETRY_MAX);
             refusals == 0 || now < at || now >= at.saturating_add(wait)
         })
@@ -253,7 +253,8 @@ impl Camp {
         let ready = clear && sees && eye.iter().chain(chest.iter()).all(|v| v.is_finite())
             && distance <= spec.range && target_uuid.is_some()
             && (crossbow || self.rt.shots.get(&id).is_none_or(|&at| now >= at.saturating_add(spec.cooldown) || now < at));
-        if !loaded {
+        // The back-off belongs to one crossbow: another loaded one starts clean.
+        if !loaded || self.rt.crossbow_refusals.get(&uuid).is_some_and(|&(_, _, of)| of != w.crossbow_stamp(id)) {
             self.rt.crossbow_refusals.remove(&uuid);
         }
         if crossbow {
@@ -267,7 +268,8 @@ impl Camp {
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
                 let wear = super::research_effects::tool_wear(self, 1, now);
-                self.rt.crossbow_refusals.entry(uuid).or_insert((now, 0)).0 = now;
+                let stamp = w.crossbow_stamp(id);
+                self.rt.crossbow_refusals.entry(uuid).or_insert((now, 0, stamp)).0 = now;
                 match w.crossbow_shoot(id, eye, velocity, &bow, wear) {
                     Ok(()) => {
                         self.rt.shots.insert(id, now);

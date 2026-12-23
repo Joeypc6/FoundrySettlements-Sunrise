@@ -16,9 +16,11 @@
 //! wealth from `wealth.rs` (RM3-wiring), cleanliness from both.
 
 use super::beauty::{self, Quality};
+use super::materials::MaterialData;
 use super::recreation::{CHAIR, Venue};
 use super::{BlockView, Pos, World, manhattan};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 /// Most floor cells a room may have; a bigger enclosure counts as outdoors.
 pub const MAX_FLOOR: usize = 400;
@@ -42,6 +44,10 @@ pub trait Space {
     fn quality_at(&self, _p: Pos) -> Option<Quality> {
         None
     }
+    /// The beauty of block `id` at `p`, with what it is made of.
+    fn beauty_at(&self, p: Pos, id: &str) -> f32 {
+        beauty::beauty_of(id, self.quality_at(p))
+    }
 }
 
 /// A [`World`] as a [`Space`].
@@ -51,12 +57,23 @@ impl Space for Of<'_> {
     fn block(&self, p: Pos) -> BlockView {
         self.0.block(p)
     }
+
+    fn beauty_at(&self, _p: Pos, id: &str) -> f32 {
+        beauty::beauty_with(id, None, &self.0.material_data())
+    }
 }
 
 /// A [`World`] plus the camp's sculptures, so a scan sees their craft quality.
 pub struct WithArt<'a> {
-    pub w: &'a dyn World,
-    pub art: &'a super::sculpture::Studio,
+    w: &'a dyn World,
+    art: &'a super::sculpture::Studio,
+    materials: Arc<MaterialData>,
+}
+
+impl<'a> WithArt<'a> {
+    pub fn new(w: &'a dyn World, art: &'a super::sculpture::Studio) -> Self {
+        Self { w, art, materials: w.material_data() }
+    }
 }
 
 impl Space for WithArt<'_> {
@@ -75,6 +92,14 @@ impl Space for WithArt<'_> {
             Q::Masterwork => Quality::Masterwork,
             Q::Legendary => Quality::Legendary,
         })
+    }
+
+    /// A recorded sculpture keeps the beauty it was carved with (size, material and quality).
+    fn beauty_at(&self, p: Pos, id: &str) -> f32 {
+        match self.art.at(p).filter(|s| super::sculpture::Size::of_block(id) == Some(s.size)) {
+            Some(s) => s.beauty as f32,
+            None => beauty::beauty_with(id, self.quality_at(p), &self.materials),
+        }
     }
 }
 
@@ -500,6 +525,7 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
         thermal: Default::default(),
     };
     let (mut wealth, mut beauty_sum, mut clean_sum, mut blocked) = (0.0f32, 0.0f32, 0.0f32, 0u32);
+    let (mut hospital_bed_cells, mut other_bed_cells) = (0u32, 0u32);
     let sp = cache.sp;
     for &p in &sorted {
         for k in 0..3 {
@@ -512,11 +538,14 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
             // Everything in a cell adds up (the colony sim); a sculpture carries its craft quality.
             let q = sp.quality_at(p);
             wealth += super::wealth::value(id, q);
-            beauty_sum += beauty::beauty_of(id, q);
+            beauty_sum += sp.beauty_at(p, id);
             clean_sum += beauty::cleanliness_of(id);
             // The cleaners' count: a corpse is not scrubbed away (the haulers carry it out).
             if beauty::is_filth(id) && id != super::corpses::BLOCK {
                 room.filth += 1;
+            }
+            if item == Item::Bed {
+                *if id == super::beds::HOSPITAL_BED { &mut hospital_bed_cells } else { &mut other_bed_cells } += 1;
             }
             let list = match item {
                 Item::Bed => Some(&mut room.beds),
@@ -541,7 +570,7 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
         if bc == Cls::Wall {
             if let Some(b) = bid {
                 wealth += super::wealth::value(b, None);
-                beauty_sum += beauty::beauty_of(b, None);
+                beauty_sum += sp.beauty_at(below, b);
                 clean_sum += beauty::floor_cleanliness(b);
             }
         }
@@ -551,7 +580,7 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
     for &b in boundary.iter().filter(|b| !floors.contains(*b)) {
         if let (_, Some(id)) = cache.get(b)? {
             wealth += super::wealth::value(id, sp.quality_at(b));
-            beauty_sum += beauty::beauty_of(id, sp.quality_at(b));
+            beauty_sum += sp.beauty_at(b, id);
         }
     }
     // Doors count to wealth and beauty too.
@@ -586,6 +615,7 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
     room.stats = Stats { wealth, beauty: beauty_room, space, cleanliness, impressiveness: impressiveness(wealth, beauty_room, space, cleanliness) };
     room.thermal = super::temperature::collect(&cells, &room.doors, &mut |p| cache.get(p).map(|(c, id)| super::temperature::Probe { solid: c == Cls::Wall, id: id.map(str::to_owned) }).map_err(|_| ())).map_err(|_| Unloaded)?;
     room.cells = cells;
+    room.hint.hospital |= hospital_bed_cells > 0 && other_bed_cells == 0 && !room.hint.prison;
     room.role = role_of(&room);
     Ok(room)
 }
@@ -802,7 +832,7 @@ impl super::camp::Camp {
                 self.rt.roof_dirty.push(p);
             }
         }
-        self.rt.rooms.update(&WithArt { w, art: &self.studio }, now, PER_UPDATE);
+        self.rt.rooms.update(&WithArt::new(w, &self.studio), now, PER_UPDATE);
         self.update_thermal(w);
     }
 
@@ -812,7 +842,7 @@ impl super::camp::Camp {
         let buildings = self.room_buildings();
         self.rt.rooms.sync(&buildings, now);
         self.rt.rooms.mark_all(now);
-        while self.rt.rooms.update(&WithArt { w, art: &self.studio }, now, 16) > 0 {}
+        while self.rt.rooms.update(&WithArt::new(w, &self.studio), now, 16) > 0 {}
     }
 
     /// The room the colonist sleeps in.

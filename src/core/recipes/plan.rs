@@ -1,7 +1,7 @@
 //! Offline planning over a single immutable recipe and tag generation.
 
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe, RecipeRegistry, TagMembership};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -215,7 +215,8 @@ fn operation_kind(kind: &str, station: &BlockId, step: usize) -> Option<Operatio
         | ("minecraft:campfire_cooking", "minecraft:campfire")
         | ("minecraft:stonecutting", "minecraft:stonecutter")
         | ("powah:energizing", "powah:energizing_orb")
-        | ("ae2:inscriber", "ae2:inscriber") => Some(OperationKind::MachineRun { step }),
+        | ("ae2:inscriber", "ae2:inscriber")
+        | ("ae2:charger", "ae2:charger") => Some(OperationKind::MachineRun { step }),
         _ => None,
     }
 }
@@ -422,6 +423,58 @@ fn matches_requirement(
         }
         Ingredient::Unknown => Err(Blocker::UnknownSemantics),
     }
+}
+
+/// How deep the station search follows recipe inputs.
+const STATION_DEPTH: usize = 8;
+const STATION_IDS: usize = 500;
+
+fn ingredient_ids(registry: &RecipeRegistry, ingredient: &Ingredient, out: &mut BTreeSet<String>) {
+    let generation = registry.graph().generation;
+    let members = match ingredient {
+        Ingredient::Item { id, .. } | Ingredient::Fluid { id, .. } => {
+            out.insert(id.clone());
+            return;
+        }
+        Ingredient::ItemTag(tag) => registry.resolve_item_tag(generation, tag),
+        Ingredient::FluidTag(tag) => registry.resolve_fluid_tag(generation, tag),
+        Ingredient::AnyOf(parts) | Ingredient::AllOf(parts) => {
+            parts.iter().for_each(|p| ingredient_ids(registry, p, out));
+            return;
+        }
+        Ingredient::Difference { base, .. } => return ingredient_ids(registry, base, out),
+        Ingredient::Unknown => return,
+    };
+    if let Ok(TagMembership::Members(members)) = members {
+        out.extend(members.iter().cloned());
+    }
+}
+
+/// The station kinds of every recipe that can feed `item`, so only those are searched for.
+pub fn stations_wanted(registry: &RecipeRegistry, item: &str) -> BTreeSet<String> {
+    let mut seen: BTreeSet<String> = [item.to_owned()].into();
+    let mut frontier = seen.clone();
+    let mut stations = BTreeSet::new();
+    for _ in 0..STATION_DEPTH {
+        let mut next = BTreeSet::new();
+        for recipe in &registry.graph().recipes {
+            let feeds = recipe.outputs.iter().flatten().any(|o| matches!(&o.ingredient, Ingredient::Item { id, .. } | Ingredient::Fluid { id, .. } if frontier.contains(id)));
+            if !feeds {
+                continue;
+            }
+            stations.extend(recipe.station.iter().map(|s| s.0.clone()));
+            for input in recipe.inputs.iter().flatten() {
+                ingredient_ids(registry, &input.ingredient, &mut next);
+            }
+        }
+        next.retain(|id| !seen.contains(id));
+        if next.is_empty() || seen.len() >= STATION_IDS {
+            break;
+        }
+        seen.extend(next.iter().cloned());
+        frontier = next;
+    }
+    stations
 }
 
 pub fn plan(

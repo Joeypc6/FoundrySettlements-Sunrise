@@ -10,12 +10,6 @@
     "kind": "bad"
   },
   "effects": [
-    {
-      "type": "spawn_mobs",
-      "entity": "minecraft:wolf",
-      "count": 1,
-      "disposition": "frenzied",
-      "at": "edge"
-    }
+    { "type": "wild_animal", "change": "mad", "radius": 64 }
   ]
 }

@@ -2,12 +2,16 @@ use crate::core::animals::data::AnimalDef;
 use crate::core::animals::tame::{self as core_tame, FollowStep, Refusal};
 use crate::core::animals::{AnimalData, Flags, HerdAnimal, Marks, MasterRef, Note, Order, Owner, Settings, TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
 use crate::core::claims::Claim;
+use crate::core::event_registry::AnimalChange;
+use crate::core::mobs::traits::MobTag;
+use crate::core::recreation::roll;
 use crate::core::{ColonistId, Pos, Reason, Work};
 use crate::engine::state::{self, Deferred, State, try_with_state};
 use crate::engine::world::SunriseWorld;
 use crate::{tr, trx};
 use mod_api::*;
 use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock};
 
@@ -270,6 +274,70 @@ fn tame_entity(
     if let Some(uuid) = animal.uuid(host) {
         state::defer(Deferred::Animal(Note::Tamed { uuid, player: actor_player.unwrap_or(0) }));
     }
+}
+
+/// Spawns `count` animals of `kind` already tamed into colony `colony`'s herd.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn event_herd(host: &mut dyn ServerHost, level: LevelRef, colony: u32, kind: &str, at: Pos, count: u32, now: u64) -> u32 {
+    let Some(def) = super::def(&*host, kind) else { return 0 };
+    let mut made = 0;
+    for k in 0..count {
+        let spot = [f64::from(at[0]) + 0.5 + f64::from(k % 3), f64::from(at[1]), f64::from(at[2]) + 0.5 + f64::from(k / 3)];
+        let Some(animal) = level.spawn_mob(host, kind, spot, SpawnReason::Event) else { continue };
+        tame_entity(host, animal, kind, &def, Owner::Colony(colony), None, None, now, true);
+        made += 1;
+    }
+    made
+}
+
+/// Tames or maddens one wild animal within `radius` of `near`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn event_wild(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    colony: u32,
+    near: Pos,
+    radius: u32,
+    change: AnimalChange,
+    seed: u64,
+    now: u64,
+) -> bool {
+    let r = f64::from(radius.min(128));
+    let centre = [f64::from(near[0]) + 0.5, f64::from(near[1]), f64::from(near[2]) + 0.5];
+    let min = [centre[0] - r, centre[1] - 32.0, centre[2] - r];
+    let max = [centre[0] + r, centre[1] + 32.0, centre[2] + r];
+    let mut wild = Vec::new();
+    let _ = level.visit_entities_in(&*host, min, max, &mut |e| {
+        let flags = super::table::get(e.id().get());
+        if e.is_alive(&*host) == Some(true)
+            && !flags.tamed
+            && !flags.corpse
+            && !flags.downed
+            && !flags.mad
+            && host.living(e).is_some_and(|l| l.is_tamed(&*host) != Some(true))
+        {
+            let kind = crate::engine::kind_of(&*host, e);
+            let monster = matches!(e.classification(&*host), Some(MobCategory::Monster));
+            if super::def(&*host, &kind).is_some_and(|d| crate::core::animals::data::event_may_turn(monster, &d)) {
+                wild.push((e, kind));
+            }
+        }
+        ControlFlow::Continue(())
+    });
+    if wild.is_empty() {
+        return false;
+    }
+    let (animal, kind) = wild.swap_remove((roll(seed) % wild.len() as u64) as usize);
+    match change {
+        AnimalChange::Tame => {
+            let Some(def) = super::def(&*host, &kind) else { return false };
+            tame_entity(host, animal, &kind, &def, Owner::Colony(colony), None, None, now, true);
+        }
+        AnimalChange::Mad => {
+            super::table::set_mob_tag(host, animal, MobTag::Mad, true);
+        }
+    }
+    true
 }
 
 fn owner_of_entity(host: &mut dyn ServerHost, id: u32) -> Option<Owner> {

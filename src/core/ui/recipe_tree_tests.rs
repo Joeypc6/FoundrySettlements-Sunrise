@@ -1,6 +1,7 @@
 use super::*;
 use crate::core::Work;
 use crate::core::blueprint;
+use crate::core::recipes::run::MachineBatch;
 use crate::core::recipes::{Consumption, Input, Output, Recipe, RecipeGraph, TagSnapshot};
 use crate::core::screens::Live;
 use crate::core::ui::build;
@@ -51,7 +52,7 @@ fn machines(kinds: &[&str]) -> Vec<Machine> {
 
 fn rows(without: &str, kinds: &[&str]) -> Vec<Row> {
     let camp = Camp::new(7, "Test", [0, 64, 0]);
-    tree_rows(&camp, Some(&registry()), PROCESSOR, 1, &stock(without), &machines(kinds))
+    tree_rows(&camp, Some(&registry()), PROCESSOR, 1, &stock(without), &machines(kinds)).0
 }
 
 fn keys(rows: &[Row]) -> Vec<String> {
@@ -73,7 +74,7 @@ fn three_steps_show_the_mold_swap_and_the_permission() {
     assert_eq!(count(&k, "make_mold"), 2);
     assert_eq!(count(&k, "make_mold_swap"), 1);
     assert_eq!(count(&k, "make_from_step"), 2);
-    assert_eq!(count(&k, "make_waiting"), 1, "only the colonists' crafting step needs permission");
+    assert_eq!(count(&k, "make_waiting"), 3, "a colony job asks for every step's output");
 }
 
 #[test]
@@ -84,7 +85,7 @@ fn a_missing_input_and_a_missing_machine_say_why() {
     let k = keys(&rows("", &["minecraft:crafting_table"]));
     assert_eq!(count(&k, "make_no_machine"), 1, "{k:?}");
     let camp = Camp::new(7, "Test", [0, 64, 0]);
-    let loading = tree_rows(&camp, None, PROCESSOR, 1, &stock(""), &[]);
+    let loading = tree_rows(&camp, None, PROCESSOR, 1, &stock(""), &[]).0;
     assert_eq!(count(&keys(&loading), "make_loading"), 1);
 }
 
@@ -103,7 +104,7 @@ fn the_tree_fits_the_full_size_window_in_en_us_and_de_de() {
         let tr = |key: &str| lang.get(key).cloned();
         let env = Env { measure: &mc_measure, tr: &tr, pointer: [0.0, 0.0], pressed: None };
         for (without, kinds) in [("", &ALL[..]), ("minecraft:gold_ingot", &ALL[..]), ("", &ALL[1..])] {
-            let live = Live { make: Some(MakeLive { item: PROCESSOR.into(), amount: 1, rows: rows(without, kinds) }), ..Default::default() };
+            let live = Live { make: Some(MakeLive { item: PROCESSOR.into(), amount: 1, rows: rows(without, kinds), offer: Offer::Order }), ..Default::default() };
             let (view, t) = build::view(&camp, Screen::Recipe(RecipeRef::Request(1)), camp.owner, &live, 0).expect("a window");
             assert_eq!(crate::core::ui::view::View::decode(&view.encode()), Some(view.clone()));
             assert_eq!(build::resolve(&t, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Requests)));
@@ -136,4 +137,83 @@ fn missing_items_open_their_tree_and_vanish_with_the_shortage() {
     camp.rt.build_supply.set_order(order, Vec::new(), Vec::new());
     assert_eq!(resolve(&camp, target), None);
     assert_eq!(resolve(&camp, RecipeRef::Request(9)), None);
+}
+
+#[test]
+fn the_tree_is_readable_at_true_size_on_every_gui_scale() {
+    let camp = Camp::new(7, "Test", [0, 64, 0]);
+    // A 1920x1080 game at GUI scales 1 to 4, an 854x480 one at scale 2, and the smallest GUI screen.
+    let screens = [[1920.0, 1080.0], [960.0, 540.0], [640.0, 360.0], [480.0, 270.0], [427.0, 240.0], [320.0, 240.0]];
+    for lang in [include_str!("../../../assets/foundry_settlements/lang/en_us.json"), include_str!("../../../assets/foundry_settlements/lang/de_de.json")] {
+        let lang: HashMap<String, String> = serde_json::from_str(lang).unwrap();
+        let tr = |key: &str| lang.get(key).cloned();
+        let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        for (without, kinds) in [("", &ALL[..]), ("minecraft:gold_ingot", &ALL[..]), ("", &ALL[1..])] {
+            let live = Live { make: Some(MakeLive { item: PROCESSOR.into(), amount: 1, rows: rows(without, kinds), offer: Offer::Order }), ..Default::default() };
+            let (view, _) = build::view(&camp, Screen::Recipe(RecipeRef::Request(1)), camp.owner, &live, 0).expect("a window");
+            for screen in screens {
+                let max = compose::compose_at_sized(&view, 0, 0, screen, &env).list.map_or(0, |l| l.geom.max_scroll());
+                for scroll in 0..=max {
+                    let frame = compose::compose_at_sized(&view, scroll, 0, screen, &env);
+                    assert!(frame.size[0] <= screen[0] && frame.size[1] <= screen[1], "{screen:?}: {:?}", frame.size);
+                    assert!(frame.cuts.iter().all(|c| c.table_cell), "{screen:?} scroll {scroll}: {:?}", frame.cuts);
+                    let shrunk = frame.cmds.iter().any(|c| matches!(c, compose::Cmd::Text { scale, .. } if *scale < 1.0));
+                    assert!(!shrunk, "{screen:?} scroll {scroll}: text below true size");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_tree_offers_to_order_or_to_stop_a_players_order() {
+    let camp = Camp::new(7, "Test", [0, 64, 0]);
+    let target = RecipeRef::Request(1);
+    let clicks = |offer: Offer| {
+        let live = Live { make: Some(MakeLive { item: PROCESSOR.into(), amount: 1, rows: rows("", &ALL), offer }), ..Default::default() };
+        build::view(&camp, Screen::Recipe(target), camp.owner, &live, 0).expect("a window").1.rows
+    };
+    assert!(clicks(Offer::Order).contains(&Click::CraftOrder { target }));
+    assert!(clicks(Offer::Making { cancel: Some(5) }).contains(&Click::CraftCancel { id: 5 }));
+    for offer in [Offer::Nothing, Offer::Making { cancel: None }] {
+        let rows = clicks(offer);
+        assert!(!rows.iter().any(|c| matches!(c, Click::CraftOrder { .. } | Click::CraftCancel { .. })), "{offer:?}: {rows:?}");
+    }
+    assert_eq!(crate::core::screens::click_needs(&Click::CraftOrder { target }), Some(crate::core::permissions::Action::ManageHuts));
+    assert_eq!(crate::core::screens::click_needs(&Click::CraftCancel { id: 5 }), Some(crate::core::permissions::Action::ManageHuts));
+}
+
+#[test]
+fn the_list_shows_open_orders_and_only_a_players_can_be_stopped() {
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    let job = |id: u32, requester: Requester| CraftJob { id, item: PROCESSOR.into(), count: 2, requester, steps: Vec::new(), held: Default::default() };
+    camp.craft_jobs = vec![job(1, Requester::Player(7)), job(2, Requester::Build)];
+    let (_, list) = build::view(&camp, Screen::MakeList(None), camp.owner, &Live::default(), 0).unwrap();
+    assert!(list.rows.contains(&Click::CraftCancel { id: 1 }), "{:?}", list.rows);
+    assert!(!list.rows.contains(&Click::CraftCancel { id: 2 }));
+    for id in [1, 2] {
+        crate::core::screens::apply(&mut camp, Screen::MakeList(None), &Click::CraftCancel { id }, false);
+    }
+    assert_eq!(camp.craft_jobs.iter().map(|j| j.id).collect::<Vec<_>>(), [2]);
+}
+
+#[test]
+fn a_silent_machine_shows_no_power_on_its_step() {
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    let powerless = |camp: &Camp, without: &str| {
+        let rows = tree_rows(camp, Some(&registry()), PROCESSOR, 1, &stock(without), &machines(&ALL)).0;
+        count(&keys(&rows), "status.foundry_settlements.no_power")
+    };
+    assert_eq!(powerless(&camp, ""), 0);
+    let run = camp.start_machine_run(MachineBatch {
+        machine: "ae2:inscriber".into(),
+        inputs: vec![("minecraft:gold_ingot".into(), 1)],
+        outputs: vec![("ae2:printed_logic_processor".into(), 1)],
+        ticks: 200,
+        powered: true,
+        reusable: Vec::new(),
+    });
+    camp.machine_runs.iter_mut().find(|r| r.id == run).unwrap().no_power = true;
+    assert_eq!(powerless(&camp, ""), 2, "both inscriber steps");
+    assert!(powerless(&camp, "minecraft:redstone") > 0, "a blocked tree says it too");
 }

@@ -3,7 +3,10 @@ use crate::core::kidnap::CaptiveState;
 use crate::core::pvp::{Ask, PvpPhase, PvpRaid, Refusal, STAY_TICKS, TICKS_PER_MINUTE, camp_tick, launch, tick};
 use crate::core::rules::Rules;
 use crate::core::screens::{self, Click, Screen};
-use crate::core::silver::EMERALD;
+use crate::core::silver::SILVER;
+use crate::core::blueprint::Blueprint;
+use crate::core::camp::Workplace;
+use crate::core::prison::Order;
 use crate::core::ui::pvp::PvpClick;
 
 const HOME: u128 = 7;
@@ -285,34 +288,34 @@ fn both_colonies_see_the_raid_on_the_map_until_the_retreat() {
     assert!((0..2).all(|i| crate::core::markers::markers(&camps[i]).is_empty()));
 }
 
-/// Vera is held by the attacker, who has asked 12 emeralds; the defender has 20.
+/// Vera is held by the attacker, who has asked 12 silver; the defender has 20.
 fn ransom_due() -> (Vec<Camp>, Mock, ColonistId, u64) {
     let (mut camps, mut m, _, victim, end) = standoff();
     tick(&mut camps, &rules(), &everyone, end);
     m.time = end;
     camp_tick(&mut camps[1], &mut m);
-    camps[0].rt.pvp.asks.push(Ask::Demand { captive: "vera".into(), emeralds: 12 });
+    camps[0].rt.pvp.asks.push(Ask::Demand { captive: "vera".into(), silver: 12 });
     tick(&mut camps, &rules(), &everyone, end + 20);
     camps[1].rt.stockpiles = [[641, 64, 0]].into_iter().collect();
-    m.containers.insert([641, 64, 0], Counts::from([(EMERALD.to_owned(), 20)]));
+    m.containers.insert([641, 64, 0], Counts::from([(SILVER.to_owned(), 20)]));
     (camps, m, victim, end)
 }
 
 #[test]
-fn a_ransom_in_emeralds_survives_a_reload_and_reaches_the_captor() {
+fn a_ransom_in_silver_survives_a_reload_and_reaches_the_captor() {
     let (mut camps, mut m, victim, end) = ransom_due();
     assert_eq!(camps[1].kidnapped[0].demand.map(|d| d.amount), Some(12));
     crate::core::ransom::queue_pay(&mut camps[1], victim.0, THERE).unwrap();
     crate::core::ransom::queue_pay(&mut camps[1], victim.0, THERE).unwrap();
     crate::core::ransom::process_queue(&mut camps[1], &mut m, end);
-    assert_eq!(m.containers[&[641, 64, 0]][EMERALD], 8);
+    assert_eq!(m.containers[&[641, 64, 0]][SILVER], 8);
     assert!(matches!(camps[1].kidnapped[0].state, CaptiveState::Escaping { safe: true, .. }));
     let json = serde_json::to_string(&camps[1]).unwrap();
     let restored: Camp = serde_json::from_str(&json).unwrap();
     assert_eq!(restored.pvp.ransom_due, camps[1].pvp.ransom_due);
     tick(&mut camps, &rules(), &everyone, end + 40);
     assert!(camps[1].pvp.ransom_due.is_empty());
-    assert_eq!(camps[0].pvp.unstored[EMERALD], 12);
+    assert_eq!(camps[0].pvp.unstored[SILVER], 12);
 }
 
 #[test]
@@ -322,15 +325,262 @@ fn a_ransom_is_returned_when_the_captor_colony_is_gone() {
     crate::core::ransom::process_queue(&mut camps[1], &mut m, end);
     camps.remove(0);
     tick(&mut camps, &rules(), &everyone, end + 40);
-    assert_eq!(camps[0].pvp.unstored[EMERALD], 12);
+    assert_eq!(camps[0].pvp.unstored[SILVER], 12);
 }
 
 #[test]
 fn only_the_captor_can_price_a_captive_once_within_limits() {
     let (mut camps, _, _, end) = ransom_due();
-    for (who, emeralds) in [(0, 30), (0, 0), (0, 641), (1, 5)] {
-        camps[who].rt.pvp.asks.push(Ask::Demand { captive: "Vera".into(), emeralds });
+    for (who, silver) in [(0, 30), (0, 0), (0, 6_401), (1, 5)] {
+        camps[who].rt.pvp.asks.push(Ask::Demand { captive: "Vera".into(), silver });
     }
     tick(&mut camps, &rules(), &everyone, end + 40);
     assert_eq!(camps[1].kidnapped[0].demand.map(|d| d.amount), Some(12));
+}
+
+fn add_cells(camp: &mut Camp) {
+    let json = include_str!("../../../data/foundry_settlements/foundry_blueprints/medievaloak/prison1.json");
+    let bp = Blueprint::from_import("warden_hut_1", "medievaloak", json).unwrap();
+    let order = camp.add_order(bp, [20, 64, 20], 0, None).unwrap();
+    camp.orders.iter_mut().find(|o| o.id == order).unwrap().done = true;
+    let station = camp.orders[0].at([0, 0, 0]);
+    camp.workplaces.push(Workplace { id: 50, work: Work::Warden, tier: 1, origin: [20, 64, 20], rot: 0, station, upgrading: None, style: None, building: String::new() });
+}
+
+/// Vera is captured; the party's captor has a prison and is back home.
+fn brought_home() -> (Vec<Camp>, Mock, ColonistId, u64) {
+    let (mut camps, mut m, _, victim, end) = standoff();
+    add_cells(&mut camps[0]);
+    m.jail_open = true;
+    tick(&mut camps, &rules(), &everyone, end);
+    m.time = end;
+    camp_tick(&mut camps[1], &mut m);
+    tick(&mut camps, &rules(), &everyone, end + 20);
+    m.time = raid(&camps).until;
+    camp_tick(&mut camps[0], &mut m);
+    let home = m.time;
+    tick(&mut camps, &rules(), &everyone, home + 20);
+    m.time = home + 20;
+    camp_tick(&mut camps[0], &mut m);
+    (camps, m, victim, home + 20)
+}
+
+fn stand_in(camps: &[Camp]) -> Option<ColonistId> {
+    camps[0].pvp.held.first().and_then(|h| h.prisoner)
+}
+
+#[test]
+fn a_captive_is_put_in_a_cell_only_once_the_party_is_home() {
+    let (mut camps, mut m, _, victim, end) = standoff();
+    add_cells(&mut camps[0]);
+    m.jail_open = true;
+    tick(&mut camps, &rules(), &everyone, end);
+    m.time = end;
+    camp_tick(&mut camps[1], &mut m);
+    tick(&mut camps, &rules(), &everyone, end + 20);
+    camp_tick(&mut camps[0], &mut m);
+    assert_eq!((camps[0].pvp.held.len(), stand_in(&camps)), (1, None));
+    assert_eq!(camps[1].kidnapped[0].info.record_id, victim.0);
+
+    let (camps, _, _, _) = brought_home();
+    let id = stand_in(&camps).unwrap();
+    let cell = camps[0].jail_cells()[0].cot;
+    let i = camps[0].index(id).unwrap();
+    assert_eq!(camps[0].colonists[i].name, "Vera");
+    assert_eq!(camps[0].colonists[i].prisoner.as_ref().map(|p| p.cot), Some(cell));
+    let restored: Camp = serde_json::from_str(&serde_json::to_string(&camps[0]).unwrap()).unwrap();
+    assert_eq!(restored.pvp.held, camps[0].pvp.held);
+}
+
+#[test]
+fn a_held_captive_takes_no_warden_orders_and_cannot_be_sold() {
+    let (mut camps, mut m, _, now) = brought_home();
+    let id = stand_in(&camps).unwrap();
+    assert!(!camps[0].set_prisoner_order(id, Order::Execute));
+    assert_eq!(camps[0].sell_prisoner(&mut m, id, now), None);
+    assert!(camps[0].index(id).is_some());
+}
+
+#[test]
+fn a_ransomed_captive_leaves_the_cell() {
+    let (mut camps, mut m, victim, now) = brought_home();
+    let id = stand_in(&camps).unwrap();
+    camps[0].rt.pvp.asks.push(Ask::Demand { captive: "1".into(), silver: 12 });
+    tick(&mut camps, &rules(), &everyone, now + 20);
+    camps[1].rt.stockpiles = [[641, 64, 0]].into_iter().collect();
+    m.containers.insert([641, 64, 0], Counts::from([(SILVER.to_owned(), 20)]));
+    crate::core::ransom::queue_pay_by_name(&mut camps[1], &victim.0.to_string(), THERE).unwrap();
+    crate::core::ransom::process_queue(&mut camps[1], &mut m, now + 20);
+    tick(&mut camps, &rules(), &everyone, now + 40);
+    camp_tick(&mut camps[0], &mut m);
+    assert!(camps[0].index(id).is_none() && camps[0].pvp.held.is_empty());
+    assert!(m.dismissed.contains(&id));
+}
+
+#[test]
+fn a_captive_that_dies_in_the_cell_is_dead_at_home() {
+    let (mut camps, _, _, now) = brought_home();
+    let id = stand_in(&camps).unwrap();
+    camps[0].died(id, "minecraft:generic", [0, 64, 0], now);
+    tick(&mut camps, &rules(), &everyone, now + 20);
+    assert!(matches!(camps[1].kidnapped[0].state, CaptiveState::Dead { .. }));
+    assert!(camps[0].pvp.held.is_empty());
+}
+
+#[test]
+fn captives_with_one_name_are_told_apart_by_number() {
+    let (mut camps, _, _, end) = ransom_due();
+    let mut twin = camps[1].kidnapped[0].clone();
+    twin.info.record_id += 100;
+    twin.demand = None;
+    camps[1].kidnapped.push(twin);
+    camps[1].kidnapped[0].demand = None;
+    camps[0].rt.jail.notes.clear();
+    camps[0].rt.pvp.asks.push(Ask::Demand { captive: "Vera".into(), silver: 30 });
+    tick(&mut camps, &rules(), &everyone, end + 40);
+    assert!(camps[1].kidnapped.iter().all(|r| r.demand.is_none()));
+    let second = camps[0].pvp.held[1].number.to_string();
+    camps[0].rt.pvp.asks.push(Ask::Demand { captive: second, silver: 30 });
+    tick(&mut camps, &rules(), &everyone, end + 60);
+    assert_eq!(camps[1].kidnapped[0].demand, None);
+    assert_eq!(camps[1].kidnapped[1].demand.map(|d| d.amount), Some(30));
+}
+
+#[test]
+fn an_emerald_era_demand_and_payment_load_as_silver() {
+    let (mut camps, mut m, victim, end) = ransom_due();
+    let mut camp = serde_json::to_value(&camps[1]).unwrap();
+    camp["kidnapped"][0].as_object_mut().unwrap().remove("in_silver");
+    let restored: Camp = serde_json::from_value(camp).unwrap();
+    assert_eq!(restored.kidnapped[0].demand.map(|d| d.amount), Some(120));
+    let again: Camp = serde_json::from_str(&serde_json::to_string(&restored).unwrap()).unwrap();
+    assert_eq!(again.kidnapped[0].demand.map(|d| d.amount), Some(120));
+
+    crate::core::ransom::queue_pay(&mut camps[1], victim.0, THERE).unwrap();
+    crate::core::ransom::process_queue(&mut camps[1], &mut m, end);
+    let mut pvp = serde_json::to_value(&camps[1].pvp).unwrap();
+    let due = pvp["ransom_due"][0].as_object_mut().unwrap();
+    due.remove("silver");
+    due.insert("emeralds".into(), 12.into());
+    let old: crate::core::pvp::ColonyPvpState = serde_json::from_value(pvp).unwrap();
+    assert_eq!(old.ransom_due[0].silver, 120);
+}
+
+#[test]
+fn a_held_captive_cannot_be_sold_to_a_slaver_through_the_trade_window() {
+    use crate::core::prison::Kind as PrisonKind;
+    use crate::core::traders::{Act, Caravan, Kind, SILVER};
+    let (mut camps, _, _, now) = brought_home();
+    let held = stand_in(&camps).unwrap();
+    let cot = camps[0].jail_cells()[0].cot;
+    let own = camps[0].add_prisoner(701, "Raider", PrisonKind::Raider, cot, now);
+    camps[0].trade.caravan = Some(Caravan {
+        kind: Kind::Slaver,
+        name: "Oswin".into(),
+        uuid: 0x9999,
+        arrived: 0,
+        leaves: now + 100_000,
+        purse: 10_000,
+        offers: Vec::new(),
+        captives: Vec::new(),
+        spot: [0, 64, 0],
+        edge: [40, 64, 0],
+        departing: false,
+        met: true,
+        missing: 0,
+        faction: 0,
+        pack_animals: Vec::new(),
+    });
+
+    let (_, targets) = crate::core::ui::build::view(&camps[0], Screen::Trade, HOME, &screens::Live::default(), 0).unwrap();
+    assert!(targets.rows.contains(&Click::Trade(Act::TogglePrisoner(own))));
+    assert!(!targets.rows.contains(&Click::Trade(Act::TogglePrisoner(held))));
+
+    camps[0].trade_act(&Act::TogglePrisoner(held), false, now);
+    assert!(!camps[0].trade_act(&Act::Accept, false, now));
+    camps[0].rt.trade.cart.sell_prisoners.push(held);
+    assert!(!camps[0].trade_act(&Act::Accept, false, now));
+    assert!(camps[0].index(held).is_some());
+    assert_eq!(camps[0].rt.trade.stock.get(SILVER).copied().unwrap_or(0), 0);
+}
+
+#[test]
+fn a_prison_break_is_not_announced_for_a_held_captive() {
+    let (mut camps, mut m, _, now) = brought_home();
+    m.pos.insert(stand_in(&camps).unwrap(), [0.0, 64.0, 0.0]);
+    assert!(!camps[0].can_plot_break());
+    camps[0].jail_save.plot = Some(now);
+    camps[0].rt.jail.notes.clear();
+    let cells = camps[0].jail_cells();
+    camps[0].plot_step(&mut m, now, &cells);
+    assert!(camps[0].rt.jail.notes.iter().all(|l| l.key != "message.foundry_settlements.prison_break"));
+}
+
+fn thought_until(camp: &Camp, id: ColonistId, key: &str) -> Option<u64> {
+    camp.colonists[camp.index(id).unwrap()].thoughts.list.iter().find(|t| t.key == key).map(|t| t.until)
+}
+
+fn reload(camps: &[Camp]) -> Vec<Camp> {
+    camps.iter().map(|c| serde_json::from_str(&serde_json::to_string(c).unwrap()).unwrap()).collect()
+}
+
+/// Both sides save and reload before the raid ends and again before the attacker hears the result.
+fn raid_thoughts(beaten: bool) {
+    let (mut camps, mut m, party, victim, end) = standoff();
+    let witness = camps[1].recruit(501, "Odo", 0).unwrap();
+    let mut camps = reload(&camps);
+    camps[1].rt.stockpiles = [[641, 64, 0]].into_iter().collect();
+    camps[1].rt.downed.push(victim);
+    if beaten {
+        camps[0].rt.downed.extend(party.iter().copied());
+    }
+    let stay_home = camps[0].colonists[2].id;
+    tick(&mut camps, &rules(), &everyone, end);
+    m.time = end;
+    camp_tick(&mut camps[1], &mut m);
+    let (theirs, ours) = if beaten { ("held_off_raid", "raid_failed") } else { ("raiders_broke_us", "raid_paid_off") };
+    let defender_until = thought_until(&camps[1], witness, theirs).expect("the defender's thought");
+
+    let mut camps = reload(&camps);
+    assert_eq!(thought_until(&camps[1], witness, theirs), Some(defender_until));
+    tick(&mut camps, &rules(), &everyone, end + 20);
+    let attacker_until = thought_until(&camps[0], stay_home, ours).expect("the attacker's thought");
+    for other in ["held_off_raid", "raiders_broke_us", "raid_paid_off", "raid_failed"] {
+        assert_eq!(thought_until(&camps[0], stay_home, other).is_some(), other == ours, "{other}");
+        assert_eq!(thought_until(&camps[1], witness, other).is_some(), other == theirs, "{other}");
+    }
+
+    let mut camps = reload(&camps);
+    tick(&mut camps, &rules(), &everyone, end + 40);
+    camp_tick(&mut camps[1], &mut m);
+    assert_eq!(thought_until(&camps[0], stay_home, ours), Some(attacker_until));
+    assert_eq!(thought_until(&camps[1], witness, theirs), Some(defender_until));
+}
+
+#[test]
+fn a_raid_that_takes_goods_gives_both_colonies_their_thought_once() {
+    raid_thoughts(false);
+}
+
+#[test]
+fn a_beaten_raid_gives_both_colonies_their_thought_once() {
+    raid_thoughts(true);
+}
+
+#[test]
+fn a_party_killed_to_the_last_still_ends_the_raid_for_both_colonies() {
+    let (mut camps, mut m, party, _, end) = standoff();
+    let witness = camps[1].recruit(501, "Odo", 0).unwrap();
+    let stay_home = camps[0].colonists[2].id;
+    camps[0].colonists.retain(|c| !party.contains(&c.id));
+    let now = end - 100;
+    m.time = now;
+    camp_tick(&mut camps[0], &mut m);
+    tick(&mut camps, &rules(), &everyone, now);
+    camp_tick(&mut camps[1], &mut m);
+    camp_tick(&mut camps[0], &mut m);
+    tick(&mut camps, &rules(), &everyone, now + 20);
+    assert!(thought_until(&camps[1], witness, "held_off_raid").is_some());
+    assert!(thought_until(&camps[0], stay_home, "raid_failed").is_some());
+    assert!(camps[0].pvp.outgoing.is_none());
 }

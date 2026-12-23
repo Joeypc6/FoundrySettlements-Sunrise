@@ -27,6 +27,9 @@ pub const PLANS_PER_TICK: usize = 2;
 pub const FETCH_BLOCKS: f64 = 24.0;
 pub const CART_REACH: i32 = 6;
 pub const RIDE_TAG: &str = "foundry_settlements:vehicle_ride";
+pub const PLACED_TAG: &str = "foundry_settlements:vehicle_placed:";
+/// How far a boat left on open water looks for a shore.
+pub const SHORE_SCAN: i32 = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -112,6 +115,47 @@ pub fn plan_crossing(
                 run = 0;
                 last_land = Some([x, y, z]);
             }
+        }
+    }
+    None
+}
+
+/// The rider tag naming a vehicle set down from colony stock for them; unlike a trip it survives a reload.
+pub fn placed_tag(vehicle: u128) -> String {
+    format!("{PLACED_TAG}{vehicle:032x}")
+}
+
+pub fn placed_vehicle(tag: &str) -> Option<u128> {
+    u128::from_str_radix(tag.strip_prefix(PLACED_TAG)?, 16).ok()
+}
+
+/// The closest of `(vehicle, distance)` that no other trip has reserved.
+pub fn nearest_free(candidates: impl IntoIterator<Item = (u128, f64)>, reserved: &[u128]) -> Option<u128> {
+    candidates
+        .into_iter()
+        .filter(|(vehicle, _)| !reserved.contains(vehicle))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|c| c.0)
+}
+
+/// The closest dry column around `at`, ring by ring.
+pub fn nearest_shore(at: Pos, mut column: impl FnMut(i32, i32) -> Column) -> Option<Pos> {
+    for r in 1..=SHORE_SCAN {
+        let mut best: Option<(i32, Pos)> = None;
+        for dx in -r..=r {
+            for dz in -r..=r {
+                let d = dx * dx + dz * dz;
+                if dx.abs().max(dz.abs()) != r || best.is_some_and(|b| b.0 <= d) {
+                    continue;
+                }
+                let (x, z) = (at[0] + dx, at[2] + dz);
+                if let Column::Land(y) = column(x, z) {
+                    best = Some((d, [x, y, z]));
+                }
+            }
+        }
+        if let Some((_, shore)) = best {
+            return Some(shore);
         }
     }
     None
@@ -597,6 +641,35 @@ mod tests {
         assert!(!floor_supports(air, cell("minecraft:oak_fence", 1.5), 64.0));
         assert!(!floor_supports(air, cell("minecraft:magma_block", 1.0), 64.0));
         assert!(!floor_supports(air, air, 64.0));
+    }
+
+    #[test]
+    fn a_placed_vehicle_tag_names_the_vehicle_again() {
+        assert_eq!(placed_vehicle(&placed_tag(0xfeed)), Some(0xfeed));
+        assert_eq!(placed_vehicle(&placed_tag(u128::MAX)), Some(u128::MAX));
+        assert_eq!(placed_vehicle(RIDE_TAG), None);
+    }
+
+    #[test]
+    fn a_reserved_vehicle_is_passed_over_for_the_next_closest() {
+        let boats = [(7, 0.5), (8, 2.0), (9, 1.0)];
+        assert_eq!(nearest_free(boats, &[]), Some(7));
+        assert_eq!(nearest_free(boats, &[7]), Some(9));
+        assert_eq!(nearest_free(boats, &[7, 8, 9]), None);
+    }
+
+    #[test]
+    fn the_nearest_shore_is_found_across_open_water() {
+        let pond = |x: i32, z: i32| {
+            if x >= 12 || z <= -5 {
+                Column::Land(64)
+            } else {
+                Column::Water
+            }
+        };
+        assert_eq!(nearest_shore([0, 63, 0], pond), Some([0, 64, -5]));
+        assert_eq!(nearest_shore([0, 63, 0], |_, _| Column::Water), None);
+        assert_eq!(nearest_shore([0, 63, 0], |_, _| Column::Unknown), None);
     }
 
     #[test]

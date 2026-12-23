@@ -187,6 +187,19 @@ fn refused_exact_placement_keeps_the_order_unrecorded() {
 }
 
 #[test]
+fn a_silver_sculpture_takes_ten_times_the_silver() {
+    use crate::core::silver::SILVER;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    grass(&mut m);
+    m.blocks.insert([2, 64, 2], BlockView::Block { id: TABLE.into(), mature: false });
+    stock(&mut m, SILVER, 64);
+    order_sculpture_material(&mut camp, None, Size::Small, "silver").unwrap();
+    assert!(run(&mut camp, &mut m, 4000, |c, _| !c.studio.placed.is_empty()), "{}", camp.colonists[0].status);
+    assert_eq!(in_stock(&m, SILVER), 24, "forty of the sixty-four coins used");
+}
+
+#[test]
 fn waits_without_a_table_or_material_and_forgets_broken_sculptures() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);

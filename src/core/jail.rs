@@ -379,6 +379,9 @@ impl Camp {
 
     /// The warden's order for a prisoner. False when there is no such prisoner.
     pub fn set_prisoner_order(&mut self, id: ColonistId, order: Order) -> bool {
+        if self.pvp.holds(id) {
+            return false;
+        }
         match self.index(id).and_then(|i| self.colonists[i].prisoner.as_mut()) {
             Some(p) => {
                 p.order = order;
@@ -564,15 +567,17 @@ impl Camp {
                     }
                 }
             }
-            let breaks = prison::break_tick(&mut p, dt, on_duty, iron);
+            // Another colony's captive waits for its ransom: no orders, no escape.
+            let ransom_hold = self.pvp.holds(id);
+            let breaks = !ransom_hold && prison::break_tick(&mut p, dt, on_duty, iron);
             let seed = now ^ u64::from(self.owner as u32);
             // A prisoner nobody can see (carried, unloaded) cannot walk out.
-            if (mass || breaks) && w.colonist_pos(id).is_some() {
+            if ((mass && !ransom_hold) || breaks) && w.colonist_pos(id).is_some() {
                 self.colonists[i].prisoner = Some(p);
                 self.begin_escape(w, id, seed, now, cells);
                 continue;
             }
-            match prison::resolve(&p, seed, size, &self.factions, now) {
+            match if ransom_hold { Outcome::Pending } else { prison::resolve(&p, seed, size, &self.factions, now) } {
                 Outcome::Pending => {}
                 Outcome::Recruited => {
                     let c = &mut self.colonists[i];
@@ -643,8 +648,8 @@ impl Camp {
                 }
             }
             // The warden's rounds: a talk when one is due, a meal when it is hungry.
-            if !talker_busy && on_duty && !matches!(p.order, Order::Release | Order::Execute) {
-                let want_talk = prison::talk_due(&p);
+            if !talker_busy && on_duty && (ransom_hold || !matches!(p.order, Order::Release | Order::Execute)) {
+                let want_talk = !ransom_hold && prison::talk_due(&p);
                 let want_meal = p.food < 0.6;
                 if want_talk || want_meal {
                     if let Some(wi) = (0..self.colonists.len()).find(|&j| {
@@ -676,6 +681,9 @@ impl Camp {
     pub(super) fn start_leaving(&mut self, w: &mut dyn World, id: ColonistId, escape: bool, now: u64, cells: &[WorldCell]) {
         let Some(i) = self.index(id) else { return };
         let Some(cot) = self.colonists[i].prisoner.as_ref().map(|p| p.cot) else { return };
+        if self.pvp.holds(id) {
+            return;
+        }
         if let Some(door) = cells.iter().find(|c| c.cot == cot).and_then(|c| c.door) {
             w.set_door(door, true);
             w.set_door([door[0], door[1] + 1, door[2]], true);
@@ -1245,7 +1253,7 @@ impl Camp {
     pub fn start_jailbreak(&mut self, w: &mut dyn World, breaker: ColonistId, now: u64) -> bool {
         let Some(at) = w.colonist_pos(breaker) else { return false };
         let cells = self.jail_cells();
-        let nearest = self.prisoners().into_iter().filter(|&i| self.colonists[i].leaving.is_none()).filter_map(|i| Some((i, dist2(at, self.colonists[i].prisoner.as_ref()?.cot)))).min_by(|a, b| a.1.total_cmp(&b.1));
+        let nearest = self.prisoners().into_iter().filter(|&i| self.colonists[i].leaving.is_none() && !self.pvp.holds(self.colonists[i].id)).filter_map(|i| Some((i, dist2(at, self.colonists[i].prisoner.as_ref()?.cot)))).min_by(|a, b| a.1.total_cmp(&b.1));
         let Some((i, _)) = nearest else { return false };
         let id = self.colonists[i].id;
         let seed = now ^ u64::from(self.owner as u32);
@@ -1256,6 +1264,9 @@ impl Camp {
     /// A prisoner is sold (B-6 wires the trade): it leaves the world, everybody minds. `None`: no such prisoner.
     pub fn sell_prisoner(&mut self, w: &mut dyn World, id: ColonistId, now: u64) -> Option<Kind> {
         let kind = self.index(id).and_then(|i| self.colonists[i].prisoner.as_ref().map(|p| p.kind))?;
+        if self.pvp.holds(id) {
+            return None;
+        }
         w.dismiss(id);
         self.remove(id);
         self.rt.jail.events.push(JailEvent::Sold { kind });
@@ -1333,6 +1344,10 @@ impl Camp {
         let Some(ti) = self.index(target) else { return Arrest::Refused(line!("message.foundry_settlements.arrest_unknown", "%s is nobody you can arrest.", "?")) };
         if self.colonists[ti].prisoner.is_some() || target == arrester {
             return Arrest::Refused(line!("message.foundry_settlements.arrest_unknown", "%s is nobody you can arrest.", self.colonists[ti].name.clone()));
+        }
+        // A prisoner can be sold or executed, so nobody is arrested out of a caravan party.
+        if self.colonists[ti].on_caravan.is_some() || self.colonist_away_on_caravan(ti) {
+            return Arrest::Refused(line!("message.foundry_settlements.colonist_on_caravan", "%s is with a caravan.", self.colonists[ti].name.clone()));
         }
         let cells = self.jail_cells();
         let Some(cot) = self.free_cot(&cells) else { return Self::no_cell() };

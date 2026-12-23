@@ -1,0 +1,7 @@
+{
+  "material": "foundry_settlements:uranium",
+  "tint": "7F9A72",
+  "points": {"helmet": 3, "chestplate": 7, "leggings": 5, "boots": 2},
+  "toughness": 1.5,
+  "rank": 55
+}

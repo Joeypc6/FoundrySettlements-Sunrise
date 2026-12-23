@@ -89,9 +89,9 @@ fn a_tier_above_wood_is_asked_of_axes_too() {
     let id = camp.colonists[0].id;
     m.cargo.entry(id).or_default().insert("minecraft:stone_axe".into(), 1);
     let iron = crate::core::ores::ToolTier::Iron;
-    assert!(camp.ready_tool_tier(id, &mut m, ToolKind::Axe, iron).is_err());
+    assert!(camp.ready_tool_tier(id, &mut m, ToolKind::Axe, iron, "minecraft:oak_log").is_err());
     m.cargo.entry(id).or_default().insert("minecraft:iron_axe".into(), 1);
-    assert_eq!(camp.ready_tool_tier(id, &mut m, ToolKind::Axe, iron).as_deref(), Ok("minecraft:iron_axe"));
+    assert_eq!(camp.ready_tool_tier(id, &mut m, ToolKind::Axe, iron, "minecraft:oak_log").as_deref(), Ok("minecraft:iron_axe"));
 }
 
 #[test]

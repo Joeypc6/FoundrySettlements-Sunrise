@@ -287,6 +287,9 @@ pub fn mark(host: &mut dyn ServerHost, animal: EntityRef, marks: Marks) -> bool 
     let name = entity_name(&*host, animal, &kind);
 
     try_with_state(|state| {
+        if marks.slaughter && state.camps.iter().any(|c| c.animal_on_caravan(uuid)) {
+            return false;
+        }
         let camp = match data.owner {
             Some(Owner::Colony(cid)) => state.camps.iter_mut().find(|c| c.colony_id == cid),
             Some(Owner::Player(_)) => None,

@@ -82,6 +82,8 @@ pub enum Activity {
     Ur,
     Read,
     Skygaze,
+    /// At a colony feast (#173).
+    Feast,
 }
 
 impl Activity {
@@ -157,7 +159,7 @@ impl Skill {
 }
 
 impl Activity {
-    pub const ALL: [Activity; 13] = [
+    pub const ALL: [Activity; 14] = [
         Activity::Snowman,
         Activity::VisitSick,
         Activity::Walk,
@@ -171,6 +173,7 @@ impl Activity {
         Activity::Ur,
         Activity::Read,
         Activity::Skygaze,
+        Activity::Feast,
     ];
 
     /// The skill it trains and how fast (XP per tick of play).
@@ -200,6 +203,7 @@ impl Activity {
             Activity::Ur => line!("recreation.foundry_settlements.ur", "Playing the game of Ur"),
             Activity::Read => line!("recreation.foundry_settlements.read", "Reading"),
             Activity::Skygaze => skygaze_label(elapsed),
+            Activity::Feast => line!("recreation.foundry_settlements.feast", "At the colony feast"),
         }
     }
 }
@@ -898,6 +902,9 @@ impl Camp {
         if self.colonists[i].sick {
             return None;
         }
+        if idle && let Some(task) = self.plan_feast(i, w, now) {
+            return Some(task);
+        }
         // An idle friend takes a waiting meal round, whatever their own meter says.
         let meal_due = |camp: &Camp, p: ColonistId| camp.friend_meal_due(w, i, p, now);
         let round = idle && self.colonists.iter().any(|p| meal_due(self, p.id));
@@ -936,6 +943,27 @@ impl Camp {
             self.colonists[i].recreation.session = None;
         }
         task
+    }
+
+    /// Sends colonist `i` to a running feast it has not been to yet.
+    pub(crate) fn plan_feast(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
+        let at = self.trade.events.feast_at(now)?;
+        let c = &self.colonists[i];
+        if c.prisoner.is_some() || c.sick || c.thoughts.list.iter().any(|t| t.key == super::easy_events::FEAST_THOUGHT && t.active(now)) {
+            return None;
+        }
+        let taken: Vec<Pos> = self
+            .colonists
+            .iter()
+            .filter(|o| o.id != c.id)
+            .filter_map(|o| match o.task.as_ref().map(|t| &t.kind) {
+                Some(TaskKind::Recreate { spot, .. }) => Some(*spot),
+                _ => None,
+            })
+            .collect();
+        let spot = (1..=4).flat_map(|r| ring(at, r)).find(|p| !taken.contains(p) && standable(w, *p))?;
+        let pick = PlayOption { activity: Activity::Feast, venue: None, spot, more: Vec::new(), look: Some(centre(at)), patient: None, weight: 1 };
+        Some(self.start_option(i, pick, w, now))
     }
 
     /// Plays `activity` now if the camp has a place for it (tests and admins: `foundry play`).

@@ -1,0 +1,9 @@
+{
+  "slot": "head",
+  "coverage": ["head"],
+  "base": 0.92,
+  "durability": 165,
+  "pattern": ["MMM", "M M"],
+  "template": "minecraft:iron_helmet",
+  "tag": "minecraft:head_armor"
+}

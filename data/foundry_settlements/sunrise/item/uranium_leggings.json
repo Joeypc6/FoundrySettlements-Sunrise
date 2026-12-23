@@ -1,0 +1,28 @@
+{
+  "template": "minecraft:iron_leggings",
+  "components": {
+    "minecraft:max_damage": 563,
+    "minecraft:equippable": {
+      "slot": "legs",
+      "asset_id": "foundry_settlements:uranium_leggings",
+      "equip_sound": "minecraft:item.armor.equip_iron"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "foundry_settlements:uranium_leggings_armor",
+        "amount": 5.0,
+        "operation": "add_value",
+        "slot": "legs"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "foundry_settlements:uranium_leggings_armor_toughness",
+        "amount": 1.5,
+        "operation": "add_value",
+        "slot": "legs"
+      }
+    ],
+    "!minecraft:repairable": {}
+  }
+}

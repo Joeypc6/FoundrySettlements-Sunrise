@@ -95,35 +95,20 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
         let water = |p| super::fire::is_water(&*host, level, p);
         let feet = at.map(|n| n.floor() as i32);
         let head = [feet[0], (at[1] + 1.6).floor() as i32, feet[2]];
-        let low_air = needs_air(entity.air_supply(&*host));
-        if water(head) {
-            if let Some(next) = surface_step(feet, &water, &|p| cell(&*host, level, p)) {
-                let velocity = swim_velocity(at, next);
-                mob.stop(host);
-                follow.own = true;
-                follow.swimming = true;
-                follows(|m| m.insert(entity, follow));
-                if let Err(e) = entity.set_delta_movement(host, velocity) {
-                    log::debug!("foundry: swimming velocity refused: {e:?}");
-                }
-                return;
+        let breathing = breathing(water(head), entity.air_supply(&*host));
+        if breathing != Breathing::Travel {
+            let next = (breathing == Breathing::Surface).then(|| surface_step(feet, &water, &|p| cell(&*host, level, p))).flatten();
+            let velocity = next.map_or([0.0; 3], |next| swim_velocity(at, next));
+            mob.stop(host);
+            follow.own = true;
+            follow.swimming = true;
+            follows(|m| m.insert(entity, follow));
+            if let Err(e) = entity.set_delta_movement(host, velocity) {
+                log::debug!("foundry: swimming velocity refused: {e:?}");
             }
-            mob.stop(host);
-            follow.own = true;
-            follow.swimming = true;
-            follows(|m| m.insert(entity, follow));
-            let _ = entity.set_delta_movement(host, [0.0; 3]);
             return;
         }
-        if low_air {
-            mob.stop(host);
-            follow.own = true;
-            follow.swimming = true;
-            follows(|m| m.insert(entity, follow));
-            let _ = entity.set_delta_movement(host, [0.0; 3]);
-            return;
-        }
-        if follow.recovery.is_none() && (follow.crossing == Some(goal) || swims_across(&|p| cell(&*host, level, p), at, goal, traversal)) {
+        if follow.recovery.is_none() && stays_crossing(follow.crossing, &|p| cell(&*host, level, p), at, goal, traversal) {
             follow.crossing = Some(goal);
         } else {
             let bank = follow.recovery.or_else(|| crate::core::pathing::bank(&|p| cell(&*host, level, p), at));
@@ -208,6 +193,29 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
 /// Whether a colonist in water goes on to `goal` instead of making for the nearest bank.
 fn swims_across(read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Traversal) -> bool {
     traversal.swim && crate::core::pathing::find_with_traversal(read, at, goal, traversal).is_some()
+}
+
+/// A crossing already planned is kept, but not by a colonist hurt too badly to swim.
+fn stays_crossing(planned: Option<Pos>, read: &dyn Fn(Pos) -> Cell, at: Vec3, goal: Pos, traversal: Traversal) -> bool {
+    traversal.swim && (planned == Some(goal) || swims_across(read, at, goal, traversal))
+}
+
+/// What a colonist in water must do before it may travel: get its head out, then its breath back.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Breathing {
+    Surface,
+    Rest,
+    Travel,
+}
+
+fn breathing(head_under: bool, air: Option<i32>) -> Breathing {
+    if head_under {
+        Breathing::Surface
+    } else if needs_air(air) {
+        Breathing::Rest
+    } else {
+        Breathing::Travel
+    }
 }
 
 fn recovery_traversal(mut traversal: Traversal, recovering: bool) -> Traversal {
@@ -312,6 +320,45 @@ mod movement_tests {
         assert!(swims_across(&read, at, [5, 1, 0], Traversal::default()));
         assert!(!swims_across(&read, at, [5, 1, 0], Traversal { swim: false, climb: true }));
         assert!(!swims_across(&read, at, [5, 6, 0], Traversal::default()));
+    }
+
+    /// Banks at x 0 and 4, water `depth` deep between them.
+    fn moat(depth: i32) -> impl Fn(Pos) -> Cell {
+        move |p: Pos| match p {
+            [x, _, z] if !(-2..=7).contains(&x) || z.abs() > 2 => Cell::UNKNOWN,
+            [1..=3, y, _] if y <= 0 && y > -depth => WATER,
+            [_, y, _] if y <= 0 => FLOOR,
+            _ => Cell::AIR,
+        }
+    }
+
+    #[test]
+    fn a_swimmer_keeps_its_goal_across_a_shallow_and_a_deep_moat() {
+        for depth in [1, 2] {
+            let read = moat(depth);
+            assert!(stays_crossing(None, &read, [2.5, 0.0, 0.5], [5, 1, 0], Traversal::default()), "depth {depth}");
+        }
+    }
+
+    #[test]
+    fn a_hurt_colonist_in_the_moat_drops_the_crossing_and_has_a_way_to_a_bank() {
+        let hurt = Traversal { swim: false, climb: false };
+        for depth in [1, 2] {
+            let read = moat(depth);
+            let at = [2.5, 0.0, 0.5];
+            assert!(!stays_crossing(Some([5, 1, 0]), &read, at, [5, 1, 0], hurt), "depth {depth}");
+            let bank = crate::core::pathing::bank(&read, at).expect("a bank");
+            let way = crate::core::pathing::find_with_traversal(&read, at, bank, recovery_traversal(hurt, true));
+            assert!(way.is_some_and(|p| p.complete), "depth {depth}");
+        }
+    }
+
+    #[test]
+    fn low_air_holds_a_swimmer_at_the_surface_until_it_has_breathed() {
+        assert_eq!(breathing(true, Some(300)), Breathing::Surface);
+        assert_eq!(breathing(true, Some(0)), Breathing::Surface);
+        assert_eq!(breathing(false, Some(59)), Breathing::Rest);
+        assert_eq!(breathing(false, Some(60)), Breathing::Travel);
     }
 
     #[test]

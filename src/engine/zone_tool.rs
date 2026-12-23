@@ -208,8 +208,8 @@ pub fn sync_overlays(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     let Some(token) = OVERLAY_TO_CLIENT.get() else { return };
     for player in host.players().server_players() {
         let at = if player.level(&*host) == Some(level) { player.body(&*host).and_then(|body| body.entity().position(&*host)) } else { None };
-        let denied = || (OverlayPacket { authorized: false, build_open: false, zones: Vec::new(), work: Vec::new() }, Vec::new());
-        let (mut packet, mut candidates) = with_state(|s| {
+        let denied = || (OverlayPacket { authorized: false, build_open: false, zones: Vec::new(), work: Vec::new() }, Vec::new(), Vec::new());
+        let (mut packet, mut candidates, hands) = with_state(|s| {
             let Some(at) = at else { return denied() };
             let pos = at.map(|n| n.floor() as i32);
             let Some(i) = crate::core::claims::own_colony_at(&s.camps, player.uuid(), pos) else {
@@ -229,13 +229,18 @@ pub fn sync_overlays(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                 dist(a).total_cmp(&dist(b)).then(a.id.cmp(&b.id))
             });
             zones.truncate(MAX_OVERLAY_ZONES);
-            (OverlayPacket { authorized: true, build_open, zones, work: Vec::new() }, camp.spot_candidates())
+            (OverlayPacket { authorized: true, build_open, zones, work: Vec::new() }, camp.spot_candidates(), camp.hand_stations())
         });
+        let view: &dyn Host = &*host;
+        let facing = |p: Pos| -> Option<String> {
+            let meta = view.block_states().metadata()?;
+            level.block_state(view, p)?.property(&*meta, "facing").ok().flatten().map(str::to_owned)
+        };
+        candidates.extend(hands.into_iter().map(|p| work_spot::hand_spot(p, facing(p).as_deref())));
         if let Some(at) = at {
             let dist = |p: &Pos| (f64::from(p[0]) + 0.5 - at[0]).powi(2) + (f64::from(p[2]) + 0.5 - at[2]).powi(2);
             candidates.sort_by(|a, b| dist(&a.1).total_cmp(&dist(&b.1)).then(a.0.cmp(&b.0)));
         }
-        let view: &dyn Host = &*host;
         packet.work = work_spot::placed_areas(&candidates, |p| level.block_state(view, p)?.block().id(view).map(str::to_owned));
         packet.work.truncate(MAX_OVERLAY_ZONES);
         if let Ok(json) = ::serde_json::to_string(&packet) {

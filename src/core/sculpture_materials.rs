@@ -158,7 +158,7 @@ fn build_materials<'a>(rows: Vec<MaterialRow>, ores: impl Iterator<Item = &'a or
             item: ore.drop_item.clone(),
             material_key: Some(ore.drop_item.clone()),
             category: Material::Metal,
-            volume: 1,
+            volume: if canonical == super::silver::SILVER { super::silver::SMALL_VOLUME } else { 1 },
             beauty_factor,
             tint: ore_tint(ore),
             slot: 0,

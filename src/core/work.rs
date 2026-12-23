@@ -5,7 +5,6 @@
 use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE, Medicine};
 use super::camp::{Camp, TaskKind, ZoneKind, block_of};
 use super::dig_time::break_rule;
-use super::ores::ToolTier;
 use super::jobs::{Action, BlockOrder, BlockOrderKind, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
 use super::permissions::Action as Perm;
 use super::medical_policy::MedicinePolicy;
@@ -337,8 +336,8 @@ impl Camp {
             || self.workplaces.iter().any(|wp| wp.origin == pos || wp.station == pos)
             || self.rt.stockpiles.contains(&pos)
             || self.orders.iter().any(|o| !o.done && super::build_orders::order_covers(o, pos))
-            // A lost building block or taken terrain waits for its repair, which would undo a block put there.
-            || self.damage.contains(pos)
+            // A lost block waits for its repair, which would undo a block put there; one nothing can rebuild does not.
+            || self.damage.contains(pos) && self.damage.get(pos).is_some_and(|g| g.turned || g.item.is_some())
         {
             return Err(Reason::Refused("part of the colony".into()));
         }
@@ -346,6 +345,11 @@ impl Camp {
             return Err(Reason::Protected);
         }
         Ok(())
+    }
+
+    /// Whether a Break order waits for the block at `pos`.
+    pub fn break_ordered(&self, pos: Pos) -> bool {
+        self.block_orders.iter().any(|o| o.pos == pos && matches!(o.kind, BlockOrderKind::Break { .. }))
     }
 
     /// Withdraws order `id`; whether it existed.
@@ -412,11 +416,13 @@ impl Camp {
         self.plan_mines(w, board);
         self.plan_block_orders(w, board);
         self.plan_smithing(w, board);
+        self.plan_fletching(w, board);
         self.plan_permitted_crafts(w, board);
         self.plan_craft_jobs(w, board);
         self.plan_loom_orders(w, board);
         self.plan_arcana_orders(w, board);
         self.plan_smith_orders(w, board);
+        self.plan_armour_orders(w, board);
         self.plan_guarding(board);
         self.plan_doctoring(w, board);
         self.plan_operations(w, board);
@@ -611,6 +617,8 @@ impl Camp {
     }
 
     fn plan_mines(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        let zones = &self.zones;
+        self.mine_stops.retain(|k| zones.iter().any(|z| z.kind == ZoneKind::Mine && (z.min, z.max) == (k.0, k.1)));
         if self.mining.satisfied(self.stock(w, "minecraft:cobblestone")) {
             return;
         }
@@ -651,7 +659,7 @@ impl Camp {
             }
         }
         for (key, at) in stops {
-            if self.rt.mine_stops.insert(key) {
+            if self.mine_stops.insert(key) {
                 self.rt.notices.push(super::mine_hazard::notice(key.2, at));
             }
         }
@@ -726,6 +734,9 @@ impl Camp {
                 self.rt.tool_demand.remove(&kind);
                 continue;
             }
+            if self.craft_jobs.iter().any(|j| kind.matches(&j.item)) {
+                continue;
+            }
             if let Some(recipe) = self.tool_recipe(w, kind) {
                 board.push(Job { key: JobKey::Craft { item: recipe.output.clone() }, at: table, urgent: false, detail: Detail::Craft { recipe } });
             }
@@ -751,7 +762,8 @@ impl Camp {
                 self.rt.stockpiles.iter().copied().filter(|p| self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)))
                     .map(|p| self.available(w, p, item)).sum::<u32>() >= *n
             }))
-            .filter_map(|recipe| w.registered_melee_rank(&recipe.output).map(|rank| (rank, recipe)))
+            .filter(|recipe| w.registered_melee_rank(&recipe.output).is_some())
+            .filter_map(|recipe| super::camp::melee_rank(w, &recipe.output).map(|rank| (rank, recipe)))
             .max_by_key(|(rank, _)| *rank).map(|(_, recipe)| recipe);
         if let Some(recipe) = recipe {
             let key = JobKey::Craft { item: recipe.output.clone() };
@@ -762,7 +774,7 @@ impl Camp {
     }
 
     /// The best tool of `kind` the camp's stock can make, confirmed by the game's own recipes.
-    fn tool_recipe(&self, w: &dyn World, kind: ToolKind) -> Option<super::Recipe> {
+    pub(crate) fn tool_recipe(&self, w: &dyn World, kind: ToolKind) -> Option<super::Recipe> {
         let (grid, width) = pattern(kind);
         let by_stock = super::modules::recipe_by_stock(self);
         let mut best: Option<(u32, super::Recipe)> = None;
@@ -982,7 +994,8 @@ impl Camp {
             }
             Detail::Dig { tool, ticks } => {
                 if let Some(tier) = w.block(at).id().and_then(super::ores::min_tool_tier) {
-                    self.fetch_tool_tier(i, w, *tool, tier, cargo, stages, reserved)?;
+                    let block = w.block(at).id().unwrap_or("").to_owned();
+                    self.fetch_tool_tier(i, w, *tool, tier, &block, cargo, stages, reserved)?;
                 } else {
                     self.fetch_tool(i, w, *tool, cargo, stages, reserved)?;
                 }
@@ -998,8 +1011,8 @@ impl Camp {
                         // A tool the drops need is waited for; a faster one is taken only if the colony has it.
                         let tool = rule.tool.filter(|k| rule.drop_tier.is_some() || (w.hardness(at) != Some(0.0) && self.has_tool(i, w, *k, cargo)));
                         if let Some(tool) = tool {
-                            match rule.drop_tier.filter(|t| *t > ToolTier::Wood) {
-                                Some(tier) => self.fetch_tool_tier(i, w, tool, tier, cargo, stages, reserved)?,
+                            match rule.drop_tier {
+                                Some(tier) => self.fetch_tool_tier(i, w, tool, tier, expect, cargo, stages, reserved)?,
                                 None => self.fetch_tool(i, w, tool, cargo, stages, reserved)?,
                             }
                         }
@@ -1034,7 +1047,7 @@ impl Camp {
                 for (item, n) in &recipe.inputs {
                     self.fetch(w, item, *n, at, cargo, stages, reserved)?;
                 }
-                stages.push(Stage::timed(at, Action::Craft { recipe: recipe.clone() }, 40));
+                stages.push(Stage::timed(at, Action::Craft { recipe: recipe.clone() }, w.material_data().work_ticks(&recipe.inputs, 40)));
             }
             Detail::Prepare { recipe, times } => {
                 if self.work_spot_blocked(w, at) {
@@ -1059,8 +1072,12 @@ impl Camp {
                     stages.push(Stage::timed(at, Action::Put { to: at, face: Face::Side, item: input.clone(), count: *times }, 10));
                     return Ok(());
                 }
+                let ticks = match recipe.execution {
+                    Some(super::RecipeExecution::Smithing(_)) => 10,
+                    _ => w.material_data().work_ticks(&recipe.inputs, 10),
+                };
                 for _ in 0..*times {
-                    stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, 10));
+                    stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, ticks));
                 }
                 let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));

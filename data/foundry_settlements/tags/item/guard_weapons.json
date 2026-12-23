@@ -1,0 +1,15 @@
+{
+  "values": [
+    "#minecraft:spears",
+    "foundry_settlements:steel_spear",
+    "foundry_settlements:gold_spear",
+    "foundry_settlements:jade_spear",
+    "foundry_settlements:plasteel_spear",
+    "foundry_settlements:uranium_spear",
+    "foundry_settlements:steel_longsword",
+    "foundry_settlements:gold_longsword",
+    "foundry_settlements:jade_longsword",
+    "foundry_settlements:plasteel_longsword",
+    "foundry_settlements:uranium_longsword"
+  ]
+}
