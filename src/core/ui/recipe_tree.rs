@@ -9,15 +9,16 @@ use crate::core::craft_permission::Answer;
 use crate::core::jobs::JobKey;
 use crate::core::modules::{Scope, item_name};
 use crate::core::recipes::plan::{Allocation, Blocker, Machine, PartialNode, Plan, Preview, Source, Stack, preview};
+use crate::core::recipes::jobs::{CraftJob, Requester};
 use crate::core::recipes::{BlockId, Ingredient, Metadata, RecipeRegistry, TagMembership};
 use crate::core::screens::{Click, Screen};
-use crate::core::{Counts, Pos, World, work_orders_ui as wo};
+use crate::core::{Counts, Pos, Reason, World, work_orders_ui as wo};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
-/// The most of one item the window plans.
-const MAX_AMOUNT: u32 = 1000;
+/// The most of one item the window plans or orders.
+pub const MAX_AMOUNT: u32 = 1000;
 /// The planner runs on the server thread, so it gets half a tick.
 const PLAN_BUDGET: Duration = Duration::from_millis(25);
 /// How deep the station search follows recipe inputs.
@@ -37,6 +38,17 @@ pub struct MakeLive {
     pub item: String,
     pub amount: u32,
     pub rows: Vec<Row>,
+    pub offer: Offer,
+}
+
+/// What the tree window can do about its item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Offer {
+    Nothing,
+    /// The plan works: the player may order it.
+    Order,
+    /// A job already makes it; `cancel` names a player's order.
+    Making { cancel: Option<u32> },
 }
 
 pub fn hash(item: &str) -> u64 {
@@ -59,6 +71,11 @@ pub fn resolve(camp: &Camp, target: RecipeRef) -> Option<(String, u32)> {
 pub fn gather(camp: &Camp, w: &dyn World, registry: Option<&RecipeRegistry>, target: RecipeRef) -> Option<MakeLive> {
     let (item, amount) = resolve(camp, target)?;
     let mut stock = camp.craft_stock(w);
+    let job = camp.craft_jobs.iter().find(|j| j.item == item);
+    // What the open job holds is still there for this tree.
+    for (held, n) in job.iter().flat_map(|j| &j.held) {
+        *stock.entry(held.clone()).or_default() += n;
+    }
     stock.remove(&item);
     let mut machines = Vec::new();
     for kind in registry.map_or_else(BTreeSet::new, |r| stations_wanted(r, &item)) {
@@ -72,8 +89,13 @@ pub fn gather(camp: &Camp, w: &dyn World, registry: Option<&RecipeRegistry>, tar
             machines.push(Machine { id: format!("{kind}@{at:?}"), kind: BlockId(kind) });
         }
     }
-    let rows = tree_rows(camp, registry, &item, amount, &stock, &machines);
-    Some(MakeLive { item, amount, rows })
+    let (rows, works) = tree_rows(camp, registry, &item, amount, &stock, &machines);
+    let offer = match job {
+        Some(job) => Offer::Making { cancel: cancellable(job) },
+        None if works => Offer::Order,
+        None => Offer::Nothing,
+    };
+    Some(MakeLive { item, amount, rows, offer })
 }
 
 fn ids(registry: &RecipeRegistry, ingredient: &Ingredient, out: &mut BTreeSet<String>) {
@@ -160,30 +182,37 @@ fn worker<'a>(camp: &'a Camp, item: &str) -> Option<&'a str> {
     camp.colonists
         .iter()
         .find(|c| {
-            c.task.as_ref().is_some_and(|t| {
-                matches!(&t.kind, TaskKind::Job(JobKey::Make { item: i } | JobKey::Prepare { item: i } | JobKey::Craft { item: i }) if i == item)
+            c.task.as_ref().is_some_and(|t| match &t.kind {
+                TaskKind::Job(JobKey::Make { item: i } | JobKey::Prepare { item: i } | JobKey::Craft { item: i }) => i == item,
+                TaskKind::Job(JobKey::CraftStep { job, step, .. }) => camp.craft_step_makes(*job, *step, item),
+                TaskKind::Job(JobKey::MachineRun { run }) => camp.machine_runs.iter().any(|r| r.id == *run && r.batch.outputs.iter().any(|(i, _)| i == item)),
+                _ => false,
             })
         })
         .map(|c| c.name.as_str())
 }
 
-/// Colonists craft at these under the #678 permission and job rules.
-fn colonists_craft(station: &str) -> bool {
-    matches!(station, "minecraft:crafting_table" | "minecraft:furnace" | "minecraft:stonecutter")
-}
-
-fn crafter_status(camp: &Camp, station: &str, item: &str) -> (Txt, Tone) {
-    if !colonists_craft(station) {
-        return (Txt::lit(""), Tone::Muted);
+fn crafter_status(camp: &Camp, item: &str) -> (Txt, Tone) {
+    if let Some(name) = worker(camp, item) {
+        return (fill("make_worker", vec![Txt::lit(name)]), Tone::Good);
+    }
+    // A player's order needs no permission.
+    if camp.craft_jobs.iter().any(|j| matches!(j.requester, Requester::Player(_)) && j.makes(item)) {
+        return (k("make_no_worker"), Tone::Muted);
     }
     match camp.crafting.answer(item) {
         None => (k("make_waiting"), Tone::Bad),
         Some(Answer::Refused) => (k("make_refused"), Tone::Bad),
-        Some(Answer::Allowed) => match worker(camp, item) {
-            Some(name) => (fill("make_worker", vec![Txt::lit(name)]), Tone::Good),
-            None => (k("make_no_worker"), Tone::Muted),
-        },
+        Some(Answer::Allowed) => (k("make_no_worker"), Tone::Muted),
     }
+}
+
+fn no_power() -> Txt {
+    Txt::from(Reason::NoPower.line())
+}
+
+fn cancellable(job: &CraftJob) -> Option<u32> {
+    matches!(job.requester, Requester::Player(_)).then_some(job.id)
 }
 
 fn line(icon: &str, name: Txt, sub: Txt, amount: u64, tone: Tone) -> Row {
@@ -196,6 +225,9 @@ fn plan_rows(camp: &Camp, registry: &RecipeRegistry, plan: &Plan) -> Vec<Row> {
     for (index, step) in plan.steps.iter().enumerate() {
         let station = step.machine.kind.0.as_str();
         rows.push(Row::Header(fill("make_step", vec![Txt::lit((index + 1).to_string()), Txt::item(station)])));
+        if camp.station_unpowered(station) {
+            rows.push(Row::text(no_power(), Tone::Bad));
+        }
         let held: Vec<&Ingredient> = step.allocations.iter().filter(|a| a.reusable).map(|a| &a.stack.ingredient).collect();
         if !held.is_empty() {
             let before = molds.insert(&step.machine.id, held.clone());
@@ -222,7 +254,7 @@ fn plan_rows(camp: &Camp, registry: &RecipeRegistry, plan: &Plan) -> Vec<Row> {
         }
         for out in &step.outputs {
             let (icon, name) = shown(registry, &out.ingredient);
-            let (sub, tone) = crafter_status(camp, station, &icon);
+            let (sub, tone) = crafter_status(camp, &icon);
             rows.push(line(&icon, Txt::Template { en: "→ %s".into(), args: vec![name] }, sub, out.amount, tone));
         }
     }
@@ -249,7 +281,7 @@ fn why(registry: &RecipeRegistry, blocker: &Blocker, has_recipe: bool) -> Txt {
     }
 }
 
-fn partial_rows(registry: &RecipeRegistry, node: &PartialNode, depth: usize, rows: &mut Vec<Row>) {
+fn partial_rows(camp: &Camp, registry: &RecipeRegistry, node: &PartialNode, depth: usize, rows: &mut Vec<Row>) {
     let (icon, name) = shown(registry, node.requirement());
     let station = node
         .recipe_id()
@@ -258,6 +290,7 @@ fn partial_rows(registry: &RecipeRegistry, node: &PartialNode, depth: usize, row
     let (sub, tone) = match node.blocker().filter(|_| !blocked_below(node)) {
         Some(blocker) => (why(registry, blocker, node.recipe_id().is_some()), Tone::Bad),
         None => match station {
+            Some(s) if camp.station_unpowered(&s.0) => (no_power(), Tone::Bad),
             Some(s) => (fill("make_made_at", vec![Txt::item(&s.0)]), Tone::Muted),
             None => (k("make_ready"), Tone::Good),
         },
@@ -265,23 +298,23 @@ fn partial_rows(registry: &RecipeRegistry, node: &PartialNode, depth: usize, row
     let title = if depth == 0 { name } else { Txt::Template { en: format!("{}%s", "> ".repeat(depth.min(4))), args: vec![name] } };
     rows.push(line(&icon, title, sub, node.amount(), tone));
     for child in node.children() {
-        partial_rows(registry, child, depth + 1, rows);
+        partial_rows(camp, registry, child, depth + 1, rows);
     }
 }
 
-/// The rows for making `amount` of `item` from `stock` at `machines`.
-pub fn tree_rows(camp: &Camp, registry: Option<&RecipeRegistry>, item: &str, amount: u32, stock: &Counts, machines: &[Machine]) -> Vec<Row> {
-    let Some(registry) = registry else { return vec![Row::text(k("make_loading"), Tone::Muted)] };
+/// The rows for making `amount` of `item` from `stock` at `machines`, and whether that works.
+pub fn tree_rows(camp: &Camp, registry: Option<&RecipeRegistry>, item: &str, amount: u32, stock: &Counts, machines: &[Machine]) -> (Vec<Row>, bool) {
+    let Some(registry) = registry else { return (vec![Row::text(k("make_loading"), Tone::Muted)], false) };
     let exact = |id: &str| Ingredient::Item { id: id.to_owned(), metadata: Metadata::Exact { components: None, damage: None } };
     let stock: Vec<Stack> = stock.iter().filter(|(_, n)| **n > 0).map(|(id, n)| Stack { ingredient: exact(id), amount: u64::from(*n) }).collect();
     let target = Ingredient::Item { id: item.to_owned(), metadata: Metadata::IdOnly };
     let amount = u64::from(amount.clamp(1, MAX_AMOUNT));
     match preview(Some(registry), registry.graph().generation, target, amount, &stock, &[], machines, PLAN_BUDGET) {
-        Preview::Executable(plan) => plan_rows(camp, registry, &plan),
+        Preview::Executable(plan) => (plan_rows(camp, registry, &plan), !plan.steps.is_empty()),
         Preview::Blocked(tree) => {
             let mut rows = vec![Row::Header(k("make_blocked"))];
-            partial_rows(registry, tree.root(), 0, &mut rows);
-            rows
+            partial_rows(camp, registry, tree.root(), 0, &mut rows);
+            (rows, false)
         }
     }
 }
@@ -294,6 +327,27 @@ fn show_row(b: &mut Rows, item: &str, qty: u32, target: RecipeRef) {
     let button = RowButton { label: k("make_show"), tip: Some(k("make_hint")), right: false, enabled: true, marked: false };
     let row = Row::Goods { icon: item.to_owned(), title: Txt::item(item), sub: Txt::lit(""), value: amount_text(u64::from(qty)), tone: Tone::Muted, buttons: vec![button], tip: None };
     b.act(row, Click::Open(Screen::Recipe(target)));
+}
+
+/// One open crafting job: who is on it, and a button to stop a player's order.
+fn job_row(b: &mut Rows, job: &CraftJob) {
+    let (sub, tone) = if b.camp.craft_job_unpowered(job) {
+        (no_power(), Tone::Bad)
+    } else {
+        match worker(b.camp, &job.item) {
+            Some(name) => (fill("make_worker", vec![Txt::lit(name)]), Tone::Good),
+            None => (k("make_making"), Tone::Muted),
+        }
+    };
+    let value = amount_text(u64::from(job.count));
+    let Some(id) = cancellable(job) else {
+        b.push(goods_tip(&job.item, Txt::item(&job.item), sub, value, tone, None));
+        return;
+    };
+    let click = Click::CraftCancel { id };
+    let button = RowButton { label: k("wo_cancel_short"), tip: None, right: false, enabled: b.allowed(&click), marked: false };
+    let row = Row::Goods { icon: job.item.clone(), title: Txt::item(&job.item), sub, value, tone, buttons: vec![button], tip: None };
+    b.act(row, click);
 }
 
 /// What is still missing, for one order or for the whole colony.
@@ -311,6 +365,13 @@ pub(super) fn list_page(mut b: Rows<'_>, only: Option<u32>) -> Sheet<'_> {
         b.push(Row::Header(Txt::from(wo::title(order))));
         for (item, n) in missing {
             show_row(&mut b, item, *n, RecipeRef::Missing { order: order.id, hash: hash(item) });
+        }
+    }
+    if only.is_none() && !camp.craft_jobs.is_empty() {
+        any = true;
+        b.push(Row::Header(k("make_jobs")));
+        for job in &camp.craft_jobs {
+            job_row(&mut b, job);
         }
     }
     let requests = camp.modules.board.list(Scope::Open);
@@ -331,6 +392,16 @@ pub(super) fn list_page(mut b: Rows<'_>, only: Option<u32>) -> Sheet<'_> {
 /// The tree of one missing item; `None` once it is no longer missing.
 pub(super) fn page<'a>(mut b: Rows<'a>, live: Option<&MakeLive>, target: RecipeRef) -> Option<Sheet<'a>> {
     let live = live?;
+    match live.offer {
+        Offer::Order => b.button(None, k("make_now"), None, Click::CraftOrder { target }, true, false),
+        Offer::Making { cancel } => {
+            b.push(Row::text(k("make_making"), Tone::Good));
+            if let Some(id) = cancel {
+                b.button(None, k("wo_cancel_short"), None, Click::CraftCancel { id }, true, false);
+            }
+        }
+        Offer::Nothing => {}
+    }
     for row in &live.rows {
         b.push(row.clone());
     }

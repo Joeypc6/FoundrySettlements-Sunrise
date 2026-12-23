@@ -275,6 +275,9 @@ pub struct MachineRun {
     /// Tools a previous batch left in the machine for this one.
     #[serde(default)]
     pub held: Vec<(String, u32)>,
+    /// The loaded machine stayed silent; not saved, the next visit finds it again.
+    #[serde(skip)]
+    pub no_power: bool,
 }
 
 impl Camp {
@@ -289,6 +292,7 @@ impl Camp {
             fuel: None,
             since: 0,
             held: Vec::new(),
+            no_power: false,
         });
         self.rt.last_plan = None;
         id
@@ -600,6 +604,7 @@ impl Camp {
                 return Err(Reason::Refused("occupied".into()));
             }
             if unpowered {
+                self.machine_runs[k].no_power = true;
                 return Err(Reason::NoPower);
             }
             let mut fed = Ok(());
@@ -619,6 +624,7 @@ impl Camp {
             }
             run.at = Some(at);
             run.loaded = true;
+            run.no_power = false;
             run.held.clear();
             run.since = now;
             self.machine_runs[k] = run;
@@ -677,6 +683,7 @@ impl Camp {
                 )
             };
             run.since = now;
+            run.no_power = run.batch.powered;
             self.machine_runs[k] = run;
             return Err(reason);
         }

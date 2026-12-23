@@ -762,7 +762,7 @@ impl Camp {
     }
 
     /// The best tool of `kind` the camp's stock can make, confirmed by the game's own recipes.
-    fn tool_recipe(&self, w: &dyn World, kind: ToolKind) -> Option<super::Recipe> {
+    pub(crate) fn tool_recipe(&self, w: &dyn World, kind: ToolKind) -> Option<super::Recipe> {
         let (grid, width) = pattern(kind);
         let by_stock = super::modules::recipe_by_stock(self);
         let mut best: Option<(u32, super::Recipe)> = None;
