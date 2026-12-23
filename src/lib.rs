@@ -385,6 +385,7 @@ impl Hooks for Mod {
         }
         engine::unarmed::incoming(event);
         engine::bow_identity::incoming(&*level, event);
+        engine::taint::incoming(event);
         engine::armour_data::replace_native_armour(event);
         if u32::try_from(event.entity).is_ok_and(|id| engine::animals::table::get(id).corpse) {
             return engine::animals::corpse::incoming(level, event);

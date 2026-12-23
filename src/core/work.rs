@@ -445,7 +445,7 @@ impl Camp {
         if self.rt.stockpiles.is_empty() {
             return;
         }
-        let mut loose = w.items(self.center, self.radius.min(24));
+        let mut loose = self.collectable(w);
         // Nearest the centre first, so a pile of litter at the edge doesn't hide a dropped tool.
         loose.sort_by_key(|l| manhattan(block_of(l.pos), self.center));
         // TS4: a body part never goes to a stockpile (it is carried to a freezer or fitted).
