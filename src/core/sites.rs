@@ -55,6 +55,14 @@ pub fn is_colony_set(set: u8) -> bool {
 pub enum SiteKey {
     Seed { set: u8, cx: i32, cz: i32 },
     Founded { epoch: u32, n: u8 },
+    /// A pillager outpost a colony found, by the chunk its structure starts in.
+    Outpost { cx: i32, cz: i32 },
+}
+
+impl SiteKey {
+    pub fn outpost(pos: [i32; 2]) -> SiteKey {
+        SiteKey::Outpost { cx: pos[0].div_euclid(16), cz: pos[1].div_euclid(16) }
+    }
 }
 
 impl Default for SiteKey {
@@ -365,7 +373,12 @@ impl Site {
         match self.key {
             SiteKey::Seed { set, .. } => is_colony_set(set),
             SiteKey::Founded { .. } => FactionKind::from_id(self.faction).is_some_and(is_colony_faction),
+            SiteKey::Outpost { .. } => false,
         }
+    }
+
+    pub fn is_outpost(&self) -> bool {
+        matches!(self.key, SiteKey::Outpost { .. })
     }
 
     pub fn is_active_life(&self) -> bool {
@@ -394,6 +407,36 @@ impl Site {
 impl RegionState {
     pub fn new() -> RegionState {
         RegionState { version: REGION_VERSION, expanded_to: 0, sites: Vec::new(), empty_cells: Vec::new() }
+    }
+
+    /// The one site of the outpost at `pos`, added when new and ruined once `destroyed_at` is given; true on a change.
+    pub fn outpost(&mut self, pos: [i32; 2], destroyed_at: Option<u64>) -> (Site, bool) {
+        let key = SiteKey::outpost(pos);
+        let mut changed = false;
+        let i = match self.sites.iter().position(|s| s.key == key) {
+            Some(i) => i,
+            None => {
+                let (cx, cz) = (pos[0].div_euclid(16), pos[1].div_euclid(16));
+                let kind = FactionKind::Illagers;
+                self.sites.push(Site {
+                    key,
+                    pos,
+                    faction: kind.slot(),
+                    state: SiteState::Inhabited,
+                    name: name(0, u8::MAX, cx, cz, kind).to_owned(),
+                    style: default_style(kind, 0).to_owned(),
+                    ..Site::default()
+                });
+                changed = true;
+                self.sites.len() - 1
+            }
+        };
+        let site = &mut self.sites[i];
+        if let Some(at) = destroyed_at.filter(|_| site.state != SiteState::Ruined) {
+            site.ruin(at);
+            changed = true;
+        }
+        (site.clone(), changed)
     }
 
     pub fn has_key(&self, key: SiteKey) -> bool {

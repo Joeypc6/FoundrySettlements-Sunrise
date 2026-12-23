@@ -9,10 +9,13 @@ use crate::core::mobs::illagers::{
     self as core, CLEAR_RADIUS, PATROL_REACH, PILLAGER, UNITS, VINDICATOR,
 };
 use crate::core::presence::reward_enemies;
+use crate::core::thoughts::DAY;
 use crate::engine::commands::Answer;
+use crate::engine::discovery;
 use crate::engine::raid_world::RAID_TAG;
 use crate::engine::state::{State, with_state};
 use mod_api::*;
+use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::sync::{Mutex, MutexGuard};
 
@@ -98,6 +101,24 @@ fn ominous_players(host: &dyn ServerHost, level: LevelRef, camp: &Camp) -> Vec<u
         .collect()
 }
 
+/// Those counted whose Bad Omen is seen to be gone; an offline player keeps theirs.
+fn omens_over(host: &dyn ServerHost, camp: &Camp) -> Vec<u128> {
+    let Some(key) = host.effect_key("minecraft:bad_omen") else {
+        return Vec::new();
+    };
+    camp.illagers
+        .omened
+        .iter()
+        .copied()
+        .filter(|&uuid| {
+            host.player(uuid)
+                .and_then(|p| p.body(host))
+                .and_then(|b| host.living(b.entity()))
+                .is_some_and(|l| l.effect(host, key).is_none())
+        })
+        .collect()
+}
+
 fn patrol(host: &mut dyn ServerHost, level: LevelRef, camp: &Camp) -> Vec<u128> {
     let reach = camp.claim_radius * 16 + PATROL_REACH;
     let illagers = around(&*host, level, Claim::of(camp).heart(), reach, |e, kind| {
@@ -158,6 +179,26 @@ fn locate(host: &dyn ServerHost, level: LevelRef, camp: &mut Camp) -> bool {
         .is_some_and(|site| core::found_outpost(camp, site.position))
 }
 
+/// One world faction site per outpost, shared by every colony that knows it.
+fn share_sites(host: &dyn ServerHost, state: &mut State, now: u64) {
+    if !state.rules.factions_enabled {
+        return;
+    }
+    let mut outposts: BTreeMap<[i32; 2], bool> = BTreeMap::new();
+    for camp in state.camps.iter().filter(|c| c.rt.mob_rules.illager_raids) {
+        for o in &camp.illagers.outposts {
+            *outposts.entry([o.pos[0], o.pos[2]]).or_default() |= o.destroyed;
+        }
+    }
+    let clock = state.faction_clock;
+    for (pos, destroyed) in outposts {
+        let site = discovery::sync_outpost(host, pos, destroyed.then_some(clock), now);
+        for camp in &mut state.camps {
+            state.dirty |= core::agree(camp, &site, now / DAY);
+        }
+    }
+}
+
 /// `/foundry debug mobs danger` also records outposts without waiting for the next search.
 pub fn debug_locate(host: &mut dyn ServerHost) {
     let Some(level) = host.level(crate::engine::DIMENSION) else {
@@ -167,6 +208,8 @@ pub fn debug_locate(host: &mut dyn ServerHost) {
         for camp in &mut state.camps {
             state.dirty |= locate(&*host, level, camp);
         }
+        let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+        share_sites(&*host, state, now);
     });
 }
 
@@ -189,7 +232,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             continue;
         }
         let players = ominous_players(&*host, level, camp);
-        state.dirty |= core::omen(camp, &players, now);
+        let over = omens_over(&*host, camp);
+        state.dirty |= core::omen(camp, &players, &over, now);
         let members = patrol(host, level, camp);
         state.dirty |= core::patrol_seen(camp, &members, now);
         if now % LOCATE_EVERY == 0 {
@@ -223,6 +267,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
                 }
             }
         }
+    }
+    if now % LOCATE_EVERY == 0 || !cleared.is_empty() {
+        share_sites(&*host, state, now);
     }
     for _ in cleared {
         state.evolution.today.destroyed(&state.rules);
@@ -293,7 +340,7 @@ pub fn debug_raid(
         let booked = state
             .camps
             .iter_mut()
-            .filter_map(|camp| core::omen(camp, &[0], 0).then_some(()))
+            .filter_map(|camp| core::omen(camp, &[0], &[0], 0).then_some(()))
             .count();
         state.dirty |= booked > 0;
         booked as i32
