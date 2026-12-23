@@ -3377,7 +3377,7 @@
   "ui.foundry_settlements.medicine_group_prisoner": "Gefangene",
   "ui.foundry_settlements.medicine_group_guest": "Gäste",
   "ui.foundry_settlements.medicine_group_animal": "Tiere",
-  "ui.foundry_settlements.medicine_guest_note": "Gäste werden noch nicht mit Medizin behandelt.",
+  "ui.foundry_settlements.medicine_guest_note": "Ein Arzt versorgt einen geretteten Überlebenden im Bett nach der Gästeregel.",
   "ui.foundry_settlements.medicine_animal_note": "Tiere werden versorgt, wenn sie in ein Tierbett gelegt werden.",
   "message.foundry_settlements.medicine_policy_follows": "%s folgt jetzt der Koloniestandardregel für Medizin.",
   "message.foundry_settlements.medicine_default_set": "Standard-Medizinregel für %s auf %s gesetzt.",
@@ -4757,5 +4757,12 @@
   "message.foundry_settlements.expedition_no_colonist": "Kein Kolonist namens %s.",
   "message.foundry_settlements.expedition_left": "%s bleibt daheim.",
   "message.foundry_settlements.expedition_joined": "%s schließt sich der Karawane an.",
-  "message.foundry_settlements.expedition_formed": "Karawane #%s packt."
+  "message.foundry_settlements.expedition_formed": "Karawane #%s packt.",
+  "guide.foundry_settlements.medicine": "Medizin",
+  "guide.foundry_settlements.medicine.0": "Es gibt drei Arten: Kräutermedizin, Medizin und fortschrittliche Medizin. Bessere Medizin und ein besserer Arzt bedeuten bessere Versorgung. Ohne Medizin arbeitet der Arzt mit bloßen Händen.",
+  "guide.foundry_settlements.medicine.1": "Stelle Kräutermedizin aus Papier, Leuchtbeeren und Süßbeeren her oder baue Heilkraut an (Bauer 4). Medizin entsteht aus Kräutermedizin, einem Stoffballen und Glowstonestaub. Händler verkaufen fortschrittliche Medizin.",
+  "guide.foundry_settlements.medicine.2": "Ärzte tragen bis zu 3, andere nehmen 1 mit über die Grenze. Sie füllen aus dem Lager nach. Einberufene und Karawanen nehmen ihre Medizin mit.",
+  "guide.foundry_settlements.medicine.3": "Die Regel eines Kolonisten wählst du im Reiter Gesundheit. Das Rathaus setzt die Vorgaben für Kolonisten, Gefangene, Gäste und Tiere. Keine Behandlung heißt: niemand versorgt sie.",
+  "guide.foundry_settlements.medicine.4": "Ist kein Arzt frei oder nah, versorgt ein Kolonist mit Heilkunde 8 seine Wunden selbst; darunter stoppt er nur die Blutung. Ein geretteter Überlebender wird im Bett versorgt.",
+  "ui.foundry_settlements.activity_tending_guest": "Versorgt einen Gast"
 }

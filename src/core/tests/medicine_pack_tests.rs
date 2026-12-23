@@ -130,7 +130,7 @@ fn a_drafted_doctor_picks_up_medicine_before_leaving() {
 fn healthy_pair(m: &mut Mock) -> Camp {
     let mut camp = camp_with(2, m);
     camp.colonists[0].priorities.set(Work::Doctor, 1);
-    camp.colonists[1].priorities = Priorities([0; WORKS]);
+    camp.colonists[1].priorities.set(Work::Doctor, 0);
     camp.rt.stockpiles = vec![STOCK];
     camp
 }
