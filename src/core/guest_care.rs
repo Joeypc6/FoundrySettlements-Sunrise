@@ -38,11 +38,11 @@ impl Camp {
         }
     }
 
-    fn guest_medicine(&self, w: &dyn World, cargo: &super::Counts) -> Option<Pick> {
+    fn guest_medicine(&self, i: usize, w: &dyn World, cargo: &super::Counts) -> Option<Pick> {
         choose_medicine_for(
             &crash_wound(),
             self.medicine_default(MedGroup::Guest),
-            &|m| cargo.get(m).copied().unwrap_or(0) + self.stock(w, m),
+            &|m| cargo.get(m).copied().unwrap_or(0) + self.stock_for(i, w, m),
         )
     }
 
@@ -89,17 +89,17 @@ impl Camp {
             let Some(i) = doctor else { return };
             let id = self.colonists[i].id;
             let cargo = w.cargo(id);
-            let Some(pick) = self.guest_medicine(&*w, &cargo) else {
+            let Some(pick) = self.guest_medicine(i, &*w, &cargo) else {
                 continue;
             };
             let from = w.colonist_pos(id).map_or(lies, block_of);
             let mut stages = Vec::new();
             let mut reserved = Vec::new();
             if let Some(item) = pick.item {
-                if self
-                    .fetch(&*w, item, 1, lies, &cargo, &mut stages, &mut reserved)
-                    .is_err()
-                {
+                self.rt.acting = Some(id);
+                let fetched = self.fetch(&*w, item, 1, lies, &cargo, &mut stages, &mut reserved);
+                self.rt.acting = None;
+                if fetched.is_err() {
                     continue;
                 }
             }

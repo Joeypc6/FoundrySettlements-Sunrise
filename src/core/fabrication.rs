@@ -336,7 +336,7 @@ impl Camp {
         for (item, n) in def.ingredients {
             self.fetch(w, item, *n, bench, cargo, stages, reserved)?;
         }
-        let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, bench)).ok_or(Reason::NoStorageSpace)?;
+        let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, bench)).ok_or(Reason::NoStorageSpace)?;
         stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: recipe(&def) }, self.workstation_ticks(bench, def.work_secs * TICKS_PER_SEC)));
         stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: def.id.to_owned(), count: 1 }));
         Ok(())

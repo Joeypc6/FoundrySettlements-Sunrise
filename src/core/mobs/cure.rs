@@ -135,7 +135,10 @@ pub(crate) fn stage(
                 cargo.get(*id).copied().unwrap_or(0) > 0
                     || camp.source(w, id, job.at, &[]).is_some()
             })
-            .ok_or_else(|| Reason::WaitingFor("medicine".into()))?;
+            .ok_or_else(|| {
+                camp.hid_any("medicine", |item| item != APPLE && crate::core::work::MEDICINES.iter().any(|(id, _)| *id == item));
+                Reason::WaitingFor("medicine".into())
+            })?;
         camp.fetch(w, medicine, 1, job.at, cargo, stages, reserved)?;
     }
     if !ongoing {

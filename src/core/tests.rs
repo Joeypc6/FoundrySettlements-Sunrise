@@ -139,6 +139,8 @@ struct Mock {
     /// Blocks broken, in order.
     broken: Vec<Pos>,
     loose: Vec<Loose>,
+    /// Stacks that did not fit a colonist's cargo.
+    overflow: HashMap<ColonistId, Vec<(String, Option<Vec<u8>>)>>,
     /// `items` answers only what lies within the asked radius.
     ranged_loose: bool,
     /// A pickup finds no room in the colonist's cargo.
@@ -1044,6 +1046,9 @@ impl World for Mock {
     }
     fn melee_recipes(&self) -> Vec<Recipe> {
         self.melee_recipes.clone()
+    }
+    fn cargo_overflow(&self, c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> {
+        self.overflow.get(&c).cloned().unwrap_or_default()
     }
     fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
         self.patterns.get(pattern).cloned()
