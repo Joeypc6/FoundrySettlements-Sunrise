@@ -28,6 +28,8 @@ pub struct Cargo {
     pub hand: Option<ItemStack>,
     /// When it last swung (game time): swings keep a weapon's vanilla pace.
     pub last_swing: u64,
+    /// The colonist or pack animal itself, while a caravan has it out of the world.
+    pub entity: Option<Compound>,
 }
 
 impl Cargo {
@@ -707,6 +709,15 @@ pub(super) fn load_from(save: &AttachmentKey<Compound>, host: &mut dyn ServerHos
             }
         }
     }
+    // Older saves have none.
+    if let Some(Tag::Compound(away)) = data.get(&key("away_entities")) {
+        for (k, v) in away.iter() {
+            let Ok(name) = k.to_string() else { continue };
+            let Ok(uuid) = u128::from_str_radix(&name, 16) else { continue };
+            let Tag::Compound(entity) = v else { continue };
+            state.cargo.entry(uuid).or_default().entity = Some(entity.clone());
+        }
+    }
 }
 
 fn decode_camps(text: &str) -> Result<Vec<Camp>, String> {
@@ -761,6 +772,13 @@ pub(super) fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost,
         }
     }
     data.insert(key("stowed_ranged"), Tag::Compound(stowed));
+    let mut away = Compound::new();
+    for (uuid, c) in &state.cargo {
+        if let Some(entity) = &c.entity {
+            away.insert(key(&format!("{uuid:032x}")), Tag::Compound(entity.clone()));
+        }
+    }
+    data.insert(key("away_entities"), Tag::Compound(away));
     let mut pending = Compound::new();
     for (uuid, record) in &state.pending_cargo {
         if let Some(nbt) = record.stack.to_nbt(host) {
@@ -869,6 +887,32 @@ mod reentrancy_tests {
         assert_eq!(back.inv_count(&sword), 1);
         assert_eq!(back.inv_free(&host, &stone), 0);
         assert!(back.inv_overflow().is_empty());
+    }
+
+    #[test]
+    fn an_entity_kept_for_a_caravan_survives_an_attachment_reload() {
+        use mod_api::testing::{FakeHost, install_attachment_fixture};
+
+        let mut host = FakeHost::new();
+        let save = install_attachment_fixture("foundry_settlements",
+            AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC));
+        let mut state = State { loaded: true, ..State::default() };
+        let mut entity = Compound::new();
+        entity.insert(key("id"), Tag::String(key("minecraft:donkey")));
+        entity.insert(key("ChestedHorse"), Tag::Byte(1));
+        state.cargo.entry(u128::MAX - 3).or_default().entity = Some(entity.clone());
+        assert!(save_to(&save, &mut host, &mut state));
+
+        let mut reloaded = State::default();
+        load_from(&save, &mut host, &mut reloaded);
+        assert_eq!(reloaded.cargo.get(&(u128::MAX - 3)).and_then(|c| c.entity.clone()), Some(entity));
+
+        // Restored: the next save forgets it.
+        reloaded.cargo.get_mut(&(u128::MAX - 3)).unwrap().entity = None;
+        assert!(save_to(&save, &mut host, &mut reloaded));
+        let mut after = State::default();
+        load_from(&save, &mut host, &mut after);
+        assert!(after.cargo.values().all(|c| c.entity.is_none()));
     }
 
     #[test]

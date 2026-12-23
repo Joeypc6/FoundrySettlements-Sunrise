@@ -844,6 +844,15 @@ pub(crate) fn stockpile_counts(host: &mut dyn ServerHost, level: LevelRef, stock
 }
 
 impl<'h, 'c> SunriseWorld<'h, 'c> {
+    /// The mod state goes into the same save as the entities just removed or added.
+    fn save_soon(&mut self) {
+        if let Some((_, dirty)) = &mut self.power {
+            **dirty = true;
+        }
+        let level = self.level;
+        level.request_save(&mut **self.host.get_mut());
+    }
+
     fn attack_equipped(&mut self, c: ColonistId, target: u64, body: Option<(&crate::core::body::Body, f32)>) -> Result<bool, Reason> {
         let e = self.creature(target).ok_or(Reason::Refused("gone".into()))?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
@@ -3883,6 +3892,51 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         level.chunk_ref(&*host, crate::core::claims::chunk(at)).is_some_and(|c| c.set_forced(host, hold))
+    }
+
+    fn stow_entity(&mut self, uuid: u128) -> bool {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return false };
+        if entity.is_alive(&*host) != Some(true) {
+            return false;
+        }
+        let kind = super::kind_of(&*host, entity);
+        let Some(mut saved) = entity.nbt(host) else { return false };
+        saved.remove_str("Passengers");
+        saved.insert(JavaString::from("id"), Tag::String(JavaString::from(kind.as_str())));
+        super::pathing::stop(host, level, entity);
+        if kind.is_empty() || !entity.discard(host) {
+            return false;
+        }
+        self.cargo.entry(uuid).or_default().entity = Some(saved);
+        self.entities.retain(|c, _| self.uuids.get(c) != Some(&uuid));
+        self.save_soon();
+        true
+    }
+
+    fn restore_entity(&mut self, uuid: u128, at: Vec3) -> bool {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        // Still in the world when the server stopped before the removal was saved.
+        let entity = if let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
+            let _ = entity.teleport_to(host, at, None);
+            entity
+        } else {
+            let Some(saved) = self.cargo.get(&uuid).and_then(|c| c.entity.clone()) else { return false };
+            let Some(Tag::String(kind)) = saved.get_str("id") else { return false };
+            let Ok(kind) = kind.to_string() else { return false };
+            let Ok(Some(entity)) = level.summon(host, &kind, at, saved) else { return false };
+            entity
+        };
+        if let Some(cargo) = self.cargo.get_mut(&uuid) {
+            cargo.entity = None;
+        }
+        if let Some((&c, _)) = self.uuids.iter().find(|(_, u)| **u == uuid) {
+            self.entities.insert(c, entity);
+        }
+        self.save_soon();
+        true
     }
 
     fn sit(&mut self, c: ColonistId, at: Vec3, face: Vec3) {
