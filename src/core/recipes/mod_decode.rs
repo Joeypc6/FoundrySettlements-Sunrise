@@ -27,6 +27,21 @@ pub fn decode(kind: &str, json: &Value) -> Option<Decoded> {
         "ae2:entropy" => entropy(json),
         "ae2:matter_cannon" => empty(None).note("ammo table, not a recipe"),
         "advanced_ae:reaction" => reaction(json),
+        "bloodmagic:altar" => altar(json),
+        "bloodmagic:alchemytable" => alchemy_table(json),
+        "bloodmagic:arc" => arc(json),
+        "bloodmagic:array" => array(json),
+        "bloodmagic:soulforge" => soulforge(json),
+        "bloodmagic:flask_potioneffect"
+        | "bloodmagic:flask_potionlength"
+        | "bloodmagic:flask_potionpotency"
+        | "bloodmagic:flask_potiontransform"
+        | "bloodmagic:flask_potionfill"
+        | "bloodmagic:flask_potioncycle"
+        | "bloodmagic:flask_potionflasktransform" => flask(json),
+        "bloodmagic:livingdowngrade" => living_downgrade(json),
+        "sunnyevolution:fusion_crafting" => fusion(json),
+        "ironfurnaces:generator_blasting" => generator(json),
         _ => return None,
     };
     let unread = decoded
@@ -63,7 +78,10 @@ fn empty(station: Option<&str>) -> Decoded {
 
 // One unit per slot: ae2-sunrise src/inscriber.rs takes `count() - 1` from each used slot.
 fn inscriber(json: &Value) -> Decoded {
-    let mut decoded = empty(Some("ae2:inscriber")).note("time and energy are set in code");
+    let mut decoded = empty(Some("ae2:inscriber")).note("time and AE are without speed cards");
+    // ae2-sunrise src/inscriber.rs: 101 ticks of 20 AE, then 16 for the press.
+    decoded.time_ticks = Some(117);
+    decoded.energy = Some(2020);
     let mode = json.get("mode").and_then(Value::as_str);
     let (middle, press) = match mode {
         Some("press") => (Consumption::Consumed, Consumption::Consumed),
@@ -88,7 +106,11 @@ fn inscriber(json: &Value) -> Decoded {
 
 // One item in, one out: ae2-sunrise src/world.rs:343-350.
 fn charger(json: &Value) -> Decoded {
-    let mut decoded = empty(Some("ae2:charger")).note("time and energy are set in code");
+    let mut decoded = empty(Some("ae2:charger"))
+        .note("a full charger has a 1 in 5 chance every 10 ticks; time is the average");
+    // ae2-sunrise src/world.rs `charger_tick`: CHARGER_MAX AE a crystal.
+    decoded.time_ticks = Some(50);
+    decoded.energy = Some(1600);
     let ingredient = item_ingredient(json.get("ingredient"));
     decoded
         .inputs
@@ -188,7 +210,232 @@ fn reaction(json: &Value) -> Decoded {
     let amount = output.and_then(|o| o.get("#")).and_then(Value::as_u64);
     decoded.outputs.push(made(ingredient, amount));
     decoded.energy = json.get("energy").and_then(Value::as_u64);
+    // ae2-sunrise addons/advanced_ae/reaction/logic.rs: 200 progress, 2 a tick without cards.
+    decoded.time_ticks = Some(100);
     decoded
+}
+
+// Shape and behaviour: BloodMagic-Sunrise src/{altar.rs,altar_block.rs}. Time is per item with no runes.
+fn altar(json: &Value) -> Decoded {
+    let mut decoded = empty(Some("bloodmagic:altar"));
+    decoded.inputs.push(one(json.get("input")));
+    decoded.outputs.push(item_result(json.get("output")));
+    let need = json.get("altarSyphon").and_then(Value::as_u64);
+    let rate = json.get("consumptionRate").and_then(Value::as_u64);
+    decoded.time_ticks = need
+        .zip(rate.filter(|rate| *rate > 0))
+        .map(|(need, rate)| need.div_ceil(rate));
+    let tier = number(json, "upgradeLevel");
+    decoded.note(format!(
+        "costs {} LP, altar tier index {tier}; runes change the time",
+        need.unwrap_or(0)
+    ))
+}
+
+// Slot use: BloodMagic-Sunrise src/table.rs `consume_inputs`; the two sigils are its KEPT_INPUTS.
+fn alchemy_table(json: &Value) -> Decoded {
+    let mut decoded = empty(Some("bloodmagic:alchemytable"));
+    decoded.inputs = list(json, "input");
+    for input in &mut decoded.inputs {
+        if matches!(&input.ingredient, Ingredient::Item { id, .. }
+            if id == "bloodmagic:watersigil" || id == "bloodmagic:lavasigil")
+        {
+            input.consumption = Consumption::Reusable;
+        }
+    }
+    decoded.outputs.push(item_result(json.get("output")));
+    decoded.time_ticks = json.get("ticks").and_then(Value::as_u64);
+    let note = format!(
+        "costs {} LP, orb tier {}; containers and worn tools come back, decided in code",
+        number(json, "syphon"),
+        number(json, "upgradeLevel")
+    );
+    decoded.note(note)
+}
+
+// BloodMagic-Sunrise src/arc.rs: a plain tool works at speed 1 and takes 200 ticks.
+fn arc(json: &Value) -> Decoded {
+    let mut decoded = empty(Some("bloodmagic:alchemicalreactionchamber"));
+    let size = json.get("inputsize").and_then(Value::as_u64).unwrap_or(1);
+    decoded.inputs.push(input(
+        item_ingredient(json.get("input")),
+        Some(size.max(1)),
+        Consumption::Consumed,
+    ));
+    decoded.inputs.push(input(
+        item_ingredient(json.get("tool")),
+        Some(1),
+        Consumption::Reusable,
+    ));
+    let tank = |name| {
+        json.get(name).map(|fluid| {
+            (
+                fluid_ingredient(fluid.get("fluid")),
+                fluid.get("amount").and_then(Value::as_u64),
+            )
+        })
+    };
+    if let Some((ingredient, amount)) = tank("inputFluid") {
+        decoded
+            .inputs
+            .push(input(ingredient, amount, Consumption::Consumed));
+    }
+    decoded.outputs.push(item_result(json.get("output")));
+    let added = json.get("addedoutput").and_then(Value::as_array);
+    for extra in added.into_iter().flatten() {
+        let chance = |name| extra.get(name).and_then(Value::as_f64).unwrap_or(0.0);
+        let mut output = item_result(extra.get("output"));
+        output.chance = Some((chance("mainchance") + chance("chance")).min(1.0));
+        decoded.outputs.push(output);
+    }
+    if let Some((ingredient, amount)) = tank("outputFluid") {
+        decoded.outputs.push(made(ingredient, amount));
+    }
+    decoded.time_ticks = Some(200);
+    decoded.note("the tool loses durability; better tools change speed and extra chances")
+}
+
+// BloodMagic-Sunrise src/array.rs CRAFTING_TICKS and BINDING_TICKS.
+fn array(json: &Value) -> Decoded {
+    let mut decoded = empty(Some("bloodmagic:alchemyarray"));
+    decoded.inputs.push(one(json.get("baseinput")));
+    decoded.inputs.push(one(json.get("addedinput")));
+    let binding = json
+        .get("texture")
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.ends_with("/bindingarray.png"));
+    decoded.time_ticks = Some(if binding { 300 } else { 200 });
+    // The day and night arrays make nothing.
+    if json.get("output").is_some() {
+        decoded.outputs.push(item_result(json.get("output")));
+    }
+    decoded.note("drawn on the ground with arcane ashes")
+}
+
+// BloodMagic-Sunrise src/forge.rs: four optional slots, 100 ticks.
+fn soulforge(json: &Value) -> Decoded {
+    let mut decoded = empty(Some("bloodmagic:soulforge"));
+    decoded.inputs = ["input0", "input1", "input2", "input3"]
+        .into_iter()
+        .filter_map(|name| json.get(name))
+        .map(|value| one(Some(value)))
+        .collect();
+    decoded.outputs.push(item_result(json.get("output")));
+    decoded.time_ticks = Some(100);
+    let note = format!(
+        "needs {} demon will and drains {}",
+        json.get("minimumDrain").and_then(Value::as_f64).unwrap_or(0.0),
+        json.get("drain").and_then(Value::as_f64).unwrap_or(0.0)
+    );
+    decoded.note(note)
+}
+
+// BloodMagic-Sunrise src/flask.rs: the flask in the table is changed, its contents worked out in code.
+fn flask(json: &Value) -> Decoded {
+    let mut decoded = empty(Some("bloodmagic:alchemytable"));
+    decoded.inputs = list(json, "input");
+    let flasks = [
+        "bloodmagic:alchemy_flask",
+        "bloodmagic:alchemy_flask_throwable",
+        "bloodmagic:alchemy_flask_lingering",
+    ];
+    let any = flasks.map(|id| Ingredient::Item {
+        id: id.to_owned(),
+        metadata: Metadata::IdOnly,
+    });
+    decoded.inputs.push(input(
+        Ingredient::AnyOf(any.to_vec()),
+        Some(1),
+        Consumption::Consumed,
+    ));
+    if json.get("output").is_some() {
+        let mut output = item_result(json.get("output"));
+        if let Ingredient::Item { metadata, .. } = &mut output.ingredient {
+            *metadata = Metadata::Unknown;
+        }
+        decoded.outputs.push(output);
+    }
+    decoded.time_ticks = json.get("ticks").and_then(Value::as_u64);
+    let note = format!(
+        "changes the flask's effects in code; costs {} LP",
+        number(json, "syphon")
+    );
+    decoded.note(note)
+}
+
+fn living_downgrade(json: &Value) -> Decoded {
+    let mut decoded = empty(None);
+    decoded.inputs.push(one(json.get("input")));
+    decoded.note("a living armour downgrade, not a crafted item")
+}
+
+// SunnyEvolution-Sunrise src/game/fusion.rs; ticks are the default `fusion_craft_ticks` of the recipe's tier.
+fn fusion(json: &Value) -> Decoded {
+    let mut decoded = empty(Some("sunnyevolution:fusion_core"));
+    let catalyst = json.get("catalyst");
+    let count = match catalyst.and_then(|c| c.get("count")) {
+        Some(count) => count.as_u64(),
+        None => Some(1),
+    };
+    decoded.inputs.push(input(
+        item_ingredient(catalyst.and_then(|c| c.get("ingredient"))),
+        count,
+        Consumption::Consumed,
+    ));
+    match json.get("ingredients").and_then(Value::as_array) {
+        Some(list) => decoded.inputs.extend(list.iter().map(|entry| {
+            let kept = entry.get("consume").and_then(Value::as_bool) == Some(false);
+            let consumption = if kept {
+                Consumption::Reusable
+            } else {
+                Consumption::Consumed
+            };
+            input(
+                item_ingredient(entry.get("ingredient")),
+                Some(1),
+                consumption,
+            )
+        })),
+        None => decoded
+            .inputs
+            .push(input(Ingredient::Unknown, None, Consumption::Consumed)),
+    }
+    decoded.outputs.push(item_result(json.get("result")));
+    decoded.energy = json.get("energy").and_then(Value::as_u64);
+    decoded.time_ticks = match json.get("tier").and_then(Value::as_str) {
+        Some("solarium") => Some(300),
+        Some("corona") => Some(220),
+        Some("radiant") => Some(140),
+        Some("eclipse") => Some(60),
+        _ => None,
+    };
+    decoded.note("higher tier injectors and the config change the time")
+}
+
+// ironfurnaces-sunrise src/recipes.rs: the item burns into energy, so there is no product and no cost.
+fn generator(json: &Value) -> Decoded {
+    let mut decoded = empty(None);
+    decoded.inputs.push(one(json.get("ingredient")));
+    let note = format!(
+        "an Iron Furnaces generator burns this into {} FE; time depends on the furnace",
+        number(json, "energy")
+    );
+    decoded.note(note)
+}
+
+fn one(value: Option<&Value>) -> Input {
+    input(item_ingredient(value), Some(1), Consumption::Consumed)
+}
+
+fn list(json: &Value, name: &str) -> Vec<Input> {
+    match json.get(name).and_then(Value::as_array) {
+        Some(list) => list.iter().map(|value| one(Some(value))).collect(),
+        None => vec![input(Ingredient::Unknown, None, Consumption::Consumed)],
+    }
+}
+
+fn number(json: &Value, name: &str) -> u64 {
+    json.get(name).and_then(Value::as_u64).unwrap_or(0)
 }
 
 fn input(ingredient: Ingredient, amount: Option<u64>, consumption: Consumption) -> Input {
@@ -214,7 +461,13 @@ fn item_result(result: Option<&Value>) -> Output {
         Some(count) => count.as_u64(),
         None => result.map(|_| 1),
     };
-    made(ingredient, amount)
+    let mut output = made(ingredient, amount);
+    if result.is_some_and(|r| r.get("components").is_some())
+        && let Ingredient::Item { metadata, .. } = &mut output.ingredient
+    {
+        *metadata = Metadata::Unknown;
+    }
+    output
 }
 
 /// A block or fluid in the world; a placed block counts as one, a fluid carries no amount.

@@ -580,7 +580,7 @@ fn station(serializer: Option<&str>, kind: &str) -> Option<BlockId> {
 fn powah_input(ingredient: GraphIngredient) -> Input {
     Input {
         ingredient,
-        amount: None,
+        amount: Some(1),
         consumption: Consumption::Consumed,
     }
 }
@@ -953,16 +953,10 @@ fn extract_using(
                 values
                     .iter()
                     .map(|value| {
-                        host.recipe_ingredient(&value.to_string())
-                            .ok()
-                            .flatten()
+                        parse(host, &value.to_string())
                             .map_or_else(
                                 || powah_input(GraphIngredient::Unknown),
-                                |parsed| {
-                                    let mut input = sourced_input(host, &parsed, value);
-                                    input.amount = None;
-                                    input
-                                },
+                                |parsed| sourced_input(host, &parsed, value),
                             )
                     })
                     .collect(),
@@ -1128,9 +1122,7 @@ fn extract_using(
             recipe_id: Some(recipe.id.clone()),
             kind: Some(recipe.kind.clone()),
             serializer: serializer.clone(),
-            reason:
-                "Powah ingredient quantities are unavailable; input debits cannot be determined."
-                    .into(),
+            reason: "Powah energizing time depends on the rods around the orb.".into(),
         });
     }
     if result.inputs.is_none() || result.outputs.is_none() {
@@ -1407,9 +1399,27 @@ mod tests {
     }
 
     #[test]
-    fn powah_consumes_a_whole_stack_of_unknown_size() {
+    fn powah_takes_one_item_per_listed_ingredient() {
+        let json = serde_json::json!({
+            "type": "powah:energizing",
+            "ingredients": ["#c:gems/emerald", "#c:gems/emerald"],
+            "energy": 1000
+        });
+        let recipe = mod_api::Recipe::new("powah:energizing/x", "powah:energizing", Arc::new(json));
+        let mut diagnostics = Vec::new();
+        let extracted = extract_using(
+            &mod_api::testing::FakeHost::new(),
+            &recipe,
+            &|_, _| Some(mod_api::Ingredient::of(vec![])),
+            &mut diagnostics,
+        );
+        let inputs = extracted.inputs.unwrap();
+        assert_eq!(inputs.len(), 2);
+        assert!(inputs.iter().all(|input| input.amount == Some(1)));
+        assert_eq!(extracted.energy, Some(1000));
+        assert_eq!(extracted.time_ticks, None);
         let input = powah_input(GraphIngredient::ItemTag("c:ores/iron".into()));
-        assert_eq!(input.amount, None);
+        assert_eq!(input.amount, Some(1));
         assert_eq!(input.consumption, Consumption::Consumed);
     }
 

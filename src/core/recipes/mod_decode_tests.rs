@@ -64,8 +64,8 @@ fn inscriber_inscribe_keeps_the_press() {
         [(item("ae2:printed_engineering_processor"), Some(1))]
     );
     assert_eq!(d.station.unwrap().0, "ae2:inscriber");
-    assert_eq!((d.time_ticks, d.energy), (None, None));
-    assert_eq!(d.diagnostics, ["time and energy are set in code"]);
+    assert_eq!((d.time_ticks, d.energy), (Some(117), Some(2020)));
+    assert_eq!(d.diagnostics, ["time and AE are without speed cards"]);
 }
 
 // ae2-sunrise data/ae2/recipe/inscriber/logic_processor.json
@@ -106,6 +106,7 @@ fn charger() {
         [(item("ae2:charged_certus_quartz_crystal"), Some(1))]
     );
     assert_eq!(d.station.unwrap().0, "ae2:charger");
+    assert_eq!((d.time_ticks, d.energy), (Some(50), Some(1600)));
 }
 
 // ae2-sunrise data/ae2/recipe/transform/certus_quartz_crystals.json
@@ -185,7 +186,7 @@ fn reaction_with_a_fluid_output() {
         outputs(&d),
         [(fluid("advanced_ae:quantum_infusion_source"), Some(1000))]
     );
-    assert_eq!(d.energy, Some(20000));
+    assert_eq!((d.time_ticks, d.energy), (Some(100), Some(20000)));
     assert_eq!(d.station.unwrap().0, "advanced_ae:reaction_chamber");
     assert_eq!(d.diagnostics, ["energy in AE, not FE"]);
 }
@@ -203,6 +204,12 @@ fn malformed_json_gives_unknown_ingredients() {
         "ae2:transform",
         "ae2:entropy",
         "advanced_ae:reaction",
+        "bloodmagic:altar",
+        "bloodmagic:alchemytable",
+        "bloodmagic:arc",
+        "bloodmagic:array",
+        "sunnyevolution:fusion_crafting",
+        "ironfurnaces:generator_blasting",
     ] {
         for value in [
             Value::Null,
@@ -216,4 +223,168 @@ fn malformed_json_gives_unknown_ingredients() {
             );
         }
     }
+}
+
+// BloodMagic-Sunrise data/bloodmagic/recipe/weak_activation_crystal.json
+#[test]
+fn altar_time_is_cost_over_rate() {
+    let d = run(
+        "bloodmagic:altar",
+        json!({"type": "bloodmagic:altar", "input": "bloodmagic:lavacrystal",
+            "output": {"id": "bloodmagic:activationcrystalweak"}, "upgradeLevel": 2,
+            "altarSyphon": 10001, "consumptionRate": 20, "drainRate": 10}),
+    );
+    assert_eq!(
+        inputs(&d),
+        [(item("bloodmagic:lavacrystal"), Some(1), Consumption::Consumed)]
+    );
+    assert_eq!(
+        outputs(&d),
+        [(item("bloodmagic:activationcrystalweak"), Some(1))]
+    );
+    assert_eq!(d.station.unwrap().0, "bloodmagic:altar");
+    assert_eq!((d.time_ticks, d.energy), (Some(501), None));
+}
+
+#[test]
+fn alchemy_table_keeps_the_sigil_and_leaves_component_results_unknown() {
+    let d = run(
+        "bloodmagic:alchemytable",
+        json!({"type": "bloodmagic:alchemytable",
+            "input": ["bloodmagic:watersigil", "#c:ingots/copper"],
+            "output": {"id": "minecraft:potion", "count": 3, "components": {}},
+            "syphon": 2000, "ticks": 100, "upgradeLevel": 4}),
+    );
+    assert_eq!(
+        inputs(&d),
+        [
+            (item("bloodmagic:watersigil"), Some(1), Consumption::Reusable),
+            (
+                Ingredient::ItemTag("c:ingots/copper".into()),
+                Some(1),
+                Consumption::Consumed
+            ),
+        ]
+    );
+    assert_eq!(d.outputs[0].amount, Some(3));
+    assert_eq!(
+        d.outputs[0].ingredient,
+        Ingredient::Item {
+            id: "minecraft:potion".into(),
+            metadata: Metadata::Unknown
+        }
+    );
+    assert_eq!(d.time_ticks, Some(100));
+}
+
+// BloodMagic-Sunrise data/bloodmagic/recipe/arc/weakbloodshard_tau.json
+#[test]
+fn reaction_chamber_keeps_the_tool_and_reads_chances_and_fluids() {
+    let d = run(
+        "bloodmagic:arc",
+        json!({"type": "bloodmagic:arc", "input": "bloodmagic:strong_tau", "inputsize": 2,
+            "tool": "#bloodmagic:arc/reverter", "inputFluid": {"fluid": "minecraft:water", "amount": 500},
+            "output": {"id": "bloodmagic:weakbloodshard"},
+            "addedoutput": [{"output": {"id": "bloodmagic:weakbloodshard"},
+                "chance": 0.2, "mainchance": 0.0}]}),
+    );
+    assert_eq!(
+        inputs(&d),
+        [
+            (item("bloodmagic:strong_tau"), Some(2), Consumption::Consumed),
+            (
+                Ingredient::ItemTag("bloodmagic:arc/reverter".into()),
+                Some(1),
+                Consumption::Reusable
+            ),
+            (fluid("minecraft:water"), Some(500), Consumption::Consumed),
+        ]
+    );
+    let chances: Vec<_> = d.outputs.iter().map(|o| o.chance).collect();
+    assert_eq!(chances, [Some(1.0), Some(0.2)]);
+    assert_eq!(d.time_ticks, Some(200));
+}
+
+#[test]
+fn alchemy_array_and_soulforge_slots_and_times() {
+    let array = |texture: &str| {
+        run(
+            "bloodmagic:array",
+            json!({"texture": texture, "baseinput": "bloodmagic:reagentwater",
+                "addedinput": "bloodmagic:blankslate", "output": {"id": "bloodmagic:watersigil"}}),
+        )
+    };
+    let plain = array("bloodmagic:textures/models/alchemyarrays/watersigil.png");
+    assert_eq!((plain.inputs.len(), plain.time_ticks), (2, Some(200)));
+    let binding = array("bloodmagic:textures/models/alchemyarrays/bindingarray.png");
+    assert_eq!(binding.time_ticks, Some(300));
+
+    let forge = run(
+        "bloodmagic:soulforge",
+        json!({"input0": "bloodmagic:vengefulcrystal", "input1": "minecraft:sand",
+            "output": {"id": "bloodmagic:vengefuldemoncrystal"}, "minimumDrain": 1200.0, "drain": 100.0}),
+    );
+    assert_eq!((forge.inputs.len(), forge.time_ticks), (2, Some(100)));
+    assert_eq!(forge.station.unwrap().0, "bloodmagic:soulforge");
+}
+
+#[test]
+fn flask_recipes_take_the_flask_and_their_catalysts() {
+    let d = run(
+        "bloodmagic:flask_potionflasktransform",
+        json!({"input": ["bloodmagic:simplecatalyst", "minecraft:gunpowder"],
+            "output": {"id": "bloodmagic:alchemy_flask_throwable"}, "syphon": 1000, "ticks": 200}),
+    );
+    assert_eq!(d.inputs.len(), 3);
+    assert!(matches!(&d.inputs[2].ingredient, Ingredient::AnyOf(flasks) if flasks.len() == 3));
+    assert_eq!(d.outputs.len(), 1);
+    assert_eq!(d.time_ticks, Some(200));
+
+    let d = run(
+        "bloodmagic:flask_potioncycle",
+        json!({"input": ["bloodmagic:cyclingcatalyst"], "ticks": 50, "syphon": 500}),
+    );
+    assert_eq!((d.inputs.len(), d.outputs.len()), (2, 0));
+}
+
+// SunnyEvolution-Sunrise data/sunnyevolution/recipe/tools/radiant_sword.json
+#[test]
+fn fusion_reads_catalyst_kept_ingredients_energy_and_tier_time() {
+    let d = run(
+        "sunnyevolution:fusion_crafting",
+        json!({"result": {"id": "sunnyevolution:radiant_sword", "count": 1},
+            "catalyst": {"ingredient": "sunnyevolution:corona_sword", "count": 1},
+            "ingredients": [{"ingredient": "#c:ingots/netherite"},
+                {"ingredient": "sunnyevolution:corona_core", "consume": false}],
+            "tier": "radiant", "energy": 32000000}),
+    );
+    assert_eq!(
+        inputs(&d),
+        [
+            (item("sunnyevolution:corona_sword"), Some(1), Consumption::Consumed),
+            (
+                Ingredient::ItemTag("c:ingots/netherite".into()),
+                Some(1),
+                Consumption::Consumed
+            ),
+            (item("sunnyevolution:corona_core"), Some(1), Consumption::Reusable),
+        ]
+    );
+    assert_eq!((d.time_ticks, d.energy), (Some(140), Some(32_000_000)));
+    assert_eq!(d.station.unwrap().0, "sunnyevolution:fusion_core");
+}
+
+#[test]
+fn generator_fuel_and_living_downgrade_make_no_item() {
+    let d = run(
+        "ironfurnaces:generator_blasting",
+        json!({"energy": 10000, "ingredient": "#c:dusts/redstone"}),
+    );
+    assert_eq!((d.inputs.len(), d.outputs.len(), d.energy), (1, 0, None));
+    assert!(d.diagnostics[0].contains("10000 FE"));
+    let d = run(
+        "bloodmagic:livingdowngrade",
+        json!({"input": "minecraft:water_bucket", "resource": "bloodmagic:swim_decrease"}),
+    );
+    assert_eq!((d.inputs.len(), d.outputs.len()), (1, 0));
 }
