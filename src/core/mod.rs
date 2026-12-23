@@ -2281,6 +2281,14 @@ pub trait World {
     }
     /// Walks an expedition's pack animal toward `to`, or puts it there.
     fn escort_animal(&mut self, _uuid: u128, _to: Vec3, _place: bool) {}
+    /// Where a loaded pack animal stands.
+    fn animal_pos(&self, _uuid: u128) -> Option<Vec3> {
+        None
+    }
+    /// Force-loads or releases the chunk of `at`; true when that changed anything.
+    fn hold_chunk(&mut self, _at: Pos, _hold: bool) -> bool {
+        false
+    }
     fn spawn_caravan_animal(&mut self, _kind: &str, _at: Vec3, _leader: u128) -> Result<u128, ()> {
         Err(())
     }

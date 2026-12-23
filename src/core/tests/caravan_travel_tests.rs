@@ -18,9 +18,10 @@ fn set_out(camp: &mut Camp, members: Vec<ColonistId>, kind: ExpeditionKind, x: i
     id
 }
 
-fn come_home(camp: &mut Camp, m: &Mock, id: CaravanId) {
+fn come_home(camp: &mut Camp, m: &mut Mock, id: CaravanId) {
     for _ in 0..50 {
         caravan_travel::tick(camp, m, 1_000_000);
+        caravan_travel::lead(camp, m, 1_000_000);
         if camp.caravan(id).unwrap().state == CaravanState::Returned {
             break;
         }
@@ -83,7 +84,7 @@ fn autonomous_expedition_resolves_returns_and_reports() {
         .cargo
         .insert("minecraft:stick".into(), 3);
 
-    come_home(&mut camp, &m, id);
+    come_home(&mut camp, &mut m, id);
 
     let car = camp.caravan(id).unwrap().clone();
     assert_eq!(car.state, CaravanState::Returned);
@@ -95,15 +96,10 @@ fn autonomous_expedition_resolves_returns_and_reports() {
     );
     assert!(car.trip.returned_tick > car.departed_tick);
     assert!(camp.colonists.iter().all(|c| c.on_caravan.is_none()));
-    assert_eq!(camp.rt.refunds.get("minecraft:stick").copied(), Some(3));
+    assert_eq!(m.containers[&STOCK].get("minecraft:stick").copied(), Some(3));
     for (item, n) in &car.trip.loot {
-        assert!(camp.rt.refunds.get(item).copied().unwrap_or(0) >= *n);
+        assert!(m.containers[&STOCK].get(item).copied().unwrap_or(0) >= *n);
     }
-    camp.pay_refunds(&mut m);
-    assert_eq!(
-        m.containers[&STOCK].get("minecraft:stick").copied(),
-        Some(3)
-    );
 }
 
 #[test]
@@ -114,11 +110,11 @@ fn return_waits_for_a_stockpile() {
     let members = vec![camp.colonists[0].id];
     let id = set_out(&mut camp, members, ExpeditionKind::Scout, 256);
 
-    come_home(&mut camp, &m, id);
+    come_home(&mut camp, &mut m, id);
     assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Returning);
 
     camp.rt.stockpiles = vec![STOCK];
-    come_home(&mut camp, &m, id);
+    come_home(&mut camp, &mut m, id);
     assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Returned);
 }
 
@@ -131,7 +127,7 @@ fn report_window_opens_and_old_reports_are_pruned() {
     let mut last = 0;
     for _ in 0..REPORTS_KEPT + 1 {
         last = set_out(&mut camp, vec![member], ExpeditionKind::Scout, 256);
-        come_home(&mut camp, &m, last);
+        come_home(&mut camp, &mut m, last);
     }
     caravan_travel::tick(&mut camp, &m, 1_000_000);
     assert_eq!(camp.caravans.len(), REPORTS_KEPT);
@@ -248,7 +244,7 @@ fn an_ambushed_party_cannot_move_until_it_wins() {
     caravan_travel::tick(&mut camp, &m, eta + 1);
     assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Outbound);
 
-    come_home(&mut camp, &m, id);
+    come_home(&mut camp, &mut m, id);
     let car = camp.caravan(id).unwrap();
     assert!(car.trip.ambush.is_none());
     let at = |k| car.log.iter().position(|e| e.kind == k);
@@ -289,4 +285,169 @@ fn a_led_party_holds_through_an_ambush_and_ignores_recall() {
     assert!(car.log.iter().any(|e| e.kind == CaravanEventKind::AmbushWon));
     caravan_travel::lead(&mut camp, &mut m, now + 3);
     assert_eq!(camp.caravan(id).unwrap().mode, TravelMode::Autonomous);
+}
+
+fn bread_lots(rot: f32, n: u32) -> Vec<crate::core::perish::Lot> {
+    vec![crate::core::perish::Lot { rot, ..crate::core::perish::Lot::fresh(n, 0, 0) }]
+}
+
+#[test]
+fn food_brought_back_keeps_its_spoilage() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let member = camp.colonists[0].id;
+    let id = set_out(&mut camp, vec![member], ExpeditionKind::Scout, 256);
+    let car = camp.caravan_mut(id).unwrap();
+    car.cargo.insert("minecraft:bread".into(), 6);
+    car.perishables.insert("minecraft:bread".into(), bread_lots(0.5, 6));
+
+    come_home(&mut camp, &mut m, id);
+
+    let stored = m.containers[&STOCK]["minecraft:bread"];
+    assert!(stored > 0);
+    let lots = &camp.ledger.at(STOCK).unwrap().lots["minecraft:bread"];
+    assert!(lots.iter().all(|l| l.rot >= 0.5), "{lots:?}");
+    assert_eq!(lots.iter().map(|l| l.n).sum::<u32>(), stored);
+}
+
+#[test]
+fn a_cancelled_caravan_returns_what_was_packed() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let draft = CaravanDraft { destination: [200, 64, 0], members: vec![camp.colonists[0].id], ..Default::default() };
+    let id = camp.form_caravan(None, draft, 0).unwrap();
+    camp.caravan_mut(id).unwrap().cargo.insert("minecraft:bread".into(), 5);
+
+    camp.cancel_caravan(id, 10).unwrap();
+    assert_eq!(camp.colonists[0].on_caravan, None);
+    assert_eq!(camp.active_caravans().count(), 0);
+    caravan_travel::lead(&mut camp, &mut m, 20);
+
+    assert_eq!(m.containers[&STOCK].get("minecraft:bread").copied(), Some(5));
+    assert!(camp.caravans.is_empty());
+}
+
+#[test]
+fn a_trip_saved_before_stragglers_and_stalls_loads() {
+    let old: caravan_travel::Trip = serde_json::from_str(r#"{"hour_tick":5}"#).unwrap();
+    assert_eq!(old.hour_tick, 5);
+    assert!(!old.unload && old.seen.is_empty() && old.stranded.is_empty() && old.stall.is_none());
+}
+
+fn donkey(camp: &mut Camp, uuid: u128) {
+    camp.herd.push(crate::core::animals::HerdAnimal {
+        uuid,
+        kind: "minecraft:donkey".into(),
+        name: String::new(),
+        pos: CENTER,
+        marks: Default::default(),
+        pen: None,
+        data: Default::default(),
+        baby: Some(false),
+        health: Some((20.0, 20.0)),
+    });
+}
+
+fn set_out_led_with_donkey(camp: &mut Camp, uuid: u128) -> CaravanId {
+    donkey(camp, uuid);
+    let draft = CaravanDraft {
+        purpose: Purpose::Expedition { site: None, kind: ExpeditionKind::Resource },
+        mode: TravelMode::PlayerLed { player_uuid: 42 },
+        destination: [500, 64, 0],
+        members: vec![camp.colonists[0].id],
+        animals: vec![uuid],
+        ..Default::default()
+    };
+    let id = camp.form_caravan(None, draft, 0).unwrap();
+    camp.depart_caravan(id, None, 0).unwrap();
+    id
+}
+
+#[test]
+fn unloaded_followers_are_fetched_and_their_chunk_released() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let member = camp.colonists[0].id;
+    let id = set_out_led_with_donkey(&mut camp, 7001);
+    let chunk = crate::core::claims::chunk([500, 64, 0]);
+
+    walk_party(&camp, &mut m, [0.0, 64.0, 0.0]);
+    m.animals_at.insert(7001, [0.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, 10);
+    walk_party(&camp, &mut m, [500.0, 64.0, 0.0]);
+    m.animals_at.insert(7001, [500.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, 20);
+
+    // The leader walks off and both followers unload.
+    m.pos.remove(&member);
+    m.animals_at.remove(&7001);
+    m.player = None;
+    caravan_travel::lead(&mut camp, &mut m, 30);
+    let now = 30 + caravan_travel::LEFT_GRACE;
+    caravan_travel::lead(&mut camp, &mut m, now);
+    assert_eq!(camp.caravan(id).unwrap().mode, TravelMode::Autonomous);
+    assert_eq!(camp.caravan(id).unwrap().trip.stranded.len(), 2);
+    assert!(m.held_chunks.contains(&chunk));
+
+    m.pos.insert(member, [500.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, now + 1);
+    assert_eq!(m.pos[&member], [0.5, 64.0, 0.5]);
+    assert!(m.held_chunks.contains(&chunk), "the donkey still waits there");
+
+    m.animals_at.insert(7001, [500.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, now + 2);
+    assert_eq!(m.animals_at[&7001], [0.5, 64.0, 0.5]);
+    assert!(camp.caravan(id).unwrap().trip.stranded.is_empty());
+    assert!(m.held_chunks.is_empty());
+}
+
+#[test]
+fn the_leader_loads_a_pack_animal_up_to_the_party_limit() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = set_out_led_with_donkey(&mut camp, 7001);
+    assert_eq!(camp.led_pack_animal(42, 7001), Some(id));
+    assert_eq!(camp.led_pack_animal(43, 7001), None);
+    assert_eq!(camp.led_pack_animal(42, 7002), None);
+
+    let loaded = camp.load_caravan(id, "minecraft:cobblestone", 100_000, 10);
+    assert!(loaded > 0 && loaded < 100_000);
+    assert_eq!(camp.caravan(id).unwrap().cargo["minecraft:cobblestone"], loaded);
+    assert_eq!(camp.load_caravan(id, "minecraft:cobblestone", 1, 11), 0);
+}
+
+#[test]
+fn a_led_ambush_is_not_escaped_by_the_leader_leaving() {
+    let mut m = Mock {
+        raiders_come: true,
+        ..Default::default()
+    };
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.caravan_ambush_chance_percent = 500;
+    let member = camp.colonists[0].id;
+    let id = set_out_led(&mut camp, vec![member], 5000);
+    walk_party(&camp, &mut m, [100.0, 64.0, 0.0]);
+    let mut now = 10;
+    caravan_travel::lead(&mut camp, &mut m, now);
+    while camp.caravan(id).unwrap().trip.ambush.is_none() && now < 500 * HOUR {
+        now += HOUR;
+        caravan_travel::lead(&mut camp, &mut m, now);
+    }
+    assert!(camp.caravan(id).unwrap().trip.ambush.is_some());
+
+    m.player = None;
+    caravan_travel::lead(&mut camp, &mut m, now + 1);
+    caravan_travel::lead(&mut camp, &mut m, now + 1 + caravan_travel::LEFT_GRACE);
+    let car = camp.caravan(id).unwrap();
+    assert!(car.trip.ambush.is_some());
+    assert!(matches!(car.mode, TravelMode::PlayerLed { .. }));
+
+    m.creatures.clear();
+    caravan_travel::lead(&mut camp, &mut m, now + 2 + caravan_travel::LEFT_GRACE);
+    let car = camp.caravan(id).unwrap();
+    assert!(car.trip.ambush.is_none());
+    assert!(car.log.iter().any(|e| e.kind == CaravanEventKind::AmbushWon));
 }

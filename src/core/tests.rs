@@ -101,6 +101,9 @@ struct Mock {
     storage_pairs: HashMap<Pos, Vec<Pos>>,
     foreign_storage: Vec<Pos>,
     pos: HashMap<ColonistId, Vec3>,
+    /// Loaded pack animals, and the chunks force-loaded.
+    animals_at: HashMap<u128, Vec3>,
+    held_chunks: std::collections::BTreeSet<[i32; 2]>,
     horse_escape_approaches: HashMap<ColonistId, crate::engine::horse_nav::EscapeApproachFixture>,
     horse_escape_queries: std::cell::RefCell<Vec<(ColonistId, Pos)>>,
     target: HashMap<ColonistId, Pos>,
@@ -1335,6 +1338,18 @@ impl World for Mock {
     }
     fn player_pos(&self, _player: u128) -> Option<Vec3> {
         self.player
+    }
+    fn animal_pos(&self, uuid: u128) -> Option<Vec3> {
+        self.animals_at.get(&uuid).copied()
+    }
+    fn escort_animal(&mut self, uuid: u128, to: Vec3, place: bool) {
+        if place {
+            self.animals_at.insert(uuid, to);
+        }
+    }
+    fn hold_chunk(&mut self, at: Pos, hold: bool) -> bool {
+        let chunk = crate::core::claims::chunk(at);
+        if hold { self.held_chunks.insert(chunk) } else { self.held_chunks.remove(&chunk) }
     }
     fn leader_pos(&self, _owner: u128) -> Option<Vec3> {
         self.leader

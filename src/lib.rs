@@ -234,6 +234,7 @@ impl Hooks for Mod {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
             engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
+            engine::caravan_commands::open_windows(host);
             engine::potion_execution::tick(host);
             engine::village_extras::grant_advancements(host);
         }
@@ -759,6 +760,10 @@ impl Hooks for Mod {
     /// TS4: no armor stand or allay takes a body part.
     fn entity_interact(&self, mut host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
         if let Some(result) = engine::draft::entity_interact(&mut host, event) {
+            return Some(result);
+        }
+        // #412: before the animals, so food in hand loads a led pack animal instead of feeding it.
+        if let Some(result) = engine::caravan_commands::entity_interact(&mut host, event) {
             return Some(result);
         }
         if let Some(result) = engine::animals::entity_interact(&mut host, event) {

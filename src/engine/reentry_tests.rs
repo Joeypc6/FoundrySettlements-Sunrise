@@ -119,6 +119,9 @@
 //! remembered main hands under `try_with_state` (skipping the pass when held), releases the lock before `set_equipment`,
 //! and takes a second `try_with_state` only to stash a tool the hand could not take.
 //!
+//! CAR3 (#412): `entity_interact` of `engine/caravan_commands.rs` (hand-loading a led pack animal) uses
+//! `try_with_state`; its `set_inventory_slot` runs with the state released.
+//!
 //! DRAFT (#192): `right_click_block`, `use_item_on_block` and `entity_interact` of `engine/draft.rs` use `try_with_state` and
 //! give no order while it is held; the draft key's payload handler is network input, never inside a host op.
 //!
@@ -244,9 +247,11 @@ enum Hook {
     DraftUseItemOn,
     DraftEntityInteract,
     VaultState,
+    // CAR3 (#412)
+    CaravanLoad,
 }
 
-const ALL_HOOKS: [Hook; 102] = [
+const ALL_HOOKS: [Hook; 103] = [
     Hook::DraftRightClick,
     Hook::DraftUseItemOn,
     Hook::DraftEntityInteract,
@@ -349,6 +354,7 @@ const ALL_HOOKS: [Hook; 102] = [
     Hook::BatteryRightClick,
     Hook::BatteryBreakBlock,
     Hook::VaultState,
+    Hook::CaravanLoad,
 ];
 
 const RAIDER: &str = "foundry_settlements:barbarian";
@@ -394,6 +400,10 @@ impl Hook {
             Hook::DraftEntityInteract => {
                 let _ = townhall::bypass_core(4, true);
                 assert_eq!(super::draft::entity_order_core(PLAYER, false, [10.0, 64.0, 10.0], [12.0, 64.0, 10.0], Some(8001), |_| None).is_none(), held());
+            }
+            // Hand-loading a pack animal asks the state only when it is free.
+            Hook::CaravanLoad => {
+                assert_eq!(super::caravan_commands::load_room(PLAYER, 8001, "minecraft:bread", 1), None);
             }
             // A town hall or a hut broken by a player.
             Hook::BreakBlock => {
@@ -804,7 +814,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::BreedAnimal => &[Hook::AnimalBabySpawn, Hook::MobBabySpawn],
         Op::VanillaTame => &[Hook::AnimalEntityTame],
         Op::DespawnCheck => &[Hook::AnimalMobDespawn, Hook::MobDespawn],
-        Op::InteractEntity => &[Hook::DraftEntityInteract, Hook::AnimalInteract, Hook::MobInteract, Hook::StrayInteract],
+        Op::InteractEntity => &[Hook::DraftEntityInteract, Hook::CaravanLoad, Hook::AnimalInteract, Hook::MobInteract, Hook::StrayInteract],
         Op::Discard => &[Hook::AnimalLeft, Hook::MobLeft],
         Op::RaidArrowShot => &[Hook::RaidArrowJoined],
         Op::RaidArrowHit => &[Hook::RaidProjectileImpact],
