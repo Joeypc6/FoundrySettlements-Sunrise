@@ -4796,6 +4796,7 @@ mod craft_pack_tests;
 mod craft_reusable_tests;
 mod craft_orders_tests;
 mod furnace_orders_tests;
+mod station_contention_tests;
 mod loom_orders_tests;
 mod arcana_orders_tests;
 mod smith_orders_tests;
