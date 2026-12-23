@@ -240,6 +240,8 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     citizens::register(r);
     corpse_render::register(r);
     mob_wounds::register(r);
+    action_poses::register(r);
+    limp::register(r);
     townhall::register(r);
     keys::register(r);
     draft::register(r);
@@ -782,6 +784,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
     mob_wounds::sync(host, level, time);
+    action_poses::sync(host);
+    limp::sync(host, level, time);
     preview::sync(host, level, time);
     zone_tool::sync_overlays(host, level, time);
     // FILTH-FL3
@@ -1030,6 +1034,20 @@ pub fn chunks(s: &str, max: usize) -> Vec<String> {
 /// An entity's type id (`minecraft:zombie`).
 pub fn kind_of(host: &dyn Host, e: EntityRef) -> String {
     e.kind(host).and_then(|k| k.id(host)).map(|n| n.as_str().to_owned()).unwrap_or_default()
+}
+
+/// `living_model_posed`: injured animals limp and biters lunge.
+pub fn limp_posed(event: &mut LivingModelPosedEvent<'_>) {
+    limp::posed(event);
+    action_poses::posed(event);
+}
+
+pub fn hit_reaction_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
+    action_poses::damage_post(level, event);
+}
+
+pub fn limp_clear() {
+    limp::clear();
 }
 
 /// A colonist died: the camp keeps a memorial, what it wore, held and carried stays on the corpse, and
