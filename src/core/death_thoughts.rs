@@ -253,13 +253,28 @@ impl Camp {
         if self.index(id).is_none_or(|i| self.colonists[i].prisoner.is_some()) || self.rt.banished.contains(&id) {
             return false;
         }
+        if self.held_by_caravan(id) {
+            return false;
+        }
         self.rt.banished.push(id);
+        true
+    }
+
+    /// Whether `id` is out of the world with a caravan, so it can't leave the roster; says so in the camp.
+    pub(crate) fn held_by_caravan(&mut self, id: ColonistId) -> bool {
+        let Some(i) = self.index(id).filter(|&i| self.colonist_away_on_caravan(i)) else { return false };
+        let name = self.colonists[i].name.clone();
+        self.rt.jail.notes.push(crate::line!("message.foundry_settlements.colonist_on_caravan", "%s is with a caravan.", name));
         true
     }
 
     /// Each tick: the banished leave the camp (the body is dismissed), the rest are shaken.
     pub(crate) fn banish_pass(&mut self, w: &mut dyn super::World, now: u64) {
         for id in std::mem::take(&mut self.rt.banished) {
+            // It may have left with a caravan since the order.
+            if self.held_by_caravan(id) {
+                continue;
+            }
             let Some(i) = self.index(id) else { continue };
             let name = self.colonists[i].name.clone();
             w.dismiss(id);

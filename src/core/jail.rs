@@ -1345,6 +1345,10 @@ impl Camp {
         if self.colonists[ti].prisoner.is_some() || target == arrester {
             return Arrest::Refused(line!("message.foundry_settlements.arrest_unknown", "%s is nobody you can arrest.", self.colonists[ti].name.clone()));
         }
+        // A prisoner can be sold or executed, so nobody is arrested out of a caravan party.
+        if self.colonists[ti].on_caravan.is_some() || self.colonist_away_on_caravan(ti) {
+            return Arrest::Refused(line!("message.foundry_settlements.colonist_on_caravan", "%s is with a caravan.", self.colonists[ti].name.clone()));
+        }
         let cells = self.jail_cells();
         let Some(cot) = self.free_cot(&cells) else { return Self::no_cell() };
         let uuid = self.colonists[ti].uuid;

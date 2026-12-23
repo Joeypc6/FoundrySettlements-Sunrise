@@ -142,7 +142,7 @@ pub(crate) fn lead(camp: &mut Camp, w: &mut dyn World, now: u64) {
     let mut restored = Vec::new();
     for idx in 0..camp.caravans.len() {
         let c = &camp.caravans[idx];
-        if c.trip.stranded.is_empty() || (c.trip.ambush.is_some() && c.state.is_away()) {
+        if c.trip.stranded.is_empty() {
             continue;
         }
         let mut caravan = c.clone();

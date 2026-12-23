@@ -673,3 +673,64 @@ fn a_party_wiped_in_an_ambush_releases_its_chunks_and_brings_the_animals_home() 
     assert_eq!(m.animals_at[&7001], [0.5, 64.0, 0.5]);
     assert!(m.held_chunks.is_empty());
 }
+
+#[test]
+fn a_party_sent_home_during_an_ambush_leaves_the_world() {
+    let mut m = Mock {
+        raiders_come: true,
+        ..Default::default()
+    };
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.rules.caravan_ambush_chance_percent = 500;
+    let member = camp.colonists[0].id;
+    let id = set_out_led(&mut camp, vec![member], 5000);
+    walk_party(&camp, &mut m, [100.0, 64.0, 0.0]);
+    let mut now = 10;
+    caravan_travel::lead(&mut camp, &mut m, now);
+    while camp.caravan(id).unwrap().trip.ambush.is_none() && now < 500 * HOUR {
+        now += HOUR;
+        caravan_travel::lead(&mut camp, &mut m, now);
+    }
+    assert!(camp.caravan(id).unwrap().trip.ambush.is_some());
+
+    // The leader is gone and nobody stands at the fight.
+    m.player = None;
+    m.pos.insert(member, [3000.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, now + 1);
+    caravan_travel::lead(&mut camp, &mut m, now + 1 + caravan_travel::LEFT_GRACE);
+    let car = camp.caravan(id).unwrap();
+    assert_eq!(car.mode, TravelMode::Autonomous);
+    assert!(car.trip.ambush.is_some(), "the fight goes on off the map");
+    assert!(!m.pos.contains_key(&member));
+    assert_eq!(car.trip.stowed.len(), 1);
+    assert!(car.trip.stranded.is_empty());
+}
+
+#[test]
+fn a_member_away_with_a_caravan_stays_on_the_roster() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(3, &mut m);
+    camp.rt.rules.caravan_ambush_chance_percent = 0;
+    let away = camp.colonists[0].id;
+    let warden = camp.colonists[1].id;
+    set_out(&mut camp, vec![away], ExpeditionKind::Scout, 2000);
+
+    assert!(!camp.banish(away));
+    // One ordered before the party left waits until they are back.
+    camp.rt.banished.push(away);
+    camp.banish_pass(&mut m, 10);
+    assert!(camp.index(away).is_some());
+    camp.rt.banished.clear();
+
+    let name = camp.colonists[0].name.clone();
+    let why = crate::line!("message.foundry_settlements.colonist_on_caravan", "%s is with a caravan.", name);
+    assert_eq!(camp.arrest_colonist(&mut m, away, warden, 10), crate::core::jail::Arrest::Refused(why.clone()));
+    assert_eq!(crate::core::captivity::take_colonist(&mut camp, &mut m, away, 3, 10), Err(why.clone()));
+    camp.colonists[0].sleeper = Some(crate::core::rumour::Sleeper { faction: 3, due: 10 });
+    assert_eq!(crate::core::rumour::trigger_betrayal(&mut camp, &mut m, away, 10), Err(why));
+    let i = camp.index(away).unwrap();
+    let kind = crate::core::mind::BreakKind::MurderousRage;
+    let at_warden = Some(crate::core::mind::Target::Colonist(warden.0));
+    assert!(!camp.start_break(i, &mut m, kind, kind.tier(), at_warden, crate::core::mind::Cause::Debug, 10));
+    assert!(camp.index(away).is_some());
+}
