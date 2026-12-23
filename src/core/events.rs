@@ -1532,7 +1532,7 @@ impl Camp {
             Rescue::Down => {
                 let Some(at) = w.guest_pos(guest) else { return (true, None) };
                 if dist2(pos, block_of(at)) > NEAR2 {
-                    w.walk_to(id, block_of(at), 1.1);
+                    super::infest::civil_walk(self, i, w, block_of(at), 1.1);
                     return (false, keep);
                 }
                 set(self, Rescue::Carried);
@@ -1547,7 +1547,7 @@ impl Camp {
                 };
                 w.guest_place(guest, [pos[0], pos[1] + 0.1, pos[2]]);
                 if dist2(pos, dest) > NEAR2 {
-                    w.walk_to(id, dest, 1.0);
+                    super::infest::civil_walk(self, i, w, dest, 1.0);
                     return (false, keep);
                 }
                 if capture {

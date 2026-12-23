@@ -227,7 +227,7 @@ impl Camp {
             (
                 c.queue
                     .iter()
-                    .any(|k| self.effective_priority(c, k.work()).is_none()),
+                    .any(|k| self.job_priority(c, k).is_none()),
                 Bypass::WorkOff,
             ),
         ]
@@ -322,7 +322,7 @@ impl Camp {
     fn could_queue(&self, i: usize, j: &Job, cargo: &Counts, w: &dyn World) -> bool {
         let c = &self.colonists[i];
         if self.retry_later(c.id, &j.key) || self.clear_occupied_elsewhere(i, w, j) { return false; }
-        if super::infest::civilian_keep_out(self, c, j) || (self.rt.rules.task_queue && !self.claim_allows(c, j)) { return false; }
+        if super::infest::civilian_keep_out(self, c, j) || super::infest::lacking(self, c, j, w) || (self.rt.rules.task_queue && !self.claim_allows(c, j)) { return false; }
         let supplied = match &j.detail {
             // What its task reserved counts: that stock is gone for everyone else but not in hand yet.
             Detail::Place { item, .. } => {
@@ -338,7 +338,7 @@ impl Camp {
             && !self.rt.backoff.contains_key(&j.key)
             && !self.rt.reach.blocks(c.id, j.at)
             && !self.queue_excludes(c.id, &j.key)
-            && self.effective_priority(c, j.key.work()).is_some()
+            && self.job_priority(c, &j.key).is_some()
             && still_open(j, w)
     }
 
@@ -397,7 +397,8 @@ impl Camp {
     }
 
     pub(crate) fn retry_later(&self, id: ColonistId, key: &JobKey) -> bool {
-        self.rt.rules.task_queue && self.rt.retry_after.get(&id).is_some_and(|jobs| jobs.contains_key(key))
+        self.rt.hive_wait.get(&id).is_some_and(|jobs| jobs.contains_key(key))
+            || self.rt.rules.task_queue && self.rt.retry_after.get(&id).is_some_and(|jobs| jobs.contains_key(key))
     }
 
     /// Whether a player took `key` out of colonist `id`'s queue a moment ago.
@@ -439,8 +440,8 @@ impl Camp {
         };
         let c = &self.colonists[i];
         let (Some(bp), Some(kp)) = (
-            self.effective_priority(c, best.key.work()),
-            self.effective_priority(c, key.work()),
+            self.job_priority(c, &best.key),
+            self.job_priority(c, key),
         ) else {
             return false;
         };
@@ -499,6 +500,7 @@ impl Camp {
                     && !self.clear_occupied_elsewhere(i, w, j)
                     && self.claim_allows(&self.colonists[i], j)
                     && !super::infest::civilian_keep_out(self, &self.colonists[i], j)
+                    && !super::infest::lacking(self, &self.colonists[i], j, w)
                     && !self.rt.backoff.contains_key(&key)
                     && !self.rt.reach.blocks(id, j.at)
                     && still_open(j, w)
@@ -726,7 +728,7 @@ impl Camp {
                 && held(j)
         });
         let next = next
-            .filter(|j| self.effective_priority(c, j.key.work()).is_some())
+            .filter(|j| self.job_priority(c, &j.key).is_some())
             .map(|j| j.key.clone());
         next.is_some_and(|key| !self.board_beats(i, w, &key))
     }
@@ -741,9 +743,15 @@ impl Camp {
 
     /// End of the tick: scores the follow-ups, counts idle builders and reports to the log.
     pub(crate) fn queue_tally(&mut self, now: u64) {
-        self.rt.retry_after.retain(|_, jobs| {
-            jobs.retain(|_, until| now < *until);
-            !jobs.is_empty()
+        for waits in [&mut self.rt.retry_after, &mut self.rt.hive_wait] {
+            waits.retain(|_, jobs| {
+                jobs.retain(|_, until| now < *until);
+                !jobs.is_empty()
+            });
+        }
+        self.rt.hive_lacks.retain(|_, held| {
+            held.retain(|_, until| now < *until);
+            !held.is_empty()
         });
         self.rt.queue_removed.retain(|(_, _, until)| now < *until);
         for (id, _, _) in std::mem::take(&mut self.rt.followups) {

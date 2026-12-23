@@ -4786,5 +4786,7 @@
   "guide.foundry_settlements.caravans.5": "Sales come first and buys use whole lots. Skill and goodwill change prices. Allied colonies ignore goodwill and keep their own stock.",
   "guide.foundry_settlements.caravans.6": "Commands also work: /foundry expedition markets, offers, market, buy, sell, silver, join and send.",
   "thought.foundry_settlements.raid_paid_off": "Our raid paid off",
-  "thought.foundry_settlements.raid_failed": "Our raid failed"
+  "thought.foundry_settlements.raid_failed": "Our raid failed",
+  "screen.foundry_settlements.pen_grass": "Grass to eat",
+  "status.foundry_settlements.hive_nearby": "Keeping away from the hive"
 }

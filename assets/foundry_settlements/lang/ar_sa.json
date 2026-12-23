@@ -4786,5 +4786,7 @@
   "guide.foundry_settlements.caravans.5": "البيع أولاً والشراء بحصص كاملة. المهارة وحسن النية يغيران الأسعار. المستعمرات الحليفة لا تتأثر بحسن النية وتحتفظ بمخزونها.",
   "guide.foundry_settlements.caravans.6": "الأوامر تعمل أيضاً: /foundry expedition markets و offers و market و buy و sell و silver و join و send.",
   "thought.foundry_settlements.raid_paid_off": "أتت غارتنا بثمارها",
-  "thought.foundry_settlements.raid_failed": "فشلت غارتنا"
+  "thought.foundry_settlements.raid_failed": "فشلت غارتنا",
+  "screen.foundry_settlements.pen_grass": "العشب للأكل",
+  "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية"
 }

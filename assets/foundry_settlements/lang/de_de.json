@@ -4786,5 +4786,7 @@
   "guide.foundry_settlements.caravans.5": "Zuerst wird verkauft, gekauft wird in ganzen Posten. Können und Ansehen ändern Preise. Verbündete Kolonien achten nicht auf Ansehen und behalten ihre Vorräte.",
   "guide.foundry_settlements.caravans.6": "Befehle gehen auch: /foundry expedition markets, offers, market, buy, sell, silver, join und send.",
   "thought.foundry_settlements.raid_paid_off": "Unser Überfall hat sich gelohnt",
-  "thought.foundry_settlements.raid_failed": "Unser Überfall ist gescheitert"
+  "thought.foundry_settlements.raid_failed": "Unser Überfall ist gescheitert",
+  "screen.foundry_settlements.pen_grass": "Gras zum Fressen",
+  "status.foundry_settlements.hive_nearby": "Hält Abstand zum Stock"
 }

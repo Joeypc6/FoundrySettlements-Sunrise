@@ -656,7 +656,7 @@ impl Camp {
                         let c = &self.colonists[j];
                         is_warden(c) && c.duty.is_none() && !c.asleep && !c.sick && !c.drafted && w.colonist_pos(c.id).is_some()
                     }) {
-                        let duty = if want_talk { Some(Duty::Talk { prisoner: id, since: now }) } else if MEALS.iter().any(|m| self.stock(w, m) > 0) {
+                        let duty = if want_talk { Some(Duty::Talk { prisoner: id, since: now }) } else if MEALS.iter().any(|m| self.stock_for(wi, w, m) > 0) {
                             Some(Duty::Feed { prisoner: id, item: None, since: now })
                         } else {
                             None
@@ -881,7 +881,7 @@ impl Camp {
             return (true, None);
         }
         if let Some(out) = outside_door(cell) {
-            w.walk_to(id, out, 1.0);
+            super::infest::civil_walk(self, i, w, out, 1.0);
         }
         (false, Some(Duty::Out { cot, since }))
     }
@@ -936,7 +936,7 @@ impl Camp {
                 }
                 self.jail_save.transit.retain(|t| t.carrier != id);
             }
-            w.walk_to(id, at, 1.1);
+            super::infest::civil_walk(self, i, w, at, 1.1);
             return (false, keep(cot, false, since, 0));
         }
         // Carried: a cot that is gone or taken meanwhile is swapped for the nearest free one.
@@ -969,11 +969,11 @@ impl Camp {
             // At the door (or the cot) with a captive no cell takes yet: wait there.
             let door = cells.iter().find(|c| c.cot == cot).and_then(|c| c.door).unwrap_or(cot);
             if dist2(pos, door) > NEAR2 {
-                w.walk_to(id, door, 1.0);
+                super::infest::civil_walk(self, i, w, door, 1.0);
             }
             return (false, keep(cot, true, since, next_try));
         }
-        w.walk_to(id, cot, 1.0);
+        super::infest::civil_walk(self, i, w, cot, 1.0);
         (false, keep(cot, true, since, next_try))
     }
 
@@ -1112,7 +1112,7 @@ impl Camp {
         }
         let Some(at) = w.colonist_pos(prisoner) else { return (true, None) };
         if dist2(pos, block_of(at)) > NEAR2 {
-            w.walk_to(id, block_of(at), 1.0);
+            super::infest::civil_walk(self, i, w, block_of(at), 1.0);
             return (false, keep);
         }
         w.gesture(id, at, false);
@@ -1141,13 +1141,15 @@ impl Camp {
         };
         match item {
             None => {
-                let Some(meal) = MEALS.iter().find(|m| self.stock(w, m) > 0) else {
+                let Some(meal) = MEALS.iter().find(|m| self.stock_for(i, w, m) > 0) else {
                     self.rt.jail.notes.push(line!("message.foundry_settlements.no_prison_food", "The prison has no food to bring."));
                     return (true, None);
                 };
-                let Some(store) = self.rt.stockpiles.iter().copied().min_by_key(|s| super::manhattan(*s, block_of(pos))) else { return (true, None) };
+                let warden = &self.colonists[i];
+                let holds = |s: &Pos| self.available(w, *s, meal) > 0 && !super::infest::forbids(self, warden, *s);
+                let Some(store) = self.rt.stockpiles.iter().copied().filter(holds).min_by_key(|s| super::manhattan(*s, block_of(pos))) else { return (true, None) };
                 if dist2(pos, store) > super::jobs::REACH2 {
-                    w.walk_to(id, store, 1.0);
+                    super::infest::civil_walk(self, i, w, store, 1.0);
                     return (false, Some(Duty::Feed { prisoner, item: None, since }));
                 }
                 match w.take(id, store, Face::Up, meal, 1) {
@@ -1158,7 +1160,7 @@ impl Camp {
             Some(meal) => {
                 let trough = self.jail_cells().into_iter().find(|c| c.cot == cot).and_then(|c| c.trough).unwrap_or(cot);
                 if dist2(pos, trough) > NEAR2 {
-                    w.walk_to(id, trough, 1.0);
+                    super::infest::civil_walk(self, i, w, trough, 1.0);
                     return (false, Some(Duty::Feed { prisoner, item: Some(meal), since }));
                 }
                 if w.consume(id, &meal).is_ok() {

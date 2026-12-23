@@ -17,6 +17,7 @@ struct TestWorld {
     leashes: Vec<(ColonistId, u64, bool)>,
     restrictions: Vec<(u64, Option<(Pos, i32)>)>,
     slaughters: Vec<(ColonistId, u64)>,
+    animal_data: HashMap<u64, AnimalData>,
 }
 
 impl World for TestWorld {
@@ -74,6 +75,9 @@ impl World for TestWorld {
     }
     fn animal_def(&self, kind: &str) -> Option<AnimalDef> {
         self.defs.get(kind).cloned()
+    }
+    fn animal_data(&self, handle: u64) -> Option<AnimalData> {
+        self.animal_data.get(&handle).cloned()
     }
     fn leash_animal(&mut self, c: ColonistId, handle: u64, on: bool) -> Result<(), Reason> {
         self.leashes.push((c, handle, on));
@@ -341,4 +345,81 @@ fn wild_list_follows_the_revenge_rule_and_skips_tamed_and_offers_hunt_for_calm_g
     camp.rt.animal_rules.tame_revenge_percent = 50;
     let list = wild_animals(&camp, &w);
     assert_eq!(list.iter().map(|a| (a.uuid, a.huntable, a.revenge)).collect::<Vec<_>>(), [(1, true, 0.25), (3, false, 0.25)]);
+}
+
+#[test]
+fn a_players_slaughter_order_is_a_colony_job_while_the_animal_stays_theirs() {
+    use super::super::herd::SlaughterOrder;
+    let mut camp = Camp::new(1, "Orders", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.rt.animal_rules.animals = true;
+    camp.recruit(100, "Ada", 0).expect("room");
+    let cow = 30u128;
+    let handle = handle_of(cow);
+    let mut w = TestWorld::default();
+    w.animal_data.insert(handle, AnimalData { owner: Some(Owner::Player(1)), ..Default::default() });
+    camp.rt.tamed_animals = vec![creature(cow, "minecraft:cow", [4.5, 64.0, 4.5], true, false)];
+
+    let mut board = Vec::new();
+    super::super::pens::plan(&camp, &w, &mut board);
+    assert!(board.is_empty(), "no order, no job");
+
+    camp.player_slaughter.push(SlaughterOrder { uuid: cow, owner: 1 });
+    super::super::pens::plan(&camp, &w, &mut board);
+    assert_eq!(board.len(), 1);
+    assert_eq!(board[0].key, JobKey::Slaughter { target: handle });
+    super::super::pens::tick(&mut camp, &mut w, 100);
+    assert_eq!(camp.player_slaughter.len(), 1);
+    assert!(camp.herd.is_empty(), "a player's animal never joins the herd");
+
+    let action = Action::SlaughterAnimal { target: handle };
+    super::super::pens::act(&mut camp, 0, &mut w, &action, 100).unwrap();
+    assert_eq!(w.slaughters.len(), 1);
+    assert!(camp.player_slaughter.is_empty());
+    assert!(super::super::pens::act(&mut camp, 0, &mut w, &action, 101).is_err(), "no order left");
+    assert_eq!(w.slaughters.len(), 1);
+}
+
+#[test]
+fn a_slaughter_order_lapses_when_the_owner_changes_or_the_animal_dies() {
+    use super::super::herd::SlaughterOrder;
+    let mut camp = Camp::new(1, "Orders", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.rt.animal_rules.animals = true;
+    camp.recruit(100, "Ada", 0).expect("room");
+    let (given, dead, away) = (30u128, 31u128, 32u128);
+    camp.player_slaughter = [given, dead, away].map(|uuid| SlaughterOrder { uuid, owner: 1 }).to_vec();
+    let mut w = TestWorld::default();
+    w.animal_data.insert(handle_of(given), AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() });
+    camp.rt.tamed_animals = vec![creature(given, "minecraft:cow", [4.5, 64.0, 4.5], true, false)];
+    camp.rt.dead_animals = vec![creature(dead, "minecraft:cow", [5.5, 64.0, 4.5], true, false)];
+
+    let mut board = Vec::new();
+    super::super::pens::plan(&camp, &w, &mut board);
+    assert!(board.is_empty());
+    let action = Action::SlaughterAnimal { target: handle_of(given) };
+    assert!(super::super::pens::act(&mut camp, 0, &mut w, &action, 100).is_err());
+    assert!(w.slaughters.is_empty());
+    super::super::pens::tick(&mut camp, &mut w, 100);
+    assert_eq!(camp.player_slaughter, vec![SlaughterOrder { uuid: away, owner: 1 }], "an unloaded animal keeps its order");
+}
+
+#[test]
+fn slaughter_orders_save_and_old_saves_load_without_them() {
+    use super::super::herd::SlaughterOrder;
+    let mut camp = Camp::new(1, "Save", [0, 64, 0]);
+    let old = serde_json::to_value(&camp).unwrap();
+    assert!(old.get("player_slaughter").is_none());
+    assert!(serde_json::from_value::<Camp>(old).unwrap().player_slaughter.is_empty());
+    camp.player_slaughter.push(SlaughterOrder { uuid: 5, owner: 1 });
+    let back: Camp = serde_json::from_value(serde_json::to_value(&camp).unwrap()).unwrap();
+    assert_eq!(back.player_slaughter, camp.player_slaughter);
+}
+
+#[test]
+fn grass_columns_count_each_grazeable_column_once() {
+    let z = pasture(1, [0, 64, 0], [3, 65, 0]);
+    let foliage = |p: Pos| p == [0, 64, 0] || p == [0, 65, 0] || p == [3, 63, 0];
+    let ground = |p: Pos| p == [0, 63, 0] || p == [1, 63, 0];
+    assert_eq!(super::super::pens::grass_columns(&z, foliage, ground), 2);
 }

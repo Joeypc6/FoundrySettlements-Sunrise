@@ -79,6 +79,7 @@ impl Camp {
             }
         }
         let (_, spot) = best?;
-        Some(Task::new(TaskKind::Loiter, vec![Stage { at: spot, action: Action::Watch, dwell: REST_TICKS, colony_chest: false, optional: false }], vec![], now))
+        let task = Task::new(TaskKind::Loiter, vec![Stage { at: spot, action: Action::Watch, dwell: REST_TICKS, colony_chest: false, optional: false }], vec![], now);
+        (!super::infest::barred(self, &self.colonists[i], &task.stages)).then_some(task)
     }
 }

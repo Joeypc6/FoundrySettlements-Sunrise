@@ -4786,5 +4786,7 @@
   "guide.foundry_settlements.caravans.5": "Önce satış yapılır, alımlar tam partilerle olur. Beceri ve itibar fiyatları değiştirir. Müttefik koloniler itibara bakmaz ve kendi stoklarını korur.",
   "guide.foundry_settlements.caravans.6": "Komutlar da çalışır: /foundry expedition markets, offers, market, buy, sell, silver, join ve send.",
   "thought.foundry_settlements.raid_paid_off": "Baskınımız işe yaradı",
-  "thought.foundry_settlements.raid_failed": "Baskınımız başarısız oldu"
+  "thought.foundry_settlements.raid_failed": "Baskınımız başarısız oldu",
+  "screen.foundry_settlements.pen_grass": "Otlanacak çim",
+  "status.foundry_settlements.hive_nearby": "Kovandan uzak duruyor"
 }

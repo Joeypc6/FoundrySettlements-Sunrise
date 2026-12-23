@@ -46,6 +46,8 @@ impl Camp {
         };
         let claimed = self.claimed_pickups();
         let start = stages[first].at;
+        // A handler with no Haul work takes further eggs, not other drops.
+        let eggs_only = self.rt.laid_items.contains(&handle) && self.effective_priority(&self.colonists[i], super::Work::Haul).is_none();
         candidates.retain(|l| {
             let at = block_of(l.pos);
             l.handle != handle
@@ -56,6 +58,8 @@ impl Camp {
                 && !self.rt.backoff.contains_key(&JobKey::Collect { handle: l.handle })
                 && !super::part_spoil::is_loose_part(&l.item)
                 && !self.restricted(at)
+                && !self.hive_hides(at)
+                && (!eggs_only || self.rt.laid_items.contains(&l.handle))
         });
         candidates.sort_by_key(|l| (manhattan(block_of(l.pos), start), l.handle));
         let mut stand = start;
@@ -196,7 +200,7 @@ impl Camp {
     ) -> Option<Loose> {
         self.with_ground(w, |g| {
             g.iter()
-                .filter(|l| l.item == item && l.count <= max)
+                .filter(|l| l.item == item && l.count <= max && !self.hides(block_of(l.pos), item))
                 .min_by_key(|l| manhattan(block_of(l.pos), near))
                 .cloned()
         })

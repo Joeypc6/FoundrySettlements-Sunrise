@@ -98,6 +98,10 @@ impl Camp {
                 // A station's raw items are its input.
                 let edible = nutrition(&item).is_some() && (!station || is_prepared(&item));
                 if edible && self.available(w, pos, &item) > 0 && !self.rotten_in(pos, &item, now) {
+                    if carrier.and_then(|c| self.index(c)).is_some_and(|i| super::infest::forbids(self, &self.colonists[i], pos)) {
+                        self.rt.hive_hid.borrow_mut().insert(item.clone());
+                        continue;
+                    }
                     found.push((rank(blocked, &item, if station { 0 } else if self.rt.stockpiles.contains(&pos) { 2 } else { 3 }, manhattan(pos, near)), (Some(pos), item)));
                 }
             }
@@ -142,7 +146,11 @@ impl Camp {
                     return None;
                 }
                 let here = block_of(w.colonist_pos(c.id)?);
-                let stuck = matches!(self.patient_meal(w, Some(c.id), at, now), Some((Some(src), _)) if self.rt.no_path.contains_key(&(c.id, src)));
+                // Stuck: no meal they may fetch past a hive, or only one they lately failed to walk to.
+                let stuck = match self.patient_meal(w, Some(c.id), at, now) {
+                    Some((src, _)) => src.is_some_and(|src| self.rt.no_path.contains_key(&(c.id, src))),
+                    None => !self.infest_sites.is_empty(),
+                };
                 Some(((stuck, !doctor, c.asleep, !free, manhattan(here, at)), i))
             })
             .min()
