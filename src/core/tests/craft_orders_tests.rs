@@ -253,6 +253,8 @@ fn stonecutter_orders_require_real_colony_stonecutter_and_bind_station() {
 
     let cutter = [7, 64, 9];
     m.blocks.insert(cutter, BlockView::Block { id: "minecraft:stonecutter".into(), mature: false });
+    // A search that found nothing is remembered for a while.
+    camp.rt.last_tick = camp.rt.last_tick.map(|t| t + crate::core::craft_orders::STATION_RESCAN_TICKS);
     let board = plan(&mut camp, &m);
     assert_eq!(crafts(&board), vec![(BRICKS.to_owned(), 4)]);
     assert!(matches!(board[0].key, JobKey::Make { .. }));

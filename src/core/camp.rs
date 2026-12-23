@@ -666,6 +666,7 @@ pub use super::research_tree::Research;
 #[derive(Clone, Debug, Default)]
 pub struct Runtime {
     pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
+    pub(crate) freed: std::collections::BTreeMap<ColonistId, super::benefits::Handoff>,
     pub(crate) totem_spent: bool,
     /// EV32: whether the world may change now, and the drawn event's seed until the world applies it.
     pub politics_ready: bool,
@@ -685,6 +686,7 @@ pub struct Runtime {
     pub wood_row: i32,
     /// #678: recipes found per item.
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
+    pub station_scans: super::craft_orders::StationScans,
     /// #711: held stock per container and item as (job, count), and the job being staged.
     pub craft_holds: HashMap<(Pos, String), Vec<(u32, u32)>>,
     pub craft_acting: Option<u32>,
@@ -740,6 +742,8 @@ pub struct Runtime {
     pub stations: Vec<Pos>,
     pub smelters: Vec<Pos>,
     pub tables: Vec<Pos>,
+    /// #709: machine-run blocks the last scan saw, with their kind.
+    pub slot_machines: Vec<(Pos, &'static str)>,
     pub desks: Vec<Pos>,
     /// Fires burning in the camp.
     pub fires: Vec<Pos>,
@@ -2258,11 +2262,16 @@ impl Camp {
     }
 
     fn nearest_source(&self, w: &dyn World, near: Pos, extra: &[Pos], item: &str, count: impl Fn(Pos) -> u32) -> Option<(Pos, u32)> {
+        self.ranked_source(w, near, extra, item, count, |_| 0)
+    }
+
+    /// `nearest_source`, but the highest `rank` wins over distance.
+    pub(crate) fn ranked_source(&self, w: &dyn World, near: Pos, extra: &[Pos], item: &str, count: impl Fn(Pos) -> u32, rank: impl Fn(Pos) -> u32) -> Option<(Pos, u32)> {
         extra.iter().chain(self.rt.stockpiles.iter())
             .filter(|&&p| !self.rt.stockpiles.contains(&p) || !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
             .filter_map(|&p| { let n = count(p); (n > 0).then_some((p, n)) })
             .filter(|&(p, _)| self.takeable(p, item))
-            .min_by_key(|(p, _)| manhattan(*p, near))
+            .min_by_key(|(p, _)| (std::cmp::Reverse(rank(*p)), manhattan(*p, near)))
     }
 
     /// `fetch` for stacks without component changes (a banner nobody has patterned or named).
@@ -2501,6 +2510,7 @@ impl Camp {
             self.report_unfed(&unfed, now);
             super::defence::assign(self, w);
         }
+        self.note_switches();
         self.queue_tally(now);
         if self.rt.last_social.is_none_or(|t| now >= t + SOCIAL_EVERY || now < t) {
             self.rt.last_social = Some(now);
@@ -3178,6 +3188,7 @@ impl Camp {
         let mut benches: Vec<Pos> = vec![];
         let mut production: Vec<(Pos, String)> = vec![];
         let mut graves: Vec<Pos> = vec![];
+        let mut slot_machines = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         let mut animal_spots = vec![];
         // FIRE-F4: the alarm sounds every bell the scan sees.
@@ -3190,6 +3201,9 @@ impl Camp {
                         continue;
                     }
                     if let BlockView::Block { id, .. } = w.block(p) {
+                        if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
+                            slot_machines.push((p, *kind));
+                        }
                         let id = super::blueprint::acts_as(&id).to_owned();
                         if super::workstation_rule::is_production(&id) {
                             production.push((p, id.clone()));
@@ -3314,6 +3328,7 @@ impl Camp {
         self.rt.stations = stations;
         self.rt.smelters = smelters;
         self.rt.tables = tables;
+        self.rt.slot_machines = slot_machines;
         self.rt.desks = desks;
         self.rt.fires = fires;
         self.rt.fight.bells = bells;
@@ -3933,7 +3948,7 @@ impl Camp {
 
     pub(crate) fn plan_cooking(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let jelly_cook = super::infest::jelly::cook_recipe();
-        let meals: u32 = COOKABLE.iter().map(|(_, out)| out).chain(["minecraft:bread"].iter()).filter(|out| !self.diet.forbids(out)).map(|out| self.stock(w, out)).sum();
+        let meals = self.cooked_meals(w);
         let stock_items = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys()).collect::<std::collections::BTreeSet<_>>();
         let is_prior_input = |item: &str| COOKABLE.iter().any(|(raw, _)| *raw == item) || jelly_cook.iter().any(|(raw, _)| *raw == item);
         let is_cooked_output = |item: &str| COOKABLE.iter().chain(jelly_cook.iter()).any(|(_, cooked)| *cooked == item);
@@ -4600,7 +4615,7 @@ impl Camp {
         }
         let mut barred = false;
         if stage.colony_chest {
-            if let Action::Take { from, .. } | Action::TakeWorn { from, .. } = &stage.action {
+            if let Action::Take { from, .. } | Action::TakeWorn { from, .. } | Action::TakeSturdiest { from, .. } = &stage.action {
                 barred = !self.may_use_colony_chest(w, *from);
                 if barred && !stage.optional {
                     self.rt.replan = true;
@@ -4824,6 +4839,17 @@ impl Camp {
                 }
                 let held = w.cargo(id).get(item).copied().unwrap_or(0);
                 self.ledger_took(id, *from, item, got, now, held, bad);
+                self.note_collected(i, w, *from, item);
+                Ok(true)
+            }
+            Action::TakeSturdiest { from, item, count } => {
+                let got = w.take_sturdiest(id, *from, Face::Up, item, *count)?;
+                self.settle(i, *from, item, *count);
+                if got == 0 {
+                    return Err(Reason::WaitingFor(item.clone()));
+                }
+                let held = w.cargo(id).get(item).copied().unwrap_or(0);
+                self.ledger_took(id, *from, item, got, now, held, 0);
                 self.note_collected(i, w, *from, item);
                 Ok(true)
             }
@@ -5399,7 +5425,7 @@ impl Camp {
         let Some(stage) = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()) else { return };
         let (store, put) = match &stage.action {
             Action::Put { to, item, .. } | Action::PutOverflow { to, item, .. } => (*to, Some(item.clone())),
-            Action::Take { from, .. } | Action::TakeWorn { from, .. } => (*from, None),
+            Action::Take { from, .. } | Action::TakeWorn { from, .. } | Action::TakeSturdiest { from, .. } => (*from, None),
             _ => return,
         };
         match (reason, put) {

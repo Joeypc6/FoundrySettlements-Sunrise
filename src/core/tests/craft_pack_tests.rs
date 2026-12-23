@@ -3,8 +3,9 @@
 use serde_json::{Value, json};
 
 use super::*;
+use crate::core::recipes::jobs::Requester;
 use crate::core::recipes::mod_decode::decode;
-use crate::core::recipes::run::{BatchError, MachineBatch};
+use crate::core::recipes::run::BatchError;
 use crate::core::recipes::{
     Recipe as GraphRecipe, RecipeGraph, RecipeRegistry, TagMembership, TagSnapshot,
 };
@@ -156,15 +157,58 @@ fn an_inscriber_step_without_its_press_is_missing() {
     );
 }
 
-#[test]
-fn the_pack_charger_decodes_but_needs_a_slot_adapter() {
-    assert_eq!(
-        MachineBatch::from_recipe(
-            &registry(),
-            "ae2:charger/charged_certus_quartz_crystal",
-            1,
-            &Counts::new()
-        ),
-        Err(BatchError::NotAMachine)
+const CHARGER_RECIPE: &str = "ae2:charger/charged_certus_quartz_crystal";
+const CERTUS: &str = "ae2:certus_quartz_crystal";
+const CHARGED: &str = "ae2:charged_certus_quartz_crystal";
+
+fn charger() -> (Mock, Camp) {
+    let (mut m, mut camp) = setup();
+    m.blocks.insert(
+        AT,
+        BlockView::Block {
+            id: "ae2:charger".into(),
+            mature: false,
+        },
     );
+    camp.scan(&m);
+    stock(&mut m, CERTUS, 1);
+    m.registry = Some(std::sync::Arc::new(registry()));
+    (m, camp)
+}
+
+fn charges(m: &mut Mock, camp: &mut Camp) {
+    assert!(run(camp, m, 3000, |_, m| holds(m, &[CERTUS])));
+    process(m, &[CERTUS], CHARGED);
+    assert!(run(camp, m, 3000, |c, m| c.machine_runs.is_empty()
+        && in_stock(m, CHARGED) == 1));
+    assert!(m.containers[&AT].is_empty());
+}
+
+#[test]
+fn a_colonist_charges_a_crystal_in_the_pack_charger() {
+    let (mut m, mut camp) = charger();
+    camp.start_recipe_run(&m, &registry(), CHARGER_RECIPE, 1)
+        .unwrap();
+    charges(&mut m, &mut camp);
+}
+
+#[test]
+fn a_craft_job_plans_the_pack_charger() {
+    let (mut m, mut camp) = charger();
+    camp.request_craft_job(&m, CHARGED, 1, Requester::Player(1))
+        .unwrap();
+    charges(&mut m, &mut camp);
+}
+
+#[test]
+fn a_dead_pack_inscriber_reports_no_power() {
+    let (mut m, mut camp) = setup();
+    camp.start_recipe_run(&m, &registry(), "ae2:inscriber/silicon_print", 1)
+        .unwrap();
+    assert!(run(&mut camp, &mut m, 3000, |c, _| c
+        .rt
+        .backoff
+        .values()
+        .any(|(_, r)| *r == Reason::NoPower)));
+    assert!(holds(&m, &[SILICON_PRESS, SILICON]), "the batch stays in");
 }

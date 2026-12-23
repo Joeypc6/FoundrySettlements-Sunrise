@@ -54,6 +54,9 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    /// How often a block was read, and what was put one item to a slot.
+    block_reads: std::cell::Cell<u64>,
+    apart: Vec<(String, u32)>,
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
@@ -67,6 +70,8 @@ struct Mock {
     /// #515: air cells with no open sky above them.
     roofed: std::collections::HashSet<Pos>,
     melee_ranks: HashMap<String, u32>,
+    /// #710: uses left on each stored stack that wears out.
+    uses: HashMap<(Pos, String), Vec<u32>>,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
     sculpture_place_attempts: Vec<String>,
@@ -601,6 +606,7 @@ impl World for Mock {
         self.roofed.contains(&p).then_some(false)
     }
     fn block(&self, p: Pos) -> BlockView {
+        self.block_reads.set(self.block_reads.get() + 1);
         self.blocks.get(&p).cloned().unwrap_or(if p[1] < 64 {
             BlockView::Block { id: "minecraft:dirt".into(), mature: false }
         } else {
@@ -718,6 +724,17 @@ impl World for Mock {
         add(self.cargo.entry(c).or_default(), item, got);
         Ok(got)
     }
+    fn durability_left(&self, p: Pos, item: &str) -> Option<u32> {
+        self.uses.get(&(p, item.to_owned()))?.iter().copied().max()
+    }
+    fn take_sturdiest(&mut self, c: ColonistId, from: Pos, f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        let got = self.take(c, from, f, item, n)?;
+        if let Some(uses) = self.uses.get_mut(&(from, item.to_owned())) {
+            uses.sort_unstable();
+            uses.truncate(uses.len().saturating_sub(got as usize));
+        }
+        Ok(got)
+    }
     fn worn_container(&self, p: Pos) -> Option<Counts> {
         Some(self.worn.iter().filter(|((at, _), n)| *at == p && **n > 0).map(|((_, i), n)| (i.clone(), *n)).collect())
     }
@@ -726,6 +743,10 @@ impl World for Mock {
         let n = n.min(*worn);
         *worn -= n;
         self.take(c, from, f, item, n)
+    }
+    fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.apart.push((item.to_owned(), n));
+        self.put(c, to, face, item, n)
     }
     fn put(&mut self, c: ColonistId, to: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         if part_spoil::is_loose_part(item) {
