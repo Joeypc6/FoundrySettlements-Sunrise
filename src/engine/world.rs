@@ -2029,6 +2029,16 @@ impl World for SunriseWorld<'_, '_> {
         Some(crate::core::furnace_orders::FurnaceSlots { input: read(0), fuel: read(1), output: read(2) })
     }
 
+    fn max_stack(&self, item: &str) -> u32 {
+        let Some(stack) = self.stack_of(item, 1) else { return 64 };
+        let Some(id) = ComponentId::new("minecraft:max_stack_size") else { return 64 };
+        let host = self.host.borrow();
+        match ItemResource::of(&stack).value(&**host, &id) {
+            Some(Tag::Int(n)) => u32::try_from(n).map_or(64, |n| n.max(1)),
+            _ => 64,
+        }
+    }
+
     fn cargo_free_slots(&self, c: ColonistId) -> usize {
         let used = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)).map_or(0, |cargo| cargo.stacks.len());
         Cargo::SLOTS.saturating_sub(used)

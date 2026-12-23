@@ -380,6 +380,18 @@ impl Camp {
         Pickup::Ready(stand)
     }
 
+    /// Like `pickup_route`, but only with probe budget to spare: an extra stack never queues for a turn.
+    pub(super) fn spare_pickup(&mut self, i: usize, w: &dyn World, handle: u64, near: Pos, dest: Pos) -> Option<Pos> {
+        let r = &self.rt.reach;
+        if r.pickup_turn.is_some() || r.missed_pickup_this_tick || r.spent + 2 * SEARCH_COST > BUDGET {
+            return None;
+        }
+        match self.pickup_route(i, w, handle, near, dest) {
+            Pickup::Ready(at) => Some(at),
+            _ => None,
+        }
+    }
+
     fn collection_route(&mut self, i: usize, w: &dyn World, job: &Job) -> Pickup {
         let (JobKey::Collect { handle }, super::jobs::Detail::Collect { item }) = (&job.key, &job.detail) else { return Pickup::Blocked };
         let Some(store) = self.deposit_dest(item, self.center, &[]) else { return Pickup::Blocked };
