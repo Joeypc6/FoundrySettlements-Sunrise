@@ -8,7 +8,7 @@ use crate::core::animals::data::AnimalDef;
 use crate::core::camp::Camp;
 use crate::core::diplomacy::Precept;
 use crate::core::event_registry::{
-    EventCategory, EventDifficulty, EventLoadError, EventRegistry, EventSettings, MobDisposition, can_schedule_big_threat,
+    AnimalChange, EventCategory, EventDifficulty, EventLoadError, EventRegistry, EventSettings, MobDisposition, can_schedule_big_threat,
     parse_event, pick_weighted, resource_to_event_id, threat_budget,
 };
 use crate::core::events::{
@@ -59,6 +59,12 @@ struct EventMockWorld {
     bursts: Vec<Pos>,
     targets: Vec<Vec3>,
     turret_shots: u32,
+    sky: bool,
+    away: bool,
+    foreign_from_x: Option<i32>,
+    wild: bool,
+    wild_calls: Vec<(u32, Pos, AnimalChange)>,
+    herd_spawns: Vec<(u32, String, u32)>,
 }
 
 impl World for EventMockWorld {
@@ -140,7 +146,23 @@ impl World for EventMockWorld {
         self.climate
     }
     fn colonist_pos(&self, _c: ColonistId) -> Option<Vec3> {
-        Some([0.5, 64.0, 0.5])
+        Some(if self.away { [200.5, 64.0, 0.5] } else { [0.5, 64.0, 0.5] })
+    }
+    fn open_sky(&self, _p: Pos) -> bool {
+        self.sky
+    }
+    fn foreign_claim(&self, p: Pos, _own: Pos) -> bool {
+        self.foreign_from_x.is_some_and(|x| p[0] >= x)
+    }
+    fn event_spawn_herd(&mut self, colony: u32, entity: &str, at: Pos, count: u32) -> u32 {
+        self.herd_spawns.push((colony, entity.to_owned(), count));
+        self.spawn_event_mobs(entity, at, count, MobDisposition::Tame)
+    }
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, _radius: u32, change: AnimalChange, _seed: u64) -> bool {
+        if self.wild {
+            self.wild_calls.push((colony, near, change));
+        }
+        self.wild
     }
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
@@ -777,7 +799,7 @@ fn every_easy_event_fires_with_seeded_rng() {
     let now = 10 * DAY;
 
     let mut camp = test_camp(3);
-    let mut w = EventMockWorld { time: now, ..Default::default() };
+    let mut w = EventMockWorld { time: now, sky: true, ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "night_lights", None).unwrap(), "foundry_settlements:night_lights");
     assert!(camp.colonists.iter().all(|c| c.thoughts.list.iter().any(|t| t.key == "saw_night_lights" && t.raw == 7)));
 
@@ -790,28 +812,28 @@ fn every_easy_event_fires_with_seeded_rng() {
     assert!((now + 2000..=now + 6000).contains(&until));
     let mut settings = crate::core::lights::Settings::of(&camp.rt.rules);
     settings.colored = true;
-    let light = crate::core::lights::festival_light(&camp, settings, until - 1).unwrap();
-    assert_eq!((light.kind, light.pos), (crate::core::lights::LightSourceKind::Festival, [0.5, 66.5, 0.5]));
-    assert!(crate::core::lights::festival_light(&camp, settings, until).is_none());
+    let lights = crate::core::lights::festival_lights(&camp, settings, until - 1);
+    assert_eq!(lights.iter().map(|l| (l.kind, l.pos)).collect::<Vec<_>>(), [(crate::core::lights::LightSourceKind::Festival, [0.5, 66.5, 0.5])]);
+    assert!(crate::core::lights::festival_lights(&camp, settings, until).is_empty());
     settings.colored = false;
-    assert!(crate::core::lights::festival_light(&camp, settings, now).is_none());
+    assert!(crate::core::lights::festival_lights(&camp, settings, now).is_empty());
     let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
     assert_eq!(loaded.festivals, camp.trade.events.festivals);
 
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { time: now, ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "animals_join", None).unwrap(), "foundry_settlements:animals_join");
-    assert_eq!(w.spawned_mobs.len(), 1);
-    assert_eq!(w.spawned_mobs[0].0, "minecraft:sheep");
-    assert!((2..=5).contains(&w.spawned_mobs[0].2));
-    assert_eq!(w.spawned_mobs[0].3, MobDisposition::Tame);
+    assert_eq!(w.herd_spawns.len(), 1);
+    let (colony, kind, n) = w.herd_spawns[0].clone();
+    assert_eq!(colony, camp.colony_id);
+    assert!(["minecraft:sheep", "minecraft:cow", "minecraft:pig", "minecraft:chicken", "minecraft:wolf"].contains(&kind.as_str()));
+    assert!((2..=5).contains(&n));
 
     let mut camp = test_camp(2);
-    let mut w = EventMockWorld { time: now, ..Default::default() };
+    let mut w = EventMockWorld { time: now, wild: true, ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "animal_self_tame", None).unwrap(), "foundry_settlements:animal_self_tame");
-    assert_eq!(w.spawned_mobs.len(), 1);
-    assert_eq!(w.spawned_mobs[0].2, 1);
-    assert_eq!(w.spawned_mobs[0].3, MobDisposition::Tame);
+    assert_eq!(w.wild_calls, [(camp.colony_id, [0, 64, 0], AnimalChange::Tame)]);
+    assert!(w.spawned_mobs.is_empty());
 
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { time: now, ..Default::default() };
@@ -861,16 +883,15 @@ fn every_easy_event_fires_with_seeded_rng() {
     assert_eq!(w.set_blocks.values().filter(|id| *id == "minecraft:fire").count(), 1);
 
     let mut camp = test_camp(2);
-    let mut w = EventMockWorld { time: now, ..Default::default() };
+    let mut w = EventMockWorld { time: now, wild: true, ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "mad_animal", None).unwrap(), "foundry_settlements:mad_animal");
-    assert_eq!(w.spawned_mobs.len(), 1);
-    assert_eq!(w.spawned_mobs[0].2, 1);
-    assert_eq!(w.spawned_mobs[0].3, MobDisposition::Frenzied);
+    assert_eq!(w.wild_calls, [(camp.colony_id, [0, 64, 0], AnimalChange::Mad)]);
+    assert!(w.spawned_mobs.is_empty());
 
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { time: now, blocks: field_and_cable(), ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "crop_blight", None).unwrap(), "foundry_settlements:crop_blight");
-    assert_eq!(w.set_blocks.values().filter(|id| *id == "minecraft:air").count(), 2);
+    assert_eq!(w.set_blocks.values().filter(|id| *id == "minecraft:air").count(), 1);
 
     let mut camp = test_camp(3);
     let mut w = EventMockWorld { time: now, ..Default::default() };
@@ -1849,9 +1870,121 @@ fn ash_fall_survives_a_save_and_old_saves_load() {
 }
 
 #[test]
-fn blight_spreads_through_a_field_but_not_to_a_distant_one() {
-    let crops = [[0, 64, 0], [3, 64, 0], [6, 64, 0], [20, 64, 0]].into_iter().collect();
-    assert_eq!(crate::core::easy_events::blight_spread(&crops, [0, 64, 0], 3), [[0, 64, 0], [3, 64, 0], [6, 64, 0]]);
+fn blight_spreads_over_time_and_stops_where_crops_are_harvested() {
+    use crate::core::easy_events::BLIGHT_STEP;
+    let now = 5 * DAY;
+    let mut camp = test_camp(2);
+    let blocks = [0, 3, 6, 40].into_iter().map(|x| ([x, 64, 0], "minecraft:wheat".to_owned())).collect();
+    let mut w = EventMockWorld { time: now, blocks, ..Default::default() };
+    assert!(camp.start_blight(&mut w, [0, 64, 0], 3, 1, now));
+    let dead = |w: &mut EventMockWorld| {
+        let gone: Vec<Pos> = w.set_blocks.iter().filter(|(_, id)| *id == "minecraft:air").map(|(p, _)| *p).collect();
+        for p in &gone {
+            w.blocks.remove(p);
+        }
+        gone.len()
+    };
+    assert_eq!(dead(&mut w), 1);
+    camp.blight_step(&mut w, now + BLIGHT_STEP - 1);
+    assert_eq!(dead(&mut w), 1);
+    camp.blight_step(&mut w, now + BLIGHT_STEP);
+    assert!((2..=3).contains(&dead(&mut w)));
+    let waiting = camp.trade.events.blight.clone().map(|b| b.sick).unwrap_or_default();
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.blight, camp.trade.events.blight);
+    for p in &waiting {
+        w.blocks.remove(p);
+    }
+    let before = dead(&mut w);
+    for k in 2..6 {
+        camp.blight_step(&mut w, now + k * BLIGHT_STEP);
+    }
+    assert_eq!(dead(&mut w), before);
+    assert!(camp.trade.events.blight.is_none());
+    assert!(w.blocks.contains_key(&[40, 64, 0]));
+}
+
+#[test]
+fn an_old_save_has_no_blight_and_plain_festival_lights() {
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{},"festivals":[{"id":"x","until":5}]}"#).unwrap();
+    assert!(old.blight.is_none());
+    assert_eq!(old.festivals[0].kind, crate::core::events::FestivalKind::Lights);
+}
+
+#[test]
+fn only_colonists_outdoors_see_the_night_lights_and_the_schedule_waits_for_night() {
+    let now = 5 * DAY;
+    let saw = |camp: &Camp| camp.colonists.iter().filter(|c| c.thoughts.list.iter().any(|t| t.key == "saw_night_lights")).count();
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    camp.fire_event_by_id(&mut w, now, "night_lights", None).unwrap();
+    assert_eq!(saw(&camp), 0);
+    let settings = crate::core::lights::Settings::of(&camp.rt.rules);
+    let lights = crate::core::lights::festival_lights(&camp, crate::core::lights::Settings { colored: true, ..settings }, now);
+    assert_eq!(lights.len(), 4);
+    w.sky = true;
+    camp.events_step(&mut w, now + 100);
+    assert_eq!(saw(&camp), 2);
+
+    let mut camp = test_camp(2);
+    let def = camp.event_registry().get("night_lights").unwrap().clone();
+    assert!(!camp.fire_event_def(&mut w, now, &def, None, false));
+}
+
+#[test]
+fn only_those_who_come_to_the_feast_get_its_mood() {
+    let now = 5 * DAY;
+    let fed = |camp: &Camp| camp.colonists.iter().filter(|c| c.thoughts.list.iter().any(|t| t.key == "attended_feast")).count();
+    let mut camp = test_camp(3);
+    let mut w = EventMockWorld { time: now, away: true, ..Default::default() };
+    assert!(camp.fire_event_by_id(&mut w, now, "colony_feast", None).is_err(), "no hall or tavern");
+    camp.hall = Some([0, 64, 0]);
+    camp.fire_event_by_id(&mut w, now, "colony_feast", None).unwrap();
+    assert_eq!(fed(&camp), 0);
+    let guest = (0..3).find(|&i| camp.colonists[i].task.is_none()).unwrap();
+    let task = camp.plan_recreation(guest, &w, now, true).unwrap();
+    assert!(matches!(task.kind, crate::core::camp::TaskKind::Recreate { activity: crate::core::recreation::Activity::Feast, .. }));
+    w.away = false;
+    camp.events_step(&mut w, now + 100);
+    assert_eq!(fed(&camp), 3);
+    assert!(camp.plan_feast(guest, &w, now + 100).is_none(), "already been");
+}
+
+#[test]
+fn a_meteorite_spares_every_claim_and_crates_smash_glass() {
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: 5 * DAY, foreign_from_x: Some(100), ..Default::default() };
+    assert!(camp.meteor_strike(&mut w, [100, 64, 0], 3, 1));
+    assert!(w.set_blocks.keys().all(|p| p[0] < 100));
+    w.foreign_from_x = Some(0);
+    let spot = camp.meteor_spot(&w, 3, 7).unwrap();
+    assert!(spot[0] + 3 < 0);
+
+    let blocks = [([0, 66, 0], "minecraft:glass".to_owned())].into_iter().collect();
+    let mut w = EventMockWorld { time: 5 * DAY, blocks, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "minecraft:chests/village/village_plains_house", 1));
+    assert_eq!(w.crates[0].0, [0, 66, 0]);
+}
+
+#[test]
+fn a_grass_fire_lights_only_unclaimed_grass() {
+    use crate::core::easy_events::grass_fire;
+    let camp = test_camp(1);
+    let blocks = [([0, 64, 0], "minecraft:short_grass".to_owned()), ([90, 64, 0], "minecraft:short_grass".to_owned())].into_iter().collect();
+    let mut w = EventMockWorld { time: 5 * DAY, blocks, ..Default::default() };
+    assert!(!grass_fire(&camp, &mut w, [0, 64, 0], 100, 3));
+    assert!(!grass_fire(&camp, &mut w, [90, 64, 0], 0, 3));
+    assert!(grass_fire(&camp, &mut w, [90, 64, 0], 100, 3));
+    assert_eq!(w.set_blocks.get(&[90, 64, 0]).map(String::as_str), Some("minecraft:fire"));
+}
+
+#[test]
+fn a_couple_formed_on_joining_is_announced() {
+    let mut camp = test_camp(1);
+    camp.rt.rules.join_couple_percent = 100;
+    camp.rt.jail.notes.clear();
+    camp.recruit(99, "Newcomer", 0);
+    assert!(camp.rt.jail.notes.iter().any(|n| n.to_english().ends_with("became a couple.")));
 }
 
 #[test]
