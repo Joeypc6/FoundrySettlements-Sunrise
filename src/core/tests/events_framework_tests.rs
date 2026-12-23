@@ -1856,6 +1856,31 @@ fn ash_fall_withers_only_unroofed_farm_crops() {
 }
 
 #[test]
+fn ash_fall_withers_outdoor_crops_outside_farm_zones_inside_the_claim() {
+    let inside = [30, 64, -20];
+    let outside = [500, 64, 0];
+    for roofed in [true, false] {
+        let mut w = EventMockWorld { roofed, ..Default::default() };
+        w.blocks.insert(inside, "minecraft:carrots".into());
+        w.blocks.insert(outside, "minecraft:carrots".into());
+        let mut camp = ashen(&mut w);
+        camp.trade.events.ash.until = u64::MAX;
+        // Ten sweeps of a nine-chunk claim at four rows a pass.
+        for n in 0..360 {
+            camp.ash_pass(&mut w, ASH_AT + n * 200);
+        }
+        assert_eq!(w.set_blocks.get(&inside).map(String::as_str), (!roofed).then_some("minecraft:air"));
+        assert_eq!(w.set_blocks.len(), usize::from(!roofed));
+    }
+}
+
+#[test]
+fn an_ash_save_without_a_sweep_row_loads() {
+    let old: crate::core::ash_fall::AshState = serde_json::from_str(r#"{"until":5,"last":1,"next_wither":2}"#).unwrap();
+    assert_eq!(old.row, 0);
+}
+
+#[test]
 fn ash_fall_survives_a_save_and_old_saves_load() {
     let camp = ashen(&mut EventMockWorld::default());
     let saved = serde_json::to_string(&camp.trade.events).unwrap();
