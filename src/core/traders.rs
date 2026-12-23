@@ -1314,7 +1314,7 @@ impl Camp {
             return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
         }
         let is_prisoner = self.index(id).is_some_and(|i| self.colonists[i].prisoner.is_some());
-        if !is_prisoner {
+        if !is_prisoner || self.pvp.holds(id) {
             return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
         }
         if let Some(pos) = self.rt.trade.cart.sell_prisoners.iter().position(|&x| x == id) {
@@ -1332,6 +1332,9 @@ impl Camp {
         }
         if !self.herd.iter().any(|a| a.uuid == uuid && a.data.corpse.is_none()) {
             return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
+        }
+        if self.animal_on_caravan(uuid) {
+            return Err(line!("message.foundry_settlements.animal_on_caravan", "That animal is with a caravan."));
         }
         if let Some(pos) = self.rt.trade.cart.sell_animals.iter().position(|&x| x == uuid) {
             self.rt.trade.cart.sell_animals.remove(pos);
@@ -1486,7 +1489,7 @@ impl Camp {
             return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
         }
         for &pid in &cart.sell_prisoners {
-            if !self.index(pid).is_some_and(|i| self.colonists[i].prisoner.is_some()) {
+            if self.pvp.holds(pid) || !self.index(pid).is_some_and(|i| self.colonists[i].prisoner.is_some()) {
                 return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
             }
         }
@@ -1496,6 +1499,9 @@ impl Camp {
         for &aid in &cart.sell_animals {
             if !self.herd.iter().any(|a| a.uuid == aid && a.data.corpse.is_none()) {
                 return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
+            }
+            if self.animal_on_caravan(aid) {
+                return Err(line!("message.foundry_settlements.animal_on_caravan", "That animal is with a caravan."));
             }
         }
         if !cart.buy_captives.is_empty() && kind != Kind::Slaver {

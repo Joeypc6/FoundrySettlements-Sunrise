@@ -57,6 +57,16 @@ pub enum Purpose {
     PeaceTalks {
         faction: u8,
     },
+    /// Trade with an allied player colony.
+    AllyTrade {
+        colony: u32,
+    },
+}
+
+impl Purpose {
+    pub fn is_trade(self) -> bool {
+        matches!(self, Purpose::Trade { .. } | Purpose::AllyTrade { .. })
+    }
 }
 
 impl Default for Purpose {
@@ -241,6 +251,10 @@ impl Caravan {
         !self.members.is_empty() && self.members.iter().all(|id| self.assembled.contains(id))
     }
 
+    pub fn cancelled(&self) -> bool {
+        self.log.iter().any(|e| e.kind == CaravanEventKind::Cancelled)
+    }
+
     pub fn record(&mut self, tick: u64, kind: CaravanEventKind, detail: impl Into<String>) {
         self.log.push(CaravanEvent { tick, kind, detail: detail.into() });
     }
@@ -303,7 +317,7 @@ impl CaravanError {
             CaravanError::NotFound(_) => line!("error.foundry_settlements.caravan_missing", "Caravan not found."),
             CaravanError::InvalidState(_) => line!("error.foundry_settlements.caravan_bad_state", "Caravan cannot do that in its current state."),
             CaravanError::NotPacked => line!("error.foundry_settlements.caravan_not_packed", "Caravan is still packing."),
-            CaravanError::NoMarket => line!("error.foundry_settlements.caravan_no_market", "A trading caravan needs a friendly settlement to visit."),
+            CaravanError::NoMarket => line!("error.foundry_settlements.caravan_no_market", "A trading caravan needs a friendly settlement or an allied colony to visit."),
         }
     }
 }
@@ -517,6 +531,7 @@ pub fn eligible_colonist(camp: &Camp, c: &Colonist, now: u64) -> bool {
     c.prisoner.is_none()
         && c.leaving.is_none()
         && c.on_caravan.is_none()
+        && !camp.stowed(c.uuid)
         && !camp.pvp.outgoing.as_ref().is_some_and(|r| r.party.contains(&c.id))
         && !c.is_child(now)
         && !camp.rt.downed.contains(&c.id)
@@ -535,7 +550,7 @@ pub fn eligible_pack_animal(camp: &Camp, animal: &HerdAnimal, w: Option<&dyn Wor
     } else if animal.data.owner.is_some() {
         return false;
     }
-    if camp.caravans.iter().any(|c| c.state.is_active() && c.animals.contains(&animal.uuid)) {
+    if camp.animal_on_caravan(animal.uuid) {
         return false;
     }
     animal_pack_slots(animal, w) > 0
@@ -554,11 +569,22 @@ impl Camp {
         self.caravans.iter_mut().find(|c| c.id == id)
     }
 
+    /// Whether the entity `uuid` is out of the world with a caravan.
+    pub(crate) fn stowed(&self, uuid: u128) -> bool {
+        self.caravans.iter().any(|c| c.trip.stowed.iter().any(|s| s.uuid == uuid))
+    }
+
+    /// Whether herd animal `uuid` is with a caravan: never to be sold, slaughtered or released.
+    pub(crate) fn animal_on_caravan(&self, uuid: u128) -> bool {
+        self.stowed(uuid) || self.active_caravans().any(|c| c.animals.contains(&uuid))
+    }
+
     pub(crate) fn colonist_away_on_caravan(&self, i: usize) -> bool {
-        self.colonists[i]
-            .on_caravan
-            .and_then(|cid| self.caravan(cid))
-            .is_some_and(|c| c.state.is_away() && c.mode == TravelMode::Autonomous)
+        self.stowed(self.colonists[i].uuid)
+            || self.colonists[i]
+                .on_caravan
+                .and_then(|cid| self.caravan(cid))
+                .is_some_and(|c| c.state.is_away() && c.mode == TravelMode::Autonomous)
     }
 
     /// The player whom colonist `i` is following on an expedition.
@@ -621,10 +647,8 @@ impl Camp {
             }
             animals.push(uuid);
         }
-        if let Purpose::Trade { site, .. } = draft.purpose {
-            if super::caravan_trade::market(self, site).is_none() {
-                return Err(CaravanError::NoMarket);
-            }
+        if draft.purpose.is_trade() && super::caravan_trade::market(self, draft.purpose).is_none() {
+            return Err(CaravanError::NoMarket);
         }
         let manifest: BTreeMap<String, u32> = draft.manifest.into_iter().filter(|(_, n)| *n > 0).collect();
         let capacity = party_capacity(self, &members, &animals, w);
@@ -635,6 +659,8 @@ impl Camp {
         let speed = party_speed(self, &members, &animals, load, capacity, draft.terrain, &self.rt.rules);
         let travel_ticks = travel_ticks_for(self.center, draft.destination, speed);
         let assembly = assembly_point(self.center, self.radius, draft.destination);
+        // One picked to be sold leaves the trade cart: it is hidden there now.
+        self.rt.trade.cart.sell_animals.retain(|a| !animals.contains(a));
         self.next_caravan_id = self.next_caravan_id.wrapping_add(1).max(1);
         let id = self.next_caravan_id;
         for &member in &members {
@@ -664,7 +690,7 @@ impl Camp {
             departed_tick: 0,
             eta_tick: 0,
             travel_ticks,
-            trade_orders: if matches!(draft.purpose, Purpose::Trade { .. }) { draft.trade_orders } else { Vec::new() },
+            trade_orders: if draft.purpose.is_trade() { draft.trade_orders } else { Vec::new() },
             assembled: Vec::new(),
             log: Vec::new(),
             trip: Default::default(),
@@ -723,7 +749,14 @@ impl Camp {
         }
         let members = self.caravans[idx].members.clone();
         self.caravans[idx].record(now, CaravanEventKind::Cancelled, String::new());
-        self.caravans.remove(idx);
+        if self.caravans[idx].cargo.is_empty() {
+            self.caravans.remove(idx);
+        } else {
+            // What was already packed goes back into the stockpile.
+            let caravan = &mut self.caravans[idx];
+            caravan.state = CaravanState::Returned;
+            caravan.trip.unload = true;
+        }
         for member in members {
             if let Some(i) = self.index(member) {
                 self.abort(i);
@@ -732,6 +765,34 @@ impl Camp {
         }
         self.rt.replan = true;
         Ok(())
+    }
+
+    /// The expedition led by `player` that the pack animal `animal` walks with.
+    pub fn led_pack_animal(&self, player: u128, animal: AnimalId) -> Option<CaravanId> {
+        let led = TravelMode::PlayerLed { player_uuid: player };
+        self.caravans
+            .iter()
+            .find(|c| c.state.is_away() && c.mode == led && c.animals.contains(&animal))
+            .map(|c| c.id)
+    }
+
+    /// How many of `item` the party can still carry, up to `count`.
+    pub fn caravan_room(&self, id: CaravanId, item: &str, count: u32) -> u32 {
+        let Some(c) = self.caravan(id) else {
+            return 0;
+        };
+        let carried = total_load(&c.cargo, c.silver) + total_load(&c.trip.loot, 0);
+        let free = party_capacity(self, &c.members, &c.animals, None) - carried;
+        count.min((free / item_weight(item)).max(0.0) as u32)
+    }
+
+    /// The leader puts goods on the pack animals by hand; returns how many went on.
+    pub fn load_caravan(&mut self, id: CaravanId, item: &str, count: u32, now: u64) -> u32 {
+        let fits = self.caravan_room(id, item, count);
+        if let Some(c) = self.caravan_mut(id).filter(|_| fits > 0) {
+            super::caravan_travel::stow(c, item, fits, now);
+        }
+        fits
     }
 }
 
@@ -826,8 +887,10 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
         }
         *camp.caravans[idx].cargo.entry(item.clone()).or_default() += packed;
         if perish::tracked_item(item) {
+            // The age the food had in the stockpile travels with it.
+            let carried = camp.carried_lots(cid, item, packed, now);
             let lots = camp.caravans[idx].perishables.entry(item.clone()).or_default();
-            perish::merge_into(lots, vec![Lot::fresh(packed, now, 0)]);
+            perish::merge_into(lots, carried);
         }
         camp.gain(i, Work::Haul, XP_PACK_CARAVAN, now);
         if camp.caravans[idx].is_packed() && !camp.caravans[idx].log.iter().any(|e| e.kind == CaravanEventKind::Packed) {

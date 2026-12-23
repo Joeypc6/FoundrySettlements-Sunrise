@@ -4,8 +4,10 @@ use super::caravan::{
     Caravan, CaravanEventKind as Event, CaravanId, CaravanState, ExpeditionKind, MIN_TRAVEL_TICKS,
     Purpose, TravelMode, distance_2d, item_weight, party_capacity, total_load,
 };
+use super::caravan_trade::Stall;
 use super::chronicle::What;
-use super::{ColonistId, Pos, Work, World, food, perish, traits};
+use super::claims::chunk;
+use super::{ColonistId, Pos, Work, World, food, manhattan, perish, traits};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -26,11 +28,15 @@ pub const LEFT_BEHIND: f32 = 64.0;
 /// Ticks a leader may be gone before the party goes home alone.
 pub const LEFT_GRACE: u64 = 600;
 pub const SITE_REACH: f32 = 24.0;
+/// Ticks a force-loaded chunk waits for its straggler before it is released.
+pub const FETCH_WAIT: u64 = 1200;
+/// Ticks before a straggler that did not show is looked for again.
+pub const FETCH_AGAIN: u64 = 6000;
 const WATCH_RADIUS: i32 = 16;
 const RAIDER: &str = "minecraft:pillager";
 const RAIDER_DISTANCE: i32 = 8;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Trip {
     pub hour_tick: u64,
@@ -50,6 +56,37 @@ pub struct Trip {
     pub recall: bool,
     /// Set while raiders hold the party on the road.
     pub ambush: Option<Ambush>,
+    /// The goods of a returned party still wait to go into the stockpile.
+    pub unload: bool,
+    /// Where each follower of a led party was last seen, by entity uuid.
+    pub seen: Vec<(u128, Pos)>,
+    /// Followers still to be brought home.
+    pub stranded: Vec<Straggler>,
+    /// The open stall of a led trading party at its market.
+    pub stall: Option<Stall>,
+    /// Members and pack animals that are out of the world with a party gone alone.
+    pub stowed: Vec<Stowed>,
+}
+
+/// A colonist or pack animal whose entity the game keeps until it is put back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stowed {
+    pub uuid: u128,
+    /// None for a pack animal.
+    pub colonist: Option<ColonistId>,
+}
+
+/// A colonist or pack animal that has to be brought home.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Straggler {
+    pub uuid: u128,
+    /// None for a pack animal.
+    pub colonist: Option<ColonistId>,
+    pub last: Pos,
+    /// Whether this straggler's chunk is force-loaded by us.
+    pub held: bool,
+    /// The next tick something is done about it.
+    pub until: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +130,32 @@ pub(crate) fn lead(camp: &mut Camp, w: &mut dyn World, now: u64) {
         accompany(camp, &mut caravan, w, now);
         camp.caravans[idx] = caravan;
     }
+    for idx in 0..camp.caravans.len() {
+        let c = &camp.caravans[idx];
+        if c.mode != TravelMode::Autonomous || !c.state.is_away() {
+            continue;
+        }
+        let mut caravan = c.clone();
+        stow_party(camp, &mut caravan, w);
+        camp.caravans[idx] = caravan;
+    }
+    let mut restored = Vec::new();
+    for idx in 0..camp.caravans.len() {
+        let c = &camp.caravans[idx];
+        if c.trip.stranded.is_empty() {
+            continue;
+        }
+        let mut caravan = c.clone();
+        restored.extend(bring_home(camp, &mut caravan, w, now));
+        camp.caravans[idx] = caravan;
+    }
+    // The entity comes back as it left; the body may have changed on the road.
+    for id in restored {
+        if let Some(i) = camp.index(id) {
+            camp.sync_body(i, w, now);
+        }
+    }
+    unload(camp, w, now);
     prune(camp);
 }
 
@@ -110,6 +173,7 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
     if c.trip.muster.is_none() {
         c.trip.muster = w.colonist_pos(camp.colonists[party[0]].id).map(block_of);
     }
+    remember(camp, c, w, &party);
     for _ in 0..MAX_HOURS_PER_PASS {
         let next_hour = c.trip.hour_tick.saturating_add(HOUR);
         if next_hour > now {
@@ -120,7 +184,7 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
         road_ambush(camp, c, w, next_hour);
     }
     if c.trip.recall && c.trip.ambush.is_none() {
-        send_home(camp, c, w, now);
+        send_home(camp, c, now);
         return;
     }
     let leader = w.player_pos(player_uuid).map(block_of);
@@ -137,7 +201,15 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
         if c.trip.at.is_some()
             && now.saturating_sub(*c.trip.lost_since.get_or_insert(now)) >= LEFT_GRACE
         {
-            send_home(camp, c, w, now);
+            match c.trip.ambush.and_then(|a| a.site) {
+                // While someone is still at the fight, the party stays until it is won.
+                Some(site) if party.iter().any(|&i| stands_at(camp, w, i, site)) => {
+                    if !raiders_left(camp, w, site) {
+                        ambush_won(camp, c, now);
+                    }
+                }
+                _ => send_home(camp, c, now),
+            }
         }
         return;
     };
@@ -154,25 +226,287 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
         w.escort_animal(animal, centre(post.unwrap_or(at)), false);
     }
     if let Some(site) = post {
-        let reach = WATCH_RADIUS * 2;
-        let raiders_left = w
-            .creatures(site, reach)
-            .iter()
-            .any(|cr| cr.kind == RAIDER && camp.is_threat(cr));
-        if raiders_left || distance_2d(at, site) > reach as f32 {
+        if raiders_left(camp, w, site) || !party.iter().any(|&i| stands_at(camp, w, i, site)) {
             return;
         }
         ambush_won(camp, c, now);
     }
     if c.state == CaravanState::Outbound && distance_2d(at, c.destination) <= SITE_REACH {
         c.record(now, Event::Arrived, String::new());
-        resolve(camp, c, now);
+        if !super::caravan_trade::arrive_led(camp, c, now) {
+            resolve(camp, c, now);
+            c.state = CaravanState::Returning;
+        }
+    } else if c.state == CaravanState::AtSite
+        && distance_2d(at, c.destination) > SITE_REACH * 2.0
+    {
+        // Leading the party away ends the trade.
+        c.trip.stall = None;
         c.state = CaravanState::Returning;
     } else if c.state == CaravanState::Returning
         && distance_2d(at, camp.center) <= camp.radius.max(16) as f32
         && stockpile_loaded(camp, w)
     {
+        // A downed member can lie far behind a party that is home.
+        let near = camp.radius.max(16) as f32 + LEFT_BEHIND;
+        let behind: Vec<usize> = party
+            .iter()
+            .copied()
+            .filter(|&i| {
+                w.colonist_pos(camp.colonists[i].id)
+                    .is_none_or(|p| distance_2d(block_of(p), camp.center) > near)
+            })
+            .collect();
+        strand(camp, c, &behind, &[]);
         finish(camp, c, now);
+    }
+}
+
+fn stands_at(camp: &Camp, w: &dyn World, i: usize, site: Pos) -> bool {
+    w.colonist_pos(camp.colonists[i].id)
+        .is_some_and(|p| distance_2d(block_of(p), site) <= (WATCH_RADIUS * 2) as f32)
+}
+
+fn raiders_left(camp: &Camp, w: &dyn World, site: Pos) -> bool {
+    w.creatures(site, WATCH_RADIUS * 2)
+        .iter()
+        .any(|cr| cr.kind == RAIDER && camp.is_threat(cr))
+}
+
+fn remember(camp: &Camp, c: &mut Caravan, w: &dyn World, party: &[usize]) {
+    let mut now_at = Vec::new();
+    for &i in party {
+        let who = &camp.colonists[i];
+        if let Some(p) = w.colonist_pos(who.id) {
+            now_at.push((who.uuid, block_of(p)));
+        }
+    }
+    for &animal in &c.animals {
+        if let Some(p) = w.animal_pos(animal) {
+            now_at.push((animal, block_of(p)));
+        }
+    }
+    for (uuid, at) in now_at {
+        match c.trip.seen.iter_mut().find(|s| s.0 == uuid) {
+            Some(s) => s.1 = at,
+            None => c.trip.seen.push((uuid, at)),
+        }
+    }
+}
+
+/// Queues these members and pack animals to be brought back to where the party set out.
+fn strand(camp: &Camp, c: &mut Caravan, members: &[usize], animals: &[u128]) {
+    let home = c.trip.muster.unwrap_or(c.assembly);
+    let seen = |uuid: u128| c.trip.seen.iter().find(|s| s.0 == uuid).map(|s| s.1);
+    let straggler = |uuid, colonist, last| Straggler {
+        uuid,
+        colonist,
+        last,
+        held: false,
+        until: 0,
+    };
+    let mut stranded = Vec::new();
+    for &i in members {
+        let who = &camp.colonists[i];
+        stranded.push(straggler(who.uuid, Some(who.id), seen(who.uuid).unwrap_or(home)));
+    }
+    for &animal in animals {
+        let row = camp.herd.iter().find(|h| h.uuid == animal).map(|h| h.pos);
+        stranded.push(straggler(animal, None, seen(animal).or(row).unwrap_or(home)));
+    }
+    c.trip.stranded.extend(stranded);
+}
+
+/// A straggler that no longer needs bringing home: dead, forgotten, or away again.
+/// One the game keeps is put back even when dead, so the death happens in the world.
+fn gone(camp: &Camp, id: CaravanId, s: &Straggler, stowed: bool) -> bool {
+    match s.colonist {
+        Some(who) => camp.index(who).is_none_or(|i| {
+            let c = &camp.colonists[i];
+            !stowed
+                && (c.body.death().is_some() || c.on_caravan.is_some_and(|other| other != id))
+        }),
+        None => {
+            !stowed
+                && (!camp.herd.iter().any(|h| h.uuid == s.uuid)
+                    || camp
+                        .caravans
+                        .iter()
+                        .any(|o| o.id != id && o.state.is_active() && o.animals.contains(&s.uuid)))
+        }
+    }
+}
+
+fn keep_stowed(c: &mut Caravan, uuid: u128, colonist: Option<ColonistId>) {
+    if !c.trip.stowed.iter().any(|s| s.uuid == uuid) {
+        c.trip.stowed.push(Stowed { uuid, colonist });
+    }
+}
+
+/// Takes the members and pack animals of a party gone alone out of the world (#86).
+fn stow_party(camp: &Camp, c: &mut Caravan, w: &mut dyn World) {
+    let party = living(camp, c);
+    if c.trip.muster.is_none() {
+        // They come back where the one nearest the border stood.
+        c.trip.muster = party
+            .iter()
+            .filter_map(|&i| w.colonist_pos(camp.colonists[i].id).map(block_of))
+            .min_by_key(|&p| manhattan(p, c.assembly));
+    }
+    let members = party
+        .iter()
+        .map(|&i| (camp.colonists[i].uuid, Some(camp.colonists[i].id)));
+    let all: Vec<_> = members
+        .chain(c.animals.iter().map(|&a| (a, None)))
+        .collect();
+    for (uuid, colonist) in all {
+        // A straggler is taken by `bring_home`, which also lets its chunk go.
+        if !c.trip.stranded.iter().any(|s| s.uuid == uuid) && w.stow_entity(uuid) {
+            keep_stowed(c, uuid, colonist);
+        }
+    }
+}
+
+/// Queues everyone the game keeps for this party to be put back at home.
+fn queue_stowed(c: &mut Caravan) {
+    let home = c.trip.muster.unwrap_or(c.assembly);
+    for s in &c.trip.stowed {
+        if !c.trip.stranded.iter().any(|x| x.uuid == s.uuid) {
+            c.trip.stranded.push(Straggler {
+                uuid: s.uuid,
+                colonist: s.colonist,
+                last: home,
+                held: false,
+                until: 0,
+            });
+        }
+    }
+}
+
+/// Moves followers home: at once when loaded, else after loading the chunk each was last seen in.
+/// Those of a party still on the road alone are taken out of the world instead.
+/// Returns the colonists whose entity was put back.
+fn bring_home(camp: &Camp, c: &mut Caravan, w: &mut dyn World, now: u64) -> Vec<ColonistId> {
+    let home = c.trip.muster.unwrap_or(c.assembly);
+    let away = c.mode == TravelMode::Autonomous && c.state.is_away();
+    let mut restored = Vec::new();
+    let mut waiting = Vec::new();
+    let mut release = Vec::new();
+    for mut s in std::mem::take(&mut c.trip.stranded) {
+        let stowed = c.trip.stowed.iter().any(|x| x.uuid == s.uuid);
+        let done = if gone(camp, c.id, &s, stowed) {
+            true
+        } else if away {
+            if stowed {
+                true
+            } else if w.stow_entity(s.uuid) {
+                keep_stowed(c, s.uuid, s.colonist);
+                true
+            } else {
+                false
+            }
+        } else if stowed {
+            let back = w.restore_entity(s.uuid, centre(home));
+            if back {
+                restored.extend(s.colonist);
+            }
+            back
+        } else {
+            match s.colonist {
+                Some(who) => {
+                    let loaded = w.colonist_pos(who).is_some();
+                    if loaded {
+                        w.place_colonist(who, centre(home));
+                    }
+                    loaded
+                }
+                None => {
+                    let loaded = w.animal_pos(s.uuid).is_some();
+                    if loaded {
+                        w.escort_animal(s.uuid, centre(home), true);
+                    }
+                    loaded
+                }
+            }
+        };
+        if done {
+            if !away {
+                c.trip.stowed.retain(|x| x.uuid != s.uuid);
+            }
+            if s.held {
+                release.push(s.last);
+            }
+            continue;
+        }
+        if now >= s.until {
+            if s.held {
+                w.hold_chunk(s.last, false);
+                s.held = false;
+                s.until = now + FETCH_AGAIN;
+            } else {
+                s.held = w.hold_chunk(s.last, true);
+                s.until = now + if s.held { FETCH_WAIT } else { HOUR };
+            }
+        }
+        waiting.push(s);
+    }
+    for at in release {
+        // A chunk another straggler still waits in passes to it.
+        match waiting
+            .iter_mut()
+            .find(|s| !s.held && chunk(s.last) == chunk(at))
+        {
+            Some(heir) => {
+                heir.held = true;
+                heir.until = now + FETCH_WAIT;
+            }
+            None => {
+                w.hold_chunk(at, false);
+            }
+        }
+    }
+    c.trip.stranded = waiting;
+    restored
+}
+
+/// Puts returned goods into the stockpile, each lot as old as it is.
+fn unload(camp: &mut Camp, w: &mut dyn World, now: u64) {
+    if !stockpile_loaded(camp, w) {
+        return;
+    }
+    let stockpiles = camp.rt.stockpiles.clone();
+    for idx in 0..camp.caravans.len() {
+        let c = &mut camp.caravans[idx];
+        if !std::mem::take(&mut c.trip.unload) {
+            continue;
+        }
+        let mut goods = std::mem::take(&mut c.cargo);
+        for (item, &n) in &c.trip.loot {
+            *goods.entry(item.clone()).or_default() += n;
+        }
+        let mut lots = std::mem::take(&mut c.perishables);
+        for (item, n) in goods {
+            let mut held = lots.remove(&item).unwrap_or_default();
+            let aged: u32 = held.iter().map(|l| l.n).sum();
+            if aged < n {
+                perish::merge_into(&mut held, vec![perish::Lot::fresh(n - aged, now, 0)]);
+            }
+            let mut left = n;
+            for &p in &stockpiles {
+                if left == 0 {
+                    break;
+                }
+                let given = w.stock_give(p, &item, left).min(left);
+                if given > 0 {
+                    camp.ledger
+                        .put(p, &item, perish::take_oldest(&mut held, given), now);
+                    left -= given;
+                }
+            }
+            if let (true, Some(&p)) = (left > 0, stockpiles.first()) {
+                w.stock_spill(p, &item, left);
+            }
+        }
     }
 }
 
@@ -230,7 +564,7 @@ fn centre(p: Pos) -> [f64; 3] {
     ]
 }
 
-fn send_home(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
+fn send_home(camp: &mut Camp, c: &mut Caravan, now: u64) {
     let from = c.trip.at.unwrap_or(c.origin);
     let whole = distance_2d(c.origin, c.destination).max(1.0);
     let share = (distance_2d(from, c.origin) / whole).min(1.0);
@@ -240,17 +574,16 @@ fn send_home(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
     c.eta_tick = now.saturating_add(left);
     c.trip.hour_tick = now;
     c.trip.recall = false;
+    c.trip.stall = None;
     c.record(now, Event::SentHome, String::new());
-    for i in living(camp, c) {
+    let party = living(camp, c);
+    for &i in &party {
         camp.abort(i);
-        if let Some(at) = c.trip.muster {
-            w.place_colonist(camp.colonists[i].id, centre(at));
-        }
     }
-    if let Some(at) = c.trip.muster {
-        for &animal in &c.animals {
-            w.escort_animal(animal, centre(at), true);
-        }
+    // Nobody was ever seen leaving, so nobody has to be moved back.
+    if c.trip.muster.is_some() {
+        let animals = c.animals.clone();
+        strand(camp, c, &party, &animals);
     }
 }
 
@@ -407,7 +740,9 @@ fn spoil(c: &mut Caravan, at: u64) {
     let (spoiled, _) = ledger.advance(TRAIL_TEMP_C, roofed, HOUR);
     std::mem::swap(&mut ledger.lots, &mut c.perishables);
     for s in spoiled {
-        take(&mut c.cargo, &s.item, s.n);
+        let packed = c.cargo.get(&s.item).copied().unwrap_or(0).min(s.n);
+        take(&mut c.cargo, &s.item, packed);
+        take(&mut c.trip.loot, &s.item, s.n - packed);
         c.trip.spoiled += s.n;
         c.record(at, Event::Spoiled, s.item);
     }
@@ -573,7 +908,7 @@ fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
         c.record(at, Event::Visited, String::new());
         return;
     }
-    if let Purpose::Trade { .. } = c.purpose {
+    if c.purpose.is_trade() {
         let party = living(camp, c);
         c.record(at, Event::Visited, String::new());
         super::caravan_trade::settle(camp, c, &party, at);
@@ -611,6 +946,12 @@ fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
         }
         free -= item_weight(item) * count as f32;
         *c.trip.loot.entry(item.to_owned()).or_default() += count;
+        if perish::tracked_item(item) {
+            perish::merge_into(
+                c.perishables.entry(item.to_owned()).or_default(),
+                vec![perish::Lot::fresh(count, at, 0)],
+            );
+        }
     }
     c.record(at, Event::Loot, String::new());
 }
@@ -618,16 +959,15 @@ fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
 fn finish(camp: &mut Camp, c: &mut Caravan, now: u64) {
     note_deaths(camp, c);
     let survivors = living(camp, c);
-    if !survivors.is_empty() {
-        for (item, &n) in c.cargo.iter().chain(c.trip.loot.iter()) {
-            *camp.rt.refunds.entry(item.clone()).or_default() += n;
-        }
-    }
+    c.trip.unload = !survivors.is_empty();
+    c.trip.stall = None;
+    c.trip.ambush = None;
     for i in survivors.iter().copied() {
         camp.abort(i);
         camp.colonists[i].on_caravan = None;
         camp.gain(i, Work::Haul, super::caravan::XP_PACK_CARAVAN, now);
     }
+    queue_stowed(c);
     c.state = CaravanState::Returned;
     c.trip.returned_tick = now;
     c.record(now, Event::Returned, String::new());
@@ -649,14 +989,22 @@ fn finish(camp: &mut Camp, c: &mut Caravan, now: u64) {
 }
 
 fn prune(camp: &mut Camp) {
+    // A report stays while its goods or its people are still on the way.
+    let settled = |c: &Caravan| {
+        c.state == CaravanState::Returned
+            && !c.trip.unload
+            && c.trip.stranded.is_empty()
+            && c.trip.stowed.is_empty()
+    };
+    camp.caravans.retain(|c| !(settled(c) && c.cancelled()));
     let mut extra = camp
         .caravans
         .iter()
-        .filter(|c| c.state == CaravanState::Returned)
+        .filter(|c| settled(c))
         .count()
         .saturating_sub(REPORTS_KEPT);
     camp.caravans.retain(|c| {
-        let drop = extra > 0 && c.state == CaravanState::Returned;
+        let drop = extra > 0 && settled(c);
         if drop {
             extra -= 1;
         }

@@ -14,7 +14,7 @@ use super::paper::{Row, Rows, Tone};
 use super::registry::{TabDef, Window};
 use super::view::Txt;
 use crate::core::camp::Colonist;
-use crate::core::kidnap::{CaptiveState, NewsKind};
+use crate::core::kidnap::NewsKind;
 use crate::core::kinship::{self, Relation};
 use crate::core::people::{self, CauseKind, Standing};
 use crate::core::screens::{Click, Screen};
@@ -193,16 +193,12 @@ pub fn build(b: &mut Rows<'_>, c: &Colonist) {
                     return;
                 }
                 if let (Some(demand), Some(hours_left)) = (rec.demand, ransom::hours_left(rec)) {
-                    let label = Txt::from(if matches!(rec.state, CaptiveState::Captured { .. }) {
-                        line!("ui.foundry_settlements.social_pay_ransom_emeralds", "Pay %s emeralds (%s h left)", demand.amount, hours_left)
-                    } else {
-                        line!(
-                            "ui.foundry_settlements.social_pay_ransom",
-                            "Pay %s silver (%s h left)",
-                            demand.amount,
-                            hours_left
-                        )
-                    });
+                    let label = Txt::from(line!(
+                        "ui.foundry_settlements.social_pay_ransom",
+                        "Pay %s silver (%s h left)",
+                        demand.amount,
+                        hours_left
+                    ));
                     if !button_row(b, label, None, Click::PayRansom { record: rec.info.record_id }) {
                         return;
                     }
@@ -582,6 +578,19 @@ mod tests {
         let (p2, _) = built(&camp2, screen(ids2[0]), &Live::default());
         let others_items = p2.rows.iter().filter(|r| matches!(r, Row::Item { .. })).count();
         assert_eq!(others_items, MAX_OTHERS);
+    }
+
+    #[test]
+    fn a_captured_colonists_pay_button_asks_for_silver() {
+        let (mut camp, ids) = social_camp(&["Alda", "Bram"]);
+        let rec_id = make_record(&mut camp, 1, 3);
+        camp.kidnapped[0].state = CaptiveState::Captured { by: 9 };
+        camp.kidnapped[0].demand = Some(Demand { amount: 100, until: 24 });
+        camp.kidnapped[0].hours = 6;
+        let (p, t) = built(&camp, screen(ids[0]), &Live::default());
+        let pay = row_of(&t, &Click::PayRansom { record: rec_id }).expect("Pay button");
+        let Row::Button { label, .. } = &p.rows[pay] else { panic!("expected a button") };
+        assert_eq!(en(label), "Pay 100 silver (18 h left)");
     }
 
     #[test]

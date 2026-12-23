@@ -34,6 +34,26 @@ fn unloaded_animals_remain_visible_but_controls_are_disabled() {
 }
 
 #[test]
+fn an_animal_with_a_caravan_cannot_be_marked_for_slaughter() {
+    use super::super::ui_tab::HerdLive;
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.colony_id = 1;
+    let data = AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() };
+    camp.herd.push(HerdAnimal { uuid: 42, kind: "minecraft:donkey".into(), data: data.clone(), ..Default::default() });
+    let live = Live { herd: vec![HerdLive { uuid: 42, baby: None, health: None, data, hunger: None }], ..Default::default() };
+    let disabled = |camp: &Camp| {
+        let (view, _) = build::view(camp, Screen::Animals(0), camp.owner, &live, 0).expect("herd page");
+        let Body::Letter(paper) = view.body else { panic!("paper page") };
+        paper.rows.iter().filter(|r| matches!(r, Row::Button { enabled: false, .. })).count()
+    };
+    let at_home = disabled(&camp);
+    let mut car: crate::core::caravan::Caravan = serde_json::from_str(r#"{"id":3,"state":"Outbound"}"#).unwrap();
+    car.animals = vec![42];
+    camp.caravans.push(car);
+    assert_eq!(disabled(&camp), at_home + 1);
+}
+
+#[test]
 fn herd_pages_stay_within_wire_limit_and_reach_later_animals() {
     let mut camp = Camp::new(7, "Test", [0, 64, 0]);
     camp.colony_id = 1;

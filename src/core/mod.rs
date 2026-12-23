@@ -1799,6 +1799,10 @@ pub trait World {
         let _ = (kind, at);
         None
     }
+    /// Keeps a posted defender where it stands: it cannot walk or be knocked off its deck.
+    fn siege_post(&mut self, uuid: u128) {
+        let _ = uuid;
+    }
     /// The sound of a mortar shell landing at `at`.
     fn mortar_burst(&mut self, at: Pos) {
         let _ = at;
@@ -2294,6 +2298,22 @@ pub trait World {
     }
     /// Walks an expedition's pack animal toward `to`, or puts it there.
     fn escort_animal(&mut self, _uuid: u128, _to: Vec3, _place: bool) {}
+    /// Where a loaded pack animal stands.
+    fn animal_pos(&self, _uuid: u128) -> Option<Vec3> {
+        None
+    }
+    /// Force-loads or releases the chunk of `at`; true when that changed anything.
+    fn hold_chunk(&mut self, _at: Pos, _hold: bool) -> bool {
+        false
+    }
+    /// Keeps the loaded entity `uuid` whole and takes it out of the world; false when it is not loaded.
+    fn stow_entity(&mut self, _uuid: u128) -> bool {
+        false
+    }
+    /// Puts entity `uuid` at `at`, the one still in the world or else the kept one; false to try again.
+    fn restore_entity(&mut self, _uuid: u128, _at: Vec3) -> bool {
+        false
+    }
     fn spawn_caravan_animal(&mut self, _kind: &str, _at: Vec3, _leader: u128) -> Result<u128, ()> {
         Err(())
     }

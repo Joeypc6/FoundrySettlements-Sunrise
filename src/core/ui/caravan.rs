@@ -4,16 +4,24 @@ use crate::core::caravan::{
     animal_pack_slots, colonist_carry_capacity, eligible_colonist, eligible_pack_animal,
     pack_animal_carry_capacity, summarize_draft,
 };
+use crate::core::caravan_trade::{self, Deal, Market};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::ui::build::Targets;
 use crate::core::ui::paper::{PaperView, Row, RowButton, Rows, Tone, targets};
 use crate::core::ui::sheet::NO_TAB;
+use crate::core::traders::SILVER;
 use crate::core::ui::view::{Body, Txt, View};
 use crate::core::{ColonistId, short};
+use std::collections::BTreeSet;
 
 const DEFAULT_SCOUT_DIST: i32 = 256;
 const MAX_STOCK_ROWS: usize = 20;
+/// Goods offered for sale at a stall, or added to a sell order, per press.
+const SELL_STEP: u32 = 4;
+const SILVER_STEP: u32 = 10;
+/// Settlements and allied colonies listed, each, so a long discovery list cannot overfill the window.
+const MAX_MARKET_ROWS: usize = 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaravanClick {
@@ -22,7 +30,7 @@ pub enum CaravanClick {
     CyclePurpose,
     ToggleMode,
     SelectKnown(usize),
-    AdjustItem { item: String, step: u32 },
+    AdjustItem { item: String, step: u32, max: u32 },
     AdjustSilver { step: u32 },
     Form,
     Depart(CaravanId),
@@ -30,6 +38,12 @@ pub enum CaravanClick {
     SendHome(CaravanId),
     Report(CaravanId),
     CloseReport,
+    SelectMarket(Purpose),
+    /// One step more (or less) of a queued trade order.
+    Order { item: String, step: u32, max: u32, buy: bool },
+    StallBuy { id: CaravanId, offer: usize },
+    StallSell { id: CaravanId, item: String },
+    StallDone(CaravanId),
 }
 
 pub fn default_draft(camp: &Camp) -> CaravanDraft {
@@ -54,7 +68,7 @@ pub fn default_draft(camp: &Camp) -> CaravanDraft {
 
 fn purpose_key(p: Purpose) -> &'static str {
     match p {
-        Purpose::Trade { .. } => "screen.foundry_settlements.caravan_purpose_trade",
+        Purpose::Trade { .. } | Purpose::AllyTrade { .. } => "screen.foundry_settlements.caravan_purpose_trade",
         Purpose::Expedition { .. } => "screen.foundry_settlements.caravan_purpose_expedition",
         Purpose::Rescue { .. } => "screen.foundry_settlements.caravan_purpose_rescue",
         Purpose::Travel { .. } => "screen.foundry_settlements.caravan_purpose_travel",
@@ -83,6 +97,11 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
     let summary = summarize_draft(camp, &draft, None);
     let active: Vec<_> = camp.active_caravans().collect();
     let max_active = camp.rt.rules.max_active_caravans_per_camp.max(1) as usize;
+
+    // An open stall comes first: the leader is standing in front of it.
+    for c in active.iter().filter(|c| camp.at_stall(viewer, c.id).is_some()) {
+        stall_rows(&mut b, camp, c, manage);
+    }
 
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_active")));
     if active.is_empty() {
@@ -133,7 +152,7 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         }
     }
 
-    let done: Vec<_> = camp.caravans.iter().filter(|c| c.state == CaravanState::Returned).rev().collect();
+    let done: Vec<_> = camp.caravans.iter().filter(|c| c.state == CaravanState::Returned && !c.cancelled()).rev().collect();
     if !done.is_empty() {
         b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_reports")));
         for c in done {
@@ -173,7 +192,22 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         Txt::key("screen.foundry_settlements.caravan_destination"),
         Txt::lit(format!("{}, {}", draft.destination[0], draft.destination[2])),
     ));
-    for (idx, site) in camp.known.iter().take(6).enumerate() {
+    let trading = draft.purpose.is_trade();
+    let markets: Vec<Market> = if trading { caravan_trade::markets(camp) } else { Vec::new() };
+    let settlements = markets.iter().filter(|m| m.faction.is_some()).take(MAX_MARKET_ROWS);
+    let colonies = markets.iter().filter(|m| m.faction.is_none()).take(MAX_MARKET_ROWS);
+    for m in settlements.chain(colonies) {
+        let selected = m.purpose == draft.purpose;
+        b.button(
+            Some(Txt::lit(m.name.clone())),
+            Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }),
+            None,
+            Click::Caravan(CaravanClick::SelectMarket(m.purpose)),
+            true,
+            selected,
+        );
+    }
+    for (idx, site) in camp.known.iter().take(if trading { 0 } else { 6 }).enumerate() {
         let selected = draft.destination[0] == site.pos[0] && draft.destination[2] == site.pos[1];
         b.button(
             Some(Txt::lit(site.name.clone())),
@@ -225,8 +259,15 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_no_animals"), Tone::Muted));
     }
 
+    let market = caravan_trade::market(camp, draft.purpose);
+    if let Some(m) = &market {
+        order_rows(&mut b, camp, &draft, m, live, manage, now);
+    }
+
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_supplies")));
-    for (item, &avail) in live.stock.iter().filter(|(_, n)| **n > 0).take(MAX_STOCK_ROWS) {
+    // With a market picked, silver is loaded in the trade section above.
+    let listed = |item: &String| market.is_none() || item != SILVER;
+    for (item, &avail) in live.stock.iter().filter(|(item, n)| **n > 0 && listed(item)).take(MAX_STOCK_ROWS) {
         let picked = draft.manifest.get(item).copied().unwrap_or(0);
         let add_btn = RowButton {
             label: Txt::lit("+4"),
@@ -251,7 +292,7 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
             tip: None,
             buttons: vec![add_btn, sub_btn],
         };
-        b.act(row, Click::Caravan(CaravanClick::AdjustItem { item: item.clone(), step: 4 }));
+        b.act(row, Click::Caravan(CaravanClick::AdjustItem { item: item.clone(), step: 4, max: avail }));
     }
 
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_summary")));
@@ -291,7 +332,7 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_spoil_warn"), Tone::Bad));
     }
 
-    let no_market = matches!(draft.purpose, Purpose::Trade { site, .. } if crate::core::caravan_trade::market(camp, site).is_none());
+    let no_market = trading && market.is_none();
     let can_form = !draft.members.is_empty() && !summary.overweight && active.len() < max_active && !no_market;
     let tip = if draft.members.is_empty() {
         Some(Txt::key("error.foundry_settlements.caravan_no_members"))
@@ -321,6 +362,146 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         args: vec![Txt::lit(active.len().to_string()), Txt::lit(max_active.to_string())],
     };
     Some(page(camp, viewer, sub, b, scroll))
+}
+
+fn words(item: &str) -> Txt {
+    Txt::lit(short(item).replace('_', " "))
+}
+
+fn press(label: Txt, right: bool, enabled: bool) -> RowButton {
+    RowButton { label, tip: None, right, enabled, marked: false }
+}
+
+fn lot_price(lot: u32, price: Option<u32>) -> Txt {
+    match price {
+        Some(price) => Txt::Key {
+            key: "screen.foundry_settlements.caravan_offer".into(),
+            args: vec![Txt::lit(lot.to_string()), Txt::lit(price.to_string())],
+        },
+        None => Txt::lit(String::new()),
+    }
+}
+
+fn goods(item: &str, sub: Txt, value: String, buttons: Vec<RowButton>) -> Row {
+    Row::Goods {
+        icon: item.to_owned(),
+        title: words(item),
+        sub,
+        value: Txt::lit(value),
+        tone: Tone::Ink,
+        tip: None,
+        buttons,
+    }
+}
+
+/// The stall in front of a led trading party.
+fn stall_rows(b: &mut Rows, camp: &Camp, c: &Caravan, manage: bool) {
+    let Some(stall) = &c.trip.stall else { return };
+    let level = caravan_trade::caravan_level(camp, c);
+    b.push(Row::Header(Txt::Key {
+        key: "screen.foundry_settlements.caravan_stall".into(),
+        args: vec![Txt::lit(c.id.to_string())],
+    }));
+    b.push(Row::pair(
+        Txt::key("screen.foundry_settlements.caravan_stall_silver"),
+        Txt::lit(c.cargo.get(SILVER).copied().unwrap_or(0).to_string()),
+    ));
+    b.push(Row::pair(
+        Txt::key("screen.foundry_settlements.caravan_stall_purse"),
+        Txt::lit(stall.purse.to_string()),
+    ));
+    for (offer, ware) in stall.offers.iter().enumerate() {
+        let price = caravan_trade::price_to_buy(camp, stall.faction, &ware.item, ware.lot, level);
+        if price.is_none() {
+            continue;
+        }
+        let buy = press(Txt::key("screen.foundry_settlements.caravan_buy"), false, manage && ware.left > 0);
+        let row = goods(&ware.item, lot_price(ware.lot, price), ware.left.to_string(), vec![buy]);
+        b.act(row, Click::Caravan(CaravanClick::StallBuy { id: c.id, offer }));
+    }
+    for (item, &have) in c.cargo.iter().filter(|(item, _)| *item != SILVER && stall.kind.accepts_item(item)) {
+        let n = have.min(SELL_STEP);
+        let price = caravan_trade::price_to_sell(camp, stall.faction, item, n, level);
+        let sell = press(Txt::key("screen.foundry_settlements.caravan_sell"), false, manage);
+        let row = goods(item, lot_price(n, price), have.to_string(), vec![sell]);
+        b.act(row, Click::Caravan(CaravanClick::StallSell { id: c.id, item: item.clone() }));
+    }
+    b.button(
+        None,
+        Txt::key("screen.foundry_settlements.caravan_stall_done"),
+        None,
+        Click::Caravan(CaravanClick::StallDone(c.id)),
+        true,
+        true,
+    );
+}
+
+/// The queued orders of the caravan being formed, against the market's wares of today.
+fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, live: &Live, manage: bool, now: u64) {
+    let Some((kind, _, offers)) = caravan_trade::wares(camp, market, now) else { return };
+    // The price the drafted party would get, as at the market.
+    let party: Vec<usize> = draft.members.iter().filter_map(|&m| camp.index(m)).collect();
+    let level = caravan_trade::party_level(camp, &party);
+    let ordered = |item: &str, buy: bool| {
+        draft.trade_orders.iter().find(|o| o.item == item && o.buy == buy).map_or(0, |o| o.count)
+    };
+    b.push(Row::Header(Txt::Key {
+        key: "screen.foundry_settlements.caravan_orders".into(),
+        args: vec![Txt::lit(market.name.clone())],
+    }));
+    let picked = draft.manifest.get(SILVER).copied().unwrap_or(0);
+    let avail = live.stock.get(SILVER).copied().unwrap_or(0);
+    let row = goods(
+        SILVER,
+        Txt::key("screen.foundry_settlements.caravan_silver"),
+        format!("{picked}/{avail}"),
+        vec![
+            press(Txt::lit(format!("+{SILVER_STEP}")), false, manage && picked < avail),
+            press(Txt::lit(format!("-{SILVER_STEP}")), true, manage && picked > 0),
+        ],
+    );
+    b.act(row, Click::Caravan(CaravanClick::AdjustItem { item: SILVER.to_owned(), step: SILVER_STEP, max: avail }));
+
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_order_buy")));
+    let mut wanted: Vec<(&str, u32)> = offers.iter().map(|o| (o.item.as_str(), o.lot)).collect();
+    wanted.extend(draft.trade_orders.iter().filter(|o| o.buy).map(|o| (o.item.as_str(), 1)));
+    let mut seen = BTreeSet::new();
+    for (item, lot) in wanted {
+        if !seen.insert(item) {
+            continue;
+        }
+        let count = ordered(item, true);
+        let price = caravan_trade::price_to_buy(camp, market.faction, item, lot, level);
+        let row = goods(
+            item,
+            lot_price(lot, price),
+            count.to_string(),
+            vec![
+                press(Txt::lit(format!("+{lot}")), false, manage),
+                press(Txt::lit(format!("-{lot}")), true, manage && count > 0),
+            ],
+        );
+        b.act(row, Click::Caravan(CaravanClick::Order { item: item.to_owned(), step: lot, max: u32::MAX, buy: true }));
+    }
+
+    b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_order_sell")));
+    let sellable = live.stock.iter().filter(|(item, n)| **n > 0 && *item != SILVER && kind.accepts_item(item));
+    for (item, &avail) in sellable.take(MAX_STOCK_ROWS) {
+        let count = ordered(item, false);
+        let n = avail.min(SELL_STEP);
+        let price = caravan_trade::price_to_sell(camp, market.faction, item, n, level);
+        let row = goods(
+            item,
+            lot_price(n, price),
+            format!("{count}/{avail}"),
+            vec![
+                press(Txt::lit(format!("+{SELL_STEP}")), false, manage && count < avail),
+                press(Txt::lit(format!("-{SELL_STEP}")), true, manage && count > 0),
+            ],
+        );
+        b.act(row, Click::Caravan(CaravanClick::Order { item: item.clone(), step: SELL_STEP, max: avail, buy: false }));
+    }
+    b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_order_note"), Tone::Muted));
 }
 
 fn page(camp: &Camp, viewer: u128, sub: Txt, b: Rows, scroll: u16) -> (View, Targets) {
@@ -433,12 +614,27 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
             }
         }
         CaravanClick::CyclePurpose => {
+            let markets = caravan_trade::markets(camp);
+            let center_y = camp.center[1];
             let draft = draft_mut(camp);
-            draft.purpose = match draft.purpose {
-                Purpose::Expedition { site, .. } => Purpose::Trade { site, faction: 0 },
-                Purpose::Trade { .. } => Purpose::Travel { target: draft.destination },
-                Purpose::Travel { .. } | Purpose::Rescue { .. } | Purpose::PeaceTalks { .. } => Purpose::Expedition { site: None, kind: ExpeditionKind::Scout },
-            };
+            match draft.purpose {
+                Purpose::Expedition { site, .. } => {
+                    let here = [draft.destination[0], draft.destination[2]];
+                    match markets.iter().find(|m| m.pos == here).or(markets.first()) {
+                        Some(m) => {
+                            draft.purpose = m.purpose;
+                            draft.destination = [m.pos[0], center_y, m.pos[1]];
+                        }
+                        None => draft.purpose = Purpose::Trade { site, faction: 0 },
+                    }
+                }
+                Purpose::Trade { .. } | Purpose::AllyTrade { .. } => {
+                    draft.purpose = Purpose::Travel { target: draft.destination };
+                }
+                Purpose::Travel { .. } | Purpose::Rescue { .. } | Purpose::PeaceTalks { .. } => {
+                    draft.purpose = Purpose::Expedition { site: None, kind: ExpeditionKind::Scout };
+                }
+            }
         }
         CaravanClick::ToggleMode => {
             let draft = draft_mut(camp);
@@ -460,7 +656,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 };
             }
         }
-        CaravanClick::AdjustItem { item, step } => {
+        CaravanClick::AdjustItem { item, step, max } => {
             let draft = draft_mut(camp);
             let entry = draft.manifest.entry(item.clone()).or_insert(0);
             if right {
@@ -469,7 +665,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                     draft.manifest.remove(item);
                 }
             } else {
-                *entry = entry.saturating_add(*step);
+                *entry = entry.saturating_add(*step).min((*max).max(*entry));
             }
         }
         CaravanClick::AdjustSilver { step } => {
@@ -499,6 +695,31 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
             camp.caravan_report = camp.caravan(*id).filter(|c| c.state == CaravanState::Returned).map(|c| c.id);
         }
         CaravanClick::CloseReport => camp.caravan_report = None,
+        CaravanClick::SelectMarket(purpose) => {
+            if let Some(m) = caravan_trade::market(camp, *purpose) {
+                let dest = [m.pos[0], camp.center[1], m.pos[1]];
+                let draft = draft_mut(camp);
+                draft.purpose = m.purpose;
+                draft.destination = dest;
+            }
+        }
+        CaravanClick::Order { item, step, max, buy } => {
+            let draft = draft_mut(camp);
+            if draft.purpose.is_trade() {
+                let have = draft.trade_orders.iter().find(|o| o.item == *item && o.buy == *buy).map_or(0, |o| o.count);
+                let count = if right { have.saturating_sub(*step) } else { have.saturating_add(*step).min((*max).max(have)) };
+                caravan_trade::set_order(draft, item, count, *buy);
+            }
+        }
+        CaravanClick::StallBuy { id, offer } => {
+            camp.stall_deal(player, *id, &Deal::Buy(*offer));
+        }
+        CaravanClick::StallSell { id, item } => {
+            camp.stall_deal(player, *id, &Deal::Sell { item: item.clone(), count: SELL_STEP });
+        }
+        CaravanClick::StallDone(id) => {
+            camp.close_stall(player, *id);
+        }
     }
     Some(screen)
 }

@@ -1,17 +1,18 @@
 //! RAIDS R4: raider damage rules, death, drops and the downed state, on the engine's side. The damage and
-//! drop hooks decide at once and never ask for the colony state: [`FIGHT`] is their own, never held across
-//! a host call.
+//! drop hooks decide at once and never ask for the colony state: [`FIGHT`], [`WORN`], [`WEAR`] and [`KINDS`]
+//! are their own, never held across a host call.
 
+use crate::core::body_armour::{Armour, PartWear, raider_roll};
 use crate::core::downed_fate::{HIT_WINDOW, HitCtx};
 use crate::core::raid_fate;
-use crate::core::raiders::unit_id;
-use crate::core::raids::Note;
-use crate::core::body::{Damage, HitKind};
+use crate::core::raiders::{innate_reduction, unit_id};
+use crate::core::raids::{self, Note};
+use crate::core::body::{Damage, HitKind, Rng};
 use crate::core::{Hit, Vec3};
 use mod_api::*;
-use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 /// What the surroundings may do to a raider of a running raid.
 #[derive(Clone, Copy)]
@@ -31,6 +32,20 @@ enum CapturedHit {
 static FIGHT: Mutex<BTreeMap<u32, Env>> = Mutex::new(BTreeMap::new());
 static RECENT_HITS: Mutex<BTreeMap<u32, Vec<CapturedHit>>> = Mutex::new(BTreeMap::new());
 const FIGHT_CAP: usize = 512;
+
+/// What a raider really wears and its own armour stat, kept because the damage hooks cannot read either.
+#[derive(Clone)]
+struct Worn {
+    pieces: Armour,
+    innate: f32,
+}
+
+/// By entity id.
+static WORN: Mutex<BTreeMap<u32, Worn>> = Mutex::new(BTreeMap::new());
+/// Wear the hits owe, by entity id: the tick writes equipment, a hit cannot.
+static WEAR: Mutex<Vec<(u32, PartWear)>> = Mutex::new(Vec::new());
+/// Entity type names by key: a hit only lends its attacker's key.
+static KINDS: LazyLock<Mutex<HashMap<EntityTypeKey, String>>> = LazyLock::new(Default::default);
 
 /// Damage that no rule may stop (`/kill` and the void).
 const ABSOLUTE: [&str; 2] = ["generic_kill", "out_of_world"];
@@ -98,6 +113,127 @@ fn push_hit(entity: u32, hit: CapturedHit) {
             list.remove(0);
         }
     }
+}
+
+/// The units whose armour is rolled; a tier's vanilla extras keep vanilla's.
+pub fn is_raider(kind: &str) -> bool {
+    raids::raider(kind).is_some() || kind == crate::core::turned::ENTITY
+}
+
+/// `entity_join_level`: remembers the name behind the entity's type key.
+pub fn note_kind(host: &dyn Host, entity: EntityRef, kind: &str) {
+    if let Some(key) = entity.kind(host) {
+        KINDS.lock().unwrap_or_else(|e| e.into_inner()).entry(key).or_insert_with(|| kind.to_owned());
+    }
+}
+
+/// `living_equipment_change`: keeps what each raider wears for its damage hooks.
+pub fn equipment_changed(host: &dyn ServerHost, living: LivingRef) {
+    if !is_raider(&super::kind_of(host, living.entity())) {
+        return;
+    }
+    let innate = living.attribute_base(host, "minecraft:armor").unwrap_or(0.0) as f32;
+    remember(living.id().get(), Worn { pieces: super::armour_data::worn_pieces(host, living), innate });
+}
+
+fn remember(entity: u32, worn: Worn) {
+    let mut all = WORN.lock().unwrap_or_else(|e| e.into_inner());
+    if all.len() >= FIGHT_CAP && !all.contains_key(&entity) {
+        all.pop_first();
+    }
+    all.insert(entity, worn);
+}
+
+fn worn(entity: i32) -> Option<Worn> {
+    let id = u32::try_from(entity).ok()?;
+    WORN.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned()
+}
+
+/// The armour hooks' own bookkeeping, as the re-entrancy test runs it with the state held.
+#[cfg(test)]
+pub(crate) fn armour_probe(entity: u32) {
+    remember(entity, Worn { pieces: crate::core::armour_data::ArmourRegistry::shipped().get("minecraft:iron_chestplate").into_iter().collect(), innate: 2.0 });
+    let worn = worn(entity as i32).expect("remembered");
+    let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: None, part: None, ray: None, aim: None, from: None };
+    land(entity, &worn, &mut next_rng(), &hit);
+    let _ = take_wear(entity);
+    forget(entity);
+    assert!(self::worn(entity as i32).is_none());
+}
+
+/// The raider left the level.
+pub fn forget(entity: u32) {
+    WORN.lock().unwrap_or_else(|e| e.into_inner()).remove(&entity);
+    WEAR.lock().unwrap_or_else(|e| e.into_inner()).retain(|(id, _)| *id != entity);
+}
+
+/// Vanilla's armour keeps only the raider's own stat ([`armour_roll`] does the pieces); one not seen dressed keeps it all.
+pub fn replace_worn_armour(level: &dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) {
+    let Some(worn) = worn(event.entity).filter(|_| is_raider(event.kind)) else { return };
+    let value = |id: &str| level.victim().and_then(|v| v.attribute_value(id)).unwrap_or(0.0) as f32;
+    let (total, toughness) = (value("minecraft:armor"), value("minecraft:armor_toughness"));
+    event.container.add_reduction_modifier(Reduction::Armor, move |live, vanilla| innate_reduction(vanilla, live.new_damage(), worn.innate, total, toughness));
+}
+
+/// `living_damage_pre` of a raider: the colonists' armour roll on what vanilla left.
+pub fn armour_roll(level: &mut dyn HitHost, event: &mut LivingDamagePreEvent<'_>) {
+    let blow = event.container.new_damage();
+    let Some(worn) = worn(event.entity).filter(|w| is_raider(event.kind) && !w.pieces.is_empty() && blow > 0.0) else { return };
+    let causing = level.causing();
+    let player = matches!(causing.and_then(|c| c.holder()), Some(Holder::Player(uuid)) if uuid != super::FAKE_UUID);
+    let attacker = if player {
+        Some("minecraft:player".to_owned())
+    } else {
+        causing.and_then(|c| c.kind()).and_then(|k| KINDS.lock().unwrap_or_else(|e| e.into_inner()).get(&k).cloned())
+    };
+    let weapon = causing
+        .and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten())
+        .and_then(|s| level.item_id_of(s.item()).map(str::to_owned));
+    let hit = Hit { raw: event.container.original(), fin: blow, source: event.source.damage_type.to_owned(), weapon, attacker, part: None, ray: None, aim: None, from: None };
+    let through = land(event.entity as u32, &worn, &mut next_rng(), &hit);
+    if through < blow {
+        let _ = event.container.set_new_damage(through);
+    }
+}
+
+fn next_rng() -> Rng {
+    static ROLLS: AtomicU64 = AtomicU64::new(1);
+    Rng::new(ROLLS.fetch_add(1, Ordering::Relaxed).wrapping_mul(0xD1B5_4A32_D192_ED03))
+}
+
+/// Rolls `hit` against what the raider wears and queues the struck piece's wear; what gets through.
+fn land(entity: u32, worn: &Worn, rng: &mut Rng, hit: &Hit) -> f32 {
+    let (kind, penetration) = (super::damage_types::classify(hit), super::weapon_profiles::hit_penetration(hit));
+    let (through, wear) = raider_roll(rng, &worn.pieces, &hit.source, kind, hit.fin, penetration);
+    if let Some(wear) = wear.filter(|w| worn.pieces.iter().any(|p| p.coverage.covers_body_part(w.kind))) {
+        let mut queue = WEAR.lock().unwrap_or_else(|e| e.into_inner());
+        if queue.len() < FIGHT_CAP {
+            queue.push((entity, wear));
+        }
+    }
+    through
+}
+
+fn take_wear(entity: u32) -> Vec<PartWear> {
+    let mut queue = WEAR.lock().unwrap_or_else(|e| e.into_inner());
+    let (owed, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *queue).into_iter().partition(|(id, _)| *id == entity);
+    *queue = rest;
+    owed.into_iter().map(|(_, wear)| wear).collect()
+}
+
+/// Wears a hurt raider's gear as a colonist's wears.
+fn wear_gear(host: &mut dyn ServerHost, entity: u32) {
+    let owed = take_wear(entity);
+    if owed.is_empty() {
+        return;
+    }
+    let Some(entity) = host.entity(entity) else { return };
+    let Some(level) = entity.level(&*host) else { return };
+    let Some(living) = host.living(entity) else { return };
+    for wear in owed {
+        super::armour_data::wear_struck(host, level, living, wear.kind, wear.damage);
+    }
+    equipment_changed(&*host, living);
 }
 
 /// `living_damage_post` of a raider: captures weapon info immediately without locking colony state.
@@ -200,7 +336,8 @@ pub fn apply(host: &mut dyn ServerHost, note: Note) {
             super::raid_world::each_camp(|camp| raid_fate::died(camp, uuid, kind, at, now));
         }
         Note::Captured { uuid } => super::raid_world::each_camp(|camp| raid_fate::captured(camp, uuid)),
-        Note::Hurt { .. } | Note::Joined { .. } => {}
+        Note::Hurt { entity, .. } => wear_gear(host, entity),
+        Note::Joined { .. } => {}
         Note::Thorns { attacker, amount } => {
             if let Some(attacker) = host.entity(attacker) {
                 let _ = attacker.hurt(host, "minecraft:thorns", amount, None, None);
@@ -276,11 +413,57 @@ pub fn reset() {
     if let Ok(mut recent) = RECENT_HITS.lock() {
         recent.clear();
     }
+    WORN.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    WEAR.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dressed(items: &[&str], innate: f32) -> Worn {
+        let registry = crate::core::armour_data::ArmourRegistry::shipped();
+        Worn { pieces: items.iter().map(|id| registry.get(id).unwrap()).collect(), innate }
+    }
+
+    fn sword(blow: f32) -> Hit {
+        Hit { raw: blow, fin: blow, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_sword".into()), attacker: None, part: None, ray: None, aim: None, from: None }
+    }
+
+    #[test]
+    fn a_geared_raider_without_the_stat_is_guarded_by_the_roll_alone() {
+        let geared = dressed(&["minecraft:iron_helmet", "minecraft:iron_chestplate", "minecraft:iron_leggings", "minecraft:iron_boots"], 0.0);
+        // Vanilla would take this off for the worn pieces: none of it stays.
+        assert_eq!(innate_reduction(6.0, 10.0, geared.innate, 15.0, 0.0), 0.0);
+        let mut rng = Rng::new(5);
+        let through: Vec<f32> = (0..300).map(|_| land(61_001, &geared, &mut rng, &sword(10.0))).collect();
+        assert!(through.iter().all(|t| [0.0, 5.0, 10.0].contains(t)), "one layer: deflect, halve or pass");
+        assert!([0.0, 5.0, 10.0].iter().all(|t| through.contains(t)));
+        let owed = take_wear(61_001);
+        assert!(!owed.is_empty() && owed.iter().all(|w| geared.pieces.iter().any(|p| p.coverage.covers_body_part(w.kind))));
+        assert!(take_wear(61_001).is_empty(), "owed once");
+    }
+
+    #[test]
+    fn a_shieldmaiden_with_the_stat_and_no_gear_keeps_vanillas_reduction() {
+        let bare = dressed(&[], 15.0);
+        assert_eq!(innate_reduction(4.2, 10.0, bare.innate, 15.0, 0.0), 4.2);
+        let mut rng = Rng::new(5);
+        assert!((0..100).all(|_| land(61_002, &bare, &mut rng, &sword(5.8)) == 5.8), "nothing is rolled");
+        assert!(take_wear(61_002).is_empty());
+    }
+
+    #[test]
+    fn a_raider_that_left_forgets_its_gear_and_owed_wear() {
+        let geared = dressed(&["minecraft:netherite_chestplate"], 0.0);
+        remember(61_003, geared.clone());
+        let mut rng = Rng::new(9);
+        (0..100).for_each(|_| {
+            land(61_003, &geared, &mut rng, &sword(10.0));
+        });
+        forget(61_003);
+        assert!(worn(61_003).is_none() && take_wear(61_003).is_empty());
+    }
 
     #[test]
     fn the_surroundings_wait_for_the_march_and_come_at_intervals() {

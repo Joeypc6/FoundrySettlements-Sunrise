@@ -82,6 +82,15 @@ fn nearest_held_skips_candidates_without_a_structure_or_a_holder() {
 }
 
 #[test]
+fn nearest_held_takes_the_nearer_camp_of_one_search_ring() {
+    // `/locate` walks the ring from cell (-1, -1) and stops there; the marker is by distance.
+    let west = sites::candidate(2, &SETS[2], -1, -1);
+    let north = sites::candidate(2, &SETS[2], 0, -1);
+    let both = |_: &sites::SeedSet, c: [i32; 2]| (c == west || c == north).then(|| "foundry_settlements:barbarian_camp".to_owned());
+    assert_eq!(sites::nearest_held(2, 2, [0, 64, 0], 5000, 0, both), Some((sites::centre(north), FactionKind::Barbarians)));
+}
+
+#[test]
 fn owners_follow_the_set_the_percent_and_the_seed() {
     let owner = |set: u8, structure: &str, percent: i32, cx: i32| sites::owner(9, set, cx, 4, structure, percent);
     assert_eq!(owner(1, "foundry_settlements:amazon_camp", 0, 1), Some(FactionKind::FierceTribe));

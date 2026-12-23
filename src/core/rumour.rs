@@ -567,6 +567,9 @@ pub fn trigger_betrayal(camp: &mut Camp, w: &mut dyn World, id: ColonistId, now:
     if camp.colonists[i].prisoner.is_some() {
         return Err(line!("error.foundry_settlements.captive_no_sleeper", "That colonist is not a returned sleeper."));
     }
+    if camp.colonist_away_on_caravan(i) {
+        return Err(line!("message.foundry_settlements.colonist_on_caravan", "%s is with a caravan.", camp.colonists[i].name.clone()));
+    }
     let at = w.colonist_pos(id).unwrap_or_else(|| {
         let c = camp.hall.unwrap_or(camp.center);
         [f64::from(c[0]) + 0.5, f64::from(c[1]), f64::from(c[2]) + 0.5]
