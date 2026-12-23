@@ -28,6 +28,7 @@ pub fn load(host: &dyn ServerHost, state: &mut State) -> bool {
                 .collect();
             state.power = file.power;
             state.lights = file.lights;
+            state.crypt_found |= file.crypt_found;
         }
         // An older world: the evolution the level attachment held carries over.
         Ok(Loaded::Missing) => {}
@@ -53,7 +54,7 @@ pub fn save(host: &dyn ServerHost, state: &mut State) {
         .filter(|(_, b)| !b.is_empty())
         .map(|(u, b)| (format!("{u:032x}"), b.clone()))
         .collect();
-    let file = WorldFile { version: VERSION, evolution: state.evolution.clone(), faction_clock: state.faction_clock, roster: state.roster.clone(), player_burns, power: state.power.clone(), lights: state.lights.clone() };
+    let file = WorldFile { version: VERSION, evolution: state.evolution.clone(), faction_clock: state.faction_clock, roster: state.roster.clone(), player_burns, power: state.power.clone(), lights: state.lights.clone(), crypt_found: crate::core::sealed_crypt::found(state.crypt_found, &state.camps) };
     let text = file.encode();
     if text == state.world_written {
         return;

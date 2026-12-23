@@ -4790,5 +4790,12 @@
   "screen.foundry_settlements.pen_grass": "Gras zum Fressen",
   "status.foundry_settlements.hive_nearby": "Hält Abstand zum Stock",
   "message.foundry_settlements.animal_on_caravan": "Dieses Tier ist mit einer Karawane unterwegs.",
-  "message.foundry_settlements.colonist_on_caravan": "%s ist mit einer Karawane unterwegs."
+  "message.foundry_settlements.colonist_on_caravan": "%s ist mit einer Karawane unterwegs.",
+  "recreation.foundry_settlements.feast": "Beim Koloniefest",
+  "guide.foundry_settlements.events": "Ereignisse",
+  "guide.foundry_settlements.events.0": "Zufällige gute, neutrale, schlechte und Wetterereignisse treffen deine Kolonie. Das erste kommt 3 bis 4 Tage nach Beginn des Zeitplans.",
+  "guide.foundry_settlements.events.1": "Die meisten Ereignisse schicken einen Brief in den Chat. Der Reiter Ereignisse im Rathaus behält die letzten 30, die neuesten zuerst.",
+  "guide.foundry_settlements.events.2": "/foundry event list zeigt alle Ereignisse und ihre Wartezeit. Operatoren: /foundry event fire <id> [here] löst eines aus, /foundry event next zeigt das nächste.",
+  "guide.foundry_settlements.events.3": "/foundry config: events_enabled, events_difficulty, events_min_gap_days (Tage zwischen großen Gefahren), events_threat_big, events_threat_small, events_good, events_neutral, events_weather.",
+  "guide.foundry_settlements.events.4": "events_narrator bestimmt das Tempo: steady (gleiche Abstände), rising (Gefahr wächst in ruhigen Zeiten, bis eine große zuschlägt) oder chaotic (zufällige Abstände)."
 }

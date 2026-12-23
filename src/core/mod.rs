@@ -1749,6 +1749,11 @@ pub trait World {
         let _ = (pos, open);
     }
 
+    /// Living things, players too, whose box touches the cells from `min` to `max`, with their feet.
+    fn living_in(&self, _min: Pos, _max: Pos) -> Vec<(u128, Vec3)> {
+        Vec::new()
+    }
+
     // ---- guests and trade (RC2, RC3)
     /// Spawns a guest (a `colonist` entity that is no colonist: a trader, a wanderer, a survivor)
     /// named `name` at `at`; its entity's UUID.
@@ -1816,6 +1821,16 @@ pub trait World {
     fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: event_registry::MobDisposition) -> u32 {
         let _ = (entity, at, count, disposition);
         0
+    }
+    /// Tame animals that walk in and join colony `colony`'s herd.
+    fn event_spawn_herd(&mut self, colony: u32, entity: &str, at: Pos, count: u32) -> u32 {
+        let _ = colony;
+        self.spawn_event_mobs(entity, at, count, event_registry::MobDisposition::Tame)
+    }
+    /// Tames into the herd, or maddens, one wild animal within `radius` of `near`; false when there is none.
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: event_registry::AnimalChange, seed: u64) -> bool {
+        let _ = (colony, near, radius, change, seed);
+        false
     }
     /// Spawns event items at `at` from `loot_table` or `item` (with optional `count` and sky `crates`); how many stacks dropped.
     fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {

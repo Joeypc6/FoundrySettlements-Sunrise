@@ -122,6 +122,7 @@ pub mod recipes;
 pub mod resync;
 pub mod radio_telegraph;
 pub mod roads;
+pub mod roof_collapse;
 pub mod rooms;
 pub mod screens;
 pub mod sculpture_keep;
@@ -583,9 +584,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         // EV32: one political change per world, applied once every camp has ticked.
         let politics_ready = state.rules.factions_enabled && state.roster.as_ref().is_some_and(|r| crate::core::faction_politics::ready(r, time));
         let mut politics: Option<u64> = None;
-        let mut crypt_found = camps.iter().any(|c| c.trade.events.crypt.is_some());
+        let mut crypt_found = crate::core::sealed_crypt::found(state.crypt_found, &camps);
         for mut camp in camps {
-            camp.rt.crypt_elsewhere = crypt_found && camp.trade.events.crypt.is_none();
+            // An unread `world.json` may already say the crypt is taken.
+            camp.rt.crypt_elsewhere = (crypt_found || !state.world_loaded) && camp.trade.events.crypt.is_none();
             camp.rt.politics_ready = politics_ready;
             camp.rt.caravan.allies = allies.next().unwrap_or_default();
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
@@ -725,6 +727,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state.dirty |= crate::core::faction_politics::apply(roster, &mut out, seed, time).is_some();
         }
         state.camps = out;
+        if crypt_found && !state.crypt_found {
+            state.crypt_found = true;
+            state.dirty = true;
+        }
         for p in host.players().server_players() {
             for (_, note) in camp_notices.iter().filter(|(player, _)| *player == p.uuid()) {
                 let _ = p.tell(host, lang::text(note));

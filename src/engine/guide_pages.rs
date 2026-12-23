@@ -3,7 +3,7 @@
 //! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
 
 /// Pages in reading order, with how many lines each has.
-pub const PAGES: [(&str, usize); 49] = [
+pub const PAGES: [(&str, usize); 50] = [
     ("start", 4),
     ("zones", 4),
     ("building", 5),
@@ -19,6 +19,7 @@ pub const PAGES: [(&str, usize); 49] = [
     ("filth", 4),
     ("research", 3),
     ("sites", 3),
+    ("events", 5),
     ("raids", 5),
     ("pvp", 5),
     ("captives", 6),
@@ -169,6 +170,38 @@ mod tests {
                 assert!(map[format!("guide.foundry_settlements.medicine.{n}")].is_string(), "{lang} line {n}");
             }
             assert!(map[format!("guide.foundry_settlements.medicine.{lines}")].is_null(), "{lang} has an unlisted line");
+        }
+    }
+
+    #[test]
+    fn events_guide_page_is_complete_and_names_real_rules_in_every_locale() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        let lines = PAGES.iter().find(|p| p.0 == "events").expect("events page").1;
+        let rules = [
+            ("events_enabled", "false"),
+            ("events_difficulty", "hard"),
+            ("events_min_gap_days", "3"),
+            ("events_narrator", "rising"),
+            ("events_threat_big", "false"),
+            ("events_threat_small", "false"),
+            ("events_good", "false"),
+            ("events_neutral", "false"),
+            ("events_weather", "false"),
+        ];
+        for lang in ["en_us.json", "de_de.json", "ar_sa.json", "tr_tr.json"] {
+            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            assert!(map["guide.foundry_settlements.events"].is_string(), "{lang} title");
+            let text: String = (0..lines)
+                .map(|n| map[format!("guide.foundry_settlements.events.{n}")].as_str().unwrap_or_else(|| panic!("{lang} line {n}")))
+                .collect();
+            assert!(map[format!("guide.foundry_settlements.events.{lines}")].is_null(), "{lang} has an unlisted line");
+            for (key, value) in rules {
+                assert!(crate::core::rules::Rules::default().set(key, value).is_ok(), "{key} is not a rule");
+                assert!(text.contains(key), "{lang} does not name {key}");
+            }
+            for style in crate::core::narrator_styles::CHOICES {
+                assert!(text.contains(style), "{lang} does not name {style}");
+            }
         }
     }
 

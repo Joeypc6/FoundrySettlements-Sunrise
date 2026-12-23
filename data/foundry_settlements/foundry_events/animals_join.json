@@ -12,6 +12,7 @@
     {
       "type": "spawn_mobs",
       "entity": "minecraft:sheep",
+      "also": ["minecraft:cow", "minecraft:pig", "minecraft:chicken", "minecraft:wolf"],
       "count": [2, 5],
       "disposition": "tame",
       "at": "edge"
