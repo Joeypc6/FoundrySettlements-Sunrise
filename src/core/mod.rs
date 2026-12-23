@@ -1175,6 +1175,10 @@ pub trait World {
     fn container(&self, p: Pos) -> Option<Counts>;
     /// The stacks without component changes; a world without item components has only those.
     fn plain_container(&self, p: Pos) -> Option<Counts> { self.container(p) }
+    /// The most uses left on a stack of `item` in `p`; `None` where it does not wear out.
+    fn durability_left(&self, _p: Pos, _item: &str) -> Option<u32> { None }
+    /// `take`, the stacks with the most uses left first.
+    fn take_sturdiest(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.take(c, from, face, item, n) }
     /// The stacks in `p` that have lost durability; a world without item components has none.
     fn worn_container(&self, _p: Pos) -> Option<Counts> { None }
     fn worn_cargo(&self, _c: ColonistId, _item: &str) -> u32 { 0 }

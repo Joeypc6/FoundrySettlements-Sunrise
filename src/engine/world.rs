@@ -1404,6 +1404,15 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
     }
 }
 
+/// Uses a stack has left; `None` for one that does not wear out.
+fn uses_left(host: &dyn Host, res: &ItemResource) -> Option<u32> {
+    let max = match res.value(host, &ComponentId::new("minecraft:max_damage")?) {
+        Some(Tag::Int(n)) => u32::try_from(n).ok()?,
+        _ => return None,
+    };
+    Some(max.saturating_sub(res.to_stack(1)?.damage()))
+}
+
 impl SunriseWorld<'_, '_> {
     fn contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
@@ -1431,7 +1440,8 @@ impl SunriseWorld<'_, '_> {
         Some(counts)
     }
 
-    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool, worn: bool) -> Result<u32, Reason> {
+    #[allow(clippy::too_many_arguments)]
+    fn take_matching(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32, plain: bool, worn: bool, sturdy: bool) -> Result<u32, Reason> {
         let level = self.level;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let cargo = self.cargo.entry(uuid).or_default();
@@ -1441,8 +1451,11 @@ impl SunriseWorld<'_, '_> {
             let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
             let mut left = n;
             // Clean pieces first, tainted armour only when no other is left.
-            let size = cap.size(host);
-            for (tainted, i) in [false, true].into_iter().flat_map(|t| (0..size).map(move |i| (t, i))) {
+            let mut order: Vec<_> = (0..cap.size(host)).collect();
+            if sturdy {
+                order.sort_by_cached_key(|&i| std::cmp::Reverse(cap.resource(host, i).and_then(|res| uses_left(host, &res))));
+            }
+            for (tainted, i) in [false, true].into_iter().flat_map(|t| order.iter().map(move |&i| (t, i))) {
                 if left == 0 {
                     break;
                 }
@@ -1985,6 +1998,27 @@ impl World for SunriseWorld<'_, '_> {
         self.contents(p, false, true)
     }
 
+    fn durability_left(&self, p: Pos, item: &str) -> Option<u32> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let cap = self.level.capability(host, &ITEMS, p, None)?;
+        let mut best: Option<u32> = None;
+        for i in 0..cap.size(host) {
+            if cap.amount(host, i) == 0 {
+                continue;
+            }
+            let Some(res) = cap.resource(host, i) else { continue };
+            if super::state::logical_item_id(host, &res).as_deref() == Some(item) {
+                best = best.max(uses_left(host, &res));
+            }
+        }
+        best
+    }
+
+    fn take_sturdiest(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.take_matching(c, from, face, item, n, false, false, true)
+    }
+
     fn worn_cargo(&self, c: ColonistId, item: &str) -> u32 {
         let Some(cargo) = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)) else { return 0 };
         let host = self.host.borrow();
@@ -1992,7 +2026,7 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn take_worn(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.take_matching(c, from, face, item, n, false, true)
+        self.take_matching(c, from, face, item, n, false, true, false)
     }
 
     fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 {
@@ -2086,11 +2120,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.take_matching(c, from, face, item, n, false, false)
+        self.take_matching(c, from, face, item, n, false, false, false)
     }
 
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        self.take_matching(c, from, face, item, n, true, false)
+        self.take_matching(c, from, face, item, n, true, false, false)
     }
 
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {

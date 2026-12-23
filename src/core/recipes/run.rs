@@ -13,14 +13,29 @@ use crate::core::{ColonistId, Counts, FUELS, Face, Pos, Reason, World, manhattan
 const POLL_TICKS: u32 = 20;
 const SLOT_MAX: u64 = 64;
 const MAX_RUNS_OPEN: usize = 16;
-/// Stations whose recipes go through container slots.
-const SLOT_MACHINES: [&str; 5] = [
-    "minecraft:furnace",
-    "minecraft:blast_furnace",
-    "minecraft:smoker",
-    "powah:energizing_orb",
-    "ae2:inscriber",
+const ENERGIZING_ORB: &str = "powah:energizing_orb";
+/// Stations whose recipes go through container slots; `true` where they need power their recipes may not name.
+pub(crate) const SLOT_MACHINES: [(&str, bool); 6] = [
+    ("minecraft:furnace", false),
+    ("minecraft:blast_furnace", false),
+    ("minecraft:smoker", false),
+    (ENERGIZING_ORB, true),
+    ("ae2:inscriber", true),
+    ("ae2:charger", true),
 ];
+
+fn needs_power(machine: &str, recipe: &Recipe) -> bool {
+    recipe.energy.is_some_and(|e| e > 0) || SLOT_MACHINES.contains(&(machine, true))
+}
+
+/// The orb matches by occupied slot and clears every slot, so a stacked input is lost or never matches.
+fn one_per_slot(machine: &str, inputs: &BTreeMap<String, u64>) -> Result<(), BatchError> {
+    if machine == ENERGIZING_ORB && inputs.values().any(|&n| n > 1) {
+        Err(BatchError::Unsupported)
+    } else {
+        Ok(())
+    }
+}
 
 /// One batch for one machine: what goes in, what must come out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,13 +97,14 @@ impl MachineBatch {
         if inputs.is_empty() || outputs.is_empty() {
             return Err(BatchError::Unsupported);
         }
+        one_per_slot(&machine, &inputs)?;
         Ok(Self {
+            powered: needs_power(&machine, recipe),
             machine,
             inputs: slots(inputs)?,
             reusable: slots(reusable)?,
             outputs,
             ticks: recipe.time_ticks.unwrap_or(200).saturating_mul(step.runs),
-            powered: recipe.energy.is_some_and(|e| e > 0),
         })
     }
 
@@ -110,7 +126,7 @@ impl MachineBatch {
             .as_ref()
             .map(|s| s.0.as_str())
             .ok_or(BatchError::NotAMachine)?;
-        if !SLOT_MACHINES.contains(&machine) {
+        if !SLOT_MACHINES.iter().any(|m| m.0 == machine) {
             return Err(BatchError::NotAMachine);
         }
         let total = |amount: Option<u64>| {
@@ -156,13 +172,14 @@ impl MachineBatch {
         if inputs.is_empty() || outputs.is_empty() {
             return Err(BatchError::Unsupported);
         }
+        one_per_slot(machine, &inputs)?;
         Ok(Self {
             machine: machine.to_owned(),
             inputs: slots(inputs)?,
             reusable: slots(reusable)?,
             outputs,
             ticks: recipe.time_ticks.unwrap_or(200).saturating_mul(runs),
-            powered: recipe.energy.is_some_and(|e| e > 0),
+            powered: needs_power(machine, recipe),
         })
     }
 
@@ -438,9 +455,14 @@ impl Camp {
             .ok_or(Reason::NoStorageSpace)?;
         if !entry.cancelled {
             if !entry.loaded {
-                for (item, n) in entry.to_load() {
+                let (tools, used): (Vec<_>, Vec<_>) = entry
+                    .to_load()
+                    .into_iter()
+                    .partition(|(item, _)| batch.reusable.iter().any(|(tool, _)| tool == item));
+                for (item, n) in used {
                     self.fetch(w, &item, n, at, cargo, stages, reserved)?;
                 }
+                self.fetch_tools(w, &tools, at, cargo, stages, reserved)?;
                 entry.fuel = None;
             }
             let waiting = batch.inputs.iter().any(|(i, _)| inside.contains_key(i));

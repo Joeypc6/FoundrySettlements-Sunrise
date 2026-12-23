@@ -215,7 +215,8 @@ fn operation_kind(kind: &str, station: &BlockId, step: usize) -> Option<Operatio
         | ("minecraft:campfire_cooking", "minecraft:campfire")
         | ("minecraft:stonecutting", "minecraft:stonecutter")
         | ("powah:energizing", "powah:energizing_orb")
-        | ("ae2:inscriber", "ae2:inscriber") => Some(OperationKind::MachineRun { step }),
+        | ("ae2:inscriber", "ae2:inscriber")
+        | ("ae2:charger", "ae2:charger") => Some(OperationKind::MachineRun { step }),
         _ => None,
     }
 }
