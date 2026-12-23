@@ -267,7 +267,7 @@ pub(crate) fn civilian_keep_out(camp: &Camp, c: &Colonist, job: &Job) -> bool {
     keeps_out(camp, c, job.at) || matches!(job.detail, Detail::Rescue { to } if keeps_out(camp, c, to))
 }
 
-pub(crate) use clear::{barred, civil_walk, hive_free};
+pub(crate) use clear::{barred, civil_walk, forbids, hive_free, near_hive};
 
 pub(crate) fn keeps_out(camp: &Camp, c: &Colonist, at: Pos) -> bool {
     clear::keeps_out(camp, c, at)

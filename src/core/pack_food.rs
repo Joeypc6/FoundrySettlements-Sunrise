@@ -111,6 +111,7 @@ impl Camp {
         let (src, item, n) = stock
             .into_iter()
             .filter(|(p, ..)| manhattan(*p, here) <= HOME_RANGE && !self.rt.reach.blocks(id, *p) && !self.rt.no_path.contains_key(&(id, *p)))
+            .filter(|(p, ..)| !super::infest::forbids(self, c, *p))
             .min_by_key(|(p, ..)| manhattan(*p, here))?;
         Some((src, item, n.min(want - carried)))
     }

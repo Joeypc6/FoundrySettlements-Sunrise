@@ -1,3 +1,4 @@
+use super::super::body::{Damage, HERBAL_MEDICINE, Kind, Side};
 use super::super::infest::{HIVE_BLOCK, Site, SiteKind};
 use super::*;
 
@@ -237,4 +238,174 @@ fn a_civilian_flees_hive_insects_it_would_otherwise_fight() {
         assert!(run(&mut camp, &mut m, 100, |c, _| reacted(c).is_some()));
         assert_eq!(reacted(&camp), Some(hive));
     }
+}
+
+/// Outside the keep-out, within eating range of home.
+const SAFE: Pos = [-22, 64, 0];
+
+/// `STOCK` lies under the hive's keep-out; this adds a second store clear of it.
+fn safe_store(camp: &mut Camp, m: &mut Mock) {
+    m.containers.insert(SAFE, Counts::new());
+    camp.rt.stockpiles = vec![STOCK, SAFE];
+}
+
+fn takes(camp: &mut Camp, m: &Mock, job: &jobs::Job) -> usize {
+    let task = camp.stage_job(0, job, m, 1).unwrap();
+    task.stages.iter().filter(|s| matches!(s.action, jobs::Action::Take { .. })).count()
+}
+
+#[test]
+fn a_job_far_from_the_hive_is_staged_without_the_restock_stop() {
+    // Meals, then medicine.
+    for item in ["minecraft:bread", HERBAL_MEDICINE] {
+        let mut m = Mock::default();
+        let mut camp = civilian(&mut m);
+        m.cargo.clear();
+        camp.rt.stockpiles = vec![STOCK];
+        stock(&mut m, item, 20);
+        let job = jobs::Job { key: JobKey::Patrol { post: 0 }, at: [500, 64, 0], urgent: false, detail: jobs::Detail::Patrol };
+        assert_eq!(takes(&mut camp, &m, &job), 0, "{item}");
+        assert!(camp.rt.reserved.is_empty());
+        camp.infest_sites.clear();
+        assert_eq!(takes(&mut camp, &m, &job), 1, "{item}");
+    }
+}
+
+#[test]
+fn a_doctor_tends_far_from_the_hive_bare_handed_when_the_medicine_is_by_it() {
+    let mut m = Mock::default();
+    let mut camp = guards(2, &mut m);
+    camp.colonists[0].hired = None;
+    camp.colonists[0].priorities = Priorities::starting();
+    camp.colonists[0].priorities.set(Work::Doctor, 1);
+    m.cargo.clear();
+    camp.rt.stockpiles = vec![STOCK];
+    stock(&mut m, HERBAL_MEDICINE, 5);
+    let patient = camp.colonists[1].id;
+    m.pos.insert(patient, [40.5, 64.0, 3.5]);
+    let torso = camp.colonists[1].body.find(Kind::Torso, Side::Center).unwrap();
+    camp.colonists[1].body.hurt(torso, 8.0, Damage::Cut);
+    let job = jobs::Job { key: JobKey::Treat { patient: patient.0 }, at: FAR, urgent: true, detail: jobs::Detail::Treat { medicine: HERBAL_MEDICINE.into() } };
+    assert_eq!(takes(&mut camp, &m, &job), 0);
+    camp.infest_sites.clear();
+    camp.rt.reserved.clear();
+    assert!(takes(&mut camp, &m, &job) > 0);
+}
+
+#[test]
+fn a_colonist_eats_from_the_safe_store_and_else_from_its_own_pack() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    m.cargo.clear();
+    safe_store(&mut camp, &mut m);
+    stock(&mut m, "minecraft:bread", 4);
+    add(m.containers.get_mut(&SAFE).unwrap(), "minecraft:bread", 4);
+    camp.colonists[0].hunger = 1.0;
+    let task = camp.plan_eat(0, &m, 1).unwrap();
+    assert_eq!(task.reserved, vec![(SAFE, "minecraft:bread".to_owned(), 1)]);
+    // Now the only store is the one by the hive.
+    camp.rt.reserved.clear();
+    m.containers.get_mut(&SAFE).unwrap().clear();
+    add(m.cargo.entry(camp.colonists[0].id).or_default(), "minecraft:bread", 1);
+    let task = camp.plan_eat(0, &m, 1).unwrap();
+    assert!(task.reserved.is_empty());
+    assert!(matches!(task.stages.front().map(|s| &s.action), Some(jobs::Action::Eat { .. })));
+}
+
+#[test]
+fn a_carrier_brings_a_patient_the_meal_from_the_safe_store() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    m.cargo.clear();
+    safe_store(&mut camp, &mut m);
+    stock(&mut m, "minecraft:bread", 4);
+    let carrier = Some(camp.colonists[0].id);
+    assert!(camp.patient_meal(&m, carrier, FAR, 0).is_none());
+    add(m.containers.get_mut(&SAFE).unwrap(), "minecraft:bread", 4);
+    assert_eq!(camp.patient_meal(&m, carrier, FAR, 0).and_then(|meal| meal.0), Some(SAFE));
+}
+
+#[test]
+fn rescue_sickbed_and_sleep_use_the_second_safe_bed() {
+    const BY_HIVE: Pos = [6, 64, 3];
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    camp.rt.beds = vec![BY_HIVE, SAFE];
+    camp.rt.doctor_beds = vec![BY_HIVE, SAFE];
+    assert_eq!(camp.rescue_dest(&camp.colonists[0], FAR), Some(SAFE));
+    let sick = camp.plan_sickbed(0, 1).unwrap();
+    assert_eq!(sick.stages.front().map(|s| s.at), Some(SAFE));
+    assert_eq!(camp.colonists[0].sickbed, Some(SAFE));
+
+    camp.colonists[0].sickbed = None;
+    camp.rt.doctor_beds.clear();
+    camp.rt.home_beds = vec![BY_HIVE, SAFE];
+    camp.colonists[0].bed = Some(BY_HIVE);
+    let sleep = camp.plan_sleep(0, 1).unwrap();
+    assert_eq!(sleep.stages.front().map(|s| s.at), Some(SAFE));
+    assert_eq!(camp.colonists[0].bed, Some(SAFE));
+
+    // With no safe bed, its own stays its own, and a guard may still be told to carry there.
+    camp.rt.beds = vec![BY_HIVE];
+    camp.rt.home_beds = vec![BY_HIVE];
+    camp.colonists[0].bed = Some(BY_HIVE);
+    assert!(camp.plan_sleep(0, 1).is_none());
+    assert_eq!(camp.colonists[0].bed, Some(BY_HIVE));
+    assert_eq!(camp.rescue_dest(&camp.colonists[0], FAR), Some(BY_HIVE));
+}
+
+#[test]
+fn one_civilians_hive_refusal_with_task_queue_off_does_not_block_a_guard() {
+    let mut m = Mock::default();
+    let mut camp = guards(2, &mut m);
+    m.cargo.clear();
+    camp.colonists[0].hired = None;
+    camp.colonists[0].priorities = Priorities::starting();
+    camp.colonists[0].priorities.set(Work::Research, 1);
+    camp.colonists[1].priorities.set(Work::Research, 1);
+    camp.rt.rules.task_queue = false;
+    camp.rt.stockpiles = vec![STOCK];
+    stock(&mut m, "minecraft:paper", 4);
+    let key = JobKey::Study { desk: FAR };
+    camp.rt.board = vec![jobs::Job { key: key.clone(), at: FAR, urgent: false, detail: jobs::Detail::Study }];
+    camp.rt.last_plan = Some(m.time);
+    camp.rt.replan = false;
+    camp.tick(&mut m);
+    let (civilian, guard) = (camp.colonists[0].id, camp.colonists[1].id);
+    assert!(camp.rt.backoff.is_empty());
+    assert_eq!(camp.rt.claims.get(&key), Some(&guard));
+    assert!(camp.retry_later(civilian, &key) && !camp.retry_later(guard, &key));
+    m.advance();
+    camp.tick(&mut m);
+    assert!(camp.retry_later(civilian, &key), "held past the next tick");
+}
+
+#[test]
+fn overflow_cargo_goes_to_the_safe_store() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    m.cargo.clear();
+    safe_store(&mut camp, &mut m);
+    m.overflow.insert(camp.colonists[0].id, vec![("minecraft:dirt".into(), Some(vec![1]))]);
+    camp.rt.last_plan = Some(m.time);
+    camp.rt.replan = false;
+    camp.tick(&mut m);
+    let to = camp.colonists[0].task.as_ref().and_then(|t| t.stages.front()).map(|s| s.at);
+    assert_eq!(to, Some(SAFE), "{}", camp.colonists[0].status);
+}
+
+#[test]
+fn a_haul_far_from_the_hive_takes_no_further_stack_from_under_it() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    m.cargo.clear();
+    safe_store(&mut camp, &mut m);
+    camp.rt.rules.task_queue = false;
+    for (handle, x) in [(1, 18.5), (2, 14.5)] {
+        m.loose.push(Loose { handle, item: "minecraft:dirt".into(), count: 1, pos: [x, 64.0, 3.5] });
+    }
+    let job = jobs::Job { key: JobKey::Collect { handle: 1 }, at: [18, 64, 3], urgent: false, detail: jobs::Detail::Collect { item: "minecraft:dirt".into() } };
+    assert!(camp.stage_job(0, &job, &m, 1).unwrap().extra.is_empty());
+    camp.infest_sites.clear();
+    assert_eq!(camp.stage_job(0, &job, &m, 1).unwrap().extra, vec![JobKey::Collect { handle: 2 }]);
 }

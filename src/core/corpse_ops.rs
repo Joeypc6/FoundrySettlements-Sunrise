@@ -118,7 +118,7 @@ impl Camp {
                 }
             }
             Some(out) => {
-                if let Some(dest) = self.rt.stockpiles.iter().copied().min_by_key(|s| super::manhattan(*s, at)) {
+                if let Some(dest) = self.rt.stockpiles.iter().copied().filter(|s| !self.hive_hides(*s)).min_by_key(|s| super::manhattan(*s, at)) {
                     stages.push(Stage::new(dest, Action::Put { to: dest, face: super::Face::Up, item: out, count: 1 }));
                 }
             }

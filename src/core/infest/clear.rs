@@ -169,11 +169,15 @@ fn set_stages(camp: &mut Camp, i: usize, stages: Vec<Stage>, now: u64) {
 
 /// Whether a place these stages still walk to lies in a keep-out `c` may not enter; in-place actions walk nowhere.
 pub(crate) fn barred<'a>(camp: &Camp, c: &Colonist, stages: impl IntoIterator<Item = &'a Stage>) -> bool {
-    !c.drafted
-        && stages
-            .into_iter()
-            .filter(|s| !matches!(s.action, Action::Eat { .. } | Action::Equip { .. } | Action::Unequip { .. }))
-            .any(|s| keeps_out(camp, c, s.at))
+    stages
+        .into_iter()
+        .filter(|s| !matches!(s.action, Action::Eat { .. } | Action::Equip { .. } | Action::Unequip { .. }))
+        .any(|s| forbids(camp, c, s.at))
+}
+
+/// Whether `c` may not be sent to `at`: a hive keeps it away and no player drafted it.
+pub(crate) fn forbids(camp: &Camp, c: &Colonist, at: Pos) -> bool {
+    !c.drafted && keeps_out(camp, c, at)
 }
 
 /// Gives a freshly planned errand back, with its reservations released, when it leads into a keep-out.
@@ -190,7 +194,7 @@ pub(crate) fn hive_free(camp: &mut Camp, i: usize, task: Task) -> Option<Task> {
 /// A walk that is no task (a break, a prison round, a carry): a civilian stops short of a keep-out.
 pub(crate) fn civil_walk(camp: &Camp, i: usize, w: &mut dyn World, to: Pos, speed: f64) {
     let c = &camp.colonists[i];
-    if !c.drafted && keeps_out(camp, c, to) {
+    if forbids(camp, c, to) {
         w.stop(c.id);
     } else {
         w.walk_to(c.id, to, speed);
@@ -276,7 +280,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     }
 }
 
-fn near_hive(camp: &Camp, at: Pos) -> bool {
+pub(crate) fn near_hive(camp: &Camp, at: Pos) -> bool {
     let reach = i64::from(KEEP_OUT_RADIUS).pow(2);
     let near = |p: Pos| (0..3).map(|k| (i64::from(p[k]) - i64::from(at[k])).pow(2)).sum::<i64>() <= reach;
     camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && near(s.pos))

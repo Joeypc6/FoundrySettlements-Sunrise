@@ -434,6 +434,7 @@ impl Camp {
             .stockpiles
             .iter()
             .copied()
+            .filter(|p| !self.hive_hides(*p))
             .min_by_key(|p| manhattan(*p, at))
             .ok_or(Reason::NoStorageSpace)?;
         if !entry.cancelled {

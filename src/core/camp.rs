@@ -829,6 +829,10 @@ pub struct Runtime {
     pub no_room: HashMap<(Pos, String), u64>,
     /// The colonist storage is being chosen for (set while it steps or is dispatched).
     pub acting: Option<ColonistId>,
+    /// Set when a hive kept the acting colonist from a store that was wanted.
+    pub(crate) hive_hid: std::cell::Cell<bool>,
+    /// Jobs a hive keeps a colonist from, until when; held with task_queue off too.
+    pub(crate) hive_wait: HashMap<ColonistId, HashMap<JobKey, u64>>,
     /// When garments last wore.
     pub last_wear: Option<u64>,
     /// When each colonist last looked through the wardrobe and found nothing to change.
@@ -2252,8 +2256,8 @@ impl Camp {
     fn nearest_source(&self, w: &dyn World, near: Pos, extra: &[Pos], count: impl Fn(Pos) -> u32) -> Option<(Pos, u32)> {
         extra.iter().chain(self.rt.stockpiles.iter())
             .filter(|&&p| !self.rt.stockpiles.contains(&p) || !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
-            .filter(|&&p| self.reachable(p))
             .filter_map(|&p| { let n = count(p); (n > 0).then_some((p, n)) })
+            .filter(|&(p, _)| self.reachable(p))
             .min_by_key(|(p, _)| manhattan(*p, near))
     }
 
@@ -2280,11 +2284,11 @@ impl Camp {
         extra
             .iter()
             .chain(stock.iter())
-            .filter(|&&p| self.reachable(p))
             .filter_map(|&p| {
                 let n = self.available_for_order(w, p, item, order);
                 (n > 0).then_some((p, n))
             })
+            .filter(|&(p, _)| self.reachable(p))
             .min_by_key(|(p, _)| manhattan(*p, near))
     }
 
@@ -2302,14 +2306,35 @@ impl Camp {
     pub(crate) fn source_ranked_in<R: Ord>(&self, w: &dyn World, from: Vec<Pos>, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
         from.into_iter()
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
-            .filter(|(p, k)| self.reachable(*p) && self.available(w, *p, k) > 0)
+            .filter(|(p, k)| self.available(w, *p, k) > 0)
             .filter_map(|(p, k)| rank(p, &k).map(|r| (p, k, r)))
+            .filter(|s| self.reachable(s.0))
             .min_by(|a, b| b.2.cmp(&a.2).then_with(|| manhattan(a.0, near).cmp(&manhattan(b.0, near))))
     }
 
-    /// Whether the acting colonist has not lately failed to walk to the container at `p`.
+    /// Whether the acting colonist may use the container at `p`: no hive by it, and no walk there lately failed.
     pub(crate) fn reachable(&self, p: Pos) -> bool {
-        self.rt.acting.is_none_or(|c| !self.rt.no_path.contains_key(&(c, p)) && !self.rt.reach.blocks(c, p))
+        !self.hive_hides(p) && self.rt.acting.is_none_or(|c| !self.rt.no_path.contains_key(&(c, p)) && !self.rt.reach.blocks(c, p))
+    }
+
+    /// Whether a hive keeps the acting colonist from the store at `p`; remembered, so a shortage names the hive.
+    pub(crate) fn hive_hides(&self, p: Pos) -> bool {
+        let hidden = !self.infest_sites.is_empty()
+            && self.rt.acting.and_then(|id| self.index(id)).is_some_and(|i| super::infest::forbids(self, &self.colonists[i], p));
+        if hidden {
+            self.rt.hive_hid.set(true);
+        }
+        hidden
+    }
+
+    /// Unreserved stockpile `item` colonist `i` may fetch: [`Camp::stock`] less what lies by a hive.
+    pub(crate) fn stock_for(&self, i: usize, w: &dyn World, item: &str) -> u32 {
+        let c = &self.colonists[i];
+        self.supply_containers(w)
+            .into_iter()
+            .filter(|p| self.rt.stockpiles.contains(p) && !super::infest::forbids(self, c, *p))
+            .map(|p| self.available(w, p, item))
+            .sum()
     }
 
     /// Unreserved stock of `item` across the stockpile.
@@ -5730,12 +5755,12 @@ impl Camp {
     /// Another worker may already have the missing block in hand.
     pub(super) fn defer_shortage(&mut self, i: usize, key: &JobKey, reason: &Reason, now: u64) -> bool {
         let id = self.colonists[i].id;
-        if !self.rt.rules.task_queue { return false; }
         // The keep-out bars this colonist, not the job: a guard may still take it.
         if *reason == Reason::HiveNearby {
-            self.rt.retry_after.entry(id).or_default().insert(key.clone(), now + PLAN_EVERY);
+            self.rt.hive_wait.entry(id).or_default().insert(key.clone(), now + PLAN_EVERY);
             return true;
         }
+        if !self.rt.rules.task_queue { return false; }
         if *reason == Reason::NoPath {
             if self.rt.reach.deferred.remove(&(id, key.clone())) {
                 self.rt.dispatch_now = true;
@@ -5794,6 +5819,8 @@ impl Camp {
                                 assigned += 1;
                                 continue;
                             }
+                            // Only the keep-out spares the job: anything else backs it off for all.
+                            Err(Reason::HiveNearby) => { self.defer_shortage(i, &job.key, &Reason::HiveNearby, now); }
                             Err(reason) => { self.rt.backoff.insert(job.key, (now + BACKOFF_TICKS, reason)); }
                         }
                     }
@@ -6170,6 +6197,19 @@ impl Camp {
 
     /// Turns a job into stages, reserving the stock it will take.
     pub(crate) fn stage_job(&mut self, i: usize, job: &Job, w: &dyn World, now: u64) -> Result<Task, Reason> {
+        let prior = self.rt.acting.replace(self.colonists[i].id);
+        self.rt.hive_hid.set(false);
+        let staged = self.stage_job_acting(i, job, w, now);
+        self.rt.acting = prior;
+        let waits_on_route = || self.rt.reach.deferred.contains(&(self.colonists[i].id, job.key.clone()));
+        match staged {
+            // What it lacks lies by a hive: that bars this colonist, not the job.
+            Err(Reason::WaitingFor(_) | Reason::NoTool(_) | Reason::NoPath | Reason::NoStorageSpace | Reason::NoFood) if self.rt.hive_hid.get() && !waits_on_route() => Err(Reason::HiveNearby),
+            staged => staged,
+        }
+    }
+
+    fn stage_job_acting(&mut self, i: usize, job: &Job, w: &dyn World, now: u64) -> Result<Task, Reason> {
         if needs_working_hand(&job.detail) {
             super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
         }
@@ -6183,6 +6223,8 @@ impl Camp {
         let tends = matches!(job.detail, Detail::Treat { .. });
         if tends {
             self.restock_medicine(i, w, job, &mut cargo, &mut stages, &mut reserved, &[]);
+            // An optional stop passed over is no shortage.
+            self.rt.hive_hid.set(false);
         }
         let job_order_id = match job.key {
             JobKey::Place { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } => Some(order),
@@ -6376,7 +6418,7 @@ impl Camp {
             }
             Detail::CookUnload { output, count } | Detail::SmeltUnload { output, count } => {
                 let station = job.at;
-                let dest = self.rt.stockpiles.iter().copied().min_by_key(|p| manhattan(*p, station)).ok_or(Reason::NoStorageSpace)?;
+                let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, station)).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(station, Action::Take { from: station, face: Face::Down, item: output.clone(), count: *count, plain: false }));
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: output.clone(), count: *count }));
             }
@@ -6516,6 +6558,7 @@ impl Camp {
             .into_iter()
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0)
+            .filter(|(p, _)| !super::infest::forbids(self, &self.colonists[i], *p))
             .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
         // The pack is eaten away from the stores; beside one, it is saved.
         let at_home = stock.as_ref().is_some_and(|(p, _)| !blocked(*p) && manhattan(*p, here) <= super::pack_food::HOME_RANGE);
@@ -6695,7 +6738,7 @@ impl Camp {
     pub(crate) fn plan_sickbed(&mut self, i: usize, now: u64) -> Option<Task> {
         let held: Vec<Pos> = self.colonists.iter().enumerate().filter(|(j, _)| *j != i).filter_map(|(_, c)| c.sickbed).collect();
         // FIRE-F4: not one in a burning room.
-        let free = self.hospital_beds().into_iter().find(|b| !held.contains(b) && !self.burning_near(*b));
+        let free = self.hospital_beds().into_iter().find(|b| !held.contains(b) && !self.burning_near(*b) && !super::infest::forbids(self, &self.colonists[i], *b));
         match free {
             Some(bed) => {
                 self.colonists[i].sickbed = Some(bed);
@@ -6710,10 +6753,14 @@ impl Camp {
     }
 
     pub(crate) fn plan_sleep(&mut self, i: usize, now: u64) -> Option<Task> {
-        let bed = match self.colonists[i].bed {
-            Some(b) if self.rt.home_beds.contains(&b) && self.rt.beds.contains(&b) || self.rt.legacy_bed_claims.contains(&b) && self.rt.beds.iter().any(|p| manhattan(*p, b) <= 1) => b,
-            _ => {
-                self.colonists[i].bed = None;
+        let own = self.colonists[i].bed.filter(|b| self.rt.home_beds.contains(b) && self.rt.beds.contains(b) || self.rt.legacy_bed_claims.contains(b) && self.rt.beds.iter().any(|p| manhattan(*p, *b) <= 1));
+        if own.is_none() {
+            self.colonists[i].bed = None;
+        }
+        // An own bed by a hive stays theirs unless a safe one is free.
+        let bed = match own.filter(|&b| !super::infest::forbids(self, &self.colonists[i], b)) {
+            Some(b) => b,
+            None => {
                 // Hospital beds are not anyone's own.
                 let mut taken: Vec<Pos> = self.colonists.iter().filter_map(|c| c.bed).collect();
                 taken.extend(self.hospital_beds());
@@ -6726,6 +6773,7 @@ impl Camp {
                     // An old claim may name the other half of a listed bed.
                     self.rt.beds.contains(b) && !taken.iter().any(|t| t == b || !self.rt.home_beds.contains(t) && manhattan(*t, *b) <= 1)
                         && (mate_of(*b).and_then(holder_of).is_none() || shares(*b))
+                        && !super::infest::forbids(self, &self.colonists[i], *b)
                 }).min_by_key(|b| !shares(*b))?;
                 self.colonists[i].bed = Some(free);
                 free

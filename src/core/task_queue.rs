@@ -397,7 +397,8 @@ impl Camp {
     }
 
     pub(crate) fn retry_later(&self, id: ColonistId, key: &JobKey) -> bool {
-        self.rt.rules.task_queue && self.rt.retry_after.get(&id).is_some_and(|jobs| jobs.contains_key(key))
+        self.rt.hive_wait.get(&id).is_some_and(|jobs| jobs.contains_key(key))
+            || self.rt.rules.task_queue && self.rt.retry_after.get(&id).is_some_and(|jobs| jobs.contains_key(key))
     }
 
     /// Whether a player took `key` out of colonist `id`'s queue a moment ago.
@@ -741,10 +742,12 @@ impl Camp {
 
     /// End of the tick: scores the follow-ups, counts idle builders and reports to the log.
     pub(crate) fn queue_tally(&mut self, now: u64) {
-        self.rt.retry_after.retain(|_, jobs| {
-            jobs.retain(|_, until| now < *until);
-            !jobs.is_empty()
-        });
+        for waits in [&mut self.rt.retry_after, &mut self.rt.hive_wait] {
+            waits.retain(|_, jobs| {
+                jobs.retain(|_, until| now < *until);
+                !jobs.is_empty()
+            });
+        }
         self.rt.queue_removed.retain(|(_, _, until)| now < *until);
         for (id, _, _) in std::mem::take(&mut self.rt.followups) {
             let queueing = self.rt.rules.task_queue;
