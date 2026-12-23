@@ -445,7 +445,9 @@ fn a_block_or_tool_found_only_by_a_hive_holds_off_the_other_jobs_that_need_it() 
         detail: jobs::Detail::Place { pos: [x, 64, 3], item: "minecraft:stone".into(), block: "minecraft:stone".into(), yaw: None, stand: [x - 1, 64, 3], props: vec![] },
     };
     let till = |_: u32, x: i32| jobs::Job { key: JobKey::Till { pos: [x, 64, 3] }, at: [x, 64, 3], urgent: false, detail: jobs::Detail::Till };
-    let cases: [(&str, &dyn Fn(u32, i32) -> jobs::Job); 2] = [("minecraft:stone", &block), ("minecraft:iron_hoe", &till)];
+    // An iron ore names its shortage by the pickaxe tier.
+    let dig = |_: u32, x: i32| jobs::Job { key: JobKey::Dig { pos: [x, 64, 3] }, at: [x, 64, 3], urgent: false, detail: jobs::Detail::Dig { tool: ToolKind::Pickaxe, ticks: 20 } };
+    let cases: [(&str, &dyn Fn(u32, i32) -> jobs::Job); 3] = [("minecraft:stone", &block), ("minecraft:iron_hoe", &till), ("minecraft:iron_pickaxe", &dig)];
     for (item, job) in cases {
         for queue in [true, false] {
             let mut m = Mock::default();
@@ -453,6 +455,10 @@ fn a_block_or_tool_found_only_by_a_hive_holds_off_the_other_jobs_that_need_it() 
             m.cargo.clear();
             camp.rt.rules.task_queue = queue;
             camp.colonists[0].priorities.set(Work::Build, 1);
+            camp.colonists[0].priorities.set(Work::Mine, 1);
+            for x in [40, 41] {
+                m.blocks.insert([x, 64, 3], BlockView::Block { id: "minecraft:iron_ore".into(), mature: false });
+            }
             stock(&mut m, item, 8);
             camp.rt.stockpiles = vec![STOCK];
             assert_eq!(camp.stage_job(0, &job(0, 40), &m, 1).err(), Some(Reason::HiveNearby), "{item}");

@@ -3,7 +3,7 @@
 use super::{DEFEATED_INFESTATION, HIVE_BLOCK, INSECTS, KEEP_OUT_RADIUS, Open, Settings, Site, SiteKind, drop_site_at, is_infested_block};
 use crate::core::camp::{BACKOFF_TICKS, Camp, Colonist, Task, TaskKind, block_of, job_tool, melee_rank};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, Creature, hand_use, ranged};
+use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, Creature, dig_time, hand_use, ores, ranged};
 use crate::line;
 
 /// A guard below this health falls back and stays off the job.
@@ -207,9 +207,15 @@ pub(crate) fn lacking(camp: &Camp, c: &Colonist, j: &Job, w: &dyn World) -> bool
     let cargo = w.cargo(c.id);
     needs(j, w).iter().any(|item| held.contains_key(*item) && !cargo.contains_key(*item))
         || job_tool(&j.detail).is_some_and(|kind| {
-            held.contains_key(kind.name())
-                && !cargo.keys().any(|item| kind.matches(item))
-                && !w.equipment(c.id).get(&Slot::MainHand).is_some_and(|item| kind.matches(item))
+            // An ore names its shortage by the tier it needs.
+            let tier = match j.detail {
+                Detail::Dig { .. } => w.block(j.at).id().and_then(ores::min_tool_tier),
+                _ => None,
+            };
+            let serves = |item: &str| kind.matches(item) && tier.is_none_or(|t| dig_time::tool_tier(item) >= t);
+            held.contains_key(tier.map_or(kind.name(), |t| t.label()))
+                && !cargo.keys().any(|item| serves(item))
+                && !w.equipment(c.id).get(&Slot::MainHand).is_some_and(|item| serves(item))
         })
 }
 
