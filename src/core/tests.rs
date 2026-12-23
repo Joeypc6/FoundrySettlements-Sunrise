@@ -64,6 +64,8 @@ struct Mock {
     allow_restore: bool,
     /// #670: no walking path leads to a cell below this height.
     walk_below: Option<i32>,
+    /// #522: (item, block) pairs the game's tool rules answer for.
+    tool_rules: HashMap<(String, String), bool>,
     /// #515: air cells with no open sky above them.
     roofed: std::collections::HashSet<Pos>,
     melee_ranks: HashMap<String, u32>,
@@ -316,6 +318,9 @@ impl World for Mock {
             _ => &[],
         };
         block.strip_prefix("minecraft:").is_some_and(|path| values.contains(&path))
+    }
+    fn tool_harvests(&self, item: &str, block: &str) -> Option<bool> {
+        self.tool_rules.get(&(item.to_owned(), block.to_owned())).copied()
     }
     fn requires_correct_tool(&self, block: &str) -> bool {
         ["stone", "obsidian", "diamond_ore", "iron_door", "ender_chest", "nether_brick_fence", "cobweb", "modded_gizmo"].iter().any(|p| block.strip_prefix("minecraft:") == Some(p))
@@ -2431,6 +2436,97 @@ fn a_marked_mine_stops_at_the_cobblestone_target_only_when_ores_are_off() {
     assert!(dig_positions(&mut camp, &m).is_empty());
     camp.mining.skip_ores = false;
     assert_eq!(dig_positions(&mut camp, &m).len(), 4);
+}
+
+#[test]
+fn a_reported_mine_hazard_stays_reported_after_a_restart_until_the_zone_is_redrawn() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    block(&mut m, [4, 63, 2], "minecraft:water");
+    camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 2]).unwrap();
+    dig_positions(&mut camp, &m);
+    assert_eq!(camp.rt.notices.len(), 1);
+    let mut loaded = camp::decode(&camp::encode(&camp)).unwrap();
+    dig_positions(&mut loaded, &m);
+    assert!(loaded.rt.notices.is_empty(), "{:?}", loaded.rt.notices);
+    let id = loaded.zones.iter().find(|z| z.kind == ZoneKind::Mine).unwrap().id;
+    loaded.remove_zone(id);
+    dig_positions(&mut loaded, &m);
+    loaded.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 2]).unwrap();
+    dig_positions(&mut loaded, &m);
+    assert_eq!(loaded.rt.notices.len(), 1, "a redrawn mine reports again");
+}
+
+#[test]
+fn a_save_without_mine_stops_loads_with_none() {
+    let old = camp::encode(&Camp::new(7, "t", [0, 64, 0]));
+    assert!(!old.contains("mine_stops"));
+    assert!(camp::decode(&old).unwrap().mine_stops.is_empty());
+}
+
+#[test]
+fn mining_targets_clicked_on_the_page_are_saved_and_followed_by_miners() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.add_zone(ZoneKind::Mine, [2, 63, 2], [3, 63, 3]).unwrap();
+    screens::apply(&mut camp, screens::Screen::Orders, &screens::Click::MiningKeep, false);
+    screens::apply(&mut camp, screens::Screen::Orders, &screens::Click::MiningOres, false);
+    let mut loaded = camp::decode(&camp::encode(&camp)).unwrap();
+    assert_eq!((loaded.mining.keep_cobblestone, loaded.mining.skip_ores), (mine_ask::KEEP_STEP, true));
+    loaded.rt.stockpiles = vec![STOCK];
+    assert_eq!(dig_positions(&mut loaded, &m).len(), 4);
+    stock(&mut m, "minecraft:cobblestone", mine_ask::KEEP_STEP);
+    assert!(dig_positions(&mut loaded, &m).is_empty());
+}
+
+#[test]
+fn a_break_order_uses_the_pickaxe_the_colonist_already_carries() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    add(m.cargo.entry(id).or_default(), "minecraft:wooden_pickaxe", 1);
+    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:stone".into(), mature: false });
+    camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:stone".into() }).unwrap();
+    let stocked = std::cell::Cell::new(false);
+    let done = run(&mut camp, &mut m, 4000, |_, m| {
+        stocked.set(stocked.get() || m.containers[&STOCK].contains_key("minecraft:wooden_pickaxe"));
+        m.broken == vec![[3, 64, 3]]
+    });
+    assert!(done, "{:?} / {}", m.broken, camp.colonists[0].status);
+    assert!(!stocked.get(), "the carried pickaxe never went through stock");
+}
+
+#[test]
+fn a_modded_pickaxe_the_game_accepts_breaks_a_block_that_needs_a_tier() {
+    use super::jobs::BlockOrderKind;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.blocks.insert([3, 64, 3], BlockView::Block { id: "minecraft:obsidian".into(), mature: false });
+    stock(&mut m, "minecraft:ruby_pickaxe", 1);
+    camp.add_block_order(&m, 7, [3, 64, 3], BlockOrderKind::Break { expect: "minecraft:obsidian".into() }).unwrap();
+    run(&mut camp, &mut m, 200, |_, _| false);
+    assert!(m.broken.is_empty(), "by its name alone the pickaxe is too weak");
+    m.tool_rules.insert(("minecraft:ruby_pickaxe".into(), "minecraft:obsidian".into()), true);
+    let done = run(&mut camp, &mut m, 8000, |_, m| m.broken == vec![[3, 64, 3]]);
+    assert!(done, "{:?} / {}", m.broken, camp.colonists[0].status);
+}
+
+#[test]
+fn an_enderman_may_not_lift_the_block_a_break_order_waits_for() {
+    use super::jobs::BlockOrderKind;
+    use super::mobs::enderman::blocks_pickup;
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let at = [3, 64, 3];
+    m.blocks.insert(at, BlockView::Block { id: "minecraft:stone".into(), mature: false });
+    let refused = |camp: &Camp| blocks_pickup("minecraft:enderman", true, false, true, camp.break_ordered(at), true);
+    assert!(!refused(&camp));
+    let id = camp.add_block_order(&m, 7, at, BlockOrderKind::Break { expect: "minecraft:stone".into() }).unwrap();
+    assert!(refused(&camp));
+    camp.cancel_block_order(id);
+    assert!(!refused(&camp));
 }
 
 #[test]

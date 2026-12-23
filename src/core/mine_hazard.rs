@@ -1,10 +1,11 @@
 //! #515: a marked mine stops short of water, lava and caves, and says where.
 
 use super::camp::{Zone, ZoneKind};
+use serde::{Deserialize, Serialize};
 use super::{BlockView, Line, Pos, World};
 use crate::line;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Hazard {
     Water,
     Lava,

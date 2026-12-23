@@ -911,8 +911,6 @@ pub struct Runtime {
     /// What each courier job in progress carries (from its task's drop-off stages).
     pub loads: HashMap<JobKey, u32>,
     pub mine_staffing: Vec<super::mine_ask::StaffingEvent>,
-    /// Mine zones (by corners) already reported as stopped, per hazard.
-    pub mine_stops: std::collections::BTreeSet<(Pos, Pos, super::mine_hazard::Hazard)>,
     /// When and where each colonist last finished a job (for bonds).
     pub last_done: HashMap<ColonistId, (u64, Pos)>,
     /// When and where each colonist last completed a teachable job.
@@ -1106,6 +1104,9 @@ pub struct Camp {
     /// #511: the player's answer to starting a mine for a missing build material.
     #[serde(default)]
     pub mining: super::mine_ask::Rules,
+    /// #515: mine zones (by corners) already reported as stopped, per hazard.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub mine_stops: std::collections::BTreeSet<(Pos, Pos, super::mine_hazard::Hazard)>,
     /// #678: which missing items colonists may craft, and the stock they never use up.
     #[serde(default)]
     pub crafting: super::craft_permission::CraftRules,
@@ -1432,6 +1433,7 @@ impl Camp {
             next_block_order_id: 1,
             wood: Default::default(),
             mining: Default::default(),
+            mine_stops: Default::default(),
             crafting: Default::default(),
             furnace_orders: Vec::new(),
             machine_runs: Vec::new(),
@@ -4853,6 +4855,9 @@ impl Camp {
                     }
                 }
                 if building { self.colonists[i].title_progress.record("blocks_built", 1, now / 24_000); }
+                if self.damage.contains(*pos) && matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. }))) {
+                    self.redesign(&*w, *pos);
+                }
                 // REPAIR-RP4: the repaired cell stands as recorded at once.
                 if self.note_builder(i) {
                     self.refill(w, *pos, true);
@@ -4892,7 +4897,13 @@ impl Camp {
                 if is_foundry_ore {
                     w.set_active_mining_skill(Some(self.colonists[i].skill(Work::Mine)));
                 }
+                let ordered = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. })));
+                // An ordered break of a building's block is a player's break: it leaves a ghost (the crew's own break is excused).
+                let recorded = ordered && self.damage(&*w, *pos, super::damage::Cause::Player);
                 let res = w.break_with(id, *pos, held.as_deref());
+                if recorded && res.is_err() {
+                    self.refill(w, *pos, false);
+                }
                 if is_foundry_ore {
                     w.set_active_mining_skill(None);
                 }
@@ -5174,15 +5185,15 @@ impl Camp {
     }
 
     /// The colonist's tool of `kind` meeting `min_tier`: in hand already, or the best qualifying one from cargo.
-    pub(crate) fn ready_tool_tier(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind, min_tier: super::ores::ToolTier) -> Result<String, Reason> {
+    pub(crate) fn ready_tool_tier(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind, min_tier: super::ores::ToolTier, block: &str) -> Result<String, Reason> {
         let i = self.index(id).ok_or_else(|| Reason::Refused("no crew hands".into()))?;
         super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
-        let qualifies = |item: &str| kind.matches(item) && super::dig_time::tool_tier(item) >= min_tier;
+        let qualifies = |w: &dyn World, item: &str| kind.matches(item) && super::dig_time::harvests(w, item, block, min_tier);
         let held = w.equipment(id).get(&Slot::MainHand).cloned();
-        if let Some(h) = held.filter(|h| qualifies(h)) {
+        if let Some(h) = held.filter(|h| qualifies(&*w, h)) {
             return Ok(h);
         }
-        let best = w.cargo(id).keys().filter(|k| qualifies(k)).max_by_key(|k| gear_rank(k)).cloned();
+        let best = w.cargo(id).keys().filter(|k| qualifies(&*w, k)).max_by_key(|k| gear_rank(k)).cloned();
         match best {
             Some(tool) => {
                 let _ = super::hand_use::equip(&self.colonists[i].body, w, id, Slot::MainHand, Some(&tool), super::hand_use::threshold(&self.rt.rules));
@@ -5190,7 +5201,7 @@ impl Camp {
             }
             None => {
                 *self.rt.tool_demand.entry(kind).or_default() += 1;
-                Err(Reason::NoTool(min_tier.label().into()))
+                Err(Reason::NoTool(tier_tool_name(kind, min_tier).into()))
             }
         }
     }
@@ -5218,14 +5229,11 @@ impl Camp {
         let id = self.colonists[i].id;
         let ordered = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. })));
         let tier = block.and_then(|b| {
-            if ordered {
-                super::dig_time::break_rule(w, b).drop_tier.filter(|t| *t > super::ores::ToolTier::Wood)
-            } else {
-                super::ores::min_tool_tier(b)
-            }
+            let tier = if ordered { super::dig_time::break_rule(w, b).drop_tier } else { super::ores::min_tool_tier(b) };
+            tier.map(|t| (t, b))
         });
         match tier {
-            Some(tier) => self.ready_tool_tier(id, w, kind, tier),
+            Some((tier, block)) => self.ready_tool_tier(id, w, kind, tier, block),
             None => self.ready_tool(id, w, kind),
         }
     }
@@ -6415,12 +6423,13 @@ impl Camp {
         w: &dyn World,
         kind: ToolKind,
         min_tier: super::ores::ToolTier,
+        block: &str,
         cargo: &Counts,
         stages: &mut Vec<Stage>,
         reserved: &mut Vec<(Pos, String, u32)>,
     ) -> Result<(), Reason> {
         super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
-        let qualifies = |item: &str| kind.matches(item) && super::dig_time::tool_tier(item) >= min_tier;
+        let qualifies = |item: &str| kind.matches(item) && super::dig_time::harvests(w, item, block, min_tier);
         let id = self.colonists[i].id;
         let held = w.equipment(id).get(&Slot::MainHand).is_some_and(|h| qualifies(h));
         if held || cargo.keys().any(|k| qualifies(k)) {
@@ -6429,7 +6438,7 @@ impl Camp {
         let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
         let Some((src, tool)) = self.source_where(w, here, |k| qualifies(k)) else {
             *self.rt.tool_demand.entry(kind).or_default() += 1;
-            return Err(Reason::NoTool(min_tier.label().into()));
+            return Err(Reason::NoTool(tier_tool_name(kind, min_tier).into()));
         };
         stages.push(self.supply_take_stage(w, src, tool.clone(), 1));
         reserved.push((src, tool, 1));
@@ -7154,6 +7163,11 @@ pub fn describe(job: &Job) -> Line {
         Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(block), at(job.at)),
         Detail::ServiceConverter => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(super::rf_converter::RF_CONVERTER_BLOCK), at(job.at)),
     }
+}
+
+/// What a missing tool is called: the tier where one matters, else the kind.
+fn tier_tool_name(kind: ToolKind, tier: super::ores::ToolTier) -> &'static str {
+    if tier == super::ores::ToolTier::Wood { kind.name() } else { tier.label() }
 }
 
 /// Encodes a camp for saving.

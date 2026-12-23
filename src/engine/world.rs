@@ -1757,6 +1757,15 @@ impl World for SunriseWorld<'_, '_> {
         state.and_then(|state| host.block_states().requires_correct_tool(state)) == Some(true)
     }
 
+    fn tool_harvests(&self, item: &str, block: &str) -> Option<bool> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let stack = ItemStack::new(host.item_key(&Identifier::parse(item).ok()?)?, 1)?;
+        let meta = host.block_states().metadata()?;
+        let state = meta.default_state(meta.key(block)?).ok()?;
+        host.block_states().is_correct_tool_for_drops(&stack, state)
+    }
+
     fn spill(&mut self, pos: Pos, block: &str) -> Result<(), Reason> {
         if block != crate::core::corpses::BLOCK {
             return Err(Reason::Refused("not a decal".into()));
