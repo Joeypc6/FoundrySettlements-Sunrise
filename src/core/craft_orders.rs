@@ -5,7 +5,24 @@ use super::camp::Camp;
 use super::craft_permission::{self as cp, Answer, Candidate, Station};
 use serde::{Deserialize, Serialize};
 use super::jobs::{Detail, Job, JobKey};
-use super::{Counts, World};
+use super::{Counts, Pos, World};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+/// Ticks a search of the blocks around the centre is remembered before they are read again.
+pub const STATION_RESCAN_TICKS: u64 = 200;
+
+#[derive(Clone, Copy, Debug)]
+struct Scan {
+    at: u64,
+    center: Pos,
+    radius: i32,
+    found: Option<Pos>,
+}
+
+/// The last search per station block, so planners do not read the same blocks every time.
+#[derive(Clone, Debug, Default)]
+pub struct StationScans(RefCell<HashMap<String, Scan>>);
 
 /// A question waiting to be shown to the colony's managers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,21 +62,31 @@ impl Camp {
                     })
                 })
             })
-            .or_else(|| {
-                let (c, r) = (self.center, self.radius.min(16));
-                for y in c[1] - 4..=c[1] + 4 {
-                    for x in c[0] - r..=c[0] + r {
-                        for z in c[2] - r..=c[2] + r {
-                            let p = [x, y, z];
-                            if self.is_station(w, p, block) {
-                                return Some(p);
-                            }
-                        }
-                    }
-                }
-                None
-            });
+            .or_else(|| self.scan_for_station(w, block));
         *cached = Some(found);
+        found
+    }
+
+    /// The first such block around the centre; a remembered one is re-read, a remembered miss expires.
+    fn scan_for_station(&self, w: &dyn World, block: &str) -> Option<Pos> {
+        let (center, radius, now) = (self.center, self.radius.min(16), self.rt.last_tick);
+        if let Some(now) = now
+            && let Some(s) = self.rt.station_scans.0.borrow().get(block).copied()
+            && (s.center, s.radius) == (center, radius)
+            && now.checked_sub(s.at).is_some_and(|age| age < STATION_RESCAN_TICKS)
+            && s.found.is_none_or(|p| self.is_station(w, p, block))
+        {
+            return s.found;
+        }
+        let found = (center[1] - 4..=center[1] + 4)
+            .flat_map(|y| {
+                (center[0] - radius..=center[0] + radius)
+                    .flat_map(move |x| (center[2] - radius..=center[2] + radius).map(move |z| [x, y, z]))
+            })
+            .find(|&p| self.is_station(w, p, block));
+        if let Some(at) = now {
+            self.rt.station_scans.0.borrow_mut().insert(block.to_owned(), Scan { at, center, radius, found });
+        }
         found
     }
 

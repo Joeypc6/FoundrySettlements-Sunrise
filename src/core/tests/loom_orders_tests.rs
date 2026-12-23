@@ -67,8 +67,38 @@ fn orders_merge_cap_and_withdraw_and_only_take_real_colours() {
     assert_eq!(camp.order_banner("minecraft:circle", "blue", 1), 1);
     assert_eq!(camp.order_banner("minecraft:circle", "plaid", 1), 0);
     assert_eq!(camp.looming.orders.len(), 2);
-    assert_eq!(camp.cancel_banner("minecraft:circle", "red", u32::MAX), 0);
+    assert_eq!(camp.cancel_banner(&[("minecraft:circle", "red")], u32::MAX), Some(0));
     assert_eq!(camp.looming.orders.len(), 1);
+}
+
+#[test]
+fn cancelling_needs_every_layer_to_match() {
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    camp.order_banner("minecraft:circle", "red", 2);
+    camp.add_banner_layer("minecraft:flower", "blue");
+    camp.order_banner("minecraft:circle", "red", 3);
+    let layered = [("minecraft:circle", "red"), ("minecraft:flower", "blue")];
+    assert_eq!(camp.cancel_banner(&[("minecraft:circle", "red")], u32::MAX), Some(0), "the plain order");
+    assert_eq!(camp.looming.orders.len(), 1, "the layered order with the same first layer stays");
+    assert_eq!(camp.cancel_banner(&[("minecraft:circle", "red")], 1), None);
+    assert_eq!(camp.cancel_banner(&[layered[0], ("minecraft:flower", "red")], 1), None);
+    assert_eq!(camp.cancel_banner(&[layered[1], layered[0]], 1), None);
+    assert_eq!(camp.cancel_banner(&layered, 1), Some(1));
+    assert_eq!(camp.cancel_banner(&layered, u32::MAX), Some(0));
+    assert!(camp.looming.orders.is_empty());
+}
+
+#[test]
+fn a_typed_layer_list_is_read_bottom_first() {
+    use crate::core::loom_orders::parse_layers;
+    let owned = |p: &str, c: &str| (p.to_owned(), c.to_owned());
+    assert_eq!(
+        parse_layers("circle red other:star blue"),
+        Some(vec![owned("minecraft:circle", "red"), owned("other:star", "blue")])
+    );
+    assert_eq!(parse_layers("circle"), None);
+    assert_eq!(parse_layers("circle plaid"), None);
+    assert_eq!(parse_layers(""), None);
 }
 
 #[test]
@@ -216,4 +246,22 @@ fn a_banner_holds_at_most_six_layers() {
     assert_eq!(camp.add_banner_layer("minecraft:circle", "red"), None);
     assert_eq!(camp.order_banner("minecraft:circle", "red", 1), 1);
     assert_eq!(camp.looming.orders.len(), 2, "a plain order never merges into a layered one");
+}
+
+#[test]
+fn a_missed_station_search_is_not_repeated_until_it_expires() {
+    use crate::core::craft_orders::STATION_RESCAN_TICKS;
+    let (mut m, mut camp) = world(&[("minecraft:circle", None)]);
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    stock_up(&mut m, &[(BANNER, 1), (DYE, 1)]);
+    camp.order_banner("minecraft:circle", "red", 1);
+    camp.rt.last_tick = Some(1000);
+    assert!(plan(&mut camp, &m).is_empty(), "no loom yet");
+    place_loom(&mut m);
+    camp.rt.last_tick = Some(1000 + STATION_RESCAN_TICKS - 1);
+    assert!(plan(&mut camp, &m).is_empty(), "the miss is remembered, the blocks are not read again");
+    camp.rt.last_tick = Some(1000 + STATION_RESCAN_TICKS);
+    assert_eq!(plan(&mut camp, &m).len(), 1);
+    m.blocks.remove(&LOOM);
+    assert!(plan(&mut camp, &m).is_empty(), "a remembered loom is checked again");
 }

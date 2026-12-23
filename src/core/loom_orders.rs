@@ -58,6 +58,29 @@ impl LoomBills {
     }
 }
 
+/// "pattern color [pattern color ...]", bottom layer first; bare patterns are vanilla ones.
+pub fn parse_layers(text: &str) -> Option<Vec<(String, String)>> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.is_empty() || !words.len().is_multiple_of(2) || words.len() / 2 > MAX_LAYERS {
+        return None;
+    }
+    words
+        .chunks(2)
+        .map(|layer| {
+            let pattern = if layer[0].contains(':') { layer[0].to_owned() } else { format!("minecraft:{}", layer[0]) };
+            COLORS.contains(&layer[1]).then(|| (pattern, layer[1].to_owned()))
+        })
+        .collect()
+}
+
+impl LoomOrder {
+    /// Every layer of the order, bottom first, as (pattern, colour).
+    pub fn layers(&self) -> impl Iterator<Item = (&str, &str)> {
+        std::iter::once((self.pattern.as_str(), self.color.as_str()))
+            .chain(self.more.iter().map(|(p, c)| (p.as_str(), c.as_str())))
+    }
+}
+
 fn is_banner(item: &str) -> bool {
     item.starts_with("minecraft:") && item.ends_with("_banner")
 }
@@ -99,22 +122,19 @@ impl Camp {
         Some(o.more.len() + 1)
     }
 
-    /// Takes `count` banners off the order; the banners still on order.
-    pub fn cancel_banner(&mut self, pattern: &str, color: &str, count: u32) -> u32 {
-        let Some(k) = self
-            .looming
-            .orders
-            .iter()
-            .position(|o| o.pattern == pattern && o.color == color)
-        else {
-            return 0;
-        };
-        let left = self.looming.orders[k].left.saturating_sub(count);
-        if left == 0 {
-            self.looming.orders.remove(k);
-        } else {
-            self.looming.orders[k].left = left;
-        }
+    /// Takes `count` banners off the orders with exactly these layers; the banners still on order, None when none match.
+    pub fn cancel_banner(&mut self, layers: &[(&str, &str)], mut count: u32) -> Option<u32> {
+        let mut left = None;
+        self.looming.orders.retain_mut(|o| {
+            if !o.layers().eq(layers.iter().copied()) {
+                return true;
+            }
+            let taken = o.left.min(count);
+            o.left -= taken;
+            count -= taken;
+            *left.get_or_insert(0) += o.left;
+            o.left > 0
+        });
         left
     }
 
@@ -222,10 +242,7 @@ impl Camp {
             .looming
             .orders
             .iter()
-            .find(|o| {
-                let layers = std::iter::once((&o.pattern, &o.color)).chain(o.more.iter().map(|(p, c)| (p, c)));
-                o.id == order && layers.map(|(p, c)| (p.as_str(), c.as_str())).eq(step.layers().map(|(p, c, _)| (p, c)))
-            })
+            .find(|o| o.id == order && o.layers().eq(step.layers().map(|(p, c, _)| (p, c))))
         else {
             return;
         };

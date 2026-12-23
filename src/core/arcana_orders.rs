@@ -67,6 +67,7 @@ pub fn enchants_for(item: &str, tier: u8) -> Vec<(&'static str, i32)> {
             "bow" => ("minecraft:power", [1, 2, 4]),
             "crossbow" => ("minecraft:quick_charge", [1, 1, 2]),
             "trident" => ("minecraft:impaling", [1, 2, 4]),
+            "mace" => ("minecraft:density", [1, 2, 4]),
             "fishing_rod" => ("minecraft:lure", [1, 2, 3]),
             _ => return Vec::new(),
         }

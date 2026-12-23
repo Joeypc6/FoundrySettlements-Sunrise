@@ -685,6 +685,7 @@ pub struct Runtime {
     pub wood_row: i32,
     /// #678: recipes found per item.
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
+    pub station_scans: super::craft_orders::StationScans,
     /// #711: held stock per container and item as (job, count), and the job being staged.
     pub craft_holds: HashMap<(Pos, String), Vec<(u32, u32)>>,
     pub craft_acting: Option<u32>,
