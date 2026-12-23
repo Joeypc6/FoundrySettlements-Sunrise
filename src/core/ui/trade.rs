@@ -390,7 +390,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             }
 
             // Colony tamed animals (sellable from anywhere in the colony).
-            let animals: Vec<_> = camp.herd.iter().filter(|a| a.data.corpse.is_none()).collect();
+            let animals: Vec<_> = camp.herd.iter().filter(|a| a.data.corpse.is_none() && !camp.animal_on_caravan(a.uuid)).collect();
             let mut rejected_animals = Vec::new();
             if !animals.is_empty() {
                 if car.kind.accepts_animals() {

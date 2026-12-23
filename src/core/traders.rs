@@ -1333,6 +1333,9 @@ impl Camp {
         if !self.herd.iter().any(|a| a.uuid == uuid && a.data.corpse.is_none()) {
             return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
         }
+        if self.animal_on_caravan(uuid) {
+            return Err(line!("message.foundry_settlements.animal_on_caravan", "That animal is with a caravan."));
+        }
         if let Some(pos) = self.rt.trade.cart.sell_animals.iter().position(|&x| x == uuid) {
             self.rt.trade.cart.sell_animals.remove(pos);
         } else {
@@ -1496,6 +1499,9 @@ impl Camp {
         for &aid in &cart.sell_animals {
             if !self.herd.iter().any(|a| a.uuid == aid && a.data.corpse.is_none()) {
                 return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
+            }
+            if self.animal_on_caravan(aid) {
+                return Err(line!("message.foundry_settlements.animal_on_caravan", "That animal is with a caravan."));
             }
         }
         if !cart.buy_captives.is_empty() && kind != Kind::Slaver {

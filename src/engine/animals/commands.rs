@@ -27,6 +27,11 @@ fn on_nearest(host: &mut dyn ServerHost, source: &CommandSource, act: impl FnOnc
     Ok(1)
 }
 
+/// Whether the animal is with a caravan, which keeps it from being released or given to a player.
+fn on_caravan(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
+    animal.uuid(host).is_some_and(|uuid| with_state(|s| s.camps.iter().any(|c| c.animal_on_caravan(uuid))))
+}
+
 fn info(host: &mut dyn ServerHost, animal: EntityRef) -> bool {
     let data: AnimalData = super::read(host, animal).unwrap_or_default();
     let now = host.level(crate::engine::DIMENSION).and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
@@ -99,8 +104,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry animal info", 2).executes(|host, source, _| on_nearest(host, source, |h, a, _| info(h, a))),
         Command::op("foundry animal down", 2).executes(|host, source, _| on_nearest(host, source, |h, a, _| super::downed::knock_out(h, a))),
         Command::op("foundry animal wake", 2).executes(|host, source, _| on_nearest(host, source, |h, a, _| super::downed::wake(h, a))),
-        Command::op("foundry animal tame", 2).executes(|host, source, _| on_nearest(host, source, super::tame::force_tame)),
-        Command::op("foundry animal release", 2).executes(|host, source, _| on_nearest(host, source, |h, a, _| super::tame::release(h, a))),
+        Command::op("foundry animal tame", 2).executes(|host, source, _| on_nearest(host, source, |h, a, p| !on_caravan(h, a) && super::tame::force_tame(h, a, p))),
+        Command::op("foundry animal release", 2).executes(|host, source, _| on_nearest(host, source, |h, a, _| !on_caravan(h, a) && super::tame::release(h, a))),
         Command::op("foundry animal bond", 2).executes(|host, source, _| on_nearest(host, source, super::bond::force)),
         Command::op("foundry animal product", 2).executes(|host, source, _| on_nearest(host, source, |h, a, _| super::gather::force_product(h, a))),
         Command::op("foundry animal rot <permille:integer(0,3000)>", 2).executes(|host, source, cmd| {

@@ -550,9 +550,7 @@ pub fn eligible_pack_animal(camp: &Camp, animal: &HerdAnimal, w: Option<&dyn Wor
     } else if animal.data.owner.is_some() {
         return false;
     }
-    if camp.stowed(animal.uuid)
-        || camp.caravans.iter().any(|c| c.state.is_active() && c.animals.contains(&animal.uuid))
-    {
+    if camp.animal_on_caravan(animal.uuid) {
         return false;
     }
     animal_pack_slots(animal, w) > 0
@@ -574,6 +572,11 @@ impl Camp {
     /// Whether the entity `uuid` is out of the world with a caravan.
     pub(crate) fn stowed(&self, uuid: u128) -> bool {
         self.caravans.iter().any(|c| c.trip.stowed.iter().any(|s| s.uuid == uuid))
+    }
+
+    /// Whether herd animal `uuid` is with a caravan: never to be sold, slaughtered or released.
+    pub(crate) fn animal_on_caravan(&self, uuid: u128) -> bool {
+        self.stowed(uuid) || self.active_caravans().any(|c| c.animals.contains(&uuid))
     }
 
     pub(crate) fn colonist_away_on_caravan(&self, i: usize) -> bool {
@@ -656,6 +659,8 @@ impl Camp {
         let speed = party_speed(self, &members, &animals, load, capacity, draft.terrain, &self.rt.rules);
         let travel_ticks = travel_ticks_for(self.center, draft.destination, speed);
         let assembly = assembly_point(self.center, self.radius, draft.destination);
+        // One picked to be sold leaves the trade cart: it is hidden there now.
+        self.rt.trade.cart.sell_animals.retain(|a| !animals.contains(a));
         self.next_caravan_id = self.next_caravan_id.wrapping_add(1).max(1);
         let id = self.next_caravan_id;
         for &member in &members {

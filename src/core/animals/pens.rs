@@ -76,7 +76,7 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
         if creature.corpse {
             continue;
         }
-        if row.marks.slaughter {
+        if row.marks.slaughter && !camp.animal_on_caravan(row.uuid) {
             // A marked wild animal that hunters can see is theirs (spec 5.7).
             if row.data.owner.is_none() && camp.rt.wild.iter().any(|a| a.handle == handle) {
                 continue;
@@ -173,7 +173,7 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
             Ok(true)
         }
         Action::SlaughterAnimal { target } => {
-            let marked = camp.herd.iter().any(|r| super::handle_of(r.uuid) == *target && r.marks.slaughter);
+            let marked = camp.herd.iter().any(|r| super::handle_of(r.uuid) == *target && r.marks.slaughter && !camp.animal_on_caravan(r.uuid));
             let ordered = camp
                 .player_slaughter
                 .iter()
@@ -257,7 +257,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
             total_adults += 1;
             if row.marks.slaughter {
                 already_marked += 1;
-            } else if row.data.bonded.is_none() {
+            } else if row.data.bonded.is_none() && !camp.animal_on_caravan(row.uuid) {
                 eligible.push(idx);
             }
         }
