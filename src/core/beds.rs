@@ -65,6 +65,11 @@ pub struct Definition {
     pub pose_part: String,
 }
 
+/// The bed the doctor's patients go to first.
+pub const HOSPITAL_BED: &str = "foundry_settlements:hospital_bed";
+/// A wound tended in a hospital bed takes this share of the room's infection factor.
+pub const HOSPITAL_BED_INFECTION: f32 = 0.75;
+
 pub fn definition(block: &str) -> Option<&'static Definition> {
     static BEDS: OnceLock<Vec<Definition>> = OnceLock::new();
     BEDS.get_or_init(|| serde_json::from_str(include_str!("../../data/foundry_settlements/beds.json")).expect("valid bed definitions"))
