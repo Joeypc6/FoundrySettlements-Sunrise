@@ -185,6 +185,9 @@ pub struct Caravan {
     pub assembled: Vec<ColonistId>,
     pub log: Vec<CaravanEvent>,
     pub trip: super::caravan_travel::Trip,
+    /// #345: the pack medicine the colony added to the manifest.
+    pub auto_medicine: BTreeMap<String, u32>,
+    pub medicine_planned: bool,
 }
 
 impl Default for Caravan {
@@ -213,6 +216,8 @@ impl Default for Caravan {
             assembled: Vec::new(),
             log: Vec::new(),
             trip: Default::default(),
+            auto_medicine: BTreeMap::new(),
+            medicine_planned: false,
         }
     }
 }
@@ -663,6 +668,8 @@ impl Camp {
             assembled: Vec::new(),
             log: Vec::new(),
             trip: Default::default(),
+            auto_medicine: BTreeMap::new(),
+            medicine_planned: false,
         };
         caravan.record(now, CaravanEventKind::Formed, String::new());
         self.caravans.push(caravan);
@@ -838,6 +845,11 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
 
 pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
     super::caravan_travel::tick(camp, w, now);
+    for idx in 0..camp.caravans.len() {
+        if camp.caravans[idx].state == CaravanState::Packing {
+            camp.pack_caravan_medicine(idx, w);
+        }
+    }
     let ready: Vec<CaravanId> = camp
         .caravans
         .iter()
