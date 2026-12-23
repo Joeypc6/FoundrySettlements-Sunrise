@@ -281,6 +281,13 @@ impl Camp {
         true
     }
 
+    /// A harvested sick crop is gone: whatever is planted there next is healthy.
+    pub(crate) fn blight_harvested(&mut self, at: Pos) {
+        if let Some(blight) = &mut self.trade.events.blight {
+            blight.sick.retain(|p| *p != at);
+        }
+    }
+
     /// The infected crops die and pass the blight on; one harvested in time passes nothing on.
     pub(crate) fn blight_step(&mut self, w: &mut dyn World, now: u64) {
         if self.trade.events.blight.as_ref().is_none_or(|b| now < b.next) {
@@ -305,9 +312,10 @@ impl Camp {
         let free: Vec<usize> = (0..self.colonists.len())
             .filter(|&i| {
                 let c = &self.colonists[i];
-                c.prisoner.is_none() && c.leaving.is_none() && !c.sick && !c.asleep && !c.drafted && !c.is_child(now)
+                c.prisoner.is_none() && c.leaving.is_none() && !c.sick && !c.asleep && !c.is_child(now)
+                    && !self.off_board(i) && c.mind.active.is_none() && c.order.is_none()
                     && !self.rt.downed.contains(&c.id)
-                    && !matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(_) | super::camp::TaskKind::Flee))
+                    && matches!(c.task.as_ref().map(|t| &t.kind), None | Some(super::camp::TaskKind::Loiter | super::camp::TaskKind::Recreate { .. }))
             })
             .collect();
         if free.is_empty() {
@@ -315,8 +323,6 @@ impl Camp {
         }
         let host = free[(roll(seed) % free.len() as u64) as usize];
         self.trade.events.festivals.push(FestivalEffect { id: event.to_owned(), until, kind: FestivalKind::Feast { at } });
-        let name = self.colonists[host].name.clone();
-        self.rt.jail.notes.push(line!("message.foundry_settlements.feast_host", "%s is hosting a colony feast!", name));
         if let Some(task) = self.plan_feast(host, w, now) {
             self.abort(host);
             self.colonists[host].task = Some(task);

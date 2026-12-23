@@ -4811,6 +4811,7 @@ mod smith_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
+mod event_tick_tests;
 
 #[test]
 fn taint_stays_with_its_quality() {

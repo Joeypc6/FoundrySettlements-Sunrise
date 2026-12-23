@@ -70,7 +70,7 @@ Each entry in `effects` is tagged by `"type"`:
   - `duration_ticks` (integer, optional): outage duration override (defaults to rolled `duration` or 0.25 days).
   - `radius` (integer `1..=64`, optional): search radius for `"short_circuit"` (default `24`).
 - **`crop_effect`**: affects planted crops near the colony.
-  - `action` (`"blight"`, required): kills one planted crop; every 1200 ticks the infected crops die and infect the crops within `radius` blocks, up to 48 in all. A crop harvested in time passes nothing on.
+  - `action` (`"blight"`, required): kills one planted crop; every 1200 ticks the infected crops die and infect the crops within `radius` blocks, up to 48 in all. A crop a colonist harvests in time passes nothing on; one a player harvests and replants before the next step still counts as sick.
   - `radius` (integer `1..=32`, optional, default `3`): blight radius in blocks.
 - **`lightning_storm`**: strikes lightning over one area and lights what burns there.
   - `radius` (integer `1..=64`, optional, default `24`).

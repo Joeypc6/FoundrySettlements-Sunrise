@@ -1093,7 +1093,8 @@ impl Camp {
                 self.host_feast(w, now, now.saturating_add(span), &def.id, seed)
             }
             EffectStep::GrassFire { chance } => {
-                let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Edge, 0xE7E7 ^ seed) else { return true };
+                // The edge ring lies inside the claim, so the search starts past it.
+                let Some(pos) = at.or_else(|| self.meteor_spot(w, 1, 0xE7E7 ^ seed)) else { return true };
                 // A spared colony still had its heat wave.
                 super::easy_events::grass_fire(self, w, pos, *chance, seed);
                 true

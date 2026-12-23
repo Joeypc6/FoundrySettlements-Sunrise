@@ -2003,9 +2003,9 @@ fn ash_fall_withers_outdoor_crops_outside_farm_zones_inside_the_claim() {
         w.blocks.insert(outside, "minecraft:carrots".into());
         let mut camp = ashen(&mut w);
         camp.trade.events.ash.until = u64::MAX;
-        // Ten sweeps of a nine-chunk claim at four rows a pass.
-        for n in 0..360 {
-            camp.ash_pass(&mut w, ASH_AT + n * 200);
+        // Ten sweeps of a nine-chunk claim at one row a call.
+        for n in 0..1440 {
+            camp.ash_sweep(&mut w, ASH_AT + n * 50);
         }
         assert_eq!(w.set_blocks.get(&inside).map(String::as_str), (!roofed).then_some("minecraft:air"));
         assert_eq!(w.set_blocks.len(), usize::from(!roofed));
@@ -2249,4 +2249,84 @@ fn sealed_crypt_is_refused_when_another_camp_has_it_or_the_ground_is_built_on() 
     }
     assert!(camp.fire_event_by_id(&mut world, 100, "sealed_crypt", None).is_err());
     assert!(world.set_blocks.is_empty() && camp.trade.events.crypt.is_none());
+}
+
+#[test]
+fn a_fired_heat_wave_lights_grass_past_the_claim() {
+    let blocks: std::collections::BTreeMap<Pos, String> = (-30..=30)
+        .flat_map(|x| (-30..=30).map(move |z| ([x * 3, 64, z * 3], "minecraft:short_grass".to_owned())))
+        .collect();
+    let camp = test_camp(2);
+    let claim = crate::core::claims::Claim::of(&camp);
+    let lit = (0..200u64).find_map(|n| {
+        let mut camp = camp.clone();
+        let now = 5 * DAY + n;
+        let mut w = EventMockWorld { time: now, blocks: blocks.clone(), ..Default::default() };
+        camp.fire_event_by_id(&mut w, now, "heat_wave", None).unwrap();
+        w.set_blocks.iter().find(|(_, id)| *id == "minecraft:fire").map(|(p, _)| *p)
+    });
+    assert!(!claim.holds(lit.expect("a 20 percent chance comes up in 200 tries")));
+}
+
+#[test]
+fn a_colony_feast_is_named_in_the_log_and_announced_once() {
+    let now = 5 * DAY;
+    let mut camp = test_camp(2);
+    camp.hall = Some([0, 64, 0]);
+    camp.rt.jail.notes.clear();
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    camp.fire_event_by_id(&mut w, now, "colony_feast", None).unwrap();
+    let entry = camp.trade.events.log.last().unwrap();
+    assert_eq!(crate::core::ui::event_log::text(entry), crate::core::ui::view::Txt::key("message.foundry_settlements.event_colony_feast"));
+    assert_eq!(camp.rt.jail.notes.iter().filter(|n| n.to_english().contains("colony feast")).count(), 1);
+}
+
+#[test]
+fn a_feast_takes_no_one_off_an_order_a_post_or_a_break() {
+    use crate::core::camp::{DirectOrder, Task, TaskKind};
+    use crate::core::mind::{ActiveBreak, BreakKind, Cause, Tier};
+    let now = 5 * DAY;
+    let fires = |busy: &dyn Fn(&mut crate::core::camp::Colonist)| {
+        let mut camp = test_camp(2);
+        camp.hall = Some([0, 64, 0]);
+        camp.colonists.iter_mut().for_each(busy);
+        let mut w = EventMockWorld { time: now, ..Default::default() };
+        camp.fire_event_by_id(&mut w, now, "colony_feast", None).is_ok()
+    };
+    assert!(fires(&|_| {}));
+    assert!(!fires(&|c| c.order = Some(DirectOrder::MoveTo([4, 64, 4]))));
+    assert!(!fires(&|c| c.task = Some(Task::new(TaskKind::Order, vec![], vec![], now))));
+    assert!(!fires(&|c| c.task = Some(Task::new(TaskKind::Post, vec![], vec![], now))));
+    assert!(!fires(&|c| c.drafted = true));
+    assert!(!fires(&|c| c.mind.active = Some(ActiveBreak { kind: BreakKind::SadWander, tier: Tier::Minor, cause: Cause::Mood, started: now, until: now + 100, target: None, acts: 0, next: now })));
+}
+
+#[test]
+fn events_turn_only_tameable_animals_that_are_not_hostile() {
+    use crate::core::animals::data::event_may_turn;
+    let def = |json: &str| serde_json::from_str::<AnimalDef>(json).unwrap();
+    assert!(event_may_turn(false, &def("{}")));
+    assert!(!event_may_turn(true, &def("{}")));
+    assert!(!event_may_turn(false, &def(r#"{"hostile":true}"#)));
+    assert!(!event_may_turn(false, &def(r#"{"tameable":false}"#)));
+    assert!(!event_may_turn(false, &def(r#"{"wildness":1.0}"#)));
+}
+
+#[test]
+fn the_ash_sweep_reads_one_row_at_a_time_and_spares_a_neighbours_crops() {
+    let (ours, theirs) = ([10, 64, 0], [30, 64, 0]);
+    let mut w = EventMockWorld { foreign_from_x: Some(20), ..Default::default() };
+    w.blocks.insert(ours, "minecraft:carrots".into());
+    w.blocks.insert(theirs, "minecraft:carrots".into());
+    let mut camp = ashen(&mut w);
+    camp.trade.events.ash.until = u64::MAX;
+    camp.ash_sweep(&mut w, ASH_AT);
+    camp.ash_sweep(&mut w, ASH_AT + 49);
+    assert_eq!(camp.trade.events.ash.row, 1);
+    camp.ash_sweep(&mut w, ASH_AT + 50);
+    assert_eq!(camp.trade.events.ash.row, 2);
+    for n in 2..1440 {
+        camp.ash_sweep(&mut w, ASH_AT + n * 50);
+    }
+    assert_eq!(w.set_blocks.keys().copied().collect::<Vec<_>>(), [ours]);
 }

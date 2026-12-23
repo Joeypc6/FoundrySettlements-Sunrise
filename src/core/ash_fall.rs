@@ -17,8 +17,8 @@ pub const FELT: f32 = 0.2;
 pub const WITHER_EVERY: u64 = 1_200;
 /// One in this many unroofed crops withers each pass.
 const WITHER_ODDS: u64 = 10;
-/// Rows of the claim swept each pass for crops outside farm zones.
-const SWEEP_ROWS: u32 = 4;
+/// Ticks between two rows of the claim read for crops outside farm zones; one row keeps each tick cheap.
+const SWEEP_EVERY: u64 = 50;
 /// One in this many unroofed crops withers each time the sweep reaches it.
 const SWEEP_ODDS: u64 = 2;
 /// How far below and above the claim's heart the sweep looks.
@@ -33,6 +33,7 @@ pub struct AshState {
     pub next_wither: u64,
     /// The next row of the claim the sweep reads.
     pub row: u32,
+    pub next_sweep: u64,
 }
 
 impl AshState {
@@ -104,13 +105,15 @@ impl Camp {
             self.trade.events.ash.next_wither = now + WITHER_EVERY;
             self.ash_wither(w, now);
         }
-        if active {
-            self.ash_sweep(w, now);
-        }
     }
 
-    /// Withers open-sky crops the player planted outside farm zones, a few rows of the claim at a time.
-    fn ash_sweep(&mut self, w: &mut dyn World, now: u64) {
+    /// Withers open-sky crops the player planted outside farm zones, one row of the claim at a time.
+    pub(crate) fn ash_sweep(&mut self, w: &mut dyn World, now: u64) {
+        let ash = &mut self.trade.events.ash;
+        if !ash.active(now) || (now < ash.next_sweep && ash.next_sweep <= now + SWEEP_EVERY) {
+            return;
+        }
+        ash.next_sweep = now + SWEEP_EVERY;
         let claim = Claim::of(self);
         let heart = claim.heart();
         let [cx, cz] = claims::chunk(heart);
@@ -122,27 +125,25 @@ impl Camp {
                 .iter()
                 .any(|z| z.kind == ZoneKind::Farm && (z.contains(p) || z.contains(soil)))
         };
-        let mut row = self.trade.events.ash.row % width.max(1) as u32;
+        let row = self.trade.events.ash.row % width.max(1) as u32;
+        let z = z0 + row as i32;
         let mut hit = Vec::new();
-        for _ in 0..SWEEP_ROWS {
-            let z = z0 + row as i32;
-            row = (row + 1) % width.max(1) as u32;
-            for x in x0..x0 + width {
-                // The first block from above: anything under it is sheltered.
-                let top = (heart[1] - SWEEP_DEPTH..=heart[1] + SWEEP_HEIGHT)
-                    .rev()
-                    .find_map(|y| Some(([x, y, z], w.block([x, y, z]).id()?.to_owned())));
-                let Some((at, id)) = top else { continue };
-                if super::crops::def(&id).is_some()
-                    && !farmed(at)
-                    && roll(wither_seed(now, at)) % SWEEP_ODDS == 0
-                    && !roofed(w, at)
-                {
-                    hit.push(at);
-                }
+        for x in x0..x0 + width {
+            // The first block from above: anything under it is sheltered.
+            let top = (heart[1] - SWEEP_DEPTH..=heart[1] + SWEEP_HEIGHT)
+                .rev()
+                .find_map(|y| Some(([x, y, z], w.block([x, y, z]).id()?.to_owned())));
+            let Some((at, id)) = top else { continue };
+            if super::crops::def(&id).is_some()
+                && !farmed(at)
+                && !w.foreign_claim(at, heart)
+                && roll(wither_seed(now, at)) % SWEEP_ODDS == 0
+                && !roofed(w, at)
+            {
+                hit.push(at);
             }
         }
-        self.trade.events.ash.row = row;
+        self.trade.events.ash.row = (row + 1) % width.max(1) as u32;
         for at in hit {
             w.event_set_block(at, "minecraft:air");
         }
