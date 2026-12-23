@@ -72,7 +72,7 @@ impl Camp {
                 if left >= need { left } else { 0 }
             };
             let uses = |p: Pos| w.durability_left(p, item).unwrap_or(0);
-            let Some((from, _)) = self.ranked_source(w, near, &[], free, uses) else {
+            let Some((from, _)) = self.ranked_source(w, near, &[], item, free, uses) else {
                 self.order_missing_tool(w, item, *n);
                 return Err(Reason::WaitingFor(item.clone()));
             };
