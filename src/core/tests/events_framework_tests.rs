@@ -59,6 +59,7 @@ struct EventMockWorld {
     bursts: Vec<Pos>,
     targets: Vec<Vec3>,
     turret_shots: u32,
+    away: std::collections::BTreeSet<ColonistId>,
 }
 
 impl World for EventMockWorld {
@@ -139,8 +140,8 @@ impl World for EventMockWorld {
     fn climate_at(&self, _p: Pos) -> Option<Climate> {
         self.climate
     }
-    fn colonist_pos(&self, _c: ColonistId) -> Option<Vec3> {
-        Some([0.5, 64.0, 0.5])
+    fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
+        (!self.away.contains(&c)).then_some([0.5, 64.0, 0.5])
     }
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
@@ -1182,8 +1183,122 @@ fn war_machine_spawns_guards_once_on_waking() {
     let saved = serde_json::to_string(&camp.trade.events).unwrap();
     camp.trade.events = serde_json::from_str(&saved).unwrap();
     camp.events_step(&mut world, 400);
-    assert_eq!(world.spawned_mobs.len(), 1);
-    assert_eq!((world.spawned_mobs[0].0.as_str(), world.spawned_mobs[0].2), (war_machine::GUARD, war_machine::GUARDS));
+    assert_eq!(world.spawned_mobs.len(), war_machine::GUARDS as usize);
+    let columns: std::collections::BTreeSet<[i32; 2]> = world.spawned_mobs.iter().map(|m| [m.1[0], m.1[2]]).collect();
+    assert_eq!(columns.len(), war_machine::GUARDS as usize);
+    for (mob, at, count, _) in &world.spawned_mobs {
+        assert_eq!((mob.as_str(), *count), (war_machine::GUARD, 1));
+        assert!(crate::core::camp::standable(&world, *at), "guard in a block at {at:?}");
+    }
+}
+
+#[test]
+fn war_machine_guards_wait_for_room_to_stand() {
+    let (mut camp, mut world) = war_machine_landed();
+    let wreck = camp.trade.events.war_machine.clone().unwrap();
+    let at = wreck.at;
+    let parts: Vec<Pos> = (0..war_machine::PARTS.len()).map(|i| wreck.part_pos(i)).collect();
+    let mut filled = Vec::new();
+    for x in at[0] - 5..=at[0] + 7 {
+        for y in at[1] - 3..=at[1] + 4 {
+            for z in at[2] - 5..=at[2] + 7 {
+                if !parts.contains(&[x, y, z]) {
+                    world.blocks.insert([x, y, z], "minecraft:stone".into());
+                    filled.push([x, y, z]);
+                }
+            }
+        }
+    }
+    world.blocks.remove(&wreck.part_pos(1));
+    camp.events_step(&mut world, 200);
+    assert!(world.spawned_mobs.is_empty());
+    assert_eq!(camp.trade.events.war_machine.as_ref().unwrap().guards_left, war_machine::GUARDS);
+    let spot = [at[0] - 1, at[1], at[2]];
+    world.blocks.remove(&spot);
+    world.blocks.remove(&[spot[0], spot[1] + 1, spot[2]]);
+    camp.events_step(&mut world, 200 + war_machine::GUARD_RETRY - 1);
+    assert!(world.spawned_mobs.is_empty());
+    camp.events_step(&mut world, 200 + war_machine::GUARD_RETRY);
+    assert_eq!(world.spawned_mobs.iter().map(|m| m.1).collect::<Vec<_>>(), [spot]);
+    assert_eq!(camp.trade.events.war_machine.as_ref().unwrap().guards_left, war_machine::GUARDS - 1);
+    for p in filled {
+        world.blocks.remove(&p);
+    }
+    camp.events_step(&mut world, 200 + 2 * war_machine::GUARD_RETRY);
+    assert_eq!(world.spawned_mobs.len(), war_machine::GUARDS as usize);
+    assert_eq!(camp.trade.events.war_machine.as_ref().unwrap().guards_left, 0);
+}
+
+#[test]
+fn war_machine_aura_skips_unloaded_colonists() {
+    let (mut camp, mut world) = war_machine_landed();
+    let gone = camp.colonists[0].id;
+    world.away.insert(gone);
+    camp.events_step(&mut world, 200);
+    assert_eq!(dreads(&camp), camp.colonists.len() - 1);
+    assert!(camp.colonists[0].thoughts.list.iter().all(|t| t.key != "war_machine_dread"));
+    world.away.clear();
+    camp.events_step(&mut world, 300);
+    assert_eq!(dreads(&camp), camp.colonists.len());
+}
+
+#[test]
+fn war_machine_saved_without_guard_fields_loads() {
+    let old: war_machine::WarMachine = serde_json::from_str(r#"{"at":[20,64,0],"phase":"awake","intact":[0,1]}"#).unwrap();
+    assert_eq!((old.guards_left, old.guards_retry_at), (0, 0));
+}
+
+/// Gaps the real scheduler leaves after the first `n` events, with big threats switched off.
+fn narrator_gaps(style: &str, n: usize) -> Vec<u64> {
+    let mut camp = test_camp(5);
+    camp.rt.rules.events_narrator = style.to_owned();
+    camp.rt.rules.events_threat_big = false;
+    let mut world = EventMockWorld::default();
+    camp.trade.events.next_at = 1;
+    let mut gaps = Vec::new();
+    for _ in 0..n * 20 {
+        let (now, before) = (camp.trade.events.next_at, camp.trade.events.count);
+        camp.events_step(&mut world, now);
+        if camp.trade.events.count > before {
+            gaps.push(camp.trade.events.next_at - now);
+            if gaps.len() == n {
+                break;
+            }
+        }
+    }
+    assert_eq!(gaps.len(), n, "{style} scheduled too few events");
+    gaps
+}
+
+#[test]
+fn each_narrator_style_paces_the_scheduler_differently() {
+    let steady = narrator_gaps("steady", 12);
+    assert!(steady.iter().all(|&g| g == 2 * DAY), "{steady:?}");
+    let rising = narrator_gaps("rising", 12);
+    assert!(rising.windows(2).all(|g| g[0] >= g[1]), "{rising:?}");
+    assert_eq!((rising[0], rising[11]), (DAY * 5 / 2, DAY * 5 / 4));
+    let chaotic = narrator_gaps("chaotic", 12);
+    assert!(chaotic.windows(2).any(|g| g[0] < g[1]) && chaotic.windows(2).any(|g| g[0] > g[1]), "{chaotic:?}");
+    assert!(chaotic.iter().all(|g| (DAY / 2..=DAY * 7 / 2).contains(g)), "{chaotic:?}");
+}
+
+#[test]
+fn a_recent_big_threat_slows_the_rising_scheduler() {
+    let mut camp = test_camp(5);
+    camp.rt.rules.events_narrator = "rising".into();
+    camp.rt.rules.events_threat_big = false;
+    let mut world = EventMockWorld::default();
+    camp.trade.events.next_at = 40 * DAY;
+    for _ in 0..20 {
+        let (now, before) = (camp.trade.events.next_at, camp.trade.events.count);
+        camp.trade.events.last_big_threat_at = Some(now);
+        camp.events_step(&mut world, now);
+        if camp.trade.events.count > before {
+            assert_eq!(camp.trade.events.next_at - now, DAY * 5 / 2);
+            return;
+        }
+    }
+    panic!("no event was scheduled");
 }
 
 #[test]
