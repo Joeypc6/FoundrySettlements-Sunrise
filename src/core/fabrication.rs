@@ -53,9 +53,22 @@ const MEDICINES: [Product; 2] = [Product {
     craftable: true,
 }, super::alchemy::MEDICINE];
 
-/// Every product; `Click::Fabricate` indexes this order (body parts first).
+pub const SILVER_TILE: &str = "foundry_settlements:silver_tile";
+
+/// Building pieces too costly for a crafting grid.
+const BUILDING: [Product; 1] = [Product {
+    id: SILVER_TILE,
+    ingredients: &[(super::silver::SILVER, 70)],
+    work_secs: 40,
+    skill: 0,
+    research: "",
+    requires: None,
+    craftable: true,
+}];
+
+/// Every product; `Click::Fabricate` indexes this order (body parts first, so only append).
 pub fn products() -> impl Iterator<Item = Product> {
-    bionics::DEFS.iter().map(Product::from).chain(MEDICINES)
+    bionics::DEFS.iter().map(Product::from).chain(MEDICINES).chain(BUILDING)
 }
 
 /// The product behind an item id.

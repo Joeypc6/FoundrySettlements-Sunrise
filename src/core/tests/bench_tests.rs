@@ -284,6 +284,21 @@ fn a_smith_who_strays_during_the_work_is_walked_back() {
 }
 
 #[test]
+fn a_silver_floor_tile_costs_seventy_silver_at_the_bench() {
+    use crate::core::fabrication::SILVER_TILE;
+    use crate::core::silver::SILVER;
+    let mut m = Mock::default();
+    let mut camp = workshop(1, &mut m);
+    stock(&mut m, SILVER, 69);
+    camp.order_part("silver_tile", 1).unwrap();
+    run(&mut camp, &mut m, 3000, |_, _| false);
+    assert_eq!((total(&m, SILVER_TILE), total(&m, SILVER)), (0, 69), "69 coins are one short");
+    stock(&mut m, SILVER, 31);
+    assert!(run(&mut camp, &mut m, 6000, |_, m| in_stock(m, SILVER_TILE) == 1), "{}", camp.colonists[0].status);
+    assert_eq!(total(&m, SILVER), 30);
+}
+
+#[test]
 fn a_withdrawn_order_uses_nothing_up() {
     let mut m = Mock::default();
     let mut camp = workshop(1, &mut m);
