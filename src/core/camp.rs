@@ -446,6 +446,9 @@ pub struct Colonist {
     /// Ash sickness severity, 0..=1.
     #[serde(default)]
     pub ash_sickness: f32,
+    /// An eaten hunger effect still running: (ticks left, amplifier).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hunger_effect: Option<(u32, u8)>,
     /// TS2: a food poisoning in progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poison: Option<super::poison::Poison>,
@@ -1700,6 +1703,7 @@ impl Camp {
             ops: Vec::new(),
             exposure: Default::default(),
             ash_sickness: 0.0,
+            hunger_effect: None,
             poison: None,
             meal_log: Default::default(),
             hand: None,
@@ -3955,6 +3959,7 @@ impl Camp {
             let c = &mut self.colonists[i];
             let hunger = base_hunger * traits::hunger_mult(&c.traits);
             c.drain_hunger(hunger * dt);
+            c.tick_hunger_effect(dt as u32);
             let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
@@ -4271,7 +4276,7 @@ impl Camp {
                 if at.is_none_or(|p| !super::pathing::pickup_still_in_range(&read, stage.at, p)) {
                     let key = key.clone();
                     self.abort(i);
-                    if matches!(key, JobKey::Collect { .. }) { self.rt.board.retain(|j| j.key != key); }
+                    if matches!(key, JobKey::Collect { .. }) { let gone = JobKey::Collect { handle: *handle }; self.rt.board.retain(|j| j.key != gone); }
                     self.rt.replan = true;
                     w.stop(id);
                     return;
@@ -5673,7 +5678,7 @@ impl Camp {
             // A stack that still fits the load is picked up on the way instead of storing the load first.
             Detail::Collect { item } => self.rt.rules.task_queue && cargo.len() == 1
                 && match (&job.key, cargo.get(item)) {
-                    (JobKey::Collect { handle }, Some(held)) => w.items(job.at, 1).iter().any(|l| l.handle == *handle && l.item == *item && held + l.count <= BUILDER_LOAD),
+                    (JobKey::Collect { handle }, Some(held)) => w.items(job.at, 1).iter().any(|l| l.handle == *handle && l.item == *item && held + l.count <= BUILDER_LOAD && (w.cargo_free_slots(self.colonists[i].id) > 0 || held + l.count <= w.max_stack(item))),
                     _ => false,
                 },
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
@@ -6163,7 +6168,7 @@ impl Camp {
                     let source = self.source_for_order(w, item, *pos, &staging, job_order_id);
                     if source.is_none() {
                         // A pickup takes the whole stack; what the builder doesn't use is stored when it is idle.
-                        let Some(l) = self.ground_for_job(i, w, job, item, *pos, FETCH_STACK.min(load.room().max(1)), stand, now)? else {
+                        let Some(l) = self.ground_for_job(i, w, job, item, *pos, FETCH_STACK.min(load.room(w.max_stack(item)).max(1)), stand, now)? else {
                             if self.stock_for_order(w, item, job_order_id) == 0 {
                                 return Err(Reason::WaitingFor(item.clone()));
                             }
@@ -6209,17 +6214,18 @@ impl Camp {
                         // A missing snapshot or a load already at the limit never authorizes
                         // prefetch. Only the one indispensable unit may exceed the soft cap.
                         let batch = if delivered && !bounded { 8 } else { need(item).max(1) };
-                        let n = n.min(batch).min(if delivered { 8 } else { u32::MAX }).min(load.room().max(1));
-                        load.take(n);
+                        let stack = w.max_stack(item);
+                        let n = n.min(batch).min(if delivered { 8 } else { u32::MAX }).min(load.room(stack).max(1));
+                        load.take(n, stack);
                         stages.push(self.supply_take_stage(w, src, item.clone(), n));
                         reserved.push((src, item.clone(), n));
                         let mut kinds = 0;
                         let next = if bounded { demand.map_or(&[][..], |d| d.next.as_slice()) } else { &self.rt.build_next };
                         for other in next.iter().filter(|k| !delivered && *k != item && (bounded || !cargo.contains_key(*k))) {
-                            if load.room() == 0 { break; }
+                            if load.is_full() { break; }
                             let available = self.available_for_order(w, src, other, job_order_id);
                             if available == 0 { continue; }
-                            let m = load.take(available.min(need(other)));
+                            let m = load.take(available.min(need(other)), w.max_stack(other));
                             if m == 0 {
                                 continue;
                             }
@@ -6248,12 +6254,10 @@ impl Camp {
                 stages.push(Stage::timed(stand, Action::Break { pos: job.at, tool: *tool }, self.build_dwell(i, true)));
             }
             Detail::Deliver { item, count, to } => {
-                let level = self.colonists[i].skill(Work::Haul);
-                let per_slot = people::carry(level) + if self.research.has("Logistics") { 8 } else { 0 };
-                let mut load = TripLoad::hauler(w.cargo_free_slots(id), per_slot);
+                let mut load = self.haul_load(i, w);
                 let (src, n) = match self.source_for_order(w, item, *to, &[], job_order_id) {
                     Some((src, n)) => {
-                        let n = n.min(*count).min(load.room().max(1));
+                        let n = n.min(*count).min(load.room(w.max_stack(item)).max(1));
                         stages.push(self.supply_take_stage(w, src, item.clone(), n));
                         reserved.push((src, item.clone(), n));
                         (src, n)
@@ -6268,7 +6272,7 @@ impl Camp {
                 if n == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
-                load.take(n);
+                load.take(n, w.max_stack(item));
                 let mut puts = vec![Stage::new(*to, Action::Put { to: *to, face: Face::Up, item: item.clone(), count: n })];
                 // Combined hauls: other open deliveries to the same place from the same container.
                 let others: Vec<Job> = self
@@ -6280,7 +6284,7 @@ impl Camp {
                     .cloned()
                     .collect();
                 for other in others {
-                    if load.room() == 0 {
+                    if load.is_full() {
                         break;
                     }
                     let Detail::Deliver { item: oi, count: oc, .. } = &other.detail else { continue };
@@ -6289,7 +6293,7 @@ impl Camp {
                         _ => None,
                     };
                     let avail = self.available_for_order(w, src, oi, other_order).saturating_sub(reserved.iter().filter(|r| r.0 == src && r.1 == *oi).map(|r| r.2).sum());
-                    let m = load.take(avail.min(*oc));
+                    let m = load.take(avail.min(*oc), w.max_stack(oi));
                     if m == 0 {
                         continue;
                     }
@@ -6345,9 +6349,11 @@ impl Camp {
             _ => self.stage_profession(i, job, w, &cargo, &mut stages, &mut reserved)?,
         }
         if self.rt.rules.task_queue { self.pickup_stages(i, w, job, &mut stages, now)?; }
+        self.more_ground(i, w, job, &mut stages, &mut extra);
         if !tends {
             let mut front = Vec::new();
             self.restock_medicine(i, w, job, &mut cargo, &mut front, &mut reserved, &stages);
+            self.restock_meals(i, w, job.at, &mut front, &mut reserved);
             stages.splice(0..0, front);
         }
         for (p, item, n) in &reserved {

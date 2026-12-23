@@ -1,6 +1,7 @@
 //! Food in the pack: what eating gives (hunger, saturation, effects), keeping meals and restocking.
 
 use super::camp::{Camp, Colonist, FULL, HUNGRY, Task, TaskKind, block_of};
+use super::jobs::Stage;
 use super::food::{self, PACK_MEALS};
 use super::{Counts, Pos, World, manhattan};
 
@@ -19,6 +20,26 @@ impl Colonist {
         let spared = amount.min(self.saturation);
         self.hunger = (self.hunger - (amount - spared)).max(0.0);
         self.saturation = (self.saturation - spared).min(self.hunger);
+    }
+}
+
+/// Hunger an active hunger effect takes per tick and level: exhaustion 0.005, 4 to a food point of 5 camp hunger.
+const HUNGER_EFFECT_PER_TICK: f32 = 0.005 / 4.0 * 5.0;
+
+impl Colonist {
+    /// Starts a hunger effect; as for a player, a stronger one or a longer one of equal strength replaces it.
+    fn start_hunger_effect(&mut self, ticks: u32, amplifier: u8) {
+        if self.hunger_effect.is_none_or(|(left, amp)| amplifier > amp || (amplifier == amp && ticks > left)) {
+            self.hunger_effect = Some((ticks, amplifier));
+        }
+    }
+
+    /// Drains what the running hunger effect takes over `ticks`.
+    pub(crate) fn tick_hunger_effect(&mut self, ticks: u32) {
+        let Some((left, amplifier)) = self.hunger_effect else { return };
+        let used = ticks.min(left);
+        self.drain_hunger(HUNGER_EFFECT_PER_TICK * f32::from(amplifier + 1) * used as f32);
+        self.hunger_effect = (left > used).then_some((left - used, amplifier));
     }
 }
 
@@ -43,18 +64,22 @@ impl Camp {
                 continue;
             }
             if e.id == "minecraft:hunger" {
-                // Vanilla exhaustion, 4 to a food point of 5 camp hunger.
-                self.colonists[i].drain_hunger(0.005 * (e.amplifier + 1) as f32 * e.ticks as f32 / 4.0 * 5.0);
+                self.colonists[i].start_hunger_effect(e.ticks.max(0) as u32, e.amplifier.clamp(0, 254) as u8);
             }
             w.apply_effect(id, e.id, e.ticks, e.amplifier);
         }
         for (effect, ticks) in stew {
+            // The game's saturation effect only feeds players: one food point and two saturation a tick.
+            if effect == "minecraft:saturation" {
+                let points = ticks.max(0) as f32 * 5.0;
+                self.colonists[i].feed(points, points * 2.0);
+            }
             w.apply_effect(id, &effect, ticks, 0);
         }
     }
 
-    /// A task that refills colonist `i`'s pack from a store at home, when stock can spare it.
-    pub(crate) fn plan_restock(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
+    /// The meals colonist `i`'s pack lacks and a store at home can spare.
+    fn meals_to_fetch(&self, i: usize, w: &dyn World) -> Option<(Pos, String, u32)> {
         let c = &self.colonists[i];
         if c.prisoner.is_some() || c.child_until.is_some() || c.hunger < HUNGRY {
             return None;
@@ -64,7 +89,7 @@ impl Camp {
         let carried: u32 = w.cargo(id).iter().filter(|(k, _)| food::is_pack_meal(k)).map(|(_, n)| *n).sum();
         let want = u32::from(self.loadout_of(i).meals);
         // Refill from a third or less, so a single bite does not send it back.
-        if want == 0 || carried > want / 3 {
+        if want == 0 || carried > want / 3 || w.cargo_free_slots(id) == 0 {
             return None;
         }
         let here = block_of(w.colonist_pos(id)?);
@@ -87,9 +112,24 @@ impl Camp {
             .into_iter()
             .filter(|(p, ..)| manhattan(*p, here) <= HOME_RANGE && !self.rt.reach.blocks(id, *p) && !self.rt.no_path.contains_key(&(id, *p)))
             .min_by_key(|(p, ..)| manhattan(*p, here))?;
-        let count = n.min(want - carried);
+        Some((src, item, n.min(want - carried)))
+    }
+
+    /// A task that refills colonist `i`'s pack from a store at home, when stock can spare it.
+    pub(crate) fn plan_restock(&mut self, i: usize, w: &dyn World, now: u64) -> Option<Task> {
+        let (src, item, count) = self.meals_to_fetch(i, w)?;
         let stage = self.supply_take_stage(w, src, item.clone(), count);
         self.reserve(src, &item, count);
         Some(Task::new(TaskKind::Gear, vec![stage], vec![(src, item, count)], now))
+    }
+
+    /// Refills the pack before a job away from the food stores, so a colonist with steady work is not left without.
+    pub(crate) fn restock_meals(&self, i: usize, w: &dyn World, job_at: Pos, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>) {
+        let Some((src, item, count)) = self.meals_to_fetch(i, w) else { return };
+        if manhattan(src, job_at) <= HOME_RANGE || reserved.iter().any(|r| r.0 == src && r.1 == item) {
+            return;
+        }
+        stages.push(self.supply_take_stage(w, src, item.clone(), count));
+        reserved.push((src, item, count));
     }
 }
