@@ -804,7 +804,7 @@ fn craft_cmd(host: &mut dyn ServerHost, source: &CommandSource, what: Option<&st
     })
 }
 
-fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: &str, count: u32) -> Text {
+pub(super) fn craft_make(camp: &mut Camp, w: &mut dyn crate::core::World, who: u128, item: &str, count: u32) -> Text {
     use crate::core::recipes::jobs::{CraftError, Requester};
     if !camp.admits(who) || !camp.can(who, crate::core::permissions::Action::ManageHuts) {
         return tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.");

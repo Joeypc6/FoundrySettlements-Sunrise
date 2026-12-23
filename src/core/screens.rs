@@ -96,6 +96,10 @@ pub enum Click {
     /// A button of a registered tab: the tab's handler gives `code` and `arg` their meaning.
     Custom { owner: super::ui::registry::TabId, code: u16, arg: u32 },
     ToggleStorage { pos: super::Pos },
+    /// Order what a "How we make it" tree shows (#711).
+    CraftOrder { target: super::ui::recipe_tree::RecipeRef },
+    /// Stop a player's crafting order.
+    CraftCancel { id: u32 },
     RevivalMark { corpse: u32, pos: super::Pos, mark: bool },
     /// One body's "Don't strip" mark.
     DontStrip { corpse: u32, on: bool },
@@ -367,7 +371,11 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
             camp.strip_before_bury = *on;
             Some(screen)
         }
-        Click::ToggleStorage { .. } => Some(screen),
+        Click::ToggleStorage { .. } | Click::CraftOrder { .. } => Some(screen),
+        Click::CraftCancel { id } => {
+            camp.cancel_player_craft(*id);
+            Some(screen)
+        }
         Click::Nothing => Some(screen),
         Click::Custom { owner, code, arg } => super::ui::registry::press(camp, *owner, &super::ui::registry::Press { player, screen, code: *code, arg: *arg, right }),
         Click::Open(s) => Some(*s),
