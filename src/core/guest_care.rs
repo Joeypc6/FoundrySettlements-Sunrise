@@ -111,6 +111,12 @@ impl Camp {
                 item: pick.item.unwrap_or_default().to_owned(),
             };
             stages.push(Stage::timed(tending_spot(&*w, lies, from), action, 30));
+            if super::infest::barred(self, &self.colonists[i], &stages) {
+                for (at, item, n) in &reserved {
+                    self.unreserve(*at, item, *n);
+                }
+                continue;
+            }
             self.abort(i);
             self.colonists[i].task = Some(Task::new(
                 TaskKind::TendGuest { guest },

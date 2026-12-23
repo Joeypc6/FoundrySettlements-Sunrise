@@ -108,7 +108,7 @@ impl Camp {
             return (true, None);
         }
         if dist2(pos, block_of(at)) > NEAR2 {
-            w.walk_to(id, block_of(at), 1.0);
+            super::infest::civil_walk(self, i, w, block_of(at), 1.0);
             return (false, keep);
         }
         let tamer = self.colonists[i].name.clone();

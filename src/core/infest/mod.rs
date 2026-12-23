@@ -69,6 +69,9 @@ pub struct Site {
     pub outbreak: Option<u32>,
     #[serde(default)]
     pub clear: bool,
+    /// The player chose Leave: no automatic clearing either.
+    #[serde(default)]
+    pub left: bool,
     #[serde(default)]
     pub party: [Option<ColonistId>; 2],
     #[serde(default)]
@@ -261,8 +264,10 @@ pub(crate) fn describe(job: &Job) -> Line {
 }
 
 pub(crate) fn civilian_keep_out(camp: &Camp, c: &Colonist, job: &Job) -> bool {
-    keeps_out(camp, c, job.at)
+    keeps_out(camp, c, job.at) || matches!(job.detail, Detail::Rescue { to } if keeps_out(camp, c, to))
 }
+
+pub(crate) use clear::{barred, civil_walk, hive_free};
 
 pub(crate) fn keeps_out(camp: &Camp, c: &Colonist, at: Pos) -> bool {
     clear::keeps_out(camp, c, at)

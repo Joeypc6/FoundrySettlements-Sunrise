@@ -202,7 +202,7 @@ impl Camp {
             self.rt.outfit_checked.insert(id, now);
             return None;
         }
-        Some(Task::new(TaskKind::Gear, stages.into_iter().collect(), reserved, now))
+        super::infest::hive_free(self, i, Task::new(TaskKind::Gear, stages.into_iter().collect(), reserved, now))
     }
 
     /// The colonist puts on the wardrobe garment `garment`, carried; what it clashes with comes off.

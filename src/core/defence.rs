@@ -172,8 +172,13 @@ pub fn shelter(camp: &mut Camp, i: usize, w: &mut dyn World, now: u64) -> bool {
             return true;
         }
     }
+    let bed = camp.colonists[i].bed.filter(|b| camp.rt.beds.contains(b));
+    // A home under a hive is no shelter.
+    let Some(home) = [bed, camp.hall, Some(camp.center)].into_iter().flatten().find(|&p| !super::infest::keeps_out(camp, &camp.colonists[i], p)) else {
+        leave_post(camp, i);
+        return false;
+    };
     wake(camp, i, w);
-    let home = camp.colonists[i].bed.filter(|b| camp.rt.beds.contains(b)).or(camp.hall).unwrap_or(camp.center);
     stand(camp, i, home, status, now);
     true
 }

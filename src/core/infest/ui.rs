@@ -55,7 +55,8 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         ));
     }
     for site in &camp.infest_sites {
-        let (label, clear) = if site.clear {
+        let wanted = clear::wanted(site, &camp.rt.infest_rules);
+        let (label, clear) = if wanted {
             ("screen.foundry_settlements.infest_leave", false)
         } else {
             ("screen.foundry_settlements.infest_clear", true)
@@ -70,10 +71,10 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
             None,
             click,
             true,
-            site.clear,
+            wanted,
         );
         b.push(Row::text(detail_line(camp, live, site), Tone::Muted));
-        if clear::auto_clear(site.kind, &camp.rt.infest_rules) {
+        if !site.left && clear::auto_clear(site.kind, &camp.rt.infest_rules) {
             b.push(Row::text(
                 Txt::key("screen.foundry_settlements.infest_auto"),
                 Tone::Muted,
@@ -98,6 +99,7 @@ pub(crate) fn apply(camp: &mut Camp, screen: Screen, click: &InfestClick) -> Opt
     if screen == Screen::Infestation {
         if let Some(s) = camp.infest_sites.iter_mut().find(|s| s.id == site) {
             s.clear = clear;
+            s.left = !clear;
         }
     }
     Some(screen)

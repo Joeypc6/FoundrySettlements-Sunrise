@@ -907,7 +907,7 @@ impl Camp {
         let options = self.play_options(i, w);
         if let Some(pick) = options.iter().find(|o| o.patient.is_some_and(|p| meal_due(self, p))) {
             let pick = pick.clone();
-            return Some(self.start_option(i, pick, w, now));
+            return self.start_clear_of_hives(i, pick, w, now);
         }
         if !self.wants_play(i, idle) {
             return None;
@@ -926,7 +926,16 @@ impl Camp {
                 false
             }
         })?;
-        Some(self.start_option(i, pick, w, now))
+        self.start_clear_of_hives(i, pick, w, now)
+    }
+
+    fn start_clear_of_hives(&mut self, i: usize, pick: PlayOption, w: &dyn World, now: u64) -> Option<Task> {
+        let task = self.start_option(i, pick, w, now);
+        let task = super::infest::hive_free(self, i, task);
+        if task.is_none() {
+            self.colonists[i].recreation.session = None;
+        }
+        task
     }
 
     /// Plays `activity` now if the camp has a place for it (tests and admins: `foundry play`).
