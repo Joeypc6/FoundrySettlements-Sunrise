@@ -686,6 +686,8 @@ pub struct Runtime {
     pub wood_row: i32,
     /// #678: recipes found per item.
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
+    /// #497: the table recipes of the Foundry bows, best bow first, and when they were read.
+    pub bow_recipes: Option<(u64, Vec<super::Recipe>)>,
     pub station_scans: super::craft_orders::StationScans,
     /// #711: held stock per container and item as (job, count), and the job being staged.
     pub craft_holds: HashMap<(Pos, String), Vec<(u32, u32)>>,
@@ -737,6 +739,8 @@ pub struct Runtime {
     pub bed_mates: Vec<(Pos, Pos)>,
     /// Those of `beds` that stand in a doctor's hut.
     pub doctor_beds: Vec<Pos>,
+    /// Those of `beds` that are hospital beds.
+    pub medical_beds: Vec<Pos>,
     /// Rooms found in the camp's buildings (RM1), kept up to date lazily.
     pub rooms: super::rooms::RoomBook,
     pub stations: Vec<Pos>,
@@ -1197,6 +1201,8 @@ pub struct Camp {
     /// #525: the repairs and upgrades the player ordered.
     #[serde(default, skip_serializing_if = "super::smith_orders::SmithBills::is_empty")]
     pub smithy: super::smith_orders::SmithBills,
+    #[serde(default, skip_serializing_if = "super::armour_orders::ArmourOrders::is_empty")]
+    pub armour_orders: super::armour_orders::ArmourOrders,
     /// BN1: the prosthetics and bionics on order at the fabrication benches.
     #[serde(default, skip_serializing_if = "super::fabrication::Orders::is_empty")]
     pub fabrication: super::fabrication::Orders,
@@ -1468,6 +1474,7 @@ impl Camp {
             looming: Default::default(),
             arcana: Default::default(),
             smithy: Default::default(),
+            armour_orders: Default::default(),
             fabrication: Default::default(),
             butcher_bills: Default::default(),
             mind_rules: Default::default(),
@@ -3184,6 +3191,7 @@ impl Camp {
         let (c, r) = (self.center, self.radius.min(16));
         let (mut beds, mut stations, mut smelters, mut tables, mut desks) = (vec![], vec![], vec![], vec![], vec![]);
         let mut home_beds = Vec::new();
+        let mut medical_beds = Vec::new();
         let (mut fires, mut litter, mut art) = (vec![], vec![], vec![]);
         let mut iceboxes: Vec<Pos> = vec![];
         let mut electric_freezers: Vec<Pos> = vec![];
@@ -3215,6 +3223,7 @@ impl Camp {
                             if let Some(head) = super::beds::claim_pos(w, p) {
                                 if !home_beds.contains(&head) { home_beds.push(head); }
                                 if !beds.contains(&head) { beds.push(head); }
+                                if id == super::beds::HOSPITAL_BED && !medical_beds.contains(&head) { medical_beds.push(head); }
                             }
                         } else if id == super::animals::ANIMAL_BED {
                             animal_beds.push(p);
@@ -3291,6 +3300,7 @@ impl Camp {
                         if !home_beds.contains(&bed) { home_beds.push(bed); }
                         if !beds.contains(&bed) { beds.push(bed); }
                         if work == Some(Work::Doctor) && !doctor_beds.contains(&bed) { doctor_beds.push(bed); }
+                        if w.block(bed).id() == Some(super::beds::HOSPITAL_BED) && !medical_beds.contains(&bed) { medical_beds.push(bed); }
                     }
                     continue;
                 }
@@ -3311,6 +3321,7 @@ impl Camp {
             }
         }
         self.rt.doctor_beds = doctor_beds;
+        self.rt.medical_beds = medical_beds;
         self.rt.legacy_bed_claims = self.colonists.iter().filter_map(|c| c.bed).filter(|p| {
             w.block(*p).id().is_some_and(|id| id.starts_with("minecraft:") && id.ends_with("_bed"))
                 && beds.iter().any(|b| manhattan(*b, *p) <= 1)
@@ -5194,6 +5205,7 @@ impl Camp {
                 self.loom_order_crafted(i, recipe);
                 self.arcana_crafted(i, recipe);
                 self.smith_crafted(i, recipe);
+                self.armour_order_crafted(i, &recipe.output);
                 if let Some(kind) = [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel, ToolKind::Hoe, ToolKind::Shears, ToolKind::Sword]
                     .into_iter()
                     .find(|k| k.matches(&recipe.output))
@@ -6743,11 +6755,13 @@ impl Camp {
         *policy = if back { policy.prev() } else { policy.next() };
     }
 
-    /// Beds of a doctor's hut, and beds inside a hospital room (RC4: a room of a Doctor building with a
-    /// bed and no cots): kept for the sick.
+    /// Hospital beds, beds of a doctor's hut, and beds inside a hospital room (RC4: a room of a Doctor
+    /// building with a bed and no cots): kept for the sick, hospital beds first.
     pub fn hospital_beds(&self) -> Vec<Pos> {
         let rooms: Vec<&super::rooms::Room> = self.rt.rooms.rooms.iter().filter(|r| r.role == super::rooms::Role::Hospital).collect();
-        self.rt.beds.iter().copied().filter(|b| self.rt.doctor_beds.contains(b) || rooms.iter().any(|r| r.has_bed(*b))).collect()
+        let mut beds: Vec<Pos> = self.rt.beds.iter().copied().filter(|b| self.rt.medical_beds.contains(b) || self.rt.doctor_beds.contains(b) || rooms.iter().any(|r| r.has_bed(*b))).collect();
+        beds.sort_by_key(|b| !self.rt.medical_beds.contains(b));
+        beds
     }
 
     /// RC4: what surrounds a treatment of colonist `p` by colonist `i`: +0.1 quality in a hospital bed,
@@ -6765,7 +6779,10 @@ impl Camp {
         let at = block_of(w.colonist_pos(self.colonists[p].id)?);
         // A patient in a bed may read as the cell of the bed or the one above it.
         let room = [at, [at[0], at[1] + 1, at[2]]].iter().find_map(|c| self.rt.rooms.room_at(*c));
-        Some(super::surgery::infect_room(room.map(|r| r.stats.cleanliness)))
+        let c = &self.colonists[p];
+        let in_hospital_bed = c.asleep && c.sickbed.is_some_and(|b| self.rt.medical_beds.contains(&b));
+        let bed = if in_hospital_bed { super::beds::HOSPITAL_BED_INFECTION } else { 1.0 };
+        Some(bed * super::surgery::infect_room(room.map(|r| r.stats.cleanliness)))
     }
 
     /// Whether someone well enough doctors (hired as one, or given doctor work).
@@ -6926,13 +6943,13 @@ impl Camp {
         // As with garments: clean beats tainted outright, then the material; the outfit may forbid tainted.
         let allow_tainted = self.colonists[i].outfit.allow_tainted;
         let tainted_worn = w.tainted_worn(id);
-        let rank = |clean: bool, item: &str| (clean || allow_tainted).then(|| (clean, gear_rank(item)));
+        let rank = |clean: bool, item: &str| (clean || allow_tainted).then(|| (clean, w.armour_rank(item)));
         for slot in Slot::ARMOUR {
             // BN2: no boots without a foot to wear them, no leggings without a leg.
             if !super::body_look::can_wear(&self.colonists[i].body, slot) {
                 continue;
             }
-            let have = worn.get(&slot).map(|a| (!tainted_worn.contains(&slot), gear_rank(a)));
+            let have = worn.get(&slot).map(|a| (!tainted_worn.contains(&slot), w.armour_rank(a)));
             let carried = cargo
                 .iter()
                 .filter(|(k, _)| Slot::of_armour(k) == Some(slot))
@@ -7111,8 +7128,14 @@ pub fn is_weapon(item: &str) -> bool {
     ToolKind::Sword.matches(item) || ToolKind::Axe.matches(item)
 }
 
+/// The weapons guards prefer (spears and longswords).
+pub const GUARD_WEAPONS: &str = "foundry_settlements:guard_weapons";
+/// Ranks a preferred weapon counts above its own: it beats another up to one rank better.
+const PREFERRED: u32 = 2;
+
 pub(crate) fn melee_rank(w: &dyn World, item: &str) -> Option<u32> {
-    if is_weapon(item) && item.starts_with("minecraft:") { Some(gear_rank(item)) } else { w.registered_melee_rank(item).or_else(|| is_weapon(item).then(|| gear_rank(item))) }
+    let rank = if is_weapon(item) && item.starts_with("minecraft:") { Some(gear_rank(item)) } else { w.registered_melee_rank(item).or_else(|| is_weapon(item).then(|| gear_rank(item))) };
+    rank.map(|r| if w.item_in_tag(item, GUARD_WEAPONS) { r + PREFERRED } else { r })
 }
 
 pub(crate) fn keeps_profiled_melee(w: &dyn World, item: &str, hired: Option<Work>, guard: bool) -> bool {

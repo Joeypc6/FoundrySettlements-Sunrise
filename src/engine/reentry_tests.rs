@@ -1573,3 +1573,11 @@ fn abandoned_town_hall_and_claim_hooks_never_reenter_state() {
     with_state(|s| s.camps.retain(|c| c.hall != Some(centre)));
     townhall::refresh(&[]);
 }
+
+/// #155: the recipe sync reads the rule only when the state is free, and never waits for it.
+#[test]
+fn converter_recipe_sync_never_reenters_state() {
+    let _q = queues();
+    let mut host = mod_api::testing::FakeHost::new();
+    with_state(|_| super::power::sync_converter_recipe(&mut host));
+}

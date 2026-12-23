@@ -1,0 +1,134 @@
+{
+  "foundry_settlements:jade_helmet": {
+    "material": "foundry_settlements:jade",
+    "base": 0.92,
+    "rank": 45,
+    "coverage": [
+      "head"
+    ]
+  },
+  "foundry_settlements:jade_chestplate": {
+    "material": "foundry_settlements:jade",
+    "base": 1.0,
+    "rank": 45,
+    "coverage": [
+      "torso",
+      "arms"
+    ]
+  },
+  "foundry_settlements:jade_leggings": {
+    "material": "foundry_settlements:jade",
+    "base": 0.95,
+    "rank": 45,
+    "coverage": [
+      "legs"
+    ]
+  },
+  "foundry_settlements:jade_boots": {
+    "material": "foundry_settlements:jade",
+    "base": 0.86,
+    "rank": 45,
+    "coverage": [
+      "feet"
+    ]
+  },
+  "foundry_settlements:steel_helmet": {
+    "material": "foundry_settlements:steel",
+    "base": 0.92,
+    "rank": 50,
+    "coverage": [
+      "head"
+    ]
+  },
+  "foundry_settlements:steel_chestplate": {
+    "material": "foundry_settlements:steel",
+    "base": 1.0,
+    "rank": 50,
+    "coverage": [
+      "torso",
+      "arms"
+    ]
+  },
+  "foundry_settlements:steel_leggings": {
+    "material": "foundry_settlements:steel",
+    "base": 0.95,
+    "rank": 50,
+    "coverage": [
+      "legs"
+    ]
+  },
+  "foundry_settlements:steel_boots": {
+    "material": "foundry_settlements:steel",
+    "base": 0.86,
+    "rank": 50,
+    "coverage": [
+      "feet"
+    ]
+  },
+  "foundry_settlements:uranium_helmet": {
+    "material": "foundry_settlements:uranium",
+    "base": 0.92,
+    "rank": 55,
+    "coverage": [
+      "head"
+    ]
+  },
+  "foundry_settlements:uranium_chestplate": {
+    "material": "foundry_settlements:uranium",
+    "base": 1.0,
+    "rank": 55,
+    "coverage": [
+      "torso",
+      "arms"
+    ]
+  },
+  "foundry_settlements:uranium_leggings": {
+    "material": "foundry_settlements:uranium",
+    "base": 0.95,
+    "rank": 55,
+    "coverage": [
+      "legs"
+    ]
+  },
+  "foundry_settlements:uranium_boots": {
+    "material": "foundry_settlements:uranium",
+    "base": 0.86,
+    "rank": 55,
+    "coverage": [
+      "feet"
+    ]
+  },
+  "foundry_settlements:plasteel_helmet": {
+    "material": "foundry_settlements:plasteel",
+    "base": 0.92,
+    "rank": 65,
+    "coverage": [
+      "head"
+    ]
+  },
+  "foundry_settlements:plasteel_chestplate": {
+    "material": "foundry_settlements:plasteel",
+    "base": 1.0,
+    "rank": 65,
+    "coverage": [
+      "torso",
+      "arms"
+    ]
+  },
+  "foundry_settlements:plasteel_leggings": {
+    "material": "foundry_settlements:plasteel",
+    "base": 0.95,
+    "rank": 65,
+    "coverage": [
+      "legs"
+    ]
+  },
+  "foundry_settlements:plasteel_boots": {
+    "material": "foundry_settlements:plasteel",
+    "base": 0.86,
+    "rank": 65,
+    "coverage": [
+      "feet"
+    ]
+  }
+}

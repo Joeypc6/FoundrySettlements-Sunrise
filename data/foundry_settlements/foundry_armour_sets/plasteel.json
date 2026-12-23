@@ -1,0 +1,7 @@
+{
+  "material": "foundry_settlements:plasteel",
+  "tint": "DDE6EA",
+  "points": {"helmet": 3, "chestplate": 8, "leggings": 6, "boots": 3},
+  "toughness": 2.5,
+  "rank": 65
+}

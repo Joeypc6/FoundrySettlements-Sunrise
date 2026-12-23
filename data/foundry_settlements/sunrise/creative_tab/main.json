@@ -148,6 +148,7 @@
     "foundry_settlements:feeding_spot",
     "foundry_settlements:volatile_oil",
     "foundry_settlements:sterile_tile",
+    "foundry_settlements:silver_tile",
     "foundry_settlements:hive",
     "foundry_settlements:hive_jelly",
     "foundry_settlements:herbal_medicine",
@@ -180,6 +181,22 @@
     "foundry_settlements:jade_ore",
     "foundry_settlements:deepslate_jade_ore",
     "foundry_settlements:jade",
-    "foundry_settlements:command_baton"
+    "foundry_settlements:command_baton",
+    "foundry_settlements:jade_helmet",
+    "foundry_settlements:jade_chestplate",
+    "foundry_settlements:jade_leggings",
+    "foundry_settlements:jade_boots",
+    "foundry_settlements:steel_helmet",
+    "foundry_settlements:steel_chestplate",
+    "foundry_settlements:steel_leggings",
+    "foundry_settlements:steel_boots",
+    "foundry_settlements:uranium_helmet",
+    "foundry_settlements:uranium_chestplate",
+    "foundry_settlements:uranium_leggings",
+    "foundry_settlements:uranium_boots",
+    "foundry_settlements:plasteel_helmet",
+    "foundry_settlements:plasteel_chestplate",
+    "foundry_settlements:plasteel_leggings",
+    "foundry_settlements:plasteel_boots"
   ]
 }

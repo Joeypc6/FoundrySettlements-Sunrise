@@ -59,7 +59,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         "shingles" => m(1.0, 60.0),
         "timber_frame" => m(0.8, 120.0),
         "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "prisoner_cot" | "butcher_table" | "feed_trough" => FURNITURE,
-        "animal_bed" | "sleeping_spot" | "single_bed" | "bedroll" | "double_bed_left" | "double_bed_right" | "double_bedroll_left" | "double_bedroll_right" | "royal_bed_left" | "royal_bed_right" => BED,
+        "animal_bed" | "sleeping_spot" | "single_bed" | "hospital_bed" | "bedroll" | "double_bed_left" | "double_bed_right" | "double_bedroll_left" | "double_bedroll_right" | "royal_bed_left" | "royal_bed_right" => BED,
         "feeding_spot" | "animal_sleeping_spot" => HAY,
         "rice" | "corn" | "strawberry" | "soybean" | "healing_herb" => PLANT,
         "hive" => m(1.0, 90.0),
@@ -69,7 +69,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         p if p.starts_with("sculpture_") => NEVER,
         // A burnt hut block would delete the colony's building.
         p if p.starts_with("hut_") => NEVER,
-        "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" | "boss_remains" | "burnt_cable" | "rf_converter"
+        "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" | "silver_tile" | "boss_remains" | "burnt_cable" | "rf_converter"
         | "steam_turbine_lv" | "combustion_generator_lv" | "combustion_generator_mv" | "solar_panel_ulv"
         | "electric_light" | "electric_freezer" | "electric_furnace" | "electric_workshop" | "radio_telegraph" => NEVER,
         // PWR1: metal cables, wires and transformers are non-combustible.
@@ -108,6 +108,12 @@ pub fn sculpture_with_data(material: &super::sculpture_materials::SculptureMater
         Some(_) => None,
         None => sculpture(material.category),
     }
+}
+
+/// A block built from a material burns by that material's flammability; `None` for every other block.
+pub fn built(id: &str, data: &super::materials::MaterialData) -> Option<Option<Material>> {
+    let row = data.of_block(id)?;
+    Some(if row.flammability > 0.0 { m(row.flammability, 90.0 * row.max_hp_factor) } else { NEVER })
 }
 
 /// Vanilla's odds as a class (`(ignite, burn)`), for blocks the table doesn't know.

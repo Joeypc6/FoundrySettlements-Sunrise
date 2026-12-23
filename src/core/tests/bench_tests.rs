@@ -133,6 +133,23 @@ fn a_smith_makes_the_ordered_part_from_stock_and_stores_it() {
 }
 
 #[test]
+fn a_data_only_work_factor_slows_the_bench() {
+    let ticks = |rows: std::sync::Arc<materials::MaterialData>| {
+        let mut m = Mock::default();
+        let mut camp = workshop(1, &mut m);
+        m.material_rows = rows;
+        materials(&mut m, "peg_leg", 1);
+        camp.order_part("peg_leg", 1).unwrap();
+        let made = run(&mut camp, &mut m, 6000, |_, m| in_stock(m, &id("peg_leg")) == 1);
+        assert!(made, "{}", camp.colonists[0].status);
+        m.time
+    };
+    let first = bionics::find("peg_leg").unwrap().ingredients[0].0;
+    let (plain, slow) = (ticks(Default::default()), ticks(super::material_data_tests::mythril(&[first], &[])));
+    assert!(slow > plain, "{plain} {slow}");
+}
+
+#[test]
 fn nothing_is_made_without_a_bench_or_materials_and_a_waiting_order_blocks_no_other() {
     let mut m = Mock::default();
     let mut camp = workshop(1, &mut m);
@@ -281,6 +298,21 @@ fn a_smith_who_strays_during_the_work_is_walked_back() {
     camp.tick(&mut m);
     assert!(camp.colonists[0].task.as_ref().is_some_and(|t| t.worked > 30_000), "{}", camp.colonists[0].status);
     assert!(run(&mut camp, &mut m, 3000, |_, m| in_stock(m, &id("peg_leg")) == 1), "{}", camp.colonists[0].status);
+}
+
+#[test]
+fn a_silver_floor_tile_costs_seventy_silver_at_the_bench() {
+    use crate::core::fabrication::SILVER_TILE;
+    use crate::core::silver::SILVER;
+    let mut m = Mock::default();
+    let mut camp = workshop(1, &mut m);
+    stock(&mut m, SILVER, 69);
+    camp.order_part("silver_tile", 1).unwrap();
+    run(&mut camp, &mut m, 3000, |_, _| false);
+    assert_eq!((total(&m, SILVER_TILE), total(&m, SILVER)), (0, 69), "69 coins are one short");
+    stock(&mut m, SILVER, 31);
+    assert!(run(&mut camp, &mut m, 6000, |_, m| in_stock(m, SILVER_TILE) == 1), "{}", camp.colonists[0].status);
+    assert_eq!(total(&m, SILVER), 30);
 }
 
 #[test]

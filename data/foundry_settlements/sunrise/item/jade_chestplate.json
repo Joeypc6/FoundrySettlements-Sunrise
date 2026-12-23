@@ -1,0 +1,21 @@
+{
+  "template": "minecraft:iron_chestplate",
+  "components": {
+    "minecraft:max_damage": 120,
+    "minecraft:equippable": {
+      "slot": "chest",
+      "asset_id": "foundry_settlements:jade_chestplate",
+      "equip_sound": "minecraft:item.armor.equip_iron"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "foundry_settlements:jade_chestplate_armor",
+        "amount": 6.0,
+        "operation": "add_value",
+        "slot": "chest"
+      }
+    ],
+    "!minecraft:repairable": {}
+  }
+}

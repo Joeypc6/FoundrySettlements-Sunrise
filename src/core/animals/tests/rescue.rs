@@ -390,3 +390,25 @@ fn laying_a_hurt_animal_tends_it_only_as_the_animal_rule_allows() {
     assert!(dressed.bleed_rate() < body.bleed_rate() && dressed.parts[0].damage < body.parts[0].damage);
     assert_eq!(left, 0);
 }
+
+#[test]
+fn an_animals_hitbox_picks_the_bed_size() {
+    use rescue::BedSize::{self, Large, Medium, Small};
+    for (width, height, size) in [(0.6, 0.85, Small), (0.4, 0.7, Small), (0.9, 0.9, Medium), (0.6, 1.95, Medium), (1.6, 1.6, Medium), (1.7, 2.3, Large), (1.95, 2.2, Large)] {
+        assert_eq!(BedSize::for_hitbox(width, height), size, "{width} x {height}");
+    }
+}
+
+#[test]
+fn a_fitting_bed_beats_a_larger_one_and_a_smaller_one_is_last() {
+    use rescue::{BedSize::{Large, Medium, Small}, choose_bed};
+    let (small, medium, large): (Pos, Pos, Pos) = ([1, 64, 0], [5, 64, 0], [9, 64, 0]);
+    let beds = [(small, Small), (medium, Medium), (large, Large)];
+    assert_eq!(choose_bed(Medium, [0, 64, 0], &beds, &[]), Some(medium));
+    assert_eq!(choose_bed(Medium, [0, 64, 0], &beds, &[medium]), Some(large));
+    assert_eq!(choose_bed(Medium, [0, 64, 0], &beds, &[medium, large]), Some(small));
+    assert_eq!(choose_bed(Medium, [0, 64, 0], &beds, &[medium, large, small]), None);
+    assert_eq!(choose_bed(Small, [9, 64, 0], &beds, &[]), Some(small));
+    assert_eq!(choose_bed(Small, [9, 64, 0], &beds, &[small]), Some(medium));
+    assert_eq!(choose_bed(Large, [0, 64, 0], &beds, &[large]), Some(medium));
+}

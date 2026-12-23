@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-/// The vanilla `minecraft:max_stack_size` cap; the table keeps the reference values above it.
+/// The engine reads a saved count above 99 back as 1, so larger table values are held here (`specs/STACK-LIMITS.md`).
 pub const ENGINE_CAP: u32 = 99;
 
 /// The toggle's setting key; default on.

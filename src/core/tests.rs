@@ -72,6 +72,9 @@ struct Mock {
     /// #515: air cells with no open sky above them.
     roofed: std::collections::HashSet<Pos>,
     melee_ranks: HashMap<String, u32>,
+    /// Item tags the test sets, as `(item, tag)`.
+    tagged: std::collections::HashSet<(String, String)>,
+    material_rows: std::sync::Arc<materials::MaterialData>,
     /// #710: uses left on each stored stack that wears out.
     uses: HashMap<(Pos, String), Vec<u32>>,
     sculpture_crafted: Vec<String>,
@@ -361,7 +364,7 @@ impl World for Mock {
         (!self.missing_ranged_identity && self.creatures.iter().any(|c| c.handle == handle)).then_some(u128::from(handle) + self.ranged_identity_offset)
     }
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
-        tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")
+        (tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")) || self.tagged.contains(&(item.to_owned(), tag.to_owned()))
     }
     fn ranged_profile(&self, item: &str) -> Option<weapon_profiles::Profile> {
         self.ranged_profiles.get(item).cloned()
@@ -1110,6 +1113,9 @@ impl World for Mock {
     }
     fn furnace_slots(&self, p: Pos) -> Option<furnace_orders::FurnaceSlots> {
         self.furnace_slots.get(&p).cloned()
+    }
+    fn material_data(&self) -> std::sync::Arc<materials::MaterialData> {
+        self.material_rows.clone()
     }
     fn recipes_making(&self, output: &str) -> Vec<craft_permission::Candidate> {
         self.making.iter().filter(|c| c.recipe.output == output).cloned().collect()
@@ -4987,10 +4993,13 @@ mod craft_machine_tests;
 mod craft_pack_tests;
 mod craft_reusable_tests;
 mod craft_orders_tests;
+mod armour_orders_tests;
+mod material_data_tests;
 mod furnace_orders_tests;
 mod loom_orders_tests;
 mod arcana_orders_tests;
 mod smith_orders_tests;
+mod weapon_choice_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
@@ -5061,6 +5070,7 @@ mod haul_trip_tests;
 mod pack_food_tests;
 mod bed_convert_tests;
 mod bed_definition_tests;
+mod hospital_bed_tests;
 mod crops_tests;
 mod care_scenario_tests;
 mod friend_visit_tests;

@@ -7,6 +7,8 @@ pub const SILVER: &str = "foundry_settlements:silver";
 pub const EMERALD: &str = "minecraft:emerald";
 /// The fixed conversion rate, and an emerald's trade value in silver.
 pub const PER_EMERALD: u32 = 10;
+/// Silver is a small-volume material: metal items take this many times the usual amount.
+pub const SMALL_VOLUME: u32 = 10;
 /// The first camp format whose saved prices are in silver.
 pub const SILVER_VERSION: u32 = 3;
 

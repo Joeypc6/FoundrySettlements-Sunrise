@@ -687,7 +687,7 @@ pub struct FireRt {
 
 fn sculpture_fuel(camp: &Camp, p: Pos, id: &str, data: &super::materials::MaterialData) -> Option<Option<Material>> {
     if !matches!(id, "foundry_settlements:sculpture_small" | "foundry_settlements:sculpture_large" | "foundry_settlements:sculpture_grand") {
-        return None;
+        return materials::built(id, data);
     }
     camp.studio.at(p).map(|s| {
         let material = super::sculpture_materials::resolve_or_category(s.material_id.as_deref(), s.material);

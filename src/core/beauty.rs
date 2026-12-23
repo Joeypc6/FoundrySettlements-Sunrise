@@ -9,6 +9,7 @@
 //! `c.mood = ... + beauty` there becomes `+ beauty::mood_for_need(c.beauty_need)`.
 
 use super::filth::Kind;
+use super::materials::MaterialData;
 use serde::{Deserialize, Serialize};
 
 /// Cells within this many blocks are perceived (the colony sim: 8, 241 cells).
@@ -185,6 +186,13 @@ pub fn base_beauty(id: &str) -> f32 {
 /// bad thing is not prettier for being well made.
 pub fn beauty_of(id: &str, quality: Option<Quality>) -> f32 {
     let b = base_beauty(id);
+    if b > 0.0 { rounded(b * quality.unwrap_or_default().multiplier()) } else { b }
+}
+
+/// As [`beauty_of`]; a block built from a material takes that material's factor and offset.
+pub fn beauty_with(id: &str, quality: Option<Quality>, materials: &MaterialData) -> f32 {
+    let Some(m) = materials.of_block(id) else { return beauty_of(id, quality) };
+    let b = base_beauty(id) * m.beauty_factor + m.beauty_offset;
     if b > 0.0 { rounded(b * quality.unwrap_or_default().multiplier()) } else { b }
 }
 

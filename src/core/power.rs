@@ -663,6 +663,17 @@ mod pos_map {
     }
 }
 
+/// Who broke a block, for [`PowerGrid::block_broken`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BreakBy {
+    /// A colony member sneaking: removed for good.
+    SneakingMember,
+    /// The colony's own crew doing ordered work: no new repair; a pending one stays.
+    Crew,
+    /// A raider, an explosion, a stranger, or a member who was not sneaking.
+    Other,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PowerRepairKind {
     BurntCable,
@@ -806,6 +817,16 @@ impl PowerGrid {
 
     pub fn clear_repair(&mut self, pos: Pos) {
         self.repairs.retain(|r| r.pos != pos);
+    }
+
+    /// A block at `pos` was broken: a cable on colony land goes on the repair list unless a member removed it on purpose.
+    pub fn block_broken(&mut self, pos: Pos, by: BreakBy, on_claim: bool) {
+        if by == BreakBy::SneakingMember {
+            self.clear_repair(pos);
+        }
+        if by != BreakBy::Other || !on_claim || !self.cut_cable(pos) {
+            self.remove_node(pos);
+        }
     }
 
     pub fn cut_cable(&mut self, pos: Pos) -> bool {

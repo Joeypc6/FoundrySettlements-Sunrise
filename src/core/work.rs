@@ -416,11 +416,13 @@ impl Camp {
         self.plan_mines(w, board);
         self.plan_block_orders(w, board);
         self.plan_smithing(w, board);
+        self.plan_fletching(w, board);
         self.plan_permitted_crafts(w, board);
         self.plan_craft_jobs(w, board);
         self.plan_loom_orders(w, board);
         self.plan_arcana_orders(w, board);
         self.plan_smith_orders(w, board);
+        self.plan_armour_orders(w, board);
         self.plan_guarding(board);
         self.plan_doctoring(w, board);
         self.plan_operations(w, board);
@@ -760,7 +762,8 @@ impl Camp {
                 self.rt.stockpiles.iter().copied().filter(|p| self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)))
                     .map(|p| self.available(w, p, item)).sum::<u32>() >= *n
             }))
-            .filter_map(|recipe| w.registered_melee_rank(&recipe.output).map(|rank| (rank, recipe)))
+            .filter(|recipe| w.registered_melee_rank(&recipe.output).is_some())
+            .filter_map(|recipe| super::camp::melee_rank(w, &recipe.output).map(|rank| (rank, recipe)))
             .max_by_key(|(rank, _)| *rank).map(|(_, recipe)| recipe);
         if let Some(recipe) = recipe {
             let key = JobKey::Craft { item: recipe.output.clone() };
@@ -1044,7 +1047,7 @@ impl Camp {
                 for (item, n) in &recipe.inputs {
                     self.fetch(w, item, *n, at, cargo, stages, reserved)?;
                 }
-                stages.push(Stage::timed(at, Action::Craft { recipe: recipe.clone() }, 40));
+                stages.push(Stage::timed(at, Action::Craft { recipe: recipe.clone() }, w.material_data().work_ticks(&recipe.inputs, 40)));
             }
             Detail::Prepare { recipe, times } => {
                 if self.work_spot_blocked(w, at) {
@@ -1069,8 +1072,12 @@ impl Camp {
                     stages.push(Stage::timed(at, Action::Put { to: at, face: Face::Side, item: input.clone(), count: *times }, 10));
                     return Ok(());
                 }
+                let ticks = match recipe.execution {
+                    Some(super::RecipeExecution::Smithing(_)) => 10,
+                    _ => w.material_data().work_ticks(&recipe.inputs, 10),
+                };
                 for _ in 0..*times {
-                    stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, 10));
+                    stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, ticks));
                 }
                 let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));

@@ -79,7 +79,7 @@ fn shipped_covers_every_foundry_garment_uniform_and_pirate_piece() {
         let entry = reg.get(id).unwrap_or_else(|| panic!("missing foundry piece {id}"));
         assert_eq!(entry.coverage, expected_cov, "{id}");
     }
-    assert_eq!(reg.len(), 29 + 24 + 2 + 8);
+    assert_eq!(reg.len(), 29 + 24 + 2 + 8 + 16);
 }
 
 #[test]

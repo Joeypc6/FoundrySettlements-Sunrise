@@ -101,6 +101,7 @@ const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/prisoner_cot.json"),
     include_str!("../../data/foundry_settlements/recipe/bedroll.json"),
     include_str!("../../data/foundry_settlements/recipe/single_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/hospital_bed.json"),
     include_str!("../../data/foundry_settlements/recipe/sleeping_spot.json"),
     include_str!("../../data/foundry_settlements/recipe/poker_table.json"),
     include_str!("../../data/foundry_settlements/recipe/raid_alarm_light.json"),

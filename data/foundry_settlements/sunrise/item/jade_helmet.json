@@ -1,0 +1,21 @@
+{
+  "template": "minecraft:iron_helmet",
+  "components": {
+    "minecraft:max_damage": 83,
+    "minecraft:equippable": {
+      "slot": "head",
+      "asset_id": "foundry_settlements:jade_helmet",
+      "equip_sound": "minecraft:item.armor.equip_iron"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "foundry_settlements:jade_helmet_armor",
+        "amount": 2.0,
+        "operation": "add_value",
+        "slot": "head"
+      }
+    ],
+    "!minecraft:repairable": {}
+  }
+}
