@@ -200,7 +200,7 @@ impl Camp {
     ) -> Option<Loose> {
         self.with_ground(w, |g| {
             g.iter()
-                .filter(|l| l.item == item && l.count <= max && !self.hive_hides(block_of(l.pos)))
+                .filter(|l| l.item == item && l.count <= max && !self.hides(block_of(l.pos), item))
                 .min_by_key(|l| manhattan(block_of(l.pos), near))
                 .cloned()
         })

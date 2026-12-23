@@ -409,3 +409,71 @@ fn a_haul_far_from_the_hive_takes_no_further_stack_from_under_it() {
     camp.infest_sites.clear();
     assert_eq!(camp.stage_job(0, &job, &m, 1).unwrap().extra, vec![JobKey::Collect { handle: 2 }]);
 }
+
+#[test]
+fn a_farmer_whose_seeds_lie_by_a_hive_goes_on_to_the_harvest() {
+    for queue in [true, false] {
+        let mut m = Mock::default();
+        let mut camp = civilian(&mut m);
+        m.cargo.clear();
+        camp.rt.rules.task_queue = queue;
+        m.pos.insert(camp.colonists[0].id, [24.5, 64.0, 3.5]);
+        stock(&mut m, "minecraft:wheat_seeds", 8);
+        for x in 25..=31 {
+            let id = if x <= 27 || x == 31 { "minecraft:farmland" } else { "minecraft:stone" };
+            m.blocks.insert([x, 63, 3], BlockView::Block { id: id.into(), mature: false });
+        }
+        m.blocks.insert([31, 64, 3], BlockView::Block { id: "minecraft:wheat".into(), mature: true });
+        camp.add_zone(ZoneKind::Farm, [25, 63, 3], [31, 63, 3]).unwrap();
+        let harvests = |c: &Camp, _: &Mock| matches!(c.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Harvest { .. })));
+        assert!(run(&mut camp, &mut m, 2 * DISPATCH_EVERY + 1, harvests), "queue {queue}: {}", camp.colonists[0].status);
+
+        // Held off planting only as long as a hive stands.
+        let plant = camp.rt.board.iter().find(|j| matches!(j.key, JobKey::Plant { .. })).unwrap().clone();
+        assert!(super::super::infest::lacking(&camp, &camp.colonists[0], &plant, &m));
+        camp.infest_sites.clear();
+        assert!(!super::super::infest::lacking(&camp, &camp.colonists[0], &plant, &m));
+    }
+}
+
+#[test]
+fn a_block_or_tool_found_only_by_a_hive_holds_off_the_other_jobs_that_need_it() {
+    let block = |part: u32, x: i32| jobs::Job {
+        key: JobKey::Place { order: 1, part },
+        at: [x, 64, 3],
+        urgent: false,
+        detail: jobs::Detail::Place { pos: [x, 64, 3], item: "minecraft:stone".into(), block: "minecraft:stone".into(), yaw: None, stand: [x - 1, 64, 3], props: vec![] },
+    };
+    let till = |_: u32, x: i32| jobs::Job { key: JobKey::Till { pos: [x, 64, 3] }, at: [x, 64, 3], urgent: false, detail: jobs::Detail::Till };
+    let cases: [(&str, &dyn Fn(u32, i32) -> jobs::Job); 2] = [("minecraft:stone", &block), ("minecraft:iron_hoe", &till)];
+    for (item, job) in cases {
+        for queue in [true, false] {
+            let mut m = Mock::default();
+            let mut camp = civilian(&mut m);
+            m.cargo.clear();
+            camp.rt.rules.task_queue = queue;
+            camp.colonists[0].priorities.set(Work::Build, 1);
+            stock(&mut m, item, 8);
+            camp.rt.stockpiles = vec![STOCK];
+            assert_eq!(camp.stage_job(0, &job(0, 40), &m, 1).err(), Some(Reason::HiveNearby), "{item}");
+            camp.rt.board = vec![job(1, 41)];
+            assert!(camp.choose(0, &m).is_none(), "{item}");
+            camp.infest_sites.clear();
+            assert!(camp.choose(0, &m).is_some(), "{item}");
+        }
+    }
+}
+
+#[test]
+fn a_shortage_the_hive_did_not_cause_keeps_its_name() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    m.cargo.clear();
+    safe_store(&mut camp, &mut m);
+    stock(&mut m, "minecraft:beef", 4);
+    add(m.containers.get_mut(&SAFE).unwrap(), "minecraft:beef", 4);
+    let job = jobs::Job { key: JobKey::CookLoad { station: FAR }, at: FAR, urgent: false, detail: jobs::Detail::CookLoad { raw: "minecraft:beef".into(), fuel: "minecraft:coal".into() } };
+    assert_eq!(camp.stage_job(0, &job, &m, 1).err(), Some(Reason::WaitingFor("minecraft:coal".into())));
+    stock(&mut m, "minecraft:coal", 4);
+    assert_eq!(camp.stage_job(0, &job, &m, 1).err(), Some(Reason::HiveNearby));
+}

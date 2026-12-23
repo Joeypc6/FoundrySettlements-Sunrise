@@ -829,10 +829,12 @@ pub struct Runtime {
     pub no_room: HashMap<(Pos, String), u64>,
     /// The colonist storage is being chosen for (set while it steps or is dispatched).
     pub acting: Option<ColonistId>,
-    /// Set when a hive kept the acting colonist from a store that was wanted.
-    pub(crate) hive_hid: std::cell::Cell<bool>,
+    /// Items a hive hid from the acting colonist while the job in hand was staged.
+    pub(crate) hive_hid: std::cell::RefCell<HashSet<String>>,
     /// Jobs a hive keeps a colonist from, until when; held with task_queue off too.
     pub(crate) hive_wait: HashMap<ColonistId, HashMap<JobKey, u64>>,
+    /// Items and tools a colonist lately found only past a hive, until when.
+    pub(crate) hive_lacks: HashMap<ColonistId, HashMap<String, u64>>,
     /// When garments last wore.
     pub last_wear: Option<u64>,
     /// When each colonist last looked through the wardrobe and found nothing to change.
@@ -2240,7 +2242,7 @@ impl Camp {
         if w.worn_cargo(who, item) > 0 {
             return Ok(());
         }
-        let (src, _) = self.nearest_source(w, near, &[], |p| self.available_worn(w, p, item)).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
+        let (src, _) = self.nearest_source(w, near, &[], item, |p| self.available_worn(w, p, item)).ok_or_else(|| Reason::WaitingFor(item.to_owned()))?;
         let mut stage = self.take_stage(w, src, item.to_owned(), 1, false);
         stage.action = Action::TakeWorn { from: src, item: item.to_owned() };
         stages.push(stage);
@@ -2250,14 +2252,14 @@ impl Camp {
 
     /// The nearest stockpile container (to `near`) with unreserved `item`, and how many.
     pub(crate) fn source(&self, w: &dyn World, item: &str, near: Pos, extra: &[Pos]) -> Option<(Pos, u32)> {
-        self.nearest_source(w, near, extra, |p| self.available(w, p, item))
+        self.nearest_source(w, near, extra, item, |p| self.available(w, p, item))
     }
 
-    fn nearest_source(&self, w: &dyn World, near: Pos, extra: &[Pos], count: impl Fn(Pos) -> u32) -> Option<(Pos, u32)> {
+    fn nearest_source(&self, w: &dyn World, near: Pos, extra: &[Pos], item: &str, count: impl Fn(Pos) -> u32) -> Option<(Pos, u32)> {
         extra.iter().chain(self.rt.stockpiles.iter())
             .filter(|&&p| !self.rt.stockpiles.contains(&p) || !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
             .filter_map(|&p| { let n = count(p); (n > 0).then_some((p, n)) })
-            .filter(|&(p, _)| self.reachable(p))
+            .filter(|&(p, _)| self.takeable(p, item))
             .min_by_key(|(p, _)| manhattan(*p, near))
     }
 
@@ -2269,7 +2271,7 @@ impl Camp {
         }
         let need = n - have;
         let waiting = || Reason::WaitingFor(item.to_owned());
-        let (src, avail) = self.nearest_source(w, near, &[], |p| self.available_plain(w, p, item)).ok_or_else(waiting)?;
+        let (src, avail) = self.nearest_source(w, near, &[], item, |p| self.available_plain(w, p, item)).ok_or_else(waiting)?;
         let already: u32 = reserved.iter().filter(|r| r.0 == src && r.1 == item).map(|r| r.2).sum();
         if avail.saturating_sub(already) < need {
             return Err(waiting());
@@ -2288,7 +2290,7 @@ impl Camp {
                 let n = self.available_for_order(w, p, item, order);
                 (n > 0).then_some((p, n))
             })
-            .filter(|&(p, _)| self.reachable(p))
+            .filter(|&(p, _)| self.takeable(p, item))
             .min_by_key(|(p, _)| manhattan(*p, near))
     }
 
@@ -2308,23 +2310,45 @@ impl Camp {
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| self.available(w, *p, k) > 0)
             .filter_map(|(p, k)| rank(p, &k).map(|r| (p, k, r)))
-            .filter(|s| self.reachable(s.0))
+            .filter(|s| self.takeable(s.0, &s.1))
             .min_by(|a, b| b.2.cmp(&a.2).then_with(|| manhattan(a.0, near).cmp(&manhattan(b.0, near))))
     }
 
     /// Whether the acting colonist may use the container at `p`: no hive by it, and no walk there lately failed.
     pub(crate) fn reachable(&self, p: Pos) -> bool {
-        !self.hive_hides(p) && self.rt.acting.is_none_or(|c| !self.rt.no_path.contains_key(&(c, p)) && !self.rt.reach.blocks(c, p))
+        !self.hive_hides(p) && self.walk_open(p)
     }
 
-    /// Whether a hive keeps the acting colonist from the store at `p`; remembered, so a shortage names the hive.
-    pub(crate) fn hive_hides(&self, p: Pos) -> bool {
-        let hidden = !self.infest_sites.is_empty()
-            && self.rt.acting.and_then(|id| self.index(id)).is_some_and(|i| super::infest::forbids(self, &self.colonists[i], p));
+    /// [`Camp::reachable`] for a wanted `item`, remembered when a hive hides it.
+    fn takeable(&self, p: Pos, item: &str) -> bool {
+        !self.hides(p, item) && self.walk_open(p)
+    }
+
+    fn walk_open(&self, p: Pos) -> bool {
+        self.rt.acting.is_none_or(|c| !self.rt.no_path.contains_key(&(c, p)) && !self.rt.reach.blocks(c, p))
+    }
+
+    /// [`Camp::hive_hides`] for `item`, remembered for the shortage it may cause.
+    pub(crate) fn hides(&self, p: Pos, item: &str) -> bool {
+        let hidden = self.hive_hides(p);
         if hidden {
-            self.rt.hive_hid.set(true);
+            self.rt.hive_hid.borrow_mut().insert(item.to_owned());
         }
         hidden
+    }
+
+    /// Records the shortage name `label` when a hive hid an item that `serves` it.
+    pub(crate) fn hid_any(&self, label: &str, serves: impl Fn(&str) -> bool) {
+        let mut hid = self.rt.hive_hid.borrow_mut();
+        if hid.iter().any(|item| serves(item)) {
+            hid.insert(label.to_owned());
+        }
+    }
+
+    /// Whether a hive keeps the acting colonist from `p`.
+    pub(crate) fn hive_hides(&self, p: Pos) -> bool {
+        !self.infest_sites.is_empty()
+            && self.rt.acting.and_then(|id| self.index(id)).is_some_and(|i| super::infest::forbids(self, &self.colonists[i], p))
     }
 
     /// Unreserved stockpile `item` colonist `i` may fetch: [`Camp::stock`] less what lies by a hive.
@@ -6100,6 +6124,7 @@ impl Camp {
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key) && !self.rt.reach.blocks(c.id, j.at)
             && !self.retry_later(c.id, &j.key)
             && !super::infest::civilian_keep_out(self, c, j)
+            && !super::infest::lacking(self, c, j, w)
             && !self.clear_occupied_elsewhere(i, w, j)
             && !matches!(&j.detail, Detail::Place { item, .. } if self.awaiting_material(c.id, &j.key, item) && !cargo.get_or_init(|| w.cargo(c.id)).contains_key(item))
             && !matches!(&j.key, JobKey::BatterySwap { swap } if self.rt.claims.keys().any(|key| matches!(key, JobKey::BatterySwap { swap: claimed } if swap.conflicts(*claimed))))
@@ -6198,13 +6223,11 @@ impl Camp {
     /// Turns a job into stages, reserving the stock it will take.
     pub(crate) fn stage_job(&mut self, i: usize, job: &Job, w: &dyn World, now: u64) -> Result<Task, Reason> {
         let prior = self.rt.acting.replace(self.colonists[i].id);
-        self.rt.hive_hid.set(false);
+        self.rt.hive_hid.get_mut().clear();
         let staged = self.stage_job_acting(i, job, w, now);
         self.rt.acting = prior;
-        let waits_on_route = || self.rt.reach.deferred.contains(&(self.colonists[i].id, job.key.clone()));
         match staged {
-            // What it lacks lies by a hive: that bars this colonist, not the job.
-            Err(Reason::WaitingFor(_) | Reason::NoTool(_) | Reason::NoPath | Reason::NoStorageSpace | Reason::NoFood) if self.rt.hive_hid.get() && !waits_on_route() => Err(Reason::HiveNearby),
+            Err(reason) if !self.rt.reach.deferred.contains(&(self.colonists[i].id, job.key.clone())) => Err(super::infest::shortage(self, i, job, reason, now)),
             staged => staged,
         }
     }
@@ -6223,8 +6246,6 @@ impl Camp {
         let tends = matches!(job.detail, Detail::Treat { .. });
         if tends {
             self.restock_medicine(i, w, job, &mut cargo, &mut stages, &mut reserved, &[]);
-            // An optional stop passed over is no shortage.
-            self.rt.hive_hid.set(false);
         }
         let job_order_id = match job.key {
             JobKey::Place { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } => Some(order),
@@ -6471,6 +6492,7 @@ impl Camp {
         let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
         let Some((src, tool)) = self.source_where(w, here, |k| qualifies(k)) else {
             *self.rt.tool_demand.entry(kind).or_default() += 1;
+            self.hid_any(min_tier.label(), |k| qualifies(k));
             return Err(Reason::NoTool(min_tier.label().into()));
         };
         stages.push(self.supply_take_stage(w, src, tool.clone(), 1));
@@ -6497,6 +6519,7 @@ impl Camp {
         let here = w.colonist_pos(id).map(block_of).unwrap_or(self.center);
         let Some((src, tool)) = self.source_where(w, here, |k| kind.matches(k)) else {
             *self.rt.tool_demand.entry(kind).or_default() += 1;
+            self.hid_any(kind.name(), |k| kind.matches(k));
             return Err(Reason::NoTool(kind.name().into()));
         };
         stages.push(self.supply_take_stage(w, src, tool.clone(), 1));
@@ -7078,7 +7101,7 @@ pub fn keeps(item: &str, hired: Option<Work>, guard: bool) -> bool {
 }
 
 /// The tool kind a job works with.
-fn job_tool(detail: &Detail) -> Option<ToolKind> {
+pub(crate) fn job_tool(detail: &Detail) -> Option<ToolKind> {
     match detail {
         Detail::Dig { tool, .. } => Some(*tool),
         Detail::Clear { tool } => *tool,

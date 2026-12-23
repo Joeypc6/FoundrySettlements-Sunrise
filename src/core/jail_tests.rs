@@ -20,6 +20,7 @@ struct M {
     pos: HashMap<ColonistId, Vec3>,
     target: HashMap<ColonistId, Pos>,
     containers: HashMap<Pos, Counts>,
+    hive: Option<Pos>,
     cargo: HashMap<ColonistId, Counts>,
     equipment: HashMap<ColonistId, BTreeMap<Slot, String>>,
     creatures: Vec<Creature>,
@@ -77,6 +78,7 @@ impl World for M {
         self.target.remove(&c);
     }
     fn block(&self, p: Pos) -> BlockView {
+        if self.hive == Some(p) { return BlockView::Block { id: super::infest::HIVE_BLOCK.into(), mature: false }; }
         if p[1] < 64 { BlockView::Block { id: "minecraft:dirt".into(), mature: false } } else { BlockView::Air }
     }
     fn container(&self, p: Pos) -> Option<Counts> {
@@ -439,6 +441,30 @@ fn the_warden_feeds_a_prisoner_behind_a_shut_iron_door() {
     assert!(fed, "never fed (food {})", prisoner(&camp, id).food);
     go(&mut camp, &mut m, 400, |_, _| false);
     assert!(m.open_doors.is_empty(), "the door shut again");
+}
+
+#[test]
+fn the_warden_takes_the_meal_from_a_store_that_holds_it_and_no_hive_bars() {
+    const HIVE: Pos = [2, 64, 10];
+    const EMPTY: Pos = [16, 64, 16];
+    const SAFE: Pos = [16, 64, 4];
+    let mut m = M::default();
+    let mut camp = jail_camp(1, true, &mut m);
+    let id = lock(&mut camp, &mut m, Kind::Raider);
+    shut_cell_doors(&camp, &mut m);
+    m.hive = Some(HIVE);
+    camp.infest_sites.push(super::infest::Site { id: 1, kind: super::infest::SiteKind::Hive, pos: HIVE, ..Default::default() });
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:bread", 4);
+    for store in [EMPTY, SAFE] {
+        m.containers.insert(store, Counts::new());
+        camp.add_zone(ZoneKind::Stockpile, store, store).unwrap();
+    }
+    add(m.containers.get_mut(&SAFE).unwrap(), "minecraft:bread", 4);
+    camp.plan(&m);
+    pr_mut(&mut camp, id).food = 0.4;
+    let fed = go(&mut camp, &mut m, 1_500, |c, _| c.colonists.iter().any(|x| x.prisoner.as_ref().is_some_and(|p| p.food > 0.9)));
+    assert!(fed, "never fed (food {})", prisoner(&camp, id).food);
+    assert_eq!(m.containers[&STOCK]["minecraft:bread"], 4);
 }
 
 /// A point of the first prison cell, `depth` blocks past its door.

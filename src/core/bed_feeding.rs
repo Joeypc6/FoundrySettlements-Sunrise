@@ -99,7 +99,7 @@ impl Camp {
                 let edible = nutrition(&item).is_some() && (!station || is_prepared(&item));
                 if edible && self.available(w, pos, &item) > 0 && !self.rotten_in(pos, &item, now) {
                     if carrier.and_then(|c| self.index(c)).is_some_and(|i| super::infest::forbids(self, &self.colonists[i], pos)) {
-                        self.rt.hive_hid.set(true);
+                        self.rt.hive_hid.borrow_mut().insert(item.clone());
                         continue;
                     }
                     found.push((rank(blocked, &item, if station { 0 } else if self.rt.stockpiles.contains(&pos) { 2 } else { 3 }, manhattan(pos, near)), (Some(pos), item)));

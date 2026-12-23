@@ -405,7 +405,7 @@ impl Camp {
         if !self.rt.rules.task_queue || !matches!(job.key, JobKey::Place { .. } | JobKey::Fill { .. } | JobKey::Deliver { .. }) {
             return Ok(self.ground_source(w, item, near, max));
         }
-        let mut stacks = self.with_ground(w, |all| all.iter().filter(|l| l.item == item && l.count <= max && !self.hive_hides(block_of(l.pos))).cloned().collect::<Vec<_>>());
+        let mut stacks = self.with_ground(w, |all| all.iter().filter(|l| l.item == item && l.count <= max && !self.hides(block_of(l.pos), item)).cloned().collect::<Vec<_>>());
         if stacks.is_empty() { return Ok(None); }
         stacks.sort_by_key(|l| (manhattan(block_of(l.pos), near), l.handle));
         let id = self.colonists[i].id;
