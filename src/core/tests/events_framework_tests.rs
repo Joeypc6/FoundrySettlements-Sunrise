@@ -122,9 +122,6 @@ impl World for EventMockWorld {
     fn full_state(&self, p: Pos) -> Option<(String, Vec<(String, String)>)> {
         self.blocks.get(&p).map(|id| (id.clone(), Vec::new()))
     }
-    fn block_id(&self, p: Pos) -> Option<String> {
-        self.blocks.get(&p).cloned()
-    }
     fn hardness(&self, _pos: Pos) -> Option<f32> {
         Some(2.0)
     }
@@ -1887,7 +1884,7 @@ fn lightning_storm_sets_what_it_strikes_alight() {
     let mut w = EventMockWorld::default();
     for x in -20..=40 {
         for z in -20..=40 {
-            w.blocks.insert([x, 63, z], "minecraft:oak_planks".into());
+            w.blocks.insert([x, 63, z], "minecraft:hay_block".into());
         }
     }
     camp.rt.rules.set("events_enabled", "false").unwrap();
