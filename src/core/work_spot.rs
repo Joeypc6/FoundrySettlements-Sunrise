@@ -47,6 +47,13 @@ pub fn standable(w: &dyn World, p: Pos) -> bool {
     feet && w.block([p[0], p[1] + 1, p[2]]) == BlockView::Air && w.block([p[0], p[1] - 1, p[2]]).id().is_some_and(|id| !super::hazard(id))
 }
 
+/// The (station, spot) pair of a hand-placed station: the cell its front faces, else the top of the station itself.
+pub fn hand_spot(at: Pos, facing: Option<&str>) -> (Pos, Pos) {
+    let step = facing.map_or([0, 0, 0], super::props::facing_step);
+    let step = if step == [0, 0, 0] { [0, 1, 0] } else { step };
+    (at, [at[0] + step[0], at[1] + step[1], at[2] + step[2]])
+}
+
 pub const COLOR: u32 = 0xFFFF_70C0;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +75,22 @@ impl Camp {
     pub fn spot_candidates(&self) -> Vec<(Pos, Pos)> {
         let mut seen = std::collections::HashSet::new();
         self.orders.iter().rev().flat_map(|o| spots_of(&o.blueprint, o.origin, o.rot)).filter(|(at, _)| seen.insert(*at)).collect()
+    }
+
+    /// Station blocks the camp's scan found that no order built.
+    pub fn hand_stations(&self) -> Vec<Pos> {
+        let rt = &self.rt;
+        let mut found: Vec<Pos> = [&rt.stations, &rt.smelters, &rt.tables, &rt.desks, &rt.sculpt_tables, &rt.benches, &rt.butcher_tables]
+            .into_iter()
+            .flatten()
+            .copied()
+            .chain(rt.production.iter().map(|p| p.0))
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        let ordered: std::collections::HashSet<Pos> = self.orders.iter().flat_map(|o| (0..o.blueprint.parts.len()).map(move |k| o.part_pos(k))).collect();
+        found.retain(|p| !ordered.contains(p));
+        found
     }
 
     /// The work spot of the station block at `at`, from the order that built it.

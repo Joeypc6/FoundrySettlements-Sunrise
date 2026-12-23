@@ -31,6 +31,8 @@ const BAR_Y: f32 = 209.0;
 const PRIORITY: [(u32, u32); 4] = [(0xFF7FBF6A, 0xFF0C300C), (0xFFD6C766, 0xFF3F3800), (0xB0E0A25A, 0xFF5E2A00), (0x30000000, MUTED)];
 const HIGHLIGHT: u32 = 0x38B8860B;
 const GOLD: u32 = 0xFFB8860B;
+/// A cell for work the colonist can never do.
+pub const CANT: u32 = 0xC0701C1C;
 
 pub fn geom(w: &WorkView) -> ListGeom {
     ListGeom::fixed([NAME_X, ROWS_Y, GRID_X + GRID_W - NAME_X, ROWS_H], ROW_H, w.rows.len())
@@ -139,22 +141,25 @@ impl C<'_> {
             let x = GRID_X + slot as f32 * CELL_W;
             let area = [x, y, CELL_W, ROW_H];
             let hired = p.hired == Some(i as u8);
-            self.work_cell([x + 1.0, y + 1.0, CELL_W - 2.0, ROW_H - 2.0], p.prio[i], simple, p.child, hired);
-            let enabled = manage && !p.child && !hired;
+            self.work_cell([x + 1.0, y + 1.0, CELL_W - 2.0, ROW_H - 2.0], p.prio[i], simple, p.child, p.cant(i), hired);
+            let enabled = manage && !p.child && !hired && !p.cant(i);
             let target = Target::Send(self.id(Act::WorkCell, (shown * WORKS + i) as u16));
             let tip = self.hovered(area).then(|| self.cell_tip(manage, simple, p, i));
             self.hit(area, target, enabled, tip);
         }
     }
 
-    fn work_cell(&mut self, r: Rect, prio: u8, simple: bool, child: bool, hired: bool) {
+    fn work_cell(&mut self, r: Rect, prio: u8, simple: bool, child: bool, cant: bool, hired: bool) {
         let [x, y, w, _] = r;
         if child {
             self.fill(r, 0x70000000);
             self.center("x", x, w, y + 1.0, INK, false);
             return;
         }
-        if prio == 0 {
+        if cant {
+            self.fill(r, CANT);
+            self.center("-", x, w, y + 2.0, 0xFFFFE0E0, false);
+        } else if prio == 0 {
             self.frame(r, 0x60000000);
         } else if simple {
             self.frame(r, 0x90000000);
@@ -175,6 +180,8 @@ impl C<'_> {
         let passion = key("work_passion", vec![Txt::from(p.passion[i].label())]);
         let state = if p.child {
             key("work_child", Vec::new())
+        } else if p.cant(i) {
+            key(if Work::ALL[i] == Work::Firefight { "work_cant_fire" } else { "work_cant_hands" }, Vec::new())
         } else if p.hired == Some(i as u8) {
             key("work_hired", Vec::new())
         } else if p.prio[i] == 0 {
@@ -185,7 +192,7 @@ impl C<'_> {
         let mut lines = vec![self.job_tip(Work::ALL[i]), skill, passion, state];
         if !manage {
             lines.push(self.key("ui.foundry_settlements.no_rights"));
-        } else if !p.child && p.hired != Some(i as u8) {
+        } else if !p.child && p.hired != Some(i as u8) && !p.cant(i) {
             lines.push(key(if simple { "work_click_simple" } else { "work_click" }, Vec::new()));
         }
         lines.join("\n")
