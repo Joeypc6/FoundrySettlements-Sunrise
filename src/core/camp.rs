@@ -821,6 +821,8 @@ pub struct Runtime {
     pub eat_retry: HashMap<ColonistId, u64>,
     /// Until when no friend takes a patient another meal: after one arrives, or fails to.
     pub meal_retry: HashMap<ColonistId, u64>,
+    /// When a doctor may try again to tend a guest it could not reach (#416).
+    pub guest_retry: HashMap<u128, u64>,
     /// Colonists whose walk to bed just failed with NoPath: until when they wait before retrying.
     pub sleep_retry: HashMap<ColonistId, u64>,
     /// Containers that took none of an item, until when.
@@ -5354,7 +5356,13 @@ impl Camp {
         self.note_bad_store(i, &reason, now);
         // #192: a post that cannot be reached is given up; it holds where it stands.
         if self.colonists[i].task.as_ref().is_some_and(|t| t.kind == TaskKind::Draft) {
+            if self.skip_draft_medicine(i, now) {
+                return;
+            }
             self.colonists[i].draft_order = None;
+        }
+        if let Some(TaskKind::TendGuest { guest }) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
+            self.rt.guest_retry.insert(*guest, now + BACKOFF_TICKS);
         }
         if reason == Reason::NoPath && matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)) {
             self.rt.eat_retry.insert(self.colonists[i].id, now + BACKOFF_TICKS);
@@ -6362,7 +6370,10 @@ impl Camp {
         if !tends {
             let mut front = Vec::new();
             self.restock_medicine(i, w, job, &mut cargo, &mut front, &mut reserved, &stages);
-            self.restock_meals(i, w, job.at, &mut front, &mut reserved);
+            // A rescue or a fight cannot wait for a walk to the pantry.
+            if !job.urgent {
+                self.restock_meals(i, w, job.at, &stages, &mut front, &mut reserved);
+            }
             stages.splice(0..0, front);
         }
         for (p, item, n) in &reserved {

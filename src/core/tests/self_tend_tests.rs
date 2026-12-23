@@ -117,6 +117,8 @@ fn party_with_a_wounded_best_doctor(best: i64) -> (Camp, Mock, crate::core::cara
 #[test]
 fn a_caravans_wounded_best_doctor_only_bandages_below_the_gate() {
     let (mut camp, m, id) = party_with_a_wounded_best_doctor(7);
+    // Nobody else is on their feet to tend it.
+    camp.caravan_mut(id).unwrap().members.truncate(1);
     crate::core::caravan_travel::tick(&mut camp, &m, crate::core::caravan_travel::HOUR);
     assert_eq!(camp.colonists[0].body.bleed_rate(), 0.0);
     assert_eq!(camp.colonists[0].body.needing_tend().len(), 1);
@@ -126,6 +128,14 @@ fn a_caravans_wounded_best_doctor_only_bandages_below_the_gate() {
 #[test]
 fn a_caravans_wounded_best_doctor_tends_itself_at_the_gate() {
     let (mut camp, m, id) = party_with_a_wounded_best_doctor(8);
+    crate::core::caravan_travel::tick(&mut camp, &m, crate::core::caravan_travel::HOUR);
+    assert!(camp.colonists[0].body.needing_tend().is_empty());
+    assert_eq!(camp.caravan(id).unwrap().cargo.get(HERBAL_MEDICINE), Some(&1));
+}
+
+#[test]
+fn a_caravans_lesser_doctor_tends_a_best_doctor_below_the_gate() {
+    let (mut camp, m, id) = party_with_a_wounded_best_doctor(7);
     crate::core::caravan_travel::tick(&mut camp, &m, crate::core::caravan_travel::HOUR);
     assert!(camp.colonists[0].body.needing_tend().is_empty());
     assert_eq!(camp.caravan(id).unwrap().cargo.get(HERBAL_MEDICINE), Some(&1));

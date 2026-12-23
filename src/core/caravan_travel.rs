@@ -470,12 +470,17 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
             continue;
         }
         // The most skilled member on their feet tends; another wins a tie with the patient.
-        let Some(doctor) = party
-            .iter()
-            .copied()
-            .filter(|&j| !camp.colonists[j].body.capacities().is_downed())
-            .max_by_key(|&j| (camp.colonists[j].skill(Work::Doctor), j != i))
-        else {
+        // A patient below the self-tend gate leaves it to the next best member.
+        let best = |own_allowed: bool| {
+            party
+                .iter()
+                .copied()
+                .filter(|&j| !camp.colonists[j].body.capacities().is_downed())
+                .filter(|&j| own_allowed || j != i)
+                .max_by_key(|&j| (camp.colonists[j].skill(Work::Doctor), j != i))
+        };
+        let gated = camp.colonists[i].skill(Work::Doctor) < min_skill;
+        let Some(doctor) = best(!gated).or_else(|| best(true)) else {
             continue;
         };
         let skill = camp.colonists[doctor].skill(Work::Doctor);

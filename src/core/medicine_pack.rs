@@ -96,18 +96,31 @@ impl Camp {
         (stages, reserved)
     }
 
+    /// A drafted colonist that cannot get its medicine goes on to its post without it. False when the post itself failed.
+    pub(crate) fn skip_draft_medicine(&mut self, i: usize, now: u64) -> bool {
+        let Some(task) = self.colonists[i].task.as_ref().filter(|t| t.stages.front().is_some_and(|s| s.optional)) else { return false };
+        let rest: Vec<Stage> = task.stages.iter().filter(|s| !s.optional).cloned().collect();
+        self.abort(i);
+        self.colonists[i].task = Some(super::camp::Task::new(super::camp::TaskKind::Draft, rest, Vec::new(), now));
+        true
+    }
+
     /// #345: adds the members' pack medicine to a packing caravan's manifest, as far as stock and weight allow.
     pub(crate) fn pack_caravan_medicine(&mut self, idx: usize, w: &dyn World) {
         let c = &self.caravans[idx];
         let held = |item: &str| c.members.iter().map(|&m| w.cargo(m).get(item).copied().unwrap_or(0)).sum::<u32>();
         if c.medicine_planned {
-            // Medicine the colony used up meanwhile must not hold the party back.
+            // Medicine the colony used up meanwhile must not hold the party back. What a packer reserved is still there.
+            let stored = |item: &str| -> u32 {
+                let stores = self.supply_containers(w).into_iter().filter(|p| self.rt.stockpiles.contains(p));
+                stores.filter_map(|p| w.container(p)?.get(item).copied()).sum()
+            };
             let short: Vec<(String, u32)> = c
                 .auto_medicine
                 .iter()
                 .filter_map(|(item, &added)| {
                     let left = c.manifest.get(item).copied().unwrap_or(0).saturating_sub(c.cargo.get(item).copied().unwrap_or(0));
-                    let gone = left.saturating_sub(self.stock(w, item) + held(item)).min(added);
+                    let gone = left.saturating_sub(stored(item) + held(item)).min(added);
                     (gone > 0).then(|| (item.clone(), gone))
                 })
                 .collect();

@@ -148,7 +148,8 @@ fn packing_party(camp: &mut Camp) -> crate::core::caravan::CaravanId {
 fn a_caravan_packs_its_members_medicine() {
     let mut m = Mock::default();
     let mut camp = healthy_pair(&mut m);
-    stock(&mut m, INDUSTRIAL_MEDICINE, 10);
+    // Exactly what the party needs: a packer's reservation must not count as stock that ran out.
+    stock(&mut m, INDUSTRIAL_MEDICINE, 4);
     let id = packing_party(&mut camp);
     assert!(run(&mut camp, &mut m, 4000, |c, _| c.caravan(id).is_some_and(|c| c.state.is_away())), "{}", camp.colonists[0].status);
     assert_eq!(camp.caravan(id).unwrap().cargo.get(INDUSTRIAL_MEDICINE), Some(&4));
@@ -175,4 +176,22 @@ fn a_caravan_saved_before_medicine_packing_loads() {
     fields.remove("medicine_planned");
     let loaded: crate::core::caravan::Caravan = serde_json::from_value(old).unwrap();
     assert!(loaded.auto_medicine.is_empty() && !loaded.medicine_planned);
+}
+
+#[test]
+fn a_drafted_doctor_keeps_its_order_when_the_medicine_is_out_of_reach() {
+    let mut m = Mock::default();
+    let (mut camp, doctor) = wounded(&mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    stock(&mut m, INDUSTRIAL_MEDICINE, 5);
+    camp.draft(0, doctor, true, true).unwrap();
+    let order = Some(crate::core::draft::DraftOrder::Hold(AWAY));
+    camp.colonists[0].draft_order = order.clone();
+    assert!(run(&mut camp, &mut m, 200, |c, _| c.colonists[0].task.as_ref().is_some_and(|t| t.stages.front().is_some_and(|s| s.optional))));
+    assert!(camp.skip_draft_medicine(0, 200));
+    assert_eq!(camp.colonists[0].draft_order, order);
+    assert!(camp.rt.reserved.values().all(|&n| n == 0));
+    let task = camp.colonists[0].task.as_ref().unwrap();
+    assert!(task.stages.len() == 1 && task.stages[0].action == Action::Hold);
+    assert!(!camp.skip_draft_medicine(0, 200), "a post out of reach still drops the order");
 }

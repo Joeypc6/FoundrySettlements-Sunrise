@@ -61,7 +61,7 @@ impl Camp {
             .collect();
         for guest in waiting {
             let claimed = self.colonists.iter().any(|c| matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::TendGuest { guest: g }) if *g == guest));
-            if claimed {
+            if claimed || self.rt.guest_retry.get(&guest).is_some_and(|&t| now < t) {
                 continue;
             }
             let Some(lies) = w.guest_pos(guest).map(block_of) else {

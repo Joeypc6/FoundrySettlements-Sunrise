@@ -1,5 +1,6 @@
 //! Food in the pack: eating uses the item up, gives hunger, saturation and effects, and restocks at home.
 
+use crate::core::jobs::{Action, Detail, Job};
 use super::*;
 use crate::core::food::{PACK_MEALS, effects, pack_rank, portion};
 use crate::core::pack_food::keep_pack;
@@ -138,9 +139,26 @@ fn a_busy_colonist_refills_before_a_job_away_from_home() {
     stock(&mut m, "minecraft:bread", 20);
     camp.rt.stockpiles = vec![STOCK];
     let (mut stages, mut reserved) = (Vec::new(), Vec::new());
-    camp.restock_meals(0, &m, [11, 64, 11], &mut stages, &mut reserved);
+    camp.restock_meals(0, &m, [11, 64, 11], &[], &mut stages, &mut reserved);
     assert!(stages.is_empty(), "beside the store it is fed from stock");
-    camp.restock_meals(0, &m, [200, 64, 0], &mut stages, &mut reserved);
+    camp.restock_meals(0, &m, [200, 64, 0], &[], &mut stages, &mut reserved);
     assert_eq!(stages.len(), 1);
+    assert!(stages[0].optional, "an empty meal chest does not fail the job");
     assert_eq!(reserved, vec![(STOCK, "minecraft:bread".to_owned(), PACK_MEALS)]);
+}
+
+#[test]
+fn a_rescue_does_not_wait_for_a_meal_refill() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    stock(&mut m, "minecraft:bread", 20);
+    camp.rt.stockpiles = vec![STOCK];
+    let at = [200, 64, 0];
+    let haul = Job { key: JobKey::Patrol { post: 0 }, at, urgent: false, detail: Detail::Patrol };
+    let meals = |t: &Task| t.stages.iter().filter(|s| matches!(s.action, Action::Take { .. })).count();
+    assert_eq!(meals(&camp.stage_job(0, &haul, &m, 0).unwrap()), 1);
+    let patient = camp.colonists[1].id.0;
+    let rescue = Job { key: JobKey::Rescue { patient }, at, urgent: true, detail: Detail::Rescue { to: CENTER } };
+    camp.rt.reserved.clear();
+    assert_eq!(meals(&camp.stage_job(0, &rescue, &m, 0).unwrap()), 0);
 }
