@@ -63,6 +63,16 @@ pub struct Definition {
     pub size: u8,
     pub claim_part: String,
     pub pose_part: String,
+    /// The same bed built of other materials; each gets its own `<material>_<bed>` row.
+    #[serde(default)]
+    pub variants: Vec<Variant>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Variant {
+    pub material: String,
+    pub comfort: f32,
+    pub rest_speed: f32,
 }
 
 /// The bed the doctor's patients go to first.
@@ -70,9 +80,26 @@ pub const HOSPITAL_BED: &str = "foundry_settlements:hospital_bed";
 /// A wound tended in a hospital bed takes this share of the room's infection factor.
 pub const HOSPITAL_BED_INFECTION: f32 = 0.75;
 
+fn expand(mut beds: Vec<Definition>) -> Vec<Definition> {
+    let variants: Vec<Definition> = beds.iter().flat_map(|bed| bed.variants.iter().filter_map(move |v| {
+        let (namespace, name) = bed.block.split_once(':')?;
+        Some(Definition {
+            block: format!("{namespace}:{}_{name}", v.material),
+            comfort: v.comfort,
+            rest_speed: v.rest_speed,
+            size: bed.size,
+            claim_part: bed.claim_part.clone(),
+            pose_part: bed.pose_part.clone(),
+            variants: Vec::new(),
+        })
+    })).collect();
+    beds.extend(variants);
+    beds
+}
+
 pub fn definition(block: &str) -> Option<&'static Definition> {
     static BEDS: OnceLock<Vec<Definition>> = OnceLock::new();
-    BEDS.get_or_init(|| serde_json::from_str(include_str!("../../data/foundry_settlements/beds.json")).expect("valid bed definitions"))
+    BEDS.get_or_init(|| expand(serde_json::from_str(include_str!("../../data/foundry_settlements/beds.json")).expect("valid bed definitions")))
         .iter().find(|bed| bed.block == block)
 }
 

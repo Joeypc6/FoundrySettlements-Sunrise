@@ -134,3 +134,23 @@ fn the_rooms_panel_counts_hospital_beds_and_names_their_room() {
         (Role::Barracks, 2)
     );
 }
+
+#[test]
+fn bed_materials_change_comfort_and_rest_and_keep_the_frame() {
+    let wood = beds::definition(PLAIN).unwrap();
+    let stone = beds::definition("foundry_settlements:stone_single_bed").unwrap();
+    let metal = beds::definition("foundry_settlements:metal_single_bed").unwrap();
+    assert!(stone.comfort < wood.comfort && wood.comfort < metal.comfort);
+    assert!(stone.rest_speed < wood.rest_speed);
+    for variant in [stone, metal] {
+        assert_eq!(
+            (
+                variant.size,
+                variant.claim_part.as_str(),
+                variant.pose_part.as_str()
+            ),
+            (wood.size, "head", "head")
+        );
+    }
+    assert!(beds::definition("foundry_settlements:stone_hospital_bed").is_none());
+}
