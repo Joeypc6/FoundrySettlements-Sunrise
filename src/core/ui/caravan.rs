@@ -439,7 +439,9 @@ fn stall_rows(b: &mut Rows, camp: &Camp, c: &Caravan, manage: bool) {
 /// The queued orders of the caravan being formed, against the market's wares of today.
 fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, live: &Live, manage: bool, now: u64) {
     let Some((kind, _, offers)) = caravan_trade::wares(camp, market, now) else { return };
-    let level = camp.social_level();
+    // The price the drafted party would get, as at the market.
+    let party: Vec<usize> = draft.members.iter().filter_map(|&m| camp.index(m)).collect();
+    let level = caravan_trade::party_level(camp, &party);
     let ordered = |item: &str, buy: bool| {
         draft.trade_orders.iter().find(|o| o.item == item && o.buy == buy).map_or(0, |o| o.count)
     };
