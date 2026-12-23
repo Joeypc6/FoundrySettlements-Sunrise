@@ -4766,5 +4766,12 @@
   "guide.foundry_settlements.medicine.4": "إن لم يكن هناك طبيب متاح أو قريب، يعالج المستوطن ذو مهارة الطب 8 جراحه بنفسه، وإلا فيوقف النزف فقط. الناجي الذي تم إنقاذه يعالج في سريره.",
   "ui.foundry_settlements.activity_tending_guest": "يعالج ضيفا",
   "screen.foundry_settlements.pen_grass": "العشب للأكل",
-  "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية"
+  "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية",
+  "ui.foundry_settlements.make_now": "اطلب صنعه",
+  "ui.foundry_settlements.make_making": "قيد الصنع",
+  "ui.foundry_settlements.make_jobs": "طلبات الصناعة",
+  "message.foundry_settlements.loom_no_match": "لا يوجد طلب راية بهذه الطبقات بالضبط.",
+  "message.foundry_settlements.loom_cancel_usage": "اذكر كل طبقات الطلب، من الأسفل أولاً: نقش لون نقش لون.",
+  "message.foundry_settlements.loom_cancelled": "سُحب طلب الراية.",
+  "ui.foundry_settlements.activity_switched": "انتقل %s إلى %s؛ الآن تصنع آلة %s"
 }

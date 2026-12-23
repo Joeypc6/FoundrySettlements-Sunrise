@@ -4766,5 +4766,12 @@
   "guide.foundry_settlements.medicine.4": "Ist kein Arzt frei oder nah, versorgt ein Kolonist mit Heilkunde 8 seine Wunden selbst; darunter stoppt er nur die Blutung. Ein geretteter Überlebender wird im Bett versorgt.",
   "ui.foundry_settlements.activity_tending_guest": "Versorgt einen Gast",
   "screen.foundry_settlements.pen_grass": "Gras zum Fressen",
-  "status.foundry_settlements.hive_nearby": "Hält Abstand zum Stock"
+  "status.foundry_settlements.hive_nearby": "Hält Abstand zum Stock",
+  "ui.foundry_settlements.make_now": "Herstellen lassen",
+  "ui.foundry_settlements.make_making": "Wird hergestellt",
+  "ui.foundry_settlements.make_jobs": "Herstellungsaufträge",
+  "message.foundry_settlements.loom_no_match": "Kein Banner-Auftrag hat genau diese Ebenen.",
+  "message.foundry_settlements.loom_cancel_usage": "Nenne jede Ebene des Auftrags, die unterste zuerst: Muster Farbe Muster Farbe.",
+  "message.foundry_settlements.loom_cancelled": "Banner-Auftrag zurückgezogen.",
+  "ui.foundry_settlements.activity_switched": "%s wechselte zu %s; eine Maschine macht jetzt %s"
 }

@@ -4766,5 +4766,12 @@
   "guide.foundry_settlements.medicine.4": "Boşta veya yakında doktor yoksa Doktorluk 8 olan kolonici kendi yarasını tedavi eder; altında yalnızca kanamayı durdurur. Kurtarılan kazazede yatakta tedavi edilir.",
   "ui.foundry_settlements.activity_tending_guest": "Misafiri tedavi ediyor",
   "screen.foundry_settlements.pen_grass": "Otlanacak çim",
-  "status.foundry_settlements.hive_nearby": "Kovandan uzak duruyor"
+  "status.foundry_settlements.hive_nearby": "Kovandan uzak duruyor",
+  "ui.foundry_settlements.make_now": "Yaptır",
+  "ui.foundry_settlements.make_making": "Yapılıyor",
+  "ui.foundry_settlements.make_jobs": "Üretim siparişleri",
+  "message.foundry_settlements.loom_no_match": "Tam olarak bu katmanlara sahip bir sancak siparişi yok.",
+  "message.foundry_settlements.loom_cancel_usage": "Siparişin her katmanını alttan başlayarak yaz: desen renk desen renk.",
+  "message.foundry_settlements.loom_cancelled": "Sancak siparişi geri çekildi.",
+  "ui.foundry_settlements.activity_switched": "%s şu işe geçti: %s; artık bir makine %s üretiyor"
 }

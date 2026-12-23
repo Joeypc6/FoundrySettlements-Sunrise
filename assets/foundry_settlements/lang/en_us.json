@@ -4766,5 +4766,12 @@
   "guide.foundry_settlements.medicine.4": "With no doctor free or near, a colonist with Doctoring 8 tends its own wounds; below that it only stops the bleeding. A rescued survivor is tended in bed.",
   "ui.foundry_settlements.activity_tending_guest": "Tending a guest",
   "screen.foundry_settlements.pen_grass": "Grass to eat",
-  "status.foundry_settlements.hive_nearby": "Keeping away from the hive"
+  "status.foundry_settlements.hive_nearby": "Keeping away from the hive",
+  "ui.foundry_settlements.make_now": "Have it made",
+  "ui.foundry_settlements.make_making": "Being made",
+  "ui.foundry_settlements.make_jobs": "Crafting orders",
+  "message.foundry_settlements.loom_no_match": "No banner order has exactly these layers.",
+  "message.foundry_settlements.loom_cancel_usage": "Name every layer of the order, bottom first: pattern colour pattern colour.",
+  "message.foundry_settlements.loom_cancelled": "Banner order withdrawn.",
+  "ui.foundry_settlements.activity_switched": "%s moved to %s; a machine now makes %s"
 }
