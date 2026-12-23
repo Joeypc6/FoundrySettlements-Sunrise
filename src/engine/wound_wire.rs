@@ -71,7 +71,7 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
         }
         if !valid || ancestor.is_some() { continue; }
         if part.scar_marks != 0 {
-            for (bit, seed) in [(1, 0), (2, 1)] {
+            for (bit, seed) in [1_u8, 2].into_iter().zip(part.scar_seeds) {
                 if part.scar_marks & bit != 0 {
                     scars.push(WoundWire { part: visible, kind: WireKind::Scar, severe: false, tended: false, seed }.encode());
                 }
