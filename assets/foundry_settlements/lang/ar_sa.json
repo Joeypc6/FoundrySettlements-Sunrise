@@ -4764,5 +4764,7 @@
   "guide.foundry_settlements.medicine.2": "يحمل الأطباء حتى 3، ويأخذ غيرهم 1 عند الخروج من الحدود. يعيدون التعبئة من المخزن. المجندون والقوافل يأخذون دواءهم معهم.",
   "guide.foundry_settlements.medicine.3": "اختر قاعدة المستوطن من تبويب الصحة. دار البلدية تحدد القواعد العامة للمستوطنين والأسرى والضيوف والحيوانات. «بلا رعاية» تعني ألا يعالجهم أحد.",
   "guide.foundry_settlements.medicine.4": "إن لم يكن هناك طبيب متاح أو قريب، يعالج المستوطن ذو مهارة الطب 8 جراحه بنفسه، وإلا فيوقف النزف فقط. الناجي الذي تم إنقاذه يعالج في سريره.",
-  "ui.foundry_settlements.activity_tending_guest": "يعالج ضيفا"
+  "ui.foundry_settlements.activity_tending_guest": "يعالج ضيفا",
+  "screen.foundry_settlements.pen_grass": "العشب للأكل",
+  "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية"
 }

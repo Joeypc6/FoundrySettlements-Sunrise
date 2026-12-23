@@ -4764,5 +4764,7 @@
   "guide.foundry_settlements.medicine.2": "Doctors carry up to 3, others take 1 past the border. They refill from the stockpile. Drafted colonists and caravans take theirs along.",
   "guide.foundry_settlements.medicine.3": "Pick a colonist's rule on the Health tab. The town hall sets the defaults for colonists, prisoners, guests and animals. No care means nobody tends them.",
   "guide.foundry_settlements.medicine.4": "With no doctor free or near, a colonist with Doctoring 8 tends its own wounds; below that it only stops the bleeding. A rescued survivor is tended in bed.",
-  "ui.foundry_settlements.activity_tending_guest": "Tending a guest"
+  "ui.foundry_settlements.activity_tending_guest": "Tending a guest",
+  "screen.foundry_settlements.pen_grass": "Grass to eat",
+  "status.foundry_settlements.hive_nearby": "Keeping away from the hive"
 }

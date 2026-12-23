@@ -4764,5 +4764,7 @@
   "guide.foundry_settlements.medicine.2": "Ärzte tragen bis zu 3, andere nehmen 1 mit über die Grenze. Sie füllen aus dem Lager nach. Einberufene und Karawanen nehmen ihre Medizin mit.",
   "guide.foundry_settlements.medicine.3": "Die Regel eines Kolonisten wählst du im Reiter Gesundheit. Das Rathaus setzt die Vorgaben für Kolonisten, Gefangene, Gäste und Tiere. Keine Behandlung heißt: niemand versorgt sie.",
   "guide.foundry_settlements.medicine.4": "Ist kein Arzt frei oder nah, versorgt ein Kolonist mit Heilkunde 8 seine Wunden selbst; darunter stoppt er nur die Blutung. Ein geretteter Überlebender wird im Bett versorgt.",
-  "ui.foundry_settlements.activity_tending_guest": "Versorgt einen Gast"
+  "ui.foundry_settlements.activity_tending_guest": "Versorgt einen Gast",
+  "screen.foundry_settlements.pen_grass": "Gras zum Fressen",
+  "status.foundry_settlements.hive_nearby": "Hält Abstand zum Stock"
 }

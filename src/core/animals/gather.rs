@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 pub const XP_GATHER: u32 = 2;
 
 /// How far from a laying animal (outside its pasture) its product still counts as laid.
-const LAID_REACH: i32 = 8;
+const LAID_REACH: u32 = 8;
 
 /// Cold and warm chickens lay their own egg colours where the data map says `minecraft:egg`.
 fn is_laid(result: &str, item: &str) -> bool {
