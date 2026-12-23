@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{camp::Camp, caravan, line::Line, permissions::Rank, raid_run, raids, ransom, rules::Rules};
-use super::silver::EMERALD;
+use super::silver::{self, SILVER};
 use super::downed_fate::{self, Kidnapped};
-use super::kidnap::{self, CaptiveState, KidnappedRecord};
+use super::kidnap::{self, CaptiveState, DeathCause, KidnappedRecord};
 use super::raid_ai::LOOT_STACKS;
 use super::{ColonistId, Pos, Work, World};
 use crate::line;
@@ -30,15 +30,54 @@ pub struct ColonyPvpState {
     pub outgoing: Option<PvpRaid>,
     /// Plunder that is home but has no stockpile room yet.
     pub unstored: BTreeMap<String, u32>,
-    /// Ransom emeralds paid here that have not reached the captor yet.
+    /// Ransom silver paid here that has not reached the captor yet.
     pub ransom_due: Vec<RansomDue>,
+    /// Captives this colony holds for others.
+    pub held: Vec<HeldCaptive>,
+    pub last_held_number: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "RawRansomDue")]
 pub struct RansomDue {
     pub captor: u128,
     pub name: String,
-    pub emeralds: u32,
+    pub silver: u32,
+}
+
+#[derive(Deserialize)]
+struct RawRansomDue {
+    captor: u128,
+    name: String,
+    #[serde(default)]
+    silver: u32,
+    #[serde(default)]
+    emeralds: u32,
+}
+
+impl From<RawRansomDue> for RansomDue {
+    fn from(raw: RawRansomDue) -> Self {
+        RansomDue { captor: raw.captor, name: raw.name, silver: raw.silver.saturating_add(silver::from_emeralds(raw.emeralds)) }
+    }
+}
+
+/// A captive held for another colony; the captive record stays with the colony it was taken from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HeldCaptive {
+    /// What the captor types, unique in this colony.
+    pub number: u32,
+    pub home: u128,
+    pub colony: String,
+    pub record_id: u32,
+    pub name: String,
+    pub look: u128,
+    /// The stand-in in a cell here.
+    pub prisoner: Option<ColonistId>,
+    /// The party that took it is back, so a cell may take it.
+    pub arrived: bool,
+    pub released: bool,
+    pub died: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,7 +123,7 @@ pub enum Ask {
     OptIn(bool),
     Launch { owner: u128, name: String },
     Recall,
-    Demand { captive: String, emeralds: u32 },
+    Demand { captive: String, silver: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,8 +152,6 @@ pub struct PvpRt {
     pub seizures: Vec<Seizure>,
     /// Plunder taken here, waiting to join the captor's party: (captor, colony, item, count).
     pub seized: Vec<(u128, String, String, u32)>,
-    /// Captives taken here, to tell the captor: (captor, colony, captive).
-    pub taken: Vec<(u128, String, String)>,
 }
 
 impl ColonyPvpState {
@@ -133,6 +170,17 @@ impl ColonyPvpState {
             self.opt_in_changed_at = now;
         }
         Ok(())
+    }
+
+    /// Whether colonist `id` here is another colony's captive.
+    pub fn holds(&self, id: ColonistId) -> bool {
+        self.held.iter().any(|h| h.prisoner == Some(id))
+    }
+
+    pub(crate) fn note_death(&mut self, id: ColonistId) {
+        if let Some(h) = self.held.iter_mut().find(|h| h.prisoner == Some(id)) {
+            h.died = true;
+        }
     }
 
     pub fn note_member_online(&mut self, now: u64) {
@@ -192,7 +240,7 @@ impl Refusal {
             Self::TargetGone => line!("message.foundry_settlements.pvp_target_gone", "There is no such colony to raid."),
             Self::NoSuchCaptive => line!("message.foundry_settlements.pvp_no_captive", "Your colony holds no captive by that name."),
             Self::DemandOpen => line!("message.foundry_settlements.pvp_demand_open", "A ransom demand for that captive is still open."),
-            Self::BadRansom => line!("message.foundry_settlements.pvp_bad_ransom", "A ransom must be from 1 to %s emeralds.", ransom::MAX_PVP_RANSOM),
+            Self::BadRansom => line!("message.foundry_settlements.pvp_bad_ransom", "A ransom must be from 1 to %s silver.", ransom::MAX_PVP_RANSOM),
         }
     }
 }
@@ -417,43 +465,126 @@ fn answer(camps: &mut [Camp], a: usize, ask: Ask, rules: &Rules, online: &dyn Fn
             }
             Ok(())
         }
-        Ask::Demand { captive, emeralds } => demand(camps, a, &captive, emeralds),
+        Ask::Demand { captive, silver } => demand(camps, a, &captive, silver),
     }
 }
 
-/// The captor `camps[a]` asks the colony it took `captive` from for `emeralds`.
-fn demand(camps: &mut [Camp], a: usize, captive: &str, emeralds: u32) -> Result<(), Refusal> {
-    if !(1..=ransom::MAX_PVP_RANSOM).contains(&emeralds) {
+/// The captor `camps[a]` asks the colony it took `captive` (a name or its number) from for `silver`.
+fn demand(camps: &mut [Camp], a: usize, captive: &str, silver: u32) -> Result<(), Refusal> {
+    if !(1..=ransom::MAX_PVP_RANSOM).contains(&silver) {
         return Err(Refusal::BadRansom);
     }
     let (owner, captor) = (camps[a].owner, camps[a].name.clone());
-    let (d, i) = camps
+    let spaced = captive.replace('_', " ");
+    let number = captive.parse::<u32>().ok();
+    let found: Vec<HeldCaptive> = camps[a]
+        .pvp
+        .held
         .iter()
-        .enumerate()
-        .find_map(|(d, camp)| {
-            let held = |r: &KidnappedRecord| r.state == CaptiveState::Captured { by: owner } && r.info.by_kind == captor;
-            let spaced = captive.replace('_', " ");
-            let i = camp.kidnapped.iter().position(|r| held(r) && (r.info.name.eq_ignore_ascii_case(captive) || r.info.name.eq_ignore_ascii_case(&spaced)))?;
-            Some((d, i))
+        .filter(|h| !h.released && !h.died)
+        .filter(|h| match number {
+            Some(n) => h.number == n,
+            None => h.name.eq_ignore_ascii_case(captive) || h.name.eq_ignore_ascii_case(&spaced),
         })
+        .cloned()
+        .collect();
+    let held = match found.as_slice() {
+        [] => return Err(Refusal::NoSuchCaptive),
+        [one] => one,
+        many => {
+            let numbers = many.iter().map(|h| h.number.to_string()).collect::<Vec<_>>().join(", ");
+            let name = many[0].name.clone();
+            camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_same_name", "Several captives are named %s: use their number (%s).", name, numbers));
+            return Ok(());
+        }
+    };
+    let d = camps.iter().position(|c| c.owner == held.home && c.name == held.colony).ok_or(Refusal::NoSuchCaptive)?;
+    let i = camps[d]
+        .kidnapped
+        .iter()
+        .position(|r| r.info.record_id == held.record_id && r.state == CaptiveState::Captured { by: owner })
         .ok_or(Refusal::NoSuchCaptive)?;
     let hours = camps[d].rt.rules.captive_ransom_hours.max(1) as u32;
-    if !ransom::captor_demand(&mut camps[d].kidnapped[i], emeralds, hours) {
+    if !ransom::captor_demand(&mut camps[d].kidnapped[i], silver, hours) {
         return Err(Refusal::DemandOpen);
     }
     let name = camps[d].kidnapped[i].info.name.clone();
-    let command = name.replace(' ', "_");
-    camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_demand_sent", "Demanded %s emeralds for %s.", emeralds, name.clone()));
+    let id = held.record_id.to_string();
+    camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_demand_sent", "Demanded %s silver for %s.", silver, name.clone()));
     camps[d].rt.jail.notes.push(line!(
         "message.foundry_settlements.pvp_ransom_demand",
-        "%s demands %s emeralds for %s (%s h left; /foundry ransom pay %s).",
+        "%s demands %s silver for %s (%s h left; /foundry ransom pay %s).",
         captor,
-        emeralds,
+        silver,
         name,
         hours,
-        command
+        id
     ));
     Ok(())
+}
+
+/// Matches what each colony holds against the captive records the others keep.
+fn reconcile(camps: &mut [Camp]) -> bool {
+    let mut changed = false;
+    for a in 0..camps.len() {
+        let by = camps[a].owner;
+        let mut held = std::mem::take(&mut camps[a].pvp.held);
+        held.retain_mut(|h| {
+            let record = camps
+                .iter_mut()
+                .filter(|c| c.owner == h.home && c.name == h.colony)
+                .flat_map(|c| c.kidnapped.iter_mut())
+                .find(|r| r.info.record_id == h.record_id && r.state == CaptiveState::Captured { by });
+            if h.died {
+                if let Some(rec) = record {
+                    rec.state = CaptiveState::Dead { cause: DeathCause::Wounds };
+                    rec.state_hour = rec.hours;
+                    rec.demand = None;
+                }
+                changed = true;
+                return false;
+            }
+            if record.is_none() && !h.released {
+                h.released = true;
+                changed = true;
+            }
+            !h.released || h.prisoner.is_some()
+        });
+        camps[a].pvp.held = held;
+    }
+    for d in 0..camps.len() {
+        let (home, colony) = (camps[d].owner, camps[d].name.clone());
+        let taken: Vec<(u128, String, u32, String, u128)> = camps[d]
+            .kidnapped
+            .iter()
+            .filter_map(|r| match r.state {
+                CaptiveState::Captured { by } => Some((by, r.info.by_kind.clone(), r.info.record_id, r.info.name.clone(), r.look)),
+                _ => None,
+            })
+            .collect();
+        for (by, captor, record_id, name, look) in taken {
+            let Some(a) = camps.iter().position(|c| c.owner == by && c.name == captor) else { continue };
+            let pvp = &mut camps[a].pvp;
+            if pvp.held.iter().any(|h| !h.released && h.home == home && h.colony == colony && h.record_id == record_id) {
+                continue;
+            }
+            pvp.last_held_number += 1;
+            let number = pvp.last_held_number;
+            pvp.held.push(HeldCaptive { number, home, colony: colony.clone(), record_id, name: name.clone(), look, ..HeldCaptive::default() });
+            camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_holding", "You hold %s (captive %s). Ask for a ransom with /foundry ransom demand %s <silver>.", name, number, number));
+            changed = true;
+        }
+    }
+    for camp in camps.iter_mut() {
+        let returning = camp.pvp.outgoing.as_ref().filter(|r| r.phase == PvpPhase::Returning).map(|r| (r.target_owner, r.target_name.clone()));
+        for h in camp.pvp.held.iter_mut().filter(|h| !h.arrived) {
+            if returning.as_ref().is_none_or(|(owner, name)| *owner != h.home || *name != h.colony) {
+                h.arrived = true;
+                changed = true;
+            }
+        }
+    }
+    changed
 }
 
 /// Hands paid ransoms to their captors; a captor colony that is gone means a refund.
@@ -463,9 +594,9 @@ fn deliver_ransoms(camps: &mut [Camp]) -> bool {
         for due in std::mem::take(&mut camps[d].pvp.ransom_due) {
             let to = camps.iter().position(|c| c.owner == due.captor && c.name == due.name);
             if to.is_none() {
-                camps[d].rt.jail.notes.push(line!("message.foundry_settlements.pvp_ransom_refunded", "%s no longer exists; %s emeralds were returned.", due.name, due.emeralds));
+                camps[d].rt.jail.notes.push(line!("message.foundry_settlements.pvp_ransom_refunded", "%s no longer exists; %s silver was returned.", due.name, due.silver));
             }
-            *camps[to.unwrap_or(d)].pvp.unstored.entry(EMERALD.to_owned()).or_default() += due.emeralds;
+            *camps[to.unwrap_or(d)].pvp.unstored.entry(SILVER.to_owned()).or_default() += due.silver;
             changed = true;
         }
     }
@@ -476,14 +607,6 @@ fn deliver_ransoms(camps: &mut [Camp]) -> bool {
 pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool, now: u64) -> bool {
     let mut changed = deliver_ransoms(camps);
     for d in 0..camps.len() {
-        for (captor, name, captive) in std::mem::take(&mut camps[d].rt.pvp.taken) {
-            if let Some(home) = camps.iter_mut().find(|c| c.owner == captor && c.name == name) {
-                let command = captive.replace(' ', "_");
-                home.rt.jail.notes.push(line!("message.foundry_settlements.pvp_holding", "You hold %s. Ask for a ransom with /foundry ransom demand %s <emeralds>.", captive, command));
-            }
-        }
-    }
-    for d in 0..camps.len() {
         for (captor, name, item, n) in std::mem::take(&mut camps[d].rt.pvp.seized) {
             if let Some(home) = camps.iter_mut().find(|c| c.owner == captor && c.name == name) {
                 let loot = home.pvp.outgoing.as_mut().map_or(&mut home.pvp.unstored, |raid| &mut raid.loot);
@@ -492,6 +615,7 @@ pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool,
             }
         }
     }
+    changed |= reconcile(camps);
     for camp in camps.iter_mut() {
         if online(&camp.permissions.managers(camp.owner)) {
             camp.pvp.note_member_online(now);
@@ -624,11 +748,40 @@ fn capture(camp: &mut Camp, w: &mut dyn World, order: &Seizure, now: u64) {
         let mut record = KidnappedRecord::new(info, saved, look, now);
         record.state = CaptiveState::Captured { by: order.captor };
         camp.kidnapped.push(record);
-        camp.rt.pvp.taken.push((order.captor, order.captor_name.clone(), name.clone()));
         w.dismiss(id);
         camp.colonist_taken_at(id, now);
         camp.rt.jail.notes.push(line!("message.foundry_settlements.pvp_captured", "%s was captured by %s.", name, order.captor_name.clone()));
     }
+}
+
+/// Puts arrived captives in free cells and lets go of those no longer held.
+fn keep_captives(camp: &mut Camp, w: &mut dyn World, now: u64) {
+    let mut held = std::mem::take(&mut camp.pvp.held);
+    held.retain_mut(|h| {
+        let standing_in = h.prisoner.filter(|&id| camp.index(id).is_some());
+        if h.released {
+            if let Some(id) = standing_in {
+                w.dismiss(id);
+                camp.remove(id);
+            }
+            return false;
+        }
+        if h.died || !h.arrived || standing_in.is_some() {
+            return true;
+        }
+        h.prisoner = None;
+        let cells = camp.jail_cells();
+        let Some(cot) = camp.free_cot(&cells) else { return true };
+        let Ok(uuid) = w.jail(&h.name, cot) else { return true };
+        let id = camp.add_stranger(uuid, &h.name, cot, now);
+        if let Some(i) = camp.index(id) {
+            camp.colonists[i].look_uuid = Some(h.look);
+        }
+        h.prisoner = Some(id);
+        camp.rt.jail.notes.push(line!("message.foundry_settlements.pvp_locked", "%s was locked in a cell (captive %s).", h.name.clone(), h.number));
+        true
+    });
+    camp.pvp.held = held;
 }
 
 /// Moves home plunder into the stockpiles; what does not fit stays saved for later.
@@ -662,6 +815,10 @@ pub(crate) fn camp_tick(camp: &mut Camp, w: &mut dyn World) {
     }
     if !camp.pvp.unstored.is_empty() {
         store(camp, w);
+    }
+    if !camp.pvp.held.is_empty() {
+        let now = w.time();
+        keep_captives(camp, w, now);
     }
     let Some(mut raid) = camp.pvp.outgoing.take() else { return };
     raid.party.retain(|&id| camp.index(id).is_some());

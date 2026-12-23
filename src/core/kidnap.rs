@@ -140,6 +140,8 @@ struct RawKidnappedRecord {
     reveal: Option<Reveal>,
     #[serde(default)]
     flags: u8,
+    #[serde(default)]
+    in_silver: bool,
 }
 
 /// A colonist carried off (saved on the camp): the captors' demand and the colonist's own record.
@@ -163,6 +165,8 @@ pub struct KidnappedRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reveal: Option<Reveal>,
     pub flags: u8,
+    /// False only in a save whose colony captor still asked emeralds.
+    pub in_silver: bool,
 }
 
 // Migrates R6 saves on load so `look`, `seen_at`, and any already-made demand start valid.
@@ -175,6 +179,11 @@ impl From<RawKidnappedRecord> for KidnappedRecord {
         if raw.info.demanded && demand.is_none() && (flags & FLAG_DEMAND_MADE) == 0 {
             demand = Some(Demand { amount: raw.info.ransom, until: raw.hours.saturating_add(24) });
             flags |= FLAG_DEMAND_MADE;
+        }
+        if !raw.in_silver && matches!(raw.state, CaptiveState::Captured { .. }) {
+            if let Some(d) = demand.as_mut() {
+                d.amount = super::silver::from_emeralds(d.amount);
+            }
         }
         KidnappedRecord {
             info: raw.info,
@@ -191,6 +200,7 @@ impl From<RawKidnappedRecord> for KidnappedRecord {
             rumour: raw.rumour,
             reveal: raw.reveal,
             flags,
+            in_silver: true,
         }
     }
 }
@@ -212,6 +222,7 @@ impl KidnappedRecord {
             rumour: None,
             reveal: None,
             flags: 0,
+            in_silver: true,
         }
     }
 }

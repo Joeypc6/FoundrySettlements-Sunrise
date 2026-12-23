@@ -1749,6 +1749,7 @@ impl Camp {
     /// What it wore stays on the corpse, tainted. Returns the corpse's id.
     pub fn died(&mut self, id: ColonistId, cause: &str, at: Pos, now: u64) -> Option<u32> {
         let i = self.index(id)?;
+        self.pvp.note_death(id);
         let cause = match self.rt.exposure_deaths.remove(&id) {
             Some(exposure) if crate::core::short(cause) == "generic_kill" => exposure,
             _ => cause,

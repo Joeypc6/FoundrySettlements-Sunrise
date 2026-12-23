@@ -182,6 +182,8 @@ struct Mock {
     player: Option<Vec3>,
     fires: Vec<Pos>,
     dismissed: Vec<ColonistId>,
+    /// PvP: whether cells accept a captive (the trait default refuses).
+    jail_open: bool,
     /// BP1: blows queued for `drain_hits`, armour worn, health and walk speed set, colonists killed.
     hits: HashMap<ColonistId, Vec<Hit>>,
     armour: Option<crate::core::body_armour::Armour>,
@@ -1370,6 +1372,9 @@ impl World for Mock {
     }
     fn dismiss(&mut self, c: ColonistId) {
         self.dismissed.push(c);
+    }
+    fn jail(&mut self, name: &str, _cot: Pos) -> Result<u128, Reason> {
+        if self.jail_open { Ok(9_000 + name.len() as u128) } else { Err(Reason::Refused("not now".into())) }
     }
 }
 
