@@ -500,6 +500,7 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
         thermal: Default::default(),
     };
     let (mut wealth, mut beauty_sum, mut clean_sum, mut blocked) = (0.0f32, 0.0f32, 0.0f32, 0u32);
+    let (mut hospital_bed_cells, mut other_bed_cells) = (0u32, 0u32);
     let sp = cache.sp;
     for &p in &sorted {
         for k in 0..3 {
@@ -517,6 +518,9 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
             // The cleaners' count: a corpse is not scrubbed away (the haulers carry it out).
             if beauty::is_filth(id) && id != super::corpses::BLOCK {
                 room.filth += 1;
+            }
+            if item == Item::Bed {
+                *if id == super::beds::HOSPITAL_BED { &mut hospital_bed_cells } else { &mut other_bed_cells } += 1;
             }
             let list = match item {
                 Item::Bed => Some(&mut room.beds),
@@ -586,6 +590,7 @@ fn build(cache: &mut Cache<'_>, cells: HashSet<Pos>, doors: BTreeSet<Pos>, bound
     room.stats = Stats { wealth, beauty: beauty_room, space, cleanliness, impressiveness: impressiveness(wealth, beauty_room, space, cleanliness) };
     room.thermal = super::temperature::collect(&cells, &room.doors, &mut |p| cache.get(p).map(|(c, id)| super::temperature::Probe { solid: c == Cls::Wall, id: id.map(str::to_owned) }).map_err(|_| ())).map_err(|_| Unloaded)?;
     room.cells = cells;
+    room.hint.hospital |= hospital_bed_cells > 0 && other_bed_cells == 0 && !room.hint.prison;
     room.role = role_of(&room);
     Ok(room)
 }

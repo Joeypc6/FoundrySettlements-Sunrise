@@ -734,6 +734,8 @@ pub struct Runtime {
     pub bed_mates: Vec<(Pos, Pos)>,
     /// Those of `beds` that stand in a doctor's hut.
     pub doctor_beds: Vec<Pos>,
+    /// Those of `beds` that are hospital beds.
+    pub medical_beds: Vec<Pos>,
     /// Rooms found in the camp's buildings (RM1), kept up to date lazily.
     pub rooms: super::rooms::RoomBook,
     pub stations: Vec<Pos>,
@@ -3113,6 +3115,7 @@ impl Camp {
         let (c, r) = (self.center, self.radius.min(16));
         let (mut beds, mut stations, mut smelters, mut tables, mut desks) = (vec![], vec![], vec![], vec![], vec![]);
         let mut home_beds = Vec::new();
+        let mut medical_beds = Vec::new();
         let (mut fires, mut litter, mut art) = (vec![], vec![], vec![]);
         let mut iceboxes: Vec<Pos> = vec![];
         let mut electric_freezers: Vec<Pos> = vec![];
@@ -3140,6 +3143,7 @@ impl Camp {
                             if let Some(head) = super::beds::claim_pos(w, p) {
                                 if !home_beds.contains(&head) { home_beds.push(head); }
                                 if !beds.contains(&head) { beds.push(head); }
+                                if id == super::beds::HOSPITAL_BED && !medical_beds.contains(&head) { medical_beds.push(head); }
                             }
                         } else if id == super::animals::ANIMAL_BED {
                             animal_beds.push(p);
@@ -3216,6 +3220,7 @@ impl Camp {
                         if !home_beds.contains(&bed) { home_beds.push(bed); }
                         if !beds.contains(&bed) { beds.push(bed); }
                         if work == Some(Work::Doctor) && !doctor_beds.contains(&bed) { doctor_beds.push(bed); }
+                        if w.block(bed).id() == Some(super::beds::HOSPITAL_BED) && !medical_beds.contains(&bed) { medical_beds.push(bed); }
                     }
                     continue;
                 }
@@ -3236,6 +3241,7 @@ impl Camp {
             }
         }
         self.rt.doctor_beds = doctor_beds;
+        self.rt.medical_beds = medical_beds;
         self.rt.legacy_bed_claims = self.colonists.iter().filter_map(|c| c.bed).filter(|p| {
             w.block(*p).id().is_some_and(|id| id.starts_with("minecraft:") && id.ends_with("_bed"))
                 && beds.iter().any(|b| manhattan(*b, *p) <= 1)
@@ -6625,11 +6631,13 @@ impl Camp {
         *policy = if back { policy.prev() } else { policy.next() };
     }
 
-    /// Beds of a doctor's hut, and beds inside a hospital room (RC4: a room of a Doctor building with a
-    /// bed and no cots): kept for the sick.
+    /// Hospital beds, beds of a doctor's hut, and beds inside a hospital room (RC4: a room of a Doctor
+    /// building with a bed and no cots): kept for the sick, hospital beds first.
     pub fn hospital_beds(&self) -> Vec<Pos> {
         let rooms: Vec<&super::rooms::Room> = self.rt.rooms.rooms.iter().filter(|r| r.role == super::rooms::Role::Hospital).collect();
-        self.rt.beds.iter().copied().filter(|b| self.rt.doctor_beds.contains(b) || rooms.iter().any(|r| r.has_bed(*b))).collect()
+        let mut beds: Vec<Pos> = self.rt.beds.iter().copied().filter(|b| self.rt.medical_beds.contains(b) || self.rt.doctor_beds.contains(b) || rooms.iter().any(|r| r.has_bed(*b))).collect();
+        beds.sort_by_key(|b| !self.rt.medical_beds.contains(b));
+        beds
     }
 
     /// RC4: what surrounds a treatment of colonist `p` by colonist `i`: +0.1 quality in a hospital bed,
@@ -6647,7 +6655,10 @@ impl Camp {
         let at = block_of(w.colonist_pos(self.colonists[p].id)?);
         // A patient in a bed may read as the cell of the bed or the one above it.
         let room = [at, [at[0], at[1] + 1, at[2]]].iter().find_map(|c| self.rt.rooms.room_at(*c));
-        Some(super::surgery::infect_room(room.map(|r| r.stats.cleanliness)))
+        let c = &self.colonists[p];
+        let in_hospital_bed = c.asleep && c.sickbed.is_some_and(|b| self.rt.medical_beds.contains(&b));
+        let bed = if in_hospital_bed { super::beds::HOSPITAL_BED_INFECTION } else { 1.0 };
+        Some(bed * super::surgery::infect_room(room.map(|r| r.stats.cleanliness)))
     }
 
     /// Whether someone well enough doctors (hired as one, or given doctor work).

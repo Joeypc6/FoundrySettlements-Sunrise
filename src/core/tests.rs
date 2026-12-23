@@ -4868,6 +4868,7 @@ mod haul_trip_tests;
 mod pack_food_tests;
 mod bed_convert_tests;
 mod bed_definition_tests;
+mod hospital_bed_tests;
 mod crops_tests;
 mod care_scenario_tests;
 mod friend_visit_tests;
