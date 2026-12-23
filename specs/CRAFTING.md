@@ -13,7 +13,7 @@ Checked offline or read from the code; nothing here is verified in the game yet.
 | `minecraft:brewing` | Not by recipe jobs | Adapter for the brewing stand and potion contents |
 | `ae2:inscriber` | Machine batch; presses swap between steps (`craft_pack_tests`) | Live check of the slot sides |
 | `ae2:charger` | Machine batch (`craft_pack_tests`) | Live check of the slot |
-| `powah:energizing` | Machine batch, one run with one item per slot, once the amounts are decoded | Splitting larger orders into single batches |
+| `powah:energizing` | Machine batch, one run with one item per slot, amounts come from the #707 decoder | Splitting larger orders into single batches |
 | `advanced_ae:reaction` | No | Data adapter: fluid input |
 | `ae2:transform`, `ae2:entropy` | No: made in the world, not in a machine | An in-world adapter |
 | `ae2:matter_cannon` | No: an ammo table with no product | Nothing |
@@ -21,5 +21,5 @@ Checked offline or read from the code; nothing here is verified in the game yet.
 
 None of these rows is known to need a new Sunrise API.
 
-AE2 sets the inscriber's and charger's time and energy in code, so the runner marks both as powered: a
-machine that stays silent past its deadline reports "No power".
+The runner marks the inscriber, charger and energizing orb as powered: a machine that stays silent past
+its deadline reports "No power", whatever the cause.
