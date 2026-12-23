@@ -81,6 +81,7 @@ fn site_tag(region: RegionCoord, key: SiteKey) -> String {
     match key {
         SiteKey::Seed { set, cx, cz } => format!("{SITE_PREFIX}{}:{}:s:{set}:{cx}:{cz}", region[0], region[1]),
         SiteKey::Founded { epoch, n } => format!("{SITE_PREFIX}{}:{}:f:{epoch}:{n}", region[0], region[1]),
+        SiteKey::Outpost { cx, cz } => format!("{SITE_PREFIX}{}:{}:o:{cx}:{cz}", region[0], region[1]),
     }
 }
 
@@ -122,6 +123,10 @@ pub(crate) fn parse_tags<'a>(tags: impl IntoIterator<Item = &'a str>) -> Option<
                     "f" if parts.len() == 5 => Some(SiteKey::Founded {
                         epoch: parts[3].parse().ok()?,
                         n: parts[4].parse().ok()?,
+                    }),
+                    "o" if parts.len() == 5 => Some(SiteKey::Outpost {
+                        cx: parts[3].parse().ok()?,
+                        cz: parts[4].parse().ok()?,
                     }),
                     _ => None,
                 };
@@ -751,6 +756,15 @@ mod tests {
                 is_leader: false,
             }
         );
+
+        let outpost_key = SiteKey::outpost([-40, 25]);
+        let tags3 = [
+            FACTION_NPC_TAG.to_owned(),
+            activation_tag(9),
+            faction_tag(10),
+            site_tag([-1, 0], outpost_key),
+        ];
+        assert_eq!(parse_tags(tags3.iter().map(String::as_str)).unwrap().site, outpost_key);
 
         // Missing marker tag is ignored.
         assert!(parse_tags([activation_tag(1), faction_tag(0)].iter().map(String::as_str)).is_none());

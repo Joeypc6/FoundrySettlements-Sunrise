@@ -62,6 +62,9 @@ pub fn growth_threshold(built: u16) -> f32 {
 /// newly founded and resettled sites enter `Planned` with `built == 0`, place piece 0 to become
 /// `Inhabited` with `built == 1`, and colonies then grow up to `MAX_COLONY_PIECES`.
 pub fn needs_build(site: &Site) -> bool {
+    if site.is_outpost() {
+        return false;
+    }
     match site.state {
         SiteState::Planned => site.built == 0,
         SiteState::Inhabited => {
@@ -284,6 +287,7 @@ fn key_hash(key: SiteKey) -> u64 {
     match key {
         SiteKey::Seed { set, cx, cz } => mix(mix(u64::from(set) ^ (cx as u64)) ^ (cz as u64)),
         SiteKey::Founded { epoch, n } => mix((u64::from(epoch) << 8) ^ u64::from(n) ^ 0x5A5A_A5A5_5A5A_A5A5),
+        SiteKey::Outpost { cx, cz } => mix(mix(cx as u64) ^ (cz as u64)),
     }
 }
 

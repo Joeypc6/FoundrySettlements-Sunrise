@@ -1,6 +1,12 @@
 //! `mobs_tests::illagers`.
 
 use crate::core::camp::Camp;
+use crate::core::colony_build::needs_build;
+use crate::core::expansion::{EpochContext, run_epochs};
+use crate::core::factions::FactionKind;
+use crate::core::rules::Rules;
+use crate::core::sites::{RegionState, SiteKey, SiteState};
+use crate::core::thoughts::DAY;
 use crate::core::mobs::illagers::{self, PILLAGER, QUIET, SCOUT_TICKS, UNITS, VINDICATOR};
 use crate::core::raiders::{self, EVOKER, RAVAGER};
 use crate::core::raids::{self, Culture, Horde};
@@ -64,7 +70,7 @@ fn nothing_picks_them_until_an_outpost_scouts_or_an_omen_and_never_with_the_rule
     assert_eq!(illagers::pick(&camp, 0, 1), None);
     camp.rt.mob_rules.illager_raids = false;
     assert!(!illagers::may_pick_illager(&camp, 0));
-    assert!(!illagers::scouted(&mut camp) && !illagers::omen(&mut camp, &[1], 0));
+    assert!(!illagers::scouted(&mut camp) && !illagers::omen(&mut camp, &[1], &[], 0));
 }
 
 #[test]
@@ -95,10 +101,92 @@ fn a_patrol_that_stays_scouts_and_brings_the_raid_two_nights_sooner() {
 #[test]
 fn bad_omen_books_one_certain_raid() {
     let mut camp = colony();
-    assert!(illagers::omen(&mut camp, &[7], 0));
+    assert!(illagers::omen(&mut camp, &[7], &[], 0));
     assert!(camp.raids.next.as_ref().is_some_and(|p| p.forced));
-    assert!(!illagers::omen(&mut camp, &[7], 20), "the same effect");
+    assert!(!illagers::omen(&mut camp, &[7], &[], 20), "the same effect");
     assert_eq!(illagers::pick(&camp, 0, 1), Some(10));
+    assert!(!illagers::omen(&mut camp, &[], &[], 40), "stepped out of the claim");
+    assert!(!illagers::omen(&mut camp, &[7], &[], 60), "back in with the same effect");
+    assert!(!illagers::omen(&mut camp, &[], &[7], 80));
+    assert!(illagers::omen(&mut camp, &[7], &[], 100), "a new effect");
+}
+
+#[test]
+fn a_pending_vex_sweep_survives_a_restart() {
+    let mut camp = colony();
+    camp.illagers.evokers.push(5);
+    illagers::ended(&mut camp, Culture::Illager);
+    let text = serde_json::to_string(&camp.illagers).unwrap();
+    let loaded: illagers::IllagerState = serde_json::from_str(&text).unwrap();
+    assert!(loaded.sweep_vexes);
+    assert_eq!(loaded.evokers, [5]);
+}
+
+#[test]
+fn one_world_site_per_outpost_however_many_colonies_find_it() {
+    let (mut first, mut second) = (colony(), Camp::new(200, "other", [100, 64, 0]));
+    let mut region = RegionState::new();
+    for camp in [&mut first, &mut second] {
+        assert!(illagers::found_outpost(camp, [208, 0, 16]));
+        let (site, _) = region.outpost([208, 16], None);
+        assert!(illagers::agree(camp, &site, 3));
+        assert!(!illagers::agree(camp, &site, 4), "nothing new");
+    }
+    assert_eq!(region.sites.len(), 1);
+    let site = &region.sites[0];
+    assert_eq!(site.key, SiteKey::Outpost { cx: 13, cz: 1 });
+    assert_eq!(site.faction, FactionKind::Illagers.slot());
+    assert_eq!(site.state, SiteState::Inhabited);
+    assert!(!needs_build(site), "the structure is already there");
+    for camp in [&first, &second] {
+        assert_eq!(camp.known.len(), 1);
+        assert_eq!((camp.known[0].key, camp.known[0].pos), (site.key, [208, 16]));
+        assert_eq!(camp.known[0].name, site.name);
+    }
+    assert!(!site.name.is_empty());
+
+    let (ruined, changed) = region.outpost([208, 16], Some(50));
+    assert!(changed && ruined.state == SiteState::Ruined && ruined.ruined_at == Some(50));
+    assert!(!region.outpost([208, 16], Some(60)).1, "ruined once");
+    assert!(illagers::agree(&mut second, &ruined, 9));
+    assert!(second.illagers.outposts[0].destroyed);
+    assert_eq!(second.known[0].state, SiteState::Ruined);
+    assert!(!illagers::may_pick_illager(&second, 1_000_000));
+}
+
+#[test]
+fn a_ruined_outpost_is_never_resettled() {
+    let mut rules = Rules::default();
+    rules.faction_resettle_days = 1;
+    let mut region = RegionState::new();
+    region.outpost([208, 16], Some(0));
+    for epochs in 1..=200 {
+        let ctx = EpochContext {
+            seed: 42,
+            region: [0, 0],
+            now: epochs * rules.faction_expansion_days.max(1) as u64 * DAY,
+            evo: 0.5,
+            rules: &rules,
+            roster: None,
+            claims: &[],
+            world_spawn: [0, 0],
+        };
+        run_epochs(&mut region, &ctx);
+    }
+    let outpost = region.sites.iter().find(|s| s.is_outpost()).unwrap();
+    assert_eq!((outpost.state, outpost.faction), (SiteState::Ruined, FactionKind::Illagers.slot()));
+    assert_eq!(region.expanded_to, 200);
+}
+
+#[test]
+fn outpost_sites_save_and_load_with_older_region_files() {
+    let mut region = RegionState::new();
+    region.outpost([-40, 25], None);
+    let loaded = RegionState::decode(&region.encode()).unwrap();
+    assert_eq!(loaded, region);
+    assert_eq!(loaded.sites[0].key, SiteKey::Outpost { cx: -3, cz: 1 });
+    let old = RegionState::decode(r#"{"version":1,"sites":[{"key":{"Founded":{"epoch":1,"n":0}}}]}"#).unwrap();
+    assert_eq!(old.sites[0].key, SiteKey::Founded { epoch: 1, n: 0 });
 }
 
 #[test]
@@ -136,9 +224,8 @@ fn state_saves_and_old_saves_load() {
 fn a_cleared_outpost_pleases_a_known_enemy_of_the_illagers_and_its_marker_follows_the_rule() {
     use crate::core::camp::Known;
     use crate::core::diplomacy::Roster;
-    use crate::core::factions::{ENEMY_CAMP_DESTROYED, FactionKind, Why};
+    use crate::core::factions::{ENEMY_CAMP_DESTROYED, Why};
     use crate::core::presence::reward_enemies;
-    use crate::core::sites::{SiteKey, SiteState};
 
     let roster = Roster::new(55);
     let mut camp = colony();

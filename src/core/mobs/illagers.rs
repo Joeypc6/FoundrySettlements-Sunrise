@@ -1,10 +1,11 @@
 //! MOBS G5a: the Illager raid culture (MOBS 11.2): its vanilla units, scouting patrols, known outposts and Bad Omen.
 
-use crate::core::camp::Camp;
+use crate::core::camp::{Camp, Known};
 use crate::core::claims::Claim;
 use crate::core::factions::FactionKind;
 use crate::core::raid_run::direction;
 use crate::core::raids::{Culture, Pending, Role};
+use crate::core::sites::{Site, SiteKey, SiteState};
 use crate::core::thoughts::DAY;
 use crate::core::{Pos, World};
 use crate::line;
@@ -58,7 +59,7 @@ pub struct IllagerState {
     #[serde(skip)]
     pub patrol: BTreeMap<u128, u64>,
     /// A raid of this culture ended: its vexes are to be discarded.
-    #[serde(skip)]
+    #[serde(default)]
     pub sweep_vexes: bool,
 }
 
@@ -123,9 +124,9 @@ pub fn scouted(camp: &mut Camp) -> bool {
     true
 }
 
-/// The players in the claim who have Bad Omen now; a new one books an Illager raid for the next night.
-pub fn omen(camp: &mut Camp, players: &[u128], now: u64) -> bool {
-    camp.illagers.omened.retain(|p| players.contains(p));
+/// A player in the claim with a new Bad Omen books an Illager raid for the next night; `over` lists those whose omen ran out.
+pub fn omen(camp: &mut Camp, players: &[u128], over: &[u128], now: u64) -> bool {
+    camp.illagers.omened.retain(|p| !over.contains(p));
     if !camp.rt.mob_rules.illager_raids || now < camp.illagers.quiet_until {
         return false;
     }
@@ -157,6 +158,31 @@ pub fn found_outpost(camp: &mut Camp, pos: Pos) -> bool {
         destroyed: false,
     });
     true
+}
+
+/// Brings the colony's record and known list of an outpost in line with the world's site; true on a change.
+pub fn agree(camp: &mut Camp, site: &Site, day: u64) -> bool {
+    let Some(o) = camp
+        .illagers
+        .outposts
+        .iter_mut()
+        .find(|o| SiteKey::outpost([o.pos[0], o.pos[2]]) == site.key)
+    else {
+        return false;
+    };
+    let ruined = site.state == SiteState::Ruined && !o.destroyed;
+    o.destroyed |= ruined;
+    if camp.known.iter().any(|k| k.key == site.key && k.state == site.state) {
+        return ruined;
+    }
+    camp.remember_site(Known {
+        key: site.key,
+        pos: site.pos,
+        faction: site.faction,
+        name: site.name.clone(),
+        state: site.state,
+        seen_day: day,
+    }) || ruined
 }
 
 /// A patrol captain or pillager of an outpost fell at `pos`.
