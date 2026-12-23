@@ -4530,6 +4530,11 @@ impl World for SunriseWorld<'_, '_> {
         super::raiders::spawn_camp(&mut **self.host.get_mut(), level, kind, at)
     }
 
+    fn siege_post(&mut self, uuid: u128) {
+        let level = self.level;
+        super::raiders::hold_post(&mut **self.host.get_mut(), level, uuid);
+    }
+
     fn mortar_burst(&mut self, at: Pos) {
         let level = self.level;
         let from = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];

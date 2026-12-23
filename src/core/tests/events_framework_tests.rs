@@ -54,7 +54,9 @@ struct EventMockWorld {
     unloaded: bool,
     watched: bool,
     dead: std::collections::BTreeSet<u128>,
+    missing: std::collections::BTreeSet<u128>,
     removed: Vec<u128>,
+    posted: Vec<u128>,
     broken: Vec<Pos>,
     bursts: Vec<Pos>,
     targets: Vec<Vec3>,
@@ -96,11 +98,17 @@ impl World for EventMockWorld {
         self.crew.push((kind, at));
         Some(self.crew.len() as u128)
     }
+    fn siege_post(&mut self, uuid: u128) {
+        self.posted.push(uuid);
+    }
     fn player_within(&self, _pos: Pos, _radius: f64) -> bool {
         self.watched
     }
     fn raider_health(&self, uuid: u128) -> Option<(f32, f32)> {
-        (!self.dead.contains(&uuid)).then_some((20.0, 20.0))
+        if self.missing.contains(&uuid) {
+            return None;
+        }
+        Some((if self.dead.contains(&uuid) { 0.0 } else { 20.0 }, 20.0))
     }
     fn raider_remove(&mut self, uuid: u128) {
         self.removed.push(uuid);
@@ -1263,17 +1271,43 @@ fn siege_camp_mortars_shell_buildings_into_repair_records() {
 }
 
 #[test]
+fn siege_camp_keeps_only_its_archers_on_their_posts() {
+    let (mut camp, mut world) = (hostile_camp(), besieged_world());
+    camp.fire_event_by_id(&mut world, 100, "siege_camp", None).unwrap();
+    let archers: Vec<u128> = (1..).zip(siege_camp::CREW).filter(|(_, (role, _))| *role == crate::core::raids::Role::Archer).map(|(id, _)| id).collect();
+    assert_eq!(archers.len(), 4);
+    assert_eq!(world.posted, archers);
+}
+
+#[test]
+fn siege_camp_defenders_unloaded_or_missing_are_not_dead() {
+    let (mut camp, mut world) = (hostile_camp(), besieged_world());
+    camp.fire_event_by_id(&mut world, 100, "siege_camp", None).unwrap();
+    world.missing.extend(1..=8);
+    world.watched = true;
+    for now in [200, 500, 5000, 50_000] {
+        camp.events_step(&mut world, now);
+    }
+    let siege = camp.trade.events.siege.as_ref().unwrap();
+    assert_eq!((siege.morale, siege.crew.len()), (siege_camp::MORALE, siege_camp::CREW.len()));
+}
+
+#[test]
 fn siege_camp_morale_breaks_when_defenders_die() {
     let (mut camp, mut world) = (hostile_camp(), besieged_world());
     camp.fire_event_by_id(&mut world, 100, "siege_camp", None).unwrap();
-    world.dead.extend(1..=5);
+    let kind = world.crew[0].0;
+    world.missing.extend(1..=8);
+    // Deaths are reported by the death hook; the chief is the fifth posted.
+    for uuid in [5, 1, 2] {
+        assert!(crate::core::raid_fate::died(&mut camp, uuid, kind, None, 150));
+    }
+    assert!(!crate::core::raid_fate::died(&mut camp, 5, kind, None, 151), "a death counts once");
+    assert_eq!(camp.trade.events.siege.as_ref().unwrap().morale, siege_camp::MORALE - 70);
+    // A dying defender still loaded counts too.
+    world.missing.clear();
+    world.dead.extend([3, 4]);
     camp.events_step(&mut world, 200);
-    camp.events_step(&mut world, 200 + siege_camp::DEAD_AFTER);
-    assert_eq!(camp.trade.events.siege.as_ref().unwrap().morale, siege_camp::MORALE, "unwatched is not dead");
-
-    world.watched = true;
-    camp.events_step(&mut world, 500);
-    camp.events_step(&mut world, 500 + siege_camp::DEAD_AFTER);
     assert!(camp.trade.events.siege.is_none(), "chief and four defenders break morale");
     assert_eq!(world.removed, [6, 7, 8]);
     assert!(camp.trade.events.markers.iter().all(|m| m.id != siege_camp::MARKER_ID));
@@ -1322,6 +1356,26 @@ fn field_fortress_fights_back_until_its_core_is_broken() {
     camp.events_step(&mut world, 2000);
     assert_eq!(world.turret_shots, 1);
     assert_eq!(world.crew.len() + world.spawned_mobs.len(), 1);
+}
+
+#[test]
+fn field_fortress_turrets_need_a_clear_line() {
+    let (mut camp, mut world) = fortress_opened();
+    let turret = *world.blocks.iter().find(|b| b.1 == fortress::TURRET).unwrap().0;
+    let [x, y, z] = turret;
+    camp.colonists.clear();
+    world.targets = vec![[f64::from(x) + 0.5, f64::from(y) + 1.0, f64::from(z) + 8.5]];
+    let wall: Vec<Pos> = (-2..=2).flat_map(|dx| (0..4).map(move |dy| [x + dx, y + dy, z + 4])).collect();
+    for &p in &wall {
+        world.blocks.insert(p, "minecraft:stone".to_owned());
+    }
+    camp.events_step(&mut world, 200);
+    assert_eq!(world.turret_shots, 0, "no shot through a wall");
+    for p in &wall {
+        world.blocks.remove(p);
+    }
+    camp.events_step(&mut world, 200 + fortress::SHOT_TICKS);
+    assert_eq!(world.turret_shots, 1);
 }
 
 #[test]

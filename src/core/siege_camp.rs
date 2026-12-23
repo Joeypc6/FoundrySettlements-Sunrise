@@ -23,9 +23,6 @@ pub const MORALE: u32 = 100;
 const BARREL_MORALE: u32 = 20;
 const CREW_MORALE: u32 = 15;
 const CHIEF_MORALE: u32 = 40;
-/// A defender missing this long while a player keeps the camp loaded is dead.
-pub const DEAD_AFTER: u64 = 200;
-const WATCH_RADIUS: f64 = 32.0;
 const BLAST: [Pos; 5] = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
 
 /// Offsets into the template (`tools/make_siege_camp.py`): the four turret decks, then the yard.
@@ -62,8 +59,12 @@ pub struct SiegeCamp {
 pub struct Defender {
     pub uuid: u128,
     pub chief: bool,
-    #[serde(default)]
-    pub missing_since: Option<u64>,
+}
+
+impl Defender {
+    fn morale(&self) -> u32 {
+        if self.chief { CHIEF_MORALE } else { CREW_MORALE }
+    }
 }
 
 fn full_morale() -> u32 {
@@ -136,7 +137,10 @@ impl Camp {
         for (role, off) in CREW {
             let at = [spot[0] + off[0], spot[1] + off[1], spot[2] + off[2]];
             if let Some(uuid) = w.siege_crew(kind_of(culture, role), at) {
-                crew.push(Defender { uuid, chief: role == Role::Chief, missing_since: None });
+                if role == Role::Archer {
+                    w.siege_post(uuid);
+                }
+                crew.push(Defender { uuid, chief: role == Role::Chief });
             }
         }
         let siege = SiegeCamp {
@@ -176,7 +180,7 @@ impl Camp {
             w.block(p) == BlockView::Unloaded || w.block_id(p).as_deref() == Some(SUPPLY)
         });
         let lost = (barrels - siege.supplies.len()) as u32 * BARREL_MORALE;
-        siege.morale = siege.morale.saturating_sub(lost + crew_losses(&mut siege, w, now));
+        siege.morale = siege.morale.saturating_sub(lost + crew_losses(&mut siege, w));
         if siege.supplies.is_empty() {
             self.trade.events.markers.retain(|m| m.id != MARKER_ID);
             self.rt.jail.notes.push(line!(
@@ -214,6 +218,19 @@ impl Camp {
         self.trade.events.siege = Some(siege);
     }
 
+    /// A crew member's death costs morale at once; false when `uuid` is none of the camp's.
+    pub(super) fn siege_defender_died(&mut self, uuid: u128) -> bool {
+        let Some(siege) = self.trade.events.siege.as_mut() else {
+            return false;
+        };
+        let Some(i) = siege.crew.iter().position(|d| d.uuid == uuid) else {
+            return false;
+        };
+        let lost = siege.crew.remove(i).morale();
+        siege.morale = siege.morale.saturating_sub(lost);
+        true
+    }
+
     /// Lands one shell on a loaded colony building; the lost blocks are recorded for repair.
     fn mortar_shell(&mut self, w: &mut dyn World, shell: u32, now: u64) -> bool {
         let targets: Vec<Pos> = self
@@ -241,21 +258,15 @@ impl Camp {
     }
 }
 
-/// Morale lost to defenders found dead since the last step.
-fn crew_losses(siege: &mut SiegeCamp, w: &dyn World, now: u64) -> u32 {
-    let watched = w.player_within(siege.centre(), WATCH_RADIUS);
+/// Morale lost to defenders seen dead; one that is unloaded or missing is still alive.
+fn crew_losses(siege: &mut SiegeCamp, w: &dyn World) -> u32 {
     let mut lost = 0;
-    siege.crew.retain_mut(|d| {
-        if !watched || w.raider_health(d.uuid).is_some_and(|(health, _)| health > 0.0) {
-            d.missing_since = None;
-            return true;
+    siege.crew.retain(|d| {
+        let dead = w.raider_health(d.uuid).is_some_and(|(health, _)| health <= 0.0);
+        if dead {
+            lost += d.morale();
         }
-        let since = *d.missing_since.get_or_insert(now);
-        if now.saturating_sub(since) < DEAD_AFTER {
-            return true;
-        }
-        lost += if d.chief { CHIEF_MORALE } else { CREW_MORALE };
-        false
+        !dead
     });
     lost
 }
