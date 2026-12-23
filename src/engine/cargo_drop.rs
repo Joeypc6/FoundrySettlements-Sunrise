@@ -142,39 +142,80 @@ fn settle(state: &mut super::super::state::State, camp: usize, corpse: u32, slot
     state.dirty = true;
 }
 
+/// What taking from a body needs of the server, so the take loop also runs against a plain state.
+trait Looting {
+    /// Takes the stack at `slot` off the body.
+    fn lift(&mut self, slot: usize) -> Option<(Taken, ItemStack)>;
+    /// Hands `stack` to the player; how many of it did not fit.
+    fn give(&mut self, stack: ItemStack) -> u32;
+    /// Returns `left` of the lifted stack to the body.
+    fn settle(&mut self, slot: usize, taken: Taken, left: u32);
+}
+
+/// Offers the stack at `slot` (`one`) or every stack from there; whether any did not fit.
+fn take_stacks(side: &mut impl Looting, mut slot: usize, one: bool) -> bool {
+    let mut full = false;
+    while let Some((taken, stack)) = side.lift(slot) {
+        let left = side.give(stack);
+        side.settle(slot, taken, left);
+        full |= left > 0;
+        if one { break; }
+        if left > 0 { slot += 1; }
+    }
+    full
+}
+
+struct PlayerLoot<'a> {
+    host: &'a mut dyn ServerHost,
+    player: PlayerRef,
+    level: LevelRef,
+    camp_id: &'a CampKey,
+    corpse: u32,
+    expected: Option<&'a [u8]>,
+    camp: usize,
+}
+
+impl Looting for PlayerLoot<'_> {
+    fn lift(&mut self, slot: usize) -> Option<(Taken, ItemStack)> {
+        let host = &*self.host;
+        let (camp, lifted) = with_state(|state| {
+            let body = self.player.body(host)?;
+            if body.entity().level(host) != Some(self.level) { return None; }
+            let at = body.entity().position(host)?;
+            let ci = state.camps.iter().position(|c| c.owner == self.camp_id.0 && c.name == self.camp_id.1)?;
+            let camp = &state.camps[ci];
+            if !may_take(camp, self.player.uuid()) { return None; }
+            let record = camp.corpses.iter().find(|c| c.id == self.corpse && c.placed)?;
+            if (0..3).map(|i| (f64::from(record.pos[i]) + 0.5 - at[i]).powi(2)).sum::<f64>() > 36.0 { return None; }
+            if let Some(expected) = self.expected {
+                let stack = state.cargo.get(&record.gear_key)?.stacks.get(slot)?;
+                if !matches_snapshot(expected, snapshot(host, stack)) { return None; }
+            }
+            lift(state, ci, self.corpse, slot).map(|taken| (ci, taken))
+        })?;
+        self.camp = camp;
+        Some(lifted)
+    }
+
+    fn give(&mut self, stack: ItemStack) -> u32 {
+        let count = stack.count();
+        match self.player.give_stack(self.host, stack) {
+            Ok(rest) => rest.map_or(0, |rest| rest.count()),
+            Err(_) => count,
+        }
+    }
+
+    fn settle(&mut self, slot: usize, taken: Taken, left: u32) {
+        with_state(|state| settle(state, self.camp, self.corpse, slot, taken, left));
+    }
+}
+
 /// Gives the player one of a body's stacks (`one`: its slot and snapshot), or all of them.
 pub(super) fn loot(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, screen: Screen, corpse: u32, one: Option<(usize, &[u8])>) {
     if !host.transaction_matches(None) || screen != Screen::Corpse(corpse) { return; }
     let Some(level) = host.level(DIMENSION) else { return };
-    let mut slot = one.map_or(0, |(slot, _)| slot);
-    let mut full = false;
-    loop {
-        let lifted = with_state(|state| {
-            let body = player.body(&*host)?;
-            if body.entity().level(&*host) != Some(level) { return None; }
-            let at = body.entity().position(&*host)?;
-            let ci = state.camps.iter().position(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
-            let camp = &state.camps[ci];
-            if !may_take(camp, player.uuid()) { return None; }
-            let record = camp.corpses.iter().find(|c| c.id == corpse && c.placed)?;
-            if (0..3).map(|i| (f64::from(record.pos[i]) + 0.5 - at[i]).powi(2)).sum::<f64>() > 36.0 { return None; }
-            if let Some((_, expected)) = one {
-                let stack = state.cargo.get(&record.gear_key)?.stacks.get(slot)?;
-                if !matches_snapshot(expected, snapshot(&*host, stack)) { return None; }
-            }
-            lift(state, ci, corpse, slot).map(|(taken, stack)| (ci, taken, stack))
-        });
-        let Some((ci, taken, stack)) = lifted else { break };
-        let count = stack.count();
-        let left = match player.give_stack(host, stack) {
-            Ok(rest) => rest.map_or(0, |rest| rest.count()),
-            Err(_) => count,
-        };
-        with_state(|state| settle(state, ci, corpse, slot, taken, left));
-        full |= left > 0;
-        if one.is_some() { break; }
-        if left > 0 { slot += 1; }
-    }
+    let mut side = PlayerLoot { host: &mut *host, player, level, camp_id, corpse, expected: one.map(|(_, expected)| expected), camp: 0 };
+    let full = take_stacks(&mut side, one.map_or(0, |(slot, _)| slot), one.is_some());
     if full { let _ = player.tell(host, tr!("message.foundry_settlements.hand_over_full", "Your inventory is full.")); }
 }
 
@@ -274,6 +315,76 @@ mod tests {
         }
         assert!(!state.cargo.contains_key(&7) && at(&state).gear_key == 0);
         assert!(lift(&mut state, 0, body, 0).is_none());
+    }
+
+    struct Pockets {
+        state: State,
+        body: u32,
+        room: u32,
+        got: u32,
+    }
+
+    impl super::Looting for Pockets {
+        fn lift(&mut self, slot: usize) -> Option<(super::Taken, ItemStack)> {
+            super::lift(&mut self.state, 0, self.body, slot)
+        }
+        fn give(&mut self, stack: ItemStack) -> u32 {
+            let fit = stack.count().min(self.room);
+            self.room -= fit;
+            self.got += fit;
+            stack.count() - fit
+        }
+        fn settle(&mut self, slot: usize, taken: super::Taken, left: u32) {
+            super::settle(&mut self.state, 0, self.body, slot, taken, left);
+        }
+    }
+
+    fn pockets(room: u32) -> Pockets {
+        use crate::core::Slot;
+        use crate::core::corpses::Gear;
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let stone = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let (mut camp, ..) = crate::core::ui::paper_tests::camp();
+        camp.raider_died("Ada", None, [0, 64, 0], 0);
+        let body = camp.corpses.last().unwrap().id;
+        camp.set_corpse_gear(body, 7, vec![Gear::from_slot("minecraft:stone", Slot::MainHand)]);
+        let mut state = State::default();
+        state.camps.push(camp);
+        state.cargo.insert(7, Cargo { stacks: vec![stone.to_stack(1).unwrap(), stone.to_stack(10).unwrap(), stone.to_stack(3).unwrap()], ..Default::default() });
+        Pockets { state, body, room, got: 0 }
+    }
+
+    /// The units still on the body, stack by stack, and its listed gear.
+    fn on_body(p: &Pockets) -> (Vec<u32>, usize) {
+        let counts = p.state.cargo.get(&7).map_or_else(Vec::new, |c| c.stacks.iter().map(ItemStack::count).collect());
+        (counts, p.state.camps[0].corpses.iter().find(|c| c.id == p.body).unwrap().gear.len())
+    }
+
+    #[test]
+    fn a_full_inventory_loses_nothing_and_the_rest_stays_on_the_body() {
+        use super::take_stacks;
+        let mut p = pockets(0);
+        assert!(take_stacks(&mut p, 0, false));
+        assert_eq!((on_body(&p), p.got), ((vec![1, 10, 3], 1), 0));
+        assert!(take_stacks(&mut p, 1, true), "one stack with no room stays too");
+        assert_eq!((on_body(&p), p.got), ((vec![1, 10, 3], 1), 0));
+
+        let mut p = pockets(5);
+        assert!(take_stacks(&mut p, 0, false));
+        assert_eq!((on_body(&p), p.got), ((vec![6, 3], 0), 5), "the gear fit, then part of the next stack");
+        p.room = 64;
+        assert!(!take_stacks(&mut p, 0, false));
+        assert_eq!((on_body(&p), p.got), ((Vec::new(), 0), 14), "every unit arrived once");
+        assert!(!take_stacks(&mut p, 0, false) && p.got == 14, "an empty body gives nothing");
+    }
+
+    #[test]
+    fn taking_one_stack_leaves_the_others() {
+        let mut p = pockets(64);
+        assert!(!super::take_stacks(&mut p, 1, true));
+        assert_eq!((on_body(&p), p.got), ((vec![1, 3], 1), 10));
     }
 
     #[test]
