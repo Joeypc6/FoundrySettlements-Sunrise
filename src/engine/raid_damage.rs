@@ -24,7 +24,7 @@ struct Env {
 #[derive(Clone)]
 enum CapturedHit {
     Resolved(HitCtx),
-    Raw { source: String, weapon: Option<ItemKey>, enchanted: bool, amount: f32, by_kind: Option<EntityTypeKey> },
+    Raw { source: String, weapon: Option<ItemKey>, enchanted: bool, amount: f32, by_kind: Option<EntityTypeKey>, punch: Option<String> },
 }
 
 /// By entity id.
@@ -111,7 +111,7 @@ pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
             let stack = causing.and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten());
             let weapon = stack.as_ref().map(|s| s.item());
             let enchanted = stack.as_ref().is_some_and(|s| ComponentId::new("minecraft:enchantments").and_then(|c| ItemResource::of(s).component(&c)).is_some());
-            push_hit(event.entity as u32, CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind });
+            push_hit(event.entity as u32, CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, punch: super::unarmed::punch_type(event.entity) });
         }
     }
     super::raid_world::note(Note::Hurt { entity: event.entity as u32, amount, by });
@@ -135,7 +135,7 @@ pub fn take_hits(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Vec<HitC
         .into_iter()
         .filter_map(|cap| match cap {
             CapturedHit::Resolved(hit) => Some(hit),
-            CapturedHit::Raw { source, weapon, enchanted, amount, by_kind } => {
+            CapturedHit::Raw { source, weapon, enchanted, amount, by_kind, punch } => {
                 let attacker = by_kind.and_then(|k| k.id(host).map(|n| n.as_str().to_owned()));
                 if attacker.as_deref().is_some_and(|k| unit_id(k).is_some()) {
                     return None;
@@ -143,11 +143,13 @@ pub fn take_hits(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Vec<HitC
                 super::weapon_profiles::note_weapon(host, weapon);
                 let weapon = weapon.and_then(|k| k.id(host).map(str::to_owned));
                 let hit = Hit { raw: amount, fin: amount, source, weapon, attacker, part: None, ray: None, aim: None, from: None };
-                let kind = match super::damage_types::classify(&hit) {
+                // A punch's wound is its arm row's damage type.
+                let punched = punch.and_then(|id| super::damage_types::snapshot().get(&id).map(|p| p.injury));
+                let kind = punched.unwrap_or_else(|| match super::damage_types::classify(&hit) {
                     HitKind::Wound(damage) => damage,
                     HitKind::Profiled(profile) => profile.injury,
                     HitKind::Diffuse | HitKind::Instant => Damage::Blunt,
-                };
+                });
                 Some(HitCtx { kind, weapon: hit.weapon, amount, enchanted })
             }
         })

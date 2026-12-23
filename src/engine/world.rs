@@ -862,17 +862,24 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         let fist = match body {
             Some((body, _)) if super::weapon_stats::is_unarmed(&**self.host.borrow(), stack.as_ref()) => {
                 let fists = super::unarmed::snapshot();
-                let fist = fists.best(body).ok_or(Reason::Refused("no fist".into()))?;
-                Some((fist.native_damage(), fist.pace(body.capacities().manipulation)))
+                Some(fists.best(body).ok_or(Reason::Refused("no fist".into()))?.clone())
             }
             _ => None,
         };
-        let pace = match fist {
-            Some((_, pace)) => pace,
-            None => self.melee_attack_pace(c),
+        let pace = match (&fist, body) {
+            (Some(fist), Some((body, _))) => fist.pace(body.capacities().manipulation),
+            _ => self.melee_attack_pace(c),
         };
         let now = self.time;
         if !self.cargo_mut(c).is_some_and(|k| now >= k.last_swing + pace || now < k.last_swing) {
+            return Ok(false);
+        }
+        // A miss still costs the swing.
+        let seed = now ^ (u64::from(c.0) << 32) ^ target;
+        if body.is_some_and(|(body, _)| !crate::core::unarmed::melee_lands(body.capacities().manipulation, seed)) {
+            if let Some(k) = self.cargo_mut(c) {
+                k.last_swing = now;
+            }
             return Ok(false);
         }
         // A punch is an empty-handed attack: what the colonist holds stays in its hand.
@@ -885,7 +892,13 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         }
         let motion = self.motion(c);
         let health_before = self.creature_health(e);
-        let punch = fist.map(|(damage, _)| (e.id().get() as i32, damage));
+        let punch = fist.map(|f| super::unarmed::Punch {
+            target: e.id().get() as i32,
+            damage: f.native_damage(),
+            penetration: f.penetration as f32,
+            damage_type: f.damage_type,
+            spent: false,
+        });
         let result = super::unarmed::with_punch(punch, || self.act(c, PlayerAction::Attack { target: e }, stack.clone(), point, false));
         if let (Some(m), Some(before)) = (motion, health_before) {
             self.crit_bonus(c, e, before, m);

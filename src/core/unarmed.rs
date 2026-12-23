@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::body::{Body, Kind, Side, State};
+use super::body::{Body, Kind, Rng, Side, State};
 use super::weapon_profiles::NATIVE_DAMAGE_SCALE;
 
 pub const FOLDER: &str = "foundry_body_parts";
@@ -31,6 +31,14 @@ impl Fist {
         (self.cooldown_ticks as f64 / f64::from(manipulation.clamp(0.1, 1.5))).round() as u64
     }
 }
+
+/// Whether a melee blow lands: a body with less manipulation misses more; a whole one never does.
+pub fn melee_lands(manipulation: f32, seed: u64) -> bool {
+    Rng::new(seed).chance(manipulation.max(MIN_HIT_CHANCE))
+}
+
+/// The hit chance no amount of arm damage goes below.
+pub const MIN_HIT_CHANCE: f32 = 0.1;
 
 /// Fist rows by part item id (the data file's id).
 #[derive(Clone, Debug, Default)]
@@ -179,6 +187,17 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn damaged_arms_miss_and_whole_ones_never_do() {
+        let lands = |m: f32| (0..1000).filter(|&seed| melee_lands(m, seed)).count();
+        let mut body = Body::new();
+        assert_eq!(lands(body.capacities().manipulation), 1000);
+        body.force_state(arm(&body, Side::Left), State::Missing);
+        let one_armed = lands(body.capacities().manipulation);
+        assert!((400..600).contains(&one_armed), "{one_armed}");
+        assert!((50..150).contains(&lands(0.0)));
     }
 
     #[test]
