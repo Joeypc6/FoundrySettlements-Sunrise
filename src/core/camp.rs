@@ -446,6 +446,9 @@ pub struct Colonist {
     /// Ash sickness severity, 0..=1.
     #[serde(default)]
     pub ash_sickness: f32,
+    /// An eaten hunger effect still running: (ticks left, amplifier).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hunger_effect: Option<(u32, u8)>,
     /// TS2: a food poisoning in progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poison: Option<super::poison::Poison>,
@@ -1700,6 +1703,7 @@ impl Camp {
             ops: Vec::new(),
             exposure: Default::default(),
             ash_sickness: 0.0,
+            hunger_effect: None,
             poison: None,
             meal_log: Default::default(),
             hand: None,
@@ -3955,6 +3959,7 @@ impl Camp {
             let c = &mut self.colonists[i];
             let hunger = base_hunger * traits::hunger_mult(&c.traits);
             c.drain_hunger(hunger * dt);
+            c.tick_hunger_effect(dt as u32);
             let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
@@ -6348,6 +6353,7 @@ impl Camp {
         if !tends {
             let mut front = Vec::new();
             self.restock_medicine(i, w, job, &mut cargo, &mut front, &mut reserved, &stages);
+            self.restock_meals(i, w, job.at, &mut front, &mut reserved);
             stages.splice(0..0, front);
         }
         for (p, item, n) in &reserved {

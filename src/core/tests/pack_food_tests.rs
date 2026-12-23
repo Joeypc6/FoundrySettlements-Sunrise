@@ -93,3 +93,54 @@ fn scarce_stock_is_not_pocketed() {
     run(&mut camp, &mut m, 400, |_, _| false);
     assert_eq!(carried(&m, &camp, "minecraft:bread"), 0);
 }
+
+#[test]
+fn a_hunger_effect_drains_over_its_duration() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let c = &mut camp.colonists[0];
+    c.hunger = 50.0;
+    c.saturation = 0.0;
+    camp.food_effects(0, &mut m, "minecraft:pufferfish", vec![]);
+    assert_eq!(camp.colonists[0].hunger, 50.0, "nothing is taken at once");
+    assert_eq!(camp.colonists[0].hunger_effect, Some((300, 2)));
+    camp.colonists[0].tick_hunger_effect(100);
+    assert!((camp.colonists[0].hunger - (50.0 - 1.875)).abs() < 0.001);
+    camp.colonists[0].tick_hunger_effect(1000);
+    assert!((camp.colonists[0].hunger - (50.0 - 5.625)).abs() < 0.001);
+    assert_eq!(camp.colonists[0].hunger_effect, None);
+}
+
+#[test]
+fn a_saturation_stew_feeds_the_colonist() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].hunger = 20.0;
+    camp.colonists[0].saturation = 0.0;
+    camp.food_effects(0, &mut m, "minecraft:suspicious_stew", vec![("minecraft:saturation".into(), 7)]);
+    assert_eq!((camp.colonists[0].hunger, camp.colonists[0].saturation), (55.0, 55.0));
+}
+
+#[test]
+fn an_old_save_loads_without_a_hunger_effect() {
+    let mut m = Mock::default();
+    let camp = camp_with(1, &mut m);
+    let mut saved = serde_json::to_value(&camp.colonists[0]).unwrap();
+    saved.as_object_mut().unwrap().remove("hunger_effect");
+    let loaded: Colonist = serde_json::from_value(saved).unwrap();
+    assert_eq!(loaded.hunger_effect, None);
+}
+
+#[test]
+fn a_busy_colonist_refills_before_a_job_away_from_home() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    stock(&mut m, "minecraft:bread", 20);
+    camp.rt.stockpiles = vec![STOCK];
+    let (mut stages, mut reserved) = (Vec::new(), Vec::new());
+    camp.restock_meals(0, &m, [11, 64, 11], &mut stages, &mut reserved);
+    assert!(stages.is_empty(), "beside the store it is fed from stock");
+    camp.restock_meals(0, &m, [200, 64, 0], &mut stages, &mut reserved);
+    assert_eq!(stages.len(), 1);
+    assert_eq!(reserved, vec![(STOCK, "minecraft:bread".to_owned(), PACK_MEALS)]);
+}
