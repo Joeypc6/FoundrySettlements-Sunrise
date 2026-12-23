@@ -140,6 +140,7 @@ pub fn take_hits(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Vec<HitC
                 if attacker.as_deref().is_some_and(|k| unit_id(k).is_some()) {
                     return None;
                 }
+                super::weapon_profiles::note_weapon(host, weapon);
                 let weapon = weapon.and_then(|k| k.id(host).map(str::to_owned));
                 let hit = Hit { raw: amount, fin: amount, source, weapon, attacker, part: None, ray: None, aim: None, from: None };
                 let kind = match super::damage_types::classify(&hit) {
