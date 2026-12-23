@@ -28,11 +28,11 @@ Usual day/peaceful/advance_time/heal setup, then PAD (`recipes/batch3-steps.md`)
 2. `Ctl wait 60`. Shot `map-a-mini`: the minimap shows a coloured outline.
 3. World map. Shot `map-a-world`: one square of 9x9 chunks (blocks x -64..79, z -64..79), labelled `Home`.
 
-### (b) another owner's colony is hidden (row 111)
+### (b) another owner's colony shows only its area (row 111)
 1. `/tp @s 320 100 0`, `/fill 316 99 -4 328 99 10 minecraft:stone`, `/fill 316 100 -4 328 104 10 minecraft:air`.
 2. `/foundry debug colony Other`. Expect `Founded Other at 320 100 0 for another owner; you are not a member.`
-3. `Ctl wait 60`. Shot `map-b-mini`: no outline around the player.
-4. World map. Shot `map-b-world`: `Home` only; no area or `Other` label at the player's position.
+3. `Ctl wait 60`. Shot `map-b-mini`: the outline of `Other` (a colony is discovered by coming near it, #195).
+4. World map. Shot `map-b-world`: `Home` and the discovered area `Other`.
 5. Fire in the foreign claim: `/setblock 322 100 4 minecraft:oak_planks`, `/tp @s 322 100 1`,
    `Ctl look-at 322.5 100.5 4.5`, `/foundry blaze ignite 0.5` (expect `Fire lit at ...`), `Ctl wait 40`.
    Shot `map-b-fire-mini` and a world-map shot `map-b-fire-world`: **no** `F` marker. `/foundry blaze out`.
@@ -52,10 +52,11 @@ Usual day/peaceful/advance_time/heal setup, then PAD (`recipes/batch3-steps.md`)
 ### (d) faction sites (row 112)
 1. `/tp @s 0 100 0`, `/foundry debug sites`. Six lines, one per set (five before VILLAGES V6 merged):
    `<set>: <holder> at X ~ Z (N blocks)` or `<set>: no held site within 5000 blocks`. Quote them raw.
-2. Cross-check each set: `/locate structure #foundry_settlements:<set>` for `empty_colony`, `amazon_camp`,
-   `barbarian_camp`, `desert_camp`, `ship` and `settlement` (after V6). The reply is the site's chunk corner, so `floor(x/16)` and `floor(z/16)`
-   must equal those of `X`, `Z` (up to 8 blocks apart). `empty_colony` may differ: `/locate` also finds abandoned
-   colonies, which are never drawn and which `debug sites` skips. Any other mismatch: quote both, FAIL.
+2. Cross-check each line, searching from the site itself:
+   `/execute positioned X 64 Z run locate structure #foundry_settlements:<set>` (that line's `X`, `Z`). The reply is
+   the site's chunk corner, so `floor(x/16)` and `floor(z/16)` must equal those of `X`, `Z`. Any mismatch: quote both,
+   FAIL. Do not compare with `/locate` run from spawn: like vanilla, it returns the first start of the nearest search
+   ring, which need not be the nearest one.
 3. Take the line with the smallest `N`. Before going near: world-map shot `map-d-before` (no area at that site).
    If the site is within 96 blocks already, take the second smallest.
 4. `/tp @s X 150 Z` (fill in), then `/effect give @s minecraft:slow_falling 600 0 true`. `Ctl wait 200` (10 s).
@@ -70,7 +71,7 @@ Same command line with a fresh `-Round` and `-WorldRound N` (game 1's round), so
 
 1. `Ctl wait 100`. Do not run any `/foundry` command first.
 2. `/tp @s 0 100 0`, `Ctl wait 60`. Shot `map-e-mini`: the `Home` outline is back.
-3. World map. Shot `map-e-world`: `Home` and the faction area from (d) are both there; no `Other` area at x 320.
+3. World map. Shot `map-e-world`: `Home` and the faction area from (d) are both there; the discovered `Other` area at x 320 too.
 4. `Cmd 'frontier settings'`: the settings page opens (standard page, no card). Shot `map-e-settings`. `Ctl close`.
 5. `Ctl logs`: quote any line with `foundry: the minimap view`, `panic` or `ERROR`.
 
