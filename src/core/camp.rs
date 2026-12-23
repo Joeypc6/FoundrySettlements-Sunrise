@@ -2586,6 +2586,7 @@ impl Camp {
                 if outcome.burn_points > 0.0 {
                     *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
                 }
+                self.wear_burned(w, id, &outcome.wear);
                 !outcome.blows.is_empty()
             } else {
                 let aimed = super::body_armour::aimed(&c.body, &mut c.body_rng, hit, hit_kind, armour.as_ref());

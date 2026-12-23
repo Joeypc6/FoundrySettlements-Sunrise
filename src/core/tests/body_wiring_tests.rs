@@ -641,3 +641,24 @@ fn wear_follows_absorbed_damage_and_penetration() {
     hit.source = "minecraft:fall".into();
     assert_eq!(wear(&hit, 0.5), None);
 }
+
+#[test]
+fn burn_hits_and_fire_on_a_colonist_wear_its_armour() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    // A rating of 2 always deflects.
+    let rating = crate::core::garments::ArmourRating { sharp: 0.0, blunt: 0.0, heat: 2.0 };
+    m.armour = Some([Coverage::TORSO, Coverage::LEGS, Coverage::FEET, Coverage::ARMS].map(|coverage| ArmourEntry { rating, coverage }).to_vec());
+    let id = camp.colonists[0].id;
+    for step in 0..8u64 {
+        let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:lava".into(), weapon: None, attacker: None, part: None, ray: None, aim: None, from: None };
+        camp.apply_hits(0, &mut m, vec![hit], 100 + step * 20);
+    }
+    assert!(m.armour_wear.iter().any(|w| w.0 == id), "lava wore nothing");
+    m.armour_wear.clear();
+    for step in 0..40u64 {
+        camp.colonists[0].burning = Some(crate::core::fire::Attached { size: 4.0, next: 0 });
+        camp.fire_tick(&mut m, 1000 + step);
+    }
+    assert!(!m.armour_wear.is_empty(), "standing in flames wore nothing");
+}
