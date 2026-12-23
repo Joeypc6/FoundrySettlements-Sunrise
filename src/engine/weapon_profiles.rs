@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 use mod_api::*;
@@ -11,6 +12,9 @@ static PROFILES: LazyLock<RwLock<Arc<Registry>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Registry::default())));
 static BINDINGS: LazyLock<RwLock<Arc<Bindings>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Bindings::default())));
+/// Tag-guessed profiles of held weapons no data binds, by item id.
+static GUESSES: LazyLock<RwLock<BTreeMap<String, Profile>>> =
+    LazyLock::new(|| RwLock::new(BTreeMap::new()));
 static FALLBACK_LOGGED: LazyLock<Mutex<FallbackLogOnce>> =
     LazyLock::new(|| Mutex::new(FallbackLogOnce::default()));
 
@@ -36,6 +40,7 @@ impl ServerReloadListener for ProfileReload {
         }
         Ok(Box::new(move || {
             *PROFILES.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(profiles);
+            GUESSES.write().unwrap_or_else(|e| e.into_inner()).clear();
         }))
     }
 }
@@ -59,6 +64,7 @@ impl ServerReloadListener for BindingReload {
         }
         Ok(Box::new(move || {
             *BINDINGS.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(bindings);
+            GUESSES.write().unwrap_or_else(|e| e.into_inner()).clear();
         }))
     }
 }
@@ -233,16 +239,39 @@ fn native_item_attack_damage(host: &dyn Host, stack: &ItemStack) -> Option<f64> 
     (total.is_finite() && total > 0.0).then_some(total)
 }
 
+/// Keeps the tag-guessed profile of a weapon no data binds, so a hit that only names its id resolves it.
+/// A weapon no tag describes keeps the type its name implies and no penetration.
+pub fn note_weapon(host: &dyn Host, weapon: Option<ItemKey>) {
+    let Some(stack) = weapon.and_then(|key| ItemStack::new(key, 1)) else { return };
+    let Some(item) = stack.item().id(host) else { return };
+    let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
+    let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
+    if profiles.raw_profile_for_item(item).is_some() || bindings.profile_for_item(item).is_some() {
+        return;
+    }
+    if let Some((profile, _)) = resolved_equipment_stats_for_stack(host, &stack) {
+        GUESSES.write().unwrap_or_else(|e| e.into_inner()).insert(item.to_owned(), profile);
+    }
+}
+
 /// Fixed penetration of the hit's weapon, or of a bare mob's bound attack; native values add none.
 pub fn hit_penetration(hit: &crate::core::Hit) -> f32 {
+    let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
+    let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
+    let guesses = GUESSES.read().unwrap_or_else(|e| e.into_inner());
+    penetration_of(hit, &profiles, &bindings, &guesses)
+}
+
+fn penetration_of(hit: &crate::core::Hit, profiles: &Registry, bindings: &Bindings, guesses: &BTreeMap<String, Profile>) -> f32 {
     use crate::core::weapon_profiles::NativeOrFixed;
     if !crate::core::body_armour::weapon_strikes(&hit.source) {
         return 0.0;
     }
-    let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
-    let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
     let id = match (&hit.weapon, &hit.attacker) {
-        (Some(item), _) => bindings.profile_for_item(item),
+        (Some(item), _) => match bindings.profile_for_item(item) {
+            Some(id) => Some(id),
+            None => return guesses.get(item).map_or(0.0, |p| p.penetration as f32),
+        },
         (None, Some(entity)) => bindings.profile_for_entity(entity),
         (None, None) => None,
     };
@@ -263,7 +292,12 @@ pub fn native_attack_damage_type(entity: &str) -> Option<String> {
 pub fn melee_item_damage_type(item: &str) -> Option<String> {
     let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
     let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
-    melee_damage_type(item, &profiles, &bindings)
+    let guesses = GUESSES.read().unwrap_or_else(|e| e.into_inner());
+    item_damage_type(item, &profiles, &bindings, &guesses)
+}
+
+pub(crate) fn item_damage_type(item: &str, profiles: &Registry, bindings: &Bindings, guesses: &BTreeMap<String, Profile>) -> Option<String> {
+    melee_damage_type(item, profiles, bindings).or_else(|| guesses.get(item).map(|p| p.damage_type.clone()))
 }
 
 fn melee_damage_type(item: &str, profiles: &Registry, bindings: &Bindings) -> Option<String> {
@@ -300,6 +334,53 @@ mod tests {
     use super::*;
     use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
+
+    fn swung(weapon: &str) -> crate::core::Hit {
+        crate::core::Hit { raw: 6.0, fin: 6.0, source: "minecraft:player_attack".into(), weapon: Some(weapon.into()), attacker: Some("minecraft:player".into()), part: None, ray: None, aim: None, from: None }
+    }
+
+    #[test]
+    fn a_tag_guessed_weapon_wounds_and_pierces_as_its_class_on_a_colonist() {
+        let mut profiles = Registry::default();
+        profiles
+            .insert_json("foundry_settlements:longsword", include_str!("../../data/foundry_settlements/foundry_weapons/longsword.json"), |_| true)
+            .unwrap();
+        let damage = crate::core::damage_types::Registry::shipped();
+        let item = "example:halberd";
+        let (guess, _) = resolve_fallback_stats(item, guess_weapon_type(&["minecraft:axes"]), Some(8.0), &profiles, &damage).unwrap();
+        let guesses = BTreeMap::from([(item.to_owned(), guess)]);
+        let bindings = Bindings::default();
+        let kind = |guesses: &BTreeMap<String, Profile>| {
+            crate::core::damage_types::SourceRegistry::shipped().classify_native("minecraft:player_attack", Some(item), Some("minecraft:player"), &damage, &|_| None, &|i| item_damage_type(i, &profiles, &bindings, guesses))
+        };
+        assert_eq!(kind(&guesses), damage.get("foundry_settlements:cut").unwrap().hit_kind());
+        assert_eq!(penetration_of(&swung(item), &profiles, &bindings, &guesses), 0.286);
+        // No tag describes it: the name decides, and it pierces nothing.
+        let none = BTreeMap::new();
+        assert_eq!(kind(&none), crate::core::body::damage_kind("minecraft:player_attack", Some(item), Some("minecraft:player")));
+        assert_eq!(penetration_of(&swung(item), &profiles, &bindings, &none), 0.0);
+
+        let mut body = crate::core::body::Body::new();
+        let landed = crate::core::body_armour::apply_hit_kind(&mut body, &mut crate::core::body::Rng::new(1), &swung(item), None, 1.0, kind(&guesses), 0.286);
+        assert!(!landed.blows.is_empty() && body.bleed_rate() > 0.0, "an axe cuts");
+    }
+
+    #[test]
+    fn held_weapon_damage_comes_from_the_stacks_attributes() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("example:greatsword").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let row = Tag::Compound(Compound::from([
+            (JavaString::from("type"), Tag::String(JavaString::from("minecraft:attack_damage"))),
+            (JavaString::from("id"), Tag::String(JavaString::from("example:damage"))),
+            (JavaString::from("amount"), Tag::Double(7.0_f64.to_bits())),
+            (JavaString::from("operation"), Tag::String(JavaString::from("add_value"))),
+            (JavaString::from("slot"), Tag::String(JavaString::from("mainhand"))),
+        ]));
+        host.registries.item_component("example:greatsword", "minecraft:attribute_modifiers", Tag::List(vec![row]));
+        let stack = ItemStack::of(host.item_key(&id).unwrap());
+        assert_eq!(native_item_attack_damage(&host, &stack), Some(8.0));
+    }
 
     #[test]
     fn first_fallback_resolution_uses_current_damage_without_prior_ranking() {

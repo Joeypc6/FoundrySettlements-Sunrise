@@ -2597,6 +2597,7 @@ impl Camp {
                 if outcome.burn_points > 0.0 {
                     *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
                 }
+                self.wear_burned(w, id, &outcome.wear);
                 !outcome.blows.is_empty()
             } else {
                 let aimed = super::body_armour::aimed(&c.body, &mut c.body_rng, hit, hit_kind, armour.as_ref());
@@ -5167,7 +5168,7 @@ impl Camp {
     pub(crate) fn ready_tool_tier(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind, min_tier: super::ores::ToolTier) -> Result<String, Reason> {
         let i = self.index(id).ok_or_else(|| Reason::Refused("no crew hands".into()))?;
         super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
-        let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
+        let qualifies = |item: &str| kind.matches(item) && super::dig_time::tool_tier(item) >= min_tier;
         let held = w.equipment(id).get(&Slot::MainHand).cloned();
         if let Some(h) = held.filter(|h| qualifies(h)) {
             return Ok(h);
@@ -6388,7 +6389,7 @@ impl Camp {
         reserved: &mut Vec<(Pos, String, u32)>,
     ) -> Result<(), Reason> {
         super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
-        let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
+        let qualifies = |item: &str| kind.matches(item) && super::dig_time::tool_tier(item) >= min_tier;
         let id = self.colonists[i].id;
         let held = w.equipment(id).get(&Slot::MainHand).is_some_and(|h| qualifies(h));
         if held || cargo.keys().any(|k| qualifies(k)) {

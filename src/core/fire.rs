@@ -827,6 +827,7 @@ impl Camp {
                 *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
                 events.push(FireEvent::ColonistBurnt { who: id, points: outcome.burn_points });
             }
+            self.wear_burned(w, id, &outcome.wear);
             self.sync_body(i, w, now);
         }
         if !events.is_empty() {

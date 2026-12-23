@@ -331,3 +331,29 @@ fn colony_doctor_tends_player_burns_with_skill_and_hospital_bonus() {
     assert!(high.doctor_tend(15, Medicine::Advanced, true).is_some());
     assert!(high.scars[BurnZone::Hands.index()] < 0.10);
 }
+
+fn heat_guard(coverage: crate::core::garments::Coverage) -> crate::core::armour_data::ArmourEntry {
+    // A rating of 2 always deflects, so every covered hit is absorbed whole.
+    let rating = crate::core::garments::ArmourRating { sharp: 0.0, blunt: 0.0, heat: 2.0 };
+    crate::core::armour_data::ArmourEntry { rating, coverage }
+}
+
+#[test]
+fn a_burn_over_several_parts_wears_only_the_gear_over_them() {
+    use crate::core::garments::Coverage;
+    let armour = vec![heat_guard(Coverage::TORSO), heat_guard(Coverage::FEET)];
+    let mut two_parts = false;
+    let mut any = false;
+    for seed in 1..=200u64 {
+        let out = apply_colonist_burn(&mut Body::new(), &mut Rng::new(seed), BurnSource::Lava, 4.0, Some(&armour), 1.0, Settings::default(), false);
+        for piece in &out.wear {
+            any = true;
+            assert!(piece.damage > 0.0);
+            assert!(armour.iter().any(|a| a.coverage.covers_body_part(piece.kind)), "{:?} is bare", piece.kind);
+        }
+        two_parts |= out.wear.len() == 2;
+    }
+    assert!(any && two_parts, "lava strikes two parts, and both pieces wear");
+    let bare = apply_colonist_burn(&mut Body::new(), &mut Rng::new(1), BurnSource::Lava, 4.0, None, 1.0, Settings::default(), false);
+    assert!(bare.wear.is_empty());
+}

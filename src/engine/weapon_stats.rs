@@ -222,6 +222,26 @@ mod tests {
     }
 
     #[test]
+    fn the_swing_keeps_the_weapons_enchantments_and_paces_by_its_speed() {
+        let mut host = FakeHost::new();
+        let item = Identifier::parse("example:war_axe").unwrap();
+        host.registries.resolve_items(vec![item.clone()]).unwrap();
+        host.registries.item_component("example:war_axe", "minecraft:attribute_modifiers", Tag::List(vec![speed_row("example:speed", -3.0, "mainhand")]));
+        let enchantments = ComponentId::new("minecraft:enchantments").unwrap();
+        let levels = Tag::Compound(Compound::from([
+            (JavaString::from("minecraft:sharpness"), Tag::Int(5)),
+            (JavaString::from("minecraft:knockback"), Tag::Int(2)),
+        ]));
+        let base = ItemStack::of(host.item_key(&item).unwrap());
+        let enchanted = ItemResource::of(&base).with_component(&host, &enchantments, levels.clone()).unwrap().to_stack(1).unwrap();
+        let swung = melee_stack(&Body::new(), Some(enchanted), 0.25).unwrap().unwrap();
+        assert_eq!(ItemResource::of(&swung).component(&enchantments), Some(levels));
+        let id = ComponentId::new("minecraft:attribute_modifiers").unwrap();
+        let (rows, _) = modifiers(ItemResource::of(&swung).value(&host, &id)).unwrap();
+        assert_eq!(attack_speed::pace(&rows), 20);
+    }
+
+    #[test]
     fn melee_uses_equipped_stack_with_its_components() {
         let mut host = FakeHost::new();
         let item = Identifier::parse("example:modded_sword").unwrap();

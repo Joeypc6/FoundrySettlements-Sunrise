@@ -478,6 +478,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             };
             let from = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| e.position(host));
             if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
+                weapon_profiles::note_weapon(&*host, hurt.weapon);
                 world::note_colonist_hit(
                     uuid,
                     crate::core::Hit {

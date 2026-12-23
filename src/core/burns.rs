@@ -7,7 +7,7 @@
 //!   `core::body::Infection`, `core::body::Medicine`, `core::body::heal_per_day`, and `core::infection`.
 
 use super::body::{Blow, Body, DAMAGE_SCALE, Damage, Death, HurtCtx, Infection, Kind, Medicine, Rest, Rng, State, heal_per_day};
-use super::body_armour::{Armour, armour_roll};
+use super::body_armour::{Armour, PartWear, armour_roll, part_wear};
 use super::damage_types::ArmourCategory;
 use super::infection::{self, InfectionEvent};
 use super::rules::Rules;
@@ -195,6 +195,8 @@ pub struct ColonistBurnOutcome {
     /// Total body HP of burn wounds dealt (added to `Camp.fires.burns`).
     pub burn_points: f32,
     pub death: Option<Death>,
+    /// What the gear over the burned parts wears, one entry per part.
+    pub wear: Vec<PartWear>,
 }
 
 /// Applies a scaled fire/lava contact burn to a colonist [`Body`].
@@ -213,18 +215,25 @@ pub fn apply_colonist_burn(
     firefighting: bool,
 ) -> ColonistBurnOutcome {
     if raw_damage <= 0.0 || settings.severity_percent <= 0 {
-        return ColonistBurnOutcome { blows: Vec::new(), burn_points: 0.0, death: body.death() };
+        return ColonistBurnOutcome { blows: Vec::new(), burn_points: 0.0, death: body.death(), wear: Vec::new() };
     }
     let total = raw_damage * source.severity_mult() * settings.severity_scale() * DAMAGE_SCALE;
     let hits = source.hit_count();
     let per_hit = total / hits as f32;
     let mut blows = Vec::with_capacity(hits);
     let mut burn_points = 0.0;
+    let mut wear: Vec<PartWear> = Vec::new();
     for _ in 0..hits {
         let picked = pick_burn_part(body, rng, source, firefighting);
         let idx = body.landing(picked);
         let part = &body.parts[idx];
         let amount = armour.map_or(per_hit, |a| armour_roll(rng, a, (part.kind, &part.state), ArmourCategory::Heat, per_hit, 0.0).0);
+        if let Some(piece) = part_wear(part.kind, &part.state, per_hit / DAMAGE_SCALE, (per_hit - amount) / DAMAGE_SCALE, 0.0) {
+            match wear.iter_mut().find(|w| w.kind == piece.kind) {
+                Some(w) => w.damage += piece.damage,
+                None => wear.push(piece),
+            }
+        }
         if amount <= 0.0 {
             continue;
         }
@@ -236,7 +245,17 @@ pub fn apply_colonist_burn(
             break;
         }
     }
-    ColonistBurnOutcome { blows, burn_points, death: body.death() }
+    ColonistBurnOutcome { blows, burn_points, death: body.death(), wear }
+}
+
+impl super::camp::Camp {
+    /// The worn armour and the garments over each burned part take their wear.
+    pub(crate) fn wear_burned(&mut self, w: &mut dyn super::World, id: super::ColonistId, wear: &[PartWear]) {
+        for piece in wear {
+            self.garments_hit(id, piece.kind, piece.damage);
+            w.wear_armour(id, piece.kind, piece.damage);
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------- player burns
