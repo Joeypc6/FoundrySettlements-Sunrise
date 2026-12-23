@@ -1792,6 +1792,10 @@ pub trait World {
         let _ = (kind, at);
         None
     }
+    /// Keeps a posted defender where it stands: it cannot walk or be knocked off its deck.
+    fn siege_post(&mut self, uuid: u128) {
+        let _ = uuid;
+    }
     /// The sound of a mortar shell landing at `at`.
     fn mortar_burst(&mut self, at: Pos) {
         let _ = at;

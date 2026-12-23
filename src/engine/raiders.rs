@@ -91,6 +91,19 @@ pub fn spawn_camp(host: &mut dyn ServerHost, level: LevelRef, kind: &'static str
     Some(uuid)
 }
 
+/// Roots a camp defender on its post: no walking (the stats are saved with the entity) and no knockback.
+pub fn hold_post(host: &mut dyn ServerHost, level: LevelRef, uuid: u128) {
+    let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return };
+    if let Some(living) = host.living(entity) {
+        for (attribute, value) in [("minecraft:movement_speed", 0.0), ("minecraft:knockback_resistance", 1.0)] {
+            if !living.set_attribute_base(host, attribute, value) {
+                log::warn!("foundry: a posted defender has no {attribute}");
+            }
+        }
+    }
+    super::raider_goals::forget(entity.id().get());
+}
+
 /// Stats, gear, spawn protection and (for raid chiefs) the locator-bar marker.
 fn equip(host: &mut dyn ServerHost, entity: EntityRef, raider: &Spawn) {
     equip_inner(host, entity, raider, true);
