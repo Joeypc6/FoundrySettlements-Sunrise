@@ -139,6 +139,7 @@ pub struct MobLimps {
 
 const NET: &str = "foundry_settlements:mob_limps";
 const MAX_MOBS: usize = 128;
+const MAX_CANDIDATES: usize = 1024;
 const RANGE: f64 = 48.0;
 const EVERY: u64 = 10;
 const RESEND: u64 = 100;
@@ -158,6 +159,9 @@ fn collect(host: &mut dyn ServerHost, level: LevelRef) -> MobLimps {
     for at in centres {
         let (min, max) = ([at[0] - RANGE, at[1] - RANGE, at[2] - RANGE], [at[0] + RANGE, at[1] + RANGE, at[2] + RANGE]);
         let _ = level.visit_entities_in(&*host, min, max, &mut |e: EntityRef| {
+            if near.len() >= MAX_CANDIDATES {
+                return std::ops::ControlFlow::Break(());
+            }
             if host.living(e).is_some() && ids.insert(e.id().get()) {
                 near.push(e);
             }

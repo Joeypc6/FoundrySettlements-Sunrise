@@ -516,6 +516,13 @@ fn strike(body: &mut CreatureBody, kind: HitKind, damage: f32, blunt: bool, part
     Some((body.hit_spread(part, damage, sharp, spread, seed)?, sharp))
 }
 
+/// Marks the part the hit would have hurt and leaves the body unhurt. Whether it left a mark.
+fn mark_only(body: &mut CreatureBody, kind: HitKind, hit: &BodyHit, seed: u64) -> bool {
+    let Some((outcome, sharp)) = strike(&mut body.clone(), kind, hit.damage, hit.blunt, hit.part.as_deref(), seed) else { return false };
+    let mark = wound_mark(&hit.source, sharp);
+    mark != 0 && body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part)
+}
+
 /// A1.
 pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     let Ok(id) = u32::try_from(event.entity) else { return };
@@ -700,7 +707,7 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
             *AIR_ITEM.write().unwrap_or_else(|e| e.into_inner()) = Some(key);
         }
     }
-    body_hits(host, state, now, &settings);
+    body_hits(host, state, now, &settings, false);
     let pending = {
         let mut queue = LOW_HEALTH.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *queue)
@@ -742,7 +749,8 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
     }
 }
 
-/// A level other than the overworld: deals the queued hits on its own mobs.
+/// A level other than the overworld: marks its own mobs where the queued hits landed. Vanilla health alone decides
+/// there, so these hits cost no body part, bleed nobody and down nobody (#220-#224 change the look only).
 pub fn away_tick(host: &mut dyn ServerHost, level: LevelRef) {
     if BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
         return;
@@ -751,13 +759,13 @@ pub fn away_tick(host: &mut dyn ServerHost, level: LevelRef) {
     try_with_state(|state| {
         if state.loaded {
             let settings = Settings::of(&state.rules);
-            body_hits(host, state, now, &settings);
+            body_hits(host, state, now, &settings, true);
         }
     });
 }
 
-/// The queued blows on the bodies of the mobs in the level in place.
-fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &Settings) {
+/// The queued blows on the bodies of the mobs in the level in place; `marks_only` leaves the parts unhurt.
+fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &Settings, marks_only: bool) {
     let hits = {
         let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *queue)
@@ -800,6 +808,12 @@ fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &
             aim: None,
             from: None,
         });
+        if marks_only {
+            if mark_only(body, kind_of_hit, &hit, seed) {
+                super::write(host, entity, &data);
+            }
+            continue;
+        }
         let Some((outcome, sharp)) = strike(body, kind_of_hit, hit.damage, hit.blunt, hit.part.as_deref(), seed) else { continue };
         let mark = wound_mark(&hit.source, sharp);
         if mark != 0 {
@@ -922,6 +936,18 @@ mod tests {
             assert_eq!((hit.entity, hit.damage, hit.misses), (1, 2.0, misses));
         }
         assert!(later(hit).is_none());
+    }
+
+    #[test]
+    fn a_hit_in_another_level_marks_the_part_and_hurts_nothing() {
+        let hit = BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: Some("torso".into()), misses: 0 };
+        let (whole, mut marked) = (cow(), cow());
+        assert!(mark_only(&mut marked, swing("minecraft:iron_sword"), &hit, 7));
+        assert_ne!(marked, whole);
+        for part in &mut marked.parts {
+            part.marks = 0;
+        }
+        assert_eq!(marked, whole, "only the mark differs");
     }
 
     #[test]
