@@ -10,7 +10,7 @@ const MAX_ZONES: usize = 8;
 const MAX_RADIUS: i32 = 24;
 const MAX_STACKS: usize = 256;
 /// How far from the first stack another may lie and still join the trip.
-const SAME_TRIP: i32 = 16;
+const SAME_TRIP: u32 = 16;
 
 impl Camp {
     /// The load colonist `i` hauls in one trip.
@@ -29,7 +29,7 @@ impl Camp {
         let (mut candidates, mut wanted, put, dest) = match &job.detail {
             Detail::Collect { item } => {
                 let Some(store) = self.deposit_dest(item, self.center, &[]) else { return };
-                let around = w.items(job.at, SAME_TRIP);
+                let around = w.items(job.at, SAME_TRIP as i32);
                 let Some(head) = around.iter().find(|l| l.handle == handle) else { return };
                 load.take(head.count, w.max_stack(&head.item));
                 (around, u32::MAX, None, store)
