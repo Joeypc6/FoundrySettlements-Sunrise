@@ -823,7 +823,7 @@ impl Camp {
             let Some(rim) = outside
                 .iter()
                 .copied()
-                .find(|p| route(&read, at, *p, self.rt.rules.task_queue.then(|| w.traversal(self.colonists[j].id))) == Verdict::Free)
+                .find(|p| !super::infest::keeps_out(self, &self.colonists[j], *p) && route(&read, at, *p, self.rt.rules.task_queue.then(|| w.traversal(self.colonists[j].id))) == Verdict::Free)
             else {
                 continue;
             };

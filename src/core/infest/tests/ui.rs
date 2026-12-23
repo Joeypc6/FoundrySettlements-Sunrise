@@ -51,6 +51,21 @@ fn page_lists_sites_and_the_button_toggles_clearing() {
 }
 
 #[test]
+fn an_auto_cleared_hive_offers_leave_and_can_be_marked_again() {
+    let mut camp = camp();
+    camp.infest_sites = vec![Site { id: 9, kind: SiteKind::Hive, pos: [5, 50, 5], outbreak: Some(1), ..Default::default() }];
+    let button = |clear| Click::Infest(InfestClick::SetClear { site: 9, clear });
+    let offers = |camp: &Camp, clear| view(camp, OWNER, &Live::default(), 0).unwrap().1.rows.contains(&button(clear));
+    assert!(offers(&camp, false));
+    apply(&mut camp, Screen::Infestation, &InfestClick::SetClear { site: 9, clear: false });
+    assert!(camp.infest_sites[0].left);
+    assert!(offers(&camp, true));
+    apply(&mut camp, Screen::Infestation, &InfestClick::SetClear { site: 9, clear: true });
+    assert!(camp.infest_sites[0].clear && !camp.infest_sites[0].left);
+    assert!(offers(&camp, false));
+}
+
+#[test]
 fn a_click_from_another_screen_or_for_a_gone_site_changes_nothing() {
     let mut camp = camp();
     let id = camp.infest_sites[0].id;

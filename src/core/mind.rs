@@ -707,7 +707,7 @@ impl Camp {
         let s = roll(seed_of(now, id, 31));
         let dx = (s % (2 * r as u64 + 1)) as i32 - r;
         let dz = ((s >> 20) % (2 * r as u64 + 1)) as i32 - r;
-        w.walk_to(id, [self.center[0] + dx, self.center[1], self.center[2] + dz], 0.5);
+        super::infest::civil_walk(self, i, w, [self.center[0] + dx, self.center[1], self.center[2] + dz], 0.5);
     }
 
     /// One act of the running break (every [`ACT_EVERY`] ticks).
@@ -739,7 +739,7 @@ impl Camp {
             BreakKind::HideInRoom => {
                 let room = self.colonists[i].bed.unwrap_or(self.center);
                 if dist2(pos, room) > 9.0 && a.acts % 5 == 1 {
-                    w.walk_to(id, room, 0.6);
+                    super::infest::civil_walk(self, i, w, room, 0.6);
                 }
             }
             BreakKind::Catatonic => {
@@ -757,7 +757,7 @@ impl Camp {
                     if let Some(tp) = w.colonist_pos(t) {
                         let tb = block_of(tp);
                         if dist2(pos, tb) > 9.0 {
-                            w.walk_to(id, tb, 0.7);
+                            super::infest::civil_walk(self, i, w, tb, 0.7);
                         } else if a.acts % 15 == 0 {
                             self.mind_hurt(t, id, BuffKind::Insulted, INSULT_MOOD, INSULT_FOR, INSULT_OPINION, now);
                         }
@@ -823,7 +823,7 @@ impl Camp {
         let Some(tp) = w.colonist_pos(target) else { return true };
         let tb = block_of(tp);
         if dist2(pos, tb) > HIT_REACH2 {
-            w.walk_to(id, tb, 0.9);
+            super::infest::civil_walk(self, i, w, tb, 0.9);
             return false;
         }
         if w.strike(id, target, damage) {
@@ -842,7 +842,7 @@ impl Camp {
             return true;
         }
         if dist2(pos, lb) > HIT_REACH2 {
-            w.walk_to(id, lb, 1.0);
+            super::infest::civil_walk(self, i, w, lb, 1.0);
         } else if !w.peaceful() {
             let _ = w.hit_player(id, self.owner, LEADER_DAMAGE);
         }
@@ -887,7 +887,7 @@ impl Camp {
         });
         if let Some((p, item)) = src {
             if dist2(pos, p) > REACH2 {
-                w.walk_to(id, p, 0.7);
+                super::infest::civil_walk(self, i, w, p, 0.7);
             } else {
                 let _ = w.take(id, p, Face::Up, &item, 1);
             }
