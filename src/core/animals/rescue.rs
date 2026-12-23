@@ -22,6 +22,36 @@ pub fn rest_bonus(block: &str) -> Option<f32> {
     }
 }
 
+/// Sizes of animal beds, smallest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BedSize {
+    Small,
+    Medium,
+    Large,
+}
+
+impl BedSize {
+    /// The fitting size for an animal's own hitbox (babies have a smaller one).
+    pub fn for_hitbox(width: f32, height: f32) -> Self {
+        if width > 1.6 {
+            Self::Large
+        } else if width < 0.9 && height <= 1.5 {
+            Self::Small
+        } else {
+            Self::Medium
+        }
+    }
+}
+
+/// The free bed for an animal: the fitting size, then a larger one, and a smaller one only when nothing
+/// else is free; the nearest within a size. One position stands for a whole bed.
+pub fn choose_bed(fit: BedSize, from: Pos, beds: &[(Pos, BedSize)], taken: &[Pos]) -> Option<Pos> {
+    beds.iter()
+        .filter(|(bed, _)| !taken.contains(bed))
+        .min_by_key(|(bed, size)| (*size < fit, (*size as i32 - fit as i32).abs(), manhattan(from, *bed), *bed))
+        .map(|(bed, _)| *bed)
+}
+
 /// Every animal bed and sleeping spot of the camp, beds first.
 pub fn rest_places(camp: &Camp) -> impl Iterator<Item = Pos> + '_ {
     camp.rt.animal_beds.iter().chain(&camp.rt.animal_spots).copied()
