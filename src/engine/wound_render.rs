@@ -361,6 +361,11 @@ pub(super) fn note_drip(entity: &EntityRenderState, root: &ModelPart, look: &Loo
     }
 }
 
+/// A mob's drip, throttled with the colonists'; a `bleed` of 0 drips nothing.
+pub(super) fn note_mob_drip(id: u32, at: [f64; 3], bleed: u8) {
+    if let Ok(mut guard) = DRIPS.lock() { guard.get_or_insert_with(Drips::default).note(id, at, bleed, Instant::now()); }
+}
+
 pub(super) fn take_drips(gore: bool) -> Vec<[f64; 3]> {
     let Ok(mut guard) = DRIPS.lock() else { return Vec::new() };
     let drips = guard.get_or_insert_with(Drips::default);

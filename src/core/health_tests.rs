@@ -430,3 +430,52 @@ fn wound_marks_land_outside_load_from_old_saves_and_close_at_full_health() {
     assert!(cow.mark(MARK_FROST, false, "left_lung"));
     assert!(cow.parts[torso].marks & MARK_FROST != 0);
 }
+
+#[test]
+fn a_mob_scar_remembers_whether_a_burn_left_it() {
+    let data = shipped();
+    let fresh = CreatureBody::from_creature(&listed(&data, "minecraft:cow"), Stage::Adult);
+    let torso = fresh.parts.iter().position(|p| p.name == "torso").unwrap();
+    for (kind, scar) in [(MARK_BURN, MARK_SCAR | MARK_SCAR_BURN), (MARK_CUT, MARK_SCAR)] {
+        let mut cow = (0..10_000)
+            .find_map(|seed| {
+                let mut cow = fresh.clone();
+                assert!(cow.mark(kind, true, "torso"));
+                assert!(cow.close_wounds(true, seed));
+                (cow.parts[torso].marks != 0).then_some(cow)
+            })
+            .expect("a deep wound scars under some seed");
+        assert_eq!(cow.parts[torso].marks, scar);
+        let saved = serde_json::to_string(&cow).unwrap();
+        assert_eq!(serde_json::from_str::<CreatureBody>(&saved).unwrap(), cow);
+        // A later wound of the other kind does not move the scar.
+        assert!(cow.mark(if kind == MARK_BURN { MARK_CUT } else { MARK_BURN }, true, "torso"));
+        for seed in 0..64 {
+            let mut again = cow.clone();
+            assert!(again.close_wounds(true, seed));
+            assert_eq!(again.parts[torso].marks, scar);
+        }
+    }
+}
+
+#[test]
+fn a_dressing_stops_the_drips_until_the_part_is_hurt_again() {
+    let plan: Plan = serde_json::from_str(&std::fs::read_to_string("data/foundry_settlements/foundry_health/body/quadruped.json").unwrap()).unwrap();
+    let mut cow = CreatureBody::from_plan("test", &plan, 1.0);
+    let torso = cow.parts.iter().position(|p| p.name == "torso").unwrap();
+    cow.hit_part_raw("torso", 20.0, true, 1).unwrap();
+    assert!(cow.drip_rate() > 0.0 && !cow.parts[torso].dressed);
+    assert!(!serde_json::to_string(&cow).unwrap().contains("dressed"));
+    cow.tend(0.25);
+    assert!(cow.parts[torso].dressed && cow.bleed_rate() > 0.0);
+    assert_eq!(cow.drip_rate(), 0.0);
+    let saved: CreatureBody = serde_json::from_str(&serde_json::to_string(&cow).unwrap()).unwrap();
+    assert_eq!(saved, cow);
+    cow.hit_part_raw("torso", 3.0, true, 2).unwrap();
+    assert!(!cow.parts[torso].dressed && cow.drip_rate() > 0.0);
+    cow.mark(MARK_CUT, false, "torso");
+    cow.tend(1.0);
+    cow.parts[torso].damage = 0.0;
+    cow.close_wounds(true, 1);
+    assert!(!cow.parts[torso].dressed);
+}
