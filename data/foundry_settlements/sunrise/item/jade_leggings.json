@@ -1,0 +1,21 @@
+{
+  "template": "minecraft:iron_leggings",
+  "components": {
+    "minecraft:max_damage": 113,
+    "minecraft:equippable": {
+      "slot": "legs",
+      "asset_id": "foundry_settlements:jade_leggings",
+      "equip_sound": "minecraft:item.armor.equip_iron"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "foundry_settlements:jade_leggings_armor",
+        "amount": 5.0,
+        "operation": "add_value",
+        "slot": "legs"
+      }
+    ],
+    "!minecraft:repairable": {}
+  }
+}

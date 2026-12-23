@@ -417,6 +417,7 @@ impl Camp {
         self.plan_loom_orders(w, board);
         self.plan_arcana_orders(w, board);
         self.plan_smith_orders(w, board);
+        self.plan_armour_orders(w, board);
         self.plan_guarding(board);
         self.plan_doctoring(w, board);
         self.plan_operations(w, board);

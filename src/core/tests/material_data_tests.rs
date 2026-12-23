@@ -1,4 +1,4 @@
-//! #235: a material that exists only as data changes beauty, fire and work.
+//! #235: a material that exists only as data changes beauty, fire, work and armour.
 
 use super::*;
 use crate::core::fire_materials;
@@ -144,4 +144,36 @@ fn recipe_work_weighs_each_ingredient_by_its_count() {
     ];
     assert_eq!(data.work_ticks(&inputs, 30), 70);
     assert_eq!(data.work_ticks(&inputs[1..], 30), 30);
+}
+
+#[test]
+fn a_data_only_material_rates_armour() {
+    let mut registry = armour_data::ArmourRegistry::shipped();
+    let item = "test_pack:mythril_helmet";
+    registry
+        .insert_json(
+            item,
+            r#"{"material":"test_pack:mythril","base":0.9,"coverage":["head"]}"#,
+        )
+        .unwrap();
+    assert_eq!(registry.get(item), None);
+    let rating = registry.get_with(item, &mythril(&[], &[])).unwrap().rating;
+    assert_eq!((rating.sharp, rating.blunt), (0.9, 0.45));
+}
+
+#[test]
+fn plasteel_armour_beats_diamond_and_loses_to_netherite() {
+    let registry = armour_data::ArmourRegistry::shipped();
+    let [diamond, plasteel, netherite] = [
+        "minecraft:diamond_chestplate",
+        "foundry_settlements:plasteel_chestplate",
+        "minecraft:netherite_chestplate",
+    ];
+    let picks: [fn(garments::ArmourRating) -> f32; 3] = [|r| r.sharp, |r| r.blunt, |r| r.heat];
+    for pick in picks {
+        let of = |item: &str| pick(registry.get(item).unwrap().rating);
+        assert!(of(diamond) < of(plasteel) && of(plasteel) < of(netherite));
+    }
+    assert!(registry.rank(diamond) < registry.rank(plasteel));
+    assert!(registry.rank(plasteel) < registry.rank(netherite));
 }

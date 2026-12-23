@@ -1,0 +1,7 @@
+{
+  "material": "foundry_settlements:jade",
+  "tint": "5FBF86",
+  "points": {"helmet": 2, "chestplate": 6, "leggings": 5, "boots": 2},
+  "toughness": 0.0,
+  "rank": 45
+}

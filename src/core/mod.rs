@@ -15,6 +15,7 @@ mod battery_tests;
 pub mod mobs;
 pub mod alchemy;
 pub mod apparel;
+pub mod armour_orders;
 pub mod ballistics;
 pub mod blueprint;
 pub mod beauty;
@@ -2149,6 +2150,10 @@ pub trait World {
     fn banner_pattern(&self, pattern: &str) -> Option<Option<String>> {
         let _ = pattern;
         None
+    }
+    /// How colonists order pieces of armour; the higher is worn.
+    fn armour_rank(&self, item: &str) -> u32 {
+        armour_data::shipped().rank(item)
     }
     fn registered_melee_rank(&self, _item: &str) -> Option<u32> {
         None

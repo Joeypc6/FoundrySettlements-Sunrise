@@ -4799,6 +4799,7 @@ mod craft_machine_tests;
 mod craft_pack_tests;
 mod craft_reusable_tests;
 mod craft_orders_tests;
+mod armour_orders_tests;
 mod material_data_tests;
 mod furnace_orders_tests;
 mod loom_orders_tests;

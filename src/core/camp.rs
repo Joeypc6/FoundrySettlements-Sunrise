@@ -1185,6 +1185,8 @@ pub struct Camp {
     /// #525: the repairs and upgrades the player ordered.
     #[serde(default, skip_serializing_if = "super::smith_orders::SmithBills::is_empty")]
     pub smithy: super::smith_orders::SmithBills,
+    #[serde(default, skip_serializing_if = "super::armour_orders::ArmourOrders::is_empty")]
+    pub armour_orders: super::armour_orders::ArmourOrders,
     /// BN1: the prosthetics and bionics on order at the fabrication benches.
     #[serde(default, skip_serializing_if = "super::fabrication::Orders::is_empty")]
     pub fabrication: super::fabrication::Orders,
@@ -1455,6 +1457,7 @@ impl Camp {
             looming: Default::default(),
             arcana: Default::default(),
             smithy: Default::default(),
+            armour_orders: Default::default(),
             fabrication: Default::default(),
             butcher_bills: Default::default(),
             mind_rules: Default::default(),
@@ -5097,6 +5100,7 @@ impl Camp {
                 self.loom_order_crafted(i, recipe);
                 self.arcana_crafted(i, recipe);
                 self.smith_crafted(i, recipe);
+                self.armour_order_crafted(i, &recipe.output);
                 if let Some(kind) = [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel, ToolKind::Hoe, ToolKind::Shears, ToolKind::Sword]
                     .into_iter()
                     .find(|k| k.matches(&recipe.output))
@@ -6803,13 +6807,13 @@ impl Camp {
         // As with garments: clean beats tainted outright, then the material; the outfit may forbid tainted.
         let allow_tainted = self.colonists[i].outfit.allow_tainted;
         let tainted_worn = w.tainted_worn(id);
-        let rank = |clean: bool, item: &str| (clean || allow_tainted).then(|| (clean, gear_rank(item)));
+        let rank = |clean: bool, item: &str| (clean || allow_tainted).then(|| (clean, w.armour_rank(item)));
         for slot in Slot::ARMOUR {
             // BN2: no boots without a foot to wear them, no leggings without a leg.
             if !super::body_look::can_wear(&self.colonists[i].body, slot) {
                 continue;
             }
-            let have = worn.get(&slot).map(|a| (!tainted_worn.contains(&slot), gear_rank(a)));
+            let have = worn.get(&slot).map(|a| (!tainted_worn.contains(&slot), w.armour_rank(a)));
             let carried = cargo
                 .iter()
                 .filter(|(k, _)| Slot::of_armour(k) == Some(slot))

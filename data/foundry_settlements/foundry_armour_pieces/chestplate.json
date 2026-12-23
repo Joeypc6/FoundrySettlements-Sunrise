@@ -1,0 +1,9 @@
+{
+  "slot": "chest",
+  "coverage": ["torso", "arms"],
+  "base": 1.0,
+  "durability": 240,
+  "pattern": ["M M", "MMM", "MMM"],
+  "template": "minecraft:iron_chestplate",
+  "tag": "minecraft:chest_armor"
+}

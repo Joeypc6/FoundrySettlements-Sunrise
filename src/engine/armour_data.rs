@@ -74,15 +74,19 @@ pub fn snapshot() -> Arc<ArmourRegistry> {
 }
 
 pub fn for_item(item: &str) -> Option<ArmourEntry> {
-    snapshot().get(item)
+    snapshot().get_with(item, &super::materials::data())
 }
 
 pub fn resolve_stack(host: &dyn Host, stack: &ItemStack) -> Option<ArmourEntry> {
     let item = stack.item().id(host)?;
     let registry = snapshot();
-    let mut entry = resolve_stack_with(host, stack, item, &registry)?;
+    let row = registry.get_with(item, &super::materials::data());
+    let mut entry = match row {
+        Some(entry) => entry,
+        None => resolve_stack_with(host, stack, item, &registry)?,
+    };
     // An estimate already read the reduced attributes; a data row does not look at the stack.
-    if registry.get(item).is_some() {
+    if row.is_some() || registry.get(item).is_some() {
         let lost = super::taint::percent(stack, "armour");
         let rating = &mut entry.rating;
         for value in [&mut rating.sharp, &mut rating.blunt, &mut rating.heat] {
