@@ -4768,7 +4768,6 @@
   "screen.foundry_settlements.pen_grass": "Otlanacak çim",
   "status.foundry_settlements.hive_nearby": "Kovandan uzak duruyor",
   "recreation.foundry_settlements.feast": "Koloni şöleninde",
-  "message.foundry_settlements.feast_host": "%s koloni şöleni veriyor!",
   "guide.foundry_settlements.events": "Olaylar",
   "guide.foundry_settlements.events.0": "Kolonine rastgele iyi, nötr, kötü ve hava olayları gelir. İlki, takvim başladıktan 3 ila 4 gün sonra olur.",
   "guide.foundry_settlements.events.1": "Olayların çoğu sohbete mektup gönderir. Belediye binasındaki Olaylar sekmesi son 30 olayı, en yenisi üstte, saklar.",

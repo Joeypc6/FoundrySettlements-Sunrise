@@ -4768,7 +4768,6 @@
   "screen.foundry_settlements.pen_grass": "العشب للأكل",
   "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية",
   "recreation.foundry_settlements.feast": "في وليمة المستعمرة",
-  "message.foundry_settlements.feast_host": "%s يقيم وليمة للمستعمرة!",
   "guide.foundry_settlements.events": "الأحداث",
   "guide.foundry_settlements.events.0": "تصيب مستعمرتك أحداث عشوائية جيدة ومحايدة وسيئة وأحداث طقس. يأتي أولها بعد 3 إلى 4 أيام من بدء الجدول.",
   "guide.foundry_settlements.events.1": "ترسل معظم الأحداث رسالة في الدردشة. تبويب الأحداث في دار البلدية يحفظ آخر 30 حدثًا، الأحدث أولًا.",

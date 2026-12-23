@@ -4768,7 +4768,6 @@
   "screen.foundry_settlements.pen_grass": "Gras zum Fressen",
   "status.foundry_settlements.hive_nearby": "Hält Abstand zum Stock",
   "recreation.foundry_settlements.feast": "Beim Koloniefest",
-  "message.foundry_settlements.feast_host": "%s lädt die Kolonie zu einem Fest ein!",
   "guide.foundry_settlements.events": "Ereignisse",
   "guide.foundry_settlements.events.0": "Zufällige gute, neutrale, schlechte und Wetterereignisse treffen deine Kolonie. Das erste kommt 3 bis 4 Tage nach Beginn des Zeitplans.",
   "guide.foundry_settlements.events.1": "Die meisten Ereignisse schicken einen Brief in den Chat. Der Reiter Ereignisse im Rathaus behält die letzten 30, die neuesten zuerst.",
