@@ -1410,7 +1410,8 @@ mod tests {
         let extracted = extract_using(
             &mod_api::testing::FakeHost::new(),
             &recipe,
-            &|_, _| Some(mod_api::Ingredient::of(vec![])),
+            // The fake host can't list an ingredient's items, so none is parsed.
+            &|_, _| None,
             &mut diagnostics,
         );
         let inputs = extracted.inputs.unwrap();
