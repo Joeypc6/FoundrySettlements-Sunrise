@@ -28,11 +28,11 @@ Usual day/peaceful/advance_time/heal setup, then PAD (`recipes/batch3-steps.md`)
 2. `Ctl wait 60`. Shot `map-a-mini`: the minimap shows a coloured outline.
 3. World map. Shot `map-a-world`: one square of 9x9 chunks (blocks x -64..79, z -64..79), labelled `Home`.
 
-### (b) another owner's colony is hidden (row 111)
+### (b) another owner's colony shows only its area (row 111)
 1. `/tp @s 320 100 0`, `/fill 316 99 -4 328 99 10 minecraft:stone`, `/fill 316 100 -4 328 104 10 minecraft:air`.
 2. `/foundry debug colony Other`. Expect `Founded Other at 320 100 0 for another owner; you are not a member.`
-3. `Ctl wait 60`. Shot `map-b-mini`: no outline around the player.
-4. World map. Shot `map-b-world`: `Home` only; no area or `Other` label at the player's position.
+3. `Ctl wait 60`. Shot `map-b-mini`: the outline of `Other` (a colony is discovered by coming near it, #195).
+4. World map. Shot `map-b-world`: `Home` and the discovered area `Other`.
 5. Fire in the foreign claim: `/setblock 322 100 4 minecraft:oak_planks`, `/tp @s 322 100 1`,
    `Ctl look-at 322.5 100.5 4.5`, `/foundry blaze ignite 0.5` (expect `Fire lit at ...`), `Ctl wait 40`.
    Shot `map-b-fire-mini` and a world-map shot `map-b-fire-world`: **no** `F` marker. `/foundry blaze out`.
@@ -71,7 +71,7 @@ Same command line with a fresh `-Round` and `-WorldRound N` (game 1's round), so
 
 1. `Ctl wait 100`. Do not run any `/foundry` command first.
 2. `/tp @s 0 100 0`, `Ctl wait 60`. Shot `map-e-mini`: the `Home` outline is back.
-3. World map. Shot `map-e-world`: `Home` and the faction area from (d) are both there; no `Other` area at x 320.
+3. World map. Shot `map-e-world`: `Home` and the faction area from (d) are both there; the discovered `Other` area at x 320 too.
 4. `Cmd 'frontier settings'`: the settings page opens (standard page, no card). Shot `map-e-settings`. `Ctl close`.
 5. `Ctl logs`: quote any line with `foundry: the minimap view`, `panic` or `ERROR`.
 
