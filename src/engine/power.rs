@@ -8,7 +8,7 @@
 
 use super::state::{self, State};
 use crate::core::power::{
-    self, BURNT_CABLE_BLOCK, BurnReason, Face, MULTIMETER_ITEM, MeterLine, PowerEvent, PowerNode, TransformerMode,
+    self, BURNT_CABLE_BLOCK, BreakBy, BurnReason, Face, MULTIMETER_ITEM, MeterLine, PowerEvent, PowerNode, TransformerMode,
 };
 use crate::core::power_machines::{self, ConsumerKind, GeneratorKind};
 use crate::core::rf_converter::{self, RF_CONVERTER_BLOCK};
@@ -16,6 +16,7 @@ use crate::core::{Pos, fire::Cause};
 use crate::tr;
 use mod_api::*;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const QUEUE_CAP: usize = 512;
 const WARN_RANGE_SQ: f64 = 48.0 * 48.0;
@@ -27,6 +28,8 @@ pub(crate) enum PowerNote {
     ChunkLoad([i32; 2]),
     ChunkUnload([i32; 2]),
     BlockSet { pos: Pos, node: Option<PowerNode> },
+    /// A player-hook break by the crew or a sneaking member, queued before the block change it explains.
+    Removed { pos: Pos, by: BreakBy },
     RaiderRepair(power::PowerRepairRecord),
 }
 
@@ -55,12 +58,86 @@ pub(crate) fn take_notes() -> Vec<PowerNote> {
     QUEUE.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
 }
 
+/// Whether the converter's crafting recipe loads; the recipe's load condition reads it.
+static CONVERTER_RECIPE: AtomicBool = AtomicBool::new(true);
+
+struct ConverterRecipe;
+
+impl LoadCondition for ConverterRecipe {
+    fn test(&self, _args: &serde_json::Value) -> Result<bool, ConditionError> {
+        Ok(CONVERTER_RECIPE.load(Ordering::Relaxed))
+    }
+}
+
+/// Records what the rule says; true when the loaded recipes are out of date.
+pub(crate) fn set_converter_recipe(enabled: bool) -> bool {
+    CONVERTER_RECIPE.swap(enabled, Ordering::Relaxed) != enabled
+}
+
+/// Server tick: reloads the datapacks when `power_rf_converter` changes, so the recipe follows the rule.
+pub fn sync_converter_recipe(host: &mut dyn ServerHost) {
+    let Some(Some(enabled)) = state::try_with_state(|s| s.loaded.then_some(s.rules.power_rf_converter)) else { return };
+    if set_converter_recipe(enabled) {
+        host.commands().run_command("reload");
+    }
+}
+
+/// `Hooks::break_block`: notes who removed a cable, before the block changes. Never touches `STATE`.
+pub fn break_block(host: &mut dyn ServerHost, event: &BreakBlockEvent<'_>) {
+    let Some(player) = host.players().acting_player() else { return };
+    if !event.state.block().id(&*host).is_some_and(|id| PowerNode::from_block(id, None).is_some()) {
+        return;
+    }
+    let uuid = player.uuid();
+    if uuid == super::FAKE_UUID {
+        push_note(PowerNote::Removed { pos: event.pos, by: BreakBy::Crew });
+        return;
+    }
+    if player.level(&*host).is_none_or(|level| host.level(super::DIMENSION) != Some(level)) {
+        return;
+    }
+    let sneaking = player
+        .body(&*host)
+        .is_some_and(|b| b.entity().is_shift_key_down(&*host) == Some(true) || b.entity().is_crouching(&*host) == Some(true));
+    if sneaking && super::townhall::member(uuid, event.pos) {
+        push_note(PowerNote::Removed { pos: event.pos, by: BreakBy::SneakingMember });
+    }
+}
+
+/// Applies drained notes to the grid; `on_claim` says whether a colony holds a position.
+pub(crate) fn apply_notes(state: &mut State, notes: Vec<PowerNote>, on_claim: impl Fn(Pos) -> bool) {
+    let mut removed: Vec<(Pos, BreakBy)> = Vec::new();
+    for note in notes {
+        match note {
+            PowerNote::ChunkLoad(chunk) => state.power.on_chunk_load(chunk),
+            PowerNote::ChunkUnload(chunk) => state.power.on_chunk_unload(chunk),
+            PowerNote::RaiderRepair(record) => {
+                state.power.record_repair(record);
+                state.dirty = true;
+            }
+            PowerNote::Removed { pos, by } => removed.push((pos, by)),
+            PowerNote::BlockSet { pos, node } => {
+                state.power.on_chunk_load(power::chunk_of(pos));
+                match node {
+                    Some(n) => state.power.set_node(pos, n),
+                    None => {
+                        let by = removed.iter().find(|r| r.0 == pos).map_or(BreakBy::Other, |r| r.1);
+                        state.power.block_broken(pos, by, on_claim(pos));
+                    }
+                }
+                state.dirty = true;
+            }
+        }
+    }
+}
+
 pub fn reset() {
     let _ = take_notes();
     super::battery::reset_signals();
 }
 
 pub fn register(r: &mut dyn Registrar) {
+    r.register_load_condition("foundry_settlements:rf_converter_enabled", ConverterRecipe);
     let _ = r.block_entity_type("rf_converter").blocks(&["rf_converter"]).build();
     let block = r.block_key(RF_CONVERTER_BLOCK);
     r.block_energy(
@@ -346,29 +423,7 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
 /// Overworld tick driver: drains hook notes, recomputes loaded networks, steps transformers,
 /// applies cable burns / overvoltage fires, and shocks living entities on bare energized wires.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, time: u64) {
-    let notes = take_notes();
-    if !notes.is_empty() {
-        for note in notes {
-            match note {
-                PowerNote::ChunkLoad(chunk) => state.power.on_chunk_load(chunk),
-                PowerNote::ChunkUnload(chunk) => state.power.on_chunk_unload(chunk),
-                PowerNote::RaiderRepair(record) => {
-                    state.power.record_repair(record);
-                    state.dirty = true;
-                }
-                PowerNote::BlockSet { pos, node } => {
-                    state.power.on_chunk_load(power::chunk_of(pos));
-                    match node {
-                        Some(n) => state.power.set_node(pos, n),
-                        None => {
-                            state.power.remove_node(pos);
-                        }
-                    }
-                    state.dirty = true;
-                }
-            }
-        }
-    }
+    apply_notes(state, take_notes(), super::townhall::on_claim);
 
     super::battery::publish_signals(host, level, &state.power, &state.rules);
 
@@ -687,6 +742,86 @@ fn apply_shocks(host: &mut dyn ServerHost, live_wires: &[(Pos, u32)]) {
                 let _ = body.entity().hurt(host, "minecraft:lightning_bolt", dmg, None, None);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod cable_break_tests {
+    use super::*;
+    use crate::core::power::{CableMaterial, CableSpec, CableThickness, PowerRepairKind};
+
+    fn state_with_cables(at: &[Pos]) -> State {
+        let mut state = State::default();
+        let spec = CableSpec::new(CableMaterial::Tin, CableThickness::X1, true);
+        for &pos in at {
+            state.power.set_node(pos, PowerNode::cable(spec));
+        }
+        state
+    }
+
+    fn broke(pos: Pos) -> PowerNote {
+        PowerNote::BlockSet { pos, node: None }
+    }
+
+    #[test]
+    fn only_a_sneaking_member_or_the_crew_removes_a_colony_cable_without_a_repair() {
+        let [other, sneak, crew, wild] = [[1, 64, 0], [2, 64, 0], [3, 64, 0], [4, 64, 0]];
+        let mut state = state_with_cables(&[other, sneak, crew, wild]);
+        let notes = vec![
+            broke(other),
+            PowerNote::Removed { pos: sneak, by: BreakBy::SneakingMember },
+            broke(sneak),
+            PowerNote::Removed { pos: crew, by: BreakBy::Crew },
+            broke(crew),
+            broke(wild),
+        ];
+        apply_notes(&mut state, notes, |pos| pos != wild);
+        assert_eq!(state.power.node_count(), 0);
+        let repairs: Vec<_> = state.power.repairs().iter().map(|r| (r.pos, r.kind)).collect();
+        assert_eq!(repairs, vec![(other, PowerRepairKind::CutCable)]);
+        assert!(state.dirty);
+    }
+
+    #[test]
+    fn a_sneaking_member_also_drops_a_pending_repair_and_the_crew_keeps_it() {
+        let [a, b] = [[1, 64, 0], [2, 64, 0]];
+        let mut state = state_with_cables(&[a, b]);
+        for pos in [a, b] {
+            assert!(state.power.cut_cable(pos));
+        }
+        let notes = vec![
+            PowerNote::Removed { pos: a, by: BreakBy::SneakingMember },
+            broke(a),
+            PowerNote::Removed { pos: b, by: BreakBy::Crew },
+            broke(b),
+        ];
+        apply_notes(&mut state, notes, |_| true);
+        assert_eq!(state.power.repairs().iter().map(|r| r.pos).collect::<Vec<_>>(), vec![b]);
+    }
+
+    #[test]
+    fn a_grid_saved_before_repairs_loads_and_marks_a_broken_cable() {
+        let mut state = state_with_cables(&[[1, 64, 0]]);
+        let mut saved = serde_json::to_value(&state.power).unwrap();
+        saved.as_object_mut().unwrap().remove("repairs");
+        state.power = serde_json::from_value(saved).unwrap();
+        apply_notes(&mut state, vec![broke([1, 64, 0])], |_| true);
+        assert_eq!(state.power.repairs().len(), 1);
+    }
+
+    #[test]
+    fn the_recipe_condition_follows_the_rule_and_asks_for_one_reload_per_change() {
+        let test = || ConverterRecipe.test(&serde_json::Value::Null).unwrap();
+        assert!(!set_converter_recipe(true));
+        assert!(test());
+        assert!(set_converter_recipe(false));
+        assert!(!set_converter_recipe(false));
+        assert!(!test());
+        assert!(set_converter_recipe(true));
+        assert!(test());
+        let recipe = include_str!("../../data/foundry_settlements/recipe/rf_converter.json");
+        let recipe: serde_json::Value = serde_json::from_str(recipe).unwrap();
+        assert_eq!(recipe["neoforge:conditions"][0]["type"], "foundry_settlements:rf_converter_enabled");
     }
 }
 

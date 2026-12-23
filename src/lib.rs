@@ -232,6 +232,7 @@ impl Hooks for Mod {
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { world_running: true }) {
+            engine::power::sync_converter_recipe(host);
             engine::recipes::refresh(host);
             engine::shots::fire_queued(host);
             engine::potion_execution::tick(host);
@@ -694,6 +695,7 @@ impl Hooks for Mod {
             engine::damage::break_block(host, event);
             engine::infest::break_block(host, event);
             engine::battery::break_block(host, event);
+            engine::power::break_block(host, event);
         }
         flow
     }
