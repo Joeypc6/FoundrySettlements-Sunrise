@@ -86,6 +86,8 @@ struct Mock {
     /// Every crossbow shot is refused and the crossbow stays loaded.
     crossbow_refuses: bool,
     crossbow_tries: u32,
+    /// Tells the crossbow in hand from another one.
+    crossbow_stamp: u64,
     /// Shots are accepted and resolved later, as the server-tick-end queue does.
     crossbow_queues: bool,
     missing_ranged_identity: bool,
@@ -349,6 +351,7 @@ impl World for Mock {
     }
     fn crossbow_loaded(&self, c: ColonistId) -> bool { self.crossbow_loaded.contains(&c) }
     fn crossbow_quick_charge(&self, _c: ColonistId) -> u32 { self.quick_charge }
+    fn crossbow_stamp(&self, _c: ColonistId) -> u64 { self.crossbow_stamp }
     fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
         let arrow = ranged::AMMO.into_iter().find(|a| self.cargo.get(&c).is_some_and(|m| m.get(*a).is_some_and(|n| *n > 0))).ok_or_else(|| Reason::WaitingFor("arrow".into()))?;
         self.consume(c, arrow)?;
@@ -939,6 +942,11 @@ impl World for Mock {
         Ok(())
     }
     fn stowed_ranged(&self, c: ColonistId) -> Option<String> { self.stowed_ranged.get(&c).cloned() }
+    fn release_held(&mut self, c: ColonistId, slot: Slot) -> Result<bool, Reason> {
+        if !self.equipment(c).contains_key(&slot) { return Ok(false); }
+        self.equip(c, slot, None)?;
+        Ok(true)
+    }
     fn health(&self, c: ColonistId) -> Option<(f32, f32)> {
         self.health.get(&c).copied()
     }

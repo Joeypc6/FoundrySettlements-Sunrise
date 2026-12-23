@@ -805,8 +805,8 @@ pub struct Runtime {
     pub hopped: std::collections::BTreeSet<ColonistId>,
     /// Crossbow loads under way: colonist uuid to (tick the charge began, tick last seen).
     pub crossbow_loads: HashMap<u128, (u64, u64)>,
-    /// Loaded crossbows being fired: colonist uuid to (tick last tried, refusals in a row).
-    pub crossbow_refusals: HashMap<u128, (u64, u32)>,
+    /// Loaded crossbows being fired: colonist uuid to (tick last tried, refusals in a row, that crossbow's stamp).
+    pub crossbow_refusals: HashMap<u128, (u64, u32, u64)>,
     /// C-downed-colonists: `(patient, carrier)` pairs being carried right now.
     pub carrying: Vec<(ColonistId, ColonistId)>,
     /// Colonists a player set down, waiting for their entity (`carried.rs`).
@@ -2520,6 +2520,7 @@ impl Camp {
             if !hits.is_empty() {
                 self.apply_hits(i, w, hits, now);
             }
+            self.release_lost_hands(i, w);
         }
         self.drip_blood(w, now);
         self.rt.body_acc += dt;
