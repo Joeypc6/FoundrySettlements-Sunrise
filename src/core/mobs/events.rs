@@ -1,6 +1,7 @@
 use super::{ActiveEventMob, MobEventKind, Settings};
 use crate::core::camp::Camp;
 use crate::core::chronicle::What;
+use crate::core::event_registry::{EventDef, EventRegistry};
 pub use super::herds::{MIGRATION_DURATION, MIGRATION_MAX, MIGRATION_MIN, far_edge, migrant_action, migration_candidates, migration_count};
 pub use super::undead_night::{should_discard_undead, undead_kind};
 pub use crate::core::thoughts::DAY;
@@ -20,6 +21,8 @@ pub const EVENT_SIZE_MAX: u32 = 20;
 pub const UNDEAD_WALK_EVERY: u64 = 100;
 pub const SNIFFER_HEALTH: f32 = 100.0;
 const RETRY_DELAY: u64 = 1_200;
+// An unloaded event mob is remembered this long past its end, so it still leaves or calms once seen again.
+const FORGET_AFTER: u64 = 30 * DAY;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventMobAction {
@@ -69,16 +72,6 @@ pub fn allowed_in_peaceful(kind: MobEventKind) -> bool {
     matches!(kind, MobEventKind::Migration | MobEventKind::Sniffer)
 }
 
-pub fn weight_of(kind: MobEventKind) -> u32 {
-    match kind {
-        MobEventKind::Rampage => 3,
-        MobEventKind::Insanity => 2,
-        MobEventKind::Migration => 3,
-        MobEventKind::Sniffer => 1,
-        MobEventKind::Undead => 2,
-    }
-}
-
 pub fn next_delay(mob_event_days: i32, seed: u64) -> u64 {
     let base = (mob_event_days.clamp(1, 60) as u64).saturating_mul(DAY);
     let half = base / 2;
@@ -89,11 +82,8 @@ pub fn schedule_next(now: u64, mob_event_days: i32, seed: u64) -> u64 {
     now.saturating_add(next_delay(mob_event_days, seed)).max(MIN_DAY_TICKS)
 }
 
-pub fn pick_event(settings: &Settings, is_night: bool, seed: u64) -> Option<MobEventKind> {
-    pick_event_filtered(settings, is_night, false, seed)
-}
-
-pub fn pick_event_filtered(settings: &Settings, is_night: bool, peaceful: bool, seed: u64) -> Option<MobEventKind> {
+/// Picks a kind by the weights of its `mob_event` files; a file that is not `eligible` adds nothing.
+pub fn pick_event(reg: &EventRegistry, settings: &Settings, is_night: bool, peaceful: bool, seed: u64, eligible: impl Fn(&EventDef) -> bool) -> Option<MobEventKind> {
     if !settings.mob_events {
         return None;
     }
@@ -109,8 +99,11 @@ pub fn pick_event_filtered(settings: &Settings, is_night: bool, peaceful: bool, 
         if peaceful && !allowed_in_peaceful(kind) {
             continue;
         }
-        let w = u64::from(weight_of(kind));
-        total += w;
+        let w: u64 = reg.all().filter(|d| d.mob_kind() == Some(kind) && eligible(d)).map(|d| (d.weight * 1_000.0).round() as u64).sum();
+        if w == 0 {
+            continue;
+        }
+        total = total.saturating_add(w);
         pool.push((kind, total));
     }
     if total == 0 {
@@ -118,6 +111,24 @@ pub fn pick_event_filtered(settings: &Settings, is_night: bool, peaceful: bool, 
     }
     let roll = mix(seed) % total;
     pool.into_iter().find(|&(_, upper)| roll < upper).map(|(kind, _)| kind)
+}
+
+/// A `mob_event` effect fired by hand: books the event for the next mob pass.
+pub(crate) fn force(camp: &mut Camp, w: &dyn World, kind: MobEventKind) -> bool {
+    let settings = Settings::of(&camp.rt.rules);
+    if camp.raids.active.is_some()
+        || !kind_enabled(&settings, kind)
+        || (w.peaceful() && !allowed_in_peaceful(kind))
+        || (kind == MobEventKind::Undead && !w.is_night())
+    {
+        return false;
+    }
+    camp.mob_events.forced = Some(kind);
+    true
+}
+
+pub fn keep_unloaded(now: u64, until: u64) -> bool {
+    now < until.saturating_add(FORGET_AFTER)
 }
 
 pub fn rampage_candidates(cold: bool, forest: bool, overworld_hoglins: bool) -> Vec<&'static str> {
@@ -237,7 +248,12 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     if day_of(now) < MIN_DAY || now < camp.mob_events.next_at {
         return;
     }
-    if let Some(kind) = pick_event_filtered(&settings, w.is_night(), w.peaceful(), seed) {
+    let reg = camp.event_registry();
+    let ready = |def: &EventDef| {
+        let cooled = def.mob_kind().and_then(|k| camp.mob_events.last.get(k.key())).is_none_or(|t| now >= t.saturating_add(def.cooldown_ticks()));
+        cooled && camp.event_conditions_ok(def, now)
+    };
+    if let Some(kind) = pick_event(&reg, &settings, w.is_night(), w.peaceful(), seed, ready) {
         camp.mob_events.pending = Some(kind);
         // Bump by a short retry window so a failed world spawn does not spin every tick.
         camp.mob_events.next_at = now.saturating_add(RETRY_DELAY);

@@ -491,6 +491,10 @@ impl Camp {
 
     /// Whether a registered event may fire now under cooldowns and requirements.
     pub fn event_def_ok(&self, def: &EventDef, now: u64) -> bool {
+        // Mob events run on their own schedule (`mobs::events`), so this one never picks them.
+        if def.mob_kind().is_some() {
+            return false;
+        }
         let category_enabled = match def.category {
             EventCategory::ThreatBig => self.rt.rules.events_threat_big,
             EventCategory::ThreatSmall => self.rt.rules.events_threat_small,
@@ -498,9 +502,11 @@ impl Camp {
             EventCategory::Neutral => self.rt.rules.events_neutral,
             EventCategory::Weather => self.rt.rules.events_weather,
         };
-        if !category_enabled {
-            return false;
-        }
+        category_enabled && self.event_conditions_ok(def, now)
+    }
+
+    /// Cooldown and requirements of `def`, without the category switches.
+    pub(crate) fn event_conditions_ok(&self, def: &EventDef, now: u64) -> bool {
         if def.effects.iter().any(|step| matches!(step, EffectStep::RansomOffer {}))
             && !self.kidnapped.iter().any(|rec| super::ransom::event_offer_eligible(self, rec))
         {
@@ -902,6 +908,7 @@ impl Camp {
                 changed
             }
             EffectStep::Guest { kind } => self.begin_guest_event(w, now, kind.to_kind()),
+            EffectStep::MobEvent { kind } => super::mobs::events::force(self, w, *kind),
             EffectStep::RunFunction { function } => w.event_run_function(function),
             EffectStep::Structure { template, min_distance, max_distance } => {
                 use super::event_structures as es;

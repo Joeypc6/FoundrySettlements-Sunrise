@@ -1,0 +1,11 @@
+{
+  "category": "threat_small",
+  "weight": 2.0,
+  "dimensions": ["minecraft:overworld"],
+  "effects": [
+    {
+      "type": "mob_event",
+      "kind": "undead"
+    }
+  ]
+}

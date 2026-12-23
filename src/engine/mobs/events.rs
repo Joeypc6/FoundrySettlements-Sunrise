@@ -307,8 +307,7 @@ fn maintain_active(host: &mut dyn ServerHost, level: LevelRef, state: &mut State
 
         for mut entry in active {
             let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(entry.uuid)) else {
-                // Keep unloaded entries until expiry so a chunk unload does not forget them.
-                if now < entry.until.saturating_add(events::SNIFFER_LEAVE_GRACE) {
+                if events::keep_unloaded(now, entry.until) {
                     kept.push(entry);
                 } else {
                     changed = true;

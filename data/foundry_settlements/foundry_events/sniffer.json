@@ -1,0 +1,11 @@
+{
+  "category": "neutral",
+  "weight": 1.0,
+  "dimensions": ["minecraft:overworld"],
+  "effects": [
+    {
+      "type": "mob_event",
+      "kind": "sniffer"
+    }
+  ]
+}
