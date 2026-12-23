@@ -30,7 +30,7 @@ pub enum CaravanClick {
     CyclePurpose,
     ToggleMode,
     SelectKnown(usize),
-    AdjustItem { item: String, step: u32 },
+    AdjustItem { item: String, step: u32, max: u32 },
     AdjustSilver { step: u32 },
     Form,
     Depart(CaravanId),
@@ -40,7 +40,7 @@ pub enum CaravanClick {
     CloseReport,
     SelectMarket(Purpose),
     /// One step more (or less) of a queued trade order.
-    Order { item: String, step: u32, buy: bool },
+    Order { item: String, step: u32, max: u32, buy: bool },
     StallBuy { id: CaravanId, offer: usize },
     StallSell { id: CaravanId, item: String },
     StallDone(CaravanId),
@@ -292,7 +292,7 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
             tip: None,
             buttons: vec![add_btn, sub_btn],
         };
-        b.act(row, Click::Caravan(CaravanClick::AdjustItem { item: item.clone(), step: 4 }));
+        b.act(row, Click::Caravan(CaravanClick::AdjustItem { item: item.clone(), step: 4, max: avail }));
     }
 
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_summary")));
@@ -460,7 +460,7 @@ fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, 
             press(Txt::lit(format!("-{SILVER_STEP}")), true, manage && picked > 0),
         ],
     );
-    b.act(row, Click::Caravan(CaravanClick::AdjustItem { item: SILVER.to_owned(), step: SILVER_STEP }));
+    b.act(row, Click::Caravan(CaravanClick::AdjustItem { item: SILVER.to_owned(), step: SILVER_STEP, max: avail }));
 
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_order_buy")));
     let mut wanted: Vec<(&str, u32)> = offers.iter().map(|o| (o.item.as_str(), o.lot)).collect();
@@ -481,7 +481,7 @@ fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, 
                 press(Txt::lit(format!("-{lot}")), true, manage && count > 0),
             ],
         );
-        b.act(row, Click::Caravan(CaravanClick::Order { item: item.to_owned(), step: lot, buy: true }));
+        b.act(row, Click::Caravan(CaravanClick::Order { item: item.to_owned(), step: lot, max: u32::MAX, buy: true }));
     }
 
     b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_order_sell")));
@@ -499,7 +499,7 @@ fn order_rows(b: &mut Rows, camp: &Camp, draft: &CaravanDraft, market: &Market, 
                 press(Txt::lit(format!("-{SELL_STEP}")), true, manage && count > 0),
             ],
         );
-        b.act(row, Click::Caravan(CaravanClick::Order { item: item.clone(), step: SELL_STEP, buy: false }));
+        b.act(row, Click::Caravan(CaravanClick::Order { item: item.clone(), step: SELL_STEP, max: avail, buy: false }));
     }
     b.push(Row::text(Txt::key("screen.foundry_settlements.caravan_order_note"), Tone::Muted));
 }
@@ -656,7 +656,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 };
             }
         }
-        CaravanClick::AdjustItem { item, step } => {
+        CaravanClick::AdjustItem { item, step, max } => {
             let draft = draft_mut(camp);
             let entry = draft.manifest.entry(item.clone()).or_insert(0);
             if right {
@@ -665,7 +665,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                     draft.manifest.remove(item);
                 }
             } else {
-                *entry = entry.saturating_add(*step);
+                *entry = entry.saturating_add(*step).min((*max).max(*entry));
             }
         }
         CaravanClick::AdjustSilver { step } => {
@@ -703,11 +703,11 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 draft.destination = dest;
             }
         }
-        CaravanClick::Order { item, step, buy } => {
+        CaravanClick::Order { item, step, max, buy } => {
             let draft = draft_mut(camp);
             if draft.purpose.is_trade() {
                 let have = draft.trade_orders.iter().find(|o| o.item == *item && o.buy == *buy).map_or(0, |o| o.count);
-                let count = if right { have.saturating_sub(*step) } else { have.saturating_add(*step) };
+                let count = if right { have.saturating_sub(*step) } else { have.saturating_add(*step).min((*max).max(have)) };
                 caravan_trade::set_order(draft, item, count, *buy);
             }
         }

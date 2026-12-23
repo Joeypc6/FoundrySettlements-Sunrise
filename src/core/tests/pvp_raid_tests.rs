@@ -465,3 +465,104 @@ fn an_emerald_era_demand_and_payment_load_as_silver() {
     let old: crate::core::pvp::ColonyPvpState = serde_json::from_value(pvp).unwrap();
     assert_eq!(old.ransom_due[0].silver, 120);
 }
+
+#[test]
+fn a_held_captive_cannot_be_sold_to_a_slaver_through_the_trade_window() {
+    use crate::core::prison::Kind as PrisonKind;
+    use crate::core::traders::{Act, Caravan, Kind, SILVER};
+    let (mut camps, _, _, now) = brought_home();
+    let held = stand_in(&camps).unwrap();
+    let cot = camps[0].jail_cells()[0].cot;
+    let own = camps[0].add_prisoner(701, "Raider", PrisonKind::Raider, cot, now);
+    camps[0].trade.caravan = Some(Caravan {
+        kind: Kind::Slaver,
+        name: "Oswin".into(),
+        uuid: 0x9999,
+        arrived: 0,
+        leaves: now + 100_000,
+        purse: 10_000,
+        offers: Vec::new(),
+        captives: Vec::new(),
+        spot: [0, 64, 0],
+        edge: [40, 64, 0],
+        departing: false,
+        met: true,
+        missing: 0,
+        faction: 0,
+        pack_animals: Vec::new(),
+    });
+
+    let (_, targets) = crate::core::ui::build::view(&camps[0], Screen::Trade, HOME, &screens::Live::default(), 0).unwrap();
+    assert!(targets.rows.contains(&Click::Trade(Act::TogglePrisoner(own))));
+    assert!(!targets.rows.contains(&Click::Trade(Act::TogglePrisoner(held))));
+
+    camps[0].trade_act(&Act::TogglePrisoner(held), false, now);
+    assert!(!camps[0].trade_act(&Act::Accept, false, now));
+    camps[0].rt.trade.cart.sell_prisoners.push(held);
+    assert!(!camps[0].trade_act(&Act::Accept, false, now));
+    assert!(camps[0].index(held).is_some());
+    assert_eq!(camps[0].rt.trade.stock.get(SILVER).copied().unwrap_or(0), 0);
+}
+
+#[test]
+fn a_prison_break_is_not_announced_for_a_held_captive() {
+    let (mut camps, mut m, _, now) = brought_home();
+    m.pos.insert(stand_in(&camps).unwrap(), [0.0, 64.0, 0.0]);
+    assert!(!camps[0].can_plot_break());
+    camps[0].jail_save.plot = Some(now);
+    camps[0].rt.jail.notes.clear();
+    let cells = camps[0].jail_cells();
+    camps[0].plot_step(&mut m, now, &cells);
+    assert!(camps[0].rt.jail.notes.iter().all(|l| l.key != "message.foundry_settlements.prison_break"));
+}
+
+fn thought_until(camp: &Camp, id: ColonistId, key: &str) -> Option<u64> {
+    camp.colonists[camp.index(id).unwrap()].thoughts.list.iter().find(|t| t.key == key).map(|t| t.until)
+}
+
+fn reload(camps: &[Camp]) -> Vec<Camp> {
+    camps.iter().map(|c| serde_json::from_str(&serde_json::to_string(c).unwrap()).unwrap()).collect()
+}
+
+/// Both sides save and reload before the raid ends and again before the attacker hears the result.
+fn raid_thoughts(beaten: bool) {
+    let (mut camps, mut m, party, victim, end) = standoff();
+    let witness = camps[1].recruit(501, "Odo", 0).unwrap();
+    let mut camps = reload(&camps);
+    camps[1].rt.stockpiles = [[641, 64, 0]].into_iter().collect();
+    camps[1].rt.downed.push(victim);
+    if beaten {
+        camps[0].rt.downed.extend(party.iter().copied());
+    }
+    let stay_home = camps[0].colonists[2].id;
+    tick(&mut camps, &rules(), &everyone, end);
+    m.time = end;
+    camp_tick(&mut camps[1], &mut m);
+    let (theirs, ours) = if beaten { ("held_off_raid", "raid_failed") } else { ("raiders_broke_us", "raid_paid_off") };
+    let defender_until = thought_until(&camps[1], witness, theirs).expect("the defender's thought");
+
+    let mut camps = reload(&camps);
+    assert_eq!(thought_until(&camps[1], witness, theirs), Some(defender_until));
+    tick(&mut camps, &rules(), &everyone, end + 20);
+    let attacker_until = thought_until(&camps[0], stay_home, ours).expect("the attacker's thought");
+    for other in ["held_off_raid", "raiders_broke_us", "raid_paid_off", "raid_failed"] {
+        assert_eq!(thought_until(&camps[0], stay_home, other).is_some(), other == ours, "{other}");
+        assert_eq!(thought_until(&camps[1], witness, other).is_some(), other == theirs, "{other}");
+    }
+
+    let mut camps = reload(&camps);
+    tick(&mut camps, &rules(), &everyone, end + 40);
+    camp_tick(&mut camps[1], &mut m);
+    assert_eq!(thought_until(&camps[0], stay_home, ours), Some(attacker_until));
+    assert_eq!(thought_until(&camps[1], witness, theirs), Some(defender_until));
+}
+
+#[test]
+fn a_raid_that_takes_goods_gives_both_colonies_their_thought_once() {
+    raid_thoughts(false);
+}
+
+#[test]
+fn a_beaten_raid_gives_both_colonies_their_thought_once() {
+    raid_thoughts(true);
+}

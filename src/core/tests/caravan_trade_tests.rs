@@ -252,12 +252,12 @@ fn the_window_picks_a_market_queues_orders_and_runs_the_stall() {
     press(&mut camp, CaravanClick::SelectMarket(Purpose::AllyTrade { colony: 99 }), false);
     assert_eq!(camp.caravan_draft.as_ref().unwrap().purpose, d.purpose);
 
-    let order = CaravanClick::Order { item: "minecraft:wheat".into(), step: 16, buy: true };
+    let order = CaravanClick::Order { item: "minecraft:wheat".into(), step: 16, max: u32::MAX, buy: true };
     press(&mut camp, order.clone(), false);
     assert_eq!(camp.caravan_draft.as_ref().unwrap().trade_orders[0].count, 16);
     press(&mut camp, order, true);
     assert!(camp.caravan_draft.as_ref().unwrap().trade_orders.is_empty());
-    press(&mut camp, CaravanClick::Order { item: GOLD.into(), step: 4, buy: false }, false);
+    press(&mut camp, CaravanClick::Order { item: GOLD.into(), step: 4, max: 8, buy: false }, false);
     assert_eq!(camp.caravan_draft.as_ref().unwrap().manifest[GOLD], 4);
 
     let mut live = Live::default();
@@ -274,4 +274,35 @@ fn the_window_picks_a_market_queues_orders_and_runs_the_stall() {
     assert_eq!(screens::click_needs(&done), Some(PermAction::ManageHuts));
     screens::apply_by(&mut camp, leader, Screen::Caravans, &done, false, &|_, _, _| None);
     assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Returning);
+}
+
+#[test]
+fn a_sell_order_never_asks_for_more_than_the_stock() {
+    let mut m = Mock::default();
+    let (mut camp, _) = colony_with_market(&mut m);
+    let owner = camp.owner;
+    let press = |camp: &mut Camp, click: &Click| {
+        screens::apply_by(camp, owner, Screen::Caravans, click, false, &|_, _, _| None);
+    };
+    press(&mut camp, &Click::Caravan(CaravanClick::CyclePurpose));
+    let mut live = Live::default();
+    live.stock.insert(GOLD.to_owned(), 6);
+    live.stock.insert(SILVER.to_owned(), 15);
+    for _ in 0..2 {
+        let (_, targets) = build::view(&camp, Screen::Caravans, owner, &live, 0).unwrap();
+        let sells = targets.rows.iter().filter(|c| match c {
+            Click::Caravan(CaravanClick::Order { item, buy, .. }) => item == GOLD && !*buy,
+            Click::Caravan(CaravanClick::AdjustItem { item, .. }) => item == SILVER,
+            _ => false,
+        });
+        let sells: Vec<Click> = sells.cloned().collect();
+        assert_eq!(sells.len(), 2);
+        for click in &sells {
+            press(&mut camp, click);
+        }
+    }
+    let draft = camp.caravan_draft.as_ref().unwrap();
+    assert_eq!(draft.trade_orders.iter().find(|o| o.item == GOLD && !o.buy).map(|o| o.count), Some(6));
+    assert_eq!(draft.manifest[GOLD], 6);
+    assert_eq!(draft.manifest[SILVER], 15);
 }

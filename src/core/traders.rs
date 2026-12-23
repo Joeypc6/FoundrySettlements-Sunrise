@@ -1314,7 +1314,7 @@ impl Camp {
             return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
         }
         let is_prisoner = self.index(id).is_some_and(|i| self.colonists[i].prisoner.is_some());
-        if !is_prisoner {
+        if !is_prisoner || self.pvp.holds(id) {
             return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
         }
         if let Some(pos) = self.rt.trade.cart.sell_prisoners.iter().position(|&x| x == id) {
@@ -1486,7 +1486,7 @@ impl Camp {
             return Err(line!("message.foundry_settlements.trader_refuses", "The trader will not buy that."));
         }
         for &pid in &cart.sell_prisoners {
-            if !self.index(pid).is_some_and(|i| self.colonists[i].prisoner.is_some()) {
+            if self.pvp.holds(pid) || !self.index(pid).is_some_and(|i| self.colonists[i].prisoner.is_some()) {
                 return Err(line!("message.foundry_settlements.nothing_to_sell", "The stockpile has none of that."));
             }
         }
