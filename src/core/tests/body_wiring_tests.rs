@@ -494,6 +494,41 @@ fn only_successful_healed_cut_scar_rolls_leave_a_visual_mark() {
 }
 
 #[test]
+fn a_healed_scar_stays_in_its_wounds_slot_through_save_load() {
+    use crate::engine::wound_wire::{WireKind, WoundWire, encode_body};
+    for (damage, bit, slot) in [(Damage::Cut, 1, 0), (Damage::Burn, 2, 1)] {
+        let scarred = (0..10_000)
+            .find_map(|seed| {
+                let mut b = Body::new();
+                let torso = b.find(Kind::Torso, Side::Center).unwrap();
+                b.hurt(torso, 20.0, damage);
+                b.parts[torso].injuries[0].visual_seed = Some(9);
+                b.tick(&mut Rng::new(seed), 2000.0, Rest::Hospital);
+                (b.parts[torso].scar_marks == bit && b.parts[torso].injuries.is_empty()).then_some(b)
+            })
+            .expect("a successful scar roll among deterministic seeds");
+        let torso = scarred.find(Kind::Torso, Side::Center).unwrap();
+        assert_eq!(scarred.parts[torso].scar_seeds[slot], 9);
+        let loaded: Body = serde_json::from_value(serde_json::to_value(&scarred).unwrap()).unwrap();
+        let wire = WoundWire::decode(encode_body(&loaded)[0]).unwrap();
+        assert_eq!((wire.kind, wire.seed), (WireKind::Scar, 9));
+    }
+}
+
+#[test]
+fn old_scar_saves_keep_the_slots_they_were_drawn_in() {
+    let mut b = Body::new();
+    let torso = b.find(Kind::Torso, Side::Center).unwrap();
+    b.parts[torso].scar_marks = 3;
+    let mut value = serde_json::to_value(&b).unwrap();
+    for part in value["parts"].as_array_mut().unwrap() {
+        part.as_object_mut().unwrap().remove("scar_seeds");
+    }
+    let old: Body = serde_json::from_value(value).unwrap();
+    assert_eq!(old.parts[torso].scar_seeds, [0, 1]);
+}
+
+#[test]
 fn removed_part_clears_its_scar_visual_mark() {
     let mut b = Body::new();
     let arm = b.find(Kind::Arm, Side::Left).unwrap();

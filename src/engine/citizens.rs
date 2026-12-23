@@ -1135,8 +1135,14 @@ impl EntityRenderLayer for CitizenLayer {
         let limp_dip = if limp_walking(body_pose, bent, living.pose, living.walk_animation_speed) {
             super::limp::apply(root, limp_side, limp_severity, hop, living.walk_animation_pos, living.walk_animation_speed)
         } else { 0.0 };
+        if look.action == 0 && limp_walking(body_pose, bent, living.pose, living.walk_animation_speed) {
+            use crate::core::body::Side;
+            super::action_poses::apply_clutch(root, super::action_poses::clutch(&look.wounds), |left| holds_on_side(&sig, if left { Side::Left } else { Side::Right }));
+        }
+        let shift = if matches!(body_pose, 0 | 8) { super::action_poses::apply_reactions(root, entity.id) } else { [0.0; 3] };
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         draw.push();
+        draw.translate(shift);
         if let Some(bed) = living.bed_orientation.filter(|_| body_pose == Pose::Lie as u8) {
             let (feet, yaw) = lie_in_bed(bed, if look.bed == 0 { crate::core::beds::TOP } else { f32::from(look.bed) / 4.0 });
             draw.rotate_about([0.0, 1.0, 0.0], living.body_rot, [0.0; 3]);

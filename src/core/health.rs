@@ -405,7 +405,10 @@ pub const MARK_FROST: u8 = 4;
 pub const MARK_DEEP_CUT: u8 = MARK_CUT << 3;
 pub const MARK_DEEP_BURN: u8 = MARK_BURN << 3;
 pub const MARK_SCAR: u8 = 64;
+/// The scar came from a burn, not a cut.
+pub const MARK_SCAR_BURN: u8 = 128;
 const MARK_LIVE: u8 = MARK_CUT | MARK_BURN | MARK_FROST;
+const MARK_HEALED: u8 = MARK_SCAR | MARK_SCAR_BURN;
 /// A blow of this many body hit points leaves a severe mark.
 pub const DEEP_MARK_HP: f32 = 5.0;
 pub const BLOOD_LOSS_DOWN: f32 = 0.60;
@@ -434,6 +437,13 @@ pub struct BodyPartState {
     pub vital: Option<String>,
     #[serde(default, skip_serializing_if = "no_marks")]
     pub marks: u8,
+    /// A bandage is on the part; a new blow tears it off.
+    #[serde(default, skip_serializing_if = "not_dressed")]
+    pub dressed: bool,
+}
+
+fn not_dressed(dressed: &bool) -> bool {
+    !*dressed
 }
 
 fn no_marks(marks: &u8) -> bool {
@@ -487,6 +497,7 @@ impl CreatureBody {
                 inside: p.inside,
                 vital: p.vital.clone(),
                 marks: 0,
+                dressed: false,
             });
         }
         CreatureBody { plan_id: plan_id.to_owned(), health_scale: scale, bleeds: plan.bleeds, parts, blood_loss: 0.0 }
@@ -552,6 +563,7 @@ impl CreatureBody {
     fn apply_damage(&mut self, idx: usize, damage: f32, sharp: bool) -> HitOutcome {
         let part_name = self.parts[idx].name.clone();
         self.parts[idx].damage = (self.parts[idx].damage + damage).min(self.parts[idx].max_hp);
+        self.parts[idx].dressed = false;
         let mut destroyed = Vec::new();
         if self.parts[idx].damage >= self.parts[idx].max_hp - 1e-4 {
             self.destroy_part(idx, &mut destroyed);
@@ -559,6 +571,7 @@ impl CreatureBody {
                 if let Some(parent) = self.parts[idx].parent {
                     if !self.parts[parent].missing {
                         self.parts[parent].bleed = (self.parts[parent].bleed + 0.35).min(2.0);
+                        self.parts[parent].dressed = false;
                     }
                 }
             }
@@ -585,6 +598,7 @@ impl CreatureBody {
             return false;
         }
         part.marks = marks;
+        part.dressed = false;
         true
     }
 
@@ -595,7 +609,7 @@ impl CreatureBody {
         }
         let mut changed = false;
         for (i, p) in self.parts.iter_mut().enumerate() {
-            if p.marks & !MARK_SCAR == 0 || p.damage > 1e-4 || p.bleed > 0.0 {
+            if p.marks & !MARK_HEALED == 0 || p.damage > 1e-4 || p.bleed > 0.0 {
                 continue;
             }
             let chance = if p.marks & MARK_DEEP_BURN != 0 {
@@ -605,10 +619,11 @@ impl CreatureBody {
             } else {
                 0.0
             };
-            if Rng::new(seed ^ i as u64).f32() < chance {
-                p.marks |= MARK_SCAR;
+            if Rng::new(seed ^ i as u64).f32() < chance && p.marks & MARK_SCAR == 0 {
+                p.marks |= MARK_SCAR | if p.marks & MARK_DEEP_BURN != 0 { MARK_SCAR_BURN } else { 0 };
             }
-            p.marks &= MARK_SCAR;
+            p.marks &= MARK_HEALED;
+            p.dressed = false;
             changed = true;
         }
         changed
@@ -726,9 +741,18 @@ impl CreatureBody {
     /// Dresses the wounds with a treatment of quality `q`: bleeding slows and some health returns.
     pub fn tend(&mut self, q: f32) {
         for p in &mut self.parts {
+            p.dressed |= !p.missing && (p.damage > 1e-4 || p.bleed > 0.0);
             p.bleed *= (1.0 - q).clamp(0.0, 1.0);
         }
         self.heal(4.0 * q);
+    }
+
+    /// The bleeding that still drips: what no bandage covers.
+    pub fn drip_rate(&self) -> f32 {
+        if !self.bleeds {
+            return 0.0;
+        }
+        self.parts.iter().filter(|p| !p.missing && !p.dressed).map(|p| p.bleed).sum()
     }
 
     pub fn pain(&self) -> f32 {

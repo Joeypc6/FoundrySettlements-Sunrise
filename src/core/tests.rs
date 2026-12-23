@@ -4996,6 +4996,7 @@ mod craft_orders_tests;
 mod armour_orders_tests;
 mod material_data_tests;
 mod furnace_orders_tests;
+mod station_contention_tests;
 mod loom_orders_tests;
 mod arcana_orders_tests;
 mod smith_orders_tests;
@@ -5029,6 +5030,7 @@ mod corpse_ops_tests;
 #[path = "tests/triage6_tests.rs"]
 mod triage6_tests;
 mod triage7_tests;
+mod ai_counters_tests;
 mod part_spoil_camp_tests;
 mod bench_tests;
 mod alchemy_tests;

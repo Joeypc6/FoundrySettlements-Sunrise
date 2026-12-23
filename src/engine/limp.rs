@@ -1,4 +1,8 @@
-use mod_api::ModelPart;
+use super::DIMENSION;
+use crate::core::health::CreatureBody;
+use mod_api::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Gait {
@@ -47,6 +51,214 @@ pub(super) fn apply(root: &mut ModelPart, side: u8, severity: f32, hop: bool, wa
         body.z_rot += gait.lean;
     }
     if hop { -(1.0 - phase) * 0.035 * speed } else { gait.dip }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Four-legged animals
+// ---------------------------------------------------------------------------------------------
+
+/// Body plan leg and foot, and the model part that walks for them; two bits of a limp code each.
+const LEGS: [(&str, &str, &str); 4] = [
+    ("front_left_leg", "front_left_foot", "left_front_leg"),
+    ("front_right_leg", "front_right_foot", "right_front_leg"),
+    ("rear_left_leg", "rear_left_foot", "left_hind_leg"),
+    ("rear_right_leg", "rear_right_foot", "right_hind_leg"),
+];
+
+/// How hurt each of the four legs is, 0 to 3; 0 for a body without them. A foot counts half.
+pub(super) fn quad_code(body: &CreatureBody) -> u8 {
+    let lost = |name: &str| {
+        body.parts.iter().find(|p| p.name == name).map_or(0.0, |p| {
+            if p.missing { 1.0 } else if p.max_hp > 0.0 { (p.damage / p.max_hp).clamp(0.0, 1.0) } else { 0.0 }
+        })
+    };
+    LEGS.iter().enumerate().fold(0, |code, (i, (leg, foot, _))| {
+        let amount = lost(leg).max(0.5 * lost(foot));
+        code | (((amount * 3.0).ceil() as u8).min(3) << (i * 2))
+    })
+}
+
+fn amount(code: u8, leg: usize) -> f32 {
+    f32::from((code >> (leg * 2)) & 3) / 3.0
+}
+
+/// A hurt leg takes a shorter stride and is lifted a little (texels, up is negative).
+fn quad_leg(x_rot: f32, y: f32, amount: f32, speed: f32) -> (f32, f32) {
+    let speed = speed.clamp(0.0, 1.0);
+    (x_rot * (1.0 - amount * 0.65), y - amount * speed * 1.5)
+}
+
+/// Texels the body drops while the worst leg is planted; vanilla swings the diagonal pairs half a cycle apart.
+fn quad_dip(code: u8, pos: f32, speed: f32) -> f32 {
+    let mut worst = 0;
+    for leg in 1..4 {
+        if amount(code, leg) > amount(code, worst) {
+            worst = leg;
+        }
+    }
+    let phase = (pos * 0.6662).cos();
+    let support = if worst == 0 || worst == 3 { phase.max(0.0) } else { (-phase).max(0.0) };
+    amount(code, worst) * speed.clamp(0.0, 1.0) * support * 0.8
+}
+
+/// Client: limps a four-legged model the game posed itself.
+pub fn posed(event: &mut LivingModelPosedEvent<'_>) {
+    let Some(living) = event.entity.living else { return };
+    let (pos, speed) = (living.walk_animation_pos, living.walk_animation_speed);
+    if !pos.is_finite() || !speed.is_finite() || speed <= 0.0 {
+        return;
+    }
+    let Some(code) = SEEN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&event.entity.id).copied())) else { return };
+    let mut legs = false;
+    for (i, (_, _, name)) in LEGS.iter().enumerate() {
+        let Some(part) = event.model.part(name) else { continue };
+        let (index, mut pose) = (part.index, part.pose());
+        legs = true;
+        (pose.x_rot, pose.y) = quad_leg(pose.x_rot, pose.y, amount(code, i), speed);
+        let _ = event.model.set_pose(index, pose);
+    }
+    if legs {
+        let root = event.model.root();
+        let (index, mut pose) = (root.index, root.pose());
+        pose.y += quad_dip(code, pos, speed);
+        let _ = event.model.set_pose(index, pose);
+    }
+}
+
+#[derive(Wire, Clone, Debug, PartialEq, Default)]
+pub struct MobLimp {
+    /// The entity's network id.
+    pub id: u32,
+    pub legs: u8,
+}
+
+#[derive(Wire, Clone, Debug, PartialEq, Default)]
+pub struct MobLimps {
+    pub all: Vec<MobLimp>,
+}
+
+const NET: &str = "foundry_settlements:mob_limps";
+const MAX_MOBS: usize = 128;
+const MAX_CANDIDATES: usize = 1024;
+const RANGE: f64 = 48.0;
+const EVERY: u64 = 10;
+const RESEND: u64 = 100;
+static TOKEN: OnceLock<ToClient<MobLimps>> = OnceLock::new();
+static SEEN: Mutex<Option<HashMap<u32, u8>>> = Mutex::new(None);
+
+fn collect(host: &mut dyn ServerHost, level: LevelRef) -> MobLimps {
+    let centres: Vec<[f64; 3]> = host
+        .players()
+        .server_players()
+        .into_iter()
+        .filter(|p| p.level(&*host) == Some(level))
+        .filter_map(|p| p.body(&*host).and_then(|body| body.entity().position(&*host)))
+        .collect();
+    let mut ids = HashSet::new();
+    let mut near = Vec::new();
+    for at in centres {
+        let (min, max) = ([at[0] - RANGE, at[1] - RANGE, at[2] - RANGE], [at[0] + RANGE, at[1] + RANGE, at[2] + RANGE]);
+        let _ = level.visit_entities_in(&*host, min, max, &mut |e: EntityRef| {
+            if near.len() >= MAX_CANDIDATES {
+                return std::ops::ControlFlow::Break(());
+            }
+            if host.living(e).is_some() && ids.insert(e.id().get()) {
+                near.push(e);
+            }
+            std::ops::ControlFlow::Continue(())
+        });
+    }
+    let mut all = Vec::new();
+    for entity in near {
+        if all.len() >= MAX_MOBS {
+            break;
+        }
+        let Some(data) = super::animals::read(host, entity) else { continue };
+        let legs = data.body.as_ref().map_or(0, quad_code);
+        if legs != 0 {
+            all.push(MobLimp { id: entity.id().get(), legs });
+        }
+    }
+    all.sort_by_key(|l| l.id);
+    MobLimps { all }
+}
+
+/// Server: sends the limps when they changed, and every 5 s for players who came near since.
+pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
+    static LAST: Mutex<Option<(MobLimps, u64)>> = Mutex::new(None);
+    if time % EVERY != 0 || level != host.level(DIMENSION).unwrap_or(level) {
+        return;
+    }
+    let Some(token) = TOKEN.get() else { return };
+    let now = collect(host, level);
+    let Ok(mut last) = LAST.lock() else { return };
+    if now.all.is_empty() && last.as_ref().is_none_or(|(l, _)| l.all.is_empty()) {
+        return;
+    }
+    if last.as_ref().is_none_or(|(l, at)| *l != now || time >= at + RESEND || time < *at) {
+        if let Err(e) = token.send_to_all(host, &now) {
+            log::warn!("foundry: mob limps not sent: {e:?}");
+        }
+        *last = Some((now, time));
+    }
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    let token = r.payload_handlers().registrar("1").play_to_client_typed::<MobLimps>(PayloadId(NET.into()), |limps, _cx| {
+        if let Ok(mut g) = SEEN.lock() {
+            *g = Some(limps.all.into_iter().take(MAX_MOBS).map(|l| (l.id, l.legs)).collect());
+        }
+        Ok(())
+    });
+    let _ = TOKEN.set(token);
+}
+
+pub fn clear() {
+    if let Ok(mut g) = SEEN.lock() {
+        *g = None;
+    }
+}
+
+#[cfg(test)]
+mod quad_tests {
+    use super::*;
+    use crate::core::health::HealthData;
+
+    fn cow() -> CreatureBody {
+        let (data, problems) = HealthData::load([
+            ("foundry_settlements", "body/quadruped", include_str!("../../data/foundry_settlements/foundry_health/body/quadruped.json")),
+            ("foundry_settlements", "cow", include_str!("../../data/foundry_settlements/foundry_health/cow.json")),
+        ]);
+        assert!(problems.is_empty(), "{problems:?}");
+        CreatureBody::from_creature(&data.creature("minecraft:cow", || None).unwrap(), crate::core::health::Stage::Adult)
+    }
+
+    fn hurt(body: &mut CreatureBody, name: &str, frac: f32) {
+        let part = body.parts.iter_mut().find(|p| p.name == name).unwrap();
+        part.damage = part.max_hp * frac;
+    }
+
+    #[test]
+    fn only_the_hurt_leg_is_coded_and_a_foot_counts_half() {
+        let mut body = cow();
+        assert_eq!(quad_code(&body), 0);
+        hurt(&mut body, "rear_left_leg", 0.6);
+        assert_eq!(quad_code(&body), 2 << 4);
+        hurt(&mut body, "front_right_foot", 1.0);
+        assert_eq!(quad_code(&body), (2 << 4) | (2 << 2));
+    }
+
+    #[test]
+    fn a_hurt_leg_strides_less_and_the_body_drops_on_its_step() {
+        let (x, y) = quad_leg(1.0, 12.0, 1.0, 1.0);
+        assert!(x < 0.5 && y < 12.0);
+        assert_eq!(quad_leg(1.0, 12.0, 0.0, 1.0), (1.0, 12.0));
+        let left_front = 3;
+        assert!(quad_dip(left_front, 0.0, 1.0) > 0.0);
+        assert_eq!(quad_dip(left_front << 2, 0.0, 1.0), 0.0);
+        assert_eq!(quad_dip(0, 0.0, 1.0), 0.0);
+        assert_eq!(quad_dip(left_front, 0.0, 0.0), 0.0);
+    }
 }
 
 #[cfg(test)]

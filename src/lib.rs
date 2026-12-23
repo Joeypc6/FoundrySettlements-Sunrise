@@ -122,6 +122,7 @@ impl Hooks for Mod {
 
     fn living_model_posed(&self, _context: &dyn LoopContext, event: &mut LivingModelPosedEvent<'_>) {
         engine::animals::lying_client::posed(event);
+        engine::limp_posed(event);
     }
 
     /// `foundry_settlements:quality` on garment stacks (AP-quality-stack).
@@ -439,6 +440,7 @@ impl Hooks for Mod {
     fn living_damage_post(&self, level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
         engine::animals::damage_post(level, event);
         engine::mobs::living_damage_post(level, event);
+        engine::hit_reaction_post(level, event);
         // BURN2: player fire/lava contact hits (queued without locking state).
         engine::burns::damage_post(event);
         // NEW-BLOOD1: combat blood splatter hits (queued without locking state).
@@ -551,6 +553,7 @@ impl Hooks for Mod {
         engine::corpse_render::clear();
         engine::animals::lying_client::clear();
         engine::mob_wounds::clear();
+        engine::limp_clear();
         engine::zone_tool::clear_client();
         engine::hitscan::debug::clear_client();
     }

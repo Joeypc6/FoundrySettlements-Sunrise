@@ -900,6 +900,21 @@ fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&s
     })
 }
 
+/// `foundry debug ai [on|off]` (#680): the behaviour counters' table, or turns them on (from zero) or off.
+fn debug_ai(host: &mut dyn ServerHost, source: &CommandSource, on: Option<bool>) -> Answer {
+    with_view(host, source, move |camp, _| match on {
+        Some(true) => {
+            camp.set_ai_counters(true);
+            vec![tr!("message.foundry_settlements.ai_on", "AI counters are on, starting from zero.")]
+        }
+        Some(false) => {
+            camp.set_ai_counters(false);
+            vec![tr!("message.foundry_settlements.ai_stopped", "AI counters are off.")]
+        }
+        None => camp.ai_report().iter().map(text).collect(),
+    })
+}
+
 /// `foundry debug raid tonight` (test aid): a raid waits for the next nightfall.
 fn raid_tonight(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     with_view(host, source, |camp, w| {
@@ -3249,6 +3264,9 @@ pub fn all() -> Vec<CommandRegistration> {
             });
             Ok(1)
         }),
+        Command::op("foundry debug ai", 2).executes(|host, source, _| debug_ai(host, source, None)),
+        Command::op("foundry debug ai on", 2).executes(|host, source, _| debug_ai(host, source, Some(true))),
+        Command::op("foundry debug ai off", 2).executes(|host, source, _| debug_ai(host, source, Some(false))),
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
         Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),
         Command::op("foundry debug raid state", 2).executes(|host, source, _| raid_state(host, source)),

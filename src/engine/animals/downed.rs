@@ -53,6 +53,16 @@ struct BodyHit {
     attacker: Option<EntityTypeKey>,
     blunt: bool,
     part: Option<String>,
+    /// Ticks of levels that did not hold the mob.
+    misses: u8,
+}
+
+const MAX_MISSES: u8 = 16;
+
+/// A hit whose mob another level holds waits for that level's tick, for a few passes.
+fn later(mut hit: BodyHit) -> Option<BodyHit> {
+    hit.misses += 1;
+    (hit.misses <= MAX_MISSES).then_some(hit)
 }
 
 static AIR_ITEM: RwLock<Option<ItemKey>> = RwLock::new(None);
@@ -506,6 +516,13 @@ fn strike(body: &mut CreatureBody, kind: HitKind, damage: f32, blunt: bool, part
     Some((body.hit_spread(part, damage, sharp, spread, seed)?, sharp))
 }
 
+/// Marks the part the hit would have hurt and leaves the body unhurt. Whether it left a mark.
+fn mark_only(body: &mut CreatureBody, kind: HitKind, hit: &BodyHit, seed: u64) -> bool {
+    let Some((outcome, sharp)) = strike(&mut body.clone(), kind, hit.damage, hit.blunt, hit.part.as_deref(), seed) else { return false };
+    let mark = wound_mark(&hit.source, sharp);
+    mark != 0 && body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part)
+}
+
 /// A1.
 pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     let Ok(id) = u32::try_from(event.entity) else { return };
@@ -529,7 +546,7 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     {
         let mut hits = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         if hits.len() < MAP_CAP {
-            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, blunt, part });
+            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, blunt, part, misses: 0 });
         }
     }
     let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return };
@@ -690,68 +707,7 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
             *AIR_ITEM.write().unwrap_or_else(|e| e.into_inner()) = Some(key);
         }
     }
-    let hits = {
-        let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
-        std::mem::take(&mut *queue)
-    };
-    for hit in hits {
-        let id = hit.entity;
-        let Some(entity) = host.entity(id) else { continue };
-        let Some(living) = host.living(entity) else { continue };
-        if living.alive(&*host) != Some(true) {
-            continue;
-        }
-        let Some(kind) = entity.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else { continue };
-        if is_hard_excluded_kind(&kind) {
-            continue;
-        }
-        let flags = super::table::get(id);
-        if flags.corpse || has_tag(&*host, entity, TAG_CORPSE) {
-            continue;
-        }
-        let stage = if living.baby(&*host) == Some(true) { crate::core::health::Stage::Baby } else { crate::core::health::Stage::Adult };
-        let mut data = super::read(host, entity).unwrap_or_default();
-        if data.body.is_none() {
-            data.body = crate::engine::health::creature_body(&*host, &kind, stage);
-        }
-        let Some(body) = data.body.as_mut() else { continue };
-        let seed = now ^ (u64::from(id) << 13) ^ ROLL_SEQ.fetch_add(1, Ordering::Relaxed);
-        crate::engine::weapon_profiles::note_weapon(&*host, hit.weapon);
-        let kind_of_hit = crate::engine::damage_types::classify(&crate::core::Hit {
-            raw: hit.damage,
-            fin: hit.damage,
-            source: hit.source.clone(),
-            weapon: hit.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
-            attacker: hit.attacker.and_then(|k| k.id(&*host).map(|n| n.as_str().to_owned())),
-            part: None,
-            ray: None,
-            aim: None,
-            from: None,
-        });
-        let Some((outcome, sharp)) = strike(body, kind_of_hit, hit.damage, hit.blunt, hit.part.as_deref(), seed) else { continue };
-        let mark = wound_mark(&hit.source, sharp);
-        if mark != 0 {
-            body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part);
-        }
-        let bleeding = body.bleed_rate() > 0.0 || body.blood_loss > 0.0;
-        set_bleeding(id, bleeding);
-        super::write(host, entity, &data);
-        if outcome.vital_killed {
-            let _ = entity.kill(host);
-            continue;
-        }
-        if outcome.downed && settings.animals && settings.downed && is_downable(&*host, entity, &kind) && !flags.downed && !has_tag(&*host, entity, TAG_DOWNED) {
-            enter_downed(host, entity, &kind, now, &settings);
-            if let Some(uuid) = entity.uuid(host) {
-                let until = knock::wake_at(now, &settings, false);
-                for camp in &mut state.camps {
-                    if let Some(row) = camp.herd.iter_mut().find(|a| a.uuid == uuid) {
-                        row.data.down_until = until;
-                    }
-                }
-            }
-        }
-    }
+    body_hits(host, state, now, &settings, false);
     let pending = {
         let mut queue = LOW_HEALTH.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *queue)
@@ -790,6 +746,103 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
                 }
             }
         }
+    }
+}
+
+/// A level other than the overworld: marks its own mobs where the queued hits landed. Vanilla health alone decides
+/// there, so these hits cost no body part, bleed nobody and down nobody (#220-#224 change the look only).
+pub fn away_tick(host: &mut dyn ServerHost, level: LevelRef) {
+    if BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+        return;
+    }
+    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    try_with_state(|state| {
+        if state.loaded {
+            let settings = Settings::of(&state.rules);
+            body_hits(host, state, now, &settings, true);
+        }
+    });
+}
+
+/// The queued blows on the bodies of the mobs in the level in place; `marks_only` leaves the parts unhurt.
+fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &Settings, marks_only: bool) {
+    let hits = {
+        let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *queue)
+    };
+    let mut missed = Vec::new();
+    for hit in hits {
+        let id = hit.entity;
+        let Some(entity) = host.entity(id) else {
+            missed.extend(later(hit));
+            continue;
+        };
+        let Some(living) = host.living(entity) else { continue };
+        if living.alive(&*host) != Some(true) {
+            continue;
+        }
+        let Some(kind) = entity.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else { continue };
+        if is_hard_excluded_kind(&kind) {
+            continue;
+        }
+        let flags = super::table::get(id);
+        if flags.corpse || has_tag(&*host, entity, TAG_CORPSE) {
+            continue;
+        }
+        let stage = if living.baby(&*host) == Some(true) { crate::core::health::Stage::Baby } else { crate::core::health::Stage::Adult };
+        let mut data = super::read(host, entity).unwrap_or_default();
+        if data.body.is_none() {
+            data.body = crate::engine::health::creature_body(&*host, &kind, stage);
+        }
+        let Some(body) = data.body.as_mut() else { continue };
+        let seed = now ^ (u64::from(id) << 13) ^ ROLL_SEQ.fetch_add(1, Ordering::Relaxed);
+        crate::engine::weapon_profiles::note_weapon(&*host, hit.weapon);
+        let kind_of_hit = crate::engine::damage_types::classify(&crate::core::Hit {
+            raw: hit.damage,
+            fin: hit.damage,
+            source: hit.source.clone(),
+            weapon: hit.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
+            attacker: hit.attacker.and_then(|k| k.id(&*host).map(|n| n.as_str().to_owned())),
+            part: None,
+            ray: None,
+            aim: None,
+            from: None,
+        });
+        if marks_only {
+            if mark_only(body, kind_of_hit, &hit, seed) {
+                super::write(host, entity, &data);
+            }
+            continue;
+        }
+        let Some((outcome, sharp)) = strike(body, kind_of_hit, hit.damage, hit.blunt, hit.part.as_deref(), seed) else { continue };
+        let mark = wound_mark(&hit.source, sharp);
+        if mark != 0 {
+            body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part);
+        }
+        let bleeding = body.bleed_rate() > 0.0 || body.blood_loss > 0.0;
+        set_bleeding(id, bleeding);
+        super::write(host, entity, &data);
+        if outcome.vital_killed {
+            let _ = entity.kill(host);
+            continue;
+        }
+        if outcome.downed && settings.animals && settings.downed && is_downable(&*host, entity, &kind) && !flags.downed && !has_tag(&*host, entity, TAG_DOWNED) {
+            enter_downed(host, entity, &kind, now, &settings);
+            if let Some(uuid) = entity.uuid(host) {
+                let until = knock::wake_at(now, &settings, false);
+                for camp in &mut state.camps {
+                    if let Some(row) = camp.herd.iter_mut().find(|a| a.uuid == uuid) {
+                        row.data.down_until = until;
+                    }
+                }
+            }
+        }
+    }
+    if !missed.is_empty() {
+        let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
+        let newer = std::mem::replace(&mut *queue, missed);
+        queue.extend(newer);
+        queue.truncate(MAP_CAP);
     }
 }
 
@@ -873,6 +926,16 @@ mod tests {
         let spot = rest_bonus(crate::core::animals::ANIMAL_SLEEPING_SPOT).map(bed_extra_ticks);
         assert_eq!(bed, Some(BED_TICK_STEP));
         assert_eq!(spot, Some(BED_TICK_STEP / 2));
+    }
+
+    #[test]
+    fn a_hit_on_a_mob_of_another_level_waits_and_is_given_up_after_a_while() {
+        let mut hit = BodyHit { entity: 1, damage: 2.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: None, misses: 0 };
+        for misses in 1..=MAX_MISSES {
+            hit = later(hit).expect("still waiting");
+            assert_eq!((hit.entity, hit.damage, hit.misses), (1, 2.0, misses));
+        }
+        assert!(later(hit).is_none());
     }
 
     #[test]
@@ -978,6 +1041,18 @@ mod damage_model_tests {
             &|_| None,
             &|item| crate::engine::weapon_profiles::item_damage_type(item, &profiles, &bindings, &Default::default()),
         )
+    }
+
+    #[test]
+    fn a_hit_in_another_level_marks_the_part_and_hurts_nothing() {
+        let hit = BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: Some("torso".into()), misses: 0 };
+        let (whole, mut marked) = (cow(), cow());
+        assert!(mark_only(&mut marked, swing("minecraft:iron_sword"), &hit, 7));
+        assert_ne!(marked, whole);
+        for part in &mut marked.parts {
+            part.marks = 0;
+        }
+        assert_eq!(marked, whole, "only the mark differs");
     }
 
     #[test]
