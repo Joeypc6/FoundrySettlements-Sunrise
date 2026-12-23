@@ -24,6 +24,14 @@ struct Scan {
 #[derive(Clone, Debug, Default)]
 pub struct StationScans(RefCell<HashMap<String, Scan>>);
 
+/// What a table, stockpile, sewing or furnace job is making.
+pub(crate) fn hand_item(key: &JobKey) -> Option<&str> {
+    match key {
+        JobKey::Make { item } | JobKey::Prepare { item } | JobKey::Craft { item } | JobKey::Sew { item } => Some(item),
+        _ => None,
+    }
+}
+
 /// A question waiting to be shown to the colony's managers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CraftAsk {
@@ -114,11 +122,16 @@ impl Camp {
         out
     }
 
+    /// Whether a colonist, or a furnace one loaded, is already making `item` outside the craft jobs.
+    pub(crate) fn hand_crafting(&self, w: &dyn World, item: &str) -> bool {
+        self.rt.claims.keys().any(|key| hand_item(key) == Some(item)) || self.machine_owes(w, item)
+    }
+
     /// What the orders lack that colonists may make: asks once per item, then crafts it from stock.
     pub(crate) fn plan_permitted_crafts(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         self.rt.craft_cache.clear();
         let mut missing = Counts::new();
-        for (item, n) in self.rt.build_supply.missing_items().filter(|(i, n)| *n > 0 && super::blueprint::made(i).is_none()) {
+        for (item, n) in self.rt.build_supply.missing_items().filter(|(i, n)| *n > 0 && super::blueprint::made(i).is_none() && !self.craft_jobs.iter().any(|j| j.item == *i)) {
             *missing.entry(item.to_owned()).or_default() += n;
         }
         if missing.is_empty() {

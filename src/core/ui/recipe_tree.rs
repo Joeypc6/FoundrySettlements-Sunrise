@@ -8,7 +8,7 @@ use crate::core::camp::{Camp, TaskKind};
 use crate::core::craft_permission::Answer;
 use crate::core::jobs::JobKey;
 use crate::core::modules::{Scope, item_name};
-use crate::core::recipes::plan::{Allocation, Blocker, Machine, PartialNode, Plan, Preview, Source, Stack, preview};
+use crate::core::recipes::plan::{Allocation, Blocker, Machine, PartialNode, Plan, Preview, Source, Stack, preview, stations_wanted};
 use crate::core::recipes::jobs::{CraftJob, Requester};
 use crate::core::recipes::{BlockId, Ingredient, Metadata, RecipeRegistry, TagMembership};
 use crate::core::screens::{Click, Screen};
@@ -21,9 +21,6 @@ use std::time::Duration;
 pub const MAX_AMOUNT: u32 = 1000;
 /// The planner runs on the server thread, so it gets half a tick.
 const PLAN_BUDGET: Duration = Duration::from_millis(25);
-/// How deep the station search follows recipe inputs.
-const STATION_DEPTH: usize = 8;
-const STATION_IDS: usize = 500;
 
 /// What a tree is about, by stable ids so a redraw never shows another item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,7 +44,7 @@ pub enum Offer {
     Nothing,
     /// The plan works: the player may order it.
     Order,
-    /// A job already makes it; `cancel` names a player's order.
+    /// Someone already makes it; `cancel` names a player's order.
     Making { cancel: Option<u32> },
 }
 
@@ -92,58 +89,11 @@ pub fn gather(camp: &Camp, w: &dyn World, registry: Option<&RecipeRegistry>, tar
     let (rows, works) = tree_rows(camp, registry, &item, amount, &stock, &machines);
     let offer = match job {
         Some(job) => Offer::Making { cancel: cancellable(job) },
+        None if camp.hand_crafting(w, &item) => Offer::Making { cancel: None },
         None if works => Offer::Order,
         None => Offer::Nothing,
     };
     Some(MakeLive { item, amount, rows, offer })
-}
-
-fn ids(registry: &RecipeRegistry, ingredient: &Ingredient, out: &mut BTreeSet<String>) {
-    let generation = registry.graph().generation;
-    let members = match ingredient {
-        Ingredient::Item { id, .. } | Ingredient::Fluid { id, .. } => {
-            out.insert(id.clone());
-            return;
-        }
-        Ingredient::ItemTag(tag) => registry.resolve_item_tag(generation, tag),
-        Ingredient::FluidTag(tag) => registry.resolve_fluid_tag(generation, tag),
-        Ingredient::AnyOf(parts) | Ingredient::AllOf(parts) => {
-            parts.iter().for_each(|p| ids(registry, p, out));
-            return;
-        }
-        Ingredient::Difference { base, .. } => return ids(registry, base, out),
-        Ingredient::Unknown => return,
-    };
-    if let Ok(TagMembership::Members(members)) = members {
-        out.extend(members.iter().cloned());
-    }
-}
-
-/// The station kinds of every recipe that can feed `item`, so only those are searched for.
-pub fn stations_wanted(registry: &RecipeRegistry, item: &str) -> BTreeSet<String> {
-    let mut seen: BTreeSet<String> = [item.to_owned()].into();
-    let mut frontier = seen.clone();
-    let mut stations = BTreeSet::new();
-    for _ in 0..STATION_DEPTH {
-        let mut next = BTreeSet::new();
-        for recipe in &registry.graph().recipes {
-            let feeds = recipe.outputs.iter().flatten().any(|o| matches!(&o.ingredient, Ingredient::Item { id, .. } | Ingredient::Fluid { id, .. } if frontier.contains(id)));
-            if !feeds {
-                continue;
-            }
-            stations.extend(recipe.station.iter().map(|s| s.0.clone()));
-            for input in recipe.inputs.iter().flatten() {
-                ids(registry, &input.ingredient, &mut next);
-            }
-        }
-        next.retain(|id| !seen.contains(id));
-        if next.is_empty() || seen.len() >= STATION_IDS {
-            break;
-        }
-        seen.extend(next.iter().cloned());
-        frontier = next;
-    }
-    stations
 }
 
 fn k(key: &str) -> Txt {

@@ -54,6 +54,9 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 
 #[derive(Default)]
 struct Mock {
+    /// How often a block was read, and what was put one item to a slot.
+    block_reads: std::cell::Cell<u64>,
+    apart: Vec<(String, u32)>,
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
@@ -585,6 +588,7 @@ impl World for Mock {
         self.roofed.contains(&p).then_some(false)
     }
     fn block(&self, p: Pos) -> BlockView {
+        self.block_reads.set(self.block_reads.get() + 1);
         self.blocks.get(&p).cloned().unwrap_or(if p[1] < 64 {
             BlockView::Block { id: "minecraft:dirt".into(), mature: false }
         } else {
@@ -721,6 +725,10 @@ impl World for Mock {
         let n = n.min(*worn);
         *worn -= n;
         self.take(c, from, f, item, n)
+    }
+    fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.apart.push((item.to_owned(), n));
+        self.put(c, to, face, item, n)
     }
     fn put(&mut self, c: ColonistId, to: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         if part_spoil::is_loose_part(item) {

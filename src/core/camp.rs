@@ -741,6 +741,8 @@ pub struct Runtime {
     pub stations: Vec<Pos>,
     pub smelters: Vec<Pos>,
     pub tables: Vec<Pos>,
+    /// #709: machine-run blocks the last scan saw, with their kind.
+    pub slot_machines: Vec<(Pos, &'static str)>,
     pub desks: Vec<Pos>,
     /// Fires burning in the camp.
     pub fires: Vec<Pos>,
@@ -3177,6 +3179,7 @@ impl Camp {
         let mut benches: Vec<Pos> = vec![];
         let mut production: Vec<(Pos, String)> = vec![];
         let mut graves: Vec<Pos> = vec![];
+        let mut slot_machines = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         let mut animal_spots = vec![];
         // FIRE-F4: the alarm sounds every bell the scan sees.
@@ -3189,6 +3192,9 @@ impl Camp {
                         continue;
                     }
                     if let BlockView::Block { id, .. } = w.block(p) {
+                        if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
+                            slot_machines.push((p, *kind));
+                        }
                         let id = super::blueprint::acts_as(&id).to_owned();
                         if super::workstation_rule::is_production(&id) {
                             production.push((p, id.clone()));
@@ -3313,6 +3319,7 @@ impl Camp {
         self.rt.stations = stations;
         self.rt.smelters = smelters;
         self.rt.tables = tables;
+        self.rt.slot_machines = slot_machines;
         self.rt.desks = desks;
         self.rt.fires = fires;
         self.rt.fight.bells = bells;

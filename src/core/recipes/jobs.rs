@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::plan::{self, Allocation, Machine, Preview, Source, Stack};
+use super::plan::{self, Allocation, Machine, Preview, Source, Stack, stations_wanted};
 use super::run::{MachineBatch, SLOT_MACHINES};
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe as GraphRecipe, RecipeRegistry};
 use crate::core::camp::{Camp, TaskKind};
+use crate::core::craft_orders::hand_item;
 use crate::core::craft_permission::Answer;
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::modules::{RequestKind, RequestSource, RequestStatus, Scope, hut_needs};
@@ -24,6 +25,8 @@ const MAX_JOBS: usize = 8;
 /// The most runs one hand step or machine batch takes; a bigger plan step is split.
 const MAX_BATCH_RUNS: usize = 64;
 const MAX_OPEN_RUNS: usize = 16;
+/// The most runs of one machine kind a job holds at once; two keeps a mold in the machine between them.
+const MAX_JOB_RUNS: usize = 2;
 const TABLE: &str = "minecraft:crafting_table";
 const STONECUTTER: &str = "minecraft:stonecutter";
 const BREAD: &str = "minecraft:bread";
@@ -84,6 +87,14 @@ impl CraftJob {
             StepKind::Hand { output, .. } => output == item,
             StepKind::Machine { batch, .. } => batch.outputs.iter().any(|(i, _)| i == item),
         })
+    }
+
+    fn open_runs(&self, machine: &str) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| !s.done)
+            .filter(|s| matches!(&s.kind, StepKind::Machine { batch, run: Some(_) } if batch.machine == machine))
+            .count()
     }
 
     fn ready(&self, step: usize) -> bool {
@@ -416,24 +427,24 @@ fn tool_items(kind: ToolKind) -> Vec<String> {
 }
 
 impl Camp {
-    fn craft_stations(&self, w: &dyn World) -> Vec<Machine> {
-        let mut kinds = Vec::new();
-        if !self.rt.tables.is_empty() {
-            kinds.push(TABLE);
-        }
-        if self.block_station_at(w, STONECUTTER, &mut None).is_some() {
-            kinds.push(STONECUTTER);
-        }
-        kinds.extend(SLOT_MACHINES.into_iter().map(|m| m.0).filter(|kind| {
-            self.machines_of(w, kind)
-                .into_iter()
-                .any(|p| w.container(p).is_some())
-        }));
-        kinds
+    /// The station kinds of `wanted` the camp has.
+    fn craft_stations(&self, w: &dyn World, wanted: BTreeSet<String>) -> Vec<Machine> {
+        wanted
             .into_iter()
+            .filter(|kind| match kind.as_str() {
+                TABLE => !self.rt.tables.is_empty(),
+                STONECUTTER => self.block_station_at(w, STONECUTTER, &mut None).is_some(),
+                other => {
+                    SLOT_MACHINES.iter().any(|m| m.0 == other)
+                        && self
+                            .machines_of(w, other)
+                            .into_iter()
+                            .any(|p| w.container(p).is_some())
+                }
+            })
             .map(|k| Machine {
-                id: k.to_owned(),
-                kind: BlockId(k.to_owned()),
+                id: k.clone(),
+                kind: BlockId(k),
             })
             .collect()
     }
@@ -446,13 +457,17 @@ impl Camp {
         count: u32,
         requester: Requester,
     ) -> Result<u32, CraftError> {
-        if self.craft_jobs.iter().any(|j| j.item == item) {
+        if self.craft_jobs.iter().any(|j| j.item == item) || self.hand_crafting(w, item) {
             return Err(CraftError::Open);
         }
         if self.craft_jobs.len() >= MAX_JOBS {
             return Err(CraftError::TooMany);
         }
         let registry = w.recipe_registry().ok_or(CraftError::NoRecipes)?;
+        let wanted = stations_wanted(&registry, item);
+        if wanted.is_empty() {
+            return Err(CraftError::NoPlan);
+        }
         let exact = Metadata::Exact {
             components: None,
             damage: None,
@@ -474,7 +489,7 @@ impl Camp {
             metadata: Metadata::IdOnly,
         };
         let generation = registry.graph().generation;
-        let stations = self.craft_stations(w);
+        let stations = self.craft_stations(w, wanted);
         let Preview::Executable(plan) = plan::preview(
             Some(&registry),
             generation,
@@ -710,28 +725,29 @@ impl Camp {
             .sum()
     }
 
-    fn request_need(&mut self, w: &dyn World, item: &str, count: u32) {
-        if !self.craft_jobs.iter().any(|j| j.makes(item)) {
+    fn request_need(&mut self, w: &dyn World, item: &str, count: u32, board: &[Job]) {
+        if !self.craft_jobs.iter().any(|j| j.makes(item))
+            && !board.iter().any(|j| hand_item(&j.key) == Some(item))
+        {
             self.request_build_craft(w, item, count);
         }
     }
 
     /// Tools and food the colony lacks, put on the same path as a build's missing items.
-    fn request_needed_crafts(&mut self, w: &dyn World) {
+    fn request_needed_crafts(&mut self, w: &dyn World, board: &[Job]) {
         if self.colonists.is_empty()
             || self.rt.stockpiles.is_empty()
             || w.recipe_registry().is_none()
         {
             return;
         }
-        self.request_tool_crafts(w);
         let mut have = Counts::new();
         for &p in &self.rt.stockpiles {
             for (item, n) in w.container(p).unwrap_or_default() {
                 *have.entry(item).or_default() += n;
             }
         }
-        let asked: Vec<(String, u32)> = self
+        let asked: Vec<(RequestKind, String, u32)> = self
             .modules
             .board
             .list(Scope::Open)
@@ -746,42 +762,56 @@ impl Camp {
                 hut_needs(self, hut, &have)
                     .into_iter()
                     .find(|need| need.0 == r.item)
-                    .map(|need| (r.item.clone(), need.2))
+                    .map(|need| (r.kind, r.item.clone(), need.2))
             })
             .collect();
-        for (item, short_by) in asked {
-            self.request_need(w, &item, short_by);
-        }
-        let meals = self.cooked_meals(w);
-        let cooking = !self.rt.stations.is_empty()
-            && COOKABLE.iter().any(|(raw, _)| self.stock(w, raw) > 0);
-        if meals < self.meal_target && !cooking && !self.diet.forbids(BREAD) {
-            self.request_need(w, BREAD, (self.meal_target - meals).min(BREAD_BATCH));
-        }
-    }
-
-    /// Tools the camp asked for that the table planner can't make from direct ingredients.
-    fn request_tool_crafts(&mut self, w: &dyn World) {
-        let wanted: Vec<ToolKind> = self
+        let mut tools: BTreeSet<ToolKind> = self
             .rt
             .tool_demand
             .iter()
             .filter(|(_, n)| **n > 0)
             .map(|(kind, _)| *kind)
             .collect();
+        for (kind, item, short_by) in asked {
+            match ToolKind::ALL.into_iter().find(|k| k.matches(&item)) {
+                Some(tool) if kind == RequestKind::Tool => {
+                    tools.insert(tool);
+                }
+                _ => self.request_need(w, &item, short_by, board),
+            }
+        }
+        self.request_tool_crafts(w, tools, board);
+        let meals = self.cooked_meals(w);
+        let cooking = !self.rt.stations.is_empty()
+            && COOKABLE.iter().any(|(raw, _)| self.stock(w, raw) > 0);
+        if meals < self.meal_target && !cooking && !self.diet.forbids(BREAD) {
+            let short_by = (self.meal_target - meals).min(BREAD_BATCH);
+            self.request_need(w, BREAD, short_by, board);
+        }
+    }
+
+    /// Wanted tools the table planner can't make from direct ingredients, gated by its research.
+    fn request_tool_crafts(&mut self, w: &dyn World, wanted: BTreeSet<ToolKind>, board: &[Job]) {
+        if !self.research.has("Metallurgy") {
+            return;
+        }
         let now = self.rt.last_tick.unwrap_or(0);
         for kind in wanted {
             let stored = self.rt.stockpiles.iter().any(|&p| {
                 w.container(p)
                     .is_some_and(|c| c.keys().any(|item| kind.matches(item)))
             });
-            let tabled = self.research.has("Metallurgy")
-                && !self.rt.tables.is_empty()
-                && self.tool_recipe(w, kind).is_some();
+            let tabled = !self.rt.tables.is_empty() && self.tool_recipe(w, kind).is_some();
             let ordered = self.craft_jobs.iter().any(|j| kind.matches(&j.item));
+            let in_hand = board
+                .iter()
+                .map(|j| &j.key)
+                .chain(self.rt.claims.keys())
+                .filter_map(hand_item)
+                .any(|item| kind.matches(item));
             let key = format!("tool:{}", kind.name());
             let waiting = self.rt.craft_retry.get(&key).is_some_and(|&t| t > now);
-            if stored || tabled || ordered || waiting {
+            if stored || tabled || ordered || in_hand || waiting {
                 continue;
             }
             for item in tool_items(kind) {
@@ -795,7 +825,7 @@ impl Camp {
     }
 
     pub(crate) fn plan_craft_jobs(&mut self, w: &dyn World, board: &mut Vec<Job>) {
-        self.request_needed_crafts(w);
+        self.request_needed_crafts(w, board);
         for j in 0..self.craft_jobs.len() {
             for k in 0..self.craft_jobs[j].steps.len() {
                 if !self.craft_jobs[j].ready(k) {
@@ -803,7 +833,9 @@ impl Camp {
                 }
                 match self.craft_jobs[j].steps[k].kind.clone() {
                     StepKind::Machine { batch, run: None } => {
-                        if self.machine_runs.len() < MAX_OPEN_RUNS {
+                        if self.machine_runs.len() < MAX_OPEN_RUNS
+                            && self.craft_jobs[j].open_runs(&batch.machine) < MAX_JOB_RUNS
+                        {
                             let id = self.start_machine_run(batch.clone());
                             self.craft_jobs[j].steps[k].kind = StepKind::Machine {
                                 batch,

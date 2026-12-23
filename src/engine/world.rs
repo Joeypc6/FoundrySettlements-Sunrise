@@ -1414,6 +1414,56 @@ fn uses_left(host: &dyn Host, res: &ItemResource) -> Option<u32> {
 }
 
 impl SunriseWorld<'_, '_> {
+    /// Moves up to `n` of `item` from cargo into the container; `apart`: one to each empty slot.
+    fn put_stacks(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32, apart: bool) -> Result<u32, Reason> {
+        // TS4: no container takes a body part.
+        if crate::core::part_spoil::is_loose_part(item) {
+            return Err(Reason::Refused("no container takes a body part".into()));
+        }
+        let level = self.level;
+        let Some(uuid) = self.uuids.get(&c).copied() else { return Err(Reason::Unloaded) };
+        let host = &mut **self.host.get_mut();
+        let cap = level.capability(host, &ITEMS, to, direction(face)).ok_or(Reason::NoStation)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let mut moved = 0;
+        let mut emptied = Vec::new();
+        for (i, stack) in cargo.stacks.iter_mut().enumerate() {
+            if moved >= n {
+                break;
+            }
+            if super::state::logical_item_id(host, &ItemResource::of(stack)).as_deref() != Some(item) {
+                continue;
+            }
+            let res = ItemResource::of(stack);
+            let want = (n - moved).min(stack.count());
+            let got = host.transaction(|h, tx| {
+                if !apart {
+                    return cap.insert(h, tx, &res, want).map_err(|_| ());
+                }
+                let mut got = 0;
+                for slot in 0..cap.size(h) {
+                    if got < want && cap.amount(h, slot) == 0 {
+                        got += cap.insert_at(h, tx, slot, &res, 1).map_err(|_| ())?;
+                    }
+                }
+                Ok::<u32, ()>(got)
+            }).unwrap_or(0);
+            if got > 0 {
+                moved += got;
+                // `set_count(0)` is refused (a stack is never empty): drop the stack instead.
+                if got >= stack.count() {
+                    emptied.push(i);
+                } else {
+                    let _ = stack.set_count(stack.count() - got);
+                }
+            }
+        }
+        for i in emptied.into_iter().rev() {
+            cargo.stacks.remove(i);
+        }
+        Ok(moved)
+    }
+
     fn contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
@@ -2128,41 +2178,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
-        // TS4: no container takes a body part.
-        if crate::core::part_spoil::is_loose_part(item) {
-            return Err(Reason::Refused("no container takes a body part".into()));
-        }
-        let level = self.level;
-        let Some(uuid) = self.uuids.get(&c).copied() else { return Err(Reason::Unloaded) };
-        let host = &mut **self.host.get_mut();
-        let cap = level.capability(host, &ITEMS, to, direction(face)).ok_or(Reason::NoStation)?;
-        let cargo = self.cargo.entry(uuid).or_default();
-        let mut moved = 0;
-        let mut emptied = Vec::new();
-        for (i, stack) in cargo.stacks.iter_mut().enumerate() {
-            if moved >= n {
-                break;
-            }
-            if super::state::logical_item_id(host, &ItemResource::of(stack)).as_deref() != Some(item) {
-                continue;
-            }
-            let res = ItemResource::of(stack);
-            let want = (n - moved).min(stack.count());
-            let got = host.transaction(|h, tx| cap.insert(h, tx, &res, want).map_err(|_| ())).unwrap_or(0);
-            if got > 0 {
-                moved += got;
-                // `set_count(0)` is refused (a stack is never empty): drop the stack instead.
-                if got >= stack.count() {
-                    emptied.push(i);
-                } else {
-                    let _ = stack.set_count(stack.count() - got);
-                }
-            }
-        }
-        for i in emptied.into_iter().rev() {
-            cargo.stacks.remove(i);
-        }
-        Ok(moved)
+        self.put_stacks(c, to, face, item, n, false)
+    }
+
+    fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        self.put_stacks(c, to, face, item, n, true)
     }
 
     fn place(&mut self, c: ColonistId, pos: Pos, item: &str, yaw: Option<f32>, props: &[(String, String)]) -> Result<(), Reason> {
