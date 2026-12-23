@@ -4555,7 +4555,6 @@
   "message.foundry_settlements.order_unloaded": "That block is not loaded.",
   "message.foundry_settlements.order_nothing": "There is nothing to break there.",
   "message.foundry_settlements.order_occupied": "That cell is not empty.",
-  "message.foundry_settlements.order_added": "Block order #%s: %s %s at %s %s %s.",
   "message.foundry_settlements.order_area_big": "That area holds %s blocks; the limit is %s.",
   "message.foundry_settlements.order_overworld": "Block orders work in the overworld only.",
   "message.foundry_settlements.order_look": "Look at a block within reach, or give a position.",
@@ -4766,5 +4765,9 @@
   "guide.foundry_settlements.medicine.4": "With no doctor free or near, a colonist with Doctoring 8 tends its own wounds; below that it only stops the bleeding. A rescued survivor is tended in bed.",
   "ui.foundry_settlements.activity_tending_guest": "Tending a guest",
   "screen.foundry_settlements.pen_grass": "Grass to eat",
-  "status.foundry_settlements.hive_nearby": "Keeping away from the hive"
+  "status.foundry_settlements.hive_nearby": "Keeping away from the hive",
+  "message.foundry_settlements.order_added_break": "Block order #%s: break %s at %s %s %s.",
+  "message.foundry_settlements.order_added_place": "Block order #%s: place %s at %s %s %s.",
+  "ui.foundry_settlements.work_cant_hands": "Can't do: no working hand",
+  "ui.foundry_settlements.work_cant_fire": "Can't do: pyromaniac"
 }
