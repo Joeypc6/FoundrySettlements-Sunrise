@@ -13,6 +13,9 @@ pub const BOWS: [&str; 3] = [
     "foundry_settlements:short_bow",
 ];
 
+/// Ticks between two reads of the bow recipes.
+const RECIPES_EVERY: u64 = 1200;
+
 /// The registered item behind a counted id.
 pub fn native_id(item: &str) -> &str {
     if BOWS.contains(&item) {
@@ -28,7 +31,7 @@ fn is_bow(w: &dyn World, item: &str) -> bool {
 
 impl Camp {
     /// One bow at a time, while a hunter lacks one and none is spare.
-    pub(crate) fn plan_fletching(&self, w: &dyn World, board: &mut Vec<Job>) {
+    pub(crate) fn plan_fletching(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let Some(at) = self
             .workplaces
             .iter()
@@ -89,19 +92,32 @@ impl Camp {
         {
             return;
         }
-        let recipe = BOWS
-            .into_iter()
-            .filter(|bow| self.crafting.answer(bow) != Some(Answer::Refused))
-            .find_map(|bow| {
-                w.recipes_making(bow).into_iter().find(|c| {
-                    c.station == Station::Table
-                        && c.recipe
-                            .inputs
-                            .iter()
-                            .all(|(item, n)| self.stock(w, item) >= *n)
-                })
-            })
-            .map(|c| c.recipe);
+        // Reading them walks every recipe of the game, so not on each pass.
+        let now = w.time();
+        if self
+            .rt
+            .bow_recipes
+            .as_ref()
+            .is_none_or(|(at, _)| now < *at || now - at >= RECIPES_EVERY)
+        {
+            let recipes = BOWS
+                .into_iter()
+                .flat_map(|bow| w.recipes_making(bow))
+                .filter(|c| c.station == Station::Table)
+                .map(|c| c.recipe)
+                .collect();
+            self.rt.bow_recipes = Some((now, recipes));
+        }
+        let recipe = self
+            .rt
+            .bow_recipes
+            .iter()
+            .flat_map(|(_, all)| all)
+            .find(|r| {
+                self.crafting.answer(&r.output) != Some(Answer::Refused)
+                    && r.inputs.iter().all(|(item, n)| self.stock(w, item) >= *n)
+            });
+        let recipe = recipe.cloned();
         if let Some(recipe) = recipe {
             let key = JobKey::Make {
                 item: recipe.output.clone(),

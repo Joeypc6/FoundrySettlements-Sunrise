@@ -154,7 +154,7 @@ fn fletcher_world() -> (Mock, Camp) {
     (m, camp)
 }
 
-fn planned(camp: &Camp, m: &Mock) -> Vec<String> {
+fn planned(camp: &mut Camp, m: &Mock) -> Vec<String> {
     let mut board = Vec::new();
     camp.plan_fletching(m, &mut board);
     board
@@ -168,26 +168,26 @@ fn planned(camp: &Camp, m: &Mock) -> Vec<String> {
 
 #[test]
 fn the_fletcher_makes_the_strongest_bow_the_stock_allows() {
-    let (mut m, camp) = fletcher_world();
-    assert_eq!(planned(&camp, &m), [SHORT_BOW]);
+    let (mut m, mut camp) = fletcher_world();
+    assert_eq!(planned(&mut camp, &m), [SHORT_BOW]);
     stock(&mut m, "minecraft:iron_block", 2);
-    assert_eq!(planned(&camp, &m), [BOWS[0]]);
+    assert_eq!(planned(&mut camp, &m), [BOWS[0]]);
 }
 
 #[test]
 fn no_bow_is_made_without_a_hut_a_need_or_a_yes() {
     let (mut m, mut camp) = fletcher_world();
     camp.answer_craft(SHORT_BOW, Some(craft_permission::Answer::Refused));
-    assert!(planned(&camp, &m).is_empty());
+    assert!(planned(&mut camp, &m).is_empty());
     camp.answer_craft(SHORT_BOW, None);
     stock(&mut m, SHORT_BOW, 1);
-    assert!(planned(&camp, &m).is_empty());
+    assert!(planned(&mut camp, &m).is_empty());
     m.containers.get_mut(&STOCK).unwrap().remove(SHORT_BOW);
     camp.colonists[0].hired = Some(Work::Farm);
-    assert!(planned(&camp, &m).is_empty());
+    assert!(planned(&mut camp, &m).is_empty());
     camp.colonists[0].hired = Some(Work::Hunt);
     camp.workplaces.clear();
-    assert!(planned(&camp, &m).is_empty());
+    assert!(planned(&mut camp, &m).is_empty());
 }
 
 #[test]
