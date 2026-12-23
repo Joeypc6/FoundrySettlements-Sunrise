@@ -299,6 +299,7 @@ mod tests {
 
     #[test]
     fn a_dying_carrier_queues_its_load_once() {
+        let _q = crate::engine::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         let mut data = AnimalData { pack_key: pack_key_of(77), ..Default::default() };
         assert_eq!(carrier_of(data.pack_key), 77);
@@ -312,6 +313,7 @@ mod tests {
 
     #[test]
     fn queued_drops_deduplicate_and_reset() {
+        let _q = crate::engine::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         queue_drop(0, [1.0, 2.0, 3.0], None);
         assert!(DROPS.lock().unwrap().is_empty());
