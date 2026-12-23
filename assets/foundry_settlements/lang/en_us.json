@@ -3292,7 +3292,6 @@
   "message.foundry_settlements.pvp_ransom_refunded": "%s no longer exists; %s silver was returned.",
   "message.foundry_settlements.pvp_holding": "You hold %s (captive %s). Ask for a ransom with /foundry ransom demand %s <silver>.",
   "message.foundry_settlements.pvp_demand_queued": "Ransom demand received.",
-  "ui.foundry_settlements.social_pay_ransom_emeralds": "Pay %s emeralds (%s h left)",
   "message.foundry_settlements.mobs_illager_scouts": "Illager scouts have seen %s.",
   "message.foundry_settlements.mobs_old_danger": "Something old and dangerous lies %s. Leave it sealed until you are ready.",
   "message.foundry_settlements.mobs_old_danger_cleared": "The old danger %s is gone. Colonists may go there again.",
@@ -4785,5 +4784,7 @@
   "message.foundry_settlements.caravan_load_full": "The party cannot carry any more.",
   "message.foundry_settlements.caravan_loaded": "Loaded %s %s on the pack animals.",
   "guide.foundry_settlements.caravans.5": "Sales come first and buys use whole lots. Skill and goodwill change prices. Allied colonies ignore goodwill and keep their own stock.",
-  "guide.foundry_settlements.caravans.6": "Commands also work: /foundry expedition markets, offers, market, buy, sell, silver, join and send."
+  "guide.foundry_settlements.caravans.6": "Commands also work: /foundry expedition markets, offers, market, buy, sell, silver, join and send.",
+  "thought.foundry_settlements.raid_paid_off": "Our raid paid off",
+  "thought.foundry_settlements.raid_failed": "Our raid failed"
 }

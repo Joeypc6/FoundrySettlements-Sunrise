@@ -3306,7 +3306,6 @@
   "message.foundry_settlements.pvp_ransom_refunded": "لم تعد %s موجودة؛ أعيدت %s فضة.",
   "message.foundry_settlements.pvp_holding": "أنت تحتجز %s (الأسير %s). اطلب فدية بالأمر /foundry ransom demand %s <silver>.",
   "message.foundry_settlements.pvp_demand_queued": "تم استلام طلب الفدية.",
-  "ui.foundry_settlements.social_pay_ransom_emeralds": "ادفع %s زمردة (بقيت %s ساعة)",
   "message.foundry_settlements.mobs_illager_scouts": "رصد كشافة الإيليجر %s.",
   "message.foundry_settlements.mobs_old_danger": "شيء قديم وخطير يقبع %s. اتركه مختومًا حتى تستعد.",
   "message.foundry_settlements.mobs_old_danger_cleared": "زال الخطر القديم جهة %s. يمكن للمستوطنين الذهاب إلى هناك من جديد.",
@@ -4785,5 +4784,7 @@
   "message.foundry_settlements.caravan_load_full": "لا تستطيع المجموعة حمل المزيد.",
   "message.foundry_settlements.caravan_loaded": "تم تحميل %s %s على حيوانات الحمل.",
   "guide.foundry_settlements.caravans.5": "البيع أولاً والشراء بحصص كاملة. المهارة وحسن النية يغيران الأسعار. المستعمرات الحليفة لا تتأثر بحسن النية وتحتفظ بمخزونها.",
-  "guide.foundry_settlements.caravans.6": "الأوامر تعمل أيضاً: /foundry expedition markets و offers و market و buy و sell و silver و join و send."
+  "guide.foundry_settlements.caravans.6": "الأوامر تعمل أيضاً: /foundry expedition markets و offers و market و buy و sell و silver و join و send.",
+  "thought.foundry_settlements.raid_paid_off": "أتت غارتنا بثمارها",
+  "thought.foundry_settlements.raid_failed": "فشلت غارتنا"
 }

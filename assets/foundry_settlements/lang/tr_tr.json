@@ -3306,7 +3306,6 @@
   "message.foundry_settlements.pvp_ransom_refunded": "%s artık yok; %s gümüş iade edildi.",
   "message.foundry_settlements.pvp_holding": "%s elinde (esir %s). Fidye iste: /foundry ransom demand %s <silver>.",
   "message.foundry_settlements.pvp_demand_queued": "Fidye isteği alındı.",
-  "ui.foundry_settlements.social_pay_ransom_emeralds": "%s zümrüt öde (%s sa kaldı)",
   "message.foundry_settlements.mobs_illager_scouts": "İllager gözcüleri %s yerini gördü.",
   "message.foundry_settlements.mobs_old_danger": "%s yönünde eski ve tehlikeli bir şey yatıyor. Hazır olana kadar mühürlü bırak.",
   "message.foundry_settlements.mobs_old_danger_cleared": "%s yönündeki eski tehlike ortadan kalktı. Koloni sakinleri artık oraya yeniden gidebilir.",
@@ -4785,5 +4784,7 @@
   "message.foundry_settlements.caravan_load_full": "Grup daha fazlasını taşıyamaz.",
   "message.foundry_settlements.caravan_loaded": "Yük hayvanlarına %s %s yüklendi.",
   "guide.foundry_settlements.caravans.5": "Önce satış yapılır, alımlar tam partilerle olur. Beceri ve itibar fiyatları değiştirir. Müttefik koloniler itibara bakmaz ve kendi stoklarını korur.",
-  "guide.foundry_settlements.caravans.6": "Komutlar da çalışır: /foundry expedition markets, offers, market, buy, sell, silver, join ve send."
+  "guide.foundry_settlements.caravans.6": "Komutlar da çalışır: /foundry expedition markets, offers, market, buy, sell, silver, join ve send.",
+  "thought.foundry_settlements.raid_paid_off": "Baskınımız işe yaradı",
+  "thought.foundry_settlements.raid_failed": "Baskınımız başarısız oldu"
 }
