@@ -3,7 +3,7 @@
 //! (assets/foundry_settlements/lang), so the guide is translated with the rest of the mod.
 
 /// Pages in reading order, with how many lines each has.
-pub const PAGES: [(&str, usize); 48] = [
+pub const PAGES: [(&str, usize); 49] = [
     ("start", 4),
     ("zones", 4),
     ("building", 5),
@@ -14,6 +14,7 @@ pub const PAGES: [(&str, usize); 48] = [
     ("food", 5),
     ("gear", 3),
     ("bionics", 5),
+    ("medicine", 5),
     ("burns", 4),
     ("filth", 4),
     ("research", 3),
@@ -154,6 +155,20 @@ mod tests {
                 }
                 assert!(map[format!("guide.foundry_settlements.{name}.{lines}")].is_null(), "{lang} {name} has an unlisted line");
             }
+        }
+    }
+
+    #[test]
+    fn medicine_guide_page_is_complete_in_every_locale() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/foundry_settlements/lang");
+        let lines = PAGES.iter().find(|p| p.0 == "medicine").expect("medicine page").1;
+        for lang in ["en_us.json", "de_de.json", "ar_sa.json", "tr_tr.json"] {
+            let map: Value = serde_json::from_str(&std::fs::read_to_string(root.join(lang)).unwrap()).unwrap();
+            assert!(map["guide.foundry_settlements.medicine"].is_string(), "{lang} title");
+            for n in 0..lines {
+                assert!(map[format!("guide.foundry_settlements.medicine.{n}")].is_string(), "{lang} line {n}");
+            }
+            assert!(map[format!("guide.foundry_settlements.medicine.{lines}")].is_null(), "{lang} has an unlisted line");
         }
     }
 
