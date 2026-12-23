@@ -179,6 +179,9 @@ struct Mock {
     // KIDNAP (end)
     /// RAIDS R2: the raid runtime's side of the world.
     raid: RaidMock,
+    /// EV15: who stands in the world, and what was done to them.
+    living: Vec<(u128, Vec3)>,
+    crushed: Vec<(u128, f32)>,
     struck: Vec<(ColonistId, ColonistId, f32)>,
     player_hits: Vec<f32>,
     player: Option<Vec3>,
@@ -413,6 +416,12 @@ impl World for Mock {
     }
     fn raider_hits(&mut self, uuid: u128) -> Vec<downed_fate::HitCtx> {
         self.raid.hits.remove(&uuid).unwrap_or_default()
+    }
+    fn living_in(&self, _min: Pos, _max: Pos) -> Vec<(u128, Vec3)> {
+        self.living.clone()
+    }
+    fn raider_hurt(&mut self, uuid: u128, amount: f32) {
+        self.crushed.push((uuid, amount));
     }
     fn raider_down(&mut self, uuid: u128, down: bool) {
         if down {
@@ -4807,6 +4816,7 @@ mod smith_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
+mod event_tick_tests;
 
 #[test]
 fn taint_stays_with_its_quality() {

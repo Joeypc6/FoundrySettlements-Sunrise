@@ -4766,5 +4766,12 @@
   "guide.foundry_settlements.medicine.4": "إن لم يكن هناك طبيب متاح أو قريب، يعالج المستوطن ذو مهارة الطب 8 جراحه بنفسه، وإلا فيوقف النزف فقط. الناجي الذي تم إنقاذه يعالج في سريره.",
   "ui.foundry_settlements.activity_tending_guest": "يعالج ضيفا",
   "screen.foundry_settlements.pen_grass": "العشب للأكل",
-  "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية"
+  "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية",
+  "recreation.foundry_settlements.feast": "في وليمة المستعمرة",
+  "guide.foundry_settlements.events": "الأحداث",
+  "guide.foundry_settlements.events.0": "تصيب مستعمرتك أحداث عشوائية جيدة ومحايدة وسيئة وأحداث طقس. يأتي أولها بعد 3 إلى 4 أيام من بدء الجدول.",
+  "guide.foundry_settlements.events.1": "ترسل معظم الأحداث رسالة في الدردشة. تبويب الأحداث في دار البلدية يحفظ آخر 30 حدثًا، الأحدث أولًا.",
+  "guide.foundry_settlements.events.2": "/foundry event list يعرض كل الأحداث ومدة انتظارها. للمشغلين: /foundry event fire <id> [here] يشغّل حدثًا، و/foundry event next يعرض التالي.",
+  "guide.foundry_settlements.events.3": "/foundry config: events_enabled وevents_difficulty وevents_min_gap_days (الأيام بين الأخطار الكبيرة) وevents_threat_big وevents_threat_small وevents_good وevents_neutral وevents_weather.",
+  "guide.foundry_settlements.events.4": "events_narrator يحدد الإيقاع: steady (فترات متساوية) أو rising (يتصاعد الخطر في الهدوء حتى يأتي خطر كبير) أو chaotic (فترات عشوائية)."
 }

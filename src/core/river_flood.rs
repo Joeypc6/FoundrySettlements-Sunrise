@@ -1,6 +1,7 @@
 //! EV10: the river flood.
 
 use super::camp::Camp;
+use super::event_structures::{self as es, Boxed};
 use super::{Pos, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
@@ -39,7 +40,12 @@ pub struct FloodEffect {
 }
 
 /// The cells to fill (one above the river surface and any dip beside it) and the rim around them.
-pub fn plan_flood(w: &dyn World, river: Pos) -> (Vec<FloodCell>, Vec<FloodCell>) {
+/// Water stays further than it can run from anything unsafe and from the colony's `protected` areas.
+pub fn plan_flood(
+    w: &dyn World,
+    river: Pos,
+    protected: &[Boxed],
+) -> (Vec<FloodCell>, Vec<FloodCell>) {
     let [rx, level, rz] = river;
     let reach = FLOOD_RADIUS + SPILL;
     let mut keep = BTreeSet::new();
@@ -65,6 +71,12 @@ pub fn plan_flood(w: &dyn World, river: Pos) -> (Vec<FloodCell>, Vec<FloodCell>)
             && !keep
                 .iter()
                 .any(|&(kx, kz): &(i32, i32)| (kx - x).abs() + (kz - z).abs() <= SPILL)
+            && !protected.iter().any(|(lo, hi)| {
+                // Water never climbs, so an area wholly above the flood is out of reach.
+                let dx = (lo[0] - x).max(x - hi[0]).max(0);
+                let dz = (lo[2] - z).max(z - hi[2]).max(0);
+                lo[1] <= level + 1 && dx + dz <= SPILL
+            })
     };
     let cell = |p: Pos| match w.event_flood_probe(p) {
         FloodProbe::Air => Some(FloodCell {
@@ -133,7 +145,7 @@ impl Camp {
         let Some(river) = w.event_flood_river(self.center, RIVER_SEARCH) else {
             return false;
         };
-        let (wet, rim) = plan_flood(w, river);
+        let (wet, rim) = plan_flood(w, river, &es::protected_boxes(self));
         let mut cells: Vec<FloodCell> = wet
             .into_iter()
             .filter(|c| w.event_flood_fill(c.pos))

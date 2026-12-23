@@ -4178,6 +4178,11 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn living_in(&self, min: Pos, max: Pos) -> Vec<(u128, Vec3)> {
+        let mut host = self.host.borrow_mut();
+        super::roof_collapse::living_in(&mut **host, self.level, min, max)
+    }
+
     // ---- guests and trade (RC2, RC3)
     fn guest_spawn(&mut self, name: &str, at: Vec3) -> Result<u128, Reason> {
         let level = self.level;
@@ -4579,6 +4584,19 @@ impl World for SunriseWorld<'_, '_> {
             }
         }
         made
+    }
+
+    fn event_spawn_herd(&mut self, colony: u32, entity: &str, at: Pos, count: u32) -> u32 {
+        if super::animals::def(&**self.host.borrow(), entity).is_none() {
+            return self.spawn_event_mobs(entity, at, count, crate::core::event_registry::MobDisposition::Tame);
+        }
+        let (level, now) = (self.level, self.time);
+        super::animals::tame::event_herd(&mut **self.host.get_mut(), level, colony, entity, at, count, now)
+    }
+
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: crate::core::event_registry::AnimalChange, seed: u64) -> bool {
+        let (level, now) = (self.level, self.time);
+        super::animals::tame::event_wild(&mut **self.host.get_mut(), level, colony, near, radius, change, seed, now)
     }
 
     fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {

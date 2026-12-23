@@ -2511,6 +2511,7 @@ impl Camp {
             self.social(w, now);
             self.body_speeds(w);
         }
+        self.ash_sweep(w, now);
         self.jail_tick(w, now, dt as u32);
         self.faction_tick(now);
         self.trade_tick(w, now);
@@ -4915,6 +4916,7 @@ impl Camp {
             }
             Action::Harvest { pos } => {
                 w.harvest(id, *pos)?;
+                self.blight_harvested(*pos);
                 self.colonists[i].record_harvest(now);
                 Ok(true)
             },
