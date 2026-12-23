@@ -227,7 +227,7 @@ impl Camp {
             (
                 c.queue
                     .iter()
-                    .any(|k| self.effective_priority(c, k.work()).is_none()),
+                    .any(|k| self.job_priority(c, k).is_none()),
                 Bypass::WorkOff,
             ),
         ]
@@ -338,7 +338,7 @@ impl Camp {
             && !self.rt.backoff.contains_key(&j.key)
             && !self.rt.reach.blocks(c.id, j.at)
             && !self.queue_excludes(c.id, &j.key)
-            && self.effective_priority(c, j.key.work()).is_some()
+            && self.job_priority(c, &j.key).is_some()
             && still_open(j, w)
     }
 
@@ -439,8 +439,8 @@ impl Camp {
         };
         let c = &self.colonists[i];
         let (Some(bp), Some(kp)) = (
-            self.effective_priority(c, best.key.work()),
-            self.effective_priority(c, key.work()),
+            self.job_priority(c, &best.key),
+            self.job_priority(c, key),
         ) else {
             return false;
         };
@@ -726,7 +726,7 @@ impl Camp {
                 && held(j)
         });
         let next = next
-            .filter(|j| self.effective_priority(c, j.key.work()).is_some())
+            .filter(|j| self.job_priority(c, &j.key).is_some())
             .map(|j| j.key.clone());
         next.is_some_and(|key| !self.board_beats(i, w, &key))
     }

@@ -1,13 +1,65 @@
 //! Gathering products and hand-feeding (spec 5.3). H2.
 
 use super::data::{AnimalDef, Product, ProductType};
-use super::{AnimalData, hunger};
-use crate::core::camp::{Camp, block_of};
+use super::{AnimalData, Owner, hunger};
+use crate::core::camp::{Camp, Colonist, ZoneKind, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{Counts, Creature, Pos, Reason, Work, World};
+use crate::core::{Counts, Creature, Pos, Reason, Work, World, manhattan};
+use std::collections::BTreeSet;
 
 /// Handling XP awarded for one gather action (spec 5.1).
 pub const XP_GATHER: u32 = 2;
+
+/// How far from a laying animal (outside its pasture) its product still counts as laid.
+const LAID_REACH: i32 = 8;
+
+/// Cold and warm chickens lay their own egg colours where the data map says `minecraft:egg`.
+fn is_laid(result: &str, item: &str) -> bool {
+    result == item || (result == "minecraft:egg" && matches!(item, "minecraft:blue_egg" | "minecraft:brown_egg"))
+}
+
+/// Loose stacks that are a herd or pasture animal's laid product; handlers may collect them as well as haulers.
+pub(crate) fn laid_items(camp: &Camp, w: &dyn World) -> BTreeSet<u64> {
+    let mut out = BTreeSet::new();
+    if !camp.rt.animal_rules.animals {
+        return out;
+    }
+    let herd = camp
+        .herd
+        .iter()
+        .filter(|r| matches!(r.data.owner, Some(Owner::Colony(_))) && r.data.corpse.is_none())
+        .map(|r| (r.kind.as_str(), r.pos, r.pen));
+    let pastured = camp.rt.animals.iter().map(|(zone, a)| (a.kind.as_str(), block_of(a.pos), Some(*zone)));
+    let mut layers = Vec::new();
+    for (kind, pos, pen) in herd.chain(pastured) {
+        let Some(def) = w.animal_def(kind) else { continue };
+        let pen = pen.and_then(|id| camp.zones.iter().find(|z| z.id == id && z.kind == ZoneKind::Pasture));
+        for product in def.products().iter().filter(|p| p.kind == ProductType::Lays) {
+            layers.push((pos, pen, product.result.clone()));
+        }
+    }
+    if layers.is_empty() {
+        return out;
+    }
+    for loose in camp.collectable(w) {
+        let at = block_of(loose.pos);
+        if layers.iter().any(|(pos, pen, result)| is_laid(result, &loose.item) && (manhattan(*pos, at) <= LAID_REACH || pen.is_some_and(|z| z.contains_point(loose.pos)))) {
+            out.insert(loose.handle);
+        }
+    }
+    out
+}
+
+impl Camp {
+    /// `effective_priority` for one job: a laid product's pickup is ranching work as much as hauling.
+    pub(crate) fn job_priority(&self, c: &Colonist, key: &JobKey) -> Option<u8> {
+        let own = self.effective_priority(c, key.work());
+        match key {
+            JobKey::Collect { handle } if self.rt.laid_items.contains(handle) => own.into_iter().chain(self.effective_priority(c, Work::Ranch)).min(),
+            _ => own,
+        }
+    }
+}
 
 /// Dwell ticks for the `GatherProduct` stage.
 const GATHER_DWELL: u32 = 20;

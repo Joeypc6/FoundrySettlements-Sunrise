@@ -970,6 +970,8 @@ pub struct Runtime {
     pub carried_animal: HashMap<u64, ColonistId>,
     pub butcher_tables: Vec<Pos>,
     pub animal_beds: Vec<Pos>,
+    /// Loose stacks that are laid animal products (`animals::gather::laid_items`).
+    pub laid_items: std::collections::BTreeSet<u64>,
     pub animal_spots: Vec<Pos>,
     pub feed_troughs: Vec<Pos>,
     pub feeding_spots: Vec<Pos>,
@@ -1253,6 +1255,9 @@ pub struct Camp {
     /// Tamed and marked animals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub herd: Vec<super::animals::HerdAnimal>,
+    /// Player-owned animals whose owner asked the colonists to slaughter them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub player_slaughter: Vec<super::animals::herd::SlaughterOrder>,
     /// Pen settings by pasture zone id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pens: BTreeMap<u32, super::animals::Pen>,
@@ -1476,6 +1481,7 @@ impl Camp {
             filth: Default::default(),
             colony_id: 0,
             herd: Vec::new(),
+            player_slaughter: Vec::new(),
             pens: BTreeMap::new(),
             troughs: Default::default(),
             infected: Vec::new(),
@@ -6077,7 +6083,7 @@ impl Camp {
             .filter(|j| self.permitted(c, j))
             .filter(|j| self.claim_allows(c, j))
             .filter_map(|j| {
-                Some((self.effective_priority(c, j.key.work())?, j))
+                Some((self.job_priority(c, &j.key)?, j))
             })
             .min_by_key(|(p, j)| {
                 let work = j.key.work();

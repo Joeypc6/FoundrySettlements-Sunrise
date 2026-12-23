@@ -294,6 +294,8 @@ pub struct Live {
     pub golems: usize,
     pub herd: Vec<super::animals::ui_tab::HerdLive>,
     pub wild: Vec<super::animals::ui_tab::WildLive>,
+    /// Grazeable columns per pasture zone, for the Pens page.
+    pub pen_grass: Vec<(u32, u32)>,
     /// The animal the open animal window shows.
     pub animal: Option<super::animals::ui_animal::AnimalLive>,
     /// Kinds in the herd and the herder hut each belongs to, for a hut's Animals page.
