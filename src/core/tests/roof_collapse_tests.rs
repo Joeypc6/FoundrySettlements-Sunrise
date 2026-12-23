@@ -2,7 +2,8 @@ use super::{CENTER, Mock, block, camp_with};
 use crate::core::blueprint::{Blueprint, Part};
 use crate::core::camp::BuildOrder;
 use crate::core::construction::Kind;
-use crate::core::roof_collapse::WARNING_TICKS;
+use crate::core::mobs::enderman::TERRAIN_KEY;
+use crate::core::roof_collapse::{DAMAGE, WARNING_TICKS};
 use crate::core::{BlockView, Pos, World};
 
 /// A 13x13 room (one unsupported middle cell) pasted beside the camp centre.
@@ -122,4 +123,26 @@ fn a_pillar_put_up_in_time_saves_the_roof() {
     camp.roof_collapse_step(&mut m, now + WARNING_TICKS);
     assert_ne!(m.block(middle), BlockView::Air);
     assert!(camp.trade.events.sagging_roof.is_none());
+}
+
+#[test]
+fn whoever_else_is_under_it_is_hurt_and_a_roof_nobody_drew_gets_a_repair_order() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    m.time = 1_000;
+    m.raid.on = true;
+    let (bounds, middle) = hall(&mut m);
+    camp.note_pasted(bounds, 0);
+    camp.update_rooms(&m);
+    let feet = [f64::from(middle[0]) + 0.5, f64::from(middle[1] - 2), f64::from(middle[2]) + 0.5];
+    let colonist = camp.colonists[0].uuid;
+    // A guest, raider, player or animal; a colonist (hurt through its body); one outside the fall.
+    m.living = vec![(900, feet), (colonist, feet), (901, [feet[0] + 40.0, feet[1], feet[2]])];
+    let now = m.time();
+    camp.fire_event_by_id(&mut m, now, "roof_collapse", None).unwrap();
+    camp.roof_collapse_step(&mut m, now + WARNING_TICKS);
+    assert_eq!(m.crushed, vec![(900, DAMAGE)]);
+    assert_eq!(camp.damage.get(middle).map(|g| g.building), Some(TERRAIN_KEY));
+    assert!(camp.repair_building(TERRAIN_KEY));
+    assert!(camp.orders.iter().any(|o| o.ghosts && !o.done && o.origin == middle));
 }

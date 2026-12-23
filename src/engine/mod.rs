@@ -122,6 +122,7 @@ pub mod recipes;
 pub mod resync;
 pub mod radio_telegraph;
 pub mod roads;
+pub mod roof_collapse;
 pub mod rooms;
 pub mod screens;
 pub mod sculpture_keep;

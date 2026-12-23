@@ -1747,6 +1747,11 @@ pub trait World {
         let _ = (pos, open);
     }
 
+    /// Living things, players too, whose box touches the cells from `min` to `max`, with their feet.
+    fn living_in(&self, _min: Pos, _max: Pos) -> Vec<(u128, Vec3)> {
+        Vec::new()
+    }
+
     // ---- guests and trade (RC2, RC3)
     /// Spawns a guest (a `colonist` entity that is no colonist: a trader, a wanderer, a survivor)
     /// named `name` at `at`; its entity's UUID.
