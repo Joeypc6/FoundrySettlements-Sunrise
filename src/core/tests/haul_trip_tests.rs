@@ -105,3 +105,24 @@ fn a_delivery_from_the_ground_takes_further_stacks_up_to_its_count() {
     ));
     assert!(extra.is_empty());
 }
+
+#[test]
+fn a_ranch_only_handler_takes_only_the_further_eggs() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.rt.rules.task_queue = false;
+    for (handle, item, x) in [(1, "minecraft:egg", 2.5), (2, "minecraft:egg", 3.5), (3, "minecraft:cobblestone", 4.5)] {
+        m.loose.push(Loose { handle, item: item.into(), count: 1, pos: [x, 64.0, 2.5] });
+    }
+    camp.rt.laid_items = [1, 2].into_iter().collect();
+    for work in Work::ALL {
+        camp.colonists[0].priorities.set(work, 0);
+    }
+    camp.colonists[0].priorities.set(Work::Ranch, 3);
+    let job = Job { key: JobKey::Collect { handle: 1 }, at: [2, 64, 2], urgent: false, detail: Detail::Collect { item: "minecraft:egg".into() } };
+    assert_eq!(camp.stage_job(0, &job, &m, 1).unwrap().extra, vec![JobKey::Collect { handle: 2 }]);
+    camp.colonists[0].priorities.set(Work::Haul, 3);
+    let both = vec![JobKey::Collect { handle: 2 }, JobKey::Collect { handle: 3 }];
+    assert_eq!(camp.stage_job(0, &job, &m, 1).unwrap().extra, both);
+}
