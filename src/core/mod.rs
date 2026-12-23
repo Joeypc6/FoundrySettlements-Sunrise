@@ -2289,6 +2289,14 @@ pub trait World {
     fn hold_chunk(&mut self, _at: Pos, _hold: bool) -> bool {
         false
     }
+    /// Keeps the loaded entity `uuid` whole and takes it out of the world; false when it is not loaded.
+    fn stow_entity(&mut self, _uuid: u128) -> bool {
+        false
+    }
+    /// Puts entity `uuid` at `at`, the one still in the world or else the kept one; false to try again.
+    fn restore_entity(&mut self, _uuid: u128, _at: Vec3) -> bool {
+        false
+    }
     fn spawn_caravan_animal(&mut self, _kind: &str, _at: Vec3, _leader: u128) -> Result<u128, ()> {
         Err(())
     }
