@@ -3390,7 +3390,7 @@
   "ui.foundry_settlements.medicine_group_prisoner": "Mahkûmlar",
   "ui.foundry_settlements.medicine_group_guest": "Misafirler",
   "ui.foundry_settlements.medicine_group_animal": "Hayvanlar",
-  "ui.foundry_settlements.medicine_guest_note": "Misafirler henüz ilaçla tedavi edilmiyor.",
+  "ui.foundry_settlements.medicine_guest_note": "Doktor, kurtarılan kazazedeyi yatakta misafir kuralına göre tedavi eder.",
   "ui.foundry_settlements.medicine_animal_note": "Hayvanlar, hayvan yatağına yatırılınca tedavi edilir.",
   "message.foundry_settlements.medicine_policy_follows": "%s artık koloninin varsayılan ilaç kuralına uyuyor.",
   "message.foundry_settlements.medicine_default_help": "Gruplar: colonist veya prisoner.",
@@ -4757,5 +4757,12 @@
   "message.foundry_settlements.expedition_no_colonist": "%s adında bir yerleşimci yok.",
   "message.foundry_settlements.expedition_left": "%s evde kalıyor.",
   "message.foundry_settlements.expedition_joined": "%s kervana katıldı.",
-  "message.foundry_settlements.expedition_formed": "Kervan #%s hazırlanıyor."
+  "message.foundry_settlements.expedition_formed": "Kervan #%s hazırlanıyor.",
+  "guide.foundry_settlements.medicine": "İlaç",
+  "guide.foundry_settlements.medicine.0": "Üç çeşit vardır: bitkisel ilaç, ilaç ve gelişmiş ilaç. Daha iyi ilaç ve daha iyi doktor, daha iyi tedavi demektir. İlaç yoksa doktor çıplak elle çalışır.",
+  "guide.foundry_settlements.medicine.1": "Bitkisel ilacı kâğıt, parlayan meyve ve tatlı meyveden yap ya da şifalı ot yetiştir (Çiftçi 4). İlacı bitkisel ilaç, kumaş topu ve ışık taşı tozundan yap. Tüccarlar gelişmiş ilaç satar.",
+  "guide.foundry_settlements.medicine.2": "Doktorlar en çok 3 taşır, diğerleri sınır dışına 1 götürür. Depodan yenilerler. Askere çağrılanlar ve kervanlar ilaçlarını yanlarına alır.",
+  "guide.foundry_settlements.medicine.3": "Bir kolonicinin kuralını Sağlık sekmesinden seç. Belediye binası koloniciler, mahkûmlar, misafirler ve hayvanlar için varsayılanları belirler. Bakım yok: kimse tedavi etmez.",
+  "guide.foundry_settlements.medicine.4": "Boşta veya yakında doktor yoksa Doktorluk 8 olan kolonici kendi yarasını tedavi eder; altında yalnızca kanamayı durdurur. Kurtarılan kazazede yatakta tedavi edilir.",
+  "ui.foundry_settlements.activity_tending_guest": "Misafiri tedavi ediyor"
 }

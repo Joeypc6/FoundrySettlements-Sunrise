@@ -151,6 +151,11 @@ pub fn apply(host: &dyn Host, mut stack: ItemStack, owner: &str, p: Penalties) -
         ))
     });
     let _ = stack.set_custom_name(host, Some(&name.with_style(style)));
+    set(host, stack, TAINTED_COMPONENT, Tag::Compound(record(kinds, owner, p)))
+}
+
+/// What a tainted stack remembers: whose body, and the penalties its attributes cannot carry.
+fn record(kinds: Kinds, owner: &str, p: Penalties) -> Compound {
     let mut map = Compound::from([(key("from"), Tag::String(key(owner)))]);
     if kinds.armour {
         map.insert(key("armour"), Tag::Int(p.armour));
@@ -158,7 +163,35 @@ pub fn apply(host: &dyn Host, mut stack: ItemStack, owner: &str, p: Penalties) -
     if kinds.tool {
         map.insert(key("speed"), Tag::Int(p.tool_speed));
     }
-    set(host, stack, TAINTED_COMPONENT, Tag::Compound(map))
+    if kinds.weapon {
+        map.insert(key("damage"), Tag::Int(p.weapon_damage));
+    }
+    map
+}
+
+/// Arrows, bolts and thrown tridents record their weapon: a tainted one hits for less.
+pub fn incoming(event: &mut LivingIncomingDamageEvent<'_>) {
+    let Some(weapon) = event.weapon.as_ref().and_then(|w| w.project()) else {
+        return;
+    };
+    let lost = percent(&weapon, "damage");
+    let damage = event.container.new_damage();
+    let Some(cut) = taint::projectile_hit(damage, event.source.causing, event.source.direct, lost) else {
+        return;
+    };
+    if let Err(error) = event.container.set_new_damage(cut) {
+        log::warn!("foundry: tainted projectile damage refused: {error:?}");
+    }
+}
+
+/// A weapon stack's saved form without enchantments, for an arrow that records it only to carry the taint.
+pub fn bare_weapon(mut weapon: Compound) -> Compound {
+    if let Some(Tag::Compound(components)) = weapon.get(&key("components")) {
+        let mut components = components.clone();
+        components.remove(&key("minecraft:enchantments"));
+        weapon.insert(key("components"), Tag::Compound(components));
+    }
+    weapon
 }
 
 struct TaintTooltip;
@@ -217,6 +250,33 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn only_weapons_record_the_damage_penalty() {
+        let p = Penalties { armour: 25, tool_speed: 20, tool_wear: 50, weapon_damage: 15 };
+        let bow = record(Kinds { weapon: true, ..Kinds::default() }, "Ada", p);
+        assert_eq!(bow.get(&key("damage")), Some(&Tag::Int(15)));
+        let pick = record(Kinds { tool: true, ..Kinds::default() }, "Ada", p);
+        assert_eq!(pick.get(&key("damage")), None);
+    }
+
+    #[test]
+    fn a_bare_weapon_keeps_the_taint_and_drops_the_enchantments() {
+        let components = Compound::from([
+            (key("minecraft:enchantments"), Tag::Compound(Compound::new())),
+            (key(TAINTED_COMPONENT), Tag::Compound(Compound::new())),
+        ]);
+        let weapon = Compound::from([
+            (key("id"), Tag::String("minecraft:bow".into())),
+            (key("components"), Tag::Compound(components)),
+        ]);
+        let bare = bare_weapon(weapon);
+        let Some(Tag::Compound(left)) = bare.get(&key("components")) else {
+            panic!("no components")
+        };
+        assert!(left.get(&key("minecraft:enchantments")).is_none());
+        assert!(left.get(&key(TAINTED_COMPONENT)).is_some());
     }
 
     #[test]

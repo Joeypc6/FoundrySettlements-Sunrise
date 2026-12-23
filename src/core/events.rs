@@ -174,6 +174,9 @@ pub struct Guest {
     /// Their clothes were taken.
     #[serde(default)]
     pub stripped: bool,
+    /// #416: a doctor has tended their wounds.
+    #[serde(default)]
+    pub tended: bool,
 }
 
 /// Whether a tavern visitor has stayed long enough to join free.

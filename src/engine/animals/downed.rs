@@ -8,7 +8,7 @@ use crate::core::animals::{Settings, TAG_CORPSE, TAG_DOWNED};
 use crate::core::animals::rescue::rest_bonus;
 use crate::core::body::{Damage, HitKind, damage_kind};
 use crate::core::damage_types::ArmourCategory;
-use crate::core::health::{DEEP_MARK_HP, MARK_BURN, MARK_CUT, MARK_FROST};
+use crate::core::health::{CreatureBody, HitOutcome, DEEP_MARK_HP, MARK_BURN, MARK_CUT, MARK_FROST};
 use crate::engine::state::{State, try_with_state};
 use mod_api::*;
 use std::collections::{HashMap, HashSet};
@@ -495,15 +495,21 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
     Flow::Continue
 }
 
+/// Whether a blow lands on an animal's body: players, colonists and raiders keep their own health models.
+fn takes_body_hit(kind: &str, damage_type: &str, dealt: f32) -> bool {
+    !is_hard_excluded_kind(kind) && !is_forced_damage_type(damage_type) && dealt > 0.0
+}
+
+/// One queued blow on an animal's body: the weapon's profile decides the wound and the spread.
+fn strike(body: &mut CreatureBody, kind: HitKind, damage: f32, blunt: bool, part: Option<&str>, seed: u64) -> Option<(HitOutcome, bool)> {
+    let (sharp, spread) = wound_shape(kind, blunt);
+    Some((body.hit_spread(part, damage, sharp, spread, seed)?, sharp))
+}
+
 /// A1.
 pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     let Ok(id) = u32::try_from(event.entity) else { return };
-    if is_hard_excluded_kind(event.kind) || is_forced_damage_type(event.source.damage_type) {
-        let _ = take_blunt(id);
-        let _ = take_part(id);
-        return;
-    }
-    if event.container.health_damage() <= 0.0 {
+    if !takes_body_hit(event.kind, event.source.damage_type, event.container.health_damage()) {
         let _ = take_blunt(id);
         let _ = take_part(id);
         return;
@@ -710,6 +716,7 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
         }
         let Some(body) = data.body.as_mut() else { continue };
         let seed = now ^ (u64::from(id) << 13) ^ ROLL_SEQ.fetch_add(1, Ordering::Relaxed);
+        crate::engine::weapon_profiles::note_weapon(&*host, hit.weapon);
         let kind_of_hit = crate::engine::damage_types::classify(&crate::core::Hit {
             raw: hit.damage,
             fin: hit.damage,
@@ -721,8 +728,7 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
             aim: None,
             from: None,
         });
-        let (sharp, spread) = wound_shape(kind_of_hit, hit.blunt);
-        let Some(outcome) = body.hit_spread(hit.part.as_deref(), hit.damage, sharp, spread, seed) else { continue };
+        let Some((outcome, sharp)) = strike(body, kind_of_hit, hit.damage, hit.blunt, hit.part.as_deref(), seed) else { continue };
         let mark = wound_mark(&hit.source, sharp);
         if mark != 0 {
             body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part);
@@ -933,5 +939,60 @@ mod tests {
         assert!(!is_aimed_damage("minecraft:fall", 0, 0));
         assert!(!is_aimed_damage("minecraft:explosion", 1, 1));
         assert!(!is_aimed_damage("minecraft:generic_kill", 1, 1));
+    }
+}
+
+#[cfg(test)]
+mod damage_model_tests {
+    use super::*;
+    use crate::core::health::{HealthData, Stage};
+    use crate::core::weapon_profiles::{Bindings, Registry};
+
+    fn cow() -> CreatureBody {
+        let (data, problems) = HealthData::load([
+            ("foundry_settlements", "body/quadruped", include_str!("../../../data/foundry_settlements/foundry_health/body/quadruped.json")),
+            ("foundry_settlements", "cow", include_str!("../../../data/foundry_settlements/foundry_health/cow.json")),
+        ]);
+        assert!(problems.is_empty(), "{problems:?}");
+        CreatureBody::from_creature(&data.creature("minecraft:cow", || None).unwrap(), Stage::Adult)
+    }
+
+    /// What a player's swing with `item` does, by the shipped weapon bindings and profiles.
+    fn swing(item: &str) -> HitKind {
+        let mut profiles = Registry::default();
+        for (id, json) in [
+            ("foundry_settlements:vanilla_melee_cut", include_str!("../../../data/foundry_settlements/foundry_weapons/vanilla_melee_cut.json")),
+            ("foundry_settlements:vanilla_melee_blunt", include_str!("../../../data/foundry_settlements/foundry_weapons/vanilla_melee_blunt.json")),
+        ] {
+            profiles.insert_json(id, json, |_| true).unwrap();
+        }
+        let mut bindings = Bindings::default();
+        bindings.insert_json(include_str!("../../../data/foundry_settlements/foundry_weapon_bindings/vanilla.json")).unwrap();
+        crate::core::damage_types::SourceRegistry::shipped().classify_native(
+            "minecraft:player_attack",
+            Some(item),
+            Some("minecraft:player"),
+            &crate::core::damage_types::Registry::shipped(),
+            &|_| None,
+            &|item| crate::engine::weapon_profiles::item_damage_type(item, &profiles, &bindings, &Default::default()),
+        )
+    }
+
+    #[test]
+    fn a_players_sword_cuts_an_animal_and_a_mace_bruises_it() {
+        let (mut cut, mut bruised) = (cow(), cow());
+        let (_, sharp) = strike(&mut cut, swing("minecraft:iron_sword"), 5.0, false, Some("torso"), 7).unwrap();
+        assert!(sharp && cut.bleed_rate() > 0.0);
+        let (_, sharp) = strike(&mut bruised, swing("minecraft:mace"), 5.0, true, Some("torso"), 7).unwrap();
+        assert!(!sharp && bruised.bleed_rate() == 0.0);
+    }
+
+    #[test]
+    fn players_keep_vanilla_health_while_animals_take_body_wounds() {
+        assert!(takes_body_hit("minecraft:cow", "minecraft:player_attack", 4.0));
+        for kind in ["minecraft:player", "foundry_settlements:colonist", "foundry_settlements:barbarian"] {
+            assert!(!takes_body_hit(kind, "minecraft:player_attack", 4.0), "{kind}");
+        }
+        assert!(!takes_body_hit("minecraft:cow", "minecraft:player_attack", 0.0));
     }
 }

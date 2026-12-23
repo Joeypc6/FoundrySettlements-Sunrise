@@ -1514,6 +1514,8 @@ impl SunriseWorld<'_, '_> {
         }
         if profile.is_some() || crate::core::ranged::is_crossbow(weapon) {
             nbt.insert(JavaString::from("weapon"), Tag::Compound(weapon_nbt));
+        } else if super::taint::percent(&held, "damage") > 0 {
+            nbt.insert(JavaString::from("weapon"), Tag::Compound(super::taint::bare_weapon(weapon_nbt)));
         }
         let entity_kind = crate::core::ranged::arrow_entity_kind(arrow);
         let sound = crate::core::ranged::shot_sound(weapon);
@@ -2029,6 +2031,16 @@ impl World for SunriseWorld<'_, '_> {
         Some(crate::core::furnace_orders::FurnaceSlots { input: read(0), fuel: read(1), output: read(2) })
     }
 
+    fn max_stack(&self, item: &str) -> u32 {
+        let Some(stack) = self.stack_of(item, 1) else { return 64 };
+        let Some(id) = ComponentId::new("minecraft:max_stack_size") else { return 64 };
+        let host = self.host.borrow();
+        match ItemResource::of(&stack).value(&**host, &id) {
+            Some(Tag::Int(n)) => u32::try_from(n).map_or(64, |n| n.max(1)),
+            _ => 64,
+        }
+    }
+
     fn cargo_free_slots(&self, c: ColonistId) -> usize {
         let used = self.uuids.get(&c).and_then(|uuid| self.cargo.get(uuid)).map_or(0, |cargo| cargo.stacks.len());
         Cargo::SLOTS.saturating_sub(used)
@@ -2381,6 +2393,7 @@ impl World for SunriseWorld<'_, '_> {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
             env.harvests = self.level.block_state(host, pos).and_then(|state| host.block_states().is_correct_tool_for_drops(&stack, state));
+            env.tainted_slow = super::taint::percent(&stack, "speed");
         }
         let feet = self.colonist_pos(c)?;
         let below = [feet[0].floor() as i32, (feet[1] - 0.05).floor() as i32, feet[2].floor() as i32];
@@ -2406,7 +2419,9 @@ impl World for SunriseWorld<'_, '_> {
         };
         env.efficiency = enchants(EquipmentSlot::MainHand, "minecraft:efficiency");
         env.aqua_affinity = enchants(EquipmentSlot::Head, "minecraft:aqua_affinity") > 0;
-        env.tainted_slow = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().map_or(0, |s| super::taint::percent(&s, "speed"));
+        if held.is_none() {
+            env.tainted_slow = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().map_or(0, |s| super::taint::percent(&s, "speed"));
+        }
         Some(env)
     }
 

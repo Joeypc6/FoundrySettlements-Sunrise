@@ -446,6 +446,9 @@ pub struct Colonist {
     /// Ash sickness severity, 0..=1.
     #[serde(default)]
     pub ash_sickness: f32,
+    /// An eaten hunger effect still running: (ticks left, amplifier).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hunger_effect: Option<(u32, u8)>,
     /// TS2: a food poisoning in progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poison: Option<super::poison::Poison>,
@@ -566,6 +569,8 @@ pub enum TaskKind {
     Post,
     /// #671: resting at a spot off the building sites, pits and narrow ways.
     Loiter,
+    /// #416: tending a wounded guest.
+    TendGuest { guest: u128 },
     /// #192: a drafted colonist going to or holding its post.
     Draft,
     /// Playing: the activity, the game block it plays at, and its spot.
@@ -816,6 +821,8 @@ pub struct Runtime {
     pub eat_retry: HashMap<ColonistId, u64>,
     /// Until when no friend takes a patient another meal: after one arrives, or fails to.
     pub meal_retry: HashMap<ColonistId, u64>,
+    /// When a doctor may try again to tend a guest it could not reach (#416).
+    pub guest_retry: HashMap<u128, u64>,
     /// Colonists whose walk to bed just failed with NoPath: until when they wait before retrying.
     pub sleep_retry: HashMap<ColonistId, u64>,
     /// Containers that took none of an item, until when.
@@ -1042,7 +1049,7 @@ pub struct Camp {
     /// MED: default medicine policy for newly captured prisoners.
     #[serde(default = "super::medical_policy::default_prisoner_policy")]
     pub default_prisoner_med: super::medical_policy::MedicinePolicy,
-    /// MED: default medicine policy for guests (saved and shown; guests are not treated yet).
+    /// MED: default medicine policy for guests (#416, `guest_care.rs`).
     #[serde(default)]
     pub default_guest_med: super::medical_policy::MedicinePolicy,
     /// MED: default medicine policy for tamed animals.
@@ -1066,6 +1073,9 @@ pub struct Camp {
     pub next_corpse: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub burials: Vec<super::corpses::Burial>,
+    /// Where a body's things fell; haulers look there however far it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub body_piles: Vec<Pos>,
     /// The named-grave spots (cell, facing) of each built graveyard hut, by workplace id.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub grave_spots: std::collections::BTreeMap<u32, Vec<(Pos, u8)>>,
@@ -1403,6 +1413,7 @@ impl Camp {
             next_corpse: 0,
             grave_spots: Default::default(),
             burials: Vec::new(),
+            body_piles: Vec::new(),
             wardrobe: Vec::new(),
             limbo: Vec::new(),
             strip_before_bury: true,
@@ -1700,6 +1711,7 @@ impl Camp {
             ops: Vec::new(),
             exposure: Default::default(),
             ash_sickness: 0.0,
+            hunger_effect: None,
             poison: None,
             meal_log: Default::default(),
             hand: None,
@@ -2424,6 +2436,7 @@ impl Camp {
             self.rt.last_dispatch = Some(now);
             self.send_rescuers(w, now);
             self.send_self_tenders(w, now);
+            self.send_guest_tenders(w, now);
             // FIRE-F4: after the rescues, before any other work.
             self.send_firefighters(w, now);
             let unfed = self.send_feeders(w, now);
@@ -2586,6 +2599,7 @@ impl Camp {
                 if outcome.burn_points > 0.0 {
                     *self.fires.burns.entry(id.0).or_default() += outcome.burn_points;
                 }
+                self.wear_burned(w, id, &outcome.wear);
                 !outcome.blows.is_empty()
             } else {
                 let aimed = super::body_armour::aimed(&c.body, &mut c.body_rng, hit, hit_kind, armour.as_ref());
@@ -3955,6 +3969,7 @@ impl Camp {
             let c = &mut self.colonists[i];
             let hunger = base_hunger * traits::hunger_mult(&c.traits);
             c.drain_hunger(hunger * dt);
+            c.tick_hunger_effect(dt as u32);
             let bed_rate = c.sickbed.or(c.bed).and_then(|p| w.block(p).id().and_then(super::beds::definition).map(|b| b.rest_speed)).unwrap_or(1.0);
             let rest = REST_PER_TICK * traits::rest_mult(&c.traits) * bed_rate;
             c.rest = if c.asleep { (c.rest + rest * dt).min(FULL) } else { (c.rest - TIRE_PER_TICK * dt).max(0.0) };
@@ -4271,7 +4286,7 @@ impl Camp {
                 if at.is_none_or(|p| !super::pathing::pickup_still_in_range(&read, stage.at, p)) {
                     let key = key.clone();
                     self.abort(i);
-                    if matches!(key, JobKey::Collect { .. }) { self.rt.board.retain(|j| j.key != key); }
+                    if matches!(key, JobKey::Collect { .. }) { let gone = JobKey::Collect { handle: *handle }; self.rt.board.retain(|j| j.key != gone); }
                     self.rt.replan = true;
                     w.stop(id);
                     return;
@@ -4993,6 +5008,7 @@ impl Camp {
                 }
                 w.interact(id, *target, item).map(|_| true)
             }
+            Action::TendGuest { guest, item } => self.tend_guest(i, w, *guest, item, now),
             Action::Treat { patient, item, step, of } => {
                 let patient = ColonistId(*patient);
                 let Some(p) = self.index(patient) else { return Ok(true) };
@@ -5154,7 +5170,7 @@ impl Camp {
     pub(crate) fn ready_tool_tier(&mut self, id: ColonistId, w: &mut dyn World, kind: ToolKind, min_tier: super::ores::ToolTier) -> Result<String, Reason> {
         let i = self.index(id).ok_or_else(|| Reason::Refused("no crew hands".into()))?;
         super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
-        let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
+        let qualifies = |item: &str| kind.matches(item) && super::dig_time::tool_tier(item) >= min_tier;
         let held = w.equipment(id).get(&Slot::MainHand).cloned();
         if let Some(h) = held.filter(|h| qualifies(h)) {
             return Ok(h);
@@ -5340,7 +5356,13 @@ impl Camp {
         self.note_bad_store(i, &reason, now);
         // #192: a post that cannot be reached is given up; it holds where it stands.
         if self.colonists[i].task.as_ref().is_some_and(|t| t.kind == TaskKind::Draft) {
+            if self.skip_draft_medicine(i, now) {
+                return;
+            }
             self.colonists[i].draft_order = None;
+        }
+        if let Some(TaskKind::TendGuest { guest }) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
+            self.rt.guest_retry.insert(*guest, now + BACKOFF_TICKS);
         }
         if reason == Reason::NoPath && matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Eat)) {
             self.rt.eat_retry.insert(self.colonists[i].id, now + BACKOFF_TICKS);
@@ -5673,7 +5695,7 @@ impl Camp {
             // A stack that still fits the load is picked up on the way instead of storing the load first.
             Detail::Collect { item } => self.rt.rules.task_queue && cargo.len() == 1
                 && match (&job.key, cargo.get(item)) {
-                    (JobKey::Collect { handle }, Some(held)) => w.items(job.at, 1).iter().any(|l| l.handle == *handle && l.item == *item && held + l.count <= BUILDER_LOAD),
+                    (JobKey::Collect { handle }, Some(held)) => w.items(job.at, 1).iter().any(|l| l.handle == *handle && l.item == *item && held + l.count <= BUILDER_LOAD && (w.cargo_free_slots(self.colonists[i].id) > 0 || held + l.count <= w.max_stack(item))),
                     _ => false,
                 },
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
@@ -6163,7 +6185,7 @@ impl Camp {
                     let source = self.source_for_order(w, item, *pos, &staging, job_order_id);
                     if source.is_none() {
                         // A pickup takes the whole stack; what the builder doesn't use is stored when it is idle.
-                        let Some(l) = self.ground_for_job(i, w, job, item, *pos, FETCH_STACK.min(load.room().max(1)), stand, now)? else {
+                        let Some(l) = self.ground_for_job(i, w, job, item, *pos, FETCH_STACK.min(load.room(w.max_stack(item)).max(1)), stand, now)? else {
                             if self.stock_for_order(w, item, job_order_id) == 0 {
                                 return Err(Reason::WaitingFor(item.clone()));
                             }
@@ -6209,17 +6231,18 @@ impl Camp {
                         // A missing snapshot or a load already at the limit never authorizes
                         // prefetch. Only the one indispensable unit may exceed the soft cap.
                         let batch = if delivered && !bounded { 8 } else { need(item).max(1) };
-                        let n = n.min(batch).min(if delivered { 8 } else { u32::MAX }).min(load.room().max(1));
-                        load.take(n);
+                        let stack = w.max_stack(item);
+                        let n = n.min(batch).min(if delivered { 8 } else { u32::MAX }).min(load.room(stack).max(1));
+                        load.take(n, stack);
                         stages.push(self.supply_take_stage(w, src, item.clone(), n));
                         reserved.push((src, item.clone(), n));
                         let mut kinds = 0;
                         let next = if bounded { demand.map_or(&[][..], |d| d.next.as_slice()) } else { &self.rt.build_next };
                         for other in next.iter().filter(|k| !delivered && *k != item && (bounded || !cargo.contains_key(*k))) {
-                            if load.room() == 0 { break; }
+                            if load.is_full() { break; }
                             let available = self.available_for_order(w, src, other, job_order_id);
                             if available == 0 { continue; }
-                            let m = load.take(available.min(need(other)));
+                            let m = load.take(available.min(need(other)), w.max_stack(other));
                             if m == 0 {
                                 continue;
                             }
@@ -6248,12 +6271,10 @@ impl Camp {
                 stages.push(Stage::timed(stand, Action::Break { pos: job.at, tool: *tool }, self.build_dwell(i, true)));
             }
             Detail::Deliver { item, count, to } => {
-                let level = self.colonists[i].skill(Work::Haul);
-                let per_slot = people::carry(level) + if self.research.has("Logistics") { 8 } else { 0 };
-                let mut load = TripLoad::hauler(w.cargo_free_slots(id), per_slot);
+                let mut load = self.haul_load(i, w);
                 let (src, n) = match self.source_for_order(w, item, *to, &[], job_order_id) {
                     Some((src, n)) => {
-                        let n = n.min(*count).min(load.room().max(1));
+                        let n = n.min(*count).min(load.room(w.max_stack(item)).max(1));
                         stages.push(self.supply_take_stage(w, src, item.clone(), n));
                         reserved.push((src, item.clone(), n));
                         (src, n)
@@ -6268,7 +6289,7 @@ impl Camp {
                 if n == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
-                load.take(n);
+                load.take(n, w.max_stack(item));
                 let mut puts = vec![Stage::new(*to, Action::Put { to: *to, face: Face::Up, item: item.clone(), count: n })];
                 // Combined hauls: other open deliveries to the same place from the same container.
                 let others: Vec<Job> = self
@@ -6280,7 +6301,7 @@ impl Camp {
                     .cloned()
                     .collect();
                 for other in others {
-                    if load.room() == 0 {
+                    if load.is_full() {
                         break;
                     }
                     let Detail::Deliver { item: oi, count: oc, .. } = &other.detail else { continue };
@@ -6289,7 +6310,7 @@ impl Camp {
                         _ => None,
                     };
                     let avail = self.available_for_order(w, src, oi, other_order).saturating_sub(reserved.iter().filter(|r| r.0 == src && r.1 == *oi).map(|r| r.2).sum());
-                    let m = load.take(avail.min(*oc));
+                    let m = load.take(avail.min(*oc), w.max_stack(oi));
                     if m == 0 {
                         continue;
                     }
@@ -6345,9 +6366,14 @@ impl Camp {
             _ => self.stage_profession(i, job, w, &cargo, &mut stages, &mut reserved)?,
         }
         if self.rt.rules.task_queue { self.pickup_stages(i, w, job, &mut stages, now)?; }
+        self.more_ground(i, w, job, &mut stages, &mut extra);
         if !tends {
             let mut front = Vec::new();
             self.restock_medicine(i, w, job, &mut cargo, &mut front, &mut reserved, &stages);
+            // A rescue or a fight cannot wait for a walk to the pantry.
+            if !job.urgent {
+                self.restock_meals(i, w, job.at, &stages, &mut front, &mut reserved);
+            }
             stages.splice(0..0, front);
         }
         for (p, item, n) in &reserved {
@@ -6374,7 +6400,7 @@ impl Camp {
         reserved: &mut Vec<(Pos, String, u32)>,
     ) -> Result<(), Reason> {
         super::hand_use::check_equip(&self.colonists[i].body, Slot::MainHand, Some("tool"), super::hand_use::threshold(&self.rt.rules))?;
-        let qualifies = |item: &str| kind.matches(item) && super::ores::pickaxe_tier(item).is_some_and(|t| t >= min_tier);
+        let qualifies = |item: &str| kind.matches(item) && super::dig_time::tool_tier(item) >= min_tier;
         let id = self.colonists[i].id;
         let held = w.equipment(id).get(&Slot::MainHand).is_some_and(|h| qualifies(h));
         if held || cargo.keys().any(|k| qualifies(k)) {

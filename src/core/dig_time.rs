@@ -1,6 +1,6 @@
 //! Foundry-side replica of vanilla block-break timing (`Player.getDestroySpeed` and `BlockState.getDestroyProgress`).
 
-use super::ores::{ToolTier, min_tool_tier, pickaxe_tier};
+use super::ores::{ToolTier, min_tool_tier};
 use super::{ToolKind, World, short};
 
 /// What the world says about one colonist breaking one block.
@@ -86,6 +86,17 @@ pub fn tool_speed(item: &str) -> f32 {
     }
 }
 
+/// The material tier of a tool item, by its name prefix (modded blocks ask it of axes and shovels too).
+pub fn tool_tier(item: &str) -> ToolTier {
+    match short(item).split('_').next().unwrap_or("") {
+        "netherite" => ToolTier::Netherite,
+        "diamond" => ToolTier::Diamond,
+        "iron" => ToolTier::Iron,
+        "stone" | "copper" => ToolTier::Stone,
+        _ => ToolTier::Wood,
+    }
+}
+
 /// Damage per tick `held` (the tool item in hand, if any) deals to a block of `rule` in `env`: 1.0 or more
 /// breaks it in one tick. None when the block cannot be broken.
 pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> Option<f32> {
@@ -100,7 +111,7 @@ pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> O
         _ => tool_speed(t),
     });
     let correct = rule.drop_tier.is_none_or(|need| {
-        env.harvests.unwrap_or_else(|| tool.is_some_and(|t| rule.tool != Some(ToolKind::Pickaxe) || pickaxe_tier(t).is_some_and(|tier| tier >= need)))
+        env.harvests.unwrap_or_else(|| tool.is_some_and(|t| tool_tier(t) >= need))
     });
     if speed > 1.0 && env.efficiency > 0 {
         speed += (env.efficiency * env.efficiency + 1) as f32;
@@ -136,6 +147,14 @@ pub fn ticks(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_block_needing_iron_is_slow_for_a_stone_axe() {
+        let rule = BreakRule { tool: Some(ToolKind::Axe), drop_tier: Some(ToolTier::Iron) };
+        let env = DigEnv::plain(2.0);
+        assert_eq!(ticks(rule, Some("minecraft:stone_axe"), &env), Some(50));
+        assert_eq!(ticks(rule, Some("minecraft:iron_axe"), &env), Some(10));
+    }
 
     #[test]
     fn a_tainted_tool_digs_slower() {

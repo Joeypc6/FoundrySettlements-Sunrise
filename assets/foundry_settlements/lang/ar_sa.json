@@ -3390,7 +3390,7 @@
   "ui.foundry_settlements.medicine_group_prisoner": "السجناء",
   "ui.foundry_settlements.medicine_group_guest": "الضيوف",
   "ui.foundry_settlements.medicine_group_animal": "الحيوانات",
-  "ui.foundry_settlements.medicine_guest_note": "لا يُعالَج الضيوف بالدواء بعد.",
+  "ui.foundry_settlements.medicine_guest_note": "يعالج الطبيب الناجي الذي تم إنقاذه في سريره حسب قاعدة الضيوف.",
   "ui.foundry_settlements.medicine_animal_note": "تُعالَج الحيوانات عند وضعها في سرير الحيوانات.",
   "message.foundry_settlements.medicine_policy_follows": "%s يتبع الآن إعداد الدواء الافتراضي للمستعمرة.",
   "message.foundry_settlements.medicine_default_help": "المجموعات: colonist أو prisoner.",
@@ -4757,5 +4757,12 @@
   "message.foundry_settlements.expedition_no_colonist": "لا يوجد مستوطن باسم %s.",
   "message.foundry_settlements.expedition_left": "%s سيبقى في المنزل.",
   "message.foundry_settlements.expedition_joined": "%s انضم إلى القافلة.",
-  "message.foundry_settlements.expedition_formed": "القافلة #%s تحزم أمتعتها."
+  "message.foundry_settlements.expedition_formed": "القافلة #%s تحزم أمتعتها.",
+  "guide.foundry_settlements.medicine": "الدواء",
+  "guide.foundry_settlements.medicine.0": "هناك ثلاثة أنواع: دواء الأعشاب والدواء والدواء المتقدم. الدواء الأفضل والطبيب الأمهر يعنيان علاجا أفضل. بلا دواء يعالج الطبيب بيديه فقط.",
+  "guide.foundry_settlements.medicine.1": "اصنع دواء الأعشاب من الورق والتوت المتوهج والتوت الحلو، أو ازرع عشبة الشفاء (مزارع 4). اصنع الدواء من دواء الأعشاب ولفة قماش وغبار الحجر المتوهج. التجار يبيعون الدواء المتقدم.",
+  "guide.foundry_settlements.medicine.2": "يحمل الأطباء حتى 3، ويأخذ غيرهم 1 عند الخروج من الحدود. يعيدون التعبئة من المخزن. المجندون والقوافل يأخذون دواءهم معهم.",
+  "guide.foundry_settlements.medicine.3": "اختر قاعدة المستوطن من تبويب الصحة. دار البلدية تحدد القواعد العامة للمستوطنين والأسرى والضيوف والحيوانات. «بلا رعاية» تعني ألا يعالجهم أحد.",
+  "guide.foundry_settlements.medicine.4": "إن لم يكن هناك طبيب متاح أو قريب، يعالج المستوطن ذو مهارة الطب 8 جراحه بنفسه، وإلا فيوقف النزف فقط. الناجي الذي تم إنقاذه يعالج في سريره.",
+  "ui.foundry_settlements.activity_tending_guest": "يعالج ضيفا"
 }

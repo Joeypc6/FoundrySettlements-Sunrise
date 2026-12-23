@@ -316,10 +316,15 @@ impl Camp {
             self.engage(i, &threat, now);
             return;
         }
-        let there = self.colonists[i].task.as_ref().is_some_and(|t| t.kind == TaskKind::Draft && t.stages.front().is_some_and(|s| s.at == post));
+        let there = self.colonists[i].task.as_ref().is_some_and(|t| t.kind == TaskKind::Draft && t.stages.back().is_some_and(|s| s.at == post));
         if !there {
             self.abort(i);
-            self.colonists[i].task = Some(Task::new(TaskKind::Draft, vec![Stage::new(post, Action::Hold)], vec![], now));
+            let (mut stages, reserved) = self.draft_medicine(i, &*w, post);
+            for (from, item, n) in &reserved {
+                self.reserve(*from, item, *n);
+            }
+            stages.push(Stage::new(post, Action::Hold));
+            self.colonists[i].task = Some(Task::new(TaskKind::Draft, stages, reserved, now));
             self.colonists[i].status = holding();
         }
     }

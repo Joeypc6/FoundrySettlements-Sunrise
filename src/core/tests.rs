@@ -139,8 +139,12 @@ struct Mock {
     /// Blocks broken, in order.
     broken: Vec<Pos>,
     loose: Vec<Loose>,
+    /// `items` answers only what lies within the asked radius.
+    ranged_loose: bool,
     /// A pickup finds no room in the colonist's cargo.
     pickup_full: bool,
+    /// Items that stack below 64.
+    stack_sizes: HashMap<String, u32>,
     installed: Vec<String>,
     /// Recreation: block-state properties, the weather, whether the sky is open, items thrown.
     props: HashMap<(Pos, String), String>,
@@ -656,6 +660,7 @@ impl World for Mock {
         self.sculpture_cargo.get(&(c, item.to_owned(), material_id.to_owned())).copied().unwrap_or(0) > 0
     }
     fn cargo_free_slots(&self, c: ColonistId) -> usize { self.free_slots.get(&c).copied().unwrap_or(usize::MAX) }
+    fn max_stack(&self, item: &str) -> u32 { self.stack_sizes.get(item).copied().unwrap_or(64) }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         if self.cargo_free_slots(c) == 0 && !self.cargo.get(&c).is_some_and(|held| held.contains_key(item)) {
             return Ok(0);
@@ -1109,8 +1114,9 @@ impl World for Mock {
         }
         Some(Recipe { inputs: counts.into_iter().collect(), output, count: 1, execution: None })
     }
-    fn items(&self, _around: Pos, _radius: i32) -> Vec<Loose> {
-        self.loose.clone()
+    fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
+        let near = |l: &Loose| (0..3).all(|i| (l.pos[i] - f64::from(around[i])).abs() <= f64::from(radius) + 1.0);
+        self.loose.iter().filter(|l| !self.ranged_loose || near(l)).cloned().collect()
     }
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         if self.pickup_full {
@@ -4732,6 +4738,7 @@ mod medical_tests;
 mod medicine_policy_tests;
 mod loadout_tests;
 mod medicine_pack_tests;
+mod guest_care_tests;
 mod self_tend_tests;
 mod cold_camp_tests;
 mod body_look_camp_tests;
@@ -4857,6 +4864,7 @@ mod turned_tests;
 // KIDNAP (end)
 mod revival_tests;
 mod food_rebalance_tests;
+mod haul_trip_tests;
 mod pack_food_tests;
 mod bed_convert_tests;
 mod bed_definition_tests;

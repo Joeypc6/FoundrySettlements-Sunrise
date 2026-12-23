@@ -155,7 +155,7 @@ pub struct PartWear {
 }
 
 /// The absorbed damage plus the share of the blow the weapon's penetration drives into the piece.
-fn part_wear(kind: Kind, state: &State, blow: f32, absorbed: f32, penetration: f32) -> Option<PartWear> {
+pub(super) fn part_wear(kind: Kind, state: &State, blow: f32, absorbed: f32, penetration: f32) -> Option<PartWear> {
     let damage = (absorbed + blow * penetration.clamp(0.0, 1.0)).min(blow);
     let bare = matches!(state, State::Missing) || matches!(state, State::Fitted { item, .. } if matches!(kind, Kind::Foot | Kind::Toe) && bionics::def(item).is_some_and(|d| d.tier == Tier::Wooden));
     (!bare && damage > 0.0).then_some(PartWear { kind, damage })

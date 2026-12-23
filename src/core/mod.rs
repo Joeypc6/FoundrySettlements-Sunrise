@@ -170,6 +170,7 @@ pub mod line;
 pub mod medical_policy;
 pub mod loadout;
 pub mod medicine_pack;
+mod guest_care;
 pub mod mind;
 pub mod modules;
 pub mod operations;
@@ -1193,6 +1194,8 @@ pub trait World {
     fn cargo(&self, c: ColonistId) -> Counts;
     /// Empty inventory slots.
     fn cargo_free_slots(&self, _c: ColonistId) -> usize { usize::MAX }
+    /// How many of `item` one slot holds.
+    fn max_stack(&self, _item: &str) -> u32 { 64 }
     fn plain_cargo(&self, c: ColonistId, item: &str) -> u32 { self.cargo(c).get(item).copied().unwrap_or(0) }
     fn has_material_sculpture(&self, _c: ColonistId, _item: &str, _material_id: &str) -> bool { false }
     fn cargo_overflow(&self, _c: ColonistId) -> Vec<(String, Option<Vec<u8>>)> { Vec::new() }

@@ -57,3 +57,55 @@ fn a_tool_is_fetched_from_a_colony_chest_outside_the_stockpile() {
     let found = camp.source_where(&m, chest, |k| ToolKind::Pickaxe.matches(k));
     assert_eq!(found, Some((chest, "minecraft:iron_pickaxe".to_owned())));
 }
+
+#[test]
+fn stone_waits_for_the_right_tool_and_a_shovel_is_not_it() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    block(&mut m, [3, 64, 3], "minecraft:stone");
+    stock(&mut m, "minecraft:iron_shovel", 1);
+    camp.add_zone(ZoneKind::Mine, [3, 64, 3], [3, 64, 3]).unwrap();
+    run(&mut camp, &mut m, 600, |_, _| false);
+    assert!(m.broken.is_empty(), "a shovel dug stone");
+    stock(&mut m, "minecraft:iron_pickaxe", 1);
+    assert!(run(&mut camp, &mut m, 4000, |_, m| !m.broken.is_empty()), "{}", camp.colonists[0].status);
+}
+
+#[test]
+fn the_colonist_switches_to_the_tool_the_work_needs() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    m.equipment.entry(id).or_default().insert(Slot::MainHand, "minecraft:iron_shovel".into());
+    m.cargo.entry(id).or_default().insert("minecraft:iron_pickaxe".into(), 1);
+    assert_eq!(camp.ready_tool(id, &mut m, ToolKind::Pickaxe).as_deref(), Ok("minecraft:iron_pickaxe"));
+    assert_eq!(m.equipment[&id].get(&Slot::MainHand).map(String::as_str), Some("minecraft:iron_pickaxe"));
+}
+
+#[test]
+fn a_tier_above_wood_is_asked_of_axes_too() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    m.cargo.entry(id).or_default().insert("minecraft:stone_axe".into(), 1);
+    let iron = crate::core::ores::ToolTier::Iron;
+    assert!(camp.ready_tool_tier(id, &mut m, ToolKind::Axe, iron).is_err());
+    m.cargo.entry(id).or_default().insert("minecraft:iron_axe".into(), 1);
+    assert_eq!(camp.ready_tool_tier(id, &mut m, ToolKind::Axe, iron).as_deref(), Ok("minecraft:iron_axe"));
+}
+
+#[test]
+fn a_broken_pickaxe_is_replaced_from_stock() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let id = camp.colonists[0].id;
+    block(&mut m, [3, 64, 3], "minecraft:stone");
+    block(&mut m, [4, 64, 3], "minecraft:stone");
+    stock(&mut m, "minecraft:iron_pickaxe", 2);
+    camp.add_zone(ZoneKind::Mine, [3, 64, 3], [4, 64, 3]).unwrap();
+    assert!(run(&mut camp, &mut m, 4000, |_, m| m.broken.len() == 1), "{}", camp.colonists[0].status);
+    m.equipment.entry(id).or_default().remove(&Slot::MainHand);
+    m.cargo.entry(id).or_default().remove("minecraft:iron_pickaxe");
+    assert!(run(&mut camp, &mut m, 8000, |_, m| m.broken.len() == 2), "{}", camp.colonists[0].status);
+    assert_eq!(in_stock(&m, "minecraft:iron_pickaxe"), 0);
+}

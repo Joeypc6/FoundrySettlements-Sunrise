@@ -24,14 +24,28 @@ impl TripLoad {
         }
     }
 
-    pub(crate) fn room(&self) -> u32 {
-        self.slots as u32 * self.per_slot
+    pub(crate) fn is_full(&self) -> bool {
+        self.slots == 0
     }
 
-    pub(crate) fn take(&mut self, wanted: u32) -> u32 {
-        let n = wanted.min(self.room());
-        self.slots -= n.div_ceil(self.per_slot) as usize;
+    /// How many of an item stacking to `stack` still fit.
+    pub(crate) fn room(&self, stack: u32) -> u32 {
+        self.slots as u32 * self.per_slot.min(stack.max(1))
+    }
+
+    pub(crate) fn take(&mut self, wanted: u32, stack: u32) -> u32 {
+        let n = wanted.min(self.room(stack));
+        self.slots -= n.div_ceil(self.per_slot.min(stack.max(1))) as usize;
         n
+    }
+
+    /// Takes a whole ground stack, or nothing when it does not fit.
+    pub(crate) fn take_whole(&mut self, count: u32, stack: u32) -> bool {
+        let fits = count > 0 && count <= self.room(stack);
+        if fits {
+            self.take(count, stack);
+        }
+        fits
     }
 }
 
@@ -42,7 +56,7 @@ mod tests {
     fn trips(mut items: u32) -> u32 {
         let mut trips = 0;
         while items > 0 {
-            items -= TripLoad::new(SLOTS).take(items);
+            items -= TripLoad::new(SLOTS).take(items, STACK);
             trips += 1;
         }
         trips
@@ -55,15 +69,25 @@ mod tests {
 
     #[test]
     fn carry_skill_and_research_raise_the_trip() {
-        let room = |per_slot| TripLoad::hauler(SLOTS, per_slot).room();
+        let room = |per_slot| TripLoad::hauler(SLOTS, per_slot).room(STACK);
         assert_eq!((room(16), room(24), room(100)), (240, 360, FULL));
     }
 
     #[test]
     fn each_kind_uses_whole_slots_and_nothing_is_lost() {
         let mut load = TripLoad::new(2);
-        assert_eq!(load.take(1), 1);
-        assert_eq!(load.take(100), 64);
-        assert_eq!((load.room(), load.take(5)), (0, 0));
+        assert_eq!(load.take(1, STACK), 1);
+        assert_eq!(load.take(100, STACK), 64);
+        assert_eq!((load.room(STACK), load.take(5, STACK)), (0, 0));
+    }
+
+    #[test]
+    fn small_stacks_and_tools_fill_slots_sooner() {
+        let mut load = TripLoad::new(SLOTS);
+        assert_eq!((load.room(16), load.room(1)), (240, 15));
+        assert_eq!(load.take(40, 16), 40);
+        assert_eq!(load.room(64), 12 * 64);
+        assert!(!load.take_whole(13, 1));
+        assert!(load.take_whole(12, 1) && load.is_full());
     }
 }

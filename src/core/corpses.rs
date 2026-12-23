@@ -39,7 +39,7 @@ use super::thoughts::{DAY, DEFAULT_MULT, ThoughtDef};
 use super::camp::block_of;
 use super::garments::Garment;
 use super::Slot;
-use super::{BlockView, ColonistId, Pos, World};
+use super::{BlockView, ColonistId, Loose, Pos, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -73,6 +73,8 @@ pub const STINK_SPAN: u64 = 2 * SOCIAL_EVERY;
 const LAY_PER_TICK: usize = 4;
 /// Corpse blocks checked against the world per ledger pass.
 const CHECK_PER_PASS: usize = 8;
+/// Blocks around a spot where a body's things fell that haulers still look for them.
+const PILE_REACH: i32 = 3;
 
 const fn def(key: &'static str, lang: &'static str, en: &'static str, raw: i32, span: u64, stack_limit: u8, stack_mult: f32, nullified_by: &'static [Trait]) -> ThoughtDef {
     ThoughtDef { key, lang, en, raw, span, stack_limit, stack_mult, nullified_by }
@@ -428,7 +430,9 @@ impl Camp {
         if !c.dressed() {
             return Ok(0);
         }
-        w.spill_gear(c.gear_key, c.pos, &c.apparel, &c.gear)?;
+        let at = c.pos;
+        w.spill_gear(c.gear_key, at, &c.apparel, &c.gear)?;
+        self.note_body_pile(at);
         let c = &mut self.corpses[k];
         let n = c.apparel.len() + c.gear.len();
         c.gear.clear();
@@ -436,6 +440,33 @@ impl Camp {
         let apparel = std::mem::take(&mut c.apparel);
         self.keep_in_limbo(apparel);
         Ok(n)
+    }
+
+    fn note_body_pile(&mut self, at: Pos) {
+        if !self.body_piles.contains(&at) {
+            self.body_piles.push(at);
+        }
+        if self.body_piles.len() > MAX_CORPSES {
+            self.body_piles.remove(0);
+        }
+    }
+
+    /// Lying items the haulers are sent for: those near the camp, and a body's things wherever they fell.
+    pub(crate) fn collectable(&self, w: &dyn World) -> Vec<Loose> {
+        let mut out = w.items(self.center, self.radius.min(24));
+        for &pile in &self.body_piles {
+            for item in w.items(pile, PILE_REACH) {
+                if out.iter().all(|l| l.handle != item.handle) {
+                    out.push(item);
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether anyone in the camp takes hauling work, so a body can be stripped at all.
+    fn has_stripper(&self) -> bool {
+        self.colonists.iter().any(|c| c.prisoner.is_none() && c.priorities.get(super::Work::Haul).is_some())
     }
 
     /// The body nearest `at` within `radius` blocks that still wears or holds something.
@@ -511,6 +542,7 @@ impl Camp {
             // Remains that are gone leave what they wore and held on the ground.
             if gone.dressed() {
                 if w.spill_gear(gone.gear_key, gone.pos, &gone.apparel, &gone.gear).is_ok() {
+                    self.note_body_pile(gone.pos);
                     self.keep_in_limbo(std::mem::take(&mut gone.apparel));
                 } else {
                     self.rt.removals.push(gone);
@@ -547,6 +579,7 @@ impl Camp {
         let (kept, gone): (Vec<Corpse>, Vec<Corpse>) = std::mem::take(&mut self.corpses).into_iter().partition(|c| !c.gone() || c.held_by.is_some());
         self.corpses = kept;
         self.rt.removals.extend(gone);
+        self.body_piles.retain(|&p| w.block(p) == BlockView::Unloaded || !w.items(p, PILE_REACH).is_empty());
         // The world may have lost a block (a player broke it, a chunk edit): lay it again.
         let n = self.corpses.len();
         for j in 0..CHECK_PER_PASS.min(n) {
@@ -677,7 +710,7 @@ impl Camp {
         let mut taken: Vec<Pos> = self.burials.iter().map(|b| b.grave).collect();
         // A graveyard spot is free while no gravestone stands there (MineColonies).
         let mut spots: Vec<Pos> = self.graveyards().flat_map(|(_, s)| s.iter().map(|(p, _)| *p)).filter(|p| w.block(*p) == BlockView::Air && !heading.contains(p)).collect();
-        let mut lying: Vec<&Corpse> = self.corpses.iter().filter(|c| c.placed && c.human && c.ops.is_empty() && !self.rt.carried_corpse.contains_key(&c.id) && !self.wants_strip(c)).collect();
+        let mut lying: Vec<&Corpse> = self.corpses.iter().filter(|c| c.placed && c.human && c.ops.is_empty() && !self.rt.carried_corpse.contains_key(&c.id) && !(self.wants_strip(c) && self.has_stripper())).collect();
         lying.sort_by_key(|c| (c.origin != Origin::Colonist, c.died, c.id));
         for c in lying {
             if self.temp_at(w, c.pos).is_some_and(|t| t < 0.0) {
@@ -760,11 +793,16 @@ impl Camp {
     fn lay_to_rest(&mut self, w: &mut dyn World, k: usize, to: Pos, now: u64) -> Result<(), super::Reason> {
         let named = self.spot_at(to);
         // What was not looted drops beside the grave.
-        let c = &mut self.corpses[k];
-        if c.gear_key != 0 {
-            w.spill_gear(c.gear_key, [to[0], to[1] + 1, to[2]], &[], &c.gear)?;
+        if self.corpses[k].dressed() {
+            let beside = [to[0], to[1] + 1, to[2]];
+            let c = &self.corpses[k];
+            w.spill_gear(c.gear_key, beside, &c.apparel, &c.gear)?;
+            self.note_body_pile(beside);
+            let c = &mut self.corpses[k];
             c.gear.clear();
             c.gear_key = 0;
+            let apparel = std::mem::take(&mut c.apparel);
+            self.keep_in_limbo(apparel);
         }
         if let Some((_, facing)) = named {
             w.lay_grave(to, facing, &self.corpses[k].name, self.corpses[k].died / DAY)?;
