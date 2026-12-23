@@ -6,6 +6,7 @@
 //! change (a planned Sunrise API change), so nothing in this module may name a `mod_api` type.
 
 pub mod abandon;
+pub mod ai_counters;
 #[cfg(test)]
 mod abandon_tests;
 pub mod animals;

@@ -841,6 +841,8 @@ pub struct Runtime {
     pub returns: Vec<Pos>,
     /// Attempts per placement, to rotate the builder's standing spot.
     pub attempts: HashMap<JobKey, u32>,
+    /// #680: behaviour counters while `/foundry debug ai` has them on.
+    pub ai: Option<Box<super::ai_counters::AiCounters>>,
     /// The last few "no path" failures (for `/foundry debug`): who, what and where.
     pub fails: Vec<String>,
     /// Stuck colonists already logged, by where they were heading.
@@ -2489,6 +2491,7 @@ impl Camp {
         self.damage_tick(w, now);
         super::infest::tick(self, w, now);
         if self.rt.queue_snapshot_pending.is_some() { self.capture_queue_snapshot(w, now); }
+        self.sample_ai(w, now);
     }
 
     /// B-2: fills the faction book on first use and applies the daily drift.
@@ -4381,6 +4384,7 @@ impl Camp {
                         task.since = now;
                         w.stop(id);
                         w.place_colonist(id, spot);
+                        if let Some(ai) = &mut self.rt.ai { ai.rescue(id); }
                         return;
                     }
                 }
@@ -4578,6 +4582,7 @@ impl Camp {
                 if task.stages.is_empty() {
                     self.finish(i, now);
                     if let Some(order) = block {
+                        if let Some(ai) = &mut self.rt.ai { ai.block_done(id, now); }
                         self.queue_block_done(i, order, &*w);
                     }
                     // A due errand goes first; else the next block starts now with this one's surplus work.

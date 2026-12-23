@@ -1,0 +1,413 @@
+//! #680: counts how colonists behave over a long play test (`/foundry debug ai`).
+//!
+//! Off until an operator turns it on: `Runtime::ai` is `None` and every hook is one check of it.
+//! It only reads the camp and the world, and is not saved.
+
+use std::collections::BTreeMap;
+
+use super::camp::{
+    BACKOFF_TICKS, Camp, HUNGRY, STARVING, TaskKind, block_of, still_open, within_build_range,
+};
+use super::jobs::{Action, REACH2};
+use super::{ColonistId, Line, Vec3, Work, World, dist2};
+use crate::line;
+
+/// Longer than this hungry with food in reach breaks the limit (30 s).
+pub const HUNGRY_LIMIT: u64 = 600;
+/// Longer than this tired at night with a free bed breaks the limit (1 min).
+pub const TIRED_LIMIT: u64 = 1200;
+/// Walking without getting a block further for this long counts as stuck (20 s).
+pub const STUCK_LIMIT: u64 = 400;
+/// A walk taken up again this soon after it was dropped is the same walk: a failed one is retried.
+const SAME_WALK: u64 = BACKOFF_TICKS + 100;
+/// The longest pause between two blocks in reach may not pass this.
+pub const PAUSE_LIMIT: u64 = 5;
+/// Idle with open work may not reach this share of the working day, in percent.
+pub const IDLE_LIMIT_PERCENT: u64 = 5;
+
+/// One colonist's counts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// Ticks of the working day it was watched, and those it stood idle with work it could take.
+    pub work_ticks: u64,
+    pub idle_ticks: u64,
+    pub no_paths: u32,
+    /// Times the camp moved it because it could not walk out by itself.
+    pub rescues: u32,
+    /// Times it walked for more than [`STUCK_LIMIT`] without getting anywhere.
+    pub stuck: u32,
+    /// Pauses between two blocks in reach: how many were measured, their sum and the longest.
+    pub pauses: u64,
+    pub pause_ticks: u64,
+    pub pause_max: u64,
+    pub hungry_ticks: u64,
+    pub hungry_longest: u64,
+    pub tired_ticks: u64,
+    pub tired_longest: u64,
+    /// Fights given up because no way led to the target.
+    pub lost_fights: u32,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Watch {
+    counts: Counts,
+    hungry_run: u64,
+    tired_run: u64,
+    walk: Option<Walk>,
+    /// A block was finished at this tick; the ticks without work on the next one so far.
+    pause: Option<(u64, u64)>,
+}
+
+/// A walk that has not got anywhere yet: from where, since when, last seen and whether it was counted.
+#[derive(Clone, Copy, Debug)]
+struct Walk {
+    from: Vec3,
+    since: u64,
+    seen: u64,
+    counted: bool,
+}
+
+/// The counters while they are on.
+#[derive(Clone, Debug, Default)]
+pub struct AiCounters {
+    /// Ticks sampled since they were turned on.
+    pub ticks: u64,
+    watch: BTreeMap<ColonistId, Watch>,
+}
+
+impl AiCounters {
+    fn entry(&mut self, id: ColonistId) -> &mut Watch {
+        self.watch.entry(id).or_default()
+    }
+
+    /// The counts of colonist `id` (zero when it was never seen).
+    pub fn counts(&self, id: ColonistId) -> Counts {
+        self.watch
+            .get(&id)
+            .map(|w| w.counts.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn no_path(&mut self, id: ColonistId) {
+        self.entry(id).counts.no_paths += 1;
+    }
+
+    pub(crate) fn rescue(&mut self, id: ColonistId) {
+        self.entry(id).counts.rescues += 1;
+    }
+
+    pub(crate) fn lost_fight(&mut self, id: ColonistId) {
+        self.entry(id).counts.lost_fights += 1;
+    }
+
+    pub(crate) fn block_done(&mut self, id: ColonistId, now: u64) {
+        let watch = self.entry(id);
+        if let Some((_, waited)) = watch.pause.replace((now, 0)) {
+            watch.measured(waited);
+        }
+    }
+}
+
+impl Watch {
+    fn measured(&mut self, waited: u64) {
+        self.counts.pauses += 1;
+        self.counts.pause_ticks += waited;
+        self.counts.pause_max = self.counts.pause_max.max(waited);
+    }
+}
+
+/// What the camp shows of one colonist this tick.
+struct Seen {
+    at: Vec3,
+    /// `None`: not a time it works; else whether it stands idle with work open to it.
+    idle: Option<bool>,
+    hungry: bool,
+    tired: bool,
+    walking: bool,
+    /// It stands where its task wants it.
+    arrived: bool,
+    /// The block it works or waits by: (in reach, work has started). `None` when it walks or does
+    /// something else.
+    block: Option<(bool, bool)>,
+}
+
+impl Camp {
+    /// Turns the counters on, from zero, or off.
+    pub fn set_ai_counters(&mut self, on: bool) {
+        self.rt.ai = on.then(Box::default);
+    }
+
+    /// Reads every colonist once; called at the end of a tick.
+    pub(crate) fn sample_ai(&mut self, w: &dyn World, now: u64) {
+        let Some(mut ai) = self.rt.ai.take() else {
+            return;
+        };
+        ai.ticks += 1;
+        let acting = self.rt.acting;
+        for i in 0..self.colonists.len() {
+            let id = self.colonists[i].id;
+            self.rt.acting = Some(id);
+            let Some(seen) = self.observe(i, w, now) else {
+                let watch = ai.entry(id);
+                (watch.hungry_run, watch.tired_run, watch.walk, watch.pause) = (0, 0, None, None);
+                continue;
+            };
+            let watch = ai.entry(id);
+            if let Some(idle) = seen.idle {
+                watch.counts.work_ticks += 1;
+                watch.counts.idle_ticks += u64::from(idle);
+            }
+            watch.hungry_run = if seen.hungry { watch.hungry_run + 1 } else { 0 };
+            watch.counts.hungry_ticks += u64::from(seen.hungry);
+            watch.counts.hungry_longest = watch.counts.hungry_longest.max(watch.hungry_run);
+            watch.tired_run = if seen.tired { watch.tired_run + 1 } else { 0 };
+            watch.counts.tired_ticks += u64::from(seen.tired);
+            watch.counts.tired_longest = watch.counts.tired_longest.max(watch.tired_run);
+            if seen.arrived {
+                watch.walk = None;
+            } else if seen.walking {
+                let near =
+                    |from: Vec3| (0..3).map(|k| (seen.at[k] - from[k]).powi(2)).sum::<f64>() < 1.0;
+                let mut walk = match watch.walk {
+                    Some(walk) if near(walk.from) && now.saturating_sub(walk.seen) <= SAME_WALK => {
+                        walk
+                    }
+                    _ => Walk {
+                        from: seen.at,
+                        since: now,
+                        seen: now,
+                        counted: false,
+                    },
+                };
+                walk.seen = now;
+                if !walk.counted && now.saturating_sub(walk.since) > STUCK_LIMIT {
+                    watch.counts.stuck += 1;
+                    walk.counted = true;
+                }
+                watch.walk = Some(walk);
+            }
+            if let Some((done_at, waited)) = watch.pause {
+                // The tick the block was finished is no pause.
+                if done_at < now {
+                    match seen.block {
+                        Some((true, true)) => {
+                            watch.measured(waited);
+                            watch.pause = None;
+                        }
+                        Some((true, false)) => watch.pause = Some((done_at, waited + 1)),
+                        // A walk or another errand: not a pause between two blocks in reach.
+                        Some((false, _)) | None => watch.pause = None,
+                    }
+                }
+            }
+        }
+        self.rt.acting = acting;
+        self.rt.ai = Some(ai);
+    }
+
+    fn observe(&self, i: usize, w: &dyn World, now: u64) -> Option<Seen> {
+        let c = &self.colonists[i];
+        let at = w.colonist_pos(c.id)?;
+        if c.prisoner.is_some() || self.rt.downed.contains(&c.id) {
+            return None;
+        }
+        let task = c.task.as_ref();
+        let stage = task.and_then(|t| t.stages.front());
+        let bedtime = self.bedtime(i, w);
+        let free = !c.drafted && c.mind.active.is_none() && !self.off_board(i);
+        let resting = task.is_none_or(|t| t.kind == TaskKind::Loiter);
+        let idle = (free && !bedtime && !c.asleep && !c.sick && !c.is_child(now))
+            .then(|| resting && self.open_work(i, w));
+        let hungry = c.hunger < if c.asleep { STARVING } else { HUNGRY }
+            && self.food_source(i, w, now).is_some();
+        let on_watch = c.hired == Some(Work::Guard) && !self.rt.threats.is_empty();
+        let tired = bedtime && !c.asleep && free && !on_watch && self.has_free_bed(i);
+        let walking = !c.asleep && stage.is_some_and(|s| dist2(at, s.at) > REACH2);
+        let arrived = c.asleep || stage.is_some_and(|s| dist2(at, s.at) <= REACH2);
+        let block = match task {
+            None => self
+                .block_waiting_in_reach(i, at, w)
+                .then_some((true, false)),
+            Some(t) if matches!(&t.kind, TaskKind::Job(key) if super::task_queue::queueable(key)) => {
+                match stage.map(|s| &s.action) {
+                    Some(
+                        Action::Place { pos, .. }
+                        | Action::Break { pos, .. }
+                        | Action::Turn { pos },
+                    ) => Some((within_build_range(at, *pos), t.worked > 0 || t.dug > 0.0)),
+                    _ => None,
+                }
+            }
+            Some(_) => None,
+        };
+        Some(Seen {
+            at: [at[0], block_of(at)[1] as f64, at[2]],
+            idle,
+            hungry,
+            tired,
+            walking,
+            arrived,
+            block,
+        })
+    }
+
+    /// Whether the board holds a job colonist `i` may take now.
+    fn open_work(&self, i: usize, w: &dyn World) -> bool {
+        let c = &self.colonists[i];
+        self.rt.board.iter().any(|j| {
+            !self.rt.claims.contains_key(&j.key)
+                && !self.rt.backoff.contains_key(&j.key)
+                && !self.retry_later(c.id, &j.key)
+                && self.job_priority(c, &j.key).is_some()
+                && still_open(j, w)
+        })
+    }
+
+    /// Whether a block job it could take, or holds, lies in reach while it has no task.
+    fn block_waiting_in_reach(&self, i: usize, at: Vec3, w: &dyn World) -> bool {
+        let c = &self.colonists[i];
+        self.rt.board.iter().any(|j| {
+            super::task_queue::queueable(&j.key)
+                && within_build_range(at, j.at)
+                && self.rt.claims.get(&j.key).is_none_or(|by| *by == c.id)
+                && !self.rt.backoff.contains_key(&j.key)
+                && self.job_priority(c, &j.key).is_some()
+                && still_open(j, w)
+        })
+    }
+
+    fn has_free_bed(&self, i: usize) -> bool {
+        if self.colonists[i]
+            .bed
+            .is_some_and(|b| self.rt.beds.contains(&b))
+        {
+            return true;
+        }
+        let hospital = self.hospital_beds();
+        self.rt
+            .home_beds
+            .iter()
+            .any(|b| !hospital.contains(b) && self.colonists.iter().all(|c| c.bed != Some(*b)))
+    }
+
+    /// The table of `/foundry debug ai`: a header, one row per colonist, the whole camp and the limits
+    /// broken. Times are ticks.
+    pub fn ai_report(&self) -> Vec<Line> {
+        let Some(ai) = self.rt.ai.as_deref() else {
+            return vec![line!(
+                "message.foundry_settlements.ai_off",
+                "AI counters are off. Turn them on with /foundry debug ai on."
+            )];
+        };
+        let mut out = vec![
+            line!(
+                "message.foundry_settlements.ai_header",
+                "AI counters of %s after %s ticks:",
+                self.name.clone(),
+                ai.ticks
+            ),
+            line!(
+                "message.foundry_settlements.ai_columns",
+                "name | idle % | no path | rescues | stuck | pause avg/max | hungry total/longest | tired total/longest | lost fights"
+            ),
+        ];
+        let mut total = Counts::default();
+        for c in &self.colonists {
+            out.push(row(Line::lit(c.name.clone()), &ai.counts(c.id)));
+        }
+        // The camp's row keeps those who died or left while counted.
+        for n in ai.watch.values().map(|w| &w.counts) {
+            total.work_ticks += n.work_ticks;
+            total.idle_ticks += n.idle_ticks;
+            total.no_paths += n.no_paths;
+            total.rescues += n.rescues;
+            total.stuck += n.stuck;
+            total.pauses += n.pauses;
+            total.pause_ticks += n.pause_ticks;
+            total.pause_max = total.pause_max.max(n.pause_max);
+            total.hungry_ticks += n.hungry_ticks;
+            total.hungry_longest = total.hungry_longest.max(n.hungry_longest);
+            total.tired_ticks += n.tired_ticks;
+            total.tired_longest = total.tired_longest.max(n.tired_longest);
+            total.lost_fights += n.lost_fights;
+        }
+        out.push(row(
+            line!("message.foundry_settlements.ai_all", "All"),
+            &total,
+        ));
+        // Nothing sampled yet: no verdict.
+        if ai.ticks == 0 {
+            return out;
+        }
+        let mut broken = Vec::new();
+        if total.hungry_longest > HUNGRY_LIMIT {
+            broken.push(line!(
+                "message.foundry_settlements.ai_limit_hungry",
+                "hungry too long"
+            ));
+        }
+        if total.tired_longest > TIRED_LIMIT {
+            broken.push(line!(
+                "message.foundry_settlements.ai_limit_tired",
+                "too late to bed"
+            ));
+        }
+        if total.stuck > 0 {
+            broken.push(line!("message.foundry_settlements.ai_limit_stuck", "stuck"));
+        }
+        if total.pause_max > PAUSE_LIMIT || total.pause_ticks * 2 >= total.pauses.max(1) {
+            broken.push(line!(
+                "message.foundry_settlements.ai_limit_pause",
+                "pauses between blocks"
+            ));
+        }
+        if total.idle_ticks * 100 >= total.work_ticks.max(1) * IDLE_LIMIT_PERCENT {
+            broken.push(line!(
+                "message.foundry_settlements.ai_limit_idle",
+                "idle with open work"
+            ));
+        }
+        out.push(if broken.is_empty() {
+            line!(
+                "message.foundry_settlements.ai_limits_met",
+                "All limits are met."
+            )
+        } else {
+            line!(
+                "message.foundry_settlements.ai_limits_broken",
+                "Limits broken: %s",
+                Line::joined(broken, ", ")
+            )
+        });
+        out
+    }
+}
+
+/// `value / per` with one decimal.
+fn tenths(value: u64, per: u64) -> String {
+    let t = if per == 0 {
+        0
+    } else {
+        (value * 10 + per / 2) / per
+    };
+    format!("{}.{}", t / 10, t % 10)
+}
+
+fn row(name: Line, n: &Counts) -> Line {
+    line!(
+        "message.foundry_settlements.ai_row",
+        "%s | %s | %s | %s | %s | %s/%s | %s/%s | %s/%s | %s",
+        name,
+        tenths(n.idle_ticks * 100, n.work_ticks),
+        n.no_paths,
+        n.rescues,
+        n.stuck,
+        tenths(n.pause_ticks, n.pauses),
+        n.pause_max,
+        n.hungry_ticks,
+        n.hungry_longest,
+        n.tired_ticks,
+        n.tired_longest,
+        n.lost_fights
+    )
+}

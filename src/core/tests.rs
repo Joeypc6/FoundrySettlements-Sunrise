@@ -4828,6 +4828,7 @@ mod corpse_ops_tests;
 #[path = "tests/triage6_tests.rs"]
 mod triage6_tests;
 mod triage7_tests;
+mod ai_counters_tests;
 mod part_spoil_camp_tests;
 mod bench_tests;
 mod alchemy_tests;

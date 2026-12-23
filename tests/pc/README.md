@@ -71,3 +71,25 @@ Run each case with `FOUNDRY_HORSE_CASE` in a fresh copy, except for `reload`.
 Keep the artifact hashes, case logs, closed-save results and screenshots.
 Accept a case only after the scenario passes and the driver verifies clean
 shutdown. The horse riding rule remains opt-in while PC proof is pending.
+
+## Colonist behaviour long play (#680)
+
+`ai-longplay.ps1` builds the same colony every time (10 colonists, stocked chests, a field, a house order, an
+upgrade order, a sealed cave with three monsters, a cliff and a pit), turns `/foundry debug ai on`, sprints one
+day, one night and the next morning, and prints the table. Run it in a fresh superflat scratch world with an English
+locale; the driver supplies `Cmd`, `Say`, `Ctl`, `Go`, `Note` and `Shot`. Set `FOUNDRY_AI_LABEL` to the version
+under test; the table is also written to `tests/evidence/ai-longplay/<label>.txt`, one file per version to compare.
+It stops after nine minutes of sprinting and then reports `INCOMPLETE` with the ticks it reached.
+
+Table columns, one row per colonist and one for the camp (times in ticks, 20 a second):
+
+| column | meaning | limit |
+|---|---|---|
+| idle % | share of the working day spent without a task while the board held work it could take | under 5 |
+| no path | walks or jobs that failed for want of a way | |
+| rescues | times the camp moved it out because it could not walk | |
+| stuck | walks that stayed in one block for more than 20 seconds, retries included | 0 |
+| pause avg/max | ticks without work between two blocks in reach | 0 / 5 |
+| hungry total/longest | hungry (starving, while asleep) with food it could get | longest 600 |
+| tired total/longest | awake at bedtime with a bed to go to | longest 1200 |
+| lost fights | chases given up because no way led to the target | |

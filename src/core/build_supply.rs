@@ -58,6 +58,9 @@ impl Camp {
     /// Only dispatch and a failing active job report errors. Trying a queued
     /// block can defer the job but must not replace another activity's status.
     pub(super) fn report_failure(&mut self, i: usize, key: Option<&JobKey>, reason: &Reason) {
+        if let Some(ai) = &mut self.rt.ai && matches!(reason, Reason::NoPath | Reason::NoPathToHive | Reason::NoBenchRoom) {
+            ai.no_path(self.colonists[i].id);
+        }
         let c = &mut self.colonists[i];
         let mut previous = self.rt.material_status.remove(&c.id);
         let (true, Some(key @ (JobKey::Place { order, .. } | JobKey::Fill { order, .. })), Reason::WaitingFor(item))
