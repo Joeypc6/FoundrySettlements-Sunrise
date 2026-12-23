@@ -410,3 +410,24 @@ fn a_colony_short_of_meals_orders_bread() {
         .collect();
     assert_eq!(jobs, [("minecraft:bread", 8)]);
 }
+
+#[test]
+fn a_builds_missing_item_is_made_by_the_colony_and_asked_about_once() {
+    let (mut m, mut camp) = setup(1);
+    camp.rt
+        .build_supply
+        .set_order(1, Vec::new(), vec![("test:plate".into(), 1)]);
+    let asks = |camp: &Camp| {
+        let signals = camp.rt.asks.signals.iter();
+        signals.filter(|s| s.craft.is_some()).count()
+    };
+    camp.plan_permitted_crafts(&m, &mut Vec::new());
+    camp.plan_permitted_crafts(&m, &mut Vec::new());
+    assert!(camp.craft_jobs.is_empty());
+    assert_eq!(asks(&camp), 1);
+    camp.answer_craft("test:plate", Some(Answer::Allowed));
+    camp.plan_permitted_crafts(&m, &mut Vec::new());
+    assert_eq!((camp.craft_jobs.len(), asks(&camp)), (1, 0));
+    assert!(run(&mut camp, &mut m, 3000, |c, m| c.craft_jobs.is_empty()
+        && in_stock(m, "test:plate") == 1));
+}
