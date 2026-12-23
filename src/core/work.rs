@@ -726,6 +726,9 @@ impl Camp {
                 self.rt.tool_demand.remove(&kind);
                 continue;
             }
+            if self.craft_jobs.iter().any(|j| kind.matches(&j.item)) {
+                continue;
+            }
             if let Some(recipe) = self.tool_recipe(w, kind) {
                 board.push(Job { key: JobKey::Craft { item: recipe.output.clone() }, at: table, urgent: false, detail: Detail::Craft { recipe } });
             }

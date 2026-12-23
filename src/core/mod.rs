@@ -601,6 +601,8 @@ pub enum ToolKind {
 }
 
 impl ToolKind {
+    pub const ALL: [ToolKind; 7] = [Self::Pickaxe, Self::Axe, Self::Shovel, Self::Hoe, Self::Shears, Self::Sword, Self::Rod];
+
     pub fn suffix(self) -> &'static str {
         match self {
             ToolKind::Pickaxe => "_pickaxe",
@@ -1212,6 +1214,8 @@ pub trait World {
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.take(c, from, face, item, n) }
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
+    /// `put`, one item to an empty slot (the energizing orb counts slots); a world without slots just puts.
+    fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.put(c, to, face, item, n) }
     /// Places one `item` from cargo at `pos` by a click, as a player would (support, reach, protection,
     /// placement rules), looking along `yaw` (degrees) when the block is oriented, then sets the
     /// block-state properties `props` on what it placed.

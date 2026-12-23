@@ -296,9 +296,11 @@ fn an_energizing_orb_batch_takes_one_item_per_slot() {
     let one = MachineBatch::from_recipe(&registry, "test:mixed", 1, &stock).unwrap();
     assert_eq!(one.inputs.len(), 2);
     assert!(one.powered);
-    for (id, runs) in [("test:mixed", 2), ("test:doubled", 1)] {
+    let twice = MachineBatch::from_recipe(&registry, "test:doubled", 1, &stock).unwrap();
+    assert_eq!(twice.inputs, vec![("test:iron".to_owned(), 2)]);
+    for id in ["test:mixed", "test:doubled"] {
         assert_eq!(
-            MachineBatch::from_recipe(&registry, id, runs, &stock),
+            MachineBatch::from_recipe(&registry, id, 2, &stock),
             Err(BatchError::Unsupported)
         );
     }

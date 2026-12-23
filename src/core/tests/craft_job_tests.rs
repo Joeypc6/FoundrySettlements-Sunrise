@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::craft_permission::Answer;
+use crate::core::craft_permission::{self, Answer};
 use crate::core::ToolKind;
 use crate::core::recipes::jobs::{CraftError, Requester, StepKind};
 use crate::core::recipes::run::MachineBatch;
@@ -150,6 +150,7 @@ fn machine(m: &mut Mock, camp: &mut Camp, block: &str) {
         },
     );
     m.containers.insert(PRESS, Counts::new());
+    camp.scan(m);
 }
 
 /// An inscriber that casts ore into a cast and the cast into a rod, with one mold.
@@ -346,6 +347,9 @@ fn a_wanted_tool_is_crafted_through_its_whole_chain_once_allowed() {
     stock(&mut m, "minecraft:oak_log", 3);
     camp.rt.tool_demand.insert(ToolKind::Pickaxe, 1);
     camp.plan_craft_jobs(&m, &mut Vec::new());
+    assert!(camp.rt.asks.signals.iter().all(|s| s.craft.is_none()), "no tool asks before Metallurgy");
+    camp.research.grant("Metallurgy");
+    camp.plan_craft_jobs(&m, &mut Vec::new());
     assert!(camp.craft_jobs.is_empty(), "nobody has allowed it yet");
     camp.answer_craft("minecraft:oak_planks", Some(Answer::Allowed));
     camp.answer_craft("minecraft:wooden_pickaxe", Some(Answer::Allowed));
@@ -380,6 +384,14 @@ fn a_huts_food_request_becomes_a_craft_job() {
     stock(&mut m, "minecraft:hay_block", 4);
     camp.answer_craft("minecraft:wheat", Some(Answer::Allowed));
     crate::core::modules::sync_requests(&mut camp, &Counts::new(), 0);
+    let mut board = vec![crate::core::jobs::Job {
+        key: JobKey::Prepare { item: "minecraft:wheat".into() },
+        at: STOCK,
+        urgent: false,
+        detail: crate::core::jobs::Detail::Patrol,
+    }];
+    camp.plan_craft_jobs(&m, &mut board);
+    assert!(camp.craft_jobs.is_empty(), "the builder's job already makes wheat");
     camp.plan_craft_jobs(&m, &mut Vec::new());
     let jobs: Vec<(&str, u32)> = camp
         .craft_jobs
@@ -430,4 +442,226 @@ fn a_builds_missing_item_is_made_by_the_colony_and_asked_about_once() {
     assert_eq!((camp.craft_jobs.len(), asks(&camp)), (1, 0));
     assert!(run(&mut camp, &mut m, 3000, |c, m| c.craft_jobs.is_empty()
         && in_stock(m, "test:plate") == 1));
+}
+
+#[test]
+fn missing_tools_share_one_scan_and_an_item_without_a_recipe_reads_nothing() {
+    let (mut m, mut camp) = setup(1);
+    machine(&mut m, &mut camp, "ae2:inscriber");
+    let pressed = |tool: &str| {
+        let mut r = recipe(tool, &[("test:blank", 1)], tool);
+        r.station = Some(BlockId("ae2:inscriber".into()));
+        r
+    };
+    publish(
+        &mut m,
+        ["pickaxe", "axe", "shovel"]
+            .map(|tool| pressed(&format!("minecraft:wooden_{tool}")))
+            .to_vec(),
+    );
+    camp.research.grant("Metallurgy");
+    for kind in [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel] {
+        camp.rt.tool_demand.insert(kind, 1);
+    }
+    m.block_reads.set(0);
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    assert_eq!(camp.rt.craft_retry.keys().filter(|k| k.starts_with("tool:")).count(), 3);
+    assert!(m.block_reads.get() < 100, "one walk of the area is 9801 reads: {}", m.block_reads.get());
+    m.block_reads.set(0);
+    assert_eq!(
+        camp.request_craft_job(&m, "minecraft:potato", 4, Requester::Build),
+        Err(CraftError::NoPlan)
+    );
+    assert_eq!(m.block_reads.get(), 0);
+}
+
+fn plate_on_the_build_list() -> (Mock, Camp) {
+    let (mut m, mut camp) = setup(1);
+    stock(&mut m, "test:ore", 1);
+    m.making = vec![craft_permission::Candidate {
+        recipe: Recipe {
+            inputs: vec![("test:ore".into(), 1)],
+            output: "test:plate".into(),
+            count: 1,
+            execution: None,
+        },
+        station: craft_permission::Station::Hand,
+    }];
+    camp.rt
+        .build_supply
+        .set_order(1, Vec::new(), vec![("test:plate".into(), 1)]);
+    camp.answer_craft("test:plate", Some(Answer::Allowed));
+    (m, camp)
+}
+
+#[test]
+fn the_builder_planner_leaves_an_item_a_craft_job_makes() {
+    let (m, mut camp) = plate_on_the_build_list();
+    let planned = |camp: &mut Camp| {
+        let mut board = Vec::new();
+        camp.plan_permitted_crafts(&m, &mut board);
+        board.len()
+    };
+    assert_eq!(planned(&mut camp), 1);
+    camp.request_craft_job(&m, "test:plate", 1, Requester::Player(1))
+        .unwrap();
+    assert_eq!(planned(&mut camp), 0);
+}
+
+#[test]
+fn an_item_a_colonist_or_furnace_is_making_is_not_ordered_again() {
+    use crate::core::ui::recipe_tree::{Offer, RecipeRef, gather, hash};
+    let (mut m, mut camp) = plate_on_the_build_list();
+    let target = RecipeRef::Missing { order: 1, hash: hash("test:plate") };
+    let offer = |camp: &Camp, m: &Mock| {
+        gather(camp, m, m.registry.as_deref(), target).unwrap().offer
+    };
+    assert_eq!(offer(&camp, &m), Offer::Order);
+    let who = camp.colonists[0].id;
+    camp.rt.claims.insert(JobKey::Prepare { item: "test:plate".into() }, who);
+    assert_eq!(offer(&camp, &m), Offer::Making { cancel: None });
+    assert_eq!(
+        camp.request_craft_job(&m, "test:plate", 1, Requester::Player(1)),
+        Err(CraftError::Open)
+    );
+    let furnace = [-3, 64, 5];
+    block(&mut m, furnace, crate::core::power_machines::ELECTRIC_FURNACE);
+    m.containers.insert(furnace, Counts::from([("minecraft:sand".to_owned(), 1)]));
+    camp.rt.smelters = vec![furnace];
+    assert_eq!(
+        camp.request_craft_job(&m, "minecraft:glass", 1, Requester::Player(1)),
+        Err(CraftError::Open)
+    );
+}
+
+#[test]
+fn a_tool_being_made_is_not_made_by_the_other_planner() {
+    let (mut m, mut camp) = setup(1);
+    publish(
+        &mut m,
+        vec![recipe("test:pick", &[("test:ore", 1)], "minecraft:wooden_pickaxe")],
+    );
+    stock(&mut m, "minecraft:cobblestone", 3);
+    stock(&mut m, "minecraft:stick", 2);
+    camp.research.grant("Metallurgy");
+    camp.answer_craft("minecraft:wooden_pickaxe", Some(Answer::Allowed));
+    camp.rt.tool_demand.insert(ToolKind::Pickaxe, 1);
+    let table_jobs = |camp: &mut Camp, m: &Mock| {
+        let mut board = Vec::new();
+        camp.plan_professions(m, &mut board);
+        board.iter().filter(|j| matches!(j.key, JobKey::Craft { .. })).count()
+    };
+    assert_eq!(table_jobs(&mut camp, &m), 1);
+    let ordered = camp
+        .request_craft_job(&m, "minecraft:wooden_pickaxe", 1, Requester::Player(1))
+        .unwrap();
+    assert_eq!(table_jobs(&mut camp, &m), 0);
+    assert!(camp.cancel_craft_job(ordered));
+    // Without cobblestone the table has no pickaxe to make, only the craft jobs do.
+    m.containers.get_mut(&STOCK).unwrap().remove("minecraft:cobblestone");
+    camp.rt.craft_retry.clear();
+    let who = camp.colonists[0].id;
+    camp.rt.claims.insert(JobKey::Craft { item: "minecraft:stone_pickaxe".into() }, who);
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    assert!(camp.craft_jobs.is_empty(), "a colonist has a pickaxe in hand");
+    camp.rt.claims.clear();
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    assert_eq!(camp.craft_jobs.len(), 1);
+}
+
+#[test]
+fn a_huts_rod_waits_for_metallurgy() {
+    let (mut m, mut camp) = setup(1);
+    camp.workplaces.push(crate::core::camp::Workplace {
+        id: 2,
+        work: Work::Fish,
+        tier: 1,
+        origin: [0, 64, 0],
+        rot: 0,
+        station: [0, 64, 0],
+        upgrading: None,
+        style: None,
+        building: String::new(),
+    });
+    publish(
+        &mut m,
+        vec![recipe("test:rod", &[("test:ore", 1)], "minecraft:fishing_rod")],
+    );
+    camp.answer_craft("minecraft:fishing_rod", Some(Answer::Allowed));
+    crate::core::modules::sync_requests(&mut camp, &Counts::new(), 0);
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    assert!(camp.craft_jobs.is_empty());
+    camp.research.grant("Metallurgy");
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    let jobs: Vec<&str> = camp.craft_jobs.iter().map(|j| j.item.as_str()).collect();
+    assert_eq!(jobs, ["minecraft:fishing_rod"]);
+}
+
+fn orb_recipe(inputs: &[(&str, u64)]) -> GraphRecipe {
+    let mut orb = recipe("test:orb", inputs, "test:crystal");
+    orb.kind = "powah:energizing".into();
+    orb.station = Some(BlockId("powah:energizing_orb".into()));
+    orb.energy = Some(100);
+    orb
+}
+
+#[test]
+fn a_large_orb_order_leaves_room_for_other_machine_work_and_still_finishes() {
+    let (mut m, mut camp) = setup(1);
+    machine(&mut m, &mut camp, "powah:energizing_orb");
+    let furnace = [-3, 64, 5];
+    block(&mut m, furnace, "minecraft:furnace");
+    m.containers.insert(furnace, Counts::new());
+    camp.scan(&m);
+    let mut smelt = recipe("test:glass", &[("minecraft:sand", 1)], "minecraft:glass");
+    smelt.kind = "minecraft:smelting".into();
+    smelt.station = Some(BlockId("minecraft:furnace".into()));
+    publish(
+        &mut m,
+        vec![orb_recipe(&[("test:ore", 1), ("test:wire_raw", 1)]), smelt],
+    );
+    stock(&mut m, "test:ore", 4);
+    stock(&mut m, "test:wire_raw", 4);
+    stock(&mut m, "minecraft:sand", 1);
+    camp.request_craft_job(&m, "test:crystal", 5, Requester::Player(1))
+        .unwrap();
+    let glass = camp
+        .request_craft_job(&m, "minecraft:glass", 1, Requester::Player(1))
+        .unwrap();
+    camp.plan_craft_jobs(&m, &mut Vec::new());
+    let runs: Vec<&str> = camp.machine_runs.iter().map(|r| r.batch.machine.as_str()).collect();
+    assert_eq!(
+        runs,
+        ["powah:energizing_orb", "powah:energizing_orb", "minecraft:furnace"]
+    );
+    assert!(camp.cancel_craft_job(glass));
+    for _ in 0..5 {
+        assert!(run(&mut camp, &mut m, 3000, |_, m| {
+            let inside = &m.containers[&PRESS];
+            inside.get("test:ore") == Some(&1) && inside.get("test:wire_raw") == Some(&1)
+        }));
+        let inside = m.containers.get_mut(&PRESS).unwrap();
+        inside.clear();
+        add(inside, "test:crystal", 1);
+    }
+    assert!(run(&mut camp, &mut m, 3000, |c, m| c.craft_jobs.is_empty()
+        && in_stock(m, "test:crystal") == 5));
+}
+
+#[test]
+fn an_orb_recipe_listing_an_item_twice_is_fed_one_to_a_slot() {
+    let (mut m, mut camp) = setup(1);
+    machine(&mut m, &mut camp, "powah:energizing_orb");
+    publish(&mut m, vec![orb_recipe(&[("test:ore", 1), ("test:ore", 1)])]);
+    stock(&mut m, "test:ore", 1);
+    camp.request_craft_job(&m, "test:crystal", 1, Requester::Player(1))
+        .unwrap();
+    assert!(run(&mut camp, &mut m, 3000, |_, m| m.containers[&PRESS].get("test:ore")
+        == Some(&2)));
+    assert_eq!(m.apart, [("test:ore".to_owned(), 2)]);
+    let inside = m.containers.get_mut(&PRESS).unwrap();
+    inside.clear();
+    add(inside, "test:crystal", 1);
+    assert!(run(&mut camp, &mut m, 3000, |c, m| c.craft_jobs.is_empty()
+        && in_stock(m, "test:crystal") == 1));
 }

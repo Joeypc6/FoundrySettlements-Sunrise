@@ -162,7 +162,7 @@ const CERTUS: &str = "ae2:certus_quartz_crystal";
 const CHARGED: &str = "ae2:charged_certus_quartz_crystal";
 
 fn charger() -> (Mock, Camp) {
-    let (mut m, camp) = setup();
+    let (mut m, mut camp) = setup();
     m.blocks.insert(
         AT,
         BlockView::Block {
@@ -170,6 +170,7 @@ fn charger() -> (Mock, Camp) {
             mature: false,
         },
     );
+    camp.scan(&m);
     stock(&mut m, CERTUS, 1);
     m.registry = Some(std::sync::Arc::new(registry()));
     (m, camp)
