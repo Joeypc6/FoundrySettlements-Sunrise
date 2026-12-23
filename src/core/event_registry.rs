@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const SHIPPED_EVENTS: [(&str, &str); 44] = [
+pub const SHIPPED_EVENTS: [(&str, &str); 49] = [
     ("foundry_settlements:faction_politics", include_str!("../../data/foundry_settlements/foundry_events/faction_politics.json")),
     ("foundry_settlements:wanderer", include_str!("../../data/foundry_settlements/foundry_events/wanderer.json")),
     ("foundry_settlements:refugee", include_str!("../../data/foundry_settlements/foundry_events/refugee.json")),
@@ -52,9 +52,14 @@ pub const SHIPPED_EVENTS: [(&str, &str); 44] = [
     ("foundry_settlements:curse_stone", include_str!("../../data/foundry_settlements/foundry_events/curse_stone.json")),
     ("foundry_settlements:sealed_crypt", include_str!("../../data/foundry_settlements/foundry_events/sealed_crypt.json")),
     ("foundry_settlements:field_fortress", include_str!("../../data/foundry_settlements/foundry_events/field_fortress.json")),
+    ("foundry_settlements:rampage", include_str!("../../data/foundry_settlements/foundry_events/rampage.json")),
+    ("foundry_settlements:insanity", include_str!("../../data/foundry_settlements/foundry_events/insanity.json")),
+    ("foundry_settlements:migration", include_str!("../../data/foundry_settlements/foundry_events/migration.json")),
+    ("foundry_settlements:sniffer", include_str!("../../data/foundry_settlements/foundry_events/sniffer.json")),
+    ("foundry_settlements:undead", include_str!("../../data/foundry_settlements/foundry_events/undead.json")),
 ];
 
-pub const KNOWN_EFFECT_TYPES: [&str; 38] = [
+pub const KNOWN_EFFECT_TYPES: [&str; 39] = [
     "faction_politics",
     "weather",
     "health",
@@ -93,6 +98,7 @@ pub const KNOWN_EFFECT_TYPES: [&str; 38] = [
     "river_flood",
     "lava_flow",
     "curse_stone",
+    "mob_event",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -498,6 +504,9 @@ pub enum EffectStep {
     Guest {
         kind: GuestEventKind,
     },
+    MobEvent {
+        kind: super::mobs::MobEventKind,
+    },
     Structure {
         template: String,
         #[serde(default)]
@@ -666,7 +675,7 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::Guest { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} | EffectStep::BanditCamp {} | EffectStep::WarMachine {} | EffectStep::FieldFortress {} | EffectStep::SealedCrypt {} | EffectStep::CurseStone {} | EffectStep::SiegeCamp {} | EffectStep::FactionPolitics {} | EffectStep::AirshipTrader { .. } => Ok(()),
+            EffectStep::Guest { .. } | EffectStep::MobEvent { .. } | EffectStep::RansomOffer {} | EffectStep::TaxCollector {} | EffectStep::PrisonBreak {} | EffectStep::PeaceTalks {} | EffectStep::RoofCollapse {} | EffectStep::FactionDemand {} | EffectStep::BanditCamp {} | EffectStep::WarMachine {} | EffectStep::FieldFortress {} | EffectStep::SealedCrypt {} | EffectStep::CurseStone {} | EffectStep::SiegeCamp {} | EffectStep::FactionPolitics {} | EffectStep::AirshipTrader { .. } => Ok(()),
         }
     }
 }
@@ -726,6 +735,13 @@ impl EventDef {
 
     pub fn cooldown_ticks(&self) -> u64 {
         u64::from(self.cooldown_days) * DAY
+    }
+
+    pub fn mob_kind(&self) -> Option<super::mobs::MobEventKind> {
+        self.effects.iter().find_map(|step| match step {
+            EffectStep::MobEvent { kind } => Some(*kind),
+            _ => None,
+        })
     }
 
     pub fn guest_kind(&self) -> Option<GuestKind> {
