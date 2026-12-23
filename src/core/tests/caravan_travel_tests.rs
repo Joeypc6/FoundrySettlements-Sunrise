@@ -394,14 +394,202 @@ fn unloaded_followers_are_fetched_and_their_chunk_released() {
 
     m.pos.insert(member, [500.0, 64.0, 0.0]);
     caravan_travel::lead(&mut camp, &mut m, now + 1);
-    assert_eq!(m.pos[&member], [0.5, 64.0, 0.5]);
+    assert!(!m.pos.contains_key(&member), "fetched and taken out of the world");
     assert!(m.held_chunks.contains(&chunk), "the donkey still waits there");
 
     m.animals_at.insert(7001, [500.0, 64.0, 0.0]);
     caravan_travel::lead(&mut camp, &mut m, now + 2);
-    assert_eq!(m.animals_at[&7001], [0.5, 64.0, 0.5]);
+    assert!(!m.animals_at.contains_key(&7001));
     assert!(camp.caravan(id).unwrap().trip.stranded.is_empty());
     assert!(m.held_chunks.is_empty());
+
+    come_home(&mut camp, &mut m, id);
+    assert_eq!(m.pos[&member], [0.5, 64.0, 0.5]);
+    assert_eq!(m.animals_at[&7001], [0.5, 64.0, 0.5]);
+}
+
+/// Two colonists and a donkey set out alone; the donkey is loaded beside them.
+fn set_out_alone_with_donkey(camp: &mut Camp, m: &mut Mock) -> CaravanId {
+    camp.rt.rules.caravan_ambush_chance_percent = 0;
+    camp.rt.stockpiles = vec![STOCK];
+    donkey(camp, 7001);
+    m.animals_at.insert(7001, [3.0, 64.0, 0.0]);
+    let draft = CaravanDraft {
+        purpose: Purpose::Expedition { site: None, kind: ExpeditionKind::Scout },
+        destination: [200, 64, 0],
+        members: camp.colonists.iter().map(|c| c.id).collect(),
+        animals: vec![7001],
+        ..Default::default()
+    };
+    let id = camp.form_caravan(None, draft, 0).unwrap();
+    caravan_travel::lead(camp, m, 0);
+    assert_eq!(m.pos.len(), 2, "still packing");
+    camp.depart_caravan(id, None, 0).unwrap();
+    caravan_travel::lead(camp, m, 1);
+    id
+}
+
+#[test]
+fn a_lone_party_leaves_the_world_and_comes_back_at_the_border() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let id = set_out_alone_with_donkey(&mut camp, &mut m);
+    let members: Vec<ColonistId> = camp.colonists.iter().map(|c| c.id).collect();
+
+    assert!(m.pos.is_empty() && m.animals_at.is_empty());
+    assert_eq!(camp.caravan(id).unwrap().trip.stowed.len(), 3);
+    for i in 0..2 {
+        assert!(camp.colonist_away_on_caravan(i));
+        assert!(camp.off_board(i));
+    }
+    let home = camp.caravan(id).unwrap().trip.muster.expect("where they left");
+    come_home(&mut camp, &mut m, id);
+
+    let at = [f64::from(home[0]) + 0.5, f64::from(home[1]), f64::from(home[2]) + 0.5];
+    assert_eq!(m.pos[&members[0]], at);
+    assert_eq!(m.pos[&members[1]], at);
+    assert_eq!(m.animals_at[&7001], at);
+    assert!(m.stowed_entities.is_empty());
+    assert!(camp.caravan(id).unwrap().trip.stowed.is_empty());
+    assert!(!camp.colonist_away_on_caravan(0));
+    assert_eq!(camp.colonists[0].on_caravan, None);
+    assert_eq!(camp.colonists[0].name, "C0");
+}
+
+#[test]
+fn a_reload_while_away_brings_everyone_back_once() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let id = set_out_alone_with_donkey(&mut camp, &mut m);
+
+    let mut back = crate::core::camp::decode(&crate::core::camp::encode(&camp)).unwrap();
+    assert_eq!(back.caravan(id).unwrap().trip.stowed, camp.caravan(id).unwrap().trip.stowed);
+    back.rt.stockpiles = vec![STOCK];
+    caravan_travel::lead(&mut back, &mut m, 2);
+    assert_eq!(back.caravan(id).unwrap().trip.stowed.len(), 3);
+
+    come_home(&mut back, &mut m, id);
+    assert_eq!(m.pos.len(), 2);
+    assert_eq!(m.animals_at.len(), 1);
+    assert!(m.stowed_entities.is_empty());
+}
+
+#[test]
+fn a_removal_the_server_never_saved_is_not_doubled() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let id = set_out_alone_with_donkey(&mut camp, &mut m);
+    // The old entity is back after the restart.
+    let first = camp.colonists[0].id;
+    m.pos.insert(first, [1.0, 64.0, 0.0]);
+
+    caravan_travel::lead(&mut camp, &mut m, 2);
+    assert!(!m.pos.contains_key(&first));
+    assert_eq!(camp.caravan(id).unwrap().trip.stowed.len(), 3);
+    come_home(&mut camp, &mut m, id);
+    assert_eq!(m.pos.len(), 2);
+}
+
+#[test]
+fn an_unloaded_return_chunk_is_held_until_everyone_is_back() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let id = set_out_alone_with_donkey(&mut camp, &mut m);
+    let home = camp.caravan(id).unwrap().trip.muster.unwrap();
+    let chunk = crate::core::claims::chunk(home);
+    m.unloaded_chunks.insert(chunk);
+
+    come_home(&mut camp, &mut m, id);
+    assert!(m.pos.is_empty(), "not put into an unloaded chunk");
+    assert!(m.held_chunks.contains(&chunk));
+    assert_eq!(camp.caravan(id).unwrap().trip.stowed.len(), 3);
+    assert!(camp.colonist_away_on_caravan(0), "still out until the entity is back");
+    // The caravan is over; only being kept still rules them out of the next one.
+    assert!(!eligible_colonist(&camp, &camp.colonists[0], 1_000_000));
+    assert!(!eligible_pack_animal(&camp, &camp.herd[0], None));
+
+    caravan_travel::lead(&mut camp, &mut m, 1_000_001);
+    assert_eq!(m.pos.len(), 2);
+    assert_eq!(m.animals_at.len(), 1);
+    assert!(m.held_chunks.is_empty());
+    assert!(camp.caravan(id).unwrap().trip.stowed.is_empty());
+    assert!(eligible_pack_animal(&camp, &camp.herd[0], None));
+}
+
+#[test]
+fn a_recalled_party_leaves_the_world_from_where_it_stands() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let member = camp.colonists[0].id;
+    let id = set_out_led_with_donkey(&mut camp, 7001);
+    walk_party(&camp, &mut m, [200.0, 64.0, 0.0]);
+    m.animals_at.insert(7001, [200.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, 10);
+    assert!(m.pos.contains_key(&member) && m.stowed_entities.is_empty(), "a led party stays");
+
+    camp.recall_caravan(id).unwrap();
+    caravan_travel::lead(&mut camp, &mut m, 20);
+    assert!(m.pos.is_empty() && m.animals_at.is_empty());
+    let car = camp.caravan(id).unwrap();
+    assert_eq!(car.trip.stowed.len(), 2);
+    assert!(car.trip.stranded.is_empty());
+    assert!(m.held_chunks.is_empty());
+}
+
+#[test]
+fn a_death_on_the_road_happens_once_the_body_is_back() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let id = set_out_alone_with_donkey(&mut camp, &mut m);
+    let dead = camp.colonists[0].id;
+    camp.colonists[0].body.slay();
+    camp.sync_body(0, &mut m, 3);
+    assert!(m.killed.is_empty(), "nothing to kill yet");
+
+    come_home(&mut camp, &mut m, id);
+    assert_eq!(m.killed.iter().filter(|k| k.0 == dead).count(), 1);
+    assert!(m.pos.contains_key(&dead));
+}
+
+#[test]
+fn the_camp_tick_leaves_the_needs_and_mood_of_away_members_alone() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    set_out_alone_with_donkey(&mut camp, &mut m);
+    let before = (camp.colonists[0].hunger, camp.colonists[0].rest);
+    camp.colonists[0].mood = 77;
+
+    for t in 2..400 {
+        m.time = t;
+        camp.tick(&mut m);
+    }
+
+    let c = &camp.colonists[0];
+    assert_eq!((c.hunger, c.rest), before);
+    assert_eq!(c.mood, 77);
+    assert!(c.task.is_none());
+    assert!(m.pos.is_empty(), "nothing respawned them");
+}
+
+#[test]
+fn a_trip_saved_before_stowing_still_finishes() {
+    let old: caravan_travel::Trip = serde_json::from_str(r#"{"hour_tick":5,"stranded":[]}"#).unwrap();
+    assert!(old.stowed.is_empty());
+
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let member = camp.colonists[0].id;
+    let id = set_out(&mut camp, vec![member], ExpeditionKind::Scout, 32);
+    let mut val: serde_json::Value = serde_json::from_str(&crate::core::camp::encode(&camp)).unwrap();
+    assert!(val.pointer_mut("/caravans/0/trip").unwrap().as_object_mut().unwrap().remove("stowed").is_some());
+    let mut camp = crate::core::camp::decode(&val.to_string()).unwrap();
+    camp.rt.stockpiles = vec![STOCK];
+
+    come_home(&mut camp, &mut m, id);
+    assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Returned);
+    assert!(m.pos.contains_key(&member));
 }
 
 #[test]

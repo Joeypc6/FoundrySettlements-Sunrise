@@ -531,6 +531,7 @@ pub fn eligible_colonist(camp: &Camp, c: &Colonist, now: u64) -> bool {
     c.prisoner.is_none()
         && c.leaving.is_none()
         && c.on_caravan.is_none()
+        && !camp.stowed(c.uuid)
         && !camp.pvp.outgoing.as_ref().is_some_and(|r| r.party.contains(&c.id))
         && !c.is_child(now)
         && !camp.rt.downed.contains(&c.id)
@@ -549,7 +550,9 @@ pub fn eligible_pack_animal(camp: &Camp, animal: &HerdAnimal, w: Option<&dyn Wor
     } else if animal.data.owner.is_some() {
         return false;
     }
-    if camp.caravans.iter().any(|c| c.state.is_active() && c.animals.contains(&animal.uuid)) {
+    if camp.stowed(animal.uuid)
+        || camp.caravans.iter().any(|c| c.state.is_active() && c.animals.contains(&animal.uuid))
+    {
         return false;
     }
     animal_pack_slots(animal, w) > 0
@@ -568,11 +571,17 @@ impl Camp {
         self.caravans.iter_mut().find(|c| c.id == id)
     }
 
+    /// Whether the entity `uuid` is out of the world with a caravan.
+    pub(crate) fn stowed(&self, uuid: u128) -> bool {
+        self.caravans.iter().any(|c| c.trip.stowed.iter().any(|s| s.uuid == uuid))
+    }
+
     pub(crate) fn colonist_away_on_caravan(&self, i: usize) -> bool {
-        self.colonists[i]
-            .on_caravan
-            .and_then(|cid| self.caravan(cid))
-            .is_some_and(|c| c.state.is_away() && c.mode == TravelMode::Autonomous)
+        self.stowed(self.colonists[i].uuid)
+            || self.colonists[i]
+                .on_caravan
+                .and_then(|cid| self.caravan(cid))
+                .is_some_and(|c| c.state.is_away() && c.mode == TravelMode::Autonomous)
     }
 
     /// The player whom colonist `i` is following on an expedition.

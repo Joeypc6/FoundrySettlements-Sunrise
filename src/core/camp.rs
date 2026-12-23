@@ -2582,6 +2582,7 @@ impl Camp {
         self.rt.body_acc -= hours * BODY_HOUR;
         for i in 0..self.colonists.len() {
             let on_barred = super::bed_convert::sleep_bed(&self.colonists[i]).is_some_and(|b| self.barred_bed(w, b));
+            let away = self.colonist_away_on_caravan(i);
             let c = &mut self.colonists[i];
             let rest = if !c.asleep {
                 super::body::Rest::Active
@@ -2597,6 +2598,7 @@ impl Camp {
             c.body.tick(&mut c.body_rng, hours * regen, rest);
             let vomit = c.body.revival_sickness.is_some_and(|s| c.body_rng.chance(s.vomit_chance(hours)));
             let psych_break = c.prisoner.is_none()
+                && !away
                 && c.mind.active.is_none()
                 && c.body.revival_effects.iter().any(|e| e.kind == super::revival::SideEffectKind::RevivalPsychosis && e.severity >= 0.4)
                 && c.body_rng.chance((0.12 * hours).clamp(0.0, 1.0));
@@ -2763,6 +2765,10 @@ impl Camp {
 
     /// Ends the colonist's entity with `cause`, once.
     pub(crate) fn kill_with(&mut self, id: ColonistId, cause: Line, w: &mut dyn World) {
+        // Out of the world with a caravan: the death happens when they are put back.
+        if self.index(id).is_some_and(|i| self.stowed(self.colonists[i].uuid)) {
+            return;
+        }
         if let Some(i) = self.index(id) {
             let uuid = self.colonists[i].uuid;
             self.cancel_draw(uuid);
@@ -5666,7 +5672,12 @@ impl Camp {
         let lights_shed = self.rt.power.lights_shed;
         let freezer_shed = self.rt.power.freezer_shed;
         let none = Bonds::default();
-        for c in self.colonists.iter_mut() {
+        let away: Vec<bool> = (0..size).map(|i| self.colonist_away_on_caravan(i)).collect();
+        for (c, away) in self.colonists.iter_mut().zip(away) {
+            // Away on a caravan: their mood waits until they are home.
+            if away {
+                continue;
+            }
             c.thoughts.prune(now);
             if c.prisoner.is_none() {
                 if lights_shed {

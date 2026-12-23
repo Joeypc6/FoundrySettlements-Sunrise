@@ -7,7 +7,7 @@ use super::caravan::{
 use super::caravan_trade::Stall;
 use super::chronicle::What;
 use super::claims::chunk;
-use super::{ColonistId, Pos, Work, World, food, perish, traits};
+use super::{ColonistId, Pos, Work, World, food, manhattan, perish, traits};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -64,6 +64,16 @@ pub struct Trip {
     pub stranded: Vec<Straggler>,
     /// The open stall of a led trading party at its market.
     pub stall: Option<Stall>,
+    /// Members and pack animals that are out of the world with a party gone alone.
+    pub stowed: Vec<Stowed>,
+}
+
+/// A colonist or pack animal whose entity the game keeps until it is put back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stowed {
+    pub uuid: u128,
+    /// None for a pack animal.
+    pub colonist: Option<ColonistId>,
 }
 
 /// A colonist or pack animal that has to be brought home.
@@ -122,12 +132,28 @@ pub(crate) fn lead(camp: &mut Camp, w: &mut dyn World, now: u64) {
     }
     for idx in 0..camp.caravans.len() {
         let c = &camp.caravans[idx];
-        if c.trip.stranded.is_empty() || c.trip.ambush.is_some() {
+        if c.mode != TravelMode::Autonomous || !c.state.is_away() {
             continue;
         }
         let mut caravan = c.clone();
-        bring_home(camp, &mut caravan, w, now);
+        stow_party(camp, &mut caravan, w);
         camp.caravans[idx] = caravan;
+    }
+    let mut restored = Vec::new();
+    for idx in 0..camp.caravans.len() {
+        let c = &camp.caravans[idx];
+        if c.trip.stranded.is_empty() || (c.trip.ambush.is_some() && c.state.is_away()) {
+            continue;
+        }
+        let mut caravan = c.clone();
+        restored.extend(bring_home(camp, &mut caravan, w, now));
+        camp.caravans[idx] = caravan;
+    }
+    // The entity comes back as it left; the body may have changed on the road.
+    for id in restored {
+        if let Some(i) = camp.index(id) {
+            camp.sync_body(i, w, now);
+        }
     }
     unload(camp, w, now);
     prune(camp);
@@ -292,30 +318,101 @@ fn strand(camp: &Camp, c: &mut Caravan, members: &[usize], animals: &[u128]) {
 }
 
 /// A straggler that no longer needs bringing home: dead, forgotten, or away again.
-fn gone(camp: &Camp, id: CaravanId, s: &Straggler) -> bool {
+/// One the game keeps is put back even when dead, so the death happens in the world.
+fn gone(camp: &Camp, id: CaravanId, s: &Straggler, stowed: bool) -> bool {
     match s.colonist {
         Some(who) => camp.index(who).is_none_or(|i| {
             let c = &camp.colonists[i];
-            c.body.death().is_some() || c.on_caravan.is_some_and(|other| other != id)
+            !stowed
+                && (c.body.death().is_some() || c.on_caravan.is_some_and(|other| other != id))
         }),
         None => {
-            !camp.herd.iter().any(|h| h.uuid == s.uuid)
-                || camp
-                    .caravans
-                    .iter()
-                    .any(|o| o.id != id && o.state.is_active() && o.animals.contains(&s.uuid))
+            !stowed
+                && (!camp.herd.iter().any(|h| h.uuid == s.uuid)
+                    || camp
+                        .caravans
+                        .iter()
+                        .any(|o| o.id != id && o.state.is_active() && o.animals.contains(&s.uuid)))
+        }
+    }
+}
+
+fn keep_stowed(c: &mut Caravan, uuid: u128, colonist: Option<ColonistId>) {
+    if !c.trip.stowed.iter().any(|s| s.uuid == uuid) {
+        c.trip.stowed.push(Stowed { uuid, colonist });
+    }
+}
+
+/// Takes the members and pack animals of a party gone alone out of the world (#86).
+fn stow_party(camp: &Camp, c: &mut Caravan, w: &mut dyn World) {
+    let party = living(camp, c);
+    if c.trip.muster.is_none() {
+        // They come back where the one nearest the border stood.
+        c.trip.muster = party
+            .iter()
+            .filter_map(|&i| w.colonist_pos(camp.colonists[i].id).map(block_of))
+            .min_by_key(|&p| manhattan(p, c.assembly));
+    }
+    let members = party
+        .iter()
+        .map(|&i| (camp.colonists[i].uuid, Some(camp.colonists[i].id)));
+    let all: Vec<_> = members
+        .chain(c.animals.iter().map(|&a| (a, None)))
+        .collect();
+    for (uuid, colonist) in all {
+        // A straggler is taken by `bring_home`, which also lets its chunk go.
+        if !c.trip.stranded.iter().any(|s| s.uuid == uuid) && w.stow_entity(uuid) {
+            keep_stowed(c, uuid, colonist);
+        }
+    }
+}
+
+/// Queues everyone the game keeps for this party to be put back at home.
+fn queue_stowed(c: &mut Caravan) {
+    let home = c.trip.muster.unwrap_or(c.assembly);
+    for s in &c.trip.stowed {
+        if !c.trip.stranded.iter().any(|x| x.uuid == s.uuid) {
+            c.trip.stranded.push(Straggler {
+                uuid: s.uuid,
+                colonist: s.colonist,
+                last: home,
+                held: false,
+                until: 0,
+            });
         }
     }
 }
 
 /// Moves followers home: at once when loaded, else after loading the chunk each was last seen in.
-fn bring_home(camp: &Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
+/// Those of a party still on the road alone are taken out of the world instead.
+/// Returns the colonists whose entity was put back.
+fn bring_home(camp: &Camp, c: &mut Caravan, w: &mut dyn World, now: u64) -> Vec<ColonistId> {
     let home = c.trip.muster.unwrap_or(c.assembly);
+    let away = c.mode == TravelMode::Autonomous && c.state.is_away();
+    let mut restored = Vec::new();
     let mut waiting = Vec::new();
     let mut release = Vec::new();
     for mut s in std::mem::take(&mut c.trip.stranded) {
-        let done = gone(camp, c.id, &s)
-            || match s.colonist {
+        let stowed = c.trip.stowed.iter().any(|x| x.uuid == s.uuid);
+        let done = if gone(camp, c.id, &s, stowed) {
+            true
+        } else if away {
+            if stowed {
+                true
+            } else if w.stow_entity(s.uuid) {
+                keep_stowed(c, s.uuid, s.colonist);
+                true
+            } else {
+                false
+            }
+        } else if stowed {
+            let back = w.restore_entity(s.uuid, centre(home));
+            if back {
+                restored.extend(s.colonist);
+            }
+            back
+        } else {
+            match s.colonist {
                 Some(who) => {
                     let loaded = w.colonist_pos(who).is_some();
                     if loaded {
@@ -330,8 +427,12 @@ fn bring_home(camp: &Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
                     }
                     loaded
                 }
-            };
+            }
+        };
         if done {
+            if !away {
+                c.trip.stowed.retain(|x| x.uuid != s.uuid);
+            }
             if s.held {
                 release.push(s.last);
             }
@@ -365,6 +466,7 @@ fn bring_home(camp: &Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
         }
     }
     c.trip.stranded = waiting;
+    restored
 }
 
 /// Puts returned goods into the stockpile, each lot as old as it is.
@@ -865,6 +967,7 @@ fn finish(camp: &mut Camp, c: &mut Caravan, now: u64) {
         camp.colonists[i].on_caravan = None;
         camp.gain(i, Work::Haul, super::caravan::XP_PACK_CARAVAN, now);
     }
+    queue_stowed(c);
     c.state = CaravanState::Returned;
     c.trip.returned_tick = now;
     c.record(now, Event::Returned, String::new());
@@ -888,7 +991,10 @@ fn finish(camp: &mut Camp, c: &mut Caravan, now: u64) {
 fn prune(camp: &mut Camp) {
     // A report stays while its goods or its people are still on the way.
     let settled = |c: &Caravan| {
-        c.state == CaravanState::Returned && !c.trip.unload && c.trip.stranded.is_empty()
+        c.state == CaravanState::Returned
+            && !c.trip.unload
+            && c.trip.stranded.is_empty()
+            && c.trip.stowed.is_empty()
     };
     camp.caravans.retain(|c| !(settled(c) && c.cancelled()));
     let mut extra = camp
