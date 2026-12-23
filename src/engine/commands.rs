@@ -730,16 +730,16 @@ fn ransom_pay(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&s
     })
 }
 
-/// `foundry ransom demand <name> <emeralds>`: a captor colony's price, checked by the world tick.
-fn ransom_demand(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&str>, emeralds: Option<&str>) -> Answer {
+/// `foundry ransom demand <name> <silver>`: a captor colony's price, checked by the world tick.
+fn ransom_demand(host: &mut dyn ServerHost, source: &CommandSource, name: Option<&str>, silver: Option<&str>) -> Answer {
     let uuid = player_of(source)?.uuid();
     let captive = name.unwrap_or_default().to_string();
-    let emeralds = emeralds.and_then(|n| n.parse().ok()).unwrap_or(0);
+    let silver = silver.and_then(|n| n.parse().ok()).unwrap_or(0);
     with_camp(host, source, |host, camp| {
         if !camp.can(uuid, Action::ManageHuts) {
             return fail(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
         }
-        camp.rt.pvp.asks.push(crate::core::pvp::Ask::Demand { captive, emeralds });
+        camp.rt.pvp.asks.push(crate::core::pvp::Ask::Demand { captive, silver });
         say(host, tr!("message.foundry_settlements.pvp_demand_queued", "Ransom demand received."));
         Ok(1)
     })
@@ -2313,7 +2313,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 if camp.banish(id) {
                     vec![tr!("message.foundry_settlements.banish_ordered", "%s will be banished.", name)]
                 } else {
-                    vec![tr!("message.foundry_settlements.banish_refused", "%s can't be banished (a prisoner, or already leaving).", name)]
+                    vec![tr!("message.foundry_settlements.banish_refused", "%s can't be banished (a prisoner, away with a caravan, or already leaving).", name)]
                 }
             })
         }),
@@ -3206,7 +3206,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry pvpraid launch <target:word>").executes(|host, source, cmd| pvp_cmd(host, source, "launch", word(cmd, "target"))),
         Command::new("foundry pvpraid recall").executes(|host, source, _| pvp_cmd(host, source, "recall", None)),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
-        Command::new("foundry ransom demand <name:word> <emeralds:word>").executes(|host, source, cmd| ransom_demand(host, source, word(cmd, "name"), word(cmd, "emeralds"))),
+        Command::new("foundry ransom demand <name:word> <silver:word>").executes(|host, source, cmd| ransom_demand(host, source, word(cmd, "name"), word(cmd, "silver"))),
         Command::op("foundry debug hitboxes", 2).executes(|host, source, _| {
             let player = player_of(source)?;
             let enabled = super::hitscan::debug::toggle(&*host, player)
@@ -4146,7 +4146,7 @@ mod kidnap_k11_command_tests {
         let kidnap_player = [
             "foundry captives",
             "foundry ransom pay <name:word>",
-            "foundry ransom demand <name:word> <emeralds:word>",
+            "foundry ransom demand <name:word> <silver:word>",
             "foundry quest accept <name:word>",
             "foundry captive compass <name:word>",
             "foundry captive letter <name:word>",

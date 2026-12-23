@@ -3,7 +3,7 @@
 use super::camp::Camp;
 use super::event_structures as es;
 use super::river_flood::FloodProbe;
-use super::{Pos, World};
+use super::{BlockView, Pos, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 
@@ -47,37 +47,91 @@ pub struct LavaFlow {
     pub placed: usize,
     #[serde(default)]
     pub cool_at: Option<u64>,
+    /// Blocks its lava runs, as planned.
+    #[serde(default = "widest_reach")]
+    pub reach: u8,
+}
+
+/// Old saves didn't store the reach: watch the widest one.
+fn widest_reach() -> u8 {
+    7
+}
+
+/// The cells within `reach` blocks of `p` at its height.
+fn around(p: Pos, reach: i32) -> impl Iterator<Item = Pos> {
+    (-reach..=reach).flat_map(move |dx| {
+        let rest = reach - dx.abs();
+        (-rest..=rest).map(move |dz| [p[0] + dx, p[1], p[2] + dz])
+    })
 }
 
 /// Whether lava at `p` stays put within `reach` blocks: level or walled ground and nothing it could ruin.
 fn contained(w: &dyn World, p: Pos, reach: i32) -> bool {
-    (-reach..=reach).all(|dx| {
-        let rest = reach - dx.abs();
-        (-rest..=rest).all(|dz| {
-            let at = [p[0] + dx, p[1], p[2] + dz];
-            match w.event_flood_probe(at) {
-                FloodProbe::Solid => true,
-                FloodProbe::Air | FloodProbe::Plant(_) => {
-                    w.event_flood_probe([at[0], at[1] - 1, at[2]]) == FloodProbe::Solid
-                }
-                FloodProbe::Water | FloodProbe::Keep => false,
-            }
-        })
+    around(p, reach).all(|at| match w.event_flood_probe(at) {
+        FloodProbe::Solid => true,
+        FloodProbe::Air | FloodProbe::Plant(_) => {
+            w.event_flood_probe([at[0], at[1] - 1, at[2]]) == FloodProbe::Solid
+        }
+        // The flow's own lava, poured earlier.
+        FloodProbe::Keep if w.block_id(at).as_deref() == Some(LAVA) => {
+            w.event_flood_probe([at[0], at[1] - 1, at[2]]) == FloodProbe::Solid
+        }
+        FloodProbe::Water | FloodProbe::Keep => false,
     })
+}
+
+/// Whether lava entering `at` could now drop below the flow's level and run past its plan.
+fn leaks(w: &dyn World, at: Pos) -> bool {
+    let floor = [at[0], at[1] - 1, at[2]];
+    w.block(floor) != BlockView::Unloaded
+        && w.event_flood_probe(at) != FloodProbe::Solid
+        && !matches!(
+            w.event_flood_probe(floor),
+            FloodProbe::Solid | FloodProbe::Water
+        )
+}
+
+/// Cools every poured source that can reach a hole that opened since the plan, so the lava drains.
+fn hold_limit(w: &mut dyn World, flow: &mut LavaFlow) {
+    let reach = i32::from(flow.reach);
+    let poured = &flow.cells[..flow.placed.min(flow.cells.len())];
+    let footprint: BTreeSet<Pos> = poured.iter().flat_map(|&p| around(p, reach)).collect();
+    let holes: Vec<Pos> = footprint.into_iter().filter(|&at| leaks(w, at)).collect();
+    if holes.is_empty() {
+        return;
+    }
+    let mut i = 0;
+    while i < flow.placed.min(flow.cells.len()) {
+        let p = flow.cells[i];
+        let fed = holes
+            .iter()
+            .any(|h| (h[0] - p[0]).abs() + (h[2] - p[2]).abs() <= reach);
+        if fed && w.event_lava_cool(p) {
+            flow.cells.remove(i);
+            flow.placed -= 1;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// Whether a source may stand at `p`: inside the claim, clear of the colony and contained.
+fn fits(camp: &Camp, w: &dyn World, p: Pos, reach: i32, protected: &[es::Boxed]) -> bool {
+    let span = 2 * reach + 1;
+    let corner = [p[0] - reach, p[1], p[2] - reach];
+    es::in_claim(camp, corner, [span, 1, span])
+        && es::safe_volume(corner, [span, 1, span], p, reach, protected, |_| true)
+        && contained(w, p, reach)
 }
 
 /// The source cells spreading from `vent`, at most [`MAX_SOURCES`].
 pub fn plan_flow(camp: &Camp, w: &dyn World, vent: Pos, reach: i32) -> Vec<Pos> {
     let protected = es::protected_boxes(camp);
-    let span = 2 * reach + 1;
     let usable = |p: Pos| {
-        let corner = [p[0] - reach, p[1], p[2] - reach];
         matches!(
             w.event_flood_probe(p),
             FloodProbe::Air | FloodProbe::Plant(_)
-        ) && es::in_claim(camp, corner, [span, 1, span])
-            && es::safe_volume(corner, [span, 1, span], p, reach, &protected, |_| true)
-            && contained(w, p, reach)
+        ) && fits(camp, w, p, reach, &protected)
     };
     let mut cells = Vec::new();
     let mut seen = BTreeSet::from([vent]);
@@ -128,6 +182,7 @@ impl Camp {
                     cells,
                     placed: 0,
                     cool_at: None,
+                    reach,
                 });
                 return true;
             }
@@ -138,7 +193,9 @@ impl Camp {
     /// Pours one source per step, then turns the sources to stone; unloaded cells wait.
     pub(crate) fn lava_flow_step(&mut self, w: &mut dyn World, now: u64) {
         let protected = es::protected_boxes(self);
-        for flow in &mut self.trade.events.lava {
+        let mut flows = std::mem::take(&mut self.trade.events.lava);
+        for flow in &mut flows {
+            hold_limit(w, flow);
             if let Some(cool_at) = flow.cool_at {
                 if cool_at <= now {
                     flow.cells.retain(|&p| !w.event_lava_cool(p));
@@ -149,13 +206,13 @@ impl Camp {
                 continue;
             }
             if let Some(&p) = flow.cells.get(flow.placed) {
-                // Someone may have built here since the warning.
-                let built = !es::safe_volume(p, [1, 1, 1], p, 0, &protected, |_| true);
+                // Someone may have built or dug here since the warning.
+                let safe = fits(self, w, p, i32::from(flow.reach), &protected);
                 let open = matches!(
                     w.event_flood_probe(p),
                     FloodProbe::Air | FloodProbe::Plant(_)
                 );
-                if !built
+                if safe
                     && (open && w.event_lava_pour(p) || w.block_id(p).as_deref() == Some(LAVA))
                 {
                     flow.placed += 1;
@@ -168,6 +225,7 @@ impl Camp {
                 flow.cool_at = Some(now.saturating_add(MOLTEN_TICKS));
             }
         }
-        self.trade.events.lava.retain(|f| !f.cells.is_empty());
+        flows.retain(|f| !f.cells.is_empty());
+        self.trade.events.lava = flows;
     }
 }

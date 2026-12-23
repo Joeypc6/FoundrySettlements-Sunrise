@@ -1651,6 +1651,52 @@ fn selling_prisoner_gives_mood_hit_and_selling_animal_removes_from_herd() {
 }
 
 #[test]
+fn a_pack_animal_out_with_a_caravan_cannot_be_sold() {
+    use super::caravan::{CaravanDraft, ExpeditionKind, Purpose};
+
+    let mut m = M::default();
+    let mut camp = camp_with(2, 0, &mut m);
+    arrived(&mut camp, &mut m, Tr::Slaver);
+    run(&mut camp, &mut m, 2, |_, _| false);
+    let donkey = 88002u128;
+    camp.herd.push(super::animals::HerdAnimal {
+        uuid: donkey,
+        kind: "minecraft:donkey".into(),
+        pos: [4, 64, 0],
+        baby: Some(false),
+        health: Some((20.0, 20.0)),
+        ..Default::default()
+    });
+    let listed = |camp: &Camp| {
+        let (_, targets) = super::ui::build::view(camp, screens::Screen::Trade, camp.owner, &screens::Live::default(), 0).unwrap();
+        targets.rows.iter().any(|c| matches!(c, screens::Click::Trade(Act::ToggleAnimal(88002))))
+    };
+    assert!(listed(&camp), "listed while it is home");
+    camp.trade_act(&Act::ToggleAnimal(donkey), false, m.time);
+    assert!(camp.rt.trade.cart.sell_animals.contains(&donkey));
+
+    let draft = CaravanDraft {
+        purpose: Purpose::Expedition { site: None, kind: ExpeditionKind::Scout },
+        destination: [2000, 64, 0],
+        members: vec![camp.colonists[0].id],
+        animals: vec![donkey],
+        ..Default::default()
+    };
+    let id = camp.form_caravan(None, draft, m.time).unwrap();
+    camp.depart_caravan(id, None, m.time).unwrap();
+    assert!(!camp.rt.trade.cart.sell_animals.contains(&donkey), "forming takes it out of the cart");
+    assert!(!listed(&camp));
+    camp.trade_act(&Act::ToggleAnimal(donkey), false, m.time);
+    assert!(!camp.rt.trade.cart.sell_animals.contains(&donkey));
+
+    // A cart that still holds it is refused when accepted.
+    camp.rt.trade.cart.sell_animals.push(donkey);
+    assert!(!camp.trade_act(&Act::Accept, false, m.time));
+    assert!(camp.herd.iter().any(|a| a.uuid == donkey));
+    assert!(!m.removed.contains(&donkey));
+}
+
+#[test]
 fn trade_step_click_resolution_validates_all_ops_and_rejects_bad_ids() {
     let mut m = M::default();
     let mut camp = camp_with(2, 800, &mut m);

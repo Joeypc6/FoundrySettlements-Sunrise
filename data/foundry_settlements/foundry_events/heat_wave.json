@@ -14,6 +14,7 @@
     {
       "type": "temperature_offset",
       "delta_c": 17.0
-    }
+    },
+    { "type": "grass_fire", "chance": 20 }
   ]
 }

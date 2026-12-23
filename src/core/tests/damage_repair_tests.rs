@@ -431,3 +431,32 @@ fn a_block_order_waits_out_a_cell_awaiting_repair() {
     camp.plan_professions(&m, &mut board);
     assert!(camp.block_orders.iter().all(|o| o.id != 9), "a saved order on a damaged cell is dropped");
 }
+
+#[test]
+fn a_siege_shell_leads_to_a_finished_repair() {
+    use super::super::siege_camp::{MORALE, SUPPLY, SiegeCamp};
+    const STONE: &str = "minecraft:stone";
+    let mut m = Mock::default();
+    m.raid.on = true;
+    let mut camp = camp_with(1, &mut m);
+    let parts = (0..3).map(|x| part([x, 0, 0], STONE, None, &[])).collect();
+    let id = camp.add_order(Blueprint { name: "residence_1".into(), parts, style: None, graves: Vec::new(), volume: None }, ORIGIN, 0, None).unwrap();
+    for x in 0..3 {
+        stand(&mut m, at(x), STONE, &[]);
+    }
+    assert!(camp.finish_order(id, 0));
+    camp.rt.damage.settings.delay = 0;
+    let barrel = [100, 64, 100];
+    stand(&mut m, barrel, SUPPLY, &[]);
+    camp.trade.events.siege = Some(SiegeCamp { faction: 0, origin: barrel, size: [13, 6, 13], supplies: vec![barrel], morale: MORALE, crew: Vec::new(), next_shell: 5, shells: 0 });
+    camp.siege_camp_step(&mut m, 5);
+    camp.trade.events.siege = None;
+    let lost: Vec<Pos> = camp.damage.ghosts().iter().map(|g| g.pos).collect();
+    assert!(!lost.is_empty() && camp.damage.ghosts().iter().all(|g| g.cause == Cause::Explosion));
+    for &p in &lost {
+        m.blocks.insert(p, BlockView::Air);
+    }
+    stock(&mut m, STONE, 5);
+    assert!(run(&mut camp, &mut m, 20_000, |c, _| c.damage.ghosts().is_empty() && c.orders.iter().all(|o| !o.ghosts)));
+    assert!(lost.iter().all(|&p| m.block(p).id() == Some(STONE)));
+}

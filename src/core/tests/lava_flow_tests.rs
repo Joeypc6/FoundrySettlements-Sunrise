@@ -21,6 +21,9 @@ impl World for Land {
         Some(3)
     }
     fn event_flood_probe(&self, p: Pos) -> FloodProbe {
+        if self.cooled.contains(&p) {
+            return FloodProbe::Solid;
+        }
         if self.lava.contains(&p) {
             return FloodProbe::Keep;
         }
@@ -45,6 +48,12 @@ impl World for Land {
         true
     }
     fn block(&self, p: Pos) -> BlockView {
+        if self.lava.contains(&p) && !self.cooled.contains(&p) {
+            return BlockView::Block {
+                id: "minecraft:lava".into(),
+                mature: false,
+            };
+        }
         match self.event_flood_probe(p) {
             FloodProbe::Solid => BlockView::Block {
                 id: "minecraft:stone".into(),
@@ -173,6 +182,43 @@ fn it_warns_pours_slowly_cools_and_survives_a_save() {
     camp.lava_flow_step(&mut w, now + MOLTEN_TICKS);
     assert!(camp.trade.events.lava.is_empty());
     assert_eq!(w.cooled, w.lava);
+}
+
+#[test]
+fn a_hole_dug_while_it_runs_cools_the_sources_that_reach_it() {
+    let mut camp = super::events_framework_tests::test_camp(2);
+    let mut w = Land::default();
+    assert!(camp.start_lava_flow(&mut w, 0, 7, None));
+    let plan = camp.trade.events.lava[0].cells.clone();
+    let mut now = WARNING_TICKS;
+    for _ in 0..3 {
+        camp.lava_flow_step(&mut w, now);
+        now += STEP_TICKS;
+    }
+    assert_eq!(w.lava.len(), 3);
+    let reaches = |a: Pos, b: Pos| (a[0] - b[0]).abs() + (a[2] - b[2]).abs() <= 3;
+    let near = w.lava[0];
+    // Beside the vent, under a cell the flow has not poured yet.
+    let hole = [near[0], near[1] - 1, near[2] + 1];
+    assert!(!w.lava.contains(&[hole[0], near[1], hole[2]]));
+    w.blocks.insert(hole, FloodProbe::Air);
+    let fed: Vec<Pos> = w.lava.iter().copied().filter(|&p| reaches(p, hole)).collect();
+    camp.lava_flow_step(&mut w, now);
+    assert!(fed.iter().all(|p| w.cooled.contains(p)));
+    for _ in 0..MAX_SOURCES {
+        now += STEP_TICKS;
+        camp.lava_flow_step(&mut w, now);
+    }
+    // Nothing that can reach the hole was poured afterwards.
+    assert!(w.lava[3..].iter().all(|&p| !reaches(p, hole)));
+    assert!(w.lava.iter().all(|p| plan.contains(p)));
+}
+
+#[test]
+fn a_saved_flow_without_a_reach_watches_the_widest_one() {
+    let old: crate::core::lava_flow::LavaFlow =
+        serde_json::from_str(r#"{"next":1,"cells":[[0,64,0]],"placed":0}"#).unwrap();
+    assert_eq!(old.reach, 7);
 }
 
 #[test]

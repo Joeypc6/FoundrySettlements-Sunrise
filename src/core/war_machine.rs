@@ -1,6 +1,6 @@
 //! EV22/EV23 (#455, #456): a war machine wreck lands nearby, saps mood while it stands, wakes with guards and drops rare parts.
 
-use super::camp::Camp;
+use super::camp::{Camp, standable};
 use super::event_structures as es;
 use super::event_registry::MobDisposition;
 use super::events::EventMarker;
@@ -16,6 +16,9 @@ pub const SIZE: Pos = [3, 2, 3];
 pub const GUARD: &str = "minecraft:vindicator";
 pub const GUARDS: u32 = 3;
 pub const AURA_RADIUS: i32 = 100;
+/// Ticks between tries while some guards still have nowhere to stand.
+pub const GUARD_RETRY: u64 = 200;
+const GUARD_SEARCH: i32 = 4;
 /// Offsets from the wreck's low corner and the block placed there.
 pub const PARTS: [(Pos, &str); 8] = [
     ([1, 0, 1], "minecraft:blast_furnace"),
@@ -46,6 +49,11 @@ pub struct WarMachine {
     pub phase: Phase,
     /// Indices into `PARTS` not yet seen broken.
     pub intact: Vec<usize>,
+    /// Guards the woken wreck still has to send.
+    #[serde(default)]
+    pub guards_left: u32,
+    #[serde(default)]
+    pub guards_retry_at: u64,
 }
 
 impl WarMachine {
@@ -94,6 +102,8 @@ impl Camp {
                 at: spot,
                 phase: Phase::Dormant,
                 intact: (0..PARTS.len()).collect(),
+                guards_left: 0,
+                guards_retry_at: 0,
             };
             for (i, (_, id)) in PARTS.iter().enumerate() {
                 if !w.event_set_block(machine.part_pos(i), id) {
@@ -145,10 +155,9 @@ impl Camp {
             w.block(p) == BlockView::Unloaded || w.block_id(p).as_deref() == Some(id)
         });
         let destroyed = machine.intact.is_empty();
-        let mut woke = false;
         if machine.phase == Phase::Dormant && machine.intact.len() < PARTS.len() {
             machine.phase = Phase::Awake;
-            woke = true;
+            machine.guards_left = GUARDS;
             if !destroyed {
                 self.rt.jail.notes.push(line!(
                     "message.foundry_settlements.war_machine_woke",
@@ -157,9 +166,7 @@ impl Camp {
             }
         }
         let centre = machine.centre();
-        if woke {
-            w.spawn_event_mobs(GUARD, [at[0] + SIZE[0], at[1], at[2]], GUARDS, MobDisposition::Hostile);
-        }
+        self.send_war_machine_guards(w, now);
         if !destroyed {
             self.mark_war_machine(now);
             self.war_machine_aura(w, centre, now);
@@ -176,11 +183,24 @@ impl Camp {
         ));
     }
 
-    /// Unloaded colonists count as in range, as area mood effects do.
+    fn send_war_machine_guards(&mut self, w: &mut dyn World, now: u64) {
+        let Some(machine) = self.trade.events.war_machine.as_mut() else {
+            return;
+        };
+        if machine.guards_left == 0 || now < machine.guards_retry_at {
+            return;
+        }
+        for spot in guard_spots(&*w, machine.at, machine.guards_left as usize) {
+            let came = w.spawn_event_mobs(GUARD, spot, 1, MobDisposition::Hostile);
+            machine.guards_left = machine.guards_left.saturating_sub(came);
+        }
+        machine.guards_retry_at = now.saturating_add(GUARD_RETRY);
+    }
+
     fn war_machine_aura(&mut self, w: &dyn World, centre: Pos, now: u64) {
         let range = f64::from(AURA_RADIUS);
         for c in self.colonists.iter_mut().filter(|c| c.prisoner.is_none()) {
-            let near = w.colonist_pos(c.id).is_none_or(|p| {
+            let near = w.colonist_pos(c.id).is_some_and(|p| {
                 let (dx, dz) = (p[0] - f64::from(centre[0]), p[2] - f64::from(centre[2]));
                 dx * dx + dz * dz <= range * range
             });
@@ -189,4 +209,29 @@ impl Camp {
             }
         }
     }
+}
+
+/// Up to `want` places to stand in the rings around the wreck, one to a column.
+fn guard_spots(w: &dyn World, at: Pos, want: usize) -> Vec<Pos> {
+    let mut spots = Vec::new();
+    for ring in 1..=GUARD_SEARCH {
+        let (x_end, z_end) = (SIZE[0] - 1 + ring, SIZE[2] - 1 + ring);
+        for dx in -ring..=x_end {
+            for dz in -ring..=z_end {
+                if spots.len() == want {
+                    return spots;
+                }
+                if dx != -ring && dx != x_end && dz != -ring && dz != z_end {
+                    continue;
+                }
+                spots.extend(
+                    [0, -1, 1, -2, 2]
+                        .into_iter()
+                        .map(|dy| [at[0] + dx, at[1] + dy, at[2] + dz])
+                        .find(|&p| standable(w, p)),
+                );
+            }
+        }
+    }
+    spots
 }

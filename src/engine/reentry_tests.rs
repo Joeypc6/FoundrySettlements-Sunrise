@@ -52,6 +52,7 @@
 //! | a player's left click on a block                 | `left_click_block` (FIRE-F4; the crew never clicks that way) |
 //! | a bell rings (a player, redstone, a villager)    | `bell_ring` (FIRE-F4; the alarm only plays the sound) |
 //! | a raider arrow spawns or hits a block            | `entity_join_level`, `projectile_impact` (RAIDS-R4B; own locks only, never state) |
+//! | a living entity's equipment changes, or a raider is hit | `living_equipment_change`, `living_incoming_damage`, `living_damage_pre` (RAIDS #428; own locks only, never state) |
 //! | a player picks up a colonist (Carry On)          | `EntityPickupEvent` (`carryon::ask`); its capture and release listeners only defer |
 //!
 //! B-corpses graveyard: `right_click_block` also reads a grave's epitaph (`graves::read_epitaph`, `try_with_state`,
@@ -117,6 +118,9 @@
 //! `set_remaining_fire_ticks`, or sending the packet. `level_tick_post` (`restore_hands`) does the same: it snapshots the
 //! remembered main hands under `try_with_state` (skipping the pass when held), releases the lock before `set_equipment`,
 //! and takes a second `try_with_state` only to stash a tool the hand could not take.
+//!
+//! CAR3 (#412): `entity_interact` of `engine/caravan_commands.rs` (hand-loading a led pack animal) uses
+//! `try_with_state`; its `set_inventory_slot` runs with the state released.
 //!
 //! DRAFT (#192): `right_click_block`, `use_item_on_block` and `entity_interact` of `engine/draft.rs` use `try_with_state` and
 //! give no order while it is held; the draft key's payload handler is network input, never inside a host op.
@@ -243,9 +247,11 @@ enum Hook {
     DraftUseItemOn,
     DraftEntityInteract,
     VaultState,
+    // CAR3 (#412)
+    CaravanLoad,
 }
 
-const ALL_HOOKS: [Hook; 102] = [
+const ALL_HOOKS: [Hook; 103] = [
     Hook::DraftRightClick,
     Hook::DraftUseItemOn,
     Hook::DraftEntityInteract,
@@ -348,6 +354,7 @@ const ALL_HOOKS: [Hook; 102] = [
     Hook::BatteryRightClick,
     Hook::BatteryBreakBlock,
     Hook::VaultState,
+    Hook::CaravanLoad,
 ];
 
 const RAIDER: &str = "foundry_settlements:barbarian";
@@ -393,6 +400,10 @@ impl Hook {
             Hook::DraftEntityInteract => {
                 let _ = townhall::bypass_core(4, true);
                 assert_eq!(super::draft::entity_order_core(PLAYER, false, [10.0, 64.0, 10.0], [12.0, 64.0, 10.0], Some(8001), |_| None).is_none(), held());
+            }
+            // Hand-loading a pack animal asks the state only when it is free.
+            Hook::CaravanLoad => {
+                assert_eq!(super::caravan_commands::load_room(PLAYER, 8001, "minecraft:bread", 1), None);
             }
             // A town hall or a hut broken by a player.
             Hook::BreakBlock => {
@@ -803,7 +814,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::BreedAnimal => &[Hook::AnimalBabySpawn, Hook::MobBabySpawn],
         Op::VanillaTame => &[Hook::AnimalEntityTame],
         Op::DespawnCheck => &[Hook::AnimalMobDespawn, Hook::MobDespawn],
-        Op::InteractEntity => &[Hook::DraftEntityInteract, Hook::AnimalInteract, Hook::MobInteract, Hook::StrayInteract],
+        Op::InteractEntity => &[Hook::DraftEntityInteract, Hook::CaravanLoad, Hook::AnimalInteract, Hook::MobInteract, Hook::StrayInteract],
         Op::Discard => &[Hook::AnimalLeft, Hook::MobLeft],
         Op::RaidArrowShot => &[Hook::RaidArrowJoined],
         Op::RaidArrowHit => &[Hook::RaidProjectileImpact],
@@ -1253,6 +1264,12 @@ fn turned_raider_hooks_never_reenter_state() {
             Note::Died { uuid: 0xCAFE_0010, kind: turned::ENTITY, at: Some([2.0, 64.0, 2.0]), by: None },
         ]
     );
+}
+
+/// RAIDS (#428): the raider armour hooks keep their own locks and never touch `STATE`.
+#[test]
+fn raider_armour_hooks_never_reenter_state() {
+    with_state(|_| super::raid_damage::armour_probe(0x0004_2800));
 }
 
 /// FOOD1 / FOOD2 / FOOD3: player food rebalance, crop growth/drop/grass-seed snapshots, and Jade

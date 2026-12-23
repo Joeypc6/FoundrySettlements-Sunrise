@@ -350,6 +350,11 @@ pub fn is_hostile(is_monster: bool, def: Option<&AnimalDef>) -> bool {
     def.and_then(AnimalDef::hostile).unwrap_or(is_monster)
 }
 
+/// Whether a random event may tame or madden a wild animal of this kind.
+pub fn event_may_turn(is_monster: bool, def: &AnimalDef) -> bool {
+    def.tameable() && def.wildness() < 1.0 && !is_hostile(is_monster, Some(def))
+}
+
 /// One-line resolved summary for `/foundry animal info`.
 pub fn info_summary(kind: &str, def: &AnimalDef) -> String {
     let mut parts = vec![

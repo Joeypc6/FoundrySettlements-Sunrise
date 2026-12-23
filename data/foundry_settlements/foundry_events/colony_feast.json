@@ -13,13 +13,6 @@
     "kind": "good"
   },
   "effects": [
-    {
-      "type": "mood",
-      "thought": "attended_feast",
-      "raw": 4,
-      "duration_days": 10,
-      "targets": "all"
-    },
-    { "type": "festival_lights" }
+    { "type": "feast" }
   ]
 }

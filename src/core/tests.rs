@@ -106,6 +106,13 @@ struct Mock {
     storage_pairs: HashMap<Pos, Vec<Pos>>,
     foreign_storage: Vec<Pos>,
     pos: HashMap<ColonistId, Vec3>,
+    /// Loaded pack animals, and the chunks force-loaded.
+    animals_at: HashMap<u128, Vec3>,
+    held_chunks: std::collections::BTreeSet<[i32; 2]>,
+    /// Colonist entities by uuid, the entities the game keeps out of the world, and chunks that need holding.
+    uuid_ids: HashMap<u128, ColonistId>,
+    stowed_entities: std::collections::BTreeSet<u128>,
+    unloaded_chunks: std::collections::BTreeSet<[i32; 2]>,
     horse_escape_approaches: HashMap<ColonistId, crate::engine::horse_nav::EscapeApproachFixture>,
     horse_escape_queries: std::cell::RefCell<Vec<(ColonistId, Pos)>>,
     target: HashMap<ColonistId, Pos>,
@@ -184,11 +191,16 @@ struct Mock {
     // KIDNAP (end)
     /// RAIDS R2: the raid runtime's side of the world.
     raid: RaidMock,
+    /// EV15: who stands in the world, and what was done to them.
+    living: Vec<(u128, Vec3)>,
+    crushed: Vec<(u128, f32)>,
     struck: Vec<(ColonistId, ColonistId, f32)>,
     player_hits: Vec<f32>,
     player: Option<Vec3>,
     fires: Vec<Pos>,
     dismissed: Vec<ColonistId>,
+    /// PvP: whether cells accept a captive (the trait default refuses).
+    jail_open: bool,
     /// BP1: blows queued for `drain_hits`, armour worn, health and walk speed set, colonists killed.
     hits: HashMap<ColonistId, Vec<Hit>>,
     armour: Option<crate::core::body_armour::Armour>,
@@ -418,6 +430,12 @@ impl World for Mock {
     }
     fn raider_hits(&mut self, uuid: u128) -> Vec<downed_fate::HitCtx> {
         self.raid.hits.remove(&uuid).unwrap_or_default()
+    }
+    fn living_in(&self, _min: Pos, _max: Pos) -> Vec<(u128, Vec3)> {
+        self.living.clone()
+    }
+    fn raider_hurt(&mut self, uuid: u128, amount: f32) {
+        self.crushed.push((uuid, amount));
     }
     fn raider_down(&mut self, uuid: u128, down: bool) {
         if down {
@@ -1360,6 +1378,46 @@ impl World for Mock {
     fn player_pos(&self, _player: u128) -> Option<Vec3> {
         self.player
     }
+    fn animal_pos(&self, uuid: u128) -> Option<Vec3> {
+        self.animals_at.get(&uuid).copied()
+    }
+    fn escort_animal(&mut self, uuid: u128, to: Vec3, place: bool) {
+        if place {
+            self.animals_at.insert(uuid, to);
+        }
+    }
+    fn hold_chunk(&mut self, at: Pos, hold: bool) -> bool {
+        let chunk = crate::core::claims::chunk(at);
+        if hold { self.held_chunks.insert(chunk) } else { self.held_chunks.remove(&chunk) }
+    }
+    fn stow_entity(&mut self, uuid: u128) -> bool {
+        let there = match self.uuid_ids.get(&uuid) {
+            Some(c) => self.pos.remove(c).is_some(),
+            None => self.animals_at.remove(&uuid).is_some(),
+        };
+        if there {
+            self.stowed_entities.insert(uuid);
+        }
+        there
+    }
+    fn restore_entity(&mut self, uuid: u128, at: Vec3) -> bool {
+        let chunk = crate::core::claims::chunk([at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32]);
+        if self.unloaded_chunks.contains(&chunk) {
+            return false;
+        }
+        let kept = self.stowed_entities.contains(&uuid);
+        match self.uuid_ids.get(&uuid) {
+            Some(&c) if kept || self.pos.contains_key(&c) => {
+                self.pos.insert(c, at);
+            }
+            None if kept || self.animals_at.contains_key(&uuid) => {
+                self.animals_at.insert(uuid, at);
+            }
+            _ => return false,
+        }
+        self.stowed_entities.remove(&uuid);
+        true
+    }
     fn leader_pos(&self, _owner: u128) -> Option<Vec3> {
         self.leader
     }
@@ -1396,6 +1454,9 @@ impl World for Mock {
     }
     fn dismiss(&mut self, c: ColonistId) {
         self.dismissed.push(c);
+    }
+    fn jail(&mut self, name: &str, _cot: Pos) -> Result<u128, Reason> {
+        if self.jail_open { Ok(9_000 + name.len() as u128) } else { Err(Reason::Refused("not now".into())) }
     }
 }
 
@@ -1557,6 +1618,7 @@ fn camp_with(n: usize, m: &mut Mock) -> Camp {
     for k in 0..n {
         let id = camp.recruit(100 + k as u128, &format!("C{k}"), 0).unwrap();
         m.pos.insert(id, [k as f64, 64.0, 0.0]);
+        m.uuid_ids.insert(100 + k as u128, id);
     }
     // No random traits or passions in tests; tests set the ones they need.
     for c in &mut camp.colonists {
@@ -4828,6 +4890,7 @@ mod smith_orders_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
+mod event_tick_tests;
 
 #[test]
 fn taint_stays_with_its_quality() {
