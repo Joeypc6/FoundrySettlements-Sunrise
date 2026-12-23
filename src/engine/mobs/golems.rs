@@ -290,14 +290,20 @@ pub fn snowball(event: &mut LivingIncomingDamageEvent<'_>) {
         return;
     }
     let (Ok(causing), Ok(victim)) = (u32::try_from(event.source.causing), u32::try_from(event.entity)) else { return };
-    with_turrets(|t| {
-        if t.posts.contains_key(&causing) && t.hostiles.contains(&victim) {
-            let _ = event.container.set_new_damage(core::SNOWBALL_DAMAGE);
-            if !t.slowed.contains(&victim) {
-                t.slowed.push(victim);
-            }
-        }
-    });
+    if let Some(damage) = with_turrets(|t| turret_hit(t, causing, victim)) {
+        let _ = event.container.set_new_damage(damage);
+    }
+}
+
+/// The damage a turret's snowball deals to `victim`, booking its slowness.
+fn turret_hit(t: &mut Turrets, causing: u32, victim: u32) -> Option<f32> {
+    if !t.posts.contains_key(&causing) || !t.hostiles.contains(&victim) {
+        return None;
+    }
+    if !t.slowed.contains(&victim) {
+        t.slowed.push(victim);
+    }
+    Some(core::SNOWBALL_DAMAGE)
 }
 
 pub fn left(entity: u32) {
@@ -380,4 +386,24 @@ pub fn reset() {
     PUMPKINS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()).clear();
     *TURRETS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_colony_snow_golem_snowball_hurts_and_slows_only_hostiles() {
+        let mut t = Turrets::default();
+        t.posts.insert(10, SnowPost { post: [0, 64, 0], burning: false });
+        t.hostiles.insert(20);
+
+        assert_eq!(turret_hit(&mut t, 11, 20), None, "not a colony snow golem");
+        assert_eq!(turret_hit(&mut t, 10, 21), None, "not hostile");
+        assert!(t.slowed.is_empty());
+
+        assert_eq!(turret_hit(&mut t, 10, 20), Some(1.0));
+        assert_eq!(turret_hit(&mut t, 10, 20), Some(1.0));
+        assert_eq!(t.slowed, [20]);
+    }
 }

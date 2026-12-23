@@ -230,12 +230,8 @@ impl Camp {
             let count = self.available(w, src, &item).min(want);
             let stage = self.supply_take_stage(w, src, item.clone(), count);
             self.reserve(src, &item, count);
-            return Some(Task::new(
-                TaskKind::Gear,
-                vec![stage],
-                vec![(src, item, count)],
-                now,
-            ));
+            let task = Task::new(TaskKind::Gear, vec![stage], vec![(src, item, count)], now);
+            return super::infest::hive_free(self, i, task);
         }
         None
     }

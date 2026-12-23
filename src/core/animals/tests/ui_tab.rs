@@ -214,13 +214,13 @@ fn herd_and_pens_pages_show_who_is_hungry() {
         camp.herd.push(HerdAnimal { uuid, pen: Some(3), data: data.clone(), ..Default::default() });
     }
     let loaded = |uuid, hunger| HerdLive { uuid, baby: None, health: None, data: data.clone(), hunger: Some(hunger) };
-    let live = Live { herd: vec![loaded(42, Hunger::Starving), loaded(43, Hunger::Fed)], ..Default::default() };
+    let live = Live { herd: vec![loaded(42, Hunger::Starving), loaded(43, Hunger::Fed)], pen_grass: vec![(3, 12)], ..Default::default() };
     let (herd, _) = paper_of(&camp, 0, &live);
     assert!(herd.contains("animals_starving") && herd.contains("animals_fed"), "{herd}");
     let (view, _) = build::view(&camp, Screen::Animals(2), camp.owner, &live, 0).unwrap();
     let Body::Letter(paper) = view.body else { panic!("paper page") };
     let pair = |key: &str, value: &str| Row::pair(crate::core::ui::view::Txt::key(key), crate::core::ui::view::Txt::lit(value));
-    for row in [pair("screen.foundry_settlements.pen_mouths", "2"), pair("screen.foundry_settlements.pen_hungry", "1")] {
+    for row in [pair("screen.foundry_settlements.pen_mouths", "2"), pair("screen.foundry_settlements.pen_hungry", "1"), pair("screen.foundry_settlements.pen_grass", "12")] {
         assert!(paper.rows.iter().any(|r| format!("{r:?}") == format!("{row:?}")), "{:?}", paper.rows);
     }
 }

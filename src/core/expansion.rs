@@ -42,6 +42,7 @@ fn key_hash(key: SiteKey) -> u64 {
     match key {
         SiteKey::Seed { set, cx, cz } => mix(mix(u64::from(set) ^ (cx as u64)) ^ (cz as u64)),
         SiteKey::Founded { epoch, n } => mix((u64::from(epoch) << 8) ^ u64::from(n) ^ 0x5A5A_A5A5_5A5A_A5A5),
+        SiteKey::Outpost { cx, cz } => mix(mix(cx as u64) ^ (cz as u64)),
     }
 }
 
@@ -176,7 +177,7 @@ fn run_one_epoch(state: &mut RegionState, ctx: &EpochContext<'_>, epoch: u64, ep
     }
     let resettle_ticks = (ctx.rules.faction_resettle_days.max(1) as u64).saturating_mul(DAY);
     for site in &mut state.sites {
-        if site.state != SiteState::Ruined {
+        if site.state != SiteState::Ruined || site.is_outpost() {
             continue;
         }
         let Some(ruined_at) = site.ruined_at else { continue };

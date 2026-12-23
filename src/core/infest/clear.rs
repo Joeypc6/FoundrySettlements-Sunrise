@@ -1,9 +1,9 @@
 //! I5: clearing job, guard party coordination, civilian keep-out and reward (specs/INFESTATION.md 6).
 
 use super::{DEFEATED_INFESTATION, HIVE_BLOCK, INSECTS, KEEP_OUT_RADIUS, Open, Settings, Site, SiteKind, drop_site_at, is_infested_block};
-use crate::core::camp::{Camp, Colonist, Task, TaskKind, block_of, melee_rank};
+use crate::core::camp::{BACKOFF_TICKS, Camp, Colonist, Task, TaskKind, block_of, job_tool, melee_rank};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, Creature, hand_use, ranged};
+use crate::core::{BlockView, ColonistId, Counts, Line, Pos, Reason, Slot, Vec3, Work, World, Creature, dig_time, hand_use, ores, ranged};
 use crate::line;
 
 /// A guard below this health falls back and stays off the job.
@@ -26,8 +26,8 @@ pub fn auto_clear(kind: SiteKind, rules: &Settings) -> bool {
     kind == SiteKind::Hive && rules.auto_clear
 }
 
-fn wanted(site: &Site, rules: &Settings) -> bool {
-    site.clear || auto_clear(site.kind, rules)
+pub(crate) fn wanted(site: &Site, rules: &Settings) -> bool {
+    site.clear || (!site.left && auto_clear(site.kind, rules))
 }
 
 pub(crate) fn plan(camp: &Camp, _w: &dyn World, board: &mut Vec<Job>) {
@@ -91,6 +91,9 @@ pub(crate) fn stage(
 ) -> Result<(), Reason> {
     let JobKey::ClearSite { site, slot } = job.key else { return Err(Reason::Refused("unknown job".into())) };
     let k = camp.infest_sites.iter().position(|s| s.id == site).ok_or(Reason::Refused("no hive site".into()))?;
+    if !wanted(&camp.infest_sites[k], &camp.rt.infest_rules) {
+        return Err(Reason::Refused("hive site left alone".into()));
+    }
     if !armed(camp, i, w) {
         return Err(Reason::GuardsNoWeapons);
     }
@@ -164,27 +167,137 @@ fn set_stages(camp: &mut Camp, i: usize, stages: Vec<Stage>, now: u64) {
     }
 }
 
-/// Drops civilian work a hive now covers; a fight already joined is self-defence and stays.
-fn leave_zone(camp: &mut Camp) {
+/// Whether a place these stages still walk to lies in a keep-out `c` may not enter; in-place actions walk nowhere.
+pub(crate) fn barred<'a>(camp: &Camp, c: &Colonist, stages: impl IntoIterator<Item = &'a Stage>) -> bool {
+    stages
+        .into_iter()
+        .filter(|s| !matches!(s.action, Action::Eat { .. } | Action::Equip { .. } | Action::Unequip { .. }))
+        .any(|s| forbids(camp, c, s.at))
+}
+
+/// Whether `c` may not be sent to `at`: a hive keeps it away and no player drafted it.
+pub(crate) fn forbids(camp: &Camp, c: &Colonist, at: Pos) -> bool {
+    !c.drafted && keeps_out(camp, c, at)
+}
+
+/// `reason`, or [`Reason::HiveNearby`] when what is short lies by a hive: that bars this colonist, not the job.
+pub(crate) fn shortage(camp: &mut Camp, i: usize, job: &Job, reason: Reason, now: u64) -> Reason {
+    let hid = std::mem::take(camp.rt.hive_hid.get_mut());
+    let lacked = match &reason {
+        Reason::WaitingFor(what) | Reason::NoTool(what) => Some(what),
+        Reason::NoPath => match &job.detail {
+            Detail::Place { item, .. } => Some(item),
+            _ => None,
+        },
+        Reason::NoFood if !hid.is_empty() => return Reason::HiveNearby,
+        Reason::NoStorageSpace if camp.rt.stockpiles.iter().any(|p| forbids(camp, &camp.colonists[i], *p)) => return Reason::HiveNearby,
+        _ => None,
+    };
+    let Some(what) = lacked.filter(|what| hid.contains(*what)).cloned() else { return reason };
+    camp.rt.hive_lacks.entry(camp.colonists[i].id).or_default().insert(what, now + BACKOFF_TICKS);
+    Reason::HiveNearby
+}
+
+/// Whether `j` needs something `c` lately found only past a hive that still keeps it away.
+pub(crate) fn lacking(camp: &Camp, c: &Colonist, j: &Job, w: &dyn World) -> bool {
+    let Some(held) = camp.rt.hive_lacks.get(&c.id) else { return false };
+    if c.drafted || c.guards() || !camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive) {
+        return false;
+    }
+    let cargo = w.cargo(c.id);
+    needs(j, w).iter().any(|item| held.contains_key(*item) && !cargo.contains_key(*item))
+        || job_tool(&j.detail).is_some_and(|kind| {
+            // An ore names its shortage by the tier it needs.
+            let tier = match j.detail {
+                Detail::Dig { .. } => w.block(j.at).id().and_then(ores::min_tool_tier),
+                _ => None,
+            };
+            let serves = |item: &str| kind.matches(item) && tier.is_none_or(|t| dig_time::tool_tier(item) >= t);
+            held.contains_key(tier.map_or(kind.name(), |t| t.label()))
+                && !cargo.keys().any(|item| serves(item))
+                && !w.equipment(c.id).get(&Slot::MainHand).is_some_and(|item| serves(item))
+        })
+}
+
+/// What staging `j` takes from stock by name.
+fn needs<'a>(j: &'a Job, w: &dyn World) -> Vec<&'a str> {
+    let inside = |item: &str| w.container(j.at).is_some_and(|c| c.contains_key(item));
+    match &j.detail {
+        Detail::Place { item, .. }
+        | Detail::Deliver { item, .. }
+        | Detail::Supply { item, .. }
+        | Detail::MachineLoad { item, .. }
+        | Detail::FillTrough { item, .. }
+        | Detail::DropFeed { item, .. }
+        | Detail::Furnish { item, .. }
+        | Detail::Gather { item, .. }
+        | Detail::HiveHarvest { tool: item }
+        | Detail::Plant { seed: item }
+        | Detail::Replant { sapling: item }
+        | Detail::Refuel { fuel: item }
+        | Detail::Operate { medicine: item, .. }
+        | Detail::FeedAnimal { food: item, .. }
+        | Detail::Tame { food: item, .. }
+        | Detail::Train { food: item, .. }
+        | Detail::Breed { food: item, .. } => vec![item.as_str()],
+        Detail::CookLoad { raw: input, fuel } | Detail::SmeltLoad { ore: input, fuel, .. } => {
+            let mut all = vec![input.as_str()];
+            if !inside(fuel) {
+                all.push(fuel.as_str());
+            }
+            all
+        }
+        Detail::Craft { recipe } | Detail::Decorate { recipe } | Detail::Prepare { recipe, .. } => recipe.inputs.iter().map(|(item, _)| item.as_str()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Gives a freshly planned errand back, with its reservations released, when it leads into a keep-out.
+pub(crate) fn hive_free(camp: &mut Camp, i: usize, task: Task) -> Option<Task> {
+    if !barred(camp, &camp.colonists[i], &task.stages) {
+        return Some(task);
+    }
+    for (pos, item, n) in &task.reserved {
+        camp.unreserve(*pos, item, *n);
+    }
+    None
+}
+
+/// A walk that is no task (a break, a prison round, a carry): a civilian stops short of a keep-out.
+pub(crate) fn civil_walk(camp: &Camp, i: usize, w: &mut dyn World, to: Pos, speed: f64) {
+    let c = &camp.colonists[i];
+    if forbids(camp, c, to) {
+        w.stop(c.id);
+    } else {
+        w.walk_to(c.id, to, speed);
+    }
+}
+
+/// Drops civilian tasks a hive now covers; fleeing, a fight already joined and a sleeper are left be.
+fn leave_zone(camp: &mut Camp, w: &mut dyn World) {
     if !camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive) {
         return;
     }
     for i in 0..camp.colonists.len() {
         let c = &camp.colonists[i];
         let Some(t) = c.task.as_ref() else { continue };
-        let TaskKind::Job(key) = &t.kind else { continue };
-        if c.guards() || matches!(key, JobKey::Defend { .. }) {
+        if c.asleep || matches!(t.kind, TaskKind::Flee | TaskKind::Job(JobKey::Defend { .. })) {
             continue;
         }
-        let at = camp.rt.board.iter().find(|j| j.key == *key).map(|j| j.at).or_else(|| t.stages.front().map(|s| s.at));
-        if at.is_some_and(|at| keeps_out(camp, c, at)) {
+        let job_at = match &t.kind {
+            TaskKind::Job(key) => camp.rt.board.iter().find(|j| j.key == *key).map(|j| j.at),
+            _ => None,
+        };
+        if barred(camp, c, &t.stages) || (!c.drafted && job_at.is_some_and(|at| keeps_out(camp, c, at))) {
+            let id = c.id;
             camp.abort(i);
+            w.stop(id);
         }
     }
 }
 
 pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
-    leave_zone(camp);
+    leave_zone(camp, w);
     for i in 0..camp.colonists.len() {
         let Some(TaskKind::Job(JobKey::ClearSite { site, .. })) = camp.colonists[i].task.as_ref().map(|t| &t.kind) else { continue };
         if !camp.infest_sites.iter().any(|s| s.id == *site && wanted(s, &camp.rt.infest_rules)) {
@@ -239,7 +352,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     }
 }
 
-fn near_hive(camp: &Camp, at: Pos) -> bool {
+pub(crate) fn near_hive(camp: &Camp, at: Pos) -> bool {
     let reach = i64::from(KEEP_OUT_RADIUS).pow(2);
     let near = |p: Pos| (0..3).map(|k| (i64::from(p[k]) - i64::from(at[k])).pow(2)).sum::<i64>() <= reach;
     camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive && near(s.pos))

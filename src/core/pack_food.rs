@@ -111,6 +111,7 @@ impl Camp {
         let (src, item, n) = stock
             .into_iter()
             .filter(|(p, ..)| manhattan(*p, here) <= HOME_RANGE && !self.rt.reach.blocks(id, *p) && !self.rt.no_path.contains_key(&(id, *p)))
+            .filter(|(p, ..)| !super::infest::forbids(self, c, *p))
             .min_by_key(|(p, ..)| manhattan(*p, here))?;
         Some((src, item, n.min(want - carried)))
     }
@@ -120,7 +121,7 @@ impl Camp {
         let (src, item, count) = self.meals_to_fetch(i, w)?;
         let stage = self.supply_take_stage(w, src, item.clone(), count);
         self.reserve(src, &item, count);
-        Some(Task::new(TaskKind::Gear, vec![stage], vec![(src, item, count)], now))
+        super::infest::hive_free(self, i, Task::new(TaskKind::Gear, vec![stage], vec![(src, item, count)], now))
     }
 
     /// Refills the pack before a job away from the food stores, so a colonist with steady work is not left without.

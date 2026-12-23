@@ -320,6 +320,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
             let host: &dyn ServerHost = &**borrow;
             live.wild.retain(|a| level.entity_by_uuid(host, EntityUuid(a.uuid)).is_some_and(|e| !super::animals::tame::has_forbidden_tags(host, e)));
         }
+        if screen == Screen::Animals(2) {
+            live.pen_grass = super::animals::pens::grass_cells(&**w.host.borrow(), level, &camp);
+        }
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
         }

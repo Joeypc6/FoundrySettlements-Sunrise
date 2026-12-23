@@ -1,0 +1,11 @@
+{
+  "category": "neutral",
+  "weight": 3.0,
+  "dimensions": ["minecraft:overworld"],
+  "effects": [
+    {
+      "type": "mob_event",
+      "kind": "migration"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 //! Pens and leads (spec 5.6, 5.7). H3.
 
-use crate::core::animals::handle_of;
-use crate::core::camp::TaskKind;
+use crate::core::animals::{handle_of, pens as core_pens};
+use crate::core::camp::{Camp, TaskKind, ZoneKind};
 use crate::core::jobs::JobKey;
 use crate::core::{ColonistId, Pos, Reason};
 use crate::engine::state::State;
@@ -87,6 +87,16 @@ pub fn restrict(w: &mut SunriseWorld<'_, '_>, animal: EntityRef, area: Option<(P
             let _ = mob.clear_restriction(host);
         }
     }
+}
+
+/// Grazeable columns per pasture zone, for the Pens page.
+pub(crate) fn grass_cells(host: &dyn Host, level: LevelRef, camp: &Camp) -> Vec<(u32, u32)> {
+    let block_is = |p: Pos, test: fn(&str) -> bool| level.block_state(host, p).and_then(|s| s.block().id(host)).is_some_and(test);
+    camp.zones
+        .iter()
+        .filter(|z| z.kind == ZoneKind::Pasture)
+        .map(|z| (z.id, core_pens::grass_columns(z, |p| block_is(p, super::hunger::is_graze_foliage), |p| block_is(p, super::hunger::is_graze_ground))))
+        .collect()
 }
 
 /// Probe for `reentry_tests`: confirms pens hooks touch no state lock.

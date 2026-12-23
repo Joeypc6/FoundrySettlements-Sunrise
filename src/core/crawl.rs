@@ -98,7 +98,7 @@ impl Camp {
                 let helped = self.rt.claims.keys().any(|k| matches!(k, JobKey::Rescue { patient } | JobKey::Treat { patient } | JobKey::FeedPatient { patient } if *patient == id.0));
                 let state = self.rt.crawl.entry(id).or_insert_with(|| Crawl::new(now));
                 let waiting = now < state.since + WAIT_TICKS || now < state.retry_at;
-                if helped || waiting { None } else { self.rescue_dest(&self.colonists[i], block_of(pos)).map(Heading::Bed) }
+                if helped || waiting { None } else { self.rescue_dest(&self.colonists[i], block_of(pos)).filter(|&b| !super::infest::keeps_out(self, &self.colonists[i], b)).map(Heading::Bed) }
             }
         };
         let (goal, bed) = match heading {

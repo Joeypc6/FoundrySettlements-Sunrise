@@ -296,7 +296,8 @@ impl RegionCache {
                         continue;
                     }
                     // A hall already claimed by a player before this update becomes Claimed.
-                    if site.state == SiteState::Inhabited && camps.iter().any(|c| {
+                    // Pillagers hold an outpost until it is cleared, however near a hall stands.
+                    if site.state == SiteState::Inhabited && !site.is_outpost() && camps.iter().any(|c| {
                         let h = c.hall.unwrap_or(c.center);
                         dist2_2d([h[0], h[2]], site.pos) <= site_r2
                     }) {
@@ -411,12 +412,20 @@ impl RegionCache {
         for coord in regions_within(pos[0], pos[2], SITE_RADIUS) {
             let entry = self.ensure_loaded(world_dir, coord, now);
             for site in &mut entry.state.sites {
-                if dist2_2d(site.pos, p2) <= r2 && site.state != SiteState::Claimed {
+                if dist2_2d(site.pos, p2) <= r2 && site.state != SiteState::Claimed && !site.is_outpost() {
                     site.state = SiteState::Claimed;
                     entry.dirty = true;
                 }
             }
         }
+    }
+
+    /// Records or ruins the world's site of a pillager outpost ([`RegionState::outpost`]).
+    pub fn sync_outpost(&mut self, world_dir: Option<&Path>, pos: [i32; 2], destroyed_at: Option<u64>, now: u64) -> Site {
+        let entry = self.ensure_loaded(world_dir, region_of_block(pos[0], pos[1]), now);
+        let (site, changed) = entry.state.outpost(pos, destroyed_at);
+        entry.dirty |= changed;
+        site
     }
 
     // FACTIONS-EVO S3 (begin): site queries and mutations for faction presence and destruction.
@@ -436,7 +445,8 @@ impl RegionCache {
             for coord in regions_within(p[0], p[2], reach) {
                 let Some(entry) = self.regions.get_mut(&coord) else { continue };
                 for site in &mut entry.state.sites {
-                    if site.state != SiteState::Inhabited {
+                    // An outpost's own pillagers hold it: no presence NPCs.
+                    if site.state != SiteState::Inhabited || site.is_outpost() {
                         continue;
                     }
                     if dist2_2d(site.pos, p2) > reach2 {
@@ -571,7 +581,7 @@ impl RegionCache {
             .into_iter()
             .filter_map(|k| match k {
                 SiteKey::Seed { cx, cz, .. } => Some(sites::centre([cx, cz])),
-                SiteKey::Founded { .. } => None,
+                SiteKey::Founded { .. } | SiteKey::Outpost { .. } => None,
             })
             .collect();
         let new_pos = crate::core::colony_build::repick_spot(
@@ -726,6 +736,11 @@ pub fn reset(host: &dyn ServerHost) {
         with_cache(|cache| cache.save_dirty(&dir));
     }
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+pub fn sync_outpost(host: &dyn ServerHost, pos: [i32; 2], destroyed_at: Option<u64>, now: u64) -> Site {
+    let world_dir = host.world_dir();
+    with_cache(|cache| cache.sync_outpost(world_dir.as_deref(), pos, destroyed_at, now))
 }
 
 // FACTIONS-EVO S3 (begin): region-cache helpers for `engine::faction_npcs`.
@@ -1089,6 +1104,24 @@ mod tests {
         match read_region(&dir, [0, 0]).unwrap() {
             RegionLoad::Found(r) => assert_eq!(r.expanded_to, 7),
             other => panic!("expected flushed region, got {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_outpost_site_is_kept_once_gets_no_npcs_and_no_hall_takes_it() {
+        let dir = tmp_dir("outpost");
+        let mut cache = RegionCache::default();
+        cache.sync_outpost(Some(&dir), [208, 16], None, 100);
+        cache.sync_outpost(Some(&dir), [208, 16], None, 200);
+        assert_eq!(cache.get([0, 0]).unwrap().sites.len(), 1);
+        assert!(cache.inhabited_sites_near(&[[208, 64, 16]], 64, 0, 0.0, None).is_empty());
+        cache.mark_claimed(Some(&dir), [208, 64, 16], 300);
+        assert_eq!(cache.get([0, 0]).unwrap().sites[0].state, SiteState::Inhabited);
+        cache.save_dirty(&dir);
+        match read_region(&dir, [0, 0]).unwrap() {
+            RegionLoad::Found(r) => assert!(r.sites[0].is_outpost()),
+            other => panic!("expected a saved outpost, got {other:?}"),
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

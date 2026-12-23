@@ -46,7 +46,7 @@ impl Camp {
         if Work::ALL.iter().all(|w| c.priorities.get(*w).is_none()) {
             return line!("status.foundry_settlements.idle_why_all_off", "All work is off: set a priority in the work table");
         }
-        if self.rt.board.iter().any(|j| c.priorities.get(j.key.work()).is_some()) {
+        if self.rt.board.iter().any(|j| self.job_priority(c, &j.key).is_some()) {
             return line!("status.foundry_settlements.idle_why_taken", "The open work is taken by others");
         }
         match c.hired.filter(|w| c.priorities.get(*w).is_some()) {

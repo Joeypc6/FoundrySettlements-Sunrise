@@ -3,6 +3,20 @@
 use super::{HerdAnimal, Marks, Owner};
 use crate::core::World;
 use crate::core::camp::{Camp, ZoneKind, block_of};
+use serde::{Deserialize, Serialize};
+
+/// A player's order for the colonists to slaughter their own animal (it stays out of the colony herd).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SlaughterOrder {
+    pub uuid: u128,
+    pub owner: u128,
+}
+
+/// Whether the order still stands: the animal is alive and still the orderer's own.
+pub(crate) fn order_holds(order: &SlaughterOrder, data: &super::AnimalData) -> bool {
+    data.corpse.is_none() && data.owner == Some(Owner::Player(order.owner))
+}
 
 /// The row of an animal (read by N1, H3, U1 and others).
 pub fn row(camp: &Camp, uuid: u128) -> Option<&HerdAnimal> {

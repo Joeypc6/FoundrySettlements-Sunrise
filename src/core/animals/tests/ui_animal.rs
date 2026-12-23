@@ -89,7 +89,7 @@ fn player_animal_is_only_its_owners_and_may_be_given_to_the_colony() {
     let mine = live(owned(Owner::Player(LEADER)));
     let (view, targets) = open(&camp, LEADER, &mine).expect("window");
     assert_eq!(enabled(&view, &targets, AnimalClick::GiveToColony { uuid: 42 }), Some(true));
-    assert_eq!(enabled(&view, &targets, AnimalClick::Slaughter { uuid: 42 }), None, "slaughter is a colony job");
+    assert_eq!(enabled(&view, &targets, AnimalClick::Slaughter { uuid: 42 }), Some(true), "the colony does the job for its owner");
     assert_eq!(enabled(&view, &targets, AnimalClick::ToggleTraining { uuid: 42, trainable: Trainable::Obedience }), None);
     assert!(open(&camp, 8, &mine).is_none());
 
@@ -97,6 +97,24 @@ fn player_animal_is_only_its_owners_and_may_be_given_to_the_colony() {
     let (view, targets) = open(&campless, LEADER, &mine).expect("no colony needed");
     assert_eq!(enabled(&view, &targets, AnimalClick::Release { uuid: 42 }), Some(true));
     assert_eq!(enabled(&view, &targets, AnimalClick::GiveToColony { uuid: 42 }), None);
+    assert_eq!(enabled(&view, &targets, AnimalClick::Slaughter { uuid: 42 }), None, "no colony, no colonists to do it");
+}
+
+#[test]
+fn only_an_allowed_owner_orders_and_cancels_a_slaughter() {
+    let mut camp = camp();
+    let mine = owned(Owner::Player(LEADER));
+    let at = [1, 64, 1];
+    assert!(!ui_animal::toggle_slaughter_order(&mut camp, 8, false, 42, at, &mine), "a stranger");
+    assert!(!ui_animal::toggle_slaughter_order(&mut camp, 8, false, 42, at, &owned(Owner::Player(8))), "an owner without hut rights");
+    assert!(!ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, [4000, 64, 0], &mine), "outside the claim");
+    assert!(!ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, at, &owned(Owner::Colony(1))), "colony animals use herd marks");
+    assert!(camp.player_slaughter.is_empty());
+    assert!(ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, at, &mine));
+    assert_eq!(camp.player_slaughter.len(), 1);
+    assert!(!ui_animal::toggle_slaughter_order(&mut camp, 8, false, 42, at, &mine), "a stranger cannot cancel");
+    assert!(ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, at, &mine));
+    assert!(camp.player_slaughter.is_empty());
 }
 
 #[test]
