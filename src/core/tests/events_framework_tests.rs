@@ -1741,6 +1741,23 @@ fn lightning_storm_strikes_inside_its_circle_then_ends() {
 }
 
 #[test]
+fn lightning_storm_sets_what_it_strikes_alight() {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld::default();
+    for x in -20..=40 {
+        for z in -20..=40 {
+            w.blocks.insert([x, 63, z], "minecraft:oak_planks".into());
+        }
+    }
+    camp.rt.rules.set("events_enabled", "false").unwrap();
+    camp.fire_event_by_id(&mut w, 1_000, "lightning_storm", Some([10, 64, 10])).unwrap();
+    camp.events_step(&mut w, 1_020);
+    assert_eq!(w.strikes.len(), 1);
+    let [x, z] = w.strikes[0];
+    assert!(camp.fires.fires.iter().any(|f| f.at == [x, 63, z]));
+}
+
+#[test]
 fn drought_holds_the_sky_clear_and_blocks_rain_events() {
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { weather_accept: true, ..Default::default() };
