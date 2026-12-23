@@ -26,12 +26,16 @@ fn keep(host: &mut dyn ServerHost, level: LevelRef, rider: u128, at: [f64; 3], s
     let mut rest = stack;
     let left = rest.count().saturating_sub(added);
     if left > 0 && rest.set_count(left).is_ok() {
-        if level
-            .spawn_item(host, at[0], at[1] + 0.5, at[2], rest, 10)
-            .is_err()
-        {
-            log::warn!("Foundry Settlements: a vehicle item could not be dropped at {at:?}");
-        }
+        drop_at(host, level, at, rest);
+    }
+}
+
+fn drop_at(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3], stack: ItemStack) {
+    if level
+        .spawn_item(host, at[0], at[1] + 0.5, at[2], stack, 10)
+        .is_err()
+    {
+        log::warn!("Foundry Settlements: a vehicle item could not be dropped at {at:?}");
     }
 }
 
@@ -104,7 +108,7 @@ pub(super) fn place(
     }
 }
 
-/// Takes an empty vehicle this module set down back into the rider's pack.
+/// Takes back an empty vehicle this module set down: into the rider's pack, or onto the ground when the rider is gone.
 pub(super) fn pick_up(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -117,13 +121,21 @@ pub(super) fn pick_up(
             .entity_by_uuid(host, EntityUuid(uuid))
             .filter(|e| e.is_alive(host) == Some(true))
     };
-    let (Some(rider_entity), Some(entity)) = (alive(&*host, rider), alive(&*host, vehicle)) else {
+    let Some(entity) = alive(&*host, vehicle) else {
         return;
     };
-    let Some(at) = rider_entity.position(&*host) else {
+    let owner = alive(&*host, rider);
+    let Some(at) = owner.unwrap_or(entity).position(&*host) else {
         return;
     };
-    if entity.is_vehicle(&*host) == Some(false) && entity.discard(host) {
-        keep(host, level, rider, at, stack);
+    if entity.is_vehicle(&*host) != Some(false) || !entity.discard(host) {
+        return;
+    }
+    match owner {
+        Some(owner) => {
+            keep(host, level, rider, at, stack);
+            let _ = owner.remove_tag(host, &v::placed_tag(vehicle));
+        }
+        None => drop_at(host, level, at, stack),
     }
 }
