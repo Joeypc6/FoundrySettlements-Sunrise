@@ -79,7 +79,7 @@ pub(crate) fn mark_wild(camp: &mut Camp, player: u128, click: &AnimalClick, targ
         return false;
     }
     let old = core_herd::row(camp, uuid).map(|r| r.marks).unwrap_or_default();
-    if !tame && !huntable && !old.slaughter {
+    if !tame && !old.slaughter && (!huntable || camp.animal_on_caravan(uuid)) {
         return false;
     }
     let marks = if tame { Marks { tame: !old.tame, ..Default::default() } } else { Marks { slaughter: !old.slaughter, ..Default::default() } };
@@ -154,7 +154,7 @@ fn herd_rows(camp: &Camp, page: u8, live: &Live, b: &mut Rows) {
         let next = match data.order { Order::Free => Order::Follow, Order::Follow => Order::Stay, Order::Stay => Order::Free };
         b.button(Some(Txt::key(order_key(data.order))), Txt::key("screen.foundry_settlements.herd_change_order"), None, Click::Animal(AnimalClick::SetOrder { uuid: animal.uuid, order: next }), current.is_some(), false);
         let tip = data.bonded.is_some().then(|| Txt::key("screen.foundry_settlements.herd_bonded_confirm"));
-        b.button(None, Txt::key("screen.foundry_settlements.animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid: animal.uuid }), current.is_some(), animal.marks.slaughter);
+        b.button(None, Txt::key("screen.foundry_settlements.animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid: animal.uuid }), current.is_some() && (animal.marks.slaughter || !camp.animal_on_caravan(animal.uuid)), animal.marks.slaughter);
     }
     if start + 30 < herd.len() && page < u8::MAX {
         let next = if page == 0 { 3 } else { page + 1 };
@@ -176,7 +176,7 @@ fn wild_rows(camp: &Camp, live: &Live, b: &mut Rows) {
         b.push(Row::pair(Txt::key("screen.foundry_settlements.wild_revenge"), percent(animal.revenge)));
         b.button(None, Txt::key("screen.foundry_settlements.animals_tame"), None, Click::Animal(AnimalClick::ToggleTame { uuid: animal.uuid }), taming, marks.tame);
         if animal.huntable || marks.slaughter {
-            b.button(None, Txt::key("screen.foundry_settlements.wild_hunt"), None, Click::Animal(AnimalClick::Slaughter { uuid: animal.uuid }), camp.rt.animal_rules.animals, marks.slaughter);
+            b.button(None, Txt::key("screen.foundry_settlements.wild_hunt"), None, Click::Animal(AnimalClick::Slaughter { uuid: animal.uuid }), camp.rt.animal_rules.animals && (marks.slaughter || !camp.animal_on_caravan(animal.uuid)), marks.slaughter);
         }
     }
 }

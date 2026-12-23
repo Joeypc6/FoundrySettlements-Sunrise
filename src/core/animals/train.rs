@@ -266,6 +266,11 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
             i += 1;
             continue;
         };
+        // One with a caravan does not go wild on the way.
+        if camp.animal_on_caravan(camp.herd[i].uuid) {
+            i += 1;
+            continue;
+        }
         if camp.herd[i].data.corpse.is_some() {
             i += 1;
             continue;

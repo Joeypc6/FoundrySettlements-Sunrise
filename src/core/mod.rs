@@ -601,6 +601,8 @@ pub enum ToolKind {
 }
 
 impl ToolKind {
+    pub const ALL: [ToolKind; 7] = [Self::Pickaxe, Self::Axe, Self::Shovel, Self::Hoe, Self::Shears, Self::Sword, Self::Rod];
+
     pub fn suffix(self) -> &'static str {
         match self {
             ToolKind::Pickaxe => "_pickaxe",
@@ -1177,6 +1179,10 @@ pub trait World {
     fn container(&self, p: Pos) -> Option<Counts>;
     /// The stacks without component changes; a world without item components has only those.
     fn plain_container(&self, p: Pos) -> Option<Counts> { self.container(p) }
+    /// The most uses left on a stack of `item` in `p`; `None` where it does not wear out.
+    fn durability_left(&self, _p: Pos, _item: &str) -> Option<u32> { None }
+    /// `take`, the stacks with the most uses left first.
+    fn take_sturdiest(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.take(c, from, face, item, n) }
     /// The stacks in `p` that have lost durability; a world without item components has none.
     fn worn_container(&self, _p: Pos) -> Option<Counts> { None }
     fn worn_cargo(&self, _c: ColonistId, _item: &str) -> u32 { 0 }
@@ -1210,6 +1216,8 @@ pub trait World {
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.take(c, from, face, item, n) }
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
+    /// `put`, one item to an empty slot (the energizing orb counts slots); a world without slots just puts.
+    fn put_apart(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.put(c, to, face, item, n) }
     /// Places one `item` from cargo at `pos` by a click, as a player would (support, reach, protection,
     /// placement rules), looking along `yaw` (degrees) when the block is oriented, then sets the
     /// block-state properties `props` on what it placed.
@@ -1758,6 +1766,11 @@ pub trait World {
         let _ = (pos, open);
     }
 
+    /// Living things, players too, whose box touches the cells from `min` to `max`, with their feet.
+    fn living_in(&self, _min: Pos, _max: Pos) -> Vec<(u128, Vec3)> {
+        Vec::new()
+    }
+
     // ---- guests and trade (RC2, RC3)
     /// Spawns a guest (a `colonist` entity that is no colonist: a trader, a wanderer, a survivor)
     /// named `name` at `at`; its entity's UUID.
@@ -1803,6 +1816,10 @@ pub trait World {
         let _ = (kind, at);
         None
     }
+    /// Keeps a posted defender where it stands: it cannot walk or be knocked off its deck.
+    fn siege_post(&mut self, uuid: u128) {
+        let _ = uuid;
+    }
     /// The sound of a mortar shell landing at `at`.
     fn mortar_burst(&mut self, at: Pos) {
         let _ = at;
@@ -1821,6 +1838,16 @@ pub trait World {
     fn spawn_event_mobs(&mut self, entity: &str, at: Pos, count: u32, disposition: event_registry::MobDisposition) -> u32 {
         let _ = (entity, at, count, disposition);
         0
+    }
+    /// Tame animals that walk in and join colony `colony`'s herd.
+    fn event_spawn_herd(&mut self, colony: u32, entity: &str, at: Pos, count: u32) -> u32 {
+        let _ = colony;
+        self.spawn_event_mobs(entity, at, count, event_registry::MobDisposition::Tame)
+    }
+    /// Tames into the herd, or maddens, one wild animal within `radius` of `near`; false when there is none.
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: event_registry::AnimalChange, seed: u64) -> bool {
+        let _ = (colony, near, radius, change, seed);
+        false
     }
     /// Spawns event items at `at` from `loot_table` or `item` (with optional `count` and sky `crates`); how many stacks dropped.
     fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {
@@ -2288,6 +2315,22 @@ pub trait World {
     }
     /// Walks an expedition's pack animal toward `to`, or puts it there.
     fn escort_animal(&mut self, _uuid: u128, _to: Vec3, _place: bool) {}
+    /// Where a loaded pack animal stands.
+    fn animal_pos(&self, _uuid: u128) -> Option<Vec3> {
+        None
+    }
+    /// Force-loads or releases the chunk of `at`; true when that changed anything.
+    fn hold_chunk(&mut self, _at: Pos, _hold: bool) -> bool {
+        false
+    }
+    /// Keeps the loaded entity `uuid` whole and takes it out of the world; false when it is not loaded.
+    fn stow_entity(&mut self, _uuid: u128) -> bool {
+        false
+    }
+    /// Puts entity `uuid` at `at`, the one still in the world or else the kept one; false to try again.
+    fn restore_entity(&mut self, _uuid: u128, _at: Vec3) -> bool {
+        false
+    }
     fn spawn_caravan_animal(&mut self, _kind: &str, _at: Vec3, _leader: u128) -> Result<u128, ()> {
         Err(())
     }

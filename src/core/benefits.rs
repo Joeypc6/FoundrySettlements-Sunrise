@@ -2,7 +2,7 @@
 
 use super::camp::{Camp, TaskKind};
 use super::jobs::JobKey;
-use super::{ColonistId, Pos, World};
+use super::{ColonistId, Pos, Work, World};
 use serde::{Deserialize, Serialize};
 
 /// The last output a colonist was seen taking out of an electric furnace.
@@ -23,9 +23,30 @@ pub struct Haul {
     pub storage: Option<String>,
 }
 
+/// A craft a colonist has handed to a machine, until their next job is seen.
+#[derive(Clone, Debug)]
+pub struct Handoff {
+    pub item: String,
+    pub pos: Pos,
+}
+
+/// The last colonist a machine freed, and the work they moved to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Switch {
+    pub by: String,
+    pub work: Work,
+    pub item: String,
+    pub pos: Pos,
+}
+
 impl Camp {
     pub(crate) fn note_stored(&mut self, i: usize, w: &dyn World, to: Pos, item: &str) {
         let c = &self.colonists[i];
+        if let Some(TaskKind::Job(JobKey::Craft { item: output })) = c.task.as_ref().map(|t| &t.kind) {
+            if w.block(to).id() == Some(super::power_machines::ELECTRIC_FURNACE) {
+                self.rt.freed.insert(c.id, Handoff { item: output.clone(), pos: to });
+            }
+        }
         if matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Deposit))
             && self.rt.shortcuts.remove(&(c.id, to))
         {
@@ -51,6 +72,20 @@ impl Camp {
                 pos: from,
             });
         }
+    }
+
+    /// Records the first other job a freed colonist takes; meals, sleep and storing cargo don't count.
+    pub(crate) fn note_switches(&mut self) {
+        let (colonists, recent) = (&self.colonists, &mut self.recent);
+        self.rt.freed.retain(|id, from| {
+            let Some(c) = colonists.iter().find(|c| c.id == *id) else { return false };
+            let Some(TaskKind::Job(key)) = c.task.as_ref().map(|t| &t.kind) else { return true };
+            if matches!(key, JobKey::Craft { item } if *item == from.item) {
+                return true;
+            }
+            recent.switched = Some(Switch { by: c.name.clone(), work: key.work(), item: from.item.clone(), pos: from.pos });
+            false
+        });
     }
 
     /// Remembers which of `id`'s planned stores beat the nearest one, replacing its earlier plan.

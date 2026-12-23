@@ -379,6 +379,8 @@ pub enum Action {
     Put { to: Pos, face: Face, item: String, count: u32 },
     /// Take one damaged piece of `item`.
     TakeWorn { from: Pos, item: String },
+    /// `Take`, the stacks with the most uses left first.
+    TakeSturdiest { from: Pos, item: String, count: u32 },
     PutOverflow { to: Pos, item: String, #[serde(default)] index: usize, #[serde(default)] identity: Vec<u8> },
     Place {
         pos: Pos,

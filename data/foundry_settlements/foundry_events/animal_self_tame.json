@@ -9,12 +9,6 @@
     "kind": "good"
   },
   "effects": [
-    {
-      "type": "spawn_mobs",
-      "entity": "minecraft:wolf",
-      "count": 1,
-      "disposition": "tame",
-      "at": "edge"
-    }
+    { "type": "wild_animal", "change": "tame", "radius": 64 }
   ]
 }

@@ -97,6 +97,35 @@ fn handing_over_a_colonist_removes_them() {
 }
 
 #[test]
+fn a_colonist_away_with_a_caravan_cannot_be_handed_over() {
+    let (mut camp, mut m) = setup();
+    let id = camp.colonists[0].id;
+    let draft = crate::core::caravan::CaravanDraft {
+        purpose: crate::core::caravan::Purpose::Expedition {
+            site: None,
+            kind: crate::core::caravan::ExpeditionKind::Scout,
+        },
+        destination: [2000, 64, 0],
+        members: vec![id],
+        ..Default::default()
+    };
+    let car = camp.form_caravan(None, draft, 1000).unwrap();
+    camp.depart_caravan(car, None, 1000).unwrap();
+    demand(
+        &mut camp,
+        Want::Colonist {
+            id,
+            name: "Ada".into(),
+        },
+    );
+    faction_demand::answer(&mut camp, 7, true);
+    faction_demand::step(&mut camp, &mut m, 1020);
+    assert!(camp.index(id).is_some());
+    let d = camp.trade.events.demand.as_ref().expect("still open");
+    assert!(d.answer.is_none() && !d.refused);
+}
+
+#[test]
 fn the_deadline_waits_for_a_manager_and_then_refuses() {
     let (mut camp, mut m) = setup();
     demand(

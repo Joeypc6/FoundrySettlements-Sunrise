@@ -732,6 +732,9 @@ impl Camp {
                 self.rt.tool_demand.remove(&kind);
                 continue;
             }
+            if self.craft_jobs.iter().any(|j| kind.matches(&j.item)) {
+                continue;
+            }
             if let Some(recipe) = self.tool_recipe(w, kind) {
                 board.push(Job { key: JobKey::Craft { item: recipe.output.clone() }, at: table, urgent: false, detail: Detail::Craft { recipe } });
             }
@@ -768,7 +771,7 @@ impl Camp {
     }
 
     /// The best tool of `kind` the camp's stock can make, confirmed by the game's own recipes.
-    fn tool_recipe(&self, w: &dyn World, kind: ToolKind) -> Option<super::Recipe> {
+    pub(crate) fn tool_recipe(&self, w: &dyn World, kind: ToolKind) -> Option<super::Recipe> {
         let (grid, width) = pattern(kind);
         let by_stock = super::modules::recipe_by_stock(self);
         let mut best: Option<(u32, super::Recipe)> = None;

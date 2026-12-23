@@ -214,4 +214,13 @@ fn activity_tab_shows_only_recorded_completions_and_old_saves_load() {
 
     camp.recent.visit = Some(Visit { doctor: "Bram".into(), patient: "Cora".into(), pos: [0, 64, 0] });
     assert_eq!(rows(&camp)[2], "Bram treated Cora | in Town Hall");
+
+    camp.recent.switched = Some(crate::core::benefits::Switch { by: "Dave".into(), work: Work::Farm, item: "minecraft:glass".into(), pos: [0, 64, 0] });
+    let shown = rows(&camp);
+    assert!(shown[3].starts_with("Dave ") && shown[3].contains("Farmer") && shown[3].ends_with("in Town Hall"), "{}", shown[3]);
+    let loaded: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert_eq!(loaded.recent, camp.recent);
+    let mut older = serde_json::to_value(&camp).unwrap();
+    older["recent"].as_object_mut().unwrap().remove("switched");
+    assert!(serde_json::from_value::<Camp>(older).unwrap().recent.switched.is_none());
 }

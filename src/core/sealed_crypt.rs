@@ -36,7 +36,7 @@ const NATURAL: [&str; 10] = [
     "minecraft:gravel",
 ];
 
-/// Kept on the camp for good once found, so the world has only one crypt.
+/// The vault of the camp that found it; the world's once-only record is `world.json`'s `crypt_found`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SealedCrypt {
     /// Lowest corner of the vault.
@@ -44,6 +44,11 @@ pub struct SealedCrypt {
     pub opened: bool,
     /// A frozen survivor still waits inside.
     pub survivor: bool,
+}
+
+/// Whether the world's one crypt is spoken for. Older saves only know it from the camp that has it.
+pub fn found(world: bool, camps: &[Camp]) -> bool {
+    world || camps.iter().any(|c| c.trade.events.crypt.is_some())
 }
 
 /// Every cell of the vault's shell with the block it is built from.
@@ -188,3 +193,7 @@ impl Camp {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/sealed_crypt_tests.rs"]
+mod sealed_crypt_tests;
