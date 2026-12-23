@@ -53,6 +53,16 @@ struct BodyHit {
     attacker: Option<EntityTypeKey>,
     blunt: bool,
     part: Option<String>,
+    /// Ticks of levels that did not hold the mob.
+    misses: u8,
+}
+
+const MAX_MISSES: u8 = 16;
+
+/// A hit whose mob another level holds waits for that level's tick, for a few passes.
+fn later(mut hit: BodyHit) -> Option<BodyHit> {
+    hit.misses += 1;
+    (hit.misses <= MAX_MISSES).then_some(hit)
 }
 
 static AIR_ITEM: RwLock<Option<ItemKey>> = RwLock::new(None);
@@ -529,7 +539,7 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     {
         let mut hits = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         if hits.len() < MAP_CAP {
-            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, blunt, part });
+            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, blunt, part, misses: 0 });
         }
     }
     let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return };
@@ -690,13 +700,75 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
             *AIR_ITEM.write().unwrap_or_else(|e| e.into_inner()) = Some(key);
         }
     }
+    body_hits(host, state, now, &settings);
+    let pending = {
+        let mut queue = LOW_HEALTH.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *queue)
+    };
+    if pending.is_empty() || !settings.animals || !settings.downed {
+        return;
+    }
+    for (id, blunt) in pending {
+        let Some(entity) = host.entity(id) else { continue };
+        let Some(living) = host.living(entity) else { continue };
+        if living.alive(&*host) != Some(true) {
+            continue;
+        }
+        let Some(kind) = entity.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else { continue };
+        if !is_downable(&*host, entity, &kind) {
+            continue;
+        }
+        let flags = super::table::get(id);
+        if flags.downed || flags.corpse || has_tag(&*host, entity, TAG_DOWNED) || has_tag(&*host, entity, TAG_CORPSE) {
+            continue;
+        }
+        let (Some(health), Some(max)) = (living.health(&*host), living.max_health(&*host)) else { continue };
+        if health <= 0.0 || max <= 0.0 {
+            continue;
+        }
+        let forced_death = take_forced(id);
+        let blow = Blow { health_after: health, max, blunt, lethal: false, already_down: false, forced_death };
+        if matches!(knock::knock(&blow, &settings, roll_percent(id, now)), Hit::Down) {
+            enter_downed(host, entity, &kind, now, &settings);
+            if let Some(uuid) = entity.uuid(host) {
+                let until = knock::wake_at(now, &settings, false);
+                for camp in &mut state.camps {
+                    if let Some(row) = camp.herd.iter_mut().find(|a| a.uuid == uuid) {
+                        row.data.down_until = until;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A level other than the overworld: deals the queued hits on its own mobs.
+pub fn away_tick(host: &mut dyn ServerHost, level: LevelRef) {
+    if BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+        return;
+    }
+    let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    try_with_state(|state| {
+        if state.loaded {
+            let settings = Settings::of(&state.rules);
+            body_hits(host, state, now, &settings);
+        }
+    });
+}
+
+/// The queued blows on the bodies of the mobs in the level in place.
+fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &Settings) {
     let hits = {
         let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *queue)
     };
+    let mut missed = Vec::new();
     for hit in hits {
         let id = hit.entity;
-        let Some(entity) = host.entity(id) else { continue };
+        let Some(entity) = host.entity(id) else {
+            missed.extend(later(hit));
+            continue;
+        };
         let Some(living) = host.living(entity) else { continue };
         if living.alive(&*host) != Some(true) {
             continue;
@@ -752,44 +824,11 @@ pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State
             }
         }
     }
-    let pending = {
-        let mut queue = LOW_HEALTH.lock().unwrap_or_else(|e| e.into_inner());
-        std::mem::take(&mut *queue)
-    };
-    if pending.is_empty() || !settings.animals || !settings.downed {
-        return;
-    }
-    for (id, blunt) in pending {
-        let Some(entity) = host.entity(id) else { continue };
-        let Some(living) = host.living(entity) else { continue };
-        if living.alive(&*host) != Some(true) {
-            continue;
-        }
-        let Some(kind) = entity.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else { continue };
-        if !is_downable(&*host, entity, &kind) {
-            continue;
-        }
-        let flags = super::table::get(id);
-        if flags.downed || flags.corpse || has_tag(&*host, entity, TAG_DOWNED) || has_tag(&*host, entity, TAG_CORPSE) {
-            continue;
-        }
-        let (Some(health), Some(max)) = (living.health(&*host), living.max_health(&*host)) else { continue };
-        if health <= 0.0 || max <= 0.0 {
-            continue;
-        }
-        let forced_death = take_forced(id);
-        let blow = Blow { health_after: health, max, blunt, lethal: false, already_down: false, forced_death };
-        if matches!(knock::knock(&blow, &settings, roll_percent(id, now)), Hit::Down) {
-            enter_downed(host, entity, &kind, now, &settings);
-            if let Some(uuid) = entity.uuid(host) {
-                let until = knock::wake_at(now, &settings, false);
-                for camp in &mut state.camps {
-                    if let Some(row) = camp.herd.iter_mut().find(|a| a.uuid == uuid) {
-                        row.data.down_until = until;
-                    }
-                }
-            }
-        }
+    if !missed.is_empty() {
+        let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
+        let newer = std::mem::replace(&mut *queue, missed);
+        queue.extend(newer);
+        queue.truncate(MAP_CAP);
     }
 }
 
@@ -873,6 +912,16 @@ mod tests {
         let spot = rest_bonus(crate::core::animals::ANIMAL_SLEEPING_SPOT).map(bed_extra_ticks);
         assert_eq!(bed, Some(BED_TICK_STEP));
         assert_eq!(spot, Some(BED_TICK_STEP / 2));
+    }
+
+    #[test]
+    fn a_hit_on_a_mob_of_another_level_waits_and_is_given_up_after_a_while() {
+        let mut hit = BodyHit { entity: 1, damage: 2.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: None, misses: 0 };
+        for misses in 1..=MAX_MISSES {
+            hit = later(hit).expect("still waiting");
+            assert_eq!((hit.entity, hit.damage, hit.misses), (1, 2.0, misses));
+        }
+        assert!(later(hit).is_none());
     }
 
     #[test]
