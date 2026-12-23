@@ -277,3 +277,26 @@ fn allay_hauls_for_the_colony_without_training() {
     assert!(!trained::can_haul_as(&player, true));
     assert!(!trained::can_haul_as(&AnimalData::default(), true));
 }
+
+#[test]
+fn a_tamed_allay_carries_one_item_to_the_nearest_stockpile() {
+    use crate::core::animals::trained::{self, HaulPhase, HaulStep};
+    use crate::core::animals::data::AnimalDef;
+    use crate::core::animals::{AnimalData, Owner};
+
+    let json = include_str!("../../../../data/foundry_settlements/data_maps/entity_type/animal.json");
+    let map: serde_json::Value = serde_json::from_str(json).unwrap();
+    let inherent = serde_json::from_value::<AnimalDef>(map["values"]["minecraft:allay"].clone()).unwrap().hauls();
+    let colony = AnimalData { owner: Some(Owner::Colony(1)), ..Default::default() };
+    assert!(trained::can_haul_as(&colony, inherent));
+
+    let item = [20.0, 64.0, 0.0];
+    let stock = trained::pick_stockpile(item, &[[-30, 64, 0], [2, 64, 0]]).unwrap();
+    assert_eq!(stock, [2, 64, 0]);
+    let step = |phase, at, to| trained::haul_step(phase, 100, 100, trained::dist_sq_3(at, to), true);
+    let chest = [2.5, 64.0, 0.5];
+    assert_eq!(step(HaulPhase::Seeking, [5.0, 64.0, 0.0], item), HaulStep::MoveToItem);
+    assert_eq!(step(HaulPhase::Seeking, [19.0, 64.0, 0.0], item), HaulStep::PickUp);
+    assert_eq!(step(HaulPhase::Delivering, item, chest), HaulStep::MoveToStockpile);
+    assert_eq!(step(HaulPhase::Delivering, [3.0, 64.0, 0.5], chest), HaulStep::Deposit);
+}
