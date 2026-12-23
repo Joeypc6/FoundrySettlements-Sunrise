@@ -1440,6 +1440,8 @@ pub trait World {
         let _ = c;
         Err(Reason::Refused("crossbow loading unsupported".into()))
     }
+    /// A number that tells the crossbow in hand from another one (item and components).
+    fn crossbow_stamp(&self, c: ColonistId) -> u64 { let _ = c; 0 }
     /// Fires the loaded crossbow in hand from `from` along `velocity`, as a player's use would.
     fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
         let _ = (c, from, velocity, weapon, wear);

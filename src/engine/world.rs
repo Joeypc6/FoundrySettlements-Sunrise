@@ -35,7 +35,7 @@ fn retain_stack(host: &dyn Host, cargo: &mut Cargo, stack: ItemStack, drop: impl
     }
 }
 
-fn overflow_identity(host: &dyn Host, stack: &ItemStack) -> Option<Vec<u8>> {
+pub(super) fn overflow_identity(host: &dyn Host, stack: &ItemStack) -> Option<Vec<u8>> {
     stack.to_nbt(host).and_then(|nbt| Vec::<u8>::try_from(&Tag::Compound(nbt)).ok())
 }
 
@@ -3172,6 +3172,10 @@ impl World for SunriseWorld<'_, '_> {
 
     fn crossbow_quick_charge(&self, c: ColonistId) -> u32 {
         self.crossbow_quick(c)
+    }
+
+    fn crossbow_stamp(&self, c: ColonistId) -> u64 {
+        self.crossbow_mark(c)
     }
 
     fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {

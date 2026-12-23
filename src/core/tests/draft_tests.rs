@@ -608,6 +608,26 @@ fn a_refused_crossbow_shot_is_retried_with_a_growing_wait() {
 }
 
 #[test]
+fn another_loaded_crossbow_fires_without_the_old_retry_wait() {
+    let (mut camp, mut m, id, at) = crossbow_fight(2);
+    m.crossbow_loaded.insert(id);
+    m.crossbow_refuses = true;
+    run_to(&mut camp, &mut m, at, 0, 131);
+    assert_eq!(m.crossbow_tries, 3, "the first crossbow waits until tick 280");
+    m.crossbow_stamp = 1;
+    camp.run_stage(0, &mut m, at, 132);
+    assert_eq!(m.crossbow_tries, 4, "the other crossbow is tried at once");
+    run_to(&mut camp, &mut m, at, 133, 171);
+    assert_eq!(m.crossbow_tries, 4);
+    camp.run_stage(0, &mut m, at, 172);
+    assert_eq!(m.crossbow_tries, 5, "its wait starts short again");
+    m.crossbow_refuses = false;
+    m.crossbow_stamp = 2;
+    camp.run_stage(0, &mut m, at, 173);
+    assert_eq!(m.shots.len(), 1);
+}
+
+#[test]
 fn a_loaded_crossbow_counts_as_able_to_shoot_without_arrows() {
     let (camp, mut m, id, _) = crossbow_fight(0);
     let target = creature(9, "minecraft:zombie", [17.0, 64.0, 0.5], true);

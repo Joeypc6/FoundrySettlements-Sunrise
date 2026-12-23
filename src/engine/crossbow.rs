@@ -4,6 +4,8 @@ use super::world::SunriseWorld;
 use crate::core::{ColonistId, Reason, Vec3};
 use mod_api::*;
 use std::cell::Cell;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 const CHARGED: &str = "minecraft:charged_projectiles";
 const INTANGIBLE: &str = "minecraft:intangible_projectile";
@@ -36,6 +38,13 @@ fn enchant_level(stack: &ItemStack, name: &str) -> u32 {
 
 pub(super) fn quick_charge(stack: &ItemStack) -> u32 {
     enchant_level(stack, "minecraft:quick_charge")
+}
+
+/// Tells one crossbow stack from another by its item and components.
+fn stamp(host: &dyn Host, stack: &ItemStack) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    super::world::overflow_identity(host, stack).hash(&mut hasher);
+    hasher.finish()
 }
 
 thread_local! {
@@ -149,6 +158,10 @@ impl SunriseWorld<'_, '_> {
 
     pub(super) fn crossbow_quick(&self, c: ColonistId) -> u32 {
         self.crossbow_in_hand(c).map_or(0, |h| quick_charge(&h))
+    }
+
+    pub(super) fn crossbow_mark(&self, c: ColonistId) -> u64 {
+        self.crossbow_in_hand(c).map_or(0, |h| stamp(&**self.host.borrow(), &h))
     }
 
     /// Takes one arrow and writes it onto the held crossbow; nothing is taken when the hand cannot be updated.
@@ -332,6 +345,18 @@ mod tests {
             panic!("no projectiles")
         };
         assert_eq!(entries.len(), 1);
+    }
+
+    #[test]
+    fn crossbows_that_differ_in_components_have_different_stamps() {
+        let mut host = FakeHost::new();
+        let bare = crossbow(&mut host, None);
+        let loaded = charged(&bare, &arrow()).unwrap();
+        assert_eq!(stamp(&host, &loaded), stamp(&host, &loaded.clone()));
+        assert_ne!(stamp(&host, &bare), stamp(&host, &loaded));
+        let enchants = Tag::Compound(Compound::from([(JavaString::from("minecraft:piercing"), Tag::Int(1))]));
+        let other = charged(&crossbow(&mut host, Some(enchants)), &arrow()).unwrap();
+        assert_ne!(stamp(&host, &loaded), stamp(&host, &other));
     }
 
     #[test]
