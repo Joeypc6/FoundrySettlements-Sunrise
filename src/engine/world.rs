@@ -4178,6 +4178,11 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn living_in(&self, min: Pos, max: Pos) -> Vec<(u128, Vec3)> {
+        let mut host = self.host.borrow_mut();
+        super::roof_collapse::living_in(&mut **host, self.level, min, max)
+    }
+
     // ---- guests and trade (RC2, RC3)
     fn guest_spawn(&mut self, name: &str, at: Vec3) -> Result<u128, Reason> {
         let level = self.level;

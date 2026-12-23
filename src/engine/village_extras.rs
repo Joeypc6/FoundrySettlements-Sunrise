@@ -361,6 +361,7 @@ mod tests {
             going_home: false,
             stripped: false,
             tended: false,
+            wild: false,
         });
 
         screens::apply(&mut camp, Screen::Trade, &Click::Trade(Act::Hire(42)), false);

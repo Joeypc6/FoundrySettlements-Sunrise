@@ -273,6 +273,8 @@ pub struct State {
     pub power: crate::core::power::PowerGrid,
     /// LIGHT2: placed coloured lamps and raid alarm lights, persisted in `world.json`.
     pub lights: crate::core::lights::LightStore,
+    /// #462: the world's sealed crypt is taken, persisted in `world.json`.
+    pub crypt_found: bool,
     /// MOBS G6: every elder guardian that has fallen.
     pub elder_deaths: Vec<crate::core::mobs::dangers::ElderDeath>,
     /// The saved camps can't be decoded: `loaded` stays false, so the mod is paused for this world.
