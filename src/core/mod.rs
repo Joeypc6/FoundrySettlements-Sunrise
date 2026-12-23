@@ -1291,6 +1291,11 @@ pub trait World {
         Err(Reason::Refused("ranged restoration unsupported".into()))
     }
     fn stowed_ranged(&self, _c: ColonistId) -> Option<String> { None }
+    /// Takes what is held in `slot` off, components and all, into the inventory, else dropped; whether it did.
+    fn release_held(&mut self, c: ColonistId, slot: Slot) -> Result<bool, Reason> {
+        let _ = (c, slot);
+        Err(Reason::Refused("equipment unsupported".into()))
+    }
 
     // ---- health and fighting
     /// Current and maximum health.
@@ -1435,13 +1440,13 @@ pub trait World {
     fn crossbow_loaded(&self, c: ColonistId) -> bool { let _ = c; false }
     /// The Quick Charge level of the crossbow in the colonist's hand.
     fn crossbow_quick_charge(&self, c: ColonistId) -> u32 { let _ = c; 0 }
+    /// A number that tells the crossbow in hand from another one (item and components).
+    fn crossbow_stamp(&self, c: ColonistId) -> u64 { let _ = c; 0 }
     /// Takes one arrow from the colonist and loads it into the crossbow in hand.
     fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
         let _ = c;
         Err(Reason::Refused("crossbow loading unsupported".into()))
     }
-    /// A number that tells the crossbow in hand from another one (item and components).
-    fn crossbow_stamp(&self, c: ColonistId) -> u64 { let _ = c; 0 }
     /// Fires the loaded crossbow in hand from `from` along `velocity`, as a player's use would.
     fn crossbow_shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, weapon: &str, wear: i32) -> Result<(), Reason> {
         let _ = (c, from, velocity, weapon, wear);

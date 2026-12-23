@@ -2520,6 +2520,7 @@ impl Camp {
             if !hits.is_empty() {
                 self.apply_hits(i, w, hits, now);
             }
+            self.release_lost_hands(i, w);
         }
         self.drip_blood(w, now);
         self.rt.body_acc += dt;

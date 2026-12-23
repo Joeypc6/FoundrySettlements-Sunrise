@@ -3178,6 +3178,10 @@ impl World for SunriseWorld<'_, '_> {
         self.crossbow_mark(c)
     }
 
+    fn release_held(&mut self, c: ColonistId, slot: Slot) -> Result<bool, Reason> {
+        self.release_hand(c, slot)
+    }
+
     fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
         self.load_crossbow(c)
     }

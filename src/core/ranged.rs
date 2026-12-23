@@ -56,7 +56,7 @@ pub fn is_crossbow(item: &str) -> bool {
     item == "minecraft:crossbow" || item.ends_with("_crossbow")
 }
 
-fn is_ranged(w: &dyn World, item: &str) -> bool {
+pub(crate) fn is_ranged(w: &dyn World, item: &str) -> bool {
     matches!(item, "foundry_settlements:short_bow" | "foundry_settlements:recurve_bow" | "foundry_settlements:greatbow")
         || w.item_in_tag(item, WEAPONS)
 }

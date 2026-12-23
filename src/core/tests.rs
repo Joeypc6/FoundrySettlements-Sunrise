@@ -942,6 +942,11 @@ impl World for Mock {
         Ok(())
     }
     fn stowed_ranged(&self, c: ColonistId) -> Option<String> { self.stowed_ranged.get(&c).cloned() }
+    fn release_held(&mut self, c: ColonistId, slot: Slot) -> Result<bool, Reason> {
+        if !self.equipment(c).contains_key(&slot) { return Ok(false); }
+        self.equip(c, slot, None)?;
+        Ok(true)
+    }
     fn health(&self, c: ColonistId) -> Option<(f32, f32)> {
         self.health.get(&c).copied()
     }

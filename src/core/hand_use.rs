@@ -1,4 +1,5 @@
 use super::body::{Body, Kind, Side, State};
+use super::camp::Camp;
 use super::{ColonistId, Reason, Slot, World};
 
 pub const MIN_HAND_EFFICIENCY: f32 = 0.25;
@@ -52,19 +53,46 @@ pub fn working_hands(body: &Body, min_efficiency: f32) -> WorkingHands {
     WorkingHands { left: works(body, Side::Left, min_efficiency), right: works(body, Side::Right, min_efficiency) }
 }
 
-pub fn check_equip(body: &Body, slot: Slot, item: Option<&str>, min_efficiency: f32) -> Result<(), Reason> {
-    let hands = working_hands(body, min_efficiency);
-    let allowed = item.is_none() || match slot {
-        Slot::MainHand => hands.main_hand().is_some(),
+/// Whether `hands` can keep an item in `slot`; `two_handed` is a bow or a crossbow.
+pub fn can_hold(hands: WorkingHands, slot: Slot, two_handed: bool) -> bool {
+    match slot {
+        Slot::MainHand => hands.supports(if two_handed { Requirement::TwoHanded } else { Requirement::Single }),
         Slot::OffHand => hands.off_hand().is_some(),
         _ => true,
-    };
-    if allowed { Ok(()) } else { Err(Reason::Refused("no crew hands".into())) }
+    }
+}
+
+fn check_hold(body: &Body, slot: Slot, two_handed: bool, min_efficiency: f32) -> Result<(), Reason> {
+    if can_hold(working_hands(body, min_efficiency), slot, two_handed) { Ok(()) } else { Err(Reason::Refused("no crew hands".into())) }
+}
+
+pub fn check_equip(body: &Body, slot: Slot, item: Option<&str>, min_efficiency: f32) -> Result<(), Reason> {
+    if item.is_none() { return Ok(()); }
+    check_hold(body, slot, false, min_efficiency)
 }
 
 pub fn equip(body: &Body, world: &mut dyn World, id: ColonistId, slot: Slot, item: Option<&str>, min_efficiency: f32) -> Result<(), Reason> {
-    check_equip(body, slot, item, min_efficiency)?;
+    if let Some(item) = item {
+        check_hold(body, slot, super::ranged::is_ranged(&*world, item), min_efficiency)?;
+    }
     world.equip(id, slot, item)
+}
+
+impl Camp {
+    /// #582: what a lost or hurt hand can no longer hold goes to the inventory, else it drops.
+    pub(crate) fn release_lost_hands(&mut self, i: usize, w: &mut dyn World) {
+        let c = &self.colonists[i];
+        let (id, uuid) = (c.id, c.uuid);
+        let hands = working_hands(&c.body, threshold(&self.rt.rules));
+        if hands.supports(Requirement::TwoHanded) || c.body.is_dead() || self.rt.body_dead.contains(&id) {
+            return;
+        }
+        for (slot, item) in w.equipment(id) {
+            if !can_hold(hands, slot, super::ranged::is_ranged(&*w, &item)) && matches!(w.release_held(id, slot), Ok(true)) {
+                self.cancel_draw(uuid);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
