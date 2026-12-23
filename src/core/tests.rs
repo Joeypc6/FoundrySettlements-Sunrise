@@ -139,6 +139,8 @@ struct Mock {
     /// Blocks broken, in order.
     broken: Vec<Pos>,
     loose: Vec<Loose>,
+    /// `items` answers only what lies within the asked radius.
+    ranged_loose: bool,
     /// A pickup finds no room in the colonist's cargo.
     pickup_full: bool,
     installed: Vec<String>,
@@ -1109,8 +1111,9 @@ impl World for Mock {
         }
         Some(Recipe { inputs: counts.into_iter().collect(), output, count: 1, execution: None })
     }
-    fn items(&self, _around: Pos, _radius: i32) -> Vec<Loose> {
-        self.loose.clone()
+    fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
+        let near = |l: &Loose| (0..3).all(|i| (l.pos[i] - f64::from(around[i])).abs() <= f64::from(radius) + 1.0);
+        self.loose.iter().filter(|l| !self.ranged_loose || near(l)).cloned().collect()
     }
     fn pick_up(&mut self, c: ColonistId, handle: u64) -> Result<u32, Reason> {
         if self.pickup_full {

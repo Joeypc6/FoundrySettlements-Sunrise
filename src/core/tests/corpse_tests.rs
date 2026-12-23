@@ -344,7 +344,7 @@ fn corpses_and_burials_survive_a_save_and_old_saves_load() {
     assert_eq!(back.next_corpse, camp.next_corpse);
     assert_eq!(back.corpses[0].stage(), Stage::Rotting);
     let mut old = v;
-    for k in ["corpses", "burials", "next_corpse"] {
+    for k in ["corpses", "burials", "next_corpse", "body_piles"] {
         old.as_object_mut().unwrap().remove(k);
     }
     let old: Camp = serde_json::from_value(old).unwrap();
@@ -478,9 +478,44 @@ fn burial_drops_what_was_not_looted_beside_the_grave() {
     m.pos.insert(camp.colonists[0].id, [4.5, 64.0, 4.5]);
     camp.colonists[0].priorities.set(Work::Haul, 1);
     assert!(run(&mut camp, &mut m, 600, |c, _| c.corpses.is_empty()), "{}", camp.colonists[0].status);
-    assert_eq!(m.dropped_gear.len(), 3);
+    assert_eq!(m.dropped_gear.len(), 4, "the clothes drop too");
     assert!(m.dropped_gear.iter().all(|(.., at)| *at == [grave[0], grave[1] + 1, grave[2]]));
-    assert!(camp.limbo.is_empty());
+    assert_eq!(camp.limbo.len(), 1, "the garment waits for its item to reach stock");
+}
+
+#[test]
+fn stripped_things_far_from_the_camp_are_still_hauled() {
+    let (mut m, mut camp) = setup(2);
+    m.ranged_loose = true;
+    let body = dressed_death(&mut camp, &mut m);
+    let far = [camp.center[0] + 60, 64, camp.center[2]];
+    camp.corpses[0].pos = far;
+    m.loose.push(Loose { handle: 71, item: "minecraft:iron_sword".into(), count: 1, pos: [f64::from(far[0]) + 0.5, 64.0, f64::from(far[2]) + 0.5] });
+    assert!(camp.collectable(&m).is_empty(), "out of hauling range");
+    camp.strip_body(body, &mut m).unwrap();
+    assert_eq!(camp.collectable(&m).iter().map(|l| l.handle).collect::<Vec<_>>(), [71]);
+    let back: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert_eq!(back.body_piles, [far], "the spot survives a save");
+    m.loose.clear();
+    rot_pass(&mut camp, &mut m, 1);
+    assert!(camp.body_piles.is_empty(), "nothing left there");
+}
+
+#[test]
+fn burial_does_not_wait_when_nobody_can_strip() {
+    let (mut m, mut camp) = setup(2);
+    m.blocks.insert([6, 64, 3], solid(GRAVE));
+    let body = dressed_death(&mut camp, &mut m);
+    camp.rt.graves = vec![[6, 64, 3]];
+    assert!(camp.set_corpse_dont_strip(body, false));
+    let burying = |camp: &Camp, m: &Mock| {
+        let mut board = Vec::new();
+        camp.plan_burials(m, &mut board);
+        !board.is_empty()
+    };
+    assert!(burying(&camp, &m), "no hauler to strip it");
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    assert!(!burying(&camp, &m), "a hauler strips it first");
 }
 
 #[test]
@@ -650,6 +685,7 @@ fn the_strip_rule_and_dont_strip_stop_the_job_and_let_burial_go_on() {
     m.blocks.insert([6, 64, 3], solid(GRAVE));
     let body = dressed_death(&mut camp, &mut m);
     camp.rt.graves = vec![[6, 64, 3]];
+    camp.colonists[0].priorities.set(Work::Haul, 1);
     let jobs = |camp: &Camp, m: &Mock| {
         let mut board = Vec::new();
         camp.plan_stripping(&mut board);

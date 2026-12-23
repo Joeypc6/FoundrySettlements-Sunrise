@@ -1066,6 +1066,9 @@ pub struct Camp {
     pub next_corpse: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub burials: Vec<super::corpses::Burial>,
+    /// Where a body's things fell; haulers look there however far it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub body_piles: Vec<Pos>,
     /// The named-grave spots (cell, facing) of each built graveyard hut, by workplace id.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub grave_spots: std::collections::BTreeMap<u32, Vec<(Pos, u8)>>,
@@ -1403,6 +1406,7 @@ impl Camp {
             next_corpse: 0,
             grave_spots: Default::default(),
             burials: Vec::new(),
+            body_piles: Vec::new(),
             wardrobe: Vec::new(),
             limbo: Vec::new(),
             strip_before_bury: true,
