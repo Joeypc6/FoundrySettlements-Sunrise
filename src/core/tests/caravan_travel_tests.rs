@@ -451,3 +451,37 @@ fn a_led_ambush_is_not_escaped_by_the_leader_leaving() {
     assert!(car.trip.ambush.is_none());
     assert!(car.log.iter().any(|e| e.kind == CaravanEventKind::AmbushWon));
 }
+
+#[test]
+fn a_party_wiped_in_an_ambush_releases_its_chunks_and_brings_the_animals_home() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let member = camp.colonists[0].id;
+    let id = set_out_led_with_donkey(&mut camp, 7001);
+    let chunk = crate::core::claims::chunk([500, 64, 0]);
+
+    walk_party(&camp, &mut m, [0.0, 64.0, 0.0]);
+    m.animals_at.insert(7001, [0.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, 10);
+    walk_party(&camp, &mut m, [500.0, 64.0, 0.0]);
+    m.animals_at.insert(7001, [500.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, 20);
+    m.pos.remove(&member);
+    m.animals_at.remove(&7001);
+    m.player = None;
+    caravan_travel::lead(&mut camp, &mut m, 30);
+    let now = 30 + caravan_travel::LEFT_GRACE;
+    caravan_travel::lead(&mut camp, &mut m, now);
+    assert!(m.held_chunks.contains(&chunk));
+
+    camp.caravan_mut(id).unwrap().trip.ambush = Some(caravan_travel::Ambush::default());
+    camp.died(member, "minecraft:generic", [500, 64, 0], now);
+    caravan_travel::tick(&mut camp, &m, now + 1);
+    assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Returned);
+
+    m.animals_at.insert(7001, [500.0, 64.0, 0.0]);
+    caravan_travel::lead(&mut camp, &mut m, now + 2);
+    assert_eq!(m.animals_at[&7001], [0.5, 64.0, 0.5]);
+    assert!(m.held_chunks.is_empty());
+}

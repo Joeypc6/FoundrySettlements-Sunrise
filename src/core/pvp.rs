@@ -32,9 +32,18 @@ pub struct ColonyPvpState {
     pub unstored: BTreeMap<String, u32>,
     /// Ransom silver paid here that has not reached the captor yet.
     pub ransom_due: Vec<RansomDue>,
+    /// Raids that ended here whose attacker has not heard the result yet.
+    pub raid_reports: Vec<RaidReport>,
     /// Captives this colony holds for others.
     pub held: Vec<HeldCaptive>,
     pub last_held_number: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RaidReport {
+    pub captor: u128,
+    pub name: String,
+    pub took: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -616,6 +625,14 @@ pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool,
         }
     }
     changed |= reconcile(camps);
+    for d in 0..camps.len() {
+        for report in std::mem::take(&mut camps[d].pvp.raid_reports) {
+            if let Some(home) = camps.iter_mut().find(|c| c.owner == report.captor && c.name == report.name) {
+                home.on_own_raid_ended(report.took, now);
+            }
+            changed = true;
+        }
+    }
     for camp in camps.iter_mut() {
         if online(&camp.permissions.managers(camp.owner)) {
             camp.pvp.note_member_online(now);
@@ -692,7 +709,7 @@ fn standing(at: Pos) -> [f64; 3] {
 }
 
 /// Takes whole stacks from the colony's unlocked stockpiles.
-fn plunder(camp: &mut Camp, w: &mut dyn World, order: &Seizure) {
+fn plunder(camp: &mut Camp, w: &mut dyn World, order: &Seizure) -> u32 {
     let mut left = order.stacks;
     let mut total = 0;
     let open: Vec<Pos> = camp.rt.stockpiles.iter().copied().filter(|&p| !w.is_colony_storage(p) || camp.may_use_colony_chest(w, p)).collect();
@@ -714,10 +731,11 @@ fn plunder(camp: &mut Camp, w: &mut dyn World, order: &Seizure) {
     if total > 0 {
         camp.rt.jail.notes.push(line!("message.foundry_settlements.pvp_plundered", "Raiders of %s carried off %s items from your stockpiles.", order.captor_name.clone(), total));
     }
+    total
 }
 
 /// Puts downed colonists into captive records held by the captor colony.
-fn capture(camp: &mut Camp, w: &mut dyn World, order: &Seizure, now: u64) {
+fn capture(camp: &mut Camp, w: &mut dyn World, order: &Seizure, now: u64) -> usize {
     let room = (camp.rt.rules.captive_max_records.max(1) as usize).saturating_sub(camp.kidnapped.len());
     let taken: Vec<ColonistId> = camp
         .colonists
@@ -728,6 +746,7 @@ fn capture(camp: &mut Camp, w: &mut dyn World, order: &Seizure, now: u64) {
         .filter(|&id| w.colonist_pos(id).is_some())
         .take(order.captives.min(room))
         .collect();
+    let count = taken.len();
     for id in taken {
         let Some(i) = camp.index(id) else { continue };
         let at = w.colonist_pos(id).map_or_else(|| heart(camp), |p| [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]);
@@ -752,6 +771,7 @@ fn capture(camp: &mut Camp, w: &mut dyn World, order: &Seizure, now: u64) {
         camp.colonist_taken_at(id, now);
         camp.rt.jail.notes.push(line!("message.foundry_settlements.pvp_captured", "%s was captured by %s.", name, order.captor_name.clone()));
     }
+    count
 }
 
 /// Puts arrived captives in free cells and lets go of those no longer held.
@@ -810,8 +830,18 @@ pub(crate) fn camp_tick(camp: &mut Camp, w: &mut dyn World) {
     }
     for order in std::mem::take(&mut camp.rt.pvp.seizures) {
         let now = w.time();
-        plunder(camp, w, &order);
-        capture(camp, w, &order, now);
+        let items = plunder(camp, w, &order);
+        let captives = capture(camp, w, &order, now);
+        // The order against this colony ends the raid; `only` marks the raiders left behind.
+        if order.only.is_none() {
+            let took = items > 0 || captives > 0;
+            if took {
+                camp.on_raiders_broke_us(now);
+            } else {
+                camp.on_raid_held_off(now);
+            }
+            camp.pvp.raid_reports.push(RaidReport { captor: order.captor, name: order.captor_name, took });
+        }
     }
     if !camp.pvp.unstored.is_empty() {
         store(camp, w);

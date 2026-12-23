@@ -859,6 +859,7 @@ fn finish(camp: &mut Camp, c: &mut Caravan, now: u64) {
     let survivors = living(camp, c);
     c.trip.unload = !survivors.is_empty();
     c.trip.stall = None;
+    c.trip.ambush = None;
     for i in survivors.iter().copied() {
         camp.abort(i);
         camp.colonists[i].on_caravan = None;
