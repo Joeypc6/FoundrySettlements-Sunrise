@@ -143,10 +143,11 @@ fn led_to_market(m: &mut Mock) -> (Camp, CaravanId) {
     d.mode = TravelMode::PlayerLed { player_uuid: 42 };
     assert!(set_order(&mut d, GOLD, 2, false));
     let id = camp.form_caravan(None, d, 0).unwrap();
-    camp.depart_caravan(id, None, 0).unwrap();
+    assert_eq!(camp.depart_caravan(id, None, 0), Err(CaravanError::NotPacked));
     let car = camp.caravan_mut(id).unwrap();
     car.cargo.insert(SILVER.into(), 1_000);
     car.cargo.insert(GOLD.into(), 6);
+    camp.depart_caravan(id, None, 0).unwrap();
     put_party(&camp, m, [512.0, 64.0, 0.0]);
     caravan_travel::lead(&mut camp, m, 10);
     (camp, id)

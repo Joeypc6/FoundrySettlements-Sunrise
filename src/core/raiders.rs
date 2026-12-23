@@ -106,7 +106,7 @@ pub fn innate_reduction(reduction: f32, blow: f32, innate: f32, total: f32, toug
     if reduction <= 0.0 || all <= 0.0 {
         return 0.0;
     }
-    (reduction * vanilla_share(blow, innate, 0.0) / all).clamp(0.0, reduction)
+    (reduction * (vanilla_share(blow, innate, 0.0) / all)).clamp(0.0, reduction)
 }
 
 // ---------------------------------------------------------------------------------------------

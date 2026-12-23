@@ -1372,7 +1372,7 @@ impl World for Mock {
     }
     fn restore_entity(&mut self, uuid: u128, at: Vec3) -> bool {
         let chunk = crate::core::claims::chunk([at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32]);
-        if self.unloaded_chunks.contains(&chunk) && !self.held_chunks.contains(&chunk) {
+        if self.unloaded_chunks.contains(&chunk) {
             return false;
         }
         let kept = self.stowed_entities.contains(&uuid);

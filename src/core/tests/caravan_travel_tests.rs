@@ -508,6 +508,8 @@ fn an_unloaded_return_chunk_is_held_until_everyone_is_back() {
     assert!(!eligible_colonist(&camp, &camp.colonists[0], 1_000_000));
     assert!(!eligible_pack_animal(&camp, &camp.herd[0], None));
 
+    // The held chunk is in by the next pass.
+    m.unloaded_chunks.clear();
     caravan_travel::lead(&mut camp, &mut m, 1_000_001);
     assert_eq!(m.pos.len(), 2);
     assert_eq!(m.animals_at.len(), 1);
