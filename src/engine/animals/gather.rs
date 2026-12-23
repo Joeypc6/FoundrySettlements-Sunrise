@@ -11,6 +11,26 @@ fn reusable_tool(item: &str) -> bool {
     item == "minecraft:brush"
 }
 
+/// Whether the entity's saved state says its coat is off (`Sheared`, as a sheep saves it).
+pub(crate) fn is_shorn(nbt: &Compound) -> bool {
+    matches!(nbt.get(&JavaString::from("Sheared")), Some(Tag::Byte(b)) if *b != 0)
+}
+
+#[cfg(test)]
+mod shorn_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_set_sheared_flag_reads_as_shorn() {
+        let mut nbt = Compound::new();
+        assert!(!is_shorn(&nbt));
+        nbt.insert(JavaString::from("Sheared"), Tag::Byte(0));
+        assert!(!is_shorn(&nbt));
+        nbt.insert(JavaString::from("Sheared"), Tag::Byte(1));
+        assert!(is_shorn(&nbt));
+    }
+}
+
 fn game_time(host: &dyn Host) -> u64 {
     host.level(crate::engine::DIMENSION)
         .and_then(|l| l.game_time(host))

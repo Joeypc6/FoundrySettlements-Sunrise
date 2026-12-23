@@ -4764,5 +4764,7 @@
   "guide.foundry_settlements.medicine.2": "Doktorlar en çok 3 taşır, diğerleri sınır dışına 1 götürür. Depodan yenilerler. Askere çağrılanlar ve kervanlar ilaçlarını yanlarına alır.",
   "guide.foundry_settlements.medicine.3": "Bir kolonicinin kuralını Sağlık sekmesinden seç. Belediye binası koloniciler, mahkûmlar, misafirler ve hayvanlar için varsayılanları belirler. Bakım yok: kimse tedavi etmez.",
   "guide.foundry_settlements.medicine.4": "Boşta veya yakında doktor yoksa Doktorluk 8 olan kolonici kendi yarasını tedavi eder; altında yalnızca kanamayı durdurur. Kurtarılan kazazede yatakta tedavi edilir.",
-  "ui.foundry_settlements.activity_tending_guest": "Misafiri tedavi ediyor"
+  "ui.foundry_settlements.activity_tending_guest": "Misafiri tedavi ediyor",
+  "screen.foundry_settlements.pen_grass": "Otlanacak çim",
+  "status.foundry_settlements.hive_nearby": "Kovandan uzak duruyor"
 }

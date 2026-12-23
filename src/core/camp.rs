@@ -970,6 +970,8 @@ pub struct Runtime {
     pub carried_animal: HashMap<u64, ColonistId>,
     pub butcher_tables: Vec<Pos>,
     pub animal_beds: Vec<Pos>,
+    /// Loose stacks that are laid animal products (`animals::gather::laid_items`).
+    pub laid_items: std::collections::BTreeSet<u64>,
     pub animal_spots: Vec<Pos>,
     pub feed_troughs: Vec<Pos>,
     pub feeding_spots: Vec<Pos>,
@@ -1253,6 +1255,9 @@ pub struct Camp {
     /// Tamed and marked animals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub herd: Vec<super::animals::HerdAnimal>,
+    /// Player-owned animals whose owner asked the colonists to slaughter them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub player_slaughter: Vec<super::animals::herd::SlaughterOrder>,
     /// Pen settings by pasture zone id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pens: BTreeMap<u32, super::animals::Pen>,
@@ -1476,6 +1481,7 @@ impl Camp {
             filth: Default::default(),
             colony_id: 0,
             herd: Vec::new(),
+            player_slaughter: Vec::new(),
             pens: BTreeMap::new(),
             troughs: Default::default(),
             infected: Vec::new(),
@@ -4125,7 +4131,8 @@ impl Camp {
             Some(threat) if react == React::Flee => {
                 if !fleeing {
                     self.abort(i);
-                    let safe = hostility::refuge(self.shelters(i), pos, threat.pos).unwrap_or_else(|| self.safe_spot(&threat, pos));
+                    let open = self.shelters(i).filter(|&p| !super::infest::keeps_out(self, &self.colonists[i], p));
+                    let safe = hostility::refuge(open, pos, threat.pos).unwrap_or_else(|| self.safe_spot(&threat, pos));
                     self.colonists[i].task = Some(Task::new(TaskKind::Flee, vec![Stage::new(safe, Action::Watch)], vec![], now));
                     self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", short(&threat.kind));
                 }
@@ -5724,6 +5731,11 @@ impl Camp {
     pub(super) fn defer_shortage(&mut self, i: usize, key: &JobKey, reason: &Reason, now: u64) -> bool {
         let id = self.colonists[i].id;
         if !self.rt.rules.task_queue { return false; }
+        // The keep-out bars this colonist, not the job: a guard may still take it.
+        if *reason == Reason::HiveNearby {
+            self.rt.retry_after.entry(id).or_default().insert(key.clone(), now + PLAN_EVERY);
+            return true;
+        }
         if *reason == Reason::NoPath {
             if self.rt.reach.deferred.remove(&(id, key.clone())) {
                 self.rt.dispatch_now = true;
@@ -5760,6 +5772,11 @@ impl Camp {
             self.rt.acting = Some(self.colonists[i].id);
             self.prime_stores(i, w, now, &mut probe);
             if let Some(DirectOrder::MoveTo(p)) = self.colonists[i].order {
+                if super::infest::keeps_out(self, &self.colonists[i], p) {
+                    self.colonists[i].order = None;
+                    self.colonists[i].status = Reason::HiveNearby.line();
+                    continue;
+                }
                 self.colonists[i].task = Some(Task::new(TaskKind::Order, vec![Stage::new(p, Action::Hold)], vec![], now));
                 self.colonists[i].status = line!("status.foundry_settlements.holding", "Holding at %s %s %s", p[0], p[1], p[2]);
                 assigned += 1;
@@ -6077,7 +6094,7 @@ impl Camp {
             .filter(|j| self.permitted(c, j))
             .filter(|j| self.claim_allows(c, j))
             .filter_map(|j| {
-                Some((self.effective_priority(c, j.key.work())?, j))
+                Some((self.job_priority(c, &j.key)?, j))
             })
             .min_by_key(|(p, j)| {
                 let work = j.key.work();
@@ -6376,6 +6393,9 @@ impl Camp {
             }
             stages.splice(0..0, front);
         }
+        if !matches!(job.key, JobKey::Defend { .. }) && super::infest::barred(self, &self.colonists[i], &stages) {
+            return Err(Reason::HiveNearby);
+        }
         for (p, item, n) in &reserved {
             if let Some(oid) = job_order_id {
                 self.rt.build_supply.consume(oid, *p, item, *n);
@@ -6517,7 +6537,7 @@ impl Camp {
             return Some(Task::new(TaskKind::Eat, vec![Stage::new(at, Action::Eat { item })], vec![], now));
         };
         self.reserve(src, &item, 1);
-        Some(Task::new(
+        let task = Task::new(
             TaskKind::Eat,
             vec![
                 self.supply_take_stage(w, src, item.clone(), 1),
@@ -6525,7 +6545,8 @@ impl Camp {
             ],
             vec![(src, item, 1)],
             now,
-        ))
+        );
+        super::infest::hive_free(self, i, task)
     }
 
     /// MED: sets a colonist's own medicine rule, overriding the camp default.
@@ -6678,7 +6699,8 @@ impl Camp {
         match free {
             Some(bed) => {
                 self.colonists[i].sickbed = Some(bed);
-                Some(Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now))
+                let task = Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now);
+                super::infest::hive_free(self, i, task)
             }
             None => {
                 self.colonists[i].sickbed = None;
@@ -6713,7 +6735,8 @@ impl Camp {
         if self.burning_near(bed) {
             return None;
         }
-        Some(Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now))
+        let task = Task::new(TaskKind::Sleep, vec![Stage::new(bed, Action::Sleep { bed })], vec![], now);
+        super::infest::hive_free(self, i, task)
     }
 
     fn keep_ordered_sculptures(&self, w: &dyn World, id: ColonistId, cargo: &mut Counts) {
@@ -6765,7 +6788,8 @@ impl Camp {
         if stages.is_empty() {
             return None;
         }
-        Some(Task::new(TaskKind::Deposit, stages, vec![], now))
+        let i = self.index(id)?;
+        super::infest::hive_free(self, i, Task::new(TaskKind::Deposit, stages, vec![], now))
     }
 
     /// Armour better than what it wears (each slot), and a weapon for guards: take it and put it on.
@@ -6832,7 +6856,7 @@ impl Camp {
         for (p, item, n) in &reserved {
             self.reserve(*p, item, *n);
         }
-        Some(Task::new(TaskKind::Gear, stages, reserved, now))
+        super::infest::hive_free(self, i, Task::new(TaskKind::Gear, stages, reserved, now))
     }
 
     // ---------------------------------------------------------------- commands and views

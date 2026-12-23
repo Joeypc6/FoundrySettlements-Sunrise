@@ -197,6 +197,9 @@ fn pen_rows(camp: &Camp, live: &Live, b: &mut Rows) {
         let hungry = live.herd.iter().filter(|a| mouths.contains(&a.uuid) && a.hunger.is_some_and(|h| h != Hunger::Fed)).count();
         b.push(Row::pair(Txt::key("screen.foundry_settlements.pen_mouths"), Txt::lit(mouths.len().to_string())));
         b.push(Row::pair(Txt::key("screen.foundry_settlements.pen_hungry"), Txt::lit(hungry.to_string())));
+        if let Some(&(_, grass)) = live.pen_grass.iter().find(|(id, _)| *id == zone.id) {
+            b.push(Row::pair(Txt::key("screen.foundry_settlements.pen_grass"), Txt::lit(grass.to_string())));
+        }
         if pen.kinds.is_empty() {
             b.push(Row::text(Txt::key("screen.foundry_settlements.pen_any_kind"), Tone::Muted));
         }

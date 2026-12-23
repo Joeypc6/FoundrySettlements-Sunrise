@@ -141,7 +141,7 @@ fn same_seed_same_sites_and_owners() {
                     let s = if sites::is_colony_set(set) { "foundry_settlements:medieval_oak_colony" } else { SETS[usize::from(set)].name };
                     sites::Site::new_seed(seed, set, cx, cz, s, 70)
                 }
-                SiteKey::Founded { .. } => unreachable!(),
+                SiteKey::Founded { .. } | SiteKey::Outpost { .. } => unreachable!(),
             })
             .collect()
     };
@@ -217,7 +217,7 @@ fn no_world_cap_on_sites() {
                 assert_eq!(sites::region_of_block(sites::centre([cx, cz])), region);
                 sites::pure_owner(seed as u64, set, cx, cz, 70).is_some()
             }
-            SiteKey::Founded { .. } => false,
+            SiteKey::Founded { .. } | SiteKey::Outpost { .. } => false,
         });
         if has_held {
             inhabited_regions += 1;

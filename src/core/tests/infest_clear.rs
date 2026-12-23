@@ -114,6 +114,110 @@ fn a_civilian_drops_routine_work_a_hive_covers() {
     assert!(camp.choose(0, &m).is_none());
 }
 
+const FAR: Pos = [40, 64, 3];
+
+fn civilian(m: &mut Mock) -> Camp {
+    let mut camp = guards(1, m);
+    camp.colonists[0].hired = Some(Work::Farm);
+    camp.colonists[0].priorities = Priorities::starting();
+    camp
+}
+
+#[test]
+fn leave_calls_the_guards_off_and_stops_them_clearing_on_their_own() {
+    let mut m = Mock::default();
+    let mut camp = guards(2, &mut m);
+    assert!(run(&mut camp, &mut m, 4000, |c, _| c.infest_sites[0].gathered));
+    let leave = super::super::infest::InfestClick::SetClear { site: 1, clear: false };
+    super::super::infest::ui::apply(&mut camp, super::super::screens::Screen::Infestation, &leave);
+    run(&mut camp, &mut m, 2000, |_, _| false);
+    assert!(!m.broken.contains(&HIVE));
+    assert_eq!(camp.infest_sites[0].party, [None, None]);
+    assert!(camp.colonists.iter().all(|c| !matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::ClearSite { .. })))));
+}
+
+#[test]
+fn a_task_whose_later_stage_lies_under_a_hive_is_dropped_with_its_reservation() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    let stages = vec![jobs::Stage::new(FAR, jobs::Action::Watch), jobs::Stage::new(HIVE, jobs::Action::Watch)];
+    camp.reserve(STOCK, "minecraft:bread", 1);
+    let reserved = vec![(STOCK, "minecraft:bread".to_owned(), 1)];
+    camp.colonists[0].task = Some(super::super::camp::Task::new(TaskKind::Deposit, stages, reserved, 0));
+    super::super::infest::tick(&mut camp, &mut m, 1);
+    assert!(camp.colonists[0].task.is_none());
+    assert!(camp.rt.reserved.is_empty());
+}
+
+#[test]
+fn a_civilian_inside_the_keep_out_may_walk_out_of_it() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    let here = [0, 64, 0];
+    let stages = vec![
+        jobs::Stage::new(here, jobs::Action::Unequip { slot: Slot::MainHand }),
+        jobs::Stage::new(FAR, jobs::Action::Watch),
+    ];
+    camp.colonists[0].task = Some(super::super::camp::Task::new(TaskKind::Deposit, stages, vec![], 0));
+    super::super::infest::tick(&mut camp, &mut m, 1);
+    assert!(camp.colonists[0].task.is_some());
+}
+
+#[test]
+fn a_job_that_fetches_from_under_a_hive_is_refused() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    m.containers.get_mut(&STOCK).unwrap().insert("minecraft:iron_hoe".into(), 1);
+    camp.rt.stockpiles = vec![STOCK];
+    let job = jobs::Job { key: JobKey::Till { pos: FAR }, at: FAR, urgent: false, detail: jobs::Detail::Till };
+    assert_eq!(camp.stage_job(0, &job, &m, 1).err(), Some(Reason::HiveNearby));
+    assert!(camp.rt.reserved.is_empty());
+    camp.infest_sites.clear();
+    assert!(camp.stage_job(0, &job, &m, 1).is_ok());
+}
+
+#[test]
+fn no_meal_or_bed_leads_a_civilian_under_a_hive() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    m.containers.get_mut(&STOCK).unwrap().insert("minecraft:bread".into(), 4);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.colonists[0].hunger = 1.0;
+    camp.rt.beds = vec![HIVE];
+    camp.rt.home_beds = vec![HIVE];
+    camp.colonists[0].bed = Some(HIVE);
+    assert!(camp.plan_eat(0, &m, 1).is_none());
+    assert!(camp.rt.reserved.is_empty());
+    assert!(camp.plan_sleep(0, 1).is_none());
+    camp.infest_sites.clear();
+    assert!(camp.plan_eat(0, &m, 1).is_some());
+    assert!(camp.plan_sleep(0, 1).is_some());
+}
+
+#[test]
+fn a_walk_that_is_no_task_stops_civilians_short_of_a_hive_but_not_guards() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    let id = camp.colonists[0].id;
+    super::super::infest::civil_walk(&camp, 0, &mut m, HIVE, 1.0);
+    assert!(!m.target.contains_key(&id));
+    super::super::infest::civil_walk(&camp, 0, &mut m, FAR, 1.0);
+    assert_eq!(m.target.get(&id), Some(&FAR));
+    camp.colonists[0].hired = Some(Work::Guard);
+    super::super::infest::civil_walk(&camp, 0, &mut m, HIVE, 1.0);
+    assert_eq!(m.target.get(&id), Some(&HIVE));
+}
+
+#[test]
+fn a_civilian_is_not_sent_under_a_hive_by_a_move_order() {
+    let mut m = Mock::default();
+    let mut camp = civilian(&mut m);
+    let id = camp.colonists[0].id;
+    assert!(camp.command(id, Some(super::super::camp::DirectOrder::MoveTo(HIVE))));
+    assert!(run(&mut camp, &mut m, 200, |c, _| c.colonists[0].order.is_none()));
+    assert!(!matches!(camp.colonists[0].task.as_ref().map(|t| &t.kind), Some(TaskKind::Order)));
+}
+
 #[test]
 fn a_civilian_flees_hive_insects_it_would_otherwise_fight() {
     for hive in [false, true] {

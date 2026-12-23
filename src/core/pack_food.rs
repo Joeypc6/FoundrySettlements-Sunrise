@@ -120,7 +120,7 @@ impl Camp {
         let (src, item, count) = self.meals_to_fetch(i, w)?;
         let stage = self.supply_take_stage(w, src, item.clone(), count);
         self.reserve(src, &item, count);
-        Some(Task::new(TaskKind::Gear, vec![stage], vec![(src, item, count)], now))
+        super::infest::hive_free(self, i, Task::new(TaskKind::Gear, vec![stage], vec![(src, item, count)], now))
     }
 
     /// Refills the pack before a job away from the food stores, so a colonist with steady work is not left without.

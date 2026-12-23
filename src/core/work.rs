@@ -428,6 +428,7 @@ impl Camp {
         self.plan_research(w, board);
         self.plan_ranching(w, board);
         super::animals::plan(self, w, board);
+        self.rt.laid_items = super::animals::gather::laid_items(self, w);
         super::infest::plan(self, w, board);
         super::mobs::plan(self, w, board);
         self.plan_machines(w, board);

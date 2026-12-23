@@ -45,7 +45,7 @@ fn founding_keeps_spacing() {
         .iter()
         .filter_map(|k| match *k {
             SiteKey::Seed { cx, cz, .. } => Some(sites::centre([cx, cz])),
-            SiteKey::Founded { .. } => None,
+            SiteKey::Founded { .. } | SiteKey::Outpost { .. } => None,
         })
         .collect();
     for (i, s) in r0.sites.iter().enumerate() {

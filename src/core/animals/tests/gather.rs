@@ -5,7 +5,7 @@ use super::super::gather::{XP_GATHER, effective_interval, is_due, is_wasted, nex
 use super::super::{AnimalData, HerdAnimal, Marks, Owner, handle_of};
 use crate::core::camp::Camp;
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Pos, Reason, Vec3, Work, World};
+use crate::core::{BlockView, ColonistId, Counts, Creature, Face, Loose, Pos, Reason, Vec3, Work, World};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -17,6 +17,7 @@ struct TestWorld {
     animal_data: HashMap<u64, AnimalData>,
     gather_calls: Vec<(ColonistId, u64, u8, String)>,
     next_data_after_gather: Option<AnimalData>,
+    loose: Vec<Loose>,
 }
 
 impl World for TestWorld {
@@ -68,6 +69,10 @@ impl World for TestWorld {
             .filter(|c| (c.pos[0] - around[0] as f64).abs() <= r && (c.pos[2] - around[2] as f64).abs() <= r)
             .cloned()
             .collect()
+    }
+    fn items(&self, around: Pos, radius: i32) -> Vec<Loose> {
+        let r = f64::from(radius);
+        self.loose.iter().filter(|l| (l.pos[0] - f64::from(around[0])).abs() <= r && (l.pos[2] - f64::from(around[2])).abs() <= r).cloned().collect()
     }
     fn animal_def(&self, kind: &str) -> Option<AnimalDef> {
         self.defs.get(kind).cloned()
@@ -329,4 +334,46 @@ fn act_gather_calls_world_awards_xp_and_refreshes_herd() {
     assert_eq!(w.gather_calls[0].3, "minecraft:bucket");
     assert_eq!(camp.colonists[0].xp.0[Work::Ranch.index()], xp_before + XP_GATHER);
     assert_eq!(camp.herd[0].data.next_product, vec![25_000]);
+}
+
+fn layer_def() -> AnimalDef {
+    AnimalDef {
+        products: Some(vec![Product { kind: ProductType::Lays, tool: None, result: "minecraft:egg".into(), count: 1, extra: Vec::new(), interval: 6000 }]),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_handler_collects_laid_eggs_from_the_same_job_haulers_use() {
+    use super::super::gather::laid_items;
+    let mut camp = Camp::new(1, "Eggs", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.rt.animal_rules.animals = true;
+    camp.recruit(100, "Ada", 0).expect("room");
+    camp.recruit(101, "Bo", 0).expect("room");
+    for (i, work) in [(0, Work::Ranch), (1, Work::Haul)] {
+        for other in Work::ALL {
+            camp.colonists[i].priorities.set(other, 0);
+        }
+        camp.colonists[i].priorities.set(work, 3);
+        camp.colonists[i].hired = None;
+    }
+    camp.herd.push(herd_row(15, "minecraft:chicken", 1.0));
+    let mut w = TestWorld::default();
+    w.defs.insert("minecraft:chicken".into(), layer_def());
+    let loose = |handle, item: &str, x: f64| Loose { handle, item: item.into(), count: 1, pos: [x, 64.0, 2.5] };
+    w.loose = vec![loose(1, "minecraft:egg", 3.5), loose(2, "minecraft:brown_egg", 4.5), loose(3, "minecraft:egg", 20.5), loose(4, "minecraft:cobblestone", 3.5)];
+
+    camp.rt.laid_items = laid_items(&camp, &w);
+    assert_eq!(camp.rt.laid_items.iter().copied().collect::<Vec<_>>(), vec![1, 2], "only eggs by the chicken are laid products");
+
+    let collect = |handle| Job { key: JobKey::Collect { handle }, at: [3, 64, 2], urgent: false, detail: Detail::Collect { item: "minecraft:egg".into() } };
+    camp.rt.board = vec![collect(3)];
+    assert_eq!(camp.choose(0, &w), None, "an egg nobody's animal laid stays hauling work");
+    camp.rt.board = vec![collect(1)];
+    assert_eq!(camp.choose(0, &w).map(|j| j.key), Some(JobKey::Collect { handle: 1 }));
+    assert_eq!(camp.choose(1, &w).map(|j| j.key), Some(JobKey::Collect { handle: 1 }), "haulers still take it");
+    let handler = camp.colonists[0].id;
+    camp.rt.claims.insert(JobKey::Collect { handle: 1 }, handler);
+    assert_eq!(camp.choose(1, &w), None, "one egg is one job");
 }

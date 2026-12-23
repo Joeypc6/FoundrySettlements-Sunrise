@@ -962,6 +962,7 @@ pub enum Reason {
     GuardsNoWeapons,
     NoPathToHive,
     InsectsInRock,
+    HiveNearby,
 }
 
 impl Reason {
@@ -986,6 +987,7 @@ impl Reason {
             Reason::GuardsNoWeapons => Line::new("status.foundry_settlements.guards_no_weapons", "Guards have no weapons"),
             Reason::NoPathToHive => Line::new("status.foundry_settlements.no_path_to_hive", "No path to the hive"),
             Reason::InsectsInRock => Line::new("status.foundry_settlements.insects_in_rock", "Insects in the rock"),
+            Reason::HiveNearby => Line::new("status.foundry_settlements.hive_nearby", "Keeping away from the hive"),
             Reason::Refused(why) => mobs::cure::refusal_line(why)
                 .unwrap_or_else(|| Line::new("status.foundry_settlements.refused", "Refused: %s").with(refusal(why))),
         }

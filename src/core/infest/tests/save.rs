@@ -14,6 +14,7 @@ fn round_trip_camp_and_hive_types() {
         cells: Vec::new(),
         outbreak: Some(1),
         clear: true,
+        left: false,
         party: [Some(ColonistId(7)), None],
         gathered: false,
     });
@@ -24,6 +25,7 @@ fn round_trip_camp_and_hive_types() {
         cells: Vec::new(),
         outbreak: None,
         clear: false,
+        left: true,
         party: [None, None],
         gathered: false,
     });
@@ -34,6 +36,7 @@ fn round_trip_camp_and_hive_types() {
         cells: vec![[22, 12, 8], [23, 12, 8]],
         outbreak: None,
         clear: true,
+        left: false,
         party: [Some(ColonistId(9)), None],
         gathered: true,
     });

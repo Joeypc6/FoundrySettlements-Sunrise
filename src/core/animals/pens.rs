@@ -113,6 +113,19 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
             });
         }
     }
+    for order in &camp.player_slaughter {
+        let handle = super::handle_of(order.uuid);
+        let Some(creature) = find_creature(camp, w, handle) else { continue };
+        if creature.corpse || !w.animal_data(handle).is_some_and(|data| herd::order_holds(order, &data)) {
+            continue;
+        }
+        board.push(Job {
+            key: JobKey::Slaughter { target: handle },
+            at: block_of(creature.pos),
+            urgent: false,
+            detail: Detail::Slaughter { kind: creature.kind },
+        });
+    }
 }
 
 /// Stages `JobKey::Rope` (leash, walk to pen centre, unleash) and `JobKey::Slaughter` (walk, slaughter).
@@ -160,11 +173,20 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
             Ok(true)
         }
         Action::SlaughterAnimal { target } => {
+            let marked = camp.herd.iter().any(|r| super::handle_of(r.uuid) == *target && r.marks.slaughter);
+            let ordered = camp
+                .player_slaughter
+                .iter()
+                .any(|o| super::handle_of(o.uuid) == *target && w.animal_data(*target).is_some_and(|data| herd::order_holds(o, &data)));
+            if !marked && !ordered {
+                return Err(Reason::Refused("no slaughter order".into()));
+            }
             w.slaughter_animal(c, *target)?;
             camp.gain(i, Work::Ranch, XP_SLAUGHTER, now);
             if let Some(row) = camp.herd.iter_mut().find(|r| super::handle_of(r.uuid) == *target) {
                 row.marks.slaughter = false;
             }
+            camp.player_slaughter.retain(|o| super::handle_of(o.uuid) != *target);
             Ok(true)
         }
         _ => Ok(true),
@@ -177,6 +199,13 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
     if !camp.rt.animal_rules.animals {
         return;
     }
+
+    // Orders lapse with the animal's death or a change of owner; an unloaded animal keeps its order.
+    let dead = &camp.rt.dead_animals;
+    camp.player_slaughter.retain(|order| {
+        let handle = super::handle_of(order.uuid);
+        !dead.iter().any(|c| c.handle == handle) && w.animal_data(handle).is_none_or(|data| herd::order_holds(order, &data))
+    });
 
     // 1. Assign pens for `pen` kinds and keep in-pen / area-assigned animals restricted.
     let mut restrictions: Vec<(u64, Pos, i32)> = Vec::new();
@@ -247,6 +276,19 @@ pub(crate) fn adults(camp: &Camp, zone_id: u32) -> impl Iterator<Item = (usize, 
             && row.data.corpse.is_none()
             && !super::seen(camp, super::handle_of(row.uuid)).is_some_and(|c| c.baby)
     })
+}
+
+/// Columns of pasture `z` with something to graze: foliage in it, or a grass block in or just under it.
+pub(crate) fn grass_columns(z: &Zone, foliage: impl Fn(Pos) -> bool, ground: impl Fn(Pos) -> bool) -> u32 {
+    let mut count = 0;
+    for x in z.min[0]..=z.max[0] {
+        for depth in z.min[2]..=z.max[2] {
+            if (z.min[1] - 1..=z.max[1]).any(|y| ground([x, y, depth]) || (y >= z.min[1] && foliage([x, y, depth]))) {
+                count += 1;
+            }
+        }
+    }
+    count
 }
 
 /// The pasture zone an animal belongs in (read by N1 and U1).

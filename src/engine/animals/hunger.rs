@@ -434,11 +434,11 @@ fn check_broken_troughs(host: &mut dyn ServerHost, level: LevelRef, state: &mut 
     }
 }
 
-fn is_graze_foliage(id: &str) -> bool {
+pub(super) fn is_graze_foliage(id: &str) -> bool {
     matches!(id, "minecraft:short_grass" | "minecraft:tall_grass" | "minecraft:fern")
 }
 
-fn is_graze_ground(id: &str) -> bool {
+pub(super) fn is_graze_ground(id: &str) -> bool {
     id == "minecraft:grass_block"
 }
 

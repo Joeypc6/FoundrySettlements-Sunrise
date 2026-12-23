@@ -26,8 +26,8 @@ pub fn auto_clear(kind: SiteKind, rules: &Settings) -> bool {
     kind == SiteKind::Hive && rules.auto_clear
 }
 
-fn wanted(site: &Site, rules: &Settings) -> bool {
-    site.clear || auto_clear(site.kind, rules)
+pub(crate) fn wanted(site: &Site, rules: &Settings) -> bool {
+    site.clear || (!site.left && auto_clear(site.kind, rules))
 }
 
 pub(crate) fn plan(camp: &Camp, _w: &dyn World, board: &mut Vec<Job>) {
@@ -91,6 +91,9 @@ pub(crate) fn stage(
 ) -> Result<(), Reason> {
     let JobKey::ClearSite { site, slot } = job.key else { return Err(Reason::Refused("unknown job".into())) };
     let k = camp.infest_sites.iter().position(|s| s.id == site).ok_or(Reason::Refused("no hive site".into()))?;
+    if !wanted(&camp.infest_sites[k], &camp.rt.infest_rules) {
+        return Err(Reason::Refused("hive site left alone".into()));
+    }
     if !armed(camp, i, w) {
         return Err(Reason::GuardsNoWeapons);
     }
@@ -164,27 +167,61 @@ fn set_stages(camp: &mut Camp, i: usize, stages: Vec<Stage>, now: u64) {
     }
 }
 
-/// Drops civilian work a hive now covers; a fight already joined is self-defence and stays.
-fn leave_zone(camp: &mut Camp) {
+/// Whether a place these stages still walk to lies in a keep-out `c` may not enter; in-place actions walk nowhere.
+pub(crate) fn barred<'a>(camp: &Camp, c: &Colonist, stages: impl IntoIterator<Item = &'a Stage>) -> bool {
+    !c.drafted
+        && stages
+            .into_iter()
+            .filter(|s| !matches!(s.action, Action::Eat { .. } | Action::Equip { .. } | Action::Unequip { .. }))
+            .any(|s| keeps_out(camp, c, s.at))
+}
+
+/// Gives a freshly planned errand back, with its reservations released, when it leads into a keep-out.
+pub(crate) fn hive_free(camp: &mut Camp, i: usize, task: Task) -> Option<Task> {
+    if !barred(camp, &camp.colonists[i], &task.stages) {
+        return Some(task);
+    }
+    for (pos, item, n) in &task.reserved {
+        camp.unreserve(*pos, item, *n);
+    }
+    None
+}
+
+/// A walk that is no task (a break, a prison round, a carry): a civilian stops short of a keep-out.
+pub(crate) fn civil_walk(camp: &Camp, i: usize, w: &mut dyn World, to: Pos, speed: f64) {
+    let c = &camp.colonists[i];
+    if !c.drafted && keeps_out(camp, c, to) {
+        w.stop(c.id);
+    } else {
+        w.walk_to(c.id, to, speed);
+    }
+}
+
+/// Drops civilian tasks a hive now covers; fleeing, a fight already joined and a sleeper are left be.
+fn leave_zone(camp: &mut Camp, w: &mut dyn World) {
     if !camp.infest_sites.iter().any(|s| s.kind == SiteKind::Hive) {
         return;
     }
     for i in 0..camp.colonists.len() {
         let c = &camp.colonists[i];
         let Some(t) = c.task.as_ref() else { continue };
-        let TaskKind::Job(key) = &t.kind else { continue };
-        if c.guards() || matches!(key, JobKey::Defend { .. }) {
+        if c.asleep || matches!(t.kind, TaskKind::Flee | TaskKind::Job(JobKey::Defend { .. })) {
             continue;
         }
-        let at = camp.rt.board.iter().find(|j| j.key == *key).map(|j| j.at).or_else(|| t.stages.front().map(|s| s.at));
-        if at.is_some_and(|at| keeps_out(camp, c, at)) {
+        let job_at = match &t.kind {
+            TaskKind::Job(key) => camp.rt.board.iter().find(|j| j.key == *key).map(|j| j.at),
+            _ => None,
+        };
+        if barred(camp, c, &t.stages) || (!c.drafted && job_at.is_some_and(|at| keeps_out(camp, c, at))) {
+            let id = c.id;
             camp.abort(i);
+            w.stop(id);
         }
     }
 }
 
 pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
-    leave_zone(camp);
+    leave_zone(camp, w);
     for i in 0..camp.colonists.len() {
         let Some(TaskKind::Job(JobKey::ClearSite { site, .. })) = camp.colonists[i].task.as_ref().map(|t| &t.kind) else { continue };
         if !camp.infest_sites.iter().any(|s| s.id == *site && wanted(s, &camp.rt.infest_rules)) {

@@ -407,7 +407,7 @@ impl Camp {
         for (from, item, n) in &reserved {
             self.reserve(*from, item, *n);
         }
-        Some(Task::new(super::camp::TaskKind::Gear, stages, reserved, now))
+        super::infest::hive_free(self, i, Task::new(super::camp::TaskKind::Gear, stages, reserved, now))
     }
 }
 

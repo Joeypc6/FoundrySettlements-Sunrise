@@ -546,6 +546,9 @@ impl Camp {
                 let staged = self.stage_fight(i, &target, &*w);
                 self.rt.acting = None;
                 let Some((key, stages, reserved, status)) = staged else { continue };
+                if super::infest::barred(self, &self.colonists[i], &stages) {
+                    continue;
+                }
                 self.abort(i);
                 if std::mem::take(&mut self.colonists[i].asleep) {
                     let _ = w.sleep(id, None);
@@ -746,7 +749,7 @@ impl Camp {
         let (from, item) = [WATER_BUCKET, BUCKET].into_iter().find_map(|item| self.source(w, item, here, &[]).map(|(p, _)| (p, item)))?;
         self.reserve(from, item, 1);
         let stage = self.supply_take_stage(w, from, item.to_owned(), 1);
-        Some(Task::new(TaskKind::Gear, vec![stage], vec![(from, item.to_owned(), 1)], now))
+        super::infest::hive_free(self, i, Task::new(TaskKind::Gear, vec![stage], vec![(from, item.to_owned(), 1)], now))
     }
 
     // ------------------------------------------------------------------------------- the players' hands
