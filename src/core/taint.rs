@@ -37,8 +37,8 @@ impl Kinds {
 }
 
 const TOOLS: [&str; 6] = ["pickaxe", "axe", "shovel", "hoe", "shears", "fishing_rod"];
-const WEAPONS: [&str; 7] = [
-    "sword", "axe", "bow", "crossbow", "trident", "mace", "spear",
+const WEAPONS: [&str; 8] = [
+    "sword", "axe", "bow", "crossbow", "greatbow", "trident", "mace", "spear",
 ];
 
 /// What `item` counts as, by its name; blocks, materials and food are none of these.
@@ -61,6 +61,11 @@ pub fn kinds(item: &str) -> Kinds {
 /// `value` less `percent`.
 pub fn reduced(value: f64, percent: i32) -> f64 {
     value * (1.0 - f64::from(percent.clamp(0, 100)) / 100.0)
+}
+
+/// The damage of a projectile hit after its weapon's taint; melee already lost it on the stack's attributes.
+pub fn projectile_hit(damage: f32, causing: i32, direct: i32, percent: i32) -> Option<f32> {
+    (direct != 0 && direct != causing && percent > 0).then(|| reduced(f64::from(damage), percent) as f32)
 }
 
 /// An added attack damage so that the total, the player's base 1 included, drops by `percent`.
@@ -90,6 +95,7 @@ mod tests {
             "minecraft:shield",
             "minecraft:iron_sword",
             "minecraft:bow",
+            "foundry_settlements:greatbow",
             "minecraft:stone_pickaxe",
             "minecraft:shears",
         ] {
@@ -107,6 +113,15 @@ mod tests {
         }
         let axe = kinds("minecraft:iron_axe");
         assert!(axe.tool && axe.weapon && !kinds("minecraft:iron_pickaxe").weapon);
+    }
+
+    #[test]
+    fn a_tainted_projectile_loses_damage_and_melee_is_not_cut_twice() {
+        let cut = projectile_hit(6.0, 7, 12, 15).unwrap();
+        assert!((cut - 5.1).abs() < 1e-5, "{cut}");
+        assert_eq!(projectile_hit(6.0, 7, 7, 15), None, "melee");
+        assert_eq!(projectile_hit(6.0, 7, 0, 15), None, "no direct entity");
+        assert_eq!(projectile_hit(6.0, 7, 12, 0), None, "clean weapon");
     }
 
     #[test]
