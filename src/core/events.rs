@@ -177,6 +177,9 @@ pub struct Guest {
     /// #416: a doctor has tended their wounds.
     #[serde(default)]
     pub tended: bool,
+    /// #439: came as a wild person, so mobs cannot finish them off while down.
+    #[serde(default)]
+    pub wild: bool,
 }
 
 /// Whether a tavern visitor has stayed long enough to join free.

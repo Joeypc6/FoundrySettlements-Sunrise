@@ -13,6 +13,30 @@ pub const TAME_RETRY: u64 = 1_000;
 /// A blow that leaves this much health or less knocks them down.
 pub const KNOCKDOWN_HEALTH: f32 = 6.0;
 
+/// Who dealt a hit: a player, another living thing, or no one (fire, a fall).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Attacker {
+    Player,
+    Mob,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blow {
+    Lands,
+    KnocksDown,
+    /// A mob cannot finish off a wild person who is already down.
+    Shrugged,
+}
+
+pub fn blow(down: bool, by: Attacker, health: f32, damage: f32) -> Blow {
+    match by {
+        Attacker::Mob if down => Blow::Shrugged,
+        Attacker::Player | Attacker::Mob if !down && health - damage <= KNOCKDOWN_HEALTH => Blow::KnocksDown,
+        _ => Blow::Lands,
+    }
+}
+
 fn tame_chance(level: u32) -> u64 {
     u64::from(40 + 5 * level.saturating_sub(TAME_LEVEL)).min(90)
 }
@@ -148,6 +172,7 @@ impl Camp {
             rescue: Rescue::Down,
             capture: false,
         };
+        g.wild = true;
         g.leaving = false;
         g.told = false;
         g.leaves = g.arrived + STAY_MAX + DOWNED_FOR;
@@ -160,3 +185,7 @@ impl Camp {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "tests/wild_tests.rs"]
+mod wild_tests;
