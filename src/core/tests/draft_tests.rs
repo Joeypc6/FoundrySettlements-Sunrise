@@ -915,6 +915,19 @@ fn one_hand_keeps_a_one_handed_weapon_and_no_hand_keeps_nothing() {
 }
 
 #[test]
+fn the_light_shown_in_a_lost_hand_never_becomes_an_item() {
+    use crate::core::body::{Kind, Side};
+    let (mut camp, mut m) = camp(1);
+    let id = camp.colonists[0].id;
+    m.equipment.entry(id).or_default().insert(Slot::OffHand, "minecraft:torch".into());
+    lose(&mut camp, Kind::Arm, Side::Left);
+    camp.release_lost_hands(0, &mut m);
+    assert_eq!(carried(&m, id, "minecraft:torch"), 0);
+    let light = crate::core::lights::colonist_carried_light(&camp, &camp.colonists[0], &m).expect("the torch still shines");
+    assert_eq!(light.offhand_item, None, "the lights pass takes the torch away");
+}
+
+#[test]
 fn one_hand_takes_up_a_sword_but_not_a_bow() {
     use crate::core::body::{Kind, Side};
     let (mut camp, mut m) = camp(1);

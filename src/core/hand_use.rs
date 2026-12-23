@@ -88,6 +88,10 @@ impl Camp {
             return;
         }
         for (slot, item) in w.equipment(id) {
+            // The lights pass made this one from nothing; it is no real item, and that pass takes it away.
+            if slot == Slot::OffHand && super::lights::item_light_level(&item) > 0 {
+                continue;
+            }
             if !can_hold(hands, slot, super::ranged::is_ranged(&*w, &item)) && matches!(w.release_held(id, slot), Ok(true)) {
                 self.cancel_draw(uuid);
             }
