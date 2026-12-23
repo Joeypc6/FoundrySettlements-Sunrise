@@ -668,8 +668,11 @@ pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool,
             }
             Some(_) if !waited && !beaten => {}
             _ => {
+                let wiped = camps[a].pvp.outgoing.as_ref().is_some_and(|r| r.party.is_empty());
                 withdraw(camps, a, rules, now);
-                camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_turned_back", "Your raid party is heading home."));
+                if !wiped {
+                    camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_turned_back", "Your raid party is heading home."));
+                }
                 changed = true;
             }
         }
@@ -880,7 +883,8 @@ pub(crate) fn camp_tick(camp: &mut Camp, w: &mut dyn World) {
         }
         _ => {}
     }
-    if raid.party.is_empty() {
+    // A party killed to the last at the target stays until the world tick ends the raid for both colonies.
+    if raid.party.is_empty() && !(raid.phase == PvpPhase::Arrived && raid.landed) {
         unload(camp, raid.loot);
     } else {
         camp.pvp.outgoing = Some(raid);

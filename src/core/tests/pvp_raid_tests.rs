@@ -566,3 +566,21 @@ fn a_raid_that_takes_goods_gives_both_colonies_their_thought_once() {
 fn a_beaten_raid_gives_both_colonies_their_thought_once() {
     raid_thoughts(true);
 }
+
+#[test]
+fn a_party_killed_to_the_last_still_ends_the_raid_for_both_colonies() {
+    let (mut camps, mut m, party, _, end) = standoff();
+    let witness = camps[1].recruit(501, "Odo", 0).unwrap();
+    let stay_home = camps[0].colonists[2].id;
+    camps[0].colonists.retain(|c| !party.contains(&c.id));
+    let now = end - 100;
+    m.time = now;
+    camp_tick(&mut camps[0], &mut m);
+    tick(&mut camps, &rules(), &everyone, now);
+    camp_tick(&mut camps[1], &mut m);
+    camp_tick(&mut camps[0], &mut m);
+    tick(&mut camps, &rules(), &everyone, now + 20);
+    assert!(thought_until(&camps[1], witness, "held_off_raid").is_some());
+    assert!(thought_until(&camps[0], stay_home, "raid_failed").is_some());
+    assert!(camps[0].pvp.outgoing.is_none());
+}
