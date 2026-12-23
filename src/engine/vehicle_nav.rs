@@ -672,11 +672,31 @@ fn adopt_orphans(host: &mut dyn ServerHost, level: LevelRef, now: u64, colonists
         let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(vehicle)) else {
             continue;
         };
+        // A player who borrowed it may have just stepped out: leave it while one is near.
+        if entity.position(&*host).is_some_and(|at| player_near(&*host, level, at)) {
+            continue;
+        }
         let id = super::kind_of(&*host, entity);
         if let Some(stack) = vehicle_item(&*host, &id) {
             super::vehicle_stock::pick_up(host, level, rider, vehicle, stack);
         }
     }
+}
+
+/// Blocks within which a player keeps a colonist's empty vehicle from being picked up.
+const BORROW_RANGE: f64 = 8.0;
+
+fn player_near(host: &dyn ServerHost, level: LevelRef, at: [f64; 3]) -> bool {
+    host.players()
+        .server_players()
+        .into_iter()
+        .filter(|p| p.level(host) == Some(level))
+        .filter_map(|p| p.body(host).and_then(|body| body.entity().position(host)))
+        .any(|p| within(p, at, BORROW_RANGE))
+}
+
+fn within(a: [f64; 3], b: [f64; 3], range: f64) -> bool {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>() <= range * range
 }
 
 fn safe_dismount(
@@ -1171,6 +1191,12 @@ fn land(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_player_keeps_a_borrowed_vehicle_only_from_close_by() {
+        assert!(within([0.0, 64.0, 0.0], [5.0, 64.0, 5.0], BORROW_RANGE));
+        assert!(!within([0.0, 64.0, 0.0], [6.0, 64.0, 6.0], BORROW_RANGE));
+    }
 
     fn trip(phase: Phase) -> Trip {
         let level = LevelRef::new(WorldEpoch::new(1), DimensionKey::OVERWORLD);
