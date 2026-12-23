@@ -213,7 +213,7 @@ pub(crate) fn lacking(camp: &Camp, c: &Colonist, j: &Job, w: &dyn World) -> bool
                 _ => None,
             };
             let serves = |item: &str| kind.matches(item) && tier.is_none_or(|t| dig_time::tool_tier(item) >= t);
-            held.contains_key(tier.map_or(kind.name(), |t| t.label()))
+            held.contains_key(tier.map_or(kind.name(), |t| crate::core::camp::tier_tool_name(kind, t)))
                 && !cargo.keys().any(|item| serves(item))
                 && !w.equipment(c.id).get(&Slot::MainHand).is_some_and(|item| serves(item))
         })

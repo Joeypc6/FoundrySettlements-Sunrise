@@ -1,0 +1,6 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "examplemod:basalt_paving", "required": false }
+  ]
+}

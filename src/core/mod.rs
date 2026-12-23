@@ -1125,6 +1125,8 @@ pub trait World {
     fn block_tagged(&self, _block: &str, _tag: &str) -> bool { false }
     /// Whether block `id` drops nothing without a correct tool.
     fn requires_correct_tool(&self, _block: &str) -> bool { false }
+    /// Whether the game's tool rules let a plain `item` get drops from `block`; None where the host can't ask.
+    fn tool_harvests(&self, _item: &str, _block: &str) -> Option<bool> { None }
     /// The block at `p` as a walker meets it (collision shape, doors, ladders); `None` when only the id is known.
     fn walk_cell(&self, _p: Pos) -> Option<pathing::Cell> { None }
     /// Sets the corpse marker [`corpses::BLOCK`] on a free floor cell at or next to `pos`
@@ -1299,6 +1301,11 @@ pub trait World {
         Err(Reason::Refused("ranged restoration unsupported".into()))
     }
     fn stowed_ranged(&self, _c: ColonistId) -> Option<String> { None }
+    /// Takes what is held in `slot` off, components and all, into the inventory, else dropped; whether it did.
+    fn release_held(&mut self, c: ColonistId, slot: Slot) -> Result<bool, Reason> {
+        let _ = (c, slot);
+        Err(Reason::Refused("equipment unsupported".into()))
+    }
 
     // ---- health and fighting
     /// Current and maximum health.
@@ -1443,6 +1450,8 @@ pub trait World {
     fn crossbow_loaded(&self, c: ColonistId) -> bool { let _ = c; false }
     /// The Quick Charge level of the crossbow in the colonist's hand.
     fn crossbow_quick_charge(&self, c: ColonistId) -> u32 { let _ = c; 0 }
+    /// A number that tells the crossbow in hand from another one (item and components).
+    fn crossbow_stamp(&self, c: ColonistId) -> u64 { let _ = c; 0 }
     /// Takes one arrow from the colonist and loads it into the crossbow in hand.
     fn crossbow_load(&mut self, c: ColonistId) -> Result<(), Reason> {
         let _ = c;

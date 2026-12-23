@@ -1,14 +1,16 @@
 //! The Work window: its headers' layout, what its cells show and do, and who may press them.
 
 use super::build::{self, Targets};
-use super::compose::work::{CELL_W, COLUMNS, GRID_X, NAME_END_Y, NAME_X, ROW_H, ROWS_Y};
+use super::compose::work::{CANT, CELL_W, COLUMNS, GRID_X, NAME_END_Y, NAME_X, ROW_H, ROWS_Y};
 use super::compose::{Cmd, Env, Frame, Target, compose_at};
 use super::ids::{Act, Id};
 use super::paper_tests::{camp, cmd_json};
 use super::view::{Body, View};
 use super::work::WorkView;
+use crate::core::body::{Kind, Side, State};
 use crate::core::camp::Camp;
 use crate::core::passions::Passion;
+use crate::core::people::Trait;
 use crate::core::permissions::Rank;
 use crate::core::screens::{self, Click, Live, Screen};
 use crate::core::{ColonistId, WORKS, Work};
@@ -190,6 +192,53 @@ fn a_cell_tooltip_names_the_colonists_passion_after_a_round_trip() {
     let tip = |work: Work| tooltip(&frame(&view, "en_us", 0, middle(2, work.index())));
     assert!(tip(Work::Farm).contains(&"Passion: burning".to_owned()), "{:?}", tip(Work::Farm));
     assert!(tip(Work::Mine).contains(&"Passion: none".to_owned()), "{:?}", tip(Work::Mine));
+}
+
+/// The third colonist loses both arms and the fourth is a pyromaniac.
+fn incapable() -> Camp {
+    let (mut camp, _) = colony();
+    for side in [Side::Left, Side::Right] {
+        let arm = camp.colonists[2].body.find(Kind::Arm, side).unwrap();
+        camp.colonists[2].body.force_state(arm, State::Missing);
+    }
+    camp.colonists[3].traits = vec![Trait::Pyromaniac];
+    camp
+}
+
+#[test]
+fn work_a_colonist_can_never_do_is_marked_apart_from_off_and_says_why() {
+    let camp = incapable();
+    let (view, _) = open(&camp, camp.owner);
+    let view = View::decode(&view.encode()).expect("the view decodes");
+    let rows = &work(&view).rows;
+    let cant = |row: usize| Work::ALL.into_iter().filter(|w| rows[row].cant(w.index())).collect::<Vec<_>>();
+    assert_eq!(cant(2), [Work::Mine, Work::Hunt, Work::Fish]);
+    assert_eq!(cant(3), [Work::Firefight]);
+    assert!(cant(0).is_empty());
+    for (row, job, why) in [(2, Work::Mine, "Can't do: no working hand"), (3, Work::Firefight, "Can't do: pyromaniac")] {
+        let column = job.index().saturating_sub(COLUMNS - 1);
+        let f = frame(&view, "en_us", column, middle(row, job.index() - column));
+        let area = [GRID_X + (job.index() - column) as f32 * CELL_W + 1.0, ROWS_Y + row as f32 * ROW_H + 1.0, CELL_W - 2.0, ROW_H - 2.0];
+        assert!(f.cmds.iter().any(|c| matches!(c, Cmd::Fill { rect, argb } if *rect == area && *argb == CANT)), "{job:?}");
+        let hit = f.hit_at(middle(row, job.index() - column)).unwrap();
+        assert!(!hit.enabled);
+        assert!(tooltip(&f).iter().any(|l| l.starts_with(why)), "{:?}", tooltip(&f));
+    }
+}
+
+#[test]
+fn a_press_on_work_a_colonist_cannot_do_is_refused() {
+    let mut camp = incapable();
+    let owner = camp.owner;
+    let (_, t) = open(&camp, owner);
+    let before = camp.colonists.clone();
+    for (row, job) in [(2, Work::Mine), (2, Work::Hunt), (2, Work::Fish), (3, Work::Firefight)] {
+        press(&mut camp, owner, &t, cell(row, job), false);
+        press(&mut camp, owner, &t, cell(row, job), true);
+    }
+    assert_eq!(camp.colonists, before);
+    press(&mut camp, owner, &t, cell(2, Work::Farm), false);
+    assert_ne!(camp.colonists[2].priorities, before[2].priorities, "other work still answers");
 }
 
 #[test]

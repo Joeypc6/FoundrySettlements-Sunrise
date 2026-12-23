@@ -382,7 +382,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::Close => None,
         Click::Priority { id, work } => {
             let simple = camp.simple_work;
-            if let Some(c) = camp.index(*id).map(|i| &mut camp.colonists[i]).filter(|c| c.child_until.is_none() && c.hired != Some(*work)) {
+            if let Some(c) = camp.index(*id).map(|i| &mut camp.colonists[i]).filter(|c| c.child_until.is_none() && c.hired != Some(*work) && !super::ui::work::cant_do(&camp.rt.rules, c, *work)) {
                 let p = &mut c.priorities.0[work.index()];
                 *p = match (simple, *p) {
                     (false, level) => step(level, right),

@@ -254,7 +254,9 @@ pub fn change_block_pre(host: &mut dyn ServerHost, event: &mut EntityChangeBlock
         let _ = event.from.visit_properties(&*meta, &mut |k, v| props.push((k.to_owned(), v.to_owned())));
     }
     let container = host.level(crate::engine::DIMENSION).is_some_and(|l| l.capability(host, &ITEMS, pos, None).is_some());
-    if rules::blocks_pickup(event.kind, claimed, from_air, to_air, rules::is_protected_block(&from, container), crate::engine::damage::recording() && rules::is_repairable(&from, &props)) {
+    // #522: the block a Break order waits for stays for the colonist.
+    let ordered = crate::engine::state::try_with_state(|state| state.camps.iter().any(|c| c.break_ordered(pos))).unwrap_or(false);
+    if rules::blocks_pickup(event.kind, claimed, from_air, to_air, ordered || rules::is_protected_block(&from, container), crate::engine::damage::recording() && rules::is_repairable(&from, &props)) {
         return Flow::Cancel;
     }
     crate::engine::damage::taken(pos, from, props);

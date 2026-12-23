@@ -283,14 +283,11 @@ fn block_order(host: &mut dyn ServerHost, source: &CommandSource, cells: Vec<[i3
                     continue;
                 }
             };
-            let (what, item) = match &kind {
-                BlockOrderKind::Break { expect, .. } => ("break", short(expect).to_owned()),
-                BlockOrderKind::Place { item, .. } => ("place", short(item).to_owned()),
-            };
+            let ordered = kind.clone();
             match camp.add_block_order(&*w, me, at, kind) {
                 Ok(id) => {
                     added += 1;
-                    last = vec![tr!("message.foundry_settlements.order_added", "Block order #%s: %s %s at %s %s %s.", id, what, item, at[0], at[1], at[2])];
+                    last = vec![text(&order_added(id, &ordered, at))];
                 }
                 Err(e) => {
                     skipped += 1;
@@ -304,6 +301,16 @@ fn block_order(host: &mut dyn ServerHost, source: &CommandSource, cells: Vec<[i3
             last
         }
     })
+}
+
+/// The reply to a taken order, in the player's language with the item's name.
+fn order_added(id: u32, kind: &crate::core::jobs::BlockOrderKind, at: [i32; 3]) -> Line {
+    use crate::core::jobs::BlockOrderKind;
+    use crate::core::line::Arg;
+    match kind {
+        BlockOrderKind::Break { expect } => line!("message.foundry_settlements.order_added_break", "Block order #%s: break %s at %s %s %s.", id, Arg::item(expect.clone()), at[0], at[1], at[2]),
+        BlockOrderKind::Place { item, .. } => line!("message.foundry_settlements.order_added_place", "Block order #%s: place %s at %s %s %s.", id, Arg::item(item.clone()), at[0], at[1], at[2]),
+    }
 }
 
 /// `/foundry order place`: the item must be a block item; the cells come from the command.

@@ -486,7 +486,7 @@ pub fn colonist_carried_light(camp: &Camp, c: &Colonist, w: &dyn World) -> Optio
         .filter(|id| item_light_level(id) > 0)
         .max_by_key(|id| item_light_level(id))
         .map(String::as_str);
-    carried_light_for_colonist(
+    let mut light = carried_light_for_colonist(
         burning,
         c.asleep,
         downed,
@@ -498,7 +498,12 @@ pub fn colonist_carried_light(camp: &Camp, c: &Colonist, w: &dyn World) -> Optio
         held_item,
         cargo_light,
         camp.rt.lights.dynamic,
-    )
+    )?;
+    // Without a second working hand the light still shines, but there is nothing to show it in.
+    if super::hand_use::working_hands(&c.body, super::hand_use::threshold(&camp.rt.rules)).off_hand().is_none() {
+        light.offhand_item = None;
+    }
+    Some(light)
 }
 
 /// Distance-attenuated light contribution from a single source at `src` with level `level`

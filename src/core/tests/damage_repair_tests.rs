@@ -433,6 +433,34 @@ fn a_block_order_waits_out_a_cell_awaiting_repair() {
 }
 
 #[test]
+fn an_ordered_break_of_a_building_block_leaves_a_ghost_to_rebuild() {
+    use super::super::jobs::BlockOrderKind;
+    let (mut camp, mut m) = built();
+    camp.add_block_order(&m, 7, at(1), BlockOrderKind::Break { expect: PLANKS.into() }).unwrap();
+    let done = run(&mut camp, &mut m, 4000, |_, m| m.broken.contains(&at(1)));
+    assert!(done, "{:?} / {}", m.broken, camp.colonists[0].status);
+    assert_eq!(camp.damage.get(at(1)).map(|g| g.block.as_str()), Some(PLANKS));
+    assert!(camp.ghost_order(ORIGIN).is_some() || camp.repair_building(ORIGIN));
+}
+
+#[test]
+fn a_cell_whose_ghost_nothing_can_rebuild_takes_a_place_order_and_drops_the_ghost() {
+    use super::super::damage::Seen;
+    use super::super::jobs::BlockOrderKind;
+    let (mut camp, mut m) = built();
+    m.blocks.insert(at(1), BlockView::Air);
+    m.props.retain(|k, _| k.0 != at(1));
+    assert!(camp.record_removed(ORIGIN, vec![Seen { pos: at(1), block: "minecraft:spawner".into(), props: Vec::new(), turned: false }], 0));
+    assert_eq!(camp.damage.get(at(1)).unwrap().item, None);
+    stock(&mut m, "minecraft:cobblestone", 1);
+    let put = BlockOrderKind::Place { item: "minecraft:cobblestone".into(), block: String::new() };
+    camp.add_block_order(&m, 7, at(1), put).unwrap();
+    let done = run(&mut camp, &mut m, 4000, |c, _| c.damage.get(at(1)).is_none());
+    assert!(done, "{}", camp.colonists[0].status);
+    assert_eq!(m.block(at(1)).id(), Some("minecraft:cobblestone"));
+}
+
+#[test]
 fn a_siege_shell_leads_to_a_finished_repair() {
     use super::super::siege_camp::{MORALE, SUPPLY, SiegeCamp};
     const STONE: &str = "minecraft:stone";

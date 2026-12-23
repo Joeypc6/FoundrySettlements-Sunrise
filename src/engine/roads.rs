@@ -190,6 +190,33 @@ mod tests {
         assert_eq!(bonus(s, factors(false, || Some(&own)), false), 0.0);
     }
 
+    /// The ids of a block tag once each file is stacked on the ones before, as datapacks are.
+    fn stacked(files: &[&str]) -> std::collections::HashSet<String> {
+        let mut ids = std::collections::HashSet::new();
+        for file in files {
+            let tag: serde_json::Value = serde_json::from_str(file).unwrap();
+            if tag["replace"] == true {
+                ids.clear();
+            }
+            let values = tag["values"].as_array().unwrap();
+            ids.extend(values.iter().filter_map(|v| v.as_str().or_else(|| v["id"].as_str())).map(str::to_owned));
+        }
+        ids
+    }
+
+    #[test]
+    fn a_modded_block_added_by_a_tag_file_gets_the_road_speed() {
+        const OWN: &str = include_str!("../../data/foundry_settlements/tags/block/road.json");
+        const PACK: &str = include_str!("../core/tests/fixtures/road_modded_tag.json");
+        let s = Settings::default();
+        let speed = |files: &[&str], id: &str| bonus(s, factors(stacked(files).contains(id), || None), false);
+        assert_eq!(speed(&[OWN], "examplemod:basalt_paving"), 0.0);
+        assert_eq!(speed(&[OWN, PACK], "examplemod:basalt_paving"), 0.5);
+        assert_eq!(speed(&[OWN, PACK], "minecraft:gravel"), 0.5, "the pack adds to the mod's roads");
+        let cost = factors(stacked(&[OWN, PACK]).contains("examplemod:basalt_paving"), || None).map(|d| s.path_cost(d));
+        assert!(cost.is_some_and(|c| c < 1.0));
+    }
+
     #[test]
     fn a_road_is_looked_up_again_only_on_a_new_block_a_new_rule_or_after_a_while() {
         let (mut t, s) = (Tracker::<u32>::new(), Settings::default());
