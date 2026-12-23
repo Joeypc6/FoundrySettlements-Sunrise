@@ -52,6 +52,7 @@
 //! | a player's left click on a block                 | `left_click_block` (FIRE-F4; the crew never clicks that way) |
 //! | a bell rings (a player, redstone, a villager)    | `bell_ring` (FIRE-F4; the alarm only plays the sound) |
 //! | a raider arrow spawns or hits a block            | `entity_join_level`, `projectile_impact` (RAIDS-R4B; own locks only, never state) |
+//! | a living entity's equipment changes, or a raider is hit | `living_equipment_change`, `living_incoming_damage`, `living_damage_pre` (RAIDS #428; own locks only, never state) |
 //! | a player picks up a colonist (Carry On)          | `EntityPickupEvent` (`carryon::ask`); its capture and release listeners only defer |
 //!
 //! B-corpses graveyard: `right_click_block` also reads a grave's epitaph (`graves::read_epitaph`, `try_with_state`,
@@ -1253,6 +1254,12 @@ fn turned_raider_hooks_never_reenter_state() {
             Note::Died { uuid: 0xCAFE_0010, kind: turned::ENTITY, at: Some([2.0, 64.0, 2.0]), by: None },
         ]
     );
+}
+
+/// RAIDS (#428): the raider armour hooks keep their own locks and never touch `STATE`.
+#[test]
+fn raider_armour_hooks_never_reenter_state() {
+    with_state(|_| super::raid_damage::armour_probe(0x0004_2800));
 }
 
 /// FOOD1 / FOOD2 / FOOD3: player food rebalance, crop growth/drop/grass-seed snapshots, and Jade

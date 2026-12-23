@@ -240,6 +240,7 @@ impl Hooks for Mod {
     }
 
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
+        engine::raid_damage::note_kind(&*host, event.subject, event.kind);
         if event.kind == engine::COLONIST {
             engine::colonist_joined(host, event.subject);
             engine::prison_camp_world::joined(&*host, event.subject, event.kind);
@@ -384,6 +385,8 @@ impl Hooks for Mod {
             return Flow::Cancel;
         }
         engine::unarmed::incoming(event);
+        // Before bow_identity, whose penetration also scales the raider's own armour.
+        engine::raid_damage::replace_worn_armour(&*level, event);
         engine::bow_identity::incoming(&*level, event);
         engine::taint::incoming(event);
         engine::armour_data::replace_native_armour(event);
@@ -423,6 +426,11 @@ impl Hooks for Mod {
             let health = level.victim().and_then(|v| v.health());
             engine::colonist_damage(event.entity, health, &mut event.container);
         }
+        engine::raid_damage::armour_roll(level, event);
+    }
+
+    fn living_equipment_change(&self, host: &mut dyn ServerHost, event: &mut LivingEquipmentChangeEvent<'_>) {
+        engine::raid_damage::equipment_changed(&*host, event.entity);
     }
 
     /// Hits on colonists feed their memories and their feelings about players (resolved next tick).

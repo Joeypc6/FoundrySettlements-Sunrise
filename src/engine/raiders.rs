@@ -270,6 +270,7 @@ pub fn loaded() -> Vec<u32> {
 /// One of them is gone.
 pub fn forget(id: u32) {
     super::raider_goals::forget(id);
+    super::raid_damage::forget(id);
     if let Ok(mut loaded) = LOADED.lock() {
         loaded.remove(&id);
     }

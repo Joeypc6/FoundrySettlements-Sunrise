@@ -92,6 +92,23 @@ pub fn stats(kind: &str, level: u32, diff_mod: f64, elite: bool) -> Option<Stats
     })
 }
 
+/// The share of a blow vanilla's armour formula stops (`CombatRules.getDamageAfterAbsorb`).
+fn vanilla_share(blow: f32, armour: f32, toughness: f32) -> f32 {
+    let lowered = armour - blow / (2.0 + toughness / 4.0);
+    // Java's clamp: the floor wins over the cap of 20.
+    let points = if lowered < armour * 0.2 { armour * 0.2 } else { lowered.min(20.0) };
+    points / 25.0
+}
+
+/// Vanilla's `reduction` cut down to the raider's own armour stat: worn pieces only count in the armour roll.
+pub fn innate_reduction(reduction: f32, blow: f32, innate: f32, total: f32, toughness: f32) -> f32 {
+    let all = vanilla_share(blow, total, toughness);
+    if reduction <= 0.0 || all <= 0.0 {
+        return 0.0;
+    }
+    (reduction * vanilla_share(blow, innate, 0.0) / all).clamp(0.0, reduction)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Gear (RAIDS 2.2 and 1.5)
 // ---------------------------------------------------------------------------------------------
