@@ -464,21 +464,31 @@ fn eat(camp: &mut Camp, c: &mut Caravan, at: u64) {
 
 fn tend(camp: &mut Camp, c: &mut Caravan) {
     let party = living(camp, c);
-    let Some(skill) = party
-        .iter()
-        .map(|&i| camp.colonists[i].skill(Work::Doctor))
-        .max()
-    else {
-        return;
-    };
-    for i in party {
+    let min_skill = camp.rt.rules.self_tend_min_skill.max(0) as u32;
+    for &i in &party {
         if camp.colonists[i].body.needing_tend().is_empty() {
             continue;
         }
-        if party_of_one(&c.members) && skill < camp.rt.rules.self_tend_min_skill.max(0) as u32 {
+        // The most skilled member on their feet tends; another wins a tie with the patient.
+        let Some(doctor) = party
+            .iter()
+            .copied()
+            .filter(|&j| !camp.colonists[j].body.capacities().is_downed())
+            .max_by_key(|&j| (camp.colonists[j].skill(Work::Doctor), j != i))
+        else {
+            continue;
+        };
+        let skill = camp.colonists[doctor].skill(Work::Doctor);
+        let own = doctor == i;
+        if own && skill < min_skill {
             camp.colonists[i].body.bandage();
             continue;
         }
+        let wounds = if own {
+            super::self_tend::own_wounds(&camp.colonists[i].body)
+        } else {
+            camp.colonists[i].body.needing_tend()
+        };
         let carried = [
             (super::body::ADVANCED_MEDICINE, Medicine::Advanced),
             (super::body::INDUSTRIAL_MEDICINE, Medicine::Medicine),
@@ -488,27 +498,27 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
         .find(|(item, _)| c.cargo.get(*item).is_some_and(|&n| n > 0));
         let medicine = carried.map_or(Medicine::None, |m| m.1);
         let ctx = TendCtx {
-            self_tend: party_of_one(&c.members),
+            self_tend: own,
             ..Default::default()
         };
         let who = &mut camp.colonists[i];
-        if who
-            .body
-            .tend_all(&mut who.body_rng, skill, medicine, ctx)
-            .is_some()
-        {
-            if let Some((item, _)) = carried {
-                take(&mut c.cargo, item, 1);
-                if let Some(lots) = c.perishables.get_mut(item) {
-                    perish::take_oldest(lots, 1);
-                }
+        let mut tended = false;
+        for w in wounds {
+            // An attack needs a doctor at a bedside.
+            if w.injury != super::heart_attack::CARDIAC {
+                tended |= who
+                    .body
+                    .tend(&mut who.body_rng, w.part, w.injury, skill, medicine, ctx)
+                    .is_some();
+            }
+        }
+        if let Some((item, _)) = carried.filter(|_| tended) {
+            take(&mut c.cargo, item, 1);
+            if let Some(lots) = c.perishables.get_mut(item) {
+                perish::take_oldest(lots, 1);
             }
         }
     }
-}
-
-fn party_of_one(members: &[ColonistId]) -> bool {
-    members.len() == 1
 }
 
 fn strength(camp: &Camp, c: &Caravan) -> f32 {

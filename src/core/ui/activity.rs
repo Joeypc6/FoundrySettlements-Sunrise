@@ -121,6 +121,7 @@ pub fn activity_phrase(camp: &Camp, c: &Colonist) -> Txt {
             TaskKind::Gear => Txt::key("status.foundry_settlements.gearing_up"),
             TaskKind::Order | TaskKind::Draft => Txt::key("ui.foundry_settlements.activity_drafted"),
             TaskKind::Loiter => Txt::key("status.foundry_settlements.idle"),
+            TaskKind::TendGuest { .. } => Txt::key("ui.foundry_settlements.activity_tending_guest"),
             TaskKind::Post => Txt::key("status.foundry_settlements.holding_post"),
             TaskKind::Recreate { activity, .. } => Txt::from(activity.label(0)),
             TaskKind::Job(JobKey::Clear { .. }) => Txt::key("order.stage.clear"),

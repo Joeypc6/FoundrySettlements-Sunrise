@@ -6,6 +6,7 @@ use super::claims::Claim;
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::work::{MEDICINES, choose_medicine_for};
 use super::{ColonistId, Counts, Pos, Work, World};
+use std::collections::BTreeMap;
 
 pub const DOCTOR_PACK: u32 = 3;
 pub const TRAVEL_PACK: u32 = 1;
@@ -39,8 +40,13 @@ impl Camp {
         if matches!(job.detail, Detail::Defend { .. }) || matches!(job.key, JobKey::FeedPatient { .. }) {
             return;
         }
+        self.pack_medicine_for(i, w, job.at, cargo, stages, reserved, job_stages);
+    }
+
+    /// The restock itself, for colonist `i` on its way to `dest`.
+    fn pack_medicine_for(&self, i: usize, w: &dyn World, dest: Pos, cargo: &mut Counts, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>, job_stages: &[Stage]) {
         let want = u32::from(self.loadout_of(i).medicine);
-        if want == 0 || (!self.pack_doctor(i) && Claim::of(self).holds(job.at)) {
+        if want == 0 || (!self.pack_doctor(i) && Claim::of(self).holds(dest)) {
             return;
         }
         let c = &self.colonists[i];
@@ -76,6 +82,62 @@ impl Camp {
             reserved.push((from, item.to_owned(), n));
             cargo.insert(item.to_owned(), n);
         }
+    }
+
+    /// #345: the pickup a drafted colonist makes at home before it goes to `post`.
+    pub(crate) fn draft_medicine(&self, i: usize, w: &dyn World, post: Pos) -> (Vec<Stage>, Vec<(Pos, String, u32)>) {
+        let (mut stages, mut reserved) = (Vec::new(), Vec::new());
+        let id = self.colonists[i].id;
+        // One already outside does not walk back for it.
+        if w.colonist_pos(id).is_some_and(|p| Claim::of(self).holds(block_of(p))) {
+            let mut cargo = w.cargo(id);
+            self.pack_medicine_for(i, w, post, &mut cargo, &mut stages, &mut reserved, &[]);
+        }
+        (stages, reserved)
+    }
+
+    /// #345: adds the members' pack medicine to a packing caravan's manifest, as far as stock and weight allow.
+    pub(crate) fn pack_caravan_medicine(&mut self, idx: usize, w: &dyn World) {
+        let c = &self.caravans[idx];
+        let held = |item: &str| c.members.iter().map(|&m| w.cargo(m).get(item).copied().unwrap_or(0)).sum::<u32>();
+        if c.medicine_planned {
+            // Medicine the colony used up meanwhile must not hold the party back.
+            let short: Vec<(String, u32)> = c
+                .auto_medicine
+                .iter()
+                .filter_map(|(item, &added)| {
+                    let left = c.manifest.get(item).copied().unwrap_or(0).saturating_sub(c.cargo.get(item).copied().unwrap_or(0));
+                    let gone = left.saturating_sub(self.stock(w, item) + held(item)).min(added);
+                    (gone > 0).then(|| (item.clone(), gone))
+                })
+                .collect();
+            let c = &mut self.caravans[idx];
+            for (item, n) in short {
+                super::caravan_travel::take(&mut c.manifest, &item, n);
+                super::caravan_travel::take(&mut c.auto_medicine, &item, n);
+            }
+            return;
+        }
+        let wanted: u32 = c.members.iter().filter_map(|&m| self.index(m)).map(|i| u32::from(self.loadout_of(i).medicine)).sum();
+        let listed: u32 = c.manifest.iter().filter(|(item, _)| is_pack_medicine(item)).map(|(_, n)| *n).sum();
+        let mut left = wanted.saturating_sub(listed);
+        let mut free = super::caravan::party_capacity(self, &c.members, &c.animals, Some(w)) - super::caravan::total_load(&c.manifest, c.silver);
+        let mut add = BTreeMap::new();
+        for item in [INDUSTRIAL_MEDICINE, HERBAL_MEDICINE, ADVANCED_MEDICINE] {
+            let weight = super::caravan::item_weight(item);
+            let n = left.min(self.stock(w, item) + held(item)).min((free / weight).max(0.0) as u32);
+            if n > 0 {
+                left -= n;
+                free -= weight * n as f32;
+                add.insert(item.to_owned(), n);
+            }
+        }
+        let c = &mut self.caravans[idx];
+        for (item, &n) in &add {
+            *c.manifest.entry(item.clone()).or_default() += n;
+        }
+        c.auto_medicine = add;
+        c.medicine_planned = true;
     }
 
     /// The medicine doctor `i` tends `patient` with: its pack, plus stock while it is at home.

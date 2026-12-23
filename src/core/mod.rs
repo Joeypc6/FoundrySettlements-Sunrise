@@ -170,6 +170,7 @@ pub mod line;
 pub mod medical_policy;
 pub mod loadout;
 pub mod medicine_pack;
+mod guest_care;
 pub mod mind;
 pub mod modules;
 pub mod operations;
