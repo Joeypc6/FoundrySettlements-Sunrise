@@ -4766,5 +4766,19 @@
   "guide.foundry_settlements.medicine.4": "With no doctor free or near, a colonist with Doctoring 8 tends its own wounds; below that it only stops the bleeding. A rescued survivor is tended in bed.",
   "ui.foundry_settlements.activity_tending_guest": "Tending a guest",
   "screen.foundry_settlements.pen_grass": "Grass to eat",
-  "status.foundry_settlements.hive_nearby": "Keeping away from the hive"
+  "status.foundry_settlements.hive_nearby": "Keeping away from the hive",
+  "message.foundry_settlements.ai_on": "AI counters are on, starting from zero.",
+  "message.foundry_settlements.ai_stopped": "AI counters are off.",
+  "message.foundry_settlements.ai_off": "AI counters are off. Turn them on with /foundry debug ai on.",
+  "message.foundry_settlements.ai_header": "AI counters of %s after %s ticks:",
+  "message.foundry_settlements.ai_columns": "name | idle % | no path | rescues | stuck | pause avg/max | hungry total/longest | tired total/longest | lost fights",
+  "message.foundry_settlements.ai_all": "All",
+  "message.foundry_settlements.ai_row": "%s | %s | %s | %s | %s | %s/%s | %s/%s | %s/%s | %s",
+  "message.foundry_settlements.ai_limit_hungry": "hungry too long",
+  "message.foundry_settlements.ai_limit_tired": "too late to bed",
+  "message.foundry_settlements.ai_limit_stuck": "stuck",
+  "message.foundry_settlements.ai_limit_pause": "pauses between blocks",
+  "message.foundry_settlements.ai_limit_idle": "idle with open work",
+  "message.foundry_settlements.ai_limits_met": "All limits are met.",
+  "message.foundry_settlements.ai_limits_broken": "Limits broken: %s"
 }

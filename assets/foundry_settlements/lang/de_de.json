@@ -4766,5 +4766,19 @@
   "guide.foundry_settlements.medicine.4": "Ist kein Arzt frei oder nah, versorgt ein Kolonist mit Heilkunde 8 seine Wunden selbst; darunter stoppt er nur die Blutung. Ein geretteter Überlebender wird im Bett versorgt.",
   "ui.foundry_settlements.activity_tending_guest": "Versorgt einen Gast",
   "screen.foundry_settlements.pen_grass": "Gras zum Fressen",
-  "status.foundry_settlements.hive_nearby": "Hält Abstand zum Stock"
+  "status.foundry_settlements.hive_nearby": "Hält Abstand zum Stock",
+  "message.foundry_settlements.ai_on": "KI-Zähler sind an und beginnen bei null.",
+  "message.foundry_settlements.ai_stopped": "KI-Zähler sind aus.",
+  "message.foundry_settlements.ai_off": "KI-Zähler sind aus. Schalte sie mit /foundry debug ai on ein.",
+  "message.foundry_settlements.ai_header": "KI-Zähler von %s nach %s Ticks:",
+  "message.foundry_settlements.ai_columns": "Name | untätig % | kein Weg | Rettungen | festgesteckt | Pause Schnitt/max | hungrig gesamt/längste | müde gesamt/längste | verlorene Kämpfe",
+  "message.foundry_settlements.ai_all": "Alle",
+  "message.foundry_settlements.ai_row": "%s | %s | %s | %s | %s | %s/%s | %s/%s | %s/%s | %s",
+  "message.foundry_settlements.ai_limit_hungry": "zu lange hungrig",
+  "message.foundry_settlements.ai_limit_tired": "zu spät im Bett",
+  "message.foundry_settlements.ai_limit_stuck": "festgesteckt",
+  "message.foundry_settlements.ai_limit_pause": "Pausen zwischen Blöcken",
+  "message.foundry_settlements.ai_limit_idle": "untätig trotz offener Arbeit",
+  "message.foundry_settlements.ai_limits_met": "Alle Grenzen sind eingehalten.",
+  "message.foundry_settlements.ai_limits_broken": "Grenzen überschritten: %s"
 }

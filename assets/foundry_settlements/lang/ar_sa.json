@@ -4766,5 +4766,19 @@
   "guide.foundry_settlements.medicine.4": "إن لم يكن هناك طبيب متاح أو قريب، يعالج المستوطن ذو مهارة الطب 8 جراحه بنفسه، وإلا فيوقف النزف فقط. الناجي الذي تم إنقاذه يعالج في سريره.",
   "ui.foundry_settlements.activity_tending_guest": "يعالج ضيفا",
   "screen.foundry_settlements.pen_grass": "العشب للأكل",
-  "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية"
+  "status.foundry_settlements.hive_nearby": "يبتعد عن الخلية",
+  "message.foundry_settlements.ai_on": "عدادات الذكاء تعمل، وتبدأ من الصفر.",
+  "message.foundry_settlements.ai_stopped": "عدادات الذكاء متوقفة.",
+  "message.foundry_settlements.ai_off": "عدادات الذكاء متوقفة. شغّلها بالأمر /foundry debug ai on.",
+  "message.foundry_settlements.ai_header": "عدادات الذكاء في %s بعد %s نبضة:",
+  "message.foundry_settlements.ai_columns": "الاسم | خمول % | لا طريق | إنقاذ | عالق | توقف متوسط/أقصى | جوع المجموع/الأطول | تعب المجموع/الأطول | قتال بلا وصول",
+  "message.foundry_settlements.ai_all": "الكل",
+  "message.foundry_settlements.ai_row": "%s | %s | %s | %s | %s | %s/%s | %s/%s | %s/%s | %s",
+  "message.foundry_settlements.ai_limit_hungry": "جوع لوقت طويل",
+  "message.foundry_settlements.ai_limit_tired": "تأخر عن النوم",
+  "message.foundry_settlements.ai_limit_stuck": "عالق",
+  "message.foundry_settlements.ai_limit_pause": "توقف بين المكعبات",
+  "message.foundry_settlements.ai_limit_idle": "خمول مع وجود عمل",
+  "message.foundry_settlements.ai_limits_met": "كل الحدود محققة.",
+  "message.foundry_settlements.ai_limits_broken": "حدود لم تتحقق: %s"
 }
