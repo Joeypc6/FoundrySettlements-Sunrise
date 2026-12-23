@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::plan::{self, Machine, Preview, Source, Stack};
-use super::run::MachineBatch;
+use super::run::{MachineBatch, SLOT_MACHINES};
 use super::{BlockId, Ingredient, Metadata, RecipeRegistry};
 use crate::core::camp::Camp;
 use crate::core::craft_permission::Answer;
@@ -20,13 +20,6 @@ const MAX_HAND_RUNS: u64 = 64;
 const MAX_OPEN_RUNS: usize = 16;
 const TABLE: &str = "minecraft:crafting_table";
 const STONECUTTER: &str = "minecraft:stonecutter";
-const MACHINES: [&str; 5] = [
-    "minecraft:furnace",
-    "minecraft:blast_furnace",
-    "minecraft:smoker",
-    "powah:energizing_orb",
-    "ae2:inscriber",
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Requester {
@@ -42,6 +35,9 @@ pub enum StepKind {
         runs: Vec<Vec<(String, u32)>>,
         output: String,
         count: u32,
+        /// Tools the crafts need but do not use up (#710).
+        #[serde(default)]
+        tools: Vec<(String, u32)>,
     },
     Machine {
         batch: MachineBatch,
@@ -203,8 +199,13 @@ fn steps_of(
             let [output] = step.outputs.as_slice() else {
                 return Err(bad);
             };
-            if step.runs > MAX_HAND_RUNS || step.allocations.iter().any(|a| a.reusable) {
+            if step.runs > MAX_HAND_RUNS {
                 return Err(bad);
+            }
+            let mut needed = BTreeMap::<String, u32>::new();
+            for a in step.allocations.iter().filter(|a| a.reusable) {
+                let item = item_id(&a.stack.ingredient).ok_or_else(|| bad.clone())?;
+                *needed.entry(item.to_owned()).or_default() += count(a.stack.amount)?;
             }
             let runs = count(step.runs)?;
             let total = count(output.amount)?;
@@ -218,6 +219,7 @@ fn steps_of(
                     .ok_or_else(|| bad.clone())?
                     .to_owned(),
                 count: total / runs,
+                tools: needed.into_iter().collect(),
             }
         } else {
             let recipe = registry
@@ -250,7 +252,7 @@ impl Camp {
         if self.block_station_at(w, STONECUTTER, &mut None).is_some() {
             kinds.push(STONECUTTER);
         }
-        kinds.extend(MACHINES.into_iter().filter(|kind| {
+        kinds.extend(SLOT_MACHINES.into_iter().map(|m| m.0).filter(|kind| {
             self.machines_of(w, kind)
                 .into_iter()
                 .any(|p| w.container(p).is_some())
@@ -521,6 +523,7 @@ impl Camp {
             runs,
             output,
             count,
+            tools,
             ..
         } = entry.kind
         else {
@@ -533,7 +536,8 @@ impl Camp {
         let fetched = entry
             .inputs
             .iter()
-            .try_for_each(|(item, n)| self.fetch(w, item, *n, at, cargo, stages, reserved));
+            .try_for_each(|(item, n)| self.fetch(w, item, *n, at, cargo, stages, reserved))
+            .and_then(|()| self.fetch_tools(w, &tools, at, cargo, stages, reserved));
         self.rt.craft_acting = None;
         fetched?;
         let made = count * runs.len() as u32;
@@ -562,6 +566,17 @@ impl Camp {
                 count: made,
             },
         ));
+        for (item, n) in tools {
+            stages.push(Stage::new(
+                dest,
+                Action::Put {
+                    to: dest,
+                    face: Face::Up,
+                    item,
+                    count: n,
+                },
+            ));
+        }
         stages.push(Stage::new(dest, Action::CraftDone { job, step }));
         Ok(())
     }

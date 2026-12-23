@@ -2250,11 +2250,16 @@ impl Camp {
     }
 
     fn nearest_source(&self, w: &dyn World, near: Pos, extra: &[Pos], count: impl Fn(Pos) -> u32) -> Option<(Pos, u32)> {
+        self.ranked_source(w, near, extra, count, |_| 0)
+    }
+
+    /// `nearest_source`, but the highest `rank` wins over distance.
+    pub(crate) fn ranked_source(&self, w: &dyn World, near: Pos, extra: &[Pos], count: impl Fn(Pos) -> u32, rank: impl Fn(Pos) -> u32) -> Option<(Pos, u32)> {
         extra.iter().chain(self.rt.stockpiles.iter())
             .filter(|&&p| !self.rt.stockpiles.contains(&p) || !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
             .filter(|&&p| self.reachable(p))
             .filter_map(|&p| { let n = count(p); (n > 0).then_some((p, n)) })
-            .min_by_key(|(p, _)| manhattan(*p, near))
+            .min_by_key(|(p, _)| (std::cmp::Reverse(rank(*p)), manhattan(*p, near)))
     }
 
     /// `fetch` for stacks without component changes (a banner nobody has patterned or named).
@@ -4542,7 +4547,7 @@ impl Camp {
         }
         let mut barred = false;
         if stage.colony_chest {
-            if let Action::Take { from, .. } | Action::TakeWorn { from, .. } = &stage.action {
+            if let Action::Take { from, .. } | Action::TakeWorn { from, .. } | Action::TakeSturdiest { from, .. } = &stage.action {
                 barred = !self.may_use_colony_chest(w, *from);
                 if barred && !stage.optional {
                     self.rt.replan = true;
@@ -4766,6 +4771,17 @@ impl Camp {
                 }
                 let held = w.cargo(id).get(item).copied().unwrap_or(0);
                 self.ledger_took(id, *from, item, got, now, held, bad);
+                self.note_collected(i, w, *from, item);
+                Ok(true)
+            }
+            Action::TakeSturdiest { from, item, count } => {
+                let got = w.take_sturdiest(id, *from, Face::Up, item, *count)?;
+                self.settle(i, *from, item, *count);
+                if got == 0 {
+                    return Err(Reason::WaitingFor(item.clone()));
+                }
+                let held = w.cargo(id).get(item).copied().unwrap_or(0);
+                self.ledger_took(id, *from, item, got, now, held, 0);
                 self.note_collected(i, w, *from, item);
                 Ok(true)
             }
@@ -5340,7 +5356,7 @@ impl Camp {
         let Some(stage) = self.colonists[i].task.as_ref().and_then(|t| t.stages.front()) else { return };
         let (store, put) = match &stage.action {
             Action::Put { to, item, .. } | Action::PutOverflow { to, item, .. } => (*to, Some(item.clone())),
-            Action::Take { from, .. } | Action::TakeWorn { from, .. } => (*from, None),
+            Action::Take { from, .. } | Action::TakeWorn { from, .. } | Action::TakeSturdiest { from, .. } => (*from, None),
             _ => return,
         };
         match (reason, put) {

@@ -126,7 +126,7 @@ impl Camp {
     /// Refills the pack before a job away from the food stores, so a colonist with steady work is not left without.
     pub(crate) fn restock_meals(&self, i: usize, w: &dyn World, job_at: Pos, planned: &[Stage], stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>) {
         let Some((src, item, count)) = self.meals_to_fetch(i, w) else { return };
-        let loads = planned.iter().chain(stages.iter()).filter(|s| matches!(s.action, super::jobs::Action::Take { .. } | super::jobs::Action::PickUp { .. })).count();
+        let loads = planned.iter().chain(stages.iter()).filter(|s| matches!(s.action, super::jobs::Action::Take { .. } | super::jobs::Action::TakeSturdiest { .. } | super::jobs::Action::PickUp { .. })).count();
         if w.cargo_free_slots(self.colonists[i].id) <= loads {
             return;
         }

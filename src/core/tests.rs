@@ -67,6 +67,8 @@ struct Mock {
     /// #515: air cells with no open sky above them.
     roofed: std::collections::HashSet<Pos>,
     melee_ranks: HashMap<String, u32>,
+    /// #710: uses left on each stored stack that wears out.
+    uses: HashMap<(Pos, String), Vec<u32>>,
     sculpture_crafted: Vec<String>,
     sculpture_placed_materials: Vec<String>,
     sculpture_place_attempts: Vec<String>,
@@ -696,6 +698,17 @@ impl World for Mock {
         let plain = self.plain_container(from).ok_or(Reason::NoStation)?.get(item).copied().unwrap_or(0);
         let got = sub(self.containers.get_mut(&from).ok_or(Reason::NoStation)?, item, n.min(plain));
         add(self.cargo.entry(c).or_default(), item, got);
+        Ok(got)
+    }
+    fn durability_left(&self, p: Pos, item: &str) -> Option<u32> {
+        self.uses.get(&(p, item.to_owned()))?.iter().copied().max()
+    }
+    fn take_sturdiest(&mut self, c: ColonistId, from: Pos, f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        let got = self.take(c, from, f, item, n)?;
+        if let Some(uses) = self.uses.get_mut(&(from, item.to_owned())) {
+            uses.sort_unstable();
+            uses.truncate(uses.len().saturating_sub(got as usize));
+        }
         Ok(got)
     }
     fn worn_container(&self, p: Pos) -> Option<Counts> {
