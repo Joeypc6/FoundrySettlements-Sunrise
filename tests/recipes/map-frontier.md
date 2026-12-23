@@ -52,10 +52,11 @@ Usual day/peaceful/advance_time/heal setup, then PAD (`recipes/batch3-steps.md`)
 ### (d) faction sites (row 112)
 1. `/tp @s 0 100 0`, `/foundry debug sites`. Six lines, one per set (five before VILLAGES V6 merged):
    `<set>: <holder> at X ~ Z (N blocks)` or `<set>: no held site within 5000 blocks`. Quote them raw.
-2. Cross-check each set: `/locate structure #foundry_settlements:<set>` for `empty_colony`, `amazon_camp`,
-   `barbarian_camp`, `desert_camp`, `ship` and `settlement` (after V6). The reply is the site's chunk corner, so `floor(x/16)` and `floor(z/16)`
-   must equal those of `X`, `Z` (up to 8 blocks apart). `empty_colony` may differ: `/locate` also finds abandoned
-   colonies, which are never drawn and which `debug sites` skips. Any other mismatch: quote both, FAIL.
+2. Cross-check each line, searching from the site itself:
+   `/execute positioned X 64 Z run locate structure #foundry_settlements:<set>` (that line's `X`, `Z`). The reply is
+   the site's chunk corner, so `floor(x/16)` and `floor(z/16)` must equal those of `X`, `Z`. Any mismatch: quote both,
+   FAIL. Do not compare with `/locate` run from spawn: like vanilla, it returns the first start of the nearest search
+   ring, which need not be the nearest one.
 3. Take the line with the smallest `N`. Before going near: world-map shot `map-d-before` (no area at that site).
    If the site is within 96 blocks already, take the second smallest.
 4. `/tp @s X 150 Z` (fill in), then `/effect give @s minecraft:slow_falling 600 0 true`. `Ctl wait 200` (10 s).
