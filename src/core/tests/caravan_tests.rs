@@ -285,3 +285,31 @@ fn caravan_paper_window_builds_validates_clicks_and_enforces_rank() {
     assert_eq!(camp.caravans[0].mode, TravelMode::PlayerLed { player_uuid: camp.owner });
     assert_eq!(camp.caravans[0].manifest.get("minecraft:bread").copied(), Some(4));
 }
+
+#[test]
+fn packed_food_keeps_its_age() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    stock(&mut m, "minecraft:bread", 10);
+    camp.ledger.put(
+        STOCK,
+        "minecraft:bread",
+        vec![crate::core::perish::Lot { rot: 0.5, ..crate::core::perish::Lot::fresh(10, 0, 0) }],
+        0,
+    );
+    let mut manifest = BTreeMap::new();
+    manifest.insert("minecraft:bread".to_owned(), 10);
+    let draft = CaravanDraft {
+        destination: [400, 64, 0],
+        members: vec![camp.colonists[0].id],
+        manifest,
+        ..Default::default()
+    };
+    let id = camp.form_caravan(Some(&m), draft, 0).unwrap();
+    assert!(run(&mut camp, &mut m, 2000, |c, _| {
+        c.caravan(id).is_some_and(|car| car.state == CaravanState::Outbound)
+    }));
+    let lots = &camp.caravan(id).unwrap().perishables["minecraft:bread"];
+    assert!(lots.iter().all(|l| l.rot >= 0.5), "{lots:?}");
+}

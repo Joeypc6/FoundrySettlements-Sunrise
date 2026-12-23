@@ -3895,6 +3895,17 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn animal_pos(&self, uuid: u128) -> Option<Vec3> {
+        let host = self.host.borrow();
+        self.level.entity_by_uuid(&**host, EntityUuid(uuid))?.position(&**host)
+    }
+
+    fn hold_chunk(&mut self, at: Pos, hold: bool) -> bool {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        level.chunk_ref(&*host, crate::core::claims::chunk(at)).is_some_and(|c| c.set_forced(host, hold))
+    }
+
     fn sit(&mut self, c: ColonistId, at: Vec3, face: Vec3) {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let (dx, dz) = (face[0] - at[0], face[2] - at[2]);

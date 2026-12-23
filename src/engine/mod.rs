@@ -558,6 +558,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 Some((kind, at, damage_type, amount))
             })
             .collect();
+        let mut allies = crate::core::caravan_trade::allies(&camps).into_iter();
         // FIRE-F2: what the fire hooks queued, by the camp whose ground it is.
         let mut fire_asks = fire::take(&camps).into_iter();
         // RAIDS-R4B: burning raider arrow hits inside claims.
@@ -586,6 +587,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         for mut camp in camps {
             camp.rt.crypt_elsewhere = crypt_found && camp.trade.events.crypt.is_none();
             camp.rt.politics_ready = politics_ready;
+            camp.rt.caravan.allies = allies.next().unwrap_or_default();
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
             let mut uuids = HashMap::new();
@@ -713,6 +715,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 }
             }
             colonist_requests::tick(host, &mut camp, time);
+            caravan_commands::note_openings(&mut camp);
             visitors(host, level, &mut camp, time);
             rumour_world::sync_carrier_marks(host, level, &camp);
             politics = politics.or(camp.rt.politics.take());

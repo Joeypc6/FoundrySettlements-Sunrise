@@ -674,6 +674,7 @@ pub struct Runtime {
     pub politics: Option<u64>,
     /// Colonies this camp ranks as enemies (`allegiance::Relations`).
     pub hostile_colonies: Vec<u32>,
+    pub caravan: super::caravan_trade::Links,
     pub rising: Vec<super::mobs::risen::Rise>,
     pub cure_no_doctor_notified: bool,
     pub cure_candidates: Vec<(u64, u128)>,
