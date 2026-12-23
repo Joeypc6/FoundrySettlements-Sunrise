@@ -159,7 +159,7 @@ impl Camp {
         let home = w.colonist_pos(self.colonists[i].id).is_none_or(|pos| Claim::of(self).holds(block_of(pos)));
         // A full pack cannot fetch: tend with what it holds, else bare hands.
         let room = w.cargo_free_slots(self.colonists[i].id) > 0;
-        let have = |m: &str| cargo.get(m).copied().unwrap_or(0) + if home && room { self.stock(w, m) } else { 0 };
+        let have = |m: &str| cargo.get(m).copied().unwrap_or(0) + if home && room { self.stock_for(i, w, m) } else { 0 };
         choose_medicine_for(&p.body, self.medicine_policy_of(p), &have)?.item
     }
 }
