@@ -1741,6 +1741,23 @@ fn lightning_storm_strikes_inside_its_circle_then_ends() {
 }
 
 #[test]
+fn lightning_storm_sets_what_it_strikes_alight() {
+    let mut camp = test_camp(2);
+    let mut w = EventMockWorld::default();
+    for x in -20..=40 {
+        for z in -20..=40 {
+            w.blocks.insert([x, 63, z], "minecraft:oak_planks".into());
+        }
+    }
+    camp.rt.rules.set("events_enabled", "false").unwrap();
+    camp.fire_event_by_id(&mut w, 1_000, "lightning_storm", Some([10, 64, 10])).unwrap();
+    camp.events_step(&mut w, 1_020);
+    assert_eq!(w.strikes.len(), 1);
+    let [x, z] = w.strikes[0];
+    assert!(camp.fires.fires.iter().any(|f| f.at == [x, 63, z]));
+}
+
+#[test]
 fn drought_holds_the_sky_clear_and_blocks_rain_events() {
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { weather_accept: true, ..Default::default() };
@@ -1836,6 +1853,31 @@ fn ash_fall_withers_only_unroofed_farm_crops() {
         assert_eq!(w.set_blocks.get(&crop).map(String::as_str), (!roofed).then_some("minecraft:air"));
         assert_eq!(w.set_blocks.len(), usize::from(!roofed));
     }
+}
+
+#[test]
+fn ash_fall_withers_outdoor_crops_outside_farm_zones_inside_the_claim() {
+    let inside = [30, 64, -20];
+    let outside = [500, 64, 0];
+    for roofed in [true, false] {
+        let mut w = EventMockWorld { roofed, ..Default::default() };
+        w.blocks.insert(inside, "minecraft:carrots".into());
+        w.blocks.insert(outside, "minecraft:carrots".into());
+        let mut camp = ashen(&mut w);
+        camp.trade.events.ash.until = u64::MAX;
+        // Ten sweeps of a nine-chunk claim at four rows a pass.
+        for n in 0..360 {
+            camp.ash_pass(&mut w, ASH_AT + n * 200);
+        }
+        assert_eq!(w.set_blocks.get(&inside).map(String::as_str), (!roofed).then_some("minecraft:air"));
+        assert_eq!(w.set_blocks.len(), usize::from(!roofed));
+    }
+}
+
+#[test]
+fn an_ash_save_without_a_sweep_row_loads() {
+    let old: crate::core::ash_fall::AshState = serde_json::from_str(r#"{"until":5,"last":1,"next_wither":2}"#).unwrap();
+    assert_eq!(old.row, 0);
 }
 
 #[test]
