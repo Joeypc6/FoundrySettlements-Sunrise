@@ -126,6 +126,15 @@ fn a_drafted_doctor_picks_up_medicine_before_leaving() {
     assert!(camp.colonists[0].task.as_ref().is_some_and(|t| t.stages.back().is_some_and(|s| s.at == AWAY && s.action == Action::Hold)));
 }
 
+/// A doctor and a hand, both unhurt.
+fn healthy_pair(m: &mut Mock) -> Camp {
+    let mut camp = camp_with(2, m);
+    camp.colonists[0].priorities.set(Work::Doctor, 1);
+    camp.colonists[1].priorities = Priorities([0; WORKS]);
+    camp.rt.stockpiles = vec![STOCK];
+    camp
+}
+
 fn packing_party(camp: &mut Camp) -> crate::core::caravan::CaravanId {
     let draft = crate::core::caravan::CaravanDraft {
         destination: [2000, 64, 0],
@@ -138,8 +147,7 @@ fn packing_party(camp: &mut Camp) -> crate::core::caravan::CaravanId {
 #[test]
 fn a_caravan_packs_its_members_medicine() {
     let mut m = Mock::default();
-    let (mut camp, _) = wounded(&mut m);
-    camp.rt.stockpiles = vec![STOCK];
+    let mut camp = healthy_pair(&mut m);
     stock(&mut m, INDUSTRIAL_MEDICINE, 10);
     let id = packing_party(&mut camp);
     assert!(run(&mut camp, &mut m, 4000, |c, _| c.caravan(id).is_some_and(|c| c.state.is_away())), "{}", camp.colonists[0].status);
@@ -149,8 +157,7 @@ fn a_caravan_packs_its_members_medicine() {
 #[test]
 fn a_caravan_does_not_wait_for_medicine_that_ran_out() {
     let mut m = Mock::default();
-    let (mut camp, _) = wounded(&mut m);
-    camp.rt.stockpiles = vec![STOCK];
+    let mut camp = healthy_pair(&mut m);
     stock(&mut m, HERBAL_MEDICINE, 2);
     let id = packing_party(&mut camp);
     camp.pack_caravan_medicine(0, &m);
