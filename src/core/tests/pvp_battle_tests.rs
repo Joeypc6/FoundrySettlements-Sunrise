@@ -165,7 +165,7 @@ fn a_party_with_nobody_left_standing_retreats_with_nothing() {
     assert_eq!(raid(&camps).phase, PvpPhase::Arrived, "one still stands");
     let last = camps[0].colonists[2].id;
     camps[0].rt.downed.push(last);
-    settle(&mut camps, &mut m, ready + 20);
+    brief_at(&mut camps, &mut m, ready + 20);
     assert_eq!(raid(&camps).phase, PvpPhase::Returning);
     assert_nothing_taken(&camps, &m);
     assert_eq!(
@@ -176,6 +176,8 @@ fn a_party_with_nobody_left_standing_retreats_with_nothing() {
         noted(&camps[1], "message.foundry_settlements.pvp_driven_off"),
         1
     );
+    camp_tick(&mut camps[0], &mut m);
+    assert!(camps[0].pvp.outgoing.is_none(), "the downed stay behind");
 }
 
 #[test]

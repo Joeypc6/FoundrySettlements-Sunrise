@@ -5258,7 +5258,7 @@
   "ui.foundry_settlements.quarry_layer": "Schicht",
   "ui.foundry_settlements.quarry_progress": "Gegraben",
   "ui.foundry_settlements.quarry_stone_left": "Blöcke übrig",
-  "ui.foundry_settlements.quarry_pause": "Pause",
+  "ui.foundry_settlements.quarry_pause": "Pausieren",
   "ui.foundry_settlements.quarry_resume": "Weitermachen",
   "ui.foundry_settlements.quarry_lowest": "%s Schichten, bis zur Höhe %s",
   "ui.foundry_settlements.quarry_shallower": "Weniger tief",

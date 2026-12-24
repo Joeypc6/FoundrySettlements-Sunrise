@@ -5265,7 +5265,7 @@
   "ui.foundry_settlements.quarry_deeper": "أعمق",
   "ui.foundry_settlements.quarry_close": "إغلاق المحجر",
   "ui.foundry_settlements.quarry_close_tip": "يسد العمال الفتحات بالسياج ويغادرون. لا يمكن التراجع عن هذا.",
-  "message.foundry_settlements.quarry_done": "انتهى حفر المحجر (%s %s %s)",
+  "message.foundry_settlements.quarry_done": "انتهى حفر المحجر (X %s Y %s Z %s)",
   "error.foundry_settlements.quarry_closed": "المحجر مغلق",
   "error.foundry_settlements.quarry_one_level": "للمحجر مستوى واحد فقط",
   "guide.foundry_settlements.quarry": "المحجر",
