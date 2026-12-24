@@ -2022,6 +2022,10 @@ impl Camp {
             }
         }
         if !levels.is_empty() {
+            if let Some(&p) = super::mine_shaft::shaft_cells(&order.blueprint, origin, order.rot).iter().find(|&&p| self.restricted(p)) {
+                return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", super::line::coords_list(p)));
+            }
+            plot = super::mine_shaft::with_shaft(&order.blueprint, origin, order.rot, plot);
             order.reserve = Some(plot);
         }
         // The workplace being upgraded keeps its own ground: its orders sit at its origin.

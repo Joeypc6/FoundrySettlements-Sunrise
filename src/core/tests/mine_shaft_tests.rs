@@ -19,14 +19,18 @@ fn solid(id: &str) -> BlockView {
 }
 
 /// A finished mine hut at `HUT`, its blocks in the world and a barrel for its chest.
-fn mine(m: &mut Mock, camp: &mut Camp, mut bp: Blueprint) -> u32 {
+fn mine(m: &mut Mock, camp: &mut Camp, bp: Blueprint) -> u32 {
+    mine_turned(m, camp, bp, 0)
+}
+
+fn mine_turned(m: &mut Mock, camp: &mut Camp, mut bp: Blueprint, rot: u8) -> u32 {
     for p in &mut bp.parts {
         if p.block == "minecraft:chest" {
             p.block = "minecraft:barrel".into();
             p.item = "minecraft:barrel".into();
         }
     }
-    let order = camp.place_order(bp, HUT, 0, None, &[], None).unwrap();
+    let order = camp.place_order(bp, HUT, rot, None, &[], None).unwrap();
     let placed: Vec<(Pos, String)> = {
         let o = camp.orders.iter().find(|o| o.id == order).unwrap();
         (0..o.blueprint.parts.len())
@@ -180,12 +184,12 @@ fn dig_level(
 }
 
 #[test]
-fn a_mine_hut_without_a_ladder_sinks_its_shaft_behind_itself() {
+fn a_mine_hut_without_a_ladder_sinks_its_shaft_behind_its_largest_tier() {
     let (_, _, shaft) = setup(0, 1);
-    // Half width 2 at level 1: the cell behind the back wall, facing away from it.
+    // Half width 6 at level 5: the cell behind that back wall, facing away from it, from level 1 on.
     assert_eq!(
         (shaft.col, shaft.head, shaft.facing, shaft.levels),
-        ([0, 17], 65, [0, -1], 1)
+        ([0, 13], 65, [0, -1], 1)
     );
     let (_, _, deep) = setup(0, 5);
     assert_eq!((deep.col, deep.levels), ([0, 13], 5));
@@ -566,4 +570,101 @@ fn a_miner_with_a_full_pack_unloads_into_the_hut_chest_before_digging_on() {
         .get("minecraft:dirt")
         == Some(&32)));
     assert_eq!(total(&m, "minecraft:dirt"), 32);
+}
+
+/// The blocks of order `id` stand in the world, its chest a barrel as `mine` makes it.
+fn stand(m: &mut Mock, camp: &Camp, id: u32) {
+    let o = camp.orders.iter().find(|o| o.id == id).unwrap();
+    for (k, part) in o.blueprint.parts.iter().enumerate() {
+        let p = o.part_pos(k);
+        if part.block == "minecraft:chest" {
+            m.containers.entry(p).or_default();
+            m.blocks.insert(p, solid("minecraft:barrel"));
+        } else {
+            m.blocks.insert(p, solid(&part.block));
+        }
+    }
+}
+
+#[test]
+fn the_built_in_mine_keeps_one_shaft_and_its_tunnels_through_an_upgrade_in_every_turn() {
+    for rot in 0..4 {
+        let mut m = Mock::default();
+        let mut camp = camp_with(2, &mut m);
+        camp.rt.stockpiles = vec![STOCK];
+        camp.research.grant("Masonry");
+        let wp = mine_turned(&mut m, &mut camp, blueprint::hut(Work::Mine, 1), rot);
+        let shaft = mine_shaft::geometry(&camp, &camp.workplaces[0]).unwrap();
+        supplies(&mut m);
+        assert!(dig_level(&mut camp, &mut m, &shaft, 1, |_, _| false), "rot {rot}: {:?}", camp.mine_sites);
+        let first: Vec<(Pos, BlockView)> = shaft
+            .tunnels()
+            .into_iter()
+            .flat_map(|dir| (1..=TUNNEL).flat_map(move |s| shaft.slice(1, dir, s)))
+            .map(|(p, _)| (p, m.block(p)))
+            .collect();
+
+        let up = camp.upgrade(wp, None, |_, _, _| None).unwrap();
+        assert_eq!(mine_shaft::geometry(&camp, &camp.workplaces[0]).unwrap().col, shaft.col, "rot {rot}: ordered");
+        stand(&mut m, &camp, up);
+        camp.finish_order(up, 2);
+        let grown = mine_shaft::geometry(&camp, &camp.workplaces[0]).unwrap();
+        assert_eq!(
+            (grown.col, grown.head, grown.facing, grown.levels),
+            (shaft.col, shaft.head, shaft.facing, 2),
+            "rot {rot}"
+        );
+        for tier in 1..=blueprint::MAX_TIER {
+            let built = preview_cells(&blueprint::hut(Work::Mine, tier), rot);
+            assert!(!built.contains(&grown.col), "rot {rot}: tier {tier} covers the shaft");
+        }
+
+        supplies(&mut m);
+        let kept = ["minecraft:ladder", "minecraft:torch", "minecraft:oak_planks"];
+        let before = kept.map(|i| total(&m, i));
+        mine_shaft::choose_level(&mut camp, wp, 2);
+        assert!(dig_level(&mut camp, &mut m, &grown, 2, |_, _| false), "rot {rot}: {:?}", camp.mine_sites);
+        assert_eq!(kept.map(|i| total(&m, i)), before, "rot {rot}: nothing is lost");
+        for y in grown.level_y(2)..grown.head - 1 {
+            assert_eq!(m.block(grown.at(y)).id(), Some("minecraft:ladder"), "rot {rot} y {y}");
+        }
+        for (p, was) in first {
+            assert_eq!(m.block(p), was, "rot {rot}: level 1 at {p:?}");
+        }
+    }
+}
+
+/// The x and z a blueprint at `HUT` turned `rot` stands on.
+fn preview_cells(bp: &Blueprint, rot: u8) -> BTreeSet<[i32; 2]> {
+    bp.parts
+        .iter()
+        .map(|q| {
+            let r = blueprint::rotate(q.at, rot);
+            [HUT[0] + r[0], HUT[2] + r[2]]
+        })
+        .collect()
+}
+
+#[test]
+fn a_mine_dug_behind_its_own_tier_stays_there_until_the_upgrade_covers_it() {
+    let (mut camp, mut m, lasting) = setup(1, 1);
+    let old = [HUT[0], HUT[2] - 3];
+    for y in HUT[1] - 4..HUT[1] {
+        m.blocks.insert([old[0], y, old[1]], solid("minecraft:ladder"));
+    }
+    board(&mut camp, &m);
+    assert_eq!(camp.mine_sites[0].column, Some(old));
+    assert_eq!(mine_shaft::geometry(&camp, &camp.workplaces[0]).unwrap().col, old);
+    let wp = camp.workplaces[0].id;
+    let up = camp.upgrade(wp, None, |_, _, _| None).unwrap();
+    assert_eq!(mine_shaft::geometry(&camp, &camp.workplaces[0]).unwrap().col, lasting.col);
+    stand(&mut m, &camp, up);
+    camp.finish_order(up, 2);
+    assert_eq!(mine_shaft::geometry(&camp, &camp.workplaces[0]).unwrap().col, lasting.col);
+}
+
+#[test]
+fn a_mine_site_saved_without_a_shaft_column_loads() {
+    let site: mine_site::SiteState = serde_json::from_str(r#"{"workplace":3,"chosen":2}"#).unwrap();
+    assert_eq!((site.workplace, site.chosen, site.column), (3, 2, None));
 }

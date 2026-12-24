@@ -200,6 +200,9 @@ pub fn plot_of(bp: &Blueprint, origin: Pos, rot: u8, levels: &[Blueprint]) -> (P
     for level in levels.iter().filter(|l| !l.parts.is_empty()) {
         plot = union(plot, probe(level, origin, rot).bounds());
     }
+    if !levels.is_empty() {
+        plot = super::mine_shaft::with_shaft(bp, origin, rot, plot);
+    }
     plot
 }
 

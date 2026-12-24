@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
 foreach ($name in '686 the shortage readied the request', '686 the choice window opened', '686 the offered mine was placed from the window',
     '686 the finished mine has a miner', '687 level one tunnels are lit', '687 the upgrade finished', '687 level two is lit six blocks below level one',
-    '687 level two started before level one was finished', '687 a ladder reaches level two', '687 level two coal reached a chest',
+    '687 level two started before level one was finished', '687 the same ladder column reaches level two', '687 level two coal reached a chest',
     '688 two miners at the quarry', '688 both miners dug in the pit', '688 gates stand shut', '688 the miners dug around the water and reported it',
     '688 the quarry finished once the water was gone', '688 close fenced the pit and freed both miners', '688 both miners are out of the pit') { $checks[$name] = $false }
 $wall = [Diagnostics.Stopwatch]::StartNew()
@@ -153,14 +153,19 @@ try {
     Cmd 'gamemode spectator' | Out-Null
     Go 12.5 116 6 180 70
     $box = @(-2, 80, -24), @(26, 98, 0)
-    $torches = { @(Blocks-Of $box[0] $box[1] 'wall_torch') + @(Blocks-Of $box[0] $box[1] 'torch') }
+    $lamps = { @(Blocks-Of $box[0] $box[1] 'wall_torch') + @(Blocks-Of $box[0] $box[1] 'torch') }
+    # The building's own torches reach down into the box: only torches that were not there count.
+    $own = @(& $lamps | ForEach-Object { "$($_[0]) $($_[1]) $($_[2])" })
+    $torches = { @(& $lamps | Where-Object { $own -notcontains "$($_[0]) $($_[1]) $($_[2])" }) }
     $checks['687 level one tunnels are lit'] = Sprint-Until { @(& $torches).Count -ge 1 } 3
     if (-not $checks['687 level one tunnels are lit']) { throw 'No torch on level one' }
     $y1 = [int] ((& $torches | ForEach-Object { $_[1] }) | Measure-Object -Minimum).Minimum
     $ladder = @(Blocks-Of @(-2, $y1, -24) @(26, $y1, 0) 'ladder')
     if (-not $ladder.Count) { throw "No ladder at level one height $y1" }
     $lx = [int] $ladder[0][0]; $lz = [int] $ladder[0][2]
-    Note "level one: y $y1, ladder at $lx $lz"
+    if ((Block-State $lx $y1 $lz) -notmatch 'facing=(north|south|west|east)') { throw "No facing on the ladder at $lx $y1 $lz" }
+    $fx, $fz = @{ north = 0, -1; south = 0, 1; west = -1, 0; east = 1, 0 }[$Matches[1]]
+    Note "level one: y $y1, ladder at $lx $lz facing $fx $fz"
     Evidence-Shot '20-level-1'
     if (Chest-Coal ($stockChests + @(Mine-Chests))) { throw 'Coal in a chest before level two exists' }
     Cmd "fill -2 $($y1 - 5) -23 26 $($y1 - 5) 0 minecraft:coal_ore" | Out-Null
@@ -178,13 +183,12 @@ try {
     $y2 = $y1 - 6
     $checks['687 level two is lit six blocks below level one'] = Sprint-Until { @(& $torches | Where-Object { $_[1] -eq $y2 }).Count -ge 1 } 4.5
     if ($checks['687 level two is lit six blocks below level one']) {
-        $rungs = @(Blocks-Of @(($lx - 1), $y2, ($lz - 2)) @(($lx + 1), $y2, ($lz + 1)) 'ladder')
-        $checks['687 a ladder reaches level two'] = $rungs.Count -ge 1
-        if ($rungs.Count) {
-            $z2 = [int] $rungs[0][2]
-            $unfinished = @((Block-State $lx $y1 ($z2 - 12)), (Block-State ($lx + 12) $y1 $z2), (Block-State ($lx - 12) $y1 $z2) | Where-Object { $_ -notmatch ':(cave_)?air\b' })
-            $checks['687 level two started before level one was finished'] = $unfinished.Count -ge 1
-        }
+        $rungs = @(Blocks-Of @(-2, $y2, -24) @(26, $y2, 0) 'ladder')
+        $missing = @($y2..$y1 | Where-Object { (Block-State $lx $_ $lz) -notmatch '^minecraft:ladder' })
+        $checks['687 the same ladder column reaches level two'] = $rungs.Count -eq 1 -and $rungs[0][0] -eq $lx -and $rungs[0][2] -eq $lz -and -not $missing.Count
+        # The far ends of level one's three tunnels: ahead of the ladder and to both sides.
+        $ends = @((Block-State ($lx + 12 * $fx) $y1 ($lz + 12 * $fz)), (Block-State ($lx + 12 * $fz) $y1 ($lz - 12 * $fx)), (Block-State ($lx - 12 * $fz) $y1 ($lz + 12 * $fx)))
+        $checks['687 level two started before level one was finished'] = @($ends | Where-Object { $_ -notmatch ':(cave_)?air\b' }).Count -ge 1
     }
     Evidence-Shot '30-level-2'
     $checks['687 level two coal reached a chest'] = Sprint-Until { Chest-Coal ($stockChests + @(Mine-Chests)) } 5.5
