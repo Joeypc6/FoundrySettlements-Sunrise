@@ -5032,36 +5032,43 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
-        let there = matches!(self.block(at), BlockView::Block { ref id, .. } if id == "minecraft:barrel");
-        if !there && !self.event_set_block(at, "minecraft:barrel") {
-            return false;
-        }
         let level = self.level;
         let host = &mut **self.host.get_mut();
         let centre = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
         let Ok(Some(stacks)) = level.roll_loot(host, loot_table, centre, None, None, 0.0) else {
-            log::warn!("foundry: crate loot table {loot_table} did not roll");
-            return true;
-        };
-        let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else {
-            log::warn!("foundry: crate at {at:?} has no item storage");
+            log::warn!("foundry: crate loot table {loot_table} did not roll; it is tried again");
             return false;
         };
-        let loot: Vec<_> = stacks.iter().filter_map(|s| Some((ItemResource::of(s), u32::try_from(s.count()).ok()?))).collect();
-        // All of it or nothing, so that a refused crate can be tried again.
-        let filled = host.transaction(|h, tx| {
-            for (res, count) in &loot {
-                if cap.insert(h, tx, res, *count).map_err(|_| ())? != *count {
-                    return Err(());
-                }
-            }
-            Ok(())
-        });
-        if filled.is_err() {
-            log::warn!("foundry: crate at {at:?} refused its loot; it is tried again");
+        let Some(before) = level.block_state(&*host, at) else { return false };
+        let there = matches!(self.block(at), BlockView::Block { ref id, .. } if id == "minecraft:barrel");
+        if !there && !self.event_set_block(at, "minecraft:barrel") {
             return false;
         }
-        log::info!("foundry: crate at {at:?} got {} stacks", loot.len());
+        let host = &mut **self.host.get_mut();
+        let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else {
+            log::warn!("foundry: crate at {at:?} has no item storage; it is tried again");
+            // No barrel is left behind, or every try would hand out another one.
+            if !there {
+                let _ = level.set_block(host, at, before, BlockUpdateFlags::CLIENTS);
+            }
+            return false;
+        };
+        // From here on the crate is delivered: what the barrel does not take lies on top of it.
+        for stack in &stacks {
+            let res = ItemResource::of(stack);
+            let put = host.transaction(|h, tx| cap.insert(h, tx, &res, stack.count()).map_err(|_| ())).unwrap_or(0);
+            let left = stack.count().saturating_sub(put);
+            if left == 0 {
+                continue;
+            }
+            let dropped = res.to_stack(left).is_some_and(|rest| {
+                matches!(level.spawn_item(host, centre[0], centre[1] + 0.7, centre[2], rest, 10), Ok(Some(_)))
+            });
+            if !dropped {
+                log::warn!("foundry: crate at {at:?} could not drop {left} items it had no room for");
+            }
+        }
+        log::info!("foundry: crate at {at:?} got {} stacks", stacks.len());
         true
     }
 
