@@ -130,7 +130,8 @@ fn a_farming_colony_does_not_sell_its_seed_reserve_to_a_villager() {
     limit(&mut camp, potato, None, Some(0));
     stock(&mut m, potato, 26);
     assert_eq!(planned(&camp, &m), 1, "no field, no reserve");
-    camp.add_zone(ZoneKind::Farm, [6, 63, 6], [8, 63, 8]).unwrap();
+    camp.add_zone(ZoneKind::Farm, [6, 63, 6], [8, 63, 8])
+        .unwrap();
     assert_eq!(planned(&camp, &m), 0, "four are kept for planting");
     stock(&mut m, potato, 30);
     assert_eq!(planned(&camp, &m), 1);

@@ -88,13 +88,11 @@ impl Camp {
                 .map_or(0, |l| l.buy_to.max(l.sell_to).unwrap_or(0))
         };
         let affordable = |deal: &Deal| {
-            deal.costs()
-                .into_iter()
-                .all(|(item, n)| {
-                    item != SILVER
-                        && stock(item) >= n.saturating_add(reserve(item))
-                        && self.seed_spare(w, item) >= n
-                })
+            deal.costs().into_iter().all(|(item, n)| {
+                item != SILVER
+                    && stock(item) >= n.saturating_add(reserve(item))
+                    && self.seed_spare(w, item) >= n
+            })
         };
         let buys = |deal: &Deal| {
             let (item, n) = (deal.result.0.as_str(), deal.result.1);

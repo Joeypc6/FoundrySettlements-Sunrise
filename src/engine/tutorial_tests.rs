@@ -65,7 +65,14 @@ fn opening_the_factions_window_is_remembered() {
     let (mut s, _) = state();
     opened(&mut s, OWNER, Screen::Camp);
     assert!(!deeds(&s, OWNER).iter().any(|d| d == "did:ViewFactions"));
-    opened(&mut s, FRIEND, Screen::Factions { faction: 0, pane: 0 });
+    opened(
+        &mut s,
+        FRIEND,
+        Screen::Factions {
+            faction: 0,
+            pane: 0,
+        },
+    );
     assert_eq!(deeds(&s, FRIEND), ["did:ViewFactions"]);
 }
 
