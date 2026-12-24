@@ -11,15 +11,15 @@ fn json(path: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
-/// The PNG's width and height; it must be 8-bit RGBA.
-fn png(path: &str) -> (u32, u32) {
+/// The PNG's size, bit depth and color type.
+fn png(path: &str) -> ((u32, u32), u8, u8) {
     let b = std::fs::read(file(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
     assert_eq!(&b[..8], b"\x89PNG\r\n\x1a\n", "{path}: not a PNG");
-    assert_eq!((b[24], b[25]), (8, 6), "{path}: want RGBA 8-bit");
-    (
+    let size = (
         u32::from_be_bytes(b[16..20].try_into().unwrap()),
         u32::from_be_bytes(b[20..24].try_into().unwrap()),
-    )
+    );
+    (size, b[24], b[25])
 }
 
 fn named(key: &str) {
@@ -85,8 +85,8 @@ fn item(name: &str) {
         png(&format!(
             "assets/foundry_settlements/textures/item/{name}.png"
         )),
-        (16, 16),
-        "{name}"
+        ((16, 16), 8, 6),
+        "{name}: a 16x16 RGBA sprite"
     );
     named(&format!("item.foundry_settlements.{name}"));
 }
@@ -173,5 +173,24 @@ fn material_beds_are_complete() {
                 format!("foundry_settlements:{name}")
             );
         }
+    }
+}
+
+/// #388: each boss's remains has its own shaped model, and guano has its sprite.
+#[test]
+fn boss_remains_and_guano_are_complete() {
+    block("boss_remains");
+    item("guano");
+    let states = json("assets/foundry_settlements/blockstates/boss_remains.json");
+    for boss in ["dragon", "wither", "warden"] {
+        let id = format!("foundry_settlements:block/boss_remains_{boss}");
+        assert_eq!(states["variants"][format!("boss={boss}")]["model"], id);
+        let shape = json(&format!(
+            "assets/foundry_settlements/models/block/boss_remains_{boss}.json"
+        ));
+        assert!(
+            shape["elements"].as_array().is_some_and(|e| e.len() > 3),
+            "{boss}: a shaped model"
+        );
     }
 }
