@@ -202,6 +202,9 @@ struct Mock {
     max_wear: i32,
     /// B-corpses: what was dropped off bodies as (item, tainted, where), gravestones laid, gear forgotten.
     dropped_gear: Vec<(String, bool, Pos)>,
+    /// The stacks still kept under a body's key, and the items the world refuses to drop.
+    corpse_cargo: HashMap<u128, Vec<String>>,
+    refused_drops: std::collections::BTreeSet<String>,
     gravestones: Vec<(Pos, u8)>,
     /// Game light by cell (unset: unknown) and the revival bursts shown.
     light: HashMap<Pos, u8>,
@@ -732,10 +735,30 @@ impl World for Mock {
     fn sturdy_top(&self, p: Pos) -> bool {
         !self.block(p).id().is_some_and(|id| id.ends_with("_fence"))
     }
-    fn spill_gear(&mut self, _key: u128, at: Pos, apparel: &[garments::Garment], gear: &[corpses::Gear]) -> Result<(), Reason> {
-        self.dropped_gear.extend(apparel.iter().map(|g| (super::wardrobe::item_of(g), g.tainted, at)));
-        self.dropped_gear.extend(gear.iter().map(|g| (g.item.clone(), g.tainted, at)));
-        Ok(())
+    fn spill_gear(&mut self, key: u128, at: Pos, apparel: &mut Vec<garments::Garment>, gear: &[corpses::Gear]) -> Result<(), Reason> {
+        apparel.retain(|g| {
+            let item = super::wardrobe::item_of(g);
+            let kept = self.refused_drops.contains(&item);
+            if !kept {
+                self.dropped_gear.push((item, g.tainted, at));
+            }
+            kept
+        });
+        match self.corpse_cargo.get_mut(&key) {
+            Some(stacks) => stacks.retain(|item| {
+                let kept = self.refused_drops.contains(item);
+                if !kept {
+                    self.dropped_gear.push((item.clone(), false, at));
+                }
+                kept
+            }),
+            None => self.dropped_gear.extend(gear.iter().map(|g| (g.item.clone(), g.tainted, at))),
+        }
+        if apparel.is_empty() && self.corpse_cargo.get(&key).is_none_or(Vec::is_empty) {
+            Ok(())
+        } else {
+            Err(Reason::Refused("not everything landed".into()))
+        }
     }
     fn light_level(&self, p: Pos) -> Option<u8> {
         self.light.get(&p).copied()

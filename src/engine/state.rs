@@ -758,6 +758,9 @@ pub(super) fn save_to(save: &AttachmentKey<Compound>, host: &mut dyn ServerHost,
     if !state.loaded {
         return false;
     }
+    for camp in &mut state.camps {
+        camp.stash_removals();
+    }
     let json = camp::encode_all(&state.camps);
     let mut data = Compound::new();
     data.insert(key("json"), Tag::ByteArray(json.into_bytes()));

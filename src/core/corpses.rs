@@ -52,6 +52,8 @@ pub const NAMED_GRAVE: &str = "foundry_settlements:named_grave";
 /// Ticks the Undertaker takes to dig and fill a grave (MineColonies' `EFFORT_BURY` 400).
 pub const BURY_TICKS: u32 = 200;
 pub const STRIP_TICKS: u32 = 60;
+/// Ticks before a drop that did not land is tried again.
+pub const DROP_RETRY: u64 = 100;
 
 /// Days a corpse is fresh, then rotting, then dessicated before its remains are gone.
 pub const FRESH_DAYS: f32 = 2.5;
@@ -346,6 +348,20 @@ impl Corpse {
     }
 }
 
+/// What came off a body and has not landed in the world yet: saved, and tried again until it does.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PendingDrop {
+    /// Where the world still keeps the stacks that did not land (0: none).
+    pub key: u128,
+    pub at: Pos,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apparel: Vec<Garment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gear: Vec<Gear>,
+    #[serde(default)]
+    pub next_try: u64,
+}
+
 /// A corpse laid in a grave: the grave is taken.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Burial {
@@ -436,16 +452,68 @@ impl Camp {
         if !c.dressed() {
             return Ok(0);
         }
-        let at = c.pos;
-        w.spill_gear(c.gear_key, at, &c.apparel, &c.gear)?;
-        self.note_body_pile(at);
+        let (at, n) = (c.pos, c.apparel.len() + c.gear.len());
+        self.shed(k, at, w)?;
+        Ok(n)
+    }
+
+    /// Takes everything off corpse `k` and drops it at `at`; what does not land is saved and tried again.
+    /// `Err` (not loaded) leaves the body as it was.
+    fn shed(&mut self, k: usize, at: Pos, w: &mut dyn World) -> Result<(), super::Reason> {
+        let c = &self.corpses[k];
+        let mut things = PendingDrop { key: c.gear_key, at, apparel: c.apparel.clone(), gear: c.gear.clone(), next_try: w.time() + DROP_RETRY };
+        let landed = self.try_drop(w, &mut things)?;
         let c = &mut self.corpses[k];
-        let n = c.apparel.len() + c.gear.len();
         c.gear.clear();
         c.gear_key = 0;
-        let apparel = std::mem::take(&mut c.apparel);
-        self.keep_in_limbo(apparel);
-        Ok(n)
+        c.apparel.clear();
+        if !landed {
+            self.pending_drops.push(things);
+        }
+        Ok(())
+    }
+
+    /// One try at putting `things` into the world: the garments that land leave it and wait in limbo.
+    /// `Ok(false)`: something is left.
+    fn try_drop(&mut self, w: &mut dyn World, things: &mut PendingDrop) -> Result<bool, super::Reason> {
+        if w.block(things.at) == BlockView::Unloaded {
+            return Err(super::Reason::Unloaded);
+        }
+        let before = things.apparel.clone();
+        let spilled = w.spill_gear(things.key, things.at, &mut things.apparel, &things.gear);
+        if matches!(spilled, Err(super::Reason::Unloaded)) {
+            return Err(super::Reason::Unloaded);
+        }
+        self.keep_in_limbo(before.into_iter().filter(|g| !things.apparel.iter().any(|l| l.id == g.id)).collect());
+        self.note_body_pile(things.at);
+        Ok(spilled.is_ok())
+    }
+
+    /// Moves what removed bodies still carry into the saved drops, so a save before the next pass keeps it.
+    pub(crate) fn stash_removals(&mut self) {
+        for gone in self.rt.removals.iter_mut().filter(|c| c.dressed()) {
+            self.pending_drops.push(PendingDrop {
+                key: std::mem::take(&mut gone.gear_key),
+                at: gone.pos,
+                apparel: std::mem::take(&mut gone.apparel),
+                gear: std::mem::take(&mut gone.gear),
+                next_try: 0,
+            });
+        }
+    }
+
+    /// Tries the drops that are due; one that fails waits [`DROP_RETRY`] ticks.
+    fn retry_drops(&mut self, w: &mut dyn World) {
+        let now = w.time();
+        for mut things in std::mem::take(&mut self.pending_drops) {
+            if now >= things.next_try {
+                if matches!(self.try_drop(w, &mut things), Ok(true)) {
+                    continue;
+                }
+                things.next_try = now + DROP_RETRY;
+            }
+            self.pending_drops.push(things);
+        }
     }
 
     fn note_body_pile(&mut self, at: Pos) {
@@ -543,21 +611,21 @@ impl Camp {
         for (id, clicked) in std::mem::take(&mut self.rt.corpse_delivered) {
             self.bury_delivered(w, id, clicked);
         }
-        for mut gone in std::mem::take(&mut self.rt.removals) {
-            if gone.placed && w.block(gone.pos).id() == Some(BLOCK) {
-                let _ = w.clear_block(gone.pos, BLOCK);
-                gone.placed = false;
+        // Remains that are gone leave what they wore and held on the ground.
+        self.stash_removals();
+        for gone in std::mem::take(&mut self.rt.removals) {
+            if !gone.placed {
+                continue;
             }
-            // Remains that are gone leave what they wore and held on the ground.
-            if gone.dressed() {
-                if w.spill_gear(gone.gear_key, gone.pos, &gone.apparel, &gone.gear).is_ok() {
-                    self.note_body_pile(gone.pos);
-                    self.keep_in_limbo(std::mem::take(&mut gone.apparel));
-                } else {
-                    self.rt.removals.push(gone);
+            match w.block(gone.pos) {
+                BlockView::Unloaded => self.rt.removals.push(gone),
+                BlockView::Block { id, .. } if id == BLOCK => {
+                    let _ = w.clear_block(gone.pos, BLOCK);
                 }
+                _ => {}
             }
         }
+        self.retry_drops(w);
         let mut laid = 0;
         for k in 0..self.corpses.len() {
             let c = &self.corpses[k];
@@ -804,15 +872,7 @@ impl Camp {
         let named = self.spot_at(to);
         // What was not looted drops beside the grave.
         if self.corpses[k].dressed() {
-            let beside = [to[0], to[1] + 1, to[2]];
-            let c = &self.corpses[k];
-            w.spill_gear(c.gear_key, beside, &c.apparel, &c.gear)?;
-            self.note_body_pile(beside);
-            let c = &mut self.corpses[k];
-            c.gear.clear();
-            c.gear_key = 0;
-            let apparel = std::mem::take(&mut c.apparel);
-            self.keep_in_limbo(apparel);
+            self.shed(k, [to[0], to[1] + 1, to[2]], w)?;
         }
         if let Some((_, facing)) = named {
             w.lay_grave(to, facing, &self.corpses[k].name, self.corpses[k].died / DAY)?;
