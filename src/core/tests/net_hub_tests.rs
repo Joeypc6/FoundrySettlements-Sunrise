@@ -450,3 +450,11 @@ fn a_cable_gets_out_from_under_every_fallback_hut() {
     assert!(checked > 150, "{checked}");
     assert!(shut.is_empty(), "{} of {checked}: {shut:?}", shut.len());
 }
+
+#[test]
+fn a_cable_fits_in_nether_foundations_but_not_in_stairs() {
+    for id in ["netherrack", "nether_wart_block", "warped_wart_block"] {
+        assert!(full_block(&format!("minecraft:{id}")), "{id}");
+    }
+    assert!(!full_block("minecraft:nether_brick_stairs"));
+}

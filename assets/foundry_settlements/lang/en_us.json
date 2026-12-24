@@ -5017,6 +5017,6 @@
   "status.foundry_settlements.why_no_cable": "no cable may go there",
   "message.foundry_settlements.cable_missing": "The builders need infrastructure cable to wire the roads.",
   "message.foundry_settlements.cable_no_way": "No safe way to lay cable to the terminal at %s.",
-  "guide.foundry_settlements.network.7": "Once Networked Colony is researched, builders bury cable from stock one block under your roads and branch it to the floor under every Building Terminal. They leave built blocks, containers, water, lava, restricted zones and other colonies alone.",
+  "guide.foundry_settlements.network.7": "Once Networked Colony is researched, builders bury cable from stock one block under your roads and branch it to the floor under every Building Terminal. A branch may go straight down through the foundation. They leave other built blocks, containers, water, lava, restricted zones and other colonies alone.",
   "guide.foundry_settlements.network.8": "Workers in a hut with a working terminal take from the network first and store their products in it, so those huts need no hauler. The Stock page counts network items once."
 }

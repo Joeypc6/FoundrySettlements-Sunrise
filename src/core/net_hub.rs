@@ -98,7 +98,7 @@ pub fn full_block(id: &str) -> bool {
     const NOT: [&str; 9] = [
         "stairs", "slab", "_wall", "fence", "door", "pane", "torch", "button", "plate",
     ];
-    const FULL: [&str; 20] = [
+    const FULL: [&str; 22] = [
         "_planks",
         "_log",
         "_wood",
@@ -119,6 +119,8 @@ pub fn full_block(id: &str) -> bool {
         "quartz_block",
         "timber_frame",
         "podzol",
+        "netherrack",
+        "wart_block",
     ];
     let name = id.rsplit(':').next().unwrap_or(id);
     !NOT.iter().any(|n| name.contains(n)) && FULL.iter().any(|f| name.ends_with(f))

@@ -5017,6 +5017,6 @@
   "status.foundry_settlements.why_no_cable": "dort darf kein Kabel hin",
   "message.foundry_settlements.cable_missing": "Die Baumeister brauchen Infrastrukturkabel, um die Straßen zu verkabeln.",
   "message.foundry_settlements.cable_no_way": "Zum Terminal bei %s lässt sich kein Kabel sicher verlegen.",
-  "guide.foundry_settlements.network.7": "Ist die Vernetzte Kolonie erforscht, vergraben Baumeister Kabel aus dem Lager einen Block unter deinen Straßen und zweigen es zum Boden unter jedem Gebäudeterminal ab. Verbaute Blöcke, Behälter, Wasser, Lava, Sperrzonen und fremde Kolonien bleiben unberührt.",
+  "guide.foundry_settlements.network.7": "Ist die Vernetzte Kolonie erforscht, vergraben Baumeister Kabel aus dem Lager einen Block unter deinen Straßen und zweigen es zum Boden unter jedem Gebäudeterminal ab. Ein Abzweig darf senkrecht durchs Fundament gehen. Andere verbaute Blöcke, Behälter, Wasser, Lava, Sperrzonen und fremde Kolonien bleiben unberührt.",
   "guide.foundry_settlements.network.8": "Arbeiter einer Hütte mit funktionierendem Terminal holen zuerst aus dem Netz und lagern ihre Erzeugnisse dort ein, so dass diese Hütten keinen Träger brauchen. Die Bestandsseite zählt Netzgegenstände einmal."
 }
