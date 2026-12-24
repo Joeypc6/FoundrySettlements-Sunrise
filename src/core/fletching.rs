@@ -73,7 +73,7 @@ impl Camp {
         let making = |key: &JobKey| matches!(key, JobKey::Make { item } if bows.contains(item));
         let claimed = self.rt.claims.keys().filter(|key| making(key)).count() as u32;
         if lacking <= stored.saturating_add(carried).saturating_add(claimed)
-            || self.craft_jobs.iter().any(|j| BOWS.contains(&j.item.as_str()))
+            || self.craft_jobs.iter().any(|j| bows.contains(&j.item))
         {
             return;
         }

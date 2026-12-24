@@ -122,3 +122,16 @@ fn the_colony_visitors_are_not_village_merchants() {
     });
     assert_eq!(planned(&camp, &m), 0);
 }
+
+#[test]
+fn a_farming_colony_does_not_sell_its_seed_reserve_to_a_villager() {
+    let potato = "minecraft:potato";
+    let (mut camp, mut m) = village(vec![deal((potato, 26), (EMERALD, 1), 5)]);
+    limit(&mut camp, potato, None, Some(0));
+    stock(&mut m, potato, 26);
+    assert_eq!(planned(&camp, &m), 1, "no field, no reserve");
+    camp.add_zone(ZoneKind::Farm, [6, 63, 6], [8, 63, 8]).unwrap();
+    assert_eq!(planned(&camp, &m), 0, "four are kept for planting");
+    stock(&mut m, potato, 30);
+    assert_eq!(planned(&camp, &m), 1);
+}

@@ -90,7 +90,11 @@ impl Camp {
         let affordable = |deal: &Deal| {
             deal.costs()
                 .into_iter()
-                .all(|(item, n)| item != SILVER && stock(item) >= n.saturating_add(reserve(item)))
+                .all(|(item, n)| {
+                    item != SILVER
+                        && stock(item) >= n.saturating_add(reserve(item))
+                        && self.seed_spare(w, item) >= n
+                })
         };
         let buys = |deal: &Deal| {
             let (item, n) = (deal.result.0.as_str(), deal.result.1);
