@@ -19,6 +19,8 @@ function Camera([double] $x, [double] $y, [double] $z, [double] $yaw, [double] $
 }
 # Every water block of the whole platform, the river's own included, so that none can stay behind unseen.
 function Water { [int] (Ctl blocks -32 99 -24 31 101 39 | ConvertFrom-Json).counts.'minecraft:water' }
+# Water the client shows in a vanilla trough outside the flood; tells a stale client from a fault in the drain.
+function Trough([int] $x) { [int] (Ctl blocks $x 99 -30 ($x + 2) 99 -30 | ConvertFrom-Json).counts.'minecraft:water' }
 function Flooded { $n = 0; foreach ($p in $banks) { if (Is-Block $p 'minecraft:water') { $n++ } }; $n }
 
 function Game-Time { [long] (Cmd 'time query gametime').result }
@@ -83,12 +85,18 @@ $age = (Game-Time) - $fired
 Note "flood age: $age ticks"
 $checks['water still stands with a day nearly gone'] = $age -ge 23000 -and $age -lt 24000 -and $during -ge 1 -and (Flooded) -eq $during
 
+Cmd 'fill 20 99 -30 22 99 -30 minecraft:water' | Out-Null
+Ctl wait 40 | Out-Null
+Note "trough shown before the sprint: $(Trough 20)"
+
 # Past the longest flood: the banks are dry again and the river is untouched.
 Cmd 'tick sprint 72400' | Out-Null
 foreach ($poll in 1..120) {
     if ((Flooded) -eq 0) { break }
     Ctl wait 100 | Out-Null
 }
+# Removed by a vanilla command while the sprint still runs.
+Cmd 'fill 20 99 -30 22 99 -30 minecraft:stone' | Out-Null
 # The client lags behind a running sprint.
 Try-Cmd 'tick sprint stop'
 Ctl wait-ready | Out-Null
@@ -98,6 +106,10 @@ $checks['river keeps its water'] = Is-Block '0 99 10' 'minecraft:water'
 $since = Get-Date
 $null = Wait-Until { (Water) -eq $river } 1200 40
 $left = Water
+Note "trough removed during the sprint, client still shows: $(Trough 20)"
+Cmd 'fill 26 99 -30 28 99 -30 minecraft:water' | Out-Null
+Ctl wait 100 | Out-Null
+Note "trough added after the sprint, client shows: $(Trough 26) of 3"
 Note "water blocks after: $left (before: $river), $([int] ((Get-Date) - $since).TotalSeconds) s after the sprint"
 $checks['no water is left behind'] = $left -eq $river
 if ($left -ne $river) {
