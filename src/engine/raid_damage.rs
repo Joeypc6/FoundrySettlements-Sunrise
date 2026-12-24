@@ -36,6 +36,8 @@ static RECENT_HITS: Mutex<BTreeMap<u32, Vec<CapturedHit>>> = Mutex::new(BTreeMap
 struct Queued {
     victim: u32,
     by: u32,
+    /// The colonist who struck through the crew's stand-in player, taken as the blow landed.
+    hand: Option<u128>,
     ray: Option<HitRay>,
     armour: ArmourOutcome,
     /// The armour turned a sharp blow blunt.
@@ -277,12 +279,12 @@ pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
         if !raid_unit(attacker) {
             let hit = capture(level, event, amount);
             if is_raider(event.kind) {
-                queue(victim, attacker, ray, hit.clone());
+                queue(victim, attacker, super::hand_of(level), ray, hit.clone());
             }
             push_hit(victim, hit);
         }
     } else if is_raider(event.kind) {
-        queue(victim, 0, ray, capture(level, event, amount));
+        queue(victim, 0, None, ray, capture(level, event, amount));
     }
     super::raid_world::note(Note::Hurt { entity: event.entity as u32, amount, by });
 }
@@ -292,16 +294,16 @@ pub fn npc_damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>, r
     let by = u32::try_from(event.source.causing).ok().filter(|&c| c > 0);
     let victim = event.entity as u32;
     let amount = event.container.new_damage();
-    queue(victim, by.unwrap_or(0), ray, capture(level, event, amount));
+    queue(victim, by.unwrap_or(0), super::hand_of(level), ray, capture(level, event, amount));
     super::raid_world::note(Note::Hurt { entity: victim, amount, by });
 }
 
 /// Queues a blow on a unit's body with what its armour roll came to; `by` 0 is harm from the world.
-fn queue(victim: u32, by: u32, ray: Option<HitRay>, hit: CapturedHit) {
+fn queue(victim: u32, by: u32, hand: Option<u128>, ray: Option<HitRay>, hit: CapturedHit) {
     let (armour, blunted) = ROLLED.lock().unwrap_or_else(|e| e.into_inner()).remove(&victim).unwrap_or((ArmourOutcome::Penetrate, false));
     let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
     if queue.len() < FIGHT_CAP {
-        queue.push(Queued { victim, by, ray, armour, blunted, hit });
+        queue.push(Queued { victim, by, hand, ray, armour, blunted, hit });
     }
 }
 
@@ -342,6 +344,7 @@ pub fn take_hits(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Vec<HitC
 /// A hit on a raid unit's body, ready to wound it.
 pub(super) struct BodyBlow {
     pub by: u32,
+    pub hand: Option<u128>,
     pub ray: Option<HitRay>,
     pub armour: ArmourOutcome,
     pub hit: HitCtx,
@@ -355,7 +358,7 @@ pub(super) fn take_body_hits(host: &dyn ServerHost, id: u32) -> Vec<BodyBlow> {
         *queue = rest;
         owed
     };
-    owed.into_iter().filter(|q| q.by > 0 || wounds_a_part(&q.hit)).filter_map(|q| Some(BodyBlow { by: q.by, ray: q.ray, armour: q.armour, hit: turned(resolve(host, q.hit)?, q.blunted) })).collect()
+    owed.into_iter().filter(|q| q.by > 0 || wounds_a_part(&q.hit)).filter_map(|q| Some(BodyBlow { by: q.by, hand: q.hand, ray: q.ray, armour: q.armour, hit: turned(resolve(host, q.hit)?, q.blunted) })).collect()
 }
 
 /// A sharp blow that armour halved bruises, as on a colonist.

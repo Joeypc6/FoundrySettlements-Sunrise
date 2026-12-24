@@ -495,6 +495,7 @@ impl Hooks for Mod {
                 part,
                 ray,
                 struck_as: engine::weapon_profiles::struck_as(event.entity, event.source),
+                hand: engine::hand_of(level),
             };
             engine::state::note_hurt(hit);
             // #218: a faction's colony NPC has no camp body; its blows go to the one saved on the entity.

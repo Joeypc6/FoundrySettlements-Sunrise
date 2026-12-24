@@ -92,6 +92,11 @@ pub fn reset() {
 
 /// `Hooks::attack_entity`: resolves which colonist or raider body part the attacking player's aim ray strikes.
 ///
+/// The crew's stand-in strikes for a colonist: its look picks no part, that colonist's aim does.
+pub(super) fn looks_pick_the_part() -> bool {
+    super::acting_colonist().is_none()
+}
+
 /// Uses the server-authoritative eye and look; an impossible ray stages no part and leaves the damage alone,
 /// since `PlayerRef::attack` fires this hook too. Never locks `STATE`.
 pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
@@ -100,6 +105,9 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
     }
     if event.kind != super::COLONIST && !super::raid_damage::is_raider(event.kind) {
         super::animals::downed::attack_entity(host, event);
+        return;
+    }
+    if !looks_pick_the_part() {
         return;
     }
     let Some(player) = host.players().acting_player() else { return };

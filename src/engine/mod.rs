@@ -499,6 +499,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             };
             let amount = hurt.fin.max(hurt.raw);
             let aim = match attacker_kind.as_deref() {
+                _ if hurt.hand.is_some() => hurt.hand.and_then(|id| crate::core::body_armour::colonist_aim(&state.camps, id)),
                 Some("minecraft:player") | None => None,
                 Some(COLONIST) => host.entity(hurt.attacker.max(0) as u32).and_then(|e| e.uuid(host)).and_then(|id| crate::core::body_armour::colonist_aim(&state.camps, id)),
                 Some(kind) => Some(crate::core::body_armour::npc_aim(kind)),
@@ -1032,6 +1033,19 @@ pub(crate) fn acting_colonist() -> Option<u128> {
     ACTING_COLONIST.with(|c| c.get())
 }
 
+/// The colonist whose blow this is, when `striker` is the crew's stand-in player; read while it strikes.
+pub(crate) fn hand_behind(striker: Option<u128>) -> Option<u128> {
+    striker.filter(|&uuid| uuid == FAKE_UUID).and_then(|_| acting_colonist())
+}
+
+/// [`hand_behind`] for whoever causes the damage of a hook.
+pub(crate) fn hand_of(level: &dyn HitHost) -> Option<u128> {
+    hand_behind(level.causing().and_then(|c| match c.holder() {
+        Some(Holder::Player(uuid)) => Some(uuid),
+        _ => None,
+    }))
+}
+
 /// The player or colonist behind a kill.
 pub fn killer_of(host: &mut dyn ServerHost, e: EntityRef) -> Option<crate::core::goodwill::Killer> {
     killer_of_parts(&kind_of(host, e), e.uuid(host))
@@ -1404,5 +1418,19 @@ mod tests {
             seen.insert(id);
         }
         assert_eq!(declared.len(), seen.len(), "declared entity attributes must match entity_type JSON files");
+    }
+
+    #[test]
+    fn the_crew_hand_is_its_colonists_only_while_it_strikes() {
+        assert_eq!(hand_behind(Some(FAKE_UUID)), None);
+        assert!(hitscan::looks_pick_the_part());
+        with_acting_colonist(Some(7), || {
+            assert_eq!(hand_behind(Some(FAKE_UUID)), Some(7));
+            assert_eq!(hand_behind(Some(1)), None, "a real player's blow keeps its own aim");
+            assert_eq!(hand_behind(None), None);
+            assert!(!hitscan::looks_pick_the_part(), "the stand-in's look picks no part");
+        });
+        assert_eq!(hand_behind(Some(FAKE_UUID)), None);
+        assert!(hitscan::looks_pick_the_part());
     }
 }
