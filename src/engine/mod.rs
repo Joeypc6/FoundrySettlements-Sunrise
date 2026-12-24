@@ -1114,7 +1114,9 @@ pub fn colonist_died(host: &mut dyn ServerHost, entity: EntityRef, cause: String
     let now = level.and_then(|l| l.game_time(&*host)).unwrap_or(0).max(0) as u64;
     // The game fires this hook synchronously from a kill; a command or the level tick that caused it holds the
     // state, so then the death is queued for the next tick instead of locking twice on one thread.
-    let gear = graves::equipment(host, entity);
+    let mut gear = graves::equipment(host, entity);
+    // The lights pass made this one from nothing (`lights.rs`): it is no loot.
+    gear.retain(|(slot, stack)| *slot != crate::core::Slot::OffHand || stack.item().id(&*host).is_none_or(|id| crate::core::lights::item_light_level(id) == 0));
     let death = state::PendingDeath { uuid, pos, cause, gear, killer };
     if state::try_with_state(|state| apply_death(host, state, &death, level, now)).is_none() {
         state::defer_death(death);
