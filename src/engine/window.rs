@@ -8,6 +8,7 @@
 //!   (`wheel`); a redraw after an action reopens the menu in place with the scroll restored.
 
 use super::screens;
+use crate::core::mobs::golems;
 use crate::core::ui::compose::{self, Cmd, Env, Frame, StockFilter, StockSort, Target};
 use crate::core::ui::ids::Id;
 use crate::core::ui::layout::{SPRITE_DIR, texture_size};
@@ -24,6 +25,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub const MENU: &str = "foundry_settlements:window";
 /// How long a pressed button shows pressed (the redraw usually replaces the window sooner).
 const PRESS_MS: u64 = 300;
+/// Icons that are item models without an item, and the item that stands in until the model loads.
+const MODEL_ICONS: [(&str, &str); 3] = [
+    ("foundry_settlements:build_deconstruct", "minecraft:iron_pickaxe"),
+    (golems::IRON_ICON, golems::IRON_BLOCK),
+    (golems::SNOW_ICON, golems::SNOW_BLOCK),
+];
 
 // ---------------------------------------------------------------------------- server
 
@@ -235,8 +242,8 @@ fn draw(ui: &Arc<Mutex<Ui>>, host: &dyn ClientHost, origin: [f32; 2], at: [f32; 
             Cmd::Text { text, at, argb, shadow, scale } => ctx.text_scaled(text, [at[0] + ox, at[1] + oy], *scale, *argb, *shadow),
             Cmd::Item { item, at, size } => {
                 let pos = [at[0] + ox, at[1] + oy];
-                if item == "foundry_settlements:build_deconstruct" {
-                    if let Some(key) = Identifier::parse("minecraft:iron_pickaxe").ok().and_then(|id| host.item_key(&id)) {
+                if let Some(&(_, stand_in)) = MODEL_ICONS.iter().find(|(model, _)| *model == item.as_str()) {
+                    if let Some(key) = Identifier::parse(stand_in).ok().and_then(|id| host.item_key(&id)) {
                         if ctx.item_model(key, item, pos, *size) { continue; }
                         ctx.item(key, pos, *size);
                         continue;

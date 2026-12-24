@@ -20,7 +20,7 @@ const MAX_ROWS: usize = 100;
 const MAX_TEXT: usize = 64;
 const ROW_H: u8 = 14;
 /// The strip icons a data tab may use (`textures/gui/window/<name>.png`).
-pub const ICONS: &[&str] = &["family", "happiness", "info", "inventory", "main", "requests", "settings", "stats", "workers"];
+pub const ICONS: &[&str] = &["animals", "family", "happiness", "info", "inventory", "main", "requests", "settings", "stats", "workers"];
 
 const EN: &str = include_str!("../../../assets/foundry_settlements/lang/en_us.json");
 const DE: &str = include_str!("../../../assets/foundry_settlements/lang/de_de.json");

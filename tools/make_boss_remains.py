@@ -1,157 +1,217 @@
-"""Generate original multipart boss remains models, materials and review sheet for #388."""
+"""Generate the boss remains models and their textures (#388). The shapes and pixels are ours."""
 import json
-import os
-import sys
-from PIL import Image, ImageDraw
+from pathlib import Path
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from PIL import Image
+
+import model_render as render
+
+ROOT = Path(__file__).resolve().parents[1]
 NS = "foundry_settlements"
-OUT = os.path.join(ROOT, "assets", NS)
-SHEET = os.path.join(ROOT, "docs", "art", "boss-remains-388.png")
-sys.path.insert(0, os.path.dirname(__file__))
-import make_prisoner_cot as cot
-MATERIALS = {
-    "dragon_bone": ((164, 153, 130), (91, 83, 70), (192, 182, 156)),
-    "dragon_shadow": ((67, 62, 55), (38, 37, 34), (94, 84, 70)),
-    "wither_bone": ((101, 96, 91), (48, 48, 47), (133, 125, 113)),
-    "wither_face": ((101, 96, 91), (34, 34, 33), (133, 125, 113)),
-    "warden_shell": ((43, 64, 64), (22, 37, 40), (71, 112, 108)),
-    "warden_accent": ((47, 91, 87), (31, 65, 63), (77, 125, 116)),
+ASSETS = ROOT / "assets" / NS
+SIDES = ("north", "south", "east", "west", "up", "down")
+
+# Four steps, dark to light.
+DRAGON = ((112, 100, 79), (143, 130, 104), (164, 153, 130), (192, 182, 156))
+WITHER = ((58, 55, 53), (80, 76, 72), (101, 96, 91), (133, 125, 113))
+WARDEN = ((13, 31, 37), (20, 44, 51), (29, 60, 66), (43, 82, 86))
+SOUL = ((29, 60, 66), (31, 116, 120), (64, 178, 172), (158, 238, 220))
+TOOTH = ((143, 130, 104), (192, 182, 156), (214, 206, 184), (232, 226, 208))
+HOLLOW = ((20, 19, 20), (27, 26, 26), (35, 33, 32), (44, 41, 39))
+
+# Worn patches as (x, y, width, height, step); they tile at the edges.
+PATCHES = (
+    (0, 0, 5, 2, 1), (9, 1, 6, 2, -1), (4, 4, 4, 3, 1), (12, 5, 4, 2, 1), (0, 7, 3, 2, -1),
+    (7, 8, 5, 2, 1), (13, 10, 3, 3, -1), (2, 11, 4, 2, 1), (8, 13, 4, 2, -1), (0, 14, 3, 2, 1),
+)
+CRACKS = ((2, 4), (3, 5), (3, 6), (4, 7), (10, 10), (11, 11), (11, 12), (13, 3), (14, 4))
+
+
+def surface(ramp, middle, cracks=True):
+    """A flat tone with worn patches one step off it, and a few cracks."""
+    image = Image.new("RGB", (16, 16), ramp[middle])
+    for x, y, w, h, step in PATCHES:
+        for px in range(x, x + w):
+            for py in range(y, y + h):
+                image.putpixel((px % 16, py % 16), ramp[max(0, min(3, middle + step))] if (px + py) % 5 else ramp[middle])
+    for spot in CRACKS if cracks else ():
+        image.putpixel(spot, ramp[max(0, middle - 2)])
+    return image
+
+
+# Drawn one texel to a model unit: the middle skull's 8x8 face, and a side skull's 6x6 one.
+FACES = {
+    (0, 0): ("........", "........", ".##..##.", ".##..##.", "...oo...", "........", ".#+##+#.", "........"),
+    (8, 0): ("......", "##..##", "##..##", "..oo..", ".#++#.", "......"),
 }
 
 
-def texture(name, colors):
-    base, dark, light = colors
-    image = Image.new("RGB", (16, 16), base)
-    px = image.load()
+def face():
+    """The wither's faces: hollow sockets, a nose and bared teeth."""
+    image = surface(WITHER, 2, cracks=False)
+    for (left, top), rows in FACES.items():
+        for y, row in enumerate(rows):
+            for x, key in enumerate(row):
+                if key != ".":
+                    image.putpixel((left + x, top + y), {"#": HOLLOW[0], "o": HOLLOW[3], "+": WITHER[3]}[key])
+    return image
+
+
+def souls():
+    """Soul light behind the warden's ribs: a bright core with a darker rim."""
+    image = Image.new("RGB", (16, 16), SOUL[0])
     for y in range(16):
         for x in range(16):
-            if (x, y) in {(3, 4), (4, 5), (5, 6), (11, 9), (10, 10), (9, 11)}:
-                px[x, y] = tuple((a * 3 + b) // 4 for a, b in zip(base, dark))
-    if name == "wither_face":
-        for y in range(4, 10):
-            for x in list(range(2, 7)) + list(range(10, 15)):
-                px[x, y] = dark if y in (4, 9) or x in (2, 6, 10, 14) else (37, 36, 35)
-        for x in range(4, 12):
-            px[x, 12] = dark if x % 2 == 0 else light
-        for x in range(16):
-            px[x, 2] = light if x % 3 else base
-    if name == "warden_accent":
-        for x in range(16):
-            for y in range(16):
-                if x in (7, 8) or y in (7, 8):
-                    px[x, y] = light
-    image.save(os.path.join(OUT, "textures", "block", f"{name}.png"))
+            ring = max(abs(x - 7.5), abs(y - 7.5)) + (((x * 3 + y * 5) % 7) < 2)
+            image.putpixel((x, y), SOUL[3 if ring < 2.5 else 2 if ring < 5 else 1 if ring < 7.5 else 0])
+    return image
 
 
-def cuboid(bounds, material, shade=0):
-    x1, y1, z1, x2, y2, z2 = bounds
-    tones = {"bone": "#bone", "shell": "#shell", "ridge": "#ridge", "shadow": "#shadow", "accent": "#accent"}
-    return {
-        "from": [x1, y1, z1], "to": [x2, y2, z2],
-        "faces": {side: {"texture": tones[material]} for side in ("north", "south", "east", "west", "up", "down")},
-    }
+def sculk():
+    """The warden's skin, with a few points of soul light."""
+    image = surface(WARDEN, 1, cracks=False)
+    for spot, step in (((3, 3), 2), ((4, 3), 1), ((11, 6), 2), ((11, 7), 1), ((6, 12), 2), ((14, 13), 1), ((13, 1), 1)):
+        image.putpixel(spot, SOUL[step])
+    return image
 
 
-def skull(bounds):
-    part = cuboid(bounds, "bone")
-    part["faces"]["north"] = {"texture": "#face", "uv": [0, 0, 16, 16]}
+TEXTURES = {
+    "dragon_bone": lambda: surface(DRAGON, 2),
+    "dragon_bone_top": lambda: surface(DRAGON, 3),
+    "dragon_shadow": lambda: surface(HOLLOW, 1, cracks=False),
+    "dragon_tooth": lambda: surface(TOOTH, 2, cracks=False),
+    "wither_bone": lambda: surface(WITHER, 2),
+    "wither_bone_top": lambda: surface(WITHER, 3),
+    "wither_face": face,
+    "warden_shell": sculk,
+    "warden_shell_top": lambda: surface(WARDEN, 2, cracks=False),
+    "warden_accent": souls,
+}
+
+
+def box(low, high, side="#bone", top="#top", turn=None, **faces):
+    """A cuboid whose upper face is the lighter texture; `faces` overrides single sides."""
+    part = {"from": list(low), "to": list(high), "faces": {}}
+    if turn:
+        axis, angle, origin = turn
+        part["rotation"] = {"origin": list(origin), "axis": axis, "angle": angle}
+    for name in SIDES:
+        given = faces.get(name, top if name == "up" else side)
+        part["faces"][name] = {"texture": given} if isinstance(given, str) else given
     return part
 
 
-def model(name, tex_name, elements):
-    textures = {"particle": f"{NS}:block/{tex_name}", "bone": f"{NS}:block/{tex_name}", "shell": f"{NS}:block/{tex_name}", "ridge": f"{NS}:block/{tex_name}"}
-    if name == "dragon":
-        textures["shadow"] = f"{NS}:block/dragon_shadow"
-    elif name == "wither":
-        textures["face"] = f"{NS}:block/wither_face"
-    elif name == "warden":
-        textures["accent"] = f"{NS}:block/warden_accent"
-    data = {
-        "textures": textures,
-        "elements": elements,
-    }
-    path = os.path.join(OUT, "models", "block", f"boss_remains_{name}.json")
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, indent=2)
-        f.write("\n")
+def mirrored(parts):
+    """The parts and their mirror images across the middle of the block."""
+    out = list(parts)
+    for part in parts:
+        twin = json.loads(json.dumps(part))
+        twin["from"][0], twin["to"][0] = 16 - part["to"][0], 16 - part["from"][0]
+        faces = twin["faces"]
+        faces["east"], faces["west"] = faces["west"], faces["east"]
+        if "rotation" in twin:
+            twin["rotation"]["origin"][0] = 16 - part["rotation"]["origin"][0]
+            if twin["rotation"]["axis"] != "x":
+                twin["rotation"]["angle"] = -part["rotation"]["angle"]
+        out.append(twin)
+    return out
 
 
-def designs():
-    dragon = [
-        cuboid((5, 2, 8, 11, 5, 13), "bone"),
-        cuboid((6, 2, 2, 10, 4, 8), "bone"),
-        cuboid((6, 1, 2, 10, 1.7, 10), "bone"),
-        cuboid((6, 1.7, 2, 10, 2, 8), "shadow"),
-        cuboid((5, 1, 10, 11, 2, 13), "bone"),
-        cuboid((4.8, 3, 9, 5, 4.5, 11.5), "shadow"),
-        cuboid((11, 3, 9, 11.2, 4.5, 11.5), "shadow"),
-        cuboid((4, 2, 8, 4.8, 5, 9), "bone"), cuboid((11.2, 2, 8, 12, 5, 9), "bone"),
-        cuboid((4, 5, 10, 6, 6, 13), "bone"), cuboid((10, 5, 10, 12, 6, 13), "bone"),
-        cuboid((3.5, 5, 13, 5, 6, 15), "bone"), cuboid((11, 5, 13, 12.5, 6, 15), "bone"),
-        cuboid((3, 5, 15, 4, 6, 16), "bone"), cuboid((12, 5, 15, 13, 6, 16), "bone"),
-    ]
-    wither = [
-        cuboid((7, 0, 8, 9, 1, 15), "ridge"),
-        skull((1, 1, 5, 5, 5, 9)), skull((5, 1, 3, 11, 7, 9)), skull((11, 1, 5, 15, 5, 9)),
-        cuboid((3, 0, 10, 7, 1, 11), "bone"), cuboid((9, 0, 10, 13, 1, 11), "bone"),
-        cuboid((4, 0, 13, 7, 1, 14), "bone"), cuboid((9, 0, 13, 12, 1, 14), "bone"),
-    ]
-    warden = [cuboid((7, 3, 3, 9, 4, 14), "shell")]
-    for z, tip, height in ((4, 4, 2), (6, 2, 3), (8, 3, 2), (10, 2, 3), (12, 4, 2)):
-        warden.extend((cuboid((5, height, z, 7, height + 1, z + 1), "shell"), cuboid((4, 1, z, 5, height + 1, z + 1), "shell"), cuboid((tip, 0, z, 4, 1, z + 1), "shell") if tip < 4 else cuboid((4, 0, z, 5, 1, z + 1), "shell"),
-                       cuboid((9, height, z, 11, height + 1, z + 1), "shell"), cuboid((11, 1, z, 12, height + 1, z + 1), "shell"), cuboid((12, 0, z, 16 - tip, 1, z + 1), "shell") if tip < 4 else cuboid((11, 0, z, 12, 1, z + 1), "shell")))
-    warden.extend((cuboid((7, 1, 3, 9, 2, 4), "accent"),
-                   cuboid((3, 1, 2, 7, 2, 3), "shell"), cuboid((1, 2, 2, 3, 3, 3), "shell"), cuboid((1, 3, 2, 2, 5, 3), "shell"),
-                   cuboid((9, 1, 2, 13, 2, 3), "shell"), cuboid((13, 2, 2, 15, 3, 3), "shell"), cuboid((14, 3, 2, 15, 5, 3), "shell")))
-    return [("dragon", "dragon_bone", dragon), ("wither", "wither_bone", wither), ("warden", "warden_shell", warden)]
+def dragon():
+    """A horned skull with its jaw on the ground, facing north."""
+    tooth = lambda x, z: box((x, 1.6, z), (x + 0.8, 3.2, z + 0.8), "#tooth", "#tooth")
+    return [
+        box((5.2, 0, 1.5), (10.8, 1.6, 11)),
+        box((5, 3.2, 1), (11, 6, 8)),
+        box((6.5, 6, 3), (9.5, 6.8, 9)),
+        box((3.5, 2.4, 8), (12.5, 8.6, 14)),
+        box((5.6, 1.2, 8.4), (10.4, 2.6, 13), "#shadow", "#shadow"),
+        box((6.5, 3.2, 14), (9.5, 6.2, 16)),
+        box((7.4, 8.6, 9), (8.6, 9.8, 14)),
+    ] + mirrored([
+        box((5.4, 6, 1.4), (7, 7, 3)),
+        tooth(5.2, 1.2), tooth(6.8, 1.2), tooth(5.2, 3.2), tooth(5.2, 5.2), tooth(5.2, 7),
+        box((3.3, 4.6, 8.8), (3.6, 6.8, 11.6), "#shadow", "#shadow"),
+        box((4.2, 4.8, 7.8), (6, 6.4, 8.1), "#shadow", "#shadow"),
+        box((3, 7, 8), (5, 8.2, 13)),
+        box((3.2, 8, 9.5), (5.4, 10.2, 14), turn=("x", -22.5, (4.3, 9, 10))),
+        box((3.5, 9.9, 13), (5, 11.4, 17), turn=("x", -45, (4.3, 10.6, 13.4))),
+    ])
 
 
-def sheet(items):
-    os.makedirs(os.path.dirname(SHEET), exist_ok=True)
-    canvas = Image.new("RGB", (1200, 790), (43, 44, 47))
-    draw = ImageDraw.Draw(canvas)
-    for i, (name, tex, parts) in enumerate(items):
-        x, y = 20 + (i % 2) * 600, 22 + (i // 2) * 370
-        draw.text((x + 8, y + 5), name.title(), fill=(235, 235, 235))
-        draw.rectangle((x, y + 28, x + 580, y + 350), fill=(139, 139, 139))
-        material = Image.open(os.path.join(OUT, "textures", "block", f"{tex}.png")).convert("RGBA")
-        shadow_tex = Image.open(os.path.join(OUT, "textures", "block", f"{'dragon_shadow' if name == 'dragon' else tex}.png")).convert("RGBA")
-        tex_map = {key: material for key in ("bone", "shell", "ridge", "particle")}
-        tex_map["shadow"] = shadow_tex
-        tex_map["face"] = Image.open(os.path.join(OUT, "textures", "block", f"{'wither_face' if name == 'wither' else tex}.png")).convert("RGBA")
-        tex_map["accent"] = Image.open(os.path.join(OUT, "textures", "block", f"{'warden_accent' if name == 'warden' else tex}.png")).convert("RGBA")
-        for view, yaw in enumerate((225, 45)):
-            render = cot.render_iso(parts, tex_map, size=260, yaw_deg=yaw, pitch_deg=30, scale=9.5, center=(8, 4.5, 8))
-            slot = Image.new("RGBA", render.size, (139, 139, 139, 255))
-            slot.alpha_composite(render)
-            px = x + 12 + view * 280
-            canvas.paste(slot.convert("RGB"), (px, y + 48))
-            draw.text((px + 4, y + 318), "Front 3/4" if view == 0 else "Rear 3/4", fill=(235, 235, 235))
-    # Render an existing Foundry peer once, using the cot's own materials and geometry.
-    px, py = 910, 440
-    draw.text((px, py), "Prisoner's cot (Foundry peer)", fill=(235, 235, 235))
-    draw.rectangle((px, py + 24, px + 260, py + 290), fill=(139, 139, 139))
-    peer_tex = {"wood": cot.draw_prison_wood(), "iron": cot.draw_prison_iron(), "mattress": cot.draw_mattress(), "blanket": cot.draw_blanket(), "pillow": cot.draw_pillow()}
-    peer = cot.head_elements(z_off=-8) + cot.foot_elements(z_off=8)
-    peer_render = cot.render_iso(peer, peer_tex, size=250, yaw_deg=225, pitch_deg=30, scale=4.2, center=(8, 5.5, 8))
-    peer_bg = Image.new("RGBA", peer_render.size, (139, 139, 139, 255))
-    peer_bg.alpha_composite(peer_render)
-    canvas.paste(peer_bg.convert("RGB"), (px + 5, py + 28))
-    # The guano icon of the same issue, at 8x.
-    guano = Image.open(os.path.join(OUT, "textures", "item", "guano.png")).convert("RGBA")
-    draw.text((660, 440), "Guano (item)", fill=(235, 235, 235))
-    draw.rectangle((660, 464, 820, 624), fill=(139, 139, 139))
-    big = guano.resize((128, 128), Image.NEAREST)
-    canvas.paste(big, (676, 480), big)
-    canvas.save(SHEET, optimize=True)
+def wither():
+    """Three skulls heaped on the spine and ribs, facing north."""
+    front, small = ({"texture": "#face", "uv": uv} for uv in ([0, 0, 8, 8], [8, 0, 14, 6]))
+    return [
+        box((7, 0, 7), (9, 3, 9.5)),
+        box((4, 3, 2), (12, 11, 10), north=front),
+        box((6.9, 0, 9.5), (9.1, 1.6, 15.5)),
+    ] + mirrored([
+        box((0.2, 0, 3), (6.2, 6, 9), north=small, turn=("y", 22.5, (3.2, 0, 6))),
+        box((3.4, 0.3, 10.2), (6.9, 1.3, 11.2)), box((2.6, 0, 10.2), (3.6, 1.3, 12.4)),
+        box((4.2, 0.3, 13), (6.9, 1.3, 14)), box((3.4, 0, 13), (4.4, 1.3, 15)),
+    ])
+
+
+def warden():
+    """A slumped sculk mound: the bowed head with its two tendrils, ribs over the soul light, an arm at each side."""
+    skin, rib = {"side": "#shell", "top": "#shell_top"}, {"side": "#bone", "top": "#bone"}
+    return [
+        box((3, 0, 6), (13, 4.5, 15), **skin),
+        box((4, 4.5, 7.5), (12, 7, 14), **skin),
+        box((4.4, 1.2, 5.7), (11.6, 5.6, 6.1), "#soul", "#soul"),
+        box((4.5, 5.5, 3.4), (11.5, 10, 8.4), **skin),
+        box((5.6, 6.6, 3.1), (10.4, 7.6, 3.5), "#shadow", "#shadow"),
+    ] + mirrored([
+        box((4.2, 1.6, 5), (7.2, 2.4, 5.8), **rib), box((4.2, 3.2, 5), (7.2, 4, 5.8), **rib), box((4.2, 4.8, 5), (7.2, 5.4, 5.8), **rib),
+        box((1, 0, 3), (3, 2.6, 11), **skin), box((0.6, 0, 1), (3.4, 2, 3.4), **skin),
+        box((2.5, 8.4, 5.4), (4.5, 9.6, 6.4), "#accent", "#accent"), box((1, 8.4, 5.4), (2.5, 13, 6.4), "#accent", "#accent"),
+        box((2.5, 11, 5.4), (3.6, 12.2, 6.4), "#accent", "#accent"),
+    ])
+
+
+def tex(**names):
+    return {key: f"{NS}:block/{name}" for key, name in names.items()}
+
+
+MODELS = {
+    "dragon": (dragon, tex(particle="dragon_bone", bone="dragon_bone", top="dragon_bone_top", shadow="dragon_shadow", tooth="dragon_tooth")),
+    "wither": (wither, tex(particle="wither_bone", bone="wither_bone", top="wither_bone_top", face="wither_face")),
+    "warden": (warden, tex(particle="warden_shell", shell="warden_shell", shell_top="warden_shell_top", bone="dragon_bone", accent="warden_tendril", soul="warden_accent", shadow="dragon_shadow")),
+}
+TEXTURES["warden_tendril"] = lambda: surface(SOUL, 1, cracks=False)
+
+
+def outline(elements):
+    """The box round every element, turned ones included, in the 0..1 space of block shapes."""
+    low, high = [16.0] * 3, [0.0] * 3
+    for part in elements:
+        matrix = render.element_matrix(part)
+        for corner in range(8):
+            point = [part["to" if corner >> axis & 1 else "from"][axis] for axis in range(3)] + [1]
+            for axis, value in enumerate((matrix @ point)[:3]):
+                low[axis], high[axis] = min(low[axis], value), max(high[axis], value)
+    return [round(max(0.0, min(16.0, v)) / 16, 4) for v in low + high]
+
+
+def write_json(path, data):
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def main():
+    for name, draw in TEXTURES.items():
+        draw().save(ASSETS / "textures/block" / f"{name}.png")
+    shapes = {}
+    for name, (build, textures) in MODELS.items():
+        elements = build()
+        used = {face["texture"][1:] for part in elements for face in part["faces"].values()} | {"particle"}
+        write_json(ASSETS / "models/block" / f"boss_remains_{name}.json", {"parent": "minecraft:block/block", "textures": {k: v for k, v in textures.items() if k in used}, "elements": elements})
+        shapes[name] = [outline(elements)]
+    path = ROOT / "data" / NS / "sunrise/block/boss_remains.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["shapes"] = data["collision_shapes"] = {"properties": ["boss"], "values": shapes}
+    write_json(path, data)
 
 
 if __name__ == "__main__":
-    for n, colors in MATERIALS.items():
-        texture(n, colors)
-    items = designs()
-    for name, tex, parts in items:
-        model(name, tex, parts)
-    sheet(items)
-    print(SHEET)
+    main()
