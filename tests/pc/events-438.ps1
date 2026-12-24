@@ -33,6 +33,29 @@ function Page-Differs([string] $one, [string] $other) {
         $changed -gt 100
     } finally { $a.Dispose(); $b.Dispose() }
 }
+# One line per delivered crate: 'foundry: crate at [x, y, z] got n stacks'.
+function Crate-Lines { @(Get-Content -LiteralPath "$env:APPDATA\sunrise\logs\latest.log" | Where-Object { $_ -match 'foundry: crate ' }) }
+function Crate-Spots([int] $after) {
+    Crate-Lines | Select-Object -Skip $after | ForEach-Object {
+        if ($_ -match 'crate at \[(-?\d+), (-?\d+), (-?\d+)\] got \d+ stacks') { , @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3]) }
+    }
+}
+function Falling-Count { try { if (((Cmd 'execute if entity @e[type=minecraft:falling_block]').chat -join ' ') -match 'count: (\d+)') { return [int] $Matches[1] } } catch { }; 0 }
+function Holds-Loot($spot) {
+    $held = try { (Cmd "data get block $($spot[0]) $($spot[1]) $($spot[2]) Items").chat -join ' ' } catch { "$_" }
+    Note "barrel contents: $held"
+    $held -match 'id: "minecraft:\w+"'
+}
+# Every crate sent is one log line, one barrel there, with loot, and no other barrel in range.
+function Check-Crates([string] $on, [int] $sent, $spots) {
+    $found = Ctl find-block minecraft:barrel 64 | ConvertFrom-Json
+    Note "crates sent ($on): $sent; barrels in range: $($found.count); delivered at: $(($spots | ForEach-Object { $_ -join ' ' }) -join ', ')"
+    $distinct = @($spots | ForEach-Object { $_ -join ' ' } | Sort-Object -Unique).Count
+    $there = @($spots | Where-Object { Is-Block "$($_[0]) $($_[1]) $($_[2])" 'minecraft:barrel' }).Count
+    $checks["one barrel per crate ($on)"] = $sent -ge 3 -and $spots.Count -eq $sent -and $distinct -eq $sent -and $there -eq $sent -and [int] $found.count -eq $sent
+    $full = @($spots | Where-Object { Holds-Loot $_ }).Count
+    $checks["every barrel holds loot ($on)"] = $spots.Count -gt 0 -and $full -eq $spots.Count
+}
 function Wheat-Left { $n = 0; foreach ($x in 6..8) { foreach ($z in 0..2) { if (Is-Block "$x 100 $z" 'minecraft:wheat') { $n++ } } }; $n }
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 1000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative', 'foundry config events_enabled false') { Try-Cmd $c }
@@ -51,6 +74,7 @@ Ctl wait 100 | Out-Null
 
 # Good: supply crates.
 Camera 0.5 104 -8.5 0 15
+$lines = @(Crate-Lines).Count
 Note (Say 'foundry event fire supply_crates')
 # `Ctl entities` lists only mobs, items and orbs: falling blocks and bolts are read from the server.
 function Entity-Pos([string] $type) {
@@ -64,6 +88,7 @@ foreach ($poll in 1..60) {
     $falling = Entity-Pos 'falling_block'
     if ($falling) { break }
 }
+$sent = Falling-Count
 # Close to the crate and without the chat over it.
 if ($falling) { Aim $falling[0] 104 ($falling[2] - 16) $falling }
 Ctl key f1 tap | Out-Null
@@ -74,17 +99,8 @@ $checks['crates fall from the sky'] = $null -ne $falling
 $checks['crates letter'] = Letter 'Supply crates have fallen'
 # A landed crate is filled on the first pass after its fall time.
 Ctl wait 300 | Out-Null
-$found = Ctl find-block minecraft:barrel 64 | ConvertFrom-Json
-Note "barrels: $($found | ConvertTo-Json -Compress -Depth 4)"
-$spots = @($found.nearest | ForEach-Object { , @($_.pos) })
-$checks['three or more barrels land'] = [int] $found.count -ge 3
-$full = 0
-foreach ($spot in $spots) {
-    $held = try { (Cmd "data get block $($spot[0]) $($spot[1]) $($spot[2]) Items").chat -join ' ' } catch { "$_" }
-    Note "barrel contents: $held"
-    if ($held -match 'minecraft:\w+') { $full++ }
-}
-$checks['every barrel holds loot'] = $spots.Count -gt 0 -and $full -eq $spots.Count
+$spots = @(Crate-Spots $lines)
+Check-Crates 'stone' $sent $spots
 if ($spots.Count) {
     $spot = $spots[0]
     Aim ($spot[0] + 0.5) 103 ($spot[2] - 5.5) @(($spot[0] + 0.5), ($spot[1] + 0.5), ($spot[2] + 0.5))
@@ -96,6 +112,28 @@ if ($spots.Count) {
     Evidence-Shot '12-barrel-open'
     try { Ctl close | Out-Null } catch { Note "close: $_" }
 }
+
+# The same over a glass floor: the crate breaks through, one barrel where the glass was and none above it.
+foreach ($s in $spots) { Try-Cmd "setblock $($s[0]) $($s[1]) $($s[2]) minecraft:air" }
+Cmd 'fill -64 99 -64 64 99 64 minecraft:glass replace minecraft:stone' | Out-Null
+Camera 0.5 104 -8.5 0 15
+$lines = @(Crate-Lines).Count
+Note (Say 'foundry event fire supply_crates')
+foreach ($poll in 1..60) { if ($sent = Falling-Count) { break } }
+Ctl wait 300 | Out-Null
+$glass = @(Crate-Spots $lines)
+Check-Crates 'glass' $sent $glass
+$checks['a crate breaks through glass'] = $glass.Count -gt 0 -and @($glass | Where-Object { $_[1] -eq 99 }).Count -eq $glass.Count
+$checks['no second barrel above the glass'] = $checks['a crate breaks through glass'] -and @($glass | Where-Object { Is-Block "$($_[0]) 100 $($_[2])" 'minecraft:air' }).Count -eq $glass.Count
+if ($glass.Count) {
+    $spot = $glass[0]
+    Aim ($spot[0] + 0.5) 103 ($spot[2] - 5.5) @(($spot[0] + 0.5), ($spot[1] + 1.0), ($spot[2] + 0.5))
+    Ctl key f1 tap | Out-Null
+    Evidence-Shot '13-barrels-through-glass'
+    Ctl key f1 tap | Out-Null
+}
+Crate-Lines | ForEach-Object { Note "log: $($_ -replace '^.*?\]: ', '')" }
+Cmd 'fill -64 99 -64 64 99 64 minecraft:stone replace minecraft:glass' | Out-Null
 
 # Bad: crop blight takes one wheat at once, its marked neighbours after about a minute.
 Camera 7.5 103 -4.5 0 40
