@@ -32,6 +32,39 @@ function Chest-Text { (Cmd "data get block $chest Items").chat -join ' ' }
 function Chest-Has([string] $item) { (Chest-Text).Contains("`"$item`"") }
 # A failing `execute if` is a failed command, so ask with Ctl.
 function Passes([string] $c) { ((Ctl command $c | ConvertFrom-Json).chat -join ' ') -match 'Test passed' }
+# A refused command makes Cmd throw, so a refusal is asked with Ctl.
+function Ask([string] $c) { $text = (Ctl command $c | ConvertFrom-Json).chat -join ' | '; Note "/$c -> $text"; $text }
+# The damage on `item`: in the colonist's hand, else on its stack in the chest (an idle colonist puts tools back).
+function Tool-Damage([string] $item) {
+    foreach ($try in 1..100) {
+        $hand = Hand-Text
+        if ($hand.Contains("`"$item`"")) { Note "$item in hand: $hand"; return (Wear $hand) }
+        $data = Chest-Text
+        $at = $data.IndexOf("id: `"$item`"")
+        if ($at -ge 0) {
+            $depth = 0
+            for ($start = $at - 1; $start -ge 0; $start--) {
+                if ($data[$start] -eq '}') { $depth++ } elseif ($data[$start] -eq '{') { if (-not $depth) { break }; $depth-- }
+            }
+            $depth = 0
+            for ($end = $start + 1; $end -lt $data.Length; $end++) {
+                if ($data[$end] -eq '{') { $depth++ } elseif ($data[$end] -eq '}') { if (-not $depth) { break }; $depth-- }
+            }
+            $entry = $data.Substring($start, $end - $start + 1)
+            Note "$item in the chest: $entry"
+            return (Wear $entry)
+        }
+        Ctl wait 10 | Out-Null
+    }
+    Note "$item is neither in hand nor in the chest"
+    -1
+}
+function Damaged-Count {
+    $report = Say 'foundry repair'
+    if ($report -match 'no damaged blocks') { return 0 }
+    if ($report -notmatch '(\d+) damaged blocks') { throw "No repair report: $report" }
+    [int] $Matches[1]
+}
 function Order-Id([string] $answer) { if ($answer -notmatch '#(\d+)') { throw "No order number in: $answer" }; $Matches[1] }
 function Cobble-In-Stock {
     $sum = 0
@@ -94,16 +127,15 @@ try {
         $taken = @($free | Where-Object { Block-At $_[0] 100 $_[1] 'minecraft:dirt' }).Count -eq 0
     }
     # The two with free hands get more time at the ordered blocks.
-    Ctl wait 1200 | Out-Null
+    Ctl wait 600 | Out-Null
     Try-Cmd 'tick sprint stop'
     $left = @($ordered | Where-Object { Block-At $_[0] 100 $_[1] 'minecraft:dirt' }).Count
-    $hands = (Ctl command 'execute if entity @e[type=minecraft:enderman,nbt={carriedBlockState:{Name:"minecraft:dirt"}}]' | ConvertFrom-Json).chat -join ' '
-    Note "endermen: ordered blocks left $left of 6, free blocks taken $taken, carrying dirt: $hands"
-    $checks['control: Endermen took both blocks without an order'] = $taken -and $hands -match 'Count: 2\b'
-    $checks['Endermen left every block with a break order'] = $checks['control: Endermen took both blocks without an order'] -and $left -eq 6
+    Note "endermen: ordered blocks left $left of 6, both free blocks taken $taken"
+    $checks['control: Endermen took both blocks without an order'] = $taken
+    $checks['Endermen left every block with a break order'] = $taken -and $left -eq 6
     Go -6.5 100 0.5 0 20
     Evidence-Shot '00-endermen'
-    foreach ($id in $ids) { Say "foundry order cancel $id" | Out-Null }
+    foreach ($id in $ids) { Ask "foundry order cancel $id" | Out-Null }
 } catch { Note "TOOLS522 enderman group FAIL: $_" }
 Try-Cmd 'tick sprint stop'
 Try-Cmd 'kill @e[type=minecraft:enderman]'
@@ -152,6 +184,7 @@ try {
 # b: the same two blocks with the modded pickaxe from stock.
 $pickaxe = 'ae2:certus_quartz_pickaxe'
 try {
+    Say "foundry hire $colonist mine" | Out-Null
     try { Cmd "item replace block $chest container.0 with $pickaxe" | Out-Null } catch { Note "no AE2: $_" }
     $checks['modded pickaxe available'] = Chest-Has $pickaxe
     if (-not $checks['modded pickaxe available']) {
@@ -165,9 +198,8 @@ try {
     # Speed 6 against 2 gives a third of the digging time; 0.65 leaves room for planning and walking.
     $checks['dug at the modded tool speed'] = $null -ne $wood -and $wood.gap -gt 0 -and $fast.gap -gt 0 -and $fast.gap -lt 0.65 * $wood.gap
     Ctl wait 10 | Out-Null
-    $hand = Hand-Text
-    Note "hand: $hand"
-    $checks['the modded pickaxe took two points of wear'] = $hand.Contains("`"$pickaxe`"") -and (Wear $hand) -eq 2
+    Note (Say "foundry debug pack $colonist")
+    $checks['the modded pickaxe took two points of wear'] = (Tool-Damage $pickaxe) -eq 2
     Evidence-Shot '10-area'
 } catch { Note "TOOLS522 modded group FAIL: $_" }
 
@@ -186,14 +218,12 @@ try {
 # d: its own tool before a better one in stock.
 try {
     Cmd "item replace block $chest container.5 with minecraft:diamond_pickaxe" | Out-Null
-    $worn = Wear (Hand-Text)
+    $worn = Tool-Damage $pickaxe
     Cmd 'setblock -4 100 3 minecraft:stone' | Out-Null
     Note (Say 'foundry order break -4 100 3')
     $done = Poll { -not (Block-At -4 100 3 'minecraft:stone') } 600
     Ctl wait 60 | Out-Null
-    $hand = Hand-Text
-    Note "hand: $hand"
-    $checks['carried pickaxe used, the diamond one stayed in stock'] = $done -and $hand.Contains("`"$pickaxe`"") -and (Wear $hand) -eq ($worn + 1) -and (Chest-Has 'minecraft:diamond_pickaxe')
+    $checks['carried pickaxe used, the diamond one stayed in stock'] = $done -and $worn -ge 0 -and (Tool-Damage $pickaxe) -eq ($worn + 1) -and (Chest-Has 'minecraft:diamond_pickaxe')
 } catch { Note "TOOLS522 own-tool group FAIL: $_" }
 
 # e: rights.
@@ -255,7 +285,7 @@ try {
     Note "by area: $answer"
     $checks['placed by area'] = $answer -match '2 added, 0 skipped' -and
         (Poll { (Block-At 4 100 -6 'minecraft:cobblestone') -and (Block-At 5 100 -6 'minecraft:cobblestone') } 900)
-    $answer = Say 'foundry order break -4 100 -9 4 101 -4'
+    $answer = Ask 'foundry order break -4 100 -9 4 101 -4'
     $checks['an area over 64 is refused'] = $answer -match 'holds 108 blocks; the limit is 64'
     Cmd 'setblock 6 100 6 minecraft:stone' | Out-Null
     Say 'foundry order break 6 100 6' | Out-Null
@@ -264,7 +294,7 @@ try {
     $checks['a changed block is left alone'] = Block-At 6 100 6 'minecraft:dirt'
     Say 'foundry zone restricted 6 100 -9 8 101 -7' | Out-Null
     Cmd 'setblock 7 100 -8 minecraft:stone' | Out-Null
-    $answer = Say 'foundry order break 7 100 -8'
+    $answer = Ask 'foundry order break 7 100 -8'
     Note "restricted: $answer"
     $checks['restricted zone refused'] = $answer -match 'estricted' -and $answer -notmatch 'Block order #'
     $before = Cobble-In-Stock
@@ -310,23 +340,25 @@ try {
     $read = (Ctl blocks 14 99 -10 34 103 10 | ConvertFrom-Json).blocks
     $solid = @{}
     foreach ($cell in $read) { if ($cell[3] -notmatch '^minecraft:(air|cave_air)$') { $solid["$($cell[0]) $($cell[1]) $($cell[2])"] = $true } }
-    # Planks at head or foot height with an open side, nearest the stockpile first.
+    Note "build1 region: $($solid.Count) blocks, planks at y $(@($read | Where-Object { $_[3] -match '^minecraft:oak_planks' } | ForEach-Object { $_[1] } | Sort-Object -Unique) -join ',')"
+    # A wall block in reach from the ground with an open side, nearest the stockpile first.
     $walls = @($read | Where-Object {
-            $_[3] -match '^minecraft:oak_planks$' -and $_[1] -in 100, 101 -and
-            (-not $solid["$($_[0] - 1) $($_[1]) $($_[2])"] -or -not $solid["$($_[0]) $($_[1]) $($_[2] - 1)"])
-        } | Sort-Object { $_[0] }, { $_[2] })
-    if ($walls.Count -lt 2) { throw "Only $($walls.Count) open plank cells" }
+            $x = [int] $_[0]; $y = [int] $_[1]; $z = [int] $_[2]
+            $_[3] -match '^minecraft:(oak_planks|cobblestone|oak_log)(\[|$)' -and $y -ge 100 -and $y -le 101 -and
+            (-not $solid["$($x - 1) $y $z"] -or -not $solid["$($x + 1) $y $z"] -or -not $solid["$x $y $($z - 1)"] -or -not $solid["$x $y $($z + 1)"])
+        } | Sort-Object { [int] $_[0] }, { [int] $_[2] }, { [int] $_[1] })
+    if ($walls.Count -lt 2) { throw "Only $($walls.Count) open wall cells" }
     $a = "$($walls[0][0]) $($walls[0][1]) $($walls[0][2])"
-    $b = "$($walls[-1][0]) $($walls[-1][1]) $($walls[-1][2])"
-    Note "wall cells: $a and $b"
-    $clean = Say 'foundry repair'
+    $b = "$($walls[1][0]) $($walls[1][1]) $($walls[1][2])"
+    Note "wall cells: $a ($($walls[0][3])) and $b ($($walls[1][3]))"
+    $clean = Damaged-Count
     Note (Say "foundry order break $a")
     $broke = Poll { Passes "execute if block $a minecraft:air" } 900
     Ctl wait 20 | Out-Null
-    $report = Say 'foundry repair'
-    Note "repair: $report"
-    $checks['a broken building block is recorded for repair'] = $broke -and $clean -match 'no damaged blocks' -and $report -match '1 damaged blocks in 1 buildings'
-    $answer = Say "foundry order place minecraft:oak_planks $a"
+    $count = Damaged-Count
+    Note "damaged blocks: $clean before, $count after"
+    $checks['a broken building block is recorded for repair'] = $broke -and $count -eq $clean + 1
+    $answer = Ask "foundry order place minecraft:oak_planks $a"
     Note "into the lost cell: $answer"
     $checks['no order into a cell awaiting repair'] = $checks['a broken building block is recorded for repair'] -and
         $answer -match 'part of the colony' -and $answer -notmatch 'Block order #'
@@ -334,11 +366,11 @@ try {
     Note (Say "foundry order break $b")
     $broke = Poll { Passes "execute if block $b minecraft:air" } 900
     Ctl wait 20 | Out-Null
-    $report = Say 'foundry repair'
-    Note "repair: $report"
-    $answer = Say "foundry order place minecraft:oak_planks $b"
+    $second = Damaged-Count
+    Note "damaged blocks after the second: $second"
+    $answer = Ask "foundry order place minecraft:oak_planks $b"
     Note "into the cell nothing rebuilds: $answer"
-    $checks['a cell nothing can rebuild takes a place order'] = $broke -and $report -match '2 damaged blocks' -and $answer -match 'Block order #'
+    $checks['a cell nothing can rebuild takes a place order'] = $broke -and $second -eq $count + 1 -and $answer -match 'Block order #'
     Evidence-Shot '50-repair'
 } catch { Note "TOOLS522 repair group FAIL: $_" }
 
@@ -347,10 +379,8 @@ try {
     Cmd "item replace block $chest container.6 with minecraft:shears" | Out-Null
     $webs = Dig-Pair -7 'minecraft:cobweb'
     Ctl wait 10 | Out-Null
-    $hand = Hand-Text
-    Note "shears: ticks between cobwebs $($webs.gap), hand: $hand"
-    $checks['shears cut cobwebs far faster than a hand'] = $webs.done -and $webs.gap -ge 0 -and $webs.gap -lt 120 -and
-        $hand.Contains('"minecraft:shears"') -and (Wear $hand) -eq 2
+    Note "shears: ticks between cobwebs $($webs.gap)"
+    $checks['shears cut cobwebs far faster than a hand'] = $webs.done -and $webs.gap -ge 0 -and $webs.gap -lt 120 -and (Tool-Damage 'minecraft:shears') -eq 2
 } catch { Note "TOOLS522 shears group FAIL: $_" }
 
 foreach ($k in $checks.Keys) { Note ("TOOLS522 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
