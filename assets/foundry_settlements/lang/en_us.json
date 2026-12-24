@@ -5273,5 +5273,5 @@
   "guide.foundry_settlements.quarry.1": "Miners take the pit down one layer at a time and put a ladder on its wall first, so there is always a way out.",
   "guide.foundry_settlements.quarry.2": "Keep ladders, oak fence gates, fences, pickaxes and shovels in stock. Gates close the gaps of the fence.",
   "guide.foundry_settlements.quarry.3": "The building window shows the layer and the blocks left. There you can pause, set how deep to dig, or close a finished pit.",
-  "guide.foundry_settlements.quarry.4": "Digging stops at water, lava, caves, claims and placed blocks. The window says where."
+  "guide.foundry_settlements.quarry.4": "Digging stops at water, lava, caves, claims and built blocks. The window says where."
 }

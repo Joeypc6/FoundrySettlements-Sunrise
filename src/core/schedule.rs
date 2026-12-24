@@ -180,7 +180,12 @@ impl Camp {
         match key {
             JobKey::Rescue { .. } | JobKey::FeedPatient { .. } => true,
             JobKey::Treat { patient } => {
-                *patient == self.colonists[i].id.0 || self.rt.downed.contains(&ColonistId(*patient))
+                *patient == self.colonists[i].id.0
+                    || self.rt.downed.contains(&ColonistId(*patient))
+                    || self
+                        .colonists
+                        .iter()
+                        .any(|c| c.id.0 == *patient && c.body.bleed_rate() > 0.0)
             }
             _ => emergency_rank(key) < 2,
         }
@@ -194,7 +199,9 @@ impl Camp {
         let stop = if matches!(kind, HourKind::Sleep | HourKind::Leisure) {
             // Only when those hours begin: an order given later in them is still carried out.
             self.rt.off_shift.insert(id)
-                && matches!(task, Some(TaskKind::Job(key)) if !self.emergency_job(i, key))
+                && matches!(task, Some(TaskKind::Job(key))
+                    // A surgeon does not leave a patient on the table.
+                    if !self.emergency_job(i, key) && !matches!(key, JobKey::Operate { .. }))
         } else {
             self.rt.off_shift.remove(&id);
             kind == HourKind::Work

@@ -429,3 +429,20 @@ fn the_work_window_opens_the_day_plans_and_they_survive_the_wire_uncut() {
         }
     }
 }
+
+#[test]
+fn a_bleeding_patient_on_their_feet_is_treated_off_shift() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let key = JobKey::Treat {
+        patient: camp.colonists[1].id.0,
+    };
+    assert!(!camp.emergency_job(0, &key));
+    let body = &mut camp.colonists[1].body;
+    let arm = body
+        .find(crate::core::body::Kind::Arm, crate::core::body::Side::Left)
+        .unwrap();
+    body.hurt(arm, 5.0, crate::core::body::Damage::Cut);
+    assert!(camp.colonists[1].body.bleed_rate() > 0.0);
+    assert!(camp.emergency_job(0, &key));
+}
