@@ -2113,7 +2113,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(id) = ComponentId::new("minecraft:max_stack_size") else { return 64 };
         let host = self.host.borrow();
         match ItemResource::of(&stack).value(&**host, &id) {
-            Some(Tag::Int(n)) => u32::try_from(n).map_or(64, |n| n.max(1)),
+            Some(Tag::Int(n)) => super::stack_limits::slot_limit(item, u32::try_from(n).map_or(64, |n| n.max(1))),
             _ => 64,
         }
     }

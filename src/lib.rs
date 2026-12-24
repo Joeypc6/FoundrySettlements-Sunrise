@@ -218,6 +218,7 @@ impl Hooks for Mod {
         engine::health::add_reload_listener(event.listeners);
         engine::colonist_titles::add_reload_listener(event.listeners);
         engine::materials::add_reload_listener(event.listeners);
+        engine::stack_limits::add_reload_listener(event.listeners);
         engine::damage_types::add_reload_listener(event.listeners);
         engine::weapon_profiles::add_reload_listeners(event.listeners);
         engine::armour_data::add_reload_listener(event.listeners);
