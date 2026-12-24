@@ -100,6 +100,8 @@ if ($env:ART_PART -eq 'motion') {
         $bitten = $false
         foreach ($i in 1..80) { Step; if ((Hurt-Time $victim) -ge 8) { $bitten = $true; break } }
         Note "$label bitten after $i steps: $bitten"
+        # The wolf is stilled on the tick it bites, so what moves in the frames is the lunge and not its walk.
+        Cmd "data merge entity $wolf {NoAI:1b}" | Out-Null
         if ($bitten) { foreach ($f in 1..10) { Evidence-Shot ('91-{0}-{1:d2}' -f $label, $f); Step } }
         Cmd "tp $wolf 0 -200 0" | Out-Null
         Cmd 'tick unfreeze' | Out-Null
