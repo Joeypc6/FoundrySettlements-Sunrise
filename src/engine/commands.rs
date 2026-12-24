@@ -212,11 +212,20 @@ fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl F
 
 fn debug_press(host: &mut dyn ServerHost, source: &CommandSource, button: &str, nth: usize) -> Answer {
     let uuid = player_of(source)?.uuid();
-    if !super::screens::debug_press(host, uuid, |clicks| super::screens::named_row(clicks, button, nth)) {
-        return fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", button.to_owned()));
+    let pressed = super::screens::debug_press(host, uuid, |clicks| super::screens::named_row(clicks, button, nth));
+    debug_pressed(host, pressed, button.to_owned())
+}
+
+/// The reply to a debug press: no such button, sent but refused, or sent and taken.
+fn debug_pressed(host: &mut dyn ServerHost, pressed: Option<bool>, what: String) -> Answer {
+    match pressed {
+        None => fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", what)),
+        Some(false) => fail(tr!("message.foundry_settlements.debug_refused", "Sent %s; the server refused it.", what)),
+        Some(true) => {
+            say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", what));
+            Ok(1)
+        }
     }
-    say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", button.to_owned()));
-    Ok(1)
 }
 
 fn debug_pick(host: &mut dyn ServerHost, source: &CommandSource, entry: String) -> Answer {
@@ -225,11 +234,8 @@ fn debug_pick(host: &mut dyn ServerHost, source: &CommandSource, entry: String) 
         let at = clicks.iter().position(|click| matches!(click, crate::core::screens::Click::BuildSelect { entry_id } if *entry_id == entry))?;
         u16::try_from(at).ok()
     };
-    if !super::screens::debug_press(host, uuid, row) {
-        return fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", entry.clone()));
-    }
-    say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", entry.clone()));
-    Ok(1)
+    let pressed = super::screens::debug_press(host, uuid, row);
+    debug_pressed(host, pressed, entry.clone())
 }
 
 /// The block the player looks at within reach and the face it is seen from, as a cell offset.
