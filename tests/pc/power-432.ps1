@@ -84,8 +84,8 @@ Cmd 'setblock 4 100 8 minecraft:chest' | Out-Null
 Say 'foundry zone stockpile 3 100 7 5 100 9' | Out-Null
 Cmd 'item replace block 4 100 8 container.0 with foundry_settlements:tin_cable_4x 8' | Out-Null
 Cmd 'item replace block 4 100 8 container.1 with foundry_settlements:tin_cable_1x 8' | Out-Null
-# The multimeter draws from a charged LV battery in the inventory.
-Cmd 'give @s foundry_settlements:battery_lv[foundry_settlements:battery={eu:100000L,stamp:0L}]' | Out-Null
+# The multimeter draws from a charged LV battery in the inventory; not the held slot, which the fuel overwrites.
+Cmd 'item replace entity @s hotbar.8 with foundry_settlements:battery_lv[foundry_settlements:battery={eu:100000L,stamp:0L}]' | Out-Null
 
 # Proof 1: MV generator, copper, transformer, 7 tin cables, freezer and two lights.
 Cmd 'setblock 0 100 0 foundry_settlements:combustion_generator_mv[facing=east]' | Out-Null
