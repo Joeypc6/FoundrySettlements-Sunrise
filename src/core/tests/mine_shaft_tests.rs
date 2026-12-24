@@ -279,7 +279,12 @@ fn miners_dig_a_ladder_shaft_then_framed_and_lit_tunnels_and_nothing_is_lost() {
     };
     assert_eq!(held("minecraft:dirt") as usize, m.broken.len());
     // The progress is read from the blocks on the next look at the mine.
-    assert!(run(&mut camp, &mut m, 7000, |c, _| c.mine_sites[0].reached == [36]), "{:?}", camp.mine_sites);
+    assert!(
+        run(&mut camp, &mut m, 7000, |c, _| c.mine_sites[0].reached
+            == [36]),
+        "{:?}",
+        camp.mine_sites
+    );
 }
 
 #[test]

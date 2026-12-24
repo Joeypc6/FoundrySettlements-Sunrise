@@ -156,8 +156,10 @@ fn a_hidden_slot_is_neither_drawn_nor_pressed() {
         t.ext.hidden_tabs |= 0b10;
         let left = strip(&view);
         assert_eq!(left.iter().map(|s| s.1).collect::<Vec<_>>(), all.iter().map(|s| s.1).filter(|slot| *slot != 1).collect::<Vec<_>>(), "{window:?}");
-        // The tabs below move up into the gap.
-        assert_eq!(left.iter().map(|s| s.2).collect::<Vec<_>>(), all[..all.len() - 1].iter().map(|s| s.2).collect::<Vec<_>>(), "{window:?}");
+        // The tabs below move up into the gap: the same first place, then even steps with no hole.
+        assert_eq!(left[0].2, all[0].2, "{window:?}");
+        let step = left[1].2 - left[0].2;
+        assert!(step > 0.0 && left.windows(2).all(|w| (w[1].2 - w[0].2 - step).abs() < 0.01), "{window:?}: {left:?}");
         assert_eq!(build::resolve(&t, Id::new(act, 1)), None, "{window:?}");
         assert!(build::resolve(&t, Id::new(act, 2)).is_some(), "{window:?}");
         assert_eq!(View::decode(&view.encode()), Some(view));

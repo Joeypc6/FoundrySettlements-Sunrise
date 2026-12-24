@@ -8,7 +8,7 @@ use super::{BlockView, ColonistId, Pos, Reason, ToolKind, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
 
 /// Rows of the camp's square looked at for roads on each planning pass.
 const ROWS_PER_PASS: i32 = 4;
@@ -170,6 +170,81 @@ pub fn route(
     order
 }
 
+/// Whether a cable can get from under a terminal to the ground outside its building.
+pub(crate) struct WaysOut<'a> {
+    w: &'a dyn World,
+    parts: &'a HashSet<Pos>,
+    /// Corners of the building.
+    low: Pos,
+    high: Pos,
+    /// Ground shut in by the building, such as earth behind a cellar wall.
+    shut: HashSet<Pos>,
+}
+
+impl<'a> WaysOut<'a> {
+    pub(crate) fn new(w: &'a dyn World, parts: &'a HashSet<Pos>) -> WaysOut<'a> {
+        let (mut low, mut high) = ([i32::MAX; 3], [i32::MIN; 3]);
+        for p in parts {
+            for i in 0..3 {
+                low[i] = low[i].min(p[i]);
+                high[i] = high[i].max(p[i]);
+            }
+        }
+        WaysOut {
+            w,
+            parts,
+            low,
+            high,
+            shut: HashSet::new(),
+        }
+    }
+
+    /// Down from `end` through the building's full blocks, and from there through natural ground.
+    pub(crate) fn from(&mut self, end: Pos) -> bool {
+        for k in 0..=MAX_DROP {
+            let at = [end[0], end[1] - k, end[2]];
+            let full = |id: &str| super::net_hub::full_block(id);
+            if k > 0 && !(self.parts.contains(&at) && self.w.block(at).id().is_some_and(full)) {
+                break;
+            }
+            if SIDES.iter().any(|&d| self.leads_out(add(at, d))) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn buried_ground(&self, p: Pos) -> bool {
+        !self.parts.contains(&p)
+            && self.w.block(p).id().is_some_and(is_ground)
+            && SIDES
+                .iter()
+                .all(|&d| self.w.block(add(p, d)).id().is_some())
+    }
+
+    fn leads_out(&mut self, start: Pos) -> bool {
+        let mut seen = HashSet::new();
+        let mut open = vec![start];
+        while let Some(p) = open.pop() {
+            if self.shut.contains(&p) || seen.contains(&p) || !self.buried_ground(p) {
+                continue;
+            }
+            if p[1] < self.low[1]
+                || [0, 2]
+                    .iter()
+                    .any(|&i| p[i] < self.low[i] || p[i] > self.high[i])
+            {
+                return true;
+            }
+            seen.insert(p);
+            // Down last, so it is looked at first: most buildings have no cellar.
+            open.extend(SIDES.iter().rev().map(|&d| add(p, d)));
+        }
+        self.shut.extend(seen);
+        false
+    }
+}
+
 /// What decides whether a cable may go into a cell.
 pub(crate) struct Ground<'a> {
     camp: &'a Camp,
@@ -262,6 +337,12 @@ impl<'a> Ground<'a> {
         if self.ends.contains(&p) {
             return id.is_none_or(|id| !super::site::is_protected(&id, false));
         }
+        // Through the foundation, also where a cellar shows its wall: a cable is a full block too.
+        if self.drops.contains(&p) {
+            return id.is_some_and(|id| {
+                super::net_hub::full_block(&id) && !super::site::is_protected(&id, false)
+            });
+        }
         // Buried on every side: a slab or stair on a wall or a roof counts as road, its wall must not.
         let bare = |d: Pos| {
             matches!(
@@ -271,11 +352,6 @@ impl<'a> Ground<'a> {
         };
         if SIDES.into_iter().any(bare) {
             return false;
-        }
-        if self.drops.contains(&p) {
-            return id.is_some_and(|id| {
-                super::net_hub::full_block(&id) && !super::site::is_protected(&id, false)
-            });
         }
         if self.parts.contains(&p) {
             return false;

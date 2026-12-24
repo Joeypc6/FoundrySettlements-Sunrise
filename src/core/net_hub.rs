@@ -328,17 +328,7 @@ impl Camp {
         }
         let claim = Claim::of(self);
         let by_station = beside(station);
-        // Whether a cable can go from under the cell straight down to natural ground.
-        let way_out = |below: Pos| {
-            let cell = |k: i32| step(below, [0, -k, 0]);
-            let buried = |p: Pos| {
-                w.block(p).id().is_some_and(full_block)
-                    && beside(p).iter().all(|&s| w.block(s).id().is_some())
-            };
-            (1..=super::net_road::MAX_DROP)
-                .take_while(|&k| buried(cell(k)))
-                .any(|k| !parts.contains(&cell(k)))
-        };
+        let mut ways = super::net_road::WaysOut::new(w, &parts);
         let mut best: Option<((bool, bool, bool, bool, bool, i32, usize, Pos), Pos)> = None;
         for (rank, dy) in [0, -1, 1, -2, 2].into_iter().enumerate() {
             for dx in -REACH..=REACH {
@@ -351,7 +341,7 @@ impl Camp {
                         continue;
                     }
                     let score = (
-                        !way_out(below),
+                        !ways.from(below),
                         !floor.contains(&below),
                         !(1..=6).any(|k| parts.contains(&step(c, [0, k, 0]))),
                         by_station.contains(&c),
