@@ -121,6 +121,7 @@ fn rich_fixture() -> (Camp, Live, Vec<Screen>) {
         died: 3 * crate::core::thoughts::DAY,
         buried: 0,
         hut: Some(graveyard),
+        body: None,
     });
 
     let live = Live {
@@ -354,7 +355,7 @@ fn graveyard_states() -> Vec<(String, View)> {
         let id = colonist.id;
         let grave = [3 + i as i32, 64, 0];
         bodies.push(camp.died(id, "a fall", grave, 5 + i as u64).expect("a body"));
-        camp.burials.push(Burial { name: name.into(), grave, died: 5 + i as u64, buried: 0, hut: Some(yard) });
+        camp.burials.push(Burial { name: name.into(), grave, died: 5 + i as u64, buried: 0, hut: Some(yard), body: None });
     }
     for corpse in &mut camp.corpses {
         corpse.placed = true;

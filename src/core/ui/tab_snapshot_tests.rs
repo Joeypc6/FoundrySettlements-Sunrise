@@ -43,7 +43,7 @@ fn fixture() -> Fixture {
     let tailor = hut(&mut camp, Work::Tailor);
     let graveyard = hut(&mut camp, Work::Haul);
     camp.workplaces.last_mut().unwrap().building = "graveyard".into();
-    camp.burials.push(crate::core::corpses::Burial { name: "Ada".into(), grave: [3, 64, 0], died: 3 * crate::core::thoughts::DAY, buried: 0, hut: Some(graveyard) });
+    camp.burials.push(crate::core::corpses::Burial { name: "Ada".into(), grave: [3, 64, 0], died: 3 * crate::core::thoughts::DAY, buried: 0, hut: Some(graveyard), body: None });
     let live = Live { health: vec![(worker, 14.0, 20.0)], stock: [("minecraft:bread".to_owned(), 12)].into_iter().collect(), ..Default::default() };
     let mut screens = vec![Screen::Hut(farm), Screen::Colonist(worker)];
     screens.extend((0..5).map(|t| Screen::HutTab(farm, t)));

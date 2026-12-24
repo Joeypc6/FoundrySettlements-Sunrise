@@ -103,7 +103,7 @@ fn a_corpse_rots_fresh_rotting_dessicated_then_is_gone() {
 #[test]
 fn cold_stops_the_rot_and_warmth_runs_it_at_the_ledger_rate() {
     assert_eq!((perish::rate(-5.0), perish::rate(0.0), perish::rate(5.0), perish::rate(20.0)), (0.0, 0.0, 0.5, 1.0));
-    let mut c = Corpse { id: 1, name: "x".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: [0, 64, 0], rot: 0.0, placed: true, last: 0, apparel: vec![], gear: vec![], gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None, ops: Vec::new(), cut: None, dont_strip: None };
+    let mut c = Corpse { id: 1, name: "x".into(), origin: Origin::Colonist, human: true, faction: None, died: 0, pos: [0, 64, 0], rot: 0.0, placed: true, last: 0, apparel: vec![], gear: vec![], gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None, ops: Vec::new(), cut: None, dont_strip: None, exhumed: false };
     c.advance(0.0, 100 * DAY);
     assert_eq!(c.rot, 0.0);
     c.advance(0.5, (corpses::FRESH_DAYS * DAY as f32) as u64);
@@ -336,7 +336,7 @@ fn corpses_and_burials_survive_a_save_and_old_saves_load() {
     let (mut m, mut camp, _) = grave_setup();
     lay(&mut camp, &mut m, [8, 64, 8]);
     camp.corpses[0].rot = 1.3;
-    camp.burials.push(corpses::Burial { name: "Bram".into(), grave: [1, 64, 1], died: 5, buried: 9, hut: Some(40) });
+    camp.burials.push(corpses::Burial { name: "Bram".into(), grave: [1, 64, 1], died: 5, buried: 9, hut: Some(40), body: None });
     let v = serde_json::to_value(&camp).unwrap();
     let back: Camp = serde_json::from_value(v.clone()).unwrap();
     assert_eq!(back.corpses, camp.corpses);
@@ -719,4 +719,78 @@ fn the_corpse_window_toggles_the_rule_and_dont_strip() {
     camp.set_corpse_dont_strip(body, false);
     let rows = view(&camp);
     assert!(rows.contains(&Click::StripRule { on: true }) && rows.contains(&Click::DontStrip { corpse: body, on: true }));
+}
+
+/// The dressed body of `dressed_death`, buried by colonist 0 in a grave block at `[6, 64, 3]`.
+fn bury_the_dressed(camp: &mut Camp, m: &mut Mock) -> Pos {
+    let grave = [6, 64, 3];
+    m.blocks.insert(grave, solid(GRAVE));
+    dressed_death(camp, m);
+    m.pos.insert(camp.colonists[0].id, [4.5, 64.0, 4.5]);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    assert!(run(camp, m, 600, |c, _| c.corpses.is_empty()), "{}", camp.colonists[0].status);
+    grave
+}
+
+#[test]
+fn burial_then_exhuming_gives_each_gear_item_exactly_once() {
+    use crate::core::body::{Kind, Side, State};
+    let (mut m, mut camp) = setup(2);
+    let arm = camp.colonists[1].body.find(Kind::Arm, Side::Left).unwrap();
+    camp.colonists[1].body.parts[arm].state = State::Missing;
+    let name = camp.colonists[1].name.clone();
+    let grave = bury_the_dressed(&mut camp, &mut m);
+    let kept = camp.burials[0].body.as_deref().expect("the record keeps the body").clone();
+    rot_pass(&mut camp, &mut m, DAY);
+    assert!(camp.corpses.is_empty() && camp.burials.len() == 1, "a standing grave keeps its body");
+
+    m.blocks.remove(&grave);
+    rot_pass(&mut camp, &mut m, perish::PASS);
+    rot_pass(&mut camp, &mut m, perish::PASS);
+    assert!(camp.burials.is_empty());
+    assert_eq!(camp.corpses.len(), 1, "one body, once");
+    let c = &camp.corpses[0];
+    assert_eq!((c.id, c.name.as_str(), c.stage()), (kept.id, name.as_str(), kept.stage()));
+    let snap = c.snapshot.as_ref().expect("snapshot");
+    assert_eq!(snap.colonist.body.parts[arm].state, State::Missing);
+    assert!(c.gear.is_empty() && c.apparel.is_empty(), "what fell at the burial stays fallen");
+    let mut dropped: Vec<&str> = m.dropped_gear.iter().map(|(i, ..)| i.as_str()).collect();
+    dropped.sort_unstable();
+    let shirt = GarmentKind::Shirt.item_id(Material::Wool);
+    let mut want = vec![shirt.as_str(), "minecraft:iron_chestplate", "minecraft:iron_sword", "minecraft:shield"];
+    want.sort_unstable();
+    assert_eq!(dropped, want);
+    assert!(camp.memorials.iter().any(|x| x.name == name && x.buried.is_none()));
+}
+
+#[test]
+fn an_exhumed_body_can_be_revived_and_is_not_buried_again_by_itself() {
+    let (mut m, mut camp) = setup(2);
+    let grave = bury_the_dressed(&mut camp, &mut m);
+    let id = camp.burials[0].body.as_ref().unwrap().id;
+    assert!(camp.can_revive_corpse(id).is_err(), "a buried body is out of reach");
+    m.blocks.remove(&grave);
+    rot_pass(&mut camp, &mut m, perish::PASS);
+    camp.corpse_pass(&mut m);
+    assert!(camp.corpses[0].placed);
+    assert!(camp.can_revive_corpse(id).is_ok());
+    m.blocks.insert([8, 64, 3], solid(GRAVE));
+    assert!(!run(&mut camp, &mut m, 600, |c, _| c.corpses.is_empty()), "nobody takes it back to a grave");
+    let out = camp.revive_corpse(id, 0xD, m.time, &mut m).expect("revived");
+    assert_eq!(camp.colonists.len(), 2);
+    assert!(camp.colonists.iter().any(|c| c.id == out.id));
+}
+
+#[test]
+fn a_grave_saved_without_its_body_loads_and_stays_shut() {
+    let (mut m, mut camp) = setup(2);
+    let grave = bury_the_dressed(&mut camp, &mut m);
+    let mut val: serde_json::Value = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert!(val["burials"][0].as_object_mut().unwrap().remove("body").is_some());
+    let mut camp: Camp = serde_json::from_str(&val.to_string()).unwrap();
+    assert!(camp.burials[0].body.is_none());
+    m.blocks.remove(&grave);
+    rot_pass(&mut camp, &mut m, perish::PASS);
+    assert!(camp.corpses.is_empty());
+    assert_eq!(camp.burials.len(), 1);
 }

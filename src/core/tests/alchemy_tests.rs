@@ -43,7 +43,7 @@ fn brewing(camp: &Camp) -> bool {
 fn the_order_brews_one_medicine_from_its_recorded_ingredients() {
     let mut m = Mock::default();
     let mut camp = brewery(&mut m);
-    camp.order_part("medicine", 1).unwrap();
+    camp.order_part("brewed_medicine", 1).unwrap();
     assert!(
         run(&mut camp, &mut m, 8000, |_, m| in_stock(
             m,
@@ -68,14 +68,14 @@ fn the_order_brews_one_medicine_from_its_recorded_ingredients() {
 fn a_missing_mod_or_ingredient_names_the_blocker() {
     let mut m = Mock::default();
     let mut camp = brewery(&mut m);
-    let brew = fabrication::product(INDUSTRIAL_MEDICINE).unwrap();
+    let brew = fabrication::find("brewed_medicine").unwrap();
     m.containers.get_mut(&STOCK).unwrap().remove(SLATE);
     let gap = camp.fabrication_gap(brew, &m.containers[&STOCK]);
     assert_eq!(gap, Some(Reason::WaitingFor(SLATE.into()).line()));
     m.installed.clear();
     camp.plan(&m);
     assert_eq!(
-        camp.order_part("medicine", 1),
+        camp.order_part("brewed_medicine", 1),
         Err(Refusal::NeedsBloodMagic)
     );
     assert_eq!(
@@ -88,13 +88,13 @@ fn a_missing_mod_or_ingredient_names_the_blocker() {
 fn a_cancelled_brew_uses_nothing_up() {
     let mut m = Mock::default();
     let mut camp = brewery(&mut m);
-    camp.order_part("medicine", 1).unwrap();
+    camp.order_part("brewed_medicine", 1).unwrap();
     assert!(
         run(&mut camp, &mut m, 8000, |c, _| brewing(c)),
         "{}",
         camp.colonists[0].status
     );
-    camp.unorder_part("medicine", 1);
+    camp.unorder_part("brewed_medicine", 1);
     run(&mut camp, &mut m, 4000, |_, _| false);
     assert_eq!(
         (
@@ -110,7 +110,7 @@ fn a_cancelled_brew_uses_nothing_up() {
 fn a_reload_mid_brew_makes_no_second_medicine() {
     let mut m = Mock::default();
     let mut camp = brewery(&mut m);
-    camp.order_part("medicine", 1).unwrap();
+    camp.order_part("brewed_medicine", 1).unwrap();
     assert!(
         run(&mut camp, &mut m, 8000, |c, _| brewing(c)),
         "{}",

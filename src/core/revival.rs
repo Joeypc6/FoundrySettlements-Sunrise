@@ -9,12 +9,14 @@
 use super::body::Rng;
 use super::camp::{Camp, Colonist, idle};
 use super::corpses::{BLOCK, Corpse, Stage};
+use super::kinship;
 use super::people::EventKind;
 use super::rules::Rules;
 use super::thoughts::{DAY, DEFAULT_MULT, ThoughtDef};
 use super::{ColonistId, Line, Pos, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// The revival serum item id (max stack 1, one-use).
 pub const SERUM_ITEM: &str = "foundry_settlements:revival_serum";
@@ -236,6 +238,9 @@ pub struct DeadColonist {
     /// Bond scores other colonists held toward this colonist at death (`(other_id, score)`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub peer_bonds: Vec<(u32, i32)>,
+    /// Their lover at death (the tie itself ends with the death).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lover: Option<u32>,
 }
 
 /// Why a corpse could not be revived.
@@ -523,16 +528,27 @@ impl Camp {
         colonist.thoughts.add_def(&BACK_FROM_THE_DEAD, BACK_FROM_THE_DEAD.raw, now, &traits, None);
         colonist.memory.record(now, EventKind::Welcomed);
 
-        // Restore peer bonds and cheer bonded colonists.
+        // Restore peer bonds and cheer friends, and the lover whatever their score.
+        let mut cheered: BTreeSet<u32> = snap.lover.into_iter().collect();
         for (other_id, score) in snap.peer_bonds {
             if let Some(other) = self.colonists.iter_mut().find(|c| c.id.0 == other_id) {
                 other.bonds.colonists.insert(id.0, score);
                 if score > 0 {
-                    let o_traits = other.traits.clone();
-                    other.thoughts.add_def(&REVIVED_LOVED_ONE, REVIVED_LOVED_ONE.raw, now, &o_traits, None);
+                    cheered.insert(other_id);
                 }
             }
         }
+        for other in self.colonists.iter_mut().filter(|c| cheered.contains(&c.id.0)) {
+            let o_traits = other.traits.clone();
+            other.thoughts.add_def(&REVIVED_LOVED_ONE, REVIVED_LOVED_ONE.raw, now, &o_traits, None);
+        }
+        // The couple stands again when neither has a new lover.
+        if let Some(lover) = snap.lover.map(ColonistId) {
+            if self.index(lover).is_some() && !kinship::has_lover(&self.kin, lover) && !kinship::has_lover(&self.kin, id) {
+                self.kin.push(kinship::Tie { a: id, b: lover, kind: kinship::TieKind::Lover });
+            }
+        }
+        self.rt.revival_bursts.push(pos);
 
         // Update memorial entry to note revival.
         if let Some(m) = self.memorials.iter_mut().rev().find(|m| m.name == name && m.died == died_at && m.revived.is_none()) {

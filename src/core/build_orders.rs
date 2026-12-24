@@ -296,7 +296,7 @@ mod tests {
     fn deconstruct_refuses_hut_town_hall_grave_protected_and_outside_claim() {
         let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
         camp.hall = Some([0, 64, 0]);
-        camp.burials.push(corpses::Burial { name: "Ada".into(), grave: [2, 64, 0], died: 0, buried: 0, hut: None });
+        camp.burials.push(corpses::Burial { name: "Ada".into(), grave: [2, 64, 0], died: 0, buried: 0, hut: None, body: None });
         let hut_id = camp.place_order(super::super::blueprint::hut(Work::Farm, 1), [10, 64, 0], 0, None, &[], None).unwrap();
         camp.finish_order(hut_id, 1);
         let claim = Claim::of(&camp);

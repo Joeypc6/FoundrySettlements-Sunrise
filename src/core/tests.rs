@@ -189,6 +189,9 @@ struct Mock {
     /// B-corpses: what was dropped off bodies as (item, tainted, where), gravestones laid, gear forgotten.
     dropped_gear: Vec<(String, bool, Pos)>,
     gravestones: Vec<(Pos, u8)>,
+    /// Game light by cell (unset: unknown) and the revival bursts shown.
+    light: HashMap<Pos, u8>,
+    bursts: Vec<Pos>,
     /// MB1: where the leader is, peaceful difficulty, blows between colonists and on the leader,
     /// fires lit, colonists dismissed.
     leader: Option<Vec3>,
@@ -676,6 +679,12 @@ impl World for Mock {
         self.dropped_gear.extend(apparel.iter().map(|g| (super::wardrobe::item_of(g), g.tainted, at)));
         self.dropped_gear.extend(gear.iter().map(|g| (g.item.clone(), g.tainted, at)));
         Ok(())
+    }
+    fn light_level(&self, p: Pos) -> Option<u8> {
+        self.light.get(&p).copied()
+    }
+    fn revival_burst(&mut self, pos: Pos) {
+        self.bursts.push(pos);
     }
     fn lay_grave(&mut self, pos: Pos, facing: u8, name: &str, day: u64) -> Result<(), Reason> {
         self.inscribed.push((name.to_owned(), day));

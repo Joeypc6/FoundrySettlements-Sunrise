@@ -1953,6 +1953,11 @@ impl World for SunriseWorld<'_, '_> {
         Ok(())
     }
 
+    fn revival_burst(&mut self, pos: Pos) {
+        let level = self.level;
+        super::revival::celebrate(&mut **self.host.get_mut(), level, pos);
+    }
+
     fn lay_grave(&mut self, pos: Pos, facing: u8, name: &str, day: u64) -> Result<(), Reason> {
         let state = {
             let host = self.host.borrow();

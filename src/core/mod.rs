@@ -1200,6 +1200,8 @@ pub trait World {
     fn spill_gear(&mut self, _key: u128, _at: Pos, _apparel: &[garments::Garment], _gear: &[corpses::Gear]) -> Result<(), Reason> {
         Err(Reason::Refused("dropping unsupported".into()))
     }
+    /// The particles and chime of a revival at `pos`.
+    fn revival_burst(&mut self, _pos: Pos) {}
     /// Sets a named gravestone at `pos` facing `facing` (0 south, 1 west, 2 north, 3 east).
     fn lay_grave(&mut self, _pos: Pos, _facing: u8, _name: &str, _day: u64) -> Result<(), Reason> {
         Err(Reason::Refused("gravestones unsupported".into()))

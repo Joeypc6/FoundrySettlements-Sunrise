@@ -97,7 +97,7 @@ impl Camp {
             for item in w.container(pos).unwrap_or_default().into_keys() {
                 // A station's raw items are its input.
                 let edible = nutrition(&item).is_some() && (!station || is_prepared(&item));
-                if edible && self.available(w, pos, &item) > 0 && !self.rotten_in(pos, &item, now) {
+                if edible && self.available(w, pos, &item) > 0 && self.seed_spare(w, &item) > 0 && !self.rotten_in(pos, &item, now) {
                     if carrier.and_then(|c| self.index(c)).is_some_and(|i| super::infest::forbids(self, &self.colonists[i], pos)) {
                         self.rt.hive_hid.borrow_mut().insert(item.clone());
                         continue;

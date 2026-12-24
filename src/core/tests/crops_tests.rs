@@ -266,3 +266,45 @@ fn healing_herb_requires_skill_and_harvests_medicine() {
     m.blocks.insert([2, 64, 2], BlockView::Block { id: herb.id.into(), mature: true });
     assert!(run(&mut camp, &mut m, 600, |camp, m| m.containers[&STOCK].get(herb.produce).copied().unwrap_or(0) > 0 || camp.colonists.iter().any(|c| m.cargo(c.id).get(herb.produce).copied().unwrap_or(0) > 0)));
 }
+
+#[test]
+fn a_farm_keeps_four_of_each_seed_out_of_meals() {
+    for (farm, have) in [(true, 6), (false, 6), (true, 4)] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        if farm {
+            camp.add_zone(ZoneKind::Farm, [2, 63, 2], [2, 64, 2]).unwrap();
+        }
+        stock(&mut m, "minecraft:potato", have);
+        for _ in 0..20 {
+            camp.colonists[0].hunger = 5.0;
+            camp.colonists[0].saturation = 0.0;
+            run(&mut camp, &mut m, 200, |_, _| false);
+        }
+        let left = total(&m, "minecraft:potato");
+        match (farm, have) {
+            (true, 6) => assert_eq!(left, crops::SEED_RESERVE, "eats only the surplus"),
+            (true, _) => assert_eq!(left, 4, "the reserve is not eaten, even when starving"),
+            _ => assert!(left < crops::SEED_RESERVE, "no field, no reserve: {left} left"),
+        }
+    }
+}
+
+#[test]
+fn a_cook_loads_only_the_seeds_above_the_reserve() {
+    for (have, want) in [(4, 0), (6, 2)] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        camp.add_zone(ZoneKind::Farm, [2, 63, 2], [2, 64, 2]).unwrap();
+        let smoker = [3, 64, 3];
+        m.blocks.insert(smoker, BlockView::Block { id: "minecraft:smoker".into(), mature: false });
+        m.containers.insert(smoker, Counts::new());
+        stock(&mut m, "minecraft:potato", have);
+        stock(&mut m, "minecraft:coal", 2);
+        camp.colonists[0].hunger = crate::core::camp::FULL;
+        run(&mut camp, &mut m, 600, |_, _| false);
+        let loaded = m.containers[&smoker].get("minecraft:potato").copied().unwrap_or(0);
+        assert_eq!(loaded, want, "{have} potatoes in stock");
+        assert!(in_stock(&m, "minecraft:potato") >= crops::SEED_RESERVE);
+    }
+}
