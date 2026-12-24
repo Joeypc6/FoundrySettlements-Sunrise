@@ -162,8 +162,6 @@ A tutorial for playing with Carry On, Traveler's Titles, Jade and Frontier is pl
 
 - [MineColonies](https://github.com/ldtteam/minecolonies) by ldtteam and the MineColonies contributors, GPL-3.0:
   buildings, citizen models and window art
-- [Tinkers' Construct](https://github.com/SlimeKnights/TinkersConstruct), Copyright (c) 2022 SlimeKnights, MIT
-  ([licence](LICENSE-TinkersConstruct.txt)): base textures for the melee weapons, recoloured
 - [GregTech 5 Unofficial](https://github.com/GTNewHorizons/GT5-Unofficial): reference figures for power and batteries
 
 ## Building
