@@ -19,12 +19,12 @@ pub enum StaffingEvent {
 }
 
 pub fn is_mining_site(building_id: &str) -> bool {
-    matches!(building_id, "mine" | "quarry")
+    super::mine_site::digs(building_id)
 }
 
 pub fn has_mining_site(camp: &Camp) -> bool {
     camp.zones.iter().any(|zone| zone.kind == ZoneKind::Mine)
-        || camp.workplaces.iter().any(|w| is_mining_site(w.building_id()))
+        || camp.workplaces.iter().any(|w| is_mining_site(w.building_id()) && !super::quarry::spent(camp, w))
         || camp.orders.iter().any(|o| !o.done && !o.ghosts && o.blueprint.building_id().is_some_and(|b| is_mining_site(&b)))
 }
 

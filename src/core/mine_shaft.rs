@@ -6,9 +6,9 @@
 
 use super::blueprint;
 use super::camp::{Camp, Workplace, ZoneKind};
-use super::jobs::{Action, Detail, Job, JobKey, REACH2, Stage, dig_ticks, dig_tool};
+use super::jobs::{Job, REACH2, Stage};
 use super::mine_hazard::Hazard;
-use super::mine_site::{self, SiteState, State, Stop, Want};
+use super::mine_site::{self, SiteState, State, Stop, Want, push_dig, push_set};
 use super::{BlockView, Counts, Pos, Reason, ToolKind, World};
 
 /// Blocks between the floors of two levels.
@@ -24,18 +24,8 @@ const VEINS: usize = 32;
 const DUG: usize = 128;
 /// Ticks before a level with nothing to do is looked at again.
 const REVISIT: u64 = 6000;
-const PLACE_TICKS: u32 = 8;
 
 type Dir = [i32; 2];
-
-fn name(d: Dir) -> &'static str {
-    match d {
-        [0, -1] => "north",
-        [1, 0] => "east",
-        [0, 1] => "south",
-        _ => "west",
-    }
-}
 
 fn dir_of(name: &str) -> Option<Dir> {
     match name {
@@ -220,40 +210,6 @@ fn ore(id: &str) -> bool {
     super::ores::is_ore_block(id) || super::work::is_ore(id)
 }
 
-fn push(board: &mut Vec<Job>, key: JobKey, at: Pos, detail: Detail) {
-    if !board.iter().any(|j| j.key == key) {
-        board.push(Job {
-            key,
-            at,
-            urgent: false,
-            detail,
-        });
-    }
-}
-
-fn push_dig(w: &dyn World, board: &mut Vec<Job>, p: Pos) {
-    let block = w.block(p);
-    let id = block.id().unwrap_or("");
-    push(
-        board,
-        JobKey::Dig { pos: p },
-        p,
-        Detail::Dig {
-            tool: dig_tool(id),
-            ticks: dig_ticks(id),
-        },
-    );
-}
-
-fn push_set(board: &mut Vec<Job>, p: Pos, want: Want) {
-    push(
-        board,
-        JobKey::MineSet { pos: p },
-        p,
-        Detail::MineSet { want },
-    );
-}
-
 /// Boxes whose air is the colony's own: the mine building and marked mines.
 fn boxes(camp: &Camp, wp: &Workplace) -> Vec<(Pos, Pos)> {
     let home = camp
@@ -278,8 +234,13 @@ fn within(boxes: &[(Pos, Pos)], p: Pos) -> bool {
 
 pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
     let sites: Vec<Workplace> = mines(camp).cloned().collect();
-    camp.mine_sites
-        .retain(|s| sites.iter().any(|m| m.id == s.workplace));
+    let dug: Vec<u32> = camp
+        .workplaces
+        .iter()
+        .filter(|p| mine_site::digs(p.building_id()))
+        .map(|p| p.id)
+        .collect();
+    camp.mine_sites.retain(|s| dug.contains(&s.workplace));
     for wp in sites {
         mine_site::plan_hauls(camp, w, &wp, board);
         if camp
@@ -560,25 +521,6 @@ pub(crate) fn dig_stand(camp: &Camp, w: &dyn World, p: Pos) -> Option<Pos> {
     })
 }
 
-fn set_stage(shaft: &Shaft, pos: Pos, stand: Pos, want: Want, item: String) -> Stage {
-    let props = if want == Want::Ladder {
-        vec![("facing".to_owned(), name(shaft.facing).to_owned())]
-    } else {
-        Vec::new()
-    };
-    Stage::timed(
-        stand,
-        Action::Place {
-            pos,
-            item: item.clone(),
-            block: item,
-            yaw: None,
-            props,
-        },
-        PLACE_TICKS,
-    )
-}
-
 /// The ladder that goes up in the same trip as the dig of the shaft cell `p`; its supply stage
 /// is added to `stages`, so a mine without ladders is not dug.
 pub(crate) fn ladder_for(
@@ -596,7 +538,7 @@ pub(crate) fn ladder_for(
         return Ok(None);
     };
     let item = mine_site::supply(camp, w, Want::Ladder, p, cargo, stages, reserved)?;
-    Ok(Some(set_stage(&shaft, p, stand, Want::Ladder, item)))
+    Ok(Some(mine_site::set_stage(p, stand, item, Some(shaft.facing))))
 }
 
 pub(crate) fn stage_set(
@@ -612,7 +554,8 @@ pub(crate) fn stage_set(
         return Err(Reason::Refused("not a mine cell".into()));
     };
     let item = mine_site::supply(camp, w, want, p, cargo, stages, reserved)?;
-    stages.push(set_stage(&shaft, p, stand, want, item));
+    let facing = (want == Want::Ladder).then_some(shaft.facing);
+    stages.push(mine_site::set_stage(p, stand, item, facing));
     Ok(())
 }
 

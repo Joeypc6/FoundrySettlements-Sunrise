@@ -27,6 +27,7 @@ pub mod faction_demand;
 pub mod graveyard;
 pub mod hut;
 mod mine;
+mod quarry;
 pub mod ids;
 pub mod lane_c;
 pub mod layout;

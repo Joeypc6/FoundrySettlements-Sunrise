@@ -1,5 +1,5 @@
 //! What a mine building (#687) and a quarry (#688) share: what a planned cell needs, what may be
-//! dug, stops, the saved state, supplies and the hut chest that haulers empty.
+//! dug, its jobs, stops, the saved state, supplies and the hut chest that haulers empty.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -7,12 +7,13 @@ use serde::{Deserialize, Serialize};
 
 use super::camp::{BuildOrder, Camp, Workplace};
 use super::claims::Claim;
-use super::jobs::{Action, Detail, Job, JobKey, Stage};
+use super::jobs::{Action, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
 use super::mine_hazard::{self, Hazard};
 use super::{BlockView, ColonistId, Counts, Face, Pos, Reason, ToolKind, World};
 
 /// Supplies taken in one trip to the stock.
 const BATCH: u32 = 8;
+const PLACE_TICKS: u32 = 8;
 
 /// What a planned cell holds once it is done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +22,9 @@ pub enum Want {
     Ladder,
     Support,
     Torch,
+    /// A fence gate in a gap of a quarry's fence.
+    Gate,
+    Fence,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +63,15 @@ pub struct SiteState {
     /// Levels (bit `level - 1`) with nothing to do until `revisit`.
     pub resting: u8,
     pub revisit: u64,
+    /// A quarry's worked layer, from 0 at the top, and how many of its cells are open.
+    pub layer: u8,
+    pub done: u32,
+    /// The player paused the quarry.
+    pub paused: bool,
+    /// The layers the player wants dug; 0 takes the quarry's full depth.
+    pub lowest: u8,
+    /// Fenced in for good: no one works it.
+    pub closed: bool,
 }
 
 impl SiteState {
@@ -123,6 +136,8 @@ pub fn state(w: &dyn World, p: Pos, want: Want) -> State {
         Want::Ladder => id == "minecraft:ladder",
         Want::Support => id.ends_with("_planks"),
         Want::Torch => torch(id),
+        Want::Gate => id.ends_with("_fence_gate") || id.ends_with("_fence"),
+        Want::Fence => id.ends_with("_fence"),
     };
     match (done, open, want) {
         (true, ..) => State::Done,
@@ -221,6 +236,8 @@ pub(crate) fn is_supply(item: &str) -> bool {
     item == "minecraft:ladder"
         || item == "minecraft:torch"
         || item.ends_with("_planks")
+        || item.ends_with("_fence")
+        || item.ends_with("_fence_gate")
         || ToolKind::Pickaxe.matches(item)
         || ToolKind::Shovel.matches(item)
         || super::perish::is_food(item)
@@ -231,6 +248,8 @@ fn wanted(want: Want, item: &str) -> bool {
         Want::Ladder => item == "minecraft:ladder",
         Want::Torch => item == "minecraft:torch",
         Want::Support => item.ends_with("_planks"),
+        Want::Gate => item.ends_with("_fence_gate"),
+        Want::Fence => item.ends_with("_fence"),
         Want::Open => false,
     }
 }
@@ -251,6 +270,8 @@ pub(crate) fn supply(
     let missing = Reason::WaitingFor(match want {
         Want::Ladder => "minecraft:ladder".to_owned(),
         Want::Torch => "minecraft:torch".to_owned(),
+        Want::Gate => "minecraft:oak_fence_gate".to_owned(),
+        Want::Fence => "minecraft:oak_fence".to_owned(),
         _ => "minecraft:oak_planks".to_owned(),
     });
     let Some((src, item)) = camp.source_where(w, near, |k| wanted(want, k)) else {
@@ -271,6 +292,73 @@ pub(crate) fn supply(
     stages.push(camp.supply_take_stage(w, src, item.clone(), n));
     reserved.push((src, item.clone(), n));
     Ok(item)
+}
+
+/// Whether the building `id` is a place miners dig from.
+pub(crate) fn digs(id: &str) -> bool {
+    id == "mine" || super::quarry::is_quarry(id)
+}
+
+fn push(board: &mut Vec<Job>, key: JobKey, at: Pos, detail: Detail) {
+    if !board.iter().any(|j| j.key == key) {
+        board.push(Job {
+            key,
+            at,
+            urgent: false,
+            detail,
+        });
+    }
+}
+
+pub(crate) fn push_dig(w: &dyn World, board: &mut Vec<Job>, p: Pos) {
+    let block = w.block(p);
+    let id = block.id().unwrap_or("");
+    push(
+        board,
+        JobKey::Dig { pos: p },
+        p,
+        Detail::Dig {
+            tool: dig_tool(id),
+            ticks: dig_ticks(id),
+        },
+    );
+}
+
+pub(crate) fn push_set(board: &mut Vec<Job>, p: Pos, want: Want) {
+    push(
+        board,
+        JobKey::MineSet { pos: p },
+        p,
+        Detail::MineSet { want },
+    );
+}
+
+pub(crate) fn compass(d: [i32; 2]) -> &'static str {
+    match d {
+        [0, -1] => "north",
+        [1, 0] => "east",
+        [0, 1] => "south",
+        _ => "west",
+    }
+}
+
+/// Setting `item` at `pos` from `stand`, turned `facing` where the block has a side.
+pub(crate) fn set_stage(pos: Pos, stand: Pos, item: String, facing: Option<[i32; 2]>) -> Stage {
+    let props = facing
+        .map(|d| ("facing".to_owned(), compass(d).to_owned()))
+        .into_iter()
+        .collect();
+    Stage::timed(
+        stand,
+        Action::Place {
+            pos,
+            item: item.clone(),
+            block: item,
+            yaw: None,
+            props,
+        },
+        PLACE_TICKS,
+    )
 }
 
 /// The chests and racks of the workplace's finished building.
@@ -307,7 +395,7 @@ pub(crate) fn unload_into(camp: &Camp, w: &dyn World, id: ColonistId, item: &str
     let wp = camp
         .workplaces
         .iter()
-        .find(|p| p.id == job && p.building_id() == "mine")?;
+        .find(|p| p.id == job && digs(p.building_id()))?;
     chests(camp, w, wp).into_iter().find(|&p| {
         camp.accepts(p, item)
             && camp.reachable(p)

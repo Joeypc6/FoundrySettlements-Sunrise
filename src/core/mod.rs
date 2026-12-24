@@ -81,6 +81,7 @@ pub mod mine_ask;
 pub mod mine_hazard;
 pub mod mine_shaft;
 pub mod mine_site;
+pub mod quarry;
 pub mod colonist_requests;
 pub mod colony_needs;
 #[cfg(test)]

@@ -315,22 +315,20 @@ fn placed_view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> (View, Ta
 }
 
 fn mining_site_view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
-    let entries: Vec<build_menu::Entry> = ["hut:mine", "hut:quarry"]
+    let entries: Vec<build_menu::Entry> = ["hut:mine", "hut:quarry", "hut:mediumquarry", "hut:largequarry"]
         .into_iter()
         .filter_map(|id| build_menu::find_entry(camp, id, |m| camp.rt.mods.iter().any(|x| x == m)))
         .collect();
-    mining_site_view_with_entries(camp, viewer, scroll, &entries)
-}
-
-fn mining_site_view_with_entries(camp: &Camp, viewer: u128, scroll: u16, entries: &[build_menu::Entry]) -> (View, Targets) {
     let manage = camp.can(viewer, Action::ManageHuts);
     let edit_perms = camp.can(viewer, Action::EditPermissions);
     let mut b = Rows::new(camp, viewer);
-    for entry in entries {
+    for entry in &entries {
         let click = Click::BuildSelect { entry_id: entry.id.clone() };
         let enabled = entry.locked.is_none() && rows_allowed(camp, viewer, &click);
         let desc = match entry.id.as_str() {
             "hut:quarry" => Txt::key("ui.foundry_settlements.build_mining_quarry_desc"),
+            "hut:mediumquarry" => Txt::key("ui.foundry_settlements.build_mining_mediumquarry_desc"),
+            "hut:largequarry" => Txt::key("ui.foundry_settlements.build_mining_largequarry_desc"),
             _ => Txt::key("ui.foundry_settlements.build_mining_mine_desc"),
         };
         let tip = entry.locked.as_ref().map(|reason| Txt::from(reason.line()));
@@ -809,24 +807,16 @@ mod tests {
     }
 
     #[test]
-    fn mining_site_view_offers_mine_and_optional_quarry() {
+    fn mining_site_view_offers_the_mine_and_the_three_quarries() {
         let camp = Camp::new(1, "Ashford", [0, 64, 0]);
         let live = Live::default();
         let (view, targets) = build::view(&camp, Screen::Build(MINING_SLOT), camp.owner, &live, 0).unwrap();
         assert_eq!(View::decode(&view.encode()), Some(view.clone()));
-        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 0)), Some(Click::BuildSelect { entry_id: "hut:mine".into() }));
-        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 2)), None);
+        for (row, id) in [(0, "hut:mine"), (2, "hut:quarry"), (4, "hut:mediumquarry"), (6, "hut:largequarry")] {
+            assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, row)), Some(Click::BuildSelect { entry_id: id.into() }), "{id}");
+        }
 
         let (_, stranger_targets) = build::view(&camp, Screen::Build(MINING_SLOT), camp.owner + 1, &live, 0).unwrap();
         assert_eq!(build::resolve(&stranger_targets, Id::new(Act::PaperRow, 0)), None);
-
-        let mine = build_menu::find_entry(&camp, "hut:mine", |_| false).unwrap();
-        let mut quarry = mine.clone();
-        quarry.id = "hut:quarry".into();
-        quarry.target = build_menu::EntryTarget::Hut { building_id: "quarry".into(), tier: 1 };
-        let (both, both_targets) = mining_site_view_with_entries(&camp, camp.owner, 0, &[mine, quarry]);
-        assert_eq!(View::decode(&both.encode()), Some(both));
-        assert_eq!(build::resolve(&both_targets, Id::new(Act::PaperRow, 0)), Some(Click::BuildSelect { entry_id: "hut:mine".into() }));
-        assert_eq!(build::resolve(&both_targets, Id::new(Act::PaperRow, 2)), Some(Click::BuildSelect { entry_id: "hut:quarry".into() }));
     }
 }

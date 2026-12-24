@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "XTX",
+    "XDX",
+    "XBX"
+  ],
+  "key": {
+    "B": "minecraft:barrel",
+    "D": "minecraft:iron_pickaxe",
+    "T": "minecraft:gold_ingot",
+    "X": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:hut_quarry",
+    "count": 1
+  }
+}

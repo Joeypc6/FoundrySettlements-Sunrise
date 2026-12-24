@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "XTX",
+    "XDX",
+    "XBX"
+  ],
+  "key": {
+    "B": "minecraft:barrel",
+    "D": "minecraft:netherite_pickaxe",
+    "T": "minecraft:gold_ingot",
+    "X": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:hut_largequarry",
+    "count": 1
+  }
+}
