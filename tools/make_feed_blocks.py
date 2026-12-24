@@ -7,6 +7,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 NS = "foundry_settlements"
 ASSETS = ROOT / "assets" / NS
+FACINGS = ("north", "east", "south", "west")
 # Dark to light.
 HAY = ((126, 96, 44), (156, 122, 58), (184, 148, 74), (208, 176, 98), (228, 202, 130))
 MAT = ((150, 136, 105), (166, 150, 113), (185, 168, 129), (197, 180, 140))
@@ -79,9 +80,17 @@ def spot():
 
 BLOCKS = {
     "feed_trough": (trough, {"particle": "prison_wood", "wood": "prison_wood", "iron": "prison_iron", "hay": "feeding_hay"}, ((1, 0, 2, 15, 9, 14),)),
-    "feeding_spot": (spot, {"particle": "feeding_hay", "wood": "prison_wood", "hay": "feeding_hay"}, ((1, 0, 1, 15, 2, 15), (5, 2, 4.5, 11, 3, 11))),
+    "feeding_spot": (spot, {"particle": "feeding_hay", "wood": "prison_wood", "hay": "feeding_hay"}, ((1, 0, 1, 15, 2, 15), (5, 2, 4.5, 11, 3, 11), (6, 3, 6, 9.5, 4, 9.5))),
     "animal_sleeping_spot": (lambda: [box((1, 0, 1), (15, 1, 15), "#mat")], {"particle": "animal_sleeping_spot", "mat": "animal_sleeping_spot"}, ((1, 0, 1, 15, 1, 15),)),
 }
+
+
+def turned(shape, quarters):
+    """The box after `quarters` turns clockwise seen from above, as the blockstates turn the model."""
+    for _ in range(quarters):
+        x0, y0, z0, x1, y1, z1 = shape
+        shape = (16 - z1, y0, x0, 16 - z0, y1, x1)
+    return [value / 16 for value in shape]
 
 
 def write_json(path, data):
@@ -96,7 +105,9 @@ def main():
             "parent": "minecraft:block/block", "textures": {key: f"{NS}:block/{value}" for key, value in textures.items()}, "elements": build()})
         path = ROOT / "data" / NS / "sunrise/block" / f"{name}.json"
         data = json.loads(path.read_text(encoding="utf-8"))
-        data["shapes"] = {"default": [[value / 16 for value in shape] for shape in shapes]}
+        by_facing = {facing: [turned(shape, quarters) for shape in shapes] for quarters, facing in enumerate(FACINGS)}
+        same = all(boxes == by_facing["north"] for boxes in by_facing.values())
+        data["shapes"] = {"default": by_facing["north"]} if same else {"properties": ["facing"], "values": by_facing}
         write_json(path, data)
     print(f"Wrote {', '.join(BLOCKS)}")
 

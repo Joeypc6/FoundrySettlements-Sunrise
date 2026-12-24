@@ -1,4 +1,6 @@
 """Contact sheets for #360 (volatile oil, trough, feeding spot, animal beds) and #388 (boss remains, guano, page icons)."""
+import json
+
 from PIL import Image, ImageDraw
 
 import model_render as render
@@ -18,6 +20,20 @@ def view(parts, size, yaw=205, pitch=30, zoom=9.0, target=(8, 5, 8)):
     for name, at in parts:
         scene.block(render.load("models/block", name), render.shift(*at))
     return scene.render(size, render.orbit(yaw, pitch, target), zoom)
+
+
+def outlined(name, facing, size=(290, 220), zoom=11.0):
+    """The placed block from straight above, with the selection boxes the player sees drawn over it."""
+    data = json.loads((render.ROOT / "data/foundry_settlements/sunrise/block" / f"{name}.json").read_text(encoding="utf-8"))["shapes"]
+    quarters = ("north", "east", "south", "west").index(facing)
+    scene = render.Scene()
+    scene.block(render.load("models/block", name), render.shift(8, 0, 8) @ render.turn("y", -90 * quarters) @ render.shift(-8, 0, -8))
+    image = scene.render(size, render.orbit(0, 90, (8, 0, 8)), zoom)
+    draw = ImageDraw.Draw(image)
+    spot = lambda x, z: (size[0] / 2 + (x * 16 - 8) * zoom, size[1] / 2 + (z * 16 - 8) * zoom)
+    for x0, _, z0, x1, _, z1 in data["default"] if "default" in data else data["values"][facing]:
+        draw.rectangle((*spot(x0, z0), *spot(x1, z1)), outline=(255, 40, 40, 255), width=2)
+    return image
 
 
 def row(cells, height, ground, ink):
@@ -84,7 +100,7 @@ def animals():
             ("animal_bed", [("animal_bed", (0, 0, 0))], 11.0, 8), ("medium_animal_bed", beds("medium_animal_bed", 2), 7.5, 16),
             ("large_animal_bed", beds("large_animal_bed", 3), 5.2, 24))], 260, ground, ink))
         strips.append(sprites(items, ground, ink))
-    top = [(name, view([(name, (0, 0, 0))], (290, 220), yaw=180, pitch=89, zoom=11.0, target=(8, 0, 8))) for name in small]
+    top = [(f"{name}, facing {facing}, outline", outlined(name, facing)) for name in small[:2] for facing in ("north", "east")]
     save("animal-art-360.png", [*strips, true_size(items), row(top, 220, LIGHT, INK), *textures([*small, "animal_bed", "medium_animal_bed_0_0", "large_animal_bed_1_1"])])
 
 
