@@ -1678,7 +1678,7 @@ impl World for SunriseWorld<'_, '_> {
         let block = self.level.brightness(host, LightLayer::Block, p)?;
         let sky = self.level.brightness(host, LightLayer::Sky, p)?;
         let darken = self.level.get_sky_darken(host).unwrap_or(0);
-        Some(block.max(sky - darken).clamp(0, 15) as u8)
+        Some(crate::core::events::daylight_level(block, sky, darken, super::crops::climate_near(p).1))
     }
 
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {

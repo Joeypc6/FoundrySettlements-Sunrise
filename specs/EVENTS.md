@@ -67,21 +67,21 @@ Each entry in `effects` is tagged by `"type"`:
   - `crates` (boolean, default `false`): when `true`, drops from overhead sky height.
   - `at` (`"edge" | "point"`, default `"edge"`).
 - **`temperature_offset`**: shifts outdoor temperature around the colony for a duration.
-  - `delta_c` (number, required): temperature shift in degrees Celsius (negative for cold snaps, positive for heat waves).
+  - `delta_c` (number, required): temperature shift in degrees Celsius (negative for cold snaps, positive for heat waves). At -10 or lower, crops under the open sky stop growing.
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 1 day).
-- **`light_offset`**: shifts effective daylight around the colony for a duration (pauses crops and cuts solar power during eclipses).
+- **`light_offset`**: shifts effective daylight within 128 blocks of the colony for a duration: crops and colonists see the darker sky, lamps still light. At -10 or lower it is an eclipse: solar panels stop and players near the colony see dark fog (the sky itself cannot be dimmed by a mod).
   - `delta` (integer `-15..=15`, required): light level offset.
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 1 day).
 - **`festival_lights`**: shows a colour-cycling light at the town hall (visual only, needs `lights_colored`; the cycle needs `lights_flicker`).
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 0.25 days).
 - **`feast`**: a free colonist hosts a gathering at the Tavern, else the Town Hall; idle colonists walk there and everyone who comes remembers it for 10 days. Colour-cycling lights mark the spot.
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 4000).
-- **`sky_lights`**: four colour-cycling lights above the colony; colonists under open sky get the night-lights mood. The schedule fires it only at night.
+- **`sky_lights`**: four colour-cycling lights above the colony; colonists under open sky get the night-lights mood. A scheduled pick waits for night; a scheduled feast waits for the evening.
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 6000).
 - **`grass_fire`**: with `chance` percent, sets fire to one tuft of grass near the colony edge, outside every claim.
 - **`wild_animal`**: tames into the herd (`change: "tame"`) or maddens (`change: "mad"`) one loaded wild animal within `radius` blocks (`1..=128`) of the town hall.
 - **`power_effect`**: disrupts the colony's electric grid.
-  - `action` (`"outage" | "short_circuit"`, required): `"outage"` pauses the electric grid while batteries hold; `"short_circuit"` sparks a small fire near an exposed power line or the event spot.
+  - `action` (`"outage" | "short_circuit"`, required): `"outage"` pauses the electric grid while batteries hold; `"short_circuit"` sparks a small fire beside an exposed power part, or burns a cable lying in water.
   - `duration_ticks` (integer, optional): outage duration override (defaults to rolled `duration` or 0.25 days).
   - `radius` (integer `1..=64`, optional): search radius for `"short_circuit"` (default `24`).
 - **`crop_effect`**: affects planted crops at the town hall or colony centre. Crops in another colony's claim are left alone.

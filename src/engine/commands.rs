@@ -941,6 +941,21 @@ fn debug_ai(host: &mut dyn ServerHost, source: &CommandSource, on: Option<bool>)
     })
 }
 
+/// `foundry debug light` (#153 test aid): what each colonist carries and the gameplay light there.
+fn debug_light(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    with_view(host, source, |camp, w| camp.light_report(w).iter().map(text).collect())
+}
+
+/// `foundry debug power` (#155 test aid): the RF converters' readouts.
+fn debug_power(host: &mut dyn ServerHost) -> Answer {
+    let lines: Vec<Text> = with_state(|state| state.power.converter_readouts(&state.rules).iter().map(text).collect());
+    let count = lines.len() as i32;
+    for line in lines {
+        say(host, line);
+    }
+    Ok(count)
+}
+
 /// `foundry debug raid tonight` (test aid): a raid waits for the next nightfall.
 fn raid_tonight(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     with_view(host, source, |camp, w| {
@@ -3370,6 +3385,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug ai", 2).executes(|host, source, _| debug_ai(host, source, None)),
         Command::op("foundry debug ai on", 2).executes(|host, source, _| debug_ai(host, source, Some(true))),
         Command::op("foundry debug ai off", 2).executes(|host, source, _| debug_ai(host, source, Some(false))),
+        Command::op("foundry debug power", 2).executes(|host, _source, _| debug_power(host)),
+        Command::op("foundry debug light", 2).executes(|host, source, _| debug_light(host, source)),
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
         Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),
         Command::op("foundry debug raid state", 2).executes(|host, source, _| raid_state(host, source)),

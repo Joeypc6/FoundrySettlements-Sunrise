@@ -16,7 +16,7 @@ use crate::core::event_registry::{
     parse_event, pick_weighted, resource_to_event_id, threat_budget,
 };
 use crate::core::events::{
-    EventState, Role, growth_stopped, is_wild_animal_spawn, wildlife_percent_at, wildlife_roll, wildlife_snapshot, wildlife_spawn_kept,
+    EventState, PlannedEvent, Role, cold_snap_centers, daylight_level, growth_stopped, in_event_box, is_wild_animal_spawn, ticks_until_its_hour, wildlife_percent_at, wildlife_roll, wildlife_snapshot, wildlife_spawn_kept,
 };
 use crate::core::factions::{FactionKind, Why};
 use crate::core::markers;
@@ -963,8 +963,8 @@ fn cooldowns_enforced_for_blight_short_circuit_and_meteorite() {
 
     camp.fire_event_by_id(&mut w, t0, "meteorite", None).unwrap();
     let meteor = reg.get("meteorite").unwrap();
-    assert!(!camp.event_def_ok(meteor, t0 + 359 * DAY));
-    assert!(camp.event_def_ok(meteor, t0 + 360 * DAY));
+    assert!(!camp.event_def_ok(meteor, t0 + 59 * DAY));
+    assert!(camp.event_def_ok(meteor, t0 + 60 * DAY), "about once a year");
 }
 
 #[test]
@@ -2266,6 +2266,39 @@ fn only_colonists_outdoors_see_the_night_lights_and_the_schedule_waits_for_night
 }
 
 #[test]
+fn a_scheduled_feast_waits_for_evening_and_an_eclipse_darkens_the_day() {
+    let mut camp = test_camp(3);
+    camp.hall = Some([0, 64, 0]);
+    camp.rt.rules.events_enabled = true;
+    let feast = camp.event_registry().get("colony_feast").unwrap().clone();
+    let lights = camp.event_registry().get("night_lights").unwrap().clone();
+    assert_eq!((ticks_until_its_hour(&feast, 1_000), ticks_until_its_hour(&feast, 12_000), ticks_until_its_hour(&feast, 17_000)), (10_000, 0, 18_000));
+    assert_eq!((ticks_until_its_hour(&lights, 1_000), ticks_until_its_hour(&lights, 15_000)), (12_000, 0));
+
+    let now = 5 * DAY;
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    camp.trade.events.next_at = now;
+    camp.trade.events.planned = Some(PlannedEvent { id: feast.id.clone(), at: now });
+    camp.events_step(&mut w, now);
+    assert!(camp.trade.events.festivals.is_empty());
+    assert_eq!(camp.trade.events.next_at, now + 11_000);
+    w.time = now + 11_000;
+    camp.events_step(&mut w, now + 11_000);
+    assert!(!camp.trade.events.festivals.is_empty(), "held that evening");
+
+    assert_eq!(daylight_level(0, 15, 0, 0), 15);
+    assert_eq!(daylight_level(0, 15, 0, -15), 0);
+    assert_eq!(daylight_level(12, 15, 0, -15), 12, "lamps still light");
+    assert!(in_event_box([128, -128], [0, 0]) && !in_event_box([129, 0], [0, 0]));
+
+    let camps = std::slice::from_ref(&camp);
+    assert!(cold_snap_centers(camps, now).is_empty());
+    let mut cold = test_camp(2);
+    cold.fire_event_by_id(&mut w, now, "cold_snap", None).unwrap();
+    assert_eq!(cold_snap_centers(std::slice::from_ref(&cold), now), vec![cold.center], "crops outside pause");
+}
+
+#[test]
 fn only_those_who_come_to_the_feast_get_its_mood() {
     let now = 5 * DAY;
     let fed = |camp: &Camp| camp.colonists.iter().filter(|c| c.thoughts.list.iter().any(|t| t.key == "attended_feast")).count();
@@ -2328,6 +2361,23 @@ fn short_circuit_and_blight_need_a_target() {
     let mut w = EventMockWorld { time: 5 * DAY, ..Default::default() };
     assert!(camp.fire_event_by_id(&mut w, 5 * DAY, "short_circuit", None).is_err());
     assert!(camp.fire_event_by_id(&mut w, 5 * DAY, "crop_blight", None).is_err());
+}
+
+#[test]
+fn a_short_circuit_burns_a_soaked_cable() {
+    let mut camp = test_camp(2);
+    let cable = [-3, 64, 0];
+    let mut blocks = std::collections::BTreeMap::from([(cable, "foundry_settlements:copper_cable_1x".to_owned())]);
+    for [x, y, z] in [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] {
+        blocks.insert([cable[0] + x, cable[1] + y, cable[2] + z], "minecraft:water".to_owned());
+    }
+    let mut w = EventMockWorld { time: 5 * DAY, blocks, ..Default::default() };
+    camp.fire_event_by_id(&mut w, 5 * DAY, "short_circuit", None).unwrap();
+    assert_eq!(w.set_blocks.get(&cable).map(String::as_str), Some("foundry_settlements:burnt_cable"));
+    let mut grid = crate::core::power::PowerGrid::default();
+    grid.set_node(cable, crate::core::power::PowerNode::from_block("foundry_settlements:copper_cable_1x", None).unwrap());
+    grid.note_burnt(cable);
+    assert_eq!(grid.repairs_in_range([0, 64, 0], 16).len(), 1, "the Electrician replaces it");
 }
 
 #[test]

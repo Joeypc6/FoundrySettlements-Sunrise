@@ -27,6 +27,7 @@ use std::time::Instant;
 const NET_LIGHTS: &str = "foundry_settlements:lights";
 const FIRE_KEEPALIVE_TICKS: i32 = 40;
 const QUEUE_CAP: usize = 512;
+const ECLIPSE_FOG: f32 = 0.2;
 
 /// Block-change notifications queued without locking `STATE`, drained on the overworld tick.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,17 +66,25 @@ struct WireLight {
     priority: u8,
 }
 
+/// A camp whose sky an event has darkened.
+#[derive(Wire, Clone, Debug, PartialEq)]
+struct WireSpot {
+    x: i32,
+    z: i32,
+}
+
 #[derive(Wire, Clone, Debug, Default, PartialEq)]
 struct LightFrame {
     enabled: bool,
     flicker: bool,
     sources: Vec<WireLight>,
+    eclipses: Vec<WireSpot>,
 }
 
 static TOKEN: OnceLock<ToClient<LightFrame>> = OnceLock::new();
 static CLIENT_LIGHTS: Mutex<Option<LightFrame>> = Mutex::new(None);
 static LAST_OFFHAND: Mutex<Option<HashMap<u128, Option<&'static str>>>> = Mutex::new(None);
-static LAST_SENT: Mutex<Option<(bool, bool, Vec<([i32; 3], u8, u8, u32)>, u64)>> = Mutex::new(None);
+static LAST_SENT: Mutex<Option<(bool, bool, Vec<([i32; 3], u8, u8, u32)>, Vec<WireSpot>, u64)>> = Mutex::new(None);
 static ELECTRIC_LANTERN_LIGHTS: Mutex<BTreeMap<u128, DynamicLight>> = Mutex::new(BTreeMap::new());
 
 fn kind_to_u8(k: LightSourceKind) -> u8 {
@@ -399,6 +408,7 @@ struct SyncSnapshot {
     visuals: Vec<DynamicLight>,
     offhands: Vec<(u128, Option<&'static str>)>,
     burning: Vec<u128>,
+    eclipses: Vec<WireSpot>,
 }
 
 fn gather_snapshot(host: &dyn ServerHost, level: LevelRef, time: u64) -> SyncSnapshot {
@@ -408,8 +418,14 @@ fn gather_snapshot(host: &dyn ServerHost, level: LevelRef, time: u64) -> SyncSna
         let mut visuals = lights::store_visual_lights(&s.lights, settings);
         let mut offhands = Vec::new();
         let mut burning = Vec::new();
+        let lit_block = |p: Pos| -> Option<String> {
+            let state = level.block_state(host, p)?;
+            let lit = host.block_states().metadata().is_some_and(|m| state.property(&*m, "lit").ok().flatten() == Some("true"));
+            lit.then(|| state.block().id(host).map(str::to_owned)).flatten()
+        };
         for camp in &s.camps {
             visuals.extend(lights::camp_colored_lights(camp, settings));
+            visuals.extend(lights::hearth_lights(camp, settings, &lit_block));
             visuals.extend(lights::festival_lights(camp, settings, time));
             for c in &camp.colonists {
                 let Some(e) = level.entity_by_uuid(host, EntityUuid(c.uuid)) else {
@@ -472,6 +488,12 @@ fn gather_snapshot(host: &dyn ServerHost, level: LevelRef, time: u64) -> SyncSna
             visuals,
             offhands,
             burning,
+            eclipses: s
+                .camps
+                .iter()
+                .filter(|c| c.event_light_offset(time) <= crate::core::events::ECLIPSE_OFFSET)
+                .map(|c| WireSpot { x: c.center[0], z: c.center[2] })
+                .collect(),
         }
     })
 }
@@ -573,8 +595,8 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         .collect();
     sig.sort_unstable();
     let Ok(mut last) = LAST_SENT.lock() else { return };
-    let changed = last.as_ref().is_none_or(|(en, fl, prev, at)| {
-        *en != snap.enabled || *fl != snap.flicker || *prev != sig || time >= at + 100 || time < *at
+    let changed = last.as_ref().is_none_or(|(en, fl, prev, dark, at)| {
+        *en != snap.enabled || *fl != snap.flicker || *prev != sig || *dark != snap.eclipses || time >= at + 100 || time < *at
     });
     if changed {
         let frame = LightFrame {
@@ -585,11 +607,12 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
             } else {
                 Vec::new()
             },
+            eclipses: snap.eclipses.clone(),
         };
         if let Err(e) = token.send_to_all(host, &frame) {
             log::warn!("foundry: dynamic lights not sent: {e:?}");
         }
-        *last = Some((snap.enabled, snap.flicker, sig, time));
+        *last = Some((snap.enabled, snap.flicker, sig, snap.eclipses, time));
     }
 }
 
@@ -613,6 +636,26 @@ pub fn visuals(host: &dyn ClientHost, event: &mut VisualsEvent<'_>) {
     }
 }
 
+/// Client: whether an eclipse darkens the sky over `camera`. Touches no server state.
+pub(crate) fn eclipsed(camera: [f64; 3]) -> bool {
+    let at = [camera[0].floor() as i32, camera[2].floor() as i32];
+    CLIENT_LIGHTS.lock().ok().is_some_and(|g| g.as_ref().is_some_and(|f| f.eclipses.iter().any(|s| crate::core::events::in_event_box(at, [s.x, s.z]))))
+}
+
+/// Client: an eclipse dims the fog and horizon; the SDK has no setter for the sky itself.
+pub fn fog_color(host: &dyn ClientHost, event: &mut ComputeFogColorEvent<'_>) {
+    if !eclipsed(event.camera) {
+        return;
+    }
+    let h: &dyn Host = host;
+    if host.local_player().and_then(|p| p.dimension(h)).is_none_or(|d| d.to_string() != DIMENSION) {
+        return;
+    }
+    for c in event.rgb.iter_mut() {
+        *c *= ECLIPSE_FOG;
+    }
+}
+
 /// Clears client and server caches (tests and world unload).
 pub fn reset() {
     if let Ok(mut g) = CLIENT_LIGHTS.lock() {
@@ -633,6 +676,14 @@ pub fn reset() {
     }
 }
 
+/// Test helper: the client state an eclipse over the camp at `center` leaves.
+#[cfg(test)]
+pub(crate) fn test_client_eclipse(center: [i32; 2]) {
+    if let Ok(mut g) = CLIENT_LIGHTS.lock() {
+        *g = Some(LightFrame { eclipses: vec![WireSpot { x: center[0], z: center[1] }], ..LightFrame::default() });
+    }
+}
+
 /// Test helper: populates client-local lights and exercises the ranking path without touching server `state`.
 #[cfg(test)]
 pub(crate) fn test_client_visuals_rank(sources: Vec<DynamicLight>, viewer: [f64; 3]) -> Vec<ColoredLight> {
@@ -640,6 +691,7 @@ pub(crate) fn test_client_visuals_rank(sources: Vec<DynamicLight>, viewer: [f64;
         enabled: true,
         flicker: true,
         sources: sources.iter().map(WireLight::from).collect(),
+        eclipses: Vec::new(),
     };
     if let Ok(mut g) = CLIENT_LIGHTS.lock() {
         *g = Some(frame);

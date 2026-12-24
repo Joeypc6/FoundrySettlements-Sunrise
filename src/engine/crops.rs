@@ -35,6 +35,7 @@ static CROP_CFG: Mutex<CropCfg> = Mutex::new(CropCfg { rebalance: true, growth_p
 static CAMP_TEMPS: Mutex<Vec<(Pos, f32, i32)>> = Mutex::new(Vec::new());
 static CAMP_DROUGHTS: Mutex<Vec<Pos>> = Mutex::new(Vec::new());
 static GROWTH_STOPS: Mutex<Vec<(Pos, u32)>> = Mutex::new(Vec::new());
+static CAMP_COLD: Mutex<Vec<Pos>> = Mutex::new(Vec::new());
 static CAMP_WILDLIFE: Mutex<(u64, Vec<(Pos, u8)>)> = Mutex::new((0, Vec::new()));
 /// Cached `ItemKey`s for survival crop seeds so `block_drops` can add wild grass seed drops
 /// without needing `&dyn Host`.
@@ -59,6 +60,7 @@ pub fn publish_climates(host: &dyn Host, level: LevelRef, camps: &[Camp], time: 
     *CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()) = temps;
     *CAMP_DROUGHTS.lock().unwrap_or_else(|e| e.into_inner()) = camps.iter().filter(|c| c.event_drought(time)).map(|c| c.center).collect();
     *CAMP_WILDLIFE.lock().unwrap_or_else(|e| e.into_inner()) = (time, wildlife_snapshot(camps, time));
+    *CAMP_COLD.lock().unwrap_or_else(|e| e.into_inner()) = crate::core::events::cold_snap_centers(camps, time);
     *GROWTH_STOPS.lock().unwrap_or_else(|e| e.into_inner()) = camps
         .iter()
         .flat_map(|c| c.trade.events.growth_stops.iter().filter(|g| g.until > time).map(|g| (g.center, g.radius)))
@@ -81,6 +83,7 @@ pub fn reset() {
     CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     CAMP_DROUGHTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     GROWTH_STOPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    CAMP_COLD.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SEED_KEYS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *CAMP_WILDLIFE.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
 }
@@ -91,7 +94,7 @@ pub fn wildlife_percent_near(pos: Pos) -> Option<(u8, u64)> {
     Some((wildlife_percent_at(&snapshot.1, pos)?, snapshot.0))
 }
 
-fn climate_near(pos: Pos) -> (f32, i32) {
+pub(super) fn climate_near(pos: Pos) -> (f32, i32) {
     let temps = CAMP_TEMPS.lock().unwrap_or_else(|e| e.into_inner());
     temps
         .iter()
@@ -114,6 +117,11 @@ pub fn crop_grow_pre(level: &mut dyn LevelRandomHost, event: &mut CropGrowPreEve
     let cfg = *CROP_CFG.lock().unwrap_or_else(|e| e.into_inner());
     let pos = [event.pos.x, event.pos.y, event.pos.z];
     if matches!(event.dimension, LevelDimension::Overworld) && growth_stopped(&GROWTH_STOPS.lock().unwrap_or_else(|e| e.into_inner()), pos) {
+        *event.result = TriState::False;
+        return;
+    }
+    let cold = CAMP_COLD.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|c| crate::core::events::in_event_box([pos[0], pos[2]], [c[0], c[2]]));
+    if matches!(event.dimension, LevelDimension::Overworld) && cold && level.can_see_sky(pos) == Some(true) {
         *event.result = TriState::False;
         return;
     }

@@ -60,7 +60,8 @@ fn ground(w: &dyn World, at: Pos) -> Option<Pos> {
     })
 }
 
-/// Sets a fire beside one exposed cable, buffer or machine within `radius` of `at`.
+/// Sparks at one cable, buffer or machine within `radius` of `at`: fire beside an exposed one, or a
+/// soaked cable burns.
 pub(crate) fn short_circuit(w: &mut dyn World, at: Pos, radius: u32, seed: u64) -> bool {
     let r = radius.min(32) as i32;
     let mut sparks = Vec::new();
@@ -71,24 +72,25 @@ pub(crate) fn short_circuit(w: &mut dyn World, at: Pos, radius: u32, seed: u64) 
                 let BlockView::Block { id, .. } = w.block(p) else {
                     continue;
                 };
-                if PowerNode::from_block(&id, None)
-                    .is_none_or(|n| matches!(n, PowerNode::BurntCable | PowerNode::NetworkCable))
-                {
+                let Some(node) = PowerNode::from_block(&id, None).filter(|n| !matches!(n, PowerNode::BurntCable | PowerNode::NetworkCable)) else {
                     continue;
+                };
+                let around = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(|[x, y, z]| offset(p, x, y, z));
+                match around.iter().find(|&&n| matches!(w.block(n), BlockView::Air)) {
+                    Some(&air) => sparks.push((air, "minecraft:fire")),
+                    None if matches!(node, PowerNode::Cable { .. }) && around.iter().any(|&n| w.is_water(n)) => {
+                        sparks.push((p, super::power::BURNT_CABLE_BLOCK));
+                    }
+                    None => {}
                 }
-                let free = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]
-                    .into_iter()
-                    .map(|[x, y, z]| offset(p, x, y, z))
-                    .find(|&n| matches!(w.block(n), BlockView::Air));
-                sparks.extend(free);
             }
         }
     }
     if sparks.is_empty() {
         return false;
     }
-    let spot = sparks[(roll(seed) % sparks.len() as u64) as usize];
-    w.event_set_block(spot, "minecraft:fire")
+    let (spot, block) = sparks[(roll(seed) % sparks.len() as u64) as usize];
+    w.event_set_block(spot, block)
 }
 
 /// A blight still at work: the crops that are infected but not yet dead.

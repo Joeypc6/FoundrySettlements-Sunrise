@@ -7,6 +7,20 @@ run without it. Both need the maintainer's game driver, passed as `-Harness`, wh
 
 The scenario writes screenshots to `tests/evidence/carryon/` (not committed).
 
+## Lights, converter, events, flood and power scenarios
+
+Dot-sourced the same way; each needs a fresh creative superflat world and prints PASS/FAIL lines. `rf-155.ps1`
+also needs Powah.
+
+| script | proves |
+|---|---|
+| `lights-153.ps1` | carried torches, dyed lamps, raid alarm, gameplay light without the client extra (#153) |
+| `rf-155.ps1` | a Powah furnator feeding the LV grid through the converter, its readout, rules (#155) |
+| `events-173.ps1` | the easy random events (#173) |
+| `flood-443.ps1` | a river flood across Save and Quit; the driver supplies `$world` (#443) |
+| `power-432.ps1` | grid, overvoltage, amps, cut cable and repair (#432) |
+| `events-438.ps1` | a good, a bad and a weather event and the Events tab (#438) |
+
 ## Jade and kidnapping scenarios
 
 Dot-source these scenarios from a Windows PC driver that supplies `Ctl`, `Say`,
