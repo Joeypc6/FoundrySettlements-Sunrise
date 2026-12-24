@@ -39,10 +39,11 @@ function Animal([string] $kind, [int] $x, [string] $label, [string[]] $wounds) {
     Evidence-Shot $label
     Go "$x.5" 100 23.4 180 22
     Evidence-Shot "$label-other-side"
+    $seen = Say 'foundry debug wound show'
     # The face, from ahead of the animal.
     Go ($x - 2.2) 100 20.5 -90 30
     Evidence-Shot "$label-face"
-    Say 'foundry debug wound show'
+    $seen
 }
 
 Flat-Site
@@ -260,23 +261,26 @@ Go 0.5 100 -7.8 0 15
 Ctl wait 25 | Out-Null
 Evidence-Shot '80-raider-before'
 Try-Cmd "tp @e[tag=biter] 1.9 100 -5.5"
-Note "raider before the bites: $(Say 'foundry debug wound show')"
-foreach ($n in 1..3) {
-    Cmd "damage $foe 2 minecraft:mob_attack by @e[tag=biter,limit=1]" | Out-Null
-    Evidence-Shot "81-raider-bitten-$n"
-    Ctl wait 25 | Out-Null
+Cmd "attribute $foe minecraft:max_health base set 40" | Out-Null
+Cmd "data merge entity $foe {Health:40f}" | Out-Null
+# A real bite: the wolf is hurt in the raider's name and goes for it. `/damage` lends the hit no attacker to read.
+Cmd 'data merge entity @e[tag=biter,limit=1] {NoAI:0b}' | Out-Null
+Cmd "damage @e[tag=biter,limit=1] 1 minecraft:mob_attack by $foe" | Out-Null
+$health = 40.0; $shots = 0
+foreach ($n in 1..25) {
+    Ctl wait 8 | Out-Null
+    if ((Cmd "data get entity $foe Health").chat -join ' ' -match '(\d+(\.\d+)?)f') { $health = [double] $Matches[1] }
+    if ($health -lt 40 -and $shots -lt 3) { $shots++; Evidence-Shot "81-raider-bitten-$shots" }
+    if ($health -le 30) { break }
 }
+Note "raider health after the wolf: $health"
+Cmd 'data merge entity @e[tag=biter,limit=1] {NoAI:1b}' | Out-Null
+Try-Cmd 'tp @e[tag=biter] 0 100 -25'
+Ctl wait 10 | Out-Null
 $line = Say 'foundry debug wound show'
-$checks['a raider shows its wounds'] = $line -match '(Bleeding|Cut)' -and (Bleed $line) -gt 0
+$checks['a raider shows its wounds'] = $health -lt 40 -and $line -match '(Bleeding|Cut)' -and (Bleed $line) -gt 0
 Ctl wait 25 | Out-Null
 Evidence-Shot '82-raider-wounds'
-# What one more bite did, told by the overlay's chat line.
-Say 'foundry debug hitboxes on' | Out-Null
-Cmd "damage $foe 2 minecraft:mob_attack by @e[tag=biter,limit=1]" | Out-Null
-Ctl wait 10 | Out-Null
-Note "bite chat: $((@((Ctl messages 20 | ConvertFrom-Json).chat) -match '^Hit ') -join ' / ')"
-Note "raider after the bites: $(Say 'foundry debug wound show')"
-Say 'foundry debug hitboxes off' | Out-Null
 # A fresh raider for the limp, so no bite can have caused it.
 Try-Cmd "kill $foe"
 Ctl wait 25 | Out-Null
