@@ -53,6 +53,36 @@ function Charge-Speed([string] $n, [string] $label) {
     Try-Cmd 'kill @e[type=minecraft:zombie]'
     $speed
 }
+# Blocks a tick while fleeing a zombie that stands still.
+function Flee-Speed([string] $n, [string] $label) {
+    Try-Cmd 'kill @e[type=minecraft:zombie]'
+    Cmd "tp $(Sel $n) -4 100 -10" | Out-Null
+    Fed $n
+    Ctl wait 10 | Out-Null
+    Cmd 'summon minecraft:zombie -8 100 -10 {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b}' | Out-Null
+    Ctl wait 10 | Out-Null
+    $a = Pos-Of $n; $t = Game-Tick
+    Ctl wait 20 | Out-Null
+    $b = Pos-Of $n
+    $speed = [math]::Sqrt([math]::Pow($b[0] - $a[0], 2) + [math]::Pow($b[2] - $a[2], 2)) / [math]::Max(1, (Game-Tick) - $t)
+    Note ("flee $label speed={0:F4}" -f $speed)
+    Try-Cmd 'kill @e[type=minecraft:zombie]'
+    $speed
+}
+# Blocks a tick on an ordinary move order.
+function Walk-Speed([string] $n, [string] $label) {
+    Fed $n
+    Cmd "tp $(Sel $n) -10 100 12" | Out-Null
+    Say "foundry move $n 8 100 12" | Out-Null
+    Ctl wait 10 | Out-Null
+    $a = Pos-Of $n; $t = Game-Tick
+    Ctl wait 30 | Out-Null
+    $b = Pos-Of $n
+    $speed = [math]::Abs($b[0] - $a[0]) / [math]::Max(1, (Game-Tick) - $t)
+    Note ("walk $label speed={0:F4}" -f $speed)
+    Say "foundry release $n" | Out-Null
+    $speed
+}
 # Walks past the camera and takes two pictures of the gait.
 function Gait-Shots([string] $n, [string] $label) {
     Fed $n
@@ -128,14 +158,28 @@ $healed = Charge-Speed $d 'healed'
 $checks['a hurt leg does not sprint'] = $hurt -gt 0 -and $hurt -lt $well * 0.8
 $checks['a healed leg sprints again'] = $healed -gt $hurt * 1.2
 
+# Fleeing: with no arms a colonist runs from a zombie, and on a hurt leg it only walks.
+$f = Recruit
+Say "foundry body set $f left_arm missing" | Out-Null
+Say "foundry body set $f right_arm missing" | Out-Null
+$well = Flee-Speed $f 'healthy'
+Say "foundry body hit $f stab 18 left_leg" | Out-Null
+$hurt = Flee-Speed $f 'hurt leg'
+$checks['a hurt leg does not sprint when fleeing'] = $hurt -gt 0 -and $hurt -lt $well * 0.8
+Say "foundry body heal $f" | Out-Null
+Cmd "tp $(Sel $f) 10 100 -12" | Out-Null
+
 # 5. Legs: limp, hop, crawl (pictures).
 Say "foundry body hit $d stab 18 left_leg" | Out-Null
 Gait-Shots $d '20-limp'
 Say "foundry body set $d left_leg missing" | Out-Null
 Gait-Shots $d '21-hop'
 Say "foundry body set $d right_leg missing" | Out-Null
+$crawl = Walk-Speed $d 'crawl'
 Gait-Shots $d '22-crawl'
 Say "foundry body heal $d" | Out-Null
+$walk = Walk-Speed $d 'healthy'
+$checks['a crawl is much slower than a walk'] = $crawl -gt 0 -and $crawl -lt $walk * 0.6
 Cmd "tp $(Sel $d) 10 100 12" | Out-Null
 
 # 6. Water: a walled lane with a moat three blocks wide, one deep and then two deep.
