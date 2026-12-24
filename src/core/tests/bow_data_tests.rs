@@ -189,6 +189,7 @@ fn the_smith_and_a_guard_use_the_data_only_material_weapon() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     let guard = camp.colonists[0].id;
+    camp.research.grant("Metallurgy");
     camp.colonists[0].hired = Some(Work::Guard);
     camp.rt.tables.push([0, 64, 1]);
     camp.rt.stockpiles = vec![STOCK];
@@ -208,8 +209,13 @@ fn the_smith_and_a_guard_use_the_data_only_material_weapon() {
     m.melee_recipes.push(recipe);
     stock(&mut m, INGOT, 1);
     stock(&mut m, "minecraft:stick", 1);
-    camp.plan_professions(&m, &mut Vec::new());
-    assert!(camp.craft_jobs.iter().any(|job| job.item == KNIFE));
+    let mut board = Vec::new();
+    camp.plan_professions(&m, &mut board);
+    assert!(
+        board
+            .iter()
+            .any(|job| matches!(&job.key, JobKey::Craft { item } if item == KNIFE))
+    );
     stock(&mut m, KNIFE, 1);
     assert!(run(&mut camp, &mut m, 2000, |_, m| m
         .equipment(guard)
