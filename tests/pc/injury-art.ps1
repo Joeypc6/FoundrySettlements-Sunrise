@@ -13,6 +13,7 @@ function Gore([string] $word) { Ctl chat "/foundry_gore $word" | Out-Null; Ctl w
 function Looks { Say "foundry debug wound show $ada" }
 function Hurt([string] $kind, [int] $amount, [string] $part) { Say "foundry body hit $ada $kind $amount $part" | Out-Null }
 function Bleed([string] $line) { if ($line -match 'bleed (\d+)') { [int] $Matches[1] } else { -1 } }
+function Marks([string] $line) { $line -replace '; bleed.*$' }
 function Limp([string] $line) { if ($line -match 'limp (\d+)') { [int] $Matches[1] } else { -1 } }
 # Healed, fed and back in front of the camera, facing it.
 function Fresh([string[]] $clothes) {
@@ -74,12 +75,12 @@ $checks['#220 severe frost is told apart'] = $line -match 'Nose Frostbite severe
 Both-Sides '11-frost-severe'
 Fresh @()
 Hurt 'frostbite' 6 'left_finger'
-$line = Looks
+$line = Marks (Looks)
 $checks['#220 fingers alone'] = $line -match 'LeftFinger Frostbite severe' -and $line -notmatch 'LeftHand|LeftArm'
 Both-Sides '12-frost-fingers'
 Fresh @()
 Hurt 'frostbite' 6 'right_toe'
-$line = Looks
+$line = Marks (Looks)
 $checks['#220 toes alone'] = $line -match 'RightToe Frostbite severe' -and $line -notmatch 'RightFoot|RightLeg'
 Both-Sides '13-frost-toes'
 Fresh @()
@@ -93,7 +94,8 @@ Both-Sides '20-bleed-slow'
 Hurt 'cut' 9 'torso'
 Hurt 'cut' 8 'right_leg'
 $fast = Looks
-$checks['#224 the wounds that bleed are open'] = $fast -match 'LeftArm Bleeding' -and $fast -match 'Torso Bleeding severe'
+# A colonist bandages their own bleeding, so the first cut is read as it was made.
+$checks['#224 the wounds that bleed are open'] = $slow -match 'LeftArm Bleeding' -and $fast -match 'Torso Bleeding severe' -and $fast -match 'RightLeg Bleeding'
 $checks['#224 worse bleeding drips faster'] = (Bleed $slow) -gt 0 -and (Bleed $fast) -gt (Bleed $slow)
 Ctl wait 60 | Out-Null
 Go 0.5 100 1.2 0 40
@@ -252,6 +254,7 @@ Go 0.5 100 -7.8 0 15
 Ctl wait 25 | Out-Null
 Evidence-Shot '80-raider-before'
 Try-Cmd "tp @e[tag=biter] 1.9 100 -5.5"
+Note "raider before the bites: $(Say 'foundry debug wound show')"
 foreach ($n in 1..3) {
     Cmd "damage $foe 2 minecraft:mob_attack by @e[tag=biter,limit=1]" | Out-Null
     Evidence-Shot "81-raider-bitten-$n"
@@ -261,6 +264,21 @@ $line = Say 'foundry debug wound show'
 $checks['a raider shows its wounds'] = $line -match '(Bleeding|Cut)' -and (Bleed $line) -gt 0
 Ctl wait 25 | Out-Null
 Evidence-Shot '82-raider-wounds'
+# What one more bite did, told by the overlay's chat line.
+Say 'foundry debug hitboxes on' | Out-Null
+Cmd "damage $foe 2 minecraft:mob_attack by @e[tag=biter,limit=1]" | Out-Null
+Ctl wait 10 | Out-Null
+Note "bite chat: $((@((Ctl messages 20 | ConvertFrom-Json).chat) -match '^Hit ') -join ' / ')"
+Note "raider after the bites: $(Say 'foundry debug wound show')"
+Say 'foundry debug hitboxes off' | Out-Null
+# A fresh raider for the limp, so no bite can have caused it.
+Try-Cmd "kill $foe"
+Ctl wait 25 | Out-Null
+Note (Say 'foundry debug raider barbarian melee')
+Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}" | Out-Null
+Cmd "tp $foe 0.5 100 -5.5 180 0" | Out-Null
+Ctl wait 25 | Out-Null
+$checks['before: a fresh raider does not limp'] = (Limp (Say 'foundry debug wound show')) -eq 0
 Try-Cmd 'item replace entity @s weapon.mainhand with minecraft:stick'
 Go 0.5 100 -7.5 0 30
 foreach ($n in 1..8) {
