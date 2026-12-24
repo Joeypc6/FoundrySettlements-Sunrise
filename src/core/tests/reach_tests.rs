@@ -294,6 +294,29 @@ fn a_chase_that_loses_its_way_is_given_up() {
     assert!(!again, "it stays ignored while it stays put");
 }
 
+#[test]
+fn the_nearest_colonists_lost_chase_does_not_stop_another_from_fighting() {
+    let mut m = Mock::default();
+    let mut camp = guard_camp(&mut m);
+    camp.colonists[1].priorities.set(Work::Guard, 1);
+    let (near, far) = (camp.colonists[1].id, camp.colonists[0].id);
+    m.pos.insert(far, [0.5, 64.0, 0.5]);
+    m.pos.insert(near, [7.5, 64.0, 0.5]);
+    m.creatures.push(creature(9, "scorpions:scorpion", [8.5, 64.0, 0.5], true));
+    let now = m.time;
+    camp.rt.reach.begin(now);
+    camp.watch(&m);
+    camp.give_up_chase(1, &mut m, 9, [8.5, 64.0, 0.5], now);
+    camp.refresh_reach(&m);
+    assert!(camp.chase_ignored(near, 9) && !camp.chase_ignored(far, 9));
+    assert!(!camp.rt.reach.blocked.contains(&9), "the guard 8 blocks away can still go");
+    assert!(run(&mut camp, &mut m, 100, |c, _| fighting_any(c)), "a fight job is taken");
+    let now = m.time;
+    camp.give_up_chase(0, &mut m, 9, [8.5, 64.0, 0.5], now);
+    camp.refresh_reach(&m);
+    assert!(camp.rt.reach.blocked.contains(&9), "with every fighter out of it there is no fight job");
+}
+
 /// A 5x5 island of ground in a two-wide ring of deep water (no floor within reach of the surface), `at` its middle.
 fn island(m: &mut Mock, at: Pos) {
     for dx in -4..=4i32 {

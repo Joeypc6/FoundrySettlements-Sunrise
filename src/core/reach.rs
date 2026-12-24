@@ -30,6 +30,8 @@ const FRESH: u64 = 400;
 const MONSTER_TICKS: u64 = 100;
 /// Jobs one colonist may skip in a single pass.
 const TRIES: usize = 8;
+/// Would-be fighters asked about a threat before it gets no fight job.
+const ASKED: usize = 4;
 /// Stores looked at per colonist and pass.
 const STORES: usize = 4;
 /// A monster that hurt someone this recently counts, reachable or not.
@@ -120,7 +122,7 @@ pub struct ReachRt {
     told: HashSet<Pos>,
     gave_up: HashMap<(ColonistId, u64), (Vec3, u64)>,
     hits: Vec<(ColonistId, String, u64)>,
-    /// Threats the colony's nearest colonist neither reaches nor shoots: no fight job for them.
+    /// Threats that none of the nearest would-be fighters reaches or shoots: no fight job for them.
     pub blocked: HashSet<u64>,
     /// Those of them that also hurt nobody: no alarm either.
     pub harmless: HashSet<u64>,
@@ -543,6 +545,22 @@ impl Camp {
         if self.shootable(i, w, t) || self.can_walk(id, w, probe, Subject::Monster(t.handle), block_of(t.pos), t.pos) { Reach::Fight } else { stay }
     }
 
+    /// The colonists whose answer counts for a threat at `at`: guards first, then the nearest willing to fight.
+    fn askers(&self, w: &dyn World, at: Vec3) -> Vec<usize> {
+        // Sorted by (unwilling, not a guard, distance).
+        let mut crew: Vec<(bool, bool, f64, usize)> = self.colonists.iter().enumerate()
+            .filter_map(|(i, c)| {
+                let p = w.colonist_pos(c.id)?;
+                let fights = c.on_caravan.is_none() && !self.rt.downed.contains(&c.id) && self.response_of(c) == super::hostility::Response::Attack;
+                Some((!fights, !c.guards(), apart2(p, at), i))
+            })
+            .collect();
+        crew.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then_with(|| a.2.total_cmp(&b.2)));
+        // With nobody willing, one still says whether there is cause for alarm.
+        let willing = crew.iter().take_while(|c| !c.0).count();
+        crew.into_iter().take(willing.clamp(1, ASKED)).map(|c| c.3).collect()
+    }
+
     /// After a threat scan: forgets stale answers and marks the threats the colony cannot answer.
     pub(crate) fn refresh_reach(&mut self, w: &dyn World) {
         let now = self.rt.reach.now;
@@ -553,11 +571,15 @@ impl Camp {
         let threats = self.rt.threats.clone();
         let (mut blocked, mut harmless) = (HashSet::new(), HashSet::new());
         for t in &threats {
-            let nearest = (0..self.colonists.len())
-                .filter_map(|i| w.colonist_pos(self.colonists[i].id).map(|p| (i, apart2(p, t.pos))))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(i, _)| i);
-            match nearest.map(|i| self.reach_of(i, w, &mut probe, t)) {
+            // One colonist's walled room or lost chase does not speak for the others.
+            let mut answer = None;
+            for i in self.askers(w, t.pos) {
+                answer = Some(self.reach_of(i, w, &mut probe, t));
+                if answer == Some(Reach::Fight) {
+                    break;
+                }
+            }
+            match answer {
                 Some(Reach::Ignore) => {
                     blocked.insert(t.handle);
                     harmless.insert(t.handle);

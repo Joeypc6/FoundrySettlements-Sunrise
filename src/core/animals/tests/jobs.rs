@@ -421,6 +421,41 @@ fn tame_job_act_awards_handling_xp_and_updates_herd() {
 }
 
 #[test]
+fn a_downed_hostile_creature_is_tamed_like_any_other_animal() {
+    let mut camp = camp_with_id(3);
+    let mut w = TestWorld { time: 200, ..Default::default() };
+    w.defs.insert(
+        "scorpions:scorpion".into(),
+        AnimalDef { wildness: Some(0.5), min_handling: Some(0), foods: Some(vec!["minecraft:spider_eye".into()]), tame_only_when_downed: Some(true), ..Default::default() },
+    );
+    let u: u128 = 402;
+    let h = handle_of(u);
+    w.creatures.push(Creature { handle: h, kind: "scorpions:scorpion".into(), pos: [4.0, 64.0, 0.0], hostile: true, downed: true, ..Default::default() });
+    add_handler(&mut camp, 1, "Ada", 1, None);
+    herd::upsert(
+        &mut camp,
+        HerdAnimal { uuid: u, kind: "scorpions:scorpion".into(), name: "Scorpion".into(), pos: [4, 64, 0], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
+    );
+    let chest = [1, 64, 0];
+    camp.rt.stockpiles.push(chest);
+    w.containers.insert(chest, Counts::from([("minecraft:spider_eye".into(), 1)]));
+
+    camp.watch(&w);
+    assert!(camp.rt.threats.is_empty(), "nobody is sent to fight a downed creature");
+    let mut board = Vec::new();
+    jobs::plan(&camp, &w, &mut board);
+    let job = board.into_iter().find(|j| matches!(j.key, JobKey::Tame { target } if target == h)).expect("Tame job planned");
+    let (mut stages, mut reserved) = (Vec::new(), Vec::new());
+    jobs::stage(&mut camp, 0, &job, &w, &Counts::new(), &mut stages, &mut reserved).expect("food is fetched and offered");
+    assert!(matches!(stages.last().map(|s| &s.action), Some(Action::TameAnimal { target, .. }) if *target == h));
+
+    w.tame_result = Some(Ok(true));
+    jobs::act(&mut camp, 0, &mut w, &Action::TameAnimal { target: h, item: "minecraft:spider_eye".into() }, 200).unwrap();
+    assert_eq!(w.tame_calls.len(), 1);
+    assert_eq!(herd::row(&camp, u).unwrap().data.owner, Some(Owner::Colony(3)));
+}
+
+#[test]
 fn herder_hut_worker_takes_own_hut_kinds_first() {
     let mut camp = camp_with_id(1);
     let mut w = TestWorld::default();
