@@ -21,7 +21,9 @@ pub fn load(host: &dyn Host) -> EventRegistry {
             log::warn!("foundry: could not read event resource {id}");
             continue;
         }
-        if let Err(err) = reg.load_json(&event_id, &text) {
+        // The registry has no resource-pack-only sounds, so those are refused too.
+        let sound_known = |sound: &str| host.registry_entry("minecraft:sound_event", sound).is_some();
+        if let Err(err) = reg.load_json_checked(&event_id, &text, &sound_known) {
             log::warn!("foundry: skipped invalid event {err}");
         }
     }
@@ -36,6 +38,15 @@ pub fn get(host: &dyn Host) -> Arc<EventRegistry> {
     let reg = Arc::new(load(host));
     *guard = Some(Arc::clone(&reg));
     reg
+}
+
+/// Under the Jukebox/Note Blocks slider, so a player can mute letters alone.
+pub fn letter_sound(host: &mut dyn ServerHost, players: &[u128], sound: &str) {
+    for &uuid in players {
+        if let Some(player) = host.player(uuid) {
+            let _ = player.play_sound(host, sound, SoundSource::Records, 1.0, 1.0);
+        }
+    }
 }
 
 pub fn reset() {

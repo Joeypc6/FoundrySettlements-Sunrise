@@ -50,7 +50,7 @@ pub fn road_spot(c: &Caravan, now: u64) -> Pos {
     })
 }
 
-fn marker_id(id: CaravanId) -> String {
+pub(crate) fn marker_id(id: CaravanId) -> String {
     format!("caravan-battle-{id}")
 }
 

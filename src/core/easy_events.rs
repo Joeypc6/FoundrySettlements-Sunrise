@@ -358,6 +358,30 @@ impl Camp {
         true
     }
 
+    /// Kills a random planted crop near `at` and the crops within `radius` of it, up to [`BLIGHT_MAX`].
+    pub(crate) fn wither_crops(&mut self, w: &mut dyn World, at: Pos, radius: u32, seed: u64) -> bool {
+        let heart = Claim::of(self).heart();
+        let mut crops = Vec::new();
+        for dx in -BLIGHT_SEARCH..=BLIGHT_SEARCH {
+            for dz in -BLIGHT_SEARCH..=BLIGHT_SEARCH {
+                for dy in -6..=6 {
+                    let p = offset(at, dx, dy, dz);
+                    if is_crop(w, p) && !w.foreign_claim(p, heart) {
+                        crops.push(p);
+                    }
+                }
+            }
+        }
+        if crops.is_empty() {
+            return false;
+        }
+        let first = crops[(roll(seed) % crops.len() as u64) as usize];
+        let mut patch = Blight { sick: Vec::new(), taken: 1, radius, next: 0 };
+        infect(w, first, heart, &mut patch);
+        patch.sick.push(first);
+        patch.sick.into_iter().filter(|&p| w.event_set_block(p, "minecraft:air")).count() > 0
+    }
+
     /// A harvested sick crop is gone: whatever is planted there next is healthy.
     pub(crate) fn blight_harvested(&mut self, at: Pos) {
         if let Some(blight) = &mut self.trade.events.blight {

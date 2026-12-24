@@ -1648,6 +1648,15 @@ impl World for SunriseWorld<'_, '_> {
         super::climate::read(&**host, self.level, p)
     }
 
+    fn biome_is(&self, p: Pos, selector: &str) -> Option<bool> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let here = self.level.biome_at(host, p)?;
+        let Some(tag) = selector.strip_prefix('#') else { return Some(here == selector) };
+        let (registry, tag) = (Identifier::parse("minecraft:worldgen/biome").ok()?, Identifier::parse(tag).ok()?);
+        Some(matches!(host.tags().registry_tag(&registry, &tag), TagMembers::Members(m) if m.iter().any(|id| id.as_str() == here)))
+    }
+
     fn sky_over(&self, p: Pos) -> Option<bool> {
         let host = self.host.borrow();
         self.level.can_see_sky(&**host, [p[0], p[1] + 1, p[2]])
@@ -4414,6 +4423,10 @@ impl World for SunriseWorld<'_, '_> {
 
     fn raid_sound(&mut self, players: &[u128], sound: &str) {
         super::raid_world::sound(&mut **self.host.get_mut(), players, sound);
+    }
+
+    fn event_letter_sound(&mut self, players: &[u128], sound: &str) {
+        super::events::letter_sound(&mut **self.host.get_mut(), players, sound);
     }
 
     fn raid_bar(&mut self, bar: &crate::core::raids::Bar) {

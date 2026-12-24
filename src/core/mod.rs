@@ -114,6 +114,8 @@ pub mod faction_politics;
 pub mod event_registry;
 pub mod narrator_styles;
 pub mod event_structures;
+pub mod event_ground;
+pub mod seasons;
 pub mod evolution;
 pub mod expansion;
 pub mod exposure;
@@ -1102,6 +1104,12 @@ pub trait World {
     fn climate_at(&self, _p: Pos) -> Option<temperature::Climate> {
         None
     }
+    /// Whether the biome at `p` is `selector` (an id, or a `#` tag); None where unknown.
+    fn biome_is(&self, _p: Pos, _selector: &str) -> Option<bool> {
+        None
+    }
+    /// An event letter's sound for `players`.
+    fn event_letter_sound(&mut self, _players: &[u128], _sound: &str) {}
     /// Whether the open sky is above `p` (None where unknown).
     fn sky_over(&self, _p: Pos) -> Option<bool> {
         None

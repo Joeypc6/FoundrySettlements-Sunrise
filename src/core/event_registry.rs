@@ -1,7 +1,9 @@
+use super::event_structures::is_resource_id;
 use super::events::Kind as GuestKind;
 use super::narrator_styles::NarratorStyle;
 use super::recreation::roll;
 use super::rules::Rules;
+use super::seasons::Season;
 use super::traders::DAY;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -369,7 +371,28 @@ pub enum PowerAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CropAction {
+    /// Spreads from plant to plant until harvested.
     Blight,
+    /// Kills a patch of planted crops at once.
+    Wither,
+    /// Planted crops near the spot do not grow for a while.
+    GrowthStop,
+}
+
+impl CropAction {
+    pub fn default_radius(self) -> u32 {
+        match self {
+            CropAction::Blight | CropAction::Wither => 3,
+            CropAction::GrowthStop => 128,
+        }
+    }
+
+    pub fn max_radius(self) -> u32 {
+        match self {
+            CropAction::Blight | CropAction::Wither => 32,
+            CropAction::GrowthStop => 128,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -512,8 +535,10 @@ pub enum EffectStep {
     },
     CropEffect {
         action: CropAction,
-        #[serde(default = "default_crop_radius")]
-        radius: u32,
+        #[serde(default)]
+        radius: Option<u32>,
+        #[serde(default)]
+        duration_ticks: Option<u64>,
     },
     FactionGoodwill {
         #[serde(default)]
@@ -551,10 +576,6 @@ pub enum EffectStep {
 
 fn default_storm_radius() -> u32 {
     super::weather_events::STORM_RADIUS
-}
-
-fn default_crop_radius() -> u32 {
-    3
 }
 
 impl EffectStep {
@@ -683,9 +704,13 @@ impl EffectStep {
                 }
                 Ok(())
             }
-            EffectStep::CropEffect { radius, .. } => {
-                if *radius == 0 || *radius > 32 {
-                    return Err(format!("crop_effect radius ({radius}) must be in 1..=32"));
+            EffectStep::CropEffect { action, radius, duration_ticks } => {
+                let max = action.max_radius();
+                if let Some(r) = radius.filter(|&r| r == 0 || r > max) {
+                    return Err(format!("crop_effect radius ({r}) must be in 1..={max}"));
+                }
+                if duration_ticks.is_some() && *action != CropAction::GrowthStop {
+                    return Err("crop_effect duration_ticks only applies to growth_stop".into());
                 }
                 Ok(())
             }
@@ -852,6 +877,16 @@ pub fn parse_event(id: &str, json: &str) -> Result<EventDef, EventLoadError> {
             return Err(EventLoadError::Validation { id: id.to_owned(), detail: "letter.key must not be empty".into() });
         }
     }
+    let invalid = |detail: String| EventLoadError::Validation { id: id.to_owned(), detail };
+    if let Some(s) = file.seasons.iter().find(|s| Season::ALL.iter().all(|k| k.key() != s.as_str())) {
+        return Err(invalid(format!("unknown season '{s}' (known: spring, summer, autumn, winter)")));
+    }
+    if let Some(b) = file.biomes.iter().find(|b| !is_resource_id(b.strip_prefix('#').unwrap_or(b))) {
+        return Err(invalid(format!("biome '{b}' must be a namespace:path id or a #namespace:path tag")));
+    }
+    if let Some(b) = file.requires.blocks.iter().find(|b| !is_resource_id(b)) {
+        return Err(invalid(format!("required block '{b}' must be one namespace:path id")));
+    }
     if file.effects.is_empty() {
         return Err(EventLoadError::Validation { id: id.to_owned(), detail: "effects must not be empty".into() });
     }
@@ -903,9 +938,24 @@ impl EventRegistry {
 
     pub fn load_json(&mut self, id: &str, json: &str) -> Result<&EventDef, EventLoadError> {
         let def = parse_event(id, json)?;
+        Ok(self.keep(def))
+    }
+
+    /// [`load_json`](Self::load_json) that also refuses a letter sound `sound_known` does not hold.
+    pub fn load_json_checked(&mut self, id: &str, json: &str, sound_known: &dyn Fn(&str) -> bool) -> Result<&EventDef, EventLoadError> {
+        let def = parse_event(id, json)?;
+        if let Some(sound) = def.letter.as_ref().and_then(|l| l.sound.as_deref()) {
+            if !is_resource_id(sound) || !(is_own_sound(sound) || sound_known(sound)) {
+                return Err(EventLoadError::Validation { id: id.to_owned(), detail: format!("unknown letter sound '{sound}'") });
+            }
+        }
+        Ok(self.keep(def))
+    }
+
+    fn keep(&mut self, def: EventDef) -> &EventDef {
         let key = def.id.clone();
         self.events.insert(key.clone(), def);
-        Ok(self.events.get(&key).expect("just inserted"))
+        self.events.get(&key).expect("just inserted")
     }
 
     pub fn get(&self, id: &str) -> Option<&EventDef> {
@@ -931,6 +981,18 @@ impl EventRegistry {
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
+}
+
+/// Whether `id` is one of this mod's `sounds.json` events, which the game's sound registry does not list.
+pub fn is_own_sound(id: &str) -> bool {
+    static OWN: std::sync::OnceLock<std::collections::BTreeSet<String>> = std::sync::OnceLock::new();
+    let own = OWN.get_or_init(|| {
+        serde_json::from_str::<BTreeMap<String, serde_json::Value>>(include_str!("../../assets/foundry_settlements/sounds.json"))
+            .expect("shipped sounds.json must be valid")
+            .into_keys()
+            .collect()
+    });
+    id.strip_prefix("foundry_settlements:").is_some_and(|path| own.contains(path))
 }
 
 /// Converts a resource id like `mymod:foundry_events/cold_snap.json` into `mymod:cold_snap`.
