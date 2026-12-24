@@ -4974,5 +4974,13 @@
   "block.foundry_settlements.building_terminal": "Gebäudeterminal",
   "guide.foundry_settlements.network.4": "Der Netzwerkknoten ist eine Hütte für Elektriker, sobald „Vernetzte Kolonie“ erforscht ist. Seine Baumeister brauchen ME-Controller, Laufwerke und Energieakzeptor wie jedes andere Material. Er erzeugt keinen Strom: Speise FE in den Energieakzeptor oder schließe eine befeuerte AE2-Vibrationskammer an. Lege Speicherzellen in seine Laufwerke.",
   "guide.foundry_settlements.network.5": "Steht ein Netzwerkknoten, setzt ein Baumeister in jede andere Arbeitshütte ein Gebäudeterminal aus dem Lager. Mit Rechtsklick benutzt du das Netz; du brauchst Zugang zur Kolonie und das Recht, Behälter zu öffnen.",
-  "guide.foundry_settlements.network.6": "Ein Terminal funktioniert nur, solange das Netz Strom hat und Kabel es erreichen, und es belegt keinen Kanal. Mit eingeschalteten AE2-Kanälen braucht jedes Laufwerk im Knoten einen Kanal vom Controller. Ohne AE2 tut der Knoten nichts und bleibt stehen."
+  "guide.foundry_settlements.network.6": "Ein Terminal funktioniert nur, solange das Netz Strom hat und Kabel es erreichen, und es belegt keinen Kanal. Mit eingeschalteten AE2-Kanälen braucht jedes Laufwerk im Knoten einen Kanal vom Controller. Ohne AE2 tut der Knoten nichts und bleibt stehen.",
+  "ui.foundry_settlements.season_spring": "Frühling",
+  "ui.foundry_settlements.season_summer": "Sommer",
+  "ui.foundry_settlements.season_autumn": "Herbst",
+  "ui.foundry_settlements.season_winter": "Winter",
+  "message.foundry_settlements.event_season": "Jahreszeit: %s, Tag %s von %s.",
+  "message.foundry_settlements.event_list_waiting": "  %s [%s] — wartet auf Jahreszeit, Biom oder Blöcke",
+  "message.foundry_settlements.war_machine_withers": "Aus dem Wrack der Kriegsmaschine sickert etwas Übles: Die Pflanzen ringsum verdorren.",
+  "message.foundry_settlements.jade_event": "Ereignis: %s"
 }

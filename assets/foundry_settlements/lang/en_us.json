@@ -4974,5 +4974,13 @@
   "block.foundry_settlements.building_terminal": "Building Terminal",
   "guide.foundry_settlements.network.4": "The Network Hub is a hut for Electricians, open once Networked Colony is researched. Its builders need the ME controller, drives and energy acceptor like any material. It makes no power: feed FE into the energy acceptor or connect a fuelled AE2 vibration chamber. Put storage cells in its drives.",
   "guide.foundry_settlements.network.5": "Once a hub stands, a builder puts a Building Terminal from stock in every other work hut. Right-click one to use the network; you need access to the colony and permission to open containers.",
-  "guide.foundry_settlements.network.6": "A terminal works only while the network is powered and cables reach it, and it takes no channel. With AE2 channels on, each drive in the hub needs a channel from the controller. Without AE2 the hub does nothing and is kept."
+  "guide.foundry_settlements.network.6": "A terminal works only while the network is powered and cables reach it, and it takes no channel. With AE2 channels on, each drive in the hub needs a channel from the controller. Without AE2 the hub does nothing and is kept.",
+  "ui.foundry_settlements.season_spring": "Spring",
+  "ui.foundry_settlements.season_summer": "Summer",
+  "ui.foundry_settlements.season_autumn": "Autumn",
+  "ui.foundry_settlements.season_winter": "Winter",
+  "message.foundry_settlements.event_season": "Season: %s, day %s of %s.",
+  "message.foundry_settlements.event_list_waiting": "  %s [%s] — waiting for its season, biome or blocks",
+  "message.foundry_settlements.war_machine_withers": "The war machine wreck leaks something foul: plants around it are withering.",
+  "message.foundry_settlements.jade_event": "Event: %s"
 }

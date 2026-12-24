@@ -4974,5 +4974,13 @@
   "block.foundry_settlements.building_terminal": "طرفية المبنى",
   "guide.foundry_settlements.network.4": "محور الشبكة كوخ للكهربائيين، يُفتح بعد بحث المستعمرة المتصلة. يحتاج البنّاؤون إلى وحدة تحكم ME ومحركات الأقراص ومستقبل الطاقة كأي مواد أخرى. وهو لا يولّد طاقة: غذِّ مستقبل الطاقة بوحدات FE أو صِل غرفة اهتزاز AE2 مزودة بالوقود. ضع خلايا التخزين في محركاته.",
   "guide.foundry_settlements.network.5": "بعد قيام المحور يضع بنّاء طرفية مبنى من المخزن في كل كوخ عمل آخر. انقر عليها بالزر الأيمن لاستخدام الشبكة؛ تحتاج إلى دخول المستعمرة وإذن فتح الحاويات.",
-  "guide.foundry_settlements.network.6": "لا تعمل الطرفية إلا والشبكة مزودة بالطاقة والكابلات تصل إليها، ولا تشغل أي قناة. عند تفعيل قنوات AE2 يحتاج كل محرك في المحور إلى قناة من وحدة التحكم. وبدون AE2 لا يفعل المحور شيئاً ويبقى في مكانه."
+  "guide.foundry_settlements.network.6": "لا تعمل الطرفية إلا والشبكة مزودة بالطاقة والكابلات تصل إليها، ولا تشغل أي قناة. عند تفعيل قنوات AE2 يحتاج كل محرك في المحور إلى قناة من وحدة التحكم. وبدون AE2 لا يفعل المحور شيئاً ويبقى في مكانه.",
+  "ui.foundry_settlements.season_spring": "الربيع",
+  "ui.foundry_settlements.season_summer": "الصيف",
+  "ui.foundry_settlements.season_autumn": "الخريف",
+  "ui.foundry_settlements.season_winter": "الشتاء",
+  "message.foundry_settlements.event_season": "الفصل: %s، اليوم %s من %s.",
+  "message.foundry_settlements.event_list_waiting": "  الحدث %s [%s] — بانتظار فصله أو منطقته أو مكعباته",
+  "message.foundry_settlements.war_machine_withers": "يتسرّب شيء خبيث من حطام آلة الحرب: النباتات حوله تذبل.",
+  "message.foundry_settlements.jade_event": "حدث: %s"
 }

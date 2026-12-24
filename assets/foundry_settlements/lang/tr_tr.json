@@ -4974,5 +4974,13 @@
   "block.foundry_settlements.building_terminal": "Bina Terminali",
   "guide.foundry_settlements.network.4": "Ağ Merkezi elektrikçilerin kulübesidir; Ağa Bağlı Koloni araştırılınca açılır. İnşaatçılar ME denetleyicisini, sürücüleri ve enerji alıcısını diğer malzemeler gibi ister. Güç üretmez: enerji alıcısına FE ver ya da yakıtlı bir AE2 titreşim odası bağla. Sürücülerine depolama hücreleri koy.",
   "guide.foundry_settlements.network.5": "Merkez kurulunca bir inşaatçı diğer her iş kulübesine depodan bir Bina Terminali koyar. Ağı kullanmak için sağ tıkla; koloniye erişimin ve sandık açma iznin olmalı.",
-  "guide.foundry_settlements.network.6": "Terminal yalnızca ağda güç varken ve kablolar ona ulaşırken çalışır, kanal da kullanmaz. AE2 kanalları açıkken merkezdeki her sürücü denetleyiciden bir kanal ister. AE2 olmadan merkez hiçbir şey yapmaz ve yerinde kalır."
+  "guide.foundry_settlements.network.6": "Terminal yalnızca ağda güç varken ve kablolar ona ulaşırken çalışır, kanal da kullanmaz. AE2 kanalları açıkken merkezdeki her sürücü denetleyiciden bir kanal ister. AE2 olmadan merkez hiçbir şey yapmaz ve yerinde kalır.",
+  "ui.foundry_settlements.season_spring": "İlkbahar",
+  "ui.foundry_settlements.season_summer": "Yaz",
+  "ui.foundry_settlements.season_autumn": "Sonbahar",
+  "ui.foundry_settlements.season_winter": "Kış",
+  "message.foundry_settlements.event_season": "Mevsim: %s, %s. gün (toplam %s).",
+  "message.foundry_settlements.event_list_waiting": "  %s [%s] — mevsimini, biyomunu ya da bloklarını bekliyor",
+  "message.foundry_settlements.war_machine_withers": "Savaş makinesi enkazından pis bir şey sızıyor: çevresindeki bitkiler soluyor.",
+  "message.foundry_settlements.jade_event": "Olay: %s"
 }
