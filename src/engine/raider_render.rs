@@ -26,8 +26,10 @@ pub struct RaiderLook {
     pub glint: bool,
     /// Worn armour, head to feet.
     pub armour: Vec<Worn>,
-    /// Health lost, 0 (under a quarter) to 3 (over three quarters): drives the clutch and the limp.
+    /// Health lost, 0 (under a quarter) to 3 (over three quarters): drives the clutch.
     pub hurt: u8,
+    /// The leg its wounds spare, as `citizens::encode_limp` puts it.
+    pub limp: u8,
 }
 
 #[derive(Wire, Clone, Debug, PartialEq, Default)]
@@ -44,6 +46,7 @@ struct Seen {
     armour: Vec<Worn>,
     hand: Option<ItemStack>,
     hurt: u8,
+    limp: u8,
 }
 
 static SEEN: Mutex<Option<HashMap<u32, Seen>>> = Mutex::new(None);
@@ -170,14 +173,6 @@ fn hurt_step(health: f32, max: f32) -> u8 {
     ((1.0 - health / max).clamp(0.0, 1.0) * 4.0).floor().min(3.0) as u8
 }
 
-/// A badly hurt raider (half health or less) favours one leg, chosen by its id: side and severity for `limp::apply`.
-fn raider_limp(id: u32, hurt: u8) -> (u8, f32) {
-    match hurt {
-        0 | 1 => (0, 0.0),
-        _ => ((id % 2) as u8 + 1, if hurt >= 3 { 1.0 } else { 0.6 }),
-    }
-}
-
 /// What each model adds to the walk cycle (`ModelMummy`, `ModelArcherMummy`, `ModelPharaoh`), and
 /// the humanoids' hat following the head.
 fn extra_motion(key: &str, root: &mut ModelPart, age: f32) {
@@ -231,8 +226,8 @@ impl EntityRenderLayer for RaiderLayer {
         let lying = matches!(living.pose, mod_api::Pose::Swimming | mod_api::Pose::Sleeping) && !living.is_in_water;
         let mut dip = 0.0;
         if !lying && living.walk_animation_speed > 0.0 {
-            let (side, severity) = raider_limp(entity.id, seen.hurt);
-            dip = super::limp::apply(root, side, severity, false, living.walk_animation_pos, living.walk_animation_speed);
+            let (side, severity, hop) = citizens::decode_limp(seen.limp);
+            dip = super::limp::apply(root, side, severity, hop, living.walk_animation_pos, living.walk_animation_speed);
             super::action_poses::apply_clutch(root, super::action_poses::raider_clutch(seen.hurt), |_| true);
         }
         let shift = if lying { [0.0; 3] } else { super::action_poses::apply_reactions(root, entity.id) };
@@ -380,7 +375,7 @@ pub fn register(r: &mut dyn Registrar) {
         let mut seen = SEEN.lock().ok().and_then(|g| g.clone()).filter(|m| m.len() <= 1024).unwrap_or_default();
         for look in looks.all {
             let hand = held(host, &look);
-            seen.insert(look.id, Seen { armour: look.armour, hand, hurt: look.hurt });
+            seen.insert(look.id, Seen { armour: look.armour, hand, hurt: look.hurt, limp: look.limp });
         }
         if let Ok(mut g) = SEEN.lock() {
             *g = Some(seen);
@@ -400,7 +395,7 @@ fn looks(host: &dyn ServerHost) -> RaiderLooks {
             (Some(health), Some(max)) => hurt_step(health, max),
             _ => 0,
         };
-        let mut out = RaiderLook { id, armour: citizens::worn(host, living), hurt, ..RaiderLook::default() };
+        let mut out = RaiderLook { id, armour: citizens::worn(host, living), hurt, limp: super::raider_body::limp(id), ..RaiderLook::default() };
         if let Some(stack) = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten() {
             out.hand = stack.item().id(host).map(str::to_owned).unwrap_or_default();
             let res = ItemResource::of(&stack);
@@ -452,16 +447,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_badly_hurt_raider_limps_and_worse_hurt_limps_more() {
+    fn health_lost_is_stepped_in_quarters() {
         assert_eq!(hurt_step(20.0, 20.0), 0);
         assert_eq!(hurt_step(16.0, 20.0), 0);
         assert_eq!(hurt_step(14.0, 20.0), 1);
         assert_eq!(hurt_step(10.0, 20.0), 2);
         assert_eq!(hurt_step(0.0, 20.0), 3);
         assert_eq!(hurt_step(5.0, 0.0), 0);
-        assert_eq!(raider_limp(4, 1), (0, 0.0));
-        assert_eq!((raider_limp(4, 2).0, raider_limp(5, 2).0), (1, 2));
-        assert!(raider_limp(4, 3).1 > raider_limp(4, 2).1);
     }
 
     #[test]

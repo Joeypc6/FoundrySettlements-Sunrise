@@ -307,6 +307,8 @@ struct RaidMock {
     health: std::collections::BTreeMap<u128, f32>,
     hits: std::collections::BTreeMap<u128, Vec<downed_fate::HitCtx>>,
     down: std::collections::BTreeSet<u128>,
+    /// Raiders their own wounds keep from standing.
+    body_down: std::collections::BTreeSet<u128>,
     killed: Vec<u128>,
     walks: std::collections::BTreeMap<u128, Pos>,
     carried: Vec<(u128, u128)>,
@@ -447,6 +449,9 @@ impl World for Mock {
     }
     fn raider_hurt(&mut self, uuid: u128, amount: f32) {
         self.crushed.push((uuid, amount));
+    }
+    fn raider_body_down(&mut self, uuid: u128) -> bool {
+        self.raid.body_down.contains(&uuid)
     }
     fn raider_down(&mut self, uuid: u128, down: bool) {
         if down {
@@ -4934,6 +4939,7 @@ mod mind_tests;
 mod body_wiring_tests;
 mod damage_kinds_tests;
 mod hit_height_tests;
+mod raider_body_tests;
 mod medical_tests;
 mod medicine_policy_tests;
 mod loadout_tests;

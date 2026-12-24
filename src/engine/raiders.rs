@@ -51,6 +51,7 @@ pub(crate) fn declare_entity_attributes(r: &mut dyn EntityAttributesRegistrar) {
 pub fn register(r: &mut dyn Registrar) {
     declare_entity_attributes(r);
     super::raider_render::register(r);
+    super::raider_body::register(r);
 }
 
 /// Spawns one raider (or a vanilla extra) with what its raid gives it, and its rider; their UUIDs in

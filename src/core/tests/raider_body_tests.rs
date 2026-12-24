@@ -1,0 +1,85 @@
+//! #218: a raid unit's own body: scaled blows, bleeding, limp, downing and saving.
+
+use crate::core::body::{Damage, Kind, Rng, Side, standing_height};
+use crate::core::raider_body::Wounds;
+
+fn leg(wounds: &Wounds, side: Side) -> f32 {
+    let at = wounds.body.find(Kind::Leg, side).unwrap();
+    wounds.body.parts[at].hp_frac()
+}
+
+#[test]
+fn a_blow_wounds_a_part_and_a_tougher_raider_takes_it_lighter() {
+    let hurt = |max_health: f32| -> f32 {
+        (0..50)
+            .map(|seed| {
+                let mut wounds = Wounds::new();
+                wounds.strike(&mut Rng::new(seed), 6.0, max_health, Damage::Cut, None);
+                assert!(!wounds.body.is_unhurt());
+                wounds
+                    .body
+                    .parts
+                    .iter()
+                    .flat_map(|p| p.injuries.iter())
+                    .map(|i| i.hp)
+                    .sum::<f32>()
+            })
+            .sum()
+    };
+    let (common, tough) = (hurt(20.0), hurt(60.0));
+    assert!(
+        tough > 0.0 && tough < common * 0.6,
+        "{tough} against {common}"
+    );
+}
+
+#[test]
+fn nothing_lands_from_a_blow_of_no_damage() {
+    let mut wounds = Wounds::new();
+    wounds.strike(&mut Rng::new(3), 0.0, 20.0, Damage::Cut, None);
+    wounds.strike(&mut Rng::new(3), 5.0, 0.0, Damage::Cut, None);
+    assert!(wounds.body.is_unhurt() && !wounds.is_down());
+}
+
+#[test]
+fn blows_to_the_legs_make_it_limp_and_enough_of_them_put_it_down() {
+    let mut wounds = Wounds::new();
+    let mut rng = Rng::new(9);
+    while wounds.body.limp().is_none() {
+        wounds.strike(&mut rng, 3.0, 20.0, Damage::Blunt, Some(0.25));
+    }
+    assert!(leg(&wounds, Side::Left) < 1.0 || leg(&wounds, Side::Right) < 1.0);
+    for _ in 0..200 {
+        wounds.strike(&mut rng, 6.0, 20.0, Damage::Blunt, Some(0.25));
+    }
+    assert!(wounds.is_down());
+}
+
+#[test]
+fn open_wounds_keep_bleeding_between_blows() {
+    let mut wounds = Wounds::new();
+    wounds.strike(&mut Rng::new(4), 8.0, 20.0, Damage::Cut, None);
+    let before = wounds.body.blood;
+    wounds.pass(&mut Rng::new(1), 1000);
+    assert!(wounds.body.blood < before);
+}
+
+#[test]
+fn saved_wounds_load_as_they_were() {
+    let mut wounds = Wounds::new();
+    wounds.strike(&mut Rng::new(12), 7.0, 20.0, Damage::Stab, None);
+    wounds.mortal_since = Some(400);
+    let saved = serde_json::to_vec(&wounds).unwrap();
+    let loaded: Wounds = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(loaded.mortal_since, Some(400));
+    assert_eq!(loaded.body.health_fraction(), wounds.body.health_fraction());
+    assert_eq!(loaded.body.bleed_rate(), wounds.body.bleed_rate());
+}
+
+#[test]
+fn a_victim_lying_down_is_not_weighted_by_height() {
+    let tall = [[0.0, 64.0, 0.0], [0.6, 65.8, 0.6]];
+    let lying = [[0.0, 64.0, 0.0], [0.6, 64.6, 0.6]];
+    assert_eq!(standing_height(tall, tall), Some(1.0));
+    assert_eq!(standing_height(tall, lying), None);
+}

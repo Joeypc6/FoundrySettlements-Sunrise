@@ -1403,7 +1403,7 @@ pub(super) fn encode_limp(body: &crate::core::body::Body) -> u8 {
     amount | match side { Side::Left => 0, Side::Right => 128, Side::Center => return 0 }
 }
 
-fn decode_limp(encoded: u8) -> (u8, f32, bool) {
+pub(super) fn decode_limp(encoded: u8) -> (u8, f32, bool) {
     let amount = encoded & 127;
     if amount == 0 { return (0, 0.0, false); }
     (if encoded & 128 == 0 { 1 } else { 2 }, f32::from(amount.min(126)) / 126.0, amount == 127)

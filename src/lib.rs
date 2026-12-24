@@ -38,6 +38,7 @@ impl Hooks for Mod {
 
     fn entity_tick_post(&self, mut host: HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         engine::animals::entity_tick(&mut host, event);
+        engine::raider_body::ticked(&mut host, event);
     }
 
     fn living_heal(&self, _context: &dyn LoopContext, event: &mut LivingHealEvent<'_>) -> Flow {

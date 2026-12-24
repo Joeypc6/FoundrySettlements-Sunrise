@@ -220,6 +220,7 @@ pub mod raid_camp;
 pub mod defence;
 pub mod kidnap;
 pub mod raid_fate;
+pub mod raider_body;
 pub mod raid_fire;
 // RAIDS-R4B
 pub mod raid_fire_units;
@@ -2079,6 +2080,11 @@ pub trait World {
     fn raider_hits(&mut self, uuid: u128) -> Vec<downed_fate::HitCtx> {
         let _ = uuid;
         Vec::new()
+    }
+    /// #218: whether the raider's body (pain, blood loss, a lost leg) keeps it from standing.
+    fn raider_body_down(&mut self, uuid: u128) -> bool {
+        let _ = uuid;
+        false
     }
     /// R4: downs the raider (no AI, lying) or lets it up.
     fn raider_down(&mut self, uuid: u128, down: bool) {

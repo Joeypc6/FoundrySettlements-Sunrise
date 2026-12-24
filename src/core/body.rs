@@ -786,6 +786,11 @@ pub fn attacker_height(attacker: [[f64; 3]; 2], victim: [[f64; 3]; 2]) -> Option
     (tall > 0.0).then(|| ((attacker[1][1] - victim[0][1]) / tall) as f32)
 }
 
+/// [`attacker_height`] on a humanoid; a victim lying down has no up and down to weigh.
+pub fn standing_height(attacker: [[f64; 3]; 2], victim: [[f64; 3]; 2]) -> Option<f32> {
+    (victim[1][1] - victim[0][1] > victim[1][0] - victim[0][0]).then(|| attacker_height(attacker, victim)).flatten()
+}
+
 /// How much more or less often a part is struck: a low attacker finds the legs, a tall one the head.
 pub fn height_weight(kind: Kind, height: Option<f32>) -> f32 {
     let Some(h) = height.filter(|h| h.is_finite()) else { return 1.0 };

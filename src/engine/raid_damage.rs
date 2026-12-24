@@ -31,6 +31,8 @@ enum CapturedHit {
 /// By entity id.
 static FIGHT: Mutex<BTreeMap<u32, Env>> = Mutex::new(BTreeMap::new());
 static RECENT_HITS: Mutex<BTreeMap<u32, Vec<CapturedHit>>> = Mutex::new(BTreeMap::new());
+/// Hits waiting to wound a raid unit's body: `(victim, attacker, hit)`.
+static BODY_HITS: Mutex<Vec<(u32, u32, CapturedHit)>> = Mutex::new(Vec::new());
 const FIGHT_CAP: usize = 512;
 
 /// What a raider really wears and its own armour stat, kept because the damage hooks cannot read either.
@@ -163,6 +165,8 @@ pub(crate) fn armour_probe(entity: u32) {
 
 /// The raider left the level.
 pub fn forget(entity: u32) {
+    super::raider_body::forget(entity);
+    BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(id, ..)| *id != entity);
     WORN.lock().unwrap_or_else(|e| e.into_inner()).remove(&entity);
     WEAR.lock().unwrap_or_else(|e| e.into_inner()).retain(|(id, _)| *id != entity);
 }
@@ -247,7 +251,14 @@ pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
             let stack = causing.and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten());
             let weapon = stack.as_ref().map(|s| s.item());
             let enchanted = stack.as_ref().is_some_and(|s| ComponentId::new("minecraft:enchantments").and_then(|c| ItemResource::of(s).component(&c)).is_some());
-            push_hit(event.entity as u32, CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, punch: super::unarmed::punch_type(event.entity) });
+            let hit = CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, punch: super::unarmed::punch_type(event.entity) };
+            if is_raider(event.kind) && amount > 0.0 {
+                let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
+                if queue.len() < FIGHT_CAP {
+                    queue.push((event.entity as u32, attacker, hit.clone()));
+                }
+            }
+            push_hit(event.entity as u32, hit);
         }
     }
     super::raid_world::note(Note::Hurt { entity: event.entity as u32, amount, by });
@@ -267,29 +278,42 @@ fn take_raw_hits(id: u32) -> Vec<CapturedHit> {
 
 pub fn take_hits(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Vec<HitCtx> {
     let Some(entity) = find(host, level, uuid) else { return Vec::new() };
-    take_raw_hits(entity.id().get())
-        .into_iter()
-        .filter_map(|cap| match cap {
-            CapturedHit::Resolved(hit) => Some(hit),
-            CapturedHit::Raw { source, weapon, enchanted, amount, by_kind, punch } => {
-                let attacker = by_kind.and_then(|k| k.id(host).map(|n| n.as_str().to_owned()));
-                if attacker.as_deref().is_some_and(|k| unit_id(k).is_some()) {
-                    return None;
-                }
-                super::weapon_profiles::note_weapon(host, weapon);
-                let weapon = weapon.and_then(|k| k.id(host).map(str::to_owned));
-                let hit = Hit { raw: amount, fin: amount, source, weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
-                // A punch's wound is its arm row's damage type.
-                let punched = punch.and_then(|id| super::damage_types::snapshot().get(&id).map(|p| p.injury));
-                let kind = punched.unwrap_or_else(|| match super::damage_types::classify(&hit) {
-                    HitKind::Wound(damage) => damage,
-                    HitKind::Profiled(profile) => profile.injury,
-                    HitKind::Diffuse | HitKind::Instant => Damage::Blunt,
-                });
-                Some(HitCtx { kind, weapon: hit.weapon, amount, enchanted })
+    take_raw_hits(entity.id().get()).into_iter().filter_map(|cap| resolve(host, cap)).collect()
+}
+
+/// The hits waiting for the body of entity `id`, each with its attacker.
+pub(super) fn take_body_hits(host: &dyn ServerHost, id: u32) -> Vec<(u32, HitCtx)> {
+    let owed: Vec<(u32, CapturedHit)> = {
+        let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
+        let (owed, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *queue).into_iter().partition(|(victim, ..)| *victim == id);
+        *queue = rest;
+        owed.into_iter().map(|(_, by, hit)| (by, hit)).collect()
+    };
+    owed.into_iter().filter_map(|(by, cap)| Some((by, resolve(host, cap)?))).collect()
+}
+
+/// A captured hit with its wound named; None for a raider's own blow.
+fn resolve(host: &dyn ServerHost, cap: CapturedHit) -> Option<HitCtx> {
+    match cap {
+        CapturedHit::Resolved(hit) => Some(hit),
+        CapturedHit::Raw { source, weapon, enchanted, amount, by_kind, punch } => {
+            let attacker = by_kind.and_then(|k| k.id(host).map(|n| n.as_str().to_owned()));
+            if attacker.as_deref().is_some_and(|k| unit_id(k).is_some()) {
+                return None;
             }
-        })
-        .collect()
+            super::weapon_profiles::note_weapon(host, weapon);
+            let weapon = weapon.and_then(|k| k.id(host).map(str::to_owned));
+            let hit = Hit { raw: amount, fin: amount, source, weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
+            // A punch's wound is its arm row's damage type.
+            let punched = punch.and_then(|id| super::damage_types::snapshot().get(&id).map(|p| p.injury));
+            let kind = punched.unwrap_or_else(|| match super::damage_types::classify(&hit) {
+                HitKind::Wound(damage) => damage,
+                HitKind::Profiled(profile) => profile.injury,
+                HitKind::Diffuse | HitKind::Instant => Damage::Blunt,
+            });
+            Some(HitCtx { kind, weapon: hit.weapon, amount, enchanted })
+        }
+    }
 }
 
 /// `living_death` of a raider or tier extra: noted for the tick (a kill may come from inside our own tick).
@@ -338,7 +362,10 @@ pub fn apply(host: &mut dyn ServerHost, note: Note) {
             super::raid_world::each_camp(|camp| raid_fate::died(camp, uuid, kind, at, now));
         }
         Note::Captured { uuid } => super::raid_world::each_camp(|camp| raid_fate::captured(camp, uuid)),
-        Note::Hurt { entity, .. } => wear_gear(host, entity),
+        Note::Hurt { entity, .. } => {
+            wear_gear(host, entity);
+            super::raider_body::hurt(host, entity);
+        }
         Note::Joined { .. } => {}
         Note::Thorns { attacker, amount } => {
             if let Some(attacker) = host.entity(attacker) {
@@ -359,7 +386,12 @@ pub fn health(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Option<(f32
 
 /// Downed: no AI, no target, lying; or up again.
 pub fn down(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, down: bool) {
-    let Some(entity) = find(&*host, level, uuid) else { return };
+    if let Some(entity) = find(&*host, level, uuid) {
+        pose(host, entity, down);
+    }
+}
+
+pub(super) fn pose(host: &mut dyn ServerHost, entity: EntityRef, down: bool) {
     if let Some(mob) = host.mob(entity) {
         if down {
             let _ = mob.set_target(host, None);
@@ -371,6 +403,16 @@ pub fn down(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, down: bool) 
         super::raider_goals::forget(entity.id().get());
     }
     super::prone::lie(&mut super::prone::Mob { host, entity }, down, false);
+}
+
+/// Whether the raid unit's body keeps it from standing.
+pub fn body_down(host: &mut dyn ServerHost, level: LevelRef, uuid: u128) -> bool {
+    find(&*host, level, uuid).is_some_and(|entity| super::raider_body::is_down(host, entity))
+}
+
+/// Whether a running raid rules this unit.
+pub(super) fn in_fight(id: u32) -> bool {
+    FIGHT.lock().is_ok_and(|f| f.contains_key(&id))
 }
 
 pub fn kill(host: &mut dyn ServerHost, level: LevelRef, uuid: u128) {
@@ -417,6 +459,8 @@ pub fn reset() {
     }
     WORN.lock().unwrap_or_else(|e| e.into_inner()).clear();
     WEAR.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    super::raider_body::reset();
 }
 
 #[cfg(test)]

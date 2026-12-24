@@ -97,6 +97,7 @@ pub mod kidnap_world;
 pub mod prison_camp_world;
 pub mod rumour_world;
 pub mod raid_damage;
+pub mod raider_body;
 // RAIDS-R4B
 pub mod raid_fire;
 pub mod raid_world;
@@ -488,11 +489,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             let from = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| e.position(host));
             let height = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| {
                 let victim = host.entity(hurt.victim)?.bounding_box(host)?;
-                // A victim lying down has no up and down to weigh.
-                if victim[1][1] - victim[0][1] <= victim[1][0] - victim[0][0] {
-                    return None;
-                }
-                crate::core::body::attacker_height(e.bounding_box(host)?, victim)
+                crate::core::body::standing_height(e.bounding_box(host)?, victim)
             });
             if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
                 weapon_profiles::note_weapon(&*host, hurt.weapon);
