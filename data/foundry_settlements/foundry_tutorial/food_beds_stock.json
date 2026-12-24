@@ -1,0 +1,79 @@
+{
+  "order": 200,
+  "title_key": "tutorial.foundry_settlements.food_beds_stock.title",
+  "steps": [
+    {
+      "id": "stockpile",
+      "title_key": "tutorial.foundry_settlements.food_beds_stock.stockpile.title",
+      "text_key": "tutorial.foundry_settlements.food_beds_stock.stockpile.text",
+      "guide": "build_orders",
+      "done_when": {
+        "type": "zones",
+        "kind": "stockpile",
+        "n": 1
+      }
+    },
+    {
+      "id": "food",
+      "title_key": "tutorial.foundry_settlements.food_beds_stock.food.title",
+      "text_key": "tutorial.foundry_settlements.food_beds_stock.food.text",
+      "guide": "food",
+      "done_when": {
+        "type": "meals",
+        "n": 16
+      }
+    },
+    {
+      "id": "beds",
+      "title_key": "tutorial.foundry_settlements.food_beds_stock.beds.title",
+      "text_key": "tutorial.foundry_settlements.food_beds_stock.beds.text",
+      "guide": "building",
+      "done_when": {
+        "type": "beds",
+        "n": 4
+      }
+    },
+    {
+      "id": "dining_hall",
+      "title_key": "tutorial.foundry_settlements.food_beds_stock.dining_hall.title",
+      "text_key": "tutorial.foundry_settlements.food_beds_stock.dining_hall.text",
+      "guide": "hiring",
+      "done_when": {
+        "type": "any",
+        "of": [
+          {
+            "type": "buildings",
+            "building": "cook",
+            "n": 1
+          },
+          {
+            "type": "buildings",
+            "building": "kitchen",
+            "n": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "farm",
+      "title_key": "tutorial.foundry_settlements.food_beds_stock.farm.title",
+      "text_key": "tutorial.foundry_settlements.food_beds_stock.farm.text",
+      "guide": "zones",
+      "done_when": {
+        "type": "any",
+        "of": [
+          {
+            "type": "zones",
+            "kind": "farm",
+            "n": 1
+          },
+          {
+            "type": "buildings",
+            "building": "farm",
+            "n": 1
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -123,6 +123,7 @@ pub mod diet;
 pub mod food;
 pub mod goodwill;
 pub mod recipes;
+pub mod tutorial;
 pub mod world_file;
 pub mod fabrication;
 // FILTH-FL1

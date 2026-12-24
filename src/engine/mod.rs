@@ -139,6 +139,7 @@ pub mod titles;
 pub mod colonist_titles;
 pub mod townhall;
 pub mod turned;
+pub mod tutorial;
 pub mod vehicle_nav;
 mod vehicle_stock;
 // VILLAGES-V1 / V2
@@ -395,6 +396,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     event_structures::run_queued_functions(host);
     resync::tick(host);
     screens::flush(host, time);
+    tutorial::level_tick(host, level, time);
     let day = level.day_time(&*host).unwrap_or(0).rem_euclid(24000);
     let night = (13000..23000).contains(&day);
     let mut village_writes = Vec::new();

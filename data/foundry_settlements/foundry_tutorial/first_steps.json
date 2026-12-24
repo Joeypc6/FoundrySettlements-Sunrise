@@ -1,0 +1,53 @@
+{
+  "order": 100,
+  "title_key": "tutorial.foundry_settlements.first_steps.title",
+  "steps": [
+    {
+      "id": "town_hall",
+      "title_key": "tutorial.foundry_settlements.first_steps.town_hall.title",
+      "text_key": "tutorial.foundry_settlements.first_steps.town_hall.text",
+      "guide": "start",
+      "done_when": {
+        "type": "town_hall"
+      }
+    },
+    {
+      "id": "colonists",
+      "title_key": "tutorial.foundry_settlements.first_steps.colonists.title",
+      "text_key": "tutorial.foundry_settlements.first_steps.colonists.text",
+      "guide": "people",
+      "done_when": {
+        "type": "all",
+        "of": [
+          {
+            "type": "colonists",
+            "n": 1
+          },
+          {
+            "type": "did",
+            "action": "open_colonist"
+          }
+        ]
+      }
+    },
+    {
+      "id": "colony_window",
+      "title_key": "tutorial.foundry_settlements.first_steps.colony_window.title",
+      "text_key": "tutorial.foundry_settlements.first_steps.colony_window.text",
+      "done_when": {
+        "type": "did",
+        "action": "open_colony"
+      }
+    },
+    {
+      "id": "build_window",
+      "title_key": "tutorial.foundry_settlements.first_steps.build_window.title",
+      "text_key": "tutorial.foundry_settlements.first_steps.build_window.text",
+      "guide": "building",
+      "done_when": {
+        "type": "did",
+        "action": "open_build"
+      }
+    }
+  ]
+}

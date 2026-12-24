@@ -36,6 +36,7 @@ pub static TABS: &[&TabDef] = &[
     &sheet::INFESTATION,
     &crate::core::animals::ui_tab::TAB,
     &event_log::TAB,
+    &super::tutorial::TAB,
     &build_window::STRUCTURE,
     &build_window::PRODUCTION,
     &build_window::FURNITURE,

@@ -222,6 +222,7 @@ impl Hooks for Mod {
         engine::armour_data::add_reload_listener(event.listeners);
         engine::data_tabs::add_reload_listener(event.listeners);
         engine::unarmed::add_reload_listener(event.listeners);
+        engine::tutorial::add_reload_listener(event.listeners);
     }
 
     fn tags_updated(&self, _context: &dyn ReloadContext, event: &mut TagsUpdatedEvent) {
