@@ -18,6 +18,7 @@ struct RescueWorld {
     animal_data: HashMap<u64, AnimalData>,
     carries: Vec<(ColonistId, u64, Option<Pos>)>,
     cargo: Counts,
+    containers: HashMap<Pos, Counts>,
 }
 
 impl World for RescueWorld {
@@ -38,8 +39,8 @@ impl World for RescueWorld {
             None => BlockView::Air,
         }
     }
-    fn container(&self, _p: Pos) -> Option<Counts> {
-        None
+    fn container(&self, p: Pos) -> Option<Counts> {
+        self.containers.get(&p).cloned()
     }
     fn cargo(&self, _c: ColonistId) -> Counts {
         self.cargo.clone()
@@ -389,6 +390,30 @@ fn laying_a_hurt_animal_tends_it_only_as_the_animal_rule_allows() {
     let (dressed, left) = lay(MedicinePolicy::Herbal, 1);
     assert!(dressed.bleed_rate() < body.bleed_rate() && dressed.parts[0].damage < body.parts[0].damage);
     assert_eq!(left, 0);
+}
+
+#[test]
+fn a_hurt_animal_gets_the_ranchers_pack_before_the_stores() {
+    use crate::core::body::{HERBAL_MEDICINE, INDUSTRIAL_MEDICINE};
+    let (mut camp, _) = camp_with_handler();
+    camp.default_animal_med = MedicinePolicy::Advanced;
+    let store = [1, 64, 0];
+    camp.rt.stockpiles = vec![store];
+    let mut w = RescueWorld::default();
+    w.containers.insert(store, Counts::from([(INDUSTRIAL_MEDICINE.to_owned(), 1)]));
+    let body = serde_json::from_value(serde_json::json!({
+        "plan_id": "quadruped", "health_scale": 1.0, "bleeds": true,
+        "parts": [{"name": "torso", "max_hp": 40.0, "damage": 20.0, "bleed": 0.5, "coverage": 1.0}]
+    }))
+    .unwrap();
+    w.animal_data.insert(10, AnimalData { body: Some(body), ..Default::default() });
+    let fetches = |cargo: &Counts| {
+        let (mut stages, mut reserved) = (Vec::new(), Vec::new());
+        super::super::tend::fetch(&camp, &w, 10, [0, 64, 0], cargo, &mut stages, &mut reserved);
+        stages.len()
+    };
+    assert_eq!(fetches(&Counts::from([(HERBAL_MEDICINE.to_owned(), 1)])), 0);
+    assert_eq!(fetches(&Counts::new()), 1);
 }
 
 #[test]

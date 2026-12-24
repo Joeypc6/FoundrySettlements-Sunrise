@@ -3,7 +3,7 @@
 use super::body::{Body, Wound};
 use super::camp::{Camp, Task, TaskKind, block_of};
 use super::jobs::{Action, JobKey, Stage};
-use super::work::choose_medicine_for;
+use super::medicine_pack::choose_pack_first;
 use super::{Work, World, manhattan};
 
 /// A doctor this close is waited for, even a busy one.
@@ -80,9 +80,7 @@ impl Camp {
                 continue;
             };
             let cargo = w.cargo(id);
-            let Some(pick) = choose_medicine_for(&c.body, self.medicine_policy_of(c), &|m| {
-                cargo.get(m).copied().unwrap_or(0)
-            }) else {
+            let Some(pick) = choose_pack_first(&c.body, self.medicine_policy_of(c), &cargo, &|_| 0) else {
                 continue;
             };
             if super::infest::keeps_out(self, c, at) || self.doctor_at_hand(i, &*w, at, now) {

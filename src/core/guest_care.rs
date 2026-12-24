@@ -5,7 +5,8 @@ use super::camp::{Camp, Task, TaskKind, block_of};
 use super::events::{HEAL_FOR, Rescue, Role};
 use super::jobs::{Action, Stage};
 use super::medical_policy::{MedGroup, MedicinePolicy};
-use super::work::{Pick, choose_medicine_for, tending_spot};
+use super::medicine_pack::choose_pack_first;
+use super::work::{Pick, tending_spot};
 use super::{Reason, Work, World};
 use crate::line;
 
@@ -39,10 +40,11 @@ impl Camp {
     }
 
     fn guest_medicine(&self, i: usize, w: &dyn World, cargo: &super::Counts) -> Option<Pick> {
-        choose_medicine_for(
+        choose_pack_first(
             &crash_wound(),
             self.medicine_default(MedGroup::Guest),
-            &|m| cargo.get(m).copied().unwrap_or(0) + self.stock_for(i, w, m),
+            cargo,
+            &|m| self.stock_for(i, w, m),
         )
     }
 

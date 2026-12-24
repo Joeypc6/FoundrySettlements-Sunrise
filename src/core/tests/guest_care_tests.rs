@@ -72,6 +72,20 @@ fn a_wounded_guest_is_tended_with_the_allowed_medicine() {
 }
 
 #[test]
+fn a_guest_gets_the_doctors_pack_before_stock() {
+    let mut m = Mock::default();
+    let mut camp = resting_guest(&mut m, MedicinePolicy::Smart);
+    let doctor = camp.colonists[0].id;
+    add(m.cargo.entry(doctor).or_default(), HERBAL_MEDICINE, 1);
+    tend(&mut camp, &mut m);
+    assert!(camp.trade.guests[0].tended, "{}", camp.colonists[0].status);
+    assert_eq!(
+        (total(&m, INDUSTRIAL_MEDICINE), total(&m, HERBAL_MEDICINE)),
+        (2, 2)
+    );
+}
+
+#[test]
 fn the_guest_rule_caps_the_medicine() {
     let mut m = Mock::default();
     let mut camp = resting_guest(&mut m, MedicinePolicy::Herbal);
