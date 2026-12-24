@@ -573,6 +573,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             })
             .collect();
         let mut allies = crate::core::caravan_trade::allies(&camps).into_iter();
+        let lands: Vec<(u32, crate::core::Pos, i32)> = camps.iter().map(|c| (c.colony_id, c.hall.unwrap_or(c.center), c.claim_radius)).collect();
         // FIRE-F2: what the fire hooks queued, by the camp whose ground it is.
         let mut fire_asks = fire::take(&camps).into_iter();
         // RAIDS-R4B: burning raider arrow hits inside claims.
@@ -604,6 +605,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.politics_ready = politics_ready;
             camp.rt.ae2 = ae2_net::installed(&*host);
             camp.rt.caravan.allies = allies.next().unwrap_or_default();
+            camp.rt.caravan.claims = lands.iter().filter(|l| l.0 != camp.colony_id).map(|l| (l.1, l.2)).collect();
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();
             let mut uuids = HashMap::new();

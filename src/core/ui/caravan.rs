@@ -1,9 +1,10 @@
-use crate::core::camp::Camp;
+use crate::core::camp::{Camp, KnownState};
 use crate::core::caravan::{
     AnimalId, Caravan, CaravanDraft, CaravanEventKind as Event, CaravanId, CaravanState, ExpeditionKind, Purpose, Terrain, TravelMode,
     animal_pack_slots, colonist_carry_capacity, eligible_colonist, eligible_pack_animal,
-    pack_animal_carry_capacity, summarize_draft,
+    pack_animal_carry_capacity, summarize_route,
 };
+use crate::core::caravan_route::{self, Progress};
 use crate::core::caravan_trade::{self, Deal, Market};
 use crate::core::permissions::Action;
 use crate::core::screens::{Click, Live, Screen};
@@ -17,6 +18,8 @@ use std::collections::BTreeSet;
 
 const DEFAULT_SCOUT_DIST: i32 = 256;
 const MAX_STOCK_ROWS: usize = 20;
+/// One press of a coordinate button, in blocks.
+pub const COORD_STEP: i32 = 128;
 /// Goods offered for sale at a stall, or added to a sell order, per press.
 const SELL_STEP: u32 = 4;
 const SILVER_STEP: u32 = 10;
@@ -44,6 +47,12 @@ pub enum CaravanClick {
     StallBuy { id: CaravanId, offer: usize },
     StallSell { id: CaravanId, item: String },
     StallDone(CaravanId),
+    /// The next kind of expedition.
+    CycleKind,
+    /// An event or ruin from the list.
+    Target(usize),
+    /// The destination moves east (or south); a right press moves it back.
+    Shift { east: bool },
 }
 
 pub fn default_draft(camp: &Camp) -> CaravanDraft {
@@ -94,7 +103,7 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
     let mut b = Rows::new(camp, viewer);
     let manage = camp.can(viewer, Action::ManageHuts);
     let draft = camp.caravan_draft.clone().unwrap_or_else(|| default_draft(camp));
-    let summary = summarize_draft(camp, &draft, None);
+    let summary = summarize_route(camp, &draft, &live.caravan_route, None);
     let active: Vec<_> = camp.active_caravans().collect();
     let max_active = camp.rt.rules.max_active_caravans_per_camp.max(1) as usize;
 
@@ -119,6 +128,7 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
                 ],
             };
             b.push(Row::Item { title, sub, tone: Tone::Ink, act: false });
+            progress_rows(&mut b, &caravan_route::progress(camp, c, now), c.state);
             if c.state.is_away() && matches!(c.mode, TravelMode::PlayerLed { .. }) {
                 b.button(
                     None,
@@ -188,10 +198,65 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         true,
         false,
     );
+    let kind = match draft.purpose {
+        Purpose::Expedition { kind, .. } => Some(kind),
+        _ => None,
+    };
+    if let Some(kind) = kind {
+        b.button(
+            Some(Txt::key("screen.foundry_settlements.caravan_kind")),
+            Txt::key(kind_key(kind)),
+            None,
+            Click::Caravan(CaravanClick::CycleKind),
+            true,
+            false,
+        );
+    }
     b.push(Row::pair(
         Txt::key("screen.foundry_settlements.caravan_destination"),
         Txt::lit(format!("{}, {}", draft.destination[0], draft.destination[2])),
     ));
+    let terrain = if live.caravan_route.is_empty() {
+        Txt::lit("-")
+    } else {
+        Txt::key(caravan_route::terrain_key(caravan_route::main_terrain(&live.caravan_route)))
+    };
+    b.push(Row::pair(Txt::key("screen.foundry_settlements.caravan_terrain"), terrain));
+    if matches!(draft.purpose, Purpose::Expedition { .. } | Purpose::Travel { .. }) {
+        for (east, key, at) in [
+            (true, "screen.foundry_settlements.caravan_coord_x", draft.destination[0]),
+            (false, "screen.foundry_settlements.caravan_coord_z", draft.destination[2]),
+        ] {
+            let row = Row::Goods {
+                icon: "minecraft:compass".to_owned(),
+                title: Txt::key(key),
+                sub: Txt::lit(String::new()),
+                value: Txt::lit(at.to_string()),
+                tone: Tone::Ink,
+                tip: None,
+                buttons: vec![
+                    press(Txt::lit(format!("+{COORD_STEP}")), false, manage),
+                    press(Txt::lit(format!("-{COORD_STEP}")), true, manage),
+                ],
+            };
+            b.act(row, Click::Caravan(CaravanClick::Shift { east }));
+        }
+    }
+    let places = if kind.is_some() { caravan_route::targets(camp, now) } else { Vec::new() };
+    if !places.is_empty() {
+        b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_targets")));
+        for (idx, target) in places.iter().enumerate() {
+            let selected = kind == Some(target.kind) && draft.destination[0] == target.pos[0] && draft.destination[2] == target.pos[1];
+            b.button(
+                Some(target.name.txt()),
+                Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }),
+                None,
+                Click::Caravan(CaravanClick::Target(idx)),
+                true,
+                selected,
+            );
+        }
+    }
     let trading = draft.purpose.is_trade();
     let markets: Vec<Market> = if trading { caravan_trade::markets(camp) } else { Vec::new() };
     let settlements = markets.iter().filter(|m| m.faction.is_some()).take(MAX_MARKET_ROWS);
@@ -333,7 +398,8 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
     }
 
     let no_market = trading && market.is_none();
-    let can_form = !draft.members.is_empty() && !summary.overweight && active.len() < max_active && !no_market;
+    let refused = caravan_route::check_draft(camp, &draft, now).err();
+    let can_form = !draft.members.is_empty() && !summary.overweight && active.len() < max_active && !no_market && refused.is_none();
     let tip = if draft.members.is_empty() {
         Some(Txt::key("error.foundry_settlements.caravan_no_members"))
     } else if summary.overweight {
@@ -346,7 +412,7 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
     } else if no_market {
         Some(Txt::key("error.foundry_settlements.caravan_no_market"))
     } else {
-        None
+        refused.map(|e| Txt::from(e.line()))
     };
     b.button(
         None,
@@ -362,6 +428,44 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         args: vec![Txt::lit(active.len().to_string()), Txt::lit(max_active.to_string())],
     };
     Some(page(camp, viewer, sub, b, scroll))
+}
+
+fn kind_key(kind: ExpeditionKind) -> &'static str {
+    match kind {
+        ExpeditionKind::Event => "screen.foundry_settlements.caravan_kind_event",
+        ExpeditionKind::Ruins => "screen.foundry_settlements.caravan_kind_ruins",
+        ExpeditionKind::Resource => "screen.foundry_settlements.caravan_kind_resource",
+        ExpeditionKind::Scout => "screen.foundry_settlements.caravan_kind_scout",
+    }
+}
+
+fn hours(ticks: u64) -> Txt {
+    Txt::Key {
+        key: "screen.foundry_settlements.caravan_hours_left".into(),
+        args: vec![Txt::lit(format!("{:.1}", ticks as f32 / crate::core::caravan::TICKS_PER_HOUR))],
+    }
+}
+
+/// A bar for the leg the party is on, with what is left of it and of the way home.
+fn progress_rows(b: &mut Rows, p: &Progress, state: CaravanState) {
+    let label = match state {
+        CaravanState::Packing => "screen.foundry_settlements.caravan_progress_packing",
+        CaravanState::Outbound => "screen.foundry_settlements.caravan_progress_out",
+        CaravanState::AtSite => "screen.foundry_settlements.caravan_progress_site",
+        CaravanState::Returning | CaravanState::Returned => "screen.foundry_settlements.caravan_progress_home",
+    };
+    let value = match (p.arrive, p.blocks) {
+        (Some(ticks), _) => hours(ticks),
+        (None, Some(blocks)) => Txt::Key {
+            key: "screen.foundry_settlements.caravan_blocks_left".into(),
+            args: vec![Txt::lit(blocks.to_string())],
+        },
+        (None, None) => Txt::lit(format!("{}%", p.pct)),
+    };
+    b.push(Row::Meter { label: Txt::key(label), value, pct: p.pct, tone: Tone::Good });
+    if let Some(ticks) = p.home.filter(|_| state != CaravanState::Returning) {
+        b.push(Row::pair(Txt::key("screen.foundry_settlements.caravan_home_in"), hours(ticks)));
+    }
 }
 
 fn words(item: &str) -> Txt {
@@ -648,9 +752,17 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                 let dest = [site.pos[0], camp.center[1], site.pos[1]];
                 let draft = draft_mut(camp);
                 draft.destination = dest;
+                let ruin = matches!(site.state, KnownState::Ruined | KnownState::Abandoned);
                 draft.purpose = match draft.purpose {
                     Purpose::Trade { .. } => Purpose::Trade { site: Some(site.key), faction: site.faction },
-                    Purpose::Expedition { kind, .. } => Purpose::Expedition { site: Some(site.key), kind },
+                    Purpose::Expedition { kind, .. } => {
+                        let kind = match kind {
+                            _ if ruin => ExpeditionKind::Ruins,
+                            ExpeditionKind::Event | ExpeditionKind::Ruins => ExpeditionKind::Scout,
+                            other => other,
+                        };
+                        Purpose::Expedition { site: Some(site.key), kind }
+                    }
                     Purpose::Travel { .. } => Purpose::Travel { target: dest },
                     other => other,
                 };
@@ -678,7 +790,7 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
         }
         CaravanClick::Form => {
             let draft = camp.caravan_draft.clone().unwrap_or_else(|| default_draft(camp));
-            if camp.form_caravan(None, draft, now).is_ok() {
+            if camp.dispatch_caravan(draft, now).is_ok() {
                 camp.caravan_draft = None;
             }
         }
@@ -719,6 +831,27 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
         }
         CaravanClick::StallDone(id) => {
             camp.close_stall(player, *id);
+        }
+        CaravanClick::CycleKind => {
+            let purpose = draft_mut(camp).purpose;
+            if let Purpose::Expedition { kind, .. } = purpose {
+                let next = caravan_route::next_kind(camp, kind, now);
+                let _ = caravan_route::set_kind(camp, next, now);
+            }
+        }
+        CaravanClick::Target(index) => {
+            caravan_route::pick_target(camp, *index, now);
+        }
+        CaravanClick::Shift { east } => {
+            let step = if right { -COORD_STEP } else { COORD_STEP };
+            let at = draft_mut(camp).destination;
+            let (dx, dz) = if *east { (step, 0) } else { (0, step) };
+            // A press that would end inside a colony or out of reach jumps on past it.
+            for k in 1..=16 {
+                if caravan_route::set_destination(camp, at[0].saturating_add(dx * k), at[2].saturating_add(dz * k)).is_ok() {
+                    break;
+                }
+            }
         }
     }
     Some(screen)

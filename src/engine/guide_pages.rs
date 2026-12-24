@@ -53,7 +53,7 @@ pub const PAGES: [(&str, usize); 53] = [
     ("nether_trade", 5),
     ("illagers", 5),
     ("great_beasts", 5),
-    ("caravans", 7),
+    ("caravans", 9),
     ("power", 3),
     ("network", 4),
     ("materials", 5),
