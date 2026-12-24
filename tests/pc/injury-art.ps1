@@ -61,6 +61,29 @@ Say "foundry medicine $ada no_care" | Out-Null
 Gore 'on'
 $cloth = 'wool_shirt', 'wool_trousers'
 
+# ART_PART=legs: a leg mark sits on the front, the back or the outer side, so only these four views show them all.
+if ($env:ART_PART -eq 'legs') {
+    function Four-Sides([string] $label) {
+        Both-Sides $label
+        Go -1.8 100 3.5 -90 15
+        Evidence-Shot "$label-left"
+        Go 2.8 100 3.5 90 15
+        Evidence-Shot "$label-right"
+    }
+    foreach ($kind in 'cut', 'burn') {
+        Fresh @()
+        foreach ($p in 'left_leg', 'right_leg') { foreach ($n in 1..3) { Hurt $kind 2 $p } }
+        if ($kind -eq 'cut') { Say "foundry body age $ada 4" | Out-Null }
+        $line = Looks
+        $word = @{ cut = 'Cut'; burn = 'Burn' }[$kind]
+        $checks["both legs carry three $kind marks"] = ([regex]::Matches($line, "LeftLeg $word")).Count -eq 3 -and ([regex]::Matches($line, "RightLeg $word")).Count -eq 3
+        Four-Sides "90-legs-$kind"
+    }
+    foreach ($k in $checks.Keys) { Note ("INJURY-ART $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+    $ok = -not ($checks.Values -contains $false)
+    return
+}
+
 # Before.
 Fresh @()
 $checks['an unhurt body shows nothing'] = (Looks) -match 'marks -; bleed 0; limp 0; holds -'
