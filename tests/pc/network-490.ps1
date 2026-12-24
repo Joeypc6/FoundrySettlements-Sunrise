@@ -51,7 +51,13 @@ function In-Cell {
 function Cobble-On-Player {
     $data = (Cmd 'data get entity @s Inventory').chat -join ' '
     if ($data -notmatch 'Inventory|has the following entity data') { throw "No inventory reading: $data" }
-    if ($data -match 'count: (\d+), id: "minecraft:cobblestone"|id: "minecraft:cobblestone", count: (\d+)') { [int] "$($Matches[1])$($Matches[2])" } elseif ($data.Contains('minecraft:cobblestone')) { 1 } else { 0 }
+    # An entry reads {count: 7, Slot: 0b, id: "..."}: add up the counts of the entries that hold cobblestone.
+    $sum = 0
+    foreach ($entry in [regex]::Matches($data, '\{[^{}]*id: "minecraft:cobblestone"[^{}]*\}')) {
+        if ($entry.Value -notmatch 'count: (\d+)') { throw "No count in $($entry.Value)" }
+        $sum += [int] $Matches[1]
+    }
+    $sum
 }
 # Right-clicks a terminal with an empty hand and returns whether a screen opened.
 function Open-Terminal($at, [string] $label) {
