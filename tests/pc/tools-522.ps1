@@ -66,10 +66,11 @@ function Dig-Pair([int] $z, [string] $block = 'minecraft:ender_chest') {
 }
 
 foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'weather clear', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative') { Try-Cmd $c }
-Cmd 'tp @s 0 101 0' | Out-Null
-Ctl wait 40 | Out-Null
+# The floor comes first: a player sent into empty air falls and founds the colony far below.
 Try-Cmd 'fill -10 100 -10 10 105 10 minecraft:air'
-Try-Cmd 'fill -10 99 -10 10 99 10 minecraft:grass_block'
+Cmd 'fill -10 99 -10 10 99 10 minecraft:grass_block' | Out-Null
+Cmd 'tp @s 0 100 0' | Out-Null
+Ctl wait 40 | Out-Null
 Try-Cmd 'kill @e[type=minecraft:item]'
 Cmd "setblock $chest minecraft:chest" | Out-Null
 Cmd "item replace block $chest container.1 with minecraft:cobblestone 4" | Out-Null
