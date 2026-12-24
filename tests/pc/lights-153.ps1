@@ -100,13 +100,14 @@ $checks['alarm off after the raid'] = Is-Block '6 100 4' 'foundry_settlements:ra
 Evidence-Shot '34-alarm-over'
 
 # 4. Gameplay light is the server's value: the same with the client extra off and on.
+# The options screen pauses the game, so no game ticks pass while it is open.
 function Extras-Toggle {
     Ctl options extras | Out-Null
-    Ctl wait 5 | Out-Null
+    Ctl sleep 1 | Out-Null
     $button = @((Ctl ui | ConvertFrom-Json).widgets | Where-Object { $_.label -match 'Dynamic lights' })
     if ($button.Count -ne 1) { throw "No Dynamic lights button: $(Ctl ui)" }
     Ctl click $button[0].id | Out-Null
-    Ctl wait 5 | Out-Null
+    Ctl sleep 1 | Out-Null
     $label = @((Ctl ui | ConvertFrom-Json).widgets | Where-Object { $_.label -match 'Dynamic lights' })[0].label
     Ctl close | Out-Null
     Ctl wait 20 | Out-Null
