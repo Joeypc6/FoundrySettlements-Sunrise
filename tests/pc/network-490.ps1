@@ -98,6 +98,32 @@ function Run-Cable($from, $to) {
     Try-Cmd "fill $($from[0]) $($from[1] - 2) $($from[2]) $($to[0]) $($from[1] - 2) $($from[2]) $cable"
     Try-Cmd "fill $($to[0]) $($from[1] - 2) $($from[2]) $($to[0]) $($from[1] - 2) $($to[2]) $cable"
 }
+# Four huts, a stockpile chest with three terminals and a builder, until every hut has its terminal. `stock` adds more.
+function Build-Huts([scriptblock] $stock = {}) {
+    $huts = [ordered]@{ networkhub1 = @(0, 0); build1 = @(-24, 0); cook1 = @(24, 0); lumber1 = @(0, 24) }
+    foreach ($hut in $huts.GetEnumerator()) {
+        Say "foundry build medievaloak.$($hut.Key) $($hut.Value[0]) 100 $($hut.Value[1]) 0" | Out-Null
+        Say 'foundry debug complete' | Out-Null
+    }
+    Cmd 'setblock 8 100 -8 minecraft:chest' | Out-Null
+    Say 'foundry zone stockpile 7 100 -9 9 100 -7' | Out-Null
+    Cmd "item replace block 8 100 -8 container.0 with $terminal 3" | Out-Null
+    $joined = Say 'foundry recruit'
+    if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+    $name = $Matches[1]
+    & $stock
+    Say "foundry hire $name build" | Out-Null
+    Say "foundry needs $name 100 100" | Out-Null
+
+    # Step 4: the builder sets one terminal in each of the other huts.
+    while (@($huts.Values | Where-Object { Terminal-In $_[0] $_[1] }).Count -lt 4 -and (Get-Date) -lt $deadline.AddSeconds(-150)) { Ctl wait 40 | Out-Null }
+    $at = @{}
+    foreach ($hut in $huts.GetEnumerator()) { $at[$hut.Key] = Terminal-In $hut.Value[0] $hut.Value[1] }
+    foreach ($other in $at.Keys) { Note "$other terminal at $($at[$other] -join ' ')" }
+    if (@($huts.Keys | Where-Object { -not $at[$_] }).Count) { throw 'Not every hut has a terminal' }
+    if (@($huts.Keys | ForEach-Object { $at[$_] -join ',' } | Sort-Object -Unique).Count -ne 4) { throw 'Two huts share a terminal' }
+    [pscustomobject] @{ at = $at; name = $name }
+}
 function Channel-Mode([string] $mode) {
     Say "ae2 channelmode $mode" | Out-Null
     (Say 'ae2 channelmode') -match "Current channel mode: $mode"
@@ -126,7 +152,13 @@ Ctl wait 40 | Out-Null
 Say 'foundry found NetTest' | Out-Null
 Say 'foundry grant networked_colony' | Out-Null
 
-if ($want -eq 'off') {
+$part = "$env:FOUNDRY_PART"
+if ($part -notin '', 'roads', 'work') { throw "FOUNDRY_PART is 'roads' or 'work', not '$part'" }
+
+if ($part) {
+    if ($want -ne 'on') { throw 'The road and work parts need AE2' }
+    . (Join-Path $PSScriptRoot 'network-roads-233.ps1')
+} elseif ($want -eq 'off') {
     # Step 9: without AE2 the hub is refused and a placed terminal only says why.
     Expect '9 the hub needs AE2', '9 a terminal only says it needs AE2'
     try {
@@ -151,27 +183,9 @@ if ($want -eq 'off') {
     Ctl options-set lang en_us | Out-Null
     Ctl wait 100 | Out-Null
     try {
-        $huts = [ordered]@{ networkhub1 = @(0, 0); build1 = @(-24, 0); cook1 = @(24, 0); lumber1 = @(0, 24) }
-        foreach ($hut in $huts.GetEnumerator()) {
-            Say "foundry build medievaloak.$($hut.Key) $($hut.Value[0]) 100 $($hut.Value[1]) 0" | Out-Null
-            Say 'foundry debug complete' | Out-Null
-        }
-        Cmd 'setblock 8 100 -8 minecraft:chest' | Out-Null
-        Say 'foundry zone stockpile 7 100 -9 9 100 -7' | Out-Null
-        Cmd "item replace block 8 100 -8 container.0 with $terminal 3" | Out-Null
-        $joined = Say 'foundry recruit'
-        if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
-        $name = $Matches[1]
-        Say "foundry hire $name build" | Out-Null
-        Say "foundry needs $name 100 100" | Out-Null
-
-        # Step 4: the builder sets one terminal in each of the other huts.
-        while (@($huts.Values | Where-Object { Terminal-In $_[0] $_[1] }).Count -lt 4 -and (Get-Date) -lt $deadline.AddSeconds(-150)) { Ctl wait 40 | Out-Null }
-        $at = @{}
-        foreach ($hut in $huts.GetEnumerator()) { $at[$hut.Key] = Terminal-In $hut.Value[0] $hut.Value[1] }
-        foreach ($other in $at.Keys) { Note "$other terminal at $($at[$other] -join ' ')" }
-        if (@($huts.Keys | Where-Object { -not $at[$_] }).Count) { throw 'Not every hut has a terminal' }
-        $checks['4 a terminal in each of three huts besides the hub'] = @($huts.Keys | ForEach-Object { $at[$_] -join ',' } | Sort-Object -Unique).Count -eq 4
+        $site = Build-Huts
+        $checks['4 a terminal in each of three huts besides the hub'] = $true
+        $at = $site.at
         $hub = $at['networkhub1']
 
         # Steps 5 and 6: cable, power, a storage cell, and one stack seen from every hut.
