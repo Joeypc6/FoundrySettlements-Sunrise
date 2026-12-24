@@ -258,6 +258,7 @@ fn jade_and_multimeter_read_the_same_line() {
         "RF->LV Converter (75%% eff, 25%% loss): 16 RF/t in -> 0 EU/t out, buffer 3/64 EU, wear 0%%."
     );
     assert!(converter_line(&grid, [0, 0, 0], &rules).is_none());
+    assert_eq!(grid.converter_readouts(&rules), vec![line.clone()]);
 
     rules.power_rf_converter = false;
     let off = converter_line(&grid, pos, &rules).expect("converter line");
