@@ -3,7 +3,21 @@
 Staged in `evidence/next-frontier/`: `foundry_settlements.smod` (+ `SHA.txt`) and `frontier.smod` (local 846 copy, never
 pushed). The Frontier settings card is stubbed in this copy: its settings page is Sunrise's standard one. That is not a FAIL.
 
-## Run
+## Script
+
+`tests/pc/frontier-55.ps1`, run by the maintainer's game driver on a normal world (superflat has no faction sites), at
+most 10 minutes a run. Build Frontier for the same Sunrise pin as Foundry.
+
+| Run | Driver options | Parts |
+| --- | --- | --- |
+| 1 | `-World normal -ExtraSmods <frontier.smod>` | (a)-(e) and the raid marker, the relog inside the run |
+| 2 | `-World normal`, `$env:FOUNDRY_FRONTIER = 'off'` | (f) |
+
+Every `FRONTIER55 ... PASS` line is needed in both runs. `INCONCLUSIVE: no barbarian camp in reach` is not a pass: the
+reported mismatch was a barbarian camp. The script cannot read areas or markers (the server's map view has no command),
+so the `map-*` shots in `tests/evidence/frontier-55/` are judged by eye with the steps below.
+
+## By hand
 
 First copy the Frontier-linked Foundry into `next/`, because the stage step reads Foundry from there:
 (SHA.txt must read 7beb74f2da98d54019c93f14c4ec86a6707065a1.) Afterwards restore `next/` from `next130/` for the other recipes.
@@ -56,7 +70,8 @@ Usual day/peaceful/advance_time/heal setup, then PAD (`recipes/batch3-steps.md`)
    `/execute positioned X 64 Z run locate structure #foundry_settlements:<set>` (that line's `X`, `Z`). The reply is
    the site's chunk corner, so `floor(x/16)` and `floor(z/16)` must equal those of `X`, `Z`. Any mismatch: quote both,
    FAIL. Do not compare with `/locate` run from spawn: like vanilla, it returns the first start of the nearest search
-   ring, which need not be the nearest one.
+   ring, which need not be the nearest one. The `barbarian_camp` line must hold a site; with none, the part is
+   inconclusive.
 3. Take the line with the smallest `N`. Before going near: world-map shot `map-d-before` (no area at that site).
    If the site is within 96 blocks already, take the second smallest.
 4. `/tp @s X 150 Z` (fill in), then `/effect give @s minecraft:slow_falling 600 0 true`. `Ctl wait 200` (10 s).
