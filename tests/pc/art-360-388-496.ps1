@@ -252,6 +252,8 @@ try {
     Say 'foundry found ArtTest' | Out-Null
     Cmd 'summon minecraft:cow 0 100 -2 {NoAI:1b,Tags:["art_cow"]}' | Out-Null
     Say 'foundry animal tame' | Out-Null
+    # The herd list takes a tamed animal on the tick after the command.
+    Ctl wait 20 | Out-Null
     foreach ($page in @{ name = 'herd'; has = 'SetOrder'; lacks = 'OrderGolem'; check = '#388 the herd page holds the herd and no golem order' }, @{ name = 'golems'; has = 'OrderGolem'; lacks = 'SetOrder'; check = '#388 the golem page holds golem orders and no herd row' }) {
         Say "foundry menu $($page.name)" | Out-Null
         Ctl wait 20 | Out-Null
