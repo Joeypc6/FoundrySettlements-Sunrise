@@ -4,6 +4,7 @@ use super::super::butcher::{self, CARRY_LIFT_TICKS};
 use super::super::big_beds::{self, LARGE_BED, MEDIUM_BED};
 use super::super::rescue::{self, BedSize, RESCUE_XP, bed_occupied, free_bed, is_on_bed};
 use super::super::{ANIMAL_BED, ANIMAL_SLEEPING_SPOT, AnimalData, HerdAnimal, Order, Owner, handle_of};
+use crate::core::bed_place::{self, Facing, Size};
 use crate::core::camp::{Camp, Task, TaskKind};
 use crate::core::jobs::{Action, JobKey};
 use crate::core::medical_policy::MedicinePolicy;
@@ -511,4 +512,32 @@ fn a_rescue_takes_a_cow_to_the_medium_bed_past_a_nearer_small_one() {
     let mut board = Vec::new();
     rescue::plan(&camp, &w, &mut board);
     assert!(matches!(board.as_slice(), [job] if matches!(job.key, JobKey::RescueAnimal { target: 5, bed } if bed == medium)));
+}
+
+#[test]
+fn a_big_bed_is_refused_when_any_cell_is_blocked_unloaded_or_unsupported() {
+    let cells = bed_place::footprint([0, 64, 0], Size::Large, Facing::South).unwrap();
+    let free = big_beds::Ground { loaded: true, own: false, replaceable: true, sturdy: true };
+    assert!(big_beds::fits(&cells, |_| free));
+    assert!(big_beds::fits(&cells, |_| big_beds::Ground { own: true, replaceable: false, ..free }));
+    let bad = [
+        big_beds::Ground { replaceable: false, ..free },
+        big_beds::Ground { sturdy: false, ..free },
+        big_beds::Ground { loaded: false, ..free },
+    ];
+    for blocked in bad {
+        for one in &cells {
+            assert!(!big_beds::fits(&cells, |c| if c == one { blocked } else { free }), "{one:?} {blocked:?}");
+        }
+    }
+}
+
+#[test]
+fn losing_any_loaded_cell_takes_a_big_bed_down() {
+    let cells = bed_place::footprint([0, 64, 0], Size::Medium, Facing::East).unwrap();
+    assert!(!big_beds::torn(&cells, |_| Some(true)));
+    assert!(!big_beds::torn(&cells, |_| None), "an unloaded cell is not a lost one");
+    for gone in &cells {
+        assert!(big_beds::torn(&cells, |c| Some(c != gone)), "{gone:?}");
+    }
 }

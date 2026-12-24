@@ -71,17 +71,19 @@ impl BlockPart for BigBedPart {
         let state = big_beds::state_of(&cell.0, &cell.1, &cell.2)?;
         let cells = footprint([event.pos.x, event.pos.y, event.pos.z], state)?;
         let states = level.block_states();
-        let fits = |at: &bed_place::Cell| {
+        let ground = |at: &bed_place::Cell| {
             let [x, y, z] = at.pos;
-            level.is_loaded(at.pos)
-                && (is_cell(level, at.pos, &cell, at.index)
-                    || level
-                        .block_state(at.pos)
-                        .is_some_and(|s| states.replaceable(s) == Some(true)))
-                && level.block_face_sturdy([x, y - 1, z], BlockFace::Up, SupportType::Full)
-                    == Some(true)
+            big_beds::Ground {
+                loaded: level.is_loaded(at.pos),
+                own: is_cell(level, at.pos, &cell, at.index),
+                replaceable: level
+                    .block_state(at.pos)
+                    .is_some_and(|s| states.replaceable(s) == Some(true)),
+                sturdy: level.block_face_sturdy([x, y - 1, z], BlockFace::Up, SupportType::Full)
+                    == Some(true),
+            }
         };
-        Some(bed_place::preflight(&cells, fits).is_ok())
+        Some(big_beds::fits(&cells, ground))
     }
 
     /// The game places the origin; this adds the other cells.
@@ -124,10 +126,12 @@ impl BlockPart for BigBedPart {
         let cell = decode_in(&*level, event.state)?;
         let state = big_beds::state_of(&cell.0, &cell.1, &cell.2)?;
         let cells = footprint([event.pos.x, event.pos.y, event.pos.z], state)?;
-        if cells
-            .iter()
-            .all(|at| !level.is_loaded(at.pos) || is_cell(&*level, at.pos, &cell, at.index))
-        {
+        let stands = |at: &bed_place::Cell| {
+            level
+                .is_loaded(at.pos)
+                .then(|| is_cell(&*level, at.pos, &cell, at.index))
+        };
+        if !big_beds::torn(&cells, stands) {
             return None;
         }
         let meta = level.block_states().metadata()?;

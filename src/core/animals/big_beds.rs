@@ -76,6 +76,32 @@ pub fn intact(
     Some((origin, BedState::new(state.size, state.facing, 0)?))
 }
 
+/// What a placement check knows about one cell; `own` is this bed's own block already there.
+#[derive(Clone, Copy, Debug)]
+pub struct Ground {
+    pub loaded: bool,
+    pub own: bool,
+    pub replaceable: bool,
+    pub sturdy: bool,
+}
+
+/// Whether every cell is free, or already this bed's, and stands on solid ground.
+pub fn fits(cells: &[bed_place::Cell], mut ground: impl FnMut(&bed_place::Cell) -> Ground) -> bool {
+    bed_place::preflight(cells, |cell| {
+        let g = ground(cell);
+        g.loaded && (g.own || g.replaceable) && g.sturdy
+    })
+    .is_ok()
+}
+
+/// Whether a cell is gone, so the whole bed goes; `stands` answers `None` for an unloaded cell.
+pub fn torn(
+    cells: &[bed_place::Cell],
+    stands: impl FnMut(&bed_place::Cell) -> Option<bool>,
+) -> bool {
+    cells.iter().map(stands).any(|s| s == Some(false))
+}
+
 /// Adds the intact bed `p` is a cell of to the camp's beds, once, by its origin.
 pub fn scan(w: &dyn World, p: Pos, beds: &mut Vec<Pos>, big: &mut BTreeMap<Pos, BedState>) {
     let read = |c| {
