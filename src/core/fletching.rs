@@ -69,7 +69,7 @@ impl Camp {
             .supply_containers(w)
             .into_iter()
             .flat_map(|p| {
-                w.container(p)
+                self.contents(w, p)
                     .unwrap_or_default()
                     .into_keys()
                     .map(move |item| (p, item))

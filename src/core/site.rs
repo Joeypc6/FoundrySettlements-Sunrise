@@ -149,7 +149,7 @@ impl Camp {
             for p in std::iter::once(at).chain(known.iter().copied()) {
                 match w.block(p) {
                     BlockView::Unloaded => out.unloaded = true,
-                    BlockView::Block { id, .. } if !blueprint::same_block(&id, &part.block) && !nothing_to_dig(&id) => found.push((p, id)),
+                    BlockView::Block { id, .. } if !blueprint::same_block(&id, &part.block) && !nothing_to_dig(&id) && !self.cable_here(p, &id) => found.push((p, id)),
                     _ => {}
                 }
             }

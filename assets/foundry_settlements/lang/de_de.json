@@ -4859,7 +4859,7 @@
   "guide.foundry_settlements.network.1": "Ein zerstörtes Kabel auf dem Land deiner Kolonie trennt das Netz, bis ein Elektriker oder Baumeister es aus dem Lager ersetzt. Baue es schleichend ab, um es dauerhaft zu entfernen (nur Koloniemitglieder).",
   "guide.foundry_settlements.network.2": "Mit eingeschalteten AE2-Kanälen trägt das Kabel beliebig viele Kanäle und verbraucht keinen. AE2-Geräte dahinter brauchen weiterhin eigene Kanäle von deinem Controller.",
   "guide.foundry_settlements.network.3": "Die Forschung „Vernetzte Kolonie“ folgt auf Logistik und braucht Maurerhandwerk und eine Universität der Stufe 3. Sie erscheint nur, wenn AE2 installiert ist.",
-  "guide.foundry_settlements.network.7": "Kühlzellen. Normale AE2-Zellen nehmen keine Nahrung, Körperteile oder Leichen. Nahrungs-, Organ- und Leichenzellen tun es, und darin verdirbt nichts. Größere Zellen brauchen mehr Eisschränke. Um eine Leiche zu lagern, wende einen Leichensack auf sie an und lege den Sack in eine Leichenzelle. Mit dem vollen Sack auf den Boden legst du die Leiche wieder ab.",
+  "guide.foundry_settlements.network.9": "Kühlzellen. Normale AE2-Zellen nehmen keine Nahrung, Körperteile oder Leichen. Nahrungs-, Organ- und Leichenzellen tun es, und darin verdirbt nichts. Größere Zellen brauchen mehr Eisschränke. Um eine Leiche zu lagern, wende einen Leichensack auf sie an und lege den Sack in eine Leichenzelle. Mit dem vollen Sack auf den Boden legst du die Leiche wieder ab.",
   "block.foundry_settlements.gold_wall": "Goldwand",
   "block.foundry_settlements.gold_floor": "Goldboden",
   "block.foundry_settlements.gold_fence": "Goldzaun",

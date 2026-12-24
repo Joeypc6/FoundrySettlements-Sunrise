@@ -306,7 +306,7 @@ impl Camp {
         let stockpiles: Vec<Pos> = self
             .supply_containers(w)
             .into_iter()
-            .filter(|p| self.rt.stockpiles.contains(p))
+            .filter(|p| self.is_stock(*p))
             .collect();
         for o in &self.arcana.enchants {
             if shelves < shelves_needed(o.tier)

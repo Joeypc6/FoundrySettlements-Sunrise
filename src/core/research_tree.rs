@@ -707,18 +707,22 @@ pub fn has_university(camp: &Camp) -> bool {
 }
 
 fn pay(camp: &mut Camp, w: &mut dyn World, node: &TreeNode) -> Result<Vec<(String, u32)>, Line> {
+    // Read the network again, so the check and the payment see the same items.
+    camp.rt.net.read = None;
+    let now = w.time();
+    camp.refresh_network(w, now);
     for c in &node.costs {
         let got = have(camp, w, c);
         if got < c.count {
             return Err(line!("error.foundry_settlements.research_needs", "Needs %s %s (have %s)", c.count, cost_name(c), got));
         }
     }
-    let stockpiles = camp.rt.stockpiles.clone();
+    let stores: Vec<_> = camp.stock_places().collect();
     let mut paid: Vec<(String, u32)> = Vec::new();
     for c in &node.costs {
         let mut left = c.count;
         for item in cost_items(c) {
-            for &p in &stockpiles {
+            for &p in &stores {
                 if left == 0 {
                     break;
                 }
@@ -726,7 +730,13 @@ fn pay(camp: &mut Camp, w: &mut dyn World, node: &TreeNode) -> Result<Vec<(Strin
                 if take == 0 {
                     continue;
                 }
-                let n = w.stock_take(p, &item, take).min(take);
+                let n = if camp.is_terminal(p) {
+                    let n = w.network_remove(p, &item, take).min(take);
+                    camp.net_took(&item, n);
+                    n
+                } else {
+                    w.stock_take(p, &item, take).min(take)
+                };
                 left -= n;
                 if n > 0 {
                     paid.push((item.clone(), n));

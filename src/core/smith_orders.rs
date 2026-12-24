@@ -158,7 +158,7 @@ impl Camp {
         let stockpiles: Vec<Pos> = self
             .supply_containers(w)
             .into_iter()
-            .filter(|p| self.rt.stockpiles.contains(p))
+            .filter(|p| self.is_stock(*p))
             .collect();
         for o in &self.smithy.orders {
             let has = |s: &super::Counts, i: &str| s.get(i).copied().unwrap_or(0);
