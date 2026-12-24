@@ -4838,7 +4838,7 @@
   "message.foundry_settlements.caravan_load_full": "لا تستطيع المجموعة حمل المزيد.",
   "message.foundry_settlements.caravan_loaded": "تم تحميل %s %s على حيوانات الحمل.",
   "guide.foundry_settlements.caravans.5": "البيع أولاً والشراء بحصص كاملة. المهارة وحسن النية يغيران الأسعار. المستعمرات الحليفة لا تتأثر بحسن النية وتحتفظ بمخزونها.",
-  "guide.foundry_settlements.caravans.6": "الأوامر تعمل أيضا: /foundry expedition markets, offers, market, buy, sell, silver, join, targets, target, to, kind, animals, animal, follow, alone, form, send.",
+  "guide.foundry_settlements.caravans.6": "الأوامر تعمل أيضا: /foundry expedition markets, offers, market, buy, sell, silver, join, targets, target, captives, rescue, to, kind, animals, animal, follow, alone, form, send. يمكن لمجموعة أن تعيد مستعمرا محتجزا متى عُرف معسكر الخاطفين.",
   "thought.foundry_settlements.raid_paid_off": "أتت غارتنا بثمارها",
   "thought.foundry_settlements.raid_failed": "فشلت غارتنا",
   "message.foundry_settlements.animal_on_caravan": "هذا الحيوان مع قافلة.",
@@ -5122,5 +5122,13 @@
   "guide.foundry_settlements.training.1": "يقدّم مربي الحيوانات طعامًا واحدًا لكل محاولة، ولكل حيوان محاولة واحدة على الأكثر كل 5 دقائق.",
   "guide.foundry_settlements.training.2": "تساعد مهارة التعامل العالية، والأنواع البرية أبطأ تعلمًا، وينجح المدرّب المرتبط بالحيوان أكثر بكثير.",
   "guide.foundry_settlements.training.3": "يحتاج الإطلاق والإنقاذ والنقل إلى الطاعة أولًا، ولا تستطيع كل الحيوانات تعلمها.",
-  "guide.foundry_settlements.training.4": "من دون تدريب جديد ينسى الحيوان خطوة كل 6 إلى 12 يومًا. حيوانات المزرعة في الحظائر لا تنسى أبدًا."
+  "guide.foundry_settlements.training.4": "من دون تدريب جديد ينسى الحيوان خطوة كل 6 إلى 12 يومًا. حيوانات المزرعة في الحظائر لا تنسى أبدًا.",
+  "screen.foundry_settlements.caravan_captives": "المستعمرون المحتجزون",
+  "screen.foundry_settlements.caravan_log_rescued": "%s h: حرروا %s",
+  "screen.foundry_settlements.caravan_log_missed": "%s h: لم يكن أحد محتجزا هناك %s",
+  "error.foundry_settlements.caravan_no_captive": "لا يُعرف أن أحدا من أهلك محتجز هناك.",
+  "message.foundry_settlements.expedition_no_captives": "لا يُعرف أي معسكر للخاطفين.",
+  "message.foundry_settlements.expedition_captive": "%s: %s عند %s، %s",
+  "message.foundry_settlements.expedition_bad_captive": "لا يوجد أسير كهذا. انظر /foundry expedition captives.",
+  "message.foundry_settlements.expedition_rescuing": "المجموعة التالية تذهب لإعادة %s إلى الديار."
 }

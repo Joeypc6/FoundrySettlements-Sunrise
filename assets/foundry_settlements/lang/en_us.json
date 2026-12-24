@@ -4838,7 +4838,7 @@
   "message.foundry_settlements.caravan_load_full": "The party cannot carry any more.",
   "message.foundry_settlements.caravan_loaded": "Loaded %s %s on the pack animals.",
   "guide.foundry_settlements.caravans.5": "Sales come first and buys use whole lots. Skill and goodwill change prices. Allied colonies ignore goodwill and keep their own stock.",
-  "guide.foundry_settlements.caravans.6": "Commands also work: /foundry expedition markets, offers, market, buy, sell, silver, join, targets, target, to, kind, animals, animal, follow, alone, form and send.",
+  "guide.foundry_settlements.caravans.6": "Commands also work: /foundry expedition markets, offers, market, buy, sell, silver, join, targets, target, captives, rescue, to, kind, animals, animal, follow, alone, form and send. A party can bring home a held colonist once the captors' camp is known.",
   "thought.foundry_settlements.raid_paid_off": "Our raid paid off",
   "thought.foundry_settlements.raid_failed": "Our raid failed",
   "message.foundry_settlements.animal_on_caravan": "That animal is with a caravan.",
@@ -5122,5 +5122,13 @@
   "guide.foundry_settlements.training.1": "A handler gives one food for each try. Each animal gets at most one try every 5 minutes.",
   "guide.foundry_settlements.training.2": "A higher Handling skill helps, wild kinds learn slower, and a bonded trainer succeeds far more often.",
   "guide.foundry_settlements.training.3": "Release, Rescue and Haul need Obedience first, and not every animal can learn them.",
-  "guide.foundry_settlements.training.4": "Without new lessons an animal forgets a step every 6 to 12 days. Farm animals that live in pens never forget."
+  "guide.foundry_settlements.training.4": "Without new lessons an animal forgets a step every 6 to 12 days. Farm animals that live in pens never forget.",
+  "screen.foundry_settlements.caravan_captives": "Held colonists",
+  "screen.foundry_settlements.caravan_log_rescued": "%s h: freed %s",
+  "screen.foundry_settlements.caravan_log_missed": "%s h: nobody was held there %s",
+  "error.foundry_settlements.caravan_no_captive": "No captive of yours is known to be held there.",
+  "message.foundry_settlements.expedition_no_captives": "No captor camp is known.",
+  "message.foundry_settlements.expedition_captive": "%s: %s at %s, %s",
+  "message.foundry_settlements.expedition_bad_captive": "No such captive. See /foundry expedition captives.",
+  "message.foundry_settlements.expedition_rescuing": "The next party goes to bring %s home."
 }

@@ -4838,7 +4838,7 @@
   "message.foundry_settlements.caravan_load_full": "Grup daha fazlasını taşıyamaz.",
   "message.foundry_settlements.caravan_loaded": "Yük hayvanlarına %s %s yüklendi.",
   "guide.foundry_settlements.caravans.5": "Önce satış yapılır, alımlar tam partilerle olur. Beceri ve itibar fiyatları değiştirir. Müttefik koloniler itibara bakmaz ve kendi stoklarını korur.",
-  "guide.foundry_settlements.caravans.6": "Komutlar da çalışır: /foundry expedition markets, offers, market, buy, sell, silver, join, targets, target, to, kind, animals, animal, follow, alone, form ve send.",
+  "guide.foundry_settlements.caravans.6": "Komutlar da çalışır: /foundry expedition markets, offers, market, buy, sell, silver, join, targets, target, captives, rescue, to, kind, animals, animal, follow, alone, form ve send. Kaçıranların kampı bilinince bir grup tutulan koloniciyi eve getirebilir.",
   "thought.foundry_settlements.raid_paid_off": "Baskınımız işe yaradı",
   "thought.foundry_settlements.raid_failed": "Baskınımız başarısız oldu",
   "message.foundry_settlements.animal_on_caravan": "O hayvan bir kervanla yolda.",
@@ -5122,5 +5122,13 @@
   "guide.foundry_settlements.training.1": "Hayvan bakıcısı her denemede bir yiyecek verir. Her hayvana en fazla 5 dakikada bir deneme yapılır.",
   "guide.foundry_settlements.training.2": "Yüksek hayvan bakma becerisi işe yarar, vahşi türler daha yavaş öğrenir ve hayvana bağlı eğitmen çok daha sık başarır.",
   "guide.foundry_settlements.training.3": "Hedefe salma, Kurtarma ve Taşıma için önce İtaat gerekir; her hayvan bunları öğrenemez.",
-  "guide.foundry_settlements.training.4": "Yeni ders olmazsa hayvan 6 ila 12 günde bir adım unutur. Ağılda yaşayan çiftlik hayvanları hiç unutmaz."
+  "guide.foundry_settlements.training.4": "Yeni ders olmazsa hayvan 6 ila 12 günde bir adım unutur. Ağılda yaşayan çiftlik hayvanları hiç unutmaz.",
+  "screen.foundry_settlements.caravan_captives": "Tutulan koloniciler",
+  "screen.foundry_settlements.caravan_log_rescued": "%s sa: kurtarıldı: %s",
+  "screen.foundry_settlements.caravan_log_missed": "%s sa: orada kimse tutulmuyordu %s",
+  "error.foundry_settlements.caravan_no_captive": "Orada adamlarından birinin tutulduğu bilinmiyor.",
+  "message.foundry_settlements.expedition_no_captives": "Bilinen bir kaçırıcı kampı yok.",
+  "message.foundry_settlements.expedition_captive": "%s: %s, konum %s, %s",
+  "message.foundry_settlements.expedition_bad_captive": "Böyle bir tutsak yok. /foundry expedition captives komutuna bak.",
+  "message.foundry_settlements.expedition_rescuing": "Sıradaki grup %s adlı koloniciyi eve getirmeye gidecek."
 }

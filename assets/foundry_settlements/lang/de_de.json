@@ -4838,7 +4838,7 @@
   "message.foundry_settlements.caravan_load_full": "Die Gruppe kann nicht mehr tragen.",
   "message.foundry_settlements.caravan_loaded": "%s %s auf die Packtiere geladen.",
   "guide.foundry_settlements.caravans.5": "Zuerst wird verkauft, gekauft wird in ganzen Posten. Können und Ansehen ändern Preise. Verbündete Kolonien achten nicht auf Ansehen und behalten ihre Vorräte.",
-  "guide.foundry_settlements.caravans.6": "Befehle gehen auch: /foundry expedition markets, offers, market, buy, sell, silver, join, targets, target, to, kind, animals, animal, follow, alone, form und send.",
+  "guide.foundry_settlements.caravans.6": "Befehle gehen auch: /foundry expedition markets, offers, market, buy, sell, silver, join, targets, target, captives, rescue, to, kind, animals, animal, follow, alone, form und send. Eine Gruppe kann einen gefangenen Kolonisten heimholen, sobald das Lager der Entführer bekannt ist.",
   "thought.foundry_settlements.raid_paid_off": "Unser Überfall hat sich gelohnt",
   "thought.foundry_settlements.raid_failed": "Unser Überfall ist gescheitert",
   "message.foundry_settlements.animal_on_caravan": "Dieses Tier ist mit einer Karawane unterwegs.",
@@ -5122,5 +5122,13 @@
   "guide.foundry_settlements.training.1": "Ein Tierpfleger gibt für jeden Versuch ein Futter. Jedes Tier bekommt höchstens alle 5 Minuten einen Versuch.",
   "guide.foundry_settlements.training.2": "Höheres Geschick im Umgang hilft, wilde Arten lernen langsamer und ein gebundener Ausbilder hat viel öfter Erfolg.",
   "guide.foundry_settlements.training.3": "Angriff, Rettung und Tragen brauchen zuerst Gehorsam, und nicht jedes Tier kann sie lernen.",
-  "guide.foundry_settlements.training.4": "Ohne neue Übung vergisst ein Tier alle 6 bis 12 Tage eine Stufe. Nutztiere in Gehegen vergessen nichts."
+  "guide.foundry_settlements.training.4": "Ohne neue Übung vergisst ein Tier alle 6 bis 12 Tage eine Stufe. Nutztiere in Gehegen vergessen nichts.",
+  "screen.foundry_settlements.caravan_captives": "Gefangene Kolonisten",
+  "screen.foundry_settlements.caravan_log_rescued": "%s h: befreit: %s",
+  "screen.foundry_settlements.caravan_log_missed": "%s h: dort wurde niemand festgehalten %s",
+  "error.foundry_settlements.caravan_no_captive": "Nach deinem Wissen wird dort keiner deiner Leute festgehalten.",
+  "message.foundry_settlements.expedition_no_captives": "Kein Lager von Entführern ist bekannt.",
+  "message.foundry_settlements.expedition_captive": "%s: %s bei %s, %s",
+  "message.foundry_settlements.expedition_bad_captive": "Kein solcher Gefangener. Siehe /foundry expedition captives.",
+  "message.foundry_settlements.expedition_rescuing": "Die nächste Gruppe holt %s nach Hause."
 }
