@@ -1,4 +1,4 @@
-//! Max stack size overrides from the bundled `foundry_stacks` table (`specs/STACK-LIMITS.md`).
+//! Max stack size overrides from the `foundry_stacks` tables (`specs/STACK-LIMITS.md`).
 
 use std::collections::BTreeMap;
 
@@ -7,6 +7,9 @@ pub const ENGINE_CAP: u32 = 99;
 
 /// The toggle's setting key; default on.
 pub const SETTING: &str = "stack_overrides";
+
+/// The data folder a pack adds rows under: `data/<ns>/foundry_stacks/<name>.json`.
+pub const FOLDER: &str = "foundry_stacks";
 
 pub const BUNDLED: &str =
     include_str!("../../data/foundry_settlements/foundry_stacks/default.json");
@@ -20,23 +23,55 @@ impl StackLimits {
     pub fn load(text: &str) -> (Self, Vec<String>) {
         let mut limits = Self::default();
         let mut problems = Vec::new();
-        match serde_json::from_str::<BTreeMap<String, u32>>(text) {
+        limits.read(text, &mut problems);
+        (limits, problems)
+    }
+
+    /// Adds one file's rows over those already read; a bad row is reported and skipped.
+    fn read(&mut self, text: &str, problems: &mut Vec<String>) {
+        match serde_json::from_str::<BTreeMap<String, serde_json::Value>>(text) {
             Ok(rows) => {
-                for (id, size) in rows {
+                for (id, value) in rows {
+                    let size = value.as_u64().filter(|n| *n > 0);
                     if id.starts_with('#') {
-                        problems.push(format!("{id}: item tags cannot be read at startup"));
-                    } else if !id.contains(':') || size == 0 {
-                        problems.push(format!(
-                            "{id}: needs a namespaced item id and a size of at least 1"
-                        ));
+                        problems.push(format!("{id}: item tags cannot be read for stack sizes"));
+                    } else if let Some(size) = size.filter(|_| id.contains(':')) {
+                        self.rows.insert(id, u32::try_from(size).unwrap_or(u32::MAX));
                     } else {
-                        limits.rows.insert(id, size);
+                        problems.push(format!("{id}: needs a namespaced item id and a size of at least 1"));
                     }
                 }
             }
             Err(e) => problems.push(e.to_string()),
         }
+    }
+
+    /// Every data file as `(namespace, name, text)`: the mod's own `default` first, so a pack's file wins over it.
+    pub fn from_files<'a>(files: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>) -> (Self, Vec<String>) {
+        let mut files: Vec<_> = files.into_iter().collect();
+        files.sort_by_key(|&(ns, name, _)| (!(ns == "foundry_settlements" && name == "default"), ns, name));
+        let mut limits = Self::default();
+        let mut problems = Vec::new();
+        for (ns, name, text) in files {
+            let mut bad = Vec::new();
+            limits.read(text, &mut bad);
+            problems.extend(bad.into_iter().map(|p| format!("{ns}:{name}: {p}")));
+        }
         (limits, problems)
+    }
+
+    /// A line for each row above what the engine keeps.
+    pub fn clamped(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter(|(_, size)| **size > ENGINE_CAP)
+            .map(|(id, size)| format!("{id}: {size} is held to {ENGINE_CAP}, the most the engine saves"))
+            .collect()
+    }
+
+    /// The item's own stack limit, lowered by its row: a row read after startup can never raise it.
+    pub fn cap(&self, item: &str, own: u32) -> u32 {
+        self.rows.get(item).map_or(own, |&size| own.min(size.min(ENGINE_CAP)))
     }
 
     /// The new default for `item`; `setting` is the captured toggle, `damageable` items must stay at 1.
@@ -93,6 +128,31 @@ mod tests {
                 assert!(dir.join(format!("{path}.json")).is_file(), "{id}");
             }
         }
+    }
+
+    #[test]
+    fn a_data_packs_rows_win_over_the_bundled_table_and_only_lower_the_item() {
+        let pack = r#"{"minecraft:oak_planks": 16, "minecraft:stone": 500, "minecraft:dirt": 32, "a:bad": -1}"#;
+        let (limits, problems) = StackLimits::from_files([("zz_pack", "mine", pack), ("foundry_settlements", "default", BUNDLED)]);
+        assert_eq!(problems, ["zz_pack:mine: a:bad: needs a namespaced item id and a size of at least 1"]);
+        assert_eq!(limits.cap("minecraft:oak_planks", 75), 16);
+        assert_eq!(limits.cap("minecraft:dirt", 64), 32);
+        assert_eq!(limits.cap("minecraft:stone", 75), 75, "a pack cannot raise a stack after startup");
+        assert_eq!(limits.cap("minecraft:sand", 64), 64);
+        assert!(limits.clamped().iter().any(|l| l.starts_with("minecraft:stone: 500 is held to 99")));
+    }
+
+    #[test]
+    fn the_mods_own_default_file_is_read_before_a_pack_that_sorts_ahead_of_it() {
+        let (limits, _) = StackLimits::from_files([("a_pack", "default", r#"{"a:b": 3}"#), ("foundry_settlements", "default", r#"{"a:b": 9}"#)]);
+        assert_eq!(limits.cap("a:b", 64), 3);
+    }
+
+    #[test]
+    fn one_bad_value_does_not_drop_the_other_rows() {
+        let (limits, problems) = StackLimits::load(r#"{"a:b": "ten", "a:c": 4}"#);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(limits.cap("a:c", 64), 4);
     }
 
     #[test]

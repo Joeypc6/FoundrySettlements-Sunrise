@@ -409,6 +409,8 @@ pub const MARK_SCAR: u8 = 64;
 pub const MARK_SCAR_BURN: u8 = 128;
 const MARK_LIVE: u8 = MARK_CUT | MARK_BURN | MARK_FROST;
 const MARK_HEALED: u8 = MARK_SCAR | MARK_SCAR_BURN;
+/// How many separate cuts one part remembers.
+pub const MAX_PART_CUTS: u8 = 3;
 /// A blow of this many body hit points leaves a severe mark.
 pub const DEEP_MARK_HP: f32 = 5.0;
 pub const BLOOD_LOSS_DOWN: f32 = 0.60;
@@ -437,6 +439,9 @@ pub struct BodyPartState {
     pub vital: Option<String>,
     #[serde(default, skip_serializing_if = "no_marks")]
     pub marks: u8,
+    /// Separate cuts open on the part, at most [`MAX_PART_CUTS`]; 0 with [`MARK_CUT`] is one, from an older save.
+    #[serde(default, skip_serializing_if = "no_marks")]
+    pub cuts: u8,
     /// A bandage is on the part; a new blow tears it off.
     #[serde(default, skip_serializing_if = "not_dressed")]
     pub dressed: bool,
@@ -497,6 +502,7 @@ impl CreatureBody {
                 inside: p.inside,
                 vital: p.vital.clone(),
                 marks: 0,
+                cuts: 0,
                 dressed: false,
             });
         }
@@ -599,10 +605,13 @@ impl CreatureBody {
         let kind = kind & MARK_LIVE;
         let part = &mut self.parts[idx];
         let marks = part.marks | kind | if deep { kind << 3 } else { 0 };
-        if part.missing || marks == part.marks {
+        let open = if part.marks & MARK_CUT != 0 { part.cuts.max(1) } else { 0 };
+        let cuts = if kind & MARK_CUT != 0 { (open + 1).min(MAX_PART_CUTS) } else { open };
+        if part.missing || (marks == part.marks && cuts == open) {
             return false;
         }
         part.marks = marks;
+        part.cuts = cuts;
         part.dressed = false;
         true
     }
@@ -628,6 +637,7 @@ impl CreatureBody {
                 p.marks |= MARK_SCAR | if p.marks & MARK_DEEP_BURN != 0 { MARK_SCAR_BURN } else { 0 };
             }
             p.marks &= MARK_HEALED;
+            p.cuts = 0;
             p.dressed = false;
             changed = true;
         }

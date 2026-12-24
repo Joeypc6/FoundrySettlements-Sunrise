@@ -46,6 +46,7 @@ pub mod camp;
 pub mod caravan;
 pub mod caravan_battle;
 pub mod caravan_gear;
+pub mod caravan_rescue;
 pub mod caravan_route;
 pub mod caravan_trade;
 pub mod caravan_travel;

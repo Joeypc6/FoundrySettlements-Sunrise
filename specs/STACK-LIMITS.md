@@ -3,6 +3,23 @@
 Table: `data/foundry_settlements/foundry_stacks/default.json` (item id to max stack size).
 Toggle: the mod setting `stack_overrides` (default on), read at startup; restart after changing it.
 
+## Data packs
+
+A data pack adds rows in `data/<ns>/foundry_stacks/<name>.json`, in the same form. Replacing
+`data/foundry_settlements/foundry_stacks/default.json` replaces the mod's table for colonists. The mod's
+`default` file is read first and every other file over it, in namespace then name order. Read on world
+load and `/reload`.
+
+A data pack **can** lower how many of an item a colonist takes per slot (modded items too), since the
+mod plans each trip itself. A row above the item's own limit changes nothing there.
+
+A data pack **cannot** change the item's stack size in inventories, chests, hoppers or trade, raise any
+limit, or name an item tag. The engine asks for item defaults once, before data packs are read, and
+`/reload` does not ask again. Those places keep the bundled table. No stack is ever cut or removed.
+
+A bad row (no namespace, size below 1, not a whole number, an item tag) is logged and skipped; the rest
+of its file still applies. A size above 99 is held to 99 and logged.
+
 ## Reference values
 
 Recalled from the reference colony sim's stack limits, not re-checked against its files.
@@ -29,7 +46,7 @@ So silver stays at 99 until the engine keeps larger counts.
 ## Gaps in the pinned SDK
 
 - Stacks above 99 are not saved (above).
-- `modify_default_components` cannot read datapacks: no `data/<ns>/foundry_stacks/` overrides, only the bundled table.
+- `modify_default_components` cannot read datapacks, so a pack's rows reach only the colonists' trip planning (above).
 - It cannot read item tags, so rows name items one by one; modded logs and ingots are not covered unless listed.
-- It runs once at load: no reload, and client and server each read their own toggle, so set both alike.
+- Item defaults are set once at load: no reload for them, and client and server each read their own toggle, so set both alike.
 - Not verified in game: save, load and container moves of the raised stacks.
