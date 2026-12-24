@@ -171,8 +171,12 @@ Note "before: $before"
 $bow = if ($before -match 'id: "([^"]+)"') { $Matches[1] } else { '' }
 $at = Pos-Of $foe
 function On-Ground([string] $id) {
-    $t = try { (Cmd "execute if entity @e[type=minecraft:item,nbt={Item:{id:`"$id`"}}]").chat -join ' ' } catch { '' }
-    if ($t -match '(?i)count:\s*(\d+)') { [int] $Matches[1] } else { 0 }
+    try { $t = (Cmd "execute if entity @e[type=minecraft:item,nbt={Item:{id:`"$id`"}}]").chat -join ' ' } catch {
+        if ("$_" -notmatch 'Test failed') { throw }
+        return 0
+    }
+    if ($t -notmatch '(?i)count:\s*(\d+)') { throw "No count in: $t" }
+    [int] $Matches[1]
 }
 $dropped = 0
 foreach ($n in 1..30) {
@@ -182,7 +186,8 @@ foreach ($n in 1..30) {
 }
 Shot 'raider-disarmed'
 $alive = (Cmd "data get entity $foe Health").chat -join ' '
-$after = try { (Cmd "data get entity $foe equipment.mainhand").chat -join ' ' } catch { "$_" }
+# An empty hand has no such element.
+$after = try { (Cmd "data get entity $foe equipment.mainhand").chat -join ' ' } catch { if ("$_" -notmatch 'no elements') { throw }; '' }
 Note "after $n blows: $dropped on the ground; $alive; hand: $after"
 $checks['the raider archer held a bow'] = $bow -match 'bow'
 $checks['its broken arm drops the bow once'] = $dropped -eq 1 -and $after -notmatch [regex]::Escape($bow)

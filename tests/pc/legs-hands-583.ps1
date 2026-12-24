@@ -15,9 +15,14 @@ function Pos-Of([string] $n) {
     , @([double] $Matches[1], [double] $Matches[2], [double] $Matches[3])
 }
 function Game-Tick { if (((Cmd 'time query gametime').chat -join ' ') -match '(\d+)') { [long] $Matches[1] } else { 0 } }
+# `execute if` answers with a failure when nothing matches.
 function Dropped([string] $item) {
-    $text = (Cmd "execute if entity @e[type=minecraft:item,nbt={Item:{id:`"minecraft:$item`"}}]").chat -join ' '
-    if ($text -match '(?i)count:\s*(\d+)') { [int] $Matches[1] } else { 0 }
+    try { $text = (Cmd "execute if entity @e[type=minecraft:item,nbt={Item:{id:`"minecraft:$item`"}}]").chat -join ' ' } catch {
+        if ("$_" -notmatch 'Test failed') { throw }
+        return 0
+    }
+    if ($text -notmatch '(?i)count:\s*(\d+)') { throw "No count in: $text" }
+    [int] $Matches[1]
 }
 function Recruit {
     if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
