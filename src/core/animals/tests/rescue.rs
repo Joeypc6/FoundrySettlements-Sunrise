@@ -533,6 +533,15 @@ fn a_big_bed_is_refused_when_any_cell_is_blocked_unloaded_or_unsupported() {
 }
 
 #[test]
+fn an_animal_lies_in_the_middle_of_a_big_bed() {
+    let mut w = RescueWorld::default();
+    let cells = big_bed(&mut w, MEDIUM_BED, "south", [4, 64, 0]);
+    let at = big_beds::middle(&cells, big_beds::LIE_HEIGHT);
+    assert_eq!([at[0], at[2]], [5.0, 0.0]);
+    assert!((at[1] - 64.35).abs() < 1e-9);
+}
+
+#[test]
 fn losing_any_loaded_cell_takes_a_big_bed_down() {
     let cells = bed_place::footprint([0, 64, 0], Size::Medium, Facing::East).unwrap();
     assert!(!big_beds::torn(&cells, |_| Some(true)));
