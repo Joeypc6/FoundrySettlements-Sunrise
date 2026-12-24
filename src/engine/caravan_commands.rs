@@ -5,7 +5,8 @@ use super::screens::{CampKey, open_in};
 use super::state::{logical_item_id, try_with_state, with_state};
 use super::{DIMENSION, camp_of};
 use crate::core::camp::Camp;
-use crate::core::caravan::{AnimalId, CaravanDraft, CaravanId};
+use crate::core::caravan::{AnimalId, CaravanDraft, CaravanId, ExpeditionKind, TravelMode, eligible_pack_animal};
+use crate::core::caravan_route::{self, TargetName};
 use crate::core::caravan_trade::{self, MAX_ORDERS};
 use crate::core::permissions::Action;
 use crate::core::screens::Screen;
@@ -193,6 +194,221 @@ fn view(
     Ok(1)
 }
 
+fn game_time(host: &dyn ServerHost) -> u64 {
+    host.level(DIMENSION).and_then(|l| l.game_time(host)).unwrap_or(0).max(0) as u64
+}
+
+fn refused(e: crate::core::caravan::CaravanError) -> Line {
+    e.line()
+}
+
+fn target_name(name: &TargetName) -> Line {
+    match name {
+        TargetName::Marker { fallback, .. } => Line::lit(fallback.clone()),
+        TargetName::Infest(kind) => kind.line(),
+        TargetName::Site(name) => Line::lit(name.clone()),
+    }
+}
+
+fn targets(camp: &Camp, now: u64) -> Vec<Line> {
+    let list = caravan_route::targets(camp, now);
+    if list.is_empty() {
+        return vec![line!(
+            "message.foundry_settlements.expedition_no_targets",
+            "There is no event or ruin to go to."
+        )];
+    }
+    list.iter()
+        .enumerate()
+        .map(|(n, t)| {
+            line!(
+                "message.foundry_settlements.expedition_target",
+                "%s: %s at %s, %s",
+                n + 1,
+                target_name(&t.name),
+                t.pos[0],
+                t.pos[1]
+            )
+        })
+        .collect()
+}
+
+fn pack_animals(camp: &Camp, _now: u64) -> Vec<Line> {
+    let list: Vec<Line> = camp
+        .herd
+        .iter()
+        .filter(|a| eligible_pack_animal(camp, a, None))
+        .enumerate()
+        .map(|(n, a)| {
+            let name = if a.name.is_empty() { crate::core::short(&a.kind).replace('_', " ") } else { a.name.clone() };
+            line!("message.foundry_settlements.expedition_animal", "%s: %s", n + 1, name)
+        })
+        .collect();
+    if list.is_empty() {
+        return vec![line!(
+            "message.foundry_settlements.expedition_no_animals",
+            "No tamed pack animal is free."
+        )];
+    }
+    list
+}
+
+/// Coordinates are read in the overworld, where the colonies are.
+fn in_overworld(host: &dyn ServerHost, source: &CommandSource) -> Result<(), Box<Text>> {
+    if player_of(source)?.level(host) == host.level(DIMENSION) {
+        return Ok(());
+    }
+    Err(Box::new(tr!(
+        "message.foundry_settlements.expedition_overworld",
+        "Caravans travel in the overworld only."
+    )))
+}
+
+fn parse_kind(word: &str) -> Option<ExpeditionKind> {
+    match word {
+        "scout" => Some(ExpeditionKind::Scout),
+        "resource" => Some(ExpeditionKind::Resource),
+        "event" => Some(ExpeditionKind::Event),
+        "ruins" => Some(ExpeditionKind::Ruins),
+        _ => None,
+    }
+}
+
+fn expedition_commands() -> Vec<CommandRegistration> {
+    vec![
+        Command::new("foundry expedition targets").executes(|host, source, _| view(host, source, targets)),
+        Command::new("foundry expedition target <n:integer(1,64)>").executes(|host, source, cmd| {
+            let n = int(cmd, "n").unwrap_or(0).max(0) as usize;
+            let now = game_time(&*host);
+            change(host, source, |camp, draft| {
+                keep(camp, draft);
+                let Some(t) = caravan_route::pick_target(camp, n.wrapping_sub(1), now) else {
+                    return Err(line!(
+                        "message.foundry_settlements.expedition_bad_target",
+                        "No such target. See /foundry expedition targets."
+                    ));
+                };
+                Ok(line!(
+                    "message.foundry_settlements.expedition_heading",
+                    "The next party heads for %s, %s.",
+                    t.pos[0],
+                    t.pos[1]
+                ))
+            })
+        }),
+        Command::new("foundry expedition to <x:integer> <z:integer>").executes(|host, source, cmd| {
+            in_overworld(&*host, source)?;
+            let (x, z) = (int(cmd, "x").unwrap_or(0), int(cmd, "z").unwrap_or(0));
+            change(host, source, |camp, draft| {
+                keep(camp, draft);
+                caravan_route::set_destination(camp, x, z).map_err(refused)?;
+                Ok(line!(
+                    "message.foundry_settlements.expedition_heading",
+                    "The next party heads for %s, %s.",
+                    x,
+                    z
+                ))
+            })
+        }),
+        Command::new("foundry expedition kind <kind:word>").executes(|host, source, cmd| {
+            let kind = parse_kind(word(cmd, "kind").unwrap_or_default());
+            let now = game_time(&*host);
+            change(host, source, |camp, draft| {
+                let Some(kind) = kind else {
+                    return Err(line!(
+                        "message.foundry_settlements.expedition_bad_kind",
+                        "Kinds are scout, resource, event and ruins."
+                    ));
+                };
+                keep(camp, draft);
+                caravan_route::set_kind(camp, kind, now).map_err(refused)?;
+                Ok(line!("message.foundry_settlements.expedition_kind_set", "Trip kind set."))
+            })
+        }),
+        Command::new("foundry expedition animals").executes(|host, source, _| view(host, source, pack_animals)),
+        Command::new("foundry expedition animal <n:integer(1,64)>").executes(|host, source, cmd| {
+            let n = int(cmd, "n").unwrap_or(0).max(0) as usize;
+            change(host, source, |camp, draft| {
+                let picked = camp.herd.iter().filter(|a| eligible_pack_animal(camp, a, None)).nth(n.wrapping_sub(1)).map(|a| a.uuid);
+                let Some(uuid) = picked else {
+                    return Err(line!(
+                        "message.foundry_settlements.expedition_no_animals",
+                        "No tamed pack animal is free."
+                    ));
+                };
+                let joined = match draft.animals.iter().position(|&a| a == uuid) {
+                    Some(at) => {
+                        draft.animals.remove(at);
+                        line!("message.foundry_settlements.expedition_animal_left", "The animal stays home.")
+                    }
+                    None => {
+                        draft.animals.push(uuid);
+                        line!("message.foundry_settlements.expedition_animal_joined", "The animal joins the caravan.")
+                    }
+                };
+                keep(camp, draft);
+                Ok(joined)
+            })
+        }),
+        Command::new("foundry expedition follow").executes(|host, source, _| {
+            let player = player_of(source)?.uuid();
+            change(host, source, |camp, draft| {
+                draft.mode = TravelMode::PlayerLed { player_uuid: player };
+                keep(camp, draft);
+                Ok(line!("message.foundry_settlements.expedition_follow", "You lead the next party."))
+            })
+        }),
+        Command::new("foundry expedition alone").executes(|host, source, _| {
+            change(host, source, |camp, draft| {
+                draft.mode = TravelMode::Autonomous;
+                keep(camp, draft);
+                Ok(line!("message.foundry_settlements.expedition_alone", "The next party goes alone."))
+            })
+        }),
+        Command::new("foundry expedition form <x:integer> <z:integer> <who:text>").executes(|host, source, cmd| {
+            in_overworld(&*host, source)?;
+            let (x, z) = (int(cmd, "x").unwrap_or(0), int(cmd, "z").unwrap_or(0));
+            let who = word(cmd, "who").unwrap_or_default().to_owned();
+            let now = game_time(&*host);
+            change(host, source, |camp, draft| {
+                let mut members = Vec::new();
+                for name in who.split_whitespace() {
+                    let Some(found) = camp.by_name(name) else {
+                        return Err(line!(
+                            "message.foundry_settlements.expedition_no_colonist",
+                            "No colonist named %s.",
+                            name
+                        ));
+                    };
+                    members.push(found);
+                }
+                // A refused party leaves the draft as it was.
+                let before = camp.caravan_draft.clone();
+                keep(camp, draft);
+                let formed = caravan_route::set_destination(camp, x, z).and_then(|()| {
+                    let mut party = camp.caravan_draft.clone().unwrap_or_else(|| draft.clone());
+                    party.members = members;
+                    camp.dispatch_caravan(party, now)
+                });
+                match formed {
+                    Ok(number) => {
+                        camp.caravan_draft = None;
+                        Ok(line!(
+                            "message.foundry_settlements.expedition_formed",
+                            "Caravan #%s is packing.",
+                            number
+                        ))
+                    }
+                    Err(e) => {
+                        camp.caravan_draft = before;
+                        Err(refused(e))
+                    }
+                }
+            })
+        }),
+    ]
+}
+
 fn markets(camp: &Camp, _now: u64) -> Vec<Line> {
     let list = caravan_trade::markets(camp);
     if list.is_empty() {
@@ -275,7 +491,8 @@ fn order(
 }
 
 pub fn all() -> Vec<CommandRegistration> {
-    vec![
+    let mut all = expedition_commands();
+    all.extend(vec![
         Command::new("foundry expedition markets")
             .executes(|host, source, _| view(host, source, markets)),
         Command::new("foundry expedition offers <market:integer(1,64)>").executes(
@@ -367,8 +584,8 @@ pub fn all() -> Vec<CommandRegistration> {
                 .max(0) as u64;
             change(host, source, |camp, draft| {
                 let number = camp
-                    .form_caravan(None, draft.clone(), now)
-                    .map_err(|e| e.line())?;
+                    .dispatch_caravan(draft.clone(), now)
+                    .map_err(refused)?;
                 camp.caravan_draft = None;
                 Ok(line!(
                     "message.foundry_settlements.expedition_formed",
@@ -377,5 +594,6 @@ pub fn all() -> Vec<CommandRegistration> {
                 ))
             })
         }),
-    ]
+    ]);
+    all
 }

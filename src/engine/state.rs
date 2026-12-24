@@ -277,6 +277,8 @@ pub struct State {
     pub lights: crate::core::lights::LightStore,
     /// #462: the world's sealed crypt is taken, persisted in `world.json`.
     pub crypt_found: bool,
+    /// Per-player tutorial progress, persisted in `world.json`.
+    pub tutorial: std::collections::BTreeMap<u128, crate::core::tutorial::Progress>,
     /// MOBS G6: every elder guardian that has fallen.
     pub elder_deaths: Vec<crate::core::mobs::dangers::ElderDeath>,
     /// The saved camps can't be decoded: `loaded` stays false, so the mod is paused for this world.

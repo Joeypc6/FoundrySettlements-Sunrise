@@ -6,7 +6,8 @@
 //! skilled enough and the stockpile holds the materials; the others wait without blocking it.
 
 use super::bionics::{self, Def};
-use super::body::{ADVANCED_MEDICINE, INDUSTRIAL_MEDICINE};
+use super::body::{ADVANCED_MEDICINE, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE};
+use super::revival;
 use super::camp::{Camp, STORE_RETRY, TaskKind, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::{Counts, Face, Line, Pos, Reason, Recipe, Work, World};
@@ -35,11 +36,20 @@ pub struct Product {
     /// An optional mod's block that must be installed.
     pub requires: Option<&'static str>,
     pub craftable: bool,
+    /// A second recipe for an item: orders go by `id`, the bench hands out this.
+    pub makes: Option<&'static str>,
+}
+
+impl Product {
+    /// The item the bench hands out.
+    pub fn item(&self) -> &'static str {
+        self.makes.unwrap_or(self.id)
+    }
 }
 
 impl From<&Def> for Product {
     fn from(d: &Def) -> Product {
-        Product { id: d.id, ingredients: d.ingredients, work_secs: d.work_secs, skill: d.skill, research: d.research, requires: None, craftable: d.is_craftable() }
+        Product { id: d.id, ingredients: d.ingredients, work_secs: d.work_secs, skill: d.skill, research: d.research, requires: None, craftable: d.is_craftable(), makes: None }
     }
 }
 
@@ -51,7 +61,32 @@ const MEDICINES: [Product; 2] = [Product {
     research: ADVANCED_MEDICINE_RESEARCH,
     requires: None,
     craftable: true,
+    makes: None,
 }, super::alchemy::MEDICINE];
+
+/// Industrial medicine without Blood Magic, and revival serum (only with its rule on).
+const LATE: [Product; 2] = [
+    Product {
+        id: INDUSTRIAL_MEDICINE,
+        ingredients: &[(HERBAL_MEDICINE, 1), ("foundry_settlements:cloth_bolt", 1), ("minecraft:glowstone_dust", 1)],
+        work_secs: 60,
+        skill: 4,
+        research: "foundry/medicine",
+        requires: None,
+        craftable: true,
+        makes: None,
+    },
+    Product {
+        id: revival::SERUM_ITEM,
+        ingredients: revival::SYNTHESIS_INGREDIENTS,
+        work_secs: revival::SYNTHESIS_WORK_SECS,
+        skill: revival::SYNTHESIS_SKILL,
+        research: revival::RESEARCH,
+        requires: None,
+        craftable: true,
+        makes: None,
+    },
+];
 
 pub const SILVER_TILE: &str = "foundry_settlements:silver_tile";
 pub const SILVER_CHAIR: &str = "foundry_settlements:silver_chair";
@@ -65,12 +100,12 @@ const BUILDING: [Product; 3] = [
 ];
 
 const fn silver(id: &'static str, ingredients: &'static [(&'static str, u32)], work_secs: u32) -> Product {
-    Product { id, ingredients, work_secs, skill: 0, research: "", requires: None, craftable: true }
+    Product { id, ingredients, work_secs, skill: 0, research: "", requires: None, craftable: true, makes: None }
 }
 
 /// Every product; `Click::Fabricate` indexes this order (body parts first, so only append).
 pub fn products() -> impl Iterator<Item = Product> {
-    bionics::DEFS.iter().map(Product::from).chain(MEDICINES).chain(BUILDING)
+    bionics::DEFS.iter().map(Product::from).chain(MEDICINES).chain(BUILDING).chain(LATE)
 }
 
 /// The product behind an item id.
@@ -149,7 +184,7 @@ fn needs_research(id: &str) -> Line {
 
 /// The recipe a definition is crafted with.
 pub fn recipe(def: &Product) -> Recipe {
-    Recipe { inputs: def.ingredients.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: def.id.to_owned(), count: 1, execution: None }
+    Recipe { inputs: def.ingredients.iter().map(|(i, n)| ((*i).to_owned(), *n)).collect(), output: def.item().to_owned(), count: 1, execution: None }
 }
 
 /// The first material `stock` is short of for one piece.
@@ -161,7 +196,7 @@ impl Camp {
     /// Whether the camp's research allows the recipe.
     pub fn may_fabricate(&self, def: impl Into<Product>) -> Result<(), Refusal> {
         let def = def.into();
-        if !def.craftable {
+        if !def.craftable || def.id == revival::SERUM_ITEM && !self.rt.rules.revival_serum_craftable {
             return Err(Refusal::NotCraftable);
         }
         if def.requires.is_some_and(|block| !self.rt.mods.iter().any(|m| m == block)) {
@@ -355,7 +390,7 @@ impl Camp {
         let made = recipe(&def);
         let ticks = w.material_data().work_ticks(&made.inputs, def.work_secs * TICKS_PER_SEC);
         stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: made }, self.workstation_ticks(bench, ticks)));
-        stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: def.id.to_owned(), count: 1 }));
+        stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: def.item().to_owned(), count: 1 }));
         Ok(())
     }
 
@@ -363,9 +398,9 @@ impl Camp {
     /// order withdrawn or the research lost meanwhile: nothing is used up.
     pub(crate) fn do_fabricate(&mut self, i: usize, w: &mut dyn World, bill: u32, recipe: &Recipe) -> Result<bool, Reason> {
         let id = self.colonists[i].id;
-        let open = self.fabrication.bills.iter().any(|b| b.id == bill && b.item == recipe.output && b.left > 0);
-        let allowed = product(&recipe.output).is_some_and(|d| self.may_fabricate(d).is_ok());
-        if !open || !allowed || !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Fabricate { .. }))) {
+        let open = self.fabrication.bills.iter().find(|b| b.id == bill && b.left > 0).and_then(|b| product(&b.item)).filter(|d| d.item() == recipe.output);
+        let Some(def) = open.filter(|d| self.may_fabricate(*d).is_ok()) else { return Err(Reason::Refused("order withdrawn".into())) };
+        if !matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Fabricate { .. }))) {
             return Err(Reason::Refused("order withdrawn".into()));
         }
         let cargo = w.cargo(id);
@@ -373,7 +408,7 @@ impl Camp {
             return Err(Reason::WaitingFor(item.clone()));
         }
         w.craft(id, recipe)?;
-        self.unorder_part(&recipe.output, 1);
+        self.unorder_part(def.id, 1);
         Ok(true)
     }
 }

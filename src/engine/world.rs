@@ -1468,7 +1468,11 @@ impl SunriseWorld<'_, '_> {
         let host = &mut **self.host.get_mut();
         let cap = level.capability(host, &ITEMS, to, direction(face)).ok_or(Reason::NoStation)?;
         let cargo = self.cargo.entry(uuid).or_default();
-        Ok(super::item_slots::put_into(host, &cap, cargo, item, n, apart))
+        let moved = super::item_slots::put_into(host, &cap, cargo, item, n, apart);
+        if moved > 0 {
+            super::lids::used(host, level, to, self.time);
+        }
+        Ok(moved)
     }
 
     fn contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
@@ -1504,13 +1508,18 @@ impl SunriseWorld<'_, '_> {
         let cargo = self.cargo.entry(uuid).or_default();
         let host = &mut **self.host.get_mut();
         let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
-        Ok(super::item_slots::take_from(host, &cap, cargo, item, n, plain, worn, sturdy))
+        let moved = super::item_slots::take_from(host, &cap, cargo, item, n, plain, worn, sturdy);
+        if moved > 0 {
+            super::lids::used(host, level, from, self.time);
+        }
+        Ok(moved)
     }
 
     /// The whole shot; only valid outside any host transaction.
     pub(super) fn fire(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         let mut damage_nbt = Compound::new();
         let profile = self.ranged_profile(weapon);
+        let crossbow = crate::core::ranged::is_crossbow(&*self, weapon);
         projectile_damage(&mut damage_nbt, profile.as_ref(), velocity)?;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
@@ -1547,16 +1556,16 @@ impl SunriseWorld<'_, '_> {
         ]);
         if let Some(damage) = damage_nbt.remove(&JavaString::from("damage")) { nbt.insert(JavaString::from("damage"), damage); }
         nbt.insert(JavaString::from("item"), Tag::Compound(item_nbt));
-        if crate::core::ranged::is_crossbow(weapon) {
+        if crossbow {
             nbt.insert(JavaString::from("crit"), Tag::Byte(1));
         }
-        if profile.is_some() || crate::core::ranged::is_crossbow(weapon) {
+        if profile.is_some() || crossbow {
             nbt.insert(JavaString::from("weapon"), Tag::Compound(weapon_nbt));
         } else if super::taint::percent(&held, "damage") > 0 {
             nbt.insert(JavaString::from("weapon"), Tag::Compound(super::taint::bare_weapon(weapon_nbt)));
         }
         let entity_kind = crate::core::ranged::arrow_entity_kind(arrow);
-        let sound = crate::core::ranged::shot_sound(weapon);
+        let sound = crate::core::ranged::shot_sound(crossbow);
         let level = self.level;
         let host = &mut **self.host.get_mut();
         let spawned = level.summon(host, entity_kind, from, nbt);
@@ -1953,6 +1962,11 @@ impl World for SunriseWorld<'_, '_> {
         Ok(())
     }
 
+    fn revival_burst(&mut self, pos: Pos) {
+        let level = self.level;
+        super::revival::celebrate(&mut **self.host.get_mut(), level, pos);
+    }
+
     fn lay_grave(&mut self, pos: Pos, facing: u8, name: &str, day: u64) -> Result<(), Reason> {
         let state = {
             let host = self.host.borrow();
@@ -2082,7 +2096,7 @@ impl World for SunriseWorld<'_, '_> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return false };
-        let Some(stack) = Identifier::parse(crate::core::fletching::native_id(item)).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1)) else { return false };
+        let Some(stack) = Identifier::parse(super::weapon_profiles::native_id(&*host, item)).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1)) else { return false };
         let res = ItemResource::of(&stack);
         let mut room = false;
         // Always aborted: a probe only.
@@ -2109,7 +2123,8 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn max_stack(&self, item: &str) -> u32 {
-        let Some(stack) = self.stack_of(crate::core::fletching::native_id(item), 1) else { return 64 };
+        let native = super::weapon_profiles::native_id(&**self.host.borrow(), item);
+        let Some(stack) = self.stack_of(native, 1) else { return 64 };
         let Some(id) = ComponentId::new("minecraft:max_stack_size") else { return 64 };
         let host = self.host.borrow();
         match ItemResource::of(&stack).value(&**host, &id) {
@@ -2157,9 +2172,13 @@ impl World for SunriseWorld<'_, '_> {
             return Err(Reason::Refused("no container takes a body part".into()));
         }
         let cap = self.level.capability(host, &ITEMS, to, direction(Face::Up)).ok_or(Reason::NoStation)?;
-        Ok(transfer_overflow(cargo, index, |res, count| {
+        let moved = transfer_overflow(cargo, index, |res, count| {
             host.transaction(|h, tx| cap.insert(h, tx, res, count).map_err(|_| ())).unwrap_or(0)
-        }))
+        });
+        if moved > 0 {
+            super::lids::used(host, self.level, to, self.time);
+        }
+        Ok(moved)
     }
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
@@ -2893,6 +2912,9 @@ impl World for SunriseWorld<'_, '_> {
             data.pack_key = key;
             let _ = super::animals::write(host, e, &data);
         }
+        if moved > 0 {
+            super::lids::used(host, level, from, self.time);
+        }
         Ok(moved)
     }
 
@@ -2926,6 +2948,9 @@ impl World for SunriseWorld<'_, '_> {
         if !leftover.is_empty() {
             self.cargo.insert(data.pack_key, super::state::Cargo { stacks: leftover, ..Default::default() });
         }
+        if moved > 0 {
+            super::lids::used(host, level, to, self.time);
+        }
         Ok(moved)
     }
 
@@ -2934,6 +2959,24 @@ impl World for SunriseWorld<'_, '_> {
         self.level
             .biome_at(&**host, pos)
             .is_some_and(|b| b.contains("desert") || b.contains("badlands"))
+    }
+
+    fn terrain_at(&self, p: Pos) -> Option<crate::core::caravan::Terrain> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        // Unloaded land is asked of the generator: one sample, no chunk is made.
+        let biome = self.level.biome_at(host, p).or_else(|| {
+            let one = BiomeSearch::new(p, 0, 1, 4096);
+            self.level.find_closest_biome(host, "#minecraft:is_overworld", one).map(|found| found.biome)
+        })?;
+        Some(crate::core::caravan_route::terrain_of_biome(&biome))
+    }
+
+    fn set_saddlebags(&mut self, uuid: u128, on: bool) -> bool {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return false };
+        super::mobs::pack::set_saddlebags(host, entity, on)
     }
 
     fn spawn_caravan_animal(&mut self, kind: &str, at: Vec3, leader: u128) -> Result<u128, ()> {
@@ -3193,9 +3236,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn ranged_profile(&self, item: &str) -> Option<crate::core::weapon_profiles::Profile> {
-        if matches!(item, "foundry_settlements:short_bow" | "foundry_settlements:recurve_bow" | "foundry_settlements:greatbow") {
-            super::weapon_profiles::resolved_equipment_stats(item).map(|(profile, _)| profile)
-        } else { None }
+        super::weapon_profiles::resolved_equipment_stats(item).map(|(profile, _)| profile).filter(|p| p.warmup_ticks.is_some())
+    }
+
+    fn bows(&self) -> Vec<String> {
+        super::weapon_profiles::bows()
     }
 
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
@@ -4987,6 +5032,15 @@ impl World for SunriseWorld<'_, '_> {
             }
             Ok(())
         }).is_ok()
+    }
+
+    fn merchants(&self, around: Pos, radius: i32) -> Vec<crate::core::village_trade::Merchant> {
+        super::village_trade::merchants(&mut **self.host.borrow_mut(), self.level, around, radius)
+    }
+
+    fn merchant_trade(&mut self, merchant: u128, deal: &crate::core::village_trade::Deal, take: &[(Pos, String, u32)], into: &[Pos]) -> bool {
+        let (level, now) = (self.level, self.time);
+        super::village_trade::trade(&mut **self.host.get_mut(), level, merchant, deal, take, into, now)
     }
 
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {

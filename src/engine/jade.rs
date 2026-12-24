@@ -79,11 +79,11 @@ fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef,
 #[cfg(feature = "jade")]
 fn mob_facts(host: &mut dyn ServerHost, player: u128, e: EntityRef, kind: &str) -> jade_view::MobFacts {
     use crate::core::animals::TAG_CORPSE;
-    use crate::core::mobs::{TAG_LOOT, TAG_RISEN, TAG_VISITOR};
+    use crate::core::mobs::{TAG_LOOT, TAG_PASSING, TAG_RISEN, TAG_VISITOR};
     let corpse = super::animals::table::get(e.id().get()).corpse;
     let tags = e.tags(&*host);
     let has = |tag: &str| tags.as_ref().is_some_and(|t| t.contains(tag));
-    let mut facts = jade_view::MobFacts { corpse: corpse || has(TAG_CORPSE), risen: has(TAG_RISEN), visitor: has(TAG_VISITOR), stolen: has(TAG_LOOT), hive_born: has(crate::core::infest::TAG_HIVE), ..Default::default() };
+    let mut facts = jade_view::MobFacts { corpse: corpse || has(TAG_CORPSE), risen: has(TAG_RISEN), visitor: has(TAG_VISITOR), stolen: has(TAG_LOOT), hive_born: has(crate::core::infest::TAG_HIVE), passing: has(TAG_PASSING), ..Default::default() };
     facts.trades = !facts.corpse && trades(host, player, e, kind);
     facts
 }

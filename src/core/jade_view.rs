@@ -158,6 +158,8 @@ pub struct MobFacts {
     pub trades: bool,
     pub colony_golem: bool,
     pub hive_born: bool,
+    /// A sniffer on its way through.
+    pub passing: bool,
     /// Stacks held and pack slots; only set for a player who may see the owner's details.
     pub pack: Option<(usize, u8)>,
 }
@@ -175,6 +177,9 @@ pub fn mob_lines(f: MobFacts) -> Vec<Line> {
     }
     if let Some((used, slots)) = f.pack.filter(|p| p.1 > 0) {
         out.push(crate::line!("message.foundry_settlements.mobs_jade_pack", "Pack: %s/%s", used, slots));
+    }
+    if f.passing {
+        out.push(crate::line!("message.foundry_settlements.mobs_jade_passing", "Passing through"));
     }
     if f.visitor {
         out.push(crate::line!("message.foundry_settlements.mobs_jade_visitor", "Visiting with traders"));

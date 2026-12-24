@@ -269,3 +269,48 @@ fn an_outbreak_strikes_one_to_three_and_a_doctor_tends_it() {
     let done = run(&mut camp, &mut m, 6000, |c, _| c.colonists.iter().any(|c| c.body.disease.is_some_and(|d| d.tended_q.is_some())));
     assert!(done);
 }
+
+#[test]
+fn a_patient_in_the_dark_is_tended_worse_than_one_in_the_light() {
+    use crate::core::lights::DARK_TEND_PENALTY;
+    let quality = |level: u8| {
+        let mut m = Mock::default();
+        let mut camp = camp_with(2, &mut m);
+        camp.colonists[0].priorities = Priorities([0; WORKS]);
+        camp.colonists[0].priorities.0[Work::Doctor.index()] = 1;
+        camp.colonists[0].set_skill(Work::Doctor, 8);
+        camp.colonists[1].priorities = Priorities([0; WORKS]);
+        m.health.insert(camp.colonists[0].id, (20.0, 20.0));
+        m.health.insert(camp.colonists[1].id, (14.0, 20.0));
+        wound(&mut camp.colonists[1], Kind::Torso, Side::Center, 4.0, Damage::Cut);
+        m.pos.insert(camp.colonists[1].id, [5.5, 64.0, 5.5]);
+        m.blocks.insert([5, 64, 5], BlockView::Block { id: "minecraft:white_bed".into(), mature: false });
+        for (dx, dz) in [(-1, -1), (-1, 0), (-1, 1), (0, -1), (1, -1), (1, 0), (1, 1)] {
+            m.blocks.insert([5 + dx, 64, 5 + dz], stone());
+        }
+        // Only the patient's cell has a known light, so the doctor works at the same speed both times,
+        // and the patient is kept there.
+        m.light.insert([5, 64, 5], level);
+        stock(&mut m, crate::core::body::HERBAL_MEDICINE, 2);
+        let patient = camp.colonists[1].id;
+        assert!((0..4000).any(|_| {
+            m.pos.insert(patient, [5.5, 64.0, 5.5]);
+            run(&mut camp, &mut m, 1, |c, _| c.colonists[1].body.needing_tend().is_empty())
+        }), "{}", camp.colonists[0].status);
+        camp.colonists[1].body.parts.iter().flat_map(|p| p.injuries.iter()).find_map(|i| i.tended).expect("tended")
+    };
+    let (lit, dark) = (quality(15), quality(0));
+    assert!((lit - dark - DARK_TEND_PENALTY).abs() < 1e-4, "{lit} vs {dark}");
+}
+
+#[test]
+fn the_light_term_is_zero_when_lit_or_unknown_and_smaller_when_only_dim() {
+    use crate::core::lights::{DARK_TEND_PENALTY, DIM_TEND_PENALTY};
+    let mut m = Mock::default();
+    let camp = camp_with(1, &mut m);
+    assert_eq!(camp.tend_light(&m, 0), 0.0, "unknown light");
+    for (level, want) in [(0, -DARK_TEND_PENALTY), (5, -DIM_TEND_PENALTY), (12, 0.0)] {
+        m.light.insert([0, 64, 0], level);
+        assert_eq!(camp.tend_light(&m, 0), want, "light {level}");
+    }
+}

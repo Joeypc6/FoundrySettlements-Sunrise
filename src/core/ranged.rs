@@ -54,18 +54,20 @@ pub fn crossbow_charge_ticks(quick_charge: u32) -> u64 {
     CROSSBOW_CHARGE.saturating_sub(QUICK_CHARGE_STEP * u64::from(quick_charge))
 }
 
-pub fn is_crossbow(item: &str) -> bool {
-    item == "minecraft:crossbow" || item.ends_with("_crossbow")
+/// Items that are loaded and then fired (data tag).
+pub const CROSSBOWS: &str = "foundry_settlements:crossbows";
+
+pub fn is_crossbow(w: &dyn World, item: &str) -> bool {
+    w.item_in_tag(item, CROSSBOWS)
 }
 
 pub(crate) fn is_ranged(w: &dyn World, item: &str) -> bool {
-    matches!(item, "foundry_settlements:short_bow" | "foundry_settlements:recurve_bow" | "foundry_settlements:greatbow")
-        || w.item_in_tag(item, WEAPONS)
+    w.ranged_profile(item).is_some() || w.item_in_tag(item, WEAPONS) || is_crossbow(w, item)
 }
 
 impl ShotSpec {
-    pub fn for_weapon(item: &str) -> Self {
-        if is_crossbow(item) {
+    pub fn for_weapon(crossbow: bool) -> Self {
+        if crossbow {
             Self { speed: CROSSBOW_SPEED, cooldown: 0, spread_scale: 0.6, range: CROSSBOW_RANGE }
         } else {
             Self { speed: BOW_SPEED, cooldown: SHOT_EVERY, spread_scale: 1.0, range: RANGE }
@@ -77,8 +79,8 @@ pub fn arrow_entity_kind(arrow: &str) -> &'static str {
     if arrow == "minecraft:spectral_arrow" { "minecraft:spectral_arrow" } else { "minecraft:arrow" }
 }
 
-pub fn shot_sound(weapon: &str) -> &'static str {
-    if is_crossbow(weapon) { "minecraft:item.crossbow.shoot" } else { "minecraft:entity.arrow.shoot" }
+pub fn shot_sound(crossbow: bool) -> &'static str {
+    if crossbow {"minecraft:item.crossbow.shoot" } else { "minecraft:entity.arrow.shoot" }
 }
 
 pub fn apart(a: Vec3, b: Vec3) -> f64 {
@@ -252,7 +254,7 @@ impl Camp {
             self.rt.bow_draws.cancel(uuid);
             return false;
         }
-        let crossbow = is_crossbow(&bow);
+        let crossbow = is_crossbow(&*w, &bow);
         let loaded = crossbow && w.crossbow_loaded(id);
         let arrow = match w.ranged_ammo(id) {
             Some(arrow) => arrow,
@@ -263,7 +265,7 @@ impl Camp {
                 return distance > KEEP && self.fetch_arrows(i, w, pos);
             }
         };
-        let mut spec = ShotSpec::for_weapon(&bow);
+        let mut spec = ShotSpec::for_weapon(crossbow);
         let profile = w.ranged_profile(&bow);
         if let Some(profile) = &profile {
             spec.range = profile.range;
@@ -459,8 +461,8 @@ mod tests {
 
     #[test]
     fn crossbow_shoots_faster_flatter_and_slower_to_reload_than_bow() {
-        let bow = ShotSpec::for_weapon("minecraft:bow");
-        let xbow = ShotSpec::for_weapon("minecraft:crossbow");
+        let bow = ShotSpec::for_weapon(false);
+        let xbow = ShotSpec::for_weapon(true);
         assert!(xbow.speed > bow.speed);
         assert!(xbow.spread_scale < bow.spread_scale);
         assert!(xbow.range > bow.range);
@@ -468,8 +470,8 @@ mod tests {
         let v_xbow = aim_at([0.0, 65.0, 0.0], [12.0, 65.0, 0.0], xbow.speed, 0.0, 1);
         assert!(v_xbow[0] > v_bow[0], "crossbow flies faster: {v_xbow:?} vs {v_bow:?}");
         assert!(v_xbow[1] / v_xbow[0] < v_bow[1] / v_bow[0], "crossbow has a flatter arc");
-        assert_eq!(shot_sound("minecraft:bow"), "minecraft:entity.arrow.shoot");
-        assert_eq!(shot_sound("minecraft:crossbow"), "minecraft:item.crossbow.shoot");
+        assert_eq!(shot_sound(false), "minecraft:entity.arrow.shoot");
+        assert_eq!(shot_sound(true), "minecraft:item.crossbow.shoot");
     }
 
     #[test]

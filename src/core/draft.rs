@@ -294,7 +294,7 @@ impl Camp {
     pub(crate) fn hold(&mut self, i: usize, w: &mut dyn World, pos: Vec3, post: Pos, now: u64) {
         let colonist = &self.colonists[i];
         let reach = ranged::weapon_for(&*w, colonist.id, &colonist.body, super::hand_use::threshold(&self.rt.rules))
-            .map(|bow| ranged::ShotSpec::for_weapon(&bow).range)
+            .map(|bow| ranged::ShotSpec::for_weapon(ranged::is_crossbow(&*w, &bow)).range)
             .unwrap_or(DANGER);
         if let Some(target) = self.fighting(i) {
             let near_post = self.rt.threats.iter().any(|t| t.handle == target && dist2(t.pos, post) <= (reach + LEASH).powi(2));

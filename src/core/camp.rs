@@ -769,6 +769,8 @@ pub struct Runtime {
     pub powered_freezers: Vec<Pos>,
     pub powered_workshops: Vec<Pos>,
     pub powered_furnaces: Vec<Pos>,
+    /// Revived bodies still to get their burst and chime.
+    pub revival_bursts: Vec<Pos>,
     pub powered_telegraphs: Vec<Pos>,
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
@@ -1855,7 +1857,8 @@ impl Camp {
         snap_colonist.last_work = None;
         snap_colonist.sick = false;
         snap_colonist.sickbed = None;
-        let snapshot = super::revival::DeadColonist { colonist: Box::new(snap_colonist), peer_bonds };
+        let lover = super::kinship::lover_of(&self.kin, id).map(|l| l.0);
+        let snapshot = super::revival::DeadColonist { colonist: Box::new(snap_colonist), peer_bonds, lover };
         let c = &self.colonists[i];
         let remembered: Vec<String> = c.memory.recent.iter().rev().take(5).map(|e| e.kind.describe().to_english()).collect();
         self.memorials.push(Memorial {
@@ -4090,7 +4093,7 @@ impl Camp {
                 continue;
             }
             let raw = candidates.iter().find_map(|item| {
-                if self.stock(w, item) == 0 { return None; }
+                if self.stock(w, item) == 0 || self.seed_spare(w, item) == 0 { return None; }
                 let recipe = super::work::cooking_recipe_cached(w, block_id, item, &mut recipe_cache)
                     .or_else(|| COOKABLE.iter().copied().chain(jelly_cook).find(|(raw, _)| *raw == item.as_str()).map(|(_, output)| super::Recipe { inputs: vec![(item.clone(), 1)], output: output.to_owned(), count: 1, execution: None }))?;
                 (is_cooked_output(&recipe.output) && super::nutrition(&recipe.output).is_some() && !self.diet.forbids(&recipe.output)).then_some(item.clone())
@@ -4931,7 +4934,7 @@ impl Camp {
                 self.plan_colonist_trade(w, &mut jobs);
                 let valid = jobs.iter().any(|j| matches!(&j.detail, Detail::Trade { trader: t, item: x, count: n, buy: b } if t == trader && x == item && n == count && b == buy));
                 let close = w.colonist_pos(id).zip(w.guest_pos(*trader)).is_some_and(|(a, b)| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>() <= 9.0);
-                if valid && close && self.colonist_exchange(w, *trader, item, *count, *buy, now) {
+                if close && ((valid && self.colonist_exchange(w, *trader, item, *count, *buy, now)) || self.village_exchange(w, *trader, item, *count, *buy)) {
                     self.colonists[i].title_progress.record("trades_made", 1, now / 24_000);
                     Ok(true)
                 } else { Err(Reason::NoStation) }
@@ -5243,7 +5246,8 @@ impl Camp {
                     w.consume(id, item).map_err(|_| Reason::WaitingFor(item.clone()))?;
                 }
                 let skill = self.colonists[i].skill(Work::Doctor);
-                let ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
+                let mut ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
+                ctx.bed_bonus += self.tend_light(w, p);
                 let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
                 let c = &mut self.colonists[p];
                 if p != i {
@@ -6606,7 +6610,11 @@ impl Camp {
             Detail::CookLoad { raw, fuel } => {
                 let station = job.at;
                 let (rsrc, rn) = self.source(w, raw, station, &[]).ok_or_else(|| Reason::WaitingFor(raw.clone()))?;
-                let rn = rn.min(8).min(self.ordered_left(raw).unwrap_or(u32::MAX));
+                let spare = self.seed_spare(w, raw);
+                if spare == 0 {
+                    return Err(Reason::WaitingFor(raw.clone()));
+                }
+                let rn = rn.min(8).min(spare).min(self.ordered_left(raw).unwrap_or(u32::MAX));
                 if rn == 0 {
                     return Err(Reason::Refused("order covered".into()));
                 }
@@ -6768,7 +6776,7 @@ impl Camp {
             .food_supply_containers(w)
             .into_iter()
             .flat_map(|p| self.contents(w, p).unwrap_or_default().into_keys().map(move |k| (p, k)))
-            .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0)
+            .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0 && self.seed_spare(w, k) > 0)
             .filter(|(p, _)| !super::infest::forbids(self, &self.colonists[i], *p))
             .min_by_key(|(p, k)| (blocked(*p), !self.is_stock(*p), !self.is_terminal(*p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
         // The pack is eaten away from the stores; beside one, it is saved.
@@ -7411,7 +7419,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Supply { item, .. } => line!("job.foundry_settlements.supply_ice", "Bring %s to the ice box", Arg::item(item)),
         Detail::Chill { item, .. } => line!("job.foundry_settlements.chill", "Move %s to a freezer", Arg::item(item)),
         Detail::ChillPart { item, .. } => line!("job.foundry_settlements.chill_part", "Carry %s to a freezer", Arg::item(item)),
-        Detail::Fabricate { item, .. } => line!("job.foundry_settlements.fabricate", "Make a %s at the fabrication bench", Arg::item(item)),
+        Detail::Fabricate { item, .. } => line!("job.foundry_settlements.fabricate", "Make a %s at the fabrication bench", Arg::item(super::fabrication::product(item).map_or(item.as_str(), |d| d.item()))),
         Detail::Tame { .. }
         | Detail::Train { .. }
         | Detail::FeedAnimal { .. }

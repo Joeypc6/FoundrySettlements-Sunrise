@@ -1,0 +1,56 @@
+{
+  "order": 800,
+  "title_key": "tutorial.foundry_settlements.materials_power.title",
+  "steps": [
+    {
+      "id": "ores",
+      "title_key": "tutorial.foundry_settlements.materials_power.ores.title",
+      "text_key": "tutorial.foundry_settlements.materials_power.ores.text",
+      "guide": "materials",
+      "done_when": {
+        "type": "stock",
+        "items": [
+          "foundry_settlements:silver",
+          "foundry_settlements:steel",
+          "foundry_settlements:uranium",
+          "foundry_settlements:jade",
+          "foundry_settlements:plasteel"
+        ],
+        "n": 4
+      }
+    },
+    {
+      "id": "smelt",
+      "title_key": "tutorial.foundry_settlements.materials_power.smelt.title",
+      "text_key": "tutorial.foundry_settlements.materials_power.smelt.text",
+      "guide": "professions",
+      "done_when": {
+        "type": "stock",
+        "items": [
+          "minecraft:copper_ingot"
+        ],
+        "n": 4
+      }
+    },
+    {
+      "id": "generator",
+      "title_key": "tutorial.foundry_settlements.materials_power.generator.title",
+      "text_key": "tutorial.foundry_settlements.materials_power.generator.text",
+      "guide": "power",
+      "done_when": {
+        "type": "power_generation",
+        "eu": 1
+      }
+    },
+    {
+      "id": "machine",
+      "title_key": "tutorial.foundry_settlements.materials_power.machine.title",
+      "text_key": "tutorial.foundry_settlements.materials_power.machine.text",
+      "guide": "power",
+      "done_when": {
+        "type": "power_demand",
+        "eu": 1
+      }
+    }
+  ]
+}

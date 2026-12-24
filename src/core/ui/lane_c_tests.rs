@@ -1050,6 +1050,11 @@ fn research_sized(view: &View, code: &str, size: [f32; 2]) -> compose::Frame {
     compose::compose_research_sized(view, 0, compose::research_map::Viewport::default(), size, &env)
 }
 
+/// A tab of the strip on the left, which may end beside the footer.
+fn is_tab(target: Target) -> bool {
+    matches!(target, Target::Send(id) if id.act == Act::SheetTab)
+}
+
 #[test]
 fn research_header_and_footer_fit_every_size() {
     let mut long = sample_research(true, Some(1), NodeState::Running(45));
@@ -1070,7 +1075,7 @@ fn research_header_and_footer_fit_every_size() {
                 }
                 let y = size[1] - 28.0;
                 let drawn: Vec<_> = f.cmds.iter().filter_map(|c| match c { Cmd::Sprite { dst, .. } if dst[1] == y && dst[3] == layout::BUTTON_H => Some(*dst), _ => None }).collect();
-                let hit: Vec<_> = f.hits.iter().filter(|h| h.rect[1] == y).map(|h| h.rect).collect();
+                let hit: Vec<_> = f.hits.iter().filter(|h| h.rect[1] == y && !is_tab(h.target)).map(|h| h.rect).collect();
                 assert_eq!((drawn.len(), &drawn), (3, &hit), "{at}");
                 for (i, a) in drawn.iter().enumerate() {
                     assert!(inside_window(*a), "{at}: {a:?}");
@@ -1134,7 +1139,7 @@ fn research_footer_buttons_keep_their_actions() {
         for size in RESEARCH_SIZES {
             let f = research_sized(&view, code, size);
             let y = size[1] - 28.0;
-            let mut row: Vec<_> = f.hits.iter().filter(|h| h.rect[1] == y).collect();
+            let mut row: Vec<_> = f.hits.iter().filter(|h| h.rect[1] == y && !is_tab(h.target)).collect();
             row.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
             let targets: Vec<_> = row.iter().map(|h| (h.target, h.enabled)).collect();
             assert_eq!(targets, [(Target::Send(Id::new(Act::Back, 0)), true), (Target::ResearchJumpRunning, true), (Target::Send(Id::new(Act::Close, 0)), true)], "{code} {size:?}");

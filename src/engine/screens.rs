@@ -64,7 +64,7 @@ pub fn open(host: &mut dyn ServerHost, player: PlayerRef, screen: Screen) -> Res
     // FACTIONS-EVO U1 (begin): a player without a camp may still open Factions.
     let camp_id = match camp_id {
         Some(id) => id,
-        None if matches!(screen, Screen::Factions { .. }) => no_camp(),
+        None if matches!(screen, Screen::Factions { .. }) || ui::tutorial::is_screen(screen) => no_camp(),
         None => return Err(tr!("message.foundry_settlements.no_camp", "You have no camp.")),
     };
     // FACTIONS-EVO U1 (end)
@@ -162,6 +162,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
     let uuid = player.uuid();
     let gone = || if matches!(screen, Screen::Room(_)) { tr!("message.foundry_settlements.room_gone", "That room is gone.") } else { tr!("message.foundry_settlements.screen_gone", "That screen is gone.") };
     let failed = |e: String| tr!("message.foundry_settlements.screen_failed", "The screen couldn't open: %s", e);
+    super::tutorial::opening(host, player, screen);
     if screen == Screen::Research {
         with_state(|s| {
             let entering = matches!(replace, MenuReplace::CloseFirst) || s.screens.get(&uuid).is_none_or(|open| open.screen != Screen::Research || open.camp != camp_id);
@@ -217,6 +218,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
                 seller = Some(session);
                 (view, targets)
             }
+            _ if ui::tutorial::is_screen(screen) => super::tutorial::campless_view(&*host, uuid, scroll).ok_or_else(gone)?,
             _ => return Err(gone()),
         }
     } else {
@@ -246,6 +248,7 @@ fn show(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey, screen: 
             (None, None) => Shown::Window(targets),
         };
         s.screens.insert(uuid, Open { camp: camp_id, screen, shown, window });
+        super::tutorial::opened(s, uuid, screen);
     });
     if let Some(bytes) = encoded {
         activity_cache(|m| m.insert(uuid, (now, scroll, bytes)));
@@ -322,6 +325,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         }
         if screen == Screen::Animals(2) {
             live.pen_grass = super::animals::pens::grass_cells(&**w.host.borrow(), level, &camp);
+        }
+        if screen == Screen::Caravans {
+            live.caravan_route = crate::core::caravan_route::preview(&camp, &w);
         }
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
@@ -419,6 +425,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         if screen == Screen::Infestation {
             super::infest::view::populate(&*host, &camp, &mut live);
         }
+        if ui::tutorial::is_screen(screen) {
+            live.tutorial = Some(super::tutorial::live(&*host, state, viewer));
+        }
         if screen == Screen::Golems {
             live.golems = super::mobs::golems::count_colony_golems(host, level, camp.colony_id, &crate::core::claims::Claim::of(&camp));
         }
@@ -505,6 +514,14 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         if id.act == ui::ids::Act::CargoOffer { consume_cargo_offer(s, uuid, id) } else { window_click(s, uuid, id) }
     }) else { return };
     let Some(player) = host.player(uuid) else { return };
+    if let Click::Custom { owner, code, arg } = click
+        && ui::registry::tab_id(ui::tutorial::ID) == Some(owner)
+    {
+        super::tutorial::press(host, player, code, arg);
+        go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
+        return;
+    }
+    with_state(|s| super::tutorial::clicked(s, uuid, &camp_id, &click));
     if let (Screen::BatteryBuffer { pos }, Click::BatterySlot { pos: target, slot, extract }) = (screen, &click) {
         if pos == *target {
             super::battery::window_press(host, player, pos, usize::from(*slot), *extract);

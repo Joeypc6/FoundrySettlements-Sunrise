@@ -1,6 +1,6 @@
 //! #345: doctors and colonists working outside the border carry medicine in their packs.
 
-use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE};
+use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE, Rng};
 use super::camp::{Camp, block_of};
 use super::claims::Claim;
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
@@ -11,6 +11,16 @@ use std::collections::BTreeMap;
 
 pub const DOCTOR_PACK: u32 = 3;
 pub const TRAVEL_PACK: u32 = 1;
+/// Chance that a deep structure chest holds advanced medicine.
+pub const DEEP_CHEST_CHANCE: f32 = 0.125;
+
+/// Advanced medicine a filled chest of `table` adds: none, or one or two from a deep structure.
+pub fn deep_chest_medicine(table: &str, rng: &mut Rng) -> u32 {
+    if !super::revival::DEEP_CHEST_LOOT_TABLES.contains(&table) || !rng.chance(DEEP_CHEST_CHANCE) {
+        return 0;
+    }
+    if rng.chance(0.5) { 2 } else { 1 }
+}
 
 /// Only Foundry's own medicines are packed: the vanilla fallbacks are food and treasure.
 pub(crate) fn is_pack_medicine(item: &str) -> bool {

@@ -89,7 +89,7 @@ pub fn chunk(p: Pos) -> [i32; 2] {
     [p[0].div_euclid(16), p[2].div_euclid(16)]
 }
 
-fn within(a: [i32; 2], b: [i32; 2], r: i32) -> bool {
+pub(crate) fn within(a: [i32; 2], b: [i32; 2], r: i32) -> bool {
     (a[0] - b[0]).abs() <= r && (a[1] - b[1]).abs() <= r
 }
 

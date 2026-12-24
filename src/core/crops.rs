@@ -3,8 +3,27 @@
 //! fertility, light and temperature profiles. Pure data and math; `engine/crops.rs` hooks
 //! `crop_grow_pre`, `block_drops`, and Jade crop inspection.
 
-use super::Line;
+use super::camp::{Camp, ZoneKind};
+use super::{Line, World};
 use crate::line;
+
+/// Of each crop seed this much stays in the stores while the camp has a field.
+pub const SEED_RESERVE: u32 = 4;
+
+impl Camp {
+    /// How much of `item` may be eaten, cooked or sold: all of it, except the seed a field needs.
+    pub(crate) fn seed_spare(&self, w: &dyn World, item: &str) -> u32 {
+        if !super::CROPS.iter().any(|(seed, _)| *seed == item) || !self.zones.iter().any(|z| z.kind == ZoneKind::Farm) {
+            return u32::MAX;
+        }
+        // Every terminal shows the same network: only the first one counts.
+        let mut network = false;
+        let stored: u32 = self.food_supply_containers(w).into_iter()
+            .filter(|p| !self.is_terminal(*p) || !std::mem::replace(&mut network, true))
+            .map(|p| self.available(w, p, item)).sum();
+        stored.saturating_sub(SEED_RESERVE)
+    }
+}
 
 /// Expected vanilla random ticks per block per Minecraft day (24 000 ticks * 3 / 4096).
 pub const RANDOM_TICKS_PER_DAY: f32 = 24_000.0 * 3.0 / 4096.0;

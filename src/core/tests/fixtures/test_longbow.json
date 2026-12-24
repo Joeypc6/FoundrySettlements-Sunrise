@@ -1,0 +1,9 @@
+{
+  "damage": 30,
+  "damage_type": "foundry_settlements:bullet",
+  "penetration": 0.3,
+  "cooldown_ticks": 60,
+  "warmup_ticks": 40,
+  "range": 30,
+  "accuracy": []
+}

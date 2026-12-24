@@ -185,6 +185,7 @@ impl Hooks for Mod {
     }
 
     fn server_starting(&self, host: &mut dyn ServerHost, _event: &mut ServerStartingEvent) {
+        engine::food::learn_foods(host);
         mod_api::if_installed!(host, ae2, {
             engine::ae2::ensure_registered();
         });
@@ -223,6 +224,7 @@ impl Hooks for Mod {
         engine::armour_data::add_reload_listener(event.listeners);
         engine::data_tabs::add_reload_listener(event.listeners);
         engine::unarmed::add_reload_listener(event.listeners);
+        engine::tutorial::add_reload_listener(event.listeners);
     }
 
     fn tags_updated(&self, _context: &dyn ReloadContext, event: &mut TagsUpdatedEvent) {
@@ -358,6 +360,7 @@ impl Hooks for Mod {
             }
             return engine::raid_damage::drops(host, event);
         }
+        engine::mobs::pack::strip_saddlebags(host, event);
         if matches!(engine::animals::living_drops(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
@@ -957,6 +960,7 @@ impl Hooks for Mod {
         engine::village_infect::reset();
         engine::village_extras::reset();
         engine::food::reset();
+        engine::lids::reset();
         engine::build_contribution::reset();
         engine::crops::reset();
     }

@@ -1375,7 +1375,7 @@ fn fabricate(host: &mut dyn ServerHost, source: &CommandSource, item: String, co
         } else {
             camp.order_part(def.id, count.max(1) as u32).map_err(|e| Box::new(text(&e.line())))?
         };
-        say(host, trx!("message.foundry_settlements.fabricate_ordered", "%s on order: %s", Text::translate(item_key(def.id), vec![]), lit(left.to_string())));
+        say(host, trx!("message.foundry_settlements.fabricate_ordered", "%s on order: %s", Text::translate(item_key(def.item()), vec![]), lit(left.to_string())));
         Ok(left as i32)
     })
 }
@@ -3077,7 +3077,19 @@ pub fn all() -> Vec<CommandRegistration> {
             Ok(n)
         }),
         // FACTIONS-EVO S4 (end)
-        Command::new("foundry guide [page:word]").executes(|host, _source, cmd| {
+        Command::new("foundry tutorial").executes(|host, source, _| {
+            super::tutorial::command(host, player_of(source)?, "show").map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry tutorial <what:word>").executes(|host, source, cmd| {
+            super::tutorial::command(host, player_of(source)?, word(cmd, "what").unwrap_or_default()).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry guide [page:word]").executes(|host, source, cmd| {
+            let known = word(cmd, "page").filter(|page| super::guide_pages::PAGES.iter().any(|p| p.0 == *page));
+            if let (Ok(player), Some(page)) = (player_of(source), known) {
+                super::tutorial::note(player.uuid(), crate::core::tutorial::Deed::Guide(page));
+            }
             let lines = match word(cmd, "page") {
                 Some(p) => super::guide_pages::page(p),
                 None => super::guide_pages::contents(),
@@ -3733,7 +3745,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry fabricate", 2).executes(|host, source, _| {
             with_camp(host, source, |host, camp| {
                 for b in &camp.fabrication.bills {
-                    say(host, trx!("message.foundry_settlements.fabricate_row", "%s x%s", Text::translate(item_key(&b.item), vec![]), lit(b.left.to_string())));
+                    let made = crate::core::fabrication::product(&b.item).map_or(b.item.as_str(), |d| d.item());
+                    say(host, trx!("message.foundry_settlements.fabricate_row", "%s x%s", Text::translate(item_key(made), vec![]), lit(b.left.to_string())));
                 }
                 say(host, tr!("message.foundry_settlements.fabricate_head", "%s pieces on order, %s benches in reach.", camp.fabrication.total(), camp.rt.benches.len()));
                 if let Some(line) = camp.bench_room_gap() {

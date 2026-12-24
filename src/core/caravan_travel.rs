@@ -1,6 +1,10 @@
 use super::body::{Damage, Medicine, Rng, TendCtx};
+use super::medical_policy::MedicinePolicy;
+use super::medicine_pack::is_pack_medicine;
+use super::work::choose_medicine_for;
 use super::camp::{Camp, block_of};
 use super::caravan_battle::{self, Battle};
+use super::caravan_gear::{self, Kit};
 use super::caravan::{
     Caravan, CaravanEventKind as Event, CaravanId, CaravanState, ExpeditionKind, MIN_TRAVEL_TICKS,
     Purpose, TravelMode, distance_2d, item_weight, party_capacity, total_load,
@@ -69,6 +73,10 @@ pub struct Trip {
     pub stowed: Vec<Stowed>,
     /// The site of a party caught on the road alone.
     pub battle: Option<Battle>,
+    /// Each member's arms and armour as last seen.
+    pub kit: Vec<Kit>,
+    /// Pack animals wearing a chest we put on them.
+    pub bagged: Vec<u128>,
 }
 
 /// A colonist or pack animal whose entity the game keeps until it is put back.
@@ -133,6 +141,12 @@ pub(crate) fn lead(camp: &mut Camp, w: &mut dyn World, now: u64) {
         accompany(camp, &mut caravan, w, now);
         camp.caravans[idx] = caravan;
     }
+    for idx in 0..camp.caravans.len() {
+        if camp.caravans[idx].state.is_away() {
+            caravan_gear::note_kit(camp, idx, w);
+        }
+    }
+    caravan_gear::saddlebags(camp, w);
     for idx in 0..camp.caravans.len() {
         let c = &camp.caravans[idx];
         if c.mode != TravelMode::Autonomous || !c.state.is_away() {
@@ -822,7 +836,8 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
     let party = living(camp, c);
     let min_skill = camp.rt.rules.self_tend_min_skill.max(0) as u32;
     for &i in &party {
-        if camp.colonists[i].body.needing_tend().is_empty() {
+        let policy = camp.medicine_policy_of(&camp.colonists[i]);
+        if policy == MedicinePolicy::NoCare || camp.colonists[i].body.needing_tend().is_empty() {
             continue;
         }
         // The most skilled member on their feet tends; another wins a tie with the patient.
@@ -850,8 +865,11 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
         } else {
             camp.colonists[i].body.needing_tend()
         };
-        let carried = super::medicine_pack::best_pack_medicine(&c.cargo);
-        let medicine = carried.map_or(Medicine::None, Medicine::of_item);
+        // The patient's medicine rule holds on the road too.
+        let carried = |m: &str| if is_pack_medicine(m) { c.cargo.get(m).copied().unwrap_or(0) } else { 0 };
+        let pick = choose_medicine_for(&camp.colonists[i].body, policy, &carried);
+        let carried = pick.and_then(|p| p.item);
+        let medicine = pick.map_or(Medicine::None, |p| p.medicine);
         let ctx = TendCtx {
             self_tend: own,
             ..Default::default()
@@ -877,18 +895,7 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
 }
 
 fn strength(camp: &Camp, c: &Caravan) -> f32 {
-    let party = living(camp, c);
-    let people: f32 = party
-        .iter()
-        .map(|&i| 1.0 + camp.colonists[i].skill(Work::Guard) as f32 / 4.0)
-        .sum();
-    let arms: u32 = c
-        .cargo
-        .iter()
-        .filter(|(k, _)| k.ends_with("_sword") || k.ends_with("bow") || k.ends_with("_axe"))
-        .map(|(_, n)| *n)
-        .sum();
-    people + 0.75 * arms.min(party.len() as u32) as f32
+    caravan_gear::strength(camp, c, &living(camp, c))
 }
 
 fn hurt(camp: &mut Camp, c: &mut Caravan, i: usize, rng: &mut Rng, amount: f32, at: u64) {
@@ -1011,6 +1018,7 @@ fn prune(camp: &mut Camp) {
             && c.trip.stranded.is_empty()
             && c.trip.stowed.is_empty()
             && c.trip.battle.is_none()
+            && c.trip.bagged.is_empty()
     };
     camp.caravans.retain(|c| !(settled(c) && c.cancelled()));
     let mut extra = camp

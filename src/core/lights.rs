@@ -30,6 +30,10 @@ pub const DIM_WORK_FACTOR: f32 = 0.90;
 /// How long the darkness mood thought lasts between social passes (two 200-tick passes).
 pub const DARKNESS_SPAN: u64 = 400;
 
+/// Tend quality lost when the patient lies in a dim or a dark spot.
+pub const DIM_TEND_PENALTY: f32 = 0.05;
+pub const DARK_TEND_PENALTY: f32 = 0.15;
+
 /// Sunrise's `dynamic_light::MAX` shader cap.
 pub const DYNAMIC_LIGHT_CAP: usize = 16;
 /// Sunrise's `native_frame_visuals` `lights.truncate(8)` cap for `ColoredLight`.
@@ -536,6 +540,18 @@ pub fn effective_light_fraction(ambient: f32, at: Pos, sources: &[(Vec3, u8)]) -
         best = best.max(source_level_at(at, src, level));
     }
     (best / 15.0).clamp(0.0, 1.0)
+}
+
+impl Camp {
+    /// The light where colonist `p` is tended, as a term of the tend quality (0 where unknown).
+    pub(crate) fn tend_light(&self, w: &dyn World, p: usize) -> f32 {
+        let at = w.colonist_pos(self.colonists[p].id).map(block_of);
+        match at.and_then(|at| self.effective_light_level(w, at)) {
+            Some(level) if level < DARKNESS_THRESHOLD => -DARK_TEND_PENALTY,
+            Some(level) if level < DIM_THRESHOLD => -DIM_TEND_PENALTY,
+            _ => 0.0,
+        }
+    }
 }
 
 /// Work speed multiplier from effective light level (0..=15).

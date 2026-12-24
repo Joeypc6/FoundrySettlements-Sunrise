@@ -890,7 +890,7 @@ impl Camp {
         }
         let src = self.rt.stockpiles.iter().find_map(|&p| {
             let have = w.container(p)?;
-            have.keys().find(|k| wanted(k)).map(|k| (p, k.clone()))
+            have.keys().find(|k| wanted(k) && self.seed_spare(&*w, k) > 0).map(|k| (p, k.clone()))
         });
         if let Some((p, item)) = src {
             if dist2(pos, p) > REACH2 {

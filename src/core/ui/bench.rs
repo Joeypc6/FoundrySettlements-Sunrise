@@ -8,6 +8,7 @@ use super::view::{Body, Txt};
 use crate::core::bionics;
 use crate::core::body::Medicine;
 use crate::core::fabrication::{self, Product};
+use crate::core::revival::SERUM_ITEM;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::short;
 use crate::line;
@@ -30,7 +31,7 @@ fn click_of(def: &Product) -> Click {
 
 /// A part's efficiency, or a medicine's potency; nothing for other products.
 fn percent(def: &Product) -> Txt {
-    let share = bionics::efficiency_of(def.id).or_else(|| match Medicine::of_item(def.id) {
+    let share = bionics::efficiency_of(def.id).or_else(|| match Medicine::of_item(def.item()) {
         Medicine::None => None,
         medicine => Some(medicine.potency()),
     });
@@ -52,14 +53,14 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             RowButton { label: Txt::lit("+"), tip: None, right: false, enabled: more, marked: false },
             RowButton { label: Txt::lit("-"), tip: None, right: true, enabled: may, marked: false },
         ];
-        let row = Row::Goods { icon: def.id.to_owned(), title: item_txt(def.id), sub, value: Txt::lit(format!("x{}", bill.left)), tone, buttons, tip: None };
+        let row = Row::Goods { icon: def.item().to_owned(), title: item_txt(def.item()), sub, value: Txt::lit(format!("x{}", bill.left)), tone, buttons, tip: None };
         b.act(row, click);
     }
     if camp.fabrication.is_empty() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.bench_empty"), Tone::Muted));
     }
     b.push(Row::Header(Txt::key("ui.foundry_settlements.bench_recipes")));
-    for def in fabrication::products().filter(|d| d.craftable) {
+    for def in fabrication::products().filter(|d| d.craftable && (d.id != SERUM_ITEM || camp.rt.rules.revival_serum_craftable)) {
         let click = click_of(&def);
         let may = b.allowed(&click);
         let locked = camp.may_fabricate(def).err();
@@ -70,7 +71,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             None => (Txt::Template { en: "%s | %s".into(), args: vec![materials(&def), skill] }, Tone::Muted, Some(Txt::Template { en: "%s. %s".into(), args: vec![materials(&def), secs] })),
         };
         let order = RowButton { label: Txt::key("ui.foundry_settlements.bench_order"), tip, right: false, enabled: may && locked.is_none(), marked: camp.fabrication.queued(def.id) > 0 };
-        let row = Row::Goods { icon: def.id.to_owned(), title: item_txt(def.id), sub, value: percent(&def), tone, buttons: vec![order], tip: None };
+        let row = Row::Goods { icon: def.item().to_owned(), title: item_txt(def.item()), sub, value: percent(&def), tone, buttons: vec![order], tip: None };
         b.act(row, click);
     }
     Sheet {

@@ -105,6 +105,10 @@ struct Mock {
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
     ranged_profiles: HashMap<String, weapon_profiles::Profile>,
+    /// Items bound to a bow row, strongest first.
+    bow_rows: Vec<String>,
+    /// Villagers and wandering traders nearby; a trade counts a use.
+    merchants: Vec<super::village_trade::Merchant>,
     stowed_ranged: HashMap<ColonistId, String>,
     refuse_ranged_switch: bool,
     time: u64,
@@ -122,6 +126,8 @@ struct Mock {
     pos: HashMap<ColonistId, Vec3>,
     /// Loaded pack animals, and the chunks force-loaded.
     animals_at: HashMap<u128, Vec3>,
+    terrain: Option<crate::core::caravan::Terrain>,
+    bags: std::collections::BTreeSet<u128>,
     held_chunks: std::collections::BTreeSet<[i32; 2]>,
     /// Colonist entities by uuid, the entities the game keeps out of the world, and chunks that need holding.
     uuid_ids: HashMap<u128, ColonistId>,
@@ -192,6 +198,9 @@ struct Mock {
     /// B-corpses: what was dropped off bodies as (item, tainted, where), gravestones laid, gear forgotten.
     dropped_gear: Vec<(String, bool, Pos)>,
     gravestones: Vec<(Pos, u8)>,
+    /// Game light by cell (unset: unknown) and the revival bursts shown.
+    light: HashMap<Pos, u8>,
+    bursts: Vec<Pos>,
     /// MB1: where the leader is, peaceful difficulty, blows between colonists and on the leader,
     /// fires lit, colonists dismissed.
     leader: Option<Vec3>,
@@ -376,10 +385,31 @@ impl World for Mock {
         (!self.missing_ranged_identity && self.creatures.iter().any(|c| c.handle == handle)).then_some(u128::from(handle) + self.ranged_identity_offset)
     }
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
-        (tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")) || self.tagged.contains(&(item.to_owned(), tag.to_owned()))
+        (tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow"))
+            || (tag == crate::core::ranged::CROSSBOWS && item == "minecraft:crossbow")
+            || self.tagged.contains(&(item.to_owned(), tag.to_owned()))
     }
     fn ranged_profile(&self, item: &str) -> Option<weapon_profiles::Profile> {
         self.ranged_profiles.get(item).cloned()
+    }
+    fn bows(&self) -> Vec<String> {
+        self.bow_rows.clone()
+    }
+    fn merchants(&self, _around: Pos, _radius: i32) -> Vec<super::village_trade::Merchant> {
+        self.merchants.clone()
+    }
+    fn merchant_trade(&mut self, merchant: u128, deal: &super::village_trade::Deal, take: &[(Pos, String, u32)], into: &[Pos]) -> bool {
+        let Some(found) = self.merchants.iter_mut().find(|m| m.uuid == merchant).and_then(|m| m.deals.iter_mut().find(|d| **d == *deal)) else { return false };
+        let mut next = self.containers.clone();
+        for (pos, item, n) in take {
+            let Some(have) = next.get_mut(pos).and_then(|c| c.get_mut(item)).filter(|have| **have >= *n) else { return false };
+            *have -= n;
+        }
+        let Some(dest) = into.first().and_then(|p| next.get_mut(p)) else { return false };
+        *dest.entry(deal.result.0.clone()).or_default() += deal.result.1;
+        found.left -= 1;
+        self.containers = next;
+        true
     }
     fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         self.consume(c, arrow)?;
@@ -680,6 +710,12 @@ impl World for Mock {
         self.dropped_gear.extend(apparel.iter().map(|g| (super::wardrobe::item_of(g), g.tainted, at)));
         self.dropped_gear.extend(gear.iter().map(|g| (g.item.clone(), g.tainted, at)));
         Ok(())
+    }
+    fn light_level(&self, p: Pos) -> Option<u8> {
+        self.light.get(&p).copied()
+    }
+    fn revival_burst(&mut self, pos: Pos) {
+        self.bursts.push(pos);
     }
     fn lay_grave(&mut self, pos: Pos, facing: u8, name: &str, day: u64) -> Result<(), Reason> {
         self.inscribed.push((name.to_owned(), day));
@@ -1476,6 +1512,20 @@ impl World for Mock {
         self.raid.raiders.insert(uuid, (kind, pos));
         self.creatures.push(Creature { handle: uuid as u64, kind: kind.into(), pos, hostile: true, ..Default::default() });
         Some(uuid)
+    }
+    fn terrain_at(&self, _p: Pos) -> Option<crate::core::caravan::Terrain> {
+        self.terrain
+    }
+    fn set_saddlebags(&mut self, uuid: u128, on: bool) -> bool {
+        if !self.animals_at.contains_key(&uuid) {
+            return false;
+        }
+        if on {
+            self.bags.insert(uuid);
+        } else {
+            self.bags.remove(&uuid);
+        }
+        true
     }
     fn animal_pos(&self, uuid: u128) -> Option<Vec3> {
         self.animals_at.get(&uuid).copied()
@@ -5088,10 +5138,14 @@ mod loom_orders_tests;
 mod arcana_orders_tests;
 mod smith_orders_tests;
 mod weapon_choice_tests;
+mod bow_data_tests;
+mod village_trade_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
 mod event_tick_tests;
+#[path = "tests/tutorial_mock_tests.rs"]
+mod tutorial_mock_tests;
 
 #[test]
 fn taint_stays_with_its_quality() {
@@ -5258,6 +5312,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
     }
 }
 mod task_queue_tests;
+mod caravan_field_tests;
 mod caravan_tests;
 mod caravan_trade_tests;
 mod caravan_travel_tests;

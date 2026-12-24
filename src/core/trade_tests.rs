@@ -1810,3 +1810,21 @@ fn an_old_save_converts_the_traders_purse_captives_and_fees_once() {
     assert_eq!(again.trade.caravan, loaded.trade.caravan);
     assert_eq!(again.trade.guests, loaded.trade.guests);
 }
+
+#[test]
+fn a_farming_camp_does_not_sell_its_seed_reserve() {
+    let mut m = M::default();
+    let mut camp = camp_with(1, 0, &mut m);
+    camp.add_zone(ZoneKind::Farm, [2, 63, 2], [2, 63, 2]).unwrap();
+    add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:potato", 10);
+    arrived(&mut camp, &mut m, Tr::Bulk);
+    let car = camp.trade.caravan.clone().unwrap();
+    camp.trade.limits.insert("minecraft:potato".into(), traders::TradeLimit { buy_to: None, sell_to: Some(0) });
+    let mut board = Vec::new();
+    camp.plan_colonist_trade(&m, &mut board);
+    assert!(matches!(&board[0].detail, super::jobs::Detail::Trade { count: 6, buy: false, .. }), "{board:?}");
+    assert!(!camp.colonist_exchange(&mut m, car.uuid, "minecraft:potato", 7, false, 0));
+    assert_eq!(stock_of(&m, "minecraft:potato"), 10);
+    assert!(camp.colonist_exchange(&mut m, car.uuid, "minecraft:potato", 6, false, 0));
+    assert_eq!(stock_of(&m, "minecraft:potato"), 4);
+}

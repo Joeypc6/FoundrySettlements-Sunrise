@@ -45,6 +45,8 @@ pub mod burns;
 pub mod camp;
 pub mod caravan;
 pub mod caravan_battle;
+pub mod caravan_gear;
+pub mod caravan_route;
 pub mod caravan_trade;
 pub mod caravan_travel;
 pub mod attack_speed;
@@ -127,6 +129,7 @@ pub mod diet;
 pub mod food;
 pub mod goodwill;
 pub mod recipes;
+pub mod tutorial;
 pub mod world_file;
 pub mod fabrication;
 // FILTH-FL1
@@ -1200,6 +1203,8 @@ pub trait World {
     fn spill_gear(&mut self, _key: u128, _at: Pos, _apparel: &[garments::Garment], _gear: &[corpses::Gear]) -> Result<(), Reason> {
         Err(Reason::Refused("dropping unsupported".into()))
     }
+    /// The particles and chime of a revival at `pos`.
+    fn revival_burst(&mut self, _pos: Pos) {}
     /// Sets a named gravestone at `pos` facing `facing` (0 south, 1 west, 2 north, 3 east).
     fn lay_grave(&mut self, _pos: Pos, _facing: u8, _name: &str, _day: u64) -> Result<(), Reason> {
         Err(Reason::Refused("gravestones unsupported".into()))
@@ -1450,6 +1455,8 @@ pub trait World {
     }
     /// Looses one `arrow` from the colonist's cargo at `from` with `velocity` (blocks per tick).
     fn ranged_profile(&self, _item: &str) -> Option<weapon_profiles::Profile> { None }
+    /// The items bound to a bow row, strongest first.
+    fn bows(&self) -> Vec<String> { Vec::new() }
 
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         let _ = (c, from, velocity, arrow, weapon, wear);
@@ -1993,6 +2000,14 @@ pub trait World {
     fn stock_exchange(&mut self, _take: &[(Pos, String, u32)], _give: &[(Pos, String, u32)]) -> bool {
         false
     }
+    /// Villagers and wandering traders within `radius` blocks of `around`, with their offers.
+    fn merchants(&self, _around: Pos, _radius: i32) -> Vec<village_trade::Merchant> {
+        Vec::new()
+    }
+    /// Trades `deal` once: takes `take`, stores the result in `into` and counts the use; all or nothing.
+    fn merchant_trade(&mut self, _merchant: u128, _deal: &village_trade::Deal, _take: &[(Pos, String, u32)], _into: &[Pos]) -> bool {
+        false
+    }
     /// Drops what no stockpile container had room for at `at` (nothing traded for is lost).
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         let _ = (at, item, n);
@@ -2407,6 +2422,14 @@ pub trait World {
     fn is_desert(&self, _pos: Pos) -> bool {
         false
     }
+    /// The land at `p` for a caravan route: the loaded biome, else the generator's; `None` where unknown.
+    fn terrain_at(&self, _p: Pos) -> Option<caravan::Terrain> {
+        None
+    }
+    /// Puts a chest on a loaded pack animal or takes it off again; true when that state holds now.
+    fn set_saddlebags(&mut self, _uuid: u128, _on: bool) -> bool {
+        false
+    }
     /// Walks an expedition's pack animal toward `to`, or puts it there.
     fn escort_animal(&mut self, _uuid: u128, _to: Vec3, _place: bool) {}
     /// Where a loaded pack animal stands.
@@ -2495,6 +2518,7 @@ pub mod ash_fall;
 pub mod traders;
 pub mod airship_trader;
 pub mod titles;
+pub mod village_trade;
 
 #[cfg(test)]
 mod trade_tests;

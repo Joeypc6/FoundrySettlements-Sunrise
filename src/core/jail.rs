@@ -1141,7 +1141,7 @@ impl Camp {
         };
         match item {
             None => {
-                let Some(meal) = MEALS.iter().find(|m| self.stock_for(i, w, m) > 0) else {
+                let Some(meal) = MEALS.iter().find(|m| self.stock_for(i, w, m) > 0 && self.seed_spare(w, m) > 0) else {
                     self.rt.jail.notes.push(line!("message.foundry_settlements.no_prison_food", "The prison has no food to bring."));
                     return (true, None);
                 };

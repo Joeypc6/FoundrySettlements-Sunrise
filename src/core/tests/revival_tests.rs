@@ -672,3 +672,103 @@ fn only_a_dried_out_colonist_shows_the_disabled_button() {
     assert!(!screens::set_revival_mark(&mut camp, owner, raider, pos, true, &world));
     assert!(camp.revival_marks.is_empty());
 }
+
+#[test]
+fn the_bench_brews_the_serum_only_with_the_rule_and_the_research() {
+    use crate::core::fabrication::{self, Refusal};
+    let mut world = Mock::default();
+    let mut camp = camp_with(1, &mut world);
+    for c in &mut camp.colonists {
+        for w in Work::ALL {
+            c.priorities.set(w, 0);
+        }
+        c.priorities.set(Work::Smith, 1);
+        c.set_skill(Work::Smith, i64::from(revival::SYNTHESIS_SKILL));
+    }
+    world.blocks.insert([3, 64, 3], BlockView::Block { id: crate::core::bionics::BENCH.into(), mature: false });
+    for (item, n) in revival::SYNTHESIS_INGREDIENTS {
+        stock(&mut world, item, *n);
+    }
+    let index = fabrication::products().position(|p| p.id == SERUM_ITEM).expect("a bench product") as u8;
+    let click = Click::Fabricate { def: index };
+    let shown = |camp: &Camp| crate::core::ui::build::view(camp, Screen::Bench, camp.owner, &Live::default(), 0).unwrap().1.rows.contains(&click);
+
+    camp.research.grant(revival::RESEARCH);
+    assert!(!shown(&camp), "hidden while the rule is off");
+    assert_eq!(camp.order_part("revival_serum", 1), Err(Refusal::NotCraftable));
+    camp.rt.rules.revival_serum_craftable = true;
+    camp.research.done.remove(revival::RESEARCH);
+    assert!(shown(&camp));
+    assert_eq!(camp.order_part("revival_serum", 1), Err(Refusal::NeedsResearch(revival::RESEARCH)));
+    camp.research.grant(revival::RESEARCH);
+    camp.order_part("revival_serum", 1).unwrap();
+
+    let mut made = false;
+    for _ in 0..40 {
+        camp.colonists[0].hunger = crate::core::camp::FULL;
+        camp.colonists[0].rest = crate::core::camp::FULL;
+        camp.colonists[0].recreation.level = crate::core::recreation::FULL;
+        if run(&mut camp, &mut world, 1000, |_, m| in_stock(m, SERUM_ITEM) == 1) {
+            made = true;
+            break;
+        }
+    }
+    assert!(made, "{} / {:?}", camp.colonists[0].status, world.containers[&STOCK]);
+    for (item, _) in revival::SYNTHESIS_INGREDIENTS {
+        assert_eq!(total(&world, item), 0, "{item} was used up");
+    }
+    assert!(camp.fabrication.is_empty());
+}
+
+#[test]
+fn a_revival_bursts_once_where_the_body_lay_and_a_refused_one_shows_nothing() {
+    let (mut camp, mut world, id, pos) = fallen(0);
+    assert!(camp.revive_corpse(id + 1, 0xA, 200, &mut world).is_err());
+    camp.corpse_pass(&mut world);
+    assert!(world.bursts.is_empty(), "a refused revival shows nothing");
+    camp.revive_corpse(id, 0xB, 200, &mut world).expect("revived");
+    camp.corpse_pass(&mut world);
+    camp.corpse_pass(&mut world);
+    assert_eq!(world.bursts, vec![pos]);
+}
+
+#[test]
+fn a_lover_is_cheered_whatever_their_score_and_the_couple_stands_again() {
+    use crate::core::kinship::{self, Relation, Tie, TieKind};
+    for score in [Some(-40), Some(0), None] {
+        let mut world = Mock::default();
+        let mut camp = camp_with(3, &mut world);
+        camp.kin.clear();
+        camp.rt.rules.revival_side_effects = false;
+        let (ada, bram, cole) = (camp.colonists[0].id, camp.colonists[1].id, camp.colonists[2].id);
+        camp.kin.push(Tie { a: ada, b: bram, kind: TieKind::Lover });
+        for other in &mut camp.colonists[1..] {
+            other.bonds.colonists.remove(&ada.0);
+            if let Some(score) = score {
+                other.bonds.colonists.insert(ada.0, score);
+            }
+        }
+        let corpse = camp.died(ada, "fall", [3, 64, 3], 100).unwrap();
+        camp.revive_corpse(corpse, 0xC, 200, &mut world).expect("revived");
+        let cheered = |id: ColonistId| camp.colonists.iter().find(|c| c.id == id).unwrap().thoughts.list.iter().any(|t| t.key == REVIVED_LOVED_ONE.key);
+        assert!(cheered(bram), "the lover, score {score:?}");
+        assert!(!cheered(cole), "no friend, score {score:?}");
+        assert_eq!(kinship::relation(&camp.kin, ada, bram), Some(Relation::Lover));
+    }
+}
+
+#[test]
+fn a_snapshot_saved_without_a_lover_field_loads() {
+    use crate::core::kinship::{Tie, TieKind};
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.kin.clear();
+    let (ada, bram) = (camp.colonists[0].id, camp.colonists[1].id);
+    camp.kin.push(Tie { a: ada, b: bram, kind: TieKind::Lover });
+    camp.died(ada, "fall", [3, 64, 3], 100).unwrap();
+    let mut val: serde_json::Value = serde_json::from_str(&encode(&camp)).unwrap();
+    let snap = val["corpses"][0]["snapshot"].as_object_mut().expect("snapshot");
+    assert!(snap.remove("lover").is_some(), "the lover is saved");
+    let loaded = decode(&val.to_string()).expect("old save loads");
+    assert_eq!(loaded.corpses[0].snapshot.as_ref().unwrap().lover, None);
+}
