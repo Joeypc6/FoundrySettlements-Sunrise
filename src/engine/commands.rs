@@ -2221,7 +2221,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 "frostbite" => crate::core::body::Damage::Frostbite,
                 "bomb" => crate::core::body::Damage::Bomb,
                 "electric" => crate::core::body::Damage::Electric,
-                _ => return fail(tr!("message.foundry_settlements.body_hit_bad", "Unknown damage type %s. Use cut, stab, blunt, burn, bite, scratch, frostbite, bomb or electric.", kind)),
+                _ => return fail(tr!("message.foundry_settlements.body_hit_part_bad", "Unknown damage type %s. Use cut, stab, blunt, burn, bite, scratch, frostbite, bomb or electric.", kind)),
             };
             let Some((part_kind, side)) = crate::core::body_debug::parse_part(&part) else {
                 return fail(tr!("message.foundry_settlements.body_part_bad", "Unknown part %s. Use e.g. right_arm, left_leg, torso, head, heart.", part));
