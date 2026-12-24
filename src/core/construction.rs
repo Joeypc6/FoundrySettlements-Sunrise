@@ -397,7 +397,7 @@ impl Camp {
         }
     }
 
-    /// The priority a job sorts by: its order's (haul and other jobs 0).
+    /// The priority a job sorts by: that of the order it serves, else 0.
     pub fn job_rank(&self, job: &Job) -> i32 {
         match &job.key {
             JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } => self.orders.iter().find(|o| o.id == *order).map_or(0, BuildOrder::rank),

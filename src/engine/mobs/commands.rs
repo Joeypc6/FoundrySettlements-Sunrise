@@ -67,7 +67,7 @@ fn dispatch_debug(host: &mut dyn ServerHost, source: &CommandSource, action: &st
             super::dangers::debug_scan(host, source)
         }
         "fish" => super::water::debug_fish(host, source),
-        "pack" => crate::engine::commands::with_view(host, source, |camp, w| crate::core::mobs::pack::report(camp, w).into_iter().map(lit).collect()),
+        "pack" => crate::engine::commands::with_view(host, source, |camp, w| crate::core::mobs::pack::report(camp, &*w).into_iter().map(lit).collect()),
         "raid" => super::illagers::debug_raid(host, source, value),
         other => Err(Box::new(trx!("message.foundry_settlements.animal_bad_value", "Unknown value: %s", lit(other)))),
     }

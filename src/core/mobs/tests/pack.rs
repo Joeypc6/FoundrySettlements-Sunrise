@@ -428,7 +428,7 @@ fn hauling_town() -> (Camp, PackWorld, u64, Pos, Pos) {
     (camp, w, donkey, stock, site)
 }
 
-fn delivery(item: &str, batch: u8, to: Pos) -> Job {
+fn delivery(item: &str, batch: u32, to: Pos) -> Job {
     Job {
         key: JobKey::Deliver { order: 1, item: item.into(), batch },
         at: to,
