@@ -249,3 +249,84 @@ fn a_slot_automation_may_not_empty_gives_nothing() {
     assert_eq!(press.count(0), 1);
     assert_eq!(cargo.inv_count(&iron), 0);
 }
+
+/// A compacting drawer: one pool of the smallest item, shown as every tier, highest first.
+struct Compacting {
+    tiers: Vec<(ItemResource, u32)>,
+    pool: RefCell<u32>,
+}
+
+impl ResourceHandler<ItemResource> for Compacting {
+    fn size(&self, _host: &mut dyn ServerHost) -> usize {
+        self.tiers.len()
+    }
+    fn resource(&self, host: &mut dyn ServerHost, i: usize) -> Option<ItemResource> {
+        (self.amount(host, i) > 0).then(|| self.tiers[i].0.clone())
+    }
+    fn amount(&self, _host: &mut dyn ServerHost, i: usize) -> u32 {
+        self.tiers.get(i).map_or(0, |(_, rate)| *self.pool.borrow() / rate)
+    }
+    fn capacity(&self, _: &mut dyn ServerHost, _: usize, _: Option<&ItemResource>) -> u32 {
+        u32::MAX
+    }
+    fn insert_at(
+        &self,
+        _host: &mut dyn ServerHost,
+        _tx: &TransactionContext,
+        _i: usize,
+        _resource: &ItemResource,
+        _amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        Ok(0)
+    }
+    fn extract_at(
+        &self,
+        host: &mut dyn ServerHost,
+        _tx: &TransactionContext,
+        i: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        let n = amount.min(self.amount(host, i));
+        if n == 0 || self.tiers[i].0 != *resource {
+            return Ok(0);
+        }
+        *self.pool.borrow_mut() -= n * self.tiers[i].1;
+        Ok(n)
+    }
+}
+
+/// The counted items of `drawer` as the container sum adds them: (tier, how many).
+fn counted(host: &mut FakeHost, drawer: &Compacting) -> Vec<(usize, u32)> {
+    counted_slots(host, drawer, true)
+        .into_iter()
+        .map(|i| (i, drawer.amount(host, i)))
+        .collect()
+}
+
+#[test]
+fn a_compacting_drawer_counts_its_one_stock_once() {
+    let (mut host, iron, gold) = fixture();
+    let drawer = Compacting {
+        tiers: vec![(gold.clone(), 81), (iron.clone(), 9), (gold, 1)],
+        pool: RefCell::new(900),
+    };
+    assert_eq!(counted_slots(&mut host, &drawer, false), [0, 1, 2]);
+    assert_eq!(counted(&mut host, &drawer), [(1, 100)]);
+    let mut cargo = Cargo::default();
+    let taken = take_from(&mut host, &drawer, &mut cargo, "minecraft:iron_ingot", 100, false, false, false);
+    assert_eq!((taken, *drawer.pool.borrow()), (100, 0));
+    assert!(counted(&mut host, &drawer).is_empty());
+    *drawer.pool.borrow_mut() = 5;
+    assert_eq!(counted(&mut host, &drawer), [(2, 5)]);
+}
+
+#[test]
+fn a_two_tier_compacting_drawer_counts_the_raw_material() {
+    let (mut host, iron, gold) = fixture();
+    let drawer = Compacting {
+        tiers: vec![(gold, 4), (iron, 1)],
+        pool: RefCell::new(10),
+    };
+    assert_eq!(counted(&mut host, &drawer), [(1, 10)]);
+}

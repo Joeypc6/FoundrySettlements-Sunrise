@@ -1475,8 +1475,9 @@ impl SunriseWorld<'_, '_> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
+        let shared = super::fire::block_in_tag(&*host, self.level, p, "foundry_settlements:shared_stock");
         let mut counts = Counts::new();
-        for i in 0..cap.size(host) {
+        for i in super::item_slots::counted_slots(host, &cap, shared) {
             let n = cap.amount(host, i);
             if n == 0 {
                 continue;
