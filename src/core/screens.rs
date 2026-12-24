@@ -709,8 +709,8 @@ pub(crate) fn slot_line(slot: Slot) -> Line {
         Slot::Chest => line!("screen.foundry_settlements.slot_chest", "Chest"),
         Slot::Legs => line!("screen.foundry_settlements.slot_legs", "Legs"),
         Slot::Feet => line!("screen.foundry_settlements.slot_feet", "Feet"),
-        Slot::MainHand => line!("screen.foundry_settlements.slot_main_hand", "MainHand"),
-        Slot::OffHand => line!("screen.foundry_settlements.slot_off_hand", "OffHand"),
+        Slot::MainHand => line!("screen.foundry_settlements.slot_main_hand", "Main hand"),
+        Slot::OffHand => line!("screen.foundry_settlements.slot_off_hand", "Off hand"),
     }
 }
 
