@@ -27,13 +27,13 @@ function Pos-Of([string] $selector) {
 }
 # Walks the colonist 20 blocks east and returns how far north it strayed from the straight line.
 function Walk-Stray([string] $name) {
-    Cmd "tp $script:one -10 100 0" | Out-Null
+    Cmd "tp $one -10 100 0" | Out-Null
     Ctl wait 10 | Out-Null
     Say "foundry move $name 10 100 0" | Out-Null
     $stray = 0.0
     foreach ($poll in 1..120) {
         Ctl wait 3 | Out-Null
-        $at = Pos-Of $script:one
+        $at = Pos-Of $one
         if ([math]::Abs($at[0]) -lt 5) { $stray = [math]::Max($stray, [math]::Abs($at[2] - 0.5)) }
         if ($at[0] -gt 9) { return $stray }
     }

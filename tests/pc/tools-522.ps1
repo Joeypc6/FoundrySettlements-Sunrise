@@ -53,13 +53,13 @@ Cmd 'fill -4 100 0 -4 100 1 minecraft:stone' | Out-Null
 $answer = Say 'foundry order break -4 100 0 -4 100 1'
 Note $answer
 $checks['area order accepted'] = $answer -match '2 added, 0 skipped'
-$first = $null
+$mark = @{ first = $null }
 $done = Wait-Until {
     $left = @(@(0, 1) | Where-Object { Block-At -4 100 $_ 'minecraft:stone' }).Count
-    if ($left -lt 2 -and $null -eq $script:first) { $script:first = Game-Tick }
+    if ($left -lt 2 -and $null -eq $mark.first) { $mark.first = Game-Tick }
     $left -eq 0
 } 600
-$gap = if ($done -and $null -ne $first) { (Game-Tick) - $first } else { -1 }
+$gap = if ($done -and $null -ne $mark.first) { (Game-Tick) - $mark.first } else { -1 }
 Note "ticks between the first and the second block: $gap"
 $checks['both blocks broken'] = $done
 $checks['dug at the tool speed, not by hand'] = $done -and $gap -lt 100
