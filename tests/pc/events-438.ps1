@@ -23,13 +23,14 @@ function Aim([double] $x, [double] $y, [double] $z, [double[]] $at) {
     Camera $x $y $z $yaw $pitch
 }
 function Letter([string] $text) { (@((Ctl messages 40 | ConvertFrom-Json).chat) -join ' ') -match [regex]::Escape($text) }
-# The banner of an open colony window names the page, so it changes when another tab opens.
-function Banner-Differs([string] $one, [string] $other) {
+# The window is opaque, so its body changes only when another tab opens.
+function Page-Differs([string] $one, [string] $other) {
     Add-Type -AssemblyName System.Drawing
     $a = New-Object System.Drawing.Bitmap "$log.$one.png"; $b = New-Object System.Drawing.Bitmap "$log.$other.png"
     try {
-        foreach ($px in 330..1000) { foreach ($py in 145..165) { if ($a.GetPixel($px, $py) -ne $b.GetPixel($px, $py)) { return $true } } }
-        $false
+        $changed = 0
+        for ($px = 330; $px -lt 1000; $px += 3) { for ($py = 190; $py -lt 530; $py += 3) { if ($a.GetPixel($px, $py) -ne $b.GetPixel($px, $py)) { $changed++ } } }
+        $changed -gt 100
     } finally { $a.Dispose(); $b.Dispose() }
 }
 function Wheat-Left { $n = 0; foreach ($x in 6..8) { foreach ($z in 0..2) { if (Is-Block "$x 100 $z" 'minecraft:wheat') { $n++ } } }; $n }
@@ -126,7 +127,7 @@ Evidence-Shot '39-hall'
 Ctl click-at 125 263 | Out-Null
 Ctl wait 20 | Out-Null
 Evidence-Shot '40-events-tab'
-$checks['the Events tab opens'] = Banner-Differs '39-hall' '40-events-tab'
+$checks['the Events tab opens'] = Page-Differs '39-hall' '40-events-tab'
 try { Ctl key escape tap | Out-Null } catch { Note "close: $_" }
 $list = Say 'foundry event list'
 Note $list
