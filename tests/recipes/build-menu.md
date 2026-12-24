@@ -2,6 +2,10 @@
 
 Status: not run. Record each step as pass, fail or waiting, with the build commit, GUI scale and screenshot.
 
+## Scripted run
+
+`pc-driver.ps1 -Tree <tree> -Scenario tests\pc\build-menu-296.ps1`; every `BUILDMENU` line says PASS. It opens the window with **B**, draws a stockpile, places a bed turned once (the built bed faces east), proves the turned work spot of a station by blocking it, finishes the station by hand with exactly one item, cancels only the third order, lets colonists build the bed and deconstructs it. By eye: all `look-*` shots, at GUI scales 2, 3 and 4. No sound is checked. Still by hand: German, hover counts, the mouse wheel, Shift-click placing two, the **Needs** text, moving an order's priority and the hut-block refusal.
+
 ## Setup
 
 New flat world with cheats, daylight, peaceful. On a flat pad:
