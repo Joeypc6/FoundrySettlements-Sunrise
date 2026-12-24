@@ -153,18 +153,18 @@ foreach ($n in 1..15) {
 }
 $checks['a bolt in the torso reaches the heart or a lung'] = $deep
 
-# Spread: one mace blow on the left arm also bruises the torso it hangs on.
+# Spread: one mace blow on the left foot also bruises the leg it hangs on (an arm has no parent part).
 $spread = $false
 Try-Cmd "effect clear $(Sel $ada)"
 Go 0.5 100 2.5 0 0
 Hold 'minecraft:mace'
 foreach ($n in 1..6) {
     Heal $ada
-    $lines = Blows { Strike $at 0.31 1.18 }
+    $lines = Blows { Strike $at 0.11 0.1 }
     $sheet = Say "foundry body list $ada"
-    if ($lines.Count -eq 1 -and $lines[0] -match '(?i)^Hit left arm' -and $sheet -match 'Arm Left: Blunt' -and $sheet -match 'Torso \w+: Blunt') { $spread = $true; break }
+    if ($lines.Count -eq 1 -and $lines[0] -match '(?i)^Hit left foot' -and $sheet -match 'Foot Left: Blunt' -and $sheet -match 'Leg Left: Blunt') { $spread = $true; break }
 }
-$checks['one blunt blow on the arm also bruises the torso'] = $spread
+$checks['one blunt blow on the foot also bruises the leg'] = $spread
 
 # The neck bleeds more than an arm from the same wound, and a lost leg costs movement.
 function Bleeding { if ((Say "foundry body list $ada") -match 'bleeding ([\d.]+)%/day') { [double]::Parse($Matches[1], [cultureinfo]::InvariantCulture) } else { -1 } }
