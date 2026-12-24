@@ -81,7 +81,8 @@ function Gap-Blocks([string] $id) { @($gaps | Where-Object { (Block-State $_ 100
 foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative') { Try-Cmd $c }
 Cmd 'tp @s 0 101 0' | Out-Null
 Ctl wait 40 | Out-Null
-foreach ($band in @(70, 80), @(81, 89), @(90, 98)) { Cmd "fill -30 $($band[0]) -30 30 $($band[1]) 24 minecraft:stone" | Out-Null }
+# One fill takes at most 32768 blocks.
+foreach ($band in @(70, 78), @(79, 87), @(88, 96), @(97, 98)) { Cmd "fill -30 $($band[0]) -30 30 $($band[1]) 24 minecraft:stone" | Out-Null }
 Cmd 'fill -30 99 -30 30 99 24 minecraft:grass_block' | Out-Null
 foreach ($y in 100, 104) { Try-Cmd "fill -30 $y -30 30 $($y + 3) 24 minecraft:air" }
 Try-Cmd 'kill @e[type=minecraft:item]'
