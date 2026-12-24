@@ -92,10 +92,11 @@ impl Hooks for Mod {
     }
 
     fn entity_change_block_pre(&self, host: &mut dyn ServerHost, event: &mut EntityChangeBlockPreEvent<'_>) -> Flow {
-        if matches!(engine::infest::entity_change_block_pre(host, event), Flow::Cancel) {
-            return Flow::Cancel;
-        }
-        engine::mobs::entity_change_block_pre(host, event)
+        engine::infest::entity_change_block_pre(host, event)
+    }
+
+    fn living_destroy_block(&self, host: &mut dyn ServerHost, event: &mut LivingDestroyBlockEvent<'_>) -> Flow {
+        engine::mobs::living_destroy_block(host, event)
     }
 
     fn entity_change_block(&self, host: &mut dyn ServerHost, event: &mut EntityChangeBlockEvent<'_>) {
