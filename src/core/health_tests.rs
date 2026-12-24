@@ -432,6 +432,28 @@ fn wound_marks_land_outside_load_from_old_saves_and_close_at_full_health() {
 }
 
 #[test]
+fn a_part_remembers_each_cut_until_the_wounds_close() {
+    let data = shipped();
+    let mut cow = CreatureBody::from_creature(&listed(&data, "minecraft:cow"), Stage::Adult);
+    let torso = cow.parts.iter().position(|p| p.name == "torso").unwrap();
+    for n in 1..=MAX_PART_CUTS {
+        assert!(cow.mark(MARK_CUT, false, "torso"));
+        assert_eq!(cow.parts[torso].cuts, n);
+    }
+    assert!(!cow.mark(MARK_CUT, false, "torso"), "a full part takes no more");
+    assert!(cow.mark(MARK_BURN, false, "torso"));
+    assert_eq!(cow.parts[torso].cuts, MAX_PART_CUTS);
+    let saved: CreatureBody = serde_json::from_str(&serde_json::to_string(&cow).unwrap()).unwrap();
+    assert_eq!(saved, cow);
+    assert!(cow.close_wounds(true, 1));
+    assert_eq!(cow.parts[torso].cuts, 0);
+    // An older save marked a cut and counted none: the next blow is the second.
+    cow.parts[torso].marks = MARK_CUT;
+    assert!(cow.mark(MARK_CUT, false, "torso"));
+    assert_eq!(cow.parts[torso].cuts, 2);
+}
+
+#[test]
 fn a_mob_scar_remembers_whether_a_burn_left_it() {
     let data = shipped();
     let fresh = CreatureBody::from_creature(&listed(&data, "minecraft:cow"), Stage::Adult);
