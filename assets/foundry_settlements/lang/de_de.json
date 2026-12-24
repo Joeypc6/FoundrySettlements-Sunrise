@@ -5286,5 +5286,13 @@
   "message.foundry_settlements.debug_no_button": "Das offene Fenster hat keinen Knopf %s.",
   "message.foundry_settlements.debug_pressed": "%s gedrückt.",
   "status.foundry_settlements.why_medicine_policy": "die Medizinregel verbietet die Operation",
-  "status.foundry_settlements.why_nothing_to_load": "nichts aufzuladen"
+  "status.foundry_settlements.why_nothing_to_load": "nichts aufzuladen",
+  "status.foundry_settlements.why_already_ordered": "bereits beauftragt",
+  "status.foundry_settlements.why_cannot_break": "kann nicht abgebaut werden",
+  "status.foundry_settlements.why_no_known_tool": "kein bekanntes Werkzeug",
+  "status.foundry_settlements.why_part_of_colony": "Teil der Kolonie",
+  "status.foundry_settlements.why_research_needed": "Forschung nötig",
+  "status.foundry_settlements.why_restricted": "gesperrt",
+  "status.foundry_settlements.why_target_changed": "Ziel hat sich geändert",
+  "status.foundry_settlements.why_too_many_orders": "zu viele Aufträge"
 }

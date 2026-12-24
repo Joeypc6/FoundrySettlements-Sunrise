@@ -1601,8 +1601,8 @@
   "order.stage.non_solid": "Bağlı bloklar",
   "order.stage.decor": "Süsleme",
   "order.stage.remove": "Kaldırma",
-  "job.foundry_settlements.order_paused": "Duraklatıldı: %2$s konumundaki %1$s yolda",
-  "message.foundry_settlements.order_paused": "#%1$s numaralı sipariş duraklatıldı: %3$s konumundaki %2$s yolda ve asla kazılmaz.",
+  "job.foundry_settlements.order_paused": "Duraklatıldı: %2$s konumundaki %1$s engel oluyor",
+  "message.foundry_settlements.order_paused": "#%1$s numaralı sipariş duraklatıldı: %3$s konumundaki %2$s engel oluyor ve asla kazılmaz.",
   "order.kind.build": "İnşa",
   "order.kind.upgrade": "Yükseltme",
   "order.kind.repair": "Onarım",
@@ -5286,5 +5286,13 @@
   "message.foundry_settlements.debug_no_button": "Açık pencerede %s düğmesi yok.",
   "message.foundry_settlements.debug_pressed": "%s düğmesine basıldı.",
   "status.foundry_settlements.why_medicine_policy": "ilaç kuralı ameliyata izin vermiyor",
-  "status.foundry_settlements.why_nothing_to_load": "yüklenecek bir şey yok"
+  "status.foundry_settlements.why_nothing_to_load": "yüklenecek bir şey yok",
+  "status.foundry_settlements.why_already_ordered": "zaten emredildi",
+  "status.foundry_settlements.why_cannot_break": "kırılamaz",
+  "status.foundry_settlements.why_no_known_tool": "bilinen bir alet yok",
+  "status.foundry_settlements.why_part_of_colony": "koloninin parçası",
+  "status.foundry_settlements.why_research_needed": "araştırma gerekli",
+  "status.foundry_settlements.why_restricted": "yasak bölge",
+  "status.foundry_settlements.why_target_changed": "hedef değişti",
+  "status.foundry_settlements.why_too_many_orders": "çok fazla emir"
 }

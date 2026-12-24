@@ -5286,5 +5286,13 @@
   "message.foundry_settlements.debug_no_button": "The open window has no %s button.",
   "message.foundry_settlements.debug_pressed": "Pressed %s.",
   "status.foundry_settlements.why_medicine_policy": "medicine policy forbids surgery",
-  "status.foundry_settlements.why_nothing_to_load": "nothing to load"
+  "status.foundry_settlements.why_nothing_to_load": "nothing to load",
+  "status.foundry_settlements.why_already_ordered": "already ordered",
+  "status.foundry_settlements.why_cannot_break": "cannot be broken",
+  "status.foundry_settlements.why_no_known_tool": "no known tool",
+  "status.foundry_settlements.why_part_of_colony": "part of the colony",
+  "status.foundry_settlements.why_research_needed": "research needed",
+  "status.foundry_settlements.why_restricted": "restricted",
+  "status.foundry_settlements.why_target_changed": "target changed",
+  "status.foundry_settlements.why_too_many_orders": "too many orders"
 }
