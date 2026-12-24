@@ -1,0 +1,24 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ae2"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "XTX",
+    "XBX",
+    "XXX"
+  ],
+  "key": {
+    "T": "ae2:fluix_crystal",
+    "B": "ae2:terminal",
+    "X": "#minecraft:planks"
+  },
+  "result": {
+    "id": "foundry_settlements:hut_networkhub",
+    "count": 1
+  }
+}
