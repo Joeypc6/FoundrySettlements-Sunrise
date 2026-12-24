@@ -64,6 +64,8 @@ function Pos-Of([string] $selector) {
 # The target faces north, so its left side is west of its centre.
 function Strike-At([double[]] $at, [double] $west, [double] $up) {
     Ctl look-at ($at[0] - $west) ($at[1] + $up) $at[2] | Out-Null
+    # The server reads the aim from the last movement packet: an attack in the same tick lands where the old aim pointed.
+    Ctl wait 3 | Out-Null
     Ctl attack | Out-Null
     Ctl wait 25 | Out-Null
 }
@@ -104,11 +106,16 @@ Strike-At $ada0 0.09 1.76
 $checks['a punch on the face lands on that eye'] = (Hits 'left eye') -gt 0
 
 Say "foundry body hit $ada frostbite 10 left_hand" | Out-Null
-Say "foundry body hit $ada bomb 60 left_arm" | Out-Null
+# Read before the bomb: it takes the arm off, and the hand with its frostbite goes too.
 $sheet = Say "foundry body list $ada"
 Note $sheet
 $checks['frostbite shows on the hand or a finger'] = $sheet -match '(Hand|Finger) Left: Frostbite'
+Say "foundry body hit $ada bomb 60 left_arm" | Out-Null
+$sheet = Say "foundry body list $ada"
+Note $sheet
 $checks['the bomb tears the arm off or cracks it'] = $sheet -match 'stump|Arm Left: Bomb'
+# The torn arm needs a moment to leave the drawn model.
+Ctl wait 40 | Out-Null
 Evidence-Shot '03-frostbite-bomb'
 # The outlines of a crawling colonist lie flat with it.
 Say "foundry body heal $ada" | Out-Null
@@ -120,7 +127,9 @@ $lies = Pos-Of (Sel $ada)
 Go $lies[0] 100 ($lies[2] - 2.5) 0 35
 Evidence-Shot '03b-outlines-crawling'
 Say "foundry body heal $ada" | Out-Null
-Cmd "tp $(Sel $ada) -12 100 -12" | Out-Null
+# She leaves the camp: a colonist fights the raider, and the camp walks a moved one back.
+Note (Say "foundry banish $ada")
+Ctl wait 40 | Out-Null
 Try-Cmd 'kill @e[type=minecraft:cow]'
 
 $spawned = Say 'foundry debug raider barbarian melee'
@@ -162,17 +171,27 @@ try {
     Evidence-Shot '04b-raider-after-reload'
 } catch { Note "reload stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
 
+# A downed raider holds still in the air, so the fall and the arrow each take a fresh one.
+function New-Foe {
+    Try-Cmd 'kill @e[tag=foundry_raid_probe]'
+    Ctl wait 25 | Out-Null
+    Note (Say 'foundry debug raider barbarian melee')
+    Try-Cmd "data merge entity $foe {PersistenceRequired:1b}"
+}
+New-Foe
+Cmd "tp $foe 0.5 100 6.5 180 0" | Out-Null
+Ctl wait 20 | Out-Null
 Mark
 $at = Pos-Of $foe
 Cmd "tp $foe $($at[0]) $($at[1] + 8) $($at[2])" | Out-Null
 Ctl wait 60 | Out-Null
 $checks['an eight block fall wounds the raider body'] = (Hits '') -gt 0
 
+New-Foe
 Try-Cmd "data merge entity $foe {NoAI:1b}"
 Cmd "tp $foe 0.5 100 6.5 180 0" | Out-Null
 Try-Cmd 'item replace entity @s weapon.mainhand with minecraft:bow[minecraft:enchantments={"minecraft:flame":1}]'
 Try-Cmd 'give @s minecraft:arrow 16'
-Try-Cmd "effect give $foe minecraft:instant_health 1 3"
 Go 0.5 100 0.5 0 5
 $at = Pos-Of $foe
 Mark
@@ -190,7 +209,9 @@ Try-Cmd "kill $foe"
 
 # Raiders start up to a hundred blocks off and need ground at the camp's height there.
 Cmd 'fill -88 99 -88 88 99 88 minecraft:stone' | Out-Null
-foreach ($n in 1..23) { Say 'foundry recruit' | Out-Null }
+# Raiders pick their start from the camp's buildings, so it needs one.
+Finish-Hut 'smith_hut' 10 99 -10 0 -1 100 0 | Out-Null
+foreach ($n in 1..24) { Say 'foundry recruit' | Out-Null }
 $raid = Say 'foundry debug raid now 24'
 Note $raid
 Ctl wait 400 | Out-Null
