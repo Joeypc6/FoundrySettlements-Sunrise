@@ -349,6 +349,11 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    fn player_break_speed(&self, host: HostSide<'_>, event: &mut PlayerBreakSpeedEvent) -> Flow {
+        engine::sculpture_keep::break_speed(host, event);
+        Flow::Continue
+    }
+
     fn loot_drops(&self, host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>) {
         engine::sculpture_keep::loot_drops(host, event);
     }

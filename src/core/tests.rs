@@ -79,6 +79,8 @@ struct Mock {
     melee_ranks: HashMap<String, u32>,
     /// Item tags the test sets, as `(item, tag)`.
     tagged: std::collections::HashSet<(String, String)>,
+    /// Block tags the test sets, as `(block, tag)`.
+    block_tags: std::collections::HashSet<(String, String)>,
     material_rows: std::sync::Arc<materials::MaterialData>,
     /// #710: uses left on each stored stack that wears out.
     uses: HashMap<(Pos, String), Vec<u32>>,
@@ -751,6 +753,9 @@ impl World for Mock {
     fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign_storage.contains(&p) }
     fn is_colony_storage(&self, p: Pos) -> bool {
         self.block(p).id() == Some("minecraft:chest")
+    }
+    fn block_in_tag(&self, p: Pos, tag: &str) -> bool {
+        matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
         self.containers.get(&p).cloned()
@@ -2746,6 +2751,23 @@ fn a_break_order_uses_the_pickaxe_the_colonist_already_carries() {
     });
     assert!(done, "{:?} / {}", m.broken, camp.colonists[0].status);
     assert!(!stocked.get(), "the carried pickaxe never went through stock");
+}
+
+#[test]
+fn a_break_order_takes_the_carried_tool_before_a_better_one_in_stock() {
+    use super::jobs::BlockOrderKind;
+    for (block, carried, stored) in [("minecraft:stone", "minecraft:wooden_pickaxe", "minecraft:diamond_pickaxe"), ("minecraft:obsidian", "minecraft:diamond_pickaxe", "minecraft:netherite_pickaxe")] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let id = camp.colonists[0].id;
+        let p = [3, 64, 3];
+        add(m.cargo.entry(id).or_default(), carried, 1);
+        stock(&mut m, stored, 1);
+        m.blocks.insert(p, BlockView::Block { id: block.into(), mature: false });
+        camp.add_block_order(&m, 7, p, BlockOrderKind::Break { expect: block.into() }).unwrap();
+        assert!(run(&mut camp, &mut m, 4000, |_, m| m.broken == vec![p]), "{block}: {}", camp.colonists[0].status);
+        assert_eq!(m.containers[&STOCK].get(stored), Some(&1), "{block}: the stockpile tool was not fetched");
+    }
 }
 
 #[test]

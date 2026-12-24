@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use super::claims::{chunk, Claim};
 use super::Pos;
 
+/// Blocks whose item slots are other containers' stock (a drawer controller or slave).
+pub const STOCK_VIEW: &str = "foundry_settlements:stock_view";
+
 #[derive(Clone, Debug, Default)]
 pub struct Scan {
     claim: Option<(Pos, i32)>,

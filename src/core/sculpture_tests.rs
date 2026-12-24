@@ -53,6 +53,24 @@ fn namespaced_material_properties_apply_before_quality_and_scale_work() {
 }
 
 #[test]
+fn a_sculpture_takes_as_long_to_break_as_its_material_says() {
+    use crate::core::dig_time::{ticks, BreakRule, DigEnv};
+    use crate::core::{materials::MaterialData, sculpture_materials as sm};
+    let data = MaterialData::shipped();
+    let factor = |id| sm::hit_point_factor(sm::resolve(id).as_ref(), &data);
+    for id in ["jade", "plasteel"] {
+        assert_eq!(factor(id), sm::resolve(id).unwrap().properties(&data).unwrap().max_hp_factor, "{id}");
+    }
+    assert!(factor("jade") < 1.0 && factor("plasteel") > 1.0);
+    assert_eq!(factor("granite"), 1.0, "no material row");
+    assert_eq!(sm::hit_point_factor(None, &data), 1.0);
+    assert_eq!(sm::hit_point_factor(sm::resolve("jade").as_ref(), &MaterialData::default()), 1.0);
+    let rule = BreakRule { tool: None, drop_tier: None };
+    let time = |id| ticks(rule, None, &DigEnv::plain(1.5 * factor(id))).unwrap();
+    assert!(time("jade") < time("granite") && time("granite") < time("plasteel"));
+}
+
+#[test]
 fn quality_follows_the_art_skill() {
     let mean = |skill| (0..2000u64).map(|s| roll_quality(skill, s * 7919) as usize as f32).sum::<f32>() / 2000.0;
     let (novice, mid, master) = (mean(1), mean(5), mean(10));
