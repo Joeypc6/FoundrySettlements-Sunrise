@@ -73,3 +73,21 @@ fn a_downed_colonist_stops_fighting() {
     camp.tick(&mut m);
     assert!(!matches!(kind(&camp), Some(TaskKind::Flee | TaskKind::Job(JobKey::Defend { .. }))), "{:?}", kind(&camp));
 }
+
+#[test]
+fn a_fleeing_colonist_sprints_only_on_sound_legs() {
+    use crate::core::body::{Damage, Kind};
+    let (mut camp, mut m) = camp();
+    let id = camp.colonists[0].id;
+    camp.set_response(id, Some(Response::Flee));
+    zombie(&mut m);
+    camp.tick(&mut m);
+    let pos = m.pos[&id];
+    camp.run_stage(0, &mut m, pos, 1);
+    assert_eq!(kind(&camp), Some(TaskKind::Flee));
+    assert_eq!(m.sprinting.get(&id), Some(&true));
+    let leg = camp.colonists[0].body.all(Kind::Leg)[0];
+    camp.colonists[0].body.hurt(leg, 18.0, Damage::Stab);
+    camp.run_stage(0, &mut m, pos, 2);
+    assert_eq!(m.sprinting.get(&id), Some(&false));
+}
