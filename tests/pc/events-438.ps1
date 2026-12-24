@@ -64,8 +64,11 @@ foreach ($poll in 1..60) {
     $falling = Entity-Pos 'falling_block'
     if ($falling) { break }
 }
-if ($falling) { Aim 0.5 104 -8.5 $falling }
+# Close to the crate and without the chat over it.
+if ($falling) { Aim $falling[0] 104 ($falling[2] - 16) $falling }
+Ctl key f1 tap | Out-Null
 Evidence-Shot '10-crates-falling'
+Ctl key f1 tap | Out-Null
 Note "falling crate seen at: $falling"
 $checks['crates fall from the sky'] = $null -ne $falling
 $checks['crates letter'] = Letter 'Supply crates have fallen'

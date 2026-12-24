@@ -200,6 +200,10 @@ fn land(w: &mut dyn World, c: &FallingCrate) -> bool {
         BlockView::Unloaded => return false,
         BlockView::Air => {}
         BlockView::Block { ref id, .. } if id == "minecraft:barrel" && w.container(spot).is_some_and(|held| held.is_empty()) => {
+            // The falling block's own barrel is filled as it stands, unless it has leaves or glass to smash.
+            if !matches!(w.block(offset(spot, 0, -1, 0)), BlockView::Block { ref id, .. } if fragile(id)) {
+                return w.event_crate(spot, &c.table);
+            }
             if !w.event_set_block(spot, "minecraft:air") {
                 return false;
             }

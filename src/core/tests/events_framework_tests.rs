@@ -2175,10 +2175,10 @@ fn crates_fall_first_and_are_filled_once_across_a_reload() {
 }
 
 #[test]
-fn a_landed_empty_barrel_is_refilled_and_a_players_barrel_is_left_alone() {
+fn a_landed_empty_barrel_is_filled_as_it_stands_and_a_players_barrel_is_left_alone() {
     let now = 5 * DAY;
     let barrel = || -> std::collections::BTreeMap<Pos, String> { [([0, 64, 0], "minecraft:barrel".to_owned())].into_iter().collect() };
-    for (held, lands, cleared) in [(Counts::default(), [0, 64, 0], true), ([("minecraft:dirt".to_owned(), 1)].into_iter().collect(), [0, 65, 0], false)] {
+    for (held, lands) in [(Counts::default(), [0, 64, 0]), ([("minecraft:dirt".to_owned(), 1)].into_iter().collect(), [0, 65, 0])] {
         let mut camp = test_camp(1);
         let mut w = EventMockWorld { time: now, ..Default::default() };
         assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
@@ -2186,7 +2186,8 @@ fn a_landed_empty_barrel_is_refilled_and_a_players_barrel_is_left_alone() {
         w.containers = [([0, 64, 0], held)].into_iter().collect();
         camp.crate_step(&mut w, now + CRATE_FALL);
         assert_eq!(w.crates[0].0, lands);
-        assert_eq!(w.set_blocks.contains_key(&[0, 64, 0]), cleared);
+        // Never taken out and set again: in game that left the barrel empty.
+        assert!(!w.set_blocks.contains_key(&[0, 64, 0]));
     }
 }
 
