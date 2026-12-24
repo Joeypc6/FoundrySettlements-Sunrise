@@ -55,6 +55,9 @@
 //! | a living entity's equipment changes, or a raider is hit | `living_equipment_change`, `living_incoming_damage`, `living_damage_pre` (RAIDS #428; own locks only, never state) |
 //! | a player picks up a colonist (Carry On)          | `EntityPickupEvent` (`carryon::ask`); its capture and release listeners only defer |
 //!
+//! Big animal beds (#600): the block part's `can_survive`, `set_placed_by` and `update_shape`, the creative
+//! `break_block` and the extra cells `entity_place` checks read block states only, never the mod's state.
+//!
 //! B-corpses graveyard: `right_click_block` also reads a grave's epitaph (`graves::read_epitaph`, `try_with_state`,
 //! skipped while held); the death hook reads the dying colonist's equipment before it asks for the state;
 //! `get_equipment_drop_chance` touches no state. The gravestone is a `set_block` and `set_block_property`.

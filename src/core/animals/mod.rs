@@ -1,6 +1,7 @@
 //! Animals (specs/ANIMALS.md): the shared types and the dispatch into one file per slice (S0).
 
 pub mod allegiance;
+pub mod big_beds;
 pub mod bond;
 pub mod butcher;
 pub mod corpse;

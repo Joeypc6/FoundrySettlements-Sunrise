@@ -154,9 +154,6 @@ fn rescue_bed_selection_and_state_machine() {
     let occ = [[10, 64, 10], [20, 64, 20], [5, 64, 5]];
     assert_eq!(trained::pick_colonist_bed([0.0, 64.0, 0.0], own, &hospital, &all, &occ), Some([2, 64, 2]));
 
-    // Animal bed picks nearest free.
-    assert_eq!(trained::pick_animal_bed([0.0, 64.0, 0.0], &[[8, 64, 0], [3, 64, 0]], &[[3, 64, 0]]), Some([8, 64, 0]));
-
     // Rescue phase transitions & timeout abort.
     assert_eq!(trained::rescue_step(RescuePhase::Approaching, 100, 50, (RESCUE_REACH + 1.0).powi(2), true), RescueStep::MoveToPatient);
     assert_eq!(trained::rescue_step(RescuePhase::Approaching, 100, 50, (RESCUE_REACH - 0.5).powi(2), true), RescueStep::PickUp);

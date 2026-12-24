@@ -2,7 +2,9 @@
 
 use super::allegiance::{Snapshot, side_of};
 use crate::core::animals::allegiance::{Side, Stance, relation};
+use crate::core::animals::big_beds;
 use crate::core::animals::butcher::CARRY_Y_OFFSET;
+use crate::core::animals::rescue::{BedSize, free_bed};
 use crate::core::animals::tame::revenge_damage;
 use crate::core::animals::trained::{
     self as core, CombatMemory, CombatStep, GUARD_RANGE, HAUL_SEEK_RANGE, HaulPhase, HaulStep, RELEASE_RANGE, RESCUE_SEEK_RANGE, RescuePatient,
@@ -502,7 +504,7 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
         }
         let Some(ap) = ae.position(host) else { continue };
         let bp = [ap[0].floor() as i32, ap[1].floor() as i32, ap[2].floor() as i32];
-        if crate::core::animals::rescue::rest_places(camp).any(|p| p == bp) {
+        if crate::core::animals::rescue::rest_places(camp).any(|p| big_beds::lies_on(camp, ap, p)) {
             occupied_animal_beds.push(bp);
             continue;
         }
@@ -513,11 +515,9 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
         if d2 > RESCUE_SEEK_RANGE * RESCUE_SEEK_RANGE {
             continue;
         }
-        let Some(bed) = core::pick_animal_bed(ap, &camp.rt.animal_beds, &occupied_animal_beds)
-            .or_else(|| core::pick_animal_bed(ap, &camp.rt.animal_spots, &occupied_animal_beds))
-        else {
-            continue;
-        };
+        let handle = handle_of(row.uuid);
+        let fit = ae.dimensions(host).map_or(BedSize::Small, |[w, h]| BedSize::for_hitbox(w as f32, h as f32));
+        let Some(bed) = free_bed(camp, bp, fit, Some(handle), &occupied_animal_beds) else { continue };
         if best_animal.is_none_or(|(bd, _, _)| d2 < bd) {
             best_animal = Some((d2, ae_id, bed));
         }
@@ -530,6 +530,12 @@ fn start_rescue(host: &dyn ServerHost, level: LevelRef, state: &State, animal_id
         phase: RescuePhase::Approaching,
         started: now,
     })
+}
+
+/// The middle of the job's bed, `height` over its floor.
+fn bed_point(state: &State, job: &RescueJob, height: f64) -> [f64; 3] {
+    let cells = camp_by_colony(&state.camps, job.colony_id).map_or_else(|| vec![job.bed], |camp| big_beds::cells_of(camp, job.bed));
+    big_beds::middle(&cells, height)
 }
 
 fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, animal: EntityRef, data: &AnimalData, now: u64) -> bool {
@@ -562,7 +568,7 @@ fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, an
             .and_then(|e| e.position(&*host))
             .map(|p| core::dist_sq_3(ap, p))
             .unwrap_or(f64::MAX),
-        RescuePhase::Carrying => core::dist_sq_pos(ap, job.bed),
+        RescuePhase::Carrying => core::dist_sq_3(ap, bed_point(state, &job, 0.0)),
     };
 
     match core::rescue_step(job.phase, now, job.started, target_d2, valid) {
@@ -594,7 +600,7 @@ fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, an
         }
         RescueStep::CarryToBed => {
             if let Some(mob) = host.mob(animal) {
-                let bed_pt = [f64::from(job.bed[0]) + 0.5, f64::from(job.bed[1]), f64::from(job.bed[2]) + 0.5];
+                let bed_pt = bed_point(state, &job, 0.0);
                 let _ = mob.clear_restriction(host);
                 let _ = mob.move_to(host, bed_pt, 0.9);
             }
@@ -602,7 +608,7 @@ fn tick_rescue(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, an
         }
         RescueStep::LayDown => {
             with_rt(|rt| rt.rescue.remove(&animal.id().get()));
-            let bed_pt = [f64::from(job.bed[0]) + 0.5, f64::from(job.bed[1]) + 0.25, f64::from(job.bed[2]) + 0.5];
+            let bed_pt = bed_point(state, &job, 0.25);
             if let Some(patient) = host.entity(job.patient_entity) {
                 set_down_carried(host, patient, bed_pt);
             }

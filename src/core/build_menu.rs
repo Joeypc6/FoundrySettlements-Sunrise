@@ -268,6 +268,8 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         "foundry_settlements:sleeping_spot",
         "foundry_settlements:bedroll",
         animals::ANIMAL_BED,
+        animals::big_beds::MEDIUM_BED,
+        animals::big_beds::LARGE_BED,
         animals::ANIMAL_SLEEPING_SPOT,
         animals::FEED_TROUGH,
         animals::FEEDING_SPOT,

@@ -265,14 +265,6 @@ pub fn pick_colonist_bed(
         .min_by(|a, b| dist_sq_pos(patient_pos, *a).total_cmp(&dist_sq_pos(patient_pos, *b)))
 }
 
-pub fn pick_animal_bed(patient_pos: [f64; 3], animal_beds: &[Pos], occupied: &[Pos]) -> Option<Pos> {
-    animal_beds
-        .iter()
-        .copied()
-        .filter(|b| !occupied.contains(b))
-        .min_by(|a, b| dist_sq_pos(patient_pos, *a).total_cmp(&dist_sq_pos(patient_pos, *b)))
-}
-
 pub fn rescue_step(
     phase: RescuePhase,
     now: u64,

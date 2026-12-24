@@ -59,7 +59,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         "shingles" => m(1.0, 60.0),
         "timber_frame" => m(0.8, 120.0),
         "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "prisoner_cot" | "butcher_table" | "feed_trough" => FURNITURE,
-        "animal_bed" | "sleeping_spot" | "single_bed" | "hospital_bed" | "bedroll" | "double_bed_left" | "double_bed_right" | "double_bedroll_left" | "double_bedroll_right" | "royal_bed_left" | "royal_bed_right" => BED,
+        "animal_bed" | "medium_animal_bed" | "large_animal_bed" | "sleeping_spot" | "single_bed" | "hospital_bed" | "bedroll" | "double_bed_left" | "double_bed_right" | "double_bedroll_left" | "double_bedroll_right" | "royal_bed_left" | "royal_bed_right" => BED,
         "feeding_spot" | "animal_sleeping_spot" => HAY,
         "rice" | "corn" | "strawberry" | "soybean" | "healing_herb" => PLANT,
         "hive" => m(1.0, 90.0),
@@ -293,7 +293,7 @@ pub fn item_flam(id: &str, tag: &dyn Fn(&str) -> bool) -> f32 {
 
 fn foundry_item(path: &str) -> f32 {
     match path {
-        "peg_leg" | "wooden_hand" | "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "shingles" | "timber_frame" | "butcher_table" | "animal_bed" | "feed_trough" => 1.0,
+        "peg_leg" | "wooden_hand" | "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "shingles" | "timber_frame" | "butcher_table" | "animal_bed" | "medium_animal_bed" | "large_animal_bed" | "feed_trough" => 1.0,
         "feeding_spot" | "animal_sleeping_spot" => 1.5,
         "hive" => 1.0,
         "hive_jelly" => 0.7,

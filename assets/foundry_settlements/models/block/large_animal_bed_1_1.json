@@ -1,0 +1,31 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "rim": "foundry_settlements:block/animal_bed_rim",
+    "rim_top": "foundry_settlements:block/animal_bed_rim_top",
+    "cloth": "foundry_settlements:block/animal_bed_center",
+    "particle": "foundry_settlements:block/animal_bed_rim"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        2.0,
+        16
+      ],
+      "faces": {
+        "up": {
+          "texture": "#cloth"
+        },
+        "down": {
+          "texture": "#cloth"
+        }
+      }
+    }
+  ]
+}

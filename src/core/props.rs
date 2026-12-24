@@ -72,6 +72,8 @@ fn resolve_tag(spec: &str) -> String {
 
 const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/animal_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/medium_animal_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/large_animal_bed.json"),
     include_str!("../../data/foundry_settlements/recipe/animal_sleeping_spot.json"),
     include_str!("../../data/foundry_settlements/recipe/battery_buffer_ulv_1.json"),
     include_str!("../../data/foundry_settlements/recipe/battery_buffer_lv_1.json"),
@@ -418,6 +420,8 @@ mod tests {
         let required = [
             prison::PRISONER_COT,
             animals::ANIMAL_BED,
+            animals::big_beds::MEDIUM_BED,
+            animals::big_beds::LARGE_BED,
             furniture::DINING_TABLE,
             recreation::CHAIR,
             lights::TORCH_ITEM,

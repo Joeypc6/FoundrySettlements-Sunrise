@@ -456,6 +456,9 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
     for part in &bp.parts {
         let r = crate::core::blueprint::rotate(part.at, rot);
         let at = [origin[0] + r[0], origin[1] + r[1], origin[2] + r[2]];
+        // A big bed's cells go in without shape updates: a half-written bed would take itself down.
+        let big = crate::core::animals::big_beds::is_big(&part.block);
+        let flags = if big { BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE } else { BlockUpdateFlags::CLIENTS };
         let state = {
             let states = host.block_states();
             states.metadata().and_then(|meta| {
@@ -466,7 +469,7 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
                     }
                 }
                 // A two-part block keeps no props in its blueprint: its turn is the builder's.
-                if let (Some(f), true) = (part.facing, part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
+                if let (Some(f), true) = (part.facing, big || part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
                     if let Ok(next) = meta.with(st, "facing", ["south", "west", "north", "east"][((f + rot) % 4) as usize]) {
                         st = next;
                     }
@@ -477,7 +480,7 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
         // `set_block` answers false for an unchanged state: an upgrade's level 2 repeats many level 1
         // blocks, and those already stand, so they are not failures.
         let already = state.is_some_and(|st| level.block_state(&*host, at) == Some(st));
-        let wrote = state.map(|st| level.set_block(host, at, st, BlockUpdateFlags::CLIENTS));
+        let wrote = state.map(|st| level.set_block(host, at, st, flags));
         if counts_as_placed(already, wrote.map(|r| matches!(r, Ok(true)))) {
             placed += 1;
         } else {
@@ -485,25 +488,25 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
         }
         // A door, bed or tall plant is one blueprint part but two blocks (a builder's item places both):
         // without its other half a pasted door is open above and the room around it leaks.
-        if let Some((second_at, prop, value)) = crate::core::blueprint::second_half(&part.block, at, part.facing.map(|f| (f + rot) % 4)) {
+        for (second_at, prop, value) in crate::core::blueprint::companions(&part.block, at, part.facing.map(|f| (f + rot) % 4)) {
             let dir = part.facing.map(|f| ["south", "west", "north", "east"][((f + rot) % 4) as usize]);
             let second = {
                 let states = host.block_states();
                 states.metadata().and_then(|meta| {
                     let mut st = meta.default_state(meta.key(&part.block)?).ok()?;
-                    if let (Some(d), true) = (dir, part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
+                    if let (Some(d), true) = (dir, big || part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
                         if let Ok(next) = meta.with(st, "facing", d) {
                             st = next;
                         }
                     }
-                    if let Ok(next) = meta.with(st, prop, value) {
+                    if let Ok(next) = meta.with(st, prop, &value) {
                         st = next;
                     }
                     Some(st)
                 })
             };
             if let Some(st) = second {
-                let _ = level.set_block(host, second_at, st, BlockUpdateFlags::CLIENTS);
+                let _ = level.set_block(host, second_at, st, flags);
             }
         }
     }

@@ -264,7 +264,7 @@ impl BuildOrder {
                 max[k] = max[k].max(p[k]);
             }
             let turn = part.facing.map(|f| (f + self.rot) % 4);
-            if let Some((other, _, _)) = blueprint::second_half(&part.block, p, turn) {
+            for (other, _, _) in blueprint::companions(&part.block, p, turn) {
                 for k in 0..3 {
                     min[k] = min[k].min(other[k]);
                     max[k] = max[k].max(other[k]);
@@ -985,6 +985,8 @@ pub struct Runtime {
     pub carried_animal: HashMap<u64, ColonistId>,
     pub butcher_tables: Vec<Pos>,
     pub animal_beds: Vec<Pos>,
+    /// The 2x2 and 3x3 beds among `animal_beds`, by origin cell.
+    pub animal_big_beds: BTreeMap<Pos, super::bed_place::BedState>,
     /// Loose stacks that are laid animal products (`animals::gather::laid_items`).
     pub laid_items: std::collections::BTreeSet<u64>,
     pub animal_spots: Vec<Pos>,
@@ -1959,7 +1961,7 @@ impl Camp {
                 return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", super::line::coords_list(p)));
             }
             let turn = part.facing.map(|f| (f + order.rot) % 4);
-            if let Some((other, _, _)) = blueprint::second_half(&part.block, p, turn) {
+            for (other, _, _) in blueprint::companions(&part.block, p, turn) {
                 if self.restricted(other) {
                     return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", super::line::coords_list(other)));
                 }
@@ -3205,6 +3207,7 @@ impl Camp {
         let mut slot_machines = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         let mut animal_spots = vec![];
+        let mut big_beds = BTreeMap::new();
         // FIRE-F4: the alarm sounds every bell the scan sees.
         let mut bells: Vec<Pos> = vec![];
         for y in c[1] - 4..=c[1] + 4 {
@@ -3228,6 +3231,8 @@ impl Camp {
                                 if !beds.contains(&head) { beds.push(head); }
                                 if id == super::beds::HOSPITAL_BED && !medical_beds.contains(&head) { medical_beds.push(head); }
                             }
+                        } else if super::animals::big_beds::is_big(&id) {
+                            super::animals::big_beds::scan(w, p, &mut animal_beds, &mut big_beds);
                         } else if id == super::animals::ANIMAL_BED {
                             animal_beds.push(p);
                         } else if id == super::animals::ANIMAL_SLEEPING_SPOT {
@@ -3307,6 +3312,16 @@ impl Camp {
                     }
                     continue;
                 }
+                if super::animals::big_beds::is_big(&part.block) {
+                    super::animals::big_beds::scan(w, p, &mut animal_beds, &mut big_beds);
+                    continue;
+                }
+                if part.block == super::animals::ANIMAL_BED {
+                    if w.block(p).id() == Some(super::animals::ANIMAL_BED) && !animal_beds.contains(&p) {
+                        animal_beds.push(p);
+                    }
+                    continue;
+                }
                 if !super::blueprint::acts_as(&part.block).ends_with("_bed") {
                     continue;
                 }
@@ -3360,6 +3375,7 @@ impl Camp {
         self.rt.graves = graves;
         self.rt.butcher_tables = butcher_tables;
         self.rt.animal_beds = animal_beds;
+        self.rt.animal_big_beds = big_beds;
         self.rt.animal_spots = animal_spots;
         self.rt.feed_troughs = feed_troughs;
         self.rt.feeding_spots = feeding_spots;
