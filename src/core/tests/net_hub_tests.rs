@@ -378,3 +378,26 @@ fn terminals_survive_save_and_load_and_old_saves_have_none() {
     assert!(!old.contains("\"net\""));
     assert!(camp::decode(&old).unwrap().net.is_empty());
 }
+
+#[test]
+fn the_hub_and_terminal_drop_themselves_and_are_crafted_only_with_ae2() {
+    let read = |rel: String| -> serde_json::Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&rel);
+        let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        serde_json::from_str(&text).unwrap()
+    };
+    for block in [HUB_BLOCK, TERMINAL_BLOCK] {
+        let path = block.strip_prefix("foundry_settlements:").unwrap();
+        let recipe = read(format!("data/foundry_settlements/recipe/{path}.json"));
+        assert_eq!(
+            recipe["neoforge:conditions"][0]["type"],
+            "neoforge:mod_loaded"
+        );
+        assert_eq!(recipe["neoforge:conditions"][0]["modid"], "ae2");
+        assert_eq!(recipe["result"]["id"], block);
+        let loot = read(format!(
+            "data/foundry_settlements/loot_table/blocks/{path}.json"
+        ));
+        assert_eq!(loot["pools"][0]["entries"][0]["name"], block);
+    }
+}
