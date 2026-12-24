@@ -190,9 +190,14 @@ if ($want -eq 'off') {
 
     Expect 'g a booked raid is not under way yet', 'g the raid starts at nightfall', 'g the raid ends'
     try {
+        Cmd 'tp @s 0 100 0' | Out-Null
+        Ctl wait 100 | Out-Null
         Floor 0 0
         Say 'foundry recruit' | Out-Null
         Say 'foundry recruit' | Out-Null
+        # A raid spawns against buildings: with none it stays booked and never starts.
+        Say 'foundry build medievaloak.build1 -8 100 8 0' | Out-Null
+        Say 'foundry debug complete' | Out-Null
         Try-Cmd 'difficulty normal'
         Say 'foundry debug raid tonight' | Out-Null
         $checks['g a booked raid is not under way yet'] = (Say 'foundry debug raid state') -match 'No raid is under way'
@@ -204,6 +209,7 @@ if ($want -eq 'off') {
             if (((Cmd 'foundry debug raid state').chat -join ' ') -match 'raiders') { break }
         }
         $checks['g the raid starts at nightfall'] = (Say 'foundry debug raid state') -match 'raiders'
+        Say 'foundry raids status' | Out-Null
         Evidence-Shot 'map-g-mini'
         World-Map 'map-g-world'
         Say 'foundry raid end' | Out-Null
