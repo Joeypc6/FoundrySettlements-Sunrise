@@ -210,6 +210,28 @@ fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl F
     })
 }
 
+fn debug_press(host: &mut dyn ServerHost, source: &CommandSource, button: &str, nth: usize) -> Answer {
+    let uuid = player_of(source)?.uuid();
+    if !super::screens::debug_press(host, uuid, |clicks| super::screens::named_row(clicks, button, nth)) {
+        return fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", button.to_owned()));
+    }
+    say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", button.to_owned()));
+    Ok(1)
+}
+
+fn debug_pick(host: &mut dyn ServerHost, source: &CommandSource, entry: String) -> Answer {
+    let uuid = player_of(source)?.uuid();
+    let row = |clicks: &[crate::core::screens::Click]| {
+        let at = clicks.iter().position(|click| matches!(click, crate::core::screens::Click::BuildSelect { entry_id } if *entry_id == entry))?;
+        u16::try_from(at).ok()
+    };
+    if !super::screens::debug_press(host, uuid, row) {
+        return fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", entry.clone()));
+    }
+    say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", entry.clone()));
+    Ok(1)
+}
+
 /// The block the player looks at within reach and the face it is seen from, as a cell offset.
 fn aimed_block(host: &dyn ServerHost, source: &CommandSource) -> Option<([i32; 3], [i32; 3])> {
     let player = player_of(source).ok()?;
@@ -1820,6 +1842,9 @@ pub fn all() -> Vec<CommandRegistration> {
                 "asks" | "wishes" => Screen::Asks,
                 "caravans" | "caravan" | "expeditions" | "expedition" => Screen::Caravans,
                 "rooms" => Screen::Rooms,
+                "herd" | "animals" => Screen::Animals(0),
+                "pens" => Screen::Animals(2),
+                other if other.starts_with("build_") && other[6..].parse::<u8>().is_ok() => Screen::Build(other[6..].parse::<u8>().unwrap()),
                 "bench" | "fabrication" => Screen::Bench,
                 other if other.starts_with("hut_") && other[4..].parse::<u32>().is_ok() => {
                     Screen::HutTab(other[4..].parse::<u32>().unwrap(), crate::core::ui::registry::slot(&crate::core::ui::hut::WORKERS))
@@ -2895,6 +2920,10 @@ pub fn all() -> Vec<CommandRegistration> {
                     let name = tree.node(&a.id).map_or(a.id.as_str(), |n| n.name.as_str());
                     lines.push(tr!("message.foundry_settlements.research_active", "Researching %s: %s units left", name, a.units_left));
                 }
+                for id in &camp.research.queue {
+                    let name = tree.node(id).map_or(id.as_str(), |n| n.name.as_str());
+                    lines.push(tr!("message.foundry_settlements.research_in_queue", "In the queue: %s", name));
+                }
                 for n in rt::FOUNDRY_NODES {
                     if tree.node(n.id).is_some_and(|node| rt::hidden(camp, node)) {
                         continue;
@@ -3361,6 +3390,35 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug complete <order:integer(1,2147483647)>", 2).executes(|host, source, cmd| complete_order(host, source, int(cmd, "order").map(|i| i as u32))),
         Command::op("foundry debug colony <name:word>", 2).executes(|host, source, cmd| debug_colony(host, source, word(cmd, "name").unwrap_or("Other"))),
         Command::op("foundry debug sites", 2).executes(|host, source, _| debug_sites(host, source)),
+        Command::op("foundry debug press <button:word>", 2).executes(|host, source, cmd| debug_press(host, source, word(cmd, "button").unwrap_or_default(), 0)),
+        Command::op("foundry debug press <button:word> <nth:integer(0,99)>", 2).executes(|host, source, cmd| {
+            debug_press(host, source, word(cmd, "button").unwrap_or_default(), int(cmd, "nth").unwrap_or(0).max(0) as usize)
+        }),
+        // Ids keep `__` for `:`, as in `foundry machine`.
+        Command::op("foundry debug pick <entry:word>", 2).executes(|host, source, cmd| {
+            debug_pick(host, source, word(cmd, "entry").unwrap_or_default().replace("__", ":"))
+        }),
+        Command::op("foundry debug queue <topic:word>", 2).executes(|host, source, cmd| {
+            let topic = word(cmd, "topic").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                camp.research.requests.push(crate::core::research_tree::Request::Queue(topic.clone()));
+                say(host, tr!("message.foundry_settlements.debug_queued", "Queued %s.", topic));
+                Ok(1)
+            })
+        }),
+        Command::op("foundry debug rename <zone:integer(1,2147483647)> <name:word>", 2).executes(|host, source, cmd| {
+            let zone = int(cmd, "zone").unwrap_or(0).max(0) as u32;
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let viewer = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                let key = (format!("{:032x}", camp.owner), camp.name.clone());
+                if !crate::core::zone_tool::rename_selected_zone(camp, viewer, &key, Some(zone), zone, &name) {
+                    return fail(tr!("message.foundry_settlements.zone_rename_refused", "Could not rename the selected zone. Use a name of 1 to 48 characters."));
+                }
+                say(host, tr!("message.foundry_settlements.zone_renamed", "Zone renamed."));
+                Ok(1)
+            })
+        }),
         Command::op("foundry debug", 2).executes(|host, _source, _| {
             // Diagnostics for tests: the last menu clicks and tool moves the server saw.
             let mut lines: Vec<String> = super::citizens::NOTES.lock().map(|n| n.clone()).unwrap_or_default();

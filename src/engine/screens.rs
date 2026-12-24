@@ -624,7 +624,7 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         handle_zone_mode(host, player, uuid, camp_id, screen, false);
         return;
     }
-    if matches!(click, Click::ZoneRenameStockpile) {
+    if matches!(click, Click::ZoneRename) {
         handle_zone_mode(host, player, uuid, camp_id, screen, true);
         return;
     }
@@ -808,7 +808,7 @@ fn handle_zone_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, ca
     }
     with_state(|s| s.build_selections.clear(uuid));
     super::deconstruct::cancel_for_player(host, player);
-    if rename { super::zone_tool::start_rename_stockpile(host, player, camp_id.clone()); }
+    if rename { super::zone_tool::start_rename(host, player, camp_id.clone()); }
     else { super::zone_tool::start_remove(host, player, camp_id.clone()); }
     go_next(host, player, uuid, camp_id, screen, None, 0);
 }
@@ -1067,6 +1067,29 @@ fn handle_gear_slot(
     go_next(host, player, uuid, camp_id, screen, Some(screen), scroll);
 }
 
+/// `/foundry debug press`: presses the `nth` button named `name` of `uuid`'s open window, as a real press would.
+pub(crate) fn debug_press(host: &mut dyn ServerHost, uuid: u128, find: impl FnOnce(&[Click]) -> Option<u16>) -> bool {
+    let row = with_state(|s| {
+        let open = s.screens.get(&uuid)?;
+        let targets = match &open.shown { Shown::Window(targets) | Shown::CargoWindow(targets, _) | Shown::Seller(targets, _) => targets };
+        find(&targets.rows)
+    });
+    let Some(row) = row else { return false };
+    window_button(host, uuid, Id::new(ui::ids::Act::PaperRow, row).encode());
+    true
+}
+
+/// The row of the `nth` click whose variant, or the variant it wraps, is `name`.
+pub(crate) fn named_row(clicks: &[Click], name: &str, nth: usize) -> Option<u16> {
+    let is_named = |click: &Click| {
+        let text = format!("{click:?}");
+        let mut words = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty());
+        words.next() == Some(name) || (text.contains('(') && words.next() == Some(name))
+    };
+    let row = clicks.iter().enumerate().filter(|(_, click)| is_named(click)).nth(nth)?.0;
+    u16::try_from(row).ok()
+}
+
 /// The click a button id stands for in the window `uuid` has open (`None`: they have none, or the id isn't one of its).
 pub(crate) fn window_click(s: &State, uuid: u128, id: Id) -> Option<(CampKey, Screen, Click)> {
     let open = s.screens.get(&uuid)?;
@@ -1195,6 +1218,16 @@ pub fn register(r: &mut dyn Registrar) {
 #[cfg(test)]
 mod window_tests {
     use super::*;
+
+    #[test]
+    fn a_debug_press_finds_a_button_by_its_name() {
+        let clicks = [Click::Nothing, Click::ZoneRemoveMode, Click::ButcherBill { limit: false }, Click::ButcherBill { limit: true }, Click::Animal(crate::core::animals::AnimalClick::Slaughter { uuid: 3 })];
+        assert_eq!(named_row(&clicks, "ZoneRemoveMode", 0), Some(1));
+        assert_eq!(named_row(&clicks, "ButcherBill", 1), Some(3));
+        assert_eq!(named_row(&clicks, "Slaughter", 0), Some(4));
+        assert_eq!(named_row(&clicks, "ButcherBill", 2), None);
+        assert_eq!(named_row(&clicks, "limit", 0), None);
+    }
     use crate::core::permissions::Rank;
     use crate::core::prison::Order;
     use crate::core::ui::build::{self, view};

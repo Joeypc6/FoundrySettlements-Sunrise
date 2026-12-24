@@ -98,7 +98,7 @@ fn loot(b: &mut Rows, corpse: &Corpse, live: &Live) {
 fn stack_row(b: &mut Rows, corpse: u32, slot: usize, label: Txt, live: &Live, may_take: bool) {
     let (item, count, snapshot) = &live.corpse_loot[slot];
     let button = RowButton { label: Txt::key("ui.foundry_settlements.corpse_take"), tip: None, right: false, enabled: snapshot.is_some(), marked: false };
-    let row = Row::Goods { icon: item.clone(), title: Txt::lit(item.clone()), sub: label, value: Txt::lit(format!("x{count}")), tone: Tone::Ink, buttons: if may_take { vec![button] } else { vec![] }, tip: None };
+    let row = Row::Goods { icon: item.clone(), title: Txt::item(item), sub: label, value: Txt::lit(format!("x{count}")), tone: Tone::Ink, buttons: if may_take { vec![button] } else { vec![] }, tip: None };
     match snapshot.clone().filter(|_| may_take) {
         Some(snapshot) => b.act(row, Click::CorpseTake { corpse, slot, snapshot }),
         None => b.push(row),

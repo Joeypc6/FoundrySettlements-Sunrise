@@ -93,3 +93,12 @@ Table columns, one row per colonist and one for the camp (times in ticks, 20 a s
 | hungry total/longest | hungry (starving, while asleep) with food it could get | longest 600 |
 | tired total/longest | awake at bedtime with a bed to go to | longest 1200 |
 | lost fights | chases given up because no way led to the target | |
+
+## Windows, Build menu and animals
+
+Dot-source these in `-Mode scenario`; each writes PASS/FAIL lines and screenshots under `tests/evidence/`
+(`look-*` screenshots need a person). Use a fresh flat-enough world and an English client.
+
+- `windows-330-331-348-568.ps1`: zone overlay and rename, butcher table, corpse loot, research search and queue.
+- `build-menu-296.ps1`: the Build menu end to end.
+- `animals-362.ps1`: the animal rows, hunger, the egg and shorn-sheep replay, the animal window, nests.

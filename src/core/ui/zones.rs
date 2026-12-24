@@ -68,9 +68,13 @@ pub(super) fn page(mut b: Rows) -> Sheet {
     b.push(Row::Header(Txt::key("ui.foundry_settlements.zones_zones")));
     for z in &camp.zones {
         let (item, name) = zone_icon(z.kind);
+        let title = match &z.name {
+            Some(own) => line!("screen.foundry_settlements.zone_name", "#%s %s", z.id, own.clone()),
+            None => line!("screen.foundry_settlements.zone_name", "#%s %s", z.id, name),
+        };
         b.push(goods(
             item,
-            Txt::from(line!("screen.foundry_settlements.zone_name", "#%s %s", z.id, name)),
+            Txt::from(title),
             Txt::from(line!("screen.foundry_settlements.zone_bounds", "From %s to %s", coords(z.min), coords(z.max))),
             Txt::lit(""),
         ));

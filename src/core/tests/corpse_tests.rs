@@ -794,3 +794,24 @@ fn a_grave_saved_without_its_body_loads_and_stays_shut() {
     assert!(camp.corpses.is_empty());
     assert_eq!(camp.burials.len(), 1);
 }
+
+#[test]
+fn the_loot_window_names_the_items_and_offers_take_and_take_all() {
+    use crate::core::screens::{Click, Live, Screen};
+    use crate::core::ui::{build, paper::Row, view::{Body, Txt}};
+    let (mut camp, ..) = crate::core::ui::paper_tests::camp();
+    camp.raider_died("Ada", None, [0, 64, 0], 0);
+    let body = camp.corpses.last().unwrap().id;
+    camp.corpses.last_mut().unwrap().placed = true;
+    camp.set_corpse_gear(body, 7, vec![crate::core::corpses::Gear::from_slot("minecraft:iron_sword", crate::core::Slot::MainHand)]);
+    let live = Live { corpse_loot: vec![("minecraft:iron_sword".into(), 1, Some(vec![1])), ("minecraft:bread".into(), 3, Some(vec![2]))], ..Default::default() };
+    let (view, targets) = build::view(&camp, Screen::Corpse(body), camp.owner, &live, 0).unwrap();
+    let Body::Bench(page) = view.body else { panic!("a paper page") };
+    let titles: Vec<&Txt> = page.rows.iter().filter_map(|r| match r { Row::Goods { title, .. } => Some(title), _ => None }).collect();
+    assert_eq!(titles, [&Txt::item("minecraft:iron_sword"), &Txt::item("minecraft:bread")]);
+    let empty = Txt::key("ui.foundry_settlements.inventory_empty");
+    let free = page.rows.iter().filter(|r| matches!(r, Row::Pair { right, .. } if *right == empty)).count();
+    assert_eq!(free, 5 + 14, "five free gear slots and fourteen free pack slots");
+    assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::CorpseTakeAll { .. })).count(), 1);
+    assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::CorpseTake { .. })).count(), 2);
+}

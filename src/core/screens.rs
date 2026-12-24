@@ -230,7 +230,7 @@ pub enum Click {
     /// #678: allow, refuse (`Some`) or revoke (`None`) the colony's crafting of an item it asked about.
     CraftAnswer { item: String, answer: Option<super::craft_permission::Answer> },
     ZoneRemoveMode,
-    ZoneRenameStockpile,
+    ZoneRename,
     Close,
 }
 
@@ -679,7 +679,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         // KIDNAP K7b (end)
         // W1-abandoned (handled by engine/screens.rs before run_click)
-        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } | Click::BuildDeconstruct | Click::ZoneRemoveMode | Click::ZoneRenameStockpile => None,
+        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } | Click::BuildDeconstruct | Click::ZoneRemoveMode | Click::ZoneRename => None,
     }
 }
 
