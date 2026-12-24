@@ -3069,8 +3069,8 @@
   "guide.foundry_settlements.pvp": "Colony raids",
   "guide.foundry_settlements.pvp.0": "Colony raids need pvp_raids_enabled on the server and both colonies opted in: /foundry pvpraid optin, or the colony window.",
   "guide.foundry_settlements.pvp.1": "Choose guards or drafted colonists with /foundry pvpraid pick <name>, then /foundry pvpraid launch <colony>. The defender is warned by a horn.",
-  "guide.foundry_settlements.pvp.2": "The party waits outside the claim for one day. /foundry pvpraid recall brings it home early, and it retreats once every member is down.",
-  "guide.foundry_settlements.pvp.3": "A retreating party carries home plunder from unlocked stockpiles and may capture downed defenders. Downed raiders can be captured by the defender. A captive is locked in a free prison cell once the party is home.",
+  "guide.foundry_settlements.pvp.2": "The party waits outside the claim, then marches on the stores. Guards fight it and civilians shelter. Holding a store for 30 seconds wins. With pvp_allow_arson, raiders set fires.",
+  "guide.foundry_settlements.pvp.3": "Only a winning party carries home plunder and downed defenders. It leaves empty-handed when nobody stands, after one day, or on /foundry pvpraid recall. Downed raiders can be captured. A captive gets a free cell.",
   "guide.foundry_settlements.pvp.4": "Captors set a price in silver: /foundry ransom demand <name or number> <silver>. Pay with the command in the message; unpaid captives walk home later. Raids show as R on the map.",
   "message.foundry_settlements.raids_camp_off": "Raids are off for this colony.",
   "message.foundry_settlements.raids_world_off": "Raids are off in the world rules.",
@@ -5130,5 +5130,13 @@
   "message.foundry_settlements.expedition_no_captives": "No captor camp is known.",
   "message.foundry_settlements.expedition_captive": "%s: %s at %s, %s",
   "message.foundry_settlements.expedition_bad_captive": "No such captive. See /foundry expedition captives.",
-  "message.foundry_settlements.expedition_rescuing": "The next party goes to bring %s home."
+  "message.foundry_settlements.expedition_rescuing": "The next party goes to bring %s home.",
+  "message.foundry_settlements.pvp_peaceful": "The world is peaceful: your raid party is heading home.",
+  "message.foundry_settlements.pvp_marching_in": "The raiders of %s are attacking!",
+  "raid.foundry_settlements.pvp_bar": "Raiders of %s - %s",
+  "message.foundry_settlements.pvp_badge": "⚑ %s",
+  "message.foundry_settlements.pvp_protected": "That colony is protected now. Your raid party is heading home with nothing.",
+  "message.foundry_settlements.pvp_sacked": "Your raid party sacked their stores and is heading home.",
+  "message.foundry_settlements.pvp_beaten": "Your raid party was beaten back.",
+  "message.foundry_settlements.pvp_driven_off": "The raiders of %s are leaving with nothing."
 }

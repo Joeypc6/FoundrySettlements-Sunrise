@@ -3083,8 +3083,8 @@
   "guide.foundry_settlements.pvp": "غارات المستوطنات",
   "guide.foundry_settlements.pvp.0": "تتطلب الغارات تفعيل pvp_raids_enabled في الخادم وموافقة المستوطنتين: /foundry pvpraid optin أو نافذة المستوطنة.",
   "guide.foundry_settlements.pvp.1": "اختر الحراس أو المجندين بالأمر /foundry pvpraid pick <name> ثم /foundry pvpraid launch <colony>. ينذر بوق المدافع.",
-  "guide.foundry_settlements.pvp.2": "ينتظر الفريق خارج الأرض يومًا واحدًا. يعيده /foundry pvpraid recall مبكرًا، وينسحب إذا سقط جميع أفراده.",
-  "guide.foundry_settlements.pvp.3": "يحمل الفريق المنسحب غنائم المخازن غير المقفلة وقد يأسر المدافعين المطروحين. وقد يأسر المدافع المهاجمين المطروحين. ويُحبس الأسير في زنزانة فارغة بعد عودة الفريق.",
+  "guide.foundry_settlements.pvp.2": "ينتظر الفريق خارج الأرض ثم يزحف نحو المخازن. يقاتله الحراس ويحتمي المدنيون. يفوز إذا سيطر على مخزن 30 ثانية. عند تفعيل pvp_allow_arson يشعل المغيرون الحرائق.",
+  "guide.foundry_settlements.pvp.3": "لا يعود بالغنائم والمدافعين المطروحين إلا فريق منتصر. وينسحب خالي اليدين إذا لم يبق منه واقف، أو بعد يوم، أو بأمر /foundry pvpraid recall. ويمكن أسر المغيرين المطروحين. ويُحبس الأسير في زنزانة فارغة.",
   "guide.foundry_settlements.pvp.4": "يحدد الخاطف السعر بالفضة: /foundry ransom demand <name> <silver>. ادفع بالأمر الوارد في الرسالة، وإلا يعود الأسير لاحقًا. تظهر الغارات بحرف R على الخريطة.",
   "message.foundry_settlements.raids_camp_off": "الغارات متوقفة لهذه المستعمرة.",
   "message.foundry_settlements.raids_world_off": "الغارات متوقفة في قواعد العالم.",
@@ -5130,5 +5130,13 @@
   "message.foundry_settlements.expedition_no_captives": "لا يُعرف أي معسكر للخاطفين.",
   "message.foundry_settlements.expedition_captive": "%s: %s عند %s، %s",
   "message.foundry_settlements.expedition_bad_captive": "لا يوجد أسير كهذا. انظر /foundry expedition captives.",
-  "message.foundry_settlements.expedition_rescuing": "المجموعة التالية تذهب لإعادة %s إلى الديار."
+  "message.foundry_settlements.expedition_rescuing": "المجموعة التالية تذهب لإعادة %s إلى الديار.",
+  "message.foundry_settlements.pvp_peaceful": "العالم مسالم: فرقة غارتك في طريق العودة.",
+  "message.foundry_settlements.pvp_marching_in": "مغيرو %s يهاجمون!",
+  "raid.foundry_settlements.pvp_bar": "مغيرو %s - %s",
+  "message.foundry_settlements.pvp_badge": "⚑ %s",
+  "message.foundry_settlements.pvp_protected": "تلك المستعمرة محمية الآن. فرقة غارتك تعود خالية اليدين.",
+  "message.foundry_settlements.pvp_sacked": "نهبت فرقة غارتك مخازنهم وهي في طريق العودة.",
+  "message.foundry_settlements.pvp_beaten": "صُدّت فرقة غارتك.",
+  "message.foundry_settlements.pvp_driven_off": "مغيرو %s يغادرون خالي الأيدي."
 }
