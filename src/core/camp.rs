@@ -2200,11 +2200,20 @@ impl Camp {
     }
 
     pub(crate) fn unreserve(&mut self, pos: Pos, item: &str, n: u32) {
-        let key = (self.pool(pos), item.to_owned());
-        if let Some(r) = self.rt.reserved.get_mut(&key) {
-            *r = r.saturating_sub(n);
-            if *r == 0 {
-                self.rt.reserved.remove(&key);
+        let mut left = n;
+        // A terminal taken away since the reservation was made: the rest is the network's.
+        for at in [self.pool(pos), super::net_stock::POOL] {
+            let key = (at, item.to_owned());
+            if let Some(r) = self.rt.reserved.get_mut(&key) {
+                let off = left.min(*r);
+                *r -= off;
+                left -= off;
+                if *r == 0 {
+                    self.rt.reserved.remove(&key);
+                }
+            }
+            if left == 0 {
+                break;
             }
         }
     }

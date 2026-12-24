@@ -5010,7 +5010,7 @@
   "guide.foundry_settlements.mine_building.1": "A higher building level digs deeper, up to 5 levels. Choose the level to work in the building window.",
   "guide.foundry_settlements.mine_building.2": "Keep ladders, planks, torches and pickaxes in stock. Miners put them up as they go, so there is always a way back.",
   "guide.foundry_settlements.mine_building.3": "A miner with a good enough pickaxe follows ore in the tunnel walls. Finds go into the building's chest, and haulers carry them away.",
-  "guide.foundry_settlements.mine_building.4": "Digging stops at water, lava, caves, other buildings, claims and placed blocks. The building window says where.",
+  "guide.foundry_settlements.mine_building.4": "Digging stops at water, lava, caves, other buildings, claims and built blocks. The building window says where.",
   "error.foundry_settlements.caravan_too_far": "That is more than %s blocks away.",
   "error.foundry_settlements.caravan_in_claim": "A caravan cannot be sent into a colony's land.",
   "error.foundry_settlements.caravan_no_target": "There is no event or ruin of that kind there.",

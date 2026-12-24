@@ -1,7 +1,7 @@
 //! NET11: the colony's AE2 network as stock, reached through the terminals of its networked huts.
 
 use super::camp::Camp;
-use super::{ColonistId, Counts, Pos, Reason, World, manhattan};
+use super::{BlockView, ColonistId, Counts, Pos, Reason, World, manhattan};
 use std::collections::BTreeSet;
 
 /// Reservation key for everything in the network, so all terminals share one count.
@@ -39,6 +39,11 @@ impl Camp {
         } else {
             Vec::new()
         };
+        // A terminal that was taken away is an ordinary place again.
+        self.rt.net.seen.retain(|&p| match w.block(p) {
+            BlockView::Unloaded => true,
+            view => view.id() == Some(super::net_hub::TERMINAL_BLOCK),
+        });
         self.rt.net.seen.extend(terminals.iter().copied());
         self.rt.net.ready = terminals
             .into_iter()

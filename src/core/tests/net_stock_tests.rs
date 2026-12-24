@@ -289,3 +289,18 @@ fn a_reload_between_taking_and_placing_loses_and_doubles_nothing() {
     let left = m.net_items.get(CABLE_BLOCK).copied().unwrap_or(0);
     assert_eq!(total(&m, CABLE_BLOCK) + left, 4);
 }
+
+#[test]
+fn a_chest_where_a_terminal_stood_is_a_chest_again() {
+    let (mut camp, mut m, _) = networked(&[("minecraft:oak_planks", 10)]);
+    camp.refresh_network(&mut m, 0);
+    let at = camp.rt.net.ready[0];
+    assert!(camp.is_terminal(at));
+    camp.reserve(at, "minecraft:oak_planks", 4);
+    drop_terminals(&mut camp);
+    block(&mut m, at, "minecraft:chest");
+    camp.refresh_network(&mut m, 1000);
+    assert!(!camp.is_terminal(at));
+    camp.unreserve(at, "minecraft:oak_planks", 4);
+    assert!(camp.rt.reserved.is_empty(), "{:?}", camp.rt.reserved);
+}
