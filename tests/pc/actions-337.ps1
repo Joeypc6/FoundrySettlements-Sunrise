@@ -69,8 +69,12 @@ Ctl wait 40 | Out-Null
 Evidence-Shot '02-lid-closed'
 
 Cmd 'summon minecraft:item -8 100 -8 {Item:{id:"minecraft:dirt",count:16}}' | Out-Null
-Ctl open 3 100 3 | Out-Null
-$checks['a colonist hauls while a player has the chest open'] = Wait-Haul '03-player-open' { Chest-Has 'dirt' } 900
+# Right-click the chest: without its screen open the case below would prove nothing.
+Ctl interact 3 100 3 | Out-Null
+Ctl wait 20 | Out-Null
+$has = (Ctl screen | ConvertFrom-Json).screen -ne 'playing'
+$checks['the player has the chest open'] = $has
+$checks['a colonist hauls while a player has the chest open'] = $has -and (Wait-Haul '03-player-open' { Chest-Has 'dirt' } 900) -and (Ctl screen | ConvertFrom-Json).screen -ne 'playing'
 Ctl close | Out-Null
 Ctl wait 40 | Out-Null
 Evidence-Shot '04-closed-after'
