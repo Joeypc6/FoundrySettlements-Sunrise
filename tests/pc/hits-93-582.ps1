@@ -79,7 +79,9 @@ Ctl wait 20 | Out-Null
 $at = Pos-Of (Sel $ada)
 
 # 1. A bow and a crossbow on foot, torso and head.
-$spots = [ordered]@{ foot = @(0.11, 0.12, 'foot|toe'); torso = @(0.0, 1.1, 'torso|chest|spine|pelvis|rib'); head = @(0.0, 1.62, 'head|eye|jaw|nose|ear|brain') }
+# A right click within five blocks opens the colonist's window instead of drawing, so every shot is made from six off.
+Go 0.5 100 -1.5 0 0
+$spots = [ordered]@{ foot = @(0.11, 0.18, 'foot|toe'); torso = @(0.0, 1.1, 'torso|chest|spine|pelvis|rib'); head = @(0.0, 1.62, 'head|eye|jaw|nose|ear|brain') }
 foreach ($weapon in 'bow', 'crossbow') {
     foreach ($spot in $spots.Keys) {
         $west, $up, $words = $spots[$spot]
@@ -104,6 +106,7 @@ foreach ($item in 'minecraft:iron_sword', 'minecraft:mace') {
         $torso += Blows { Strike $at 0.0 1.1 }
     }
 }
+Go 0.5 100 -1.5 0 0
 foreach ($n in 1..4) {
     Heal $ada
     $head += Blows { Shoot-Crossbow $at 0.0 1.62 }
@@ -129,6 +132,7 @@ $checks['a bolt in the torso reaches the heart or a lung'] = $deep
 
 # Spread: one mace blow on the left arm also bruises the torso it hangs on.
 $spread = $false
+Go 0.5 100 2.5 0 0
 Hold 'minecraft:mace'
 foreach ($n in 1..6) {
     Heal $ada
