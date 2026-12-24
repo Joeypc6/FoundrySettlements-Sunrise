@@ -11,14 +11,15 @@ A data pack adds rows in `data/<ns>/foundry_stacks/<name>.json`, in the same for
 load and `/reload`.
 
 A data pack **can** lower how many of an item a colonist takes per slot (modded items too), since the
-mod plans each trip itself. A row above the item's own limit changes nothing there.
+mod plans each trip itself. A row may name an item or an item tag (`"#minecraft:logs": 16`); when more
+than one row fits an item, the lowest one counts. A row above the item's own limit changes nothing there.
 
-A data pack **cannot** change the item's stack size in inventories, chests, hoppers or trade, raise any
-limit, or name an item tag. The engine asks for item defaults once, before data packs are read, and
-`/reload` does not ask again. Those places keep the bundled table. No stack is ever cut or removed.
+A data pack **cannot** change the item's stack size in inventories, chests, hoppers or trade, or raise
+any limit. The engine asks for item defaults once, before data packs are read, and `/reload` does not ask
+again. Those places keep the bundled table. No stack is ever cut or removed.
 
-A bad row (no namespace, size below 1, not a whole number, an item tag) is logged and skipped; the rest
-of its file still applies. A size above 99 is held to 99 and logged.
+A bad row (no namespace, size below 1, not a whole number) is logged and skipped; the rest of its file
+still applies. A size above 99 is held to 99 and logged.
 
 ## Reference values
 
@@ -47,6 +48,6 @@ So silver stays at 99 until the engine keeps larger counts.
 
 - Stacks above 99 are not saved (above).
 - `modify_default_components` cannot read datapacks, so a pack's rows reach only the colonists' trip planning (above).
-- It cannot read item tags, so rows name items one by one; modded logs and ingots are not covered unless listed.
+- It cannot read item tags, so the bundled defaults name items one by one; modded logs and ingots are not covered unless listed (a data pack's tag rows reach only the colonists' trip planning).
 - Item defaults are set once at load: no reload for them, and client and server each read their own toggle, so set both alike.
 - Not verified in game: save, load and container moves of the raised stacks.

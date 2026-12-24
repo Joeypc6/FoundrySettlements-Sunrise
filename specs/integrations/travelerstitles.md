@@ -1,7 +1,6 @@
 # Traveler's Titles integration: "Entering <colony>" titles
 
-Spec only. No code, fork or branch exists yet. Plan: a Joeypc6 fork with an additive generic API; the maintainer
-contacts the host. We open no PR and post no comment on the upstream repo.
+Foundry's side is built (`src/engine/titles.rs`) against Traveler's Titles 0.7.0; sections 1 to 5 keep the plan as written.
 
 ## 1. Upstream
 

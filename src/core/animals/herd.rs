@@ -58,6 +58,9 @@ pub fn mark(camp: &mut Camp, uuid: u128, marks: Marks) -> bool {
     let Some(idx) = camp.herd.iter().position(|a| a.uuid == uuid) else {
         return false;
     };
+    if marks.slaughter && camp.herd[idx].data.never_butcher {
+        return false;
+    }
     if camp.herd[idx].data.owner.is_none() && marks == Marks::default() {
         camp.herd.remove(idx);
     } else {

@@ -282,3 +282,32 @@ fn only_tamed_hostile_kinds_lose_griefing_and_regain_despawn_on_release() {
     assert!(!data.made_persistent);
     assert!(!tame::may_despawn_again(Some(&hostile), &data, false, false));
 }
+
+#[test]
+fn an_owner_the_animals_own_mod_saved_is_taken_over_once() {
+    use crate::core::animals::data::OwnTaming;
+    let own = AnimalDef { own_taming: Some(OwnTaming { attachment: "creature:friend".into(), key: "Friend".into() }), tameable: Some(false), ..Default::default() };
+    assert!(tame::own_tame_due(&own, None));
+    assert!(!tame::own_tame_due(&AnimalDef::default(), None), "only kinds their own mod tames");
+    let old: AnimalData = serde_json::from_str("{}").unwrap();
+    assert!(tame::own_tame_due(&own, Some(&old)), "data saved before this can still be taken over");
+    let mut data = AnimalData { own_tamed: true, ..Default::default() };
+    assert!(!tame::own_tame_due(&own, Some(&data)));
+    tame::apply_release(&mut data);
+    assert!(!tame::own_tame_due(&own, Some(&data)), "a release stays released");
+}
+
+#[test]
+fn an_adopted_animal_that_leaves_no_body_takes_no_slaughter_order() {
+    use crate::core::animals::{HerdAnimal, Marks, herd};
+    let mut camp = crate::core::camp::Camp::new(1, "Ashford", [0, 64, 0]);
+    camp.colony_id = 1;
+    let data = AnimalData { owner: Some(Owner::Colony(camp.colony_id)), never_butcher: true, ..Default::default() };
+    camp.herd.push(HerdAnimal { uuid: 7, kind: "fairies:fairy".into(), data: data.clone(), ..Default::default() });
+    assert!(!herd::mark(&mut camp, 7, Marks { slaughter: true, ..Default::default() }));
+    assert!(!camp.herd[0].marks.slaughter);
+    assert!(herd::mark(&mut camp, 7, Marks { release: true, ..Default::default() }), "other marks still work");
+    let mine = AnimalData { owner: Some(Owner::Player(1)), ..data };
+    assert!(!crate::core::animals::ui_animal::may_order_slaughter(&camp, 1, true, &mine));
+    assert!(crate::core::animals::ui_animal::may_order_slaughter(&camp, 1, true, &AnimalData { never_butcher: false, ..mine }));
+}

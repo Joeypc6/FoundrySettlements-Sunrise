@@ -250,6 +250,8 @@ fn sunrise_creatures_entries_are_mod_gated_and_exclude_non_animals() {
         let def = &modded[own];
         assert!(!def.tameable(), "{own} has its own taming");
         assert!(!super::super::tame::colonist_may(def, 20), "{own} must not be Foundry-tamed");
+        let saved = def.own_taming.as_ref().map(|o| (o.attachment.as_str(), o.key.as_str()));
+        assert_eq!(saved, Some(("creature:friend", "Friend")), "{own}: where its mod keeps the owner");
     }
 
     // `/foundry animal info` summary resolves one creature from each role.

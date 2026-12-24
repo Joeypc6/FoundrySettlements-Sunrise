@@ -169,6 +169,10 @@ pub struct AnimalData {
     pub hunt_day: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<super::health::CreatureBody>,
+    /// Its own mod's owner has been taken over once, so a release here stays released (#157).
+    pub own_tamed: bool,
+    /// Taken over from its own mod and leaves no body: no slaughter order is taken for it (#157).
+    pub never_butcher: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

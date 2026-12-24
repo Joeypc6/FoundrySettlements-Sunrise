@@ -17,6 +17,8 @@ pub const BUNDLED: &str =
 #[derive(Clone, Debug, Default)]
 pub struct StackLimits {
     rows: BTreeMap<String, u32>,
+    /// `#namespace:tag` rows, kept without the `#`: they reach only what a colonist carries.
+    tags: BTreeMap<String, u32>,
 }
 
 impl StackLimits {
@@ -32,14 +34,17 @@ impl StackLimits {
         match serde_json::from_str::<BTreeMap<String, serde_json::Value>>(text) {
             Ok(rows) => {
                 for (id, value) in rows {
+                    let tag = id.strip_prefix('#');
                     let size = value.as_u64().filter(|n| *n > 0);
-                    if id.starts_with('#') {
-                        problems.push(format!("{id}: item tags cannot be read for stack sizes"));
-                    } else if let Some(size) = size.filter(|_| id.contains(':')) {
-                        self.rows.insert(id, u32::try_from(size).unwrap_or(u32::MAX));
-                    } else {
-                        problems.push(format!("{id}: needs a namespaced item id and a size of at least 1"));
-                    }
+                    let Some(size) = size.filter(|_| tag.unwrap_or(&id).contains(':')) else {
+                        problems.push(format!("{id}: needs a namespaced item id or #tag and a size of at least 1"));
+                        continue;
+                    };
+                    let size = u32::try_from(size).unwrap_or(u32::MAX);
+                    match tag {
+                        Some(tag) => self.tags.insert(tag.to_owned(), size),
+                        None => self.rows.insert(id, size),
+                    };
                 }
             }
             Err(e) => problems.push(e.to_string()),
@@ -62,16 +67,16 @@ impl StackLimits {
 
     /// A line for each row above what the engine keeps.
     pub fn clamped(&self) -> Vec<String> {
-        self.rows
-            .iter()
-            .filter(|(_, size)| **size > ENGINE_CAP)
-            .map(|(id, size)| format!("{id}: {size} is held to {ENGINE_CAP}, the most the engine saves"))
-            .collect()
+        let line = |id: String, size: u32| format!("{id}: {size} is held to {ENGINE_CAP}, the most the engine saves");
+        let items = self.rows.iter().map(|(id, &size)| (id.clone(), size));
+        let tags = self.tags.iter().map(|(tag, &size)| (format!("#{tag}"), size));
+        items.chain(tags).filter(|(_, size)| *size > ENGINE_CAP).map(|(id, size)| line(id, size)).collect()
     }
 
-    /// The item's own stack limit, lowered by its row: a row read after startup can never raise it.
-    pub fn cap(&self, item: &str, own: u32) -> u32 {
-        self.rows.get(item).map_or(own, |&size| own.min(size.min(ENGINE_CAP)))
+    /// The item's own stack limit, lowered by the lowest row for it or a tag it is in: a row read after startup can never raise it.
+    pub fn cap(&self, item: &str, own: u32, in_tag: impl Fn(&str) -> bool) -> u32 {
+        let tagged = self.tags.iter().filter(|(tag, _)| in_tag(tag)).map(|(_, &size)| size);
+        tagged.chain(self.rows.get(item).copied()).fold(own, |cap, size| cap.min(size.min(ENGINE_CAP)))
     }
 
     /// The new default for `item`; `setting` is the captured toggle, `damageable` items must stay at 1.
@@ -135,32 +140,46 @@ mod tests {
         let pack = r#"{"minecraft:oak_planks": 16, "minecraft:stone": 500, "minecraft:dirt": 32, "a:bad": -1}"#;
         let (limits, problems) = StackLimits::from_files([("zz_pack", "mine", pack), ("foundry_settlements", "default", BUNDLED)]);
         assert_eq!(problems, ["zz_pack:mine: a:bad: needs a namespaced item id and a size of at least 1"]);
-        assert_eq!(limits.cap("minecraft:oak_planks", 75), 16);
-        assert_eq!(limits.cap("minecraft:dirt", 64), 32);
-        assert_eq!(limits.cap("minecraft:stone", 75), 75, "a pack cannot raise a stack after startup");
-        assert_eq!(limits.cap("minecraft:sand", 64), 64);
+        assert_eq!(limits.cap("minecraft:oak_planks", 75, |_| false), 16);
+        assert_eq!(limits.cap("minecraft:dirt", 64, |_| false), 32);
+        assert_eq!(limits.cap("minecraft:stone", 75, |_| false), 75, "a pack cannot raise a stack after startup");
+        assert_eq!(limits.cap("minecraft:sand", 64, |_| false), 64);
         assert!(limits.clamped().iter().any(|l| l.starts_with("minecraft:stone: 500 is held to 99")));
     }
 
     #[test]
     fn the_mods_own_default_file_is_read_before_a_pack_that_sorts_ahead_of_it() {
         let (limits, _) = StackLimits::from_files([("a_pack", "default", r#"{"a:b": 3}"#), ("foundry_settlements", "default", r#"{"a:b": 9}"#)]);
-        assert_eq!(limits.cap("a:b", 64), 3);
+        assert_eq!(limits.cap("a:b", 64, |_| false), 3);
     }
 
     #[test]
     fn one_bad_value_does_not_drop_the_other_rows() {
         let (limits, problems) = StackLimits::load(r#"{"a:b": "ten", "a:c": 4}"#);
         assert_eq!(problems.len(), 1, "{problems:?}");
-        assert_eq!(limits.cap("a:c", 64), 4);
+        assert_eq!(limits.cap("a:c", 64, |_| false), 4);
     }
 
     #[test]
     fn bad_rows_are_reported_and_skipped() {
         let (limits, problems) =
-            StackLimits::load(r##"{"#minecraft:logs": 75, "stone": 75, "a:b": 0, "a:c": 80}"##);
+            StackLimits::load(r##"{"#logs": 75, "stone": 75, "a:b": 0, "a:c": 80}"##);
         assert_eq!(problems.len(), 3, "{problems:?}");
-        assert_eq!(limits.rows.len(), 1);
+        assert_eq!((limits.rows.len(), limits.tags.len()), (1, 0));
         assert!(!StackLimits::load("[]").1.is_empty());
+    }
+
+    #[test]
+    fn a_tag_row_lowers_every_item_in_the_tag_and_the_lowest_row_wins() {
+        let pack = r##"{"#minecraft:logs": 16, "#a:big": 500, "minecraft:birch_log": 8, "minecraft:oak_log": 40}"##;
+        let (limits, problems) = StackLimits::from_files([("foundry_settlements", "default", BUNDLED), ("pack", "logs", pack)]);
+        assert!(problems.is_empty(), "{problems:?}");
+        let logs = |tag: &str| tag == "minecraft:logs";
+        assert_eq!(limits.cap("minecraft:spruce_log", 75, logs), 16);
+        assert_eq!(limits.cap("minecraft:oak_log", 75, logs), 16);
+        assert_eq!(limits.cap("minecraft:birch_log", 75, logs), 8);
+        assert_eq!(limits.cap("minecraft:spruce_log", 75, |_| false), 75);
+        assert_eq!(limits.cap("x:beam", 64, |tag| tag == "a:big"), 64, "a tag row cannot raise a stack either");
+        assert!(limits.clamped().iter().any(|l| l.starts_with("#a:big: 500 is held to 99")));
     }
 }

@@ -154,7 +154,7 @@ fn herd_rows(camp: &Camp, page: u8, live: &Live, b: &mut Rows) {
         let next = match data.order { Order::Free => Order::Follow, Order::Follow => Order::Stay, Order::Stay => Order::Free };
         b.button(Some(Txt::key(order_key(data.order))), Txt::key("screen.foundry_settlements.herd_change_order"), None, Click::Animal(AnimalClick::SetOrder { uuid: animal.uuid, order: next }), current.is_some(), false);
         let tip = data.bonded.is_some().then(|| Txt::key("screen.foundry_settlements.herd_bonded_confirm"));
-        b.button(None, Txt::key("screen.foundry_settlements.animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid: animal.uuid }), current.is_some() && (animal.marks.slaughter || !camp.animal_on_caravan(animal.uuid)), animal.marks.slaughter);
+        b.button(None, Txt::key("screen.foundry_settlements.animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid: animal.uuid }), current.is_some() && (animal.marks.slaughter || !camp.animal_on_caravan(animal.uuid) && !data.never_butcher), animal.marks.slaughter);
     }
     if start + 30 < herd.len() && page < u8::MAX {
         let next = if page == 0 { 3 } else { page + 1 };

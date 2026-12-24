@@ -3508,6 +3508,15 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::op("foundry debug answer <id:id> <choice:word>", 2).executes(|host, source, cmd| {
+            let player = player_of(source)?;
+            let kind = id(cmd, "id").map(|i| i.to_owned()).unwrap_or_default();
+            if !super::colonist_requests::debug_answer(host, player, &kind, word(cmd, "choice").unwrap_or_default()) {
+                return fail(tr!("message.foundry_settlements.ask_unknown", "No such request."));
+            }
+            say(host, tr!("message.foundry_settlements.animal_done", "Done."));
+            Ok(1)
+        }),
         Command::op("foundry debug", 2).executes(|host, _source, _| {
             // Diagnostics for tests: the last menu clicks and tool moves the server saw.
             let mut lines: Vec<String> = super::citizens::NOTES.lock().map(|n| n.clone()).unwrap_or_default();

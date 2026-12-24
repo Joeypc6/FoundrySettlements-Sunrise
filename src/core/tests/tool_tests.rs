@@ -109,3 +109,24 @@ fn a_broken_pickaxe_is_replaced_from_stock() {
     assert!(run(&mut camp, &mut m, 8000, |_, m| m.broken.len() == 2), "{}", camp.colonists[0].status);
     assert_eq!(in_stock(&m, "minecraft:iron_pickaxe"), 0);
 }
+
+#[test]
+fn a_refused_block_order_names_its_reason_by_lang_key() {
+    use crate::core::jobs::BlockOrderKind;
+    use crate::core::line::Arg;
+    let why = |result: Result<u32, Reason>| match result.unwrap_err().line().args.first() {
+        Some(Arg::Line(reason)) => reason.key,
+        _ => "",
+    };
+    let brk = |id: &str| BlockOrderKind::Break { expect: id.into() };
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    block(&mut m, [3, 64, 3], "minecraft:stone");
+    camp.add_block_order(&m, 7, [3, 64, 3], brk("minecraft:stone")).unwrap();
+    assert_eq!(why(camp.add_block_order(&m, 7, [3, 64, 3], brk("minecraft:stone"))), "status.foundry_settlements.why_already_ordered");
+    assert_eq!(why(camp.add_block_order(&m, 7, [4, 64, 3], brk("minecraft:bedrock"))), "status.foundry_settlements.why_cannot_break");
+    assert_eq!(why(camp.add_block_order(&m, 7, STOCK, brk("minecraft:chest"))), "status.foundry_settlements.why_part_of_colony");
+    camp.add_zone(ZoneKind::Restricted, [5, 64, 5], [5, 64, 5]).unwrap();
+    assert_eq!(why(camp.add_block_order(&m, 7, [5, 64, 5], brk("minecraft:stone"))), "status.foundry_settlements.why_restricted");
+}

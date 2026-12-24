@@ -221,6 +221,16 @@ fn the_mine_question_keeps_its_old_answers_and_its_reason() {
 }
 
 #[test]
+fn picking_a_place_on_the_open_mine_question_closes_it_and_asks_for_the_site_choice() {
+    let reg = Registry::shipped();
+    let mut camp = small();
+    let id = run::fire(&mut camp, &reg, "foundry_settlements:mine", 10).unwrap();
+    run::answer(&mut camp, &reg, OWNER, id, "spot", 20).unwrap();
+    assert!(camp.asks.open.iter().all(|r| r.id != id));
+    assert_eq!(camp.rt.asks.mine_spot, Some(OWNER));
+}
+
+#[test]
 fn the_wood_question_changes_what_the_colony_may_cut() {
     let reg = Registry::shipped();
     let mut camp = small();
