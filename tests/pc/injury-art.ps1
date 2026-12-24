@@ -131,6 +131,9 @@ Say "foundry body age $ada 4" | Out-Null
 $line = Looks
 $checks['#221 each cut has its own mark'] = ([regex]::Matches($line, 'Torso Cut')).Count -eq 3
 Both-Sides '30-cuts'
+Gore 'off'
+Both-Sides '30b-gore-off-cuts'
+Gore 'on'
 foreach ($g in $cloth) { Say "foundry dress $ada $g" | Out-Null }
 Both-Sides '31-cuts-clothed'
 Say "foundry debug wound scar $ada" | Out-Null
