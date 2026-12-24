@@ -1,5 +1,6 @@
 //! Animal bed and rescue (spec 5.5). H4.
 
+use super::big_beds::{self, LARGE_BED, MEDIUM_BED};
 use super::butcher::CARRY_LIFT_TICKS;
 use super::{ANIMAL_BED, ANIMAL_SLEEPING_SPOT, Order, Owner};
 use crate::core::camp::{Camp, TaskKind, block_of};
@@ -16,7 +17,7 @@ pub fn is_on_bed(pos: Vec3, bed: Pos) -> bool {
 /// Recovery multiplier of the block an animal rests on; `None` if it is no resting place.
 pub fn rest_bonus(block: &str) -> Option<f32> {
     match block {
-        ANIMAL_BED => Some(2.0),
+        ANIMAL_BED | MEDIUM_BED | LARGE_BED => Some(2.0),
         ANIMAL_SLEEPING_SPOT => Some(1.5),
         _ => None,
     }
@@ -63,7 +64,7 @@ fn has_bed(camp: &Camp, w: &dyn World, bed: Pos) -> bool {
 
 pub fn bed_occupied(camp: &Camp, bed: Pos, exclude_handle: Option<u64>) -> bool {
     let animal_on = camp.rt.downed_animals.iter().any(|c| {
-        Some(c.handle) != exclude_handle && c.downed && !c.corpse && is_on_bed(c.pos, bed)
+        Some(c.handle) != exclude_handle && c.downed && !c.corpse && big_beds::lies_on(camp, c.pos, bed)
     });
     if animal_on {
         return true;
@@ -81,14 +82,16 @@ pub fn bed_occupied(camp: &Camp, bed: Pos, exclude_handle: Option<u64>) -> bool 
     })
 }
 
-pub fn free_bed(camp: &Camp, from: Pos, exclude_handle: Option<u64>, extra_taken: &[Pos]) -> Option<Pos> {
-    let nearest = |beds: &[Pos]| {
-        beds.iter()
-            .copied()
-            .filter(|bed| !extra_taken.contains(bed) && !bed_occupied(camp, *bed, exclude_handle))
-            .min_by_key(|bed| (manhattan(from, *bed), *bed))
-    };
-    nearest(&camp.rt.animal_beds).or_else(|| nearest(&camp.rt.animal_spots))
+/// The free bed or sleeping spot for an animal of size `fit`; a bed goes before any spot.
+pub fn free_bed(camp: &Camp, from: Pos, fit: BedSize, exclude_handle: Option<u64>, extra_taken: &[Pos]) -> Option<Pos> {
+    let free = |bed: &Pos| !extra_taken.contains(bed) && !bed_occupied(camp, *bed, exclude_handle);
+    let beds: Vec<_> = camp.rt.animal_beds.iter().copied().filter(free).map(|bed| (bed, big_beds::size_of(camp, bed))).collect();
+    choose_bed(fit, from, &beds, &[]).or_else(|| camp.rt.animal_spots.iter().copied().filter(free).min_by_key(|bed| (manhattan(from, *bed), *bed)))
+}
+
+/// The bed size the animal `handle` needs; the smallest when the world cannot tell its hitbox.
+pub fn fit_of(w: &dyn World, handle: u64) -> BedSize {
+    w.animal_hitbox(handle).map_or(BedSize::Small, |[width, height]| BedSize::for_hitbox(width, height))
 }
 
 fn belongs_to_camp(camp: &Camp, w: &dyn World, handle: u64) -> bool {
@@ -113,11 +116,11 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
         if camp.rt.carried_animal.contains_key(&animal.handle) {
             continue;
         }
-        if rest_places(camp).any(|bed| is_on_bed(animal.pos, bed)) {
+        if rest_places(camp).any(|bed| big_beds::lies_on(camp, animal.pos, bed)) {
             continue;
         }
         let at = block_of(animal.pos);
-        let Some(bed) = free_bed(camp, at, Some(animal.handle), &reserved_beds) else {
+        let Some(bed) = free_bed(camp, at, fit_of(w, animal.handle), Some(animal.handle), &reserved_beds) else {
             continue;
         };
         reserved_beds.push(bed);

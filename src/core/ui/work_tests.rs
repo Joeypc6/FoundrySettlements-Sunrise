@@ -4,6 +4,7 @@ use super::build::{self, Targets};
 use super::compose::work::{CANT, CELL_W, COLUMNS, GRID_X, NAME_END_Y, NAME_X, ROW_H, ROWS_Y};
 use super::compose::{Cmd, Env, Frame, Target, compose_at};
 use super::ids::{Act, Id};
+use super::paper::Row;
 use super::paper_tests::{camp, cmd_json};
 use super::view::{Body, View};
 use super::work::WorkView;
@@ -291,4 +292,46 @@ fn dump_the_work_window_for_the_preview() {
     if std::env::var_os("FOUNDRY_UI_DUMP").is_some() {
         std::fs::write(format!("{}/tools/ui_preview_cmds_work.json", env!("CARGO_MANIFEST_DIR")), out).unwrap();
     }
+}
+
+fn clear_passions(camp: &mut Camp) {
+    for c in &mut camp.colonists {
+        for work in Work::ALL {
+            c.passions.set(work, Passion::None);
+        }
+    }
+}
+
+fn sprites(f: &Frame, tex: &str) -> usize {
+    f.cmds.iter().filter(|c| matches!(c, Cmd::Sprite { tex: t, .. } if t == tex)).count()
+}
+
+/// #510: an interested cell shows one flame, a burning one two, and a child's none.
+#[test]
+fn work_cells_show_one_flame_for_interested_and_two_for_burning() {
+    let (mut camp, _) = colony();
+    clear_passions(&mut camp);
+    camp.colonists[0].passions.set(Work::ALL[0], Passion::Interested);
+    camp.colonists[0].passions.set(Work::ALL[1], Passion::Burning);
+    camp.colonists[1].passions.set(Work::ALL[0], Passion::Burning);
+    let (view, _) = open(&camp, camp.owner);
+    assert_eq!(sprites(&frame(&view, "en_us", 0, [-1.0, -1.0]), "flame_small"), 3);
+}
+
+/// #510: the colonist window's skill row carries the passion over the wire and draws its flame.
+#[test]
+fn skill_rows_draw_the_passion_flame() {
+    let (mut camp, _) = colony();
+    clear_passions(&mut camp);
+    let id = camp.colonists[0].id;
+    camp.colonists[0].passions.set(Work::ALL[0], Passion::Burning);
+    camp.colonists[0].passions.set(Work::ALL[1], Passion::Interested);
+    let view = (0..16)
+        .filter_map(|slot| build::view(&camp, Screen::ColonistTab(id, slot), camp.owner, &Live::default(), 0))
+        .map(|(view, _)| view)
+        .find(|view| matches!(&view.body, Body::Colonist(p) if p.rows.iter().any(|r| matches!(r, Row::Skill { .. }))))
+        .expect("the skills tab");
+    assert_eq!(View::decode(&view.encode()), Some(view.clone()));
+    let f = frame(&view, "en_us", 0, [-1.0, -1.0]);
+    assert_eq!((sprites(&f, "flame_burning"), sprites(&f, "flame")), (1, 1));
 }

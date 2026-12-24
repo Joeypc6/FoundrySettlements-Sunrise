@@ -1,8 +1,10 @@
 //! `animals_tests::rescue` (specs/ANIMALS.md 5.3, 5.4, 5.5).
 
 use super::super::butcher::{self, CARRY_LIFT_TICKS};
-use super::super::rescue::{self, RESCUE_XP, bed_occupied, free_bed, is_on_bed};
+use super::super::big_beds::{self, LARGE_BED, MEDIUM_BED};
+use super::super::rescue::{self, BedSize, RESCUE_XP, bed_occupied, free_bed, is_on_bed};
 use super::super::{ANIMAL_BED, ANIMAL_SLEEPING_SPOT, AnimalData, HerdAnimal, Order, Owner, handle_of};
+use crate::core::bed_place::{self, Facing, Size};
 use crate::core::camp::{Camp, Task, TaskKind};
 use crate::core::jobs::{Action, JobKey};
 use crate::core::medical_policy::MedicinePolicy;
@@ -19,6 +21,8 @@ struct RescueWorld {
     carries: Vec<(ColonistId, u64, Option<Pos>)>,
     cargo: Counts,
     containers: HashMap<Pos, Counts>,
+    props: HashMap<(Pos, String), String>,
+    hitboxes: HashMap<u64, [f32; 2]>,
 }
 
 impl World for RescueWorld {
@@ -30,6 +34,12 @@ impl World for RescueWorld {
     }
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
         self.colonists.get(&c).copied()
+    }
+    fn property(&self, p: Pos, key: &str) -> Option<String> {
+        self.props.get(&(p, key.to_owned())).cloned()
+    }
+    fn animal_hitbox(&self, handle: u64) -> Option<[f32; 2]> {
+        self.hitboxes.get(&handle).copied()
     }
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
@@ -163,7 +173,7 @@ fn plan_assigns_nearest_free_bed_one_per_animal_and_skips_wild_or_already_on_bed
     assert!(is_on_bed([2.5, 64.35, 0.5], bed_a));
     assert!(is_on_bed([2.5, 65.0, 0.5], bed_a));
     assert!(bed_occupied(&camp, bed_a, None));
-    assert_eq!(free_bed(&camp, [1, 64, 0], None, &[]), Some(bed_b));
+    assert_eq!(free_bed(&camp, [1, 64, 0], BedSize::Small, None, &[]), Some(bed_b));
 }
 
 #[test]
@@ -316,9 +326,9 @@ fn a_free_bed_beats_a_nearer_sleeping_spot_and_the_spot_is_the_fallback() {
     let (mut camp, _) = camp_with_handler();
     camp.rt.animal_beds = vec![[20, 64, 0]];
     camp.rt.animal_spots = vec![[1, 64, 0]];
-    assert_eq!(free_bed(&camp, [0, 64, 0], None, &[]), Some([20, 64, 0]));
-    assert_eq!(free_bed(&camp, [0, 64, 0], None, &[[20, 64, 0]]), Some([1, 64, 0]));
-    assert_eq!(free_bed(&camp, [0, 64, 0], None, &[[20, 64, 0], [1, 64, 0]]), None);
+    assert_eq!(free_bed(&camp, [0, 64, 0], BedSize::Small, None, &[]), Some([20, 64, 0]));
+    assert_eq!(free_bed(&camp, [0, 64, 0], BedSize::Small, None, &[[20, 64, 0]]), Some([1, 64, 0]));
+    assert_eq!(free_bed(&camp, [0, 64, 0], BedSize::Small, None, &[[20, 64, 0], [1, 64, 0]]), None);
 }
 
 #[test]
@@ -436,4 +446,132 @@ fn a_fitting_bed_beats_a_larger_one_and_a_smaller_one_is_last() {
     assert_eq!(choose_bed(Small, [9, 64, 0], &beds, &[]), Some(small));
     assert_eq!(choose_bed(Small, [9, 64, 0], &beds, &[small]), Some(medium));
     assert_eq!(choose_bed(Large, [0, 64, 0], &beds, &[large]), Some(medium));
+}
+
+/// A whole 2x2 or 3x3 bed with its origin at `origin`, facing `front`; returns its cells, origin first.
+fn big_bed(w: &mut RescueWorld, block: &str, front: &str, origin: Pos) -> Vec<Pos> {
+    let cells = big_beds::cells(origin, big_beds::state_of(block, front, "0").unwrap()).unwrap();
+    for (index, cell) in cells.iter().enumerate() {
+        w.blocks.insert(*cell, block.to_owned());
+        w.props.insert((*cell, "facing".to_owned()), front.to_owned());
+        w.props.insert((*cell, "index".to_owned()), index.to_string());
+    }
+    cells
+}
+
+#[test]
+fn scan_indexes_a_whole_big_bed_once_by_its_origin_and_skips_a_broken_one() {
+    let (mut camp, _) = camp_with_handler();
+    let mut w = RescueWorld::default();
+    let medium = big_bed(&mut w, MEDIUM_BED, "north", [2, 64, 2]);
+    let large = big_bed(&mut w, LARGE_BED, "east", [-4, 64, -4]);
+    camp.scan(&w);
+    assert_eq!(camp.rt.animal_beds.len(), 2);
+    assert!(camp.rt.animal_beds.contains(&medium[0]) && camp.rt.animal_beds.contains(&large[0]));
+    assert_eq!(big_beds::size_of(&camp, medium[0]), BedSize::Medium);
+    assert_eq!(big_beds::size_of(&camp, large[0]), BedSize::Large);
+    assert!(medium.iter().chain(&large).all(|cell| !camp.rt.beds.contains(cell)), "no cell is a colonist bed");
+
+    w.blocks.remove(&large[5]);
+    camp.scan(&w);
+    assert_eq!(camp.rt.animal_beds, [medium[0]]);
+}
+
+#[test]
+fn a_bed_resolves_from_each_of_its_cells_and_not_when_one_is_wrong() {
+    let mut w = RescueWorld::default();
+    for front in ["north", "east", "south", "west"] {
+        let cells = big_bed(&mut w, LARGE_BED, front, [10, 64, 10]);
+        let read = |w: &RescueWorld, c: Pos| Some((w.block(c).id()?.to_owned(), w.property(c, "facing")?, w.property(c, "index")?));
+        for cell in &cells {
+            assert_eq!(big_beds::intact(*cell, |c| read(&w, c)).map(|(origin, _)| origin), Some([10, 64, 10]), "{front} {cell:?}");
+        }
+        w.props.insert((cells[4], "index".to_owned()), "1".to_owned());
+        assert!(cells.iter().all(|cell| big_beds::intact(*cell, |c| read(&w, c)).is_none()), "{front}: a wrong index");
+        w.blocks.clear();
+        w.props.clear();
+    }
+}
+
+#[test]
+fn an_animal_takes_the_fitting_bed_then_a_larger_one_and_a_smaller_only_at_last() {
+    let (mut camp, _) = camp_with_handler();
+    let mut w = RescueWorld::default();
+    let small = [1, 64, 0];
+    w.blocks.insert(small, ANIMAL_BED.to_owned());
+    let medium = big_bed(&mut w, MEDIUM_BED, "north", [4, 64, 0])[0];
+    let large = big_bed(&mut w, LARGE_BED, "north", [10, 64, 0])[0];
+    camp.scan(&w);
+    let pick = |fit, taken: &[Pos]| free_bed(&camp, [0, 64, 0], fit, None, taken);
+    assert_eq!(pick(BedSize::Medium, &[]), Some(medium));
+    assert_eq!(pick(BedSize::Medium, &[medium]), Some(large));
+    assert_eq!(pick(BedSize::Medium, &[medium, large]), Some(small));
+    assert_eq!(pick(BedSize::Small, &[]), Some(small));
+    assert_eq!(pick(BedSize::Large, &[large]), Some(medium));
+    assert_eq!(pick(BedSize::Small, &[small, medium, large]), None);
+}
+
+#[test]
+fn an_animal_on_any_cell_takes_the_whole_bed() {
+    let (mut camp, _) = camp_with_handler();
+    let mut w = RescueWorld::default();
+    let cells = big_bed(&mut w, MEDIUM_BED, "south", [4, 64, 0]);
+    camp.scan(&w);
+    for cell in &cells {
+        let pos = [f64::from(cell[0]) + 0.5, 64.35, f64::from(cell[2]) + 0.5];
+        camp.rt.downed_animals = vec![downed_creature(5, "minecraft:cow", pos, true)];
+        assert!(bed_occupied(&camp, cells[0], None), "{cell:?}");
+        assert!(!bed_occupied(&camp, cells[0], Some(5)), "its own animal does not take it from itself");
+    }
+}
+
+#[test]
+fn a_rescue_takes_a_cow_to_the_medium_bed_past_a_nearer_small_one() {
+    let (mut camp, _) = camp_with_handler();
+    let mut w = RescueWorld::default();
+    w.blocks.insert([3, 64, 0], ANIMAL_BED.to_owned());
+    let medium = big_bed(&mut w, MEDIUM_BED, "north", [8, 64, 0])[0];
+    camp.scan(&w);
+    camp.rt.downed_animals = vec![downed_creature(5, "minecraft:cow", [1.5, 64.0, 0.5], true)];
+    w.hitboxes.insert(5, [0.9, 1.4]);
+    let mut board = Vec::new();
+    rescue::plan(&camp, &w, &mut board);
+    assert!(matches!(board.as_slice(), [job] if matches!(job.key, JobKey::RescueAnimal { target: 5, bed } if bed == medium)));
+}
+
+#[test]
+fn a_big_bed_is_refused_when_any_cell_is_blocked_unloaded_or_unsupported() {
+    let cells = bed_place::footprint([0, 64, 0], Size::Large, Facing::South).unwrap();
+    let free = big_beds::Ground { loaded: true, own: false, replaceable: true, sturdy: true };
+    assert!(big_beds::fits(&cells, |_| free));
+    assert!(big_beds::fits(&cells, |_| big_beds::Ground { own: true, replaceable: false, ..free }));
+    let bad = [
+        big_beds::Ground { replaceable: false, ..free },
+        big_beds::Ground { sturdy: false, ..free },
+        big_beds::Ground { loaded: false, ..free },
+    ];
+    for blocked in bad {
+        for one in &cells {
+            assert!(!big_beds::fits(&cells, |c| if c == one { blocked } else { free }), "{one:?} {blocked:?}");
+        }
+    }
+}
+
+#[test]
+fn an_animal_lies_in_the_middle_of_a_big_bed() {
+    let mut w = RescueWorld::default();
+    let cells = big_bed(&mut w, MEDIUM_BED, "south", [4, 64, 0]);
+    let at = big_beds::middle(&cells, big_beds::LIE_HEIGHT);
+    assert_eq!([at[0], at[2]], [5.0, 0.0]);
+    assert!((at[1] - 64.35).abs() < 1e-9);
+}
+
+#[test]
+fn losing_any_loaded_cell_takes_a_big_bed_down() {
+    let cells = bed_place::footprint([0, 64, 0], Size::Medium, Facing::East).unwrap();
+    assert!(!big_beds::torn(&cells, |_| Some(true)));
+    assert!(!big_beds::torn(&cells, |_| None), "an unloaded cell is not a lost one");
+    for gone in &cells {
+        assert!(big_beds::torn(&cells, |c| Some(c != gone)), "{gone:?}");
+    }
 }

@@ -127,6 +127,8 @@ pub fn has_facing(block: &str) -> bool {
                 | "sculptors_table"
                 | "prisoner_cot"
                 | "animal_bed"
+                | "medium_animal_bed"
+                | "large_animal_bed"
                 | "animal_sleeping_spot"
                 | "stirling_generator"
                 | "steam_alloy_smelter"
@@ -189,7 +191,7 @@ pub fn footprint(bp: &Blueprint, origin: Pos, rot: u8, levels: &[Blueprint]) -> 
     for (i, part) in bp.parts.iter().enumerate() {
         let at = order.part_pos(i);
         let turn = part.facing.map(|f| (f + rot) % 4);
-        if let Some((other, _, _)) = blueprint::second_half(&part.block, at, turn) {
+        for (other, _, _) in blueprint::companions(&part.block, at, turn) {
             plot = union(plot, (other, other));
         }
     }
@@ -208,13 +210,13 @@ pub fn ghost_of(bp: &Blueprint, origin: Pos, rot: u8, plot: (Pos, Pos)) -> Ghost
     for (i, part) in bp.parts.iter().enumerate() {
         let at = order.part_pos(i);
         let turn = part.facing.map(|f| (f + rot) % 4);
-        if let Some((other, prop, value)) = blueprint::second_half(&part.block, at, turn) {
+        for (other, prop, value) in blueprint::companions(&part.block, at, turn) {
             if !existing.contains(&other) {
                 let mut props = blueprint::rotate_props(&part.props, rot);
                 if let Some(slot) = props.iter_mut().find(|(k, _)| k == prop) {
-                    slot.1 = value.to_owned();
+                    slot.1 = value;
                 } else {
-                    props.push((prop.to_owned(), value.to_owned()));
+                    props.push((prop.to_owned(), value));
                 }
                 g.push(other, &part.block, props, &part.item);
             }
@@ -272,7 +274,7 @@ pub fn validate_with_claims(
         occupied.push((at, part.block.as_str()));
         occupied_set.insert(at);
         let turn = part.facing.map(|f| (f + rot) % 4);
-        if let Some((other, _, _)) = blueprint::second_half(&part.block, at, turn) {
+        for (other, _, _) in blueprint::companions(&part.block, at, turn) {
             if camp.restricted(other) {
                 return Err(PlacementError::RestrictedZone(other));
             }

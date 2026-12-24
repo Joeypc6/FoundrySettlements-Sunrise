@@ -323,7 +323,7 @@ fn crowded_rows() -> Vec<(String, View)> {
     let build = |lock: Option<&str>| Row::Build { icon: "minecraft:bread".into(), title: Txt::lit("Holzfällerhüttenerweiterung"), cost: Txt::lit("8 oak log, 4 oak planks, 2 cobblestone"), lock: lock.map(Txt::lit), tip: None, act: true };
     let order = Row::PlacedOrder { title: Txt::lit("#12 Holzfällerhüttenerweiterung"), sub: Txt::lit("0/83 · Fehlt 8 oak log +5"), priority: 99, can_cancel: true, manage: true, tip: None };
     let part = |state: PartState| Row::Part { label: Txt::lit("Linker Ringfinger"), depth: 4, pct: 100, state, note: Some(Txt::lit("Holzfällerarmprothese")), act: true };
-    let skill = Row::Skill { name: Txt::lit("Holzfällerhüttenerweiterung"), level: 99, prio: 4, xp: 100_000, act: true };
+    let skill = Row::Skill { name: Txt::lit("Holzfällerhüttenerweiterung"), level: 99, prio: 4, xp: 100_000, act: true, passion: crate::core::passions::Passion::Burning };
 
     let mut camp = Camp::new(1, "Ashford", [0, 64, 0]);
     let bp = crate::core::placement::block_blueprint("minecraft:oak_planks", "minecraft:oak_planks");

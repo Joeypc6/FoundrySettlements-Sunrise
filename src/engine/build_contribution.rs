@@ -227,7 +227,7 @@ fn lands_in_ghost(press: Press, ghost: GhostTarget) -> bool {
         Some(aim) if aim.opens => false,
         Some(aim) => {
             let cell = crate::core::preview::placement_cell(aim.pos, aim.face, aim.replaceable);
-            cell == ghost.pos || crate::core::blueprint::second_half(held, cell, Some(press.turn)).is_some_and(|(half, ..)| half == ghost.pos)
+            cell == ghost.pos || crate::core::blueprint::companions(held, cell, Some(press.turn)).iter().any(|(other, ..)| *other == ghost.pos)
         }
     }
 }
@@ -854,13 +854,14 @@ fn contribute_inner(host: &mut dyn ServerHost, player: PlayerRef, ask: Contribut
         });
     }
     let companion = crate::core::blueprint::second_half(&target.block, pos, facing);
-    let second = companion.map(|v| v.0);
-    if !guard.reserve_companion(Some(pos)) || !guard.reserve_companion(second) { refuse!(); }
+    // A second half, or a big bed's other cells: all must be free.
+    let others: Vec<Pos> = crate::core::blueprint::companions(&target.block, pos, facing).into_iter().map(|c| c.0).collect();
+    if !guard.reserve_companion(Some(pos)) || !guard.reserve_companion(others.first().copied()) { refuse!(); }
     let permitted = with_state(|s| s.camps.iter().find(|c| (c.owner, &c.name) == (camp.0, &camp.1)).is_some_and(|c| {
-        live_target(c, player.uuid(), ask, &target) && second.is_none_or(|p| crate::core::claims::Claim::of(c).holds(p))
+        live_target(c, player.uuid(), ask, &target) && others.iter().all(|&p| crate::core::claims::Claim::of(c).holds(p))
     }));
     if !permitted { refuse!(); }
-    for pos in std::iter::once(pos).chain(second) {
+    for pos in std::iter::once(pos).chain(others.iter().copied()) {
         if !matches!(world::cell_state(host, level, pos), CellState::Air | CellState::Fluid) { refuse!(); }
         if let Err(reason) = world::exact_placement_probe(host, level, pos, log::Level::Debug) {
             log::debug!("foundry: ghost contribution refused: the probe at {pos:?} answered {reason:?}");

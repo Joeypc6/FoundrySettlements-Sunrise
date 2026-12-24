@@ -501,3 +501,17 @@ fn a_two_part_ghost_clears_only_when_both_halves_are_back() {
     camp.damage_tick(&land, 2 * FILLED_EVERY);
     assert!(camp.damage.ghosts().is_empty());
 }
+
+/// #600: a big bed is one thing to repair, whichever of its cells was broken.
+#[test]
+fn a_broken_cell_of_a_big_bed_records_the_origin_once() {
+    let bed = "foundry_settlements:medium_animal_bed";
+    let mut camp = Camp::new(1, "Test", AT);
+    let cell = |pos, index| Seen { pos, block: bed.to_owned(), props: props(&[("facing", "north"), ("index", index)]), turned: false };
+    // Facing north (its front), the bed grows south: cell 2 is one row behind the origin.
+    assert!(camp.record_removed(AT, vec![cell([4, 64, 5], "2"), cell([4, 64, 4], "0")], 1));
+    let ghosts = camp.damage.ghosts();
+    assert_eq!(ghosts.len(), 1);
+    assert_eq!(ghosts[0].pos, [4, 64, 4]);
+    assert_eq!(prop(&ghosts[0].props, "index"), Some("0"));
+}

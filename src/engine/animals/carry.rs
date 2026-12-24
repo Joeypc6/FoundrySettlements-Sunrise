@@ -1,5 +1,6 @@
 //! Carrying an animal (spec 5.4). A3.
 
+use crate::core::animals::big_beds;
 use crate::core::animals::butcher::CARRY_Y_OFFSET;
 use crate::core::animals::{TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
 use crate::core::{ColonistId, Pos, Reason};
@@ -51,7 +52,8 @@ pub fn carry(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, to:
                 Some(id) if id != "minecraft:air" && id != "minecraft:cave_air" && id != "minecraft:void_air" => f64::from(pos[1]) + 1.0,
                 _ => f64::from(pos[1]) + 0.05,
             };
-            let _ = animal.teleport_to(host, [f64::from(pos[0]) + 0.5, y, f64::from(pos[2]) + 0.5], None);
+            let big = block_id.as_deref().filter(|id| big_beds::is_big(id)).and_then(|_| crate::engine::big_beds::lay_point(&*host, level, pos));
+            let _ = animal.teleport_to(host, big.unwrap_or([f64::from(pos[0]) + 0.5, y, f64::from(pos[2]) + 0.5]), None);
             let f = super::table::get(animal.id().get());
             if !f.downed && !f.corpse {
                 if let Some(mob) = host.mob(animal) {

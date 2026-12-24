@@ -72,6 +72,8 @@ fn resolve_tag(spec: &str) -> String {
 
 const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/animal_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/medium_animal_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/large_animal_bed.json"),
     include_str!("../../data/foundry_settlements/recipe/animal_sleeping_spot.json"),
     include_str!("../../data/foundry_settlements/recipe/battery_buffer_ulv_1.json"),
     include_str!("../../data/foundry_settlements/recipe/battery_buffer_lv_1.json"),
@@ -101,6 +103,8 @@ const FOUNDRY_RECIPE_JSONS: &[&str] = &[
     include_str!("../../data/foundry_settlements/recipe/prisoner_cot.json"),
     include_str!("../../data/foundry_settlements/recipe/bedroll.json"),
     include_str!("../../data/foundry_settlements/recipe/single_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/stone_single_bed.json"),
+    include_str!("../../data/foundry_settlements/recipe/metal_single_bed.json"),
     include_str!("../../data/foundry_settlements/recipe/hospital_bed.json"),
     include_str!("../../data/foundry_settlements/recipe/sleeping_spot.json"),
     include_str!("../../data/foundry_settlements/recipe/poker_table.json"),
@@ -418,6 +422,8 @@ mod tests {
         let required = [
             prison::PRISONER_COT,
             animals::ANIMAL_BED,
+            animals::big_beds::MEDIUM_BED,
+            animals::big_beds::LARGE_BED,
             furniture::DINING_TABLE,
             recreation::CHAIR,
             lights::TORCH_ITEM,
@@ -427,6 +433,8 @@ mod tests {
             "minecraft:oak_door",
             "minecraft:iron_door",
             "foundry_settlements:single_bed",
+            "foundry_settlements:stone_single_bed",
+            "foundry_settlements:metal_single_bed",
             "foundry_settlements:bedroll",
             "foundry_settlements:sleeping_spot",
             "minecraft:chest",

@@ -236,13 +236,22 @@ pub fn same_block(placed: &str, want: &str) -> bool {
 
 /// Two-part beds (vanilla beds and the 1x2 prisoner's cot, excluding the 1x1 animal bed).
 pub fn is_two_part_bed(block: &str) -> bool {
-    (block.ends_with("_bed") && block != super::animals::ANIMAL_BED) || block == super::prison::PRISONER_COT || matches!(block, "foundry_settlements:sleeping_spot" | "foundry_settlements:bedroll")
+    (block.ends_with("_bed") && block != super::animals::ANIMAL_BED && !super::animals::big_beds::is_big(block)) || block == super::prison::PRISONER_COT || matches!(block, "foundry_settlements:sleeping_spot" | "foundry_settlements:bedroll")
 }
 
 /// Blocks of two halves (doors, beds, tall plants): placed by one item facing the builder's way,
 /// so their facing becomes the builder's turn and their halves are left to the game.
 pub fn two_part(block: &str) -> bool {
     block.ends_with("_door") || is_two_part_bed(block) || ["tall_grass", "large_fern", "sunflower", "lilac", "rose_bush", "peony", "pitcher_plant", "tall_seagrass"].iter().any(|t| block.ends_with(t))
+}
+
+/// Every other cell of a block that takes more than one, with the state property each one gets: a
+/// two-part block's second half, or a big animal bed's other cells.
+pub fn companions(block: &str, at: Pos, turn: Option<u8>) -> Vec<(Pos, &'static str, String)> {
+    if super::animals::big_beds::is_big(block) {
+        return super::animals::big_beds::others(block, at, turn);
+    }
+    second_half(block, at, turn).into_iter().map(|(p, key, value)| (p, key, value.to_owned())).collect()
 }
 
 /// The other half of a two-part block placed at `at` facing the builder's `turn` (0 south, 1 west,
@@ -557,5 +566,21 @@ mod second_half_tests {
         assert_eq!(second_half("foundry_settlements:animal_bed", [3, 64, 5], Some(0)), None);
         assert_eq!(second_half("minecraft:tall_grass", [0, 64, 0], None), Some(([0, 65, 0], "half", "upper")));
         assert_eq!(second_half("minecraft:oak_planks", [0, 64, 0], Some(1)), None);
+    }
+
+    #[test]
+    fn a_big_animal_bed_fills_its_square_behind_the_way_it_faces() {
+        use super::companions;
+        let at = [3, 64, 5];
+        let cells = |turn| companions("foundry_settlements:medium_animal_bed", at, Some(turn)).into_iter().map(|c| (c.0, c.2)).collect::<Vec<_>>();
+        // Facing south (turn 0) the bed lies north of its origin, and so on round: cells 1 and 2.
+        for (turn, right, back) in [(0, [4, 64, 5], [3, 64, 4]), (1, [3, 64, 4], [4, 64, 5]), (2, [2, 64, 5], [3, 64, 6]), (3, [3, 64, 6], [2, 64, 5])] {
+            let found = cells(turn);
+            assert_eq!(found.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["1", "2", "3"], "turn {turn}");
+            assert_eq!([found[0].0, found[1].0], [right, back], "turn {turn}");
+        }
+        assert_eq!(companions("foundry_settlements:large_animal_bed", at, Some(2)).len(), 8);
+        assert!(!super::is_two_part_bed("foundry_settlements:large_animal_bed"));
+        assert_eq!(companions("minecraft:red_bed", at, Some(0)), vec![([3, 64, 6], "part", "head".to_owned())]);
     }
 }

@@ -108,7 +108,9 @@ pub const TOP: f32 = 9.0;
 
 /// How high one lies in a bed, in pixels: the blanket or mattress of its model, below the pillow.
 pub fn top(block: &str) -> f32 {
-    match block.strip_prefix("foundry_settlements:").unwrap_or_default() {
+    // A stone or metal frame lies as high as the wood one.
+    let name = block.strip_prefix("foundry_settlements:").unwrap_or_default();
+    match name.strip_prefix("stone_").or_else(|| name.strip_prefix("metal_")).unwrap_or(name) {
         "sleeping_spot" => 1.0,
         "bedroll" | "double_bedroll_left" | "double_bedroll_right" => 1.5,
         "single_bed" | "double_bed_left" | "double_bed_right" => 6.25,

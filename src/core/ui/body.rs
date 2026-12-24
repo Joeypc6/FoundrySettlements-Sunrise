@@ -549,7 +549,7 @@ fn skills(b: &mut Rows, c: &Colonist) {
     for w in Work::ALL {
         let click = Click::Priority { id: c.id, work: w };
         let act = b.allowed(&click);
-        let row = Row::Skill { name: Txt::from(w.title_line()), level: c.skill(w).min(255) as u8, prio: shown_priority(c, w), xp: c.xp.0[w.index()], act };
+        let row = Row::Skill { name: Txt::from(w.title_line()), level: c.skill(w).min(255) as u8, prio: shown_priority(c, w), xp: c.xp.0[w.index()], act, passion: c.passions.get(w) };
         b.act(row, click);
     }
 }

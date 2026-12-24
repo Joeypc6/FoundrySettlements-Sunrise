@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "WWW",
+    "WWW",
+    "LLL"
+  ],
+  "key": {
+    "W": "#minecraft:wool",
+    "L": "#minecraft:logs"
+  },
+  "result": {
+    "id": "foundry_settlements:large_animal_bed",
+    "count": 1
+  }
+}

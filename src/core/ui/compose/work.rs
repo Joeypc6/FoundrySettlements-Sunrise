@@ -2,6 +2,7 @@
 
 use super::paper::{PX, SIZE};
 use super::{C, Cmd, ColumnScroll, Env, Frame, Target};
+use crate::core::passions::Passion;
 use crate::core::screens::{Screen, work_item};
 use crate::core::ui::ids::Act;
 use crate::core::ui::layout::{ARROW, BUTTON_H, INK, MUTED, OFF, TITLE, button_texture};
@@ -142,6 +143,17 @@ impl C<'_> {
             let area = [x, y, CELL_W, ROW_H];
             let hired = p.hired == Some(i as u8);
             self.work_cell([x + 1.0, y + 1.0, CELL_W - 2.0, ROW_H - 2.0], p.prio[i], simple, p.child, p.cant(i), hired);
+            // A flame at the cell's left edge for a passion, a second at its right when it burns.
+            let flames: &[f32] = match p.passion[i] {
+                Passion::None => &[],
+                Passion::Interested => &[0.0],
+                Passion::Burning => &[0.0, 9.0],
+            };
+            if !p.child && !p.cant(i) {
+                for dx in flames {
+                    self.sprite("flame_small", [x + 1.5 + dx, y + 1.5, 4.0, 6.0]);
+                }
+            }
             let enabled = manage && !p.child && !hired && !p.cant(i);
             let target = Target::Send(self.id(Act::WorkCell, (shown * WORKS + i) as u16));
             let tip = self.hovered(area).then(|| self.cell_tip(manage, simple, p, i));

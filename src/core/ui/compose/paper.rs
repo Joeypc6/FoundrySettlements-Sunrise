@@ -4,6 +4,7 @@
 //! compose: draw commands and hit rectangles, no engine types.
 
 use super::{C, Cmd, Env, Frame, ListInfo, StockFilter, StockSort, Target};
+use crate::core::passions::Passion;
 use crate::core::ui::ids::Act;
 use crate::core::ui::layout::{BAD, BUTTON_H, GOOD, INK, MUTED, OFF, TITLE, strip_step};
 use crate::core::ui::list::{ListGeom, Rect, inside};
@@ -720,7 +721,12 @@ impl C<'_> {
                     }
                 }
             }
-            Row::Skill { name, level, prio, xp, act } => {
+            Row::Skill { name, level, prio, xp, act, passion } => {
+                let (flame, flame_w) = match passion {
+                    Passion::None => (None, 0.0),
+                    Passion::Interested => (Some("flame"), 7.0),
+                    Passion::Burning => (Some("flame_burning"), 11.0),
+                };
                 let tip = Some(self.key("ui.foundry_settlements.body_skill_tip"));
                 self.row_hover(r, index, *act, tip);
                 let s = self.txt(name);
@@ -735,13 +741,21 @@ impl C<'_> {
                         cur_y += LINE_H;
                     }
                     self.text(&lv, x + 2.0, cur_y, INK, false);
-                    let xp_x = x + 2.0 + self.w(&lv) + 8.0;
+                    let mut xp_x = x + 2.0 + self.w(&lv) + 8.0;
+                    if let Some(flame) = flame {
+                        self.sprite(flame, [xp_x - 5.0, cur_y - 1.0, flame_w, 9.0]);
+                        xp_x += flame_w + 1.0;
+                    }
                     self.text(&format!("{xp} xp"), xp_x, cur_y, MUTED, false);
                 } else {
                     let nlines = self.wrap(&s, 130.0);
                     self.draw_lines(&nlines, x + 2.0, y, h, INK);
                     self.text(&lv, x + 140.0, ty, INK, false);
-                    self.text(&format!("{xp} xp"), x + 190.0, ty, MUTED, false);
+                    let after_lv = x + 143.0 + self.w(&lv);
+                    if let Some(flame) = flame {
+                        self.sprite(flame, [after_lv, ty - 1.0, flame_w, 9.0]);
+                    }
+                    self.text(&format!("{xp} xp"), (x + 190.0).max(after_lv + flame_w + 2.0), ty, MUTED, false);
                 }
                 let box_ = [x + w - box_w, y + 1.0, box_w, h - 2.0];
                 self.fill(box_, if *prio == 0 { 0x20000000 } else { 0x40FFD36B });

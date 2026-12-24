@@ -1,0 +1,7 @@
+{
+  "parent": "foundry_settlements:block/single_bed_head",
+  "textures": {
+    "wood": "foundry_settlements:block/bed_stone",
+    "particle": "foundry_settlements:block/bed_stone"
+  }
+}

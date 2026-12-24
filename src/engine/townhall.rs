@@ -308,8 +308,10 @@ fn place_decision(host: &mut dyn ServerHost, event: &mut EntityPlaceEvent) -> Fl
         refuse(host, uuid, paused_message());
         return Flow::Cancel;
     }
-    if !may(host, uuid, pos, Action::PlaceBlocks) {
-        refuse(host, uuid, tr!("message.foundry_settlements.claimed_place", "This land belongs to %s.", owner_name(pos)));
+    // A big bed covers more than the clicked cell.
+    let cells = super::big_beds::cells_of_state(&*host, event.state, pos).unwrap_or_else(|| vec![pos]);
+    if let Some(&cell) = cells.iter().find(|&&cell| !may(host, uuid, cell, Action::PlaceBlocks)) {
+        refuse(host, uuid, tr!("message.foundry_settlements.claimed_place", "This land belongs to %s.", owner_name(cell)));
         return Flow::Cancel;
     }
     if uuid != FAKE_UUID && super::huts::building_of(event.state).is_some() {

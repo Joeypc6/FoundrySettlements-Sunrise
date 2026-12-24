@@ -64,6 +64,16 @@
     "foundry_settlements:uranium_chair",
     "foundry_settlements:uranium_dining_table",
     "foundry_settlements:silver_chair",
-    "foundry_settlements:silver_dining_table"
+    "foundry_settlements:silver_dining_table",
+    "foundry_settlements:stone_single_bed",
+    "foundry_settlements:stone_double_bed_left",
+    "foundry_settlements:stone_double_bed_right",
+    "foundry_settlements:stone_royal_bed_left",
+    "foundry_settlements:stone_royal_bed_right",
+    "foundry_settlements:metal_single_bed",
+    "foundry_settlements:metal_double_bed_left",
+    "foundry_settlements:metal_double_bed_right",
+    "foundry_settlements:metal_royal_bed_left",
+    "foundry_settlements:metal_royal_bed_right"
   ]
 }

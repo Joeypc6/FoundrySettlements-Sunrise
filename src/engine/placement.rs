@@ -169,7 +169,7 @@ fn needed_cells(bp: &Blueprint, origin: Pos, rot: u8, plot: (Pos, Pos)) -> Vec<P
         occupied.push(at);
         set.insert(at);
         let turn = part.facing.map(|f| (f + rot) % 4);
-        if let Some((other, _, _)) = blueprint::second_half(&part.block, at, turn) {
+        for (other, _, _) in blueprint::companions(&part.block, at, turn) {
             min_y = min_y.min(other[1]);
             occupied.push(other);
             set.insert(other);

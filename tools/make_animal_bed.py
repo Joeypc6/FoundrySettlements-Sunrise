@@ -212,16 +212,143 @@ def cushion_elements(n, rim_key, cloth_key):
             add_piece(layer_min, layer_max - ring_width, layer_min + ring_width, layer_max - 2)
             add_piece(layer_max - ring_width, layer_max - ring_width, layer_max, layer_max - 2)
 
-    ring_layer(3.5, 4.5, bottom_width, 1)
-    ring_layer(4.5, 6.2, middle_width, 0)
-    ring_layer(6.2, 7.0, top_width, 1, top=True)
-    center = box((inner_min, 1.5, inner_min), (inner_max, 3.5, inner_max), cloth_key)
+    ring_layer(0, 3.0, bottom_width, 1)
+    ring_layer(3.0, 4.7, middle_width, 0)
+    ring_layer(4.7, 5.5, top_width, 1, top=True)
+    center = box((inner_min, 0, inner_min), (inner_max, 2.0, inner_max), cloth_key)
     center["faces"]["up"]["uv"] = [0, 0, min(16, inner_max - inner_min), min(16, inner_max - inner_min)]
     elements.append(center)
     center_top = center["to"][1]
     rim_top = max(el["to"][1] for el in elements if el["faces"]["up"]["texture"] in {f"#{rim_key}", "#rim_top"})
-    assert center_top == 3.5 and rim_top > center_top, "cushion center must stay at y=3.5 below the raised rim"
+    assert center_top == 2.0 and rim_top > center_top, "cushion center must stay at y=2 below the raised rim"
     return elements
+
+
+def front_offset(front, index, n):
+    """Cell offset of `index` from the origin cell; mirrors core/bed_place.rs with extend = opposite(front)."""
+    right, forward = index % n, index // n
+    return {"south": (right, -forward), "west": (forward, -right),
+            "north": (-right, forward), "east": (-forward, right)}[front]
+
+
+def cell_position(front, index, n):
+    dx, dz = front_offset(front, index, n)
+    cells = [front_offset(front, i, n) for i in range(n * n)]
+    return dx - min(c[0] for c in cells), dz - min(c[1] for c in cells)
+
+
+def slice_cell(parts, col, row):
+    """The part of a whole-bed model inside one block, in that block's coordinates."""
+    out = []
+    for part in parts:
+        lo, hi = list(part["from"]), list(part["to"])
+        cut = {}
+        for axis, base, low_side, high_side in ((0, col * 16, "west", "east"), (2, row * 16, "north", "south")):
+            cut[low_side] = lo[axis] < base
+            cut[high_side] = hi[axis] > base + 16
+            lo[axis] = max(lo[axis], base) - base
+            hi[axis] = min(hi[axis], base + 16) - base
+        if lo[0] >= hi[0] or lo[2] >= hi[2]:
+            continue
+        faces = {side: {"texture": spec["texture"]} for side, spec in part["faces"].items() if not cut.get(side)}
+        out.append({"from": lo, "to": hi, "faces": faces})
+    return out
+
+
+def shrink(parts, n):
+    """The whole bed scaled into one block, for the item model."""
+    out = []
+    for part in parts:
+        lo, hi = list(part["from"]), list(part["to"])
+        for axis in (0, 2):
+            lo[axis] = round(lo[axis] / n, 4)
+            hi[axis] = round(hi[axis] / n, 4)
+        faces = {side: {"texture": spec["texture"]} for side, spec in part["faces"].items()}
+        out.append({"from": lo, "to": hi, "faces": faces})
+    return out
+
+
+def save_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\r\n") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+
+
+FRONTS = ("north", "east", "south", "west")
+SIZES = {
+    "medium": (2, {"pattern": ["WPW", "WWW", "PPP"], "key": {"W": "#minecraft:wool", "P": "#minecraft:planks"}}),
+    "large": (3, {"pattern": ["WWW", "WWW", "LLL"], "key": {"W": "#minecraft:wool", "L": "#minecraft:logs"}}),
+}
+
+
+def write_big(name, n, recipe, textures):
+    block_id = f"{name}_animal_bed"
+    whole = cushion_elements(n, "rim", "cloth")
+    assets = os.path.join(ROOT, "assets", NS)
+    data = os.path.join(ROOT, "data", NS)
+    models = {}
+    for row in range(n):
+        for col in range(n):
+            model = f"{block_id}_{col}_{row}"
+            models[(col, row)] = model
+            save_json(os.path.join(assets, "models", "block", f"{model}.json"),
+                      {"parent": "minecraft:block/block", "textures": textures, "elements": slice_cell(whole, col, row)})
+    variants, shapes = {}, {}
+    for front in FRONTS:
+        for index in range(n * n):
+            cell = cell_position(front, index, n)
+            variants[f"facing={front},index={index}"] = {"model": f"{NS}:block/{models[cell]}"}
+            shapes[f"{front},{index}"] = [[v / 16 for v in (*p["from"], *p["to"])] for p in slice_cell(whole, *cell)]
+    save_json(os.path.join(assets, "blockstates", f"{block_id}.json"), {"variants": variants})
+    save_json(os.path.join(assets, "models", "item", f"{block_id}.json"),
+              {"parent": "minecraft:block/block", "textures": textures, "elements": shrink(whole, n)})
+    save_json(os.path.join(assets, "items", f"{block_id}.json"),
+              {"model": {"type": "minecraft:model", "model": f"{NS}:item/{block_id}"}})
+    save_json(os.path.join(data, "sunrise", "block", f"{block_id}.json"), {
+        "template": "minecraft:white_glazed_terracotta",
+        "properties": {"hardness": 2.0, "explosion_resistance": 3.0, "sounds": "minecraft:white_wool",
+                       "occludes": False, "push_reaction": "POPPED"},
+        "state_properties": {"index": {"type": "enum", "values": [str(i) for i in range(n * n)]}},
+        "default_state": {"index": "0"},
+        "shapes": {"properties": ["facing", "index"], "values": shapes},
+    })
+    save_json(os.path.join(data, "recipe", f"{block_id}.json"), {
+        "type": "minecraft:crafting_shaped", "category": "decorations", **recipe,
+        "result": {"id": f"{NS}:{block_id}", "count": 1}})
+    save_json(os.path.join(data, "loot_table", "blocks", f"{block_id}.json"), {
+        "type": "minecraft:block",
+        "pools": [{
+            "rolls": 1,
+            "entries": [{
+                "type": "minecraft:item", "name": f"{NS}:{block_id}",
+                "condition": {"type": "minecraft:match_block", "blocks": f"{NS}:{block_id}", "state": {"index": "0"}},
+            }],
+            "condition": {"type": "minecraft:survives_explosion"},
+        }],
+        "random_sequence": f"{NS}:blocks/{block_id}",
+    })
+
+
+def render_sizes(path):
+    """1x1, 2x2 and 3x3 side by side at one scale."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("cot_preview", os.path.join(ROOT, "tools", "make_prisoner_cot.py"))
+    cot = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cot)
+    load = lambda name: Image.open(os.path.join(ROOT, "assets", NS, "textures", "block", f"{name}.png")).convert("RGBA")
+    textures = {"rim": load("animal_bed_rim"), "rim_top": load("animal_bed_rim_top"), "cloth": load("animal_bed_center")}
+    sheet = Image.new("RGBA", (1300, 420), (139, 139, 139, 255))
+    draw = ImageDraw.Draw(sheet)
+    x = 10
+    for n, label, width in ((1, "animal bed 1x1", 240), (2, "medium animal bed 2x2", 420), (3, "large animal bed 3x3", 600)):
+        draw.text((x + 8, 10), label, fill=(20, 20, 20, 255))
+        image = cot.render_iso(cushion_elements(n, "rim", "cloth"), textures, size=width, yaw_deg=225, pitch_deg=35,
+                               scale=8.0, center=(8 * n, 3.0, 8 * n))
+        sheet.alpha_composite(image, (x, (420 - width) // 2 if width < 420 else -90))
+        x += width + 10
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    sheet.convert("RGB").save(path, optimize=True)
 
 
 def render_cushion_options(path):
@@ -309,6 +436,10 @@ def main():
     with open(block_path, "w", encoding="utf-8", newline="\r\n") as fh:
         json.dump(block, fh, indent=2)
         fh.write("\n")
+
+    for name, (n, recipe) in SIZES.items():
+        write_big(name, n, recipe, model["textures"])
+    render_sizes(os.path.join(ROOT, "docs", "art", "animal-beds-600.png"))
 
 
 if __name__ == "__main__":

@@ -28,6 +28,9 @@ pub const BAD: u32 = 0xFF9B1C1C;
 
 /// A texture file under `textures/gui/window/` and its size in pixels.
 pub const TEXTURES: &[(&str, [f32; 2])] = &[
+    ("flame", [7.0, 9.0]),
+    ("flame_burning", [11.0, 9.0]),
+    ("flame_small", [4.0, 6.0]),
     ("happy_icon", [16.0, 16.0]),
     ("satisfied_icon", [16.0, 16.0]),
     ("unsatisfied_icon", [16.0, 16.0]),

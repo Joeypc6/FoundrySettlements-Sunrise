@@ -218,6 +218,8 @@ pub fn is_furniture(item: &str) -> bool {
             | "butcher_table"
             | "ice_box"
             | "animal_bed"
+            | "medium_animal_bed"
+            | "large_animal_bed"
             | "feed_trough"
             | "bookshelf"
             | "lectern"
@@ -300,6 +302,8 @@ pub fn listed(item: &str) -> Option<u32> {
         "foundry_settlements:butcher_table" => 35,
         "foundry_settlements:ice_box" => 45,
         "foundry_settlements:animal_bed" | "minecraft:chest" | "minecraft:barrel" => 20,
+        "foundry_settlements:medium_animal_bed" => 35,
+        "foundry_settlements:large_animal_bed" => 60,
         i if short(i).ends_with("_bed") => 35,
         "minecraft:experience_bottle" => 40,
         "minecraft:shield" => 45,

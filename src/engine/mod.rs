@@ -11,6 +11,7 @@ pub mod animals;
 pub mod ae2;
 pub mod battery;
 pub mod bench;
+pub mod big_beds;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
@@ -259,6 +260,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     build_contribution::register(r);
     placement::register(r);
     double_bed::register(r);
+    big_beds::register(r);
     deconstruct::register(r);
     zone_tool::register(r);
     stack_limits::register(r);

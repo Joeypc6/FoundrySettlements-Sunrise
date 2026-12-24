@@ -1,0 +1,7 @@
+{
+  "parent": "foundry_settlements:item/double_bed",
+  "textures": {
+    "wood": "foundry_settlements:block/bed_stone",
+    "particle": "foundry_settlements:block/bed_stone"
+  }
+}

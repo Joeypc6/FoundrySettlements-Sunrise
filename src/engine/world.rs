@@ -2871,6 +2871,13 @@ impl World for SunriseWorld<'_, '_> {
         super::animals::butcher::slaughter(self, c, e)
     }
 
+    fn animal_hitbox(&self, handle: u64) -> Option<[f32; 2]> {
+        let entity = self.creature(handle)?;
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        entity.dimensions(host).map(|[width, height]| [width as f32, height as f32])
+    }
+
     fn carry_animal(&mut self, c: ColonistId, handle: u64, to: Option<Pos>) -> Result<(), Reason> {
         let e = self.animal(handle)?;
         super::animals::carry::carry(self, c, e, to)

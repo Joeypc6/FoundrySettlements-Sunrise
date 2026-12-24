@@ -246,7 +246,7 @@ pub fn leaves_rubble(id: &str) -> bool {
 /// half, a wall torch): they are set in their exact state.
 pub fn set_directly(p: &Placing) -> bool {
     const SHAPED: [&str; 8] = ["_stairs", "_slab", "_trapdoor", "_fence", "_fence_gate", "_wall", "_pane", "_bars"];
-    p.block != p.item || !p.props.is_empty() || blueprint::two_part(p.block) || SHAPED.iter().any(|s| p.block.ends_with(s))
+    p.block != p.item || !p.props.is_empty() || blueprint::two_part(p.block) || super::animals::big_beds::is_big(p.block) || SHAPED.iter().any(|s| p.block.ends_with(s))
 }
 
 /// Puts one block up as MineColonies' builders do. A building's cell is cleared first. A shaped block
