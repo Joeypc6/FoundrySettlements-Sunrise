@@ -154,19 +154,17 @@ fn holding_the_stores_sacks_them_and_only_then_is_anything_taken() {
 }
 
 #[test]
-fn fewer_than_half_standing_rally_and_retreat_with_nothing() {
+fn a_party_with_nobody_left_standing_retreats_with_nothing() {
     let (mut camps, mut m) = field(3);
     let ready = battle(&camps).ready_at;
-    let first = camps[0].colonists[0].id;
-    camps[0].rt.downed.push(first);
+    for k in 0..2 {
+        let id = camps[0].colonists[k].id;
+        camps[0].rt.downed.push(id);
+    }
     settle(&mut camps, &mut m, ready);
-    assert_eq!(
-        raid(&camps).phase,
-        PvpPhase::Arrived,
-        "two of three still stand"
-    );
-    let second = camps[0].colonists[1].id;
-    camps[0].rt.downed.push(second);
+    assert_eq!(raid(&camps).phase, PvpPhase::Arrived, "one still stands");
+    let last = camps[0].colonists[2].id;
+    camps[0].rt.downed.push(last);
     settle(&mut camps, &mut m, ready + 20);
     assert_eq!(raid(&camps).phase, PvpPhase::Returning);
     assert_nothing_taken(&camps, &m);
@@ -178,6 +176,16 @@ fn fewer_than_half_standing_rally_and_retreat_with_nothing() {
         noted(&camps[1], "message.foundry_settlements.pvp_driven_off"),
         1
     );
+}
+
+#[test]
+fn a_large_party_gives_up_under_a_tenth_standing() {
+    let (mut camps, _) = field(2);
+    camps[0].pvp.outgoing.as_mut().unwrap().battle.initial = 20;
+    assert!(!pvp_battle::beaten(&camps[0]), "two of twenty are a tenth");
+    let id = camps[0].colonists[0].id;
+    camps[0].rt.downed.push(id);
+    assert!(pvp_battle::beaten(&camps[0]));
 }
 
 #[test]

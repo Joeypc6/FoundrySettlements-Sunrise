@@ -103,7 +103,7 @@ pub struct SiegeRt {
     stuck: HashMap<u128, (u64, Vec3)>,
 }
 
-/// Whether fewer than half of the party still stand: it rallies and retreats.
+/// The mob raid's end condition: nobody, or under a tenth of the party, still stands.
 pub(super) fn beaten(camp: &Camp) -> bool {
     let Some(raid) = camp
         .pvp
@@ -119,7 +119,7 @@ pub(super) fn beaten(camp: &Camp) -> bool {
     } else {
         raid.battle.initial as usize
     };
-    standing == 0 || standing * 2 < initial
+    standing == 0 || standing < initial / 10
 }
 
 /// The party members on their feet.
