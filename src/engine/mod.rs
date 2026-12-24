@@ -86,6 +86,7 @@ pub mod huts;
 pub mod infest;
 pub mod jade;
 pub mod keys;
+pub mod lids;
 pub mod frontier;
 pub mod lights;
 pub mod map;
@@ -395,6 +396,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     event_structures::run_queued_functions(host);
     resync::tick(host);
     screens::flush(host, time);
+    lids::tick(host, level, time);
     let day = level.day_time(&*host).unwrap_or(0).rem_euclid(24000);
     let night = (13000..23000).contains(&day);
     let mut village_writes = Vec::new();

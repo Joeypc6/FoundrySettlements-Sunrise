@@ -1504,6 +1504,9 @@ impl SunriseWorld<'_, '_> {
         for i in emptied.into_iter().rev() {
             cargo.stacks.remove(i);
         }
+        if moved > 0 {
+            super::lids::used(host, level, to, self.time);
+        }
         Ok(moved)
     }
 
@@ -1570,6 +1573,9 @@ impl SunriseWorld<'_, '_> {
                     moved += got;
                     left -= got;
                 }
+            }
+            if moved > 0 {
+                super::lids::used(host, level, from, self.time);
             }
         }
         Ok(moved)
@@ -2218,9 +2224,13 @@ impl World for SunriseWorld<'_, '_> {
             return Err(Reason::Refused("no container takes a body part".into()));
         }
         let cap = self.level.capability(host, &ITEMS, to, direction(Face::Up)).ok_or(Reason::NoStation)?;
-        Ok(transfer_overflow(cargo, index, |res, count| {
+        let moved = transfer_overflow(cargo, index, |res, count| {
             host.transaction(|h, tx| cap.insert(h, tx, res, count).map_err(|_| ())).unwrap_or(0)
-        }))
+        });
+        if moved > 0 {
+            super::lids::used(host, self.level, to, self.time);
+        }
+        Ok(moved)
     }
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
@@ -2939,6 +2949,9 @@ impl World for SunriseWorld<'_, '_> {
             data.pack_key = key;
             let _ = super::animals::write(host, e, &data);
         }
+        if moved > 0 {
+            super::lids::used(host, level, from, self.time);
+        }
         Ok(moved)
     }
 
@@ -2971,6 +2984,9 @@ impl World for SunriseWorld<'_, '_> {
         }
         if !leftover.is_empty() {
             self.cargo.insert(data.pack_key, super::state::Cargo { stacks: leftover, ..Default::default() });
+        }
+        if moved > 0 {
+            super::lids::used(host, level, to, self.time);
         }
         Ok(moved)
     }

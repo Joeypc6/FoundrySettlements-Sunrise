@@ -952,6 +952,7 @@ impl Hooks for Mod {
         engine::village_infect::reset();
         engine::village_extras::reset();
         engine::food::reset();
+        engine::lids::reset();
         engine::build_contribution::reset();
         engine::crops::reset();
     }
