@@ -1218,6 +1218,8 @@ pub trait World {
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// `take`, but only stacks without component changes.
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.take(c, from, face, item, n) }
+    /// Takes out of a mod machine's own slots, past its automation rules, as a player's hand does.
+    fn take_by_hand(&mut self, _c: ColonistId, _from: Pos, _item: &str, _n: u32) -> Result<u32, Reason> { Ok(0) }
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// `put`, one item to an empty slot (the energizing orb counts slots); a world without slots just puts.

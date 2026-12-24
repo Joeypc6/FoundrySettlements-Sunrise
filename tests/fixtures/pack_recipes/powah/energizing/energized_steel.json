@@ -1,0 +1,12 @@
+{
+ "type": "powah:energizing",
+ "ingredients": [
+  "#c:ingots/iron",
+  "#c:ingots/gold"
+ ],
+ "energy": 10000,
+ "result": {
+  "id": "powah:steel_energized",
+  "count": 2
+ }
+}

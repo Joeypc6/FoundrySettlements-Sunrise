@@ -1448,7 +1448,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
 }
 
 /// Uses a stack has left; `None` for one that does not wear out.
-fn uses_left(host: &dyn Host, res: &ItemResource) -> Option<u32> {
+pub(super) fn uses_left(host: &dyn Host, res: &ItemResource) -> Option<u32> {
     let max = match res.value(host, &ComponentId::new("minecraft:max_damage")?) {
         Some(Tag::Int(n)) => u32::try_from(n).ok()?,
         _ => return None,
@@ -1468,43 +1468,7 @@ impl SunriseWorld<'_, '_> {
         let host = &mut **self.host.get_mut();
         let cap = level.capability(host, &ITEMS, to, direction(face)).ok_or(Reason::NoStation)?;
         let cargo = self.cargo.entry(uuid).or_default();
-        let mut moved = 0;
-        let mut emptied = Vec::new();
-        for (i, stack) in cargo.stacks.iter_mut().enumerate() {
-            if moved >= n {
-                break;
-            }
-            if super::state::logical_item_id(host, &ItemResource::of(stack)).as_deref() != Some(item) {
-                continue;
-            }
-            let res = ItemResource::of(stack);
-            let want = (n - moved).min(stack.count());
-            let got = host.transaction(|h, tx| {
-                if !apart {
-                    return cap.insert(h, tx, &res, want).map_err(|_| ());
-                }
-                let mut got = 0;
-                for slot in 0..cap.size(h) {
-                    if got < want && cap.amount(h, slot) == 0 {
-                        got += cap.insert_at(h, tx, slot, &res, 1).map_err(|_| ())?;
-                    }
-                }
-                Ok::<u32, ()>(got)
-            }).unwrap_or(0);
-            if got > 0 {
-                moved += got;
-                // `set_count(0)` is refused (a stack is never empty): drop the stack instead.
-                if got >= stack.count() {
-                    emptied.push(i);
-                } else {
-                    let _ = stack.set_count(stack.count() - got);
-                }
-            }
-        }
-        for i in emptied.into_iter().rev() {
-            cargo.stacks.remove(i);
-        }
-        Ok(moved)
+        Ok(super::item_slots::put_into(host, &cap, cargo, item, n, apart))
     }
 
     fn contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
@@ -1538,41 +1502,9 @@ impl SunriseWorld<'_, '_> {
         let level = self.level;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let cargo = self.cargo.entry(uuid).or_default();
-        let mut moved = 0;
-        {
-            let host = &mut **self.host.get_mut();
-            let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
-            let mut left = n;
-            // Clean pieces first, tainted armour only when no other is left.
-            let mut order: Vec<_> = (0..cap.size(host)).collect();
-            if sturdy {
-                order.sort_by_cached_key(|&i| std::cmp::Reverse(cap.resource(host, i).and_then(|res| uses_left(host, &res))));
-            }
-            for (tainted, i) in [false, true].into_iter().flat_map(|t| order.iter().map(move |&i| (t, i))) {
-                if left == 0 {
-                    break;
-                }
-                let Some(res) = cap.resource(host, i) else { continue };
-                if plain && !res.to_stack(1).is_some_and(|s| super::loom::is_plain(&s)) { continue; }
-                if worn && !res.to_stack(1).is_some_and(|s| s.is_damaged()) { continue; }
-                if super::state::logical_item_id(host, &res).as_deref() != Some(item) || stack_quality::resource_tainted(&res) != tainted {
-                    continue;
-                }
-                let want = left.min(cargo.inv_free(&*host, &res));
-                if want == 0 { continue; }
-                let taken = host.transaction(|h, tx| {
-                    let got = cap.extract_at(h, tx, i, &res, want).map_err(|_| ())?;
-                    if got == 0 { return Ok(None); }
-                    res.to_stack(got).map(Some).ok_or(())
-                });
-                if let Ok(Some(stack)) = taken {
-                    let got = cargo.inv_add(&*host, &stack);
-                    moved += got;
-                    left -= got;
-                }
-            }
-        }
-        Ok(moved)
+        let host = &mut **self.host.get_mut();
+        let cap = level.capability(host, &ITEMS, from, direction(face)).ok_or(Reason::NoStation)?;
+        Ok(super::item_slots::take_from(host, &cap, cargo, item, n, plain, worn, sturdy))
     }
 
     /// The whole shot; only valid outside any host transaction.
@@ -2223,6 +2155,14 @@ impl World for SunriseWorld<'_, '_> {
 
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {
         self.take_matching(c, from, face, item, n, false, false, false)
+    }
+
+    fn take_by_hand(&mut self, c: ColonistId, from: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let level = self.level;
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let host = &mut **self.host.get_mut();
+        Ok(super::item_slots::take_by_hand(host, level, from, cargo, item, n))
     }
 
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> {

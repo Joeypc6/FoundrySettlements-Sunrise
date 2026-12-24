@@ -455,7 +455,7 @@ fn made(ingredient: Ingredient, amount: Option<u64>) -> Output {
 }
 
 // A missing count is 1: ae2-sunrise src/inscriber.rs:71 and src/world.rs:397.
-fn item_result(result: Option<&Value>) -> Output {
+pub(crate) fn item_result(result: Option<&Value>) -> Output {
     let ingredient = item_ingredient(result.and_then(|r| r.get("id")));
     let amount = match result.and_then(|r| r.get("count")) {
         Some(count) => count.as_u64(),
@@ -485,7 +485,7 @@ fn namespaced(id: &str) -> Option<String> {
     (!namespace.is_empty() && !path.is_empty()).then(|| id.to_owned())
 }
 
-fn item_ingredient(value: Option<&Value>) -> Ingredient {
+pub(crate) fn item_ingredient(value: Option<&Value>) -> Ingredient {
     ingredient(value, "item", &Ingredient::ItemTag, &|id| {
         Ingredient::Item {
             id,

@@ -873,7 +873,7 @@ fn machine_run_cmd(host: &mut dyn ServerHost, source: &CommandSource, recipe: &s
             Err(BatchError::Missing) => tr!("message.foundry_settlements.machine_missing", "The stores lack an ingredient."),
             Err(BatchError::NoMachine) => tr!("message.foundry_settlements.machine_none", "The colony has no machine for that recipe."),
             Err(BatchError::TooMany) => tr!("message.foundry_settlements.machine_too_many", "Too many machine batches are open."),
-            Err(BatchError::TooLarge) => tr!("message.foundry_settlements.machine_too_large", "That is more than one stack per slot."),
+            Err(BatchError::TooLarge) => tr!("message.foundry_settlements.machine_too_large", "The machine's slots cannot hold that many."),
             Err(BatchError::UnknownRecipe | BatchError::NotAMachine | BatchError::Unsupported) => tr!("message.foundry_settlements.machine_recipe", "That recipe cannot be run in a machine."),
         }]
     })
