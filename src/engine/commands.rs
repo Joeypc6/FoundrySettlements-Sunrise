@@ -212,10 +212,23 @@ fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl F
 
 fn debug_press(host: &mut dyn ServerHost, source: &CommandSource, button: &str, nth: usize) -> Answer {
     let uuid = player_of(source)?.uuid();
-    if !super::screens::debug_press(host, uuid, button, nth) {
+    if !super::screens::debug_press(host, uuid, |clicks| super::screens::named_row(clicks, button, nth)) {
         return fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", button.to_owned()));
     }
     say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", button.to_owned()));
+    Ok(1)
+}
+
+fn debug_pick(host: &mut dyn ServerHost, source: &CommandSource, entry: String) -> Answer {
+    let uuid = player_of(source)?.uuid();
+    let row = |clicks: &[crate::core::screens::Click]| {
+        let at = clicks.iter().position(|click| matches!(click, crate::core::screens::Click::BuildSelect { entry_id } if *entry_id == entry))?;
+        u16::try_from(at).ok()
+    };
+    if !super::screens::debug_press(host, uuid, row) {
+        return fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", entry.clone()));
+    }
+    say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", entry.clone()));
     Ok(1)
 }
 
@@ -3380,6 +3393,10 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug press <button:word>", 2).executes(|host, source, cmd| debug_press(host, source, word(cmd, "button").unwrap_or_default(), 0)),
         Command::op("foundry debug press <button:word> <nth:integer(0,99)>", 2).executes(|host, source, cmd| {
             debug_press(host, source, word(cmd, "button").unwrap_or_default(), int(cmd, "nth").unwrap_or(0).max(0) as usize)
+        }),
+        // Ids keep `__` for `:`, as in `foundry machine`.
+        Command::op("foundry debug pick <entry:word>", 2).executes(|host, source, cmd| {
+            debug_pick(host, source, word(cmd, "entry").unwrap_or_default().replace("__", ":"))
         }),
         Command::op("foundry debug queue <topic:word>", 2).executes(|host, source, cmd| {
             let topic = word(cmd, "topic").unwrap_or_default().to_owned();

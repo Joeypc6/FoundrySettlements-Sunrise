@@ -1068,11 +1068,11 @@ fn handle_gear_slot(
 }
 
 /// `/foundry debug press`: presses the `nth` button named `name` of `uuid`'s open window, as a real press would.
-pub(crate) fn debug_press(host: &mut dyn ServerHost, uuid: u128, name: &str, nth: usize) -> bool {
+pub(crate) fn debug_press(host: &mut dyn ServerHost, uuid: u128, find: impl FnOnce(&[Click]) -> Option<u16>) -> bool {
     let row = with_state(|s| {
         let open = s.screens.get(&uuid)?;
         let targets = match &open.shown { Shown::Window(targets) | Shown::CargoWindow(targets, _) | Shown::Seller(targets, _) => targets };
-        named_row(&targets.rows, name, nth)
+        find(&targets.rows)
     });
     let Some(row) = row else { return false };
     window_button(host, uuid, Id::new(ui::ids::Act::PaperRow, row).encode());
