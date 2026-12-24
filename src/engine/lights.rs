@@ -541,10 +541,11 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         let live: std::collections::HashSet<u128> = snap.offhands.iter().map(|(u, _)| *u).collect();
         map.retain(|u, _| live.contains(u));
         for (uuid, want) in snap.offhands {
-            let prev = map.get(&uuid).copied().flatten();
-            if prev == want {
+            let seen = map.get(&uuid).copied();
+            if seen == Some(want) {
                 continue;
             }
+            let prev = seen.flatten();
             let Some(living) = level.entity_by_uuid(&*host, EntityUuid(uuid)).and_then(|e| host.living(e)) else {
                 continue;
             };
@@ -569,8 +570,8 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                     }
                 }
                 None => {
-                    // Clear only if offhand still holds the light item we equipped.
-                    if prev.is_some() && current_id.as_deref() == prev {
+                    // A colonist's off-hand light is always ours, also one saved before a restart.
+                    if current_id.as_deref().is_some_and(|id| lights::item_light_level(id) > 0) {
                         living.set_equipment(host, EquipmentSlot::OffHand, None).is_ok()
                     } else {
                         true

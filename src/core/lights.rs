@@ -481,10 +481,10 @@ pub fn colonist_carried_light(camp: &Camp, c: &Colonist, w: &dyn World) -> Optio
     let night = w.is_night();
     let ambient = w.colonist_pos(c.id).and_then(|p| w.light_level(block_of(p)));
     let gear = w.equipment(c.id);
+    // The off hand's light is the one this pass put there (hand_use.rs): counted, it kept the torch lit all day.
     let held_item = gear
         .get(&Slot::MainHand)
         .filter(|id| item_light_level(id) > 0)
-        .or_else(|| gear.get(&Slot::OffHand).filter(|id| item_light_level(id) > 0))
         .map(String::as_str);
     let cargo = w.cargo(c.id);
     let cargo_light = cargo
@@ -1249,6 +1249,18 @@ mod tests {
         assert_eq!(guard_c.carried_light, TORCH_LEVEL);
         assert!(idle_c.thoughts.list.iter().any(|t| t.key == "in_darkness"), "idle colonist in dark should get in_darkness thought");
         assert!(!guard_c.thoughts.list.iter().any(|t| t.key == "in_darkness"), "guard with night torch should not get in_darkness thought");
+    }
+
+    #[test]
+    fn the_torch_the_pass_put_in_the_off_hand_goes_out_by_day() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        let guard = camp.recruit(1, "Guard", 0).unwrap();
+        camp.colonists[0].hired = Some(Work::Guard);
+        let mut w = LightWorld::new(false, 15);
+        w.positions.insert(guard, [0.5, 64.0, 0.5]);
+        w.gear.entry(guard).or_default().insert(Slot::OffHand, TORCH_ITEM.into());
+        camp.refresh_carried_lights(&w);
+        assert_eq!((camp.colonists[0].carried_light, camp.colonists[0].carried_light_item), (0, None));
     }
 
     #[test]
