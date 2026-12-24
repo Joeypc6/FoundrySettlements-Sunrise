@@ -168,7 +168,12 @@ fn shared_station(b: &mut Rows<'_>, c: &Colonist) -> bool {
         return false;
     }
     let text = Txt::from(line!("ui.foundry_settlements.social_station_wait", "With %s at %s %s %s", other.name.clone(), at[0], at[1], at[2]));
-    if !push_row(b, Row::text(text, Tone::Bad)) || !button_row(b, Txt::key("screen.foundry_settlements.work_tab"), None, Click::Open(Screen::Work)) {
+    let split = Click::Schedule(crate::core::schedule::Change::Split { day: c.id, night: other.id });
+    let split_tip = Some(Txt::key("ui.foundry_settlements.schedule_split_tip"));
+    if !push_row(b, Row::text(text, Tone::Bad))
+        || !button_row(b, Txt::key("ui.foundry_settlements.schedule_split"), split_tip, split)
+        || !button_row(b, Txt::key("screen.foundry_settlements.work_tab"), None, Click::Open(Screen::Work))
+    {
         return false;
     }
     match camp.workplaces.iter().find(|w| w.station == at) {
@@ -511,6 +516,19 @@ mod tests {
         assert!(texts.iter().any(|s| s == "With Bram at 3 64 3"), "{texts:?}");
         assert!(texts.iter().any(|s| s.ends_with(" - wanted the same station")), "{texts:?}");
         assert!(row_of(&t, &Click::Open(Screen::Work)).is_some());
+    }
+
+    #[test]
+    fn a_station_dispute_can_be_ended_with_separate_shifts() {
+        use crate::core::schedule::{Change, Preset};
+        let (mut camp, ids) = social_camp(&["Alda", "Bram"]);
+        camp.colonists[0].bonds.note_station(ids[1].0, [3, 64, 3], 100);
+        let (_, t) = built(&camp, screen(ids[0]), &Live::default());
+        let click = Click::Schedule(Change::Split { day: ids[0], night: ids[1] });
+        assert!(row_of(&t, &click).is_some());
+        assert_eq!(crate::core::screens::apply(&mut camp, screen(ids[0]), &click, false), Some(screen(ids[0])));
+        assert_eq!(camp.colonists[0].day_plan, Preset::DayShift.plan());
+        assert_eq!(camp.colonists[1].day_plan, Preset::NightShift.plan());
     }
 
     #[test]

@@ -486,6 +486,7 @@ pub enum Body {
     // KIDNAP K7b (end)
     /// The work priority grid (`work.rs`).
     Work(super::work::WorkView),
+    Schedule(super::schedule::ScheduleView),
     Activity(PaperView),
     Build(PaperView),
     BuildPalette(BuildPalette),
@@ -526,7 +527,7 @@ impl Body {
             Body::Hut(_) => Some(Window::Hut),
             Body::Colonist(_) => Some(Window::Body),
             Body::Build(_) | Body::BuildPalette(_) => Some(Window::Build),
-            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Some(Window::Colony),
+            Body::Stock(_) | Body::Zones(_) | Body::Trade(_) | Body::Operations(_) | Body::Bench(_) | Body::Work(_) | Body::Schedule(_) | Body::Activity(_) | Body::Rooms(_) | Body::Overview(_) | Body::Citizens(_) | Body::Permissions(_) | Body::Orders(_) | Body::Requests(_) | Body::Research(_) => Some(Window::Colony),
             Body::Prison(_) | Body::Arrest(_) | Body::Factions(_) | Body::Letter(_) | Body::Person(_) | Body::BatteryBuffer(_) => None,
         }
     }
@@ -569,6 +570,7 @@ impl View {
             Body::Factions(f) => f.pane_rows(),
             // FACTIONS-EVO U1 (end)
             Body::Work(w) => w.rows.len(),
+            Body::Schedule(s) => s.rows.len(),
             Body::BuildPalette(p) => p.tiles.len(),
         }
     }
@@ -745,6 +747,10 @@ impl View {
             }
             Body::Person(p) => { w.u8(21); p.write(&mut w); }
             Body::BuildPalette(p) => { w.u8(22); p.write(&mut w); }
+            Body::Schedule(p) => {
+                w.u8(24);
+                p.write(&mut w);
+            }
             Body::BatteryBuffer(p) => {
                 w.u8(23);
                 w.u8(p.tier as u8);
@@ -888,6 +894,7 @@ impl View {
             20 => Body::Build(PaperView::read(&mut r)?),
             21 => Body::Person(PaperView::read(&mut r)?),
             22 => Body::BuildPalette(BuildPalette::read(&mut r)?),
+            24 => Body::Schedule(super::schedule::ScheduleView::read(&mut r)?),
             23 => {
                 let tier = match r.u8()? {
                     0 => crate::core::power::VoltageTier::Ulv,

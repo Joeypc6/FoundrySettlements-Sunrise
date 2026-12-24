@@ -223,7 +223,7 @@ impl Camp {
             (c.mind.active.is_some(), Bypass::MentalBreak),
             (self.rt.downed.contains(&c.id), Bypass::Downed),
             (w.colonist_pos(c.id).is_none(), Bypass::Unloaded),
-            (self.off_board(i), Bypass::OffBoard),
+            (self.off_board(i) || self.off_hours(i, w), Bypass::OffBoard),
             (
                 c.queue
                     .iter()
@@ -321,7 +321,7 @@ impl Camp {
     /// [`Camp::can_queue`] but for who holds `j`.
     fn could_queue(&self, i: usize, j: &Job, cargo: &Counts, w: &dyn World) -> bool {
         let c = &self.colonists[i];
-        if self.retry_later(c.id, &j.key) || self.clear_occupied_elsewhere(i, w, j) { return false; }
+        if self.retry_later(c.id, &j.key) || self.clear_occupied_elsewhere(i, w, j) || self.off_hours(i, w) { return false; }
         if super::infest::civilian_keep_out(self, c, j) || super::infest::lacking(self, c, j, w) || (self.rt.rules.task_queue && !self.claim_allows(c, j)) { return false; }
         let supplied = match &j.detail {
             // What its task reserved counts: that stock is gone for everyone else but not in hand yet.
@@ -690,6 +690,7 @@ impl Camp {
             || c.recreation.refuses()
             || self.rt.downed.contains(&c.id)
             || self.off_board(i)
+            || self.off_hours(i, w)
         {
             return false;
         }

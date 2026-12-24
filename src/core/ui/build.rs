@@ -68,7 +68,7 @@ pub fn battery_buffer_view(
 /// Whether `screen` is drawn as a window. Every screen is: there are no chest menus (`sheet_tests`
 /// walks every variant).
 pub fn is_window(screen: Screen) -> bool {
-    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work |Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Asks | Screen::Caravans | Screen::Reactivate { .. } | Screen::Person(_) | Screen::BatteryBuffer { .. } | Screen::Tab { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
+    matches!(screen, Screen::Camp | Screen::Citizens | Screen::Work | Screen::Schedule { .. } | Screen::Permissions(_) | Screen::Prison | Screen::Arrest | Screen::Factions { .. } | Screen::Infestation | Screen::Letter(_) | Screen::Asks | Screen::Caravans | Screen::Reactivate { .. } | Screen::Person(_) | Screen::BatteryBuffer { .. } | Screen::Tab { .. }) || animal_screen(screen) || super::paper_screen(screen) || super::lane_c::is_window(screen) || super::sheet::is_sheet(screen)
 }
 
 /// ANIMALS: `animals::ui_tab` and `animals::ui_animal` build these and fill `Targets::rows`.
@@ -137,6 +137,9 @@ fn window(camp: &Camp, screen: Screen, viewer: u128, live: &Live, scroll: u16) -
     }
     if screen == Screen::Work {
         return Some(super::work::view(camp, viewer, scroll));
+    }
+    if let Screen::Schedule { picked, copying } = screen {
+        return Some(super::schedule::view(camp, viewer, picked, copying, scroll));
     }
     let manage = camp.can(viewer, Action::ManageHuts);
     let edit_perms = camp.can(viewer, Action::EditPermissions);
@@ -383,6 +386,9 @@ pub fn resolve(t: &Targets, id: Id) -> Option<Click> {
     }
     if t.screen == Screen::Work {
         return super::work::resolve(t, id);
+    }
+    if let Screen::Schedule { picked, copying } = t.screen {
+        return super::schedule::resolve(t, id, picked, copying);
     }
     if let Some(click) = super::lane_c::resolve(t, id) {
         return click;

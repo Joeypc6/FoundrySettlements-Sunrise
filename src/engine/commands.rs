@@ -8,6 +8,7 @@ use super::{COLONIST, DIMENSION, camp_of, named, world};
 use crate::core::blueprint::Blueprint;
 use crate::core::permissions::{Action, Rank};
 use crate::core::camp::{Camp, DirectOrder, ZoneKind, describe};
+use crate::core::schedule::{Change, HourKind, Preset};
 use crate::core::Line;
 use crate::line;
 use crate::core::claims::{self, Claim, Founding};
@@ -68,7 +69,7 @@ fn fail_s(line: Line) -> Answer {
 fn stripping_rule(host: &mut dyn ServerHost, source: &CommandSource, on: bool) -> Answer {
     let uuid = player_of(source)?.uuid();
     with_camp(host, source, |host, camp| {
-        check_corpse_rights(camp, uuid)?;
+        check_manage_rights(camp, uuid)?;
         camp.strip_before_bury = on;
         say(host, if on { tr!("message.foundry_settlements.stripping_on", "Colonists now strip bodies before burial.") } else { tr!("message.foundry_settlements.stripping_off", "Colonists no longer strip bodies.") });
         Ok(1)
@@ -79,7 +80,7 @@ fn stripping_rule(host: &mut dyn ServerHost, source: &CommandSource, on: bool) -
 fn dont_strip(host: &mut dyn ServerHost, source: &CommandSource, corpse: u32, on: bool) -> Answer {
     let uuid = player_of(source)?.uuid();
     with_camp(host, source, |host, camp| {
-        check_corpse_rights(camp, uuid)?;
+        check_manage_rights(camp, uuid)?;
         if !camp.set_corpse_dont_strip(corpse, on) {
             return Err(Box::new(tr!("message.foundry_settlements.dont_strip_none", "No such body.")));
         }
@@ -88,19 +89,19 @@ fn dont_strip(host: &mut dyn ServerHost, source: &CommandSource, corpse: u32, on
     })
 }
 
-fn check_corpse_rights(camp: &Camp, player: u128) -> Result<(), Box<Text>> {
+fn check_manage_rights(camp: &Camp, player: u128) -> Result<(), Box<Text>> {
     if camp.can(player, Action::ManageHuts) { return Ok(()); }
     Err(Box::new(tr!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts.")))
 }
 
 fn order_corpse_cut(camp: &mut Camp, player: u128, corpse: u32, part: &str, now: u64) -> Result<u32, Box<Text>> {
-    check_corpse_rights(camp, player)?;
+    check_manage_rights(camp, player)?;
     let Some(p) = crate::core::corpse_ops::part_named(part) else { return Err(Box::new(tr!("message.foundry_settlements.corpse_cut_part", "Unknown part %s. Try kidney, heart or eye_left.", part.to_owned()))) };
     camp.add_corpse_bill(corpse, p, now).map_err(|e| Box::new(tr!("message.foundry_settlements.corpse_cut_refused", "That cut cannot be ordered: %s.", format!("{e:?}"))))
 }
 
 fn cancel_corpse_cut(camp: &mut Camp, player: u128, corpse: u32, bill: u32) -> Result<(), Box<Text>> {
-    check_corpse_rights(camp, player)?;
+    check_manage_rights(camp, player)?;
     if camp.remove_corpse_bill(corpse, bill) { return Ok(()); }
     Err(Box::new(tr!("message.foundry_settlements.corpse_cut_none", "No such bill.")))
 }
@@ -1039,6 +1040,24 @@ pub(crate) const NAMES: [&str; 24] = [
     "Pia", "Quill", "Rhea", "Sol", "Tess", "Ulf", "Vera", "Wren", "Yara",
 ];
 
+fn schedule_help() -> Text {
+    tr!("message.foundry_settlements.schedule_help", "Use day, night or clear, or: hour 0-23 with anything, work, sleep or leisure.")
+}
+
+fn schedule_command(host: &mut dyn ServerHost, source: &CommandSource, name: String, edit: impl FnOnce(&mut Camp, ColonistId, &str) -> Text) -> Answer {
+    let who = player_of(source)?.uuid();
+    with_camp(host, source, move |host, camp| {
+        check_manage_rights(camp, who)?;
+        let id = colonist(camp, &name)?;
+        if camp.index(id).is_some_and(|i| camp.colonists[i].prisoner.is_some()) {
+            return fail(tr!("message.foundry_settlements.schedule_prisoner", "%s is a prisoner and has no day plan.", name));
+        }
+        let said = edit(camp, id, &name);
+        say(host, said);
+        Ok(1)
+    })
+}
+
 fn work_help() -> Text {
     tr!("message.foundry_settlements.work_help", "Work is one of build, farm, mine, haul, smith, cook, guard, doctor, lumber, research, ranch, operate.")
 }
@@ -1789,6 +1808,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 "roster" | "camp" => Screen::Camp,
                 "citizens" => Screen::Citizens,
                 "work" | "priorities" => Screen::Work,
+                "schedule" => Screen::Schedule { picked: None, copying: false },
                 "permissions" | "ranks" => Screen::Permissions(0),
                 "stock" => Screen::Stock,
                 "activity" => Screen::Activity,
@@ -1876,6 +1896,23 @@ pub fn all() -> Vec<CommandRegistration> {
                 camp.note_order(id, now);
                 say(host, trx!("message.foundry_settlements.priority_set", "%s: %s %s", lit(name.clone()), lit(work.name()), if level == 0 { tr!("message.foundry_settlements.off", "off") } else { lit(level.to_string()) }));
                 Ok(1)
+            })
+        }),
+        Command::new("foundry schedule <colonist:word> <preset:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let preset = word(cmd, "preset").and_then(|w| Preset::parse(&w.to_ascii_lowercase())).ok_or_else(|| Box::new(schedule_help()))?;
+            schedule_command(host, source, name, |camp, id, name| {
+                camp.change_schedule(Change::Preset { id, preset }, false);
+                trx!("message.foundry_settlements.schedule_set", "%s: %s", lit(name), text(&preset.line()))
+            })
+        }),
+        Command::new("foundry schedule <colonist:word> hour <hour:integer(0,23)> <kind:word>").executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let kind = word(cmd, "kind").and_then(|w| HourKind::parse(&w.to_ascii_lowercase())).ok_or_else(|| Box::new(schedule_help()))?;
+            let hour = int(cmd, "hour").unwrap_or(0) as u8;
+            schedule_command(host, source, name, |camp, id, name| {
+                camp.change_schedule(Change::Set { id, hour, kind }, false);
+                trx!("message.foundry_settlements.schedule_hour_set", "%s at %s: %s", lit(name), lit(format!("{hour:02}:00")), text(&kind.line()))
             })
         }),
         Command::new("foundry mentor <apprentice:word> <mentor:word>").executes(|host, source, cmd| {

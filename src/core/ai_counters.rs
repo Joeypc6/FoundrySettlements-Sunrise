@@ -216,7 +216,7 @@ impl Camp {
         let bedtime = self.bedtime(i, w);
         let free = !c.drafted && c.mind.active.is_none() && !self.off_board(i);
         let resting = task.is_none_or(|t| t.kind == TaskKind::Loiter);
-        let idle = (free && !bedtime && !c.asleep && !c.sick && !c.is_child(now))
+        let idle = (free && !bedtime && !self.off_hours(i, w) && !c.asleep && !c.sick && !c.is_child(now))
             .then(|| resting && self.open_work(i, w));
         let hungry = c.hunger < if c.asleep { STARVING } else { HUNGRY }
             && self.food_source(i, w, now).is_some();
