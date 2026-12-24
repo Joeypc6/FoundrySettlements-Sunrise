@@ -101,3 +101,5 @@ infection, bleeding, bandages, scars, the gore setting, the hand on the wound, t
 FAIL for what `/foundry debug wound show` says is drawn, and takes a picture of each look from both sides. Compare
 the pictures with `docs/art/injury-219.png` to `injury-224.png`, which `tools/render_injuries.py` makes from the same
 textures and numbers. The flinch lasts a third of a second, so only some of the `bite` pictures can catch it.
+The places on every other mob, adult and young, are in `docs/art/injury-mobs-*.png` (`tools/render_mob_wounds.py`).
+`tools/make_mob_faces.py <dir> --check` holds each of them against the game's own models and skins.

@@ -1,119 +1,84 @@
-//! Where the eyes and ears of each drawn mob are painted, in texels of its head box.
+//! What the skins of the drawn mobs show: the eyes, the ears and the painted texels of each model layer.
 
 /// A side of the head box; its texels run right and down as seen from outside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum On {
     Front,
-    /// The animal's own right side; its left one is the mirror image.
+    /// The animal's right side for its right eye or ear, its left side for the left one.
     Side,
     /// Seen from above, down towards the muzzle.
     Top,
 }
 
-/// Column, row, width and height on a side of `of` texels, for the feature on the animal's right.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Region {
-    pub on: On,
-    pub of: [f32; 2],
-    pub at: [f32; 4],
+/// Column, row, width and height of the feature on the animal's right, then of the one on its left.
+pub(super) type Pair = [[u8; 4]; 2];
+
+/// Read off the game's models and skins by `tools/make_mob_faces.py`, see [`super::mob_skins`].
+#[derive(Debug, PartialEq)]
+pub(super) struct Skin {
+    /// The model layer without its namespace, such as `cow_baby#main`.
+    pub layer: &'static str,
+    pub eyes: (On, Pair),
+    /// Where an ear is that is no box of its own, on the sides of the head.
+    pub ears: Pair,
+    /// Its ears are painted on the head; what stands beside such a head are horns.
+    pub horned: bool,
+    /// The boxes no skin paints: a model part and the box's place in it.
+    pub blank: &'static [(&'static str, u8)],
+    /// The faces with holes, or with texels the body or the head hides; all others show all over.
+    pub faces: &'static [Face],
 }
 
-impl Region {
-    /// The rectangle on a side of `size` texels (a young one's is smaller), on the animal's left or right.
-    pub fn on_side(&self, size: [f32; 2], left: bool) -> [f32; 4] {
-        let span = |i: usize| {
-            let scale = size[i] / self.of[i];
-            (
-                (self.at[i] * scale).round(),
-                (self.at[i + 2] * scale).round().max(1.0),
-            )
-        };
-        let ((x, w), (y, h)) = (span(0), span(1));
-        let x = if left { (size[0] - x - w).round() } else { x };
-        let inside = |v: f32, room: f32| v.min(room.floor()).max(0.0);
-        [inside(x, size[0] - w), inside(y, size[1] - h), w, h]
-    }
-}
-
-/// The eyes and ears of a kind; `ear` is `None` when they are boxes of their own.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The texels of one face that show, from the low corner of its box.
+#[derive(Debug, PartialEq)]
 pub(super) struct Face {
-    head: [f32; 3],
-    eye: (On, [f32; 4]),
-    ear: Option<(On, [f32; 4])>,
+    pub part: &'static str,
+    pub nth: u8,
+    pub axis: u8,
+    pub sign: i8,
+    /// How many texels lie along the lower of the face's two axes.
+    pub across: u8,
+    /// The rows along the higher axis, the first texel in the lowest bit.
+    pub rows: &'static [u64],
 }
 
-impl Face {
-    fn region(&self, (on, at): (On, [f32; 4]), [w, h, d]: [f32; 3]) -> Region {
-        let of = match on {
-            On::Front => [w, h],
-            On::Side => [d, h],
-            On::Top => [w, d],
-        };
-        Region { on, of, at }
+impl Skin {
+    pub fn is_blank(&self, part: &str, nth: u8) -> bool {
+        self.blank.contains(&(part, nth))
     }
 
-    pub fn eye(&self) -> Region {
-        self.region(self.eye, self.head)
+    pub fn face(&self, part: &str, nth: u8, axis: usize, sign: f32) -> Option<&'static Face> {
+        self.faces.iter().find(|f| {
+            f.part == part
+                && f.nth == nth
+                && usize::from(f.axis) == axis
+                && (f.sign < 0) == (sign < 0.0)
+        })
     }
 
-    /// Where a person's ear is when the kind has none painted.
-    pub fn ear(&self) -> Region {
-        self.ear.map_or_else(
-            || self.region((On::Side, [4.0, 4.0, 2.0, 2.0]), [8.0; 3]),
-            |ear| self.region(ear, self.head),
-        )
-    }
-
-    pub fn ears_are_painted(&self) -> bool {
-        self.ear.is_some()
+    /// Whether some face of the box has holes.
+    pub fn has_holes(&self, part: &str, nth: u8) -> bool {
+        self.faces.iter().any(|f| f.part == part && f.nth == nth)
     }
 }
 
-/// The face of a kind, by its short name, read off the game's models and skins.
-pub(super) fn of(kind: &str) -> Face {
-    use On::{Front, Side, Top};
-    let (head, eye, ear): ([u8; 3], (On, [u8; 4]), Option<(On, [u8; 4])>) = match kind {
-        "cow" | "mooshroom" => ([8, 8, 6], (Front, [0, 3, 2, 1]), Some((Side, [1, 1, 3, 3]))),
-        "pig" => ([8, 8, 8], (Front, [0, 3, 2, 1]), Some((Side, [4, 2, 3, 3]))),
-        "sheep" => ([6, 6, 8], (Front, [0, 2, 2, 1]), Some((Side, [4, 1, 3, 3]))),
-        "goat" => ([5, 7, 10], (Side, [3, 2, 1, 1]), None),
-        "wolf" => ([6, 6, 4], (Front, [0, 2, 2, 1]), None),
-        "cat" | "ocelot" => ([5, 4, 5], (Front, [0, 1, 2, 1]), None),
-        "fox" => ([8, 6, 6], (Front, [0, 3, 2, 1]), None),
-        "polar_bear" => ([7, 7, 7], (Front, [1, 3, 1, 1]), None),
-        "panda" => ([13, 10, 9], (Front, [2, 4, 2, 1]), None),
-        "camel" => ([7, 14, 7], (Side, [5, 1, 2, 1]), None),
-        "creeper" => ([8, 8, 8], (Front, [1, 2, 2, 2]), None),
-        "turtle" => ([6, 5, 6], (Side, [3, 2, 2, 1]), None),
-        "rabbit" => ([5, 5, 5], (Front, [1, 1, 1, 2]), None),
-        "horse" | "donkey" | "mule" | "zombie_horse" | "skeleton_horse" => {
-            ([6, 5, 7], (Side, [3, 1, 2, 1]), None)
-        }
-        "llama" | "trader_llama" => ([8, 18, 6], (Front, [1, 1, 2, 2]), None),
-        "hoglin" | "zoglin" => ([14, 6, 19], (Top, [0, 7, 2, 2]), None),
-        "ravager" => ([16, 20, 16], (Front, [2, 13, 4, 1]), None),
-        "sniffer" => ([13, 18, 11], (Side, [6, 5, 3, 1]), None),
-        "armadillo" => ([3, 5, 2], (Side, [1, 2, 1, 1]), None),
-        "piglin" | "piglin_brute" | "zombified_piglin" => ([10, 8, 8], (Front, [2, 3, 1, 1]), None),
-        "enderman" => ([8, 8, 8], (Front, [0, 4, 3, 1]), Some((Side, [4, 4, 2, 2]))),
-        "iron_golem" => ([8, 10, 8], (Front, [1, 5, 2, 2]), None),
-        "villager" | "wandering_trader" | "witch" | "pillager" | "vindicator" | "evoker"
-        | "illusioner" | "zombie_villager" => (
-            [8, 10, 8],
-            (Front, [1, 6, 2, 1]),
-            Some((Side, [4, 6, 2, 2])),
-        ),
-        "chicken" => ([4, 6, 3], (Front, [0, 1, 1, 1]), None),
-        "parrot" => ([2, 3, 2], (Side, [1, 0, 1, 1]), None),
-        _ => ([8, 8, 8], (Front, [1, 4, 2, 1]), Some((Side, [4, 4, 2, 2]))),
-    };
-    let texels = |(on, at): (On, [u8; 4])| (on, at.map(f32::from));
-    Face {
-        head: head.map(f32::from),
-        eye: texels(eye),
-        ear: ear.map(texels),
-    }
+/// A person's face, for a layer the table lacks.
+pub(super) static PERSON: Skin = Skin {
+    layer: "",
+    eyes: (On::Front, [[1, 4, 2, 1], [5, 4, 2, 1]]),
+    ears: [[4, 4, 2, 2], [2, 4, 2, 2]],
+    horned: false,
+    blank: &[],
+    faces: &[],
+};
+
+/// The skin of a model layer such as `minecraft:cow_baby#main`.
+pub(super) fn of(layer: &str) -> &'static Skin {
+    let layer = crate::core::short(layer);
+    super::mob_skins::SKINS
+        .iter()
+        .find(|s| s.layer == layer)
+        .unwrap_or(&PERSON)
 }
 
 #[cfg(test)]
@@ -121,31 +86,65 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_left_feature_mirrors_the_right_one_and_a_small_head_keeps_it_inside() {
-        let ear = of("cow").ear();
-        assert_eq!(
-            (ear.on, ear.on_side([6.0, 8.0], false)),
-            (On::Side, [1.0, 1.0, 3.0, 3.0])
-        );
-        assert_eq!(ear.on_side([6.0, 8.0], true), [2.0, 1.0, 3.0, 3.0]);
-        let eye = of("cow").eye();
-        assert_eq!(
-            (eye.on, eye.on_side([8.0, 8.0], true)),
-            (On::Front, [6.0, 3.0, 2.0, 1.0])
-        );
-        for region in [ear, eye, of("panda").eye(), of("hoglin").eye()] {
-            for size in [[1.0, 1.0], [3.0, 2.0], [6.1, 5.0]] {
-                for left in [false, true] {
-                    let [x, y, w, h] = region.on_side(size, left);
-                    assert!(
-                        x >= 0.0 && y >= 0.0 && w >= 1.0 && h >= 1.0,
-                        "{region:?} {size:?}"
-                    );
-                    assert!(
-                        x + w <= size[0] + 1.0 && y + h <= size[1] + 1.0,
-                        "{region:?} {size:?}"
-                    );
-                }
+    fn the_eyes_are_where_the_skins_of_young_and_old_show_them() {
+        for (layer, on, eyes) in [
+            ("cow#main", On::Front, [[0, 3, 2, 1], [6, 3, 2, 1]]),
+            ("fox_baby#main", On::Front, [[1, 2, 1, 1], [4, 2, 1, 1]]),
+            ("horse_baby#main", On::Side, [[2, 1, 2, 1], [5, 1, 2, 1]]),
+            ("donkey_baby#main", On::Side, [[3, 1, 1, 1], [5, 1, 1, 1]]),
+            ("mule_baby#main", On::Side, [[3, 1, 1, 1], [5, 1, 1, 1]]),
+            ("hoglin_baby#main", On::Top, [[1, 4, 2, 2], [7, 4, 2, 2]]),
+            ("zoglin_baby#main", On::Top, [[1, 4, 2, 2], [7, 4, 2, 2]]),
+            ("turtle_baby#main", On::Side, [[1, 1, 1, 1], [1, 1, 1, 1]]),
+            (
+                "armadillo_baby#main",
+                On::Side,
+                [[2, 0, 1, 1], [1, 0, 1, 1]],
+            ),
+            ("panda_baby#main", On::Front, [[1, 3, 1, 1], [5, 3, 1, 1]]),
+        ] {
+            assert_eq!(
+                of(&format!("minecraft:{layer}")).eyes,
+                (on, eyes),
+                "{layer}"
+            );
+        }
+        assert_eq!(of("cow#main").ears, [[1, 1, 3, 3], [2, 1, 3, 3]]);
+        assert_eq!(of("minecraft:unknown#main"), &PERSON);
+    }
+
+    #[test]
+    fn ears_no_skin_paints_are_known() {
+        for layer in ["skeleton_horse#main", "skeleton_horse_baby#main"] {
+            assert!(of(layer).is_blank("left_ear", 0) && of(layer).is_blank("right_ear", 0));
+        }
+        assert!(of("zombified_piglin#main").is_blank("right_ear", 0));
+        assert!(!of("zombified_piglin#main").is_blank("left_ear", 0));
+        assert!(of("zombified_piglin_baby#main").is_blank("right_ear_r1", 0));
+        // Seven of the ten texels of an armadillo's ear are painted, five of the six of a young one's.
+        for (layer, part, painted) in [
+            ("armadillo#main", "left_ear_cube", 7),
+            ("armadillo_baby#main", "left_ear", 5),
+        ] {
+            let face = of(layer).face(part, 0, 2, -1.0).unwrap();
+            assert_eq!(
+                face.rows.iter().map(|r| r.count_ones()).sum::<u32>(),
+                painted,
+                "{layer}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_table_entry_is_whole() {
+        let mut layers = std::collections::HashSet::new();
+        for skin in super::super::mob_skins::SKINS {
+            assert!(layers.insert(skin.layer), "{} twice", skin.layer);
+            for face in skin.faces {
+                assert!(face.across <= 64 && face.axis < 3 && face.sign.abs() == 1);
+                assert!(!skin.is_blank(face.part, face.nth));
+                let over = |row: &u64| face.across < 64 && row >> face.across != 0;
+                assert!(!face.rows.iter().any(over), "{} {face:?}", skin.layer);
             }
         }
     }

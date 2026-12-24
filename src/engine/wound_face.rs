@@ -10,8 +10,8 @@ const TILE: f32 = 16.0;
 pub(super) struct Grid {
     pub axis: usize,
     pub sign: f32,
-    right: (usize, f32),
-    down: (usize, f32),
+    pub right: (usize, f32),
+    pub down: (usize, f32),
     /// The upper left corner.
     corner: [f32; 3],
     pub size: [f32; 2],
@@ -93,8 +93,20 @@ impl Grid {
 
     /// A sprite of `size` texels with its upper left at `at`, cut off where it would leave the face.
     pub fn decal(&self, at: [f32; 2], size: [f32; 2], lift: f32) -> Option<ModelPolygon> {
-        let from: [f32; 2] = std::array::from_fn(|i| at[i].max(0.0));
-        let to: [f32; 2] = std::array::from_fn(|i| (at[i] + size[i]).min(self.size[i]));
+        self.decal_in(at, size, lift, [0.0, 0.0, self.size[0], self.size[1]])
+    }
+
+    /// A decal cut off at the edges of the rectangle `within`: x, y, width and height.
+    pub fn decal_in(
+        &self,
+        at: [f32; 2],
+        size: [f32; 2],
+        lift: f32,
+        within: [f32; 4],
+    ) -> Option<ModelPolygon> {
+        let from: [f32; 2] = std::array::from_fn(|i| at[i].max(within[i]));
+        let to: [f32; 2] =
+            std::array::from_fn(|i| (at[i] + size[i]).min(within[i] + within[i + 2]));
         if to[0] - from[0] < 0.5 || to[1] - from[1] < 0.5 {
             return None;
         }
@@ -110,6 +122,11 @@ impl Grid {
 
     /// Lays a tile over a strip of the face, repeating it where the strip is longer.
     pub fn strip(&self, strip: Strip, lift: f32, out: &mut Vec<ModelPolygon>) {
+        self.strip_in(strip, lift, [strip.x, strip.y, strip.w, strip.h], out);
+    }
+
+    /// What of a strip lies in the rectangle `within`: x, y, width and height.
+    pub fn strip_in(&self, strip: Strip, lift: f32, within: [f32; 4], out: &mut Vec<ModelPolygon>) {
         let Strip {
             x,
             w,
@@ -136,12 +153,20 @@ impl Grid {
             while at < w - 1e-4 {
                 let u = (from + at).rem_euclid(TILE);
                 let step = (w - at).min(TILE - u);
-                out.push(self.quad(
-                    [x + at, row, step, height],
-                    [u / TILE, v / TILE, (u + step) / TILE, (v + height) / TILE],
-                    lift,
-                    true,
-                ));
+                let (x0, y0) = ((x + at).max(within[0]), row.max(within[1]));
+                let (x1, y1) = (
+                    (x + at + step).min(within[0] + within[2]),
+                    (row + height).min(within[1] + within[3]),
+                );
+                if x1 - x0 > 1e-4 && y1 - y0 > 1e-4 {
+                    let (u0, v0) = (u + x0 - x - at, v + y0 - row);
+                    out.push(self.quad(
+                        [x0, y0, x1 - x0, y1 - y0],
+                        [u0, v0, u0 + x1 - x0, v0 + y1 - y0].map(|t| t / TILE),
+                        lift,
+                        true,
+                    ));
+                }
                 at += step;
             }
         }
@@ -248,6 +273,42 @@ mod tests {
             area += w * h;
         }
         assert!((area - 600.0).abs() < 1e-2, "{area}");
+    }
+
+    #[test]
+    fn what_is_cut_to_a_window_keeps_its_texels() {
+        let side = Grid::new([0.0; 3], [20.0, 40.0, 1.0], 2, 1.0, (1, 1.0));
+        // The texel at (x, y) of a quad laid from (left, top) shows the same pixel, cut or not.
+        let uv = |q: &ModelPolygon| {
+            q.vertices
+                .map(|v| (v.pos[0] - v.u * 16.0, v.pos[1] - v.v * 16.0))
+        };
+        let whole = side.decal([2.0, 3.0], [16.0, 16.0], 0.0).unwrap();
+        let cut = side
+            .decal_in([2.0, 3.0], [16.0, 16.0], 0.0, [4.0, 5.0, 3.0, 2.0])
+            .unwrap();
+        assert_eq!(uv(&cut), uv(&whole));
+        assert_eq!(cut.vertices[1].pos, [4.0, 5.0, 1.0]);
+        assert_eq!(cut.vertices[3].pos, [7.0, 7.0, 1.0]);
+        assert_eq!(
+            side.decal_in([2.0, 3.0], [3.0, 3.0], 0.0, [8.0, 0.0, 4.0, 9.0]),
+            None
+        );
+        let strip = Strip {
+            x: 0.0,
+            w: 10.0,
+            y: 0.0,
+            h: 6.0,
+            ends: [0.0; 2],
+            edge: [0.0; 2],
+            from: 0.0,
+        };
+        let mut quads = Vec::new();
+        side.strip_in(strip, 0.0, [4.0, 5.0, 3.0, 9.0], &mut quads);
+        assert_eq!(quads.len(), 1);
+        assert_eq!(quads[0].vertices[1].pos, [4.0, 5.0, 1.0]);
+        assert_eq!(quads[0].vertices[3].pos, [7.0, 6.0, 1.0]);
+        assert_eq!(uv(&quads[0])[0], (0.0, 0.0));
     }
 
     #[test]

@@ -15,6 +15,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import mob_marks
+import mob_models
+from mob_marks import SIZES
+from wound_grid import Grid, even, pick
+
 ROOT = Path(__file__).resolve().parent.parent
 TEX = ROOT / 'assets/foundry_settlements/textures'
 WOUNDS = TEX / 'entity/citizen/wounds'
@@ -46,8 +51,6 @@ MAX_WOUNDS, = rust('../core/gore.rs', 'pub const MAX_WOUNDS: usize = #;')
 MAX_MARKS, = rust('mob_wounds.rs', 'const MAX_MARKS: usize = #;')
 MAX_PART_CUTS, = rust('../core/health.rs', 'pub const MAX_PART_CUTS: u8 = #;')
 SCALE, = rust('citizens.rs', 'pub(super) const SCALE: f32 = #;')
-MOB_OFFSET, = rust('mob_wounds.rs', 'const OFFSET: f32 = #;')
-MOB_BANDAGE, = rust('mob_wounds.rs', 'const BANDAGE: f32 = #;')
 
 FLINCH_TICKS, = rust('action_poses.rs', 'const FLINCH_TICKS: f32 = #;')
 LUNGE_TICKS, = rust('action_poses.rs', 'const LUNGE_TICKS: f32 = #;')
@@ -240,92 +243,7 @@ class Canvas:
         return Image.fromarray(np.clip(self.px + 0.5, 0, 255).astype(np.uint8))
 
 
-# ---- faces, as in wound_face.rs ------------------------------------------------------------------
-
-TILE = 16.0
-
-
-class Grid:
-    def __init__(self, lo, hi, axis, sign, down):
-        across = 3 - axis - down[0]
-        cyclic = 1 if (axis + 1) % 3 == down[0] else -1
-        self.axis, self.sign, self.down, self.right = axis, sign, down, (across, sign * down[1] * cyclic)
-        self.corner = np.zeros(3)
-        self.corner[axis] = lo[axis] if sign < 0 else hi[axis]
-        for k, s in (self.right, down):
-            self.corner[k] = lo[k] if s > 0 else hi[k]
-        self.size = (hi[across] - lo[across], hi[down[0]] - lo[down[0]])
-
-    def point(self, at, lift):
-        p = self.corner.copy()
-        p[self.right[0]] += self.right[1] * at[0]
-        p[self.down[0]] += self.down[1] * at[1]
-        p[self.axis] += self.sign * lift
-        return p
-
-    def quad(self, x, y, w, h, uv, lift, flare):
-        left = x - (lift if flare and x <= 1e-4 else 0)
-        right = x + w + (lift if flare and x + w >= self.size[0] - 1e-4 else 0)
-        u0, v0, u1, v1 = uv
-        return [self.point(p, lift) for p in ((right, y), (left, y), (left, y + h), (right, y + h))], [(u1, v0), (u0, v0), (u0, v1), (u1, v1)]
-
-    def decal(self, at, size, lift):
-        lo = [max(v, 0) for v in at]
-        hi = [min(at[i] + size[i], self.size[i]) for i in (0, 1)]
-        if hi[0] - lo[0] < 0.5 or hi[1] - lo[1] < 0.5:
-            return []
-        uv = [(p[i] - at[i]) / size[i] for p in (lo, hi) for i in (0, 1)]
-        return [self.quad(lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1], uv, lift, False)]
-
-    def strip(self, x, w, y, h, ends, edge, start, lift):
-        (top, bottom), (first, last) = ends, edge
-        middle = h - top - bottom
-        if w <= 0 or middle < 0:
-            return []
-        rows, done = [(y, top, first - top)], 0.0
-        while done < middle - 1e-4:
-            step = min(middle - done, TILE - first - last)
-            rows.append((y + top + done, step, first))
-            done += step
-        rows.append((y + h - bottom, bottom, TILE - last))
-        out = []
-        for row, height, v in rows:
-            at = 0.0
-            while height > 1e-4 and at < w - 1e-4:
-                u = (start + at) % TILE
-                step = min(w - at, TILE - u)
-                out.append(self.quad(x + at, row, step, height, [u / TILE, v / TILE, (u + step) / TILE, (v + height) / TILE], lift, True))
-                at += step
-        return out
-
-
-def mix(value):
-    h = value * 0x9E3779B1 & 0xFFFFFFFF
-    h ^= h >> 15
-    h = h * 0x85EBCA6B & 0xFFFFFFFF
-    return h ^ (h >> 13)
-
-
-def stride(n):
-    step = max(n * 618 // 1000, 1)
-    while math.gcd(step, n) != 1:
-        step += 1
-    return step
-
-
-def pick(n, seed, salt):
-    return (mix(salt + 1) % n + (seed & 15) * stride(n)) % n
-
-
-def even(v):
-    """Rust's f32::round."""
-    return math.floor(abs(v) + 0.5) * (1 if v >= 0 else -1)
-
-
 # ---- sprites of a wound, as in wound_layers.rs ---------------------------------------------------
-
-SIZES = {'tiny': ((2, 2), 2), 'small': ((3, 4), 3), 'large': ((6, 6), 4)}
-
 
 def layers(kind, severe, tended, seed, size, gore):
     n = seed % (1 if size == 'tiny' else 3)
@@ -564,37 +482,26 @@ class Person:
         self.wound_pass(canvas, up, True)
 
 
-# ---- the cow, as in mob_wounds.rs ----------------------------------------------------------------
-
-# Body plan part: model part, wire index, what of it a mark may take. The snout is the head's second box.
-SNOUT = ('nose', 'jaw')
-COW = {'torso': ('body', 0, 'any'), 'head': ('head', 2, 'any'), 'left_eye': ('head', 3, 'left eye'), 'right_eye': ('head', 4, 'right eye'),
-       'left_ear': ('head', 5, 'left ear'), 'right_ear': ('head', 6, 'right ear'), 'nose': ('head', 7, (0.5, 0.65)), 'jaw': ('head', 8, (0.5, 1.0)), 'front_left_leg': ('left_front_leg', 10, 'any'),
-       'front_left_foot': ('left_front_leg', 11, 'foot'), 'front_right_leg': ('right_front_leg', 12, 'any'), 'front_right_foot': ('right_front_leg', 13, 'foot'),
-       'rear_left_leg': ('left_hind_leg', 14, 'any'), 'rear_left_foot': ('left_hind_leg', 15, 'foot'),
-       'rear_right_leg': ('right_hind_leg', 16, 'any'), 'rear_right_foot': ('right_hind_leg', 17, 'foot')}
+# ---- mobs, as in mob_wounds.rs --------------------------------------------------------------------
 
 
-COW_FACE = rust('mob_face.rs', '"cow" | "mooshroom" => ([#, #, #], (Front, [#, #, #, #]), Some((Side, [#, #, #, #]))),')
-COW_FACE = {'head': COW_FACE[:3], 'eye': COW_FACE[3:7], 'ear': COW_FACE[7:]}
+@lru_cache(None)
+def models():
+    return mob_models.Models(VANILLA)
 
 
-def rows_of_leg(spot, limb, height):
-    """`rows` of mob_wounds.rs: a leg ends where its foot begins."""
-    foot = max(math.floor(height - max(even(height * 0.25), 2)), 0)
-    return (foot, height) if spot == 'foot' else (0, foot) if limb and spot == 'any' and height >= 4 else (0, height)
-
-
-def unit(k, s=1.0):
-    v = np.zeros(3)
-    v[k] = s
-    return v
+@lru_cache(None)
+def mob(kind, young=False, shorn=True):
+    return mob_marks.Body(models(), kind, dict(mob_models.KINDS)[kind], young, shorn)
 
 
 class Beast:
-    def __init__(self, model, skin, wounds=(), gore=True):
-        self.model, self.skin, self.wounds, self.gore = model, skin, wounds, gore
-        self.rest = {name: rot(*model.find(part).turn) for name, (part, _, _) in COW.items() if model.find(part)}
+    """A mob in its plainest skin; a sheep in its wool unless `shorn`."""
+
+    def __init__(self, kind, wounds=(), gore=True, young=False, shorn=True):
+        self.body, self.wounds, self.gore = mob(kind, young, shorn), wounds, gore
+        self.layers = [(skin.layer, vanilla(f'minecraft:{skin.layer}'), models().skin(skin.layer, models().skins(skin.layer)[0]).astype(np.float64)) for skin in self.body.skins]
+        self.model = self.layers[0][1]
         # What `encode_body` can send: eight marks, of a part one bleeding, burn, frost and scar, three cuts five seeds apart.
         assert len(wounds) <= MAX_MARKS, wounds
         for name in {w[0] for w in wounds}:
@@ -604,146 +511,25 @@ class Beast:
             rest = ['scar' if 'scar' in w[1] else w[1] for w in of if w[1] != 'cut']
             assert len(rest) == len(set(rest)) and 'infection' not in rest, wounds
 
-    @staticmethod
-    def downward(rest, among):
-        along = [(k, rest @ unit(k)) for k in among]
-        way = 1 if any(abs(v[1]) > 0.5 for _, v in along) else 2
-        # Rust's max_by keeps the last of equals.
-        k, v = max(reversed(along), key=lambda a: abs(a[1][way]))
-        return k, -1 if v[way] < 0 else 1
-
-    def faces(self, box, rest):
-        out = []
-        for k in range(3):
-            down = self.downward(rest, [(k + 1) % 3, (k + 2) % 3])
-            for sign in (-1, 1):
-                grid = Grid(*box, k, sign, down)
-                if min(grid.size) >= 1:
-                    out.append((rest @ unit(k, sign), grid))
-        return out
-
-    def place(self, box, rest, name, seed):
-        _, code, spot = COW[name]
-        faces, limb = self.faces(box, rest), name.endswith('leg') or name.endswith('foot')
-        if isinstance(spot, str) and ' ' in spot:
-            side, what = spot.split()
-            grid = Grid(*box, 2, -1, (1, 1)) if what == 'eye' else Grid(*box, 0, 1 if side == 'left' else -1, (1, 1))
-            w, h, d = COW_FACE['head']
-            assert np.allclose(grid.size, (w if what == 'eye' else d, h))
-            x, y, w, h = COW_FACE[what]
-            area = (grid.size[0] - x - w if side == 'left' else x, y, w, h)
-            places = [max(math.floor(area[i + 2] - 2 + 1.001), 1) for i in (0, 1)]
-            index = pick(places[0] * places[1], seed, code)
-            step = index % places[0], index // places[0]
-            return grid, tuple(max(min(area[i] + step[i], math.floor(grid.size[i] - 2)), 0) for i in (0, 1)), 'tiny', area
-        if isinstance(spot, tuple):
-            grid = min(faces, key=lambda f: f[0][2])[1]
-            at = lambda share, span: math.floor(share * max(span, 0) + 1e-3)
-            x, y = at(spot[0], grid.size[0] - 2), at(spot[1], grid.size[1] - 2)
-            return grid, (x, y), 'tiny', (x, y, min(2, grid.size[0] - x), min(2, grid.size[1] - y))
-        largest = 'tiny' if spot == 'foot' else 'large' if name == 'torso' else 'small'
-        rooms = []
-        for normal, grid in faces:
-            if not (abs(normal[1]) < 0.7 if limb else normal[1] < 0.7):
-                continue
-            order = ['large', 'small', 'tiny'][['large', 'small', 'tiny'].index(largest):]
-            first, last = rows_of_leg(spot, limb, grid.size[1])
-            size = next((s for s in order if all(SIZES[s][0][i] <= (grid.size[0], last - first)[i] + 1e-3 for i in (0, 1))), 'tiny')
-            w, h = max(grid.size[0] - SIZES[size][0][0], 0), max(last - SIZES[size][0][1], 0)
-            top = math.floor(min(first, h))
-            n = lambda span: math.floor(span + 1.001)
-            rooms.append((grid, size, top, n(w), n(h - top), (0, first, grid.size[0], last - first)))
-        index = pick(sum(r[3] * r[4] for r in rooms), seed, code)
-        for grid, size, top, across, down, area in rooms:
-            if index < across * down:
-                return grid, (index % across, top + index // across), size, area
-            index -= across * down
-
-    def ring(self, box, long, band, ends, edge, lift):
-        out, start = [], 0.0
-        a, b = (long + 1) % 3, (long + 2) % 3
-        for k, sign in ((a, -1), (b, 1), (a, 1), (b, -1)):
-            grid = Grid(*box, k, sign, (long, 1))
-            out += grid.strip(0, grid.size[0], *band, ends, edge, start, lift)
-            start += grid.size[0]
-        return out
-
-    def bandage(self, box, rest, name, at, lift):
-        grid, (x, y), size, area = at
-        (w, h), _ = SIZES[size]
-        extent = box[1] - box[0]
-        left, right = max(x - 1, 0), min(x + w + 1, grid.size[0])
-        pad = grid.strip(left, right - left, y, min(h, grid.size[1] - y), (0, 1), (0, 1), 0, lift + STEP / 2)
-        if COW[name][0] == 'head':
-            up, sign = self.downward(rest, [0, 1, 2])
-            out = self.ring(box, up, (1 if sign > 0 else extent[up] - 3, 2), (0, 1), (0, 1), lift) if extent[up] >= 6 else []
-            return out + pad
-        long = max(reversed(range(3)), key=lambda k: extent[k])
-        spot = COW[name][2]
-        first, last = (sorted(grid.point((0, v), 0)[long] - box[0][long] for v in (area[1], area[1] + area[3]))
-                       if name.endswith('leg') or name.endswith('foot') else (0, extent[long]))
-        high = min(6 if size == 'large' else 4 if spot == 'any' else 3, last - first)
-        middle = grid.point((x + w / 2, y + h / 2), 0)[long]
-        start = even(middle - box[0][long] - high / 2)
-        ring = self.ring(box, long, (max(min(start, last - high), first), high), (0, 1), (0, 1), lift)
-        return ring + (pad if grid.axis == long else [])
-
-    def frost(self, box, rest, name, at, lift):
-        _, code, spot = COW[name]
-        start, edge = code & 15, (2, 2)
-        grid, _, _, (x, y, wide, high) = at
-        if isinstance(spot, tuple) or ' ' in spot:
-            return grid.strip(x, wide, y, high, (0, 0), edge, start, lift)
-        limb, head, out = name.endswith('leg'), COW[name][0] == 'head', []
-        for normal, grid in self.faces(box, rest):
-            w, h = grid.size
-            sole, top = normal[1] > 0.7, normal[1] < -0.7
-            if spot == 'foot':
-                if top:
-                    continue
-                first, last, ends = (0, h, (0, 0)) if sole else (rows_of_leg(spot, True, h)[0], h, (1, 0))
-            elif limb:
-                if sole or top:
-                    continue
-                first, last, ends = max(even(h * 0.25), y), y + high, (1, 1)
-            elif head:
-                if sole or top:
-                    continue
-                first, last, ends = even(h * 0.6), h, (1, 0)
-            elif sole:
-                continue
-            else:
-                first, last, ends = (0, h, (0, 0)) if top else (0, even(h * 0.5), (0, 2))
-            rows = last - first
-            if rows >= 1:
-                out += grid.strip(0, w, first, rows, ends if sum(ends) <= rows else (0, 0), edge, start, lift)
-        return out
-
     def draw(self, canvas, up=(np.eye(3), np.zeros(3))):
-        canvas.model(self.model, self.skin, up=up)
+        for _, model, skin in self.layers:
+            canvas.model(model, skin, up=up)
         wrapped = set()
         for order, (name, kind, severe, tended, seed) in enumerate(self.wounds):
-            part = self.model.find(COW[name][0])
-            box, rest = part.box(int(name in SNOUT)), self.rest[name]
-            at = grid, (x, y), size, _ = self.place(box, rest, name, seed)
+            found = self.body.place(name, seed)
+            if not found:
+                continue
             if tended or (kind == 'bleed' and not self.gore):
                 # One bandage a part.
                 if name in wrapped:
                     continue
                 wrapped.add(name)
-            base = MOB_OFFSET + STEP * order
+            cube, size = found[1], found[4].size
+            model = next(m for layer, m, _ in self.layers if layer == cube.skin.layer)
             for surface, shape, sprite_name in layers(kind, severe, tended, seed, size, self.gore):
-                if surface == 'cloth':
-                    continue
-                (dx, dy), span = frame(shape, size)
-                if shape == 'wrap':
-                    quads = self.bandage(box, rest, name, at, base + MOB_BANDAGE)
-                elif shape == 'frost':
-                    quads = self.frost(box, rest, name, at, base)
-                else:
-                    quads = grid.decal((x + dx, y + dy), span, base + (MOB_BANDAGE + STEP * 0.75 if shape == 'stain' else 0))
-                for points, uv in quads:
-                    canvas.quad(points, uv, self.model.chain(COW[name][0], up), sprite(sprite_name))
+                if surface != ('cloth' if self.body.over(name) is None else 'skin'):
+                    for points, uv in self.body.laid(found, name, shape, frame(shape, size), order):
+                        canvas.quad(points, uv, model.chain(cube.part, up), sprite(sprite_name))
 
 
 # ---- poses, as in action_poses.rs and limp.rs ----------------------------------------------------
@@ -892,7 +678,7 @@ def person(wounds=(), clothed=False, female=False, gore=True, skin='a'):
 
 
 def cow(wounds=(), gore=True):
-    return Beast(vanilla('minecraft:cow#main'), image(VANILLA / 'assets/minecraft/textures/entity/cow/cow_temperate.png'), wounds, gore)
+    return Beast('cow', wounds, gore)
 
 
 def cow_shot(wounds=(), gore=True, turn=(-40, 12), size=(272, 232), body=None, shift=(0, 0, 0), zoom=8):
@@ -960,7 +746,7 @@ def sheet_219():
         s.add(shot(p, (62, 6), (176, 220), 6, (-1.5, 8.0), shift=step), f'tick {tick}')
     s.newline()
     for tick in (0, 1, 2, 4, 6, 7, 8):
-        w = Beast(vanilla('minecraft:wolf#main'), image(VANILLA / 'assets/minecraft/textures/entity/wolf/wolf.png'))
+        w = Beast('wolf')
         k = math.sin(tick / LUNGE_TICKS * math.pi) if tick < LUNGE_TICKS else 0.0
         w.model.find('head').turn[0] += LUNGE[1] * k * 0.5
         s.add(cow_shot(body=w, turn=(62, 6), size=(176, 176), zoom=6, shift=(0, 0, -LUNGE[0] * k * 16)), f'tick {tick}')
@@ -1048,7 +834,7 @@ def sheet_221():
     for seed in range(16):
         c = cow([wound('front_left_leg', 'cut', True, seed=seed), wound('front_left_foot', 'frost')])
         leg = c.model.find('left_front_leg')
-        grid = c.place(leg.box(), c.rest['front_left_leg'], 'front_left_leg', seed)[0]
+        grid = c.body.place('front_left_leg', seed)[4].grid
         for p in c.model.children:
             p.shown = p is leg
         turn = {(2, -1): 0, (2, 1): 180, (0, -1): -90, (0, 1): 90}[grid.axis, grid.sign]
@@ -1214,9 +1000,9 @@ def sheet_224():
             s.add(shot(person([wound('torso', 'cut' if tended else 'bleed', True, tended, seed)], female=True), turn, (130, 200), 6), f'seed {seed} {"tended" if tended else "bleeding"}')
     s.newline()
     for seed in range(4):
-        grid = cow().place(cow().model.find('body').box(), cow().rest['torso'], 'torso', seed)[0]
+        _, cube, _, _, at = mob('cow').place('torso', seed)
         # The camera looks at the side the wound is on.
-        facing = cow().rest['torso'] @ unit(grid.axis, grid.sign)
+        facing = cube.turn() @ mob_marks.unit(at.grid.axis, at.grid.sign)
         turn = (35, 6) if facing[2] < -0.5 else (145, 6) if facing[2] > 0.5 else (-60 if facing[0] < -0.5 else 60, 20)
         for tended in (False, True):
             s.add(cow_shot([wound('torso', 'cut' if tended else 'bleed', True, tended, seed)], turn=turn, size=(176, 150), zoom=5), f'seed {seed} {"tended" if tended else "bleeding"}')

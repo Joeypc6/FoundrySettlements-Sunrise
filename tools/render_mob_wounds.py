@@ -1,0 +1,107 @@
+"""Contact sheets of the wounds on every mob, adult and young, at 8x: docs/art/injury-mobs-*.png.
+
+python tools/render_mob_wounds.py <dir>    <dir> as for render_injuries.py
+
+A row a body: bare, then wounds, dressings and frost, each from its left and from its right. All eight marks a mob can
+show lie on the parts that are hard to place: eyes, ears, nose, a leg and its foot. Safe to run again: same bytes."""
+import numpy as np
+
+import render_injuries as R
+from mob_marks import plan, unit
+from render_injuries import Beast, Canvas, Sheet, models, wound
+
+SHEETS = {
+    'farm': ('cow', 'mooshroom', 'pig', 'sheep', 'goat', 'chicken', 'rabbit'),
+    'wild': ('wolf', 'fox', 'cat', 'ocelot', 'polar_bear', 'panda', 'turtle', 'armadillo', 'parrot'),
+    'large': ('hoglin', 'zoglin', 'ravager', 'sniffer', 'strider', 'creeper', 'spider', 'cave_spider'),
+    'mounts': ('horse', 'donkey', 'mule', 'zombie_horse', 'skeleton_horse', 'llama', 'trader_llama', 'camel'),
+    'undead': ('zombie', 'husk', 'drowned', 'giant', 'skeleton', 'stray', 'bogged', 'parched', 'wither_skeleton', 'zombie_villager', 'zombified_piglin'),
+    'folk': ('piglin', 'piglin_brute', 'enderman', 'iron_golem', 'villager', 'wandering_trader', 'witch', 'pillager', 'vindicator', 'evoker', 'illusioner'),
+}
+# In this order, as many as the kind has and a mob can show; the left leg or arm in front shows them best.
+WANTED = ('left_eye', 'right_eye', 'left_sensor', 'right_sensor', 'left_ear', 'right_ear', 'nose', 'beak', 'front_left_leg', 'left_leg', 'leg_1',
+          'front_left_foot', 'left_foot', 'torso', 'front_right_foot', 'left_arm', 'right_foot', 'leg_2', 'right_hand', 'jaw')
+LOOKS = (('wounds', 'cut', True, False), ('dressings', 'cut', True, True), ('frost', 'frost', True, False))
+# The saddlebags of a mount without any, a rolled-up armadillo, and the arms a villain does not hold crossed.
+HIDDEN = ('left_chest', 'right_chest', 'cube')
+TURNS = (('its left', (38, 16)), ('its right', (-38, 16)))
+# Only the back of a chicken's legs is painted.
+BEHIND = {'chicken': (('behind', (150, 16)),)}
+
+
+def seed(body, part, nth):
+    """Of the sixteen places of a part one that faces the camera, else the one of `nth`."""
+    for n in range(16):
+        found = body.place(part, n)
+        if found:
+            normal = found[1].turn() @ unit(found[4].grid.axis, found[4].grid.sign)
+            if normal[0] > 0.5 if part == 'torso' else normal[2] < -0.5:
+                return n
+    return 3 * nth & 15
+
+
+def middle(part, up=(np.eye(3), np.zeros(3))):
+    """How high the model's middle is, and how often it is as large as its texels."""
+    ys, scale = [], 1.0
+
+    def walk(part, up):
+        nonlocal scale
+        m, t = here = part.move(up)
+        scale = max(scale, np.linalg.norm(m[:, 0]))
+        ys.extend((m @ np.array(p) + t)[1] for quad in part.quads for p in quad[0])
+        for child in part.children:
+            walk(child, here)
+
+    walk(part, up)
+    return (min(ys) + max(ys)) / 2, scale
+
+
+def picture(beast, turn):
+    for _, model, _ in beast.layers:
+        for name in HIDDEN + (('arms',) if model.find('left_arm') else ()):
+            if model.find(name):
+                model.find(name).shown = False
+    # A giant is a zombie six times as large.
+    high, scale = middle(beast.model)
+    canvas = Canvas((900, 760), 8 / scale, np.array((0.0, high)), turn, R.LIGHT)
+    beast.draw(canvas)
+    return canvas
+
+
+def row(sheet, kind, young, shorn):
+    shots = [('', Beast(kind, (), True, young, shorn), TURNS[0][1])]
+    parts = [p for p in WANTED if p in plan(kind)][:int(R.MAX_MARKS)]
+    body, turns = R.mob(kind, young, shorn), TURNS + BEHIND.get(kind, ())
+    for word, what, severe, tended in LOOKS:
+        marks = [wound(p, what, severe, tended, seed(body, p, i)) for i, p in enumerate(parts)]
+        shots += [(f'{word}, {side}', Beast(kind, marks, True, young, shorn), turn) for side, turn in turns]
+    drawn = [(word, picture(beast, turn)) for word, beast, turn in shots]
+    # Cut to the largest of the row.
+    ys = np.concatenate([np.nonzero(np.isfinite(c.depth).any(1))[0] for _, c in drawn])
+    assert ys.min() > 0 and ys.max() < 759, kind
+    name = f'{"young " if young else ""}{kind.replace("_", " ")}'
+    if kind == 'sheep':
+        name += ', shorn' if shorn else ', in wool'
+    sheet.title(name)
+    for word, canvas in drawn:
+        xs = np.nonzero(np.isfinite(canvas.depth).any(0))[0]
+        assert xs.min() > 0 and xs.max() < 899, kind
+        sheet.add(canvas.picture().crop((int(xs.min()) - 6, int(ys.min()) - 6, int(xs.max()) + 7, int(ys.max()) + 7)), word or 'before')
+    sheet.newline()
+
+
+def main():
+    assert R.VANILLA and (R.VANILLA / 'entity-models.json').exists(), __doc__
+    bodies = models().bodies()
+    assert sorted(k for kinds in SHEETS.values() for k in kinds) == sorted({k for k, _, _ in bodies})
+    for name, kinds in SHEETS.items():
+        sheet = Sheet(2160)
+        for kind in kinds:
+            for young in [y for k, _, y in bodies if k == kind]:
+                for shorn in (False, True) if kind == 'sheep' else (True,):
+                    row(sheet, kind, young, shorn)
+        sheet.save(f'injury-mobs-{name}.png')
+
+
+if __name__ == '__main__':
+    main()
