@@ -207,9 +207,12 @@ $checks['a burning arrow names the struck part'] = $false
 try { $checks['a burning arrow names the struck part'] = $named -and (Saved-Raider-Wounds) -match '(?i) burn' } catch { Note "arrow: $_" }
 Try-Cmd "kill $foe"
 
+$checks['a raid on 24 colonists keeps 20 ticks a second'] = $false
+try {
 # Raiders start up to a hundred blocks off and need ground at the camp's height there.
 Cmd 'fill -88 99 -88 88 99 88 minecraft:stone' | Out-Null
 # Raiders pick their start from the camp's buildings, so it needs one.
+foreach ($topic in 'metallurgy', 'smith') { Try-Cmd "foundry learn $topic" }
 Finish-Hut 'smith_hut' 10 99 -10 0 -1 100 0 | Out-Null
 foreach ($n in 1..24) { Say 'foundry recruit' | Out-Null }
 $raid = Say 'foundry debug raid now 24'
@@ -222,6 +225,7 @@ Go 0.5 118 -24 0 35
 Evidence-Shot '06-raid-24'
 Try-Cmd 'gamemode creative'
 $checks['a raid on 24 colonists keeps 20 ticks a second'] = $raid -match 'started' -and $tick -match 'per tick: ([\d.]+) ?ms' -and [double] $Matches[1] -lt 50
+} catch { Note "raid: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
 Say 'foundry debug hitboxes off' | Out-Null
 
 foreach ($k in $checks.Keys) { Note ("INJURIES $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
