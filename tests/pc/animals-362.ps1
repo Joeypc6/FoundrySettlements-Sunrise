@@ -1,8 +1,8 @@
 # Animals (#362 rows 116-127, 134, 135; hunger #42; the replay of the #830 egg and shorn-sheep fixes; the animal window
 # items left from #364; miners and nests from #395; the reload, cooldown and mob-rule cases of the A1, T1 and M1
 # recipes), dot-sourced by the maintainer's game driver in -Mode scenario. Fresh flat world, op player.
-# Three runs, one per part, each within 10 minutes: $env:ANIMALS_PART = 1 (by hand and the window, the default),
-# 2 (colonist work), 3 (reload, taming rules, mob rules). Screenshots named `look-*` must be looked at.
+# Four runs, one per part, each within 10 minutes: $env:ANIMALS_PART = 1 (by hand and the window, the default),
+# 2 (colonist work), 3 (reload, taming rules, mob rules), 4 (refused taming, revenge, mooshroom shears). Screenshots named `look-*` must be looked at.
 # The game is muted: taming, window, shearing and zombie sounds are not checked here.
 
 $part = if ($env:ANIMALS_PART) { $env:ANIMALS_PART } else { '1' }
@@ -27,8 +27,9 @@ $names = @{
         'T1 release drops the tame', 'A1 kill bypasses the knock-out', 'A1 an animal bed wakes twice as fast', 'M1 a neutral zombie does not attack',
         'M1 a hit provokes it', 'M1 the provocation expires', 'M1 a harmless zombie does not attack', 'A1 downed survives a reload',
         'T1 tamed survives a reload', 'M1 the rule survives a reload', 'M1 default restores vanilla'
+    '4' = 'T1 a standing hostile mob is not tamed', 'T1 a failed taming turns the animal on the player', 'T1 a tamed mooshroom is not sheared into a cow'
 }
-if (-not $names.ContainsKey($part)) { throw "ANIMALS_PART must be 1, 2 or 3, not $part" }
+if (-not $names.ContainsKey($part)) { throw "ANIMALS_PART must be 1, 2, 3 or 4, not $part" }
 $checks = [ordered]@{}
 foreach ($n in $names[$part]) { $checks[$n] = $false }
 
@@ -629,6 +630,73 @@ if ($part -eq '3') {
         $checks['M1 the rule survives a reload'] = (Say 'foundry config mob minecraft:zombie') -match 'behaviour=harmless, spawn: natural=on, spawner=on, event=on'
         Say 'foundry config mob minecraft:zombie behaviour default' | Out-Null
         $checks['M1 default restores vanilla'] = (Say 'foundry config mob minecraft:zombie') -match 'behaviour=vanilla'
+    }
+}
+
+if ($part -eq '4') {
+    Run-Group 'T1 hostile refusal' 45 {
+        Cmd 'difficulty easy' | Out-Null
+        Summon 'spider' 2 0 't_spider' ',NoAI:1b'
+        Beside 2 0
+        Hold 'spider_eye'
+        Use-On 'spider' -Sneak
+        $said = "$(Ctl messages 6)"
+        Note $said
+        $checks['T1 a standing hostile mob is not tamed'] = $said -match 'can only be tamed while downed|cannot be tamed yet' -and (Tagged 't_spider' 'Tags') -notmatch 'foundry\.tamed' -and (Item-Count 'spider_eye') -eq 16
+        Cmd 'kill @e[type=minecraft:spider]' | Out-Null
+    }
+
+    # A pig that always strikes back: a data pack in the world raises its wildness and revenge chance.
+    Run-Group 'T1 revenge' 90 {
+        $pack = Join-Path (Join-Path (Join-Path $instance 'saves') $world) 'datapacks/revenge-test'
+        New-Item -ItemType Directory -Force (Join-Path $pack 'data/foundry_settlements/data_maps/entity_type') | Out-Null
+        Set-Content -Encoding ascii (Join-Path $pack 'pack.mcmeta') '{"pack":{"description":"revenge test","min_format":121,"max_format":121}}'
+        Set-Content -Encoding ascii (Join-Path $pack 'data/foundry_settlements/data_maps/entity_type/animal.json') '{"values":{"minecraft:pig":{"wildness":0.99,"revenge_tame":1.0,"foods":["minecraft:carrot"]}}}'
+        Try-Cmd 'reload'
+        Ctl wait 100 | Out-Null
+        foreach ($rule in 'tame_revenge_percent 100', 'player_tame_skill 0') { Say "foundry config $rule" | Out-Null }
+        try {
+            Try-Cmd 'effect clear @s'
+            Cmd 'effect give @s minecraft:resistance 600 2 true' | Out-Null
+            Cmd 'effect give @s minecraft:instant_health 1 4 true' | Out-Null
+            Cmd 'gamemode survival' | Out-Null
+            Ctl wait 20 | Out-Null
+            Summon 'pig' -10 -10 't_wild'
+            Cmd 'tp @e[tag=t_wild] -10 100 -10' | Out-Null
+            Beside -10 -10
+            Hold 'carrot'
+            if ((Text 'data get entity @s Health') -notmatch ': ([0-9.]+)f') { throw 'No health' }
+            $before = [double] $Matches[1]
+            Use-On 'pig' -Sneak
+            $said = "$(Ctl messages 8)"
+            Note $said
+            $low = $before
+            foreach ($i in 1..40) {
+                Ctl wait 10 | Out-Null
+                if ((Text 'data get entity @s Health') -notmatch ': ([0-9.]+)f') { throw 'No health' }
+                $low = [math]::Min($low, [double] $Matches[1])
+                if ($low -lt $before) { break }
+            }
+            Evidence-Shot 'look-120-revenge'
+            Note "health before $before, lowest $low; pig at $(Tagged 't_wild' 'Pos')"
+            $checks['T1 a failed taming turns the animal on the player'] = $said -match 'turns on you' -and $low -lt $before -and (Tagged 't_wild' 'Tags') -notmatch 'foundry\.tamed'
+        } finally {
+            Cmd 'gamemode creative' | Out-Null
+            Try-Cmd 'kill @e[type=minecraft:pig]'
+            Say 'foundry config player_tame_skill 8' | Out-Null
+        }
+    }
+
+    Run-Group 'T1 mooshroom' 45 {
+        Summon 'mooshroom' 10 10 't_moo' ',NoAI:1b'
+        Beside 10 10
+        Animal 'tame' | Out-Null
+        if ((Tagged 't_moo' 'Tags') -notmatch 'foundry\.tamed') { throw 'The mooshroom was not tamed' }
+        Hold 'shears'
+        Use-On 'mooshroom'
+        Ctl wait 20 | Out-Null
+        Evidence-Shot 'look-120-mooshroom'
+        $checks['T1 a tamed mooshroom is not sheared into a cow'] = (Count-Of '@e[type=minecraft:mooshroom,tag=t_moo]') -eq 1 -and (Count-Of '@e[type=minecraft:cow,distance=..12]') -eq 0
     }
 }
 

@@ -18,7 +18,9 @@ foreach ($k in 'steel axe: the saved body reads back empty before a blow', 'stee
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
-function Sel([string] $n) { "@e[type=foundry_settlements:colonist,name=$n,limit=1]" }
+# A colonist who is down or crawling carries that word in its name, so it is selected by a tag set while it stood.
+function Sel([string] $n) { "@e[tag=fs_$n,limit=1]" }
+function Add-Tag([string] $n) { Cmd "tag @e[type=foundry_settlements:colonist,name=$n,limit=1] add fs_$n" | Out-Null }
 function Pos-Of([string] $selector) {
     $text = (Cmd "data get entity $selector Pos").chat -join ' '
     if ($text -notmatch '\[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]') { throw "No position: $text" }
@@ -197,6 +199,7 @@ try {
         if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
         $Matches[1]
     })
+    foreach ($n in $names) { Add-Tag $n }
     $smith, $guard, $fletcher, $hunter = $names
     foreach ($n in $names) { Say "foundry needs $n 100 100" | Out-Null }
     Finish-Hut 'smith_hut' 10 99 -10 0 -1 100 0 | Out-Null
