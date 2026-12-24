@@ -13,6 +13,9 @@ pub struct Material {
     pub work_to_make_factor: f32,
     pub market_value: f32,
     pub mass: f32,
+    /// Units of mass in one item of the material: small-volume materials take ten.
+    #[serde(default = "one")]
+    pub volume: f32,
     pub armor_sharp: f32,
     pub armor_blunt: f32,
     pub armor_heat: f32,
@@ -27,6 +30,10 @@ pub struct Material {
     pub blocks: Vec<String>,
 }
 
+fn one() -> f32 {
+    1.0
+}
+
 impl Material {
     pub fn validate(&self) -> Result<(), String> {
         if !self.beauty_offset.is_finite() {
@@ -39,6 +46,7 @@ impl Material {
             ("work_to_make_factor", self.work_to_make_factor),
             ("market_value", self.market_value),
             ("mass", self.mass),
+            ("volume", self.volume),
             ("armor_sharp", self.armor_sharp),
             ("armor_blunt", self.armor_blunt),
             ("armor_heat", self.armor_heat),
@@ -119,7 +127,7 @@ impl MaterialData {
     }
 }
 
-fn valid_id(namespace: &str, path: &str) -> bool {
+pub(crate) fn valid_id(namespace: &str, path: &str) -> bool {
     !namespace.is_empty()
         && namespace.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b))
         && !path.is_empty()

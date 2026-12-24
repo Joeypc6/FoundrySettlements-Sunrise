@@ -1571,7 +1571,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                             .unwrap_or(false);
                         let chair = level
                             .block_state(host, *spot)
-                            .and_then(|st| st.block().id(host).map(|id| id == crate::core::recreation::CHAIR))
+                            .and_then(|st| st.block().id(host).map(crate::core::recreation::is_chair))
                             .unwrap_or(false);
                         if here {
                             let i = Activity::ALL.iter().position(|a| a == activity).map_or(0, |i| i as u8 + 1);

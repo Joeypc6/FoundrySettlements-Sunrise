@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "M  ",
+    "MMM",
+    "S S"
+  ],
+  "key": {
+    "M": "foundry_settlements:jade",
+    "S": "minecraft:stick"
+  },
+  "result": {
+    "id": "foundry_settlements:jade_chair",
+    "count": 1
+  }
+}

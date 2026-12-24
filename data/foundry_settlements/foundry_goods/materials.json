@@ -1,0 +1,414 @@
+{
+  "foundry_settlements:gold_wall": {
+    "material": "foundry_settlements:gold",
+    "units": 2.0
+  },
+  "foundry_settlements:gold_floor": {
+    "material": "foundry_settlements:gold",
+    "units": 1.5
+  },
+  "foundry_settlements:gold_fence": {
+    "material": "foundry_settlements:gold",
+    "units": 1.3333
+  },
+  "foundry_settlements:gold_chair": {
+    "material": "foundry_settlements:gold",
+    "units": 4.0
+  },
+  "foundry_settlements:gold_dining_table": {
+    "material": "foundry_settlements:gold",
+    "units": 3.0
+  },
+  "foundry_settlements:gold_axe": {
+    "material": "foundry_settlements:gold",
+    "units": 3.0
+  },
+  "foundry_settlements:gold_breach_axe": {
+    "material": "foundry_settlements:gold",
+    "units": 3.0
+  },
+  "foundry_settlements:gold_club": {
+    "material": "foundry_settlements:gold",
+    "units": 2.0
+  },
+  "foundry_settlements:gold_gladius": {
+    "material": "foundry_settlements:gold",
+    "units": 2.0
+  },
+  "foundry_settlements:gold_ikwa": {
+    "material": "foundry_settlements:gold",
+    "units": 2.0
+  },
+  "foundry_settlements:gold_knife": {
+    "material": "foundry_settlements:gold",
+    "units": 1.0
+  },
+  "foundry_settlements:gold_longsword": {
+    "material": "foundry_settlements:gold",
+    "units": 2.0
+  },
+  "foundry_settlements:gold_mace": {
+    "material": "foundry_settlements:gold",
+    "units": 4.0
+  },
+  "foundry_settlements:gold_spear": {
+    "material": "foundry_settlements:gold",
+    "units": 1.0
+  },
+  "foundry_settlements:gold_warhammer": {
+    "material": "foundry_settlements:gold",
+    "units": 5.0
+  },
+  "foundry_settlements:jade_wall": {
+    "material": "foundry_settlements:jade",
+    "units": 2.0
+  },
+  "foundry_settlements:jade_floor": {
+    "material": "foundry_settlements:jade",
+    "units": 1.5
+  },
+  "foundry_settlements:jade_fence": {
+    "material": "foundry_settlements:jade",
+    "units": 1.3333
+  },
+  "foundry_settlements:jade_chair": {
+    "material": "foundry_settlements:jade",
+    "units": 4.0
+  },
+  "foundry_settlements:jade_dining_table": {
+    "material": "foundry_settlements:jade",
+    "units": 3.0
+  },
+  "foundry_settlements:jade_boots": {
+    "material": "foundry_settlements:jade",
+    "units": 4.0
+  },
+  "foundry_settlements:jade_chestplate": {
+    "material": "foundry_settlements:jade",
+    "units": 8.0
+  },
+  "foundry_settlements:jade_helmet": {
+    "material": "foundry_settlements:jade",
+    "units": 5.0
+  },
+  "foundry_settlements:jade_leggings": {
+    "material": "foundry_settlements:jade",
+    "units": 7.0
+  },
+  "foundry_settlements:jade_axe": {
+    "material": "foundry_settlements:jade",
+    "units": 3.0
+  },
+  "foundry_settlements:jade_breach_axe": {
+    "material": "foundry_settlements:jade",
+    "units": 3.0
+  },
+  "foundry_settlements:jade_club": {
+    "material": "foundry_settlements:jade",
+    "units": 2.0
+  },
+  "foundry_settlements:jade_gladius": {
+    "material": "foundry_settlements:jade",
+    "units": 2.0
+  },
+  "foundry_settlements:jade_ikwa": {
+    "material": "foundry_settlements:jade",
+    "units": 2.0
+  },
+  "foundry_settlements:jade_knife": {
+    "material": "foundry_settlements:jade",
+    "units": 1.0
+  },
+  "foundry_settlements:jade_longsword": {
+    "material": "foundry_settlements:jade",
+    "units": 2.0
+  },
+  "foundry_settlements:jade_mace": {
+    "material": "foundry_settlements:jade",
+    "units": 4.0
+  },
+  "foundry_settlements:jade_spear": {
+    "material": "foundry_settlements:jade",
+    "units": 1.0
+  },
+  "foundry_settlements:jade_warhammer": {
+    "material": "foundry_settlements:jade",
+    "units": 5.0
+  },
+  "foundry_settlements:plasteel_wall": {
+    "material": "foundry_settlements:plasteel",
+    "units": 2.0
+  },
+  "foundry_settlements:plasteel_floor": {
+    "material": "foundry_settlements:plasteel",
+    "units": 1.5
+  },
+  "foundry_settlements:plasteel_fence": {
+    "material": "foundry_settlements:plasteel",
+    "units": 1.3333
+  },
+  "foundry_settlements:plasteel_chair": {
+    "material": "foundry_settlements:plasteel",
+    "units": 4.0
+  },
+  "foundry_settlements:plasteel_dining_table": {
+    "material": "foundry_settlements:plasteel",
+    "units": 3.0
+  },
+  "foundry_settlements:plasteel_boots": {
+    "material": "foundry_settlements:plasteel",
+    "units": 4.0
+  },
+  "foundry_settlements:plasteel_chestplate": {
+    "material": "foundry_settlements:plasteel",
+    "units": 8.0
+  },
+  "foundry_settlements:plasteel_helmet": {
+    "material": "foundry_settlements:plasteel",
+    "units": 5.0
+  },
+  "foundry_settlements:plasteel_leggings": {
+    "material": "foundry_settlements:plasteel",
+    "units": 7.0
+  },
+  "foundry_settlements:plasteel_axe": {
+    "material": "foundry_settlements:plasteel",
+    "units": 3.0
+  },
+  "foundry_settlements:plasteel_breach_axe": {
+    "material": "foundry_settlements:plasteel",
+    "units": 3.0
+  },
+  "foundry_settlements:plasteel_club": {
+    "material": "foundry_settlements:plasteel",
+    "units": 2.0
+  },
+  "foundry_settlements:plasteel_gladius": {
+    "material": "foundry_settlements:plasteel",
+    "units": 2.0
+  },
+  "foundry_settlements:plasteel_ikwa": {
+    "material": "foundry_settlements:plasteel",
+    "units": 2.0
+  },
+  "foundry_settlements:plasteel_knife": {
+    "material": "foundry_settlements:plasteel",
+    "units": 1.0
+  },
+  "foundry_settlements:plasteel_longsword": {
+    "material": "foundry_settlements:plasteel",
+    "units": 2.0
+  },
+  "foundry_settlements:plasteel_mace": {
+    "material": "foundry_settlements:plasteel",
+    "units": 4.0
+  },
+  "foundry_settlements:plasteel_spear": {
+    "material": "foundry_settlements:plasteel",
+    "units": 1.0
+  },
+  "foundry_settlements:plasteel_warhammer": {
+    "material": "foundry_settlements:plasteel",
+    "units": 5.0
+  },
+  "foundry_settlements:steel_wall": {
+    "material": "foundry_settlements:steel",
+    "units": 2.0
+  },
+  "foundry_settlements:steel_floor": {
+    "material": "foundry_settlements:steel",
+    "units": 1.5
+  },
+  "foundry_settlements:steel_fence": {
+    "material": "foundry_settlements:steel",
+    "units": 1.3333
+  },
+  "foundry_settlements:steel_chair": {
+    "material": "foundry_settlements:steel",
+    "units": 4.0
+  },
+  "foundry_settlements:steel_dining_table": {
+    "material": "foundry_settlements:steel",
+    "units": 3.0
+  },
+  "foundry_settlements:steel_boots": {
+    "material": "foundry_settlements:steel",
+    "units": 4.0
+  },
+  "foundry_settlements:steel_chestplate": {
+    "material": "foundry_settlements:steel",
+    "units": 8.0
+  },
+  "foundry_settlements:steel_helmet": {
+    "material": "foundry_settlements:steel",
+    "units": 5.0
+  },
+  "foundry_settlements:steel_leggings": {
+    "material": "foundry_settlements:steel",
+    "units": 7.0
+  },
+  "foundry_settlements:steel_axe": {
+    "material": "foundry_settlements:steel",
+    "units": 3.0
+  },
+  "foundry_settlements:steel_breach_axe": {
+    "material": "foundry_settlements:steel",
+    "units": 3.0
+  },
+  "foundry_settlements:steel_club": {
+    "material": "foundry_settlements:steel",
+    "units": 2.0
+  },
+  "foundry_settlements:steel_gladius": {
+    "material": "foundry_settlements:steel",
+    "units": 2.0
+  },
+  "foundry_settlements:steel_ikwa": {
+    "material": "foundry_settlements:steel",
+    "units": 2.0
+  },
+  "foundry_settlements:steel_knife": {
+    "material": "foundry_settlements:steel",
+    "units": 1.0
+  },
+  "foundry_settlements:steel_longsword": {
+    "material": "foundry_settlements:steel",
+    "units": 2.0
+  },
+  "foundry_settlements:steel_mace": {
+    "material": "foundry_settlements:steel",
+    "units": 4.0
+  },
+  "foundry_settlements:steel_spear": {
+    "material": "foundry_settlements:steel",
+    "units": 1.0
+  },
+  "foundry_settlements:steel_warhammer": {
+    "material": "foundry_settlements:steel",
+    "units": 5.0
+  },
+  "foundry_settlements:uranium_wall": {
+    "material": "foundry_settlements:uranium",
+    "units": 2.0
+  },
+  "foundry_settlements:uranium_floor": {
+    "material": "foundry_settlements:uranium",
+    "units": 1.5
+  },
+  "foundry_settlements:uranium_fence": {
+    "material": "foundry_settlements:uranium",
+    "units": 1.3333
+  },
+  "foundry_settlements:uranium_chair": {
+    "material": "foundry_settlements:uranium",
+    "units": 4.0
+  },
+  "foundry_settlements:uranium_dining_table": {
+    "material": "foundry_settlements:uranium",
+    "units": 3.0
+  },
+  "foundry_settlements:uranium_boots": {
+    "material": "foundry_settlements:uranium",
+    "units": 4.0
+  },
+  "foundry_settlements:uranium_chestplate": {
+    "material": "foundry_settlements:uranium",
+    "units": 8.0
+  },
+  "foundry_settlements:uranium_helmet": {
+    "material": "foundry_settlements:uranium",
+    "units": 5.0
+  },
+  "foundry_settlements:uranium_leggings": {
+    "material": "foundry_settlements:uranium",
+    "units": 7.0
+  },
+  "foundry_settlements:uranium_axe": {
+    "material": "foundry_settlements:uranium",
+    "units": 3.0
+  },
+  "foundry_settlements:uranium_breach_axe": {
+    "material": "foundry_settlements:uranium",
+    "units": 3.0
+  },
+  "foundry_settlements:uranium_club": {
+    "material": "foundry_settlements:uranium",
+    "units": 2.0
+  },
+  "foundry_settlements:uranium_gladius": {
+    "material": "foundry_settlements:uranium",
+    "units": 2.0
+  },
+  "foundry_settlements:uranium_ikwa": {
+    "material": "foundry_settlements:uranium",
+    "units": 2.0
+  },
+  "foundry_settlements:uranium_knife": {
+    "material": "foundry_settlements:uranium",
+    "units": 1.0
+  },
+  "foundry_settlements:uranium_longsword": {
+    "material": "foundry_settlements:uranium",
+    "units": 2.0
+  },
+  "foundry_settlements:uranium_mace": {
+    "material": "foundry_settlements:uranium",
+    "units": 4.0
+  },
+  "foundry_settlements:uranium_spear": {
+    "material": "foundry_settlements:uranium",
+    "units": 1.0
+  },
+  "foundry_settlements:uranium_warhammer": {
+    "material": "foundry_settlements:uranium",
+    "units": 5.0
+  },
+  "foundry_settlements:silver_chair": {
+    "material": "foundry_settlements:silver",
+    "units": 40
+  },
+  "foundry_settlements:silver_dining_table": {
+    "material": "foundry_settlements:silver",
+    "units": 30
+  },
+  "foundry_settlements:silver_tile": {
+    "material": "foundry_settlements:silver",
+    "units": 70
+  },
+  "minecraft:golden_helmet": {
+    "material": "foundry_settlements:gold",
+    "units": 5
+  },
+  "minecraft:golden_chestplate": {
+    "material": "foundry_settlements:gold",
+    "units": 8
+  },
+  "minecraft:golden_leggings": {
+    "material": "foundry_settlements:gold",
+    "units": 7
+  },
+  "minecraft:golden_boots": {
+    "material": "foundry_settlements:gold",
+    "units": 4
+  },
+  "minecraft:golden_sword": {
+    "material": "foundry_settlements:gold",
+    "units": 2
+  },
+  "minecraft:golden_pickaxe": {
+    "material": "foundry_settlements:gold",
+    "units": 3
+  },
+  "minecraft:golden_axe": {
+    "material": "foundry_settlements:gold",
+    "units": 3
+  },
+  "minecraft:golden_shovel": {
+    "material": "foundry_settlements:gold",
+    "units": 1
+  },
+  "minecraft:golden_hoe": {
+    "material": "foundry_settlements:gold",
+    "units": 2
+  }
+}

@@ -2947,7 +2947,9 @@ impl Camp {
         } else if down {
             0.0
         } else {
-            c.capacities().move_speed() * sick.moving * sick.consciousness
+            let worn = w.equipment(c.id);
+            let armour = worn.iter().filter(|(slot, _)| super::Slot::ARMOUR.contains(slot)).map(|(_, item)| item.as_str());
+            c.capacities().move_speed() * sick.moving * sick.consciousness * super::goods::worn_speed(armour)
         };
         let _ = w.set_move_speed(c.id, factor);
     }

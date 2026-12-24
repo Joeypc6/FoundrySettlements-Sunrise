@@ -11,5 +11,6 @@
     "armor_heat":  0.65,
     "melee_sharp_damage":  1.1,
     "melee_blunt_damage":  1.5,
-    "melee_cooldown":  1.1
+    "melee_cooldown":  1.1,
+    "blocks":  ["foundry_settlements:uranium_wall", "foundry_settlements:uranium_floor", "foundry_settlements:uranium_fence", "foundry_settlements:uranium_chair", "foundry_settlements:uranium_dining_table"]
 }

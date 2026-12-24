@@ -141,6 +141,7 @@ pub mod fishing;
 pub mod fletching;
 pub mod furniture;
 pub mod gore;
+pub mod goods;
 pub mod armour_data;
 pub mod garments;
 pub mod hall;

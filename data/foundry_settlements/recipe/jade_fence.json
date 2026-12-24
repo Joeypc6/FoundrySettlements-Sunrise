@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "MSM",
+    "MSM"
+  ],
+  "key": {
+    "M": "foundry_settlements:jade",
+    "S": "minecraft:stick"
+  },
+  "result": {
+    "id": "foundry_settlements:jade_fence",
+    "count": 3
+  }
+}

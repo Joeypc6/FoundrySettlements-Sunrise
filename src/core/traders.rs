@@ -258,6 +258,11 @@ pub fn sell_kind_mult(item: &str) -> f64 {
 /// An item's value in silver; `None`: the trader won't take it.
 pub fn value(item: &str) -> Option<u32> {
     let item = parse_book_move(item).map_or(item, |(id, _, _)| id);
+    listed(item).or_else(|| super::goods::value(item))
+}
+
+/// The items priced by hand or by their ore row.
+pub fn listed(item: &str) -> Option<u32> {
     Some(match item {
         SILVER => return None,
         EMERALD => super::silver::PER_EMERALD,

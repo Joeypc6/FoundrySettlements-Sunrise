@@ -80,6 +80,7 @@ Foundry blocks (`foundry_settlements:`):
 | `corpse`, `placed_part_*` | 0.7 [wiki pawn] / 40 |
 | `ice_box` | 0.3 / 90 [chosen] |
 | `sculpture_*` | by its material: wood 1.0, cloth 1.2, else 0 |
+| Walls, floors, fences, chairs and dining tables of `steel`, `plasteel`, `uranium`, `jade`, `gold`; `silver_chair`, `silver_dining_table` | 0 (the material row's `flammability`, shipped as 0: blocks of gold and other metals do not burn in raid fires, as in vanilla) |
 | `town_hall`, every `hut_*`, `fireplace`, `fabrication_bench`, `grave`, `named_grave`, `hoopstone_ring`, `blood`, `vomit`, `sterile_tile`, `filth` (every `kind`, ash included, except fuel) | 0 (a burnt hut block would delete the colony's building) |
 | `filth` with `kind=fuel` (read as `filth_fuel`, `FILTH.md`) | 2.0 / 30 [wiki flam 200%]; removed when it burns out |
 

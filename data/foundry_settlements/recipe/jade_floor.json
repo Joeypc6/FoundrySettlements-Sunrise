@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "MMM"
+  ],
+  "key": {
+    "M": "foundry_settlements:jade"
+  },
+  "result": {
+    "id": "foundry_settlements:jade_floor",
+    "count": 2
+  }
+}
