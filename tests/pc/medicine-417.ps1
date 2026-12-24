@@ -10,6 +10,14 @@ $items = @{ herbal = 'foundry_settlements:herbal_medicine'; medicine = 'foundry_
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
+# The camera stands three blocks north of the colonist, wherever it has walked; a shot it cannot frame is noted.
+function Frame([string] $name) {
+    try {
+        $text = (Cmd "data get entity @e[tag=fs_$name,limit=1] Pos").chat -join ' '
+        if ($text -notmatch '\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]') { throw "No position: $text" }
+        Go ([double] $Matches[1]) ([double] $Matches[2]) ([double] $Matches[3] - 3) 0 20
+    } catch { Note "frame ${name}: $_" }
+}
 function Chest-Text { (Cmd "data get block $store").chat -join ' ' }
 function Stored([string] $item) { (Chest-Text).Contains("`"$item`"") }
 function Put([int] $slot, [string] $item) { Cmd "item replace block $store container.$slot with $item" | Out-Null }
@@ -45,6 +53,7 @@ foreach ($i in 1..5) {
 }
 $a, $b, $c, $d, $e = $names
 Note "doctor $a; patients $b $c $d; farmer and smith $e"
+foreach ($n in $names) { Cmd "tag @e[type=foundry_settlements:colonist,name=$n,limit=1] add fs_$n" | Out-Null }
 Cmd "setblock $store minecraft:chest" | Out-Null
 Say "foundry zone stockpile $store $store" | Out-Null
 foreach ($n in $names) { Say "foundry priority $n doctor 0" | Out-Null }
@@ -61,6 +70,7 @@ foreach ($tier in 'herbal', 'medicine', 'advanced') {
     Note "$tier : $(Wounds $b)"
     Check "$tier tends inside its range (got $q)" (In-Range $q $tier)
     Check "$tier item is used up" (-not (Stored $items[$tier]))
+    Frame $b
     Evidence-Shot "1-$tier"
     Say "foundry body heal $b" | Out-Null
 }
@@ -84,6 +94,7 @@ foreach ($n in $b, $c, $d) { Note "$n : $(Wounds $n)" }
 Check "no_medicine rule: bare hands (got $qb)" (In-Range $qb 'none')
 Check "herbal rule: herbal only (got $qc)" (In-Range $qc 'herbal')
 Check "advanced rule: advanced (got $qd)" (In-Range $qd 'advanced')
+Frame $d
 Evidence-Shot '2-rules'
 foreach ($n in $b, $c, $d) { Say "foundry body heal $n" | Out-Null }
 
@@ -123,6 +134,7 @@ foreach ($poll in 1..60) {
     if ($poll % 10 -eq 0) { Keep-Awake }
 }
 Check 'farmer 4 plants healing herbs' ($planted.Count -gt 0)
+Go 10.5 100 -9 0 25
 Evidence-Shot '4-herbs-planted'
 foreach ($cell in $planted) { Try-Cmd "setblock $($cell[0]) $($cell[1]) $($cell[2]) foundry_settlements:healing_herb[age=7]" }
 foreach ($poll in 1..60) {
@@ -150,4 +162,5 @@ foreach ($poll in 1..90) {
 }
 Check 'the bench makes medicine' (Stored $items.medicine)
 Note (Chest-Text)
+Go -3.5 100 1.5 0 30
 Evidence-Shot '5-bench'
