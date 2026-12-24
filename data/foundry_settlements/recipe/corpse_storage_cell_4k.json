@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ae2"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "ae2:item_cell_housing",
+    "ae2:cell_component_4k",
+    "minecraft:bone",
+    "foundry_settlements:ice_box",
+    "foundry_settlements:ice_box",
+    "foundry_settlements:ice_box",
+    "foundry_settlements:ice_box"
+  ],
+  "result": {
+    "id": "foundry_settlements:corpse_storage_cell_4k",
+    "count": 1
+  }
+}

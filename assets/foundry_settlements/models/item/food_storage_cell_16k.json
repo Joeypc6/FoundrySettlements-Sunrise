@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "foundry_settlements:item/food_storage_cell_16k"
+  }
+}
