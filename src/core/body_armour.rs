@@ -287,6 +287,9 @@ pub(crate) fn apply_hit_profiled(body: &mut Body, rng: &mut Rng, hit: &Hit, armo
                 Some(ray) => body.route_deep_hit(outer, &ray, kind, amount * depth_mult, organ_reach),
                 None => outer,
             };
+            if !body.parts[idx].inside {
+                struck = Some(idx);
+            }
             let ctx = super::body::HurtCtx::roll(rng, cleanliness_factor);
             let parent = body.parts[idx].parent.filter(|&p| !body.is_missing(p));
             let mut parent_amount = parent.map_or(0.0, |p| (amount * spread).min(body.parts[p].hp() / DAMAGE_SCALE));

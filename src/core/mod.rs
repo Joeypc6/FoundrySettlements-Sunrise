@@ -2219,6 +2219,11 @@ pub trait World {
     fn raider_offhand(&mut self, uuid: u128, item: Option<&str>) {
         let _ = (uuid, item);
     }
+    /// #582: a light beside a weapon takes two working hands.
+    fn raider_both_hands(&self, uuid: u128) -> bool {
+        let _ = uuid;
+        true
+    }
     /// R6: keeps the captive with the raider carrying it; false when either is gone.
     fn kidnap_carry(&mut self, carrier: u128, captive: ColonistId) -> bool {
         let _ = (carrier, captive);

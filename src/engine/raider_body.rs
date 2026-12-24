@@ -2,9 +2,12 @@
 //! [`KNOWN`] is never held across a host call.
 
 use super::raid_damage::{self, BodyBlow};
+use crate::core::Slot;
 use crate::core::body::{Rng, standing_height};
 use crate::core::body_armour::{ArmourOutcome, HitReport, colonist_aim, npc_aim};
 use crate::core::downed_fate::BLEED_OUT;
+use crate::core::hand_use::{self, Requirement, working_hands};
+use crate::core::lights::TORCH_ITEM;
 use crate::core::operations::part_line;
 use crate::core::raider_body::{Strike, Wounds};
 use crate::core::surgery::PartRef;
@@ -29,6 +32,8 @@ struct Cached {
     hurt: bool,
     down: bool,
     limp: u8,
+    handless: bool,
+    lame_hand: bool,
 }
 
 /// By entity id, once the saved body was read.
@@ -50,11 +55,21 @@ fn known(id: u32) -> Option<Cached> {
         .copied()
 }
 
+/// The configured working-hand threshold; the default one while the state is held.
+fn hand_threshold() -> f32 {
+    super::state::try_with_state(|s| hand_use::threshold(&s.rules)).unwrap_or(hand_use::MIN_HAND_EFFICIENCY)
+}
+
 fn remember(id: u32, wounds: Option<&Wounds>) -> Cached {
-    let cached = wounds.map_or_else(Cached::default, |w| Cached {
-        hurt: true,
-        down: w.is_down(),
-        limp: super::citizens::encode_limp(&w.body),
+    let cached = wounds.map_or_else(Cached::default, |w| {
+        let hands = working_hands(&w.body, hand_threshold());
+        Cached {
+            hurt: true,
+            down: w.is_down(),
+            limp: super::citizens::encode_limp(&w.body),
+            handless: !hands.supports(Requirement::Single),
+            lame_hand: !hands.supports(Requirement::TwoHanded),
+        }
     });
     KNOWN
         .lock()
@@ -66,6 +81,69 @@ fn remember(id: u32, wounds: Option<&Wounds>) -> Cached {
 /// How the unit limps, as `citizens::encode_limp` puts it.
 pub(super) fn limp(id: u32) -> u8 {
     known(id).map_or(0, |k| k.limp)
+}
+
+/// #582: whether both hands of the unit work, as far as its body is known.
+pub(super) fn both_hands(id: u32) -> bool {
+    !known(id).is_some_and(|k| k.lame_hand)
+}
+
+/// #582: a unit with no working hand lands no melee blow.
+pub fn handless_blow(damage_type: &str, causing: i32, direct: i32) -> bool {
+    crate::core::short(damage_type) == "mob_attack"
+        && causing == direct
+        && u32::try_from(causing).ok().and_then(known).is_some_and(|k| k.handless)
+}
+
+fn two_handed(host: &dyn Host, stack: &ItemStack, id: &str) -> bool {
+    let tagged = |tag: &str| {
+        Identifier::parse(tag)
+            .ok()
+            .and_then(|t| host.tags().key(&t))
+            .and_then(|k| host.tags().is_in_tag(stack.item(), k.typed::<ItemKey>()))
+            == Some(true)
+    };
+    super::weapon_profiles::resolved_equipment_stats(id).is_some_and(|(p, _)| p.warmup_ticks.is_some())
+        || tagged(crate::core::ranged::WEAPONS)
+        || tagged(crate::core::ranged::CROSSBOWS)
+}
+
+/// #582: what the unit's hands can no longer hold drops at its feet; it has no inventory.
+fn disarm(host: &mut dyn ServerHost, entity: EntityRef, wounds: &Wounds) {
+    let threshold = hand_threshold();
+    if working_hands(&wounds.body, threshold).supports(Requirement::TwoHanded) {
+        return;
+    }
+    for (slot, core_slot) in [(EquipmentSlot::MainHand, Slot::MainHand), (EquipmentSlot::OffHand, Slot::OffHand)] {
+        let Some(living) = host.living(entity) else { return };
+        let Some(held) = living.with_equipment(&*host, slot, |v| v.project()).flatten() else { continue };
+        let Some(item) = held.item().id(&*host).map(str::to_owned) else { continue };
+        // A torch carrier's torch is conjured (`raider_offhand`), so it is never loot.
+        if (core_slot == Slot::OffHand && item == TORCH_ITEM)
+            || wounds.may_hold(core_slot, two_handed(&*host, &held, &item), threshold)
+        {
+            continue;
+        }
+        let Some(at) = entity.position(&*host) else { return };
+        let Some(level) = entity.level(&*host) else { return };
+        let place = ItemPlace::Equipment { entity: entity.id().get(), slot };
+        let resource = ItemResource::of(&held);
+        let count = held.count();
+        let taken = host.transaction(|host, tx| match place.extract(host, tx, &resource, count) {
+            Ok(n) if n == count => Ok(()),
+            _ => Err(()),
+        });
+        if taken.is_err() {
+            continue;
+        }
+        if !matches!(level.spawn_item(host, at[0], at[1] + 0.5, at[2], held.clone(), 10), Ok(Some(_))) {
+            let _ = living.set_equipment(host, slot, Some(held));
+        }
+        // Or it would only pick the weapon up again.
+        if let Some(mob) = host.mob(entity) {
+            let _ = mob.set_can_pick_up_loot(host, false);
+        }
+    }
 }
 
 /// The entity left: its saved body stays with it.
@@ -243,6 +321,7 @@ fn settle(host: &mut dyn ServerHost, entity: EntityRef, wounds: &mut Wounds, was
     }
     write(host, entity, wounds);
     remember(id, Some(wounds));
+    disarm(host, entity, wounds);
     if bled_out {
         let _ = entity.kill(host);
     }
@@ -282,4 +361,28 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         wounds.pass(&mut next_rng(), STEP);
     }
     settle(host, entity, &mut wounds, was_down);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::body::{Kind, Side, State};
+
+    #[test]
+    fn only_a_unit_with_no_working_hand_loses_its_melee_blow() {
+        let id = 0x5820;
+        let mut wounds = Wounds::new();
+        let left = wounds.body.find(Kind::Arm, Side::Left).unwrap();
+        wounds.body.force_state(left, State::Missing);
+        remember(id, Some(&wounds));
+        assert!(!both_hands(id));
+        assert!(!handless_blow("minecraft:mob_attack", id as i32, id as i32));
+        let right = wounds.body.find(Kind::Arm, Side::Right).unwrap();
+        wounds.body.force_state(right, State::Missing);
+        remember(id, Some(&wounds));
+        assert!(handless_blow("minecraft:mob_attack", id as i32, id as i32));
+        assert!(!handless_blow("minecraft:arrow", id as i32, id as i32 + 1), "a loosed arrow still hits");
+        forget(id);
+        assert!(!handless_blow("minecraft:mob_attack", id as i32, id as i32) && both_hands(id));
+    }
 }

@@ -28,7 +28,7 @@ fn non_melee_tool_tags_do_not_guess_weapon_profiles() {
 }
 
 #[test]
-fn modded_weapon_damage_scales_and_keeps_reference_fields() {
+fn modded_weapon_damage_and_penetration_scale_and_the_other_reference_fields_stay() {
     let mut reference = Registry::default();
     reference
         .insert_json("example:reference", ROW, |_| true)
@@ -37,7 +37,7 @@ fn modded_weapon_damage_scales_and_keeps_reference_fields() {
     let guessed = fallback_profile(GuessedWeaponType::Cut, 6.0, prof).unwrap();
     assert!((guessed.damage - 23.0).abs() < f64::EPSILON);
     assert_eq!(guessed.damage_type, prof.damage_type);
-    assert_eq!(guessed.penetration, prof.penetration);
+    assert!((guessed.penetration - 0.2 * 23.0 / 12.0).abs() < 1e-12);
     assert_eq!(guessed.cooldown_ticks, prof.cooldown_ticks);
     assert_eq!(guessed.range, prof.range);
     assert_eq!(guessed.accuracy, prof.accuracy);
@@ -417,4 +417,12 @@ fn entity_bindings_are_separate_from_item_bindings_and_exactly_one_target() {
     );
     assert!(bindings.profile_for_item("other:mob").is_none());
     assert!(bindings.insert_json(r#"[{"entity":"other:mob"}]"#).is_err());
+}
+
+#[test]
+fn every_foundry_blade_outside_the_material_set_is_bound() {
+    let rows: serde_json::Value = serde_json::from_str(include_str!("../../data/foundry_settlements/foundry_weapon_bindings/scimitar.json")).unwrap();
+    for item in ["foundry_settlements:scimitar", "foundry_settlements:chief_sword"] {
+        assert!(rows.as_array().unwrap().iter().any(|row| row["item"] == item), "{item}");
+    }
 }

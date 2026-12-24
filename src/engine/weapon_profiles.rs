@@ -373,7 +373,7 @@ mod tests {
             crate::core::damage_types::SourceRegistry::shipped().classify_native("minecraft:player_attack", Some(item), Some("minecraft:player"), &damage, &|_| None, &|i| item_damage_type(i, &profiles, &bindings, guesses))
         };
         assert_eq!(kind(&guesses), damage.get("foundry_settlements:cut").unwrap().hit_kind());
-        assert_eq!(penetration_of(&swung(item), &profiles, &bindings, &guesses), 0.286);
+        assert!((penetration_of(&swung(item), &profiles, &bindings, &guesses) - 0.286 * 8.0 / 6.0).abs() < 1e-6);
         // No tag describes it: the name decides, and it pierces nothing.
         let none = BTreeMap::new();
         assert_eq!(kind(&none), crate::core::body::damage_kind("minecraft:player_attack", Some(item), Some("minecraft:player")));
@@ -437,6 +437,7 @@ mod tests {
             profiles.get("foundry_settlements:longsword").unwrap().penetration
         );
         assert!(first.damage > 0.0 && first.penetration > 0.0 && first.accuracy.is_empty());
+        assert!(changed.penetration > first.penetration);
         assert_eq!(changed.damage, 8.0 * crate::core::weapon_profiles::NATIVE_DAMAGE_SCALE);
         assert!(resolve_fallback_stats(
             "example:unknown_sword",

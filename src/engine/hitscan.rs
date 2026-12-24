@@ -8,11 +8,15 @@ use crate::core::hitboxes::{self, HitPart, HitRay, MELEE_REACH_SLACK, Pose, Stru
 use mod_api::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 #[path = "hitbox_debug.rs"]
 pub mod debug;
 
 const PENDING_CAP: usize = 64;
+
+/// Refused attack rays, so only every 64th is logged.
+static REFUSED: AtomicU32 = AtomicU32::new(0);
 
 static PENDING_PARTS: Mutex<Option<HashMap<u32, (HitRay, Struck)>>> = Mutex::new(None);
 
@@ -111,6 +115,9 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
     let dir = hitboxes::look_dir(yaw, pitch);
     let reach = attack_reach(&*host, attacker).filter(|&reach| hitboxes::melee_ray_possible(eye, dir, reach, target));
     let Some(reach) = reach else {
+        if REFUSED.fetch_add(1, Ordering::Relaxed) % 64 == 0 {
+            log::debug!("foundry: attack ray on entity {target_id} is out of reach or angle; no part staged");
+        }
         drop_part(target_id);
         return;
     };

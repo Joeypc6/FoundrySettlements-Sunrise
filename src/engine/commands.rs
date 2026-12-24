@@ -926,6 +926,29 @@ fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&s
     })
 }
 
+/// `foundry debug trade buy|sell <item> <target>` (#337 proof): one trade limit for a `minecraft:` item.
+fn debug_trade(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation, buy: bool) -> Answer {
+    let item = format!("minecraft:{}", word(cmd, "item").unwrap_or_default());
+    let target = int(cmd, "target").unwrap_or(0).max(0) as u32;
+    with_view(host, source, move |camp, _| {
+        let limit = camp.set_trade_limit(&item, buy, target);
+        vec![lit(format!("{item}: buy up to {:?}, sell down to {:?}", limit.buy_to, limit.sell_to))]
+    })
+}
+
+/// `foundry debug hitboxes [on|off]` (#93): the part-box overlay for the op who asks.
+fn debug_hitboxes(host: &mut dyn ServerHost, source: &CommandSource, on: Option<bool>) -> Answer {
+    let player = player_of(source)?;
+    let enabled = super::hitscan::debug::switch(&*host, player, on)
+        .ok_or_else(|| Box::new(tr!("message.foundry_settlements.hitboxes_denied", "Only operators can use hitbox debug.")))?;
+    say(host, if enabled {
+        tr!("message.foundry_settlements.hitboxes_on", "Hitbox debug enabled.")
+    } else {
+        tr!("message.foundry_settlements.hitboxes_off", "Hitbox debug disabled.")
+    });
+    Ok(1)
+}
+
 /// `foundry debug ai [on|off]` (#680): the behaviour counters' table, or turns them on (from zero) or off.
 fn debug_ai(host: &mut dyn ServerHost, source: &CommandSource, on: Option<bool>) -> Answer {
     with_view(host, source, move |camp, _| match on {
@@ -2470,6 +2493,37 @@ pub fn all() -> Vec<CommandRegistration> {
                 vec![lit(format!("{name}: natural parts restored."))]
             })
         }),
+        // Debug (op): a colonist's hands and pack, so a scripted proof can count items (#582).
+        Command::op("foundry debug pack <colonist:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_view(host, source, move |camp, w| {
+                use crate::core::{Slot, World};
+                let Some(id) = camp.by_name(&name) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let worn = w.equipment(id);
+                let held = |slot: Slot| worn.get(&slot).map_or("-", String::as_str);
+                let pack: Vec<String> = w.cargo(id).iter().map(|(item, n)| format!("{item}={n}")).collect();
+                vec![lit(format!("{name}: main {} off {} pack [{}]", held(Slot::MainHand), held(Slot::OffHand), pack.join(" ")))]
+            })
+        }),
+        // Debug (op): fills every free pack slot with cobblestone, for the full-inventory case (#582).
+        Command::op("foundry debug fillpack <colonist:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_view(host, source, move |camp, w| {
+                let Some(uuid) = camp.by_name(&name).and_then(|id| camp.index(id)).map(|i| camp.colonists[i].uuid) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let Some(mut stack) = super::raiders::stack(&**w.host.borrow(), "minecraft:cobblestone") else {
+                    return vec![lit("No cobblestone item.".to_owned())];
+                };
+                let _ = stack.set_count(64);
+                let cargo = w.cargo.entry(uuid).or_default();
+                let free = super::state::Cargo::SLOTS.saturating_sub(cargo.stacks.len());
+                cargo.stacks.extend(std::iter::repeat_n(stack, free));
+                vec![lit(format!("{name}: {free} pack slot(s) filled."))]
+            })
+        }),
         // Debug (op): lets a colonist's wounds bleed, clot and heal for so many game hours at once.
         Command::op("foundry body age <colonist:word> <hours:integer(1,240)>", 2).executes(|host, source, cmd| {
             let name = word(cmd, "colonist").unwrap_or_default().to_owned();
@@ -3371,17 +3425,9 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry pvpraid recall").executes(|host, source, _| pvp_cmd(host, source, "recall", None)),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
         Command::new("foundry ransom demand <name:word> <silver:word>").executes(|host, source, cmd| ransom_demand(host, source, word(cmd, "name"), word(cmd, "silver"))),
-        Command::op("foundry debug hitboxes", 2).executes(|host, source, _| {
-            let player = player_of(source)?;
-            let enabled = super::hitscan::debug::toggle(&*host, player)
-                .ok_or_else(|| Box::new(tr!("message.foundry_settlements.hitboxes_denied", "Only operators can use hitbox debug.")))?;
-            say(host, if enabled {
-                tr!("message.foundry_settlements.hitboxes_on", "Hitbox debug enabled.")
-            } else {
-                tr!("message.foundry_settlements.hitboxes_off", "Hitbox debug disabled.")
-            });
-            Ok(1)
-        }),
+        Command::op("foundry debug hitboxes", 2).executes(|host, source, _| debug_hitboxes(host, source, None)),
+        Command::op("foundry debug hitboxes on", 2).executes(|host, source, _| debug_hitboxes(host, source, Some(true))),
+        Command::op("foundry debug hitboxes off", 2).executes(|host, source, _| debug_hitboxes(host, source, Some(false))),
         Command::op("foundry debug ai", 2).executes(|host, source, _| debug_ai(host, source, None)),
         Command::op("foundry debug ai on", 2).executes(|host, source, _| debug_ai(host, source, Some(true))),
         Command::op("foundry debug ai off", 2).executes(|host, source, _| debug_ai(host, source, Some(false))),
@@ -3390,6 +3436,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
         Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),
         Command::op("foundry debug raid state", 2).executes(|host, source, _| raid_state(host, source)),
+        Command::op("foundry debug trade buy <item:word> <target:integer(0,9999)>", 2).executes(|host, source, cmd| debug_trade(host, source, cmd, true)),
+        Command::op("foundry debug trade sell <item:word> <target:integer(0,9999)>", 2).executes(|host, source, cmd| debug_trade(host, source, cmd, false)),
         Command::op("foundry debug raider <culture:word>", 2).executes(|host, source, cmd| debug_raider(host, source, word(cmd, "culture"), None, None)),
         Command::op("foundry debug raider <culture:word> <role:word>", 2).executes(|host, source, cmd| debug_raider(host, source, word(cmd, "culture"), word(cmd, "role"), None)),
         Command::op("foundry debug raider <culture:word> <role:word> <tier:integer(0,5)>", 2).executes(|host, source, cmd| debug_raider(host, source, word(cmd, "culture"), word(cmd, "role"), int(cmd, "tier"))),
@@ -4309,6 +4357,14 @@ mod kidnap_k11_command_tests {
                     "KIDNAP command usage must not use optional arguments: {usage}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn pack_proof_commands_are_registered_for_ops() {
+        let cmds = registered_commands();
+        for wanted in ["foundry debug pack <colonist:word>", "foundry debug fillpack <colonist:word>"] {
+            assert!(cmds.iter().any(|(usage, op)| usage == wanted && op.is_some_and(|lvl| lvl >= 2)), "{wanted}");
         }
     }
 

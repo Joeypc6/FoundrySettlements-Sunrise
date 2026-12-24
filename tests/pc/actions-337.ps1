@@ -1,0 +1,83 @@
+# Chest lids, villager trade and modded food (#337), dot-sourced by the maintainer's game driver in -Mode scenario, in a
+# fresh superflat scratch world with an English locale. The moving lid is checked on screenshots and by ear.
+# FOUNDRY_MODDED_FOOD names another mod's food item; without it that case is not run.
+
+$evidence = Join-Path $PSScriptRoot '../evidence/actions'
+New-Item -ItemType Directory -Force $evidence | Out-Null
+$checks = [ordered]@{}
+
+function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
+function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
+function Chest-Has([string] $item) { ((Cmd 'data get block 3 100 3 Items').chat -join ' ') -match "minecraft:$item`"" }
+function Uses([string] $kind, [int] $offer) {
+    $text = (Cmd "data get entity @e[type=minecraft:$kind,limit=1] Offers.Recipes[$offer].uses").chat -join ' '
+    if ($text -match 'data:\s*(\d+)') { [int] $Matches[1] } else { 0 }
+}
+function Offer([string] $buy, [int] $pay, [string] $sell, [int] $get) {
+    "{buy:{id:`"minecraft:$buy`",count:$pay},sell:{id:`"minecraft:$sell`",count:$get},maxUses:16,uses:0,priceMultiplier:0f}"
+}
+# Ticks until `done`, shooting the chest once a colonist stands beside it; false past the limit.
+function Wait-Haul([string] $label, [scriptblock] $done, [int] $limit) {
+    $shot = $false
+    for ($spent = 0; $spent -lt $limit; $spent += 10) {
+        if (-not $shot -and ((Cmd 'execute if entity @e[type=foundry_settlements:colonist,x=3,y=100,z=3,distance=..2.5]').chat -join ' ') -match 'passed') {
+            Evidence-Shot $label
+            $shot = $true
+        }
+        if (& $done) { return $true }
+        Ctl wait 10 | Out-Null
+    }
+    $false
+}
+
+foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'difficulty peaceful', 'gamemode creative') { Try-Cmd $c }
+Cmd 'tp @s 0 101 0' | Out-Null
+Ctl wait 40 | Out-Null
+Try-Cmd 'fill -16 99 -16 16 99 16 minecraft:grass_block'
+Try-Cmd 'fill -16 100 -16 16 104 16 minecraft:air'
+Go 0.5 100 0.5 0 25
+Say 'foundry found Lids' | Out-Null
+Cmd 'setblock 3 100 3 minecraft:chest' | Out-Null
+Say 'foundry zone stockpile 3 100 3 3 100 3' | Out-Null
+if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
+$name = $Matches[1]
+Say "foundry needs $name 100 100" | Out-Null
+
+Cmd 'summon minecraft:item -8 100 8 {Item:{id:"minecraft:cobblestone",count:16}}' | Out-Null
+$checks['a colonist hauls into the chest'] = Wait-Haul '01-lid-open' { Chest-Has 'cobblestone' } 900
+Ctl wait 40 | Out-Null
+Evidence-Shot '02-lid-closed'
+
+Cmd 'summon minecraft:item -8 100 -8 {Item:{id:"minecraft:dirt",count:16}}' | Out-Null
+Ctl open 3 100 3 | Out-Null
+$checks['a colonist hauls while a player has the chest open'] = Wait-Haul '03-player-open' { Chest-Has 'dirt' } 900
+Ctl close | Out-Null
+Ctl wait 40 | Out-Null
+Evidence-Shot '04-closed-after'
+
+Say 'foundry config villages.vanilla true' | Out-Null
+$farmer = "{NoAI:1b,PersistenceRequired:1b,VillagerData:{profession:`"minecraft:farmer`",level:2,type:`"minecraft:plains`"},Offers:{Recipes:[$(Offer emerald 1 bread 6),$(Offer wheat 20 emerald 1)]}}"
+Cmd "summon minecraft:villager 9 100 0 $farmer" | Out-Null
+Cmd "summon minecraft:wandering_trader -9 100 0 {NoAI:1b,Offers:{Recipes:[$(Offer emerald 1 glass 3)]}}" | Out-Null
+Cmd 'item replace block 3 100 3 container.20 with minecraft:emerald 8' | Out-Null
+Cmd 'item replace block 3 100 3 container.21 with minecraft:wheat 40' | Out-Null
+Say 'foundry debug trade buy bread 6' | Out-Null
+Say 'foundry debug trade sell wheat 20' | Out-Null
+Say 'foundry debug trade buy glass 3' | Out-Null
+for ($spent = 0; $spent -lt 2400 -and -not ((Chest-Has 'bread') -and (Chest-Has 'glass') -and (Uses villager 1) -gt 0); $spent += 100) { Ctl wait 100 | Out-Null }
+Evidence-Shot '05-after-trade'
+$checks['a colonist buys from the villager and the offer is used up'] = (Chest-Has 'bread') -and (Uses villager 0) -gt 0
+$checks['a colonist sells the surplus to the villager'] = (Uses villager 1) -gt 0
+$checks['a colonist buys from the wandering trader'] = (Chest-Has 'glass') -and (Uses wandering_trader 0) -gt 0
+
+$food = $env:FOUNDRY_MODDED_FOOD
+if ($food) {
+    Cmd "item replace block 3 100 3 container.22 with $food 1" | Out-Null
+    Say "foundry needs $name 5 100" | Out-Null
+    $checks['a hungry colonist eats the modded food'] = Wait-Haul '06-modded-food' { ((Cmd 'data get block 3 100 3 Items').chat -join ' ') -notmatch [regex]::Escape($food) } 900
+} else {
+    Note 'ACTIONS modded food NOT RUN: FOUNDRY_MODDED_FOOD is not set'
+}
+
+foreach ($k in $checks.Keys) { Note ("ACTIONS $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)
