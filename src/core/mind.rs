@@ -830,6 +830,7 @@ impl Camp {
             super::infest::civil_walk(self, i, w, tb, 0.9);
             return false;
         }
+        let Some(damage) = super::unarmed::live().strike(&self.colonists[i].body, damage) else { return false };
         if w.strike(id, target, damage) {
             self.mind_hurt(target, id, BuffKind::Attacked, ATTACKED_MOOD, ATTACKED_FOR, ATTACKED_OPINION, now);
         }
@@ -847,8 +848,10 @@ impl Camp {
         }
         if dist2(pos, lb) > HIT_REACH2 {
             super::infest::civil_walk(self, i, w, lb, 1.0);
-        } else if !w.peaceful() {
-            let _ = w.hit_player(id, self.owner, LEADER_DAMAGE);
+        } else if !w.peaceful()
+            && let Some(damage) = super::unarmed::live().strike(&self.colonists[i].body, LEADER_DAMAGE)
+        {
+            let _ = w.hit_player(id, self.owner, damage);
         }
         false
     }

@@ -154,6 +154,12 @@ impl Registry {
             })
     }
 
+    /// `base`, what a natural arm's blow does in a brawl, as this body's best arm delivers it.
+    pub fn strike(&self, body: &Body, base: f32) -> Option<f32> {
+        let natural = self.fist(NATURAL_ARM)?;
+        Some(base * (self.best(body)?.damage / natural.damage) as f32)
+    }
+
     fn of_arm(&self, body: &Body, side: Side) -> Option<&Fist> {
         let arm = body.find(Kind::Arm, side)?;
         match &body.parts[arm].state {
@@ -302,6 +308,19 @@ mod tests {
         let one_armed = lands(body.capacities().manipulation);
         assert!((400..600).contains(&one_armed), "{one_armed}");
         assert!((50..150).contains(&lands(0.0)));
+    }
+
+    #[test]
+    fn a_brawl_blow_follows_the_arms() {
+        let rows = Registry::shipped();
+        let mut body = Body::new();
+        assert_eq!(rows.strike(&body, 2.0), Some(2.0));
+        body.force_state(arm(&body, Side::Left), fitted("foundry_settlements:bionic_arm"));
+        assert!(rows.strike(&body, 2.0).unwrap() > 2.9);
+        for side in [Side::Left, Side::Right] {
+            body.force_state(arm(&body, side), State::Missing);
+        }
+        assert_eq!(rows.strike(&body, 2.0), None);
     }
 
     #[test]
