@@ -99,7 +99,8 @@ function Crawl-Speed([string] $n) {
     Ctl wait 40 | Out-Null
     $b = Pos-Of $n
     $speed = [math]::Sqrt([math]::Pow($b[0] - $a[0], 2) + [math]::Pow($b[2] - $a[2], 2)) / [math]::Max(1, (Game-Tick) - $t)
-    Note ("crawl speed={0:F4} from {1:F1} {2:F1} to {3:F1} {4:F1}: $((Cmd "data get entity $(Sel $n) CustomName").chat -join ' ')" -f $speed, $a[0], $a[2], $b[0], $b[2])
+    Note ("crawl speed={0:F4} from {1:F1} {2:F1} to {3:F1} {4:F1}" -f $speed, $a[0], $a[2], $b[0], $b[2])
+    Note "crawler: $((Cmd "data get entity $(Sel $n) CustomName").chat -join ' ')"
     Evidence-Shot '22-crawl-b'
     Try-Cmd 'kill @e[type=minecraft:zombie]'
     $speed
@@ -189,6 +190,7 @@ foreach ($n in $a, $b, $c) { Cmd "tp $(Sel $n) 10 100 12" | Out-Null; Say "found
 # 4. Legs: sprinting stops with a hurt leg and comes back when it heals.
 $d = Recruit
 $well = Charge-Speed $d 'healthy'
+$sprint = $well
 Say "foundry body hit $d stab 18 left_leg" | Out-Null
 $hurt = Charge-Speed $d 'hurt leg'
 Say "foundry body heal $d" | Out-Null
@@ -203,7 +205,7 @@ Say "foundry body set $f right_arm missing" | Out-Null
 $well = Flee-Speed $f 'healthy'
 Say "foundry body hit $f stab 18 left_leg" | Out-Null
 $hurt = Flee-Speed $f 'hurt leg'
-$checks['a hurt leg does not sprint when fleeing'] = $hurt -gt 0 -and $hurt -lt $well * 0.8
+$checks['a hurt leg does not sprint when fleeing'] = $hurt -gt 0 -and $hurt -lt [math]::Min($well, $sprint) * 0.8
 Say "foundry body heal $f" | Out-Null
 Cmd "tp $(Sel $f) 10 100 -12" | Out-Null
 
