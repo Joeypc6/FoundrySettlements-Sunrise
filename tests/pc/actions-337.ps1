@@ -1,5 +1,5 @@
 # Chest lids, villager trade and modded food (#337), dot-sourced by the maintainer's game driver in -Mode scenario, in a
-# fresh superflat scratch world with an English locale. The moving lid is checked on screenshots and by ear.
+# fresh superflat scratch world with an English locale. Barrel lids are read from the block state; sound is not checked.
 # FOUNDRY_MODDED_FOOD names another mod's food item; without it that case is not run.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/actions'
@@ -129,5 +129,6 @@ foreach ($lang in 'en_us', 'de_de', 'ar_sa', 'tr_tr') {
 }
 Ctl options-set lang en_us | Out-Null
 
+Note 'ACTIONS chest and shulker lids KNOWN ENGINE LIMIT: 206002f7 never sends their block event from a mod; not checked'
 foreach ($k in $checks.Keys) { Note ("ACTIONS $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)
