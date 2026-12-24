@@ -238,7 +238,7 @@ impl EntityRenderLayer for RaiderLayer {
             dip = super::limp::apply(root, side, severity, hop, living.walk_animation_pos, living.walk_animation_speed);
             action_poses::apply_clutch(root, action_poses::raider_hold(&seen.wounds, seen.hurt), |_| true);
         }
-        let shift = if lying { [0.0; 3] } else { action_poses::apply_reactions(root, entity.id) };
+        let shift = if lying { [0.0; 3] } else { action_poses::apply_reactions(root, entity.id, entity.age) };
         extra_motion(key, root, entity.age);
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         let sprite = format!("foundry_settlements:entity/raiders/{}", textures[entity.id as usize % textures.len()]);

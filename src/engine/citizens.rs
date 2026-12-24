@@ -1151,7 +1151,7 @@ impl EntityRenderLayer for CitizenLayer {
             use crate::core::body::Side;
             super::action_poses::apply_clutch(root, super::action_poses::clutch(&look.wounds), |left| holds_on_side(&sig, if left { Side::Left } else { Side::Right }));
         }
-        let shift = if matches!(body_pose, 0 | 8) { super::action_poses::apply_reactions(root, entity.id) } else { [0.0; 3] };
+        let shift = if matches!(body_pose, 0 | 8) { super::action_poses::apply_reactions(root, entity.id, entity.age) } else { [0.0; 3] };
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         draw.push();
         draw.translate(shift);

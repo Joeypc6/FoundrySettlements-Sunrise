@@ -84,6 +84,107 @@ if ($env:ART_PART -eq 'legs') {
     return
 }
 
+# ART_PART=motion (#219): the game is frozen and stepped a tick a picture, so stills show the lunge, the flinch and a stride.
+if ($env:ART_PART -eq 'motion') {
+    function Step { Cmd 'tick step 1' | Out-Null; Ctl wait 3 | Out-Null }
+    function Hurt-Time([string] $who) { if (((Cmd "data get entity $who HurtTime").chat -join ' ') -match '(\d+)s') { [int] $Matches[1] } else { throw "No HurtTime for $who" } }
+    # A real bite: the wolf is hurt in the victim's name, goes for it, and the frames start on the tick it lands.
+    function Bite-Frames([string] $victim, [string] $label, [double] $z) {
+        Cmd "summon minecraft:wolf 2.4 100 $z {NoAI:1b,PersistenceRequired:1b,Tags:[`"$label`"],Rotation:[90f,0f]}" | Out-Null
+        $wolf = "@e[tag=$label,limit=1]"
+        Go 1.4 100 ($z - 3) 0 12
+        Cmd 'tick freeze' | Out-Null
+        Evidence-Shot "91-$label-before"
+        Cmd "data merge entity $wolf {NoAI:0b}" | Out-Null
+        Cmd "damage $wolf 1 minecraft:mob_attack by $victim" | Out-Null
+        $bitten = $false
+        foreach ($i in 1..80) { Step; if ((Hurt-Time $victim) -ge 8) { $bitten = $true; break } }
+        Note "$label bitten after $i steps: $bitten"
+        if ($bitten) { foreach ($f in 1..10) { Evidence-Shot ('91-{0}-{1:d2}' -f $label, $f); Step } }
+        Cmd "tp $wolf 0 -200 0" | Out-Null
+        Cmd 'tick unfreeze' | Out-Null
+        $bitten
+    }
+    # Both walkers are moved the same way a tick, so they stay side by side and only the gait differs.
+    function Stride-Frames([string] $label, [double] $z) {
+        Cmd 'tick freeze' | Out-Null
+        Go -0.5 100 ($z - 5) 0 12
+        Evidence-Shot "92-$label-frozen-a"
+        Ctl wait 10 | Out-Null
+        Evidence-Shot "92-$label-frozen-b"
+        $walk = 'execute as @e[tag=walker] at @s run tp @s ~0.2 ~ ~'
+        foreach ($i in 1..10) { Cmd $walk | Out-Null; Step }
+        foreach ($f in 1..16) { Cmd $walk | Out-Null; Step; Evidence-Shot ('92-{0}-{1:d2}' -f $label, $f) }
+        Cmd 'tick unfreeze' | Out-Null
+        Cmd 'tp @e[tag=walker] 0 -200 0' | Out-Null
+        Ctl wait 25 | Out-Null
+    }
+
+    Fresh $cloth
+    Cmd "tp $sel 0.5 100 10.5 -90 0" | Out-Null
+    Ctl wait 30 | Out-Null
+    try { $checks['#219 a wolf bit the colonist'] = Bite-Frames $sel 'colonist' 10.5 } catch { $checks['#219 a wolf bit the colonist'] = $false; Note "colonist bite: $_"; Try-Cmd 'tick unfreeze' }
+    Cmd "tp $sel 12.5 100 -20" | Out-Null
+
+    # The cows: the lame one behind, the sound one ahead of it, both facing east.
+    Cmd 'summon minecraft:cow -5.5 100 22.5 {NoAI:1b,PersistenceRequired:1b,Tags:["walker","lamecow"],Rotation:[-90f,0f]}' | Out-Null
+    Go -5.5 100 19.5 0 20
+    Say 'foundry debug wound mob lame front_left_leg' | Out-Null
+    $line = Say 'foundry debug wound show'
+    $checks['#219 the lame cow has a strong limp'] = (Limp $line) -gt 0
+    Cmd 'summon minecraft:cow -2.5 100 22.5 {NoAI:1b,PersistenceRequired:1b,Tags:["walker"],Rotation:[-90f,0f]}' | Out-Null
+    Ctl wait 30 | Out-Null
+    try { Stride-Frames 'cows' 22.5 } catch { $checks['the cow frames were taken'] = $false; Note "cow stride: $_"; Try-Cmd 'tick unfreeze' }
+    Try-Cmd 'tp @e[tag=walker] 0 -200 0'
+
+    # Raiders: one bitten by the wolf, then one hurt in a leg until it limps badly, walking beside a sound one.
+    Try-Cmd 'difficulty easy'
+    $probe = '@e[tag=foundry_raid_probe,limit=1]'
+    function Raider([string] $tag, [string] $at) {
+        Go 0.5 100 -8.5 0 15
+        Note (Say 'foundry debug raider barbarian melee')
+        Cmd "tag $probe add $tag" | Out-Null
+        Cmd "tag @e[tag=$tag] remove foundry_raid_probe" | Out-Null
+        $who = "@e[tag=$tag,limit=1]"
+        Cmd "data merge entity $who {NoAI:1b,PersistenceRequired:1b}" | Out-Null
+        Cmd "attribute $who minecraft:max_health base set 200" | Out-Null
+        Cmd "data merge entity $who {Health:200f}" | Out-Null
+        Cmd "tp $who $at" | Out-Null
+        Ctl wait 30 | Out-Null
+        $who
+    }
+    try {
+        $bitten = Raider 'bitten' '0.5 100 -5.5 -90 0'
+        $checks['#219 a wolf bit the raider'] = Bite-Frames $bitten 'raider' -5.5
+        Cmd "tp $bitten 0 -200 0" | Out-Null
+
+        $lame = Raider 'lame' '0.5 100 -5.5 180 0'
+        Cmd 'item replace entity @s weapon.mainhand with minecraft:iron_sword' | Out-Null
+        Go 0.5 100 -7.5 0 30
+        foreach ($n in 1..12) {
+            Ctl look-at 0.39 100.45 -5.5 | Out-Null
+            Ctl wait 3 | Out-Null
+            Ctl attack | Out-Null
+            Ctl wait 25 | Out-Null
+            $line = Say 'foundry debug wound show'
+            if ((Limp $line) -ge 60) { break }
+        }
+        Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+        Note "lame raider limp: $(Limp $line) of 126 (127 is a hop)"
+        $checks['#219 the lame raider has a strong limp'] = (Limp $line) -ge 40
+        Ctl wait 40 | Out-Null
+        Cmd "tp $lame -5.5 100 -5.5 -90 0" | Out-Null
+        Cmd "tag $lame add walker" | Out-Null
+        $well = Raider 'sound' '-2.5 100 -5.5 -90 0'
+        Cmd "tag $well add walker" | Out-Null
+        Stride-Frames 'raiders' -5.5
+    } catch { $checks['the raider frames were taken'] = $false; Note "raiders: $_ ($($_.InvocationInfo.ScriptLineNumber))"; Try-Cmd 'tick unfreeze' }
+    Try-Cmd 'difficulty peaceful'
+    foreach ($k in $checks.Keys) { Note ("INJURY-ART $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+    $ok = -not ($checks.Values -contains $false)
+    return
+}
+
 # Before.
 Fresh @()
 $checks['an unhurt body shows nothing'] = (Looks) -match 'marks -; bleed 0; limp 0; holds -'
