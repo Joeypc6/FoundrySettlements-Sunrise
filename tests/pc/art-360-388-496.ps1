@@ -6,8 +6,11 @@ New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
 $ns = 'foundry_settlements'
 $weapons = 'knife', 'gladius', 'longsword', 'ikwa', 'spear', 'axe', 'breach_axe', 'club', 'mace', 'warhammer'
+$bows = 'short_bow', 'recurve_bow', 'greatbow'
 $materials = 'steel', 'plasteel', 'uranium', 'jade', 'gold'
 
+# A Foundry bow is a vanilla bow with its own model and profile.
+function Bow-Item([string] $name) { "minecraft:bow[minecraft:item_model=`"${ns}:$name`",minecraft:custom_data={${ns}:{weapon_profile:`"${ns}:$name`"}}]" }
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Placed([string] $pos, [string] $state) {
@@ -33,10 +36,12 @@ for ($m = 0; $m -lt $materials.Count; $m++) {
     Cmd "setblock $x 100 -4 minecraft:chest[facing=south]" | Out-Null
     $slot = 0
     foreach ($weapon in $weapons) { Cmd "item replace block $x 100 -4 container.$slot with ${ns}:$($materials[$m])_$weapon" | Out-Null; $slot++ }
+    foreach ($bow in $bows) { Cmd "item replace block $x 100 -4 container.$slot with $(Bow-Item $bow)" | Out-Null; $slot++ }
     $slot = 18
     foreach ($item in $vanilla) { Try-Cmd "item replace block $x 100 -4 container.$slot with minecraft:$item"; $slot++ }
     $data = (Cmd "data get block $x 100 -4").chat -join ' '
     $checks["#496 ten $($materials[$m]) weapons"] = @($weapons | Where-Object { -not $data.Contains("`"${ns}:$($materials[$m])_$_`"") }).Count -eq 0
+    $checks["#237 three bows beside the $($materials[$m]) weapons"] = @($bows | Where-Object { -not $data.Contains("${ns}:$_") }).Count -eq 0
     Go $x 100 -2 180 40
     Ctl interact $x 100 -4 | Out-Null
     Ctl wait 10 | Out-Null
@@ -53,6 +58,22 @@ foreach ($item in $held) {
     Evidence-Shot "20-hand-$($item.Split(':')[1])"
 }
 
+# #237: the bows at rest and drawn, first the vanilla one.
+Cmd 'item replace entity @s weapon.offhand with minecraft:arrow 16' | Out-Null
+foreach ($bow in @('bow') + $bows) {
+    $item = if ($bow -eq 'bow') { 'minecraft:bow' } else { Bow-Item $bow }
+    Cmd "item replace entity @s weapon.mainhand with $item" | Out-Null
+    Ctl wait 15 | Out-Null
+    Evidence-Shot "25-$bow-rest"
+    Ctl mouse right down | Out-Null
+    Ctl wait 25 | Out-Null
+    Evidence-Shot "26-$bow-drawn"
+    # Another item in hand lets the bow down without a shot.
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:stick' | Out-Null
+    Ctl mouse right up | Out-Null
+}
+Try-Cmd 'item replace entity @s weapon.offhand with minecraft:air'
+
 # #237: the damage types of the table; a breach axe cuts, so gold's sharp factor applies.
 Cmd "item replace entity @s weapon.mainhand with ${ns}:gold_breach_axe" | Out-Null
 Ctl wait 10 | Out-Null
@@ -66,8 +87,14 @@ $row = @($weapons | ForEach-Object { "${ns}:steel_$_" }) + 'minecraft:iron_sword
 for ($i = 0; $i -lt $row.Count; $i++) {
     Cmd "summon minecraft:armor_stand $($i - 5).5 100 14.5 {ShowArms:1b,Rotation:[180f,0f],equipment:{mainhand:{id:`"$($row[$i])`",count:1}}}" | Out-Null
 }
+$row = @('minecraft:bow') + @($bows | ForEach-Object { Bow-Item $_ })
+for ($i = 0; $i -lt $row.Count; $i++) {
+    Cmd "summon minecraft:armor_stand $(2 * $i - 3).5 100 18.5 {ShowArms:1b,Rotation:[180f,0f],Tags:[`"bow$i`"]}" | Out-Null
+    Cmd "item replace entity @e[tag=bow$i,limit=1] weapon.mainhand with $($row[$i])" | Out-Null
+}
 Look-At -2 100 10.5 0 5 '30-stands-left'
 Look-At 3 100 10.5 0 5 '31-stands-right'
+Look-At 0.5 100 15.5 0 5 '32-stands-bows'
 Try-Cmd 'kill @e[type=minecraft:armor_stand]'
 
 # #360: the animal blocks, with prison furniture and hay as neighbours.

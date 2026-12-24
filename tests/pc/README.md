@@ -74,8 +74,8 @@ shutdown. The horse riding rule remains opt-in while PC proof is pending.
 
 ## Weapon, animal and boss art (#360, #388, #496)
 
-`art-360-388-496.ps1` shows all fifty melee weapons in chests beside vanilla tools, each shape in the player's hand
-and on armour stands, the animal blocks and beds, the three boss remains from three sides, and the herd and golem
+`art-360-388-496.ps1` shows all fifty melee weapons and the three bows in chests beside vanilla tools, each shape in
+the player's hand (the bows drawn too) and on armour stands, the animal blocks and beds, the three boss remains from three sides, and the herd and golem
 pages. It needs a fresh superflat scratch world, an English locale and the driver helpers `Cmd`, `Say`, `Ctl`, `Go`,
 `Note` and `Shot`. It checks that the content loads and stands; a person judges the shots in
 `tests/evidence/art-360-388-496/`.
