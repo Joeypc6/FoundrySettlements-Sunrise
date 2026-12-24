@@ -225,6 +225,7 @@ fn needs<'a>(camp: &'a Camp, j: &'a Job, w: &dyn World) -> Vec<&'a str> {
     match &j.detail {
         Detail::Place { item, .. }
         | Detail::Deliver { item, .. }
+        | Detail::Cable { item, .. }
         | Detail::Supply { item, .. }
         | Detail::MachineLoad { item, .. }
         | Detail::FillTrough { item, .. }

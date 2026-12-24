@@ -779,7 +779,9 @@ mod on {
 
     static CELL_KEYS: OnceLock<Vec<(ItemKey, Cell)>> = OnceLock::new();
     /// `(given, stored)`: a crafting job takes back what it put in by the key it gave.
-    static ALIASES: Mutex<Vec<(AeKey, AeKey)>> = Mutex::new(Vec::new());
+    static ALIASES: Mutex<Vec<(AeKey, AeKey, u64)>> = Mutex::new(Vec::new());
+    /// Ticks an alias lasts: longer, and the time in the cell would count as rot in what comes out by the old key.
+    const ALIAS_TICKS: u64 = 1200;
     static HANDLER: Handler = Handler;
 
     pub(super) fn register(r: &mut dyn Registrar) {
@@ -922,20 +924,25 @@ mod on {
 
     fn remember(given: &AeKey, stored: &AeKey) {
         let mut aliases = ALIASES.lock().unwrap_or_else(|e| e.into_inner());
-        if !aliases.iter().any(|(g, s)| g == given && s == stored) {
-            if aliases.len() >= MAX_ALIASES {
-                aliases.remove(0);
-            }
-            aliases.push((given.clone(), stored.clone()));
+        aliases.retain(|(g, s, _)| g != given || s != stored);
+        if aliases.len() >= MAX_ALIASES {
+            aliases.remove(0);
         }
+        aliases.push((
+            given.clone(),
+            stored.clone(),
+            super::super::part_block::now(),
+        ));
     }
 
     fn stored_as(given: &AeKey) -> Vec<AeKey> {
         let aliases = ALIASES.lock().unwrap_or_else(|e| e.into_inner());
         aliases
             .iter()
-            .filter(|(g, _)| g == given)
-            .map(|(_, s)| s.clone())
+            .filter(|(g, _, at)| {
+                g == given && super::super::part_block::now().saturating_sub(*at) <= ALIAS_TICKS
+            })
+            .map(|(_, s, _)| s.clone())
             .collect()
     }
 

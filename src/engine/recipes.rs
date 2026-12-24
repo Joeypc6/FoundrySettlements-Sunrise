@@ -1401,7 +1401,9 @@ mod tests {
     #[test]
     fn the_pack_energized_steel_file_reads_as_an_orb_recipe() {
         let text = include_str!("../../tests/fixtures/pack_recipes/powah/energizing/energized_steel.json");
-        let json: serde_json::Value = serde_json::from_str(text).unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(text).unwrap();
+        // The fake host has no items to make the result of.
+        json.as_object_mut().unwrap().remove("result");
         let recipe = mod_api::Recipe::new("powah:energizing/energized_steel", "powah:energizing", Arc::new(json));
         let extracted = extract_using(&mod_api::testing::FakeHost::new(), &recipe, &|_, _| None, &mut Vec::new());
         assert_eq!(extracted.station, Some(BlockId("powah:energizing_orb".into())));

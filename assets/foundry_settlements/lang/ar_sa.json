@@ -4859,7 +4859,7 @@
   "guide.foundry_settlements.network.1": "الكابل المكسور على أرض مستعمرتك يقطع الشبكة إلى أن يستبدله كهربائي أو بنّاء من المخزن. انحنِ وأنت تكسره لإزالته نهائياً (لأعضاء المستعمرة فقط).",
   "guide.foundry_settlements.network.2": "عند تفعيل قنوات AE2 يحمل الكابل أي عدد من القنوات ولا يستهلك أياً منها. أما أجهزة AE2 التي بعده فتظل بحاجة إلى قنواتها الخاصة من وحدة التحكم.",
   "guide.foundry_settlements.network.3": "يأتي بحث المستعمرة المتصلة بعد اللوجستيات ويحتاج إلى البناء بالحجر وجامعة من المستوى 3. لا يظهر إلا عند تثبيت AE2.",
-  "guide.foundry_settlements.network.7": "الخلايا الباردة. خلايا AE2 العادية لا تقبل الطعام ولا أعضاء الجسم ولا الجثث. خلايا الطعام والأعضاء والجثث تقبلها، ولا يفسد شيء داخلها. الخلية الأكبر تحتاج إلى صناديق ثلج أكثر. لتخزين جثة استخدم كيس الجثث عليها ثم ضع الكيس في خلية الجثث. استخدم الكيس الممتلئ على الأرض لوضع الجثة.",
+  "guide.foundry_settlements.network.9": "الخلايا الباردة. خلايا AE2 العادية لا تقبل الطعام ولا أعضاء الجسم ولا الجثث. خلايا الطعام والأعضاء والجثث تقبلها، ولا يفسد شيء داخلها. الخلية الأكبر تحتاج إلى صناديق ثلج أكثر. لتخزين جثة استخدم كيس الجثث عليها ثم ضع الكيس في خلية الجثث. استخدم الكيس الممتلئ على الأرض لوضع الجثة.",
   "block.foundry_settlements.gold_wall": "جدار ذهبي",
   "block.foundry_settlements.gold_floor": "أرضية ذهبية",
   "block.foundry_settlements.gold_fence": "سياج ذهبي",
@@ -5102,5 +5102,13 @@
   "ui.foundry_settlements.bench_mat_glowstone_dust": "%s غبار الحجر المتوهج",
   "ui.foundry_settlements.bench_mat_nether_star": "%s نجمة العالم السفلي",
   "ui.foundry_settlements.bench_mat_enchanted_golden_apple": "%s تفاحة ذهبية مسحورة",
-  "ui.foundry_settlements.bench_mat_echo_shard": "%s شظايا الصدى"
+  "ui.foundry_settlements.bench_mat_echo_shard": "%s شظايا الصدى",
+  "ui.foundry_settlements.stock_at_network": "الشبكة: %s",
+  "job.foundry_settlements.lay_cable": "مد كابل عند %s",
+  "job.foundry_settlements.restore_floor": "إعادة %s إلى %s",
+  "status.foundry_settlements.why_no_cable": "لا يجوز وضع كابل هناك",
+  "message.foundry_settlements.cable_missing": "يحتاج البنّاؤون إلى كابل البنية التحتية لمد الكابلات تحت الطرق.",
+  "message.foundry_settlements.cable_no_way": "لا يوجد طريق آمن لمد كابل إلى الطرفية عند %s.",
+  "guide.foundry_settlements.network.7": "بعد بحث المستعمرة المتصلة، يدفن البنّاؤون كابلاً من المخزن على عمق كتلة تحت طرقك ويمدون منه فرعاً إلى الأرضية تحت كل طرفية مبنى. ولا يمسّون الكتل المبنية ولا الحاويات ولا الماء ولا الحمم ولا المناطق المحظورة ولا المستعمرات الأخرى.",
+  "guide.foundry_settlements.network.8": "العاملون في كوخ له طرفية تعمل يأخذون من الشبكة أولاً ويخزنون إنتاجهم فيها، فلا تحتاج تلك الأكواخ إلى ناقل. وتحصي صفحة المخزون عناصر الشبكة مرة واحدة."
 }

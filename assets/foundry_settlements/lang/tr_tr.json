@@ -4859,7 +4859,7 @@
   "guide.foundry_settlements.network.1": "Kolonin toprağındaki kırık bir kablo, bir elektrikçi ya da inşaatçı depodan yenisini takana kadar ağı böler. Kalıcı olarak kaldırmak için eğilerek kır (yalnızca koloni üyeleri).",
   "guide.foundry_settlements.network.2": "AE2 kanalları açıkken kablo istenen sayıda kanal taşır ve hiç kanal kullanmaz. Arkasındaki AE2 cihazları yine denetleyiciden kendi kanallarını ister.",
   "guide.foundry_settlements.network.3": "Ağa Bağlı Koloni araştırması Lojistik'ten sonra gelir; Taş ustalığı ve 3. seviye Üniversite ister. Yalnızca AE2 yüklüyken listelenir.",
-  "guide.foundry_settlements.network.7": "Soğuk hücreler. Normal AE2 hücreleri yiyecek, vücut parçası veya ceset almaz. Yiyecek, organ ve ceset hücreleri alır ve içlerinde hiçbir şey bozulmaz. Büyük hücre daha çok buz sandığı ister. Bir cesedi saklamak için üzerinde ceset torbası kullan, sonra torbayı ceset hücresine koy. Cesedi yatırmak için dolu torbayı yerde kullan.",
+  "guide.foundry_settlements.network.9": "Soğuk hücreler. Normal AE2 hücreleri yiyecek, vücut parçası veya ceset almaz. Yiyecek, organ ve ceset hücreleri alır ve içlerinde hiçbir şey bozulmaz. Büyük hücre daha çok buz sandığı ister. Bir cesedi saklamak için üzerinde ceset torbası kullan, sonra torbayı ceset hücresine koy. Cesedi yatırmak için dolu torbayı yerde kullan.",
   "block.foundry_settlements.gold_wall": "Altın Duvar",
   "block.foundry_settlements.gold_floor": "Altın Zemin",
   "block.foundry_settlements.gold_fence": "Altın Çit",
@@ -5102,5 +5102,13 @@
   "ui.foundry_settlements.bench_mat_glowstone_dust": "%s ışık taşı tozu",
   "ui.foundry_settlements.bench_mat_nether_star": "%s Nether yıldızı",
   "ui.foundry_settlements.bench_mat_enchanted_golden_apple": "%s büyülü altın elma",
-  "ui.foundry_settlements.bench_mat_echo_shard": "%s yankı parçası"
+  "ui.foundry_settlements.bench_mat_echo_shard": "%s yankı parçası",
+  "ui.foundry_settlements.stock_at_network": "Ağ: %s",
+  "job.foundry_settlements.lay_cable": "%s konumuna kablo döşe",
+  "job.foundry_settlements.restore_floor": "%s bloğunu yerine koy: %s",
+  "status.foundry_settlements.why_no_cable": "oraya kablo döşenemez",
+  "message.foundry_settlements.cable_missing": "İnşaatçıların yollara kablo döşemek için altyapı kablosuna ihtiyacı var.",
+  "message.foundry_settlements.cable_no_way": "%s konumundaki terminale kablo döşemek için güvenli bir yol yok.",
+  "guide.foundry_settlements.network.7": "Ağa Bağlı Koloni araştırılınca inşaatçılar depodaki kabloyu yollarının bir blok altına gömer ve her Bina Terminali'nin altındaki zemine bir kol çeker. İnşa edilmiş bloklara, sandıklara, suya, lava, yasak bölgelere ve başka kolonilere dokunmazlar.",
+  "guide.foundry_settlements.network.8": "Çalışan bir terminali olan kulübedeki işçiler önce ağdan alır ve ürünlerini oraya koyar; bu kulübelerin taşıyıcıya ihtiyacı olmaz. Stok sayfası ağdaki eşyaları bir kez sayar."
 }

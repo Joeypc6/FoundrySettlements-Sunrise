@@ -96,7 +96,7 @@ impl Camp {
         let stock: Vec<(Pos, String, u32)> = self
             .food_supply_containers(w)
             .into_iter()
-            .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
+            .flat_map(|p| self.contents(w, p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(_, k)| food::is_pack_meal(k) && food::pack_rank(k) == Some(0) && super::diet::takes(self, k, hunger))
             .map(|(p, k)| {
                 let n = self.available(w, p, &k).min(self.seed_spare(w, &k));

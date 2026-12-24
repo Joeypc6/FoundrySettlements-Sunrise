@@ -58,7 +58,7 @@ impl Cargo {
         true
     }
 
-    fn stack_limit(host: &dyn Host, resource: &ItemResource) -> u32 {
+    pub(super) fn stack_limit(host: &dyn Host, resource: &ItemResource) -> u32 {
         let id = ComponentId::new("minecraft:max_stack_size").expect("valid component id");
         match resource.value(host, &id) {
             Some(Tag::Int(n)) => u32::try_from(n).unwrap_or(0),

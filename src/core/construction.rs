@@ -491,6 +491,14 @@ impl Camp {
                 _ => {}
             }
         }
+        // The colony's own cable under the building comes up with it, back into stock.
+        let (min, max) = order.plot();
+        for &p in &self.road_cable.cells {
+            let under = (min[0]..=max[0]).contains(&p[0]) && (min[2]..=max[2]).contains(&p[2]) && (min[1] - 1..=max[1]).contains(&p[1]);
+            if under && !blocks.contains(&p) && w.block(p).id() == Some(super::net_cable::CABLE_BLOCK) {
+                blocks.push(p);
+            }
+        }
         if blocks.is_empty() && !unloaded {
             self.complete(o, now);
             return;
