@@ -476,8 +476,10 @@ fn research_note_text_and_buttons_keep_clear_of_its_frame() {
     let f = run(&sample_research(true, Some(1), NodeState::Available), 0, [0.0, 0.0]);
     let note = compose::research_note_bounds(f.size);
     let paper = f.cmds.iter().position(|c| matches!(c, Cmd::Fill { rect, .. } if *rect == note)).expect("the note's paper");
-    let texts: Vec<_> = f.cmds[paper..].iter().filter_map(|c| match c { Cmd::Text { at, .. } => Some(*at), _ => None }).collect();
-    assert!(!texts.is_empty());
+    let texts: Vec<_> = f.cmds[paper..].iter().filter_map(|c| match c { Cmd::Text { at, .. } => Some(*at), _ => None })
+        // The window's own footer comes after the note and below it.
+        .filter(|at| at[1] < note[1] + note[3]).collect();
+    assert!(texts.len() > 3, "{texts:?}");
     assert!(texts.iter().all(|at| at[0] >= note[0] + 6.0 && at[1] >= note[1] + 5.0 && at[1] + 8.0 <= note[1] + note[3] - 3.0), "{texts:?}");
 }
 

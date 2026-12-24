@@ -33,7 +33,7 @@ const ROOMS_X: f32 = CONTENT_X;
 const ROOMS_W: f32 = CONTENT_W;
 const ROOMS_LIST_Y: f32 = 48.0;
 const TREE_Y: f32 = 56.0;
-const DETAIL_W: f32 = 172.0;
+const DETAIL_W: f32 = 178.0;
 // The note's paper and frame take the first pixels: its text starts inside them.
 const DETAIL_PAD: f32 = 6.0;
 const DETAIL_TOP: f32 = TREE_Y + 5.0;
