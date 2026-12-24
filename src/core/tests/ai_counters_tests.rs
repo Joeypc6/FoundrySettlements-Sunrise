@@ -122,6 +122,36 @@ fn idle_time_counts_only_with_work_the_colonist_could_take() {
 }
 
 #[test]
+fn a_block_nobody_has_the_material_for_is_not_open_work() {
+    let mut m = Mock::default();
+    let mut camp = on(1, &mut m);
+    let at: Pos = [2, 64, 0];
+    let item = "foundry_settlements:shingles";
+    camp.rt.board = vec![Job {
+        key: JobKey::Place { order: 1, part: 0 },
+        at,
+        urgent: false,
+        detail: Detail::Place {
+            pos: at,
+            item: item.into(),
+            block: item.into(),
+            yaw: None,
+            stand: at,
+            props: vec![],
+        },
+    }];
+    sample(&mut camp, &m, 0, 3);
+    assert_eq!(counts(&camp, 0).idle_ticks, 3, "it could look for the block");
+
+    let id = camp.colonists[0].id;
+    let waiting = camp.rt.material_wait.entry(1).or_default();
+    waiting.entry(item.into()).or_default().insert(id, 1_000);
+    sample(&mut camp, &m, 3, 6);
+    let n = counts(&camp, 0);
+    assert_eq!((n.work_ticks, n.idle_ticks), (6, 3), "it waits for shingles");
+}
+
+#[test]
 fn a_walk_that_gets_nowhere_is_stuck_once_even_across_retries() {
     let mut m = Mock::default();
     let mut camp = on(1, &mut m);

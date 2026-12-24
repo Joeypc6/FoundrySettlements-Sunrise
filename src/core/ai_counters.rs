@@ -251,16 +251,10 @@ impl Camp {
         })
     }
 
-    /// Whether the board holds a job colonist `i` may take now.
+    /// Whether the board holds a job colonist `i` may take now. The dispatcher decides, so work that waits for
+    /// material, another trade or a free hand is not open to it.
     fn open_work(&self, i: usize, w: &dyn World) -> bool {
-        let c = &self.colonists[i];
-        self.rt.board.iter().any(|j| {
-            !self.rt.claims.contains_key(&j.key)
-                && !self.rt.backoff.contains_key(&j.key)
-                && !self.retry_later(c.id, &j.key)
-                && self.job_priority(c, &j.key).is_some()
-                && still_open(j, w)
-        })
+        self.choose(i, w).is_some_and(|j| still_open(&j, w))
     }
 
     /// Whether a block job it could take, or holds, lies in reach while it has no task.

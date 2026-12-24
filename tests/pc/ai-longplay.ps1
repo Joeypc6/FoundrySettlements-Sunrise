@@ -13,7 +13,7 @@ function Fill-Box($a, $b, [string] $block) { Cmd "fill $($a -join ' ') $($b -joi
 function Chest-At([int] $x, [int] $z, [object[]] $items) {
     Cmd "setblock $x 100 $z minecraft:chest" | Out-Null
     for ($slot = 0; $slot -lt $items.Count; $slot++) {
-        Cmd "item replace block $x 100 $z container.$slot with minecraft:$($items[$slot])" | Out-Null
+        Cmd "item replace block $x 100 $z container.$slot with $(if ($items[$slot] -match ':') { $items[$slot] } else { "minecraft:$($items[$slot])" })" | Out-Null
     }
 }
 function Game-Tick {
@@ -45,6 +45,10 @@ Chest-At -4 -6 @('bread 64', 'bread 64', 'bread 64', 'wooden_hoe', 'wooden_hoe',
 Chest-At -2 -6 @('oak_log 64', 'oak_log 64', 'oak_planks 64', 'oak_planks 64', 'oak_planks 64', 'cobblestone 64', 'cobblestone 64', 'cobblestone 64', 'stone 64', 'glass 64', 'oak_stairs 64', 'oak_slab 64', 'oak_fence 64', 'oak_door 16', 'white_wool 64', 'dirt 64')
 Chest-At 0 -6 @('oak_planks 64', 'oak_planks 64', 'cobblestone 64', 'cobblestone 64', 'stone_bricks 64', 'oak_log 64', 'spruce_log 64', 'spruce_planks 64', 'glass_pane 64', 'ladder 64', 'chest 16', 'coal 64')
 
+# The rest of both bills, so that the table measures behaviour and not a missing block.
+Chest-At 2 -6 @('foundry_settlements:shingles 64', 'foundry_settlements:shingles 64', 'foundry_settlements:timber_frame 64', 'foundry_settlements:timber_frame 64', 'foundry_settlements:hut_residence', 'foundry_settlements:single_bed 4', 'oak_stairs 64', 'oak_stairs 64', 'oak_stairs 64', 'cobblestone_stairs 64', 'cobblestone_slab 16', 'coarse_dirt 64', 'gravel 64', 'dirt 64', 'hay_block 16', 'campfire 4', 'furnace 4', 'crafting_table 4', 'composter 4', 'spruce_trapdoor 16', 'oak_trapdoor 16', 'oak_log 64', 'oak_log 64', 'oak_planks 64', 'oak_planks 64', 'oak_slab 64')
+Cmd 'setblock 4 100 -8 minecraft:crafting_table' | Out-Null
+
 # Ten beds in a row under a roof.
 foreach ($i in 0..9) {
     $x = -12 + 2 * $i
@@ -65,7 +69,7 @@ foreach ($i in 1..10) {
     if ($joined -notmatch '(\w+) joined') { throw "Recruit $i failed: $joined" }
     $names += $Matches[1]
 }
-Say 'foundry zone stockpile -4 100 -6 0 100 -6' | Out-Null
+Say 'foundry zone stockpile -4 100 -6 2 100 -6' | Out-Null
 Say 'foundry zone farm 8 99 -18 16 99 -14' | Out-Null
 Say 'foundry learn masonry' | Out-Null
 Say "foundry priority $($names[0]) guard 1" | Out-Null
