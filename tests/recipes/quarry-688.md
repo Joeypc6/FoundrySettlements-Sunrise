@@ -1,6 +1,6 @@
 # Quarry and mining site choice (#688, #686)
 
-Not run yet. Write the result and screenshots on the issue.
+Manual steps not run yet. Write the result and screenshots on the issue.
 
 Creative, cheats on, new flat-enough world with soil/stone below.
 1. `/foundry found Test`, then `/foundry recruit` twice. Expected: two colonists join.
@@ -13,3 +13,8 @@ Creative, cheats on, new flat-enough world with soil/stone below.
 8. Press Close the quarry. Expected: once both miners are out, fences replace the gates and both miners are free.
 9. In a second quarry, `/setblock` water in the layer being dug. Expected: digging goes around it, one message with its position, the same line in the window.
 10. For #686: in a colony with no mine or quarry and a stone shortage, answer the request with Pick a place. Expected: the window offers Mine and the three quarries; finish one mine with `/foundry debug complete`, a miner is hired.
+
+## Scripted run
+
+`tests/pc/mine-687-688.ps1` runs after its mine part: a `medievaloak.quarry1` with two miners, both seen in the pit with worn tools, gates shut, Less deep down to one layer, one water source dug around and reported, "dug out" once the water is removed, Close the quarry from the window, fences in place of the gates and both miners out.
+By eye: the quarry window screenshots. Still by hand: placing the hut block (step 2), animals and climbing out of a deep pit at night (step 6, the script's pit is one layer), lava. The script checks no sound.
