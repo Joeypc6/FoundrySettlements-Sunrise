@@ -509,7 +509,7 @@ mod injury_tests {
     #[test]
     fn a_mixed_weapon_shows_the_reaction_of_its_captured_type() {
         let shown = |kind: &str| {
-            let blow = Blow { victim: 1, attacker: 2, source: "minecraft:player_attack".into(), weapon: None, kind: None, struck_as: Some(kind.into()) };
+            let blow = Blow { victim: 1, attacker: 2, source: "minecraft:player_attack".into(), weapon: None, kind: None, struck_as: Some(kind.into()), missed: 0 };
             blow.bites(Some("foundry_settlements:steel_knife".into()), None)
         };
         assert_eq!(shown("foundry_settlements:stab"), Some(false));
