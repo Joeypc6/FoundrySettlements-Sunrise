@@ -655,3 +655,37 @@ fn npc_aim_never_overrides_a_contact_point_or_a_player() {
     assert_eq!(body_armour::aimed(&body, &mut rng, &hit, cut, None), None);
     assert!(body_armour::npc_aim("foundry_settlements:barbarian") > body_armour::npc_aim("minecraft:zombie"));
 }
+
+#[test]
+fn a_direct_head_hit_reaches_eyes_nose_jaw_and_ears() {
+    let tf = target_at([0.0, 0.0, 0.0], 0.0, Pose::Standing);
+    let cases = [
+        ([0.09, 1.76, 2.0], [0.0, 0.0, -1.0], Kind::Eye, Side::Left),
+        ([-0.09, 1.76, 2.0], [0.0, 0.0, -1.0], Kind::Eye, Side::Right),
+        ([0.0, 1.66, 2.0], [0.0, 0.0, -1.0], Kind::Nose, Side::Center),
+        ([0.0, 1.55, 2.0], [0.0, 0.0, -1.0], Kind::Jaw, Side::Center),
+        ([2.0, 1.70, 0.0], [-1.0, 0.0, 0.0], Kind::Ear, Side::Left),
+        ([-2.0, 1.70, 0.0], [1.0, 0.0, 0.0], Kind::Ear, Side::Right),
+    ];
+    for (origin, dir, kind, side) in cases {
+        let ray = resolve_ray_hit(origin, dir, MELEE_MAX_REACH, tf);
+        assert_eq!(ray.part, HitPart::new(Kind::Head, Side::Center));
+        assert_eq!(surface_part(&ray), Some(HitPart::new(kind, side)));
+        let mut body = Body::new();
+        let hit = ray_hit("minecraft:player_attack", Some("minecraft:stick"), 1.0, ray);
+        let res = body_armour::apply_hit(&mut body, &mut Rng::new(3), &hit, None);
+        let part = body.find(kind, side).unwrap();
+        assert_eq!(res.blows[0].part, part, "{kind:?} {side:?}");
+        assert_eq!(res.struck, Some(part));
+    }
+    let forehead = resolve_ray_hit([0.0, 1.85, 2.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, tf);
+    assert_eq!(surface_part(&forehead), None);
+    let from_behind = resolve_ray_hit([0.09, 1.76, -2.0], [0.0, 0.0, 1.0], MELEE_MAX_REACH, tf);
+    assert_eq!(surface_part(&from_behind), None);
+    let mut body = Body::new();
+    let lost = body.find(Kind::Eye, Side::Left).unwrap();
+    body.parts[lost].state = State::Missing;
+    let eye = resolve_ray_hit([0.09, 1.76, 2.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, tf);
+    let res = body_armour::apply_hit(&mut body, &mut Rng::new(3), &ray_hit("minecraft:player_attack", Some("minecraft:stick"), 1.0, eye), None);
+    assert_eq!(res.blows[0].part, body.find(Kind::Head, Side::Center).unwrap());
+}

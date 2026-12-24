@@ -120,11 +120,17 @@ pub fn register(r: &mut dyn Registrar) {
     let _ = TO_CLIENT.set(token);
 }
 
-pub fn toggle(host: &dyn ServerHost, player: PlayerRef) -> Option<bool> {
+/// Sets the overlay for an op, or flips it with no `on`; None without permission.
+pub fn switch(host: &dyn ServerHost, player: PlayerRef, on: Option<bool>) -> Option<bool> {
     if player.permission_level(host).unwrap_or(0) < 2 { return None; }
     let mut enabled = ENABLED.lock().unwrap_or_else(|e| e.into_inner());
-    let enabled = enabled.get_or_insert_with(HashSet::new);
-    if enabled.remove(&player.uuid()) { Some(false) } else { enabled.insert(player.uuid()); Some(true) }
+    Some(set(enabled.get_or_insert_with(HashSet::new), player.uuid(), on))
+}
+
+fn set(enabled: &mut HashSet<u128>, player: u128, on: Option<bool>) -> bool {
+    let on = on.unwrap_or_else(|| !enabled.contains(&player));
+    if on { enabled.insert(player) } else { enabled.remove(&player) };
+    on
 }
 
 pub fn forget(player: u128) {
@@ -312,6 +318,16 @@ mod tests {
     use super::*;
     use crate::core::body::{Kind, Side};
     use crate::core::hitboxes::Pose;
+
+    #[test]
+    fn the_overlay_switch_sets_or_flips_one_op() {
+        let mut enabled = HashSet::new();
+        assert!(set(&mut enabled, 1, Some(true)) && set(&mut enabled, 1, Some(true)));
+        assert!(enabled.contains(&1));
+        assert!(!set(&mut enabled, 1, Some(false)) && !enabled.contains(&1));
+        assert!(set(&mut enabled, 1, None) && !set(&mut enabled, 1, None));
+        assert!(enabled.is_empty());
+    }
 
     #[test]
     fn snapshot_rotates_boxes_and_marks_only_the_resolved_part() {

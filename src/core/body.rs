@@ -1112,21 +1112,20 @@ impl Body {
         remaining_damage: f32,
         organ_reach: Option<bool>,
     ) -> usize {
-        if organ_reach == Some(false) || !matches!(self.parts[outer].state, State::Natural) {
-            return outer;
-        }
         let depth = penetration_depth(kind, remaining_damage, ray.cos_angle);
-        if depth <= 0.0 {
-            return outer;
-        }
-        for (organ, _) in super::hitboxes::organs_along_ray(ray, depth) {
-            if let Some(idx) = self.find(organ.kind, organ.side) {
-                if self.parts[idx].inside && self.parts[idx].parent == Some(outer) && !self.is_missing(idx) {
-                    return idx;
+        if organ_reach != Some(false) && matches!(self.parts[outer].state, State::Natural) && depth > 0.0 {
+            for (organ, _) in super::hitboxes::organs_along_ray(ray, depth) {
+                if let Some(idx) = self.find(organ.kind, organ.side) {
+                    if self.parts[idx].inside && self.parts[idx].parent == Some(outer) && !self.is_missing(idx) {
+                        return idx;
+                    }
                 }
             }
         }
-        outer
+        super::hitboxes::surface_part(ray)
+            .and_then(|part| self.find(part.kind, part.side))
+            .filter(|&idx| self.parts[idx].parent == Some(outer) && !self.is_missing(idx))
+            .unwrap_or(outer)
     }
 
     /// A blow spread over three picked parts, no bleeding (drowning, cold, magic).

@@ -904,6 +904,19 @@ fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&s
     })
 }
 
+/// `foundry debug hitboxes [on|off]` (#93): the part-box overlay for the op who asks.
+fn debug_hitboxes(host: &mut dyn ServerHost, source: &CommandSource, on: Option<bool>) -> Answer {
+    let player = player_of(source)?;
+    let enabled = super::hitscan::debug::switch(&*host, player, on)
+        .ok_or_else(|| Box::new(tr!("message.foundry_settlements.hitboxes_denied", "Only operators can use hitbox debug.")))?;
+    say(host, if enabled {
+        tr!("message.foundry_settlements.hitboxes_on", "Hitbox debug enabled.")
+    } else {
+        tr!("message.foundry_settlements.hitboxes_off", "Hitbox debug disabled.")
+    });
+    Ok(1)
+}
+
 /// `foundry debug ai [on|off]` (#680): the behaviour counters' table, or turns them on (from zero) or off.
 fn debug_ai(host: &mut dyn ServerHost, source: &CommandSource, on: Option<bool>) -> Answer {
     with_view(host, source, move |camp, _| match on {
@@ -3358,17 +3371,9 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry pvpraid recall").executes(|host, source, _| pvp_cmd(host, source, "recall", None)),
         Command::new("foundry ransom pay <name:word>").executes(|host, source, cmd| ransom_pay(host, source, word(cmd, "name"))),
         Command::new("foundry ransom demand <name:word> <silver:word>").executes(|host, source, cmd| ransom_demand(host, source, word(cmd, "name"), word(cmd, "silver"))),
-        Command::op("foundry debug hitboxes", 2).executes(|host, source, _| {
-            let player = player_of(source)?;
-            let enabled = super::hitscan::debug::toggle(&*host, player)
-                .ok_or_else(|| Box::new(tr!("message.foundry_settlements.hitboxes_denied", "Only operators can use hitbox debug.")))?;
-            say(host, if enabled {
-                tr!("message.foundry_settlements.hitboxes_on", "Hitbox debug enabled.")
-            } else {
-                tr!("message.foundry_settlements.hitboxes_off", "Hitbox debug disabled.")
-            });
-            Ok(1)
-        }),
+        Command::op("foundry debug hitboxes", 2).executes(|host, source, _| debug_hitboxes(host, source, None)),
+        Command::op("foundry debug hitboxes on", 2).executes(|host, source, _| debug_hitboxes(host, source, Some(true))),
+        Command::op("foundry debug hitboxes off", 2).executes(|host, source, _| debug_hitboxes(host, source, Some(false))),
         Command::op("foundry debug ai", 2).executes(|host, source, _| debug_ai(host, source, None)),
         Command::op("foundry debug ai on", 2).executes(|host, source, _| debug_ai(host, source, Some(true))),
         Command::op("foundry debug ai off", 2).executes(|host, source, _| debug_ai(host, source, Some(false))),

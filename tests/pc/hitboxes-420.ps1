@@ -26,7 +26,7 @@ Ctl wait 100 | Out-Null
 Try-Cmd "item replace entity $who armor.head with minecraft:iron_helmet"
 Try-Cmd 'summon minecraft:cow 2.5 100 3.5 {NoAI:1b}'
 
-$on = Say 'foundry debug hitboxes'
+$on = Say 'foundry debug hitboxes on'
 $checks['the overlay turns on for an operator'] = $on -match 'enabled'
 Cmd "tp $who 0.5 100 3.0" | Out-Null
 Go 0.5 100 0.5 0 15
@@ -51,7 +51,7 @@ Note "attack from afar: $(Ctl attack (First-Id))"
 Ctl wait 20 | Out-Null
 $checks['a blow from out of reach lands on no part'] = (Hit-Lines) -eq $before
 
-$off = Say 'foundry debug hitboxes'
+$off = Say 'foundry debug hitboxes off'
 $checks['the overlay turns off'] = $off -match 'disabled'
 Go 0.5 100 0.5 0 15
 Ctl wait 30 | Out-Null
