@@ -1,9 +1,12 @@
-//! #238: what a colonist hits with when it holds no weapon, from the arms it has (`foundry_body_parts`).
+//! #238: the parts a body can carry, from `foundry_body_parts` rows: what each does while fitted and the
+//! fist it gives. What a colonist hits with when it holds no weapon comes from its arms.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock, RwLock};
 
 use serde::Deserialize;
 
+use super::bionics;
 use super::body::{Body, Kind, Rng, Side, State};
 use super::weapon_profiles::NATIVE_DAMAGE_SCALE;
 
@@ -32,65 +35,112 @@ impl Fist {
     }
 }
 
-/// Whether a melee blow lands: a body with less manipulation misses more; a whole one never does.
-pub fn melee_lands(manipulation: f32, seed: u64) -> bool {
-    Rng::new(seed).chance(manipulation.max(MIN_HIT_CHANCE))
+/// One data file; its id is the part's item.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Row {
+    /// The share of a natural part this one does while fitted.
+    #[serde(default)]
+    pub efficiency: Option<f32>,
+    /// Lets an item Foundry does not define itself be fitted in this slot.
+    #[serde(default)]
+    pub slot: Option<Kind>,
+    /// What it punches with; absent: the part gives no fist.
+    #[serde(default)]
+    pub unarmed: Option<Fist>,
 }
 
-/// The hit chance no amount of arm damage goes below.
-pub const MIN_HIT_CHANCE: f32 = 0.1;
+impl Row {
+    fn check(&self, item: &str) -> Result<(), &'static str> {
+        if self.efficiency.is_some_and(|e| !(e.is_finite() && e > 0.0)) {
+            return Err("efficiency must be above 0");
+        }
+        if self.efficiency.is_none() && (self.slot.is_some() || bionics::def(item).is_some()) {
+            return Err("a fitted part needs an efficiency");
+        }
+        if self.slot.is_some_and(|slot| !bionics::DEFS.iter().any(|d| d.slot == slot)) {
+            return Err("nothing can be fitted in that slot");
+        }
+        if self.unarmed.as_ref().is_some_and(|f| {
+            !(f.damage.is_finite() && f.damage > 0.0 && (0.0..=1.0).contains(&f.penetration) && f.cooldown_ticks > 0)
+        }) {
+            return Err("invalid fist");
+        }
+        if self.efficiency.is_none() && self.unarmed.is_none() {
+            return Err("empty row");
+        }
+        Ok(())
+    }
+}
 
-/// Fist rows by part item id (the data file's id).
+/// Rows by part item id.
 #[derive(Clone, Debug, Default)]
-pub struct Registry(BTreeMap<String, Fist>);
+pub struct Registry(BTreeMap<String, Row>);
+
+macro_rules! shipped_rows {
+    ($($name:literal),+ $(,)?) => {
+        [$((
+            concat!("foundry_settlements:", $name),
+            include_str!(concat!("../../data/foundry_settlements/foundry_body_parts/", $name, ".json")),
+        )),+]
+    };
+}
 
 impl Registry {
     pub fn shipped() -> Self {
         let mut registry = Self::default();
-        for (name, json) in [
-            (
-                "natural_arm",
-                include_str!("../../data/foundry_settlements/foundry_body_parts/natural_arm.json"),
-            ),
-            (
-                "simple_prosthetic_arm",
-                include_str!(
-                    "../../data/foundry_settlements/foundry_body_parts/simple_prosthetic_arm.json"
-                ),
-            ),
-            (
-                "bionic_arm",
-                include_str!("../../data/foundry_settlements/foundry_body_parts/bionic_arm.json"),
-            ),
-            (
-                "advanced_bionic_arm",
-                include_str!(
-                    "../../data/foundry_settlements/foundry_body_parts/advanced_bionic_arm.json"
-                ),
-            ),
-            (
-                "relic_arm",
-                include_str!("../../data/foundry_settlements/foundry_body_parts/relic_arm.json"),
-            ),
+        for (id, json) in shipped_rows![
+            "natural_arm",
+            "peg_leg",
+            "wooden_hand",
+            "simple_prosthetic_arm",
+            "simple_prosthetic_leg",
+            "cochlear_implant",
+            "bionic_arm",
+            "bionic_leg",
+            "bionic_eye",
+            "bionic_ear",
+            "bionic_spine",
+            "bionic_heart",
+            "bionic_stomach",
+            "advanced_bionic_arm",
+            "advanced_bionic_leg",
+            "advanced_bionic_eye",
+            "relic_arm",
+            "relic_leg",
+            "relic_eye",
         ] {
-            registry
-                .insert_json(&format!("foundry_settlements:{name}"), json)
-                .expect("shipped fist row");
+            registry.insert_json(id, json).expect("shipped body part row");
         }
         registry
     }
 
+    /// Adds or replaces a row; a bad one is refused and leaves what was there.
     pub fn insert_json(&mut self, id: &str, json: &str) -> Result<(), String> {
-        let fist: Fist = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        if !(fist.damage.is_finite()
-            && fist.damage > 0.0
-            && (0.0..=1.0).contains(&fist.penetration)
-            && fist.cooldown_ticks > 0)
-        {
-            return Err(format!("invalid fist: {id}"));
-        }
-        self.0.insert(id.to_owned(), fist);
+        let row: Row = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        row.check(id).map_err(|why| format!("{why}: {id}"))?;
+        self.0.insert(id.to_owned(), row);
         Ok(())
+    }
+
+    pub fn efficiency(&self, item: &str) -> Option<f32> {
+        self.0.get(item)?.efficiency
+    }
+
+    pub fn slot(&self, item: &str) -> Option<Kind> {
+        self.0.get(item)?.slot
+    }
+
+    /// The parts only data defines that fit `slot`.
+    pub fn data_parts(&self, slot: Kind) -> impl Iterator<Item = &str> {
+        self.0
+            .iter()
+            .filter(move |(item, row)| row.slot == Some(slot) && bionics::def(item).is_none())
+            .map(|(item, _)| item.as_str())
+    }
+
+    fn fist(&self, item: &str) -> Option<&Fist> {
+        self.0.get(item)?.unarmed.as_ref()
     }
 
     /// The hardest fist the body has; `None` with no arm that can punch.
@@ -108,7 +158,7 @@ impl Registry {
         let arm = body.find(Kind::Arm, side)?;
         match &body.parts[arm].state {
             State::Missing => None,
-            State::Fitted { item, .. } => (body.eff(arm) > 0.0).then(|| self.0.get(item)).flatten(),
+            State::Fitted { item, .. } => (body.eff(arm) > 0.0).then(|| self.fist(item)).flatten(),
             State::Natural => {
                 let hand = body
                     .children(arm)
@@ -119,16 +169,37 @@ impl Registry {
                 }
                 match &body.parts[hand].state {
                     State::Missing => None,
-                    State::Fitted { item, .. } => self.0.get(item),
-                    State::Natural => self.0.get(NATURAL_ARM),
+                    State::Fitted { item, .. } => self.fist(item),
+                    State::Natural => self.fist(NATURAL_ARM),
                 }
             }
         }
     }
 }
 
+/// Whether a melee blow lands: a body with less manipulation misses more; a whole one never does.
+pub fn melee_lands(manipulation: f32, seed: u64) -> bool {
+    Rng::new(seed).chance(manipulation.max(MIN_HIT_CHANCE))
+}
+
+/// The hit chance no amount of arm damage goes below.
+pub const MIN_HIT_CHANCE: f32 = 0.1;
+
+static LIVE: LazyLock<RwLock<Arc<Registry>>> = LazyLock::new(|| RwLock::new(Arc::new(Registry::shipped())));
+
+/// The rows in force: the shipped ones and what data packs add or replace.
+pub fn live() -> Arc<Registry> {
+    Arc::clone(&LIVE.read().unwrap_or_else(|e| e.into_inner()))
+}
+
+pub fn publish(registry: Registry) {
+    *LIVE.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(registry);
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::body::PartItem;
+    use super::super::surgery::{self, Setting};
     use super::*;
 
     fn fitted(item: &str) -> State {
@@ -140,6 +211,14 @@ mod tests {
 
     fn arm(body: &Body, side: Side) -> usize {
         body.find(Kind::Arm, side).unwrap()
+    }
+
+    #[test]
+    fn every_prosthetic_takes_its_efficiency_from_a_row() {
+        let rows = Registry::shipped();
+        for d in &bionics::DEFS {
+            assert!(rows.efficiency(d.id).is_some(), "{}", d.id);
+        }
     }
 
     #[test]
@@ -173,20 +252,45 @@ mod tests {
     }
 
     #[test]
-    fn a_data_only_arm_works_and_rows_override() {
-        let mut fists = Registry::shipped();
-        fists.insert_json("test:claw_arm", r#"{"damage":20,"damage_type":"foundry_settlements:cut","penetration":0.3,"cooldown_ticks":30}"#).unwrap();
-        let mut body = Body::new();
-        body.force_state(arm(&body, Side::Right), fitted("test:claw_arm"));
-        assert_eq!(fists.best(&body).unwrap().damage, 20.0);
-        assert!(
-            fists
-                .insert_json(
-                    "test:bad",
-                    r#"{"damage":0,"damage_type":"a:b","penetration":0,"cooldown_ticks":1}"#
-                )
-                .is_err()
-        );
+    fn rows_override_and_bad_ones_keep_the_row_before() {
+        let mut rows = Registry::shipped();
+        rows.insert_json("foundry_settlements:bionic_arm", r#"{"efficiency":1.6}"#).unwrap();
+        assert_eq!(rows.efficiency("foundry_settlements:bionic_arm"), Some(1.6));
+        for bad in [
+            r#"{"efficiency":0}"#,
+            r#"{"unarmed":{"damage":9,"damage_type":"a:b","penetration":0,"cooldown_ticks":1}}"#,
+            r#"{"efficiency":1,"unarmed":{"damage":0,"damage_type":"a:b","penetration":0,"cooldown_ticks":1}}"#,
+            r#"{"efficiency":1,"colour":"red"}"#,
+        ] {
+            assert!(rows.insert_json("foundry_settlements:bionic_arm", bad).is_err(), "{bad}");
+        }
+        assert_eq!(rows.efficiency("foundry_settlements:bionic_arm"), Some(1.6));
+        assert!(rows.insert_json("test:slot", r#"{"slot":"Arm"}"#).is_err());
+        assert!(rows.insert_json("test:slot", r#"{"efficiency":1,"slot":"Torso"}"#).is_err());
+        assert!(rows.insert_json("test:empty", "{}").is_err());
+    }
+
+    #[test]
+    fn a_part_that_exists_only_in_data_is_fitted_and_punches() {
+        // A hand slot: no other test lists what fits a hand, and every test shares the rows in force.
+        let item = "test_fixture:claw_hand";
+        let mut rows = Registry::shipped();
+        rows.insert_json(item, r#"{"efficiency":1.4,"slot":"Hand","unarmed":{"damage":20,"damage_type":"foundry_settlements:cut","penetration":0.3,"cooldown_ticks":30}}"#).unwrap();
+        assert_eq!(rows.data_parts(Kind::Hand).collect::<Vec<_>>(), [item]);
+        publish(rows);
+
+        let whole = Body::new();
+        let hand = whole.find(Kind::Hand, Side::Right).unwrap();
+        let part = PartItem::artificial(item, 1.0);
+        let body = (0..500)
+            .find_map(|seed| {
+                let mut body = whole.clone();
+                let done = surgery::install(&mut body, &mut Rng::new(seed), hand, &part, &Setting::good(10));
+                done.is_ok_and(|r| r.success).then_some(body)
+            })
+            .expect("the install succeeds");
+        assert_eq!(body.parts[hand].state, State::Fitted { item: item.into(), efficiency: 1.4 });
+        assert_eq!(live().best(&body).unwrap().damage, 20.0);
     }
 
     #[test]

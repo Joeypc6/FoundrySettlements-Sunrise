@@ -33,7 +33,7 @@ fn percent(def: &Product) -> Txt {
     if def.id == fabrication::SILVER_TILE {
         return Txt::lit(String::new());
     }
-    let share = bionics::def(def.id).map_or_else(|| Medicine::of_item(def.id).potency(), |d| d.efficiency);
+    let share = bionics::efficiency_of(def.id).unwrap_or_else(|| Medicine::of_item(def.id).potency());
     Txt::lit(format!("{:.0}%", share * 100.0))
 }
 

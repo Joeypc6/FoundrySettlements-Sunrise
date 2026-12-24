@@ -562,7 +562,7 @@ fn the_registry_is_complete_and_consistent() {
 
 #[test]
 fn efficiencies_follow_the_tiers() {
-    let e = |id: &str| bionics::def(&format!("foundry_settlements:{id}")).unwrap().efficiency;
+    let e = |id: &str| bionics::efficiency_of(&format!("foundry_settlements:{id}")).unwrap();
     assert!(near(e("peg_leg"), 0.6));
     assert!(near(e("bionic_arm"), 1.25));
     assert!(near(e("advanced_bionic_arm"), 1.35));
@@ -575,7 +575,7 @@ fn efficiencies_follow_the_tiers() {
             Tier::Advanced => 1.35..=1.35,
             Tier::Relic => 1.5..=1.5,
         };
-        assert!(want.contains(&d.efficiency), "{}", d.id);
+        assert!(want.contains(&bionics::efficiency_of(d.id).unwrap()), "{}", d.id);
         // Only what the bench makes has a recipe and a work time.
         assert!(d.is_craftable() != d.ingredients.is_empty() && d.ingredients.iter().all(|(i, n)| i.contains(':') && *n > 0), "{}", d.id);
         assert!(d.is_craftable() == (d.work_secs > 0) && d.skill <= 10);

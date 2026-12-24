@@ -891,7 +891,7 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         };
         let fist = match body {
             Some((body, _)) if super::weapon_stats::is_unarmed(&**self.host.borrow(), stack.as_ref()) => {
-                let fists = super::unarmed::snapshot();
+                let fists = crate::core::unarmed::live();
                 Some(fists.best(body).ok_or(Reason::Refused("no fist".into()))?.clone())
             }
             _ => None,

@@ -17,7 +17,7 @@ const ARM: &str = "foundry_settlements:relic_arm";
 
 fn fit(b: &mut Person, kind: Kind, side: Side, item: &str) -> usize {
     let i = b.find(kind, side).unwrap();
-    let efficiency = bionics::def(item).unwrap().efficiency;
+    let efficiency = bionics::efficiency_of(item).unwrap();
     b.parts[i].state = State::Fitted { item: item.to_owned(), efficiency };
     i
 }
@@ -27,11 +27,11 @@ fn relic_parts_are_the_top_tier_and_nobody_makes_them() {
     assert!(Tier::Relic > Tier::Advanced);
     for id in RELIC_PARTS {
         let d = bionics::def(id).unwrap_or_else(|| panic!("{id}"));
-        assert_eq!((d.tier, d.efficiency), (Tier::Relic, 1.5), "{id}");
+        assert_eq!((d.tier, bionics::efficiency_of(d.id)), (Tier::Relic, Some(1.5)), "{id}");
         assert!(d.ingredients.is_empty() && !d.is_craftable(), "{id}");
         assert!(bionics::craftable(&|_| true, 10).iter().all(|c| c.id != id));
     }
-    assert_eq!(bionics::def("foundry_settlements:advanced_bionic_arm").unwrap().efficiency, 1.35);
+    assert_eq!(bionics::efficiency_of("foundry_settlements:advanced_bionic_arm"), Some(1.35));
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     camp.research.grant(RELIC);

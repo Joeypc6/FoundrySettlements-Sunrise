@@ -114,3 +114,17 @@ The log names each such creature once per data load. A type with no max health i
 
 - The data is per entity type: slime and magma cube sizes share one entry.
 - Skeleton horses, zombie horses and zoglins use the `quadruped` plan, which bleeds.
+
+# Body parts: `data/<ns>/foundry_body_parts/<name>.json` (#238)
+
+One file per part; its id (`<ns>:<name>`) is the part's item. A file at the same id replaces the shipped row whole.
+
+| field | meaning |
+|---|---|
+| `efficiency` | share of a natural part while fitted, above 0 |
+| `slot` | only for items Foundry does not define itself: `Arm`, `Hand`, `Leg`, `Eye`, `Ear`, `Spine`, `Heart` or `Stomach`. The item can then be fitted like a simple prosthetic |
+| `unarmed` | optional fist: `damage`, `damage_type`, `penetration` (0 to 1), `cooldown_ticks` |
+
+`natural_arm` is the fist of an arm with nothing fitted. A fitted part without `unarmed` gives no fist.
+
+A bad row is refused with a log line and the row before it stays. A changed `efficiency` applies to parts fitted after the change.

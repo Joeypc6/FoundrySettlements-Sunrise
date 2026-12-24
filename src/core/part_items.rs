@@ -52,7 +52,7 @@ pub fn part_from_component(id: &str, data: Option<PartData>) -> PartItem {
 
 /// Whether a stack with this item id carries part data (a natural part or a prosthetic).
 pub fn is_part_item(id: &str) -> bool {
-    Kind::of_item(id).is_some() || super::bionics::def(id).is_some()
+    Kind::of_item(id).is_some() || super::bionics::tier_of(id).is_some()
 }
 
 /// A stack in a container that holds a part item.
@@ -124,12 +124,12 @@ pub fn tooltip_lines(item: &str, data: Option<PartData>) -> Vec<(Line, &'static 
 /// component): `Efficiency: N%`, `Fits: <part>` and, for relic, that it can't be crafted. None for
 /// other items, natural parts included.
 pub fn bionic_lines(item: &str) -> Vec<Line> {
-    let Some(def) = super::bionics::def(item) else { return Vec::new() };
+    let (Some(slot), Some(efficiency)) = (super::bionics::slot_of(item), super::bionics::efficiency_of(item)) else { return Vec::new() };
     let mut out = vec![
-        line!("tooltip.foundry_settlements.efficiency", "Efficiency: %s%%", format!("{:.0}", def.efficiency * 100.0)),
-        line!("tooltip.foundry_settlements.fits", "Fits: %s", super::operations::kind_line(def.slot)),
+        line!("tooltip.foundry_settlements.efficiency", "Efficiency: %s%%", format!("{:.0}", efficiency * 100.0)),
+        line!("tooltip.foundry_settlements.fits", "Fits: %s", super::operations::kind_line(slot)),
     ];
-    if !def.is_craftable() {
+    if super::bionics::def(item).is_some_and(|d| !d.is_craftable()) {
         out.push(line!("tooltip.foundry_settlements.not_craftable", "Cannot be crafted"));
     }
     out
