@@ -342,7 +342,7 @@ pub(crate) fn event_wild(
     Some(uuid)
 }
 
-pub(crate) fn mad_state(host: &dyn Host, level: LevelRef, uuid: u128) -> MadState {
+pub(crate) fn mad_state(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> MadState {
     let Some(animal) = level.entity_by_uuid(host, EntityUuid(uuid)) else { return MadState::Unloaded };
     if animal.is_alive(host) != Some(true) || !super::table::get(animal.id().get()).mad {
         return MadState::Gone;
