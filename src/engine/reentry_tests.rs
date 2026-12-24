@@ -1627,6 +1627,6 @@ fn creative_tab_hook_never_reenters_state() {
     host.registries.resolve_items(ids.clone()).unwrap();
     let [cable, stone] = ids.map(|id| host.item_key(&id).unwrap());
     let mut tab = Tab([cable, stone].map(|key| ItemStack::new(key, 1).unwrap()).into());
-    with_state(|_| super::ae2_net::creative_tabs(HostSide::Server(&mut host), &mut tab));
+    with_state(|_| super::ae2_net::creative_tabs(&HostSide::Server(&mut host), &mut tab));
     assert_eq!(tab.0.iter().map(|s| s.item()).collect::<Vec<_>>(), [stone]);
 }
