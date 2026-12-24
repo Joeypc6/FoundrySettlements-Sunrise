@@ -294,7 +294,17 @@ fn a_turned_quarry_turns_its_pit_ladder_and_gates_with_it() {
 #[test]
 fn every_shipped_medieval_oak_quarry_has_a_pit_a_ladder_wall_and_gates() {
     for ((kind, depth), least) in quarry::KINDS.into_iter().zip([200, 900, 1500]) {
-        let (camp, _, pit) = setup_with(0, shipped(kind), 0);
+        let blueprint = shipped(kind);
+        for edge in [["_fence", "_wall"], ["torch", "lantern"]] {
+            assert!(
+                blueprint
+                    .parts
+                    .iter()
+                    .any(|q| edge.iter().any(|end| q.block.ends_with(end))),
+                "{kind}: no {edge:?}"
+            );
+        }
+        let (camp, _, pit) = setup_with(0, blueprint, 0);
         assert_eq!(camp.workplaces[0].building_id(), kind);
         assert_eq!(pit.depth, depth, "{kind}");
         assert!(pit.dist.len() >= least, "{kind}: {}", pit.dist.len());
