@@ -3385,6 +3385,19 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::op("foundry debug rename <zone:integer(1,2147483647)> <name:word>", 2).executes(|host, source, cmd| {
+            let zone = int(cmd, "zone").unwrap_or(0).max(0) as u32;
+            let name = word(cmd, "name").unwrap_or_default().to_owned();
+            let viewer = player_of(source)?.uuid();
+            with_camp(host, source, |host, camp| {
+                let key = (format!("{:032x}", camp.owner), camp.name.clone());
+                if !crate::core::zone_tool::rename_selected_zone(camp, viewer, &key, Some(zone), zone, &name) {
+                    return fail(tr!("message.foundry_settlements.zone_rename_refused", "Could not rename the selected zone. Use a name of 1 to 48 characters."));
+                }
+                say(host, tr!("message.foundry_settlements.zone_renamed", "Zone renamed."));
+                Ok(1)
+            })
+        }),
         Command::op("foundry debug", 2).executes(|host, _source, _| {
             // Diagnostics for tests: the last menu clicks and tool moves the server saw.
             let mut lines: Vec<String> = super::citizens::NOTES.lock().map(|n| n.clone()).unwrap_or_default();
