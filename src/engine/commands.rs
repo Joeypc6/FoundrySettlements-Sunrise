@@ -210,6 +210,15 @@ fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl F
     })
 }
 
+fn debug_press(host: &mut dyn ServerHost, source: &CommandSource, button: &str, nth: usize) -> Answer {
+    let uuid = player_of(source)?.uuid();
+    if !super::screens::debug_press(host, uuid, button, nth) {
+        return fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", button.to_owned()));
+    }
+    say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", button.to_owned()));
+    Ok(1)
+}
+
 /// The block the player looks at within reach and the face it is seen from, as a cell offset.
 fn aimed_block(host: &dyn ServerHost, source: &CommandSource) -> Option<([i32; 3], [i32; 3])> {
     let player = player_of(source).ok()?;
@@ -3361,6 +3370,18 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug complete <order:integer(1,2147483647)>", 2).executes(|host, source, cmd| complete_order(host, source, int(cmd, "order").map(|i| i as u32))),
         Command::op("foundry debug colony <name:word>", 2).executes(|host, source, cmd| debug_colony(host, source, word(cmd, "name").unwrap_or("Other"))),
         Command::op("foundry debug sites", 2).executes(|host, source, _| debug_sites(host, source)),
+        Command::op("foundry debug press <button:word>", 2).executes(|host, source, cmd| debug_press(host, source, word(cmd, "button").unwrap_or_default(), 0)),
+        Command::op("foundry debug press <button:word> <nth:integer(0,99)>", 2).executes(|host, source, cmd| {
+            debug_press(host, source, word(cmd, "button").unwrap_or_default(), int(cmd, "nth").unwrap_or(0).max(0) as usize)
+        }),
+        Command::op("foundry debug queue <topic:word>", 2).executes(|host, source, cmd| {
+            let topic = word(cmd, "topic").unwrap_or_default().to_owned();
+            with_camp(host, source, |host, camp| {
+                camp.research.requests.push(crate::core::research_tree::Request::Queue(topic.clone()));
+                say(host, tr!("message.foundry_settlements.debug_queued", "Queued %s.", topic));
+                Ok(1)
+            })
+        }),
         Command::op("foundry debug", 2).executes(|host, _source, _| {
             // Diagnostics for tests: the last menu clicks and tool moves the server saw.
             let mut lines: Vec<String> = super::citizens::NOTES.lock().map(|n| n.clone()).unwrap_or_default();
