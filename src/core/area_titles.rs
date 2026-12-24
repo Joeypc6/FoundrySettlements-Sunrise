@@ -1,4 +1,4 @@
-//! When to say "Leaving <name>" and when a plain biome title may show (Traveler's Titles, #194).
+//! When to say "Leaving <name>" (Traveler's Titles, #194).
 
 use super::map::{Area, TitleRegion};
 use std::collections::BTreeMap;
@@ -72,11 +72,6 @@ fn contains(area: &Area, chunk: [i32; 2]) -> bool {
     area.runs.iter().any(|r| r[0] == chunk[1] && (r[1]..=r[2]).contains(&chunk[0]))
 }
 
-/// Whether a biome title may show. `areas` is None until the server's view arrived; `chunk` is None
-/// outside the colonies' dimension.
-pub fn biome_title_allowed(enabled: bool, areas: Option<&[Area]>, chunk: Option<[i32; 2]>) -> bool {
-    enabled && areas.is_some_and(|areas| chunk.is_none_or(|chunk| !areas.iter().any(|a| contains(a, chunk))))
-}
 
 /// A short-lived region around the player that makes Traveler's Titles announce a departure.
 pub fn leaving_region(left: &Departure, chunk: [i32; 2], n: u32, template: &str) -> TitleRegion {
@@ -163,16 +158,6 @@ mod tests {
         assert!(stay(&mut walk, 7, &areas, 100).is_empty());
     }
 
-    #[test]
-    fn biome_titles_need_the_rule_and_never_show_inside_any_colony() {
-        let areas = [area("a", 0, 3), Area { discovered: true, ..area("d", 5, 6) }];
-        assert!(!biome_title_allowed(false, Some(&areas), Some([9, 0])));
-        assert!(biome_title_allowed(true, Some(&areas), Some([9, 0])));
-        assert!(!biome_title_allowed(true, Some(&areas), Some([2, 0])));
-        assert!(!biome_title_allowed(true, Some(&areas), Some([5, 0])));
-        assert!(biome_title_allowed(true, Some(&areas), None));
-        assert!(!biome_title_allowed(true, None, Some([9, 0])));
-    }
 
     #[test]
     fn the_leaving_region_surrounds_the_player_and_names_the_colony() {

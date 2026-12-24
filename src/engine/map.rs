@@ -25,7 +25,7 @@ pub fn register(r: &mut dyn Registrar) {
         let view = map::decode(&parts)?;
         let host = cx.client_host().map_err(|e| format!("{e:?}"))?;
         super::frontier::show(host, &view);
-        super::titles::show(&view.areas, view.biome_titles);
+        super::titles::show(&view.areas);
         Ok(())
     });
     let _ = TO_CLIENT.set(to_client);
@@ -98,10 +98,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                 });
             }
         }
-        let view = with_state(|s| map::View {
-            biome_titles: s.rules.biome_titles,
-            ..map::view_with_discovered(areas, &colonies, if factions { &s.visited } else { &nobody }, &s.discovered_colonies, &roster, uuid, at)
-        });
+        let view = with_state(|s| map::view_with_discovered(areas, &colonies, if factions { &s.visited } else { &nobody }, &s.discovered_colonies, &roster, uuid, at));
         if sent().get(&uuid) == Some(&view) {
             continue;
         }

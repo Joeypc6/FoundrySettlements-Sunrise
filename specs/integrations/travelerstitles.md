@@ -78,8 +78,11 @@ impl Region {
 /// Makes `regions` the whole of `source`'s list; answers how many were kept. A region with an empty or
 /// too long id, no chunks, or no room for all its chunks is left out whole. Memory only; dropped on logout.
 pub fn replace(source: &str, regions: Vec<Region>) -> usize;
-/// Removes all of `source`'s regions.
+/// Removes all of `source`'s regions and its biome title suppression.
 pub fn clear(source: &str);
+/// While any source has it on, biome titles and their sound are hidden whatever the player's setting
+/// says; dimension and region titles still show. Dropped on logout. (0.7.0, #335)
+pub fn suppress_biomes(source: &str, on: bool);
 
 // crate only
 pub(crate) struct Hit { pub source: String, pub id: String, pub title: String, pub subtitle: String, pub color: Option<u32> }
@@ -162,6 +165,7 @@ New `src/engine/titles.rs`, the only caller of `travelerstitles::api`:
 ```rust
 pub const SOURCE: &str = "foundry_settlements";
 pub fn show(areas: &[crate::core::map::Area]);   // payload handler: store, mark dirty
+pub fn hide_biome_titles(host: &mut dyn ClientHost); // client_tick_pre: api::suppress_biomes(SOURCE, true)
 pub fn client_tick(host: &mut dyn ClientHost);   // if dirty: translate and api::replace
 pub fn invalidate();                             // resources reloaded (language change)
 pub fn clear();                                  // client left the world
@@ -188,7 +192,7 @@ sent nothing if its view equals the last one. Titles would be missing too, becau
 ### 5.3 Manifest, and a release hazard
 
 ```toml
-travelerstitles = { version = "^0.6", optional = true, side = "client" }
+travelerstitles = { version = "^0.7", optional = true, side = "client" }
 ```
 
 - The requirement must exclude 0.5.5: with it installed, the feature would turn on and the build would not find `api`.
@@ -197,6 +201,14 @@ travelerstitles = { version = "^0.6", optional = true, side = "client" }
 - 0.6 assumes the maintainer numbers it so; change it to their number.
 - Not verified: whether a client-only library linked into a `side = "both"` mod builds for a dedicated server
   (same open point as `specs/MAP.md` §8.4). Check it before release; do not work around a failure without the owner.
+
+### 5.4 Biome titles are off (#335, owner decision 2026-12-09)
+
+With Foundry installed Traveler's Titles shows no biome title, anywhere. Colony, faction and dimension titles stay.
+Foundry asks for this every client tick, before Traveler's Titles reads it, because a logout drops the request.
+There is no rule to turn biome titles back on (`titles.biome` is gone; old saves load). Traveler's Titles says which
+mod hides them in the reply to `/biometitle` and `/tt_reload`, and in the tooltip of **Biome Titles: Enabled**:
+its settings page takes no line that changes while the game runs. Needs Traveler's Titles 0.7.0.
 
 ## 6. Build and test
 
@@ -231,7 +243,7 @@ moved by then; use its current one.
 
 **In game (PC only, 10 minutes, day, peaceful, `advance_time false`, healed):** found a colony, walk out and back
 (title once, silent on a quick return, again after 10 s outside); a player without access sees none; relog inside;
-second world in the same session; German; toggle off; biome titles unchanged outside colonies; with Traveler's Titles
+second world in the same session; German; toggle off; no biome title anywhere, also after a relog; with Traveler's Titles
 absent Foundry loads and behaves as before.
 
 ## 7. Open decisions (defaults chosen; owner may change)

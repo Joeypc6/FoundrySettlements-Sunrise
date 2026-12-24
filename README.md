@@ -128,7 +128,7 @@ Covered by automated tests. In-game checks are still to come.
 | Mod | What Foundry does with it | Credits and licence |
 |---|---|---|
 | **Storage Drawers** | Haulers' huts use oak drawers in place of barrels from level 2 up. | By [Justin Aquadro (jaquadro)](https://github.com/jaquadro/StorageDrawers), MIT; [1.7.10 fork](https://github.com/GTNewHorizons/StorageDrawers) by the GTNH Team, LGPL-3.0. Sunrise port: [Joeypc6](https://github.com/Joeypc6/StorageDrawers-Sunrise). LGPL-3.0 |
-| **Traveler's Titles** | An "Entering &lt;colony&gt;" title when you walk into a colony you know. | By [YUNG (YUNGNICKYOUNG)](https://github.com/YUNG-GANG/Travelers-Titles). Sunrise port by arismoko, maintained by [Joeypc6](https://github.com/Joeypc6/TravelersTitles-Sunrise). LGPL-3.0 |
+| **Traveler's Titles** | An "Entering &lt;colony&gt;" title when you walk into a colony you know. Its biome titles are off while Foundry is installed. | By [YUNG (YUNGNICKYOUNG)](https://github.com/YUNG-GANG/Travelers-Titles). Sunrise port by arismoko, maintained by [Joeypc6](https://github.com/Joeypc6/TravelersTitles-Sunrise). LGPL-3.0 |
 | **Sunrise Creatures** | Thirteen creatures get a place in colony life: some can be tamed, some hunted, and jellyfish count as a threat. | By [EAnathos](https://github.com/EAnathos/sunrise-creatures); see the notice below |
 | **Power from other mods** | A one-way converter turns RF from any mod that uses Sunrise's energy system into Foundry's electricity, at a 25% loss. | Needs no particular mod |
 
