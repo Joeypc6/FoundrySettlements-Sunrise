@@ -6,7 +6,7 @@ use super::view::{Body, Txt};
 use crate::core::animals::butcher::{self, Bills};
 use crate::core::camp::{Camp, Colonist};
 use crate::core::screens::{Click, Live, Screen};
-use crate::core::{Counts, Pos, Work, World, manhattan};
+use crate::core::{Counts, Line, Pos, Work, World, manhattan};
 use crate::line;
 
 /// Blocks from the table within which a container counts as stock near it.
@@ -73,6 +73,21 @@ pub(crate) fn hints(camp: &Camp) -> Vec<Txt> {
         out.push(Txt::key("ui.foundry_settlements.butcher_hint_off"));
     }
     out
+}
+
+/// The bills as the server holds them (1 on, 0 off), for `/foundry debug bills`.
+pub fn bills_report(camp: &Camp) -> Line {
+    let b = &camp.butcher_bills;
+    line!(
+        "message.foundry_settlements.debug_bills",
+        "Butcher bills: meat %s limit %s, hides %s target %s, bones %s target %s.",
+        u8::from(b.on),
+        b.meat_limit,
+        u8::from(b.hides_on),
+        b.hides_limit,
+        u8::from(b.bones_on),
+        b.bones_limit
+    )
 }
 
 pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live, table: Pos) -> Sheet<'a> {

@@ -447,5 +447,9 @@ fn a_changed_limit_is_there_when_the_window_is_opened_again() {
     assert_ne!(before, after);
     let reopened: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
     assert_eq!(reopened.butcher_bills.meat_limit, butcher::MEAT_STEP);
+    assert_eq!(
+        crate::core::ui::butcher::bills_report(&reopened),
+        crate::line!("message.foundry_settlements.debug_bills", "Butcher bills: meat %s limit %s, hides %s target %s, bones %s target %s.", 1, 32, 0, 32, 0, 32)
+    );
     assert_eq!(rows(&camp), after, "closing changes nothing");
 }

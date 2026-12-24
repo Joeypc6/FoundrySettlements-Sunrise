@@ -2217,7 +2217,7 @@ pub fn all() -> Vec<CommandRegistration> {
             let mut lines = Vec::new();
             with_camp(host, source, |_, camp| {
                 for z in &camp.zones {
-                    lines.push(trx!("message.foundry_settlements.zone_row", "#%s %s: %s to %s", lit(z.id.to_string()), lit(format!("{:?}", z.kind)), text(&crate::core::line::coords_list(z.min)), text(&crate::core::line::coords_list(z.max))));
+                    lines.push(trx!("message.foundry_settlements.zone_row", "#%s %s: %s to %s", lit(z.id.to_string()), lit(z.name.as_ref().map_or_else(|| format!("{:?}", z.kind), |name| format!("{:?} ({name})", z.kind))), text(&crate::core::line::coords_list(z.min)), text(&crate::core::line::coords_list(z.max))));
                 }
                 if lines.is_empty() {
                     lines.push(tr!("message.foundry_settlements.no_zones", "No zones yet: /foundry zone stockpile|farm|restricted|forest|mine|pasture <from> <to>"));
@@ -3517,6 +3517,12 @@ pub fn all() -> Vec<CommandRegistration> {
             }
             say(host, tr!("message.foundry_settlements.animal_done", "Done."));
             Ok(1)
+        }),
+        Command::op("foundry debug bills", 2).executes(|host, source, _| {
+            with_camp(host, source, |host, camp| {
+                say(host, text(&crate::core::ui::butcher::bills_report(camp)));
+                Ok(1)
+            })
         }),
         Command::op("foundry debug", 2).executes(|host, _source, _| {
             // Diagnostics for tests: the last menu clicks and tool moves the server saw.
