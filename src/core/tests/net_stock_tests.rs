@@ -245,3 +245,19 @@ fn a_networked_huts_order_gets_no_hauler_deliveries() {
     camp.plan(&m);
     assert!(deliveries(&camp) > 0);
 }
+
+#[test]
+fn a_huts_keep_minimum_counts_network_items() {
+    let (mut camp, mut m, _) = networked(&[("minecraft:wheat", 4)]);
+    camp.workplaces.push(Workplace {
+        work: Work::Cook,
+        ..hut(2, HUT2)
+    });
+    camp.refresh_network(&mut m, 0);
+    crate::core::modules::tick(&mut camp, &m, 0);
+    assert_eq!(camp.modules.board.open_count(), 0);
+    m.net_items.clear();
+    camp.refresh_network(&mut m, 20);
+    crate::core::modules::tick(&mut camp, &m, 20);
+    assert_eq!(camp.modules.board.open_count(), 1);
+}
