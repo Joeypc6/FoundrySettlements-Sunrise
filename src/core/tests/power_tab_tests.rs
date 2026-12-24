@@ -2,14 +2,15 @@
 
 use super::camp::Camp;
 use super::power::{
-    CableMaterial, CableSpec, CableThickness, Face, PowerGrid, PowerNode, chunk_of,
+    CableMaterial, CableSpec, CableThickness, Face, MachineNode, Packet, PowerGrid, PowerNode,
+    VoltageTier, chunk_of,
 };
 use super::power_machines::{ConsumerKind, ConsumerState, GeneratorKind, GeneratorState};
 use super::rules::Rules;
 use super::screens::{Live, Screen};
 use super::ui::registry::{self, Window};
 use super::ui::{build, power_tab};
-use super::{Pos, hall};
+use super::{Pos, hall, jade_view};
 
 /// An LV combustion generator feeding a line that wants 38 EU/t of the 32 it gives.
 fn short_grid(rules: &Rules) -> PowerGrid {
@@ -87,6 +88,37 @@ fn the_power_tab_reports_tiers_stored_energy_and_warnings() {
             "Burnt or broken cables waiting for an Electrician: 1",
         ]
     );
+}
+
+#[test]
+fn jade_reads_volts_amps_and_stored_energy_of_cables_and_machines() {
+    let rules = Rules::default();
+    let mut grid = PowerGrid::default();
+    grid.on_chunk_load([0, 0]);
+    grid.set_node(
+        [1, 64, 0],
+        PowerNode::cable(CableSpec::new(CableMaterial::Tin, CableThickness::X1, true)),
+    );
+    grid.set_node(
+        [2, 64, 0],
+        PowerNode::Machine(MachineNode::new(VoltageTier::Lv, 1, 1000)),
+    );
+    grid.set_node([3, 64, 0], PowerNode::BurntCable);
+    grid.begin_tick();
+    grid.inject_packet(
+        [0, 64, 0],
+        Face::East,
+        Packet::new(32, 1),
+        &rules,
+        &mut Vec::new(),
+    );
+    let read =
+        |x| jade_view::power_line(&grid, [x, 64, 0], &rules).map(|l| hall::Txt::from(l).english());
+
+    assert_eq!(read(1).as_deref(), Some("Cable: 32 of 32 V, 1 of 1 A"));
+    assert_eq!(read(2).as_deref(), Some("31 V, 1 A, 31 of 1000 EU"));
+    assert_eq!(read(3).as_deref(), Some("Burnt cable, no power"));
+    assert_eq!(read(4), None);
 }
 
 #[test]

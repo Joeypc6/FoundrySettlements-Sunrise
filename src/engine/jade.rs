@@ -178,6 +178,7 @@ fn block_lines(host: &mut dyn ServerHost, req: &jade::Request, lines: &mut Vec<j
         found.extend(s.camps.iter().find_map(|c| crate::core::infest::sites::jade_line(c, req.pos)).map(|l| Txt::from(&l)));
         found.extend(s.camps.iter().find_map(|c| crate::core::infest::ui::marked_line(c, req.pos)).map(|l| Txt::from(&l)));
         found.extend(jade_view::converter_line(&s.power, req.pos, &s.rules).map(Txt::from));
+        found.extend(jade_view::power_line(&s.power, req.pos, &s.rules).map(Txt::from));
         found
     });
     // FILTH-FL1: kind and thickness of a filth block; FOOD3: crop growth & limiting condition.
