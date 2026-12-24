@@ -121,8 +121,13 @@ Evidence-Shot '03-frostbite-bomb'
 Say "foundry body heal $ada" | Out-Null
 Say "foundry body set $ada left_leg missing" | Out-Null
 Say "foundry body set $ada right_leg missing" | Out-Null
+Ctl wait 40 | Out-Null
+$lies = Pos-Of (Sel $ada)
+Go $lies[0] 100 ($lies[2] - 2.5) 0 35
+Evidence-Shot '03a-outlines-downed'
 Try-Cmd "data merge entity $(Sel $ada) {NoAI:0b}"
-Ctl wait 60 | Out-Null
+# The merge resets the game's pose; the mod lays a downed body down again on its next 200 tick pass.
+Ctl wait 220 | Out-Null
 $lies = Pos-Of (Sel $ada)
 Go $lies[0] 100 ($lies[2] - 2.5) 0 35
 Evidence-Shot '03b-outlines-crawling'
@@ -217,14 +222,23 @@ Finish-Hut 'smith_hut' 10 99 -10 0 -1 100 0 | Out-Null
 foreach ($n in 1..24) { Say 'foundry recruit' | Out-Null }
 $raid = Say 'foundry debug raid now 24'
 Note $raid
-Ctl wait 400 | Out-Null
-$tick = (Cmd 'tick query').chat -join ' '
-Note $tick
 Try-Cmd 'gamemode spectator'
 Go 0.5 118 -24 0 35
+# The tick time counts only with raiders at the camp: they start up to a hundred blocks off.
+$kinds = '^foundry_settlements:(amazon|amazonchief|amazonspearman|archerbarbarian|archermummy|archerpirate|barbarian|chiefbarbarian|chiefpirate|mummy|norsemenarcher|norsemenchief|pharao|pirate|shieldmaiden)$'
+$near = 0
+$march = [Diagnostics.Stopwatch]::StartNew()
+while ($near -lt 4 -and $march.Elapsed.TotalSeconds -lt 120) {
+    Ctl wait 40 | Out-Null
+    $near = @((Ctl entities 48 | ConvertFrom-Json).entities | Where-Object { $_.type -match $kinds }).Count
+}
+Ctl wait 100 | Out-Null
+$tick = (Cmd 'tick query').chat -join ' '
+Note "$near raiders within 48 blocks of the camera after $([int] $march.Elapsed.TotalSeconds) s"
+Note $tick
 Evidence-Shot '06-raid-24'
 Try-Cmd 'gamemode creative'
-$checks['a raid on 24 colonists keeps 20 ticks a second'] = $raid -match 'started' -and $tick -match 'per tick: ([\d.]+) ?ms' -and [double] $Matches[1] -lt 50
+$checks['a raid on 24 colonists keeps 20 ticks a second'] = $near -ge 4 -and $raid -match 'started' -and $tick -match 'per tick: ([\d.]+) ?ms' -and [double] $Matches[1] -lt 50
 } catch { Note "raid: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
 Say 'foundry debug hitboxes off' | Out-Null
 
