@@ -350,6 +350,16 @@ pub fn find(key: &str) -> Option<&'static ThoughtDef> {
     KNOWN.iter().copied().find(|d| d.key == key)
 }
 
+/// Shipped thoughts that events hand out by name, with their own strength and length: only the name is kept here.
+const NAMED: [(&str, &str, &str); 6] = [
+    ("saw_night_lights", "thought.foundry_settlements.saw_night_lights", "Saw the night lights"),
+    ("attended_feast", "thought.foundry_settlements.attended_feast", "Attended colony feast"),
+    ("crafted_masterwork", "thought.foundry_settlements.crafted_masterwork", "Crafted a masterwork"),
+    ("colony_milestone", "thought.foundry_settlements.colony_milestone", "Colony milestone"),
+    ("eerie_hum", "thought.foundry_settlements.eerie_hum", "Eerie hum"),
+    ("calm_wind", "thought.foundry_settlements.calm_wind", "Calm wind"),
+];
+
 fn default_mult() -> f32 {
     DEFAULT_MULT
 }
@@ -482,10 +492,27 @@ impl ThoughtBook {
                 let value = (t.raw as f32 * t.mult.powi(n as i32) * SCALE as f32).round() as i32;
                 let name = match find(&t.key) {
                     Some(d) => Line::new(d.lang, d.en),
-                    None => Line::lit(t.key.clone()),
+                    None => NAMED
+                        .iter()
+                        .find(|n| n.0 == t.key)
+                        .map_or_else(|| Line::lit(t.key.clone()), |n| Line::new(n.1, n.2)),
                 };
                 (name, value)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod named_tests {
+    use super::*;
+
+    #[test]
+    fn thoughts_handed_out_by_events_are_named_not_shown_as_ids() {
+        for (key, lang, _) in NAMED {
+            let mut book = ThoughtBook::default();
+            book.add_raw(key, 4, DAY, 1, DEFAULT_MULT, 0, None);
+            assert_eq!(book.lines(0)[0].0.key, lang);
+        }
     }
 }
