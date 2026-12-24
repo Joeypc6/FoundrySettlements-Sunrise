@@ -10,7 +10,8 @@ use super::damage_types::ArmourCategory;
 use super::garments::Garment;
 use super::operations::part_line;
 use super::surgery::PartRef;
-use super::{Hit, Line};
+use super::camp::Camp;
+use super::{Hit, Line, Work};
 
 /// Every worn layer, outermost first.
 pub type Armour = Vec<ArmourEntry>;
@@ -93,6 +94,14 @@ pub fn armour_applies(source: &str) -> bool {
 /// Whether the attacker's weapon or natural attack is what strikes, so its penetration counts.
 pub fn weapon_strikes(source: &str) -> bool {
     matches!(source.rsplit(':').next(), Some("mob_attack" | "player_attack" | "mob_attack_no_aggro" | "arrow" | "trident"))
+}
+
+/// A colonist attacker's aim skill, from the camp that has it.
+pub fn colonist_aim(camps: &[Camp], uuid: u128) -> Option<u32> {
+    camps.iter().find_map(|camp| {
+        let id = camp.by_uuid(uuid)?;
+        camp.colonists.iter().find(|c| c.id == id).map(|c| c.skill(Work::Guard).max(c.skill(Work::Hunt)))
+    })
 }
 
 /// Aim skill of an NPC attacker that is not a colonist: raiders by role, any other mob unskilled.

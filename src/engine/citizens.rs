@@ -1789,6 +1789,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 look.bed = (crate::core::beds::top(&id) * 4.0).round() as u8;
             }
         }
+        // #219: faction colony NPCs limp too; the rest of their look stays the default one.
+        all.extend(super::raider_body::limping_npcs().into_iter().map(|(id, limp)| Look { limp, ..default_look(id) }));
         Looks { all }
     })
 }

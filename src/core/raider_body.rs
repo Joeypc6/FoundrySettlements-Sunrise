@@ -4,7 +4,7 @@
 
 use super::Hit;
 use super::body::{Body, Damage, HitKind, Rest, Rng};
-use super::body_armour::{HitReport, apply_hit_kind};
+use super::body_armour::{Armour, HitReport, aimed, apply_hit_kind};
 use super::hitboxes::HitRay;
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +12,18 @@ use serde::{Deserialize, Serialize};
 pub const BASE_HEALTH: f32 = 20.0;
 /// Ticks in one of the body's hours.
 const HOUR: f32 = 1000.0;
+
+/// One blow on a raid unit, as the damage hooks saw it.
+#[derive(Clone, Copy, Debug)]
+pub struct Strike {
+    /// Vanilla damage, already past armour.
+    pub amount: f32,
+    pub kind: Damage,
+    pub height: Option<f32>,
+    pub ray: Option<HitRay>,
+    /// An NPC attacker's aim skill: it picks the part when no contact point does.
+    pub aim: Option<u32>,
+}
 
 /// What is saved on a raid unit once it has been hurt.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -30,20 +42,18 @@ impl Wounds {
         }
     }
 
-    /// Puts a blow of `amount` vanilla damage, already past armour, on a unit of `max_health`.
+    /// Puts a blow on a unit of `max_health`; an aiming attacker knows the `armour` worn.
     pub fn strike(
         &mut self,
         rng: &mut Rng,
-        amount: f32,
         max_health: f32,
-        kind: Damage,
-        height: Option<f32>,
-        ray: Option<HitRay>,
+        blow: Strike,
+        armour: Option<&Armour>,
     ) -> Option<HitReport> {
-        if !(amount > 0.0 && amount.is_finite() && max_health > 0.0) {
+        if !(blow.amount > 0.0 && blow.amount.is_finite() && max_health > 0.0) {
             return None;
         }
-        let fin = amount * BASE_HEALTH / max_health;
+        let fin = blow.amount * BASE_HEALTH / max_health;
         let hit = Hit {
             raw: fin,
             fin,
@@ -51,18 +61,20 @@ impl Wounds {
             weapon: None,
             attacker: None,
             part: None,
-            ray,
-            height,
-            aim: None,
+            ray: blow.ray,
+            height: blow.height,
+            aim: blow.aim,
             from: None,
         };
+        let kind = HitKind::Wound(blow.kind);
+        let chosen = aimed(&self.body, rng, &hit, kind, armour);
         let landed = apply_hit_kind(
             &mut self.body,
             rng,
-            &hit,
+            chosen.as_ref().unwrap_or(&hit),
             None,
             1.0,
-            HitKind::Wound(kind),
+            kind,
             0.0,
         );
         landed.report(&self.body)

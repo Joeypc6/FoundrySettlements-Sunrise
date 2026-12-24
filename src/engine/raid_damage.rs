@@ -173,6 +173,11 @@ pub(crate) fn armour_probe(entity: u32) {
     assert!(self::worn(entity as i32).is_none());
 }
 
+/// The armour pieces a unit was last seen in.
+pub(super) fn worn_pieces(entity: u32) -> Option<Armour> {
+    worn(entity as i32).map(|w| w.pieces)
+}
+
 /// The raider left the level.
 pub fn forget(entity: u32) {
     super::raider_body::forget(entity);
@@ -265,24 +270,42 @@ pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
     let ray = u32::try_from(event.entity).ok().and_then(|id| super::hitscan::take_ray(id, event.source));
     if let Some(attacker) = by {
         if !raid_unit(attacker) {
-            let causing = level.causing();
-            let by_kind = causing.as_ref().and_then(|c| c.kind());
-            let stack = causing.and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten());
-            let weapon = stack.as_ref().map(|s| s.item());
-            let enchanted = stack.as_ref().is_some_and(|s| ComponentId::new("minecraft:enchantments").and_then(|c| ItemResource::of(s).component(&c)).is_some());
-            let hit = CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, punch: super::unarmed::punch_type(event.entity) };
+            let hit = capture(level, event, amount);
             if is_raider(event.kind) {
                 let victim = event.entity as u32;
                 let armour = ROLLED.lock().unwrap_or_else(|e| e.into_inner()).remove(&victim).unwrap_or(ArmourOutcome::Penetrate);
-                let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
-                if queue.len() < FIGHT_CAP {
-                    queue.push(Queued { victim, by: attacker, ray, armour, hit: hit.clone() });
-                }
+                queue(Queued { victim, by: attacker, ray, armour, hit: hit.clone() });
             }
             push_hit(event.entity as u32, hit);
         }
     }
     super::raid_world::note(Note::Hurt { entity: event.entity as u32, amount, by });
+}
+
+/// `living_damage_post` of a faction's colony NPC, which is no raid unit: only its body takes the blow.
+pub fn npc_damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>, ray: Option<HitRay>) {
+    let Some(by) = u32::try_from(event.source.causing).ok().filter(|&c| c > 0) else { return };
+    let victim = event.entity as u32;
+    let amount = event.container.new_damage();
+    queue(Queued { victim, by, ray, armour: ArmourOutcome::Penetrate, hit: capture(level, event, amount) });
+    super::raid_world::note(Note::Hurt { entity: victim, amount, by: Some(by) });
+}
+
+fn queue(hit: Queued) {
+    let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
+    if queue.len() < FIGHT_CAP {
+        queue.push(hit);
+    }
+}
+
+/// A blow as the hook sees it, to name its wound on the tick.
+fn capture(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>, amount: f32) -> CapturedHit {
+    let causing = level.causing();
+    let by_kind = causing.as_ref().and_then(|c| c.kind());
+    let stack = causing.and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten());
+    let weapon = stack.as_ref().map(|s| s.item());
+    let enchanted = stack.as_ref().is_some_and(|s| ComponentId::new("minecraft:enchantments").and_then(|c| ItemResource::of(s).component(&c)).is_some());
+    CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, punch: super::unarmed::punch_type(event.entity) }
 }
 
 /// Records a captured hit for `entity` and queues the raid hurt note.

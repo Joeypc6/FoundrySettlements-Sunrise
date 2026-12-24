@@ -1,13 +1,13 @@
-//! #218: the saved bodies of raid units (`core::raider_body`): their wounds, bleeding, lying pose and limp.
+//! #218: the saved bodies of raid units and faction colony NPCs (`core::raider_body`): their wounds, bleeding, lying pose and limp.
 //! [`KNOWN`] is never held across a host call.
 
 use super::raid_damage::{self, BodyBlow};
 use crate::core::body::{Rng, standing_height};
-use crate::core::body_armour::{ArmourOutcome, HitReport};
-use crate::core::operations::part_line;
-use crate::core::surgery::PartRef;
+use crate::core::body_armour::{ArmourOutcome, HitReport, colonist_aim, npc_aim};
 use crate::core::downed_fate::BLEED_OUT;
-use crate::core::raider_body::Wounds;
+use crate::core::operations::part_line;
+use crate::core::raider_body::{Strike, Wounds};
+use crate::core::surgery::PartRef;
 use mod_api::*;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -122,6 +122,39 @@ pub fn is_down(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
     remember(id, wounds.as_ref()).down
 }
 
+/// The aim skill of the NPC attacker `by`; None for a player.
+fn aim_of(host: &dyn ServerHost, by: u32) -> Option<u32> {
+    let attacker = host.entity(by)?;
+    match super::kind_of(host, attacker).as_str() {
+        "minecraft:player" => None,
+        super::COLONIST => {
+            let uuid = attacker.uuid(host)?;
+            super::state::try_with_state(|s| colonist_aim(&s.camps, uuid)).flatten()
+        }
+        kind => Some(npc_aim(kind)),
+    }
+}
+
+/// Whether entities of `kind` with this id carry such a body.
+fn has_body(kind: &str, id: u32) -> bool {
+    raid_damage::is_raider(kind) || kind == super::COLONIST && super::faction_npcs::colony_npc(id)
+}
+
+/// Faction colony NPCs that limp, with `citizens::encode_limp`'s value.
+pub(super) fn limping_npcs() -> Vec<(u32, u8)> {
+    let limping: Vec<(u32, u8)> = KNOWN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|(_, c)| c.limp != 0)
+        .map(|(&id, c)| (id, c.limp))
+        .collect();
+    limping
+        .into_iter()
+        .filter(|&(id, _)| super::faction_npcs::colony_npc(id))
+        .collect()
+}
+
 /// Puts the hits captured for `id` on its body.
 pub fn hurt(host: &mut dyn ServerHost, id: u32) {
     let hits = raid_damage::take_body_hits(&*host, id);
@@ -135,18 +168,47 @@ pub fn hurt(host: &mut dyn ServerHost, id: u32) {
         return;
     };
     let was_down = is_down(host, entity);
+    let worn = raid_damage::worn_pieces(id);
     let mut wounds = read(host, entity).unwrap_or_default();
-    for BodyBlow { by, ray, armour, hit } in hits {
+    for BodyBlow {
+        by,
+        ray,
+        armour,
+        hit,
+    } in hits
+    {
         let height = (by > 0).then_some(by).and_then(|by| {
             let attacker = host.entity(by)?.bounding_box(&*host)?;
             standing_height(attacker, entity.bounding_box(&*host)?)
         });
-        let report = match wounds.strike(&mut next_rng(), hit.amount, max, hit.kind, height, ray) {
+        let aim = if by > 0 && ray.is_none() {
+            aim_of(&*host, by)
+        } else {
+            None
+        };
+        let blow = Strike {
+            amount: hit.amount,
+            kind: hit.kind,
+            height,
+            ray,
+            aim,
+        };
+        let report = match wounds.strike(&mut next_rng(), max, blow, worn.as_ref()) {
             Some(report) => Some(HitReport { armour, ..report }),
             // A deflected blow wounds nothing; where it touched is still told.
             None => ray.filter(|_| armour == ArmourOutcome::Deflect).map(|ray| {
-                let part = part_line(PartRef { kind: ray.part.kind, side: ray.part.side, index: 0 });
-                HitReport { part, organ: None, damage: hit.kind, armour, lost: 0.0 }
+                let part = part_line(PartRef {
+                    kind: ray.part.kind,
+                    side: ray.part.side,
+                    index: 0,
+                });
+                HitReport {
+                    part,
+                    organ: None,
+                    damage: hit.kind,
+                    armour,
+                    lost: 0.0,
+                }
             }),
         };
         if let Some(report) = report {
@@ -190,7 +252,7 @@ fn settle(host: &mut dyn ServerHost, entity: EntityRef, wounds: &mut Wounds, was
 pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     let HostSide::Server(host) = host else { return };
     let host: &mut dyn ServerHost = *host;
-    if !raid_damage::is_raider(event.kind) {
+    if !raid_damage::is_raider(event.kind) && event.kind != super::COLONIST {
         return;
     }
     let id = event.entity;
@@ -199,6 +261,9 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
     };
     let now = level.game_time(&*host).unwrap_or(0).max(0) as u64;
     if now.wrapping_add(u64::from(id)) % STEP != 0 {
+        return;
+    }
+    if !has_body(event.kind, id) {
         return;
     }
     let cached = known(id);

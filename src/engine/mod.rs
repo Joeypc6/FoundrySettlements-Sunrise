@@ -154,7 +154,7 @@ mod window_c_tests;
 #[cfg(test)]
 mod window_d_tests;
 
-use crate::core::{ColonistId, Work};
+use crate::core::ColonistId;
 use crate::{tr, trx};
 use mod_api::*;
 use state::{steering, with_state};
@@ -478,12 +478,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             let amount = hurt.fin.max(hurt.raw);
             let aim = match attacker_kind.as_deref() {
                 Some("minecraft:player") | None => None,
-                Some(COLONIST) => host.entity(hurt.attacker.max(0) as u32).and_then(|e| e.uuid(host)).and_then(|id| {
-                    state.camps.iter().find_map(|camp| {
-                        let id = camp.by_uuid(id)?;
-                        camp.colonists.iter().find(|c| c.id == id).map(|c| c.skill(Work::Guard).max(c.skill(Work::Hunt)))
-                    })
-                }),
+                Some(COLONIST) => host.entity(hurt.attacker.max(0) as u32).and_then(|e| e.uuid(host)).and_then(|id| crate::core::body_armour::colonist_aim(&state.camps, id)),
                 Some(kind) => Some(crate::core::body_armour::npc_aim(kind)),
             };
             let from = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| e.position(host));
