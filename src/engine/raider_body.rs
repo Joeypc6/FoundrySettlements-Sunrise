@@ -200,8 +200,11 @@ pub fn is_down(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
     remember(id, wounds.as_ref()).down
 }
 
-/// The aim skill of the NPC attacker `by`; None for a player.
-fn aim_of(host: &mut dyn ServerHost, by: u32) -> Option<u32> {
+/// The aim skill of the NPC attacker `by`, or of the colonist `hand` it struck for; None for a player.
+fn aim_of(host: &mut dyn ServerHost, by: u32, hand: Option<u128>) -> Option<u32> {
+    if let Some(uuid) = hand {
+        return super::state::try_with_state(|s| colonist_aim(&s.camps, uuid)).flatten();
+    }
     let attacker = host.entity(by)?;
     match super::kind_of(&*host, attacker).as_str() {
         "minecraft:player" => None,
@@ -250,6 +253,7 @@ pub fn hurt(host: &mut dyn ServerHost, id: u32) {
     let mut wounds = read(host, entity).unwrap_or_default();
     for BodyBlow {
         by,
+        hand,
         ray,
         armour,
         hit,
@@ -260,7 +264,7 @@ pub fn hurt(host: &mut dyn ServerHost, id: u32) {
             standing_height(attacker, entity.bounding_box(&*host)?)
         });
         let aim = if by > 0 && ray.is_none() {
-            aim_of(host, by)
+            aim_of(host, by, hand)
         } else {
             None
         };

@@ -1,6 +1,10 @@
 # Easy random events proof (#173), dot-sourced by the maintainer's game driver in -Mode scenario.
-# Fresh creative superflat world, English locale. About 10 minutes: sprints carry the waits.
+# Fresh creative superflat world, English locale. One run per part, set EVENTS173_PART to 1 or 2:
+#   1: short circuit, taming, mad animal, animals join, the letter events, meteorite, power storm
+#   2: night lights, colony feast, eclipse, birthdays and a wedding, the Events tab
+# Supply crates and crop blight are proven by events-438.ps1.
 
+$part = if ($env:EVENTS173_PART) { $env:EVENTS173_PART } else { '1' }
 $evidence = Join-Path $PSScriptRoot '../evidence/events-173'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
@@ -10,14 +14,34 @@ function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.pn
 function Is-Block([string] $pos, [string] $state) {
     try { ((Cmd "execute if block $pos $state").chat -join ' ') -match 'Test passed' } catch { $false }
 }
+function Is-Entity([string] $selector) {
+    try { ((Cmd "execute if entity $selector").chat -join ' ') -match 'Test passed' } catch { $false }
+}
+function Told([string] $text) { (@((Ctl messages 60 | ConvertFrom-Json).chat) -join ' ') -match [regex]::Escape($text) }
 # The event starts at the next pass; a pass is one second.
-function Fire([string] $event) { Note (Say "foundry event fire $event"); Ctl wait 60 | Out-Null }
+function Fire([string] $event, [string] $letter) {
+    Note (Say "foundry event fire $event")
+    Ctl wait 60 | Out-Null
+    $checks["$event letter"] = Told $letter
+}
+# Creative players fall after a teleport unless they stand on something; a barrier is invisible.
+function Camera([double] $x, [double] $y, [double] $z, [double] $yaw, [double] $pitch) {
+    Try-Cmd "setblock $([math]::Floor($x)) $($y - 1) $([math]::Floor($z)) minecraft:barrier"
+    Go $x $y $z $yaw $pitch
+}
+function Aim([double] $x, [double] $y, [double] $z, [double[]] $at) {
+    $dx = $at[0] - $x; $dz = $at[2] - $z; $flat = [math]::Sqrt($dx * $dx + $dz * $dz)
+    $yaw = [math]::Round([math]::Atan2(-$dx, $dz) * 180 / [math]::PI, 1)
+    $pitch = [math]::Round([math]::Atan2($y + 1.62 - $at[1], $flat) * 180 / [math]::PI, 1)
+    Camera $x $y $z $yaw $pitch
+}
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 6000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative', 'foundry config events_enabled false') { Try-Cmd $c }
 Cmd 'tp @s 0 101 0' | Out-Null
 Ctl wait 40 | Out-Null
 Try-Cmd 'fill -16 100 -16 16 108 16 minecraft:air'
-Try-Cmd 'fill -16 99 -16 16 99 16 minecraft:stone'
+# Animals and crates arrive 34 blocks from the camp centre (core/traders.rs edge_spot) and need ground there.
+Try-Cmd 'fill -64 99 -64 64 99 64 minecraft:stone'
 Go 0.5 100 -6.5 0 25
 Say 'foundry found Events' | Out-Null
 Cmd 'setblock 0 100 6 foundry_settlements:town_hall' | Out-Null
@@ -27,118 +51,169 @@ foreach ($i in 1..3) {
     if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
     $names += $Matches[1]
 }
-# A hut of the first tier takes two guards.
-Finish-Hut 'guard_hut' -12 99 10 0 -1 100 0 | Out-Null
-Finish-Hut 'guard_hut' 12 99 10 0 -1 100 0 | Out-Null
-foreach ($n in $names) { Say "foundry hire $n guard" | Out-Null }
-Ctl wait 100 | Out-Null
 
-# Eclipse: at noon nobody carries a light; under the eclipse the guards light their torches.
-$before = Say 'foundry debug light'
-Note $before
-Fire 'eclipse'
-Ctl wait 200 | Out-Null
-$during = Say 'foundry debug light'
-Note $during
-$checks['eclipse darkens noon'] = ($before -notmatch 'CarriedTorch') -and ($during -match 'CarriedTorch')
-Evidence-Shot '10-eclipse'
-Cmd 'tick sprint 31000' | Out-Null
-Ctl wait 200 | Out-Null
+if ($part -eq '1') {
+    # Short circuit: the only power part in range is a cable lying in water.
+    Try-Cmd 'fill 3 100 3 5 100 5 minecraft:glass'
+    Cmd 'setblock 4 99 4 foundry_settlements:copper_cable_1x' | Out-Null
+    foreach ($p in '5 99 4', '3 99 4', '4 99 5', '4 99 3', '4 100 4') { Cmd "setblock $p minecraft:water" | Out-Null }
+    Ctl wait 40 | Out-Null
+    Fire 'short_circuit' 'caused a short circuit'
+    $checks['short circuit burns the soaked cable'] = Is-Block '4 99 4' 'foundry_settlements:burnt_cable'
+    Camera 4.5 103 -0.5 0 40
+    Evidence-Shot '20-short-circuit'
+    Try-Cmd 'fill 3 99 3 5 100 5 minecraft:air'
+    Try-Cmd 'fill 3 99 3 5 99 5 minecraft:stone'
 
-# Short circuit: the only power part in range is a cable lying in water.
-Try-Cmd 'fill 3 100 3 5 100 5 minecraft:glass'
-Cmd 'setblock 4 99 4 foundry_settlements:copper_cable_1x' | Out-Null
-foreach ($p in '5 99 4', '3 99 4', '4 99 5', '4 99 3', '4 100 4') { Cmd "setblock $p minecraft:water" | Out-Null }
-Ctl wait 40 | Out-Null
-Fire 'short_circuit'
-$checks['short circuit burns the soaked cable'] = Is-Block '4 99 4' 'foundry_settlements:burnt_cable'
-Evidence-Shot '20-short-circuit'
-Try-Cmd 'fill 3 99 3 5 100 5 minecraft:air'
-Try-Cmd 'fill 3 99 3 5 99 5 minecraft:stone'
+    # A wild animal tames itself: it is the only wild one.
+    Go 0.5 100 -6.5 0 25
+    Cmd 'summon minecraft:cow 6 100 -2 {Tags:["ev_tame"]}' | Out-Null
+    Ctl wait 20 | Out-Null
+    Fire 'animal_self_tame' 'tamed itself'
+    $data = try { Say 'foundry debug animal ev_tame' } catch { "$_" }
+    $checks['the wild animal joins the colony'] = $data -match '"owner":\{"Colony"'
 
-# Power storm: the light goes dark while the storm lasts and comes back after it.
-Cmd 'setblock -8 100 0 foundry_settlements:combustion_generator_lv[facing=east]' | Out-Null
-Cmd 'fill -7 100 0 -6 100 0 foundry_settlements:tin_cable_1x' | Out-Null
-Cmd 'setblock -6 100 1 foundry_settlements:electric_light' | Out-Null
-Cmd 'item replace entity @s weapon.mainhand with minecraft:coal 8' | Out-Null
-Go -7.5 100 -1.5 0 45
-Ctl interact -8 100 0 up | Out-Null
-Ctl wait 100 | Out-Null
-$checks['light on before the storm'] = Is-Block '-6 100 1' 'foundry_settlements:electric_light[lit=true]'
-Fire 'power_storm'
-$checks['power storm darkens the light'] = Is-Block '-6 100 1' 'foundry_settlements:electric_light[lit=false]'
-Evidence-Shot '30-power-storm'
-Cmd 'tick sprint 12500' | Out-Null
-Ctl wait 300 | Out-Null
-$checks['light back after the storm'] = Is-Block '-6 100 1' 'foundry_settlements:electric_light[lit=true]'
+    # Mad animal: the other cow turns hostile and calms at night.
+    Cmd 'summon minecraft:cow -6 100 -2 {Tags:["ev_mad"]}' | Out-Null
+    Ctl wait 20 | Out-Null
+    Fire 'mad_animal' 'gone mad'
+    $checks['the wild animal goes mad'] = Is-Entity '@e[tag=ev_mad,tag=foundry.mad]'
+    $mad = @((Ctl entities 64 minecraft:cow | ConvertFrom-Json).entities)
+    if ($mad.Count) { Aim 0.5 103 -10.5 $mad[0].pos }
+    Evidence-Shot '72-mad-animal'
+    Cmd 'time set night' | Out-Null
+    Ctl wait 60 | Out-Null
+    $checks['the mad animal calms at night'] = (Is-Entity '@e[tag=ev_mad]') -and -not (Is-Entity '@e[tag=ev_mad,tag=foundry.mad]')
+    Cmd 'time set 6000' | Out-Null
 
-# Meteorite, far outside the claim: ore is left in the crater.
-Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
-Go 300.5 -58 300.5 0 45
-Ctl wait-ready | Out-Null
-Note (Say 'foundry event fire meteorite here')
-Cmd 'tp @s 300 -40 290 0 60' | Out-Null
-Ctl wait 80 | Out-Null
-Evidence-Shot '40-meteorite'
-$ore = try { (Cmd 'fill 292 -64 292 308 -56 308 minecraft:stone replace minecraft:iron_ore').chat -join ' ' } catch { "$_" }
-Note "meteorite ore: $ore"
-$checks['meteorite leaves ore'] = $ore -match 'filled'
+    # Animals join: two to five more herd animals than before.
+    function Herd { @(foreach ($type in 'sheep', 'cow', 'pig', 'chicken', 'wolf') { @((Ctl entities 96 "minecraft:$type" | ConvertFrom-Json).entities) }) }
+    $before = @((Herd).id)
+    Fire 'animals_join' 'joined the colony'
+    Ctl wait 40 | Out-Null
+    $new = @(Herd | Where-Object { $before -notcontains $_.id })
+    Note "new herd animals: $($new.Count)"
+    $checks['two to five animals join'] = $new.Count -ge 2 -and $new.Count -le 5
+    if ($new.Count) { Aim 0.5 106 -10.5 $new[0].pos }
+    Evidence-Shot '73-animals-join'
 
-# Crop blight: one planted wheat dies at once.
-Go 0.5 100 -6.5 0 25
-Ctl wait-ready | Out-Null
-Try-Cmd 'fill 8 99 -2 10 99 0 minecraft:farmland[moisture=7]'
-Try-Cmd 'fill 8 100 -2 10 100 0 minecraft:wheat[age=3]'
-Fire 'crop_blight'
-$gone = 0
-foreach ($x in 8..10) { foreach ($z in -2..0) { if (Is-Block "$x 100 $z" 'minecraft:air') { $gone++ } } }
-Note "wheat gone: $gone"
-$checks['blight takes a crop'] = $gone -ge 1
-Go 9.5 103 -5.5 0 45
-Evidence-Shot '50-blight'
+    # Weather and letter events.
+    Go 0.5 100 -6.5 0 25
+    Fire 'heat_wave' 'heat wave'
+    Fire 'cold_snap' 'cold snap'
+    Fire 'social_letter' 'milestone'
+    Fire 'masterwork' 'masterwork piece'
+    Evidence-Shot '71-letters'
 
-# Sky lights and feast.
-Cmd 'time set 14000' | Out-Null
-Go 0.5 100 -12.5 0 -30
-Fire 'night_lights'
-Ctl wait 100 | Out-Null
-Evidence-Shot '60-night-lights'
-Cmd 'time set 12000' | Out-Null
-Go 0.5 104 -4.5 0 30
-Fire 'colony_feast'
-Ctl wait 300 | Out-Null
-Evidence-Shot '61-feast'
-Cmd 'time set 6000' | Out-Null
+    # Meteorite, outside the claim: ore is left in the crater.
+    Go 300.5 -58 300.5 0 45
+    Ctl wait-ready | Out-Null
+    Fire 'meteorite here' 'meteorite struck'
+    Ctl wait 40 | Out-Null
+    $found = Ctl blocks 295 -66 295 305 -59 305 | ConvertFrom-Json
+    $ore = @($found.counts.PSObject.Properties | Where-Object { $_.Name -match '_ore$' })
+    Note "meteorite ore: $(($ore | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', ')"
+    $checks['meteorite leaves ore'] = $ore.Count -ge 1
+    Camera 300.5 -53 293.5 0 48
+    Evidence-Shot '40-meteorite'
 
-# Barrels, animals and letters: one picture each.
-Go 0.5 110 -20.5 0 30
-Fire 'supply_crates'
-Ctl wait 60 | Out-Null
-Evidence-Shot '70-supply-crates'
-foreach ($i in 0..1) { Cmd "summon minecraft:cow $(6 + $i) 100 8" | Out-Null }
-foreach ($e in 'animals_join', 'animal_self_tame', 'heat_wave', 'cold_snap', 'social_letter', 'masterwork') { Fire $e }
-Evidence-Shot '71-letters'
-Cmd 'summon minecraft:cow 8 100 8' | Out-Null
-Fire 'mad_animal'
-Evidence-Shot '72-mad-animal'
-Cmd 'time set night' | Out-Null
-Ctl wait 60 | Out-Null
-Evidence-Shot '73-calm-at-night'
-Cmd 'time set 6000' | Out-Null
+    # Power storm: the light goes dark while the storm lasts and comes back after it.
+    Go 0.5 100 -6.5 0 25
+    Ctl wait-ready | Out-Null
+    Cmd 'setblock -8 100 0 foundry_settlements:combustion_generator_lv[facing=east]' | Out-Null
+    Cmd 'fill -7 100 0 -6 100 0 foundry_settlements:tin_cable_1x' | Out-Null
+    Cmd 'setblock -6 100 1 foundry_settlements:electric_light' | Out-Null
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:coal_block' | Out-Null
+    Go -7.5 100 -1.5 0 45
+    Ctl wait 20 | Out-Null
+    Ctl interact -8 100 0 up | Out-Null
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+    Ctl wait 100 | Out-Null
+    $checks['light on before the storm'] = Is-Block '-6 100 1' 'foundry_settlements:electric_light[lit=true]'
+    Camera -6.5 103 -3.5 0 35
+    Evidence-Shot '29-before-storm'
+    Fire 'power_storm' 'knocked out the electric grid'
+    $checks['power storm darkens the light'] = Is-Block '-6 100 1' 'foundry_settlements:electric_light[lit=false]'
+    Evidence-Shot '30-power-storm'
+    # The storm lasts 3600 to 12000 ticks; a sprint returns at once, so watch the clock and the light.
+    function Game-Time { [long] (Cmd 'time query gametime').result }
+    $start = Game-Time
+    Cmd 'tick sprint 12500' | Out-Null
+    $back = $false
+    while ((Game-Time) - $start -lt 12500 -and (Seconds-Left) -gt 90) {
+        if (Is-Block '-6 100 1' 'foundry_settlements:electric_light[lit=true]') { $back = $true; break }
+        Ctl sleep 3
+    }
+    Note "light back after $((Game-Time) - $start) ticks: $back"
+    $checks['light back after the storm'] = $back
+    Try-Cmd 'tick sprint stop'
+    Ctl wait 40 | Out-Null
+    Evidence-Shot '31-after-storm'
+} else {
+    # A hut of the first tier takes two guards.
+    Finish-Hut 'guard_hut' -12 99 10 0 -1 100 0 | Out-Null
+    Finish-Hut 'guard_hut' 12 99 10 0 -1 100 0 | Out-Null
+    foreach ($n in $names) { Say "foundry hire $n guard" | Out-Null }
 
-# A wedding: its letter and the festival light.
-Note (Say "foundry kin $($names[0]) $($names[1]) lover")
-Cmd 'tick sprint 11d' | Out-Null
-Ctl wait 2400 | Out-Null
-Go 0.5 104 -6.5 0 30
-Evidence-Shot '80-wedding'
+    # Night lights: the same view before and during.
+    Cmd 'time set 18000' | Out-Null
+    Camera 0.5 112 -18.5 0 38
+    Ctl wait 100 | Out-Null
+    Evidence-Shot '59-night'
+    Fire 'night_lights' 'night sky'
+    Ctl wait 100 | Out-Null
+    Evidence-Shot '60-night-lights'
+    Note (Say "foundry menu $($names[0]) mood")
+    Ctl wait 20 | Out-Null
+    Evidence-Shot '62-night-lights-mood'
+    Ctl close | Out-Null
 
-# The Events tab lists what happened.
-Note (Say 'foundry hall')
-Ctl wait 10 | Out-Null
-try { Ctl click-button 'Events' | Out-Null } catch { Note "Events tab: $_" }
-Ctl wait 20 | Out-Null
-Evidence-Shot '90-events-tab'
+    # Colony feast in the evening.
+    Cmd 'time set 12000' | Out-Null
+    Fire 'colony_feast' 'colony feast'
+    Ctl wait 300 | Out-Null
+    Camera 0.5 107 -6.5 0 32
+    Evidence-Shot '61-feast'
+    Note (Say "foundry menu $($names[0]) mood")
+    Ctl wait 20 | Out-Null
+    Evidence-Shot '63-feast-mood'
+    Ctl close | Out-Null
 
-foreach ($k in $checks.Keys) { Note ("EVENTS $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+    # Eclipse at noon: nobody carries a light before it; under it the guards light their torches.
+    Cmd 'time set 6000' | Out-Null
+    Ctl wait 100 | Out-Null
+    $before = Say 'foundry debug light'
+    Evidence-Shot '09-noon'
+    Fire 'eclipse' 'eclipse has darkened'
+    Ctl wait 200 | Out-Null
+    $during = Say 'foundry debug light'
+    $checks['eclipse darkens noon'] = ($before -notmatch 'CarriedTorch') -and ($during -match 'CarriedTorch')
+    Evidence-Shot '10-eclipse'
+
+    # Birthdays and a wedding take up to 60 days: run the daily social pass ahead.
+    Note (Say "foundry kin $($names[0]) $($names[1]) lover")
+    Note (Say 'foundry debug days 60')
+    Ctl wait 60 | Out-Null
+    $checks['a birthday is announced'] = Told "'s birthday"
+    $checks['the couple marries'] = Told 'got married'
+    Evidence-Shot '80-wedding'
+
+    # The Events tab lists what happened.
+    Go 0.5 100 1.5 0 30
+    Note (Say 'foundry hall')
+    Ctl wait 10 | Out-Null
+    Evidence-Shot '89-hall'
+    # The twelfth icon of the tab strip (GUI pixels); strip buttons are not in `Ctl ui`.
+    Ctl click-at 125 263 | Out-Null
+    Ctl wait 20 | Out-Null
+    Evidence-Shot '90-events-tab'
+    Add-Type -AssemblyName System.Drawing
+    $a = New-Object System.Drawing.Bitmap "$log.89-hall.png"; $b = New-Object System.Drawing.Bitmap "$log.90-events-tab.png"
+    $changed = 0
+    for ($px = 330; $px -lt 1000; $px += 3) { for ($py = 190; $py -lt 530; $py += 3) { if ($a.GetPixel($px, $py) -ne $b.GetPixel($px, $py)) { $changed++ } } }
+    $a.Dispose(); $b.Dispose()
+    $checks['the Events tab opens'] = $changed -gt 100
+}
+
+foreach ($k in $checks.Keys) { Note ("EVENTS173 part $part $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)

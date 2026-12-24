@@ -76,7 +76,8 @@ pub(crate) fn short_circuit(w: &mut dyn World, at: Pos, radius: u32, seed: u64) 
                     continue;
                 };
                 let around = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(|[x, y, z]| offset(p, x, y, z));
-                match around.iter().find(|&&n| matches!(w.block(n), BlockView::Air)) {
+                // Water is replaceable, so it reads as air: no fire can stand in it.
+                match around.iter().find(|&&n| matches!(w.block(n), BlockView::Air) && !w.is_water(n)) {
                     Some(&air) => sparks.push((air, "minecraft:fire")),
                     None if matches!(node, PowerNode::Cable { .. }) && around.iter().any(|&n| w.is_water(n)) => {
                         sparks.push((p, super::power::BURNT_CABLE_BLOCK));
@@ -200,6 +201,10 @@ fn land(w: &mut dyn World, c: &FallingCrate) -> bool {
         BlockView::Unloaded => return false,
         BlockView::Air => {}
         BlockView::Block { ref id, .. } if id == "minecraft:barrel" && w.container(spot).is_some_and(|held| held.is_empty()) => {
+            // The falling block's own barrel is filled as it stands, unless it has leaves or glass to smash.
+            if !matches!(w.block(offset(spot, 0, -1, 0)), BlockView::Block { ref id, .. } if fragile(id)) {
+                return w.event_crate(spot, &c.table);
+            }
             if !w.event_set_block(spot, "minecraft:air") {
                 return false;
             }

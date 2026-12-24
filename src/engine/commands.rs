@@ -1000,6 +1000,17 @@ fn debug_power(host: &mut dyn ServerHost) -> Answer {
     Ok(count)
 }
 
+/// `foundry debug days <n>` (test aid): runs the daily social pass for the next `n` days at once.
+fn debug_days(host: &mut dyn ServerHost, source: &CommandSource, days: i32) -> Answer {
+    with_view(host, source, move |camp, w| {
+        let now = crate::core::World::time(w);
+        for day in 1..=days.max(1) as u64 {
+            crate::core::social_days::pass(camp, now + day * crate::core::thoughts::DAY);
+        }
+        vec![tr!("message.foundry_settlements.debug_days", "Ran %s social days.", days)]
+    })
+}
+
 /// `foundry debug raid tonight` (test aid): a raid waits for the next nightfall.
 fn raid_tonight(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     with_view(host, source, |camp, w| {
@@ -3486,6 +3497,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug ai off", 2).executes(|host, source, _| debug_ai(host, source, Some(false))),
         Command::op("foundry debug power", 2).executes(|host, _source, _| debug_power(host)),
         Command::op("foundry debug light", 2).executes(|host, source, _| debug_light(host, source)),
+        Command::op("foundry debug days <days:integer(1,80)>", 2).executes(|host, source, cmd| debug_days(host, source, int(cmd, "days").unwrap_or(1))),
         Command::op("foundry debug animal <tag:word>", 2).executes(|host, source, cmd| debug_animal(host, source, word(cmd, "tag").unwrap_or_default())),
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
         Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),

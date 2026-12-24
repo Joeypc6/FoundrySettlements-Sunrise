@@ -5299,5 +5299,6 @@
   "ui.foundry_settlements.butcher_nearby": "المخزون قرب هذه الطاولة",
   "ui.foundry_settlements.butcher_nearby_none": "لا لحم ولا جلد ولا عظام قرب هذه الطاولة.",
   "message.foundry_settlements.debug_bills": "أوامر الجزّار: اللحم %s الحد %s، الجلود %s الهدف %s، العظام %s الهدف %s.",
-  "message.foundry_settlements.debug_refused": "أُرسل %s، لكن الخادم رفضه."
+  "message.foundry_settlements.debug_refused": "أُرسل %s، لكن الخادم رفضه.",
+  "message.foundry_settlements.debug_days": "تم تشغيل %s من الأيام الاجتماعية."
 }

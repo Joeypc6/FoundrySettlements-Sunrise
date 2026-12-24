@@ -5299,5 +5299,6 @@
   "ui.foundry_settlements.butcher_nearby": "Vorrat nahe diesem Tisch",
   "ui.foundry_settlements.butcher_nearby_none": "Kein Fleisch, Leder oder Knochen nahe diesem Tisch.",
   "message.foundry_settlements.debug_bills": "Schlachtaufträge: Fleisch %s Grenze %s, Leder %s Ziel %s, Knochen %s Ziel %s.",
-  "message.foundry_settlements.debug_refused": "%s gesendet; der Server hat es abgelehnt."
+  "message.foundry_settlements.debug_refused": "%s gesendet; der Server hat es abgelehnt.",
+  "message.foundry_settlements.debug_days": "%s Tage des Gemeinschaftslebens abgespielt."
 }
