@@ -1227,7 +1227,8 @@ impl Camp {
                 count,
                 execution: None,
             };
-            stages.push(Stage::timed(at, Action::Craft { recipe }, 10));
+            let ticks = w.material_data().work_ticks(&recipe.inputs, 10);
+            stages.push(Stage::timed(at, Action::Craft { recipe }, ticks));
         }
         let dest = self
             .rt
