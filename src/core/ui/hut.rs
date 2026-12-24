@@ -22,7 +22,8 @@ pub const HOME: TabDef = TabDef::rows(Window::Hut, "foundry:hut/home", "info", "
     if let Some(w) = x.hut() {
         home(b, w)
     }
-});
+})
+.on_click(super::mine::press);
 pub const WORKERS: TabDef = TabDef::rows(Window::Hut, "foundry:hut/workers", "workers", "ui.foundry_settlements.hut_tab_workers", 200, 19, |b, x| {
     if let Some(w) = x.hut() {
         workers(b, w)
@@ -119,6 +120,7 @@ fn home(b: &mut Rows, w: &Workplace) {
     for tab in [&BUILD, &SETTINGS, &REQUESTS] {
         to(tab);
     }
+    super::mine::rows(b, w);
 }
 
 fn workers(b: &mut Rows, w: &Workplace) {
