@@ -52,6 +52,8 @@ $ada = $Matches[1]
 Cmd "tag @e[type=foundry_settlements:colonist,name=$ada,limit=1] add art" | Out-Null
 $sel = '@e[type=foundry_settlements:colonist,tag=art,limit=1]'
 Cmd "data merge entity $sel {NoAI:1b}" | Out-Null
+# Else they bandage their own cuts before the picture is taken.
+Say "foundry medicine $ada no_care" | Out-Null
 Gore 'on'
 $cloth = 'wool_shirt', 'wool_trousers'
 
