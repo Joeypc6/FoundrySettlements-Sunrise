@@ -278,13 +278,8 @@ fn a_cut_off_terminal_does_not_stop_the_rest() {
         block(&mut m, p, "minecraft:water");
     }
     assert!(camp.cable_ends()[0] == end);
-    for t in 0..8000 {
-        camp.tick(&mut m, t);
-        if wired_up(&m) {
-            return;
-        }
-    }
-    panic!(
+    assert!(
+        run(&mut camp, &mut m, 8000, |_, m| wired_up(m)),
         "the roads and the other hut were not wired: {:?}",
         standing(&m)
     );

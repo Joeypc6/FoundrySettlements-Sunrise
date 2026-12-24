@@ -123,9 +123,9 @@ pub fn is_down(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
 }
 
 /// The aim skill of the NPC attacker `by`; None for a player.
-fn aim_of(host: &dyn ServerHost, by: u32) -> Option<u32> {
+fn aim_of(host: &mut dyn ServerHost, by: u32) -> Option<u32> {
     let attacker = host.entity(by)?;
-    match super::kind_of(host, attacker).as_str() {
+    match super::kind_of(&*host, attacker).as_str() {
         "minecraft:player" => None,
         super::COLONIST => {
             let uuid = attacker.uuid(host)?;
@@ -182,7 +182,7 @@ pub fn hurt(host: &mut dyn ServerHost, id: u32) {
             standing_height(attacker, entity.bounding_box(&*host)?)
         });
         let aim = if by > 0 && ray.is_none() {
-            aim_of(&*host, by)
+            aim_of(host, by)
         } else {
             None
         };
