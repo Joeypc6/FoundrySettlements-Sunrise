@@ -83,6 +83,14 @@ pub fn bleeding_line(body: &Body) -> Line {
     line!("screen.foundry_settlements.bleeding_rate", "%s%% a day", format!("{:.0}", (rate * 24.0 * 100.0).max(1.0)))
 }
 
+/// The name of a damage type, without a degree.
+pub(crate) fn damage_line(kind: Damage) -> Line {
+    match kind {
+        Damage::Burn => line!("screen.foundry_settlements.damage_burn", "burn"),
+        _ => wound_kind(&Injury::new(kind, 0.0, 0.0)),
+    }
+}
+
 fn wound_kind(i: &Injury) -> Line {
     if i.stump_of.is_some() {
         return line!("screen.foundry_settlements.wound_stump", "stump");

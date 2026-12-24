@@ -6,7 +6,9 @@ use crate::core::animals::knock::{
 };
 use crate::core::animals::{Settings, TAG_CORPSE, TAG_DOWNED};
 use crate::core::animals::rescue::rest_bonus;
-use crate::core::body::{Damage, FLAME_BURN, HitKind, damage_kind};
+use crate::core::Line;
+use crate::core::body::{DAMAGE_SCALE, Damage, FLAME_BURN, HitKind, damage_kind};
+use crate::core::body_armour::{ArmourOutcome, HitReport};
 use crate::core::damage_types::ArmourCategory;
 use crate::core::health::{CreatureBody, GOLEM, HitOutcome, DEEP_MARK_HP, MARK_BURN, MARK_CUT, MARK_FROST};
 use crate::engine::state::{State, try_with_state};
@@ -167,7 +169,7 @@ fn is_aimed_damage(damage_type: &str, causing: i32, direct: i32) -> bool {
         )
 }
 
-fn animal_target(
+pub(crate) fn animal_target(
     host: &dyn ServerHost,
     entity_id: u32,
     kind: &str,
@@ -853,6 +855,18 @@ fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &
         if hit.burning {
             outcome.vital_killed |= scorch(body, &outcome.part, seed);
         }
+        let report = HitReport {
+            part: Line { en: outcome.part.clone(), ..Line::default() },
+            organ: None,
+            damage: match kind_of_hit {
+                HitKind::Wound(damage) => damage,
+                HitKind::Profiled(profile) => profile.injury,
+                HitKind::Diffuse | HitKind::Instant => Damage::Blunt,
+            },
+            armour: ArmourOutcome::Penetrate,
+            lost: outcome.damage / DAMAGE_SCALE,
+        };
+        crate::engine::hitscan::debug::report(host, &report);
         let bleeding = body.bleed_rate() > 0.0 || body.blood_loss > 0.0;
         set_bleeding(id, bleeding);
         super::write(host, entity, &data);

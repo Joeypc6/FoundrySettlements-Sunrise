@@ -1,8 +1,11 @@
 //! #218: the saved bodies of raid units (`core::raider_body`): their wounds, bleeding, lying pose and limp.
 //! [`KNOWN`] is never held across a host call.
 
-use super::raid_damage;
+use super::raid_damage::{self, BodyBlow};
 use crate::core::body::{Rng, standing_height};
+use crate::core::body_armour::{ArmourOutcome, HitReport};
+use crate::core::operations::part_line;
+use crate::core::surgery::PartRef;
 use crate::core::downed_fate::BLEED_OUT;
 use crate::core::raider_body::Wounds;
 use mod_api::*;
@@ -133,12 +136,22 @@ pub fn hurt(host: &mut dyn ServerHost, id: u32) {
     };
     let was_down = is_down(host, entity);
     let mut wounds = read(host, entity).unwrap_or_default();
-    for (by, ray, hit) in hits {
+    for BodyBlow { by, ray, armour, hit } in hits {
         let height = (by > 0).then_some(by).and_then(|by| {
             let attacker = host.entity(by)?.bounding_box(&*host)?;
             standing_height(attacker, entity.bounding_box(&*host)?)
         });
-        wounds.strike(&mut next_rng(), hit.amount, max, hit.kind, height, ray);
+        let report = match wounds.strike(&mut next_rng(), hit.amount, max, hit.kind, height, ray) {
+            Some(report) => Some(HitReport { armour, ..report }),
+            // A deflected blow wounds nothing; where it touched is still told.
+            None => ray.filter(|_| armour == ArmourOutcome::Deflect).map(|ray| {
+                let part = part_line(PartRef { kind: ray.part.kind, side: ray.part.side, index: 0 });
+                HitReport { part, organ: None, damage: hit.kind, armour, lost: 0.0 }
+            }),
+        };
+        if let Some(report) = report {
+            super::hitscan::debug::report(host, &report);
+        }
     }
     settle(host, entity, &mut wounds, was_down);
 }

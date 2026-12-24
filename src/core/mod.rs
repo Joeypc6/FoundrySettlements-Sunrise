@@ -2081,6 +2081,10 @@ pub trait World {
         let _ = uuid;
         Vec::new()
     }
+    /// #93: a blow for the op hit overlay.
+    fn hit_report(&mut self, report: &body_armour::HitReport) {
+        let _ = report;
+    }
     /// #218: whether the raider's body (pain, blood loss, a lost leg) keeps it from standing.
     fn raider_body_down(&mut self, uuid: u128) -> bool {
         let _ = uuid;

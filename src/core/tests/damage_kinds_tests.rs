@@ -293,3 +293,41 @@ fn every_vanilla_weapon_and_tool_has_a_profile() {
         );
     }
 }
+
+#[test]
+fn a_blow_report_names_the_part_and_what_the_armour_did() {
+    use crate::core::armour_data::{ArmourEntry, ArmourRegistry};
+    use crate::core::body_armour::ArmourOutcome;
+    use crate::core::operations::part_line;
+    use crate::core::surgery::PartRef;
+    let helmet = vec![
+        ArmourRegistry::shipped()
+            .get("minecraft:netherite_helmet")
+            .unwrap(),
+    ];
+    let report = |seed: u64, armour: Option<&Vec<ArmourEntry>>| {
+        let mut body = Body::new();
+        let hit = hit_on((Kind::Head, Side::Center), 6.0);
+        let kind = HitKind::Wound(Damage::Cut);
+        let landed = apply_hit_kind(&mut body, &mut Rng::new(seed), &hit, armour, 1.0, kind, 0.0);
+        landed.report(&body).unwrap()
+    };
+    let bare = report(1, None);
+    let head = PartRef {
+        kind: Kind::Head,
+        side: Side::Center,
+        index: 0,
+    };
+    assert_eq!(
+        (bare.part, bare.armour),
+        (part_line(head), ArmourOutcome::Penetrate)
+    );
+    assert!(bare.lost > 0.0);
+    let guarded: Vec<_> = (0..200).map(|seed| report(seed, Some(&helmet))).collect();
+    assert!(guarded.iter().any(|r| r.armour != ArmourOutcome::Penetrate));
+    assert!(
+        guarded
+            .iter()
+            .all(|r| (r.armour == ArmourOutcome::Deflect) == (r.lost == 0.0))
+    );
+}

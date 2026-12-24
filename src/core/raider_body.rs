@@ -4,7 +4,7 @@
 
 use super::Hit;
 use super::body::{Body, Damage, HitKind, Rest, Rng};
-use super::body_armour::apply_hit_kind;
+use super::body_armour::{HitReport, apply_hit_kind};
 use super::hitboxes::HitRay;
 use serde::{Deserialize, Serialize};
 
@@ -39,9 +39,9 @@ impl Wounds {
         kind: Damage,
         height: Option<f32>,
         ray: Option<HitRay>,
-    ) {
+    ) -> Option<HitReport> {
         if !(amount > 0.0 && amount.is_finite() && max_health > 0.0) {
-            return;
+            return None;
         }
         let fin = amount * BASE_HEALTH / max_health;
         let hit = Hit {
@@ -56,7 +56,7 @@ impl Wounds {
             aim: None,
             from: None,
         };
-        apply_hit_kind(
+        let landed = apply_hit_kind(
             &mut self.body,
             rng,
             &hit,
@@ -65,6 +65,7 @@ impl Wounds {
             HitKind::Wound(kind),
             0.0,
         );
+        landed.report(&self.body)
     }
 
     /// `ticks` of bleeding and healing.

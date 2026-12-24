@@ -115,7 +115,7 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
         return;
     };
     let ray = hitboxes::resolve_ray_hit(eye, dir, (reach + MELEE_REACH_SLACK) as f32, target);
-    debug::record(player.level(&*host), target, ray.part);
+    debug::record(player.level(&*host), target, ray);
     record_ray(target_id, ray, Struck::Melee(attacker.id().get()));
 }
 
@@ -147,6 +147,6 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
         None => hitboxes::resolve_point_hit(event.at, target),
     };
     ray.burning = host.entity(event.projectile).and_then(|proj| proj.is_on_fire(&*host)) == Some(true);
-    debug::record(target_entity.level(&*host), target, ray.part);
+    debug::record(target_entity.level(&*host), target, ray);
     record_ray(target_id, ray, Struck::Arrow(event.projectile));
 }

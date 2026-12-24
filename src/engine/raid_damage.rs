@@ -2,7 +2,7 @@
 //! drop hooks decide at once and never ask for the colony state: [`FIGHT`], [`WORN`], [`WEAR`] and [`KINDS`]
 //! are their own, never held across a host call.
 
-use crate::core::body_armour::{Armour, PartWear, raider_roll};
+use crate::core::body_armour::{Armour, ArmourOutcome, PartWear, raider_roll};
 use crate::core::downed_fate::{HIT_WINDOW, HitCtx};
 use crate::core::hitboxes::HitRay;
 use crate::core::raid_fate;
@@ -32,8 +32,17 @@ enum CapturedHit {
 /// By entity id.
 static FIGHT: Mutex<BTreeMap<u32, Env>> = Mutex::new(BTreeMap::new());
 static RECENT_HITS: Mutex<BTreeMap<u32, Vec<CapturedHit>>> = Mutex::new(BTreeMap::new());
-/// Hits waiting to wound a raid unit's body: `(victim, attacker, contact, hit)`.
-static BODY_HITS: Mutex<Vec<(u32, u32, Option<HitRay>, CapturedHit)>> = Mutex::new(Vec::new());
+/// A hit waiting to wound a raid unit's body.
+struct Queued {
+    victim: u32,
+    by: u32,
+    ray: Option<HitRay>,
+    armour: ArmourOutcome,
+    hit: CapturedHit,
+}
+static BODY_HITS: Mutex<Vec<Queued>> = Mutex::new(Vec::new());
+/// What each unit's last armour roll came to, by entity id, until its damage is applied.
+static ROLLED: Mutex<BTreeMap<u32, ArmourOutcome>> = Mutex::new(BTreeMap::new());
 const FIGHT_CAP: usize = 512;
 
 /// What a raider really wears and its own armour stat, kept because the damage hooks cannot read either.
@@ -167,7 +176,8 @@ pub(crate) fn armour_probe(entity: u32) {
 /// The raider left the level.
 pub fn forget(entity: u32) {
     super::raider_body::forget(entity);
-    BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(id, ..)| *id != entity);
+    BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).retain(|q| q.victim != entity);
+    ROLLED.lock().unwrap_or_else(|e| e.into_inner()).remove(&entity);
     WORN.lock().unwrap_or_else(|e| e.into_inner()).remove(&entity);
     WEAR.lock().unwrap_or_else(|e| e.into_inner()).retain(|(id, _)| *id != entity);
 }
@@ -196,6 +206,13 @@ pub fn armour_roll(level: &mut dyn HitHost, event: &mut LivingDamagePreEvent<'_>
         .and_then(|s| level.item_id_of(s.item()).map(str::to_owned));
     let hit = Hit { raw: event.container.original(), fin: blow, source: event.source.damage_type.to_owned(), weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
     let through = land(event.entity as u32, &worn, &mut next_rng(), &hit);
+    let outcome = if through <= 0.0 { ArmourOutcome::Deflect } else if through < blow { ArmourOutcome::Reduce } else { ArmourOutcome::Penetrate };
+    let mut rolled = ROLLED.lock().unwrap_or_else(|e| e.into_inner());
+    if rolled.len() >= FIGHT_CAP {
+        rolled.clear();
+    }
+    rolled.insert(event.entity as u32, outcome);
+    drop(rolled);
     if through < blow {
         let _ = event.container.set_new_damage(through);
     }
@@ -254,10 +271,12 @@ pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
             let weapon = stack.as_ref().map(|s| s.item());
             let enchanted = stack.as_ref().is_some_and(|s| ComponentId::new("minecraft:enchantments").and_then(|c| ItemResource::of(s).component(&c)).is_some());
             let hit = CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, punch: super::unarmed::punch_type(event.entity) };
-            if is_raider(event.kind) && amount > 0.0 {
+            if is_raider(event.kind) {
+                let victim = event.entity as u32;
+                let armour = ROLLED.lock().unwrap_or_else(|e| e.into_inner()).remove(&victim).unwrap_or(ArmourOutcome::Penetrate);
                 let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
                 if queue.len() < FIGHT_CAP {
-                    queue.push((event.entity as u32, attacker, ray, hit.clone()));
+                    queue.push(Queued { victim, by: attacker, ray, armour, hit: hit.clone() });
                 }
             }
             push_hit(event.entity as u32, hit);
@@ -283,15 +302,23 @@ pub fn take_hits(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Vec<HitC
     take_raw_hits(entity.id().get()).into_iter().filter_map(|cap| resolve(host, cap)).collect()
 }
 
-/// The hits waiting for the body of entity `id`, each with its attacker.
-pub(super) fn take_body_hits(host: &dyn ServerHost, id: u32) -> Vec<(u32, Option<HitRay>, HitCtx)> {
-    let owed: Vec<(u32, Option<HitRay>, CapturedHit)> = {
+/// A hit on a raid unit's body, ready to wound it.
+pub(super) struct BodyBlow {
+    pub by: u32,
+    pub ray: Option<HitRay>,
+    pub armour: ArmourOutcome,
+    pub hit: HitCtx,
+}
+
+/// The hits waiting for the body of entity `id`.
+pub(super) fn take_body_hits(host: &dyn ServerHost, id: u32) -> Vec<BodyBlow> {
+    let owed: Vec<Queued> = {
         let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
-        let (owed, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *queue).into_iter().partition(|(victim, ..)| *victim == id);
+        let (owed, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *queue).into_iter().partition(|q| q.victim == id);
         *queue = rest;
-        owed.into_iter().map(|(_, by, ray, hit)| (by, ray, hit)).collect()
+        owed
     };
-    owed.into_iter().filter_map(|(by, ray, cap)| Some((by, ray, resolve(host, cap)?))).collect()
+    owed.into_iter().filter_map(|q| Some(BodyBlow { by: q.by, ray: q.ray, armour: q.armour, hit: resolve(host, q.hit)? })).collect()
 }
 
 /// A captured hit with its wound named; None for a raider's own blow.
@@ -462,6 +489,7 @@ pub fn reset() {
     WORN.lock().unwrap_or_else(|e| e.into_inner()).clear();
     WEAR.lock().unwrap_or_else(|e| e.into_inner()).clear();
     BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    ROLLED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     super::raider_body::reset();
 }
 

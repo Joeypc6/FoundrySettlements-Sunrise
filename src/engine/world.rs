@@ -4532,6 +4532,10 @@ impl World for SunriseWorld<'_, '_> {
         super::raid_damage::take_hits(&**host, self.level, uuid)
     }
 
+    fn hit_report(&mut self, report: &crate::core::body_armour::HitReport) {
+        super::hitscan::debug::report(&mut **self.host.get_mut(), report);
+    }
+
     fn raider_body_down(&mut self, uuid: u128) -> bool {
         let level = self.level;
         super::raid_damage::body_down(&mut **self.host.get_mut(), level, uuid)
