@@ -13,8 +13,20 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
-// The pixels of the missing texture: magenta, also when a face is shaded.
+// The pixels of the missing texture: magenta, also when a face is shaded. A model that does not exist draws nothing
+// on this engine, so a chest slot (GUI scale 2, 1280x720) is also counted for what it draws over the slot's grey.
 public static class FsMagenta {
+    public static int Drawn(string path, int slot) {
+        using (var image = new Bitmap(path)) {
+            int x = 480 + 36 * (slot % 9), y = 230 + 36 * (slot / 9), n = 0;
+            for (int i = x + 2; i < x + 30; i++)
+                for (int j = y; j < y + 28; j++) {
+                    var c = image.GetPixel(i, j);
+                    if (Math.Max(Math.Abs(c.R - 139), Math.Max(Math.Abs(c.G - 139), Math.Abs(c.B - 139))) > 6) n++;
+                }
+            return n;
+        }
+    }
     public static int Count(string path) {
         using (var image = new Bitmap(path)) {
             var data = image.LockBits(new Rectangle(0, 0, image.Width, image.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
@@ -41,6 +53,8 @@ function Holds([string] $what, [string] $id) {
     try { ((Cmd "data get $what").chat -join ' ').Contains("`"$id`"") } catch { Note "${what}: $_"; $false }
 }
 function Magenta([string] $label) { $n = [FsMagenta]::Count("$log.$label.png"); Note "$label has $n missing-texture pixels"; $n }
+# The slots of an open chest's picture that draw something.
+function Drawn-Slots([string] $label) { $found = @(0..26 | Where-Object { [FsMagenta]::Drawn("$log.$label.png", $_) -gt 0 }); Note "$label draws slots $($found -join ',')"; $found -join ',' }
 function Open-Chest([int] $x, [string] $label) {
     Go $x 100 -2 180 40
     Ctl interact $x 100 -4 | Out-Null
@@ -62,6 +76,8 @@ function Page-Has([string] $button) {
     $text = $reply.chat -join ' '
     Ctl wait 10 | Out-Null
     if ($reply.success -ne $false -and $text -match "Pressed $button") { return $true }
+    # A greyed button (no research yet) is on the page: the server refuses its press.
+    if ($text -match "Sent $button; the server refused it") { return $true }
     if ($text -match "has no $button button") { return $false }
     throw "debug press ${button}: $text"
 }
@@ -74,14 +90,15 @@ Cmd 'tp @s 0 100 0' | Out-Null
 Ctl wait 40 | Out-Null
 Ctl wait-ready | Out-Null
 
-# The control for the missing-texture count: a model that does not exist must be seen.
-Expect 'the missing-texture count sees a missing model'
+# The control for the slot count: a model that does not exist leaves its slot undrawn, a real item draws.
+Expect 'the slot count sees a missing model'
 try {
     Cmd 'setblock -10 100 -4 minecraft:chest[facing=south]' | Out-Null
     Cmd "item replace block -10 100 -4 container.0 with minecraft:stick[minecraft:item_model=`"${ns}:pc_missing_control`"]" | Out-Null
+    Cmd 'item replace block -10 100 -4 container.1 with minecraft:stick' | Out-Null
     Open-Chest -10 '00-missing-control'
-    $checks['the missing-texture count sees a missing model'] = (Magenta '00-missing-control') -gt 0
-    if (-not $checks['the missing-texture count sees a missing model']) { Note 'INCONCLUSIVE: the missing-texture checks prove nothing' }
+    $checks['the slot count sees a missing model'] = (Holds 'block -10 100 -4 Items[{Slot:0b}].id' 'minecraft:stick') -and (Drawn-Slots '00-missing-control') -eq '1'
+    if (-not $checks['the slot count sees a missing model']) { Note 'INCONCLUSIVE: the no-missing-art checks prove nothing' }
 } catch { Note "control stopped: $_" }
 
 # #496, the inventory: a chest for each material, its last row the vanilla items for size and angle.
@@ -102,7 +119,8 @@ for ($m = 0; $m -lt $materials.Count; $m++) {
         $checks["#237 three bows beside the $material weapons"] = @($bows | Where-Object { -not $data.Contains("${ns}:$_") }).Count -eq 0
         $checks["#496 the vanilla items beside the $material weapons"] = @(0..6 | Where-Object { -not (Holds "block $x 100 -4 Items[{Slot:$(18 + $_)b}].id" "minecraft:$($vanilla[$_])") }).Count -eq 0
         Open-Chest $x "10-inventory-$material"
-        $checks["#496 no missing texture beside $material"] = $checks['the missing-texture count sees a missing model'] -and (Magenta "10-inventory-$material") -eq 0
+        $filled = (@(0..12) + @(18..24)) -join ','
+        $checks["#496 no missing texture beside $material"] = $checks['the slot count sees a missing model'] -and (Drawn-Slots "10-inventory-$material") -eq $filled -and (Magenta "10-inventory-$material") -eq 0
     } catch { Note "chest $material stopped: $_" }
 }
 
@@ -211,7 +229,7 @@ try {
     for ($slot = 0; $slot -lt $items.Count; $slot++) { Cmd "item replace block 8 100 -4 container.$slot with $($items[$slot])" | Out-Null }
     $checks['#360 oil and #388 guano are items'] = (Holds 'block 8 100 -4 Items[{Slot:0b}].id' "${ns}:volatile_oil") -and (Holds 'block 8 100 -4 Items[{Slot:1b}].id' "${ns}:guano")
     Open-Chest 8 '50-items'
-    $checks['#388 no missing texture among the items'] = $checks['the missing-texture count sees a missing model'] -and (Magenta '50-items') -eq 0
+    $checks['#388 no missing texture among the items'] = $checks['the slot count sees a missing model'] -and (Drawn-Slots '50-items') -eq ((0..6) -join ',') -and (Magenta '50-items') -eq 0
 } catch { Note "items stopped: $_" }
 
 # #388: the remains from the front, the side and behind.
@@ -238,6 +256,11 @@ try {
         Say "foundry menu $($page.name)" | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot "70-page-$($page.name)"
+        if ($page.name -eq 'golems') {
+            Ctl scroll-at 320 200 -4 | Out-Null
+            Ctl wait 10 | Out-Null
+            Evidence-Shot '71-page-golems-scrolled'
+        }
         $checks[$page.check] = (Page-Has $page.has) -and -not (Page-Has $page.lacks) -and (Magenta "70-page-$($page.name)") -eq 0
         Ctl close | Out-Null
     }
