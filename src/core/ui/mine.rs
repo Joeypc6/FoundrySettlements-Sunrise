@@ -92,10 +92,21 @@ pub(super) fn rows(b: &mut Rows, w: &Workplace) {
     }
 }
 
+/// The workplace of a hut window's screen.
+pub(super) fn workplace(screen: Screen) -> Option<u32> {
+    match screen {
+        Screen::Hut(wp) | Screen::HutTab(wp, _) | Screen::Tab { target: wp, .. } => Some(wp),
+        _ => None,
+    }
+}
+
+/// The hut home page's own clicks: the mine's level and the quarry's buttons.
 pub(super) fn press(camp: &mut Camp, press: &Press) -> Option<Screen> {
-    let wp = match press.screen {
-        Screen::Hut(wp) | Screen::HutTab(wp, _) | Screen::Tab { target: wp, .. } => wp,
-        _ => return Some(press.screen),
+    if press.code >= super::quarry::PAUSE {
+        return super::quarry::press(camp, press);
+    }
+    let Some(wp) = workplace(press.screen) else {
+        return Some(press.screen);
     };
     let shaft = camp
         .workplaces

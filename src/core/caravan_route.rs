@@ -244,6 +244,16 @@ pub fn check_draft(camp: &Camp, draft: &CaravanDraft, now: u64) -> Result<(), Ca
         return Ok(());
     }
     check_destination(camp, draft.destination)?;
+    if let Purpose::Rescue { captive_id } = draft.purpose {
+        let here = draft.destination;
+        let found = super::caravan_rescue::captives(camp).iter().any(|c| {
+            c.record == captive_id
+                && distance_2d(here, [c.pos[0], here[1], c.pos[1]]) <= TARGET_REACH
+        });
+        if !found {
+            return Err(CaravanError::NoCaptive);
+        }
+    }
     if let Purpose::Expedition {
         kind: kind @ (ExpeditionKind::Event | ExpeditionKind::Ruins),
         ..

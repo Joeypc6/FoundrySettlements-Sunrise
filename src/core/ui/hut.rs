@@ -121,6 +121,7 @@ fn home(b: &mut Rows, w: &Workplace) {
         to(tab);
     }
     super::mine::rows(b, w);
+    super::quarry::rows(b, w);
 }
 
 fn workers(b: &mut Rows, w: &Workplace) {
@@ -178,7 +179,7 @@ fn build(b: &mut Rows, w: &Workplace, live: &Live) {
     let busy_tip = || Some(Txt::from(line!("screen.foundry_settlements.hut_busy", "It already has an open order")));
     // Upgrade.
     let gate = screens::hut_upgrade_gate(camp, w.id);
-    let label = if w.tier < blueprint::MAX_TIER { Txt::Key { key: "ui.foundry_settlements.hut_upgrade_to".into(), args: vec![lit((w.tier + 1).to_string())] } } else { Txt::key("ui.foundry_settlements.hut_top_level") };
+    let label = if w.tier < blueprint::MAX_TIER && !crate::core::quarry::is_quarry(w.building_id()) { Txt::Key { key: "ui.foundry_settlements.hut_upgrade_to".into(), args: vec![lit((w.tier + 1).to_string())] } } else { Txt::key("ui.foundry_settlements.hut_top_level") };
     b.button(None, label, gate.as_ref().err().map(|e| Txt::from(e.clone())), Click::HutUpgrade { wp: w.id }, gate.is_ok(), false);
     if gate.is_ok() {
         b.push(Row::text(Txt::key("ui.foundry_settlements.hut_needs_header"), Tone::Muted));

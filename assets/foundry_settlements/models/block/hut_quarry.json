@@ -1,0 +1,6 @@
+{
+  "parent": "foundry_settlements:block/quarry_digsite",
+  "textures": {
+    "pick": "item/iron_pickaxe"
+  }
+}

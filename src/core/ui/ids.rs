@@ -104,10 +104,15 @@ pub enum Act {
     WorkMode = 131,
     /// Row = `row * 8 + op` in the Trade window (op: 0=-all, 1=-10, 2=-1, 3=+1, 4=+10, 5=+all).
     TradeStep = 132,
+    ScheduleCell = 133,
+    ScheduleName = 134,
+    SchedulePreset = 135,
+    ScheduleCopy = 136,
+    ScheduleOpen = 137,
 }
 
 impl Act {
-    pub const ALL: [Act; 40] = [
+    pub const ALL: [Act; 45] = [
         Act::Close,
         Act::Back,
         Act::OpenCitizen,
@@ -150,6 +155,11 @@ impl Act {
         Act::WorkCell,
         Act::WorkMode,
         Act::TradeStep,
+        Act::ScheduleCell,
+        Act::ScheduleName,
+        Act::SchedulePreset,
+        Act::ScheduleCopy,
+        Act::ScheduleOpen,
     ];
 
     pub fn from_u8(v: u8) -> Option<Act> {

@@ -8,6 +8,7 @@ pub use paper::LANGUAGE_CODE;
 pub mod build_palette;
 pub mod research_map;
 pub mod work;
+pub mod schedule;
 
 use super::ids::{Act, Id, Link};
 use super::layout::*;
@@ -204,12 +205,13 @@ fn list_geom_on(view: &View, page: Page) -> Option<ListGeom> {
         }
         // FACTIONS-EVO U1 (end)
         Body::Work(w) => Some(work::geom(w)),
+        Body::Schedule(s) => Some(schedule::geom(s)),
     }
 }
 
 /// Whether the window lays itself out for the screen; the others keep their own size and place.
 pub fn reflows(view: &View) -> bool {
-    !matches!(view.body, Body::Work(_) | Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) | Body::BuildPalette(_))
+    !matches!(view.body, Body::Work(_) | Body::Schedule(_) | Body::Orders(_) | Body::Requests(_) | Body::Rooms(_) | Body::Research(_) | Body::BuildPalette(_))
 }
 
 /// The window's top left on the screen: where the menu centred it, unless it had to shrink to the screen.
@@ -305,6 +307,9 @@ pub fn compose_at_sized(view: &View, scroll: usize, column: usize, viewport: [f3
     }
     if let Body::Work(w) = &view.body {
         return work::compose(view, w, scroll, column, env);
+    }
+    if let Body::Schedule(s) = &view.body {
+        return schedule::compose(view, s, scroll, env);
     }
     if matches!(&view.body, Body::Research(_)) {
         let bounds = research_map_bounds(paper::SIZE);

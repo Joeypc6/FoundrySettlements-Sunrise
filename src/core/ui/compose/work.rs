@@ -28,6 +28,8 @@ pub const ROWS_Y: f32 = 116.0;
 pub const ROW_H: f32 = 13.0;
 const ROWS_H: f32 = ROW_H * 7.0;
 const BAR_Y: f32 = 209.0;
+/// The button to the day plans, left of the slanted names.
+const PLANS: Rect = [NAME_X, 80.0, 72.0, BUTTON_H];
 /// Priority 1 to 4: cell colour and number colour, the first the strongest.
 const PRIORITY: [(u32, u32); 4] = [(0xFF7FBF6A, 0xFF0C300C), (0xFFD6C766, 0xFF3F3800), (0xB0E0A25A, 0xFF5E2A00), (0x30000000, MUTED)];
 const HIGHLIGHT: u32 = 0x38B8860B;
@@ -48,7 +50,7 @@ pub fn compose(view: &View, w: &WorkView, scroll: usize, column: usize, env: &En
     c.paper_page(Some(Window::Colony), view.hidden_tabs, sheet::tab_of(Screen::Work), Act::SheetTab, &view.title);
     let rows_bottom = ROWS_Y + geom.window(scroll).len() as f32 * ROW_H;
     let over_row = geom.row_at(env.pointer, scroll);
-    let over_col = c.column_under(column, rows_bottom);
+    let over_col = c.column_under(column, rows_bottom).filter(|_| !inside(PLANS, env.pointer));
     if let Some(row) = over_row.and_then(|r| geom.row_rect(r, scroll)) {
         c.fill(row, HIGHLIGHT);
     }
@@ -82,6 +84,9 @@ pub fn compose(view: &View, w: &WorkView, scroll: usize, column: usize, env: &En
         c.fit(&s, NAME_X + 2.0, BAR_Y - 1.0, NAME_W - 4.0, MUTED);
     }
     c.column_bar(column, max);
+    let plans = c.key("ui.foundry_settlements.schedule_open");
+    let open = Target::Send(c.id(Act::ScheduleOpen, 0));
+    c.small_button(PLANS, &plans, true, open, None, false);
     c.paper_footer(true);
     let (label, tip) = if w.simple {
         ("ui.foundry_settlements.work_manual_off", "ui.foundry_settlements.work_manual_off_tip")

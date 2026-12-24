@@ -37,16 +37,9 @@ fn keep_on_drops(
     changed
 }
 
-pub fn loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>) {
-    let Some((_, state)) = event.context.block else {
-        return;
-    };
-    let Some(block) = state.block().id(&*host).map(str::to_owned) else {
-        return;
-    };
-    if Size::of_block(&block).is_none() {
-        return;
-    }
+/// The material the placed sculpture `state` was made of; `None` for other blocks and shared slots.
+fn placed_material(host: &dyn Host, state: BlockState) -> Option<SculptureMaterial> {
+    Size::of_block(state.block().id(host)?)?;
     let slot = host.block_states().metadata().and_then(|metadata| {
         state
             .property(&*metadata, SLOT)
@@ -55,9 +48,43 @@ pub fn loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>)
             .to_string()
             .parse::<usize>()
             .ok()
-    });
-    let materials = sculpture_materials::all();
-    let Some(material) = slot.and_then(|slot| material_at(&materials, slot)) else {
+    })?;
+    material_at(&sculpture_materials::all(), slot).cloned()
+}
+
+/// How many times its usual hardness the block `state` has: its sculpture material's, else 1.
+pub fn hit_points(host: &dyn Host, state: BlockState) -> f32 {
+    sculpture_materials::hit_point_factor(placed_material(host, state).as_ref(), &super::materials::data())
+}
+
+/// A player's dig, answered alike on both sides so the client predicts it.
+pub fn break_speed(host: HostSide<'_>, event: &mut PlayerBreakSpeedEvent) {
+    match host {
+        HostSide::Server(host) => {
+            let level = host.entity(event.player).and_then(|e| e.level(&*host));
+            slow(&*host, level, event);
+        }
+        HostSide::Client(host) => {
+            let level = host.local_player().and_then(|p| p.level(&*host));
+            slow(&*host, level, event);
+        }
+    }
+}
+
+fn slow(host: &dyn Host, level: Option<LevelRef>, event: &mut PlayerBreakSpeedEvent) {
+    if let Some(state) = level.and_then(|level| level.block_state(host, event.pos)) {
+        event.new_speed /= hit_points(host, state);
+    }
+}
+
+pub fn loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>) {
+    let Some((_, state)) = event.context.block else {
+        return;
+    };
+    let Some(material) = placed_material(&*host, state) else {
+        return;
+    };
+    let Some(block) = state.block().id(&*host).map(str::to_owned) else {
         return;
     };
     for index in 0..event.drops.len() {

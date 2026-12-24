@@ -68,6 +68,8 @@ pub enum Screen {
     Reactivate { pos: super::Pos },
     /// The work priority grid (`ui::work`).
     Work,
+    /// Day plans (`ui::schedule`): the picked colonist, and whether the next name pressed gets its plan.
+    Schedule { picked: Option<ColonistId>, copying: bool },
     /// Live activity list of all colonists.
     Activity,
     Build(u8),
@@ -98,6 +100,7 @@ pub enum Click {
     ToggleStorage { pos: super::Pos },
     /// Order what a "How we make it" tree shows (#711).
     CraftOrder { target: super::ui::recipe_tree::RecipeRef },
+    Schedule(super::schedule::Change),
     /// Stop a player's crafting order.
     CraftCancel { id: u32 },
     RevivalMark { corpse: u32, pos: super::Pos, mark: bool },
@@ -405,6 +408,13 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         Click::MiningOres => {
             camp.mining.skip_ores = !camp.mining.skip_ores;
             Some(screen)
+        }
+        Click::Schedule(change) => {
+            camp.change_schedule(*change, right);
+            Some(match *change {
+                super::schedule::Change::Copy { from, .. } => Screen::Schedule { picked: Some(from), copying: false },
+                _ => screen,
+            })
         }
         Click::WorkMode => {
             camp.simple_work = !camp.simple_work;
@@ -760,6 +770,9 @@ pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
     }
     if w.tier >= super::blueprint::MAX_TIER {
         return Err(line!("error.foundry_settlements.highest_tier", "already at the highest tier"));
+    }
+    if super::quarry::is_quarry(w.building_id()) {
+        return Err(super::quarry::no_upgrade());
     }
     if camp.orders.iter().any(|o| !o.done && !o.ghosts && o.origin == w.origin) {
         return Err(line!("error.foundry_settlements.already_ordered", "it already has an open order"));

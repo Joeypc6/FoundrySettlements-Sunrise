@@ -2,7 +2,7 @@
 
 use super::wound_layers::{self, BodyArea, Surface, WoundKind, WoundVisual};
 use super::wound_wire::WireKind;
-use crate::core::health::{CreatureBody, MARK_BURN, MARK_CUT, MARK_DEEP_BURN, MARK_DEEP_CUT, MARK_FROST, MARK_SCAR, MARK_SCAR_BURN};
+use crate::core::health::{CreatureBody, MARK_BURN, MARK_CUT, MARK_DEEP_BURN, MARK_DEEP_CUT, MARK_FROST, MARK_SCAR, MARK_SCAR_BURN, MAX_PART_CUTS};
 use mod_api::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -233,9 +233,10 @@ fn mix(mut v: u64) -> u64 {
     v ^ (v >> 31)
 }
 
-/// The marks of a mob's body: open wounds first, scars last, at most [`MAX_MARKS`].
+/// The marks of a mob's body: each part's open wounds first, its further cuts next, scars last, at most [`MAX_MARKS`].
 fn encode_body(body: &CreatureBody, base: u64) -> Vec<u16> {
     let mut open = Vec::new();
+    let mut more = Vec::new();
     let mut scars = Vec::new();
     for part in &body.parts {
         if part.inside || part.missing {
@@ -243,10 +244,13 @@ fn encode_body(body: &CreatureBody, base: u64) -> Vec<u16> {
         }
         let Some(code) = part_code(&part.name) else { continue };
         // The seed follows the wound that made the mark, so bleeding, clotted and scarred it stays put.
-        let mark = |kind: WireKind, wound: WireKind, severe: bool| {
+        let cut = |kind: WireKind, wound: WireKind, severe: bool, nth: u8| {
             let tended = part.dressed && matches!(kind, WireKind::Bleeding | WireKind::Cut | WireKind::Burn);
-            Mark { part: code, kind, severe, tended, seed: (mix(base ^ ((code as u64) << 8) ^ wound as u64) & 15) as u8 }.encode()
+            // A step of 5 keeps the seeds of a part's cuts apart and the first one where it was.
+            let seed = ((mix(base ^ ((code as u64) << 8) ^ wound as u64) & 15) as u8 + 5 * nth) & 15;
+            Mark { part: code, kind, severe, tended, seed }.encode()
         };
+        let mark = |kind: WireKind, wound: WireKind, severe: bool| cut(kind, wound, severe, 0);
         let mut add = |raw: u16| {
             if !open.contains(&raw) {
                 open.push(raw);
@@ -256,6 +260,11 @@ fn encode_body(body: &CreatureBody, base: u64) -> Vec<u16> {
             add(mark(WireKind::Bleeding, WireKind::Cut, part.bleed >= BLEED_SEVERE || part.marks & MARK_DEEP_CUT != 0));
         } else if part.marks & MARK_CUT != 0 {
             add(mark(WireKind::Cut, WireKind::Cut, part.marks & MARK_DEEP_CUT != 0));
+        }
+        if part.marks & MARK_CUT != 0 {
+            for nth in 1..part.cuts.min(MAX_PART_CUTS) {
+                more.push(cut(WireKind::Cut, WireKind::Cut, part.marks & MARK_DEEP_CUT != 0, nth));
+            }
         }
         if part.marks & MARK_BURN != 0 {
             add(mark(WireKind::Burn, WireKind::Burn, part.marks & MARK_DEEP_BURN != 0));
@@ -271,6 +280,7 @@ fn encode_body(body: &CreatureBody, base: u64) -> Vec<u16> {
             }
         }
     }
+    open.extend(more);
     open.extend(scars);
     open.truncate(MAX_MARKS);
     open
@@ -291,6 +301,8 @@ pub struct MobWound {
     pub marks: Vec<u16>,
     /// A sheep without its wool.
     pub shorn: bool,
+    /// It wears something in its animal body slot: barding, wolf armour, a carpet.
+    pub barded: bool,
     /// Current bleeding, 0 (none) to 255 (fastest drip cadence).
     pub bleed: u8,
 }
@@ -362,7 +374,8 @@ fn collect(host: &mut dyn ServerHost, level: LevelRef) -> MobWounds {
         }
         if !marks.is_empty() {
             let shorn = sheep && entity.nbt(host).is_some_and(|nbt| super::animals::gather::is_shorn(&nbt));
-            all.push(MobWound { id: entity.id().get(), marks, shorn, bleed });
+            let barded = host.living(entity).is_some_and(|l| l.with_equipment(&*host, EquipmentSlot::Body, |s| s.project()).flatten().is_some());
+            all.push(MobWound { id: entity.id().get(), marks, shorn, barded, bleed });
         }
     }
     all.sort_by_key(|w| w.id);
@@ -660,8 +673,64 @@ fn world_point(position: [f64; 3], body_rot: f32, scale: f32, poses: &[PartPose]
 // Drawing
 // ---------------------------------------------------------------------------------------------
 
-/// The overlay sprites of a mark: on the skin, or the bandage that covers it.
-fn sprites(mark: Mark, gore: bool, limb: bool) -> Vec<wound_layers::Layer> {
+/// What a mob wears, as far as a mark on it cares.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Worn {
+    head: bool,
+    chest: bool,
+    legs: bool,
+    feet: bool,
+    body: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Cover {
+    Bare,
+    /// Cloth or armour lies over the part: the slash goes on it, this many pixels out.
+    Over(f32),
+    /// A helmet: its face opening leaves nothing sound to draw on.
+    Hidden,
+}
+
+/// How far out armour over a body plan part sits.
+fn armour_over(part: &str, worn: Worn) -> Option<f32> {
+    match part {
+        "torso" | "thorax" => worn.chest.then_some(1.0).or(worn.body.then_some(0.5)),
+        "neck" => worn.body.then_some(0.5),
+        "left_arm" | "right_arm" | "left_hand" | "right_hand" => worn.chest.then_some(1.0),
+        "left_leg" | "right_leg" => worn.legs.then_some(0.5),
+        "left_foot" | "right_foot" => worn.feet.then_some(1.0).or(worn.legs.then_some(0.5)),
+        p if p.contains("finger") => worn.chest.then_some(1.0),
+        p if p.contains("toe") => worn.feet.then_some(1.0),
+        _ => None,
+    }
+}
+
+/// How far out the clothes a kind's own model draws over a part sit.
+fn clothing_over(kind: &str, part: &str) -> Option<f32> {
+    let torso = matches!(part, "torso" | "thorax");
+    let arm = matches!(part, "left_arm" | "right_arm");
+    let leg = matches!(part, "left_leg" | "right_leg" | "left_foot" | "right_foot");
+    let (covered, lift) = match crate::core::short(kind) {
+        "villager" | "wandering_trader" | "witch" | "pillager" | "vindicator" | "evoker" | "illusioner" | "zombie_villager" => (torso || arm || leg, 0.0),
+        "zombie" | "husk" | "giant" | "piglin" | "piglin_brute" | "zombified_piglin" => (torso || leg, 0.0),
+        // These wear a second model layer over the body.
+        "drowned" => (torso || leg, 0.3),
+        "stray" | "bogged" | "parched" => (torso || arm || leg, 0.3),
+        _ => (false, 0.0),
+    };
+    covered.then_some(lift)
+}
+
+fn cover(kind: &str, part: &str, worn: Worn) -> Cover {
+    if part == "head" && worn.head {
+        return Cover::Hidden;
+    }
+    armour_over(part, worn).or_else(|| clothing_over(kind, part)).map_or(Cover::Bare, Cover::Over)
+}
+
+/// The overlay sprites of a mark: on the skin or slashed through what covers it, or the bandage.
+fn sprites(mark: Mark, gore: bool, limb: bool, covered: bool) -> Vec<wound_layers::Layer> {
     let kind = match mark.kind {
         WireKind::Bleeding => WoundKind::Bleeding,
         WireKind::Cut => WoundKind::Cut,
@@ -672,7 +741,8 @@ fn sprites(mark: Mark, gore: bool, limb: bool) -> Vec<wound_layers::Layer> {
     };
     let area = if limb { BodyArea::Limb } else { BodyArea::HeadOrTorso };
     let visual = WoundVisual { kind, severe: mark.severe, tended: mark.tended, seed: mark.seed, area };
-    wound_layers::layers(visual, gore).into_iter().filter(|layer| layer.surface != Surface::Clothing).collect()
+    let hidden = if covered { Surface::Skin } else { Surface::Clothing };
+    wound_layers::layers(visual, gore).into_iter().filter(|layer| layer.surface != hidden).collect()
 }
 
 /// One quad on a box: where, on which face, how large, and whether its height runs along its own x.
@@ -780,27 +850,44 @@ impl EntityRenderLayer for MobWoundLayer {
         let mut drip = gore && !matches!(living.pose, Pose::Sleeping);
         // One bandage a part, however many wounds are under it.
         let mut wrapped: Vec<&str> = Vec::new();
+        let worn = Worn {
+            head: entity.head_equipment().is_some(),
+            chest: entity.chest_equipment().is_some(),
+            legs: entity.legs_equipment().is_some(),
+            feet: entity.feet_equipment().is_some(),
+            body: seen.barded,
+        };
         for mark in seen.marks.iter().filter_map(|&raw| Mark::decode(raw)) {
             let shown = model_parts(self.shape, PARTS[mark.part].0).iter().find_map(|&name| {
                 let cube = geometry.parts.get(name)?;
                 Some((name, cube, chain(model, &cube.part)?))
             });
             let Some((name, cube, poses)) = shown else { continue };
+            let part = PARTS[mark.part].0;
+            let over = cover(self.kind, part, worn);
+            let lift = match over {
+                Cover::Hidden => continue,
+                Cover::Bare => 0.0,
+                Cover::Over(lift) => lift,
+            };
             let limb = is_limb(name, cube);
             let seed = u64::from(mark.seed) | ((mark.part as u64) << 8);
-            let Some(at) = place(cube, spot_of(self.shape, mark.part), limb, geometry.woolly, seed) else { continue };
-            if drip && mark.kind == WireKind::Bleeding && !mark.tended {
+            let Some(mut at) = place(cube, spot_of(self.shape, mark.part), limb, geometry.woolly, seed) else { continue };
+            at.center[at.axis] += at.sign * lift;
+            if drip && mark.kind == WireKind::Bleeding && !mark.tended && armour_over(part, worn).is_none() {
                 drip = false;
                 super::wound_render::note_mob_drip(entity.id, world_point(entity.position, living.body_rot, living.scale, &poses, at.center), seen.bleed);
             }
-            for layer in sprites(mark, gore, limb) {
+            for layer in sprites(mark, gore, limb, over != Cover::Bare) {
                 let sprite = wound_layers::texture_id(layer);
                 if !layer.wraps_all_faces() {
                     let face = Face { center: at.center, axis: at.axis, sign: at.sign, size: [at.size; 2], turn: false };
                     draw_face(draw, living.scale, &poses, face, quad, &sprite, tint);
                 } else if !wrapped.contains(&name) {
                     wrapped.push(name);
-                    for face in wrap(cube, at.center, limb) {
+                    for mut face in wrap(cube, at.center, limb) {
+                        face.center[face.axis] += face.sign * lift;
+                        face.size[0] += 2.0 * lift;
                         draw_face(draw, living.scale, &poses, face, quad, &sprite, tint);
                     }
                 }
@@ -871,7 +958,7 @@ mod tests {
         for raw in [PARTS.len() as u16, 63, 6 << 6, 7 << 6, 0x8000, 0xc000] {
             assert_eq!(Mark::decode(raw), None, "{raw}");
         }
-        let wounds = MobWounds { all: (0..MAX_MOBS as u32 + 5).map(|id| MobWound { id, marks: vec![0; 40], shorn: false, bleed: 0 }).collect() };
+        let wounds = MobWounds { all: (0..MAX_MOBS as u32 + 5).map(|id| MobWound { id, marks: vec![0; 40], shorn: false, barded: false, bleed: 0 }).collect() };
         let seen = received(wounds);
         assert_eq!(seen.len(), MAX_MOBS);
         assert!(seen.values().all(|w| w.marks.len() == MAX_MARKS));
@@ -923,19 +1010,58 @@ mod tests {
     #[test]
     fn mobs_get_a_bandage_when_dressed_or_bleeding_without_gore() {
         let mut mark = Mark { part: 0, kind: WireKind::Bleeding, severe: false, tended: false, seed: 0 };
-        assert!(sprites(mark, true, false)[0].sprite.starts_with("bleed_skin"));
-        assert_eq!(sprites(mark, false, false)[0].sprite, "bandage_diagonal");
-        assert_eq!(sprites(mark, false, true)[0].sprite, "bandage_limb");
+        assert!(sprites(mark, true, false, false)[0].sprite.starts_with("bleed_skin"));
+        assert_eq!(sprites(mark, false, false, false)[0].sprite, "bandage_diagonal");
+        assert_eq!(sprites(mark, false, true, false)[0].sprite, "bandage_limb");
         mark.tended = true;
-        assert_eq!(sprites(mark, true, true)[0].sprite, "bandage_limb_blood");
+        assert_eq!(sprites(mark, true, true, false)[0].sprite, "bandage_limb_blood");
         mark.tended = false;
         for kind in [WireKind::Cut, WireKind::Burn, WireKind::Infection, WireKind::Frostbite, WireKind::Scar] {
             mark.kind = kind;
             for gore in [false, true] {
-                let layers = sprites(mark, gore, true);
+                let layers = sprites(mark, gore, true, false);
                 assert!(layers.len() == 1 && !layers[0].wraps_all_faces(), "{kind:?}");
             }
         }
+    }
+
+    #[test]
+    fn each_cut_on_a_part_is_drawn_apart_and_the_first_stays_put() {
+        let mut cow = body("quadruped");
+        let torso = part(&cow, "torso");
+        cow.parts[torso].marks = MARK_CUT;
+        let one = decoded(&cow);
+        assert_eq!(one.len(), 1);
+        cow.parts[torso].cuts = 3;
+        let three = decoded(&cow);
+        assert_eq!(three.len(), 3);
+        assert_eq!(three[0], one[0]);
+        assert!(three.iter().all(|m| m.part == one[0].part && m.kind == WireKind::Cut));
+        assert!(three[0].seed != three[1].seed && three[1].seed != three[2].seed && three[0].seed != three[2].seed);
+        let leg = part(&cow, "rear_left_leg");
+        cow.parts[leg].marks = MARK_CUT;
+        let both = decoded(&cow);
+        assert_ne!(both[0].part, both[1].part, "another part's wound comes before a second cut");
+    }
+
+    #[test]
+    fn clothing_and_armour_take_the_slash_instead_of_the_skin() {
+        let bare = Worn::default();
+        let armed = Worn { head: true, chest: true, legs: true, feet: false, body: false };
+        assert_eq!(cover("minecraft:cow", "torso", bare), Cover::Bare);
+        assert_eq!(cover("minecraft:villager", "torso", bare), Cover::Over(0.0));
+        assert_eq!(cover("minecraft:villager", "head", bare), Cover::Bare);
+        assert_eq!(cover("minecraft:stray", "left_arm", bare), Cover::Over(0.3));
+        assert_eq!(cover("minecraft:skeleton", "torso", bare), Cover::Bare);
+        assert_eq!(cover("minecraft:skeleton", "torso", armed), Cover::Over(1.0));
+        assert_eq!(cover("minecraft:zombie", "left_leg", armed), Cover::Over(0.5));
+        assert_eq!(cover("minecraft:zombie", "head", armed), Cover::Hidden);
+        assert_eq!(cover("minecraft:zombie", "left_eye", armed), Cover::Bare);
+        assert_eq!(cover("minecraft:horse", "torso", Worn { body: true, ..bare }), Cover::Over(0.5));
+        let cut = Mark { part: 0, kind: WireKind::Cut, severe: false, tended: false, seed: 0 };
+        assert_eq!(sprites(cut, true, false, true)[0].sprite, "cut_cloth_0");
+        assert_eq!(sprites(cut, true, false, false)[0].sprite, "cut_skin_0");
+        assert!(sprites(Mark { kind: WireKind::Scar, ..cut }, true, false, true).is_empty());
     }
 
     #[test]

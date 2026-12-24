@@ -98,6 +98,8 @@ pub enum Cause {
     Arson,
     Raider,
     Debug,
+    /// Another colony's raiders: the `pvp_allow_arson` rule decides, not `arson`.
+    Rival,
 }
 
 impl Cause {

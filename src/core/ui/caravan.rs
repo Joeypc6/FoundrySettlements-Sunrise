@@ -4,6 +4,7 @@ use crate::core::caravan::{
     animal_pack_slots, colonist_carry_capacity, eligible_colonist, eligible_pack_animal,
     pack_animal_carry_capacity, summarize_route,
 };
+use crate::core::caravan_rescue;
 use crate::core::caravan_route::{self, Progress};
 use crate::core::caravan_trade::{self, Deal, Market};
 use crate::core::permissions::Action;
@@ -51,6 +52,8 @@ pub enum CaravanClick {
     CycleKind,
     /// An event or ruin from the list.
     Target(usize),
+    /// A held colonist to bring home, by record.
+    Rescue(u32),
     /// The destination moves east (or south); a right press moves it back.
     Shift { east: bool },
 }
@@ -252,6 +255,21 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
                 Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }),
                 None,
                 Click::Caravan(CaravanClick::Target(idx)),
+                true,
+                selected,
+            );
+        }
+    }
+    let held = caravan_rescue::captives(camp);
+    if !held.is_empty() {
+        b.push(Row::Header(Txt::key("screen.foundry_settlements.caravan_captives")));
+        for captive in held {
+            let selected = draft.purpose == (Purpose::Rescue { captive_id: captive.record });
+            b.button(
+                Some(Txt::lit(captive.name)),
+                Txt::key(if selected { "screen.foundry_settlements.caravan_selected" } else { "screen.foundry_settlements.caravan_pick" }),
+                None,
+                Click::Caravan(CaravanClick::Rescue(captive.record)),
                 true,
                 selected,
             );
@@ -660,6 +678,8 @@ fn event_key(kind: Event) -> &'static str {
         Event::Bought => "screen.foundry_settlements.caravan_log_bought",
         Event::Sold => "screen.foundry_settlements.caravan_log_sold",
         Event::NoDeal => "screen.foundry_settlements.caravan_log_no_deal",
+        Event::Rescued => "screen.foundry_settlements.caravan_log_rescued",
+        Event::Missed => "screen.foundry_settlements.caravan_log_missed",
     }
 }
 
@@ -764,6 +784,10 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
                         Purpose::Expedition { site: Some(site.key), kind }
                     }
                     Purpose::Travel { .. } => Purpose::Travel { target: dest },
+                    Purpose::Rescue { .. } => Purpose::Expedition {
+                        site: Some(site.key),
+                        kind: if ruin { ExpeditionKind::Ruins } else { ExpeditionKind::Scout },
+                    },
                     other => other,
                 };
             }
@@ -841,6 +865,9 @@ pub(crate) fn apply(camp: &mut Camp, player: u128, screen: Screen, click: &Carav
         }
         CaravanClick::Target(index) => {
             caravan_route::pick_target(camp, *index, now);
+        }
+        CaravanClick::Rescue(record) => {
+            caravan_rescue::pick(camp, *record);
         }
         CaravanClick::Shift { east } => {
             let step = if right { -COORD_STEP } else { COORD_STEP };

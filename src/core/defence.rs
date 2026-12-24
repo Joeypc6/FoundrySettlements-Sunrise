@@ -49,7 +49,8 @@ pub fn threats(camp: &mut Camp, w: &dyn World) {
     camp.rt.defence.raiders.clear();
     // The downed stay in sight after their raid is over, or nobody would fetch them.
     let roster = camp.raids.active.iter().flat_map(|r| &r.points).flat_map(|p| &p.members).map(|m| m.uuid);
-    let mut uuids: Vec<u128> = roster.chain(camp.raid_ai.fates.downed.iter().map(|d| d.uuid)).collect();
+    let party = camp.rt.pvp.siege.iter().flat_map(|s| s.party.iter().copied());
+    let mut uuids: Vec<u128> = roster.chain(party).chain(camp.raid_ai.fates.downed.iter().map(|d| d.uuid)).collect();
     uuids.sort_unstable();
     uuids.dedup();
     if uuids.is_empty() {
@@ -74,7 +75,7 @@ pub fn threats(camp: &mut Camp, w: &dyn World) {
 
 /// Whether guard `i` stays up now (a raid is on, or it was rallied or alerted).
 pub fn guard_up(camp: &Camp, i: usize) -> bool {
-    camp.raids.active.is_some() || camp.rt.defence.rally.is_some() || camp.rt.defence.alerts.contains_key(&camp.colonists[i].id)
+    camp.under_attack() || camp.rt.defence.rally.is_some() || camp.rt.defence.alerts.contains_key(&camp.colonists[i].id)
 }
 
 fn kind(camp: &Camp, i: usize) -> Option<&TaskKind> {
@@ -139,7 +140,7 @@ pub fn shelter(camp: &mut Camp, i: usize, w: &mut dyn World, now: u64) -> bool {
     if c.hired == Some(Work::Guard) {
         return false;
     }
-    if camp.raids.active.is_none() || camp.response_of(c) == Response::Ignore {
+    if !camp.under_attack() || camp.response_of(c) == Response::Ignore {
         leave_post(camp, i);
         return false;
     }

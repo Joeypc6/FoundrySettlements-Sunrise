@@ -47,8 +47,11 @@ pub const EXTRA: &[(&str, Work, &str)] = &[
     ("alchemist", Work::Doctor, "Alchemist"),
     // Haul: deliveryman (the work's own hut), warehouse (central store).
     ("warehouse", Work::Haul, "Warehouse"),
-    // Mine: miner (the work's own hut).
+    // Mine: miner (the work's own hut), the three quarries.
     ("netherworker", Work::Mine, "Nether Worker"),
+    ("quarry", Work::Mine, "Simple Quarry"),
+    ("mediumquarry", Work::Mine, "Medium Quarry"),
+    ("largequarry", Work::Mine, "Large Quarry"),
     // Electrician: the colony's AE2 network hub (core/net_hub.rs); the trade has no hut of its own.
     ("networkhub", Work::Electrician, "Network Hub"),
     // Clean: composter (the work's own hut).
@@ -63,6 +66,7 @@ pub const ALIASES: &[(&str, &str)] = &[
     ("builder", "build"),
     ("farmer", "farm"),
     ("miner", "mine"),
+    ("simplequarry", "quarry"),
     ("deliveryman", "haul"),
     ("blacksmith", "smith"),
     ("guardtower", "guard"),
@@ -168,7 +172,7 @@ mod tests {
             (Work::Research, &["library", "university", "school", "enchanter", "mysticalsite"]),
             (Work::Doctor, &["hospital", "alchemist"]),
             (Work::Haul, &["deliveryman", "warehouse"]),
-            (Work::Mine, &["miner", "netherworker"]),
+            (Work::Mine, &["miner", "netherworker", "quarry", "simplequarry", "mediumquarry", "largequarry"]),
             (Work::Clean, &["composter", "graveyard"]),
             (Work::Fish, &["fisherman", "fish"]),
             (Work::Warden, &["prison", "warden"]),

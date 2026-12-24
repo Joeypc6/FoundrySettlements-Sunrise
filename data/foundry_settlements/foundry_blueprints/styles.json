@@ -363,7 +363,13 @@
    "name": "Urban Savanna",
    "icon": "style/acacia.png",
    "item": "minecraft:acacia_stairs",
-   "h1": true
+   "h1": true,
+   "quarry": [
+    1
+   ],
+   "mediumquarry": [
+    1
+   ]
   },
   "ancientathens": {
    "build": [
@@ -652,7 +658,13 @@
    "name": "Ancient Athens",
    "icon": "style/ancientathens.png",
    "item": "minecraft:cut_sandstone",
-   "h1": true
+   "h1": true,
+   "quarry": [
+    1
+   ],
+   "mediumquarry": [
+    1
+   ]
   },
   "birch": {
    "build": [
@@ -1978,7 +1990,13 @@
    "name": "Colonial",
    "icon": "style/colonial.png",
    "item": "minecraft:stone_bricks",
-   "h1": true
+   "h1": true,
+   "quarry": [
+    1
+   ],
+   "mediumquarry": [
+    1
+   ]
   },
   "darkoak": {
    "build": [
@@ -2698,7 +2716,13 @@
    "name": "Fortress",
    "icon": "style/fortress.png",
    "item": "minecraft:stone_bricks",
-   "h1": true
+   "h1": true,
+   "quarry": [
+    1
+   ],
+   "mediumquarry": [
+    1
+   ]
   },
   "incan": {
    "build": [
@@ -3413,7 +3437,13 @@
    "name": "Jungle Treehouse",
    "icon": "style/jungle.png",
    "item": "minecraft:jungle_leaves",
-   "h1": true
+   "h1": true,
+   "quarry": [
+    1
+   ],
+   "mediumquarry": [
+    1
+   ]
   },
   "lostcity": {
    "build": [
@@ -3752,7 +3782,13 @@
    "name": "Lost Mesa City",
    "icon": "style/lostcity.png",
    "item": "minecraft:grass_block",
-   "h1": true
+   "h1": true,
+   "quarry": [
+    1
+   ],
+   "mediumquarry": [
+    1
+   ]
   },
   "medievalbirch": {
    "build": [
@@ -4839,6 +4875,15 @@
     3,
     4,
     5
+   ],
+   "quarry": [
+    1
+   ],
+   "mediumquarry": [
+    1
+   ],
+   "largequarry": [
+    1
    ]
   },
   "medievalspruce": {
@@ -5929,7 +5974,13 @@
    "name": "Minecolonies Original",
    "icon": "style/original.png",
    "item": "minecraft:dark_oak_stairs",
-   "h1": true
+   "h1": true,
+   "quarry": [
+    1
+   ],
+   "mediumquarry": [
+    1
+   ]
   },
   "pagoda": {
    "build": [
@@ -6575,7 +6626,10 @@
    "name": "Desert Oasis",
    "icon": "style/sandstone.png",
    "item": "minecraft:cut_sandstone",
-   "h1": true
+   "h1": true,
+   "quarry": [
+    1
+   ]
   },
   "shire": {
    "build": [
@@ -6856,7 +6910,13 @@
    "name": "Shire",
    "icon": "style/shire.png",
    "item": "minecraft:oak_planks",
-   "h1": true
+   "h1": true,
+   "quarry": [
+    1
+   ],
+   "mediumquarry": [
+    1
+   ]
   },
   "spacewars": {
    "build": [
@@ -7219,7 +7279,13 @@
    "name": "Space Wars",
    "icon": "style/spacewars.png",
    "item": "minecraft:sandstone",
-   "h1": true
+   "h1": true,
+   "quarry": [
+    1
+   ],
+   "mediumquarry": [
+    1
+   ]
   },
   "truedwarven": {
    "build": [

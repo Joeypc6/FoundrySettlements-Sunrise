@@ -77,6 +77,8 @@ pub struct Trip {
     pub kit: Vec<Kit>,
     /// Pack animals wearing a chest we put on them.
     pub bagged: Vec<u128>,
+    /// The captive this party freed and is bringing home.
+    pub freed: Option<u32>,
 }
 
 /// A colonist or pack animal whose entity the game keeps until it is put back.
@@ -181,6 +183,7 @@ pub(crate) fn lead(camp: &mut Camp, w: &mut dyn World, now: u64) {
         }
     }
     unload(camp, w, now);
+    super::caravan_rescue::clear_sites(camp, w);
     prune(camp);
 }
 
@@ -256,7 +259,7 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
         }
         ambush_won(camp, c, now);
     }
-    if c.state == CaravanState::Outbound && distance_2d(at, c.destination) <= SITE_REACH {
+    if c.state == CaravanState::Outbound && distance_2d(at, c.destination) <= SITE_REACH && !super::caravan_rescue::guarded(camp, c, w) {
         c.record(now, Event::Arrived, String::new());
         if !super::caravan_trade::arrive_led(camp, c, now) {
             resolve(camp, c, now);
@@ -908,7 +911,7 @@ fn hurt(camp: &mut Camp, c: &mut Caravan, i: usize, rng: &mut Rng, amount: f32, 
 }
 
 /// Returns whether the party held the field.
-fn fight(camp: &mut Camp, c: &mut Caravan, rng: &mut Rng, threat: f32, at: u64) -> bool {
+pub(super) fn fight(camp: &mut Camp, c: &mut Caravan, rng: &mut Rng, threat: f32, at: u64) -> bool {
     let strength = strength(camp, c);
     let risk = threat / (threat + strength);
     for i in living(camp, c) {
@@ -928,6 +931,10 @@ fn resolve(camp: &mut Camp, c: &mut Caravan, at: u64) {
             super::peace_talks::conclude(camp, i, faction, rng.next_u64(), at);
         }
         c.record(at, Event::Visited, String::new());
+        return;
+    }
+    if let Purpose::Rescue { captive_id } = c.purpose {
+        super::caravan_rescue::resolve(camp, c, captive_id, &mut rng, at);
         return;
     }
     if c.purpose.is_trade() {
@@ -990,6 +997,7 @@ fn finish(camp: &mut Camp, c: &mut Caravan, now: u64) {
         camp.gain(i, Work::Haul, super::caravan::XP_PACK_CARAVAN, now);
     }
     queue_stowed(c);
+    super::caravan_rescue::come_home(camp, c, !survivors.is_empty());
     c.state = CaravanState::Returned;
     c.trip.returned_tick = now;
     c.record(now, Event::Returned, String::new());

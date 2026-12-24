@@ -1099,6 +1099,7 @@ mod damage_model_tests {
         assert_ne!(marked, whole);
         for part in &mut marked.parts {
             part.marks = 0;
+            part.cuts = 0;
         }
         assert_eq!(marked, whole, "only the mark differs");
     }

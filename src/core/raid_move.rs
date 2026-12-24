@@ -412,7 +412,7 @@ fn march(mover: &mut Mover, w: &dyn World, point: &Point, who: &Raider, goal: Po
 }
 
 /// The closed door beside the raider on its way, lower half.
-fn door_ahead(w: &dyn World, at: Vec3, to: Vec3) -> Option<Pos> {
+pub(super) fn door_ahead(w: &dyn World, at: Vec3, to: Vec3) -> Option<Pos> {
     let here = cell(at);
     let mut best: Option<(f64, Pos)> = None;
     for dx in -1..=1 {

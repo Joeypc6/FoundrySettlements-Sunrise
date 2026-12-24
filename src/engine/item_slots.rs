@@ -3,6 +3,24 @@
 use super::state::{Cargo, logical_item_id};
 use mod_api::*;
 
+/// The slots to add up. A compacting drawer (`shared`) shows one stock as several items, highest tier
+/// first, so only one of them counts: the second (the raw material), or a smaller one once it is empty.
+pub(super) fn counted_slots(
+    host: &mut dyn ServerHost,
+    slots: &dyn ResourceHandler<ItemResource>,
+    shared: bool,
+) -> Vec<usize> {
+    let size = slots.size(host);
+    if !shared {
+        return (0..size).collect();
+    }
+    (1..size)
+        .chain(0..size.min(1))
+        .find(|&i| slots.amount(host, i) > 0)
+        .into_iter()
+        .collect()
+}
+
 /// Moves up to `n` of `item` from `slots` into `cargo`; the count moved.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn take_from(

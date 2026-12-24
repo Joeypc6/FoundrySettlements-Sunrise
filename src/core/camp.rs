@@ -486,6 +486,8 @@ pub struct Colonist {
     pub carried_light_item: Option<&'static str>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_caravan: Option<super::caravan::CaravanId>,
+    #[serde(default, skip_serializing_if = "super::schedule::DayPlan::is_clear")]
+    pub day_plan: super::schedule::DayPlan,
 }
 
 /// The placeholder generator of a colonist saved before BP1: [`Camp::body_pass`] seeds it from the UUID.
@@ -919,6 +921,8 @@ pub struct Runtime {
     pub queue_stats: HashMap<ColonistId, super::task_queue::QueueStats>,
     /// #750: (waiting, using) pairs turned away from a full station today.
     pub station_waits: HashMap<(ColonistId, ColonistId), super::station_contention::Tally>,
+    /// Colonists already put off work by their day plan.
+    pub off_shift: HashSet<ColonistId>,
     pub followups: Vec<(ColonistId, u32, bool)>,
     /// #676: orders whose last plan held back blocks a new plan could offer.
     pub windowed: std::collections::HashSet<u32>,
@@ -1794,6 +1798,7 @@ impl Camp {
             carried_light_kind: None,
             carried_light_item: None,
             on_caravan: None,
+            day_plan: Default::default(),
         });
         id
     }
@@ -2066,7 +2071,7 @@ impl Camp {
             Some(
                 self.workplaces
                     .iter()
-                    .filter(|p| p.work == work)
+                    .filter(|p| p.work == work && !super::quarry::closed(self, p.id))
                     .find(|p| {
                         let staff = self.colonists.iter().filter(|c| c.workplace == Some(p.id) && c.id != id).count();
                         staff < blueprint::workers(p.tier)
@@ -2092,6 +2097,9 @@ impl Camp {
     /// Hires a colonist into one workplace (the hut menu's Hire), if it has room.
     pub fn hire_at(&mut self, id: ColonistId, workplace: u32) -> Result<(), Line> {
         let wp = self.workplaces.iter().find(|p| p.id == workplace).cloned().ok_or_else(|| line!("error.foundry_settlements.no_such_workplace", "no such workplace"))?;
+        if super::quarry::closed(self, wp.id) {
+            return Err(line!("error.foundry_settlements.quarry_closed", "the quarry is closed"));
+        }
         let staff = self.colonists.iter().filter(|c| c.workplace == Some(wp.id) && c.id != id).count();
         if staff >= blueprint::workers(wp.tier) {
             return Err(line!("error.foundry_settlements.hut_full", "the hut has room for %s workers", blueprint::workers(wp.tier)));
@@ -2135,6 +2143,9 @@ impl Camp {
         }
         if wp.tier >= blueprint::MAX_TIER {
             return Err(line!("error.foundry_settlements.highest_tier", "already at the highest tier"));
+        }
+        if super::quarry::is_quarry(wp.building_id()) {
+            return Err(super::quarry::no_upgrade());
         }
         // The same style's next level (MineColonies' levels share their hut block, so they line up),
         // else Foundry's own hut.
@@ -2531,6 +2542,7 @@ impl Camp {
             super::caravan::tick(self, w, now);
             super::caravan_travel::lead(self, w, now);
             super::defence::threats(self, w);
+            super::pvp_battle::sight(self, w);
             self.draft_threats(w);
             self.guard_upkeep(w, now);
             self.refresh_reach(w);
@@ -2711,6 +2723,7 @@ impl Camp {
     pub(crate) fn apply_hits(&mut self, i: usize, w: &mut dyn World, hits: Vec<super::Hit>, now: u64) {
         let id = self.colonists[i].id;
         if self.rt.body_dead.contains(&id) { return; }
+        super::pvp_battle::struck(self, i);
         let armour = super::body_armour::dressed(w.armour(id), self.colonists[i].apparel.worn());
         let burn_settings = super::burns::Settings::of(&self.rt.rules);
         let firefighting = matches!(
@@ -3256,8 +3269,8 @@ impl Camp {
                 }
             }
         }
-        // Staging containers and machines are not stock for others to draw on.
-        stockpiles.retain(|p| !self.is_open_staging(*p) && !self.machines.iter().any(|m| m.at == *p));
+        // Staging containers, machines and views of other containers are not stock for others to draw on.
+        stockpiles.retain(|p| !self.is_open_staging(*p) && !self.machines.iter().any(|m| m.at == *p) && !w.block_in_tag(*p, super::colony_chests::STOCK_VIEW));
         self.rt.stockpiles = stockpiles;
         let wanted = super::event_ground::wanted_blocks(&self.event_registry());
         let mut seen = std::collections::BTreeSet::new();
@@ -4122,7 +4135,7 @@ impl Camp {
             return;
         }
         if self.colonist_away_on_pvp(i) {
-            self.colonists[i].status = line!("status.foundry_settlements.on_pvp_raid", "On a colony raid");
+            super::pvp_battle::step(self, i, w, now);
             return;
         }
         let id = self.colonists[i].id;
@@ -4202,11 +4215,13 @@ impl Camp {
         if self.colonists[i].order.is_some() && std::mem::take(&mut self.colonists[i].asleep) {
             let _ = w.sleep(id, None);
         }
+        self.schedule_step(i, w);
+        let at_work = self.hour_kind(i, w) == super::schedule::HourKind::Work;
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
         let busy_defending = matches!(kind, Some(TaskKind::Flee) | Some(TaskKind::Job(JobKey::Defend { .. })));
         // Needs preempt work: starving first, then night.
         // A colonist on routine work eats at HUNGRY too: a builder never idle would otherwise wait for STARVING.
-        let routine = matches!(&kind, Some(TaskKind::Job(key)) if !super::fire_fighting::is_fire_work(key));
+        let routine = !at_work && matches!(&kind, Some(TaskKind::Job(key)) if !super::fire_fighting::is_fire_work(key));
         let hungry = self.colonists[i].hunger < STARVING || (self.colonists[i].hunger < HUNGRY && (kind.is_none() || routine));
         if hungry && !down && !busy_defending && !matches!(kind, Some(TaskKind::Eat)) {
             if let Some(task) = self.plan_eat(i, w, now) {
@@ -4225,12 +4240,9 @@ impl Camp {
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
         let guarding = self.colonists[i].hired == Some(Work::Guard) && (self.rt.threats.iter().any(|t| !self.rt.reach.harmless.contains(&t.handle)) || super::defence::guard_up(self, i));
         let bedtime = self.bedtime(i, w);
-        // A rescue, or tending someone who is down, is finished before bed.
+        // A rescue, a fire, an operation, or tending someone in danger is finished before bed.
         let emergency = match &kind {
-            Some(TaskKind::Job(JobKey::Rescue { .. } | JobKey::FeedPatient { .. })) => true,
-            Some(TaskKind::Job(JobKey::Treat { patient })) => *patient == id.0 || self.rt.downed.contains(&ColonistId(*patient)),
-            // FIRE-F4
-            Some(TaskKind::Job(k)) if super::fire_fighting::is_fire_work(k) => true,
+            Some(TaskKind::Job(k)) if matches!(k, JobKey::Operate { .. }) || self.emergency_job(i, k) => true,
             _ => self.fight_holds(i),
         };
         let ordered = matches!(self.colonists[i].order, Some(DirectOrder::MoveTo(_))) || matches!(kind, Some(TaskKind::Order));
@@ -4261,6 +4273,9 @@ impl Camp {
 
     /// Whether colonist `i` sleeps now. Night owls keep the other hours: asleep by day, at work by night.
     pub(crate) fn bedtime(&self, i: usize, w: &dyn World) -> bool {
+        if let Some(sleep) = self.scheduled_bedtime(i, w) {
+            return sleep;
+        }
         // WORK_LONGER: the first hours after dusk still count as the working day.
         let dusk = w.day_time().saturating_sub(13_000);
         let night = w.is_night() && dusk >= super::research_effects::work_longer_ticks(self);
@@ -4400,6 +4415,7 @@ impl Camp {
                 };
                 if let Some(t) = target {
                     let found = (self.rt.threats.iter())
+                        .chain(self.rt.pvp.foes.iter())
                         .chain(self.rt.animals.iter().map(|(_, a)| a))
                         .chain(self.rt.wild.iter())
                         .chain(self.rt.downed_animals.iter())
@@ -4416,7 +4432,7 @@ impl Camp {
                         None if matches!(stage.action, Action::Attack { .. }) => {
                             // Gone (dead or fled): the fight is over.
                             let won = self.rt.claims.iter().any(|(k, c)| *c == id && matches!(k, JobKey::Defend { target } if *target == t));
-                            if won {
+                            if won && !self.colonist_away_on_pvp(i) {
                                 self.colonists[i].memory.record(now, EventKind::Defended { against: "monster".into() });
                             }
                             self.finish(i, now);
@@ -5115,6 +5131,7 @@ impl Camp {
                 if let Some(before) = before.as_deref().filter(|_| digging) {
                     super::infest::event::mined(self, *pos, before, now, w.peaceful());
                     super::mine_shaft::dug(self, w, *pos, before);
+                    super::quarry::dug(self, *pos, before);
                 }
                 if let (Some(TaskKind::Job(job)), Some(before)) = (self.colonists[i].task.as_ref().map(|t| t.kind.clone()), before) {
                     self.rubble_of(w, &job, *pos, &before);
@@ -5437,7 +5454,7 @@ impl Camp {
         let id = self.colonists[i].id;
         let ordered = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
             Some(TaskKind::Job(JobKey::BlockOrder { .. })) => true,
-            Some(TaskKind::Job(JobKey::Dig { pos })) => super::mine_shaft::dig_stand(self, w, *pos).is_some(),
+            Some(TaskKind::Job(JobKey::Dig { pos })) => super::mine_shaft::dig_stand(self, w, *pos).is_some() || super::quarry::dig_stand(self, w, *pos).is_some(),
             _ => false,
         };
         let tier = block.and_then(|b| {
@@ -6070,7 +6087,9 @@ impl Camp {
                 continue;
             }
             let job = self.choose_reachable(i, w, now, &mut probe);
-            self.note_station_contention(i, job.as_ref(), now);
+            if !self.off_hours(i, w) {
+                self.note_station_contention(i, job.as_ref(), now);
+            }
             let Some(job) = job else {
                 // Nothing to do: put away what it carries and a tool in hand its profession doesn't
                 // use, so others can have them (armour and its own tools stay with it).
@@ -6314,12 +6333,14 @@ impl Camp {
                 return Some(job.clone());
             }
         }
+        let off = self.off_hours(i, w);
         // FILTH-FL4: cleaning jobs go place by place; the rank never weighs against other work.
         let place = self.rt.board.iter().filter(open).filter_map(super::chores::tidy_rank).min();
         self.rt
             .board
             .iter()
             .filter(open)
+            .filter(|j| !off || self.emergency_job(i, &j.key))
             .filter(|j| !self.queue_excludes(c.id, &j.key))
             .filter(|j| super::chores::tidy_rank(j).is_none_or(|r| Some(r) == place))
             .filter(|j| self.permitted(c, j))

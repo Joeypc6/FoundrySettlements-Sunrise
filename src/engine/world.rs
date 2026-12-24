@@ -1479,8 +1479,9 @@ impl SunriseWorld<'_, '_> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
+        let shared = super::fire::block_in_tag(&*host, self.level, p, "foundry_settlements:shared_stock");
         let mut counts = Counts::new();
-        for i in 0..cap.size(host) {
+        for i in super::item_slots::counted_slots(host, &cap, shared) {
             let n = cap.amount(host, i);
             if n == 0 {
                 continue;
@@ -2128,7 +2129,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(id) = ComponentId::new("minecraft:max_stack_size") else { return 64 };
         let host = self.host.borrow();
         match ItemResource::of(&stack).value(&**host, &id) {
-            Some(Tag::Int(n)) => u32::try_from(n).map_or(64, |n| n.max(1)),
+            Some(Tag::Int(n)) => super::stack_limits::slot_limit(item, u32::try_from(n).map_or(64, |n| n.max(1))),
             _ => 64,
         }
     }
@@ -2463,10 +2464,21 @@ impl World for SunriseWorld<'_, '_> {
     fn dig_env(&self, c: ColonistId, pos: Pos, held: Option<&str>) -> Option<crate::core::dig_time::DigEnv> {
         let hardness = self.hardness(pos)?;
         let mut env = crate::core::dig_time::DigEnv::plain(hardness);
+        let enchanted = |stack: &ItemStack, id: &str| -> u32 {
+            let Some(Tag::Compound(map)) = ComponentId::new("minecraft:enchantments").and_then(|cid| ItemResource::of(stack).component(&cid)) else { return 0 };
+            match map.get(&JavaString::from(id)) {
+                Some(Tag::Int(v)) => (*v).max(0) as u32,
+                Some(Tag::Short(v)) => (*v).max(0) as u32,
+                Some(Tag::Byte(v)) => (*v).max(0) as u32,
+                _ => 0,
+            }
+        };
         if let Some(stack) = held.and_then(|item| self.peek_tool(c, item)) {
             let host = self.host.borrow();
             let host: &dyn Host = &**host;
             env.harvests = self.level.block_state(host, pos).and_then(|state| host.block_states().is_correct_tool_for_drops(&stack, state));
+            env.tool_speed = self.level.block_break_speed(host, pos, Some(&stack));
+            env.efficiency = enchanted(&stack, "minecraft:efficiency");
             env.tainted_slow = super::taint::percent(&stack, "speed");
         }
         let feet = self.colonist_pos(c)?;
@@ -2481,18 +2493,8 @@ impl World for SunriseWorld<'_, '_> {
         env.break_speed = living.attribute_value(host, "minecraft:block_break_speed").map_or(1.0, |v| v as f32);
         env.haste = amplifier("minecraft:haste");
         env.fatigue = amplifier("minecraft:mining_fatigue");
-        let enchants = |slot: EquipmentSlot, id: &str| -> u32 {
-            let Some(Some(stack)) = living.with_equipment(host, slot, |v| v.project()) else { return 0 };
-            let Some(Tag::Compound(map)) = ComponentId::new("minecraft:enchantments").and_then(|cid| ItemResource::of(&stack).component(&cid)) else { return 0 };
-            match map.get(&JavaString::from(id)) {
-                Some(Tag::Int(v)) => (*v).max(0) as u32,
-                Some(Tag::Short(v)) => (*v).max(0) as u32,
-                Some(Tag::Byte(v)) => (*v).max(0) as u32,
-                _ => 0,
-            }
-        };
-        env.efficiency = enchants(EquipmentSlot::MainHand, "minecraft:efficiency");
-        env.aqua_affinity = enchants(EquipmentSlot::Head, "minecraft:aqua_affinity") > 0;
+        let head = living.with_equipment(host, EquipmentSlot::Head, |v| v.project()).flatten();
+        env.aqua_affinity = head.is_some_and(|s| enchanted(&s, "minecraft:aqua_affinity") > 0);
         if held.is_none() {
             env.tainted_slow = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten().map_or(0, |s| super::taint::percent(&s, "speed"));
         }

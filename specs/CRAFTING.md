@@ -27,8 +27,9 @@ of the machine gives to automation.
 ## Storage mods
 
 Iron Chests (all but the dirt chest) and Storage Drawers drawers are tagged `colony_storage`, so colonists use
-them as they use a chest. A compacting drawer is left out: it answers with one stock in three forms, which a
-stockpile zone that holds one counts three times.
+them as they use a chest. A compacting drawer shows one stock in three forms; its `shared_stock` tag makes the
+colony count one form. A drawer controller or slave is tagged `stock_view`: its slots are the drawers' own, so a
+stockpile zone does not list it, and only drawers that stand in a stockpile zone or are colony storage count.
 
 The runner marks the inscriber, charger and energizing orb as powered: a machine that stays silent past
 its deadline reports "No power", whatever the cause.

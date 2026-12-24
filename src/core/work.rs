@@ -418,6 +418,7 @@ impl Camp {
         self.plan_wild_trees(w, board);
         self.plan_mines(w, board);
         super::mine_shaft::plan(self, w, board);
+        super::quarry::plan(self, w, board);
         self.plan_block_orders(w, board);
         self.plan_smithing(w, board);
         self.plan_fletching(w);
@@ -883,12 +884,15 @@ impl Camp {
         let hospital = !self.hospital_beds().is_empty();
         for c in &self.colonists {
             let on_ground = self.rt.downed.contains(&c.id) && !c.asleep;
+            if self.on_pvp_party(c.id) {
+                continue;
+            }
             if hospital && !(c.sick && c.asleep) && !on_ground {
                 continue;
             }
             let Some(pick) = choose_medicine_for(&c.body, self.medicine_policy_of(c), &|m| self.stock(w, m)) else { continue };
             let Some(pos) = w.colonist_pos(c.id) else { continue };
-            if self.raids.active.is_some() && !super::defence::in_shelter(self, c, block_of(pos)) {
+            if self.under_attack() && !super::defence::in_shelter(self, c, block_of(pos)) {
                 continue;
             }
             if on_ground && self.rescue_possible(c, block_of(pos)) {
@@ -911,7 +915,7 @@ impl Camp {
         }
         for c in &self.colonists {
             let in_bed = c.asleep || matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep));
-            if !self.rt.downed.contains(&c.id) || c.prisoner.is_some() || in_bed {
+            if !self.rt.downed.contains(&c.id) || c.prisoner.is_some() || in_bed || self.on_pvp_party(c.id) {
                 continue;
             }
             let Some(pos) = w.colonist_pos(c.id) else { continue };
@@ -1089,7 +1093,7 @@ impl Camp {
                 stages.push(Stage::timed(at, Action::UseOn { pos: at, item: sapling.clone() }, 4));
             }
             Detail::Dig { tool, ticks } => {
-                let mine = super::mine_shaft::dig_stand(self, w, at);
+                let mine = super::mine_shaft::dig_stand(self, w, at).or_else(|| super::quarry::dig_stand(self, w, at));
                 let block = w.block(at).id().unwrap_or("").to_owned();
                 // A mine building's cells are taken with the tier the game's tags ask, not only the ore rows'.
                 let tier = if mine.is_some() { break_rule(w, &block).drop_tier } else { super::ores::min_tool_tier(&block) };
@@ -1099,10 +1103,14 @@ impl Camp {
                     self.fetch_tool(i, w, *tool, cargo, stages, reserved)?;
                 }
                 let stand = mine.unwrap_or_else(|| self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i));
-                let ladder = super::mine_shaft::ladder_for(self, w, at, cargo, stages, reserved)?;
+                let ladder = match super::mine_shaft::ladder_for(self, w, at, cargo, stages, reserved)? {
+                    Some(stage) => Some(stage),
+                    None => super::quarry::ladder_for(self, w, at, cargo, stages, reserved)?,
+                };
                 stages.push(Stage::timed(stand, Action::Break { pos: at, tool: Some(*tool) }, *ticks));
                 stages.extend(ladder);
             }
+            Detail::MineSet { want } if super::quarry::sets(self, at) => super::quarry::stage_set(self, w, at, *want, cargo, stages, reserved)?,
             Detail::MineSet { want } => super::mine_shaft::stage_set(self, w, at, *want, cargo, stages, reserved)?,
             Detail::MineHaul { item, to, count } => {
                 super::mine_site::stage_haul(self, w, at, item, *count, *to, stages, reserved)?;
