@@ -262,6 +262,15 @@ Run-Group '331' {
         Ctl wait 40 | Out-Null
     }
     $checks['331 colonists butcher and store the meat'] = (Chest-Data).Contains('"minecraft:beef"')
+    # The rows under the bills: hides, bones and what is stored near the table.
+    Go 0.5 100 1.5 0 30
+    Open-At 0 100 4
+    foreach ($page in 1, 2) {
+        Ctl scroll-at 320 200 -4 | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot "look-331-scrolled-$page"
+    }
+    Close-Screen
 }
 
 # #348: a dead colonist's body gives one thing, then the rest, each once, and is then empty.
