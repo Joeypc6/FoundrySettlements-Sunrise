@@ -13,6 +13,8 @@ use std::sync::Mutex;
 const PACK_KEY: u128 = 0x666f_756e_6472_795f_7061_636b_0000_0000;
 const QUEUE_CAP: usize = 256;
 const INVENTORY_SLOTS: u32 = 36;
+/// Marks the chest a caravan put on an animal, which is not an item.
+const TAG_SADDLEBAGS: &str = "foundry_saddlebags";
 
 struct PendingDrop {
     pack_key: u128,
@@ -88,6 +90,61 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
                 }
             }
         }
+    }
+}
+
+fn chest_flag(host: &mut dyn ServerHost, entity: EntityRef, on: bool) -> bool {
+    let mut nbt = Compound::new();
+    nbt.insert(JavaString::from("ChestedHorse"), Tag::Byte(i8::from(on)));
+    entity.merge_nbt(host, nbt)
+}
+
+/// #86: puts a chest on a donkey, mule or llama, or takes off the one we put there.
+pub fn set_saddlebags(host: &mut dyn ServerHost, entity: EntityRef, on: bool) -> bool {
+    let ours = entity.tags(&*host).is_some_and(|t| t.contains(TAG_SADDLEBAGS));
+    if on == ours {
+        return true;
+    }
+    let Some(saved) = entity.nbt(host) else { return false };
+    let chested = matches!(saved.get_str("ChestedHorse"), Some(Tag::Byte(1)));
+    if on {
+        // Its own chest already shows.
+        if chested {
+            return true;
+        }
+        if !entity.add_tag(host, TAG_SADDLEBAGS) {
+            return false;
+        }
+        if !chest_flag(host, entity, true) {
+            entity.remove_tag(host, TAG_SADDLEBAGS);
+            return false;
+        }
+        return true;
+    }
+    // Goods a player put in would be lost with the chest: it stays until they are taken out.
+    if matches!(saved.get_str("Items"), Some(Tag::List(items)) if !items.is_empty()) {
+        return false;
+    }
+    if chested && !chest_flag(host, entity, false) {
+        return false;
+    }
+    entity.remove_tag(host, TAG_SADDLEBAGS);
+    true
+}
+
+/// #86: the chest a caravan put on an animal gives no item when it dies.
+pub fn strip_saddlebags(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) {
+    let Some(entity) = host.entity(event.entity) else { return };
+    if !entity.tags(&*host).is_some_and(|t| t.contains(TAG_SADDLEBAGS)) {
+        return;
+    }
+    let Some(chest) = Identifier::parse("minecraft:chest").ok().and_then(|id| host.item_key(&id)) else { return };
+    let Some(at) = event.drops.iter().position(|d| d.stack.item() == chest) else { return };
+    let count = event.drops[at].stack.count();
+    if count <= 1 {
+        event.drops.remove(at);
+    } else {
+        let _ = event.drops[at].stack.set_count(count - 1);
     }
 }
 

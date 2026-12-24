@@ -323,6 +323,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
         if screen == Screen::Animals(2) {
             live.pen_grass = super::animals::pens::grass_cells(&**w.host.borrow(), level, &camp);
         }
+        if screen == Screen::Caravans {
+            live.caravan_route = crate::core::caravan_route::preview(&camp, &w);
+        }
         if screen == Screen::Research {
             live.research_stock = crate::core::ui::research::selected_stock(&camp, &w);
         }
