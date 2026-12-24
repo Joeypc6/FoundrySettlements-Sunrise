@@ -224,12 +224,12 @@ $raid = Say 'foundry debug raid now 24'
 Note $raid
 Try-Cmd 'gamemode spectator'
 Go 0.5 118 -24 0 35
-# The tick time counts only with raiders at the camp: they start up to a hundred blocks off.
+# The tick time counts only with raiders at the camp: they wait 3000 ticks at their fires, then march.
 $kinds = '^foundry_settlements:(amazon|amazonchief|amazonspearman|archerbarbarian|archermummy|archerpirate|barbarian|chiefbarbarian|chiefpirate|mummy|norsemenarcher|norsemenchief|pharao|pirate|shieldmaiden)$'
 $near = 0
 $said = -1
 $march = [Diagnostics.Stopwatch]::StartNew()
-while ($near -lt 4 -and $march.Elapsed.TotalSeconds -lt 120) {
+while ($near -lt 4 -and $march.Elapsed.TotalSeconds -lt 240) {
     Ctl wait 40 | Out-Null
     $all = @((Ctl entities 200 | ConvertFrom-Json).entities | Where-Object { $_.type -match $kinds })
     $away = @($all | ForEach-Object { [math]::Sqrt([math]::Pow($_.pos[0] - 0.5, 2) + [math]::Pow($_.pos[2] - 0.5, 2)) } | Sort-Object)
