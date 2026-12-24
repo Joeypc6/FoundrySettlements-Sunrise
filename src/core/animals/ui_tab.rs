@@ -11,7 +11,7 @@ use crate::core::ui::sheet::NO_TAB;
 use crate::core::ui::view::{Body, Txt, View};
 use crate::line;
 
-pub const TAB: TabDef = TabDef::opens(Window::Colony, "foundry:colony/animals", "family", "screen.foundry_settlements.animals_herd", 950, Screen::Animals(0));
+pub const TAB: TabDef = TabDef::opens(Window::Colony, "foundry:colony/animals", "animals", "screen.foundry_settlements.animals_herd", 950, Screen::Animals(0));
 
 #[derive(Clone, Debug)]
 pub struct HerdLive {

@@ -287,3 +287,11 @@ fn herd_open_reaches_the_window_of_a_cow_and_of_a_pack_animal() {
         assert_eq!(window.rows.iter().any(|c| matches!(c, Click::Mob(crate::core::mobs::MobClick::PackUnload { .. }))), has_pack, "{kind}");
     }
 }
+
+#[test]
+fn the_animals_tab_has_an_icon_of_its_own_in_the_colony_window() {
+    use crate::core::ui::registry::{TABS, Window};
+    let mine = super::super::ui_tab::TAB.icon;
+    assert_eq!(mine, "animals");
+    assert_eq!(TABS.iter().filter(|t| t.window == Window::Colony && t.icon == mine).count(), 1);
+}

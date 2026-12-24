@@ -132,6 +132,9 @@ pub struct Profile {
 pub struct RawProfile {
     pub damage: NativeOrFixed<f64>,
     pub damage_type: String,
+    /// The type of one blow in three, for a weapon with a second way to strike.
+    #[serde(default)]
+    pub second_damage_type: Option<String>,
     pub penetration: NativeOrFixed<f64>,
     pub cooldown_ticks: NativeOrFixed<u64>,
     #[serde(default)]
@@ -143,6 +146,14 @@ pub struct RawProfile {
 }
 
 impl RawProfile {
+    /// The damage type of the blow that rolled `roll`.
+    pub fn blow_type(&self, roll: u64) -> &str {
+        match &self.second_damage_type {
+            Some(second) if roll % 3 == 2 => second,
+            _ => &self.damage_type,
+        }
+    }
+
     fn fixed_profile(&self) -> Option<Profile> {
         let (
             NativeOrFixed::Fixed(damage),
@@ -336,6 +347,7 @@ impl Registry {
         let profile: RawProfile = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if !valid_id(&profile.damage_type)
             || !damage_exists(&profile.damage_type)
+            || profile.second_damage_type.as_ref().is_some_and(|second| !valid_id(second) || !damage_exists(second))
             || matches!(profile.damage, NativeOrFixed::Fixed(value) if !value.is_finite() || value <= 0.0)
             || matches!(profile.penetration, NativeOrFixed::Fixed(value) if !value.is_finite() || !(0.0..=1.0).contains(&value))
             || matches!(profile.cooldown_ticks, NativeOrFixed::Fixed(0))

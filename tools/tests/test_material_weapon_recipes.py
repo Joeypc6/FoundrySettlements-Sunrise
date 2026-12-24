@@ -148,8 +148,8 @@ class MaterialWeaponRecipes(unittest.TestCase):
                 found[tag] = expand('#' + tag) & wanted
         self.assertEqual(found, PINNED_TAGS)
 
-    def test_blunt_weapon_uses_the_blunt_material_factor(self):
-        for name, damage in (('gold_breach_axe', 7.5), ('gold_axe', 15 * 0.75)):
+    def test_weapon_uses_the_material_factor_of_its_first_damage_type(self):
+        for name, damage in (('gold_breach_axe', 7.5 * 0.75), ('gold_axe', 15 * 0.75), ('gold_club', 12)):
             item = json.loads((DATA / 'sunrise/item' / f'{name}.json').read_text())
             amount = item['components']['minecraft:attribute_modifiers'][0]['amount']
             self.assertAlmostEqual(amount + 1, 6 * damage / 23, places=5)

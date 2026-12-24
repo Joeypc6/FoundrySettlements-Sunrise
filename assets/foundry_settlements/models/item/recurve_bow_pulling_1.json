@@ -1,5 +1,5 @@
 {
-  "parent": "minecraft:item/generated",
+  "parent": "foundry_settlements:item/recurve_bow",
   "textures": {
     "layer0": "foundry_settlements:item/recurve_bow_pulling_1"
   }

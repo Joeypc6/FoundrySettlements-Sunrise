@@ -1905,6 +1905,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 "rooms" => Screen::Rooms,
                 "herd" | "animals" => Screen::Animals(0),
                 "pens" => Screen::Animals(2),
+                "golems" => Screen::Golems,
                 other if other.starts_with("build_") && other[6..].parse::<u8>().is_ok() => Screen::Build(other[6..].parse::<u8>().unwrap()),
                 "bench" | "fabrication" => Screen::Bench,
                 other if other.starts_with("hut_") && other[4..].parse::<u32>().is_ok() => {

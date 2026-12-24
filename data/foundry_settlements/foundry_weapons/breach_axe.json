@@ -1,6 +1,6 @@
 {
   "damage": 7.5,
-  "damage_type": "foundry_settlements:blunt",
+  "damage_type": "foundry_settlements:cut",
   "penetration": 0.114,
   "cooldown_ticks": 25,
   "range": 2.0,

@@ -100,15 +100,11 @@ colony structure type expressed as vanilla's jigsaw structure, Forge biome tags 
 template block made one that exists here (Domum Ornamentum and MineColonies blocks as vanilla blocks, hut
 blocks as Foundry's, Structurize placeholders baked or left out, camp raiders as vanilla mobs).
 
-Tinkers' Construct 1.20.1-3.12.1.231
-Copyright (c) 2022 SlimeKnights
-https://github.com/SlimeKnights/TinkersConstruct
-MIT license: LICENSE-TinkersConstruct.txt
+Original Foundry Settlements melee weapon sprites
 
-The 50 material melee textures under assets/foundry_settlements/textures/item/ are composed and
-recoloured from Tinkers' Construct tool textures by tools/import_tinkers_weapons.py. These files are
-{steel,plasteel,uranium,jade,gold}_{knife,gladius,longsword,ikwa,spear,axe,breach_axe,mace,
-warhammer,club}.png.
+The 50 material melee textures {steel,plasteel,uranium,jade,gold}_{knife,gladius,longsword,ikwa,
+spear,axe,breach_axe,mace,warhammer,club}.png are original artwork drawn by
+tools/make_weapon_sprites.py in the colours of this repository's ingots.
 
 Original Foundry Settlements bow sprites
 

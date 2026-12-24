@@ -527,3 +527,19 @@ fn a_caravan_saved_before_routes_kit_and_chests_loads() {
     assert!(car.route.is_empty() && car.trip.kit.is_empty() && car.trip.bagged.is_empty());
     assert_eq!(car.state, CaravanState::Outbound);
 }
+
+#[test]
+fn a_spare_weapon_known_only_from_the_weapon_data_arms_the_party() {
+    let (mut camp, mut m) = party(2);
+    let id = form(&mut camp, 2000);
+    let strength = |camp: &Camp| caravan_gear::strength(camp, camp.caravan(id).unwrap(), &[0, 1]);
+    let bare = strength(&camp);
+    camp.caravan_mut(id).unwrap().cargo.insert("test_pack:sunbeam".into(), 1);
+    caravan_gear::note_kit(&mut camp, 0, &m);
+    assert_eq!(strength(&camp), bare, "no weapon data, no weapon");
+    m.melee_ranks.insert("test_pack:sunbeam".into(), 3);
+    caravan_gear::note_kit(&mut camp, 0, &m);
+    assert!((strength(&camp) - bare - caravan_gear::WEAPON_WORTH).abs() < 0.001);
+    let old: caravan_travel::Trip = serde_json::from_str(r#"{"hour_tick":5}"#).unwrap();
+    assert!(old.arms.is_empty(), "an old save has no list");
+}

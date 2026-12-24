@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 use mod_api::*;
@@ -15,6 +16,8 @@ static BINDINGS: LazyLock<RwLock<Arc<Bindings>>> =
 /// Tag-guessed profiles of held weapons no data binds, by item id.
 static GUESSES: LazyLock<RwLock<BTreeMap<String, Profile>>> =
     LazyLock::new(|| RwLock::new(BTreeMap::new()));
+/// Melee blows typed so far, the roll between a weapon's two damage types.
+static BLOWS: AtomicU64 = AtomicU64::new(0);
 static FALLBACK_LOGGED: LazyLock<Mutex<FallbackLogOnce>> =
     LazyLock::new(|| Mutex::new(FallbackLogOnce::default()));
 
@@ -313,19 +316,20 @@ pub fn melee_item_damage_type(item: &str) -> Option<String> {
     let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
     let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
     let guesses = GUESSES.read().unwrap_or_else(|e| e.into_inner());
-    item_damage_type(item, &profiles, &bindings, &guesses)
+    let roll = BLOWS.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+    item_damage_type(item, roll, &profiles, &bindings, &guesses)
 }
 
-pub(crate) fn item_damage_type(item: &str, profiles: &Registry, bindings: &Bindings, guesses: &BTreeMap<String, Profile>) -> Option<String> {
-    melee_damage_type(item, profiles, bindings).or_else(|| guesses.get(item).map(|p| p.damage_type.clone()))
+pub(crate) fn item_damage_type(item: &str, roll: u64, profiles: &Registry, bindings: &Bindings, guesses: &BTreeMap<String, Profile>) -> Option<String> {
+    melee_damage_type(item, roll, profiles, bindings).or_else(|| guesses.get(item).map(|p| p.damage_type.clone()))
 }
 
-fn melee_damage_type(item: &str, profiles: &Registry, bindings: &Bindings) -> Option<String> {
+fn melee_damage_type(item: &str, roll: u64, profiles: &Registry, bindings: &Bindings) -> Option<String> {
     let raw = match bindings.profile_for_item(item) {
         Some(id) => profiles.raw_profile(id),
         None => profiles.raw_profile_for_item(item),
     }?;
-    (raw.damage_type != "foundry_settlements:bullet").then(|| raw.damage_type.clone())
+    (raw.damage_type != "foundry_settlements:bullet").then(|| raw.blow_type(roll).to_owned())
 }
 
 fn resolve_entity(
@@ -371,7 +375,7 @@ mod tests {
         let guesses = BTreeMap::from([(item.to_owned(), guess)]);
         let bindings = Bindings::default();
         let kind = |guesses: &BTreeMap<String, Profile>| {
-            crate::core::damage_types::SourceRegistry::shipped().classify_native("minecraft:player_attack", Some(item), Some("minecraft:player"), &damage, &|_| None, &|i| item_damage_type(i, &profiles, &bindings, guesses))
+            crate::core::damage_types::SourceRegistry::shipped().classify_native("minecraft:player_attack", Some(item), Some("minecraft:player"), &damage, &|_| None, &|i| item_damage_type(i, 0, &profiles, &bindings, guesses))
         };
         assert_eq!(kind(&guesses), damage.get("foundry_settlements:cut").unwrap().hit_kind());
         assert!((penetration_of(&swung(item), &profiles, &bindings, &guesses) - 0.286 * 8.0 / 6.0).abs() < 1e-6);
@@ -764,7 +768,7 @@ mod tests {
                 Some(attacker),
                 &damage,
                 &native,
-                &|item| melee_damage_type(item, &profiles, &bindings),
+                &|item| melee_damage_type(item, 0, &profiles, &bindings),
             ))
         };
         assert_eq!(
@@ -785,7 +789,7 @@ mod tests {
             kind(Some("foundry_settlements:steel_spear"), "minecraft:player"),
             HitKind::Wound(Damage::Stab)
         );
-        assert_eq!(melee_damage_type("minecraft:bow", &profiles, &bindings), None);
+        assert_eq!(melee_damage_type("minecraft:bow", 0, &profiles, &bindings), None);
         assert_eq!(
             kind(None, "minecraft:skeleton"),
             HitKind::Wound(Damage::Blunt)

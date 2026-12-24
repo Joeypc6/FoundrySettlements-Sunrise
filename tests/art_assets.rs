@@ -182,6 +182,7 @@ fn boss_remains_and_guano_are_complete() {
     block("boss_remains");
     item("guano");
     let states = json("assets/foundry_settlements/blockstates/boss_remains.json");
+    let data = json("data/foundry_settlements/sunrise/block/boss_remains.json");
     for boss in ["dragon", "wither", "warden"] {
         let id = format!("foundry_settlements:block/boss_remains_{boss}");
         assert_eq!(states["variants"][format!("boss={boss}")]["model"], id);
@@ -192,6 +193,31 @@ fn boss_remains_and_guano_are_complete() {
             shape["elements"].as_array().is_some_and(|e| e.len() > 3),
             "{boss}: a shaped model"
         );
+        for key in ["shapes", "collision_shapes"] {
+            assert_eq!(data[key]["properties"][0], "boss");
+            assert!(
+                data[key]["values"][boss]
+                    .as_array()
+                    .is_some_and(|boxes| !boxes.is_empty()),
+                "{boss}: {key} of its own"
+            );
+        }
+    }
+}
+
+/// #388: the page icons are there: the paw of the Animals tab and the two golems of the golem page.
+#[test]
+fn mob_page_icons_are_complete() {
+    let paw = png("assets/foundry_settlements/textures/gui/window/animals.png");
+    assert_eq!(paw, ((20, 20), 8, 6));
+    for name in ["page_iron_golem", "page_snow_golem"] {
+        models_in(&json(&format!(
+            "assets/foundry_settlements/items/{name}.json"
+        )));
+        let icon = png(&format!(
+            "assets/foundry_settlements/textures/item/{name}.png"
+        ));
+        assert_eq!(icon, ((16, 16), 8, 6), "{name}");
     }
 }
 
