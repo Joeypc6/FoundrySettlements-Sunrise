@@ -376,7 +376,7 @@ fn brownout_sheds_by_priority_and_adds_mood_thoughts() {
     }
     load_line(&mut grid, &[gen_pos, cable_pos, ws_pos, furn_pos, light_pos, freeze_pos]);
 
-    // Total demand = 12 + 16 + 2 + 8 = 38 EU/t; LV combustion supplies 32 EU/t -> workshop shed first.
+    // Total demand = 12 + 16 + 2 + 8 = 38 EU/t; LV combustion supplies 32 EU/t -> the light goes, then the workshop.
     let mut events = Vec::new();
     grid.begin_tick();
     grid.step_generators(|_| (true, false), &rules, &mut events);
@@ -385,9 +385,9 @@ fn brownout_sheds_by_priority_and_adds_mood_thoughts() {
         Some(PowerNode::Consumer(c)) => c.shed,
         _ => panic!("expected consumer"),
     };
-    assert!(shed(&grid, ws_pos), "workshop must shed first");
-    assert!(!shed(&grid, furn_pos), "furnace stays on when 26 <= 32");
-    assert!(!shed(&grid, light_pos), "lights stay on");
+    assert!(shed(&grid, light_pos), "lights go first");
+    assert!(shed(&grid, ws_pos), "the light alone leaves 36 > 32");
+    assert!(!shed(&grid, furn_pos), "furnace stays on when 24 <= 32");
     assert!(!shed(&grid, freeze_pos), "freezer stays on");
 
     // Drop supply to 8 EU/t (solar clear day): workshop, furnace, and light shed; freezer kept.
@@ -397,9 +397,9 @@ fn brownout_sheds_by_priority_and_adds_mood_thoughts() {
     let light_changes = grid.step_consumers(&rules);
     assert!(shed(&grid, ws_pos));
     assert!(shed(&grid, furn_pos));
-    assert!(shed(&grid, light_pos), "lights shed after workshop/furnace");
+    assert!(shed(&grid, light_pos));
     assert!(!shed(&grid, freeze_pos), "freezer kept at 8 EU/t");
-    assert_eq!(light_changes, vec![(light_pos, false)]);
+    assert!(light_changes.is_empty(), "the light was already dark");
 
     let mut camp = Camp::new(1, "Grid".into(), [0, 64, 0]);
     camp.recruit(10, "Ada", 0).unwrap();
@@ -543,4 +543,36 @@ fn town_hall_power_readout_reports_generation_demand_stored_and_brownout() {
     assert_eq!(power.shed_count, 1);
     let bo_text = super::hall::power_readout(&power).english();
     assert!(bo_text.contains("32/38 EU/t") && bo_text.contains("BROWNOUT"), "{bo_text}");
+}
+
+#[test]
+fn brownout_takes_a_light_before_any_machine_or_the_freezer() {
+    let rules = Rules::default();
+    let mut grid = PowerGrid::default();
+    let mut generator = GeneratorState::new(GeneratorKind::CombustionLv, Face::East);
+    generator.fuel_eu = 10_000;
+    grid.set_node([0, 64, 0], PowerNode::Generator(generator));
+    let mut line = vec![[0, 64, 0]];
+    let kinds = [
+        ConsumerKind::ElectricFreezer,
+        ConsumerKind::ElectricFurnace,
+        ConsumerKind::RadioTelegraph,
+        ConsumerKind::ElectricLight,
+        ConsumerKind::ElectricLight,
+        ConsumerKind::ElectricLight,
+    ];
+    for (x, kind) in (1..).zip(kinds) {
+        let mut c = ConsumerState::new(kind);
+        c.stored_eu = 100;
+        grid.set_node([x, 64, 0], PowerNode::Consumer(c));
+        line.push([x, 64, 0]);
+    }
+    load_line(&mut grid, &line);
+
+    // 8 + 16 + 4 + 3 x 2 = 34 EU/t against 32 EU/t: one light covers the gap.
+    grid.begin_tick();
+    grid.step_generators(|_| (true, false), &rules, &mut Vec::new());
+    grid.step_consumers(&rules);
+    let shed: Vec<i32> = (1..=6).filter(|&x| matches!(grid.node([x, 64, 0]), Some(PowerNode::Consumer(c)) if c.shed)).collect();
+    assert_eq!(shed, vec![4]);
 }

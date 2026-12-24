@@ -316,10 +316,10 @@ impl ConsumerKind {
 
     pub const fn keep_priority(self) -> u8 {
         match self {
-            ConsumerKind::ElectricWorkshop => 1,
-            ConsumerKind::RadioTelegraph => 2,
-            ConsumerKind::ElectricFurnace => 2,
-            ConsumerKind::ElectricLight => 3,
+            ConsumerKind::ElectricLight => 1,
+            ConsumerKind::ElectricWorkshop => 2,
+            ConsumerKind::RadioTelegraph => 3,
+            ConsumerKind::ElectricFurnace => 3,
             ConsumerKind::ElectricFreezer => 4,
         }
     }

@@ -54,7 +54,7 @@ pub const PAGES: [(&str, usize); 51] = [
     ("illagers", 5),
     ("great_beasts", 5),
     ("caravans", 7),
-    ("power", 3),
+    ("power", 4),
 ];
 
 use mod_api::text::{TextClick, TextHover, TextStyle};
