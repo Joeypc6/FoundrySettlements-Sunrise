@@ -5300,5 +5300,13 @@
   "ui.foundry_settlements.butcher_nearby_none": "لا لحم ولا جلد ولا عظام قرب هذه الطاولة.",
   "message.foundry_settlements.debug_bills": "أوامر الجزّار: اللحم %s الحد %s، الجلود %s الهدف %s، العظام %s الهدف %s.",
   "message.foundry_settlements.debug_refused": "أُرسل %s، لكن الخادم رفضه.",
-  "message.foundry_settlements.debug_days": "تم تشغيل %s من الأيام الاجتماعية."
+  "message.foundry_settlements.debug_days": "تم تشغيل %s من الأيام الاجتماعية.",
+  "message.foundry_settlements.wound_nobody": "لا يوجد مخلوق تظهر عليه الجروح ضمن %s كتلة.",
+  "message.foundry_settlements.wound_kinds": "جرح غير معروف %s. استخدم أحد هذه: %s.",
+  "message.foundry_settlements.wound_no_part": "ليس لدى %s جزء باسم %s لجرحه.",
+  "message.foundry_settlements.wound_marked": "%s: %s على %s.",
+  "message.foundry_settlements.wound_none": "ليس لدى %s جرح مفتوح مناسب لذلك.",
+  "message.foundry_settlements.wound_infected": "%s: الالتهاب عند %s%%.",
+  "message.foundry_settlements.wound_tended": "%s: الجروح المضمدة: %s.",
+  "message.foundry_settlements.wound_scarred": "%s: الجروح التي صارت ندوبًا: %s."
 }
