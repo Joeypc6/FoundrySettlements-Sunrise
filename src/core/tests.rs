@@ -2754,6 +2754,23 @@ fn a_break_order_uses_the_pickaxe_the_colonist_already_carries() {
 }
 
 #[test]
+fn a_break_order_takes_the_carried_tool_before_a_better_one_in_stock() {
+    use super::jobs::BlockOrderKind;
+    for (block, carried, stored) in [("minecraft:stone", "minecraft:wooden_pickaxe", "minecraft:diamond_pickaxe"), ("minecraft:obsidian", "minecraft:diamond_pickaxe", "minecraft:netherite_pickaxe")] {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let id = camp.colonists[0].id;
+        let p = [3, 64, 3];
+        add(m.cargo.entry(id).or_default(), carried, 1);
+        stock(&mut m, stored, 1);
+        m.blocks.insert(p, BlockView::Block { id: block.into(), mature: false });
+        camp.add_block_order(&m, 7, p, BlockOrderKind::Break { expect: block.into() }).unwrap();
+        assert!(run(&mut camp, &mut m, 4000, |_, m| m.broken == vec![p]), "{block}: {}", camp.colonists[0].status);
+        assert_eq!(m.containers[&STOCK].get(stored), Some(&1), "{block}: the stockpile tool was not fetched");
+    }
+}
+
+#[test]
 fn a_modded_pickaxe_the_game_accepts_breaks_a_block_that_needs_a_tier() {
     use super::jobs::BlockOrderKind;
     let mut m = Mock::default();
