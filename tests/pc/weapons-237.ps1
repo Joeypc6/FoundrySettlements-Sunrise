@@ -113,9 +113,9 @@ try {
     New-Raider
     Note ((Cmd "data get entity $foe equipment").chat -join ' ')
     $checks['steel axe: the saved body reads back empty before a blow'] = (Raider-Wounds).Count -eq 0
-    # One blow in three bruises, the others cut. Iron stops a bruise at most 1 time in 5 and a cut at most 2 in 5, so a
-    # blow leaves a bruise at least 27 times in 100 and a cut at least 40. Thirty blows without a bruise wound: 1 in
-    # 10000; without a cut wound: 1 in 4 million. The loop ends after ten blows once it has seen all it looks for.
+    # One blow in three is blunt, the others sharp. Iron (0.74 sharp, less the axe's 0.196) deflects a sharp blow 27 times
+    # in 100 and halves it into a bruise as often, so a blow leaves a cut about 30 times in 100 and a bruise about 45.
+    # Thirty blows without a cut: about 1 in 45000. The loop ends after ten blows once it has seen all it looks for.
     foreach ($n in 1..30) {
         if ($n -gt 1) { New-Raider }
         $at = Pos-Of $foe

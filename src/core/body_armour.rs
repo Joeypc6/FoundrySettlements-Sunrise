@@ -71,16 +71,17 @@ fn strike(rng: &mut Rng, armour: Option<&Armour>, source: &str, (kind, state): (
 }
 
 /// The same roll for a target with no [`Body`] of its own (a raider): the part is picked on a healthy frame.
-pub fn raider_roll(rng: &mut Rng, armour: &Armour, source: &str, kind: HitKind, blow: f32, penetration: f32) -> (f32, Option<PartWear>) {
+/// Last: whether the armour turned a sharp blow blunt.
+pub fn raider_roll(rng: &mut Rng, armour: &Armour, source: &str, kind: HitKind, blow: f32, penetration: f32) -> (f32, Option<PartWear>, bool) {
     let (damage, category, organ_reach) = match kind {
         HitKind::Wound(damage) => (damage, damage.armour_category(), None),
         HitKind::Profiled(profile) => (profile.injury, profile.armour, profile.organ_reach),
-        HitKind::Instant | HitKind::Diffuse => return (blow, None),
+        HitKind::Instant | HitKind::Diffuse => return (blow, None, false),
     };
     let frame = Body::new();
     let part = &frame.parts[frame.pick_with_organ_reach(rng, damage, organ_reach)];
-    let (amount, _, wear) = strike(rng, Some(armour), source, (part.kind, &part.state), category, blow, penetration);
-    (amount, wear)
+    let (amount, left, wear) = strike(rng, Some(armour), source, (part.kind, &part.state), category, blow, penetration);
+    (amount, wear, left != category)
 }
 
 /// Whether worn armour can stop this source at all (vanilla's `bypasses_armor` sources cannot be).

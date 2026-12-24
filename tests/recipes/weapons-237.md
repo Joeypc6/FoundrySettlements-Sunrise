@@ -11,7 +11,7 @@ Operator, new superflat creative world, English. `/time set noon`, `/gamerule ad
 3. The script compares each line with the wound on the raider's body. It saves the world and reads the raider's saved body, because no command shows a raider's wounds. Expected: a "cut" line leaves only cuts, a "bruise" line only bruises, a "deflected" line nothing.
 4. By eye: the raider's flinch fits the line.
 
-Chance: one blow in three bruises. With iron armour a blow leaves a bruise at least 27 times in 100 and a cut at least 40. The script goes on to 30 blows if it must; no bruise in 30 is 1 in 10000.
+Chance: one blow in three is blunt, and iron armour turns some cuts into bruises (those lines say "reduced"). A blow leaves a cut about 30 times in 100 and a bruise about 45. The script goes on to 30 blows if it must; no cut in 30 is about 1 in 45000.
 
 ## 2. The smith arms a guard
 

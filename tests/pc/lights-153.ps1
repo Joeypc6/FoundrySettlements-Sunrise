@@ -29,6 +29,8 @@ Say 'foundry found Lights' | Out-Null
 $joined = Say 'foundry recruit'
 if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
 $guard = $Matches[1]
+# A guard is hired into a guard hut.
+Finish-Hut 'guard_hut' -12 99 10 0 0.5 100 0.5 | Out-Null
 Note (Say "foundry hire $guard guard")
 
 # 1. A guard on patrol at night carries a torch and lights the way.
