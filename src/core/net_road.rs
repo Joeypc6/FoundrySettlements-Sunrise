@@ -16,6 +16,12 @@ const ROWS_PER_PASS: i32 = 4;
 const SURVEY_HEIGHT: i32 = 8;
 /// Ticks between two route searches while the terminals stay where they are.
 pub const REROUTE: u64 = 200;
+/// Ticks until a run that could not reach everything is searched again, while nothing changed.
+const RETRY: u64 = 6000;
+/// How far a branch may go straight down through a building's own foundation.
+pub(crate) const MAX_DROP: i32 = 8;
+/// Starts tried when the first one is cut off.
+const STARTS: usize = 4;
 /// Cells one route search may open.
 const SEARCH_LIMIT: usize = 30_000;
 /// Cable jobs on the board at once.
@@ -55,6 +61,9 @@ pub struct Survey {
     pub route: Vec<Pos>,
     pub routed: Option<u64>,
     pub routed_ends: Vec<Pos>,
+    pub routed_roads: usize,
+    /// The last search left something out.
+    pub cut_off: bool,
     pub told_missing: bool,
     pub told_unreached: BTreeSet<Pos>,
 }
@@ -167,6 +176,8 @@ pub(crate) struct Ground<'a> {
     w: &'a dyn World,
     claim: Claim,
     ends: BTreeSet<Pos>,
+    /// Foundation cells straight below a terminal's cable, down to natural ground.
+    drops: BTreeSet<Pos>,
     /// Cells of the buildings' blueprints: never replaced, except under a terminal.
     parts: BTreeSet<Pos>,
     /// Plots being deconstructed.
@@ -179,6 +190,11 @@ impl<'a> Ground<'a> {
         for o in &camp.orders {
             parts.extend((0..o.blueprint.parts.len()).map(|k| o.part_pos(k)));
         }
+        let mut drops = BTreeSet::new();
+        for &end in ends {
+            let below = (1..=MAX_DROP).map(|k| [end[0], end[1] - k, end[2]]);
+            drops.extend(below.take_while(|p| parts.contains(p)));
+        }
         let removing = camp
             .orders
             .iter()
@@ -190,6 +206,7 @@ impl<'a> Ground<'a> {
             w,
             claim: Claim::of(camp),
             ends: ends.iter().copied().collect(),
+            drops,
             parts,
             removing,
         }
@@ -252,7 +269,15 @@ impl<'a> Ground<'a> {
                 BlockView::Air | BlockView::Unloaded
             )
         };
-        if self.parts.contains(&p) || SIDES.into_iter().any(bare) {
+        if SIDES.into_iter().any(bare) {
+            return false;
+        }
+        if self.drops.contains(&p) {
+            return id.is_some_and(|id| {
+                super::net_hub::full_block(&id) && !super::site::is_protected(&id, false)
+            });
+        }
+        if self.parts.contains(&p) {
             return false;
         }
         match id {
@@ -351,24 +376,44 @@ impl Camp {
             .copied()
             .filter(|&p| open(p))
             .collect();
-        let start = laid
-            .iter()
-            .chain(ends)
-            .chain(&under)
-            .copied()
-            .find(|p| targets.contains(p));
-        let run = start.map_or_else(Vec::new, |start| {
-            route(start, &targets, &open, |p| {
-                if is_cable(p) {
-                    0
-                } else if under.contains(&p) {
-                    ROAD_STEP
-                } else {
-                    GROUND_STEP
-                }
-            })
-        });
+        let cost = |p: Pos| {
+            if is_cable(p) {
+                0
+            } else if under.contains(&p) {
+                ROAD_STEP
+            } else {
+                GROUND_STEP
+            }
+        };
+        // The network's power comes from the hub, so its run wins; one that is cut off must not stop the rest.
+        let hub = self.hub_terminal().map(down);
+        let starts = hub.iter().chain(ends).chain(&laid).chain(&under);
+        let mut tried = BTreeSet::new();
+        let mut best = ((false, 0, 0), Vec::new());
+        let mut searches = 0;
+        for &start in starts {
+            if searches == STARTS || !targets.contains(&start) || tried.contains(&start) {
+                continue;
+            }
+            searches += 1;
+            let run = route(start, &targets, &open, cost);
+            tried.extend(run.iter().copied());
+            let met = ends.iter().filter(|e| run.contains(e)).count();
+            let score = (
+                run.len() > 1 && hub.is_some_and(|h| run.contains(&h)),
+                met,
+                run.len(),
+            );
+            if score > best.0 {
+                best = (score, run);
+            }
+            if best.0.0 || targets.is_subset(&tried) {
+                break;
+            }
+        }
+        let run = best.1;
         let reached: BTreeSet<Pos> = run.iter().copied().collect();
+        let cut_off = !targets.is_subset(&reached) || ends.iter().any(|e| !reached.contains(e));
         let unreached: Vec<Pos> = ends
             .iter()
             .copied()
@@ -402,6 +447,7 @@ impl Camp {
             .told_unreached
             .retain(|p| unreached.contains(p));
         self.rt.road.route = run;
+        self.rt.road.cut_off = cut_off;
     }
 
     /// The block to put back where a terminal used to stand: the building's own, else what was there.
@@ -455,16 +501,17 @@ impl Camp {
                 });
             }
         }
-        if self
-            .rt
-            .road
-            .routed
-            .is_none_or(|t| now >= t + REROUTE || now < t)
-            || self.rt.road.routed_ends != ends
+        let road = &self.rt.road;
+        let pause = if road.cut_off { RETRY } else { REROUTE };
+        if road.routed.is_none_or(|t| now >= t + pause || now < t)
+            || road.routed_ends != ends
+            || (road.routed_roads != road.roads.len()
+                && road.routed.is_none_or(|t| now >= t + REROUTE))
         {
             self.reroute(w, &ends, &moved);
             self.rt.road.routed = Some(now);
             self.rt.road.routed_ends = ends;
+            self.rt.road.routed_roads = self.rt.road.roads.len();
         }
         let mut open = 0;
         let mut standing = Vec::new();

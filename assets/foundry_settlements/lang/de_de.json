@@ -5010,7 +5010,7 @@
   "guide.foundry_settlements.mine_building.1": "Eine höhere Gebäudestufe gräbt tiefer, bis zu 5 Ebenen. Wähle im Gebäudefenster die Ebene, an der gearbeitet wird.",
   "guide.foundry_settlements.mine_building.2": "Halte Leitern, Bretter, Fackeln und Spitzhacken im Lager. Die Bergleute bringen sie beim Graben an, so gibt es immer einen Weg zurück.",
   "guide.foundry_settlements.mine_building.3": "Ein Bergmann mit ausreichender Spitzhacke folgt dem Erz in den Stollenwänden. Funde kommen in die Truhe des Gebäudes, und Träger holen sie ab.",
-  "guide.foundry_settlements.mine_building.4": "Vor Wasser, Lava, Höhlen, anderen Gebäuden, fremdem Land und gesetzten Blöcken hört das Graben auf. Das Gebäudefenster sagt, wo.",
+  "guide.foundry_settlements.mine_building.4": "Vor Wasser, Lava, Höhlen, anderen Gebäuden, fremdem Land und Bauwerken hört das Graben auf. Das Gebäudefenster sagt, wo.",
   "error.foundry_settlements.caravan_too_far": "Das ist mehr als %s Blöcke entfernt.",
   "error.foundry_settlements.caravan_in_claim": "Eine Karawane kann nicht in das Land einer Kolonie geschickt werden.",
   "error.foundry_settlements.caravan_no_target": "Dort gibt es kein Ereignis und keine Ruine dieser Art.",
