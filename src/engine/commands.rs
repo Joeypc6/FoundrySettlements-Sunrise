@@ -2907,6 +2907,10 @@ pub fn all() -> Vec<CommandRegistration> {
                     let name = tree.node(&a.id).map_or(a.id.as_str(), |n| n.name.as_str());
                     lines.push(tr!("message.foundry_settlements.research_active", "Researching %s: %s units left", name, a.units_left));
                 }
+                for id in &camp.research.queue {
+                    let name = tree.node(id).map_or(id.as_str(), |n| n.name.as_str());
+                    lines.push(tr!("message.foundry_settlements.research_in_queue", "In the queue: %s", name));
+                }
                 for n in rt::FOUNDRY_NODES {
                     if tree.node(n.id).is_some_and(|node| rt::hidden(camp, node)) {
                         continue;
