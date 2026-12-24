@@ -2,5 +2,9 @@
     {
         "item": "foundry_settlements:scimitar",
         "profile": "foundry_settlements:vanilla_melee_cut"
+    },
+    {
+        "item": "foundry_settlements:chief_sword",
+        "profile": "foundry_settlements:vanilla_melee_cut"
     }
 ]

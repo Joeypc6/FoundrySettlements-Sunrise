@@ -35,7 +35,7 @@ impl GuessedWeaponType {
         }
     }
 
-    /// Reference rows keep researched non-damage values; only item damage is converted by 23/6.
+    /// Reference rows keep researched non-damage values; item damage is converted by 23/6 and penetration grows with it.
     pub fn reference_item(self) -> &'static str {
         FALLBACK_REFERENCE_ROWS
             .iter()
@@ -62,8 +62,10 @@ pub fn fallback_profile(
     if !damage.is_finite() || damage <= 0.0 || reference.damage_type != kind.damage_type() {
         return None;
     }
+    let ratio = if reference.damage > 0.0 { damage / reference.damage } else { 1.0 };
     Some(Profile {
         damage,
+        penetration: (reference.penetration * ratio).min(1.0),
         ..reference.clone()
     })
 }
