@@ -282,8 +282,17 @@ try {
         if ($checks['#237 a guard takes the spear from stock']) { break }
         Ctl wait 20 | Out-Null
     }
+    # Frozen, facing south, after the look (with the item) reached the client; from four sides, so the hand is not behind the body.
+    Cmd "data merge entity @e[type=${ns}:colonist,limit=1] {NoAI:1b,Rotation:[0f,0f]}" | Out-Null
+    Ctl wait 120 | Out-Null
     $at = (Cmd "data get entity @e[type=${ns}:colonist,limit=1] Pos").chat -join ' '
-    if ($at -match '\[(-?[\d.]+)d?, (-?[\d.]+)d?, (-?[\d.]+)d?\]') { Look-At ([double] $Matches[1]) ([double] $Matches[2]) ([double] $Matches[3] + 2.5) 180 10 '80-guard' }
+    if ($at -match '\[(-?[\d.]+)d?, (-?[\d.]+)d?, (-?[\d.]+)d?\]') {
+        $gx = [double] $Matches[1]; $gy = [double] $Matches[2]; $gz = [double] $Matches[3]
+        Look-At $gx $gy ($gz + 2.2) 180 10 '80-guard-front'
+        Look-At ($gx - 2.2) $gy $gz -90 10 '81-guard-right-side'
+        Look-At ($gx + 2.2) $gy $gz 90 10 '82-guard-left-side'
+        Look-At ($gx - 1.6) $gy ($gz + 1.6) -135 10 '83-guard-front-right'
+    }
 } catch { Note "guard stopped: $_" }
 
 foreach ($k in $checks.Keys) { Note ("ART $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
