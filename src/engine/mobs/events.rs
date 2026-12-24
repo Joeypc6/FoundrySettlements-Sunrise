@@ -6,7 +6,7 @@ use crate::core::mobs::events::{self, EventMobAction};
 use crate::core::mobs::phantom::is_night_time;
 use crate::core::mobs::undead_night;
 use crate::core::mobs::traits::{MobTag, entity_behaviour, event_spawn_allowed, pick_event_kind};
-use crate::core::mobs::{ActiveEventMob, MobEventKind, Settings, TAG_EVENT, TAG_HELD, TAG_HIVE, TAG_PASSING, TAG_RAID, TAG_RISEN, TAG_VISITOR};
+use crate::core::mobs::{ActiveEventMob, MobEventKind, Settings, TAG_EVENT, TAG_FRENZY, TAG_HELD, TAG_HIVE, TAG_PASSING, TAG_RAID, TAG_RISEN, TAG_VISITOR};
 use crate::core::raid_run;
 use crate::core::raids;
 use crate::engine::animals::{self, table};
@@ -130,6 +130,7 @@ fn run_event(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: 
                 }
                 table::set_mob_tag(host, mob, MobTag::Mad, true);
                 let _ = mob.add_tag(host, TAG_EVENT);
+                let _ = mob.add_tag(host, TAG_FRENZY);
                 if let Some(uuid) = mob.uuid(host) {
                     events::track_mob(&mut state.camps[ci], ActiveEventMob { uuid, kind, started: now, until: now.saturating_add(events::MAD_DURATION), dest: None, saw_night: night });
                 }
@@ -328,6 +329,10 @@ fn maintain_active(host: &mut dyn ServerHost, level: LevelRef, state: &mut State
                         table::set_mob_tag(host, entity, MobTag::Mad, false);
                         target::clear_target(host, entity);
                         let _ = entity.remove_tag(host, TAG_EVENT);
+                        // One knocked down is still of the pack when it dies.
+                        if !flags.downed {
+                            let _ = entity.remove_tag(host, TAG_FRENZY);
+                        }
                         changed = true;
                     } else {
                         kept.push(entry);

@@ -128,6 +128,8 @@ pub struct CorpseState {
     pub damage_factor: f32,
     pub missing_parts: f32,
     pub mechanical: bool,
+    /// It died as one of a frenzied pack: its body rots faster.
+    pub frenzied: bool,
 }
 
 fn is_zero(n: &u64) -> bool {
