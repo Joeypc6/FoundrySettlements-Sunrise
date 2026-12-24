@@ -5000,7 +5000,7 @@
   "ui.foundry_settlements.mine_in_order_tip": "يبدأ عمال المنجم من الأعلى وينزلون عند انتهاء المستوى.",
   "ui.foundry_settlements.mine_level_row": "المستوى %s، الارتفاع %s: حُفر %s من %s",
   "ui.foundry_settlements.mine_work": "اعمل هنا",
-  "ui.foundry_settlements.mine_stopped_built": "توقف الحفر عند شيء مبني (%s %s %s)",
+  "ui.foundry_settlements.mine_stopped_built": "توقف الحفر عند شيء مبني (X %s Y %s Z %s)",
   "ui.foundry_settlements.mine_finds": "الخام المستخرج",
   "ui.foundry_settlements.mine_no_finds": "لا خام بعد",
   "job.foundry_settlements.mine_set": "تجهيز المنجم عند %s",
