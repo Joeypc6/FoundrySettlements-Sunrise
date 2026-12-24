@@ -140,6 +140,11 @@ $worn = (Cmd "data get entity $(Sel $ada) equipment.head").chat -join ' '
 Note $worn
 $checks['the helmet is worn'] = $worn -match 'damage"?: [1-9]'
 
+# Depth and spread need a harder blow: at this softening a bolt still cannot destroy an organ, and a blunt blow
+# still carries enough to the torso.
+Try-Cmd "effect clear $(Sel $ada)"
+Try-Cmd "effect give $(Sel $ada) minecraft:resistance 900 1 true"
+
 # 3. Depth: a bolt in the bare torso reaches the heart or a lung. A miss of all fifteen fails the check.
 $deep = $false
 foreach ($n in 1..15) {
@@ -150,6 +155,7 @@ $checks['a bolt in the torso reaches the heart or a lung'] = $deep
 
 # Spread: one mace blow on the left arm also bruises the torso it hangs on.
 $spread = $false
+Try-Cmd "effect clear $(Sel $ada)"
 Go 0.5 100 2.5 0 0
 Hold 'minecraft:mace'
 foreach ($n in 1..6) {
@@ -216,7 +222,9 @@ $checks['it is still alive'] = $alive -match '[1-9][\d.]*f'
 Try-Cmd "kill $foe"
 Try-Cmd 'kill @e[type=minecraft:item]'
 
-# 5. Aim: a poor and a good fighter against the same standing raider; the good one hits the vitals more often.
+# 5. Aim: a poor and a good fighter against the same standing raider. The share of blows on the head and neck is
+# measured, and the limits were set before the run from the aim weights: about 3 % at skill 1 and 50 % at skill 10,
+# so under 20 % and over 35 %, with 30 blows or more each.
 $share = @{}
 foreach ($level in 1, 10) {
     if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
@@ -232,15 +240,15 @@ foreach ($level in 1, 10) {
     Go 6.5 102 4.5 40 20
     $all = @()
     foreach ($n in 1..8) { $all += Blows { Ctl wait 160 | Out-Null } }
-    $vital = @($all | Where-Object { $_ -match '(?i)^Hit [^(]*(head|eye|jaw|nose|ear|brain|neck|torso|chest)' }).Count
-    $share[$level] = if ($all.Count) { $vital / $all.Count } else { -1 }
-    Note ("aim level {0}: {1} blows, {2} on head, neck or torso" -f $level, $all.Count, $vital)
+    $vital = @($all | Where-Object { $_ -match '(?i)^Hit (head|eye|jaw|nose|ear|brain|neck|left eye|right eye|left ear|right ear)\b' }).Count
+    $share[$level] = if ($all.Count -ge 30) { $vital / $all.Count } else { -1 }
+    Note ("aim level {0}: {1} blows, {2} on head or neck" -f $level, $all.Count, $vital)
     Shot "aim-$level"
     Try-Cmd 'kill @e[tag=foundry_raid_probe]'
     Cmd "tp $(Sel $who) -15 100 -15" | Out-Null
     Say "foundry move $who -15 100 -15" | Out-Null
 }
-$checks['skill moves blows to the vitals'] = $share[1] -ge 0 -and $share[10] -gt $share[1]
+$checks['skill moves blows to the head and neck'] = $share[1] -ge 0 -and $share[1] -lt 0.2 -and $share[10] -gt 0.35
 Say 'foundry debug hitboxes off' | Out-Null
 
 foreach ($k in $checks.Keys) { Note ("HITS $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
