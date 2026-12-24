@@ -1,14 +1,13 @@
-# MOBS PC proof (#372, FEATURES rows 150, 155 and 158), dot-sourced by the maintainer's game driver in -Mode scenario.
-# A flat world. The Jade case needs Jade installed. At most 10 minutes; prints one PASS/FAIL line per check.
+# MOBS PC proof (#372, FEATURES rows 150, 155 and 158). A flat world, at most 10 minutes; one CHECK PASS/FAIL line
+# per check. The Jade case needs Jade. Run: pc-driver.ps1 -Tree <worktree> -Scenario <worktree>\tests\pc\mobs-372.ps1
+# -ExtraSmods <jade.smod built against the same Sunrise pin>
 
 $evidence = Join-Path $PSScriptRoot '../evidence/mobs-372'
 New-Item -ItemType Directory -Force $evidence | Out-Null
-$checks = [ordered]@{}
 $narrateKey = 'key.keyboard.keypad.5'
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
-function Check([string] $name, [bool] $ok) { $checks[$name] = $ok; Note ("MOBS $name " + $(if ($ok) { 'PASS' } else { 'FAIL' })) }
 function Chat([string] $c) { (Cmd $c).chat -join ' ' }
 function Entities([string] $kind) { @((Ctl entities 96 $kind | ConvertFrom-Json).entities) }
 function Gap($a, $b) { [math]::Sqrt([math]::Pow($a[0] - $b[0], 2) + [math]::Pow($a[1] - $b[1], 2) + [math]::Pow($a[2] - $b[2], 2)) }
@@ -133,7 +132,7 @@ Evidence-Shot '30-pond'
 # Row 158: a sleepless colonist under open sky at night.
 Try-Cmd 'kill @e[type=minecraft:llama]'
 Try-Cmd 'kill @e[type=minecraft:trader_llama]'
-Cmd 'difficulty easy' | Out-Null
+Try-Cmd 'difficulty easy'
 Say 'foundry config phantom_after_days 1' | Out-Null
 # `colonist awake 1` needs a world older than one day.
 Cmd 'tick sprint 25000' | Out-Null
@@ -144,7 +143,7 @@ foreach ($poll in 1..60) {
 Try-Cmd 'tick sprint stop'
 Try-Cmd 'kill @e[type=!minecraft:player,type=!foundry_settlements:colonist,type=!minecraft:donkey]'
 Cmd 'time set 18000' | Out-Null
-Cmd 'gamemode creative' | Out-Null
+Try-Cmd 'gamemode creative'
 $col = (Entities 'foundry_settlements:colonist')[0].pos
 Go ($col[0] + 12) $col[1] $col[2] 90 -30
 function Keep-Awake {
@@ -170,7 +169,7 @@ if ($phantoms) {
 
 # The dive: the nearest the phantom gets to the colonist, and the health it takes, per player mode.
 function Watch-Dive([string] $mode) {
-    Cmd "gamemode $mode" | Out-Null
+    Try-Cmd "gamemode $mode"
     Try-Cmd 'effect give @s minecraft:resistance 600 4 true'
     Say "foundry body heal $name" | Out-Null
     $min = [double]::MaxValue
@@ -194,10 +193,8 @@ $alone = @(Watch-Dive 'creative')[-1]
 # Sunrise tests the selected player instead of the phantom's own target; this line stays FAIL until that is fixed.
 Check 'phantom dives with no survival player (Sunrise phantom can_attack)' ($alone.hurt -or $alone.near -lt 3)
 
-Cmd 'gamemode creative' | Out-Null
+Try-Cmd 'gamemode creative'
 Say 'foundry config phantom_after_days 3' | Out-Null
 Say "foundry body heal $name" | Out-Null
 Cmd 'time set 1000' | Out-Null
-Cmd 'difficulty peaceful' | Out-Null
-Note "MOBS-372 $(@($checks.Values | Where-Object { $_ }).Count)/$($checks.Count) PASS"
-$ok = -not ($checks.Values -contains $false)
+Try-Cmd 'difficulty peaceful'

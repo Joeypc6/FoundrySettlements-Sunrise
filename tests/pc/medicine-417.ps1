@@ -1,9 +1,8 @@
-# Medicine PC proof (#417 and #89, FEATURES rows NEW-MED1 to NEW-MED3), dot-sourced by the maintainer's game driver in
-# -Mode scenario. A flat world. At most 10 minutes; prints one PASS/FAIL line per check.
+# Medicine PC proof (#417 and #89, FEATURES rows NEW-MED1 to NEW-MED3). A flat world, at most 10 minutes; one
+# CHECK PASS/FAIL line per check. Run: pc-driver.ps1 -Tree <worktree> -Scenario <worktree>\tests\pc\medicine-417.ps1
 
 $evidence = Join-Path $PSScriptRoot '../evidence/medicine-417'
 New-Item -ItemType Directory -Force $evidence | Out-Null
-$checks = [ordered]@{}
 $store = '4 100 0'
 # Tend quality of a doctor at skill 10, day light, standing patient, no Medicine research: 1.1 x potency x 0.75..1.25.
 $ranges = @{ none = @(0.24, 0.42); herbal = @(0.49, 0.83); medicine = @(0.82, 1.30); advanced = @(1.31, 1.50) }
@@ -11,7 +10,6 @@ $items = @{ herbal = 'foundry_settlements:herbal_medicine'; medicine = 'foundry_
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
-function Check([string] $name, [bool] $ok) { $checks[$name] = $ok; Note ("MED $name " + $(if ($ok) { 'PASS' } else { 'FAIL' })) }
 function Chest-Text { (Cmd "data get block $store").chat -join ' ' }
 function Stored([string] $item) { (Chest-Text).Contains("`"$item`"") }
 function Put([int] $slot, [string] $item) { Cmd "item replace block $store container.$slot with $item" | Out-Null }
@@ -113,7 +111,7 @@ Cmd 'fill 8 99 -5 12 99 -5 minecraft:water' | Out-Null
 Cmd 'fill 8 99 -4 12 99 -3 minecraft:farmland' | Out-Null
 Say "foundry skill set $e farm 4" | Out-Null
 Say "foundry priority $e farm 1" | Out-Null
-for ($slot = 3; $slot -lt 27; $slot++) { Put $slot 'minecraft:air' }
+for ($slot = 3; $slot -lt 27; $slot++) { Try-Cmd "item replace block $store container.$slot with minecraft:air" }
 Put 3 'minecraft:wooden_hoe'
 Put 4 'foundry_settlements:healing_herb_seeds 16'
 Say 'foundry zone farm 8 99 -4 12 99 -3' | Out-Null
@@ -137,7 +135,7 @@ Check 'ripe healing herbs become herbal medicine in stock' (Stored $items.herbal
 # Part 5 (#89): Medicine research and the fabrication bench make industrial medicine.
 Say 'foundry learn medicine' | Out-Null
 Cmd 'setblock -4 100 4 foundry_settlements:fabrication_bench' | Out-Null
-foreach ($slot in 0..26) { Put $slot 'minecraft:air' }
+foreach ($slot in 0..26) { Try-Cmd "item replace block $store container.$slot with minecraft:air" }
 Put 5 'foundry_settlements:herbal_medicine'
 Put 6 'foundry_settlements:cloth_bolt'
 Put 7 'minecraft:glowstone_dust'
@@ -153,6 +151,3 @@ foreach ($poll in 1..90) {
 Check 'the bench makes medicine' (Stored $items.medicine)
 Note (Chest-Text)
 Evidence-Shot '5-bench'
-
-Note "MEDICINE $(@($checks.Values | Where-Object { $_ }).Count)/$($checks.Count) PASS"
-$ok = -not ($checks.Values -contains $false)
