@@ -1354,6 +1354,7 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
             part: staged.map(|r| (r.part.kind, r.part.side)),
             ray: staged,
             struck_as,
+            hand: None,
         });
     });
     let hurts = take_deferred_hurts();

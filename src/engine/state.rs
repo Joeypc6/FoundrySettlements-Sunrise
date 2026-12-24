@@ -209,11 +209,13 @@ pub struct ColonistHurt {
     pub ray: Option<crate::core::hitboxes::HitRay>,
     /// The damage type the strike was captured with.
     pub struck_as: Option<String>,
+    /// The colonist who struck through the crew's stand-in player.
+    pub hand: Option<u128>,
 }
 
 impl ColonistHurt {
     pub fn simple(victim: u32, attacker: i32, damage: String, amount: f32) -> Self {
-        Self { victim, attacker, damage, raw: amount, fin: amount, weapon: None, part: None, ray: None, struck_as: None }
+        Self { victim, attacker, damage, raw: amount, fin: amount, weapon: None, part: None, ray: None, struck_as: None, hand: None }
     }
 
     /// The hit as the camp's armour and body take it.

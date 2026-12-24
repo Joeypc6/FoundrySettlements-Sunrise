@@ -5783,3 +5783,32 @@ fn a_block_order_ignores_state_that_neighbours_and_time_change() {
     assert!(!survives("minecraft:oak_slab[type=bottom]", "minecraft:oak_slab[type=double]"));
     assert!(!survives("minecraft:furnace[facing=east,lit=false]", "minecraft:furnace[facing=west,lit=false]"));
 }
+
+/// #93: a colonist's blow through the crew's hand has no contact point, so its own Guard skill picks the part.
+#[test]
+fn a_skilled_colonists_blow_seeks_the_head_and_neck() {
+    use super::body::{Body, Damage, HitKind, Kind, Rng};
+    use super::body_armour::{aimed, colonist_aim};
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    for (i, level) in [(0, 1), (1, 10)] {
+        camp.colonists[i].set_skill(Work::Guard, level);
+        camp.colonists[i].set_skill(Work::Hunt, 1);
+    }
+    let camps = [camp];
+    let body = Body::new();
+    let mut rng = Rng::new(93);
+    let mut share = |uuid: u128| {
+        let aim = colonist_aim(&camps, uuid);
+        let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim, from: None, struck_as: None };
+        let high = (0..600)
+            .filter(|_| {
+                let part = aimed(&body, &mut rng, &hit, HitKind::Wound(Damage::Cut), None).and_then(|h| h.part);
+                matches!(part, Some((Kind::Head | Kind::Neck | Kind::Brain, _)))
+            })
+            .count();
+        high as f32 / 600.0
+    };
+    let (low, high) = (share(100), share(101));
+    assert!(low < 0.15 && high > 0.35, "skill 1: {low}, skill 10: {high}");
+}
