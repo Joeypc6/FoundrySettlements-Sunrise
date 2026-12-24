@@ -286,16 +286,17 @@ fn penetration_of(hit: &crate::core::Hit, profiles: &Registry, bindings: &Bindin
     if !crate::core::body_armour::weapon_strikes(&hit.source) {
         return 0.0;
     }
+    let force = hit.ray.map_or(1.0, |r| r.force);
     let id = match (&hit.weapon, &hit.attacker) {
         (Some(item), _) => match bindings.profile_for_item(item) {
             Some(id) => Some(id),
-            None => return guesses.get(item).map_or(0.0, |p| p.penetration as f32),
+            None => return guesses.get(item).map_or(0.0, |p| p.penetration as f32 * force),
         },
         (None, Some(entity)) => bindings.profile_for_entity(entity),
         (None, None) => None,
     };
     match id.and_then(|id| profiles.raw_profile(id)).map(|raw| &raw.penetration) {
-        Some(NativeOrFixed::Fixed(value)) => *value as f32,
+        Some(NativeOrFixed::Fixed(value)) => *value as f32 * force,
         _ => 0.0,
     }
 }
@@ -374,6 +375,18 @@ mod tests {
         };
         assert_eq!(kind(&guesses), damage.get("foundry_settlements:cut").unwrap().hit_kind());
         assert!((penetration_of(&swung(item), &profiles, &bindings, &guesses) - 0.286 * 8.0 / 6.0).abs() < 1e-6);
+        // An arrow from a half-drawn bow pierces less; a full draw and a crossbow bolt pierce in full.
+        use crate::core::body::{Kind, Side};
+        use crate::core::hitboxes::{arrow_force, HitPart, HitRay, Pose};
+        let shot = |speed: f64| {
+            let mut hit = swung(item);
+            hit.ray = Some(HitRay { force: arrow_force(Some(speed)), ..HitRay::surface(HitPart::new(Kind::Torso, Side::Center), Pose::Standing) });
+            penetration_of(&hit, &profiles, &bindings, &guesses)
+        };
+        let full = penetration_of(&swung(item), &profiles, &bindings, &guesses);
+        assert_eq!((shot(3.0), shot(3.15)), (full, full));
+        assert!((shot(1.0) - full / 2.0).abs() < 1e-6 && shot(0.4) < shot(1.0));
+        assert_eq!(arrow_force(None), 1.0);
         // No tag describes it: the name decides, and it pierces nothing.
         let none = BTreeMap::new();
         assert_eq!(kind(&none), crate::core::body::damage_kind("minecraft:player_attack", Some(item), Some("minecraft:player")));
