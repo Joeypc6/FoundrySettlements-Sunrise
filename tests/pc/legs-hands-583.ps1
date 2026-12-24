@@ -62,23 +62,45 @@ function Charge-Speed([string] $n, [string] $label) {
     Try-Cmd 'kill @e[type=minecraft:zombie]'
     $speed
 }
-# The fastest blocks a tick seen while fleeing a zombie that stands still. A walker is safe and stops within a few
-# blocks, so the pace is read from short steps from the first moment on.
+# The fastest blocks a tick over any 20 ticks or more while fleeing a zombie that stands still. One short step reads
+# far too fast, as the position and the clock are asked for one after the other.
 function Flee-Speed([string] $n, [string] $label) {
     Try-Cmd 'kill @e[type=minecraft:zombie]'
     Cmd "tp $(Sel $n) -4 100 -10" | Out-Null
     Fed $n
     Ctl wait 10 | Out-Null
     Cmd 'summon minecraft:zombie -6 100 -10 {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b}' | Out-Null
-    $speed = 0.0
-    $a = Pos-Of $n; $t = Game-Tick
-    foreach ($i in 1..10) {
+    $seen = @()
+    foreach ($i in 1..16) {
+        $p = Pos-Of $n; $seen += , @($p[0], $p[2], (Game-Tick))
         Ctl wait 4 | Out-Null
-        $b = Pos-Of $n; $now = Game-Tick
-        $speed = [math]::Max($speed, [math]::Sqrt([math]::Pow($b[0] - $a[0], 2) + [math]::Pow($b[2] - $a[2], 2)) / [math]::Max(1, $now - $t))
-        $a = $b; $t = $now
     }
-    Note ("flee $label fastest={0:F4}, ended at {1:F1} {2:F1}" -f $speed, $a[0], $a[2])
+    $speed = 0.0
+    foreach ($a in $seen) {
+        foreach ($b in $seen) {
+            $dt = $b[2] - $a[2]
+            if ($dt -ge 20) { $speed = [math]::Max($speed, [math]::Sqrt([math]::Pow($b[0] - $a[0], 2) + [math]::Pow($b[1] - $a[1], 2)) / $dt) }
+        }
+    }
+    Note ("flee $label fastest={0:F4}, ended at {1:F1} {2:F1}" -f $speed, $seen[-1][0], $seen[-1][1])
+    Try-Cmd 'kill @e[type=minecraft:zombie]'
+    $speed
+}
+# A downed colonist takes no move order: a monster at its side is what makes it crawl. Two pictures on the way.
+function Crawl-Speed([string] $n) {
+    Try-Cmd 'kill @e[type=minecraft:zombie]'
+    Cmd "tp $(Sel $n) -6 100 6" | Out-Null
+    Fed $n
+    Go -3.5 101 10.5 180 20
+    Cmd 'summon minecraft:zombie -7.5 100 6 {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b}' | Out-Null
+    Ctl wait 30 | Out-Null
+    $a = Pos-Of $n; $t = Game-Tick
+    Evidence-Shot '22-crawl-a'
+    Ctl wait 40 | Out-Null
+    $b = Pos-Of $n
+    $speed = [math]::Sqrt([math]::Pow($b[0] - $a[0], 2) + [math]::Pow($b[2] - $a[2], 2)) / [math]::Max(1, (Game-Tick) - $t)
+    Note ("crawl speed={0:F4} from {1:F1} {2:F1} to {3:F1} {4:F1}: $((Cmd "data get entity $(Sel $n) CustomName").chat -join ' ')" -f $speed, $a[0], $a[2], $b[0], $b[2])
+    Evidence-Shot '22-crawl-b'
     Try-Cmd 'kill @e[type=minecraft:zombie]'
     $speed
 }
@@ -152,13 +174,16 @@ $c = Recruit
 Fed $c
 Try-Cmd "item replace entity $(Sel $c) weapon.mainhand with minecraft:iron_sword"
 Say "foundry body set $c right_arm missing" | Out-Null
-Cmd "tp $(Sel $c) 0.5 100 3.5" | Out-Null
-Go 0.5 100 0.5 0 15
+# Held still and turned to the camera, which stands off the side of the arm that holds the sword.
+Try-Cmd "data merge entity $(Sel $c) {NoAI:1b}"
+Cmd "tp $(Sel $c) 0.5 100 3.5 180 0" | Out-Null
+Go -1.2 100 1.2 -37 15
 Ctl wait 10 | Out-Null
 $pack = Say "foundry debug pack $c"
 Note $pack
 $checks['one hand keeps the sword'] = $pack -match 'main minecraft:iron_sword'
 Evidence-Shot '10-sword-left-hand'
+Try-Cmd "data merge entity $(Sel $c) {NoAI:0b}"
 foreach ($n in $a, $b, $c) { Cmd "tp $(Sel $n) 10 100 12" | Out-Null; Say "foundry move $n 10 100 12" | Out-Null }
 
 # 4. Legs: sprinting stops with a hurt leg and comes back when it heals.
@@ -188,8 +213,7 @@ Gait-Shots $d '20-limp'
 Say "foundry body set $d left_leg missing" | Out-Null
 Gait-Shots $d '21-hop'
 Say "foundry body set $d right_leg missing" | Out-Null
-$crawl = Walk-Speed $d 'crawl'
-Gait-Shots $d '22-crawl'
+$crawl = Crawl-Speed $d
 Say "foundry body heal $d" | Out-Null
 $walk = Walk-Speed $d 'healthy'
 $checks['a crawl is much slower than a walk'] = $crawl -gt 0 -and $crawl -lt $walk * 0.6
@@ -206,13 +230,19 @@ foreach ($depth in 1, 2) {
     Fed $e
     Cmd "tp $(Sel $e) -10 100 -2" | Out-Null
     Ctl wait 10 | Out-Null
+    # The camera hangs over the lane, so the colonist is pictured while in the water.
+    Cmd 'gamemode spectator' | Out-Null
+    Go -6 105 3 180 50
     Say "foundry move $e -2 100 -2" | Out-Null
+    $start = Game-Tick
+    $wet = Wait-Pos $e { param($p) $p[0] -gt -6.8 -and $p[0] -lt -4.5 } 600
+    if ($wet -ge 0) { Evidence-Shot "30-moat-$depth" }
     $took = Wait-Pos $e { param($p) $p[0] -gt -3.5 -and $p[1] -gt 99.8 } 600
+    if ($took -ge 0) { $took = (Game-Tick) - $start }
     Note "moat depth $depth crossed after $took ticks, at $((Pos-Of $e) -join ' ')"
     $checks["a healthy colonist crosses a moat $depth deep"] = $took -ge 0
     Say "foundry release $e" | Out-Null
-    Go -6 106 4 180 55
-    Evidence-Shot "30-moat-$depth"
+    Cmd 'gamemode creative' | Out-Null
 }
 
 # A hurt colonist that falls in makes for a bank; a sound one dropped to the bottom gets its head out.
