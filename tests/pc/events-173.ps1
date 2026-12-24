@@ -159,7 +159,8 @@ if ($part -eq '1') {
     # A hut of the first tier takes two guards.
     Finish-Hut 'guard_hut' -12 99 10 0 -1 100 0 | Out-Null
     Finish-Hut 'guard_hut' 12 99 10 0 -1 100 0 | Out-Null
-    foreach ($n in $names) { Say "foundry hire $n guard" | Out-Null }
+    # The third stays free: a guard on post cannot host the feast.
+    foreach ($n in $names[0..1]) { Say "foundry hire $n guard" | Out-Null }
 
     # Night lights: the same view before and during.
     Cmd 'time set 18000' | Out-Null
