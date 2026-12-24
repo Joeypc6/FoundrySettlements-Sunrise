@@ -273,7 +273,9 @@ impl<'a> Ground<'a> {
             return false;
         }
         if self.drops.contains(&p) {
-            return id.is_some_and(|id| super::net_hub::full_block(&id) && !super::site::is_protected(&id, false));
+            return id.is_some_and(|id| {
+                super::net_hub::full_block(&id) && !super::site::is_protected(&id, false)
+            });
         }
         if self.parts.contains(&p) {
             return false;
@@ -503,7 +505,8 @@ impl Camp {
         let pause = if road.cut_off { RETRY } else { REROUTE };
         if road.routed.is_none_or(|t| now >= t + pause || now < t)
             || road.routed_ends != ends
-            || (road.routed_roads != road.roads.len() && road.routed.is_none_or(|t| now >= t + REROUTE))
+            || (road.routed_roads != road.roads.len()
+                && road.routed.is_none_or(|t| now >= t + REROUTE))
         {
             self.reroute(w, &ends, &moved);
             self.rt.road.routed = Some(now);

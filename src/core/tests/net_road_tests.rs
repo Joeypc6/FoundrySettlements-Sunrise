@@ -284,5 +284,8 @@ fn a_cut_off_terminal_does_not_stop_the_rest() {
             return;
         }
     }
-    panic!("the roads and the other hut were not wired: {:?}", standing(&m));
+    panic!(
+        "the roads and the other hut were not wired: {:?}",
+        standing(&m)
+    );
 }

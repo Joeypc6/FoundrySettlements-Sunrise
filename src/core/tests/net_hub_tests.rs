@@ -434,7 +434,9 @@ fn a_cable_gets_out_from_under_every_fallback_hut() {
             // Natural ground well under the middle of the colony.
             let goal = [0, 56, 0];
             let targets = std::collections::BTreeSet::from([goal]);
-            if !ground.open(end) || !route(end, &targets, |p| p[1] > 50 && ground.open(p), |_| 1).contains(&goal) {
+            if !ground.open(end)
+                || !route(end, &targets, |p| p[1] > 50 && ground.open(p), |_| 1).contains(&goal)
+            {
                 shut.push(format!("{id}{level}: {:?}", entry.at));
             }
             checked += 1;
