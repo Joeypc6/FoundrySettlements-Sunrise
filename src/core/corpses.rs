@@ -457,8 +457,7 @@ impl Camp {
         Ok(n)
     }
 
-    /// Takes everything off corpse `k` and drops it at `at`; what does not land is saved and tried again.
-    /// `Err` (not loaded) leaves the body as it was.
+    /// Drops everything off corpse `k` at `at`, saving what does not land; `Err` (not loaded) leaves the body as it was.
     fn shed(&mut self, k: usize, at: Pos, w: &mut dyn World) -> Result<(), super::Reason> {
         let c = &self.corpses[k];
         let mut things = PendingDrop { key: c.gear_key, at, apparel: c.apparel.clone(), gear: c.gear.clone(), next_try: w.time() + DROP_RETRY };
@@ -473,8 +472,7 @@ impl Camp {
         Ok(())
     }
 
-    /// One try at putting `things` into the world: the garments that land leave it and wait in limbo.
-    /// `Ok(false)`: something is left.
+    /// One try at dropping `things`: landed garments leave it and wait in limbo; `Ok(false)` means something is left.
     fn try_drop(&mut self, w: &mut dyn World, things: &mut PendingDrop) -> Result<bool, super::Reason> {
         if w.block(things.at) == BlockView::Unloaded {
             return Err(super::Reason::Unloaded);
