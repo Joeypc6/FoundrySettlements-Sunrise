@@ -154,7 +154,7 @@ fn worn(entity: i32) -> Option<Worn> {
 pub(crate) fn armour_probe(entity: u32) {
     remember(entity, Worn { pieces: crate::core::armour_data::ArmourRegistry::shipped().get("minecraft:iron_chestplate").into_iter().collect(), innate: 2.0 });
     let worn = worn(entity as i32).expect("remembered");
-    let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: None, part: None, ray: None, aim: None, from: None };
+    let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None };
     land(entity, &worn, &mut next_rng(), &hit);
     let _ = take_wear(entity);
     forget(entity);
@@ -189,7 +189,7 @@ pub fn armour_roll(level: &mut dyn HitHost, event: &mut LivingDamagePreEvent<'_>
     let weapon = causing
         .and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten())
         .and_then(|s| level.item_id_of(s.item()).map(str::to_owned));
-    let hit = Hit { raw: event.container.original(), fin: blow, source: event.source.damage_type.to_owned(), weapon, attacker, part: None, ray: None, aim: None, from: None };
+    let hit = Hit { raw: event.container.original(), fin: blow, source: event.source.damage_type.to_owned(), weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
     let through = land(event.entity as u32, &worn, &mut next_rng(), &hit);
     if through < blow {
         let _ = event.container.set_new_damage(through);
@@ -278,7 +278,7 @@ pub fn take_hits(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Vec<HitC
                 }
                 super::weapon_profiles::note_weapon(host, weapon);
                 let weapon = weapon.and_then(|k| k.id(host).map(str::to_owned));
-                let hit = Hit { raw: amount, fin: amount, source, weapon, attacker, part: None, ray: None, aim: None, from: None };
+                let hit = Hit { raw: amount, fin: amount, source, weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
                 // A punch's wound is its arm row's damage type.
                 let punched = punch.and_then(|id| super::damage_types::snapshot().get(&id).map(|p| p.injury));
                 let kind = punched.unwrap_or_else(|| match super::damage_types::classify(&hit) {
@@ -429,7 +429,7 @@ mod tests {
     }
 
     fn sword(blow: f32) -> Hit {
-        Hit { raw: blow, fin: blow, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_sword".into()), attacker: None, part: None, ray: None, aim: None, from: None }
+        Hit { raw: blow, fin: blow, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_sword".into()), attacker: None, part: None, ray: None, height: None, aim: None, from: None }
     }
 
     #[test]

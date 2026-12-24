@@ -53,6 +53,8 @@ struct BodyHit {
     attacker: Option<EntityTypeKey>,
     blunt: bool,
     part: Option<String>,
+    /// The attacking entity's id, 0 or less for none.
+    by: i32,
     /// Ticks of levels that did not hold the mob.
     misses: u8,
 }
@@ -511,18 +513,18 @@ fn takes_body_hit(kind: &str, damage_type: &str, dealt: f32) -> bool {
 }
 
 /// One queued blow on an animal's body: the weapon's profile decides the wound and the spread.
-fn strike(body: &mut CreatureBody, kind: HitKind, damage: f32, blunt: bool, part: Option<&str>, seed: u64) -> Option<(HitOutcome, bool)> {
+fn strike(body: &mut CreatureBody, kind: HitKind, damage: f32, blunt: bool, part: Option<&str>, height: Option<f32>, seed: u64) -> Option<(HitOutcome, bool)> {
     let (sharp, spread) = wound_shape(kind, blunt);
     let damage = match kind {
         HitKind::Profiled(profile) if body.plan_id == GOLEM => damage * profile.mechanical,
         _ => damage,
     };
-    Some((body.hit_spread(part, damage, sharp, spread, seed)?, sharp))
+    Some((body.hit_spread_at(part, damage, sharp, spread, height, seed)?, sharp))
 }
 
 /// Marks the part the hit would have hurt and leaves the body unhurt. Whether it left a mark.
-fn mark_only(body: &mut CreatureBody, kind: HitKind, hit: &BodyHit, seed: u64) -> bool {
-    let Some((outcome, sharp)) = strike(&mut body.clone(), kind, hit.damage, hit.blunt, hit.part.as_deref(), seed) else { return false };
+fn mark_only(body: &mut CreatureBody, kind: HitKind, hit: &BodyHit, height: Option<f32>, seed: u64) -> bool {
+    let Some((outcome, sharp)) = strike(&mut body.clone(), kind, hit.damage, hit.blunt, hit.part.as_deref(), height, seed) else { return false };
     let mark = wound_mark(&hit.source, sharp);
     mark != 0 && body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part)
 }
@@ -550,7 +552,7 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     {
         let mut hits = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         if hits.len() < MAP_CAP {
-            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, blunt, part, misses: 0 });
+            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, blunt, part, by: event.source.causing, misses: 0 });
         }
     }
     let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return };
@@ -794,6 +796,10 @@ fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &
             continue;
         }
         let stage = if living.baby(&*host) == Some(true) { crate::core::health::Stage::Baby } else { crate::core::health::Stage::Adult };
+        let height = (hit.by > 0).then(|| hit.by as u32).and_then(|by| {
+            let attacker = host.entity(by)?.bounding_box(&*host)?;
+            crate::core::body::attacker_height(attacker, entity.bounding_box(&*host)?)
+        });
         let mut data = super::read(host, entity).unwrap_or_default();
         if data.body.is_none() {
             data.body = crate::engine::health::creature_body(&*host, &kind, stage);
@@ -809,16 +815,17 @@ fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &
             attacker: hit.attacker.and_then(|k| k.id(&*host).map(|n| n.as_str().to_owned())),
             part: None,
             ray: None,
+            height: None,
             aim: None,
             from: None,
         });
         if marks_only {
-            if mark_only(body, kind_of_hit, &hit, seed) {
+            if mark_only(body, kind_of_hit, &hit, height, seed) {
                 super::write(host, entity, &data);
             }
             continue;
         }
-        let Some((outcome, sharp)) = strike(body, kind_of_hit, hit.damage, hit.blunt, hit.part.as_deref(), seed) else { continue };
+        let Some((outcome, sharp)) = strike(body, kind_of_hit, hit.damage, hit.blunt, hit.part.as_deref(), height, seed) else { continue };
         let mark = wound_mark(&hit.source, sharp);
         if mark != 0 {
             body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part);
@@ -934,7 +941,7 @@ mod tests {
 
     #[test]
     fn a_hit_on_a_mob_of_another_level_waits_and_is_given_up_after_a_while() {
-        let mut hit = BodyHit { entity: 1, damage: 2.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: None, misses: 0 };
+        let mut hit = BodyHit { entity: 1, damage: 2.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: None, by: 0, misses: 0 };
         for misses in 1..=MAX_MISSES {
             hit = later(hit).expect("still waiting");
             assert_eq!((hit.entity, hit.damage, hit.misses), (1, 2.0, misses));
@@ -1049,9 +1056,9 @@ mod damage_model_tests {
 
     #[test]
     fn a_hit_in_another_level_marks_the_part_and_hurts_nothing() {
-        let hit = BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: Some("torso".into()), misses: 0 };
+        let hit = BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: Some("torso".into()), by: 0, misses: 0 };
         let (whole, mut marked) = (cow(), cow());
-        assert!(mark_only(&mut marked, swing("minecraft:iron_sword"), &hit, 7));
+        assert!(mark_only(&mut marked, swing("minecraft:iron_sword"), &hit, None, 7));
         assert_ne!(marked, whole);
         for part in &mut marked.parts {
             part.marks = 0;
@@ -1062,9 +1069,9 @@ mod damage_model_tests {
     #[test]
     fn a_players_sword_cuts_an_animal_and_a_mace_bruises_it() {
         let (mut cut, mut bruised) = (cow(), cow());
-        let (_, sharp) = strike(&mut cut, swing("minecraft:iron_sword"), 5.0, false, Some("torso"), 7).unwrap();
+        let (_, sharp) = strike(&mut cut, swing("minecraft:iron_sword"), 5.0, false, Some("torso"), None, 7).unwrap();
         assert!(sharp && cut.bleed_rate() > 0.0);
-        let (_, sharp) = strike(&mut bruised, swing("minecraft:mace"), 5.0, true, Some("torso"), 7).unwrap();
+        let (_, sharp) = strike(&mut bruised, swing("minecraft:mace"), 5.0, true, Some("torso"), None, 7).unwrap();
         assert!(!sharp && bruised.bleed_rate() == 0.0);
     }
 

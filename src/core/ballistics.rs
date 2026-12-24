@@ -89,6 +89,7 @@ mod tests {
             attacker: None,
             part: None,
             ray: Some(ray),
+            height: None,
             aim: None,
             from: None,
         }

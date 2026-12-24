@@ -780,6 +780,23 @@ pub struct Wound {
     pub bleeding: f32,
 }
 
+/// The attacker's top against the victim's height, from their boxes: 1.0 is level and the same size.
+pub fn attacker_height(attacker: [[f64; 3]; 2], victim: [[f64; 3]; 2]) -> Option<f32> {
+    let tall = victim[1][1] - victim[0][1];
+    (tall > 0.0).then(|| ((attacker[1][1] - victim[0][1]) / tall) as f32)
+}
+
+/// How much more or less often a part is struck: a low attacker finds the legs, a tall one the head.
+pub fn height_weight(kind: Kind, height: Option<f32>) -> f32 {
+    let Some(h) = height.filter(|h| h.is_finite()) else { return 1.0 };
+    let h = h.clamp(0.25, 1.75);
+    match kind {
+        Kind::Head | Kind::Brain | Kind::Eye | Kind::Ear | Kind::Jaw | Kind::Nose | Kind::Neck => h * h,
+        Kind::Leg | Kind::Foot | Kind::Toe => (2.0 - h) * (2.0 - h),
+        _ => 1.0,
+    }
+}
+
 fn weighted(rng: &mut Rng, weights: &[f32]) -> usize {
     let total: f32 = weights.iter().sum();
     let mut r = rng.f32() * total;
@@ -1006,6 +1023,11 @@ impl Body {
     }
 
     pub fn pick_with_organ_reach(&self, rng: &mut Rng, kind: Damage, organ_reach: Option<bool>) -> usize {
+        self.pick_at_height(rng, kind, organ_reach, None)
+    }
+
+    /// [`Body::pick_with_organ_reach`] with the attacker's height weighing the parts.
+    pub fn pick_at_height(&self, rng: &mut Rng, kind: Damage, organ_reach: Option<bool>, height: Option<f32>) -> usize {
         if let Some(idx) = (kind == Damage::Frostbite).then(|| self.pick_extremity(rng)).flatten() {
             return idx;
         }
@@ -1013,14 +1035,14 @@ impl Body {
         if roots.is_empty() {
             return 0;
         }
-        let w: Vec<f32> = roots.iter().map(|&i| self.parts[i].coverage).collect();
+        let w: Vec<f32> = roots.iter().map(|&i| self.parts[i].coverage * height_weight(self.parts[i].kind, height)).collect();
         let mut cur = roots[weighted(rng, &w)];
         loop {
             let kids = self.present_children(cur, false);
             let used: f32 = kids.iter().map(|&c| self.parts[c].coverage).sum();
             let own = (1.0 - used).max(0.05);
-            let mut w: Vec<f32> = vec![own];
-            w.extend(kids.iter().map(|&c| self.parts[c].coverage));
+            let mut w: Vec<f32> = vec![own * height_weight(self.parts[cur].kind, height)];
+            w.extend(kids.iter().map(|&c| self.parts[c].coverage * height_weight(self.parts[c].kind, height)));
             let pick = weighted(rng, &w);
             if pick == 0 {
                 break;

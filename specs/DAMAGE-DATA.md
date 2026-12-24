@@ -25,6 +25,10 @@ Optional `mechanical` multiplies the damage a golem body plan takes (default 1; 
 | bomb | sharp | heavy | sometimes | `explosion`, `player_explosion`; spreads 0.3 |
 | electric | heat | none | never | `lightning_bolt` |
 
+## Where a blow lands by height
+
+A blow with no contact point is weighted by the attacker's top against the victim's height (1.0 is level and the same size, kept within 0.25 to 1.75). Head and neck parts weigh its square; legs and feet weigh the square of 2 minus it; everything else is unchanged. A colonist lying down is not weighted. Animals follow the same weights on their own part names.
+
 ## Armour data
 
 Armour and clothing ratings are loaded from JSON objects under `data/<namespace>/foundry_armour/`. Keys are full namespaced item IDs. Each entry requires `sharp`, `blunt`, and `heat` (finite fractions in `0..=2.0`) and a non-empty `coverage` list of body regions (`head`, `torso`, `arms`, `legs`, `feet`). Shipped entries cover all 29 vanilla armour pieces (`vanilla.json`) and all 34 Foundry wearable pieces (`foundry.json`: 24 Tailor garments, 2 prisoner uniform pieces, and 8 pirate pieces). Tailor garments (`core::garments::Garment::armour`) scale their base ratings by `Quality::factor()` (capped at `2.0`).

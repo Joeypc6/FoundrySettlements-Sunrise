@@ -340,7 +340,7 @@ fn resolve(host: &dyn ServerHost, blow: Blow) -> Option<Reaction> {
     super::weapon_profiles::note_weapon(host, blow.weapon);
     let weapon = blow.weapon.and_then(|k| k.id(host).map(str::to_owned));
     let attacker = blow.kind.and_then(|k| k.id(host).map(|n| n.as_str().to_owned()));
-    let hit = Hit { raw: 1.0, fin: 1.0, source: blow.source, weapon, attacker, part: None, ray: None, aim: None, from: None };
+    let hit = Hit { raw: 1.0, fin: 1.0, source: blow.source, weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
     let bite = reaction_of(super::damage_types::classify(&hit))?;
     let victim = host.entity(blow.victim)?;
     let other = host.entity(blow.attacker)?;

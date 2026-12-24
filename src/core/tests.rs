@@ -4933,6 +4933,7 @@ mod sculpture_tests;
 mod mind_tests;
 mod body_wiring_tests;
 mod damage_kinds_tests;
+mod hit_height_tests;
 mod medical_tests;
 mod medicine_policy_tests;
 mod loadout_tests;

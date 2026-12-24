@@ -486,6 +486,14 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                 Some(kind) => Some(crate::core::body_armour::npc_aim(kind)),
             };
             let from = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| e.position(host));
+            let height = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| {
+                let victim = host.entity(hurt.victim)?.bounding_box(host)?;
+                // A victim lying down has no up and down to weigh.
+                if victim[1][1] - victim[0][1] <= victim[1][0] - victim[0][0] {
+                    return None;
+                }
+                crate::core::body::attacker_height(e.bounding_box(host)?, victim)
+            });
             if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
                 weapon_profiles::note_weapon(&*host, hurt.weapon);
                 world::note_colonist_hit(
@@ -498,6 +506,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                         attacker: attacker_kind,
                         part: hurt.part,
                         ray: hurt.ray,
+                        height,
                         aim,
                         from,
                     },

@@ -737,6 +737,8 @@ pub struct Hit {
     pub aim: Option<u32>,
     /// Where the attacker stood when the blow landed, if it was known (#529: which side a shield guards).
     pub from: Option<Vec3>,
+    /// The attacker's top against the victim's height (1.0: level and the same size), if known.
+    pub height: Option<f32>,
 }
 
 /// A living thing near the camp, as the camp sees it.

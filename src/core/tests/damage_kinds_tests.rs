@@ -17,6 +17,7 @@ fn hit_on(part: (Kind, Side), amount: f32) -> Hit {
         attacker: None,
         part: Some(part),
         ray: None,
+        height: None,
         aim: None,
         from: None,
     }
@@ -215,7 +216,9 @@ fn a_wound_hurts_more_in_the_eye_hand_and_trunk_than_in_a_leg() {
     let pain = |kind: Kind, side: Side| {
         let mut body = Body::new();
         let at = body.find(kind, side).unwrap();
-        body.parts[at].injuries.push(Injury::new(Damage::Blunt, 5.0, 0.0));
+        body.parts[at]
+            .injuries
+            .push(Injury::new(Damage::Blunt, 5.0, 0.0));
         body.pain()
     };
     let leg = pain(Kind::Leg, Side::Left);

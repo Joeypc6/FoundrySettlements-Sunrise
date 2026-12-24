@@ -336,7 +336,7 @@ mod tests {
     use mod_api::testing::FakeHost;
 
     fn swung(weapon: &str) -> crate::core::Hit {
-        crate::core::Hit { raw: 6.0, fin: 6.0, source: "minecraft:player_attack".into(), weapon: Some(weapon.into()), attacker: Some("minecraft:player".into()), part: None, ray: None, aim: None, from: None }
+        crate::core::Hit { raw: 6.0, fin: 6.0, source: "minecraft:player_attack".into(), weapon: Some(weapon.into()), attacker: Some("minecraft:player".into()), part: None, ray: None, height: None, aim: None, from: None }
     }
 
     #[test]

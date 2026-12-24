@@ -128,6 +128,7 @@ mod tests {
     fn a_combat_hit_spills() {
         let mut b = Body::new();
         let hit = crate::core::Hit {
+            height: None,
             aim: None,
             raw: 10.0,
             fin: 10.0,
