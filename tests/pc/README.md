@@ -121,6 +121,9 @@ Table columns, one row per colonist and one for the camp (times in ticks, 20 a s
 Dot-source these in `-Mode scenario`; each writes PASS/FAIL lines and screenshots under `tests/evidence/`
 (`look-*` screenshots need a person). Use a fresh flat-enough world and an English client.
 
-- `windows-330-331-348-568.ps1`: zone overlay and rename, butcher table, corpse loot, research search and queue.
+- `windows-330-331-348-568.ps1`: zone overlay and rename, butcher table, corpse loot, research search and queue. Needs a
+  1280x720 window. Look at: overlay layers, zone and work-spot names, the overlay with "Always show zones" on and every tool
+  closed, the butcher rows (nearby stock, cooks while idle) and each GUI scale. Not covered: sounds, a world reload, a
+  second player of low rank at an open butcher window.
 - `build-menu-296.ps1`: the Build menu end to end.
 - `animals-362.ps1`: the animal rows, hunger, the egg and shorn-sheep replay, the animal window, nests.
