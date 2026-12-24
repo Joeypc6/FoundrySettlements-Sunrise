@@ -1340,6 +1340,10 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
         }
         let staged = super::hitscan::take_ray(9101, &source);
         assert_eq!(staged.map(|r| r.part), Some(HitPart::new(Kind::Head, Side::Center)));
+        super::weapon_profiles::capture_strike(9101, &source, Some("foundry_settlements:stab".into()), None, Vec::new);
+        let struck_as = super::weapon_profiles::struck_as(9101, &source);
+        super::weapon_profiles::end_strike(9101, &source);
+        assert_eq!(struck_as.as_deref(), Some("foundry_settlements:stab"));
         state::note_hurt(state::ColonistHurt {
             victim: 9101,
             attacker: 42,
@@ -1349,6 +1353,7 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
             weapon: None,
             part: staged.map(|r| (r.part.kind, r.part.side)),
             ray: staged,
+            struck_as,
         });
     });
     let hurts = take_deferred_hurts();

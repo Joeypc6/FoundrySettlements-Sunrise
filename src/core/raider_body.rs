@@ -66,6 +66,7 @@ impl Wounds {
             height: blow.height,
             aim: blow.aim,
             from: None,
+            struck_as: None,
         };
         let kind = HitKind::Wound(blow.kind);
         let chosen = aimed(&self.body, rng, &hit, kind, armour);

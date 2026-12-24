@@ -117,7 +117,7 @@ fn organ_reach_false_prevents_random_internal_targeting() {
 }
 
 fn blow(source: &str, weapon: Option<&str>, raw: f32) -> Hit {
-    Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None, ray: None, height: None, aim: None, from: None }
+    Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None }
 }
 
 #[test]
@@ -685,7 +685,7 @@ fn burn_hits_and_fire_on_a_colonist_wear_its_armour() {
     m.armour = Some([Coverage::TORSO, Coverage::LEGS, Coverage::FEET, Coverage::ARMS].map(|coverage| ArmourEntry { rating, coverage }).to_vec());
     let id = camp.colonists[0].id;
     for step in 0..8u64 {
-        let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:lava".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None };
+        let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:lava".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None };
         camp.apply_hits(0, &mut m, vec![hit], 100 + step * 20);
     }
     assert!(m.armour_wear.iter().any(|w| w.0 == id), "lava wore nothing");

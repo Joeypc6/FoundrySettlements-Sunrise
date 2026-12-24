@@ -412,6 +412,7 @@ impl Hooks for Mod {
         if engine::villages::siege_blocked() { Flow::Cancel } else { Flow::Continue }
     }
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+        engine::weapon_profiles::begin_strike(&*level, event.entity, event.source);
         if engine::colonist_shielded(event.kind)
             || engine::raider_body::handless_blow(event.source.damage_type, event.source.causing, event.source.direct)
         {
@@ -492,6 +493,7 @@ impl Hooks for Mod {
                 weapon,
                 part,
                 ray,
+                struck_as: engine::weapon_profiles::struck_as(event.entity, event.source),
             };
             engine::state::note_hurt(hit);
             // #218: a faction's colony NPC has no camp body; its blows go to the one saved on the entity.
@@ -504,6 +506,7 @@ impl Hooks for Mod {
         }
         // FACTIONS-EVO S3: hits on faction presence NPCs (deferred; never locks state).
         engine::faction_npcs::damage_post(event);
+        engine::weapon_profiles::end_strike(event.entity, event.source);
     }
 
     /// Hit-scan (#93): resolve which colonist body part a player's melee aim ray strikes.

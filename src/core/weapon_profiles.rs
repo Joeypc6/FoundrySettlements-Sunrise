@@ -345,10 +345,12 @@ impl Registry {
             return Err(format!("invalid weapon profile id: {id}"));
         }
         let profile: RawProfile = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        if !valid_id(&profile.damage_type)
-            || !damage_exists(&profile.damage_type)
-            || profile.second_damage_type.as_ref().is_some_and(|second| !valid_id(second) || !damage_exists(second))
-            || matches!(profile.damage, NativeOrFixed::Fixed(value) if !value.is_finite() || value <= 0.0)
+        for kind in [Some(&profile.damage_type), profile.second_damage_type.as_ref()].into_iter().flatten() {
+            if !valid_id(kind) || !damage_exists(kind) {
+                return Err(format!("unknown damage type {kind}: {id}"));
+            }
+        }
+        if matches!(profile.damage, NativeOrFixed::Fixed(value) if !value.is_finite() || value <= 0.0)
             || matches!(profile.penetration, NativeOrFixed::Fixed(value) if !value.is_finite() || !(0.0..=1.0).contains(&value))
             || matches!(profile.cooldown_ticks, NativeOrFixed::Fixed(0))
             || profile.warmup_ticks == Some(0)

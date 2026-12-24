@@ -158,7 +158,7 @@ mod tests {
     use super::*;
 
     fn hit(source: &str, weapon: Option<&str>, raw: f32, from: Option<Vec3>) -> Hit {
-        Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None, ray: None, height: None, aim: None, from }
+        Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None, ray: None, height: None, aim: None, from, struck_as: None }
     }
 
     #[test]

@@ -288,6 +288,26 @@ struct Blow {
     source: String,
     weapon: Option<ItemKey>,
     kind: Option<EntityTypeKey>,
+    struck_as: Option<String>,
+}
+
+impl Blow {
+    /// Whether it bites or stabs; None for a wound that shows no reaction.
+    fn bites(&self, weapon: Option<String>, attacker: Option<String>) -> Option<bool> {
+        reaction_of(super::damage_types::classify(&Hit {
+            raw: 1.0,
+            fin: 1.0,
+            source: self.source.clone(),
+            weapon,
+            attacker,
+            part: None,
+            ray: None,
+            height: None,
+            aim: None,
+            from: None,
+            struck_as: self.struck_as.clone(),
+        }))
+    }
 }
 
 static BLOWS: Mutex<Vec<Blow>> = Mutex::new(Vec::new());
@@ -308,9 +328,10 @@ pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
     let causing = level.causing();
     let kind = causing.as_ref().and_then(|c| c.kind());
     let weapon = causing.and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten()).map(|s| s.item());
+    let struck_as = super::weapon_profiles::struck_as(event.entity, event.source);
     if let Ok(mut blows) = BLOWS.lock() {
         if blows.len() < QUEUE_CAP {
-            blows.push(Blow { victim, attacker, source: event.source.damage_type.to_owned(), weapon, kind });
+            blows.push(Blow { victim, attacker, source: event.source.damage_type.to_owned(), weapon, kind, struck_as });
         }
     }
 }
@@ -340,8 +361,7 @@ fn resolve(host: &dyn ServerHost, blow: Blow) -> Option<Reaction> {
     super::weapon_profiles::note_weapon(host, blow.weapon);
     let weapon = blow.weapon.and_then(|k| k.id(host).map(str::to_owned));
     let attacker = blow.kind.and_then(|k| k.id(host).map(|n| n.as_str().to_owned()));
-    let hit = Hit { raw: 1.0, fin: 1.0, source: blow.source, weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
-    let bite = reaction_of(super::damage_types::classify(&hit))?;
+    let bite = blow.bites(weapon, attacker)?;
     let victim = host.entity(blow.victim)?;
     let other = host.entity(blow.attacker)?;
     let yaw = victim.body_yaw(host).or_else(|| victim.rotation(host).map(|r| r[0]))?;
@@ -407,6 +427,17 @@ mod injury_tests {
         assert_eq!(both.spot, Spot::RightArm);
         assert_eq!(raider_clutch(0), None);
         assert!(raider_clutch(3).unwrap().strength > raider_clutch(1).unwrap().strength);
+    }
+
+    #[test]
+    fn a_mixed_weapon_shows_the_reaction_of_its_captured_type() {
+        let shown = |kind: &str| {
+            let blow = Blow { victim: 1, attacker: 2, source: "minecraft:player_attack".into(), weapon: None, kind: None, struck_as: Some(kind.into()) };
+            blow.bites(Some("foundry_settlements:steel_knife".into()), None)
+        };
+        assert_eq!(shown("foundry_settlements:stab"), Some(false));
+        assert_eq!(shown("foundry_settlements:cut"), None);
+        assert_eq!(shown("foundry_settlements:bite"), Some(true));
     }
 
     #[test]

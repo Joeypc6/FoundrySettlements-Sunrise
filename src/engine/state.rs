@@ -207,11 +207,30 @@ pub struct ColonistHurt {
     /// Exact body part resolved by hit-scan (`attack_entity` or `projectile_impact`), if any.
     pub part: Option<(crate::core::body::Kind, crate::core::body::Side)>,
     pub ray: Option<crate::core::hitboxes::HitRay>,
+    /// The damage type the strike was captured with.
+    pub struck_as: Option<String>,
 }
 
 impl ColonistHurt {
     pub fn simple(victim: u32, attacker: i32, damage: String, amount: f32) -> Self {
-        Self { victim, attacker, damage, raw: amount, fin: amount, weapon: None, part: None, ray: None }
+        Self { victim, attacker, damage, raw: amount, fin: amount, weapon: None, part: None, ray: None, struck_as: None }
+    }
+
+    /// The hit as the camp's armour and body take it.
+    pub fn into_hit(self, weapon: Option<String>, attacker: Option<String>) -> crate::core::Hit {
+        crate::core::Hit {
+            raw: self.raw.max(self.fin),
+            fin: self.fin.max(0.0),
+            source: self.damage,
+            weapon,
+            attacker,
+            part: self.part,
+            ray: self.ray,
+            height: None,
+            aim: None,
+            from: None,
+            struck_as: self.struck_as,
+        }
     }
 }
 

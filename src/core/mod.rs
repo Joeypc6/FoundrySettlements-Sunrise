@@ -770,6 +770,8 @@ pub struct Hit {
     pub from: Option<Vec3>,
     /// The attacker's top against the victim's height (1.0: level and the same size), if known.
     pub height: Option<f32>,
+    /// The damage type rolled when the strike was captured; None: the source and weapon tell it.
+    pub struck_as: Option<String>,
 }
 
 /// A living thing near the camp, as the camp sees it.
