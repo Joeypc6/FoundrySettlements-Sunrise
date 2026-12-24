@@ -133,12 +133,12 @@ pub fn hurt(host: &mut dyn ServerHost, id: u32) {
     };
     let was_down = is_down(host, entity);
     let mut wounds = read(host, entity).unwrap_or_default();
-    for (by, hit) in hits {
+    for (by, ray, hit) in hits {
         let height = (by > 0).then_some(by).and_then(|by| {
             let attacker = host.entity(by)?.bounding_box(&*host)?;
             standing_height(attacker, entity.bounding_box(&*host)?)
         });
-        wounds.strike(&mut next_rng(), hit.amount, max, hit.kind, height);
+        wounds.strike(&mut next_rng(), hit.amount, max, hit.kind, height, ray);
     }
     settle(host, entity, &mut wounds, was_down);
 }

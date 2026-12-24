@@ -5,7 +5,7 @@
 
 use super::bionics::{self, Tier};
 use super::armour_data::ArmourEntry;
-use super::body::{Blow, Body, DAMAGE_SCALE, Damage, Death, HitKind, Kind, Rng, Side, State, damage_kind, height_weight};
+use super::body::{Blow, Body, DAMAGE_SCALE, FLAME_BURN, Damage, Death, HitKind, Kind, Rng, Side, State, damage_kind, height_weight};
 use super::damage_types::ArmourCategory;
 use super::garments::Garment;
 use super::Hit;
@@ -253,6 +253,9 @@ pub(crate) fn apply_hit_profiled(body: &mut Body, rng: &mut Rng, hit: &Hit, armo
             }
             if let Some(first) = blows.first_mut() {
                 body.destroy_or_crack(rng, first, destroy);
+            }
+            if hit.ray.is_some_and(|r| r.burning) && !body.is_missing(outer) {
+                blows.push(body.hurt_ctx(outer, FLAME_BURN * DAMAGE_SCALE, super::body::Damage::Burn, ctx));
             }
         }
     }

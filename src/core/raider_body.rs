@@ -5,6 +5,7 @@
 use super::Hit;
 use super::body::{Body, Damage, HitKind, Rest, Rng};
 use super::body_armour::apply_hit_kind;
+use super::hitboxes::HitRay;
 use serde::{Deserialize, Serialize};
 
 /// The vanilla health a colonist's body stands for; a tougher raider's blows are scaled down to it.
@@ -37,6 +38,7 @@ impl Wounds {
         max_health: f32,
         kind: Damage,
         height: Option<f32>,
+        ray: Option<HitRay>,
     ) {
         if !(amount > 0.0 && amount.is_finite() && max_health > 0.0) {
             return;
@@ -49,7 +51,7 @@ impl Wounds {
             weapon: None,
             attacker: None,
             part: None,
-            ray: None,
+            ray,
             height,
             aim: None,
             from: None,

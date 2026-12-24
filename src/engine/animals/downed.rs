@@ -6,7 +6,7 @@ use crate::core::animals::knock::{
 };
 use crate::core::animals::{Settings, TAG_CORPSE, TAG_DOWNED};
 use crate::core::animals::rescue::rest_bonus;
-use crate::core::body::{Damage, HitKind, damage_kind};
+use crate::core::body::{Damage, FLAME_BURN, HitKind, damage_kind};
 use crate::core::damage_types::ArmourCategory;
 use crate::core::health::{CreatureBody, GOLEM, HitOutcome, DEEP_MARK_HP, MARK_BURN, MARK_CUT, MARK_FROST};
 use crate::engine::state::{State, try_with_state};
@@ -55,6 +55,8 @@ struct BodyHit {
     part: Option<String>,
     /// The attacking entity's id, 0 or less for none.
     by: i32,
+    /// A burning arrow: it burns the struck part too.
+    burning: bool,
     /// Ticks of levels that did not hold the mob.
     misses: u8,
 }
@@ -70,6 +72,8 @@ fn later(mut hit: BodyHit) -> Option<BodyHit> {
 static AIR_ITEM: RwLock<Option<ItemKey>> = RwLock::new(None);
 static LAST_BLUNT: Mutex<Option<HashMap<u32, bool>>> = Mutex::new(None);
 static PENDING_PARTS: Mutex<Option<HashMap<u32, String>>> = Mutex::new(None);
+/// Animals a burning arrow is about to strike.
+static FLAMING: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 static LOW_HEALTH: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
 static BODY_HITS: Mutex<Vec<BodyHit>> = Mutex::new(Vec::new());
 static FORCED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
@@ -259,6 +263,14 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
     let level = host.entity(target_id).and_then(|e| e.level(&*host));
     crate::engine::hitscan::debug::record_animal(level, target, shape, size, part);
     record_part(target_id, part);
+    let burning = host.entity(event.projectile).and_then(|proj| proj.is_on_fire(&*host)) == Some(true);
+    let mut flaming = FLAMING.lock().unwrap_or_else(|e| e.into_inner());
+    let flaming = flaming.get_or_insert_with(HashSet::new);
+    if burning && flaming.len() < MAP_CAP {
+        flaming.insert(target_id);
+    } else {
+        flaming.remove(&target_id);
+    }
 }
 
 /// Marks an entity's next lethal blow as forced death (no knock-out roll); called by A2's `corpse::mark_kill`.
@@ -522,6 +534,13 @@ fn strike(body: &mut CreatureBody, kind: HitKind, damage: f32, blunt: bool, part
     Some((body.hit_spread_at(part, damage, sharp, spread, height, seed)?, sharp))
 }
 
+/// A burning arrow's burn on the part it struck; whether it killed.
+fn scorch(body: &mut CreatureBody, part: &str, seed: u64) -> bool {
+    let Some(outcome) = body.hit_spread(Some(part), FLAME_BURN, false, 0.0, seed ^ 1) else { return false };
+    body.mark(MARK_BURN, false, &outcome.part);
+    outcome.vital_killed
+}
+
 /// Marks the part the hit would have hurt and leaves the body unhurt. Whether it left a mark.
 fn mark_only(body: &mut CreatureBody, kind: HitKind, hit: &BodyHit, height: Option<f32>, seed: u64) -> bool {
     let Some((outcome, sharp)) = strike(&mut body.clone(), kind, hit.damage, hit.blunt, hit.part.as_deref(), height, seed) else { return false };
@@ -545,6 +564,7 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     }
     let blunt = take_blunt(id);
     let part = take_part(id).filter(|_| is_aimed_damage(event.source.damage_type, event.source.causing, event.source.direct));
+    let burning = crate::core::short(event.source.damage_type) == "arrow" && FLAMING.lock().unwrap_or_else(|e| e.into_inner()).as_mut().is_some_and(|s| s.remove(&id));
     let dmg = event.container.health_damage();
     let causing = level.causing();
     let attacker = causing.as_ref().and_then(|c| c.kind());
@@ -552,7 +572,7 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     {
         let mut hits = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         if hits.len() < MAP_CAP {
-            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, blunt, part, by: event.source.causing, misses: 0 });
+            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, blunt, part, by: event.source.causing, burning, misses: 0 });
         }
     }
     let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return };
@@ -825,10 +845,13 @@ fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &
             }
             continue;
         }
-        let Some((outcome, sharp)) = strike(body, kind_of_hit, hit.damage, hit.blunt, hit.part.as_deref(), height, seed) else { continue };
+        let Some((mut outcome, sharp)) = strike(body, kind_of_hit, hit.damage, hit.blunt, hit.part.as_deref(), height, seed) else { continue };
         let mark = wound_mark(&hit.source, sharp);
         if mark != 0 {
             body.mark(mark, outcome.damage >= DEEP_MARK_HP, &outcome.part);
+        }
+        if hit.burning {
+            outcome.vital_killed |= scorch(body, &outcome.part, seed);
         }
         let bleeding = body.bleed_rate() > 0.0 || body.blood_loss > 0.0;
         set_bleeding(id, bleeding);
@@ -941,7 +964,7 @@ mod tests {
 
     #[test]
     fn a_hit_on_a_mob_of_another_level_waits_and_is_given_up_after_a_while() {
-        let mut hit = BodyHit { entity: 1, damage: 2.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: None, by: 0, misses: 0 };
+        let mut hit = BodyHit { entity: 1, damage: 2.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: None, by: 0, burning: false, misses: 0 };
         for misses in 1..=MAX_MISSES {
             hit = later(hit).expect("still waiting");
             assert_eq!((hit.entity, hit.damage, hit.misses), (1, 2.0, misses));
@@ -1056,7 +1079,7 @@ mod damage_model_tests {
 
     #[test]
     fn a_hit_in_another_level_marks_the_part_and_hurts_nothing() {
-        let hit = BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: Some("torso".into()), by: 0, misses: 0 };
+        let hit = BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: Some("torso".into()), by: 0, burning: false, misses: 0 };
         let (whole, mut marked) = (cow(), cow());
         assert!(mark_only(&mut marked, swing("minecraft:iron_sword"), &hit, None, 7));
         assert_ne!(marked, whole);
@@ -1064,6 +1087,14 @@ mod damage_model_tests {
             part.marks = 0;
         }
         assert_eq!(marked, whole, "only the mark differs");
+    }
+
+    #[test]
+    fn a_burning_arrow_burns_the_part_it_struck() {
+        let mut burnt = cow();
+        assert!(!scorch(&mut burnt, "torso", 3));
+        let torso = burnt.parts.iter().find(|p| p.name == "torso").unwrap();
+        assert!(torso.damage > 0.0 && torso.marks & MARK_BURN != 0);
     }
 
     #[test]

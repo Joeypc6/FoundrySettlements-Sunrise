@@ -69,6 +69,8 @@ pub struct HitRay {
     pub local_dir: [f32; 3],
     pub cos_angle: f32,
     pub direct: bool,
+    /// The projectile was on fire: it burns the struck part too.
+    pub burning: bool,
 }
 
 impl HitRay {
@@ -80,6 +82,7 @@ impl HitRay {
             local_dir: [0.0, 0.0, -1.0],
             cos_angle: 0.0,
             direct: false,
+            burning: false,
         }
     }
 }
@@ -424,6 +427,7 @@ fn build_hit_ray(boxes: &[PartBox], pose: Pose, l_origin: [f32; 3], l_dir: [f32;
         local_dir: l_dir,
         cos_angle,
         direct: true,
+        burning: false,
     })
 }
 

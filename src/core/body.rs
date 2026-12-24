@@ -23,6 +23,8 @@ pub const NS: &str = "foundry_settlements";
 pub const ROT_DAYS: f32 = 4.0;
 /// Vanilla damage is multiplied by this before it reaches a body: 20 hit points are 60 body points.
 pub const DAMAGE_SCALE: f32 = 3.0;
+/// The vanilla damage a burning arrow adds, as a burn on the part it struck.
+pub const FLAME_BURN: f32 = 2.0;
 /// Open wounds of this many hit points leave no health (BP1: 20 vanilla hit points x [`DAMAGE_SCALE`]).
 pub const LOAD_FOR_ZERO: f32 = 60.0;
 /// Below this consciousness a person is down (the colony sim: 30%).
