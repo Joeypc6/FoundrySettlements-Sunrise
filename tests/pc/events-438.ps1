@@ -52,29 +52,46 @@ Ctl wait 100 | Out-Null
 # Good: supply crates.
 Camera 0.5 104 -8.5 0 15
 Note (Say 'foundry event fire supply_crates')
-$falling = @()
-foreach ($poll in 1..30) {
-    $falling = @((Ctl entities 64 minecraft:falling_block | ConvertFrom-Json).entities)
-    if ($falling.Count) { break }
-    Ctl wait 2 | Out-Null
+# `Ctl entities` lists only mobs, items and orbs: falling blocks and bolts are read from the server.
+function Entity-Pos([string] $type) {
+    try {
+        $said = (Cmd "data get entity @e[type=minecraft:$type,limit=1] Pos").chat -join ' '
+        if ($said -match '\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]') { return , @([double]$Matches[1], [double]$Matches[2], [double]$Matches[3]) }
+    } catch { }
 }
-if ($falling.Count) { Aim 0.5 104 -8.5 $falling[0].pos }
-Note "falling crates seen: $($falling.Count)"
-$checks['crates fall from the sky'] = $falling.Count -ge 1
+$falling = $null
+foreach ($poll in 1..60) {
+    $falling = Entity-Pos 'falling_block'
+    if ($falling) { break }
+}
+if ($falling) { Aim 0.5 104 -8.5 $falling }
 Evidence-Shot '10-crates-falling'
+Note "falling crate seen at: $falling"
+$checks['crates fall from the sky'] = $null -ne $falling
 $checks['crates letter'] = Letter 'Supply crates have fallen'
-Ctl wait 100 | Out-Null
+# A landed crate is filled on the first pass after its fall time.
+Ctl wait 300 | Out-Null
 $found = Ctl find-block minecraft:barrel 64 | ConvertFrom-Json
 Note "barrels: $($found | ConvertTo-Json -Compress -Depth 4)"
 $spots = @($found.nearest | ForEach-Object { , @($_.pos) })
 $checks['three or more barrels land'] = [int] $found.count -ge 3
-if ($spots.Count) {
-    $spot = $spots[0]
+$full = 0
+foreach ($spot in $spots) {
     $held = try { (Cmd "data get block $($spot[0]) $($spot[1]) $($spot[2]) Items").chat -join ' ' } catch { "$_" }
     Note "barrel contents: $held"
-    $checks['a barrel holds loot'] = $held -match 'minecraft:\w+'
+    if ($held -match 'minecraft:\w+') { $full++ }
+}
+$checks['every barrel holds loot'] = $spots.Count -gt 0 -and $full -eq $spots.Count
+if ($spots.Count) {
+    $spot = $spots[0]
     Aim ($spot[0] + 0.5) 103 ($spot[2] - 5.5) @(($spot[0] + 0.5), ($spot[1] + 0.5), ($spot[2] + 0.5))
     Evidence-Shot '11-barrels'
+    # What the player finds: the open barrel.
+    Go ($spot[0] + 0.5) 101 ($spot[2] + 0.5) 0 90
+    Ctl interact $spot[0] $spot[1] $spot[2] up | Out-Null
+    Ctl wait 10 | Out-Null
+    Evidence-Shot '12-barrel-open'
+    try { Ctl close | Out-Null } catch { Note "close: $_" }
 }
 
 # Bad: crop blight takes one wheat at once, its marked neighbours after about a minute.
@@ -95,24 +112,24 @@ Evidence-Shot '21-blight-later'
 # Weather: lightning storm. A bolt lives a few ticks: find the storm with the first one, photograph a later one.
 Camera 0.5 106 -8.5 0 10
 Note (Say 'foundry event fire lightning_storm')
-function Next-Bolt([int] $polls) {
-    foreach ($poll in 1..$polls) {
-        $bolt = @((Ctl entities 96 minecraft:lightning_bolt | ConvertFrom-Json).entities)
-        if ($bolt.Count) { return , @($bolt[0].pos) }
-        Ctl wait 2 | Out-Null
+# A pass runs every second and a bolt lasts under one, so ask again and again for up to $seconds.
+function Next-Bolt([int] $seconds) {
+    $end = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $end) {
+        $bolt = Entity-Pos 'lightning_bolt'
+        if ($bolt) { return , $bolt }
     }
 }
-$first = Next-Bolt 200
+$first = Next-Bolt 40
 $checks['storm letter'] = Letter 'A lightning storm is gathering'
 Note "first bolt: $first"
 $checks['lightning strikes'] = $null -ne $first
 if ($first) {
     Aim 0.5 106 -8.5 @($first[0], ($first[1] + 6), $first[2])
-    Ctl wait 20 | Out-Null
     $seen = 0
     foreach ($i in 0..3) {
-        $next = Next-Bolt 150
-        if ($next) { Evidence-Shot "30-storm-$seen"; Note "bolt at $next"; $seen++; Ctl wait 20 | Out-Null }
+        $next = Next-Bolt 20
+        if ($next) { Evidence-Shot "30-storm-$seen"; Note "bolt at $next"; $seen++ }
     }
     $checks['a later strike is photographed'] = $seen -ge 1
 }
@@ -135,4 +152,4 @@ $checks['season line'] = $list -match 'Season: \w+, day \d+ of \d+'
 
 foreach ($k in $checks.Keys) { Note ("EVENTS438 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)
-# Check by eye: 10/11 falling crates and barrels; 20 blight marks; 30 strikes; 40 the three events and their letters.
+# Check by eye: 10 to 12 falling crate, barrels and loot; 20 blight marks; 30 strikes; 40 the three events and their letters.
