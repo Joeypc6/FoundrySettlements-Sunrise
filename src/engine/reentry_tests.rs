@@ -29,8 +29,8 @@
 //! | hurt, lethal or protected                        | `living_damage_post`, then `living_death` (`finish_mob_damage_at`) |
 //! | kill of a mob                                    | `living_death` only (`mob_die`)                  |
 //! | `set_health`                                     | none: no heal or damage hook runs; death comes on a later tick |
-//! | a player's place                                 | `right_click_block`, the `use_item_on_block` phase (the fireplace's `use_item_on`), `entity_place`, `set_placed_by` of hut and town hall |
-//! | the crew's use of a block                        | `right_click_block`, `use_item_on_block`, `block_use_without_item` (hut, town hall, fireplace, fabrication bench) |
+//! | a player's place                                 | `right_click_block`, the `use_item_on_block` phase (the fireplace's `use_item_on`), `entity_place`, `set_placed_by` of hut, town hall and building terminal |
+//! | the crew's use of a block                        | `right_click_block`, `use_item_on_block`, `block_use_without_item` (hut, town hall, fireplace, fabrication bench, building terminal) |
 //! | a player's, the crew's or a carrier's break      | `break_block` (carrier_transfers `player_break_block`) |
 //! | a player opens / closes a menu                   | `container_opened` / `player_container_close`: the integrated host included, never a menu this mod opens |
 //! | a LAN guest's press of a window button          | `menu_button_valid`, then `menu_button` (the drawn windows; `engine/window.rs`) |
@@ -152,6 +152,8 @@ enum Hook {
     MenuButton,
     HutSetPlacedBy,
     HallSetPlacedBy,
+    TerminalSetPlacedBy,
+    TerminalUseWithoutItem,
     HutUseWithoutItem,
     HallUseWithoutItem,
     FireplaceUseItemOn,
@@ -251,7 +253,7 @@ enum Hook {
     CaravanLoad,
 }
 
-const ALL_HOOKS: [Hook; 103] = [
+const ALL_HOOKS: [Hook; 105] = [
     Hook::DraftRightClick,
     Hook::DraftUseItemOn,
     Hook::DraftEntityInteract,
@@ -269,6 +271,8 @@ const ALL_HOOKS: [Hook; 103] = [
     Hook::MenuButton,
     Hook::HutSetPlacedBy,
     Hook::HallSetPlacedBy,
+    Hook::TerminalSetPlacedBy,
+    Hook::TerminalUseWithoutItem,
     Hook::HutUseWithoutItem,
     Hook::HallUseWithoutItem,
     Hook::FireplaceUseItemOn,
@@ -429,6 +433,11 @@ impl Hook {
             }
             Hook::HallSetPlacedBy => {
                 let _ = townhall::hall_core(PLAYER, POS);
+            }
+            // Held: the terminal joins when next used, and the use opens nothing.
+            Hook::TerminalSetPlacedBy => super::net_terminal::placed_core(POS),
+            Hook::TerminalUseWithoutItem => {
+                assert_eq!(super::net_terminal::use_core(PLAYER, POS).is_none(), held());
             }
             // The warden's desk check, then the hut's workplace for the hut window: nothing opens while held.
             Hook::HutUseWithoutItem => {
@@ -791,11 +800,11 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::SetHealth => &[],
         Op::SetBlock => &[Hook::BlockChanged, Hook::PowerBlockChanged],
         // `right_click_block`, then the `use_item_on_block` phase, then `entity_place` and `set_placed_by`.
-        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy],
+        Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy, Hook::TerminalSetPlacedBy],
         // `player_break_block` (a player's, the crew's fake player's, a carrier's).
         Op::PlayerBreak | Op::CrewBreak | Op::CarrierBreak => &[Hook::BreakBlock, Hook::InfestBreakBlock, Hook::BatteryBreakBlock, Hook::BlockChanged, Hook::BlockDrops, Hook::InfestBlockDrops],
         // The crew's click: `right_click_block`, `use_item_on_block`, `block_use_without_item`.
-        Op::CrewUse => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::PowerRightClick, Hook::BatteryRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem, Hook::ButcherUseWithoutItem, Hook::VaultState],
+        Op::CrewUse => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::PowerRightClick, Hook::BatteryRightClick, Hook::FireplaceUseItemOn, Hook::HutUseWithoutItem, Hook::HallUseWithoutItem, Hook::FireplaceUseWithoutItem, Hook::BenchUseWithoutItem, Hook::ButcherUseWithoutItem, Hook::VaultState, Hook::TerminalUseWithoutItem],
         // Every player, the integrated host included; never a menu this mod opens.
         Op::GuestOpenMenu => &[Hook::ContainerOpened],
         Op::GuestCloseMenu => &[Hook::PlayerContainerClose],

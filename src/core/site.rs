@@ -158,6 +158,7 @@ impl Camp {
             let neighbours: Vec<(Pos, Pos)> = self.orders.iter().filter(|o| !o.ghosts && o.origin != order.origin).map(BuildOrder::plot).collect();
             let theirs = |p: Pos| {
                 wanted.contains(&p)
+                    || self.keeps_terminal(p)
                     || neighbours.iter().any(|b| super::camp::overlaps(*b, (p, p)))
                     || self.zones.iter().any(|z| z.kind == ZoneKind::Restricted && z.contains(p))
             };

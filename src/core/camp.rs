@@ -770,6 +770,10 @@ pub struct Runtime {
     pub worn_converters: Vec<Pos>,
     /// Whether AE2 is installed (set by the engine each tick).
     pub ae2: bool,
+    /// NET7: the hub's grid is working (set by the engine each tick).
+    pub net_online: bool,
+    /// NET10: huts with no free floor cell for a terminal, and when to look again.
+    pub net_retry: HashMap<Pos, u64>,
     /// Litter for cleaners: cobwebs and snow on floors, with the block id.
     pub litter: Vec<(Pos, String)>,
     /// Works of art standing in the camp.
@@ -1340,6 +1344,9 @@ pub struct Camp {
     pub caravan_draft: Option<super::caravan::CaravanDraft>,
     #[serde(skip)]
     pub caravan_report: Option<super::caravan::CaravanId>,
+    /// NET10: the colony's building terminals.
+    #[serde(default, skip_serializing_if = "super::net_hub::NetHub::is_empty")]
+    pub net: super::net_hub::NetHub,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -1533,6 +1540,7 @@ impl Camp {
             next_caravan_id: 0,
             caravan_draft: None,
             caravan_report: None,
+            net: Default::default(),
             rt: Runtime::default(),
         }
     }
@@ -3163,6 +3171,7 @@ impl Camp {
         self.plan_diet(w, now);
         self.plan_needs(now);
         self.plan_electrician(w, &mut board);
+        self.plan_net(w);
         self.plan_battery_swaps(w, &mut board);
         self.plan_revivals(w, &mut board);
         super::caravan::plan(self, w, &mut board);
