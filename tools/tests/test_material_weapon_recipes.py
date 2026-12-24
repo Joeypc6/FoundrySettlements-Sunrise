@@ -149,7 +149,7 @@ class MaterialWeaponRecipes(unittest.TestCase):
         self.assertEqual(found, PINNED_TAGS)
 
     def test_weapon_uses_the_material_factor_of_its_first_damage_type(self):
-        for name, damage in (('gold_breach_axe', 7.5 * 0.75), ('gold_axe', 15 * 0.75), ('gold_club', 12)):
+        for name, damage in (('gold_breach_axe', 7.5 * 0.75), ('gold_axe', 15 * 0.75), ('gold_club', 14)):
             item = json.loads((DATA / 'sunrise/item' / f'{name}.json').read_text(encoding='utf-8'))
             amount = item['components']['minecraft:attribute_modifiers'][0]['amount']
             self.assertAlmostEqual(amount + 1, 6 * damage / 23, places=5)
@@ -157,7 +157,7 @@ class MaterialWeaponRecipes(unittest.TestCase):
     def test_blunt_weapon_stats_follow_the_formula(self):
         for material in ('steel', 'plasteel', 'uranium', 'jade', 'gold'):
             factor = json.loads((DATA / 'foundry_materials' / f'{material}.json').read_text(encoding='utf-8'))
-            for weapon, damage, penetration, cooldown in (('club', 12, 0.188, 40), ('mace', 15.7, 0.21, 40), ('warhammer', 20, 0.258, 52)):
+            for weapon, damage, penetration, cooldown in (('club', 14, 0.188, 40), ('mace', 15.7, 0.21, 40), ('warhammer', 20, 0.258, 52)):
                 profile = json.loads((DATA / 'foundry_weapons' / f'{weapon}.json').read_text(encoding='utf-8'))
                 self.assertEqual((profile['damage_type'], profile['damage'], profile['penetration'], profile['cooldown_ticks']), ('foundry_settlements:blunt', damage, penetration, cooldown))
                 components = json.loads((DATA / 'sunrise/item' / f'{material}_{weapon}.json').read_text(encoding='utf-8'))['components']
