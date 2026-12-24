@@ -80,7 +80,10 @@ Cmd 'gamemode creative' | Out-Null
 
 # A civilian of Home shelters while the attack is on, and the owner can rally.
 Go 0 -60 0
+# The name may carry a badge, so the newcomer is marked as the one colonist without the old tag.
+Try-Cmd 'tag @e[type=foundry_settlements:colonist] add fs_old'
 $joined = Say 'foundry recruit'
+Try-Cmd 'tag @e[type=foundry_settlements:colonist,tag=!fs_old] add fs_home'
 if ($joined -match '(\w+) joined') {
     $civilian = $Matches[1]
     Ctl wait 100 | Out-Null
@@ -92,6 +95,5 @@ Go 0 -52 -14 0 30
 Shot 'pvp85-boss-bar-and-flags'
 
 # With every attacker dead the party is beaten and the defender hears it. Home's own civilian is spared.
-$spare = if ($civilian) { ",name=!$civilian" } else { '' }
-Try-Cmd "kill @e[type=foundry_settlements:colonist$spare]"
+Try-Cmd 'kill @e[type=foundry_settlements:colonist,tag=!fs_home]'
 Result 'the defender is told the raiders leave with nothing' (Seen 'leaving with nothing' 90)
