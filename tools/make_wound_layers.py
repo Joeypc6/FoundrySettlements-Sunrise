@@ -4,6 +4,7 @@ Decals sit on whole texels of a body part. A decal's canvas is 2x2 (tiny: finger
 or 6x6 (large: torso); a bleeding one has rows for the run of blood under it, a halo two texels more all round.
 Frost and bandage are 16x16 tiles wrapped round a part: their first and last rows are the ragged or hemmed ends.
 Colours come from limbs.png, limbs_gore.png and ice_box_frost.png. Safe to run again: same bytes.
+It also writes src/engine/wound_runs.rs, the texels of every run of blood, so a drop leaves one that shows.
 The contact sheets are drawn by tools/render_injuries.py."""
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'assets/foundry_settlements/textures/entity/citizen/wounds'
+RUNS = ROOT / 'src/engine/wound_runs.rs'
 
 GASH, BLOOD, RAW, FLESH = (90, 16, 16), (110, 20, 20), (150, 40, 40), (180, 68, 60)
 BLISTER = (214, 120, 98)
@@ -28,6 +30,8 @@ DEEP_BURN = {'1': RAW, '2': SOOT, '3': CHAR, '4': BLOOD}
 SINGED = {'1': SINGE, '2': SCORCH, '3': CHAR}
 CHARRED = {'1': SCORCH, '2': CHAR, '3': RAW}
 SCAR = {'1': SCAR_LIT, '2': SCAR_DIM}
+# Without gore a burn only tints the skin, which shows through.
+FAINT_BURN = {'1': (*SCAR_DIM, 88), '2': (*SCAR_LIT, 70), '3': (*SCAR_DIM, 120)}
 
 DECALS = {
     'cut_skin': (CUT, {
@@ -127,15 +131,19 @@ def paint(rows, colours):
         assert len(row) == len(rows[0]), rows
         for x, key in enumerate(row):
             if key != '.':
-                im.putpixel((x, y), (*colours[key], 255))
+                tone = colours[key]
+                im.putpixel((x, y), tone if len(tone) == 4 else (*tone, 255))
     return im
 
 
-def halo(size, severe):
-    """Inflamed skin: angry red round the wound, paler where it spreads, over what the skin shows."""
+def halo(size, severe, gore=True):
+    """Inflamed skin: angry red round the wound, paler where it spreads, over what the skin shows; without gore one faint, smaller tone."""
     w, h = (v + 2 * HALO for v in CANVAS[size])
     near, spread = ((178, 40, 40, 185), (206, 76, 62, 150)) if severe else ((200, 80, 68, 130), (214, 118, 100, 95))
     core, reach = (0.7, 1.0) if severe else (0.42, 0.74)
+    if not gore:
+        near, spread = ((*SCAR_DIM, 96), (*SCAR_LIT, 64)) if severe else ((*SCAR_DIM, 64), (*SCAR_LIT, 48))
+        core, reach = (0.5, 0.8) if severe else (0.3, 0.62)
     im = Image.new('RGBA', (w, h))
     for y in range(h):
         for x in range(w):
@@ -194,12 +202,28 @@ def sprites():
                 im = paint(shape.split(), colours)
                 assert im.size == (w, h + (RUN[size] if name.startswith('bleed') else 0)), (name, size, i, im.size)
                 out[f'{name}_{size}_{i}'] = im
+    for size, shapes in DECALS['burn_skin'][1].items():
+        for i, shape in enumerate(shapes):
+            out[f'burn_faint_{size}_{i}'] = paint(shape.split(), FAINT_BURN)
     for size in CANVAS:
         out[f'infection_mild_{size}'] = halo(size, False)
         out[f'infection_severe_{size}'] = halo(size, True)
+        out[f'infection_faint_mild_{size}'] = halo(size, False, gore=False)
+        out[f'infection_faint_severe_{size}'] = halo(size, True, gore=False)
     out['frost_mild'], out['frost_severe'], out['bandage'] = frost(False), frost(True), bandage()
     out['pad'] = paint(['1112', '1223'], {'1': LINEN, '2': WEAVE, '3': HEM})
     return out
+
+
+def runs(made):
+    """The texels of each run of blood as Rust: a byte a row, the lowest bit its first column."""
+    lines = ['//! Made by `tools/make_wound_layers.py`: the texels each run of blood fills, a byte a row, the lowest bit its first column.', '',
+             '#[rustfmt::skip]', 'pub(super) const RUNS: &[(&str, &[u8])] = &[']
+    for name, im in sorted(made.items()):
+        if name.startswith('bleed'):
+            rows = [sum(1 << x for x in range(im.width) if im.getpixel((x, y))[3]) for y in range(im.height)]
+            lines.append(f'    ("{name}", &{rows}),')
+    return '\n'.join([*lines, '];', ''])
 
 
 def main():
@@ -210,6 +234,7 @@ def main():
             old.unlink()
     for name, im in made.items():
         im.save(OUT / f'{name}.png')
+    RUNS.write_bytes(runs(made).encode())
     print(f'{len(made)} sprites')
 
 

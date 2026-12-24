@@ -81,6 +81,7 @@ pub(super) enum Spot {
     Belly,
     LeftArm,
     RightArm,
+    Neck,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,7 +93,7 @@ pub(super) struct Clutch {
 
 /// The worst held area of a colonist's open wounds; scars and leg wounds hold nothing.
 pub(super) fn clutch(wounds: &[u16]) -> Option<Clutch> {
-    let mut pain = [0.0f32; 4];
+    let mut pain = [0.0f32; 5];
     for wound in wounds.iter().filter_map(|&raw| WoundWire::decode(raw)) {
         if wound.kind == WireKind::Scar {
             continue;
@@ -103,17 +104,18 @@ pub(super) fn clutch(wounds: &[u16]) -> Option<Clutch> {
             Torso => 1,
             LeftArm | LeftHand | LeftFinger => 2,
             RightArm | RightHand | RightFinger => 3,
+            Neck => 4,
             LeftLeg | RightLeg | LeftFoot | RightFoot | LeftToe | RightToe => continue,
         };
         pain[spot] += if wound.severe { 2.0 } else { 1.0 } * if wound.tended { 0.5 } else { 1.0 };
     }
     let mut best = 0;
-    for i in 1..4 {
+    for i in 1..5 {
         if pain[i] > pain[best] {
             best = i;
         }
     }
-    (pain[best] > 0.0).then(|| Clutch { spot: [Spot::Head, Spot::Belly, Spot::LeftArm, Spot::RightArm][best], strength: (pain[best] / 4.0).min(1.0) })
+    (pain[best] > 0.0).then(|| Clutch { spot: [Spot::Head, Spot::Belly, Spot::LeftArm, Spot::RightArm, Spot::Neck][best], strength: (pain[best] / 4.0).min(1.0) })
 }
 
 /// Health lost to what leaves no wound still shows: a hand on the belly from a quarter lost.
@@ -126,10 +128,16 @@ pub(super) fn clutch_arm(spot: Spot) -> (bool, [f32; 3]) {
     match spot {
         Spot::Head => (true, [-2.4, 0.55, 0.0]),
         Spot::Belly => (true, [-0.85, 0.75, 0.0]),
-        Spot::LeftArm => (false, [-1.3, -1.05, 0.0]),
-        Spot::RightArm => (true, [-1.3, 1.05, 0.0]),
+        Spot::LeftArm => (false, [-1.3, -1.6, 0.0]),
+        Spot::RightArm => (true, [-1.3, 1.6, 0.0]),
+        Spot::Neck => (true, [-1.9, 1.4, 0.0]),
     }
 }
+
+/// How far a shoulder comes in and forward, in texels, for its hand to reach the other arm.
+const REACH: [f32; 2] = [1.5, 1.5];
+/// How an arm hangs while the other hand holds it.
+const HELD: [f32; 3] = [-0.3, 0.0, 0.0];
 
 /// How far a held wound bends the upper body forward, in radians.
 fn hunch(strength: f32) -> f32 {
@@ -178,21 +186,35 @@ pub(super) fn put_back(root: &mut ModelPart, places: &[[f32; 3]]) {
     }
 }
 
-/// The arm between its walking swing and the hold: at the wound even for a small one, swinging less with more pain.
+/// How much of the hold an arm takes: at the wound even for a small one, swinging less with more pain.
+fn grip(strength: f32) -> f32 {
+    0.8 + 0.2 * if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// The arm between its walking swing and the hold.
 pub(super) fn clutch_rotation(current: [f32; 3], target: [f32; 3], strength: f32) -> [f32; 3] {
-    let t = 0.8 + 0.2 * if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 0.0 };
+    let t = grip(strength);
     std::array::from_fn(|i| current[i] + (target[i] - current[i]) * t)
 }
 
-/// Holds the wound with one arm; a missing or unusable arm holds nothing.
+/// Holds the wound with one arm; a missing or unusable one holds nothing. [`put_back`] returns the shoulder.
 pub(super) fn apply_clutch(root: &mut ModelPart, hold: Option<Clutch>, can_use: impl Fn(bool) -> bool) {
     let Some(hold) = hold else { return };
     let (left, target) = clutch_arm(hold.spot);
     if !can_use(left) {
         return;
     }
-    if let Some(arm) = root.get_child_mut(if left { "left_arm" } else { "right_arm" }) {
+    let across = matches!(hold.spot, Spot::LeftArm | Spot::RightArm);
+    let (holding, held) = if left { ("left_arm", "right_arm") } else { ("right_arm", "left_arm") };
+    if let Some(arm) = root.get_child_mut(holding) {
         [arm.x_rot, arm.y_rot, arm.z_rot] = clutch_rotation([arm.x_rot, arm.y_rot, arm.z_rot], target, hold.strength);
+        if across {
+            arm.x += if left { -REACH[0] } else { REACH[0] } * grip(hold.strength);
+            arm.z -= REACH[1] * grip(hold.strength);
+        }
+    }
+    if let Some(arm) = root.get_child_mut(held).filter(|_| across) {
+        [arm.x_rot, arm.y_rot, arm.z_rot] = clutch_rotation([arm.x_rot, arm.y_rot, arm.z_rot], HELD, hold.strength);
     }
     hinge(root, [hunch(hold.strength), 0.0, 0.0]);
 }
@@ -441,7 +463,7 @@ mod injury_tests {
     #[test]
     fn upper_body_wounds_are_held_and_legs_and_scars_are_not() {
         use VisiblePart::*;
-        for (part, spot) in [(Head, Spot::Head), (Jaw, Spot::Head), (Torso, Spot::Belly), (LeftHand, Spot::LeftArm), (RightArm, Spot::RightArm)] {
+        for (part, spot) in [(Head, Spot::Head), (Jaw, Spot::Head), (Torso, Spot::Belly), (LeftHand, Spot::LeftArm), (RightArm, Spot::RightArm), (Neck, Spot::Neck)] {
             assert_eq!(clutch(&[wound(part, WireKind::Cut, false, false)]).map(|c| c.spot), Some(spot));
         }
         assert_eq!(clutch(&[wound(LeftLeg, WireKind::Bleeding, true, false)]), None);
@@ -544,9 +566,52 @@ mod injury_tests {
             assert!(head[1] < 1.0 && head[2] < -4.0 && head[0].abs() < 4.0, "{head:?}");
             let belly = hand(Spot::Belly);
             assert!(belly[0].abs() < 3.0 && (4.0..12.0).contains(&belly[1]) && belly[2] < -2.0, "{belly:?}");
-            // Across the chest, on the upper half of the other arm.
-            let (left, right) = (hand(Spot::LeftArm), hand(Spot::RightArm));
-            assert!(left[0] > 1.0 && right[0] < -1.0 && left[1] < 8.0 && right[1] < 8.0 && left[2] < -3.0, "{left:?} {right:?}");
+            // Flat on the collar, which is at the top of the body: the hand is four texels thick.
+            let neck = hand(Spot::Neck);
+            assert!(neck[0].abs() < 5.0 && neck[1].abs() < 2.5 && neck[2] < -2.5 && neck[2] > -5.0, "{neck:?}");
+        }
+    }
+
+    /// The share of the holding hand's box that is inside the other arm's box.
+    fn on_the_other_arm(root: &ModelPart, spot: Spot, width: f32) -> f32 {
+        let (holding, held) = if clutch_arm(spot).0 { ("left_arm", "right_arm") } else { ("right_arm", "left_arm") };
+        let (hand, arm) = (root.get_child(holding).unwrap(), root.get_child(held).unwrap());
+        let across = |left: bool, share: f32| if left { -1.0 + share * width } else { 1.0 - share * width };
+        let turned = matrix([arm.x_rot, arm.y_rot, arm.z_rot]);
+        let mut inside = 0;
+        for i in 0..1000 {
+            let [a, b, c] = [i % 10, i / 10 % 10, i / 100].map(|n| (n as f32 + 0.5) / 10.0);
+            let p = in_model(hand, [across(holding == "left_arm", a), 7.0 + 3.0 * b, -2.0 + 4.0 * c]);
+            let off = [p[0] - arm.x, p[1] - arm.y, p[2] - arm.z];
+            let local: [f32; 3] = std::array::from_fn(|k| (0..3).map(|j| turned[j][k] * off[j]).sum());
+            let x = if held == "left_arm" { local[0] + 1.0 } else { 1.0 - local[0] };
+            inside += usize::from((0.0..=width).contains(&x) && (-2.0..=10.0).contains(&local[1]) && local[2].abs() <= 2.0);
+        }
+        inside as f32 / 1000.0
+    }
+
+    #[test]
+    fn the_hand_across_touches_the_wounded_arm_through_the_whole_stride() {
+        use VisiblePart::*;
+        for (part, spot) in [(LeftArm, Spot::LeftArm), (RightArm, Spot::RightArm)] {
+            for severe in [false, true] {
+                let hold = clutch(&[wound(part, WireKind::Cut, severe, false)]).unwrap();
+                assert_eq!((hold.spot, hold.strength), (spot, if severe { 0.5 } else { 0.25 }));
+                for step in 0..16 {
+                    let swing = (step as f32 / 16.0 * 2.0 * PI).cos() * 0.7;
+                    let mut root = humanoid();
+                    root.get_child_mut("right_arm").unwrap().x_rot = -swing;
+                    root.get_child_mut("left_arm").unwrap().x_rot = swing;
+                    let rest = places(&root);
+                    apply_clutch(&mut root, Some(hold), |_| true);
+                    for width in [3.0, 4.0] {
+                        let share = on_the_other_arm(&root, spot, width);
+                        assert!((0.02..0.6).contains(&share), "{spot:?} severe {severe} step {step} width {width}: {share}");
+                    }
+                    put_back(&mut root, &rest);
+                    assert_eq!(places(&root), rest);
+                }
+            }
         }
     }
 

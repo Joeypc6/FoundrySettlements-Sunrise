@@ -1,5 +1,7 @@
 //! Which overlay sprites a wound shows (`tools/make_wound_layers.py` draws them), one sprite pixel to one model texel.
 
+use super::wound_runs::RUNS;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WoundKind { Frostbite, Cut, Burn, Infection, Bleeding, Scar, BurnScar }
 
@@ -96,13 +98,13 @@ pub fn layers(wound: WoundVisual, gore: bool) -> Vec<Layer> {
         Frostbite => add(Skin, Shape::Frost, format!("frost_{level}")),
         Scar => add(Skin, Shape::Decal, format!("scar_cut_{size}_{n}")),
         BurnScar => add(Skin, Shape::Decal, format!("scar_burn_{size}_{n}")),
-        Infection => add(Skin, Shape::Halo, format!("infection_{level}_{size}")),
+        Infection => add(Skin, Shape::Halo, format!("infection_{}{level}_{size}", if gore { "" } else { "faint_" })),
         Cut => {
             add(Skin, Shape::Decal, if gore { depth("cut_skin", "cut_deep") } else { format!("scar_cut_{size}_{n}") });
             add(Clothing, Shape::Decal, depth("cut_cloth", "cut_cloth_deep"));
         }
         Burn => {
-            add(Skin, Shape::Decal, if gore { depth("burn_skin", "burn_deep") } else { format!("burn_skin_{size}_{n}") });
+            add(Skin, Shape::Decal, if gore { depth("burn_skin", "burn_deep") } else { format!("burn_faint_{size}_{n}") });
             add(Clothing, Shape::Decal, if gore { depth("burn_cloth", "burn_cloth_deep") } else { format!("burn_cloth_{size}_{n}") });
         }
         Bleeding => {
@@ -111,6 +113,16 @@ pub fn layers(wound: WoundVisual, gore: bool) -> Vec<Layer> {
         }
     }
     result
+}
+
+/// Where blood drips from a run laid with its upper left at `at` on a face of `face` texels: under the lowest texel that shows.
+pub fn drip(run: &str, at: [f32; 2], face: [f32; 2]) -> Option<[f32; 2]> {
+    let (_, rows) = RUNS.iter().find(|(sprite, _)| *sprite == run)?;
+    let on = |v: f32, side: f32| v > -1e-3 && v + 1.0 < side + 1e-3;
+    rows.iter().enumerate().rev().map(|(row, columns)| (at[1] + row as f32, columns)).filter(|(y, _)| on(*y, face[1])).find_map(|(y, columns)| {
+        let x = (0..8u32).filter(|&column| (*columns >> column) & 1 == 1).map(|column| at[0] + column as f32).find(|x| on(*x, face[0]))?;
+        Some([x + 0.5, y + 1.0])
+    })
 }
 
 pub fn texture_id(sprite: &str) -> String { format!("foundry_settlements:entity/citizen/wounds/{sprite}") }
@@ -157,11 +169,35 @@ mod tests {
         for kind in KINDS {
             for (severe, tended) in [(false, false), (true, false), (true, true)] {
                 for layer in layers(WoundVisual { severe, tended, ..w(kind) }, false) {
-                    assert!(!["cut_skin", "cut_deep", "burn_deep", "bleed", "stain", "burn_cloth_deep"].iter().any(|red| layer.sprite.starts_with(red)), "{layer:?}");
+                    assert!(!["cut_skin", "cut_deep", "burn_skin", "burn_deep", "bleed", "stain", "burn_cloth_deep", "infection_mild", "infection_severe"].iter().any(|red| layer.sprite.starts_with(red)), "{layer:?}");
                 }
             }
         }
         assert_eq!(layers(w(WoundKind::Cut), false)[0].sprite, "scar_cut_small_0");
+    }
+    #[test]
+    fn blood_drips_from_the_lowest_texel_of_the_run_that_shows() {
+        // The run of this cut is in its fifth column down to its ninth row.
+        assert_eq!(drip("bleed_skin_large_1", [0.0, 0.0], [8.0, 12.0]), Some([4.5, 9.0]));
+        // Cut off by the lower edge of the face, it ends there.
+        assert_eq!(drip("bleed_skin_large_1", [2.0, 6.0], [8.0, 12.0]), Some([6.5, 12.0]));
+        assert_eq!(drip("cut_skin_large_1", [0.0, 0.0], [8.0, 12.0]), None);
+        for severe in [false, true] {
+            for size in Size::ALL {
+                for seed in 0..3 {
+                    for layer in layers(WoundVisual { severe, seed, size, ..w(WoundKind::Bleeding) }, true) {
+                        let rows = RUNS.iter().find(|r| r.0 == layer.sprite).expect(&layer.sprite).1;
+                        let [width, height] = png(&layer.sprite);
+                        assert_eq!(rows.len() as f32, height);
+                        for room in [height, height - 1.0, height - 2.0] {
+                            let [x, y] = drip(&layer.sprite, [1.0, 0.0], [1.0 + width, room]).unwrap();
+                            assert!((rows[y as usize - 1] >> (x - 1.5) as u32) & 1 == 1, "{} {x} {y}", layer.sprite);
+                            assert!(rows[y as usize..room as usize].iter().all(|r| *r == 0), "{}", layer.sprite);
+                        }
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn a_tended_wound_wears_a_bandage_and_a_deep_one_stains_it() {

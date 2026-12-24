@@ -258,7 +258,7 @@ impl EntityRenderLayer for RaiderLayer {
         let dressed = Dressed { wounds: &seen.wounds, bleed: seen.bleed, armour: &seen.armour, painted: true, ..Dressed::default() };
         wound_render::skin(draw, root, &dressed, &sig, gore, tint);
         wound_render::clothing(draw, root, &dressed, &sig, gore, tint);
-        wound_render::note_drip(entity, root, &dressed, &sig, gore, Stance { scale: [1.0, tall, 1.0], drop: dip, lying });
+        wound_render::note_drip(entity, root, &dressed, &sig, gore, Stance { scale: [1.0, tall, 1.0], drop: dip, shift, lying });
         citizens::draw_armour(draw, root, &seen.armour, tint, &sig);
         if let (Some(stack), Some(arm)) = (seen.hand.as_ref(), root.get_child("right_arm")) {
             // ItemInHandLayer: to the hand along the arm's pose, then the held-item turn.

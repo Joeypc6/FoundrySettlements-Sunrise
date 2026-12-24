@@ -109,6 +109,8 @@ enum Rows {
     End,
     /// The last two: fingers or toes.
     Tip,
+    /// The first two, where the neck meets the body.
+    Collar,
 }
 
 impl Rows {
@@ -119,6 +121,7 @@ impl Rows {
             Rows::Upper => [0.0, if height <= 9.0 { height } else { height - 3.0 }],
             Rows::End => [(height - 3.0).max(0.0), height],
             Rows::Tip => [(height - 2.0).max(0.0), height],
+            Rows::Collar => [0.0, 2.0],
         }
     }
 }
@@ -173,6 +176,15 @@ fn target(part: VisiblePart) -> Target {
             ..HEAD
         },
         Torso => Target { model: "body", coverage: Coverage::TORSO, armour: &[1], spot: Spot::Spread(&[Front, Back]), frost: Frost::Round(1.0, false), size: Size::Large, ..HEAD },
+        Neck => Target {
+            model: "body",
+            coverage: Coverage::TORSO,
+            armour: &[1],
+            rows: Rows::Collar,
+            spot: Spot::At(&[(Front, [3.0, 0.0]), (Front, [2.0, 0.0]), (Back, [3.0, 0.0]), (Front, [4.0, 0.0])]),
+            frost: Frost::Patch(&[(Front, [2.0, 0.0, 4.0, 1.0]), (Back, [2.0, 0.0, 4.0, 1.0])]),
+            ..HEAD
+        },
         LeftEye => Target { slots: &[9], spot: Spot::At(&[(Front, [5.0, 4.0])]), frost: Frost::Patch(&[(Front, [5.0, 4.0, 2.0, 1.0])]), ..HEAD },
         RightEye => Target { slots: &[8], spot: Spot::At(&[(Front, [1.0, 4.0])]), frost: Frost::Patch(&[(Front, [1.0, 4.0, 2.0, 1.0])]), ..HEAD },
         LeftEar => Target { slots: &[11], spot: Spot::At(&[(East, [2.0, 4.0])]), frost: Frost::Patch(&[(East, [2.0, 4.0, 2.0, 2.0])]), ..HEAD },
@@ -284,14 +296,14 @@ fn lay(part: PartBox, target: &Target, wire: WoundWire, dressed: &Dressed<'_>) -
     Some(Laid { place, grid: place.facing.grid(part), lift, cloth })
 }
 
-/// The first row and the height of a bandage over the wound at `at`.
-fn band(target: &Target, rows: [f32; 2], at: [f32; 2], female: bool) -> [f32; 2] {
+/// The first row and the height of a bandage over the wound at `place`.
+fn band(target: &Target, rows: [f32; 2], place: Place, female: bool) -> [f32; 2] {
     if target.model == "head" {
         return HEADBAND;
     }
-    let height: f32 = match target.rows { Rows::Whole => 6.0, Rows::Upper => 4.0, Rows::End => 3.0, Rows::Tip => 2.0 };
-    let top = if female && target.model == "body" { CHEST } else { rows[0] };
-    let middle = at[1] + target.size.canvas()[1] / 2.0;
+    let height: f32 = match target.rows { Rows::Whole => 6.0, Rows::Upper => 4.0, Rows::End => 3.0, Rows::Tip | Rows::Collar => 2.0 };
+    let top = if female && target.rows == Rows::Whole && place.facing == Facing::Front { CHEST } else { rows[0] };
+    let middle = place.at[1] + target.size.canvas()[1] / 2.0;
     [(middle - height / 2.0).round().min(rows[1] - height).max(top), height]
 }
 
@@ -357,6 +369,10 @@ fn visual_kind(wire: WoundWire) -> WoundKind {
     }
 }
 
+fn visual(wire: WoundWire, size: Size) -> WoundVisual {
+    WoundVisual { kind: visual_kind(wire), severe: wire.severe, tended: wire.tended, seed: wire.seed, size }
+}
+
 fn armoured(dressed: &Dressed<'_>, target: &Target) -> bool {
     dressed.armour.iter().any(|w| target.armour.contains(&w.slot))
 }
@@ -368,15 +384,14 @@ fn marks(part: PartBox, wire: WoundWire, dressed: &Dressed<'_>, gore: bool, pass
     let armour = armoured(dressed, &target);
     let over = cloth(dressed, &target);
     let raise = STEP * (order + 1) as f32;
-    let visual = WoundVisual { kind: visual_kind(wire), severe: wire.severe, tended: wire.tended, seed: wire.seed, size: target.size };
     let head = target.model == "head";
     let rows = target.rows.of(part.max[1] - part.min[1]);
-    let band = band(&target, rows, laid.place.at, dressed.female);
+    let band = band(&target, rows, laid.place, dressed.female);
     let wrapped = raise + if head { over.lift.max(HAIR) } else if band[0] < over.rows { over.lift + 0.1 } else { 0.2 };
     // A wound in the face is beside the headband, under a pad.
     let padded = head && !(laid.place.facing == Facing::Front && laid.place.at[1] == HEADBAND[0]);
     let mut out = Vec::new();
-    for layer in wound_layers::layers(visual, gore) {
+    for layer in wound_layers::layers(visual(wire, target.size), gore) {
         let on_cloth = if layer.shape == Shape::Frost { false } else { laid.cloth };
         if !allowed(layer.surface, pass, on_cloth, armour) {
             continue;
@@ -389,6 +404,12 @@ fn marks(part: PartBox, wire: WoundWire, dressed: &Dressed<'_>, gore: bool, pass
                 quads.extend(laid.grid.decal([laid.place.at[0] + from[0], laid.place.at[1] + from[1]], size, lift));
             }
             Shape::Frost => frost(part, &target, over.rows, wire.seed, SKIN + raise, &mut quads),
+            // Round the neck, which is no part of the body's box: on its front and back alone.
+            Shape::Wrap if target.rows == Rows::Collar => {
+                for facing in [Facing::Front, Facing::Back] {
+                    facing.grid(part).strip(Strip { x: 2.0, w: 4.0, y: band[0], h: band[1], ends: [0.0, 1.0], edge: [0.0, 1.0], from: 0.0 }, wrapped, &mut quads);
+                }
+            }
             Shape::Wrap => {
                 let part = if over.wide && band[0] < over.rows { sleeve(part, target.model) } else { part };
                 round(part, band, [0.0, 1.0], [0.0, 1.0], 0.0, wrapped, &mut quads);
@@ -397,12 +418,7 @@ fn marks(part: PartBox, wire: WoundWire, dressed: &Dressed<'_>, gore: bool, pass
                     out.push(Mark { sprite: "pad".to_owned(), quads: laid.grid.decal(at, PAD, wrapped + STEP / 2.0).into_iter().collect() });
                 }
             }
-            Shape::Stain => {
-                let [x, y] = laid.place.at;
-                let [w, h] = target.size.canvas();
-                let y = if padded { y } else { y.max(band[0]).min(band[0] + band[1] - h) };
-                quads.extend(laid.grid.decal([x, y], [w, h], wrapped + STEP * 0.75));
-            }
+            Shape::Stain => quads.extend(laid.grid.decal(laid.place.at, target.size.canvas(), wrapped + STEP * 0.75)),
         }
         out.push(Mark { sprite: layer.sprite, quads });
     }
@@ -416,11 +432,17 @@ fn visible_wounds<'a>(wounds: &'a [u16], sig: &'a LimbSig) -> impl Iterator<Item
     })
 }
 
+/// The wounds to draw with their numbers, infections first; without gore a bleeding wound is all bandage and hides its own.
+fn drawn_wounds(wounds: &[u16], sig: &LimbSig, gore: bool) -> Vec<(usize, WoundWire)> {
+    let all: Vec<_> = visible_wounds(wounds, sig).collect();
+    let wrapped = |hue: &WoundWire| !gore && all.iter().any(|w| w.kind == WireKind::Bleeding && (w.part, w.seed) == (hue.part, hue.seed));
+    let mut drawn: Vec<_> = all.iter().copied().enumerate().filter(|(_, wire)| wire.kind != WireKind::Infection || !wrapped(wire)).collect();
+    drawn.sort_by_key(|(_, wire)| wire.kind != WireKind::Infection);
+    drawn
+}
+
 fn draw_pass(draw: &mut dyn BlockEntityDrawContext, root: &ModelPart, dressed: &Dressed<'_>, sig: &LimbSig, gore: bool, tint: u32, pass: Pass) {
-    let mut wounds: Vec<_> = visible_wounds(dressed.wounds, sig).enumerate().collect();
-    // The hue of an infection lies under every wound.
-    wounds.sort_by_key(|(_, wire)| wire.kind != WireKind::Infection);
-    for (order, wire) in wounds {
+    for (order, wire) in drawn_wounds(dressed.wounds, sig, gore) {
         let Some(part) = root.get_child(target(wire.part).model).filter(|part| part.visible) else { continue };
         let Some(bounds) = part_box(part) else { continue };
         let marks = marks(bounds, wire, dressed, gore, pass, order);
@@ -498,9 +520,9 @@ fn rotate_z(p: [f64; 3], angle: f64) -> [f64; 3] {
     [p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2]]
 }
 
-/// How a body stands in the world: the scale it is drawn at and how far it is let down, in blocks.
+/// How a body stands: its drawn scale, how far it is let down and where a blow moves it (left, up, forward), in blocks.
 #[derive(Clone, Copy)]
-pub(super) struct Stance { pub scale: [f32; 3], pub drop: f32, pub lying: bool }
+pub(super) struct Stance { pub scale: [f32; 3], pub drop: f32, pub shift: [f32; 3], pub lying: bool }
 
 fn world_point(entity: [f64; 3], yaw: f32, part: &ModelPart, local: [f32; 3], stance: Stance) -> [f64; 3] {
     let mut p = local.map(|v| f64::from(v) / 16.0);
@@ -511,13 +533,21 @@ fn world_point(entity: [f64; 3], yaw: f32, part: &ModelPart, local: [f32; 3], st
     p[1] += f64::from(part.y) / 16.0 - 1.501;
     p[2] += f64::from(part.z) / 16.0;
     let [x, y, z] = stance.scale.map(f64::from);
-    p = [p[0] * x, -p[1] * y - f64::from(stance.drop), -p[2] * z];
+    let [left, up, forward] = stance.shift.map(f64::from);
+    p = [p[0] * x + left, -p[1] * y - f64::from(stance.drop) + up, -p[2] * z + forward];
     p = rotate_y(p, -f64::from(yaw).to_radians());
     [entity[0] + p[0], entity[1] + p[1], entity[2] + p[2]]
 }
 
 fn drip_eligible(wire: WoundWire, gore: bool, visible: bool, armour: bool) -> bool {
     gore && visible && !armour && wire.kind == WireKind::Bleeding && !wire.tended
+}
+
+/// The point of its part a bleeding wound drips from: under the lowest texel of its run that shows.
+fn drip_point(laid: &Laid, wire: WoundWire, size: Size) -> Option<[f32; 3]> {
+    let surface = if laid.cloth { Surface::Clothing } else { Surface::Skin };
+    let run = wound_layers::layers(visual(wire, size), true).into_iter().find(|l| l.shape == Shape::Run && l.surface == surface)?;
+    Some(laid.grid.point(wound_layers::drip(&run.sprite, laid.place.at, laid.grid.size)?, laid.lift))
 }
 
 /// Where the body's worst open wound drips from, if any does.
@@ -529,11 +559,11 @@ pub(super) fn note_drip(entity: &EntityRenderState, root: &ModelPart, dressed: &
         let Some(part) = root.get_child(target.model) else { continue };
         if !drip_eligible(wire, gore, part.visible, armoured(dressed, &target)) { continue; }
         let Some(laid) = part_box(part).and_then(|bounds| lay(bounds, &target, wire, dressed)) else { continue };
-        let [w, h] = target.size.canvas();
         let at = if stance.lying {
             [entity.position[0], entity.position[1] + 0.15, entity.position[2]]
         } else {
-            world_point(entity.position, living.body_rot, part, laid.grid.point([laid.place.at[0] + w / 2.0, laid.place.at[1] + h], laid.lift), stance)
+            let Some(from) = drip_point(&laid, wire, target.size) else { continue };
+            world_point(entity.position, living.body_rot, part, from, stance)
         };
         if let Ok(mut guard) = DRIPS.lock() { guard.get_or_insert_with(Drips::default).note(entity.id, at, dressed.bleed, Instant::now()); }
         break;
@@ -557,11 +587,11 @@ mod tests {
     use super::*;
     use crate::engine::citizens::SCALE;
 
-    const PARTS: [VisiblePart; 20] = {
+    const PARTS: [VisiblePart; 21] = {
         use VisiblePart::*;
-        [Head, Torso, LeftArm, RightArm, LeftHand, RightHand, LeftLeg, RightLeg, LeftFoot, RightFoot, LeftEye, RightEye, LeftEar, RightEar, Jaw, Nose, LeftFinger, RightFinger, LeftToe, RightToe]
+        [Head, Torso, LeftArm, RightArm, LeftHand, RightHand, LeftLeg, RightLeg, LeftFoot, RightFoot, LeftEye, RightEye, LeftEar, RightEar, Jaw, Nose, LeftFinger, RightFinger, LeftToe, RightToe, Neck]
     };
-    const STANDING: Stance = Stance { scale: [SCALE; 3], drop: 0.0, lying: false };
+    const STANDING: Stance = Stance { scale: [SCALE; 3], drop: 0.0, shift: [0.0; 3], lying: false };
 
     fn wound(part: VisiblePart, kind: WireKind, seed: u8) -> WoundWire {
         WoundWire { part, kind, severe: false, tended: false, seed }
@@ -689,6 +719,7 @@ mod tests {
         near(rows(RightToe), [11.0, 12.0]);
         near(rows(LeftArm), [1.0, 7.0]);
         near(rows(Nose), [-3.0, -2.0]);
+        near(rows(Neck), [0.0, 1.0]);
         let hand = &drawn(boxes(LeftHand)[0], wound(LeftHand, WireKind::Frostbite, 0), &bare, true)[0];
         for normal in [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
             assert!(hand.quads.iter().any(|q| q.normal == normal), "{normal:?}");
@@ -765,6 +796,92 @@ mod tests {
                 assert!((bottom - top - height).abs() < 1e-4 && from >= top - 1e-4 && to <= bottom + 1e-4, "{part:?} {seed}");
                 let at = place(bounds, &target(part), wire, false).unwrap().at[1] + bounds.min[1];
                 assert!(at < bottom && at + target(part).size.canvas()[1] > top, "{part:?} {seed}: the band is over the wound");
+            }
+        }
+    }
+
+    #[test]
+    fn a_stain_is_where_the_wound_was_and_on_the_bandage() {
+        for part in PARTS {
+            let bounds = boxes(part)[0];
+            for female in [false, true] {
+                let bare = Dressed { female, ..Default::default() };
+                for seed in 0..16 {
+                    let cut = wound(part, WireKind::Cut, seed);
+                    let was = drawn(bounds, cut, &bare, true);
+                    let marks = drawn(bounds, WoundWire { severe: true, tended: true, ..cut }, &bare, true);
+                    let stain = marks.iter().find(|m| m.sprite.starts_with("stain")).unwrap();
+                    assert_eq!(stain.quads[0].normal, was[0].quads[0].normal);
+                    for axis in (0..3).filter(|&a| was[0].quads[0].normal[a] == 0.0) {
+                        assert_eq!(span(stain, axis), span(&was[0], axis), "{part:?} {seed} female {female}");
+                        // On one of the bandage's pieces: the wrap or the pad.
+                        let covers = |m: &Mark| {
+                            let same: Vec<_> = m.quads.iter().filter(|q| q.normal == stain.quads[0].normal).cloned().collect();
+                            if same.is_empty() { return false; }
+                            let ([a, b], [c, d]) = (span(stain, axis), span(&Mark { sprite: String::new(), quads: same }, axis));
+                            c <= a + 0.01 && d >= b - 0.01
+                        };
+                        assert!(marks.iter().filter(|m| m.sprite == "bandage" || m.sprite == "pad").any(covers), "{part:?} {seed} female {female}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_neck_wound_sits_on_the_collar_and_its_bandage_leaves_the_shoulders_free() {
+        let part = VisiblePart::Neck;
+        for seed in 0..16 {
+            let wire = WoundWire { tended: true, ..wound(part, WireKind::Cut, seed) };
+            let cut = &drawn(boxes(part)[0], WoundWire { tended: false, ..wire }, &Dressed::default(), true)[0];
+            assert!(span(cut, 1) == [0.0, 2.0] && span(cut, 0)[0] >= -2.0 && span(cut, 0)[1] <= 2.0, "{seed}");
+            let wrap = &drawn(boxes(part)[0], wire, &Dressed::default(), true)[0];
+            assert_eq!((wrap.sprite.as_str(), span(wrap, 0), span(wrap, 1)), ("bandage", [-2.0, 2.0], [0.0, 2.0]));
+        }
+    }
+
+    #[test]
+    fn without_gore_the_infection_of_a_bleeding_wound_is_under_its_bandage() {
+        use VisiblePart::*;
+        let hue = |part, seed| WoundWire { kind: WireKind::Infection, severe: true, ..wound(part, WireKind::Cut, seed) };
+        let wounds = [wound(Torso, WireKind::Bleeding, 1), wound(Torso, WireKind::Cut, 2), hue(Torso, 1), hue(Torso, 2), hue(LeftArm, 1)].map(WoundWire::encode);
+        let kinds = |gore| drawn_wounds(&wounds, &LimbSig::default(), gore).into_iter().map(|(order, w)| (order, w.kind, w.part, w.seed)).collect::<Vec<_>>();
+        use WireKind::{Bleeding, Cut, Infection};
+        assert_eq!(kinds(true), [(2, Infection, Torso, 1), (3, Infection, Torso, 2), (4, Infection, LeftArm, 1), (0, Bleeding, Torso, 1), (1, Cut, Torso, 2)]);
+        assert_eq!(kinds(false), [(3, Infection, Torso, 2), (4, Infection, LeftArm, 1), (0, Bleeding, Torso, 1), (1, Cut, Torso, 2)]);
+    }
+
+    #[test]
+    fn a_drop_leaves_the_run_that_shows_and_follows_a_step() {
+        use VisiblePart::*;
+        let from = |part, seed, dressed: &Dressed<'_>| {
+            let wire = wound(part, WireKind::Bleeding, seed);
+            let laid = lay(boxes(part)[0], &target(part), wire, dressed).unwrap();
+            (laid, drip_point(&laid, wire, target(part).size).unwrap())
+        };
+        // The run of this one is in column 4 down to row 8 of the front.
+        let (laid, at) = from(Torso, 1, &Dressed::default());
+        assert_eq!((laid.place, at[0], at[1]), (Place { facing: Facing::Front, at: [0.0, 0.0] }, 0.5, 9.0));
+        let painted = Dressed { painted: true, ..Default::default() };
+        for part in PARTS {
+            for seed in 0..16 {
+                for dressed in [&Dressed::default(), &painted] {
+                    let (laid, at) = from(part, seed, dressed);
+                    let mark = &drawn(boxes(part)[0], wound(part, WireKind::Bleeding, seed), dressed, true)[0];
+                    for axis in (0..3).filter(|&a| a != laid.grid.axis) {
+                        let [low, high] = span(mark, axis);
+                        assert!(at[axis] >= low && at[axis] <= high + 1e-4, "{part:?} {seed}");
+                    }
+                }
+            }
+        }
+        let model = arm(false);
+        let part = model.get_child("left_arm").unwrap();
+        for (yaw, step) in [(0.0, [0.16, 0.0, -0.1]), (90.0, [0.1, 0.0, 0.16])] {
+            let still = world_point([10.0, 20.0, 30.0], yaw, part, [0.0; 3], STANDING);
+            let moved = world_point([10.0, 20.0, 30.0], yaw, part, [0.0; 3], Stance { shift: [0.16, 0.0, -0.1], ..STANDING });
+            for i in 0..3 {
+                assert!((moved[i] - still[i] - step[i]).abs() < 1e-6, "{yaw} {still:?} {moved:?}");
             }
         }
     }

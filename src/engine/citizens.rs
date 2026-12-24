@@ -1182,7 +1182,7 @@ impl EntityRenderLayer for CitizenLayer {
         let lying = matches!(body_pose, 3 | 7 | 9) && living.bed_orientation.is_none();
         if drawn && (body_pose == 0 || lying) {
             let drop = body_look::model_drop_sig(&sig) / 16.0 * SCALE + limp_dip;
-            super::wound_render::note_drip(entity, root, &dressed, &sig, gore, super::wound_render::Stance { scale: [SCALE; 3], drop, lying });
+            super::wound_render::note_drip(entity, root, &dressed, &sig, gore, super::wound_render::Stance { scale: [SCALE; 3], drop, shift, lying });
         }
         draw_armour(draw, root, &look.armour, tint, &sig);
         draw_red_eyes(draw, root, brk);

@@ -157,24 +157,36 @@ Both-Sides '50-infection-mild'
 Say "foundry debug wound infect $ada 80" | Out-Null
 $checks['#223 a bad infection is told apart'] = (Looks) -match 'Torso Infection severe'
 Both-Sides '51-infection-severe'
+Gore 'off'
+Both-Sides '53-gore-off-infection'
+Gore 'on'
 Say "foundry debug wound infect $ada 0" | Out-Null
 $checks['#223 cured, the hue is gone'] = (Looks) -notmatch 'Infection'
 Both-Sides '52-infection-cured'
+Fresh @()
+Hurt 'cut' 9 'torso'
+Say "foundry debug wound infect $ada 80" | Out-Null
+$checks['#223 an infected wound still bleeds'] = (Looks) -match 'Torso Bleeding severe' -and (Looks) -match 'Torso Infection severe'
+Gore 'off'
+Both-Sides '54-gore-off-infected-bleeding'
+Gore 'on'
 
-# #219: the hand on the wound, still and walking.
-foreach ($case in @('head', 'Head'), @('torso', 'Belly'), @('left_arm', 'LeftArm'), @('right_arm', 'RightArm')) {
-    Fresh $cloth
-    Hurt 'stab' 7 $case[0]
-    $checks["#219 a wounded $($case[0]) is held"] = (Looks) -match "holds $($case[1])"
-    Ctl wait 25 | Out-Null
-    Go 0.5 100 1.2 0 15
-    Evidence-Shot "60-holds-$($case[0])"
-}
+# #219: the hand on the wound. A body holds it only while it walks, so it walks to the camera, then away from it.
 Cmd "data merge entity $sel {NoAI:0b}" | Out-Null
-Cmd "tp $sel -6 100 6" | Out-Null
+foreach ($case in @('head', 'Head'), @('neck', 'Neck'), @('torso', 'Belly'), @('left_arm', 'LeftArm'), @('right_arm', 'RightArm')) {
+    Fresh $cloth
+    Hurt 'stab' 4 $case[0]
+    $checks["#219 a wounded $($case[0]) is held"] = (Looks) -match "holds $($case[1])"
+    Go 0.5 100 1.2 0 15
+    Cmd "tp $sel 0.5 100 9.5 180 0" | Out-Null
+    Say "foundry move $ada 0 100 4" | Out-Null
+    foreach ($n in 1..2) { Ctl wait 10 | Out-Null; Evidence-Shot "60-holds-$($case[0])-$n" }
+    Cmd "tp $sel 0.5 100 3.5 0 0" | Out-Null
+    Say "foundry move $ada 0 100 12" | Out-Null
+    Ctl wait 10 | Out-Null
+    Evidence-Shot "61-holds-$($case[0])-behind"
+}
 Go 0.5 100 2.6 0 15
-Say "foundry move $ada 8 100 6" | Out-Null
-foreach ($n in 1..3) { Ctl wait 8 | Out-Null; Evidence-Shot "61-holds-walking-$n" }
 
 # #219: the limp of a colonist.
 Fresh @()

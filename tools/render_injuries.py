@@ -42,6 +42,10 @@ HAIR, = rust('wound_render.rs', 'const HAIR: f32 = #;')
 DETAILS, = rust('wound_render.rs', 'const DETAILS: f32 = #;')
 CHEST, = rust('wound_render.rs', 'const CHEST: f32 = #;')
 HEADBAND = rust('wound_render.rs', 'const HEADBAND: [f32; 2] = [#, #];')
+MAX_WOUNDS, = rust('../core/gore.rs', 'pub const MAX_WOUNDS: usize = #;')
+MAX_MARKS, = rust('mob_wounds.rs', 'const MAX_MARKS: usize = #;')
+MAX_PART_CUTS, = rust('../core/health.rs', 'pub const MAX_PART_CUTS: u8 = #;')
+SCALE, = rust('citizens.rs', 'pub(super) const SCALE: f32 = #;')
 MOB_OFFSET, = rust('mob_wounds.rs', 'const OFFSET: f32 = #;')
 MOB_BANDAGE, = rust('mob_wounds.rs', 'const BANDAGE: f32 = #;')
 
@@ -53,9 +57,13 @@ FLINCH = [rust('action_poses.rs', p) for p in (
 LUNGE = rust('action_poses.rs', 'Some((# * k, # * k))')
 LUNGE_HEAD, = rust('action_poses.rs', 'head.x_rot -= pitch * #;')
 HUNCH, = rust('action_poses.rs', '# * if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 0.0 }\n}\n\n/// What a raider')
-HOLD = rust('action_poses.rs', 'let t = # + # * if')
+HOLD = rust('action_poses.rs', '    # + # * if strength.is_finite()')
+REACH = rust('action_poses.rs', 'const REACH: [f32; 2] = [#, #];')
+HELD = rust('action_poses.rs', 'const HELD: [f32; 3] = [#, #, #];')
+PAIN = rust('action_poses.rs', 'pain[spot] += if wound.severe { # } else { # } * if wound.tended { # } else { # };')
+FULL_PAIN, = rust('action_poses.rs', 'strength: (pain[best] / #).min(1.0)')
 CLUTCH = {name: (left, rust('action_poses.rs', f'Spot::{name} => ({str(left).lower()}, [#, #, #])'))
-          for name, left in (('Head', True), ('Belly', True), ('LeftArm', False), ('RightArm', True))}
+          for name, left in (('Head', True), ('Belly', True), ('LeftArm', False), ('RightArm', True), ('Neck', True))}
 RHYTHM, = rust('limp.rs', 'pos * (1.0 - severity.clamp(0.0, 1.0) * #)')
 SHORT, = rust('limp.rs', 'left_scale: if side == 1 { 1.0 - amount * # }')
 LEAN, = rust('limp.rs', '* amount * support * #;')
@@ -64,6 +72,9 @@ STRIDE, = rust('limp.rs', '-phase * # * speed * gait.left_scale')
 QUAD_SHORT, QUAD_LIFT = rust('limp.rs', '(x_rot * (1.0 - amount * #), y - amount * speed * # - dip)')
 QUAD_DIP, = rust('limp.rs', 'speed.clamp(0.0, 1.0) * support * #')
 WALK = 0.6662
+FALL, = rust('blood_drops.rs', '    # * seconds * seconds')
+SPOT_SECONDS, = rust('blood_drops.rs', 'const LIFETIME: Duration = Duration::from_secs(#);')
+DRY_SECONDS = rust('blood_drops.rs', 'const DRYING: Duration = Duration::from_millis(#);')[0] / 1000
 
 # ---- models: y down, looking along -z, the left arm at +x ----------------------------------------
 
@@ -329,9 +340,9 @@ def layers(kind, severe, tended, seed, size, gore):
         'frost': lambda: [('skin', 'frost', f'frost_{level}')],
         'scar': lambda: [('skin', 'decal', f'scar_cut_{size}_{n}')],
         'burn_scar': lambda: [('skin', 'decal', f'scar_burn_{size}_{n}')],
-        'infection': lambda: [('skin', 'halo', f'infection_{level}_{size}')],
+        'infection': lambda: [('skin', 'halo', f'infection_{"" if gore else "faint_"}{level}_{size}')],
         'cut': lambda: [('skin', 'decal', depth('cut_skin', 'cut_deep') if gore else f'scar_cut_{size}_{n}'), ('cloth', 'decal', depth('cut_cloth', 'cut_cloth_deep'))],
-        'burn': lambda: [('skin', 'decal', depth('burn_skin', 'burn_deep') if gore else f'burn_skin_{size}_{n}'),
+        'burn': lambda: [('skin', 'decal', depth('burn_skin', 'burn_deep') if gore else f'burn_faint_{size}_{n}'),
                          ('cloth', 'decal', depth('burn_cloth', 'burn_cloth_deep') if gore else f'burn_cloth_{size}_{n}')],
         'bleed': lambda: [('skin', 'run', depth('bleed_skin', 'bleed_deep')), ('cloth', 'run', depth('bleed_cloth', 'bleed_cloth_deep'))],
     }[kind]()
@@ -347,6 +358,17 @@ def sprite(name):
     return image(WOUNDS / f'{name}.png')
 
 
+def drip(name, at, face):
+    """Under the lowest texel of the run that shows, as `wound_layers::drip` finds it."""
+    rows = sprite(name)[..., 3]
+    for y in reversed(range(rows.shape[0])):
+        if -1e-3 < at[1] + y and at[1] + y + 1 < face[1] + 1e-3:
+            for x in range(rows.shape[1]):
+                if rows[y, x] and -1e-3 < at[0] + x and at[0] + x + 1 < face[0] + 1e-3:
+                    return at[0] + x + 0.5, at[1] + y + 1
+    return None
+
+
 # ---- people, as in wound_render.rs ---------------------------------------------------------------
 
 FACING = {'front': (2, -1, 1), 'back': (2, 1, 1), 'west': (0, -1, 1), 'east': (0, 1, 1), 'end': (1, 1, 2)}
@@ -356,7 +378,7 @@ FACE = {'left_eye': ('front', (5, 4), ('front', 5, 4, 2, 1)), 'right_eye': ('fro
         'jaw': ('front', (5, 6), ('front', 2, 7, 4, 1)), 'nose': ('front', (3, 5), ('front', 3, 5, 2, 1))}
 # The wire order, which salts each part's place.
 CODES = ['head', 'torso', 'left_arm', 'right_arm', 'left_hand', 'right_hand', 'left_leg', 'right_leg', 'left_foot', 'right_foot',
-         'left_eye', 'right_eye', 'left_ear', 'right_ear', 'jaw', 'nose', 'left_finger', 'right_finger', 'left_toe', 'right_toe']
+         'left_eye', 'right_eye', 'left_ear', 'right_ear', 'jaw', 'nose', 'left_finger', 'right_finger', 'left_toe', 'right_toe', 'neck']
 TOES = [('front', 0, 11, 4, 1), ('east', 0, 11, 1, 1), ('west', 3, 11, 1, 1)]
 
 
@@ -368,6 +390,9 @@ def target(part):
         return dict(model='head', rows='whole', spot=[(facing, at)], frost=[patch], size='tiny')
     if part == 'torso':
         return dict(model='body', rows='whole', spot='spread', faces=['front', 'back'], frost=(1, False), size='large')
+    if part == 'neck':
+        return dict(model='body', rows='collar', spot=[('front', (3, 0)), ('front', (2, 0)), ('back', (3, 0)), ('front', (4, 0))],
+                    frost=[('front', 2, 0, 4, 1), ('back', 2, 0, 4, 1)], size='tiny')
     side, what = part.split('_')
     model = f'{side}_{"arm" if what in ("arm", "hand", "finger") else "leg"}'
     out = dict(model=model, faces=['front', 'back', 'east' if side == 'left' else 'west'], spot='spread', rows='upper', frost=(3, False), size='small')
@@ -380,7 +405,7 @@ def target(part):
 
 def rows_of(rows, height):
     height = even(height)
-    return {'whole': (0, height), 'upper': (0, height if height <= 9 else height - 3), 'end': (max(height - 3, 0), height), 'tip': (max(height - 2, 0), height)}[rows]
+    return {'whole': (0, height), 'upper': (0, height if height <= 9 else height - 3), 'end': (max(height - 3, 0), height), 'tip': (max(height - 2, 0), height), 'collar': (0, 2)}[rows]
 
 
 GARMENTS = {'shirt': (0.4, ('body', 'right_arm', 'left_arm')), 'trousers': (0.4, ('right_leg', 'left_leg'))}
@@ -390,6 +415,10 @@ class Person:
     def __init__(self, model, skin, wounds=(), female=False, garments=(), painted=False, gore=True):
         self.model, self.skin, self.wounds, self.female, self.garments = model, skin, wounds, female, garments
         self.painted, self.gore = painted, gore
+        # What `visible_wounds` can send: six at most, open ones first, then the hue of an infection, then scars.
+        rank = [1 if w[1] == 'infection' else 2 if 'scar' in w[1] else 0 for w in wounds]
+        assert len(wounds) <= MAX_WOUNDS and rank == sorted(rank), wounds
+        assert all(any(o[0] == w[0] and o[4] == w[4] for o in wounds if o is not w) for w in wounds if w[1] == 'infection'), wounds
 
     def cloth(self, model):
         rows, lift, arm = 0.0, 0.0, model.endswith('arm')
@@ -442,8 +471,8 @@ class Person:
         if head:
             band = tuple(HEADBAND)
         else:
-            high = {'whole': 6, 'upper': 4, 'end': 3, 'tip': 2}[t['rows']]
-            top = CHEST if self.female and t['model'] == 'body' else first
+            high = {'whole': 6, 'upper': 4, 'end': 3, 'tip': 2, 'collar': 2}[t['rows']]
+            top = CHEST if self.female and t['rows'] == 'whole' and facing == 'front' else first
             band = max(min(even(at[1] + h / 2 - high / 2), last - high), top), high
         wrapped = raised + (max(over, HAIR) if head else over + 0.1 if band[0] < rows else 0.2)
         padded = head and not (facing == 'front' and at[1] == HEADBAND[0])
@@ -457,14 +486,32 @@ class Person:
                 out.append((name, grid.decal((at[0] + x, at[1] + y), size, lift if shape == 'halo' else lift + raised)))
             elif shape == 'frost':
                 out.append((name, self.frost(box, t, rows, seed, SKIN + raised)))
+            elif shape == 'wrap' and t['rows'] == 'collar':
+                out.append((name, [q for f in ('front', 'back') for q in self.grid(box, f).strip(2, 4, *band, (0, 1), (0, 1), 0, wrapped)]))
             elif shape == 'wrap':
                 out.append((name, self.round(box, band, (0, 1), (0, 1), 0, wrapped, t['model'] if wide and band[0] < rows else None)))
                 if padded:
                     out.append(('pad', grid.decal((at[0] - 1, at[1]), (4, 2), wrapped + STEP / 2)))
             else:
-                y = at[1] if padded else min(max(at[1], band[0]), band[0] + band[1] - h)
-                out.append((name, grid.decal((at[0], y), (w, h), wrapped + STEP * 0.75)))
+                out.append((name, grid.decal(at, (w, h), wrapped + STEP * 0.75)))
         return out
+
+    def drip(self, up):
+        """Where the first open wound drips from, as `drip_point` has it."""
+        for part, kind, severe, tended, seed in self.wounds:
+            if kind != 'bleed' or tended or not self.gore:
+                continue
+            t, on = target(part), self.model.find(target(part)['model'])
+            box = on.box()
+            facing, at = self.place(box, t, seed, CODES.index(part))
+            rows, over, wide = self.cloth(t['model'])
+            cloth = at[1] + SIZES[t['size']][0][1] / 2 < rows
+            lift = over if cloth else HAIR if t['model'] == 'head' and (facing != 'front' or at[1] < 3) else SKIN
+            grid = self.grid(box, facing, t['model'] if cloth and wide else None)
+            name = next(n for s, shape, n in layers(kind, severe, tended, seed, t['size'], True) if shape == 'run' and s == ('cloth' if cloth else 'skin'))
+            m, move = on.move(up)
+            return m @ grid.point(drip(name, at, grid.size), lift) + move
+        return None
 
     def round(self, box, band, ends, edge, start, lift, wide=None):
         out = []
@@ -493,7 +540,11 @@ class Person:
                 for q in self.grid(box, f).strip(x, w, y, h, (0, 0), edge, start, lift + (HAIR - SKIN if t['model'] == 'head' and f != 'front' else 0))]
 
     def wound_pass(self, canvas, up, cloth_pass):
+        # Without gore a bleeding wound is all bandage and hides its own infection.
+        hidden = lambda w: not self.gore and w[1] == 'infection' and any(o[1] == 'bleed' and (o[0], o[4]) == (w[0], w[4]) for o in self.wounds)
         for order, wound in sorted(enumerate(self.wounds), key=lambda w: w[1][1] != 'infection'):
+            if hidden(wound):
+                continue
             part = self.model.find(target(wound[0])['model'])
             for name, quads in self.marks(part.box(), wound, cloth_pass, order):
                 for points, uv in quads:
@@ -517,11 +568,21 @@ class Person:
 
 # Body plan part: model part, wire index, what of it a mark may take. The snout is the head's second box.
 SNOUT = ('nose', 'jaw')
-COW = {'torso': ('body', 0, 'any'), 'head': ('head', 2, 'any'), 'left_eye': ('head', 3, (0.8, 0.3)), 'left_ear': ('head', 5, (1.0, 0.0)),
-       'right_ear': ('head', 6, (0.0, 0.0)), 'nose': ('head', 7, (0.5, 0.65)), 'jaw': ('head', 8, (0.5, 1.0)), 'front_left_leg': ('left_front_leg', 10, 'any'),
+COW = {'torso': ('body', 0, 'any'), 'head': ('head', 2, 'any'), 'left_eye': ('head', 3, 'left eye'), 'right_eye': ('head', 4, 'right eye'),
+       'left_ear': ('head', 5, 'left ear'), 'right_ear': ('head', 6, 'right ear'), 'nose': ('head', 7, (0.5, 0.65)), 'jaw': ('head', 8, (0.5, 1.0)), 'front_left_leg': ('left_front_leg', 10, 'any'),
        'front_left_foot': ('left_front_leg', 11, 'foot'), 'front_right_leg': ('right_front_leg', 12, 'any'), 'front_right_foot': ('right_front_leg', 13, 'foot'),
        'rear_left_leg': ('left_hind_leg', 14, 'any'), 'rear_left_foot': ('left_hind_leg', 15, 'foot'),
        'rear_right_leg': ('right_hind_leg', 16, 'any'), 'rear_right_foot': ('right_hind_leg', 17, 'foot')}
+
+
+COW_FACE = rust('mob_face.rs', '"cow" | "mooshroom" => ([#, #, #], (Front, [#, #, #, #]), Some((Side, [#, #, #, #]))),')
+COW_FACE = {'head': COW_FACE[:3], 'eye': COW_FACE[3:7], 'ear': COW_FACE[7:]}
+
+
+def rows_of_leg(spot, limb, height):
+    """`rows` of mob_wounds.rs: a leg ends where its foot begins."""
+    foot = max(math.floor(height - max(even(height * 0.25), 2)), 0)
+    return (foot, height) if spot == 'foot' else (0, foot) if limb and spot == 'any' and height >= 4 else (0, height)
 
 
 def unit(k, s=1.0):
@@ -534,6 +595,14 @@ class Beast:
     def __init__(self, model, skin, wounds=(), gore=True):
         self.model, self.skin, self.wounds, self.gore = model, skin, wounds, gore
         self.rest = {name: rot(*model.find(part).turn) for name, (part, _, _) in COW.items() if model.find(part)}
+        # What `encode_body` can send: eight marks, of a part one bleeding, burn, frost and scar, three cuts five seeds apart.
+        assert len(wounds) <= MAX_MARKS, wounds
+        for name in {w[0] for w in wounds}:
+            of = [w for w in wounds if w[0] == name]
+            cuts = [w[4] for w in of if w[1] in ('cut', 'bleed')]
+            assert len(cuts) <= MAX_PART_CUTS and cuts == [cuts[0] + 5 * n & 15 for n in range(len(cuts))] if cuts else True, wounds
+            rest = ['scar' if 'scar' in w[1] else w[1] for w in of if w[1] != 'cut']
+            assert len(rest) == len(set(rest)) and 'infection' not in rest, wounds
 
     @staticmethod
     def downward(rest, among):
@@ -556,25 +625,38 @@ class Beast:
     def place(self, box, rest, name, seed):
         _, code, spot = COW[name]
         faces, limb = self.faces(box, rest), name.endswith('leg') or name.endswith('foot')
+        if isinstance(spot, str) and ' ' in spot:
+            side, what = spot.split()
+            grid = Grid(*box, 2, -1, (1, 1)) if what == 'eye' else Grid(*box, 0, 1 if side == 'left' else -1, (1, 1))
+            w, h, d = COW_FACE['head']
+            assert np.allclose(grid.size, (w if what == 'eye' else d, h))
+            x, y, w, h = COW_FACE[what]
+            area = (grid.size[0] - x - w if side == 'left' else x, y, w, h)
+            places = [max(math.floor(area[i + 2] - 2 + 1.001), 1) for i in (0, 1)]
+            index = pick(places[0] * places[1], seed, code)
+            step = index % places[0], index // places[0]
+            return grid, tuple(max(min(area[i] + step[i], math.floor(grid.size[i] - 2)), 0) for i in (0, 1)), 'tiny', area
         if isinstance(spot, tuple):
             grid = min(faces, key=lambda f: f[0][2])[1]
             at = lambda share, span: math.floor(share * max(span, 0) + 1e-3)
-            return grid, (at(spot[0], grid.size[0] - 2), at(spot[1], grid.size[1] - 2)), 'tiny'
+            x, y = at(spot[0], grid.size[0] - 2), at(spot[1], grid.size[1] - 2)
+            return grid, (x, y), 'tiny', (x, y, min(2, grid.size[0] - x), min(2, grid.size[1] - y))
         largest = 'tiny' if spot == 'foot' else 'large' if name == 'torso' else 'small'
         rooms = []
         for normal, grid in faces:
             if not (abs(normal[1]) < 0.7 if limb else normal[1] < 0.7):
                 continue
             order = ['large', 'small', 'tiny'][['large', 'small', 'tiny'].index(largest):]
-            size = next((s for s in order if all(SIZES[s][0][i] <= grid.size[i] + 1e-3 for i in (0, 1))), 'tiny')
-            w, h = (max(grid.size[i] - SIZES[size][0][i], 0) for i in (0, 1))
-            top = math.floor(min(grid.size[1] * (0.7 if spot == 'foot' else 0), h))
+            first, last = rows_of_leg(spot, limb, grid.size[1])
+            size = next((s for s in order if all(SIZES[s][0][i] <= (grid.size[0], last - first)[i] + 1e-3 for i in (0, 1))), 'tiny')
+            w, h = max(grid.size[0] - SIZES[size][0][0], 0), max(last - SIZES[size][0][1], 0)
+            top = math.floor(min(first, h))
             n = lambda span: math.floor(span + 1.001)
-            rooms.append((grid, size, top, n(w), n(h - top)))
+            rooms.append((grid, size, top, n(w), n(h - top), (0, first, grid.size[0], last - first)))
         index = pick(sum(r[3] * r[4] for r in rooms), seed, code)
-        for grid, size, top, across, down in rooms:
+        for grid, size, top, across, down, area in rooms:
             if index < across * down:
-                return grid, (index % across, top + index // across), size
+                return grid, (index % across, top + index // across), size, area
             index -= across * down
 
     def ring(self, box, long, band, ends, edge, lift):
@@ -587,27 +669,31 @@ class Beast:
         return out
 
     def bandage(self, box, rest, name, at, lift):
-        grid, (x, y), size = at
+        grid, (x, y), size, area = at
         (w, h), _ = SIZES[size]
         extent = box[1] - box[0]
+        left, right = max(x - 1, 0), min(x + w + 1, grid.size[0])
+        pad = grid.strip(left, right - left, y, min(h, grid.size[1] - y), (0, 1), (0, 1), 0, lift + STEP / 2)
         if COW[name][0] == 'head':
             up, sign = self.downward(rest, [0, 1, 2])
             out = self.ring(box, up, (1 if sign > 0 else extent[up] - 3, 2), (0, 1), (0, 1), lift) if extent[up] >= 6 else []
-            left, right = max(x - 1, 0), min(x + w + 1, grid.size[0])
-            return out + grid.strip(left, right - left, y, min(h, grid.size[1] - y), (0, 1), (0, 1), 0, lift + STEP / 2)
+            return out + pad
         long = max(reversed(range(3)), key=lambda k: extent[k])
         spot = COW[name][2]
-        high = min(6 if size == 'large' else 4 if spot == 'any' else 3, extent[long])
+        first, last = (sorted(grid.point((0, v), 0)[long] - box[0][long] for v in (area[1], area[1] + area[3]))
+                       if name.endswith('leg') or name.endswith('foot') else (0, extent[long]))
+        high = min(6 if size == 'large' else 4 if spot == 'any' else 3, last - first)
         middle = grid.point((x + w / 2, y + h / 2), 0)[long]
-        first = even(middle - box[0][long] - high / 2)
-        return self.ring(box, long, (max(min(first, extent[long] - high), 0), high), (0, 1), (0, 1), lift)
+        start = even(middle - box[0][long] - high / 2)
+        ring = self.ring(box, long, (max(min(start, last - high), first), high), (0, 1), (0, 1), lift)
+        return ring + (pad if grid.axis == long else [])
 
     def frost(self, box, rest, name, at, lift):
         _, code, spot = COW[name]
         start, edge = code & 15, (2, 2)
-        if isinstance(spot, tuple):
-            grid, (x, y), _ = at
-            return grid.strip(x, min(2, grid.size[0] - x), y, min(2, grid.size[1] - y), (0, 0), edge, start, lift)
+        grid, _, _, (x, y, wide, high) = at
+        if isinstance(spot, tuple) or ' ' in spot:
+            return grid.strip(x, wide, y, high, (0, 0), edge, start, lift)
         limb, head, out = name.endswith('leg'), COW[name][0] == 'head', []
         for normal, grid in self.faces(box, rest):
             w, h = grid.size
@@ -615,11 +701,11 @@ class Beast:
             if spot == 'foot':
                 if top:
                     continue
-                first, last, ends = (0, h, (0, 0)) if sole else (h - max(even(h * 0.25), 2), h, (1, 0))
+                first, last, ends = (0, h, (0, 0)) if sole else (rows_of_leg(spot, True, h)[0], h, (1, 0))
             elif limb:
                 if sole or top:
                     continue
-                first, last, ends = even(h * 0.25), even(h * 0.75), (1, 1)
+                first, last, ends = max(even(h * 0.25), y), y + high, (1, 1)
             elif head:
                 if sole or top:
                     continue
@@ -635,10 +721,16 @@ class Beast:
 
     def draw(self, canvas, up=(np.eye(3), np.zeros(3))):
         canvas.model(self.model, self.skin, up=up)
+        wrapped = set()
         for order, (name, kind, severe, tended, seed) in enumerate(self.wounds):
             part = self.model.find(COW[name][0])
             box, rest = part.box(int(name in SNOUT)), self.rest[name]
-            at = grid, (x, y), size = self.place(box, rest, name, seed)
+            at = grid, (x, y), size, _ = self.place(box, rest, name, seed)
+            if tended or (kind == 'bleed' and not self.gore):
+                # One bandage a part.
+                if name in wrapped:
+                    continue
+                wrapped.add(name)
             base = MOB_OFFSET + STEP * order
             for surface, shape, sprite_name in layers(kind, severe, tended, seed, size, self.gore):
                 if surface == 'cloth':
@@ -675,11 +767,17 @@ def walk(root, pos, speed):
         root.find(name).turn = [x * speed, 0.0, 0.0]
 
 
-def clutch(root, where, strength):
+def clutch(root, where, severe):
+    """The hold of one untended wound; the other hand crosses to a hurt arm."""
+    strength = (PAIN[0] if severe else PAIN[1]) * PAIN[3] / FULL_PAIN
     left, goal = CLUTCH[where]
-    arm = root.find('left_arm' if left else 'right_arm')
+    arm, held = (root.find(n) for n in (('left_arm', 'right_arm') if left else ('right_arm', 'left_arm')))
     t = HOLD[0] + HOLD[1] * strength
     arm.turn = [a + (b - a) * t for a, b in zip(arm.turn, goal)]
+    if where.endswith('Arm'):
+        arm.at[0] += (-1 if left else 1) * REACH[0] * t
+        arm.at[2] -= REACH[1] * t
+        held.turn = [a + (b - a) * t for a, b in zip(held.turn, HELD)]
     hinge(root, [HUNCH * strength, 0, 0])
 
 
@@ -722,7 +820,7 @@ QUAD = ['left_front_leg', 'right_front_leg', 'left_hind_leg', 'right_hind_leg']
 def trot(root, pos, speed, hurt=None, amount=0.0):
     """The game's own four-legged walk, then the limp; returns how far the body drops, in texels."""
     phase, dip = math.cos(pos * WALK), 0.0
-    for name, sign in zip(QUAD, (-1, 1, 1, -1)):
+    for name, sign in zip(QUAD, (1, -1, -1, 1)):
         root.find(name).turn[0] = sign * phase * STRIDE * speed
     if hurt is not None:
         dip = amount * speed * max(phase if hurt in (0, 3) else -phase, 0) * QUAD_DIP
@@ -827,13 +925,26 @@ def sized(*kinds):
 def sheet_219():
     s = Sheet(1500)
     small = dict(size=(154, 220), zoom=6, middle=(0.0, 8.0))
-    s.title('#219 before, then clutching the worst wound: mild and severe')
-    s.add(shot(person(clothed=True), (-28, 8), **small), 'unhurt')
-    for where, part in (('Head', 'head'), ('Belly', 'torso'), ('LeftArm', 'left_arm'), ('RightArm', 'right_arm')):
-        for strength, word in ((0.25, 'mild'), (1.0, 'severe')):
-            p = person([wound(part, 'cut', strength == 1.0, seed=2)], True)
-            clutch(p.model, where, strength)
-            s.add(shot(p, (-28, 8), **small), f'{where} {word}')
+    cycle = 2 * math.pi / WALK
+    tight = dict(size=(124, 184), zoom=5, middle=(0.0, 8.0))
+    s.title('#219 walking, unhurt and holding one mild or severe cut: two steps from the front, one from behind')
+    for view, turn, step in (('', (-28, 8), 0), ('', (-28, 8), 4), ('behind', (152, 8), 4)):
+        for where, part in ((None, None), ('Head', 'head'), ('Neck', 'neck'), ('Belly', 'torso'), ('LeftArm', 'left_arm'), ('RightArm', 'right_arm')):
+            for severe in (False, True) if where else (False,):
+                p = person([wound(part, 'cut', severe, seed=2)] if where else [], True)
+                walk(p.model, cycle * step / 8, 0.7)
+                if where:
+                    clutch(p.model, where, severe)
+                s.add(shot(p, turn, **tight), f'{where} {"severe" if severe else "mild"}' if where else f'{view or "front"} {step}/8')
+        s.newline()
+    s.title('#219 the same hold seen along the arm: the hand is on the other arm, not in the air')
+    for where, part, turns in (('LeftArm', 'left_arm', ((-75, 20), (0, 50))), ('RightArm', 'right_arm', ((75, 20), (0, 50)))):
+        for turn in turns:
+            for severe in (False, True):
+                p = person([wound(part, 'cut', severe, seed=2)])
+                walk(p.model, cycle / 4, 0.7)
+                clutch(p.model, where, severe)
+                s.add(shot(p, turn, **small), f'{where} {"severe" if severe else "mild"}')
     s.title(f'#219 flinch, {FLINCH_TICKS:.0f} ticks: struck from the front, then from its right (seen from the side)')
     for rel, turn in ((0.0, (62, 6)), (math.pi / 2, (-28, 8))):
         for tick in (0, 1, 2, 3.5, 5, 6, 7):
@@ -853,7 +964,6 @@ def sheet_219():
         k = math.sin(tick / LUNGE_TICKS * math.pi) if tick < LUNGE_TICKS else 0.0
         w.model.find('head').turn[0] += LUNGE[1] * k * 0.5
         s.add(cow_shot(body=w, turn=(62, 6), size=(176, 176), zoom=6, shift=(0, 0, -LUNGE[0] * k * 16)), f'tick {tick}')
-    cycle = 2 * math.pi / WALK
     s.title('#219 limp over one stride: a sound colonist, one with a hurt left leg, a raider with a hurt right leg')
     for make, side in ((lambda: person(clothed=True), 0), (lambda: person([wound('left_leg', 'cut', True, seed=1)], True), 1), (raider, 2)):
         for i in range(8):
@@ -897,17 +1007,29 @@ def composite(sheet, title, on_person, on_cow, gores=(True,)):
                 sheet.add(cow_shot(on_cow(severe), gore, turn), f'{word}{"" if gore else " gore off"}')
 
 
+def cow_heads(sheet, title, kind):
+    """Each eye and each ear of a cow alone, from its own side."""
+    sheet.title(title)
+    close = dict(size=(168, 150), zoom=9)
+    for part, turn in (('left_eye', 0), ('right_eye', 0), ('left_ear', 78), ('right_ear', -78)):
+        for wounds, word in (((), 'before'), ([wound(part, kind, True)], part)):
+            canvas = Canvas(close['size'], close['zoom'], np.array((0.0 if not turn else -11.0 * math.copysign(1, turn), 4.5)), (turn, 0), LIGHT)
+            cow(wounds).draw(canvas)
+            sheet.add(canvas.picture(), word)
+
+
 def sheet_220():
     s = Sheet(1500)
     s.title('#220 frostbite sprites')
     sprites(s, ['frost_mild', 'frost_severe'])
     neighbours(s, ['block/ice_box_frost.png'])
-    parts = ['nose', 'left_ear', 'right_ear', 'left_finger', 'right_hand', 'left_toe', 'right_foot']
-    composite(s, '#220 nose, ears, fingers, hand, toes, foot', lambda deep: [wound(p, 'frost', deep, seed=i) for i, p in enumerate(parts)],
+    parts = ['nose', 'left_ear', 'right_ear', 'left_finger', 'right_hand', 'right_foot']
+    composite(s, '#220 nose, ears, fingers, hand, foot', lambda deep: [wound(p, 'frost', deep, seed=i) for i, p in enumerate(parts)],
               lambda deep: [wound(p, 'frost', deep) for p in ('left_ear', 'right_ear', 'nose', 'jaw', 'front_left_foot', 'front_right_foot', 'rear_left_foot', 'rear_right_leg')])
+    cow_heads(s, '#220 the eyes and ears of a cow, each alone', 'frost')
     s.title('#220 each part alone, severe')
-    for part in ('nose', 'jaw', 'left_ear', 'left_eye', 'head', 'left_finger', 'left_hand', 'left_arm', 'left_toe', 'left_foot', 'left_leg', 'torso'):
-        s.add(shot(person([wound(part, 'frost', True)]), (32, 8), (112, 172), 5), part)
+    for part in ('nose', 'jaw', 'left_ear', 'left_eye', 'head', 'neck', 'left_finger', 'left_hand', 'left_arm', 'left_toe', 'left_foot', 'left_leg', 'torso'):
+        s.add(shot(person([wound(part, 'frost', True)]), (32, 8), (104, 172), 5), part)
     s.save('injury-220.png')
 
 
@@ -916,60 +1038,98 @@ def sheet_221():
     s.title('#221 cut sprites: skin, deep, cloth, deep cloth, scar')
     sprites(s, sized('cut_skin', 'cut_deep', 'cut_cloth', 'cut_cloth_deep', 'scar_cut'))
     neighbours(s, ['item/medicine.png'])
-    parts = [('torso', 1), ('torso', 6), ('left_arm', 0), ('right_arm', 5), ('left_leg', 2), ('right_leg', 3), ('head', 0)]
+    parts = [('torso', 1), ('torso', 2), ('left_arm', 0), ('right_arm', 5), ('left_leg', 2), ('head', 0)]
+    # A part's cuts lie five seeds apart, three at most.
+    flank = [('torso', n) for n in (4, 9, 14)]
     composite(s, '#221 cuts', lambda deep: [wound(p, 'cut', deep, seed=n) for p, n in parts],
-              lambda deep: [wound('torso', 'cut', deep, seed=n) for n in (0, 3, 5, 9)] + [wound('head', 'cut', deep, seed=2), wound('front_left_leg', 'cut', deep, seed=1), wound('rear_right_leg', 'cut', deep, seed=3)],
-              (True, False))
+              lambda deep: [wound(p, 'cut', deep, seed=n) for p, n in flank + [('head', 2), ('front_left_leg', 1), ('rear_right_leg', 3)]], (True, False))
+    cow_heads(s, '#221 the eyes and ears of a cow, each cut alone', 'cut')
+    s.title('#221 a cut on the front left leg of a cow, all sixteen places, seen from its side: never on the three rows of the foot (frozen here)')
+    for seed in range(16):
+        c = cow([wound('front_left_leg', 'cut', True, seed=seed), wound('front_left_foot', 'frost')])
+        leg = c.model.find('left_front_leg')
+        grid = c.place(leg.box(), c.rest['front_left_leg'], 'front_left_leg', seed)[0]
+        for p in c.model.children:
+            p.shown = p is leg
+        turn = {(2, -1): 0, (2, 1): 180, (0, -1): -90, (0, 1): 90}[grid.axis, grid.sign]
+        x = {0: 4, 180: -4, 90: -5, -90: 5}[turn]
+        canvas = Canvas((72, 120), 8, np.array((float(x), 18.0)), (turn, 0), LIGHT)
+        c.draw(canvas)
+        s.add(canvas.picture(), f'seed {seed}')
     s.title('#221 one torso cut on eight people: each has their own place, front or back')
     for seed in range(8):
         look = dict(wounds=[wound('torso', 'cut', True, seed=seed)])
         s.add(shot(person(**look), (0, 0), (82, 172), 5), f'seed {seed}')
         s.add(shot(person(**look), (180, 0), (82, 172), 5), 'back')
+    s.title('#221 a neck wound: mild and severe cut, burn, bleeding, bandaged, and on a woman')
+    for look in ([wound('neck', 'cut')], [wound('neck', 'cut', True)], [wound('neck', 'burn', True)], [wound('neck', 'bleed', True)], [wound('neck', 'cut', True, True)]):
+        s.add(shot(person(look), (0, 0), (110, 172), 5), ('severe ' if look[0][2] else 'mild ') + look[0][1] + (', tended' if look[0][3] else ''))
+    s.add(shot(person([wound('neck', 'cut', True)], female=True), (0, 0), (110, 172), 5), 'cut, woman')
     s.title('#221 healed: scars, on a man, a woman and a cow')
-    healed = [wound(p, 'scar', seed=n) for p, n in parts]
+    healed = [wound(p, 'scar', seed=n) for p, n in parts if (p, n) != ('torso', 2)]
     both_sides(s, 'man', wounds=healed)
     both_sides(s, 'woman', wounds=healed, female=True)
-    s.add(cow_shot([wound('torso', 'scar', seed=n) for n in (0, 3, 5, 9)]), 'cow')
+    s.add(cow_shot([wound(p, 'scar', seed=n) for p, n in (('torso', 0), ('head', 2), ('front_left_leg', 1), ('rear_left_leg', 3))]), 'cow')
     s.save('injury-221.png')
 
 
 def sheet_222():
     s = Sheet(1500)
-    s.title('#222 burn sprites: red, charred, singed cloth, charred cloth, scar')
-    sprites(s, sized('burn_skin', 'burn_deep', 'burn_cloth', 'burn_cloth_deep', 'scar_burn'))
+    s.title('#222 burn sprites: red, charred, singed cloth, charred cloth, scar, and the faint tint without gore')
+    sprites(s, sized('burn_skin', 'burn_deep', 'burn_cloth', 'burn_cloth_deep', 'scar_burn', 'burn_faint'))
     neighbours(s, ['item/medicine.png'])
-    parts = [('torso', 2), ('torso', 9), ('left_arm', 3), ('right_arm', 1), ('right_hand', 1), ('left_leg', 4), ('right_leg', 0), ('head', 3)]
+    parts = [('torso', 2), ('torso', 3), ('left_arm', 3), ('right_hand', 1), ('left_leg', 4), ('head', 3)]
+    # An animal's part has one burn.
     composite(s, '#222 burns', lambda deep: [wound(p, 'burn', deep, seed=n) for p, n in parts],
-              lambda deep: [wound('torso', 'burn', deep, seed=n) for n in (1, 4, 7, 10)] + [wound('head', 'burn', deep, seed=0), wound('front_left_leg', 'burn', deep, seed=2)],
-              (True, False))
+              lambda deep: [wound(p, 'burn', deep, seed=n) for p, n in (('torso', 4), ('head', 0), ('front_left_leg', 2), ('rear_left_leg', 1), ('rear_right_leg', 6))], (True, False))
+    s.title('#222 one torso burn on four cows, both sides')
+    for seed in (1, 4, 7, 10):
+        for turn in ((-40, 14), (140, 14)):
+            s.add(cow_shot([wound('torso', 'burn', True, seed=seed)], turn=turn, size=(170, 145), zoom=5), f'seed {seed}')
     s.title('#222 healed: burn scars, and a burn under a bandage')
-    healed = [wound(p, 'burn_scar', True, seed=n) for p, n in parts]
+    healed = [wound(p, 'burn_scar', True, seed=n) for p, n in parts if (p, n) != ('torso', 3)]
     both_sides(s, 'man', wounds=healed)
     both_sides(s, 'woman', wounds=healed, female=True)
     both_sides(s, 'bandaged', wounds=[wound(p, 'burn', True, True, n) for p, n in parts])
-    s.add(cow_shot([wound('torso', 'burn_scar', True, seed=n) for n in (1, 4, 7, 10)]), 'cow')
+    s.add(cow_shot([wound('torso', 'burn_scar', True, seed=4), wound('front_left_leg', 'burn_scar', True, seed=2)]), 'cow')
     s.save('injury-222.png')
+
+
+def infected(wounds, severe):
+    """The wounds, then the hue round each, as many as a body can show."""
+    return wounds + [wound(p, 'infection', severe, seed=n) for p, _, _, _, n in wounds][:int(MAX_WOUNDS) - len(wounds)]
 
 
 def sheet_223():
     s = Sheet(1500)
-    s.title('#223 infection sprites, mild and severe')
-    sprites(s, [f'infection_{v}_{z}' for v in ('mild', 'severe') for z in ('large', 'small', 'tiny')])
+    s.title('#223 infection sprites, mild and severe, then without gore')
+    sprites(s, [f'infection_{v}_{z}' for v in ('mild', 'severe', 'faint_mild', 'faint_severe') for z in ('large', 'small', 'tiny')])
     neighbours(s, ['item/medicine.png'])
-    parts = [('torso', 1), ('left_arm', 0), ('right_leg', 2), ('head', 3)]
-    base = [wound(p, 'cut', False, seed=n) for p, n in parts]
+    base = [wound(p, 'cut', False, seed=n) for p, n in (('torso', 1), ('left_arm', 0), ('head', 3))]
     s.title('#223 a cut: clean, infected, badly infected, cured')
     for female in (False, True):
         both_sides(s, 'clean', wounds=base, female=female)
         for severe, word in ((False, 'infected'), (True, 'badly infected')):
-            ill = [w for (p, n), c in zip(parts, base) for w in (c, wound(p, 'infection', severe, seed=n))]
-            both_sides(s, word, wounds=ill, female=female)
+            both_sides(s, word, wounds=infected(base, severe), female=female)
         both_sides(s, 'cured', wounds=base, female=female)
+    s.title('#223 badly infected torso cut (seed 1) with gore on and off: closed, then still bleeding, where the bandage hides the hue')
+    for kind, word in (('cut', 'closed'), ('bleed', 'bleeding')):
+        for gore in (True, False):
+            for severe in (False, True):
+                look = infected([wound('torso', kind, True, seed=1)], severe)
+                s.add(shot(person(look, gore=gore)), f'{word}, {"bad" if severe else "mild"}{"" if gore else ", gore off"}')
+    s.newline()
+    for gore in (True, False):
+        both = infected([wound('left_arm', 'bleed', True, seed=0), wound('torso', 'cut', True, seed=1)], True)
+        both_sides(s, f'bleeding arm, closed torso{"" if gore else ", gore off"}', wounds=both, gore=gore)
     s.title('#223 on every skin tone; clothes hide it')
+    ill = [wound('torso', 'cut', seed=1), wound('left_arm', 'cut', seed=0), wound('torso', 'infection', True, seed=1), wound('left_arm', 'infection', seed=0)]
     for skin in 'abdw':
-        ill = [wound('torso', 'cut', seed=1), wound('torso', 'infection', True, seed=1), wound('left_arm', 'cut', seed=0), wound('left_arm', 'infection', seed=0)]
         both_sides(s, f'skin {skin}', wounds=ill, skin=skin)
     both_sides(s, 'clothed', wounds=ill, clothed=True)
+    s.newline()
+    for skin in 'abdw':
+        both_sides(s, f'gore off, skin {skin}', wounds=ill, skin=skin, gore=False)
     s.save('injury-223.png')
 
 
@@ -985,26 +1145,48 @@ def spot_shapes():
 
 
 class Scene:
-    """A body on the ground with the drops and spots of blood_drops.rs round its feet."""
+    """A body that stood still for `seconds` since it began to drip every `every`, with the drops and spots of blood_drops.rs."""
 
-    def __init__(self, body, spots=(), drops=(), drying=False):
-        self.body, self.spots, self.drops, self.drying = body, spots, drops, drying
+    def __init__(self, body, every, seconds, stopped=0.0, bled=None):
+        # `bled` is the body before it was tended, `stopped` seconds ago.
+        self.body, self.every, self.seconds, self.stopped, self.bled = body, every, seconds, stopped, bled or body
 
     def draw(self, canvas, up):
         still, flat = (np.eye(3), np.zeros(3)), [(1, 0), (0, 0), (0, 1), (1, 1)]
         ground = image(TEX / 'block/steel_floor.png')
-        for x in (-16, 0):
-            for z in (-16, 0):
-                canvas.quad([[x + 16, 24, z], [x, 24, z], [x, 24, z + 16], [x + 16, 24, z + 16]], flat, still, ground)
+        # A body is drawn smaller than the blocks it stands on.
+        block = 16 / SCALE
+        for x in (-block, 0):
+            for z in (-block, 0):
+                canvas.quad([[x + block, 24, z], [x, 24, z], [x, 24, z + block], [x + block, 24, z + block]], flat, still, ground)
         self.body.draw(canvas, up)
-        shapes = spot_shapes()
-        for nth, (x, z) in enumerate(self.spots):
+        source = self.bled.drip(up)
+        if source is None:
+            return
+        colour = {w: np.array([[(*blood(w), 255.0)]]) for w in ('WET', 'DARK')}
+        texel, shapes, spots = 1 / SCALE, spot_shapes(), []
+        # At yaw 0 the world is the model with y and z turned round.
+        cell = [math.floor(source[0] / texel), math.floor(-source[2] / texel)]
+        height = (24 - source[1]) / block
+        for nth in range(int((self.seconds - self.stopped) / self.every) + 1):
+            age = self.seconds - nth * self.every
+            landed = age - math.sqrt(height / FALL)
+            if landed < 0:
+                y = source[1] + FALL * age * age * block
+                top = max(y - texel, source[1])
+                for dx, dz in ((texel / 2, 0), (0, texel / 2)):
+                    for low, high, tone in ((min(y, 24), y - texel / 2, 'WET'), (y - texel / 2, top, 'DARK')):
+                        if low > high:
+                            a, b = [source[0] - dx, source[2] + dz], [source[0] + dx, source[2] - dz]
+                            canvas.quad([[b[0], high, b[1]], [a[0], high, a[1]], [a[0], low, a[1]], [b[0], low, b[1]]], flat, still, colour[tone])
+            elif landed < SPOT_SECONDS:
+                spots.append((nth, landed > SPOT_SECONDS - DRY_SECONDS))
+        for order, (nth, drying) in enumerate(spots):
             for a, b, wet in shapes[nth % len(shapes)]:
-                if wet or not self.drying:
-                    cx, cz, colour = x + a, z + b, blood('WET' if wet and not self.drying else 'DARK')
-                    canvas.quad([[cx + 1, 23.9, cz], [cx, 23.9, cz], [cx, 23.9, cz + 1], [cx + 1, 23.9, cz + 1]], flat, still, np.array([[(*colour, 255.0)]]))
-        for x, y, z in self.drops:
-            canvas.quad([[x + 1, y, z], [x, y, z], [x, y + 1, z], [x + 1, y + 1, z]], flat, still, np.array([[(*blood('WET'), 255.0)]]))
+                a, b = [(a, b), (-b, a), (-a, -b), (b, -a)][nth // len(shapes) % 4]
+                if wet or not drying:
+                    x, z, y = (cell[0] + a) * texel, -(cell[1] + b + 1) * texel, 24 - 0.05 - order * 0.005
+                    canvas.quad([[x + texel, y, z], [x, y, z], [x, y, z + texel], [x + texel, y, z + texel]], flat, still, colour['WET' if wet and not drying else 'DARK'])
 
 
 def sheet_224():
@@ -1012,26 +1194,44 @@ def sheet_224():
     s.title('#224 bleeding sprites: skin, deep, cloth, deep cloth, bandage, pad, stain')
     sprites(s, sized('bleed_skin', 'bleed_deep', 'bleed_cloth', 'bleed_cloth_deep') + ['bandage', 'pad'] + sized('stain'))
     neighbours(s, ['item/medicine.png', 'item/herbal_medicine.png'])
-    parts = [('torso', 1), ('left_arm', 0), ('right_arm', 5), ('left_leg', 2), ('right_leg', 3), ('head', 1), ('torso', 6)]
+    parts = [('torso', 1), ('torso', 2), ('left_arm', 0), ('right_arm', 5), ('left_leg', 2), ('head', 1)]
+    beast = [('torso', 3), ('head', 2), ('front_left_leg', 1), ('rear_right_foot', 3)]
     composite(s, '#224 bleeding', lambda deep: [wound(p, 'bleed', deep, seed=n) for p, n in parts],
-              lambda deep: [wound('torso', 'bleed', deep, seed=n) for n in (0, 3, 9)] + [wound('head', 'bleed', deep, seed=2), wound('front_left_leg', 'bleed', deep, seed=1), wound('rear_right_foot', 'bleed', deep, seed=3)],
-              (True, False))
+              lambda deep: [wound(p, 'bleed', deep, seed=n) for p, n in beast], (True, False))
     s.title('#224 tended: the bleeding stops, the bandage shows what bled')
-    dressed = [wound(p, 'bleed', True, True, n) for p, n in parts]
+    dressed = [wound(p, 'cut', True, True, n) for p, n in parts]
     both_sides(s, 'bare', wounds=dressed)
     both_sides(s, 'clothed', wounds=dressed, clothed=True)
     both_sides(s, 'woman', wounds=dressed, female=True)
     s.newline()
     for turn in ((-40, 14), (140, 14)):
-        s.add(cow_shot([wound('torso', 'bleed', True, True, 3), wound('head', 'bleed', True, True, 2), wound('front_left_leg', 'bleed', True, True, 1), wound('rear_right_foot', 'bleed', True, True, 3)], True, turn), 'cow')
-    s.title('#224 blood on the ground: slow and fast bleeding, a spot drying, gone after four seconds, and after tending')
-    trail = [(-7, -9), (-3, -5), (4, -8), (7, -4), (-6, -3), (1, -11), (8, -10), (-2, -8)]
-    bleeds = [wound('left_arm', 'bleed', True, seed=0), wound('torso', 'bleed', True, seed=1)]
-    for label, look, spots, drops, drying in (
-            ('slow', [wound('left_arm', 'bleed', seed=0)], trail[:2], [(5, 14, -3)], False), ('fast', bleeds, trail, [(5, 10, -3), (5, 18, -3)], False),
-            ('drying', bleeds, trail, [], True), ('gone', bleeds, [], [], False),
-            ('tended', [(p, k, d, True, n) for p, k, d, _, n in bleeds], [], [], False), ('gore off', bleeds, [], [], False)):
-        s.add(shot(Scene(person(look, gore=label != 'gore off'), spots, drops, drying), (-24, 32), (232, 270), 7, (0.0, 8.0)), label)
+        s.add(cow_shot([wound(p, 'cut', True, True, n) for p, n in beast], True, turn), 'cow')
+    s.title('#224 the dressing is where the wound was: a woman (torso), then the torso of a cow (seeds 0 to 3)')
+    for seed in (0, 1, 4):
+        woman = person(female=True)
+        turn = (180 if woman.place(woman.model.find('body').box(), target('torso'), seed, CODES.index('torso'))[0] == 'back' else 0, 0)
+        for tended in (False, True):
+            s.add(shot(person([wound('torso', 'cut' if tended else 'bleed', True, tended, seed)], female=True), turn, (130, 200), 6), f'seed {seed} {"tended" if tended else "bleeding"}')
+    s.newline()
+    for seed in range(4):
+        grid = cow().place(cow().model.find('body').box(), cow().rest['torso'], 'torso', seed)[0]
+        # The camera looks at the side the wound is on.
+        facing = cow().rest['torso'] @ unit(grid.axis, grid.sign)
+        turn = (35, 6) if facing[2] < -0.5 else (145, 6) if facing[2] > 0.5 else (-60 if facing[0] < -0.5 else 60, 20)
+        for tended in (False, True):
+            s.add(cow_shot([wound('torso', 'cut' if tended else 'bleed', True, tended, seed)], turn=turn, size=(176, 150), zoom=5), f'seed {seed} {"tended" if tended else "bleeding"}')
+    s.title('#224 blood on the ground under a colonist who stands still: a drop leaves the run and the spots lie under it')
+    slow, fast = [wound('left_arm', 'bleed', seed=0)], [wound('torso', 'bleed', True, seed=1), wound('left_arm', 'bleed', True, seed=0)]
+    for label, look, every, seconds, stopped in (
+            ('slow, a drop leaves', slow, 2.5, 2.6, 0), ('slow, 0.2 s on', slow, 2.5, 2.7, 0), ('fast, first drop', fast, 1.0, 0.15, 0), ('fast, after 2 s', fast, 1.0, 2.2, 0),
+            ('fast, after 5 s', fast, 1.0, 5.2, 0), ('drying', fast, 1.0, 8.2, 4.0), ('gone', fast, 1.0, 12.0, 6.0)):
+        # Drying and gone: it was tended meanwhile.
+        now = [(p, 'cut', d, True, n) for p, _, d, _, n in look] if stopped else look
+        s.add(shot(Scene(person(now), every, seconds, stopped, person(look)), (-24, 32), (200, 250), 7, (0.0, 9.0)), label)
+    s.add(shot(Scene(person(fast, gore=False), 1.0, 5.2), (-24, 32), (200, 250), 7, (0.0, 9.0)), 'gore off')
+    s.title('#224 the first texels of a drop, close to the wound it leaves')
+    for label, look, turn in (('torso, mild, seed 1', [wound('torso', 'bleed', seed=1)], (0, 0)), ('torso, severe, seed 2', [wound('torso', 'bleed', True, seed=2)], (180, 0)), ('left arm, seed 0', slow, (0, 0)), ('neck', [wound('neck', 'bleed', True)], (0, 0))):
+        s.add(shot(Scene(person(look), 1.0, 0.1), turn, (176, 176), 12, (1.0, 6.0)), label)
     s.save('injury-224.png')
 
 

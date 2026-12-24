@@ -7,7 +7,7 @@ pub enum VisiblePart {
     Head = 0, Torso = 1, LeftArm = 2, RightArm = 3, LeftHand = 4, RightHand = 5,
     LeftLeg = 6, RightLeg = 7, LeftFoot = 8, RightFoot = 9, LeftEye = 10, RightEye = 11,
     LeftEar = 12, RightEar = 13, Jaw = 14, Nose = 15, LeftFinger = 16, RightFinger = 17,
-    LeftToe = 18, RightToe = 19,
+    LeftToe = 18, RightToe = 19, Neck = 20,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +29,7 @@ impl WoundWire {
             4 => VisiblePart::LeftHand, 5 => VisiblePart::RightHand, 6 => VisiblePart::LeftLeg, 7 => VisiblePart::RightLeg,
             8 => VisiblePart::LeftFoot, 9 => VisiblePart::RightFoot, 10 => VisiblePart::LeftEye, 11 => VisiblePart::RightEye,
             12 => VisiblePart::LeftEar, 13 => VisiblePart::RightEar, 14 => VisiblePart::Jaw, 15 => VisiblePart::Nose,
-            16 => VisiblePart::LeftFinger, 17 => VisiblePart::RightFinger, 18 => VisiblePart::LeftToe, 19 => VisiblePart::RightToe,
+            16 => VisiblePart::LeftFinger, 17 => VisiblePart::RightFinger, 18 => VisiblePart::LeftToe, 19 => VisiblePart::RightToe, 20 => VisiblePart::Neck,
             _ => return None,
         };
         let kind = match (raw >> 5) & 7 { 0 => WireKind::Cut, 1 => WireKind::Burn, 2 => WireKind::Infection, 3 => WireKind::Bleeding, 4 => WireKind::Frostbite, 5 => WireKind::Scar, _ => return None };
@@ -41,6 +41,7 @@ fn visible_part(kind: Kind, side: Side) -> Option<VisiblePart> {
     use VisiblePart::*;
     Some(match (kind, side) {
         (Kind::Head, Side::Center) => Head, (Kind::Torso, Side::Center) => Torso,
+        (Kind::Neck, Side::Center) => Neck,
         (Kind::Arm, Side::Left) => LeftArm, (Kind::Arm, Side::Right) => RightArm,
         (Kind::Hand, Side::Left) => LeftHand, (Kind::Hand, Side::Right) => RightHand,
         (Kind::Leg, Side::Left) => LeftLeg, (Kind::Leg, Side::Right) => RightLeg,
@@ -80,8 +81,10 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
         let visual_seeds = part.visual_seeds();
         for (injury_index, injury) in part.injuries.iter().enumerate() {
             if !injury.hp.is_finite() || !injury.original.is_finite() || injury.original <= 0.0 || !injury.rate.is_finite() || injury.rate < 0.0 { continue; }
+            // An emergency bandage is on the wound too, though it still waits for a doctor.
+            let tended = injury.tended.is_some() || injury.bandaged;
             let halo = injury.infection.filter(|infection| infection.severity.is_finite()).map(|infection| (infection.severity, WoundWire {
-                part: visible, kind: WireKind::Infection, severe: infection.severity >= 0.5, tended: injury.tended.is_some(), seed: visual_seeds[injury_index],
+                part: visible, kind: WireKind::Infection, severe: infection.severity >= 0.5, tended, seed: visual_seeds[injury_index],
             }.encode()));
             if injury.hp <= 0.0 {
                 spent.extend(halo);
@@ -93,7 +96,7 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
                 Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite | Damage::Scratch | Damage::Bomb => WireKind::Cut,
                 Damage::Blunt => continue,
             }};
-            let wire = WoundWire { part: visible, kind, severe: injury.hp >= 5.0, tended: injury.tended.is_some(), seed: visual_seeds[injury_index] };
+            let wire = WoundWire { part: visible, kind, severe: injury.hp >= 5.0, tended, seed: visual_seeds[injury_index] };
             wounds.push((injury.hp, wire.encode(), halo.map(|(_, code)| code)));
         }
     }
@@ -149,7 +152,7 @@ mod tests {
         let w = WoundWire { part: VisiblePart::RightLeg, kind: WireKind::Burn, severe: true, tended: true, seed: 13 };
         assert_eq!(w.encode(), 7 | (1 << 5) | (1 << 8) | (1 << 9) | (13 << 10));
         assert_eq!(WoundWire::decode(w.encode()), Some(w));
-        for value in [31, 20, 6 << 5, 7 << 5, 0x4000, 0x8000] { assert_eq!(WoundWire::decode(value), None); }
+        for value in [31, 21, 6 << 5, 7 << 5, 0x4000, 0x8000] { assert_eq!(WoundWire::decode(value), None); }
     }
     #[test]
     fn kinds_keep_their_codes_and_roundtrip() {
@@ -215,6 +218,27 @@ mod tests {
         let wound = WoundWire::decode(encode_body(&body)[0]).unwrap();
         assert_eq!(wound.kind, WireKind::Cut);
         assert!(wound.tended);
+    }
+    #[test]
+    fn an_emergency_bandage_shows_before_a_doctor_tends() {
+        let mut body = Body::new();
+        let i = body.parts.iter().position(|p| p.kind == Kind::Arm && p.side == Side::Left).unwrap();
+        body.parts[i].injuries.push(Injury::new(Damage::Cut, 6.0, 0.002));
+        body.parts[i].injuries.push(Injury::new(Damage::Burn, 2.0, 0.0));
+        let shown = |body: &Body| encode_body(body).into_iter().map(|raw| WoundWire::decode(raw).unwrap()).map(|w| (w.kind, w.tended)).collect::<Vec<_>>();
+        assert_eq!(shown(&body), [(WireKind::Bleeding, false), (WireKind::Burn, false)]);
+        body.bandage();
+        assert!(body.parts[i].injuries.iter().all(|w| w.tended.is_none()));
+        // Only what bled is under it.
+        assert_eq!(shown(&body), [(WireKind::Cut, true), (WireKind::Burn, false)]);
+    }
+    #[test]
+    fn a_neck_wound_is_sent() {
+        let mut body = Body::new();
+        let i = body.parts.iter().position(|p| p.kind == Kind::Neck).unwrap();
+        body.parts[i].injuries.push(Injury::new(Damage::Stab, 6.0, 0.002));
+        let wire = WoundWire::decode(encode_body(&body)[0]).unwrap();
+        assert_eq!((wire.part, wire.kind, wire.severe), (VisiblePart::Neck, WireKind::Bleeding, true));
     }
     #[test]
     fn infection_halo_tracks_severity_and_cure_preserves_source() {

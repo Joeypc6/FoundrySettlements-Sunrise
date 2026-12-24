@@ -39,6 +39,8 @@ mod wound_debug;
 mod wound_face;
 mod wound_layers;
 mod wound_render;
+mod wound_runs;
+mod mob_face;
 pub mod mob_wounds;
 pub mod climate;
 pub mod commands;
