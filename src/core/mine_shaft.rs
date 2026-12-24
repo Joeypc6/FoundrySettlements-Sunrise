@@ -538,7 +538,12 @@ pub(crate) fn ladder_for(
         return Ok(None);
     };
     let item = mine_site::supply(camp, w, Want::Ladder, p, cargo, stages, reserved)?;
-    Ok(Some(mine_site::set_stage(p, stand, item, Some(shaft.facing))))
+    Ok(Some(mine_site::set_stage(
+        p,
+        stand,
+        item,
+        Some(shaft.facing),
+    )))
 }
 
 pub(crate) fn stage_set(
