@@ -537,16 +537,19 @@ fn a_destroyed_body_keeps_what_did_not_land_through_a_reload() {
     m.blocks.insert(at, BlockView::Unloaded);
     camp.corpse_pass(&mut m);
     assert!(m.dropped_gear.is_empty() && camp.pending_drops.len() == 1, "an unloaded place waits");
+    assert!(!camp.rt.drops_landed, "nothing moved, nothing to save");
 
     let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
     m.blocks.insert(at, BlockView::Air);
     m.time += corpses::DROP_RETRY;
     camp.corpse_pass(&mut m);
     assert_eq!(m.corpse_cargo[&99], ["minecraft:apple"]);
+    assert!(std::mem::take(&mut camp.rt.drops_landed), "a partial drop is saved at once");
     m.refused_drops.clear();
     m.time += corpses::DROP_RETRY;
     camp.corpse_pass(&mut m);
     assert!(camp.pending_drops.is_empty() && m.corpse_cargo[&99].is_empty());
+    assert!(camp.rt.drops_landed, "a retried drop is saved at once");
     let mut want = vec!["minecraft:apple".to_owned(), "minecraft:bread".to_owned(), shirt];
     want.sort();
     assert_eq!(landed(&m), want, "each landed once");

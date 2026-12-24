@@ -22,11 +22,10 @@ function Count-Of([string] $selector) {
     [int] $Matches[1]
 }
 function Owner-Of([string] $tag) {
-    $answer = Text "data get entity @e[tag=$tag,limit=1] `"sunrise:attachments`".foundry_settlements.animal.json"
-    $at = $answer.IndexOf('[B;')
-    if ($at -lt 0) { throw "No animal data: $answer" }
-    $bytes = [byte[]] @($answer.Substring($at + 3) -split ',' | ForEach-Object { (([int] ($_ -replace '[^\d-]')) + 256) % 256 })
-    if ([Text.Encoding]::UTF8.GetString($bytes) -match '"owner":\{"(Colony|Player)"') { $Matches[1] } else { '' }
+    # `data get` cuts the saved bytes off after 128.
+    $answer = Say "foundry debug animal $tag"
+    if ($answer -notmatch '\{.*\}') { throw "No animal data: $answer" }
+    if ($answer -match '"owner":\{"(Colony|Player)"') { $Matches[1] } else { '' }
 }
 # The creature mod's own tamed state; empty while it has none.
 function Friend-Of([string] $tag) {

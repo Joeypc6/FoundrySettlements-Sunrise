@@ -11,9 +11,12 @@ function Blows([scriptblock] $act) {
     Cmd "tellraw @s `"$mark`"" | Out-Null
     & $act
     Ctl wait 5 | Out-Null
-    $text = "$(Ctl messages 100)"
-    $from = $text.LastIndexOf($mark)
-    if ($from -ge 0) { $text = $text.Substring($from) }
+    # `messages` lists the newest line first, so the lines after the marker stand before it.
+    $said = @((Ctl messages 100 | ConvertFrom-Json).chat)
+    $from = 0
+    while ($from -lt $said.Count -and "$($said[$from])" -notmatch $mark) { $from++ }
+    if ($from -eq $said.Count) { throw 'The marker line is not in the chat' }
+    $text = if ($from) { $said[($from - 1)..0] -join "`n" } else { '' }
     $lines = @([regex]::Matches($text, 'Hit [^(]+\(organ: [^)]*\): [^,]+, armour \w+, [\d.]+ health lost') | ForEach-Object { $_.Value })
     foreach ($l in $lines) { Note $l }
     , $lines

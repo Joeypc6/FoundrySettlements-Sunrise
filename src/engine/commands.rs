@@ -980,6 +980,16 @@ fn debug_light(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     with_view(host, source, |camp, w| camp.light_report(w).iter().map(text).collect())
 }
 
+/// `foundry debug animal <tag>` (#362 test aid): the whole saved data of the tagged animal near the player, as JSON;
+/// `data get` prints only its first 128 bytes.
+fn debug_animal(host: &mut dyn ServerHost, source: &CommandSource, tag: &str) -> Answer {
+    let player = player_of(source)?;
+    let Some(animal) = super::animals::tagged_near(&*host, player, tag) else { return fail(lit(format!("no animal tagged {tag}"))) };
+    let Some(data) = super::animals::read(host, animal) else { return fail(lit(format!("{tag} has no animal data"))) };
+    say(host, lit(::serde_json::json!(data).to_string()));
+    Ok(1)
+}
+
 /// `foundry debug power` (#155 test aid): the RF converters' readouts.
 fn debug_power(host: &mut dyn ServerHost) -> Answer {
     let lines: Vec<Text> = with_state(|state| state.power.converter_readouts(&state.rules).iter().map(text).collect());
@@ -3476,6 +3486,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug ai off", 2).executes(|host, source, _| debug_ai(host, source, Some(false))),
         Command::op("foundry debug power", 2).executes(|host, _source, _| debug_power(host)),
         Command::op("foundry debug light", 2).executes(|host, source, _| debug_light(host, source)),
+        Command::op("foundry debug animal <tag:word>", 2).executes(|host, source, cmd| debug_animal(host, source, word(cmd, "tag").unwrap_or_default())),
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
         Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),
         Command::op("foundry debug raid state", 2).executes(|host, source, _| raid_state(host, source)),

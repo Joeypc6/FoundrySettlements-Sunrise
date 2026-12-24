@@ -673,6 +673,8 @@ pub struct Runtime {
     pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
     pub(crate) freed: std::collections::BTreeMap<ColonistId, super::benefits::Handoff>,
     pub(crate) totem_spent: bool,
+    /// A body's things were dropped into the world: the camp is saved this tick, or a reload would drop them again.
+    pub(crate) drops_landed: bool,
     /// EV32: whether the world may change now, and the drawn event's seed until the world applies it.
     pub politics_ready: bool,
     /// Biome and tracked blocks events filter on.

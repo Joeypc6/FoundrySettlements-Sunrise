@@ -71,7 +71,7 @@ function Scale-Shots([string] $label) {
     Ctl wait 10 | Out-Null
 }
 # A failure in one group is recorded and the others still run.
-function Group([string] $name, [scriptblock] $body) {
+function Run-Group([string] $name, [scriptblock] $body) {
     try { & $body }
     catch {
         Note "group ${name}: $_"
@@ -114,7 +114,7 @@ $farm = if ($zones -match '#(\d+) Farm') { $Matches[1] } else { '' }
 Ctl wait 300 | Out-Null
 
 # #330: rename by command and by clicking the zone, then the overlay with each thing that shows it.
-Group '330' {
+Run-Group '330' {
     Note (Say "foundry debug rename $farm Barley")
     $list = Say 'foundry zones'
     Note $list
@@ -172,7 +172,7 @@ Group '330' {
 
 # #331: the server takes the table's clicks and keeps them, refuses them from afar, from outside the camp and for a
 # table that is gone, and colonists butcher.
-Group '331' {
+Run-Group '331' {
     Go 0.5 100 1.5 0 30
     Try-Cmd 'clear @s'
     Ctl select 9 | Out-Null
@@ -251,7 +251,7 @@ Group '331' {
 }
 
 # #348: a dead colonist's body gives one thing, then the rest, each once, and is then empty.
-Group '348' {
+Run-Group '348' {
     $victim = $names[2]
     Go 0.5 100 1.5 0 30
     Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$victim,limit=1] weapon.mainhand with minecraft:iron_sword" | Out-Null
@@ -295,7 +295,7 @@ Group '348' {
 }
 
 # #568: queue order, removal by the queue strip, search and Shift-click, and the window at every scale.
-Group '568' {
+Run-Group '568' {
     Go 0.5 100 0.5 0 0
     Say 'foundry menu research' | Out-Null
     Ctl wait 20 | Out-Null

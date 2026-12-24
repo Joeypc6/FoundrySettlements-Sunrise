@@ -187,7 +187,7 @@ try {
 # 5. By hand in survival: the station ghost takes exactly one item and is finished.
 try {
     if ($null -eq $stationId) { throw 'No station order' }
-    Cmd 'clear @s' | Out-Null
+    Try-Cmd 'clear @s'  # fails on empty hands
     Cmd "give @s $station 2" | Out-Null
     Cmd 'gamemode survival' | Out-Null
     Go 0.5 100 3 0 35

@@ -484,6 +484,7 @@ impl Camp {
         }
         self.keep_in_limbo(before.into_iter().filter(|g| !things.apparel.iter().any(|l| l.id == g.id)).collect());
         self.note_body_pile(things.at);
+        self.rt.drops_landed = true;
         Ok(spilled.is_ok())
     }
 

@@ -44,11 +44,10 @@ function Count-Of([string] $selector) {
 # These three fail on a missing entity, so an absent animal never passes a "not tagged" check.
 function Tagged([string] $tag, [string] $path) { Text "data get entity @e[tag=$tag,limit=1] $path" }
 function Animal-Data([string] $tag) {
-    $answer = Tagged $tag '"sunrise:attachments".foundry_settlements.animal.json'
-    $at = $answer.IndexOf('[B;')
-    if ($at -lt 0) { throw "No animal data: $answer" }
-    $bytes = [byte[]] @($answer.Substring($at + 3) -split ',' | ForEach-Object { (([int] ($_ -replace '[^\d-]')) + 256) % 256 })
-    [Text.Encoding]::UTF8.GetString($bytes)
+    # `data get` cuts the saved bytes off after 128.
+    $answer = Say "foundry debug animal $tag"
+    if ($answer -notmatch '\{.*\}') { throw "No animal data: $answer" }
+    $Matches[0]
 }
 function Owner-Of([string] $tag) { if ((Animal-Data $tag) -match '"owner":\{"(Colony|Player)"') { $Matches[1] } else { '' } }
 function Food-Of([string] $tag) {

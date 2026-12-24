@@ -218,6 +218,21 @@ pub fn nearest(host: &mut dyn ServerHost, player: PlayerRef) -> Option<EntityRef
     best.map(|(_, e)| e)
 }
 
+/// The entity with `tag` within 96 blocks of a player (test aid).
+pub fn tagged_near(host: &dyn Host, player: PlayerRef, tag: &str) -> Option<EntityRef> {
+    let level = host.level(crate::engine::DIMENSION)?;
+    let at = player.body(host)?.entity().position(host)?;
+    let mut found = None;
+    let _ = level.visit_entities_in(host, at.map(|v| v - 96.0), at.map(|v| v + 96.0), &mut |e| {
+        if downed::has_tag(host, e, tag) {
+            found = Some(e);
+            return std::ops::ControlFlow::Break(());
+        }
+        std::ops::ControlFlow::Continue(())
+    });
+    found
+}
+
 /// Colony numbers, then each slice's work for the tick. S0.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     let mut next = state.next_colony.max(state.camps.iter().map(|c| c.colony_id).max().unwrap_or(0));
