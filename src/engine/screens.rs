@@ -1088,13 +1088,28 @@ fn handle_gear_slot(
 /// `/foundry debug press`: presses the `nth` button named `name` of `uuid`'s open window, as a real press would.
 /// `None`: no such button, nothing sent; `Some(false)`: sent, the server refused it.
 pub(crate) fn debug_press(host: &mut dyn ServerHost, uuid: u128, find: impl FnOnce(&[Click]) -> Option<u16>) -> Option<bool> {
-    let row = with_state(|s| {
-        let open = s.screens.get(&uuid)?;
-        let targets = match &open.shown { Shown::Window(targets) | Shown::CargoWindow(targets, _) | Shown::Seller(targets, _) => targets };
-        find(&targets.rows)
-    });
-    let row = row?;
-    Some(window_button(host, uuid, Id::new(ui::ids::Act::PaperRow, row).encode()))
+    let id = with_state(|s| {
+        let shown = &s.screens.get(&uuid)?.shown;
+        let (Shown::Window(targets) | Shown::CargoWindow(targets, _) | Shown::Seller(targets, _)) = shown;
+        let row = find(&targets.rows)?;
+        Some(press_id(shown, row))
+    })?;
+    Some(id.is_some_and(|id| window_button(host, uuid, id.encode())))
+}
+
+/// The id a real press of `row` carries in this window: sheets, paper windows and pack offers differ.
+fn press_id(shown: &Shown, row: u16) -> Option<Id> {
+    use ui::ids::Act;
+    let (Shown::Window(targets) | Shown::CargoWindow(targets, _) | Shown::Seller(targets, _)) = shown;
+    let click = targets.rows.get(usize::from(row)).filter(|c| **c != Click::Nothing)?;
+    if let (Shown::CargoWindow(_, base), Click::CargoDrop { .. }) = (shown, click) {
+        let offer = base.checked_add(u32::from(row))?;
+        return Some(Id::new(Act::CargoOffer, (offer & 0xfff) as u16).with_scroll((offer >> 12) as u16));
+    }
+    [Act::PaperRow, Act::SheetRow, Act::FactionSelect, Act::BatterySlot]
+        .into_iter()
+        .map(|act| Id::new(act, row))
+        .find(|&id| ui::build::resolve(targets, id).as_ref() == Some(click))
 }
 
 /// The row of the `nth` click whose variant, or the variant it wraps, is `name`.
@@ -1245,6 +1260,34 @@ mod window_tests {
         assert_eq!(named_row(&clicks, "Slaughter", 0), Some(4));
         assert_eq!(named_row(&clicks, "ButcherBill", 2), None);
         assert_eq!(named_row(&clicks, "limit", 0), None);
+    }
+    #[test]
+    fn a_debug_press_sends_the_act_every_window_takes() {
+        use crate::core::body::{Kind, Side};
+        use crate::core::surgery::PartRef;
+        use crate::core::ui::recipe_tree::RecipeRef;
+        let click = Click::ButcherBill { limit: true };
+        let colonist = crate::core::ColonistId(1);
+        let part = PartRef { kind: Kind::Arm, side: Side::Left, index: 0 };
+        let sheets = [
+            Screen::Stock, Screen::StockStorage(0), Screen::Orders, Screen::Trade, Screen::Operations(colonist), Screen::OperationPart(colonist, part),
+            Screen::Bench, Screen::Butcher([0, 64, 0]), Screen::Activity, Screen::Infestation, Screen::Corpse(1), Screen::Memorials,
+            Screen::CraftPermissions, Screen::MakeList(None), Screen::Recipe(RecipeRef::Request(1)), Screen::Seller { mob: 1 },
+        ];
+        assert!(sheets.iter().all(|&screen| ui::sheet::is_sheet(screen)));
+        let others = [Screen::Hut(1), Screen::Colonist(colonist), Screen::Build(0), Screen::Animals(0), Screen::Golems, Screen::Asks, Screen::Caravans, Screen::BatteryBuffer { pos: [0, 64, 0] }];
+        for screen in sheets.into_iter().chain(others) {
+            let targets = ui::paper::targets(screen, vec![Click::Nothing, click.clone()]);
+            let shown = Shown::Window(targets.clone());
+            let id = press_id(&shown, 1).unwrap_or_else(|| panic!("no act for {screen:?}"));
+            assert_eq!(ui::build::resolve(&targets, id), Some(click.clone()), "{screen:?}");
+            assert!(press_id(&shown, 0).is_none(), "{screen:?}");
+        }
+        let drop = Click::CargoDrop { id: colonist, slot: 0, snapshot: vec![1], hand_over: false };
+        let base = 5007;
+        let shown = Shown::CargoWindow(ui::paper::targets(Screen::Colonist(colonist), vec![drop]), base);
+        let id = press_id(&shown, 0).unwrap();
+        assert_eq!((id.act, (u32::from(id.scroll) << 12) | u32::from(id.row)), (ui::ids::Act::CargoOffer, base));
     }
     use crate::core::permissions::Rank;
     use crate::core::prison::Order;
