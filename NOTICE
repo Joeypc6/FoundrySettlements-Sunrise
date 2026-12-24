@@ -41,6 +41,9 @@ Copied from MineColonies, with changes:
   The huts come in all styles listed in styles.json (authors in each style's pack.json: see
   data/foundry_settlements/foundry_blueprints/styles.json `authors`); the style icons under
   assets/foundry_settlements/textures/style/ are the styles' own pack icons (pack.json `icon`), copied unchanged.
+- Quarries (#688): the simplequarry and mediumquarry blueprints (infrastructure/mineshafts) converted by
+  tools/import_blueprints.py and tools/make_quarry.py, and the quarry block models (models/block/digsite.json and the quarry
+  blocks' own) and blockstates used by the three quarry hut blocks. The large quarry blueprint is our own, drawn by tools/make_quarry.py.
 - Research (H2): the research tree's nodes, costs, times, requirements and effect levels (src/main/java/com/minecolonies/core/generation/defaults/DefaultResearchProvider.java,
   api/research/util/ResearchConstants.java, api/util/constant/CitizenConstants.java) converted by tools/import_research.py into
   data/foundry_settlements/research/{tree,effects}.json; the research icons src/main/resources/assets/minecolonies/textures/icons/research/*.png,

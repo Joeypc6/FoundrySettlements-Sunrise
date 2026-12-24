@@ -68,7 +68,11 @@ NEW = {
     "gatehouse": "gatehouse", "combatacademy": "combatacademy", "university": "university", "school": "school",
     "enchanter": "enchanter", "mysticalsite": "mysticalsite", "alchemist": "alchemist", "warehouse": "warehouse",
     "netherworker": "netherworker", "graveyard": "graveyard", "tavern": "tavern", "fisherman": "fish",
+    # #688: level 1 only; tools/make_quarry.py also draws the large one and the medieval oak fallback.
+    "simplequarry": "quarry", "mediumquarry": "mediumquarry",
 }
+# MineColonies' quarry hut blocks, which are not named blockhut<name>.
+QUARRY_BLOCKS = ("minecolonies:simplequarry", "minecolonies:mediumquarry")
 # MineColonies' hut blocks (blockhut<name>) of those, by building id (the anchor of a building).
 BLOCK_HUTS = {"kitchen": "kitchen", "fish": "fisherman"}
 
@@ -363,7 +367,7 @@ def convert_blueprint(path, stats, work=None):
                 entry = b["palette"][shorts[i]]
                 name, props = entry["Name"], dict(entry.get("Properties", {}))
                 props.pop("waterlogged", None)
-                if work and [x, y, z] == anchor and name.startswith("minecolonies:blockhut"):
+                if work and [x, y, z] == anchor and (name.startswith("minecolonies:blockhut") or name in QUARRY_BLOCKS):
                     hut = own_hut_block(work)
                     hp = {"facing": OPPOSITE.get(props.get("facing", "north"), "north")}
                     key = (hut, json.dumps(hp, sort_keys=True), hut)
