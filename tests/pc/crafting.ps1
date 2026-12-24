@@ -1,8 +1,9 @@
-# Modded crafting proof (#713), dot-sourced by the maintainer's game driver in -Mode scenario. Needs AE2 and Powah.
-# Setup and pass criteria: ../recipes/crafting-713.md. At most 10 minutes of game time.
+# Modded crafting proof (#713): ../recipes/crafting-713.md. Flat world with AE2 and Powah.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/crafting'
 New-Item -ItemType Directory -Force $evidence | Out-Null
+$mods = @((Get-Content -LiteralPath (Join-Path $build 'native-mods.json') -Raw | ConvertFrom-Json).libraries | ForEach-Object { $_.mod })
+foreach ($mod in 'foundry_settlements', 'ae2', 'powah') { if ($mods -notcontains $mod) { throw "The build lacks $mod, it holds: $($mods -join ', ')" } }
 $checks = [ordered]@{}
 $chest = '2 100 0'
 $inscriber = '-4 100 0'
@@ -10,17 +11,45 @@ $charger = '-4 100 3'
 $orb = '4 100 3'
 $rod = '4 100 5'
 $cell = '4 100 6'
+$started = Get-Date
 
+function Expect([string[]] $names) { foreach ($n in $names) { $checks[$n] = $false } }
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Block-Data([string] $pos) { (Cmd "data get block $pos").chat -join ' ' }
-function Stored([string] $item) { (Block-Data $chest).Contains("`"$item`"") }
+# How many of $item a block's data holds: the count of every item compound with that id (1 where it writes none).
+function Count-Item([string] $data, [string] $item) {
+    $total = 0
+    foreach ($m in [regex]::Matches($data, "\bid: `"$([regex]::Escape($item))`"")) {
+        $depth = 0
+        for ($start = $m.Index - 1; $start -ge 0; $start--) {
+            if ($data[$start] -eq '}') { $depth++ } elseif ($data[$start] -eq '{') { if (-not $depth) { break }; $depth-- }
+        }
+        $depth = 0
+        $own = ''
+        for ($i = $start + 1; $i -lt $data.Length; $i++) {
+            if ($data[$i] -eq '{') { $depth++ } elseif ($data[$i] -eq '}') { if (-not $depth) { break }; $depth-- } elseif (-not $depth) { $own += $data[$i] }
+        }
+        $total += if ($own -match '\b[Cc]ount: (\d+)') { [int] $Matches[1] } else { 1 }
+    }
+    $total
+}
+function Count-In([string] $pos, [string] $item) { Count-Item (Block-Data $pos) $item }
+function Stored([string] $item) { (Count-In $chest $item) -gt 0 }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
+# Polls until the block is true or the run is $seconds old.
+function Await([int] $seconds, [scriptblock] $done) {
+    while (-not (& $done)) {
+        if (((Get-Date) - $started).TotalSeconds -gt $seconds) { Note "gave up at $seconds s"; return }
+        Ctl wait 10 | Out-Null
+    }
+}
 
 foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'weather clear', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative') { Try-Cmd $c }
-Cmd 'tp @s 0 101 0' | Out-Null
-Ctl wait 40 | Out-Null
+# The floor comes first: a player sent into empty air falls and founds the colony far below.
 Try-Cmd 'fill -12 100 -12 12 108 12 minecraft:air'
-Try-Cmd 'fill -12 99 -12 12 99 12 minecraft:stone'
+Cmd 'fill -12 99 -12 12 99 12 minecraft:stone' | Out-Null
+Cmd 'tp @s 0 100 0' | Out-Null
+Ctl wait 40 | Out-Null
 Try-Cmd 'kill @e[type=minecraft:item]'
 Cmd "setblock $chest minecraft:chest" | Out-Null
 Cmd 'setblock 4 100 0 minecraft:crafting_table' | Out-Null
@@ -46,85 +75,90 @@ Say "foundry zone stockpile $chest $chest" | Out-Null
 foreach ($n in $names) { foreach ($work in 'operate', 'craft') { Say "foundry priority $n $work 1" | Out-Null } }
 # The camp must have scanned its stores and the server must have captured its recipes.
 Ctl wait 200 | Out-Null
-Note (Say 'foundry recipes stats')
+Say 'foundry recipes stats' | Out-Null
 Evidence-Shot '00-setup'
 
 # Part 1: plan, gather, smelt, three inscriber steps with a press swap, deliver.
-$answer = Say 'foundry craft make ae2:logic_processor 1'
-Note $answer
-$checks['order accepted'] = $answer -match 'will craft'
-$seen = New-Object System.Collections.Generic.List[string]
-foreach ($poll in 1..500) {
-    $inside = Block-Data $inscriber
-    foreach ($press in 'ae2:silicon_press', 'ae2:logic_processor_press') {
-        if ($inside.Contains("`"$press`"") -and -not ($seen.Count -and $seen[$seen.Count - 1] -eq $press)) {
-            $seen.Add($press)
-            Note "inscriber now holds $press (poll $poll)"
+Expect 'order accepted', 'no processor before the order', 'silicon press used', 'logic press used', 'one processor in storage', 'both presses back in storage', 'the inscriber is left without presses'
+try {
+    $checks['no processor before the order'] = (Stored 'ae2:silicon_press') -and -not (Stored 'ae2:logic_processor')
+    $answer = Say 'foundry craft make ae2:logic_processor 1'
+    $checks['order accepted'] = $answer -match 'will craft'
+    $seen = New-Object System.Collections.Generic.List[string]
+    Await 220 {
+        $inside = Block-Data $inscriber
+        foreach ($press in 'ae2:silicon_press', 'ae2:logic_processor_press') {
+            if ((Count-Item $inside $press) -and -not ($seen.Count -and $seen[$seen.Count - 1] -eq $press)) {
+                $seen.Add($press)
+                Note "inscriber now holds $press"
+            }
         }
+        (Stored 'ae2:logic_processor') -and (Stored 'ae2:silicon_press') -and (Stored 'ae2:logic_processor_press')
     }
-    if ((Stored 'ae2:logic_processor') -and (Stored 'ae2:silicon_press') -and (Stored 'ae2:logic_processor_press')) { break }
-    Ctl wait 10 | Out-Null
-}
-Note "press order: $($seen -join ', ')"
-$checks['silicon press used'] = $seen.Contains('ae2:silicon_press')
-$checks['logic press used'] = $seen.Contains('ae2:logic_processor_press')
-$checks['processor in storage'] = Stored 'ae2:logic_processor'
-$checks['both presses back in storage'] = (Stored 'ae2:silicon_press') -and (Stored 'ae2:logic_processor_press')
-Note (Block-Data $chest)
-Note (Block-Data $inscriber)
-Note (Say 'foundry roster')
-Evidence-Shot '10-processor'
+    Note "press order: $($seen -join ', ')"
+    $checks['silicon press used'] = $seen.Contains('ae2:silicon_press')
+    $checks['logic press used'] = $seen.Contains('ae2:logic_processor_press')
+    $checks['one processor in storage'] = (Count-In $chest 'ae2:logic_processor') -eq 1
+    $checks['both presses back in storage'] = (Count-In $chest 'ae2:silicon_press') -eq 1 -and (Count-In $chest 'ae2:logic_processor_press') -eq 1
+    $checks['the inscriber is left without presses'] = (Count-In $inscriber 'ae2:silicon_press') + (Count-In $inscriber 'ae2:logic_processor_press') -eq 0
+    Note (Block-Data $chest)
+    Note (Block-Data $inscriber)
+    Say 'foundry roster' | Out-Null
+    Evidence-Shot '10-processor'
+} catch { Note "part 1 stopped: $_" }
 
 # Part 2: one charger batch.
-$answer = Say 'foundry machine run ae2:charger/charged_certus_quartz_crystal 1'
-Note $answer
-$checks['charger batch queued'] = $answer -match 'queued'
-foreach ($poll in 1..100) {
-    if (Stored 'ae2:charged_certus_quartz_crystal') { break }
-    Ctl wait 20 | Out-Null
-}
-$checks['charged crystal in storage'] = Stored 'ae2:charged_certus_quartz_crystal'
-Note (Block-Data $chest)
-Note (Block-Data $charger)
-Note (Say 'foundry roster')
-Evidence-Shot '20-charger'
+Expect 'charger batch queued', 'charged crystal in storage'
+try {
+    $answer = Say 'foundry machine run ae2:charger/charged_certus_quartz_crystal 1'
+    $checks['charger batch queued'] = $answer -match 'queued'
+    Await 280 { Stored 'ae2:charged_certus_quartz_crystal' }
+    $checks['charged crystal in storage'] = (Count-In $chest 'ae2:charged_certus_quartz_crystal') -eq 1
+    Note (Block-Data $chest)
+    Note (Block-Data $charger)
+    Say 'foundry roster' | Out-Null
+    Evidence-Shot '20-charger'
+} catch { Note "part 2 stopped: $_" }
 
-# Part 3: the second mod. One energizing orb craft, one item to a slot.
-$answer = Say 'foundry craft make powah:steel_energized 2'
-Note $answer
-$checks['steel order accepted'] = $answer -match 'will craft'
-foreach ($poll in 1..200) {
-    if (Stored 'powah:steel_energized') { break }
-    Ctl wait 20 | Out-Null
-}
-$checks['energized steel in storage'] = Stored 'powah:steel_energized'
-Note (Block-Data $chest)
-Note (Block-Data $orb)
-Note (Block-Data $rod)
-Evidence-Shot '30-orb'
+# Part 3: the second mod. One energizing orb craft, one item to a slot, two steel out.
+Expect 'steel order accepted', 'two energized steel in storage', 'the orb is left empty'
+try {
+    $answer = Say 'foundry craft make powah:steel_energized 2'
+    $checks['steel order accepted'] = $answer -match 'will craft'
+    Await 370 { (Count-In $chest 'powah:steel_energized') -ge 2 }
+    $checks['two energized steel in storage'] = (Count-In $chest 'powah:steel_energized') -eq 2
+    $inside = Block-Data $orb
+    $checks['the orb is left empty'] = $checks['two energized steel in storage'] -and (Count-Item $inside 'powah:steel_energized') + (Count-Item $inside 'minecraft:iron_ingot') + (Count-Item $inside 'minecraft:gold_ingot') -eq 0
+    Note (Block-Data $chest)
+    Note $inside
+    Note (Block-Data $rod)
+    Evidence-Shot '30-orb'
+} catch { Note "part 3 stopped: $_" }
 
 # Part 4: cancel a batch in a dead orb. Its ingredients leave by no face, only by hand.
-Cmd "setblock $cell minecraft:air" | Out-Null
-Cmd "setblock $rod minecraft:air" | Out-Null
-$answer = Say 'foundry machine run powah:energizing/energized_steel 1'
-Note $answer
-$run = if ($answer -match 'batch (\d+) queued') { $Matches[1] } else { '' }
-foreach ($poll in 1..100) {
+Expect 'one iron and one gold in the orb', 'both cancelled ingredients back in storage', 'the cancelled orb is empty'
+try {
+    Cmd "setblock $cell minecraft:air" | Out-Null
+    Cmd "setblock $rod minecraft:air" | Out-Null
+    $answer = Say 'foundry machine run powah:energizing/energized_steel 1'
+    $run = if ($answer -match 'batch (\d+) queued') { $Matches[1] } else { throw "No batch: $answer" }
+    Await 430 { $inside = Block-Data $orb; (Count-Item $inside 'minecraft:iron_ingot') -and (Count-Item $inside 'minecraft:gold_ingot') }
     $inside = Block-Data $orb
-    if ($inside.Contains('"minecraft:iron_ingot"') -and $inside.Contains('"minecraft:gold_ingot"')) { break }
-    Ctl wait 10 | Out-Null
-}
-$checks['orb loaded'] = (Block-Data $orb).Contains('"minecraft:iron_ingot"')
-Note (Say "foundry machine cancel $run")
-foreach ($poll in 1..100) {
-    if ((Stored 'minecraft:iron_ingot') -and (Stored 'minecraft:gold_ingot')) { break }
-    Ctl wait 10 | Out-Null
-}
-$checks['cancelled ingredients back in storage'] = (Stored 'minecraft:iron_ingot') -and (Stored 'minecraft:gold_ingot') -and -not (Block-Data $orb).Contains('"minecraft:iron_ingot"')
-Note (Block-Data $chest)
-Note (Block-Data $orb)
-Note (Say 'foundry roster')
-Evidence-Shot '40-cancelled'
+    Note $inside
+    $checks['one iron and one gold in the orb'] = (Count-Item $inside 'minecraft:iron_ingot') -eq 1 -and (Count-Item $inside 'minecraft:gold_ingot') -eq 1
+    if (-not $checks['one iron and one gold in the orb']) { throw 'The orb was not loaded' }
+    $iron = Count-In $chest 'minecraft:iron_ingot'
+    $gold = Count-In $chest 'minecraft:gold_ingot'
+    Say "foundry machine cancel $run" | Out-Null
+    Await 470 { (Count-In $chest 'minecraft:iron_ingot') -gt $iron -and (Count-In $chest 'minecraft:gold_ingot') -gt $gold }
+    $checks['both cancelled ingredients back in storage'] = (Count-In $chest 'minecraft:iron_ingot') -eq $iron + 1 -and (Count-In $chest 'minecraft:gold_ingot') -eq $gold + 1
+    $inside = Block-Data $orb
+    $checks['the cancelled orb is empty'] = $checks['both cancelled ingredients back in storage'] -and (Count-Item $inside 'minecraft:iron_ingot') + (Count-Item $inside 'minecraft:gold_ingot') -eq 0
+    Note (Block-Data $chest)
+    Note $inside
+    Say 'foundry roster' | Out-Null
+    Evidence-Shot '40-cancelled'
+} catch { Note "part 4 stopped: $_" }
 
 foreach ($k in $checks.Keys) { Note ("CRAFT $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)

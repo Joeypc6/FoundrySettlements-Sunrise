@@ -1,128 +1,225 @@
-# Network hub and terminals (#488, #490), tests/recipes/network-490.md "Hub and terminals", dot-sourced by the
-# maintainer's game driver in -Mode scenario on a flat world. Run once with AE2 and once without.
+# Network hub and terminals (#488, #490): ../recipes/network-490.md. Flat world, 1280x720, GUI scale 2.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/network-490'
 New-Item -ItemType Directory -Force $evidence | Out-Null
-$checks = [ordered]@{}
+$want = if ($env:FOUNDRY_AE2) { $env:FOUNDRY_AE2 } else { 'on' }
+if ($want -notin 'on', 'off') { throw "FOUNDRY_AE2 is 'on' or 'off', not '$want'" }
+$mods = @((Get-Content -LiteralPath (Join-Path $build 'native-mods.json') -Raw | ConvertFrom-Json).libraries | ForEach-Object { $_.mod })
+if ($mods -notcontains 'foundry_settlements' -or ($mods -contains 'ae2') -ne ($want -eq 'on')) {
+    throw "FOUNDRY_AE2 is '$want' but the build holds: $($mods -join ', ')"
+}
 $terminal = 'foundry_settlements:building_terminal'
 $cable = 'foundry_settlements:infrastructure_cable'
+$deadline = (Get-Date).AddSeconds(470)
+$checks = [ordered]@{}
 
+function Expect([string[]] $names) { foreach ($n in $names) { $checks[$n] = $false } }
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
-function Wait-Until([scriptblock] $done, [int] $limit) {
-    foreach ($poll in 1..$limit) {
-        if (& $done) { return $true }
-        Ctl wait 20 | Out-Null
-    }
-    $false
+function Passes([string] $c) { ((Ctl command $c | ConvertFrom-Json).chat -join ' ') -match 'Test passed' }
+function Mark-Chat {
+    $mark = "mark-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    Cmd "say $mark" | Out-Null
+    Ctl wait 5 | Out-Null
+    $mark
+}
+# The chat lines newer than the mark, newest first.
+function Chat-Since([string] $mark) {
+    $lines = @((Ctl messages 60 | ConvertFrom-Json).chat)
+    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $mark) { if ($i) { return $lines[0..($i - 1)] } else { return } } }
+    throw "The chat mark $mark is gone"
 }
 function Terminal-In([int] $x, [int] $z) {
     $read = Ctl blocks ($x - 12) 99 ($z - 12) ($x + 12) 108 ($z + 12) | ConvertFrom-Json
     $found = @($read.blocks | Where-Object { $_[3] -match "^$terminal(\[|$)" })
     if ($found.Count) { , @([int] $found[0][0], [int] $found[0][1], [int] $found[0][2]) } else { $null }
 }
-# Right-clicks a terminal and returns whether a screen opened.
+# AE2's own view of a block's grid node: "grid/active", or "none".
+function Node-Of($at) {
+    $text = (Cmd "ae2debug node $($at -join ' ')").chat -join ' '
+    if ($text -match 'node grid=(\d+) .*active=(\w+)') { return "$($Matches[1])/$($Matches[2])" }
+    if ($text -match 'node: no grid') { return 'none' }
+    throw "No node reading: $text"
+}
+function On-Hub-Grid($at) { $node = Node-Of $at; Note "node at $($at -join ' '): $node, hub $(Node-Of $hub)"; $node -match '/true$' -and $node -eq (Node-Of $hub) }
+# The cobblestone the drive's cell holds, from the cell item in the drive's data.
+function In-Cell {
+    $data = (Cmd "data get block $($drive -join ' ')").chat -join ' '
+    if (-not $data.Contains('ae2:item_storage_cell_1k')) { throw "No cell in the drive: $data" }
+    if ($data.Contains('minecraft:cobblestone|0|0|') -and $data -match '\[L; (\d+)L\]') { [int] $Matches[1] } else { 0 }
+}
+function Cobble-On-Player {
+    $data = (Cmd 'data get entity @s Inventory').chat -join ' '
+    if ($data -notmatch 'Inventory|has the following entity data') { throw "No inventory reading: $data" }
+    if ($data -match 'count: (\d+), id: "minecraft:cobblestone"|id: "minecraft:cobblestone", count: (\d+)') { [int] "$($Matches[1])$($Matches[2])" } elseif ($data.Contains('minecraft:cobblestone')) { 1 } else { 0 }
+}
+# Right-clicks a terminal with an empty hand and returns whether a screen opened.
 function Open-Terminal($at, [string] $label) {
     Ctl close | Out-Null
     Cmd "tp @s $($at[0] + 0.5) $($at[1]) $($at[2] - 0.5) 0 30" | Out-Null
+    Ctl select 9 | Out-Null
     Ctl wait 20 | Out-Null
     Ctl interact $at[0] $at[1] $at[2] north | Out-Null
     Ctl wait 20 | Out-Null
     Evidence-Shot $label
-    $screen = (Ctl screen) -join ' '
+    $screen = (Ctl screen | ConvertFrom-Json).screen
     Note "$label screen: $screen"
-    $screen -notmatch '\bplaying\b'
+    $screen -ne 'playing'
+}
+# The first cell of AE2's terminal grid at GUI 640x360: three rows, the panel's corner at 222,96.
+function Grid-Click { Ctl click-at 238 122 | Out-Null; Ctl wait 10 | Out-Null }
+function Carried { (Ctl screen | ConvertFrom-Json).carried }
+# Only AE2's terminal hands out the stored stack: take the seven, see them, put them back.
+function Shows-Seven($at, [string] $label) {
+    if (-not (Open-Terminal $at $label)) { return $false }
+    Grid-Click
+    $taken = Carried
+    Note "$label took $($taken.count) $($taken.item)"
+    Grid-Click
+    $back = $null -eq (Carried)
+    Ctl close | Out-Null
+    $taken.item -eq 'minecraft:cobblestone' -and $taken.count -eq 7 -and $back
 }
 function Run-Cable($from, $to) {
     Cmd "setblock $($from[0]) $($from[1] - 1) $($from[2]) $cable" | Out-Null
-    Cmd "fill $($from[0]) $($from[1] - 2) $($from[2]) $($to[0]) $($from[1] - 2) $($from[2]) $cable" | Out-Null
-    Cmd "fill $($to[0]) $($from[1] - 2) $($from[2]) $($to[0]) $($from[1] - 2) $($to[2]) $cable" | Out-Null
+    Try-Cmd "fill $($from[0]) $($from[1] - 2) $($from[2]) $($to[0]) $($from[1] - 2) $($from[2]) $cable"
+    Try-Cmd "fill $($to[0]) $($from[1] - 2) $($from[2]) $($to[0]) $($from[1] - 2) $($to[2]) $cable"
+}
+function Channel-Mode([string] $mode) {
+    Say "ae2 channelmode $mode" | Out-Null
+    (Say 'ae2 channelmode') -match "Current channel mode: $mode"
+}
+# The network guide page, sent by the player in the given language: every line of the lang file must be in chat.
+function Guide-In([string] $lang) {
+    $keys = Get-Content -LiteralPath (Join-Path $PSScriptRoot "../../assets/foundry_settlements/lang/$lang.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $expected = @(0..9 | ForEach-Object { $keys."guide.foundry_settlements.network.$_" })
+    Ctl options-set lang $lang | Out-Null
+    Ctl wait 100 | Out-Null
+    $mark = Mark-Chat
+    Ctl chat '/foundry guide network' | Out-Null
+    Ctl wait 40 | Out-Null
+    Evidence-Shot "100-guide-$lang"
+    $lines = @(Chat-Since $mark)
+    $missing = @($expected | Where-Object { $line = $_; -not $line -or -not @($lines | Where-Object { $_.Contains($line) }).Count })
+    Note "guide ${lang}: $($missing.Count) of $($expected.Count) lines missing"
+    $missing.Count -eq 0
 }
 
 foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'weather clear', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative') { Try-Cmd $c }
-$ae2 = $true
-try { Cmd 'help ae2' | Out-Null } catch { $ae2 = $false }
-if ($ae2) { Try-Cmd 'ae2 channelmode infinite' }
-Cmd 'tp @s 0 101 -12' | Out-Null
+# The floor comes first: a player sent into empty air falls and founds the colony far below.
+Cmd 'fill -40 99 -16 40 99 40 minecraft:stone' | Out-Null
+Cmd 'tp @s 0 100 -12' | Out-Null
 Ctl wait 40 | Out-Null
 Say 'foundry found NetTest' | Out-Null
 Say 'foundry grant networked_colony' | Out-Null
 
-if (-not $ae2) {
+if ($want -eq 'off') {
     # Step 9: without AE2 the hub is refused and a placed terminal only says why.
-    $refused = try { Say 'foundry build medievaloak.networkhub1 0 100 0 0' } catch { "$_" }
-    Note $refused
-    $checks['9 hub needs AE2'] = $refused -match 'AE2'
-    Cmd "setblock 0 100 -8 $terminal" | Out-Null
-    Open-Terminal @(0, 100, -8) '90-no-ae2' | Out-Null
-    $checks['9 terminal says it needs AE2'] = ((Ctl messages) -join ' ') -match 'needs AE2'
+    Expect '9 the hub needs AE2', '9 a terminal only says it needs AE2'
+    try {
+        $reply = Ctl command 'foundry build medievaloak.networkhub1 0 100 0 0' | ConvertFrom-Json
+        Note "hub: $($reply.chat -join ' ')"
+        $checks['9 the hub needs AE2'] = $reply.success -eq $false -and ($reply.chat -join ' ') -match 'AE2'
+        Cmd "setblock 0 100 -8 $terminal" | Out-Null
+        $mark = Mark-Chat
+        $opened = Open-Terminal @(0, 100, -8) '90-no-ae2'
+        $checks['9 a terminal only says it needs AE2'] = -not $opened -and @(Chat-Since $mark | Where-Object { $_ -match 'needs AE2' }).Count -gt 0
+    } catch { Note "group 9 stopped: $_" }
 } else {
-    $huts = [ordered]@{ networkhub1 = @(0, 0); build1 = @(-24, 0); cook1 = @(24, 0); lumber1 = @(0, 24) }
-    foreach ($hut in $huts.GetEnumerator()) {
-        Note (Say "foundry build medievaloak.$($hut.Key) $($hut.Value[0]) 100 $($hut.Value[1]) 0")
-        Say 'foundry debug complete' | Out-Null
-    }
-    Cmd 'setblock 8 100 -8 minecraft:chest' | Out-Null
-    Say 'foundry zone stockpile 7 100 -9 9 100 -7' | Out-Null
-    Cmd "item replace block 8 100 -8 container.0 with $terminal 3" | Out-Null
-    $joined = Say 'foundry recruit'
-    if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
-    $name = $Matches[1]
-    Say "foundry hire $name build" | Out-Null
-    Say "foundry needs $name 100 100" | Out-Null
-
-    # Step 4: the builder sets one terminal in each of the other huts.
-    $checks['4 a terminal in every hut'] = Wait-Until { @($huts.Values | Where-Object { Terminal-In $_[0] $_[1] }).Count -eq 4 } 300
-    $at = @{}
-    foreach ($hut in $huts.GetEnumerator()) { $at[$hut.Key] = Terminal-In $hut.Value[0] $hut.Value[1] }
-    foreach ($key in $at.Keys) { Note "$key terminal at $($at[$key] -join ' ')" }
-    if (-not $checks['4 a terminal in every hut']) { throw 'Not every hut has a terminal' }
-    $hub = $at['networkhub1']
+    Expect '4 a terminal in each of three huts besides the hub', '5 a storage cell in the drive', '6 seven cobblestone go into the network', '6 the three terminals are on the hub grid'
     $others = 'build1', 'cook1', 'lumber1'
-
-    # Steps 5 and 6: cable, power, a storage cell, and one item seen from every hut.
-    foreach ($key in $others) { Run-Cable $at[$key] $hub }
-    Cmd "setblock $($hub[0]) $($hub[1] - 1) $($hub[2]) $cable" | Out-Null
-    Cmd "setblock $($hub[0] - 1) $($hub[1] - 1) $($hub[2]) ae2:creative_energy_cell" | Out-Null
-    $drive = @((Ctl blocks -12 99 -12 12 108 12 | ConvertFrom-Json).blocks | Where-Object { $_[3] -match '^ae2:drive(\[|$)' })[0]
-    Note (Ctl container $drive[0] $drive[1] $drive[2] ae2:item_storage_cell_1k 1)
+    foreach ($other in $others) { Expect "6 $other shows the stored seven", "8 $other works with channels on" }
+    Expect '7 the cut terminal is off the grid and says offline', '7 the other terminals still show the seven', '7 it works again', '8 channels are on', '8 channels are off again', '6 the seven are taken out at lumber1', '6 they are taken out only once', '10 the guide in en_us', '10 the guide in de_de'
+    try {
+        $checks['10 the guide in en_us'] = Guide-In 'en_us'
+        $checks['10 the guide in de_de'] = Guide-In 'de_de'
+    } catch { Note "group 10 stopped: $_" }
+    Try-Cmd 'ae2 channelmode infinite'
+    Ctl options-set lang en_us | Out-Null
     Ctl wait 100 | Out-Null
-    Cmd 'item replace entity @s hotbar.0 with minecraft:cobblestone 7' | Out-Null
-    $checks['6 build1 terminal opens'] = Open-Terminal $at['build1'] '60-build1'
-    Ctl click-slot 0 shift | Out-Null
-    Ctl wait 20 | Out-Null
-    Evidence-Shot '61-build1-after-insert'
-    $checks['6 the item went into the network'] = ((Cmd 'data get entity @s Inventory').chat -join ' ') -notmatch 'cobblestone'
-    foreach ($key in 'cook1', 'lumber1') { $checks["6 $key terminal opens"] = Open-Terminal $at[$key] "62-$key" }
+    try {
+        $huts = [ordered]@{ networkhub1 = @(0, 0); build1 = @(-24, 0); cook1 = @(24, 0); lumber1 = @(0, 24) }
+        foreach ($hut in $huts.GetEnumerator()) {
+            Say "foundry build medievaloak.$($hut.Key) $($hut.Value[0]) 100 $($hut.Value[1]) 0" | Out-Null
+            Say 'foundry debug complete' | Out-Null
+        }
+        Cmd 'setblock 8 100 -8 minecraft:chest' | Out-Null
+        Say 'foundry zone stockpile 7 100 -9 9 100 -7' | Out-Null
+        Cmd "item replace block 8 100 -8 container.0 with $terminal 3" | Out-Null
+        $joined = Say 'foundry recruit'
+        if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+        $name = $Matches[1]
+        Say "foundry hire $name build" | Out-Null
+        Say "foundry needs $name 100 100" | Out-Null
+
+        # Step 4: the builder sets one terminal in each of the other huts.
+        while (@($huts.Values | Where-Object { Terminal-In $_[0] $_[1] }).Count -lt 4 -and (Get-Date) -lt $deadline.AddSeconds(-150)) { Ctl wait 40 | Out-Null }
+        $at = @{}
+        foreach ($hut in $huts.GetEnumerator()) { $at[$hut.Key] = Terminal-In $hut.Value[0] $hut.Value[1] }
+        foreach ($other in $at.Keys) { Note "$other terminal at $($at[$other] -join ' ')" }
+        if (@($huts.Keys | Where-Object { -not $at[$_] }).Count) { throw 'Not every hut has a terminal' }
+        $checks['4 a terminal in each of three huts besides the hub'] = @($huts.Keys | ForEach-Object { $at[$_] -join ',' } | Sort-Object -Unique).Count -eq 4
+        $hub = $at['networkhub1']
+
+        # Steps 5 and 6: cable, power, a storage cell, and one stack seen from every hut.
+        foreach ($other in $others) { Run-Cable $at[$other] $hub }
+        Cmd "setblock $($hub[0]) $($hub[1] - 1) $($hub[2]) $cable" | Out-Null
+        Cmd "setblock $($hub[0] - 1) $($hub[1] - 1) $($hub[2]) ae2:creative_energy_cell" | Out-Null
+        $drive = @((Ctl blocks -12 99 -12 12 108 12 | ConvertFrom-Json).blocks | Where-Object { $_[3] -match '^ae2:drive(\[|$)' })[0]
+        if (-not $drive) { throw 'No drive in the hub' }
+        $drive = @([int] $drive[0], [int] $drive[1], [int] $drive[2])
+        Cmd "item replace block $($drive -join ' ') container.0 with ae2:item_storage_cell_1k" | Out-Null
+        Ctl wait 100 | Out-Null
+        $checks['5 a storage cell in the drive'] = (In-Cell) -eq 0
+        Cmd 'item replace entity @s hotbar.0 with minecraft:cobblestone 7' | Out-Null
+        if (-not (Open-Terminal $at['build1'] '60-build1')) { throw 'The build1 terminal opens no screen' }
+        Ctl click-slot 0 shift | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot '61-build1-after-insert'
+        Ctl close | Out-Null
+        $checks['6 seven cobblestone go into the network'] = (In-Cell) -eq 7 -and (Cobble-On-Player) -eq 0 -and (Passes 'execute unless entity @e[type=minecraft:item]')
+        $checks['6 the three terminals are on the hub grid'] = @($others | Where-Object { -not (On-Hub-Grid $at[$_]) }).Count -eq 0
+        foreach ($other in $others) { $checks["6 $other shows the stored seven"] = Shows-Seven $at[$other] "62-$other" }
+    } catch { Note "group 4-6 stopped: $_" }
 
     # Step 7: a broken run takes one hut off, and only that one.
-    $cut = @($at['cook1'][0], ($at['cook1'][1] - 1), $at['cook1'][2])
-    Cmd "setblock $($cut -join ' ') minecraft:dirt" | Out-Null
-    Ctl wait 60 | Out-Null
-    $checks['7 cut terminal does not open'] = -not (Open-Terminal $at['cook1'] '70-cook1-cut')
-    $checks['7 offline message'] = ((Ctl messages) -join ' ') -match 'colony network is offline'
-    $checks['7 the others still open'] = Open-Terminal $at['build1'] '71-build1'
-    Cmd "setblock $($cut -join ' ') $cable" | Out-Null
-    Ctl wait 60 | Out-Null
-    $checks['7 opens again'] = Open-Terminal $at['cook1'] '72-cook1-again'
+    try {
+        $cut = @($at['cook1'][0], ($at['cook1'][1] - 1), $at['cook1'][2])
+        Cmd "setblock $($cut -join ' ') minecraft:dirt" | Out-Null
+        Ctl wait 60 | Out-Null
+        $off = -not (On-Hub-Grid $at['cook1'])
+        $mark = Mark-Chat
+        $opened = Open-Terminal $at['cook1'] '70-cook1-cut'
+        $checks['7 the cut terminal is off the grid and says offline'] = $off -and -not $opened -and @(Chat-Since $mark | Where-Object { $_ -match 'colony network is offline' }).Count -gt 0
+        $checks['7 the other terminals still show the seven'] = (Shows-Seven $at['build1'] '71-build1') -and (Shows-Seven $at['lumber1'] '71-lumber1')
+        Cmd "setblock $($cut -join ' ') $cable" | Out-Null
+        Ctl wait 60 | Out-Null
+        $checks['7 it works again'] = (On-Hub-Grid $at['cook1']) -and (Shows-Seven $at['cook1'] '72-cook1-again')
+    } catch { Note "group 7 stopped: $_" }
 
     # Step 8: channels on changes nothing for the terminals.
-    Try-Cmd 'ae2 channelmode default'
-    Ctl wait 100 | Out-Null
-    foreach ($key in $others) { $checks["8 $key opens with channels on"] = Open-Terminal $at[$key] "80-$key" }
-    Try-Cmd 'ae2 channelmode infinite'
-    Ctl close | Out-Null
+    try {
+        $checks['8 channels are on'] = Channel-Mode 'default'
+        Ctl wait 100 | Out-Null
+        foreach ($other in $others) { $checks["8 $other works with channels on"] = $checks['8 channels are on'] -and (On-Hub-Grid $at[$other]) -and (Shows-Seven $at[$other] "80-$other") }
+        $checks['8 channels are off again'] = Channel-Mode 'infinite'
+        Ctl wait 60 | Out-Null
+    } catch { Note "group 8 stopped: $_" }
 
-    # Step 10: the guide page.
-    Say 'foundry guide network' | Out-Null
-    Ctl wait 20 | Out-Null
-    Evidence-Shot '100-guide'
-    Ctl close | Out-Null
-    Note 'Judge by eye: the cobblestone in 62-cook1 and 62-lumber1; the guide page in 100-guide (repeat in de_de).'
+    # The stack comes out once: taken at lumber1, then build1 has nothing to hand out.
+    try {
+        if (-not (Open-Terminal $at['lumber1'] '90-lumber1-take')) { throw 'The lumber1 terminal opens no screen' }
+        Grid-Click
+        Ctl close | Out-Null
+        Ctl wait 20 | Out-Null
+        $checks['6 the seven are taken out at lumber1'] = (Cobble-On-Player) -eq 7 -and (In-Cell) -eq 0
+        $opened = Open-Terminal $at['build1'] '91-build1-empty'
+        Grid-Click
+        $checks['6 they are taken out only once'] = $checks['6 the seven are taken out at lumber1'] -and $opened -and $null -eq (Carried) -and (Cobble-On-Player) -eq 7
+        Ctl close | Out-Null
+    } catch { Note "group take stopped: $_" }
+    Note 'Judge by eye: the AE2 terminal with seven cobblestone in 62-*; the guide in 100-guide-en_us and 100-guide-de_de.'
 }
 
-$ok = $true
-foreach ($check in $checks.GetEnumerator()) {
-    Note "NETWORK490 $($check.Key) $(if ($check.Value) { 'PASS' } else { 'FAIL' })"
-    if (-not $check.Value) { $ok = $false }
-}
+foreach ($k in $checks.Keys) { Note ("NETWORK490 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)

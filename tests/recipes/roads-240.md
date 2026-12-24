@@ -1,6 +1,11 @@
 # Roads (#240): in-game proof
 
-Scratch world, `/time set day`, `/gamerule advance_time false`, peaceful, one colony with one colonist.
+Script: `tests/pc/roads-240.ps1`, run by the maintainer's game driver on a flat world, 10 minutes at most. It writes the
+datapack below into the run's world and checks a-h; every `ROADS240 ... PASS` line is needed. "No modifier" counts only
+on the game's own "has no modifier" reply, and each such check has a walker that does get the bonus beside it. The horse
+is ridden by the player; the pack animal is the llama or camel `/foundry caravan` brings, leashed to its trader.
+
+By hand: scratch world, `/time set day`, `/gamerule advance_time false`, peaceful, one colony with one colonist.
 
 ## Datapack (a block put in the road tag through data)
 
