@@ -5032,7 +5032,8 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
-        if !self.event_set_block(at, "minecraft:barrel") {
+        let there = matches!(self.block(at), BlockView::Block { ref id, .. } if id == "minecraft:barrel");
+        if !there && !self.event_set_block(at, "minecraft:barrel") {
             return false;
         }
         let level = self.level;
@@ -5046,13 +5047,17 @@ impl World for SunriseWorld<'_, '_> {
             log::warn!("foundry: crate at {at:?} has no item storage");
             return true;
         };
+        let mut filled = 0;
         for stack in stacks {
             let res = ItemResource::of(&stack);
             let Ok(count) = u32::try_from(stack.count()) else { continue };
             if host.transaction(|h, tx| cap.insert(h, tx, &res, count).map_err(|_| ())).ok() != Some(count) {
                 log::warn!("foundry: crate at {at:?} refused loot");
+            } else {
+                filled += 1;
             }
         }
+        log::info!("foundry: crate at {at:?} got {filled} stacks");
         true
     }
 
