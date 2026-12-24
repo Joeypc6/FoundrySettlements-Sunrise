@@ -3,7 +3,7 @@
 
 use super::raid_damage::{self, BodyBlow};
 use crate::core::Slot;
-use crate::core::body::{Rng, standing_height};
+use crate::core::body::{Body, Rng, standing_height};
 use crate::core::body_armour::{ArmourOutcome, HitReport, colonist_aim, npc_aim};
 use crate::core::downed_fate::BLEED_OUT;
 use crate::core::hand_use::{self, Requirement, working_hands};
@@ -27,13 +27,32 @@ const CODEC: AttachmentCodec<Compound> = AttachmentCodec {
 };
 
 /// What a loaded unit's saved body last said.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Cached {
     hurt: bool,
     down: bool,
-    limp: u8,
     handless: bool,
     lame_hand: bool,
+    shown: Shown,
+}
+
+/// What its body looks like, as the colonists' looks carry it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Shown {
+    /// As `citizens::encode_limp` puts it.
+    pub limp: u8,
+    /// As `wound_wire::encode_body` puts them.
+    pub wounds: Vec<u16>,
+    /// As `citizens::encode_bleed` puts it.
+    pub bleed: u8,
+}
+
+pub(super) fn shown_of(body: &Body) -> Shown {
+    Shown {
+        limp: super::citizens::encode_limp(body),
+        wounds: super::wound_wire::encode_body(body),
+        bleed: super::citizens::encode_bleed(body),
+    }
 }
 
 /// By entity id, once the saved body was read.
@@ -52,7 +71,7 @@ fn known(id: u32) -> Option<Cached> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&id)
-        .copied()
+        .cloned()
 }
 
 /// The configured working-hand threshold; the default one while the state is held.
@@ -66,7 +85,7 @@ fn remember(id: u32, wounds: Option<&Wounds>) -> Cached {
         Cached {
             hurt: true,
             down: w.is_down(),
-            limp: super::citizens::encode_limp(&w.body),
+            shown: shown_of(&w.body),
             handless: !hands.supports(Requirement::Single),
             lame_hand: !hands.supports(Requirement::TwoHanded),
         }
@@ -74,13 +93,13 @@ fn remember(id: u32, wounds: Option<&Wounds>) -> Cached {
     KNOWN
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(id, cached);
+        .insert(id, cached.clone());
     cached
 }
 
-/// How the unit limps, as `citizens::encode_limp` puts it.
-pub(super) fn limp(id: u32) -> u8 {
-    known(id).map_or(0, |k| k.limp)
+/// How the unit's wounds show.
+pub(super) fn shown(id: u32) -> Shown {
+    known(id).map(|k| k.shown).unwrap_or_default()
 }
 
 /// #582: whether both hands of the unit work, as far as its body is known.
@@ -200,8 +219,11 @@ pub fn is_down(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
     remember(id, wounds.as_ref()).down
 }
 
-/// The aim skill of the NPC attacker `by`; None for a player.
-fn aim_of(host: &mut dyn ServerHost, by: u32) -> Option<u32> {
+/// The aim skill of the NPC attacker `by`, or of the colonist `hand` it struck for; None for a player.
+fn aim_of(host: &mut dyn ServerHost, by: u32, hand: Option<u128>) -> Option<u32> {
+    if let Some(uuid) = hand {
+        return super::state::try_with_state(|s| colonist_aim(&s.camps, uuid)).flatten();
+    }
     let attacker = host.entity(by)?;
     match super::kind_of(&*host, attacker).as_str() {
         "minecraft:player" => None,
@@ -218,16 +240,16 @@ fn has_body(kind: &str, id: u32) -> bool {
     raid_damage::is_raider(kind) || kind == super::COLONIST && super::faction_npcs::colony_npc(id)
 }
 
-/// Faction colony NPCs that limp, with `citizens::encode_limp`'s value.
-pub(super) fn limping_npcs() -> Vec<(u32, u8)> {
-    let limping: Vec<(u32, u8)> = KNOWN
+/// Faction colony NPCs with wounds that show.
+pub(super) fn wounded_npcs() -> Vec<(u32, Shown)> {
+    let wounded: Vec<(u32, Shown)> = KNOWN
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
-        .filter(|(_, c)| c.limp != 0)
-        .map(|(&id, c)| (id, c.limp))
+        .filter(|(_, c)| c.shown != Shown::default())
+        .map(|(&id, c)| (id, c.shown.clone()))
         .collect();
-    limping
+    wounded
         .into_iter()
         .filter(|&(id, _)| super::faction_npcs::colony_npc(id))
         .collect()
@@ -250,6 +272,7 @@ pub fn hurt(host: &mut dyn ServerHost, id: u32) {
     let mut wounds = read(host, entity).unwrap_or_default();
     for BodyBlow {
         by,
+        hand,
         ray,
         armour,
         hit,
@@ -260,7 +283,7 @@ pub fn hurt(host: &mut dyn ServerHost, id: u32) {
             standing_height(attacker, entity.bounding_box(&*host)?)
         });
         let aim = if by > 0 && ray.is_none() {
-            aim_of(host, by)
+            aim_of(host, by, hand)
         } else {
             None
         };
@@ -346,7 +369,7 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         return;
     }
     let cached = known(id);
-    if cached.is_some_and(|k| !k.hurt) {
+    if cached.as_ref().is_some_and(|k| !k.hurt) {
         return;
     }
     let Some(entity) = host.entity(id) else {
@@ -366,7 +389,8 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::body::{Kind, Side, State};
+    use crate::core::body::{Damage, Kind, Side, State};
+    use crate::engine::wound_wire::{VisiblePart, WireKind, WoundWire};
 
     #[test]
     fn only_a_unit_with_no_working_hand_loses_its_melee_blow() {
@@ -384,5 +408,20 @@ mod tests {
         assert!(!handless_blow("minecraft:arrow", id as i32, id as i32 + 1), "a loosed arrow still hits");
         forget(id);
         assert!(!handless_blow("minecraft:mob_attack", id as i32, id as i32) && both_hands(id));
+    }
+
+    #[test]
+    fn a_units_wounds_bleeding_and_limp_are_shown() {
+        let mut wounds = Wounds::default();
+        assert_eq!(shown_of(&wounds.body), Shown::default());
+        let arm = wounds.body.find(Kind::Arm, Side::Left).unwrap();
+        wounds.body.hurt(arm, 5.0, Damage::Cut);
+        let shown = shown_of(&wounds.body);
+        let wire = WoundWire::decode(shown.wounds[0]).unwrap();
+        assert_eq!((wire.part, wire.kind), (VisiblePart::LeftArm, WireKind::Bleeding));
+        assert!(shown.bleed > 0 && shown.limp == 0);
+        let leg = wounds.body.find(Kind::Leg, Side::Right).unwrap();
+        wounds.body.hurt(leg, 15.0, Damage::Stab);
+        assert!(shown_of(&wounds.body).limp != 0);
     }
 }

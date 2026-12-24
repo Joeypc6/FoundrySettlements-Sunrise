@@ -35,8 +35,13 @@ pub mod bow_identity;
 mod limp;
 pub mod citizens;
 pub mod wound_wire;
+mod wound_debug;
+mod wound_face;
 mod wound_layers;
 mod wound_render;
+mod wound_runs;
+mod mob_face;
+mod mob_skins;
 pub mod mob_wounds;
 pub mod climate;
 pub mod commands;
@@ -68,6 +73,7 @@ pub mod food;
 pub mod freezer;
 pub mod gore;
 pub mod gore_client;
+pub mod blood_drops;
 pub mod graves;
 pub mod guide_pages;
 pub mod wood_ask;
@@ -389,6 +395,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         animals::downed::away_tick(host, level);
         if let Some(time) = level.game_time(&*host) {
             mob_wounds::sync(host, level, time.max(0) as u64);
+            limp::sync(host, level, time.max(0) as u64);
+            action_poses::sync(host, level);
         }
         return;
     }
@@ -499,6 +507,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             };
             let amount = hurt.fin.max(hurt.raw);
             let aim = match attacker_kind.as_deref() {
+                _ if hurt.hand.is_some() => hurt.hand.and_then(|id| crate::core::body_armour::colonist_aim(&state.camps, id)),
                 Some("minecraft:player") | None => None,
                 Some(COLONIST) => host.entity(hurt.attacker.max(0) as u32).and_then(|e| e.uuid(host)).and_then(|id| crate::core::body_armour::colonist_aim(&state.camps, id)),
                 Some(kind) => Some(crate::core::body_armour::npc_aim(kind)),
@@ -817,7 +826,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
     mob_wounds::sync(host, level, time);
-    action_poses::sync(host);
+    action_poses::sync(host, level);
     limp::sync(host, level, time);
     preview::sync(host, level, time);
     zone_tool::sync_overlays(host, level, time);
@@ -1030,6 +1039,19 @@ pub(crate) fn with_acting_colonist<R>(uuid: Option<u128>, f: impl FnOnce() -> R)
 
 pub(crate) fn acting_colonist() -> Option<u128> {
     ACTING_COLONIST.with(|c| c.get())
+}
+
+/// The colonist whose blow this is, when `striker` is the crew's stand-in player; read while it strikes.
+pub(crate) fn hand_behind(striker: Option<u128>) -> Option<u128> {
+    striker.filter(|&uuid| uuid == FAKE_UUID).and_then(|_| acting_colonist())
+}
+
+/// [`hand_behind`] for whoever causes the damage of a hook.
+pub(crate) fn hand_of(level: &dyn HitHost) -> Option<u128> {
+    hand_behind(level.causing().and_then(|c| match c.holder() {
+        Some(Holder::Player(uuid)) => Some(uuid),
+        _ => None,
+    }))
 }
 
 /// The player or colonist behind a kill.
@@ -1404,5 +1426,19 @@ mod tests {
             seen.insert(id);
         }
         assert_eq!(declared.len(), seen.len(), "declared entity attributes must match entity_type JSON files");
+    }
+
+    #[test]
+    fn the_crew_hand_is_its_colonists_only_while_it_strikes() {
+        assert_eq!(hand_behind(Some(FAKE_UUID)), None);
+        assert!(hitscan::looks_pick_the_part());
+        with_acting_colonist(Some(7), || {
+            assert_eq!(hand_behind(Some(FAKE_UUID)), Some(7));
+            assert_eq!(hand_behind(Some(1)), None, "a real player's blow keeps its own aim");
+            assert_eq!(hand_behind(None), None);
+            assert!(!hitscan::looks_pick_the_part(), "the stand-in's look picks no part");
+        });
+        assert_eq!(hand_behind(Some(FAKE_UUID)), None);
+        assert!(hitscan::looks_pick_the_part());
     }
 }

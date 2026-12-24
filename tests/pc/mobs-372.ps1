@@ -14,6 +14,7 @@ function Gap($a, $b) { [math]::Sqrt([math]::Pow($a[0] - $b[0], 2) + [math]::Pow(
 function Flat-Gap($a, $b) { [math]::Sqrt([math]::Pow($a[0] - $b[0], 2) + [math]::Pow($a[2] - $b[2], 2)) }
 function Pack-Lines { @((Cmd 'foundry debug mobs pack').chat) }
 function Chest-Text([string] $pos) { Chat "data get block $pos" }
+function Game-Time { if ((Chat 'time query gametime') -notmatch '(\d+)') { throw 'No game time' }; [long] $Matches[1] }
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 1000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4 true', 'gamemode creative') { Try-Cmd $c }
 Cmd 'tp @s 0 101 0' | Out-Null
@@ -23,6 +24,13 @@ foreach ($y in 100, 108) { Try-Cmd "fill -16 $y -16 56 $($y + 7) 24 minecraft:ai
 Try-Cmd 'fill -16 99 -16 56 99 24 minecraft:stone'
 Try-Cmd 'kill @e[type=minecraft:item]'
 Go 0.5 100 0.5 0 0
+
+# `colonist awake 1` needs a world older than one day. The sprint runs while nobody lives in it, so it is short.
+$sprint = [Diagnostics.Stopwatch]::StartNew()
+Cmd 'tick sprint 24600' | Out-Null
+while ((Game-Time) -le 24500 -and $sprint.Elapsed.TotalSeconds -lt 240) { Ctl wait 40 | Out-Null }
+Try-Cmd 'tick sprint stop'
+Note "world age $(Game-Time) ticks after $([int] $sprint.Elapsed.TotalSeconds) s of sprint"
 
 Say 'foundry found MobTest' | Out-Null
 $joined = Say 'foundry recruit'
@@ -134,13 +142,6 @@ Try-Cmd 'kill @e[type=minecraft:llama]'
 Try-Cmd 'kill @e[type=minecraft:trader_llama]'
 Try-Cmd 'difficulty easy'
 Say 'foundry config phantom_after_days 1' | Out-Null
-# `colonist awake 1` needs a world older than one day.
-Cmd 'tick sprint 25000' | Out-Null
-foreach ($poll in 1..60) {
-    Ctl wait 100 | Out-Null
-    if ((Chat 'time query gametime') -match '(\d+)' -and [long] $Matches[1] -gt 24500) { break }
-}
-Try-Cmd 'tick sprint stop'
 Try-Cmd 'kill @e[type=!minecraft:player,type=!foundry_settlements:colonist,type=!minecraft:donkey]'
 Cmd 'time set 18000' | Out-Null
 Try-Cmd 'gamemode creative'
@@ -153,12 +154,16 @@ function Keep-Awake {
 Keep-Awake
 Cmd 'tick sprint 24000' | Out-Null
 $phantoms = @()
-foreach ($poll in 1..60) {
+# One roll in four every 1200 ticks: twelve rolls miss together about three times in a hundred.
+$from = Game-Time
+$sprint.Restart()
+while ((Game-Time) - $from -lt 14400 -and $sprint.Elapsed.TotalSeconds -lt 150) {
     Ctl wait 20 | Out-Null
     $phantoms = @(Entities 'minecraft:phantom')
     if ($phantoms) { break }
     Keep-Awake
 }
+Note "phantom wait: $((Game-Time) - $from) ticks, $($phantoms.Count) phantom(s)"
 Try-Cmd 'tick sprint stop'
 Check 'sleepless colonist draws a phantom' ($phantoms.Count -gt 0)
 if ($phantoms) {

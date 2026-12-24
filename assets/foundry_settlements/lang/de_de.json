@@ -5299,5 +5299,14 @@
   "ui.foundry_settlements.butcher_nearby": "Vorrat nahe diesem Tisch",
   "ui.foundry_settlements.butcher_nearby_none": "Kein Fleisch, Leder oder Knochen nahe diesem Tisch.",
   "message.foundry_settlements.debug_bills": "Schlachtaufträge: Fleisch %s Grenze %s, Leder %s Ziel %s, Knochen %s Ziel %s.",
-  "message.foundry_settlements.debug_refused": "%s gesendet; der Server hat es abgelehnt."
+  "message.foundry_settlements.debug_refused": "%s gesendet; der Server hat es abgelehnt.",
+  "message.foundry_settlements.debug_days": "%s Tage des Gemeinschaftslebens abgespielt.",
+  "message.foundry_settlements.wound_nobody": "Im Umkreis von %s Blöcken ist kein Wesen, das Wunden zeigt.",
+  "message.foundry_settlements.wound_kinds": "Unbekannte Wunde %s. Möglich sind: %s.",
+  "message.foundry_settlements.wound_no_part": "%s hat kein Körperteil %s.",
+  "message.foundry_settlements.wound_marked": "%s: %s an %s.",
+  "message.foundry_settlements.wound_none": "%s hat keine passende offene Wunde.",
+  "message.foundry_settlements.wound_infected": "%s: Entzündung bei %s%%.",
+  "message.foundry_settlements.wound_tended": "%s: verbundene Wunden: %s.",
+  "message.foundry_settlements.wound_scarred": "%s: zu Narben verheilte Wunden: %s."
 }

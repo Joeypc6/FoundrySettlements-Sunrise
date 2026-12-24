@@ -115,6 +115,7 @@ pub fn heal(body: &mut Body) {
             p.state = f.state;
             p.injuries.clear();
             p.scar = 0.0;
+            p.scar_marks = 0;
         }
     }
     body.blood = 1.0;

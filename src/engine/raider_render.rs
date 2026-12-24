@@ -5,7 +5,8 @@
 //! raider holds and wears ([`sync`]).
 
 use super::citizens::{self, Worn};
-use super::{raiders, DIMENSION};
+use super::wound_render::{self, Dressed, Stance};
+use super::{action_poses, raiders, DIMENSION};
 use crate::core::body_look::LimbSig;
 use crate::core::raiders::{height, look, HUMANOID_INNER, HUMANOID_OUTER};
 use crate::core::raids;
@@ -30,6 +31,10 @@ pub struct RaiderLook {
     pub hurt: u8,
     /// The leg its wounds spare, as `citizens::encode_limp` puts it.
     pub limp: u8,
+    /// Its wounds, as `wound_wire::encode_body` puts them.
+    pub wounds: Vec<u16>,
+    /// As `citizens::encode_bleed` puts it.
+    pub bleed: u8,
 }
 
 #[derive(Wire, Clone, Debug, PartialEq, Default)]
@@ -47,6 +52,8 @@ struct Seen {
     hand: Option<ItemStack>,
     hurt: u8,
     limp: u8,
+    wounds: Vec<u16>,
+    bleed: u8,
 }
 
 static SEEN: Mutex<Option<HashMap<u32, Seen>>> = Mutex::new(None);
@@ -222,15 +229,16 @@ impl EntityRenderLayer for RaiderLayer {
             models.insert(key, model);
         }
         let Some(root) = models.get_mut(key) else { return Ok(()) };
+        let rest = action_poses::places(root);
         citizens::animate(root, living, entity.age, seen.hand.is_some());
         let lying = matches!(living.pose, mod_api::Pose::Swimming | mod_api::Pose::Sleeping) && !living.is_in_water;
         let mut dip = 0.0;
         if !lying && living.walk_animation_speed > 0.0 {
             let (side, severity, hop) = citizens::decode_limp(seen.limp);
             dip = super::limp::apply(root, side, severity, hop, living.walk_animation_pos, living.walk_animation_speed);
-            super::action_poses::apply_clutch(root, super::action_poses::raider_clutch(seen.hurt), |_| true);
+            action_poses::apply_clutch(root, action_poses::raider_hold(&seen.wounds, seen.hurt), |_| true);
         }
-        let shift = if lying { [0.0; 3] } else { super::action_poses::apply_reactions(root, entity.id) };
+        let shift = if lying { [0.0; 3] } else { action_poses::apply_reactions(root, entity.id) };
         extra_motion(key, root, entity.age);
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         let sprite = format!("foundry_settlements:entity/raiders/{}", textures[entity.id as usize % textures.len()]);
@@ -241,11 +249,17 @@ impl EntityRenderLayer for RaiderLayer {
             draw.translate([0.0, 0.15, 0.0]);
             draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
         }
-        draw.scale([1.0, height(u64::from(entity.id)), 1.0]);
+        let tall = height(u64::from(entity.id));
+        draw.scale([1.0, tall, 1.0]);
         draw.scale([1.0, -1.0, -1.0]);
         draw.translate([0.0, -1.501, 0.0]);
         let drawn = draw.model_part(root, &sprite, tint);
-        citizens::draw_armour(draw, root, &seen.armour, tint, &LimbSig::default());
+        let (sig, gore) = (LimbSig::default(), citizens::gore_on());
+        let dressed = Dressed { wounds: &seen.wounds, bleed: seen.bleed, armour: &seen.armour, painted: true, ..Dressed::default() };
+        wound_render::skin(draw, root, &dressed, &sig, gore, tint);
+        wound_render::clothing(draw, root, &dressed, &sig, gore, tint);
+        wound_render::note_drip(entity, root, &dressed, &sig, gore, Stance { scale: [1.0, tall, 1.0], drop: dip, shift, lying });
+        citizens::draw_armour(draw, root, &seen.armour, tint, &sig);
         if let (Some(stack), Some(arm)) = (seen.hand.as_ref(), root.get_child("right_arm")) {
             // ItemInHandLayer: to the hand along the arm's pose, then the held-item turn.
             draw.push();
@@ -260,6 +274,7 @@ impl EntityRenderLayer for RaiderLayer {
             draw.pop();
         }
         draw.pop();
+        action_poses::put_back(root, &rest);
         if drawn { Ok(()) } else { Err(format!("no sprite {sprite}")) }
     }
 }
@@ -375,7 +390,7 @@ pub fn register(r: &mut dyn Registrar) {
         let mut seen = SEEN.lock().ok().and_then(|g| g.clone()).filter(|m| m.len() <= 1024).unwrap_or_default();
         for look in looks.all {
             let hand = held(host, &look);
-            seen.insert(look.id, Seen { armour: look.armour, hand, hurt: look.hurt, limp: look.limp });
+            seen.insert(look.id, Seen { armour: look.armour, hand, hurt: look.hurt, limp: look.limp, wounds: look.wounds, bleed: look.bleed });
         }
         if let Ok(mut g) = SEEN.lock() {
             *g = Some(seen);
@@ -386,16 +401,18 @@ pub fn register(r: &mut dyn Registrar) {
 }
 
 /// Server: what each loaded raider holds and wears.
-fn looks(host: &dyn ServerHost) -> RaiderLooks {
+fn looks(host: &mut dyn ServerHost) -> RaiderLooks {
     let mut all = Vec::new();
     for id in raiders::loaded() {
         // One in a section that is not accessible yet is not found; it stays listed until it leaves.
-        let Some(living) = host.entity(id).and_then(|e| host.living(e)) else { continue };
+        let Some(entity) = host.entity(id) else { continue };
+        let Some(living) = host.living(entity) else { continue };
         let hurt = match (living.health(host), living.max_health(host)) {
             (Some(health), Some(max)) => hurt_step(health, max),
             _ => 0,
         };
-        let mut out = RaiderLook { id, armour: citizens::worn(host, living), hurt, limp: super::raider_body::limp(id), ..RaiderLook::default() };
+        let super::raider_body::Shown { limp, wounds, bleed } = super::raider_body::shown(id);
+        let mut out = RaiderLook { id, armour: citizens::worn(host, living), hurt, limp, wounds: super::wound_wire::of_person(wounds, entity.uuid(host).unwrap_or(u128::from(id))), bleed, ..RaiderLook::default() };
         if let Some(stack) = living.with_equipment(host, EquipmentSlot::MainHand, |v| v.project()).flatten() {
             out.hand = stack.item().id(host).map(str::to_owned).unwrap_or_default();
             let res = ItemResource::of(&stack);
@@ -418,7 +435,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         return;
     }
     let Some(token) = TOKEN.get() else { return };
-    let now = looks(&*host);
+    let now = looks(host);
     let Ok(mut last) = LAST.lock() else { return };
     if now.all.is_empty() && last.as_ref().is_none_or(|(l, _)| l.all.is_empty()) {
         return;

@@ -1,4 +1,3 @@
-use super::DIMENSION;
 use crate::core::health::CreatureBody;
 use mod_api::*;
 use std::collections::{HashMap, HashSet};
@@ -12,20 +11,22 @@ struct Gait {
     dip: f32,
 }
 
+/// The leg swing already carries the walking speed, so the stride takes the severity alone; lean and dip are full from a slow walk on.
 fn gait(side: u8, severity: f32, walk_pos: f32, walk_speed: f32) -> Gait {
     let neutral = Gait { left_scale: 1.0, right_scale: 1.0, ..Gait::default() };
-    if !matches!(side, 1 | 2) || !severity.is_finite() || !walk_pos.is_finite() || !walk_speed.is_finite() {
+    if !matches!(side, 1 | 2) || !severity.is_finite() || !walk_pos.is_finite() || !walk_speed.is_finite() || walk_speed <= 0.0 {
         return neutral;
     }
-    let amount = severity.clamp(0.0, 1.0) * walk_speed.clamp(0.0, 1.0);
+    let amount = severity.clamp(0.0, 1.0);
+    let ramp = (walk_speed * 2.5).min(1.0);
     let phase = (rhythm(walk_pos, severity) * 0.6662).cos();
     let support = if side == 1 { (-phase).max(0.0) } else { phase.max(0.0) };
-    let lean = if side == 1 { -1.0 } else { 1.0 } * amount * support * 0.18;
+    let lean = if side == 1 { -1.0 } else { 1.0 } * amount * ramp * support * 0.18;
     Gait {
         left_scale: if side == 1 { 1.0 - amount * 0.65 } else { 1.0 },
         right_scale: if side == 2 { 1.0 - amount * 0.65 } else { 1.0 },
         lean,
-        dip: amount * support * 0.045,
+        dip: amount * ramp * support * 0.045,
     }
 }
 
@@ -47,9 +48,7 @@ pub(super) fn apply(root: &mut ModelPart, side: u8, severity: f32, hop: bool, wa
     if let Some(leg) = root.get_child_mut("right_leg") {
         leg.x_rot = if hop { if side == 1 { -0.3 - phase * 0.25 * speed } else { 0.0 } } else { phase * 1.4 * speed * gait.right_scale };
     }
-    if let Some(body) = root.get_child_mut("body") {
-        body.z_rot += gait.lean;
-    }
+    super::action_poses::hinge(root, [0.0, 0.0, gait.lean]);
     if hop { -(1.0 - phase) * 0.035 * speed } else { gait.dip }
 }
 
@@ -82,10 +81,10 @@ fn amount(code: u8, leg: usize) -> f32 {
     f32::from((code >> (leg * 2)) & 3) / 3.0
 }
 
-/// A hurt leg takes a shorter stride and is lifted a little (texels, up is negative).
-fn quad_leg(x_rot: f32, y: f32, amount: f32, speed: f32) -> (f32, f32) {
+/// A hurt leg takes a shorter stride and is lifted a little; every leg stays on the ground while the body drops by `dip` (texels, up is negative).
+fn quad_leg(x_rot: f32, y: f32, amount: f32, speed: f32, dip: f32) -> (f32, f32) {
     let speed = speed.clamp(0.0, 1.0);
-    (x_rot * (1.0 - amount * 0.65), y - amount * speed * 1.5)
+    (x_rot * (1.0 - amount * 0.65), y - amount * speed * 1.5 - dip)
 }
 
 /// Texels the body drops while the worst leg is planted; vanilla swings the diagonal pairs half a cycle apart.
@@ -109,18 +108,19 @@ pub fn posed(event: &mut LivingModelPosedEvent<'_>) {
         return;
     }
     let Some(code) = SEEN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&event.entity.id).copied())) else { return };
+    let dip = quad_dip(code, pos, speed);
     let mut legs = false;
     for (i, (_, _, name)) in LEGS.iter().enumerate() {
         let Some(part) = event.model.part(name) else { continue };
         let (index, mut pose) = (part.index, part.pose());
         legs = true;
-        (pose.x_rot, pose.y) = quad_leg(pose.x_rot, pose.y, amount(code, i), speed);
+        (pose.x_rot, pose.y) = quad_leg(pose.x_rot, pose.y, amount(code, i), speed, dip);
         let _ = event.model.set_pose(index, pose);
     }
     if legs {
         let root = event.model.root();
         let (index, mut pose) = (root.index, root.pose());
-        pose.y += quad_dip(code, pos, speed);
+        pose.y += dip;
         let _ = event.model.set_pose(index, pose);
     }
 }
@@ -143,6 +143,7 @@ const MAX_CANDIDATES: usize = 1024;
 const RANGE: f64 = 48.0;
 const EVERY: u64 = 10;
 const RESEND: u64 = 100;
+const MAX_LEVELS: usize = 16;
 static TOKEN: OnceLock<ToClient<MobLimps>> = OnceLock::new();
 static SEEN: Mutex<Option<HashMap<u32, u8>>> = Mutex::new(None);
 
@@ -183,23 +184,28 @@ fn collect(host: &mut dyn ServerHost, level: LevelRef) -> MobLimps {
     MobLimps { all }
 }
 
-/// Server: sends the limps when they changed, and every 5 s for players who came near since.
+/// Server, every level: sends its players the limps when they changed, and every 5 s for those who came near since.
 pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
-    static LAST: Mutex<Option<(MobLimps, u64)>> = Mutex::new(None);
-    if time % EVERY != 0 || level != host.level(DIMENSION).unwrap_or(level) {
+    static LAST: Mutex<Option<HashMap<LevelRef, (MobLimps, u64)>>> = Mutex::new(None);
+    if time % EVERY != 0 {
         return;
     }
     let Some(token) = TOKEN.get() else { return };
     let now = collect(host, level);
-    let Ok(mut last) = LAST.lock() else { return };
-    if now.all.is_empty() && last.as_ref().is_none_or(|(l, _)| l.all.is_empty()) {
+    let Ok(mut guard) = LAST.lock() else { return };
+    let last = guard.get_or_insert_with(HashMap::new);
+    let before = last.get(&level);
+    if now.all.is_empty() && before.is_none_or(|(l, _)| l.all.is_empty()) {
         return;
     }
-    if last.as_ref().is_none_or(|(l, at)| *l != now || time >= at + RESEND || time < *at) {
-        if let Err(e) = token.send_to_all(host, &now) {
+    if before.is_none_or(|(l, at)| *l != now || time >= at + RESEND || time < *at) {
+        if let Err(e) = token.send_in_level(host, level, &now) {
             log::warn!("foundry: mob limps not sent: {e:?}");
         }
-        *last = Some((now, time));
+        if last.len() >= MAX_LEVELS {
+            last.clear();
+        }
+        last.insert(level, (now, time));
     }
 }
 
@@ -250,9 +256,12 @@ mod quad_tests {
 
     #[test]
     fn a_hurt_leg_strides_less_and_the_body_drops_on_its_step() {
-        let (x, y) = quad_leg(1.0, 12.0, 1.0, 1.0);
+        let (x, y) = quad_leg(1.0, 12.0, 1.0, 1.0, 0.0);
         assert!(x < 0.5 && y < 12.0);
-        assert_eq!(quad_leg(1.0, 12.0, 0.0, 1.0), (1.0, 12.0));
+        assert_eq!(quad_leg(1.0, 12.0, 0.0, 1.0, 0.0), (1.0, 12.0));
+        // The model drops by the dip; a sound leg moves up in it by as much, so its hoof keeps its height.
+        let dip = quad_dip(3, 0.0, 1.0);
+        assert!((quad_leg(1.0, 12.0, 0.0, 1.0, dip).1 + dip - 12.0).abs() < 1e-5);
         let left_front = 3;
         assert!(quad_dip(left_front, 0.0, 1.0) > 0.0);
         assert_eq!(quad_dip(left_front << 2, 0.0, 1.0), 0.0);
@@ -288,6 +297,16 @@ mod tests {
         assert_eq!(left.right_scale, 1.0);
         assert_eq!(right.left_scale, 1.0);
         assert_eq!(left.left_scale, right.right_scale);
+    }
+
+    #[test]
+    fn a_colonists_slow_walk_limps_as_much_as_a_fast_one() {
+        let (slow, fast) = (gait(2, 0.6, 0.0, 0.43), gait(2, 0.6, 0.0, 1.0));
+        assert_eq!(slow, fast);
+        assert!(slow.right_scale < 0.62 && slow.lean > 0.1 && slow.dip > 0.025);
+        let start = gait(2, 0.6, 0.0, 0.2);
+        assert_eq!(start.right_scale, fast.right_scale);
+        assert!((start.lean - fast.lean * 0.5).abs() < 1e-6 && (start.dip - fast.dip * 0.5).abs() < 1e-6);
     }
 
     #[test]

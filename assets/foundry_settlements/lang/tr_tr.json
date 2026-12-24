@@ -5299,5 +5299,14 @@
   "ui.foundry_settlements.butcher_nearby": "Bu masanın yakınındaki stok",
   "ui.foundry_settlements.butcher_nearby_none": "Bu masanın yakınında et, deri ya da kemik yok.",
   "message.foundry_settlements.debug_bills": "Kesim listesi: et %s sınır %s, deri %s hedef %s, kemik %s hedef %s.",
-  "message.foundry_settlements.debug_refused": "%s gönderildi; sunucu reddetti."
+  "message.foundry_settlements.debug_refused": "%s gönderildi; sunucu reddetti.",
+  "message.foundry_settlements.debug_days": "%s sosyal gün çalıştırıldı.",
+  "message.foundry_settlements.wound_nobody": "%s blok içinde yarası görünen bir canlı yok.",
+  "message.foundry_settlements.wound_kinds": "Bilinmeyen yara: %s. Şunlardan birini kullan: %s.",
+  "message.foundry_settlements.wound_no_part": "%s üzerinde yaralanacak %s yok.",
+  "message.foundry_settlements.wound_marked": "%s: %s, yeri: %s.",
+  "message.foundry_settlements.wound_none": "%s için buna uygun açık yara yok.",
+  "message.foundry_settlements.wound_infected": "%s: enfeksiyon %s%%.",
+  "message.foundry_settlements.wound_tended": "%s: sarılan yaralar: %s.",
+  "message.foundry_settlements.wound_scarred": "%s: ize dönüşen yaralar: %s."
 }
