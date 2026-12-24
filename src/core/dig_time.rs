@@ -26,12 +26,14 @@ pub struct DigEnv {
     pub harvests: Option<bool>,
     /// Percent of mining speed the tool in hand loses for being tainted.
     pub tainted_slow: i32,
+    /// The held stack's own mining speed on the block (`minecraft:tool` rules or default); None where the host can't ask.
+    pub tool_speed: Option<f32>,
 }
 
 impl DigEnv {
     /// A colonist on dry ground with no effects, for a block of `hardness`.
     pub fn plain(hardness: f32) -> DigEnv {
-        DigEnv { hardness, haste: None, fatigue: None, efficiency: 0, submerged: false, aqua_affinity: false, on_ground: true, break_speed: 1.0, harvests: None, tainted_slow: 0 }
+        DigEnv { hardness, haste: None, fatigue: None, efficiency: 0, submerged: false, aqua_affinity: false, on_ground: true, break_speed: 1.0, harvests: None, tainted_slow: 0, tool_speed: None }
     }
 }
 
@@ -68,7 +70,7 @@ pub fn break_rule(w: &dyn World, block: &str) -> BreakRule {
     BreakRule { tool, drop_tier: needs_tool.then(|| ore.unwrap_or_else(tagged_tier)) }
 }
 
-/// The mining speed of a tool item by material (vanilla tool tiers).
+/// The mining speed of a tool item by material, for hosts that can't ask the stack.
 pub fn tool_speed(item: &str) -> f32 {
     let path = short(item);
     if !ToolKind::Pickaxe.matches(item) && !ToolKind::Axe.matches(item) && !ToolKind::Shovel.matches(item) && !ToolKind::Hoe.matches(item) {
@@ -112,18 +114,19 @@ pub fn progress_per_tick(rule: BreakRule, held: Option<&str>, env: &DigEnv) -> O
     }
     let tool = held.filter(|h| rule.tool.is_some_and(|k| k.matches(h)));
     // Shears are fast only on cobweb (the one that needs them for drops) and wool.
-    let mut speed = tool.map_or(1.0, |t| match rule.tool {
+    let by_name = || tool.map_or(1.0, |t| match rule.tool {
         Some(ToolKind::Shears) if rule.drop_tier.is_some() => 15.0,
         Some(ToolKind::Shears) => 5.0,
         _ => tool_speed(t),
     });
+    let mut speed = held.and(env.tool_speed).unwrap_or_else(by_name);
     let correct = rule.drop_tier.is_none_or(|need| {
         env.harvests.unwrap_or_else(|| tool.is_some_and(|t| tool_tier(t) >= need))
     });
     if speed > 1.0 && env.efficiency > 0 {
         speed += (env.efficiency * env.efficiency + 1) as f32;
     }
-    if tool.is_some() {
+    if held.is_some() {
         speed *= 1.0 - env.tainted_slow.clamp(0, 100) as f32 / 100.0;
     }
     if let Some(amp) = env.haste {
@@ -204,6 +207,17 @@ mod tests {
         let wool = BreakRule { tool: Some(ToolKind::Shears), drop_tier: None };
         assert_eq!(t(wool, Some("minecraft:shears"), 0.8), 5);
         assert_eq!(t(wool, None, 0.8), 24);
+    }
+
+    #[test]
+    fn a_modded_tool_digs_at_the_speed_its_stack_states() {
+        let base = DigEnv::plain(1.5);
+        let drill = Some("mod:mythril_pickaxe");
+        assert_eq!(ticks(STONE, drill, &base), Some(45), "the name alone says hand speed");
+        let asked = DigEnv { tool_speed: Some(14.0), ..base };
+        assert_eq!(ticks(STONE, drill, &asked), Some(4));
+        assert_eq!(ticks(STONE, drill, &DigEnv { efficiency: 1, ..asked }), Some(3));
+        assert_eq!(ticks(STONE, None, &asked), Some(150), "a bare hand takes no tool's speed");
     }
 
     #[test]

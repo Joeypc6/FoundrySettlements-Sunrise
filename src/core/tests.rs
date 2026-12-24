@@ -71,6 +71,8 @@ struct Mock {
     walk_below: Option<i32>,
     /// #522: (item, block) pairs the game's tool rules answer for.
     tool_rules: HashMap<(String, String), bool>,
+    /// Mining speed a stack states for any block, as the game answers for its tool component.
+    tool_speeds: HashMap<String, f32>,
     /// #515: air cells with no open sky above them.
     roofed: std::collections::HashSet<Pos>,
     melee_ranks: HashMap<String, u32>,
@@ -351,6 +353,12 @@ impl World for Mock {
     }
     fn tool_harvests(&self, item: &str, block: &str) -> Option<bool> {
         self.tool_rules.get(&(item.to_owned(), block.to_owned())).copied()
+    }
+    fn dig_env(&self, _c: ColonistId, pos: Pos, held: Option<&str>) -> Option<super::dig_time::DigEnv> {
+        let mut env = super::dig_time::DigEnv::plain(self.hardness(pos)?);
+        env.tool_speed = held.and_then(|h| self.tool_speeds.get(h).copied());
+        env.harvests = held.and_then(|h| self.tool_harvests(h, self.block(pos).id()?));
+        Some(env)
     }
     fn requires_correct_tool(&self, block: &str) -> bool {
         ["stone", "obsidian", "diamond_ore", "iron_door", "ender_chest", "nether_brick_fence", "cobweb", "modded_gizmo"].iter().any(|p| block.strip_prefix("minecraft:") == Some(p))
@@ -5478,6 +5486,28 @@ fn a_break_order_uses_the_tool_the_colonist_carries() {
     camp.add_block_order(&m, 7, p, BlockOrderKind::Break { expect: "minecraft:obsidian".into() }).unwrap();
     let done = run(&mut camp, &mut m, 4000, |_, m| m.broken == vec![p]);
     assert!(done, "{}", camp.colonists[0].status);
+}
+
+#[test]
+fn a_colonist_digs_with_a_modded_tools_own_speed() {
+    use super::jobs::BlockOrderKind;
+    let took = |speed: Option<f32>| {
+        let mut m = Mock::default();
+        let mut camp = camp_with(1, &mut m);
+        let p = [3, 64, 3];
+        m.blocks.insert(p, BlockView::Block { id: "minecraft:obsidian".into(), mature: false });
+        m.cargo.entry(camp.colonists[0].id).or_default().insert("mod:drill_pickaxe".into(), 1);
+        m.tool_rules.insert(("mod:drill_pickaxe".into(), "minecraft:obsidian".into()), true);
+        if let Some(speed) = speed {
+            m.tool_speeds.insert("mod:drill_pickaxe".into(), speed);
+        }
+        camp.add_block_order(&m, 7, p, BlockOrderKind::Break { expect: "minecraft:obsidian".into() }).unwrap();
+        let start = m.time;
+        assert!(run(&mut camp, &mut m, 6000, |_, m| m.broken == vec![p]), "{}", camp.colonists[0].status);
+        m.time - start
+    };
+    let (by_hand, by_drill) = (took(None), took(Some(100.0)));
+    assert!(by_hand >= by_drill + 1000, "{by_hand} against {by_drill}");
 }
 
 #[test]
