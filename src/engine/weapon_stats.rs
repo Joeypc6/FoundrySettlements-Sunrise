@@ -66,6 +66,12 @@ fn rank_profiled_stack(host: &dyn Host, stack: &ItemStack, profile: &crate::core
     Some((score * 4.0 / 9.6).round().clamp(1.0, u32::MAX as f64) as u32)
 }
 
+/// The damage of one blow with `stack`: its attack damage modifiers on a hand's 1.
+pub(super) fn attack_damage(host: &dyn Host, stack: Option<&ItemStack>) -> f32 {
+    let component = stack.and_then(|s| ItemResource::of(s).value(host, &ComponentId::new("minecraft:attribute_modifiers")?));
+    modifiers_for(component, "attack_damage").ok().and_then(|(m, _)| effective(1.0, &m)).unwrap_or(1.0) as f32
+}
+
 /// #238: empty hands, or something that is no weapon (a severed or prosthetic arm): the body's fist strikes.
 pub(super) fn is_unarmed(host: &dyn Host, stack: Option<&ItemStack>) -> bool {
     let Some(stack) = stack else { return true };

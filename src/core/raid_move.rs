@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 pub const THINK: u64 = 20;
 pub const PATHS_PER_TICK: u32 = 4;
 pub const STUCK_EVERY: u64 = 100;
-const STUCK_MOVE: f64 = 2.0;
+pub(super) const STUCK_MOVE: f64 = 2.0;
 /// Door progress that breaks it (vanilla).
 pub const DOOR_TICKS: u32 = 240;
 const WAYPOINT_STEP: f64 = 20.0;
@@ -146,17 +146,17 @@ fn dist(a: Vec3, b: Vec3) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-fn offset(p: Pos, d: [i32; 2], steps: i32, up: i32) -> Pos {
+pub(super) fn offset(p: Pos, d: [i32; 2], steps: i32, up: i32) -> Pos {
     [p[0] + d[0] * steps, p[1] + up, p[2] + d[1] * steps]
 }
 
 /// The main horizontal direction from `from` to `to`.
-fn heading(from: Vec3, to: Vec3) -> [i32; 2] {
+pub(super) fn heading(from: Vec3, to: Vec3) -> [i32; 2] {
     let (dx, dz) = (to[0] - from[0], to[2] - from[2]);
     if dx.abs() >= dz.abs() { [if dx < 0.0 { -1 } else { 1 }, 0] } else { [0, if dz < 0.0 { -1 } else { 1 }] }
 }
 
-fn clockwise(d: [i32; 2]) -> [i32; 2] {
+pub(super) fn clockwise(d: [i32; 2]) -> [i32; 2] {
     [-d[1], d[0]]
 }
 
@@ -259,8 +259,8 @@ fn smash(camp: &mut Camp, w: &mut dyn World, raid: &Active, p: Pos) -> bool {
 }
 
 /// Puts a raid block where there is room, remembering what was there.
-fn put(camp: &Camp, w: &mut dyn World, point: &mut Point, p: Pos, block: &str, props: &[(&str, &str)]) -> bool {
-    if point.restore.len() >= PLACED_CAP || camp.damage.contains(p) || point.restore.iter().any(|r| r.pos == p) {
+fn put(camp: &Camp, w: &mut dyn World, restore: &mut Vec<Replaced>, p: Pos, block: &str, props: &[(&str, &str)]) -> bool {
+    if restore.len() >= PLACED_CAP || camp.damage.contains(p) || restore.iter().any(|r| r.pos == p) {
         return false;
     }
     let Some((was, was_props)) = w.full_state(p) else { return false };
@@ -271,25 +271,25 @@ fn put(camp: &Camp, w: &mut dyn World, point: &mut Point, p: Pos, block: &str, p
     if !w.restore_block(p, block, &props) {
         return false;
     }
-    point.restore.push(Replaced { pos: p, block: was, props: was_props, placed: block.to_owned() });
+    restore.push(Replaced { pos: p, block: was, props: was_props, placed: block.to_owned() });
     true
 }
 
 /// Ladders at the feet, +1 and +2, against the wall ahead.
-fn ladders(camp: &Camp, w: &mut dyn World, point: &mut Point, at: Pos, d: [i32; 2]) {
+pub(super) fn ladders(camp: &Camp, w: &mut dyn World, restore: &mut Vec<Replaced>, at: Pos, d: [i32; 2]) {
     let wall = |w: &dyn World, p: Pos| w.block(p).id().is_some_and(|id| classify(id) == Class::Solid);
     let Some(column) = (0..=1).find(|&s| (0..=2).any(|h| wall(w, offset(at, d, s + 1, h)))) else { return };
     for h in 0..=2 {
         if wall(w, offset(at, d, column + 1, h)) {
-            put(camp, w, point, offset(at, d, column, h), LADDER, &[("facing", facing_back(d))]);
+            put(camp, w, restore, offset(at, d, column, h), LADDER, &[("facing", facing_back(d))]);
         }
     }
 }
 
 /// Leaves under the next three steps where there is no ground.
-fn bridge(camp: &Camp, w: &mut dyn World, point: &mut Point, at: Pos, d: [i32; 2]) {
+pub(super) fn bridge(camp: &Camp, w: &mut dyn World, restore: &mut Vec<Replaced>, at: Pos, d: [i32; 2]) {
     for s in 1..=3 {
-        put(camp, w, point, offset(at, d, s, -1), LEAVES, &[("persistent", "true")]);
+        put(camp, w, restore, offset(at, d, s, -1), LEAVES, &[("persistent", "true")]);
     }
 }
 
@@ -495,8 +495,8 @@ fn unstick(camp: &mut Camp, w: &mut dyn World, raid: &mut Active, point: usize, 
             mover.detour = Some(raids::floor_near(w, far, 3, 8).unwrap_or(far));
         }
         Action::Wait => {}
-        Action::Ladders => ladders(camp, w, &mut raid.points[point], here, d),
-        Action::Bridge => bridge(camp, w, &mut raid.points[point], here, d),
+        Action::Ladders => ladders(camp, w, &mut raid.points[point].restore, here, d),
+        Action::Bridge => bridge(camp, w, &mut raid.points[point].restore, here, d),
         Action::Break if breaks => {
             let top = if aim[1] - who.at[1] >= 2.0 { 2 } else { 1 };
             for h in 0..=top {

@@ -8,6 +8,7 @@ use crate::core::pvp::{
     Ask, ColonyPvpState, PvpPhase, PvpRaid, TICKS_PER_MINUTE, camp_tick, launch, tick,
 };
 use crate::core::pvp_battle::{self, Battle, SACK_TICKS};
+use crate::core::raid_move;
 use crate::core::rules::Rules;
 
 const HOME: u128 = 7;
@@ -487,4 +488,135 @@ fn only_a_landed_party_wears_its_home_badge() {
     m.time = raid(&camps).until;
     camp_tick(&mut camps[0], &mut m);
     assert_eq!(camps[0].pvp_badge(&camps[0].colonists[0]), None);
+}
+
+fn player_at(m: &mut Mock, player: u128, at: Vec3) {
+    m.raid.raiders.insert(player, ("minecraft:player", at));
+}
+
+fn foes(camps: &mut [Camp], m: &Mock) -> Vec<u64> {
+    pvp_battle::sight(&mut camps[0], m);
+    camps[0].rt.pvp.foes.iter().map(|c| c.handle).collect()
+}
+
+#[test]
+fn the_party_fights_the_defending_colonys_players_and_nobody_else() {
+    let (mut camps, mut m) = field(1);
+    let beside = [631.5, 64.0, 0.5];
+    let (friend, stranger, both) = (41, 42, 43);
+    for player in [friend, stranger, both] {
+        player_at(&mut m, player, beside);
+    }
+    assert!(camps[1].permissions.set_rank(friend, Rank::Friend));
+    assert!(camps[1].permissions.set_rank(both, Rank::Friend));
+    assert!(camps[0].permissions.set_rank(both, Rank::Officer));
+    let now = m.time;
+    pvp_battle::brief(&mut camps, now);
+    assert_eq!(foes(&mut camps, &m), [friend as u64]);
+
+    m.raid.raiders.remove(&friend);
+    player_at(&mut m, THERE, beside);
+    assert_eq!(foes(&mut camps, &m), [THERE as u64]);
+    pvp_battle::step(&mut camps[0], 0, &mut m, now);
+    let kind = camps[0].colonists[0].task.as_ref().map(|t| &t.kind);
+    assert!(
+        matches!(kind, Some(TaskKind::Job(JobKey::Defend { target })) if *target == THERE as u64),
+        "{kind:?}"
+    );
+    assert!(!battle(&camps).preparing(now), "the fight ends the waiting");
+}
+
+/// A stone wall right east of the party's one fighter, and `checks` stuck checks while it stands there.
+fn stuck_at_a_wall(breaks: bool, checks: u64) -> (Vec<Camp>, Mock, Option<Pos>) {
+    let (mut camps, mut m) = field(1);
+    m.raid.on = true;
+    camps[1].rt.raid_settings.break_blocks = breaks;
+    for y in 64..=66 {
+        m.blocks.insert(
+            [631, y, 0],
+            BlockView::Block {
+                id: "minecraft:stone".into(),
+                mature: false,
+            },
+        );
+    }
+    let uuid = camps[0].colonists[0].uuid;
+    let ready = battle(&camps).ready_at;
+    let mut detour = None;
+    for k in 0..checks {
+        m.time = ready + k * 100;
+        pvp_battle::brief(&mut camps, m.time);
+        camp_tick(&mut camps[1], &mut m);
+        pvp_battle::brief(&mut camps, m.time);
+        let assault = camps[0].rt.pvp.assault.as_ref().unwrap();
+        if detour.is_none() {
+            detour = assault.detours.get(&uuid).copied();
+            if detour.is_some() {
+                pvp_battle::step(&mut camps[0], 0, &mut m, ready + k * 100);
+                assert_eq!(Some(goal(&camps[0])), detour, "the fighter walks round");
+            }
+        }
+    }
+    (camps, m, detour)
+}
+
+#[test]
+fn a_stuck_attacker_takes_the_raid_stuck_ladder() {
+    let ladder = |camps: &[Camp]| {
+        camps[1]
+            .pvp
+            .camp_fires
+            .iter()
+            .any(|r| r.placed == raid_move::LADDER)
+    };
+    let (mut camps, mut m, detour) = stuck_at_a_wall(false, 60);
+    assert!(detour.is_some());
+    assert!(ladder(&camps), "{:?}", camps[1].pvp.camp_fires);
+    assert_eq!(m.block([630, 64, 0]).id(), Some(raid_move::LADDER));
+    assert!(m.raid.broken.is_empty(), "breaking is off");
+
+    camps[0].rt.pvp.asks.push(Ask::Recall);
+    let now = m.time + 20;
+    brief_at(&mut camps, &mut m, now);
+    camp_tick(&mut camps[1], &mut m);
+    assert_eq!(m.block([630, 64, 0]), BlockView::Air, "gone with the party");
+    assert!(camps[1].pvp.camp_fires.is_empty());
+
+    let (_, m, _) = stuck_at_a_wall(true, 60);
+    assert!(m.raid.broken.contains(&[631, 64, 0]), "{:?}", m.raid.broken);
+}
+
+#[test]
+fn an_attacker_that_keeps_moving_is_not_stuck() {
+    let (mut camps, mut m) = field(1);
+    m.raid.on = true;
+    let ready = battle(&camps).ready_at;
+    for k in 0..30 {
+        m.time = ready + k * 100;
+        stand(&camps, &mut m, 0, [600.5 + 2.5 * k as f64 % 20.0, 64.0, 0.5]);
+        pvp_battle::brief(&mut camps, m.time);
+        camp_tick(&mut camps[1], &mut m);
+    }
+    assert!(camps[1].pvp.camp_fires.is_empty() && m.raid.broken.is_empty());
+    pvp_battle::brief(&mut camps, m.time);
+    assert!(camps[0].rt.pvp.assault.as_ref().unwrap().detours.is_empty());
+}
+
+#[test]
+fn the_debug_raid_opts_both_in_and_sends_every_colonist() {
+    let (mut camps, mut m) = field(2);
+    for camp in &mut camps {
+        camp.pvp.pvp_opt_in = false;
+    }
+    camps[0].pvp.outgoing = None;
+    camps[0].pvp.last_launched_raid_at = None;
+    camps[1].pvp.last_raided_at = None;
+    for c in &mut camps[0].colonists {
+        c.hired = None;
+    }
+    crate::core::pvp::debug_raid(&mut camps, 0, 1);
+    let now = m.time + 20;
+    brief_at(&mut camps, &mut m, now);
+    assert_eq!(raid(&camps).party.len(), 2);
+    assert!(camps[1].pvp.pvp_opt_in);
 }

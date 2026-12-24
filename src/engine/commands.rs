@@ -1439,6 +1439,29 @@ fn debug_colony(host: &mut dyn ServerHost, source: &CommandSource, name: &str) -
     Ok(1)
 }
 
+/// `/foundry debug pvpraid`: the other-owner colony `rival` recruits guards and raids the caller's colony.
+fn debug_pvpraid(host: &mut dyn ServerHost, source: &CommandSource, rival: &str, guards: i32) -> Answer {
+    let player = player_of(source)?;
+    let uuid = player.uuid();
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
+    let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
+    let found = with_state(|state| {
+        let a = state.camps.iter().position(|c| c.owner == FOREIGN_OWNER && c.name.eq_ignore_ascii_case(rival));
+        a.zip(camp_of(state, uuid, at)).map(|(a, d)| (a, d, state.camps[a].center))
+    });
+    let Some((a, d, home)) = found else { return fail(tr!("message.foundry_settlements.no_camp", "You have no camp.")) };
+    let home = [f64::from(home[0]), f64::from(home[1]), f64::from(home[2])];
+    for _ in 0..guards {
+        recruit_one(host, level, FOREIGN_OWNER, home).map_err(Box::new)?;
+    }
+    with_state(|state| {
+        crate::core::pvp::debug_raid(&mut state.camps, a, d);
+        state.dirty = true;
+    });
+    say(host, tr!("message.foundry_settlements.pvp_asked", "PvP raid order received."));
+    Ok(1)
+}
+
 fn debug_sites(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     let player = player_of(source)?;
     let Some(level) = host.level(DIMENSION) else { return fail(tr!("message.foundry_settlements.no_overworld", "The overworld isn't loaded.")) };
@@ -3360,6 +3383,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug complete", 2).executes(|host, source, _| complete_order(host, source, None)),
         Command::op("foundry debug complete <order:integer(1,2147483647)>", 2).executes(|host, source, cmd| complete_order(host, source, int(cmd, "order").map(|i| i as u32))),
         Command::op("foundry debug colony <name:word>", 2).executes(|host, source, cmd| debug_colony(host, source, word(cmd, "name").unwrap_or("Other"))),
+        Command::op("foundry debug pvpraid <rival:word> <guards:integer(1,8)>", 2).executes(|host, source, cmd| debug_pvpraid(host, source, word(cmd, "rival").unwrap_or("Other"), int(cmd, "guards").unwrap_or(1))),
         Command::op("foundry debug sites", 2).executes(|host, source, _| debug_sites(host, source)),
         Command::op("foundry debug", 2).executes(|host, _source, _| {
             // Diagnostics for tests: the last menu clicks and tool moves the server saw.
