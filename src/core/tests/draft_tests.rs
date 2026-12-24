@@ -919,6 +919,9 @@ fn the_light_shown_in_a_lost_hand_never_becomes_an_item() {
     use crate::core::body::{Kind, Side};
     let (mut camp, mut m) = camp(1);
     let id = camp.colonists[0].id;
+    // A guard at night: by day no torch is lit.
+    camp.colonists[0].hired = Some(Work::Guard);
+    m.night = true;
     m.equipment.entry(id).or_default().insert(Slot::OffHand, "minecraft:torch".into());
     lose(&mut camp, Kind::Arm, Side::Left);
     camp.release_lost_hands(0, &mut m);

@@ -1974,7 +1974,8 @@ pub trait World {
         let _ = (at, id);
         false
     }
-    /// Places a barrel at `at` filled from `loot_table`; whether it was placed.
+    /// Places a barrel at `at` (or takes the empty one there) and fills it from `loot_table`; what does not fit
+    /// lies on top. False when it must be tried again: then the world is as it was.
     fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
         let _ = (at, loot_table);
         false
