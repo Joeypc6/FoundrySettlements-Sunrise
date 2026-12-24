@@ -159,6 +159,10 @@ pub enum CaravanEventKind {
     Bought,
     Sold,
     NoDeal,
+    /// The captive was freed and comes home with the party.
+    Rescued,
+    /// Nobody was held where the party went.
+    Missed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,6 +315,7 @@ pub enum CaravanError {
     TooFar { max: i32 },
     InClaim,
     NoTarget,
+    NoCaptive,
 }
 
 impl CaravanError {
@@ -328,6 +333,7 @@ impl CaravanError {
             CaravanError::TooFar { max } => line!("error.foundry_settlements.caravan_too_far", "That is more than %s blocks away.", *max),
             CaravanError::InClaim => line!("error.foundry_settlements.caravan_in_claim", "A caravan cannot be sent into a colony's land."),
             CaravanError::NoTarget => line!("error.foundry_settlements.caravan_no_target", "There is no event or ruin of that kind there."),
+            CaravanError::NoCaptive => line!("error.foundry_settlements.caravan_no_captive", "No captive of yours is known to be held there."),
         }
     }
 }

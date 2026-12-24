@@ -6,6 +6,7 @@ use super::state::{logical_item_id, try_with_state, with_state};
 use super::{DIMENSION, camp_of};
 use crate::core::camp::Camp;
 use crate::core::caravan::{AnimalId, CaravanDraft, CaravanId, ExpeditionKind, TravelMode, eligible_pack_animal};
+use crate::core::caravan_rescue;
 use crate::core::caravan_route::{self, TargetName};
 use crate::core::caravan_trade::{self, MAX_ORDERS};
 use crate::core::permissions::Action;
@@ -233,6 +234,29 @@ fn targets(camp: &Camp, now: u64) -> Vec<Line> {
         .collect()
 }
 
+fn captives(camp: &Camp, _now: u64) -> Vec<Line> {
+    let list = caravan_rescue::captives(camp);
+    if list.is_empty() {
+        return vec![line!(
+            "message.foundry_settlements.expedition_no_captives",
+            "No captor camp is known."
+        )];
+    }
+    list.iter()
+        .enumerate()
+        .map(|(n, c)| {
+            line!(
+                "message.foundry_settlements.expedition_captive",
+                "%s: %s at %s, %s",
+                n + 1,
+                c.name.clone(),
+                c.pos[0],
+                c.pos[1]
+            )
+        })
+        .collect()
+}
+
 fn pack_animals(camp: &Camp, _now: u64) -> Vec<Line> {
     let list: Vec<Line> = camp
         .herd
@@ -293,6 +317,25 @@ fn expedition_commands() -> Vec<CommandRegistration> {
                     "The next party heads for %s, %s.",
                     t.pos[0],
                     t.pos[1]
+                ))
+            })
+        }),
+        Command::new("foundry expedition captives").executes(|host, source, _| view(host, source, captives)),
+        Command::new("foundry expedition rescue <n:integer(1,64)>").executes(|host, source, cmd| {
+            let n = int(cmd, "n").unwrap_or(0).max(0) as usize;
+            change(host, source, |camp, draft| {
+                keep(camp, draft);
+                let record = caravan_rescue::captives(camp).get(n.wrapping_sub(1)).map(|c| c.record);
+                let Some(c) = record.and_then(|r| caravan_rescue::pick(camp, r)) else {
+                    return Err(line!(
+                        "message.foundry_settlements.expedition_bad_captive",
+                        "No such captive. See /foundry expedition captives."
+                    ));
+                };
+                Ok(line!(
+                    "message.foundry_settlements.expedition_rescuing",
+                    "The next party goes to bring %s home.",
+                    c.name
                 ))
             })
         }),
