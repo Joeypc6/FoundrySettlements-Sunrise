@@ -208,3 +208,29 @@ fn oil_and_animal_blocks_are_complete() {
     }
     item("volatile_oil");
 }
+
+/// #496: every weapon in every material has its own hand-held sprite and name.
+#[test]
+fn material_weapon_sprites_are_complete() {
+    for material in ["steel", "plasteel", "uranium", "jade", "gold"] {
+        for weapon in [
+            "knife",
+            "gladius",
+            "longsword",
+            "ikwa",
+            "spear",
+            "axe",
+            "breach_axe",
+            "club",
+            "mace",
+            "warhammer",
+        ] {
+            let name = format!("{material}_{weapon}");
+            item(&name);
+            let shape = json(&format!(
+                "assets/foundry_settlements/models/item/{name}.json"
+            ));
+            assert_eq!(shape["parent"], "minecraft:item/handheld", "{name}");
+        }
+    }
+}
