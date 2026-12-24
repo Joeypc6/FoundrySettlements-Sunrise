@@ -17,6 +17,8 @@ pub const ROTTING_YIELD: f32 = 0.5;
 pub const ROT_STEP: u64 = 200;
 /// Ticks a camp's kill mark or a butchering waits for its blow before it is forgotten.
 pub const MARK_TTL: u64 = 1200;
+/// How much faster the body of a frenzied pack's animal rots (#174).
+pub const FRENZIED_ROT: f32 = 2.0;
 /// A body's rot is set by `/foundry animal rot <n>` as `n / 1000`.
 pub const ROT_PERMILLE: f32 = 1000.0;
 pub const DEFAULT_CORPSE_HP: f32 = 100.0;
@@ -74,6 +76,7 @@ pub fn stage(corpse: &CorpseState) -> Stage {
 
 /// Advances the rot to `now` at `rate` (through `corpses::advance`, so a body unloaded for days catches up).
 pub fn advance(corpse: &mut CorpseState, rate: f32, now: u64) {
+    let rate = if corpse.frenzied { rate * FRENZIED_ROT } else { rate };
     corpses::advance(&mut corpse.rot, rate, now.saturating_sub(corpse.last));
     corpse.last = corpse.last.max(now);
 }
@@ -110,6 +113,7 @@ pub fn fresh_with(now: u64, burnt: bool, max_hp: f32, mechanical: bool, missing_
         damage_factor,
         missing_parts: missing_parts.clamp(0.0, 1.0),
         mechanical,
+        frenzied: false,
     }
 }
 

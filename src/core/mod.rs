@@ -2251,6 +2251,11 @@ pub trait World {
         let _ = player;
         None
     }
+    /// #85: a player of this world who can be fought (online, survival or adventure), as a creature.
+    fn player_foe(&self, player: u128) -> Option<Creature> {
+        let _ = player;
+        None
+    }
     /// K7a: whether `pos` holds a block entity (never overwritten when building an outpost).
     fn has_block_entity(&self, pos: Pos) -> bool {
         let _ = pos;

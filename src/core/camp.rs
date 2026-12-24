@@ -5652,7 +5652,7 @@ impl Camp {
         }
         let before = c.skill(work);
         // Learning speed: whole points, and the fraction by a roll seeded from the XP so far.
-        let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp;
+        let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp * c.body.learning_mult();
         let roll = ((c.xp.0[work.index()] as u64 ^ now.wrapping_mul(0x9E37_79B9)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 54) as f32 / 1024.0;
         let n = (total.floor() as u32 + u32::from(roll < total.fract())).max(floor);
         c.xp.0[work.index()] += n;

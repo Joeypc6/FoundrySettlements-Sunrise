@@ -490,6 +490,9 @@ impl World for Mock {
     fn raider_creature(&self, uuid: u128) -> Option<Creature> {
         self.raid.raiders.get(&uuid).map(|r| Creature { handle: uuid as u64, kind: r.0.to_owned(), pos: r.1, hostile: true, can_breed: false, woolly: false, ..Default::default() })
     }
+    fn player_foe(&self, player: u128) -> Option<Creature> {
+        self.raider_creature(player).filter(|c| c.kind == "minecraft:player")
+    }
     fn raider_remove(&mut self, uuid: u128) {
         self.raid.raiders.remove(&uuid);
         self.raid.removed.push(uuid);

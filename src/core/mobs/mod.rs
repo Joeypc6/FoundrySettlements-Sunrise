@@ -47,6 +47,8 @@ pub const TAG_OVERWORLD: &str = "foundry.overworld";
 pub const TAG_PASSING: &str = "foundry.passing";
 pub const TAG_NIGHTMARE: &str = "foundry.nightmare";
 pub const TAG_EVENT: &str = "foundry.event";
+/// An animal of a frenzied pack (the rampage event), until the frenzy passes.
+pub const TAG_FRENZY: &str = "foundry.frenzy";
 pub const TAG_RAID: &str = "foundry_raid";
 pub const GUANO: &str = "foundry_settlements:guano";
 pub const BOSS_REMAINS: &str = "foundry_settlements:boss_remains";

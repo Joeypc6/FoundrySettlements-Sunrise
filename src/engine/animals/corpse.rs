@@ -270,7 +270,9 @@ fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_
         data.body = crate::engine::health::creature_body(&*host, kind, life_stage);
     }
     let missing = data.body.as_ref().map_or(0.0, |b| b.missing_fraction());
-    data.corpse = Some(body::fresh_with(now, burnt, max_hp, mechanical, missing));
+    let mut corpse = body::fresh_with(now, burnt, max_hp, mechanical, missing);
+    corpse.frenzied = has_tag(&*host, entity, crate::core::mobs::TAG_FRENZY);
+    data.corpse = Some(corpse);
     super::write(host, entity, &data);
     add_loaded(entity.id().get(), now, Stage::Fresh);
     if let Some(uuid) = entity.uuid(host) {

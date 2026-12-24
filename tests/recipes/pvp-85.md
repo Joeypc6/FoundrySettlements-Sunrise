@@ -2,6 +2,9 @@
 
 Not run yet. Write the result and screenshots on the issue. Two players: A owns "Ashford", B owns "Brook", both online.
 
+One player can check the ladders and the fight with the defending player: `tests/pc/pvp-85.ps1` (it uses `/foundry debug colony <name>`
+and `/foundry debug pvpraid <name> <guards>`, both op only).
+
 1. Op: `/foundry config pvp_raids_enabled true`. Both: `/foundry pvpraid optin`.
 2. A: `/foundry pvpraid pick <guard>` for three guards, then `/foundry pvpraid launch Brook`.
    Expect on B: warning message and horn.

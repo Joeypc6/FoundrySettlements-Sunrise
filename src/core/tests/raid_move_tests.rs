@@ -376,11 +376,11 @@ fn placed_ladders_restored() {
     let (mut camp, mut w) = raid(1, [40.5, 64.0, 0.5]);
     w.wall(39, 6);
     let mut active = camp.raids.active.take().unwrap();
-    ladders(&camp, &mut w, &mut active.points[0], [40, 64, 0], [-1, 0]);
+    ladders(&camp, &mut w, &mut active.points[0].restore, [40, 64, 0], [-1, 0]);
     w.set_block([40, 63, 1], "minecraft:water", &[("level", "0")]);
-    bridge(&camp, &mut w, &mut active.points[0], [40, 64, 1], [1, 0]);
+    bridge(&camp, &mut w, &mut active.points[0].restore, [40, 64, 1], [1, 0]);
     w.set_block([41, 63, 5], "minecraft:water", &[("level", "0")]);
-    bridge(&camp, &mut w, &mut active.points[0], [40, 64, 5], [1, 0]);
+    bridge(&camp, &mut w, &mut active.points[0].restore, [40, 64, 5], [1, 0]);
     camp.raids.active = Some(active);
     for y in 64..=66 {
         assert_eq!(w.id([40, y, 0]), LADDER);
@@ -407,7 +407,7 @@ fn no_raid_block_goes_into_a_ghost() {
     w.blocks.remove(&[8, 64, 0]);
     w.wall(7, 3);
     let mut active = camp.raids.active.take().unwrap();
-    ladders(&camp, &mut w, &mut active.points[0], [8, 64, 0], [-1, 0]);
+    ladders(&camp, &mut w, &mut active.points[0].restore, [8, 64, 0], [-1, 0]);
     assert_eq!(w.id([8, 64, 0]), "minecraft:air", "left for the builders");
     assert_eq!(w.id([8, 65, 0]), LADDER);
 }

@@ -914,6 +914,18 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         }
         // A punch is an empty-handed attack: what the colonist holds stays in its hand.
         let stack = if fist.is_some() { None } else { stack };
+        // The game's attack path cannot reach the host player, so a player is hit as a mob hits one.
+        if super::kind_of(&**self.host.borrow(), e) == "minecraft:player" {
+            let damage = match &fist {
+                Some(fist) => fist.native_damage(),
+                None => super::weapon_stats::attack_damage(&**self.host.borrow(), stack.as_ref()),
+            };
+            let uuid = *self.known.borrow().get(&target).ok_or(Reason::Refused("gone".into()))?;
+            if let Some(k) = self.cargo_mut(c) {
+                k.last_swing = now;
+            }
+            return self.hit_player(c, uuid, damage);
+        }
         if stack.is_some() && !self.set_hand(c, living, None) {
             return Err(Reason::Refused("can't remove equipped weapon".into()));
         }
@@ -4652,6 +4664,18 @@ impl World for SunriseWorld<'_, '_> {
             return None;
         }
         p.body(host)?.entity().position(host)
+    }
+
+    fn player_foe(&self, player: u128) -> Option<Creature> {
+        self.player_pos(player)?;
+        {
+            let host = self.host.borrow();
+            let host: &dyn ServerHost = &**host;
+            if host.player(player)?.game_mode(host) == Some(GameMode::Creative) {
+                return None;
+            }
+        }
+        self.raider_creature(player)
     }
 
     fn has_block_entity(&self, pos: Pos) -> bool {

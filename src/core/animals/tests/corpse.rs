@@ -349,3 +349,26 @@ fn destroyed_corpse_drops_only_surviving_gear() {
     ];
     assert_eq!(scale_drops(&stacks, 0.0, 99), vec![0, 1, 0, 1]);
 }
+
+#[test]
+fn the_body_of_a_frenzied_animal_rots_faster_and_old_bodies_do_not() {
+    let mut calm = fresh(0, false);
+    let mut frenzied = fresh(0, false);
+    frenzied.frenzied = true;
+    for c in [&mut calm, &mut frenzied] {
+        advance(c, 1.0, days(FRESH_DAYS * 0.3));
+    }
+    assert!((frenzied.rot - 2.0 * calm.rot).abs() < 1e-3, "{} {}", frenzied.rot, calm.rot);
+    for c in [&mut calm, &mut frenzied] {
+        advance(c, 1.0, days(FRESH_DAYS * 0.6));
+    }
+    assert_eq!((stage(&calm), stage(&frenzied)), (Stage::Fresh, Stage::Rotting));
+    let mut frozen = fresh(0, false);
+    frozen.frenzied = true;
+    advance(&mut frozen, 0.0, 100 * DAY);
+    assert_eq!(frozen.rot, 0.0, "cold stops it too");
+    let mut old = serde_json::to_value(frenzied).unwrap();
+    assert!(old.as_object_mut().unwrap().remove("frenzied").is_some());
+    let old: CorpseState = serde_json::from_value(old).unwrap();
+    assert!(!old.frenzied);
+}
