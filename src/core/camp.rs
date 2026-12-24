@@ -767,6 +767,8 @@ pub struct Runtime {
     pub powered_freezers: Vec<Pos>,
     pub powered_workshops: Vec<Pos>,
     pub powered_furnaces: Vec<Pos>,
+    /// Revived bodies still to get their burst and chime.
+    pub revival_bursts: Vec<Pos>,
     pub powered_telegraphs: Vec<Pos>,
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
@@ -1831,7 +1833,8 @@ impl Camp {
         snap_colonist.last_work = None;
         snap_colonist.sick = false;
         snap_colonist.sickbed = None;
-        let snapshot = super::revival::DeadColonist { colonist: Box::new(snap_colonist), peer_bonds };
+        let lover = super::kinship::lover_of(&self.kin, id).map(|l| l.0);
+        let snapshot = super::revival::DeadColonist { colonist: Box::new(snap_colonist), peer_bonds, lover };
         let c = &self.colonists[i];
         let remembered: Vec<String> = c.memory.recent.iter().rev().take(5).map(|e| e.kind.describe().to_english()).collect();
         self.memorials.push(Memorial {

@@ -102,7 +102,7 @@ fn with_graveyard(camp: &mut Camp) -> u32 {
     let w = camp.workplaces.last_mut().unwrap();
     w.building = "graveyard".into();
     let wp = w.id;
-    camp.burials.push(crate::core::corpses::Burial { name: "Ada".into(), grave: [3, 64, 0], died: 3 * crate::core::thoughts::DAY, buried: 0, hut: Some(wp) });
+    camp.burials.push(crate::core::corpses::Burial { name: "Ada".into(), grave: [3, 64, 0], died: 3 * crate::core::thoughts::DAY, buried: 0, hut: Some(wp), body: None });
     wp
 }
 
@@ -410,7 +410,7 @@ fn the_graveyard_window_lists_its_resting_citizens() {
     let (p, _) = built(&camp, Screen::Hut(wp), &Live::default());
     assert!(texts_of(&p).contains(&"No one rests here yet".to_owned()));
     for (name, day, hut) in [("Ada", 3, Some(wp)), ("Bram", 5, Some(wp)), ("Cleo", 6, None)] {
-        camp.burials.push(crate::core::corpses::Burial { name: name.into(), grave: [day, 64, 0], died: day as u64 * crate::core::thoughts::DAY, buried: 0, hut });
+        camp.burials.push(crate::core::corpses::Burial { name: name.into(), grave: [day, 64, 0], died: day as u64 * crate::core::thoughts::DAY, buried: 0, hut, body: None });
     }
     let (p, _) = built(&camp, Screen::Hut(wp), &Live::default());
     let texts = texts_of(&p);

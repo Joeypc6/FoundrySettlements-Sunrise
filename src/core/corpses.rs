@@ -274,6 +274,9 @@ pub struct Corpse {
     /// The player's "Don't strip" choice; `None` follows the origin (colonists keep their gear).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dont_strip: Option<bool>,
+    /// Dug up from its grave: the colony does not bury it again by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exhumed: bool,
 }
 
 /// The rot value at which the remains are gone.
@@ -353,6 +356,9 @@ pub struct Burial {
     /// The graveyard hut it rests in; none for a grave block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hut: Option<u32>,
+    /// The body as it was laid to rest, for exhuming (none in older saves).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Box<Corpse>>,
 }
 
 impl Burial {
@@ -382,7 +388,7 @@ impl Camp {
         let pos = if at == [0, 0, 0] { self.center } else { at };
         self.next_corpse += 1;
         let id = self.next_corpse;
-        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None, ops: Vec::new(), cut: None, dont_strip: None });
+        self.corpses.push(Corpse { id, name, origin, human, faction, died: now, pos, rot: 0.0, placed: false, last: now, apparel: Vec::new(), gear: Vec::new(), gear_key: 0, risen: false, person: None, held_by: None, snapshot: None, look: None, ops: Vec::new(), cut: None, dont_strip: None, exhumed: false });
         while self.corpses.len() > MAX_CORPSES {
             // Dessicated remains first, then a stranger's, then the oldest; never one in a player's arms.
             let first = |f: fn(&Corpse) -> bool| self.corpses.iter().position(|c| c.held_by.is_none() && f(c));
@@ -522,6 +528,9 @@ impl Camp {
     /// Lays the blocks of corpses that have none, re-lays ones the world lost, takes away the blocks of
     /// removed records. Cheap: it only walks the corpses that need work.
     pub(crate) fn corpse_pass(&mut self, w: &mut dyn World) {
+        for at in std::mem::take(&mut self.rt.revival_bursts) {
+            w.revival_burst(at);
+        }
         // A pickup that left the block standing never happened.
         for id in std::mem::take(&mut self.rt.corpse_lifted) {
             if let Some(c) = self.corpses.iter_mut().find(|c| c.id == id && c.held_by.is_some()) {
@@ -568,6 +577,7 @@ impl Camp {
     /// a few blocks are checked against the world.
     pub(crate) fn step_corpses(&mut self, w: &mut dyn World) {
         let now = w.time();
+        self.step_graves(w, now);
         let scale = if self.rt.rot_scale > 0.0 { self.rt.rot_scale as f64 } else { 1.0 };
         for k in 0..self.corpses.len() {
             let (pos, last) = (self.corpses[k].pos, self.corpses[k].last);
@@ -710,7 +720,7 @@ impl Camp {
         let mut taken: Vec<Pos> = self.burials.iter().map(|b| b.grave).collect();
         // A graveyard spot is free while no gravestone stands there (MineColonies).
         let mut spots: Vec<Pos> = self.graveyards().flat_map(|(_, s)| s.iter().map(|(p, _)| *p)).filter(|p| w.block(*p) == BlockView::Air && !heading.contains(p)).collect();
-        let mut lying: Vec<&Corpse> = self.corpses.iter().filter(|c| c.placed && c.human && c.ops.is_empty() && !self.rt.carried_corpse.contains_key(&c.id) && !(self.wants_strip(c) && self.has_stripper())).collect();
+        let mut lying: Vec<&Corpse> = self.corpses.iter().filter(|c| c.placed && c.human && !c.exhumed && c.ops.is_empty() && !self.rt.carried_corpse.contains_key(&c.id) && !(self.wants_strip(c) && self.has_stripper())).collect();
         lying.sort_by_key(|c| (c.origin != Origin::Colonist, c.died, c.id));
         for c in lying {
             if self.temp_at(w, c.pos).is_some_and(|t| t < 0.0) {
@@ -777,7 +787,7 @@ impl Camp {
             Some(_) => {
                 self.rt.carried_corpse.remove(&corpse);
                 // A graveyard spot takes a named gravestone; a grave block holds one body.
-                if grave && (self.spot_at(to).is_some() || !self.burials.iter().any(|b| b.grave == to)) {
+                if grave && (self.spot_at(to).is_some() || w.block(to).id() == Some(GRAVE) && !self.burials.iter().any(|b| b.grave == to)) {
                     self.lay_to_rest(w, k, to, now)?;
                 } else {
                     // A dump cell, or the grave was taken meanwhile: it is set down here.
@@ -807,13 +817,58 @@ impl Camp {
         if let Some((_, facing)) = named {
             w.lay_grave(to, facing, &self.corpses[k].name, self.corpses[k].died / DAY)?;
         }
-        let c = self.corpses.remove(k);
+        // A spot whose stone was broken is used again: the body under the old one comes back first.
+        self.exhume(to, now);
+        let mut c = self.corpses.remove(k);
         if let Some(m) = self.memorials.iter_mut().find(|m| m.name == c.name && m.died == c.died) {
             m.buried = Some(to);
         }
         self.rt.jail.notes.push(line!("message.foundry_settlements.buried", "%s was laid to rest.", c.name.clone()));
-        self.burials.push(Burial { name: c.name, grave: to, died: c.died, buried: now, hut: named.map(|n| n.0) });
+        c.pos = to;
+        c.placed = false;
+        c.exhumed = false;
+        c.ops.clear();
+        self.burials.push(Burial { name: c.name.clone(), grave: to, died: c.died, buried: now, hut: named.map(|n| n.0), body: Some(Box::new(c)) });
+        // Only the latest graves keep their body, so saves stay bounded.
+        if self.burials.iter().filter(|b| b.body.is_some()).count() > MAX_CORPSES {
+            if let Some(oldest) = self.burials.iter_mut().find(|b| b.body.is_some()) {
+                oldest.body = None;
+            }
+        }
         Ok(())
+    }
+
+    /// The body buried at `grave` comes back as it was laid to rest; the next pass lays it beside the grave.
+    fn exhume(&mut self, grave: Pos, now: u64) -> bool {
+        let Some(k) = self.burials.iter().rposition(|b| b.grave == grave && b.body.is_some()) else { return false };
+        let Some(mut body) = self.burials.remove(k).body else { return false };
+        body.placed = false;
+        body.last = now;
+        body.exhumed = true;
+        if let Some(m) = self.memorials.iter_mut().find(|m| m.name == body.name && m.died == body.died) {
+            m.buried = None;
+        }
+        self.rt.jail.notes.push(line!("message.foundry_settlements.exhumed", "%s was dug up.", body.name.clone()));
+        self.corpses.push(*body);
+        true
+    }
+
+    /// A broken grave block or gravestone gives its body back.
+    fn step_graves(&mut self, w: &dyn World, now: u64) {
+        let open: Vec<Pos> = self
+            .burials
+            .iter()
+            .filter(|b| b.body.is_some())
+            .map(|b| b.grave)
+            .filter(|&p| match w.block(p) {
+                BlockView::Unloaded => false,
+                BlockView::Air => true,
+                BlockView::Block { id, .. } => id != GRAVE && id != NAMED_GRAVE,
+            })
+            .collect();
+        for grave in open {
+            self.exhume(grave, now);
+        }
     }
 
     /// A player set the body down on `clicked`: on a free grave block, or in or on a graveyard hut, it is buried.

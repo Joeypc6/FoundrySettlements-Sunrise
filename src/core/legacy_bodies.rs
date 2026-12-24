@@ -137,7 +137,7 @@ mod tests {
         let b = body("Ada");
         create(&mut camps[0], "token".into(), b.clone(), [2, 64, 2], 50000, true);
         let died = camps[0].corpses[0].died;
-        camps[0].burials.push(corpses::Burial { name: "Ada".into(), grave: [3, 64, 2], died, buried: 60000, hut: None });
+        camps[0].burials.push(corpses::Burial { name: "Ada".into(), grave: [3, 64, 2], died, buried: 60000, hut: None, body: None });
         camps[0].corpses.clear();
         assert_eq!(can_create(&camps, 0, &b), Decision::Ambiguous);
         let loaded = super::super::camp::decode_all(&super::super::camp::encode_all(&camps)).unwrap();
