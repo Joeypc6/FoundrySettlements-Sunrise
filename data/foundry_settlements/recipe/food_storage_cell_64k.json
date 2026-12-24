@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ae2"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "ae2:item_cell_housing",
+    "ae2:cell_component_64k",
+    "minecraft:bread",
+    "foundry_settlements:freezer_array",
+    "foundry_settlements:freezer_array",
+    "foundry_settlements:freezer_array",
+    "foundry_settlements:freezer_array"
+  ],
+  "result": {
+    "id": "foundry_settlements:food_storage_cell_64k",
+    "count": 1
+  }
+}

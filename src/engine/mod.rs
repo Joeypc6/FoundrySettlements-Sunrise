@@ -8,6 +8,7 @@
 
 pub mod ae2_net;
 pub mod animals;
+pub mod ae2;
 pub mod battery;
 pub mod bench;
 pub mod butcher_table;
@@ -286,6 +287,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     infest::register(r);
     mobs::register(r);
     carryon::register(r);
+    ae2::register(r);
     ores::register(r, cx);
     declare_colonist_attributes(r);
     r.entity_part(COLONIST, ColonistPart);
@@ -382,6 +384,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         return;
     }
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    // Before any drive is asked about a cold cell.
+    mod_api::if_installed!(host, ae2, {
+        ae2::ensure_registered();
+    });
     horse_nav::load_recovery(host, level);
     // REPAIR-RP2
     damage::set_now(time);
@@ -432,6 +438,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             part_block::placed_pass(host, level, state, time);
             part_player::pass(host, level, state, time);
             legacy_sweep::pass(host, level, state, time);
+            ae2::pass(host, level, state, time);
         }
         if state.loaded {
             animals::level_tick(host, level, state, time);

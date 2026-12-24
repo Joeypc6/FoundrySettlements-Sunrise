@@ -5085,6 +5085,7 @@ mod revival_tests;
 mod food_rebalance_tests;
 mod haul_trip_tests;
 mod pack_food_tests;
+mod net_cells_tests;
 mod bed_convert_tests;
 mod bed_definition_tests;
 mod hospital_bed_tests;

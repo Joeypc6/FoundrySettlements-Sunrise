@@ -131,6 +131,7 @@ impl Hooks for Mod {
         engine::battery::component_types(event);
         engine::part_item::component_types(event);
         engine::resync::component_types(event);
+        engine::ae2::component_types(event);
     }
 
     /// The part icons' gore/clean switch: `foundry_settlements:gore` for `minecraft:range_dispatch`.
@@ -166,6 +167,7 @@ impl Hooks for Mod {
 
     fn item_expire(&self, host: &mut dyn ServerHost, event: &mut ItemExpireEvent) {
         engine::infest::item_expire(host, event);
+        engine::ae2::item_expire(host, event);
     }
 
     /// Prosthetics, bionics and relic parts say what they do (client, touches no state).
@@ -173,6 +175,17 @@ impl Hooks for Mod {
         engine::sculpture_stack::tooltip(host, event);
         engine::part_item::bionic_tooltip(host, event);
         engine::food::tooltip(host, event);
+        engine::ae2::tooltip(host, event);
+    }
+
+    fn build_creative_mode_tab_contents(&self, host: HostSide<'_>, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
+        engine::ae2::creative_tab(host, event);
+    }
+
+    fn server_starting(&self, host: &mut dyn ServerHost, _event: &mut ServerStartingEvent) {
+        mod_api::if_installed!(host, ae2, {
+            engine::ae2::ensure_registered();
+        });
     }
 
     fn living_entity_use_item_start(&self, host: HostSide<'_>, event: &mut LivingEntityUseItemStartEvent<'_>) -> Flow {
@@ -528,6 +541,9 @@ impl Hooks for Mod {
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        mod_api::if_installed!(host, ae2, {
+            engine::ae2::ensure_registered();
+        });
         engine::placement::client_tick(host);
         engine::preview::client_tick(host);
         engine::build_contribution::client_tick(host);
@@ -891,7 +907,10 @@ impl Hooks for Mod {
     /// #192: the drafted's move order, on a block that passed the click on.
     fn use_item_on_block(&self, host: HostSide<'_>, event: &mut UseItemOnBlockEvent<'_>) -> Flow {
         match host {
-            HostSide::Server(host) => engine::draft::use_item_on_block(host, event),
+            HostSide::Server(host) => match engine::ae2::use_item_on_block(host, event) {
+                Flow::Continue => engine::draft::use_item_on_block(host, event),
+                flow => flow,
+            },
             HostSide::Client(_) => Flow::Continue,
         }
     }
