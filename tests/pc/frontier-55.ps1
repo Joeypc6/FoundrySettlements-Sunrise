@@ -124,6 +124,8 @@ if ($want -eq 'off') {
         Light-Fire 2 4
         $checks['c the fire is recorded'] = (Say 'foundry fires') -match '2 100 4'
         Evidence-Shot 'map-c-mini'
+        # From 40 blocks off: beside the fire the player's own arrow covers its F.
+        Floor 40 1
         World-Map 'map-c-world'
         Say 'foundry blaze out' | Out-Null
         Ctl wait 60 | Out-Null
@@ -161,6 +163,8 @@ if ($want -eq 'off') {
         Cmd 'tp @s 0 100 0' | Out-Null
         Ctl wait 40 | Out-Null
         World-Map 'map-d-after'
+        # A normal world lights its own fires (lava): every F on the maps should be one of these.
+        Say 'foundry fires' | Out-Null
     } catch { Note "group d stopped: $_" }
 
     Expect 'e Home survives Save and Quit and the settings page opens'
@@ -175,6 +179,7 @@ if ($want -eq 'off') {
         Ctl wait 100 | Out-Null
         Evidence-Shot 'map-e-mini'
         World-Map 'map-e-world'
+        Say 'foundry fires' | Out-Null
         Cmd 'frontier settings' | Out-Null
         Ctl sleep 1 | Out-Null
         $open = (Screen-Name) -ne 'playing'
