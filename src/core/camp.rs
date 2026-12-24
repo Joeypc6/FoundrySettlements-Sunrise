@@ -4240,12 +4240,9 @@ impl Camp {
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
         let guarding = self.colonists[i].hired == Some(Work::Guard) && (self.rt.threats.iter().any(|t| !self.rt.reach.harmless.contains(&t.handle)) || super::defence::guard_up(self, i));
         let bedtime = self.bedtime(i, w);
-        // A rescue, or tending someone who is down, is finished before bed.
+        // A rescue, a fire, an operation, or tending someone in danger is finished before bed.
         let emergency = match &kind {
-            Some(TaskKind::Job(JobKey::Rescue { .. } | JobKey::FeedPatient { .. })) => true,
-            Some(TaskKind::Job(JobKey::Treat { patient })) => *patient == id.0 || self.rt.downed.contains(&ColonistId(*patient)),
-            // FIRE-F4
-            Some(TaskKind::Job(k)) if super::fire_fighting::is_fire_work(k) => true,
+            Some(TaskKind::Job(k)) if matches!(k, JobKey::Operate { .. }) || self.emergency_job(i, k) => true,
             _ => self.fight_holds(i),
         };
         let ordered = matches!(self.colonists[i].order, Some(DirectOrder::MoveTo(_))) || matches!(kind, Some(TaskKind::Order));

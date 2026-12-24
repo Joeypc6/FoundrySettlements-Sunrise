@@ -431,6 +431,32 @@ fn the_work_window_opens_the_day_plans_and_they_survive_the_wire_uncut() {
 }
 
 #[test]
+fn a_doctor_finishes_a_bleeding_patient_before_bed() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    ordinary_bed(&mut m, [3, 64, 3]);
+    at_hour(&mut m, 12);
+    camp.colonists[0].priorities = Priorities([0; WORKS]);
+    camp.colonists[0].priorities.0[Work::Doctor.index()] = 1;
+    camp.colonists[0].day_plan = all_day(HourKind::Work);
+    camp.colonists[1].priorities = Priorities([0; WORKS]);
+    let body = &mut camp.colonists[1].body;
+    let arm = body
+        .find(crate::core::body::Kind::Arm, crate::core::body::Side::Left)
+        .unwrap();
+    body.hurt(arm, 5.0, crate::core::body::Damage::Cut);
+    stock(&mut m, crate::core::body::HERBAL_MEDICINE, 2);
+    let treating = |c: &Camp| matches!(job_of(c, 0), Some(JobKey::Treat { .. }));
+    assert!(run(&mut camp, &mut m, 600, |c, _| treating(c)));
+    camp.colonists[0].day_plan = all_day(HourKind::Sleep);
+    let untended = |c: &Camp| !c.colonists[1].body.needing_tend().is_empty();
+    assert!(untended(&camp));
+    // Every step until the wound is dressed belongs to the patient.
+    assert!(!run(&mut camp, &mut m, 600, |c, _| untended(c) && !treating(c)));
+    assert!(!untended(&camp));
+}
+
+#[test]
 fn a_bleeding_patient_on_their_feet_is_treated_off_shift() {
     let mut m = Mock::default();
     let mut camp = camp_with(2, &mut m);
