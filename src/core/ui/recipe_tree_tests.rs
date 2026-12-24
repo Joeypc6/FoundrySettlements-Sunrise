@@ -217,3 +217,55 @@ fn a_silent_machine_shows_no_power_on_its_step() {
     assert_eq!(powerless(&camp, ""), 2, "both inscriber steps");
     assert!(powerless(&camp, "minecraft:redstone") > 0, "a blocked tree says it too");
 }
+
+#[test]
+fn three_steps_the_mold_swap_the_missing_input_and_the_silent_machine_are_painted_on_every_gui_scale() {
+    let mut camp = Camp::new(7, "Test", [0, 64, 0]);
+    let run = camp.start_machine_run(MachineBatch {
+        machine: "ae2:inscriber".into(),
+        inputs: vec![("minecraft:gold_ingot".into(), 1)],
+        outputs: vec![("ae2:printed_logic_processor".into(), 1)],
+        ticks: 200,
+        powered: true,
+        reusable: Vec::new(),
+    });
+    camp.machine_runs.iter_mut().find(|r| r.id == run).unwrap().no_power = true;
+    let screens = [[1920.0, 1080.0], [960.0, 540.0], [640.0, 360.0], [480.0, 270.0], [427.0, 240.0], [320.0, 240.0]];
+    for lang in [include_str!("../../../assets/foundry_settlements/lang/en_us.json"), include_str!("../../../assets/foundry_settlements/lang/de_de.json")] {
+        let lang: HashMap<String, String> = serde_json::from_str(lang).unwrap();
+        let tr = |key: &str| lang.get(key).cloned();
+        let env = Env { measure: &mc_measure, tr: &tr, pointer: [-1.0, -1.0], pressed: None };
+        let text = |key: &str| lang[&format!("ui.foundry_settlements.{key}")].clone();
+        let step = text("make_step").split_whitespace().next().unwrap().to_owned();
+        let silent = lang["status.foundry_settlements.no_power"].clone();
+        let planned = vec![format!("{step} 1:"), format!("{step} 2:"), format!("{step} 3:"), text("make_mold_swap"), silent.clone()];
+        let blocked = vec![text("make_blocked"), text("make_no_recipe"), silent.clone()];
+        for (without, expected) in [("", planned), ("minecraft:gold_ingot", blocked)] {
+            let rows = tree_rows(&camp, Some(&registry()), PROCESSOR, 1, &stock(without), &machines(&ALL)).0;
+            let live = Live { make: Some(MakeLive { item: PROCESSOR.into(), amount: 1, rows, offer: Offer::Order }), ..Default::default() };
+            let (view, _) = build::view(&camp, Screen::Recipe(RecipeRef::Request(1)), camp.owner, &live, 0).expect("a window");
+            for screen in screens {
+                let max = compose::compose_at_sized(&view, 0, 0, screen, &env).list.map_or(0, |l| l.geom.max_scroll());
+                let mut seen = String::new();
+                for scroll in 0..=max {
+                    let frame = compose::compose_at_sized(&view, scroll, 0, screen, &env);
+                    assert!(frame.cuts.iter().all(|c| c.table_cell), "{screen:?} scroll {scroll}: {:?}", frame.cuts);
+                    for cmd in &frame.cmds {
+                        if let compose::Cmd::Text { text, scale, .. } = cmd {
+                            assert!(*scale >= 1.0, "{screen:?}: {text} is below true size");
+                            seen.push_str(&text.to_lowercase());
+                            seen.push(' ');
+                        }
+                    }
+                    frame.cuts.iter().for_each(|c| seen.push_str(&c.full.to_lowercase()));
+                }
+                for phrase in &expected {
+                    // Lines wrap, so each word is looked for on its own.
+                    for word in phrase.to_lowercase().split_whitespace() {
+                        assert!(seen.contains(word), "{screen:?}: {phrase:?} is not shown");
+                    }
+                }
+            }
+        }
+    }
+}

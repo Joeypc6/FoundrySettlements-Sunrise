@@ -3,6 +3,7 @@ use crate::core::blueprint::{Blueprint, Part};
 use crate::core::craft_permission::{Answer, Candidate, Station};
 use crate::core::colonist_requests::{def::{craft_kind, Registry}, run::{self, RequestError}};
 use crate::core::jobs::{Detail, Job};
+use crate::core::recipes::jobs::StepKind;
 use crate::core::power_machines::{smelt_recipe, ConsumerKind, ConsumerState, ELECTRIC_FURNACE_SMELT_TICKS};
 use crate::core::screens::{self, Click, Live, Screen};
 
@@ -62,14 +63,27 @@ fn setup(stock: &[(&str, u32)], table: bool) -> (Mock, Camp, u32) {
     (m, camp, id)
 }
 
+/// One planning pass of the builder crafts: work nobody took is planned afresh, then put on the board.
 fn plan(camp: &mut Camp, m: &Mock) -> Vec<Job> {
+    camp.drop_idle_direct(|_| true);
+    camp.hold_craft_stock(m);
     let mut board = Vec::new();
-    camp.plan_permitted_crafts(m, &mut board);
+    camp.plan_permitted_crafts(m);
+    camp.plan_direct_crafts(m, &mut board);
     board
 }
 
-fn crafts(board: &[Job]) -> Vec<(String, u32)> {
-    board.iter().filter_map(|j| match &j.detail { Detail::Prepare { recipe, times } => Some((recipe.output.clone(), *times)), _ => None }).collect()
+fn direct(camp: &Camp, job: &Job) -> Option<(Recipe, u32)> {
+    let Detail::CraftStep { job, step, .. } = &job.detail else { return None };
+    let held = camp.craft_jobs.iter().find(|j| j.id == *job)?;
+    match &held.steps[*step as usize].kind {
+        StepKind::Direct { recipe, times, .. } => Some((recipe.clone(), *times)),
+        _ => None,
+    }
+}
+
+fn crafts(camp: &Camp, board: &[Job]) -> Vec<(String, u32)> {
+    board.iter().filter_map(|j| direct(camp, j)).map(|(recipe, times)| (recipe.output, times)).collect()
 }
 
 #[test]
@@ -98,13 +112,13 @@ fn an_allowed_item_is_crafted_step_by_step_from_stock() {
     let (mut m, mut camp, _) = setup(&[(LOG, 5)], true);
     camp.answer_craft(STAIRS, Some(Answer::Allowed));
     let board = plan(&mut camp, &m);
-    assert_eq!(crafts(&board), vec![(PLANKS.to_owned(), 5)]);
+    assert_eq!(crafts(&camp, &board), vec![(PLANKS.to_owned(), 5)]);
     assert!(matches!(board[0].key, JobKey::Prepare { .. }));
     assert!(camp.rt.asks.signals.is_empty());
     m.containers.get_mut(&STOCK).unwrap().clear();
     add(m.containers.get_mut(&STOCK).unwrap(), PLANKS, 18);
     let board = plan(&mut camp, &m);
-    assert_eq!(crafts(&board), vec![(STAIRS.to_owned(), 3)]);
+    assert_eq!(crafts(&camp, &board), vec![(STAIRS.to_owned(), 3)]);
     assert!(matches!(board[0].key, JobKey::Make { .. }));
     assert_eq!(board[0].at, [8, 64, 8]);
 }
@@ -114,13 +128,13 @@ fn permitted_craft_candidates_refresh_between_planning_passes() {
     let (mut m, mut camp, _) = setup(&[(PLANKS, 18)], true);
     camp.answer_craft(STAIRS, Some(Answer::Allowed));
     let first = plan(&mut camp, &m);
-    let Detail::Prepare { recipe, .. } = &first[0].detail else { panic!("expected a craft order") };
+    let (recipe, _) = direct(&camp, &first[0]).expect("a craft order");
     assert_eq!(recipe.inputs, vec![(PLANKS.to_owned(), 6)]);
 
     m.making = vec![cand(&[("minecraft:stone", 1)], STAIRS, 4, Station::Table)];
     add(m.containers.get_mut(&STOCK).unwrap(), "minecraft:stone", 3);
     let refreshed = plan(&mut camp, &m);
-    let Detail::Prepare { recipe, .. } = &refreshed[0].detail else { panic!("expected a refreshed craft order") };
+    let (recipe, _) = direct(&camp, &refreshed[0]).expect("a refreshed craft order");
     assert_eq!(recipe.inputs, vec![("minecraft:stone".to_owned(), 1)]);
 }
 
@@ -256,10 +270,10 @@ fn stonecutter_orders_require_real_colony_stonecutter_and_bind_station() {
     // A search that found nothing is remembered for a while.
     camp.rt.last_tick = camp.rt.last_tick.map(|t| t + crate::core::craft_orders::STATION_RESCAN_TICKS);
     let board = plan(&mut camp, &m);
-    assert_eq!(crafts(&board), vec![(BRICKS.to_owned(), 4)]);
+    assert_eq!(crafts(&camp, &board), vec![(BRICKS.to_owned(), 4)]);
     assert!(matches!(board[0].key, JobKey::Make { .. }));
     assert_eq!(board[0].at, cutter);
-    let Detail::Prepare { recipe, .. } = &board[0].detail else { panic!("expected stonecutter craft job") };
+    let (recipe, _) = direct(&camp, &board[0]).expect("a stonecutter craft job");
     assert!(matches!(
         &recipe.execution,
         Some(RecipeExecution::Stonecutting(StonecutterRecipe { station: Some(pos), .. })) if *pos == cutter
@@ -283,7 +297,8 @@ fn a_cheaper_recipe_at_a_missing_station_does_not_block_one_the_colony_can_work(
         let ask = camp.rt.asks.signals.iter().find(|s| s.name == craft_kind(STAIRS)).unwrap().craft.clone().unwrap();
         assert_eq!((ask.lacks, ask.from), (None, vec![(PLANKS.to_owned(), 18)]));
         camp.answer_craft(STAIRS, Some(Answer::Allowed));
-        assert_eq!(crafts(&plan(&mut camp, &m)), vec![(STAIRS.to_owned(), 3)]);
+        let board = plan(&mut camp, &m);
+        assert_eq!(crafts(&camp, &board), vec![(STAIRS.to_owned(), 3)]);
     }
 }
 
@@ -318,6 +333,7 @@ fn a_powered_electric_furnace_takes_over_a_craft_and_survives_an_outage() {
     m.making = vec![cand(&[(SAND, 1)], GLASS, 1, Station::Furnace)];
     camp.place_order(bp(GLASS, 12), [4, 64, 4], 0, None, &[], None).unwrap();
     camp.tick(&mut m);
+    camp.research.grant("Metallurgy");
     camp.answer_craft(GLASS, Some(Answer::Allowed));
     camp.rt.stockpiles = vec![STOCK];
     camp.rt.smelters = vec![MACHINE];
@@ -337,7 +353,7 @@ fn a_powered_electric_furnace_takes_over_a_craft_and_survives_an_outage() {
     assert_eq!(job.at, MACHINE);
     let task = camp.stage_job(0, &job, &m, 0).unwrap();
     assert!(!task.stages.iter().any(|s| matches!(s.action, Action::Craft { .. })));
-    assert!(matches!(&task.stages.back().unwrap().action, Action::Put { to: MACHINE, item, count: 8, .. } if item == SAND));
+    assert!(matches!(&task.stages[task.stages.len() - 2].action, Action::Put { to: MACHINE, item, count: 8, .. } if item == SAND));
     assert_eq!(task.reserved, vec![(STOCK, SAND.to_owned(), 8)]);
 
     // The handoff happens, and priorities alone pick the worker's next job.
@@ -346,6 +362,7 @@ fn a_powered_electric_furnace_takes_over_a_craft_and_survives_an_outage() {
         match &stage.action {
             Action::Take { from, face, item, count, .. } => assert_eq!(m.take(id, *from, *face, item, *count), Ok(*count)),
             Action::Put { to, face, item, count } => assert_eq!(m.put(id, *to, *face, item, *count), Ok(*count)),
+            Action::CraftDone { job, step } => camp.finish_craft_step(*job, *step),
             _ => {}
         }
     }
@@ -369,7 +386,7 @@ fn a_powered_electric_furnace_takes_over_a_craft_and_survives_an_outage() {
     assert_eq!(m.containers[&MACHINE][GLASS], 3);
     let mut board = plan(&mut camp, &m);
     camp.plan_professions(&m, &mut board);
-    assert!(crafts(&board).is_empty());
+    assert!(crafts(&camp, &board).is_empty());
     assert!(!board.iter().any(|j| matches!(j.detail, Detail::SmeltUnload { .. })));
 
     // A full machine is emptied even with input left, so it cannot stall.
@@ -384,7 +401,46 @@ fn a_powered_electric_furnace_takes_over_a_craft_and_survives_an_outage() {
     assert_eq!(m.containers[&MACHINE], Counts::from([(GLASS.into(), 8)]));
     let mut board = Vec::new();
     camp.plan_professions(&m, &mut board);
-    assert!(crafts(&board).is_empty());
+    assert!(crafts(&camp, &board).is_empty());
     let unloads: Vec<_> = board.iter().filter(|j| matches!(&j.detail, Detail::SmeltUnload { output, count: 8 } if output == GLASS)).collect();
     assert_eq!(unloads.len(), 1);
+}
+
+#[test]
+fn a_build_chain_saved_between_its_steps_is_finished_after_loading() {
+    let (mut m, mut camp, _) = setup(&[(LOG, 5)], true);
+    m.blocks.insert([8, 64, 8], BlockView::Block { id: "minecraft:crafting_table".into(), mature: false });
+    camp.answer_craft(STAIRS, Some(Answer::Allowed));
+    assert!(run(&mut camp, &mut m, 3000, |c, _| c.craft_jobs.iter().any(|j| j.steps.iter().any(|s| s.done))));
+    let saved = serde_json::to_string(&camp).unwrap();
+    let mut loaded: Camp = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded.craft_jobs, camp.craft_jobs);
+    assert!(run(&mut loaded, &mut m, 6000, |c, m| c.craft_jobs.is_empty() && total(m, STAIRS) == 12));
+    assert_eq!(total(&m, LOG) + total(&m, PLANKS), 2);
+}
+
+#[test]
+fn two_colonists_on_two_builder_crafts_take_only_their_own_materials() {
+    const SLAB: &str = "minecraft:oak_slab";
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    for c in &mut camp.colonists {
+        c.priorities.set(Work::Build, 1);
+    }
+    flat_floor(&mut m, [0, 64, 0], [20, 64, 20]);
+    add(m.containers.get_mut(&STOCK).unwrap(), PLANKS, 4);
+    m.making = vec![cand(&[(PLANKS, 1)], STAIRS, 1, Station::Hand), cand(&[(PLANKS, 1)], SLAB, 1, Station::Hand)];
+    let parts = [STAIRS, STAIRS, SLAB, SLAB]
+        .into_iter()
+        .enumerate()
+        .map(|(x, block)| Part { at: [x as i32, 0, 0], block: block.into(), item: block.into(), facing: None, props: Vec::new() })
+        .collect();
+    let wall = Blueprint { name: "wall".into(), parts, style: None, graves: Vec::new(), volume: None };
+    camp.place_order(wall, [4, 64, 4], 0, None, &[], None).unwrap();
+    camp.answer_craft(STAIRS, Some(Answer::Allowed));
+    camp.answer_craft(SLAB, Some(Answer::Allowed));
+    assert!(run(&mut camp, &mut m, 6000, |c, m| c.craft_jobs.is_empty()
+        && total(m, STAIRS) == 2
+        && total(m, SLAB) == 2));
+    assert_eq!(total(&m, PLANKS), 0);
 }

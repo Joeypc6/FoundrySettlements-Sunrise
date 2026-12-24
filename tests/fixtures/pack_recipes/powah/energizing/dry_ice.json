@@ -1,0 +1,11 @@
+{
+ "type": "powah:energizing",
+ "ingredients": [
+  "minecraft:blue_ice",
+  "minecraft:blue_ice"
+ ],
+ "energy": 10000,
+ "result": {
+  "id": "powah:dry_ice"
+ }
+}

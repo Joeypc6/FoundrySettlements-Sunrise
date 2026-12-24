@@ -3157,6 +3157,9 @@ impl Camp {
         self.rt.mods = blueprint::MOD_BLOCKS.iter().map(|m| m.block).filter(|b| w.installed(b)).map(str::to_owned).collect();
         self.scan(w);
         self.update_rooms(w);
+        // Before builders reserve: direct crafts nobody took are planned anew.
+        self.drop_idle_direct(|_| true);
+        self.hold_craft_stock(w);
         if self.rt.grounds.scanned.is_none_or(|t| now >= t + super::recreation::SCAN_EVERY || now < t) {
             self.rt.grounds = super::recreation::Grounds::scan(self.center, self.radius, w);
             self.rt.grounds.scanned = Some(now);
@@ -7287,7 +7290,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Place { item, .. }, .. } => line!("job.foundry_settlements.place_order", "Place %s at %s", Arg::item(item), at(job.at)),
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", Arg::item(ore)),
         Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", Arg::item(output)),
-        Detail::Craft { recipe } | Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&recipe.output)),
+        Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&recipe.output)),
         Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", short(kind)),
         Detail::Patrol => line!("job.foundry_settlements.patrol", "Patrol"),
         Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),

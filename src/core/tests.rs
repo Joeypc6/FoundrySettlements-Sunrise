@@ -57,6 +57,8 @@ struct Mock {
     /// How often a block was read, and what was put one item to a slot.
     block_reads: std::cell::Cell<u64>,
     apart: Vec<(String, u32)>,
+    /// Pack machines with their own slot and automation rules; `containers` mirrors what they hold.
+    machines: HashMap<Pos, craft_pack_tests::PackMachine>,
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
@@ -700,7 +702,24 @@ impl World for Mock {
     }
     fn cargo_free_slots(&self, c: ColonistId) -> usize { self.free_slots.get(&c).copied().unwrap_or(usize::MAX) }
     fn max_stack(&self, item: &str) -> u32 { self.stack_sizes.get(item).copied().unwrap_or(64) }
+    fn take_by_hand(&mut self, c: ColonistId, from: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let Some(machine) = self.machines.get_mut(&from) else { return Ok(0) };
+        let got = machine.hand_take(item, n);
+        self.containers.insert(from, machine.counts());
+        if got > 0 {
+            add(self.cargo.entry(c).or_default(), item, got);
+        }
+        Ok(got)
+    }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        if let Some(machine) = self.machines.get_mut(&from) {
+            let got = machine.extract(item, n);
+            self.containers.insert(from, machine.counts());
+            if got > 0 {
+                add(self.cargo.entry(c).or_default(), item, got);
+            }
+            return Ok(got);
+        }
         if self.cargo_free_slots(c) == 0 && !self.cargo.get(&c).is_some_and(|held| held.contains_key(item)) {
             return Ok(0);
         }
@@ -764,6 +783,13 @@ impl World for Mock {
     fn put(&mut self, c: ColonistId, to: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         if part_spoil::is_loose_part(item) {
             return Err(Reason::Refused("no container takes a body part".into()));
+        }
+        if let Some(machine) = self.machines.get_mut(&to) {
+            let held = self.cargo.entry(c).or_default();
+            let got = machine.insert(item, n.min(held.get(item).copied().unwrap_or(0)));
+            sub(held, item, got);
+            self.containers.insert(to, machine.counts());
+            return Ok(got);
         }
         let cont = self.containers.get_mut(&to).ok_or(Reason::NoStation)?;
         if self.full.contains(&to) {
@@ -2409,6 +2435,7 @@ fn smithing_registered_weapon_requires_demand_and_available_inputs() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     camp.colonists[0].hired = Some(Work::Guard);
+    camp.research.grant("Metallurgy");
     camp.rt.tables.push([0, 64, 1]);
     camp.rt.stockpiles = vec![STOCK];
     m.melee_recipes.push(Recipe { inputs: vec![("test:bronze".into(), 2)], output: "test:bronze_blade".into(), count: 1, execution: None });

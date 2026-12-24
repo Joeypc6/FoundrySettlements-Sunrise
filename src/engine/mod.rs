@@ -116,6 +116,7 @@ pub mod legacy_bodies;
 pub mod legacy_sweep;
 pub mod part_player;
 pub mod iron_doors;
+mod item_slots;
 pub mod pathing;
 pub mod placement;
 pub mod power;

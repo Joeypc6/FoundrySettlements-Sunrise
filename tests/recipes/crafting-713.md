@@ -5,28 +5,36 @@
 
 ## Setup
 
-- A world with Foundry Settlements and AE2, cheats on. The script builds everything itself on a stone pad
-  around `0 100 0`: a chest, a crafting table, a furnace, an inscriber and a charger, each AE2 machine next
-  to a creative energy cell.
+- A world with Foundry Settlements, AE2 and Powah, cheats on. The script builds everything itself on a stone
+  pad around `0 100 0`: a chest, a crafting table, a furnace, an inscriber and a charger (each next to a
+  creative energy cell), and an energizing orb at `4 100 3` with a starter energizing rod at `4 100 5` next to
+  a Powah creative cell.
 - No client recipe mod is needed: the recipes come from the server.
+- Run: the maintainer's game driver in `-Mode scenario` with `tests/pc/crafting.ps1`.
+
+## Steps and expected results
+
+| Step | Command | Expected |
+| --- | --- | --- |
+| 1 | `foundry found CraftTest`, two `foundry recruit`, `foundry zone stockpile 2 100 0 2 100 0`, priorities `operate` and `craft` 1 | two colonists work |
+| 2 | `foundry craft make ae2:logic_processor 1` | "will craft"; the inscriber holds one press, then the other; processor and both presses end in the chest |
+| 3 | `foundry machine run ae2:charger/charged_certus_quartz_crystal 1` | "queued"; the charged crystal ends in the chest |
+| 4 | `foundry craft make powah:steel_energized 2` | "will craft"; one iron and one gold ingot in two orb slots; two energized steel end in the chest |
+| 5 | remove the cell and rod, `foundry machine run powah:energizing/energized_steel 1`, then `foundry machine cancel <n>` | the orb is loaded; after the cancel both ingots are in the chest again and the orb is empty |
 
 ## Pass
 
-Every `CRAFT ... PASS` line, and `press order:` shows the silicon press before the logic processor press
-(or the other way round): that is the mold swap. The chain is a furnace smelt (certus quartz dust to
-silicon), two inscriber prints and the processor assembly.
+Every `CRAFT ... PASS` line, and `press order:` shows both presses (that is the mold swap). The first chain is a
+furnace smelt (certus quartz dust to silicon), two inscriber prints and the processor assembly.
 
 ## If it fails
 
 - `order accepted` FAIL: read the `foundry recipes stats` line. No generation means the recipe capture did
-  not finish; a missing `ae2:inscriber` or `minecraft:smelting` type means the recipe is not there.
-- A colonist status of "No storage space" at the inscriber: the runner could not put an item into the slot it
-  asked for (it loads from the top and unloads from the bottom). Record the status and the inscriber's block
-  data; that is an inscriber slot adapter gap.
-- "No power" at a machine: check the energy cell touches it.
-
-## Second mod (by hand)
-
-#713 asks for two mods. With Powah installed, build a powered energizing orb next to the same camp, put one
-set of an energizing recipe's ingredients in the chest, run `/foundry machine run <recipe id> 1` and record
-whether the product lands in the chest. One run per batch and one item per orb slot are the limits.
+  not finish; a missing `ae2:inscriber`, `powah:energizing` or `minecraft:smelting` type means the recipe is
+  not there.
+- A colonist status of "No storage space" at a machine: it could not put an item into the machine. Record the
+  status and the machine's block data.
+- A press or ingot left in a machine after its batch: the hand take failed. A press never leaves an inscriber
+  by a face (AE2 gives automation only the output), and an orb gives up only its result.
+- "No power" at an AE2 machine: check the energy cell touches it. At the orb: `data get block 4 100 5` must
+  show energy above 0.

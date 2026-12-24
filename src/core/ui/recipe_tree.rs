@@ -69,8 +69,8 @@ pub fn gather(camp: &Camp, w: &dyn World, registry: Option<&RecipeRegistry>, tar
     let (item, amount) = resolve(camp, target)?;
     let mut stock = camp.craft_stock(w);
     let job = camp.craft_jobs.iter().find(|j| j.item == item);
-    // What the open job holds is still there for this tree.
-    for (held, n) in job.iter().flat_map(|j| &j.held) {
+    // What the open job, or work the colony has not begun, holds is still there for this tree.
+    for (held, n) in camp.craft_jobs.iter().filter(|j| j.item == item || camp.idle_direct(j)).flat_map(|j| &j.held) {
         *stock.entry(held.clone()).or_default() += n;
     }
     stock.remove(&item);
@@ -87,7 +87,7 @@ pub fn gather(camp: &Camp, w: &dyn World, registry: Option<&RecipeRegistry>, tar
         }
     }
     let (rows, works) = tree_rows(camp, registry, &item, amount, &stock, &machines);
-    let offer = match job {
+    let offer = match job.filter(|j| !camp.idle_direct(j)) {
         Some(job) => Offer::Making { cancel: cancellable(job) },
         None if camp.hand_crafting(w, &item) => Offer::Making { cancel: None },
         None if works => Offer::Order,

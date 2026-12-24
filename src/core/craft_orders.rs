@@ -4,7 +4,8 @@
 use super::camp::Camp;
 use super::craft_permission::{self as cp, Answer, Candidate, Station};
 use serde::{Deserialize, Serialize};
-use super::jobs::{Detail, Job, JobKey};
+use super::jobs::JobKey;
+use super::recipes::jobs::StepKind;
 use super::{Counts, Pos, World};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -127,8 +128,9 @@ impl Camp {
         self.rt.claims.keys().any(|key| hand_item(key) == Some(item)) || self.machine_owes(w, item)
     }
 
-    /// What the orders lack that colonists may make: asks once per item, then crafts it from stock.
-    pub(crate) fn plan_permitted_crafts(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+    /// What the orders lack that colonists may make: asks once per item, then puts the whole chain
+    /// on a craft job that holds its materials.
+    pub(crate) fn plan_permitted_crafts(&mut self, w: &dyn World) {
         self.rt.craft_cache.clear();
         let mut missing = Counts::new();
         for (item, n) in self.rt.build_supply.missing_items().filter(|(i, n)| *n > 0 && super::blueprint::made(i).is_none() && !self.craft_jobs.iter().any(|j| j.item == *i)) {
@@ -137,13 +139,14 @@ impl Camp {
         if missing.is_empty() {
             return;
         }
-        let mut stock = self.craft_stock(w);
         let mut stonecutter = None;
         for (item, count) in missing.into_iter().take(4) {
             let answer = self.crafting.answer(&item);
-            if answer == Some(Answer::Refused) {
+            if answer == Some(Answer::Refused) || self.hand_crafting(w, &item) {
                 continue;
             }
+            // Read again each time: the job before this one holds what it takes.
+            let stock = self.craft_stock(w);
             let usable = cp::solve(&item, count, &stock, &mut |o| {
                 let mut all = self.candidates(w, o);
                 all.retain(|c| self.station_at(w, c.station, &mut stonecutter).is_some());
@@ -162,36 +165,24 @@ impl Camp {
             if lacks.is_some() {
                 continue;
             }
-            if let Some((step, times)) = plan.runnable(&stock) {
-                let mut recipe = step.candidate.recipe.clone();
-                let Some(mut at) = self.station_at(w, step.candidate.station, &mut stonecutter) else { continue };
-                if step.candidate.station == Station::Furnace {
-                    if self.machine_owes(w, &recipe.output) {
-                        continue;
-                    }
-                    if super::furnace_orders::machine_runs(&recipe)
-                        && self.rt.smelters.iter().any(|&p| self.takes_handoff(w, p, &recipe))
-                    {
-                        let Some(machine) = self.idle_machine(w, &recipe, board) else { continue };
-                        at = machine;
-                    }
+            let mut steps = Vec::new();
+            for step in plan.steps {
+                let Candidate { recipe, station } = step.candidate;
+                let mut left = step.times;
+                // No more than a trip's worth of crafts to a step.
+                while left > 0 {
+                    let times = left.min(cp::MAX_TIMES);
+                    left -= times;
+                    let out = recipe.output.clone();
+                    let key = match station {
+                        Station::Hand => JobKey::Prepare { item: out },
+                        Station::Table | Station::Stonecutter => JobKey::Make { item: out },
+                        Station::Furnace => JobKey::Craft { item: out },
+                    };
+                    steps.push(StepKind::Direct { key, station, spot: None, recipe: recipe.clone(), times, tool: false });
                 }
-                if let Some(super::RecipeExecution::Stonecutting(execution)) = &mut recipe.execution {
-                    execution.station = Some(at);
-                }
-                for (i, n) in &recipe.inputs {
-                    if let Some(have) = stock.get_mut(i) {
-                        *have = have.saturating_sub(n * times);
-                    }
-                }
-                let out = recipe.output.clone();
-                let key = match step.candidate.station {
-                    Station::Hand => JobKey::Prepare { item: out },
-                    Station::Table | Station::Stonecutter => JobKey::Make { item: out },
-                    Station::Furnace => JobKey::Craft { item: out },
-                };
-                board.push(Job { key, at, urgent: false, detail: Detail::Prepare { recipe, times } });
             }
+            self.start_direct_craft(w, steps);
         }
     }
 
