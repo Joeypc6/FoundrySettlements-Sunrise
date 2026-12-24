@@ -93,3 +93,11 @@ Table columns, one row per colonist and one for the camp (times in ticks, 20 a s
 | hungry total/longest | hungry (starving, while asleep) with food it could get | longest 600 |
 | tired total/longest | awake at bedtime with a bed to go to | longest 1200 |
 | lost fights | chases given up because no way led to the target | |
+
+## Injury looks (#219 to #224)
+
+`injury-art.ps1` puts one colonist, a row of cows and a raider through every injury look: frostbite, cuts, burns,
+infection, bleeding, bandages, scars, the gore setting, the hand on the wound, the limp, and bites. It prints PASS or
+FAIL for what `/foundry debug wound show` says is drawn, and takes a picture of each look from both sides. Compare
+the pictures with `docs/art/injury-219.png` to `injury-224.png`, which `tools/render_injuries.py` makes from the same
+textures and numbers. The flinch lasts a third of a second, so only some of the `bite` pictures can catch it.
