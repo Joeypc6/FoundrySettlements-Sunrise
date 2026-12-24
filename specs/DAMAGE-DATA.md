@@ -12,7 +12,7 @@ Optional `spread` is a fraction from 0 through 0.5, defaulting to 0. The shipped
 
 ## Destroy and crack
 
-Optional `destroy` is a chance from 0 through 1, defaulting to 0. A blow of at least 40% of the struck natural part's health rolls it after armour: an arm, hand, finger, leg, foot, toe, eye, ear, jaw or nose is torn off; any other part takes a cracked wound, which hurts 1.5 times as much and heals half as fast. A blow that already destroyed the part rolls nothing. Shipped chances: blunt 0.1, frostbite 0.25, bomb 0.35, all others 0.
+Optional `destroy` is a chance from 0 through 1, defaulting to 0. A blow of at least 40% of the struck natural part's health rolls it after armour: an arm, hand, finger, leg, foot, toe, eye, ear, jaw or nose is torn off; any other part, and any part under a blunt blow, takes a cracked wound, which hurts 1.5 times as much and heals half as fast. A blow that already destroyed the part rolls nothing. Shipped chances: blunt 0.1, frostbite 0.25, bomb 0.35, all others 0.
 
 Optional `mechanical` multiplies the damage a golem body plan takes (default 1; electric ships 2).
 

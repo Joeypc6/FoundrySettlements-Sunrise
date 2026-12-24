@@ -103,7 +103,7 @@ pub const TAB: TabDef = TabDef::rows(
     "foundry:colony/power",
     "stats",
     "ui.foundry_settlements.power_tab",
-    850,
+    997,
     17,
     |b, _| {
         for (line, warning) in lines(&hall::power_view(b.camp)) {

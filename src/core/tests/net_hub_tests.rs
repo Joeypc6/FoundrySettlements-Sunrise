@@ -431,8 +431,9 @@ fn a_cable_gets_out_from_under_every_fallback_hut() {
             };
             let end = below(entry.at);
             let ground = Ground::new(&camp, &m, &[end]);
-            // Natural ground well under the middle of the colony.
-            let goal = [0, 56, 0];
+            // Natural ground just outside the building.
+            let hut = camp.orders.iter().find(|o| o.origin == [-24, 64, -24]).unwrap();
+            let goal = [hut.plot().0[0] - 2, 61, end[2]];
             let targets = std::collections::BTreeSet::from([goal]);
             if !ground.open(end)
                 || !route(end, &targets, |p| p[1] > 50 && ground.open(p), |_| 1).contains(&goal)

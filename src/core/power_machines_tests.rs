@@ -540,7 +540,7 @@ fn town_hall_power_readout_reports_generation_demand_stored_and_brownout() {
     assert_eq!(power.generation_eu, 32);
     assert_eq!(power.demand_eu, 38);
     assert!(power.brownout);
-    assert_eq!(power.shed_count, 1);
+    assert_eq!(power.shed_count, 2, "the light goes first, then the workshop");
     let bo_text = super::hall::power_readout(&power).english();
     assert!(bo_text.contains("32/38 EU/t") && bo_text.contains("BROWNOUT"), "{bo_text}");
 }
