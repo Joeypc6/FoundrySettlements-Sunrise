@@ -323,6 +323,21 @@ pub fn validate_with_claims(
             }
         }
     }
+    for p in super::mine_shaft::shaft_cells(bp, origin, rot) {
+        if camp.restricted(p) {
+            return Err(PlacementError::RestrictedZone(p));
+        }
+        if !claim.holds(p) {
+            return Err(PlacementError::OutsideLand { colony: claim.name.clone() });
+        }
+        match cell(p) {
+            CellState::Fluid => return Err(PlacementError::WaterBelow(p)),
+            CellState::Solid { id, container } if site::is_protected(&id, container) => {
+                return Err(PlacementError::Blocked { pos: p, block: id });
+            }
+            _ => {}
+        }
+    }
     let min_y = occupied.iter().map(|(p, _)| p[1]).min();
     if bp.building_id().is_some_and(|b| super::mine_ask::is_mining_site(&b)) {
         if let Some(surface_y) = min_y
@@ -565,6 +580,27 @@ mod tests {
         assert!(line.contains("Oak planks"));
         assert!(line.contains("Missing: 4 oak planks"));
         assert!(line.contains("needs a solid floor underneath"));
+    }
+
+    #[test]
+    fn the_site_check_covers_the_shaft_behind_the_built_in_mine() {
+        let camp = test_camp();
+        let claim = Claim::of(&camp);
+        let bp = blueprint::hut(Work::Mine, 1);
+        let levels: Vec<Blueprint> = (1..=blueprint::MAX_TIER).map(|t| blueprint::hut(Work::Mine, t)).collect();
+        let origin = [12, 64, 12];
+        let plot = footprint(&bp, origin, 0, &levels);
+        assert_eq!((plot.0[2], plot.1[2]), (5, 18));
+        let chest = [12, 64, 5];
+        let taken = |p: Pos| if p == chest { CellState::Solid { id: "minecraft:chest".into(), container: true } } else { flat_ground(p) };
+        assert_eq!(
+            validate_with_claims(&camp, &claim, &[], &bp, origin, 0, plot, taken),
+            Err(PlacementError::Blocked { pos: chest, block: "minecraft:chest".into() })
+        );
+        let wet = [12, 61, 5];
+        let water = |p: Pos| if p == wet { CellState::Fluid } else { flat_ground(p) };
+        assert_eq!(validate_with_claims(&camp, &claim, &[], &bp, origin, 0, plot, water), Err(PlacementError::WaterBelow(wet)));
+        assert_eq!(validate_with_claims(&camp, &claim, &[], &bp, origin, 0, plot, flat_ground), Ok(()));
     }
 
     #[test]

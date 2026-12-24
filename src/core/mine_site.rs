@@ -46,6 +46,8 @@ pub enum Stop {
 #[serde(default)]
 pub struct SiteState {
     pub workplace: u32,
+    /// The shaft's x and z behind a building without a ladder, decided at the first look.
+    pub column: Option<[i32; 2]>,
     /// The level the player chose, from 1; 0 works them in order.
     pub chosen: u8,
     /// Ore taken, by block id.

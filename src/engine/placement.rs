@@ -186,6 +186,7 @@ fn needed_cells(bp: &Blueprint, origin: Pos, rot: u8, plot: (Pos, Pos)) -> Vec<P
             set.extend(crate::core::mine_ask::ground_sample_cells(ground));
         }
     }
+    set.extend(crate::core::mine_shaft::shaft_cells(bp, origin, rot));
     for (_, spot) in crate::core::work_spot::spots_of(bp, origin, rot) {
         set.insert(spot);
     }
