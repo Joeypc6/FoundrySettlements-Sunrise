@@ -148,7 +148,11 @@ fn a_block_nobody_has_the_material_for_is_not_open_work() {
     waiting.entry(item.into()).or_default().insert(id, 1_000);
     sample(&mut camp, &m, 3, 6);
     let n = counts(&camp, 0);
-    assert_eq!((n.work_ticks, n.idle_ticks), (6, 3), "it waits for shingles");
+    assert_eq!(
+        (n.work_ticks, n.idle_ticks, n.held_up_ticks),
+        (6, 3, 3),
+        "it waits for shingles, and the table says so"
+    );
 }
 
 #[test]
@@ -287,5 +291,5 @@ fn the_camp_row_keeps_the_counts_of_a_colonist_that_is_gone() {
     camp.report_failure(1, None, &Reason::NoPath);
     camp.colonists.remove(1);
     let all = camp.ai_report()[3].to_english();
-    assert!(all.starts_with("All | 0.0 | 1 | "), "{all}");
+    assert!(all.starts_with("All | 0.0 | 0.0 | 1 | "), "{all}");
 }

@@ -109,6 +109,7 @@ Table columns, one row per colonist and one for the camp (times in ticks, 20 a s
 | column | meaning | limit |
 |---|---|---|
 | idle % | share of the working day spent without a task while the board held work it could take | under 5 |
+| held up % | share of the working day spent without a task while all its free work was held up (missing material, a failed try, full arms); a high share means the idle share says little | |
 | no path | walks or jobs that failed for want of a way | |
 | rescues | times the camp moved it out because it could not walk | |
 | stuck | walks that stayed in one block for more than 20 seconds, retries included | 0 |

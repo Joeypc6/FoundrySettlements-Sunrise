@@ -113,16 +113,43 @@ $worn = (Cmd "data get entity $(Sel $ada) equipment.head").chat -join ' '
 Note $worn
 $checks['the helmet is worn'] = $worn -match 'damage"?: [1-9]'
 
-# 3. Organs, the neck, and what a lost leg does.
-$checks['a bolt in the torso reaches an organ at least once'] = [bool] ($onTorso | Where-Object { $_ -notmatch 'organ: none' })
+# 3. Depth: a bolt in the bare torso reaches the heart or a lung. A miss of all fifteen fails the check.
+$deep = $false
+foreach ($n in 1..15) {
+    Heal $ada
+    if (Blows { Shoot-Crossbow $at 0.0 1.2 } | Where-Object { $_ -match '(?i)organ: [^)]*(heart|lung)' }) { $deep = $true; break }
+}
+$checks['a bolt in the torso reaches the heart or a lung'] = $deep
+
+# Spread: one mace blow on the left arm also bruises the torso it hangs on.
+$spread = $false
+Hold 'minecraft:mace'
+foreach ($n in 1..6) {
+    Heal $ada
+    $lines = Blows { Strike $at 0.31 1.18 }
+    $sheet = Say "foundry body list $ada"
+    if ($lines.Count -eq 1 -and $lines[0] -match '(?i)^Hit left arm' -and $sheet -match 'Arm Left: Blunt' -and $sheet -match 'Torso \w+: Blunt') { $spread = $true; break }
+}
+$checks['one blunt blow on the arm also bruises the torso'] = $spread
+
+# The neck bleeds more than an arm from the same wound, and a lost leg costs movement.
+function Bleeding { if ((Say "foundry body list $ada") -match 'bleeding ([\d.]+)%/day') { [double]::Parse($Matches[1], [cultureinfo]::InvariantCulture) } else { -1 } }
+function Moving { if ((Say "foundry body list $ada") -match 'moving (\d+)%') { [int] $Matches[1] } else { -1 } }
 Heal $ada
-Note (Say "foundry body hit $ada stab 30 neck")
-$sheet = Say "foundry body list $ada"
-Note $sheet
-$checks['the neck wound is on the sheet'] = $sheet -match '(?i)neck'
+$calm = Bleeding
+Say "foundry body hit $ada stab 5 left_arm" | Out-Null
+$arm = Bleeding
 Heal $ada
+Say "foundry body hit $ada stab 5 neck" | Out-Null
+$neck = Bleeding
+Note "bleeding a day: unhurt $calm, arm $arm, neck $neck"
+$checks['the neck bleeds more than an arm'] = $calm -eq 0 -and $arm -gt 0 -and $neck -gt $arm
+Heal $ada
+$whole = Moving
 Say "foundry body set $ada left_leg missing" | Out-Null
-Note (Say "foundry body list $ada")
+$lame = Moving
+Note "moving: whole $whole, one leg $lame"
+$checks['a lost leg costs movement'] = $whole -gt 0 -and $lame -ge 0 -and $lame -lt $whole
 Heal $ada
 Cmd "tp $(Sel $ada) -15 100 -15" | Out-Null
 

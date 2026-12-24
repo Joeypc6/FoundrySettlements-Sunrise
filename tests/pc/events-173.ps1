@@ -28,8 +28,8 @@ foreach ($i in 1..3) {
     $names += $Matches[1]
 }
 # A hut of the first tier takes two guards.
-Finish-Hut 'guard_hut' -12 99 10 0 0.5 100 0.5 | Out-Null
-Finish-Hut 'guard_hut' 12 99 10 0 0.5 100 0.5 | Out-Null
+Finish-Hut 'guard_hut' -12 99 10 0 -1 100 0 | Out-Null
+Finish-Hut 'guard_hut' 12 99 10 0 -1 100 0 | Out-Null
 foreach ($n in $names) { Say "foundry hire $n guard" | Out-Null }
 Ctl wait 100 | Out-Null
 

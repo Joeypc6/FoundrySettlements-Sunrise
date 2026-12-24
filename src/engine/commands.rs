@@ -2583,6 +2583,8 @@ pub fn all() -> Vec<CommandRegistration> {
                 let b = &camp.colonists[i].body;
                 let stage = b.blood_loss().map_or("none".to_owned(), |s| format!("{s:?}").to_lowercase());
                 let mut lines = vec![lit(format!("{name}: blood {:.0}%, health {:.0}%, bleeding {:.1}%/day, blood loss {stage}", b.blood * 100.0, b.health_fraction() * 100.0, b.bleed_rate() * 2400.0))];
+                let able = b.capacities();
+                lines.push(lit(format!("moving {:.0}%, manipulation {:.0}%", able.moving * 100.0, able.manipulation * 100.0)));
                 for p in &b.parts {
                     for inj in &p.injuries {
                         let tended = inj.tended.map_or("untended".to_owned(), |q| format!("tended {q:.2}"));

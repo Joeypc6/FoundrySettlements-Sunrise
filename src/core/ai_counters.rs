@@ -31,6 +31,8 @@ pub struct Counts {
     /// Ticks of the working day it was watched, and those it stood idle with work it could take.
     pub work_ticks: u64,
     pub idle_ticks: u64,
+    /// Those it stood idle while all work of its trades was held up: missing material, a failed try, full arms.
+    pub held_up_ticks: u64,
     pub no_paths: u32,
     /// Times the camp moved it because it could not walk out by itself.
     pub rescues: u32,
@@ -119,8 +121,8 @@ impl Watch {
 /// What the camp shows of one colonist this tick.
 struct Seen {
     at: Vec3,
-    /// `None`: not a time it works; else whether it stands idle with work open to it.
-    idle: Option<bool>,
+    /// `None`: not a time it works; else whether it stands idle with work open to it, or with held up work only.
+    idle: Option<(bool, bool)>,
     hungry: bool,
     tired: bool,
     walking: bool,
@@ -153,9 +155,10 @@ impl Camp {
                 continue;
             };
             let watch = ai.entry(id);
-            if let Some(idle) = seen.idle {
+            if let Some((idle, held_up)) = seen.idle {
                 watch.counts.work_ticks += 1;
                 watch.counts.idle_ticks += u64::from(idle);
+                watch.counts.held_up_ticks += u64::from(held_up);
             }
             watch.hungry_run = if seen.hungry { watch.hungry_run + 1 } else { 0 };
             watch.counts.hungry_ticks += u64::from(seen.hungry);
@@ -217,7 +220,10 @@ impl Camp {
         let free = !c.drafted && c.mind.active.is_none() && !self.off_board(i);
         let resting = task.is_none_or(|t| t.kind == TaskKind::Loiter);
         let idle = (free && !bedtime && !self.off_hours(i, w) && !c.asleep && !c.sick && !c.is_child(now))
-            .then(|| resting && self.open_work(i, w));
+            .then(|| {
+                let open = resting && self.open_work(i, w);
+                (open, resting && !open && self.held_up_work(i, w))
+            });
         let hungry = c.hunger < if c.asleep { STARVING } else { HUNGRY }
             && self.food_source(i, w, now).is_some();
         let on_watch = c.hired == Some(Work::Guard) && !self.rt.threats.is_empty();
@@ -255,6 +261,17 @@ impl Camp {
     /// material, another trade or a free hand is not open to it.
     fn open_work(&self, i: usize, w: &dyn World) -> bool {
         self.choose(i, w).is_some_and(|j| still_open(&j, w))
+    }
+
+    /// Whether the board holds a free job of colonist `i`'s trades, whatever keeps the colonist from it.
+    fn held_up_work(&self, i: usize, w: &dyn World) -> bool {
+        let c = &self.colonists[i];
+        self.rt.board.iter().any(|j| {
+            !self.rt.claims.contains_key(&j.key)
+                && self.permitted(c, j)
+                && self.job_priority(c, &j.key).is_some()
+                && still_open(j, w)
+        })
     }
 
     /// Whether a block job it could take, or holds, lies in reach while it has no task.
@@ -302,7 +319,7 @@ impl Camp {
             ),
             line!(
                 "message.foundry_settlements.ai_columns",
-                "name | idle % | no path | rescues | stuck | pause avg/max | hungry total/longest | tired total/longest | lost fights"
+                "name | idle % | held up % | no path | rescues | stuck | pause avg/max | hungry total/longest | tired total/longest | lost fights"
             ),
         ];
         let mut total = Counts::default();
@@ -313,6 +330,7 @@ impl Camp {
         for n in ai.watch.values().map(|w| &w.counts) {
             total.work_ticks += n.work_ticks;
             total.idle_ticks += n.idle_ticks;
+            total.held_up_ticks += n.held_up_ticks;
             total.no_paths += n.no_paths;
             total.rescues += n.rescues;
             total.stuck += n.stuck;
@@ -390,9 +408,10 @@ fn tenths(value: u64, per: u64) -> String {
 fn row(name: Line, n: &Counts) -> Line {
     line!(
         "message.foundry_settlements.ai_row",
-        "%s | %s | %s | %s | %s | %s/%s | %s/%s | %s/%s | %s",
+        "%s | %s | %s | %s | %s | %s | %s/%s | %s/%s | %s/%s | %s",
         name,
         tenths(n.idle_ticks * 100, n.work_ticks),
+        tenths(n.held_up_ticks * 100, n.work_ticks),
         n.no_paths,
         n.rescues,
         n.stuck,

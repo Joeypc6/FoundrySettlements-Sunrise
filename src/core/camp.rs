@@ -6382,7 +6382,7 @@ impl Camp {
     }
 
     /// Jobs that need a hire or research.
-    fn permitted(&self, c: &Colonist, j: &Job) -> bool {
+    pub(super) fn permitted(&self, c: &Colonist, j: &Job) -> bool {
         if c.on_caravan.is_some() && !matches!(j.key, JobKey::PackCaravan { .. }) {
             return false;
         }
