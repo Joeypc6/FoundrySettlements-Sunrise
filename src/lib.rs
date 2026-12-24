@@ -626,6 +626,11 @@ impl Hooks for Mod {
         engine::deconstruct::screen_opening()
     }
 
+    /// GORE: `/foundry_gore <on|off>` (client).
+    fn register_client_commands(&self, _host: &mut dyn ClientHost, event: &mut RegisterClientCommandsEvent<'_>) {
+        event.commands.push(engine::gore::command());
+    }
+
     /// GORE: the player flipped a setting; drop the cached mode (client).
     fn setting_changed(&self, _host: &dyn Host, event: &mut SettingChangedEvent<'_>) {
         engine::gore_client::setting_changed(event);
