@@ -14,6 +14,7 @@ struct ButcherWorld {
     blocks: HashMap<Pos, String>,
     colonists: HashMap<ColonistId, Vec3>,
     animal_data: HashMap<u64, AnimalData>,
+    containers: HashMap<Pos, Counts>,
     carries: Vec<(ColonistId, u64, Option<Pos>)>,
     butchered: Vec<(ColonistId, u64, Pos, f32)>,
 }
@@ -36,8 +37,8 @@ impl World for ButcherWorld {
             None => BlockView::Air,
         }
     }
-    fn container(&self, _p: Pos) -> Option<Counts> {
-        None
+    fn container(&self, p: Pos) -> Option<Counts> {
+        self.containers.get(&p).cloned()
     }
     fn cargo(&self, _c: ColonistId) -> Counts {
         Counts::new()
@@ -404,4 +405,47 @@ fn the_table_asks_for_a_butcher_only_when_nobody_has_cooking_work_on() {
     }
     let seen = rows(&camp);
     assert!(seen.contains(&nobody) && !seen.contains(&idle));
+}
+
+#[test]
+fn the_window_lists_the_stock_near_the_table_and_the_idle_butcher() {
+    use crate::core::screens::{Live, Screen};
+    use crate::core::ui::{build, paper::Row, view::{Body, Txt}};
+    let (mut camp, _) = camp_with_cook(5);
+    let table = [2, 64, 0];
+    let mut w = ButcherWorld::default();
+    camp.rt.stockpiles = vec![[4, 64, 0], [60, 64, 0]];
+    w.containers.insert([4, 64, 0], Counts::from([("minecraft:beef".into(), 3), ("minecraft:leather".into(), 2), ("minecraft:dirt".into(), 9)]));
+    w.containers.insert([60, 64, 0], Counts::from([("minecraft:porkchop".into(), 5)]));
+    let nearby = crate::core::ui::butcher::nearby_stock(&camp, &w, table);
+    assert_eq!(nearby, Counts::from([("minecraft:beef".into(), 3), ("minecraft:leather".into(), 2)]), "far chests and other items are left out");
+
+    let live = Live { nearby_stock: nearby, ..Default::default() };
+    let (view, _) = build::view(&camp, Screen::Butcher(table), camp.owner, &live, 0).unwrap();
+    let Body::Bench(page) = view.body else { panic!("a paper page") };
+    assert!(page.rows.contains(&Row::pair(Txt::item("minecraft:beef"), Txt::lit("3"))));
+    assert!(page.rows.contains(&Row::pair(Txt::item("minecraft:leather"), Txt::lit("2"))));
+    let c = &camp.colonists[0];
+    let cook = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::lit(c.name.clone()), Txt::lit(c.skill(Work::Cook).to_string())] };
+    assert!(page.rows.contains(&Row::pair(Txt::key("ui.foundry_settlements.butcher_cook"), cook)), "the assigned cook shows while idle");
+}
+
+#[test]
+fn a_changed_limit_is_there_when_the_window_is_opened_again() {
+    use crate::core::screens::{self, Click, Live, Screen};
+    use crate::core::ui::{build, view::Body};
+    let (mut camp, _) = camp_with_cook(5);
+    let table = [2, 64, 0];
+    let rows = |camp: &Camp| {
+        let (view, _) = build::view(camp, Screen::Butcher(table), camp.owner, &Live::default(), 0).unwrap();
+        let Body::Bench(page) = view.body else { panic!("a paper page") };
+        page.rows
+    };
+    let before = rows(&camp);
+    screens::apply(&mut camp, Screen::Butcher(table), &Click::ButcherBill { limit: true }, false);
+    let after = rows(&camp);
+    assert_ne!(before, after);
+    let reopened: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert_eq!(reopened.butcher_bills.meat_limit, butcher::MEAT_STEP);
+    assert_eq!(rows(&camp), after, "closing changes nothing");
 }
