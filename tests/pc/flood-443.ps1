@@ -12,6 +12,13 @@ function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.pn
 function Is-Block([string] $pos, [string] $state) {
     try { ((Cmd "execute if block $pos $state").chat -join ' ') -match 'Test passed' } catch { $false }
 }
+# Creative players fall after a teleport unless they stand on something; a barrier is invisible.
+function Camera([double] $x, [double] $y, [double] $z, [double] $yaw, [double] $pitch) {
+    Try-Cmd "setblock $([math]::Floor($x)) $($y - 1) $([math]::Floor($z)) minecraft:barrier"
+    Go $x $y $z $yaw $pitch
+}
+# Every water block of the whole platform, the river's own included, so that none can stay behind unseen.
+function Water { [int] (Ctl blocks -32 99 -24 31 101 39 | ConvertFrom-Json).counts.'minecraft:water' }
 function Flooded { $n = 0; foreach ($p in $banks) { if (Is-Block $p 'minecraft:water') { $n++ } }; $n }
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 6000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative', 'foundry config events_enabled false') { Try-Cmd $c }
@@ -28,13 +35,22 @@ Say 'foundry found Flood' | Out-Null
 foreach ($i in 1..2) { Say 'foundry recruit' | Out-Null }
 Ctl wait 100 | Out-Null
 
+# A player's torch in the flood's way: water would wash it off.
+Cmd 'setblock -2 100 7 minecraft:torch' | Out-Null
+Camera 0.5 108 -2.5 0 42
+Evidence-Shot '05-before'
+$river = Water
+Note "water blocks before: $river"
 $checks['dry before'] = (Flooded) -eq 0
 Note (Say 'foundry event fire river_flood')
 Ctl wait 200 | Out-Null
 $during = Flooded
 Note "flooded bank cells: $during of $($banks.Count)"
 $checks['river floods its banks'] = $during -ge 1
-Go 0.5 110 -8.5 0 40
+$wet = Water
+Note "water blocks during: $wet"
+$checks['the player torch stays'] = Is-Block '-2 100 7' 'minecraft:torch'
+Camera 0.5 108 -2.5 0 42
 Evidence-Shot '10-flooded'
 
 # Restart while the water stands.
@@ -45,7 +61,8 @@ Ctl open $world | Out-Null
 Ctl wait-for screen playing --timeout 120 | Out-Null
 Ctl wait-ready | Out-Null
 Ctl wait 200 | Out-Null
-$checks['water still there after the restart'] = (Flooded) -eq $during
+$checks['water still there after the restart'] = (Flooded) -eq $during -and (Water) -gt $river
+Camera 0.5 108 -2.5 0 42
 Evidence-Shot '20-after-restart'
 
 # Past the longest flood: the banks are dry again and the river is untouched.
@@ -54,9 +71,17 @@ foreach ($poll in 1..120) {
     if ((Flooded) -eq 0) { break }
     Ctl wait 100 | Out-Null
 }
+# The client lags behind a running sprint.
+Try-Cmd 'tick sprint stop'
+Ctl wait-ready | Out-Null
 $checks['drained'] = (Flooded) -eq 0
 $checks['river keeps its water'] = Is-Block '0 99 10' 'minecraft:water'
-Go 0.5 110 -8.5 0 40
+Ctl wait 100 | Out-Null
+$left = Water
+Note "water blocks after: $left (before: $river)"
+$checks['no water is left behind'] = $left -eq $river
+$checks['the player torch stays after draining'] = Is-Block '-2 100 7' 'minecraft:torch'
+Camera 0.5 108 -2.5 0 42
 Evidence-Shot '30-drained'
 
 foreach ($k in $checks.Keys) { Note ("FLOOD $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }

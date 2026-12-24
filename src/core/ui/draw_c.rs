@@ -34,6 +34,11 @@ const ROOMS_W: f32 = CONTENT_W;
 const ROOMS_LIST_Y: f32 = 48.0;
 const TREE_Y: f32 = 56.0;
 const DETAIL_W: f32 = 178.0;
+// The note's paper and frame take the first pixels: its text starts inside them.
+const DETAIL_PAD: f32 = 6.0;
+const DETAIL_TOP: f32 = TREE_Y + 5.0;
+// The rows end where the button row begins.
+const DETAIL_FOOT: f32 = BUTTON_H;
 const ROOM_DETAIL_Y: f32 = 136.0;
 
 pub(super) fn compose(view: &View, scroll: usize, env: &Env) -> Frame {
@@ -473,7 +478,7 @@ impl C<'_> {
             self.sprite("builder_paper_wide2", note);
             let edge = [note[0], note[1] - 1.0, note[2], note[3] + 1.0];
             research_map::border(&mut self.cmds, edge, 0xFF422D1D, edge);
-            self.research_detail(d, r.note.as_ref(), note[0] + 3.0, manage, note[1] + note[3]);
+            self.research_detail(d, r.note.as_ref(), note[0] + DETAIL_PAD, manage, note[1] + note[3] - 2.0);
         }
         None
     }
@@ -523,10 +528,13 @@ impl C<'_> {
             tips.push((from..rows.len(), s));
         }
         let whole = rows.iter().enumerate().filter_map(|(i, r)| r.as_ref().map(|r| tips.iter().find(|t| t.0.start == i && icons.iter().any(|icon| icon.0 == i)).map_or(r.0.as_str(), |t| t.1.as_str()))).collect::<Vec<_>>().join("\n");
-        let mut y = TREE_Y;
+        // The longest topics move their lines together a little, so that the last one stays in the note.
+        let room = bottom - DETAIL_FOOT - 8.0 - DETAIL_TOP;
+        let pitch = (room / rows.len().saturating_sub(1).max(1) as f32).clamp(8.5, 9.0);
+        let mut y = DETAIL_TOP;
         for (i, row) in rows.iter().enumerate() {
-            if y + 8.0 > bottom - 18.0 {
-                self.info([rx, TREE_Y, DETAIL_W, bottom - 18.0 - TREE_Y], whole);
+            if y + 8.0 > bottom - DETAIL_FOOT + 0.01 {
+                self.info([rx, DETAIL_TOP, DETAIL_W, bottom - DETAIL_FOOT - DETAIL_TOP], whole);
                 break;
             }
             match row {
@@ -542,9 +550,9 @@ impl C<'_> {
                 }
             }
             if let Some((_, tip)) = tips.iter().find(|t| t.0.contains(&i)) {
-                self.info([rx, y - 0.5, DETAIL_W, 9.0], tip.clone());
+                self.info([rx, y - 0.5, DETAIL_W, pitch], tip.clone());
             }
-            y += 9.0;
+            y += pitch;
         }
         let close = self.key("screen.foundry_settlements.close");
         self.small_button([rx + DETAIL_W - 20.0, bottom - BUTTON_H, 20.0, BUTTON_H], "X", true, Target::ResearchCloseNote, Some(close), false);

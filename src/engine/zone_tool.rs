@@ -573,10 +573,15 @@ fn aimed_zone(host: &dyn ClientHost, zones: &[ZoneOutline]) -> Option<u32> {
         _ => None,
     };
     let entity = player.body(host)?.entity();
-    let (Some(eye), Some(dir)) = (entity.eye_position(host), entity.view_vector(host)) else {
+    // `view_vector` is server only: the client's look comes from its yaw and pitch.
+    let (Some(eye), Some(look)) = (entity.eye_position(host), entity.rotation(host)) else {
         return fallback.and_then(|p| zones.iter().find(|z| z.contains(p)).map(|z| z.id));
     };
-    pick_zone(zones, eye, dir, 32.0, fallback)
+    looked_at_zone(zones, eye, look, fallback)
+}
+
+fn looked_at_zone(zones: &[ZoneOutline], eye: [f64; 3], [yaw, pitch]: [f32; 2], fallback: Option<Pos>) -> Option<u32> {
+    pick_zone(zones, eye, crate::core::hitboxes::look_dir(yaw, pitch), 32.0, fallback)
 }
 
 pub fn interaction_key_mapping_triggered(host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
@@ -658,7 +663,9 @@ pub fn screen_init(event: &mut ScreenInitPostEvent<'_>) {
             send_action(host, &ClientAction::Rename { session, camp: camp.clone(), zone_id: id, name: name.to_owned() });
             host.mod_screen_close(MOD_ID);
         });
-    event.widgets.add_text_field(field);
+    // Focused, so the name can be typed at once.
+    let field = event.widgets.add_text_field(field);
+    event.widgets.set_initial_focus(field);
 }
 
 pub fn screen_background(host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
@@ -800,8 +807,17 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
 
 #[cfg(test)]
 mod overlay_tests {
-    use super::{opens_rename, paper_origin, rename_session_matches, same_session, visible};
-    use crate::core::zone_tool::{SyncPacket, ZoneToolMode};
+    use super::{looked_at_zone, opens_rename, paper_origin, rename_session_matches, same_session, visible};
+    use crate::core::camp::ZoneKind;
+    use crate::core::zone_tool::{SyncPacket, ZoneOutline, ZoneToolMode};
+
+    #[test]
+    fn looking_down_into_a_zone_picks_it_with_no_block_under_the_crosshair_inside() {
+        let zones = [ZoneOutline { id: 4, kind: ZoneKind::Stockpile, min: [-6, 100, -6], max: [-4, 100, -4], name: None }];
+        let eye = [-4.5, 101.62, -7.5];
+        assert_eq!(looked_at_zone(&zones, eye, [0.0, 20.0], None), Some(4));
+        assert_eq!(looked_at_zone(&zones, eye, [180.0, 20.0], None), None);
+    }
 
     #[test]
     fn closing_editor_cannot_cancel_a_replacement_session_or_other_mode() {

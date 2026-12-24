@@ -45,6 +45,8 @@ struct EventMockWorld {
     spawned_items: Vec<(Pos, Option<String>, Option<String>, u32, bool)>,
     spawned_raiders: u32,
     blocks: std::collections::BTreeMap<Pos, String>,
+    /// Water as the engine reports it: `block` reads it as air.
+    water: std::collections::BTreeSet<Pos>,
     set_blocks: std::collections::BTreeMap<Pos, String>,
     crates: Vec<(Pos, String)>,
     weather_accept: bool,
@@ -221,6 +223,9 @@ impl World for EventMockWorld {
         } else {
             BlockView::Air
         }
+    }
+    fn is_water(&self, p: Pos) -> bool {
+        self.water.contains(&p) || self.blocks.get(&p).is_some_and(|id| id == "minecraft:water")
     }
     fn container(&self, p: Pos) -> Option<Counts> {
         self.containers.get(&p).cloned()
@@ -1892,6 +1897,8 @@ fn events_tab_lists_the_newest_first_in_english_and_german() {
     }
     let shown = rows(&camp);
     assert_eq!(shown.len(), 4);
+    // Days count from 1, as in the journal: 2 * DAY is day 3.
+    assert!(matches!(&shown[0], Row::Pair { left: Txt::Key { args, .. }, .. } if *args == vec![Txt::lit("3")]), "{:?}", shown[0]);
     assert!(matches!(&shown[1], Row::Text { text, .. } if *text == Txt::key("message.foundry_settlements.event_eerie_hum")));
     for lang in [
         include_str!("../../../assets/foundry_settlements/lang/en_us.json"),
@@ -2173,10 +2180,10 @@ fn crates_fall_first_and_are_filled_once_across_a_reload() {
 }
 
 #[test]
-fn a_landed_empty_barrel_is_refilled_and_a_players_barrel_is_left_alone() {
+fn a_landed_empty_barrel_is_filled_as_it_stands_and_a_players_barrel_is_left_alone() {
     let now = 5 * DAY;
     let barrel = || -> std::collections::BTreeMap<Pos, String> { [([0, 64, 0], "minecraft:barrel".to_owned())].into_iter().collect() };
-    for (held, lands, cleared) in [(Counts::default(), [0, 64, 0], true), ([("minecraft:dirt".to_owned(), 1)].into_iter().collect(), [0, 65, 0], false)] {
+    for (held, lands) in [(Counts::default(), [0, 64, 0]), ([("minecraft:dirt".to_owned(), 1)].into_iter().collect(), [0, 65, 0])] {
         let mut camp = test_camp(1);
         let mut w = EventMockWorld { time: now, ..Default::default() };
         assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
@@ -2184,7 +2191,8 @@ fn a_landed_empty_barrel_is_refilled_and_a_players_barrel_is_left_alone() {
         w.containers = [([0, 64, 0], held)].into_iter().collect();
         camp.crate_step(&mut w, now + CRATE_FALL);
         assert_eq!(w.crates[0].0, lands);
-        assert_eq!(w.set_blocks.contains_key(&[0, 64, 0]), cleared);
+        // Never taken out and set again: in game that left the barrel empty.
+        assert!(!w.set_blocks.contains_key(&[0, 64, 0]));
     }
 }
 
@@ -2397,11 +2405,9 @@ fn short_circuit_and_blight_need_a_target() {
 fn a_short_circuit_burns_a_soaked_cable() {
     let mut camp = test_camp(2);
     let cable = [-3, 64, 0];
-    let mut blocks = std::collections::BTreeMap::from([(cable, "foundry_settlements:copper_cable_1x".to_owned())]);
-    for [x, y, z] in [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] {
-        blocks.insert([cable[0] + x, cable[1] + y, cable[2] + z], "minecraft:water".to_owned());
-    }
-    let mut w = EventMockWorld { time: 5 * DAY, blocks, ..Default::default() };
+    let blocks = std::collections::BTreeMap::from([(cable, "foundry_settlements:copper_cable_1x".to_owned())]);
+    let water = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(|[x, y, z]| [cable[0] + x, cable[1] + y, cable[2] + z]).into();
+    let mut w = EventMockWorld { time: 5 * DAY, blocks, water, ..Default::default() };
     camp.fire_event_by_id(&mut w, 5 * DAY, "short_circuit", None).unwrap();
     assert_eq!(w.set_blocks.get(&cable).map(String::as_str), Some("foundry_settlements:burnt_cable"));
     let mut grid = crate::core::power::PowerGrid::default();

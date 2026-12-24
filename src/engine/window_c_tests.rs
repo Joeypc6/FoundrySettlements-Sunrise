@@ -74,6 +74,20 @@ fn the_owner_presses_and_it_is_applied() {
 }
 
 #[test]
+fn the_research_window_is_redrawn_only_after_the_camp_answered_the_click() {
+    let (mut s, key, owner) = state(Screen::Research, select_first_topic);
+    press(&mut s, &key, owner, Id::new(Act::ResearchUnqueue, 0));
+    let again = (owner, key.clone(), Screen::Research, 0);
+    let other = (owner, key.clone(), Screen::Rooms, 0);
+    s.redraw = vec![again.clone(), other.clone()];
+    assert_eq!(super::screens::take_redraws(&mut s), vec![other]);
+    assert_eq!(s.redraw, vec![again.clone()]);
+    s.camps[0].research.requests.clear();
+    assert_eq!(super::screens::take_redraws(&mut s), vec![again]);
+    assert!(s.redraw.is_empty());
+}
+
+#[test]
 fn a_friend_may_look_but_a_manage_press_changes_nothing() {
     for (screen, act, row) in changing() {
         let (mut s, key, _) = state(screen, select_first_topic);

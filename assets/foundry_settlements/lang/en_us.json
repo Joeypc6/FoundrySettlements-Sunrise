@@ -349,8 +349,8 @@
   "screen.foundry_settlements.slot_chest": "Chest",
   "screen.foundry_settlements.slot_legs": "Legs",
   "screen.foundry_settlements.slot_feet": "Feet",
-  "screen.foundry_settlements.slot_main_hand": "MainHand",
-  "screen.foundry_settlements.slot_off_hand": "OffHand",
+  "screen.foundry_settlements.slot_main_hand": "Main hand",
+  "screen.foundry_settlements.slot_off_hand": "Off hand",
   "status.foundry_settlements.why_attacks_unsupported": "attacks unsupported",
   "status.foundry_settlements.why_bare": "bare",
   "status.foundry_settlements.why_cant_wear": "can't wear that",
@@ -5299,5 +5299,6 @@
   "ui.foundry_settlements.butcher_nearby": "Stock near this table",
   "ui.foundry_settlements.butcher_nearby_none": "No meat, hides or bones near this table.",
   "message.foundry_settlements.debug_bills": "Butcher bills: meat %s limit %s, hides %s target %s, bones %s target %s.",
-  "message.foundry_settlements.debug_refused": "Sent %s; the server refused it."
+  "message.foundry_settlements.debug_refused": "Sent %s; the server refused it.",
+  "message.foundry_settlements.debug_days": "Ran %s social days."
 }

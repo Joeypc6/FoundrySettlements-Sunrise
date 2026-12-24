@@ -110,6 +110,9 @@ try {
     $walk = Walk $name
     Note "preference on: $(On-Lane $walk) of $($walk.middle.Count) middle samples on the lane, stopped at $($walk.end -join ' ')"
     $checks['d walks the lane and leaves it at the target'] = $walk.middle.Count -ge 5 -and (On-Lane $walk) * 2 -ge $walk.middle.Count -and [math]::Floor($walk.end[2]) -ne -3
+    # The colonist on the lane, seen from the side of the straight way.
+    Cmd "tp $one 0 100 -3" | Out-Null
+    Go 0.5 100 -7.5 0 25
     Evidence-Shot '10-lane'
     Say 'foundry config road_preference off' | Out-Null
     $walk = Walk $name
@@ -176,7 +179,7 @@ try {
     $checks['h a player gets none by default'] = $none -and $checks['h a player with the rule on']
 } catch { Note "group h stopped: $_" }
 Try-Cmd 'foundry config road_speed_players off'
-try { Evidence-Shot '30-end' } catch { Note "shot: $_" }
+try { Go 0.5 100 -4.5 0 35; Evidence-Shot '30-end' } catch { Note "shot: $_" }
 
 Expect 'no panic and no road warning in the full log'
 try { Road-Log 'no panic and no road warning in the full log' } catch { Note "log: $_" }
