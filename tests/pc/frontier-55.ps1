@@ -23,6 +23,23 @@ function World-Map([string] $label) {
     Evidence-Shot $label
     Close-Screen
 }
+# The world map dragged so that a point `dx` `dz` blocks from the player is in view (one GUI pixel a block at GUI scale 2).
+function Map-Toward([string] $label, [int] $dx, [int] $dz) {
+    Cmd 'frontier map' | Out-Null
+    Ctl wait 40 | Out-Null
+    if ((Screen-Name) -eq 'playing') { throw "frontier map opened no screen at $label" }
+    while ([math]::Abs($dx) -gt 40 -or [math]::Abs($dz) -gt 40) {
+        $sx = [math]::Max(-200, [math]::Min(200, $dx))
+        $sz = [math]::Max(-200, [math]::Min(200, $dz))
+        Ctl drag-at (320 + [int] ($sx / 2)) (180 + [int] ($sz / 2)) (320 - [int] ($sx / 2)) (180 - [int] ($sz / 2)) | Out-Null
+        Ctl wait 5 | Out-Null
+        $dx -= $sx
+        $dz -= $sz
+    }
+    Ctl wait 20 | Out-Null
+    Evidence-Shot $label
+    Close-Screen
+}
 function Floor([int] $x, [int] $z) {
     Try-Cmd "fill $($x - 10) 99 $($z - 10) $($x + 10) 99 $($z + 10) minecraft:grass_block"
     Try-Cmd "fill $($x - 10) 100 $($z - 10) $($x + 10) 105 $($z + 10) minecraft:air"
@@ -167,6 +184,7 @@ if ($want -eq 'off') {
         Cmd 'tp @s 0 100 0' | Out-Null
         Ctl wait 40 | Out-Null
         World-Map 'map-d-after'
+        Map-Toward 'map-d-after-site' $near.x $near.z
         # A normal world lights its own fires (lava): every F on the maps should be one of these.
         Say 'foundry fires' | Out-Null
     } catch { Note "group d stopped: $_" }
@@ -183,6 +201,7 @@ if ($want -eq 'off') {
         Ctl wait 100 | Out-Null
         Evidence-Shot 'map-e-mini'
         World-Map 'map-e-world'
+        if ($near) { Map-Toward 'map-e-site' $near.x $near.z }
         Say 'foundry fires' | Out-Null
         Cmd 'frontier settings' | Out-Null
         Ctl sleep 1 | Out-Null
