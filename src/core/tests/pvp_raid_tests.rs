@@ -190,9 +190,15 @@ fn standoff() -> (Vec<Camp>, Mock, Vec<ColonistId>, ColonistId, u64) {
     (camps, m, party, victim, eta + STAY_TICKS)
 }
 
+/// The party has sacked the stores, so it takes plunder and captives with it.
+fn sacked(camps: &mut [Camp]) {
+    camps[0].pvp.outgoing.as_mut().unwrap().battle.won = true;
+}
+
 #[test]
 fn a_withdrawing_party_brings_plunder_home_and_leaves_a_captive_record() {
     let (mut camps, mut m, _, victim, end) = standoff();
+    sacked(&mut camps);
     tick(&mut camps, &rules(), &everyone, end);
     m.time = end;
     camp_tick(&mut camps[1], &mut m);
@@ -231,6 +237,7 @@ fn downed_attackers_are_captured_by_the_defender_and_carry_nothing() {
 fn no_captives_when_the_server_forbids_kidnapping() {
     let (mut camps, mut m, _, victim, end) = standoff();
     let rules = Rules { pvp_allow_kidnap: false, ..rules() };
+    sacked(&mut camps);
     tick(&mut camps, &rules, &everyone, end);
     m.time = end;
     camp_tick(&mut camps[1], &mut m);
@@ -243,6 +250,7 @@ fn plunder_leaves_stacks_with_components_and_waits_for_home_storage() {
     let store = [641, 64, 0];
     m.containers.insert(store, Counts::from([("minecraft:iron_sword".to_owned(), 3)]));
     m.patterned_stored.insert((store, "minecraft:iron_sword".to_owned()), 2);
+    sacked(&mut camps);
     tick(&mut camps, &rules(), &everyone, end);
     m.time = end;
     camp_tick(&mut camps[1], &mut m);
@@ -291,6 +299,7 @@ fn both_colonies_see_the_raid_on_the_map_until_the_retreat() {
 /// Vera is held by the attacker, who has asked 12 silver; the defender has 20.
 fn ransom_due() -> (Vec<Camp>, Mock, ColonistId, u64) {
     let (mut camps, mut m, _, victim, end) = standoff();
+    sacked(&mut camps);
     tick(&mut camps, &rules(), &everyone, end);
     m.time = end;
     camp_tick(&mut camps[1], &mut m);
@@ -352,6 +361,7 @@ fn brought_home() -> (Vec<Camp>, Mock, ColonistId, u64) {
     let (mut camps, mut m, _, victim, end) = standoff();
     add_cells(&mut camps[0]);
     m.jail_open = true;
+    sacked(&mut camps);
     tick(&mut camps, &rules(), &everyone, end);
     m.time = end;
     camp_tick(&mut camps[1], &mut m);
@@ -374,6 +384,7 @@ fn a_captive_is_put_in_a_cell_only_once_the_party_is_home() {
     let (mut camps, mut m, _, victim, end) = standoff();
     add_cells(&mut camps[0]);
     m.jail_open = true;
+    sacked(&mut camps);
     tick(&mut camps, &rules(), &everyone, end);
     m.time = end;
     camp_tick(&mut camps[1], &mut m);
@@ -533,6 +544,8 @@ fn raid_thoughts(beaten: bool) {
     camps[1].rt.downed.push(victim);
     if beaten {
         camps[0].rt.downed.extend(party.iter().copied());
+    } else {
+        sacked(&mut camps);
     }
     let stay_home = camps[0].colonists[2].id;
     tick(&mut camps, &rules(), &everyone, end);

@@ -328,6 +328,8 @@ struct RaidMock {
     offhand: std::collections::BTreeMap<u128, Option<String>>,
     // KIDNAP K10
     turned_spawns: Vec<turned::TurnedSpawn>,
+    /// Blocks raiders tried to break.
+    broken: Vec<Pos>,
 }
 
 impl World for Mock {
@@ -363,6 +365,7 @@ impl World for Mock {
             "minecraft:stone" => Some(1.5),
             "minecraft:obsidian" => Some(50.0),
             "minecraft:oak_wood" => Some(10.0),
+            "minecraft:test_door" => Some(3.0),
             _ => None,
         }
     }
@@ -428,6 +431,10 @@ impl World for Mock {
         self.raid.raiders.insert(self.raid.next, (turned::ENTITY, raider.at));
         self.raid.turned_spawns.push(raider.clone());
         Some(self.raid.next)
+    }
+    fn raider_break(&mut self, pos: Pos, _drop: bool) -> bool {
+        self.raid.broken.push(pos);
+        false
     }
     fn raider_pos(&self, uuid: u128) -> Option<Vec3> {
         self.raid.raiders.get(&uuid).map(|r| r.1)
@@ -5018,6 +5025,7 @@ mod mine_shaft_tests;
 mod h1_styles;
 mod raid_ai_tests;
 mod pvp_raid_tests;
+mod pvp_battle_tests;
 mod thoughts_tests;
 mod death_thought_tests;
 mod heating_camp_tests;
