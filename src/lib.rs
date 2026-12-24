@@ -374,6 +374,11 @@ impl Hooks for Mod {
         engine::raiders::finalize(event.kind, event.reason, event.pos)
     }
 
+    // NET6
+    fn build_creative_mode_tab_contents(&self, host: HostSide<'_>, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
+        engine::ae2_net::creative_tabs(host, &mut *event.output);
+    }
+
     // VILLAGES-V1
     fn add_pack_finders(&self, _context: &mut dyn PackDiscoveryContext, event: &mut AddPackFindersEvent<'_>) {
         engine::villages::add_pack(event);

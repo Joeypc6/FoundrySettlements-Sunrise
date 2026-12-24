@@ -1581,3 +1581,41 @@ fn converter_recipe_sync_never_reenters_state() {
     let mut host = mod_api::testing::FakeHost::new();
     with_state(|_| super::power::sync_converter_recipe(&mut host));
 }
+
+/// NET6: the creative tab hook reads only whether AE2 is installed, and takes only the cable out without it.
+#[test]
+fn creative_tab_hook_never_reenters_state() {
+    use mod_api::prelude::ItemsHost;
+    use mod_api::{
+        CreativeTabEditError, CreativeTabList, CreativeTabOutput, CreativeTabPlacement, CreativeTabVisibility, HostSide,
+        Identifier, ItemStack, ItemStackView,
+    };
+    struct Tab(Vec<ItemStack>);
+    impl CreativeTabOutput for Tab {
+        fn entries(&self, _list: CreativeTabList, visit: &mut dyn FnMut(ItemStackView<'_>)) -> Result<(), CreativeTabEditError> {
+            self.0.iter().for_each(|s| visit(ItemStackView::from_stack(s)));
+            Ok(())
+        }
+        fn insert(&mut self, _: CreativeTabPlacement, _: ItemStack, _: CreativeTabVisibility) -> Result<(), CreativeTabEditError> {
+            unreachable!()
+        }
+        fn remove(&mut self, _: &ItemStack, _: CreativeTabVisibility) -> Result<(), CreativeTabEditError> {
+            unreachable!()
+        }
+        fn remove_if(
+            &mut self,
+            _: CreativeTabVisibility,
+            predicate: &mut dyn FnMut(ItemStackView<'_>) -> bool,
+        ) -> Result<(), CreativeTabEditError> {
+            self.0.retain(|s| !predicate(ItemStackView::from_stack(s)));
+            Ok(())
+        }
+    }
+    let mut host = mod_api::testing::FakeHost::new();
+    let ids = [crate::core::net_cable::CABLE_BLOCK, "minecraft:stone"].map(|id| Identifier::parse(id).unwrap());
+    host.registries.resolve_items(ids.clone()).unwrap();
+    let [cable, stone] = ids.map(|id| host.item_key(&id).unwrap());
+    let mut tab = Tab([cable, stone].map(|key| ItemStack::new(key, 1).unwrap()).into());
+    with_state(|_| super::ae2_net::creative_tabs(HostSide::Server(&mut host), &mut tab));
+    assert_eq!(tab.0.iter().map(|s| s.item()).collect::<Vec<_>>(), [stone]);
+}

@@ -6,6 +6,7 @@
 //! - `commands`: `/foundry`, the first camp's control surface.
 //! - here: the tick driver, the colonist entity's setup and its brain behavior.
 
+pub mod ae2_net;
 pub mod animals;
 pub mod battery;
 pub mod bench;
@@ -436,6 +437,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             mobs::level_tick(host, level, state, time);
             wild::publish(&*host, level, &state.camps);
             power::level_tick(host, level, state, time);
+            // NET6: after the grid took this tick's block changes.
+            ae2_net::level_tick(host, level, &mut state.power, time);
             battery::recover_shipments(host, level, state, time);
             lights::level_tick(state, time);
         }
@@ -597,6 +600,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             // An unread `world.json` may already say the crypt is taken.
             camp.rt.crypt_elsewhere = (crypt_found || !state.world_loaded) && camp.trade.events.crypt.is_none();
             camp.rt.politics_ready = politics_ready;
+            camp.rt.ae2 = ae2_net::installed(&*host);
             camp.rt.caravan.allies = allies.next().unwrap_or_default();
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();

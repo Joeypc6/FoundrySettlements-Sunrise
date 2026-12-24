@@ -72,7 +72,7 @@ pub(crate) fn short_circuit(w: &mut dyn World, at: Pos, radius: u32, seed: u64) 
                     continue;
                 };
                 if PowerNode::from_block(&id, None)
-                    .is_none_or(|n| matches!(n, PowerNode::BurntCable))
+                    .is_none_or(|n| matches!(n, PowerNode::BurntCable | PowerNode::NetworkCable))
                 {
                     continue;
                 }

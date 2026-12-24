@@ -346,7 +346,36 @@ pub const FOUNDRY_NODES: &[FoundryNode] = &[
         requires: &[],
         icon: "foundry_settlements:advanced_medicine",
     },
+    // NET5: hidden without AE2 (see `AE2_NODES`).
+    FoundryNode {
+        id: NETWORKED_COLONY,
+        name: "Networked Colony",
+        blurb: "The colony joins its AE2 network",
+        parent: Some("foundry/logistics"),
+        costs: &[("ae2:controller", 1), ("ae2:fluix_crystal", 16)],
+        building: Some(("university", 3)),
+        requires: &["foundry/masonry"],
+        icon: "foundry_settlements:infrastructure_cable",
+    },
 ];
+
+pub const NETWORKED_COLONY: &str = "foundry/networked_colony";
+/// The nodes that only exist while AE2 is installed.
+const AE2_NODES: &[&str] = &[NETWORKED_COLONY];
+
+fn missing_mod(camp: &Camp, node: &TreeNode) -> bool {
+    !camp.rt.ae2 && AE2_NODES.contains(&node.id.as_str())
+}
+
+/// Left off the research pages; a running one stays so it can be cancelled.
+pub fn hidden(camp: &Camp, node: &TreeNode) -> bool {
+    missing_mod(camp, node) && !camp.research.active.iter().any(|a| a.id == node.id)
+}
+
+/// The networked colony: researched, and AE2 still there.
+pub fn networked_unlocked(camp: &Camp) -> bool {
+    camp.rt.ae2 && camp.research.done.contains(NETWORKED_COLONY)
+}
 
 /// The camp's old eight topics: the Foundry node it became, the other nodes it marks done (a hut it
 /// opened has MineColonies' unlock node; the cap topics become the cap nodes) and the huts it opened.
@@ -611,6 +640,9 @@ pub fn blocked(camp: &Camp, node: &TreeNode) -> Option<Line> {
     if camp.research.done.contains(&node.id) {
         return Some(line!("screen.foundry_settlements.research_is_done", "Researched"));
     }
+    if missing_mod(camp, node) {
+        return Some(line!("error.foundry_settlements.research_needs_ae2", "Needs the AE2 mod"));
+    }
     let t = tree();
     if let Some(p) = &node.parent {
         if !camp.research.done.contains(p) {
@@ -769,7 +801,9 @@ fn auto_start(camp: &mut Camp, depth: u32) {
 /// Adds progress units to the first `n` running researches; finished ones complete (their ids returned).
 pub fn advance(camp: &mut Camp, n: usize, units: u32) -> Vec<String> {
     let mut finished = Vec::new();
-    for a in camp.research.active.iter_mut().take(n) {
+    let ae2 = camp.rt.ae2;
+    // A research whose mod is gone waits and holds no researcher.
+    for a in camp.research.active.iter_mut().filter(|a| ae2 || !AE2_NODES.contains(&a.id.as_str())).take(n) {
         a.units_left = a.units_left.saturating_sub(units);
         if a.units_left == 0 {
             finished.push(a.id.clone());
