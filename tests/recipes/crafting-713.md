@@ -10,7 +10,7 @@
   creative energy cell), and an energizing orb at `4 100 3` with a starter energizing rod at `4 100 5` next to
   a Powah creative cell.
 - No client recipe mod is needed: the recipes come from the server.
-- Run: the maintainer's game driver in `-Mode scenario` with `tests/pc/crafting.ps1`.
+- Run: the maintainer's game driver with `tests/pc/crafting.ps1`, a flat world, `-ExtraSmods <ae2.smod>,<powah.smod>`.
 
 ## Steps and expected results
 
@@ -24,11 +24,15 @@
 
 ## Pass
 
-Every `CRAFT ... PASS` line, and `press order:` shows both presses (that is the mold swap). The first chain is a
-furnace smelt (certus quartz dust to silicon), two inscriber prints and the processor assembly.
+Every `CRAFT ... PASS` line. `silicon press used` and `logic press used` are the mold swap. The first chain is a
+furnace smelt (certus quartz dust to silicon), two inscriber prints and the processor assembly. Counts are read from the
+block data: one processor, one of each press, one charged crystal, two energized steel, and after the cancel exactly one
+more iron and one more gold ingot in the chest than while the orb held them. The waits end at fixed times after the start
+(220, 280, 370, 430 and 470 s), so a slow part fails instead of running into the 10-minute cap.
 
 ## If it fails
 
+- `gave up at ... s`: that part ran out of its share of the time.
 - `order accepted` FAIL: read the `foundry recipes stats` line. No generation means the recipe capture did
   not finish; a missing `ae2:inscriber`, `powah:energizing` or `minecraft:smelting` type means the recipe is
   not there.
