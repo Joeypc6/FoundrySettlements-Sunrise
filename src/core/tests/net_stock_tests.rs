@@ -261,3 +261,22 @@ fn a_huts_keep_minimum_counts_network_items() {
     crate::core::modules::tick(&mut camp, &m, 20);
     assert_eq!(camp.modules.board.open_count(), 1);
 }
+
+#[test]
+fn a_reload_between_taking_and_placing_loses_and_doubles_nothing() {
+    let (mut camp, mut m, _) = networked(&[(CABLE_BLOCK, 2)]);
+    let gap = cut_cable(&mut camp, &mut m);
+    assert!(run(&mut camp, &mut m, 2000, |_, m| m
+        .cargo
+        .values()
+        .any(|c| c.contains_key(CABLE_BLOCK))));
+    let saved = crate::core::camp::encode(&camp);
+    let mut back = crate::core::camp::decode(&saved).unwrap();
+    back.rt.stockpiles = vec![STOCK];
+    connect(&mut back, &mut m, HUT, TERMINAL);
+    cut_cable(&mut back, &mut m);
+    assert!(run(&mut back, &mut m, 2000, |_, m| m.blocks.get(&gap)
+        == Some(&cable_block())));
+    let left = m.net_items.get(CABLE_BLOCK).copied().unwrap_or(0);
+    assert_eq!(total(&m, CABLE_BLOCK) + left, 4);
+}
