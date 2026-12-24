@@ -486,6 +486,8 @@ pub struct Colonist {
     pub carried_light_item: Option<&'static str>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_caravan: Option<super::caravan::CaravanId>,
+    #[serde(default, skip_serializing_if = "super::schedule::DayPlan::is_clear")]
+    pub day_plan: super::schedule::DayPlan,
 }
 
 /// The placeholder generator of a colonist saved before BP1: [`Camp::body_pass`] seeds it from the UUID.
@@ -913,6 +915,8 @@ pub struct Runtime {
     pub queue_stats: HashMap<ColonistId, super::task_queue::QueueStats>,
     /// #750: (waiting, using) pairs turned away from a full station today.
     pub station_waits: HashMap<(ColonistId, ColonistId), super::station_contention::Tally>,
+    /// Colonists already put off work by their day plan.
+    pub off_shift: HashSet<ColonistId>,
     pub followups: Vec<(ColonistId, u32, bool)>,
     /// #676: orders whose last plan held back blocks a new plan could offer.
     pub windowed: std::collections::HashSet<u32>,
@@ -1784,6 +1788,7 @@ impl Camp {
             carried_light_kind: None,
             carried_light_item: None,
             on_caravan: None,
+            day_plan: Default::default(),
         });
         id
     }
@@ -4169,11 +4174,13 @@ impl Camp {
         if self.colonists[i].order.is_some() && std::mem::take(&mut self.colonists[i].asleep) {
             let _ = w.sleep(id, None);
         }
+        self.schedule_step(i, w);
+        let at_work = self.hour_kind(i, w) == super::schedule::HourKind::Work;
         let kind = self.colonists[i].task.as_ref().map(|t| t.kind.clone());
         let busy_defending = matches!(kind, Some(TaskKind::Flee) | Some(TaskKind::Job(JobKey::Defend { .. })));
         // Needs preempt work: starving first, then night.
         // A colonist on routine work eats at HUNGRY too: a builder never idle would otherwise wait for STARVING.
-        let routine = matches!(&kind, Some(TaskKind::Job(key)) if !super::fire_fighting::is_fire_work(key));
+        let routine = !at_work && matches!(&kind, Some(TaskKind::Job(key)) if !super::fire_fighting::is_fire_work(key));
         let hungry = self.colonists[i].hunger < STARVING || (self.colonists[i].hunger < HUNGRY && (kind.is_none() || routine));
         if hungry && !down && !busy_defending && !matches!(kind, Some(TaskKind::Eat)) {
             if let Some(task) = self.plan_eat(i, w, now) {
@@ -4228,6 +4235,9 @@ impl Camp {
 
     /// Whether colonist `i` sleeps now. Night owls keep the other hours: asleep by day, at work by night.
     pub(crate) fn bedtime(&self, i: usize, w: &dyn World) -> bool {
+        if let Some(sleep) = self.scheduled_bedtime(i, w) {
+            return sleep;
+        }
         // WORK_LONGER: the first hours after dusk still count as the working day.
         let dusk = w.day_time().saturating_sub(13_000);
         let night = w.is_night() && dusk >= super::research_effects::work_longer_ticks(self);
@@ -6028,7 +6038,9 @@ impl Camp {
                 continue;
             }
             let job = self.choose_reachable(i, w, now, &mut probe);
-            self.note_station_contention(i, job.as_ref(), now);
+            if !self.off_hours(i, w) {
+                self.note_station_contention(i, job.as_ref(), now);
+            }
             let Some(job) = job else {
                 // Nothing to do: put away what it carries and a tool in hand its profession doesn't
                 // use, so others can have them (armour and its own tools stay with it).
@@ -6272,12 +6284,14 @@ impl Camp {
                 return Some(job.clone());
             }
         }
+        let off = self.off_hours(i, w);
         // FILTH-FL4: cleaning jobs go place by place; the rank never weighs against other work.
         let place = self.rt.board.iter().filter(open).filter_map(super::chores::tidy_rank).min();
         self.rt
             .board
             .iter()
             .filter(open)
+            .filter(|j| !off || self.emergency_job(i, &j.key))
             .filter(|j| !self.queue_excludes(c.id, &j.key))
             .filter(|j| super::chores::tidy_rank(j).is_none_or(|r| Some(r) == place))
             .filter(|j| self.permitted(c, j))

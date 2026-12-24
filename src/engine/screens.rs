@@ -481,7 +481,7 @@ fn go_next(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: Ca
     match next {
         // The same window again (a toggle, an order, a room picked in the rooms table): keep the list where it was.
         Some(to) => {
-            let same = to == from || matches!((from, to), (Screen::Rooms | Screen::Room(_), Screen::Room(_)));
+            let same = to == from || matches!((from, to), (Screen::Rooms | Screen::Room(_), Screen::Room(_)) | (Screen::Schedule { .. }, Screen::Schedule { .. }));
             with_state(|s| s.redraw.push((uuid, camp_id, to, if same { scroll } else { 0 })))
         }
         None => {

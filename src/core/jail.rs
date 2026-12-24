@@ -654,7 +654,7 @@ impl Camp {
                 if want_talk || want_meal {
                     if let Some(wi) = (0..self.colonists.len()).find(|&j| {
                         let c = &self.colonists[j];
-                        is_warden(c) && c.duty.is_none() && !c.asleep && !c.sick && !c.drafted && w.colonist_pos(c.id).is_some()
+                        is_warden(c) && c.duty.is_none() && !c.asleep && !c.sick && !c.drafted && !self.off_hours(j, &*w) && w.colonist_pos(c.id).is_some()
                     }) {
                         let duty = if want_talk { Some(Duty::Talk { prisoner: id, since: now }) } else if MEALS.iter().any(|m| self.stock_for(wi, w, m) > 0) {
                             Some(Duty::Feed { prisoner: id, item: None, since: now })

@@ -907,13 +907,19 @@ impl Camp {
         if self.colonists[i].sick {
             return None;
         }
+        // A work hour is left only in a breakdown; free time is spent playing.
+        let hour = self.hour_kind(i, w);
+        if hour == super::schedule::HourKind::Work && !idle && self.colonists[i].recreation.breakdown.is_none() {
+            return None;
+        }
+        let free_time = idle && hour == super::schedule::HourKind::Leisure;
         if idle && let Some(task) = self.plan_feast(i, w, now) {
             return Some(task);
         }
         // An idle friend takes a waiting meal round, whatever their own meter says.
         let meal_due = |camp: &Camp, p: ColonistId| camp.friend_meal_due(w, i, p, now);
         let round = idle && self.colonists.iter().any(|p| meal_due(self, p.id));
-        if !round && !self.wants_play(i, idle) {
+        if !round && !free_time && !self.wants_play(i, idle) {
             return None;
         }
         let options = self.play_options(i, w);
@@ -921,7 +927,7 @@ impl Camp {
             let pick = pick.clone();
             return self.start_clear_of_hives(i, pick, w, now);
         }
-        if !self.wants_play(i, idle) {
+        if !free_time && !self.wants_play(i, idle) {
             return None;
         }
         let total: u32 = options.iter().map(|o| o.weight).sum();

@@ -56,6 +56,7 @@ fn shipped_native_bindings_preserve_vanilla_melee_ranking() {
 struct Mock {
     /// How often a block was read, and what was put one item to a slot.
     block_reads: std::cell::Cell<u64>,
+    clock_reads: std::cell::Cell<u64>,
     apart: Vec<(String, u32)>,
     /// Pack machines with their own slot and automation rules; `containers` mirrors what they hold.
     machines: HashMap<Pos, craft_pack_tests::PackMachine>,
@@ -562,6 +563,7 @@ impl World for Mock {
         self.time
     }
     fn day_time(&self) -> u64 {
+        self.clock_reads.set(self.clock_reads.get() + 1);
         self.day_time.unwrap_or(self.time % 24_000)
     }
     fn is_night(&self) -> bool {
@@ -5048,6 +5050,7 @@ mod material_data_tests;
 mod material_goods_tests;
 mod furnace_orders_tests;
 mod station_contention_tests;
+mod schedule_tests;
 mod loom_orders_tests;
 mod arcana_orders_tests;
 mod smith_orders_tests;

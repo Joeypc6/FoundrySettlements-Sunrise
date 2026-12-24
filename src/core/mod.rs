@@ -249,6 +249,7 @@ pub mod roads;
 pub mod roof_collapse;
 pub mod rooms;
 pub mod rules;
+pub mod schedule;
 pub mod screens;
 pub mod sculpture;
 pub mod sculpture_materials;
