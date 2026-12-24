@@ -154,6 +154,8 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
         None => hitboxes::resolve_point_hit(event.at, target),
     };
     ray.burning = host.entity(event.projectile).and_then(|proj| proj.is_on_fire(&*host)) == Some(true);
+    let speed = host.entity(event.projectile).and_then(|proj| proj.delta_movement(&*host)).map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
+    ray.force = hitboxes::arrow_force(speed);
     debug::record(target_entity.level(&*host), target, ray);
     record_ray(target_id, ray, Struck::Arrow(event.projectile));
 }

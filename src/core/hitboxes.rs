@@ -71,6 +71,16 @@ pub struct HitRay {
     pub direct: bool,
     /// The projectile was on fire: it burns the struck part too.
     pub burning: bool,
+    /// Share (0..=1) of the weapon's penetration this blow has: below 1 for an arrow from a half-drawn bow.
+    pub force: f32,
+}
+
+/// Blocks per tick at which an arrow pierces with its bow's full penetration.
+const FULL_ARROW_SPEED: f64 = 2.0;
+
+/// The share of its penetration an arrow has at `speed` blocks per tick; an unknown speed counts as full.
+pub fn arrow_force(speed: Option<f64>) -> f32 {
+    speed.filter(|s| s.is_finite() && *s > 0.0).map_or(1.0, |s| (s / FULL_ARROW_SPEED).min(1.0) as f32)
 }
 
 impl HitRay {
@@ -83,6 +93,7 @@ impl HitRay {
             cos_angle: 0.0,
             direct: false,
             burning: false,
+            force: 1.0,
         }
     }
 }
@@ -457,6 +468,7 @@ fn build_hit_ray(boxes: &[PartBox], pose: Pose, l_origin: [f32; 3], l_dir: [f32;
         cos_angle,
         direct: true,
         burning: false,
+        force: 1.0,
     })
 }
 
