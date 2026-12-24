@@ -37,7 +37,7 @@ pub const TAB: TabDef = TabDef::rows(
         for entry in camp.trade.events.log.iter().rev() {
             let day = Txt::Key {
                 key: "ui.foundry_settlements.events_day".into(),
-                args: vec![Txt::lit((entry.at / DAY).to_string())],
+                args: vec![Txt::lit((entry.at / DAY + 1).to_string())],
             };
             let outcome = Txt::key(match entry.outcome {
                 Outcome::Done => "ui.foundry_settlements.events_done",
