@@ -269,9 +269,12 @@ pub fn mark(host: &mut dyn ServerHost, animal: EntityRef, marks: Marks) -> bool 
         return false;
     };
     let kind = crate::engine::kind_of(&*host, animal);
-    if core_tame::forbidden_kind(&kind) || super::def(&*host, &kind).is_none() {
+    if core_tame::forbidden_kind(&kind) {
         return false;
     }
+    let Some(def) = super::def(&*host, &kind) else {
+        return false;
+    };
     let flags = super::table::get(animal.id().get());
     if flags.corpse {
         return false;
@@ -280,7 +283,10 @@ pub fn mark(host: &mut dyn ServerHost, animal: EntityRef, marks: Marks) -> bool 
     if data.corpse.is_some() {
         return false;
     }
-    if marks.tame && (flags.tamed || data.owner.is_some()) {
+    if marks.tame && (flags.tamed || data.owner.is_some() || !def.tameable()) {
+        return false;
+    }
+    if marks.slaughter && !core_herd::may_slaughter(&data, Some(&def)) {
         return false;
     }
     let pos = entity_pos_i32(&*host, animal);
@@ -306,12 +312,14 @@ pub fn mark(host: &mut dyn ServerHost, animal: EntityRef, marks: Marks) -> bool 
         let Some(camp) = camp else {
             return false;
         };
-        if core_herd::mark(camp, uuid, marks) {
-            state.dirty = true;
-            return true;
-        }
-        if marks == Marks::default() {
-            return true;
+        match core_herd::mark(camp, uuid, marks) {
+            core_herd::Marked::Set => {
+                state.dirty = true;
+                return true;
+            }
+            core_herd::Marked::Refused => return false,
+            core_herd::Marked::NoRow if marks == Marks::default() => return true,
+            core_herd::Marked::NoRow => {}
         }
         core_herd::upsert(camp, HerdAnimal { uuid, kind, name, pos, marks, data, ..Default::default() });
         state.dirty = true;

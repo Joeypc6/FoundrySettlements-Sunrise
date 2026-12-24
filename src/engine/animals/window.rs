@@ -228,10 +228,11 @@ pub(crate) fn click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, 
             });
         }
         Click::Animal(AnimalClick::Slaughter { .. }) => {
+            let def = super::def(&*host, &kind_of(&*host, entity));
             with_state(|s| {
                 let caravan = s.camps.iter().any(|c| c.animal_on_caravan(uuid));
                 let Some(row) = find_camp(s, camp_id).filter(|c| data.owner == Some(Owner::Colony(c.colony_id))).and_then(|c| c.herd.iter().find(|a| a.uuid == uuid)) else { return };
-                if (caravan || data.never_butcher) && !row.marks.slaughter {
+                if (caravan || !crate::core::animals::herd::may_slaughter(&data, def.as_ref())) && !row.marks.slaughter {
                     return;
                 }
                 if !row.marks.slaughter && data.bonded.is_some() && !confirm_herd_slaughter(&mut s.herd_slaughter_confirm, camp_id, viewer, uuid, Instant::now()) {

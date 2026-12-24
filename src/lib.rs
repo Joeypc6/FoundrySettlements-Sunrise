@@ -235,6 +235,7 @@ impl Hooks for Mod {
     fn tags_updated(&self, _context: &dyn ReloadContext, event: &mut TagsUpdatedEvent) {
         if matches!(event.cause, TagsUpdateCause::ServerDataLoad { .. }) {
             engine::recipes::invalidate();
+            engine::animals::tame::forget_own_kinds();
         }
     }
 

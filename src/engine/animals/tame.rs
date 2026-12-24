@@ -14,7 +14,7 @@ use mod_api::*;
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 #[derive(Clone)]
 struct Snapshot {
@@ -46,6 +46,9 @@ static SMOKE: OnceLock<ParticleKey> = OnceLock::new();
 static SNAPSHOT: RwLock<Option<Snapshot>> = RwLock::new(None);
 static TRACKED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 static PENDING_BORN: Mutex<Vec<PendingBorn>> = Mutex::new(Vec::new());
+/// Kinds whose own mod tames them, read from the data map once per load.
+static OWN_KINDS: Mutex<Option<Arc<HashSet<String>>>> = Mutex::new(None);
+static ADOPTION: Mutex<Option<core_tame::Adoption>> = Mutex::new(None);
 static RNG_SEQ: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
 
 fn snapshot() -> Snapshot {
@@ -259,6 +262,7 @@ fn tame_entity(
         }
     }
     data.made_persistent |= crate::engine::infest::insects::tamed(host, animal);
+    data.never_butcher |= def.never_butcher();
     keep_persistent(host, animal, &mut data);
     let _ = super::write(host, animal, &data);
     let _ = animal.add_tag(host, TAG_TAMED);
@@ -547,7 +551,7 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
         return None;
     }
     let def = super::def(&*host, event.kind)?;
-    if !is_food_key(&*host, &def, stack.item()) {
+    if handled_by_own_mod(host, entity, &def) || !is_food_key(&*host, &def, stack.item()) {
         return None;
     }
     if locked {
@@ -618,6 +622,9 @@ pub fn attempt(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, i
         return Err(Reason::Refused("not tameable".into()));
     }
     let def = super::def(&*host, &kind).ok_or_else(|| Reason::Refused("not tameable".into()))?;
+    if handled_by_own_mod(host, animal, &def) {
+        return Err(Reason::Refused("its own mod tames it".into()));
+    }
     if !is_food_id(&*host, &def, item) {
         return Err(Reason::Refused("wrong food".into()));
     }
@@ -735,6 +742,7 @@ pub fn baby(host: &mut dyn ServerHost, event: &mut BabyEntitySpawnEvent<'_>) -> 
 }
 
 const OWN_TAME_EVERY: u64 = 100;
+const OWN_TAME_PER_TICK: usize = 4;
 /// Where the game keeps every mod's attachments in an entity's saved data.
 const ATTACHMENTS: &str = "sunrise:attachments";
 
@@ -755,36 +763,69 @@ fn saved_owner(data: &Compound, own: &OwnTaming) -> Option<u128> {
     }
 }
 
-/// #157: an animal its own mod has tamed joins with that owner, so Foundry never tames it a second time.
-fn adopt_own_tamed(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+fn mod_owner(host: &mut dyn ServerHost, animal: EntityRef, def: &AnimalDef) -> Option<u128> {
+    let own = def.own_taming.as_ref()?;
+    animal.nbt(host).and_then(|saved| saved_owner(&saved, own))
+}
+
+fn handled_by_own_mod(host: &mut dyn ServerHost, animal: EntityRef, def: &AnimalDef) -> bool {
+    let owner = mod_owner(host, animal, def);
+    core_tame::own_mod_handles(def, owner)
+}
+
+/// Drops the cached kinds: the data map is read again after a reload.
+pub(crate) fn forget_own_kinds() {
+    *OWN_KINDS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn own_kinds(host: &dyn Host) -> Arc<HashSet<String>> {
+    let mut cached = OWN_KINDS.lock().unwrap_or_else(|e| e.into_inner());
+    cached
+        .get_or_insert_with(|| {
+            let ids = host.entity_type_keys().into_iter().filter_map(|k| k.id(host)).map(|n| n.as_str().to_owned());
+            Arc::new(ids.filter(|id| super::def(host, id).is_some_and(|d| d.own_taming.is_some())).collect())
+        })
+        .clone()
+}
+
+/// Queues the loaded animals of a kind with its own taming in every claim.
+fn scan_own_tamed(host: &dyn Host, level: LevelRef) {
+    let kinds = own_kinds(host);
     let claims = snapshot().claims;
-    let mut found = Vec::new();
-    {
-        let view: &dyn Host = &*host;
-        for (_, claim) in &claims {
-            let [x, y, z] = claim.heart();
-            let r = f64::from((claim.radius.max(0) + 1) * 16);
-            let min = [f64::from(x) - r, f64::from(y) - 64.0, f64::from(z) - r];
-            let max = [f64::from(x) + r, f64::from(y) + 64.0, f64::from(z) + r];
-            let _ = level.visit_entities_in(view, min, max, &mut |e| {
-                if e.is_alive(view) == Some(true)
-                    && let Some(kind) = e.kind(view).and_then(|k| k.id(view)).map(|n| n.as_str().to_owned())
-                    && let Some(def) = super::def(view, &kind).filter(|d| d.own_taming.is_some())
-                    && !found.iter().any(|(seen, _, _): &(EntityRef, String, AnimalDef)| seen.id() == e.id())
-                {
-                    found.push((e, kind, def));
-                }
-                ControlFlow::Continue(())
-            });
-        }
+    let mut adoption = ADOPTION.lock().unwrap_or_else(|e| e.into_inner());
+    adoption.get_or_insert_with(Default::default).scan(&kinds, &claims, |claim, found| {
+        let [x, y, z] = claim.heart();
+        let r = f64::from((claim.radius.max(0) + 1) * 16);
+        let min = [f64::from(x) - r, f64::from(y) - 64.0, f64::from(z) - r];
+        let max = [f64::from(x) + r, f64::from(y) + 64.0, f64::from(z) + r];
+        let _ = level.visit_entities_in(host, min, max, &mut |e| {
+            if e.is_alive(host) == Some(true)
+                && !super::table::get(e.id().get()).tamed
+                && let Some(kind) = e.kind(host).and_then(|k| k.id(host))
+            {
+                found(e.id().get(), kind.as_str());
+            }
+            ControlFlow::Continue(())
+        });
+    });
+}
+
+/// #157: an animal its own mod has tamed joins with that owner, so Foundry never tames it a second time.
+fn adopt_own_tamed(host: &mut dyn ServerHost, now: u64) {
+    let ids = ADOPTION.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|a| a.take(OWN_TAME_PER_TICK)).unwrap_or_default();
+    if ids.is_empty() {
+        return;
     }
-    for (animal, kind, def) in found {
+    let claims = snapshot().claims;
+    for id in ids {
+        let Some(animal) = host.entity(id).filter(|e| e.is_alive(&*host) == Some(true)) else { continue };
+        let Some(kind) = animal.kind(&*host).and_then(|k| k.id(&*host)).map(|n| n.as_str().to_owned()) else { continue };
+        let Some(def) = super::def(&*host, &kind) else { continue };
         let data = super::read(host, animal);
         if !core_tame::own_tame_due(&def, data.as_ref()) || live_flags(&*host, animal).corpse {
             continue;
         }
-        let Some(own) = &def.own_taming else { continue };
-        let Some(player) = animal.nbt(host).and_then(|saved| saved_owner(&saved, own)) else { continue };
+        let Some(player) = mod_owner(host, animal, &def) else { continue };
         let owner = core_tame::choose_owner(player, entity_pos_i32(&*host, animal), &claims);
         let master = match owner {
             Owner::Player(p) => Some(MasterRef::Player(p)),
@@ -793,7 +834,6 @@ fn adopt_own_tamed(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
         tame_entity(host, animal, &kind, &def, owner, master, Some(player), now, false);
         if let Some(mut data) = super::read(host, animal) {
             data.own_tamed = true;
-            data.never_butcher = !def.corpse();
             let _ = super::write(host, animal, &data);
         }
     }
@@ -838,7 +878,8 @@ pub fn force_tame(host: &mut dyn ServerHost, animal: EntityRef, player: PlayerRe
         return false;
     }
     let flags = live_flags(&*host, animal);
-    if flags.corpse {
+    let def = super::def(&*host, &kind).unwrap_or_default();
+    if flags.corpse || handled_by_own_mod(host, animal, &def) {
         return false;
     }
     let claims = try_with_state(|s| s.camps.iter().map(|c| (c.colony_id, Claim::of(c))).collect::<Vec<_>>())
@@ -850,7 +891,6 @@ pub fn force_tame(host: &mut dyn ServerHost, animal: EntityRef, player: PlayerRe
         Owner::Colony(_) => None,
     };
     let now = game_time(&*host);
-    let def = super::def(&*host, &kind).unwrap_or_default();
     tame_entity(host, animal, &kind, &def, owner, master, Some(player.uuid()), now, true);
     true
 }
@@ -973,8 +1013,9 @@ pub(super) fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut
     }
 
     if now % OWN_TAME_EVERY == 0 {
-        adopt_own_tamed(host, level, now);
+        scan_own_tamed(&*host, level);
     }
+    adopt_own_tamed(host, now);
 
     let check_undead = !settings.tamed_undead_burn && now % 2 == 0;
     let check_orders = now % core_tame::REVENGE_STEP_TICKS == 0;
@@ -1104,6 +1145,8 @@ pub(super) fn reset() {
     *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = None;
     *TRACKED.lock().unwrap_or_else(|e| e.into_inner()) = None;
     PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *ADOPTION.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    forget_own_kinds();
 }
 
 #[cfg(test)]

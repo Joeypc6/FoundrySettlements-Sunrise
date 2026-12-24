@@ -1,46 +1,96 @@
 # Animals (#362 rows 116-127, 134, 135; hunger #42; the replay of the #830 egg and shorn-sheep fixes; the animal window
-# items left from #364; miners and nests from #395), dot-sourced by the maintainer's game driver in -Mode scenario.
-# Fresh world, op player, window of at least 854x480. At most 10 minutes. Screenshots named `look-*` must be looked at.
+# items left from #364; miners and nests from #395; the reload, cooldown and mob-rule cases of the A1, T1 and M1
+# recipes), dot-sourced by the maintainer's game driver in -Mode scenario. Fresh flat world, op player.
+# Three runs, one per part, each within 10 minutes: $env:ANIMALS_PART = 1 (by hand and the window, the default),
+# 2 (colonist work), 3 (reload, taming rules, mob rules). Screenshots named `look-*` must be looked at.
+# The game is muted: taming, window, shearing and zombie sounds are not checked here.
 
+$part = if ($env:ANIMALS_PART) { $env:ANIMALS_PART } else { '1' }
 $evidence = Join-Path $PSScriptRoot '../evidence/animals-362'
 New-Item -ItemType Directory -Force $evidence | Out-Null
-$checks = [ordered]@{}
 $chest = '-6 100 -6'
 
+$names = @{
+    '1' = '116 a cow is tameable by data', '117 a knocked-out animal is downed', '117 it wakes by itself',
+        '120 sneak with food tames a cow for the player', '364 the window gives the cow to the colony',
+        '364 the Herd row opens that animal', '124 the window marks and unmarks slaughter', '364 the stick opens the window on a wolf',
+        '364 a given wolf keeps its health', '364 bones do not re-tame a colony wolf', '364 one press does not release',
+        '364 the second press releases the cat', '364 a stack is loaded onto the donkey', '364 and unloaded again',
+        '126 an animal can be trained', '127 an animal can bond', '134 a spawn switch is saved', '134 behaviour is set live'
+    '2' = '118 a killed animal stays as a body', '119 the cook butchers it into the stockpile', '123 the colony cow is brought into the pasture',
+        '121 the handler tames a marked cow', '122 the handler milks the colony cow', '122 the handler shears the sheep', '362 no new shear job while the sheep is bare',
+        '362 the handler collects a fresh egg with hauling off', '125 the downed animal is carried to the bed', '124 a colonist kills the marked animal',
+        '135 an animal grazes', '135 the handler fills the trough', '42 the starved animal eats again', '395 the miner digs the mine', '395 and leaves the nest'
+    '3' = 'M1 the creeper default is neutral', 'M1 a player rule is refused', 'M1 natural zombies stop', 'M1 summon and egg still spawn',
+        'T1 a hand-tamed cow', 'T1 a wolf tamed by bone is adopted', 'T1 a calf of tamed cows is born tame', 'T1 the cooldown refuses and keeps the food',
+        'T1 lightning does not convert a tamed pig', 'T1 a tamed zombie does not burn', 'T1 tamed_undead_burn lets it burn', 'T1 a tamed zombie does not despawn',
+        'T1 release drops the tame', 'A1 kill bypasses the knock-out', 'A1 an animal bed wakes twice as fast', 'M1 a neutral zombie does not attack',
+        'M1 a hit provokes it', 'M1 the provocation expires', 'M1 a harmless zombie does not attack', 'A1 downed survives a reload',
+        'T1 tamed survives a reload', 'M1 the rule survives a reload', 'M1 default restores vanilla'
+}
+if (-not $names.ContainsKey($part)) { throw "ANIMALS_PART must be 1, 2 or 3, not $part" }
+$checks = [ordered]@{}
+foreach ($n in $names[$part]) { $checks[$n] = $false }
+
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
+function Text([string] $c) { (Cmd $c).chat -join ' ' }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Close-Screen { Ctl close | Out-Null; Ctl wait 10 | Out-Null }
-function Read-Data([string] $what) { try { (Cmd "data get $what").chat -join ' ' } catch { "$_" } }
-function Tagged([string] $tag, [string] $path) { Read-Data "entity @e[tag=$tag,limit=1] $path" }
-function Exists([string] $selector) { try { (Cmd "execute if entity $selector").chat -join ' ' -match 'passed' } catch { $false } }
-function Is-Block([string] $pos, [string] $block) { try { (Cmd "execute if block $pos $block").chat -join ' ' -match 'passed' } catch { $false } }
+function Count-Of([string] $selector) {
+    try { $answer = Text "execute if entity $selector" } catch { if ("$_" -match 'Test failed') { return 0 }; throw }
+    if ($answer -notmatch 'count: (\d+)') { throw "No count in: $answer" }
+    [int] $Matches[1]
+}
+# These three fail on a missing entity, so an absent animal never passes a "not tagged" check.
+function Tagged([string] $tag, [string] $path) { Text "data get entity @e[tag=$tag,limit=1] $path" }
+function Animal-Data([string] $tag) {
+    $answer = Tagged $tag '"sunrise:attachments".foundry_settlements.animal.json'
+    $at = $answer.IndexOf('[B;')
+    if ($at -lt 0) { throw "No animal data: $answer" }
+    $bytes = [byte[]] @($answer.Substring($at + 3) -split ',' | ForEach-Object { (([int] ($_ -replace '[^\d-]')) + 256) % 256 })
+    [Text.Encoding]::UTF8.GetString($bytes)
+}
+function Owner-Of([string] $tag) { if ((Animal-Data $tag) -match '"owner":\{"(Colony|Player)"') { $Matches[1] } else { '' } }
+function Food-Of([string] $tag) {
+    if ((Animal-Data $tag) -notmatch '"food":([0-9.eE+-]+)') { throw "No food value for $tag" }
+    [double] $Matches[1]
+}
 function Chest-Count([string] $item) {
     $total = 0
-    foreach ($entry in [regex]::Matches((Read-Data "block $chest"), "\{[^{}]*`"minecraft:$item`"[^{}]*\}")) {
+    foreach ($entry in [regex]::Matches((Text "data get block $chest"), "\{[^{}]*`"minecraft:$item`"[^{}]*\}")) {
         if ($entry.Value -match 'count: (\d+)') { $total += [int] $Matches[1] }
     }
     $total
 }
+function Item-Count([string] $item) {
+    try { [int] (Cmd "clear @s minecraft:$item 0").result } catch { if ("$_" -match 'No items were found') { 0 } else { throw } }
+}
+function Said([string] $pattern) { [regex]::Matches("$(Ctl messages 20)", $pattern).Count }
 function Beside([double] $x, [double] $z) { Cmd "tp @s $x 100 $($z - 2) 0 30" | Out-Null; Ctl wait 10 | Out-Null }
-function Animal([string] $command) { $answer = Say "foundry animal $command"; Note "animal ${command}: $answer"; $answer }
-function Press([string] $button) { $answer = Say "foundry debug press $button"; Note "press ${button}: $answer"; $answer -match 'Pressed' }
+function Animal([string] $command) { Say "foundry animal $command" }
+function Press([string] $button) { Say "foundry debug press $button" | Out-Null; Ctl wait 10 | Out-Null }
 function Summon([string] $kind, [double] $x, [double] $z, [string] $tag, [string] $extra = '') {
     Cmd "summon minecraft:$kind $x 100 $z {Tags:[`"$tag`"]$extra}" | Out-Null
     Ctl wait 5 | Out-Null
 }
 function Use-On([string] $type, [switch] $Sneak) {
     $near = @((Ctl entities 6 "minecraft:$type" | ConvertFrom-Json).entities | Sort-Object distance)
-    if (-not $near.Count) { Note "no $type near"; return }
+    if (-not $near.Count) { throw "No $type within reach" }
     Ctl look-at entity $near[0].id | Out-Null
     if ($Sneak) { Ctl key shift down | Out-Null; Ctl wait 5 | Out-Null }
     Ctl interact-entity $near[0].id | Out-Null
     Ctl wait 10 | Out-Null
     if ($Sneak) { Ctl key shift up | Out-Null }
 }
-function Hold([string] $item) { if ($item) { Cmd "item replace entity @s weapon.mainhand with minecraft:$item 16" | Out-Null } else { Try-Cmd 'clear @s' } }
-function Wait-Until([int] $polls, [scriptblock] $done) {
-    foreach ($poll in 1..$polls) { if (& $done) { return $true }; Ctl wait 20 | Out-Null }
-    $false
+function Hold([string] $item) {
+    if ($item) { Cmd "item replace entity @s weapon.mainhand with minecraft:$item 16" | Out-Null }
+    else { try { Cmd 'clear @s' | Out-Null } catch { if ("$_" -notmatch 'No items were found') { throw } } }
+    Ctl wait 5 | Out-Null
+}
+function Run-Group([string] $name, [int] $need, [scriptblock] $body) {
+    if ((Seconds-Left) -lt $need) { Note "group $name not run, $([int] (Seconds-Left)) s left"; return }
+    try { & $body } catch { Note "group $name stopped: $_" }
+    finally { try { Ctl key shift up | Out-Null; Ctl close | Out-Null } catch { Note "group $name cleanup: $_" } }
 }
 
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'difficulty easy', 'effect give @s minecraft:resistance 600 4 true', 'effect give @s minecraft:regeneration 600 4 true', 'gamemode creative') { Try-Cmd $c }
@@ -49,240 +99,542 @@ Ctl wait 40 | Out-Null
 foreach ($y in 100, 104) { Try-Cmd "fill -30 $y -30 30 $($y + 3) 30 minecraft:air" }
 Try-Cmd 'fill -30 99 -30 30 99 30 minecraft:stone'
 Try-Cmd 'kill @e[type=minecraft:item]'
-
-# The pasture, fenced, with a sheep and a chicken in it.
-foreach ($wall in '-17 100 -5 -9 100 -5', '-17 100 3 -9 100 3', '-17 100 -4 -17 100 2', '-9 100 -4 -9 100 2') { Cmd "fill $wall minecraft:oak_fence" | Out-Null }
-Cmd 'setblock -9 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
-Cmd 'fill -16 99 -4 -10 99 2 minecraft:grass_block' | Out-Null
-Cmd "setblock $chest minecraft:chest" | Out-Null
-$stock = 'shears', 'bucket 4', 'wheat 64', 'bread 32', 'stone_pickaxe', 'iron_axe'
-for ($slot = 0; $slot -lt $stock.Count; $slot++) { Cmd "item replace block $chest container.$slot with minecraft:$($stock[$slot])" | Out-Null }
-Cmd 'setblock -4 100 8 foundry_settlements:butcher_table' | Out-Null
-
 Go 0.5 100 0.5 0 0
 Say 'foundry found AnimalTest' | Out-Null
-Say 'foundry learn outpost' | Out-Null
-$names = @()
-foreach ($i in 1..3) {
-    $joined = Say 'foundry recruit'
-    if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
-    $names += $Matches[1]
-}
-foreach ($n in $names) { Say "foundry priority $n haul 0" | Out-Null }
-Say "foundry priority $($names[0]) ranch 1" | Out-Null
-Say "foundry priority $($names[1]) cook 1" | Out-Null
-Say "foundry priority $($names[2]) mine 1" | Out-Null
-Say "foundry skill set $($names[0]) ranch 20" | Out-Null
-Say "foundry zone stockpile $chest $chest" | Out-Null
-Say 'foundry zone pasture -16 100 -4 -10 100 2' | Out-Null
-foreach ($rule in 'player_tame_skill 20', 'tame_revenge_percent 0', 'animal_downed_seconds 15', 'animal_death_down_percent 0', 'animal_low_health_down_percent 0') { Say "foundry config $rule" | Out-Null }
+foreach ($rule in 'player_tame_skill 20', 'tame_revenge_percent 0', 'animal_downed_seconds 15', 'animal_death_down_percent 0', 'animal_low_health_down_percent 0', 'animal_bonding false') { Say "foundry config $rule" | Out-Null }
 
-# Row 116: what the data says about a cow.
-Summon 'cow' 20 0 't_down' ',NoAI:1b'
-Beside 20 0
-$checks['116 a cow is tameable by data'] = (Animal 'info') -match 'tameable true'
+if ($part -eq '1') {
+    Run-Group '116-117 knock out and wake' 60 {
+        Summon 'cow' 20 0 't_down' ',NoAI:1b'
+        Beside 20 0
+        $checks['116 a cow is tameable by data'] = (Animal 'info') -match 'tameable true'
+        Animal 'down' | Out-Null
+        Ctl wait 20 | Out-Null
+        $checks['117 a knocked-out animal is downed'] = (Tagged 't_down' 'Tags') -match 'foundry\.downed'
+        Evidence-Shot 'look-117-downed'
+        $checks['117 it wakes by itself'] = $checks['117 a knocked-out animal is downed'] -and (Wait-Until { (Tagged 't_down' 'Tags') -notmatch 'foundry\.downed' } 800 20)
+    }
 
-# Row 117: knocked down, lies, wakes.
-Animal 'down' | Out-Null
-Ctl wait 20 | Out-Null
-$checks['117 knocked-out animal is downed'] = (Tagged 't_down' 'Tags') -match 'foundry\.downed'
-Evidence-Shot 'look-117-downed'
-$checks['117 it wakes by itself'] = Wait-Until 30 { -not ((Tagged 't_down' 'Tags') -match 'foundry\.downed') }
+    # Animals are tamed outside the claim, so they are the player's and the window can give them.
+    Cmd 'tp @s 90 101 -10' | Out-Null
+    Ctl wait 60 | Out-Null
+    Cmd 'fill 84 99 -20 96 99 -4 minecraft:stone' | Out-Null
+    Run-Group '120 and 364 cow' 90 {
+        Cmd 'tp @s 90 101 -10' | Out-Null
+        Ctl wait 40 | Out-Null
+        Summon 'cow' 90 -8 't_hand' ',NoAI:1b'
+        Beside 90 -8
+        Hold 'wheat'
+        Use-On 'cow' -Sneak
+        $checks['120 sneak with food tames a cow for the player'] = ((Tagged 't_hand' 'Tags') -match 'foundry\.tamed') -and (Owner-Of 't_hand') -eq 'Player'
+        Hold ''
+        Use-On 'cow'
+        foreach ($scale in 2, 3) {
+            Ctl options-set guiScale $scale | Out-Null
+            Ctl wait 20 | Out-Null
+            Evidence-Shot "look-364-animal-window-scale$scale"
+        }
+        Ctl options-set guiScale 2 | Out-Null
+        Press 'GiveToColony'
+        Close-Screen
+        $checks['364 the window gives the cow to the colony'] = (Owner-Of 't_hand') -eq 'Colony' -and (Say 'foundry animals') -match '\(cow\) \[tamed'
+        Cmd 'tp @e[tag=t_hand] 20 100 -10' | Out-Null
+    }
 
-# Rows 118 and 119: the body stays, the cook butchers it into the stockpile.
-Summon 'cow' -2 12 't_corpse' ',NoAI:1b'
-Try-Cmd 'damage @e[tag=t_corpse,limit=1] 100 minecraft:mob_attack'
-Ctl wait 40 | Out-Null
-$checks['118 a killed animal stays as a body'] = Exists '@e[tag=t_corpse]'
-Beside -2 12
-Evidence-Shot 'look-118-corpse'
-$checks['119 the cook butchers it at the table'] = Wait-Until 60 { (Chest-Count 'beef') -gt 0 }
+    # The given cow is the only colony animal, so the first Herd row is that cow.
+    Run-Group '364 Herd row' 60 {
+        if ((Owner-Of 't_hand') -ne 'Colony') { throw 'The cow was not given to the colony' }
+        Beside 20 -10
+        Say 'foundry menu herd' | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot 'look-42-herd-page'
+        Press 'Open 4'
+        Press 'SetMaster 1'
+        $mine = (Animal-Data 't_hand') -match '"master":\{"Player"'
+        Press 'SetMaster 0'
+        $checks['364 the Herd row opens that animal'] = $mine -and (Animal-Data 't_hand') -notmatch '"master":\{'
+        Press 'Slaughter'
+        $marked = (Say 'foundry animals') -match '\(cow\) \[[^\]]*mark:slaughter'
+        Press 'Slaughter'
+        $checks['124 the window marks and unmarks slaughter'] = $marked -and (Say 'foundry animals') -notmatch 'mark:slaughter'
+    }
 
-# Row 120 and the #364 window by right-click: tame by hand, open, give to the colony.
-Summon 'cow' 20 -10 't_hand' ',NoAI:1b'
-Beside 20 -10
-Hold 'wheat'
-Use-On 'cow' -Sneak
-$checks['120 sneak with food tames a cow'] = (Tagged 't_hand' 'Tags') -match 'foundry\.tamed'
-Hold ''
-Use-On 'cow'
-foreach ($scale in 2, 3) {
-    Ctl options-set guiScale $scale | Out-Null
-    Ctl wait 20 | Out-Null
-    Evidence-Shot "look-364-animal-window-scale$scale"
-}
-Ctl options-set guiScale 2 | Out-Null
-$checks['364 right-click opens the window and Give to colony works'] = Press 'GiveToColony'
-Close-Screen
-$checks['364 the given cow is in the herd'] = (Say 'foundry animals') -match '\(minecraft:cow\)|\(cow\)'
+    Run-Group '364 wolf' 60 {
+        Cmd 'tp @s 90 101 -14' | Out-Null
+        Ctl wait 40 | Out-Null
+        Summon 'wolf' 90 -16 't_wolf' ',NoAI:1b'
+        Beside 90 -16
+        Animal 'tame' | Out-Null
+        if ((Owner-Of 't_wolf') -ne 'Player') { throw 'The wolf is not the player''s' }
+        $before = Tagged 't_wolf' 'Health'
+        Hold 'stick'
+        Use-On 'wolf'
+        Evidence-Shot 'look-364-stick-window'
+        Press 'GiveToColony'
+        Close-Screen
+        $checks['364 the stick opens the window on a wolf'] = (Owner-Of 't_wolf') -eq 'Colony'
+        Ctl wait 20 | Out-Null
+        $after = Tagged 't_wolf' 'Health'
+        Note "wolf health before: $before after: $after"
+        $strong = $before -match ': ([0-9.]+)f' -and [double] $Matches[1] -ge 20
+        $checks['364 a given wolf keeps its health'] = $strong -and ($after -replace '^.*data: ') -eq ($before -replace '^.*data: ')
+        Cmd 'tp @e[tag=t_wolf] 20 100 10' | Out-Null
+        Beside 20 10
+        Hold 'bone'
+        foreach ($try in 1..8) { Use-On 'wolf' }
+        $checks['364 bones do not re-tame a colony wolf'] = (Owner-Of 't_wolf') -eq 'Colony'
+    }
 
-# The window by command stick, on a wolf that keeps its strength after the hand-over.
-Summon 'wolf' 20 10 't_wolf' ',NoAI:1b'
-Beside 20 10
-Animal 'tame' | Out-Null
-Hold 'stick'
-Use-On 'wolf'
-Evidence-Shot 'look-364-stick-window'
-$checks['364 the stick opens the window'] = Press 'GiveToColony'
-Close-Screen
-Ctl wait 20 | Out-Null
-$health = Tagged 't_wolf' 'Health'
-Note $health
-$checks['364 a given wolf keeps its health'] = $health -match '\b(3\d|40)(\.\d+)?f?\b'
-Hold 'bone'
-Use-On 'wolf'
-$checks['364 a bone does not re-tame a colony wolf'] = (Say 'foundry animals') -match 'wolf\) \[tamed'
-Hold ''
+    Run-Group '364 release' 45 {
+        Summon 'cat' 20 20 't_cat' ',NoAI:1b'
+        Beside 20 20
+        Animal 'tame' | Out-Null
+        if ((Owner-Of 't_cat') -ne 'Colony') { throw 'The cat is not the colony''s' }
+        Hold 'stick'
+        Use-On 'cat'
+        Press 'Release'
+        $checks['364 one press does not release'] = (Owner-Of 't_cat') -eq 'Colony'
+        Press 'Release'
+        Ctl wait 20 | Out-Null
+        $checks['364 the second press releases the cat'] = (Owner-Of 't_cat') -eq '' -and (Tagged 't_cat' 'Tags') -notmatch 'foundry\.tamed'
+    }
 
-# Give and release on a cat.
-Summon 'cat' 20 20 't_cat' ',NoAI:1b'
-Beside 20 20
-Animal 'tame' | Out-Null
-Hold 'stick'
-Use-On 'cat'
-Press 'Release' | Out-Null
-$checks['364 release after the second press'] = Press 'Release'
-Ctl wait 20 | Out-Null
-$checks['364 the released cat is wild again'] = -not ((Tagged 't_cat' 'Tags') -match 'foundry\.tamed')
-Close-Screen
-Hold ''
+    Run-Group '364 donkey pack, 126, 127' 60 {
+        Summon 'donkey' -20 20 't_donkey' ',NoAI:1b,Tame:1b,ChestedHorse:1b'
+        Beside -20 20
+        Animal 'tame' | Out-Null
+        Hold ''
+        Cmd 'item replace entity @s hotbar.0 with minecraft:stick' | Out-Null
+        Cmd 'item replace entity @s hotbar.1 with minecraft:bread 16' | Out-Null
+        Ctl wait 5 | Out-Null
+        Ctl select 1 | Out-Null
+        Use-On 'donkey'
+        Press 'PackLoad 1'
+        Evidence-Shot 'look-364-donkey-pack'
+        $checks['364 a stack is loaded onto the donkey'] = (Item-Count 'bread') -eq 0 -and (Animal-Data 't_donkey') -match '"pack_key":[1-9]'
+        Press 'PackUnload 0'
+        $checks['364 and unloaded again'] = $checks['364 a stack is loaded onto the donkey'] -and (Item-Count 'bread') -eq 16
+        Close-Screen
 
-# A donkey pack: a stack goes on and comes off.
-Summon 'donkey' 14 20 't_donkey' ',NoAI:1b,Tame:1b,ChestedHorse:1b'
-Beside 14 20
-Animal 'tame' | Out-Null
-Hold ''
-Cmd 'give @s minecraft:bread 16' | Out-Null
-Hold 'stick'
-Use-On 'donkey'
-$loaded = Press 'PackLoad'
-Ctl wait 20 | Out-Null
-Evidence-Shot 'look-364-donkey-pack'
-$checks['364 a stack is loaded onto the donkey'] = $loaded -and ((Tagged 't_donkey' 'Items') -match 'minecraft:')
-$unloaded = Press 'PackUnload'
-Ctl wait 20 | Out-Null
-$checks['364 and unloaded again'] = $unloaded -and -not ((Tagged 't_donkey' 'Items') -match 'minecraft:')
-Close-Screen
-Hold ''
+        $trained = [regex]::Match((Animal-Data 't_donkey'), '"training":\[[^\]]*\]').Value
+        Animal 'train obedience' | Out-Null
+        $now = [regex]::Match((Animal-Data 't_donkey'), '"training":\[[^\]]*\]').Value
+        $checks['126 an animal can be trained'] = $trained -ne '' -and $now -ne $trained
+        $unbonded = (Animal-Data 't_donkey') -notmatch '"bonded":\{'
+        Animal 'bond' | Out-Null
+        $checks['127 an animal can bond'] = $unbonded -and (Animal-Data 't_donkey') -match '"bonded":\{'
+        Use-On 'donkey'
+        Evidence-Shot 'look-126-127-window'
+    }
 
-# Row 121: the handler tames a marked animal.
-Summon 'cow' 8 10 't_mark' ',NoAI:1b'
-Beside 8 10
-Animal 'mark tame' | Out-Null
-$checks['121 the handler tames a marked cow'] = Wait-Until 60 { (Tagged 't_mark' 'Tags') -match 'foundry\.tamed' }
-
-# Row 122 and the replay of #830: the handler alone collects the egg; the shorn sheep gets no new shear job.
-Summon 'sheep' -14 -2 't_sheep'
-Summon 'chicken' -12 0 't_chick'
-$checks['122 the handler shears the sheep'] = Wait-Until 60 { (Tagged 't_sheep' 'Sheared') -match '1b' }
-Ctl wait 200 | Out-Null
-$roster = Say 'foundry roster'
-Note $roster
-$checks['362 no new shear job for the bare sheep'] = -not ($roster -match 'Passed|Shear')
-Try-Cmd 'data merge entity @e[tag=t_chick,limit=1] {EggLayTime:20}'
-$checks['362 the handler collects the egg with hauling off'] = Wait-Until 60 { (Chest-Count 'egg') -gt 0 }
-
-# Row 123: a colony animal outside the pen is brought in.
-Summon 'cow' -5 -2 't_pen'
-Beside -5 -2
-Animal 'tame' | Out-Null
-Hold ''
-Use-On 'cow'
-Press 'GiveToColony' | Out-Null
-Close-Screen
-$checks['123 the colony cow is roped into the pasture'] = Wait-Until 60 { Exists '@e[tag=t_pen,x=-16,y=99,z=-4,dx=6,dy=2,dz=6]' }
-Say 'foundry menu pens' | Out-Null
-Ctl wait 20 | Out-Null
-Evidence-Shot 'look-123-pens-page'
-Close-Screen
-
-# Row 124 and the slaughter mark from the window: the Herd page opens the given cow's own window.
-Say 'foundry menu herd' | Out-Null
-Ctl wait 20 | Out-Null
-Evidence-Shot 'look-42-herd-page'
-$checks['364 the Herd row opens the animal window'] = Press 'Open 4'
-$checks['124 slaughter from the window'] = Press 'Slaughter'
-Close-Screen
-$herd = Say 'foundry animals'
-Note $herd
-if ($herd -notmatch 'mark:slaughter') {
-    Say 'foundry menu herd' | Out-Null
-    Ctl wait 20 | Out-Null
-    Press 'Open 4' | Out-Null
-    Press 'Slaughter' | Out-Null
-    Close-Screen
-    $herd = Say 'foundry animals'
-}
-$count = ([regex]::Matches($herd, '\[tamed')).Count
-$checks['124 the herd lists the mark'] = $herd -match 'mark:slaughter'
-$checks['124 the marked animal is killed by a colonist'] = Wait-Until 60 {
-    $now = Say 'foundry animals'
-    (([regex]::Matches($now, '\[tamed')).Count -lt $count) -or -not ($now -match 'mark:slaughter')
+    Run-Group '134 saved rules' 20 {
+        Say 'foundry config mob minecraft:zombie spawn natural off' | Out-Null
+        $checks['134 a spawn switch is saved'] = (Say 'foundry config mob minecraft:zombie') -match 'natural=off'
+        Say 'foundry config mob minecraft:zombie behaviour harmless' | Out-Null
+        $checks['134 behaviour is set live'] = (Say 'foundry config mob minecraft:zombie') -match 'behaviour=harmless'
+        Say 'foundry config mob minecraft:zombie behaviour default' | Out-Null
+        Say 'foundry config mob minecraft:zombie spawn natural default' | Out-Null
+    }
 }
 
-# Row 125: a knocked-out colony animal is carried to an animal bed.
-Cmd 'setblock 6 100 -8 foundry_settlements:animal_bed' | Out-Null
-Summon 'pig' 10 -8 't_rescue' ',NoAI:1b'
-Beside 10 -8
-Animal 'tame' | Out-Null
-Hold 'stick'
-Use-On 'pig'
-Press 'GiveToColony' | Out-Null
-Close-Screen
-Hold ''
-Say 'foundry config animal_downed_seconds 120' | Out-Null
-Beside 10 -8
-Animal 'down' | Out-Null
-$checks['125 the downed animal is carried to the bed'] = Wait-Until 45 { Exists '@e[tag=t_rescue,x=5,y=99,z=-9,dx=2,dy=2,dz=2]' }
-Evidence-Shot 'look-125-on-bed'
+if ($part -eq '2') {
+    # The pasture, fenced, with a chest of tools and feed and a butcher table.
+    foreach ($wall in '-17 100 -5 -9 100 -5', '-17 100 3 -9 100 3', '-17 100 -4 -17 100 2', '-9 100 -4 -9 100 2') { Cmd "fill $wall minecraft:oak_fence" | Out-Null }
+    Cmd 'setblock -9 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
+    Cmd 'fill -16 99 -4 -10 99 2 minecraft:grass_block' | Out-Null
+    Cmd "setblock $chest minecraft:chest" | Out-Null
+    $stock = 'shears', 'bucket 4', 'wheat 64', 'bread 32', 'stone_pickaxe', 'iron_axe'
+    for ($slot = 0; $slot -lt $stock.Count; $slot++) { Cmd "item replace block $chest container.$slot with minecraft:$($stock[$slot])" | Out-Null }
+    Cmd 'setblock -4 100 8 foundry_settlements:butcher_table' | Out-Null
+    Say 'foundry learn outpost' | Out-Null
+    $crew = @()
+    foreach ($i in 1..3) {
+        $joined = Say 'foundry recruit'
+        if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+        $crew += $Matches[1]
+    }
+    foreach ($n in $crew) { Say "foundry priority $n haul 0" | Out-Null }
+    Say "foundry priority $($crew[0]) ranch 1" | Out-Null
+    Say "foundry priority $($crew[1]) cook 1" | Out-Null
+    Say "foundry priority $($crew[2]) mine 1" | Out-Null
+    Say "foundry skill set $($crew[0]) ranch 20" | Out-Null
+    Say "foundry zone stockpile $chest $chest" | Out-Null
+    Say 'foundry zone pasture -16 100 -4 -10 100 2' | Out-Null
 
-# Rows 126 and 127: training and bonding, by the test commands, seen in the window.
-Beside 8 10
-$checks['126 an animal can be trained'] = (Animal 'train obedience') -match 'Done'
-$checks['127 an animal can bond'] = (Animal 'bond') -match 'Done'
-Hold ''
-Use-On 'cow'
-Evidence-Shot 'look-126-127-window'
-Close-Screen
+    Run-Group '118-119 body and butcher' 90 {
+        Summon 'cow' -2 12 't_corpse' ',NoAI:1b'
+        $beef = Chest-Count 'beef'
+        Cmd 'damage @e[tag=t_corpse,limit=1] 100 minecraft:mob_attack' | Out-Null
+        Ctl wait 10 | Out-Null
+        $checks['118 a killed animal stays as a body'] = (Tagged 't_corpse' 'Tags') -match 'foundry\.corpse'
+        Beside -2 12
+        Evidence-Shot 'look-118-corpse'
+        $checks['119 the cook butchers it into the stockpile'] = Wait-Until { (Chest-Count 'beef') -gt $beef } 1200 40
+    }
 
-# Row 134: mob rules.
-Say 'foundry config mob minecraft:zombie spawn natural off' | Out-Null
-$rule = Say 'foundry config mob minecraft:zombie'
-Note $rule
-$checks['134 a spawn switch is saved'] = $rule -match 'natural=off'
-Say 'foundry config mob minecraft:zombie behaviour harmless' | Out-Null
-$checks['134 behaviour is set live'] = (Say 'foundry config mob minecraft:zombie') -match 'behaviour=harmless'
-Say 'foundry config mob minecraft:zombie behaviour default' | Out-Null
-Say 'foundry config mob minecraft:zombie spawn natural default' | Out-Null
+    Run-Group '123 into the pasture' 80 {
+        Summon 'cow' -5 -2 't_pen'
+        Beside -5 -2
+        Animal 'tame' | Out-Null
+        $inside = '@e[tag=t_pen,x=-16,y=99,z=-4,dx=6,dy=2,dz=6]'
+        if ((Owner-Of 't_pen') -ne 'Colony' -or (Count-Of $inside)) { throw 'The cow is not a colony cow outside the pasture' }
+        $checks['123 the colony cow is brought into the pasture'] = Wait-Until { (Count-Of $inside) -eq 1 } 1200 40
+        Say 'foundry menu pens' | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot 'look-123-pens-page'
+    }
 
-# Row 135 and #42: a starving cow shows as such; the handler fills the trough from the stores and it grazes.
-Say 'foundry config animal_hunger_percent 500' | Out-Null
-Cmd 'setblock -15 100 1 foundry_settlements:feed_trough' | Out-Null
-Cmd 'setblock -11 100 1 minecraft:short_grass' | Out-Null
-$wheat = Chest-Count 'wheat'
-Cmd 'tp @s @e[tag=t_pen,limit=1]' | Out-Null
-Ctl wait 10 | Out-Null
-Animal 'food 0' | Out-Null
-Say 'foundry menu herd' | Out-Null
-Ctl wait 20 | Out-Null
-Evidence-Shot 'look-135-42-herd-page-starving'
-Close-Screen
-Say 'foundry menu pens' | Out-Null
-Ctl wait 20 | Out-Null
-Evidence-Shot 'look-42-pens-page-hungry'
-Close-Screen
-$checks['135 the handler fills the trough'] = Wait-Until 60 { (Chest-Count 'wheat') -lt $wheat }
-$checks['135 an animal grazes the grass'] = Wait-Until 30 { -not (Is-Block '-11 100 1' 'minecraft:short_grass') }
+    Run-Group '121 marked cow' 80 {
+        Summon 'cow' 8 10 't_mark'
+        Cmd 'tp @s @e[tag=t_mark,limit=1]' | Out-Null
+        Animal 'mark tame' | Out-Null
+        $checks['121 the handler tames a marked cow'] = Wait-Until { (Tagged 't_mark' 'Tags') -match 'foundry\.tamed' -and (Owner-Of 't_mark') -eq 'Colony' } 1200 40
+    }
 
-# #395: a miner works a mine zone but leaves the nest in it.
-Cmd 'fill 8 100 -20 11 100 -18 minecraft:stone' | Out-Null
-Cmd 'setblock 10 100 -19 minecraft:infested_stone' | Out-Null
-Say 'foundry zone mine 8 100 -20 11 100 -18' | Out-Null
-$checks['395 the miner digs the mine'] = Wait-Until 60 { -not (Is-Block '8 100 -20' 'minecraft:stone') }
-Ctl wait 200 | Out-Null
-$checks['395 and leaves the nest'] = Is-Block '10 100 -19' 'minecraft:infested_stone'
-Note (Say 'foundry roster')
+    Run-Group '122 milk' 60 {
+        $checks['122 the handler milks the colony cow'] = Wait-Until { (Chest-Count 'milk_bucket') -gt 0 } 1200 40
+    }
 
-Say 'foundry config animal_hunger_percent 100' | Out-Null
+    Run-Group '122 and 362 shear and egg' 120 {
+        Summon 'sheep' -14 -2 't_sheep' ',NoAI:1b'
+        Summon 'chicken' -12 0 't_chick'
+        $checks['122 the handler shears the sheep'] = Wait-Until { (Tagged 't_sheep' 'Sheared') -match '\b1b' } 1200 40
+        if ($checks['122 the handler shears the sheep']) {
+            $quiet = $true
+            foreach ($poll in 1..30) {
+                Ctl wait 20 | Out-Null
+                $roster = (Cmd 'foundry roster').chat -join ' | '
+                if ($roster -notmatch $crew[0]) { throw "The roster does not list the handler: $roster" }
+                if ($roster -match 'Passed|Shear a sheep' -or (Tagged 't_sheep' 'Sheared') -notmatch '\b1b') { Note "poll ${poll}: $roster"; $quiet = $false; break }
+            }
+            $checks['362 no new shear job while the sheep is bare'] = $quiet
+        }
+        $eggs = Chest-Count 'egg'
+        Cmd 'data merge entity @e[tag=t_chick,limit=1] {EggLayTime:20}' | Out-Null
+        $checks['362 the handler collects a fresh egg with hauling off'] = Wait-Until { (Chest-Count 'egg') -gt $eggs } 1200 40
+    }
+
+    Run-Group '125 carried to bed' 60 {
+        Cmd 'setblock 6 100 -8 foundry_settlements:animal_bed' | Out-Null
+        Summon 'pig' 10 -8 't_rescue'
+        Cmd 'tp @s @e[tag=t_rescue,limit=1]' | Out-Null
+        Animal 'tame' | Out-Null
+        Say 'foundry config animal_downed_seconds 120' | Out-Null
+        Animal 'down' | Out-Null
+        $onBed = '@e[tag=t_rescue,x=5,y=99,z=-9,dx=2,dy=2,dz=2]'
+        if ((Owner-Of 't_rescue') -ne 'Colony' -or (Count-Of $onBed)) { throw 'The pig is not a colony pig away from the bed' }
+        $checks['125 the downed animal is carried to the bed'] = Wait-Until { (Count-Of $onBed) -eq 1 -and (Tagged 't_rescue' 'Tags') -match 'foundry\.downed' } 900 20
+        Evidence-Shot 'look-125-on-bed'
+    }
+
+    # With no cook at work the body stays, so the kill is seen on the marked animal itself.
+    Run-Group '124 slaughter' 80 {
+        Say "foundry priority $($crew[1]) cook 0" | Out-Null
+        Summon 'cow' 4 4 't_kill' ',NoAI:1b'
+        Beside 4 4
+        Animal 'tame' | Out-Null
+        if ((Tagged 't_kill' 'Tags') -match 'foundry\.corpse') { throw 'The cow is already dead' }
+        Animal 'mark slaughter' | Out-Null
+        $checks['124 a colonist kills the marked animal'] = Wait-Until { (Tagged 't_kill' 'Tags') -match 'foundry\.corpse' } 1200 40
+    }
+
+    Run-Group '135 and 42 hunger' 90 {
+        Say 'foundry config animal_hunger_percent 500' | Out-Null
+        $grow = 'fill -16 100 -4 -10 100 2 minecraft:short_grass replace minecraft:air'
+        function Eaten { if ((Text $grow) -match 'filled (\d+)') { [int] $Matches[1] } else { 0 } }
+        Cmd 'tp @s @e[tag=t_pen,limit=1]' | Out-Null
+        Animal 'food 0' | Out-Null
+        $starved = Food-Of 't_pen'
+        Eaten | Out-Null
+        $full = (Eaten) -eq 0
+        $checks['135 an animal grazes'] = $full -and (Wait-Until { (Eaten) -gt 0 } 600 40)
+        Say 'foundry menu herd' | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot 'look-135-42-herd-page'
+        Close-Screen
+        Say 'foundry menu pens' | Out-Null
+        Ctl wait 20 | Out-Null
+        Evidence-Shot 'look-42-pens-page'
+        Close-Screen
+        $wheat = Chest-Count 'wheat'
+        Cmd 'setblock -15 100 1 foundry_settlements:feed_trough' | Out-Null
+        Cmd 'tp @s -15 100 -1' | Out-Null
+        Hold ''
+        $checks['135 the handler fills the trough'] = Wait-Until {
+            Ctl interact -15 100 1 | Out-Null
+            Ctl wait 10 | Out-Null
+            (Said 'Feed trough: [1-9]\d*/') -gt 0 -and (Chest-Count 'wheat') -lt $wheat
+        } 1200 40
+        $checks['42 the starved animal eats again'] = $starved -lt 0.01 -and (Wait-Until { (Food-Of 't_pen') -gt $starved } 600 40)
+    }
+
+    # #395: a miner works a mine zone but leaves the nest in it.
+    Run-Group '395 mine' 70 {
+        Cmd 'fill 8 100 -20 11 100 -18 minecraft:stone' | Out-Null
+        Cmd 'setblock 10 100 -19 minecraft:infested_stone' | Out-Null
+        if ((Block 10 100 -19).block -notmatch 'infested_stone') { throw 'No nest' }
+        $cells = @(foreach ($x in 8..11) { foreach ($z in -20..-18) { if ($x -ne 10 -or $z -ne -19) { "$x $z" } } })
+        Say 'foundry zone mine 8 100 -20 11 100 -18' | Out-Null
+        $checks['395 the miner digs the mine'] = Wait-Until {
+            foreach ($cell in $cells) { $x, $z = $cell -split ' '; if ((Block $x 100 $z).block -notmatch 'minecraft:air') { return $false } }
+            $true
+        } 1200 40
+        Ctl wait 200 | Out-Null
+        $checks['395 and leaves the nest'] = $checks['395 the miner digs the mine'] -and (Block 10 100 -19).block -match 'infested_stone'
+        Say 'foundry roster' | Out-Null
+    }
+}
+
+if ($part -eq '3') {
+    function Health { if ((Text 'data get entity @s Health') -notmatch ': ([0-9.]+)f') { throw 'No health' }; [double] $Matches[1] }
+    # The lowest health seen over `ticks`, sampled often enough that healing cannot hide a hit.
+    function Lowest([int] $ticks) {
+        $low = Health
+        for ($spent = 0; $spent -lt $ticks; $spent += 10) { Ctl wait 10 | Out-Null; $low = [math]::Min($low, (Health)) }
+        $low
+    }
+    function Downed([string] $tag) { (Tagged $tag 'Tags') -match 'foundry\.downed' }
+    function Game-Time { [long] (Cmd 'time query gametime').result }
+    function Beside-Mob {
+        if ((Tagged 't_mob' 'Pos') -notmatch '\[(-?[0-9.]+)d, (-?[0-9.]+)d, (-?[0-9.]+)d\]') { throw 'No zombie position' }
+        Cmd "tp @s $($Matches[1]) 100 $([double] $Matches[3] - 1.5)" | Out-Null
+        Ctl wait 5 | Out-Null
+    }
+    function Punch {
+        Beside-Mob
+        $zombie = @((Ctl entities 4 minecraft:zombie | ConvertFrom-Json).entities | Sort-Object distance)[0]
+        if (-not $zombie) { throw 'No zombie in reach to punch' }
+        Ctl attack $zombie.id | Out-Null
+    }
+    function Fire([string] $tag) { if ((Tagged $tag 'Fire') -notmatch ': (-?\d+)s') { throw "No Fire value for $tag" }; [int] $Matches[1] }
+
+    Run-Group 'M1 guards' 20 {
+        $checks['M1 the creeper default is neutral'] = (Say 'foundry config mob minecraft:creeper') -match 'behaviour=neutral, spawn: natural=on, spawner=on, event=on'
+        try { Say 'foundry config mob minecraft:player behaviour harmless' | Out-Null } catch { $checks['M1 a player rule is refused'] = "$_" -match 'cannot be changed' }
+    }
+
+    # On the superflat ground at night, away from the pad; other night monsters prove that spawning runs.
+    Run-Group 'M1 spawn switch' 90 {
+        Say 'foundry config mob minecraft:zombie spawn natural off' | Out-Null
+        Cmd 'tp @s 60 -60 60' | Out-Null
+        Ctl wait 60 | Out-Null
+        Try-Cmd 'kill @e[type=minecraft:zombie]'
+        Cmd 'time set 18000' | Out-Null
+        Cmd 'gamerule spawn_mobs true' | Out-Null
+        Ctl wait 600 | Out-Null
+        $others = (Count-Of '@e[type=minecraft:skeleton]') + (Count-Of '@e[type=minecraft:spider]') + (Count-Of '@e[type=minecraft:creeper]')
+        $zombies = Count-Of '@e[type=minecraft:zombie]'
+        Cmd 'gamerule spawn_mobs false' | Out-Null
+        Note "night spawns: $others other monsters, $zombies zombies"
+        $checks['M1 natural zombies stop'] = $others -ge 5 -and $zombies -eq 0
+        Cmd 'summon minecraft:zombie 63 -60 60 {NoAI:1b}' | Out-Null
+        $summoned = Count-Of '@e[type=minecraft:zombie]'
+        Hold 'zombie_spawn_egg'
+        Ctl interact 60 -61 62 up | Out-Null
+        Ctl wait 20 | Out-Null
+        $checks['M1 summon and egg still spawn'] = $summoned -eq $zombies + 1 -and (Count-Of '@e[type=minecraft:zombie]') -eq $summoned + 1
+    }
+    try { Cmd 'gamerule spawn_mobs false' | Out-Null } catch { Note "setup: $_" }
+    foreach ($kind in 'zombie', 'skeleton', 'spider', 'creeper', 'slime', 'enderman', 'witch') { Try-Cmd "kill @e[type=minecraft:$kind]" }
+    Try-Cmd 'time set 1000'
+    Cmd 'tp @s 0 101 0' | Out-Null
+    Ctl wait 60 | Out-Null
+    Say 'foundry config mob minecraft:zombie spawn natural default' | Out-Null
+
+    Run-Group 'T1 hand, bone and born tame' 90 {
+        Summon 'cow' 2 0 't_tame' ',NoAI:1b'
+        Beside 2 0
+        Hold 'wheat'
+        Use-On 'cow' -Sneak
+        $checks['T1 a hand-tamed cow'] = (Tagged 't_tame' 'Tags') -match 'foundry\.tamed'
+        Summon 'wolf' 14 -10 't_bone' ',NoAI:1b'
+        Beside 14 -10
+        Hold 'bone'
+        foreach ($try in 1..30) {
+            if ((Tagged 't_bone' 'Tags') -match 'foundry\.tamed') { break }
+            Use-On 'wolf'
+        }
+        $checks['T1 a wolf tamed by bone is adopted'] = Wait-Until { (Tagged 't_bone' 'Tags') -match 'foundry\.tamed' } 200 20
+        foreach ($parent in @(@('t_dad', 0), @('t_mum', 2))) {
+            Summon 'cow' $parent[1] 18 $parent[0]
+            Cmd "tp @s @e[tag=$($parent[0]),limit=1]" | Out-Null
+            Animal 'tame' | Out-Null
+        }
+        Hold 'wheat'
+        Cmd 'tp @s 1 100 16' | Out-Null
+        Ctl wait 40 | Out-Null
+        foreach ($cow in @((Ctl entities 6 minecraft:cow | ConvertFrom-Json).entities)) {
+            Ctl look-at entity $cow.id | Out-Null
+            Ctl interact-entity $cow.id | Out-Null
+            Ctl wait 10 | Out-Null
+        }
+        $calf = '@e[type=minecraft:cow,tag=!t_dad,tag=!t_mum,tag=!t_tame,limit=1]'
+        $born = Wait-Until { (Count-Of $calf) -eq 1 } 600 20
+        $checks['T1 a calf of tamed cows is born tame'] = $born -and (Text "data get entity $calf Tags") -match 'foundry\.tamed'
+    }
+
+    # Survival, so that a refused attempt that ate the food would show.
+    Run-Group 'T1 cooldown' 45 {
+        try {
+            Say 'foundry config player_tame_skill 0' | Out-Null
+            Cmd 'gamemode survival' | Out-Null
+            foreach ($i in 0..3) {
+                $x = -12 - 9 * ($i % 2)
+                $z = -12 - 9 * [math]::Floor($i / 2)
+                Summon 'horse' $x $z "t_horse$i" ',NoAI:1b'
+                Beside $x $z
+                Hold 'apple'
+                $lost = Said 'Horse was not won over'
+                Use-On 'horse' -Sneak
+                if ((Said 'Horse was not won over') -le $lost) { continue }
+                $left = Item-Count 'apple'
+                Use-On 'horse' -Sneak
+                $checks['T1 the cooldown refuses and keeps the food'] = $left -lt 16 -and (Item-Count 'apple') -eq $left -and (Said 'Horse is not ready to be tamed again yet') -gt 0
+                break
+            }
+        } finally {
+            Cmd 'gamemode creative' | Out-Null
+            Say 'foundry config player_tame_skill 20' | Out-Null
+        }
+    }
+
+    # A wild pig beside the tamed one proves that lightning converts here.
+    Run-Group 'T1 lightning' 30 {
+        Summon 'pig' -10 8 't_zap' ',NoAI:1b'
+        Beside -10 8
+        Animal 'tame' | Out-Null
+        foreach ($effect in 'resistance', 'fire_resistance') { Cmd "effect give @e[tag=t_zap] minecraft:$effect 30 4 true" | Out-Null }
+        Summon 'pig' -22 8 't_wild' ',NoAI:1b'
+        Cmd 'summon minecraft:lightning_bolt -10 100 8' | Out-Null
+        Cmd 'summon minecraft:lightning_bolt -22 100 8' | Out-Null
+        Ctl wait 40 | Out-Null
+        $checks['T1 lightning does not convert a tamed pig'] = (Count-Of '@e[tag=t_zap,type=minecraft:pig]') -eq 1 -and (Count-Of '@e[type=minecraft:zombified_piglin]') -eq 1
+        Try-Cmd 'kill @e[type=minecraft:zombified_piglin]'
+    }
+
+    # A wild zombie in the same sun is the control for burning and for despawning.
+    Run-Group 'T1 undead' 45 {
+        try {
+            Cmd 'time set 6000' | Out-Null
+            Summon 'zombie' 20 -8 't_dead' ',NoAI:1b'
+            Beside 20 -8
+            Animal 'tame' | Out-Null
+            Summon 'zombie' 20 -22 't_sun' ',NoAI:1b'
+            Ctl wait 80 | Out-Null
+            $checks['T1 a tamed zombie does not burn'] = (Fire 't_sun') -gt 0 -and (Fire 't_dead') -le 0
+            Say 'foundry config tamed_undead_burn true' | Out-Null
+            Ctl wait 80 | Out-Null
+            $checks['T1 tamed_undead_burn lets it burn'] = (Fire 't_dead') -gt 0
+            Say 'foundry config tamed_undead_burn false' | Out-Null
+            Cmd 'time set 18000' | Out-Null
+            Summon 'zombie' 24 -22 't_gone' ',NoAI:1b'
+            Cmd 'difficulty peaceful' | Out-Null
+            Ctl wait 60 | Out-Null
+            $checks['T1 a tamed zombie does not despawn'] = (Count-Of '@e[tag=t_gone]') -eq 0 -and (Count-Of '@e[tag=t_dead]') -eq 1
+        } finally {
+            Cmd 'difficulty easy' | Out-Null
+            Try-Cmd 'kill @e[type=minecraft:zombie]'
+            Try-Cmd 'time set 1000'
+        }
+    }
+
+    Run-Group 'T1 release' 20 {
+        Cmd 'tp @s @e[tag=t_mum,limit=1]' | Out-Null
+        if ((Tagged 't_mum' 'Tags') -notmatch 'foundry\.tamed') { throw 'The cow is not tamed' }
+        Animal 'release' | Out-Null
+        $checks['T1 release drops the tame'] = (Tagged 't_mum' 'Tags') -notmatch 'foundry\.tamed' -and (Owner-Of 't_mum') -eq ''
+    }
+
+    Run-Group 'A1 kill and bed' 60 {
+        try {
+            Say 'foundry config animal_death_down_percent 100' | Out-Null
+            Summon 'cow' 24 8 't_hit' ',NoAI:1b'
+            Summon 'cow' 24 16 't_cmd' ',NoAI:1b'
+            Cmd 'damage @e[tag=t_hit,limit=1] 100 minecraft:mob_attack' | Out-Null
+            Cmd 'kill @e[tag=t_cmd]' | Out-Null
+            Ctl wait 10 | Out-Null
+            $checks['A1 kill bypasses the knock-out'] = (Downed 't_hit') -and ((Count-Of '@e[tag=t_cmd]') -eq 0 -or -not (Downed 't_cmd'))
+        } finally { Say 'foundry config animal_death_down_percent 0' | Out-Null }
+        Say 'foundry config animal_downed_seconds 20' | Out-Null
+        Cmd 'setblock 26 100 -2 foundry_settlements:animal_bed' | Out-Null
+        Summon 'cow' 26.5 -1.5 't_bed' ',NoAI:1b'
+        Summon 'cow' 26.5 24 't_floor' ',NoAI:1b'
+        $start = @{}
+        $slept = @{}
+        foreach ($cow in @(@('t_bed', -1.5), @('t_floor', 24))) {
+            Beside 26.5 $cow[1]
+            $start[$cow[0]] = Game-Time
+            Animal 'down' | Out-Null
+            if (-not (Downed $cow[0])) { throw "$($cow[0]) is not downed" }
+        }
+        $null = Wait-Until {
+            foreach ($tag in 't_bed', 't_floor') { if (-not $slept[$tag] -and -not (Downed $tag)) { $slept[$tag] = (Game-Time) - $start[$tag] } }
+            $slept.Count -eq 2
+        } 600 10
+        Note "ticks downed: bed $($slept['t_bed']), floor $($slept['t_floor'])"
+        $checks['A1 an animal bed wakes twice as fast'] = $slept.Count -eq 2 -and $slept['t_bed'] -le 300 -and $slept['t_floor'] -ge 360
+    }
+
+    Run-Group 'M1 neutral and harmless' 100 {
+        try {
+            Cmd 'time set 18000' | Out-Null
+            Say 'foundry config mob minecraft:zombie behaviour neutral' | Out-Null
+            Cmd 'tp @s 0.5 100 -22 0 20' | Out-Null
+            Cmd 'gamemode survival' | Out-Null
+            Try-Cmd 'effect clear @s'
+            Cmd 'effect give @s minecraft:instant_health 1 4' | Out-Null
+            Hold ''
+            Summon 'zombie' 0.5 -20 't_mob' ',PersistenceRequired:1b'
+            $checks['M1 a neutral zombie does not attack'] = (Lowest 600) -ge 20
+            Punch
+            $checks['M1 a hit provokes it'] = (Lowest 100) -lt 20
+            Cmd 'setblock 0 104 -26 minecraft:stone' | Out-Null
+            Cmd 'tp @s 0.5 105 -25.5' | Out-Null
+            Ctl wait 700 | Out-Null
+            Cmd 'effect give @s minecraft:instant_health 1 4' | Out-Null
+            Beside-Mob
+            $checks['M1 the provocation expires'] = $checks['M1 a hit provokes it'] -and (Lowest 200) -ge 20
+            Say 'foundry config mob minecraft:zombie behaviour harmless' | Out-Null
+            Punch
+            $checks['M1 a harmless zombie does not attack'] = $checks['M1 a hit provokes it'] -and (Lowest 200) -ge 20
+        } finally {
+            Cmd 'gamemode creative' | Out-Null
+            Try-Cmd 'kill @e[type=minecraft:zombie]'
+            Try-Cmd 'time set 1000'
+        }
+    }
+
+    Run-Group 'reload' 75 {
+        Say 'foundry config mob minecraft:zombie behaviour harmless' | Out-Null
+        Say 'foundry config animal_downed_seconds 120' | Out-Null
+        Summon 'cow' -26 12 't_keep' ',NoAI:1b'
+        Beside -26 12
+        Animal 'tame' | Out-Null
+        Summon 'cow' -26 24 't_reload'
+        Beside -26 24
+        Animal 'down' | Out-Null
+        Ctl wait 20 | Out-Null
+        if (-not (Downed 't_reload') -or (Owner-Of 't_keep') -ne 'Colony') { throw 'Nothing to reload' }
+        $lay = (Tagged 't_reload' 'Pos') -replace '^.*data: '
+        Ctl pause | Out-Null
+        Ctl wait 10 | Out-Null
+        Ctl click-button 'Save and Quit' | Out-Null
+        Ctl wait-for screen title --timeout 60 | Out-Null
+        Ctl open $world | Out-Null
+        Ctl wait-ready 90 | Out-Null
+        Cmd 'tp @s -26 100 21' | Out-Null
+        Ctl wait 200 | Out-Null
+        Evidence-Shot 'look-117-downed-after-reload'
+        $checks['A1 downed survives a reload'] = (Downed 't_reload') -and ((Tagged 't_reload' 'Pos') -replace '^.*data: ') -eq $lay
+        $checks['T1 tamed survives a reload'] = (Tagged 't_keep' 'Tags') -match 'foundry\.tamed' -and (Owner-Of 't_keep') -eq 'Colony'
+        $checks['M1 the rule survives a reload'] = (Say 'foundry config mob minecraft:zombie') -match 'behaviour=harmless, spawn: natural=on, spawner=on, event=on'
+        Say 'foundry config mob minecraft:zombie behaviour default' | Out-Null
+        $checks['M1 default restores vanilla'] = (Say 'foundry config mob minecraft:zombie') -match 'behaviour=vanilla'
+    }
+}
+
+try {
+    foreach ($rule in 'animal_hunger_percent 100', 'animal_bonding true') { Say "foundry config $rule" | Out-Null }
+} catch { Note "cleanup: $_" }
 foreach ($k in $checks.Keys) { Note ("ANIMALS $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)

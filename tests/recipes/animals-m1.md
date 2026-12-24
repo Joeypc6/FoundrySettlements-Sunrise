@@ -1,5 +1,7 @@
 # ANIMALS M1: mob rules (FEATURES row 134, spec 9A)
 
+Scripted: `tests/pc/animals-362.ps1` with `$env:ANIMALS_PART=3` covers 1, 2, 3.1 to 3.4, 4 and 5. The creeper of 3.5 is by hand.
+
 One game, 10 minutes at most, op player. The .smod is named in the lane's report.
 
 Note: M1 implements per-mob behaviour (`vanilla`, `neutral`, `harmless`) and per-reason-group spawn switches (`natural`, `spawner`, `event`) from the `foundry_settlements:mob_rules` data map overlaid with saved `/foundry config mob ...` overrides, plus runtime provoked tracking and the 10-tick target driver.

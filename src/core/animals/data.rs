@@ -300,6 +300,11 @@ impl AnimalDef {
     pub fn hostile(&self) -> Option<bool> {
         self.hostile
     }
+
+    /// #157: a creature its own mod befriends and that leaves no body (the fairy) is never slaughtered.
+    pub fn never_butcher(&self) -> bool {
+        self.own_taming.is_some() && !self.corpse()
+    }
 }
 
 /// Decodes one `foundry_settlements:animal` JSON value, calling `on_err` when refused whole.
