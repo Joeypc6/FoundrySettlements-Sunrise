@@ -227,14 +227,18 @@ Go 0.5 118 -24 0 35
 # The tick time counts only with raiders at the camp: they start up to a hundred blocks off.
 $kinds = '^foundry_settlements:(amazon|amazonchief|amazonspearman|archerbarbarian|archermummy|archerpirate|barbarian|chiefbarbarian|chiefpirate|mummy|norsemenarcher|norsemenchief|pharao|pirate|shieldmaiden)$'
 $near = 0
+$said = -1
 $march = [Diagnostics.Stopwatch]::StartNew()
 while ($near -lt 4 -and $march.Elapsed.TotalSeconds -lt 120) {
     Ctl wait 40 | Out-Null
-    $near = @((Ctl entities 48 | ConvertFrom-Json).entities | Where-Object { $_.type -match $kinds }).Count
+    $all = @((Ctl entities 200 | ConvertFrom-Json).entities | Where-Object { $_.type -match $kinds })
+    $away = @($all | ForEach-Object { [math]::Sqrt([math]::Pow($_.pos[0] - 0.5, 2) + [math]::Pow($_.pos[2] - 0.5, 2)) } | Sort-Object)
+    $near = @($away | Where-Object { $_ -lt 40 }).Count
+    if ([int] ($march.Elapsed.TotalSeconds / 15) -ne $said) { $said = [int] ($march.Elapsed.TotalSeconds / 15); Note "march $([int] $march.Elapsed.TotalSeconds) s: $($all.Count) raiders seen, $near within 40 blocks, nearest $(if ($away) { [int] $away[0] } else { '-' }), farthest $(if ($away) { [int] $away[-1] } else { '-' })" }
 }
 Ctl wait 100 | Out-Null
 $tick = (Cmd 'tick query').chat -join ' '
-Note "$near raiders within 48 blocks of the camera after $([int] $march.Elapsed.TotalSeconds) s"
+Note "$near raiders within 40 blocks of the camp after $([int] $march.Elapsed.TotalSeconds) s"
 Note $tick
 Evidence-Shot '06-raid-24'
 Try-Cmd 'gamemode creative'
