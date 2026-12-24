@@ -1,6 +1,7 @@
 use super::*;
 use crate::core::camp::DirectOrder;
 use crate::core::jobs::JobKey;
+use crate::core::permissions::Rank;
 use crate::core::schedule::{Change, DayPlan, EXHAUSTED, HOURS, HourKind, Preset, RESTED, hour_of};
 use crate::core::screens::{self, Click, Live, Screen};
 use crate::core::ui::build::{self, Targets};
@@ -237,6 +238,20 @@ fn a_downed_colonist_is_rescued_in_free_time() {
 }
 
 #[test]
+fn a_hurt_colonist_keeps_to_bed_rest_in_a_work_hour() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    ordinary_bed(&mut m, [3, 64, 3]);
+    at_hour(&mut m, 12);
+    camp.colonists[0].day_plan = all_day(HourKind::Work);
+    m.health.insert(camp.colonists[0].id, (4.0, 20.0));
+    assert!(run(&mut camp, &mut m, 400, |c, _| c.colonists[0].sick
+        && c.colonists[0].asleep));
+    run(&mut camp, &mut m, 100, |_, _| false);
+    assert!(camp.colonists[0].asleep, "{}", camp.colonists[0].status);
+}
+
+#[test]
 fn a_drafted_colonist_ignores_its_sleep_hour() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
@@ -298,6 +313,11 @@ fn a_click_paints_an_hour_and_needs_the_right_of_work_priorities() {
         })
     );
     let (_, t) = open(&camp, PLANS);
+    assert_eq!(
+        build::resolve(&t, cell(0, 3).with_scroll(1)),
+        Some(paint.clone()),
+        "scrolled rows"
+    );
     press(&mut camp, FRIEND, &t, cell(1, 3), false);
     assert!(camp.colonists[1].day_plan.is_clear());
     let owner = camp.owner;
