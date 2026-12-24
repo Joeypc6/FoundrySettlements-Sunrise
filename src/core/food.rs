@@ -6,6 +6,8 @@ use super::rules::Rules;
 use super::thoughts::{DAY, DEFAULT_MULT, ThoughtDef};
 use super::Line;
 use crate::line;
+use std::collections::BTreeMap;
+use std::sync::RwLock;
 
 /// Colonist hunger drain per tick when `food_rebalance` is enabled (60 hunger/day -> ~2-3 meals/day).
 pub const HUNGER_PER_TICK_REBALANCED: f32 = 60.0 / 24_000.0;
@@ -141,7 +143,7 @@ pub fn colonist_nutrition(item: &str, rebalance: bool) -> Option<f32> {
     if let Some(n) = super::infest::jelly::nutrition(item) {
         return Some(n as f32);
     }
-    let f = def(item)?;
+    let Some(f) = def(item) else { return other_food(item).map(|(n, _)| n) };
     if !f.colonist_edible {
         return None;
     }
@@ -163,7 +165,25 @@ pub fn is_prepared(item: &str) -> bool {
     if super::infest::jelly::nutrition(item).is_some() {
         return true;
     }
-    def(item).is_some_and(|f| f.colonist_edible && !f.raw)
+    def(item).map_or_else(|| other_food(item).is_some(), |f| f.colonist_edible && !f.raw)
+}
+
+/// Items with a food component and no row here: (food points, saturation). A plain meal each.
+static OTHER_FOOD: RwLock<BTreeMap<String, (f32, f32)>> = RwLock::new(BTreeMap::new());
+
+fn other_food(item: &str) -> Option<(f32, f32)> {
+    OTHER_FOOD.read().unwrap_or_else(|e| e.into_inner()).get(item).copied()
+}
+
+/// Records the food components of the registered items; an item with a row here keeps it.
+pub fn learn_foods(foods: impl IntoIterator<Item = (String, f32, f32)>) {
+    let mut known = OTHER_FOOD.write().unwrap_or_else(|e| e.into_inner());
+    for (item, nutrition, saturation) in foods {
+        let own = def(&item).is_some() || super::infest::jelly::nutrition(&item).is_some() || OTHER_FOODS.iter().any(|(id, ..)| *id == item);
+        if !own && nutrition > 0.0 {
+            known.insert(item, (nutrition, saturation));
+        }
+    }
 }
 
 /// Meals or snacks a colonist keeps in its pack.
@@ -200,7 +220,7 @@ pub fn portion(item: &str, rebalance: bool) -> Option<(f32, f32)> {
     if let Some(f) = def(item) {
         return Some(if rebalance { (f.nutrition, f.saturation) } else { (f.vanilla_nutrition, f.vanilla_saturation) });
     }
-    OTHER_FOODS.iter().find(|(id, ..)| *id == item).map(|(_, n, s)| (*n, *s))
+    OTHER_FOODS.iter().find(|(id, ..)| *id == item).map(|(_, n, s)| (*n, *s)).or_else(|| other_food(item))
 }
 
 /// How readily a colonist eats a carried `item`: 0 stock food, 1 treats, 2 only when starving.

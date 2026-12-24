@@ -70,6 +70,31 @@ pub fn publish(host: &mut dyn ServerHost, rules: &Rules) {
     }
 }
 
+/// Teaches the food table every registered item with a food component.
+pub fn learn_foods(host: &mut dyn ServerHost) {
+    let foods: Vec<(String, f32, f32)> = host
+        .item_keys()
+        .into_iter()
+        .filter_map(|key| {
+            let (nutrition, saturation) = food_points(&host.item_default_component(key, "minecraft:food")?)?;
+            Some((key.id(&*host)?.to_owned(), nutrition, saturation))
+        })
+        .collect();
+    core::learn_foods(foods);
+}
+
+/// Food points and saturation of a `minecraft:food` component value.
+fn food_points(food: &Tag) -> Option<(f32, f32)> {
+    let Tag::Compound(food) = food else { return None };
+    let number = |key: &str| match food.get(&JavaString::from(key))? {
+        Tag::Int(n) => Some(*n as f32),
+        Tag::Float(bits) => Some(f32::from_bits(*bits)),
+        Tag::Double(bits) => Some(f64::from_bits(*bits) as f32),
+        _ => None,
+    };
+    Some((number("nutrition")?, number("saturation").unwrap_or(0.0)))
+}
+
 /// Sends the current food rebalance flags to a newly logged-in player.
 pub fn sync_player(host: &mut dyn ServerHost, player_uuid: u128) {
     let cfg = *SERVER_CFG.lock().unwrap_or_else(|e| e.into_inner());
@@ -145,4 +170,20 @@ pub fn tooltip(host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
 pub(crate) fn snapshot_for_test() -> (bool, bool) {
     let c = *SERVER_CFG.lock().unwrap_or_else(|e| e.into_inner());
     (c.rebalance, c.affects_player)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_food_component_gives_its_points_and_saturation() {
+        let food = Tag::Compound(Compound::from([
+            (JavaString::from("nutrition"), Tag::Int(7)),
+            (JavaString::from("saturation"), Tag::Float(4.5_f32.to_bits())),
+        ]));
+        assert_eq!(food_points(&food), Some((7.0, 4.5)));
+        assert_eq!(food_points(&Tag::Compound(Compound::new())), None);
+        assert_eq!(food_points(&Tag::Int(7)), None);
+    }
 }

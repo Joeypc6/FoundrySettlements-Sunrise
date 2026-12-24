@@ -184,6 +184,7 @@ impl Hooks for Mod {
     }
 
     fn server_starting(&self, host: &mut dyn ServerHost, _event: &mut ServerStartingEvent) {
+        engine::food::learn_foods(host);
         mod_api::if_installed!(host, ae2, {
             engine::ae2::ensure_registered();
         });
