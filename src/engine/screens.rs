@@ -373,6 +373,9 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
                     *live.stock.entry(k).or_default() += v;
                 }
             }
+            if let Screen::Butcher(table) = screen {
+                live.nearby_stock = crate::core::ui::butcher::nearby_stock(&camp, &w, table);
+            }
             if screen == Screen::Stock {
                 live.stock_entries = crate::core::stock::aggregate(&camp, &w, true);
             } else if screen == Screen::Trade {

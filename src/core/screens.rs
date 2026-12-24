@@ -280,6 +280,8 @@ pub struct Live {
     pub inventory: Vec<(ColonistId, Vec<(String, u32)>)>,
     /// The stockpile's contents.
     pub stock: Counts,
+    /// Meat, hides and bones near the open butcher table.
+    pub nearby_stock: Counts,
     /// The land on the way of the caravan being formed.
     pub caravan_route: Vec<super::caravan::Terrain>,
     pub research_stock: Vec<u32>,

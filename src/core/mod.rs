@@ -1214,9 +1214,8 @@ pub trait World {
     fn clear_block(&mut self, _pos: Pos, _id: &str) -> Result<(), Reason> {
         Err(Reason::Refused("clearing unsupported".into()))
     }
-    /// Drops what a body wore and held at `at`: the garments (named when tainted) and the stacks kept
-    /// under `key` (`gear` lists them). `Err` when the world cannot, and everything stays where it is.
-    fn spill_gear(&mut self, _key: u128, _at: Pos, _apparel: &[garments::Garment], _gear: &[corpses::Gear]) -> Result<(), Reason> {
+    /// Drops a body's garments and the stacks under `key` at `at`; on `Err` what did not land stays (`Unloaded`: all of it).
+    fn spill_gear(&mut self, _key: u128, _at: Pos, _apparel: &mut Vec<garments::Garment>, _gear: &[corpses::Gear]) -> Result<(), Reason> {
         Err(Reason::Refused("dropping unsupported".into()))
     }
     /// The particles and chime of a revival at `pos`.

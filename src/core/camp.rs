@@ -1116,6 +1116,9 @@ pub struct Camp {
     /// Where a body's things fell; haulers look there however far it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub body_piles: Vec<Pos>,
+    /// Things off bodies that have not landed yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_drops: Vec<super::corpses::PendingDrop>,
     /// Bodies in bags: out of the colony, not buried.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bagged: Vec<super::net_cells::Bagged>,
@@ -1476,6 +1479,7 @@ impl Camp {
             grave_spots: Default::default(),
             burials: Vec::new(),
             body_piles: Vec::new(),
+            pending_drops: Vec::new(),
             bagged: Vec::new(),
             wardrobe: Vec::new(),
             limbo: Vec::new(),
