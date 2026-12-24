@@ -166,6 +166,10 @@ impl Hooks for Mod {
         engine::lights::visuals(host, event);
     }
 
+    fn compute_fog_color(&self, host: &dyn ClientHost, event: &mut ComputeFogColorEvent<'_>) {
+        engine::lights::fog_color(host, event);
+    }
+
     fn item_expire(&self, host: &mut dyn ServerHost, event: &mut ItemExpireEvent) {
         engine::infest::item_expire(host, event);
         engine::ae2::item_expire(host, event);

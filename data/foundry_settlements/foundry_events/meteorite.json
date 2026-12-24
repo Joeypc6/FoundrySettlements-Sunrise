@@ -1,7 +1,7 @@
 {
   "category": "good",
   "weight": 0.5,
-  "cooldown_days": 360,
+  "cooldown_days": 60,
   "dimensions": ["minecraft:overworld"],
   "letter": {
     "key": "message.foundry_settlements.event_meteorite",

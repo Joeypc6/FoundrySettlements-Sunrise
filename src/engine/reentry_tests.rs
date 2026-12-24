@@ -1503,6 +1503,7 @@ fn battery_grid_ignores_other_dimensions() {
 #[test]
 fn lights_visuals_hook_never_reenters_state() {
     use crate::core::lights::{DynamicLight, LightSourceKind, TORCH_LEVEL};
+    let _q = queues();
     super::lights::reset();
     let lights = vec![
         DynamicLight::new([2.0, 65.0, 0.0], LightSourceKind::CarriedTorch, TORCH_LEVEL),
@@ -1511,6 +1512,9 @@ fn lights_visuals_hook_never_reenters_state() {
     let ranked = with_state(|_| super::lights::test_client_visuals_rank(lights, [0.0, 64.0, 0.0]));
     assert_eq!(ranked.len(), 2);
     assert_eq!(ranked[0].rgb, LightSourceKind::RaiderTorch.rgb());
+    super::lights::test_client_eclipse([0, 0]);
+    assert!(with_state(|_| super::lights::eclipsed([10.0, 70.0, -10.0])), "the fog hook reads only client state");
+    assert!(!super::lights::eclipsed([400.0, 70.0, 0.0]));
     super::lights::reset();
 }
 

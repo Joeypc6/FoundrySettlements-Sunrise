@@ -388,6 +388,38 @@ pub fn hireable(camp: &Camp, w: &mut dyn World, now: u64, edge: Pos, caravan: bo
     Ok(Guest { uuid, name, role: Role::Hireable { skill, level, fee, tavern: !caravan }, arrived: now, leaves: now + stay, caravan, edge, faction, ..Guest::default() })
 }
 
+/// Ticks until the hour a scheduled event is held: feasts in the evening, sky lights at night.
+pub fn ticks_until_its_hour(def: &EventDef, day_time: u64) -> u64 {
+    let hours = def.effects.iter().find_map(|step| match step {
+        EffectStep::Feast { .. } => Some((11_000, 16_000)),
+        EffectStep::SkyLights { .. } => Some((13_000, 22_000)),
+        _ => None,
+    });
+    let t = day_time % DAY;
+    match hours {
+        Some((from, to)) if !(from..to).contains(&t) => (from + DAY - t) % DAY,
+        _ => 0,
+    }
+}
+
+/// Camps whose cold snap (-10 C or colder) stops crops under the open sky.
+pub fn cold_snap_centers(camps: &[Camp], now: u64) -> Vec<Pos> {
+    camps.iter().filter(|c| c.event_temp_offset(now) <= -10.0).map(|c| c.center).collect()
+}
+
+/// An event sky offset this low is an eclipse: solar panels stop and the sky is darkened on screen.
+pub const ECLIPSE_OFFSET: i32 = -10;
+
+/// Light as colonists see it under an event's sky offset (eclipse, long winter); block light is untouched.
+pub fn daylight_level(block: i32, sky: i32, darken: i32, offset: i32) -> u8 {
+    block.max(sky - darken + offset).clamp(0, 15) as u8
+}
+
+/// Whether column `at` is inside the box a camp's sky and weather events reach.
+pub fn in_event_box(at: [i32; 2], center: [i32; 2]) -> bool {
+    (at[0] - center[0]).abs() <= 128 && (at[1] - center[1]).abs() <= 128
+}
+
 impl Camp {
     pub(super) fn room(&self) -> bool {
         self.colonists.iter().filter(|c| c.prisoner.is_none()).count() < self.cap()
@@ -766,6 +798,13 @@ impl Camp {
             self.trade.events.planned = None;
             return;
         };
+        let wait = ticks_until_its_hour(&def, w.day_time());
+        if wait > 0 {
+            let at = now + wait;
+            self.trade.events.next_at = at;
+            self.trade.events.planned = Some(PlannedEvent { id: def.id.clone(), at });
+            return;
+        }
         if self.fire_event_def(w, now, &def, None, false) {
             self.trade.events.count += 1;
             let next_seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37);
