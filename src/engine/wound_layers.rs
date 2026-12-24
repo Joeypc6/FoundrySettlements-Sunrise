@@ -116,11 +116,13 @@ pub fn layers(wound: WoundVisual, gore: bool) -> Vec<Layer> {
 }
 
 /// Where blood drips from a run laid with its upper left at `at` on a face of `face` texels: under the lowest texel that `shows`.
-pub fn drip(run: &str, at: [f32; 2], face: [f32; 2], shows: impl Fn([f32; 2]) -> bool) -> Option<[f32; 2]> {
+/// A tiny one can be laid turned over (`mirror`).
+pub fn drip(run: &str, at: [f32; 2], face: [f32; 2], mirror: bool, shows: impl Fn([f32; 2]) -> bool) -> Option<[f32; 2]> {
     let (_, rows) = RUNS.iter().find(|(sprite, _)| *sprite == run)?;
+    let across = |column: u32| if mirror { 1.0 - column as f32 } else { column as f32 };
     let on = |v: f32, side: f32| v > -1e-3 && v + 1.0 < side + 1e-3;
     rows.iter().enumerate().rev().map(|(row, columns)| (at[1] + row as f32, columns)).filter(|(y, _)| on(*y, face[1])).find_map(|(y, columns)| {
-        let x = (0..8u32).filter(|&column| (*columns >> column) & 1 == 1).map(|column| at[0] + column as f32).find(|x| on(*x, face[0]) && shows([*x, y]))?;
+        let x = (0..8u32).filter(|&column| (*columns >> column) & 1 == 1).map(|column| at[0] + across(column)).find(|x| on(*x, face[0]) && shows([*x, y]))?;
         Some([x + 0.5, y + 1.0])
     })
 }
@@ -178,12 +180,12 @@ mod tests {
     #[test]
     fn blood_drips_from_the_lowest_texel_of_the_run_that_shows() {
         // The run of this cut is in its fifth column down to its ninth row.
-        assert_eq!(drip("bleed_skin_large_1", [0.0, 0.0], [8.0, 12.0], |_| true), Some([4.5, 9.0]));
+        assert_eq!(drip("bleed_skin_large_1", [0.0, 0.0], [8.0, 12.0], false, |_| true), Some([4.5, 9.0]));
         // Where the skin has a hole there, it ends above.
-        assert_eq!(drip("bleed_skin_large_1", [0.0, 0.0], [8.0, 12.0], |at| at != [4.0, 8.0]), Some([4.5, 8.0]));
+        assert_eq!(drip("bleed_skin_large_1", [0.0, 0.0], [8.0, 12.0], false, |at| at != [4.0, 8.0]), Some([4.5, 8.0]));
         // Cut off by the lower edge of the face, it ends there.
-        assert_eq!(drip("bleed_skin_large_1", [2.0, 6.0], [8.0, 12.0], |_| true), Some([6.5, 12.0]));
-        assert_eq!(drip("cut_skin_large_1", [0.0, 0.0], [8.0, 12.0], |_| true), None);
+        assert_eq!(drip("bleed_skin_large_1", [2.0, 6.0], [8.0, 12.0], false, |_| true), Some([6.5, 12.0]));
+        assert_eq!(drip("cut_skin_large_1", [0.0, 0.0], [8.0, 12.0], false, |_| true), None);
         for severe in [false, true] {
             for size in Size::ALL {
                 for seed in 0..3 {
@@ -192,7 +194,7 @@ mod tests {
                         let [width, height] = png(&layer.sprite);
                         assert_eq!(rows.len() as f32, height);
                         for room in [height, height - 1.0, height - 2.0] {
-                            let [x, y] = drip(&layer.sprite, [1.0, 0.0], [1.0 + width, room], |_| true).unwrap();
+                            let [x, y] = drip(&layer.sprite, [1.0, 0.0], [1.0 + width, room], false, |_| true).unwrap();
                             assert!((rows[y as usize - 1] >> (x - 1.5) as u32) & 1 == 1, "{} {x} {y}", layer.sprite);
                             assert!(rows[y as usize..room as usize].iter().all(|r| *r == 0), "{}", layer.sprite);
                         }

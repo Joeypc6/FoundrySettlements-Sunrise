@@ -23,10 +23,23 @@ pub(super) struct Skin {
     pub ears: Pair,
     /// Its ears are painted on the head; what stands beside such a head are horns.
     pub horned: bool,
+    /// The robe that hides the upper legs.
+    pub robe: Option<Robe>,
     /// The boxes no skin paints: a model part and the box's place in it.
     pub blank: &'static [(&'static str, u8)],
     /// The faces with holes, or with texels the body or the head hides; all others show all over.
     pub faces: &'static [Face],
+}
+
+/// The right and the left half of a [`Robe`] count as these boxes of its part.
+pub(super) const ROBE: [u8; 2] = [64, 65];
+
+/// A box of a model part that hangs over the legs below the waist, at `top`.
+#[derive(Debug, PartialEq)]
+pub(super) struct Robe {
+    pub part: &'static str,
+    pub nth: u8,
+    pub top: f32,
 }
 
 /// The texels of one face that show, from the low corner of its box.
@@ -68,6 +81,7 @@ pub(super) static PERSON: Skin = Skin {
     eyes: (On::Front, [[1, 4, 2, 1], [5, 4, 2, 1]]),
     ears: [[4, 4, 2, 2], [2, 4, 2, 2]],
     horned: false,
+    robe: None,
     blank: &[],
     faces: &[],
 };

@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn what_is_cut_to_a_window_keeps_its_texels() {
-        let side = Grid::new([0.0; 3], [20.0, 40.0, 1.0], 2, 1.0, (1, 1.0));
+        let side = Grid::new([0.0, 0.0, 1.0], [20.0, 40.0, 2.0], 2, -1.0, (1, 1.0));
         // The texel at (x, y) of a quad laid from (left, top) shows the same pixel, cut or not.
         let uv = |q: &ModelPolygon| {
             q.vertices

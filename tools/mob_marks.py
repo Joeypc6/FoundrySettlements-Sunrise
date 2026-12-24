@@ -3,6 +3,7 @@
 import json
 import math
 import re
+from functools import lru_cache
 
 import numpy as np
 
@@ -12,6 +13,10 @@ from wound_grid import Grid, even, pick
 SIZES = {'tiny': ((2, 2), 2), 'small': ((3, 4), 3), 'large': ((6, 6), 4)}
 OFFSET, STEP, BANDAGE, OUTER = (float(re.search(rf'\nconst {n}: f32 = ([\d.]+);', RUST)[1]) for n in ('OFFSET', 'STEP', 'BANDAGE', 'OUTER'))
 SPOTS = dict(PARTS)
+# The two looks of a kind that has them: a sheep with and without its wool, a cat with and without a muzzle.
+BARE = {'sheep': (True, False), 'cat': (False, True)}
+# The saddlebags of a mount without any and a rolled-up armadillo.
+HIDDEN = ('left_chest', 'right_chest', 'cube')
 
 
 def plan(kind):
@@ -38,7 +43,8 @@ def plan(kind):
     return [n for n in dict.fromkeys(parts) if n in CODES]
 
 
-def lifted(function, kind, part):
+@lru_cache(None)
+def lifted(function, kind, part, young=False):
     """What `skin_over` or `clothing_over` says of a part of a kind: how far out a mark on it lies, or None."""
     groups = {'torso': ('torso', 'thorax'), 'arm': ('left_arm', 'right_arm'), 'leg': ('left_leg', 'right_leg', 'left_foot', 'right_foot')}
     body = re.search(rf'\nfn {function}\(.*?\n}}', RUST, re.S)[0]
@@ -46,7 +52,7 @@ def lifted(function, kind, part):
         if kind not in re.findall(r'\w+', kinds):
             continue
         when = lambda text: ('on_head' in text and on_head(part)) or part in re.findall(r'"(\w+)"', text) or any(part in groups.get(w, ()) for w in re.findall(r'\b[a-z]+\b', re.sub('".*?"', '', text)))
-        if guard and not when(guard):
+        if guard and not (when(guard.replace(' && young', '')) and (young or 'young' not in guard)):
             continue
         covered, _, lift = value.strip('()').rpartition(', ')
         if not covered or covered == 'true' or when(covered):
@@ -87,14 +93,16 @@ def limb_of(part, cube):
     return long, -1 if out < 0 else 1, True
 
 
-def rows(spot, limb, woolly, height):
+def rows(spot, limb, woolly, height, hidden):
     foot = max(math.floor(height - max(even(height * 0.25), 1 if height < 4 else 2)), 0)
+    if limb and height >= 2:
+        foot = max(foot, min(hidden + 2, math.floor(height) - 1))
     if spot == 'Foot':
         return foot, height
     if spot == 'Tip':
         return max(math.floor(height - 2), foot), height
     if spot == 'Any' and limb and height >= 2:
-        return min(math.ceil(height * 0.55), foot - 2) if woolly else 0, foot
+        return max(min(math.ceil(height * 0.55), foot - 2) if woolly else 0, min(hidden, foot - 1)), foot
     return 0, height
 
 
@@ -125,9 +133,18 @@ def share(cube, grid, within):
     return sum(r[2] * r[3] for r in painted(cube, grid, within))
 
 
+def hidden_rows(cube, limb):
+    """`hidden_rows`: how many rows of a limb its body hides all round."""
+    if not limb or limb[2] or not cube.skin.has_holes(cube):
+        return 0
+    sides = [g for _, g in Body.faces(cube, limb) if g.axis != limb[0]]
+    height = min(math.floor(g.size[1]) for g in sides)
+    return next((row for row in range(height) if any(share(cube, g, (0, row, g.size[0], 1)) > 0.5 * g.size[0] for g in sides)), 0)
+
+
 class Placement:
-    def __init__(self, grid, at, size, area):
-        self.grid, self.at, self.size, self.area = grid, at, size, area
+    def __init__(self, grid, at, size, area, mirror=False):
+        self.grid, self.at, self.size, self.area, self.mirror = grid, at, size, area, mirror
 
     def reach(self, limb):
         return (0, self.area[1], self.grid.size[0], self.area[3]) if limb else (0, 0, *self.grid.size)
@@ -136,17 +153,23 @@ class Placement:
         (x, y), ((w, h), _), (_, top, right, high) = self.at, SIZES[self.size], self.reach(limb)
         return x, y, min(w, right - x), min(h, top + high - y)
 
+    def run(self, limb):
+        """The rectangles a run of blood is cut to: its wound to the body part's own rows, its trail to the face."""
+        (_, top, w, high), core = self.reach(limb), self.at[1] + SIZES[self.size][0][1]
+        return [(0, top, w, min(high, core - top)), (0, core, w, self.grid.size[1] - core)]
+
 
 class Body:
     """`Geometry` of a kind, adult or young, and what `submit` does with a mark on it."""
 
-    def __init__(self, models, kind, shape, young, shorn=True):
+    def __init__(self, models, kind, shape, young, bare=False):
         self.kind, self.shape, self.young, self.woolly = kind, shape, young, False
-        self.skin = Skin(models, kind, shape, young)
+        self.skin = Skin(models, kind, shape, young, layer='persian' if kind == 'cat' and bare else 'main')
+        self.crossed = False
         self.skins, self.parts = [self.skin], dict(self.skin.shape.parts)
         for cube in self.parts.values():
             cube.skin = self.skin
-        if kind == 'sheep' and not shorn:
+        if kind == 'sheep' and not bare:
             wool = Skin(models, kind, shape, young, self.skin)
             for name in ('head', 'head:side', 'body'):
                 if name in wool.shape.parts:
@@ -157,7 +180,15 @@ class Body:
 
     def find(self, part):
         """The `model_parts` name a body plan part is drawn on, and its box."""
-        return next(((n, self.parts[n]) for n in model_parts(self.shape, part) if n in self.parts), (None, None))
+        hidden = self.hidden()
+        return next(((n, self.parts[n]) for n in model_parts(self.shape, part) if n in self.parts and self.parts[n].part not in hidden), (None, None))
+
+    def hidden(self):
+        """The model parts that are not shown: one pair of the arms of who has two."""
+        return HIDDEN + (() if not self.two_pairs() else ('left_arm', 'right_arm') if self.crossed else ('arms',))
+
+    def two_pairs(self):
+        return {'left_arm', 'arms:left'} <= set(self.parts)
 
     def spot(self, part, on, cube):
         """`spot_of`: a word, (across, down), ('ear box', left) or (side, rectangle, left)."""
@@ -222,7 +253,8 @@ class Body:
 
             def put(index):
                 step = index % n[0], index // n[0]
-                return Placement(grid, tuple(max(min(origin[i] + step[i], math.floor(grid.size[i] - 2)), 0) for i in (0, 1)), 'tiny', area)
+                at = tuple(max(min(origin[i] + step[i], math.floor(grid.size[i] - 2)), 0) for i in (0, 1))
+                return Placement(grid, at, 'tiny', area, area[2] < 2 and at[0] < area[0])
 
             return self.settle(cube, False, n[0] * n[1], pick(n[0] * n[1], seed, code), put)
         faces = self.faces(cube, limb)
@@ -234,13 +266,15 @@ class Body:
                 places = [(a, b) for b in range(math.floor(room[1]) + 1) for a in range(math.floor(room[0]) + 1)]
                 places = [p for p in places if share(cube, grid, (*p, 2, 2)) > 1.99]
                 x, y = min(places, key=lambda p: abs(p[0] - aim[0]) + abs(p[1] - aim[1]), default=aim)
-            return Placement(grid, (x, y), 'tiny', (x, y, min(2, grid.size[0] - x), min(2, grid.size[1] - y)))
+            # The middle of an odd face, a cat's nose, lies under the second column.
+            odd = spot[0] == 0.5 and x == aim[0] and room[0] % 2 > 0.9
+            return Placement(grid, (x, y), 'tiny', (x, y, min(2, grid.size[0] - x), min(2, grid.size[1] - y)), odd)
         largest = 'tiny' if spot != 'Any' else 'large' if part in ('torso', 'thorax') else 'small'
-        rooms = []
+        rooms, hidden = [], hidden_rows(cube, limb)
         for normal, grid in faces:
             if not (grid.axis != limb[0] and normal[1] < -0.5 if limb and limb[2] else abs(normal[1]) < 0.7 if limb else normal[1] < 0.7):
                 continue
-            first, last = rows(spot, bool(limb), self.woolly, grid.size[1])
+            first, last = rows(spot, bool(limb), self.woolly, grid.size[1], hidden)
             order = ['large', 'small', 'tiny']
             size = next((s for s in order[order.index(largest):] if all(SIZES[s][0][i] <= (grid.size[0], last - first)[i] + 1e-3 for i in (0, 1))), 'tiny')
             w, h = max(grid.size[0] - SIZES[size][0][0], 0), max(last - SIZES[size][0][1], first)
@@ -324,17 +358,34 @@ class Body:
 
     def over(self, part):
         """How far out the clothes a kind always wears over a part sit, or None."""
-        return lifted('clothing_over', self.kind, part)
+        return lifted('clothing_over', self.kind, part, self.young)
+
+    def lift(self, part, order):
+        """`Site::lift`."""
+        over = self.over(part)
+        return (over if over is not None else lifted('skin_over', self.kind, part) or 0.0) + OFFSET + STEP * order
+
+    def drip(self, found, part, alpha, order):
+        """`Site::drip`: (the texel under the lowest one of a run that shows, the point in the part's space)."""
+        _, cube, _, limb, at = found
+        cuts = at.run(bool(limb))
+        for y in reversed(range(alpha.shape[0])):
+            for x in range(alpha.shape[1]):
+                c = at.at[0] + (alpha.shape[1] - 1 - x if at.mirror else x), at.at[1] + y
+                inside = any(c[0] > a - 1e-3 and c[1] > b - 1e-3 and c[0] + 1 < a + w + 1e-3 and c[1] + 1 < b + h + 1e-3 for a, b, w, h in cuts)
+                if alpha[y, x] and inside and share(cube, at.grid, (*c, 1, 1)) > 0.5:
+                    return c, at.grid.point((c[0] + 0.5, c[1] + 1), self.lift(part, order))
+        return None
 
     def laid(self, found, part, shape, frame, order):
         """The quads of one sprite of a mark, `frame` its corner from the canvas and its size."""
         on, cube, spot, limb, at = found
-        over = self.over(part)
-        base = (over if over is not None else lifted('skin_over', self.kind, part) or 0.0) + OFFSET + STEP * order
+        base = self.lift(part, order)
         if shape == 'wrap':
             return self.bandage(part, cube, spot, limb, at, base + BANDAGE)
         if shape == 'frost':
             return self.frost(part, cube, spot, limb, at, base)
         (dx, dy), size = frame
-        reach = at.reach(bool(limb) and shape in ('decal', 'stain'))
-        return self.decal(cube, at, (at.at[0] + dx, at.at[1] + dy), size, reach, base + (BANDAGE + STEP * 0.75 if shape == 'stain' else 0))
+        cuts = at.run(bool(limb)) if shape == 'run' else [at.reach(bool(limb) and shape != 'halo')]
+        quads = [q for cut in cuts for q in self.decal(cube, at, (at.at[0] + dx, at.at[1] + dy), size, cut, base + (BANDAGE + STEP * 0.75 if shape == 'stain' else 0))]
+        return [(points, [(1 - u, v) for u, v in uv]) for points, uv in quads] if at.mirror else quads

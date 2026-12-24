@@ -491,16 +491,16 @@ def models():
 
 
 @lru_cache(None)
-def mob(kind, young=False, shorn=True):
-    return mob_marks.Body(models(), kind, dict(mob_models.KINDS)[kind], young, shorn)
+def mob(kind, young=False, bare=False):
+    return mob_marks.Body(models(), kind, dict(mob_models.KINDS)[kind], young, bare)
 
 
 class Beast:
-    """A mob in its plainest skin; a sheep in its wool unless `shorn`."""
+    """A mob in its plainest skin; `bare` is a sheep without its wool and a Persian cat."""
 
-    def __init__(self, kind, wounds=(), gore=True, young=False, shorn=True):
-        self.body, self.wounds, self.gore = mob(kind, young, shorn), wounds, gore
-        self.layers = [(skin.layer, vanilla(f'minecraft:{skin.layer}'), models().skin(skin.layer, models().skins(skin.layer)[0]).astype(np.float64)) for skin in self.body.skins]
+    def __init__(self, kind, wounds=(), gore=True, young=False, bare=False):
+        self.body, self.wounds, self.gore = mob(kind, young, bare), wounds, gore
+        self.layers = [(skin.layer, vanilla(f'minecraft:{skin.layer.replace("#persian", "#main")}'), models().skin(skin.layer, models().skins(skin.layer)[0]).astype(np.float64)) for skin in self.body.skins]
         self.model = self.layers[0][1]
         # What `encode_body` can send: eight marks, of a part one bleeding, burn, frost and scar, three cuts five seeds apart.
         assert len(wounds) <= MAX_MARKS, wounds

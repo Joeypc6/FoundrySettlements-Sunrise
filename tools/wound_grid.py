@@ -11,7 +11,7 @@ class Grid:
         across = 3 - axis - down[0]
         cyclic = 1 if (axis + 1) % 3 == down[0] else -1
         self.axis, self.sign, self.down, self.right = axis, sign, down, (across, sign * down[1] * cyclic)
-        self.corner = np.zeros(3)
+        self.corner = np.zeros(3, np.float32 if np.asarray(lo).dtype == np.float32 else float)
         self.corner[axis] = lo[axis] if sign < 0 else hi[axis]
         for k, s in (self.right, down):
             self.corner[k] = lo[k] if s > 0 else hi[k]

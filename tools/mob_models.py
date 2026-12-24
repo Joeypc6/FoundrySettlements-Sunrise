@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RUST = (ROOT / 'src/engine/mob_wounds.rs').read_text(encoding='utf-8')
 
 # (kind, shape) in the order of KINDS.
-KINDS = [(name or 'sheep', shape) for name, shape in re.findall(r'\n    \((?:"minecraft:(\w+)"|SHEEP), Shape::(\w+)\),', RUST)]
+KINDS = [(name.lower(), shape) for name, shape in re.findall(r'\n    \((?:"minecraft:)?(\w+)"?, Shape::(\w+)\),', RUST)]
 assert len(KINDS) == len(re.search(r'const KINDS: .*?= &\[\n(.*?)\n\];', RUST, re.S)[1].splitlines())
 # (part, spot) in the order of the wire.
 PARTS = re.findall(r'\n    \("(\w+)", Spot::(.+?)\),', re.search(r'const PARTS: .*?= &\[(.*?)\n\];', RUST, re.S)[1])
@@ -43,6 +43,8 @@ SKINS = {
     'chicken': 'chicken/chicken_*', 'parrot': 'parrot/parrot_*', 'strider': 'strider/strider*',
 }
 YOUNG_SKINS = {'panda': 'panda/*_baby', 'sniffer': 'sniffer/snifflet'}
+# The clothes of each climate, drawn over the skin.
+CLOTHES = {'villager': 'villager/type/*', 'villager_baby': 'villager/baby/*', 'zombie_villager': 'zombie_villager/type/*', 'zombie_villager_baby': 'zombie_villager/baby/*'}
 # Collars, markings, armour and the like lie over a skin; a sleeping fox has its eyes shut.
 NOT_SKINS = re.compile(r'collar|armor|markings|crackiness|_spit|_sleep|skeleton$|zombie$')
 
@@ -67,7 +69,8 @@ class Models:
         self.entity = self.root / 'assets/minecraft/textures/entity'
 
     def layer(self, name):
-        return self.layers.get(f'minecraft:{name}')
+        # A Persian cat is a cat whose skin leaves the muzzle bare.
+        return self.layers.get(f'minecraft:{name.replace("#persian", "#main")}')
 
     def bodies(self):
         """(kind, shape, young) of every model a wound can be drawn on."""
@@ -79,12 +82,14 @@ class Models:
         name, _, wool = layer.partition('#')
         young = name.endswith('_baby')
         kind = name.removesuffix('_baby')
-        pattern = 'sheep/sheep_wool' if wool == 'wool' else SKINS[kind]
+        if name in CLOTHES:
+            return sorted(self.entity.glob(CLOTHES[name] + '.png'), key=lambda p: (p.stem != 'plains', p.stem))
+        pattern = {'wool': 'sheep/sheep_wool', 'persian': 'cat/cat_persian'}.get(wool, SKINS[kind])
         if young:
             pattern = YOUNG_SKINS.get(kind, pattern + '_baby')
         found = [p for p in self.entity.glob(pattern + '.png') if young or not p.stem.endswith('_baby')]
         if '*' in pattern:
-            found = [p for p in found if not NOT_SKINS.search(p.stem.removesuffix('_baby'))]
+            found = [p for p in found if not NOT_SKINS.search(p.stem.removesuffix('_baby')) and 'persian' not in p.stem]
         assert found, layer
         return sorted(found, key=lambda p: ('temperate' not in p.stem, len(p.stem), p.stem))
 
@@ -92,7 +97,12 @@ class Models:
     def skin(self, layer, path):
         """The skin as an array, with what the kind wears over it."""
         skin = Image.open(path).convert('RGBA')
-        kind = layer.partition('#')[0].removesuffix('_baby')
+        name = layer.partition('#')[0]
+        kind = name.removesuffix('_baby')
+        if name in CLOTHES:
+            under = Image.open(self.entity / f'{SKINS[kind]}{name.removeprefix(kind)}.png').convert('RGBA')
+            under.alpha_composite(skin)
+            return np.array(under)
         if kind in WORN:
             over = Image.open(self.entity / f'{WORN[kind]}{"_baby" if "_baby" in layer else ""}.png').convert('RGBA')
             skin.alpha_composite(over)
@@ -130,7 +140,8 @@ def raw_boxes(part):
     out = []
     for i in range(0, len(part['polygons']), 6):
         faces = part['polygons'][i:i + 6]
-        points = np.array([v[:3] for f in faces for v in f], float)
+        # In the game's own precision: a height of 5 is not 4.9999999.
+        points = np.array([v[:3] for f in faces for v in f], np.float32)
         out.append(((points.min(0), points.max(0)), faces))
     return out
 
@@ -183,6 +194,16 @@ def drapes(outer, inner):
     return all(0.1 < gap < 1.01 for gap in gaps) and 0 < inner[1][1] - outer[1][1] < 0.3 * extent(inner)[1]
 
 
+def coat(outer, inner):
+    """`coat` of mob_wounds.rs: clothing around another box that hangs on below it."""
+    gaps = [*(inner[0] - outer[0]), *(outer[1] - inner[1])[[0, 2]]]
+    return all(-0.01 < gap < 1.01 for gap in gaps) and outer[1][1] - inner[1][1] > 4
+
+
+# The right and the left half of a robe below the waist count as these boxes of its part.
+ROBE = tuple(int(v) for v in re.search(r'const ROBE: \[u8; 2\] = \[(\d+), (\d+)\];', (ROOT / 'src/engine/mob_face.rs').read_text(encoding='utf-8')).groups())
+
+
 class Paint:
     """Which texels of a layer's boxes show, whatever skin the mob has."""
 
@@ -190,6 +211,8 @@ class Paint:
         self.root = models.layer(layer)
         skins = [models.skin(layer, p) for p in models.skins(layer)]
         self.faces, self.blank = {}, set()
+        # What some skin paints: a villager's clothes hide more in one climate than in another.
+        self.ever = {}
         for name, part, _ in walk('root', self.root):
             own = raw_boxes(part)
             for nth, (box, faces) in enumerate(own):
@@ -202,12 +225,42 @@ class Paint:
                     self.blank.add((name, nth))
                     continue
                 for side, masks in found.items():
+                    self.ever[name, nth, *side] = np.logical_or.reduce(masks)
                     self.faces[name, nth, *side] = np.logical_and.reduce([m for m, f in zip(masks, full) if f])
                 worn = any(nested(other[0], box) or drapes(box, other[0]) for other in own if other is not own[nth])
                 own_faces = [self.faces[name, nth, *side] for side in found]
                 # Rags over a body and a hood with a gap for the face leave the box below to show.
                 if worn and sum(f.sum() for f in own_faces) < (1 if name == 'head' else 0.6) * sum(f.size for f in own_faces):
                     self.blank.add((name, nth))
+        self.robe = self.find_robe()
+
+    def find_robe(self):
+        """(part, nth, upper edge) of the robe that hangs over the legs whatever the mob wears, its halves put among the faces."""
+        body = self.root['children'].get('body')
+        if not body or not body['polygons']:
+            return None
+        inner = raw_boxes(body)[0][0]
+        for name, part in (('body', body), ('jacket', body['children'].get('jacket'))):
+            for nth, (box, _) in enumerate(raw_boxes(part)) if part else ():
+                if not coat(box, inner) or (name, nth, 2, -1) not in self.faces:
+                    continue
+                tall = self.faces[name, nth, 2, -1].shape[0]
+                texel = extent(box)[1] / tall
+                waist = math.ceil((inner[1][1] - box[0][1]) / texel - 1e-3)
+                halves = {}
+                for left in (0, 1):
+                    for sign in (-1, 1):
+                        front, side = self.faces[name, nth, 2, sign][waist:], self.faces[name, nth, 0, sign][:, waist:]
+                        half = front.shape[1] // 2
+                        halves[name, ROBE[left], 2, sign] = front[:, half:] if left else front[:, :half]
+                        # The two halves have no wall between them.
+                        halves[name, ROBE[left], 0, sign] = side if (sign > 0) == bool(left) else np.zeros_like(side)
+                # A wound of a leg must have room on it in front and at the side.
+                room = lambda f: any(f[y:y + 4, x:x + 3].all() for y in range(f.shape[0] - 3) for x in range(f.shape[1] - 2))
+                if all(room(halves[name, ROBE[left], 2, -1]) and room(halves[name, ROBE[left], 0, 2 * left - 1].T) for left in (0, 1)):
+                    self.faces.update(halves)
+                    return name, nth, float(np.float32(box[0][1] + waist * texel))
+        return None
 
 
 class Cube:
@@ -270,6 +323,11 @@ class Shape:
                         lo[i], hi[i] = min(lo[i], a[i]), max(hi[i], b[i])
             for a, b in [raw[0] for raw in raw_boxes(part) if drapes(raw[0], (lo, hi))]:
                 lo, hi = a.copy(), np.array([b[0], hi[1], b[2]])
+            # A coat is marked down to the waist, as wide as it is.
+            within = next((b for b in self.boxes(name, part) if coat(own[1], b[1])), None)
+            if within:
+                lo[1], hi[1] = within[1][0][1], within[1][1][1]
+                return Cube(name, within[0], (lo, hi), rest, within[2], self.paint)
             return make((lo, hi))
         # A head hangs below some bodies and is none of them.
         below = [self.main_cube(child, p, [rotation(p)] + rest) for child, p in part['children'].items() if child != 'head' or name == 'head']
@@ -315,11 +373,25 @@ class Shape:
                 return Cube(name, ear[0], ear[1], rest, ear[2], self.paint)
         return None
 
+    def robe(self, left):
+        """Half of the robe over the legs, from the waist down."""
+        if not self.paint or not self.paint.robe:
+            return None
+        name, nth, top = self.paint.robe
+        part, rest = self.find(name)
+        box, faces = raw_boxes(part)[nth]
+        lo, hi = box[0].copy(), box[1].copy()
+        (lo if left else hi)[0] = (lo[0] + hi[0]) / 2
+        lo[1] = top
+        return Cube(name, ROBE[left], (lo, hi), rest, faces, self.paint)
+
     def cube_of(self, name):
         if ':' not in name:
             found = self.find(name)
             return found and self.main_cube(name, *found)
         group, side = name.split(':')
+        if group == 'robe':
+            return self.robe(side == 'left')
         if side == 'muzzle':
             return self.muzzle(group)
         if side in ('face', 'side'):
@@ -445,9 +517,9 @@ def around(patch):
 class Skin:
     """What a layer's skins show: where the eyes and ears are, and which boxes and texels are painted."""
 
-    def __init__(self, models, kind, shape, young, wool=None):
+    def __init__(self, models, kind, shape, young, wool=None, layer='main'):
         self.kind, self.young, self.horns = kind, young, kind in PAINTED_EARS
-        self.layer = f'{kind}{"_baby" if young else ""}#{"wool" if wool else "main"}'
+        self.layer = f'{kind}{"_baby" if young else ""}#{"wool" if wool else layer}'
         self.models, self.paint = models, Paint(models, self.layer)
         self.shape = Shape(self.paint.root, shape, self.paint, self.horns)
         self.skins = [models.skin(self.layer, p) for p in models.skins(self.layer)]
@@ -469,23 +541,25 @@ class Skin:
         for name, part, move in walk('root', self.shape.root):
             where[name] = move
             boxes.update({(name, nth): box for nth, (box, _) in enumerate(raw_boxes(part))})
-        covers = [(key, boxes[key[:2]], face, where[key[0]]) for key, face in painted.items()
-                  if not re.search(r'leg|arm|ear|tail|chest|cube', key[0]) or key[0] == 'head']
+        covers = [(key, boxes[key[:2]], face, where[key[0]]) for key, face in self.paint.ever.items()
+                  if key[0] == 'head' or not re.search(r'leg|arm|ear|tail|chest|cube', key[0])]
         for name, cube in self.shape.parts.items():
             leg, up = name.endswith('leg'), np.abs(cube.turn()[1])
             if not leg and not name.endswith('ear'):
                 continue
-            if (cube.part, cube.nth) in head or leg and up[cube.size.argmax()] < 0.8:
+            if (cube.part, cube.nth) in head:
                 continue
+            # Marks lie on the sides of a leg that stands and on the upper side of one that lies.
+            lies = cube.size[up.argmax()] * 1.6 < cube.size.max()
             faces = {key: face & ~self.covered(key, boxes[key[:2]], face, where, covers) for key, face in painted.items() if key[:2] == (cube.part, cube.nth)}
-            # One hidden row is no matter. A robe down to the foot hides a whole leg: its wounds show as it walks.
-            lost = [(painted[key] & ~face).mean() for key, face in faces.items() if leg and up[key[2]] < 0.5]
-            if not leg or 1.5 / cube.size.max() < max(lost, default=0) < 0.6:
+            # One hidden row is no matter.
+            lost = [(painted[key] & ~face).mean() for key, face in faces.items() if leg and (up[key[2]] > 0.5) == lies]
+            if not leg or 1.5 / cube.size.max() < max(lost, default=0):
                 self.paint.faces.update(faces)
 
     @staticmethod
     def covered(key, box, face, where, covers):
-        """The texels of a face with the painted side of another box less than four texels before them."""
+        """The texels of a face inside another box or with its painted side less than four texels before them."""
         *own, axis, sign = key
         (turn, at), out = where[key[0]], np.zeros(face.shape, bool)
         ray = turn[:, axis] * sign
@@ -501,8 +575,9 @@ class Skin:
                 if [part, nth] == own or way[k] * s < 0.3:
                     continue
                 far = ((over[0] if s < 0 else over[1])[k] - q[k]) / way[k]
+                near = far < 4 or all(over[0] - 1e-3 < q) and all(q < over[1] + 1e-3)
                 hit = [((q + far * way)[i] - over[0][i]) / extent(over)[i] for i in range(3) if i != k]
-                if 0.02 < far < 4 and all(0 <= v < 1 for v in hit) and shows[int(hit[1] * shows.shape[0]), int(hit[0] * shows.shape[1])]:
+                if 0.02 < far and near and all(0 <= v < 1 for v in hit) and shows[int(hit[1] * shows.shape[0]), int(hit[0] * shows.shape[1])]:
                     out[row, column] = True
                     break
         return out

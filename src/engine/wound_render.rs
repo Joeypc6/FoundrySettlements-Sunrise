@@ -547,7 +547,7 @@ fn drip_eligible(wire: WoundWire, gore: bool, visible: bool, armour: bool) -> bo
 fn drip_point(laid: &Laid, wire: WoundWire, size: Size) -> Option<[f32; 3]> {
     let surface = if laid.cloth { Surface::Clothing } else { Surface::Skin };
     let run = wound_layers::layers(visual(wire, size), true).into_iter().find(|l| l.shape == Shape::Run && l.surface == surface)?;
-    Some(laid.grid.point(wound_layers::drip(&run.sprite, laid.place.at, laid.grid.size, |_| true)?, laid.lift))
+    Some(laid.grid.point(wound_layers::drip(&run.sprite, laid.place.at, laid.grid.size, false, |_| true)?, laid.lift))
 }
 
 /// Where the body's worst open wound drips from, if any does.
