@@ -94,10 +94,22 @@ Try-Cmd 'tick sprint stop'
 Ctl wait-ready | Out-Null
 $checks['drained'] = $during -ge 1 -and (Flooded) -eq 0
 $checks['river keeps its water'] = Is-Block '0 99 10' 'minecraft:water'
-Ctl wait 100 | Out-Null
+# This count is the player's client, which trails a sprint: give it up to a minute to take in the drain.
+$since = Get-Date
+$null = Wait-Until { (Water) -eq $river } 1200 40
 $left = Water
-Note "water blocks after: $left (before: $river)"
+Note "water blocks after: $left (before: $river), $([int] ((Get-Date) - $since).TotalSeconds) s after the sprint"
 $checks['no water is left behind'] = $left -eq $river
+if ($left -ne $river) {
+    # Tells a client that missed the changes from water still in the world.
+    Ctl pause | Out-Null
+    Ctl click-button 'Save and Quit' | Out-Null
+    Ctl wait-for screen title --timeout 120 | Out-Null
+    Ctl open $world | Out-Null
+    Ctl wait-for screen playing --timeout 120 | Out-Null
+    Ctl wait-ready | Out-Null
+    Note "water blocks after a rejoin: $(Water)"
+}
 $checks['the player torch stays after draining'] = Is-Block '-14 100 7' 'minecraft:torch'
 $checks['the plant is back'] = $under -and (Is-Block '4 100 6' 'minecraft:short_grass')
 Camera 0.5 108 -2.5 0 42
