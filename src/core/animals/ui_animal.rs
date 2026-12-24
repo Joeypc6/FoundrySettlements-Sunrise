@@ -74,7 +74,7 @@ pub(crate) fn may_give(camp: &Camp, player: u128, op: bool, data: &AnimalData) -
 
 /// Whether `player` may order `camp`'s colonists to slaughter this player-owned animal (spec 4.3).
 pub(crate) fn may_order_slaughter(camp: &Camp, player: u128, op: bool, data: &AnimalData) -> bool {
-    may_give(camp, player, op, data) && data.corpse.is_none()
+    may_give(camp, player, op, data) && data.corpse.is_none() && !data.never_butcher
 }
 
 /// Sets or takes back the slaughter order for a player-owned animal standing at `pos`; true if the camp changed.
@@ -250,7 +250,7 @@ fn action_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive, manage: 
         let marked = row.is_some_and(|r| r.marks.slaughter);
         let tip = a.data.bonded.is_some().then(|| key("herd_bonded_confirm"));
         let label = key(if a.slaughter_armed { "animal_slaughter_again" } else { "animals_slaughter" });
-        button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage && row.is_some() && (marked || !caravan), marked);
+        button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage && row.is_some() && (marked || !caravan && !a.data.never_butcher), marked);
     } else {
         if may_give(camp, player, a.op, &a.data) {
             button(b, None, key("animals_give"), Some(key("animal_give_tip")), Click::Animal(AnimalClick::GiveToColony { uuid }), true, false);
@@ -330,7 +330,7 @@ pub(crate) fn hut_view(camp: &Camp, wp: u32, player: u128, live: &Live, scroll: 
             button(&mut b, None, key("animals_train"), None, Click::Animal(AnimalClick::Train { uuid }), may && (trains || wanted), wanted);
         }
         let tip = data.bonded.is_some().then(|| key("herd_bonded_confirm"));
-        button(&mut b, None, key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), may && (animal.marks.slaughter || !camp.animal_on_caravan(uuid)), animal.marks.slaughter);
+        button(&mut b, None, key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), may && (animal.marks.slaughter || !camp.animal_on_caravan(uuid) && !data.never_butcher), animal.marks.slaughter);
         let armed = live.release_armed.contains(&uuid);
         let label = key(if armed { "animal_release_again" } else { "animals_release" });
         button(&mut b, None, label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), may && !camp.animal_on_caravan(uuid), armed);

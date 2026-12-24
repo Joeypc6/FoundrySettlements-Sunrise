@@ -793,6 +793,7 @@ fn adopt_own_tamed(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
         tame_entity(host, animal, &kind, &def, owner, master, Some(player), now, false);
         if let Some(mut data) = super::read(host, animal) {
             data.own_tamed = true;
+            data.never_butcher = !def.corpse();
             let _ = super::write(host, animal, &data);
         }
     }
