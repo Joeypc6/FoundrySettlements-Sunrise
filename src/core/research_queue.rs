@@ -1,6 +1,7 @@
 //! RES3: the research queue, saved in the camp's research state.
 
 use super::camp::Camp;
+use super::research_text;
 use super::research_tree as rt;
 use super::{Line, World};
 use crate::line;
@@ -39,6 +40,9 @@ pub fn add(camp: &mut Camp, id: &str) -> Result<(), Line> {
             "screen.foundry_settlements.research_is_done",
             "Researched"
         ));
+    }
+    if camp.research.active.iter().any(|a| a.id == node.id) {
+        return Err(line!("error.foundry_settlements.research_running", "%s is already being researched", research_text::node(node)));
     }
     if rt::hidden(camp, node) {
         return Err(line!("error.foundry_settlements.research_needs_ae2", "Needs the AE2 mod"));

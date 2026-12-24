@@ -212,11 +212,20 @@ fn with_camp_claims(host: &mut dyn ServerHost, source: &CommandSource, f: impl F
 
 fn debug_press(host: &mut dyn ServerHost, source: &CommandSource, button: &str, nth: usize) -> Answer {
     let uuid = player_of(source)?.uuid();
-    if !super::screens::debug_press(host, uuid, |clicks| super::screens::named_row(clicks, button, nth)) {
-        return fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", button.to_owned()));
+    let pressed = super::screens::debug_press(host, uuid, |clicks| super::screens::named_row(clicks, button, nth));
+    debug_pressed(host, pressed, button.to_owned())
+}
+
+/// The reply to a debug press: no such button, sent but refused, or sent and taken.
+fn debug_pressed(host: &mut dyn ServerHost, pressed: Option<bool>, what: String) -> Answer {
+    match pressed {
+        None => fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", what)),
+        Some(false) => fail(tr!("message.foundry_settlements.debug_refused", "Sent %s; the server refused it.", what)),
+        Some(true) => {
+            say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", what));
+            Ok(1)
+        }
     }
-    say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", button.to_owned()));
-    Ok(1)
 }
 
 fn debug_pick(host: &mut dyn ServerHost, source: &CommandSource, entry: String) -> Answer {
@@ -225,11 +234,8 @@ fn debug_pick(host: &mut dyn ServerHost, source: &CommandSource, entry: String) 
         let at = clicks.iter().position(|click| matches!(click, crate::core::screens::Click::BuildSelect { entry_id } if *entry_id == entry))?;
         u16::try_from(at).ok()
     };
-    if !super::screens::debug_press(host, uuid, row) {
-        return fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", entry.clone()));
-    }
-    say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", entry.clone()));
-    Ok(1)
+    let pressed = super::screens::debug_press(host, uuid, row);
+    debug_pressed(host, pressed, entry.clone())
 }
 
 /// The block the player looks at within reach and the face it is seen from, as a cell offset.
@@ -336,9 +342,14 @@ fn order_added(id: u32, kind: &crate::core::jobs::BlockOrderKind, at: [i32; 3]) 
     }
 }
 
+/// The namespaced item a `foundry order place` names.
+fn order_item(cmd: &CommandInvocation) -> String {
+    id(cmd, "item").unwrap_or_default().to_owned()
+}
+
 /// `/foundry order place`: the item must be a block item; the cells come from the command.
 fn place_order(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation) -> Answer {
-    let item = word(cmd, "item").unwrap_or_default().to_owned();
+    let item = order_item(cmd);
     if !Identifier::parse(&item).ok().is_some_and(|id| host.item_key(&id).is_some()) {
         return fail(tr!("message.foundry_settlements.order_unknown_item", "%s is not an item.", item));
     }
@@ -2241,9 +2252,9 @@ pub fn all() -> Vec<CommandRegistration> {
             let cells = order_cells(host, source, cmd, false)?;
             block_order(host, source, cells, None)
         }),
-        Command::new("foundry order place <item:word>").executes(|host, source, cmd| place_order(host, source, cmd)),
-        Command::new("foundry order place <item:word> <from:block_pos>").executes(|host, source, cmd| place_order(host, source, cmd)),
-        Command::new("foundry order place <item:word> <from:block_pos> <to:block_pos>").executes(|host, source, cmd| place_order(host, source, cmd)),
+        Command::new("foundry order place <item:id>").executes(|host, source, cmd| place_order(host, source, cmd)),
+        Command::new("foundry order place <item:id> <from:block_pos>").executes(|host, source, cmd| place_order(host, source, cmd)),
+        Command::new("foundry order place <item:id> <from:block_pos> <to:block_pos>").executes(|host, source, cmd| place_order(host, source, cmd)),
         Command::new("foundry order cancel <id:integer(1,1000000)>").executes(|host, source, cmd| {
             let id = int(cmd, "id").unwrap_or(0) as u32;
             let me = player_of(source)?.uuid();
@@ -2998,14 +3009,19 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry research [topic:word]").executes(|host, source, cmd| {
             let topic = word(cmd, "topic").map(str::to_owned);
+            let player = player_of(source)?.uuid();
+            let mut refused = None;
             with_view(host, source, |camp, w| {
                 use crate::core::research_tree as rt;
                 let mut lines = Vec::new();
                 if let Some(t) = topic {
                     let now = crate::core::World::time(w);
-                    match rt::start(camp, w, &t, now) {
+                    match rt::ask(camp, w, player, &rt::Request::Start(t.clone()), now) {
                         Ok(()) => lines.push(tr!("message.foundry_settlements.research_started", "Research started: %s.", rt::find(&t).map_or(t.clone(), |n| n.name.clone()))),
-                        Err(e) => lines.push(text(&e)),
+                        Err(e) => {
+                            refused = Some(text(&e));
+                            return lines;
+                        }
                     }
                 }
                 let tree = rt::tree();
@@ -3036,7 +3052,8 @@ pub fn all() -> Vec<CommandRegistration> {
                     lines.push(tr!("message.foundry_settlements.research_branch", "%s: %s of %s researched", b.name.as_str(), done, total));
                 }
                 lines
-            })
+            })?;
+            refused.map_or(Ok(1), fail)
         }),
         Command::new("foundry machine <at:block_pos> <input:word> <input_face:word> <output:word> <output_face:word>").executes(|host, source, cmd| {
             let at = pos(cmd, "at").unwrap_or_default();
@@ -3490,11 +3507,20 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::op("foundry debug queue <topic:word>", 2).executes(|host, source, cmd| {
             let topic = word(cmd, "topic").unwrap_or_default().to_owned();
-            with_camp(host, source, |host, camp| {
-                camp.research.requests.push(crate::core::research_tree::Request::Queue(topic.clone()));
-                say(host, tr!("message.foundry_settlements.debug_queued", "Queued %s.", topic));
-                Ok(1)
-            })
+            let player = player_of(source)?.uuid();
+            let mut refused = None;
+            with_view(host, source, |camp, w| {
+                use crate::core::research_tree as rt;
+                let now = crate::core::World::time(w);
+                match rt::ask(camp, w, player, &rt::Request::Queue(topic.clone()), now) {
+                    Ok(()) => vec![tr!("message.foundry_settlements.debug_queued", "Queued %s.", topic)],
+                    Err(e) => {
+                        refused = Some(text(&e));
+                        Vec::new()
+                    }
+                }
+            })?;
+            refused.map_or(Ok(1), fail)
         }),
         Command::op("foundry debug rename <zone:integer(1,2147483647)> <name:word>", 2).executes(|host, source, cmd| {
             let zone = int(cmd, "zone").unwrap_or(0).max(0) as u32;
@@ -4464,6 +4490,19 @@ mod kidnap_k11_command_tests {
             .into_iter()
             .find(|(usage, _)| usage == "foundry recipes stats");
         assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
+    }
+
+    #[test]
+    fn order_place_takes_vanilla_and_modded_item_ids_on_all_three_forms() {
+        use mod_api::{CommandArgument, CommandArgumentValue, CommandInvocation, DimensionKey, Identifier};
+        let commands = registered_commands();
+        let forms: Vec<&str> = commands.iter().map(|(usage, _)| usage.as_str()).filter(|usage| usage.starts_with("foundry order place ")).collect();
+        assert_eq!(forms, ["foundry order place <item:id>", "foundry order place <item:id> <from:block_pos>", "foundry order place <item:id> <from:block_pos> <to:block_pos>"]);
+        for item in ["minecraft:cobblestone", "mcwfences:oak_picket_fence"] {
+            let value = CommandArgumentValue::Id(Identifier::parse(item).unwrap());
+            let cmd = CommandInvocation::new(Vec::new(), vec![CommandArgument::new("item".into(), value)], DimensionKey::OVERWORLD, [0.0; 3], [0.0; 2]);
+            assert_eq!(super::order_item(&cmd), item);
+        }
     }
 
     #[test]

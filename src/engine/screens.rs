@@ -445,6 +445,22 @@ fn with_camp<R>(host: &mut dyn ServerHost, camp_id: &CampKey, screen: Screen, vi
     })
 }
 
+/// Whether the server takes `click` from `uuid` in this window: membership, the butcher table's claim and the rank it needs.
+pub(crate) fn press_allowed(s: &State, uuid: u128, camp_id: &CampKey, screen: Screen, click: &Click) -> bool {
+    if is_campless(camp_id) {
+        return matches!(click, Click::Open(_) | Click::Close | Click::ReactivateCreate { .. });
+    }
+    s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1).is_some_and(|camp| refusal(camp, uuid, screen, click).is_none())
+}
+
+/// `None`: the press may act; `Some(next)`: refused, showing `next` (`None` closes).
+fn refusal(camp: &crate::core::camp::Camp, uuid: u128, screen: Screen, click: &Click) -> Option<Option<Screen>> {
+    if !camp.admits(uuid) || matches!(screen, Screen::Butcher(pos) if !crate::core::claims::Claim::of(camp).holds(pos)) {
+        return Some(None);
+    }
+    screens::click_needs(click).is_some_and(|need| !camp.can(uuid, need)).then_some(Some(screen))
+}
+
 /// Applies `click` for `uuid` in their camp and says what to show next (`None` closes). Only the
 /// leader and invited players may change a camp, and every change needs the right of the player's
 /// rank (MANAGE_HUTS; EDIT_PERMISSIONS for the ranks page): a Friend may look, not manage. Checked here
@@ -460,14 +476,8 @@ pub(crate) fn run_click(s: &mut State, uuid: u128, camp_id: &CampKey, screen: Sc
     }
     // FACTIONS-EVO U1 (end)
     let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
-    if !camp.admits(uuid) {
-        return None;
-    }
-    if let Screen::Butcher(pos) = screen {
-        if !crate::core::claims::Claim::of(camp).holds(pos) { return None }
-    }
-    if screens::click_needs(click).is_some_and(|need| !camp.can(uuid, need)) {
-        return Some(screen);
+    if let Some(next) = refusal(camp, uuid, screen, click) {
+        return next;
     }
     // KIDNAP K7b: queue spy checks with the clicking player's UUID so rank and double-click gating stay exact.
     if let Click::Spy { record, use_goodwill } = click {
@@ -508,21 +518,22 @@ fn go_next(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: Ca
 /// A button of a drawn window, pressed by `uuid` (called from the window Part). Refused while the state is
 /// held (a press made inside a host call under the lock is not a player's), for an id that isn't an action
 /// of the window the player has open, and for anything their rank may not do.
-pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
+pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) -> bool {
     if !click_allowed() {
-        return;
+        return false;
     }
-    let Some(id) = Id::decode(raw) else { return };
+    let Some(id) = Id::decode(raw) else { return false };
     let Some((camp_id, screen, click)) = with_state(|s| {
         if id.act == ui::ids::Act::CargoOffer { consume_cargo_offer(s, uuid, id) } else { window_click(s, uuid, id) }
-    }) else { return };
-    let Some(player) = host.player(uuid) else { return };
+    }) else { return false };
+    let Some(player) = host.player(uuid) else { return false };
+    let allowed = with_state(|s| press_allowed(s, uuid, &camp_id, screen, &click));
     if let Click::Custom { owner, code, arg } = click
         && ui::registry::tab_id(ui::tutorial::ID) == Some(owner)
     {
         super::tutorial::press(host, player, code, arg);
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
-        return;
+        return allowed;
     }
     with_state(|s| super::tutorial::clicked(s, uuid, &camp_id, &click));
     if let (Screen::BatteryBuffer { pos }, Click::BatterySlot { pos: target, slot, extract }) = (screen, &click) {
@@ -530,22 +541,22 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
             super::battery::window_press(host, player, pos, usize::from(*slot), *extract);
             go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
         }
-        return;
+        return allowed && pos == *target;
     }
     if let (Screen::Seller { mob }, Click::Seller(act)) = (screen, &click) {
         super::mobs::seller::press(&super::mobs::seller::Game, host, uuid, mob, act, id.scroll);
-        return;
+        return allowed;
     }
     if matches!(screen, Screen::Animal(_) | Screen::HutAnimals(_))
         && matches!(click, Click::Animal(_) | Click::Mob(crate::core::mobs::MobClick::PackLoad { .. } | crate::core::mobs::MobClick::PackUnload { .. }))
     {
         let next = super::animals::window::click(host, player, uuid, &camp_id, screen, &click);
         go_next(host, player, uuid, camp_id, screen, next, id.scroll);
-        return;
+        return allowed;
     }
     if matches!(screen, Screen::Animals(_)) && let Click::Animal(ref animal_click @ (crate::core::animals::AnimalClick::SetOrder { .. } | crate::core::animals::AnimalClick::Slaughter { .. } | crate::core::animals::AnimalClick::ToggleTame { .. })) = click {
         handle_herd_click(host, player, uuid, &camp_id, screen, animal_click, id.scroll);
-        return;
+        return allowed;
     }
     if screen == Screen::Golems && let Click::Mob(crate::core::mobs::MobClick::OrderGolem { kind, pos }) = click {
         if let Some(level) = host.level(DIMENSION) {
@@ -556,6 +567,7 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
                     .map(|c| (c.colony_id, crate::core::claims::Claim::of(c)))
             })
             .map_or(0, |(cid, claim)| super::mobs::golems::count_colony_golems(host, level, cid, &claim));
+            let mut ordered = false;
             let next = with_state(|s| {
                 let camp = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
                 if !camp.admits(uuid) {
@@ -565,11 +577,12 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
                     && crate::core::mobs::golems::order(camp, kind, pos, living).is_some()
                 {
                     s.dirty = true;
+                    ordered = true;
                 }
                 Some(screen)
             });
             go_next(host, player, uuid, camp_id, screen, next, id.scroll);
-            return;
+            return ordered;
         }
     }
     if let Screen::Butcher(pos) = screen {
@@ -579,7 +592,7 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
             d.iter().map(|v| v * v).sum::<f64>() <= 64.0
         });
         let present = entity.and_then(|e| e.level(&*host)).filter(|level| level.dimension().id(&*host) == Some(DIMENSION)).and_then(|l| l.block_state(&*host, pos)).and_then(|s| s.block().id(&*host)).is_some_and(|id| id == crate::core::animals::BUTCHER_TABLE);
-        if !near || !present { return }
+        if !near || !present { return false }
     }
     // REPAIR-RP2 / REPAIR-RP5
     if matches!(click, Click::DamageClear { .. } | Click::DamageRepair { .. }) {
@@ -588,12 +601,12 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     // FACTIONS-EVO U1 (begin): gift takes one stack of emeralds from the player's inventory.
     if let Click::FactionGift { faction } = click {
         handle_faction_gift(host, player, uuid, camp_id, screen, faction, id.scroll);
-        return;
+        return allowed;
     }
     // FACTIONS-EVO U1 (end)
     if let Click::GearSlot { id: colonist, slot } = click {
         handle_gear_slot(host, player, uuid, camp_id, screen, colonist, slot, id.scroll);
-        return;
+        return allowed;
     }
     let taking = match click {
         Click::CorpseTake { corpse, slot, ref snapshot } => Some((corpse, Some((slot, snapshot.as_slice())))),
@@ -603,53 +616,48 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     if let Some((corpse, one)) = taking {
         cargo_drop::loot(host, player, &camp_id, screen, corpse, one);
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
-        return;
+        return allowed;
     }
     if let Click::CargoDrop { id: colonist, slot, ref snapshot, hand_over } = click {
         cargo_drop::handle(host, player, &camp_id, screen, colonist, slot, snapshot, hand_over);
         go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
-        return;
+        return allowed;
     }
     // W1-abandoned: Create button on the Reactivate window claims or takes over the colony.
     if let Click::ReactivateCreate { pos } = click {
-        handle_reactivate_create(host, player, uuid, pos);
-        return;
+        return handle_reactivate_create(host, player, uuid, pos);
     }
     if let Click::BuildSelect { entry_id } = click {
-        handle_build_select(host, player, uuid, camp_id, screen, &entry_id);
-        return;
+        return handle_build_select(host, player, uuid, camp_id, screen, &entry_id);
     }
     if let Click::BuildDeconstruct = click {
-        handle_build_deconstruct(host, player, uuid, camp_id, screen);
-        return;
+        return handle_build_deconstruct(host, player, uuid, camp_id, screen);
     }
     if matches!(click, Click::ZoneRemoveMode) {
-        handle_zone_mode(host, player, uuid, camp_id, screen, false);
-        return;
+        return handle_zone_mode(host, player, uuid, camp_id, screen, false);
     }
     if matches!(click, Click::ZoneRename) {
-        handle_zone_mode(host, player, uuid, camp_id, screen, true);
-        return;
+        return handle_zone_mode(host, player, uuid, camp_id, screen, true);
     }
     if let Click::ToggleStorage { pos } = click {
         toggle_storage(host, uuid, &camp_id, pos);
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
-        return;
+        return allowed;
     }
     if let Click::CraftOrder { target } = click {
         order_craft(host, player, uuid, &camp_id, target);
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
-        return;
+        return allowed;
     }
     if let Click::RevivalMark { corpse, pos, mark } = click {
         set_revival_mark(host, uuid, &camp_id, corpse, pos, mark);
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
-        return;
+        return allowed;
     }
     if let Click::Ask(ref ask) = click {
         let next = super::colonist_requests::handle_click(host, player, &camp_id, ask);
         go_next(host, player, uuid, camp_id, screen, next.or(Some(screen)), id.scroll);
-        return;
+        return allowed;
     }
     let lookup = &*host;
     let fence = matches!(click, Click::Draft { .. }).then(super::potion_execution::fence_orders);
@@ -657,6 +665,7 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
     if let Some(actor) = changed { super::potion_execution::cancel(actor); }
     drop(fence);
     go_next(host, player, uuid, camp_id, screen, next, id.scroll);
+    allowed
 }
 
 fn draft_state(s: &State, camp_id: &CampKey, click: &Click) -> Option<(u128, bool)> {
@@ -800,20 +809,21 @@ pub fn start_placement(host: &mut dyn ServerHost, player: PlayerRef, camp_id: Ca
     super::placement::begin(host, player, &camp_id, entry);
 }
 
-fn handle_zone_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, rename: bool) {
+fn handle_zone_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, rename: bool) -> bool {
     let allowed = with_state(|s| {
         let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
         Some(camp.admits(uuid) && camp.can(uuid, crate::core::permissions::Action::ManageHuts))
     }) == Some(true);
     if !allowed {
         go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
-        return;
+        return false;
     }
     with_state(|s| s.build_selections.clear(uuid));
     super::deconstruct::cancel_for_player(host, player);
     if rename { super::zone_tool::start_rename(host, player, camp_id.clone()); }
     else { super::zone_tool::start_remove(host, player, camp_id.clone()); }
     go_next(host, player, uuid, camp_id, screen, None, 0);
+    true
 }
 
 pub fn selected_build(player: u128) -> Option<crate::core::build_menu::BuildSelection> {
@@ -824,17 +834,18 @@ pub fn clear_selected_build(player: u128) {
     with_state(|s| s.build_selections.clear(player));
 }
 
-fn handle_build_select(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, entry_id: &str) {
+fn handle_build_select(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen, entry_id: &str) -> bool {
     let entry = with_state(|s| {
         let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
         selectable_entry(camp, uuid, entry_id)
     });
     let Some(entry) = entry else {
         go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
-        return;
+        return false;
     };
     start_placement(host, player, camp_id.clone(), &entry);
     go_next(host, player, uuid, camp_id, screen, None, 0);
+    true
 }
 
 pub(super) fn selectable_entry(camp: &crate::core::camp::Camp, uuid: u128, entry_id: &str) -> Option<crate::core::build_menu::Entry> {
@@ -845,26 +856,29 @@ pub(super) fn selectable_entry(camp: &crate::core::camp::Camp, uuid: u128, entry
     (found.locked.is_none() && found.palette_pickable()).then_some(found)
 }
 
-fn handle_build_deconstruct(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen) {
+fn handle_build_deconstruct(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, camp_id: CampKey, screen: Screen) -> bool {
     let allowed = with_state(|s| {
         let camp = s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1)?;
         Some(camp.admits(uuid) && camp.can(uuid, crate::core::permissions::Action::ManageHuts))
     }) == Some(true);
     if !allowed {
         go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
-        return;
+        return false;
     }
     super::zone_tool::cancel_for(host, player);
     super::deconstruct::begin(host, player, &camp_id);
     go_next(host, player, uuid, camp_id, screen, None, 0);
+    true
 }
 
 // FACTIONS-EVO U1 (begin)
 // W1-abandoned: a colony made or taken over shows its town hall; otherwise the window closes.
-fn handle_reactivate_create(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, pos: crate::core::Pos) {
-    let camp = reactivate(host, player, uuid, pos).then(|| with_state(|s| s.camps.iter().find(|c| c.hall == Some(pos)).map(|c| (c.owner, c.name.clone())))).flatten();
+fn handle_reactivate_create(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, pos: crate::core::Pos) -> bool {
+    let made = reactivate(host, player, uuid, pos);
+    let camp = made.then(|| with_state(|s| s.camps.iter().find(|c| c.hall == Some(pos)).map(|c| (c.owner, c.name.clone())))).flatten();
     let next = camp.is_some().then_some(Screen::Camp);
     go_next(host, player, uuid, camp.unwrap_or_else(no_camp), Screen::Reactivate { pos }, next, 0);
+    made
 }
 
 /// Whether a colony was made or taken over at `pos`; the player is told why not.
@@ -1071,15 +1085,15 @@ fn handle_gear_slot(
 }
 
 /// `/foundry debug press`: presses the `nth` button named `name` of `uuid`'s open window, as a real press would.
-pub(crate) fn debug_press(host: &mut dyn ServerHost, uuid: u128, find: impl FnOnce(&[Click]) -> Option<u16>) -> bool {
+/// `None`: no such button, nothing sent; `Some(false)`: sent, the server refused it.
+pub(crate) fn debug_press(host: &mut dyn ServerHost, uuid: u128, find: impl FnOnce(&[Click]) -> Option<u16>) -> Option<bool> {
     let row = with_state(|s| {
         let open = s.screens.get(&uuid)?;
         let targets = match &open.shown { Shown::Window(targets) | Shown::CargoWindow(targets, _) | Shown::Seller(targets, _) => targets };
         find(&targets.rows)
     });
-    let Some(row) = row else { return false };
-    window_button(host, uuid, Id::new(ui::ids::Act::PaperRow, row).encode());
-    true
+    let row = row?;
+    Some(window_button(host, uuid, Id::new(ui::ids::Act::PaperRow, row).encode()))
 }
 
 /// The row of the `nth` click whose variant, or the variant it wraps, is `name`.

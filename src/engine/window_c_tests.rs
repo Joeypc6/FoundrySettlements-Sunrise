@@ -1,7 +1,7 @@
 //! The server's half of the work orders, requests, rooms and research windows on the real state: who may
 //! press what, and that a stranger or a Friend changes nothing.
 
-use super::screens::{CampKey, Open, Shown, run_click, window_click};
+use super::screens::{CampKey, Open, Shown, press_allowed, run_click, window_click};
 use super::state::State;
 use crate::core::permissions::Rank;
 use crate::core::screens::{Live, Screen};
@@ -52,11 +52,14 @@ fn changing() -> Vec<(Screen, Act, u16)> {
         (Screen::Requests, Act::RequestWithdraw, 0),
         (Screen::Research, Act::ResearchStart, 0),
         (Screen::Research, Act::ResearchCancel, 0),
+        (Screen::Research, Act::ResearchQueue, 0),
+        (Screen::Research, Act::ResearchUnqueue, 0),
     ]
 }
 
 fn select_first_topic(c: &mut crate::core::camp::Camp) {
     c.research.view = (0, 1);
+    c.research.queue = vec!["foundry/masonry".into()];
 }
 
 #[test]
@@ -119,4 +122,14 @@ fn unknown_rows_and_foreign_ids_do_nothing() {
             assert!(window_click(&s, owner, Id::new(act, row)).is_none(), "{screen:?} {act:?} {row}");
         }
     }
+}
+
+#[test]
+fn a_debug_press_tells_a_refused_press_from_a_taken_one() {
+    let (s, key, owner) = state(Screen::Research, select_first_topic);
+    let (camp, screen, click) = window_click(&s, owner, Id::new(Act::ResearchStart, 0)).unwrap();
+    assert_eq!(camp, key);
+    assert!(press_allowed(&s, owner, &camp, screen, &click));
+    assert!(!press_allowed(&s, FRIEND, &camp, screen, &click));
+    assert!(!press_allowed(&s, STRANGER, &camp, screen, &click));
 }
