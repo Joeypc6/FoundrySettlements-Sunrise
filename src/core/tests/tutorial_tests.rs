@@ -595,7 +595,7 @@ fn a_player_without_a_colony_sees_only_the_tutorial_tab_with_its_buttons() {
     );
 }
 
-const SHIPPED: [(&str, &str); 2] = [
+pub(crate) const SHIPPED: [(&str, &str); 10] = [
     (
         "foundry_settlements:first_steps",
         include_str!("../../../data/foundry_settlements/foundry_tutorial/first_steps.json"),
@@ -603,6 +603,38 @@ const SHIPPED: [(&str, &str); 2] = [
     (
         "foundry_settlements:food_beds_stock",
         include_str!("../../../data/foundry_settlements/foundry_tutorial/food_beds_stock.json"),
+    ),
+    (
+        "foundry_settlements:jobs",
+        include_str!("../../../data/foundry_settlements/foundry_tutorial/jobs.json"),
+    ),
+    (
+        "foundry_settlements:building",
+        include_str!("../../../data/foundry_settlements/foundry_tutorial/building.json"),
+    ),
+    (
+        "foundry_settlements:research",
+        include_str!("../../../data/foundry_settlements/foundry_tutorial/research.json"),
+    ),
+    (
+        "foundry_settlements:health_mood",
+        include_str!("../../../data/foundry_settlements/foundry_tutorial/health_mood.json"),
+    ),
+    (
+        "foundry_settlements:defence",
+        include_str!("../../../data/foundry_settlements/foundry_tutorial/defence.json"),
+    ),
+    (
+        "foundry_settlements:materials_power",
+        include_str!("../../../data/foundry_settlements/foundry_tutorial/materials_power.json"),
+    ),
+    (
+        "foundry_settlements:wider_world",
+        include_str!("../../../data/foundry_settlements/foundry_tutorial/wider_world.json"),
+    ),
+    (
+        "foundry_settlements:other_mods",
+        include_str!("../../../data/foundry_settlements/foundry_tutorial/other_mods.json"),
     ),
 ];
 

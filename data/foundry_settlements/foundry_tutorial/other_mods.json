@@ -1,0 +1,42 @@
+{
+  "order": 1000,
+  "title_key": "tutorial.foundry_settlements.other_mods.title",
+  "steps": [
+    {
+      "id": "carryon",
+      "title_key": "tutorial.foundry_settlements.other_mods.carryon.title",
+      "text_key": "tutorial.foundry_settlements.other_mods.carryon.text",
+      "requires_mod": "carryon",
+      "done_when": {
+        "type": "confirmed"
+      }
+    },
+    {
+      "id": "jade",
+      "title_key": "tutorial.foundry_settlements.other_mods.jade.title",
+      "text_key": "tutorial.foundry_settlements.other_mods.jade.text",
+      "requires_mod": "jade",
+      "done_when": {
+        "type": "confirmed"
+      }
+    },
+    {
+      "id": "travelerstitles",
+      "title_key": "tutorial.foundry_settlements.other_mods.travelerstitles.title",
+      "text_key": "tutorial.foundry_settlements.other_mods.travelerstitles.text",
+      "requires_mod": "travelerstitles",
+      "done_when": {
+        "type": "confirmed"
+      }
+    },
+    {
+      "id": "frontier",
+      "title_key": "tutorial.foundry_settlements.other_mods.frontier.title",
+      "text_key": "tutorial.foundry_settlements.other_mods.frontier.text",
+      "requires_mod": "frontier",
+      "done_when": {
+        "type": "confirmed"
+      }
+    }
+  ]
+}

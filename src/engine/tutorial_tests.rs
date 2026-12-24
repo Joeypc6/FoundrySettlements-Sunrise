@@ -61,6 +61,15 @@ fn opening_a_window_is_remembered_and_the_tutorial_tab_is_no_visit() {
 }
 
 #[test]
+fn opening_the_factions_window_is_remembered() {
+    let (mut s, _) = state();
+    opened(&mut s, OWNER, Screen::Camp);
+    assert!(!deeds(&s, OWNER).iter().any(|d| d == "did:ViewFactions"));
+    opened(&mut s, FRIEND, Screen::Factions { faction: 0, pane: 0 });
+    assert_eq!(deeds(&s, FRIEND), ["did:ViewFactions"]);
+}
+
+#[test]
 fn the_nearest_colony_the_player_manages_counts() {
     let (mut s, _) = state();
     s.camps.push(Camp::new(OWNER, "Far", [1000, 64, 0]));
@@ -74,6 +83,14 @@ fn shipped_chapters_link_to_guide_pages_that_exist() {
     let files = [
         include_str!("../../data/foundry_settlements/foundry_tutorial/first_steps.json"),
         include_str!("../../data/foundry_settlements/foundry_tutorial/food_beds_stock.json"),
+        include_str!("../../data/foundry_settlements/foundry_tutorial/jobs.json"),
+        include_str!("../../data/foundry_settlements/foundry_tutorial/building.json"),
+        include_str!("../../data/foundry_settlements/foundry_tutorial/research.json"),
+        include_str!("../../data/foundry_settlements/foundry_tutorial/health_mood.json"),
+        include_str!("../../data/foundry_settlements/foundry_tutorial/defence.json"),
+        include_str!("../../data/foundry_settlements/foundry_tutorial/materials_power.json"),
+        include_str!("../../data/foundry_settlements/foundry_tutorial/wider_world.json"),
+        include_str!("../../data/foundry_settlements/foundry_tutorial/other_mods.json"),
     ];
     let (book, errors) = Book::load(
         files

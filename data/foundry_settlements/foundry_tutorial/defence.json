@@ -1,0 +1,65 @@
+{
+  "order": 700,
+  "title_key": "tutorial.foundry_settlements.defence.title",
+  "steps": [
+    {
+      "id": "guard",
+      "title_key": "tutorial.foundry_settlements.defence.guard.title",
+      "text_key": "tutorial.foundry_settlements.defence.guard.text",
+      "guide": "raids",
+      "done_when": {
+        "type": "workers",
+        "work": "guard",
+        "n": 1
+      }
+    },
+    {
+      "id": "weapon",
+      "title_key": "tutorial.foundry_settlements.defence.weapon.title",
+      "text_key": "tutorial.foundry_settlements.defence.weapon.text",
+      "guide": "gear",
+      "done_when": {
+        "type": "armed",
+        "n": 1
+      }
+    },
+    {
+      "id": "armour",
+      "title_key": "tutorial.foundry_settlements.defence.armour.title",
+      "text_key": "tutorial.foundry_settlements.defence.armour.text",
+      "guide": "gear",
+      "done_when": {
+        "type": "armoured",
+        "n": 1
+      }
+    },
+    {
+      "id": "draft",
+      "title_key": "tutorial.foundry_settlements.defence.draft.title",
+      "text_key": "tutorial.foundry_settlements.defence.draft.text",
+      "guide": "raids",
+      "done_when": {
+        "type": "drafted",
+        "n": 1
+      }
+    },
+    {
+      "id": "raid",
+      "title_key": "tutorial.foundry_settlements.defence.raid.title",
+      "text_key": "tutorial.foundry_settlements.defence.raid.text",
+      "guide": "raids",
+      "done_when": {
+        "type": "any",
+        "of": [
+          {
+            "type": "raids",
+            "n": 1
+          },
+          {
+            "type": "confirmed"
+          }
+        ]
+      }
+    }
+  ]
+}

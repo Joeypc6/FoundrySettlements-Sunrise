@@ -1,0 +1,48 @@
+{
+  "order": 500,
+  "title_key": "tutorial.foundry_settlements.research.title",
+  "steps": [
+    {
+      "id": "desk",
+      "title_key": "tutorial.foundry_settlements.research.desk.title",
+      "text_key": "tutorial.foundry_settlements.research.desk.text",
+      "guide": "research",
+      "done_when": {
+        "type": "stock",
+        "items": [
+          "minecraft:paper"
+        ],
+        "n": 8
+      }
+    },
+    {
+      "id": "tree",
+      "title_key": "tutorial.foundry_settlements.research.tree.title",
+      "text_key": "tutorial.foundry_settlements.research.tree.text",
+      "guide": "research",
+      "done_when": {
+        "type": "did",
+        "action": "view_research"
+      }
+    },
+    {
+      "id": "start",
+      "title_key": "tutorial.foundry_settlements.research.start.title",
+      "text_key": "tutorial.foundry_settlements.research.start.text",
+      "guide": "research",
+      "done_when": {
+        "type": "researching"
+      }
+    },
+    {
+      "id": "finish",
+      "title_key": "tutorial.foundry_settlements.research.finish.title",
+      "text_key": "tutorial.foundry_settlements.research.finish.text",
+      "guide": "research",
+      "done_when": {
+        "type": "researched",
+        "n": 1
+      }
+    }
+  ]
+}
