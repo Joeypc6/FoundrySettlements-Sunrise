@@ -1,5 +1,7 @@
 # ANIMALS T1: player taming, revenge, orders, offspring and conversion (FEATURES row 120)
 
+Scripted: `tests/pc/animals-362.ps1` with `$env:ANIMALS_PART=3` covers 1.3 to 1.5, 4, 5, the pig of 6, 7 and 8. Sections 2, 3, the mooshroom of 6 and every sound are by hand.
+
 One game, 10 minutes at most, op player. The `.smod` is named in the lane's report.
 
 ## PAD: run this at the start of EVERY game, after the usual day/peaceful/advance_time/heal setup
