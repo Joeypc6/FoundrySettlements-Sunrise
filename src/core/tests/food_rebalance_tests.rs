@@ -100,3 +100,29 @@ fn player_food_rebalance_respects_server_config_switch() {
     assert_eq!(tooltip_lines("minecraft:apple", true, true).len(), 1);
     assert!(food::def("minecraft:stone").is_none());
 }
+
+#[test]
+fn a_hungry_colonist_eats_a_modded_food_by_its_component() {
+    let pasty = "test_mod:pasty";
+    food::learn_foods([
+        (pasty.to_owned(), 8.0, 6.0),
+        ("minecraft:rotten_flesh".to_owned(), 20.0, 1.0),
+        ("minecraft:potato".to_owned(), 20.0, 1.0),
+        ("test_mod:water".to_owned(), 0.0, 0.0),
+    ]);
+    assert_eq!(colonist_nutrition(pasty, true), Some(8.0));
+    assert!(food::is_prepared(pasty) && food::is_pack_meal(pasty) && !gives_raw_mood_penalty(pasty));
+    assert_eq!(food::portion("minecraft:rotten_flesh", true), Some((4.0, 0.8)), "an own row wins");
+    assert_eq!(food::pack_rank("minecraft:rotten_flesh"), Some(2), "a harmful food stays last choice");
+    assert_eq!(food::portion("minecraft:potato", true), Some((0.5, 0.3)));
+    assert_eq!(food::portion("test_mod:water", true), None);
+
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.colonists[0].hunger = crate::core::camp::STARVING - 1.0;
+    stock(&mut m, pasty, 1);
+    assert!(run(&mut camp, &mut m, 600, |_, m| m.eaten > 0));
+    assert_eq!(in_stock(&m, pasty), 0);
+    assert!(camp.colonists[0].hunger > crate::core::camp::STARVING + 30.0, "{}", camp.colonists[0].hunger);
+}

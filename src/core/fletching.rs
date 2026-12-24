@@ -7,28 +7,8 @@ use super::jobs::JobKey;
 use super::recipes::jobs::StepKind;
 use super::{Slot, Work, World};
 
-/// The Foundry bows, strongest first. Each is a `minecraft:bow` counted by its weapon profile.
-pub const BOWS: [&str; 3] = [
-    "foundry_settlements:greatbow",
-    "foundry_settlements:recurve_bow",
-    "foundry_settlements:short_bow",
-];
-
 /// Ticks between two reads of the bow recipes.
 const RECIPES_EVERY: u64 = 1200;
-
-/// The registered item behind a counted id.
-pub fn native_id(item: &str) -> &str {
-    if BOWS.contains(&item) {
-        "minecraft:bow"
-    } else {
-        item
-    }
-}
-
-fn is_bow(w: &dyn World, item: &str) -> bool {
-    BOWS.contains(&item) || w.item_in_tag(item, super::ranged::WEAPONS)
-}
 
 impl Camp {
     /// One bow at a time, while a hunter lacks one and none is spare.
@@ -46,6 +26,11 @@ impl Camp {
         else {
             return;
         };
+        let bows = w.bows();
+        if bows.is_empty() {
+            return;
+        }
+        let is_bow = |item: &str| super::ranged::is_ranged(w, item);
         let threshold = super::hand_use::threshold(&self.rt.rules);
         let lacking = self
             .colonists
@@ -57,8 +42,8 @@ impl Camp {
                     && !w
                         .equipment(c.id)
                         .get(&Slot::MainHand)
-                        .is_some_and(|i| is_bow(w, i))
-                    && !w.cargo(c.id).keys().any(|i| is_bow(w, i))
+                        .is_some_and(|i| is_bow(i))
+                    && !w.cargo(c.id).keys().any(|i| is_bow(i))
                     && w.stowed_ranged(c.id).is_none()
             })
             .count() as u32;
@@ -74,7 +59,7 @@ impl Camp {
                     .into_keys()
                     .map(move |item| (p, item))
             })
-            .filter(|(_, item)| is_bow(w, item))
+            .filter(|(_, item)| is_bow(item))
             .map(|(p, item)| self.available(w, p, &item))
             .sum();
         let carried: u32 = self
@@ -82,11 +67,10 @@ impl Camp {
             .iter()
             .filter(|c| !c.guards() && c.hired != Some(Work::Hunt))
             .flat_map(|c| w.cargo(c.id))
-            .filter(|(item, _)| is_bow(w, item))
+            .filter(|(item, _)| is_bow(item))
             .map(|(_, n)| n)
             .sum();
-        let making =
-            |key: &JobKey| matches!(key, JobKey::Make { item } if BOWS.contains(&item.as_str()));
+        let making = |key: &JobKey| matches!(key, JobKey::Make { item } if bows.contains(item));
         let claimed = self.rt.claims.keys().filter(|key| making(key)).count() as u32;
         if lacking <= stored.saturating_add(carried).saturating_add(claimed)
             || self.craft_jobs.iter().any(|j| BOWS.contains(&j.item.as_str()))
@@ -101,8 +85,8 @@ impl Camp {
             .as_ref()
             .is_none_or(|(at, _)| now < *at || now - at >= RECIPES_EVERY)
         {
-            let recipes = BOWS
-                .into_iter()
+            let recipes = bows
+                .iter()
                 .flat_map(|bow| w.recipes_making(bow))
                 .filter(|c| c.station == Station::Table)
                 .map(|c| c.recipe)

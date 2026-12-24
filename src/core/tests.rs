@@ -105,6 +105,10 @@ struct Mock {
     missing_ranged_identity: bool,
     ranged_identity_offset: u128,
     ranged_profiles: HashMap<String, weapon_profiles::Profile>,
+    /// Items bound to a bow row, strongest first.
+    bow_rows: Vec<String>,
+    /// Villagers and wandering traders nearby; a trade counts a use.
+    merchants: Vec<super::village_trade::Merchant>,
     stowed_ranged: HashMap<ColonistId, String>,
     refuse_ranged_switch: bool,
     time: u64,
@@ -381,10 +385,31 @@ impl World for Mock {
         (!self.missing_ranged_identity && self.creatures.iter().any(|c| c.handle == handle)).then_some(u128::from(handle) + self.ranged_identity_offset)
     }
     fn item_in_tag(&self, item: &str, tag: &str) -> bool {
-        (tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow")) || self.tagged.contains(&(item.to_owned(), tag.to_owned()))
+        (tag == crate::core::ranged::WEAPONS && matches!(item, "minecraft:bow" | "minecraft:crossbow"))
+            || (tag == crate::core::ranged::CROSSBOWS && item == "minecraft:crossbow")
+            || self.tagged.contains(&(item.to_owned(), tag.to_owned()))
     }
     fn ranged_profile(&self, item: &str) -> Option<weapon_profiles::Profile> {
         self.ranged_profiles.get(item).cloned()
+    }
+    fn bows(&self) -> Vec<String> {
+        self.bow_rows.clone()
+    }
+    fn merchants(&self, _around: Pos, _radius: i32) -> Vec<super::village_trade::Merchant> {
+        self.merchants.clone()
+    }
+    fn merchant_trade(&mut self, merchant: u128, deal: &super::village_trade::Deal, take: &[(Pos, String, u32)], into: &[Pos]) -> bool {
+        let Some(found) = self.merchants.iter_mut().find(|m| m.uuid == merchant).and_then(|m| m.deals.iter_mut().find(|d| **d == *deal)) else { return false };
+        let mut next = self.containers.clone();
+        for (pos, item, n) in take {
+            let Some(have) = next.get_mut(pos).and_then(|c| c.get_mut(item)).filter(|have| **have >= *n) else { return false };
+            *have -= n;
+        }
+        let Some(dest) = into.first().and_then(|p| next.get_mut(p)) else { return false };
+        *dest.entry(deal.result.0.clone()).or_default() += deal.result.1;
+        found.left -= 1;
+        self.containers = next;
+        true
     }
     fn shoot(&mut self, c: ColonistId, _from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         self.consume(c, arrow)?;
@@ -5113,6 +5138,8 @@ mod loom_orders_tests;
 mod arcana_orders_tests;
 mod smith_orders_tests;
 mod weapon_choice_tests;
+mod bow_data_tests;
+mod village_trade_tests;
 mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;

@@ -1455,6 +1455,8 @@ pub trait World {
     }
     /// Looses one `arrow` from the colonist's cargo at `from` with `velocity` (blocks per tick).
     fn ranged_profile(&self, _item: &str) -> Option<weapon_profiles::Profile> { None }
+    /// The items bound to a bow row, strongest first.
+    fn bows(&self) -> Vec<String> { Vec::new() }
 
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         let _ = (c, from, velocity, arrow, weapon, wear);
@@ -1998,6 +2000,14 @@ pub trait World {
     fn stock_exchange(&mut self, _take: &[(Pos, String, u32)], _give: &[(Pos, String, u32)]) -> bool {
         false
     }
+    /// Villagers and wandering traders within `radius` blocks of `around`, with their offers.
+    fn merchants(&self, _around: Pos, _radius: i32) -> Vec<village_trade::Merchant> {
+        Vec::new()
+    }
+    /// Trades `deal` once: takes `take`, stores the result in `into` and counts the use; all or nothing.
+    fn merchant_trade(&mut self, _merchant: u128, _deal: &village_trade::Deal, _take: &[(Pos, String, u32)], _into: &[Pos]) -> bool {
+        false
+    }
     /// Drops what no stockpile container had room for at `at` (nothing traded for is lost).
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         let _ = (at, item, n);
@@ -2508,6 +2518,7 @@ pub mod ash_fall;
 pub mod traders;
 pub mod airship_trader;
 pub mod titles;
+pub mod village_trade;
 
 #[cfg(test)]
 mod trade_tests;

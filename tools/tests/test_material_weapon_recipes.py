@@ -185,6 +185,28 @@ class MaterialWeaponRecipes(unittest.TestCase):
             self.assertEqual(recipe['pattern'], ['MSM'])
             self.assertEqual(recipe['result']['id'], 'foundry_settlements:steel_fixture')
 
+    def test_test_only_material_makes_a_weapon_from_its_factors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(DATA, root / 'data/foundry_settlements')
+            shutil.copytree(ROOT / 'assets/foundry_settlements/items', root / 'assets/foundry_settlements/items')
+            data = root / 'data/foundry_settlements'
+            factor = json.loads((ROOT / 'src/core/tests/fixtures/test_mythril.json').read_text())
+            (data / 'foundry_materials/fixturite.json').write_text(json.dumps(factor))
+            (data / 'sunrise/item/fixturite.json').write_text('{}')
+            bindings_path = data / 'foundry_weapon_bindings/art.json'
+            bindings = json.loads(bindings_path.read_text())
+            bindings.append({'item': 'foundry_settlements:fixturite_club', 'profile': 'foundry_settlements:club'})
+            bindings_path.write_text(json.dumps(bindings))
+            (root / 'assets/foundry_settlements/items/fixturite_club.json').write_text(json.dumps({'model': {'model': 'foundry_settlements:item/fixturite_club'}}))
+            generate(root, ['club'], ['fixturite'])
+            recipe = json.loads((data / 'recipe/fixturite_club.json').read_text())
+            self.assertEqual(recipe['key']['M'], 'foundry_settlements:fixturite')
+            item = json.loads((data / 'sunrise/item/fixturite_club.json').read_text())
+            attack = item['components']['minecraft:attribute_modifiers'][0]['amount']
+            self.assertAlmostEqual(attack + 1, 6 * 12 / 23 * factor['melee_blunt_damage'], places=5)
+            self.assertEqual(item['components']['minecraft:max_damage'], int(250 * factor['max_hp_factor'] + 0.5))
+
 
 if __name__ == '__main__':
     unittest.main()

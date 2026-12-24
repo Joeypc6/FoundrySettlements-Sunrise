@@ -9,17 +9,17 @@ impl Component for CustomData {
     fn encode(&self, value: Tag) -> Tag { value }
 }
 
-fn profile_from_tag(tag: &Tag) -> Option<String> {
+fn profile_from_tag(tag: &Tag, is_bow: impl FnOnce(&str) -> bool) -> Option<String> {
     let Tag::Compound(root) = tag else { return None };
     let Tag::Compound(foundry) = root.get(&JavaString::from("foundry_settlements"))? else { return None };
     let Tag::String(profile) = foundry.get(&JavaString::from("weapon_profile"))? else { return None };
     let profile = profile.to_string().ok()?;
-    profile.strip_prefix("foundry_settlements:").filter(|name| !name.is_empty())?;
-    Some(profile)
+    let ours = profile.strip_prefix("foundry_settlements:").is_some_and(|name| !name.is_empty());
+    (ours || is_bow(&profile)).then_some(profile)
 }
 
 pub(crate) fn profile(stack: &ItemStackView<'_>) -> Option<String> {
-    profile_from_tag(&stack.get(&CustomData)?)
+    profile_from_tag(&stack.get(&CustomData)?, super::weapon_profiles::is_bow)
 }
 
 fn penetration(direct: Option<&str>, item: Option<&str>, profile: Option<&str>, resolve: impl FnOnce(&str) -> Option<f64>) -> Option<f64> {
@@ -100,10 +100,13 @@ mod tests {
     }
     #[test]
     fn profile_reader_requires_our_namespace_and_namespaced_value() {
-        assert_eq!(profile_from_tag(&data("foundry_settlements", Tag::String("foundry_settlements:short_bow".into()))).as_deref(), Some("foundry_settlements:short_bow"));
-        assert_eq!(profile_from_tag(&data("other", Tag::String("foundry_settlements:short_bow".into()))), None);
-        assert_eq!(profile_from_tag(&data("foundry_settlements", Tag::String("other:short_bow".into()))), None);
-        assert_eq!(profile_from_tag(&data("foundry_settlements", Tag::Int(1))), None);
+        let none = |_: &str| false;
+        assert_eq!(profile_from_tag(&data("foundry_settlements", Tag::String("foundry_settlements:short_bow".into())), none).as_deref(), Some("foundry_settlements:short_bow"));
+        assert_eq!(profile_from_tag(&data("other", Tag::String("foundry_settlements:short_bow".into())), none), None);
+        assert_eq!(profile_from_tag(&data("foundry_settlements", Tag::String("other:short_bow".into())), none), None);
+        assert_eq!(profile_from_tag(&data("foundry_settlements", Tag::Int(1)), none), None);
+        let pack = |p: &str| p == "other:short_bow";
+        assert_eq!(profile_from_tag(&data("foundry_settlements", Tag::String("other:short_bow".into())), pack).as_deref(), Some("other:short_bow"));
     }
     #[test]
     fn profiled_bow_keeps_vanilla_use_duration() {

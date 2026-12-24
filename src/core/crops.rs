@@ -16,7 +16,11 @@ impl Camp {
         if !super::CROPS.iter().any(|(seed, _)| *seed == item) || !self.zones.iter().any(|z| z.kind == ZoneKind::Farm) {
             return u32::MAX;
         }
-        let stored: u32 = self.food_supply_containers(w).into_iter().map(|p| self.available(w, p, item)).sum();
+        // Every terminal shows the same network: only the first one counts.
+        let mut network = false;
+        let stored: u32 = self.food_supply_containers(w).into_iter()
+            .filter(|p| !self.is_terminal(*p) || !std::mem::replace(&mut network, true))
+            .map(|p| self.available(w, p, item)).sum();
         stored.saturating_sub(SEED_RESERVE)
     }
 }

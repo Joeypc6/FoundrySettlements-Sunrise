@@ -413,6 +413,7 @@ impl Camp {
     /// Lumber, mining, smithing, guarding, doctoring, research, ranching and machine jobs.
     pub(crate) fn plan_professions(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         self.plan_colonist_trade(w, board);
+        self.plan_village_trade(w, board);
         self.plan_forests(w, board);
         self.plan_wild_trees(w, board);
         self.plan_mines(w, board);
