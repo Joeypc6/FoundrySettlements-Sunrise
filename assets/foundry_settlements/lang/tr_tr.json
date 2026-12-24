@@ -5299,5 +5299,6 @@
   "ui.foundry_settlements.butcher_nearby": "Bu masanın yakınındaki stok",
   "ui.foundry_settlements.butcher_nearby_none": "Bu masanın yakınında et, deri ya da kemik yok.",
   "message.foundry_settlements.debug_bills": "Kesim listesi: et %s sınır %s, deri %s hedef %s, kemik %s hedef %s.",
-  "message.foundry_settlements.debug_refused": "%s gönderildi; sunucu reddetti."
+  "message.foundry_settlements.debug_refused": "%s gönderildi; sunucu reddetti.",
+  "message.foundry_settlements.debug_days": "%s sosyal gün çalıştırıldı."
 }
