@@ -98,6 +98,10 @@ fn wound_kind(i: &Injury) -> Line {
             super::burns::BurnDegree::Severe => line!("screen.foundry_settlements.wound_burn_severe", "severe burn"),
         },
         Damage::Bite => line!("screen.foundry_settlements.wound_bite", "bite"),
+        Damage::Scratch => line!("screen.foundry_settlements.wound_scratch", "scratch"),
+        Damage::Frostbite => line!("screen.foundry_settlements.wound_frostbite", "frostbite"),
+        Damage::Bomb => line!("screen.foundry_settlements.wound_bomb", "blast wound"),
+        Damage::Electric => line!("screen.foundry_settlements.wound_electric", "electric burn"),
     }
 }
 
@@ -124,7 +128,12 @@ pub fn wounds_detailed(body: &Body) -> Vec<(Line, Flow, Line, Option<Line>)> {
         .map(|(r, w)| {
             let part = w.stump_of.and_then(|lost| PartRef::of(body, lost)).map_or_else(|| r.label(), |part| SheetRow { part, ..r.clone() }.label());
             let kind = w.stump_of.and_then(|lost| body.parts.get(lost).map(|p| p.kind)).unwrap_or(r.part.kind);
-            (line!("screen.foundry_settlements.wound_name", "%s: %s", part, wound_kind(w)), w.flow(), flow_line(w.flow()), part_affects(kind))
+            let name = if w.cracked {
+                line!("screen.foundry_settlements.wound_cracked", "%s: %s, cracked", part, wound_kind(w))
+            } else {
+                line!("screen.foundry_settlements.wound_name", "%s: %s", part, wound_kind(w))
+            };
+            (name, w.flow(), flow_line(w.flow()), part_affects(kind))
         })
         .collect()
 }

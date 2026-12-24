@@ -88,8 +88,9 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
                 continue;
             }
             let kind = if injury.cold_visual { WireKind::Frostbite } else if injury.age.is_finite() && injury.bleeding() > 0.0 { WireKind::Bleeding } else { match injury.kind {
-                Damage::Burn => WireKind::Burn,
-                Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite => WireKind::Cut,
+                Damage::Burn | Damage::Electric => WireKind::Burn,
+                Damage::Frostbite => WireKind::Frostbite,
+                Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite | Damage::Scratch | Damage::Bomb => WireKind::Cut,
                 Damage::Blunt => continue,
             }};
             let wire = WoundWire { part: visible, kind, severe: injury.hp >= 5.0, tended: injury.tended.is_some(), seed: visual_seeds[injury_index] };

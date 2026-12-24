@@ -8,7 +8,7 @@ use crate::core::animals::{Settings, TAG_CORPSE, TAG_DOWNED};
 use crate::core::animals::rescue::rest_bonus;
 use crate::core::body::{Damage, HitKind, damage_kind};
 use crate::core::damage_types::ArmourCategory;
-use crate::core::health::{CreatureBody, HitOutcome, DEEP_MARK_HP, MARK_BURN, MARK_CUT, MARK_FROST};
+use crate::core::health::{CreatureBody, GOLEM, HitOutcome, DEEP_MARK_HP, MARK_BURN, MARK_CUT, MARK_FROST};
 use crate::engine::state::{State, try_with_state};
 use mod_api::*;
 use std::collections::{HashMap, HashSet};
@@ -513,6 +513,10 @@ fn takes_body_hit(kind: &str, damage_type: &str, dealt: f32) -> bool {
 /// One queued blow on an animal's body: the weapon's profile decides the wound and the spread.
 fn strike(body: &mut CreatureBody, kind: HitKind, damage: f32, blunt: bool, part: Option<&str>, seed: u64) -> Option<(HitOutcome, bool)> {
     let (sharp, spread) = wound_shape(kind, blunt);
+    let damage = match kind {
+        HitKind::Profiled(profile) if body.plan_id == GOLEM => damage * profile.mechanical,
+        _ => damage,
+    };
     Some((body.hit_spread(part, damage, sharp, spread, seed)?, sharp))
 }
 

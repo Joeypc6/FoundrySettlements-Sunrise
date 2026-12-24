@@ -211,9 +211,9 @@ pub(crate) fn apply_hit_profiled(body: &mut Body, rng: &mut Rng, hit: &Hit, armo
         HitKind::Instant => body.slay(),
         HitKind::Diffuse => blows = body.damage_diffuse_cold(rng, hit.fin * DAMAGE_SCALE, hit.source.rsplit(':').next() == Some("freeze")),
         HitKind::Wound(_) | HitKind::Profiled(_) => {
-            let (mut kind, category, mut bleed, mut pain, organ_reach, spread) = match kind {
-                HitKind::Wound(kind) => (kind, kind.armour_category(), None, None, None, 0.0),
-                HitKind::Profiled(profile) => (profile.injury, profile.armour, profile.bleed, profile.pain, profile.organ_reach, profile.spread),
+            let (mut kind, category, mut bleed, mut pain, organ_reach, spread, mut destroy) = match kind {
+                HitKind::Wound(kind) => (kind, kind.armour_category(), None, None, None, 0.0, 0.0),
+                HitKind::Profiled(profile) => (profile.injury, profile.armour, profile.bleed, profile.pain, profile.organ_reach, profile.spread, profile.destroy),
                 _ => unreachable!(),
             };
             let picked = hit
@@ -225,7 +225,7 @@ pub(crate) fn apply_hit_profiled(body: &mut Body, rng: &mut Rng, hit: &Hit, armo
             let part = &body.parts[outer];
             let (amount, left, worn) = strike(rng, armour, &hit.source, (part.kind, &part.state), category, hit.fin, penetration);
             if left != category {
-                (kind, bleed, pain) = (Damage::Blunt, None, None);
+                (kind, bleed, pain, destroy) = (Damage::Blunt, None, None, 0.0);
             }
             wear = worn;
             if amount <= 0.0 {
@@ -250,6 +250,9 @@ pub(crate) fn apply_hit_profiled(body: &mut Body, rng: &mut Rng, hit: &Hit, armo
             blows.extend(body.hurt_spill(idx, (amount - parent_amount) * DAMAGE_SCALE, kind, ctx, bleed, pain));
             if let Some(p) = parent.filter(|_| parent_amount > 0.0) {
                 blows.push(body.hurt_ctx(p, parent_amount * DAMAGE_SCALE, super::body::Damage::Blunt, ctx));
+            }
+            if let Some(first) = blows.first_mut() {
+                body.destroy_or_crack(rng, first, destroy);
             }
         }
     }

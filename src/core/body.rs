@@ -215,15 +215,23 @@ pub enum Damage {
     Burn,
     /// An animal's bite: bleeds like a cut (its infection rule is BP1-infection's).
     Bite,
+    /// A claw or thorn: shallow, never reaches an organ.
+    Scratch,
+    /// Cold injury: picks the extremities, does not bleed.
+    Frostbite,
+    /// Blast and shrapnel.
+    Bomb,
+    /// Shock and lightning.
+    Electric,
 }
 
 impl Damage {
     /// The armour rating a plain injury of this kind is checked against.
     pub fn armour_category(self) -> ArmourCategory {
         match self {
-            Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite => ArmourCategory::Sharp,
+            Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite | Damage::Scratch | Damage::Bomb => ArmourCategory::Sharp,
             Damage::Blunt => ArmourCategory::Blunt,
-            Damage::Burn => ArmourCategory::Heat,
+            Damage::Burn | Damage::Frostbite | Damage::Electric => ArmourCategory::Heat,
         }
     }
 
@@ -233,14 +241,17 @@ impl Damage {
             Damage::Cut | Damage::Bite => 0.0020,
             Damage::Stab => 0.0016,
             Damage::Bullet => 0.0012,
-            Damage::Blunt | Damage::Burn => 0.0,
+            Damage::Scratch => 0.0012,
+            Damage::Bomb => 0.0018,
+            Damage::Blunt | Damage::Burn | Damage::Frostbite | Damage::Electric => 0.0,
         }
     }
     /// Hours in which a small untended wound's bleeding falls to 1/e (see [`Injury::clot_tau`]).
     pub fn clot_hours(self) -> f32 {
         match self {
-            Damage::Cut | Damage::Blunt | Damage::Burn => 1.5,
-            Damage::Bite => 2.0,
+            Damage::Cut | Damage::Blunt | Damage::Burn | Damage::Frostbite | Damage::Electric => 1.5,
+            Damage::Scratch => 1.0,
+            Damage::Bite | Damage::Bomb => 2.0,
             Damage::Stab => 3.0,
             Damage::Bullet => 4.0,
         }
@@ -249,9 +260,9 @@ impl Damage {
     pub(crate) fn inside_chance(self) -> f32 {
         match self {
             Damage::Stab | Damage::Bullet => 0.35,
-            Damage::Cut | Damage::Bite => 0.2,
+            Damage::Cut | Damage::Bite | Damage::Bomb => 0.2,
             Damage::Blunt => 0.15,
-            Damage::Burn => 0.0,
+            Damage::Burn | Damage::Scratch | Damage::Frostbite | Damage::Electric => 0.0,
         }
     }
     pub fn depth_factor(self) -> f32 {
@@ -261,10 +272,18 @@ impl Damage {
             Damage::Cut => 0.55,
             Damage::Bite => 0.50,
             Damage::Blunt => 0.35,
-            Damage::Burn => 0.0,
+            Damage::Bomb => 0.45,
+            Damage::Scratch => 0.15,
+            Damage::Burn | Damage::Frostbite | Damage::Electric => 0.0,
         }
     }
 }
+
+/// A cracked wound's pain and healing factors.
+pub const CRACK_PAIN_MULT: f32 = 1.5;
+pub const CRACK_HEAL_MULT: f32 = 0.5;
+/// A blow taking at least this share of a part's health may destroy or crack it.
+pub const HEAVY_BLOW: f32 = 0.4;
 
 pub const DEPTH_PER_HP: f32 = 0.022;
 pub const MAX_PENETRATION_DEPTH: f32 = 0.45;
@@ -296,6 +315,9 @@ pub struct Injury {
     /// An emergency bandage: no more bleeding, but still waiting for a real tending.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bandaged: bool,
+    /// A cracked part: the wound hurts more and heals half as fast.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cracked: bool,
     /// FILTH-FL3: the infection factor of the room it was first tended in (None: never tended since; a
     /// surgical cut has 1.0, its room already counted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -354,7 +376,7 @@ pub struct Infection {
 impl Injury {
     /// A wound with no infection chance.
     pub fn new(kind: Damage, hp: f32, rate: f32) -> Injury {
-        Injury { kind, cold_visual: false, hp, original: hp, rate, pain_mult: None, tended: None, bandaged: false, tend_room: None, infect_p: 0.0, visual_seed: None, infect_in: None, infection: None, age: 0.0, stump_of: None }
+        Injury { kind, cold_visual: false, hp, original: hp, rate, pain_mult: None, tended: None, bandaged: false, cracked: false, tend_room: None, infect_p: 0.0, visual_seed: None, infect_in: None, infection: None, age: 0.0, stump_of: None }
     }
 
     /// The clotting time constant in hours; `None` for a stump, which never clots.
@@ -974,6 +996,9 @@ impl Body {
     }
 
     pub fn pick_with_organ_reach(&self, rng: &mut Rng, kind: Damage, organ_reach: Option<bool>) -> usize {
+        if let Some(idx) = (kind == Damage::Frostbite).then(|| self.pick_extremity(rng)).flatten() {
+            return idx;
+        }
         let roots: Vec<usize> = (0..self.parts.len()).filter(|&i| self.parts[i].parent.is_none() && !self.is_missing(i)).collect();
         if roots.is_empty() {
             return 0;
@@ -998,6 +1023,27 @@ impl Body {
             return inner[weighted(rng, &w)];
         }
         cur
+    }
+
+    /// Where cold bites: hands, feet, digits, ears and the nose.
+    fn pick_extremity(&self, rng: &mut Rng) -> Option<usize> {
+        let found: Vec<(usize, f32)> = (0..self.parts.len())
+            .filter(|&i| matches!(self.parts[i].state, State::Natural) && !self.is_covered(i))
+            .filter_map(|i| {
+                let weight = match self.parts[i].kind {
+                    Kind::Finger | Kind::Toe => 1.0,
+                    Kind::Hand | Kind::Foot => 2.0,
+                    Kind::Ear | Kind::Nose => 3.0,
+                    _ => return None,
+                };
+                Some((i, weight))
+            })
+            .collect();
+        if found.is_empty() {
+            return None;
+        }
+        let weights: Vec<f32> = found.iter().map(|f| f.1).collect();
+        Some(found[weighted(rng, &weights)].0)
     }
 
     /// A hit of `amount` damage on a part picked by coverage.
@@ -1157,6 +1203,23 @@ impl Body {
         Blow { part: idx, damage: dealt, destroyed, death: self.death() }
     }
 
+    /// A heavy blow of a damage type with a destroy chance: an extremity is torn off, any other part cracks.
+    pub(crate) fn destroy_or_crack(&mut self, rng: &mut Rng, blow: &mut Blow, chance: f32) {
+        let idx = blow.part;
+        if chance <= 0.0 || !blow.destroyed.is_empty() || !matches!(self.parts[idx].state, State::Natural) {
+            return;
+        }
+        if blow.damage < self.parts[idx].max_hp * HEAVY_BLOW || !rng.chance(chance) {
+            return;
+        }
+        if self.parts[idx].kind.is_extremity() {
+            blow.destroyed = self.destroy(idx, true);
+        } else if let Some(injury) = self.parts[idx].injuries.last_mut() {
+            injury.cracked = true;
+        }
+        blow.death = self.death();
+    }
+
     /// Makes a part and all it carries missing. `torn` (a loss, not surgery) leaves a stump that bleeds
     /// until tended: on the parent, or the torso for a whole arm or leg. A surgeon's cut is a small
     /// ordinary wound on the parent, as a lost prosthetic's is.
@@ -1286,7 +1349,8 @@ impl Body {
             }
             for i in &part.injuries {
                 let kind_mult = if i.kind == Damage::Burn { super::burns::BURN_PAIN_MULT } else { 1.0 };
-                p += i.hp * 0.01 * kind_mult * i.pain_mult.unwrap_or(1.0) * if i.tended.is_some() { 0.5 } else { 1.0 };
+                let cracked = if i.cracked { CRACK_PAIN_MULT } else { 1.0 };
+                p += i.hp * 0.01 * kind_mult * cracked * i.pain_mult.unwrap_or(1.0) * if i.tended.is_some() { 0.5 } else { 1.0 };
                 p += super::infection::PAIN * i.infection.map_or(0.0, |f| f.severity);
             }
         }
@@ -1535,14 +1599,15 @@ impl Body {
                 super::infection::step(i, hours, rng);
                 let was_open = i.hp > 0.0;
                 i.age += hours;
-                let per_day = if i.stump_of.is_some() && i.tended.is_none() { 0.0 } else { heal_per_day(rest, i.tended) };
+                let crack = if i.cracked { CRACK_HEAL_MULT } else { 1.0 };
+                let per_day = if i.stump_of.is_some() && i.tended.is_none() { 0.0 } else { heal_per_day(rest, i.tended) * crack };
                 i.hp = (i.hp - per_day / 24.0 * hours - repair).max(0.0);
-                let scar_p = if i.kind == Damage::Burn { super::burns::burn_scar_chance(i.original, i.tended) } else { scar_chance(i.original) };
+                let scar_p = if matches!(i.kind, Damage::Burn | Damage::Electric) { super::burns::burn_scar_chance(i.original, i.tended) } else { scar_chance(i.original) };
                 if was_open && i.hp <= 0.0 && natural && (brain || rng.chance(scar_p)) {
                     scar += 0.05;
                     let mark = match i.kind {
-                        Damage::Cut => Some((1_u8, 0)),
-                        Damage::Burn => Some((2_u8, 1)),
+                        Damage::Cut | Damage::Bomb => Some((1_u8, 0)),
+                        Damage::Burn | Damage::Electric => Some((2_u8, 1)),
                         _ => None,
                     };
                     if let Some((bit, slot)) = mark.filter(|(bit, _)| p.scar_marks & bit == 0) {
@@ -1683,9 +1748,12 @@ pub fn damage_kind(source: &str, weapon: Option<&str>, attacker: Option<&str>) -
             })
         }
         "arrow" | "trident" | "thrown" | "spit" | "mob_projectile" => HitKind::Wound(Damage::Stab),
-        "in_fire" | "on_fire" | "lava" | "hot_floor" | "lightning_bolt" | "fireball" | "unattributed_fireball" | "campfire" => HitKind::Wound(Damage::Burn),
-        "explosion" | "player_explosion" | "fall" | "fly_into_wall" | "falling_block" | "falling_anvil" | "cactus" | "sweet_berry_bush" | "thorns" | "stalagmite" | "cramming" => HitKind::Wound(Damage::Blunt),
-        "drown" | "starve" | "freeze" | "magic" | "wither" | "dragon_breath" | "indirect_magic" | "sonic_boom" => HitKind::Diffuse,
+        "lightning_bolt" => HitKind::Wound(Damage::Electric),
+        "freeze" => HitKind::Wound(Damage::Frostbite),
+        "explosion" | "player_explosion" => HitKind::Wound(Damage::Bomb),
+        "in_fire" | "on_fire" | "lava" | "hot_floor" | "fireball" | "unattributed_fireball" | "campfire" => HitKind::Wound(Damage::Burn),
+        "fall" | "fly_into_wall" | "falling_block" | "falling_anvil" | "cactus" | "sweet_berry_bush" | "thorns" | "stalagmite" | "cramming" => HitKind::Wound(Damage::Blunt),
+        "drown" | "starve" | "magic" | "wither" | "dragon_breath" | "indirect_magic" | "sonic_boom" => HitKind::Diffuse,
         "generic_kill" | "out_of_world" | "outside_border" => HitKind::Instant,
         _ => HitKind::Wound(Damage::Blunt),
     }

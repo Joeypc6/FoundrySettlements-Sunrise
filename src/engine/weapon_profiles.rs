@@ -657,7 +657,7 @@ mod tests {
             ("minecraft:bee", "bite"),
             ("minecraft:zombie", "blunt"),
             ("minecraft:iron_golem", "blunt"),
-            ("minecraft:creeper", "blunt"),
+            ("minecraft:creeper", "bomb"),
         ] {
             assert_eq!(
                 resolve_entity(entity, &profiles, &bindings, &damage).as_deref(),

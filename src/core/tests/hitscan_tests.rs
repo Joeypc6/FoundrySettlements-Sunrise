@@ -373,6 +373,8 @@ fn organ_reach_false_missing_organ_prone_pose_and_save_compatibility() {
         pain: None,
         organ_reach: Some(false),
         spread: 0.0,
+        destroy: 0.0,
+        mechanical: 1.0,
     });
     let mut blocked = Body::new();
     let blocked_res = body_armour::apply_hit_kind(&mut blocked, &mut Rng::new(2), &hit, None, 1.0, no_organ, 0.0);

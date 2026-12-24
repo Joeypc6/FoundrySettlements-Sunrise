@@ -61,10 +61,10 @@ fn shipped_sources_match_existing_classification() {
         sources.resolve("minecraft:unknown", &Registry::shipped()),
         None
     );
-    assert_eq!(
+    assert!(matches!(
         sources.resolve("minecraft:freeze", &Registry::shipped()),
-        Some(super::super::body::HitKind::Diffuse)
-    );
+        Some(HitKind::Profiled(p)) if p.injury == Damage::Frostbite
+    ));
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn classification_prefers_exact_rules_and_preserves_dependent_fallbacks() {
         HitKind::Wound(Damage::Bite)
     );
     assert_eq!(
-        sources.classify("minecraft:freeze", None, None, &profiles),
+        sources.classify("minecraft:drown", None, None, &profiles),
         HitKind::Diffuse
     );
     assert_eq!(
@@ -172,7 +172,9 @@ fn shipped_equipment_profiles_use_existing_wounds() {
                 bleed: None,
                 pain: None,
                 organ_reach: None,
-                spread: if id == "blunt" { 0.2 } else { 0.0 }
+                spread: if id == "blunt" { 0.2 } else { 0.0 },
+                destroy: if id == "blunt" { 0.1 } else { 0.0 },
+                mechanical: 1.0,
             })
         );
     }
@@ -193,6 +195,8 @@ fn new_namespaced_type_needs_no_rust_id_registration() {
             pain: None,
             organ_reach: None,
             spread: 0.0,
+            destroy: 0.0,
+            mechanical: 1.0,
         })
     );
     assert_eq!(profiles.get("claw"), None);

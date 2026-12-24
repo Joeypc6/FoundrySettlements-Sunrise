@@ -11,7 +11,7 @@ pub const SPILL_CAP: f32 = 9.0;
 const MIN_PORTION: f32 = 1.0;
 
 fn is_wide(kind: Damage) -> bool {
-    matches!(kind, Damage::Blunt | Damage::Burn)
+    matches!(kind, Damage::Blunt | Damage::Burn | Damage::Bomb)
 }
 
 impl Body {
