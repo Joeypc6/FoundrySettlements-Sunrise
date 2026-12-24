@@ -344,6 +344,7 @@ impl World for Mock {
             "minecraft:needs_diamond_tool" => &["obsidian"],
             "minecraft:needs_iron_tool" => &["diamond_ore"],
             "minecraft:wool" => &["red_wool"],
+            "foundry_settlements:road" => &["dirt_path", "gravel"],
             _ => &[],
         };
         block.strip_prefix("minecraft:").is_some_and(|path| values.contains(&path))
@@ -5059,6 +5060,7 @@ mod research_queue_tests;
 mod research_tests;
 mod net_cable_tests;
 mod net_stock_tests;
+mod net_road_tests;
 mod surgery_tests;
 mod part_items_tests;
 mod operations_tests;

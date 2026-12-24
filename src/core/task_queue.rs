@@ -171,7 +171,7 @@ impl Camp {
     pub(crate) fn queue_snapshot(&self, order_id: u32, w: &dyn World, request_id: u32, after_tick: u64, session: &str) -> Option<String> {
         let order = self.orders.iter().find(|o| o.id == order_id)?;
         let total = order.blueprint.parts.len();
-        let placed = (0..total).filter(|&i| w.block(order.part_pos(i)).id().is_some_and(|id| super::blueprint::same_block(id, &order.blueprint.parts[i].block))).count();
+        let placed = (0..total).filter(|&i| w.block(order.part_pos(i)).id().is_some_and(|id| super::blueprint::same_block(id, &order.blueprint.parts[i].block) || self.cable_here(order.part_pos(i), id))).count();
         let colonists: Vec<_> = self.colonists.iter().map(|c| {
             let stats = self.rt.queue_stats.get(&c.id).cloned().unwrap_or_default();
             serde_json::json!({"id": c.id.0.to_string(), "name": c.name, "starts_queue": stats.starts_queue, "starts_planner": stats.starts_planner, "idle_ticks": stats.idle_ticks, "eligible_followups": stats.eligible_followups, "queued_followups": stats.queued_followups})

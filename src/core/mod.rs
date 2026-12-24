@@ -208,6 +208,7 @@ pub mod prison;
 pub mod prison_break;
 pub mod net_cable;
 pub mod net_hub;
+pub mod net_road;
 pub mod net_stock;
 pub mod ores;
 pub mod quality_stack;
@@ -1015,6 +1016,7 @@ fn refusal(why: &str) -> Line {
         "equipment unsupported" => "status.foundry_settlements.why_equipment_unsupported",
         "gone" => "status.foundry_settlements.why_gone",
         "interactions unsupported" => "status.foundry_settlements.why_interactions_unsupported",
+        "no cable may go there" => "status.foundry_settlements.why_no_cable",
         "no crew hands" => "status.foundry_settlements.why_no_crew_hands",
         "no machine" => "status.foundry_settlements.why_no_machine",
         "no patient" => "status.foundry_settlements.why_no_patient",

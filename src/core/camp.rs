@@ -772,6 +772,8 @@ pub struct Runtime {
     pub ae2: bool,
     /// NET11: the network as last read.
     pub net: super::net_stock::NetStock,
+    /// NET8: the roads seen and the cable run planned under them.
+    pub road: super::net_road::Survey,
     /// Litter for cleaners: cobwebs and snow on floors, with the block id.
     pub litter: Vec<(Pos, String)>,
     /// Works of art standing in the camp.
@@ -1147,6 +1149,9 @@ pub struct Camp {
     /// #684: how long each lack (a workshop's backlog, beds, a hospital, storage) has lasted.
     #[serde(default, skip_serializing_if = "super::colony_needs::Needs::is_empty")]
     pub needs: super::colony_needs::Needs,
+    /// NET8: the cable the colony laid under its roads and terminals.
+    #[serde(default, skip_serializing_if = "super::net_road::RoadCable::is_empty")]
+    pub road_cable: super::net_road::RoadCable,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1464,6 +1469,7 @@ impl Camp {
             asks: Default::default(),
             diet: Default::default(),
             needs: Default::default(),
+            road_cable: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
@@ -3174,6 +3180,7 @@ impl Camp {
         self.plan_diet(w, now);
         self.plan_needs(now);
         self.plan_electrician(w, &mut board);
+        self.plan_road_cable(w, &mut board, now);
         self.plan_battery_swaps(w, &mut board);
         self.plan_revivals(w, &mut board);
         super::caravan::plan(self, w, &mut board);
@@ -3456,7 +3463,7 @@ impl Camp {
             for (i, part) in order.blueprint.parts.iter().enumerate() {
                 match w.block(order.part_pos(i)) {
                     BlockView::Unloaded => unloaded = true,
-                    BlockView::Block { id, .. } if blueprint::same_block(&id, &part.block) => {
+                    BlockView::Block { id, .. } if blueprint::same_block(&id, &part.block) || self.cable_here(order.part_pos(i), &id) => {
                         if order.ghosts && self.still_turned(w, order.part_pos(i)) {
                             turned.push(i);
                         }
@@ -4753,7 +4760,7 @@ impl Camp {
             }
         };
         match action {
-            Action::Break { pos: block, .. } | Action::Place { pos: block, .. } => {
+            Action::Break { pos: block, .. } | Action::Place { pos: block, .. } | Action::SwapBlock { pos: block, .. } => {
                 let breaking = matches!(action, Action::Break { .. });
                 for dy in [0, 1, -1] {
                     for dx in -3i32..=3 {
@@ -4944,6 +4951,7 @@ impl Camp {
                 }
                 if moved == 0 { Err(Reason::NoStorageSpace) } else { Ok(true) }
             }
+            Action::SwapBlock { pos, item, block, yaw, props, tool } => self.swap_block(i, w, *pos, item, block, *yaw, props, *tool),
             Action::Place { pos, item, block, yaw, props } => {
                 self.block_order_guard(i, w, *pos)?;
                 if w.cargo(id).get(item).copied().unwrap_or(0) == 0 {
@@ -5350,7 +5358,7 @@ impl Camp {
     }
 
     /// Puts in hand the `kind` tool that breaks `block`: a block order by its break rule, other digs by the ore tier.
-    fn ready_break_tool(&mut self, i: usize, w: &mut dyn World, kind: ToolKind, block: Option<&str>) -> Result<String, Reason> {
+    pub(crate) fn ready_break_tool(&mut self, i: usize, w: &mut dyn World, kind: ToolKind, block: Option<&str>) -> Result<String, Reason> {
         let id = self.colonists[i].id;
         let ordered = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. })));
         let tier = block.and_then(|b| {
@@ -5827,6 +5835,7 @@ impl Camp {
         let light = cargo.values().sum::<u32>() <= BUILDER_LOAD;
         let uses = match &job.detail {
             Detail::Clear { .. } | Detail::Turn { .. } | Detail::BlockOrder { .. } => light,
+            Detail::Cable { item, .. } => light || held.contains_key(item),
             Detail::Place { item, .. } => {
                 // Ground stacks cannot be split. Unload surplus before a trip that
                 // would otherwise leave a full stack stranded on the stockpile.
@@ -6427,6 +6436,16 @@ impl Camp {
                     }
                 }
                 stages.push(Stage::timed(stand, Action::Place { pos: *pos, item: item.clone(), block: block.clone(), yaw: *yaw, props: props.clone() }, self.build_dwell(i, false)));
+            }
+            Detail::Cable { item, block, yaw, props, tool } => {
+                if let Some(kind) = tool {
+                    self.fetch_tool(i, w, *kind, &cargo, &mut stages, &mut reserved)?;
+                }
+                self.fetch(w, item, 1, job.at, &cargo, &mut stages, &mut reserved)?;
+                let attempt = self.rt.attempts.get(&job.key).copied().unwrap_or(0);
+                let stand = self.break_spot(w, job.at, i, attempt);
+                let swap = Action::SwapBlock { pos: job.at, item: item.clone(), block: block.clone(), yaw: *yaw, props: props.clone(), tool: *tool };
+                stages.push(Stage::timed(stand, swap, self.build_dwell(i, true)));
             }
             Detail::Turn { pos } => {
                 let attempt = self.rt.attempts.get(&job.key).copied().unwrap_or(0);
@@ -7064,7 +7083,7 @@ impl Camp {
     pub fn order_report(&self, id: u32, w: &dyn World) -> Vec<Line> {
         let Some(order) = self.orders.iter().find(|o| o.id == id) else { return vec![] };
         let total = order.blueprint.parts.len();
-        let done = (0..total).filter(|&i| w.block(order.part_pos(i)).id().is_some_and(|id| blueprint::same_block(id, &order.blueprint.parts[i].block))).count();
+        let done = (0..total).filter(|&i| w.block(order.part_pos(i)).id().is_some_and(|id| blueprint::same_block(id, &order.blueprint.parts[i].block) || self.cable_here(order.part_pos(i), id))).count();
         let head = line!("job.foundry_settlements.order_head", "%s #%s: %s/%s placed%s", &order.blueprint.name, order.id, done, total, if order.done { line!("job.foundry_settlements.order_done", " (done)") } else { Line::lit("") });
         let mut lines = vec![head];
         if order.done {
@@ -7213,7 +7232,7 @@ pub fn keeps(item: &str, hired: Option<Work>, guard: bool) -> bool {
 pub(crate) fn job_tool(detail: &Detail) -> Option<ToolKind> {
     match detail {
         Detail::Dig { tool, .. } => Some(*tool),
-        Detail::Clear { tool } => *tool,
+        Detail::Clear { tool } | Detail::Cable { tool, .. } => *tool,
         Detail::BlockOrder { tool, .. } => *tool,
         Detail::Chop { .. } => Some(ToolKind::Axe),
         Detail::Till => Some(ToolKind::Hoe),
@@ -7239,6 +7258,7 @@ fn keepable(cargo: &Counts, hired: Option<Work>, guard: bool) -> Counts {
 pub fn still_open(job: &Job, w: &dyn World) -> bool {
     match &job.detail {
         Detail::Place { pos, block, .. } => !w.block(*pos).id().is_some_and(|id| blueprint::same_block(id, block)),
+        Detail::Cable { block, .. } => !w.block(job.at).id().is_some_and(|id| blueprint::same_block(id, block)),
         Detail::Plant { seed } if super::mobs::guano::is_fertiliser(seed) => super::mobs::guano::growing(w, job.at),
         Detail::Plant { .. } | Detail::Replant { .. } => w.block([job.at[0], job.at[1] + 1, job.at[2]]) == BlockView::Air,
         Detail::Harvest => matches!(w.block(job.at), BlockView::Block { mature: true, .. }),
@@ -7333,6 +7353,8 @@ pub fn describe(job: &Job) -> Line {
         Detail::PackCaravan { .. } => super::caravan::describe(job),
         Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(block), at(job.at)),
         Detail::ServiceConverter => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(super::rf_converter::RF_CONVERTER_BLOCK), at(job.at)),
+        Detail::Cable { block, .. } if block == super::net_cable::CABLE_BLOCK => line!("job.foundry_settlements.lay_cable", "Lay cable at %s", at(job.at)),
+        Detail::Cable { block, .. } => line!("job.foundry_settlements.restore_floor", "Put %s back at %s", Arg::item(block), at(job.at)),
     }
 }
 

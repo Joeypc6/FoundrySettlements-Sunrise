@@ -172,6 +172,8 @@ pub enum JobKey {
     RepairGolem { golem: u64 },
     BuildGolem { order: u32 },
     RepairPower { pos: Pos },
+    /// Lay cable at `pos` under a road or terminal, or put the floor back where a terminal moved from.
+    Cable { pos: Pos },
     Trade { trader: u128 },
     /// Fill hollow ground under a blueprint cell before building.
     Fill { order: u32, pos: Pos },
@@ -188,7 +190,7 @@ impl JobKey {
         match self {
             JobKey::BatterySwap { .. } => Work::Haul,
             JobKey::CraftStep { work, .. } => *work,
-            JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } | JobKey::Prepare { .. } => Work::Build,
+            JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } | JobKey::Prepare { .. } | JobKey::Cable { .. } => Work::Build,
             JobKey::Deliver { .. } | JobKey::Courier { .. } | JobKey::Collect { .. } => Work::Haul,
             JobKey::Till { .. } | JobKey::Plant { .. } | JobKey::Harvest { .. } => Work::Farm,
             JobKey::CookLoad { .. } | JobKey::CookUnload { .. } => Work::Cook,
@@ -265,6 +267,8 @@ pub struct Job {
 pub enum Detail {
     BatterySwap { swap: BatterySwap },
     Trade { trader: u128, item: String, count: u32, buy: bool },
+    /// Swap the block under a road or terminal for `block`, made from one `item`.
+    Cable { item: String, block: String, yaw: Option<f32>, props: Vec<(String, String)>, tool: Option<ToolKind> },
     /// `props`: the block-state properties the builder sets after placing (rotated already).
     Place { pos: Pos, item: String, block: String, yaw: Option<f32>, stand: Pos, props: Vec<(String, String)> },
     /// Dig the block out; `tool`: what it needs to drop itself.
@@ -393,6 +397,8 @@ pub enum Action {
         props: Vec<(String, String)>,
     },
     Harvest { pos: Pos },
+    /// Break what stands at `pos` (with a carried `tool`) and set `block` there for one `item`, in one go.
+    SwapBlock { pos: Pos, item: String, block: String, yaw: Option<f32>, #[serde(default)] props: Vec<(String, String)>, tool: Option<ToolKind> },
     /// Put the turned block at `pos` back the way it stood.
     Turn { pos: Pos },
     /// Break a block with a carried tool of this kind (or bare hands).
