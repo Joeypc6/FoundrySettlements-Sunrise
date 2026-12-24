@@ -2,7 +2,11 @@
   "foundry_settlements:cut": { "armour": "sharp", "injury": "cut" },
   "foundry_settlements:stab": { "armour": "sharp", "injury": "stab" },
   "foundry_settlements:bullet": { "armour": "sharp", "injury": "bullet" },
-  "foundry_settlements:blunt": { "armour": "blunt", "injury": "blunt", "spread": 0.2 },
+  "foundry_settlements:blunt": { "armour": "blunt", "injury": "blunt", "spread": 0.2, "destroy": 0.1 },
   "foundry_settlements:burn": { "armour": "heat", "injury": "burn" },
-  "foundry_settlements:bite": { "armour": "sharp", "injury": "bite" }
+  "foundry_settlements:bite": { "armour": "sharp", "injury": "bite" },
+  "foundry_settlements:scratch": { "armour": "sharp", "injury": "scratch", "organ_reach": false },
+  "foundry_settlements:frostbite": { "armour": "heat", "injury": "frostbite", "pain": 1.5, "organ_reach": false, "destroy": 0.25 },
+  "foundry_settlements:bomb": { "armour": "sharp", "injury": "bomb", "spread": 0.3, "destroy": 0.35 },
+  "foundry_settlements:electric": { "armour": "heat", "injury": "electric", "pain": 1.25, "organ_reach": false, "mechanical": 2.0 }
 }

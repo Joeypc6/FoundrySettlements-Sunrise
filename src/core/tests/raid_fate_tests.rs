@@ -414,3 +414,18 @@ fn a_raider_leaves_one_body_in_a_raid_and_a_mob_body_outside_it() {
     }
     assert!(!lays_body("minecraft:cow", true));
 }
+
+#[test]
+fn a_raider_its_wounds_put_down_lies_until_they_let_it_up() {
+    let (mut camp, mut m) = raided(20);
+    let lying = uuids(&camp)[0];
+    camp.raid_ai.fates.rolled.insert(lying);
+    m.raid.body_down.insert(lying);
+    at(&mut camp, &mut m, 1010);
+    assert!(camp.raid_ai.fates.is_down(lying) && m.raid.down.contains(&lying));
+    at(&mut camp, &mut m, 1100);
+    assert!(camp.raid_ai.fates.is_down(lying), "full health does not lift it");
+    m.raid.body_down.remove(&lying);
+    at(&mut camp, &mut m, 1110);
+    assert!(!camp.raid_ai.fates.is_down(lying) && !m.raid.down.contains(&lying));
+}

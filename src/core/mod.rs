@@ -76,6 +76,8 @@ pub mod area_titles;
 pub mod materials;
 pub mod mine_ask;
 pub mod mine_hazard;
+pub mod mine_shaft;
+pub mod mine_site;
 pub mod colonist_requests;
 pub mod colony_needs;
 #[cfg(test)]
@@ -114,6 +116,8 @@ pub mod faction_politics;
 pub mod event_registry;
 pub mod narrator_styles;
 pub mod event_structures;
+pub mod event_ground;
+pub mod seasons;
 pub mod evolution;
 pub mod expansion;
 pub mod exposure;
@@ -172,6 +176,8 @@ pub mod jail;
 pub mod journal;
 pub mod dig_time;
 pub mod jobs;
+pub mod cable_orders;
+pub mod live_wires;
 pub mod lights;
 pub mod line;
 pub mod medical_policy;
@@ -211,6 +217,9 @@ pub mod presence;
 pub mod prison;
 pub mod prison_break;
 pub mod net_cable;
+pub mod net_hub;
+pub mod net_road;
+pub mod net_stock;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;
@@ -225,6 +234,7 @@ pub mod raid_camp;
 pub mod defence;
 pub mod kidnap;
 pub mod raid_fate;
+pub mod raider_body;
 pub mod raid_fire;
 // RAIDS-R4B
 pub mod raid_fire_units;
@@ -311,6 +321,12 @@ mod social_days_tests;
 #[cfg(test)]
 #[path = "tests/lava_flow_tests.rs"]
 mod lava_flow_tests;
+#[cfg(test)]
+#[path = "tests/cable_safety_tests.rs"]
+mod cable_safety_tests;
+#[cfg(test)]
+#[path = "tests/power_tab_tests.rs"]
+mod power_tab_tests;
 #[cfg(test)]
 mod tests;
 
@@ -745,6 +761,8 @@ pub struct Hit {
     pub aim: Option<u32>,
     /// Where the attacker stood when the blow landed, if it was known (#529: which side a shield guards).
     pub from: Option<Vec3>,
+    /// The attacker's top against the victim's height (1.0: level and the same size), if known.
+    pub height: Option<f32>,
 }
 
 /// A living thing near the camp, as the camp sees it.
@@ -1020,6 +1038,7 @@ fn refusal(why: &str) -> Line {
         "equipment unsupported" => "status.foundry_settlements.why_equipment_unsupported",
         "gone" => "status.foundry_settlements.why_gone",
         "interactions unsupported" => "status.foundry_settlements.why_interactions_unsupported",
+        "no cable may go there" => "status.foundry_settlements.why_no_cable",
         "no crew hands" => "status.foundry_settlements.why_no_crew_hands",
         "no machine" => "status.foundry_settlements.why_no_machine",
         "no patient" => "status.foundry_settlements.why_no_patient",
@@ -1093,6 +1112,12 @@ pub trait World {
     fn climate_at(&self, _p: Pos) -> Option<temperature::Climate> {
         None
     }
+    /// Whether the biome at `p` is `selector` (an id, or a `#` tag); None where unknown.
+    fn biome_is(&self, _p: Pos, _selector: &str) -> Option<bool> {
+        None
+    }
+    /// An event letter's sound for `players`.
+    fn event_letter_sound(&mut self, _players: &[u128], _sound: &str) {}
     /// Whether the open sky is above `p` (None where unknown).
     fn sky_over(&self, _p: Pos) -> Option<bool> {
         None
@@ -1972,6 +1997,27 @@ pub trait World {
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         let _ = (at, item, n);
     }
+    // ---- AE2 network (NET11); a world without AE2 has none
+    /// Whether the terminal at `at` is on a powered network.
+    fn network_ready(&self, _at: Pos) -> bool {
+        false
+    }
+    /// The network's plain items, seen through the terminal at `at`.
+    fn network_items(&mut self, _at: Pos) -> Counts {
+        Counts::new()
+    }
+    /// Moves up to `n` of `item` from the network into the colonist's cargo; the count moved.
+    fn network_take(&mut self, _c: ColonistId, _at: Pos, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Err(Reason::NoStation)
+    }
+    /// Moves up to `n` of `item` from the colonist's cargo into the network; the count it accepted.
+    fn network_put(&mut self, _c: ColonistId, _at: Pos, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Err(Reason::NoStorageSpace)
+    }
+    /// Takes up to `n` of `item` out of the network (spent on a colony purchase); the count taken.
+    fn network_remove(&mut self, _at: Pos, _item: &str, _n: u32) -> u32 {
+        0
+    }
     // ---- mental breaks (MB1)
     /// Where the leader (the camp's owner) is, when online and in this world.
     fn leader_pos(&self, owner: u128) -> Option<Vec3> {
@@ -2108,6 +2154,15 @@ pub trait World {
     fn raider_hits(&mut self, uuid: u128) -> Vec<downed_fate::HitCtx> {
         let _ = uuid;
         Vec::new()
+    }
+    /// #93: a blow for the op hit overlay.
+    fn hit_report(&mut self, report: &body_armour::HitReport) {
+        let _ = report;
+    }
+    /// #218: whether the raider's body (pain, blood loss, a lost leg) keeps it from standing.
+    fn raider_body_down(&mut self, uuid: u128) -> bool {
+        let _ = uuid;
+        false
     }
     /// R4: downs the raider (no AI, lying) or lets it up.
     fn raider_down(&mut self, uuid: u128, down: bool) {

@@ -178,6 +178,11 @@ pub fn joined(host: &dyn Host, entity: EntityRef, kind: &str) {
     });
 }
 
+/// Whether the entity is a live colonist-kind NPC of a faction's colony. Never locks `STATE`.
+pub fn colony_npc(entity_id: u32) -> bool {
+    with_live(|reg| reg.by_entity.get(&entity_id).is_some_and(|n| n.is_colony_entity))
+}
+
 /// `entity_leave_level`: forgets the entity id from the live lookup table. Never locks `STATE`.
 pub fn left(entity_id: u32) {
     with_live(|reg| {

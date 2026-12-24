@@ -1,8 +1,10 @@
 //! #192: ranged fighting. An archer keeps its distance, spends arrows and holds fire when a colonist is in the way.
 
+use super::body::Rng;
 use super::camp::{Camp, RUN, SPEED, Task, block_of};
 use super::hand_use::{working_hands, Requirement};
 use super::jobs::{Action, JobKey, Stage};
+use super::weapon_profiles::AccuracyPoint;
 use super::{ColonistId, Pos, Reason, Slot, Vec3, Work, World};
 
 /// The items a colonist shoots with (data tag, so other mods' bows join).
@@ -139,6 +141,29 @@ pub fn aim_at(from: Vec3, to: Vec3, speed: f64, spread: f64, seed: u64) -> Vec3 
     let yaw = dz.atan2(dx) + (roll(1) * spread).to_radians();
     let pitch = (dy + 0.025 * ticks * ticks).atan2(flat) + (roll(2) * spread).to_radians();
     [speed * pitch.cos() * yaw.cos(), speed * pitch.sin(), speed * pitch.cos() * yaw.sin()]
+}
+
+/// How far over the chest a shot lost to the weapon's accuracy flies: clear of the tallest raider.
+const MISS_BY: f64 = 2.5;
+const MISS_SEED: u64 = 0xA5C3_1F07_9B2D_6E41;
+
+/// The weapon's chance to shoot true at `distance`, straight between its points; certain without a curve.
+pub fn hit_chance(curve: &[AccuracyPoint], distance: f64) -> f64 {
+    let Some(last) = curve.last() else { return 1.0 };
+    let Some(i) = curve.iter().position(|p| distance <= p.distance) else { return last.chance };
+    let b = &curve[i];
+    let Some(a) = i.checked_sub(1).map(|j| &curve[j]) else { return b.chance };
+    a.chance + (b.chance - a.chance) * (distance - a.distance) / (b.distance - a.distance)
+}
+
+/// The arrow's velocity at `chest`, or over the head when the weapon's accuracy loses the shot.
+pub fn loose(eye: Vec3, chest: Vec3, speed: f64, spread: f64, curve: &[AccuracyPoint], seed: u64) -> Vec3 {
+    let distance = apart(eye, chest);
+    let mut at = chest;
+    if f64::from(Rng::new(seed ^ MISS_SEED).f32()) >= hit_chance(curve, distance) {
+        at[1] += MISS_BY + distance * spread.to_radians();
+    }
+    aim_at(eye, at, speed, spread, seed)
 }
 
 /// A spot `reach` blocks from `pos`, straight away from `threat` turned by `degrees`.
@@ -289,7 +314,8 @@ impl Camp {
             if self.rt.bow_draws.finish(uuid, now).is_some() {
                 let c = &self.colonists[i];
                 let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
-                let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
+                let curve = profile.as_ref().map_or(&[][..], |p| &p.accuracy);
+                let velocity = loose(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, curve, now ^ u64::from(id.0) << 32);
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
                 let wear = super::research_effects::tool_wear(self, 1, now);

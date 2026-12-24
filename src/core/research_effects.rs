@@ -165,6 +165,9 @@ pub fn builder_mode(camp: &Camp) -> bool {
 /// Huts no node unlocks are open from the start (MineColonies' rule).
 pub fn hut_gate(camp: &Camp, building_id: &str) -> Result<(), Line> {
     let Some(id) = building::canonical(building_id) else { return Ok(()) };
+    if id == super::net_hub::HUB {
+        return super::net_hub::hub_gate(camp);
+    }
     let t = tree();
     let nodes = t.unlockers(&id);
     if nodes.is_empty() || nodes.iter().any(|n| camp.research.done.contains(&n.id)) {

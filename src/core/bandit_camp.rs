@@ -23,6 +23,11 @@ pub struct BanditCamp {
     pub until: u64,
     /// Spawners not yet seen broken.
     pub spawners: Vec<Pos>,
+    /// The built camp's low corner and size; zero in saves from before they were kept.
+    #[serde(default)]
+    pub origin: Pos,
+    #[serde(default)]
+    pub size: Pos,
 }
 
 impl Camp {
@@ -66,7 +71,7 @@ impl Camp {
             colour: 0xC0392B,
             expires_at: until,
         });
-        self.trade.events.bandit = Some(BanditCamp { until, spawners });
+        self.trade.events.bandit = Some(BanditCamp { until, spawners, origin: spot, size });
         true
     }
 

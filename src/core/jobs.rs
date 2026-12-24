@@ -62,8 +62,12 @@ pub enum JobKey {
     Chop { pos: Pos },
     /// Plant a sapling where a felled tree stood.
     Replant { pos: Pos },
-    /// Dig out the block at `pos` in a mine zone.
+    /// Dig out the block at `pos` in a mine zone or a mine building's tunnels.
     Dig { pos: Pos },
+    /// #687: put up the ladder, frame or torch the mine plan wants at `pos`.
+    MineSet { pos: Pos },
+    /// #687: carry `item` from a mine building's chest to a stockpile.
+    MineHaul { chest: Pos, item: String },
     /// Load ore into a smelting station; take its ingots out.
     SmeltLoad { station: Pos },
     SmeltUnload { station: Pos },
@@ -172,6 +176,8 @@ pub enum JobKey {
     RepairGolem { golem: u64 },
     BuildGolem { order: u32 },
     RepairPower { pos: Pos },
+    /// Lay cable at `pos` under a road or terminal, or put the floor back where a terminal moved from.
+    Cable { pos: Pos },
     Trade { trader: u128 },
     /// Fill hollow ground under a blueprint cell before building.
     Fill { order: u32, pos: Pos },
@@ -188,12 +194,13 @@ impl JobKey {
         match self {
             JobKey::BatterySwap { .. } => Work::Haul,
             JobKey::CraftStep { work, .. } => *work,
-            JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } | JobKey::Prepare { .. } => Work::Build,
+            JobKey::Place { .. } | JobKey::Clear { .. } | JobKey::Fill { .. } | JobKey::Prepare { .. } | JobKey::Cable { .. } => Work::Build,
             JobKey::Deliver { .. } | JobKey::Courier { .. } | JobKey::Collect { .. } => Work::Haul,
             JobKey::Till { .. } | JobKey::Plant { .. } | JobKey::Harvest { .. } => Work::Farm,
             JobKey::CookLoad { .. } | JobKey::CookUnload { .. } => Work::Cook,
             JobKey::Chop { .. } | JobKey::Replant { .. } => Work::Lumber,
-            JobKey::Dig { .. } => Work::Mine,
+            JobKey::Dig { .. } | JobKey::MineSet { .. } => Work::Mine,
+            JobKey::MineHaul { .. } => Work::Haul,
             JobKey::SmeltLoad { .. } | JobKey::SmeltUnload { .. } | JobKey::Craft { .. } | JobKey::Fabricate { .. } => Work::Smith,
             JobKey::Defend { .. } | JobKey::Patrol { .. } | JobKey::ClearSite { .. } => Work::Guard,
             JobKey::Treat { .. } | JobKey::Revive { .. } => Work::Doctor,
@@ -265,6 +272,8 @@ pub struct Job {
 pub enum Detail {
     BatterySwap { swap: BatterySwap },
     Trade { trader: u128, item: String, count: u32, buy: bool },
+    /// Swap the block under a road or terminal for `block`, made from one `item`.
+    Cable { item: String, block: String, yaw: Option<f32>, props: Vec<(String, String)>, tool: Option<ToolKind> },
     /// `props`: the block-state properties the builder sets after placing (rotated already).
     Place { pos: Pos, item: String, block: String, yaw: Option<f32>, stand: Pos, props: Vec<(String, String)> },
     /// Dig the block out; `tool`: what it needs to drop itself.
@@ -353,6 +362,8 @@ pub enum Detail {
     BuildGolem { kind: super::mobs::GolemKind, pos: Pos },
     RepairPower { block: String, props: Vec<(String, String)>, clear_burnt: bool },
     ServiceConverter,
+    MineSet { want: super::mine_site::Want },
+    MineHaul { item: String, to: Pos, count: u32 },
 }
 
 /// One thing a colonist does where it stands.
@@ -392,6 +403,8 @@ pub enum Action {
         props: Vec<(String, String)>,
     },
     Harvest { pos: Pos },
+    /// Break what stands at `pos` (with a carried `tool`) and set `block` there for one `item`, in one go.
+    SwapBlock { pos: Pos, item: String, block: String, yaw: Option<f32>, #[serde(default)] props: Vec<(String, String)>, tool: Option<ToolKind> },
     /// Put the turned block at `pos` back the way it stood.
     Turn { pos: Pos },
     /// Break a block with a carried tool of this kind (or bare hands).

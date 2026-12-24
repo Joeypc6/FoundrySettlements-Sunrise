@@ -97,6 +97,7 @@ pub struct PowerView {
     pub broken_machines: u32,
     pub external_rf_in: u32,
     pub external_eu: u32,
+    pub tiers: [[u32; 2]; 4],
 }
 
 impl PowerView {
@@ -121,6 +122,7 @@ pub fn power_view(camp: &Camp) -> PowerView {
         broken_machines: p.broken_machines,
         external_rf_in: p.external_rf_in,
         external_eu: p.external_eu,
+        tiers: p.tiers,
     }
 }
 

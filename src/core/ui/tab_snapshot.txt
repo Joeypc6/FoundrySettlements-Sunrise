@@ -24,33 +24,33 @@
   Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_settings", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(6, 3))
   Button { lead: None, label: Key { key: "ui.foundry_settlements.hut_tab_requests", args: [] }, tip: None, enabled: true, marked: false } => Open(HutTab(6, 4))
 == Colonist(ColonistId(1))
-  sprite tab_left_side1 [6.0, 10.0, 32.0, 23.0]
-  sprite main [12.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 33.0, 32.0, 23.0]
-  sprite stats [6.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 56.0, 32.0, 23.0]
-  sprite info [6.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [0.0, 79.0, 32.0, 23.0]
-  sprite requests [6.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 102.0, 32.0, 23.0]
-  sprite happiness [6.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 125.0, 32.0, 23.0]
-  sprite workers [6.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 148.0, 32.0, 23.0]
-  sprite inventory [6.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 171.0, 32.0, 23.0]
-  sprite inventory [6.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 194.0, 32.0, 23.0]
-  sprite family [6.5, 197.0, 17.0, 17.0]
-  tab [6.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [0.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [0.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
+  sprite main [11.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite inventory [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite family [5.0, 221.0, 20.0, 20.0]
+  tab [6.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [0.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 0 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "screen.foundry_settlements.doing", args: [Key { key: "status.foundry_settlements.idle", args: [] }] }, tone: Ink } => Nothing
   Meter { label: Key { key: "ui.foundry_settlements.body_health", args: [] }, value: Key { key: "ui.foundry_settlements.ratio", args: [Lit("14"), Lit("20")] }, pct: 70, tone: Good } => Nothing
@@ -361,33 +361,33 @@
   Header(Key { key: "ui.foundry_settlements.hut_requests_header", args: [] }) => Nothing
   Text { text: Key { key: "screen.foundry_settlements.no_requests", args: [] }, tone: Muted } => Nothing
 == ColonistTab(ColonistId(1), 0)
-  sprite tab_left_side1 [6.0, 10.0, 32.0, 23.0]
-  sprite main [12.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 33.0, 32.0, 23.0]
-  sprite stats [6.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 56.0, 32.0, 23.0]
-  sprite info [6.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [0.0, 79.0, 32.0, 23.0]
-  sprite requests [6.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 102.0, 32.0, 23.0]
-  sprite happiness [6.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 125.0, 32.0, 23.0]
-  sprite workers [6.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 148.0, 32.0, 23.0]
-  sprite inventory [6.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 171.0, 32.0, 23.0]
-  sprite inventory [6.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 194.0, 32.0, 23.0]
-  sprite family [6.5, 197.0, 17.0, 17.0]
-  tab [6.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [0.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [0.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [6.0, 10.0, 32.0, 26.0]
+  sprite main [11.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite inventory [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite family [5.0, 221.0, 20.0, 20.0]
+  tab [6.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [0.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 0 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "screen.foundry_settlements.doing", args: [Key { key: "status.foundry_settlements.idle", args: [] }] }, tone: Ink } => Nothing
   Meter { label: Key { key: "ui.foundry_settlements.body_health", args: [] }, value: Key { key: "ui.foundry_settlements.ratio", args: [Lit("14"), Lit("20")] }, pct: 70, tone: Good } => Nothing
@@ -410,33 +410,33 @@
   Button { lead: Some(Key { key: "ui.foundry_settlements.response_ignore", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_choose", args: [] }, tip: None, enabled: true, marked: false } => Response { id: ColonistId(1), response: Some(Ignore) }
   Button { lead: Some(Key { key: "ui.foundry_settlements.response_colony", args: [] }), label: Key { key: "ui.foundry_settlements.response_attack", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.response_colony_tip", args: [] }), enabled: true, marked: false } => ColonyResponse(Flee)
 == ColonistTab(ColonistId(1), 1)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
-  sprite main [6.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [6.0, 33.0, 32.0, 23.0]
-  sprite stats [12.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 56.0, 32.0, 23.0]
-  sprite info [6.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [0.0, 79.0, 32.0, 23.0]
-  sprite requests [6.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 102.0, 32.0, 23.0]
-  sprite happiness [6.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 125.0, 32.0, 23.0]
-  sprite workers [6.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 148.0, 32.0, 23.0]
-  sprite inventory [6.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 171.0, 32.0, 23.0]
-  sprite inventory [6.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 194.0, 32.0, 23.0]
-  sprite family [6.5, 197.0, 17.0, 17.0]
-  tab [0.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [6.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [0.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [0.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 36.0, 32.0, 26.0]
+  sprite stats [11.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite inventory [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite family [5.0, 221.0, 20.0, 20.0]
+  tab [0.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [6.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [0.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 1 row_h 12 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Button { lead: Some(Key { key: "ui.foundry_settlements.medicine_rule", args: [] }), label: Key { key: "screen.foundry_settlements.medicine_policy_smart", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.click_hint", args: [] }), enabled: true, marked: false } => MedicineRule { id: ColonistId(1) }
   Text { text: Key { key: "ui.foundry_settlements.medicine_rule_default", args: [] }, tone: Muted } => Nothing
@@ -503,97 +503,97 @@
   Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("4")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 3 }))
   Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("5")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 4 }))
 == ColonistTab(ColonistId(1), 2)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
-  sprite main [6.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 33.0, 32.0, 23.0]
-  sprite stats [6.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [6.0, 56.0, 32.0, 23.0]
-  sprite info [12.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [0.0, 79.0, 32.0, 23.0]
-  sprite requests [6.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 102.0, 32.0, 23.0]
-  sprite happiness [6.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 125.0, 32.0, 23.0]
-  sprite workers [6.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 148.0, 32.0, 23.0]
-  sprite inventory [6.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 171.0, 32.0, 23.0]
-  sprite inventory [6.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 194.0, 32.0, 23.0]
-  sprite family [6.5, 197.0, 17.0, 17.0]
-  tab [0.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [6.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [0.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [0.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [6.0, 62.0, 32.0, 26.0]
+  sprite info [11.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite inventory [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite family [5.0, 221.0, 20.0, 20.0]
+  tab [0.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [6.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [0.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 2 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "ui.foundry_settlements.issue_no_bed", args: [] }, tone: Bad } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.issue_injured", args: [] }, tone: Bad } => Nothing
 == ColonistTab(ColonistId(1), 3)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
-  sprite main [6.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 33.0, 32.0, 23.0]
-  sprite stats [6.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 56.0, 32.0, 23.0]
-  sprite info [6.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [6.0, 79.0, 32.0, 23.0]
-  sprite requests [12.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 102.0, 32.0, 23.0]
-  sprite happiness [6.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 125.0, 32.0, 23.0]
-  sprite workers [6.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 148.0, 32.0, 23.0]
-  sprite inventory [6.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 171.0, 32.0, 23.0]
-  sprite inventory [6.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 194.0, 32.0, 23.0]
-  sprite family [6.5, 197.0, 17.0, 17.0]
-  tab [0.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [6.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [0.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [0.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [6.0, 88.0, 32.0, 26.0]
+  sprite requests [11.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite inventory [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite family [5.0, 221.0, 20.0, 20.0]
+  tab [0.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [6.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [0.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 3 row_h 24 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "operations.foundry_settlements.bills_count", args: [Lit("1"), Lit("5")] }, tone: Ink } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.body_bill_hint", args: [] }, tone: Muted } => Nothing
   Item { title: Key { key: "operations.foundry_settlements.bill", args: [Key { key: "operations.foundry_settlements.remove", args: [] }, Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }] }, sub: Template { en: "%s", args: [Key { key: "operations.foundry_settlements.chance", args: [Lit("7")] }] }, tone: Muted, act: true } => Op(Bill { id: ColonistId(1), bill: 1 })
   Button { lead: None, label: Key { key: "screen.foundry_settlements.operations_button", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.operations_lore", args: [] }), enabled: true, marked: false } => Open(Operations(ColonistId(1)))
 == ColonistTab(ColonistId(1), 4)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
-  sprite main [6.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 33.0, 32.0, 23.0]
-  sprite stats [6.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 56.0, 32.0, 23.0]
-  sprite info [6.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [0.0, 79.0, 32.0, 23.0]
-  sprite requests [6.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [6.0, 102.0, 32.0, 23.0]
-  sprite happiness [12.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 125.0, 32.0, 23.0]
-  sprite workers [6.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 148.0, 32.0, 23.0]
-  sprite inventory [6.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 171.0, 32.0, 23.0]
-  sprite inventory [6.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 194.0, 32.0, 23.0]
-  sprite family [6.5, 197.0, 17.0, 17.0]
-  tab [0.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [6.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [0.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [0.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [6.0, 114.0, 32.0, 26.0]
+  sprite happiness [11.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite inventory [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite family [5.0, 221.0, 20.0, 20.0]
+  tab [0.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [6.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [0.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 4 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Meter { label: Key { key: "ui.foundry_settlements.body_mood", args: [] }, value: Template { en: "%s (%s)", args: [Key { key: "mood.foundry_settlements.content", args: [] }, Key { key: "ui.foundry_settlements.signed_plus", args: [Lit("0")] }] }, pct: 50, tone: Ink } => Nothing
   Header(Key { key: "ui.foundry_settlements.body_thoughts", args: [] }) => Nothing
@@ -604,33 +604,33 @@
   Header(Key { key: "screen.foundry_settlements.memories", args: [] }) => Nothing
   Text { text: Key { key: "event.foundry_settlements.joined", args: [] }, tone: Ink } => Nothing
 == ColonistTab(ColonistId(1), 5)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
-  sprite main [6.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 33.0, 32.0, 23.0]
-  sprite stats [6.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 56.0, 32.0, 23.0]
-  sprite info [6.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [0.0, 79.0, 32.0, 23.0]
-  sprite requests [6.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 102.0, 32.0, 23.0]
-  sprite happiness [6.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [6.0, 125.0, 32.0, 23.0]
-  sprite workers [12.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 148.0, 32.0, 23.0]
-  sprite inventory [6.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 171.0, 32.0, 23.0]
-  sprite inventory [6.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 194.0, 32.0, 23.0]
-  sprite family [6.5, 197.0, 17.0, 17.0]
-  tab [0.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [6.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [0.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [0.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 140.0, 32.0, 26.0]
+  sprite workers [11.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite inventory [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite family [5.0, 221.0, 20.0, 20.0]
+  tab [0.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [6.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [0.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 5 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "ui.foundry_settlements.body_skills_hint", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.work_hired_as", args: [Key { key: "work.foundry_settlements.farm", args: [] }] }, tone: Muted } => Nothing
@@ -656,33 +656,33 @@
   Skill { name: Key { key: "work.foundry_settlements.fish", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: Burning } => Priority { id: ColonistId(1), work: Fish }
   Skill { name: Key { key: "work.foundry_settlements.electrician", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Electrician }
 == ColonistTab(ColonistId(1), 6)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
-  sprite main [6.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 33.0, 32.0, 23.0]
-  sprite stats [6.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 56.0, 32.0, 23.0]
-  sprite info [6.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [0.0, 79.0, 32.0, 23.0]
-  sprite requests [6.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 102.0, 32.0, 23.0]
-  sprite happiness [6.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 125.0, 32.0, 23.0]
-  sprite workers [6.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [6.0, 148.0, 32.0, 23.0]
-  sprite inventory [12.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 171.0, 32.0, 23.0]
-  sprite inventory [6.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 194.0, 32.0, 23.0]
-  sprite family [6.5, 197.0, 17.0, 17.0]
-  tab [0.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [6.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [0.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [0.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [6.0, 166.0, 32.0, 26.0]
+  sprite inventory [11.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite inventory [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite family [5.0, 221.0, 20.0, 20.0]
+  tab [0.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [6.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [0.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 6 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Header(Key { key: "ui.foundry_settlements.body_outfit", args: [] }) => Nothing
   Button { lead: Some(Key { key: "ui.foundry_settlements.outfit_anything", args: [] }), label: Key { key: "ui.foundry_settlements.outfit_chosen", args: [] }, tip: Some(Key { key: "ui.foundry_settlements.outfit_anything_tip", args: [] }), enabled: false, marked: true } => Outfit { id: ColonistId(1), preset: Anything }
@@ -709,33 +709,33 @@
   Button { lead: None, label: Key { key: "ui.foundry_settlements.loadout_reset_default", args: [] }, tip: None, enabled: true, marked: false } => Loadout { id: ColonistId(1), act: ResetDefault }
   Text { text: Key { key: "ui.foundry_settlements.loadout_default", args: [] }, tone: Muted } => Nothing
 == ColonistTab(ColonistId(1), 7)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
-  sprite main [6.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 33.0, 32.0, 23.0]
-  sprite stats [6.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 56.0, 32.0, 23.0]
-  sprite info [6.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [0.0, 79.0, 32.0, 23.0]
-  sprite requests [6.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 102.0, 32.0, 23.0]
-  sprite happiness [6.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 125.0, 32.0, 23.0]
-  sprite workers [6.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 148.0, 32.0, 23.0]
-  sprite inventory [6.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [6.0, 171.0, 32.0, 23.0]
-  sprite inventory [12.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 194.0, 32.0, 23.0]
-  sprite family [6.5, 197.0, 17.0, 17.0]
-  tab [0.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [6.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [0.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [6.0, 192.0, 32.0, 26.0]
+  sprite inventory [11.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite family [5.0, 221.0, 20.0, 20.0]
+  tab [0.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [6.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [0.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 7 row_h 20 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Header(Key { key: "ui.foundry_settlements.body_gear", args: [] }) => Nothing
   Pair { left: Key { key: "screen.foundry_settlements.slot_main_hand", args: [] }, right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
@@ -760,33 +760,33 @@
   Pair { left: Lit("14"), right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
   Pair { left: Lit("15"), right: Key { key: "ui.foundry_settlements.inventory_empty", args: [] }, tone: Muted } => Nothing
 == ColonistTab(ColonistId(1), 8)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
-  sprite main [6.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 33.0, 32.0, 23.0]
-  sprite stats [6.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 56.0, 32.0, 23.0]
-  sprite info [6.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [0.0, 79.0, 32.0, 23.0]
-  sprite requests [6.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 102.0, 32.0, 23.0]
-  sprite happiness [6.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 125.0, 32.0, 23.0]
-  sprite workers [6.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 148.0, 32.0, 23.0]
-  sprite inventory [6.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 171.0, 32.0, 23.0]
-  sprite inventory [6.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [6.0, 194.0, 32.0, 23.0]
-  sprite family [12.5, 197.0, 17.0, 17.0]
-  tab [0.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [0.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [6.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite inventory [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [6.0, 218.0, 32.0, 26.0]
+  sprite family [11.0, 221.0, 20.0, 20.0]
+  tab [0.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [6.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 8 row_h 24 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Header(Key { key: "ui.foundry_settlements.social_family", args: [] }) => Nothing
   Item { title: Lit("C1  +55"), sub: Template { en: "%s - %s", args: [Key { key: "ui.foundry_settlements.social_tie_lover", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Good, act: true } => Open(ColonistTab(ColonistId(2), 8))
@@ -794,112 +794,112 @@
   Item { title: Lit("C2  0"), sub: Template { en: "%s - %s", args: [Key { key: "mood.foundry_settlements.standing_neutral", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Muted, act: true } => Open(ColonistTab(ColonistId(3), 8))
   Item { title: Lit("C3  0"), sub: Template { en: "%s - %s", args: [Key { key: "mood.foundry_settlements.standing_neutral", args: [] }, Key { key: "ui.foundry_settlements.social_at_home", args: [] }] }, tone: Muted, act: true } => Open(ColonistTab(ColonistId(4), 8))
 == ColonistTab(ColonistId(1), 200)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
-  sprite main [6.5, 13.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 33.0, 32.0, 23.0]
-  sprite stats [6.5, 36.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 56.0, 32.0, 23.0]
-  sprite info [6.5, 59.0, 17.0, 17.0]
-  sprite tab_left_side4 [0.0, 79.0, 32.0, 23.0]
-  sprite requests [6.5, 82.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 102.0, 32.0, 23.0]
-  sprite happiness [6.5, 105.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 125.0, 32.0, 23.0]
-  sprite workers [6.5, 128.0, 17.0, 17.0]
-  sprite tab_left_side1 [0.0, 148.0, 32.0, 23.0]
-  sprite inventory [6.5, 151.0, 17.0, 17.0]
-  sprite tab_left_side2 [0.0, 171.0, 32.0, 23.0]
-  sprite inventory [6.5, 174.0, 17.0, 17.0]
-  sprite tab_left_side3 [0.0, 194.0, 32.0, 23.0]
-  sprite family [6.5, 197.0, 17.0, 17.0]
-  tab [0.0, 10.0, 32.0, 23.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
-  tab [0.0, 33.0, 32.0, 23.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
-  tab [0.0, 56.0, 32.0, 23.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
-  tab [0.0, 79.0, 32.0, 23.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
-  tab [0.0, 102.0, 32.0, 23.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
-  tab [0.0, 125.0, 32.0, 23.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
-  tab [0.0, 148.0, 32.0, 23.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
-  tab [0.0, 171.0, 32.0, 23.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
-  tab [0.0, 194.0, 32.0, 23.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 26.0]
+  sprite main [5.0, 13.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 36.0, 32.0, 26.0]
+  sprite stats [5.0, 39.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 62.0, 32.0, 26.0]
+  sprite info [5.0, 65.0, 20.0, 20.0]
+  sprite tab_left_side4 [0.0, 88.0, 32.0, 26.0]
+  sprite requests [5.0, 91.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 114.0, 32.0, 26.0]
+  sprite happiness [5.0, 117.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 140.0, 32.0, 26.0]
+  sprite workers [5.0, 143.0, 20.0, 20.0]
+  sprite tab_left_side1 [0.0, 166.0, 32.0, 26.0]
+  sprite inventory [5.0, 169.0, 20.0, 20.0]
+  sprite tab_left_side2 [0.0, 192.0, 32.0, 26.0]
+  sprite inventory [5.0, 195.0, 20.0, 20.0]
+  sprite tab_left_side3 [0.0, 218.0, 32.0, 26.0]
+  sprite family [5.0, 221.0, 20.0, 20.0]
+  tab [0.0, 10.0, 32.0, 26.0] Some("Overview") -> Some(Open(ColonistTab(ColonistId(1), 0)))
+  tab [0.0, 36.0, 32.0, 26.0] Some("Health") -> Some(Open(ColonistTab(ColonistId(1), 1)))
+  tab [0.0, 62.0, 32.0, 26.0] Some("Issues") -> Some(Open(ColonistTab(ColonistId(1), 2)))
+  tab [0.0, 88.0, 32.0, 26.0] Some("Operations") -> Some(Open(ColonistTab(ColonistId(1), 3)))
+  tab [0.0, 114.0, 32.0, 26.0] Some("Mood") -> Some(Open(ColonistTab(ColonistId(1), 4)))
+  tab [0.0, 140.0, 32.0, 26.0] Some("Skills") -> Some(Open(ColonistTab(ColonistId(1), 5)))
+  tab [0.0, 166.0, 32.0, 26.0] Some("Gear and rooms") -> Some(Open(ColonistTab(ColonistId(1), 6)))
+  tab [0.0, 192.0, 32.0, 26.0] Some("Inventory") -> Some(Open(ColonistTab(ColonistId(1), 7)))
+  tab [0.0, 218.0, 32.0, 26.0] Some("Social") -> Some(Open(ColonistTab(ColonistId(1), 8)))
   page tab 9 row_h 17 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "ui.foundry_settlements.body_banish_ask", args: [Lit("C0")] }, tone: Bad } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.body_banish_lore", args: [] }, tone: Muted } => Nothing
   Button { lead: None, label: Key { key: "ui.foundry_settlements.body_banish", args: [] }, tip: None, enabled: true, marked: false } => Banish { id: ColonistId(1) }
   Button { lead: None, label: Key { key: "ui.foundry_settlements.body_cancel", args: [] }, tip: None, enabled: true, marked: false } => Open(Colonist(ColonistId(1)))
 == Camp
-  sprite tab_left_side1 [6.0, 10.0, 32.0, 17.0]
-  sprite main [15.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [6.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [6.0, 10.0, 32.0, 18.0]
+  sprite main [15.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [6.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
 == Orders
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [6.0, 44.0, 32.0, 17.0]
-  sprite info [15.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [6.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [6.0, 46.0, 32.0, 18.0]
+  sprite info [15.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [6.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
   page tab 2 row_h 20 back true title Key { key: "screen.foundry_settlements.orders_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.zones_sum", args: [Lit("5"), Lit("0")] }
   Button { lead: None, label: Key { key: "screen.foundry_settlements.work_orders", args: [] }, tip: Some(Key { key: "screen.foundry_settlements.work_orders_lore", args: [Lit("0")] }), enabled: true, marked: false } => Open(WorkOrders(0))
   Header(Key { key: "ui.foundry_settlements.zones_workplaces", args: [] }) => Nothing
@@ -923,429 +923,429 @@
   Text { text: Key { key: "ui.foundry_settlements.medicine_guest_note", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.medicine_animal_note", args: [] }, tone: Muted } => Nothing
 == Stock
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [6.0, 61.0, 32.0, 17.0]
-  sprite inventory [15.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [6.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [6.0, 64.0, 32.0, 18.0]
+  sprite inventory [15.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [6.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
   page tab 3 row_h 18 back true title Key { key: "screen.foundry_settlements.stock_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.stock_sum", args: [Lit("1"), Lit("12")] }
   Button { lead: None, label: Key { key: "ui.foundry_settlements.storage_access", args: [] }, tip: None, enabled: true, marked: false } => Open(StockStorage(0))
   Header(Key { key: "ui.foundry_settlements.stock_cat_food", args: [] }) => Nothing
   Goods { icon: "minecraft:bread", title: Item("minecraft:bread"), sub: Lit(""), value: Key { key: "screen.foundry_settlements.in_stock", args: [Lit("12")] }, tone: Muted, buttons: [], tip: Some(Key { key: "ui.foundry_settlements.stock_at_stockpile", args: [Lit("12")] }) } => Nothing
 == Activity
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [6.0, 163.0, 32.0, 17.0]
-  sprite info [15.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [6.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [6.0, 172.0, 32.0, 18.0]
+  sprite info [15.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [6.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
   page tab 9 row_h 24 back true title Key { key: "ui.foundry_settlements.activity_title", args: [Lit("Test")] } sub Key { key: "ui.foundry_settlements.activity_sum", args: [Lit("4"), Lit("0")] }
   Item { title: Key { key: "ui.foundry_settlements.activity_row", args: [Lit("C0"), Key { key: "status.foundry_settlements.idle", args: [] }] }, sub: Key { key: "ui.foundry_settlements.activity_unloaded", args: [] }, tone: Off, act: true } => Open(Colonist(ColonistId(1)))
   Item { title: Key { key: "ui.foundry_settlements.activity_row", args: [Lit("C1"), Key { key: "status.foundry_settlements.idle", args: [] }] }, sub: Key { key: "ui.foundry_settlements.activity_unloaded", args: [] }, tone: Off, act: true } => Open(Colonist(ColonistId(2)))
   Item { title: Key { key: "ui.foundry_settlements.activity_row", args: [Lit("C2"), Key { key: "status.foundry_settlements.idle", args: [] }] }, sub: Key { key: "ui.foundry_settlements.activity_unloaded", args: [] }, tone: Off, act: true } => Open(Colonist(ColonistId(3)))
   Item { title: Key { key: "ui.foundry_settlements.activity_row", args: [Lit("C3"), Key { key: "status.foundry_settlements.idle", args: [] }] }, sub: Key { key: "ui.foundry_settlements.activity_unloaded", args: [] }, tone: Off, act: true } => Open(Colonist(ColonistId(4)))
 == Requests
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [6.0, 78.0, 32.0, 17.0]
-  sprite requests [15.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [6.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [6.0, 82.0, 32.0, 18.0]
+  sprite requests [15.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [6.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
 == Research
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [6.0, 95.0, 32.0, 17.0]
-  sprite stats [15.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [6.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [6.0, 100.0, 32.0, 18.0]
+  sprite stats [15.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [6.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
 == Rooms
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [6.0, 112.0, 32.0, 17.0]
-  sprite happiness [15.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [6.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [6.0, 118.0, 32.0, 18.0]
+  sprite happiness [15.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [6.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
 == Permissions(2)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [6.0, 129.0, 32.0, 17.0]
-  sprite workers [15.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [6.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [6.0, 136.0, 32.0, 18.0]
+  sprite workers [15.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [6.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
 == Citizens
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [6.0, 27.0, 32.0, 17.0]
-  sprite family [15.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [6.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [6.0, 28.0, 32.0, 18.0]
+  sprite family [15.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [6.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
 == WorkOrders(0)
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [6.0, 78.0, 32.0, 17.0]
-  sprite requests [15.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [6.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [6.0, 82.0, 32.0, 18.0]
+  sprite requests [15.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [6.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
 == Work
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [6.0, 146.0, 32.0, 17.0]
-  sprite settings [15.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [6.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [6.0, 154.0, 32.0, 18.0]
+  sprite settings [15.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [6.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
   work simple false title Key { key: "screen.foundry_settlements.work_title", args: [Lit("Test")] }
   WorkRow { name: "C0", child: false, hired: Some(1), prio: [3, 1, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, Interested, None, None, None, None, None, None, None, None, None, None, Interested, None, None, None, None, None, None, Burning, None], cant: 0 }
   WorkRow { name: "C1", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, Interested, None, None, None, None, None, None, None, None, Interested, None, None, None, Interested, None, None, None, None], cant: 0 }
   WorkRow { name: "C2", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, None, None, None, None, None, None, None, Interested, None, None, Interested, None, Burning, None, None, None, None, None], cant: 0 }
   WorkRow { name: "C3", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, None, Interested, None, Interested, None, None, None, None, None, None, None, None, None, None, Interested, None, None, None], cant: 0 }
 == Trade
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
   page tab 255 row_h 20 back true title Key { key: "screen.foundry_settlements.trade_title", args: [Lit("Test")] } sub Key { key: "screen.foundry_settlements.trade_nobody", args: [] }
   Goods { icon: "foundry_settlements:silver", title: Key { key: "screen.foundry_settlements.trade_treasury", args: [Lit("0")] }, sub: Key { key: "screen.foundry_settlements.trade_treasury_lore", args: [] }, value: Lit(""), tone: Muted, buttons: [], tip: None } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.trade_nobody_lore", args: [] }, tone: Muted } => Nothing
 == Bench
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
   page tab 255 row_h 20 back true title Key { key: "fabrication.foundry_settlements.title", args: [Lit("Test")] } sub Key { key: "fabrication.foundry_settlements.on_order", args: [Lit("0")] }
   Header(Key { key: "ui.foundry_settlements.bench_ordered", args: [] }) => Nothing
   Text { text: Key { key: "ui.foundry_settlements.bench_empty", args: [] }, tone: Muted } => Nothing
@@ -1371,42 +1371,42 @@
   Goods { icon: "foundry_settlements:silver_chair", title: Key { key: "item.foundry_settlements.silver_chair", args: [] }, sub: Template { en: "%s | %s", args: [Template { en: "%s", args: [Key { key: "ui.foundry_settlements.bench_mat_silver", args: [Lit("40")] }] }, Key { key: "ui.foundry_settlements.bench_skill", args: [Lit("0")] }] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s. %s", args: [Template { en: "%s", args: [Key { key: "ui.foundry_settlements.bench_mat_silver", args: [Lit("40")] }] }, Key { key: "fabrication.foundry_settlements.work", args: [Lit("0"), Lit("40")] }] }), right: false, enabled: true, marked: false }], tip: None } => Fabricate { def: 21 }
   Goods { icon: "foundry_settlements:silver_dining_table", title: Key { key: "item.foundry_settlements.silver_dining_table", args: [] }, sub: Template { en: "%s | %s", args: [Template { en: "%s", args: [Key { key: "ui.foundry_settlements.bench_mat_silver", args: [Lit("30")] }] }, Key { key: "ui.foundry_settlements.bench_skill", args: [Lit("0")] }] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s. %s", args: [Template { en: "%s", args: [Key { key: "ui.foundry_settlements.bench_mat_silver", args: [Lit("30")] }] }, Key { key: "fabrication.foundry_settlements.work", args: [Lit("0"), Lit("30")] }] }), right: false, enabled: true, marked: false }], tip: None } => Fabricate { def: 22 }
 == Operations(ColonistId(1))
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
   page tab 255 row_h 20 back true title Key { key: "operations.foundry_settlements.title", args: [Lit("C0")] } sub Key { key: "operations.foundry_settlements.bills_count", args: [Lit("1"), Lit("5")] }
   Header(Key { key: "ui.foundry_settlements.ops_ordered", args: [] }) => Nothing
   Goods { icon: "minecraft:shears", title: Key { key: "operations.foundry_settlements.bill", args: [Key { key: "operations.foundry_settlements.remove", args: [] }, Key { key: "body.foundry_settlements.left_of", args: [Key { key: "body.foundry_settlements.eye", args: [] }] }] }, sub: Template { en: "%s", args: [Key { key: "operations.foundry_settlements.chance", args: [Lit("7")] }] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.ops_cancel", args: [] }, tip: Some(Key { key: "operations.foundry_settlements.bill_skill", args: [Lit("0")] }), right: true, enabled: true, marked: false }], tip: None } => Op(Bill { id: ColonistId(1), bill: 1 })
@@ -1460,42 +1460,42 @@
   Part { label: Key { key: "body.foundry_settlements.digit_n", args: [Key { key: "body.foundry_settlements.right_of", args: [Key { key: "body.foundry_settlements.toe", args: [] }] }, Lit("5")] }, depth: 2, pct: 100, state: Natural, note: None, act: true } => Open(OperationPart(ColonistId(1), PartRef { kind: Toe, side: Right, index: 4 }))
 == Prison
 == Reactivate { pos: [0, 64, 0] }
-  sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
-  sprite main [9.5, 13.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 27.0, 32.0, 17.0]
-  sprite family [9.5, 30.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 44.0, 32.0, 17.0]
-  sprite info [9.5, 47.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 61.0, 32.0, 17.0]
-  sprite inventory [9.5, 64.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 78.0, 32.0, 17.0]
-  sprite requests [9.5, 81.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 95.0, 32.0, 17.0]
-  sprite stats [9.5, 98.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 112.0, 32.0, 17.0]
-  sprite happiness [9.5, 115.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 129.0, 32.0, 17.0]
-  sprite workers [9.5, 132.0, 11.0, 11.0]
-  sprite tab_left_side3 [0.0, 146.0, 32.0, 17.0]
-  sprite settings [9.5, 149.0, 11.0, 11.0]
-  sprite tab_left_side4 [0.0, 163.0, 32.0, 17.0]
-  sprite info [9.5, 166.0, 11.0, 11.0]
-  sprite tab_left_side1 [0.0, 180.0, 32.0, 17.0]
-  sprite family [9.5, 183.0, 11.0, 11.0]
-  sprite tab_left_side2 [0.0, 197.0, 32.0, 17.0]
-  sprite info [9.5, 200.0, 11.0, 11.0]
-  tab [0.0, 10.0, 32.0, 17.0] Some("Roster") -> Some(Open(Camp))
-  tab [0.0, 27.0, 32.0, 17.0] Some("Citizens") -> Some(Open(Citizens))
-  tab [0.0, 44.0, 32.0, 17.0] Some("Orders and zones") -> Some(Open(Orders))
-  tab [0.0, 61.0, 32.0, 17.0] Some("Stock") -> Some(Open(Stock))
-  tab [0.0, 78.0, 32.0, 17.0] Some("Requests") -> Some(Open(Requests))
-  tab [0.0, 95.0, 32.0, 17.0] Some("Research") -> Some(Open(Research))
-  tab [0.0, 112.0, 32.0, 17.0] Some("Rooms") -> Some(Open(Rooms))
-  tab [0.0, 129.0, 32.0, 17.0] Some("Permissions") -> Some(Open(Permissions(2)))
-  tab [0.0, 146.0, 32.0, 17.0] Some("Work") -> Some(Open(Work))
-  tab [0.0, 163.0, 32.0, 17.0] Some("Activity") -> Some(Open(Activity))
-  tab [0.0, 180.0, 32.0, 17.0] Some("Herd") -> Some(Open(Animals(0)))
-  tab [0.0, 197.0, 32.0, 17.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
+  sprite tab_left_side1 [0.0, 10.0, 32.0, 18.0]
+  sprite main [9.0, 13.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 28.0, 32.0, 18.0]
+  sprite family [9.0, 31.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 46.0, 32.0, 18.0]
+  sprite info [9.0, 49.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 64.0, 32.0, 18.0]
+  sprite inventory [9.0, 67.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 82.0, 32.0, 18.0]
+  sprite requests [9.0, 85.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 100.0, 32.0, 18.0]
+  sprite stats [9.0, 103.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 118.0, 32.0, 18.0]
+  sprite happiness [9.0, 121.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 136.0, 32.0, 18.0]
+  sprite workers [9.0, 139.0, 12.0, 12.0]
+  sprite tab_left_side3 [0.0, 154.0, 32.0, 18.0]
+  sprite settings [9.0, 157.0, 12.0, 12.0]
+  sprite tab_left_side4 [0.0, 172.0, 32.0, 18.0]
+  sprite info [9.0, 175.0, 12.0, 12.0]
+  sprite tab_left_side1 [0.0, 190.0, 32.0, 18.0]
+  sprite family [9.0, 193.0, 12.0, 12.0]
+  sprite tab_left_side2 [0.0, 208.0, 32.0, 18.0]
+  sprite info [9.0, 211.0, 12.0, 12.0]
+  tab [0.0, 10.0, 32.0, 18.0] Some("Roster") -> Some(Open(Camp))
+  tab [0.0, 28.0, 32.0, 18.0] Some("Citizens") -> Some(Open(Citizens))
+  tab [0.0, 46.0, 32.0, 18.0] Some("Orders and zones") -> Some(Open(Orders))
+  tab [0.0, 64.0, 32.0, 18.0] Some("Stock") -> Some(Open(Stock))
+  tab [0.0, 82.0, 32.0, 18.0] Some("Requests") -> Some(Open(Requests))
+  tab [0.0, 100.0, 32.0, 18.0] Some("Research") -> Some(Open(Research))
+  tab [0.0, 118.0, 32.0, 18.0] Some("Rooms") -> Some(Open(Rooms))
+  tab [0.0, 136.0, 32.0, 18.0] Some("Permissions") -> Some(Open(Permissions(2)))
+  tab [0.0, 154.0, 32.0, 18.0] Some("Work") -> Some(Open(Work))
+  tab [0.0, 172.0, 32.0, 18.0] Some("Activity") -> Some(Open(Activity))
+  tab [0.0, 190.0, 32.0, 18.0] Some("Herd") -> Some(Open(Animals(0)))
+  tab [0.0, 208.0, 32.0, 18.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
   page tab 255 row_h 18 back false title Key { key: "screen.foundry_settlements.reactivate_title", args: [Lit("Stoneford")] } sub Key { key: "ui.foundry_settlements.coords", args: [Lit("0"), Lit("64"), Lit("0")] }
   Header(Lit("Stoneford")) => Nothing
   Text { text: Key { key: "story.foundry_settlements.abandoned_1", args: [] }, tone: Ink } => Nothing

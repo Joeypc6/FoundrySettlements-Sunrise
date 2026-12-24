@@ -49,6 +49,8 @@ pub const EXTRA: &[(&str, Work, &str)] = &[
     ("warehouse", Work::Haul, "Warehouse"),
     // Mine: miner (the work's own hut).
     ("netherworker", Work::Mine, "Nether Worker"),
+    // Electrician: the colony's AE2 network hub (core/net_hub.rs); the trade has no hut of its own.
+    ("networkhub", Work::Electrician, "Network Hub"),
     // Clean: composter (the work's own hut).
     ("graveyard", Work::Clean, "Graveyard"),
 ];

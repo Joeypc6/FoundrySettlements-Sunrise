@@ -122,9 +122,9 @@ pub fn weapon_tier(weapon: Option<&str>, enchanted: bool) -> f32 {
 /// How much a damage type kills: blunt 0.5, burn 0.75, the rest 1.0.
 pub fn damage_k(kind: Damage) -> f32 {
     match kind {
-        Damage::Blunt => 0.5,
-        Damage::Burn => 0.75,
-        Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite => 1.0,
+        Damage::Blunt | Damage::Frostbite => 0.5,
+        Damage::Burn | Damage::Scratch | Damage::Electric => 0.75,
+        Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Bite | Damage::Bomb => 1.0,
     }
 }
 

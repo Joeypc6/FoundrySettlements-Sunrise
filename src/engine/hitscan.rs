@@ -86,7 +86,7 @@ pub fn reset() {
     }
 }
 
-/// `Hooks::attack_entity`: resolves which colonist body part the attacking player's aim ray strikes.
+/// `Hooks::attack_entity`: resolves which colonist or raider body part the attacking player's aim ray strikes.
 ///
 /// Uses the server-authoritative eye and look; an impossible ray stages no part and leaves the damage alone,
 /// since `PlayerRef::attack` fires this hook too. Never locks `STATE`.
@@ -94,7 +94,7 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
     if event.entity <= 0 {
         return;
     }
-    if event.kind != super::COLONIST {
+    if event.kind != super::COLONIST && !super::raid_damage::is_raider(event.kind) {
         super::animals::downed::attack_entity(host, event);
         return;
     }
@@ -115,7 +115,7 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
         return;
     };
     let ray = hitboxes::resolve_ray_hit(eye, dir, (reach + MELEE_REACH_SLACK) as f32, target);
-    debug::record(player.level(&*host), target, ray.part);
+    debug::record(player.level(&*host), target, ray);
     record_ray(target_id, ray, Struck::Melee(attacker.id().get()));
 }
 
@@ -127,7 +127,7 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
     if !is_arrow(event.kind) {
         return;
     }
-    if event.entity_kind != super::COLONIST {
+    if event.entity_kind != super::COLONIST && !super::raid_damage::is_raider(event.entity_kind) {
         super::animals::downed::projectile_impact(host, event);
         return;
     }
@@ -142,10 +142,11 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
             proj.delta_movement(&*host).map(|v| [event.at[0] - v[0], event.at[1] - v[1], event.at[2] - v[2]])
         })
     });
-    let ray = match start {
+    let mut ray = match start {
         Some(prev) => hitboxes::resolve_segment_hit(prev, event.at, target),
         None => hitboxes::resolve_point_hit(event.at, target),
     };
-    debug::record(target_entity.level(&*host), target, ray.part);
+    ray.burning = host.entity(event.projectile).and_then(|proj| proj.is_on_fire(&*host)) == Some(true);
+    debug::record(target_entity.level(&*host), target, ray);
     record_ray(target_id, ray, Struck::Arrow(event.projectile));
 }

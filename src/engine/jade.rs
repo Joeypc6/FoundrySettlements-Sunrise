@@ -28,6 +28,10 @@ fn marker(t: &Txt) -> String {
 
 #[cfg(feature = "jade")]
 fn colonist_lines(host: &mut dyn ServerHost, _req: &jade::Request, e: EntityRef, lines: &mut Vec<jade::Line>) {
+    if let Some(uuid) = e.uuid(host) {
+        let event = super::state::with_state(|s| s.camps.iter().find_map(|c| jade_view::event_entity_line(c, uuid)));
+        lines.extend(event.map(|t| jade::Line::text(marker(&t))));
+    }
     let kind = super::kind_of(&*host, e);
     if crate::core::raids::raider(&kind).is_some() {
         let Some(uuid) = e.uuid(host) else { return };
@@ -175,9 +179,11 @@ fn block_lines(host: &mut dyn ServerHost, req: &jade::Request, lines: &mut Vec<j
     let mut found = super::state::with_state(|s| {
         let mut found: Vec<Txt> = s.camps.iter().flat_map(|c| jade_view::block_card(c, req.pos, show)).collect();
         found.extend(super::part_block::jade_lines(s, req.pos).into_iter().map(Txt::from));
+        found.extend(s.camps.iter().find_map(|c| jade_view::event_block_line(c, req.pos)));
         found.extend(s.camps.iter().find_map(|c| crate::core::infest::sites::jade_line(c, req.pos)).map(|l| Txt::from(&l)));
         found.extend(s.camps.iter().find_map(|c| crate::core::infest::ui::marked_line(c, req.pos)).map(|l| Txt::from(&l)));
         found.extend(jade_view::converter_line(&s.power, req.pos, &s.rules).map(Txt::from));
+        found.extend(jade_view::power_line(&s.power, req.pos, &s.rules).map(Txt::from));
         found
     });
     // FILTH-FL1: kind and thickness of a filth block; FOOD3: crop growth & limiting condition.

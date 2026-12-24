@@ -117,21 +117,18 @@ fn organ_reach_false_prevents_random_internal_targeting() {
 }
 
 fn blow(source: &str, weapon: Option<&str>, raw: f32) -> Hit {
-    Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None, ray: None, aim: None, from: None }
+    Hit { raw, fin: raw, source: source.into(), weapon: weapon.map(str::to_owned), attacker: None, part: None, ray: None, height: None, aim: None, from: None }
 }
 
 #[test]
-fn freeze_marks_only_new_wounds_without_changing_diffuse_mechanics() {
+fn a_profile_free_freeze_stays_diffuse_and_marks_only_new_wounds() {
     for seed in 0..100 {
         let mut cold = Body::new();
         let mut control = cold.clone();
         let mut cold_rng = Rng::new(seed);
         let mut control_rng = cold_rng.clone();
         let hit = blow("minecraft:freeze", None, 1.0);
-        let sources = crate::core::damage_types::SourceRegistry::shipped();
-        let profiles = crate::core::damage_types::Registry::shipped();
-        let kind = sources.classify(&hit.source, None, None, &profiles);
-        let actual = body_armour::apply_hit_kind(&mut cold, &mut cold_rng, &hit, None, 1.0, kind, 0.0);
+        let actual = body_armour::apply_hit_kind(&mut cold, &mut cold_rng, &hit, None, 1.0, HitKind::Diffuse, 0.0);
         let expected = apply_hit(&mut control, &mut control_rng, &blow("minecraft:drown", None, 1.0), None);
         assert_eq!(actual, expected);
         assert_eq!(cold_rng, control_rng);
@@ -172,7 +169,9 @@ fn hit_maps_damage_type() {
     assert_eq!(k("minecraft:lava", None, None), HitKind::Wound(Damage::Burn));
     assert_eq!(k("minecraft:on_fire", None, None), HitKind::Wound(Damage::Burn));
     assert_eq!(k("minecraft:fall", None, None), HitKind::Wound(Damage::Blunt));
-    assert_eq!(k("minecraft:explosion", None, None), HitKind::Wound(Damage::Blunt));
+    assert_eq!(k("minecraft:explosion", None, None), HitKind::Wound(Damage::Bomb));
+    assert_eq!(k("minecraft:lightning_bolt", None, None), HitKind::Wound(Damage::Electric));
+    assert_eq!(k("minecraft:freeze", None, None), HitKind::Wound(Damage::Frostbite));
     assert_eq!(k("minecraft:mob_attack", None, Some("minecraft:wolf")), HitKind::Wound(Damage::Bite));
     assert_eq!(k("minecraft:mob_attack", None, Some("minecraft:spider")), HitKind::Wound(Damage::Bite));
     assert_eq!(k("minecraft:drown", None, None), HitKind::Diffuse);
@@ -686,7 +685,7 @@ fn burn_hits_and_fire_on_a_colonist_wear_its_armour() {
     m.armour = Some([Coverage::TORSO, Coverage::LEGS, Coverage::FEET, Coverage::ARMS].map(|coverage| ArmourEntry { rating, coverage }).to_vec());
     let id = camp.colonists[0].id;
     for step in 0..8u64 {
-        let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:lava".into(), weapon: None, attacker: None, part: None, ray: None, aim: None, from: None };
+        let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:lava".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None };
         camp.apply_hits(0, &mut m, vec![hit], 100 + step * 20);
     }
     assert!(m.armour_wear.iter().any(|w| w.0 == id), "lava wore nothing");

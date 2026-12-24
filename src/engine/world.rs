@@ -1648,6 +1648,15 @@ impl World for SunriseWorld<'_, '_> {
         super::climate::read(&**host, self.level, p)
     }
 
+    fn biome_is(&self, p: Pos, selector: &str) -> Option<bool> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let here = self.level.biome_at(host, p)?;
+        let Some(tag) = selector.strip_prefix('#') else { return Some(here == selector) };
+        let (registry, tag) = (Identifier::parse("minecraft:worldgen/biome").ok()?, Identifier::parse(tag).ok()?);
+        Some(matches!(host.tags().registry_tag(&registry, &tag), TagMembers::Members(m) if m.iter().any(|id| id.as_str() == here)))
+    }
+
     fn sky_over(&self, p: Pos) -> Option<bool> {
         let host = self.host.borrow();
         self.level.can_see_sky(&**host, [p[0], p[1] + 1, p[2]])
@@ -2605,7 +2614,7 @@ impl World for SunriseWorld<'_, '_> {
         let drop = seen.1 - now_hp;
         *seen = (self.time, now_hp);
         if drop > 0.01 {
-            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, ray: None, aim: None, from: None }]
+            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None }]
         } else {
             Vec::new()
         }
@@ -4416,6 +4425,10 @@ impl World for SunriseWorld<'_, '_> {
         super::raid_world::sound(&mut **self.host.get_mut(), players, sound);
     }
 
+    fn event_letter_sound(&mut self, players: &[u128], sound: &str) {
+        super::events::letter_sound(&mut **self.host.get_mut(), players, sound);
+    }
+
     fn raid_bar(&mut self, bar: &crate::core::raids::Bar) {
         super::raid_world::bar(&mut **self.host.get_mut(), bar);
     }
@@ -4477,6 +4490,15 @@ impl World for SunriseWorld<'_, '_> {
     fn raider_hits(&mut self, uuid: u128) -> Vec<crate::core::downed_fate::HitCtx> {
         let host = self.host.borrow();
         super::raid_damage::take_hits(&**host, self.level, uuid)
+    }
+
+    fn hit_report(&mut self, report: &crate::core::body_armour::HitReport) {
+        super::hitscan::debug::report(&mut **self.host.get_mut(), report);
+    }
+
+    fn raider_body_down(&mut self, uuid: u128) -> bool {
+        let level = self.level;
+        super::raid_damage::body_down(&mut **self.host.get_mut(), level, uuid)
     }
 
     fn raider_down(&mut self, uuid: u128, down: bool) {
@@ -4851,6 +4873,46 @@ impl World for SunriseWorld<'_, '_> {
             }
         }
         true
+    }
+
+    fn network_ready(&self, at: Pos) -> bool {
+        let host = self.host.borrow();
+        super::ae2_net::ready(&**host, at)
+    }
+
+    fn network_items(&mut self, at: Pos) -> Counts {
+        let host = &mut **self.host.get_mut();
+        let mut counts = Counts::new();
+        for (res, n) in super::ae2_net::items(host, at) {
+            if let Some(id) = super::state::logical_item_id(host, &res) {
+                learn_armour(host, &id, &res);
+                let total = counts.entry(id).or_default();
+                *total = total.saturating_add(n);
+            }
+        }
+        counts
+    }
+
+    fn network_take(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let host = &mut **self.host.get_mut();
+        Ok(super::ae2_net::take(host, cargo, at, item, n))
+    }
+
+    fn network_put(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        if crate::core::part_spoil::is_loose_part(item) {
+            return Err(Reason::Refused("no container takes a body part".into()));
+        }
+        let cargo = self.cargo.entry(uuid).or_default();
+        let host = &mut **self.host.get_mut();
+        Ok(super::ae2_net::put(host, cargo, at, item, n))
+    }
+
+    fn network_remove(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let host = &mut **self.host.get_mut();
+        super::ae2_net::remove(host, at, item, n)
     }
 
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {

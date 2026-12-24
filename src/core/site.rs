@@ -149,7 +149,7 @@ impl Camp {
             for p in std::iter::once(at).chain(known.iter().copied()) {
                 match w.block(p) {
                     BlockView::Unloaded => out.unloaded = true,
-                    BlockView::Block { id, .. } if !blueprint::same_block(&id, &part.block) && !nothing_to_dig(&id) => found.push((p, id)),
+                    BlockView::Block { id, .. } if !blueprint::same_block(&id, &part.block) && !nothing_to_dig(&id) && !self.cable_here(p, &id) => found.push((p, id)),
                     _ => {}
                 }
             }
@@ -159,6 +159,7 @@ impl Camp {
             let neighbours: Vec<(Pos, Pos)> = self.orders.iter().filter(|o| !o.ghosts && o.origin != order.origin).map(BuildOrder::plot).collect();
             let theirs = |p: Pos| {
                 wanted.contains(&p)
+                    || self.keeps_terminal(p)
                     || neighbours.iter().any(|b| super::camp::overlaps(*b, (p, p)))
                     || self.zones.iter().any(|z| z.kind == ZoneKind::Restricted && z.contains(p))
             };

@@ -50,7 +50,7 @@ pub fn cleanliness_factor(place: Place) -> f32 {
 pub fn base_chance(kind: Damage) -> f32 {
     match kind {
         Damage::Bite | Damage::Burn => 0.30,
-        Damage::Cut | Damage::Stab | Damage::Bullet => 0.15,
+        Damage::Cut | Damage::Stab | Damage::Bullet | Damage::Scratch | Damage::Bomb | Damage::Frostbite | Damage::Electric => 0.15,
         Damage::Blunt => 0.0,
     }
 }

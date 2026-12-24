@@ -15,6 +15,7 @@ use super::props;
 use super::recreation;
 use super::research_effects;
 use super::research_tree;
+use super::net_hub;
 use super::rf_converter;
 use super::sculpture;
 use super::{Line, Pos, Work};
@@ -240,6 +241,7 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         super::airship_trader::RADIO_TELEGRAPH,
         rf_converter::RF_CONVERTER_BLOCK,
     ]).map(str::to_owned));
+    prod_blocks.extend(super::power::ALL_CABLE_IDS.into_iter().map(str::to_owned));
     prod_blocks.extend(super::power::ALL_TRANSFORMER_IDS.into_iter().chain(
         super::battery::ALL_BUFFER_IDS.into_iter().filter(|id| id.ends_with("_1")),
     ).map(str::to_owned));
@@ -339,7 +341,10 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         push(hut_entry(camp, work.name(), Some(work)));
     }
     for &(id, work, _) in building::EXTRA {
-        push(hut_entry(camp, id, Some(work)));
+        // The network hub is not listed while AE2 is absent.
+        if id != net_hub::HUB || camp.rt.ae2 {
+            push(hut_entry(camp, id, Some(work)));
+        }
     }
     for &(id, _) in building::OTHER {
         push(hut_entry(camp, id, None));
@@ -417,6 +422,9 @@ fn hut_entry(camp: &Camp, id: &str, work: Option<Work>) -> Entry {
 
 fn hut_lock(camp: &Camp, building_id: &str) -> Option<LockReason> {
     let canonical = building::canonical(building_id)?;
+    if canonical == net_hub::HUB {
+        return net_hub::hub_gate(camp).is_err().then(|| LockReason::Research(super::research_text::node_by_id(research_tree::NETWORKED_COLONY)));
+    }
     let nodes = research_tree::tree().unlockers(&canonical);
     if nodes.is_empty() || nodes.iter().any(|n| camp.research.done.contains(&n.id)) {
         None

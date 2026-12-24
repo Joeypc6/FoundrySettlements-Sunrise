@@ -375,7 +375,7 @@ impl Camp {
                 let ok = o.claimed_by.is_none_or(|b| {
                     self.index(b).is_some_and(|i| {
                         let c = &self.colonists[i];
-                        c.priorities.get(Work::Build).is_some() && c.workplace == o.claimed_hut
+                        if self.for_electricians(o) { self.is_electrician(c) } else { c.priorities.get(Work::Build).is_some() && c.workplace == o.claimed_hut }
                     })
                 });
                 (o.id, ok && !o.done)
@@ -390,7 +390,7 @@ impl Camp {
     }
 
     /// The order a building job belongs to.
-    fn job_order(&self, key: &JobKey) -> Option<&BuildOrder> {
+    pub(crate) fn job_order(&self, key: &JobKey) -> Option<&BuildOrder> {
         match key {
             JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } => self.orders.iter().find(|o| o.id == *order),
             _ => None,
@@ -408,6 +408,9 @@ impl Camp {
     /// Whether colonist `c` may take a building job claimed by a builder at the same hut.
     pub fn claim_allows(&self, c: &super::camp::Colonist, job: &Job) -> bool {
         self.job_order(&job.key).is_none_or(|o| {
+            if self.for_electricians(o) {
+                return self.is_electrician(c);
+            }
             o.claimed_by.is_none_or(|b| {
                 b == c.id || (c.priorities.get(Work::Build).is_some() && c.workplace == o.claimed_hut)
             })
@@ -486,6 +489,14 @@ impl Camp {
                 BlockView::Unloaded => unloaded = true,
                 BlockView::Block { id, .. } if super::blueprint::same_block(&id, &part.block) => blocks.push(p),
                 _ => {}
+            }
+        }
+        // The colony's own cable under the building comes up with it, back into stock.
+        let (min, max) = order.plot();
+        for &p in &self.road_cable.cells {
+            let under = (min[0]..=max[0]).contains(&p[0]) && (min[2]..=max[2]).contains(&p[2]) && (min[1] - 1..=max[1]).contains(&p[1]);
+            if under && !blocks.contains(&p) && w.block(p).id() == Some(super::net_cable::CABLE_BLOCK) {
+                blocks.push(p);
             }
         }
         if blocks.is_empty() && !unloaded {

@@ -215,6 +215,14 @@ pub(crate) fn order_hut(host: &mut dyn ServerHost, uuid: u128, building: &'stati
         }
         Site::Camp(camp, style) => (camp, style),
     };
+    // NET7: without AE2 the network hub is not placed.
+    if building == crate::core::net_hub::HUB && !super::ae2_net::installed(&*host) {
+        tell(host, uuid, tr!("message.foundry_settlements.hub_needs_ae2", "The Network Hub needs AE2."));
+        take_back(host, level, pos);
+        refund(host, uuid, &item);
+        super::resync::refused(uuid);
+        return;
+    }
     let Some(bp) = first_level(&*host, &style, building) else {
         tell(host, uuid, tr!("message.foundry_settlements.hut_no_blueprint", "No %s building in the %s style.", building, style));
         return;

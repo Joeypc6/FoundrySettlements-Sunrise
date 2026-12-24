@@ -18,7 +18,7 @@ use crate::core::modules::{RequestKind, RequestSource, RequestStatus, Scope, hut
 use crate::core::stock::Category;
 use crate::core::{
     COOKABLE, Counts, Face, Pos, Reason, Recipe, RecipeExecution, ToolKind, Work, World, garments,
-    manhattan, short,
+    short,
 };
 
 const PLAN_BUDGET: Duration = Duration::from_millis(25);
@@ -734,12 +734,7 @@ impl Camp {
     }
 
     fn stored_or_carried(&self, w: &dyn World, item: &str) -> u32 {
-        let stored: u32 = self
-            .rt
-            .stockpiles
-            .iter()
-            .filter_map(|&p| w.container(p).and_then(|c| c.get(item).copied()))
-            .sum();
+        let stored: u32 = self.stock_places().map(|p| self.held(w, p, item)).sum();
         let carried: u32 = self.colonists.iter().filter_map(|c| w.cargo(c.id).get(item).copied()).sum();
         stored + carried
     }
@@ -896,6 +891,12 @@ impl Camp {
                         rest -= n;
                     }
                 }
+                let n = rest.min(self.rt.net.items.get(item).copied().unwrap_or(0).saturating_sub(taken.get(&(crate::core::net_stock::POOL, item.clone())).copied().unwrap_or(0)));
+                if n > 0 {
+                    let key = (crate::core::net_stock::POOL, item.clone());
+                    *taken.entry(key.clone()).or_default() += n;
+                    holds.entry(key).or_default().push((job.id, n));
+                }
             }
         }
         self.rt.craft_holds = holds;
@@ -1007,7 +1008,7 @@ impl Camp {
     /// Tools and food the colony lacks, put on the same path as a build's missing items.
     fn request_needed_crafts(&mut self, w: &dyn World, board: &[Job]) {
         if self.colonists.is_empty()
-            || self.rt.stockpiles.is_empty()
+            || (self.rt.stockpiles.is_empty() && self.rt.net.ready.is_empty())
             || w.recipe_registry().is_none()
         {
             return;
@@ -1018,6 +1019,7 @@ impl Camp {
                 *have.entry(item).or_default() += n;
             }
         }
+        self.add_network(&mut have);
         let asked: Vec<(RequestKind, String, u32)> = self
             .modules
             .board
@@ -1068,8 +1070,8 @@ impl Camp {
         }
         let now = self.rt.last_tick.unwrap_or(0);
         for kind in wanted {
-            let stored = self.rt.stockpiles.iter().any(|&p| {
-                w.container(p)
+            let stored = self.stock_places().any(|p| {
+                self.contents(w, p)
                     .is_some_and(|c| c.keys().any(|item| kind.matches(item)))
             });
             let tabled = !self.rt.tables.is_empty() && self.tool_recipe(w, kind).is_some();
@@ -1231,12 +1233,7 @@ impl Camp {
             stages.push(Stage::timed(at, Action::Craft { recipe }, ticks));
         }
         let dest = self
-            .rt
-            .stockpiles
-            .iter()
-            .copied()
-            .filter(|p| !self.hive_hides(*p))
-            .min_by_key(|p| manhattan(*p, at))
+            .product_store(self.colonists[i].id, &output, at)
             .ok_or(Reason::NoStorageSpace)?;
         stages.push(Stage::new(
             dest,

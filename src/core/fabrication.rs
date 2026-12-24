@@ -9,7 +9,7 @@ use super::bionics::{self, Def};
 use super::body::{ADVANCED_MEDICINE, INDUSTRIAL_MEDICINE};
 use super::camp::{Camp, STORE_RETRY, TaskKind, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
-use super::{Counts, Face, Line, Pos, Reason, Recipe, Work, World, manhattan};
+use super::{Counts, Face, Line, Pos, Reason, Recipe, Work, World};
 use crate::line;
 use serde::{Deserialize, Serialize};
 
@@ -351,7 +351,7 @@ impl Camp {
         for (item, n) in def.ingredients {
             self.fetch(w, item, *n, bench, cargo, stages, reserved)?;
         }
-        let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, bench)).ok_or(Reason::NoStorageSpace)?;
+        let dest = self.product_store(self.colonists[i].id, def.id, bench).ok_or(Reason::NoStorageSpace)?;
         let made = recipe(&def);
         let ticks = w.material_data().work_ticks(&made.inputs, def.work_secs * TICKS_PER_SEC);
         stages.push(Stage::timed(spot, Action::Fabricate { bill, recipe: made }, self.workstation_ticks(bench, ticks)));

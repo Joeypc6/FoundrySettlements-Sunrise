@@ -316,7 +316,9 @@ impl C<'_> {
 
     fn paper_tabs(&mut self, window: Window, hidden: u32, current: u8, act: Act, bottom: f32) {
         let base = registry::tabs(window).len();
-        let step = strip_step(base + self.extra_tabs.len(), TAB_STEP, TAB_Y, TAB[1], bottom);
+        // Only the tabs that show take room.
+        let shown = registry::shown(window, hidden).count() + self.extra_tabs.len();
+        let step = strip_step(shown, TAB_STEP, TAB_Y, TAB[1], bottom);
         let h = step.min(TAB[1]);
         let icon_s = (h - 6.0).min(20.0);
         let mut strip: Vec<_> = registry::shown(window, hidden).map(|(slot, tab)| (tab.order, slot, tab.icon.to_owned(), Txt::key(tab.title))).collect();

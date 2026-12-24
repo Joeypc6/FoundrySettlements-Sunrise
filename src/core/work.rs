@@ -416,6 +416,7 @@ impl Camp {
         self.plan_forests(w, board);
         self.plan_wild_trees(w, board);
         self.plan_mines(w, board);
+        super::mine_shaft::plan(self, w, board);
         self.plan_block_orders(w, board);
         self.plan_smithing(w, board);
         self.plan_fletching(w);
@@ -677,7 +678,7 @@ impl Camp {
     }
 
     fn plan_smithing(&mut self, w: &dyn World, board: &mut Vec<Job>) {
-        let stock_items = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys())
+        let stock_items = self.stock_places().flat_map(|p| self.contents(w, p).unwrap_or_default().into_keys())
             .filter(|item| is_ore(item)).take(MAX_FURNACE_RECIPE_INPUTS).collect::<Vec<_>>();
         let mut recipe_cache = std::collections::HashMap::new();
         for &station in &self.rt.smelters {
@@ -755,7 +756,7 @@ impl Camp {
         }
         let wanted: Vec<ToolKind> = self.rt.tool_demand.iter().filter(|(_, n)| **n > 0).map(|(k, _)| *k).collect();
         for kind in wanted {
-            let in_stock = self.rt.stockpiles.iter().any(|&p| w.container(p).unwrap_or_default().keys().any(|k| kind.matches(k)));
+            let in_stock = self.stock_places().any(|p| self.contents(w, p).unwrap_or_default().keys().any(|k| kind.matches(k)));
             if in_stock {
                 self.rt.tool_demand.remove(&kind);
                 self.drop_idle_direct(|j| kind.matches(&j.item));
@@ -785,7 +786,8 @@ impl Camp {
         }
         let stored: u32 = self.rt.stockpiles.iter().copied()
             .filter(|p| self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)))
-            .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |item| (p, item)))
+            .chain(self.net_access())
+            .flat_map(|p| self.contents(w, p).unwrap_or_default().into_keys().map(move |item| (p, item)))
             .filter(|(_, item)| super::camp::melee_rank(w, item).is_some())
             .map(|(p, item)| self.available(w, p, &item)).sum();
         let carried: u32 = self.colonists.iter().filter(|c| !c.guards()).flat_map(|c| w.cargo(c.id))
@@ -802,6 +804,7 @@ impl Camp {
         let recipe = w.melee_recipes().into_iter().filter(|recipe| recipe.count > 0 && !recipe.inputs.is_empty())
             .filter(|recipe| recipe.inputs.iter().all(|(item, n)| {
                 self.rt.stockpiles.iter().copied().filter(|p| self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)))
+                    .chain(self.net_access())
                     .map(|p| self.available(w, p, item)).sum::<u32>() >= *n
             }))
             .filter(|recipe| w.registered_melee_rank(&recipe.output).is_some())
@@ -1030,7 +1033,7 @@ impl Camp {
         for _ in 0..times {
             stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, ticks));
         }
-        let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
+        let dest = self.product_store(self.colonists[i].id, &recipe.output, at).ok_or(Reason::NoStorageSpace)?;
         stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));
         if let Some(super::RecipeExecution::Looming(step)) = &recipe.execution {
             for kept in step.kept_items() {
@@ -1085,14 +1088,23 @@ impl Camp {
                 stages.push(Stage::timed(at, Action::UseOn { pos: at, item: sapling.clone() }, 4));
             }
             Detail::Dig { tool, ticks } => {
-                if let Some(tier) = w.block(at).id().and_then(super::ores::min_tool_tier) {
-                    let block = w.block(at).id().unwrap_or("").to_owned();
+                let mine = super::mine_shaft::dig_stand(self, w, at);
+                let block = w.block(at).id().unwrap_or("").to_owned();
+                // A mine building's cells are taken with the tier the game's tags ask, not only the ore rows'.
+                let tier = if mine.is_some() { break_rule(w, &block).drop_tier } else { super::ores::min_tool_tier(&block) };
+                if let Some(tier) = tier {
                     self.fetch_tool_tier(i, w, *tool, tier, &block, cargo, stages, reserved)?;
                 } else {
                     self.fetch_tool(i, w, *tool, cargo, stages, reserved)?;
                 }
-                let stand = self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i);
+                let stand = mine.unwrap_or_else(|| self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i));
+                let ladder = super::mine_shaft::ladder_for(self, w, at, cargo, stages, reserved)?;
                 stages.push(Stage::timed(stand, Action::Break { pos: at, tool: Some(*tool) }, *ticks));
+                stages.extend(ladder);
+            }
+            Detail::MineSet { want } => super::mine_shaft::stage_set(self, w, at, *want, cargo, stages, reserved)?,
+            Detail::MineHaul { item, to, count } => {
+                super::mine_site::stage_haul(self, w, at, item, *count, *to, stages, reserved)?;
             }
             Detail::BlockOrder { kind, .. } => {
                 let JobKey::BlockOrder { order } = job.key else { return Err(Reason::Refused("not a block order".into())) };
@@ -1254,7 +1266,7 @@ impl Camp {
                     reserved.push((src, item.clone(), n));
                     stages.push(Stage::timed(at, Action::Put { to: at, face: *face, item: item.clone(), count: n }, 10));
                 } else {
-                    let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
+                    let dest = self.product_store(self.colonists[i].id, item, at).ok_or(Reason::NoStorageSpace)?;
                     stages.push(Stage::timed(at, Action::Take { from: at, face: *face, item: item.clone(), count: *count, plain: false }, 10));
                     stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *count }));
                 }

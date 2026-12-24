@@ -2216,7 +2216,7 @@ pub fn all() -> Vec<CommandRegistration> {
                 let Some(i) = camp.by_name(&name).and_then(|id| camp.index(id)) else {
                     return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
                 };
-                let hit = crate::core::Hit { raw: amount, fin: amount, source: src.to_owned(), weapon: weapon.map(str::to_owned), attacker: attacker.map(str::to_owned), part: None, ray: None, aim: None, from: None };
+                let hit = crate::core::Hit { raw: amount, fin: amount, source: src.to_owned(), weapon: weapon.map(str::to_owned), attacker: attacker.map(str::to_owned), part: None, ray: None, height: None, aim: None, from: None };
                 let now = w.time();
                 camp.apply_hits(i, w, vec![hit], now);
                 vec![tr!("message.foundry_settlements.body_hit", "%s took a %s hit of %s.", name, kind, amount as i32)]
@@ -2235,7 +2235,11 @@ pub fn all() -> Vec<CommandRegistration> {
                 "blunt" => crate::core::body::Damage::Blunt,
                 "burn" => crate::core::body::Damage::Burn,
                 "bite" => crate::core::body::Damage::Bite,
-                _ => return fail(tr!("message.foundry_settlements.body_hit_bad", "Unknown damage type %s. Use cut, stab, blunt, burn or bite.", kind)),
+                "scratch" => crate::core::body::Damage::Scratch,
+                "frostbite" => crate::core::body::Damage::Frostbite,
+                "bomb" => crate::core::body::Damage::Bomb,
+                "electric" => crate::core::body::Damage::Electric,
+                _ => return fail(tr!("message.foundry_settlements.body_hit_part_bad", "Unknown damage type %s. Use cut, stab, blunt, burn, bite, scratch, frostbite, bomb or electric.", kind)),
             };
             let Some((part_kind, side)) = crate::core::body_debug::parse_part(&part) else {
                 return fail(tr!("message.foundry_settlements.body_part_bad", "Unknown part %s. Use e.g. right_arm, left_leg, torso, head, heart.", part));
@@ -3528,9 +3532,12 @@ pub fn all() -> Vec<CommandRegistration> {
             let now = overworld_time(host);
             with_camp(host, source, |host, camp| {
                 say(host, tr!("message.foundry_settlements.event_list_header", "Registered events (%s):", reg.len()));
+                say(host, super::lang::text(&crate::core::seasons::report(now)));
                 for def in reg.all() {
                     let left = camp.event_cooldown_left(def, now);
-                    if left == 0 {
+                    if left == 0 && !camp.event_ground_ok(def, now) {
+                        say(host, tr!("message.foundry_settlements.event_list_waiting", "  %s [%s] — waiting for its season, biome or blocks", def.id, def.category.key()));
+                    } else if left == 0 {
                         say(host, tr!("message.foundry_settlements.event_list_ready", "  %s [%s] — ready", def.id, def.category.key()));
                     } else {
                         let hours = left.div_ceil(1_000);

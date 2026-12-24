@@ -1,0 +1,24 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ae2"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "SSS",
+    "STS",
+    "SCS"
+  ],
+  "key": {
+    "S": "minecraft:smooth_stone",
+    "T": "ae2:terminal",
+    "C": "ae2:fluix_glass_cable"
+  },
+  "result": {
+    "id": "foundry_settlements:building_terminal",
+    "count": 1
+  }
+}

@@ -7,6 +7,7 @@
 //! - here: the tick driver, the colonist entity's setup and its brain behavior.
 
 pub mod ae2_net;
+mod net_terminal;
 pub mod animals;
 pub mod ae2;
 pub mod battery;
@@ -101,6 +102,7 @@ pub mod kidnap_world;
 pub mod prison_camp_world;
 pub mod rumour_world;
 pub mod raid_damage;
+pub mod raider_body;
 // RAIDS-R4B
 pub mod raid_fire;
 pub mod raid_world;
@@ -158,7 +160,7 @@ mod window_c_tests;
 #[cfg(test)]
 mod window_d_tests;
 
-use crate::core::{ColonistId, Work};
+use crate::core::ColonistId;
 use crate::{tr, trx};
 use mod_api::*;
 use state::{steering, with_state};
@@ -254,6 +256,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     draft::register(r);
     huts::register(r);
     bench::register(r);
+    net_terminal::register(r);
     butcher_table::register(r);
     climate::register(r);
     freezer::register(r);
@@ -492,15 +495,14 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             let amount = hurt.fin.max(hurt.raw);
             let aim = match attacker_kind.as_deref() {
                 Some("minecraft:player") | None => None,
-                Some(COLONIST) => host.entity(hurt.attacker.max(0) as u32).and_then(|e| e.uuid(host)).and_then(|id| {
-                    state.camps.iter().find_map(|camp| {
-                        let id = camp.by_uuid(id)?;
-                        camp.colonists.iter().find(|c| c.id == id).map(|c| c.skill(Work::Guard).max(c.skill(Work::Hunt)))
-                    })
-                }),
+                Some(COLONIST) => host.entity(hurt.attacker.max(0) as u32).and_then(|e| e.uuid(host)).and_then(|id| crate::core::body_armour::colonist_aim(&state.camps, id)),
                 Some(kind) => Some(crate::core::body_armour::npc_aim(kind)),
             };
             let from = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| e.position(host));
+            let height = host.entity(hurt.attacker.max(0) as u32).filter(|_| hurt.attacker > 0).and_then(|e| {
+                let victim = host.entity(hurt.victim)?.bounding_box(host)?;
+                crate::core::body::standing_height(e.bounding_box(host)?, victim)
+            });
             if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
                 weapon_profiles::note_weapon(&*host, hurt.weapon);
                 world::note_colonist_hit(
@@ -513,6 +515,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
                         attacker: attacker_kind,
                         part: hurt.part,
                         ray: hurt.ray,
+                        height,
                         aim,
                         from,
                     },
@@ -727,6 +730,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             fire_writes = camp.rt.blaze.spare.unwrap_or(0);
             fire::show(host, level, &mut camp, time, &mut smoke);
             climate::drain(host, &mut camp);
+            // NET10: the colony's terminals are AE2 devices while they are reported.
+            ae2_net::terminal_tick(host, level, &mut camp);
             for note in std::mem::take(&mut camp.rt.jail.notes) {
                 tell(host, &camp, || lang::text(&note));
             }
@@ -792,6 +797,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
+    // #148: outside the state lock, since hurting fires hooks
+    power::shock_tick(host, level, time);
     horse_nav::tick(host, level, time);
     build_contribution::publish(host, time);
     mobs::cure::drain(host, level, time);

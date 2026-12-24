@@ -16,8 +16,14 @@ fn inside(z: &Zone, p: Pos) -> bool {
     (0..3).all(|i| p[i] >= z.min[i] && p[i] <= z.max[i])
 }
 
-/// The first water, lava or cave that digging `p` would open, and its cell.
+/// The first water, lava or cave that digging `p` would open in the zone `z`, and its cell.
 pub fn opened_by(zones: &[Zone], z: &Zone, p: Pos, w: &dyn World) -> Option<(Hazard, Pos)> {
+    opened(p, w, z.max[1], &|q| zones.iter().any(|m| m.kind == ZoneKind::Mine && inside(m, q)))
+}
+
+/// The first water, lava or cave beside `p`, and its cell. Covered air under `ceiling` that is not
+/// the mine's `ours` is a cave; open air at the surface is not.
+pub fn opened(p: Pos, w: &dyn World, ceiling: i32, ours: &dyn Fn(Pos) -> bool) -> Option<(Hazard, Pos)> {
     [
         [0, 0, 0],
         [1, 0, 0],
@@ -36,13 +42,7 @@ pub fn opened_by(zones: &[Zone], z: &Zone, p: Pos, w: &dyn World) -> Option<(Haz
         if w.block_id(q).as_deref() == Some("minecraft:lava") {
             return Some((Hazard::Lava, q));
         }
-        // Covered air below the zone's top and outside every mine: open air at the surface is not a cave.
-        let cave = q[1] < z.max[1]
-            && !zones
-                .iter()
-                .any(|m| m.kind == ZoneKind::Mine && inside(m, q))
-            && w.block(q) == BlockView::Air
-            && w.sky_over(q) == Some(false);
+        let cave = q[1] < ceiling && !ours(q) && w.block(q) == BlockView::Air && w.sky_over(q) == Some(false);
         cave.then_some((Hazard::Cave, q))
     })
 }

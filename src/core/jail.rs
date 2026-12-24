@@ -1147,12 +1147,13 @@ impl Camp {
                 };
                 let warden = &self.colonists[i];
                 let holds = |s: &Pos| self.available(w, *s, meal) > 0 && !super::infest::forbids(self, warden, *s);
-                let Some(store) = self.rt.stockpiles.iter().copied().filter(holds).min_by_key(|s| super::manhattan(*s, block_of(pos))) else { return (true, None) };
+                let Some(store) = self.stock_places().filter(holds).min_by_key(|s| super::manhattan(*s, block_of(pos))) else { return (true, None) };
                 if dist2(pos, store) > super::jobs::REACH2 {
                     super::infest::civil_walk(self, i, w, store, 1.0);
                     return (false, Some(Duty::Feed { prisoner, item: None, since }));
                 }
-                match w.take(id, store, Face::Up, meal, 1) {
+                let taken = if self.is_terminal(store) { self.take_network(w, id, store, meal, 1) } else { w.take(id, store, Face::Up, meal, 1) };
+                match taken {
                     Ok(n) if n > 0 => (false, Some(Duty::Feed { prisoner, item: Some((*meal).to_owned()), since })),
                     _ => (true, None),
                 }

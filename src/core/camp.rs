@@ -673,6 +673,8 @@ pub struct Runtime {
     pub(crate) totem_spent: bool,
     /// EV32: whether the world may change now, and the drawn event's seed until the world applies it.
     pub politics_ready: bool,
+    /// Biome and tracked blocks events filter on.
+    pub event_ground: super::event_ground::EventGround,
     /// EV29: another camp in the world already holds the one sealed crypt.
     pub crypt_elsewhere: bool,
     pub politics: Option<u64>,
@@ -773,6 +775,14 @@ pub struct Runtime {
     pub worn_converters: Vec<Pos>,
     /// Whether AE2 is installed (set by the engine each tick).
     pub ae2: bool,
+    /// NET7: the hub's grid is working (set by the engine each tick).
+    pub net_online: bool,
+    /// NET10: huts with no free floor cell for a terminal, and when to look again.
+    pub net_retry: HashMap<Pos, u64>,
+    /// NET11: the network as last read.
+    pub net: super::net_stock::NetStock,
+    /// NET8: the roads seen and the cable run planned under them.
+    pub road: super::net_road::Survey,
     /// Litter for cleaners: cobwebs and snow on floors, with the block id.
     pub litter: Vec<(Pos, String)>,
     /// Works of art standing in the camp.
@@ -1134,6 +1144,9 @@ pub struct Camp {
     /// #515: mine zones (by corners) already reported as stopped, per hazard.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub mine_stops: std::collections::BTreeSet<(Pos, Pos, super::mine_hazard::Hazard)>,
+    /// #687: the chosen level, finds and stops of each mine building's shaft.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mine_sites: Vec<super::mine_site::SiteState>,
     /// #678: which missing items colonists may craft, and the stock they never use up.
     #[serde(default)]
     pub crafting: super::craft_permission::CraftRules,
@@ -1153,6 +1166,9 @@ pub struct Camp {
     /// #684: how long each lack (a workshop's backlog, beds, a hospital, storage) has lasted.
     #[serde(default, skip_serializing_if = "super::colony_needs::Needs::is_empty")]
     pub needs: super::colony_needs::Needs,
+    /// NET8: the cable the colony laid under its roads and terminals.
+    #[serde(default, skip_serializing_if = "super::net_road::RoadCable::is_empty")]
+    pub road_cable: super::net_road::RoadCable,
     /// Legacy invited players: migrated to Officers in `permissions` on load, then empty (H2).
     #[serde(default)]
     pub members: Vec<u128>,
@@ -1350,6 +1366,9 @@ pub struct Camp {
     pub caravan_draft: Option<super::caravan::CaravanDraft>,
     #[serde(skip)]
     pub caravan_report: Option<super::caravan::CaravanId>,
+    /// NET10: the colony's building terminals.
+    #[serde(default, skip_serializing_if = "super::net_hub::NetHub::is_empty")]
+    pub net: super::net_hub::NetHub,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -1466,6 +1485,7 @@ impl Camp {
             wood: Default::default(),
             mining: Default::default(),
             mine_stops: Default::default(),
+            mine_sites: Vec::new(),
             crafting: Default::default(),
             furnace_orders: Vec::new(),
             machine_runs: Vec::new(),
@@ -1473,6 +1493,7 @@ impl Camp {
             asks: Default::default(),
             diet: Default::default(),
             needs: Default::default(),
+            road_cable: Default::default(),
             members: Vec::new(),
             claim_radius: super::claims::CLAIM_RADIUS,
             permissions: super::permissions::Permissions::defaults(),
@@ -1545,6 +1566,7 @@ impl Camp {
             next_caravan_id: 0,
             caravan_draft: None,
             caravan_report: None,
+            net: Default::default(),
             rt: Runtime::default(),
         }
     }
@@ -2170,15 +2192,25 @@ impl Camp {
     }
 
     pub(crate) fn reserve(&mut self, pos: Pos, item: &str, n: u32) {
+        let pos = self.pool(pos);
         *self.rt.reserved.entry((pos, item.to_owned())).or_default() += n;
     }
 
     pub(crate) fn unreserve(&mut self, pos: Pos, item: &str, n: u32) {
-        let key = (pos, item.to_owned());
-        if let Some(r) = self.rt.reserved.get_mut(&key) {
-            *r = r.saturating_sub(n);
-            if *r == 0 {
-                self.rt.reserved.remove(&key);
+        let mut left = n;
+        // A terminal taken away since the reservation was made: the rest is the network's.
+        for at in [self.pool(pos), super::net_stock::POOL] {
+            let key = (at, item.to_owned());
+            if let Some(r) = self.rt.reserved.get_mut(&key) {
+                let off = left.min(*r);
+                *r -= off;
+                left -= off;
+                if *r == 0 {
+                    self.rt.reserved.remove(&key);
+                }
+            }
+            if left == 0 {
+                break;
             }
         }
     }
@@ -2204,6 +2236,7 @@ impl Camp {
             used.extend(members);
             result.push(p);
         }
+        result.extend(self.net_access());
         result
     }
 
@@ -2239,7 +2272,7 @@ impl Camp {
     }
 
     pub(crate) fn available_for_order(&self, w: &dyn World, pos: Pos, item: &str, order: Option<u32>) -> u32 {
-        self.unreserved_at(pos, item, order, || w.container(pos).and_then(|c| c.get(item).copied()).unwrap_or(0))
+        self.unreserved_at(pos, item, order, || self.held(w, pos, item))
     }
 
     fn unreserved_at(&self, pos: Pos, item: &str, order: Option<u32>, count: impl FnOnce() -> u32) -> u32 {
@@ -2248,16 +2281,21 @@ impl Camp {
             return 0;
         }
         let have = count();
-        let task_res = self.rt.reserved.get(&(pos, item.to_owned())).copied().unwrap_or(0);
+        let at = self.pool(pos);
+        let task_res = self.rt.reserved.get(&(at, item.to_owned())).copied().unwrap_or(0);
         let order_res = match order {
-            Some(id) => self.rt.build_supply.reserved_by_others(id, pos, item),
-            None => self.rt.build_supply.reserved_at(pos, item),
+            Some(id) => self.rt.build_supply.reserved_by_others(id, at, item),
+            None => self.rt.build_supply.reserved_at(at, item),
         };
-        have.saturating_sub(task_res.saturating_add(order_res).saturating_add(self.craft_held_at(pos, item)))
+        have.saturating_sub(task_res.saturating_add(order_res).saturating_add(self.craft_held_at(at, item)))
     }
 
     /// Unreserved stacks without component changes; reservations are by item id, so they count against these first.
     pub(crate) fn available_plain(&self, w: &dyn World, pos: Pos, item: &str) -> u32 {
+        // The network lists plain stacks only.
+        if self.is_terminal(pos) {
+            return self.available(w, pos, item);
+        }
         let of = |c: Option<Counts>| c.and_then(|c| c.get(item).copied()).unwrap_or(0);
         let reserved = of(w.container(pos)).saturating_sub(self.available(w, pos, item));
         of(w.plain_container(pos)).saturating_sub(reserved)
@@ -2293,11 +2331,12 @@ impl Camp {
 
     /// `nearest_source`, but the highest `rank` wins over distance.
     pub(crate) fn ranked_source(&self, w: &dyn World, near: Pos, extra: &[Pos], item: &str, count: impl Fn(Pos) -> u32, rank: impl Fn(Pos) -> u32) -> Option<(Pos, u32)> {
-        extra.iter().chain(self.rt.stockpiles.iter())
+        let terminals = self.source_terminals();
+        extra.iter().chain(self.rt.stockpiles.iter()).chain(terminals.iter())
             .filter(|&&p| !self.rt.stockpiles.contains(&p) || !w.is_colony_storage(p) || self.may_use_colony_chest(w, p))
             .filter_map(|&p| { let n = count(p); (n > 0).then_some((p, n)) })
             .filter(|&(p, _)| self.takeable(p, item))
-            .min_by_key(|(p, _)| (std::cmp::Reverse(rank(*p)), manhattan(*p, near)))
+            .min_by_key(|(p, _)| (std::cmp::Reverse(rank(*p)), !self.is_terminal(*p), manhattan(*p, near)))
     }
 
     /// `fetch` for stacks without component changes (a banner nobody has patterned or named).
@@ -2328,7 +2367,7 @@ impl Camp {
                 (n > 0).then_some((p, n))
             })
             .filter(|&(p, _)| self.takeable(p, item))
-            .min_by_key(|(p, _)| manhattan(*p, near))
+            .min_by_key(|(p, _)| (!self.is_terminal(*p), manhattan(*p, near)))
     }
 
     /// The best unreserved item matching `pred` in any stockpile or colony chest, the nearest of equals.
@@ -2339,16 +2378,16 @@ impl Camp {
     /// The unreserved stockpile item `rank` puts highest (the nearest of equals), with its rank; `None` skips it.
     fn source_ranked<R: Ord>(&self, w: &dyn World, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
         let open = self.rt.stockpiles.iter().copied().filter(|&p| !w.is_colony_storage(p) || self.may_use_colony_chest(w, p));
-        self.source_ranked_in(w, open.collect(), near, rank)
+        self.source_ranked_in(w, open.chain(self.source_terminals()).collect(), near, rank)
     }
 
     pub(crate) fn source_ranked_in<R: Ord>(&self, w: &dyn World, from: Vec<Pos>, near: Pos, rank: impl Fn(Pos, &str) -> Option<R>) -> Option<(Pos, String, R)> {
         from.into_iter()
-            .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
+            .flat_map(|p| self.contents(w, p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| self.available(w, *p, k) > 0)
             .filter_map(|(p, k)| rank(p, &k).map(|r| (p, k, r)))
             .filter(|s| self.takeable(s.0, &s.1))
-            .min_by(|a, b| b.2.cmp(&a.2).then_with(|| manhattan(a.0, near).cmp(&manhattan(b.0, near))))
+            .min_by(|a, b| b.2.cmp(&a.2).then_with(|| (!self.is_terminal(a.0), manhattan(a.0, near)).cmp(&(!self.is_terminal(b.0), manhattan(b.0, near)))))
     }
 
     /// Whether the acting colonist may use the container at `p`: no hive by it, and no walk there lately failed.
@@ -2393,14 +2432,14 @@ impl Camp {
         let c = &self.colonists[i];
         self.supply_containers(w)
             .into_iter()
-            .filter(|p| self.rt.stockpiles.contains(p) && !super::infest::forbids(self, c, *p))
+            .filter(|p| self.is_stock(*p) && !super::infest::forbids(self, c, *p))
             .map(|p| self.available(w, p, item))
             .sum()
     }
 
     /// Unreserved stock of `item` across the stockpile.
     pub fn stock(&self, w: &dyn World, item: &str) -> u32 {
-        self.supply_containers(w).into_iter().filter(|p| self.rt.stockpiles.contains(p)).map(|p| self.available(w, p, item)).sum()
+        self.supply_containers(w).into_iter().filter(|p| self.is_stock(*p)).map(|p| self.available(w, p, item)).sum()
     }
 
     pub(crate) fn stock_for_order(&self, w: &dyn World, item: &str, order: Option<u32>) -> u32 {
@@ -2444,6 +2483,7 @@ impl Camp {
         let observed_tick = self.rt.last_tick.is_some_and(|t| t.checked_add(1) == Some(now));
         let dt = self.rt.last_tick.map_or(1, |t| now.saturating_sub(t).clamp(0, 200)) as f32;
         self.rt.last_tick = Some(now);
+        self.refresh_network(w, now);
         // W1-abandoned
         if let Some(in_range) = self.rt.managers_in_range {
             let away_dt = (dt as u32).saturating_mul(self.rt.rules.debug_away_speed.max(1) as u32);
@@ -2703,6 +2743,9 @@ impl Camp {
                 let aimed = super::body_armour::aimed(&c.body, &mut c.body_rng, hit, hit_kind, armour.as_ref());
                 let landed = super::body_armour::apply_hit_kind(&mut c.body, &mut c.body_rng, aimed.as_ref().unwrap_or(hit), armour.as_ref(), 1.0, hit_kind, penetration);
                 let harmed = !landed.blows.is_empty() || matches!(hit_kind, super::body::HitKind::Instant);
+                if let Some(report) = landed.report(&c.body) {
+                    w.hit_report(&report);
+                }
                 if let Some(wear) = landed.wear {
                     self.garments_hit(id, wear.kind, wear.damage);
                     w.wear_armour(id, wear.kind, wear.damage);
@@ -3181,6 +3224,8 @@ impl Camp {
         self.plan_diet(w, now);
         self.plan_needs(now);
         self.plan_electrician(w, &mut board);
+        self.plan_net(w);
+        self.plan_road_cable(w, &mut board, now);
         self.plan_battery_swaps(w, &mut board);
         self.plan_revivals(w, &mut board);
         super::caravan::plan(self, w, &mut board);
@@ -3211,6 +3256,8 @@ impl Camp {
         // Staging containers and machines are not stock for others to draw on.
         stockpiles.retain(|p| !self.is_open_staging(*p) && !self.machines.iter().any(|m| m.at == *p));
         self.rt.stockpiles = stockpiles;
+        let wanted = super::event_ground::wanted_blocks(&self.event_registry());
+        let mut seen = std::collections::BTreeSet::new();
         let (c, r) = (self.center, self.radius.min(16));
         let (mut beds, mut stations, mut smelters, mut tables, mut desks) = (vec![], vec![], vec![], vec![], vec![]);
         let mut home_beds = Vec::new();
@@ -3239,6 +3286,7 @@ impl Camp {
                         if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
                             slot_machines.push((p, *kind));
                         }
+                        super::event_ground::see(&wanted, &mut seen, &id);
                         let id = super::blueprint::acts_as(&id).to_owned();
                         if super::workstation_rule::is_production(&id) {
                             production.push((p, id.clone()));
@@ -3381,6 +3429,7 @@ impl Camp {
         self.rt.slot_machines = slot_machines;
         self.rt.desks = desks;
         self.rt.fires = fires;
+        self.rt.event_ground.blocks = self.tracked_event_blocks(w, &wanted, seen);
         self.rt.fight.bells = bells;
         self.rt.litter = litter;
         // FILTH-FL1
@@ -3477,7 +3526,7 @@ impl Camp {
             for (i, part) in order.blueprint.parts.iter().enumerate() {
                 match w.block(order.part_pos(i)) {
                     BlockView::Unloaded => unloaded = true,
-                    BlockView::Block { id, .. } if blueprint::same_block(&id, &part.block) => {
+                    BlockView::Block { id, .. } if blueprint::same_block(&id, &part.block) || self.cable_here(order.part_pos(i), &id) => {
                         if order.ghosts && self.still_turned(w, order.part_pos(i)) {
                             turned.push(i);
                         }
@@ -3512,7 +3561,7 @@ impl Camp {
             if let Some(items) = sources.get_mut(&order.id) {
                 if let Some(p) = staging_pos { stores.entry(p).or_insert_with(|| staged_now.clone()); }
                 for &p in stock_order.iter().chain(staging_pos.iter()) {
-                    let counts = stores.entry(p).or_insert_with(|| w.container(p).unwrap_or_default());
+                    let counts = stores.entry(p).or_insert_with(|| self.contents(w, p).unwrap_or_default());
                     for (item, positions) in items.iter_mut() {
                         if counts.get(item).copied().unwrap_or(0) > 0 { positions.push(p); }
                     }
@@ -3569,7 +3618,7 @@ impl Camp {
                         continue;
                     }
                     let take = avail.min(left);
-                    order_reserved.push((p, item.clone(), take));
+                    order_reserved.push((self.pool(p), item.clone(), take));
                     left -= take;
                     got += take;
                 }
@@ -3618,7 +3667,8 @@ impl Camp {
             let started = pending.len() < order.blueprint.parts.len() || (survey.fill.len() as u32) < order.fill_total;
             let first_load = |item: &str| {
                 let failing = self.rt.backoff.keys().any(|k| matches!(k, JobKey::Deliver { order: id, item: i, .. } if *id == order.id && i == item));
-                let haulers = self.colonists.iter().any(|c| c.priorities.get(Work::Haul).is_some() && order.claimed_by != Some(c.id));
+                let haulers = self.colonists.iter().any(|c| c.priorities.get(Work::Haul).is_some() && order.claimed_by != Some(c.id))
+                    && !order.claimed_by.is_some_and(|c| self.hut_terminal(c).is_some());
                 super::site::first_load_wait(staging_pos.is_some(), haulers, started, staged_now.get(item).copied().unwrap_or(0), order_reserved.iter().any(|r| r.1 == item), failing)
             };
             let fill_hold: Vec<String> = fill_needs.iter().filter(|(i, n)| *n > 0 && first_load(i)).map(|(i, _)| (*i).to_owned()).collect();
@@ -3753,6 +3803,8 @@ impl Camp {
             let order_id = order.id;
             // Deliveries: what pending parts need, less what's staged, carried or on the way. A staging
             // spot with no container takes none: builders then fetch from stock themselves.
+            // A networked hut's builder takes from the network, so no hauler carries for it.
+            let networked = order.claimed_by.is_some_and(|c| self.hut_terminal(c).is_some());
             if let Some(staging) = staging_pos {
                 let mut need = Counts::new();
                 for (item, n) in fill_needs {
@@ -3782,7 +3834,7 @@ impl Camp {
                         .sum();
                     let mut deficit = n.saturating_sub(staged_now.get(&item).copied().unwrap_or(0) + carried + incoming);
                     let mut batch = 0;
-                    while deficit > 0 && batch < 3 {
+                    while !networked && deficit > 0 && batch < 3 {
                         let count = deficit.min(super::jobs::HAUL_STACK);
                         board.push(Job {
                             key: JobKey::Deliver { order: order.id, item: item.clone(), batch },
@@ -4000,7 +4052,7 @@ impl Camp {
     pub(crate) fn plan_cooking(&mut self, w: &dyn World, board: &mut Vec<Job>) {
         let jelly_cook = super::infest::jelly::cook_recipe();
         let meals = self.cooked_meals(w);
-        let stock_items = self.rt.stockpiles.iter().flat_map(|&p| w.container(p).unwrap_or_default().into_keys()).collect::<std::collections::BTreeSet<_>>();
+        let stock_items = self.stock_places().flat_map(|p| self.contents(w, p).unwrap_or_default().into_keys()).collect::<std::collections::BTreeSet<_>>();
         let is_prior_input = |item: &str| COOKABLE.iter().any(|(raw, _)| *raw == item) || jelly_cook.iter().any(|(raw, _)| *raw == item);
         let is_cooked_output = |item: &str| COOKABLE.iter().chain(jelly_cook.iter()).any(|(_, cooked)| *cooked == item);
         let mut candidates = COOKABLE.iter().map(|(raw, _)| (*raw).to_owned()).chain(jelly_cook.iter().map(|(raw, _)| (*raw).to_owned())).collect::<Vec<_>>();
@@ -4642,7 +4694,7 @@ impl Camp {
         if let Action::Put { to, item, .. } = &stage.action {
             let returning = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind),
                 Some(TaskKind::Job(JobKey::Place { .. } | JobKey::Fill { .. })));
-            if returning && (!self.rt.stockpiles.contains(to) || !self.accepts(*to, item)
+            if returning && !self.is_terminal(*to) && (!self.rt.stockpiles.contains(to) || !self.accepts(*to, item)
                 || ((stage.colony_chest || w.is_colony_storage(*to)) && !self.may_use_colony_chest(w, *to))) {
                 self.rt.replan = true;
                 self.abort(i);
@@ -4663,7 +4715,7 @@ impl Camp {
                 Some(TaskKind::Job(JobKey::FeedPatient { .. }) | TaskKind::Recreate { .. }) => *face == Face::Up,
                 _ => false,
             };
-            if food_take && !self.food_supply_containers(w).contains(from) {
+            if food_take && !self.rt.net.ready.contains(from) && !self.food_supply_containers(w).contains(from) {
                 self.rt.replan = true;
                 self.fail(i, Reason::Refused(String::from("storage unavailable")), now);
                 return;
@@ -4775,7 +4827,7 @@ impl Camp {
             }
         };
         match action {
-            Action::Break { pos: block, .. } | Action::Place { pos: block, .. } => {
+            Action::Break { pos: block, .. } | Action::Place { pos: block, .. } | Action::SwapBlock { pos: block, .. } => {
                 let breaking = matches!(action, Action::Break { .. });
                 for dy in [0, 1, -1] {
                     for dx in -3i32..=3 {
@@ -4885,7 +4937,13 @@ impl Camp {
                 } else { Err(Reason::NoStation) }
             }
             Action::Take { from, face, item, count, plain } => {
-                let got = if *plain { w.take_plain(id, *from, *face, item, *count) } else { w.take(id, *from, *face, item, *count) }?;
+                let got = if self.is_terminal(*from) {
+                    self.take_network(w, id, *from, item, *count)?
+                } else if *plain {
+                    w.take_plain(id, *from, *face, item, *count)?
+                } else {
+                    w.take(id, *from, *face, item, *count)?
+                };
                 self.settle(i, *from, item, *count);
                 if got == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
@@ -4900,7 +4958,7 @@ impl Camp {
                 Ok(true)
             }
             Action::TakeSturdiest { from, item, count } => {
-                let got = w.take_sturdiest(id, *from, Face::Up, item, *count)?;
+                let got = if self.is_terminal(*from) { self.take_network(w, id, *from, item, *count)? } else { w.take_sturdiest(id, *from, Face::Up, item, *count)? };
                 self.settle(i, *from, item, *count);
                 if got == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
@@ -4947,7 +5005,7 @@ impl Camp {
                 if want == 0 {
                     return Ok(true);
                 }
-                let moved = w.put(id, *to, *face, item, want)?;
+                let moved = if self.is_terminal(*to) { self.put_network(w, id, *to, item, want)? } else { w.put(id, *to, *face, item, want)? };
                 if moved > 0 {
                     self.ledger_put(id, *to, item, moved, now);
                     self.note_stored(i, w, *to, item);
@@ -4960,13 +5018,16 @@ impl Camp {
                 }
                 if moved == 0 { Err(Reason::NoStorageSpace) } else { Ok(true) }
             }
+            Action::SwapBlock { pos, item, block, yaw, props, tool } => self.swap_block(i, w, *pos, item, block, *yaw, props, *tool),
             Action::Place { pos, item, block, yaw, props } => {
                 self.block_order_guard(i, w, *pos)?;
                 if w.cargo(id).get(item).copied().unwrap_or(0) == 0 {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
                 // Nobody is walled in: the block waits until the cell is free of colonists.
-                if self.colonists.iter().any(|c| w.colonist_pos(c.id).is_some_and(|p| in_cell(p, *pos))) {
+                // A ladder or a torch walls no one in, and a miner may need the ladder where it stands.
+                let walls = !matches!(block.as_str(), "minecraft:ladder" | "minecraft:torch");
+                if walls && self.colonists.iter().any(|c| w.colonist_pos(c.id).is_some_and(|p| in_cell(p, *pos))) {
                     return Err(Reason::Refused("someone stands there".into()));
                 }
                 if let Some(TaskKind::Job(JobKey::Sculpt { order })) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
@@ -5050,6 +5111,7 @@ impl Camp {
                 res?;
                 if let Some(before) = before.as_deref().filter(|_| digging) {
                     super::infest::event::mined(self, *pos, before, now, w.peaceful());
+                    super::mine_shaft::dug(self, w, *pos, before);
                 }
                 if let (Some(TaskKind::Job(job)), Some(before)) = (self.colonists[i].task.as_ref().map(|t| t.kind.clone()), before) {
                     self.rubble_of(w, &job, *pos, &before);
@@ -5365,10 +5427,15 @@ impl Camp {
         super::dig_time::progress_per_tick(super::dig_time::break_rule(w, &block), held.as_deref(), &env)
     }
 
-    /// Puts in hand the `kind` tool that breaks `block`: a block order by its break rule, other digs by the ore tier.
-    fn ready_break_tool(&mut self, i: usize, w: &mut dyn World, kind: ToolKind, block: Option<&str>) -> Result<String, Reason> {
+    /// Puts in hand the `kind` tool that breaks `block`: a block order and a mine building's cell by
+    /// the break rule, other digs by the ore tier.
+    pub(crate) fn ready_break_tool(&mut self, i: usize, w: &mut dyn World, kind: ToolKind, block: Option<&str>) -> Result<String, Reason> {
         let id = self.colonists[i].id;
-        let ordered = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. })));
+        let ordered = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
+            Some(TaskKind::Job(JobKey::BlockOrder { .. })) => true,
+            Some(TaskKind::Job(JobKey::Dig { pos })) => super::mine_shaft::dig_stand(self, w, *pos).is_some(),
+            _ => false,
+        };
         let tier = block.and_then(|b| {
             let tier = if ordered { super::dig_time::break_rule(w, b).drop_tier } else { super::ores::min_tool_tier(b) };
             tier.map(|t| (t, b))
@@ -5843,6 +5910,7 @@ impl Camp {
         let light = cargo.values().sum::<u32>() <= BUILDER_LOAD;
         let uses = match &job.detail {
             Detail::Clear { .. } | Detail::Turn { .. } | Detail::BlockOrder { .. } => light,
+            Detail::Cable { item, .. } => light || held.contains_key(item),
             Detail::Place { item, .. } => {
                 // Ground stacks cannot be split. Unload surplus before a trip that
                 // would otherwise leave a full stack stranded on the stockpile.
@@ -5864,7 +5932,7 @@ impl Camp {
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
             // Miners and fellers unload only once every slot is taken.
-            Detail::Chop { .. } | Detail::Dig { .. } => w.cargo_free_slots(self.colonists[i].id) > 0,
+            Detail::Chop { .. } | Detail::Dig { .. } | Detail::MineSet { .. } => w.cargo_free_slots(self.colonists[i].id) > 0,
             // FILTH-FL4: scrubbing needs no free hands.
             Detail::Tidy { .. } => true,
             Detail::RepairPower { block, .. } => cargo.contains_key(block),
@@ -6444,6 +6512,16 @@ impl Camp {
                 }
                 stages.push(Stage::timed(stand, Action::Place { pos: *pos, item: item.clone(), block: block.clone(), yaw: *yaw, props: props.clone() }, self.build_dwell(i, false)));
             }
+            Detail::Cable { item, block, yaw, props, tool } => {
+                if let Some(kind) = tool {
+                    self.fetch_tool(i, w, *kind, &cargo, &mut stages, &mut reserved)?;
+                }
+                self.fetch(w, item, 1, job.at, &cargo, &mut stages, &mut reserved)?;
+                let attempt = self.rt.attempts.get(&job.key).copied().unwrap_or(0);
+                let stand = self.break_spot(w, job.at, i, attempt);
+                let swap = Action::SwapBlock { pos: job.at, item: item.clone(), block: block.clone(), yaw: *yaw, props: props.clone(), tool: *tool };
+                stages.push(Stage::timed(stand, swap, self.build_dwell(i, true)));
+            }
             Detail::Turn { pos } => {
                 let attempt = self.rt.attempts.get(&job.key).copied().unwrap_or(0);
                 let stand = self.break_spot(w, *pos, i, attempt);
@@ -6546,7 +6624,7 @@ impl Camp {
             }
             Detail::CookUnload { output, count } | Detail::SmeltUnload { output, count } => {
                 let station = job.at;
-                let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, station)).ok_or(Reason::NoStorageSpace)?;
+                let dest = self.product_store(self.colonists[i].id, output, station).ok_or(Reason::NoStorageSpace)?;
                 stages.push(Stage::new(station, Action::Take { from: station, face: Face::Down, item: output.clone(), count: *count, plain: false }));
                 stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: output.clone(), count: *count }));
             }
@@ -6568,7 +6646,8 @@ impl Camp {
         }
         for (p, item, n) in &reserved {
             if let Some(oid) = job_order_id {
-                self.rt.build_supply.consume(oid, *p, item, *n);
+                let at = self.pool(*p);
+                self.rt.build_supply.consume(oid, at, item, *n);
             }
             self.reserve(*p, item, *n);
         }
@@ -6688,10 +6767,10 @@ impl Camp {
         let stock = self
             .food_supply_containers(w)
             .into_iter()
-            .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
+            .flat_map(|p| self.contents(w, p).unwrap_or_default().into_keys().map(move |k| (p, k)))
             .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0)
             .filter(|(p, _)| !super::infest::forbids(self, &self.colonists[i], *p))
-            .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
+            .min_by_key(|(p, k)| (blocked(*p), !self.is_stock(*p), !self.is_terminal(*p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
         // The pack is eaten away from the stores; beside one, it is saved.
         let at_home = stock.as_ref().is_some_and(|(p, _)| !blocked(*p) && manhattan(*p, here) <= super::pack_food::HOME_RANGE);
         if let Some((rank, item)) = &packed {
@@ -6964,7 +7043,11 @@ impl Camp {
         let stages: Vec<Stage> = cargo
             .iter()
             .filter_map(|(item, n)| {
-                let (dest, beat) = self.route_store(w, id, item, spare)?;
+                let networked = self.net_store(id, item).filter(|_| w.plain_cargo(id, item) >= *n);
+                let (dest, beat) = match networked.map(|t| (t, false)).or_else(|| super::mine_site::unload_into(self, w, id, item).map(|chest| (chest, false))) {
+                    Some(place) => place,
+                    None => self.route_store(w, id, item, spare)?,
+                };
                 shorter.extend(beat.then_some(dest));
                 Some(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *n }))
             })
@@ -7075,7 +7158,7 @@ impl Camp {
     pub fn order_report(&self, id: u32, w: &dyn World) -> Vec<Line> {
         let Some(order) = self.orders.iter().find(|o| o.id == id) else { return vec![] };
         let total = order.blueprint.parts.len();
-        let done = (0..total).filter(|&i| w.block(order.part_pos(i)).id().is_some_and(|id| blueprint::same_block(id, &order.blueprint.parts[i].block))).count();
+        let done = (0..total).filter(|&i| w.block(order.part_pos(i)).id().is_some_and(|id| blueprint::same_block(id, &order.blueprint.parts[i].block) || self.cable_here(order.part_pos(i), id))).count();
         let head = line!("job.foundry_settlements.order_head", "%s #%s: %s/%s placed%s", &order.blueprint.name, order.id, done, total, if order.done { line!("job.foundry_settlements.order_done", " (done)") } else { Line::lit("") });
         let mut lines = vec![head];
         if order.done {
@@ -7224,7 +7307,7 @@ pub fn keeps(item: &str, hired: Option<Work>, guard: bool) -> bool {
 pub(crate) fn job_tool(detail: &Detail) -> Option<ToolKind> {
     match detail {
         Detail::Dig { tool, .. } => Some(*tool),
-        Detail::Clear { tool } => *tool,
+        Detail::Clear { tool } | Detail::Cable { tool, .. } => *tool,
         Detail::BlockOrder { tool, .. } => *tool,
         Detail::Chop { .. } => Some(ToolKind::Axe),
         Detail::Till => Some(ToolKind::Hoe),
@@ -7250,6 +7333,7 @@ fn keepable(cargo: &Counts, hired: Option<Work>, guard: bool) -> Counts {
 pub fn still_open(job: &Job, w: &dyn World) -> bool {
     match &job.detail {
         Detail::Place { pos, block, .. } => !w.block(*pos).id().is_some_and(|id| blueprint::same_block(id, block)),
+        Detail::Cable { block, .. } => !w.block(job.at).id().is_some_and(|id| blueprint::same_block(id, block)),
         Detail::Plant { seed } if super::mobs::guano::is_fertiliser(seed) => super::mobs::guano::growing(w, job.at),
         Detail::Plant { .. } | Detail::Replant { .. } => w.block([job.at[0], job.at[1] + 1, job.at[2]]) == BlockView::Air,
         Detail::Harvest => matches!(w.block(job.at), BlockView::Block { mature: true, .. }),
@@ -7258,7 +7342,8 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Till => matches!(w.block(job.at).id(), Some("minecraft:dirt" | "minecraft:grass_block")),
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
         Detail::Revive => w.block(job.at).id() == Some(super::corpses::BLOCK),
-        Detail::Decorate { .. } | Detail::Furnish { .. } => w.block(job.at) == BlockView::Air,
+        Detail::Decorate { .. } | Detail::Furnish { .. } | Detail::MineSet { .. } => w.block(job.at) == BlockView::Air,
+        Detail::MineHaul { item, .. } => w.container(job.at).is_some_and(|c| c.get(item).is_some_and(|n| *n > 0)),
         Detail::Fish { .. } => w.block_id(job.at).as_deref() == Some("minecraft:water"),
         Detail::RepairPower { block, .. } => w.block(job.at).id() != Some(block.as_str()),
         Detail::ServiceConverter => w.block(job.at).id() == Some(super::rf_converter::RF_CONVERTER_BLOCK),
@@ -7286,6 +7371,8 @@ pub fn describe(job: &Job) -> Line {
         Detail::Chop { .. } => line!("job.foundry_settlements.chop", "Fell tree at %s", at(job.at)),
         Detail::Replant { sapling } => line!("job.foundry_settlements.plant", "Plant %s", Arg::item(sapling)),
         Detail::Dig { .. } => line!("job.foundry_settlements.dig", "Dig %s", at(job.at)),
+        Detail::MineSet { .. } => line!("job.foundry_settlements.mine_set", "Set up the mine at %s", at(job.at)),
+        Detail::MineHaul { item, .. } => line!("job.foundry_settlements.mine_haul", "Carry %s from the mine", Arg::item(item)),
         Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Break { expect }, .. } => line!("job.foundry_settlements.break_order", "Break %s at %s", Arg::item(expect), at(job.at)),
         Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Place { item, .. }, .. } => line!("job.foundry_settlements.place_order", "Place %s at %s", Arg::item(item), at(job.at)),
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", Arg::item(ore)),
@@ -7344,6 +7431,8 @@ pub fn describe(job: &Job) -> Line {
         Detail::PackCaravan { .. } => super::caravan::describe(job),
         Detail::RepairPower { block, .. } => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(block), at(job.at)),
         Detail::ServiceConverter => line!("job.foundry_settlements.repair_power", "Repair %s at %s", Arg::item(super::rf_converter::RF_CONVERTER_BLOCK), at(job.at)),
+        Detail::Cable { block, .. } if block == super::net_cable::CABLE_BLOCK => line!("job.foundry_settlements.lay_cable", "Lay cable at %s", at(job.at)),
+        Detail::Cable { block, .. } => line!("job.foundry_settlements.restore_floor", "Put %s back at %s", Arg::item(block), at(job.at)),
     }
 }
 

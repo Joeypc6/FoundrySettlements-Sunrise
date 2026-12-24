@@ -114,6 +114,11 @@ struct Mock {
     containers: HashMap<Pos, Counts>,
     storage_pairs: HashMap<Pos, Vec<Pos>>,
     foreign_storage: Vec<Pos>,
+    /// #489: powered terminals, the network's items, how many more it takes, and how often it was listed.
+    net_up: std::collections::BTreeSet<Pos>,
+    net_items: Counts,
+    net_room: Option<u32>,
+    net_reads: u32,
     pos: HashMap<ColonistId, Vec3>,
     /// Loaded pack animals, and the chunks force-loaded.
     animals_at: HashMap<u128, Vec3>,
@@ -311,6 +316,8 @@ struct RaidMock {
     health: std::collections::BTreeMap<u128, f32>,
     hits: std::collections::BTreeMap<u128, Vec<downed_fate::HitCtx>>,
     down: std::collections::BTreeSet<u128>,
+    /// Raiders their own wounds keep from standing.
+    body_down: std::collections::BTreeSet<u128>,
     killed: Vec<u128>,
     walks: std::collections::BTreeMap<u128, Pos>,
     carried: Vec<(u128, u128)>,
@@ -343,6 +350,7 @@ impl World for Mock {
             "minecraft:needs_diamond_tool" => &["obsidian"],
             "minecraft:needs_iron_tool" => &["diamond_ore"],
             "minecraft:wool" => &["red_wool"],
+            "foundry_settlements:road" => &["dirt_path", "gravel"],
             _ => &[],
         };
         block.strip_prefix("minecraft:").is_some_and(|path| values.contains(&path))
@@ -451,6 +459,9 @@ impl World for Mock {
     }
     fn raider_hurt(&mut self, uuid: u128, amount: f32) {
         self.crushed.push((uuid, amount));
+    }
+    fn raider_body_down(&mut self, uuid: u128) -> bool {
+        self.raid.body_down.contains(&uuid)
     }
     fn raider_down(&mut self, uuid: u128, down: bool) {
         if down {
@@ -737,6 +748,36 @@ impl World for Mock {
         *patterned -= moved;
         *self.patterned_held.entry((c, item.to_owned())).or_default() += moved;
         Ok(got)
+    }
+    fn network_ready(&self, at: Pos) -> bool {
+        self.net_up.contains(&at)
+    }
+    fn network_items(&mut self, _at: Pos) -> Counts {
+        self.net_reads += 1;
+        self.net_items.clone()
+    }
+    fn network_take(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        if !self.net_up.contains(&at) {
+            return Ok(0);
+        }
+        let got = sub(&mut self.net_items, item, n);
+        add(self.cargo.entry(c).or_default(), item, got);
+        Ok(got)
+    }
+    fn network_put(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        if !self.net_up.contains(&at) {
+            return Ok(0);
+        }
+        let want = n.min(self.net_room.unwrap_or(u32::MAX));
+        let got = sub(self.cargo.entry(c).or_default(), item, want);
+        if let Some(room) = self.net_room.as_mut() {
+            *room -= got;
+        }
+        add(&mut self.net_items, item, got);
+        Ok(got)
+    }
+    fn network_remove(&mut self, _at: Pos, item: &str, n: u32) -> u32 {
+        sub(&mut self.net_items, item, n)
     }
     fn plain_container(&self, p: Pos) -> Option<Counts> {
         let mut counts = self.container(p)?;
@@ -4972,6 +5013,9 @@ mod garment_wiring {
 mod sculpture_tests;
 mod mind_tests;
 mod body_wiring_tests;
+mod damage_kinds_tests;
+mod hit_height_tests;
+mod raider_body_tests;
 mod medical_tests;
 mod medicine_policy_tests;
 mod loadout_tests;
@@ -5006,6 +5050,7 @@ mod construction_tests;
 mod work_orders_ui_tests;
 #[path = "hut_ui_tests.rs"]
 mod hut_ui_tests;
+mod mine_shaft_tests;
 mod h1_styles;
 mod raid_ai_tests;
 mod pvp_raid_tests;
@@ -5026,6 +5071,7 @@ mod filth_sources_tests;
 mod filth_effects_tests;
 mod fire_fighting_tests;
 mod build_supply_tests;
+mod cable_order_tests;
 mod store_route_tests;
 mod benefit_tests;
 mod craft_job_tests;
@@ -5064,6 +5110,9 @@ fn taint_stays_with_its_quality() {
 mod research_queue_tests;
 mod research_tests;
 mod net_cable_tests;
+mod net_hub_tests;
+mod net_stock_tests;
+mod net_road_tests;
 mod surgery_tests;
 mod part_items_tests;
 mod operations_tests;

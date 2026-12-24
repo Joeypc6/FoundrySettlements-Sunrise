@@ -942,3 +942,54 @@ fn one_hand_takes_up_a_sword_but_not_a_bow() {
     assert!(crate::core::hand_use::equip(body, &mut m, id, Slot::MainHand, Some("minecraft:iron_sword"), min).is_ok());
     assert_eq!(carried(&m, id, "minecraft:bow"), 1);
 }
+
+#[test]
+fn a_bows_accuracy_curve_reads_between_its_points() {
+    use crate::core::ranged::hit_chance;
+    use crate::core::weapon_profiles::AccuracyPoint;
+    let curve = [AccuracyPoint { distance: 3.0, chance: 0.8 }, AccuracyPoint { distance: 13.0, chance: 0.4 }];
+    assert_eq!(hit_chance(&curve, 1.0), 0.8);
+    assert!((hit_chance(&curve, 8.0) - 0.6).abs() < 1e-9);
+    assert_eq!(hit_chance(&curve, 40.0), 0.4);
+    assert_eq!(hit_chance(&[], 40.0), 1.0);
+}
+
+#[test]
+fn a_shot_lost_to_accuracy_flies_over_the_target_and_more_are_lost_far_away() {
+    use crate::core::ranged::{loose, ShotSpec};
+    use crate::core::weapon_profiles::AccuracyPoint;
+    let curve = [AccuracyPoint { distance: 4.0, chance: 1.0 }, AccuracyPoint { distance: 20.0, chance: 0.3 }];
+    let over = |distance: f64| {
+        let (eye, chest) = ([0.0, 65.5, 0.0], [distance, 65.0, 0.0]);
+        (0..400u64).filter(|&seed| {
+            let v = loose(eye, chest, ShotSpec::for_weapon("minecraft:bow").speed, 1.0, &curve, seed);
+            let ticks = distance / v[0].hypot(v[2]);
+            eye[1] + v[1] * ticks - 0.025 * ticks * ticks > chest[1] + 1.5
+        }).count()
+    };
+    assert_eq!(over(3.0), 0);
+    assert!((230..330).contains(&over(20.0)), "{}", over(20.0));
+}
+
+#[test]
+fn an_archer_shoots_with_its_bows_accuracy() {
+    let loosed = |chance: f64| {
+        let (mut camp, mut m) = camp(1);
+        let id = archer(&mut m, &camp, 8);
+        let bow = "foundry_settlements:short_bow";
+        m.equipment.entry(id).or_default().insert(Slot::MainHand, bow.into());
+        let mut profiles = crate::core::weapon_profiles::Registry::default();
+        profiles.insert_json(bow, include_str!("../../../data/foundry_settlements/foundry_weapons/short_bow.json"), |_| true).unwrap();
+        let mut profile = profiles.get(bow).unwrap().clone();
+        profile.accuracy = vec![crate::core::weapon_profiles::AccuracyPoint { distance: 0.0, chance }];
+        m.ranged_profiles.insert(bow.into(), profile);
+        zombie(&mut m, [20.0, 64.0, 0.5]);
+        camp.rt.threats = m.creatures.clone();
+        camp.engage(0, &creature(9, "minecraft:zombie", [20.0, 64.0, 0.5], true), 0);
+        let at = m.pos[&id];
+        camp.run_stage(0, &mut m, at, 0);
+        camp.run_stage(0, &mut m, at, 81);
+        m.shots[0].1[1]
+    };
+    assert!(loosed(0.0) > loosed(1.0) + 0.1);
+}

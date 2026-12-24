@@ -41,6 +41,8 @@ impl BallisticProfile {
             pain: None,
             organ_reach: None,
             spread: self.overpenetration_spread.clamp(0.0, 1.0),
+            destroy: 0.0,
+            mechanical: 1.0,
         };
         let penetration = self.armor_penetration + self.ap_bonus;
         apply_hit_profiled(
@@ -87,6 +89,7 @@ mod tests {
             attacker: None,
             part: None,
             ray: Some(ray),
+            height: None,
             aim: None,
             from: None,
         }
