@@ -191,8 +191,9 @@ if ($part -eq '1') {
     Ctl wait 100 | Out-Null
     Note (Say "foundry info $($names[2])")
     Fire 'colony_feast' 'colony feast'
-    $checks['a colonist goes to the feast'] = Wait-Until { (Say "foundry info $($names[2])") -match 'feast' } 300 40
-    Ctl wait 300 | Out-Null
+    # Only a colonist who comes to the feast gets its thought.
+    $checks['a colonist goes to the feast'] = Wait-Until { (Say "foundry thoughts $($names[2])") -match 'Attended colony feast' } 600 40
+    Ctl wait 100 | Out-Null
     Camera 0.5 107 -6.5 0 32
     Evidence-Shot '61-feast'
     Note (Say "foundry menu $($names[2]) mood")
