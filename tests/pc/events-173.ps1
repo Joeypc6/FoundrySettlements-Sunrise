@@ -177,6 +177,8 @@ if ($part -eq '1') {
 
     # Colony feast in the evening.
     Cmd 'time set 12000' | Out-Null
+    # Who is free to host: the third colonist, unless it is busy or asleep.
+    Note (Say "foundry info $($names[2])")
     Fire 'colony_feast' 'colony feast'
     Ctl wait 300 | Out-Null
     Camera 0.5 107 -6.5 0 32
