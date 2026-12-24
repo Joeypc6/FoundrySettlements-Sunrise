@@ -47,6 +47,9 @@ function Camera([double] $x, [double] $y, [double] $z, [double] $yaw, [double] $
     Go $x $y $z $yaw $pitch
 }
 function Burnt-Count([string[]] $cells) { $n = 0; foreach ($c in $cells) { if (Is-Block $c 'foundry_settlements:burnt_cable') { $n++ } }; $n }
+function Mended([string[]] $cells) { foreach ($c in $cells) { if (-not (Is-Block $c 'foundry_settlements:tin_cable_1x')) { return $false } }; $true }
+# No spare 1x cable while a burn is read: the Electrician can mend it before the check looks.
+function Spare-Cable([string] $item) { Cmd "item replace block 4 100 8 container.1 with $item" | Out-Null }
 function Page-Differs([string] $one, [string] $other) {
     Add-Type -AssemblyName System.Drawing
     $a = New-Object System.Drawing.Bitmap "$log.$one.png"; $b = New-Object System.Drawing.Bitmap "$log.$other.png"
@@ -113,6 +116,7 @@ $checks['electrician replaces the cut cable'] = Wait-Block '8 100 0' 'foundry_se
 $checks['lights back'] = Wait-Block '10 100 1' 'foundry_settlements:electric_light[lit=true]' 30
 
 # Proof 2: MV straight into LV tin cable.
+Spare-Cable 'minecraft:air'
 Cmd 'setblock 0 100 4 foundry_settlements:combustion_generator_mv[facing=east]' | Out-Null
 Cmd 'fill 1 100 4 2 100 4 foundry_settlements:tin_cable_1x' | Out-Null
 Cmd 'setblock 3 100 4 foundry_settlements:electric_light' | Out-Null
@@ -123,15 +127,17 @@ $checks['overvoltage burns a cable'] = $burnt -and (Told 'from overvoltage')
 Camera 1.5 103 1.5 0 45
 Evidence-Shot '20-overvoltage'
 Cmd 'setblock 0 100 4 minecraft:air' | Out-Null
+Spare-Cable 'foundry_settlements:tin_cable_1x 8'
 $repaired = $false
 foreach ($poll in 1..90) {
-    if ((Burnt-Count @('1 100 4', '2 100 4')) -eq 0) { $repaired = $true; break }
+    if (Mended @('1 100 4', '2 100 4')) { $repaired = $true; break }
     Ctl wait 20 | Out-Null
 }
 $checks['electrician replaces the burnt cable'] = $burnt -and $repaired
 
 # Proof 3: two LV generators into one 1x tin line. The loads go in after both are fuelled: both buffers are
 # empty then, so two packets want the line in one tick.
+Spare-Cable 'minecraft:air'
 Cmd 'setblock 0 100 12 foundry_settlements:combustion_generator_lv[facing=east]' | Out-Null
 Cmd 'setblock 1 100 11 foundry_settlements:combustion_generator_lv[facing=south]' | Out-Null
 Cmd 'fill 1 100 12 3 100 12 foundry_settlements:tin_cable_1x' | Out-Null
@@ -146,9 +152,10 @@ $checks['too many amps burns a cable'] = $burnt -and (Told 'from too many amps')
 Camera 2.5 103 9.5 0 45
 Evidence-Shot '30-over-amps'
 Cmd 'setblock 1 100 11 minecraft:air' | Out-Null
+Spare-Cable 'foundry_settlements:tin_cable_1x 8'
 $repaired = $false
 foreach ($poll in 1..90) {
-    if ((Burnt-Count @('1 100 12', '2 100 12', '3 100 12')) -eq 0) { $repaired = $true; break }
+    if (Mended @('1 100 12', '2 100 12', '3 100 12')) { $repaired = $true; break }
     Ctl wait 20 | Out-Null
 }
 $checks['electrician replaces the over-amped cable'] = $burnt -and $repaired
