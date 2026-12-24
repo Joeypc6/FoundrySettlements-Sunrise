@@ -5010,5 +5010,13 @@
   "guide.foundry_settlements.mine_building.1": "Daha yüksek bina seviyesi daha derine kazar, en çok 5 seviye. Çalışılacak seviyeyi bina penceresinden seç.",
   "guide.foundry_settlements.mine_building.2": "Depoda merdiven, tahta, meşale ve kazma bulundur. Madenciler bunları kazarken yerleştirir, böylece hep bir dönüş yolu olur.",
   "guide.foundry_settlements.mine_building.3": "Yeterli kazması olan madenci tünel duvarlarındaki cevheri izler. Bulunanlar binanın sandığına konur, taşıyıcılar da götürür.",
-  "guide.foundry_settlements.mine_building.4": "Kazı su, lav, mağara, başka binalar, başkasının arazisi ve yerleştirilmiş bloklarda durur. Bina penceresi yerini söyler."
+  "guide.foundry_settlements.mine_building.4": "Kazı su, lav, mağara, başka binalar, başkasının arazisi ve yerleştirilmiş bloklarda durur. Bina penceresi yerini söyler.",
+  "ui.foundry_settlements.stock_at_network": "Ağ: %s",
+  "job.foundry_settlements.lay_cable": "%s konumuna kablo döşe",
+  "job.foundry_settlements.restore_floor": "%s bloğunu yerine koy: %s",
+  "status.foundry_settlements.why_no_cable": "oraya kablo döşenemez",
+  "message.foundry_settlements.cable_missing": "İnşaatçıların yollara kablo döşemek için altyapı kablosuna ihtiyacı var.",
+  "message.foundry_settlements.cable_no_way": "%s konumundaki terminale kablo döşemek için güvenli bir yol yok.",
+  "guide.foundry_settlements.network.7": "Ağa Bağlı Koloni araştırılınca inşaatçılar depodaki kabloyu yollarının bir blok altına gömer ve her Bina Terminali'nin altındaki zemine bir kol çeker. İnşa edilmiş bloklara, sandıklara, suya, lava, yasak bölgelere ve başka kolonilere dokunmazlar.",
+  "guide.foundry_settlements.network.8": "Çalışan bir terminali olan kulübedeki işçiler önce ağdan alır ve ürünlerini oraya koyar; bu kulübelerin taşıyıcıya ihtiyacı olmaz. Stok sayfası ağdaki eşyaları bir kez sayar."
 }

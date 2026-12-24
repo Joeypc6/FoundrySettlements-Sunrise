@@ -5010,5 +5010,13 @@
   "guide.foundry_settlements.mine_building.1": "A higher building level digs deeper, up to 5 levels. Choose the level to work in the building window.",
   "guide.foundry_settlements.mine_building.2": "Keep ladders, planks, torches and pickaxes in stock. Miners put them up as they go, so there is always a way back.",
   "guide.foundry_settlements.mine_building.3": "A miner with a good enough pickaxe follows ore in the tunnel walls. Finds go into the building's chest, and haulers carry them away.",
-  "guide.foundry_settlements.mine_building.4": "Digging stops at water, lava, caves, other buildings, claims and placed blocks. The building window says where."
+  "guide.foundry_settlements.mine_building.4": "Digging stops at water, lava, caves, other buildings, claims and placed blocks. The building window says where.",
+  "ui.foundry_settlements.stock_at_network": "Network: %s",
+  "job.foundry_settlements.lay_cable": "Lay cable at %s",
+  "job.foundry_settlements.restore_floor": "Put %s back at %s",
+  "status.foundry_settlements.why_no_cable": "no cable may go there",
+  "message.foundry_settlements.cable_missing": "The builders need infrastructure cable to wire the roads.",
+  "message.foundry_settlements.cable_no_way": "No safe way to lay cable to the terminal at %s.",
+  "guide.foundry_settlements.network.7": "Once Networked Colony is researched, builders bury cable from stock one block under your roads and branch it to the floor under every Building Terminal. They leave built blocks, containers, water, lava, restricted zones and other colonies alone.",
+  "guide.foundry_settlements.network.8": "Workers in a hut with a working terminal take from the network first and store their products in it, so those huts need no hauler. The Stock page counts network items once."
 }
