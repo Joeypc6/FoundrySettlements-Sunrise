@@ -129,3 +129,13 @@ Dot-source these in `-Mode scenario`; each writes PASS/FAIL lines and screenshot
   second player of low rank at an open butcher window.
 - `build-menu-296.ps1`: the Build menu end to end.
 - `animals-362.ps1`: the animal rows, hunger, the egg and shorn-sheep replay, the animal window, nests.
+
+## Injury looks (#219 to #224)
+
+`injury-art.ps1` puts one colonist, a row of cows and a raider through every injury look: frostbite, cuts, burns,
+infection, bleeding, bandages, scars, the gore setting, the hand on the wound, the limp, and bites. It prints PASS or
+FAIL for what `/foundry debug wound show` says is drawn, and takes a picture of each look from both sides. Compare
+the pictures with `docs/art/injury-219.png` to `injury-224.png`, which `tools/render_injuries.py` makes from the same
+textures and numbers. The flinch lasts a third of a second, so only some of the `bite` pictures can catch it.
+The places on every other mob, adult and young, are in `docs/art/injury-mobs-*.png` (`tools/render_mob_wounds.py`).
+`tools/make_mob_faces.py <dir> --check` holds each of them against the game's own models and skins.

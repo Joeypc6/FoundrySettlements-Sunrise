@@ -29,6 +29,7 @@ pub mod bionics;
 pub mod body;
 pub(crate) mod body_armour;
 pub mod body_debug;
+pub mod wound_debug;
 pub mod body_look;
 pub mod body_sheet;
 mod body_spill;

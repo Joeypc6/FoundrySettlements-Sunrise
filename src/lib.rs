@@ -582,7 +582,7 @@ impl Hooks for Mod {
 
     /// Colony names from one server are never offered on the next.
     fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
-        engine::gore_client::clear_spots();
+        engine::blood_drops::clear();
         engine::placement::clear();
         engine::build_contribution::clear_client();
         engine::deconstruct::clear();
@@ -637,6 +637,11 @@ impl Hooks for Mod {
         engine::deconstruct::screen_opening()
     }
 
+    /// GORE: `/foundry_gore <on|off>` (client).
+    fn register_client_commands(&self, _host: &mut dyn ClientHost, event: &mut RegisterClientCommandsEvent<'_>) {
+        event.commands.push(engine::gore::command());
+    }
+
     /// GORE: the player flipped a setting; drop the cached mode (client).
     fn setting_changed(&self, _host: &dyn Host, event: &mut SettingChangedEvent<'_>) {
         engine::gore_client::setting_changed(event);
@@ -644,7 +649,7 @@ impl Hooks for Mod {
 
     /// Build previews: the held hut block's building and the colony's unfinished orders, see-through.
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
-        engine::gore_client::draw_spots(host, event.draw);
+        engine::blood_drops::draw(host, event.draw);
         engine::preview::draw(host, event.view, event.draw);
         engine::zone_tool::draw(host, event.draw);
         engine::hitscan::debug::draw(event.draw);
