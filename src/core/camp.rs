@@ -768,6 +768,8 @@ pub struct Runtime {
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
     pub worn_converters: Vec<Pos>,
+    /// Whether AE2 is installed (set by the engine each tick).
+    pub ae2: bool,
     /// Litter for cleaners: cobwebs and snow on floors, with the block id.
     pub litter: Vec<(Pos, String)>,
     /// Works of art standing in the camp.
@@ -5666,7 +5668,9 @@ impl Camp {
             }
         }
         for rec in &self.rt.power_repairs {
-            if self.burning_cell(rec.pos) || w.block(rec.pos).id() == Some(rec.block_id.as_str()) {
+            // A cell something else was built into stays as it is until it is free again.
+            let taken = w.block(rec.pos).id().is_some_and(|id| id != super::power::BURNT_CABLE_BLOCK && !super::beauty::is_filth_block(id));
+            if self.burning_cell(rec.pos) || taken {
                 continue;
             }
             let have = self.stock(w, &rec.block_id) > 0 || self.colonists.iter().any(|c| w.cargo(c.id).contains_key(&rec.block_id));

@@ -23,3 +23,5 @@ frontier = { version = "^1.0.4", optional = true }
 carryon = { version = "^0.6", optional = true }
 # Optional: "Entering <colony>" titles (src/engine/titles.rs). Ship only once Traveler's Titles publishes its region API.
 travelerstitles = { version = "^0.6", optional = true, side = "client" }
+# Optional: the infrastructure cable and the networked colony research (src/engine/ae2_net.rs).
+ae2 = { version = "^15.4.21", optional = true }

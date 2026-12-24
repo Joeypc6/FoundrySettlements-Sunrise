@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ae2"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "SSS",
+    "CCC",
+    "SSS"
+  ],
+  "key": {
+    "S": "minecraft:smooth_stone",
+    "C": "ae2:fluix_glass_cable"
+  },
+  "result": {
+    "id": "foundry_settlements:infrastructure_cable",
+    "count": 6
+  }
+}

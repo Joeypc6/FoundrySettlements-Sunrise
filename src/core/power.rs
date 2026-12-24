@@ -11,6 +11,7 @@
 //! adopted directly without rewriting routing.
 
 use super::battery::BatteryBufferState;
+use super::net_cable::{self, CABLE_BLOCK};
 use super::power_machines::{ConsumerKind, ConsumerState, GeneratorKind, GeneratorState};
 use super::rf_converter::{self, RF_CONVERTER_BLOCK, RfConverterState};
 use super::rules::Rules;
@@ -527,6 +528,8 @@ pub enum PowerNode {
     BatteryBuffer(super::battery::BatteryBufferState),
     Generator(GeneratorState),
     Consumer(ConsumerState),
+    /// AE2 infrastructure cable: carries no power; kept here for its cuts and repairs.
+    NetworkCable,
 }
 
 impl PowerNode {
@@ -538,6 +541,9 @@ impl PowerNode {
     pub fn from_block(id: &str, facing: Option<&str>) -> Option<Self> {
         if id == BURNT_CABLE_BLOCK {
             return Some(PowerNode::BurntCable);
+        }
+        if id == CABLE_BLOCK {
+            return Some(PowerNode::NetworkCable);
         }
         if let Some(spec) = CableSpec::from_block_id(id) {
             return Some(PowerNode::cable(spec));
@@ -576,6 +582,7 @@ impl PowerNode {
                 Some((g.kind.block_id().to_owned(), props))
             }
             PowerNode::Consumer(c) => Some((c.kind.block_id().to_owned(), Vec::new())),
+            PowerNode::NetworkCable => Some((CABLE_BLOCK.to_owned(), Vec::new())),
             PowerNode::Machine(_) | PowerNode::BurntCable => None,
         }
     }
@@ -747,6 +754,9 @@ pub struct PowerGrid {
     scattered_batteries: Vec<(Pos, Vec<super::battery::BatteryItem>)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     battery_shipments: BTreeMap<u128, BatteryShipment>,
+    /// Network cables gone since the engine last took them out of AE2's grid.
+    #[serde(skip)]
+    dropped_cables: Vec<Pos>,
 }
 
 impl PowerGrid {
@@ -786,7 +796,10 @@ impl PowerGrid {
         if !matches!(node, PowerNode::BurntCable) {
             self.repairs.retain(|r| r.pos != pos);
         }
-        self.nodes.insert(pos, node);
+        let network = matches!(node, PowerNode::NetworkCable);
+        if matches!(self.nodes.insert(pos, node), Some(PowerNode::NetworkCable)) && !network {
+            self.dropped_cables.push(pos);
+        }
         self.dirty = true;
     }
 
@@ -795,7 +808,27 @@ impl PowerGrid {
         if removed.is_some() {
             self.dirty = true;
         }
+        if matches!(removed, Some(PowerNode::NetworkCable)) {
+            self.dropped_cables.push(pos);
+        }
         removed
+    }
+
+    pub fn is_network_cable(&self, pos: Pos) -> bool {
+        matches!(self.nodes.get(&pos), Some(PowerNode::NetworkCable))
+    }
+
+    /// The network cables whose turn to be reported to AE2 is this tick.
+    pub fn network_cables_due(&self, time: u64) -> Vec<Pos> {
+        self.nodes
+            .iter()
+            .filter(|&(&pos, node)| matches!(node, PowerNode::NetworkCable) && net_cable::report_due(pos, time))
+            .map(|(&pos, _)| pos)
+            .collect()
+    }
+
+    pub fn take_dropped_cables(&mut self) -> Vec<Pos> {
+        std::mem::take(&mut self.dropped_cables)
     }
 
     pub fn repairs(&self) -> &[PowerRepairRecord] {
@@ -830,14 +863,15 @@ impl PowerGrid {
     }
 
     pub fn cut_cable(&mut self, pos: Pos) -> bool {
-        let Some(&PowerNode::Cable { spec, .. }) = self.nodes.get(&pos) else {
-            return false;
+        let block_id = match self.nodes.get(&pos) {
+            Some(PowerNode::Cable { spec, .. }) => spec.block_id(),
+            Some(PowerNode::NetworkCable) => CABLE_BLOCK,
+            _ => return false,
         };
-        self.nodes.remove(&pos);
-        self.dirty = true;
+        self.remove_node(pos);
         self.record_repair(PowerRepairRecord {
             pos,
-            block_id: spec.block_id().to_owned(),
+            block_id: block_id.to_owned(),
             props: Vec::new(),
             kind: PowerRepairKind::CutCable,
         });
@@ -953,7 +987,7 @@ impl PowerGrid {
                 PowerNode::Consumer(c) => {
                     c.reset_tick_telemetry();
                 }
-                PowerNode::BurntCable => {}
+                PowerNode::BurntCable | PowerNode::NetworkCable => {}
             }
         }
     }
@@ -1034,6 +1068,7 @@ impl PowerGrid {
                 last_voltage: c.last_voltage,
                 last_amps: c.last_amps,
             }),
+            PowerNode::NetworkCable => None,
         }
     }
 
@@ -1405,7 +1440,7 @@ impl PowerGrid {
         let loaded_nodes: Vec<Pos> = self
             .nodes
             .iter()
-            .filter_map(|(&pos, node)| (!matches!(node, PowerNode::BurntCable) && self.is_pos_loaded(pos)).then_some(pos))
+            .filter_map(|(&pos, node)| (!matches!(node, PowerNode::BurntCable | PowerNode::NetworkCable) && self.is_pos_loaded(pos)).then_some(pos))
             .collect();
 
         for start in loaded_nodes {
@@ -1443,7 +1478,7 @@ impl PowerGrid {
                 for face in Face::ALL {
                     let nb = face.step(cur);
                     if self.is_pos_loaded(nb)
-                        && self.nodes.get(&nb).is_some_and(|n| !matches!(n, PowerNode::BurntCable))
+                        && self.nodes.get(&nb).is_some_and(|n| !matches!(n, PowerNode::BurntCable | PowerNode::NetworkCable))
                         && visited.insert(nb)
                     {
                         queue.push_back(nb);
@@ -1527,11 +1562,11 @@ impl PowerGrid {
                 PowerNode::BurntCable => {
                     s.burnt_cables = s.burnt_cables.saturating_add(1);
                 }
-                PowerNode::Cable { .. } | PowerNode::Machine(_) => {}
+                PowerNode::Cable { .. } | PowerNode::Machine(_) | PowerNode::NetworkCable => {}
             }
         }
         for rec in &self.repairs {
-            if !in_range(rec.pos) {
+            if !in_range(rec.pos) || rec.block_id == CABLE_BLOCK {
                 continue;
             }
             match rec.kind {
@@ -1567,7 +1602,7 @@ impl PowerGrid {
                 [at, consumer].into_iter().all(|pos| {
                     let neighbor = face.step(pos);
                     neighbor == at || neighbor == consumer
-                        || matches!(self.node(neighbor), None | Some(PowerNode::BurntCable))
+                        || matches!(self.node(neighbor), None | Some(PowerNode::BurntCable | PowerNode::NetworkCable))
                 })
             })
     }
