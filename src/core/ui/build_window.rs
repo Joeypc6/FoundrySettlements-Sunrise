@@ -130,9 +130,9 @@ fn palette_from_entries(camp: &Camp, category: Category, viewer: u128, live: &Li
         }, if rows_allowed(camp, viewer, &Click::ZoneRemoveMode) { Click::ZoneRemoveMode } else { Click::Nothing });
         push(BuildTile {
             kind: BuildTileKind::Entry, icon: "minecraft:name_tag".into(),
-            title: Txt::from(line!("ui.foundry_settlements.build_stockpile_rename", "Rename stockpile")), cost: Txt::from(line!("ui.foundry_settlements.build_stockpile_rename_hint", "Select a stockpile to rename")),
+            title: Txt::from(line!("ui.foundry_settlements.build_stockpile_rename", "Rename zone")), cost: Txt::from(line!("ui.foundry_settlements.build_stockpile_rename_hint", "Select a zone to rename")),
             lock: None, tip: None, purpose: None, materials: Vec::new(), size: None, work_spot: false, has_materials: true, enabled: manage,
-        }, if manage { Click::ZoneRenameStockpile } else { Click::Nothing });
+        }, if manage { Click::ZoneRename } else { Click::Nothing });
     }
     for entry in entries.into_iter().filter(|entry| entry.category == category) {
         let click = Click::BuildSelect { entry_id: entry.id.clone() };
@@ -507,7 +507,7 @@ mod tests {
                 let i = 2;
                 assert_eq!(palette.tiles[i].kind, BuildTileKind::RemoveZone);
                 assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, i as u16)), Some(Click::ZoneRemoveMode));
-                assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 3)), Some(Click::ZoneRenameStockpile));
+                assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 3)), Some(Click::ZoneRename));
             }
         }
         let entries: Vec<_> = build_menu::by_category(&camp, Category::Furniture, |_| false).into_iter().filter(|e| e.palette_pickable()).collect();
@@ -625,7 +625,7 @@ mod tests {
         let Body::BuildPalette(palette) = view.body else { panic!("expected palette") };
         let index = palette.tiles.iter().position(|t| t.kind == BuildTileKind::RemoveZone).unwrap() as u16;
         assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, index)), Some(Click::ZoneRemoveMode));
-        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 3)), Some(Click::ZoneRenameStockpile));
+        assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 3)), Some(Click::ZoneRename));
         let (palette, targets) = test_palette(&camp, Category::StorageZones, 2, &live);
         assert!(!palette.tiles[3].enabled);
         assert_eq!(build::resolve(&targets, Id::new(Act::PaperRow, 3)), None);

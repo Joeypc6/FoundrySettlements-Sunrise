@@ -624,7 +624,7 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) {
         handle_zone_mode(host, player, uuid, camp_id, screen, false);
         return;
     }
-    if matches!(click, Click::ZoneRenameStockpile) {
+    if matches!(click, Click::ZoneRename) {
         handle_zone_mode(host, player, uuid, camp_id, screen, true);
         return;
     }
@@ -808,7 +808,7 @@ fn handle_zone_mode(host: &mut dyn ServerHost, player: PlayerRef, uuid: u128, ca
     }
     with_state(|s| s.build_selections.clear(uuid));
     super::deconstruct::cancel_for_player(host, player);
-    if rename { super::zone_tool::start_rename_stockpile(host, player, camp_id.clone()); }
+    if rename { super::zone_tool::start_rename(host, player, camp_id.clone()); }
     else { super::zone_tool::start_remove(host, player, camp_id.clone()); }
     go_next(host, player, uuid, camp_id, screen, None, 0);
 }
