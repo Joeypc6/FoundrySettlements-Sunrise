@@ -692,7 +692,7 @@ impl Camp {
             let have = stock(item);
             let buy_count = limit.buy_to.unwrap_or(0).saturating_sub(have).min(self.trader_item_count(item)).min(16);
             let buy_count = (1..=buy_count).rev().find(|&n| buy_price(item, n, self.social_level()).is_some_and(|p| p <= stock(SILVER))).unwrap_or(0);
-            let sell_count = limit.sell_to.map_or(0, |n| have.saturating_sub(n)).min(16);
+            let sell_count = limit.sell_to.map_or(0, |n| have.saturating_sub(n)).min(16).min(self.seed_spare(w, item));
             let sell_count = (1..=sell_count).rev().find(|&n| car.kind.accepts_item(item) && sell_price(item, n, self.social_level()).is_some_and(|p| p > 0 && p <= car.purse)).unwrap_or(0);
             let (count, buy) = if buy_count > 0 { (buy_count, true) } else { (sell_count, false) };
             if count > 0 {
@@ -713,7 +713,7 @@ impl Camp {
         let allowed = if buy {
             limit.buy_to.is_some_and(|target| count <= target.saturating_sub(have))
         } else {
-            limit.sell_to.is_some_and(|target| count <= have.saturating_sub(target))
+            limit.sell_to.is_some_and(|target| count <= have.saturating_sub(target)) && count <= self.seed_spare(w, item)
         };
         if !allowed { return false; }
         let level = self.social_level();

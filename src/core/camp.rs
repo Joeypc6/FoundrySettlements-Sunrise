@@ -4019,7 +4019,7 @@ impl Camp {
                 continue;
             }
             let raw = candidates.iter().find_map(|item| {
-                if self.stock(w, item) == 0 { return None; }
+                if self.stock(w, item) == 0 || self.seed_spare(w, item) == 0 { return None; }
                 let recipe = super::work::cooking_recipe_cached(w, block_id, item, &mut recipe_cache)
                     .or_else(|| COOKABLE.iter().copied().chain(jelly_cook).find(|(raw, _)| *raw == item.as_str()).map(|(_, output)| super::Recipe { inputs: vec![(item.clone(), 1)], output: output.to_owned(), count: 1, execution: None }))?;
                 (is_cooked_output(&recipe.output) && super::nutrition(&recipe.output).is_some() && !self.diet.forbids(&recipe.output)).then_some(item.clone())
@@ -6509,7 +6509,11 @@ impl Camp {
             Detail::CookLoad { raw, fuel } => {
                 let station = job.at;
                 let (rsrc, rn) = self.source(w, raw, station, &[]).ok_or_else(|| Reason::WaitingFor(raw.clone()))?;
-                let rn = rn.min(8).min(self.ordered_left(raw).unwrap_or(u32::MAX));
+                let spare = self.seed_spare(w, raw);
+                if spare == 0 {
+                    return Err(Reason::WaitingFor(raw.clone()));
+                }
+                let rn = rn.min(8).min(spare).min(self.ordered_left(raw).unwrap_or(u32::MAX));
                 if rn == 0 {
                     return Err(Reason::Refused("order covered".into()));
                 }
@@ -6670,7 +6674,7 @@ impl Camp {
             .food_supply_containers(w)
             .into_iter()
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |k| (p, k)))
-            .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0)
+            .filter(|(p, k)| nutrition(k).is_some() && super::diet::takes(self, k, hunger) && self.available(w, *p, k) > 0 && self.seed_spare(w, k) > 0)
             .filter(|(p, _)| !super::infest::forbids(self, &self.colonists[i], *p))
             .min_by_key(|(p, k)| (blocked(*p), !self.rt.stockpiles.contains(p), manhattan(*p, near), u32::MAX - nutrition(k).unwrap_or(0)));
         // The pack is eaten away from the stores; beside one, it is saved.

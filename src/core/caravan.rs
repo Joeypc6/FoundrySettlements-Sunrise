@@ -857,13 +857,18 @@ pub(crate) fn stage(
     if !camp.caravan(*caravan).is_some_and(|c| c.state == CaravanState::Packing) {
         return Err(Reason::Refused("caravan no longer packing".into()));
     }
-    if *count > 0 && !item.is_empty() {
-        camp.fetch(w, item, *count, *assembly, cargo, stages, reserved)?;
+    let mut count = *count;
+    if count > 0 && !item.is_empty() {
+        count = count.min(camp.seed_spare(w, item));
+        if count == 0 {
+            return Err(Reason::WaitingFor(item.clone()));
+        }
+        camp.fetch(w, item, count, *assembly, cargo, stages, reserved)?;
     }
     stages.push(Stage::timed(
         *assembly,
-        Action::PackCaravan { caravan: *caravan, item: item.clone(), count: *count },
-        if *count > 0 { PACK_DWELL } else { 5 },
+        Action::PackCaravan { caravan: *caravan, item: item.clone(), count },
+        if count > 0 { PACK_DWELL } else { 5 },
     ));
     Ok(())
 }
