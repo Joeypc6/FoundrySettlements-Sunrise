@@ -1892,6 +1892,8 @@ fn events_tab_lists_the_newest_first_in_english_and_german() {
     }
     let shown = rows(&camp);
     assert_eq!(shown.len(), 4);
+    // Days count from 1, as in the journal: 2 * DAY is day 3.
+    assert!(matches!(&shown[0], Row::Pair { left: Txt::Key { args, .. }, .. } if *args == vec![Txt::lit("3")]), "{:?}", shown[0]);
     assert!(matches!(&shown[1], Row::Text { text, .. } if *text == Txt::key("message.foundry_settlements.event_eerie_hum")));
     for lang in [
         include_str!("../../../assets/foundry_settlements/lang/en_us.json"),
