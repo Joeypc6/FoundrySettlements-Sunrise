@@ -169,6 +169,8 @@ fn ore(seed: u64) -> &'static str {
 const CRATE_HEIGHT: i32 = 24;
 pub const CRATE_FALL: u64 = 60;
 pub(crate) const CRATE_RETRY: u64 = 200;
+/// Crates on their way at once; those over unloaded ground wait without a limit in time.
+pub(crate) const CRATES_MAX: usize = 64;
 /// A day of refused fills and the crate is given up.
 const CRATE_TRIES: u16 = (DAY / CRATE_RETRY) as u16;
 const MAD_FORGET: u64 = 10 * DAY;
@@ -204,6 +206,7 @@ pub enum MadState {
 /// False while the crate cannot be set down yet.
 fn land(w: &mut dyn World, c: &FallingCrate) -> bool {
     let mut spot = c.spot;
+    let mut shell = false;
     match w.block(spot) {
         BlockView::Unloaded => return false,
         BlockView::Air => {}
@@ -212,9 +215,7 @@ fn land(w: &mut dyn World, c: &FallingCrate) -> bool {
             if !matches!(w.block(offset(spot, 0, -1, 0)), BlockView::Block { ref id, .. } if fragile(id)) {
                 return w.event_crate(spot, &c.table);
             }
-            if !w.event_set_block(spot, "minecraft:air") {
-                return false;
-            }
+            shell = true;
         }
         BlockView::Block { .. } => {
             let Some(free) = ground(w, spot) else { return false };
@@ -226,7 +227,14 @@ fn land(w: &mut dyn World, c: &FallingCrate) -> bool {
         BlockView::Block { ref id, .. } if fragile(id) => under,
         _ => spot,
     };
-    w.event_crate(lands, &c.table)
+    if !w.event_crate(lands, &c.table) {
+        return false;
+    }
+    // Only once the crate is down, so that a refused try changes nothing.
+    if shell {
+        w.event_set_block(spot, "minecraft:air");
+    }
+    true
 }
 
 impl Camp {
@@ -308,6 +316,9 @@ impl Camp {
     ) -> bool {
         let before = self.trade.events.falling.len();
         for k in 0..count as i32 {
+            if self.trade.events.falling.len() >= CRATES_MAX {
+                break;
+            }
             let Some(spot) = ground(w, offset(at, (k % 3) * 2, 0, (k / 3) * 2)) else {
                 continue;
             };

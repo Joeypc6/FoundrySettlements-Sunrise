@@ -2269,6 +2269,35 @@ fn a_landed_empty_barrel_is_filled_as_it_stands_and_a_players_barrel_is_left_alo
 }
 
 #[test]
+fn a_refused_crate_on_glass_changes_no_block_until_it_is_filled() {
+    use crate::core::easy_events::CRATE_RETRY;
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, refused_fills: 2, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    w.blocks = [([0, 64, 0], "minecraft:barrel".to_owned()), ([0, 63, 0], "minecraft:glass".to_owned())].into_iter().collect();
+    w.containers = [([0, 64, 0], Counts::default())].into_iter().collect();
+    camp.crate_step(&mut w, now + CRATE_FALL);
+    camp.crate_step(&mut w, now + CRATE_FALL + CRATE_RETRY);
+    assert!(w.set_blocks.is_empty() && w.crates.is_empty());
+    camp.crate_step(&mut w, now + CRATE_FALL + 2 * CRATE_RETRY);
+    assert_eq!(w.crates, [([0, 63, 0], "loot".to_owned())]);
+    assert_eq!(w.set_blocks.get(&[0, 64, 0]).map(String::as_str), Some("minecraft:air"));
+}
+
+#[test]
+fn crates_on_their_way_are_limited() {
+    use crate::core::easy_events::CRATES_MAX;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld::default();
+    for _ in 0..CRATES_MAX {
+        camp.drop_crates(&mut w, [0, 64, 0], "loot", 3, 0);
+    }
+    assert_eq!(camp.trade.events.falling.len(), CRATES_MAX);
+    assert!(!camp.drop_crates(&mut w, [0, 64, 0], "loot", 3, 0));
+}
+
+#[test]
 fn a_mad_animal_calms_when_night_comes_or_it_falls_asleep() {
     let now = 5 * DAY;
     let mad = |night: bool| {
