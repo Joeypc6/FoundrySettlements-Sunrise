@@ -260,3 +260,29 @@ fn deconstructing_over_the_cable_gives_it_back() {
     assert!(run(&mut camp, &mut m, 8000, |_, m| !is_cable(m, END)));
     assert_eq!(total(&m, CABLE_BLOCK), 20, "the cable is carried, not lost");
 }
+
+#[test]
+fn a_cut_off_terminal_does_not_stop_the_rest() {
+    let (mut camp, mut m) = wired(20);
+    // A second hut whose terminal sorts first and stands on a floor with water under it.
+    let (station, terminal) = ([-20, 64, -20], [-9, 64, 0]);
+    let mut second = camp.workplaces[0].clone();
+    second.id = 2;
+    second.origin = station;
+    second.station = station;
+    camp.workplaces.push(second);
+    raise_terminal(&mut camp, &mut m, station, terminal);
+    let end = under(terminal);
+    for d in [[2, 0, 0], [-2, 0, 0], [0, 0, 2], [0, 0, -2], [0, -2, 0]] {
+        let p = [end[0] + d[0], end[1] + d[1], end[2] + d[2]];
+        block(&mut m, p, "minecraft:water");
+    }
+    assert!(camp.cable_ends()[0] == end);
+    for t in 0..8000 {
+        camp.tick(&mut m, t);
+        if wired_up(&m) {
+            return;
+        }
+    }
+    panic!("the roads and the other hut were not wired: {:?}", standing(&m));
+}

@@ -21,7 +21,7 @@ const TORCH_EVERY: i32 = 6;
 pub const LOWEST: i32 = -59;
 const MAX_LEVELS: u8 = 5;
 const VEINS: usize = 32;
-const DUG: usize = 128;
+const DUG: usize = 1024;
 /// Ticks before a level with nothing to do is looked at again.
 const REVISIT: u64 = 6000;
 const PLACE_TICKS: u32 = 8;
@@ -650,9 +650,11 @@ pub(crate) fn dug(camp: &mut Camp, w: &dyn World, p: Pos, before: &str) {
     }
     if site.veins.contains(&p) {
         site.veins.retain(|&v| v != p);
-        if site.dug.len() < DUG {
-            site.dug.push(p);
+        // Forgets the oldest: a vein cell nobody remembers looks like a cave to a tunnel beside it.
+        if site.dug.len() >= DUG {
+            site.dug.remove(0);
         }
+        site.dug.push(p);
     }
     for d in [
         [1, 0, 0],

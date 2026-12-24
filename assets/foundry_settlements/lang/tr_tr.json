@@ -5010,7 +5010,7 @@
   "guide.foundry_settlements.mine_building.1": "Daha yüksek bina seviyesi daha derine kazar, en çok 5 seviye. Çalışılacak seviyeyi bina penceresinden seç.",
   "guide.foundry_settlements.mine_building.2": "Depoda merdiven, tahta, meşale ve kazma bulundur. Madenciler bunları kazarken yerleştirir, böylece hep bir dönüş yolu olur.",
   "guide.foundry_settlements.mine_building.3": "Yeterli kazması olan madenci tünel duvarlarındaki cevheri izler. Bulunanlar binanın sandığına konur, taşıyıcılar da götürür.",
-  "guide.foundry_settlements.mine_building.4": "Kazı su, lav, mağara, başka binalar, başkasının arazisi ve yerleştirilmiş bloklarda durur. Bina penceresi yerini söyler.",
+  "guide.foundry_settlements.mine_building.4": "Kazı su, lav, mağara, başka binalar, başkasının arazisi ve yapı bloklarında durur. Bina penceresi yerini söyler.",
   "ui.foundry_settlements.stock_at_network": "Ağ: %s",
   "job.foundry_settlements.lay_cable": "%s konumuna kablo döşe",
   "job.foundry_settlements.restore_floor": "%s bloğunu yerine koy: %s",

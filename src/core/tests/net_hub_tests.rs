@@ -401,3 +401,45 @@ fn the_hub_and_terminal_drop_themselves_and_are_crafted_only_with_ae2() {
         assert_eq!(loot["pools"][0]["entries"][0]["name"], block);
     }
 }
+
+/// Every shipped hut: a cable can leave the building from under its terminal.
+#[test]
+fn a_cable_gets_out_from_under_every_fallback_hut() {
+    use crate::core::net_road::{Ground, route};
+    let root = env!("CARGO_MANIFEST_DIR");
+    let text = std::fs::read_to_string(format!(
+        "{root}/data/foundry_settlements/foundry_blueprints/styles.json"
+    ))
+    .unwrap();
+    let styles: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let (mut checked, mut shut) = (0, Vec::new());
+    for (id, levels) in styles["styles"]["medievaloak"].as_object().unwrap() {
+        if id == "networkhub" || crate::core::building::work_of(id).is_none() {
+            continue;
+        }
+        let Some(levels) = levels.as_array().filter(|a| a.iter().all(|l| l.is_u64())) else {
+            continue;
+        };
+        for level in levels.iter().filter_map(|l| l.as_u64()) {
+            let (mut camp, mut m) = networked();
+            stand(&mut camp, &mut m, oak("networkhub", 1), [32, 64, 32]);
+            stand(&mut camp, &mut m, oak(id, level as u8), [-24, 64, -24]);
+            camp.plan_net(&m);
+            let Some(entry) = camp.net.huts.iter().find(|t| t.hut == [-24, 64, -24]) else {
+                shut.push(format!("{id}{level}: no cell"));
+                continue;
+            };
+            let end = below(entry.at);
+            let ground = Ground::new(&camp, &m, &[end]);
+            // Natural ground well under the middle of the colony.
+            let goal = [0, 56, 0];
+            let targets = std::collections::BTreeSet::from([goal]);
+            if !ground.open(end) || !route(end, &targets, |p| p[1] > 50 && ground.open(p), |_| 1).contains(&goal) {
+                shut.push(format!("{id}{level}: {:?}", entry.at));
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 150, "{checked}");
+    assert!(shut.is_empty(), "{} of {checked}: {shut:?}", shut.len());
+}
