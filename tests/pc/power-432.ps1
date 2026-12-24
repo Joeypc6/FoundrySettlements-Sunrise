@@ -107,11 +107,14 @@ Evidence-Shot '10-grid'
 Power-Tab '11-power-tab'
 
 # Proof 4: the player breaks a tin cable; the Electrician lays a new one from the chest.
+Cmd 'item replace block 4 100 8 container.0 with minecraft:air' | Out-Null
 Go 8.5 100 2.5 180 40
 Ctl break 8 100 0 | Out-Null
 $checks['the player broke the cable'] = Is-Block '8 100 0' 'minecraft:air'
 $checks['cut cable puts the lights out'] = Wait-Block '10 100 1' 'foundry_settlements:electric_light[lit=false]' 30
 Power-Tab '40-cut-warning'
+$checks['the cut cable still waits when the tab is read'] = Is-Block '8 100 0' 'minecraft:air'
+Cmd 'item replace block 4 100 8 container.0 with foundry_settlements:tin_cable_4x 8' | Out-Null
 $checks['electrician replaces the cut cable'] = Wait-Block '8 100 0' 'foundry_settlements:tin_cable_4x' 90
 $checks['lights back'] = Wait-Block '10 100 1' 'foundry_settlements:electric_light[lit=true]' 30
 
