@@ -7,8 +7,52 @@ $checks = [ordered]@{}
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
-function Chat { "$(Ctl messages 60)" }
-function Hits([string] $part) { ([regex]::Matches((Chat), "(?i)Hit $part[^(]*\(organ:")).Count }
+# A marker line in the chat tells the lines of one action from older ones.
+function Mark {
+    $script:mark = "mark$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
+    Cmd "tellraw @s `"$($script:mark)`"" | Out-Null
+}
+# Hit lines since the last Mark. `messages` lists the newest line first.
+function Hits([string] $part) {
+    $said = @((Ctl messages 100 | ConvertFrom-Json).chat)
+    $from = 0
+    while ($from -lt $said.Count -and "$($said[$from])" -notmatch $script:mark) { $from++ }
+    if ($from -eq $said.Count) { throw 'The marker line is not in the chat' }
+    if (-not $from) { return 0 }
+    ([regex]::Matches(($said[0..($from - 1)] -join "`n"), "(?i)Hit $part[^(]*\(organ:")).Count
+}
+# The wounds of the raider on its saved body: `data get` cuts the body's bytes off, so the world is saved and read.
+function Saved-Raider-Wounds {
+    Ctl save | Out-Null
+    $found = @()
+    foreach ($folder in Get-ChildItem -LiteralPath "$instance\saves" -Recurse -Directory -Filter entities) {
+        foreach ($file in Get-ChildItem -LiteralPath $folder.FullName -Filter '*.mca') {
+            $in = New-Object IO.FileStream($file.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+            try {
+                $bytes = New-Object byte[] $in.Length
+                $got = 0
+                while ($got -lt $bytes.Length) { $n = $in.Read($bytes, $got, $bytes.Length - $got); if ($n -le 0) { break }; $got += $n }
+            } finally { $in.Dispose() }
+            if ($got -lt 8192) { continue }
+            for ($i = 0; $i -lt 4096; $i += 4) {
+                $at = (([int] $bytes[$i] -shl 16) -bor ([int] $bytes[$i + 1] -shl 8) -bor [int] $bytes[$i + 2]) * 4096
+                if ($at -eq 0) { continue }
+                $size = ([int] $bytes[$at] -shl 24) -bor ([int] $bytes[$at + 1] -shl 16) -bor ([int] $bytes[$at + 2] -shl 8) -bor [int] $bytes[$at + 3]
+                if ($bytes[$at + 4] -ne 2) { throw "Chunk packed with method $($bytes[$at + 4]), not zlib" }
+                $packed = New-Object IO.MemoryStream($bytes, ($at + 7), ($size - 3))
+                $plain = New-Object IO.MemoryStream
+                $unpack = New-Object IO.Compression.DeflateStream($packed, [IO.Compression.CompressionMode]::Decompress)
+                try { $unpack.CopyTo($plain) } finally { $unpack.Dispose() }
+                $text = [Text.Encoding]::GetEncoding(28591).GetString($plain.ToArray())
+                if ($text.Contains('foundry_raid_probe')) { $found += $text }
+            }
+        }
+    }
+    if ($found.Count -ne 1) { throw "The raider is in $($found.Count) saved chunks" }
+    $body = [regex]::Match($found[0], '\{"body":\{"parts":.*?"mortal_since":(?:null|\d+)\}', 'Singleline')
+    if (-not $body.Success) { return '' }
+    @(($body.Value | ConvertFrom-Json).body.parts | ForEach-Object { $part = $_; $part.injuries | Where-Object { $_ } | ForEach-Object { "$($part.kind) $($part.side) $($_.kind)" } }) -join '; '
+}
 function Sel([string] $n) { "@e[type=foundry_settlements:colonist,name=$n,limit=1]" }
 function Pos-Of([string] $selector) {
     $text = (Cmd "data get entity $selector Pos").chat -join ' '
@@ -44,17 +88,17 @@ Evidence-Shot '01-outlines-helmet'
 Try-Cmd 'item replace entity @s weapon.mainhand with minecraft:stick'
 Go 0.5 100 1.5 0 15
 $ada0 = Pos-Of (Sel $ada)
-$before = Hits 'left arm'
+Mark
 Strike-At $ada0 0.31 1.18
 Evidence-Shot '02-left-arm'
-$checks['a punch on the left arm is reported on the left arm'] = (Hits 'left arm') -gt $before
+$checks['a punch on the left arm is reported on the left arm'] = (Hits 'left arm') -gt 0
 $checks['the body sheet shows the wound on that arm'] = (Say "foundry body list $ada") -match 'Arm Left:'
 
 Try-Cmd "item replace entity $(Sel $ada) armor.head with minecraft:air"
 Ctl wait 20 | Out-Null
-$before = Hits 'left eye'
+Mark
 Strike-At $ada0 0.09 1.76
-$checks['a punch on the face lands on that eye'] = (Hits 'left eye') -gt $before
+$checks['a punch on the face lands on that eye'] = (Hits 'left eye') -gt 0
 
 Say "foundry body hit $ada frostbite 10 left_hand" | Out-Null
 Say "foundry body hit $ada bomb 60 left_arm" | Out-Null
@@ -63,6 +107,16 @@ Note $sheet
 $checks['frostbite shows on the hand or a finger'] = $sheet -match '(Hand|Finger) Left: Frostbite'
 $checks['the bomb tears the arm off or cracks it'] = $sheet -match 'stump|Arm Left: Bomb'
 Evidence-Shot '03-frostbite-bomb'
+# The outlines of a crawling colonist lie flat with it.
+Say "foundry body heal $ada" | Out-Null
+Say "foundry body set $ada left_leg missing" | Out-Null
+Say "foundry body set $ada right_leg missing" | Out-Null
+Try-Cmd "data merge entity $(Sel $ada) {NoAI:0b}"
+Ctl wait 60 | Out-Null
+$lies = Pos-Of (Sel $ada)
+Go $lies[0] 100 ($lies[2] - 2.5) 0 35
+Evidence-Shot '03b-outlines-crawling'
+Say "foundry body heal $ada" | Out-Null
 Cmd "tp $(Sel $ada) -12 100 -12" | Out-Null
 Try-Cmd 'kill @e[type=minecraft:cow]'
 
@@ -73,20 +127,41 @@ Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
 Cmd "tp $foe 0.5 100 3.5 180 0" | Out-Null
 Go 0.5 100 1.5 0 30
 $at = Pos-Of $foe
-$before = (Hits '(left|right) (leg|foot)')
+Mark
 foreach ($n in 1..6) { Strike-At $at 0.11 0.45 }
-Note (Chat)
-$checks['blows on a raider name its legs or feet'] = (Hits '(left|right) (leg|foot)') -gt $before
+Note "$(Ctl messages 12)"
+$checks['blows on a raider name its legs or feet'] = (Hits '(left|right) (leg|foot)') -gt 0
 Try-Cmd "data merge entity $foe {NoAI:0b}"
 Ctl wait 30 | Out-Null
 Evidence-Shot '04-raider-limp-or-down'
 $checks['the raider lives on with wounded legs'] = ((Cmd "data get entity $foe Health").chat -join ' ') -match '[1-9][\d.]*f'
 
-$before = Hits ''
+# Save and reload: the wounded raider keeps its leg wounds.
+$checks['a reload keeps the leg wounds of the raider'] = $false
+try {
+    $wounds = Saved-Raider-Wounds
+    Note "before the reload: $wounds"
+    Ctl pause | Out-Null
+    Ctl click-button 'Save and Quit' | Out-Null
+    Ctl wait-for screen title --timeout 120 | Out-Null
+    Ctl open $world | Out-Null
+    Ctl wait-for screen playing --timeout 120 | Out-Null
+    Ctl wait-ready | Out-Null
+    Ctl wait 100 | Out-Null
+    Say 'foundry debug hitboxes on' | Out-Null
+    $again = Saved-Raider-Wounds
+    Note "after the reload: $again"
+    $legs = { param($t) @($t -split '; ' | Where-Object { $_ -match '(?i)^(leg|foot|toe)' } | Sort-Object) -join '; ' }
+    $checks['a reload keeps the leg wounds of the raider'] = (& $legs $wounds) -ne '' -and (& $legs $again) -eq (& $legs $wounds)
+    Go 0.5 100 0.5 0 20
+    Evidence-Shot '04b-raider-after-reload'
+} catch { Note "reload stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
+
+Mark
 $at = Pos-Of $foe
 Cmd "tp $foe $($at[0]) $($at[1] + 8) $($at[2])" | Out-Null
 Ctl wait 60 | Out-Null
-$checks['an eight block fall wounds the raider body'] = (Hits '') -gt $before
+$checks['an eight block fall wounds the raider body'] = (Hits '') -gt 0
 
 Try-Cmd "data merge entity $foe {NoAI:1b}"
 Cmd "tp $foe 0.5 100 6.5 180 0" | Out-Null
@@ -94,16 +169,18 @@ Try-Cmd 'item replace entity @s weapon.mainhand with minecraft:bow[minecraft:enc
 Try-Cmd 'give @s minecraft:arrow 16'
 Go 0.5 100 0.5 0 5
 $at = Pos-Of $foe
-$before = Hits ''
+Mark
 Ctl look-at $at[0] ($at[1] + 1.2) $at[2] | Out-Null
 Ctl mouse right down | Out-Null
 Ctl wait 25 | Out-Null
 Ctl mouse right up | Out-Null
 Ctl wait 30 | Out-Null
 Evidence-Shot '05-burning-arrow'
-$checks['a burning arrow names the struck part'] = (Hits '') -gt $before
+$checks['a burning arrow names the struck part'] = (Hits '') -gt 0
 Try-Cmd "kill $foe"
 
+# Raiders start up to a hundred blocks off and need ground at the camp's height there.
+Cmd 'fill -88 99 -88 88 99 88 minecraft:stone' | Out-Null
 foreach ($n in 1..23) { Say 'foundry recruit' | Out-Null }
 $raid = Say 'foundry debug raid now 24'
 Note $raid
