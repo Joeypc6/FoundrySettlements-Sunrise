@@ -2430,6 +2430,37 @@ pub fn all() -> Vec<CommandRegistration> {
                 vec![lit(format!("{name}: natural parts restored."))]
             })
         }),
+        // Debug (op): a colonist's hands and pack, so a scripted proof can count items (#582).
+        Command::op("foundry debug pack <colonist:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_view(host, source, move |camp, w| {
+                use crate::core::{Slot, World};
+                let Some(id) = camp.by_name(&name) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let worn = w.equipment(id);
+                let held = |slot: Slot| worn.get(&slot).map_or("-", String::as_str);
+                let pack: Vec<String> = w.cargo(id).iter().map(|(item, n)| format!("{item}={n}")).collect();
+                vec![lit(format!("{name}: main {} off {} pack [{}]", held(Slot::MainHand), held(Slot::OffHand), pack.join(" ")))]
+            })
+        }),
+        // Debug (op): fills every free pack slot with cobblestone, for the full-inventory case (#582).
+        Command::op("foundry debug fillpack <colonist:word>", 2).executes(|host, source, cmd| {
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            with_view(host, source, move |camp, w| {
+                let Some(uuid) = camp.by_name(&name).and_then(|id| camp.index(id)).map(|i| camp.colonists[i].uuid) else {
+                    return vec![tr!("message.foundry_settlements.no_colonist_in", "No colonist named %s in %s.", name, camp.name)];
+                };
+                let Some(mut stack) = super::raiders::stack(&**w.host.borrow(), "minecraft:cobblestone") else {
+                    return vec![lit("No cobblestone item.".to_owned())];
+                };
+                let _ = stack.set_count(64);
+                let cargo = w.cargo.entry(uuid).or_default();
+                let free = super::state::Cargo::SLOTS.saturating_sub(cargo.stacks.len());
+                cargo.stacks.extend(std::iter::repeat_n(stack, free));
+                vec![lit(format!("{name}: {free} pack slot(s) filled."))]
+            })
+        }),
         // Debug (op): lets a colonist's wounds bleed, clot and heal for so many game hours at once.
         Command::op("foundry body age <colonist:word> <hours:integer(1,240)>", 2).executes(|host, source, cmd| {
             let name = word(cmd, "colonist").unwrap_or_default().to_owned();
@@ -4234,6 +4265,14 @@ mod kidnap_k11_command_tests {
                     "KIDNAP command usage must not use optional arguments: {usage}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn pack_proof_commands_are_registered_for_ops() {
+        let cmds = registered_commands();
+        for wanted in ["foundry debug pack <colonist:word>", "foundry debug fillpack <colonist:word>"] {
+            assert!(cmds.iter().any(|(usage, op)| usage == wanted && op.is_some_and(|lvl| lvl >= 2)), "{wanted}");
         }
     }
 
