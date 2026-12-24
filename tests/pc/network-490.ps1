@@ -56,10 +56,17 @@ function Cobble-On-Player {
 # Right-clicks a terminal with an empty hand and returns whether a screen opened.
 function Open-Terminal($at, [string] $label) {
     Ctl close | Out-Null
-    Cmd "tp @s $($at[0] + 0.5) $($at[1]) $($at[2] - 0.5) 0 30" | Out-Null
     Ctl select 9 | Out-Null
-    Ctl wait 20 | Out-Null
-    Ctl interact $at[0] $at[1] $at[2] north | Out-Null
+    # The builder chooses the terminal's spot, so use whichever side can be seen: face, x, z, yaw.
+    $sides = @(@('north', 0.5, -0.5, 0), @('south', 0.5, 1.5, 180), @('west', -0.5, 0.5, -90), @('east', 1.5, 0.5, 90))
+    $used = $false
+    $why = ''
+    foreach ($side in $sides) {
+        Cmd "tp @s $($at[0] + $side[1]) $($at[1]) $($at[2] + $side[2]) $($side[3]) 30" | Out-Null
+        Ctl wait 20 | Out-Null
+        try { Ctl interact $at[0] $at[1] $at[2] $side[0] | Out-Null; $used = $true; break } catch { $why = "$_" }
+    }
+    if (-not $used) { throw "No side of the terminal at $($at -join ' ') can be used: $why" }
     Ctl wait 20 | Out-Null
     Evidence-Shot $label
     $screen = (Ctl screen | ConvertFrom-Json).screen
