@@ -5065,6 +5065,7 @@ fn taint_stays_with_its_quality() {
 mod research_queue_tests;
 mod research_tests;
 mod net_cable_tests;
+mod net_hub_tests;
 mod surgery_tests;
 mod part_items_tests;
 mod operations_tests;

@@ -213,6 +213,7 @@ pub mod presence;
 pub mod prison;
 pub mod prison_break;
 pub mod net_cable;
+pub mod net_hub;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;

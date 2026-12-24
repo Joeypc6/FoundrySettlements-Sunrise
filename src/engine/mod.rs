@@ -7,6 +7,7 @@
 //! - here: the tick driver, the colonist entity's setup and its brain behavior.
 
 pub mod ae2_net;
+mod net_terminal;
 pub mod animals;
 pub mod ae2;
 pub mod battery;
@@ -254,6 +255,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     draft::register(r);
     huts::register(r);
     bench::register(r);
+    net_terminal::register(r);
     butcher_table::register(r);
     climate::register(r);
     freezer::register(r);
@@ -727,6 +729,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             fire_writes = camp.rt.blaze.spare.unwrap_or(0);
             fire::show(host, level, &mut camp, time, &mut smoke);
             climate::drain(host, &mut camp);
+            // NET10: the colony's terminals are AE2 devices while they are reported.
+            ae2_net::terminal_tick(host, level, &mut camp);
             for note in std::mem::take(&mut camp.rt.jail.notes) {
                 tell(host, &camp, || lang::text(&note));
             }

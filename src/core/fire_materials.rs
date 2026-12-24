@@ -70,7 +70,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         p if p.starts_with("sculpture_") => NEVER,
         // A burnt hut block would delete the colony's building.
         p if p.starts_with("hut_") => NEVER,
-        "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" | "silver_tile" | "boss_remains" | "burnt_cable" | "rf_converter" | "infrastructure_cable"
+        "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" | "silver_tile" | "boss_remains" | "burnt_cable" | "rf_converter" | "infrastructure_cable" | "building_terminal"
         | "steam_turbine_lv" | "combustion_generator_lv" | "combustion_generator_mv" | "solar_panel_ulv"
         | "electric_light" | "electric_freezer" | "electric_furnace" | "electric_workshop" | "radio_telegraph" => NEVER,
         // PWR1: metal cables, wires and transformers are non-combustible.
