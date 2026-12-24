@@ -1,10 +1,10 @@
 //! NET8: builders wire the roads and the huts' terminals with infrastructure cable.
 
+use super::net_stock_tests::raise_terminal;
 use super::*;
 use crate::core::construction::{Kind, Stage as BuildStage};
 use crate::core::net_cable::{self, CABLE_BLOCK};
 use crate::core::net_road::{CableEnd, Ground, route};
-use crate::core::research_tree::NETWORKED_COLONY;
 use std::collections::BTreeSet;
 
 const STATION: Pos = [20, 64, 20];
@@ -56,9 +56,7 @@ fn wired(cable: u32) -> (Camp, Mock) {
     });
     let id = camp.colonists[0].id;
     camp.hire(id, Work::Build).unwrap();
-    camp.rt.ae2 = true;
-    camp.research.grant(NETWORKED_COLONY);
-    camp.rt.net.stub_terminals.insert(STATION, TERMINAL);
+    raise_terminal(&mut camp, &mut m, STATION, TERMINAL);
     for x in 0..=5 {
         block(&mut m, road(x), "minecraft:dirt_path");
     }
@@ -202,8 +200,7 @@ fn the_run_resumes_after_a_reload_and_old_saves_load() {
     let mut back = crate::core::camp::decode(&saved).unwrap();
     assert_eq!(back.road_cable, camp.road_cable);
     back.rt.stockpiles = vec![STOCK];
-    back.rt.ae2 = true;
-    back.rt.net.stub_terminals.insert(STATION, TERMINAL);
+    raise_terminal(&mut back, &mut m, STATION, TERMINAL);
     assert!(run(&mut back, &mut m, 8000, |_, m| wired_up(m)));
     assert_eq!(total(&m, CABLE_BLOCK), 20, "nothing is doubled or lost");
 }
@@ -213,7 +210,8 @@ fn a_moved_terminal_gets_a_new_branch_and_its_floor_back() {
     let (mut camp, mut m) = wired(20);
     assert!(run(&mut camp, &mut m, 8000, |_, m| wired_up(m)));
     let moved = [2, 63, 8];
-    camp.rt.net.stub_terminals.insert(STATION, [2, 64, 8]);
+    m.blocks.remove(&TERMINAL);
+    raise_terminal(&mut camp, &mut m, STATION, [2, 64, 8]);
     assert!(run(&mut camp, &mut m, 8000, |_, m| is_cable(m, moved)
         && m.block(END).id() == Some("minecraft:dirt")));
     assert_eq!(total(&m, CABLE_BLOCK), 20, "the old end goes back to stock");

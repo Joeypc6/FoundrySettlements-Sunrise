@@ -3,6 +3,7 @@
 use super::*;
 use crate::core::net_cable::CABLE_BLOCK;
 use crate::core::power::{BreakBy, PowerGrid, PowerNode};
+use crate::core::research_tree::NETWORKED_COLONY;
 use crate::core::rules::Rules;
 use crate::core::stock::{StorageKind, aggregate};
 
@@ -13,10 +14,28 @@ const TERMINAL2: Pos = [31, 64, 20];
 const BREAD: &str = "minecraft:bread";
 const COBBLE: &str = "minecraft:cobblestone";
 
-/// The one place these tests stand in for the colony hub: `hut` has a powered terminal.
+// These three stand in for lane d's colony hub; nothing else in the network tests touches it.
+
+/// The hut at `station` has a standing terminal at `at`, in a networked colony.
+pub(super) fn raise_terminal(camp: &mut Camp, m: &mut Mock, station: Pos, at: Pos) {
+    camp.rt.ae2 = true;
+    camp.research.grant(NETWORKED_COLONY);
+    block(m, at, "foundry_settlements:building_terminal");
+    camp.rt.net.stub_terminals.insert(station, at);
+}
+
+fn set_online(camp: &mut Camp, online: bool) {
+    camp.rt.net.stub_online = online;
+}
+
+fn drop_terminals(camp: &mut Camp) {
+    camp.rt.net.stub_terminals.clear();
+}
+
+/// `hut` has a powered terminal.
 fn connect(camp: &mut Camp, m: &mut Mock, hut: Pos, terminal: Pos) {
-    camp.rt.net.stub_online = true;
-    camp.rt.net.stub_terminals.insert(hut, terminal);
+    raise_terminal(camp, m, hut, terminal);
+    set_online(camp, true);
     m.net_up.insert(terminal);
 }
 
@@ -172,7 +191,7 @@ fn a_network_that_is_down_or_not_the_colonys_is_not_used() {
     assert_eq!(camp.source(&m, BREAD, STOCK, &[]), None);
 
     let (mut camp, mut m, _) = networked(&[(BREAD, 5)]);
-    camp.rt.net.stub_online = false;
+    set_online(&mut camp, false);
     run(&mut camp, &mut m, 60, |_, _| false);
     assert_eq!(m.net_reads, 0);
     assert_eq!(camp.stock(&m, BREAD), 0);
@@ -222,7 +241,7 @@ fn a_networked_huts_order_gets_no_hauler_deliveries() {
     };
     camp.plan(&m);
     assert_eq!(deliveries(&camp), 0);
-    camp.rt.net.stub_terminals.clear();
+    drop_terminals(&mut camp);
     camp.plan(&m);
     assert!(deliveries(&camp) > 0);
 }
