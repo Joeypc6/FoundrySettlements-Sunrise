@@ -5,6 +5,7 @@
   "cooldown_ticks": 40,
   "range": 2.0,
   "accuracy": [],
+  "names": {"en_us": "%s Mace", "de_de": "%sstreitkolben", "ar_sa": "دبوس %s", "tr_tr": "%s topuz"},
   "recipe_pattern": [
     " M ",
     "MMM",

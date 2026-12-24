@@ -6,6 +6,7 @@
   "cooldown_ticks": 49,
   "range": 2.0,
   "accuracy": [],
+  "names": {"en_us": "%s Longsword", "de_de": "%slangschwert", "ar_sa": "سيف %s طويل", "tr_tr": "%s uzun kılıç"},
   "recipe_pattern": [
     "M ",
     "M ",

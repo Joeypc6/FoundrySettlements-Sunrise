@@ -1,4 +1,5 @@
 {
+    "names":  {"en_us": "Uranium", "de_de": "Uran", "ar_sa": "يورانيوم", "tr_tr": "Uranyum"},
     "beauty_factor":  0.5,
     "beauty_offset":  0,
     "max_hp_factor":  2.5,

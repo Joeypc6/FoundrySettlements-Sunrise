@@ -143,6 +143,9 @@ pub struct RawProfile {
     pub accuracy: NativeOrFixed<Vec<AccuracyPoint>>,
     #[serde(default)]
     pub recipe_pattern: Option<Vec<String>>,
+    /// The weapon's name by locale, with `%s` for the material's word.
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
 }
 
 impl RawProfile {
@@ -349,6 +352,9 @@ impl Registry {
             if !valid_id(kind) || !damage_exists(kind) {
                 return Err(format!("unknown damage type {kind}: {id}"));
             }
+        }
+        if let Some(name) = profile.names.values().find(|name| name.matches("%s").count() != 1) {
+            return Err(format!("a weapon name needs one %s for the material: {name}: {id}"));
         }
         if matches!(profile.damage, NativeOrFixed::Fixed(value) if !value.is_finite() || value <= 0.0)
             || matches!(profile.penetration, NativeOrFixed::Fixed(value) if !value.is_finite() || !(0.0..=1.0).contains(&value))

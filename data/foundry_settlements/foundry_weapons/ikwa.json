@@ -6,6 +6,7 @@
   "cooldown_ticks": 40,
   "range": 2.0,
   "accuracy": [],
+  "names": {"en_us": "%s Ikwa", "de_de": "%s-Ikwa", "ar_sa": "إكوا %s", "tr_tr": "%s ikwa"},
   "recipe_pattern": [
     "MM",
     " S"

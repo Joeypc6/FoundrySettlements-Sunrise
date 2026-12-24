@@ -1,4 +1,5 @@
 {
+    "names":  {"en_us": "Plasteel", "de_de": "Plaststahl", "ar_sa": "بلاستيل", "tr_tr": "Plasteel"},
     "beauty_factor":  1,
     "beauty_offset":  0,
     "max_hp_factor":  2.8,

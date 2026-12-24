@@ -6,6 +6,9 @@ pub const FOLDER: &str = "foundry_materials";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Material {
+    /// The material's word in item names, by locale.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
     pub beauty_factor: f32,
     pub beauty_offset: f32,
     pub max_hp_factor: f32,
