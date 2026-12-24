@@ -4,7 +4,9 @@
 $checks = [ordered]@{}
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
-function Sel([string] $n) { "@e[type=foundry_settlements:colonist,name=$n,limit=1]" }
+# A colonist who is down or crawling carries that word in its name, so it is selected by a tag set while it stood.
+function Sel([string] $n) { "@e[tag=fs_$n,limit=1]" }
+function Add-Tag([string] $n) { Cmd "tag @e[type=foundry_settlements:colonist,name=$n,limit=1] add fs_$n" | Out-Null }
 # The blows reported while $act runs. A marker line in the chat tells old lines from new ones.
 function Blows([scriptblock] $act) {
     $mark = "mark$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
@@ -67,6 +69,7 @@ Go 0.5 100 0.5 0 0
 Say 'foundry found Hits' | Out-Null
 if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
 $ada = $Matches[1]
+Add-Tag $ada
 Try-Cmd 'give @s minecraft:arrow 64'
 Say "foundry needs $ada 100 100" | Out-Null
 Try-Cmd "data merge entity $(Sel $ada) {NoAI:1b}"
@@ -200,6 +203,7 @@ $share = @{}
 foreach ($level in 1, 10) {
     if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
     $who = $Matches[1]
+    Add-Tag $who
     Note (Say "foundry skill set $who guard $level")
     Say "foundry priority $who guard 1" | Out-Null
     Say "foundry needs $who 100 100" | Out-Null

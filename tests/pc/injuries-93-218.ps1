@@ -53,7 +53,9 @@ function Saved-Raider-Wounds {
     if (-not $body.Success) { return '' }
     @(($body.Value | ConvertFrom-Json).body.parts | ForEach-Object { $part = $_; $part.injuries | Where-Object { $_ } | ForEach-Object { "$($part.kind) $($part.side) $($_.kind)" } }) -join '; '
 }
-function Sel([string] $n) { "@e[type=foundry_settlements:colonist,name=$n,limit=1]" }
+# A colonist who is down or crawling carries that word in its name, so it is selected by a tag set while it stood.
+function Sel([string] $n) { "@e[tag=fs_$n,limit=1]" }
+function Add-Tag([string] $n) { Cmd "tag @e[type=foundry_settlements:colonist,name=$n,limit=1] add fs_$n" | Out-Null }
 function Pos-Of([string] $selector) {
     $text = (Cmd "data get entity $selector Pos").chat -join ' '
     if ($text -notmatch '\[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]') { throw "No position: $text" }
@@ -76,6 +78,7 @@ Say 'foundry found Wounds' | Out-Null
 Cmd 'effect give @s minecraft:resistance 600 4 true' | Out-Null
 if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
 $ada = $Matches[1]
+Add-Tag $ada
 Say "foundry needs $ada 100 100" | Out-Null
 Try-Cmd "data merge entity $(Sel $ada) {NoAI:1b}"
 Cmd "tp $(Sel $ada) 0.5 100 3.5 180 0" | Out-Null

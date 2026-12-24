@@ -20,7 +20,8 @@ Go 0.5 100 0.5 0 15
 Say 'foundry found Boxes' | Out-Null
 if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
 $name = $Matches[1]
-$who = "@e[type=foundry_settlements:colonist,name=$name,limit=1]"
+Cmd "tag @e[type=foundry_settlements:colonist,name=$name,limit=1] add fs_$name" | Out-Null
+$who = "@e[tag=fs_$name,limit=1]"
 Say "foundry move $name 0 100 3" | Out-Null
 Ctl wait 100 | Out-Null
 Try-Cmd "item replace entity $who armor.head with minecraft:iron_helmet"

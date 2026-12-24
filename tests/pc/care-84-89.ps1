@@ -13,14 +13,26 @@ function Expect { foreach ($k in $args) { $checks[$k] = $false } }
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
-function Sel([string] $n) { "@e[type=$ns`:colonist,name=$n,limit=1]" }
+# A colonist who is down carries that word in its name, so it is selected by a tag set while it stood.
+function Sel([string] $n) { "@e[tag=fs_$n,limit=1]" }
+function Add-Tag([string] $n) { Cmd "tag @e[type=$ns`:colonist,name=$n,limit=1] add fs_$n" | Out-Null }
 function Chat { @((Ctl messages 100 | ConvertFrom-Json).chat) -join "`n" }
 function Recruit {
     if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
-    $Matches[1]
+    $n = $Matches[1]
+    Add-Tag $n
+    $n
 }
 function Fed { foreach ($n in $args) { Say "foundry needs $n 100 100" | Out-Null } }
-function Alive([string] $n) { try { (Cmd "data get entity $(Sel $n) Health").chat -join ' ' | Out-Null; $true } catch { $false } }
+# A revived colonist may lie down, with that word in its name: count the colonists instead.
+function Colonists {
+    try { $t = (Cmd "execute if entity @e[type=$ns`:colonist]").chat -join ' ' } catch {
+        if ("$_" -notmatch 'Test failed') { throw }
+        return 0
+    }
+    if ($t -notmatch 'count:\s*(\d+)') { throw "No count in: $t" }
+    [int] $Matches[1]
+}
 function Body-Of([string] $n) {
     if ((Say 'foundry corpses') -match "$n \((\w+)(, carried)?\) at (-?\d+) (-?\d+) (-?\d+)") {
         [pscustomobject]@{ stage = $Matches[1]; carried = [bool] $Matches[2]; at = @([int] $Matches[3], [int] $Matches[4], [int] $Matches[5]) }
@@ -106,12 +118,13 @@ if ($part -eq '1') {
         Cmd "item replace entity @s weapon.mainhand with $serum" | Out-Null
         Go ($body.at[0] + 0.5) 100 ($body.at[2] - 1.5) 0 35
         Evidence-Shot '12-before-serum'
+        $count = Colonists
         Ctl interact $body.at[0] $body.at[1] $body.at[2] up | Out-Null
         Ctl wait 2 | Out-Null
         Evidence-Shot '13-revival-burst'
         Ctl wait 40 | Out-Null
         Evidence-Shot '14-revived'
-        $checks['serum in hand: the colonist is alive'] = (Alive $dead) -and (Say 'foundry roster') -match $dead
+        $checks['serum in hand: the colonist is alive'] = (Colonists) -eq $count + 1 -and (Say 'foundry roster') -match $dead
         $checks['serum in hand: the corpse is gone'] = $null -eq (Body-Of $dead)
         Note (Say "foundry body list $dead")
     } catch { Note "grave and serum stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
@@ -136,9 +149,10 @@ if ($part -eq '1') {
         Evidence-Shot '21-marked'
         Ctl close | Out-Null
         Go 4.5 103 -9.5 0 35
+        $count = Colonists
         $back = $false
         foreach ($i in 1..60) {
-            if ($null -eq (Body-Of $patient) -and (Alive $patient)) { $back = $true; break }
+            if ($null -eq (Body-Of $patient) -and (Colonists) -eq $count + 1) { $back = $true; break }
             Ctl wait 20 | Out-Null
             if ($i % 10 -eq 0) { Fed $doctor }
         }

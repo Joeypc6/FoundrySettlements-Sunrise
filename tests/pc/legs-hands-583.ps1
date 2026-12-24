@@ -8,7 +8,9 @@ $checks = [ordered]@{}
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
-function Sel([string] $n) { "@e[type=foundry_settlements:colonist,name=$n,limit=1]" }
+# A colonist who is down or crawling carries that word in its name, so it is selected by a tag set while it stood.
+function Sel([string] $n) { "@e[tag=fs_$n,limit=1]" }
+function Add-Tag([string] $n) { Cmd "tag @e[type=foundry_settlements:colonist,name=$n,limit=1] add fs_$n" | Out-Null }
 function Pos-Of([string] $n) {
     $text = (Cmd "data get entity $(Sel $n) Pos").chat -join ' '
     if ($text -notmatch '\[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]') { throw "No position for ${n}: $text" }
@@ -26,7 +28,9 @@ function Dropped([string] $item) {
 }
 function Recruit {
     if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
-    $Matches[1]
+    $n = $Matches[1]
+    Add-Tag $n
+    $n
 }
 function Fed([string] $n) { Say "foundry needs $n 100 100" | Out-Null }
 function Arm-Up([string] $n, [string] $main) {
@@ -58,19 +62,23 @@ function Charge-Speed([string] $n, [string] $label) {
     Try-Cmd 'kill @e[type=minecraft:zombie]'
     $speed
 }
-# Blocks a tick while fleeing a zombie that stands still.
+# The fastest blocks a tick seen while fleeing a zombie that stands still. A walker is safe and stops within a few
+# blocks, so the pace is read from short steps from the first moment on.
 function Flee-Speed([string] $n, [string] $label) {
     Try-Cmd 'kill @e[type=minecraft:zombie]'
     Cmd "tp $(Sel $n) -4 100 -10" | Out-Null
     Fed $n
     Ctl wait 10 | Out-Null
-    Cmd 'summon minecraft:zombie -8 100 -10 {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b}' | Out-Null
-    Ctl wait 10 | Out-Null
+    Cmd 'summon minecraft:zombie -6 100 -10 {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b}' | Out-Null
+    $speed = 0.0
     $a = Pos-Of $n; $t = Game-Tick
-    Ctl wait 20 | Out-Null
-    $b = Pos-Of $n
-    $speed = [math]::Sqrt([math]::Pow($b[0] - $a[0], 2) + [math]::Pow($b[2] - $a[2], 2)) / [math]::Max(1, (Game-Tick) - $t)
-    Note ("flee $label speed={0:F4}" -f $speed)
+    foreach ($i in 1..10) {
+        Ctl wait 4 | Out-Null
+        $b = Pos-Of $n; $now = Game-Tick
+        $speed = [math]::Max($speed, [math]::Sqrt([math]::Pow($b[0] - $a[0], 2) + [math]::Pow($b[2] - $a[2], 2)) / [math]::Max(1, $now - $t))
+        $a = $b; $t = $now
+    }
+    Note ("flee $label fastest={0:F4}, ended at {1:F1} {2:F1}" -f $speed, $a[0], $a[2])
     Try-Cmd 'kill @e[type=minecraft:zombie]'
     $speed
 }
