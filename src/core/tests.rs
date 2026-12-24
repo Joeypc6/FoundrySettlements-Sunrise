@@ -204,6 +204,8 @@ struct Mock {
     struck: Vec<(ColonistId, ColonistId, f32)>,
     player_hits: Vec<f32>,
     player: Option<Vec3>,
+    /// #464: where a player stands to watch a battle site.
+    watcher: Option<Pos>,
     fires: Vec<Pos>,
     dismissed: Vec<ColonistId>,
     /// PvP: whether cells accept a captive (the trait default refuses).
@@ -1396,6 +1398,17 @@ impl World for Mock {
     }
     fn player_pos(&self, _player: u128) -> Option<Vec3> {
         self.player
+    }
+    fn player_within(&self, pos: Pos, radius: f64) -> bool {
+        self.watcher.is_some_and(|at| (f64::from(at[0] - pos[0])).hypot(f64::from(at[2] - pos[2])) <= radius)
+    }
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> Option<u128> {
+        self.raid.next += 1;
+        let uuid = 7000 + self.raid.next;
+        let pos = [at[0] as f64, at[1] as f64, at[2] as f64];
+        self.raid.raiders.insert(uuid, (kind, pos));
+        self.creatures.push(Creature { handle: uuid as u64, kind: kind.into(), pos, hostile: true, ..Default::default() });
+        Some(uuid)
     }
     fn animal_pos(&self, uuid: u128) -> Option<Vec3> {
         self.animals_at.get(&uuid).copied()

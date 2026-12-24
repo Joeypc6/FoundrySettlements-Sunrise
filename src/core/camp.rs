@@ -4024,6 +4024,10 @@ impl Camp {
     // ---------------------------------------------------------------- colonists
 
     fn step(&mut self, i: usize, w: &mut dyn World, now: u64, dt: f32, observed_tick: bool, claim: &super::claims::Claim) {
+        if let Some(post) = self.caravan_battle_post(i) {
+            self.caravan_battle_step(i, w, post, now);
+            return;
+        }
         if self.colonist_away_on_caravan(i) {
             self.colonists[i].status = line!("status.foundry_settlements.on_caravan", "On caravan");
             return;

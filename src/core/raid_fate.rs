@@ -218,7 +218,7 @@ pub fn died(camp: &mut Camp, uuid: u128, kind: &str, at: Option<Vec3>, now: u64)
     let turned_record = roster_turned.or_else(|| down.and_then(|(_, t)| t));
     let faction = down.map(|(f, _)| f).unwrap_or_else(|| camp.raids.active.as_ref().and_then(|r| r.faction));
     let torch = camp.raid_ai.fire.is_torch_carrier(uuid);
-    let besieger = camp.siege_defender_died(uuid);
+    let besieger = camp.siege_defender_died(uuid) || camp.ambush_foe_died(uuid);
     if !raid_run::died(camp, uuid) && down.is_none() {
         return besieger;
     }
