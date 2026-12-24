@@ -137,11 +137,14 @@ try {
 
 # 4. A station at 0 100 6, turned once. Its work spot then lies east (1 100 6) and no longer north (0 100 5).
 $stationId = $null
-$station = 'minecraft:crafting_table'
+$station = 'foundry_settlements:fabrication_bench'
+# Only the mod's own stations can be picked; these two have a work spot.
+Try-Cmd 'foundry learn smith'
+Try-Cmd 'foundry learn art'
 try {
     # Clicked from the west, so neither test stone is in the way of the ray.
     Go -2.5 100 6.5 -90 30
-    $entry = Pick 1 @('block__minecraft__crafting_table', 'block__minecraft__lectern', 'block__minecraft__smoker')
+    $entry = Pick 1 @('block__foundry_settlements__fabrication_bench', 'block__foundry_settlements__sculptors_table')
     $checks['296 a station starts placement'] = $null -ne $entry
     if ($entry) { $station = $entry -replace '^block__', '' -replace '__', ':' }
     Aim-Top 0 99 6
