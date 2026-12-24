@@ -257,7 +257,11 @@ pub fn daily_pass(camp: &mut Camp, now: u64, seed: u64) {
         if op_ab < 0 || op_ba < 0 {
             broken.push((a, b));
             let (first, second) = (camp.colonists[ia].name.clone(), camp.colonists[ib].name.clone());
-            camp.rt.jail.notes.push(line!("message.foundry_settlements.social_broke_up", "%s and %s broke up.", first, second));
+            camp.rt.jail.notes.push(if camp.social.married(a, b) {
+                line!("message.foundry_settlements.social_divorced", "%s and %s got divorced.", first, second)
+            } else {
+                line!("message.foundry_settlements.social_broke_up", "%s and %s broke up.", first, second)
+            });
             let traits_a = camp.colonists[ia].traits.clone();
             camp.colonists[ia].thoughts.add_def(&BROKE_UP, broke_raw, now, &traits_a, Some(b.0));
             let traits_b = camp.colonists[ib].traits.clone();

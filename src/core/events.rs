@@ -322,6 +322,10 @@ pub struct EventState {
     pub ash: super::ash_fall::AshState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blight: Option<super::easy_events::Blight>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub falling: Vec<super::easy_events::FallingCrate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mad: Vec<super::easy_events::MadAnimal>,
     #[serde(default)]
     pub sagging_roof: Option<super::roof_collapse::Sagging>,
     #[serde(default)]
@@ -670,6 +674,8 @@ impl Camp {
         self.trade.events.festivals.retain(|f| f.until > now);
         self.gathering_step(w, now);
         self.blight_step(w, now);
+        self.crate_step(w, now);
+        self.mad_animal_step(w, now);
         self.trade.events.power_outages.retain(|o| o.until > now);
         self.trade.events.wildlife.retain(|o| o.until > now);
         self.trade.events.markers.retain(|m| m.expires_at > now);
@@ -1044,7 +1050,11 @@ impl Camp {
             }
             EffectStep::WildAnimal { change, radius } => {
                 let near = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
-                w.event_wild_animal(self.colony_id, near, *radius, *change, seed)
+                let Some(uuid) = w.event_wild_animal(self.colony_id, near, *radius, *change, seed) else { return false };
+                if *change == super::event_registry::AnimalChange::Mad {
+                    self.trade.events.mad.push(super::easy_events::MadAnimal { uuid, since: now, saw_day: false });
+                }
+                true
             }
             EffectStep::SpawnItems { loot_table, item, count, crates, at: mode } => {
                 let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E2 ^ seed) else { return false };
@@ -1053,7 +1063,7 @@ impl Camp {
             }
             EffectStep::Crates { loot_table, count, at: mode } => {
                 let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E2 ^ seed) else { return false };
-                self.drop_crates(w, pos, loot_table, count.roll(seed ^ 0x17E3))
+                self.drop_crates(w, pos, loot_table, count.roll(seed ^ 0x17E3), now)
             }
             EffectStep::Meteor { radius, at: mode } => {
                 let Some(pos) = self.resolve_event_spot(w, at, *mode, 0xE7E6 ^ seed) else { return false };

@@ -375,6 +375,9 @@ pub struct Colonist {
     pub queue: Vec<JobKey>,
     #[serde(default)]
     pub joined: u64,
+    /// Day of the year, `0..social_days::YEAR`; given on the next daily pass when missing.
+    #[serde(default)]
+    pub birth_day: Option<u32>,
     #[serde(skip)]
     pub task: Option<Task>,
     /// What the colonist is doing or why it can't, for the roster.
@@ -1257,6 +1260,8 @@ pub struct Camp {
     pub quest_state: super::captive_quests::QuestState,
     #[serde(default)]
     pub last_birth_day: u64,
+    #[serde(default)]
+    pub social: super::social_days::SocialDays,
     // KIDNAP (end)
     /// FIRE-F1: the fires burning on this camp's ground.
     #[serde(default, skip_serializing_if = "super::fire::FireBook::is_empty")]
@@ -1496,6 +1501,7 @@ impl Camp {
             quests: Vec::new(),
             quest_state: Default::default(),
             last_birth_day: 0,
+            social: Default::default(),
             // KIDNAP (end)
             fires: Default::default(),
             // REPAIR-RP1
@@ -1714,6 +1720,7 @@ impl Camp {
             intent: None,
             queue: Vec::new(),
             joined: now,
+            birth_day: None,
             task: None,
             status: idle(),
             asleep: false,

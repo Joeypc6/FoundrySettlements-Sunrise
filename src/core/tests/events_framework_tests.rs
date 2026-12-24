@@ -1,4 +1,5 @@
 use crate::core::bandit_camp;
+use crate::core::easy_events::{CRATE_FALL, MadState};
 use crate::core::war_machine::{self, Phase};
 use crate::core::siege_camp;
 use crate::core::factions::Status as FactionStatus;
@@ -28,6 +29,8 @@ use crate::core::wild::TAME_RETRY;
 use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, Work, World};
 use std::path::Path;
 use std::sync::Arc;
+
+const WILD_ANIMAL: u128 = 42;
 
 #[derive(Default)]
 struct EventMockWorld {
@@ -68,6 +71,12 @@ struct EventMockWorld {
     wild: bool,
     wild_calls: Vec<(u32, Pos, AnimalChange)>,
     herd_spawns: Vec<(u32, String, u32)>,
+    containers: std::collections::BTreeMap<Pos, Counts>,
+    night: bool,
+    animal: MadState,
+    calmed: Vec<u128>,
+    falling_from: Vec<Pos>,
+    marked: Vec<Pos>,
 }
 
 impl World for EventMockWorld {
@@ -149,7 +158,7 @@ impl World for EventMockWorld {
         self.time
     }
     fn is_night(&self) -> bool {
-        false
+        self.night
     }
     fn climate_at(&self, _p: Pos) -> Option<Climate> {
         self.climate
@@ -167,11 +176,23 @@ impl World for EventMockWorld {
         self.herd_spawns.push((colony, entity.to_owned(), count));
         self.spawn_event_mobs(entity, at, count, MobDisposition::Tame)
     }
-    fn event_wild_animal(&mut self, colony: u32, near: Pos, _radius: u32, change: AnimalChange, _seed: u64) -> bool {
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, _radius: u32, change: AnimalChange, _seed: u64) -> Option<u128> {
         if self.wild {
             self.wild_calls.push((colony, near, change));
         }
-        self.wild
+        self.wild.then_some(WILD_ANIMAL)
+    }
+    fn mad_animal(&self, _uuid: u128) -> MadState {
+        self.animal
+    }
+    fn calm_animal(&mut self, uuid: u128) {
+        self.calmed.push(uuid);
+    }
+    fn event_falling_crate(&mut self, from: Pos) {
+        self.falling_from.push(from);
+    }
+    fn blight_mark(&mut self, at: Pos) {
+        self.marked.push(at);
     }
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
@@ -189,8 +210,8 @@ impl World for EventMockWorld {
             BlockView::Air
         }
     }
-    fn container(&self, _p: Pos) -> Option<Counts> {
-        None
+    fn container(&self, p: Pos) -> Option<Counts> {
+        self.containers.get(&p).cloned()
     }
     fn cargo(&self, _c: ColonistId) -> Counts {
         Counts::default()
@@ -847,6 +868,8 @@ fn every_easy_event_fires_with_seeded_rng() {
     let mut camp = test_camp(2);
     let mut w = EventMockWorld { time: now, ..Default::default() };
     assert_eq!(camp.fire_event_by_id(&mut w, now, "supply_crates", None).unwrap(), "foundry_settlements:supply_crates");
+    assert!(w.crates.is_empty(), "still in the air");
+    camp.crate_step(&mut w, now + CRATE_FALL);
     assert!((3..=6).contains(&w.crates.len()));
     assert!(markers::markers(&camp).iter().any(|m| m.id.starts_with("event-supply_crates") && m.label.to_english() == "Supply crates"));
 
@@ -2118,6 +2141,90 @@ fn blight_spreads_over_time_and_stops_where_crops_are_harvested() {
 }
 
 #[test]
+fn crates_fall_first_and_are_filled_once_across_a_reload() {
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 3, now));
+    assert_eq!(w.falling_from.len(), 3);
+    assert!(w.falling_from.iter().all(|p| p[1] == 88));
+    camp.trade.events = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    camp.crate_step(&mut w, now + CRATE_FALL - 1);
+    assert!(w.crates.is_empty());
+    camp.crate_step(&mut w, now + CRATE_FALL);
+    camp.crate_step(&mut w, now + 2 * CRATE_FALL);
+    assert_eq!(w.crates.len(), 3);
+    assert!(camp.trade.events.falling.is_empty());
+}
+
+#[test]
+fn a_landed_empty_barrel_is_refilled_and_a_players_barrel_is_left_alone() {
+    let now = 5 * DAY;
+    let barrel = || -> std::collections::BTreeMap<Pos, String> { [([0, 64, 0], "minecraft:barrel".to_owned())].into_iter().collect() };
+    for (held, lands, cleared) in [(Counts::default(), [0, 64, 0], true), ([("minecraft:dirt".to_owned(), 1)].into_iter().collect(), [0, 65, 0], false)] {
+        let mut camp = test_camp(1);
+        let mut w = EventMockWorld { time: now, ..Default::default() };
+        assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+        w.blocks = barrel();
+        w.containers = [([0, 64, 0], held)].into_iter().collect();
+        camp.crate_step(&mut w, now + CRATE_FALL);
+        assert_eq!(w.crates[0].0, lands);
+        assert_eq!(w.set_blocks.contains_key(&[0, 64, 0]), cleared);
+    }
+}
+
+#[test]
+fn a_mad_animal_calms_when_night_comes_or_it_falls_asleep() {
+    let now = 5 * DAY;
+    let mad = |night: bool| {
+        let mut camp = test_camp(2);
+        let mut w = EventMockWorld { time: now, wild: true, night, animal: MadState::Awake, ..Default::default() };
+        camp.fire_event_by_id(&mut w, now, "mad_animal", None).unwrap();
+        (camp, w)
+    };
+
+    let (mut camp, mut w) = mad(true);
+    camp.mad_animal_step(&mut w, now + 20);
+    assert!(w.calmed.is_empty(), "maddened at night: awake until the next one");
+    w.night = false;
+    camp.mad_animal_step(&mut w, now + 40);
+    camp.trade.events = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    w.night = true;
+    camp.mad_animal_step(&mut w, now + 60);
+    assert_eq!(w.calmed, [WILD_ANIMAL]);
+    assert!(camp.trade.events.mad.is_empty());
+
+    let (mut camp, mut w) = mad(false);
+    w.animal = MadState::Asleep;
+    camp.mad_animal_step(&mut w, now + 20);
+    assert_eq!(w.calmed, [WILD_ANIMAL]);
+
+    let (mut camp, mut w) = mad(false);
+    w.animal = MadState::Unloaded;
+    camp.mad_animal_step(&mut w, now + 20);
+    assert_eq!(camp.trade.events.mad.len(), 1);
+    w.animal = MadState::Gone;
+    camp.mad_animal_step(&mut w, now + 40);
+    assert!(camp.trade.events.mad.is_empty() && w.calmed.is_empty());
+}
+
+#[test]
+fn blighted_crops_are_marked_until_they_die() {
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let blocks = [0, 3].into_iter().map(|x| ([x, 64, 0], "minecraft:wheat".to_owned())).collect();
+    let mut w = EventMockWorld { time: now, blocks, ..Default::default() };
+    assert!(camp.start_blight(&mut w, [0, 64, 0], 3, 1, now));
+    let sick = camp.trade.events.blight.clone().unwrap().sick;
+    camp.blight_step(&mut w, now + 20);
+    assert_eq!(w.marked, sick);
+    camp.blight_harvested(sick[0]);
+    w.marked.clear();
+    camp.blight_step(&mut w, now + 40);
+    assert!(w.marked.is_empty());
+}
+
+#[test]
 fn an_old_save_has_no_blight_and_plain_festival_lights() {
     let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{},"festivals":[{"id":"x","until":5}]}"#).unwrap();
     assert!(old.blight.is_none());
@@ -2175,7 +2282,8 @@ fn a_meteorite_spares_every_claim_and_crates_smash_glass() {
 
     let blocks = [([0, 66, 0], "minecraft:glass".to_owned())].into_iter().collect();
     let mut w = EventMockWorld { time: 5 * DAY, blocks, ..Default::default() };
-    assert!(camp.drop_crates(&mut w, [0, 64, 0], "minecraft:chests/village/village_plains_house", 1));
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "minecraft:chests/village/village_plains_house", 1, 5 * DAY));
+    camp.crate_step(&mut w, 5 * DAY + CRATE_FALL);
     assert_eq!(w.crates[0].0, [0, 66, 0]);
 }
 

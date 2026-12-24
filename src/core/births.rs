@@ -153,6 +153,7 @@ pub fn birth_from_couple(
     if let Some(ic) = camp.index(child_id) {
         let c = &mut camp.colonists[ic];
         c.child_until = Some(until);
+        c.birth_day = Some((now / DAY % super::social_days::YEAR) as u32);
         c.bed = Some(bed);
         for work in Work::ALL {
             let avg = (skills_a[work.index()] + skills_b[work.index()]) / 2;
