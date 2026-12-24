@@ -336,9 +336,14 @@ fn order_added(id: u32, kind: &crate::core::jobs::BlockOrderKind, at: [i32; 3]) 
     }
 }
 
+/// The namespaced item a `foundry order place` names.
+fn order_item(cmd: &CommandInvocation) -> String {
+    id(cmd, "item").unwrap_or_default().to_owned()
+}
+
 /// `/foundry order place`: the item must be a block item; the cells come from the command.
 fn place_order(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation) -> Answer {
-    let item = word(cmd, "item").unwrap_or_default().to_owned();
+    let item = order_item(cmd);
     if !Identifier::parse(&item).ok().is_some_and(|id| host.item_key(&id).is_some()) {
         return fail(tr!("message.foundry_settlements.order_unknown_item", "%s is not an item.", item));
     }
@@ -2241,9 +2246,9 @@ pub fn all() -> Vec<CommandRegistration> {
             let cells = order_cells(host, source, cmd, false)?;
             block_order(host, source, cells, None)
         }),
-        Command::new("foundry order place <item:word>").executes(|host, source, cmd| place_order(host, source, cmd)),
-        Command::new("foundry order place <item:word> <from:block_pos>").executes(|host, source, cmd| place_order(host, source, cmd)),
-        Command::new("foundry order place <item:word> <from:block_pos> <to:block_pos>").executes(|host, source, cmd| place_order(host, source, cmd)),
+        Command::new("foundry order place <item:id>").executes(|host, source, cmd| place_order(host, source, cmd)),
+        Command::new("foundry order place <item:id> <from:block_pos>").executes(|host, source, cmd| place_order(host, source, cmd)),
+        Command::new("foundry order place <item:id> <from:block_pos> <to:block_pos>").executes(|host, source, cmd| place_order(host, source, cmd)),
         Command::new("foundry order cancel <id:integer(1,1000000)>").executes(|host, source, cmd| {
             let id = int(cmd, "id").unwrap_or(0) as u32;
             let me = player_of(source)?.uuid();
@@ -4473,6 +4478,19 @@ mod kidnap_k11_command_tests {
             .into_iter()
             .find(|(usage, _)| usage == "foundry recipes stats");
         assert_eq!(command.map(|(_, op)| op), Some(Some(2)));
+    }
+
+    #[test]
+    fn order_place_takes_vanilla_and_modded_item_ids_on_all_three_forms() {
+        use mod_api::{CommandArgument, CommandArgumentValue, CommandInvocation, DimensionKey, Identifier};
+        let commands = registered_commands();
+        let forms: Vec<&str> = commands.iter().map(|(usage, _)| usage.as_str()).filter(|usage| usage.starts_with("foundry order place ")).collect();
+        assert_eq!(forms, ["foundry order place <item:id>", "foundry order place <item:id> <from:block_pos>", "foundry order place <item:id> <from:block_pos> <to:block_pos>"]);
+        for item in ["minecraft:cobblestone", "mcwfences:oak_picket_fence"] {
+            let value = CommandArgumentValue::Id(Identifier::parse(item).unwrap());
+            let cmd = CommandInvocation::new(Vec::new(), vec![CommandArgument::new("item".into(), value)], DimensionKey::OVERWORLD, [0.0; 3], [0.0; 2]);
+            assert_eq!(super::order_item(&cmd), item);
+        }
     }
 
     #[test]
