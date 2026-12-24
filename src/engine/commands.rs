@@ -1821,6 +1821,8 @@ pub fn all() -> Vec<CommandRegistration> {
                 "caravans" | "caravan" | "expeditions" | "expedition" => Screen::Caravans,
                 "rooms" => Screen::Rooms,
                 "bench" | "fabrication" => Screen::Bench,
+                "herd" | "animals" => Screen::Animals(0),
+                "golems" => Screen::Golems,
                 other if other.starts_with("hut_") && other[4..].parse::<u32>().is_ok() => {
                     Screen::HutTab(other[4..].parse::<u32>().unwrap(), crate::core::ui::registry::slot(&crate::core::ui::hut::WORKERS))
                 }
