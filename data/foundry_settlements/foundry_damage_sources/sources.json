@@ -27,7 +27,7 @@
                                 "profile":  "foundry_settlements:burn"
                             },
     "minecraft:lightning_bolt":  {
-                                     "profile":  "foundry_settlements:burn"
+                                     "profile":  "foundry_settlements:electric"
                                  },
     "minecraft:fireball":  {
                                "profile":  "foundry_settlements:burn"
@@ -39,10 +39,10 @@
                                "profile":  "foundry_settlements:burn"
                            },
     "minecraft:explosion":  {
-                                "profile":  "foundry_settlements:blunt"
+                                "profile":  "foundry_settlements:bomb"
                             },
     "minecraft:player_explosion":  {
-                                       "profile":  "foundry_settlements:blunt"
+                                       "profile":  "foundry_settlements:bomb"
                                    },
     "minecraft:fall":  {
                            "profile":  "foundry_settlements:blunt"
@@ -78,7 +78,7 @@
                              "special":  "diffuse"
                          },
     "minecraft:freeze":  {
-                             "special":  "diffuse"
+                             "profile":  "foundry_settlements:frostbite"
                          },
     "minecraft:magic":  {
                             "special":  "diffuse"

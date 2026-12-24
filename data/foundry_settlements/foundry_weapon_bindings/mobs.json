@@ -62,5 +62,49 @@
     {
         "entity": "minecraft:creeper",
         "profile": "foundry_settlements:natural_blast"
+    },
+    {
+        "entity": "minecraft:hoglin",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:zoglin",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:phantom",
+        "profile": "foundry_settlements:natural_melee_bite"
+    },
+    {
+        "entity": "minecraft:slime",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:magma_cube",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:endermite",
+        "profile": "foundry_settlements:natural_melee_bite"
+    },
+    {
+        "entity": "minecraft:warden",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:goat",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:panda",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:dolphin",
+        "profile": "foundry_settlements:natural_melee_blunt"
+    },
+    {
+        "entity": "minecraft:creaking",
+        "profile": "foundry_settlements:natural_melee_blunt"
     }
 ]

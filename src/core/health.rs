@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::body::{Body, DAMAGE_SCALE, Kind, LOAD_FOR_ZERO, NS, Rng, Side};
+use super::body::{Body, DAMAGE_SCALE, Kind, LOAD_FOR_ZERO, NS, Rng, Side, height_weight};
 
 pub const FOLDER: &str = "foundry_health";
 pub const HUMANOID: &str = "foundry_settlements:humanoid";
@@ -518,7 +518,7 @@ impl CreatureBody {
             return None;
         }
         let mut rng = Rng::new(seed);
-        let idx = self.pick_part(&mut rng)?;
+        let idx = self.pick_part(&mut rng, None)?;
         Some(self.apply_damage(idx, damage, sharp))
     }
 
@@ -527,18 +527,23 @@ impl CreatureBody {
             return None;
         }
         let mut rng = Rng::new(seed);
-        let idx = self.resolve_part(part).or_else(|| self.pick_part(&mut rng))?;
+        let idx = self.resolve_part(part).or_else(|| self.pick_part(&mut rng, None))?;
         Some(self.apply_damage(idx, damage, sharp))
     }
 
     /// A hit of which `spread` carries on to the struck part's parent as blunt force.
     pub fn hit_spread(&mut self, part: Option<&str>, vanilla_damage: f32, sharp: bool, spread: f32, seed: u64) -> Option<HitOutcome> {
+        self.hit_spread_at(part, vanilla_damage, sharp, spread, None, seed)
+    }
+
+    /// [`CreatureBody::hit_spread`] with the attacker's height weighing the parts an unaimed blow finds.
+    pub fn hit_spread_at(&mut self, part: Option<&str>, vanilla_damage: f32, sharp: bool, spread: f32, height: Option<f32>, seed: u64) -> Option<HitOutcome> {
         let damage = vanilla_damage * DAMAGE_SCALE;
         if !(damage > 0.0) || !damage.is_finite() {
             return None;
         }
         let mut rng = Rng::new(seed);
-        let idx = part.and_then(|p| self.resolve_part(p)).or_else(|| self.pick_part(&mut rng))?;
+        let idx = part.and_then(|p| self.resolve_part(p)).or_else(|| self.pick_part(&mut rng, height))?;
         let parent = self.parts[idx].parent.filter(|&p| !self.parts[p].missing);
         let carried = parent.map_or(0.0, |p| (damage * spread).min(self.parts[p].max_hp - self.parts[p].damage));
         let carried = if carried < DAMAGE_SCALE { 0.0 } else { carried };
@@ -629,7 +634,7 @@ impl CreatureBody {
         changed
     }
 
-    fn pick_part(&self, rng: &mut Rng) -> Option<usize> {
+    fn pick_part(&self, rng: &mut Rng, height: Option<f32>) -> Option<usize> {
         let outer: Vec<usize> = self.parts.iter().enumerate().filter(|(_, p)| !p.missing && !p.inside).map(|(i, _)| i).collect();
         let pool = if outer.is_empty() {
             self.parts.iter().enumerate().filter(|(_, p)| !p.missing).map(|(i, _)| i).collect::<Vec<_>>()
@@ -639,11 +644,12 @@ impl CreatureBody {
         if pool.is_empty() {
             return None;
         }
-        let total: f32 = pool.iter().map(|&i| self.parts[i].coverage).sum();
+        let weight = |i: usize| self.parts[i].coverage * height_weight(region(&self.parts[i].name), height);
+        let total: f32 = pool.iter().map(|&i| weight(i)).sum();
         let mut roll = rng.f32() * total;
         let mut chosen = pool[0];
         for &i in &pool {
-            roll -= self.parts[i].coverage;
+            roll -= weight(i);
             if roll <= 0.0 {
                 chosen = i;
                 break;
@@ -832,6 +838,17 @@ impl CreatureBody {
             .collect();
         out.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| (a.1 / a.2).total_cmp(&(b.1 / b.2))));
         out
+    }
+}
+
+/// The colonist part kind a creature part stands in for, by how high it sits.
+fn region(name: &str) -> Kind {
+    if name.contains("leg") || name.contains("foot") {
+        Kind::Leg
+    } else if matches!(name, "head" | "neck" | "beak" | "jaw" | "nose") || name.ends_with("_ear") || name.ends_with("_eye") || name.ends_with("_antenna") {
+        Kind::Head
+    } else {
+        Kind::Torso
     }
 }
 

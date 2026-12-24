@@ -5,10 +5,13 @@
 
 use super::bionics::{self, Tier};
 use super::armour_data::ArmourEntry;
-use super::body::{Blow, Body, DAMAGE_SCALE, Damage, Death, HitKind, Kind, Rng, Side, State, damage_kind};
+use super::body::{Blow, Body, DAMAGE_SCALE, FLAME_BURN, Damage, Death, HitKind, Kind, Rng, Side, State, damage_kind, height_weight};
 use super::damage_types::ArmourCategory;
 use super::garments::Garment;
-use super::Hit;
+use super::operations::part_line;
+use super::surgery::PartRef;
+use super::camp::Camp;
+use super::{Hit, Line, Work};
 
 /// Every worn layer, outermost first.
 pub type Armour = Vec<ArmourEntry>;
@@ -93,6 +96,14 @@ pub fn weapon_strikes(source: &str) -> bool {
     matches!(source.rsplit(':').next(), Some("mob_attack" | "player_attack" | "mob_attack_no_aggro" | "arrow" | "trident"))
 }
 
+/// A colonist attacker's aim skill, from the camp that has it.
+pub fn colonist_aim(camps: &[Camp], uuid: u128) -> Option<u32> {
+    camps.iter().find_map(|camp| {
+        let id = camp.by_uuid(uuid)?;
+        camp.colonists.iter().find(|c| c.id == id).map(|c| c.skill(Work::Guard).max(c.skill(Work::Hunt)))
+    })
+}
+
 /// Aim skill of an NPC attacker that is not a colonist: raiders by role, any other mob unskilled.
 pub fn npc_aim(attacker: &str) -> u32 {
     match super::raids::raider(attacker) {
@@ -104,7 +115,7 @@ pub fn npc_aim(attacker: &str) -> u32 {
 }
 
 /// The part an NPC of `skill` picks: unskilled blows go to torso and limbs, skilled ones to head, neck and bare parts.
-pub fn aim_part(body: &Body, rng: &mut Rng, skill: u32, damage: Damage, organ_reach: Option<bool>, armour: Option<&Armour>) -> Option<(Kind, Side)> {
+pub fn aim_part(body: &Body, rng: &mut Rng, skill: u32, damage: Damage, organ_reach: Option<bool>, armour: Option<&Armour>, height: Option<f32>) -> Option<(Kind, Side)> {
     let max = super::people::MAX_LEVEL;
     let t = (skill.clamp(1, max) - 1) as f32 / (max - 1) as f32;
     let present: Vec<(usize, f32)> = body
@@ -121,7 +132,7 @@ pub fn aim_part(body: &Body, rng: &mut Rng, skill: u32, damage: Damage, organ_re
                 Kind::Head => 0.02 + 0.40 * t,
                 Kind::Neck => 0.01 + 0.20 * t,
                 _ => return None,
-            };
+            } * height_weight(p.kind, height);
             let bare = armour.is_some_and(|a| guards(a, p.kind, &p.state).next().is_none());
             Some((i, if bare { weight * (1.0 + 2.0 * t) } else { weight }))
         })
@@ -157,7 +168,7 @@ pub fn aimed(body: &Body, rng: &mut Rng, hit: &Hit, kind: HitKind, armour: Optio
         HitKind::Profiled(profile) => (profile.injury, profile.organ_reach),
         HitKind::Instant | HitKind::Diffuse => return None,
     };
-    let part = aim_part(body, rng, skill, damage, organ_reach, armour)?;
+    let part = aim_part(body, rng, skill, damage, organ_reach, armour, hit.height)?;
     Some(Hit { part: Some(part), ..hit.clone() })
 }
 
@@ -170,6 +181,38 @@ pub struct Landed {
     pub death: Option<Death>,
     /// What the gear over the struck part wears.
     pub wear: Option<PartWear>,
+    pub outcome: ArmourOutcome,
+    /// The outer part the blow struck and the injury it made after armour; None for instant and diffuse harm.
+    pub struck: Option<usize>,
+    pub damage: Option<Damage>,
+}
+
+/// How the armour over the struck part took a blow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArmourOutcome {
+    Deflect,
+    Reduce,
+    Penetrate,
+}
+
+/// What the hit debug overlay tells of one blow.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HitReport {
+    pub part: Line,
+    pub organ: Option<Line>,
+    pub damage: Damage,
+    pub armour: ArmourOutcome,
+    /// Health points lost, in vanilla's scale.
+    pub lost: f32,
+}
+
+impl Landed {
+    /// The overlay's account of this blow on `body`; None where no part was struck.
+    pub fn report(&self, body: &Body) -> Option<HitReport> {
+        let line = |i: usize| PartRef::of(body, i).map(part_line);
+        let organ = self.blows.iter().map(|b| b.part).find(|&i| body.parts[i].inside);
+        Some(HitReport { part: line(self.struck?)?, organ: organ.and_then(line), damage: self.damage?, armour: self.outcome, lost: self.dealt })
+    }
 }
 
 /// Durability damage owed by the gear covering one part.
@@ -207,29 +250,38 @@ pub fn apply_hit_kind(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<
 pub(crate) fn apply_hit_profiled(body: &mut Body, rng: &mut Rng, hit: &Hit, armour: Option<&Armour>, cleanliness_factor: f32, kind: HitKind, penetration: f32, depth_mult: f32) -> Landed {
     let mut blows = Vec::new();
     let mut wear = None;
+    let (mut outcome, mut struck, mut injury) = (ArmourOutcome::Penetrate, None, None);
     match kind {
         HitKind::Instant => body.slay(),
         HitKind::Diffuse => blows = body.damage_diffuse_cold(rng, hit.fin * DAMAGE_SCALE, hit.source.rsplit(':').next() == Some("freeze")),
         HitKind::Wound(_) | HitKind::Profiled(_) => {
-            let (mut kind, category, mut bleed, mut pain, organ_reach, spread) = match kind {
-                HitKind::Wound(kind) => (kind, kind.armour_category(), None, None, None, 0.0),
-                HitKind::Profiled(profile) => (profile.injury, profile.armour, profile.bleed, profile.pain, profile.organ_reach, profile.spread),
+            let (mut kind, category, mut bleed, mut pain, organ_reach, spread, mut destroy) = match kind {
+                HitKind::Wound(kind) => (kind, kind.armour_category(), None, None, None, 0.0, 0.0),
+                HitKind::Profiled(profile) => (profile.injury, profile.armour, profile.bleed, profile.pain, profile.organ_reach, profile.spread, profile.destroy),
                 _ => unreachable!(),
             };
             let picked = hit
                 .part
                 .or_else(|| hit.ray.map(|r| (r.part.kind, r.part.side)))
                 .and_then(|(k, s)| body.find(k, s))
-                .unwrap_or_else(|| body.pick_with_organ_reach(rng, kind, organ_reach));
+                .unwrap_or_else(|| body.pick_at_height(rng, kind, organ_reach, hit.height));
             let outer = body.landing(picked);
             let part = &body.parts[outer];
             let (amount, left, worn) = strike(rng, armour, &hit.source, (part.kind, &part.state), category, hit.fin, penetration);
             if left != category {
-                (kind, bleed, pain) = (Damage::Blunt, None, None);
+                (kind, bleed, pain, destroy) = (Damage::Blunt, None, None, 0.0);
             }
             wear = worn;
+            (struck, injury) = (Some(outer), Some(kind));
+            outcome = if amount <= 0.0 {
+                ArmourOutcome::Deflect
+            } else if left != category || amount < hit.fin - 1e-4 {
+                ArmourOutcome::Reduce
+            } else {
+                ArmourOutcome::Penetrate
+            };
             if amount <= 0.0 {
-                return Landed { blows, dealt: 0.0, death: body.death(), wear };
+                return Landed { blows, dealt: 0.0, death: body.death(), wear, outcome, struck, damage: injury };
             }
             let idx = match hit.ray {
                 Some(ray) => body.route_deep_hit(outer, &ray, kind, amount * depth_mult, organ_reach),
@@ -251,7 +303,13 @@ pub(crate) fn apply_hit_profiled(body: &mut Body, rng: &mut Rng, hit: &Hit, armo
             if let Some(p) = parent.filter(|_| parent_amount > 0.0) {
                 blows.push(body.hurt_ctx(p, parent_amount * DAMAGE_SCALE, super::body::Damage::Blunt, ctx));
             }
+            if let Some(first) = blows.first_mut() {
+                body.destroy_or_crack(rng, first, destroy);
+            }
+            if hit.ray.is_some_and(|r| r.burning) && !body.is_missing(outer) {
+                blows.push(body.hurt_ctx(outer, FLAME_BURN * DAMAGE_SCALE, super::body::Damage::Burn, ctx));
+            }
         }
     }
-    Landed { dealt: blows.iter().map(|b| b.damage).sum::<f32>() / DAMAGE_SCALE, death: body.death(), blows, wear }
+    Landed { dealt: blows.iter().map(|b| b.damage).sum::<f32>() / DAMAGE_SCALE, death: body.death(), blows, wear, outcome, struck, damage: injury }
 }

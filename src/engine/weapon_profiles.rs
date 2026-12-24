@@ -336,7 +336,7 @@ mod tests {
     use mod_api::testing::FakeHost;
 
     fn swung(weapon: &str) -> crate::core::Hit {
-        crate::core::Hit { raw: 6.0, fin: 6.0, source: "minecraft:player_attack".into(), weapon: Some(weapon.into()), attacker: Some("minecraft:player".into()), part: None, ray: None, aim: None, from: None }
+        crate::core::Hit { raw: 6.0, fin: 6.0, source: "minecraft:player_attack".into(), weapon: Some(weapon.into()), attacker: Some("minecraft:player".into()), part: None, ray: None, height: None, aim: None, from: None }
     }
 
     #[test]
@@ -657,7 +657,18 @@ mod tests {
             ("minecraft:bee", "bite"),
             ("minecraft:zombie", "blunt"),
             ("minecraft:iron_golem", "blunt"),
-            ("minecraft:creeper", "blunt"),
+            ("minecraft:creeper", "bomb"),
+            ("minecraft:hoglin", "blunt"),
+            ("minecraft:zoglin", "blunt"),
+            ("minecraft:phantom", "bite"),
+            ("minecraft:slime", "blunt"),
+            ("minecraft:magma_cube", "blunt"),
+            ("minecraft:endermite", "bite"),
+            ("minecraft:warden", "blunt"),
+            ("minecraft:goat", "blunt"),
+            ("minecraft:panda", "blunt"),
+            ("minecraft:dolphin", "blunt"),
+            ("minecraft:creaking", "blunt"),
         ] {
             assert_eq!(
                 resolve_entity(entity, &profiles, &bindings, &damage).as_deref(),

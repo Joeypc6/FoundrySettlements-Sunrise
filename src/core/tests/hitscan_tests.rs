@@ -131,6 +131,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Head, Side::Center)),
         ray: None,
+        height: None,
         aim: None,
         from: None,
     };
@@ -147,6 +148,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Torso, Side::Center)),
         ray: None,
+        height: None,
         aim: None,
         from: None,
     };
@@ -166,6 +168,7 @@ fn hitscan_hit_damages_exact_part_and_reduces_only_matching_armor_slot() {
         attacker: Some("minecraft:player".into()),
         part: Some((Kind::Hand, Side::Left)),
         ray: None,
+        height: None,
         aim: None,
         from: None,
     };
@@ -191,6 +194,7 @@ fn missing_struck_part_lands_on_nearest_present_ancestor() {
         attacker: None,
         part: Some((Kind::Hand, Side::Left)),
         ray: None,
+        height: None,
         aim: None,
         from: None,
     };
@@ -275,6 +279,7 @@ fn ray_hit(source: &str, weapon: Option<&str>, raw: f32, ray: HitRay) -> Hit {
         attacker: Some("minecraft:player".into()),
         part: Some((ray.part.kind, ray.part.side)),
         ray: Some(ray),
+        height: None,
         aim: None,
         from: None,
     }
@@ -373,6 +378,8 @@ fn organ_reach_false_missing_organ_prone_pose_and_save_compatibility() {
         pain: None,
         organ_reach: Some(false),
         spread: 0.0,
+        destroy: 0.0,
+        mechanical: 1.0,
     });
     let mut blocked = Body::new();
     let blocked_res = body_armour::apply_hit_kind(&mut blocked, &mut Rng::new(2), &hit, None, 1.0, no_organ, 0.0);
@@ -614,7 +621,7 @@ fn vital_share(skill: u32, armour: Option<&Armour>) -> f32 {
     let mut rng = Rng::new(425);
     let vital = (0..2000)
         .filter(|_| {
-            let (kind, side) = body_armour::aim_part(&body, &mut rng, skill, Damage::Cut, Some(false), armour).unwrap();
+            let (kind, side) = body_armour::aim_part(&body, &mut rng, skill, Damage::Cut, Some(false), armour, None).unwrap();
             assert!(body.find(kind, side).is_some());
             matches!(kind, Kind::Head | Kind::Neck)
         })
@@ -639,7 +646,7 @@ fn skilled_npc_aim_seeks_the_unarmoured_head() {
 fn npc_aim_never_overrides_a_contact_point_or_a_player() {
     let body = Body::new();
     let mut rng = Rng::new(425);
-    let mut hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: None, part: None, ray: None, aim: None, from: None };
+    let mut hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None };
     let cut = HitKind::Wound(Damage::Cut);
     assert_eq!(body_armour::aimed(&body, &mut rng, &hit, cut, None), None);
     hit.aim = Some(body_armour::npc_aim("foundry_settlements:chiefpirate"));

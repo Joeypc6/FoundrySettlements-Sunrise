@@ -20,6 +20,10 @@ pub struct Profile {
     pub pain: Option<f32>,
     pub organ_reach: Option<bool>,
     pub spread: f32,
+    /// Chance that a heavy blow tears off an extremity or cracks another part.
+    pub destroy: f32,
+    /// Damage factor against mechanical bodies (golems).
+    pub mechanical: f32,
 }
 
 impl Profile {
@@ -29,6 +33,8 @@ impl Profile {
             && self.pain.is_none()
             && self.organ_reach.is_none()
             && self.spread == 0.0
+            && self.destroy == 0.0
+            && self.mechanical == 1.0
         {
             HitKind::Wound(self.injury)
         } else {
@@ -50,6 +56,14 @@ struct Row {
     organ_reach: Option<bool>,
     #[serde(default)]
     spread: f32,
+    #[serde(default)]
+    destroy: f32,
+    #[serde(default = "one")]
+    mechanical: f32,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 #[derive(Deserialize)]
@@ -61,6 +75,10 @@ enum Injury {
     Blunt,
     Burn,
     Bite,
+    Scratch,
+    Frostbite,
+    Bomb,
+    Electric,
 }
 
 impl From<Row> for Profile {
@@ -72,6 +90,10 @@ impl From<Row> for Profile {
             Injury::Blunt => Damage::Blunt,
             Injury::Burn => Damage::Burn,
             Injury::Bite => Damage::Bite,
+            Injury::Scratch => Damage::Scratch,
+            Injury::Frostbite => Damage::Frostbite,
+            Injury::Bomb => Damage::Bomb,
+            Injury::Electric => Damage::Electric,
         };
         Self {
             armour: row.armour,
@@ -80,6 +102,8 @@ impl From<Row> for Profile {
             pain: row.pain,
             organ_reach: row.organ_reach,
             spread: row.spread,
+            destroy: row.destroy,
+            mechanical: row.mechanical,
         }
     }
 }
@@ -113,7 +137,7 @@ impl Registry {
             return Err(format!("invalid namespaced damage profile id: {id}"));
         }
         let row: Row = serde_json::from_str(json).map_err(|error| error.to_string())?;
-        if [row.bleed, row.pain]
+        if [row.bleed, row.pain, Some(row.mechanical)]
             .into_iter()
             .flatten()
             .any(|v| !v.is_finite() || v < 0.0)
@@ -122,6 +146,9 @@ impl Registry {
         }
         if !row.spread.is_finite() || !(0.0..=0.5).contains(&row.spread) {
             return Err("spread must be finite and between 0 and 0.5".into());
+        }
+        if !row.destroy.is_finite() || !(0.0..=1.0).contains(&row.destroy) {
+            return Err("destroy must be finite and between 0 and 1".into());
         }
         self.profiles.insert(id.to_owned(), row.into());
         Ok(())

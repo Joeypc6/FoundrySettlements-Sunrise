@@ -296,7 +296,7 @@ fn roster(camp: &Camp) -> Vec<(u128, String)> {
     out
 }
 
-/// First sight of a raider at a third of its health: it dies of it, or lies there.
+/// First sight of a raider at a third of its health, or put down by its body: it dies of it, or lies there.
 fn go_down(camp: &mut Camp, w: &mut dyn World, now: u64) {
     let prisoners = camp.colonists.iter().filter(|c| c.prisoner.is_some()).count();
     let pop = downed_fate::effective_pop(camp.colonists.len() - prisoners, prisoners);
@@ -305,7 +305,7 @@ fn go_down(camp: &mut Camp, w: &mut dyn World, now: u64) {
             continue;
         }
         let Some((health, max)) = w.raider_health(uuid) else { continue };
-        if !prison::is_downed(health, max) {
+        if !(prison::is_downed(health, max) || health > 0.0 && w.raider_body_down(uuid)) {
             continue;
         }
         let fate = if camp.raid_ai.fates.rolled.insert(uuid) {
@@ -356,7 +356,7 @@ fn lie_there(camp: &mut Camp, w: &mut dyn World, now: u64) {
     for down in camp.raid_ai.fates.downed.clone() {
         let carried = camp.raid_ai.fates.carrying.iter().any(|c| c.1 == down.uuid);
         match w.raider_health(down.uuid) {
-            Some((health, max)) if health > 0.0 && !prison::is_downed(health, max) => {
+            Some((health, max)) if health > 0.0 && !prison::is_downed(health, max) && !w.raider_body_down(down.uuid) => {
                 camp.raid_ai.fates.downed.retain(|d| d.uuid != down.uuid);
                 if carried {
                     camp.raid_ai.fates.carrying.retain(|c| c.1 != down.uuid);

@@ -11,7 +11,7 @@ pub const SPILL_CAP: f32 = 9.0;
 const MIN_PORTION: f32 = 1.0;
 
 fn is_wide(kind: Damage) -> bool {
-    matches!(kind, Damage::Blunt | Damage::Burn)
+    matches!(kind, Damage::Blunt | Damage::Burn | Damage::Bomb)
 }
 
 impl Body {
@@ -128,6 +128,7 @@ mod tests {
     fn a_combat_hit_spills() {
         let mut b = Body::new();
         let hit = crate::core::Hit {
+            height: None,
             aim: None,
             raw: 10.0,
             fin: 10.0,

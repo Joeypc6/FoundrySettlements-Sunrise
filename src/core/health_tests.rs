@@ -479,3 +479,22 @@ fn a_dressing_stops_the_drips_until_the_part_is_hurt_again() {
     cow.close_wounds(true, 1);
     assert!(!cow.parts[torso].dressed);
 }
+
+#[test]
+fn a_low_attacker_finds_an_animals_legs_and_a_tall_one_its_head() {
+    let data = shipped();
+    let cow = listed(&data, "minecraft:cow");
+    let struck = |height: Option<f32>| {
+        let (mut head, mut legs) = (0, 0);
+        for seed in 0..2000 {
+            let mut body = CreatureBody::from_creature(&cow, Stage::Adult);
+            let part = body.hit_spread_at(None, 1.0, false, 0.0, height, seed).expect("hit").part;
+            head += u32::from(part == "head" || part == "neck");
+            legs += u32::from(part.contains("leg") || part.contains("foot"));
+        }
+        (head, legs)
+    };
+    let (level, short, tall) = (struck(None), struck(Some(0.5)), struck(Some(1.5)));
+    assert!(short.1 > level.1 && short.0 < level.0, "{short:?} against {level:?}");
+    assert!(tall.0 > level.0 && tall.1 < level.1, "{tall:?} against {level:?}");
+}

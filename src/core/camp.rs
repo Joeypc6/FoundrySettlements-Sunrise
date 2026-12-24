@@ -2713,6 +2713,9 @@ impl Camp {
                 let aimed = super::body_armour::aimed(&c.body, &mut c.body_rng, hit, hit_kind, armour.as_ref());
                 let landed = super::body_armour::apply_hit_kind(&mut c.body, &mut c.body_rng, aimed.as_ref().unwrap_or(hit), armour.as_ref(), 1.0, hit_kind, penetration);
                 let harmed = !landed.blows.is_empty() || matches!(hit_kind, super::body::HitKind::Instant);
+                if let Some(report) = landed.report(&c.body) {
+                    w.hit_report(&report);
+                }
                 if let Some(wear) = landed.wear {
                     self.garments_hit(id, wear.kind, wear.damage);
                     w.wear_armour(id, wear.kind, wear.damage);

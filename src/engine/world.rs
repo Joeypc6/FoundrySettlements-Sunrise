@@ -2614,7 +2614,7 @@ impl World for SunriseWorld<'_, '_> {
         let drop = seen.1 - now_hp;
         *seen = (self.time, now_hp);
         if drop > 0.01 {
-            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, ray: None, aim: None, from: None }]
+            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None }]
         } else {
             Vec::new()
         }
@@ -4490,6 +4490,15 @@ impl World for SunriseWorld<'_, '_> {
     fn raider_hits(&mut self, uuid: u128) -> Vec<crate::core::downed_fate::HitCtx> {
         let host = self.host.borrow();
         super::raid_damage::take_hits(&**host, self.level, uuid)
+    }
+
+    fn hit_report(&mut self, report: &crate::core::body_armour::HitReport) {
+        super::hitscan::debug::report(&mut **self.host.get_mut(), report);
+    }
+
+    fn raider_body_down(&mut self, uuid: u128) -> bool {
+        let level = self.level;
+        super::raid_damage::body_down(&mut **self.host.get_mut(), level, uuid)
     }
 
     fn raider_down(&mut self, uuid: u128, down: bool) {

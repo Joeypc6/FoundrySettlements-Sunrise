@@ -38,6 +38,7 @@ impl Hooks for Mod {
 
     fn entity_tick_post(&self, mut host: HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         engine::animals::entity_tick(&mut host, event);
+        engine::raider_body::ticked(&mut host, event);
     }
 
     fn living_heal(&self, _context: &dyn LoopContext, event: &mut LivingHealEvent<'_>) -> Flow {
@@ -478,6 +479,10 @@ impl Hooks for Mod {
                 ray,
             };
             engine::state::note_hurt(hit);
+            // #218: a faction's colony NPC has no camp body; its blows go to the one saved on the entity.
+            if engine::faction_npcs::colony_npc(victim) {
+                engine::raid_damage::npc_damage_post(level, event, ray);
+            }
         }
         if event.entity > 0 && crate::core::raiders::unit_id(event.kind).is_some() {
             engine::raid_damage::damage_post(level, event);
