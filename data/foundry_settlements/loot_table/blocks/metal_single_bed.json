@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:metal_single_bed",
+          "condition": {
+            "type": "minecraft:match_block",
+            "blocks": "foundry_settlements:metal_single_bed",
+            "state": {
+              "part": "head"
+            }
+          }
+        }
+      ],
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
+    }
+  ],
+  "random_sequence": "foundry_settlements:blocks/metal_single_bed"
+}

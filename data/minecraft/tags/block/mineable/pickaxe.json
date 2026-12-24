@@ -36,6 +36,16 @@
     "foundry_settlements:battery_buffer_hv_1",
     "foundry_settlements:battery_buffer_hv_4",
     "foundry_settlements:battery_buffer_hv_9",
-    "foundry_settlements:battery_buffer_hv_16"
+    "foundry_settlements:battery_buffer_hv_16",
+    "foundry_settlements:stone_single_bed",
+    "foundry_settlements:stone_double_bed_left",
+    "foundry_settlements:stone_double_bed_right",
+    "foundry_settlements:stone_royal_bed_left",
+    "foundry_settlements:stone_royal_bed_right",
+    "foundry_settlements:metal_single_bed",
+    "foundry_settlements:metal_double_bed_left",
+    "foundry_settlements:metal_double_bed_right",
+    "foundry_settlements:metal_royal_bed_left",
+    "foundry_settlements:metal_royal_bed_right"
   ]
 }

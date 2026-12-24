@@ -141,3 +141,37 @@ fn big_animal_beds_are_complete() {
         );
     }
 }
+
+/// #503: the stone and metal frames of the single, double and royal beds, with their items and recipes.
+#[test]
+fn material_beds_are_complete() {
+    for material in ["stone", "metal"] {
+        for (kind, sides) in [
+            ("single_bed", &[""][..]),
+            ("double_bed", &["_left", "_right"]),
+            ("royal_bed", &["_left", "_right"]),
+        ] {
+            let name = format!("{material}_{kind}");
+            for side in sides {
+                block(&format!("{name}{side}"));
+                json(&format!(
+                    "data/foundry_settlements/sunrise/block/{name}{side}.json"
+                ));
+                json(&format!(
+                    "data/foundry_settlements/loot_table/blocks/{name}{side}.json"
+                ));
+            }
+            models_in(&json(&format!(
+                "assets/foundry_settlements/items/{name}.json"
+            )));
+            if sides.len() > 1 {
+                named(&format!("item.foundry_settlements.{name}"));
+            }
+            let recipe = json(&format!("data/foundry_settlements/recipe/{name}.json"));
+            assert_eq!(
+                recipe["result"]["id"],
+                format!("foundry_settlements:{name}")
+            );
+        }
+    }
+}

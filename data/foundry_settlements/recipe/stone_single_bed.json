@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "WG",
+    "SS"
+  ],
+  "key": {
+    "W": "minecraft:white_wool",
+    "G": "minecraft:green_wool",
+    "S": "minecraft:stone"
+  },
+  "result": {
+    "id": "foundry_settlements:stone_single_bed",
+    "count": 1
+  }
+}

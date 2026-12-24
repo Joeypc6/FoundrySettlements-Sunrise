@@ -264,6 +264,8 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         recreation::CHAIR,
         prison::PRISONER_COT,
         "foundry_settlements:single_bed",
+        "foundry_settlements:stone_single_bed",
+        "foundry_settlements:metal_single_bed",
         super::beds::HOSPITAL_BED,
         "foundry_settlements:sleeping_spot",
         "foundry_settlements:bedroll",
