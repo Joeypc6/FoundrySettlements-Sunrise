@@ -4,6 +4,8 @@
 use super::camp::{Camp, block_of};
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::camp::ZoneKind;
+use super::craft_permission::Station;
+use super::recipes::jobs::StepKind;
 use super::{BlockView, Counts, Pos, Reason, Recipe, Slot, ToolKind, Work, World, manhattan, nutrition};
 
 /// Animals hunters take (vanilla meat animals).
@@ -130,7 +132,7 @@ impl Camp {
         }
         let stock = self.stock_all(w);
         self.plan_tailoring(w, &stock, board);
-        self.plan_crafting(w, &stock, board);
+        self.plan_crafting(w, &stock);
         self.plan_art(w, &stock, board);
         self.plan_sculpt(w, board);
         self.plan_fabricate(w, &stock, board);
@@ -296,7 +298,7 @@ impl Camp {
     /// Planks from logs, sticks from planks, torches from coal and sticks: only what build orders, the
     /// camp's stock targets and wanted tools are short of (a crafter never turns stock nobody asked
     /// for into something else). Torches short ask for sticks, sticks short ask for planks.
-    fn plan_crafting(&self, w: &dyn World, stock: &Counts, board: &mut Vec<Job>) {
+    fn plan_crafting(&mut self, w: &dyn World, stock: &Counts) {
         let Some(at) = self.bench(Work::Craft) else { return };
         let mut demand = self.rt.build_need.clone();
         for (item, n) in &self.rt.needs {
@@ -317,7 +319,7 @@ impl Camp {
             *demand.entry("minecraft:stick".into()).or_default() += times;
             if let (Some(coal), true) = (coal, can > 0) {
                 if let Some(recipe) = w.recipe("crafting", &[coal, "minecraft:stick"], 1).filter(|r| r.count > 0) {
-                    board.push(Job { key: JobKey::Make { item: recipe.output.clone() }, at, urgent: false, detail: Detail::Prepare { recipe, times: can } });
+                    self.start_bench_craft(w, at, recipe, can);
                 }
             }
         }
@@ -332,7 +334,7 @@ impl Camp {
             *demand.entry(wood.clone()).or_default() += 2 * times;
             if can > 0 {
                 if let Some(recipe) = w.recipe("crafting", &[wood.as_str(), wood.as_str()], 1).filter(|r| r.count > 0) {
-                    board.push(Job { key: JobKey::Make { item: recipe.output.clone() }, at, urgent: false, detail: Detail::Prepare { recipe, times: can } });
+                    self.start_bench_craft(w, at, recipe, can);
                 }
             }
         }
@@ -342,9 +344,18 @@ impl Camp {
             let log = format!("{}_log", wood.trim_end_matches("_planks"));
             let times = n.div_ceil(4).min(4).min(spare(&demand, &log));
             if let Some(recipe) = w.recipe("crafting", &[log.as_str()], 1).filter(|r| r.output == wood && times > 0) {
-                board.push(Job { key: JobKey::Make { item: wood.clone() }, at, urgent: false, detail: Detail::Prepare { recipe, times } });
+                self.start_bench_craft(w, at, recipe, times);
             }
         }
+    }
+
+    /// A crafter's own job at the bench, unless one already makes this.
+    fn start_bench_craft(&mut self, w: &dyn World, bench: Pos, recipe: Recipe, times: u32) {
+        if self.craft_jobs.iter().any(|j| j.item == recipe.output) {
+            return;
+        }
+        let key = JobKey::Make { item: recipe.output.clone() };
+        self.start_direct_craft(w, vec![StepKind::Direct { key, station: Station::Table, spot: Some(bench), recipe, times, tool: false }]);
     }
 
     /// One work of art at a time, on open ground around the camp's centre, up to a few per colonist.

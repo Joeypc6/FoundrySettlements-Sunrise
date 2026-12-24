@@ -4,6 +4,8 @@
 
 use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE, Medicine};
 use super::camp::{Camp, TaskKind, ZoneKind, block_of};
+use super::craft_permission::{Answer, Station};
+use super::recipes::jobs::StepKind;
 use super::dig_time::break_rule;
 use super::jobs::{Action, BlockOrder, BlockOrderKind, Detail, Job, JobKey, Stage, dig_ticks, dig_tool};
 use super::permissions::Action as Perm;
@@ -416,8 +418,8 @@ impl Camp {
         self.plan_mines(w, board);
         self.plan_block_orders(w, board);
         self.plan_smithing(w, board);
-        self.plan_fletching(w, board);
-        self.plan_permitted_crafts(w, board);
+        self.plan_fletching(w);
+        self.plan_permitted_crafts(w);
         self.plan_craft_jobs(w, board);
         self.plan_loom_orders(w, board);
         self.plan_arcana_orders(w, board);
@@ -440,11 +442,13 @@ impl Camp {
         self.plan_machines(w, board);
         self.plan_machine_runs(w, board);
         self.plan_couriers(w, board);
-        self.plan_materials(w, board);
+        self.plan_materials(w);
         self.plan_collecting(w, board);
         self.plan_chores(w, board);
         self.plan_heating(w, board);
         self.plan_freezer(w, board);
+        // Last, so steps the chores have just started are on this board.
+        self.plan_direct_crafts(w, board);
     }
 
     /// Things lying about the camp (a fallen colonist's gear, drops) go to the stockpile.
@@ -468,24 +472,31 @@ impl Camp {
 
     /// Timber frame and shingles the orders need beyond what's made: builders craft them from stock
     /// (2x2 grids, no table), by the game's own recipe.
-    fn plan_materials(&self, w: &dyn World, board: &mut Vec<Job>) {
-        let Some(&at) = self.rt.stockpiles.first() else { return };
-        for (item, &need) in &self.rt.made_need {
-            let Some(grid) = super::blueprint::made(item) else { continue };
-            let carried: u32 = self.colonists.iter().map(|c| w.cargo(c.id).get(item).copied().unwrap_or(0)).sum();
-            let staged: u32 = self.orders.iter().filter(|o| !o.done).filter_map(|o| o.staging).map(|s| w.container(s).unwrap_or_default().get(item).copied().unwrap_or(0)).sum();
-            let short = need.saturating_sub(self.stock(w, item) + carried + staged);
+    fn plan_materials(&mut self, w: &dyn World) {
+        if self.rt.stockpiles.is_empty() {
+            return;
+        }
+        let needed: Vec<(String, u32)> = self.rt.made_need.iter().map(|(item, n)| (item.clone(), *n)).collect();
+        for (item, need) in needed {
+            let Some(grid) = super::blueprint::made(&item) else { continue };
+            if self.craft_jobs.iter().any(|j| j.item == item) {
+                continue;
+            }
+            let carried: u32 = self.colonists.iter().map(|c| w.cargo(c.id).get(&item).copied().unwrap_or(0)).sum();
+            let staged: u32 = self.orders.iter().filter(|o| !o.done).filter_map(|o| o.staging).map(|s| w.container(s).unwrap_or_default().get(&item).copied().unwrap_or(0)).sum();
+            let short = need.saturating_sub(self.stock(w, &item) + carried + staged);
             if short == 0 {
                 continue;
             }
-            let Some(recipe) = w.recipe("crafting", grid, 2).filter(|r| r.output == *item && r.count > 0) else { continue };
+            let Some(recipe) = w.recipe("crafting", grid, 2).filter(|r| r.output == item && r.count > 0) else { continue };
             // Up to eight crafts a trip, as many as the stock allows.
             let wanted = short.div_ceil(recipe.count).min(8);
             let times = recipe.inputs.iter().map(|(i, n)| self.stock(w, i) / (*n).max(1)).min().unwrap_or(0).min(wanted);
             if times == 0 {
                 continue;
             }
-            board.push(Job { key: JobKey::Prepare { item: item.clone() }, at, urgent: false, detail: Detail::Prepare { recipe, times } });
+            let key = JobKey::Prepare { item };
+            self.start_direct_craft(w, vec![StepKind::Direct { key, station: Station::Hand, spot: None, recipe, times, tool: false }]);
         }
     }
 
@@ -725,20 +736,41 @@ impl Camp {
                 }
             }
         }
-        // Tools the camp asked for and doesn't have: craft them at a table.
-        let Some(&table) = self.rt.tables.first() else { return };
+        self.plan_table_crafts(w);
+    }
+
+    /// One craft job for a tool or weapon made at the table and kept by its maker.
+    fn start_table_craft(&mut self, w: &dyn World, recipe: super::Recipe) {
+        if recipe.count == 0 || self.crafting.answer(&recipe.output) == Some(Answer::Refused) || self.craft_jobs.iter().any(|j| j.item == recipe.output) {
+            return;
+        }
+        let key = JobKey::Craft { item: recipe.output.clone() };
+        self.start_direct_craft(w, vec![StepKind::Direct { key, station: Station::Table, spot: None, recipe, times: 1, tool: true }]);
+    }
+
+    /// Tools the camp asked for and doesn't have, and weapons for unarmed guards.
+    fn plan_table_crafts(&mut self, w: &dyn World) {
+        if self.rt.tables.is_empty() {
+            return;
+        }
         let wanted: Vec<ToolKind> = self.rt.tool_demand.iter().filter(|(_, n)| **n > 0).map(|(k, _)| *k).collect();
         for kind in wanted {
             let in_stock = self.rt.stockpiles.iter().any(|&p| w.container(p).unwrap_or_default().keys().any(|k| kind.matches(k)));
             if in_stock {
                 self.rt.tool_demand.remove(&kind);
+                self.drop_idle_direct(|j| kind.matches(&j.item));
+                continue;
+            }
+            // An order for this kind of tool comes first.
+            if self.craft_jobs.iter().any(|j| !j.direct() && kind.matches(&j.item)) {
+                self.drop_idle_direct(|j| kind.matches(&j.item));
                 continue;
             }
             if self.craft_jobs.iter().any(|j| kind.matches(&j.item)) {
                 continue;
             }
             if let Some(recipe) = self.tool_recipe(w, kind) {
-                board.push(Job { key: JobKey::Craft { item: recipe.output.clone() }, at: table, urgent: false, detail: Detail::Craft { recipe } });
+                self.start_table_craft(w, recipe);
             }
         }
         let unarmed = self.colonists.iter().filter(|c| {
@@ -747,7 +779,10 @@ impl Camp {
                 && !w.equipment(c.id).get(&Slot::MainHand).is_some_and(|item| super::camp::melee_rank(w, item).is_some())
                 && !w.cargo(c.id).keys().any(|item| super::camp::melee_rank(w, item).is_some())
         }).count() as u32;
-        if unarmed == 0 { return; }
+        if unarmed == 0 {
+            self.drop_idle_direct(|j| w.registered_melee_rank(&j.item).is_some());
+            return;
+        }
         let stored: u32 = self.rt.stockpiles.iter().copied()
             .filter(|p| self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)))
             .flat_map(|p| w.container(p).unwrap_or_default().into_keys().map(move |item| (p, item)))
@@ -756,7 +791,14 @@ impl Camp {
         let carried: u32 = self.colonists.iter().filter(|c| !c.guards()).flat_map(|c| w.cargo(c.id))
             .filter(|(item, _)| super::camp::melee_rank(w, item).is_some()).map(|(_, n)| n).sum();
         let making = self.rt.claims.keys().filter(|key| matches!(key, JobKey::Craft { item } if w.registered_melee_rank(item).is_some())).count() as u32;
-        if unarmed <= stored.saturating_add(carried).saturating_add(making) { return; }
+        if unarmed <= stored.saturating_add(carried).saturating_add(making) {
+            self.drop_idle_direct(|j| w.registered_melee_rank(&j.item).is_some());
+            return;
+        }
+        // In a fight a weapon comes before materials set aside for work nobody is doing.
+        if !self.rt.threats.is_empty() && self.drop_unworked_direct() {
+            self.hold_craft_stock(w);
+        }
         let recipe = w.melee_recipes().into_iter().filter(|recipe| recipe.count > 0 && !recipe.inputs.is_empty())
             .filter(|recipe| recipe.inputs.iter().all(|(item, n)| {
                 self.rt.stockpiles.iter().copied().filter(|p| self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)))
@@ -766,10 +808,7 @@ impl Camp {
             .filter_map(|recipe| super::camp::melee_rank(w, &recipe.output).map(|rank| (rank, recipe)))
             .max_by_key(|(rank, _)| *rank).map(|(_, recipe)| recipe);
         if let Some(recipe) = recipe {
-            let key = JobKey::Craft { item: recipe.output.clone() };
-            if !board.iter().any(|job| job.key == key) {
-                board.push(Job { key, at: table, urgent: false, detail: Detail::Craft { recipe } });
-            }
+            self.start_table_craft(w, recipe);
         }
     }
 
@@ -948,6 +987,59 @@ impl Camp {
         }
     }
 
+    /// Fetches the inputs and crafts once at `at`; the product stays with the worker.
+    pub(crate) fn stage_table_craft(&self, w: &dyn World, recipe: &super::Recipe, at: Pos, cargo: &Counts, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>) -> Result<(), Reason> {
+        if self.work_spot_blocked(w, at) {
+            return Err(Reason::WorkSpotBlocked);
+        }
+        for (item, n) in &recipe.inputs {
+            self.fetch(w, item, *n, at, cargo, stages, reserved)?;
+        }
+        stages.push(Stage::timed(at, Action::Craft { recipe: recipe.clone() }, w.material_data().work_ticks(&recipe.inputs, 40)));
+        Ok(())
+    }
+
+    /// Fetches, crafts `times` and stores the output, or hands the input to a machine; returns where it ends.
+    pub(crate) fn stage_prepare(&self, w: &dyn World, i: usize, key: &JobKey, at: Pos, (recipe, times): (&super::Recipe, u32), cargo: &Counts, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>) -> Result<Pos, Reason> {
+        if self.work_spot_blocked(w, at) {
+            return Err(Reason::WorkSpotBlocked);
+        }
+        // Sewing is done beside the station, not in it; no room: nothing is fetched.
+        let spot = if matches!(key, JobKey::Sew { .. } | JobKey::SewOrder { .. }) { self.stand_at_bench(w, i, at)? } else { at };
+        let unchanged = matches!(recipe.execution, Some(super::RecipeExecution::Looming(_) | super::RecipeExecution::Enchanting(_))).then_some(&recipe.output);
+        let worn = matches!(recipe.execution, Some(super::RecipeExecution::Smithing(super::SmithRecipe { upgrade: false, .. }))).then_some(&recipe.output);
+        for (item, n) in &recipe.inputs {
+            if worn == Some(item) {
+                self.fetch_worn(w, self.colonists[i].id, item, at, stages, reserved)?;
+            } else if unchanged == Some(item) {
+                self.fetch_plain(w, self.colonists[i].id, item, n * times, at, stages, reserved)?;
+            } else {
+                self.fetch(w, item, n * times, at, cargo, stages, reserved)?;
+            }
+        }
+        if self.takes_handoff(w, at, recipe) {
+            let (input, _) = &recipe.inputs[0];
+            // Face::Side: a craft handoff must not count down the player's furnace order.
+            stages.push(Stage::timed(at, Action::Put { to: at, face: Face::Side, item: input.clone(), count: times }, 10));
+            return Ok(at);
+        }
+        let ticks = match recipe.execution {
+            Some(super::RecipeExecution::Smithing(_)) => 10,
+            _ => w.material_data().work_ticks(&recipe.inputs, 10),
+        };
+        for _ in 0..times {
+            stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, ticks));
+        }
+        let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
+        stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));
+        if let Some(super::RecipeExecution::Looming(step)) = &recipe.execution {
+            for kept in step.kept_items() {
+                stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: kept.to_owned(), count: times }));
+            }
+        }
+        Ok(dest)
+    }
+
     /// Adds stages that take `n` of `item` from stock unless the colonist carries enough.
     pub(crate) fn fetch(&self, w: &dyn World, item: &str, n: u32, near: Pos, cargo: &Counts, stages: &mut Vec<Stage>, reserved: &mut Vec<(Pos, String, u32)>) -> Result<(), Reason> {
         let have = cargo.get(item).copied().unwrap_or(0);
@@ -1040,52 +1132,8 @@ impl Camp {
                 }
                 stages.push(Stage::timed(at, Action::Put { to: at, face: Face::Up, item: ore.clone(), count: n }, 10));
             }
-            Detail::Craft { recipe } => {
-                if self.work_spot_blocked(w, at) {
-                    return Err(Reason::WorkSpotBlocked);
-                }
-                for (item, n) in &recipe.inputs {
-                    self.fetch(w, item, *n, at, cargo, stages, reserved)?;
-                }
-                stages.push(Stage::timed(at, Action::Craft { recipe: recipe.clone() }, w.material_data().work_ticks(&recipe.inputs, 40)));
-            }
             Detail::Prepare { recipe, times } => {
-                if self.work_spot_blocked(w, at) {
-                    return Err(Reason::WorkSpotBlocked);
-                }
-                // Sewing is done beside the station, not in it; no room: nothing is fetched.
-                let spot = if matches!(job.key, JobKey::Sew { .. } | JobKey::SewOrder { .. }) { self.stand_at_bench(w, i, at)? } else { at };
-                let unchanged = matches!(recipe.execution, Some(super::RecipeExecution::Looming(_) | super::RecipeExecution::Enchanting(_))).then_some(&recipe.output);
-                let worn = matches!(recipe.execution, Some(super::RecipeExecution::Smithing(super::SmithRecipe { upgrade: false, .. }))).then_some(&recipe.output);
-                for (item, n) in &recipe.inputs {
-                    if worn == Some(item) {
-                        self.fetch_worn(w, self.colonists[i].id, item, at, stages, reserved)?;
-                    } else if unchanged == Some(item) {
-                        self.fetch_plain(w, self.colonists[i].id, item, n * times, at, stages, reserved)?;
-                    } else {
-                        self.fetch(w, item, n * times, at, cargo, stages, reserved)?;
-                    }
-                }
-                if self.takes_handoff(w, at, recipe) {
-                    let (input, _) = &recipe.inputs[0];
-                    // Face::Side: a craft handoff must not count down the player's furnace order.
-                    stages.push(Stage::timed(at, Action::Put { to: at, face: Face::Side, item: input.clone(), count: *times }, 10));
-                    return Ok(());
-                }
-                let ticks = match recipe.execution {
-                    Some(super::RecipeExecution::Smithing(_)) => 10,
-                    _ => w.material_data().work_ticks(&recipe.inputs, 10),
-                };
-                for _ in 0..*times {
-                    stages.push(Stage::timed(spot, Action::Craft { recipe: recipe.clone() }, ticks));
-                }
-                let dest = self.rt.stockpiles.iter().copied().filter(|p| !self.hive_hides(*p)).min_by_key(|p| manhattan(*p, at)).ok_or(Reason::NoStorageSpace)?;
-                stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: recipe.output.clone(), count: recipe.count * times }));
-                if let Some(super::RecipeExecution::Looming(step)) = &recipe.execution {
-                    for kept in step.kept_items() {
-                        stages.push(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: kept.to_owned(), count: *times }));
-                    }
-                }
+                self.stage_prepare(w, i, &job.key, at, (recipe, *times), cargo, stages, reserved)?;
             }
             Detail::Defend { .. } => {
                 let JobKey::Defend { target } = job.key else { return Err(Reason::Refused("not a fight".into())) };
@@ -1182,7 +1230,7 @@ impl Camp {
                 self.rt.craft_acting = None;
                 staged?;
             }
-            Detail::CraftStep { job, step, .. } => self.stage_craft_step(w, (*job, *step), at, cargo, stages, reserved)?,
+            Detail::CraftStep { job, step, .. } => self.stage_craft_step(i, w, (*job, *step), at, cargo, stages, reserved)?,
             Detail::MachineLoad { item, face, count } | Detail::MachineUnload { item, face, count } => {
                 let (JobKey::MachineLoad { machine } | JobKey::MachineUnload { machine }) = job.key else {
                     return Err(Reason::Refused("no machine".into()));

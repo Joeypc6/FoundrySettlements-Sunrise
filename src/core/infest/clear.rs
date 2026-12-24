@@ -205,7 +205,7 @@ pub(crate) fn lacking(camp: &Camp, c: &Colonist, j: &Job, w: &dyn World) -> bool
         return false;
     }
     let cargo = w.cargo(c.id);
-    needs(j, w).iter().any(|item| held.contains_key(*item) && !cargo.contains_key(*item))
+    needs(camp, j, w).iter().any(|item| held.contains_key(*item) && !cargo.contains_key(*item))
         || job_tool(&j.detail).is_some_and(|kind| {
             // An ore names its shortage by the tier it needs.
             let tier = match j.detail {
@@ -220,7 +220,7 @@ pub(crate) fn lacking(camp: &Camp, c: &Colonist, j: &Job, w: &dyn World) -> bool
 }
 
 /// What staging `j` takes from stock by name.
-fn needs<'a>(j: &'a Job, w: &dyn World) -> Vec<&'a str> {
+fn needs<'a>(camp: &'a Camp, j: &'a Job, w: &dyn World) -> Vec<&'a str> {
     let inside = |item: &str| w.container(j.at).is_some_and(|c| c.contains_key(item));
     match &j.detail {
         Detail::Place { item, .. }
@@ -247,7 +247,8 @@ fn needs<'a>(j: &'a Job, w: &dyn World) -> Vec<&'a str> {
             }
             all
         }
-        Detail::Craft { recipe } | Detail::Decorate { recipe } | Detail::Prepare { recipe, .. } => recipe.inputs.iter().map(|(item, _)| item.as_str()).collect(),
+        Detail::Decorate { recipe } | Detail::Prepare { recipe, .. } => recipe.inputs.iter().map(|(item, _)| item.as_str()).collect(),
+        Detail::CraftStep { job, step, .. } => camp.craft_jobs.iter().find(|c| c.id == *job).and_then(|c| c.steps.get(*step as usize)).map_or_else(Vec::new, |s| s.inputs.iter().map(|(item, _)| item.as_str()).collect()),
         _ => Vec::new(),
     }
 }

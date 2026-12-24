@@ -2396,6 +2396,7 @@ fn smithing_registered_weapon_requires_demand_and_available_inputs() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     camp.colonists[0].hired = Some(Work::Guard);
+    camp.research.grant("Metallurgy");
     camp.rt.tables.push([0, 64, 1]);
     camp.rt.stockpiles = vec![STOCK];
     m.melee_recipes.push(Recipe { inputs: vec![("test:bronze".into(), 2)], output: "test:bronze_blade".into(), count: 1, execution: None });

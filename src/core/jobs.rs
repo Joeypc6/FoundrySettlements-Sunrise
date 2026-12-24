@@ -285,7 +285,6 @@ pub enum Detail {
     Dig { tool: ToolKind, ticks: u32 },
     SmeltLoad { ore: String, fuel: String, blast: bool },
     SmeltUnload { output: String, count: u32 },
-    Craft { recipe: Recipe },
     /// Craft `recipe` `times` times from stock and store the output.
     Prepare { recipe: Recipe, times: u32 },
     Defend { kind: String, pos: Pos },
