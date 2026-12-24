@@ -1,0 +1,118 @@
+# Power grid proof (#432, #148), dot-sourced by the maintainer's game driver in -Mode scenario. The automated form
+# of ../recipes/power-432.md: grid, overvoltage, too many amps, cut cable and Electrician repair. Fresh creative
+# superflat world, English locale.
+
+$evidence = Join-Path $PSScriptRoot '../evidence/power'
+New-Item -ItemType Directory -Force $evidence | Out-Null
+$checks = [ordered]@{}
+
+function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
+function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
+function Is-Block([string] $pos, [string] $state) {
+    try { ((Cmd "execute if block $pos $state").chat -join ' ') -match 'Test passed' } catch { $false }
+}
+function Fuel([string] $pos) {
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:coal 4' | Out-Null
+    $p = $pos -split ' '
+    Go ([double] $p[0] + 0.5) 100 ([double] $p[2] - 1.5) 0 45
+    Ctl wait 10 | Out-Null
+    Ctl interact $p[0] $p[1] $p[2] up | Out-Null
+    Ctl wait 10 | Out-Null
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+}
+function Wait-Block([string] $pos, [string] $state, [int] $polls = 60) {
+    foreach ($poll in 1..$polls) {
+        if (Is-Block $pos $state) { return $true }
+        Ctl wait 20 | Out-Null
+    }
+    $false
+}
+function Burnt-Count([string[]] $cells) { $n = 0; foreach ($c in $cells) { if (Is-Block $c 'foundry_settlements:burnt_cable') { $n++ } }; $n }
+function Power-Tab([string] $label) {
+    Note (Say 'foundry hall')
+    Ctl wait 10 | Out-Null
+    try { Ctl click-button 'Power' | Out-Null } catch { Note "Power tab: $_" }
+    Ctl wait 20 | Out-Null
+    Evidence-Shot $label
+    try { Ctl key escape tap | Out-Null } catch { Note "close: $_" }
+    Ctl wait 10 | Out-Null
+}
+
+foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'time set 1000', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative') { Try-Cmd $c }
+Cmd 'tp @s 0 101 8' | Out-Null
+Ctl wait 40 | Out-Null
+Try-Cmd 'fill -8 100 -8 16 106 20 minecraft:air'
+Try-Cmd 'fill -8 99 -8 16 99 20 minecraft:stone'
+Go 0.5 100 8.5 0 0
+Say 'foundry found Power' | Out-Null
+$joined = Say 'foundry recruit'
+if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+$worker = $Matches[1]
+Note (Say "foundry hire $worker electrician")
+Cmd 'setblock 4 100 8 minecraft:chest' | Out-Null
+Say 'foundry zone stockpile 3 100 7 5 100 9' | Out-Null
+Cmd 'item replace block 4 100 8 container.0 with foundry_settlements:tin_cable_4x 8' | Out-Null
+Cmd 'item replace block 4 100 8 container.1 with foundry_settlements:tin_cable_1x 8' | Out-Null
+
+# Proof 1: MV generator, copper, transformer, 7 tin cables, freezer and two lights.
+Cmd 'setblock 0 100 0 foundry_settlements:combustion_generator_mv[facing=east]' | Out-Null
+Cmd 'fill 1 100 0 3 100 0 foundry_settlements:copper_cable_1x' | Out-Null
+Cmd 'setblock 4 100 0 foundry_settlements:transformer_lv_mv[facing=west]' | Out-Null
+Cmd 'fill 5 100 0 11 100 0 foundry_settlements:tin_cable_4x' | Out-Null
+Cmd 'setblock 12 100 0 foundry_settlements:electric_freezer' | Out-Null
+Cmd 'setblock 10 100 1 foundry_settlements:electric_light' | Out-Null
+Cmd 'setblock 11 100 1 foundry_settlements:electric_light' | Out-Null
+Fuel '0 100 0'
+$checks['grid lights on'] = (Wait-Block '10 100 1' 'foundry_settlements:electric_light[lit=true]') -and (Is-Block '11 100 1' 'foundry_settlements:electric_light[lit=true]')
+$checks['grid has no burnt cables'] = (Burnt-Count @('1 100 0', '2 100 0', '3 100 0', '5 100 0', '8 100 0', '11 100 0')) -eq 0
+Go 6.5 105 -6.5 0 40
+Evidence-Shot '10-grid'
+Power-Tab '11-power-tab'
+
+# Proof 4: cut a tin cable; the Electrician lays a new one from the chest.
+Cmd 'setblock 8 100 0 minecraft:air' | Out-Null
+$checks['cut cable puts the lights out'] = Wait-Block '10 100 1' 'foundry_settlements:electric_light[lit=false]' 30
+Power-Tab '40-cut-warning'
+$checks['electrician replaces the cut cable'] = Wait-Block '8 100 0' 'foundry_settlements:tin_cable_4x' 90
+$checks['lights back'] = Wait-Block '10 100 1' 'foundry_settlements:electric_light[lit=true]' 30
+
+# Proof 2: MV straight into LV tin cable.
+Cmd 'setblock 0 100 4 foundry_settlements:combustion_generator_mv[facing=east]' | Out-Null
+Cmd 'fill 1 100 4 2 100 4 foundry_settlements:tin_cable_1x' | Out-Null
+Cmd 'setblock 3 100 4 foundry_settlements:electric_light' | Out-Null
+Fuel '0 100 4'
+Ctl wait 60 | Out-Null
+$checks['overvoltage burns a cable'] = (Burnt-Count @('1 100 4', '2 100 4')) -ge 1
+Go 1.5 103 1.5 0 45
+Evidence-Shot '20-overvoltage'
+Cmd 'setblock 0 100 4 minecraft:air' | Out-Null
+$repaired = $false
+foreach ($poll in 1..90) {
+    if ((Burnt-Count @('1 100 4', '2 100 4')) -eq 0) { $repaired = $true; break }
+    Ctl wait 20 | Out-Null
+}
+$checks['electrician replaces the burnt cable'] = $repaired
+
+# Proof 3: two LV generators into one 1x tin line.
+Cmd 'setblock 0 100 12 foundry_settlements:combustion_generator_lv[facing=east]' | Out-Null
+Cmd 'setblock 1 100 11 foundry_settlements:combustion_generator_lv[facing=south]' | Out-Null
+Cmd 'fill 1 100 12 3 100 12 foundry_settlements:tin_cable_1x' | Out-Null
+Cmd 'setblock 4 100 12 foundry_settlements:electric_freezer' | Out-Null
+Cmd 'setblock 3 100 13 foundry_settlements:electric_light' | Out-Null
+Fuel '0 100 12'
+Fuel '1 100 11'
+Ctl wait 100 | Out-Null
+$checks['too many amps burns a cable'] = (Burnt-Count @('1 100 12', '2 100 12', '3 100 12')) -ge 1
+Go 2.5 103 9.5 0 45
+Evidence-Shot '30-over-amps'
+Cmd 'setblock 1 100 11 minecraft:air' | Out-Null
+$repaired = $false
+foreach ($poll in 1..90) {
+    if ((Burnt-Count @('1 100 12', '2 100 12', '3 100 12')) -eq 0) { $repaired = $true; break }
+    Ctl wait 20 | Out-Null
+}
+$checks['electrician replaces the over-amped cable'] = $repaired
+
+foreach ($k in $checks.Keys) { Note ("POWER $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+# Check by eye: 11-power-tab shows MV/LV lines, Stored and "No warnings"; 40-cut-warning the waiting Electrician line.
+# The #148 live-wire and Build-menu checks stay manual (end of ../recipes/power-432.md).
