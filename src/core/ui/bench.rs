@@ -31,11 +31,11 @@ fn click_of(def: &Product) -> Click {
 
 /// A part's efficiency, or a medicine's potency; nothing for other products.
 fn percent(def: &Product) -> Txt {
-    if def.id == fabrication::SILVER_TILE || def.id == SERUM_ITEM {
-        return Txt::lit(String::new());
-    }
-    let share = bionics::efficiency_of(def.id).unwrap_or_else(|| Medicine::of_item(def.item()).potency());
-    Txt::lit(format!("{:.0}%", share * 100.0))
+    let share = bionics::efficiency_of(def.id).or_else(|| match Medicine::of_item(def.item()) {
+        Medicine::None => None,
+        medicine => Some(medicine.potency()),
+    });
+    Txt::lit(share.map_or_else(String::new, |share| format!("{:.0}%", share * 100.0)))
 }
 
 pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
