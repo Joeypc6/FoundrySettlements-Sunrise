@@ -169,6 +169,7 @@ pub mod jail;
 pub mod journal;
 pub mod dig_time;
 pub mod jobs;
+pub mod live_wires;
 pub mod lights;
 pub mod line;
 pub mod medical_policy;
@@ -303,6 +304,9 @@ mod river_flood_tests;
 #[cfg(test)]
 #[path = "tests/lava_flow_tests.rs"]
 mod lava_flow_tests;
+#[cfg(test)]
+#[path = "tests/cable_safety_tests.rs"]
+mod cable_safety_tests;
 #[cfg(test)]
 mod tests;
 

@@ -776,6 +776,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             state::save(host, state);
         }
     });
+    // #148: outside the state lock, since hurting fires hooks
+    power::shock_tick(host, level, time);
     horse_nav::tick(host, level, time);
     build_contribution::publish(host, time);
     mobs::cure::drain(host, level, time);

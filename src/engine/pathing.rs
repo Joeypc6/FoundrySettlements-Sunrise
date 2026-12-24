@@ -21,6 +21,8 @@ struct Follow {
     /// The goal a swim was last planned to, so it is not searched again every tick.
     crossing: Option<Pos>,
     iron: super::iron_doors::IronWork,
+    /// The live-wire generation the path was planned at.
+    live_seen: u64,
 }
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
@@ -91,6 +93,11 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     let mut follow = follows(|m| m.remove(&entity)).unwrap_or_default();
     follow.sprint_managed |= sprint.is_some();
     follow.cautious = cautious;
+    let live = super::power::live_generation();
+    if follow.live_seen != live {
+        follow.live_seen = live;
+        follow.walker.repath();
+    }
     if entity.is_in_water(&*host) == Some(true) {
         let water = |p| super::fire::is_water(&*host, level, p);
         let feet = at.map(|n| n.floor() as i32);
@@ -431,7 +438,13 @@ pub(super) fn cell(host: &dyn Host, level: LevelRef, p: Pos) -> Cell {
         _ => vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
     };
     let cell = Cell::of(id, open, &boxes);
-    if controlled { Cell { kind: Kind::Iron, shut: true, ..cell } } else { cell }
+    if controlled {
+        Cell { kind: Kind::Iron, shut: true, ..cell }
+    } else if crate::core::live_wires::is_bare_wire(id) && super::power::live_wire_at(p) {
+        Cell { kind: Kind::Live, ..cell }
+    } else {
+        cell
+    }
 }
 
 pub(super) fn reachable(host: &dyn Host, level: LevelRef, at: Vec3, goal: Pos, traversal: Traversal) -> bool {
