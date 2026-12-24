@@ -140,21 +140,9 @@ $worn = (Cmd "data get entity $(Sel $ada) equipment.head").chat -join ' '
 Note $worn
 $checks['the helmet is worn'] = $worn -match 'damage"?: [1-9]'
 
-# Depth and spread need a harder blow: at this softening a bolt still cannot destroy an organ, and a blunt blow
-# still carries enough to the torso.
-Try-Cmd "effect clear $(Sel $ada)"
-Try-Cmd "effect give $(Sel $ada) minecraft:resistance 900 1 true"
-
-# 3. Depth: a bolt in the bare torso reaches the heart or a lung. A miss of all fifteen fails the check.
-$deep = $false
-foreach ($n in 1..15) {
-    Heal $ada
-    if (Blows { Shoot-Crossbow $at 0.0 1.32 } | Where-Object { $_ -match '(?i)organ: [^)]*(heart|lung)' }) { $deep = $true; break }
-}
-$checks['a bolt in the torso reaches the heart or a lung'] = $deep
-
 # Spread: one mace blow on the left foot also bruises the leg it hangs on (an arm has no parent part).
 $spread = $false
+# Unsoftened from here, so that the leg's share is at least one health.
 Try-Cmd "effect clear $(Sel $ada)"
 Go 0.5 100 2.5 0 0
 Hold 'minecraft:mace'
@@ -185,7 +173,19 @@ $lame = Moving
 Note "moving: whole $whole, one leg $lame"
 $checks['a lost leg costs movement'] = $whole -gt 0 -and $lame -ge 0 -and $lame -lt $whole
 Heal $ada
-Cmd "tp $(Sel $ada) -15 100 -15" | Out-Null
+
+# A full bolt can destroy the heart and kill her, so the depth shots come after everything else that needs her.
+Try-Cmd "effect give $(Sel $ada) minecraft:resistance 900 1 true"
+Go 0.5 100 -1.5 0 0
+# 3. Depth: a bolt in the bare torso reaches the heart or a lung. A miss of all fifteen fails the check.
+$deep = $false
+foreach ($n in 1..15) {
+    Heal $ada
+    if (Blows { Shoot-Crossbow $at 0.0 1.32 } | Where-Object { $_ -match '(?i)organ: [^)]*(heart|lung)' }) { $deep = $true; break }
+}
+$checks['a bolt in the torso reaches the heart or a lung'] = $deep
+
+Try-Cmd "tp $(Sel $ada) -15 100 -15"
 
 # 4. A raider archer whose arm is hacked useless drops its bow. The probe's own death drop is an emerald, so a bow on
 # the ground was dropped alive.
