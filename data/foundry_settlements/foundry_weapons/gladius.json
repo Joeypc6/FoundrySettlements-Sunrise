@@ -1,6 +1,7 @@
 {
   "damage": 16,
   "damage_type": "foundry_settlements:cut",
+  "second_damage_type": "foundry_settlements:stab",
   "penetration": 0.21,
   "cooldown_ticks": 40,
   "range": 2.0,

@@ -75,6 +75,8 @@ pub struct Trip {
     pub battle: Option<Battle>,
     /// Each member's arms and armour as last seen.
     pub kit: Vec<Kit>,
+    /// The items in the cargo that the weapon data calls weapons.
+    pub arms: std::collections::BTreeSet<String>,
     /// Pack animals wearing a chest we put on them.
     pub bagged: Vec<u128>,
     /// The captive this party freed and is bringing home.

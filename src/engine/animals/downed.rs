@@ -1087,7 +1087,7 @@ mod damage_model_tests {
             Some("minecraft:player"),
             &crate::core::damage_types::Registry::shipped(),
             &|_| None,
-            &|item| crate::engine::weapon_profiles::item_damage_type(item, &profiles, &bindings, &Default::default()),
+            &|item| crate::engine::weapon_profiles::item_damage_type(item, 0, &profiles, &bindings, &Default::default()),
         )
     }
 

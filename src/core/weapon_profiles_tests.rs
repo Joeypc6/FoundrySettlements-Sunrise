@@ -418,3 +418,36 @@ fn entity_bindings_are_separate_from_item_bindings_and_exactly_one_target() {
     assert!(bindings.profile_for_item("other:mob").is_none());
     assert!(bindings.insert_json(r#"[{"entity":"other:mob"}]"#).is_err());
 }
+
+#[test]
+fn the_shipped_weapons_strike_with_the_damage_types_of_the_table() {
+    let mut registry = Registry::default();
+    for (name, row, first, second) in [
+        ("knife", include_str!("../../data/foundry_settlements/foundry_weapons/knife.json"), "stab", Some("cut")),
+        ("gladius", include_str!("../../data/foundry_settlements/foundry_weapons/gladius.json"), "cut", Some("stab")),
+        ("longsword", include_str!("../../data/foundry_settlements/foundry_weapons/longsword.json"), "cut", Some("stab")),
+        ("ikwa", include_str!("../../data/foundry_settlements/foundry_weapons/ikwa.json"), "stab", Some("cut")),
+        ("spear", include_str!("../../data/foundry_settlements/foundry_weapons/spear.json"), "stab", None),
+        ("axe", include_str!("../../data/foundry_settlements/foundry_weapons/axe.json"), "cut", Some("blunt")),
+        ("breach_axe", include_str!("../../data/foundry_settlements/foundry_weapons/breach_axe.json"), "cut", None),
+        ("club", include_str!("../../data/foundry_settlements/foundry_weapons/club.json"), "blunt", None),
+        ("mace", include_str!("../../data/foundry_settlements/foundry_weapons/mace.json"), "blunt", None),
+        ("warhammer", include_str!("../../data/foundry_settlements/foundry_weapons/warhammer.json"), "blunt", None),
+    ] {
+        let id = format!("foundry_settlements:{name}");
+        registry.insert_json(&id, row, |_| true).unwrap();
+        let weapon = registry.raw_profile(&id).unwrap();
+        let blows: Vec<&str> = (0..6).map(|roll| weapon.blow_type(roll).rsplit(':').next().unwrap()).collect();
+        let other = second.unwrap_or(first);
+        assert_eq!(blows, [first, first, other, first, first, other], "{name}");
+    }
+}
+
+#[test]
+fn a_second_damage_type_must_be_a_known_one() {
+    let row = ROW.replace("\"penetration\"", "\"second_damage_type\":\"other:pierce\",\"penetration\"");
+    let mut registry = Registry::default();
+    assert!(registry.insert_json("other:family", &row, |id| id == "foundry_settlements:cut").is_err());
+    registry.insert_json("other:family", &row, |_| true).unwrap();
+    assert_eq!(registry.raw_profile("other:family").unwrap().blow_type(2), "other:pierce");
+}

@@ -46,6 +46,8 @@ fn is_arm(w: &dyn World, item: &str) -> bool {
 
 /// Records the gear of the members who are in the world now; the others keep what was last seen.
 pub(crate) fn note_kit(camp: &mut Camp, idx: usize, w: &dyn World) {
+    let arms = camp.caravans[idx].cargo.keys().filter(|item| is_arm(w, item)).cloned().collect();
+    camp.caravans[idx].trip.arms = arms;
     for id in camp.caravans[idx].members.clone() {
         let Some(i) = camp.index(id) else { continue };
         if w.colonist_pos(id).is_none() {
@@ -89,7 +91,7 @@ pub(crate) fn strength(camp: &Camp, c: &Caravan, party: &[usize]) -> f32 {
     let spare: u32 = c
         .cargo
         .iter()
-        .filter(|(item, _)| is_combat_weapon(item) || super::taint::kinds(item).weapon)
+        .filter(|(item, _)| is_combat_weapon(item) || super::taint::kinds(item).weapon || c.trip.arms.contains(*item))
         .map(|(_, n)| *n)
         .sum();
     people + WEAPON_WORTH * armed.saturating_add(spare as usize).min(party.len()) as f32
