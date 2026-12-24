@@ -10,7 +10,8 @@ function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Chest-Has([string] $item) { ((Cmd 'data get block 3 100 3 Items').chat -join ' ') -match "minecraft:$item`"" }
 function Uses([string] $kind, [int] $offer) {
-    $text = (Cmd "data get entity @e[type=minecraft:$kind,limit=1] Offers.Recipes[$offer].uses").chat -join ' '
+    # The game leaves out `uses` while it is 0 and `data get` then fails, so ask with Ctl.
+    $text = (Ctl command "data get entity @e[type=minecraft:$kind,limit=1] Offers.Recipes[$offer].uses" | ConvertFrom-Json).chat -join ' '
     if ($text -match 'data:\s*(\d+)') { [int] $Matches[1] } else { 0 }
 }
 function Offer([string] $buy, [int] $pay, [string] $sell, [int] $get) {
