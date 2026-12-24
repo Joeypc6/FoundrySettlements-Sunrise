@@ -76,7 +76,8 @@ pub(crate) fn short_circuit(w: &mut dyn World, at: Pos, radius: u32, seed: u64) 
                     continue;
                 };
                 let around = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(|[x, y, z]| offset(p, x, y, z));
-                match around.iter().find(|&&n| matches!(w.block(n), BlockView::Air)) {
+                // Water is replaceable, so it reads as air: no fire can stand in it.
+                match around.iter().find(|&&n| matches!(w.block(n), BlockView::Air) && !w.is_water(n)) {
                     Some(&air) => sparks.push((air, "minecraft:fire")),
                     None if matches!(node, PowerNode::Cable { .. }) && around.iter().any(|&n| w.is_water(n)) => {
                         sparks.push((p, super::power::BURNT_CABLE_BLOCK));

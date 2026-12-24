@@ -45,6 +45,8 @@ struct EventMockWorld {
     spawned_items: Vec<(Pos, Option<String>, Option<String>, u32, bool)>,
     spawned_raiders: u32,
     blocks: std::collections::BTreeMap<Pos, String>,
+    /// Water as the engine reports it: `block` reads it as air.
+    water: std::collections::BTreeSet<Pos>,
     set_blocks: std::collections::BTreeMap<Pos, String>,
     crates: Vec<(Pos, String)>,
     weather_accept: bool,
@@ -221,6 +223,9 @@ impl World for EventMockWorld {
         } else {
             BlockView::Air
         }
+    }
+    fn is_water(&self, p: Pos) -> bool {
+        self.water.contains(&p) || self.blocks.get(&p).is_some_and(|id| id == "minecraft:water")
     }
     fn container(&self, p: Pos) -> Option<Counts> {
         self.containers.get(&p).cloned()
@@ -2400,11 +2405,9 @@ fn short_circuit_and_blight_need_a_target() {
 fn a_short_circuit_burns_a_soaked_cable() {
     let mut camp = test_camp(2);
     let cable = [-3, 64, 0];
-    let mut blocks = std::collections::BTreeMap::from([(cable, "foundry_settlements:copper_cable_1x".to_owned())]);
-    for [x, y, z] in [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] {
-        blocks.insert([cable[0] + x, cable[1] + y, cable[2] + z], "minecraft:water".to_owned());
-    }
-    let mut w = EventMockWorld { time: 5 * DAY, blocks, ..Default::default() };
+    let blocks = std::collections::BTreeMap::from([(cable, "foundry_settlements:copper_cable_1x".to_owned())]);
+    let water = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(|[x, y, z]| [cable[0] + x, cable[1] + y, cable[2] + z]).into();
+    let mut w = EventMockWorld { time: 5 * DAY, blocks, water, ..Default::default() };
     camp.fire_event_by_id(&mut w, 5 * DAY, "short_circuit", None).unwrap();
     assert_eq!(w.set_blocks.get(&cable).map(String::as_str), Some("foundry_settlements:burnt_cable"));
     let mut grid = crate::core::power::PowerGrid::default();
