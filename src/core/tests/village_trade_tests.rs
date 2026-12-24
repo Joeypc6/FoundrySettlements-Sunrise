@@ -136,3 +136,14 @@ fn a_farming_colony_does_not_sell_its_seed_reserve_to_a_villager() {
     stock(&mut m, potato, 30);
     assert_eq!(planned(&camp, &m), 1);
 }
+
+#[test]
+fn a_limit_set_without_a_window_starts_a_villager_purchase() {
+    let (mut camp, mut m) = village(vec![deal((EMERALD, 1), (GLASS, 3), 2)]);
+    stock(&mut m, EMERALD, 2);
+    assert_eq!(planned(&camp, &m), 0);
+    camp.set_trade_limit(GLASS, true, 4);
+    assert_eq!(planned(&camp, &m), 1);
+    let limit = camp.set_trade_limit(GLASS, false, 9);
+    assert_eq!((limit.buy_to, limit.sell_to), (Some(4), Some(9)));
+}

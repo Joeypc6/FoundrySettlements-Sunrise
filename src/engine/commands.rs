@@ -904,6 +904,16 @@ fn mine_cmd(host: &mut dyn ServerHost, source: &CommandSource, answer: Option<&s
     })
 }
 
+/// `foundry debug trade buy|sell <item> <target>` (#337 proof): one trade limit for a `minecraft:` item.
+fn debug_trade(host: &mut dyn ServerHost, source: &CommandSource, cmd: &CommandInvocation, buy: bool) -> Answer {
+    let item = format!("minecraft:{}", word(cmd, "item").unwrap_or_default());
+    let target = int(cmd, "target").unwrap_or(0).max(0) as u32;
+    with_view(host, source, move |camp, _| {
+        let limit = camp.set_trade_limit(&item, buy, target);
+        vec![lit(format!("{item}: buy up to {:?}, sell down to {:?}", limit.buy_to, limit.sell_to))]
+    })
+}
+
 /// `foundry debug hitboxes [on|off]` (#93): the part-box overlay for the op who asks.
 fn debug_hitboxes(host: &mut dyn ServerHost, source: &CommandSource, on: Option<bool>) -> Answer {
     let player = player_of(source)?;
@@ -3380,6 +3390,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),
         Command::op("foundry debug raid now <amount:integer(1,80)>", 2).executes(|host, source, cmd| raid_now(host, source, int(cmd, "amount"))),
         Command::op("foundry debug raid state", 2).executes(|host, source, _| raid_state(host, source)),
+        Command::op("foundry debug trade buy <item:word> <target:integer(0,9999)>", 2).executes(|host, source, cmd| debug_trade(host, source, cmd, true)),
+        Command::op("foundry debug trade sell <item:word> <target:integer(0,9999)>", 2).executes(|host, source, cmd| debug_trade(host, source, cmd, false)),
         Command::op("foundry debug raider <culture:word>", 2).executes(|host, source, cmd| debug_raider(host, source, word(cmd, "culture"), None, None)),
         Command::op("foundry debug raider <culture:word> <role:word>", 2).executes(|host, source, cmd| debug_raider(host, source, word(cmd, "culture"), word(cmd, "role"), None)),
         Command::op("foundry debug raider <culture:word> <role:word> <tier:integer(0,5)>", 2).executes(|host, source, cmd| debug_raider(host, source, word(cmd, "culture"), word(cmd, "role"), int(cmd, "tier"))),
