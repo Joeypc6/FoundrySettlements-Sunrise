@@ -288,10 +288,15 @@ fn a_patient_in_the_dark_is_tended_worse_than_one_in_the_light() {
         for (dx, dz) in [(-1, -1), (-1, 0), (-1, 1), (0, -1), (1, -1), (1, 0), (1, 1)] {
             m.blocks.insert([5 + dx, 64, 5 + dz], stone());
         }
-        // Only the patient's cell has a known light, so the doctor works at the same speed both times.
+        // Only the patient's cell has a known light, so the doctor works at the same speed both times,
+        // and the patient is kept there.
         m.light.insert([5, 64, 5], level);
         stock(&mut m, crate::core::body::HERBAL_MEDICINE, 2);
-        assert!(run(&mut camp, &mut m, 4000, |c, _| c.colonists[1].body.needing_tend().is_empty()), "{}", camp.colonists[0].status);
+        let patient = camp.colonists[1].id;
+        assert!((0..4000).any(|_| {
+            m.pos.insert(patient, [5.5, 64.0, 5.5]);
+            run(&mut camp, &mut m, 1, |c, _| c.colonists[1].body.needing_tend().is_empty())
+        }), "{}", camp.colonists[0].status);
         camp.colonists[1].body.parts.iter().flat_map(|p| p.injuries.iter()).find_map(|i| i.tended).expect("tended")
     };
     let (lit, dark) = (quality(15), quality(0));
