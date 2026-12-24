@@ -382,3 +382,26 @@ fn a_table_not_yet_scanned_still_counts_its_nearest_corpses() {
     camp.rt.dead_animals = vec![dead_creature(10, "minecraft:pig", [1.0, 64.0, 0.0])];
     assert_eq!(butcher::corpses_at(&camp, [2, 64, 0]), 1);
 }
+
+#[test]
+fn the_table_asks_for_a_butcher_only_when_nobody_has_cooking_work_on() {
+    use crate::core::screens::{Live, Screen};
+    use crate::core::ui::{build, paper::{Row, Tone}, view::{Body, Txt}};
+    let (mut camp, _) = camp_with_cook(5);
+    camp.colonists[0].hired = None;
+    let owner = camp.owner;
+    let rows = |camp: &Camp| {
+        let (view, _) = build::view(camp, Screen::Butcher([2, 64, 0]), owner, &Live::default(), 0).unwrap();
+        let Body::Bench(page) = view.body else { panic!("a paper page") };
+        page.rows
+    };
+    let idle = Row::text(Txt::key("ui.foundry_settlements.butcher_idle"), Tone::Muted);
+    let nobody = Row::text(Txt::key("ui.foundry_settlements.butcher_hint_worker"), Tone::Bad);
+    let seen = rows(&camp);
+    assert!(seen.contains(&idle) && !seen.contains(&nobody), "anyone with cooking work on butchers");
+    for c in &mut camp.colonists {
+        c.priorities.set(Work::Cook, 0);
+    }
+    let seen = rows(&camp);
+    assert!(seen.contains(&nobody) && !seen.contains(&idle));
+}

@@ -4,8 +4,7 @@ use super::paper::{Row, Rows, Tone};
 use super::sheet::{NO_TAB, Sheet};
 use super::view::{Body, Txt};
 use crate::core::animals::butcher::{self, Bills};
-use crate::core::camp::{Camp, TaskKind};
-use crate::core::jobs::JobKey;
+use crate::core::camp::Camp;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::{Pos, Work};
 use crate::line;
@@ -15,9 +14,9 @@ fn limit_txt(bills: &Bills) -> Txt {
     if bills.meat_limit == 0 { Txt::key("ui.foundry_settlements.butcher_no_limit") } else { Txt::lit(bills.meat_limit.to_string()) }
 }
 
-/// Whether anyone butchers or is hired to cook.
+/// Whether anyone takes cooking work, which butchering is.
 fn has_butcher(camp: &Camp) -> bool {
-    camp.colonists.iter().any(|c| c.hired == Some(Work::Cook) || matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Butcher { .. }))))
+    camp.colonists.iter().any(|c| c.prisoner.is_none() && c.child_until.is_none() && camp.effective_priority(c, Work::Cook).is_some())
 }
 
 /// The hints that say why nothing is being butchered, in the order they matter.
@@ -44,9 +43,14 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live, table: Pos) -> Sheet<'a> {
     b.push(Row::Header(Txt::key("ui.foundry_settlements.butcher_state")));
     b.push(Row::pair(Txt::key("ui.foundry_settlements.butcher_waiting"), Txt::lit(waiting.to_string())));
     b.push(Row::pair(Txt::key("ui.foundry_settlements.butcher_meat"), Txt::lit(meat.to_string())));
+    let mut working = false;
     for c in butcher::workers_at(camp, table) {
+        working = true;
         let args = vec![Txt::lit(c.name.clone()), Txt::lit(c.skill(Work::Cook).to_string())];
         b.push(Row::pair(Txt::key("ui.foundry_settlements.butcher_cook"), Txt::Template { en: "%s (%s)".into(), args }));
+    }
+    if !working && has_butcher(camp) {
+        b.push(Row::text(Txt::key("ui.foundry_settlements.butcher_idle"), Tone::Muted));
     }
     for hint in hints(camp) {
         b.push(Row::text(hint, Tone::Bad));
