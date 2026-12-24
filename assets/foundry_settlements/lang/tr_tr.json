@@ -4982,5 +4982,17 @@
   "message.foundry_settlements.event_season": "Mevsim: %s, %s. gün (toplam %s).",
   "message.foundry_settlements.event_list_waiting": "  %s [%s] — mevsimini, biyomunu ya da bloklarını bekliyor",
   "message.foundry_settlements.war_machine_withers": "Savaş makinesi enkazından pis bir şey sızıyor: çevresindeki bitkiler soluyor.",
-  "message.foundry_settlements.jade_event": "Olay: %s"
+  "message.foundry_settlements.jade_event": "Olay: %s",
+  "message.foundry_settlements.hitbox_summary": "İsabet: %s (organ: %s): %s, zırh %s, %s can kaybı",
+  "message.foundry_settlements.hitbox_no_organ": "yok",
+  "message.foundry_settlements.hitbox_deflect": "sektirdi",
+  "message.foundry_settlements.hitbox_reduce": "azalttı",
+  "message.foundry_settlements.hitbox_penetrate": "deldi",
+  "message.foundry_settlements.body_hit_part_bad": "Bilinmeyen hasar türü: %s. cut, stab, blunt, burn, bite, scratch, frostbite, bomb veya electric kullan.",
+  "screen.foundry_settlements.damage_burn": "yanık",
+  "screen.foundry_settlements.wound_scratch": "çizik",
+  "screen.foundry_settlements.wound_frostbite": "soğuk ısırığı",
+  "screen.foundry_settlements.wound_bomb": "patlama yarası",
+  "screen.foundry_settlements.wound_electric": "elektrik yanığı",
+  "screen.foundry_settlements.wound_cracked": "%s: %s, çatlak"
 }

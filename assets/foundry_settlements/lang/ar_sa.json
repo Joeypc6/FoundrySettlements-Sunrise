@@ -4982,5 +4982,17 @@
   "message.foundry_settlements.event_season": "الفصل: %s، اليوم %s من %s.",
   "message.foundry_settlements.event_list_waiting": "  الحدث %s [%s] — بانتظار فصله أو منطقته أو مكعباته",
   "message.foundry_settlements.war_machine_withers": "يتسرّب شيء خبيث من حطام آلة الحرب: النباتات حوله تذبل.",
-  "message.foundry_settlements.jade_event": "حدث: %s"
+  "message.foundry_settlements.jade_event": "حدث: %s",
+  "message.foundry_settlements.hitbox_summary": "إصابة %s (العضو: %s): %s، الدرع %s، فقد %s من الصحة",
+  "message.foundry_settlements.hitbox_no_organ": "لا يوجد",
+  "message.foundry_settlements.hitbox_deflect": "صدّ",
+  "message.foundry_settlements.hitbox_reduce": "خفّف",
+  "message.foundry_settlements.hitbox_penetrate": "اخترق",
+  "message.foundry_settlements.body_hit_part_bad": "نوع ضرر غير معروف %s. استخدم cut أو stab أو blunt أو burn أو bite أو scratch أو frostbite أو bomb أو electric.",
+  "screen.foundry_settlements.damage_burn": "حرق",
+  "screen.foundry_settlements.wound_scratch": "خدش",
+  "screen.foundry_settlements.wound_frostbite": "قضمة صقيع",
+  "screen.foundry_settlements.wound_bomb": "جرح انفجاري",
+  "screen.foundry_settlements.wound_electric": "حرق كهربائي",
+  "screen.foundry_settlements.wound_cracked": "%s: %s، متصدع"
 }

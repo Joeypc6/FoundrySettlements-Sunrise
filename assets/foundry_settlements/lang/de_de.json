@@ -4982,5 +4982,17 @@
   "message.foundry_settlements.event_season": "Jahreszeit: %s, Tag %s von %s.",
   "message.foundry_settlements.event_list_waiting": "  %s [%s] — wartet auf Jahreszeit, Biom oder Blöcke",
   "message.foundry_settlements.war_machine_withers": "Aus dem Wrack der Kriegsmaschine sickert etwas Übles: Die Pflanzen ringsum verdorren.",
-  "message.foundry_settlements.jade_event": "Ereignis: %s"
+  "message.foundry_settlements.jade_event": "Ereignis: %s",
+  "message.foundry_settlements.hitbox_summary": "Treffer: %s (Organ: %s): %s, Rüstung %s, %s Leben verloren",
+  "message.foundry_settlements.hitbox_no_organ": "keines",
+  "message.foundry_settlements.hitbox_deflect": "abgeprallt",
+  "message.foundry_settlements.hitbox_reduce": "gemindert",
+  "message.foundry_settlements.hitbox_penetrate": "durchschlagen",
+  "message.foundry_settlements.body_hit_part_bad": "Unbekannter Schadenstyp %s. Verwende cut, stab, blunt, burn, bite, scratch, frostbite, bomb oder electric.",
+  "screen.foundry_settlements.damage_burn": "Verbrennung",
+  "screen.foundry_settlements.wound_scratch": "Kratzer",
+  "screen.foundry_settlements.wound_frostbite": "Erfrierung",
+  "screen.foundry_settlements.wound_bomb": "Sprengwunde",
+  "screen.foundry_settlements.wound_electric": "Stromverbrennung",
+  "screen.foundry_settlements.wound_cracked": "%s: %s, angebrochen"
 }

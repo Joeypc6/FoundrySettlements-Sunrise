@@ -4982,5 +4982,17 @@
   "message.foundry_settlements.event_season": "Season: %s, day %s of %s.",
   "message.foundry_settlements.event_list_waiting": "  %s [%s] — waiting for its season, biome or blocks",
   "message.foundry_settlements.war_machine_withers": "The war machine wreck leaks something foul: plants around it are withering.",
-  "message.foundry_settlements.jade_event": "Event: %s"
+  "message.foundry_settlements.jade_event": "Event: %s",
+  "message.foundry_settlements.hitbox_summary": "Hit %s (organ: %s): %s, armour %s, %s health lost",
+  "message.foundry_settlements.hitbox_no_organ": "none",
+  "message.foundry_settlements.hitbox_deflect": "deflected",
+  "message.foundry_settlements.hitbox_reduce": "reduced",
+  "message.foundry_settlements.hitbox_penetrate": "penetrated",
+  "message.foundry_settlements.body_hit_part_bad": "Unknown damage type %s. Use cut, stab, blunt, burn, bite, scratch, frostbite, bomb or electric.",
+  "screen.foundry_settlements.damage_burn": "burn",
+  "screen.foundry_settlements.wound_scratch": "scratch",
+  "screen.foundry_settlements.wound_frostbite": "frostbite",
+  "screen.foundry_settlements.wound_bomb": "blast wound",
+  "screen.foundry_settlements.wound_electric": "electric burn",
+  "screen.foundry_settlements.wound_cracked": "%s: %s, cracked"
 }
