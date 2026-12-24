@@ -748,7 +748,7 @@ fn fill_tab(host: &dyn Host, event: &mut BuildCreativeModeTabContentsEvent<'_>) 
 }
 
 /// The cells and their parts are in the creative tab only with AE2.
-pub fn creative_tab(host: HostSide<'_>, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
+pub fn creative_tab(host: &mut HostSide<'_>, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
     if event.tab != "foundry_settlements:main" {
         return;
     }
@@ -770,8 +770,8 @@ pub fn creative_tab(host: HostSide<'_>, event: &mut BuildCreativeModeTabContents
 mod on {
     use super::*;
     use crate::core::net_cells::{Cell, Stored, TYPES};
-    use ae2::api::hosts::{self, CellHandler, CellInventory, CellStatus};
-    use ae2::api::{Actionable, AeKey, KeyType};
+    use ::ae2::api::hosts::{self, CellHandler, CellInventory, CellStatus};
+    use ::ae2::api::{Actionable, AeKey, KeyType};
     use std::sync::{Once, OnceLock};
 
     /// How many frozen forms are remembered for the keys they came from.

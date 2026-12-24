@@ -5,8 +5,8 @@ use crate::core::power::PowerGrid;
 use mod_api::{CreativeTabOutput, CreativeTabVisibility, Host, HostSide, LevelRef, ServerHost};
 
 /// Takes the cable out of the creative tabs, and so out of item lists, while AE2 is absent.
-pub fn creative_tabs(host: HostSide<'_>, output: &mut dyn CreativeTabOutput) {
-    let host: &dyn Host = match &host {
+pub fn creative_tabs(host: &HostSide<'_>, output: &mut dyn CreativeTabOutput) {
+    let host: &dyn Host = match host {
         HostSide::Server(host) => &**host,
         HostSide::Client(host) => &**host,
     };
@@ -47,7 +47,7 @@ mod on {
         let dropped = power.take_dropped_cables();
         mod_api::if_installed!(host, ae2, {
             for pos in dropped {
-                ae2::api::remove_external_node(host, pos);
+                ::ae2::api::remove_external_node(host, pos);
             }
             for pos in power.network_cables_due(time) {
                 // An unreported cable leaves AE2's grid by itself, so an unloaded one is just skipped.
@@ -62,12 +62,12 @@ mod on {
                 let sides = net_cable::sides_mask(
                     pos,
                     |n| power.is_network_cable(n),
-                    |n, side| ae2::api::accepts_cable(&*host, level, n, side),
+                    |n, side| ::ae2::api::accepts_cable(&*host, level, n, side),
                 );
-                ae2::api::report_backbone_node(
+                ::ae2::api::report_backbone_node(
                     host,
                     pos,
-                    ae2::api::ExternalNode::cable(true, sides),
+                    ::ae2::api::ExternalNode::cable(true, sides),
                 );
             }
         });

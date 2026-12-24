@@ -178,8 +178,9 @@ impl Hooks for Mod {
         engine::ae2::tooltip(host, event);
     }
 
-    fn build_creative_mode_tab_contents(&self, host: HostSide<'_>, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
-        engine::ae2::creative_tab(host, event);
+    fn build_creative_mode_tab_contents(&self, mut host: HostSide<'_>, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
+        engine::ae2::creative_tab(&mut host, event);
+        engine::ae2_net::creative_tabs(&host, &mut *event.output);
     }
 
     fn server_starting(&self, host: &mut dyn ServerHost, _event: &mut ServerStartingEvent) {
@@ -385,11 +386,6 @@ impl Hooks for Mod {
             event.spawn_cancelled = true;
         }
         engine::raiders::finalize(event.kind, event.reason, event.pos)
-    }
-
-    // NET6
-    fn build_creative_mode_tab_contents(&self, host: HostSide<'_>, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
-        engine::ae2_net::creative_tabs(host, &mut *event.output);
     }
 
     // VILLAGES-V1
