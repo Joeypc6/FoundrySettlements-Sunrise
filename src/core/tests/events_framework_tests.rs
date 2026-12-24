@@ -1,6 +1,7 @@
 use crate::core::bandit_camp;
 use crate::core::easy_events::{CRATE_FALL, MadState};
-use crate::core::war_machine::{self, Phase};
+use crate::core::war_machine::{self, Affliction, Phase};
+use crate::core::jade_view;
 use crate::core::siege_camp;
 use crate::core::factions::Status as FactionStatus;
 use crate::core::sealed_crypt;
@@ -1152,6 +1153,7 @@ fn war_machine_landed() -> (Camp, EventMockWorld) {
     let mut camp = test_camp(5);
     let mut world = EventMockWorld::default();
     camp.fire_event_by_id(&mut world, 100, "war_machine", None).unwrap();
+    camp.trade.events.war_machine.as_mut().unwrap().affliction = Affliction::Dread;
     world.blocks = world.set_blocks.clone();
     (camp, world)
 }
@@ -1298,6 +1300,7 @@ fn war_machine_aura_skips_unloaded_colonists() {
 fn war_machine_saved_without_guard_fields_loads() {
     let old: war_machine::WarMachine = serde_json::from_str(r#"{"at":[20,64,0],"phase":"awake","intact":[0,1]}"#).unwrap();
     assert_eq!((old.guards_left, old.guards_retry_at), (0, 0));
+    assert_eq!((old.affliction, old.sweep), (Affliction::Dread, 0));
 }
 
 /// Gaps the real scheduler leaves after the first `n` events, with big threats switched off.
@@ -2491,4 +2494,121 @@ fn the_ash_sweep_reads_one_row_at_a_time_and_spares_a_neighbours_crops() {
         camp.ash_sweep(&mut w, ASH_AT + n * 50);
     }
     assert_eq!(w.set_blocks.keys().copied().collect::<Vec<_>>(), [ours]);
+}
+
+// ---- #175: the war machine's two bad effects, and Jade's event lines
+
+#[test]
+fn a_falling_war_machine_picks_either_bad_effect() {
+    let picked: Vec<Affliction> = (0..32)
+        .map(|i| {
+            let mut camp = test_camp(1);
+            camp.fire_event_by_id(&mut EventMockWorld::default(), 100 + i * 37, "war_machine", None).unwrap();
+            camp.trade.events.war_machine.unwrap().affliction
+        })
+        .collect();
+    assert!(picked.contains(&Affliction::Dread) && picked.contains(&Affliction::Wither));
+}
+
+fn withering_wreck() -> (Camp, EventMockWorld, Pos) {
+    let (mut camp, mut world) = war_machine_landed();
+    camp.trade.events.next_at = u64::MAX;
+    let wreck = camp.trade.events.war_machine.as_mut().unwrap();
+    wreck.affliction = Affliction::Wither;
+    let at = wreck.centre();
+    world.set_blocks.clear();
+    (camp, world, at)
+}
+
+#[test]
+fn a_withering_war_machine_takes_only_plants_in_reach_and_outside_foreign_claims() {
+    let (mut camp, mut world, at) = withering_wreck();
+    let from = |dx: i32, dz: i32| [at[0] + dx, at[1], at[2] + dz];
+    world.foreign_from_x = Some(at[0] + 20);
+    let taken = [from(5, 0), from(0, -100)];
+    world.blocks.insert(taken[0], "minecraft:short_grass".into());
+    world.blocks.insert(taken[1], "minecraft:wheat".into());
+    world.blocks.insert(from(6, 0), "minecraft:oak_log".into());
+    world.blocks.insert(from(-101, 0), "minecraft:poppy".into());
+    world.blocks.insert(from(30, 0), "minecraft:dandelion".into());
+    for i in 0..400 {
+        camp.events_step(&mut world, 200 + i * 20);
+        for p in world.set_blocks.keys() {
+            world.blocks.remove(p);
+        }
+    }
+    let mut expected = taken;
+    expected.sort();
+    assert_eq!(world.set_blocks.keys().copied().collect::<Vec<_>>(), expected);
+    assert!(world.set_blocks.values().all(|id| id == "minecraft:air"));
+    assert_eq!(dreads(&camp), 0);
+}
+
+#[test]
+fn a_withering_war_machine_is_bounded_per_pass_and_stops_when_destroyed() {
+    let (mut camp, mut world, at) = withering_wreck();
+    for dx in [1, 2] {
+        for dy in -16..=24 {
+            world.blocks.insert([at[0] + dx, at[1] + dy, at[2] + 5], "minecraft:vine".into());
+        }
+    }
+    let mut taken = Vec::new();
+    for now in [200, 220] {
+        camp.events_step(&mut world, now);
+        taken.push(world.set_blocks.len());
+        for p in std::mem::take(&mut world.set_blocks).keys() {
+            world.blocks.remove(p);
+        }
+    }
+    assert_eq!(taken, [war_machine::WITHER_WRITES as usize, 82 - war_machine::WITHER_WRITES as usize]);
+    world.blocks.clear();
+    camp.events_step(&mut world, 240);
+    assert!(camp.trade.events.war_machine.is_none());
+    world.blocks.insert([at[0] + 5, at[1], at[2]], "minecraft:short_grass".into());
+    camp.events_step(&mut world, 260);
+    assert!(world.set_blocks.is_empty());
+}
+
+#[test]
+fn the_withering_sweep_covers_every_column_once() {
+    let columns: std::collections::BTreeSet<(i32, i32)> = (0..war_machine::SWEEP_CELLS).map(war_machine::sweep_offset).collect();
+    assert_eq!(columns.len(), war_machine::SWEEP_CELLS as usize);
+    let r = war_machine::AURA_RADIUS;
+    assert!(columns.iter().all(|&(x, z)| x.abs() <= r && z.abs() <= r));
+}
+
+#[test]
+fn plants_are_crops_saplings_flowers_and_bushes_not_wood_or_soil() {
+    for id in ["minecraft:wheat", "minecraft:oak_sapling", "minecraft:red_tulip", "minecraft:short_grass", "minecraft:sugar_cane"] {
+        assert!(war_machine::is_plant(id), "{id}");
+    }
+    for id in ["minecraft:grass_block", "minecraft:oak_log", "minecraft:oak_leaves", "minecraft:potted_poppy", "minecraft:dirt"] {
+        assert!(!war_machine::is_plant(id), "{id}");
+    }
+}
+
+#[test]
+fn jade_names_the_event_on_its_marked_blocks() {
+    let (camp, _) = war_machine_landed();
+    let wreck = camp.trade.events.war_machine.clone().unwrap();
+    let label = camp.trade.events.markers.iter().find(|m| m.id == war_machine::MARKER_ID).unwrap().label_fallback.clone();
+    let line = jade_view::event_block_line(&camp, wreck.part_pos(1)).unwrap();
+    assert_eq!(line.english(), format!("Event: {label}"));
+    assert!(jade_view::event_block_line(&camp, [500, 64, 500]).is_none());
+}
+
+#[test]
+fn jade_names_the_event_on_its_marked_entities() {
+    let (mut camp, mut world) = (hostile_camp(), besieged_world());
+    camp.fire_event_by_id(&mut world, 100, "siege_camp", None).unwrap();
+    let crew = camp.trade.events.siege.as_ref().unwrap().crew[0].uuid;
+    let label = camp.trade.events.markers.iter().find(|m| m.id == siege_camp::MARKER_ID).unwrap().label_fallback.clone();
+    assert_eq!(jade_view::event_entity_line(&camp, crew).unwrap().english(), format!("Event: {label}"));
+    assert!(jade_view::event_entity_line(&camp, 999_999).is_none());
+}
+
+#[test]
+fn a_bandit_camp_saved_without_its_box_loads() {
+    let old: bandit_camp::BanditCamp = serde_json::from_str(r#"{"until":5,"spawners":[]}"#).unwrap();
+    assert_eq!((old.origin, old.size), ([0; 3], [0; 3]));
 }

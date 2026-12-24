@@ -2,13 +2,14 @@
 
 use super::animals::{AnimalData, Flags, Order, Owner, Trainable};
 use super::camp::{Camp, Colonist};
+use super::events::EventMarker;
 use super::hall::{self, HutView, Txt};
 use super::mobs::seller::SellerData;
 use super::mobs::witch;
 use super::passions::{Passion, Passions};
 use super::power::{PowerGrid, PowerNode};
 use super::rules::Rules;
-use super::{Line, Pos, blueprint, construction, icebox, room_info};
+use super::{Line, Pos, bandit_camp, blueprint, caravan_battle, construction, curse_stone, fortress, icebox, room_info, sealed_crypt, siege_camp, war_machine};
 
 /// The RF converter's line at `pos`, the same one the multimeter reads.
 pub fn converter_line(grid: &PowerGrid, pos: Pos, rules: &Rules) -> Option<Line> {
@@ -265,6 +266,51 @@ fn work_lines(camp: &Camp, pos: Pos) -> Vec<Txt> {
         lines.push(crate::line!("message.foundry_settlements.jade_order", "Being built: %s (order #%s)", o.blueprint.name.replace('_', " "), o.id).into());
     }
     lines
+}
+
+fn event_line(m: &EventMarker) -> Txt {
+    let label = Txt { key: m.label_key.clone(), en: m.label_fallback.clone(), args: Vec::new() };
+    let mut line = Txt::from(crate::line!("message.foundry_settlements.jade_event", "Event: %s", ""));
+    line.args = vec![label];
+    line
+}
+
+fn within(p: Pos, origin: Pos, size: Pos) -> bool {
+    (0..3).all(|i| p[i] >= origin[i] && p[i] < origin[i] + size[i])
+}
+
+/// The marked cell itself, or any block of the structure a marker stands for.
+fn part_of_event(camp: &Camp, m: &EventMarker, pos: Pos) -> bool {
+    if m.pos == pos {
+        return true;
+    }
+    let events = &camp.trade.events;
+    match m.id.as_str() {
+        war_machine::MARKER_ID => events.war_machine.as_ref().is_some_and(|w| w.intact.iter().any(|&i| w.part_pos(i) == pos)),
+        curse_stone::MARKER_ID => events.curse.as_ref().is_some_and(|c| c.placed && (c.at == pos || c.core() == pos)),
+        sealed_crypt::MARKER_ID => events.crypt.as_ref().is_some_and(|c| sealed_crypt::shell(c.at).any(|(p, _)| p == pos)),
+        siege_camp::MARKER_ID => events.siege.as_ref().is_some_and(|s| within(pos, s.origin, s.size)),
+        fortress::MARKER_ID => events.fortress.as_ref().is_some_and(|f| f.parts.contains(&pos)),
+        bandit_camp::MARKER_ID => events.bandit.as_ref().is_some_and(|b| b.spawners.contains(&pos) || within(pos, b.origin, b.size)),
+        _ => false,
+    }
+}
+
+/// Jade's line on a block an event marks.
+pub fn event_block_line(camp: &Camp, pos: Pos) -> Option<Txt> {
+    camp.trade.events.markers.iter().find(|m| part_of_event(camp, m, pos)).map(event_line)
+}
+
+/// Jade's line on an entity an event marks: besiegers and caravan ambushers.
+pub fn event_entity_line(camp: &Camp, uuid: u128) -> Option<Txt> {
+    let events = &camp.trade.events;
+    let id = if events.siege.as_ref().is_some_and(|s| s.crew.iter().any(|d| d.uuid == uuid)) {
+        siege_camp::MARKER_ID.to_owned()
+    } else {
+        let caravan = camp.caravans.iter().find(|c| c.trip.battle.as_ref().is_some_and(|b| b.foes.contains(&uuid)))?;
+        caravan_battle::marker_id(caravan.id)
+    };
+    events.markers.iter().find(|m| m.id == id).map(event_line)
 }
 
 /// Everything the camp says about the block at `pos`, the hut card first.
