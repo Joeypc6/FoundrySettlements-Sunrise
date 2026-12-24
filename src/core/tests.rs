@@ -5015,6 +5015,7 @@ mod work_orders_ui_tests;
 #[path = "hut_ui_tests.rs"]
 mod hut_ui_tests;
 mod mine_shaft_tests;
+mod quarry_tests;
 mod h1_styles;
 mod raid_ai_tests;
 mod pvp_raid_tests;

@@ -757,6 +757,9 @@ pub fn hut_upgrade_gate(camp: &Camp, wp: u32) -> Result<(), Line> {
     if w.tier >= super::blueprint::MAX_TIER {
         return Err(line!("error.foundry_settlements.highest_tier", "already at the highest tier"));
     }
+    if super::quarry::is_quarry(w.building_id()) {
+        return Err(super::quarry::no_upgrade());
+    }
     if camp.orders.iter().any(|o| !o.done && !o.ghosts && o.origin == w.origin) {
         return Err(line!("error.foundry_settlements.already_ordered", "it already has an open order"));
     }

@@ -2055,7 +2055,7 @@ impl Camp {
             Some(
                 self.workplaces
                     .iter()
-                    .filter(|p| p.work == work)
+                    .filter(|p| p.work == work && !super::quarry::closed(self, p.id))
                     .find(|p| {
                         let staff = self.colonists.iter().filter(|c| c.workplace == Some(p.id) && c.id != id).count();
                         staff < blueprint::workers(p.tier)
@@ -2081,6 +2081,9 @@ impl Camp {
     /// Hires a colonist into one workplace (the hut menu's Hire), if it has room.
     pub fn hire_at(&mut self, id: ColonistId, workplace: u32) -> Result<(), Line> {
         let wp = self.workplaces.iter().find(|p| p.id == workplace).cloned().ok_or_else(|| line!("error.foundry_settlements.no_such_workplace", "no such workplace"))?;
+        if super::quarry::closed(self, wp.id) {
+            return Err(line!("error.foundry_settlements.quarry_closed", "the quarry is closed"));
+        }
         let staff = self.colonists.iter().filter(|c| c.workplace == Some(wp.id) && c.id != id).count();
         if staff >= blueprint::workers(wp.tier) {
             return Err(line!("error.foundry_settlements.hut_full", "the hut has room for %s workers", blueprint::workers(wp.tier)));
@@ -2124,6 +2127,9 @@ impl Camp {
         }
         if wp.tier >= blueprint::MAX_TIER {
             return Err(line!("error.foundry_settlements.highest_tier", "already at the highest tier"));
+        }
+        if super::quarry::is_quarry(wp.building_id()) {
+            return Err(super::quarry::no_upgrade());
         }
         // The same style's next level (MineColonies' levels share their hut block, so they line up),
         // else Foundry's own hut.
@@ -5075,6 +5081,7 @@ impl Camp {
                 if let Some(before) = before.as_deref().filter(|_| digging) {
                     super::infest::event::mined(self, *pos, before, now, w.peaceful());
                     super::mine_shaft::dug(self, w, *pos, before);
+                    super::quarry::dug(self, *pos, before);
                 }
                 if let (Some(TaskKind::Job(job)), Some(before)) = (self.colonists[i].task.as_ref().map(|t| t.kind.clone()), before) {
                     self.rubble_of(w, &job, *pos, &before);
@@ -5396,7 +5403,7 @@ impl Camp {
         let id = self.colonists[i].id;
         let ordered = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
             Some(TaskKind::Job(JobKey::BlockOrder { .. })) => true,
-            Some(TaskKind::Job(JobKey::Dig { pos })) => super::mine_shaft::dig_stand(self, w, *pos).is_some(),
+            Some(TaskKind::Job(JobKey::Dig { pos })) => super::mine_shaft::dig_stand(self, w, *pos).is_some() || super::quarry::dig_stand(self, w, *pos).is_some(),
             _ => false,
         };
         let tier = block.and_then(|b| {
