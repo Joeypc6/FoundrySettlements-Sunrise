@@ -12,6 +12,9 @@ foreach ($n in 'a wild elephant and vulture are not adopted', 'the elephant is t
     'Foundry does not tame a wild vulture itself', 'the vulture is tamed by its own mod', 'adoption keeps the vulture owner',
     'guard gets the fight job with a colonist walled in', 'a downed scorpion is marked and tamed',
     'butterflies have no animal entry', 'the Wild page lists only the cow', 'the hunting list takes only the cow', 'butterflies are in no colony list') { $checks[$n] = $false }
+# Without the scorpion mod its two checks are left out and named as not run, never counted as passed.
+$scorpions = @($drv.extras) -match 'scorpions[^\\/]*\.smod$'
+if (-not $scorpions) { $checks.Remove('guard gets the fight job with a colonist walled in'); $checks.Remove('a downed scorpion is marked and tamed') }
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Text([string] $c) { (Cmd $c).chat -join ' ' }
@@ -100,6 +103,8 @@ Run-Group 'elephant' 150 {
         if ((Friend-Of 't_ele') -ne '') { break }
     }
     $adopted = Wait-Until { (Count-Of '@e[tag=t_ele,tag=foundry.tamed]') -eq 1 } 300 20
+    # Where the owner sits in the saved data, for a failed taming check.
+    try { Note (Text "data get entity @e[tag=t_ele,limit=1] `"sunrise:attachments`"") } catch { Note "attachments: $_" }
     $checks['the elephant is tamed by its own mod and adopted'] = $adopted -and (Friend-Of 't_ele') -eq $mine -and (Owner-Of 't_ele') -eq 'Colony'
     Say 'foundry animals' | Out-Null
     Cmd 'tp @s @e[tag=t_ele,limit=1]' | Out-Null
@@ -152,7 +157,7 @@ Run-Group 'vulture' 60 {
     Evidence-Shot 'look-vulture'
 }
 
-Run-Group 'scorpion' 130 {
+if ($scorpions) { Run-Group 'scorpion' 130 {
     # One colonist stands walled in beside the scorpion, the guard starts far off.
     Cmd 'fill -1 100 9 1 102 11 minecraft:glass' | Out-Null
     Cmd 'fill 0 100 10 0 101 10 minecraft:air' | Out-Null
@@ -173,7 +178,7 @@ Run-Group 'scorpion' 130 {
     Cmd 'tp @s 0 108 0' | Out-Null
     $tamed = Wait-Until { (Count-Of '@e[tag=t_sco,tag=foundry.tamed]') -eq 1 } 1200 20
     $checks['a downed scorpion is marked and tamed'] = $tamed -and (Owner-Of 't_sco') -eq 'Colony'
-}
+} } else { foreach ($n in 'guard gets the fight job with a colonist walled in', 'a downed scorpion is marked and tamed') { Note "CREATURES157 $n NOT RUN (the scorpion mod is not built for this pin)" } }
 
 # A cow is the control: it is in the Wild and hunting lists where the butterflies are not.
 Run-Group 'butterflies' 40 {

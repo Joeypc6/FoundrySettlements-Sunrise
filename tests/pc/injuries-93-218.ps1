@@ -64,6 +64,8 @@ function Pos-Of([string] $selector) {
 # The target faces north, so its left side is west of its centre.
 function Strike-At([double[]] $at, [double] $west, [double] $up) {
     Ctl look-at ($at[0] - $west) ($at[1] + $up) $at[2] | Out-Null
+    # The server reads the aim from the last movement packet: an attack in the same tick lands where the old aim pointed.
+    Ctl wait 3 | Out-Null
     Ctl attack | Out-Null
     Ctl wait 25 | Out-Null
 }
@@ -104,23 +106,35 @@ Strike-At $ada0 0.09 1.76
 $checks['a punch on the face lands on that eye'] = (Hits 'left eye') -gt 0
 
 Say "foundry body hit $ada frostbite 10 left_hand" | Out-Null
-Say "foundry body hit $ada bomb 60 left_arm" | Out-Null
+# Read before the bomb: it takes the arm off, and the hand with its frostbite goes too.
 $sheet = Say "foundry body list $ada"
 Note $sheet
 $checks['frostbite shows on the hand or a finger'] = $sheet -match '(Hand|Finger) Left: Frostbite'
+Say "foundry body hit $ada bomb 60 left_arm" | Out-Null
+$sheet = Say "foundry body list $ada"
+Note $sheet
 $checks['the bomb tears the arm off or cracks it'] = $sheet -match 'stump|Arm Left: Bomb'
+# The torn arm needs a moment to leave the drawn model.
+Ctl wait 40 | Out-Null
 Evidence-Shot '03-frostbite-bomb'
 # The outlines of a crawling colonist lie flat with it.
 Say "foundry body heal $ada" | Out-Null
 Say "foundry body set $ada left_leg missing" | Out-Null
 Say "foundry body set $ada right_leg missing" | Out-Null
+Ctl wait 40 | Out-Null
+$lies = Pos-Of (Sel $ada)
+Go $lies[0] 100 ($lies[2] - 2.5) 0 35
+Evidence-Shot '03a-outlines-downed'
 Try-Cmd "data merge entity $(Sel $ada) {NoAI:0b}"
-Ctl wait 60 | Out-Null
+# The merge resets the game's pose; the mod lays a downed body down again on its next 200 tick pass.
+Ctl wait 220 | Out-Null
 $lies = Pos-Of (Sel $ada)
 Go $lies[0] 100 ($lies[2] - 2.5) 0 35
 Evidence-Shot '03b-outlines-crawling'
 Say "foundry body heal $ada" | Out-Null
-Cmd "tp $(Sel $ada) -12 100 -12" | Out-Null
+# She leaves the camp: a colonist fights the raider, and the camp walks a moved one back.
+Note (Say "foundry banish $ada")
+Ctl wait 40 | Out-Null
 Try-Cmd 'kill @e[type=minecraft:cow]'
 
 $spawned = Say 'foundry debug raider barbarian melee'
@@ -162,17 +176,27 @@ try {
     Evidence-Shot '04b-raider-after-reload'
 } catch { Note "reload stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
 
+# A downed raider holds still in the air, so the fall and the arrow each take a fresh one.
+function New-Foe {
+    Try-Cmd 'kill @e[tag=foundry_raid_probe]'
+    Ctl wait 25 | Out-Null
+    Note (Say 'foundry debug raider barbarian melee')
+    Try-Cmd "data merge entity $foe {PersistenceRequired:1b}"
+}
+New-Foe
+Cmd "tp $foe 0.5 100 6.5 180 0" | Out-Null
+Ctl wait 20 | Out-Null
 Mark
 $at = Pos-Of $foe
 Cmd "tp $foe $($at[0]) $($at[1] + 8) $($at[2])" | Out-Null
 Ctl wait 60 | Out-Null
 $checks['an eight block fall wounds the raider body'] = (Hits '') -gt 0
 
+New-Foe
 Try-Cmd "data merge entity $foe {NoAI:1b}"
 Cmd "tp $foe 0.5 100 6.5 180 0" | Out-Null
 Try-Cmd 'item replace entity @s weapon.mainhand with minecraft:bow[minecraft:enchantments={"minecraft:flame":1}]'
 Try-Cmd 'give @s minecraft:arrow 16'
-Try-Cmd "effect give $foe minecraft:instant_health 1 3"
 Go 0.5 100 0.5 0 5
 $at = Pos-Of $foe
 Mark
@@ -188,19 +212,38 @@ $checks['a burning arrow names the struck part'] = $false
 try { $checks['a burning arrow names the struck part'] = $named -and (Saved-Raider-Wounds) -match '(?i) burn' } catch { Note "arrow: $_" }
 Try-Cmd "kill $foe"
 
+$checks['a raid on 24 colonists keeps 20 ticks a second'] = $false
+try {
 # Raiders start up to a hundred blocks off and need ground at the camp's height there.
 Cmd 'fill -88 99 -88 88 99 88 minecraft:stone' | Out-Null
-foreach ($n in 1..23) { Say 'foundry recruit' | Out-Null }
+# Raiders pick their start from the camp's buildings, so it needs one.
+foreach ($topic in 'metallurgy', 'smith') { Try-Cmd "foundry learn $topic" }
+Finish-Hut 'smith_hut' 10 99 -10 0 -1 100 0 | Out-Null
+foreach ($n in 1..24) { Say 'foundry recruit' | Out-Null }
 $raid = Say 'foundry debug raid now 24'
 Note $raid
-Ctl wait 400 | Out-Null
-$tick = (Cmd 'tick query').chat -join ' '
-Note $tick
 Try-Cmd 'gamemode spectator'
 Go 0.5 118 -24 0 35
+# The tick time counts only with raiders at the camp: they wait 3000 ticks at their fires, then march.
+$kinds = '^foundry_settlements:(amazon|amazonchief|amazonspearman|archerbarbarian|archermummy|archerpirate|barbarian|chiefbarbarian|chiefpirate|mummy|norsemenarcher|norsemenchief|pharao|pirate|shieldmaiden)$'
+$near = 0
+$said = -1
+$march = [Diagnostics.Stopwatch]::StartNew()
+while ($near -lt 4 -and $march.Elapsed.TotalSeconds -lt 240) {
+    Ctl wait 40 | Out-Null
+    $all = @((Ctl entities 200 | ConvertFrom-Json).entities | Where-Object { $_.type -match $kinds })
+    $away = @($all | ForEach-Object { [math]::Sqrt([math]::Pow($_.pos[0] - 0.5, 2) + [math]::Pow($_.pos[2] - 0.5, 2)) } | Sort-Object)
+    $near = @($away | Where-Object { $_ -lt 40 }).Count
+    if ([int] ($march.Elapsed.TotalSeconds / 15) -ne $said) { $said = [int] ($march.Elapsed.TotalSeconds / 15); Note "march $([int] $march.Elapsed.TotalSeconds) s: $($all.Count) raiders seen, $near within 40 blocks, nearest $(if ($away) { [int] $away[0] } else { '-' }), farthest $(if ($away) { [int] $away[-1] } else { '-' })" }
+}
+Ctl wait 100 | Out-Null
+$tick = (Cmd 'tick query').chat -join ' '
+Note "$near raiders within 40 blocks of the camp after $([int] $march.Elapsed.TotalSeconds) s"
+Note $tick
 Evidence-Shot '06-raid-24'
 Try-Cmd 'gamemode creative'
-$checks['a raid on 24 colonists keeps 20 ticks a second'] = $raid -match 'started' -and $tick -match 'per tick: ([\d.]+) ?ms' -and [double] $Matches[1] -lt 50
+$checks['a raid on 24 colonists keeps 20 ticks a second'] = $near -ge 4 -and $raid -match 'started' -and $tick -match 'per tick: ([\d.]+) ?ms' -and [double] $Matches[1] -lt 50
+} catch { Note "raid: $_ ($($_.InvocationInfo.ScriptLineNumber))" }
 Say 'foundry debug hitboxes off' | Out-Null
 
 foreach ($k in $checks.Keys) { Note ("INJURIES $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }

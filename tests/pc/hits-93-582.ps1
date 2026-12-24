@@ -185,7 +185,9 @@ foreach ($n in 1..15) {
 }
 $checks['a bolt in the torso reaches the heart or a lung'] = $deep
 
-Try-Cmd "tp $(Sel $ada) -15 100 -15"
+# Banished first: a camp moves a stuck colonist back to where it was going, which was between the camera and the raider.
+Note (Say "foundry banish $ada")
+Ctl wait 40 | Out-Null
 
 # 4. A raider archer whose arm is hacked useless drops its bow. The probe's own death drop is an emerald, so a bow on
 # the ground was dropped alive.
