@@ -1,4 +1,4 @@
-use crate::core::animals::data::AnimalDef;
+use crate::core::animals::data::{AnimalDef, OwnTaming};
 use crate::core::animals::tame::{self as core_tame, FollowStep, Refusal};
 use crate::core::animals::{AnimalData, Flags, HerdAnimal, Marks, MasterRef, Note, Order, Owner, Settings, TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
 use crate::core::claims::Claim;
@@ -734,6 +734,70 @@ pub fn baby(host: &mut dyn ServerHost, event: &mut BabyEntitySpawnEvent<'_>) -> 
     Flow::Continue
 }
 
+const OWN_TAME_EVERY: u64 = 100;
+/// Where the game keeps every mod's attachments in an entity's saved data.
+const ATTACHMENTS: &str = "sunrise:attachments";
+
+fn compound<'a>(tag: &'a Compound, key: &str) -> Option<&'a Compound> {
+    match tag.get(&JavaString::from(key)) {
+        Some(Tag::Compound(inner)) => Some(inner),
+        _ => None,
+    }
+}
+
+/// The owner another mod's taming saved on an entity; `data` is its data as `/data get` shows it.
+fn saved_owner(data: &Compound, own: &OwnTaming) -> Option<u128> {
+    let (namespace, name) = own.attachment.split_once(':')?;
+    let saved = compound(compound(compound(data, ATTACHMENTS)?, namespace)?, name)?;
+    match saved.get(&JavaString::from(own.key.as_str())) {
+        Some(Tag::IntArray(ints)) => crate::core::animals::volatile_oil::thrower_uuid(ints),
+        _ => None,
+    }
+}
+
+/// #157: an animal its own mod has tamed joins with that owner, so Foundry never tames it a second time.
+fn adopt_own_tamed(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
+    let claims = snapshot().claims;
+    let mut found = Vec::new();
+    {
+        let view: &dyn Host = &*host;
+        for (_, claim) in &claims {
+            let [x, y, z] = claim.heart();
+            let r = f64::from((claim.radius.max(0) + 1) * 16);
+            let min = [f64::from(x) - r, f64::from(y) - 64.0, f64::from(z) - r];
+            let max = [f64::from(x) + r, f64::from(y) + 64.0, f64::from(z) + r];
+            let _ = level.visit_entities_in(view, min, max, &mut |e| {
+                if e.is_alive(view) == Some(true)
+                    && let Some(kind) = e.kind(view).and_then(|k| k.id(view)).map(|n| n.as_str().to_owned())
+                    && let Some(def) = super::def(view, &kind).filter(|d| d.own_taming.is_some())
+                    && !found.iter().any(|(seen, _, _): &(EntityRef, String, AnimalDef)| seen.id() == e.id())
+                {
+                    found.push((e, kind, def));
+                }
+                ControlFlow::Continue(())
+            });
+        }
+    }
+    for (animal, kind, def) in found {
+        let data = super::read(host, animal);
+        if !core_tame::own_tame_due(&def, data.as_ref()) || live_flags(&*host, animal).corpse {
+            continue;
+        }
+        let Some(own) = &def.own_taming else { continue };
+        let Some(player) = animal.nbt(host).and_then(|saved| saved_owner(&saved, own)) else { continue };
+        let owner = core_tame::choose_owner(player, entity_pos_i32(&*host, animal), &claims);
+        let master = match owner {
+            Owner::Player(p) => Some(MasterRef::Player(p)),
+            Owner::Colony(_) => None,
+        };
+        tame_entity(host, animal, &kind, &def, owner, master, Some(player), now, false);
+        if let Some(mut data) = super::read(host, animal) {
+            data.own_tamed = true;
+            let _ = super::write(host, animal, &data);
+        }
+    }
+}
+
 pub fn vanilla_tamed(host: &mut dyn ServerHost, event: &mut EntityTameEvent<'_>) {
     if !snapshot_settings().animals {
         return;
@@ -907,6 +971,10 @@ pub(super) fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut
         return;
     }
 
+    if now % OWN_TAME_EVERY == 0 {
+        adopt_own_tamed(host, level, now);
+    }
+
     let check_undead = !settings.tamed_undead_burn && now % 2 == 0;
     let check_orders = now % core_tame::REVENGE_STEP_TICKS == 0;
     if !check_undead && !check_orders {
@@ -1035,4 +1103,21 @@ pub(super) fn reset() {
     *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = None;
     *TRACKED.lock().unwrap_or_else(|e| e.into_inner()) = None;
     PENDING_BORN.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_owner_is_read_from_the_mods_saved_attachment() {
+        let own = OwnTaming { attachment: "creature:friend".into(), key: "Friend".into() };
+        let wrap = |key: &str, value: Tag| Tag::Compound(Compound::from([(JavaString::from(key), value)]));
+        let friend = wrap("friend", wrap("Friend", Tag::IntArray(vec![0, 0, 1, 7])));
+        let Tag::Compound(saved) = wrap(ATTACHMENTS, wrap("creature", friend)) else { panic!("not a compound") };
+        assert_eq!(saved_owner(&saved, &own), Some((1 << 32) | 7));
+        assert_eq!(saved_owner(&Compound::new(), &own), None);
+        let other = OwnTaming { key: "Owner".into(), ..own };
+        assert_eq!(saved_owner(&saved, &other), None);
+    }
 }

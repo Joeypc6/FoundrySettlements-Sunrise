@@ -208,6 +208,11 @@ pub fn apply_tame(data: &mut AnimalData, owner: Owner, master: Option<MasterRef>
     }
 }
 
+/// Whether the owner a creature's own mod saved may still be taken over (#157).
+pub fn own_tame_due(def: &AnimalDef, data: Option<&AnimalData>) -> bool {
+    def.own_taming.is_some() && data.is_none_or(|d| !d.own_tamed && d.owner.is_none() && d.corpse.is_none())
+}
+
 pub fn apply_release(data: &mut AnimalData) {
     data.owner = None;
     data.order = Order::Free;

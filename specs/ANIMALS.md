@@ -158,6 +158,7 @@ Foundry keeps its own numbers.
 | `guards` | stands guard even without obedience training (for hostile mobs) [false] |
 | `hunger` | nutrition eaten per day (5A) [`0.36 x body_size` [F]] |
 | `grazes` | eats grass (5A) [false] |
+| `own_taming` | `{ "attachment", "key" }`: where the animal's own mod saves the owner's UUID. Foundry takes that owner over once, so pens, hunger and the Handler apply, and never tames it a second time [none] |
 | `products[].type` | `interact` (use `use` on it, an empty hand when omitted, take `result` x `count`, plus any `extra` list), `shear` (shears; the mob's own shearing), `lays` (the mob drops `result` itself: handlers only collect), `timed` (Foundry spawns `result` every `interval` ticks: for mobs with no behaviour of their own) |
 
 ### 1.3 Shipped defaults

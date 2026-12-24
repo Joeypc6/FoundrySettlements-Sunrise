@@ -583,7 +583,11 @@
         "grazes": true,
         "hunger": 1.44,
         "pack_slots": 8,
-        "tameable": false
+        "tameable": false,
+        "own_taming": {
+          "attachment": "creature:friend",
+          "key": "Friend"
+        }
       }
     },
     "vulture:vulture": {
@@ -603,7 +607,11 @@
         ],
         "hunger": 0.45,
         "pack_slots": 4,
-        "tameable": false
+        "tameable": false,
+        "own_taming": {
+          "attachment": "creature:friend",
+          "key": "Friend"
+        }
       }
     },
     "snow_leopard:snow_leopard": {
@@ -631,6 +639,10 @@
         "tameable": false,
         "predator": {
           "max_prey_size": 1.2
+        },
+        "own_taming": {
+          "attachment": "creature:friend",
+          "key": "Friend"
         }
       }
     },
@@ -661,6 +673,10 @@
         "hostile": true,
         "predator": {
           "max_prey_size": 2.4
+        },
+        "own_taming": {
+          "attachment": "creature:friend",
+          "key": "Friend"
         }
       }
     },
@@ -680,7 +696,11 @@
         "trainability": "simple",
         "hunger": 0.1,
         "nuzzle_hours": 24,
-        "tameable": false
+        "tameable": false,
+        "own_taming": {
+          "attachment": "creature:friend",
+          "key": "Friend"
+        }
       }
     },
     "blackbirds:blackbird": {
@@ -700,7 +720,11 @@
         "trainability": "simple",
         "hunger": 0.06,
         "nuzzle_hours": 24,
-        "tameable": false
+        "tameable": false,
+        "own_taming": {
+          "attachment": "creature:friend",
+          "key": "Friend"
+        }
       }
     },
     "seagulls:seagull": {
@@ -720,7 +744,11 @@
         "trainability": "simple",
         "hunger": 0.12,
         "thief": "food",
-        "tameable": false
+        "tameable": false,
+        "own_taming": {
+          "attachment": "creature:friend",
+          "key": "Friend"
+        }
       }
     },
     "auk:auk": {
@@ -740,7 +768,11 @@
         "trainability": "simple",
         "hunger": 0.22,
         "huntable": true,
-        "tameable": false
+        "tameable": false,
+        "own_taming": {
+          "attachment": "creature:friend",
+          "key": "Friend"
+        }
       }
     },
     "gecko:gecko": {
@@ -758,7 +790,11 @@
         ],
         "trainability": "none",
         "hunger": 0.08,
-        "tameable": false
+        "tameable": false,
+        "own_taming": {
+          "attachment": "creature:friend",
+          "key": "Friend"
+        }
       }
     },
     "fairies:fairy": {
@@ -776,7 +812,11 @@
         "hunger": 0.05,
         "tameable": false,
         "downable": false,
-        "corpse": false
+        "corpse": false,
+        "own_taming": {
+          "attachment": "creature:friend",
+          "key": "Friend"
+        }
       }
     },
     "scorpions:scorpion": {
