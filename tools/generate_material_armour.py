@@ -64,7 +64,7 @@ def generate(root):
                 "minecraft:max_damage": max(1, int(piece["durability"] * material["max_hp_factor"] + 0.5)),
                 "minecraft:equippable": {"slot": slot, "asset_id": item_id, "equip_sound": "minecraft:item.armor.equip_iron"},
                 "minecraft:attribute_modifiers": modifiers,
-                "!minecraft:repairable": {}}}
+                "minecraft:repairable": {"items": ingredient}}}
             recipe = {"type": "minecraft:crafting_shaped", "category": "equipment", "pattern": piece["pattern"],
                       "key": {"M": ingredient}, "result": {"id": item_id, "count": 1}}
             write(data / "sunrise/item" / f"{name}.json", item)

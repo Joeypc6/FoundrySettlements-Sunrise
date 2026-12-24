@@ -1291,9 +1291,20 @@ fn enchant(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(Str
 
 /// `/foundry smith [repair|upgrade item [count]]`: the smith orders; a count of 0 withdraws one.
 fn smith(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(String, bool)>, count: u32) -> Answer {
+    let who = player_of(source)?.uuid();
     with_camp(host, source, |host, camp| {
+        if !camp.may_order_smithy(who) {
+            return fail(tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft."));
+        }
         if let Some((item, upgrade)) = order {
-            let item = if item.contains(':') { item } else { format!("minecraft:{item}") };
+            let own = format!("foundry_settlements:{item}");
+            let item = if item.contains(':') {
+                item
+            } else if crate::core::smith_orders::repair_material(&own).is_some() {
+                own
+            } else {
+                format!("minecraft:{item}")
+            };
             let workable = if upgrade {
                 crate::core::smith_orders::upgraded(&item).is_some()
             } else {
@@ -1329,7 +1340,11 @@ fn smith(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(Strin
 
 /// `/foundry smith make <item> [count]` (#236): orders new armour from the smithy; a count of 0 withdraws it.
 fn smith_make(host: &mut dyn ServerHost, source: &CommandSource, item: &str, count: u32) -> Answer {
+    let who = player_of(source)?.uuid();
     with_view(host, source, |camp, w| {
+        if !camp.may_order_smithy(who) {
+            return vec![tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.")];
+        }
         let item = if item.contains(':') {
             item.to_owned()
         } else {
@@ -2644,12 +2659,12 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry brew <potion:word>", 2).executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), 1)),
         Command::op("foundry brew <potion:word> <count:integer(0,16)>", 2)
             .executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), int(cmd, "count").unwrap_or(1).max(0) as u32)),
-        Command::op("foundry smith", 2).executes(|host, source, _| smith(host, source, None, 1)),
-        Command::op("foundry smith repair <item:word>", 2).executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), 1)),
-        Command::op("foundry smith repair <item:word> <count:integer(0,16)>", 2)
+        Command::new("foundry smith").executes(|host, source, _| smith(host, source, None, 1)),
+        Command::new("foundry smith repair <item:word>").executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), 1)),
+        Command::new("foundry smith repair <item:word> <count:integer(0,16)>")
             .executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), int(cmd, "count").unwrap_or(1).max(0) as u32)),
-        Command::op("foundry smith make <item:word>", 2).executes(|host, source, cmd| smith_make(host, source, word(cmd, "item").unwrap_or_default(), 1)),
-        Command::op("foundry smith make <item:word> <count:integer(0,16)>", 2)
+        Command::new("foundry smith make <item:word>").executes(|host, source, cmd| smith_make(host, source, word(cmd, "item").unwrap_or_default(), 1)),
+        Command::new("foundry smith make <item:word> <count:integer(0,16)>")
             .executes(|host, source, cmd| smith_make(host, source, word(cmd, "item").unwrap_or_default(), int(cmd, "count").unwrap_or(1).max(0) as u32)),
         Command::op("foundry smith upgrade <item:word>", 2).executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), true)), 1)),
         Command::op("foundry smith upgrade <item:word> <count:integer(0,16)>", 2)

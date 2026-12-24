@@ -23,6 +23,8 @@
         "slot": "feet"
       }
     ],
-    "!minecraft:repairable": {}
+    "minecraft:repairable": {
+      "items": "foundry_settlements:uranium"
+    }
   }
 }
