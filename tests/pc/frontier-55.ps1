@@ -30,7 +30,7 @@ function Check-Sites {
         Note "$set ${x} ${z}: $reply"
         if ($reply -match '\[(-?\d+), ~, (-?\d+)\]' -and [math]::Floor([int] $Matches[1] / 16) -eq [math]::Floor($x / 16) -and [math]::Floor([int] $Matches[2] / 16) -eq [math]::Floor($z / 16)) { $good++ }
     }
-    $script:checks['sites agree with locate'] = $held -gt 0 -and $good -eq $held
+    $checks['sites agree with locate'] = $held -gt 0 -and $good -eq $held
     , @($lines)
 }
 function Light-Fire {
