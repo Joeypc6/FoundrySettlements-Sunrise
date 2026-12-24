@@ -105,6 +105,8 @@ function New-Raider {
     }
     Cmd "tp $foe 0.5 100 4.5 180 0" | Out-Null
     Ctl wait 10 | Out-Null
+    # A new raider cannot be hurt for 40 ticks (spawn protection, Resistance V): a blow in that time leaves no wound.
+    if (-not (Wait-Until { try { Cmd "data get entity $foe active_effects" | Out-Null; $false } catch { "$_" -match 'Found no elements' } } 400 5)) { throw 'The spawn protection never ran out' }
 }
 
 Flat-Site
@@ -203,6 +205,8 @@ try {
     foreach ($n in $names) { Add-Tag $n }
     $smith, $guard, $fletcher, $hunter = $names
     foreach ($n in $names) { Say "foundry needs $n 100 100" | Out-Null }
+    # The camp sews clothes for whoever can, from the same leather and string the bow needs.
+    foreach ($n in $names) { Say "foundry priority $n tailor 0" | Out-Null }
     Finish-Hut 'smith_hut' 10 99 -10 0 -1 100 0 | Out-Null
     Finish-Hut 'guard_hut' -10 99 -10 0 -1 100 0 | Out-Null
     Say "foundry hire $smith smith" | Out-Null
