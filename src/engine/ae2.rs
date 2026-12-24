@@ -754,11 +754,13 @@ pub fn creative_tab(host: &mut HostSide<'_>, event: &mut BuildCreativeModeTabCon
     }
     match host {
         HostSide::Server(host) => {
+            let host = &mut **host;
             mod_api::if_installed!(host, ae2, {
                 fill_tab(&*host, event);
             });
         }
         HostSide::Client(host) => {
+            let host = &mut **host;
             mod_api::if_installed!(host, ae2, {
                 fill_tab(&*host, event);
             });
