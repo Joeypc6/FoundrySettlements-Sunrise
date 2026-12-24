@@ -28,7 +28,7 @@ fn non_melee_tool_tags_do_not_guess_weapon_profiles() {
 }
 
 #[test]
-fn modded_weapon_damage_scales_and_keeps_reference_fields() {
+fn modded_weapon_damage_and_penetration_scale_and_the_other_reference_fields_stay() {
     let mut reference = Registry::default();
     reference
         .insert_json("example:reference", ROW, |_| true)
