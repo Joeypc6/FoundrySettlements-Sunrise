@@ -183,8 +183,8 @@ mod tests {
         assert_eq!(drip("bleed_skin_large_1", [0.0, 0.0], [8.0, 12.0], false, |_| true), Some([4.5, 9.0]));
         // Where the skin has a hole there, it ends above.
         assert_eq!(drip("bleed_skin_large_1", [0.0, 0.0], [8.0, 12.0], false, |at| at != [4.0, 8.0]), Some([4.5, 8.0]));
-        // Cut off by the lower edge of the face, it ends there.
-        assert_eq!(drip("bleed_skin_large_1", [2.0, 6.0], [8.0, 12.0], false, |_| true), Some([6.5, 12.0]));
+        // Cut off by the lower edge of the face, the second and the fifth column end there: the first of them drips.
+        assert_eq!(drip("bleed_skin_large_1", [2.0, 6.0], [8.0, 12.0], false, |_| true), Some([3.5, 12.0]));
         assert_eq!(drip("cut_skin_large_1", [0.0, 0.0], [8.0, 12.0], false, |_| true), None);
         for severe in [false, true] {
             for size in Size::ALL {

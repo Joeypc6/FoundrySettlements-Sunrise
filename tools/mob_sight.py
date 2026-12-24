@@ -134,12 +134,16 @@ def visible(skin, plane, raw, near, axis, sign):
     # The clipped end of a coat has no edge of its own.
     if axis == 1 and abs(points[0, 0, 0, 1] - ((raw[0] if sign < 0 else raw[1]) + plane.shift)[1]) > 1e-3:
         return np.zeros((n[1], n[0]), bool)
-    shown = lookup(painted, raw, axis, points - plane.shift)
-    for other, k, box, moved in near:
-        gap = ((moved[1] if sign > 0 else moved[0])[axis] - points[0, 0, 0, axis]) * sign
-        over = skin.paint.ever.get((other, k, axis, sign))
-        if over is not None and 1e-3 < gap < 1.1:
-            shown &= ~lookup(over, moved, axis, points)
+    # The back of a head some hood or other hides all of shows below what most wear.
+    for worn in (skin.paint.ever, skin.paint.mostly):
+        shown = lookup(painted, raw, axis, points - plane.shift)
+        for other, k, box, moved in near:
+            gap = ((moved[1] if sign > 0 else moved[0])[axis] - points[0, 0, 0, axis]) * sign
+            over = worn.get((other, k, axis, sign))
+            if over is not None and 1e-3 < gap < 1.1:
+                shown &= ~lookup(over, moved, axis, points)
+        if shown.any() or plane.part != skin.head.part:
+            break
     return shown.all(2)
 
 
@@ -147,11 +151,12 @@ def visible(skin, plane, raw, near, axis, sign):
 
 
 class Sight:
-    """The painted sides of all boxes of a mob at rest, to look along straight lines."""
+    """The painted sides of all boxes of a mob at rest, to look along straight lines: what any of its skins paints, or what most do."""
 
-    def __init__(self, skins, hidden):
+    def __init__(self, skins, hidden, most=False):
         self.sides, self.where = [], {}
         for skin in skins:
+            painted = skin.paint.mostly if most else skin.paint.ever
             if skin.models.outer(skin.layer):
                 root, image = skin.models.outer(skin.layer)
                 for _, part, move in walk('root', root):
@@ -165,8 +170,8 @@ class Sight:
                     shut += part['children'].values()
                     continue
                 for nth, (box, _) in enumerate(raw_boxes(part)):
-                    self.sides += [(box, k, (box[0] if s < 0 else box[1])[k], skin.paint.ever[name, nth, k, s], move)
-                                   for k in range(3) for s in (-1, 1) if (name, nth, k, s) in skin.paint.ever and skin.paint.ever[name, nth, k, s].any()]
+                    self.sides += [(box, k, (box[0] if s < 0 else box[1])[k], painted[name, nth, k, s], move)
+                                   for k in range(3) for s in (-1, 1) if (name, nth, k, s) in painted and painted[name, nth, k, s].any()]
 
     def free(self, cube, points, normal):
         """How much of the views that face `normal` see each of `points` [n, k, 3] of a part's own space."""

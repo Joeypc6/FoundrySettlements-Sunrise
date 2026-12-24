@@ -105,9 +105,16 @@ class Look:
             self.pictures[view, zoom] = out, corner
         return self.pictures[view, zoom]
 
-    def ink(self, view, move, quads, alpha, zoom=ZOOM):
-        """The pixels of the ink of a mark on the sides that face the eye, and which of them show."""
+    def ink(self, view, move, quads, alpha, zoom=ZOOM, over=()):
+        """The pixels of the ink of a mark on the sides that face the eye, and which of them show, also before the quads `over`."""
         out, corner = self.picture(view, zoom)
+        if over:
+            out = out.copy()
+            for points, _ in over:
+                p = np.array(points, float)
+                at, depth, _ = pixels(view, move, int(np.ptp(p, 0).argmin()), p.min(0), p.max(0), zoom)
+                on = ((at - corner >= 0) & (at - corner < out.shape)).all(1)
+                np.maximum.at(out, tuple((at - corner)[on].T), depth[on])
         found, eye = [], basis(view)[2]
         for points, uv in quads:
             p, uv = np.array(points, float), np.array(uv, float)
@@ -130,14 +137,14 @@ class Look:
         behind[inside] = out[tuple(cell[inside].T)]
         return at, depth > behind - 1e-4
 
-    def shows(self, move, quads, alpha):
+    def shows(self, move, quads, alpha, over=()):
         """The largest share of its ink a mark shows from any side."""
         p = quads[0][0]
         normal = cross(np.subtract(p[0], p[1]), np.subtract(p[2], p[1]))
         way = -move[0] @ (normal / np.linalg.norm(normal))
         most = 0.0
         for view in sorted(VIEWS, key=lambda v: -(basis(v)[2] @ way)):
-            at, seen = self.ink(view, move, quads, alpha)
+            at, seen = self.ink(view, move, quads, alpha, over=over)
             if len(at):
                 most = max(most, seen.mean())
             if most >= 0.5:

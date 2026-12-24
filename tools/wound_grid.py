@@ -24,6 +24,17 @@ class Grid:
         p[self.axis] += self.sign * lift
         return p
 
+    def across(self, other, rect):
+        """A rectangle of a face with the same normal as this grid counts it."""
+        x, y, w, h = rect
+        a, b = (other.point(p, 0) - self.corner for p in ((x, y), (x + w, y + h)))
+        spans = [sorted((float(a[k] * s), float(b[k] * s))) for k, s in (self.right, self.down)]
+        return spans[0][0], spans[1][0], spans[0][1] - spans[0][0], spans[1][1] - spans[1][0]
+
+    def above(self, other):
+        """How far out this face lies over one with the same normal."""
+        return float((self.corner[self.axis] - other.corner[self.axis]) * self.sign)
+
     def quad(self, x, y, w, h, uv, lift, flare):
         left = x - (lift if flare and x <= 1e-4 else 0)
         right = x + w + (lift if flare and x + w >= self.size[0] - 1e-4 else 0)

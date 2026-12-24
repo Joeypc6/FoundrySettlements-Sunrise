@@ -38,6 +38,8 @@ pub(super) struct Skin {
     pub faces: &'static [Face],
     /// The faces with painted texels a player cannot see for another part.
     pub open: &'static [Open],
+    /// Where on the box of another part the marks of a part without its own go.
+    pub zones: &'static [Zone],
 }
 
 /// The right and the left half of a [`Robe`] count as these boxes of its part.
@@ -77,6 +79,17 @@ pub(super) struct Open {
     pub down: (u8, i8),
     /// Seen from outside, the left texel in the lowest bit.
     pub rows: &'static [u64],
+}
+
+/// The texels of a face that are of the body plan part `of`, such as the base of a skull of a neck.
+#[derive(Debug, PartialEq)]
+pub(super) struct Zone {
+    pub of: &'static str,
+    pub nth: u8,
+    pub axis: u8,
+    pub sign: i8,
+    /// Column, row, width and height as the face is seen, its rows running down at rest.
+    pub at: [u8; 4],
 }
 
 /// The texels of one face that show, from the low corner of its box.
@@ -139,6 +152,7 @@ pub(super) static PERSON: Skin = Skin {
     planes: &[],
     faces: &[],
     open: &[],
+    zones: &[],
 };
 
 /// The skin of a model layer such as `minecraft:cow_baby#main`.
@@ -230,6 +244,14 @@ mod tests {
                 assert!(open.axis < 3 && open.down.0 < 3 && open.axis != open.down.0);
                 assert!(open.sign.abs() == 1 && open.down.1.abs() == 1);
                 assert!(!skin.is_blank(open.part, open.nth));
+            }
+            for zone in skin.zones {
+                let key = (zone.of, zone.nth, zone.axis, zone.sign);
+                let twin = |z: &&Zone| (z.of, z.nth, z.axis, z.sign) == key;
+                assert_eq!(skin.zones.iter().filter(twin).count(), 1, "{key:?}");
+                assert!(["head", "neck", "torso"].contains(&zone.of));
+                assert!(zone.axis < 3 && zone.sign.abs() == 1);
+                assert!(zone.at[2] > 0 && zone.at[3] > 0, "{} {key:?}", skin.layer);
             }
         }
     }

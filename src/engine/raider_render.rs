@@ -401,7 +401,7 @@ pub fn register(r: &mut dyn Registrar) {
 }
 
 /// Server: what each loaded raider holds and wears.
-fn looks(host: &dyn ServerHost) -> RaiderLooks {
+fn looks(host: &mut dyn ServerHost) -> RaiderLooks {
     let mut all = Vec::new();
     for id in raiders::loaded() {
         // One in a section that is not accessible yet is not found; it stays listed until it leaves.
@@ -435,7 +435,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         return;
     }
     let Some(token) = TOKEN.get() else { return };
-    let now = looks(&*host);
+    let now = looks(host);
     let Ok(mut last) = LAST.lock() else { return };
     if now.all.is_empty() && last.as_ref().is_none_or(|(l, _)| l.all.is_empty()) {
         return;

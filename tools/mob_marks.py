@@ -1,14 +1,15 @@
-"""Where src/engine/mob_wounds.rs lays each mark on a mob, texel for texel: `spot_of`, `limb_of`, `place`, `bandage`,
-`frost` and `laid` of that file in Python, for the sheets (render_injuries.py) and the check (make_mob_faces.py)."""
+"""Where src/engine/mob_wounds.rs lays each mark on a mob, texel for texel: `spot_of`, `limb_of`, `place`, `dressing`,
+`frost`, `stain` and `laid` of that file in Python, for the sheets (render_injuries.py) and the check (make_mob_faces.py)."""
 import json
 import math
 import re
-from functools import lru_cache
+from functools import lru_cache, reduce
 
 import numpy as np
 
 from mob_models import CODES, EYED, PARTS, ROOT, RUST, WORN, Skin, last_max, model_parts, side_of
 from mob_sight import Sight, lay_planes
+from mob_zones import find_zones
 from wound_grid import Grid, even, pick, stride
 
 SIZES = {'tiny': ((2, 2), 2), 'small': ((3, 4), 3), 'large': ((6, 6), 4)}
@@ -75,8 +76,10 @@ def unit(k, s=1.0):
 def downward(cube, among):
     turn = cube.turn()
     along = [(k, turn @ unit(k)) for k in among]
-    way = 1 if any(abs(v[1]) > 0.5 for _, v in along) else 2
-    k, v = last_max(along, lambda a: abs(a[1][way]))
+    # A little less than the half of a box turned by thirty degrees, which rounds to either side.
+    way = 1 if any(abs(v[1]) > 0.49 for _, v in along) else 2
+    # Of two as steep the last one, such as on a spider's leg turned by twice 45 degrees.
+    k, v = reduce(lambda a, b: b if abs(b[1][way]) > abs(a[1][way]) - 1e-3 else a, along)
     return k, -1 if v[way] < 0 else 1
 
 
@@ -112,7 +115,7 @@ def rows(spot, limb, woolly, height, hidden):
 
 
 def shows(normal, grid, limb):
-    return grid.axis != limb[0] and normal[1] < -0.5 if limb and limb[2] else abs(normal[1]) < 0.7 if limb else normal[1] < 0.7
+    return grid.axis != limb[0] and normal[1] < -0.49 if limb and limb[2] else abs(normal[1]) < 0.7 if limb else normal[1] < 0.7
 
 
 def painted(cube, grid, within, nth=None):
@@ -178,6 +181,7 @@ class Placement:
         self.nth, self.grid, self.at, self.size, self.area, self.mirror, self.only = nth, grid, at, size, area, mirror, only
 
     def reach(self, limb):
+        """The rectangle a mark is cut to: the whole face, of a leg its own rows, of a zone or a flat nose just that."""
         if self.only:
             return self.area
         return (0, self.area[1], self.grid.size[0], self.area[3]) if limb else (0, 0, *self.grid.size)
@@ -188,9 +192,9 @@ class Placement:
         return x0, y0, min(x + w, left + wide) - x0, min(y + h, top + high) - y0
 
     def run(self, limb):
-        """The rectangles a run of blood is cut to: its wound to the body part's own rows, its trail to the face."""
+        """The rectangles a run of blood is cut to: its wound to the body part's own rows, its trail to the face or the zone."""
         (left, top, w, high), core = self.reach(limb), self.at[1] + SIZES[self.size][0][1]
-        return [(left, top, w, min(high, core - top)), (left, core, w, 0 if self.only else self.grid.size[1] - core)]
+        return [(left, top, w, min(high, core - top)), (left, core, w, (top + high if self.only else self.grid.size[1]) - core)]
 
 
 def enough(cube, limb, at):
@@ -201,18 +205,18 @@ def enough(cube, limb, at):
 
 
 class Room:
-    """The places of a mark of one size on a face, row by row."""
+    """The places of a mark of one size in the rectangle `area` of a face, row by row."""
 
-    def __init__(self, nth, grid, size, own, middle):
-        (first, last), (w, h) = own, SIZES[size][0]
-        w, h = max(grid.size[0] - w, 0), max(last - h, first)
+    def __init__(self, nth, grid, size, area, middle, only):
+        (left, first, wide, high), (w, h) = area, SIZES[size][0]
+        w, h = max(wide - w, 0), max(first + high - h, first)
         n = lambda span: 1 if middle else math.floor(span + 1.001)
-        self.nth, self.grid, self.size, self.area = nth, grid, size, (0, first, grid.size[0], last - first)
-        self.x, self.y = math.floor(w / 2) if middle else 0, math.floor(first)
+        self.nth, self.grid, self.size, self.area, self.only = nth, grid, size, area, only
+        self.x, self.y = left + (math.floor(w / 2) if middle else 0), math.floor(first)
         self.across, self.total = n(w), n(w) * n(h - self.y)
 
     def at(self, index):
-        return Placement(self.nth, self.grid, (self.x + index % self.across, self.y + index // self.across), self.size, self.area)
+        return Placement(self.nth, self.grid, (self.x + index % self.across, self.y + index // self.across), self.size, self.area, only=self.only)
 
 
 class EyeBox:
@@ -228,7 +232,7 @@ class Body:
     def __init__(self, models, kind, shape, young, bare=False):
         self.kind, self.shape, self.young, self.woolly = kind, shape, young, False
         self.skin = Skin(models, kind, shape, young, layer='persian' if kind == 'cat' and bare else 'main')
-        self.crossed = False
+        self.crossed, self.usual = False, {}
         self.skins, self.parts = [self.skin], self.dressed(self.skin)
         if kind == 'sheep':
             wool = Skin(models, kind, shape, young, self.skin)
@@ -243,6 +247,8 @@ class Body:
         else:
             self.look(self.skins, self.parts)
         self.settle_in()
+        for parts in ([parts for _, parts in looks] if kind == 'sheep' else [self.parts]):
+            find_zones(self, parts)
 
     def settle_in(self):
         """Moves the ears of a person to where a player sees them, and leaves out a box nobody sees, such as a ravager's neck."""
@@ -305,8 +311,15 @@ class Body:
                         done.add((cube.skin.layer, key))
                         for sight, gone in poses:
                             if on.partition(':')[0] not in gone:
-                                seen_there = self.exposed(sight, cube, box, grid, self.lift(part, 3))
-                                cube.skin.open[key] = seen_there & cube.skin.open.get(key, True)
+                                free = self.exposed(sight, cube, box, grid, self.lift(part, 3))
+                                cube.skin.free[key] = np.minimum(free, cube.skin.free.get(key, 1))
+                                cube.skin.open[key] = cube.skin.free[key] > SEEN_FROM
+
+    def usually(self, cube, box, grid):
+        """`exposed` of a face of the head on a mob in the clothes most of its kind wear."""
+        if cube.skin not in self.usual:
+            self.usual[cube.skin] = Sight(self.skins if cube.skin in self.skins else [*self.skins, cube.skin], self.hidden(), True)
+        return self.exposed(self.usual[cube.skin], cube, box, grid, OFFSET)
 
     def sides(self, on, spot, box, cube, limb):
         """The faces of a box marks of a part may lie on."""
@@ -321,13 +334,13 @@ class Body:
 
     @staticmethod
     def exposed(sight, cube, box, grid, lift):
-        """The texels [row][column] of a face that are painted and that a player can see a mark on from many sides."""
+        """From how many of the sides a player can see a mark on each texel [row][column] of a face, none for a bare one."""
         cells = [(x, y) for y in range(math.ceil(grid.size[1] - 1e-3)) for x in range(math.ceil(grid.size[0] - 1e-3))]
         spans = [(x, y, min(1, grid.size[0] - x), min(1, grid.size[1] - y)) for x, y in cells]
         points = np.array([[grid.point((x + a * w, y + b * h), lift) for a, b in SAMPLES] for x, y, w, h in spans])
         free = sight.free(cube, points, unit(grid.axis, grid.sign))
         whole = [share(cube, grid, s, box.nth) > s[2] * s[3] - 0.01 for s in spans]
-        return (np.array(whole) & (free > SEEN_FROM)).reshape(-1, math.ceil(grid.size[0] - 1e-3))
+        return np.where(whole, free, 0).reshape(-1, math.ceil(grid.size[0] - 1e-3))
 
     def find(self, part):
         """The `model_parts` name a body plan part is drawn on, and its box."""
@@ -430,8 +443,11 @@ class Body:
         hidden, sizes, rooms = hidden_rows(cube, limb), ['large', 'small', 'tiny'], []
         for nth, grid in ((box.nth, grid) for box in cube.boxes() for normal, grid in self.faces(cube, limb, box) if shows(normal, grid, limb)):
             first, last = rows(spot, bool(limb), self.woolly, grid.size[1], hidden)
-            fitting = [s for s in sizes[sizes.index(largest):] if all(SIZES[s][0][i] <= (grid.size[0], last - first)[i] + 1e-3 for i in (0, 1))]
-            found = [Room(nth, grid, size, (first, last), spot == 'Tip') for size in fitting or ['tiny']]
+            area = self.zone(cube, part, nth, grid) if self.zoned(cube, part) else (0, first, grid.size[0], last - first)
+            if not area:
+                continue
+            fitting = [s for s in sizes[sizes.index(largest):] if all(SIZES[s][0][i] <= area[i + 2] + 1e-3 for i in (0, 1))]
+            found = [Room(nth, grid, size, area, spot == 'Tip', self.zoned(cube, part)) for size in fitting or ['tiny']]
             # A smaller mark finds room where a large one is half under something.
             rooms.append(next((r for r in found if any(enough(cube, bool(limb), r.at(i))[1] for i in range(r.total))), found[-1]))
         total = sum(r.total for r in rooms)
@@ -444,6 +460,22 @@ class Body:
 
         return self.settle(cube, bool(limb), total, seed, code, put) if total else None
 
+    @staticmethod
+    def zoned(cube, part):
+        """Whether a part has only some of the box it is drawn on: a neck the base of the skull."""
+        return any(key[0] == part for key in cube.skin.zones)
+
+    @staticmethod
+    def zone(cube, part, nth, grid):
+        """The rectangle of a face that is of such a part, or None."""
+        at = cube.skin.zones.get((part, nth, grid.axis, 1 if grid.sign > 0 else -1))
+        return at and (at[0], at[1], min(at[2], grid.size[0] - at[0]), min(at[3], grid.size[1] - at[1]))
+
+    def zones(self, cube, part):
+        """(box, face, rectangle) of all of it."""
+        sides = [(box.nth, normal, grid) for box in cube.boxes() for normal, grid in self.faces(cube, None, box)]
+        return [(nth, normal, grid, at) for nth, normal, grid in sides if (at := self.zone(cube, part, nth, grid))]
+
     # ---- what is laid there ----
 
     @staticmethod
@@ -454,38 +486,73 @@ class Body:
     def decal(cube, at, corner, size, reach, lift):
         return [q for rect in painted(cube, at.grid, reach, at.nth) for q in at.grid.decal(corner, size, lift, rect)]
 
-    def ring(self, cube, long, band, lift):
+    @staticmethod
+    def ring(cube, long, band, lift):
         out, start = [], 0.0
         a, b = (long + 1) % 3, (long + 2) % 3
         for k, sign in ((a, -1), (b, 1), (a, 1), (b, -1)):
             grid = Grid(*cube.box, k, sign, (long, 1))
-            out += self.strip(cube, cube.nth, grid, 0, grid.size[0], *band, (0, 1), (0, 1), start, lift)
+            out.append((cube.nth, grid, (0, band[0], grid.size[0], band[1]), start, lift))
             start += grid.size[0]
         return out
 
-    def bandage(self, part, cube, spot, limb, at, lift):
+    @staticmethod
+    def within(strip, zones):
+        """What of a strip of a ring lies on the zones of its part."""
+        nth, grid, (x, y, w, h), start, lift = strip
+        out = []
+        for a, b, c, d in (grid.across(side, rect) for _, _, side, rect in zones if (side.axis, side.sign) == (grid.axis, grid.sign)):
+            left, top, right, low = max(x, a), max(y, b), min(x + w, a + c), min(y + h, b + d)
+            if right - left > 1e-3 and low - top > 1e-3:
+                out.append((nth, grid, (left, top, right - left, low - top), start + left - x, lift))
+        return out
+
+    def dressing(self, part, cube, spot, limb, at, lift):
+        """The strips of a bandage: (box, face, rectangle, first column of the tile, lift)."""
         (x, y), ((w, h), _), grid, size = at.at, SIZES[at.size], at.grid, cube.size
-        left, right = max(x - 1, 0), min(x + w + 1, grid.size[0])
-        pad = lambda: self.strip(cube, at.nth, grid, left, right - left, y, min(h, grid.size[1] - y), (0, 1), (0, 1), 0, lift + STEP / 2)
+        zoned, (wide, high) = self.zoned(cube, part), grid.size
+        near, far, foot = (at.area[0], at.area[0] + at.area[2], at.area[1] + at.area[3]) if zoned else (0, wide, high)
+        left, right = max(x - 1, near), min(x + w + 1, far)
+        pad = (at.nth, grid, (left, y, right - left, min(h, foot - y)), 0, lift + STEP / 2)
+        zones = self.zones(cube, part)
         if on_head(part):
             up, sign = downward(cube, (0, 1, 2))
-            return (self.ring(cube, up, (1 if sign > 0 else size[up] - 3, 2), lift) if size[up] >= 6 else []) + pad()
+            band = self.ring(cube, up, (1 if sign > 0 else size[up] - 3, 2), lift) if size[up] >= 6 else []
+            return ([strip for whole in band for strip in self.within(whole, zones)] if zoned else band) + [pad]
+        if part == 'neck' and zones and not any(normal[2] < -0.5 for _, normal, _, _ in zones):
+            # A collar that leaves the face free.
+            return [(nth, side, rect, 0, lift) for nth, _, side, rect in zones] + [pad]
         long = limb[0] if limb else last_max(range(3), lambda k: size[k])
-        high = (6 if at.size == 'large' else 4) if spot == 'Any' else 2 if spot == 'Tip' else 3
-        end = lambda row: grid.point((0, row), 0)[long] - cube.box[0][long]
-        first, last = sorted((end(at.area[1]), end(at.area[1] + at.area[3]))) if limb else (0, size[long])
-        high = min(high, last - first)
-        start = even(grid.point((x + w / 2, y + h / 2), 0)[long] - cube.box[0][long] - high / 2)
-        return self.ring(cube, long, (max(min(start, last - high), first), high), lift) + (pad() if grid.axis == long else [])
+        band = (6 if at.size == 'large' else 4) if spot == 'Any' else 2 if spot == 'Tip' else 3
+        spans = [(side, rect) for _, _, side, rect in zones if side.axis != long] or ([(grid, at.area)] if limb and grid.axis != long else [])
+        ends = [side.point(p, 0)[long] - cube.box[0][long] for side, (a, b, c, d) in spans for p in ((a, b), (a + c, b + d))]
+        first, last = (min(ends), max(ends)) if ends else (0, size[long])
+        band = min(band, last - first)
+        start = even(grid.point((x + w / 2, y + h / 2), 0)[long] - cube.box[0][long] - band / 2)
+        return self.ring(cube, long, (max(min(start, last - band), first), band), lift) + ([pad] if grid.axis == long else [])
+
+    def bandage(self, part, cube, spot, limb, at, lift):
+        return [q for nth, grid, (x, y, w, h), start, up in self.dressing(part, cube, spot, limb, at, lift)
+                for q in self.strip(cube, nth, grid, x, w, y, h, (0, 1), (0, 1), start, up)]
+
+    def stain(self, part, cube, spot, limb, at, size, lift):
+        """What seeps through a bandage: on the strips over the wound, as far out as they are."""
+        grid, above = at.grid, lambda strip: strip[1].above(at.grid)
+        over = [strip for strip in self.dressing(part, cube, spot, limb, at, lift) if (strip[1].axis, strip[1].sign) == (grid.axis, grid.sign)]
+        # A pad covers all of its wound, and a band only what lies on it.
+        if over[-1][4] > lift and above(over[-1]) > max(map(above, over)) - 1e-3:
+            over = over[-1:]
+        return [q for strip in over for rect in painted(cube, strip[1], strip[2], strip[0])
+                for q in grid.decal(at.at, size, lift + STEP * 0.75 + above(strip), grid.across(strip[1], rect))]
 
     def frost(self, part, cube, spot, limb, at, lift):
         lay = lambda nth, grid, x, y, w, h, ends: self.strip(cube, nth, grid, x, w, y, h, ends, (2, 2), CODES[part] & 15, lift)
         if isinstance(spot, tuple):
             return lay(at.nth, at.grid, *at.area, (0, 0))
-        head, out = on_head(part), []
+        head, zoned, out = on_head(part), self.zoned(cube, part), []
         _, first, _, own = at.area
         for nth, normal, grid in ((box.nth, *face) for box in cube.boxes() for face in self.faces(cube, limb, box)):
-            w, h = grid.size
+            left, above, w, h = (self.zone(cube, part, nth, grid) or (0, 0, 0, 0)) if zoned else (0, 0, *grid.size)
             under, top = normal[1] > 0.7, normal[1] < -0.7
             if limb and grid.axis == limb[0]:
                 if spot == 'Any' or grid.sign != limb[1]:
@@ -494,6 +561,8 @@ class Body:
             elif limb:
                 start, end, ends = {'Tip': (h - 1, h, (0, 0)), 'Foot': (first, h, (1, 0)),
                                     'Any': (max(even(h * 0.25), first) if own > 2 else first, first + own, (1, 1))}[spot]
+            elif zoned and part == 'neck':
+                start, end, ends = 0, h, (0, 0)
             elif head and not under and not top:
                 start, end, ends = even(h * 0.6), h, (1, 0)
             elif not head and top:
@@ -503,7 +572,7 @@ class Body:
             else:
                 continue
             if end - start >= 1:
-                out += lay(nth, grid, 0, start, w, end - start, ends if sum(ends) <= end - start else (0, 0))
+                out += lay(nth, grid, left, above + start, w, end - start, ends if sum(ends) <= end - start else (0, 0))
         return out
 
     def over(self, part):
@@ -538,6 +607,9 @@ class Body:
         if shape == 'frost':
             return self.frost(part, cube, spot, limb, at, base)
         (dx, dy), size = frame
+        if shape == 'stain':
+            quads = self.stain(part, cube, spot, limb, at, size, base + BANDAGE)
+            return [(points, [(1 - u, v) for u, v in uv]) for points, uv in quads] if at.mirror else quads
         cuts = at.run(bool(limb)) if shape == 'run' else [at.reach(bool(limb) and shape != 'halo')]
-        quads = [q for cut in cuts for q in self.decal(cube, at, (at.at[0] + dx, at.at[1] + dy), size, cut, base + (BANDAGE + STEP * 0.75 if shape == 'stain' else 0))]
+        quads = [q for cut in cuts for q in self.decal(cube, at, (at.at[0] + dx, at.at[1] + dy), size, cut, base)]
         return [(points, [(1 - u, v) for u, v in uv]) for points, uv in quads] if at.mirror else quads

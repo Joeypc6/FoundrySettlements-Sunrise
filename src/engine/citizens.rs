@@ -1555,7 +1555,7 @@ fn movement_pose(pose: u8, engine_pose: Option<&str>, crouching: bool, swimming:
 }
 
 /// Server: what each loaded colonist looks like and holds.
-fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
+fn looks(host: &mut dyn ServerHost, level: LevelRef, time: u64) -> Looks {
     with_state(|s| {
         let min_hand_efficiency = crate::core::hand_use::threshold(&s.rules);
         let mut all = Vec::new();
@@ -1999,7 +1999,7 @@ pub fn sync(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
         return;
     }
     let Some(token) = TOKEN.get() else { return };
-    let now = looks(&*host, level, time);
+    let now = looks(host, level, time);
     let Ok(mut last) = LAST.lock() else { return };
     let changed = last.as_ref().is_none_or(|(l, at)| *l != now || time >= at + 100 || time < *at);
     if changed {

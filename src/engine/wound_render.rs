@@ -387,6 +387,7 @@ fn marks(part: PartBox, wire: WoundWire, dressed: &Dressed<'_>, gore: bool, pass
     let head = target.model == "head";
     let rows = target.rows.of(part.max[1] - part.min[1]);
     let band = band(&target, rows, laid.place, dressed.female);
+    let wrap = if over.wide && band[0] < over.rows { sleeve(part, target.model) } else { part };
     let wrapped = raise + if head { over.lift.max(HAIR) } else if band[0] < over.rows { over.lift + 0.1 } else { 0.2 };
     // A wound in the face is beside the headband, under a pad.
     let padded = head && !(laid.place.facing == Facing::Front && laid.place.at[1] == HEADBAND[0]);
@@ -411,14 +412,17 @@ fn marks(part: PartBox, wire: WoundWire, dressed: &Dressed<'_>, gore: bool, pass
                 }
             }
             Shape::Wrap => {
-                let part = if over.wide && band[0] < over.rows { sleeve(part, target.model) } else { part };
-                round(part, band, [0.0, 1.0], [0.0, 1.0], 0.0, wrapped, &mut quads);
+                round(wrap, band, [0.0, 1.0], [0.0, 1.0], 0.0, wrapped, &mut quads);
                 if padded {
                     let at = [laid.place.at[0] - 1.0, laid.place.at[1]];
                     out.push(Mark { sprite: "pad".to_owned(), quads: laid.grid.decal(at, PAD, wrapped + STEP / 2.0).into_iter().collect() });
                 }
             }
-            Shape::Stain => quads.extend(laid.grid.decal(laid.place.at, target.size.canvas(), wrapped + STEP * 0.75)),
+            // The wrap of a hand goes round the cuff, on a slim arm further out than the hand.
+            Shape::Stain => {
+                let out = laid.place.facing.grid(wrap).above(&laid.grid);
+                quads.extend(laid.grid.decal(laid.place.at, target.size.canvas(), wrapped + out + STEP * 0.75));
+            }
         }
         out.push(Mark { sprite: layer.sprite, quads });
     }
@@ -826,6 +830,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_stain_lies_on_the_wrap_that_goes_round_a_wide_sleeve() {
+        use VisiblePart::*;
+        let mut past = 0;
+        for kind in GarmentKind::ALL {
+            let garments = wearing(&[kind]);
+            let dressed = Dressed { garments: &garments, ..Default::default() };
+            for part in [LeftArm, RightArm, LeftHand, RightHand] {
+                for (bounds, seed) in boxes(part).into_iter().flat_map(|bounds| (0..16).map(move |seed| (bounds, seed))) {
+                    let wire = WoundWire { severe: true, tended: true, ..wound(part, WireKind::Cut, seed) };
+                    let marks = drawn(bounds, wire, &dressed, true);
+                    let [stain, wrap] = ["stain", "bandage"].map(|name| marks.iter().find(|m| m.sprite.starts_with(name)).unwrap());
+                    let normal = stain.quads[0].normal;
+                    let axis = (0..3).find(|&i| normal[i] != 0.0).unwrap();
+                    let under = wrap.quads.iter().find(|q| q.normal == normal).unwrap();
+                    let out = (stain.quads[0].vertices[0].pos[axis] - under.vertices[0].pos[axis]) * normal[axis];
+                    assert!(out > 0.0 && out < STEP, "{kind:?} {part:?} {seed}: {out}");
+                    past += usize::from(axis == 0 && sleeve(bounds, target(part).model) != bounds && !lay(bounds, &target(part), wire, &dressed).unwrap().cloth);
+                }
+            }
+        }
+        assert!(past > 0, "a bare hand under the wrap of its cuff");
     }
 
     #[test]

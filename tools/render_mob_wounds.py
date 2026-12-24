@@ -111,6 +111,40 @@ def beside(sheet, kind):
     lay(sheet, f'{kind}, from the side', shots)
 
 
+def soaked(sheet, kind, seeds):
+    """Blood through the band round an open coat, over a wound on the shirt and on the coat, and the clean band without gore."""
+    shots = []
+    for nth in seeds:
+        side = 25 if R.mob(kind, False, False).place('torso', nth)[4].grid.sign < 0 else 155
+        for word, what, gore in (('bleed', 'bleed', True), ('severe cut', 'cut', True), ('gore off', 'bleed', False)):
+            shots.append((f'seed {nth}, {word}', Beast(kind, [wound('torso', what, True, True, nth)], gore), (side, 8)))
+    lay(sheet, f'{kind}, tended trunk', shots)
+
+
+def facing(body, part, nth):
+    """The turn that shows a mark from the side it lies on, a little from behind it."""
+    _, cube, _, _, at = body.place(part, nth)
+    x, y, z = cube.turn() @ unit(at.grid.axis, at.grid.sign)
+    if abs(x) > 0.5:
+        return 80 * np.sign(x), 12
+    return (60, 40) if y < -0.5 else (110, -30) if y > 0.5 else (150, 16) if z > 0 else (30, 12)
+
+
+def shared(sheet, kind, young, bare):
+    """The parts that have no box of their own, one mark a picture: the neck from two of its sides, a head that is also a neck or a trunk."""
+    body = R.mob(kind, young, bare)
+    parts = sorted({key[0] for skin in body.skins for key in skin.zones} & set(plan(kind)), key=('head', 'neck', 'torso').index)
+    shots = []
+    for part in parts:
+        turns = [facing(body, part, n) for n in range(16)]
+        for nth in sorted({turns.index(t) for t in turns})[:2 if part == 'neck' else 1]:
+            for word, *look in (('wound', 'bleed', True, False), ('tended', 'bleed', True, True), ('frost', 'frost', True, False), ('burn', 'burn', True, False)):
+                if part == 'neck' or word != 'burn':
+                    shots.append((f'{part} {nth}, {word}', Beast(kind, [wound(part, *look, nth)], True, young, bare), turns[nth]))
+    if shots:
+        lay(sheet, f'{"young " if young else ""}{kind.replace("_", " ")}{" bare" if bare else ""}', shots)
+
+
 def main():
     assert R.VANILLA and (R.VANILLA / 'entity-models.json').exists(), __doc__
     bodies = models().bodies()
@@ -124,7 +158,14 @@ def main():
         if name == 'folk':
             folded(sheet, 'evoker')
             beside(sheet, 'pillager')
+            soaked(sheet, 'pillager', (1, 3, 15))
+            soaked(sheet, 'wandering_trader', (1, 3))
         sheet.save(f'injury-mobs-{name}.png')
+    sheet = Sheet(2160)
+    for kind, _, young in bodies:
+        for bare in sorted(BARE.get(kind, (False,)))[:2 if kind == 'sheep' else 1]:
+            shared(sheet, kind, young, bare)
+    sheet.save('injury-mobs-necks.png')
 
 
 if __name__ == '__main__':

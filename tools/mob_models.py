@@ -240,7 +240,7 @@ class Paint:
         skins, looks = [models.skin(layer, p) for p in models.skins(layer)], models.looks(layer)
         self.faces, self.blank = {}, set()
         # What some skin paints: a villager's clothes hide more in one climate or trade than in another.
-        self.ever = {}
+        self.ever, self.mostly = {}, {}
         for name, part, _ in walk('root', self.root):
             own = raw_boxes(part)
             for nth, (box, faces) in enumerate(own):
@@ -253,7 +253,8 @@ class Paint:
                     self.blank.add((name, nth))
                     continue
                 for side, masks in found.items():
-                    self.ever[name, nth, *side] = np.logical_or.reduce(masks + [texels(box, faces, *side, s)[..., 3] > 25 for s in looks[len(skins):]])
+                    worn_too = masks + [texels(box, faces, *side, s)[..., 3] > 25 for s in looks[len(skins):]]
+                    self.ever[name, nth, *side], self.mostly[name, nth, *side] = np.logical_or.reduce(worn_too), np.mean(worn_too, 0) > 0.5
                     self.faces[name, nth, *side] = np.logical_and.reduce([m for m, f in zip(masks, full) if f])
                 worn = any(nested(other[0], box) or drapes(box, other[0]) for other in own if other is not own[nth])
                 own_faces = [self.faces[name, nth, *side] for side in found]
@@ -551,7 +552,9 @@ class Skin:
     def __init__(self, models, kind, shape, young, wool=None, layer='main'):
         self.kind, self.young, self.horns = kind, young, kind in PAINTED_EARS
         self.layer = f'{kind}{"_baby" if young else ""}#{"wool" if wool else layer}'
-        self.models, self.paint, self.open = models, Paint(models, self.layer), {}
+        self.models, self.paint, self.open, self.zones = models, Paint(models, self.layer), {}, {}
+        # How much of the time each texel of a face is seen, for `find_zones`.
+        self.free = {}
         self.shape = Shape(self.paint.root, shape, self.paint, self.horns)
         self.skins = [models.skin(self.layer, p) for p in models.skins(self.layer)]
         parts = self.shape.parts

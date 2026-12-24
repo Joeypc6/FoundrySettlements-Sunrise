@@ -75,6 +75,7 @@ def entry(skin):
         if (part, nth) in used and not face.all():
             rows_of = ', '.join(str(sum(1 << i for i, on in enumerate(row) if on)) for row in face)
             faces.append(f'        Face {{ part: "{part}", nth: {nth}, axis: {axis}, sign: {sign}, across: {face.shape[1]}, rows: &[{rows_of}] }},\n')
+    zones = [f'        Zone {{ of: "{of}", nth: {nth}, axis: {axis}, sign: {sign}, at: {quad(at)} }},\n' for (of, nth, axis, sign), at in sorted(skin.zones.items())]
     out = f'    Skin {{ layer: "{skin.layer}", eyes: {pair(skin.eyes)}, ears: {pair(skin.ears)}, ear_box: {skin.ear_box}, nose: {flat("nose")}, jaw: {flat("jaw")}, horned: {str(skin.horns).lower()},\n'
     if skin.paint.robe:
         part, nth, top = skin.paint.robe
@@ -82,12 +83,12 @@ def entry(skin):
     else:
         out += '        robe: None,\n'
     out += '        blank: &[' + ', '.join(f'("{part}", {nth})' for part, nth in blank) + '],'
-    return out + ','.join(lines(*of) for of in (('planes', planes), ('faces', faces), ('open', opened))) + ' },\n'
+    return out + ','.join(lines(*of) for of in (('planes', planes), ('faces', faces), ('open', opened), ('zones', zones))) + ' },\n'
 
 
 def table(entries):
-    return ('//! Made by `tools/make_mob_faces.py` from the game\'s models and skins: the eyes, ears, cloth, painted and seen texels of each model layer.\n\n'
-            'use super::mob_face::{\n    Face,\n    On::{Front, Side, Top},\n    Open, Plane, Robe, Skin,\n};\n\n'
+    return ('//! Made by `tools/make_mob_faces.py` from the game\'s models and skins: the eyes, ears, cloth, painted and seen texels of each model layer,\n//! and which of them are of a part without a box of its own.\n\n'
+            'use super::mob_face::{\n    Face,\n    On::{Front, Side, Top},\n    Open, Plane, Robe, Skin, Zone,\n};\n\n'
             '#[rustfmt::skip]\npub(super) static SKINS: &[Skin] = &[\n' + ''.join(entries) + '];\n')
 
 
@@ -190,6 +191,65 @@ def looks(body):
     return body.pictures[body.crossed]
 
 
+def spread(quads, alpha):
+    """Points all over the ink of finished quads, each with the way its side faces."""
+    out = []
+    for points, uv in quads:
+        p, uv = np.array(points, float), np.array(uv, float)
+        way = -np.cross(p[0] - p[1], p[2] - p[1])
+        for a, b in ((i, j) for i in (0.1, 0.3, 0.5, 0.7, 0.9) for j in (0.1, 0.3, 0.5, 0.7, 0.9)):
+            u, v = uv[1] + a * (uv[0] - uv[1]) + b * (uv[2] - uv[1])
+            if alpha is None or alpha[int(v * alpha.shape[0]), int(u * alpha.shape[1])] > 0:
+                out.append((p[1] + a * (p[0] - p[1]) + b * (p[2] - p[1]), way / np.linalg.norm(way)))
+    return out
+
+
+def on_top(point, way, points):
+    """Whether a point lies right before a finished quad that faces the same way."""
+    p = np.array(points, float)
+    k = int(np.abs(way).argmax())
+    off = (point - p.min(0)) * way[k]
+    return np.ptp(p, 0)[k] < 1e-3 and 0 < off[k] < STEP and all(p[:, i].min() - 1e-3 < point[i] < p[:, i].max() + 1e-3 for i in range(3) if i != k)
+
+
+# The row of the chin on a head that goes on down as a neck, counted from its top, read off the models.
+CHINS = {'llama': 6, 'trader_llama': 6, 'llama_baby': 5, 'trader_llama_baby': 5, 'camel': 5, 'camel_baby': 4}
+# Those that are one box from the face to the tail, and how much of it each part may take.
+ONE_BOX = ('strider', 'strider_baby', 'chicken_baby')
+SHARES = {'head': (0, 0.4), 'neck': (0.2, 0.75), 'torso': (0.45, 1)}
+
+
+def misplaced(name, body, part, cube, quads, where, alpha=None):
+    """What is wrong, for the body, with where a head, a neck or a trunk without a box of its own is marked, or None."""
+    if part not in SHARES or name in CHINS and part == 'torso':
+        return None
+    turn, at = where[cube.skin.layer, cube.part]
+    points = [(turn @ p + at, turn @ way) for p, way in spread(quads, alpha)]
+    corners = np.array([turn @ [cube.box[i][0], cube.box[j][1], cube.box[k][2]] + at for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+    lo, hi = corners.min(0), corners.max(0)
+    if name in ONE_BOX:
+        first, last = (lo[2] + s * (hi[2] - lo[2]) for s in SHARES[part])
+        # A dressing stands out a little.
+        if min(p[2] for p, _ in points) < first - 0.3 or max(p[2] for p, _ in points) > last + 0.3:
+            return 'is on another part of the body'
+        return 'is on the face' if part != 'head' and any(way[2] < -0.5 for _, way in points) else None
+    if name in CHINS:
+        if cube.part != body.find('neck')[1].part or cube.nth != body.parts['head:face'].nth:
+            return None if part == 'neck' else 'is on the neck'
+        row = [p[1] - lo[1] - CHINS[name] - 1 for p, _ in points]
+        return None if (max(row) < 0.05 if part == 'head' else min(row) > -0.05) else 'is on the neck' if part == 'head' else 'is on the face'
+    head = body.find('head')[1]
+    if part != 'neck' or not head or cube.part != head.part:
+        return None
+    if any(way[2] < -0.5 for _, way in points):
+        return 'is on the face'
+    # Behind the front quarter, and on who stands upright in the lower half.
+    if min(p[2] for p, _ in points) < lo[2] + 0.15 * (hi[2] - lo[2]) - 0.3:
+        return 'is by the face'
+    upright = body.shape in ('Biped', 'Folk') or body.kind == 'creeper'
+    return 'is on the crown' if upright and min(p[1] for p, _ in points) < (lo[1] + hi[1]) / 2 - 0.6 else None
+
+
 def on_eyes(body, cube, quads, texels, alpha=None):
     """Whether ink of finished quads lies before one of `texels` of the side of the head the eyes are on: (side, texel)."""
     head = body.skin.head
@@ -242,6 +302,8 @@ WITHIN = {
 STARTS = {('rabbit', 'right_ear', 0): (None, 3), ('rabbit', 'left_ear', 2): (None, 3), ('skeleton_horse_baby', 'jaw', 0): (2, 2)}
 # A weaponsmith wears a patch over his left eye, and what is wrong with the eye is under it.
 PATCH = {('villager', 'left_eye'), ('zombie_villager', 'left_eye')}
+# The hoods of these hide what is below the skull and behind the face in up to three climates of seven.
+HOODED = {'villager_baby', 'zombie_villager_baby'}
 # What the check lets pass, by words of what it says, and why.
 LET = {}
 # A person's trunk is twelve texels high from its neck, and a robe hangs on below it.
@@ -281,6 +343,11 @@ def wrong_with(name, body, part, seed, found):
     if (name, part) in PATCH:
         # The looks of the climates, without the trades.
         views = [v for v in views if v.plain]
+    if part == 'neck' and name in HOODED:
+        views = [v for v in views if v.shows(v.where[cube.skin.layer, cube.part], [at.grid.quad(*at.at, 2, 2, (0, 0, 1, 1), STEP, False)], np.ones((1, 1))) > 0.5]
+        if len(views) < 4:
+            say('hidden in most climates')
+            views = looks(body)
     move, within = views[0].where[cube.skin.layer, cube.part], WITHIN.get((name, part))
     solid, lift = np.ones((1, 1)), body.lift(part, order)
     for kind, tended in (('cut', True), ('frost', False)):
@@ -294,6 +361,8 @@ def wrong_with(name, body, part, seed, found):
                 continue
             if on_eyes(body, cube, quads, others):
                 say(f'{what} covers an eye')
+            if where := misplaced(name, body, part, cube, quads, views[0].where):
+                say(f'{what} {where}')
             # A hat may lie over the band round a head, not over the pad beside it; frost is of the skin and stays under clothes.
             sides = {}
             for quad in quads:
@@ -303,6 +372,16 @@ def wrong_with(name, body, part, seed, found):
                 say(f'{what} is hidden')
             if kind == 'frost' and within and not ink(at.grid, quads, solid) <= within:
                 say(f'{what} leaves the {part}')
+    # What seeps through, the same of a bleeding and of a severe cut, must show on the finished dressing.
+    (_, _, _), (_, _, seeps) = layers('cut', True, True, seed, at.size, True)
+    alpha, wrap = sprite(seeps)[..., 3], body.laid(found, part, 'wrap', None, order)
+    quads = body.laid(found, part, 'stain', frame('stain', at.size), order)
+    if not quads or min(view.shows(move, quads, alpha, wrap) for view in views) < (0.25 if on_head(part) or views is not looks(body) and part == 'neck' else 0.5):
+        say('stain is hidden')
+    elif not all(any(on_top(point, way, points) for points, _ in wrap) for point, way in spread(quads, alpha)):
+        say('stain is not on the dressing')
+    if on_eyes(body, cube, quads, others, alpha):
+        say('stain covers an eye')
     for kind, severe in LOOKS:
         for surface, shape, sprite_name in layers(kind, severe, False, seed, at.size, True):
             if surface == ('skin' if covered else 'cloth'):
@@ -326,6 +405,8 @@ def wrong_with(name, body, part, seed, found):
                 say(f'{look} is hidden')
             if on_eyes(body, cube, quads, others, alpha):
                 say(f'{look} covers an eye')
+            if where := misplaced(name, body, part, cube, quads, views[0].where, alpha):
+                say(f'{look} {where}')
             if within and not cells <= within:
                 say(f'{look} leaves the {part}')
             points = inked(at.grid, quads, alpha)
@@ -464,6 +545,21 @@ def refused_places(found):
         for look in ('mild cut', 'mild burn', 'mild bleed'):
             yield *buried(found[name], name, part, seed, on, axis, sign, down, at, size), f'{look} is hidden'
     yield *buried(found['evoker'], 'evoker', 'left_arm', 2, ('arms', 1), 2, -1, None, (0, 0), 'small'), 'is on the wrong side'
+    # Necks on a forehead, and all that is laid where the whole skull counts as one.
+    for name, seed, at in ('ravager', 4, (6, 0)), ('cow', 6, (2, 0)):
+        body = found[name]
+        front, zones = side_of(body.parts['head'], 'front'), dict(body.skin.zones)
+        body.skin.zones.clear()
+        for look in ('severe cut', 'severe burn', 'severe bleed', 'mild infection', 'mild scar', 'frost', 'a dressing'):
+            yield *moved(name, 'neck', seed, nth=0, grid=front, at=at, size='small', area=(0, 0, *front.size)), f'{look} is on the face'
+        body.skin.zones.update(zones)
+    # What seeps through, laid on the skin or the shirt below the dressing.
+    for name, seeds in ('pillager', (1, 15)), ('wandering_trader', (1, 3)):
+        body = found[name]
+        body.stain = lambda part, cube, spot, limb, at, size, lift: body.decal(cube, at, at.at, size, at.reach(bool(limb)), lift + STEP * 0.75)
+        for seed in seeds:
+            yield *moved(name, 'torso', seed), 'stain is hidden'
+        del body.stain
     # A slash before the opening of a coat, as far out as its cloth.
     for name in ('pillager', 'villager', 'wandering_trader'):
         yield *buried(found[name], name, 'torso', 15, 'body', 2, -1, (1, 1), (3, 1), 'large'), 'mild cut floats before nothing'

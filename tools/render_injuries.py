@@ -395,6 +395,7 @@ class Person:
             top = CHEST if self.female and t['rows'] == 'whole' and facing == 'front' else first
             band = max(min(even(at[1] + h / 2 - high / 2), last - high), top), high
         wrapped = raised + (max(over, HAIR) if head else over + 0.1 if band[0] < rows else 0.2)
+        wrap = t['model'] if wide and band[0] < rows else None
         padded = head and not (facing == 'front' and at[1] == HEADBAND[0])
         out = []
         for surface, shape, name in layers(kind, severe, tended, seed, t['size'], self.gore):
@@ -409,11 +410,11 @@ class Person:
             elif shape == 'wrap' and t['rows'] == 'collar':
                 out.append((name, [q for f in ('front', 'back') for q in self.grid(box, f).strip(2, 4, *band, (0, 1), (0, 1), 0, wrapped)]))
             elif shape == 'wrap':
-                out.append((name, self.round(box, band, (0, 1), (0, 1), 0, wrapped, t['model'] if wide and band[0] < rows else None)))
+                out.append((name, self.round(box, band, (0, 1), (0, 1), 0, wrapped, wrap)))
                 if padded:
                     out.append(('pad', grid.decal((at[0] - 1, at[1]), (4, 2), wrapped + STEP / 2)))
             else:
-                out.append((name, grid.decal(at, (w, h), wrapped + STEP * 0.75)))
+                out.append((name, grid.decal(at, (w, h), wrapped + self.grid(box, facing, wrap).above(grid) + STEP * 0.75)))
         return out
 
     def drip(self, up):

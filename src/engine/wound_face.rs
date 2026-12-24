@@ -63,6 +63,22 @@ impl Grid {
         p
     }
 
+    /// A rectangle of `other`, a face with the same normal, as this grid counts it.
+    pub fn across(&self, other: &Grid, [x, y, w, h]: [f32; 4]) -> [f32; 4] {
+        let ends = [[x, y], [x + w, y + h]].map(|p| other.point(p, 0.0));
+        let span = |(k, s): (usize, f32)| {
+            let [a, b] = ends.map(|p| (p[k] - self.corner[k]) * s);
+            [a.min(b), (a - b).abs()]
+        };
+        let ([x, w], [y, h]) = (span(self.right), span(self.down));
+        [x, y, w, h]
+    }
+
+    /// How far out this face lies over `other`, a face with the same normal.
+    pub fn above(&self, other: &Grid) -> f32 {
+        (self.corner[self.axis] - other.corner[self.axis]) * self.sign
+    }
+
     /// `rect` (x, y, width, height) showing `uv` (left, top, right, bottom); `flare` widens an edge on the box's edge by the lift.
     fn quad(
         &self,
@@ -217,6 +233,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_place_is_the_same_point_on_a_face_further_out() {
+        let shirt = Grid::new(MIN, MAX, 2, -1.0, (1, 1.0));
+        let coat = Grid::new(
+            MIN.map(|v| v - 0.5),
+            MAX.map(|v| v + 0.5),
+            2,
+            -1.0,
+            (1, 1.0),
+        );
+        assert_eq!((coat.above(&shirt), shirt.above(&coat)), (0.5, -0.5));
+        assert_eq!(
+            coat.across(&shirt, [1.0, 2.0, 2.0, 3.0]),
+            [1.5, 2.5, 2.0, 3.0]
+        );
+        // Counted along other axes the corner is another one.
+        let turned = Grid::new(MIN, MAX, 2, -1.0, (0, 1.0));
+        let [x, y, w, h] = turned.across(&shirt, [1.0, 2.0, 2.0, 3.0]);
+        assert_eq!([w, h], [3.0, 2.0]);
+        let (a, b) = (turned.point([x, y], 0.0), shirt.point([1.0, 2.0], 0.0));
+        let far = turned.point([x + w, y + h], 0.0);
+        assert!((0..2).all(|i| a[i].min(far[i]) <= b[i] && b[i] <= a[i].max(far[i])));
     }
 
     #[test]
