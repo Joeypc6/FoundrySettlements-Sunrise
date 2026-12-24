@@ -35,7 +35,7 @@ impl GuessedWeaponType {
         }
     }
 
-    /// Reference rows keep researched non-damage values; only item damage is converted by 23/6.
+    /// Reference rows keep researched non-damage values; item damage is converted by 23/6 and penetration grows with it.
     pub fn reference_item(self) -> &'static str {
         FALLBACK_REFERENCE_ROWS
             .iter()
@@ -62,8 +62,10 @@ pub fn fallback_profile(
     if !damage.is_finite() || damage <= 0.0 || reference.damage_type != kind.damage_type() {
         return None;
     }
+    let ratio = if reference.damage > 0.0 { damage / reference.damage } else { 1.0 };
     Some(Profile {
         damage,
+        penetration: (reference.penetration * ratio).min(1.0),
         ..reference.clone()
     })
 }
@@ -130,6 +132,9 @@ pub struct Profile {
 pub struct RawProfile {
     pub damage: NativeOrFixed<f64>,
     pub damage_type: String,
+    /// The type of one blow in three, for a weapon with a second way to strike.
+    #[serde(default)]
+    pub second_damage_type: Option<String>,
     pub penetration: NativeOrFixed<f64>,
     pub cooldown_ticks: NativeOrFixed<u64>,
     #[serde(default)]
@@ -138,9 +143,20 @@ pub struct RawProfile {
     pub accuracy: NativeOrFixed<Vec<AccuracyPoint>>,
     #[serde(default)]
     pub recipe_pattern: Option<Vec<String>>,
+    /// The weapon's name by locale, with `%s` for the material's word.
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
 }
 
 impl RawProfile {
+    /// The damage type of the blow that rolled `roll`.
+    pub fn blow_type(&self, roll: u64) -> &str {
+        match &self.second_damage_type {
+            Some(second) if roll % 3 == 2 => second,
+            _ => &self.damage_type,
+        }
+    }
+
     fn fixed_profile(&self) -> Option<Profile> {
         let (
             NativeOrFixed::Fixed(damage),
@@ -332,9 +348,15 @@ impl Registry {
             return Err(format!("invalid weapon profile id: {id}"));
         }
         let profile: RawProfile = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        if !valid_id(&profile.damage_type)
-            || !damage_exists(&profile.damage_type)
-            || matches!(profile.damage, NativeOrFixed::Fixed(value) if !value.is_finite() || value <= 0.0)
+        for kind in [Some(&profile.damage_type), profile.second_damage_type.as_ref()].into_iter().flatten() {
+            if !valid_id(kind) || !damage_exists(kind) {
+                return Err(format!("unknown damage type {kind}: {id}"));
+            }
+        }
+        if let Some(name) = profile.names.values().find(|name| name.matches("%s").count() != 1) {
+            return Err(format!("a weapon name needs one %s for the material: {name}: {id}"));
+        }
+        if matches!(profile.damage, NativeOrFixed::Fixed(value) if !value.is_finite() || value <= 0.0)
             || matches!(profile.penetration, NativeOrFixed::Fixed(value) if !value.is_finite() || !(0.0..=1.0).contains(&value))
             || matches!(profile.cooldown_ticks, NativeOrFixed::Fixed(0))
             || profile.warmup_ticks == Some(0)

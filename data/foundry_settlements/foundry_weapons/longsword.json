@@ -1,10 +1,12 @@
 {
   "damage": 23,
   "damage_type": "foundry_settlements:cut",
+  "second_damage_type": "foundry_settlements:stab",
   "penetration": 0.286,
   "cooldown_ticks": 49,
   "range": 2.0,
   "accuracy": [],
+  "names": {"en_us": "%s Longsword", "de_de": "%slangschwert", "ar_sa": "سيف %s طويل", "tr_tr": "%s uzun kılıç"},
   "recipe_pattern": [
     "M ",
     "M ",

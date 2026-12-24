@@ -1,10 +1,11 @@
 {
-  "damage": 12,
+  "damage": 14,
   "damage_type": "foundry_settlements:blunt",
   "penetration": 0.188,
   "cooldown_ticks": 40,
   "range": 2.0,
   "accuracy": [],
+  "names": {"en_us": "%s Club", "de_de": "%skeule", "ar_sa": "هراوة %s", "tr_tr": "%s sopa"},
   "recipe_pattern": [
     "MM",
     "SS"

@@ -1,5 +1,7 @@
 # ANIMALS A1: knock-outs, waking, and the lying look (FEATURES row 117, specs/ANIMALS.md section 2)
 
+Scripted: `tests/pc/animals-362.ps1` with `$env:ANIMALS_PART=3` covers section 2 (reload while downed), the `/kill` bypass of section 3 and section 4 (bed). The rest is by hand.
+
 One game, 15 minutes at most, op player, Sunrise 846e8b1944 (requires S0 commit 2 `engine/animals/table.rs` merged alongside A1). Evidence (chat lines quoted raw, screenshots with F3+B) as `evidence/animals-a1-*.png`.
 
 Setup before PAD: `/time set day`, `/gamerule advance_time false`, `/difficulty peaceful`, `/gamemode creative`, cheats on, heal the player.

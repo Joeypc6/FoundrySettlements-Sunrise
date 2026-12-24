@@ -6,7 +6,7 @@
       {
         "type": "minecraft:attack_damage",
         "id": "minecraft:base_attack_damage",
-        "amount": 0.76087,
+        "amount": 1.152174,
         "operation": "add_value",
         "slot": "mainhand"
       },

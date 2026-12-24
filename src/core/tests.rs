@@ -202,6 +202,9 @@ struct Mock {
     max_wear: i32,
     /// B-corpses: what was dropped off bodies as (item, tainted, where), gravestones laid, gear forgotten.
     dropped_gear: Vec<(String, bool, Pos)>,
+    /// The stacks still kept under a body's key, and the items the world refuses to drop.
+    corpse_cargo: HashMap<u128, Vec<String>>,
+    refused_drops: std::collections::BTreeSet<String>,
     gravestones: Vec<(Pos, u8)>,
     /// Game light by cell (unset: unknown) and the revival bursts shown.
     light: HashMap<Pos, u8>,
@@ -345,6 +348,7 @@ struct RaidMock {
     spawned_colonists: Vec<(u128, String, Vec3)>,
     // RAIDS-R4B
     offhand: std::collections::BTreeMap<u128, Option<String>>,
+    one_handed: std::collections::BTreeSet<u128>,
     // KIDNAP K10
     turned_spawns: Vec<turned::TurnedSpawn>,
     /// Blocks raiders tried to break.
@@ -489,6 +493,9 @@ impl World for Mock {
     fn raider_creature(&self, uuid: u128) -> Option<Creature> {
         self.raid.raiders.get(&uuid).map(|r| Creature { handle: uuid as u64, kind: r.0.to_owned(), pos: r.1, hostile: true, can_breed: false, woolly: false, ..Default::default() })
     }
+    fn player_foe(&self, player: u128) -> Option<Creature> {
+        self.raider_creature(player).filter(|c| c.kind == "minecraft:player")
+    }
     fn raider_remove(&mut self, uuid: u128) {
         self.raid.raiders.remove(&uuid);
         self.raid.removed.push(uuid);
@@ -578,6 +585,9 @@ impl World for Mock {
     // RAIDS-R4B
     fn raider_offhand(&mut self, uuid: u128, item: Option<&str>) {
         self.raid.offhand.insert(uuid, item.map(str::to_owned));
+    }
+    fn raider_both_hands(&self, uuid: u128) -> bool {
+        !self.raid.one_handed.contains(&uuid)
     }
     fn raid_sound(&mut self, _players: &[u128], sound: &str) {
         self.raid.horns.push(sound.to_owned());
@@ -725,10 +735,28 @@ impl World for Mock {
     fn sturdy_top(&self, p: Pos) -> bool {
         !self.block(p).id().is_some_and(|id| id.ends_with("_fence"))
     }
-    fn spill_gear(&mut self, _key: u128, at: Pos, apparel: &[garments::Garment], gear: &[corpses::Gear]) -> Result<(), Reason> {
-        self.dropped_gear.extend(apparel.iter().map(|g| (super::wardrobe::item_of(g), g.tainted, at)));
-        self.dropped_gear.extend(gear.iter().map(|g| (g.item.clone(), g.tainted, at)));
-        Ok(())
+    fn spill_gear(&mut self, key: u128, at: Pos, apparel: &mut Vec<garments::Garment>, gear: &[corpses::Gear]) -> Result<corpses::Spilled, Reason> {
+        let before = self.dropped_gear.len();
+        apparel.retain(|g| {
+            let item = super::wardrobe::item_of(g);
+            let kept = self.refused_drops.contains(&item);
+            if !kept {
+                self.dropped_gear.push((item, g.tainted, at));
+            }
+            kept
+        });
+        match self.corpse_cargo.get_mut(&key) {
+            Some(stacks) => stacks.retain(|item| {
+                let kept = self.refused_drops.contains(item);
+                if !kept {
+                    self.dropped_gear.push((item.clone(), false, at));
+                }
+                kept
+            }),
+            None => self.dropped_gear.extend(gear.iter().map(|g| (g.item.clone(), g.tainted, at))),
+        }
+        let all = apparel.is_empty() && self.corpse_cargo.get(&key).is_none_or(Vec::is_empty);
+        Ok(corpses::Spilled { any: self.dropped_gear.len() > before, all })
     }
     fn light_level(&self, p: Pos) -> Option<u8> {
         self.light.get(&p).copied()
@@ -5754,4 +5782,33 @@ fn a_block_order_ignores_state_that_neighbours_and_time_change() {
     assert!(survives("minecraft:chest[facing=east,type=left]", "minecraft:chest[facing=east,type=single]"));
     assert!(!survives("minecraft:oak_slab[type=bottom]", "minecraft:oak_slab[type=double]"));
     assert!(!survives("minecraft:furnace[facing=east,lit=false]", "minecraft:furnace[facing=west,lit=false]"));
+}
+
+/// #93: a colonist's blow through the crew's hand has no contact point, so its own Guard skill picks the part.
+#[test]
+fn a_skilled_colonists_blow_seeks_the_head_and_neck() {
+    use super::body::{Body, Damage, HitKind, Kind, Rng};
+    use super::body_armour::{aimed, colonist_aim};
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    for (i, level) in [(0, 1), (1, 10)] {
+        camp.colonists[i].set_skill(Work::Guard, level);
+        camp.colonists[i].set_skill(Work::Hunt, 1);
+    }
+    let camps = [camp];
+    let body = Body::new();
+    let mut rng = Rng::new(93);
+    let mut share = |uuid: u128| {
+        let aim = colonist_aim(&camps, uuid);
+        let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim, from: None, struck_as: None };
+        let high = (0..600)
+            .filter(|_| {
+                let part = aimed(&body, &mut rng, &hit, HitKind::Wound(Damage::Cut), None).and_then(|h| h.part);
+                matches!(part, Some((Kind::Head | Kind::Neck | Kind::Brain, _)))
+            })
+            .count();
+        high as f32 / 600.0
+    };
+    let (low, high) = (share(100), share(101));
+    assert!(low < 0.15 && high > 0.35, "skill 1: {low}, skill 10: {high}");
 }

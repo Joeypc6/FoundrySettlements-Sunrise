@@ -76,7 +76,7 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
         if creature.corpse {
             continue;
         }
-        if row.marks.slaughter && !camp.animal_on_caravan(row.uuid) {
+        if row.marks.slaughter && !camp.animal_on_caravan(row.uuid) && herd::may_slaughter(&row.data, w.animal_def(&creature.kind).as_ref()) {
             // A marked wild animal that hunters can see is theirs (spec 5.7).
             if row.data.owner.is_none() && camp.rt.wild.iter().any(|a| a.handle == handle) {
                 continue;
@@ -116,7 +116,8 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
     for order in &camp.player_slaughter {
         let handle = super::handle_of(order.uuid);
         let Some(creature) = find_creature(camp, w, handle) else { continue };
-        if creature.corpse || !w.animal_data(handle).is_some_and(|data| herd::order_holds(order, &data)) {
+        let def = w.animal_def(&creature.kind);
+        if creature.corpse || !w.animal_data(handle).is_some_and(|data| herd::order_holds(order, &data) && herd::may_slaughter(&data, def.as_ref())) {
             continue;
         }
         board.push(Job {
@@ -173,7 +174,14 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
             Ok(true)
         }
         Action::SlaughterAnimal { target } => {
-            let marked = camp.herd.iter().any(|r| super::handle_of(r.uuid) == *target && r.marks.slaughter && !camp.animal_on_caravan(r.uuid));
+            let kind = find_creature(camp, w, *target)
+                .map(|c| c.kind)
+                .or_else(|| camp.herd.iter().find(|r| super::handle_of(r.uuid) == *target).map(|r| r.kind.clone()));
+            let def = kind.and_then(|kind| w.animal_def(&kind));
+            if !herd::may_slaughter(&w.animal_data(*target).unwrap_or_default(), def.as_ref()) {
+                return Err(Reason::Refused("never slaughtered".into()));
+            }
+            let marked = camp.herd.iter().any(|r| super::handle_of(r.uuid) == *target && r.marks.slaughter && !camp.animal_on_caravan(r.uuid) && herd::may_slaughter(&r.data, def.as_ref()));
             let ordered = camp
                 .player_slaughter
                 .iter()
@@ -200,12 +208,18 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
         return;
     }
 
-    // Orders lapse with the animal's death or a change of owner; an unloaded animal keeps its order.
-    let dead = &camp.rt.dead_animals;
-    camp.player_slaughter.retain(|order| {
+    // Orders lapse with the animal's death, a change of owner or on a kind that is never slaughtered; an unloaded animal keeps its order.
+    let mut orders = std::mem::take(&mut camp.player_slaughter);
+    orders.retain(|order| {
         let handle = super::handle_of(order.uuid);
-        !dead.iter().any(|c| c.handle == handle) && w.animal_data(handle).is_none_or(|data| herd::order_holds(order, &data))
+        if camp.rt.dead_animals.iter().any(|c| c.handle == handle) {
+            return false;
+        }
+        let Some(data) = w.animal_data(handle) else { return true };
+        let def = find_creature(camp, w, handle).and_then(|c| w.animal_def(&c.kind));
+        herd::order_holds(order, &data) && herd::may_slaughter(&data, def.as_ref())
     });
+    camp.player_slaughter = orders;
 
     // 1. Assign pens for `pen` kinds and keep in-pen / area-assigned animals restricted.
     let mut restrictions: Vec<(u64, Pos, i32)> = Vec::new();
@@ -241,7 +255,12 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
         w.restrict_animal(handle, Some((center, radius)));
     }
 
-    // 2. Auto-slaughter pass per pen with `max_adults > 0` (spec 5.6).
+    // 2. A saved mark on an animal that is never slaughtered is taken back.
+    for row in camp.herd.iter_mut().filter(|r| r.marks.slaughter) {
+        row.marks.slaughter = herd::may_slaughter(&row.data, w.animal_def(&row.kind).as_ref());
+    }
+
+    // 3. Auto-slaughter pass per pen with `max_adults > 0` (spec 5.6).
     let caps: Vec<(u32, usize)> = camp
         .pens
         .iter()
@@ -257,7 +276,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
             total_adults += 1;
             if row.marks.slaughter {
                 already_marked += 1;
-            } else if row.data.bonded.is_none() && !camp.animal_on_caravan(row.uuid) {
+            } else if row.data.bonded.is_none() && !camp.animal_on_caravan(row.uuid) && herd::may_slaughter(&row.data, w.animal_def(&row.kind).as_ref()) {
                 eligible.push(idx);
             }
         }

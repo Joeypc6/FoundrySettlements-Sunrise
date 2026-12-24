@@ -772,3 +772,18 @@ fn a_snapshot_saved_without_a_lover_field_loads() {
     let loaded = decode(&val.to_string()).expect("old save loads");
     assert_eq!(loaded.corpses[0].snapshot.as_ref().unwrap().lover, None);
 }
+
+#[test]
+fn a_revived_mind_learns_more_slowly() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.colonists[1].body.revival_effects.push(RevivalSideEffect { kind: SideEffectKind::CognitiveImpairment, severity: 0.6 });
+    for i in 0..2 {
+        camp.gain(i, Work::Smith, 1000, 100);
+    }
+    let healthy = camp.colonists[0].xp.0[Work::Smith.index()];
+    let impaired = camp.colonists[1].xp.0[Work::Smith.index()];
+    let mult = camp.colonists[1].body.learning_mult();
+    assert!(mult < 1.0, "{mult}");
+    assert!((impaired as f32 - healthy as f32 * mult).abs() <= 1.0, "{impaired} of {healthy} at {mult}");
+}

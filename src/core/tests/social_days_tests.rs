@@ -84,6 +84,10 @@ fn a_couple_marries_after_staying_together_and_divorces_on_breaking_up() {
     social_days::pass(&mut camp, (2 + MARRY_AFTER) * DAY);
     assert_eq!(told(&camp, "social_married"), 1);
     assert!(camp.social.married(bram, ada));
+    let settings = crate::core::lights::Settings::default();
+    let lights = crate::core::lights::festival_lights(&camp, settings, (1 + MARRY_AFTER) * DAY);
+    assert_eq!(lights.iter().map(|l| l.kind).collect::<Vec<_>>(), [crate::core::lights::LightSourceKind::Festival], "a wedding lights the town");
+    assert!(crate::core::lights::festival_lights(&camp, settings, (2 + MARRY_AFTER) * DAY).is_empty());
 
     fall_out(&mut camp, ada, bram);
     assert_eq!(

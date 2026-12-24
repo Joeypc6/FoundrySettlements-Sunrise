@@ -380,6 +380,11 @@ pub fn made(item: &str) -> Option<&'static [&'static str; 4]> {
 /// Highest building tier.
 pub const MAX_TIER: u8 = 5;
 
+/// The built-in hut's half width at `tier`.
+pub fn half_width(tier: u8) -> i32 {
+    1 + i32::from(tier.clamp(1, MAX_TIER))
+}
+
 /// The workstation block of a profession's hut (vanilla blocks; the hut is the workplace).
 pub fn station_block(work: Work) -> &'static str {
     match work {
@@ -461,7 +466,7 @@ pub fn workers(tier: u8) -> usize {
 /// with the tier: timber, then a cobblestone floor, stone-brick walls, brick walls, glazed windows.
 pub fn hut(work: Work, tier: u8) -> Blueprint {
     let tier = tier.clamp(1, MAX_TIER);
-    let r = 1 + tier as i32; // half width
+    let r = half_width(tier);
     let height = if tier >= 3 { 3 } else { 2 };
     let floor = if tier >= 2 { "minecraft:cobblestone" } else { "minecraft:oak_planks" };
     let wall = match tier {

@@ -86,3 +86,35 @@ fn the_queue_is_saved_and_old_saves_load_without_one() {
         camp.research.queue
     );
 }
+
+#[test]
+fn a_friend_may_not_queue_or_start_and_an_officer_may_but_not_an_impossible_topic() {
+    use crate::core::permissions::Rank;
+    let (mut camp, mut m) = camp();
+    camp.permissions.set_rank(5, Rank::Friend);
+    camp.permissions.set_rank(6, Rank::Officer);
+    assert!(camp.admits(5));
+    stock(&mut m, "minecraft:stone_bricks", 32);
+    let start = rt::Request::Start("foundry/masonry".into());
+    let queue = rt::Request::Queue("foundry/metallurgy".into());
+    for request in [&start, &queue] {
+        assert!(rt::ask(&mut camp, &mut m, 5, request, 1).is_err());
+    }
+    assert!(camp.research.active.is_empty() && camp.research.queue.is_empty());
+    assert_eq!(in_stock(&m, "minecraft:stone_bricks"), 32);
+
+    rt::ask(&mut camp, &mut m, 6, &start, 1).unwrap();
+    rt::ask(&mut camp, &mut m, 6, &queue, 1).unwrap();
+    assert_eq!(camp.research.active[0].id, "foundry/masonry");
+    assert_eq!(camp.research.queue, ["foundry/metallurgy"]);
+
+    for rejected in [
+        rt::Request::Queue("no_such_topic".into()),
+        rt::Request::Queue("foundry/masonry".into()),
+        rt::Request::Start("no_such_topic".into()),
+        rt::Request::Start("foundry/prosthetics".into()),
+    ] {
+        assert!(rt::ask(&mut camp, &mut m, 6, &rejected, 2).is_err(), "{rejected:?}");
+    }
+    assert_eq!(camp.research.queue, ["foundry/metallurgy"]);
+}

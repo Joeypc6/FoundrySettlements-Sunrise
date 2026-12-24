@@ -24,6 +24,24 @@ fn can_store_part_after_consumed(host: &dyn Host, cargo: &Cargo, consumed: &[(&s
     staged.inv_free(host, &ItemResource::of(stack)) >= stack.count()
 }
 
+/// Drops a body's garments and kept stacks through `drop` (true: it landed); the rest stays. Whether all landed.
+fn spill_body(
+    apparel: &mut Vec<crate::core::garments::Garment>,
+    cargo: &mut HashMap<u128, Cargo>,
+    key: u128,
+    mut make: impl FnMut(&crate::core::garments::Garment) -> Option<ItemStack>,
+    mut drop: impl FnMut(ItemStack) -> bool,
+) -> bool {
+    apparel.retain(|g| !make(g).is_some_and(&mut drop));
+    if let Some(kept) = cargo.get_mut(&key) {
+        kept.stacks.retain(|stack| !drop(stack.clone()));
+        if kept.stacks.is_empty() {
+            cargo.remove(&key);
+        }
+    }
+    apparel.is_empty() && !cargo.contains_key(&key)
+}
+
 fn retain_stack(host: &dyn Host, cargo: &mut Cargo, stack: ItemStack, drop: impl FnOnce(&ItemStack) -> bool) {
     let accepted = cargo.inv_add(host, &stack);
     if accepted < stack.count() {
@@ -331,6 +349,80 @@ mod replacement_tests {
     use super::*;
     use mod_api::prelude::ItemsHost;
     use mod_api::testing::FakeHost;
+
+    #[test]
+    fn a_spill_keeps_exactly_what_did_not_land() {
+        use crate::core::garments::{Garment, GarmentKind, Material, Quality};
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let key = host.item_key(&id).unwrap();
+        // The count tells the stacks apart.
+        let stack = |n: u32| {
+            let mut s = ItemStack::of(key);
+            s.set_count(n).unwrap();
+            s
+        };
+        let garment = |id: u32| Garment::new(id, GarmentKind::Shirt, Material::Cloth, Quality::Normal);
+        let mut apparel = vec![garment(1), garment(2), garment(3)];
+        let mut cargo = HashMap::from([(7, Cargo { stacks: vec![stack(1), stack(10), stack(3)], ..Default::default() })]);
+        let mut landed = Vec::new();
+        // Garment 2 cannot be made; the spawn of garment 3 and of the ten-stack fails or a mod refuses it.
+        let make = |g: &Garment| (g.id != 2).then(|| stack(20 + g.id));
+        assert!(!spill_body(&mut apparel, &mut cargo, 7, make, |s| {
+            let ok = s.count() != 23 && s.count() != 10;
+            if ok {
+                landed.push(s.count());
+            }
+            ok
+        }));
+        assert_eq!(apparel.iter().map(|g| g.id).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(cargo[&7].stacks.iter().map(ItemStack::count).collect::<Vec<_>>(), [10]);
+        assert!(!spill_body(&mut apparel, &mut cargo, 7, make, |s| {
+            landed.push(s.count());
+            true
+        }));
+        assert_eq!((apparel.len(), cargo.contains_key(&7)), (1, false), "only the garment that cannot be made is left");
+        assert!(spill_body(&mut apparel, &mut cargo, 7, |g| Some(stack(20 + g.id)), |s| {
+            landed.push(s.count());
+            true
+        }));
+        landed.sort_unstable();
+        assert_eq!(landed, [1, 3, 10, 21, 22, 23], "every stack landed once");
+    }
+
+    #[test]
+    fn undelivered_things_survive_a_reload_with_their_cargo() {
+        use crate::core::corpses::PendingDrop;
+        use crate::core::garments::{Garment, GarmentKind, Material, Quality};
+        use crate::engine::state::{CODEC, QUEUE_TEST_LOCK, State, load_from, save_to};
+        let _guard = QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let save_key = mod_api::testing::install_attachment_fixture("foundry_settlements",
+            AttachmentDescriptor::new("foundry_settlements:camps", Compound::new).serialize(CODEC));
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:stone").unwrap();
+        host.registries.resolve_items(vec![id.clone()]).unwrap();
+        let stone = ItemResource::of(&ItemStack::of(host.item_key(&id).unwrap()));
+        let (mut camp, ..) = crate::core::ui::paper_tests::camp();
+        // One body whose drop failed, and one destroyed just before the save.
+        let shirt = Garment::new(1, GarmentKind::Shirt, Material::Cloth, Quality::Normal);
+        camp.pending_drops.push(PendingDrop { key: 7, at: [1, 64, 1], apparel: vec![shirt], gear: Vec::new(), next_try: 0 });
+        camp.raider_died("Ada", None, [0, 64, 0], 0);
+        let mut body = camp.corpses.pop().unwrap();
+        body.gear_key = 8;
+        camp.rt.removals.push(body);
+        let mut state = State::default();
+        state.loaded = true;
+        state.camps.push(camp);
+        for (key, n) in [(7, 4), (8, 9)] {
+            state.cargo.insert(key, Cargo { stacks: vec![stone.to_stack(n).unwrap()], ..Default::default() });
+        }
+        assert!(save_to(&save_key, &mut host, &mut state));
+        let mut back = State::default();
+        load_from(&save_key, &mut host, &mut back);
+        assert_eq!(back.camps[0].pending_drops.iter().map(|d| (d.key, d.apparel.len())).collect::<Vec<_>>(), [(7, 1), (8, 0)]);
+        assert_eq!([back.cargo[&7].stacks[0].count(), back.cargo[&8].stacks[0].count()], [4, 9]);
+    }
 
     #[test]
     fn profiled_bow_projectile_damage_uses_reference_calibration() {
@@ -914,6 +1006,18 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
         }
         // A punch is an empty-handed attack: what the colonist holds stays in its hand.
         let stack = if fist.is_some() { None } else { stack };
+        // The game's attack path cannot reach the host player, so a player is hit as a mob hits one.
+        if super::kind_of(&**self.host.borrow(), e) == "minecraft:player" {
+            let damage = match &fist {
+                Some(fist) => fist.native_damage(),
+                None => super::weapon_stats::attack_damage(&**self.host.borrow(), stack.as_ref()),
+            };
+            let uuid = *self.known.borrow().get(&target).ok_or(Reason::Refused("gone".into()))?;
+            if let Some(k) = self.cargo_mut(c) {
+                k.last_swing = now;
+            }
+            return self.hit_player(c, uuid, damage);
+        }
         if stack.is_some() && !self.set_hand(c, living, None) {
             return Err(Reason::Refused("can't remove equipped weapon".into()));
         }
@@ -1678,7 +1782,7 @@ impl World for SunriseWorld<'_, '_> {
         let block = self.level.brightness(host, LightLayer::Block, p)?;
         let sky = self.level.brightness(host, LightLayer::Sky, p)?;
         let darken = self.level.get_sky_darken(host).unwrap_or(0);
-        Some(block.max(sky - darken).clamp(0, 15) as u8)
+        Some(crate::core::events::daylight_level(block, sky, darken, super::crops::climate_near(p).1))
     }
 
     fn colonist_pos(&self, c: ColonistId) -> Option<Vec3> {
@@ -1943,24 +2047,34 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
-    fn spill_gear(&mut self, key: u128, at: Pos, apparel: &[crate::core::garments::Garment], _gear: &[crate::core::corpses::Gear]) -> Result<(), Reason> {
+    fn spill_gear(&mut self, key: u128, at: Pos, apparel: &mut Vec<crate::core::garments::Garment>, _gear: &[crate::core::corpses::Gear]) -> Result<crate::core::corpses::Spilled, Reason> {
         if self.block(at) == BlockView::Unloaded {
             return Err(Reason::Unloaded);
         }
+        // Inside a transaction a mod keeping an item out is only known at the commit.
+        if !self.host.borrow().transaction_matches(None) {
+            return Err(Reason::Refused("inside a transaction".into()));
+        }
         let level = self.level;
         let p = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
-        let mut stacks = self.cargo.remove(&key).map(|c| c.stacks).unwrap_or_default();
-        for g in apparel {
-            let Some(mut stack) = self.stack_of(&crate::core::wardrobe::item_of(g), 1) else { continue };
-            let host = self.host.borrow();
-            let _ = stack.set_custom_name(&**host, Some(&Text::literal(g.name())));
-            stacks.push(stack_quality::with_quality(&**host, stack, g.quality));
-        }
+        let mut made = apparel
+            .iter()
+            .map(|g| {
+                let mut stack = self.stack_of(&crate::core::wardrobe::item_of(g), 1)?;
+                let host = self.host.borrow();
+                let _ = stack.set_custom_name(&**host, Some(&Text::literal(g.name())));
+                Some(stack_quality::with_quality(&**host, stack, g.quality))
+            })
+            .collect::<Vec<_>>()
+            .into_iter();
         let host = &mut **self.host.get_mut();
-        for stack in stacks {
-            let _ = level.spawn_item(host, p[0], p[1], p[2], stack, 10);
-        }
-        Ok(())
+        let mut any = false;
+        let all = spill_body(apparel, self.cargo, key, |_| made.next().flatten(), |stack| {
+            let landed = matches!(level.spawn_item(host, p[0], p[1], p[2], stack, 10), Ok(Some(_)));
+            any |= landed;
+            landed
+        });
+        Ok(crate::core::corpses::Spilled { any, all })
     }
 
     fn revival_burst(&mut self, pos: Pos) {
@@ -2129,7 +2243,10 @@ impl World for SunriseWorld<'_, '_> {
         let Some(id) = ComponentId::new("minecraft:max_stack_size") else { return 64 };
         let host = self.host.borrow();
         match ItemResource::of(&stack).value(&**host, &id) {
-            Some(Tag::Int(n)) => super::stack_limits::slot_limit(item, u32::try_from(n).map_or(64, |n| n.max(1))),
+            Some(Tag::Int(n)) => super::stack_limits::slot_limit(item, u32::try_from(n).map_or(64, |n| n.max(1)), |tag| {
+                let host: &dyn Host = &**host;
+                Identifier::parse(tag).ok().and_then(|id| host.tags().key(&id)).is_some_and(|tag| stack.item().is_in_tag(host.tags(), tag.typed()) == Some(true))
+            }),
             _ => 64,
         }
     }
@@ -2635,7 +2752,7 @@ impl World for SunriseWorld<'_, '_> {
         let drop = seen.1 - now_hp;
         *seen = (self.time, now_hp);
         if drop > 0.01 {
-            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None }]
+            vec![Hit { raw: drop, fin: drop, source: "minecraft:generic".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None }]
         } else {
             Vec::new()
         }
@@ -4584,6 +4701,11 @@ impl World for SunriseWorld<'_, '_> {
         super::raid_fire::offhand(&mut **self.host.get_mut(), level, uuid, item);
     }
 
+    fn raider_both_hands(&self, uuid: u128) -> bool {
+        let host = self.host.borrow();
+        self.level.entity_by_uuid(&**host, EntityUuid(uuid)).is_none_or(|e| super::raider_body::both_hands(e.id().get()))
+    }
+
     fn raider_loot(&mut self, at: Pos, stacks: usize) -> Vec<(String, u32)> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
@@ -4647,6 +4769,18 @@ impl World for SunriseWorld<'_, '_> {
             return None;
         }
         p.body(host)?.entity().position(host)
+    }
+
+    fn player_foe(&self, player: u128) -> Option<Creature> {
+        self.player_pos(player)?;
+        {
+            let host = self.host.borrow();
+            let host: &dyn ServerHost = &**host;
+            if host.player(player)?.game_mode(host) == Some(GameMode::Creative) {
+                return None;
+            }
+        }
+        self.raider_creature(player)
     }
 
     fn has_block_entity(&self, pos: Pos) -> bool {
@@ -4898,27 +5032,43 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
-        if !self.event_set_block(at, "minecraft:barrel") {
-            return false;
-        }
         let level = self.level;
         let host = &mut **self.host.get_mut();
         let centre = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
         let Ok(Some(stacks)) = level.roll_loot(host, loot_table, centre, None, None, 0.0) else {
-            log::warn!("foundry: crate loot table {loot_table} did not roll");
-            return true;
+            log::warn!("foundry: crate loot table {loot_table} did not roll; it is tried again");
+            return false;
         };
+        let Some(before) = level.block_state(&*host, at) else { return false };
+        let there = matches!(self.block(at), BlockView::Block { ref id, .. } if id == "minecraft:barrel");
+        if !there && !self.event_set_block(at, "minecraft:barrel") {
+            return false;
+        }
+        let host = &mut **self.host.get_mut();
         let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else {
-            log::warn!("foundry: crate at {at:?} has no item storage");
-            return true;
+            log::warn!("foundry: crate at {at:?} has no item storage; it is tried again");
+            // No barrel is left behind, or every try would hand out another one.
+            if !there {
+                let _ = level.set_block(host, at, before, BlockUpdateFlags::CLIENTS);
+            }
+            return false;
         };
-        for stack in stacks {
-            let res = ItemResource::of(&stack);
-            let Ok(count) = u32::try_from(stack.count()) else { continue };
-            if host.transaction(|h, tx| cap.insert(h, tx, &res, count).map_err(|_| ())).ok() != Some(count) {
-                log::warn!("foundry: crate at {at:?} refused loot");
+        // From here on the crate is delivered: what the barrel does not take lies on top of it.
+        for stack in &stacks {
+            let res = ItemResource::of(stack);
+            let put = host.transaction(|h, tx| cap.insert(h, tx, &res, stack.count()).map_err(|_| ())).unwrap_or(0);
+            let left = stack.count().saturating_sub(put);
+            if left == 0 {
+                continue;
+            }
+            let dropped = res.to_stack(left).is_some_and(|rest| {
+                matches!(level.spawn_item(host, centre[0], centre[1] + 0.7, centre[2], rest, 10), Ok(Some(_)))
+            });
+            if !dropped {
+                log::warn!("foundry: crate at {at:?} could not drop {left} items it had no room for");
             }
         }
+        log::info!("foundry: crate at {at:?} got {} stacks", stacks.len());
         true
     }
 

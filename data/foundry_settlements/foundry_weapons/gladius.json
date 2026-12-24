@@ -1,10 +1,12 @@
 {
   "damage": 16,
   "damage_type": "foundry_settlements:cut",
+  "second_damage_type": "foundry_settlements:stab",
   "penetration": 0.21,
   "cooldown_ticks": 40,
   "range": 2.0,
   "accuracy": [],
+  "names": {"en_us": "%s Gladius", "de_de": "%sgladius", "ar_sa": "غلاديوس %s", "tr_tr": "%s gladius"},
   "recipe_pattern": [
     "M ",
     "MS"

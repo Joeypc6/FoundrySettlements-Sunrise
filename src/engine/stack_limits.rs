@@ -10,11 +10,11 @@ static ENABLED: AtomicBool = AtomicBool::new(true);
 static PACKS: LazyLock<RwLock<Arc<StackLimits>>> = LazyLock::new(Default::default);
 
 /// What one slot takes of `item`, whose own limit is `own`, after the data packs' rows.
-pub fn slot_limit(item: &str, own: u32) -> u32 {
+pub fn slot_limit(item: &str, own: u32, in_tag: impl Fn(&str) -> bool) -> u32 {
     if !ENABLED.load(Ordering::Relaxed) {
         return own;
     }
-    PACKS.read().unwrap_or_else(|e| e.into_inner()).cap(item, own)
+    PACKS.read().unwrap_or_else(|e| e.into_inner()).cap(item, own, in_tag)
 }
 
 struct Reload;

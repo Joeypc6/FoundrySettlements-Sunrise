@@ -246,7 +246,7 @@ pub fn research_map_bounds(size: [f32; 2]) -> Rect {
 
 pub fn research_note_bounds(size: [f32; 2]) -> Rect {
     let map = research_map_bounds(size);
-    [map[0] + map[2] - 184.0, map[1], 184.0, map[3]]
+    [map[0] + map[2] - 190.0, map[1], 190.0, map[3]]
 }
 
 /// Compose with the client-owned research graph viewport.

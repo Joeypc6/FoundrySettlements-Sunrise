@@ -230,7 +230,7 @@ pub enum Click {
     /// #678: allow, refuse (`Some`) or revoke (`None`) the colony's crafting of an item it asked about.
     CraftAnswer { item: String, answer: Option<super::craft_permission::Answer> },
     ZoneRemoveMode,
-    ZoneRenameStockpile,
+    ZoneRename,
     Close,
 }
 
@@ -280,6 +280,8 @@ pub struct Live {
     pub inventory: Vec<(ColonistId, Vec<(String, u32)>)>,
     /// The stockpile's contents.
     pub stock: Counts,
+    /// Meat, hides and bones near the open butcher table.
+    pub nearby_stock: Counts,
     /// The land on the way of the caravan being formed.
     pub caravan_route: Vec<super::caravan::Terrain>,
     pub research_stock: Vec<u32>,
@@ -679,7 +681,7 @@ fn apply_click(camp: &mut Camp, player: u128, screen: Screen, click: &Click, rig
         }
         // KIDNAP K7b (end)
         // W1-abandoned (handled by engine/screens.rs before run_click)
-        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } | Click::BuildDeconstruct | Click::ZoneRemoveMode | Click::ZoneRenameStockpile => None,
+        Click::ReactivateCreate { .. } | Click::BuildSelect { .. } | Click::BuildDeconstruct | Click::ZoneRemoveMode | Click::ZoneRename => None,
     }
 }
 
@@ -707,8 +709,8 @@ pub(crate) fn slot_line(slot: Slot) -> Line {
         Slot::Chest => line!("screen.foundry_settlements.slot_chest", "Chest"),
         Slot::Legs => line!("screen.foundry_settlements.slot_legs", "Legs"),
         Slot::Feet => line!("screen.foundry_settlements.slot_feet", "Feet"),
-        Slot::MainHand => line!("screen.foundry_settlements.slot_main_hand", "MainHand"),
-        Slot::OffHand => line!("screen.foundry_settlements.slot_off_hand", "OffHand"),
+        Slot::MainHand => line!("screen.foundry_settlements.slot_main_hand", "Main hand"),
+        Slot::OffHand => line!("screen.foundry_settlements.slot_off_hand", "Off hand"),
     }
 }
 
@@ -785,6 +787,7 @@ pub fn click_needs(click: &Click) -> Option<Action> {
     match click {
         Click::Nothing | Click::Open(_) | Click::Close | Click::ResearchView { .. } | Click::ReadLetter { .. } | Click::ReactivateCreate { .. } | Click::Draft { .. } | Click::Seller(_) => None,
         Click::PermToggle { .. } | Click::PermPlayer { .. } => Some(Action::EditPermissions),
+        Click::ResearchStart(_) | Click::ResearchCancel(_) | Click::ResearchQueue(_) | Click::ResearchUnqueue(_) => Some(super::research_tree::RIGHT),
         Click::CargoDrop { .. } | Click::CorpseTake { .. } | Click::CorpseTakeAll { .. } => Some(Action::TossItem),
         _ => Some(Action::ManageHuts),
     }

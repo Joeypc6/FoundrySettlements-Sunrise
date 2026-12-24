@@ -20,6 +20,7 @@ fn hit_on(part: (Kind, Side), amount: f32) -> Hit {
         height: None,
         aim: None,
         from: None,
+        struck_as: None,
     }
 }
 

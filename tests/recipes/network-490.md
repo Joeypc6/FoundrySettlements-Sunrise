@@ -4,6 +4,20 @@ Not run yet. Write the result and screenshots on the issue.
 
 ## Hub and terminals
 
+Script: `tests/pc/network-490.ps1`, run by the maintainer's game driver on a flat world at 1280x720, GUI scale 2, at most
+10 minutes a run. Every `NETWORK490 ... PASS` line is needed in both runs.
+
+| Run | Driver options | Steps |
+| --- | --- | --- |
+| 1 | `-ExtraSmods <ae2.smod>` | 1-8 and 10 |
+| 2 | `$env:FOUNDRY_AE2 = 'off'` | the refusal and terminal replies of 9 |
+
+For step 6 it takes the seven cobblestone from the AE2 terminal's first slot and puts them back at each hut, and takes
+them out once at the end. Judge the `62-*` and `100-guide-*` shots by eye. Not covered by the script: step 9's build list,
+creative search and "the hub is still there" (those need the same world reopened without AE2), and "Cables under roads".
+
+By hand:
+
 Profile: Foundry and AE2 15.4.21. New superflat creative world with cheats. Pick X Y Z: Y is the first air layer, Z and X any spot.
 1. `/time set day`, `/gamerule advance_time false`, `/difficulty peaceful`, `/ae2 channelmode infinite`, `/tp @s X Y Z`, `/foundry found NetTest`, `/foundry grant networked_colony`.
 2. Each line followed by `/foundry debug complete`: `/foundry build medievaloak.networkhub1 X Y Z 0`; `/foundry build medievaloak.build1 <X-24> Y Z 0`; `/foundry build medievaloak.cook1 <X+24> Y Z 0`; `/foundry build medievaloak.lumber1 X Y <Z+24> 0`. Expected: four huts, the hub with controller, drive, acceptor and a terminal.

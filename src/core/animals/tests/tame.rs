@@ -282,3 +282,82 @@ fn only_tamed_hostile_kinds_lose_griefing_and_regain_despawn_on_release() {
     assert!(!data.made_persistent);
     assert!(!tame::may_despawn_again(Some(&hostile), &data, false, false));
 }
+
+#[test]
+fn an_owner_the_animals_own_mod_saved_is_taken_over_once() {
+    use crate::core::animals::data::OwnTaming;
+    let own = AnimalDef { own_taming: Some(OwnTaming { attachment: "creature:friend".into(), key: "Friend".into() }), tameable: Some(false), ..Default::default() };
+    assert!(tame::own_tame_due(&own, None));
+    assert!(!tame::own_tame_due(&AnimalDef::default(), None), "only kinds their own mod tames");
+    let old: AnimalData = serde_json::from_str("{}").unwrap();
+    assert!(tame::own_tame_due(&own, Some(&old)), "data saved before this can still be taken over");
+    let mut data = AnimalData { own_tamed: true, ..Default::default() };
+    assert!(!tame::own_tame_due(&own, Some(&data)));
+    tame::apply_release(&mut data);
+    assert!(!tame::own_tame_due(&own, Some(&data)), "a release stays released");
+}
+
+#[test]
+fn an_adopted_animal_that_leaves_no_body_takes_no_slaughter_order() {
+    use crate::core::animals::data::OwnTaming;
+    use crate::core::animals::{HerdAnimal, Marks, herd};
+    let mut camp = crate::core::camp::Camp::new(1, "Ashford", [0, 64, 0]);
+    camp.colony_id = 1;
+    let data = AnimalData { owner: Some(Owner::Colony(camp.colony_id)), never_butcher: true, ..Default::default() };
+    camp.herd.push(HerdAnimal { uuid: 7, kind: "fairies:fairy".into(), data: data.clone(), ..Default::default() });
+    assert_eq!(herd::mark(&mut camp, 7, Marks { slaughter: true, ..Default::default() }), herd::Marked::Refused);
+    assert!(!camp.herd[0].marks.slaughter);
+    assert_eq!(herd::mark(&mut camp, 7, Marks { release: true, ..Default::default() }), herd::Marked::Set, "other marks still work");
+    let mine = AnimalData { owner: Some(Owner::Player(1)), ..data };
+    assert!(!crate::core::animals::ui_animal::may_order_slaughter(&camp, 1, true, &mine, None));
+    assert!(crate::core::animals::ui_animal::may_order_slaughter(&camp, 1, true, &AnimalData { never_butcher: false, ..mine.clone() }, None));
+    // An older save without the flag: the kind's own row decides.
+    let fairy = AnimalDef { own_taming: Some(OwnTaming { attachment: "creature:friend".into(), key: "Friend".into() }), corpse: Some(false), ..Default::default() };
+    let old = AnimalData { never_butcher: false, ..mine };
+    assert!(!crate::core::animals::ui_animal::may_order_slaughter(&camp, 1, true, &old, Some(&fairy)));
+}
+
+#[test]
+fn the_wild_page_writes_no_row_for_an_animal_that_is_never_slaughtered() {
+    use crate::core::animals::ui_tab::{WildTarget, mark_wild};
+    let mut camp = crate::core::camp::Camp::new(7, "Ashford", [0, 64, 0]);
+    camp.rt.animal_rules.animals = true;
+    let target = || WildTarget { kind: "fairies:fairy".into(), name: "fairy".into(), pos: [1, 64, 1], refused: false, huntable: true };
+    let click = crate::core::animals::AnimalClick::Slaughter { uuid: 9 };
+    let released = AnimalData { never_butcher: true, ..Default::default() };
+    assert!(!mark_wild(&mut camp, 7, &click, target(), &released));
+    assert!(camp.herd.is_empty());
+    assert!(mark_wild(&mut camp, 7, &click, target(), &AnimalData::default()), "control: the same click marks another animal");
+    assert!(camp.herd[0].marks.slaughter);
+}
+
+#[test]
+fn the_adoption_pass_queues_each_animal_once_and_takes_a_few_a_tick() {
+    use crate::core::camp::Camp;
+    use std::collections::HashSet;
+    let (a, b) = (Camp::new(1, "A", [0, 64, 0]), Camp::new(2, "B", [8, 64, 0]));
+    let claims = [(1, Claim::of(&a)), (2, Claim::of(&b))];
+    let mut pass = tame::Adoption::default();
+
+    let mut walked = 0;
+    pass.scan(&HashSet::new(), &claims, |_, found| {
+        walked += 1;
+        found(1, "elephant:elephant");
+    });
+    assert_eq!(walked, 0, "without a creature mod no claim is walked");
+    assert!(pass.take(4).is_empty());
+
+    let kinds = HashSet::from(["elephant:elephant".to_owned()]);
+    pass.scan(&kinds, &claims, |_, found| {
+        walked += 1;
+        (1..=6).for_each(|id| found(id, "elephant:elephant"));
+        found(7, "minecraft:cow");
+    });
+    assert_eq!(walked, 2, "both claims are walked");
+    assert_eq!(pass.take(4), [1, 2, 3, 4]);
+    assert_eq!(pass.take(4), [5, 6], "each once although both claims hold them; no cow");
+    assert!(pass.take(4).is_empty());
+
+    pass.scan(&kinds, &claims[..1], |_, found| found(1, "elephant:elephant"));
+    assert_eq!(pass.take(4), [1], "a taken animal is looked at again on the next pass");
+}

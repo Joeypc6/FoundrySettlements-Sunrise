@@ -14,6 +14,10 @@ const FADE: u64 = 100;
 /// Bodies drawn about an op: this far, and no more than this many.
 const NEAR: f64 = 16.0;
 const NEAR_CAP: usize = 12;
+/// Hit boxes lie inside the drawn body and its armour, so outlines are drawn this far out to be seen.
+const CLEAR_BODY: f64 = 0.045;
+const CLEAR_ARMOUR: f64 = 0.1;
+const CLEAR_HIT: f64 = 0.11;
 static TO_CLIENT: OnceLock<ToClient<Vec<String>>> = OnceLock::new();
 static ENABLED: Mutex<Option<HashSet<u128>>> = Mutex::new(None);
 /// The last struck body, and the time it was first sent.
@@ -120,11 +124,17 @@ pub fn register(r: &mut dyn Registrar) {
     let _ = TO_CLIENT.set(token);
 }
 
-pub fn toggle(host: &dyn ServerHost, player: PlayerRef) -> Option<bool> {
+/// Sets the overlay for an op, or flips it with no `on`; None without permission.
+pub fn switch(host: &dyn ServerHost, player: PlayerRef, on: Option<bool>) -> Option<bool> {
     if player.permission_level(host).unwrap_or(0) < 2 { return None; }
     let mut enabled = ENABLED.lock().unwrap_or_else(|e| e.into_inner());
-    let enabled = enabled.get_or_insert_with(HashSet::new);
-    if enabled.remove(&player.uuid()) { Some(false) } else { enabled.insert(player.uuid()); Some(true) }
+    Some(set(enabled.get_or_insert_with(HashSet::new), player.uuid(), on))
+}
+
+fn set(enabled: &mut HashSet<u128>, player: u128, on: Option<bool>) -> bool {
+    let on = on.unwrap_or_else(|| !enabled.contains(&player));
+    if on { enabled.insert(player) } else { enabled.remove(&player) };
+    on
 }
 
 pub fn forget(player: u128) {
@@ -265,12 +275,29 @@ pub fn reset() {
     clear_client();
 }
 
-fn edges(outline: &BoxOutline, color: u32, width: f32) -> Vec<WorldLine> {
+fn outset(corners: [[f64; 3]; 8], by: f64) -> [[f64; 3]; 8] {
+    std::array::from_fn(|i| {
+        let mut out = corners[i];
+        for bit in [1, 2, 4] {
+            let edge: [f64; 3] = std::array::from_fn(|axis| corners[i][axis] - corners[i ^ bit][axis]);
+            let length = edge.iter().map(|e| e * e).sum::<f64>().sqrt();
+            if length > 0.0 {
+                for axis in 0..3 {
+                    out[axis] += edge[axis] / length * by;
+                }
+            }
+        }
+        out
+    })
+}
+
+fn edges(outline: &BoxOutline, color: u32, width: f32, clear: f64) -> Vec<WorldLine> {
+    let corners = outset(outline.corners, clear);
     let mut lines = Vec::with_capacity(12);
     for i in 0..8 {
         for bit in [1, 2, 4] {
             if i & bit == 0 {
-                lines.push(WorldLine::new(outline.corners[i], outline.corners[i | bit], color, width, WorldDepth::Tested));
+                lines.push(WorldLine::new(corners[i], corners[i | bit], color, width, WorldDepth::Tested));
             }
         }
     }
@@ -282,7 +309,8 @@ pub fn draw(draw: &mut dyn WorldDrawContext) {
     let Some((packet, ttl)) = client else { return };
     for b in &packet.near {
         let color = if b.armoured { 0x99FF_CC33 } else { 0x9944_FFFF };
-        let _ = draw.lines(&edges(b, color, 1.0));
+        let clear = if b.armoured { CLEAR_ARMOUR } else { CLEAR_BODY };
+        let _ = draw.lines(&edges(b, color, 1.0, clear));
     }
     let Some((shot, age)) = &packet.hit else { return };
     let alpha = fade(u64::from(*age) + u64::from(TTL.saturating_sub(ttl)));
@@ -291,7 +319,7 @@ pub fn draw(draw: &mut dyn WorldDrawContext) {
     }
     let color = (alpha << 24) | 0xFF_4444;
     for b in shot.boxes.iter().filter(|b| b.hit) {
-        let _ = draw.lines(&edges(b, color, 3.0));
+        let _ = draw.lines(&edges(b, color, 3.0, CLEAR_HIT));
         let _ = draw.name_tag(b.corners[7], &Text::literal(shot.hit.clone()), NameTagOptions::new(true, true, 0xF0));
     }
     if let Some(at) = shot.impact {
@@ -314,6 +342,16 @@ mod tests {
     use crate::core::hitboxes::Pose;
 
     #[test]
+    fn the_overlay_switch_sets_or_flips_one_op() {
+        let mut enabled = HashSet::new();
+        assert!(set(&mut enabled, 1, Some(true)) && set(&mut enabled, 1, Some(true)));
+        assert!(enabled.contains(&1));
+        assert!(!set(&mut enabled, 1, Some(false)) && !enabled.contains(&1));
+        assert!(set(&mut enabled, 1, None) && !set(&mut enabled, 1, None));
+        assert!(enabled.is_empty());
+    }
+
+    #[test]
     fn snapshot_rotates_boxes_and_marks_only_the_resolved_part() {
         let target = TargetTransform { pos: [10.0, 2.0, 3.0], yaw_deg: 90.0, pose: Pose::Prone };
         let part = HitPart::new(Kind::Arm, Side::Left);
@@ -325,6 +363,18 @@ mod tests {
         let local = hitboxes::world_to_local(first.corners[0], target);
         let expected = hitboxes::humanoid_boxes(Pose::Prone)[0].min;
         for axis in 0..3 { assert!((local[axis] - expected[axis]).abs() < 1e-5); }
+    }
+
+    #[test]
+    fn an_outline_is_drawn_outside_the_box_it_marks() {
+        let target = TargetTransform { pos: [0.0; 3], yaw_deg: 37.0, pose: Pose::Standing };
+        let head = &snapshot(target, HitPart::new(Kind::Head, Side::Center)).boxes[0];
+        for (corner, out) in head.corners.iter().zip(outset(head.corners, 0.1)) {
+            let (at, grown) = (hitboxes::world_to_local(*corner, target), hitboxes::world_to_local(out, target));
+            for (axis, mid) in [0.0f32, 1.7, 0.0].into_iter().enumerate() {
+                assert!(((grown[axis] - mid).abs() - (at[axis] - mid).abs() - 0.1).abs() < 1e-4, "{at:?} {grown:?}");
+            }
+        }
     }
 
     #[test]

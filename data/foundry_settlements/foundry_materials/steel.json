@@ -1,4 +1,5 @@
 {
+    "names":  {"en_us": "Steel", "de_de": "Stahl", "ar_sa": "فولاذ", "tr_tr": "Çelik"},
     "beauty_factor":  1,
     "beauty_offset":  0,
     "max_hp_factor":  1,

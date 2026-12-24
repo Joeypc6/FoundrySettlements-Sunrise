@@ -5,7 +5,7 @@
 //! trip; nothing under a cell without a ladder is planned.
 
 use super::blueprint;
-use super::camp::{Camp, Workplace, ZoneKind};
+use super::camp::{BuildOrder, Camp, Workplace, ZoneKind};
 use super::jobs::{Job, REACH2, Stage};
 use super::mine_hazard::Hazard;
 use super::mine_site::{self, SiteState, State, Stop, Want, push_dig, push_set};
@@ -154,45 +154,145 @@ fn mines(camp: &Camp) -> impl Iterator<Item = &Workplace> {
     camp.workplaces.iter().filter(|p| p.building_id() == "mine")
 }
 
-/// The shaft of the mine building `wp`: under its own ladder where that goes down into the ground,
-/// else just behind the building.
-pub fn geometry(camp: &Camp, wp: &Workplace) -> Option<Shaft> {
-    if wp.building_id() != "mine" {
-        return None;
-    }
-    let order = camp
-        .orders
+/// A mine building's own ladder going down into the ground: its lowest cell and the side it faces.
+fn own_ladder(bp: &blueprint::Blueprint, origin: Pos, rot: u8) -> Option<(Pos, Dir)> {
+    let at = |offset: Pos| {
+        let r = blueprint::rotate(offset, rot);
+        [origin[0] + r[0], origin[1] + r[1], origin[2] + r[2]]
+    };
+    bp.parts
         .iter()
-        .rev()
-        .find(|o| o.done && o.origin == wp.origin)?;
-    let parts = &order.blueprint.parts;
-    let ladder = parts
-        .iter()
-        .enumerate()
-        .filter(|(_, q)| q.block == "minecraft:ladder" && q.at[1] < 0)
-        .filter_map(|(i, q)| {
-            let turned = blueprint::rotate_props(&q.props, order.rot);
+        .filter(|q| q.block == "minecraft:ladder" && q.at[1] < 0)
+        .filter_map(|q| {
+            let turned = blueprint::rotate_props(&q.props, rot);
             let facing = turned
                 .iter()
                 .find(|(k, _)| k == "facing")
                 .and_then(|(_, v)| dir_of(v))?;
-            Some((order.part_pos(i), facing))
+            Some((at(q.at), facing))
         })
         .min_by_key(|(p, _)| (p[1], p[0], p[2]))
         .filter(|(p, _)| {
             let under = [p[0], p[1] - 1, p[2]];
-            !parts
+            !bp.parts
                 .iter()
-                .enumerate()
-                .any(|(i, q)| q.block != "minecraft:ladder" && order.part_pos(i) == under)
-        });
-    let (col, head, facing) = match ladder {
+                .any(|q| q.block != "minecraft:ladder" && at(q.at) == under)
+        })
+}
+
+/// The column just behind the cells that reach `z` from the hut block, before the turn.
+fn behind(origin: Pos, rot: u8, z: i32) -> [i32; 2] {
+    let r = blueprint::rotate([0, 0, z - 1], rot);
+    [origin[0] + r[0], origin[2] + r[2]]
+}
+
+/// Where a mine without a ladder of its own sinks its shaft: behind every tier the built-in hut grows into, so no
+/// upgrade covers it (#687). `None` for another building or one with a ladder.
+pub fn back_column(bp: &blueprint::Blueprint, origin: Pos, rot: u8) -> Option<[i32; 2]> {
+    if bp.building_id().as_deref() != Some("mine") || own_ladder(bp, origin, rot).is_some() {
+        return None;
+    }
+    let own = bp.parts.iter().map(|q| q.at[2]).min()?;
+    let grown = if bp.style.is_none() {
+        -blueprint::half_width(blueprint::MAX_TIER)
+    } else {
+        own
+    };
+    Some(behind(origin, rot, own.min(grown)))
+}
+
+/// The cells the site check reads for that shaft beside the building's own: the column down to the first level and
+/// the wall its ladders hang on (#686). Empty for any other building.
+pub fn shaft_cells(bp: &blueprint::Blueprint, origin: Pos, rot: u8) -> Vec<Pos> {
+    let Some([x, z]) = back_column(bp, origin, rot) else {
+        return Vec::new();
+    };
+    let back = blueprint::rotate([0, 0, -1], rot);
+    let head = origin[1] + 1;
+    (head - SPACING..=head)
+        .flat_map(|y| [[x, y, z], [x - back[0], y, z - back[2]]])
+        .collect()
+}
+
+/// `plot` widened to take in that shaft.
+pub fn with_shaft(
+    bp: &blueprint::Blueprint,
+    origin: Pos,
+    rot: u8,
+    plot: (Pos, Pos),
+) -> (Pos, Pos) {
+    back_column(bp, origin, rot).map_or(plot, |[x, z]| {
+        super::camp::union(plot, ([x, plot.0[1], z], [x, plot.0[1], z]))
+    })
+}
+
+/// The newest finished building at `wp`'s hut; a repair's few cells are not one.
+fn standing<'a>(camp: &'a Camp, wp: &Workplace) -> Option<&'a BuildOrder> {
+    camp.orders
+        .iter()
+        .rev()
+        .find(|o| o.done && !o.ghosts && o.origin == wp.origin)
+}
+
+/// Whether a building at `wp`'s hut, standing or ordered, covers the column.
+fn covered(camp: &Camp, wp: &Workplace, [x, z]: [i32; 2]) -> bool {
+    camp.orders
+        .iter()
+        .filter(|o| !o.ghosts && o.origin == wp.origin && !o.blueprint.parts.is_empty())
+        .any(|o| {
+            let (lo, hi) = o.bounds();
+            (lo[0]..=hi[0]).contains(&x) && (lo[2]..=hi[2]).contains(&z)
+        })
+}
+
+/// A mine dug when its shaft sat just behind its own tier stays there until a building covers it. Decided at the
+/// first look; `false` while that column is unloaded.
+fn settle(camp: &mut Camp, w: &dyn World, wp: &Workplace) -> bool {
+    let mut site = mine_site::load(camp, wp.id);
+    if site.column.is_some() {
+        return true;
+    }
+    let Some(order) = standing(camp, wp) else {
+        return true;
+    };
+    let bp = &order.blueprint;
+    let (Some(lasting), Some(own)) = (
+        back_column(bp, order.origin, order.rot),
+        bp.parts.iter().map(|q| q.at[2]).min(),
+    ) else {
+        return true;
+    };
+    let old = behind(order.origin, order.rot, own);
+    let mut dug = false;
+    if old != lasting {
+        for y in wp.origin[1] + 1 - SPACING..=wp.origin[1] {
+            match w.block([old[0], y, old[1]]) {
+                BlockView::Unloaded => return false,
+                view => dug |= view.id() == Some("minecraft:ladder"),
+            }
+        }
+    }
+    site.column = Some(if dug { old } else { lasting });
+    mine_site::store(camp, site);
+    true
+}
+
+/// The shaft of the mine building `wp`: under its own ladder where that goes down into the ground, else behind
+/// every tier of the building.
+pub fn geometry(camp: &Camp, wp: &Workplace) -> Option<Shaft> {
+    if wp.building_id() != "mine" {
+        return None;
+    }
+    let order = standing(camp, wp)?;
+    let (col, head, facing) = match own_ladder(&order.blueprint, order.origin, order.rot) {
         Some((p, facing)) => ([p[0], p[2]], p[1], facing),
         None => {
             let back = blueprint::rotate([0, 0, -1], order.rot);
-            let zmin = parts.iter().map(|q| q.at[2]).min()?;
-            let p = order.at([0, 0, zmin - 1]);
-            ([p[0], p[2]], wp.origin[1] + 1, [back[0], back[2]])
+            let kept = mine_site::site(camp, wp.id)
+                .and_then(|s| s.column)
+                .filter(|&c| !covered(camp, wp, c));
+            let col = kept.or_else(|| back_column(&order.blueprint, order.origin, order.rot))?;
+            (col, wp.origin[1] + 1, [back[0], back[2]])
         }
     };
     let levels = (1..=wp.tier.clamp(1, MAX_LEVELS))
@@ -249,6 +349,9 @@ pub(crate) fn plan(camp: &mut Camp, w: &dyn World, board: &mut Vec<Job>) {
         {
             continue;
         }
+        if !settle(camp, w, &wp) {
+            continue;
+        }
         let Some(shaft) = geometry(camp, &wp) else {
             continue;
         };
@@ -303,18 +406,22 @@ fn plan_site(
             State::Done => continue,
             State::Dig | State::Place => {}
         }
-        // Over open ground the cell at floor height is the way out: nothing hangs there.
+        // With open ground on either side the cell at floor height is the way out: nothing hangs there.
         let beside = [p[0] + shaft.facing[0], cy, p[2] + shaft.facing[1]];
-        if state == State::Place && cy >= wp.origin[1] && w.block(beside) == BlockView::Air {
+        let wall = shaft.wall(cy);
+        let on_top = cy >= wp.origin[1];
+        let open = |q: Pos| w.block(q) == BlockView::Air;
+        if state == State::Place && on_top && (open(beside) || open(wall)) {
             continue;
         }
         if let Some(hazard) = mine_site::fluid_hazard(w, p) {
             site.stop(camp, level, p, Stop::Hazard(hazard));
             return rest(site, level);
         }
-        let wall = shaft.wall(cy);
         match w.block(wall) {
             BlockView::Unloaded => return,
+            // The yard between the hut and the shaft is no cave.
+            BlockView::Air if on_top => {}
             BlockView::Air => {
                 let hazard = mine_site::fluid_hazard(w, wall).unwrap_or(Hazard::Cave);
                 site.stop(camp, level, wall, Stop::Hazard(hazard));
@@ -537,6 +644,9 @@ pub(crate) fn ladder_for(
     ) else {
         return Ok(None);
     };
+    if w.block(shaft.wall(p[1])) == BlockView::Air {
+        return Ok(None);
+    }
     let item = mine_site::supply(camp, w, Want::Ladder, p, cargo, stages, reserved)?;
     Ok(Some(mine_site::set_stage(
         p,

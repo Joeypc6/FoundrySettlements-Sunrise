@@ -62,6 +62,16 @@ pub struct AnimalDef {
     pub huntable: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "flag_field")]
     pub hostile: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_taming: Option<OwnTaming>,
+}
+
+/// Where a mod that tames this animal itself keeps the owner: its saved attachment and the UUID key in it (#157).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnTaming {
+    pub attachment: String,
+    pub key: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,6 +300,11 @@ impl AnimalDef {
     pub fn hostile(&self) -> Option<bool> {
         self.hostile
     }
+
+    /// #157: a creature its own mod befriends and that leaves no body (the fairy) is never slaughtered.
+    pub fn never_butcher(&self) -> bool {
+        self.own_taming.is_some() && !self.corpse()
+    }
 }
 
 /// Decodes one `foundry_settlements:animal` JSON value, calling `on_err` when refused whole.
@@ -373,6 +388,9 @@ pub fn info_summary(kind: &str, def: &AnimalDef) -> String {
     }
     if def.guards() {
         parts.push("guards true".to_owned());
+    }
+    if let Some(own) = &def.own_taming {
+        parts.push(format!("own_taming {}", own.attachment));
     }
     parts.push(format!("foods [{}]", def.foods().join(", ")));
     parts.join(", ")

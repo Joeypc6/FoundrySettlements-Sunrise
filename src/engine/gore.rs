@@ -57,6 +57,28 @@ pub fn gore_on(host: &dyn Host) -> bool {
     })
 }
 
+fn mode_of(word: &str) -> Option<bool> {
+    match word {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// Client: `/foundry_gore <on|off>`, this player's own switch as in `Options > Mods`.
+pub fn command() -> ClientCommandRegistration {
+    Command::new("foundry_gore <mode:word>").executes_client(|host, cmd| {
+        let on = mode_of(super::commands::word(cmd, "mode")?)?;
+        match host.set_setting(*KEY.get()?, SettingValue::Toggle(on)) {
+            Ok(_) => Some(1),
+            Err(e) => {
+                log::warn!("foundry: the gore setting was not changed: {e:?}");
+                None
+            }
+        }
+    })
+}
+
 /// Block model property `foundry_settlements:gore`: `on` or `off` for this player. Asked when resources load and when
 /// `gore_client` refreshes after a change, never while a section meshes.
 pub fn register_block_property(event: &mut RegisterBlockStateModelsEvent<'_>) {
@@ -81,4 +103,14 @@ pub fn register_property(event: &mut RegisterRangeSelectItemModelPropertyEvent<'
     event.register(id, |_config: &Tag| {
         Ok(|host: &dyn ClientHost, _input: &ItemModelPropertyInput<'_>| core::property_value(gore_on(host)))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_command_knows_on_and_off_only() {
+        assert_eq!(["on", "off", "ON", "", "1"].map(mode_of), [Some(true), Some(false), None, None, None]);
+    }
 }

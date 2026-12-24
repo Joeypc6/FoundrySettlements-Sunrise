@@ -67,6 +67,7 @@ class BowDataTests(unittest.TestCase):
                     self.assertEqual(state['model'], f'foundry_settlements:item/{frame}')
                     geometry = read(f'{assets}/models/item/{frame}.json')
                     self.assertEqual(geometry['textures']['layer0'], state['model'])
+                    self.assertEqual(geometry['parent'], 'minecraft:item/bow' if frame == name else f'foundry_settlements:item/{name}')
                     rows = read_png(ROOT / assets / f'textures/item/{frame}.png')
                     visible = tuple(pixel if pixel[3] else (0, 0, 0, 0)
                                     for row in rows for pixel in row)

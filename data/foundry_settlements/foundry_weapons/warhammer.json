@@ -5,6 +5,7 @@
   "cooldown_ticks": 52,
   "range": 2.0,
   "accuracy": [],
+  "names": {"en_us": "%s Warhammer", "de_de": "%skriegshammer", "ar_sa": "مطرقة حرب %s", "tr_tr": "%s savaş çekici"},
   "recipe_pattern": [
     "MMM",
     "MSM",

@@ -15,7 +15,9 @@ use super::events::FestivalKind;
 use super::power::{PowerGrid, PowerNode};
 use super::raids::Culture;
 use super::rooms::{Role, Room};
-use super::{Pos, Slot, Vec3, Work, World};
+use super::temperature::Source;
+use super::{Line, Pos, Slot, Vec3, Work, World};
+use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -479,10 +481,10 @@ pub fn colonist_carried_light(camp: &Camp, c: &Colonist, w: &dyn World) -> Optio
     let night = w.is_night();
     let ambient = w.colonist_pos(c.id).and_then(|p| w.light_level(block_of(p)));
     let gear = w.equipment(c.id);
+    // The off hand's light is the one this pass put there (hand_use.rs): counted, it kept the torch lit all day.
     let held_item = gear
         .get(&Slot::MainHand)
         .filter(|id| item_light_level(id) > 0)
-        .or_else(|| gear.get(&Slot::OffHand).filter(|id| item_light_level(id) > 0))
         .map(String::as_str);
     let cargo = w.cargo(c.id);
     let cargo_light = cargo
@@ -543,6 +545,28 @@ pub fn effective_light_fraction(ambient: f32, at: Pos, sources: &[(Vec3, u8)]) -
 }
 
 impl Camp {
+    /// One line per colonist for `/foundry debug light`: what it carries and the gameplay light where it stands.
+    pub fn light_report(&self, w: &dyn World) -> Vec<Line> {
+        self.colonists
+            .iter()
+            .map(|c| {
+                let here = w
+                    .colonist_pos(c.id)
+                    .and_then(|p| self.effective_light_level(w, block_of(p)))
+                    .map_or_else(|| "?".to_owned(), |l| l.to_string());
+                let carried = c.carried_light_kind.map_or_else(|| "-".to_owned(), |k| format!("{k:?}"));
+                line!(
+                    "message.foundry_settlements.light_report",
+                    "%s: carries %s (%s), light here %s",
+                    c.name.clone(),
+                    carried,
+                    c.carried_light,
+                    here
+                )
+            })
+            .collect()
+    }
+
     /// The light where colonist `p` is tended, as a term of the tend quality (0 where unknown).
     pub(crate) fn tend_light(&self, w: &dyn World, p: usize) -> f32 {
         let at = w.colonist_pos(self.colonists[p].id).map(block_of);
@@ -952,14 +976,61 @@ pub fn festival_lights(camp: &Camp, settings: Settings, now: u64) -> Vec<Dynamic
 
 const SKY_SPREAD: [[i32; 2]; 4] = [[-10, -10], [10, -10], [-10, 10], [10, 10]];
 
-/// Collects camp-derived coloured lights (medical bay cool white, pharaoh raid soul blue).
+/// Blocks within which powered machines count as one building for the raid alarm.
+const ALARM_SPREAD: i32 = 8;
+
+/// A red alarm over every powered spot of the colony, one per building.
+fn building_alarm_lights(camp: &Camp) -> Vec<DynamicLight> {
+    let rt = &camp.rt;
+    let mut spots: Vec<Pos> = Vec::new();
+    for &p in [&rt.powered_lights, &rt.powered_workshops, &rt.powered_freezers, &rt.powered_furnaces, &rt.powered_telegraphs].into_iter().flatten() {
+        if camp_contains_pos(camp, p) && !spots.iter().any(|s| (0..3).all(|k| (s[k] - p[k]).abs() < ALARM_SPREAD)) {
+            spots.push(p);
+        }
+    }
+    spots
+        .into_iter()
+        .map(|p| {
+            let at = [f64::from(p[0]) + 0.5, f64::from(p[1]) + 1.5, f64::from(p[2]) + 0.5];
+            DynamicLight::new(at, LightSourceKind::RaidAlarm, ALARM_LEVEL)
+        })
+        .collect()
+}
+
+/// Light at every campfire and fireplace of the colony's rooms; `burning` names the lit block, if any.
+pub fn hearth_lights(camp: &Camp, settings: Settings, burning: &dyn Fn(Pos) -> Option<String>) -> Vec<DynamicLight> {
+    let mut out: Vec<DynamicLight> = Vec::new();
+    if !settings.colored {
+        return out;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for &(p, source) in camp.rt.rooms.rooms.iter().flat_map(|r| &r.thermal.sources) {
+        if !matches!(source, Source::Campfire | Source::Fireplace) || !seen.insert(p) {
+            continue;
+        }
+        let Some(block) = burning(p) else { continue };
+        let (kind, level) = if block.ends_with("soul_campfire") {
+            (LightSourceKind::SoulFire, SOUL_LEVEL)
+        } else {
+            (LightSourceKind::Campfire, CAMPFIRE_LEVEL)
+        };
+        out.push(DynamicLight::new([f64::from(p[0]) + 0.5, f64::from(p[1]) + 0.8, f64::from(p[2]) + 0.5], kind, level));
+    }
+    out
+}
+
+/// Collects camp-derived coloured lights (raid alarms, medical bay cool white, pharaoh raid soul blue).
 pub fn camp_colored_lights(camp: &Camp, settings: Settings) -> Vec<DynamicLight> {
     let mut out = Vec::new();
+    if settings.alarm && camp.under_attack() {
+        out.extend(building_alarm_lights(camp));
+    }
     if !settings.colored {
         return out;
     }
     for room in &camp.rt.rooms.rooms {
-        if room.role == Role::Hospital && !room.cells.is_empty() {
+        let sterile = super::beauty::cleanliness_label(room.stats.cleanliness) == "Sterile";
+        if (room.role == Role::Hospital || sterile) && !room.cells.is_empty() {
             let n = room.cells.len() as f64;
             let (mut sx, mut sy, mut sz) = (0.0, 0.0, 0.0);
             for c in &room.cells {
@@ -1084,6 +1155,18 @@ mod tests {
     }
 
     #[test]
+    fn the_light_report_names_what_each_colonist_carries_and_the_light_there() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        camp.recruit(1, "Ada", 0).unwrap();
+        camp.colonists[0].carried_light = TORCH_LEVEL;
+        camp.colonists[0].carried_light_kind = Some(LightSourceKind::CarriedTorch);
+        let mut w = LightWorld::new(true, 0);
+        w.positions.insert(camp.colonists[0].id, [0.5, 64.0, 0.5]);
+        let lines: Vec<String> = camp.light_report(&w).iter().map(Line::to_english).collect();
+        assert_eq!(lines, ["Ada: carries CarriedTorch (14), light here 13"]);
+    }
+
+    #[test]
     fn carried_light_level_by_job_and_time_of_day() {
         // Daytime in bright light: no automatic job light.
         assert_eq!(
@@ -1166,6 +1249,18 @@ mod tests {
         assert_eq!(guard_c.carried_light, TORCH_LEVEL);
         assert!(idle_c.thoughts.list.iter().any(|t| t.key == "in_darkness"), "idle colonist in dark should get in_darkness thought");
         assert!(!guard_c.thoughts.list.iter().any(|t| t.key == "in_darkness"), "guard with night torch should not get in_darkness thought");
+    }
+
+    #[test]
+    fn the_torch_the_pass_put_in_the_off_hand_goes_out_by_day() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        let guard = camp.recruit(1, "Guard", 0).unwrap();
+        camp.colonists[0].hired = Some(Work::Guard);
+        let mut w = LightWorld::new(false, 15);
+        w.positions.insert(guard, [0.5, 64.0, 0.5]);
+        w.gear.entry(guard).or_default().insert(Slot::OffHand, TORCH_ITEM.into());
+        camp.refresh_carried_lights(&w);
+        assert_eq!((camp.colonists[0].carried_light, camp.colonists[0].carried_light_item), (0, None));
     }
 
     #[test]
@@ -1300,6 +1395,71 @@ mod tests {
         let fest = DynamicLight::new([0.0, 65.0, 0.0], LightSourceKind::Festival, FESTIVAL_LEVEL);
         let anim = animate_visual_light(fest, 2.0, true);
         assert_eq!(anim.rgb, festival_rgb(2.0));
+    }
+
+    fn lit_room(sources: Vec<(Pos, Source)>, cleanliness: f32) -> Room {
+        Room {
+            building: 1,
+            role: Role::Room,
+            cells: std::collections::HashSet::from([[2, 64, 2]]),
+            floor: 1,
+            doors: vec![],
+            beds: vec![],
+            cots: vec![],
+            tables: vec![],
+            chairs: vec![],
+            rec: vec![],
+            cooking: vec![],
+            work: vec![],
+            shelves: vec![],
+            filth: 0,
+            stats: crate::core::rooms::Stats { cleanliness, ..Default::default() },
+            hint: Default::default(),
+            min: [2, 64, 2],
+            max: [2, 64, 2],
+            t_c: None,
+            thermal: crate::core::temperature::Thermal { sources, ..Default::default() },
+        }
+    }
+
+    #[test]
+    fn sterile_rooms_are_cool_white_and_lit_hearths_tint_orange_or_blue() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        camp.rt.rooms.rooms = vec![lit_room(vec![([3, 64, 3], Source::Campfire), ([5, 64, 3], Source::Fireplace), ([7, 64, 3], Source::Furnace)], 0.0)];
+        assert!(camp_colored_lights(&camp, Settings::default()).is_empty());
+        camp.rt.rooms.rooms[0].stats.cleanliness = 0.5;
+        let lights = camp_colored_lights(&camp, Settings::default());
+        assert_eq!(lights.iter().map(|l| (l.kind, l.rgb)).collect::<Vec<_>>(), [(LightSourceKind::MedicalBay, 0xD6F0FF)]);
+
+        let burning = |p: Pos| match p {
+            [3, _, _] => Some("minecraft:soul_campfire".to_owned()),
+            _ => Some("foundry_settlements:fireplace".to_owned()),
+        };
+        let kinds: Vec<_> = hearth_lights(&camp, Settings::default(), &burning).iter().map(|l| l.kind).collect();
+        assert_eq!(kinds, [LightSourceKind::SoulFire, LightSourceKind::Campfire]);
+        assert!(hearth_lights(&camp, Settings::default(), &|_| None).is_empty(), "a cold hearth has no tint");
+        assert!(hearth_lights(&camp, Settings { colored: false, ..Settings::default() }, &burning).is_empty());
+    }
+
+    #[test]
+    fn every_powered_building_shows_a_red_alarm_only_during_a_raid() {
+        let mut camp = Camp::new(1, "Test", [0, 64, 0]);
+        camp.rt.powered_lights = vec![[2, 65, 2], [3, 65, 2], [20, 65, 2]];
+        camp.rt.powered_furnaces = vec![[2, 65, 3]];
+        camp.rt.powered_workshops = vec![[4000, 65, 2]];
+        let alarms = |camp: &Camp, settings: Settings| {
+            camp_colored_lights(camp, settings).iter().filter(|l| l.kind == LightSourceKind::RaidAlarm).count()
+        };
+        assert_eq!(alarms(&camp, Settings::default()), 0);
+        camp.raids.active = Some(crate::core::raids::Active {
+            culture: Culture::Egyptian,
+            phase: crate::core::raids::Phase::Raiding,
+            ..Default::default()
+        });
+        assert_eq!(alarms(&camp, Settings::default()), 2, "one per building, none outside the claim");
+        assert_eq!(alarms(&camp, Settings { alarm: false, ..Settings::default() }), 0);
+        camp.raids.active = None;
+        assert_eq!(alarms(&camp, Settings::default()), 0);
     }
 
     #[test]

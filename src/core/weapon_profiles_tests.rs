@@ -28,7 +28,7 @@ fn non_melee_tool_tags_do_not_guess_weapon_profiles() {
 }
 
 #[test]
-fn modded_weapon_damage_scales_and_keeps_reference_fields() {
+fn modded_weapon_damage_and_penetration_scale_and_the_other_reference_fields_stay() {
     let mut reference = Registry::default();
     reference
         .insert_json("example:reference", ROW, |_| true)
@@ -37,7 +37,7 @@ fn modded_weapon_damage_scales_and_keeps_reference_fields() {
     let guessed = fallback_profile(GuessedWeaponType::Cut, 6.0, prof).unwrap();
     assert!((guessed.damage - 23.0).abs() < f64::EPSILON);
     assert_eq!(guessed.damage_type, prof.damage_type);
-    assert_eq!(guessed.penetration, prof.penetration);
+    assert!((guessed.penetration - 0.2 * 23.0 / 12.0).abs() < 1e-12);
     assert_eq!(guessed.cooldown_ticks, prof.cooldown_ticks);
     assert_eq!(guessed.range, prof.range);
     assert_eq!(guessed.accuracy, prof.accuracy);
@@ -417,4 +417,57 @@ fn entity_bindings_are_separate_from_item_bindings_and_exactly_one_target() {
     );
     assert!(bindings.profile_for_item("other:mob").is_none());
     assert!(bindings.insert_json(r#"[{"entity":"other:mob"}]"#).is_err());
+}
+
+#[test]
+fn every_foundry_blade_outside_the_material_set_is_bound() {
+    let rows: serde_json::Value = serde_json::from_str(include_str!("../../data/foundry_settlements/foundry_weapon_bindings/scimitar.json")).unwrap();
+    for item in ["foundry_settlements:scimitar", "foundry_settlements:chief_sword"] {
+        assert!(rows.as_array().unwrap().iter().any(|row| row["item"] == item), "{item}");
+    }
+}
+
+#[test]
+fn the_shipped_weapons_strike_with_the_damage_types_of_the_table() {
+    let mut registry = Registry::default();
+    for (name, row, first, second) in [
+        ("knife", include_str!("../../data/foundry_settlements/foundry_weapons/knife.json"), "stab", Some("cut")),
+        ("gladius", include_str!("../../data/foundry_settlements/foundry_weapons/gladius.json"), "cut", Some("stab")),
+        ("longsword", include_str!("../../data/foundry_settlements/foundry_weapons/longsword.json"), "cut", Some("stab")),
+        ("ikwa", include_str!("../../data/foundry_settlements/foundry_weapons/ikwa.json"), "stab", Some("cut")),
+        ("spear", include_str!("../../data/foundry_settlements/foundry_weapons/spear.json"), "stab", None),
+        ("axe", include_str!("../../data/foundry_settlements/foundry_weapons/axe.json"), "cut", Some("blunt")),
+        ("breach_axe", include_str!("../../data/foundry_settlements/foundry_weapons/breach_axe.json"), "cut", None),
+        ("club", include_str!("../../data/foundry_settlements/foundry_weapons/club.json"), "blunt", None),
+        ("mace", include_str!("../../data/foundry_settlements/foundry_weapons/mace.json"), "blunt", None),
+        ("warhammer", include_str!("../../data/foundry_settlements/foundry_weapons/warhammer.json"), "blunt", None),
+    ] {
+        let id = format!("foundry_settlements:{name}");
+        registry.insert_json(&id, row, |_| true).unwrap();
+        let weapon = registry.raw_profile(&id).unwrap();
+        let blows: Vec<&str> = (0..6).map(|roll| weapon.blow_type(roll).rsplit(':').next().unwrap()).collect();
+        let other = second.unwrap_or(first);
+        assert_eq!(blows, [first, first, other, first, first, other], "{name}");
+    }
+}
+
+#[test]
+fn a_weapon_name_holds_the_materials_word_once() {
+    let named = |name: &str| ROW.replace("\"penetration\"", &format!("\"names\":{{\"en_us\":\"{name}\"}},\"penetration\""));
+    let mut registry = Registry::default();
+    registry.insert_json("other:family", &named("%s Halberd"), |_| true).unwrap();
+    assert_eq!(registry.raw_profile("other:family").unwrap().names["en_us"], "%s Halberd");
+    for bad in ["Halberd", "%s %s"] {
+        assert!(registry.insert_json("other:family", &named(bad), |_| true).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_second_damage_type_must_be_a_known_one() {
+    let row = ROW.replace("\"penetration\"", "\"second_damage_type\":\"other:pierce\",\"penetration\"");
+    let mut registry = Registry::default();
+    let refused = registry.insert_json("other:family", &row, |id| id == "foundry_settlements:cut").unwrap_err();
+    assert!(refused.contains("other:pierce"), "{refused}");
+    registry.insert_json("other:family", &row, |_| true).unwrap();
+    assert_eq!(registry.raw_profile("other:family").unwrap().blow_type(2), "other:pierce");
 }

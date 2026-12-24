@@ -1,4 +1,4 @@
-use super::{AnimalClick, AnimalData, HerdAnimal, Marks, Order, Owner, data::is_huntable, herd as core_herd, hunger::Hunger, pens, tame};
+use super::{AnimalClick, AnimalData, HerdAnimal, Marks, Order, Owner, data::is_huntable, herd as core_herd, herd::Marked, hunger::Hunger, pens, tame};
 use crate::core::camp::{Camp, ZoneKind, block_of};
 use crate::core::claims::Claim;
 use crate::core::{Pos, World};
@@ -11,7 +11,7 @@ use crate::core::ui::sheet::NO_TAB;
 use crate::core::ui::view::{Body, Txt, View};
 use crate::line;
 
-pub const TAB: TabDef = TabDef::opens(Window::Colony, "foundry:colony/animals", "family", "screen.foundry_settlements.animals_herd", 950, Screen::Animals(0));
+pub const TAB: TabDef = TabDef::opens(Window::Colony, "foundry:colony/animals", "animals", "screen.foundry_settlements.animals_herd", 950, Screen::Animals(0));
 
 #[derive(Clone, Debug)]
 pub struct HerdLive {
@@ -79,12 +79,16 @@ pub(crate) fn mark_wild(camp: &mut Camp, player: u128, click: &AnimalClick, targ
         return false;
     }
     let old = core_herd::row(camp, uuid).map(|r| r.marks).unwrap_or_default();
-    if !tame && !old.slaughter && (!huntable || camp.animal_on_caravan(uuid)) {
+    if !tame && !old.slaughter && (!huntable || camp.animal_on_caravan(uuid) || !core_herd::may_slaughter(data, None)) {
         return false;
     }
     let marks = if tame { Marks { tame: !old.tame, ..Default::default() } } else { Marks { slaughter: !old.slaughter, ..Default::default() } };
-    if !core_herd::mark(camp, uuid, marks) && marks != Marks::default() {
-        core_herd::upsert(camp, HerdAnimal { uuid, kind, name, pos, marks, data: data.clone(), ..Default::default() });
+    match core_herd::mark(camp, uuid, marks) {
+        Marked::Refused => return false,
+        Marked::NoRow if marks != Marks::default() => {
+            core_herd::upsert(camp, HerdAnimal { uuid, kind, name, pos, marks, data: data.clone(), ..Default::default() });
+        }
+        _ => {}
     }
     true
 }
@@ -154,7 +158,7 @@ fn herd_rows(camp: &Camp, page: u8, live: &Live, b: &mut Rows) {
         let next = match data.order { Order::Free => Order::Follow, Order::Follow => Order::Stay, Order::Stay => Order::Free };
         b.button(Some(Txt::key(order_key(data.order))), Txt::key("screen.foundry_settlements.herd_change_order"), None, Click::Animal(AnimalClick::SetOrder { uuid: animal.uuid, order: next }), current.is_some(), false);
         let tip = data.bonded.is_some().then(|| Txt::key("screen.foundry_settlements.herd_bonded_confirm"));
-        b.button(None, Txt::key("screen.foundry_settlements.animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid: animal.uuid }), current.is_some() && (animal.marks.slaughter || !camp.animal_on_caravan(animal.uuid)), animal.marks.slaughter);
+        b.button(None, Txt::key("screen.foundry_settlements.animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid: animal.uuid }), current.is_some() && (animal.marks.slaughter || !camp.animal_on_caravan(animal.uuid) && !data.never_butcher), animal.marks.slaughter);
     }
     if start + 30 < herd.len() && page < u8::MAX {
         let next = if page == 0 { 3 } else { page + 1 };

@@ -1,10 +1,12 @@
 {
   "damage": 15,
   "damage_type": "foundry_settlements:cut",
+  "second_damage_type": "foundry_settlements:blunt",
   "penetration": 0.196,
   "cooldown_ticks": 40,
   "range": 2.0,
   "accuracy": [],
+  "names": {"en_us": "%s Axe", "de_de": "%saxt", "ar_sa": "فأس %s", "tr_tr": "%s balta"},
   "recipe_pattern": [
     "MM",
     "MS"

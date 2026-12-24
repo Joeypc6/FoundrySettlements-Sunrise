@@ -144,7 +144,12 @@ pub(crate) fn apply_notes(state: &mut State, notes: Vec<PowerNote>, on_claim: im
             PowerNote::BlockSet { pos, node } => {
                 state.power.on_chunk_load(power::chunk_of(pos));
                 match node {
-                    Some(n) => state.power.set_node(pos, n),
+                    Some(n) => {
+                        if matches!(n, PowerNode::BurntCable) && on_claim(pos) {
+                            state.power.note_burnt(pos);
+                        }
+                        state.power.set_node(pos, n);
+                    }
                     None => {
                         let by = removed.iter().find(|r| r.0 == pos).map_or(BreakBy::Other, |r| r.1);
                         state.power.block_broken(pos, by, on_claim(pos));
@@ -458,6 +463,11 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     let outage = state.camps.iter().any(|c| c.event_power_outage(time));
     if !state.rules.power_enabled || state.power.is_empty() || outage {
         note_live_change(live_wires().clear());
+        if outage {
+            for (pos, lit) in state.power.outage() {
+                let _ = level.set_block_property(host, pos, "lit", if lit { "true" } else { "false" }, BlockUpdateFlags::CLIENTS);
+            }
+        }
         for camp in &mut state.camps {
             camp.sync_power_with_rules(&state.power, &state.rules);
         }
@@ -470,7 +480,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
     }
     pull_fluids_for_generators(host, level, state);
     let day_time = level.day_time(&*host).unwrap_or(0).rem_euclid(24_000);
-    let eclipsed = state.camps.iter().any(|c| c.event_light_offset(time) <= -10);
+    let eclipsed = state.camps.iter().any(|c| c.event_light_offset(time) <= crate::core::events::ECLIPSE_OFFSET);
     let is_day = !eclipsed && !(13_000..23_000).contains(&day_time);
     let raining = level.is_raining(&*host).unwrap_or(false);
     let mut events = Vec::new();

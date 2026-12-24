@@ -25,7 +25,7 @@ pub fn kinds(host: &dyn Host, stack: &ItemStack) -> Kinds {
     };
     let mut kinds = taint::kinds(id);
     kinds.armour |= super::armour_data::resolve_stack(host, stack).is_some();
-    kinds.weapon |= super::weapon_stats::registered_melee_rank(host, stack).is_some();
+    kinds.weapon |= super::weapon_stats::registered_melee_rank(host, stack).is_some() || super::weapon_profiles::is_bow(id);
     kinds
 }
 

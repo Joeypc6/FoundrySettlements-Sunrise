@@ -250,7 +250,24 @@ fn sunrise_creatures_entries_are_mod_gated_and_exclude_non_animals() {
         let def = &modded[own];
         assert!(!def.tameable(), "{own} has its own taming");
         assert!(!super::super::tame::colonist_may(def, 20), "{own} must not be Foundry-tamed");
+        let saved = def.own_taming.as_ref().map(|o| (o.attachment.as_str(), o.key.as_str()));
+        assert_eq!(saved, Some(("creature:friend", "Friend")), "{own}: where its mod keeps the owner");
     }
+
+    // Every own-taming row: Foundry taming and the mod's own never apply to the same animal.
+    let own_rows: Vec<_> = modded.iter().filter(|(_, def)| def.own_taming.is_some()).collect();
+    assert_eq!(own_rows.len(), 10, "the nine befriended kinds and the hatched crocodile");
+    for (id, def) in own_rows {
+        use super::super::tame::{apply_tame, own_mod_handles, own_tame_due};
+        assert!(own_mod_handles(def, Some(5)), "{id}: an animal its mod owns is left to the mod");
+        assert_eq!(own_mod_handles(def, None), !def.tameable(), "{id}: an unowned one is Foundry's only if the kind is tameable");
+        assert_eq!(def.tameable(), *id == "crocodile:crocodile", "{id}: only wild crocodiles have no taming of their own");
+        let mut claimed = super::super::AnimalData::default();
+        assert!(own_tame_due(def, Some(&claimed)), "{id}: control, an unowned one can be taken over");
+        apply_tame(&mut claimed, super::super::Owner::Colony(1), None, 0, 1.0);
+        assert!(!own_tame_due(def, Some(&claimed)), "{id}: a Foundry-tamed one is never taken over");
+    }
+    assert!(!super::super::tame::own_mod_handles(&modded["scorpions:scorpion"], Some(5)), "no own taming, no pass-through");
 
     // `/foundry animal info` summary resolves one creature from each role.
     for (kind, needle) in [

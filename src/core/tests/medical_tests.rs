@@ -314,3 +314,63 @@ fn the_light_term_is_zero_when_lit_or_unknown_and_smaller_when_only_dim() {
         assert_eq!(camp.tend_light(&m, 0), want, "light {level}");
     }
 }
+
+#[test]
+fn a_patient_in_a_dirty_room_is_tended_worse_and_in_a_sterile_one_better() {
+    use crate::core::rooms::{Hint, Role, Room, Stats};
+    let quality = |cleanliness: Option<f32>| {
+        let mut m = Mock::default();
+        let mut camp = camp_with(2, &mut m);
+        camp.colonists[0].priorities = Priorities([0; WORKS]);
+        camp.colonists[0].priorities.0[Work::Doctor.index()] = 1;
+        camp.colonists[0].set_skill(Work::Doctor, 8);
+        camp.colonists[1].priorities = Priorities([0; WORKS]);
+        m.health.insert(camp.colonists[0].id, (20.0, 20.0));
+        m.health.insert(camp.colonists[1].id, (14.0, 20.0));
+        wound(&mut camp.colonists[1], Kind::Torso, Side::Center, 4.0, Damage::Cut);
+        m.blocks.insert([5, 64, 5], BlockView::Block { id: "minecraft:white_bed".into(), mature: false });
+        for (dx, dz) in [(-1, -1), (-1, 0), (-1, 1), (0, -1), (1, -1), (1, 0), (1, 1)] {
+            m.blocks.insert([5 + dx, 64, 5 + dz], stone());
+        }
+        if let Some(cleanliness) = cleanliness {
+            // A known, scanned building: the room stays while its blocks do not change.
+            camp.rt.rooms.extra.push(crate::core::rooms::Building { id: 1, bounds: ([4, 64, 4], [6, 65, 6]), hint: Hint::default() });
+            camp.rescan_rooms(&m);
+            camp.rt.rooms.rooms.clear();
+            camp.rt.rooms.rooms.push(Room {
+                building: 1,
+                role: Role::Bedroom,
+                cells: [[5, 64, 5], [5, 65, 5]].into_iter().collect(),
+                floor: 1,
+                doors: Vec::new(),
+                beds: vec![[5, 64, 5]],
+                cots: Vec::new(),
+                tables: Vec::new(),
+                chairs: Vec::new(),
+                rec: Vec::new(),
+                cooking: Vec::new(),
+                work: Vec::new(),
+                shelves: Vec::new(),
+                filth: 0,
+                stats: Stats { cleanliness, ..Default::default() },
+                hint: Hint::default(),
+                min: [5, 64, 5],
+                max: [5, 65, 5],
+                t_c: None,
+                thermal: Default::default(),
+            });
+        }
+        stock(&mut m, crate::core::body::HERBAL_MEDICINE, 2);
+        let patient = camp.colonists[1].id;
+        assert!((0..4000).any(|_| {
+            m.pos.insert(patient, [5.5, 64.0, 5.5]);
+            run(&mut camp, &mut m, 1, |c, _| c.colonists[1].body.needing_tend().is_empty())
+        }), "{}", camp.colonists[0].status);
+        camp.colonists[1].body.parts.iter().flat_map(|p| p.injuries.iter()).find_map(|i| i.tended).expect("tended")
+    };
+    let outdoors = quality(None);
+    for (cleanliness, term) in [(0.0, 0.0), (-1.0, -0.1), (-5.0, -0.2), (0.6, 0.06)] {
+        let q = quality(Some(cleanliness));
+        assert!((q - outdoors - term).abs() < 1e-4, "{cleanliness}: {q} vs {outdoors}");
+    }
+}

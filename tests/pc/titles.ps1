@@ -50,7 +50,7 @@ function Black-Floor([int] $x) {
 function Safe-World {
     Flat-Site
     Cmd 'effect give @s minecraft:instant_health 1 4 true' | Out-Null
-    Cmd 'clear @s' | Out-Null
+    try { Cmd 'clear @s' | Out-Null } catch { Note "clear: $_" }  # fails on empty hands
     Black-Floor 0
     Go 0.5 100 0.5 0 90
 }

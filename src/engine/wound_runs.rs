@@ -1,0 +1,33 @@
+//! Made by `tools/make_wound_layers.py`: the texels each run of blood fills, a byte a row, the lowest bit its first column.
+
+#[rustfmt::skip]
+pub(super) const RUNS: &[(&str, &[u8])] = &[
+    ("bleed_cloth_deep_large_0", &[60, 62, 63, 63, 63, 63, 27, 9, 8, 0]),
+    ("bleed_cloth_deep_large_1", &[15, 31, 63, 63, 63, 62, 50, 0, 0, 0]),
+    ("bleed_cloth_deep_large_2", &[30, 63, 63, 63, 63, 62, 26, 8, 0, 0]),
+    ("bleed_cloth_deep_small_0", &[7, 7, 7, 7, 7, 2, 2]),
+    ("bleed_cloth_deep_small_1", &[7, 7, 7, 7, 7, 2, 2]),
+    ("bleed_cloth_deep_small_2", &[6, 7, 7, 7, 3, 2, 2]),
+    ("bleed_cloth_deep_tiny_0", &[3, 3, 3, 1]),
+    ("bleed_cloth_large_0", &[0, 56, 60, 62, 31, 30, 12, 4, 0, 0]),
+    ("bleed_cloth_large_1", &[1, 15, 31, 62, 60, 24, 8, 0, 0, 0]),
+    ("bleed_cloth_large_2", &[0, 14, 63, 63, 62, 28, 12, 8, 0, 0]),
+    ("bleed_cloth_small_0", &[6, 7, 7, 7, 2, 2, 0]),
+    ("bleed_cloth_small_1", &[3, 7, 7, 7, 2, 2, 0]),
+    ("bleed_cloth_small_2", &[0, 7, 7, 7, 2, 2, 0]),
+    ("bleed_cloth_tiny_0", &[3, 3, 2, 0]),
+    ("bleed_deep_large_0", &[48, 56, 60, 62, 31, 27, 9, 9, 1, 1]),
+    ("bleed_deep_large_1", &[3, 7, 15, 31, 61, 57, 40, 32, 32, 0]),
+    ("bleed_deep_large_2", &[0, 3, 31, 62, 62, 42, 10, 10, 2, 0]),
+    ("bleed_deep_small_0", &[4, 6, 7, 7, 5, 1, 1]),
+    ("bleed_deep_small_1", &[1, 3, 7, 7, 5, 4, 4]),
+    ("bleed_deep_small_2", &[3, 7, 7, 7, 5, 1, 0]),
+    ("bleed_deep_tiny_0", &[3, 3, 3, 1]),
+    ("bleed_skin_large_0", &[0, 16, 24, 12, 22, 18, 2, 2, 2, 0]),
+    ("bleed_skin_large_1", &[1, 3, 6, 12, 26, 18, 16, 16, 16, 0]),
+    ("bleed_skin_large_2", &[0, 0, 7, 30, 26, 10, 10, 8, 8, 0]),
+    ("bleed_skin_small_0", &[4, 6, 3, 1, 1, 1, 0]),
+    ("bleed_skin_small_1", &[1, 3, 6, 4, 4, 4, 0]),
+    ("bleed_skin_small_2", &[0, 3, 6, 2, 2, 0, 0]),
+    ("bleed_skin_tiny_0", &[1, 3, 2, 2]),
+];

@@ -483,6 +483,97 @@ fn burial_drops_what_was_not_looted_beside_the_grave() {
     assert_eq!(camp.limbo.len(), 1, "the garment waits for its item to reach stock");
 }
 
+/// What landed so far, as item ids in order.
+fn landed(m: &Mock) -> Vec<String> {
+    let mut items: Vec<String> = m.dropped_gear.iter().map(|(i, ..)| i.clone()).collect();
+    items.sort();
+    items
+}
+
+#[test]
+fn a_refused_drop_after_burial_is_saved_and_lands_once() {
+    let (mut m, mut camp) = setup(2);
+    let grave = [6, 64, 3];
+    m.blocks.insert(grave, solid(GRAVE));
+    let body = dressed_death(&mut camp, &mut m);
+    let pack = ["minecraft:iron_chestplate", "minecraft:iron_sword", "minecraft:shield", "minecraft:bread"];
+    m.corpse_cargo.insert(99, pack.map(String::from).to_vec());
+    let shirt = crate::core::wardrobe::item_of(&camp.corpses[0].apparel[0]);
+    m.refused_drops = [shirt.clone(), "minecraft:bread".to_owned()].into();
+    camp.rt.corpse_delivered.push((body, grave));
+    camp.corpse_pass(&mut m);
+    assert!(camp.corpses.is_empty() && camp.burials.len() == 1, "buried despite the refusal");
+    assert_eq!(camp.pending_drops.len(), 1);
+    assert_eq!(m.corpse_cargo[&99], ["minecraft:bread"], "only what did not land is kept");
+    assert!(camp.limbo.is_empty(), "the shirt has not landed");
+
+    let saved = serde_json::to_value(&camp).unwrap();
+    let mut old = saved.clone();
+    old.as_object_mut().unwrap().remove("pending_drops");
+    assert!(serde_json::from_value::<Camp>(old).unwrap().pending_drops.is_empty(), "older saves have none");
+    let mut camp: Camp = serde_json::from_value(saved).unwrap();
+    m.refused_drops.clear();
+    camp.corpse_pass(&mut m);
+    assert_eq!(camp.pending_drops.len(), 1, "it waits before trying again");
+    m.time += corpses::DROP_RETRY;
+    camp.corpse_pass(&mut m);
+    camp.corpse_pass(&mut m);
+    assert!(camp.pending_drops.is_empty() && camp.limbo.len() == 1);
+    let mut want: Vec<String> = pack.iter().map(|s| (*s).to_owned()).chain([shirt]).collect();
+    want.sort();
+    assert_eq!(landed(&m), want, "each landed once");
+}
+
+#[test]
+fn refused_drops_take_turns_and_leave_no_pile() {
+    let (mut m, mut camp) = setup(1);
+    m.refused_drops = ["minecraft:apple".to_owned()].into();
+    for key in 1..=10u128 {
+        m.corpse_cargo.insert(key, vec![if key == 10 { "minecraft:bread" } else { "minecraft:apple" }.to_owned()]);
+        camp.pending_drops.push(corpses::PendingDrop { key, at: [key as i32, 64, 0], apparel: Vec::new(), gear: Vec::new(), next_try: 0 });
+    }
+    let piles = camp.body_piles.clone();
+    camp.corpse_pass(&mut m);
+    assert_eq!(camp.pending_drops.iter().filter(|d| d.next_try > m.time).count(), 4, "a few in one tick");
+    assert!(camp.body_piles == piles && !camp.rt.drops_landed, "nothing landed");
+    camp.corpse_pass(&mut m);
+    camp.corpse_pass(&mut m);
+    assert_eq!(landed(&m), ["minecraft:bread"], "the last one's turn came behind nine refused ones");
+    assert_eq!(camp.pending_drops.len(), 9, "the refused ones are kept");
+    assert!(camp.rt.drops_landed && camp.body_piles.contains(&[10, 64, 0]));
+}
+
+#[test]
+fn a_destroyed_body_keeps_what_did_not_land_through_a_reload() {
+    let (mut m, mut camp) = setup(2);
+    dressed_death(&mut camp, &mut m);
+    m.corpse_cargo.insert(99, vec!["minecraft:bread".to_owned(), "minecraft:apple".to_owned()]);
+    m.refused_drops = ["minecraft:apple".to_owned()].into();
+    let at = camp.corpses[0].pos;
+    let shirt = crate::core::wardrobe::item_of(&camp.corpses[0].apparel[0]);
+    rot_pass(&mut camp, &mut m, 30 * DAY);
+    assert!(camp.corpses.is_empty());
+    m.blocks.insert(at, BlockView::Unloaded);
+    camp.corpse_pass(&mut m);
+    assert!(m.dropped_gear.is_empty() && camp.pending_drops.len() == 1, "an unloaded place waits");
+    assert!(!camp.rt.drops_landed, "nothing moved, nothing to save");
+
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    m.blocks.insert(at, BlockView::Air);
+    m.time += corpses::DROP_RETRY;
+    camp.corpse_pass(&mut m);
+    assert_eq!(m.corpse_cargo[&99], ["minecraft:apple"]);
+    assert!(std::mem::take(&mut camp.rt.drops_landed), "a partial drop is saved at once");
+    m.refused_drops.clear();
+    m.time += corpses::DROP_RETRY;
+    camp.corpse_pass(&mut m);
+    assert!(camp.pending_drops.is_empty() && m.corpse_cargo[&99].is_empty());
+    assert!(camp.rt.drops_landed, "a retried drop is saved at once");
+    let mut want = vec!["minecraft:apple".to_owned(), "minecraft:bread".to_owned(), shirt];
+    want.sort();
+    assert_eq!(landed(&m), want, "each landed once");
+}
+
 #[test]
 fn stripped_things_far_from_the_camp_are_still_hauled() {
     let (mut m, mut camp) = setup(2);
@@ -793,4 +884,25 @@ fn a_grave_saved_without_its_body_loads_and_stays_shut() {
     rot_pass(&mut camp, &mut m, perish::PASS);
     assert!(camp.corpses.is_empty());
     assert_eq!(camp.burials.len(), 1);
+}
+
+#[test]
+fn the_loot_window_names_the_items_and_offers_take_and_take_all() {
+    use crate::core::screens::{Click, Live, Screen};
+    use crate::core::ui::{build, paper::Row, view::{Body, Txt}};
+    let (mut camp, ..) = crate::core::ui::paper_tests::camp();
+    camp.raider_died("Ada", None, [0, 64, 0], 0);
+    let body = camp.corpses.last().unwrap().id;
+    camp.corpses.last_mut().unwrap().placed = true;
+    camp.set_corpse_gear(body, 7, vec![crate::core::corpses::Gear::from_slot("minecraft:iron_sword", crate::core::Slot::MainHand)]);
+    let live = Live { corpse_loot: vec![("minecraft:iron_sword".into(), 1, Some(vec![1])), ("minecraft:bread".into(), 3, Some(vec![2]))], ..Default::default() };
+    let (view, targets) = build::view(&camp, Screen::Corpse(body), camp.owner, &live, 0).unwrap();
+    let Body::Bench(page) = view.body else { panic!("a paper page") };
+    let titles: Vec<&Txt> = page.rows.iter().filter_map(|r| match r { Row::Goods { title, .. } => Some(title), _ => None }).collect();
+    assert_eq!(titles, [&Txt::item("minecraft:iron_sword"), &Txt::item("minecraft:bread")]);
+    let empty = Txt::key("ui.foundry_settlements.inventory_empty");
+    let free = page.rows.iter().filter(|r| matches!(r, Row::Pair { right, .. } if *right == empty)).count();
+    assert_eq!(free, 5 + 14, "five free gear slots and fourteen free pack slots");
+    assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::CorpseTakeAll { .. })).count(), 1);
+    assert_eq!(targets.rows.iter().filter(|c| matches!(c, Click::CorpseTake { .. })).count(), 2);
 }

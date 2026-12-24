@@ -46,3 +46,7 @@ Datapack files are validated per row and layered on top of shipped entries; a da
 ## Armour roll
 
 Each layer covering the struck part rolls in turn, armour pieces first, then garments from the outer layer in. Penetration (0..=1) is subtracted from the layer's rating for the hit's category. A roll under half of what is left deflects the blow, a roll under it halves the damage (a sharp blow becomes a blunt injury, checked as blunt by the layers below), and anything above passes. Missing parts, peg feet, hands and the neck are unguarded. Colonists take this roll instead of vanilla's armour value; sources vanilla lets bypass armour are not rolled, and fire contact rolls `heat`. Penetration comes from the bound weapon or natural-attack profile; `native` and unbound values are 0.
+
+## Unlisted modded weapons
+
+A weapon no data binds takes its class from its item tags (sword or axe: cut; mace: blunt; spear or trident: stab) and its damage from its vanilla attack damage times 23/6. Cooldown, range and accuracy come from the class reference (longsword, mace, spear), and penetration is the reference penetration times the damage ratio, at most 1. Each item is logged once, and a datapack row or binding wins.

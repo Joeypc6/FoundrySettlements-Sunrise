@@ -201,3 +201,14 @@ fn pharaoh_always_shoots_fire_arrows_and_old_saves_load() {
     let ai: RaidAi = serde_json::from_str(old_json).expect("old save without fire field loads");
     assert!(ai.fire.is_empty());
 }
+
+#[test]
+fn a_carrier_without_two_working_hands_puts_the_torch_away() {
+    let (mut camp, mut m) = camp_with_raid(10, Culture::Barbarian, Phase::Raiding);
+    rfu::tick(&mut camp, &mut m);
+    let carrier = camp.raid_ai.fire.torches[0].uuid;
+    assert_eq!(m.raid.offhand.get(&carrier).and_then(|o| o.as_deref()), Some(TORCH_ITEM));
+    m.raid.one_handed.insert(carrier);
+    rfu::tick(&mut camp, &mut m);
+    assert_eq!(m.raid.offhand.get(&carrier).and_then(|o| o.as_deref()), None);
+}

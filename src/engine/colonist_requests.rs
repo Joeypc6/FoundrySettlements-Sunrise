@@ -154,6 +154,22 @@ pub(super) fn handle_click(host: &mut dyn ServerHost, player: PlayerRef, camp_id
     None
 }
 
+/// Test aid: answers the open request of `kind` as a press in its window would; false when none took it.
+pub(super) fn debug_answer(host: &mut dyn ServerHost, player: PlayerRef, kind: &str, answer: &str) -> bool {
+    let uuid = player.uuid();
+    let at = player.body(&*host).and_then(|b| b.entity().position(&*host));
+    let found = super::state::with_state(|s| {
+        let camp = &s.camps[super::camp_of(s, uuid, at)?];
+        let request = camp.asks.open.iter().find(|r| r.kind == kind)?.id;
+        Some(((camp.owner, camp.name.clone()), request))
+    });
+    let Some((camp_id, request)) = found else { return false };
+    if let Some(screen) = handle_click(host, player, &camp_id, &AskClick::Answer { request, answer: answer.to_owned() }) {
+        let _ = super::screens::open_in(host, player, camp_id.clone(), screen);
+    }
+    super::state::with_state(|s| s.camps.iter().filter(|c| c.owner == camp_id.0 && c.name == camp_id.1).all(|c| c.asks.open.iter().all(|r| r.id != request)))
+}
+
 /// Starts the build tool on the entry an answer named, and orders the upgrades it asked for.
 fn open_build(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &super::screens::CampKey, uuid: u128) {
     let entry = super::state::with_state(|s| {

@@ -1,6 +1,7 @@
 //! The colony herd (spec 0.2, 5). H1.
 
-use super::{HerdAnimal, Marks, Owner};
+use super::data::AnimalDef;
+use super::{AnimalData, HerdAnimal, Marks, Owner};
 use crate::core::World;
 use crate::core::camp::{Camp, ZoneKind, block_of};
 use serde::{Deserialize, Serialize};
@@ -13,9 +14,22 @@ pub struct SlaughterOrder {
     pub owner: u128,
 }
 
-/// Whether the order still stands: the animal is alive and still the orderer's own.
-pub(crate) fn order_holds(order: &SlaughterOrder, data: &super::AnimalData) -> bool {
-    data.corpse.is_none() && data.owner == Some(Owner::Player(order.owner))
+/// Whether the order still stands: the animal is alive, may be slaughtered and is still the orderer's own.
+pub(crate) fn order_holds(order: &SlaughterOrder, data: &AnimalData) -> bool {
+    data.corpse.is_none() && !data.never_butcher && data.owner == Some(Owner::Player(order.owner))
+}
+
+/// #157: whether this animal may ever be slaughtered, by what it saved and by its kind.
+pub(crate) fn may_slaughter(data: &AnimalData, def: Option<&AnimalDef>) -> bool {
+    !data.never_butcher && !def.is_some_and(AnimalDef::never_butcher)
+}
+
+/// What marking a row did; a refused mark is never taken for a missing row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marked {
+    Set,
+    NoRow,
+    Refused,
 }
 
 /// The row of an animal (read by N1, H3, U1 and others).
@@ -54,16 +68,19 @@ pub fn forget(camp: &mut Camp, uuid: u128) -> bool {
 
 /// Marks a row (the Wild page and `/foundry animal mark`).
 /// Clearing all marks on an untamed row drops it from the herd list.
-pub fn mark(camp: &mut Camp, uuid: u128, marks: Marks) -> bool {
+pub fn mark(camp: &mut Camp, uuid: u128, marks: Marks) -> Marked {
     let Some(idx) = camp.herd.iter().position(|a| a.uuid == uuid) else {
-        return false;
+        return Marked::NoRow;
     };
+    if marks.slaughter && camp.herd[idx].data.never_butcher {
+        return Marked::Refused;
+    }
     if camp.herd[idx].data.owner.is_none() && marks == Marks::default() {
         camp.herd.remove(idx);
     } else {
         camp.herd[idx].marks = marks;
     }
-    true
+    Marked::Set
 }
 
 /// The camp tick's herd pass: refreshes rows from loaded entities (the entity wins when loaded)
@@ -113,6 +130,9 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
                 _ => {}
             }
         }
+
+        // A slaughter mark saved before the animal was known to leave no body is taken back.
+        entry.marks.slaughter &= !entry.data.never_butcher;
 
         // Untamed rows exist only while marked (spec 0.3).
         if entry.data.owner.is_none() && entry.marks == Marks::default() {

@@ -57,12 +57,12 @@ fn may_take(camp: &crate::core::camp::Camp, player: u128) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, screen: Screen, id: ColonistId, slot: usize, expected: &[u8], hand_over: bool) {
-    if !host.transaction_matches(None) { return; }
+pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, screen: Screen, id: ColonistId, slot: usize, expected: &[u8], hand_over: bool) -> bool {
+    if !host.transaction_matches(None) { return false; }
     let is_inventory = matches!(screen, Screen::ColonistTab(who, _) if who == id)
         || matches!(screen, Screen::Tab { window: crate::core::ui::registry::Window::Body, target, .. } if target == id.0);
-    if !is_inventory || !crate::core::ui::registry::tab_of_screen(screen).is_some_and(|t| t.id == crate::core::ui::body::INVENTORY.id) || slot >= super::super::state::Cargo::SLOTS { return; }
-    let Some(level) = host.level(DIMENSION) else { return };
+    if !is_inventory || !crate::core::ui::registry::tab_of_screen(screen).is_some_and(|t| t.id == crate::core::ui::body::INVENTORY.id) || slot >= super::super::state::Cargo::SLOTS { return false; }
+    let Some(level) = host.level(DIMENSION) else { return false };
     let staged = with_state(|state| {
         let body = player.body(&*host)?;
         if body.entity().level(&*host) != Some(level) { return None; }
@@ -76,7 +76,7 @@ pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &Cam
         if !pos.iter().chain(player_pos.iter()).all(|v| v.is_finite()) || (0..3).map(|i| (pos[i] - player_pos[i]).powi(2)).sum::<f64>() > 36.0 { return None; }
         stage(state, &*host, uuid, slot, expected).map(|(ticket, stack)| (uuid, pos, ticket, stack))
     });
-    let Some((uuid, pos, ticket, stack)) = staged else { return };
+    let Some((uuid, pos, ticket, stack)) = staged else { return false };
     let count = stack.count();
     let left = if hand_over {
         match player.give_stack(host, stack) {
@@ -94,6 +94,7 @@ pub(super) fn handle(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &Cam
         count
     };
     with_state(|state| finish(state, uuid, ticket, left));
+    left < count
 }
 
 struct Taken {
@@ -173,6 +174,8 @@ struct PlayerLoot<'a> {
     corpse: u32,
     expected: Option<&'a [u8]>,
     camp: usize,
+    /// Whether the player got anything.
+    took: bool,
 }
 
 impl Looting for PlayerLoot<'_> {
@@ -199,10 +202,12 @@ impl Looting for PlayerLoot<'_> {
 
     fn give(&mut self, stack: ItemStack) -> u32 {
         let count = stack.count();
-        match self.player.give_stack(self.host, stack) {
+        let left = match self.player.give_stack(self.host, stack) {
             Ok(rest) => rest.map_or(0, |rest| rest.count()),
             Err(_) => count,
-        }
+        };
+        self.took |= left < count;
+        left
     }
 
     fn settle(&mut self, slot: usize, taken: Taken, left: u32) {
@@ -211,12 +216,14 @@ impl Looting for PlayerLoot<'_> {
 }
 
 /// Gives the player one of a body's stacks (`one`: its slot and snapshot), or all of them.
-pub(super) fn loot(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, screen: Screen, corpse: u32, one: Option<(usize, &[u8])>) {
-    if !host.transaction_matches(None) || screen != Screen::Corpse(corpse) { return; }
-    let Some(level) = host.level(DIMENSION) else { return };
-    let mut side = PlayerLoot { host: &mut *host, player, level, camp_id, corpse, expected: one.map(|(_, expected)| expected), camp: 0 };
+pub(super) fn loot(host: &mut dyn ServerHost, player: PlayerRef, camp_id: &CampKey, screen: Screen, corpse: u32, one: Option<(usize, &[u8])>) -> bool {
+    if !host.transaction_matches(None) || screen != Screen::Corpse(corpse) { return false; }
+    let Some(level) = host.level(DIMENSION) else { return false };
+    let mut side = PlayerLoot { host: &mut *host, player, level, camp_id, corpse, expected: one.map(|(_, expected)| expected), camp: 0, took: false };
     let full = take_stacks(&mut side, one.map_or(0, |(slot, _)| slot), one.is_some());
+    let took = side.took;
     if full { let _ = player.tell(host, tr!("message.foundry_settlements.hand_over_full", "Your inventory is full.")); }
+    took
 }
 
 #[cfg(test)]

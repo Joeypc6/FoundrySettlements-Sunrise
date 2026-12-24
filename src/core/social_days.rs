@@ -1,11 +1,12 @@
 use super::ColonistId;
 use super::camp::Camp;
+use super::events::{FestivalEffect, FestivalKind};
 use super::kinship::TieKind;
 use super::thoughts::DAY;
 use crate::line;
 use serde::{Deserialize, Serialize};
 
-pub const YEAR: u64 = 30;
+pub const YEAR: u64 = super::traders::YEAR_DAYS;
 pub const MARRY_AFTER: u64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +92,7 @@ pub fn pass(camp: &mut Camp, now: u64) {
         let couple = &mut camp.social.couples[k];
         if !couple.married && today >= couple.since + MARRY_AFTER {
             couple.married = true;
+            camp.trade.events.festivals.push(FestivalEffect { id: "wedding".into(), until: now + DAY / 4, kind: FestivalKind::Lights });
             camp.rt.jail.notes.push(line!(
                 "message.foundry_settlements.social_married",
                 "%s and %s got married.",

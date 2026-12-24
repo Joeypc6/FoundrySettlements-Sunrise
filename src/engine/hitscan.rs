@@ -8,11 +8,15 @@ use crate::core::hitboxes::{self, HitPart, HitRay, MELEE_REACH_SLACK, Pose, Stru
 use mod_api::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 #[path = "hitbox_debug.rs"]
 pub mod debug;
 
 const PENDING_CAP: usize = 64;
+
+/// Refused attack rays, so only every 64th is logged.
+static REFUSED: AtomicU32 = AtomicU32::new(0);
 
 static PENDING_PARTS: Mutex<Option<HashMap<u32, (HitRay, Struck)>>> = Mutex::new(None);
 
@@ -86,6 +90,11 @@ pub fn reset() {
     }
 }
 
+/// The crew's stand-in strikes for a colonist: its look picks no part, that colonist's aim does.
+pub(super) fn looks_pick_the_part() -> bool {
+    super::acting_colonist().is_none()
+}
+
 /// `Hooks::attack_entity`: resolves which colonist or raider body part the attacking player's aim ray strikes.
 ///
 /// Uses the server-authoritative eye and look; an impossible ray stages no part and leaves the damage alone,
@@ -96,6 +105,11 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
     }
     if event.kind != super::COLONIST && !super::raid_damage::is_raider(event.kind) {
         super::animals::downed::attack_entity(host, event);
+        return;
+    }
+    if !looks_pick_the_part() {
+        // Nor does a ray an earlier blow left behind.
+        drop_part(event.entity as u32);
         return;
     }
     let Some(player) = host.players().acting_player() else { return };
@@ -111,6 +125,9 @@ pub fn attack_entity(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>) {
     let dir = hitboxes::look_dir(yaw, pitch);
     let reach = attack_reach(&*host, attacker).filter(|&reach| hitboxes::melee_ray_possible(eye, dir, reach, target));
     let Some(reach) = reach else {
+        if REFUSED.fetch_add(1, Ordering::Relaxed) % 64 == 0 {
+            log::debug!("foundry: attack ray on entity {target_id} is out of reach or angle; no part staged");
+        }
         drop_part(target_id);
         return;
     };
@@ -147,6 +164,8 @@ pub fn projectile_impact(host: &mut dyn ServerHost, event: &ProjectileImpactEven
         None => hitboxes::resolve_point_hit(event.at, target),
     };
     ray.burning = host.entity(event.projectile).and_then(|proj| proj.is_on_fire(&*host)) == Some(true);
+    let speed = host.entity(event.projectile).and_then(|proj| proj.delta_movement(&*host)).map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
+    ray.force = hitboxes::arrow_force(speed);
     debug::record(target_entity.level(&*host), target, ray);
     record_ray(target_id, ray, Struck::Arrow(event.projectile));
 }

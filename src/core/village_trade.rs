@@ -3,6 +3,7 @@
 use super::camp::Camp;
 use super::jobs::{Detail, Job, JobKey};
 use super::silver::{EMERALD, SILVER};
+use super::traders::TradeLimit;
 use super::{Pos, Vec3, World, dist2};
 
 /// How far beyond the colony's radius merchants are sought.
@@ -54,6 +55,17 @@ struct Wanted {
 }
 
 impl Camp {
+    /// Sets one trade limit without a trader's window (`/foundry debug trade`).
+    pub fn set_trade_limit(&mut self, item: &str, buy: bool, target: u32) -> TradeLimit {
+        let limit = self.trade.limits.entry(item.to_owned()).or_default();
+        if buy {
+            limit.buy_to = Some(target);
+        } else {
+            limit.sell_to = Some(target);
+        }
+        limit.clone()
+    }
+
     /// The nearest merchant deal the limits ask for that `pick` accepts; purchases before sales.
     fn village_deal(
         &self,

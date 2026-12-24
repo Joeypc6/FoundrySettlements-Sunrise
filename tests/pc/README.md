@@ -7,6 +7,21 @@ run without it. Both need the maintainer's game driver, passed as `-Harness`, wh
 
 The scenario writes screenshots to `tests/evidence/carryon/` (not committed).
 
+## Lights, converter, events, flood and power scenarios
+
+Dot-sourced the same way; each needs a fresh creative superflat world and prints PASS/FAIL lines. `rf-155.ps1`
+also needs Powah.
+
+| script | proves |
+|---|---|
+| `lights-153.ps1` | carried torches, dyed lamps, raid alarm, gameplay light without the client extra (#153) |
+| `rf-155.ps1` | a Powah furnator feeding the LV grid through the converter, its readout, rules (#155) |
+| `events-173.ps1` | the easy random events (#173) |
+| `flood-443.ps1` | a river flood across Save and Quit; the driver supplies `$world` (#443) |
+| `power-432.ps1` | grid, overvoltage, amps, cut cable and repair (#432) |
+| `events-438.ps1` | a good, a bad and a weather event and the Events tab (#438) |
+| `weapons-237.ps1` | a steel axe's cuts and bruises on an armoured raider, a smith's weapon in a guard's hand, a fletcher's bow in a hunter's (#237, #497) |
+
 ## Jade and kidnapping scenarios
 
 Dot-source these scenarios from a Windows PC driver that supplies `Ctl`, `Say`,
@@ -72,6 +87,14 @@ Keep the artifact hashes, case logs, closed-save results and screenshots.
 Accept a case only after the scenario passes and the driver verifies clean
 shutdown. The horse riding rule remains opt-in while PC proof is pending.
 
+## Weapon, animal and boss art (#360, #388, #496)
+
+`art-360-388-496.ps1` shows all fifty melee weapons and the three bows in chests beside vanilla tools, each shape in
+the player's hand (the bows drawn too) and on armour stands, the animal blocks and beds, the three boss remains from three sides, and the herd and golem
+pages. It needs a fresh superflat scratch world, an English locale and the driver helpers `Cmd`, `Say`, `Ctl`, `Go`,
+`Note` and `Shot`. It checks that the content loads and stands; a person judges the shots in
+`tests/evidence/art-360-388-496/`.
+
 ## Colonist behaviour long play (#680)
 
 `ai-longplay.ps1` builds the same colony every time (10 colonists, stocked chests, a field, a house order, an
@@ -86,6 +109,7 @@ Table columns, one row per colonist and one for the camp (times in ticks, 20 a s
 | column | meaning | limit |
 |---|---|---|
 | idle % | share of the working day spent without a task while the board held work it could take | under 5 |
+| held up % | share of the working day spent without a task while all its free work was held up (missing material, a failed try, full arms); a high share means the idle share says little | |
 | no path | walks or jobs that failed for want of a way | |
 | rescues | times the camp moved it out because it could not walk | |
 | stuck | walks that stayed in one block for more than 20 seconds, retries included | 0 |
@@ -93,3 +117,25 @@ Table columns, one row per colonist and one for the camp (times in ticks, 20 a s
 | hungry total/longest | hungry (starving, while asleep) with food it could get | longest 600 |
 | tired total/longest | awake at bedtime with a bed to go to | longest 1200 |
 | lost fights | chases given up because no way led to the target | |
+
+## Windows, Build menu and animals
+
+Dot-source these in `-Mode scenario`; each writes PASS/FAIL lines and screenshots under `tests/evidence/`
+(`look-*` screenshots need a person). Use a fresh flat-enough world and an English client.
+
+- `windows-330-331-348-568.ps1`: zone overlay and rename, butcher table, corpse loot, research search and queue. Needs a
+  1280x720 window. Look at: overlay layers, zone and work-spot names, the overlay with "Always show zones" on and every tool
+  closed, the butcher rows (nearby stock, cooks while idle) and each GUI scale. Not covered: sounds, a world reload, a
+  second player of low rank at an open butcher window.
+- `build-menu-296.ps1`: the Build menu end to end.
+- `animals-362.ps1`: the animal rows, hunger, the egg and shorn-sheep replay, the animal window, nests.
+
+## Injury looks (#219 to #224)
+
+`injury-art.ps1` puts one colonist, a row of cows and a raider through every injury look: frostbite, cuts, burns,
+infection, bleeding, bandages, scars, the gore setting, the hand on the wound, the limp, and bites. It prints PASS or
+FAIL for what `/foundry debug wound show` says is drawn, and takes a picture of each look from both sides. Compare
+the pictures with `docs/art/injury-219.png` to `injury-224.png`, which `tools/render_injuries.py` makes from the same
+textures and numbers. The flinch lasts a third of a second, so only some of the `bite` pictures can catch it.
+The places on every other mob, adult and young, are in `docs/art/injury-mobs-*.png` (`tools/render_mob_wounds.py`).
+`tools/make_mob_faces.py <dir> --check` holds each of them against the game's own models and skins.

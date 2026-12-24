@@ -1,4 +1,5 @@
 {
+    "names":  {"en_us": "Jade", "de_de": "Jade", "ar_sa": "يشم", "tr_tr": "Yeşim"},
     "beauty_factor":  2.5,
     "beauty_offset":  10,
     "max_hp_factor":  0.5,

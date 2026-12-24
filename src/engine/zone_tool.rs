@@ -9,7 +9,7 @@ use crate::core::permissions::Action;
 use crate::core::work_spot::{self, WorkArea};
 use crate::core::zone_tool::{
     ClientAction, REMOVE_CONFIRM_COLOR, SyncPacket, ZONE_REACH, ZoneOutline, ZoneToolMode, aim_cell, cancel_mode,
-    can_select_stockpile, pick_zone, preview_color, rename_selected_zone, snap_end, validate_box, validate_box_raw, validate_corner, zone_color,
+    can_select_zone, layer_height, pick_zone, preview_color, rename_selected_zone, snap_end, validate_box, validate_box_raw, validate_corner, zone_color,
 };
 use crate::tr;
 use mod_api::*;
@@ -60,11 +60,11 @@ fn same_session(request: u64, current: u64) -> bool {
 }
 
 fn rename_session_matches(request: u64, current: u64, mode: ZoneToolMode) -> bool {
-    same_session(request, current) && matches!(mode, ZoneToolMode::RenameStockpile { pending: Some(_) })
+    same_session(request, current) && matches!(mode, ZoneToolMode::Rename { pending: Some(_) })
 }
 
 fn opens_rename(previous: Option<&SyncPacket>, packet: &SyncPacket) -> bool {
-    matches!(packet.active, Some(ZoneToolMode::RenameStockpile { pending: Some(_) })) && previous.is_some_and(|old| old.session != 0 && old.session == packet.session && matches!(old.active, Some(ZoneToolMode::RenameStockpile { pending: None })))
+    matches!(packet.active, Some(ZoneToolMode::Rename { pending: Some(_) })) && previous.is_some_and(|old| old.session != 0 && old.session == packet.session && matches!(old.active, Some(ZoneToolMode::Rename { pending: None })))
 }
 
 fn visible(always: bool, build_open: bool, key_down: bool, tool_active: bool) -> bool {
@@ -163,17 +163,17 @@ pub fn start_remove(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampK
     );
 }
 
-pub fn start_rename_stockpile(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey) {
-    let has_stockpile = with_state(|s| s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1).is_some_and(|c| c.zones.iter().any(|z| z.kind == ZoneKind::Stockpile)));
-    if !has_stockpile {
+pub fn start_rename(host: &mut dyn ServerHost, player: PlayerRef, camp_id: CampKey) {
+    let has_zones = with_state(|s| s.camps.iter().find(|c| c.owner == camp_id.0 && c.name == camp_id.1).is_some_and(|c| !c.zones.is_empty()));
+    if !has_zones {
         cancel_for(host, player);
-        let _ = player.tell(host, tr!("message.foundry_settlements.stockpile_rename_empty", "This colony has no stockpiles to rename."));
+        let _ = player.tell(host, tr!("message.foundry_settlements.stockpile_rename_empty", "This colony has no zones to rename."));
         return;
     }
-    let mode = ZoneToolMode::RenameStockpile { pending: None };
+    let mode = ZoneToolMode::Rename { pending: None };
     SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(player.uuid(), ServerSession { nonce: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), camp: camp_id.clone(), mode });
     if let Some(packet) = build_sync(&camp_id, Some(mode)) { send_sync(host, player, &packet); }
-    let _ = player.tell(host, tr!("message.foundry_settlements.stockpile_rename_start", "Rename stockpile: click a stockpile outline (right-click or Esc to cancel)."));
+    let _ = player.tell(host, tr!("message.foundry_settlements.stockpile_rename_start", "Rename zone: click a zone outline (right-click or Esc to cancel)."));
 }
 
 pub fn cancel_for(host: &mut dyn ServerHost, player: PlayerRef) {
@@ -428,12 +428,11 @@ fn handle_action(host: &mut dyn ServerHost, player: PlayerRef, action: ClientAct
                 }
             }
         }
-        (mode @ (ZoneToolMode::Remove { .. } | ZoneToolMode::RenameStockpile { .. }), ClientAction::Rename { session: nonce, camp: expected, zone_id, name }) => {
-            let pending = match mode { ZoneToolMode::Remove { pending } | ZoneToolMode::RenameStockpile { pending } => pending, _ => None };
+        (mode @ (ZoneToolMode::Remove { .. } | ZoneToolMode::Rename { .. }), ClientAction::Rename { session: nonce, camp: expected, zone_id, name }) => {
+            let pending = match mode { ZoneToolMode::Remove { pending } | ZoneToolMode::Rename { pending } => pending, _ => None };
             let changed = with_state(|s| {
                 let Some(camp) = s.camps.iter_mut().find(|c| c.owner == session.camp.0 && c.name == session.camp.1) else { return false };
-                let stockpile_ok = !matches!(mode, ZoneToolMode::RenameStockpile { .. }) || camp.zones.iter().any(|z| z.id == zone_id && z.kind == ZoneKind::Stockpile);
-                let changed = stockpile_ok && same_session(nonce, session.nonce) && rename_selected_zone(camp, uuid, &expected, pending, zone_id, &name);
+                let changed = same_session(nonce, session.nonce) && rename_selected_zone(camp, uuid, &expected, pending, zone_id, &name);
                 if changed { s.dirty = true; }
                 changed
             });
@@ -444,10 +443,10 @@ fn handle_action(host: &mut dyn ServerHost, player: PlayerRef, action: ClientAct
                 let _ = player.tell(host, tr!("message.foundry_settlements.zone_rename_refused", "Could not rename the selected zone. Use a name of 1 to 48 characters."));
             }
         }
-        (ZoneToolMode::RenameStockpile { pending: None }, ClientAction::SelectStockpile { session: nonce, zone_id: Some(id) }) => {
-            let allowed = same_session(nonce, session.nonce) && with_state(|s| s.camps.iter().find(|c| c.owner == session.camp.0 && c.name == session.camp.1).is_some_and(|c| can_select_stockpile(c, uuid, id)));
+        (ZoneToolMode::Rename { pending: None }, ClientAction::SelectZone { session: nonce, zone_id: Some(id) }) => {
+            let allowed = same_session(nonce, session.nonce) && with_state(|s| s.camps.iter().find(|c| c.owner == session.camp.0 && c.name == session.camp.1).is_some_and(|c| can_select_zone(c, uuid, id)));
             if allowed {
-                session.mode = ZoneToolMode::RenameStockpile { pending: Some(id) };
+                session.mode = ZoneToolMode::Rename { pending: Some(id) };
                 if let Some(map) = SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { map.insert(uuid, session.clone()); }
                 if let Some(packet) = build_sync(&session.camp, Some(session.mode)) { send_sync(host, player, &packet); }
             }
@@ -574,10 +573,15 @@ fn aimed_zone(host: &dyn ClientHost, zones: &[ZoneOutline]) -> Option<u32> {
         _ => None,
     };
     let entity = player.body(host)?.entity();
-    let (Some(eye), Some(dir)) = (entity.eye_position(host), entity.view_vector(host)) else {
+    // `view_vector` is server only: the client's look comes from its yaw and pitch.
+    let (Some(eye), Some(look)) = (entity.eye_position(host), entity.rotation(host)) else {
         return fallback.and_then(|p| zones.iter().find(|z| z.contains(p)).map(|z| z.id));
     };
-    pick_zone(zones, eye, dir, 32.0, fallback)
+    looked_at_zone(zones, eye, look, fallback)
+}
+
+fn looked_at_zone(zones: &[ZoneOutline], eye: [f64; 3], [yaw, pitch]: [f32; 2], fallback: Option<Pos>) -> Option<u32> {
+    pick_zone(zones, eye, crate::core::hitboxes::look_dir(yaw, pitch), 32.0, fallback)
 }
 
 pub fn interaction_key_mapping_triggered(host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
@@ -598,12 +602,11 @@ pub fn interaction_key_mapping_triggered(host: &mut dyn ClientHost, event: &mut 
                         let zone_id = aimed_zone(&*host, &state.zones);
                         send_action(host, &ClientAction::ClickRemove { zone_id });
                     }
-                    ZoneToolMode::RenameStockpile { pending: None } => {
-                        let zones: Vec<_> = state.zones.iter().filter(|z| z.kind == ZoneKind::Stockpile).cloned().collect();
-                        let zone_id = aimed_zone(&*host, &zones);
-                        send_action(host, &ClientAction::SelectStockpile { session: state.session, zone_id });
+                    ZoneToolMode::Rename { pending: None } => {
+                        let zone_id = aimed_zone(&*host, &state.zones);
+                        send_action(host, &ClientAction::SelectZone { session: state.session, zone_id });
                     }
-                    ZoneToolMode::RenameStockpile { pending: Some(_) } => {}
+                    ZoneToolMode::Rename { pending: Some(_) } => {}
                 }
             }
             Flow::Cancel
@@ -648,8 +651,8 @@ fn paper_origin(rect: [f32; 4]) -> [f32; 2] {
 pub fn screen_init(event: &mut ScreenInitPostEvent<'_>) {
     if !is_rename_screen(event.screen) { return; }
     let selected = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|state| {
-        let Some(ZoneToolMode::Remove { pending: Some(id) } | ZoneToolMode::RenameStockpile { pending: Some(id) }) = state.active else { return None };
-        state.zones.iter().find(|zone| zone.id == id).and_then(|_| state.camp.clone().map(|camp| (id, camp, state.session, matches!(state.active, Some(ZoneToolMode::RenameStockpile { .. })))))
+        let Some(ZoneToolMode::Remove { pending: Some(id) } | ZoneToolMode::Rename { pending: Some(id) }) = state.active else { return None };
+        state.zones.iter().find(|zone| zone.id == id).and_then(|_| state.camp.clone().map(|camp| (id, camp, state.session, matches!(state.active, Some(ZoneToolMode::Rename { .. })))))
     });
     let Some((id, camp, session, rename_stockpile)) = selected else { return };
     EDITOR_RENAME.store(if rename_stockpile { session } else { 0 }, Ordering::Relaxed);
@@ -660,7 +663,9 @@ pub fn screen_init(event: &mut ScreenInitPostEvent<'_>) {
             send_action(host, &ClientAction::Rename { session, camp: camp.clone(), zone_id: id, name: name.to_owned() });
             host.mod_screen_close(MOD_ID);
         });
-    event.widgets.add_text_field(field);
+    // Focused, so the name can be typed at once.
+    let field = event.widgets.add_text_field(field);
+    event.widgets.set_initial_focus(field);
 }
 
 pub fn screen_background(host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
@@ -743,21 +748,20 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
         &packet.zones
     } else { return };
 
-    let selectable: Vec<_> = zones.iter().filter(|z| !matches!(mode, Some(ZoneToolMode::RenameStockpile { .. })) || z.kind == ZoneKind::Stockpile).cloned().collect();
-    let hovered = matches!(mode, Some(ZoneToolMode::Remove { .. } | ZoneToolMode::RenameStockpile { .. })).then(|| aimed_zone(host, &selectable)).flatten();
+    let hovered = matches!(mode, Some(ZoneToolMode::Remove { .. } | ZoneToolMode::Rename { .. })).then(|| aimed_zone(host, zones)).flatten();
     for z in zones {
         let (color, width, depth) = match mode {
             Some(ZoneToolMode::Remove { pending }) if pending == Some(z.id) => (REMOVE_CONFIRM_COLOR, 3.0, WorldDepth::ThroughWalls),
             Some(ZoneToolMode::Remove { .. }) if hovered == Some(z.id) => (0xFFFF_FFFF, 2.5, WorldDepth::ThroughWalls),
             Some(ZoneToolMode::Remove { .. }) => (zone_color(z.kind), 2.0, WorldDepth::ThroughWalls),
-            Some(ZoneToolMode::RenameStockpile { .. }) if z.kind == ZoneKind::Stockpile && hovered == Some(z.id) => (0xFFFF_FFFF, 2.5, WorldDepth::ThroughWalls),
-            Some(ZoneToolMode::RenameStockpile { .. }) if z.kind == ZoneKind::Stockpile => (zone_color(z.kind), 2.0, WorldDepth::ThroughWalls),
+            Some(ZoneToolMode::Rename { .. }) if hovered == Some(z.id) => (0xFFFF_FFFF, 2.5, WorldDepth::ThroughWalls),
+            Some(ZoneToolMode::Rename { .. }) => (zone_color(z.kind), 2.0, WorldDepth::ThroughWalls),
             _ => ((zone_color(z.kind) & 0x00FF_FFFF) | 0x9000_0000, 1.5, WorldDepth::Tested),
         };
         let _ = draw.lines(&box_lines(z.min, z.max, color, width, depth));
         let x0 = f64::from(z.min[0]);
         let x1 = f64::from(z.max[0]) + 1.0;
-        let y = f64::from(z.min[1]) + 0.02;
+        let y = layer_height(z.kind, z.min, z.max);
         let z0 = f64::from(z.min[2]);
         let z1 = f64::from(z.max[2]) + 1.0;
         let quad = WorldQuad::new([[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]], (zone_color(z.kind) & 0x00FF_FFFF) | 0x6000_0000, WorldDepth::Tested);
@@ -803,24 +807,33 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
 
 #[cfg(test)]
 mod overlay_tests {
-    use super::{opens_rename, paper_origin, rename_session_matches, same_session, visible};
-    use crate::core::zone_tool::{SyncPacket, ZoneToolMode};
+    use super::{looked_at_zone, opens_rename, paper_origin, rename_session_matches, same_session, visible};
+    use crate::core::camp::ZoneKind;
+    use crate::core::zone_tool::{SyncPacket, ZoneOutline, ZoneToolMode};
+
+    #[test]
+    fn looking_down_into_a_zone_picks_it_with_no_block_under_the_crosshair_inside() {
+        let zones = [ZoneOutline { id: 4, kind: ZoneKind::Stockpile, min: [-6, 100, -6], max: [-4, 100, -4], name: None }];
+        let eye = [-4.5, 101.62, -7.5];
+        assert_eq!(looked_at_zone(&zones, eye, [0.0, 20.0], None), Some(4));
+        assert_eq!(looked_at_zone(&zones, eye, [180.0, 20.0], None), None);
+    }
 
     #[test]
     fn closing_editor_cannot_cancel_a_replacement_session_or_other_mode() {
-        let rename = ZoneToolMode::RenameStockpile { pending: Some(7) };
+        let rename = ZoneToolMode::Rename { pending: Some(7) };
         assert!(rename_session_matches(42, 42, rename));
         assert!(!rename_session_matches(42, 43, rename));
         assert!(!rename_session_matches(0, 0, rename));
-        assert!(!rename_session_matches(42, 42, ZoneToolMode::RenameStockpile { pending: None }));
+        assert!(!rename_session_matches(42, 42, ZoneToolMode::Rename { pending: None }));
         assert!(!rename_session_matches(42, 42, ZoneToolMode::Remove { pending: Some(7) }));
     }
 
     #[test]
     fn rename_editor_opens_only_for_selection_in_current_session() {
-        let mut previous = SyncPacket { session: 42, camp: None, active: Some(ZoneToolMode::RenameStockpile { pending: None }), claim_heart: [0; 3], claim_radius: 0, zones: Vec::new() };
+        let mut previous = SyncPacket { session: 42, camp: None, active: Some(ZoneToolMode::Rename { pending: None }), claim_heart: [0; 3], claim_radius: 0, zones: Vec::new() };
         let mut selected = previous.clone();
-        selected.active = Some(ZoneToolMode::RenameStockpile { pending: Some(7) });
+        selected.active = Some(ZoneToolMode::Rename { pending: Some(7) });
         assert!(opens_rename(Some(&previous), &selected));
         previous.session = 43;
         assert!(!opens_rename(Some(&previous), &selected));

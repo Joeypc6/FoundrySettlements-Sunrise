@@ -38,7 +38,7 @@ pub struct ColonyPvpState {
     /// Captives this colony holds for others.
     pub held: Vec<HeldCaptive>,
     pub last_held_number: u32,
-    /// What a party's camp fires replaced on this colony's edge.
+    /// What a party's camp fires, ladders and leaf bridges replaced at this colony.
     pub camp_fires: Vec<raids::Replaced>,
 }
 
@@ -631,6 +631,19 @@ fn deliver_ransoms(camps: &mut [Camp]) -> bool {
         }
     }
     changed
+}
+
+/// `/foundry debug pvpraid`: all of `camps[a]` take up guard, both sides opt in, and they set out against `camps[d]`.
+pub fn debug_raid(camps: &mut [Camp], a: usize, d: usize) {
+    camps[d].pvp.pvp_opt_in = true;
+    let ask = Ask::Launch { owner: camps[d].owner, name: camps[d].name.clone() };
+    let rival = &mut camps[a];
+    rival.pvp.pvp_opt_in = true;
+    for c in &mut rival.colonists {
+        c.hired = Some(Work::Guard);
+    }
+    rival.rt.pvp.party = rival.colonists.iter().map(|c| c.id).collect();
+    rival.rt.pvp.asks.push(ask);
 }
 
 /// The part of a PvP raid that spans colonies; true when saved state changed.

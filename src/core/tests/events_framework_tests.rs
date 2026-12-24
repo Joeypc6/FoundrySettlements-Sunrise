@@ -16,7 +16,7 @@ use crate::core::event_registry::{
     parse_event, pick_weighted, resource_to_event_id, threat_budget,
 };
 use crate::core::events::{
-    EventState, Role, growth_stopped, is_wild_animal_spawn, wildlife_percent_at, wildlife_roll, wildlife_snapshot, wildlife_spawn_kept,
+    EventState, PlannedEvent, Role, cold_snap_centers, daylight_level, growth_stopped, in_event_box, is_wild_animal_spawn, ticks_until_its_hour, wildlife_percent_at, wildlife_roll, wildlife_snapshot, wildlife_spawn_kept,
 };
 use crate::core::factions::{FactionKind, Why};
 use crate::core::markers;
@@ -45,8 +45,14 @@ struct EventMockWorld {
     spawned_items: Vec<(Pos, Option<String>, Option<String>, u32, bool)>,
     spawned_raiders: u32,
     blocks: std::collections::BTreeMap<Pos, String>,
+    /// Water as the engine reports it: `block` reads it as air.
+    water: std::collections::BTreeSet<Pos>,
     set_blocks: std::collections::BTreeMap<Pos, String>,
     crates: Vec<(Pos, String)>,
+    /// How many fills the next crates are refused.
+    refused_fills: u32,
+    ground_away: bool,
+    persisted: u32,
     weather_accept: bool,
     weather_calls: Vec<(i32, i32, bool, bool)>,
     strikes: Vec<[i32; 2]>,
@@ -209,6 +215,9 @@ impl World for EventMockWorld {
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
     fn block(&self, p: Pos) -> BlockView {
+        if self.ground_away {
+            return BlockView::Unloaded;
+        }
         if self.roofed && p[1] == 70 {
             return BlockView::Block { id: "minecraft:stone".into(), mature: false };
         }
@@ -221,6 +230,9 @@ impl World for EventMockWorld {
         } else {
             BlockView::Air
         }
+    }
+    fn is_water(&self, p: Pos) -> bool {
+        self.water.contains(&p) || self.blocks.get(&p).is_some_and(|id| id == "minecraft:water")
     }
     fn container(&self, p: Pos) -> Option<Counts> {
         self.containers.get(&p).cloned()
@@ -273,8 +285,15 @@ impl World for EventMockWorld {
         true
     }
     fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
+        if self.refused_fills > 0 {
+            self.refused_fills -= 1;
+            return false;
+        }
         self.crates.push((at, loot_table.to_owned()));
         true
+    }
+    fn persist_soon(&mut self) {
+        self.persisted += 1;
     }
 }
 
@@ -963,8 +982,8 @@ fn cooldowns_enforced_for_blight_short_circuit_and_meteorite() {
 
     camp.fire_event_by_id(&mut w, t0, "meteorite", None).unwrap();
     let meteor = reg.get("meteorite").unwrap();
-    assert!(!camp.event_def_ok(meteor, t0 + 359 * DAY));
-    assert!(camp.event_def_ok(meteor, t0 + 360 * DAY));
+    assert!(!camp.event_def_ok(meteor, t0 + 59 * DAY));
+    assert!(camp.event_def_ok(meteor, t0 + 60 * DAY), "about once a year");
 }
 
 #[test]
@@ -1324,6 +1343,7 @@ fn narrator_gaps(style: &str, n: usize) -> Vec<u64> {
     let mut gaps = Vec::new();
     for _ in 0..n * 20 {
         let (now, before) = (camp.trade.events.next_at, camp.trade.events.count);
+        world.time = now;
         camp.events_step(&mut world, now);
         if camp.trade.events.count > before {
             gaps.push(camp.trade.events.next_at - now);
@@ -1891,6 +1911,8 @@ fn events_tab_lists_the_newest_first_in_english_and_german() {
     }
     let shown = rows(&camp);
     assert_eq!(shown.len(), 4);
+    // Days count from 1, as in the journal: 2 * DAY is day 3.
+    assert!(matches!(&shown[0], Row::Pair { left: Txt::Key { args, .. }, .. } if *args == vec![Txt::lit("3")]), "{:?}", shown[0]);
     assert!(matches!(&shown[1], Row::Text { text, .. } if *text == Txt::key("message.foundry_settlements.event_eerie_hum")));
     for lang in [
         include_str!("../../../assets/foundry_settlements/lang/en_us.json"),
@@ -2172,10 +2194,68 @@ fn crates_fall_first_and_are_filled_once_across_a_reload() {
 }
 
 #[test]
-fn a_landed_empty_barrel_is_refilled_and_a_players_barrel_is_left_alone() {
+fn a_crate_is_saved_as_it_falls_and_as_it_lands() {
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 2, now));
+    assert_eq!(w.persisted, 1);
+    camp.crate_step(&mut w, now + CRATE_FALL - 1);
+    assert_eq!(w.persisted, 1, "nothing landed yet");
+    camp.crate_step(&mut w, now + CRATE_FALL);
+    assert_eq!((w.crates.len(), w.persisted), (2, 2), "one save for the batch");
+    camp.crate_step(&mut w, now + CRATE_FALL + 1);
+    assert_eq!(w.persisted, 2);
+}
+
+#[test]
+fn a_refused_crate_is_kept_through_a_reload_and_filled_once() {
+    use crate::core::easy_events::CRATE_RETRY;
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, refused_fills: 2, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    let due = now + CRATE_FALL;
+    camp.crate_step(&mut w, due);
+    camp.crate_step(&mut w, due + 1);
+    assert_eq!(w.refused_fills, 1, "not every pass");
+    camp.trade.events = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    camp.crate_step(&mut w, due + CRATE_RETRY);
+    assert!(w.crates.is_empty());
+    camp.crate_step(&mut w, due + 2 * CRATE_RETRY);
+    camp.crate_step(&mut w, due + 3 * CRATE_RETRY);
+    assert_eq!(w.crates.len(), 1);
+    assert!(camp.trade.events.falling.is_empty());
+}
+
+#[test]
+fn a_crate_waits_for_its_ground_to_load_and_a_day_of_refusals_ends_it() {
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    w.ground_away = true;
+    camp.crate_step(&mut w, now + 3 * DAY);
+    camp.crate_step(&mut w, now + 6 * DAY);
+    assert_eq!(camp.trade.events.falling.len(), 1);
+    w.ground_away = false;
+    camp.crate_step(&mut w, now + 7 * DAY);
+    assert_eq!(w.crates.len(), 1);
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    w.refused_fills = u32::MAX;
+    for k in 0..200 {
+        camp.crate_step(&mut w, now + 8 * DAY + k * 200);
+    }
+    assert!(camp.trade.events.falling.is_empty());
+    let old: crate::core::easy_events::FallingCrate = serde_json::from_str(r#"{"spot":[0,64,0],"table":"loot","due":9}"#).unwrap();
+    assert_eq!(old.tries, 0);
+}
+
+#[test]
+fn a_landed_empty_barrel_is_filled_as_it_stands_and_a_players_barrel_is_left_alone() {
     let now = 5 * DAY;
     let barrel = || -> std::collections::BTreeMap<Pos, String> { [([0, 64, 0], "minecraft:barrel".to_owned())].into_iter().collect() };
-    for (held, lands, cleared) in [(Counts::default(), [0, 64, 0], true), ([("minecraft:dirt".to_owned(), 1)].into_iter().collect(), [0, 65, 0], false)] {
+    for (held, lands) in [(Counts::default(), [0, 64, 0]), ([("minecraft:dirt".to_owned(), 1)].into_iter().collect(), [0, 65, 0])] {
         let mut camp = test_camp(1);
         let mut w = EventMockWorld { time: now, ..Default::default() };
         assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
@@ -2183,8 +2263,38 @@ fn a_landed_empty_barrel_is_refilled_and_a_players_barrel_is_left_alone() {
         w.containers = [([0, 64, 0], held)].into_iter().collect();
         camp.crate_step(&mut w, now + CRATE_FALL);
         assert_eq!(w.crates[0].0, lands);
-        assert_eq!(w.set_blocks.contains_key(&[0, 64, 0]), cleared);
+        // Never taken out and set again: in game that left the barrel empty.
+        assert!(!w.set_blocks.contains_key(&[0, 64, 0]));
     }
+}
+
+#[test]
+fn a_refused_crate_on_glass_changes_no_block_until_it_is_filled() {
+    use crate::core::easy_events::CRATE_RETRY;
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, refused_fills: 2, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    w.blocks = [([0, 64, 0], "minecraft:barrel".to_owned()), ([0, 63, 0], "minecraft:glass".to_owned())].into_iter().collect();
+    w.containers = [([0, 64, 0], Counts::default())].into_iter().collect();
+    camp.crate_step(&mut w, now + CRATE_FALL);
+    camp.crate_step(&mut w, now + CRATE_FALL + CRATE_RETRY);
+    assert!(w.set_blocks.is_empty() && w.crates.is_empty());
+    camp.crate_step(&mut w, now + CRATE_FALL + 2 * CRATE_RETRY);
+    assert_eq!(w.crates, [([0, 63, 0], "loot".to_owned())]);
+    assert_eq!(w.set_blocks.get(&[0, 64, 0]).map(String::as_str), Some("minecraft:air"));
+}
+
+#[test]
+fn crates_on_their_way_are_limited() {
+    use crate::core::easy_events::CRATES_MAX;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld::default();
+    for _ in 0..CRATES_MAX {
+        camp.drop_crates(&mut w, [0, 64, 0], "loot", 3, 0);
+    }
+    assert_eq!(camp.trade.events.falling.len(), CRATES_MAX);
+    assert!(!camp.drop_crates(&mut w, [0, 64, 0], "loot", 3, 0));
 }
 
 #[test]
@@ -2266,6 +2376,68 @@ fn only_colonists_outdoors_see_the_night_lights_and_the_schedule_waits_for_night
 }
 
 #[test]
+fn a_scheduled_feast_waits_for_evening_and_an_eclipse_darkens_the_day() {
+    let mut camp = test_camp(3);
+    camp.hall = Some([0, 64, 0]);
+    camp.rt.rules.events_enabled = true;
+    let feast = camp.event_registry().get("colony_feast").unwrap().clone();
+    let lights = camp.event_registry().get("night_lights").unwrap().clone();
+    assert_eq!((ticks_until_its_hour(&feast, 1_000), ticks_until_its_hour(&feast, 12_000), ticks_until_its_hour(&feast, 17_000)), (10_000, 0, 18_000));
+    assert_eq!((ticks_until_its_hour(&lights, 1_000), ticks_until_its_hour(&lights, 15_000)), (12_000, 0));
+
+    let now = 5 * DAY;
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    camp.trade.events.next_at = now;
+    camp.trade.events.planned = Some(PlannedEvent { id: feast.id.clone(), at: now, deferred: false });
+    camp.events_step(&mut w, now);
+    assert!(camp.trade.events.festivals.is_empty());
+    assert_eq!(camp.trade.events.next_at, now + 11_000);
+    w.time = now + 11_000;
+    camp.events_step(&mut w, now + 11_000);
+    assert!(!camp.trade.events.festivals.is_empty(), "held that evening");
+
+    assert_eq!(daylight_level(0, 15, 0, 0), 15);
+    assert_eq!(daylight_level(0, 15, 0, -15), 0);
+    assert_eq!(daylight_level(12, 15, 0, -15), 12, "lamps still light");
+    assert!(in_event_box([128, -128], [0, 0]) && !in_event_box([129, 0], [0, 0]));
+
+    let camps = std::slice::from_ref(&camp);
+    assert!(cold_snap_centers(camps, now).is_empty());
+    let mut cold = test_camp(2);
+    cold.fire_event_by_id(&mut w, now, "cold_snap", None).unwrap();
+    assert_eq!(cold_snap_centers(std::slice::from_ref(&cold), now), vec![cold.center], "crops outside pause");
+}
+
+#[test]
+fn an_event_whose_hour_never_comes_gives_way_to_another() {
+    let mut camp = test_camp(3);
+    camp.hall = Some([0, 64, 0]);
+    camp.rt.rules.events_enabled = true;
+    let now = 5 * DAY;
+    // The clock stands still in the morning.
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    camp.trade.events.next_at = now;
+    let feast = camp.event_registry().get("colony_feast").unwrap().id.clone();
+    camp.trade.events.planned = Some(PlannedEvent { id: feast.clone(), at: now, deferred: false });
+    camp.events_step(&mut w, now);
+    let due = camp.trade.events.next_at;
+    assert!(camp.trade.events.planned.as_ref().is_some_and(|p| p.deferred && p.id == feast));
+
+    camp.events_step(&mut w, due);
+    assert!(camp.trade.events.festivals.is_empty());
+    assert!(camp.trade.events.next_at > due);
+    assert!(camp.trade.events.planned.as_ref().is_none_or(|p| !p.deferred), "the schedule moves on");
+    let fired = (0..40).any(|_| {
+        let at = camp.trade.events.next_at;
+        camp.events_step(&mut w, at);
+        camp.trade.events.count > 0
+    });
+    assert!(fired, "other events still come");
+    let old: PlannedEvent = serde_json::from_str(r#"{"id":"x","at":7}"#).unwrap();
+    assert!(!old.deferred);
+}
+
+#[test]
 fn only_those_who_come_to_the_feast_get_its_mood() {
     let now = 5 * DAY;
     let fed = |camp: &Camp| camp.colonists.iter().filter(|c| c.thoughts.list.iter().any(|t| t.key == "attended_feast")).count();
@@ -2328,6 +2500,21 @@ fn short_circuit_and_blight_need_a_target() {
     let mut w = EventMockWorld { time: 5 * DAY, ..Default::default() };
     assert!(camp.fire_event_by_id(&mut w, 5 * DAY, "short_circuit", None).is_err());
     assert!(camp.fire_event_by_id(&mut w, 5 * DAY, "crop_blight", None).is_err());
+}
+
+#[test]
+fn a_short_circuit_burns_a_soaked_cable() {
+    let mut camp = test_camp(2);
+    let cable = [-3, 64, 0];
+    let blocks = std::collections::BTreeMap::from([(cable, "foundry_settlements:copper_cable_1x".to_owned())]);
+    let water = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(|[x, y, z]| [cable[0] + x, cable[1] + y, cable[2] + z]).into();
+    let mut w = EventMockWorld { time: 5 * DAY, blocks, water, ..Default::default() };
+    camp.fire_event_by_id(&mut w, 5 * DAY, "short_circuit", None).unwrap();
+    assert_eq!(w.set_blocks.get(&cable).map(String::as_str), Some("foundry_settlements:burnt_cable"));
+    let mut grid = crate::core::power::PowerGrid::default();
+    grid.set_node(cable, crate::core::power::PowerNode::from_block("foundry_settlements:copper_cable_1x", None).unwrap());
+    grid.note_burnt(cable);
+    assert_eq!(grid.repairs_in_range([0, 64, 0], 16).len(), 1, "the Electrician replaces it");
 }
 
 #[test]

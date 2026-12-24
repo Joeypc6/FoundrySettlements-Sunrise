@@ -192,6 +192,9 @@ pub fn stay_done(g: &Guest, now: u64) -> bool {
 pub struct PlannedEvent {
     pub id: String,
     pub at: u64,
+    /// It has already waited once for its hour.
+    #[serde(default)]
+    pub deferred: bool,
 }
 
 /// An active outdoor temperature offset applied by a random event.
@@ -386,6 +389,38 @@ pub fn hireable(camp: &Camp, w: &mut dyn World, now: u64, edge: Pos, caravan: bo
     let stay = if caravan { super::traders::STAY } else { STAY_MAX };
     let faction = camp.factions.pick_friendly(roll(r ^ 0xFAC), 1);
     Ok(Guest { uuid, name, role: Role::Hireable { skill, level, fee, tavern: !caravan }, arrived: now, leaves: now + stay, caravan, edge, faction, ..Guest::default() })
+}
+
+/// Ticks until the hour a scheduled event is held: feasts in the evening, sky lights at night.
+pub fn ticks_until_its_hour(def: &EventDef, day_time: u64) -> u64 {
+    let hours = def.effects.iter().find_map(|step| match step {
+        EffectStep::Feast { .. } => Some((11_000, 16_000)),
+        EffectStep::SkyLights { .. } => Some((13_000, 22_000)),
+        _ => None,
+    });
+    let t = day_time % DAY;
+    match hours {
+        Some((from, to)) if !(from..to).contains(&t) => (from + DAY - t) % DAY,
+        _ => 0,
+    }
+}
+
+/// Camps whose cold snap (-10 C or colder) stops crops under the open sky.
+pub fn cold_snap_centers(camps: &[Camp], now: u64) -> Vec<Pos> {
+    camps.iter().filter(|c| c.event_temp_offset(now) <= -10.0).map(|c| c.center).collect()
+}
+
+/// An event sky offset this low is an eclipse: solar panels stop and the sky is darkened on screen.
+pub const ECLIPSE_OFFSET: i32 = -10;
+
+/// Light as colonists see it under an event's sky offset (eclipse, long winter); block light is untouched.
+pub fn daylight_level(block: i32, sky: i32, darken: i32, offset: i32) -> u8 {
+    block.max(sky - darken + offset).clamp(0, 15) as u8
+}
+
+/// Whether column `at` is inside the box a camp's sky and weather events reach.
+pub fn in_event_box(at: [i32; 2], center: [i32; 2]) -> bool {
+    (at[0] - center[0]).abs() <= 128 && (at[1] - center[1]).abs() <= 128
 }
 
 impl Camp {
@@ -666,22 +701,22 @@ impl Camp {
         }
         let at = if self.trade.events.next_at > 0 { self.trade.events.next_at } else { now + FIRST_EVENT_DAY * DAY };
         let seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37) ^ at;
-        let def = self.pick_scheduled_event(&reg, at, seed)?;
+        let def = self.pick_scheduled_event(&reg, at, seed, |_| true)?;
         Some((def.id.clone(), def.category, at))
     }
 
-    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64) -> Option<&'a EventDef> {
+    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
         let settings = self.event_settings();
         let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
         let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
-        let eligible: Vec<&EventDef> = reg.all().filter(|d| self.event_def_ok(d, now)).collect();
+        let eligible: Vec<&EventDef> = reg.all().filter(|d| self.event_def_ok(d, now) && fits(d)).collect();
         event_registry::pick_weighted_scaled(&eligible, budget, self.trade.events.last_big_threat_at, now, settings, seed, |d| super::colonist_requests::direction::event_scale(self, d.category.key()))
     }
 
     fn plan_next(&mut self, reg: &EventRegistry, at: u64, seed: u64) {
         self.trade.events.planned = self
-            .pick_scheduled_event(reg, at, seed ^ at)
-            .map(|def| PlannedEvent { id: def.id.clone(), at });
+            .pick_scheduled_event(reg, at, seed ^ at, |_| true)
+            .map(|def| PlannedEvent { id: def.id.clone(), at, deferred: false });
     }
 
     /// The random events: forced ones, then the schedule.
@@ -759,13 +794,25 @@ impl Camp {
                 let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
                 d.category.threat_cost() == 0.0 || d.category.threat_cost() <= budget
             });
-        let picked = planned_def.or_else(|| self.pick_scheduled_event(&reg, now, seed ^ now)).cloned();
+        // An event waits for its hour once. If the hour never comes (a stopped clock, a night slept through),
+        // another event takes its place.
+        let day_time = w.day_time();
+        let waited = self.trade.events.planned.as_ref().is_some_and(|p| p.deferred);
+        let fits = |d: &EventDef| !waited || ticks_until_its_hour(d, day_time) == 0;
+        let picked = planned_def.filter(|d| fits(d)).or_else(|| self.pick_scheduled_event(&reg, now, seed ^ now, fits)).cloned();
         let Some(def) = picked else {
             let retry = now + DAY / 2;
             self.trade.events.next_at = retry;
             self.trade.events.planned = None;
             return;
         };
+        let wait = ticks_until_its_hour(&def, day_time);
+        if wait > 0 {
+            let at = now + wait;
+            self.trade.events.next_at = at;
+            self.trade.events.planned = Some(PlannedEvent { id: def.id.clone(), at, deferred: true });
+            return;
+        }
         if self.fire_event_def(w, now, &def, None, false) {
             self.trade.events.count += 1;
             let next_seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37);

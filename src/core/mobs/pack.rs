@@ -80,7 +80,8 @@ pub fn pick_animal(camp: &Camp, w: &dyn World, from: Pos, busy: &HashSet<u64>) -
 
 fn busy_animals(camp: &Camp, board: &[Job]) -> HashSet<u64> {
     let mut busy = HashSet::new();
-    for key in camp.rt.claims.keys() {
+    // A failed pack job sits out its backoff, so hand haulers get the delivery meanwhile.
+    for key in camp.rt.claims.keys().chain(camp.rt.backoff.keys()) {
         if let JobKey::PackHaul { animal } = key {
             busy.insert(*animal);
         }
@@ -151,13 +152,86 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
             continue;
         }
         busy.insert(animal);
+        let urgent = take_over(board, to, &item, count);
         board.push(Job {
             key: JobKey::PackHaul { animal },
             at: from,
-            urgent: false,
+            urgent,
             detail: Detail::PackHaul { animal, from, to, item, count },
         });
     }
+}
+
+/// Drops the hand deliveries a pack load covers; whether any of them was urgent.
+fn take_over(board: &mut Vec<Job>, to: Pos, item: &str, mut left: u32) -> bool {
+    let mut urgent = false;
+    board.retain_mut(|job| {
+        if left == 0 || !matches!(job.key, JobKey::Deliver { .. }) {
+            return true;
+        }
+        let Detail::Deliver { item: wanted, count, to: at } = &mut job.detail else { return true };
+        if *at != to || wanted.as_str() != item {
+            return true;
+        }
+        let taken = (*count).min(left);
+        left -= taken;
+        *count -= taken;
+        urgent |= job.urgent;
+        *count > 0
+    });
+    urgent
+}
+
+/// What pack animals under way will still put down at `to`.
+pub(crate) fn bound_for(camp: &Camp, to: Pos, item: &str) -> u32 {
+    camp.colonists
+        .iter()
+        .filter_map(|c| c.task.as_ref())
+        .flat_map(|t| t.stages.iter())
+        .filter_map(|stage| match &stage.action {
+            Action::PackUnload { to: at, item: carried, count, .. } if *at == to && carried == item => Some(*count),
+            _ => None,
+        })
+        .sum()
+}
+
+/// `/foundry debug mobs pack`: pack hauls under way and waiting, and the animals free to take one.
+pub fn report(camp: &Camp, w: &dyn World) -> Vec<String> {
+    let at = |p: Pos| format!("{} {} {}", p[0], p[1], p[2]);
+    let mut lines = Vec::new();
+    let mut busy = HashSet::new();
+    for c in &camp.colonists {
+        let Some(task) = c.task.as_ref() else { continue };
+        let crate::core::camp::TaskKind::Job(JobKey::PackHaul { animal }) = task.kind else { continue };
+        busy.insert(animal);
+        let step = match task.stages.front().map(|s| &s.action) {
+            Some(Action::Leash { .. }) => "leading",
+            Some(Action::PackLoad { .. }) => "loading",
+            Some(Action::PackUnload { .. }) => "carrying",
+            _ => "returning",
+        };
+        let load = task.stages.iter().find_map(|s| match &s.action {
+            Action::PackUnload { to, item, count, .. } => Some(format!(", {count} {item} to {}", at(*to))),
+            _ => None,
+        });
+        let pos = creature_of(camp, w, animal).map_or_else(|| "unseen".to_owned(), |a| at(block_of(a.pos)));
+        lines.push(format!("Pack job {} by {}: {step}, animal at {pos}{}", animal, c.name, load.unwrap_or_default()));
+    }
+    for job in &camp.rt.board {
+        let Detail::PackHaul { animal, from, to, item, count } = &job.detail else { continue };
+        if !busy.insert(*animal) {
+            continue;
+        }
+        lines.push(format!("Pack job {animal} open: {count} {item} from {} to {}", at(*from), at(*to)));
+    }
+    for (animal, pos, slots) in free_pack_animals(camp, w, &busy) {
+        let resting = if camp.rt.backoff.contains_key(&JobKey::PackHaul { animal }) { ", resting after a failure" } else { "" };
+        lines.push(format!("Pack animal {animal} free at {}: {slots} slots{resting}", at(pos)));
+    }
+    if lines.is_empty() {
+        lines.push("No pack animal and no pack job.".to_owned());
+    }
+    lines
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -184,7 +258,7 @@ pub(crate) fn stage(
     reserved.push((*from, item.clone(), *count));
     stages.push(Stage::timed(home, Action::Leash { target: *animal }, LEASH_DWELL));
     stages.push(Stage::timed(*from, Action::PackLoad { target: *animal, from: *from, item: item.clone(), count: *count }, PACK_DWELL));
-    stages.push(Stage::timed(*to, Action::PackUnload { target: *animal, to: *to }, PACK_DWELL));
+    stages.push(Stage::timed(*to, Action::PackUnload { target: *animal, to: *to, item: item.clone(), count: *count }, PACK_DWELL));
     stages.push(Stage::timed(home, Action::Unleash { target: *animal, pen }, LEASH_DWELL));
     Ok(())
 }
@@ -192,10 +266,14 @@ pub(crate) fn stage(
 pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action, now: u64) -> Result<bool, Reason> {
     match action {
         Action::PackLoad { target, from, item, count } => {
-            w.pack_load(*target, *from, item, *count)?;
+            let moved = w.pack_load(*target, *from, item, *count)?;
+            camp.settle(i, *from, item, *count);
+            if moved == 0 {
+                return Err(Reason::Refused("nothing to load".into()));
+            }
             Ok(true)
         }
-        Action::PackUnload { target, to } => {
+        Action::PackUnload { target, to, .. } => {
             w.pack_unload(*target, *to)?;
             camp.gain(i, Work::Haul, XP_PACK_HAUL, now);
             Ok(true)

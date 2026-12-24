@@ -865,6 +865,15 @@ impl PowerGrid {
         }
     }
 
+    /// A cable the world turned into a burnt one (a wet short circuit) goes on the repair list.
+    pub fn note_burnt(&mut self, pos: Pos) {
+        if let Some(node @ PowerNode::Cable { .. }) = self.nodes.get(&pos) {
+            if let Some((block_id, props)) = node.block_id_and_props() {
+                self.record_repair(PowerRepairRecord { pos, block_id, props, kind: PowerRepairKind::BurntCable });
+            }
+        }
+    }
+
     pub fn cut_cable(&mut self, pos: Pos) -> bool {
         let block_id = match self.nodes.get(&pos) {
             Some(PowerNode::Cable { spec, .. }) => spec.block_id(),
@@ -1319,6 +1328,11 @@ impl PowerGrid {
             .collect()
     }
 
+    /// `/foundry debug power`: the loaded converters' readouts, as Jade and the multimeter say them.
+    pub fn converter_readouts(&self, rules: &Rules) -> Vec<super::Line> {
+        self.loaded_rf_converters().into_iter().filter_map(|(pos, _)| super::jade_view::converter_line(self, pos, rules)).collect()
+    }
+
     pub fn loaded_generators(&self) -> Vec<(Pos, GeneratorKind, Face)> {
         self.nodes
             .iter()
@@ -1433,6 +1447,24 @@ impl PowerGrid {
                     c.powered = c.stored_eu >= c.kind.draw_eu_per_tick();
                 }
             }
+        }
+        light_changes
+    }
+
+    /// A power storm: every loaded consumer stops and its lamp goes dark; stored EU is kept.
+    pub fn outage(&mut self) -> Vec<(Pos, bool)> {
+        let mut light_changes = Vec::new();
+        let loaded = &self.loaded_chunks;
+        for (&pos, node) in &mut self.nodes {
+            if !loaded.contains(&chunk_of(pos)) {
+                continue;
+            }
+            let PowerNode::Consumer(c) = node else { continue };
+            if c.kind == ConsumerKind::ElectricLight && c.powered {
+                light_changes.push((pos, false));
+            }
+            c.powered = false;
+            c.working = false;
         }
         light_changes
     }

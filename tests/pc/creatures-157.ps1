@@ -1,0 +1,211 @@
+# Sunrise Creatures (#157), dot-sourced by the maintainer's game driver in -Mode scenario with Elephant, Vulture,
+# Scorpions and Butterflies installed. Fresh flat world, op player, one run within 10 minutes. The elephant is offered
+# sugar cane thrown in the player's name, the vulture raw chicken (thrown, then by hand): their own mods tame them.
+# Screenshots named `look-*` must be looked at. The game is muted: the creatures' sounds are not checked here.
+
+$evidence = Join-Path $PSScriptRoot '../evidence/creatures-157'
+New-Item -ItemType Directory -Force $evidence | Out-Null
+$chest = '8 100 8'
+$pen = 'x=-21,y=99,z=-7,dx=9,dy=3,dz=10'
+$checks = [ordered]@{}
+foreach ($n in 'a wild elephant and vulture are not adopted', 'the elephant is tamed by its own mod and adopted', 'the elephant is led into the pasture',
+    'Foundry does not tame a wild vulture itself', 'the vulture is tamed by its own mod', 'adoption keeps the vulture owner',
+    'guard gets the fight job with a colonist walled in', 'a downed scorpion is marked and tamed',
+    'butterflies have no animal entry', 'the Wild page lists only the cow', 'the hunting list takes only the cow', 'butterflies are in no colony list') { $checks[$n] = $false }
+# Without the scorpion mod its two checks are left out and named as not run, never counted as passed.
+$scorpions = @($drv.extras) -match 'scorpions[^\\/]*\.smod$'
+if (-not $scorpions) { $checks.Remove('guard gets the fight job with a colonist walled in'); $checks.Remove('a downed scorpion is marked and tamed') }
+
+function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
+function Text([string] $c) { (Cmd $c).chat -join ' ' }
+function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
+function Count-Of([string] $selector) {
+    try { $answer = Text "execute if entity $selector" } catch { if ("$_" -match 'Test failed') { return 0 }; throw }
+    if ($answer -notmatch 'count: (\d+)') { throw "No count in: $answer" }
+    [int] $Matches[1]
+}
+function Owner-Of([string] $tag) {
+    # `data get` cuts the saved bytes off after 128.
+    $answer = Say "foundry debug animal $tag"
+    if ($answer -notmatch '\{.*\}') { throw "No animal data: $answer" }
+    if ($answer -match '"owner":\{"(Colony|Player)"') { $Matches[1] } else { '' }
+}
+# The creature mod's own tamed state; empty while it has none.
+function Friend-Of([string] $tag) {
+    try { $answer = Text "data get entity @e[tag=$tag,limit=1] `"sunrise:attachments`".creature.friend.Friend" }
+    catch { if ("$_" -match 'Found no elements') { return '' }; throw }
+    if ($answer -notmatch '\[I;([-\d,\s]+)\]') { throw "No Friend uuid: $answer" }
+    $Matches[1] -replace '\s'
+}
+function Offer([string] $tag, [string] $item) {
+    Cmd "execute at @e[tag=$tag,limit=1] run summon minecraft:item ~ ~ ~ {Item:{id:`"minecraft:$item`",count:1},Thrower:$me}" | Out-Null
+    Ctl wait 10 | Out-Null
+}
+function Press([string] $button) { Say "foundry debug press $button" | Out-Null; Ctl wait 10 | Out-Null }
+# True when the open window has no such button.
+function No-Button([string] $button) {
+    try { Press $button; $false } catch { if ("$_" -notmatch 'has no \w+ button') { throw }; $true }
+}
+function Run-Group([string] $name, [int] $need, [scriptblock] $body) {
+    if ((Seconds-Left) -lt $need) { Note "group $name not run, $([int] (Seconds-Left)) s left"; return }
+    try { & $body } catch { Note "group $name stopped: $_" }
+    finally { try { Ctl key shift up | Out-Null; Ctl close | Out-Null } catch { Note "group $name cleanup: $_" } }
+}
+
+foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'weather clear', 'difficulty easy', 'effect give @s minecraft:resistance 600 4', 'gamemode creative') { Try-Cmd $c }
+Cmd 'tp @s 0 101 0' | Out-Null
+Ctl wait 40 | Out-Null
+Try-Cmd 'fill -24 100 -18 24 105 20 minecraft:air'
+Cmd 'fill -24 99 -18 24 99 20 minecraft:grass_block' | Out-Null
+foreach ($kind in 'elephant:elephant', 'vulture:vulture', 'scorpions:scorpion', 'butterflies:butterfly', 'butterflies:moth') { Try-Cmd "kill @e[type=$kind]" }
+Go 0.5 100 0.5 0 0
+Say 'foundry found CreatureTest' | Out-Null
+Say 'foundry learn outpost' | Out-Null
+$crew = @()
+foreach ($i in 1..3) {
+    $joined = Say 'foundry recruit'
+    if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+    $crew += $Matches[1]
+}
+$guard, $walled, $handler = $crew
+foreach ($n in $crew) { Say "foundry priority $n haul 0" | Out-Null; Say "foundry needs $n 100 100" | Out-Null }
+Say "foundry priority $guard guard 1" | Out-Null
+Say "foundry priority $walled ranch 0" | Out-Null
+Say "foundry priority $handler ranch 1" | Out-Null
+Say "foundry skill set $handler ranch 20" | Out-Null
+foreach ($rule in 'animal_downed_seconds 300', 'animal_death_down_percent 0', 'animal_low_health_down_percent 0', 'tame_revenge_percent 0') { Say "foundry config $rule" | Out-Null }
+Cmd "setblock $chest minecraft:chest" | Out-Null
+Cmd "item replace block $chest container.0 with minecraft:spider_eye 32" | Out-Null
+Say "foundry zone stockpile $chest $chest" | Out-Null
+# A fenced pasture with a three-wide gate, for the elephant.
+foreach ($wall in '-22 100 -8 -11 100 -8', '-22 100 4 -11 100 4', '-22 100 -7 -22 100 3', '-11 100 -7 -11 100 3') { Cmd "fill $wall minecraft:oak_fence" | Out-Null }
+Cmd 'fill -11 100 -3 -11 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
+Say 'foundry zone pasture -21 100 -7 -12 100 3' | Out-Null
+$uuid = Text 'data get entity @s UUID'
+if ($uuid -notmatch '\[I;\s*([-\d,\s]+)\]') { throw "No player UUID: $uuid" }
+$mine = $Matches[1] -replace '\s'
+$me = "[I;$mine]"
+
+# Both wait through two adoption passes before anyone tames them.
+Cmd 'summon elephant:elephant 6 100 0 {Tags:["t_ele"]}' | Out-Null
+Cmd 'summon vulture:vulture 8 100 -8 {Tags:["t_vul"]}' | Out-Null
+Ctl wait 200 | Out-Null
+try {
+    $checks['a wild elephant and vulture are not adopted'] = (Count-Of '@e[tag=t_ele]') -eq 1 -and (Count-Of '@e[tag=t_vul]') -eq 1 -and
+        (Count-Of '@e[tag=t_ele,tag=foundry.tamed]') -eq 0 -and (Count-Of '@e[tag=t_vul,tag=foundry.tamed]') -eq 0 -and
+        (Friend-Of 't_ele') -eq '' -and (Friend-Of 't_vul') -eq ''
+} catch { Note "wild check: $_" }
+
+Run-Group 'elephant' 150 {
+    if (Count-Of "@e[tag=t_ele,$pen]") { throw 'The elephant already stands in the pasture' }
+    foreach ($try in 1..40) {
+        Offer 't_ele' 'sugar_cane'
+        if ((Friend-Of 't_ele') -ne '') { break }
+    }
+    $adopted = Wait-Until { (Count-Of '@e[tag=t_ele,tag=foundry.tamed]') -eq 1 } 300 20
+    # Where the owner sits in the saved data, for a failed taming check.
+    try { Note (Text "data get entity @e[tag=t_ele,limit=1] `"sunrise:attachments`"") } catch { Note "attachments: $_" }
+    $checks['the elephant is tamed by its own mod and adopted'] = $adopted -and (Friend-Of 't_ele') -eq $mine -and (Owner-Of 't_ele') -eq 'Colony'
+    Say 'foundry animals' | Out-Null
+    Cmd 'tp @s @e[tag=t_ele,limit=1]' | Out-Null
+    Say 'foundry animal info' | Out-Null
+    Cmd 'tp @s 0 101 0' | Out-Null
+    $seen = @{ rope = '' }
+    $arrived = Wait-Until {
+        $work = "$((Cmd 'foundry jobs').chat -join ' | ') | $((Cmd 'foundry roster').chat -join ' | ')"
+        if ($work -match 'Lead an? elephant to its pen') { $seen.rope = $Matches[0] }
+        (Count-Of "@e[tag=t_ele,$pen]") -eq 1
+    } 1600 20
+    Note "rope job seen: '$($seen.rope)'"
+    $row = Say 'foundry animals'
+    # Walking in by itself is no proof: a handler had the job and the herd list names its pen.
+    $checks['the elephant is led into the pasture'] = $adopted -and $arrived -and $seen.rope -ne '' -and $row -match '\(elephant\) \[[^\]]*pen:\d'
+    Cmd 'tp @s -9 101 -2 90 20' | Out-Null
+    Ctl wait 20 | Out-Null
+    Evidence-Shot 'look-elephant-in-pasture'
+    Say 'foundry menu pens' | Out-Null
+    Ctl wait 20 | Out-Null
+    Evidence-Shot 'look-pens-page'
+}
+
+Run-Group 'vulture' 60 {
+    Cmd 'tp @s @e[tag=t_vul,limit=1]' | Out-Null
+    try { Say 'foundry animal tame' | Out-Null }
+    catch { $checks['Foundry does not tame a wild vulture itself'] = "$_" -match 'did not work' -and (Count-Of '@e[tag=t_vul,tag=foundry.tamed]') -eq 0 }
+    foreach ($try in 1..10) {
+        Offer 't_vul' 'chicken'
+        if ((Friend-Of 't_vul') -ne '') { Note 'the vulture took thrown chicken'; break }
+    }
+    if ((Friend-Of 't_vul') -eq '') {
+        Cmd 'item replace entity @s weapon.mainhand with minecraft:chicken 64' | Out-Null
+        foreach ($try in 1..30) {
+            Cmd 'tp @s @e[tag=t_vul,limit=1]' | Out-Null
+            Ctl wait 5 | Out-Null
+            $bird = @((Ctl entities 4 vulture:vulture | ConvertFrom-Json).entities | Sort-Object distance)[0]
+            if (-not $bird) { continue }
+            Ctl look-at entity $bird.id | Out-Null
+            Ctl interact-entity $bird.id | Out-Null
+            Ctl wait 10 | Out-Null
+            if ((Friend-Of 't_vul') -ne '') { Note 'the vulture took chicken by hand'; break }
+        }
+    }
+    $native = Friend-Of 't_vul'
+    $checks['the vulture is tamed by its own mod'] = $native -eq $mine
+    $adopted = Wait-Until { (Count-Of '@e[tag=t_vul,tag=foundry.tamed]') -eq 1 } 300 20
+    $checks['adoption keeps the vulture owner'] = $checks['the vulture is tamed by its own mod'] -and $adopted -and (Friend-Of 't_vul') -eq $native -and (Owner-Of 't_vul') -eq 'Colony'
+    Say 'foundry animals' | Out-Null
+    Evidence-Shot 'look-vulture'
+}
+
+if ($scorpions) { Run-Group 'scorpion' 130 {
+    # One colonist stands walled in beside the scorpion, the guard starts far off.
+    Cmd 'fill -1 100 9 1 102 11 minecraft:glass' | Out-Null
+    Cmd 'fill 0 100 10 0 101 10 minecraft:air' | Out-Null
+    Cmd "tp @e[type=foundry_settlements:colonist,name=$walled,limit=1] 0.5 100 10.5" | Out-Null
+    Cmd "tp @e[type=foundry_settlements:colonist,name=$guard,limit=1] 20 100 -12" | Out-Null
+    Cmd 'tp @s 0 108 0' | Out-Null
+    Try-Cmd 'setblock 0 107 0 minecraft:glass'
+    Cmd 'summon scorpions:scorpion 3 100 10 {Tags:["t_sco"]}' | Out-Null
+    $checks['guard gets the fight job with a colonist walled in'] = Wait-Until { ((Cmd 'foundry roster').chat -join ' | ') -match "$guard \([^|]*Fight an? [^|]*scorpion" } 1200 20
+    Say 'foundry roster' | Out-Null
+    Evidence-Shot 'look-scorpion'
+    Say "foundry priority $guard guard 0" | Out-Null
+    Cmd 'tp @s @e[tag=t_sco,limit=1]' | Out-Null
+    Say 'foundry animal down' | Out-Null
+    Ctl wait 20 | Out-Null
+    if ((Count-Of '@e[tag=t_sco,tag=foundry.downed]') -ne 1) { throw 'The scorpion is not downed' }
+    Say 'foundry animal mark tame' | Out-Null
+    Cmd 'tp @s 0 108 0' | Out-Null
+    $tamed = Wait-Until { (Count-Of '@e[tag=t_sco,tag=foundry.tamed]') -eq 1 } 1200 20
+    $checks['a downed scorpion is marked and tamed'] = $tamed -and (Owner-Of 't_sco') -eq 'Colony'
+} } else { foreach ($n in 'guard gets the fight job with a colonist walled in', 'a downed scorpion is marked and tamed') { Note "CREATURES157 $n NOT RUN (the scorpion mod is not built for this pin)" } }
+
+# A cow is the control: it is in the Wild and hunting lists where the butterflies are not.
+Run-Group 'butterflies' 40 {
+    Cmd "tp @e[type=foundry_settlements:colonist] 0 100 -14" | Out-Null
+    foreach ($kind in 'elephant:elephant', 'vulture:vulture', 'scorpions:scorpion') { Try-Cmd "kill @e[type=$kind]" }
+    Cmd 'tp @s 0 101 0' | Out-Null
+    Cmd 'summon minecraft:cow -6 100 14 {Tags:["t_cow"],NoAI:1b}' | Out-Null
+    Cmd 'summon butterflies:butterfly 18 101 16 {NoAI:1b}' | Out-Null
+    Cmd 'summon butterflies:moth 18 101 17 {NoAI:1b}' | Out-Null
+    Ctl wait 120 | Out-Null
+    if ((Count-Of '@e[type=butterflies:butterfly]') -ne 1 -or (Count-Of '@e[type=butterflies:moth]') -ne 1) { throw 'The butterfly or the moth is gone' }
+    Cmd 'tp @s 18 100 14' | Out-Null
+    Ctl wait 10 | Out-Null
+    try { Say 'foundry animal info' | Out-Null } catch { $checks['butterflies have no animal entry'] = "$_" -match 'No animal nearby' }
+    Cmd 'tp @s 0 101 0' | Out-Null
+    Say 'foundry menu herd' | Out-Null
+    Ctl wait 20 | Out-Null
+    Press 'Open 1'
+    Evidence-Shot 'look-wild-page'
+    Press 'ToggleTame 0'
+    $list = Say 'foundry animals'
+    $checks['the Wild page lists only the cow'] = $list -match '\(cow\) \[wild[^\]]*mark:tame' -and (No-Button 'ToggleTame 1')
+    Press 'Slaughter 0'
+    $checks['the hunting list takes only the cow'] = (No-Button 'Slaughter 1') -and (Wait-Until { (Say 'foundry jobs') -match 'Hunt a cow' } 200 20) -and
+        (Say 'foundry jobs') -notmatch '(?i)hunt a (butterfly|moth)'
+    $checks['butterflies are in no colony list'] = $checks['the Wild page lists only the cow'] -and (Say 'foundry animals') -notmatch '(?i)butterfl|moth'
+}
+
+foreach ($k in $checks.Keys) { Note ("CREATURES157 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)

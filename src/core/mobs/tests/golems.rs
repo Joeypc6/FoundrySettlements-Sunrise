@@ -226,6 +226,8 @@ fn golems_page_navigation_permissions_and_clicks_work() {
     assert_eq!(build::resolve(&targets, Id::new(Act::Back, 0)), Some(Click::Open(Screen::Animals(0))));
     let Body::Letter(paper) = owner_view.body else { panic!("paper") };
     assert!(paper.rows.iter().any(|r| matches!(r, Row::Goods { buttons, .. } if buttons.iter().any(|b| b.enabled))));
+    let icons: Vec<&str> = paper.rows.iter().filter_map(|r| match r { Row::Goods { icon, .. } => Some(icon.as_str()), _ => None }).collect();
+    assert_eq!(icons, [golems::IRON_ICON, golems::SNOW_ICON]);
     let order_click = Click::Mob(MobClick::OrderGolem { kind: GolemKind::Iron, pos: [2, 64, 2] });
     assert!(targets.rows.contains(&order_click));
 

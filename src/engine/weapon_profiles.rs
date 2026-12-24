@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 use mod_api::*;
@@ -15,8 +16,28 @@ static BINDINGS: LazyLock<RwLock<Arc<Bindings>>> =
 /// Tag-guessed profiles of held weapons no data binds, by item id.
 static GUESSES: LazyLock<RwLock<BTreeMap<String, Profile>>> =
     LazyLock::new(|| RwLock::new(BTreeMap::new()));
+/// Melee blows typed so far, the roll between a weapon's two damage types.
+static BLOWS: AtomicU64 = AtomicU64::new(0);
+/// The strikes being dealt now, newest last, each with the damage type rolled for it.
+static STRIKES: Mutex<Vec<Strike>> = Mutex::new(Vec::new());
+const STRIKE_CAP: usize = 64;
 static FALLBACK_LOGGED: LazyLock<Mutex<FallbackLogOnce>> =
     LazyLock::new(|| Mutex::new(FallbackLogOnce::default()));
+
+/// One melee strike from `living_incoming_damage` to `living_damage_post`.
+struct Strike {
+    entity: i32,
+    causing: i32,
+    direct: i32,
+    source: String,
+    struck_as: Option<String>,
+}
+
+impl Strike {
+    fn is(&self, entity: i32, source: &HurtSource<'_>) -> bool {
+        (self.entity, self.causing, self.direct) == (entity, source.causing, source.direct) && self.source == source.damage_type
+    }
+}
 
 struct ProfileReload;
 struct BindingReload;
@@ -26,23 +47,31 @@ impl ServerReloadListener for ProfileReload {
         &self,
         context: &ServerReloadContext,
     ) -> Result<Box<dyn FnOnce() + Send + 'static>, ReloadResourceError> {
-        let mut profiles = Registry::default();
+        let mut rows = Vec::new();
         for id in context.list() {
             let Some(bytes) = context.read(id) else {
                 continue;
             };
-            let result = std::str::from_utf8(bytes)
-                .map_err(|e| e.to_string())
-                .and_then(|json| profiles.insert_json(&id.to_string(), json, |_| true));
-            if let Err(error) = result {
-                log::warn!("foundry: weapon profile {id}: {error}");
+            match std::str::from_utf8(bytes) {
+                Ok(json) => rows.push((id.to_string(), json.to_owned())),
+                Err(error) => log::warn!("foundry: weapon profile {id}: {error}"),
             }
         }
-        Ok(Box::new(move || {
-            *PROFILES.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(profiles);
-            GUESSES.write().unwrap_or_else(|e| e.into_inner()).clear();
-        }))
+        Ok(Box::new(move || publish_profiles(&rows)))
     }
+}
+
+/// Publishes the reloaded weapon rows; one that names a damage type the live registry lacks is refused.
+fn publish_profiles(rows: &[(String, String)]) {
+    let damage = super::damage_types::snapshot();
+    let mut profiles = Registry::default();
+    for (id, json) in rows {
+        if let Err(error) = profiles.insert_json(id, json, |kind| damage.get(kind).is_some()) {
+            log::warn!("foundry: weapon profile {id}: {error}");
+        }
+    }
+    *PROFILES.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(profiles);
+    GUESSES.write().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 impl ServerReloadListener for BindingReload {
@@ -90,6 +119,14 @@ pub fn add_reload_listeners(listeners: &mut dyn ServerReloadListeners) {
             log::error!("foundry: could not register {name} reload listener");
         }
     }
+    // The rows are checked against the damage types of the same reload.
+    let ordered = Identifier::parse(super::damage_types::PROFILE_LISTENER)
+        .ok()
+        .zip(Identifier::parse("foundry_settlements:weapon_profiles").ok())
+        .is_some_and(|(damage, weapons)| listeners.add_dependency(damage, weapons).is_ok());
+    if !ordered {
+        log::error!("foundry: weapon profiles may load before the damage types");
+    }
 }
 
 /// The items bound to a bow row, strongest first.
@@ -135,23 +172,22 @@ pub(super) fn resolved_equipment_stats_for_stack(
         &profiles,
         &bindings,
         &damage,
-        |host, stack| {
-            MELEE_WEAPON_TAGS
-                .iter()
-                .map(|(tag, _)| *tag)
-                .filter(|tag| {
-                    Identifier::parse(tag)
-                        .ok()
-                        .and_then(|id| host.tags().key(&id))
-                        .is_some_and(|key| {
-                            host.tags().is_in_tag(stack.item(), key.typed::<ItemKey>())
-                                == Some(true)
-                        })
-                })
-                .collect()
-        },
+        |host, stack| weapon_tags(host.tags(), stack.item()),
         native_item_attack_damage,
     )
+}
+
+fn weapon_tags(tags: &dyn Tags, item: ItemKey) -> Vec<&'static str> {
+    MELEE_WEAPON_TAGS
+        .iter()
+        .map(|(tag, _)| *tag)
+        .filter(|tag| {
+            Identifier::parse(tag)
+                .ok()
+                .and_then(|id| tags.key(&id))
+                .is_some_and(|key| tags.is_in_tag(item, key.typed::<ItemKey>()) == Some(true))
+        })
+        .collect()
 }
 
 fn resolve_stack_stats(
@@ -286,16 +322,17 @@ fn penetration_of(hit: &crate::core::Hit, profiles: &Registry, bindings: &Bindin
     if !crate::core::body_armour::weapon_strikes(&hit.source) {
         return 0.0;
     }
+    let force = hit.ray.map_or(1.0, |r| r.force);
     let id = match (&hit.weapon, &hit.attacker) {
         (Some(item), _) => match bindings.profile_for_item(item) {
             Some(id) => Some(id),
-            None => return guesses.get(item).map_or(0.0, |p| p.penetration as f32),
+            None => return guesses.get(item).map_or(0.0, |p| p.penetration as f32 * force),
         },
         (None, Some(entity)) => bindings.profile_for_entity(entity),
         (None, None) => None,
     };
     match id.and_then(|id| profiles.raw_profile(id)).map(|raw| &raw.penetration) {
-        Some(NativeOrFixed::Fixed(value)) => *value as f32,
+        Some(NativeOrFixed::Fixed(value)) => *value as f32 * force,
         _ => 0.0,
     }
 }
@@ -307,24 +344,79 @@ pub fn native_attack_damage_type(entity: &str) -> Option<String> {
     resolve_entity(entity, &profiles, &bindings, &damage)
 }
 
-/// The damage type of a bound weapon's melee blow; a ranged weapon swung by hand has none.
+/// The first damage type of a bound weapon, for a hit that is no captured strike; it rolls nothing.
 pub fn melee_item_damage_type(item: &str) -> Option<String> {
     let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
     let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
     let guesses = GUESSES.read().unwrap_or_else(|e| e.into_inner());
-    item_damage_type(item, &profiles, &bindings, &guesses)
+    item_damage_type(item, 0, &profiles, &bindings, &guesses)
 }
 
-pub(crate) fn item_damage_type(item: &str, profiles: &Registry, bindings: &Bindings, guesses: &BTreeMap<String, Profile>) -> Option<String> {
-    melee_damage_type(item, profiles, bindings).or_else(|| guesses.get(item).map(|p| p.damage_type.clone()))
+fn swings(damage_type: &str) -> bool {
+    matches!(crate::core::short(damage_type), "mob_attack" | "player_attack" | "mob_attack_no_aggro")
 }
 
-fn melee_damage_type(item: &str, profiles: &Registry, bindings: &Bindings) -> Option<String> {
+/// `living_incoming_damage`: captures a melee strike; the only place that rolls its damage type.
+pub fn begin_strike(level: &dyn HitHost, entity: i32, source: &HurtSource<'_>) {
+    if !swings(source.damage_type) {
+        return;
+    }
+    let held = level.causing().and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten()).map(|s| s.item());
+    let item = held.and_then(|key| level.item_id_of(key));
+    let tags = || held.map(|key| weapon_tags(level.tags(), key)).unwrap_or_default();
+    capture_strike(entity, source, super::unarmed::punch_type(entity), item, tags);
+}
+
+pub(super) fn capture_strike(entity: i32, source: &HurtSource<'_>, punch: Option<String>, item: Option<&str>, tags: impl FnOnce() -> Vec<&'static str>) {
+    let struck_as = punch.or_else(|| {
+        let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
+        let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
+        let roll = BLOWS.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+        strike_type(item?, roll, tags, &profiles, &bindings)
+    });
+    let mut strikes = STRIKES.lock().unwrap_or_else(|e| e.into_inner());
+    // A cancelled strike never ends: its next like replaces it.
+    strikes.retain(|s| !s.is(entity, source));
+    if strikes.len() >= STRIKE_CAP {
+        strikes.remove(0);
+    }
+    strikes.push(Strike { entity, causing: source.causing, direct: source.direct, source: source.damage_type.to_owned(), struck_as });
+}
+
+/// A bound weapon's type for this roll, else the class its tags name; None leaves it to the weapon's name.
+fn strike_type(item: &str, roll: u64, tags: impl FnOnce() -> Vec<&'static str>, profiles: &Registry, bindings: &Bindings) -> Option<String> {
+    if profiles.raw_profile_for_item(item).is_some() || bindings.profile_for_item(item).is_some() {
+        return melee_damage_type(item, roll, profiles, bindings);
+    }
+    guess_weapon_type(&tags()).map(|kind| kind.damage_type().to_owned())
+}
+
+/// The damage type captured for the strike `source` deals `entity` now.
+pub fn struck_as(entity: i32, source: &HurtSource<'_>) -> Option<String> {
+    let strikes = STRIKES.lock().unwrap_or_else(|e| e.into_inner());
+    strikes.iter().rev().find(|s| s.is(entity, source)).and_then(|s| s.struck_as.clone())
+}
+
+/// `living_damage_post`, after every listener took its copy.
+pub fn end_strike(entity: i32, source: &HurtSource<'_>) {
+    STRIKES.lock().unwrap_or_else(|e| e.into_inner()).retain(|s| !s.is(entity, source));
+}
+
+/// The server stopped: entity ids start again.
+pub fn reset_strikes() {
+    STRIKES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+pub(crate) fn item_damage_type(item: &str, roll: u64, profiles: &Registry, bindings: &Bindings, guesses: &BTreeMap<String, Profile>) -> Option<String> {
+    melee_damage_type(item, roll, profiles, bindings).or_else(|| guesses.get(item).map(|p| p.damage_type.clone()))
+}
+
+fn melee_damage_type(item: &str, roll: u64, profiles: &Registry, bindings: &Bindings) -> Option<String> {
     let raw = match bindings.profile_for_item(item) {
         Some(id) => profiles.raw_profile(id),
         None => profiles.raw_profile_for_item(item),
     }?;
-    (raw.damage_type != "foundry_settlements:bullet").then(|| raw.damage_type.clone())
+    (raw.damage_type != "foundry_settlements:bullet").then(|| raw.blow_type(roll).to_owned())
 }
 
 fn resolve_entity(
@@ -355,7 +447,7 @@ mod tests {
     use mod_api::testing::FakeHost;
 
     fn swung(weapon: &str) -> crate::core::Hit {
-        crate::core::Hit { raw: 6.0, fin: 6.0, source: "minecraft:player_attack".into(), weapon: Some(weapon.into()), attacker: Some("minecraft:player".into()), part: None, ray: None, height: None, aim: None, from: None }
+        crate::core::Hit { raw: 6.0, fin: 6.0, source: "minecraft:player_attack".into(), weapon: Some(weapon.into()), attacker: Some("minecraft:player".into()), part: None, ray: None, height: None, aim: None, from: None, struck_as: None }
     }
 
     #[test]
@@ -370,10 +462,22 @@ mod tests {
         let guesses = BTreeMap::from([(item.to_owned(), guess)]);
         let bindings = Bindings::default();
         let kind = |guesses: &BTreeMap<String, Profile>| {
-            crate::core::damage_types::SourceRegistry::shipped().classify_native("minecraft:player_attack", Some(item), Some("minecraft:player"), &damage, &|_| None, &|i| item_damage_type(i, &profiles, &bindings, guesses))
+            crate::core::damage_types::SourceRegistry::shipped().classify_native("minecraft:player_attack", Some(item), Some("minecraft:player"), &damage, &|_| None, &|i| item_damage_type(i, 0, &profiles, &bindings, guesses))
         };
         assert_eq!(kind(&guesses), damage.get("foundry_settlements:cut").unwrap().hit_kind());
-        assert_eq!(penetration_of(&swung(item), &profiles, &bindings, &guesses), 0.286);
+        assert!((penetration_of(&swung(item), &profiles, &bindings, &guesses) - 0.286 * 8.0 / 6.0).abs() < 1e-6);
+        // An arrow from a half-drawn bow pierces less; a full draw and a crossbow bolt pierce in full.
+        use crate::core::body::{Kind, Side};
+        use crate::core::hitboxes::{arrow_force, HitPart, HitRay, Pose};
+        let shot = |speed: f64| {
+            let mut hit = swung(item);
+            hit.ray = Some(HitRay { force: arrow_force(Some(speed)), ..HitRay::surface(HitPart::new(Kind::Torso, Side::Center), Pose::Standing) });
+            penetration_of(&hit, &profiles, &bindings, &guesses)
+        };
+        let full = penetration_of(&swung(item), &profiles, &bindings, &guesses);
+        assert_eq!((shot(3.0), shot(1.6)), (full, full));
+        assert!((shot(0.8) - full / 2.0).abs() < 1e-6 && shot(0.4) < shot(0.8));
+        assert_eq!(arrow_force(None), 1.0);
         // No tag describes it: the name decides, and it pierces nothing.
         let none = BTreeMap::new();
         assert_eq!(kind(&none), crate::core::body::damage_kind("minecraft:player_attack", Some(item), Some("minecraft:player")));
@@ -382,6 +486,123 @@ mod tests {
         let mut body = crate::core::body::Body::new();
         let landed = crate::core::body_armour::apply_hit_kind(&mut body, &mut crate::core::body::Rng::new(1), &swung(item), None, 1.0, kind(&guesses), 0.286);
         assert!(!landed.blows.is_empty() && body.bleed_rate() > 0.0, "an axe cuts");
+    }
+
+    const MIXED: &str = r#"{"damage":15,"damage_type":"foundry_settlements:cut","second_damage_type":"foundry_settlements:blunt","penetration":0.2,"cooldown_ticks":40,"range":2,"accuracy":[]}"#;
+
+    /// Reloads `rows` as the game does and binds the item of the same id to each; one test at a time.
+    fn reload(rows: &[(&str, &str)]) -> std::sync::MutexGuard<'static, ()> {
+        static LIVE: Mutex<()> = Mutex::new(());
+        let live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        publish_profiles(&rows.iter().map(|(id, json)| (id.to_string(), json.to_string())).collect::<Vec<_>>());
+        let mut bindings = Bindings::default();
+        for (id, _) in rows {
+            bindings.insert_json(&format!(r#"[{{"item":"{id}","profile":"{id}"}}]"#)).unwrap();
+        }
+        *BINDINGS.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(bindings);
+        live
+    }
+
+    fn by(causing: i32) -> HurtSource<'static> {
+        HurtSource { damage_type: "minecraft:player_attack", causing, direct: causing, direct_type: None, position: None }
+    }
+
+    #[test]
+    fn a_mixed_strike_keeps_its_damage_type_through_every_phase() {
+        const AXE: &str = "strike_test:axe";
+        let _live = reload(&[(AXE, MIXED)]);
+        let (victim, source, other) = (71_000, by(71_001), by(71_002));
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..64 {
+            capture_strike(victim, &source, None, Some(AXE), Vec::new);
+            let armour = struck_as(victim, &source).expect("bound to a melee row");
+            // Another strike and look-ups between the armour and the wound.
+            capture_strike(victim, &other, None, Some(AXE), Vec::new);
+            let rolled = BLOWS.load(Ordering::Relaxed);
+            let _ = (melee_item_damage_type(AXE), super::super::damage_types::classify(&swung(AXE)));
+            assert_eq!(BLOWS.load(Ordering::Relaxed), rolled, "a look-up rolls nothing");
+            let raider = crate::core::Hit { struck_as: struck_as(victim, &source), ..swung(AXE) };
+            let hurt = super::super::state::ColonistHurt { struck_as: struck_as(victim, &source), ..super::super::state::ColonistHurt::simple(71_000, 71_001, "minecraft:player_attack".into(), 6.0) };
+            let kind = super::super::damage_types::snapshot().get(&armour).unwrap().hit_kind();
+            assert_eq!(super::super::damage_types::classify(&raider), kind);
+            assert_eq!(super::super::damage_types::classify(&hurt.into_hit(Some(AXE.into()), None)), kind);
+            end_strike(victim, &source);
+            end_strike(victim, &other);
+            assert_eq!(struck_as(victim, &source), None);
+            seen.insert(armour);
+        }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["foundry_settlements:blunt", "foundry_settlements:cut"]);
+    }
+
+    #[test]
+    fn a_reload_refuses_a_second_damage_type_the_live_registry_lacks() {
+        const GOOD: &str = "strike_test:good";
+        const BAD: &str = "strike_test:bad";
+        let bad = MIXED.replace("foundry_settlements:blunt", "strike_test:pierce");
+        let _live = reload(&[(GOOD, MIXED), (BAD, &bad)]);
+        let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
+        assert!(profiles.raw_profile(GOOD).is_some() && profiles.raw_profile(BAD).is_none());
+        for _ in 0..16 {
+            capture_strike(71_010, &by(71_011), None, Some(BAD), Vec::new);
+            assert_eq!(struck_as(71_010, &by(71_011)), None, "no strike takes a type that does not exist");
+            capture_strike(71_010, &by(71_011), None, Some(GOOD), Vec::new);
+            assert!(struck_as(71_010, &by(71_011)).is_some());
+        }
+        end_strike(71_010, &by(71_011));
+        assert_eq!(melee_item_damage_type(BAD), None);
+        assert_eq!(melee_item_damage_type(GOOD).as_deref(), Some("foundry_settlements:cut"));
+    }
+
+    #[test]
+    fn a_strike_without_a_row_takes_its_tags_class_and_a_punch_its_arms_type() {
+        let (profiles, bindings) = (Registry::default(), Bindings::default());
+        let tagged = |tags: Vec<&'static str>| strike_type("example:halberd", 2, || tags, &profiles, &bindings);
+        assert_eq!(tagged(vec!["minecraft:axes"]).as_deref(), Some("foundry_settlements:cut"));
+        assert_eq!(tagged(vec![]), None);
+        capture_strike(71_020, &by(71_021), Some("foundry_settlements:stab".into()), None, Vec::new);
+        assert_eq!(struck_as(71_020, &by(71_021)).as_deref(), Some("foundry_settlements:stab"));
+        let arrow = HurtSource { damage_type: "minecraft:arrow", ..by(71_021) };
+        assert_eq!(struck_as(71_020, &arrow), None, "another source is another hit");
+        end_strike(71_020, &by(71_021));
+    }
+
+    #[derive(Default)]
+    struct Order {
+        names: Vec<String>,
+        edges: Vec<(String, String)>,
+    }
+
+    impl ServerReloadListeners for Order {
+        fn add_listener(&mut self, id: Identifier, _: FileToIdConverter, _: Arc<dyn ServerReloadListener>) -> Result<(), ReloadOrderError> {
+            self.names.push(id.to_string());
+            Ok(())
+        }
+        fn add_retained(&mut self, id: Identifier, _: FileToIdConverter, _: Arc<dyn ServerReloadListener>, _: Arc<dyn std::any::Any + Send + Sync>) -> Result<(), ReloadOrderError> {
+            self.names.push(id.to_string());
+            Ok(())
+        }
+        fn add_dependency(&mut self, first: Identifier, second: Identifier) -> Result<(), ReloadOrderError> {
+            assert!([&first, &second].iter().all(|id| self.names.contains(&id.to_string())), "both are registered first");
+            self.edges.push((first.to_string(), second.to_string()));
+            Ok(())
+        }
+        fn get_registry(&self) -> ServerReloadRegistryView<'_> {
+            unimplemented!()
+        }
+        fn get_graph(&self) -> ServerReloadGraphView<'_> {
+            unimplemented!()
+        }
+        fn get_last_vanilla_listener(&self) -> &Identifier {
+            unimplemented!()
+        }
+    }
+
+    #[test]
+    fn weapon_rows_load_after_the_damage_types_they_are_checked_against() {
+        let mut order = Order::default();
+        super::super::damage_types::add_reload_listener(&mut order);
+        add_reload_listeners(&mut order);
+        assert_eq!(order.edges, [("foundry_settlements:damage_types".to_owned(), "foundry_settlements:weapon_profiles".to_owned())]);
     }
 
     #[test]
@@ -437,6 +658,7 @@ mod tests {
             profiles.get("foundry_settlements:longsword").unwrap().penetration
         );
         assert!(first.damage > 0.0 && first.penetration > 0.0 && first.accuracy.is_empty());
+        assert!(changed.penetration > first.penetration);
         assert_eq!(changed.damage, 8.0 * crate::core::weapon_profiles::NATIVE_DAMAGE_SCALE);
         assert!(resolve_fallback_stats(
             "example:unknown_sword",
@@ -750,7 +972,7 @@ mod tests {
                 Some(attacker),
                 &damage,
                 &native,
-                &|item| melee_damage_type(item, &profiles, &bindings),
+                &|item| melee_damage_type(item, 0, &profiles, &bindings),
             ))
         };
         assert_eq!(
@@ -771,7 +993,7 @@ mod tests {
             kind(Some("foundry_settlements:steel_spear"), "minecraft:player"),
             HitKind::Wound(Damage::Stab)
         );
-        assert_eq!(melee_damage_type("minecraft:bow", &profiles, &bindings), None);
+        assert_eq!(melee_damage_type("minecraft:bow", 0, &profiles, &bindings), None);
         assert_eq!(
             kind(None, "minecraft:skeleton"),
             HitKind::Wound(Damage::Blunt)

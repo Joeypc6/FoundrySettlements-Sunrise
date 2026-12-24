@@ -105,15 +105,15 @@ fn only_an_allowed_owner_orders_and_cancels_a_slaughter() {
     let mut camp = camp();
     let mine = owned(Owner::Player(LEADER));
     let at = [1, 64, 1];
-    assert!(!ui_animal::toggle_slaughter_order(&mut camp, 8, false, 42, at, &mine), "a stranger");
-    assert!(!ui_animal::toggle_slaughter_order(&mut camp, 8, false, 42, at, &owned(Owner::Player(8))), "an owner without hut rights");
-    assert!(!ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, [4000, 64, 0], &mine), "outside the claim");
-    assert!(!ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, at, &owned(Owner::Colony(1))), "colony animals use herd marks");
+    assert!(!ui_animal::toggle_slaughter_order(&mut camp, 8, false, 42, at, &mine, None), "a stranger");
+    assert!(!ui_animal::toggle_slaughter_order(&mut camp, 8, false, 42, at, &owned(Owner::Player(8)), None), "an owner without hut rights");
+    assert!(!ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, [4000, 64, 0], &mine, None), "outside the claim");
+    assert!(!ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, at, &owned(Owner::Colony(1)), None), "colony animals use herd marks");
     assert!(camp.player_slaughter.is_empty());
-    assert!(ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, at, &mine));
+    assert!(ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, at, &mine, None));
     assert_eq!(camp.player_slaughter.len(), 1);
-    assert!(!ui_animal::toggle_slaughter_order(&mut camp, 8, false, 42, at, &mine), "a stranger cannot cancel");
-    assert!(ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, at, &mine));
+    assert!(!ui_animal::toggle_slaughter_order(&mut camp, 8, false, 42, at, &mine, None), "a stranger cannot cancel");
+    assert!(ui_animal::toggle_slaughter_order(&mut camp, LEADER, false, 42, at, &mine, None));
     assert!(camp.player_slaughter.is_empty());
 }
 

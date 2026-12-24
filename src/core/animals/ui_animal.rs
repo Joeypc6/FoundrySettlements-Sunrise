@@ -73,12 +73,12 @@ pub(crate) fn may_give(camp: &Camp, player: u128, op: bool, data: &AnimalData) -
 }
 
 /// Whether `player` may order `camp`'s colonists to slaughter this player-owned animal (spec 4.3).
-pub(crate) fn may_order_slaughter(camp: &Camp, player: u128, op: bool, data: &AnimalData) -> bool {
-    may_give(camp, player, op, data) && data.corpse.is_none()
+pub(crate) fn may_order_slaughter(camp: &Camp, player: u128, op: bool, data: &AnimalData, def: Option<&AnimalDef>) -> bool {
+    may_give(camp, player, op, data) && data.corpse.is_none() && super::herd::may_slaughter(data, def)
 }
 
 /// Sets or takes back the slaughter order for a player-owned animal standing at `pos`; true if the camp changed.
-pub(crate) fn toggle_slaughter_order(camp: &mut Camp, player: u128, op: bool, uuid: u128, pos: Pos, data: &AnimalData) -> bool {
+pub(crate) fn toggle_slaughter_order(camp: &mut Camp, player: u128, op: bool, uuid: u128, pos: Pos, data: &AnimalData, def: Option<&AnimalDef>) -> bool {
     let Some(Owner::Player(owner)) = data.owner else { return false };
     if let Some(at) = camp.player_slaughter.iter().position(|o| o.uuid == uuid) {
         if !(op || owner == player) {
@@ -87,7 +87,7 @@ pub(crate) fn toggle_slaughter_order(camp: &mut Camp, player: u128, op: bool, uu
         camp.player_slaughter.remove(at);
         return true;
     }
-    if !may_order_slaughter(camp, player, op, data) || !Claim::of(camp).holds(pos) {
+    if !may_order_slaughter(camp, player, op, data, def) || !Claim::of(camp).holds(pos) {
         return false;
     }
     camp.player_slaughter.push(SlaughterOrder { uuid, owner });
@@ -250,13 +250,13 @@ fn action_rows(b: &mut Rows, camp: &Camp, player: u128, a: &AnimalLive, manage: 
         let marked = row.is_some_and(|r| r.marks.slaughter);
         let tip = a.data.bonded.is_some().then(|| key("herd_bonded_confirm"));
         let label = key(if a.slaughter_armed { "animal_slaughter_again" } else { "animals_slaughter" });
-        button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage && row.is_some() && (marked || !caravan), marked);
+        button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage && row.is_some() && (marked || !caravan && super::herd::may_slaughter(&a.data, Some(&a.def))), marked);
     } else {
         if may_give(camp, player, a.op, &a.data) {
             button(b, None, key("animals_give"), Some(key("animal_give_tip")), Click::Animal(AnimalClick::GiveToColony { uuid }), true, false);
         }
         let marked = camp.player_slaughter.iter().any(|o| o.uuid == uuid);
-        if marked || may_order_slaughter(camp, player, a.op, &a.data) {
+        if marked || may_order_slaughter(camp, player, a.op, &a.data, Some(&a.def)) {
             let tip = a.data.bonded.is_some().then(|| key("herd_bonded_confirm"));
             let label = key(if a.slaughter_armed { "animal_slaughter_again" } else { "animals_slaughter" });
             button(b, None, label, tip, Click::Animal(AnimalClick::Slaughter { uuid }), manage, marked);
@@ -330,7 +330,7 @@ pub(crate) fn hut_view(camp: &Camp, wp: u32, player: u128, live: &Live, scroll: 
             button(&mut b, None, key("animals_train"), None, Click::Animal(AnimalClick::Train { uuid }), may && (trains || wanted), wanted);
         }
         let tip = data.bonded.is_some().then(|| key("herd_bonded_confirm"));
-        button(&mut b, None, key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), may && (animal.marks.slaughter || !camp.animal_on_caravan(uuid)), animal.marks.slaughter);
+        button(&mut b, None, key("animals_slaughter"), tip, Click::Animal(AnimalClick::Slaughter { uuid }), may && (animal.marks.slaughter || !camp.animal_on_caravan(uuid) && !data.never_butcher), animal.marks.slaughter);
         let armed = live.release_armed.contains(&uuid);
         let label = key(if armed { "animal_release_again" } else { "animals_release" });
         button(&mut b, None, label, Some(key("animal_release_tip")), Click::Animal(AnimalClick::Release { uuid }), may && !camp.animal_on_caravan(uuid), armed);

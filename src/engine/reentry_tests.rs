@@ -36,6 +36,7 @@
 //! | a LAN guest's press of a window button          | `menu_button_valid`, then `menu_button` (the drawn windows; `engine/window.rs`) |
 //! | (startup) `block_entity_type_add_blocks`        | none run inside a host op: it fires at registration, before any level, and touches no state (`freezer::add_blocks` only reads two keys) |
 //! | (client) `register_block_state_models`, the gore block model property and `refresh_block_model_properties` | client thread only: the property is asked at resource load and inside the refresh `gore_client` makes from `client_tick_post`; both read the setting and never the state |
+//! | (client) `register_client_commands`; `/foundry_gore` fires `setting_changed` | client thread only: registration builds one command, the setting drops caches of `gore_client`; neither touches the state |
 //! | (client) `client_tick_pre` (#335)              | client thread only, never inside a host op: it takes Traveler's Titles' registry lock, never the state |
 //! | `/foundry body down`, `body hit ... <part>`, `body set`, `body heal`, `debug captive`, `debug temp` | no new hook: they use `set_health`, `kill` of a body (`living_death`, deferred) and spawn (none), as `body hit` does |
 //! | any changed state through the level (`set_block`, a place, a break, an explosion, pistons, fluids, commands) | `block_changed` (REPAIR-RP2) |
@@ -1340,6 +1341,10 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
         }
         let staged = super::hitscan::take_ray(9101, &source);
         assert_eq!(staged.map(|r| r.part), Some(HitPart::new(Kind::Head, Side::Center)));
+        super::weapon_profiles::capture_strike(9101, &source, Some("foundry_settlements:stab".into()), None, Vec::new);
+        let struck_as = super::weapon_profiles::struck_as(9101, &source);
+        super::weapon_profiles::end_strike(9101, &source);
+        assert_eq!(struck_as.as_deref(), Some("foundry_settlements:stab"));
         state::note_hurt(state::ColonistHurt {
             victim: 9101,
             attacker: 42,
@@ -1349,6 +1354,8 @@ fn hitscan_melee_and_projectile_hooks_never_reenter_state() {
             weapon: None,
             part: staged.map(|r| (r.part.kind, r.part.side)),
             ray: staged,
+            struck_as,
+            hand: None,
         });
     });
     let hurts = take_deferred_hurts();
@@ -1503,6 +1510,7 @@ fn battery_grid_ignores_other_dimensions() {
 #[test]
 fn lights_visuals_hook_never_reenters_state() {
     use crate::core::lights::{DynamicLight, LightSourceKind, TORCH_LEVEL};
+    let _q = queues();
     super::lights::reset();
     let lights = vec![
         DynamicLight::new([2.0, 65.0, 0.0], LightSourceKind::CarriedTorch, TORCH_LEVEL),
@@ -1511,6 +1519,9 @@ fn lights_visuals_hook_never_reenters_state() {
     let ranked = with_state(|_| super::lights::test_client_visuals_rank(lights, [0.0, 64.0, 0.0]));
     assert_eq!(ranked.len(), 2);
     assert_eq!(ranked[0].rgb, LightSourceKind::RaiderTorch.rgb());
+    super::lights::test_client_eclipse([0, 0]);
+    assert!(with_state(|_| super::lights::eclipsed([10.0, 70.0, -10.0])), "the fog hook reads only client state");
+    assert!(!super::lights::eclipsed([400.0, 70.0, 0.0]));
     super::lights::reset();
 }
 
@@ -1643,4 +1654,10 @@ fn creative_tab_hook_never_reenters_state() {
     let mut tab = Tab([cable, stone].map(|key| ItemStack::new(key, 1).unwrap()).into());
     with_state(|_| super::ae2_net::creative_tabs(&HostSide::Server(&mut host), &mut tab));
     assert_eq!(tab.0.iter().map(|s| s.item()).collect::<Vec<_>>(), [stone]);
+}
+
+/// #224: the client's gore command is built without the state.
+#[test]
+fn client_command_hook_never_reenters_state() {
+    with_state(|_| drop(super::gore::command()));
 }

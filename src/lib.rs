@@ -166,6 +166,10 @@ impl Hooks for Mod {
         engine::lights::visuals(host, event);
     }
 
+    fn compute_fog_color(&self, host: &dyn ClientHost, event: &mut ComputeFogColorEvent<'_>) {
+        engine::lights::fog_color(host, event);
+    }
+
     fn item_expire(&self, host: &mut dyn ServerHost, event: &mut ItemExpireEvent) {
         engine::infest::item_expire(host, event);
         engine::ae2::item_expire(host, event);
@@ -231,6 +235,7 @@ impl Hooks for Mod {
     fn tags_updated(&self, _context: &dyn ReloadContext, event: &mut TagsUpdatedEvent) {
         if matches!(event.cause, TagsUpdateCause::ServerDataLoad { .. }) {
             engine::recipes::invalidate();
+            engine::animals::tame::forget_own_kinds();
         }
     }
 
@@ -408,7 +413,10 @@ impl Hooks for Mod {
         if engine::villages::siege_blocked() { Flow::Cancel } else { Flow::Continue }
     }
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
-        if engine::colonist_shielded(event.kind) {
+        engine::weapon_profiles::begin_strike(&*level, event.entity, event.source);
+        if engine::colonist_shielded(event.kind)
+            || engine::raider_body::handless_blow(event.source.damage_type, event.source.causing, event.source.direct)
+        {
             return Flow::Cancel;
         }
         engine::unarmed::incoming(event);
@@ -486,6 +494,8 @@ impl Hooks for Mod {
                 weapon,
                 part,
                 ray,
+                struck_as: engine::weapon_profiles::struck_as(event.entity, event.source),
+                hand: engine::hand_of(level),
             };
             engine::state::note_hurt(hit);
             // #218: a faction's colony NPC has no camp body; its blows go to the one saved on the entity.
@@ -498,6 +508,7 @@ impl Hooks for Mod {
         }
         // FACTIONS-EVO S3: hits on faction presence NPCs (deferred; never locks state).
         engine::faction_npcs::damage_post(event);
+        engine::weapon_profiles::end_strike(event.entity, event.source);
     }
 
     /// Hit-scan (#93): resolve which colonist body part a player's melee aim ray strikes.
@@ -571,7 +582,7 @@ impl Hooks for Mod {
 
     /// Colony names from one server are never offered on the next.
     fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
-        engine::gore_client::clear_spots();
+        engine::blood_drops::clear();
         engine::placement::clear();
         engine::build_contribution::clear_client();
         engine::deconstruct::clear();
@@ -626,6 +637,11 @@ impl Hooks for Mod {
         engine::deconstruct::screen_opening()
     }
 
+    /// GORE: `/foundry_gore <on|off>` (client).
+    fn register_client_commands(&self, _host: &mut dyn ClientHost, event: &mut RegisterClientCommandsEvent<'_>) {
+        event.commands.push(engine::gore::command());
+    }
+
     /// GORE: the player flipped a setting; drop the cached mode (client).
     fn setting_changed(&self, _host: &dyn Host, event: &mut SettingChangedEvent<'_>) {
         engine::gore_client::setting_changed(event);
@@ -633,7 +649,7 @@ impl Hooks for Mod {
 
     /// Build previews: the held hut block's building and the colony's unfinished orders, see-through.
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
-        engine::gore_client::draw_spots(host, event.draw);
+        engine::blood_drops::draw(host, event.draw);
         engine::preview::draw(host, event.view, event.draw);
         engine::zone_tool::draw(host, event.draw);
         engine::hitscan::debug::draw(event.draw);

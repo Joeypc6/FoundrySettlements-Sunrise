@@ -11,7 +11,7 @@ use super::damage::Cause as Wreck;
 use super::fire::{self, Cause as Blaze};
 use super::jobs::{Action, JobKey, Stage};
 use super::pvp::{self, PvpPhase};
-use super::raid_move::{self, DOOR_TICKS, STUCK_EVERY};
+use super::raid_move::{self, Action as Unstick, DOOR_TICKS, STUCK_EVERY, STUCK_MOVE};
 use super::raid_run;
 use super::raids::{self, Bar};
 use super::{ColonistId, Creature, Pos, Vec3, Work, World, raid_fire_units};
@@ -78,6 +78,10 @@ impl Battle {
 pub struct Assault {
     /// The defenders able to fight.
     pub foes: Vec<u128>,
+    /// The defending colony's own players, who fight beside its guards.
+    pub players: Vec<u128>,
+    /// Where a stuck party member walks round to, by its uuid.
+    pub detours: HashMap<u128, Pos>,
     pub stores: Vec<Pos>,
 }
 
@@ -100,7 +104,27 @@ pub struct SiegeRt {
     marching: bool,
     doors: HashMap<u128, (Pos, u32)>,
     torches: HashMap<u128, (Option<(Pos, u64)>, u64)>,
-    stuck: HashMap<u128, (u64, Vec3)>,
+    stuck: HashMap<u128, Stuck>,
+}
+
+/// The mob raid's stuck check, kept for one party member.
+#[derive(Clone, Copy, Debug)]
+struct Stuck {
+    since: u64,
+    from: Vec3,
+    best: f64,
+    level: u8,
+    turns: u8,
+    detour: Option<Pos>,
+}
+
+impl SiegeRt {
+    fn detours(&self) -> HashMap<u128, Pos> {
+        self.stuck
+            .iter()
+            .filter_map(|(&uuid, s)| Some((uuid, s.detour?)))
+            .collect()
+    }
 }
 
 /// The mob raid's end condition: nobody, or under a tenth of the party, still stands.
@@ -146,6 +170,13 @@ fn defenders(camp: &Camp, now: u64) -> Vec<u128> {
         .collect()
 }
 
+/// The players of `camp`'s own: its owner, officers and friends.
+fn members(camp: &Camp) -> impl Iterator<Item = u128> + '_ {
+    std::iter::once(camp.owner)
+        .chain(camp.permissions.players.iter().map(|&(p, _)| p))
+        .filter(|&p| camp.permissions.is_member(p, camp.owner))
+}
+
 /// The part that spans colonies, run by the world tick: tells both sides who they fight.
 pub(super) fn brief(camps: &mut [Camp], now: u64) {
     for camp in camps.iter_mut() {
@@ -181,6 +212,10 @@ pub(super) fn brief(camps: &mut [Camp], now: u64) {
         };
         let assault = Assault {
             foes: defenders(&camps[d], now),
+            players: members(&camps[d])
+                .filter(|&p| !camps[a].permissions.is_member(p, camps[a].owner))
+                .collect(),
+            detours: camps[d].rt.pvp.battle.detours(),
             stores,
         };
         if landed {
@@ -203,14 +238,14 @@ fn nearest_store(stores: &[Pos], from: Vec3) -> Option<Pos> {
 
 /// Reads where the attacked colony's fighters are, for the party's own colonists to reach.
 pub(super) fn sight(camp: &mut Camp, w: &dyn World) {
-    camp.rt.pvp.foes = camp
-        .rt
-        .pvp
-        .assault
-        .iter()
-        .flat_map(|a| &a.foes)
-        .filter_map(|&u| w.raider_creature(u))
-        .collect();
+    let Some(assault) = &camp.rt.pvp.assault else {
+        camp.rt.pvp.foes.clear();
+        return;
+    };
+    let colonists = assault.foes.iter().filter_map(|&u| w.raider_creature(u));
+    let players = assault.players.iter().filter_map(|&p| w.player_foe(p));
+    let foes = colonists.chain(players).collect();
+    camp.rt.pvp.foes = foes;
 }
 
 /// The next place to walk to on the way to `to`, at most [`WAYPOINT`] ahead.
@@ -229,8 +264,16 @@ fn waypoint(w: &dyn World, pos: Vec3, to: Pos) -> Pos {
     raids::floor_near(w, part, 2, 16).unwrap_or(part)
 }
 
-/// Walks member `i` toward `to` and stands there, keeping a leg already under way.
-fn march(camp: &mut Camp, i: usize, w: &mut dyn World, pos: Vec3, to: Pos, now: u64) {
+/// Walks member `i` toward `to` and stands there, keeping a leg already under way; a `detour` is walked to as it is.
+fn march(
+    camp: &mut Camp,
+    i: usize,
+    w: &mut dyn World,
+    pos: Vec3,
+    to: Pos,
+    detour: bool,
+    now: u64,
+) {
     let under_way = camp.colonists[i]
         .task
         .as_ref()
@@ -238,12 +281,13 @@ fn march(camp: &mut Camp, i: usize, w: &mut dyn World, pos: Vec3, to: Pos, now: 
         .and_then(|t| t.stages.front())
         .is_some_and(|s| {
             s.at == to
-                || (flat(pos, s.at) > 2.0
+                || (!detour
+                    && flat(pos, s.at) > 2.0
                     && flat(pos, s.at) <= WAYPOINT + 8.0
                     && flat(center(s.at), to) < flat(pos, to))
         });
     if !under_way {
-        let at = waypoint(w, pos, to);
+        let at = if detour { to } else { waypoint(w, pos, to) };
         camp.abort(i);
         camp.colonists[i].task = Some(Task::new(
             TaskKind::Draft,
@@ -326,8 +370,16 @@ pub(super) fn step(camp: &mut Camp, i: usize, w: &mut dyn World, now: u64) {
         .and_then(|a| nearest_store(&a.stores, pos))
         .filter(|_| phase == PvpPhase::Arrived && !preparing);
     let (goal, up) = store.map_or((approach, 16), |s| (s, 3));
-    let to = raids::floor_near(w, goal, 2, up).unwrap_or(goal);
-    march(camp, i, w, pos, to, now);
+    let uuid = camp.colonists[i].uuid;
+    let detour = camp
+        .rt
+        .pvp
+        .assault
+        .as_ref()
+        .and_then(|a| a.detours.get(&uuid).copied())
+        .filter(|_| phase == PvpPhase::Arrived);
+    let to = detour.unwrap_or_else(|| raids::floor_near(w, goal, 2, up).unwrap_or(goal));
+    march(camp, i, w, pos, to, detour.is_some(), now);
     camp.colonists[i].status = line!("status.foundry_settlements.on_pvp_raid", "On a colony raid");
 }
 
@@ -444,7 +496,7 @@ pub(super) fn siege_tick(camp: &mut Camp, w: &mut dyn World) {
     camp.rt.pvp.battle = rt;
 }
 
-/// Closed doors in a raider's way break as under a mob raid; one that cannot get on breaks the wall ahead.
+/// Closed doors in a raider's way break as under a mob raid; one that cannot get on climbs the raid's stuck ladder.
 fn breach(camp: &mut Camp, w: &mut dyn World, rt: &mut SiegeRt, siege: &Siege) {
     let now = w.time();
     let settings = camp.rt.raid_settings;
@@ -455,6 +507,13 @@ fn breach(camp: &mut Camp, w: &mut dyn World, rt: &mut SiegeRt, siege: &Siege) {
         camp.rt.stockpiles.clone()
     };
     let breaks_doors = settings.break_doors && w.difficulty_id() >= 2;
+    let mut fighters: Vec<Vec3> = camp
+        .colonists
+        .iter()
+        .filter(|c| c.hired == Some(Work::Guard) || c.drafted)
+        .filter_map(|c| w.colonist_pos(c.id))
+        .collect();
+    fighters.extend(members(camp).filter_map(|p| w.player_foe(p)).map(|c| c.pos));
     for &uuid in &siege.party {
         let Some(at) = w.raider_pos(uuid) else {
             continue;
@@ -489,36 +548,92 @@ fn breach(camp: &mut Camp, w: &mut dyn World, rt: &mut SiegeRt, siege: &Siege) {
                 rt.doors.remove(&uuid);
             }
         }
-        let (since, from) = *rt.stuck.entry(uuid).or_insert((now, at));
-        if now < since.saturating_add(STUCK_EVERY) {
+        let stuck = rt.stuck.entry(uuid).or_insert(Stuck {
+            since: now,
+            from: at,
+            best: f64::MAX,
+            level: 0,
+            turns: 0,
+            detour: None,
+        });
+        if now < stuck.since.saturating_add(STUCK_EVERY) {
             continue;
         }
-        rt.stuck.insert(uuid, (now, at));
-        let fighting = camp
-            .colonists
+        let from = std::mem::replace(&mut stuck.from, at);
+        stuck.since = now;
+        stuck.detour = None;
+        let fighting = fighters
             .iter()
-            .filter(|c| c.hired == Some(Work::Guard) || c.drafted)
-            .filter_map(|c| w.colonist_pos(c.id))
             .any(|p| (p[0] - at[0]).hypot(p[2] - at[2]) <= CORNERED);
-        if !settings.break_blocks
-            || rt.doors.contains_key(&uuid)
-            || fighting
-            || flat(at, goal) <= 5.0
-            || (at[0] - from[0]).hypot(at[2] - from[2]) >= 2.0
-        {
+        let left = flat(at, goal);
+        if rt.doors.contains_key(&uuid) || fighting || left <= 5.0 {
+            stuck.level = 0;
             continue;
         }
-        let (dx, dz) = (center(goal)[0] - at[0], center(goal)[2] - at[2]);
-        let step = if dx.abs() >= dz.abs() {
-            [dx.signum() as i32, 0]
-        } else {
-            [0, dz.signum() as i32]
-        };
-        let here = block_of(at);
-        for h in 0..=1 {
-            let p = [here[0] + step[0], here[1] + h, here[2] + step[1]];
-            if claim.holds(p) && !raid_move::spared(camp, w, p) {
-                wreck(camp, w, p, true);
+        if left <= stuck.best - STUCK_MOVE {
+            if stuck.best < f64::MAX {
+                stuck.level = 0;
+            }
+            stuck.best = left;
+        }
+        let moved = (0..3).map(|k| (at[k] - from[k]).powi(2)).sum::<f64>().sqrt();
+        if moved >= STUCK_MOVE {
+            continue;
+        }
+        let seed = now ^ (uuid as u64).rotate_left(29) ^ 0x5056_5053;
+        unstick(camp, w, &claim, stuck, at, center(goal), seed);
+    }
+}
+
+/// One rung of the mob raid's stuck ladder (RAIDS 3.4); the last one only breaks further, no colonist is hurt.
+fn unstick(
+    camp: &mut Camp,
+    w: &mut dyn World,
+    claim: &Claim,
+    stuck: &mut Stuck,
+    at: Vec3,
+    aim: Vec3,
+    seed: u64,
+) {
+    let mut rng = Rng::new(seed);
+    let (here, d) = (block_of(at), raid_move::heading(at, aim));
+    let action = raid_move::stuck_action(stuck.level, rng.f32(), rng.f32());
+    stuck.level = raid_move::next_level(stuck.level, rng.next_u64() % 6 == 0);
+    match action {
+        // The colonist's own walk asks for new paths.
+        Unstick::Repath | Unstick::Wait => {}
+        Unstick::Sideways => {
+            stuck.turns = (stuck.turns + 1) % 4;
+            let side = (0..stuck.turns).fold(d, |d, _| raid_move::clockwise(d));
+            let out = 20 + (rng.next_u64() % 20) as i32;
+            let far = raid_move::offset(here, side, out, 0);
+            stuck.detour = Some(raids::floor_near(w, far, 3, 8).unwrap_or(far));
+        }
+        Unstick::Ladders | Unstick::Bridge => {
+            // Kept with the camp fires: all of it goes when the party leaves.
+            let mut placed = std::mem::take(&mut camp.pvp.camp_fires);
+            if action == Unstick::Ladders {
+                raid_move::ladders(camp, w, &mut placed, here, d);
+            } else {
+                raid_move::bridge(camp, w, &mut placed, here, d);
+            }
+            camp.pvp.camp_fires = placed;
+        }
+        Unstick::Break | Unstick::Desperate => {
+            if !camp.rt.raid_settings.break_blocks {
+                return;
+            }
+            let (steps, top) = match action {
+                Unstick::Desperate => (6, 1),
+                _ => (1, if aim[1] - at[1] >= 2.0 { 2 } else { 1 }),
+            };
+            for s in 1..=steps {
+                for h in 0..=top {
+                    let p = raid_move::offset(here, d, s, h);
+                    if claim.holds(p) && !raid_move::spared(camp, w, p) {
+                        wreck(camp, w, p, true);
+                    }
+                }
             }
         }
     }

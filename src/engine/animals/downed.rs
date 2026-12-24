@@ -53,6 +53,8 @@ struct BodyHit {
     source: String,
     weapon: Option<ItemKey>,
     attacker: Option<EntityTypeKey>,
+    /// The damage type the strike was captured with.
+    struck_as: Option<String>,
     blunt: bool,
     part: Option<String>,
     /// The attacking entity's id, 0 or less for none.
@@ -61,6 +63,24 @@ struct BodyHit {
     burning: bool,
     /// Ticks of levels that did not hold the mob.
     misses: u8,
+}
+
+impl BodyHit {
+    fn kind(&self, weapon: Option<String>, attacker: Option<String>) -> HitKind {
+        crate::engine::damage_types::classify(&crate::core::Hit {
+            raw: self.damage,
+            fin: self.damage,
+            source: self.source.clone(),
+            weapon,
+            attacker,
+            part: None,
+            ray: None,
+            height: None,
+            aim: None,
+            from: None,
+            struck_as: self.struck_as.clone(),
+        })
+    }
 }
 
 const MAX_MISSES: u8 = 16;
@@ -571,10 +591,11 @@ pub fn damaged(level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
     let causing = level.causing();
     let attacker = causing.as_ref().and_then(|c| c.kind());
     let weapon = causing.and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten()).map(|s| s.item());
+    let struck_as = crate::engine::weapon_profiles::struck_as(event.entity, event.source);
     {
         let mut hits = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
         if hits.len() < MAP_CAP {
-            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, blunt, part, by: event.source.causing, burning, misses: 0 });
+            hits.push(BodyHit { entity: id, damage: dmg, source: event.source.damage_type.to_owned(), weapon, attacker, struck_as, blunt, part, by: event.source.causing, burning, misses: 0 });
         }
     }
     let Some((health, max)) = level.victim().and_then(|v| Some((v.health()?, v.max_health()?))) else { return };
@@ -829,18 +850,7 @@ fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &
         let Some(body) = data.body.as_mut() else { continue };
         let seed = now ^ (u64::from(id) << 13) ^ ROLL_SEQ.fetch_add(1, Ordering::Relaxed);
         crate::engine::weapon_profiles::note_weapon(&*host, hit.weapon);
-        let kind_of_hit = crate::engine::damage_types::classify(&crate::core::Hit {
-            raw: hit.damage,
-            fin: hit.damage,
-            source: hit.source.clone(),
-            weapon: hit.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
-            attacker: hit.attacker.and_then(|k| k.id(&*host).map(|n| n.as_str().to_owned())),
-            part: None,
-            ray: None,
-            height: None,
-            aim: None,
-            from: None,
-        });
+        let kind_of_hit = hit.kind(hit.weapon.and_then(|k| k.id(&*host).map(str::to_owned)), hit.attacker.and_then(|k| k.id(&*host).map(|n| n.as_str().to_owned())));
         if marks_only {
             if mark_only(body, kind_of_hit, &hit, height, seed) {
                 super::write(host, entity, &data);
@@ -978,7 +988,7 @@ mod tests {
 
     #[test]
     fn a_hit_on_a_mob_of_another_level_waits_and_is_given_up_after_a_while() {
-        let mut hit = BodyHit { entity: 1, damage: 2.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: None, by: 0, burning: false, misses: 0 };
+        let mut hit = BodyHit { entity: 1, damage: 2.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, struck_as: None, blunt: false, part: None, by: 0, burning: false, misses: 0 };
         for misses in 1..=MAX_MISSES {
             hit = later(hit).expect("still waiting");
             assert_eq!((hit.entity, hit.damage, hit.misses), (1, 2.0, misses));
@@ -1087,13 +1097,13 @@ mod damage_model_tests {
             Some("minecraft:player"),
             &crate::core::damage_types::Registry::shipped(),
             &|_| None,
-            &|item| crate::engine::weapon_profiles::item_damage_type(item, &profiles, &bindings, &Default::default()),
+            &|item| crate::engine::weapon_profiles::item_damage_type(item, 0, &profiles, &bindings, &Default::default()),
         )
     }
 
     #[test]
     fn a_hit_in_another_level_marks_the_part_and_hurts_nothing() {
-        let hit = BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, blunt: false, part: Some("torso".into()), by: 0, burning: false, misses: 0 };
+        let hit = BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, struck_as: None, blunt: false, part: Some("torso".into()), by: 0, burning: false, misses: 0 };
         let (whole, mut marked) = (cow(), cow());
         assert!(mark_only(&mut marked, swing("minecraft:iron_sword"), &hit, None, 7));
         assert_ne!(marked, whole);
@@ -1102,6 +1112,16 @@ mod damage_model_tests {
             part.cuts = 0;
         }
         assert_eq!(marked, whole, "only the mark differs");
+    }
+
+    #[test]
+    fn a_strike_wounds_an_animal_as_the_type_it_was_captured_with() {
+        let hit = |struck_as: &str| BodyHit { entity: 1, damage: 5.0, source: "minecraft:player_attack".into(), weapon: None, attacker: None, struck_as: Some(struck_as.into()), blunt: false, part: Some("torso".into()), by: 0, burning: false, misses: 0 };
+        let sharp = |struck_as: &str| {
+            let hit = hit(struck_as);
+            strike(&mut cow(), hit.kind(Some("minecraft:iron_axe".into()), None), hit.damage, hit.blunt, hit.part.as_deref(), None, 7).unwrap().1
+        };
+        assert!(sharp("foundry_settlements:cut") && !sharp("foundry_settlements:blunt"));
     }
 
     #[test]

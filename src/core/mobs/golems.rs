@@ -10,6 +10,9 @@ pub const IRON_GOLEM: &str = "minecraft:iron_golem";
 pub const SNOW_GOLEM: &str = "minecraft:snow_golem";
 pub const IRON_BLOCK: &str = "minecraft:iron_block";
 pub const SNOW_BLOCK: &str = "minecraft:snow_block";
+/// The Golems page's icons: item models, not items.
+pub const IRON_ICON: &str = "foundry_settlements:page_iron_golem";
+pub const SNOW_ICON: &str = "foundry_settlements:page_snow_golem";
 pub const CARVED_PUMPKIN: &str = "minecraft:carved_pumpkin";
 pub const JACK_O_LANTERN: &str = "minecraft:jack_o_lantern";
 pub const IRON_INGOT: &str = "minecraft:iron_ingot";

@@ -2,10 +2,11 @@
 //! pain and limp. Vanilla health owns death: the body never takes health, it only puts its unit down
 //! (specs/DAMAGE-DATA.md).
 
-use super::Hit;
 use super::body::{Body, Damage, HitKind, Rest, Rng};
 use super::body_armour::{Armour, HitReport, aimed, apply_hit_kind};
+use super::hand_use::{can_hold, working_hands};
 use super::hitboxes::HitRay;
+use super::{Hit, Slot};
 use serde::{Deserialize, Serialize};
 
 /// The vanilla health a colonist's body stands for; a tougher raider's blows are scaled down to it.
@@ -65,6 +66,7 @@ impl Wounds {
             height: blow.height,
             aim: blow.aim,
             from: None,
+            struck_as: None,
         };
         let kind = HitKind::Wound(blow.kind);
         let chosen = aimed(&self.body, rng, &hit, kind, armour);
@@ -83,6 +85,11 @@ impl Wounds {
     /// `ticks` of bleeding and healing.
     pub fn pass(&mut self, rng: &mut Rng, ticks: u64) {
         self.body.tick(rng, ticks as f32 / HOUR, Rest::Active);
+    }
+
+    /// #582: whether the unit's hands can keep an item in `slot`; `two_handed` is a bow or a crossbow.
+    pub fn may_hold(&self, slot: Slot, two_handed: bool, min_efficiency: f32) -> bool {
+        can_hold(working_hands(&self.body, min_efficiency), slot, two_handed)
     }
 
     /// Too hurt to stand: a fatal wound, pain or blood loss, or no leg to walk on.

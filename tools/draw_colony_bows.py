@@ -1,10 +1,13 @@
-"""Draw the original 16x16 colony bow sprites and their three pull stages."""
+"""Draw the original 16x16 colony bow sprites and their three pull stages, and write their models."""
 
+import json
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-OUTPUT = Path(__file__).resolve().parents[1] / 'assets/foundry_settlements/textures/item'
+ASSETS = Path(__file__).resolve().parents[1] / 'assets/foundry_settlements'
+OUTPUT = ASSETS / 'textures/item'
+MODELS = ASSETS / 'models/item'
 
 # Each limb outline is a path from the upper tip, through the grip, to the lower tip.
 BOWS = {
@@ -72,8 +75,16 @@ def draw_bow(shape, pull):
     return sprite
 
 
+def write_model(name, suffix):
+    # The base takes vanilla's bow pose in the hand; the pull frames take the base's.
+    parent = f'foundry_settlements:item/{name}' if suffix else 'minecraft:item/bow'
+    model = {'parent': parent, 'textures': {'layer0': f'foundry_settlements:item/{name}{suffix}'}}
+    (MODELS / f'{name}{suffix}.json').write_text(json.dumps(model, indent=2) + '\n', encoding='utf-8', newline='\n')
+
+
 if __name__ == '__main__':
     for name, shape in BOWS.items():
         for pull in range(4):
             suffix = f'_pulling_{pull - 1}' if pull else ''
             draw_bow(shape, pull).save(OUTPUT / f'{name}{suffix}.png')
+            write_model(name, suffix)

@@ -244,7 +244,7 @@ fn iron() -> crate::core::body_armour::Armour {
 }
 
 fn blow(source: &str, fin: f32) -> crate::core::Hit {
-    crate::core::Hit { raw: fin, fin, source: source.into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None }
+    crate::core::Hit { raw: fin, fin, source: source.into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None }
 }
 
 #[test]
@@ -255,9 +255,13 @@ fn a_raiders_roll_is_the_colonists_roll() {
     let mut stopped = 0;
     for seed in 0..200 {
         let colonist = apply_hit_kind(&mut Body::new(), &mut Rng::new(seed), &hit, Some(&armour), 1.0, kind, 0.1);
-        let (through, wear) = raider_roll(&mut Rng::new(seed), &armour, &hit.source, kind, hit.fin, 0.1);
+        let (through, wear, blunted) = raider_roll(&mut Rng::new(seed), &armour, &hit.source, kind, hit.fin, 0.1);
         assert_eq!(wear, colonist.wear, "seed {seed}: the same part takes and stops the same");
         assert!([0.0, 3.0, 6.0].contains(&through), "seed {seed}: {through}");
+        // What is left of a halved cut bruises, on both.
+        if through > 0.0 {
+            assert_eq!(blunted, colonist.damage == Some(Damage::Blunt), "seed {seed}");
+        }
         stopped += u32::from(through < 6.0);
     }
     assert!(stopped > 40 && stopped < 180, "{stopped}");
@@ -279,9 +283,9 @@ fn a_raiders_armour_stops_nothing_it_cannot() {
     use crate::core::body_armour::raider_roll;
     let armour = iron();
     for seed in 0..100 {
-        assert_eq!(raider_roll(&mut Rng::new(seed), &armour, "minecraft:magic", HitKind::Wound(Damage::Cut), 5.0, 0.0), (5.0, None));
-        assert_eq!(raider_roll(&mut Rng::new(seed), &armour, "minecraft:generic_kill", HitKind::Instant, 5.0, 0.0), (5.0, None));
-        assert_eq!(raider_roll(&mut Rng::new(seed), &armour, "minecraft:drown", HitKind::Diffuse, 5.0, 0.0), (5.0, None));
+        assert_eq!(raider_roll(&mut Rng::new(seed), &armour, "minecraft:magic", HitKind::Wound(Damage::Cut), 5.0, 0.0), (5.0, None, false));
+        assert_eq!(raider_roll(&mut Rng::new(seed), &armour, "minecraft:generic_kill", HitKind::Instant, 5.0, 0.0), (5.0, None, false));
+        assert_eq!(raider_roll(&mut Rng::new(seed), &armour, "minecraft:drown", HitKind::Diffuse, 5.0, 0.0), (5.0, None, false));
     }
 }
 

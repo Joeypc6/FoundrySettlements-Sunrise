@@ -26,7 +26,7 @@ struct Env {
 #[derive(Clone)]
 enum CapturedHit {
     Resolved(HitCtx),
-    Raw { source: String, weapon: Option<ItemKey>, enchanted: bool, amount: f32, by_kind: Option<EntityTypeKey>, punch: Option<String> },
+    Raw { source: String, weapon: Option<ItemKey>, enchanted: bool, amount: f32, by_kind: Option<EntityTypeKey>, struck_as: Option<String> },
 }
 
 /// By entity id.
@@ -36,13 +36,18 @@ static RECENT_HITS: Mutex<BTreeMap<u32, Vec<CapturedHit>>> = Mutex::new(BTreeMap
 struct Queued {
     victim: u32,
     by: u32,
+    /// The colonist who struck through the crew's stand-in player, taken as the blow landed.
+    hand: Option<u128>,
     ray: Option<HitRay>,
     armour: ArmourOutcome,
+    /// The armour turned a sharp blow blunt.
+    blunted: bool,
     hit: CapturedHit,
 }
 static BODY_HITS: Mutex<Vec<Queued>> = Mutex::new(Vec::new());
-/// What each unit's last armour roll came to, by entity id, until its damage is applied.
-static ROLLED: Mutex<BTreeMap<u32, ArmourOutcome>> = Mutex::new(BTreeMap::new());
+/// What each unit's last armour roll came to and whether it turned the blow blunt, by entity id, until its damage
+/// is applied.
+static ROLLED: Mutex<BTreeMap<u32, (ArmourOutcome, bool)>> = Mutex::new(BTreeMap::new());
 const FIGHT_CAP: usize = 512;
 
 /// What a raider really wears and its own armour stat, kept because the damage hooks cannot read either.
@@ -166,7 +171,7 @@ fn worn(entity: i32) -> Option<Worn> {
 pub(crate) fn armour_probe(entity: u32) {
     remember(entity, Worn { pieces: crate::core::armour_data::ArmourRegistry::shipped().get("minecraft:iron_chestplate").into_iter().collect(), innate: 2.0 });
     let worn = worn(entity as i32).expect("remembered");
-    let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None };
+    let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None };
     land(entity, &worn, &mut next_rng(), &hit);
     let _ = take_wear(entity);
     forget(entity);
@@ -209,14 +214,15 @@ pub fn armour_roll(level: &mut dyn HitHost, event: &mut LivingDamagePreEvent<'_>
     let weapon = causing
         .and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten())
         .and_then(|s| level.item_id_of(s.item()).map(str::to_owned));
-    let hit = Hit { raw: event.container.original(), fin: blow, source: event.source.damage_type.to_owned(), weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
-    let through = land(event.entity as u32, &worn, &mut next_rng(), &hit);
+    let struck_as = super::weapon_profiles::struck_as(event.entity, event.source);
+    let hit = Hit { raw: event.container.original(), fin: blow, source: event.source.damage_type.to_owned(), weapon, attacker, part: None, ray: None, height: None, aim: None, from: None, struck_as };
+    let (through, blunted) = land(event.entity as u32, &worn, &mut next_rng(), &hit);
     let outcome = if through <= 0.0 { ArmourOutcome::Deflect } else if through < blow { ArmourOutcome::Reduce } else { ArmourOutcome::Penetrate };
     let mut rolled = ROLLED.lock().unwrap_or_else(|e| e.into_inner());
     if rolled.len() >= FIGHT_CAP {
         rolled.clear();
     }
-    rolled.insert(event.entity as u32, outcome);
+    rolled.insert(event.entity as u32, (outcome, blunted));
     drop(rolled);
     if through < blow {
         let _ = event.container.set_new_damage(through);
@@ -228,17 +234,17 @@ fn next_rng() -> Rng {
     Rng::new(ROLLS.fetch_add(1, Ordering::Relaxed).wrapping_mul(0xD1B5_4A32_D192_ED03))
 }
 
-/// Rolls `hit` against what the raider wears and queues the struck piece's wear; what gets through.
-fn land(entity: u32, worn: &Worn, rng: &mut Rng, hit: &Hit) -> f32 {
+/// Rolls `hit` against what the raider wears and queues the struck piece's wear; what gets through, and whether blunted.
+fn land(entity: u32, worn: &Worn, rng: &mut Rng, hit: &Hit) -> (f32, bool) {
     let (kind, penetration) = (super::damage_types::classify(hit), super::weapon_profiles::hit_penetration(hit));
-    let (through, wear) = raider_roll(rng, &worn.pieces, &hit.source, kind, hit.fin, penetration);
+    let (through, wear, blunted) = raider_roll(rng, &worn.pieces, &hit.source, kind, hit.fin, penetration);
     if let Some(wear) = wear.filter(|w| worn.pieces.iter().any(|p| p.coverage.covers_body_part(w.kind))) {
         let mut queue = WEAR.lock().unwrap_or_else(|e| e.into_inner());
         if queue.len() < FIGHT_CAP {
             queue.push((entity, wear));
         }
     }
-    through
+    (through, blunted)
 }
 
 fn take_wear(entity: u32) -> Vec<PartWear> {
@@ -273,12 +279,12 @@ pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
         if !raid_unit(attacker) {
             let hit = capture(level, event, amount);
             if is_raider(event.kind) {
-                queue(victim, attacker, ray, hit.clone());
+                queue(victim, attacker, super::hand_of(level), ray, hit.clone());
             }
             push_hit(victim, hit);
         }
     } else if is_raider(event.kind) {
-        queue(victim, 0, ray, capture(level, event, amount));
+        queue(victim, 0, None, ray, capture(level, event, amount));
     }
     super::raid_world::note(Note::Hurt { entity: event.entity as u32, amount, by });
 }
@@ -288,23 +294,23 @@ pub fn npc_damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>, r
     let by = u32::try_from(event.source.causing).ok().filter(|&c| c > 0);
     let victim = event.entity as u32;
     let amount = event.container.new_damage();
-    queue(victim, by.unwrap_or(0), ray, capture(level, event, amount));
+    queue(victim, by.unwrap_or(0), super::hand_of(level), ray, capture(level, event, amount));
     super::raid_world::note(Note::Hurt { entity: victim, amount, by });
 }
 
 /// Queues a blow on a unit's body with what its armour roll came to; `by` 0 is harm from the world.
-fn queue(victim: u32, by: u32, ray: Option<HitRay>, hit: CapturedHit) {
-    let armour = ROLLED.lock().unwrap_or_else(|e| e.into_inner()).remove(&victim).unwrap_or(ArmourOutcome::Penetrate);
+fn queue(victim: u32, by: u32, hand: Option<u128>, ray: Option<HitRay>, hit: CapturedHit) {
+    let (armour, blunted) = ROLLED.lock().unwrap_or_else(|e| e.into_inner()).remove(&victim).unwrap_or((ArmourOutcome::Penetrate, false));
     let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
     if queue.len() < FIGHT_CAP {
-        queue.push(Queued { victim, by, ray, armour, hit });
+        queue.push(Queued { victim, by, hand, ray, armour, blunted, hit });
     }
 }
 
 /// Harm from the world wounds a part only when its type makes a wound: not drowning, starving or a kill.
 fn wounds_a_part(cap: &CapturedHit) -> bool {
     let CapturedHit::Raw { source, .. } = cap else { return true };
-    let hit = Hit { raw: 1.0, fin: 1.0, source: source.clone(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None };
+    let hit = Hit { raw: 1.0, fin: 1.0, source: source.clone(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None };
     matches!(super::damage_types::classify(&hit), HitKind::Wound(_) | HitKind::Profiled(_))
 }
 
@@ -315,7 +321,7 @@ fn capture(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>, amount: f32) 
     let stack = causing.and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten());
     let weapon = stack.as_ref().map(|s| s.item());
     let enchanted = stack.as_ref().is_some_and(|s| ComponentId::new("minecraft:enchantments").and_then(|c| ItemResource::of(s).component(&c)).is_some());
-    CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, punch: super::unarmed::punch_type(event.entity) }
+    CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, struck_as: super::weapon_profiles::struck_as(event.entity, event.source) }
 }
 
 /// Records a captured hit for `entity` and queues the raid hurt note.
@@ -338,6 +344,7 @@ pub fn take_hits(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> Vec<HitC
 /// A hit on a raid unit's body, ready to wound it.
 pub(super) struct BodyBlow {
     pub by: u32,
+    pub hand: Option<u128>,
     pub ray: Option<HitRay>,
     pub armour: ArmourOutcome,
     pub hit: HitCtx,
@@ -351,29 +358,36 @@ pub(super) fn take_body_hits(host: &dyn ServerHost, id: u32) -> Vec<BodyBlow> {
         *queue = rest;
         owed
     };
-    owed.into_iter().filter(|q| q.by > 0 || wounds_a_part(&q.hit)).filter_map(|q| Some(BodyBlow { by: q.by, ray: q.ray, armour: q.armour, hit: resolve(host, q.hit)? })).collect()
+    owed.into_iter().filter(|q| q.by > 0 || wounds_a_part(&q.hit)).filter_map(|q| Some(BodyBlow { by: q.by, hand: q.hand, ray: q.ray, armour: q.armour, hit: turned(resolve(host, q.hit)?, q.blunted) })).collect()
+}
+
+/// A sharp blow that armour halved bruises, as on a colonist.
+fn turned(hit: HitCtx, blunted: bool) -> HitCtx {
+    if blunted { HitCtx { kind: Damage::Blunt, ..hit } } else { hit }
+}
+
+/// The wound a hit makes.
+fn wound_of(hit: &Hit) -> Damage {
+    match super::damage_types::classify(hit) {
+        HitKind::Wound(damage) => damage,
+        HitKind::Profiled(profile) => profile.injury,
+        HitKind::Diffuse | HitKind::Instant => Damage::Blunt,
+    }
 }
 
 /// A captured hit with its wound named; None for a raider's own blow.
 fn resolve(host: &dyn ServerHost, cap: CapturedHit) -> Option<HitCtx> {
     match cap {
         CapturedHit::Resolved(hit) => Some(hit),
-        CapturedHit::Raw { source, weapon, enchanted, amount, by_kind, punch } => {
+        CapturedHit::Raw { source, weapon, enchanted, amount, by_kind, struck_as } => {
             let attacker = by_kind.and_then(|k| k.id(host).map(|n| n.as_str().to_owned()));
             if attacker.as_deref().is_some_and(|k| unit_id(k).is_some()) {
                 return None;
             }
             super::weapon_profiles::note_weapon(host, weapon);
             let weapon = weapon.and_then(|k| k.id(host).map(str::to_owned));
-            let hit = Hit { raw: amount, fin: amount, source, weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
-            // A punch's wound is its arm row's damage type.
-            let punched = punch.and_then(|id| super::damage_types::snapshot().get(&id).map(|p| p.injury));
-            let kind = punched.unwrap_or_else(|| match super::damage_types::classify(&hit) {
-                HitKind::Wound(damage) => damage,
-                HitKind::Profiled(profile) => profile.injury,
-                HitKind::Diffuse | HitKind::Instant => Damage::Blunt,
-            });
-            Some(HitCtx { kind, weapon: hit.weapon, amount, enchanted })
+            let hit = Hit { raw: amount, fin: amount, source, weapon, attacker, part: None, ray: None, height: None, aim: None, from: None, struck_as };
+            Some(HitCtx { kind: wound_of(&hit), weapon: hit.weapon, amount, enchanted })
         }
     }
 }
@@ -523,6 +537,7 @@ pub fn reset() {
     WEAR.lock().unwrap_or_else(|e| e.into_inner()).clear();
     BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     ROLLED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    super::weapon_profiles::reset_strikes();
     super::raider_body::reset();
 }
 
@@ -536,7 +551,7 @@ mod tests {
     }
 
     fn sword(blow: f32) -> Hit {
-        Hit { raw: blow, fin: blow, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_sword".into()), attacker: None, part: None, ray: None, height: None, aim: None, from: None }
+        Hit { raw: blow, fin: blow, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_sword".into()), attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None }
     }
 
     #[test]
@@ -545,7 +560,7 @@ mod tests {
         // Vanilla would take this off for the worn pieces: none of it stays.
         assert_eq!(innate_reduction(6.0, 10.0, geared.innate, 15.0, 0.0), 0.0);
         let mut rng = Rng::new(5);
-        let through: Vec<f32> = (0..300).map(|_| land(61_001, &geared, &mut rng, &sword(10.0))).collect();
+        let through: Vec<f32> = (0..300).map(|_| land(61_001, &geared, &mut rng, &sword(10.0)).0).collect();
         assert!(through.iter().all(|t| [0.0, 5.0, 10.0].contains(t)), "one layer: deflect, halve or pass");
         assert!([0.0, 5.0, 10.0].iter().all(|t| through.contains(t)));
         let owed = take_wear(61_001);
@@ -554,11 +569,33 @@ mod tests {
     }
 
     #[test]
+    fn a_captured_strike_is_armoured_and_wounds_as_one_type() {
+        let geared = dressed(&["minecraft:iron_helmet", "minecraft:iron_chestplate", "minecraft:iron_leggings", "minecraft:iron_boots"], 0.0);
+        let damage = super::super::damage_types::snapshot();
+        let mut dealt = Vec::new();
+        for (id, wound) in [("foundry_settlements:cut", Damage::Cut), ("foundry_settlements:blunt", Damage::Blunt)] {
+            let hit = Hit { struck_as: Some(id.into()), ..sword(10.0) };
+            let kind = damage.get(id).unwrap().hit_kind();
+            let through: Vec<f32> = (0..300).map(|seed| land(61_004, &geared, &mut Rng::new(seed), &hit).0).collect();
+            let expected: Vec<f32> = (0..300).map(|seed| raider_roll(&mut Rng::new(seed), &geared.pieces, &hit.source, kind, 10.0, 0.0).0).collect();
+            assert_eq!(through, expected, "{id}: the armour phase");
+            assert_eq!(wound_of(&hit), wound, "{id}: the wound");
+            dealt.push(through);
+        }
+        assert_ne!(dealt[0], dealt[1], "iron stops a cut and a blunt blow differently");
+        let _ = take_wear(61_004);
+        let captured = CapturedHit::Raw { source: "minecraft:mob_attack".into(), weapon: None, enchanted: false, amount: 10.0, by_kind: None, struck_as: Some("foundry_settlements:stab".into()) };
+        let stab = resolve(&mod_api::testing::FakeHost::new(), captured).unwrap();
+        assert_eq!(turned(stab.clone(), false).kind, Damage::Stab);
+        assert_eq!(turned(stab, true).kind, Damage::Blunt, "halved by armour");
+    }
+
+    #[test]
     fn a_shieldmaiden_with_the_stat_and_no_gear_keeps_vanillas_reduction() {
         let bare = dressed(&[], 15.0);
         assert_eq!(innate_reduction(4.2, 10.0, bare.innate, 15.0, 0.0), 4.2);
         let mut rng = Rng::new(5);
-        assert!((0..100).all(|_| land(61_002, &bare, &mut rng, &sword(5.8)) == 5.8), "nothing is rolled");
+        assert!((0..100).all(|_| land(61_002, &bare, &mut rng, &sword(5.8)) == (5.8, false)), "nothing is rolled");
         assert!(take_wear(61_002).is_empty());
     }
 

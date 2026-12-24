@@ -50,13 +50,13 @@ pub(crate) fn view(camp: &Camp, player: u128, live: &Live, scroll: u16) -> Optio
     for (kind, icon, title_key, sub) in [
         (
             GolemKind::Iron,
-            golems::IRON_BLOCK,
+            golems::IRON_ICON,
             "screen.foundry_settlements.mobs_order_iron_golem",
             format!("{iron_have}/4, {pumpkin_have}/1"),
         ),
         (
             GolemKind::Snow,
-            golems::SNOW_BLOCK,
+            golems::SNOW_ICON,
             "screen.foundry_settlements.mobs_order_snow_golem",
             format!("{snow_have}/2, {pumpkin_have}/1"),
         ),
@@ -88,8 +88,8 @@ pub(crate) fn view(camp: &Camp, player: u128, live: &Live, scroll: u16) -> Optio
     } else {
         for o in open {
             let (icon, title_key) = match o.kind {
-                GolemKind::Iron => (golems::IRON_BLOCK, "job.foundry_settlements.build_iron_golem"),
-                GolemKind::Snow => (golems::SNOW_BLOCK, "job.foundry_settlements.build_snow_golem"),
+                GolemKind::Iron => (golems::IRON_ICON, "job.foundry_settlements.build_iron_golem"),
+                GolemKind::Snow => (golems::SNOW_ICON, "job.foundry_settlements.build_snow_golem"),
             };
             let btn = RowButton {
                 label: Txt::key("screen.foundry_settlements.mobs_golems_cancel"),

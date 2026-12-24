@@ -417,6 +417,56 @@ fn slaughter_orders_save_and_old_saves_load_without_them() {
 }
 
 #[test]
+fn a_fairy_is_never_slaughtered_by_saved_marks_auto_marks_or_orders() {
+    use super::super::data::OwnTaming;
+    use super::super::herd::SlaughterOrder;
+    let fairy_def = AnimalDef { own_taming: Some(OwnTaming::default()), corpse: Some(false), ..Default::default() };
+    let mut camp = Camp::new(1, "Fairies", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.rt.animal_rules.animals = true;
+    camp.recruit(100, "Ada", 0).expect("room");
+    camp.zones.push(pasture(1, [0, 64, 0], [10, 64, 10]));
+    camp.pens.insert(1, Pen { kinds: Vec::new(), max_adults: 1 });
+    let mut w = TestWorld::default();
+    w.defs.insert("fairies:fairy".into(), fairy_def);
+    w.defs.insert("minecraft:cow".into(), cow_def());
+
+    // A saved mark without the saved flag, one with it, and a player's order on a third.
+    let (old, flagged, ordered, cow) = (50u128, 51u128, 52u128, 53u128);
+    for uuid in [old, flagged] {
+        let mut marked = row(uuid, "fairies:fairy", [5, 64, 5], Some(1), None);
+        marked.marks.slaughter = true;
+        marked.data.never_butcher = uuid == flagged;
+        camp.herd.push(marked);
+    }
+    camp.herd.push(row(cow, "minecraft:cow", [5, 64, 5], Some(1), None));
+    camp.player_slaughter.push(SlaughterOrder { uuid: ordered, owner: 1 });
+    w.animal_data.insert(handle_of(ordered), AnimalData { owner: Some(Owner::Player(1)), ..Default::default() });
+    camp.rt.tamed_animals = [old, flagged, ordered]
+        .map(|uuid| creature(uuid, "fairies:fairy", [5.0, 64.0, 5.0], true, false))
+        .into_iter()
+        .chain([creature(cow, "minecraft:cow", [5.0, 64.0, 5.0], true, false)])
+        .collect();
+
+    let mut board = Vec::new();
+    super::super::pens::plan(&camp, &w, &mut board);
+    assert!(!board.iter().any(|j| matches!(j.key, JobKey::Slaughter { .. })), "{board:?}");
+    for uuid in [old, flagged, ordered] {
+        let action = Action::SlaughterAnimal { target: handle_of(uuid) };
+        assert!(super::super::pens::act(&mut camp, 0, &mut w, &action, 100).is_err(), "{uuid}");
+    }
+    assert!(w.slaughters.is_empty());
+
+    super::super::pens::tick(&mut camp, &mut w, 100);
+    assert!(!camp.herd[0].marks.slaughter && !camp.herd[1].marks.slaughter, "saved marks are taken back");
+    assert!(camp.herd[2].marks.slaughter, "control: the auto-mark passes over the older fairies and takes the cow");
+    assert!(camp.player_slaughter.is_empty(), "the order on a fairy is dropped");
+    let action = Action::SlaughterAnimal { target: handle_of(cow) };
+    super::super::pens::act(&mut camp, 0, &mut w, &action, 120).unwrap();
+    assert_eq!(w.slaughters.len(), 1);
+}
+
+#[test]
 fn grass_columns_count_each_grazeable_column_once() {
     let z = pasture(1, [0, 64, 0], [3, 65, 0]);
     let foliage = |p: Pos| p == [0, 64, 0] || p == [0, 65, 0] || p == [3, 63, 0];

@@ -170,3 +170,20 @@ fn a_skilled_attacker_picks_a_raiders_head_and_neck_far_more_often() {
         "{skilled} against {unskilled}"
     );
 }
+
+#[test]
+fn a_raider_holds_by_the_same_hand_rule_as_a_colonist() {
+    use crate::core::Slot;
+    use crate::core::body::State;
+    let mut wounds = Wounds::new();
+    assert!(wounds.may_hold(Slot::MainHand, true, 0.25) && wounds.may_hold(Slot::OffHand, false, 0.25));
+    let left = wounds.body.find(Kind::Arm, Side::Left).unwrap();
+    wounds.body.force_state(left, State::Missing);
+    assert!(wounds.may_hold(Slot::MainHand, false, 0.25), "one hand keeps a sword");
+    assert!(!wounds.may_hold(Slot::MainHand, true, 0.25), "but no bow");
+    assert!(!wounds.may_hold(Slot::OffHand, false, 0.25));
+    let right = wounds.body.find(Kind::Arm, Side::Right).unwrap();
+    wounds.body.force_state(right, State::Missing);
+    assert!(!wounds.may_hold(Slot::MainHand, false, 0.25));
+    assert!(wounds.may_hold(Slot::Head, false, 0.25), "armour stays on");
+}

@@ -196,6 +196,27 @@ fn electric_light_powers_on_and_improves_room_light_quality() {
 }
 
 #[test]
+fn a_power_storm_darkens_lights_and_keeps_their_charge() {
+    let rules = Rules::default();
+    let mut grid = PowerGrid::default();
+    let light_pos = [5, 65, 5];
+    let mut light = ConsumerState::new(ConsumerKind::ElectricLight);
+    light.stored_eu = 4;
+    grid.set_node(light_pos, PowerNode::Consumer(light));
+    load_line(&mut grid, &[light_pos]);
+    assert_eq!(grid.step_consumers(&rules), vec![(light_pos, true)]);
+    let kept = |grid: &PowerGrid| match grid.node(light_pos) {
+        Some(PowerNode::Consumer(c)) => (c.powered, c.stored_eu),
+        _ => (true, 0),
+    };
+    let before = kept(&grid).1;
+    assert_eq!(grid.outage(), vec![(light_pos, false)]);
+    assert_eq!(kept(&grid), (false, before));
+    assert!(grid.powered_consumers(ConsumerKind::ElectricLight).is_empty());
+    assert!(grid.outage().is_empty(), "already dark");
+}
+
+#[test]
 fn electric_freezer_replaces_ice_upkeep_when_powered() {
     let rules = Rules::default();
     let mut grid = PowerGrid::default();

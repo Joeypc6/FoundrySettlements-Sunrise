@@ -29,6 +29,7 @@ pub mod bionics;
 pub mod body;
 pub(crate) mod body_armour;
 pub mod body_debug;
+pub mod wound_debug;
 pub mod body_look;
 pub mod body_sheet;
 mod body_spill;
@@ -770,6 +771,8 @@ pub struct Hit {
     pub from: Option<Vec3>,
     /// The attacker's top against the victim's height (1.0: level and the same size), if known.
     pub height: Option<f32>,
+    /// The damage type rolled when the strike was captured; None: the source and weapon tell it.
+    pub struck_as: Option<String>,
 }
 
 /// A living thing near the camp, as the camp sees it.
@@ -1036,17 +1039,21 @@ impl Reason {
 /// The known refusal reasons as translatable lines; anything else (engine debug text) stays as is.
 fn refusal(why: &str) -> Line {
     let key = match why {
+        "already ordered" => "status.foundry_settlements.why_already_ordered",
         "attacks unsupported" => "status.foundry_settlements.why_attacks_unsupported",
         "bare" => "status.foundry_settlements.why_bare",
         "can't wear that" => "status.foundry_settlements.why_cant_wear",
+        "cannot be broken" => "status.foundry_settlements.why_cannot_break",
         "consuming unsupported" => "status.foundry_settlements.why_consuming_unsupported",
         "couldn't heal" => "status.foundry_settlements.why_couldnt_heal",
         "crafting unsupported" => "status.foundry_settlements.why_crafting_unsupported",
         "equipment unsupported" => "status.foundry_settlements.why_equipment_unsupported",
         "gone" => "status.foundry_settlements.why_gone",
+        "medicine policy forbids surgery" => "status.foundry_settlements.why_medicine_policy",
         "interactions unsupported" => "status.foundry_settlements.why_interactions_unsupported",
         "no cable may go there" => "status.foundry_settlements.why_no_cable",
         "no crew hands" => "status.foundry_settlements.why_no_crew_hands",
+        "no known tool" => "status.foundry_settlements.why_no_known_tool",
         "no machine" => "status.foundry_settlements.why_no_machine",
         "no patient" => "status.foundry_settlements.why_no_patient",
         "no sheep" => "status.foundry_settlements.why_no_sheep",
@@ -1058,12 +1065,18 @@ fn refusal(why: &str) -> Line {
         "not tillable" => "status.foundry_settlements.why_not_tillable",
         "nothing placed" => "status.foundry_settlements.why_nothing_placed",
         "nothing there" => "status.foundry_settlements.why_nothing_there",
+        "nothing to load" => "status.foundry_settlements.why_nothing_to_load",
         "nothing to build against" => "status.foundry_settlements.why_nothing_to_build_against",
         "occupied" => "status.foundry_settlements.why_occupied",
         "order withdrawn" => "status.foundry_settlements.why_order_withdrawn",
+        "part of the colony" => "status.foundry_settlements.why_part_of_colony",
         "patrolled" => "status.foundry_settlements.why_patrolled",
         "pickup unsupported" => "status.foundry_settlements.why_pickup_unsupported",
+        "research needed" => "status.foundry_settlements.why_research_needed",
+        "restricted" => "status.foundry_settlements.why_restricted",
         "standing there" => "status.foundry_settlements.why_standing_there",
+        "target changed" => "status.foundry_settlements.why_target_changed",
+        "too many orders" => "status.foundry_settlements.why_too_many_orders",
         "treatment unsupported" => "status.foundry_settlements.why_treatment_unsupported",
         "unknown job" => "status.foundry_settlements.why_unknown_job",
         "unknown output" => "status.foundry_settlements.why_unknown_output",
@@ -1202,9 +1215,8 @@ pub trait World {
     fn clear_block(&mut self, _pos: Pos, _id: &str) -> Result<(), Reason> {
         Err(Reason::Refused("clearing unsupported".into()))
     }
-    /// Drops what a body wore and held at `at`: the garments (named when tainted) and the stacks kept
-    /// under `key` (`gear` lists them). `Err` when the world cannot, and everything stays where it is.
-    fn spill_gear(&mut self, _key: u128, _at: Pos, _apparel: &[garments::Garment], _gear: &[corpses::Gear]) -> Result<(), Reason> {
+    /// Drops a body's garments and the stacks under `key` at `at`; on `Err` what did not land stays (`Unloaded`: all of it).
+    fn spill_gear(&mut self, _key: u128, _at: Pos, _apparel: &mut Vec<garments::Garment>, _gear: &[corpses::Gear]) -> Result<corpses::Spilled, Reason> {
         Err(Reason::Refused("dropping unsupported".into()))
     }
     /// The particles and chime of a revival at `pos`.
@@ -1962,7 +1974,8 @@ pub trait World {
         let _ = (at, id);
         false
     }
-    /// Places a barrel at `at` filled from `loot_table`; whether it was placed.
+    /// Places a barrel at `at` (or takes the empty one there) and fills it from `loot_table`; what does not fit
+    /// lies on top. False when it must be tried again: then the world is as it was.
     fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
         let _ = (at, loot_table);
         false
@@ -2217,6 +2230,11 @@ pub trait World {
     fn raider_offhand(&mut self, uuid: u128, item: Option<&str>) {
         let _ = (uuid, item);
     }
+    /// #582: a light beside a weapon takes two working hands.
+    fn raider_both_hands(&self, uuid: u128) -> bool {
+        let _ = uuid;
+        true
+    }
     /// R6: keeps the captive with the raider carrying it; false when either is gone.
     fn kidnap_carry(&mut self, carrier: u128, captive: ColonistId) -> bool {
         let _ = (carrier, captive);
@@ -2241,6 +2259,11 @@ pub trait World {
     }
     /// K7a: position of an online non-spectator overworld player; `None` if offline, elsewhere, or spectating.
     fn player_pos(&self, player: u128) -> Option<Vec3> {
+        let _ = player;
+        None
+    }
+    /// #85: a player of this world who can be fought (online, survival or adventure), as a creature.
+    fn player_foe(&self, player: u128) -> Option<Creature> {
         let _ = player;
         None
     }

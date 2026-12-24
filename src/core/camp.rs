@@ -673,6 +673,8 @@ pub struct Runtime {
     pub shortcuts: std::collections::BTreeSet<(ColonistId, Pos)>,
     pub(crate) freed: std::collections::BTreeMap<ColonistId, super::benefits::Handoff>,
     pub(crate) totem_spent: bool,
+    /// A body's things were dropped into the world: the camp is saved this tick, or a reload would drop them again.
+    pub(crate) drops_landed: bool,
     /// EV32: whether the world may change now, and the drawn event's seed until the world applies it.
     pub politics_ready: bool,
     /// Biome and tracked blocks events filter on.
@@ -1116,6 +1118,9 @@ pub struct Camp {
     /// Where a body's things fell; haulers look there however far it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub body_piles: Vec<Pos>,
+    /// Things off bodies that have not landed yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_drops: Vec<super::corpses::PendingDrop>,
     /// Bodies in bags: out of the colony, not buried.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bagged: Vec<super::net_cells::Bagged>,
@@ -1476,6 +1481,7 @@ impl Camp {
             grave_spots: Default::default(),
             burials: Vec::new(),
             body_piles: Vec::new(),
+            pending_drops: Vec::new(),
             bagged: Vec::new(),
             wardrobe: Vec::new(),
             limbo: Vec::new(),
@@ -2018,6 +2024,10 @@ impl Camp {
             }
         }
         if !levels.is_empty() {
+            if let Some(&p) = super::mine_shaft::shaft_cells(&order.blueprint, origin, order.rot).iter().find(|&&p| self.restricted(p)) {
+                return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", super::line::coords_list(p)));
+            }
+            plot = super::mine_shaft::with_shaft(&order.blueprint, origin, order.rot, plot);
             order.reserve = Some(plot);
         }
         // The workplace being upgraded keeps its own ground: its orders sit at its origin.
@@ -3848,7 +3858,8 @@ impl Camp {
                         })
                         .flat_map(|t| t.reserved.iter().filter(|r| r.1 == item).map(|r| r.2))
                         .sum();
-                    let mut deficit = n.saturating_sub(staged_now.get(&item).copied().unwrap_or(0) + carried + incoming);
+                    let pack = super::mobs::pack::bound_for(self, staging, &item);
+                    let mut deficit = n.saturating_sub(staged_now.get(&item).copied().unwrap_or(0) + carried + incoming + pack);
                     let mut batch = 0;
                     while !networked && deficit > 0 && batch < 3 {
                         let count = deficit.min(super::jobs::HAUL_STACK);
@@ -5264,7 +5275,7 @@ impl Camp {
                 }
                 let skill = self.colonists[i].skill(Work::Doctor);
                 let mut ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
-                ctx.bed_bonus += self.tend_light(w, p);
+                ctx.bed_bonus += self.tend_light(w, p) + super::surgery::tend_room_quality(self.tend_room_cleanliness(w, p).flatten());
                 let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
                 let c = &mut self.colonists[p];
                 if p != i {
@@ -5510,7 +5521,7 @@ impl Camp {
     }
 
     /// A Take stage ran: its reservation is settled whatever it moved.
-    fn settle(&mut self, i: usize, from: Pos, item: &str, count: u32) {
+    pub(crate) fn settle(&mut self, i: usize, from: Pos, item: &str, count: u32) {
         let mut release = 0;
         if let Some(task) = self.colonists[i].task.as_mut() {
             if let Some(k) = task.reserved.iter().position(|r| r.0 == from && r.1 == item) {
@@ -5651,7 +5662,7 @@ impl Camp {
         }
         let before = c.skill(work);
         // Learning speed: whole points, and the fraction by a roll seeded from the XP so far.
-        let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp;
+        let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp * c.body.learning_mult();
         let roll = ((c.xp.0[work.index()] as u64 ^ now.wrapping_mul(0x9E37_79B9)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 54) as f32 / 1024.0;
         let n = (total.floor() as u32 + u32::from(roll < total.fract())).max(floor);
         c.xp.0[work.index()] += n;
@@ -6373,7 +6384,7 @@ impl Camp {
     }
 
     /// Jobs that need a hire or research.
-    fn permitted(&self, c: &Colonist, j: &Job) -> bool {
+    pub(super) fn permitted(&self, c: &Colonist, j: &Job) -> bool {
         if c.on_caravan.is_some() && !matches!(j.key, JobKey::PackCaravan { .. }) {
             return false;
         }
@@ -6927,15 +6938,21 @@ impl Camp {
         super::body::TendCtx { bed_bonus, self_tend: p == i, room_factor: None }
     }
 
-    /// FILTH-FL3: the infection factor of the room colonist `p` lies in (1.0 outdoors; None: not loaded).
-    pub(crate) fn tend_room_factor(&self, w: &dyn World, p: usize) -> Option<f32> {
+    /// The cleanliness of the room colonist `p` lies in (None: not loaded; Some(None): outdoors).
+    fn tend_room_cleanliness(&self, w: &dyn World, p: usize) -> Option<Option<f32>> {
         let at = block_of(w.colonist_pos(self.colonists[p].id)?);
         // A patient in a bed may read as the cell of the bed or the one above it.
         let room = [at, [at[0], at[1] + 1, at[2]]].iter().find_map(|c| self.rt.rooms.room_at(*c));
+        Some(room.map(|r| r.stats.cleanliness))
+    }
+
+    /// FILTH-FL3: the infection factor of the room colonist `p` lies in (1.0 outdoors; None: not loaded).
+    pub(crate) fn tend_room_factor(&self, w: &dyn World, p: usize) -> Option<f32> {
+        let cleanliness = self.tend_room_cleanliness(w, p)?;
         let c = &self.colonists[p];
         let in_hospital_bed = c.asleep && c.sickbed.is_some_and(|b| self.rt.medical_beds.contains(&b));
         let bed = if in_hospital_bed { super::beds::HOSPITAL_BED_INFECTION } else { 1.0 };
-        Some(bed * super::surgery::infect_room(room.map(|r| r.stats.cleanliness)))
+        Some(bed * super::surgery::infect_room(cleanliness))
     }
 
     /// Whether someone well enough doctors (hired as one, or given doctor work).

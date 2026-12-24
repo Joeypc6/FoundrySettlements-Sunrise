@@ -71,6 +71,16 @@ pub struct HitRay {
     pub direct: bool,
     /// The projectile was on fire: it burns the struck part too.
     pub burning: bool,
+    /// Share (0..=1) of the weapon's penetration this blow has: below 1 for an arrow from a half-drawn bow.
+    pub force: f32,
+}
+
+/// Blocks per tick at which an arrow pierces with its bow's full penetration: what skeletons and pillagers shoot.
+const FULL_ARROW_SPEED: f64 = 1.6;
+
+/// The share of its penetration an arrow has at `speed` blocks per tick; an unknown speed counts as full.
+pub fn arrow_force(speed: Option<f64>) -> f32 {
+    speed.filter(|s| s.is_finite() && *s > 0.0).map_or(1.0, |s| (s / FULL_ARROW_SPEED).min(1.0) as f32)
 }
 
 impl HitRay {
@@ -83,6 +93,7 @@ impl HitRay {
             cos_angle: 0.0,
             direct: false,
             burning: false,
+            force: 1.0,
         }
     }
 }
@@ -236,6 +247,35 @@ pub fn inner_organ_boxes(pose: Pose, outer: HitPart) -> Vec<PartBox> {
         return Vec::new();
     };
     layouts.iter().map(|l| organ_box(parent, pose, l)).collect()
+}
+
+/// Face parts on the front of an upright head: left-to-right and bottom-to-top shares of the head box.
+const FACE_PARTS: [(Kind, Side, [f32; 2], [f32; 2]); 4] = [
+    (Kind::Eye, Side::Left, [0.60, 0.84], [0.58, 0.74]),
+    (Kind::Eye, Side::Right, [0.16, 0.40], [0.58, 0.74]),
+    (Kind::Nose, Side::Center, [0.40, 0.60], [0.34, 0.48]),
+    (Kind::Jaw, Side::Center, [0.20, 0.80], [0.00, 0.28]),
+];
+
+/// The ear or face part a direct head hit touched on the head's surface.
+pub fn surface_part(ray: &HitRay) -> Option<HitPart> {
+    if !ray.direct || ray.part.kind != Kind::Head {
+        return None;
+    }
+    let head = humanoid_boxes(ray.pose).iter().find(|b| b.kind == Kind::Head)?;
+    let share = |axis: usize| (ray.local_entry[axis] - head.min[axis]) / (head.max[axis] - head.min[axis]);
+    let within = |v: f32, [lo, hi]: [f32; 2]| v >= lo && v <= hi;
+    let on = |axis: usize, face: f32| (ray.local_entry[axis] - face).abs() < 1e-3;
+    let (lr, bt, bf) = (share(0), share(1), share(2));
+    for (side, face) in [(Side::Left, head.max[0]), (Side::Right, head.min[0])] {
+        if on(0, face) && within(bt, [0.35, 0.65]) && within(bf, [0.30, 0.70]) {
+            return Some(HitPart::new(Kind::Ear, side));
+        }
+    }
+    if ray.pose == Pose::Prone || !on(2, head.max[2]) {
+        return None;
+    }
+    FACE_PARTS.iter().find(|f| within(lr, f.2) && within(bt, f.3)).map(|f| HitPart::new(f.0, f.1))
 }
 
 pub fn organs_along_ray(ray: &HitRay, max_depth: f32) -> Vec<(HitPart, f32)> {
@@ -428,6 +468,7 @@ fn build_hit_ray(boxes: &[PartBox], pose: Pose, l_origin: [f32; 3], l_dir: [f32;
         cos_angle,
         direct: true,
         burning: false,
+        force: 1.0,
     })
 }
 

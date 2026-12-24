@@ -12,7 +12,7 @@ pub const ZONE_REACH: f64 = 64.0;
 pub enum ZoneToolMode {
     Draw { kind: ZoneKind, first: Option<Pos> },
     Remove { pending: Option<u32> },
-    RenameStockpile { pending: Option<u32> },
+    Rename { pending: Option<u32> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,7 +53,7 @@ pub struct SyncPacket {
 pub enum ClientAction {
     ClickCorner { pos: Pos },
     ClickRemove { zone_id: Option<u32> },
-    SelectStockpile { session: u64, zone_id: Option<u32> },
+    SelectZone { session: u64, zone_id: Option<u32> },
     Rename { session: u64, camp: (String, String), zone_id: u32, name: String },
     CancelRename { session: u64 },
     Cancel,
@@ -96,8 +96,8 @@ pub fn rename_selected_zone(camp: &mut Camp, viewer: u128, expected: &(String, S
     true
 }
 
-pub fn can_select_stockpile(camp: &Camp, viewer: u128, id: u32) -> bool {
-    camp.admits(viewer) && camp.can(viewer, super::permissions::Action::ManageHuts) && camp.zones.iter().any(|zone| zone.id == id && zone.kind == ZoneKind::Stockpile)
+pub fn can_select_zone(camp: &Camp, viewer: u128, id: u32) -> bool {
+    camp.admits(viewer) && camp.can(viewer, super::permissions::Action::ManageHuts) && camp.zones.iter().any(|zone| zone.id == id)
 }
 
 pub fn snap_end(kind: ZoneKind, start: Pos, end: Pos) -> Pos {
@@ -146,6 +146,14 @@ pub fn preview_color(kind: ZoneKind, ok: bool) -> u32 {
     if ok { zone_color(kind) } else { INVALID_COLOR }
 }
 
+/// The height the see-through layer of a zone lies at: on the floor under a stockpile, else on top of its blocks.
+pub fn layer_height(kind: ZoneKind, min: Pos, max: Pos) -> f64 {
+    match kind {
+        ZoneKind::Stockpile => f64::from(min[1]) + 0.02,
+        _ => f64::from(max[1]) + 1.02,
+    }
+}
+
 pub fn claim_holds_box(claim_heart: Pos, claim_radius: i32, min: Pos, max: Pos) -> bool {
     let hc = super::claims::chunk(claim_heart);
     for [x, z] in [[min[0], min[2]], [min[0], max[2]], [max[0], min[2]], [max[0], max[2]]] {
@@ -190,7 +198,7 @@ pub fn cancel_mode(mode: ZoneToolMode) -> Option<ZoneToolMode> {
         ZoneToolMode::Draw { first: None, .. } => None,
         ZoneToolMode::Remove { pending: Some(_) } => Some(ZoneToolMode::Remove { pending: None }),
         ZoneToolMode::Remove { pending: None } => None,
-        ZoneToolMode::RenameStockpile { .. } => None,
+        ZoneToolMode::Rename { .. } => None,
     }
 }
 
@@ -361,17 +369,24 @@ mod tests {
     }
 
     #[test]
-    fn rename_selection_accepts_only_existing_stockpiles_for_managers() {
+    fn rename_selection_accepts_any_existing_zone_for_managers() {
         let mut camp = Camp::new(1, "home", [0, 64, 0]);
         let stockpile = camp.add_zone(ZoneKind::Stockpile, [0, 64, 0], [1, 64, 1]).unwrap();
         let farm = camp.add_zone(ZoneKind::Farm, [4, 64, 4], [5, 64, 5]).unwrap();
-        assert!(can_select_stockpile(&camp, 1, stockpile));
-        assert!(!can_select_stockpile(&camp, 2, stockpile));
-        assert!(!can_select_stockpile(&camp, 1, farm));
-        assert!(!can_select_stockpile(&camp, 1, u32::MAX));
+        assert!(can_select_zone(&camp, 1, stockpile));
+        assert!(can_select_zone(&camp, 1, farm));
+        assert!(!can_select_zone(&camp, 2, stockpile));
+        assert!(!can_select_zone(&camp, 1, u32::MAX));
         camp.remove_zone(stockpile);
-        assert!(!can_select_stockpile(&camp, 1, stockpile));
-        assert_eq!(cancel_mode(ZoneToolMode::RenameStockpile { pending: Some(stockpile) }), None);
+        assert!(!can_select_zone(&camp, 1, stockpile));
+        assert_eq!(cancel_mode(ZoneToolMode::Rename { pending: Some(farm) }), None);
+    }
+
+    #[test]
+    fn a_zone_layer_lies_on_the_floor_of_a_stockpile_and_on_top_of_other_zones() {
+        assert_eq!(layer_height(ZoneKind::Stockpile, [0, 64, 0], [3, 64, 3]), 64.02);
+        assert_eq!(layer_height(ZoneKind::Farm, [0, 63, 0], [3, 63, 3]), 64.02);
+        assert_eq!(layer_height(ZoneKind::Mine, [0, 50, 0], [3, 63, 3]), 64.02);
     }
 
     #[test]
