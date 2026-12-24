@@ -4751,9 +4751,26 @@ impl World for SunriseWorld<'_, '_> {
         super::animals::tame::event_herd(&mut **self.host.get_mut(), level, colony, entity, at, count, now)
     }
 
-    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: crate::core::event_registry::AnimalChange, seed: u64) -> bool {
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: crate::core::event_registry::AnimalChange, seed: u64) -> Option<u128> {
         let (level, now) = (self.level, self.time);
         super::animals::tame::event_wild(&mut **self.host.get_mut(), level, colony, near, radius, change, seed, now)
+    }
+
+    fn mad_animal(&self, uuid: u128) -> crate::core::easy_events::MadState {
+        let host = self.host.borrow();
+        super::animals::tame::mad_state(&**host, self.level, uuid)
+    }
+
+    fn calm_animal(&mut self, uuid: u128) {
+        super::animals::tame::calm(&mut **self.host.get_mut(), self.level, uuid);
+    }
+
+    fn event_falling_crate(&mut self, from: Pos) {
+        super::event_marks::falling_crate(&mut **self.host.get_mut(), self.level, from);
+    }
+
+    fn blight_mark(&mut self, at: Pos) {
+        super::event_marks::blight(&mut **self.host.get_mut(), self.level, at);
     }
 
     fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {
@@ -4804,6 +4821,10 @@ impl World for SunriseWorld<'_, '_> {
 
     fn event_run_function(&mut self, id: &str) -> bool {
         super::event_structures::queue_function(id)
+    }
+
+    fn persist_soon(&mut self) {
+        self.save_soon();
     }
 
     fn event_flood_river(&self, center: Pos, radius: i32) -> Option<Pos> {

@@ -49,6 +49,7 @@ pub mod event_structures;
 pub mod evolution;
 pub mod regions;
 mod river_flood;
+mod event_marks;
 mod lava_flow;
 // FACTIONS-EVO S2
 pub mod discovery;
@@ -274,6 +275,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     roads::register(r);
     // FIRE-F2
     fire::register(r);
+    event_marks::register(r);
     burns::register(r);
     power::register(r);
     lights::register(r);

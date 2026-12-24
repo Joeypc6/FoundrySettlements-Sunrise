@@ -44,6 +44,7 @@ pub mod building;
 pub mod burns;
 pub mod camp;
 pub mod caravan;
+pub mod caravan_battle;
 pub mod caravan_trade;
 pub mod caravan_travel;
 pub mod attack_speed;
@@ -59,6 +60,7 @@ pub mod markers;
 pub mod prison_camp;
 pub mod ransom;
 pub mod river_flood;
+pub mod social_days;
 pub mod lava_flow;
 pub mod rumour;
 pub mod turned;
@@ -302,6 +304,9 @@ mod peace_talks_tests;
 #[cfg(test)]
 #[path = "tests/river_flood_tests.rs"]
 mod river_flood_tests;
+#[cfg(test)]
+#[path = "tests/social_days_tests.rs"]
+mod social_days_tests;
 #[cfg(test)]
 #[path = "tests/lava_flow_tests.rs"]
 mod lava_flow_tests;
@@ -1850,16 +1855,33 @@ pub trait World {
         let _ = colony;
         self.spawn_event_mobs(entity, at, count, event_registry::MobDisposition::Tame)
     }
-    /// Tames into the herd, or maddens, one wild animal within `radius` of `near`; false when there is none.
-    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: event_registry::AnimalChange, seed: u64) -> bool {
+    /// Tames into the herd, or maddens, one wild animal within `radius` of `near`; its uuid, or `None` when there is none.
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: event_registry::AnimalChange, seed: u64) -> Option<u128> {
         let _ = (colony, near, radius, change, seed);
-        false
+        None
+    }
+    fn mad_animal(&self, uuid: u128) -> easy_events::MadState {
+        let _ = uuid;
+        easy_events::MadState::Unloaded
+    }
+    fn calm_animal(&mut self, uuid: u128) {
+        let _ = uuid;
+    }
+    /// A crate seen falling from `from`; the barrel itself is placed by `event_crate` once it is down.
+    fn event_falling_crate(&mut self, from: Pos) {
+        let _ = from;
+    }
+    /// Marks a blighted crop for players to see.
+    fn blight_mark(&mut self, at: Pos) {
+        let _ = at;
     }
     /// Spawns event items at `at` from `loot_table` or `item` (with optional `count` and sky `crates`); how many stacks dropped.
     fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {
         let _ = (at, loot_table, item, count, crates);
         0
     }
+    /// Has this pass's mod state and world changes saved on the next tick.
+    fn persist_soon(&mut self) {}
     /// The nearest river-biome water surface block within `radius` of `center`.
     fn event_flood_river(&self, _center: Pos, _radius: i32) -> Option<Pos> {
         None

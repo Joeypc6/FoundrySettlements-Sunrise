@@ -1,5 +1,6 @@
 use super::*;
 use crate::core::body::Damage;
+use crate::core::caravan_battle;
 use crate::core::caravan::*;
 use crate::core::caravan_travel::{self, HOUR, REPORTS_KEPT};
 use crate::core::screens::{Live, Screen};
@@ -735,4 +736,138 @@ fn a_member_away_with_a_caravan_stays_on_the_roster() {
     let at_warden = Some(crate::core::mind::Target::Colonist(warden.0));
     assert!(!camp.start_break(i, &mut m, kind, kind.tier(), at_warden, crate::core::mind::Cause::Debug, 10));
     assert!(camp.index(away).is_some());
+}
+
+/// Walks a lone party hour by hour until it is caught, with a player waiting on the road when `watch`.
+fn caught_on_the_road(watch: bool) -> (Camp, Mock, CaravanId, u64) {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    for c in &mut camp.colonists {
+        c.set_skill(Work::Guard, 10);
+    }
+    let members = vec![camp.colonists[0].id, camp.colonists[1].id];
+    let id = set_out(&mut camp, members, ExpeditionKind::Scout, 20_000);
+    camp.caravan_mut(id).unwrap().cargo.insert("minecraft:stick".into(), 3);
+    camp.rt.rules.caravan_ambush_chance_percent = 500;
+    for hour in 1..150 {
+        let now = hour * HOUR;
+        m.time = now;
+        caravan_travel::lead(&mut camp, &mut m, now);
+        m.watcher = watch.then(|| caravan_battle::road_spot(camp.caravan(id).unwrap(), now));
+        caravan_travel::tick(&mut camp, &m, now);
+        if ambushes(&camp, id, CaravanEventKind::Ambush) > 0 {
+            camp.rt.rules.caravan_ambush_chance_percent = 0;
+            return (camp, m, id, now);
+        }
+    }
+    panic!("never ambushed");
+}
+
+fn ambushes(camp: &Camp, id: CaravanId, kind: CaravanEventKind) -> usize {
+    camp.caravan(id).unwrap().log.iter().filter(|e| e.kind == kind).count()
+}
+
+fn battle(camp: &Camp, id: CaravanId) -> caravan_battle::Battle {
+    camp.caravan(id).unwrap().trip.battle.clone().unwrap()
+}
+
+fn marked(camp: &Camp) -> bool {
+    camp.trade.events.markers.iter().any(|x| x.id.starts_with("caravan-battle-"))
+}
+
+#[test]
+fn an_ambush_nobody_watches_is_fought_off_the_map_and_leaves_no_site() {
+    let (mut camp, mut m, id, caught) = caught_on_the_road(false);
+    for hour in 0..48 {
+        let now = caught + hour * HOUR;
+        caravan_travel::tick(&mut camp, &m, now);
+        caravan_travel::lead(&mut camp, &mut m, now);
+        if camp.caravan(id).unwrap().trip.battle.is_none() {
+            break;
+        }
+    }
+    let car = camp.caravan(id).unwrap();
+    assert!(car.trip.battle.is_none() && car.trip.ambush.is_none());
+    assert_eq!(ambushes(&camp, id, CaravanEventKind::AmbushWon), 1);
+    assert_eq!(m.raid.next, 0, "nothing was spawned");
+    assert!(!marked(&camp) && m.held_chunks.is_empty() && m.pos.is_empty());
+}
+
+#[test]
+fn a_watched_ambush_is_fought_on_a_temporary_site_and_won_once_over_a_reload() {
+    let (mut camp, mut m, id, now) = caught_on_the_road(true);
+    caravan_travel::lead(&mut camp, &mut m, now);
+    let fight = battle(&camp, id);
+    let post = fight.post.unwrap();
+    assert!(fight.live && (2..=4).contains(&fight.foes.len()));
+    assert_eq!(m.pos.len(), 2, "both members stand at the site");
+    assert!(m.pos.values().all(|p| (p[0] - f64::from(post[0])).abs() <= 3.0));
+    assert!(m.held_chunks.contains(&crate::core::claims::chunk(post)));
+    assert!(marked(&camp));
+    caravan_travel::tick(&mut camp, &m, now + 2 * HOUR);
+    assert!(camp.caravan(id).unwrap().trip.ambush.is_some(), "no dice while the fight is live");
+
+    let mut camp = crate::core::camp::decode(&crate::core::camp::encode(&camp)).unwrap();
+    camp.rt.stockpiles = vec![STOCK];
+    camp.rt.rules.caravan_ambush_chance_percent = 0;
+    caravan_travel::lead(&mut camp, &mut m, now + 2 * HOUR);
+    assert_eq!(battle(&camp, id).foes, fight.foes);
+    assert_eq!(m.raid.raiders.len(), fight.foes.len(), "nobody new after the reload");
+
+    for &foe in &fight.foes {
+        assert!(crate::core::raid_fate::died(&mut camp, foe, caravan_battle::FOE, None, now));
+        assert!(!crate::core::raid_fate::died(&mut camp, foe, caravan_battle::FOE, None, now));
+    }
+    caravan_travel::lead(&mut camp, &mut m, now + 2 * HOUR + 20);
+    caravan_travel::lead(&mut camp, &mut m, now + 2 * HOUR + 40);
+    assert_eq!(ambushes(&camp, id, CaravanEventKind::AmbushWon), 1);
+    assert!(camp.caravan(id).unwrap().trip.battle.is_none());
+    assert!(!marked(&camp) && m.held_chunks.is_empty() && m.pos.is_empty());
+
+    come_home(&mut camp, &mut m, id);
+    assert_eq!(camp.caravan(id).unwrap().state, CaravanState::Returned);
+    assert_eq!(m.pos.len(), 2);
+    assert_eq!(m.containers[&STOCK].get("minecraft:stick").copied(), Some(3));
+}
+
+#[test]
+fn a_fight_left_behind_goes_off_the_map_and_one_that_drags_stays_there() {
+    let (mut camp, mut m, id, now) = caught_on_the_road(true);
+    caravan_travel::lead(&mut camp, &mut m, now);
+    let first = battle(&camp, id);
+
+    m.watcher = None;
+    caravan_travel::lead(&mut camp, &mut m, now + 20);
+    let away = battle(&camp, id);
+    assert!(!away.live && away.post.is_none());
+    assert_eq!(usize::from(away.left), first.foes.len());
+    assert_eq!(m.raid.removed, first.foes);
+    assert!(m.pos.is_empty() && m.held_chunks.is_empty());
+
+    m.watcher = Some(first.at);
+    caravan_travel::lead(&mut camp, &mut m, now + 40);
+    let back = battle(&camp, id);
+    assert!(back.live && back.foes.len() == first.foes.len() && back.foes != first.foes);
+
+    let late = now + 40 + caravan_battle::LIVE_LIMIT;
+    caravan_travel::lead(&mut camp, &mut m, late);
+    caravan_travel::lead(&mut camp, &mut m, late + 20);
+    let closed = battle(&camp, id);
+    assert!(closed.closed && !closed.live && m.pos.is_empty());
+    for day in 1..4 {
+        caravan_travel::tick(&mut camp, &m, late + day * 24 * HOUR);
+    }
+    caravan_travel::lead(&mut camp, &mut m, late + 72 * HOUR);
+    assert!(camp.caravan(id).unwrap().trip.ambush.is_none(), "the ambush ends");
+    assert!(camp.caravan(id).unwrap().trip.battle.is_none() && !marked(&camp));
+}
+
+#[test]
+fn members_at_the_site_fight_the_attackers() {
+    let (mut camp, mut m, id, now) = caught_on_the_road(true);
+    caravan_travel::lead(&mut camp, &mut m, now);
+    assert!(!m.creatures.is_empty());
+    assert!(run(&mut camp, &mut m, 900, |_, m| m.creatures.is_empty()));
+    assert!(camp.caravan_battle_post(0).is_some() || camp.caravan(id).unwrap().trip.ambush.is_none());
 }
