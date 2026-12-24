@@ -62,6 +62,22 @@ fn the_pack_goes_before_better_medicine_in_stock() {
 }
 
 #[test]
+fn each_medicine_tier_is_used_up_and_tends_better_than_the_one_below() {
+    let tend = |item: &str| {
+        let mut m = Mock::default();
+        let (mut camp, doctor) = wounded(&mut m);
+        camp.set_default_medicine_policy("colonist", crate::core::medical_policy::MedicinePolicy::Advanced);
+        add(m.cargo.entry(doctor).or_default(), item, 1);
+        assert!(run(&mut camp, &mut m, 2000, |c, _| c.colonists[1].body.needing_tend().is_empty()), "{item}: {}", camp.colonists[0].status);
+        assert_eq!(total(&m, item), 0, "{item}");
+        let torso = camp.colonists[1].body.find(Kind::Torso, Side::Center).unwrap();
+        camp.colonists[1].body.parts[torso].injuries[0].tended.unwrap()
+    };
+    let [herbal, medicine, advanced] = [HERBAL_MEDICINE, INDUSTRIAL_MEDICINE, ADVANCED_MEDICINE].map(tend);
+    assert!(herbal < medicine && medicine < advanced, "{herbal} {medicine} {advanced}");
+}
+
+#[test]
 fn the_best_medicine_of_a_pack_is_a_foundry_one() {
     let mut pack = Counts::from([("minecraft:golden_apple".to_owned(), 1), (ADVANCED_MEDICINE.to_owned(), 0)]);
     assert_eq!(super::super::medicine_pack::best_pack_medicine(&pack), None);
