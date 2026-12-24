@@ -5109,7 +5109,7 @@
   "status.foundry_settlements.why_no_cable": "oraya kablo döşenemez",
   "message.foundry_settlements.cable_missing": "İnşaatçıların yollara kablo döşemek için altyapı kablosuna ihtiyacı var.",
   "message.foundry_settlements.cable_no_way": "%s konumundaki terminale kablo döşemek için güvenli bir yol yok.",
-  "guide.foundry_settlements.network.7": "Ağa Bağlı Koloni araştırılınca inşaatçılar depodaki kabloyu yollarının bir blok altına gömer ve her Bina Terminali'nin altındaki zemine bir kol çeker. İnşa edilmiş bloklara, sandıklara, suya, lava, yasak bölgelere ve başka kolonilere dokunmazlar.",
+  "guide.foundry_settlements.network.7": "Ağa Bağlı Koloni araştırılınca inşaatçılar depodaki kabloyu yollarının bir blok altına gömer ve her Bina Terminali'nin altındaki zemine bir kol çeker. Kol, temelin içinden dümdüz aşağı inebilir. Diğer inşa edilmiş bloklara, sandıklara, suya, lava, yasak bölgelere ve başka kolonilere dokunmazlar.",
   "guide.foundry_settlements.network.8": "Çalışan bir terminali olan kulübedeki işçiler önce ağdan alır ve ürünlerini oraya koyar; bu kulübelerin taşıyıcıya ihtiyacı olmaz. Stok sayfası ağdaki eşyaları bir kez sayar.",
   "guide.foundry_settlements.pens": "Ağıllar",
   "guide.foundry_settlements.pens.0": "Ağıl bir otlak bölgesidir. Onu bölge aletiyle işaretle.",
