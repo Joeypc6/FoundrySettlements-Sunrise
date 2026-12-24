@@ -227,3 +227,69 @@ fn a_wound_hurts_more_in_the_eye_hand_and_trunk_than_in_a_leg() {
     assert!(pain(Kind::Torso, Side::Center) > leg);
     assert!((leg - 0.05).abs() < 1e-6);
 }
+
+#[test]
+fn every_vanilla_weapon_and_tool_has_a_profile() {
+    let mut profiles = crate::core::weapon_profiles::Registry::default();
+    for (name, json) in [
+        (
+            "vanilla_melee_cut",
+            include_str!(
+                "../../../data/foundry_settlements/foundry_weapons/vanilla_melee_cut.json"
+            ),
+        ),
+        (
+            "vanilla_melee_stab",
+            include_str!(
+                "../../../data/foundry_settlements/foundry_weapons/vanilla_melee_stab.json"
+            ),
+        ),
+        (
+            "vanilla_melee_blunt",
+            include_str!(
+                "../../../data/foundry_settlements/foundry_weapons/vanilla_melee_blunt.json"
+            ),
+        ),
+        (
+            "vanilla_ranged_stab",
+            include_str!(
+                "../../../data/foundry_settlements/foundry_weapons/vanilla_ranged_stab.json"
+            ),
+        ),
+    ] {
+        profiles
+            .insert_json(&format!("foundry_settlements:{name}"), json, |_| true)
+            .unwrap();
+    }
+    profiles
+        .insert_bindings_json(include_str!(
+            "../../../data/foundry_settlements/foundry_weapon_bindings/vanilla.json"
+        ))
+        .unwrap();
+    let mut items = vec![
+        "bow".to_owned(),
+        "crossbow".into(),
+        "trident".into(),
+        "mace".into(),
+    ];
+    for material in [
+        "wooden",
+        "stone",
+        "copper",
+        "iron",
+        "golden",
+        "diamond",
+        "netherite",
+    ] {
+        for kind in ["sword", "axe", "pickaxe", "shovel", "hoe", "spear"] {
+            items.push(format!("{material}_{kind}"));
+        }
+    }
+    for item in items {
+        let id = format!("minecraft:{item}");
+        assert!(
+            profiles.raw_profile_for_item(&id).is_some(),
+            "{id} has no weapon profile"
+        );
+    }
+}
