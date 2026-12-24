@@ -545,3 +545,19 @@ fn the_miner_unloads_into_the_hut_chest_and_a_hauler_empties_it() {
         == Some(&32)));
     assert_eq!(total(&m, "minecraft:dirt"), 32);
 }
+
+#[test]
+fn a_miner_with_a_full_pack_unloads_into_the_hut_chest_before_digging_on() {
+    let (mut camp, mut m, _) = setup(1, 1);
+    supplies(&mut m);
+    let wp = camp.workplaces[0].id;
+    let miner = camp.colonists[0].id;
+    camp.hire_at(miner, wp).unwrap();
+    let chest = mine_site::chests(&camp, &m, &camp.workplaces[0])[0];
+    add(m.cargo.entry(miner).or_default(), "minecraft:dirt", 32);
+    m.free_slots.insert(miner, 0);
+    assert!(run(&mut camp, &mut m, 4_000, |_, m| m.containers[&chest]
+        .get("minecraft:dirt")
+        == Some(&32)));
+    assert_eq!(total(&m, "minecraft:dirt"), 32);
+}
