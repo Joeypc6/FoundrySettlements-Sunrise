@@ -35,6 +35,7 @@ pub mod bow_identity;
 mod limp;
 pub mod citizens;
 pub mod wound_wire;
+mod wound_debug;
 mod wound_face;
 mod wound_layers;
 mod wound_render;
