@@ -13,6 +13,7 @@ SHADE = {"up": 1.0, "down": 0.5, "north": 0.8, "south": 0.8, "west": 0.6, "east"
 HANDHELD = {
     "third_person": ((0, -90, 55), (0, 4.0, 0.5), 0.85),
     "first_person": ((0, -90, 25), (1.13, 3.2, 1.13), 0.68),
+    "bow": ((-80, 260, -40), (-1, -2, 2.5), 0.9),
 }
 
 
@@ -91,6 +92,7 @@ class Scene:
             faces = {}
             for side, face in part["faces"].items():
                 u0, v0, u1, v1 = face.get("uv", default[side])
+                assert all(-1e-6 <= v <= 16 + 1e-6 for v in (u0, v0, u1, v1)), f"{side} of {part['from']} reads outside its texture"
                 corners = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
                 steps = face.get("rotation", 0) // 90
                 corners = [corners[(i - steps) % 4] for i in range(4)]
@@ -109,8 +111,8 @@ class Scene:
             }
             self.box(matrix, (x, 15 - y, 7.5), (x + 1, 16 - y, 8.5), {side: (image, flat) for side, shown in open_to.items() if shown})
 
-    def citizen(self, model, image, poses, held=None):
-        """A citizen from `citizen_models.json`; `poses` turns parts about x (degrees), `held` is its right hand's sprite."""
+    def citizen(self, model, image, poses, held=None, grip="third_person"):
+        """A citizen from `citizen_models.json`; `poses` turns parts about x (degrees), `held` is its right hand's sprite, in the `grip` pose."""
         root = scale(1, -1, -1)
         matrices = []
         height, width = image.shape[:2]
@@ -132,7 +134,7 @@ class Scene:
                 self.cube(matrix, low, high, rects, image, cube["mirror"], width, height)
             if held is not None and part["name"] == "right_arm":
                 hand = matrix @ turn("x", -90) @ turn("y", 180) @ shift(1, 2, -10)
-                self.item(held, hand @ display("third_person"))
+                self.item(held, hand @ display(grip))
 
     def cube(self, matrix, low, high, rects, image, mirror, width, height):
         (x0, y0, z0), (x1, y1, z1) = low, high
@@ -195,7 +197,7 @@ class Scene:
 
 
 def display(kind):
-    """A vanilla display transform of `item/handheld`, for a sprite in 0..16 space."""
+    """A display transform of vanilla's `item/handheld` (or its `item/bow`), for a sprite in 0..16 space."""
     (rx, ry, rz), offset, size = HANDHELD[kind]
     return shift(*offset) @ turn("x", rx) @ turn("y", ry) @ turn("z", rz) @ scale(size) @ shift(-8, -8, -8)
 

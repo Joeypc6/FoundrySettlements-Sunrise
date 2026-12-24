@@ -87,7 +87,13 @@
       ],
       "faces": {
         "north": {
-          "texture": "#soul"
+          "texture": "#soul",
+          "uv": [
+            4.4,
+            5.8,
+            11.6,
+            10.2
+          ]
         },
         "south": {
           "texture": "#soul"

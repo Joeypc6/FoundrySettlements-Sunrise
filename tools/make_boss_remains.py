@@ -120,6 +120,9 @@ def mirrored(parts):
 def dragon():
     """A horned skull with its jaw on the ground, facing north."""
     tooth = lambda x, z: box((x, 1.6, z), (x + 0.8, 3.2, z + 0.8), "#tooth", "#tooth")
+    # The horn's end leaves the block, so its long faces name their own texels.
+    tip = {name: {"texture": key, "uv": uv} for name, key, uv in (
+        ("up", "#top", [3.5, 12, 5, 16]), ("down", "#bone", [3.5, 0, 5, 4]), ("west", "#bone", [12, 4.6, 16, 6.1]), ("east", "#bone", [0, 4.6, 4, 6.1]))}
     return [
         box((5.2, 0, 1.5), (10.8, 1.6, 11)),
         box((5, 3.2, 1), (11, 6, 8)),
@@ -135,7 +138,7 @@ def dragon():
         box((4.2, 4.8, 7.8), (6, 6.4, 8.1), "#shadow", "#shadow"),
         box((3, 7, 8), (5, 8.2, 13)),
         box((3.2, 8, 9.5), (5.4, 10.2, 14), turn=("x", -22.5, (4.3, 9, 10))),
-        box((3.5, 9.9, 13), (5, 11.4, 17), turn=("x", -45, (4.3, 10.6, 13.4))),
+        box((3.5, 9.9, 13), (5, 11.4, 17), turn=("x", -45, (4.3, 10.6, 13.4)), **tip),
     ])
 
 
@@ -159,7 +162,7 @@ def warden():
     return [
         box((3, 0, 6), (13, 4.5, 15), **skin),
         box((4, 4.5, 7.5), (12, 7, 14), **skin),
-        box((4.4, 1.2, 5.7), (11.6, 5.6, 6.1), "#soul", "#soul"),
+        box((4.4, 1.2, 5.7), (11.6, 5.6, 6.1), "#soul", "#soul", north={"texture": "#soul", "uv": [4.4, 5.8, 11.6, 10.2]}),
         box((4.5, 5.5, 3.4), (11.5, 10, 8.4), **skin),
         box((5.6, 6.6, 3.1), (10.4, 7.6, 3.5), "#shadow", "#shadow"),
     ] + mirrored([
