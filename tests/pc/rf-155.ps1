@@ -39,7 +39,8 @@ Say 'foundry found Rf' | Out-Null
 # The multimeter draws from a charged LV battery in the inventory; not the held slot, which Meter overwrites.
 Cmd 'item replace entity @s hotbar.8 with foundry_settlements:battery_lv[foundry_settlements:battery={eu:100000L,stamp:0L}]' | Out-Null
 
-Cmd 'setblock -1 100 0 powah:furnator_starter' | Out-Null
+# Basic, not starter: the starter's 15 RF/t is 2.8 EU/t, less than the freezer alone draws.
+Cmd 'setblock -1 100 0 powah:furnator_basic' | Out-Null
 Cmd 'setblock 0 100 0 foundry_settlements:rf_converter[facing=east]' | Out-Null
 Cmd 'fill 1 100 0 2 100 0 foundry_settlements:tin_cable_1x' | Out-Null
 Cmd 'setblock 3 100 0 foundry_settlements:electric_freezer' | Out-Null
@@ -101,10 +102,10 @@ Ctl wait 100 | Out-Null
 $line = Readout
 Note $line
 $checks['rule off disables it'] = $line -match 'disabled'
-$checks['grid goes dark without it'] = Is-Block '2 100 1' 'foundry_settlements:electric_light[lit=false]'
+# The lamp spends its own charge first, and the rule change reloads the data packs.
+$checks['grid goes dark without it'] = Wait-Until { Is-Block '2 100 1' 'foundry_settlements:electric_light[lit=false]' } 600 20
 Note (Say 'foundry config power_rf_converter true')
-Ctl wait 100 | Out-Null
-$checks['back on'] = Is-Block '2 100 1' 'foundry_settlements:electric_light[lit=true]'
+$checks['back on'] = $checks['grid goes dark without it'] -and (Wait-Until { Is-Block '2 100 1' 'foundry_settlements:electric_light[lit=true]' } 600 20)
 
 foreach ($k in $checks.Keys) { Note ("RF $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)
