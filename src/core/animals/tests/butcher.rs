@@ -453,3 +453,24 @@ fn a_changed_limit_is_there_when_the_window_is_opened_again() {
     );
     assert_eq!(rows(&camp), after, "closing changes nothing");
 }
+
+#[test]
+fn a_player_without_hut_rights_cannot_change_a_bill() {
+    use crate::core::permissions::Rank;
+    use crate::core::screens::{Click, Screen};
+    use crate::engine::{screens::run_click, state::State};
+    const FRIEND: u128 = 77;
+    let (mut camp, _) = camp_with_cook(5);
+    camp.permissions.set_rank(FRIEND, Rank::Friend);
+    let key = (camp.owner, camp.name.clone());
+    let (screen, owner) = (Screen::Butcher(camp.center), camp.owner);
+    let mut state = State::default();
+    state.camps.push(camp);
+    for click in [Click::ButcherBill { limit: true }, Click::ButcherStockBill { bones: false, limit: false }] {
+        let before = state.camps[0].butcher_bills.clone();
+        run_click(&mut state, FRIEND, &key, screen, &click, false, &|_: &str, _: &str, _: u8| None);
+        assert_eq!(state.camps[0].butcher_bills, before, "a Friend looks, but does not manage");
+        run_click(&mut state, owner, &key, screen, &click, false, &|_: &str, _: &str, _: u8| None);
+        assert_ne!(state.camps[0].butcher_bills, before);
+    }
+}
