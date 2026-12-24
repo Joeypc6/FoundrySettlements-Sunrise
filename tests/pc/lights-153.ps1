@@ -118,7 +118,7 @@ function Extras-Toggle($picture) {
     Ctl options video | Out-Null
     Ctl sleep 1 | Out-Null
     Press '^Video\+'
-    Press '^Quality$'
+    if (@(Widgets '^Quality$')[0].enabled) { Press '^Quality$' }  # the screen reopens on its last tab
     Ctl click-at 400 114 | Out-Null
     Ctl sleep 1 | Out-Null
     Shot "38-video-plus-$picture"
