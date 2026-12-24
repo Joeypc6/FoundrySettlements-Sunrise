@@ -5110,5 +5110,17 @@
   "message.foundry_settlements.cable_missing": "The builders need infrastructure cable to wire the roads.",
   "message.foundry_settlements.cable_no_way": "No safe way to lay cable to the terminal at %s.",
   "guide.foundry_settlements.network.7": "Once Networked Colony is researched, builders bury cable from stock one block under your roads and branch it to the floor under every Building Terminal. They leave built blocks, containers, water, lava, restricted zones and other colonies alone.",
-  "guide.foundry_settlements.network.8": "Workers in a hut with a working terminal take from the network first and store their products in it, so those huts need no hauler. The Stock page counts network items once."
+  "guide.foundry_settlements.network.8": "Workers in a hut with a working terminal take from the network first and store their products in it, so those huts need no hauler. The Stock page counts network items once.",
+  "guide.foundry_settlements.pens": "Pens",
+  "guide.foundry_settlements.pens.0": "A pen is a pasture zone. Mark one with the zone tool.",
+  "guide.foundry_settlements.pens.1": "Handlers rope farm animals that left their pen and lead them back.",
+  "guide.foundry_settlements.pens.2": "In the colony window, open Animals, then Pens, to choose which kinds live there. With none chosen, any may.",
+  "guide.foundry_settlements.pens.3": "Set Most adults to have the oldest extra adults marked for slaughter. Zero means no limit.",
+  "guide.foundry_settlements.pens.4": "Young animals and bonded animals are never marked this way.",
+  "guide.foundry_settlements.training": "Training",
+  "guide.foundry_settlements.training.0": "Open a tamed animal in the Animals window to train Obedience, Release, Rescue or Haul.",
+  "guide.foundry_settlements.training.1": "A handler gives one food for each try. Each animal gets at most one try every 5 minutes.",
+  "guide.foundry_settlements.training.2": "A higher Handling skill helps, wild kinds learn slower, and a bonded trainer succeeds far more often.",
+  "guide.foundry_settlements.training.3": "Release, Rescue and Haul need Obedience first, and not every animal can learn them.",
+  "guide.foundry_settlements.training.4": "Without new lessons an animal forgets a step every 6 to 12 days. Farm animals that live in pens never forget."
 }

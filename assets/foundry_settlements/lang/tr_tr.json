@@ -5110,5 +5110,17 @@
   "message.foundry_settlements.cable_missing": "İnşaatçıların yollara kablo döşemek için altyapı kablosuna ihtiyacı var.",
   "message.foundry_settlements.cable_no_way": "%s konumundaki terminale kablo döşemek için güvenli bir yol yok.",
   "guide.foundry_settlements.network.7": "Ağa Bağlı Koloni araştırılınca inşaatçılar depodaki kabloyu yollarının bir blok altına gömer ve her Bina Terminali'nin altındaki zemine bir kol çeker. İnşa edilmiş bloklara, sandıklara, suya, lava, yasak bölgelere ve başka kolonilere dokunmazlar.",
-  "guide.foundry_settlements.network.8": "Çalışan bir terminali olan kulübedeki işçiler önce ağdan alır ve ürünlerini oraya koyar; bu kulübelerin taşıyıcıya ihtiyacı olmaz. Stok sayfası ağdaki eşyaları bir kez sayar."
+  "guide.foundry_settlements.network.8": "Çalışan bir terminali olan kulübedeki işçiler önce ağdan alır ve ürünlerini oraya koyar; bu kulübelerin taşıyıcıya ihtiyacı olmaz. Stok sayfası ağdaki eşyaları bir kez sayar.",
+  "guide.foundry_settlements.pens": "Ağıllar",
+  "guide.foundry_settlements.pens.0": "Ağıl bir otlak bölgesidir. Onu bölge aletiyle işaretle.",
+  "guide.foundry_settlements.pens.1": "Hayvan bakıcıları ağıldan çıkan çiftlik hayvanlarını iple bağlayıp geri götürür.",
+  "guide.foundry_settlements.pens.2": "Koloni penceresinde Hayvanlar'ı, sonra Ağıllar'ı açıp orada hangi türlerin yaşayacağını seç. Seçim yoksa her tür olabilir.",
+  "guide.foundry_settlements.pens.3": "En fazla yetişkin ayarlanırsa fazla olan en yaşlı yetişkinler kesim için işaretlenir. Sıfır sınır yok demektir.",
+  "guide.foundry_settlements.pens.4": "Yavrular ve bağlanmış hayvanlar bu şekilde asla işaretlenmez.",
+  "guide.foundry_settlements.training": "Eğitim",
+  "guide.foundry_settlements.training.0": "İtaat, Hedefe salma, Kurtarma veya Taşıma öğretmek için Hayvanlar penceresinde evcil bir hayvanı aç.",
+  "guide.foundry_settlements.training.1": "Hayvan bakıcısı her denemede bir yiyecek verir. Her hayvana en fazla 5 dakikada bir deneme yapılır.",
+  "guide.foundry_settlements.training.2": "Yüksek hayvan bakma becerisi işe yarar, vahşi türler daha yavaş öğrenir ve hayvana bağlı eğitmen çok daha sık başarır.",
+  "guide.foundry_settlements.training.3": "Hedefe salma, Kurtarma ve Taşıma için önce İtaat gerekir; her hayvan bunları öğrenemez.",
+  "guide.foundry_settlements.training.4": "Yeni ders olmazsa hayvan 6 ila 12 günde bir adım unutur. Ağılda yaşayan çiftlik hayvanları hiç unutmaz."
 }

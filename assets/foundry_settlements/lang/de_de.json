@@ -5110,5 +5110,17 @@
   "message.foundry_settlements.cable_missing": "Die Baumeister brauchen Infrastrukturkabel, um die Straßen zu verkabeln.",
   "message.foundry_settlements.cable_no_way": "Zum Terminal bei %s lässt sich kein Kabel sicher verlegen.",
   "guide.foundry_settlements.network.7": "Ist die Vernetzte Kolonie erforscht, vergraben Baumeister Kabel aus dem Lager einen Block unter deinen Straßen und zweigen es zum Boden unter jedem Gebäudeterminal ab. Verbaute Blöcke, Behälter, Wasser, Lava, Sperrzonen und fremde Kolonien bleiben unberührt.",
-  "guide.foundry_settlements.network.8": "Arbeiter einer Hütte mit funktionierendem Terminal holen zuerst aus dem Netz und lagern ihre Erzeugnisse dort ein, so dass diese Hütten keinen Träger brauchen. Die Bestandsseite zählt Netzgegenstände einmal."
+  "guide.foundry_settlements.network.8": "Arbeiter einer Hütte mit funktionierendem Terminal holen zuerst aus dem Netz und lagern ihre Erzeugnisse dort ein, so dass diese Hütten keinen Träger brauchen. Die Bestandsseite zählt Netzgegenstände einmal.",
+  "guide.foundry_settlements.pens": "Gehege",
+  "guide.foundry_settlements.pens.0": "Ein Gehege ist eine Weidezone. Markiere sie mit dem Zonenwerkzeug.",
+  "guide.foundry_settlements.pens.1": "Tierpfleger nehmen Nutztiere an die Leine, die ihr Gehege verlassen haben, und führen sie zurück.",
+  "guide.foundry_settlements.pens.2": "Öffne im Koloniefenster Tiere und dann Gehege, um die Tierarten dort zu wählen. Ohne Wahl darf jede Art hinein.",
+  "guide.foundry_settlements.pens.3": "Mit Höchstzahl Erwachsene werden die ältesten überzähligen Erwachsenen zum Schlachten markiert. Null heißt ohne Grenze.",
+  "guide.foundry_settlements.pens.4": "Junge Tiere und gebundene Tiere werden so nie markiert.",
+  "guide.foundry_settlements.training": "Abrichten",
+  "guide.foundry_settlements.training.0": "Öffne ein gezähmtes Tier im Tierfenster, um Gehorsam, Angriff, Rettung oder Tragen zu üben.",
+  "guide.foundry_settlements.training.1": "Ein Tierpfleger gibt für jeden Versuch ein Futter. Jedes Tier bekommt höchstens alle 5 Minuten einen Versuch.",
+  "guide.foundry_settlements.training.2": "Höheres Geschick im Umgang hilft, wilde Arten lernen langsamer und ein gebundener Ausbilder hat viel öfter Erfolg.",
+  "guide.foundry_settlements.training.3": "Angriff, Rettung und Tragen brauchen zuerst Gehorsam, und nicht jedes Tier kann sie lernen.",
+  "guide.foundry_settlements.training.4": "Ohne neue Übung vergisst ein Tier alle 6 bis 12 Tage eine Stufe. Nutztiere in Gehegen vergessen nichts."
 }
