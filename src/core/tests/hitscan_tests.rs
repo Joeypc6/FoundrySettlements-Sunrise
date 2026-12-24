@@ -684,7 +684,7 @@ fn a_direct_head_hit_reaches_eyes_nose_jaw_and_ears() {
     assert_eq!(surface_part(&from_behind), None);
     let mut body = Body::new();
     let lost = body.find(Kind::Eye, Side::Left).unwrap();
-    body.parts[lost].state = State::Missing;
+    body.force_state(lost, State::Missing);
     let eye = resolve_ray_hit([0.09, 1.76, 2.0], [0.0, 0.0, -1.0], MELEE_MAX_REACH, tf);
     let res = body_armour::apply_hit(&mut body, &mut Rng::new(3), &ray_hit("minecraft:player_attack", Some("minecraft:stick"), 1.0, eye), None);
     assert_eq!(res.blows[0].part, body.find(Kind::Head, Side::Center).unwrap());
