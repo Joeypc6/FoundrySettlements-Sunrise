@@ -3260,8 +3260,8 @@ impl Camp {
                 }
             }
         }
-        // Staging containers and machines are not stock for others to draw on.
-        stockpiles.retain(|p| !self.is_open_staging(*p) && !self.machines.iter().any(|m| m.at == *p));
+        // Staging containers, machines and views of other containers are not stock for others to draw on.
+        stockpiles.retain(|p| !self.is_open_staging(*p) && !self.machines.iter().any(|m| m.at == *p) && !w.block_in_tag(*p, super::colony_chests::STOCK_VIEW));
         self.rt.stockpiles = stockpiles;
         let wanted = super::event_ground::wanted_blocks(&self.event_registry());
         let mut seen = std::collections::BTreeSet::new();

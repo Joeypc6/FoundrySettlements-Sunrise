@@ -566,6 +566,33 @@ fn the_packs_chests_and_drawers_are_colony_storage() {
     {
         assert!(listed.contains(&block.block), "{}", block.block);
     }
-    // A compacting drawer answers with one stock in three forms, so it is not counted as three stocks.
-    assert!(!listed.iter().any(|id| id.contains("compacting")));
+    // A compacting drawer is storage only because its three forms count as one stock.
+    assert!(listed.contains(&"storagedrawers:compacting_drawers_3"));
+    assert!(tag_ids(include_str!("../../../data/foundry_settlements/tags/block/shared_stock.json"))
+        .contains(&"storagedrawers:compacting_drawers_3".to_owned()));
+}
+
+fn tag_ids(text: &str) -> Vec<String> {
+    let tag: Value = serde_json::from_str(text).unwrap();
+    tag["values"].as_array().unwrap().iter().map(|entry| entry["id"].as_str().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn a_drawer_controller_in_a_stockpile_zone_is_not_stock_of_its_own() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    let [drawer, controller, slave] = [[9, 64, 9], [11, 64, 11], [9, 64, 11]];
+    let views = tag_ids(include_str!("../../../data/foundry_settlements/tags/block/stock_view.json"));
+    for id in &views {
+        m.block_tags.insert((id.clone(), crate::core::colony_chests::STOCK_VIEW.into()));
+    }
+    let blocks = [(drawer, "storagedrawers:oak_full_drawers_1"), (controller, "storagedrawers:controller"), (slave, "storagedrawers:controller_slave")];
+    for (p, id) in blocks {
+        m.blocks.insert(p, BlockView::Block { id: id.into(), mature: false });
+        m.containers.insert(p, [(IRON.to_owned(), 5)].into_iter().collect());
+    }
+    camp.scan(&m);
+    assert!(camp.rt.stockpiles.contains(&drawer), "the drawer itself is still used");
+    assert!(!camp.rt.stockpiles.contains(&controller) && !camp.rt.stockpiles.contains(&slave));
+    assert_eq!(camp.stock(&m, IRON), 5, "one drawer's items, not three views of them");
 }

@@ -79,6 +79,8 @@ struct Mock {
     melee_ranks: HashMap<String, u32>,
     /// Item tags the test sets, as `(item, tag)`.
     tagged: std::collections::HashSet<(String, String)>,
+    /// Block tags the test sets, as `(block, tag)`.
+    block_tags: std::collections::HashSet<(String, String)>,
     material_rows: std::sync::Arc<materials::MaterialData>,
     /// #710: uses left on each stored stack that wears out.
     uses: HashMap<(Pos, String), Vec<u32>>,
@@ -751,6 +753,9 @@ impl World for Mock {
     fn foreign_claim(&self, p: Pos, _own: Pos) -> bool { self.foreign_storage.contains(&p) }
     fn is_colony_storage(&self, p: Pos) -> bool {
         self.block(p).id() == Some("minecraft:chest")
+    }
+    fn block_in_tag(&self, p: Pos, tag: &str) -> bool {
+        matches!(self.blocks.get(&p), Some(BlockView::Block { id, .. }) if self.block_tags.contains(&(id.clone(), tag.to_owned())))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
         self.containers.get(&p).cloned()
