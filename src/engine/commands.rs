@@ -1372,7 +1372,7 @@ fn fabricate(host: &mut dyn ServerHost, source: &CommandSource, item: String, co
         } else {
             camp.order_part(def.id, count.max(1) as u32).map_err(|e| Box::new(text(&e.line())))?
         };
-        say(host, trx!("message.foundry_settlements.fabricate_ordered", "%s on order: %s", Text::translate(item_key(def.id), vec![]), lit(left.to_string())));
+        say(host, trx!("message.foundry_settlements.fabricate_ordered", "%s on order: %s", Text::translate(item_key(def.item()), vec![]), lit(left.to_string())));
         Ok(left as i32)
     })
 }
@@ -3723,7 +3723,8 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry fabricate", 2).executes(|host, source, _| {
             with_camp(host, source, |host, camp| {
                 for b in &camp.fabrication.bills {
-                    say(host, trx!("message.foundry_settlements.fabricate_row", "%s x%s", Text::translate(item_key(&b.item), vec![]), lit(b.left.to_string())));
+                    let made = crate::core::fabrication::product(&b.item).map_or(b.item.as_str(), |d| d.item());
+                    say(host, trx!("message.foundry_settlements.fabricate_row", "%s x%s", Text::translate(item_key(made), vec![]), lit(b.left.to_string())));
                 }
                 say(host, tr!("message.foundry_settlements.fabricate_head", "%s pieces on order, %s benches in reach.", camp.fabrication.total(), camp.rt.benches.len()));
                 if let Some(line) = camp.bench_room_gap() {

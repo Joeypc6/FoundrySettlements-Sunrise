@@ -202,11 +202,10 @@ fn medicine_item_assets_and_recipes_exist_and_parse() {
             let _: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("invalid JSON in {rel}: {e}"));
         }
     }
-    for recipe in ["herbal_medicine", "medicine"] {
-        let rel = format!("data/foundry_settlements/recipe/{recipe}.json");
-        let text = std::fs::read_to_string(root.join(&rel)).unwrap_or_else(|e| panic!("missing {rel}: {e}"));
-        let _: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("invalid JSON in {rel}: {e}"));
-    }
+    // Industrial medicine has no grid recipe: only the research-gated bench makes it.
+    let rel = "data/foundry_settlements/recipe/herbal_medicine.json";
+    let text = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("missing {rel}: {e}"));
+    let _: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("invalid JSON in {rel}: {e}"));
 }
 
 #[test]

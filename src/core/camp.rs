@@ -5162,7 +5162,8 @@ impl Camp {
                     w.consume(id, item).map_err(|_| Reason::WaitingFor(item.clone()))?;
                 }
                 let skill = self.colonists[i].skill(Work::Doctor);
-                let ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
+                let mut ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
+                ctx.bed_bonus += self.tend_light(w, p);
                 let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
                 let c = &mut self.colonists[p];
                 if p != i {
@@ -7309,7 +7310,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Supply { item, .. } => line!("job.foundry_settlements.supply_ice", "Bring %s to the ice box", Arg::item(item)),
         Detail::Chill { item, .. } => line!("job.foundry_settlements.chill", "Move %s to a freezer", Arg::item(item)),
         Detail::ChillPart { item, .. } => line!("job.foundry_settlements.chill_part", "Carry %s to a freezer", Arg::item(item)),
-        Detail::Fabricate { item, .. } => line!("job.foundry_settlements.fabricate", "Make a %s at the fabrication bench", Arg::item(item)),
+        Detail::Fabricate { item, .. } => line!("job.foundry_settlements.fabricate", "Make a %s at the fabrication bench", Arg::item(super::fabrication::product(item).map_or(item.as_str(), |d| d.item()))),
         Detail::Tame { .. }
         | Detail::Train { .. }
         | Detail::FeedAnimal { .. }

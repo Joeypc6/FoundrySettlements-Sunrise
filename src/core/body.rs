@@ -1634,7 +1634,7 @@ impl HurtCtx {
 /// What the doctor's surroundings add to a treatment.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TendCtx {
-    /// The bed's bonus to quality (hospital bed 0.1, vitals monitor 0.07).
+    /// What the bed and its light add to quality (hospital bed 0.1, vitals monitor 0.07, dark -0.15).
     pub bed_bonus: f32,
     /// The doctor tends their own wound.
     pub self_tend: bool,
