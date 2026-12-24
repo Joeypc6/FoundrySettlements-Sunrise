@@ -177,6 +177,7 @@ pub mod medicine_pack;
 mod guest_care;
 pub mod mind;
 pub mod modules;
+pub mod net_cells;
 pub mod operations;
 pub mod part_items;
 pub mod legacy_bodies;

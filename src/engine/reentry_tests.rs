@@ -1214,6 +1214,17 @@ fn revival_serum_right_click_hook_never_reenters_state() {
     });
 }
 
+/// #482: the body bag's click and the bagged item's destroy hooks use `try_with_state` and fail closed when held.
+#[test]
+fn body_bag_hooks_never_reenter_state() {
+    let _q = queues();
+    with_state(|_| {
+        assert!(super::ae2::bag_record(0x1111, [0, 64, 0], 1, 0).is_none());
+        assert!(super::ae2::unbag_record(0x1111, 1, 0.0, [0, 64, 0], 0).is_none());
+        assert!(!super::ae2::drop_record(1, None));
+    });
+}
+
 /// KIDNAP K7b: betrayed sleeper death hook defers without re-entering `STATE`.
 #[test]
 fn rumour_betrayal_death_hook_defers_without_reentering_state() {

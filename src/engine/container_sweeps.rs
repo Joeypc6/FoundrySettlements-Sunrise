@@ -1,5 +1,5 @@
 //! A container opens: what may not stay in it comes out. Only in the overworld, where the sweeps' levels and camps are.
-use super::{legacy_sweep, part_player};
+use super::{ae2, legacy_sweep, part_player};
 use mod_api::*;
 
 /// The overworld, if `player` is in it: `pos` of an open in another dimension names a different container.
@@ -12,6 +12,7 @@ pub fn container_opened(host: &mut dyn ServerHost, player: u128, pos: [i32; 3]) 
     let Some(level) = opener_overworld(&*host, player) else { return };
     part_player::container_opened(host, level, pos, player);
     legacy_sweep::container_opened(host, level, pos);
+    ae2::container_opened(host, level, pos);
 }
 
 #[cfg(test)]
@@ -91,8 +92,8 @@ mod tests {
     }
 
     #[test]
-    fn open_in_the_overworld_runs_the_part_strip_and_the_body_sweep_on_that_chest() {
+    fn open_in_the_overworld_runs_the_part_strip_the_body_sweep_and_the_thaw_on_that_chest() {
         let chest = (level(DimensionKey::OVERWORLD), CHEST);
-        assert_eq!(looked_up_by_an_open(PLAYER, Some(DimensionKey::OVERWORLD)), [chest, chest]);
+        assert_eq!(looked_up_by_an_open(PLAYER, Some(DimensionKey::OVERWORLD)), [chest, chest, chest]);
     }
 }
