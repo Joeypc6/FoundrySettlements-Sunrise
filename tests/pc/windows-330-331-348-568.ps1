@@ -143,6 +143,9 @@ Run-Group '330' {
     Go -4.5 101 -8 0 30
     Ctl wait 20 | Out-Null
     Ctl look-at -4.5 100.5 -4.5 | Out-Null
+    Ctl wait 10 | Out-Null
+    # The zone looked into is outlined white.
+    Evidence-Shot 'look-330-aimed-zone-outlined'
     Ctl mouse left click | Out-Null
     Ctl wait 20 | Out-Null
     $screen = Screen-Name
@@ -331,7 +334,8 @@ Run-Group '568' {
     $checks['568 a click on the queue strip removes that topic only'] = $removed
     Evidence-Shot 'look-568-queue-after-removal'
     # Pan the map away, search, and Shift-click the card that Enter brought to the middle.
-    Ctl drag-at 100 200 500 300 | Out-Null
+    # The drag starts between cards: a press on a card opens its detail panel over the search box.
+    Ctl drag-at 178 125 578 225 | Out-Null
     Ctl wait 20 | Out-Null
     Ctl click-at 574 62 | Out-Null
     Ctl wait 10 | Out-Null
@@ -350,6 +354,13 @@ Run-Group '568' {
     Note $status
     $checks['568 search finds the topic and Shift-click queues it'] = $removed -and $status -match 'In the queue: Metallurgy'
     Evidence-Shot 'look-568-after-shift-click'
+    Close-All
+    # A topic's note: its text keeps clear of the note's frame.
+    Say 'foundry menu research' | Out-Null
+    Ctl wait 20 | Out-Null
+    Click-At 110 40
+    Click-At 105 195
+    Evidence-Shot 'look-568-detail-note'
     Close-All
 }
 
