@@ -406,18 +406,22 @@ fn plan_site(
             State::Done => continue,
             State::Dig | State::Place => {}
         }
-        // Over open ground the cell at floor height is the way out: nothing hangs there.
+        // With open ground on either side the cell at floor height is the way out: nothing hangs there.
         let beside = [p[0] + shaft.facing[0], cy, p[2] + shaft.facing[1]];
-        if state == State::Place && cy >= wp.origin[1] && w.block(beside) == BlockView::Air {
+        let wall = shaft.wall(cy);
+        let on_top = cy >= wp.origin[1];
+        let open = |q: Pos| w.block(q) == BlockView::Air;
+        if state == State::Place && on_top && (open(beside) || open(wall)) {
             continue;
         }
         if let Some(hazard) = mine_site::fluid_hazard(w, p) {
             site.stop(camp, level, p, Stop::Hazard(hazard));
             return rest(site, level);
         }
-        let wall = shaft.wall(cy);
         match w.block(wall) {
             BlockView::Unloaded => return,
+            // The yard between the hut and the shaft is no cave.
+            BlockView::Air if on_top => {}
             BlockView::Air => {
                 let hazard = mine_site::fluid_hazard(w, wall).unwrap_or(Hazard::Cave);
                 site.stop(camp, level, wall, Stop::Hazard(hazard));
@@ -640,6 +644,9 @@ pub(crate) fn ladder_for(
     ) else {
         return Ok(None);
     };
+    if w.block(shaft.wall(p[1])) == BlockView::Air {
+        return Ok(None);
+    }
     let item = mine_site::supply(camp, w, Want::Ladder, p, cargo, stages, reserved)?;
     Ok(Some(mine_site::set_stage(
         p,

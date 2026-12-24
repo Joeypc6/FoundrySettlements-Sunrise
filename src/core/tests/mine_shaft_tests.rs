@@ -345,7 +345,14 @@ fn a_hut_floor_set_into_the_ground_gets_a_ladder_at_floor_height() {
     let top = shaft.head - 1;
     let beside = shaft.cell(shaft.facing, 1, 0, top);
     m.blocks.insert(beside, solid("minecraft:dirt"));
+    // Earth in the cell, the yard behind it open: it is dug, and then left open as the way out.
+    m.blocks.insert(shaft.at(top), solid("minecraft:dirt"));
+    assert_eq!(digs(&board(&mut camp, &m)), [shaft.at(top)].into());
     m.blocks.insert(shaft.at(top), air());
+    assert_eq!(digs(&board(&mut camp, &m)), [shaft.at(top - 1)].into());
+    assert!(camp.mine_sites.iter().all(|s| s.stops.is_empty()), "open air is no cave");
+    // Earth on both sides: a ladder.
+    m.blocks.insert(shaft.wall(top), solid("minecraft:dirt"));
     let jobs = board(&mut camp, &m);
     assert_eq!(
         jobs.iter().map(|j| j.key.clone()).collect::<Vec<_>>(),
