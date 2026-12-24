@@ -383,7 +383,8 @@ pub fn hurt(host: &mut dyn ServerHost, level: LevelRef, uuid: u128, amount: f32)
 }
 
 pub fn hardness(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<f32> {
-    host.block_states().destroy_speed(level.block_state(host, pos)?)
+    let state = level.block_state(host, pos)?;
+    Some(host.block_states().destroy_speed(state)? * super::sculpture_keep::hit_points(host, state))
 }
 
 pub fn break_block(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, drop: bool) -> bool {

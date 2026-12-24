@@ -235,6 +235,11 @@ impl SculptureMaterial {
     }
 }
 
+/// How many times its block's hardness a sculpture of `material` takes to break.
+pub fn hit_point_factor(material: Option<&SculptureMaterial>, data: &super::materials::MaterialData) -> f32 {
+    material.and_then(|m| m.properties(data)).map(|row| row.max_hp_factor).filter(|factor| *factor > 0.0).unwrap_or(1.0)
+}
+
 /// Resolves an optional `material_id` with fallback to the legacy `Material` category.
 pub fn resolve_or_category(material_id: Option<&str>, fallback: Material) -> SculptureMaterial {
     material_id.and_then(resolve).unwrap_or_else(|| for_category(fallback))

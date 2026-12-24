@@ -7,7 +7,7 @@ use mod_api::*;
 use crate::core::goods::{self, Goods};
 use crate::core::materials::{FOLDER, MaterialData};
 
-static DATA: LazyLock<RwLock<Arc<MaterialData>>> = LazyLock::new(|| RwLock::new(Arc::new(MaterialData::default())));
+static DATA: LazyLock<RwLock<Arc<MaterialData>>> = LazyLock::new(|| RwLock::new(Arc::new(MaterialData::shipped())));
 
 struct Reload;
 

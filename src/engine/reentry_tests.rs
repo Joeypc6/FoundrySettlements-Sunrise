@@ -80,6 +80,9 @@
 //! state, so it has no row here. The crawl's writes (`set_pose`, `set_attribute_base`, `set_pathfinding_malus`)
 //! and the fisher's `roll_loot` fire none of the hooks above.
 //!
+//! `player_break_speed` (#235, sculpture hit points) reads the block state and material data only, never the
+//! state, so it has no row here.
+//!
 //! RAIDS (R2): a tier extra (witch, evoker, ravager) is noted by the same three hooks. The runtime's own ops (boss
 //! bar writes, `player_play_sound`, `set_glowing`, `add_tag`) fire none of this mod's hooks; its camp fires are
 //! `set_block`s and its removals discards, and a capture queues its note before the discard.
