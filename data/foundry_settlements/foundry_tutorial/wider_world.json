@@ -1,0 +1,70 @@
+{
+  "order": 900,
+  "title_key": "tutorial.foundry_settlements.wider_world.title",
+  "steps": [
+    {
+      "id": "trade",
+      "title_key": "tutorial.foundry_settlements.wider_world.trade.title",
+      "text_key": "tutorial.foundry_settlements.wider_world.trade.text",
+      "guide": "caravans",
+      "done_when": {
+        "type": "any",
+        "of": [
+          {
+            "type": "did",
+            "action": "trade"
+          },
+          {
+            "type": "confirmed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "factions",
+      "title_key": "tutorial.foundry_settlements.wider_world.factions.title",
+      "text_key": "tutorial.foundry_settlements.wider_world.factions.text",
+      "done_when": {
+        "type": "did",
+        "action": "view_factions"
+      }
+    },
+    {
+      "id": "events",
+      "title_key": "tutorial.foundry_settlements.wider_world.events.title",
+      "text_key": "tutorial.foundry_settlements.wider_world.events.text",
+      "guide": "events",
+      "done_when": {
+        "type": "opened",
+        "tab": "foundry:colony/events"
+      }
+    },
+    {
+      "id": "prisoners",
+      "title_key": "tutorial.foundry_settlements.wider_world.prisoners.title",
+      "text_key": "tutorial.foundry_settlements.wider_world.prisoners.text",
+      "done_when": {
+        "type": "any",
+        "of": [
+          {
+            "type": "prisoners",
+            "n": 1
+          },
+          {
+            "type": "confirmed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "animals",
+      "title_key": "tutorial.foundry_settlements.wider_world.animals.title",
+      "text_key": "tutorial.foundry_settlements.wider_world.animals.text",
+      "guide": "taming",
+      "done_when": {
+        "type": "opened",
+        "tab": "foundry:colony/animals"
+      }
+    }
+  ]
+}

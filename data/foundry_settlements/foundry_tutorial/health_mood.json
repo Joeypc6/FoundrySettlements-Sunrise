@@ -1,0 +1,72 @@
+{
+  "order": 600,
+  "title_key": "tutorial.foundry_settlements.health_mood.title",
+  "steps": [
+    {
+      "id": "wounds",
+      "title_key": "tutorial.foundry_settlements.health_mood.wounds.title",
+      "text_key": "tutorial.foundry_settlements.health_mood.wounds.text",
+      "guide": "medicine",
+      "done_when": {
+        "type": "opened",
+        "tab": "foundry:body/body"
+      }
+    },
+    {
+      "id": "doctor",
+      "title_key": "tutorial.foundry_settlements.health_mood.doctor.title",
+      "text_key": "tutorial.foundry_settlements.health_mood.doctor.text",
+      "guide": "medicine",
+      "done_when": {
+        "type": "workers",
+        "work": "doctor",
+        "n": 1
+      }
+    },
+    {
+      "id": "sickbed",
+      "title_key": "tutorial.foundry_settlements.health_mood.sickbed.title",
+      "text_key": "tutorial.foundry_settlements.health_mood.sickbed.text",
+      "guide": "medicine",
+      "done_when": {
+        "type": "hospital_beds",
+        "n": 1
+      }
+    },
+    {
+      "id": "medicine",
+      "title_key": "tutorial.foundry_settlements.health_mood.medicine.title",
+      "text_key": "tutorial.foundry_settlements.health_mood.medicine.text",
+      "guide": "medicine",
+      "done_when": {
+        "type": "stock",
+        "items": [
+          "foundry_settlements:herbal_medicine",
+          "foundry_settlements:medicine",
+          "foundry_settlements:advanced_medicine"
+        ],
+        "n": 2
+      }
+    },
+    {
+      "id": "mood",
+      "title_key": "tutorial.foundry_settlements.health_mood.mood.title",
+      "text_key": "tutorial.foundry_settlements.health_mood.mood.text",
+      "guide": "people",
+      "done_when": {
+        "type": "opened",
+        "tab": "foundry:body/mood"
+      }
+    },
+    {
+      "id": "fun",
+      "title_key": "tutorial.foundry_settlements.health_mood.fun.title",
+      "text_key": "tutorial.foundry_settlements.health_mood.fun.text",
+      "guide": "people",
+      "done_when": {
+        "type": "venues",
+        "n": 1
+      }
+    }
+  ]
+}

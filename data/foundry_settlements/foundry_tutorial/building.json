@@ -1,0 +1,60 @@
+{
+  "order": 400,
+  "title_key": "tutorial.foundry_settlements.building.title",
+  "steps": [
+    {
+      "id": "place",
+      "title_key": "tutorial.foundry_settlements.building.place.title",
+      "text_key": "tutorial.foundry_settlements.building.place.text",
+      "guide": "building",
+      "done_when": {
+        "type": "orders",
+        "kind": "build",
+        "n": 1
+      }
+    },
+    {
+      "id": "rotate",
+      "title_key": "tutorial.foundry_settlements.building.rotate.title",
+      "text_key": "tutorial.foundry_settlements.building.rotate.text",
+      "guide": "building",
+      "done_when": {
+        "type": "did",
+        "action": "rotate_preview"
+      }
+    },
+    {
+      "id": "upgrade",
+      "title_key": "tutorial.foundry_settlements.building.upgrade.title",
+      "text_key": "tutorial.foundry_settlements.building.upgrade.text",
+      "guide": "hiring",
+      "done_when": {
+        "type": "orders",
+        "kind": "upgrade",
+        "n": 1
+      }
+    },
+    {
+      "id": "repair",
+      "title_key": "tutorial.foundry_settlements.building.repair.title",
+      "text_key": "tutorial.foundry_settlements.building.repair.text",
+      "guide": "build_orders",
+      "done_when": {
+        "type": "orders",
+        "kind": "repair",
+        "n": 1
+      }
+    },
+    {
+      "id": "deconstruct",
+      "title_key": "tutorial.foundry_settlements.building.deconstruct.title",
+      "text_key": "tutorial.foundry_settlements.building.deconstruct.text",
+      "guide": "build_orders",
+      "done_when": {
+        "type": "orders",
+        "kind": "remove",
+        "n": 1
+      }
+    }
+  ]
+}

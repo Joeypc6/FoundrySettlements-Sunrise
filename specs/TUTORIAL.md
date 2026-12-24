@@ -67,8 +67,10 @@ Add a new file to `SHIPPED` in `src/core/tests/tutorial_tests.rs` and to the lis
 | `raids` | `n` | Raids in the colony's history |
 | `prisoners` | `n` | Prisoners |
 | `animals` | `n` | Animals of the colony |
+| `hospital_beds` | `n` | Beds kept for the sick |
+| `venues` | `n` | Game tables and rings near the town hall |
 | `mood` | `at_least` | Average mood of the colonists (-100..100) |
-| `did` | `action` | The player did it: `open_colony`, `open_build`, `open_hut`, `open_colonist`, `rotate_preview`, `change_priority`, `view_research`, `trade` |
+| `did` | `action` | The player did it: `open_colony`, `open_build`, `open_hut`, `open_colonist`, `rotate_preview`, `change_priority`, `view_research`, `trade`, `view_factions` |
 | `opened` | `tab` | The player opened the window tab with that registry id, such as `foundry:colony/tutorial` |
 | `read_guide` | `page` | The player opened that guide page |
 | `confirmed` | | The player pressed Done on the step. Use it only when nothing else can be seen |
