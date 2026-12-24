@@ -614,14 +614,14 @@ pub(crate) fn window_button(host: &mut dyn ServerHost, uuid: u128, raw: i32) -> 
         _ => None,
     };
     if let Some((corpse, one)) = taking {
-        cargo_drop::loot(host, player, &camp_id, screen, corpse, one);
+        let took = cargo_drop::loot(host, player, &camp_id, screen, corpse, one);
         go_next(host, player, uuid, camp_id, screen, Some(screen), id.scroll);
-        return allowed;
+        return allowed && took;
     }
     if let Click::CargoDrop { id: colonist, slot, ref snapshot, hand_over } = click {
-        cargo_drop::handle(host, player, &camp_id, screen, colonist, slot, snapshot, hand_over);
+        let moved = cargo_drop::handle(host, player, &camp_id, screen, colonist, slot, snapshot, hand_over);
         go_next(host, player, uuid, camp_id, screen, Some(screen), 0);
-        return allowed;
+        return allowed && moved;
     }
     // W1-abandoned: Create button on the Reactivate window claims or takes over the colony.
     if let Click::ReactivateCreate { pos } = click {

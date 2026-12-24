@@ -227,6 +227,11 @@ Run-Group '331' {
 
     Go 0.5 100 1.5 0 30
     Ctl wait 40 | Out-Null
+    Say "foundry priority $($names[0]) cook 1" | Out-Null
+    Open-At 0 100 4
+    Evidence-Shot 'look-331-one-assigned-cook'
+    Close-Screen
+    Say "foundry priority $($names[0]) cook 0" | Out-Null
     Say 'foundry config animal_death_down_percent 0' | Out-Null
     Say 'foundry config animal_low_health_down_percent 0' | Out-Null
     Cmd 'summon minecraft:cow 2 100 4 {NoAI:1b}' | Out-Null

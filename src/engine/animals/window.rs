@@ -213,6 +213,7 @@ pub(crate) fn click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, 
             }
         }
         Click::Animal(AnimalClick::Slaughter { .. }) if matches!(data.owner, Some(Owner::Player(_))) => {
+            let def = super::def(&*host, &kind_of(&*host, entity));
             let Some(at) = entity.position(&*host) else { return Some(screen) };
             with_state(|s| {
                 let Some(camp) = find_camp(s, camp_id) else { return };
@@ -222,7 +223,7 @@ pub(crate) fn click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128, 
                 }
                 s.herd_slaughter_confirm.remove(&(camp_id.clone(), viewer, uuid));
                 let pos = crate::core::camp::block_of(at);
-                if find_camp(s, camp_id).is_some_and(|c| ui_animal::toggle_slaughter_order(c, viewer, op, uuid, pos, &data)) {
+                if find_camp(s, camp_id).is_some_and(|c| ui_animal::toggle_slaughter_order(c, viewer, op, uuid, pos, &data, def.as_ref())) {
                     s.dirty = true;
                 }
             });

@@ -735,7 +735,8 @@ impl World for Mock {
     fn sturdy_top(&self, p: Pos) -> bool {
         !self.block(p).id().is_some_and(|id| id.ends_with("_fence"))
     }
-    fn spill_gear(&mut self, key: u128, at: Pos, apparel: &mut Vec<garments::Garment>, gear: &[corpses::Gear]) -> Result<(), Reason> {
+    fn spill_gear(&mut self, key: u128, at: Pos, apparel: &mut Vec<garments::Garment>, gear: &[corpses::Gear]) -> Result<corpses::Spilled, Reason> {
+        let before = self.dropped_gear.len();
         apparel.retain(|g| {
             let item = super::wardrobe::item_of(g);
             let kept = self.refused_drops.contains(&item);
@@ -754,11 +755,8 @@ impl World for Mock {
             }),
             None => self.dropped_gear.extend(gear.iter().map(|g| (g.item.clone(), g.tainted, at))),
         }
-        if apparel.is_empty() && self.corpse_cargo.get(&key).is_none_or(Vec::is_empty) {
-            Ok(())
-        } else {
-            Err(Reason::Refused("not everything landed".into()))
-        }
+        let all = apparel.is_empty() && self.corpse_cargo.get(&key).is_none_or(Vec::is_empty);
+        Ok(corpses::Spilled { any: self.dropped_gear.len() > before, all })
     }
     fn light_level(&self, p: Pos) -> Option<u8> {
         self.light.get(&p).copied()

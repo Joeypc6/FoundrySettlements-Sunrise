@@ -54,6 +54,8 @@ pub const BURY_TICKS: u32 = 200;
 pub const STRIP_TICKS: u32 = 60;
 /// Ticks before a drop that did not land is tried again.
 pub const DROP_RETRY: u64 = 100;
+/// Pending drops tried in one tick; the rest take their turn in the next ones.
+const DROPS_PER_TICK: usize = 4;
 
 /// Days a corpse is fresh, then rotting, then dessicated before its remains are gone.
 pub const FRESH_DAYS: f32 = 2.5;
@@ -348,6 +350,13 @@ impl Corpse {
     }
 }
 
+/// How one try at dropping a body's things went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spilled {
+    pub any: bool,
+    pub all: bool,
+}
+
 /// What came off a body and has not landed in the world yet: saved, and tried again until it does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PendingDrop {
@@ -483,9 +492,12 @@ impl Camp {
             return Err(super::Reason::Unloaded);
         }
         self.keep_in_limbo(before.into_iter().filter(|g| !things.apparel.iter().any(|l| l.id == g.id)).collect());
-        self.note_body_pile(things.at);
-        self.rt.drops_landed = true;
-        Ok(spilled.is_ok())
+        let Ok(spilled) = spilled else { return Ok(false) };
+        if spilled.any {
+            self.note_body_pile(things.at);
+            self.rt.drops_landed = true;
+        }
+        Ok(spilled.all)
     }
 
     /// Moves what removed bodies still carry into the saved drops, so a save before the next pass keeps it.
@@ -501,17 +513,16 @@ impl Camp {
         }
     }
 
-    /// Tries the drops that are due; one that fails waits [`DROP_RETRY`] ticks.
+    /// Tries the first [`DROPS_PER_TICK`] drops that are due; one that fails goes to the back and waits [`DROP_RETRY`] ticks.
     fn retry_drops(&mut self, w: &mut dyn World) {
         let now = w.time();
-        for mut things in std::mem::take(&mut self.pending_drops) {
-            if now >= things.next_try {
-                if matches!(self.try_drop(w, &mut things), Ok(true)) {
-                    continue;
-                }
+        for _ in 0..DROPS_PER_TICK {
+            let Some(k) = self.pending_drops.iter().position(|d| d.next_try <= now) else { return };
+            let mut things = self.pending_drops.remove(k);
+            if !matches!(self.try_drop(w, &mut things), Ok(true)) {
                 things.next_try = now + DROP_RETRY;
+                self.pending_drops.push(things);
             }
-            self.pending_drops.push(things);
         }
     }
 

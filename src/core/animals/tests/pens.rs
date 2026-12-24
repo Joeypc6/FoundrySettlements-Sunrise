@@ -457,7 +457,6 @@ fn a_fairy_is_never_slaughtered_by_saved_marks_auto_marks_or_orders() {
     }
     assert!(w.slaughters.is_empty());
 
-    w.animal_data.insert(handle_of(ordered), AnimalData { owner: Some(Owner::Player(1)), never_butcher: true, ..Default::default() });
     super::super::pens::tick(&mut camp, &mut w, 100);
     assert!(!camp.herd[0].marks.slaughter && !camp.herd[1].marks.slaughter, "saved marks are taken back");
     assert!(camp.herd[2].marks.slaughter, "control: the auto-mark passes over the older fairies and takes the cow");

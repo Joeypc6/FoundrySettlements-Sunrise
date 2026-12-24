@@ -454,6 +454,10 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
         let _ = entity.remove_tag(host, &tag);
         let now = game_time(&*host);
         let def = super::def(&*host, kind).unwrap_or_default();
+        if handled_by_own_mod(host, entity, &def) {
+            let _ = entity.remove_tag(host, TAG_TAMED);
+            return;
+        }
         let master = match owner {
             Owner::Player(p) => Some(MasterRef::Player(p)),
             Owner::Colony(_) => None,
@@ -481,6 +485,9 @@ pub fn joined(host: &mut dyn ServerHost, entity: EntityRef, kind: &str) {
             };
             if let Some(pending) = matched {
                 let def = super::def(&*host, kind).unwrap_or_default();
+                if handled_by_own_mod(host, entity, &def) {
+                    return;
+                }
                 let master = match pending.owner {
                     Owner::Player(p) => Some(MasterRef::Player(p)),
                     Owner::Colony(_) => None,
@@ -719,6 +726,11 @@ pub fn baby(host: &mut dyn ServerHost, event: &mut BabyEntitySpawnEvent<'_>) -> 
     let mut tagged = false;
     let mut fallback: Option<(String, [f64; 3])> = None;
     if let Some(mut child) = event.child.get_mut() {
+        // #157: a kind only its own mod tames keeps that mod's owner; the adoption pass takes it over.
+        let kind = child.kind().map(|k| k.to_string()).unwrap_or_default();
+        if super::def(&*host, &kind).is_some_and(|def| core_tame::own_mod_handles(&def, None)) {
+            return Flow::Continue;
+        }
         let ok1 = child.add_tag(TAG_TAMED).is_ok();
         let ok2 = child.add_tag(&born_tag).is_ok();
         tagged = ok1 && ok2;

@@ -2,7 +2,11 @@
 # Same colony every time: 10 colonists, stocked chests, fields, one house order, one upgrade, a cave with
 # monsters below, a cliff and a pit. One day, one night and the next morning, then the `/foundry debug ai` table.
 
-$label = if ($env:FOUNDRY_AI_LABEL) { $env:FOUNDRY_AI_LABEL } else { 'unlabelled' }
+if (-not $env:FOUNDRY_AI_LABEL) { throw 'Set FOUNDRY_AI_LABEL to name the table, for example main or wave23' }
+$label = $env:FOUNDRY_AI_LABEL
+# The driver's tree is what was built, which is not always the tree this script lies in.
+$built = if ($drv.tree) { $drv.tree } else { $PSScriptRoot }
+$revision = "$(git -C $built rev-parse HEAD)$(if (git -C $built status --porcelain -- src data assets sunrise-mod.toml) { ' with local changes' })"
 $evidence = Join-Path $PSScriptRoot '../evidence/ai-longplay'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $daySpan = 26000
@@ -109,7 +113,7 @@ Cmd 'gamerule advance_time false' | Out-Null
 $ran = $tick - $start
 
 $table = @((Cmd 'foundry debug ai').chat)
-$head = "label=$label ticks=$ran of $daySpan seconds=$([int] $clock.Elapsed.TotalSeconds)"
+$head = "label=$label revision=$revision ticks=$ran of $daySpan seconds=$([int] $clock.Elapsed.TotalSeconds)"
 Note $head
 $table | ForEach-Object { Note $_ }
 @($head) + $table | Set-Content -Encoding utf8 (Join-Path $evidence "$label.txt")
@@ -117,5 +121,7 @@ Say 'foundry roster' | Out-Null
 Shot 'ai-end'
 Say 'foundry debug ai off' | Out-Null
 
-$ok = $ran -ge $daySpan -and $table.Count -ge 14
+# A broken limit is a valid measurement; a table without its limits line is not.
+$limits = @($table | Where-Object { $_ -match 'All limits are met|Limits broken' })
+$ok = $ran -ge $daySpan -and $table.Count -ge 14 -and $limits.Count -eq 1 -and $revision -match '^[0-9a-f]{40}'
 Note ("AI-LONGPLAY " + $(if ($ok) { 'RAN' } else { 'INCOMPLETE' }))

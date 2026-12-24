@@ -112,7 +112,9 @@ Run-Group 'elephant' 150 {
         (Count-Of "@e[tag=t_ele,$pen]") -eq 1
     } 1600 20
     Note "rope job seen: '$($seen.rope)'"
-    $checks['the elephant is led into the pasture'] = $adopted -and $arrived
+    $row = Say 'foundry animals'
+    # Walking in by itself is no proof: a handler had the job and the herd list names its pen.
+    $checks['the elephant is led into the pasture'] = $adopted -and $arrived -and $seen.rope -ne '' -and $row -match '\(elephant\) \[[^\]]*pen:\d'
     Cmd 'tp @s -9 101 -2 90 20' | Out-Null
     Ctl wait 20 | Out-Null
     Evidence-Shot 'look-elephant-in-pasture'

@@ -224,6 +224,8 @@ fn format_herd_row(row: &HerdAnimal, loaded: bool) -> String {
     if row.marks.release {
         tags.push("mark:release");
     }
+    let pen = row.pen.map(|zone| format!("pen:{zone}"));
+    tags.extend(pen.as_deref());
     format!(
         "{} ({}) [{}] at {} {} {}",
         row.name,

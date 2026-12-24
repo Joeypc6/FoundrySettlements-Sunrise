@@ -68,10 +68,12 @@ function Position([string] $n) {
     if ($text -notmatch '\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]') { return $null }
     , @([double] $Matches[1], [double] $Matches[2], [double] $Matches[3])
 }
-# Empty hands make `data get` fail, so only a positive damage read counts.
-function Worn([string] $n) {
-    try { $text = (Cmd "data get entity @e[type=foundry_settlements:colonist,name=$n,limit=1] equipment.mainhand").chat -join ' ' } catch { return $false }
-    $text -match 'minecraft:damage"?\s*:\s*[1-9]'
+# The wear of the pickaxe or shovel in hand, `$null` without one.
+function Tool-Wear([string] $n) {
+    try { $text = (Cmd "data get entity @e[type=foundry_settlements:colonist,name=$n,limit=1] equipment.mainhand").chat -join ' ' } catch { return $null }  # `data get` fails on empty hands
+    if ($text -notmatch 'minecraft:(\w+_(?:pickaxe|shovel))"') { return $null }
+    $tool = $Matches[1]
+    @{ tool = $tool; wear = $(if ($text -match 'minecraft:damage"?\s*:\s*(\d+)') { [int] $Matches[1] } else { 0 }) }
 }
 # The medievaloak quarry at -16 100 -10 digs x -24..-9, z -28..-13 from y 99; its gates stand at z -12.
 function In-Pit($p) { $p -and $p[0] -ge -24 -and $p[0] -lt -8 -and $p[2] -ge -28 -and $p[2] -lt -12 -and $p[1] -lt 100.5 }
@@ -109,6 +111,8 @@ foreach ($i in 1..4) {
 Say 'foundry zone stockpile -2 100 16 0 100 16' | Out-Null
 foreach ($n in $names) { Say "foundry needs $n 100 100" | Out-Null }
 
+# Only a mine built from the offered order counts for #686, never the fallback below.
+$offered = $false
 # #686: the shortage raises the request; the offered mine is picked and placed from the window.
 try {
     $before = Say 'foundry request list'
@@ -136,7 +140,10 @@ try {
     $checks['686 the offered mine was placed from the window'] = $new.Count -eq 1
     Ctl mouse right click | Out-Null
     if ($new.Count -ne 1) { throw "Placement added orders: $($new -join ' ')" }
+    $before = @(Workplaces | ForEach-Object { $_.id })
     Say "foundry debug complete $($new[0])" | Out-Null
+    Ctl wait 40 | Out-Null
+    $offered = @(Workplaces | Where-Object { $before -notcontains $_.id }).Count -eq 1
 } catch {
     Note "MINE687688 686 group FAIL: $_"
     try { Say 'foundry build mine_hut_1 12 100 -6 0' | Out-Null; Say 'foundry debug complete' | Out-Null } catch { Note "fallback mine: $_" }
@@ -149,7 +156,7 @@ try {
     $mine = @(Workplaces)[0]
     if (-not $mine) { throw 'No mine workplace' }
     if ($mine.staff -eq 0) { Hire-Free; $mine = @(Workplaces)[0]; Note 'the finished mine hired nobody' }
-    else { $checks['686 the finished mine has a miner'] = $true }
+    else { $checks['686 the finished mine has a miner'] = $offered }
     Cmd 'gamemode spectator' | Out-Null
     Go 12.5 116 6 180 70
     $box = @(-2, 80, -24), @(26, 98, 0)
@@ -213,8 +220,19 @@ try {
     Cmd 'setblock -16 99 -20 minecraft:water' | Out-Null
     Go -16.5 116 -2 180 55
     $miners = @($quarry.names)
-    $inPit = @{}; $worn = @{}
-    $seen = { foreach ($n in $miners) { if (In-Pit (Position $n)) { $inPit[$n] = $true }; if (Worn $n) { $worn[$n] = $true } } }
+    # A miner has dug when the same tool wears further between two looks, the later one in the pit.
+    $inPit = @{}; $worn = @{}; $last = @{}
+    $seen = {
+        foreach ($n in $miners) {
+            $down = In-Pit (Position $n)
+            if ($down) { $inPit[$n] = $true }
+            $now = Tool-Wear $n
+            if (-not $now) { continue }
+            $was = $last[$n]
+            if ($down -and $was -and $was.tool -eq $now.tool -and $now.wear -gt $was.wear) { $worn[$n] = $true }
+            $last[$n] = $now
+        }
+    }
     $said = @{}
     $held = Sprint-Until {
         & $seen

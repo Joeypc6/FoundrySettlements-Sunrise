@@ -208,12 +208,18 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
         return;
     }
 
-    // Orders lapse with the animal's death or a change of owner; an unloaded animal keeps its order.
-    let dead = &camp.rt.dead_animals;
-    camp.player_slaughter.retain(|order| {
+    // Orders lapse with the animal's death, a change of owner or on a kind that is never slaughtered; an unloaded animal keeps its order.
+    let mut orders = std::mem::take(&mut camp.player_slaughter);
+    orders.retain(|order| {
         let handle = super::handle_of(order.uuid);
-        !dead.iter().any(|c| c.handle == handle) && w.animal_data(handle).is_none_or(|data| herd::order_holds(order, &data))
+        if camp.rt.dead_animals.iter().any(|c| c.handle == handle) {
+            return false;
+        }
+        let Some(data) = w.animal_data(handle) else { return true };
+        let def = find_creature(camp, w, handle).and_then(|c| w.animal_def(&c.kind));
+        herd::order_holds(order, &data) && herd::may_slaughter(&data, def.as_ref())
     });
+    camp.player_slaughter = orders;
 
     // 1. Assign pens for `pen` kinds and keep in-pen / area-assigned animals restricted.
     let mut restrictions: Vec<(u64, Pos, i32)> = Vec::new();

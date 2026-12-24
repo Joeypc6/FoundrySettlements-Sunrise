@@ -525,6 +525,25 @@ fn a_refused_drop_after_burial_is_saved_and_lands_once() {
 }
 
 #[test]
+fn refused_drops_take_turns_and_leave_no_pile() {
+    let (mut m, mut camp) = setup(1);
+    m.refused_drops = ["minecraft:apple".to_owned()].into();
+    for key in 1..=10u128 {
+        m.corpse_cargo.insert(key, vec![if key == 10 { "minecraft:bread" } else { "minecraft:apple" }.to_owned()]);
+        camp.pending_drops.push(corpses::PendingDrop { key, at: [key as i32, 64, 0], apparel: Vec::new(), gear: Vec::new(), next_try: 0 });
+    }
+    let piles = camp.body_piles.clone();
+    camp.corpse_pass(&mut m);
+    assert_eq!(camp.pending_drops.iter().filter(|d| d.next_try > m.time).count(), 4, "a few in one tick");
+    assert!(camp.body_piles == piles && !camp.rt.drops_landed, "nothing landed");
+    camp.corpse_pass(&mut m);
+    camp.corpse_pass(&mut m);
+    assert_eq!(landed(&m), ["minecraft:bread"], "the last one's turn came behind nine refused ones");
+    assert_eq!(camp.pending_drops.len(), 9, "the refused ones are kept");
+    assert!(camp.rt.drops_landed && camp.body_piles.contains(&[10, 64, 0]));
+}
+
+#[test]
 fn a_destroyed_body_keeps_what_did_not_land_through_a_reload() {
     let (mut m, mut camp) = setup(2);
     dressed_death(&mut camp, &mut m);

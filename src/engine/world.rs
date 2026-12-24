@@ -2047,7 +2047,7 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
-    fn spill_gear(&mut self, key: u128, at: Pos, apparel: &mut Vec<crate::core::garments::Garment>, _gear: &[crate::core::corpses::Gear]) -> Result<(), Reason> {
+    fn spill_gear(&mut self, key: u128, at: Pos, apparel: &mut Vec<crate::core::garments::Garment>, _gear: &[crate::core::corpses::Gear]) -> Result<crate::core::corpses::Spilled, Reason> {
         if self.block(at) == BlockView::Unloaded {
             return Err(Reason::Unloaded);
         }
@@ -2068,10 +2068,13 @@ impl World for SunriseWorld<'_, '_> {
             .collect::<Vec<_>>()
             .into_iter();
         let host = &mut **self.host.get_mut();
-        let landed = spill_body(apparel, self.cargo, key, |_| made.next().flatten(), |stack| {
-            matches!(level.spawn_item(host, p[0], p[1], p[2], stack, 10), Ok(Some(_)))
+        let mut any = false;
+        let all = spill_body(apparel, self.cargo, key, |_| made.next().flatten(), |stack| {
+            let landed = matches!(level.spawn_item(host, p[0], p[1], p[2], stack, 10), Ok(Some(_)));
+            any |= landed;
+            landed
         });
-        if landed { Ok(()) } else { Err(Reason::Refused("not everything landed".into())) }
+        Ok(crate::core::corpses::Spilled { any, all })
     }
 
     fn revival_burst(&mut self, pos: Pos) {
