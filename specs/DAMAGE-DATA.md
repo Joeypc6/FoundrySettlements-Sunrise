@@ -35,6 +35,8 @@ Raiders, faction people and turned raiders carry a colonist's body (parts, wound
 
 **Vanilla health owns death.** The body never takes vanilla health, so no blow counts twice. A body that is past standing (a fatal wound, pain or blood loss, no leg to walk on) only puts its unit down: in a raid the downed rules (fate roll, bleed-out, capture, rescue) take it from there; outside a raid it lies until its body lets it up, and a fatal wound ends it after the same bleed-out time.
 
+An arrow that is on fire also burns the part it struck (2 vanilla damage), on colonists, raid units and animals. A colonist's or a raid unit's struck part comes from the contact point.
+
 ## Armour data
 
 Armour and clothing ratings are loaded from JSON objects under `data/<namespace>/foundry_armour/`. Keys are full namespaced item IDs. Each entry requires `sharp`, `blunt`, and `heat` (finite fractions in `0..=2.0`) and a non-empty `coverage` list of body regions (`head`, `torso`, `arms`, `legs`, `feet`). Shipped entries cover all 29 vanilla armour pieces (`vanilla.json`) and all 34 Foundry wearable pieces (`foundry.json`: 24 Tailor garments, 2 prisoner uniform pieces, and 8 pirate pieces). Tailor garments (`core::garments::Garment::armour`) scale their base ratings by `Quality::factor()` (capped at `2.0`).
