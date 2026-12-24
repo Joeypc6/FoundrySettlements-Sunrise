@@ -309,6 +309,9 @@ mod lava_flow_tests;
 #[path = "tests/cable_safety_tests.rs"]
 mod cable_safety_tests;
 #[cfg(test)]
+#[path = "tests/power_tab_tests.rs"]
+mod power_tab_tests;
+#[cfg(test)]
 mod tests;
 
 pub use line::{Arg, Line};
