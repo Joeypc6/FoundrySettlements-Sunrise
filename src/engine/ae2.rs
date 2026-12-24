@@ -930,14 +930,20 @@ mod on {
         if aliases.len() >= MAX_ALIASES {
             aliases.remove(0);
         }
-        aliases.push((given.clone(), stored.clone(), super::super::part_block::now()));
+        aliases.push((
+            given.clone(),
+            stored.clone(),
+            super::super::part_block::now(),
+        ));
     }
 
     fn stored_as(given: &AeKey) -> Vec<AeKey> {
         let aliases = ALIASES.lock().unwrap_or_else(|e| e.into_inner());
         aliases
             .iter()
-            .filter(|(g, _, at)| g == given && super::super::part_block::now().saturating_sub(*at) <= ALIAS_TICKS)
+            .filter(|(g, _, at)| {
+                g == given && super::super::part_block::now().saturating_sub(*at) <= ALIAS_TICKS
+            })
             .map(|(_, s, _)| s.clone())
             .collect()
     }
