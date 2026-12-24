@@ -883,7 +883,8 @@ impl Camp {
             let step_seed = roll(seed ^ (idx as u64).wrapping_mul(0x9E37_79B9));
             if self.execute_effect(w, now, def, step, at, rolled_duration, step_seed) {
                 done += 1;
-            } else if matches!(step, EffectStep::Meteor { .. }) {
+            } else if matches!(step, EffectStep::Meteor { .. }) || (done == 0 && matches!(step, EffectStep::Crates { .. })) {
+                // Nothing came down: no marker, no letter and no cooldown.
                 return false;
             }
         }

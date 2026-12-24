@@ -2295,6 +2295,11 @@ fn crates_on_their_way_are_limited() {
     }
     assert_eq!(camp.trade.events.falling.len(), CRATES_MAX);
     assert!(!camp.drop_crates(&mut w, [0, 64, 0], "loot", 3, 0));
+    // An event that cannot send any is not announced.
+    let (markers, notes) = (camp.trade.events.markers.len(), camp.rt.jail.notes.len());
+    assert!(camp.fire_event_by_id(&mut w, 5 * DAY, "supply_crates", None).is_err());
+    assert_eq!((camp.trade.events.markers.len(), camp.rt.jail.notes.len()), (markers, notes));
+    assert!(camp.trade.events.log.is_empty() && !camp.trade.events.last.contains_key("supply_crates"));
 }
 
 #[test]
