@@ -414,3 +414,95 @@ fn pack_ui_uses_paper_window_and_respects_slot_limit() {
     assert!(ui_pack::view(&camp, uuid, 1, &live, 0).is_none());
     let _ = HashSet::<u64>::new();
 }
+
+/// A town with a donkey, 640 cobblestone in stock and a site 30 blocks away waiting for 128.
+fn hauling_town() -> (Camp, PackWorld, u64, Pos, Pos) {
+    let mut camp = Camp::new(1, "PackTown", [0, 64, 0]);
+    camp.colony_id = 7;
+    let stock = [0, 64, 0];
+    let site = [30, 64, 0];
+    camp.rt.stockpiles.push(stock);
+    let mut w = PackWorld::with_defaults();
+    let donkey = w.add_animal(&mut camp, 30, "minecraft:donkey", [3, 64, 0]);
+    w.containers.insert(stock, (0..10).map(|k| TaggedStack { item: "minecraft:cobblestone".into(), count: 64, tag: format!("{k}") }).collect());
+    (camp, w, donkey, stock, site)
+}
+
+fn delivery(item: &str, batch: u8, to: Pos) -> Job {
+    Job {
+        key: JobKey::Deliver { order: 1, item: item.into(), batch },
+        at: to,
+        urgent: false,
+        detail: Detail::Deliver { item: item.into(), count: 64, to },
+    }
+}
+
+#[test]
+fn the_pack_animal_takes_over_the_deliveries_it_covers() {
+    let (camp, w, donkey, _, site) = hauling_town();
+    let mut board = vec![delivery("minecraft:cobblestone", 0, site), delivery("minecraft:cobblestone", 1, site), delivery("minecraft:oak_log", 0, site)];
+    board[1].urgent = true;
+    pack::plan(&camp, &w, &mut board);
+    let left: Vec<&JobKey> = board.iter().map(|j| &j.key).collect();
+    assert_eq!(left, [&JobKey::Deliver { order: 1, item: "minecraft:oak_log".into(), batch: 0 }, &JobKey::PackHaul { animal: donkey }]);
+    assert!(board[1].urgent, "an urgent delivery stays urgent on the animal");
+}
+
+#[test]
+fn a_resting_pack_animal_leaves_the_delivery_to_haulers() {
+    let (mut camp, w, donkey, _, site) = hauling_town();
+    camp.rt.backoff.insert(JobKey::PackHaul { animal: donkey }, (100, Reason::NoPath));
+    let mut board = vec![delivery("minecraft:cobblestone", 0, site)];
+    pack::plan(&camp, &w, &mut board);
+    assert_eq!(board, [delivery("minecraft:cobblestone", 0, site)]);
+}
+
+#[test]
+fn a_pack_haul_ranks_as_the_delivery_of_the_order_it_serves() {
+    let (mut camp, _, donkey, stock, site) = hauling_town();
+    let id = camp.add_order(crate::core::blueprint::Blueprint::named("farm_hut").unwrap(), [40, 64, 0], 0, Some(site)).unwrap();
+    camp.orders.iter_mut().find(|o| o.id == id).unwrap().priority = 7;
+    let job = |to: Pos| Job {
+        key: JobKey::PackHaul { animal: donkey },
+        at: stock,
+        urgent: false,
+        detail: Detail::PackHaul { animal: donkey, from: stock, to, item: "minecraft:cobblestone".into(), count: 128 },
+    };
+    assert_eq!(camp.job_rank(&job(site)), 7);
+    assert_eq!(camp.job_rank(&job([99, 64, 0])), 0);
+}
+
+#[test]
+fn a_running_pack_haul_counts_as_coming_and_is_reported() {
+    let (mut camp, w, donkey, stock, site) = hauling_town();
+    camp.enlist(55, "Ada", 0);
+    let job = Job {
+        key: JobKey::PackHaul { animal: donkey },
+        at: stock,
+        urgent: false,
+        detail: Detail::PackHaul { animal: donkey, from: stock, to: site, item: "minecraft:cobblestone".into(), count: 128 },
+    };
+    camp.rt.board = vec![job.clone()];
+    let open = pack::report(&camp, &w);
+    assert_eq!(open, [format!("Pack job {donkey} open: 128 minecraft:cobblestone from 0 64 0 to 30 64 0")]);
+
+    let mut stages: Vec<Stage> = Vec::new();
+    let mut reserved = Vec::new();
+    pack::stage(&mut camp, 0, &job, &w, &Counts::new(), &mut stages, &mut reserved).unwrap();
+    camp.colonists[0].task = Some(crate::core::camp::Task::new(crate::core::camp::TaskKind::Job(job.key.clone()), stages, reserved, 0));
+    assert_eq!(pack::bound_for(&camp, site, "minecraft:cobblestone"), 128);
+    assert_eq!(pack::bound_for(&camp, site, "minecraft:oak_log"), 0);
+    assert_eq!(pack::bound_for(&camp, stock, "minecraft:cobblestone"), 0);
+    let under_way = pack::report(&camp, &w);
+    assert_eq!(under_way, [format!("Pack job {donkey} by Ada: leading, animal at 3 64 0, 128 minecraft:cobblestone to 30 64 0")]);
+}
+
+#[test]
+fn an_empty_pack_load_fails_the_haul() {
+    let (mut camp, mut w, donkey, stock, _) = hauling_town();
+    camp.enlist(55, "Ada", 0);
+    let load = Action::PackLoad { target: donkey, from: stock, item: "minecraft:oak_log".into(), count: 64 };
+    assert!(pack::act(&mut camp, 0, &mut w, &load, 100).is_err());
+    let load = Action::PackLoad { target: donkey, from: stock, item: "minecraft:cobblestone".into(), count: 64 };
+    assert_eq!(pack::act(&mut camp, 0, &mut w, &load, 100), Ok(true));
+}

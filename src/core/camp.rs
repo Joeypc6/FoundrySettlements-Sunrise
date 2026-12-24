@@ -3848,7 +3848,8 @@ impl Camp {
                         })
                         .flat_map(|t| t.reserved.iter().filter(|r| r.1 == item).map(|r| r.2))
                         .sum();
-                    let mut deficit = n.saturating_sub(staged_now.get(&item).copied().unwrap_or(0) + carried + incoming);
+                    let pack = super::mobs::pack::bound_for(self, staging, &item);
+                    let mut deficit = n.saturating_sub(staged_now.get(&item).copied().unwrap_or(0) + carried + incoming + pack);
                     let mut batch = 0;
                     while !networked && deficit > 0 && batch < 3 {
                         let count = deficit.min(super::jobs::HAUL_STACK);
@@ -5510,7 +5511,7 @@ impl Camp {
     }
 
     /// A Take stage ran: its reservation is settled whatever it moved.
-    fn settle(&mut self, i: usize, from: Pos, item: &str, count: u32) {
+    pub(crate) fn settle(&mut self, i: usize, from: Pos, item: &str, count: u32) {
         let mut release = 0;
         if let Some(task) = self.colonists[i].task.as_mut() {
             if let Some(k) = task.reserved.iter().position(|r| r.0 == from && r.1 == item) {
