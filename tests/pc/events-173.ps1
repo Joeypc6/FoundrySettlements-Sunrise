@@ -150,7 +150,7 @@ if ($part -eq '1') {
     Try-Cmd 'tick sprint stop'
     # The client trails a sprint by a while.
     Ctl wait-ready | Out-Null
-    $seen = Wait-Until { (Ctl block -6 100 1) -match '"lit":\s*"?true' } 600
+    $seen = Wait-Until { (Ctl block -6 100 1) -match 'lit=true' } 600
     Note "client block after the storm: $(Ctl block -6 100 1)"
     $checks['the player sees the light back'] = $seen
     Ctl wait 40 | Out-Null
