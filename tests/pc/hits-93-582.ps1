@@ -189,6 +189,7 @@ Try-Cmd "tp $(Sel $ada) -15 100 -15"
 
 # 4. A raider archer whose arm is hacked useless drops its bow. The probe's own death drop is an emerald, so a bow on
 # the ground was dropped alive.
+Go 0.5 100 2.5 0 0
 New-Raider 'archer'
 Cmd "tp $foe 0.5 100 4.5 180 0" | Out-Null
 Hold 'minecraft:iron_axe'
