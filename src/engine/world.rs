@@ -4584,6 +4584,11 @@ impl World for SunriseWorld<'_, '_> {
         super::raid_fire::offhand(&mut **self.host.get_mut(), level, uuid, item);
     }
 
+    fn raider_both_hands(&self, uuid: u128) -> bool {
+        let host = self.host.borrow();
+        self.level.entity_by_uuid(&**host, EntityUuid(uuid)).is_none_or(|e| super::raider_body::both_hands(e.id().get()))
+    }
+
     fn raider_loot(&mut self, at: Pos, stacks: usize) -> Vec<(String, u32)> {
         let level = self.level;
         let host = &mut **self.host.get_mut();

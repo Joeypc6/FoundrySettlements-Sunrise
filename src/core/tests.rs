@@ -345,6 +345,7 @@ struct RaidMock {
     spawned_colonists: Vec<(u128, String, Vec3)>,
     // RAIDS-R4B
     offhand: std::collections::BTreeMap<u128, Option<String>>,
+    one_handed: std::collections::BTreeSet<u128>,
     // KIDNAP K10
     turned_spawns: Vec<turned::TurnedSpawn>,
     /// Blocks raiders tried to break.
@@ -578,6 +579,9 @@ impl World for Mock {
     // RAIDS-R4B
     fn raider_offhand(&mut self, uuid: u128, item: Option<&str>) {
         self.raid.offhand.insert(uuid, item.map(str::to_owned));
+    }
+    fn raider_both_hands(&self, uuid: u128) -> bool {
+        !self.raid.one_handed.contains(&uuid)
     }
     fn raid_sound(&mut self, _players: &[u128], sound: &str) {
         self.raid.horns.push(sound.to_owned());

@@ -408,7 +408,9 @@ impl Hooks for Mod {
         if engine::villages::siege_blocked() { Flow::Cancel } else { Flow::Continue }
     }
     fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
-        if engine::colonist_shielded(event.kind) {
+        if engine::colonist_shielded(event.kind)
+            || engine::raider_body::handless_blow(event.source.damage_type, event.source.causing, event.source.direct)
+        {
             return Flow::Cancel;
         }
         engine::unarmed::incoming(event);

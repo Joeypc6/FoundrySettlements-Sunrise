@@ -170,7 +170,7 @@ pub fn tick(camp: &mut Camp, w: &mut dyn World) {
     let mut torches = std::mem::take(&mut camp.raid_ai.fire.torches);
     let mut rng = Rng::new(if camp.raid_ai.fire.rng != 0 { camp.raid_ai.fire.rng } else { seed_of(camp, now) });
     for carrier in &mut torches {
-        let active = arson && !raid_fate::out_of_action(camp, carrier.uuid);
+        let active = arson && !raid_fate::out_of_action(camp, carrier.uuid) && w.raider_both_hands(carrier.uuid);
         if carrier.shown != active {
             w.raider_offhand(carrier.uuid, active.then_some(TORCH_ITEM));
             carrier.shown = active;
