@@ -88,12 +88,18 @@ foreach ($poll in 1..60) {
     $falling = Entity-Pos 'falling_block'
     if ($falling) { break }
 }
-$sent = Falling-Count
+# The picture first, with the game frozen; the count and the aim take longer than the fall.
+Try-Cmd 'tick freeze'
+# Where it hangs now; it fell on since the sighting.
+$hangs = Entity-Pos 'falling_block'
+if ($hangs) { $falling = $hangs }
 # Close to the crate and without the chat over it.
 if ($falling) { Aim $falling[0] 104 ($falling[2] - 16) $falling }
 Ctl key f1 tap | Out-Null
 Evidence-Shot '10-crates-falling'
 Ctl key f1 tap | Out-Null
+$sent = Falling-Count
+Try-Cmd 'tick unfreeze'
 Note "falling crate seen at: $falling"
 $checks['crates fall from the sky'] = $null -ne $falling
 $checks['crates letter'] = Letter 'Supply crates have fallen'
