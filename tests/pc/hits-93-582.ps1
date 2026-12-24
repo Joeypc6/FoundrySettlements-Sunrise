@@ -73,6 +73,8 @@ Add-Tag $ada
 Try-Cmd 'give @s minecraft:arrow 64'
 Say "foundry needs $ada 100 100" | Out-Null
 Try-Cmd "data merge entity $(Sel $ada) {NoAI:1b}"
+# One full bolt can destroy an organ and kill; the struck part is read the same from a softened blow.
+Try-Cmd "effect give $(Sel $ada) minecraft:resistance 900 2 true"
 Cmd "tp $(Sel $ada) 0.5 100 4.5 180 0" | Out-Null
 Say 'foundry debug hitboxes on' | Out-Null
 Ctl wait 20 | Out-Null
@@ -81,7 +83,7 @@ $at = Pos-Of (Sel $ada)
 # 1. A bow and a crossbow on foot, torso and head.
 # A right click within five blocks opens the colonist's window instead of drawing, so every shot is made from six off.
 Go 0.5 100 -1.5 0 0
-$spots = [ordered]@{ foot = @(0.11, 0.18, 'foot|toe'); torso = @(0.0, 1.1, 'torso|chest|spine|pelvis|rib'); head = @(0.0, 1.62, 'head|eye|jaw|nose|ear|brain') }
+$spots = [ordered]@{ foot = @(0.11, 0.18, 'foot|toe'); torso = @(0.0, 1.1, 'torso|chest|spine|pelvis|rib'); head = @(0.0, 1.78, 'head|eye|jaw|nose|ear|brain') }
 foreach ($weapon in 'bow', 'crossbow') {
     foreach ($spot in $spots.Keys) {
         $west, $up, $words = $spots[$spot]
@@ -109,7 +111,7 @@ foreach ($item in 'minecraft:iron_sword', 'minecraft:mace') {
 Go 0.5 100 -1.5 0 0
 foreach ($n in 1..4) {
     Heal $ada
-    $head += Blows { Shoot-Crossbow $at 0.0 1.62 }
+    $head += Blows { Shoot-Crossbow $at 0.0 1.78 }
     Heal $ada
     $torso += Blows { Shoot-Crossbow $at 0.0 1.1 }
 }
@@ -126,7 +128,7 @@ $checks['the helmet is worn'] = $worn -match 'damage"?: [1-9]'
 $deep = $false
 foreach ($n in 1..15) {
     Heal $ada
-    if (Blows { Shoot-Crossbow $at 0.0 1.2 } | Where-Object { $_ -match '(?i)organ: [^)]*(heart|lung)' }) { $deep = $true; break }
+    if (Blows { Shoot-Crossbow $at 0.0 1.32 } | Where-Object { $_ -match '(?i)organ: [^)]*(heart|lung)' }) { $deep = $true; break }
 }
 $checks['a bolt in the torso reaches the heart or a lung'] = $deep
 
