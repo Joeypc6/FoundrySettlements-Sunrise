@@ -71,6 +71,9 @@ foreach ($poll in 1..120) {
     if ((Flooded) -eq 0) { break }
     Ctl wait 100 | Out-Null
 }
+# The client lags behind a running sprint.
+Try-Cmd 'tick sprint stop'
+Ctl wait-ready | Out-Null
 $checks['drained'] = (Flooded) -eq 0
 $checks['river keeps its water'] = Is-Block '0 99 10' 'minecraft:water'
 Ctl wait 100 | Out-Null
