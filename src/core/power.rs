@@ -1496,10 +1496,7 @@ impl PowerGrid {
                     }
                     Some(PowerNode::RfConverter(c)) => {
                         has_source = true;
-                        if rules.power_rf_converter && c.is_active(rules) {
-                            let avail = c.last_eu_out.max(if c.stored_eu >= VoltageTier::Lv.voltage() { VoltageTier::Lv.voltage() } else { 0 });
-                            supply_eu = supply_eu.saturating_add(avail);
-                        }
+                        supply_eu = supply_eu.saturating_add(c.supply_eu(rules));
                     }
                     Some(PowerNode::BatteryBuffer(b)) => {
                         has_source = true;
@@ -1557,7 +1554,7 @@ impl PowerGrid {
                 }
                 PowerNode::RfConverter(c) => {
                     if self.is_pos_loaded(pos) && rules.power_rf_converter && c.is_active(rules) {
-                        let avail = c.last_eu_out.max(if c.stored_eu >= VoltageTier::Lv.voltage() { VoltageTier::Lv.voltage() } else { 0 });
+                        let avail = c.supply_eu(rules);
                         s.generation_eu = s.generation_eu.saturating_add(avail);
                         s.external_eu = s.external_eu.saturating_add(avail);
                         let made = &mut s.tiers[VoltageTier::Lv as usize][0];
