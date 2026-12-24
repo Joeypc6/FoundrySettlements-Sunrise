@@ -109,27 +109,32 @@ function Press($pattern) {
     Ctl click $found[0].id | Out-Null
     Ctl sleep 1 | Out-Null
 }
-function Extras-Toggle {
+function Extras-Setting {
+    $file = @(Get-ChildItem -LiteralPath $lab -Recurse -Filter 'sunrise-extras.txt' | Select-Object -First 1)
+    if ($file.Count -and (Get-Content -LiteralPath $file[0].FullName -Raw) -match '(?m)^dynamicLights:(\w+)') { $Matches[1] } else { 'not saved' }
+}
+# The list rows of the Video+ screen are not in `ui`: the switch (second column, third row) is pressed by point.
+function Extras-Toggle($picture) {
     Ctl options video | Out-Null
     Ctl sleep 1 | Out-Null
     Press '^Video\+'
     Press '^Quality$'
-    for ($i = 0; $i -lt 12 -and @(Widgets '^Dynamic Lights').Count -eq 0; $i++) { Ctl scroll-at 320 180 -2 | Out-Null; Ctl sleep 1 | Out-Null }
-    Press '^Dynamic Lights'
-    $label = @(Widgets '^Dynamic Lights')[0].label
-    Shot "38-video-plus-$($label -replace '.*: ', '')"
+    Ctl click-at 400 114 | Out-Null
+    Ctl sleep 1 | Out-Null
+    Shot "38-video-plus-$picture"
     for ($i = 0; $i -lt 5 -and (Ctl ui | ConvertFrom-Json).screen -ne 'playing'; $i++) { Ctl close | Out-Null; Ctl sleep 1 | Out-Null }
     Ctl wait 20 | Out-Null
-    Note "Video+ $label"
-    $label
+    $saved = Extras-Setting
+    Note "Video+ picture $picture, saved dynamicLights: $saved"
+    $saved
 }
 function Light-Here { if ((Say 'foundry debug light') -match "$guard\: carries (\S+) \((\d+)\), light here (\d+)") { "$($Matches[1]) $($Matches[2])" } else { 'none' } }
 $off = Light-Here
-$label = Extras-Toggle
-$checks['the client extra is on for the comparison'] = $label -match ': ON'
+$saved = Extras-Toggle 'on'
+$checks['the client extra is on for the comparison'] = $saved -eq 'true'
 $on = Light-Here
 $checks['same carried light with the client extra on'] = $on -eq $off -and $off -ne 'none'
-$checks['the client extra is off again'] = (Extras-Toggle) -match ': OFF'
+$checks['the client extra is off again'] = (Extras-Toggle 'off') -eq 'false'
 Evidence-Shot '40-end'
 
 foreach ($k in $checks.Keys) { Note ("LIGHTS $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
