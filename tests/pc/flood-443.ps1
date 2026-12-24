@@ -37,8 +37,9 @@ Say 'foundry found Flood' | Out-Null
 foreach ($i in 1..2) { Say 'foundry recruit' | Out-Null }
 Ctl wait 100 | Out-Null
 
-# A player's torch in the flood's way: water would wash it off.
-Cmd 'setblock -2 100 7 minecraft:torch' | Out-Null
+# A player's torch in the flood's way: water would wash it off, so the flood keeps seven blocks clear of it.
+# Far enough along the bank that the banks checked here still flood.
+Cmd 'setblock -14 100 7 minecraft:torch' | Out-Null
 # A plant in the way: the water takes its cell and must give it back.
 Cmd 'setblock 4 99 6 minecraft:grass_block' | Out-Null
 Cmd 'setblock 4 100 6 minecraft:short_grass' | Out-Null
@@ -55,9 +56,10 @@ Note "flooded bank cells: $during of $($banks.Count)"
 $checks['river floods its banks'] = $during -ge 1
 $wet = Water
 Note "water blocks during: $wet"
-$checks['the player torch stays'] = Is-Block '-2 100 7' 'minecraft:torch'
+$checks['the player torch stays'] = Is-Block '-14 100 7' 'minecraft:torch'
 $under = Is-Block '4 100 6' 'minecraft:water'
 $checks['the water takes the plant cell'] = $under
+$checks['the water keeps clear of the torch'] = $during -ge 1 -and -not (Is-Block '-13 100 7' 'minecraft:water') -and -not (Is-Block '-14 100 6' 'minecraft:water')
 Camera 0.5 108 -2.5 0 42
 Evidence-Shot '10-flooded'
 
@@ -69,7 +71,7 @@ Ctl open $world | Out-Null
 Ctl wait-for screen playing --timeout 120 | Out-Null
 Ctl wait-ready | Out-Null
 Ctl wait 200 | Out-Null
-$checks['water still there after the restart'] = (Flooded) -eq $during -and (Water) -gt $river
+$checks['water still there after the restart'] = $during -ge 1 -and (Flooded) -eq $during -and (Water) -gt $river
 Camera 0.5 108 -2.5 0 42
 Evidence-Shot '20-after-restart'
 
@@ -79,7 +81,7 @@ while ((Game-Time) - $fired -lt 23000 -and (Seconds-Left) -gt 180) { Ctl sleep 3
 Try-Cmd 'tick sprint stop'
 $age = (Game-Time) - $fired
 Note "flood age: $age ticks"
-$checks['water still stands with a day nearly gone'] = $age -ge 23000 -and $age -lt 24000 -and (Flooded) -eq $during
+$checks['water still stands with a day nearly gone'] = $age -ge 23000 -and $age -lt 24000 -and $during -ge 1 -and (Flooded) -eq $during
 
 # Past the longest flood: the banks are dry again and the river is untouched.
 Cmd 'tick sprint 72400' | Out-Null
@@ -90,13 +92,13 @@ foreach ($poll in 1..120) {
 # The client lags behind a running sprint.
 Try-Cmd 'tick sprint stop'
 Ctl wait-ready | Out-Null
-$checks['drained'] = (Flooded) -eq 0
+$checks['drained'] = $during -ge 1 -and (Flooded) -eq 0
 $checks['river keeps its water'] = Is-Block '0 99 10' 'minecraft:water'
 Ctl wait 100 | Out-Null
 $left = Water
 Note "water blocks after: $left (before: $river)"
 $checks['no water is left behind'] = $left -eq $river
-$checks['the player torch stays after draining'] = Is-Block '-2 100 7' 'minecraft:torch'
+$checks['the player torch stays after draining'] = Is-Block '-14 100 7' 'minecraft:torch'
 $checks['the plant is back'] = $under -and (Is-Block '4 100 6' 'minecraft:short_grass')
 Camera 0.5 108 -2.5 0 42
 Evidence-Shot '30-drained'
