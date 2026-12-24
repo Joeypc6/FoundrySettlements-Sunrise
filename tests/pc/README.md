@@ -20,6 +20,7 @@ also needs Powah.
 | `flood-443.ps1` | a river flood across Save and Quit; the driver supplies `$world` (#443) |
 | `power-432.ps1` | grid, overvoltage, amps, cut cable and repair (#432) |
 | `events-438.ps1` | a good, a bad and a weather event and the Events tab (#438) |
+| `weapons-237.ps1` | a steel axe's cuts and bruises on an armoured raider, a smith's weapon in a guard's hand, a fletcher's bow in a hunter's (#237, #497) |
 
 ## Jade and kidnapping scenarios
 
