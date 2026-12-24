@@ -1059,6 +1059,7 @@ fn refusal(why: &str) -> Line {
         "not tillable" => "status.foundry_settlements.why_not_tillable",
         "nothing placed" => "status.foundry_settlements.why_nothing_placed",
         "nothing there" => "status.foundry_settlements.why_nothing_there",
+        "nothing to load" => "status.foundry_settlements.why_nothing_to_load",
         "nothing to build against" => "status.foundry_settlements.why_nothing_to_build_against",
         "occupied" => "status.foundry_settlements.why_occupied",
         "order withdrawn" => "status.foundry_settlements.why_order_withdrawn",
