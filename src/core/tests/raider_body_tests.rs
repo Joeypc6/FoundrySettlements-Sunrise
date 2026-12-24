@@ -14,11 +14,6 @@ fn blow(amount: f32, kind: Damage) -> Strike {
     }
 }
 
-fn leg(wounds: &Wounds, side: Side) -> f32 {
-    let at = wounds.body.find(Kind::Leg, side).unwrap();
-    wounds.body.parts[at].hp_frac()
-}
-
 #[test]
 fn a_blow_wounds_a_part_and_a_tougher_raider_takes_it_lighter() {
     let hurt = |max_health: f32| -> f32 {
@@ -72,7 +67,7 @@ fn blows_to_the_legs_make_it_limp_and_enough_of_them_put_it_down() {
             None,
         );
     }
-    assert!(leg(&wounds, Side::Left) < 1.0 || leg(&wounds, Side::Right) < 1.0);
+    assert!(wounds.body.limp().is_some_and(|(_, share)| share > 0.0));
     for _ in 0..200 {
         wounds.strike(
             &mut rng,

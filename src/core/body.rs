@@ -1242,7 +1242,7 @@ impl Body {
         Blow { part: idx, damage: dealt, destroyed, death: self.death() }
     }
 
-    /// A heavy blow of a damage type with a destroy chance: an extremity is torn off, any other part cracks.
+    /// A heavy blow of a damage type with a destroy chance: an extremity is torn off, any other part cracks. A blunt blow only cracks.
     pub(crate) fn destroy_or_crack(&mut self, rng: &mut Rng, blow: &mut Blow, chance: f32) {
         let idx = blow.part;
         if chance <= 0.0 || !blow.destroyed.is_empty() || !matches!(self.parts[idx].state, State::Natural) {
@@ -1251,7 +1251,8 @@ impl Body {
         if blow.damage < self.parts[idx].max_hp * HEAVY_BLOW || !rng.chance(chance) {
             return;
         }
-        if self.parts[idx].kind.is_extremity() {
+        let blunt = self.parts[idx].injuries.last().is_some_and(|i| i.kind == Damage::Blunt);
+        if self.parts[idx].kind.is_extremity() && !blunt {
             blow.destroyed = self.destroy(idx, true);
         } else if let Some(injury) = self.parts[idx].injuries.last_mut() {
             injury.cracked = true;
