@@ -5265,7 +5265,7 @@ impl Camp {
                 }
                 let skill = self.colonists[i].skill(Work::Doctor);
                 let mut ctx = super::body::TendCtx { room_factor: self.tend_room_factor(w, p), ..self.tend_ctx(i, p) };
-                ctx.bed_bonus += self.tend_light(w, p);
+                ctx.bed_bonus += self.tend_light(w, p) + super::surgery::tend_room_quality(self.tend_room_cleanliness(w, p).flatten());
                 let min_skill = self.rt.rules.self_tend_min_skill.max(0) as u32;
                 let c = &mut self.colonists[p];
                 if p != i {
@@ -6928,15 +6928,21 @@ impl Camp {
         super::body::TendCtx { bed_bonus, self_tend: p == i, room_factor: None }
     }
 
-    /// FILTH-FL3: the infection factor of the room colonist `p` lies in (1.0 outdoors; None: not loaded).
-    pub(crate) fn tend_room_factor(&self, w: &dyn World, p: usize) -> Option<f32> {
+    /// The cleanliness of the room colonist `p` lies in (None: not loaded; Some(None): outdoors).
+    fn tend_room_cleanliness(&self, w: &dyn World, p: usize) -> Option<Option<f32>> {
         let at = block_of(w.colonist_pos(self.colonists[p].id)?);
         // A patient in a bed may read as the cell of the bed or the one above it.
         let room = [at, [at[0], at[1] + 1, at[2]]].iter().find_map(|c| self.rt.rooms.room_at(*c));
+        Some(room.map(|r| r.stats.cleanliness))
+    }
+
+    /// FILTH-FL3: the infection factor of the room colonist `p` lies in (1.0 outdoors; None: not loaded).
+    pub(crate) fn tend_room_factor(&self, w: &dyn World, p: usize) -> Option<f32> {
+        let cleanliness = self.tend_room_cleanliness(w, p)?;
         let c = &self.colonists[p];
         let in_hospital_bed = c.asleep && c.sickbed.is_some_and(|b| self.rt.medical_beds.contains(&b));
         let bed = if in_hospital_bed { super::beds::HOSPITAL_BED_INFECTION } else { 1.0 };
-        Some(bed * super::surgery::infect_room(room.map(|r| r.stats.cleanliness)))
+        Some(bed * super::surgery::infect_room(cleanliness))
     }
 
     /// Whether someone well enough doctors (hired as one, or given doctor work).
