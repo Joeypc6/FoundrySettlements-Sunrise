@@ -175,15 +175,16 @@ if ($part -eq '1') {
     Evidence-Shot '62-night-lights-mood'
     Ctl close | Out-Null
 
-    # Colony feast in the evening.
-    Cmd 'time set 12000' | Out-Null
-    # Who is free to host: the third colonist, unless it is busy or asleep.
+    # Colony feast in the afternoon: from 12000 colonists turn in and none is free to host.
+    Cmd 'time set 9000' | Out-Null
+    Ctl wait 100 | Out-Null
     Note (Say "foundry info $($names[2])")
     Fire 'colony_feast' 'colony feast'
+    $checks['a colonist goes to the feast'] = Wait-Until { (Say "foundry info $($names[2])") -match 'feast' } 300 40
     Ctl wait 300 | Out-Null
     Camera 0.5 107 -6.5 0 32
     Evidence-Shot '61-feast'
-    Note (Say "foundry menu $($names[0]) mood")
+    Note (Say "foundry menu $($names[2]) mood")
     Ctl wait 20 | Out-Null
     Evidence-Shot '63-feast-mood'
     Ctl close | Out-Null
