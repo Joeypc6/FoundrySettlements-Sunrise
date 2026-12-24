@@ -2,7 +2,7 @@
 //! [`KNOWN`] is never held across a host call.
 
 use super::raid_damage::{self, BodyBlow};
-use crate::core::body::{Rng, standing_height};
+use crate::core::body::{Body, Rng, standing_height};
 use crate::core::body_armour::{ArmourOutcome, HitReport, colonist_aim, npc_aim};
 use crate::core::downed_fate::BLEED_OUT;
 use crate::core::operations::part_line;
@@ -24,11 +24,30 @@ const CODEC: AttachmentCodec<Compound> = AttachmentCodec {
 };
 
 /// What a loaded unit's saved body last said.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Cached {
     hurt: bool,
     down: bool,
-    limp: u8,
+    shown: Shown,
+}
+
+/// What its body looks like, as the colonists' looks carry it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Shown {
+    /// As `citizens::encode_limp` puts it.
+    pub limp: u8,
+    /// As `wound_wire::encode_body` puts them.
+    pub wounds: Vec<u16>,
+    /// As `citizens::encode_bleed` puts it.
+    pub bleed: u8,
+}
+
+pub(super) fn shown_of(body: &Body) -> Shown {
+    Shown {
+        limp: super::citizens::encode_limp(body),
+        wounds: super::wound_wire::encode_body(body),
+        bleed: super::citizens::encode_bleed(body),
+    }
 }
 
 /// By entity id, once the saved body was read.
@@ -47,25 +66,25 @@ fn known(id: u32) -> Option<Cached> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&id)
-        .copied()
+        .cloned()
 }
 
 fn remember(id: u32, wounds: Option<&Wounds>) -> Cached {
     let cached = wounds.map_or_else(Cached::default, |w| Cached {
         hurt: true,
         down: w.is_down(),
-        limp: super::citizens::encode_limp(&w.body),
+        shown: shown_of(&w.body),
     });
     KNOWN
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(id, cached);
+        .insert(id, cached.clone());
     cached
 }
 
-/// How the unit limps, as `citizens::encode_limp` puts it.
-pub(super) fn limp(id: u32) -> u8 {
-    known(id).map_or(0, |k| k.limp)
+/// How the unit's wounds show.
+pub(super) fn shown(id: u32) -> Shown {
+    known(id).map(|k| k.shown).unwrap_or_default()
 }
 
 /// The entity left: its saved body stays with it.
@@ -140,16 +159,16 @@ fn has_body(kind: &str, id: u32) -> bool {
     raid_damage::is_raider(kind) || kind == super::COLONIST && super::faction_npcs::colony_npc(id)
 }
 
-/// Faction colony NPCs that limp, with `citizens::encode_limp`'s value.
-pub(super) fn limping_npcs() -> Vec<(u32, u8)> {
-    let limping: Vec<(u32, u8)> = KNOWN
+/// Faction colony NPCs with wounds that show.
+pub(super) fn wounded_npcs() -> Vec<(u32, Shown)> {
+    let wounded: Vec<(u32, Shown)> = KNOWN
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
-        .filter(|(_, c)| c.limp != 0)
-        .map(|(&id, c)| (id, c.limp))
+        .filter(|(_, c)| c.shown != Shown::default())
+        .map(|(&id, c)| (id, c.shown.clone()))
         .collect();
-    limping
+    wounded
         .into_iter()
         .filter(|&(id, _)| super::faction_npcs::colony_npc(id))
         .collect()
@@ -267,7 +286,7 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         return;
     }
     let cached = known(id);
-    if cached.is_some_and(|k| !k.hurt) {
+    if cached.as_ref().is_some_and(|k| !k.hurt) {
         return;
     }
     let Some(entity) = host.entity(id) else {
@@ -282,4 +301,26 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         wounds.pass(&mut next_rng(), STEP);
     }
     settle(host, entity, &mut wounds, was_down);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::body::{Damage, Kind, Side};
+    use crate::engine::wound_wire::{VisiblePart, WireKind, WoundWire};
+
+    #[test]
+    fn a_units_wounds_bleeding_and_limp_are_shown() {
+        let mut wounds = Wounds::default();
+        assert_eq!(shown_of(&wounds.body), Shown::default());
+        let arm = wounds.body.find(Kind::Arm, Side::Left).unwrap();
+        wounds.body.hurt(arm, 5.0, Damage::Cut);
+        let shown = shown_of(&wounds.body);
+        let wire = WoundWire::decode(shown.wounds[0]).unwrap();
+        assert_eq!((wire.part, wire.kind), (VisiblePart::LeftArm, WireKind::Bleeding));
+        assert!(shown.bleed > 0 && shown.limp == 0);
+        let leg = wounds.body.find(Kind::Leg, Side::Right).unwrap();
+        wounds.body.hurt(leg, 15.0, Damage::Stab);
+        assert!(shown_of(&wounds.body).limp != 0);
+    }
 }

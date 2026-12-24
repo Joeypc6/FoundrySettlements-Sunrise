@@ -81,6 +81,12 @@ pub struct Look {
     pub bed: u8,
 }
 
+impl Look {
+    fn dressed(&self) -> super::wound_render::Dressed<'_> {
+        super::wound_render::Dressed { wounds: &self.wounds, bleed: self.bleed, female: self.female, garments: &self.garments, outfit: self.outfit, armour: &self.armour, painted: false }
+    }
+}
+
 pub(super) fn encode_bleed(body: &crate::core::body::Body) -> u8 {
     let percent = body.bleed_rate() * 2400.0;
     if !percent.is_finite() || percent <= 0.0 { return 0; }
@@ -126,6 +132,10 @@ static ASSETS: Mutex<Option<HashMap<String, Option<(Vec<AssetLayer>, Vec<AssetLa
 static ARMOUR: Mutex<Option<HashMap<String, [ModelPart; 4]>>> = Mutex::new(None);
 /// Client: whether gore is on (the player's option), as last read when a look arrived.
 static GORE_ON: AtomicBool = AtomicBool::new(true);
+
+pub(super) fn gore_on() -> bool {
+    GORE_ON.load(Ordering::Relaxed)
+}
 /// Most limb signatures kept baked at once (armour, clothing and base models); the cache starts over beyond it.
 const SIG_CACHE: usize = 64;
 
@@ -1133,6 +1143,7 @@ impl EntityRenderLayer for CitizenLayer {
             crouch(root, 1.0);
         }
         let (limp_side, limp_severity, hop) = decode_limp(look.limp);
+        let rest = super::action_poses::places(root);
         let limp_dip = if limp_walking(body_pose, bent, living.pose, living.walk_animation_speed) {
             super::limp::apply(root, limp_side, limp_severity, hop, living.walk_animation_pos, living.walk_animation_speed)
         } else { 0.0 };
@@ -1162,11 +1173,16 @@ impl EntityRenderLayer for CitizenLayer {
         let drawn = draw.model_part(root, &sprite, tint);
         let torso_covered = !body_look::torso_cues_visible(covers(&look.garments, garments::Coverage::TORSO), look.armour.iter().any(|w| w.slot == 1));
         draw_limbs(draw, root, &sig, GoreMode::of(GORE_ON.load(Ordering::Relaxed)), torso_covered, tint);
-        super::wound_render::skin(draw, root, &look, &sig, GORE_ON.load(Ordering::Relaxed), tint);
+        let gore = gore_on();
+        let dressed = look.dressed();
+        super::wound_render::skin(draw, root, &dressed, &sig, gore, tint);
         draw_garments(draw, root, &look.garments, tint, &sig);
-        super::wound_render::clothing(draw, root, &look, &sig, GORE_ON.load(Ordering::Relaxed), tint);
-        if drawn {
-            super::wound_render::note_drip(entity, root, &look, &sig, GORE_ON.load(Ordering::Relaxed), body_pose, body_look::model_drop_sig(&sig) / 16.0 * SCALE, limp_dip);
+        super::wound_render::clothing(draw, root, &dressed, &sig, gore, tint);
+        // Downed on the ground it drips under itself; a bed or a chair keeps the ground clean.
+        let lying = matches!(body_pose, 3 | 7 | 9) && living.bed_orientation.is_none();
+        if drawn && (body_pose == 0 || lying) {
+            let drop = body_look::model_drop_sig(&sig) / 16.0 * SCALE + limp_dip;
+            super::wound_render::note_drip(entity, root, &dressed, &sig, gore, super::wound_render::Stance { scale: [SCALE; 3], drop, lying });
         }
         draw_armour(draw, root, &look.armour, tint, &sig);
         draw_red_eyes(draw, root, brk);
@@ -1199,6 +1215,7 @@ impl EntityRenderLayer for CitizenLayer {
             draw.pop();
         }
         draw.pop();
+        super::action_poses::put_back(root, &rest);
         if bent {
             crouch(root, -1.0);
         }
@@ -1641,7 +1658,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     garments: worn_garments(c.apparel.worn()),
                     limbs: limbs_of(&c.body),
                     limp: encode_limp(&c.body),
-                    wounds: super::wound_wire::encode_body(&c.body),
+                    wounds: super::wound_wire::of_person(super::wound_wire::encode_body(&c.body), c.uuid),
                     bleed: encode_bleed(&c.body),
                     bed: 0,
                     mark: if c.drafted { DRAFTED_MARK } else { 0 },
@@ -1676,7 +1693,7 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                     garments: worn_garments(rec.colonist.apparel.worn()),
                     limbs: limbs_of(&rec.colonist.body),
                     limp: encode_limp(&rec.colonist.body),
-                    wounds: super::wound_wire::encode_body(&rec.colonist.body),
+                    wounds: super::wound_wire::of_person(super::wound_wire::encode_body(&rec.colonist.body), rec.colonist.uuid),
                     bleed: encode_bleed(&rec.colonist.body),
                     bed: 0,
                     mark: 0,
@@ -1791,8 +1808,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 look.bed = (crate::core::beds::top(&id) * 4.0).round() as u8;
             }
         }
-        // #219: faction colony NPCs limp too; the rest of their look stays the default one.
-        all.extend(super::raider_body::limping_npcs().into_iter().map(|(id, limp)| Look { limp, ..default_look(id) }));
+        // #219-#224: faction colony NPCs show their wounds too; the rest of their look stays the default one.
+        all.extend(super::raider_body::wounded_npcs().into_iter().map(|(id, shown)| Look { limp: shown.limp, wounds: super::wound_wire::of_person(shown.wounds, host.entity(id).and_then(|e| e.uuid(host)).unwrap_or(u128::from(id))), bleed: shown.bleed, ..default_look(id) }));
         Looks { all }
     })
 }

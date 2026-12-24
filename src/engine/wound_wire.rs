@@ -73,7 +73,7 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
         if part.scar_marks != 0 {
             for (bit, seed) in [1_u8, 2].into_iter().zip(part.scar_seeds) {
                 if part.scar_marks & bit != 0 {
-                    scars.push(WoundWire { part: visible, kind: WireKind::Scar, severe: false, tended: false, seed }.encode());
+                    scars.push(WoundWire { part: visible, kind: WireKind::Scar, severe: bit == 2, tended: false, seed }.encode());
                 }
             }
         }
@@ -111,10 +111,39 @@ pub fn encode_body(body: &Body) -> Vec<u16> {
     result
 }
 
+/// Gives everybody their own places for wounds: a body numbers the wounds of each part from the same start.
+pub fn of_person(mut wounds: Vec<u16>, uuid: u128) -> Vec<u16> {
+    for raw in &mut wounds {
+        let Some(wire) = WoundWire::decode(*raw) else { continue };
+        let mut h = (uuid as u64) ^ ((uuid >> 64) as u64) ^ (wire.part as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        *raw = WoundWire { seed: wire.seed.wrapping_add((h >> 60) as u8) & 15, ..wire }.encode();
+    }
+    wounds
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::body::{Infection, Injury};
+    #[test]
+    fn people_wear_the_same_wound_in_different_places() {
+        let mut body = Body::new();
+        let i = body.parts.iter().position(|p| p.kind == Kind::Torso).unwrap();
+        body.parts[i].injuries.extend((0..3).map(|_| Injury::new(Damage::Cut, 3.0, 0.0)));
+        body.parts[i].injuries[0].infection = Some(Infection { severity: 0.8, immunity: 0.0, tended_q: None, tended_left: 0.0 });
+        let seeds = |who: u128| of_person(encode_body(&body), who).into_iter().map(|raw| WoundWire::decode(raw).unwrap()).map(|w| (w.kind, w.seed)).collect::<Vec<_>>();
+        assert_eq!(seeds(5), seeds(5));
+        let mut firsts = std::collections::BTreeSet::new();
+        for who in 0..64_u128 {
+            let marks = seeds(who << 64 | who * 7919);
+            let cuts: std::collections::BTreeSet<u8> = marks.iter().filter(|m| m.0 == WireKind::Cut).map(|m| m.1).collect();
+            assert_eq!(cuts.len(), 3, "each cut keeps its own place");
+            assert!(marks.iter().filter(|m| m.0 == WireKind::Infection).all(|m| cuts.contains(&m.1)));
+            firsts.insert(marks[0].1);
+        }
+        assert!(firsts.len() >= 12, "{firsts:?}");
+    }
     #[test]
     fn layout_and_invalid_codes() {
         let w = WoundWire { part: VisiblePart::RightLeg, kind: WireKind::Burn, severe: true, tended: true, seed: 13 };

@@ -35,6 +35,7 @@ pub mod bow_identity;
 mod limp;
 pub mod citizens;
 pub mod wound_wire;
+mod wound_face;
 mod wound_layers;
 mod wound_render;
 pub mod mob_wounds;
@@ -68,6 +69,7 @@ pub mod food;
 pub mod freezer;
 pub mod gore;
 pub mod gore_client;
+pub mod blood_drops;
 pub mod graves;
 pub mod guide_pages;
 pub mod wood_ask;
@@ -389,6 +391,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         animals::downed::away_tick(host, level);
         if let Some(time) = level.game_time(&*host) {
             mob_wounds::sync(host, level, time.max(0) as u64);
+            limp::sync(host, level, time.max(0) as u64);
+            action_poses::sync(host, level);
         }
         return;
     }
@@ -829,7 +833,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
     mob_wounds::sync(host, level, time);
-    action_poses::sync(host);
+    action_poses::sync(host, level);
     limp::sync(host, level, time);
     preview::sync(host, level, time);
     zone_tool::sync_overlays(host, level, time);
