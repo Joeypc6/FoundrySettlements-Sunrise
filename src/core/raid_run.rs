@@ -147,7 +147,7 @@ fn muster(w: &dyn World, spawn: Pos, fires: &[Pos], rng: &mut Rng) -> Pos {
 }
 
 /// `spawnCampFires`: one for every five raiders, 3 to 7 blocks out, three tries each.
-fn light_fires(w: &mut dyn World, spawn: Pos, size: u32, rng: &mut Rng) -> (Vec<Pos>, Vec<Replaced>) {
+pub(super) fn light_fires(w: &mut dyn World, spawn: Pos, size: u32, rng: &mut Rng) -> (Vec<Pos>, Vec<Replaced>) {
     let (mut fires, mut restore) = (Vec::new(), Vec::new());
     for _ in 0..(size / 5).max(1) {
         for _ in 0..3 {
@@ -267,7 +267,12 @@ pub fn launch(camp: &mut Camp, w: &mut dyn World, raid: &mut Active) -> bool {
 
 /// Puts back what raids replaced, as the ground loads; a block somebody else put there since stays.
 fn restore(camp: &mut Camp, w: &mut dyn World) {
-    camp.raids.restore.retain(|r| {
+    put_back(w, &mut camp.raids.restore);
+}
+
+/// Restores the replaced blocks whose ground is loaded, and forgets those done with.
+pub(super) fn put_back(w: &mut dyn World, replaced: &mut Vec<Replaced>) {
+    replaced.retain(|r| {
         let Some((now, _)) = w.full_state(r.pos) else { return true };
         let ours = now == r.placed || w.block(r.pos) == BlockView::Air;
         ours && now != r.block && !w.restore_block(r.pos, &r.block, &r.props)
@@ -384,13 +389,14 @@ fn respawn(camp: &Camp, w: &mut dyn World, raid: &mut Active) {
     }
 }
 
+/// How long raiders wait at `spawn` before they march on `heart`.
+pub(super) fn preparation(spawn: Pos, heart: Pos) -> u64 {
+    let (dx, dz) = (i64::from(spawn[0] - heart[0]), i64::from(spawn[2] - heart[2]));
+    if dx * dx + dz * dz < NEAR * NEAR { PREPARE_NEAR } else { PREPARE }
+}
+
 fn prepare_ticks(camp: &Camp, raid: &Active) -> u64 {
-    let heart = colony_heart(camp);
-    let near = raid.points.first().is_some_and(|p| {
-        let (dx, dz) = (i64::from(p.spawn[0] - heart[0]), i64::from(p.spawn[2] - heart[2]));
-        dx * dx + dz * dz < NEAR * NEAR
-    });
-    if near { PREPARE_NEAR } else { PREPARE }
+    raid.points.first().map_or(PREPARE, |p| preparation(p.spawn, colony_heart(camp)))
 }
 
 /// Every camp tick: the running raid's phases and its end.

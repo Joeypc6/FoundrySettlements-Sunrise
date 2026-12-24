@@ -17,6 +17,7 @@ use super::state::with_state;
 use super::action_poses::ActionPose;
 use std::time::Instant;
 use super::{lang, COLONIST, DIMENSION};
+use mod_api::text::TextStyle;
 use crate::core::apparel::Apparel;
 use crate::core::body_look::{self, Len, LimbSig};
 use crate::core::gore::GoreMode;
@@ -1828,7 +1829,10 @@ pub fn visual_of(c: &crate::core::camp::Colonist) -> BreakVisual {
 static FX_KEYS: OnceLock<HashMap<&'static str, ParticleKey>> = OnceLock::new();
 
 /// What the server last showed for each colonist (name tag and start sound follow changes).
-static SHOWN: Mutex<Option<HashMap<u128, (BreakVisual, u8, crate::core::hall::Txt)>>> = Mutex::new(None);
+static SHOWN: Mutex<Option<HashMap<u128, (BreakVisual, u8, crate::core::hall::Txt, Badge)>>> = Mutex::new(None);
+
+/// The home colony a raider wears on its name plate, with its colour.
+type Badge = Option<(String, &'static str)>;
 
 const DOWN_LYING: u8 = 1;
 const DOWN_CRAWLING: u8 = 2;
@@ -1849,15 +1853,16 @@ fn down_state(camp: &crate::core::camp::Camp, c: &crate::core::camp::Colonist) -
 /// ends) its sound; the name tag follows the shown name and its suffix.
 fn break_effects(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     let Some(keys) = FX_KEYS.get() else { return };
-    let jobs: Vec<(u128, crate::core::hall::Txt, BreakVisual, u8)> = with_state(|s| {
-        s.camps.iter().flat_map(|camp| camp.colonists.iter().map(|c| (c.uuid, camp.shown_name(c), visual_of(c), down_state(camp, c)))).collect()
+    let jobs: Vec<(u128, crate::core::hall::Txt, BreakVisual, u8, Badge)> = with_state(|s| {
+        s.camps.iter().flat_map(|camp| camp.colonists.iter().map(|c| (c.uuid, camp.shown_name(c), visual_of(c), down_state(camp, c), camp.pvp_badge(c)))).collect()
     });
     let Ok(mut shown) = SHOWN.lock() else { return };
     let shown = shown.get_or_insert_with(HashMap::new);
-    for (uuid, name, brk, down) in jobs {
+    for (uuid, name, brk, down, badge) in jobs {
         let last = shown.get(&uuid);
         let was = last.map(|l| l.0).unwrap_or_default();
-        let changed = last.is_none_or(|(b, d, n)| (*b, *d) != (brk, down) || *n != name);
+        let badged = last.is_some_and(|l| l.3.is_some());
+        let changed = last.is_none_or(|(b, d, n, g)| (*b, *d) != (brk, down) || *n != name || *g != badge);
         if !changed && !brk.active() {
             continue;
         }
@@ -1867,14 +1872,23 @@ fn break_effects(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                 Some(suffix) => lang::txt(&name).append(lang::lit(" ")).append(lang::text(&suffix)),
                 None => lang::txt(&name),
             };
-            shown.insert(uuid, (brk, down, name));
+            shown.insert(uuid, (brk, down, name, badge.clone()));
             match down {
                 DOWN_LYING => tag = tag.append(lang::lit(" ")).append(lang::text(&crate::line!("message.foundry_settlements.downed_tag", "(downed)"))),
                 DOWN_CRAWLING => tag = tag.append(lang::lit(" ")).append(lang::text(&crate::line!("message.foundry_settlements.crawling_tag", "(crawling)"))),
                 DOWN_SLEEPING => tag = tag.append(lang::lit(" ")).append(lang::text(&crate::line!("message.foundry_settlements.sleeping_tag", "(sleeping)"))),
                 _ => {}
             }
+            if let Some((home, colour)) = &badge {
+                let mut style = TextStyle::default();
+                style.color = Some((*colour).into());
+                let flag = lang::text(&crate::line!("message.foundry_settlements.pvp_badge", "\u{2691} %s", home.clone()));
+                tag = tag.append(lang::lit(" ")).append(flag.with_style(style));
+            }
             let _ = e.set_custom_name(host, Some(tag));
+            if badged || badge.is_some() {
+                let _ = e.set_custom_name_visible(host, badge.is_some());
+            }
             if let (Some((sound, pitch)), true) = (brk.start_sound(), brk.active() && brk != was) {
                 let _ = e.play_sound(host, sound, 1.0, pitch);
             }

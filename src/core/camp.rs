@@ -2522,6 +2522,7 @@ impl Camp {
             super::caravan::tick(self, w, now);
             super::caravan_travel::lead(self, w, now);
             super::defence::threats(self, w);
+            super::pvp_battle::sight(self, w);
             self.draft_threats(w);
             self.guard_upkeep(w, now);
             self.refresh_reach(w);
@@ -2702,6 +2703,7 @@ impl Camp {
     pub(crate) fn apply_hits(&mut self, i: usize, w: &mut dyn World, hits: Vec<super::Hit>, now: u64) {
         let id = self.colonists[i].id;
         if self.rt.body_dead.contains(&id) { return; }
+        super::pvp_battle::struck(self, i);
         let armour = super::body_armour::dressed(w.armour(id), self.colonists[i].apparel.worn());
         let burn_settings = super::burns::Settings::of(&self.rt.rules);
         let firefighting = matches!(
@@ -4113,7 +4115,7 @@ impl Camp {
             return;
         }
         if self.colonist_away_on_pvp(i) {
-            self.colonists[i].status = line!("status.foundry_settlements.on_pvp_raid", "On a colony raid");
+            super::pvp_battle::step(self, i, w, now);
             return;
         }
         let id = self.colonists[i].id;
@@ -4391,6 +4393,7 @@ impl Camp {
                 };
                 if let Some(t) = target {
                     let found = (self.rt.threats.iter())
+                        .chain(self.rt.pvp.foes.iter())
                         .chain(self.rt.animals.iter().map(|(_, a)| a))
                         .chain(self.rt.wild.iter())
                         .chain(self.rt.downed_animals.iter())
@@ -4407,7 +4410,7 @@ impl Camp {
                         None if matches!(stage.action, Action::Attack { .. }) => {
                             // Gone (dead or fled): the fight is over.
                             let won = self.rt.claims.iter().any(|(k, c)| *c == id && matches!(k, JobKey::Defend { target } if *target == t));
-                            if won {
+                            if won && !self.colonist_away_on_pvp(i) {
                                 self.colonists[i].memory.record(now, EventKind::Defended { against: "monster".into() });
                             }
                             self.finish(i, now);

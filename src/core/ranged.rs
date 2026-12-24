@@ -223,7 +223,7 @@ impl Camp {
     pub(crate) fn shoot_stage(&mut self, i: usize, w: &mut dyn World, pos: Vec3, target: u64, now: u64) -> bool {
         let id = self.colonists[i].id;
         let uuid = self.colonists[i].uuid;
-        let Some(foe) = self.rt.threats.iter().chain(self.rt.wild.iter()).find(|c| c.handle == target).map(|c| c.pos) else { self.rt.bow_draws.cancel(uuid); return false };
+        let Some(foe) = self.rt.threats.iter().chain(self.rt.pvp.foes.iter()).chain(self.rt.wild.iter()).find(|c| c.handle == target).map(|c| c.pos) else { self.rt.bow_draws.cancel(uuid); return false };
         let distance = apart(pos, foe);
         let two_hands = working_hands(&self.colonists[i].body, super::hand_use::threshold(&self.rt.rules)).supports(Requirement::TwoHanded);
         if w.stowed_ranged(id).is_some() {

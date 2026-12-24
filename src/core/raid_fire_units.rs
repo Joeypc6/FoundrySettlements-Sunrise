@@ -94,11 +94,11 @@ fn block_of(p: Vec3) -> Pos {
     [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]
 }
 
-fn in_torch_reach(feet: Pos, wall: Pos) -> bool {
+pub(super) fn in_torch_reach(feet: Pos, wall: Pos) -> bool {
     (wall[0] - feet[0]).abs() <= 2 && (wall[2] - feet[2]).abs() <= 2 && (wall[1] - feet[1]).abs() <= 2
 }
 
-fn adjacent_wall(camp: &Camp, w: &dyn World, claim: &Claim, feet: Pos, now: u64) -> Option<Pos> {
+pub(super) fn adjacent_wall(camp: &Camp, w: &dyn World, claim: &Claim, feet: Pos, now: u64) -> Option<Pos> {
     const CARDINALS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
     const DIAGONALS: [(i32, i32); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
     let mut best: Option<(Pos, f32)> = None;
