@@ -104,6 +104,7 @@ Note $line
 $checks['rule off disables it'] = $line -match 'disabled'
 # The lamp spends its own charge first, and the rule change reloads the data packs.
 $checks['grid goes dark without it'] = Wait-Until { Is-Block '2 100 1' 'foundry_settlements:electric_light[lit=false]' } 600 20
+if (-not $checks['grid goes dark without it']) { Note "the lamp stayed lit: $(Meter 2 100 1)"; Go 0.5 100 -3.5 0 30 }
 Note (Say 'foundry config power_rf_converter true')
 $checks['back on'] = $checks['grid goes dark without it'] -and (Wait-Until { Is-Block '2 100 1' 'foundry_settlements:electric_light[lit=true]' } 600 20)
 
