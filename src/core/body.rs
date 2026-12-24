@@ -1769,7 +1769,7 @@ pub fn damage_kind(source: &str, weapon: Option<&str>, attacker: Option<&str>) -
     let src = short(source);
     match src.as_str() {
         "mob_attack" | "player_attack" | "mob_attack_no_aggro" => {
-            if attacker.is_some_and(|a| matches!(short(a).as_str(), "wolf" | "spider" | "cave_spider" | "fox" | "polar_bear" | "bee")) {
+            if attacker.is_some_and(|a| matches!(short(a).as_str(), "wolf" | "spider" | "cave_spider" | "fox" | "polar_bear" | "bee" | "phantom" | "endermite")) {
                 return HitKind::Wound(Damage::Bite);
             }
             let w = weapon.map(short);
