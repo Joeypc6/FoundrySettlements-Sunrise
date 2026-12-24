@@ -3525,9 +3525,12 @@ pub fn all() -> Vec<CommandRegistration> {
             let now = overworld_time(host);
             with_camp(host, source, |host, camp| {
                 say(host, tr!("message.foundry_settlements.event_list_header", "Registered events (%s):", reg.len()));
+                say(host, super::lang::text(&crate::core::seasons::report(now)));
                 for def in reg.all() {
                     let left = camp.event_cooldown_left(def, now);
-                    if left == 0 {
+                    if left == 0 && !camp.event_ground_ok(def, now) {
+                        say(host, tr!("message.foundry_settlements.event_list_waiting", "  %s [%s] — waiting for its season, biome or blocks", def.id, def.category.key()));
+                    } else if left == 0 {
                         say(host, tr!("message.foundry_settlements.event_list_ready", "  %s [%s] — ready", def.id, def.category.key()));
                     } else {
                         let hours = left.div_ceil(1_000);

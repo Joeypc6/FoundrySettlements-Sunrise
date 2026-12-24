@@ -224,6 +224,19 @@ pub enum FestivalKind {
     Feast { at: Pos },
 }
 
+/// Planted crops within `radius` blocks of `center` do not grow until `until`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrowthStopEffect {
+    pub id: String,
+    pub center: Pos,
+    pub radius: u32,
+    pub until: u64,
+}
+
+pub fn growth_stopped(stops: &[(Pos, u32)], pos: Pos) -> bool {
+    stops.iter().any(|&(c, r)| (pos[0] - c[0]).unsigned_abs() <= r && (pos[2] - c[2]).unsigned_abs() <= r)
+}
+
 /// Colour-cycling festival light while `until` is in the future.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FestivalEffect {
@@ -304,6 +317,8 @@ pub struct EventState {
     pub storms: Vec<StormEffect>,
     #[serde(default)]
     pub droughts: Vec<DroughtEffect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub growth_stops: Vec<GrowthStopEffect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bandit: Option<super::bandit_camp::BanditCamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -603,6 +618,9 @@ impl Camp {
         if !def.dimensions.is_empty() && !def.dimensions.iter().any(|d| d == "minecraft:overworld") {
             return false;
         }
+        if !self.event_ground_ok(def, now) {
+            return false;
+        }
         if def.requires.room && !self.room() {
             return false;
         }
@@ -671,6 +689,8 @@ impl Camp {
         self.trade.events.last_tick = now;
         self.trade.events.temp_offsets.retain(|o| o.until > now);
         self.trade.events.light_offsets.retain(|o| o.until > now);
+        self.trade.events.growth_stops.retain(|o| o.until > now);
+        self.refresh_event_biomes(w);
         self.trade.events.festivals.retain(|f| f.until > now);
         self.gathering_step(w, now);
         self.blight_step(w, now);
@@ -828,6 +848,9 @@ impl Camp {
         if let Some(letter) = &def.letter {
             let fallback = letter.fallback.clone().unwrap_or_else(|| letter.key.clone());
             self.rt.jail.notes.push(Line::lit(fallback));
+            if let Some(sound) = &letter.sound {
+                w.event_letter_sound(&super::raid_run::receivers(self), sound);
+            }
         }
         self.trade.events.last.insert(def.short_id().to_owned(), now);
         if def.short_id() != def.id {
@@ -1172,12 +1195,24 @@ impl Camp {
                     super::easy_events::short_circuit(w, pos, radius.unwrap_or(24), seed)
                 }
             },
-            EffectStep::CropEffect { action, radius } => match action {
-                CropAction::Blight => {
-                    let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Point, 0xE7E5 ^ seed) else { return false };
-                    self.start_blight(w, pos, *radius, seed, now)
+            EffectStep::CropEffect { action, radius, duration_ticks } => {
+                let Some(pos) = self.resolve_event_spot(w, at, SpawnAt::Point, 0xE7E5 ^ seed) else { return false };
+                let radius = radius.unwrap_or(action.default_radius());
+                match action {
+                    CropAction::Blight => self.start_blight(w, pos, radius, seed, now),
+                    CropAction::Wither => self.wither_crops(w, pos, radius, seed),
+                    CropAction::GrowthStop => {
+                        let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
+                        self.trade.events.growth_stops.push(GrowthStopEffect {
+                            id: def.id.clone(),
+                            center: pos,
+                            radius,
+                            until: now.saturating_add(span),
+                        });
+                        true
+                    }
                 }
-            },
+            }
             EffectStep::FactionGoodwill { faction, delta } => {
                 let target = match faction {
                     FactionTarget::Named(name) => self.factions.find(name).map(|f| f.id),

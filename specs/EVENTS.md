@@ -19,15 +19,30 @@ Every event file is a JSON object with the following fields:
 | `cooldown_days` | integer (`>= 0`) | `0` | Minimum Foundry days (24,000 ticks each) before this event may fire again. |
 | `min_colonists` | integer (`>= 0`) | `0` | Minimum non-prisoner colonists required. |
 | `min_wealth` | number (`>= 0`) | `0.0` | Minimum colony wealth required. |
-| `seasons` | string[] | `[]` | Optional season filter (empty = any). |
-| `biomes` | string[] | `[]` | Optional biome filter (empty = any). |
+| `seasons` | string[] | `[]` | Season filter: `spring`, `summer`, `autumn`, `winter` (empty = any). See [Seasons](#seasons). |
+| `biomes` | string[] | `[]` | Biome filter: ids (`minecraft:desert`) or tags (`#minecraft:is_jungle`); one match is enough (empty = any). |
 | `dimensions` | string[] | `[]` | Optional dimension filter, e.g. `["minecraft:overworld"]` (empty = any). |
 | `requires` | object | `{}` | Optional prerequisites: `buildings`, `blocks`, `research`, `rules`, `room`, `room_or_jail`, `no_active_guest`. |
 | `duration` | `{ "ticks": n \| [min, max] }` or `{ "days": n \| [min, max] }` | omitted | Optional duration range rolled when the event starts. |
-| `letter` | `{ "key", "fallback"?, "kind"?: "good" \| "bad" \| "neutral", "sound"? }` | omitted | Optional notification line delivered to the colony. |
+| `letter` | `{ "key", "fallback"?, "kind"?: "good" \| "bad" \| "neutral", "sound"? }` | omitted | Optional notification line delivered to the colony. See [Letter sound](#letter-sound). |
 | `effects` | array of effect steps | required (non-empty) | Ordered list of typed effect steps run when the event fires. |
 
 Unknown fields or unknown effect types are rejected with a clear error message.
+
+### Seasons
+
+The colony year is the 60-day trade year, split into four seasons of 15 days, counted from the world's first day: spring is days 1 to 15, summer 16 to 30, autumn 31 to 45, winter 46 to 60, then spring again. `/foundry event list` shows the season and its day. Seasons only filter events; they do not change the weather, temperature or crops.
+
+### Biomes and required blocks
+
+- `biomes` is checked at the town hall, or at the colony centre before there is one. While that spot cannot be read, the last answer stands (no match until the first read).
+- `requires.blocks` lists block ids that must **all** be present. The camp looks where it already looks: within 16 blocks of the colony centre (4 up and down), and at its machines, workstations, stockpiles and finished buildings. A block anywhere else does not count. Iron Furnaces furnaces, Iron Chests chests and the Tinkers' crafting station also count as the vanilla block they stand in for.
+
+Both are refreshed with the camp's regular passes, so a change shows within a few seconds. Like the other requirements they hold back the schedule only; `/foundry event fire` ignores them.
+
+### Letter sound
+
+`letter.sound` is a sound event id the server knows: a vanilla one, one another mod registered, or one of Foundry's own (`foundry_settlements:raid.raid_alert`). A sound that only a resource pack defines is not known to the server. A file with an unknown sound is not loaded, and the server log says why. The sound plays once, when the event fires, for the players who receive the colony's messages, under the **Jukebox/Note Blocks** volume slider.
 
 ## Effect steps
 
@@ -69,9 +84,13 @@ Each entry in `effects` is tagged by `"type"`:
   - `action` (`"outage" | "short_circuit"`, required): `"outage"` pauses the electric grid while batteries hold; `"short_circuit"` sparks a small fire near an exposed power line or the event spot.
   - `duration_ticks` (integer, optional): outage duration override (defaults to rolled `duration` or 0.25 days).
   - `radius` (integer `1..=64`, optional): search radius for `"short_circuit"` (default `24`).
-- **`crop_effect`**: affects planted crops near the colony.
-  - `action` (`"blight"`, required): kills one planted crop; every 1200 ticks the infected crops die and infect the crops within `radius` blocks, up to 48 in all. A crop a colonist harvests in time passes nothing on; one a player harvests and replants before the next step still counts as sick.
-  - `radius` (integer `1..=32`, optional, default `3`): blight radius in blocks.
+- **`crop_effect`**: affects planted crops at the town hall or colony centre. Crops in another colony's claim are left alone.
+  - `action` (`"blight" | "wither" | "growth_stop"`, required):
+    - `"blight"` kills one planted crop; every 1200 ticks the infected crops die and infect the crops within `radius` blocks, up to 48 in all. A crop a colonist harvests in time passes nothing on; one a player harvests and replants before the next step still counts as sick.
+    - `"wither"` kills one planted crop and the crops within `radius` blocks of it at once, up to 48 in all. The step fails when there is no crop within 32 blocks.
+    - `"growth_stop"` stops planted crops within `radius` blocks from growing on their own; bone meal still works. Like the other crop rules it reaches the game within 200 ticks.
+  - `radius` (integer, optional): for `blight` and `wither` `1..=32`, default `3`; for `growth_stop` `1..=128`, default `128`.
+  - `duration_ticks` (integer, `growth_stop` only): overrides the event's rolled `duration` (defaults to 1 day).
 - **`lightning_storm`**: strikes lightning over one area and lights what burns there.
   - `radius` (integer `1..=64`, optional, default `24`).
   - `duration_ticks` (integer, optional): overrides the event's rolled `duration` (defaults to 2000, about 2 game hours).
@@ -136,7 +155,7 @@ The scheduler maintains a **threat budget** that scales with colony population, 
 
 ## Commands
 
-- `/foundry event list`: lists every registered event, its category, and remaining cooldown.
+- `/foundry event list`: shows the season, then every registered event, its category, and whether it is ready, cooling down, or waiting for its season, biome or blocks.
 - `/foundry event fire <id> [here]` (op 2): queues an event to fire on the next pass, optionally centred at your current position.
 - `/foundry event next` (op 2): displays the next planned event and approximate time until it fires.
 
@@ -144,7 +163,7 @@ The scheduler maintains a **threat budget** that scales with colony population, 
 
 ### Example 1: Supply drop (`data/example_pack/foundry_events/supply_drop.json`)
 
-Drops supplies from the sky at the colony edge, marks the drop site on the map, and gives all colonists a short mood boost:
+A colony with a bell may get supplies: a bell rings, they drop from the sky at the colony edge, the drop site is marked on the map, and all colonists get a short mood boost:
 
 ```json
 {
@@ -152,11 +171,13 @@ Drops supplies from the sky at the colony edge, marks the drop site on the map, 
   "weight": 1.2,
   "cooldown_days": 5,
   "min_colonists": 2,
+  "requires": { "blocks": ["minecraft:bell"] },
   "duration": { "days": 1 },
   "letter": {
     "key": "message.example_pack.supply_drop",
     "fallback": "A supply crate fell near the colony!",
-    "kind": "good"
+    "kind": "good",
+    "sound": "minecraft:block.bell.use"
   },
   "effects": [
     {
@@ -187,7 +208,7 @@ Drops supplies from the sky at the colony edge, marks the drop site on the map, 
 
 ### Example 2: Sudden cold snap (`data/example_pack/foundry_events/cold_snap.json`)
 
-Drops outdoor temperatures by 18 C for 1-2 days, lowers goodwill with a friendly faction if ignored, and spawns a small pack of frenzied wolves at the edge:
+In the cold half of the year, in cold country: outdoor temperatures drop by 18 C for 1-2 days, crops stop growing within 64 blocks for as long, and a small pack of frenzied wolves comes to the edge:
 
 ```json
 {
@@ -196,6 +217,8 @@ Drops outdoor temperatures by 18 C for 1-2 days, lowers goodwill with a friendly
   "cooldown_days": 8,
   "min_colonists": 3,
   "min_wealth": 500.0,
+  "seasons": ["autumn", "winter"],
+  "biomes": ["#minecraft:is_taiga", "minecraft:snowy_plains"],
   "dimensions": ["minecraft:overworld"],
   "duration": { "days": [1, 2] },
   "letter": {
@@ -207,6 +230,11 @@ Drops outdoor temperatures by 18 C for 1-2 days, lowers goodwill with a friendly
     {
       "type": "temperature_offset",
       "delta_c": -18.0
+    },
+    {
+      "type": "crop_effect",
+      "action": "growth_stop",
+      "radius": 64
     },
     {
       "type": "spawn_mobs",

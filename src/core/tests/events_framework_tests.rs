@@ -2,6 +2,8 @@ use crate::core::bandit_camp;
 use crate::core::easy_events::{CRATE_FALL, MadState};
 use crate::core::war_machine::{self, Affliction, Phase};
 use crate::core::jade_view;
+use crate::core::camp::Workplace;
+use crate::core::seasons;
 use crate::core::siege_camp;
 use crate::core::factions::Status as FactionStatus;
 use crate::core::sealed_crypt;
@@ -10,11 +12,11 @@ use crate::core::animals::data::AnimalDef;
 use crate::core::camp::Camp;
 use crate::core::diplomacy::Precept;
 use crate::core::event_registry::{
-    AnimalChange, EventCategory, EventDifficulty, EventLoadError, EventRegistry, EventSettings, MobDisposition, can_schedule_big_threat,
+    AnimalChange, EventDef, EventCategory, EventDifficulty, EventLoadError, EventRegistry, EventSettings, MobDisposition, can_schedule_big_threat,
     parse_event, pick_weighted, resource_to_event_id, threat_budget,
 };
 use crate::core::events::{
-    EventState, Role, is_wild_animal_spawn, wildlife_percent_at, wildlife_roll, wildlife_snapshot, wildlife_spawn_kept,
+    EventState, Role, growth_stopped, is_wild_animal_spawn, wildlife_percent_at, wildlife_roll, wildlife_snapshot, wildlife_spawn_kept,
 };
 use crate::core::factions::{FactionKind, Why};
 use crate::core::markers;
@@ -78,9 +80,18 @@ struct EventMockWorld {
     calmed: Vec<u128>,
     falling_from: Vec<Pos>,
     marked: Vec<Pos>,
+    biomes: std::collections::BTreeSet<(Pos, String)>,
+    biome_unknown: bool,
+    letter_sounds: Vec<(Vec<u128>, String)>,
 }
 
 impl World for EventMockWorld {
+    fn biome_is(&self, p: Pos, selector: &str) -> Option<bool> {
+        (!self.biome_unknown).then(|| self.biomes.contains(&(p, selector.to_owned())))
+    }
+    fn event_letter_sound(&mut self, players: &[u128], sound: &str) {
+        self.letter_sounds.push((players.to_vec(), sound.to_owned()));
+    }
     fn turret_targets(&self, _at: Pos, _radius: f64) -> Vec<Vec3> {
         self.targets.clone()
     }
@@ -2496,6 +2507,151 @@ fn the_ash_sweep_reads_one_row_at_a_time_and_spares_a_neighbours_crops() {
     assert_eq!(w.set_blocks.keys().copied().collect::<Vec<_>>(), [ours]);
 }
 
+// ---- #172: seasons, biomes, required blocks, letter sound, crop steps
+
+const MOOD: &str = r#""effects":[{"type":"mood","thought":"test"}]"#;
+
+/// The camp's registry becomes one data-pack event made of `body`.
+fn data_event(camp: &mut Camp, body: &str) -> EventDef {
+    let mut reg = EventRegistry::empty();
+    let def = reg.load_json("test:filtered", &format!(r#"{{"category":"good",{body}}}"#)).unwrap().clone();
+    camp.rt.trade.event_registry = Some(Arc::new(reg));
+    def
+}
+
+#[test]
+fn a_data_pack_event_waits_for_its_season() {
+    let mut camp = test_camp(2);
+    let def = data_event(&mut camp, &format!(r#""seasons":["winter","summer"],{MOOD}"#));
+    assert_eq!([0, 15, 30, 45, 60, 75].map(|d| camp.event_def_ok(&def, d * DAY)), [false, true, false, true, false, true]);
+    assert_eq!([14, 29].map(|d| camp.event_def_ok(&def, d * DAY + DAY - 1)), [false, true]);
+    assert_eq!(seasons::report(47 * DAY).to_english(), "Season: Winter, day 3 of 15.");
+    let bad = format!(r#"{{"category":"good","seasons":["monsoon"],{MOOD}}}"#);
+    assert!(parse_event("test:bad", &bad).unwrap_err().to_string().contains("unknown season 'monsoon'"));
+}
+
+#[test]
+fn a_data_pack_event_asks_for_its_biome_at_the_colony_centre() {
+    let mut camp = test_camp(2);
+    camp.trade.events.next_at = u64::MAX;
+    let def = data_event(&mut camp, &format!(r##""biomes":["minecraft:desert","#minecraft:is_jungle"],{MOOD}"##));
+    let mut world = EventMockWorld::default();
+    camp.events_step(&mut world, 100);
+    assert!(!camp.event_def_ok(&def, 100));
+    for selector in ["minecraft:desert", "#minecraft:is_jungle"] {
+        world.biomes = [([0, 64, 0], selector.to_owned())].into();
+        camp.events_step(&mut world, 200);
+        assert!(camp.event_def_ok(&def, 200), "{selector}");
+    }
+    world.biome_unknown = true;
+    camp.events_step(&mut world, 300);
+    assert!(camp.event_def_ok(&def, 300));
+    world.biome_unknown = false;
+    camp.hall = Some([9, 64, 9]);
+    camp.events_step(&mut world, 400);
+    assert!(!camp.event_def_ok(&def, 400));
+    world.biomes = [([9, 64, 9], "minecraft:desert".to_owned())].into();
+    camp.events_step(&mut world, 500);
+    assert!(camp.event_def_ok(&def, 500));
+    let bad = format!(r#"{{"category":"good","biomes":["desert"],{MOOD}}}"#);
+    assert!(parse_event("test:bad", &bad).is_err());
+}
+
+#[test]
+fn a_data_pack_event_needs_every_required_block_the_camp_tracks() {
+    let mut camp = test_camp(2);
+    let def = data_event(&mut camp, &format!(r#""requires":{{"blocks":["minecraft:beacon","minecraft:bell"]}},{MOOD}"#));
+    let mut world = EventMockWorld::default();
+    world.blocks.insert([3, 64, 0], "minecraft:beacon".into());
+    world.blocks.insert([40, 64, 0], "minecraft:bell".into());
+    camp.scan(&world);
+    assert!(!camp.event_def_ok(&def, 100));
+    camp.workplaces.push(Workplace { id: 99, work: Work::Cook, tier: 1, origin: [40, 64, 0], rot: 0, station: [40, 64, 0], upgrading: None, style: None, building: "baker".into() });
+    camp.scan(&world);
+    assert!(camp.event_def_ok(&def, 100));
+    world.blocks.remove(&[3, 64, 0]);
+    camp.scan(&world);
+    assert!(!camp.event_def_ok(&def, 100));
+    let bad = format!(r#"{{"category":"good","requires":{{"blocks":["beacon"]}},{MOOD}}}"#);
+    assert!(parse_event("test:bad", &bad).is_err());
+}
+
+#[test]
+fn a_stand_in_block_counts_as_the_vanilla_block_it_acts_as() {
+    let mut camp = test_camp(2);
+    let def = data_event(&mut camp, &format!(r#""requires":{{"blocks":["minecraft:crafting_table"]}},{MOOD}"#));
+    let mut world = EventMockWorld::default();
+    world.blocks.insert([3, 64, 0], "tconstruct:crafting_station".into());
+    camp.scan(&world);
+    assert!(camp.event_def_ok(&def, 100));
+}
+
+#[test]
+fn a_letter_sound_plays_once_for_the_receivers() {
+    let mut camp = test_camp(2);
+    camp.trade.events.next_at = u64::MAX;
+    data_event(&mut camp, &format!(r#""letter":{{"key":"x","sound":"minecraft:block.bell.use"}},{MOOD}"#));
+    let mut world = EventMockWorld::default();
+    camp.fire_event_by_id(&mut world, 100, "test:filtered", None).unwrap();
+    camp.events_step(&mut world, 120);
+    assert_eq!(world.letter_sounds, [(vec![1], "minecraft:block.bell.use".to_owned())]);
+}
+
+#[test]
+fn an_unknown_letter_sound_refuses_the_file() {
+    let json = |sound: &str| format!(r#"{{"category":"good","letter":{{"key":"x","sound":"{sound}"}},{MOOD}}}"#);
+    let known = |id: &str| id == "minecraft:block.bell.use";
+    let mut reg = EventRegistry::empty();
+    let err = reg.load_json_checked("test:bad", &json("minecraft:no.such.sound"), &known).unwrap_err();
+    assert!(err.to_string().contains("unknown letter sound 'minecraft:no.such.sound'"));
+    assert!(reg.load_json_checked("test:bare", &json("raid.raid_alert"), &|_| true).is_err());
+    assert!(reg.get("test:bad").is_none() && reg.get("test:bare").is_none());
+    assert!(reg.load_json_checked("test:bell", &json("minecraft:block.bell.use"), &known).is_ok());
+    assert!(reg.load_json_checked("test:own", &json("foundry_settlements:raid.raid_alert"), &|_| false).is_ok());
+}
+
+#[test]
+fn a_crop_effect_step_withers_a_planted_patch() {
+    let mut camp = test_camp(2);
+    data_event(&mut camp, r#""effects":[{"type":"crop_effect","action":"wither"}]"#);
+    assert!(camp.fire_event_by_id(&mut EventMockWorld::default(), 100, "test:filtered", None).is_err());
+    let mut world = EventMockWorld { blocks: field_and_cable(), ..Default::default() };
+    camp.fire_event_by_id(&mut world, 100, "test:filtered", None).unwrap();
+    let air = || "minecraft:air".to_owned();
+    assert_eq!(world.set_blocks.into_iter().collect::<Vec<_>>(), [([2, 64, 0], air()), ([3, 64, 0], air())]);
+}
+
+#[test]
+fn a_crop_effect_step_stops_growth_for_a_while() {
+    let mut camp = test_camp(2);
+    camp.trade.events.next_at = u64::MAX;
+    data_event(&mut camp, r#""effects":[{"type":"crop_effect","action":"growth_stop","radius":10,"duration_ticks":2000}]"#);
+    let mut world = EventMockWorld::default();
+    camp.fire_event_by_id(&mut world, 100, "test:filtered", None).unwrap();
+    let stops: Vec<(Pos, u32)> = camp.trade.events.growth_stops.iter().map(|g| (g.center, g.radius)).collect();
+    assert!(growth_stopped(&stops, [10, 80, -10]));
+    assert!(!growth_stopped(&stops, [11, 64, 0]) && !growth_stopped(&stops, [0, 64, -11]));
+    let loaded: EventState = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    assert_eq!(loaded.growth_stops, camp.trade.events.growth_stops);
+    camp.events_step(&mut world, 2099);
+    assert_eq!(camp.trade.events.growth_stops.len(), 1);
+    camp.events_step(&mut world, 2100);
+    assert!(camp.trade.events.growth_stops.is_empty());
+    assert!(world.set_blocks.is_empty());
+    let old: EventState = serde_json::from_str(r#"{"next_at":1,"count":0,"last":{}}"#).unwrap();
+    assert!(old.growth_stops.is_empty());
+}
+
+#[test]
+fn crop_effect_limits_depend_on_the_action() {
+    let parse = |step: &str| parse_event("test:crop", &format!(r#"{{"category":"neutral","effects":[{{"type":"crop_effect",{step}}}]}}"#));
+    assert!(parse(r#""action":"growth_stop","radius":128"#).is_ok());
+    assert!(parse(r#""action":"growth_stop","radius":129"#).is_err());
+    assert!(parse(r#""action":"wither","radius":33"#).is_err());
+    assert!(parse(r#""action":"wither","radius":0"#).is_err());
+    assert!(parse(r#""action":"wither","duration_ticks":100"#).is_err());
+}
+
 // ---- #175: the war machine's two bad effects, and Jade's event lines
 
 #[test]
@@ -2611,4 +2767,16 @@ fn jade_names_the_event_on_its_marked_entities() {
 fn a_bandit_camp_saved_without_its_box_loads() {
     let old: bandit_camp::BanditCamp = serde_json::from_str(r#"{"until":5,"spawners":[]}"#).unwrap();
     assert_eq!((old.origin, old.size), ([0; 3], [0; 3]));
+}
+
+#[test]
+fn the_spec_examples_load() {
+    let spec = include_str!("../../../specs/EVENTS.md").replace('\r', "");
+    let (_, examples) = spec.split_once("## Worked examples").unwrap();
+    let mut reg = EventRegistry::empty();
+    for (i, block) in examples.split("```json\n").skip(1).enumerate() {
+        let json = block.split_once("```").unwrap().0;
+        reg.load_json_checked(&format!("example_pack:{i}"), json, &|id| id == "minecraft:block.bell.use").unwrap();
+    }
+    assert_eq!(reg.len(), 2);
 }

@@ -673,6 +673,8 @@ pub struct Runtime {
     pub(crate) totem_spent: bool,
     /// EV32: whether the world may change now, and the drawn event's seed until the world applies it.
     pub politics_ready: bool,
+    /// Biome and tracked blocks events filter on.
+    pub event_ground: super::event_ground::EventGround,
     /// EV29: another camp in the world already holds the one sealed crypt.
     pub crypt_elsewhere: bool,
     pub politics: Option<u64>,
@@ -3202,6 +3204,8 @@ impl Camp {
         // Staging containers and machines are not stock for others to draw on.
         stockpiles.retain(|p| !self.is_open_staging(*p) && !self.machines.iter().any(|m| m.at == *p));
         self.rt.stockpiles = stockpiles;
+        let wanted = super::event_ground::wanted_blocks(&self.event_registry());
+        let mut seen = std::collections::BTreeSet::new();
         let (c, r) = (self.center, self.radius.min(16));
         let (mut beds, mut stations, mut smelters, mut tables, mut desks) = (vec![], vec![], vec![], vec![], vec![]);
         let mut home_beds = Vec::new();
@@ -3229,6 +3233,7 @@ impl Camp {
                         if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
                             slot_machines.push((p, *kind));
                         }
+                        super::event_ground::see(&wanted, &mut seen, &id);
                         let id = super::blueprint::acts_as(&id).to_owned();
                         if super::workstation_rule::is_production(&id) {
                             production.push((p, id.clone()));
@@ -3359,6 +3364,7 @@ impl Camp {
         self.rt.slot_machines = slot_machines;
         self.rt.desks = desks;
         self.rt.fires = fires;
+        self.rt.event_ground.blocks = self.tracked_event_blocks(w, &wanted, seen);
         self.rt.fight.bells = bells;
         self.rt.litter = litter;
         // FILTH-FL1
