@@ -40,6 +40,7 @@ pub fn armour_score(armour: &Armour) -> f32 {
 
 fn is_arm(w: &dyn World, item: &str) -> bool {
     is_combat_weapon(item)
+        || w.ranged_profile(item).is_some()
         || (!item.starts_with("minecraft:") && w.registered_melee_rank(item).is_some())
 }
 
@@ -88,7 +89,7 @@ pub(crate) fn strength(camp: &Camp, c: &Caravan, party: &[usize]) -> f32 {
     let spare: u32 = c
         .cargo
         .iter()
-        .filter(|(item, _)| is_combat_weapon(item))
+        .filter(|(item, _)| is_combat_weapon(item) || super::taint::kinds(item).weapon)
         .map(|(_, n)| *n)
         .sum();
     people + WEAPON_WORTH * armed.saturating_add(spare as usize).min(party.len()) as f32

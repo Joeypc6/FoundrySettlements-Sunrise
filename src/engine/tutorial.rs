@@ -254,6 +254,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                 state.dirty = true;
                 notices.push((player, open_link(tr!("message.foundry_settlements.tutorial_hint", "New to Foundry Settlements? Type /foundry tutorial to learn it step by step."))));
             }
+            // Who never opened the tutorial costs nothing.
+            if !state.tutorial.get(&uuid).is_some_and(|p| p.following) {
+                continue;
+            }
             let (changed, notice) = check(host, level, state, uuid, at, &book, &mods);
             if changed {
                 redraw(state, uuid);

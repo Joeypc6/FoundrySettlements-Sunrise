@@ -3123,7 +3123,8 @@ pub fn all() -> Vec<CommandRegistration> {
             Ok(1)
         }),
         Command::new("foundry guide [page:word]").executes(|host, source, cmd| {
-            if let (Ok(player), Some(page)) = (player_of(source), word(cmd, "page")) {
+            let known = word(cmd, "page").filter(|page| super::guide_pages::PAGES.iter().any(|p| p.0 == *page));
+            if let (Ok(player), Some(page)) = (player_of(source), known) {
                 super::tutorial::note(player.uuid(), crate::core::tutorial::Deed::Guide(page));
             }
             let lines = match word(cmd, "page") {
