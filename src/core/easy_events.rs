@@ -168,13 +168,20 @@ fn ore(seed: u64) -> &'static str {
 
 const CRATE_HEIGHT: i32 = 24;
 pub const CRATE_FALL: u64 = 60;
+pub(crate) const CRATE_RETRY: u64 = 200;
+/// A day of refused fills and the crate is given up.
+const CRATE_TRIES: u16 = (DAY / CRATE_RETRY) as u16;
 const MAD_FORGET: u64 = 10 * DAY;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FallingCrate {
     pub spot: Pos,
     pub table: String,
+    /// When it lands, or is tried again after a refused fill.
     pub due: u64,
+    /// Refused fills so far.
+    #[serde(default)]
+    pub tries: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,17 +315,40 @@ impl Camp {
             if let Some(height) = clear {
                 w.event_falling_crate(offset(spot, 0, height, 0));
             }
-            self.trade.events.falling.push(FallingCrate { spot, table: loot_table.to_owned(), due: now + CRATE_FALL });
+            self.trade.events.falling.push(FallingCrate { spot, table: loot_table.to_owned(), due: now + CRATE_FALL, tries: 0 });
         }
-        self.trade.events.falling.len() > before
+        let any = self.trade.events.falling.len() > before;
+        if any {
+            w.persist_soon();
+        }
+        any
     }
 
     /// Crates that have had time to fall become filled barrels, smashing leaves or glass under them.
     pub(crate) fn crate_step(&mut self, w: &mut dyn World, now: u64) {
-        for c in std::mem::take(&mut self.trade.events.falling) {
-            if now < c.due || (!land(w, &c) && now < c.due + DAY) {
+        let mut changed = false;
+        for mut c in std::mem::take(&mut self.trade.events.falling) {
+            if now < c.due {
                 self.trade.events.falling.push(c);
+            } else if matches!(w.block(c.spot), BlockView::Unloaded) {
+                // Nobody is there to see it: it waits, however long.
+                c.due = now + CRATE_RETRY;
+                self.trade.events.falling.push(c);
+            } else if land(w, &c) {
+                changed = true;
+            } else {
+                c.tries = c.tries.saturating_add(1);
+                c.due = now + CRATE_RETRY;
+                if c.tries < CRATE_TRIES {
+                    self.trade.events.falling.push(c);
+                } else {
+                    changed = true;
+                }
             }
+        }
+        // The filled barrel and the crate taken off the list go into one save, or a reload would fill it again.
+        if changed {
+            w.persist_soon();
         }
     }
 

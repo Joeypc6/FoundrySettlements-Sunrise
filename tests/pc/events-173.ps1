@@ -156,6 +156,17 @@ if ($part -eq '1') {
     Ctl wait 40 | Out-Null
     Evidence-Shot '31-after-storm'
 } else {
+    # The feast needs a town hall the colony knows: `setblock` places the block without registering it.
+    Cmd 'setblock 0 100 6 minecraft:air' | Out-Null
+    Cmd 'item replace entity @s weapon.mainhand with foundry_settlements:town_hall' | Out-Null
+    Go 0.5 100 3.5 0 50
+    Ctl wait 10 | Out-Null
+    Ctl interact 0 99 6 up | Out-Null
+    Ctl wait 20 | Out-Null
+    $checks['the town hall is placed by hand'] = Is-Block '0 100 6' 'foundry_settlements:town_hall'
+    try { Ctl close | Out-Null } catch { Note "close: $_" }
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+    Go 0.5 100 -6.5 0 25
     # A hut of the first tier takes two guards.
     Finish-Hut 'guard_hut' -12 99 10 0 -1 100 0 | Out-Null
     Finish-Hut 'guard_hut' 12 99 10 0 -1 100 0 | Out-Null
@@ -175,13 +186,17 @@ if ($part -eq '1') {
     Evidence-Shot '62-night-lights-mood'
     Ctl close | Out-Null
 
-    # Colony feast in the evening.
-    Cmd 'time set 12000' | Out-Null
+    # Colony feast in the afternoon: from 12000 colonists turn in and none is free to host.
+    Cmd 'time set 9000' | Out-Null
+    Ctl wait 100 | Out-Null
+    Note (Say "foundry info $($names[2])")
     Fire 'colony_feast' 'colony feast'
-    Ctl wait 300 | Out-Null
+    # Only a colonist who comes to the feast gets its thought.
+    $checks['a colonist goes to the feast'] = Wait-Until { (Say "foundry thoughts $($names[2])") -match 'Attended colony feast' } 600 40
+    Ctl wait 100 | Out-Null
     Camera 0.5 107 -6.5 0 32
     Evidence-Shot '61-feast'
-    Note (Say "foundry menu $($names[0]) mood")
+    Note (Say "foundry menu $($names[2]) mood")
     Ctl wait 20 | Out-Null
     Evidence-Shot '63-feast-mood'
     Ctl close | Out-Null

@@ -5045,19 +5045,23 @@ impl World for SunriseWorld<'_, '_> {
         };
         let Some(cap) = level.capability(host, &ITEMS, at, direction(Face::Up)) else {
             log::warn!("foundry: crate at {at:?} has no item storage");
-            return true;
+            return false;
         };
-        let mut filled = 0;
-        for stack in stacks {
-            let res = ItemResource::of(&stack);
-            let Ok(count) = u32::try_from(stack.count()) else { continue };
-            if host.transaction(|h, tx| cap.insert(h, tx, &res, count).map_err(|_| ())).ok() != Some(count) {
-                log::warn!("foundry: crate at {at:?} refused loot");
-            } else {
-                filled += 1;
+        let loot: Vec<_> = stacks.iter().filter_map(|s| Some((ItemResource::of(s), u32::try_from(s.count()).ok()?))).collect();
+        // All of it or nothing, so that a refused crate can be tried again.
+        let filled = host.transaction(|h, tx| {
+            for (res, count) in &loot {
+                if cap.insert(h, tx, res, *count).map_err(|_| ())? != *count {
+                    return Err(());
+                }
             }
+            Ok(())
+        });
+        if filled.is_err() {
+            log::warn!("foundry: crate at {at:?} refused its loot; it is tried again");
+            return false;
         }
-        log::info!("foundry: crate at {at:?} got {filled} stacks");
+        log::info!("foundry: crate at {at:?} got {} stacks", loot.len());
         true
     }
 

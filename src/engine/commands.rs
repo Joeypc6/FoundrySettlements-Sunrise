@@ -980,13 +980,19 @@ fn debug_light(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     with_view(host, source, |camp, w| camp.light_report(w).iter().map(text).collect())
 }
 
+fn animal_json(data: &crate::core::animals::AnimalData) -> Option<String> {
+    ::serde_json::to_string(data).ok()
+}
+
 /// `foundry debug animal <tag>` (#362 test aid): the whole saved data of the tagged animal near the player, as JSON;
 /// `data get` prints only its first 128 bytes.
 fn debug_animal(host: &mut dyn ServerHost, source: &CommandSource, tag: &str) -> Answer {
     let player = player_of(source)?;
     let Some(animal) = super::animals::tagged_near(&*host, player, tag) else { return fail(lit(format!("no animal tagged {tag}"))) };
     let Some(data) = super::animals::read(host, animal) else { return fail(lit(format!("{tag} has no animal data"))) };
-    say(host, lit(::serde_json::json!(data).to_string()));
+    // Written directly: a `Value` cannot hold a player's UUID.
+    let Some(json) = animal_json(&data) else { return fail(lit(format!("{tag} has data that cannot be shown"))) };
+    say(host, lit(json));
     Ok(1)
 }
 
@@ -4312,6 +4318,16 @@ mod potion_command_tests {
 #[cfg(test)]
 mod debug_colony_tests {
     use super::*;
+
+    #[test]
+    fn an_animal_of_a_player_is_printed_whole() {
+        use crate::core::animals::{AnimalData, MasterRef, Owner};
+        let big = u128::MAX - 7;
+        let data = AnimalData { owner: Some(Owner::Player(big)), master: Some(MasterRef::Player(big)), pack_key: big, ..Default::default() };
+        let json = animal_json(&data).unwrap();
+        assert_eq!(json.matches(&big.to_string()).count(), 3);
+        assert_eq!(::serde_json::from_str::<AnimalData>(&json).unwrap(), data);
+    }
 
     #[test]
     fn a_paused_world_founds_nothing_until_it_is_open_again() {
