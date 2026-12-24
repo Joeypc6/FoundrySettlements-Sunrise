@@ -6,9 +6,12 @@
 //! - `commands`: `/foundry`, the first camp's control surface.
 //! - here: the tick driver, the colonist entity's setup and its brain behavior.
 
+pub mod ae2_net;
 pub mod animals;
+pub mod ae2;
 pub mod battery;
 pub mod bench;
+pub mod big_beds;
 pub mod butcher_table;
 pub mod build_contribution;
 mod bed_preflight;
@@ -48,6 +51,7 @@ pub mod event_structures;
 pub mod evolution;
 pub mod regions;
 mod river_flood;
+mod event_marks;
 mod lava_flow;
 // FACTIONS-EVO S2
 pub mod discovery;
@@ -112,6 +116,7 @@ pub mod legacy_bodies;
 pub mod legacy_sweep;
 pub mod part_player;
 pub mod iron_doors;
+mod item_slots;
 pub mod pathing;
 pub mod placement;
 pub mod power;
@@ -256,6 +261,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     build_contribution::register(r);
     placement::register(r);
     double_bed::register(r);
+    big_beds::register(r);
     deconstruct::register(r);
     zone_tool::register(r);
     stack_limits::register(r);
@@ -273,6 +279,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     roads::register(r);
     // FIRE-F2
     fire::register(r);
+    event_marks::register(r);
     burns::register(r);
     power::register(r);
     lights::register(r);
@@ -283,6 +290,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     infest::register(r);
     mobs::register(r);
     carryon::register(r);
+    ae2::register(r);
     ores::register(r, cx);
     declare_colonist_attributes(r);
     r.entity_part(COLONIST, ColonistPart);
@@ -379,6 +387,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         return;
     }
     let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    // Before any drive is asked about a cold cell.
+    mod_api::if_installed!(host, ae2, {
+        ae2::ensure_registered();
+    });
     horse_nav::load_recovery(host, level);
     // REPAIR-RP2
     damage::set_now(time);
@@ -429,6 +441,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             part_block::placed_pass(host, level, state, time);
             part_player::pass(host, level, state, time);
             legacy_sweep::pass(host, level, state, time);
+            ae2::pass(host, level, state, time);
         }
         if state.loaded {
             animals::level_tick(host, level, state, time);
@@ -436,6 +449,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             mobs::level_tick(host, level, state, time);
             wild::publish(&*host, level, &state.camps);
             power::level_tick(host, level, state, time);
+            // NET6: after the grid took this tick's block changes.
+            ae2_net::level_tick(host, level, &mut state.power, time);
             battery::recover_shipments(host, level, state, time);
             lights::level_tick(state, time);
         }
@@ -597,6 +612,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             // An unread `world.json` may already say the crypt is taken.
             camp.rt.crypt_elsewhere = (crypt_found || !state.world_loaded) && camp.trade.events.crypt.is_none();
             camp.rt.politics_ready = politics_ready;
+            camp.rt.ae2 = ae2_net::installed(&*host);
             camp.rt.caravan.allies = allies.next().unwrap_or_default();
             camp.rt.sisters = exports.iter().filter(|(o, s)| *o == camp.owner && s.name != camp.name).map(|(_, s)| s.clone()).collect();
             let mut entities = HashMap::new();

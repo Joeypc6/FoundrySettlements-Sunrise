@@ -48,7 +48,7 @@ fn efficiencies_match_the_table() {
         ("bionic_stomach", 1.25), ("advanced_bionic_arm", 1.35), ("advanced_bionic_leg", 1.35), ("advanced_bionic_eye", 1.35),
         ("relic_arm", 1.5), ("relic_leg", 1.5), ("relic_eye", 1.5),
     ] {
-        assert_eq!(bionics::find(item).unwrap().efficiency, want, "{item}");
+        assert_eq!(bionics::efficiency_of(bionics::find(item).unwrap().id), Some(want), "{item}");
     }
 }
 

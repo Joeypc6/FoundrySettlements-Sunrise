@@ -11,12 +11,14 @@ use super::run::{MachineBatch, SLOT_MACHINES};
 use super::{BlockId, Consumption, Ingredient, Metadata, Recipe as GraphRecipe, RecipeRegistry};
 use crate::core::camp::{Camp, TaskKind};
 use crate::core::craft_orders::hand_item;
-use crate::core::craft_permission::Answer;
+use crate::core::craft_permission::{Answer, Station};
+use crate::core::furnace_orders;
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::modules::{RequestKind, RequestSource, RequestStatus, Scope, hut_needs};
 use crate::core::stock::Category;
 use crate::core::{
-    COOKABLE, Counts, Face, Pos, Reason, Recipe, ToolKind, Work, World, garments, manhattan, short,
+    COOKABLE, Counts, Face, Pos, Reason, Recipe, RecipeExecution, ToolKind, Work, World, garments,
+    manhattan, short,
 };
 
 const PLAN_BUDGET: Duration = Duration::from_millis(25);
@@ -55,6 +57,17 @@ pub enum StepKind {
         batch: MachineBatch,
         run: Option<u32>,
     },
+    /// A recipe the colony works on its own (builder shortages, table tools), as the job `key` names.
+    Direct {
+        key: JobKey,
+        station: Station,
+        /// A fixed place that overrides the station's (a crafter's bench).
+        spot: Option<Pos>,
+        recipe: Recipe,
+        times: u32,
+        /// The product stays with the worker, as a new tool does.
+        tool: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,12 +94,23 @@ pub struct CraftJob {
     pub held: BTreeMap<String, u32>,
 }
 
-impl CraftJob {
-    pub(crate) fn makes(&self, item: &str) -> bool {
-        self.steps.iter().any(|s| match &s.kind {
+impl StepKind {
+    fn makes(&self, item: &str) -> bool {
+        match self {
             StepKind::Hand { output, .. } => output == item,
             StepKind::Machine { batch, .. } => batch.outputs.iter().any(|(i, _)| i == item),
-        })
+            StepKind::Direct { recipe, .. } => recipe.output == item,
+        }
+    }
+}
+
+impl CraftJob {
+    pub(crate) fn makes(&self, item: &str) -> bool {
+        self.steps.iter().any(|s| s.kind.makes(item))
+    }
+
+    pub(crate) fn direct(&self) -> bool {
+        self.steps.iter().any(|s| matches!(s.kind, StepKind::Direct { .. }))
     }
 
     fn open_runs(&self, machine: &str) -> usize {
@@ -457,10 +481,14 @@ impl Camp {
         count: u32,
         requester: Requester,
     ) -> Result<u32, CraftError> {
+        // A player's order takes over what the colony only meant to do.
+        if matches!(requester, Requester::Player(_)) && self.drop_idle_direct(|_| true) {
+            self.hold_craft_stock(w);
+        }
         if self.craft_jobs.iter().any(|j| j.item == item) || self.hand_crafting(w, item) {
             return Err(CraftError::Open);
         }
-        if self.craft_jobs.len() >= MAX_JOBS {
+        if self.craft_jobs.iter().filter(|j| !j.direct()).count() >= MAX_JOBS {
             return Err(CraftError::TooMany);
         }
         let registry = w.recipe_registry().ok_or(CraftError::NoRecipes)?;
@@ -523,6 +551,7 @@ impl Camp {
                     StepKind::Machine { batch, .. } => {
                         batch.outputs.iter().map(|o| o.0.clone()).collect()
                     }
+                    StepKind::Direct { recipe, .. } => vec![recipe.output.clone()],
                 })
                 .collect();
             if let Some(no) = outputs
@@ -559,8 +588,244 @@ impl Camp {
         for holds in self.rt.craft_holds.values_mut() {
             holds.retain(|(job, _)| *job != id);
         }
+        // Whoever was on it stops; what they carry goes back to storage with the rest of their load.
+        for i in 0..self.colonists.len() {
+            let on_it = self.colonists[i].task.as_ref().is_some_and(|t| {
+                t.stages.iter().any(
+                    |s| matches!(s.action, Action::CraftDone { job, .. } if job == id),
+                )
+            });
+            if on_it {
+                self.abort(i);
+            }
+        }
         self.rt.last_plan = None;
         true
+    }
+
+    /// Whether a colonist is on step `step` of craft job `id`, or on any step of it for `None`.
+    pub(crate) fn craft_worked(&self, id: u32, step: Option<u32>) -> bool {
+        self.colonists
+            .iter()
+            .filter_map(|c| c.task.as_ref())
+            .flat_map(|t| t.stages.iter())
+            .any(|s| {
+                matches!(s.action, Action::CraftDone { job, step: k }
+                    if job == id && step.is_none_or(|want| want == k))
+            })
+    }
+
+    fn forget_crafts(&mut self, ids: &[u32]) {
+        self.craft_jobs.retain(|j| !ids.contains(&j.id));
+        for holds in self.rt.craft_holds.values_mut() {
+            holds.retain(|(job, _)| !ids.contains(job));
+        }
+    }
+
+    /// A direct job nobody is on and that made nothing yet.
+    pub(crate) fn idle_direct(&self, job: &CraftJob) -> bool {
+        job.direct() && !job.steps.iter().any(|s| s.done) && !self.craft_worked(job.id, None)
+    }
+
+    /// Drops idle direct jobs: the planners start them afresh from the stock, stations and orders
+    /// of this pass.
+    pub(crate) fn drop_idle_direct(&mut self, which: impl Fn(&CraftJob) -> bool) -> bool {
+        let ids: Vec<u32> = self
+            .craft_jobs
+            .iter()
+            .filter(|j| which(j) && self.idle_direct(j))
+            .map(|j| j.id)
+            .collect();
+        self.forget_crafts(&ids);
+        !ids.is_empty()
+    }
+
+    /// Lets go of the materials of every direct job nobody is on, begun or not.
+    pub(crate) fn drop_unworked_direct(&mut self) -> bool {
+        let ids: Vec<u32> = self
+            .craft_jobs
+            .iter()
+            .filter(|j| j.direct() && !self.craft_worked(j.id, None))
+            .map(|j| j.id)
+            .collect();
+        self.forget_crafts(&ids);
+        !ids.is_empty()
+    }
+
+    /// Whether some colonist could ever take the direct job `key`.
+    fn can_take(&self, key: &JobKey) -> bool {
+        let work = key.work();
+        (!matches!(key, JobKey::Craft { .. }) || self.research.has("Metallurgy"))
+            && self.colonists.iter().any(|c| {
+                c.prisoner.is_none()
+                    && c.child_until.is_none()
+                    && (c.priorities.get(work).is_some() || c.hired == Some(work))
+            })
+    }
+
+    /// One job of direct steps, producers first, holding what they draw from stock.
+    pub(crate) fn start_direct_craft(&mut self, w: &dyn World, kinds: Vec<StepKind>) -> bool {
+        let mut steps = Vec::<CraftStep>::new();
+        let mut held = BTreeMap::<String, u32>::new();
+        // What each step makes that no later step has taken yet.
+        let mut spare = Vec::<(String, u32)>::new();
+        for kind in kinds {
+            let StepKind::Direct { key, recipe, times, .. } = &kind else {
+                return false;
+            };
+            if !self.can_take(key) {
+                return false;
+            }
+            let mut after = Vec::new();
+            let mut inputs = Vec::new();
+            for (item, n) in &recipe.inputs {
+                let total = n.saturating_mul(*times);
+                let mut rest = total;
+                for (k, (made, left)) in spare.iter_mut().enumerate() {
+                    let take = if made == item { rest.min(*left) } else { 0 };
+                    if take == 0 {
+                        continue;
+                    }
+                    *left -= take;
+                    rest -= take;
+                    steps[k].feeds.push((item.clone(), take));
+                    if !after.contains(&k) {
+                        after.push(k);
+                    }
+                }
+                if rest > 0 {
+                    *held.entry(item.clone()).or_default() += rest;
+                }
+                inputs.push((item.clone(), total));
+            }
+            spare.push((recipe.output.clone(), recipe.count.saturating_mul(*times)));
+            steps.push(CraftStep {
+                kind,
+                after,
+                inputs,
+                feeds: Vec::new(),
+                released: false,
+                done: false,
+            });
+        }
+        let Some((item, _)) = spare.last().cloned() else {
+            return false;
+        };
+        let count: u32 = steps
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StepKind::Direct { recipe, times, .. } if recipe.output == item => {
+                    Some(recipe.count.saturating_mul(*times))
+                }
+                _ => None,
+            })
+            .sum();
+        let id = self.next();
+        self.craft_jobs.push(CraftJob {
+            id,
+            item,
+            count,
+            requester: Requester::Build,
+            steps,
+            held,
+        });
+        self.hold_craft_stock(w);
+        true
+    }
+
+    fn stored_or_carried(&self, w: &dyn World, item: &str) -> u32 {
+        let stored: u32 = self
+            .rt
+            .stockpiles
+            .iter()
+            .filter_map(|&p| w.container(p).and_then(|c| c.get(item).copied()))
+            .sum();
+        let carried: u32 = self.colonists.iter().filter_map(|c| w.cargo(c.id).get(item).copied()).sum();
+        stored + carried
+    }
+
+    /// Puts the ready steps of the direct jobs on the board under their own job keys.
+    pub(crate) fn plan_direct_crafts(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+        let mut stonecutter = None;
+        let mut stuck = Vec::new();
+        for j in 0..self.craft_jobs.len() {
+            let id = self.craft_jobs[j].id;
+            for k in 0..self.craft_jobs[j].steps.len() {
+                if !self.craft_jobs[j].ready(k) {
+                    continue;
+                }
+                let StepKind::Direct { key, station, spot, recipe, .. } =
+                    self.craft_jobs[j].steps[k].kind.clone()
+                else {
+                    continue;
+                };
+                if board.iter().any(|job| job.key == key) {
+                    continue;
+                }
+                let short: Vec<&String> = self.craft_jobs[j].steps[k]
+                    .inputs
+                    .iter()
+                    .filter(|(item, n)| self.stored_or_carried(w, item) < *n)
+                    .map(|(item, _)| item)
+                    .collect();
+                // An electric furnace is still at work on an earlier step.
+                if short.iter().any(|item| self.machine_owes(w, item)) {
+                    continue;
+                }
+                // A begun chain whose materials went missing is planned anew.
+                if !short.is_empty()
+                    && self.craft_jobs[j].steps.iter().any(|s| s.done)
+                    && !self.craft_worked(id, None)
+                {
+                    stuck.push(id);
+                    break;
+                }
+                let at = spot.or_else(|| match station {
+                    Station::Hand => self.rt.stockpiles.first().copied(),
+                    Station::Table => self.rt.tables.first().copied(),
+                    Station::Stonecutter => self.block_station_at(w, STONECUTTER, &mut stonecutter),
+                    Station::Furnace => self.rt.smelters.first().copied(),
+                });
+                let Some(mut at) = at else {
+                    // A station that is gone must not keep the materials.
+                    if !self.craft_worked(id, None) {
+                        stuck.push(id);
+                    }
+                    break;
+                };
+                if station == Station::Furnace {
+                    if self.machine_owes(w, &recipe.output) {
+                        continue;
+                    }
+                    if furnace_orders::machine_runs(&recipe)
+                        && self.rt.smelters.iter().any(|&p| self.takes_handoff(w, p, &recipe))
+                    {
+                        let Some(machine) = self.idle_machine(w, &recipe, board) else {
+                            continue;
+                        };
+                        at = machine;
+                    }
+                }
+                if station == Station::Stonecutter
+                    && let StepKind::Direct { recipe, .. } = &mut self.craft_jobs[j].steps[k].kind
+                    && let Some(RecipeExecution::Stonecutting(execution)) = &mut recipe.execution
+                {
+                    execution.station = Some(at);
+                }
+                board.push(Job {
+                    key,
+                    at,
+                    urgent: false,
+                    detail: Detail::CraftStep {
+                        job: id,
+                        step: k as u32,
+                        item: recipe.output,
+                    },
+                });
+            }
+        }
+        self.forget_crafts(&stuck);
+        self.hold_craft_stock(w);
     }
 
     /// Cancels a player's order; the colony's own jobs end by forbidding the item.
@@ -606,7 +871,16 @@ impl Camp {
         let mut taken = HashMap::<(Pos, String), u32>::new();
         let stores = self.rt.stockpiles.clone();
         for job in &self.craft_jobs {
-            let out = self.tools_out(w, job);
+            let mut out = self.tools_out(w, job);
+            for (k, step) in job.steps.iter().enumerate().filter(|(_, s)| !s.done && !s.released) {
+                if !matches!(step.kind, StepKind::Machine { .. })
+                    && self.craft_worked(job.id, Some(k as u32))
+                {
+                    for (item, n) in &step.inputs {
+                        *out.entry(item.clone()).or_default() += n;
+                    }
+                }
+            }
             for (item, &need) in &job.held {
                 let mut rest = need.saturating_sub(out.get(item).copied().unwrap_or(0));
                 for &p in &stores {
@@ -637,7 +911,7 @@ impl Camp {
                     batch,
                     run: Some(run),
                 } => (&batch.reusable, Some(*run)),
-                StepKind::Machine { .. } => continue,
+                StepKind::Machine { .. } | StepKind::Direct { .. } => continue,
             };
             if let Some(r) = run.and_then(|id| self.machine_runs.iter().find(|r| r.id == id)) {
                 for (item, n) in r.tools_inside() {
@@ -685,10 +959,7 @@ impl Camp {
             .iter()
             .find(|j| j.id == job)
             .and_then(|j| j.steps.get(step as usize))
-            .is_some_and(|s| match &s.kind {
-                StepKind::Hand { output, .. } => output == item,
-                StepKind::Machine { batch, .. } => batch.outputs.iter().any(|(i, _)| i == item),
-            })
+            .is_some_and(|s| s.kind.makes(item))
     }
 
     /// Whether a machine of kind `station` stayed silent with a batch in it.
@@ -881,6 +1152,8 @@ impl Camp {
                             },
                         });
                     }
+                    // `plan_direct_crafts` boards these.
+                    StepKind::Direct { .. } => {}
                 }
             }
         }
@@ -890,6 +1163,7 @@ impl Camp {
 
     pub(crate) fn stage_craft_step(
         &mut self,
+        i: usize,
         w: &dyn World,
         (job, step): (u32, u32),
         at: Pos,
@@ -906,15 +1180,33 @@ impl Camp {
             .filter(|s| !s.done)
             .cloned()
             .ok_or_else(gone)?;
-        let StepKind::Hand {
-            runs,
-            output,
-            count,
-            tools,
-            ..
-        } = entry.kind
-        else {
-            return Err(gone());
+        let (runs, output, count, tools) = match entry.kind {
+            StepKind::Hand {
+                runs,
+                output,
+                count,
+                tools,
+                ..
+            } => (runs, output, count, tools),
+            StepKind::Direct {
+                key,
+                recipe,
+                times,
+                tool,
+                ..
+            } => {
+                self.rt.craft_acting = Some(job);
+                let staged = if tool {
+                    self.stage_table_craft(w, &recipe, at, cargo, stages, reserved)
+                        .map(|()| at)
+                } else {
+                    self.stage_prepare(w, i, &key, at, (&recipe, times), cargo, stages, reserved)
+                };
+                self.rt.craft_acting = None;
+                stages.push(Stage::new(staged?, Action::CraftDone { job, step }));
+                return Ok(());
+            }
+            StepKind::Machine { .. } => return Err(gone()),
         };
         if self.work_spot_blocked(w, at) {
             return Err(Reason::WorkSpotBlocked);
@@ -935,7 +1227,8 @@ impl Camp {
                 count,
                 execution: None,
             };
-            stages.push(Stage::timed(at, Action::Craft { recipe }, 10));
+            let ticks = w.material_data().work_ticks(&recipe.inputs, 10);
+            stages.push(Stage::timed(at, Action::Craft { recipe }, ticks));
         }
         let dest = self
             .rt

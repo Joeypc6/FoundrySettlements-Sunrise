@@ -72,7 +72,7 @@ pub(crate) fn short_circuit(w: &mut dyn World, at: Pos, radius: u32, seed: u64) 
                     continue;
                 };
                 if PowerNode::from_block(&id, None)
-                    .is_none_or(|n| matches!(n, PowerNode::BurntCable))
+                    .is_none_or(|n| matches!(n, PowerNode::BurntCable | PowerNode::NetworkCable))
                 {
                     continue;
                 }
@@ -163,6 +163,58 @@ fn ore(seed: u64) -> &'static str {
     }
 }
 
+const CRATE_HEIGHT: i32 = 24;
+pub const CRATE_FALL: u64 = 60;
+const MAD_FORGET: u64 = 10 * DAY;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FallingCrate {
+    pub spot: Pos,
+    pub table: String,
+    pub due: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MadAnimal {
+    pub uuid: u128,
+    pub since: u64,
+    #[serde(default)]
+    pub saw_day: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MadState {
+    #[default]
+    Unloaded,
+    Gone,
+    Awake,
+    Asleep,
+}
+
+/// False while the crate cannot be set down yet.
+fn land(w: &mut dyn World, c: &FallingCrate) -> bool {
+    let mut spot = c.spot;
+    match w.block(spot) {
+        BlockView::Unloaded => return false,
+        BlockView::Air => {}
+        BlockView::Block { ref id, .. } if id == "minecraft:barrel" && w.container(spot).is_some_and(|held| held.is_empty()) => {
+            if !w.event_set_block(spot, "minecraft:air") {
+                return false;
+            }
+        }
+        BlockView::Block { .. } => {
+            let Some(free) = ground(w, spot) else { return false };
+            spot = free;
+        }
+    }
+    let under = offset(spot, 0, -1, 0);
+    let lands = match w.block(under) {
+        BlockView::Block { ref id, .. } if fragile(id) => under,
+        _ => spot,
+    };
+    w.event_crate(lands, &c.table)
+}
+
 impl Camp {
     /// Loaded ground just past the claim's edge, far enough that the whole crater lies outside it.
     pub(crate) fn meteor_spot(&self, w: &dyn World, radius: u32, seed: u64) -> Option<Pos> {
@@ -231,27 +283,52 @@ impl Camp {
         ores > 0
     }
 
-    /// Drops `count` loot crates on the ground around `at`.
+    /// Sends `count` loot crates down from the sky around `at`.
     pub(crate) fn drop_crates(
         &mut self,
         w: &mut dyn World,
         at: Pos,
         loot_table: &str,
         count: u32,
+        now: u64,
     ) -> bool {
-        let mut placed = 0;
+        let before = self.trade.events.falling.len();
         for k in 0..count as i32 {
             let Some(spot) = ground(w, offset(at, (k % 3) * 2, 0, (k / 3) * 2)) else {
                 continue;
             };
-            let under = offset(spot, 0, -1, 0);
-            let lands = match w.block(under) {
-                BlockView::Block { ref id, .. } if fragile(id) => under,
-                _ => spot,
-            };
-            placed += u32::from(w.event_crate(lands, loot_table));
+            let clear = (1..=CRATE_HEIGHT).take_while(|&h| matches!(w.block(offset(spot, 0, h, 0)), BlockView::Air)).last();
+            if let Some(height) = clear {
+                w.event_falling_crate(offset(spot, 0, height, 0));
+            }
+            self.trade.events.falling.push(FallingCrate { spot, table: loot_table.to_owned(), due: now + CRATE_FALL });
         }
-        placed > 0
+        self.trade.events.falling.len() > before
+    }
+
+    /// Crates that have had time to fall become filled barrels, smashing leaves or glass under them.
+    pub(crate) fn crate_step(&mut self, w: &mut dyn World, now: u64) {
+        for c in std::mem::take(&mut self.trade.events.falling) {
+            if now < c.due || (!land(w, &c) && now < c.due + DAY) {
+                self.trade.events.falling.push(c);
+            }
+        }
+    }
+
+    pub(crate) fn mad_animal_step(&mut self, w: &mut dyn World, now: u64) {
+        let night = w.is_night();
+        self.trade.events.mad.retain_mut(|m| match w.mad_animal(m.uuid) {
+            MadState::Unloaded => now < m.since + MAD_FORGET,
+            MadState::Gone => false,
+            state => {
+                m.saw_day |= !night;
+                let asleep = state == MadState::Asleep || (night && m.saw_day);
+                if asleep {
+                    w.calm_animal(m.uuid);
+                }
+                !asleep
+            }
+        });
     }
 
     /// Kills one crop near `at` and leaves its neighbours infected; false when no crop is there.
@@ -290,6 +367,9 @@ impl Camp {
 
     /// The infected crops die and pass the blight on; one harvested in time passes nothing on.
     pub(crate) fn blight_step(&mut self, w: &mut dyn World, now: u64) {
+        for &p in self.trade.events.blight.iter().flat_map(|b| &b.sick) {
+            w.blight_mark(p);
+        }
         if self.trade.events.blight.as_ref().is_none_or(|b| now < b.next) {
             return;
         }

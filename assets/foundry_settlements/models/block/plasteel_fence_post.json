@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/fence_post",
+  "textures": {
+    "texture": "foundry_settlements:block/plasteel_fence"
+  }
+}

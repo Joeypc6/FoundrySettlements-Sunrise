@@ -8,10 +8,14 @@ pub struct Kind {
     pub right: &'static str,
 }
 
-pub const KINDS: [Kind; 3] = [
+pub const KINDS: [Kind; 7] = [
     Kind { item: "foundry_settlements:double_bed", left: "foundry_settlements:double_bed_left", right: "foundry_settlements:double_bed_right" },
     Kind { item: "foundry_settlements:double_bedroll", left: "foundry_settlements:double_bedroll_left", right: "foundry_settlements:double_bedroll_right" },
     Kind { item: "foundry_settlements:royal_bed", left: "foundry_settlements:royal_bed_left", right: "foundry_settlements:royal_bed_right" },
+    Kind { item: "foundry_settlements:stone_double_bed", left: "foundry_settlements:stone_double_bed_left", right: "foundry_settlements:stone_double_bed_right" },
+    Kind { item: "foundry_settlements:stone_royal_bed", left: "foundry_settlements:stone_royal_bed_left", right: "foundry_settlements:stone_royal_bed_right" },
+    Kind { item: "foundry_settlements:metal_double_bed", left: "foundry_settlements:metal_double_bed_left", right: "foundry_settlements:metal_double_bed_right" },
+    Kind { item: "foundry_settlements:metal_royal_bed", left: "foundry_settlements:metal_royal_bed_left", right: "foundry_settlements:metal_royal_bed_right" },
 ];
 
 /// The kind a block id belongs to, and whether it is the left half.

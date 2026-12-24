@@ -166,7 +166,7 @@ pub fn required_skill(op: OpKind, item: Option<&str>) -> u32 {
         return 0;
     }
     let Some(item) = item else { return 5 };
-    match bionics::def(item).map(|d| d.tier) {
+    match bionics::tier_of(item) {
         Some(bionics::Tier::Wooden) => 3,
         Some(bionics::Tier::Simple) => 4,
         Some(bionics::Tier::Bionic) | Some(bionics::Tier::Advanced) | Some(bionics::Tier::Relic) => 5,
@@ -468,7 +468,7 @@ pub fn install(body: &mut Body, rng: &mut Rng, part: usize, item: &PartItem, set
         }
         Op::InstallNatural(item.condition())
     } else {
-        let tier = bionics::def(&item.item).map(|d| d.tier).ok_or(Refusal::UnknownItem)?;
+        let tier = bionics::tier_of(&item.item).ok_or(Refusal::UnknownItem)?;
         Op::InstallProsthetic(tier)
     };
     let mut report = Report { success: false, item: None, replaced: None, consumed: false, hits: Vec::new(), mood: MoodHit::default(), died: None, cured_infection: false, infect_chance: 0.0 };
@@ -499,8 +499,8 @@ pub fn install(body: &mut Body, rng: &mut Rng, part: usize, item: &PartItem, set
             body.parts[g].scar_marks = 0;
         }
     } else {
-        let def = bionics::def(&item.item).ok_or(Refusal::UnknownItem)?;
-        body.parts[part].state = State::Fitted { item: item.item.clone(), efficiency: def.efficiency };
+        let efficiency = bionics::efficiency_of(&item.item).ok_or(Refusal::UnknownItem)?;
+        body.parts[part].state = State::Fitted { item: item.item.clone(), efficiency };
         for g in all {
             body.parts[g].state = State::Missing;
             body.parts[g].injuries.clear();

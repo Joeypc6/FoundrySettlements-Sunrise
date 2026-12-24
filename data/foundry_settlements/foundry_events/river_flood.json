@@ -1,6 +1,6 @@
 {
   "category": "weather",
-  "weight": 0.0,
+  "weight": 0,
   "cooldown_days": 45,
   "min_colonists": 2,
   "dimensions": ["minecraft:overworld"],

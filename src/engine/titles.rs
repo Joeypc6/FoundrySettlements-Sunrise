@@ -1,7 +1,7 @@
 //! The only calls into Traveler's Titles (optional, `specs/integrations/travelerstitles.md`).
 
 #[cfg(feature = "travelerstitles")]
-pub use on::{biome_allowed, clear, client_tick, invalidate, show};
+pub use on::{clear, client_tick, hide_biome_titles, invalidate, show};
 
 #[cfg(feature = "travelerstitles")]
 mod on {
@@ -18,7 +18,6 @@ mod on {
     struct State {
         /// None until this server's view arrived.
         areas: Option<Vec<Area>>,
-        biome_titles: bool,
         dirty: bool,
         walk: Walk,
         leaving: Option<(Departure, [i32; 2], u32)>,
@@ -27,7 +26,7 @@ mod on {
 
     impl State {
         const fn new() -> State {
-            State { areas: None, biome_titles: false, dirty: false, walk: Walk::new(), leaving: None, departures: 0 }
+            State { areas: None, dirty: false, walk: Walk::new(), leaving: None, departures: 0 }
         }
     }
 
@@ -37,10 +36,9 @@ mod on {
         STATE.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn show(areas: &[Area], biome_titles: bool) {
+    pub fn show(areas: &[Area]) {
         let mut state = state();
         state.areas = Some(areas.to_vec());
-        state.biome_titles = biome_titles;
         state.dirty = true;
     }
 
@@ -56,10 +54,11 @@ mod on {
         Some(crate::core::claims::chunk(pos))
     }
 
-    pub fn biome_allowed(host: &dyn ClientHost) -> bool {
-        let at = chunk(host);
-        let state = state();
-        area_titles::biome_title_allowed(state.biome_titles, state.areas.as_deref(), at)
+    /// Sent before every tick: Traveler's Titles forgets it on logout.
+    pub fn hide_biome_titles(host: &mut dyn ClientHost) {
+        mod_api::if_installed!(host, travelerstitles, {
+            api::suppress_biomes(SOURCE, true);
+        });
     }
 
     pub fn client_tick(host: &mut dyn ClientHost) {
@@ -117,11 +116,12 @@ mod on {
 }
 
 #[cfg(not(feature = "travelerstitles"))]
-pub use off::{clear, client_tick, invalidate, show};
+pub use off::{clear, client_tick, hide_biome_titles, invalidate, show};
 
 #[cfg(not(feature = "travelerstitles"))]
 mod off {
-    pub fn show(_areas: &[crate::core::map::Area], _biome_titles: bool) {}
+    pub fn show(_areas: &[crate::core::map::Area]) {}
+    pub fn hide_biome_titles(_host: &mut dyn mod_api::ClientHost) {}
     pub fn client_tick(_host: &mut dyn mod_api::ClientHost) {}
     pub fn invalidate() {}
     pub fn clear() {}

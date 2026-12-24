@@ -2,6 +2,7 @@ use crate::core::animals::data::AnimalDef;
 use crate::core::animals::tame::{self as core_tame, FollowStep, Refusal};
 use crate::core::animals::{AnimalData, Flags, HerdAnimal, Marks, MasterRef, Note, Order, Owner, Settings, TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
 use crate::core::claims::Claim;
+use crate::core::easy_events::MadState;
 use crate::core::event_registry::AnimalChange;
 use crate::core::mobs::traits::MobTag;
 use crate::core::recreation::roll;
@@ -301,7 +302,7 @@ pub(crate) fn event_wild(
     change: AnimalChange,
     seed: u64,
     now: u64,
-) -> bool {
+) -> Option<u128> {
     let r = f64::from(radius.min(128));
     let centre = [f64::from(near[0]) + 0.5, f64::from(near[1]), f64::from(near[2]) + 0.5];
     let min = [centre[0] - r, centre[1] - 32.0, centre[2] - r];
@@ -325,19 +326,34 @@ pub(crate) fn event_wild(
         ControlFlow::Continue(())
     });
     if wild.is_empty() {
-        return false;
+        return None;
     }
     let (animal, kind) = wild.swap_remove((roll(seed) % wild.len() as u64) as usize);
+    let uuid = animal.uuid(host)?;
     match change {
         AnimalChange::Tame => {
-            let Some(def) = super::def(&*host, &kind) else { return false };
+            let def = super::def(&*host, &kind)?;
             tame_entity(host, animal, &kind, &def, Owner::Colony(colony), None, None, now, true);
         }
         AnimalChange::Mad => {
             super::table::set_mob_tag(host, animal, MobTag::Mad, true);
         }
     }
-    true
+    Some(uuid)
+}
+
+pub(crate) fn mad_state(host: &dyn ServerHost, level: LevelRef, uuid: u128) -> MadState {
+    let Some(animal) = level.entity_by_uuid(host, EntityUuid(uuid)) else { return MadState::Unloaded };
+    if animal.is_alive(host) != Some(true) || !super::table::get(animal.id().get()).mad {
+        return MadState::Gone;
+    }
+    if animal.pose(host) == Some("sleeping") { MadState::Asleep } else { MadState::Awake }
+}
+
+pub(crate) fn calm(host: &mut dyn ServerHost, level: LevelRef, uuid: u128) {
+    let Some(animal) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return };
+    super::table::set_mob_tag(host, animal, MobTag::Mad, false);
+    crate::engine::mobs::target::clear_target(host, animal);
 }
 
 fn owner_of_entity(host: &mut dyn ServerHost, id: u32) -> Option<Owner> {

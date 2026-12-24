@@ -78,7 +78,14 @@ pub fn fill(host: &mut dyn ServerHost, level: LevelRef, p: Pos) -> bool {
     matches!(
         probe(&*host, level, p),
         FloodProbe::Air | FloodProbe::Plant(_)
-    ) && set(host, level, p, "minecraft:water", BlockUpdateFlags::CLIENTS)
+    ) && set(
+        host,
+        level,
+        p,
+        "minecraft:water",
+        // No fluid tick: the water stands still instead of running or making new sources.
+        BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE | BlockUpdateFlags::SKIP_ON_PLACE,
+    )
 }
 
 /// Removes flood water and puts ground cover back; a cell someone else changed is left alone.

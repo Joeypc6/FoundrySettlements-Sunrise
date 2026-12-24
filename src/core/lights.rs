@@ -849,7 +849,7 @@ pub fn alarm_has_power(grid: &PowerGrid, pos: Pos, power_enabled: bool) -> bool 
     ];
     let mut saw_node = false;
     for n in neighbors {
-        if let Some(node) = grid.node(n) {
+        if let Some(node) = grid.node(n).filter(|n| !matches!(n, PowerNode::NetworkCable)) {
             saw_node = true;
             if !matches!(node, PowerNode::BurntCable) {
                 return true;

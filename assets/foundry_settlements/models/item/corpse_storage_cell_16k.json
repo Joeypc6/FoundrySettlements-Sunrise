@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "foundry_settlements:item/corpse_storage_cell_16k"
+  }
+}

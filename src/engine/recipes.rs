@@ -551,7 +551,7 @@ fn ingredient_with_source_using(
     ingredient_using(host, value, enumerate)
 }
 
-fn station(serializer: Option<&str>, kind: &str) -> Option<BlockId> {
+pub(crate) fn station(serializer: Option<&str>, kind: &str) -> Option<BlockId> {
     let id = match (kind, serializer) {
         ("powah:energizing", _) => "powah:energizing_orb",
         ("minecraft:crafting", _)
@@ -577,7 +577,7 @@ fn station(serializer: Option<&str>, kind: &str) -> Option<BlockId> {
     Some(BlockId(id.into()))
 }
 
-fn powah_input(ingredient: GraphIngredient) -> Input {
+pub(crate) fn powah_input(ingredient: GraphIngredient) -> Input {
     Input {
         ingredient,
         amount: Some(1),
@@ -1396,6 +1396,19 @@ mod tests {
         let current = state.generation;
         state.publish(graph(current), tags(current));
         assert!(state.graph.is_some());
+    }
+
+    #[test]
+    fn the_pack_energized_steel_file_reads_as_an_orb_recipe() {
+        let text = include_str!("../../tests/fixtures/pack_recipes/powah/energizing/energized_steel.json");
+        let mut json: serde_json::Value = serde_json::from_str(text).unwrap();
+        // The fake host has no items to make the result of.
+        json.as_object_mut().unwrap().remove("result");
+        let recipe = mod_api::Recipe::new("powah:energizing/energized_steel", "powah:energizing", Arc::new(json));
+        let extracted = extract_using(&mod_api::testing::FakeHost::new(), &recipe, &|_, _| None, &mut Vec::new());
+        assert_eq!(extracted.station, Some(BlockId("powah:energizing_orb".into())));
+        assert_eq!(extracted.inputs.map(|inputs| inputs.len()), Some(2));
+        assert_eq!(extracted.energy, Some(10_000));
     }
 
     #[test]

@@ -59,7 +59,8 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         "shingles" => m(1.0, 60.0),
         "timber_frame" => m(0.8, 120.0),
         "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "prisoner_cot" | "butcher_table" | "feed_trough" => FURNITURE,
-        "animal_bed" | "sleeping_spot" | "single_bed" | "hospital_bed" | "bedroll" | "double_bed_left" | "double_bed_right" | "double_bedroll_left" | "double_bedroll_right" | "royal_bed_left" | "royal_bed_right" => BED,
+        "animal_bed" | "medium_animal_bed" | "large_animal_bed" | "sleeping_spot" | "single_bed" | "hospital_bed" | "bedroll" | "double_bed_left" | "double_bed_right" | "double_bedroll_left" | "double_bedroll_right" | "royal_bed_left" | "royal_bed_right" => BED,
+        "stone_single_bed" | "stone_double_bed_left" | "stone_double_bed_right" | "stone_royal_bed_left" | "stone_royal_bed_right" | "metal_single_bed" | "metal_double_bed_left" | "metal_double_bed_right" | "metal_royal_bed_left" | "metal_royal_bed_right" => BED,
         "feeding_spot" | "animal_sleeping_spot" => HAY,
         "rice" | "corn" | "strawberry" | "soybean" | "healing_herb" => PLANT,
         "hive" => m(1.0, 90.0),
@@ -69,7 +70,7 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         p if p.starts_with("sculpture_") => NEVER,
         // A burnt hut block would delete the colony's building.
         p if p.starts_with("hut_") => NEVER,
-        "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" | "silver_tile" | "boss_remains" | "burnt_cable" | "rf_converter"
+        "town_hall" | "fireplace" | "fabrication_bench" | "grave" | "named_grave" | "hoopstone_ring" | "blood" | "vomit" | "filth" | "sterile_tile" | "silver_tile" | "boss_remains" | "burnt_cable" | "rf_converter" | "infrastructure_cable"
         | "steam_turbine_lv" | "combustion_generator_lv" | "combustion_generator_mv" | "solar_panel_ulv"
         | "electric_light" | "electric_freezer" | "electric_furnace" | "electric_workshop" | "radio_telegraph" => NEVER,
         // PWR1: metal cables, wires and transformers are non-combustible.
@@ -86,6 +87,13 @@ pub fn foundry(path: &str) -> Option<Option<Material>> {
         }
         // LIGHT2: metal/glass lamps and raid alarm lights do not burn.
         "colored_lamp" | "raid_alarm_light" => NEVER,
+        // Metal and jade walls, floors, fences and furniture; a data pack's material row decides first ([`built`]).
+        p if ["steel_", "plasteel_", "uranium_", "jade_", "gold_", "silver_"]
+            .iter()
+            .any(|m| matches!(p.strip_prefix(m), Some("wall" | "floor" | "fence" | "chair" | "dining_table"))) =>
+        {
+            NEVER
+        }
         p if super::ores::is_ore_path(p) => NEVER,
         // FILTH-FL1: the world reads the filth block as `filth_<kind>`; only a fuel puddle burns.
         "filth_fuel" => m(2.0, 30.0),
@@ -293,7 +301,7 @@ pub fn item_flam(id: &str, tag: &dyn Fn(&str) -> bool) -> f32 {
 
 fn foundry_item(path: &str) -> f32 {
     match path {
-        "peg_leg" | "wooden_hand" | "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "shingles" | "timber_frame" | "butcher_table" | "animal_bed" | "feed_trough" => 1.0,
+        "peg_leg" | "wooden_hand" | "chair" | "dining_table" | "chess_table" | "billiards_table" | "poker_table" | "game_of_ur_board" | "horseshoe_pin" | "sculptors_table" | "food_trough" | "shingles" | "timber_frame" | "butcher_table" | "animal_bed" | "medium_animal_bed" | "large_animal_bed" | "feed_trough" => 1.0,
         "feeding_spot" | "animal_sleeping_spot" => 1.5,
         "hive" => 1.0,
         "hive_jelly" => 0.7,

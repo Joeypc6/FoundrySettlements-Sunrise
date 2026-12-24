@@ -54,17 +54,19 @@ const MEDICINES: [Product; 2] = [Product {
 }, super::alchemy::MEDICINE];
 
 pub const SILVER_TILE: &str = "foundry_settlements:silver_tile";
+pub const SILVER_CHAIR: &str = "foundry_settlements:silver_chair";
+pub const SILVER_DINING_TABLE: &str = "foundry_settlements:silver_dining_table";
 
-/// Building pieces too costly for a crafting grid.
-const BUILDING: [Product; 1] = [Product {
-    id: SILVER_TILE,
-    ingredients: &[(super::silver::SILVER, 70)],
-    work_secs: 40,
-    skill: 0,
-    research: "",
-    requires: None,
-    craftable: true,
-}];
+/// Building pieces and furniture too costly for a crafting grid.
+const BUILDING: [Product; 3] = [
+    silver(SILVER_TILE, &[(super::silver::SILVER, 70)], 40),
+    silver(SILVER_CHAIR, &[(super::silver::SILVER, 40)], 40),
+    silver(SILVER_DINING_TABLE, &[(super::silver::SILVER, 30)], 30),
+];
+
+const fn silver(id: &'static str, ingredients: &'static [(&'static str, u32)], work_secs: u32) -> Product {
+    Product { id, ingredients, work_secs, skill: 0, research: "", requires: None, craftable: true }
+}
 
 /// Every product; `Click::Fabricate` indexes this order (body parts first, so only append).
 pub fn products() -> impl Iterator<Item = Product> {

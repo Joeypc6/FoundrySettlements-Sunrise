@@ -1,4 +1,4 @@
-# Modded crafting proof (#713), dot-sourced by the maintainer's game driver in -Mode scenario. Needs AE2.
+# Modded crafting proof (#713), dot-sourced by the maintainer's game driver in -Mode scenario. Needs AE2 and Powah.
 # Setup and pass criteria: ../recipes/crafting-713.md. At most 10 minutes of game time.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/crafting'
@@ -7,6 +7,9 @@ $checks = [ordered]@{}
 $chest = '2 100 0'
 $inscriber = '-4 100 0'
 $charger = '-4 100 3'
+$orb = '4 100 3'
+$rod = '4 100 5'
+$cell = '4 100 6'
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Block-Data([string] $pos) { (Cmd "data get block $pos").chat -join ' ' }
@@ -26,7 +29,10 @@ Cmd "setblock $inscriber ae2:inscriber" | Out-Null
 Cmd 'setblock -5 100 0 ae2:creative_energy_cell' | Out-Null
 Cmd "setblock $charger ae2:charger" | Out-Null
 Cmd 'setblock -5 100 3 ae2:creative_energy_cell' | Out-Null
-$raw = 'ae2:silicon_press', 'ae2:logic_processor_press', 'ae2:certus_quartz_dust', 'minecraft:coal 4', 'minecraft:gold_ingot', 'minecraft:redstone', 'ae2:certus_quartz_crystal'
+Cmd "setblock $orb powah:energizing_orb" | Out-Null
+Cmd "setblock $rod powah:energizing_rod_starter" | Out-Null
+Cmd "setblock $cell powah:energy_cell_creative" | Out-Null
+$raw = 'ae2:silicon_press', 'ae2:logic_processor_press', 'ae2:certus_quartz_dust', 'minecraft:coal 4', 'minecraft:gold_ingot 3', 'minecraft:redstone', 'ae2:certus_quartz_crystal', 'minecraft:iron_ingot 2'
 for ($slot = 0; $slot -lt $raw.Count; $slot++) { Cmd "item replace block $chest container.$slot with $($raw[$slot])" | Out-Null }
 
 Say 'foundry found CraftTest' | Out-Null
@@ -82,6 +88,43 @@ Note (Block-Data $chest)
 Note (Block-Data $charger)
 Note (Say 'foundry roster')
 Evidence-Shot '20-charger'
+
+# Part 3: the second mod. One energizing orb craft, one item to a slot.
+$answer = Say 'foundry craft make powah:steel_energized 2'
+Note $answer
+$checks['steel order accepted'] = $answer -match 'will craft'
+foreach ($poll in 1..200) {
+    if (Stored 'powah:steel_energized') { break }
+    Ctl wait 20 | Out-Null
+}
+$checks['energized steel in storage'] = Stored 'powah:steel_energized'
+Note (Block-Data $chest)
+Note (Block-Data $orb)
+Note (Block-Data $rod)
+Evidence-Shot '30-orb'
+
+# Part 4: cancel a batch in a dead orb. Its ingredients leave by no face, only by hand.
+Cmd "setblock $cell minecraft:air" | Out-Null
+Cmd "setblock $rod minecraft:air" | Out-Null
+$answer = Say 'foundry machine run powah:energizing/energized_steel 1'
+Note $answer
+$run = if ($answer -match 'batch (\d+) queued') { $Matches[1] } else { '' }
+foreach ($poll in 1..100) {
+    $inside = Block-Data $orb
+    if ($inside.Contains('"minecraft:iron_ingot"') -and $inside.Contains('"minecraft:gold_ingot"')) { break }
+    Ctl wait 10 | Out-Null
+}
+$checks['orb loaded'] = (Block-Data $orb).Contains('"minecraft:iron_ingot"')
+Note (Say "foundry machine cancel $run")
+foreach ($poll in 1..100) {
+    if ((Stored 'minecraft:iron_ingot') -and (Stored 'minecraft:gold_ingot')) { break }
+    Ctl wait 10 | Out-Null
+}
+$checks['cancelled ingredients back in storage'] = (Stored 'minecraft:iron_ingot') -and (Stored 'minecraft:gold_ingot') -and -not (Block-Data $orb).Contains('"minecraft:iron_ingot"')
+Note (Block-Data $chest)
+Note (Block-Data $orb)
+Note (Say 'foundry roster')
+Evidence-Shot '40-cancelled'
 
 foreach ($k in $checks.Keys) { Note ("CRAFT $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
 $ok = -not ($checks.Values -contains $false)

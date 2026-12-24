@@ -32,7 +32,7 @@ impl Graph {
         let mut indices = vec![None; tree.nodes.len()];
         let mut nodes = Vec::new();
         for (i, (mut card, node)) in layout.cards.into_iter().zip(&tree.nodes).enumerate() {
-            if let Some(branch) = visible.iter().position(|b| b.id == node.branch) {
+            if let Some(branch) = visible.iter().position(|b| b.id == node.branch && !rt::hidden(camp, node)) {
                 card.branch = branch as u8;
                 indices[i] = Some(nodes.len() as u16);
                 nodes.push(GraphNode { card, id: node.id.clone(), state: state_of(camp, node) });
@@ -219,7 +219,7 @@ mod tests {
         assert_eq!(ext.selected, Some(0));
         assert_eq!(ext.nodes[0], tree.in_branch(&rt::visible_branches(&camp)[0].id).next().unwrap().id);
         let visible = rt::visible_branches(&camp);
-        let included: Vec<_> = tree.nodes.iter().enumerate().filter(|(_, n)| visible.iter().any(|b| b.id == n.branch)).collect();
+        let included: Vec<_> = tree.nodes.iter().enumerate().filter(|(_, n)| visible.iter().any(|b| b.id == n.branch) && !rt::hidden(&camp, n)).collect();
         assert_eq!(body.graph.nodes.len(), included.len());
         assert!(!body.graph.branches.contains(&hidden.name));
         let layout = layout(tree);

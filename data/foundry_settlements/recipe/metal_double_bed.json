@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    "WGW",
+    "III"
+  ],
+  "key": {
+    "W": "minecraft:white_wool",
+    "G": "minecraft:green_wool",
+    "I": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "foundry_settlements:metal_double_bed",
+    "count": 1
+  }
+}

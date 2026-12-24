@@ -142,10 +142,11 @@ impl Camp {
             let turn = part.facing.map(|f| (f + order.rot) % 4);
             // Which way an unturned bed lies is the placer's: any side may be its head.
             let turns = if turn.is_some() { vec![turn] } else { (0..4).map(Some).collect() };
-            let halves: Vec<Pos> = turns.into_iter().filter_map(|t| blueprint::second_half(&part.block, at, t)).map(|half| half.0).collect();
-            let known = halves.first().copied().filter(|_| halves.len() == 1);
-            wanted.extend(halves);
-            for p in std::iter::once(at).chain(known) {
+            let halves: Vec<Pos> = turns.into_iter().flat_map(|t| blueprint::companions(&part.block, at, t)).map(|half| half.0).collect();
+            wanted.extend(halves.iter().copied());
+            // What must be dug is known for one second half, and for every cell of a turned big bed.
+            let known = if halves.len() == 1 || (turn.is_some() && super::animals::big_beds::is_big(&part.block)) { halves.as_slice() } else { &[] };
+            for p in std::iter::once(at).chain(known.iter().copied()) {
                 match w.block(p) {
                     BlockView::Unloaded => out.unloaded = true,
                     BlockView::Block { id, .. } if !blueprint::same_block(&id, &part.block) && !nothing_to_dig(&id) => found.push((p, id)),

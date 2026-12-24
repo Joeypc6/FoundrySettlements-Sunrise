@@ -29,12 +29,13 @@ fn needs_power(machine: &str, recipe: &Recipe) -> bool {
     recipe.energy.is_some_and(|e| e > 0) || SLOT_MACHINES.contains(&(machine, true))
 }
 
-/// The orb matches one item to a slot and clears every slot, so it holds one craft and no stacks.
-fn fits_orb(machine: &str, runs: u64, inputs: &BTreeMap<String, u64>) -> Result<(), BatchError> {
-    if machine == ENERGIZING_ORB && (runs != 1 || inputs.values().sum::<u64>() > ORB_INPUT_SLOTS) {
-        Err(BatchError::Unsupported)
-    } else {
-        Ok(())
+/// The orb takes one craft, one item to a slot; the charger's one slot holds one item.
+fn fits_machine(machine: &str, runs: u64, inputs: &BTreeMap<String, u64>) -> Result<(), BatchError> {
+    let items = inputs.values().sum::<u64>();
+    match machine {
+        ENERGIZING_ORB if runs != 1 || items > ORB_INPUT_SLOTS => Err(BatchError::Unsupported),
+        "ae2:charger" if items > 1 => Err(BatchError::TooLarge),
+        _ => Ok(()),
     }
 }
 
@@ -98,7 +99,7 @@ impl MachineBatch {
         if inputs.is_empty() || outputs.is_empty() {
             return Err(BatchError::Unsupported);
         }
-        fits_orb(&machine, step.runs, &inputs)?;
+        fits_machine(&machine, step.runs, &inputs)?;
         Ok(Self {
             powered: needs_power(&machine, recipe),
             machine,
@@ -173,7 +174,7 @@ impl MachineBatch {
         if inputs.is_empty() || outputs.is_empty() {
             return Err(BatchError::Unsupported);
         }
-        fits_orb(machine, runs, &inputs)?;
+        fits_machine(machine, runs, &inputs)?;
         Ok(Self {
             machine: machine.to_owned(),
             inputs: slots(inputs)?,
@@ -520,7 +521,20 @@ impl Camp {
         if there == 0 {
             return Ok(0);
         }
-        let got = w.take(who, at, Face::Down, item, there)?;
+        let mut got = 0;
+        for face in [Face::Down, Face::Up, Face::Side] {
+            if got < there {
+                match w.take(who, at, face, item, there - got) {
+                    Ok(n) => got += n,
+                    Err(Reason::NoStation) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if got < there {
+            // Presses in an inscriber, ingredients in an orb: no face gives them up.
+            got += w.take_by_hand(who, at, item, there - got)?;
+        }
         let held = w.cargo(who).get(item).copied().unwrap_or(0);
         self.ledger_took(who, at, item, got, now, held, 0);
         Ok(got)

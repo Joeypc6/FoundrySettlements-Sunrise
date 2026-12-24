@@ -11,5 +11,6 @@
     "armor_heat":  0.54,
     "melee_sharp_damage":  1,
     "melee_blunt_damage":  1.5,
-    "melee_cooldown":  1.3
+    "melee_cooldown":  1.3,
+    "blocks":  ["foundry_settlements:jade_wall", "foundry_settlements:jade_floor", "foundry_settlements:jade_fence", "foundry_settlements:jade_chair", "foundry_settlements:jade_dining_table"]
 }

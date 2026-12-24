@@ -456,6 +456,9 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
     for part in &bp.parts {
         let r = crate::core::blueprint::rotate(part.at, rot);
         let at = [origin[0] + r[0], origin[1] + r[1], origin[2] + r[2]];
+        // A big bed's cells go in without shape updates: a half-written bed would take itself down.
+        let big = crate::core::animals::big_beds::is_big(&part.block);
+        let flags = if big { BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE } else { BlockUpdateFlags::CLIENTS };
         let state = {
             let states = host.block_states();
             states.metadata().and_then(|meta| {
@@ -466,7 +469,7 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
                     }
                 }
                 // A two-part block keeps no props in its blueprint: its turn is the builder's.
-                if let (Some(f), true) = (part.facing, part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
+                if let (Some(f), true) = (part.facing, big || part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
                     if let Ok(next) = meta.with(st, "facing", ["south", "west", "north", "east"][((f + rot) % 4) as usize]) {
                         st = next;
                     }
@@ -477,7 +480,7 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
         // `set_block` answers false for an unchanged state: an upgrade's level 2 repeats many level 1
         // blocks, and those already stand, so they are not failures.
         let already = state.is_some_and(|st| level.block_state(&*host, at) == Some(st));
-        let wrote = state.map(|st| level.set_block(host, at, st, BlockUpdateFlags::CLIENTS));
+        let wrote = state.map(|st| level.set_block(host, at, st, flags));
         if counts_as_placed(already, wrote.map(|r| matches!(r, Ok(true)))) {
             placed += 1;
         } else {
@@ -485,25 +488,25 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
         }
         // A door, bed or tall plant is one blueprint part but two blocks (a builder's item places both):
         // without its other half a pasted door is open above and the room around it leaks.
-        if let Some((second_at, prop, value)) = crate::core::blueprint::second_half(&part.block, at, part.facing.map(|f| (f + rot) % 4)) {
+        for (second_at, prop, value) in crate::core::blueprint::companions(&part.block, at, part.facing.map(|f| (f + rot) % 4)) {
             let dir = part.facing.map(|f| ["south", "west", "north", "east"][((f + rot) % 4) as usize]);
             let second = {
                 let states = host.block_states();
                 states.metadata().and_then(|meta| {
                     let mut st = meta.default_state(meta.key(&part.block)?).ok()?;
-                    if let (Some(d), true) = (dir, part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
+                    if let (Some(d), true) = (dir, big || part.block.ends_with("_door") || crate::core::blueprint::is_two_part_bed(&part.block)) {
                         if let Ok(next) = meta.with(st, "facing", d) {
                             st = next;
                         }
                     }
-                    if let Ok(next) = meta.with(st, prop, value) {
+                    if let Ok(next) = meta.with(st, prop, &value) {
                         st = next;
                     }
                     Some(st)
                 })
             };
             if let Some(st) = second {
-                let _ = level.set_block(host, second_at, st, BlockUpdateFlags::CLIENTS);
+                let _ = level.set_block(host, second_at, st, flags);
             }
         }
     }
@@ -873,7 +876,7 @@ fn machine_run_cmd(host: &mut dyn ServerHost, source: &CommandSource, recipe: &s
             Err(BatchError::Missing) => tr!("message.foundry_settlements.machine_missing", "The stores lack an ingredient."),
             Err(BatchError::NoMachine) => tr!("message.foundry_settlements.machine_none", "The colony has no machine for that recipe."),
             Err(BatchError::TooMany) => tr!("message.foundry_settlements.machine_too_many", "Too many machine batches are open."),
-            Err(BatchError::TooLarge) => tr!("message.foundry_settlements.machine_too_large", "That is more than one stack per slot."),
+            Err(BatchError::TooLarge) => tr!("message.foundry_settlements.machine_too_large", "The machine's slots cannot hold that many."),
             Err(BatchError::UnknownRecipe | BatchError::NotAMachine | BatchError::Unsupported) => tr!("message.foundry_settlements.machine_recipe", "That recipe cannot be run in a machine."),
         }]
     })
@@ -1291,9 +1294,20 @@ fn enchant(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(Str
 
 /// `/foundry smith [repair|upgrade item [count]]`: the smith orders; a count of 0 withdraws one.
 fn smith(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(String, bool)>, count: u32) -> Answer {
+    let who = player_of(source)?.uuid();
     with_camp(host, source, |host, camp| {
+        if !camp.may_order_smithy(who) {
+            return fail(tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft."));
+        }
         if let Some((item, upgrade)) = order {
-            let item = if item.contains(':') { item } else { format!("minecraft:{item}") };
+            let own = format!("foundry_settlements:{item}");
+            let item = if item.contains(':') {
+                item
+            } else if crate::core::smith_orders::repair_material(&own).is_some() {
+                own
+            } else {
+                format!("minecraft:{item}")
+            };
             let workable = if upgrade {
                 crate::core::smith_orders::upgraded(&item).is_some()
             } else {
@@ -1329,7 +1343,11 @@ fn smith(host: &mut dyn ServerHost, source: &CommandSource, order: Option<(Strin
 
 /// `/foundry smith make <item> [count]` (#236): orders new armour from the smithy; a count of 0 withdraws it.
 fn smith_make(host: &mut dyn ServerHost, source: &CommandSource, item: &str, count: u32) -> Answer {
+    let who = player_of(source)?.uuid();
     with_view(host, source, |camp, w| {
+        if !camp.may_order_smithy(who) {
+            return vec![tr!("message.foundry_settlements.craft_denied", "You cannot change what the colony may craft.")];
+        }
         let item = if item.contains(':') {
             item.to_owned()
         } else {
@@ -2644,12 +2662,12 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry brew <potion:word>", 2).executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), 1)),
         Command::op("foundry brew <potion:word> <count:integer(0,16)>", 2)
             .executes(|host, source, cmd| brew(host, source, word(cmd, "potion").map(str::to_owned), int(cmd, "count").unwrap_or(1).max(0) as u32)),
-        Command::op("foundry smith", 2).executes(|host, source, _| smith(host, source, None, 1)),
-        Command::op("foundry smith repair <item:word>", 2).executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), 1)),
-        Command::op("foundry smith repair <item:word> <count:integer(0,16)>", 2)
+        Command::new("foundry smith").executes(|host, source, _| smith(host, source, None, 1)),
+        Command::new("foundry smith repair <item:word>").executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), 1)),
+        Command::new("foundry smith repair <item:word> <count:integer(0,16)>")
             .executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), false)), int(cmd, "count").unwrap_or(1).max(0) as u32)),
-        Command::op("foundry smith make <item:word>", 2).executes(|host, source, cmd| smith_make(host, source, word(cmd, "item").unwrap_or_default(), 1)),
-        Command::op("foundry smith make <item:word> <count:integer(0,16)>", 2)
+        Command::new("foundry smith make <item:word>").executes(|host, source, cmd| smith_make(host, source, word(cmd, "item").unwrap_or_default(), 1)),
+        Command::new("foundry smith make <item:word> <count:integer(0,16)>")
             .executes(|host, source, cmd| smith_make(host, source, word(cmd, "item").unwrap_or_default(), int(cmd, "count").unwrap_or(1).max(0) as u32)),
         Command::op("foundry smith upgrade <item:word>", 2).executes(|host, source, cmd| smith(host, source, word(cmd, "item").map(|i| (i.to_owned(), true)), 1)),
         Command::op("foundry smith upgrade <item:word> <count:integer(0,16)>", 2)
@@ -2837,6 +2855,9 @@ pub fn all() -> Vec<CommandRegistration> {
                     lines.push(tr!("message.foundry_settlements.research_active", "Researching %s: %s units left", name, a.units_left));
                 }
                 for n in rt::FOUNDRY_NODES {
+                    if tree.node(n.id).is_some_and(|node| rt::hidden(camp, node)) {
+                        continue;
+                    }
                     let state = if camp.research.done.contains(n.id) {
                         tr!("message.foundry_settlements.research_done", "done")
                     } else if let Some(why) = tree.node(n.id).and_then(|node| rt::blocked(camp, node)) {
@@ -2847,8 +2868,8 @@ pub fn all() -> Vec<CommandRegistration> {
                     lines.push(trx!("message.foundry_settlements.research_row", "%s: %s - %s", lit(n.name), lit(n.blurb), state));
                 }
                 for b in rt::visible_branches(camp) {
-                    let total = tree.in_branch(&b.id).count();
-                    let done = tree.in_branch(&b.id).filter(|n| camp.research.done.contains(&n.id)).count();
+                    let total = tree.in_branch(&b.id).filter(|n| !rt::hidden(camp, n)).count();
+                    let done = tree.in_branch(&b.id).filter(|n| !rt::hidden(camp, n) && camp.research.done.contains(&n.id)).count();
                     lines.push(tr!("message.foundry_settlements.research_branch", "%s: %s of %s researched", b.name.as_str(), done, total));
                 }
                 lines

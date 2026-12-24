@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:oak_fence",
+  "properties": {
+    "hardness": 7.5,
+    "explosion_resistance": 15.0,
+    "sounds": "minecraft:iron_block",
+    "ignited_by_lava": false
+  }
+}

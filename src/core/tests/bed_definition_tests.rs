@@ -226,3 +226,18 @@ fn every_double_kind_has_two_sized_beds_with_data_and_partners_share_them() {
         }
     }
 }
+
+/// #503: a stone frame is less comfortable than wood, a metal one more, and each lies as high as wood.
+#[test]
+fn bed_materials_change_comfort_and_keep_the_wood_beds_height() {
+    use super::super::beds::{definition, top};
+    for kind in ["single_bed", "double_bed_left", "double_bed_right", "royal_bed_left", "royal_bed_right"] {
+        let [wood, stone, metal] = ["", "stone_", "metal_"].map(|m| definition(&format!("foundry_settlements:{m}{kind}")).unwrap());
+        assert!(stone.comfort < wood.comfort && wood.comfort < metal.comfort, "{kind}");
+        assert!(stone.rest_speed <= wood.rest_speed && wood.rest_speed <= metal.rest_speed, "{kind}");
+        assert_eq!([stone.size, metal.size], [wood.size, wood.size], "{kind}");
+        let height = top(&format!("foundry_settlements:{kind}"));
+        assert_eq!(top(&format!("foundry_settlements:stone_{kind}")), height, "{kind}");
+        assert_eq!(top(&format!("foundry_settlements:metal_{kind}")), height, "{kind}");
+    }
+}

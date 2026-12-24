@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "foundry_settlements:medium_animal_bed",
+          "condition": {
+            "type": "minecraft:match_block",
+            "blocks": "foundry_settlements:medium_animal_bed",
+            "state": {
+              "index": "0"
+            }
+          }
+        }
+      ],
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
+    }
+  ],
+  "random_sequence": "foundry_settlements:blocks/medium_animal_bed"
+}

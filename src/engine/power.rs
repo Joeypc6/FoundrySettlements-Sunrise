@@ -295,7 +295,7 @@ pub fn right_click_block(host: &mut dyn ServerHost, event: &mut RightClickBlockE
     let fallback = level.block_state(&*host, pos).and_then(|s| {
         let id = s.block().id(&*host)?;
         let facing = host.block_states().metadata().and_then(|m| s.property(&*m, "facing").ok().flatten().map(str::to_owned));
-        PowerNode::from_block(id, facing.as_deref())
+        PowerNode::from_block(id, facing.as_deref()).filter(|n| !matches!(n, PowerNode::NetworkCable))
     });
     if fallback.is_none() {
         return Flow::Continue;

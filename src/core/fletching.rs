@@ -3,7 +3,8 @@
 use super::camp::Camp;
 use super::craft_permission::{Answer, Station};
 use super::hand_use::{Requirement, working_hands};
-use super::jobs::{Detail, Job, JobKey};
+use super::jobs::JobKey;
+use super::recipes::jobs::StepKind;
 use super::{Slot, Work, World};
 
 /// The Foundry bows, strongest first. Each is a `minecraft:bow` counted by its weapon profile.
@@ -31,7 +32,7 @@ fn is_bow(w: &dyn World, item: &str) -> bool {
 
 impl Camp {
     /// One bow at a time, while a hunter lacks one and none is spare.
-    pub(crate) fn plan_fletching(&mut self, w: &dyn World, board: &mut Vec<Job>) {
+    pub(crate) fn plan_fletching(&mut self, w: &dyn World) {
         let Some(at) = self
             .workplaces
             .iter()
@@ -88,7 +89,7 @@ impl Camp {
             |key: &JobKey| matches!(key, JobKey::Make { item } if BOWS.contains(&item.as_str()));
         let claimed = self.rt.claims.keys().filter(|key| making(key)).count() as u32;
         if lacking <= stored.saturating_add(carried).saturating_add(claimed)
-            || board.iter().any(|job| making(&job.key))
+            || self.craft_jobs.iter().any(|j| BOWS.contains(&j.item.as_str()))
         {
             return;
         }
@@ -122,12 +123,17 @@ impl Camp {
             let key = JobKey::Make {
                 item: recipe.output.clone(),
             };
-            board.push(Job {
-                key,
-                at,
-                urgent: false,
-                detail: Detail::Prepare { recipe, times: 1 },
-            });
+            self.start_direct_craft(
+                w,
+                vec![StepKind::Direct {
+                    key,
+                    station: Station::Table,
+                    spot: Some(at),
+                    recipe,
+                    times: 1,
+                    tool: false,
+                }],
+            );
         }
     }
 }

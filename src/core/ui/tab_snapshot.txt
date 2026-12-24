@@ -634,27 +634,27 @@
   page tab 5 row_h 13 back true title Key { key: "screen.foundry_settlements.colonist_title", args: [Lit("C0"), Lit("1")] } sub Key { key: "screen.foundry_settlements.sheet_role_mood", args: [Key { key: "work.foundry_settlements.farm", args: [] }, Key { key: "mood.foundry_settlements.content", args: [] }] }
   Text { text: Key { key: "ui.foundry_settlements.body_skills_hint", args: [] }, tone: Muted } => Nothing
   Text { text: Key { key: "ui.foundry_settlements.work_hired_as", args: [Key { key: "work.foundry_settlements.farm", args: [] }] }, tone: Muted } => Nothing
-  Skill { name: Key { key: "work.foundry_settlements.build", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Build }
-  Skill { name: Key { key: "work.foundry_settlements.farm", args: [] }, level: 1, prio: 1, xp: 0, act: true } => Priority { id: ColonistId(1), work: Farm }
-  Skill { name: Key { key: "work.foundry_settlements.mine", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Mine }
-  Skill { name: Key { key: "work.foundry_settlements.haul", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Haul }
-  Skill { name: Key { key: "work.foundry_settlements.smith", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Smith }
-  Skill { name: Key { key: "work.foundry_settlements.cook", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Cook }
-  Skill { name: Key { key: "work.foundry_settlements.guard", args: [] }, level: 1, prio: 0, xp: 0, act: true } => Priority { id: ColonistId(1), work: Guard }
-  Skill { name: Key { key: "work.foundry_settlements.doctor", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Doctor }
-  Skill { name: Key { key: "work.foundry_settlements.lumber", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Lumber }
-  Skill { name: Key { key: "work.foundry_settlements.research", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Research }
-  Skill { name: Key { key: "work.foundry_settlements.ranch", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Ranch }
-  Skill { name: Key { key: "work.foundry_settlements.operate", args: [] }, level: 1, prio: 0, xp: 0, act: true } => Priority { id: ColonistId(1), work: Operate }
-  Skill { name: Key { key: "work.foundry_settlements.firefight", args: [] }, level: 1, prio: 1, xp: 0, act: true } => Priority { id: ColonistId(1), work: Firefight }
-  Skill { name: Key { key: "work.foundry_settlements.hunt", args: [] }, level: 1, prio: 0, xp: 0, act: true } => Priority { id: ColonistId(1), work: Hunt }
-  Skill { name: Key { key: "work.foundry_settlements.clean", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Clean }
-  Skill { name: Key { key: "work.foundry_settlements.tailor", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Tailor }
-  Skill { name: Key { key: "work.foundry_settlements.craft", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Craft }
-  Skill { name: Key { key: "work.foundry_settlements.art", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Art }
-  Skill { name: Key { key: "work.foundry_settlements.warden", args: [] }, level: 1, prio: 0, xp: 0, act: true } => Priority { id: ColonistId(1), work: Warden }
-  Skill { name: Key { key: "work.foundry_settlements.fish", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Fish }
-  Skill { name: Key { key: "work.foundry_settlements.electrician", args: [] }, level: 1, prio: 3, xp: 0, act: true } => Priority { id: ColonistId(1), work: Electrician }
+  Skill { name: Key { key: "work.foundry_settlements.build", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Build }
+  Skill { name: Key { key: "work.foundry_settlements.farm", args: [] }, level: 1, prio: 1, xp: 0, act: true, passion: Interested } => Priority { id: ColonistId(1), work: Farm }
+  Skill { name: Key { key: "work.foundry_settlements.mine", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Mine }
+  Skill { name: Key { key: "work.foundry_settlements.haul", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Haul }
+  Skill { name: Key { key: "work.foundry_settlements.smith", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Smith }
+  Skill { name: Key { key: "work.foundry_settlements.cook", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Cook }
+  Skill { name: Key { key: "work.foundry_settlements.guard", args: [] }, level: 1, prio: 0, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Guard }
+  Skill { name: Key { key: "work.foundry_settlements.doctor", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Doctor }
+  Skill { name: Key { key: "work.foundry_settlements.lumber", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Lumber }
+  Skill { name: Key { key: "work.foundry_settlements.research", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Research }
+  Skill { name: Key { key: "work.foundry_settlements.ranch", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Ranch }
+  Skill { name: Key { key: "work.foundry_settlements.operate", args: [] }, level: 1, prio: 0, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Operate }
+  Skill { name: Key { key: "work.foundry_settlements.firefight", args: [] }, level: 1, prio: 1, xp: 0, act: true, passion: Interested } => Priority { id: ColonistId(1), work: Firefight }
+  Skill { name: Key { key: "work.foundry_settlements.hunt", args: [] }, level: 1, prio: 0, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Hunt }
+  Skill { name: Key { key: "work.foundry_settlements.clean", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Clean }
+  Skill { name: Key { key: "work.foundry_settlements.tailor", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Tailor }
+  Skill { name: Key { key: "work.foundry_settlements.craft", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Craft }
+  Skill { name: Key { key: "work.foundry_settlements.art", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Art }
+  Skill { name: Key { key: "work.foundry_settlements.warden", args: [] }, level: 1, prio: 0, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Warden }
+  Skill { name: Key { key: "work.foundry_settlements.fish", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: Burning } => Priority { id: ColonistId(1), work: Fish }
+  Skill { name: Key { key: "work.foundry_settlements.electrician", args: [] }, level: 1, prio: 3, xp: 0, act: true, passion: None } => Priority { id: ColonistId(1), work: Electrician }
 == ColonistTab(ColonistId(1), 6)
   sprite tab_left_side1 [0.0, 10.0, 32.0, 23.0]
   sprite main [6.5, 13.0, 17.0, 17.0]
@@ -1368,6 +1368,8 @@
   Goods { icon: "foundry_settlements:advanced_medicine", title: Key { key: "item.foundry_settlements.advanced_medicine", args: [] }, sub: Key { key: "screen.foundry_settlements.needs_topic", args: [Key { key: "research.foundry_settlements.foundry.advanced_medicine", args: [] }] }, value: Lit("160%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_medicine", args: [Lit("2")] }, Key { key: "ui.foundry_settlements.bench_mat_plasteel", args: [Lit("1")] }] }), right: false, enabled: false, marked: false }], tip: None } => Fabricate { def: 18 }
   Goods { icon: "foundry_settlements:medicine", title: Key { key: "item.foundry_settlements.medicine", args: [] }, sub: Key { key: "fabrication.foundry_settlements.needs_blood_magic", args: [] }, value: Lit("100%"), tone: Off, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s, %s", args: [Key { key: "ui.foundry_settlements.bench_mat_herbal_medicine", args: [Lit("2")] }, Key { key: "ui.foundry_settlements.bench_mat_blankslate", args: [Lit("1")] }] }), right: false, enabled: false, marked: false }], tip: None } => Fabricate { def: 19 }
   Goods { icon: "foundry_settlements:silver_tile", title: Key { key: "item.foundry_settlements.silver_tile", args: [] }, sub: Template { en: "%s | %s", args: [Template { en: "%s", args: [Key { key: "ui.foundry_settlements.bench_mat_silver", args: [Lit("70")] }] }, Key { key: "ui.foundry_settlements.bench_skill", args: [Lit("0")] }] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s. %s", args: [Template { en: "%s", args: [Key { key: "ui.foundry_settlements.bench_mat_silver", args: [Lit("70")] }] }, Key { key: "fabrication.foundry_settlements.work", args: [Lit("0"), Lit("40")] }] }), right: false, enabled: true, marked: false }], tip: None } => Fabricate { def: 20 }
+  Goods { icon: "foundry_settlements:silver_chair", title: Key { key: "item.foundry_settlements.silver_chair", args: [] }, sub: Template { en: "%s | %s", args: [Template { en: "%s", args: [Key { key: "ui.foundry_settlements.bench_mat_silver", args: [Lit("40")] }] }, Key { key: "ui.foundry_settlements.bench_skill", args: [Lit("0")] }] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s. %s", args: [Template { en: "%s", args: [Key { key: "ui.foundry_settlements.bench_mat_silver", args: [Lit("40")] }] }, Key { key: "fabrication.foundry_settlements.work", args: [Lit("0"), Lit("40")] }] }), right: false, enabled: true, marked: false }], tip: None } => Fabricate { def: 21 }
+  Goods { icon: "foundry_settlements:silver_dining_table", title: Key { key: "item.foundry_settlements.silver_dining_table", args: [] }, sub: Template { en: "%s | %s", args: [Template { en: "%s", args: [Key { key: "ui.foundry_settlements.bench_mat_silver", args: [Lit("30")] }] }, Key { key: "ui.foundry_settlements.bench_skill", args: [Lit("0")] }] }, value: Lit(""), tone: Muted, buttons: [RowButton { label: Key { key: "ui.foundry_settlements.bench_order", args: [] }, tip: Some(Template { en: "%s. %s", args: [Template { en: "%s", args: [Key { key: "ui.foundry_settlements.bench_mat_silver", args: [Lit("30")] }] }, Key { key: "fabrication.foundry_settlements.work", args: [Lit("0"), Lit("30")] }] }), right: false, enabled: true, marked: false }], tip: None } => Fabricate { def: 22 }
 == Operations(ColonistId(1))
   sprite tab_left_side1 [0.0, 10.0, 32.0, 17.0]
   sprite main [9.5, 13.0, 11.0, 11.0]

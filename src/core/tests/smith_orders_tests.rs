@@ -55,7 +55,7 @@ fn plan(camp: &mut Camp, m: &Mock) -> Vec<Job> {
 #[test]
 fn smith_orders_save_and_old_saves_have_none() {
     let (_, mut camp) = world();
-    assert_eq!(repair_material(PICK), Some(IRON));
+    assert_eq!(repair_material(PICK).as_deref(), Some(IRON));
     assert_eq!(
         upgraded(SWORD).as_deref(),
         Some("minecraft:netherite_sword")

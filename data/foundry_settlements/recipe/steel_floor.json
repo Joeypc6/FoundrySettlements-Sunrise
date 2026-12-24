@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "MMM"
+  ],
+  "key": {
+    "M": "foundry_settlements:steel"
+  },
+  "result": {
+    "id": "foundry_settlements:steel_floor",
+    "count": 2
+  }
+}

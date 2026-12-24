@@ -1,5 +1,7 @@
 //! REPAIR (`specs/REPAIR.md`), slice RP1: the record of the building blocks a colony lost.
 
+use super::animals::big_beds;
+use super::bed_place;
 use super::camp::{BuildOrder, Camp};
 use super::construction::{Class, Kind, classify};
 use super::mobs::enderman::{TERRAIN, TERRAIN_KEY};
@@ -270,6 +272,17 @@ pub(crate) fn partner(pos: Pos, block: &str, props: &[(String, String)]) -> Opti
     Some([x + sign * dx, y, z + sign * dz])
 }
 
+/// A big animal bed is one thing to repair: any of its cells stands for its origin.
+fn whole(mut cell: Seen) -> Seen {
+    let state = prop(&cell.props, "facing").zip(prop(&cell.props, "index")).and_then(|(front, index)| big_beds::state_of(&cell.block, front, index));
+    let Some(origin) = state.and_then(|s| bed_place::origin(cell.pos, s.size, s.facing, s.index())) else { return cell };
+    cell.pos = origin;
+    if let Some(index) = cell.props.iter_mut().find(|(k, _)| k == "index") {
+        index.1 = "0".to_owned();
+    }
+    cell
+}
+
 /// Whether losing this block leaves a ghost: not natural growth, weather, fire, fluid or Foundry's litter.
 pub fn ghostable(block: &str, props: &[(String, String)]) -> bool {
     const NEVER: [&str; 47] = [
@@ -331,8 +344,8 @@ fn read(w: &dyn World, pos: Pos) -> Option<Seen> {
 pub(crate) fn order_cells(o: &BuildOrder) -> impl Iterator<Item = Pos> + '_ {
     o.blueprint.parts.iter().enumerate().flat_map(move |(k, part)| {
         let at = o.part_pos(k);
-        let second = blueprint::second_half(&part.block, at, part.facing.map(|f| (f + o.rot) % 4)).map(|(other, ..)| other);
-        std::iter::once(at).chain(second)
+        let others = blueprint::companions(&part.block, at, part.facing.map(|f| (f + o.rot) % 4));
+        std::iter::once(at).chain(others.into_iter().map(|(other, ..)| other))
     })
 }
 
@@ -350,7 +363,7 @@ impl Camp {
         }
         let Some(building) = self.footprint(at) else { return false };
         let Some(seen) = read(w, at) else { return false };
-        let mut cells = vec![seen];
+        let mut cells = vec![whole(seen)];
         if let Some(other) = partner(at, &cells[0].block, &cells[0].props) {
             if self.footprint(other) == Some(building) {
                 cells.extend(read(w, other).filter(|o| o.block == cells[0].block));
@@ -373,7 +386,7 @@ impl Camp {
     pub fn record_removed_with(&mut self, building: Pos, mut cells: Vec<Seen>, cause: Cause, now: u64) -> bool {
         let mut recorded = false;
         while !cells.is_empty() {
-            let first = cells.remove(0);
+            let first = whole(cells.remove(0));
             let other = partner(first.pos, &first.block, &first.props);
             let mut group = vec![first];
             if let Some(i) = cells.iter().position(|c| Some(c.pos) == other && c.block == group[0].block) {
@@ -432,7 +445,7 @@ impl Camp {
         let part = standing.and_then(|o| {
             o.blueprint.parts.iter().enumerate().find(|(k, part)| {
                 let at = o.part_pos(*k);
-                at == cell.pos || blueprint::second_half(&part.block, at, part.facing.map(|f| (f + o.rot) % 4)).is_some_and(|(other, ..)| other == cell.pos)
+                at == cell.pos || blueprint::companions(&part.block, at, part.facing.map(|f| (f + o.rot) % 4)).iter().any(|(other, ..)| *other == cell.pos)
             })
         });
         match part {
@@ -606,8 +619,8 @@ impl Camp {
             .enumerate()
             .filter(|(k, part)| {
                 let at = order.part_pos(*k);
-                let second = blueprint::second_half(&part.block, at, part.facing.map(|f| (f + rot) % 4)).map(|(other, ..)| other);
-                !cells.contains(&at) && !second.is_some_and(|s| cells.contains(&s))
+                let others = blueprint::companions(&part.block, at, part.facing.map(|f| (f + rot) % 4));
+                !cells.contains(&at) && !others.iter().any(|(s, ..)| cells.contains(s))
             })
             .map(|(_, part)| part.clone())
             .collect();
@@ -621,8 +634,8 @@ impl Camp {
         let inv_rot = (4 - (rot % 4)) % 4;
         let idx = order.blueprint.parts.iter().enumerate().find_map(|(k, part)| {
             let at = order.part_pos(k);
-            let second = blueprint::second_half(&part.block, at, part.facing.map(|f| (f + rot) % 4)).map(|(other, ..)| other);
-            (at == pos || second == Some(pos)).then_some(k)
+            let others = blueprint::companions(&part.block, at, part.facing.map(|f| (f + rot) % 4));
+            (at == pos || others.iter().any(|(other, ..)| *other == pos)).then_some(k)
         });
         let Some(k) = idx else { return };
         let local_props = blueprint::rotate_props(&restorable(props), inv_rot);

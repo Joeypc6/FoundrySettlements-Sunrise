@@ -68,6 +68,8 @@
     "foundry_settlements:ice_box",
     "foundry_settlements:butcher_table",
     "foundry_settlements:animal_bed",
+    "foundry_settlements:medium_animal_bed",
+    "foundry_settlements:large_animal_bed",
     "foundry_settlements:animal_sleeping_spot",
     "foundry_settlements:feed_trough",
     "foundry_settlements:feeding_spot"

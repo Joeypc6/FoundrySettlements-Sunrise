@@ -412,6 +412,7 @@ pub fn social_pass(camp: &mut Camp, w: &mut dyn World, now: u64) {
         }
     }
     super::births::pass(camp, w, now);
+    super::social_days::pass(camp, now);
     prune(camp);
 }
 

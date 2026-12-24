@@ -47,6 +47,7 @@ fn preference_does_not_beat_a_weapon_far_better() {
 #[test]
 fn the_smith_makes_the_preferred_weapon_of_two() {
     let (mut m, mut camp) = one(Work::Guard);
+    camp.research.grant("Metallurgy");
     camp.rt.tables.push([0, 64, 1]);
     for (output, rank) in [("test:blade", 4), (SPEAR, 3)] {
         m.melee_ranks.insert(output.into(), rank);
@@ -155,8 +156,10 @@ fn fletcher_world() -> (Mock, Camp) {
 }
 
 fn planned(camp: &mut Camp, m: &Mock) -> Vec<String> {
+    camp.drop_idle_direct(|_| true);
     let mut board = Vec::new();
-    camp.plan_fletching(m, &mut board);
+    camp.plan_fletching(m);
+    camp.plan_direct_crafts(m, &mut board);
     board
         .into_iter()
         .filter_map(|job| match job.key {

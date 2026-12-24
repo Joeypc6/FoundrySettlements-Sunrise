@@ -264,7 +264,7 @@ impl BuildOrder {
                 max[k] = max[k].max(p[k]);
             }
             let turn = part.facing.map(|f| (f + self.rot) % 4);
-            if let Some((other, _, _)) = blueprint::second_half(&part.block, p, turn) {
+            for (other, _, _) in blueprint::companions(&part.block, p, turn) {
                 for k in 0..3 {
                     min[k] = min[k].min(other[k]);
                     max[k] = max[k].max(other[k]);
@@ -375,6 +375,9 @@ pub struct Colonist {
     pub queue: Vec<JobKey>,
     #[serde(default)]
     pub joined: u64,
+    /// Day of the year, `0..social_days::YEAR`; given on the next daily pass when missing.
+    #[serde(default)]
+    pub birth_day: Option<u32>,
     #[serde(skip)]
     pub task: Option<Task>,
     /// What the colonist is doing or why it can't, for the roster.
@@ -768,6 +771,8 @@ pub struct Runtime {
     pub power: super::power::PowerSummary,
     pub power_repairs: Vec<super::power::PowerRepairRecord>,
     pub worn_converters: Vec<Pos>,
+    /// Whether AE2 is installed (set by the engine each tick).
+    pub ae2: bool,
     /// Litter for cleaners: cobwebs and snow on floors, with the block id.
     pub litter: Vec<(Pos, String)>,
     /// Works of art standing in the camp.
@@ -985,6 +990,8 @@ pub struct Runtime {
     pub carried_animal: HashMap<u64, ColonistId>,
     pub butcher_tables: Vec<Pos>,
     pub animal_beds: Vec<Pos>,
+    /// The 2x2 and 3x3 beds among `animal_beds`, by origin cell.
+    pub animal_big_beds: BTreeMap<Pos, super::bed_place::BedState>,
     /// Loose stacks that are laid animal products (`animals::gather::laid_items`).
     pub laid_items: std::collections::BTreeSet<u64>,
     pub animal_spots: Vec<Pos>,
@@ -1093,6 +1100,9 @@ pub struct Camp {
     /// Where a body's things fell; haulers look there however far it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub body_piles: Vec<Pos>,
+    /// Bodies in bags: out of the colony, not buried.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bagged: Vec<super::net_cells::Bagged>,
     /// The named-grave spots (cell, facing) of each built graveyard hut, by workplace id.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub grave_spots: std::collections::BTreeMap<u32, Vec<(Pos, u8)>>,
@@ -1257,6 +1267,8 @@ pub struct Camp {
     pub quest_state: super::captive_quests::QuestState,
     #[serde(default)]
     pub last_birth_day: u64,
+    #[serde(default)]
+    pub social: super::social_days::SocialDays,
     // KIDNAP (end)
     /// FIRE-F1: the fires burning on this camp's ground.
     #[serde(default, skip_serializing_if = "super::fire::FireBook::is_empty")]
@@ -1439,6 +1451,7 @@ impl Camp {
             grave_spots: Default::default(),
             burials: Vec::new(),
             body_piles: Vec::new(),
+            bagged: Vec::new(),
             wardrobe: Vec::new(),
             limbo: Vec::new(),
             strip_before_bury: true,
@@ -1496,6 +1509,7 @@ impl Camp {
             quests: Vec::new(),
             quest_state: Default::default(),
             last_birth_day: 0,
+            social: Default::default(),
             // KIDNAP (end)
             fires: Default::default(),
             // REPAIR-RP1
@@ -1714,6 +1728,7 @@ impl Camp {
             intent: None,
             queue: Vec::new(),
             joined: now,
+            birth_day: None,
             task: None,
             status: idle(),
             asleep: false,
@@ -1959,7 +1974,7 @@ impl Camp {
                 return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", super::line::coords_list(p)));
             }
             let turn = part.facing.map(|f| (f + order.rot) % 4);
-            if let Some((other, _, _)) = blueprint::second_half(&part.block, p, turn) {
+            for (other, _, _) in blueprint::companions(&part.block, p, turn) {
                 if self.restricted(other) {
                     return Err(line!("error.foundry_settlements.overlaps_restricted", "the blueprint overlaps a restricted zone at %s", super::line::coords_list(other)));
                 }
@@ -2947,7 +2962,9 @@ impl Camp {
         } else if down {
             0.0
         } else {
-            c.capacities().move_speed() * sick.moving * sick.consciousness
+            let worn = w.equipment(c.id);
+            let armour = worn.iter().filter(|(slot, _)| super::Slot::ARMOUR.contains(slot)).map(|(_, item)| item.as_str());
+            c.capacities().move_speed() * sick.moving * sick.consciousness * super::goods::worn_speed(armour)
         };
         let _ = w.set_move_speed(c.id, factor);
     }
@@ -3140,6 +3157,9 @@ impl Camp {
         self.rt.mods = blueprint::MOD_BLOCKS.iter().map(|m| m.block).filter(|b| w.installed(b)).map(str::to_owned).collect();
         self.scan(w);
         self.update_rooms(w);
+        // Before builders reserve: direct crafts nobody took are planned anew.
+        self.drop_idle_direct(|_| true);
+        self.hold_craft_stock(w);
         if self.rt.grounds.scanned.is_none_or(|t| now >= t + super::recreation::SCAN_EVERY || now < t) {
             self.rt.grounds = super::recreation::Grounds::scan(self.center, self.radius, w);
             self.rt.grounds.scanned = Some(now);
@@ -3205,6 +3225,7 @@ impl Camp {
         let mut slot_machines = vec![];
         let (mut butcher_tables, mut animal_beds, mut feed_troughs, mut feeding_spots) = (vec![], vec![], vec![], vec![]);
         let mut animal_spots = vec![];
+        let mut big_beds = BTreeMap::new();
         // FIRE-F4: the alarm sounds every bell the scan sees.
         let mut bells: Vec<Pos> = vec![];
         for y in c[1] - 4..=c[1] + 4 {
@@ -3228,6 +3249,8 @@ impl Camp {
                                 if !beds.contains(&head) { beds.push(head); }
                                 if id == super::beds::HOSPITAL_BED && !medical_beds.contains(&head) { medical_beds.push(head); }
                             }
+                        } else if super::animals::big_beds::is_big(&id) {
+                            super::animals::big_beds::scan(w, p, &mut animal_beds, &mut big_beds);
                         } else if id == super::animals::ANIMAL_BED {
                             animal_beds.push(p);
                         } else if id == super::animals::ANIMAL_SLEEPING_SPOT {
@@ -3307,6 +3330,16 @@ impl Camp {
                     }
                     continue;
                 }
+                if super::animals::big_beds::is_big(&part.block) {
+                    super::animals::big_beds::scan(w, p, &mut animal_beds, &mut big_beds);
+                    continue;
+                }
+                if part.block == super::animals::ANIMAL_BED {
+                    if w.block(p).id() == Some(super::animals::ANIMAL_BED) && !animal_beds.contains(&p) {
+                        animal_beds.push(p);
+                    }
+                    continue;
+                }
                 if !super::blueprint::acts_as(&part.block).ends_with("_bed") {
                     continue;
                 }
@@ -3360,6 +3393,7 @@ impl Camp {
         self.rt.graves = graves;
         self.rt.butcher_tables = butcher_tables;
         self.rt.animal_beds = animal_beds;
+        self.rt.animal_big_beds = big_beds;
         self.rt.animal_spots = animal_spots;
         self.rt.feed_troughs = feed_troughs;
         self.rt.feeding_spots = feeding_spots;
@@ -4024,6 +4058,10 @@ impl Camp {
     // ---------------------------------------------------------------- colonists
 
     fn step(&mut self, i: usize, w: &mut dyn World, now: u64, dt: f32, observed_tick: bool, claim: &super::claims::Claim) {
+        if let Some(post) = self.caravan_battle_post(i) {
+            self.caravan_battle_step(i, w, post, now);
+            return;
+        }
         if self.colonist_away_on_caravan(i) {
             self.colonists[i].status = line!("status.foundry_settlements.on_caravan", "On caravan");
             return;
@@ -5666,7 +5704,9 @@ impl Camp {
             }
         }
         for rec in &self.rt.power_repairs {
-            if self.burning_cell(rec.pos) || w.block(rec.pos).id() == Some(rec.block_id.as_str()) {
+            // A cell something else was built into stays as it is until it is free again.
+            let taken = w.block(rec.pos).id().is_some_and(|id| id != super::power::BURNT_CABLE_BLOCK && !super::beauty::is_filth_block(id));
+            if self.burning_cell(rec.pos) || taken {
                 continue;
             }
             let have = self.stock(w, &rec.block_id) > 0 || self.colonists.iter().any(|c| w.cargo(c.id).contains_key(&rec.block_id));
@@ -7250,7 +7290,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Place { item, .. }, .. } => line!("job.foundry_settlements.place_order", "Place %s at %s", Arg::item(item), at(job.at)),
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", Arg::item(ore)),
         Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", Arg::item(output)),
-        Detail::Craft { recipe } | Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&recipe.output)),
+        Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&recipe.output)),
         Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", short(kind)),
         Detail::Patrol => line!("job.foundry_settlements.patrol", "Patrol"),
         Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),

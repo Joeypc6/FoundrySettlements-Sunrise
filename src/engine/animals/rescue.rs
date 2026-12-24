@@ -1,6 +1,7 @@
 //! Carrying hurt animals to animal beds (spec 5.5). H4.
 
 use crate::core::animals::Order;
+use crate::core::animals::big_beds;
 use crate::core::animals::rescue::{is_on_bed, rest_places};
 use crate::engine::state::State;
 use mod_api::*;
@@ -16,7 +17,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         if rest_places(camp).next().is_none() {
             continue;
         }
-        let beds: Vec<_> = rest_places(camp).collect();
+        let beds: Vec<_> = rest_places(camp).flat_map(|bed| big_beds::cells_of(camp, bed)).collect();
         for row in &mut camp.herd {
             let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(row.uuid)) else {
                 continue;

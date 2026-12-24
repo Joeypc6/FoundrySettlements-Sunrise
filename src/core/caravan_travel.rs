@@ -1,5 +1,6 @@
 use super::body::{Damage, Medicine, Rng, TendCtx};
 use super::camp::{Camp, block_of};
+use super::caravan_battle::{self, Battle};
 use super::caravan::{
     Caravan, CaravanEventKind as Event, CaravanId, CaravanState, ExpeditionKind, MIN_TRAVEL_TICKS,
     Purpose, TravelMode, distance_2d, item_weight, party_capacity, total_load,
@@ -66,6 +67,8 @@ pub struct Trip {
     pub stall: Option<Stall>,
     /// Members and pack animals that are out of the world with a party gone alone.
     pub stowed: Vec<Stowed>,
+    /// The site of a party caught on the road alone.
+    pub battle: Option<Battle>,
 }
 
 /// A colonist or pack animal whose entity the game keeps until it is put back.
@@ -139,6 +142,14 @@ pub(crate) fn lead(camp: &mut Camp, w: &mut dyn World, now: u64) {
         stow_party(camp, &mut caravan, w);
         camp.caravans[idx] = caravan;
     }
+    for idx in 0..camp.caravans.len() {
+        if camp.caravans[idx].trip.battle.is_none() {
+            continue;
+        }
+        let mut caravan = camp.caravans[idx].clone();
+        caravan_battle::step(camp, &mut caravan, w, now);
+        camp.caravans[idx] = caravan;
+    }
     let mut restored = Vec::new();
     for idx in 0..camp.caravans.len() {
         let c = &camp.caravans[idx];
@@ -180,7 +191,7 @@ fn accompany(camp: &mut Camp, c: &mut Caravan, w: &mut dyn World, now: u64) {
             break;
         }
         c.trip.hour_tick = next_hour;
-        hour(camp, c, next_hour);
+        hour(camp, c, &*w, next_hour);
         road_ambush(camp, c, w, next_hour);
     }
     if c.trip.recall && c.trip.ambush.is_none() {
@@ -344,7 +355,11 @@ fn keep_stowed(c: &mut Caravan, uuid: u128, colonist: Option<ColonistId>) {
 }
 
 /// Takes the members and pack animals of a party gone alone out of the world (#86).
-fn stow_party(camp: &Camp, c: &mut Caravan, w: &mut dyn World) {
+pub(super) fn stow_party(camp: &Camp, c: &mut Caravan, w: &mut dyn World) {
+    // They are fighting at the battle site.
+    if c.trip.battle.as_ref().is_some_and(|b| b.live) {
+        return;
+    }
     let party = living(camp, c);
     if c.trip.muster.is_none() {
         // They come back where the one nearest the border stood.
@@ -539,7 +554,7 @@ fn ambushed(camp: &mut Camp, c: &mut Caravan, site: Option<Pos>, at: u64) {
     ));
 }
 
-fn ambush_won(camp: &mut Camp, c: &mut Caravan, at: u64) {
+pub(super) fn ambush_won(camp: &mut Camp, c: &mut Caravan, at: u64) {
     c.trip.ambush = None;
     c.record(at, Event::AmbushWon, String::new());
     camp.rt.jail.notes.push(line!(
@@ -620,14 +635,14 @@ fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
             }
             c.trip.hour_tick = next_hour;
             c.eta_tick = c.eta_tick.saturating_add(HOUR);
-            hour(camp, c, next_hour);
+            hour(camp, c, w, next_hour);
         } else if c.state == CaravanState::AtSite {
             resolve(camp, c, c.eta_tick);
             c.state = CaravanState::Returning;
             c.eta_tick = c.eta_tick.saturating_add(c.travel_ticks);
         } else if next_hour <= now.min(c.eta_tick) {
             c.trip.hour_tick = next_hour;
-            hour(camp, c, next_hour);
+            hour(camp, c, w, next_hour);
         } else if c.eta_tick > now {
             return;
         } else if c.state == CaravanState::Outbound {
@@ -643,7 +658,7 @@ fn advance(camp: &mut Camp, c: &mut Caravan, w: &dyn World, now: u64) {
     }
 }
 
-fn living(camp: &Camp, c: &Caravan) -> Vec<usize> {
+pub(super) fn living(camp: &Camp, c: &Caravan) -> Vec<usize> {
     c.members
         .iter()
         .filter_map(|&m| camp.index(m))
@@ -662,7 +677,7 @@ fn note_deaths(camp: &Camp, c: &mut Caravan) {
     }
 }
 
-fn hour(camp: &mut Camp, c: &mut Caravan, at: u64) {
+fn hour(camp: &mut Camp, c: &mut Caravan, w: &dyn World, at: u64) {
     let mut rng = Rng::new(
         at ^ u64::from(c.id).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ c.formed_tick.rotate_left(32),
     );
@@ -674,12 +689,18 @@ fn hour(camp: &mut Camp, c: &mut Caravan, at: u64) {
         return;
     }
     if c.trip.ambush.is_some() {
-        skirmish(camp, c, &mut rng, at);
+        // A fight going on in the world is not also rolled here.
+        if !c.trip.battle.as_ref().is_some_and(|b| b.live) {
+            skirmish(camp, c, &mut rng, at);
+        }
         return;
     }
     if rng.chance(ambush_chance(camp)) {
         ambushed(camp, c, None, at);
-        skirmish(camp, c, &mut rng, at);
+        caravan_battle::caught(camp, c, at);
+        if !caravan_battle::watched(c, w) {
+            skirmish(camp, c, &mut rng, at);
+        }
         if c.trip.ambush.is_some() {
             return;
         }
@@ -829,14 +850,8 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
         } else {
             camp.colonists[i].body.needing_tend()
         };
-        let carried = [
-            (super::body::ADVANCED_MEDICINE, Medicine::Advanced),
-            (super::body::INDUSTRIAL_MEDICINE, Medicine::Medicine),
-            (super::body::HERBAL_MEDICINE, Medicine::Herbal),
-        ]
-        .into_iter()
-        .find(|(item, _)| c.cargo.get(*item).is_some_and(|&n| n > 0));
-        let medicine = carried.map_or(Medicine::None, |m| m.1);
+        let carried = super::medicine_pack::best_pack_medicine(&c.cargo);
+        let medicine = carried.map_or(Medicine::None, Medicine::of_item);
         let ctx = TendCtx {
             self_tend: own,
             ..Default::default()
@@ -852,7 +867,7 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
                     .is_some();
             }
         }
-        if let Some((item, _)) = carried.filter(|_| tended) {
+        if let Some(item) = carried.filter(|_| tended) {
             take(&mut c.cargo, item, 1);
             if let Some(lots) = c.perishables.get_mut(item) {
                 perish::take_oldest(lots, 1);
@@ -995,6 +1010,7 @@ fn prune(camp: &mut Camp) {
             && !c.trip.unload
             && c.trip.stranded.is_empty()
             && c.trip.stowed.is_empty()
+            && c.trip.battle.is_none()
     };
     camp.caravans.retain(|c| !(settled(c) && c.cancelled()));
     let mut extra = camp

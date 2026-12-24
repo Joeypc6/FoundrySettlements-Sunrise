@@ -61,6 +61,11 @@ pub const UR_RATE: f32 = 0.5 * CHESS_RATE;
 pub const SHOOTING_RATE: f32 = 1.0 / 400.0;
 
 pub const CHAIR: &str = "foundry_settlements:chair";
+
+/// Foundry's chair, in wood or a material.
+pub fn is_chair(id: &str) -> bool {
+    id == CHAIR || id.strip_prefix("foundry_settlements:").is_some_and(|path| path.ends_with("_chair"))
+}
 /// Books a colonist may read (the reading policy picks among them).
 pub const BOOKS: [&str; 4] = ["minecraft:book", "minecraft:writable_book", "minecraft:written_book", "minecraft:enchanted_book"];
 /// Book sources besides the stockpile: a shelf of books reads as a plain book.
@@ -577,7 +582,7 @@ impl Grounds {
                 for z in center[2] - r..=center[2] + r {
                     let p = [x, y, z];
                     let Some(id) = w.block_id(p) else { continue };
-                    if id == CHAIR {
+                    if is_chair(&id) {
                         let facing = w.property(p, "facing").and_then(|f| facing_step(&f));
                         g.chairs.push((p, facing));
                     } else if let Some(v) = Venue::of_block(&id) {
@@ -1015,7 +1020,7 @@ impl Camp {
             _ => (None, block_of(w.colonist_pos(id).unwrap_or([0.0; 3]))),
         };
         // A chair: onto its seat, facing the table (or the patient), when beside it.
-        if w.block(spot).id() == Some(CHAIR) {
+        if w.block(spot).id().is_some_and(is_chair) {
             if let Some(p) = w.colonist_pos(id) {
                 let seat = [spot[0] as f64 + 0.5, spot[1] as f64 + 0.625, spot[2] as f64 + 0.5];
                 let off = (p[0] - seat[0]).abs() + (p[2] - seat[2]).abs() + (p[1] - seat[1]).abs();

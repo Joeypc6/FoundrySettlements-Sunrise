@@ -91,7 +91,10 @@ impl Camp {
             .min_by(|a, b| a.1.total_cmp(&b.1));
         let Some((victim, _)) = target else { return };
         let armed = w.equipment(id).contains_key(&Slot::MainHand);
-        w.strike(id, victim, if armed { ARMED_DAMAGE } else { BARE_DAMAGE });
+        let bare = || self.index(id).and_then(|i| super::unarmed::live().strike(&self.colonists[i].body, BARE_DAMAGE));
+        if let Some(damage) = if armed { Some(ARMED_DAMAGE) } else { bare() } {
+            w.strike(id, victim, damage);
+        }
         self.rt.jail.strike_at.insert(id, now + STRIKE_EVERY);
     }
 }

@@ -9,6 +9,7 @@
 use super::state::{State, try_with_state};
 use crate::core::Work;
 use crate::core::body::Medicine;
+use crate::core::medicine_pack::best_pack_medicine;
 use crate::core::burns::{BurnDegree, BurnSource, PlayerBurnModifiers, PlayerBurnSummary, PlayerBurns, Settings, has_severe_fresh_burn};
 use crate::{tr, trx};
 use mod_api::*;
@@ -332,7 +333,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                     if !burns.needs_tend(Medicine::Herbal) {
                         continue;
                     }
-                    let doctor_skill = state.camps.iter().find_map(|camp| {
+                    let doctor = state.camps.iter().find_map(|camp| {
                         if !camp.permissions.is_member(uuid, camp.owner) || !camp.has_doctor() {
                             return None;
                         }
@@ -343,17 +344,20 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                         if !near_bed {
                             return None;
                         }
-                        let skill = camp
-                            .colonists
+                        camp.colonists
                             .iter()
                             .filter(|c| c.prisoner.is_none() && !c.sick && (c.hired == Some(Work::Doctor) || c.priorities.get(Work::Doctor).is_some()))
-                            .map(|c| c.skill(Work::Doctor))
-                            .max()
-                            .unwrap_or(1);
-                        Some(skill)
+                            // A doctor who carries medicine goes before a better one with bare hands.
+                            .max_by_key(|c| (state.cargo.get(&c.uuid).is_some_and(|pack| best_pack_medicine(&pack.counts(&*host)).is_some()), c.skill(Work::Doctor)))
+                            .map(|c| (c.uuid, c.skill(Work::Doctor)))
                     });
-                    if let Some(skill) = doctor_skill {
-                        if let Some(q) = burns.doctor_tend(skill, Medicine::Medicine, true) {
+                    if let Some((doctor, skill)) = doctor {
+                        // #345: only what this doctor carries, else bare hands.
+                        let item = state.cargo.get(&doctor).and_then(|pack| best_pack_medicine(&pack.counts(&*host)));
+                        if let Some(q) = burns.doctor_tend(skill, item.map_or(Medicine::None, Medicine::of_item), true) {
+                            if let Some((item, pack)) = item.zip(state.cargo.get_mut(&doctor)) {
+                                let _ = pack.take_one(&*host, item);
+                            }
                             cd.insert(uuid, time + DOCTOR_COOLDOWN_TICKS);
                             doctor_tended.push((uuid, q));
                             state.dirty = true;

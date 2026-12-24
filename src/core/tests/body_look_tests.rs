@@ -21,7 +21,7 @@ fn set(b: &mut Body, kind: Kind, side: Side, state: State) {
 
 fn fitted(id: &str) -> State {
     let d = bionics::def(&format!("foundry_settlements:{id}")).unwrap();
-    State::Fitted { item: d.id.to_owned(), efficiency: d.efficiency }
+    State::Fitted { item: d.id.to_owned(), efficiency: crate::core::bionics::efficiency_of(d.id).unwrap() }
 }
 
 fn sorted(mut v: Vec<&'static str>) -> Vec<&'static str> {

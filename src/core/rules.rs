@@ -343,8 +343,6 @@ pub struct Rules {
     pub caravan_speed_percent: i32,
     pub caravan_ambush_chance_percent: i32,
     pub max_active_caravans_per_camp: i32,
-    /// Plain biome titles of Traveler's Titles; never shown inside a colony.
-    pub biome_titles: bool,
 }
 
 /// One switch per carryable kind; the pickup reads them at each click.
@@ -659,7 +657,6 @@ impl Default for Rules {
             caravan_speed_percent: 100,
             caravan_ambush_chance_percent: 100,
             max_active_caravans_per_camp: 4,
-            biome_titles: false,
         }
     }
 }
@@ -671,7 +668,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 248] = [
+const KEYS: [(&str, Kind); 247] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -944,7 +941,6 @@ const KEYS: [(&str, Kind); 248] = [
     ("caravan_speed_percent", Kind::Int(10, 500)),
     ("caravan_ambush_chance_percent", Kind::Int(0, 500)),
     ("max_active_caravans_per_camp", Kind::Int(1, 16)),
-    ("titles.biome", Kind::Bool),
 ];
 
 impl Rules {
@@ -1225,7 +1221,6 @@ impl Rules {
             "events_weather" => &mut self.events_weather,
             // ORES (#232)
             "ore_worldgen" => &mut self.ore_worldgen,
-            "titles.biome" => &mut self.biome_titles,
             _ => return None,
         })
     }

@@ -95,6 +95,9 @@ const EXACT: &[(&str, f32)] = &[
     ("minecraft:bed", 1.0),
     // Foundry furniture and art.
     ("foundry_settlements:chair", 2.0),
+    // Silver has no material row: twice the wooden piece, plus six.
+    ("foundry_settlements:silver_chair", 10.0),
+    ("foundry_settlements:silver_dining_table", 6.0),
     ("foundry_settlements:billiards_table", 4.0),
     ("foundry_settlements:chess_table", 4.0),
     ("foundry_settlements:poker_table", 3.0),
@@ -105,6 +108,10 @@ const EXACT: &[(&str, f32)] = &[
     ("foundry_settlements:prisoner_cot", -1.0),
     ("foundry_settlements:royal_bed_left", 3.0),
     ("foundry_settlements:royal_bed_right", 3.0),
+    ("foundry_settlements:stone_royal_bed_left", 3.0),
+    ("foundry_settlements:stone_royal_bed_right", 3.0),
+    ("foundry_settlements:metal_royal_bed_left", 3.0),
+    ("foundry_settlements:metal_royal_bed_right", 3.0),
     ("foundry_settlements:sculpture_small", 50.0),
     ("foundry_settlements:sculpture_large", 100.0),
     ("foundry_settlements:sculpture_grand", 400.0),
@@ -151,6 +158,10 @@ pub fn base_beauty(id: &str) -> f32 {
     }
     if let Some(&(_, b)) = EXACT.iter().find(|(k, _)| *k == id) {
         return b;
+    }
+    // A material's chair starts from the wooden one; its row scales it ([`beauty_with`]).
+    if id.starts_with("foundry_settlements:") && id.ends_with("_chair") {
+        return 2.0;
     }
     let short = dye_free(id);
     match short {

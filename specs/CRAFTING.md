@@ -11,15 +11,24 @@ Checked offline or read from the code; nothing here is verified in the game yet.
 | `minecraft:campfire_cooking` | Not by recipe jobs | Adapter: a campfire has no container slots |
 | `minecraft:smithing_transform`, `smithing_trim` | Not by recipe jobs; netherite upgrades use the smithing order (#525), which keeps components | Adapter that keeps components |
 | `minecraft:brewing` | Not by recipe jobs | Adapter for the brewing stand and potion contents |
-| `ae2:inscriber` | Machine batch; presses swap between steps (`craft_pack_tests`) | Live check of the slot sides |
-| `ae2:charger` | Machine batch (`craft_pack_tests`) | Live check of the slot |
-| `powah:energizing` | Machine batches of one craft with one item per slot (an item listed twice fills two slots), amounts come from the #707 decoder | Live check of the slot filling |
+| `ae2:inscriber` | Machine batch; presses swap between steps. Automation may take only the output, so presses and unused inputs come out by hand (`craft_pack_tests`) | Check in the game |
+| `ae2:charger` | Machine batch of one item (`craft_pack_tests`) | Check in the game |
+| `powah:energizing` | Machine batches of one craft with one item per slot (an item listed twice fills two slots); unused ingredients come out by hand (`craft_pack_tests`) | Check in the game |
 | `advanced_ae:reaction` | No | Data adapter: fluid input |
 | `ae2:transform`, `ae2:entropy` | No: made in the world, not in a machine | An in-world adapter |
 | `ae2:matter_cannon` | No: an ammo table with no product | Nothing |
 | Other mod types (Iron Furnaces generator, Blood Magic, Sunny Evolution) | No | Data adapter (a decoder in `mod_decode.rs`) |
 
 None of these rows is known to need a new Sunrise API.
+
+"By hand" means the machine's own slots (`BlockEntityRef::item_slot` and `set_item_slot`), for stacks no side
+of the machine gives to automation.
+
+## Storage mods
+
+Iron Chests (all but the dirt chest) and Storage Drawers drawers are tagged `colony_storage`, so colonists use
+them as they use a chest. A compacting drawer is left out: it answers with one stock in three forms, which a
+stockpile zone that holds one counts three times.
 
 The runner marks the inscriber, charger and energizing orb as powered: a machine that stays silent past
 its deadline reports "No power", whatever the cause.

@@ -292,6 +292,10 @@ fn valid_icon(item: &str) -> bool {
     item.split_once(':').is_some_and(|(namespace, path)| !namespace.is_empty() && !path.is_empty() && item.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_:./-".contains(&c)))
 }
 
+fn shown<'a>(camp: &'a Camp, branch: &str) -> impl Iterator<Item = &'static rt::TreeNode> + use<'a> {
+    rt::tree().in_branch(branch).filter(move |n| !rt::hidden(camp, n))
+}
+
 pub fn running_branch(camp: &Camp) -> Option<u8> {
     let branches = rt::visible_branches(camp);
     rt::tree().nodes.iter().find_map(|node| {
@@ -304,7 +308,7 @@ pub fn selected_stock(camp: &Camp, world: &dyn crate::core::World) -> Vec<u32> {
     let tabs = rt::visible_branches(camp);
     let tab = usize::from(camp.research.view.0).min(tabs.len().saturating_sub(1));
     let Some(index) = usize::from(camp.research.view.1).checked_sub(1) else { return Vec::new() };
-    tabs.get(tab).and_then(|b| rt::tree().in_branch(&b.id).take(MAX_NODES).nth(index))
+    tabs.get(tab).and_then(|b| shown(camp, &b.id).take(MAX_NODES).nth(index))
         .map(|node| node.costs.iter().take(MAX_COSTS).map(|cost| rt::have(camp, world, cost)).collect()).unwrap_or_default()
 }
 
@@ -318,11 +322,11 @@ pub fn research(camp: &Camp, live: &crate::core::screens::Live, t: &mut Ext) -> 
         .iter()
         .map(|b| BranchTab {
             id: b.id.clone(),
-            done: rt::tree().in_branch(&b.id).filter(|n| camp.research.done.contains(&n.id)).count().min(usize::from(u16::MAX)) as u16,
-            total: rt::tree().in_branch(&b.id).count().min(usize::from(u16::MAX)) as u16,
+            done: shown(camp, &b.id).filter(|n| camp.research.done.contains(&n.id)).count().min(usize::from(u16::MAX)) as u16,
+            total: shown(camp, &b.id).count().min(usize::from(u16::MAX)) as u16,
         })
         .collect();
-    let list: Vec<&rt::TreeNode> = tabs.get(tab).map(|b| rt::tree().in_branch(&b.id).take(MAX_NODES).collect()).unwrap_or_default();
+    let list: Vec<&rt::TreeNode> = tabs.get(tab).map(|b| shown(camp, &b.id).take(MAX_NODES).collect()).unwrap_or_default();
     t.nodes = list.iter().map(|n| n.id.as_str()).collect();
     let nodes = list.iter().map(|n| NodeRow { id: n.id.clone(),depth: n.depth.saturating_sub(1).min(8) as u8, state: state_of(camp, n) }).collect();
     let selected = usize::from(sel).checked_sub(1).filter(|i| *i < list.len());

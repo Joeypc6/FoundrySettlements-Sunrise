@@ -16,6 +16,8 @@
         "slot": "chest"
       }
     ],
-    "!minecraft:repairable": {}
+    "minecraft:repairable": {
+      "items": "foundry_settlements:jade"
+    }
   }
 }

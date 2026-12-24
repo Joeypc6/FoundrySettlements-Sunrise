@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "MMM"
+  ],
+  "key": {
+    "M": "minecraft:gold_ingot"
+  },
+  "result": {
+    "id": "foundry_settlements:gold_floor",
+    "count": 2
+  }
+}

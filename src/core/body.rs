@@ -1740,7 +1740,7 @@ impl PartItem {
     }
     /// The body slot it fits.
     pub fn slot(&self) -> Option<Kind> {
-        Kind::of_item(&self.item).or_else(|| super::bionics::def(&self.item).map(|d| d.slot))
+        Kind::of_item(&self.item).or_else(|| super::bionics::slot_of(&self.item))
     }
     pub fn condition(&self) -> Condition {
         if !self.is_natural() {

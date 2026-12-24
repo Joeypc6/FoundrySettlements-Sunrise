@@ -128,6 +128,23 @@ fn two_colonists_share_a_tree() {
     assert_eq!(total(&m, "test:ore") + total(&m, "test:plate"), 0);
 }
 
+/// Ticks until the ordered gear is in stock.
+fn ticks_for_gear(rows: std::sync::Arc<materials::MaterialData>) -> u64 {
+    let (mut m, mut camp) = setup(1);
+    m.material_rows = rows;
+    camp.request_craft_job(&m, "test:gear", 1, Requester::Player(1)).unwrap();
+    let start = m.time;
+    assert!(run(&mut camp, &mut m, 6000, |c, m| c.craft_jobs.is_empty() && in_stock(m, "test:gear") == 1));
+    m.time - start
+}
+
+#[test]
+fn an_ordered_craft_takes_longer_with_a_slow_material() {
+    let plain = ticks_for_gear(Default::default());
+    let slow = ticks_for_gear(super::material_data_tests::mythril(&["test:ore", "test:plate"], &[]));
+    assert!(slow >= plain + 20, "{plain} {slow}");
+}
+
 fn publish(m: &mut Mock, recipes: Vec<GraphRecipe>) {
     let graph = RecipeGraph {
         generation: 1,
@@ -243,7 +260,7 @@ fn an_order_over_one_hand_batch_is_split_and_finished() {
         .iter()
         .map(|s| match &s.kind {
             StepKind::Hand { runs, .. } => runs.len(),
-            StepKind::Machine { .. } => 0,
+            StepKind::Machine { .. } | StepKind::Direct { .. } => 0,
         })
         .collect();
     assert_eq!(sizes, [64, 64, 2]);
@@ -433,12 +450,12 @@ fn a_builds_missing_item_is_made_by_the_colony_and_asked_about_once() {
         let signals = camp.rt.asks.signals.iter();
         signals.filter(|s| s.craft.is_some()).count()
     };
-    camp.plan_permitted_crafts(&m, &mut Vec::new());
-    camp.plan_permitted_crafts(&m, &mut Vec::new());
+    camp.plan_permitted_crafts(&m);
+    camp.plan_permitted_crafts(&m);
     assert!(camp.craft_jobs.is_empty());
     assert_eq!(asks(&camp), 1);
     camp.answer_craft("test:plate", Some(Answer::Allowed));
-    camp.plan_permitted_crafts(&m, &mut Vec::new());
+    camp.plan_permitted_crafts(&m);
     assert_eq!((camp.craft_jobs.len(), asks(&camp)), (1, 0));
     assert!(run(&mut camp, &mut m, 3000, |c, m| c.craft_jobs.is_empty()
         && in_stock(m, "test:plate") == 1));
@@ -499,7 +516,8 @@ fn the_builder_planner_leaves_an_item_a_craft_job_makes() {
     let (m, mut camp) = plate_on_the_build_list();
     let planned = |camp: &mut Camp| {
         let mut board = Vec::new();
-        camp.plan_permitted_crafts(&m, &mut board);
+        camp.plan_permitted_crafts(&m);
+        camp.plan_direct_crafts(&m, &mut board);
         board.len()
     };
     assert_eq!(planned(&mut camp), 1);
@@ -664,4 +682,115 @@ fn an_orb_recipe_listing_an_item_twice_is_fed_one_to_a_slot() {
     add(inside, "test:crystal", 1);
     assert!(run(&mut camp, &mut m, 3000, |c, m| c.craft_jobs.is_empty()
         && in_stock(m, "test:crystal") == 1));
+}
+
+fn wants_a_pickaxe() -> (Mock, Camp) {
+    let (mut m, mut camp) = setup(1);
+    camp.research.grant("Metallurgy");
+    stock(&mut m, "minecraft:cobblestone", 3);
+    stock(&mut m, "minecraft:stick", 2);
+    camp.rt.tool_demand.insert(ToolKind::Pickaxe, 1);
+    (m, camp)
+}
+
+#[test]
+fn a_table_tool_is_a_craft_job_holding_its_materials_without_asking() {
+    let (mut m, mut camp) = wants_a_pickaxe();
+    camp.plan_professions(&m, &mut Vec::new());
+    let jobs: Vec<(&str, bool)> = camp.craft_jobs.iter().map(|j| (j.item.as_str(), j.direct())).collect();
+    assert_eq!(jobs, [("minecraft:stone_pickaxe", true)]);
+    assert_eq!(camp.stock(&m, "minecraft:cobblestone"), 0, "held for the tool");
+    assert!(camp.rt.asks.signals.iter().all(|s| s.craft.is_none()));
+    assert!(run(&mut camp, &mut m, 3000, |c, m| c.craft_jobs.is_empty()
+        && total(m, "minecraft:stone_pickaxe") == 1));
+    assert_eq!(total(&m, "minecraft:cobblestone"), 0);
+}
+
+#[test]
+fn a_refused_tool_gets_no_craft_job() {
+    let (m, mut camp) = wants_a_pickaxe();
+    camp.answer_craft("minecraft:stone_pickaxe", Some(Answer::Refused));
+    camp.plan_professions(&m, &mut Vec::new());
+    assert!(camp.craft_jobs.is_empty());
+}
+
+#[test]
+fn cancelling_a_table_craft_stops_the_worker_and_keeps_the_materials() {
+    let (mut m, mut camp) = wants_a_pickaxe();
+    let who = camp.colonists[0].id;
+    assert!(run(&mut camp, &mut m, 3000, |_, m| m.cargo(who).contains_key("minecraft:cobblestone")));
+    let id = camp.craft_jobs[0].id;
+    camp.rt.tool_demand.clear();
+    assert!(camp.cancel_craft_job(id));
+    assert!(camp.colonists[0].task.is_none());
+    assert_eq!(total(&m, "minecraft:cobblestone"), 3);
+    assert_eq!(total(&m, "minecraft:stone_pickaxe"), 0);
+}
+
+fn direct_step(output: &str, input: &str) -> StepKind {
+    StepKind::Direct {
+        key: JobKey::Prepare { item: output.into() },
+        station: craft_permission::Station::Hand,
+        spot: None,
+        recipe: Recipe { inputs: vec![(input.into(), 1)], output: output.into(), count: 1, execution: None },
+        times: 1,
+        tool: false,
+    }
+}
+
+/// A two step chain with its first step done: the bronze it made is what the second still needs.
+fn half_done_chain(camp: &mut Camp, m: &mut Mock) {
+    let steps = vec![direct_step("test:bronze", "test:ore"), direct_step("test:frame", "test:bronze")];
+    assert!(camp.start_direct_craft(&*m, steps));
+    let id = camp.craft_jobs[0].id;
+    m.containers.get_mut(&STOCK).unwrap().remove("test:ore");
+    camp.finish_craft_step(id, 0);
+}
+
+#[test]
+fn a_half_done_chain_whose_materials_vanished_is_planned_anew() {
+    let (mut m, mut camp) = setup(1);
+    half_done_chain(&mut camp, &mut m);
+    camp.plan_direct_crafts(&m, &mut Vec::new());
+    assert!(camp.craft_jobs.is_empty());
+}
+
+#[test]
+fn in_a_fight_a_guards_weapon_takes_materials_from_work_nobody_does() {
+    let (mut m, mut camp) = setup(1);
+    camp.research.grant("Metallurgy");
+    camp.colonists[0].hired = Some(Work::Guard);
+    m.melee_ranks.insert("test:blade".into(), 4);
+    m.melee_recipes.push(Recipe {
+        inputs: vec![("test:bronze".into(), 1)],
+        output: "test:blade".into(),
+        count: 1,
+        execution: None,
+    });
+    half_done_chain(&mut camp, &mut m);
+    stock(&mut m, "test:bronze", 1);
+    let made = |camp: &mut Camp, m: &Mock| {
+        camp.hold_craft_stock(m);
+        camp.plan_professions(m, &mut Vec::new());
+        camp.craft_jobs.iter().map(|j| j.item.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(made(&mut camp, &m), ["test:frame"]);
+    camp.rt.threats.push(Creature { handle: 7, hostile: true, ..Default::default() });
+    assert_eq!(made(&mut camp, &m), ["test:blade"]);
+}
+
+#[test]
+fn work_nobody_took_neither_fills_the_queue_nor_blocks_a_players_order() {
+    let (mut m, mut camp) = setup(1);
+    allow(&mut camp);
+    for n in 0..8 {
+        stock(&mut m, &format!("test:in{n}"), 1);
+        let step = direct_step(&format!("test:out{n}"), &format!("test:in{n}"));
+        assert!(camp.start_direct_craft(&m, vec![step]));
+    }
+    assert!(camp.request_craft_job(&m, "test:gear", 1, Requester::Build).is_ok());
+    assert!(camp.start_direct_craft(&m, vec![direct_step("test:frame", "test:ore")]));
+    stock(&mut m, "test:wire_raw", 1);
+    camp.request_craft_job(&m, "test:wire", 1, Requester::Player(1)).unwrap();
+    assert!(camp.craft_jobs.iter().all(|j| !j.direct()));
 }

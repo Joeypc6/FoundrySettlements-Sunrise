@@ -30,8 +30,14 @@ const GEAR: [&str; 9] = [
     "boots",
 ];
 
-/// The item an anvil repairs `item` with.
-pub fn repair_material(item: &str) -> Option<&'static str> {
+/// The item an anvil repairs `item` with: vanilla gear by its name, armour of a material by its goods row.
+pub fn repair_material(item: &str) -> Option<String> {
+    vanilla_material(item)
+        .map(str::to_owned)
+        .or_else(|| super::Slot::of_armour(item).and_then(|_| super::goods::ingredient(item)))
+}
+
+fn vanilla_material(item: &str) -> Option<&'static str> {
     let path = item.strip_prefix("minecraft:")?;
     match path {
         "shield" => return Some("minecraft:oak_planks"),
@@ -86,6 +92,11 @@ impl SmithBills {
 }
 
 impl Camp {
+    /// Whether `who` may order or withdraw smithy work.
+    pub fn may_order_smithy(&self, who: u128) -> bool {
+        self.admits(who) && self.can(who, super::permissions::Action::ManageHuts)
+    }
+
     /// Adds pieces to the order; the pieces now on order, 0 when `item` cannot be worked that way.
     pub fn order_smith(&mut self, item: &str, upgrade: bool, count: u32) -> u32 {
         let workable = if upgrade {
@@ -177,7 +188,7 @@ impl Camp {
                 let Some(material) = repair_material(&o.item) else {
                     continue;
                 };
-                let units = has(&stock, material).min(MAX_UNITS);
+                let units = has(&stock, &material).min(MAX_UNITS);
                 if units == 0
                     || !stockpiles
                         .iter()
@@ -194,7 +205,7 @@ impl Camp {
                 };
                 (
                     at,
-                    vec![(o.item.clone(), 1), (material.to_owned(), units)],
+                    vec![(o.item.clone(), 1), (material, units)],
                     o.item.clone(),
                 )
             };

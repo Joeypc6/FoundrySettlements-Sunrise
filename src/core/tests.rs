@@ -57,6 +57,8 @@ struct Mock {
     /// How often a block was read, and what was put one item to a slot.
     block_reads: std::cell::Cell<u64>,
     apart: Vec<(String, u32)>,
+    /// Pack machines with their own slot and automation rules; `containers` mirrors what they hold.
+    machines: HashMap<Pos, craft_pack_tests::PackMachine>,
     registry: Option<std::sync::Arc<recipes::RecipeRegistry>>,
     block_states: HashMap<Pos, Option<String>>,
     furnace_slots: HashMap<Pos, furnace_orders::FurnaceSlots>,
@@ -204,6 +206,8 @@ struct Mock {
     struck: Vec<(ColonistId, ColonistId, f32)>,
     player_hits: Vec<f32>,
     player: Option<Vec3>,
+    /// #464: where a player stands to watch a battle site.
+    watcher: Option<Pos>,
     fires: Vec<Pos>,
     dismissed: Vec<ColonistId>,
     /// PvP: whether cells accept a captive (the trait default refuses).
@@ -698,7 +702,24 @@ impl World for Mock {
     }
     fn cargo_free_slots(&self, c: ColonistId) -> usize { self.free_slots.get(&c).copied().unwrap_or(usize::MAX) }
     fn max_stack(&self, item: &str) -> u32 { self.stack_sizes.get(item).copied().unwrap_or(64) }
+    fn take_by_hand(&mut self, c: ColonistId, from: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let Some(machine) = self.machines.get_mut(&from) else { return Ok(0) };
+        let got = machine.hand_take(item, n);
+        self.containers.insert(from, machine.counts());
+        if got > 0 {
+            add(self.cargo.entry(c).or_default(), item, got);
+        }
+        Ok(got)
+    }
     fn take(&mut self, c: ColonistId, from: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
+        if let Some(machine) = self.machines.get_mut(&from) {
+            let got = machine.extract(item, n);
+            self.containers.insert(from, machine.counts());
+            if got > 0 {
+                add(self.cargo.entry(c).or_default(), item, got);
+            }
+            return Ok(got);
+        }
         if self.cargo_free_slots(c) == 0 && !self.cargo.get(&c).is_some_and(|held| held.contains_key(item)) {
             return Ok(0);
         }
@@ -762,6 +783,13 @@ impl World for Mock {
     fn put(&mut self, c: ColonistId, to: Pos, _f: Face, item: &str, n: u32) -> Result<u32, Reason> {
         if part_spoil::is_loose_part(item) {
             return Err(Reason::Refused("no container takes a body part".into()));
+        }
+        if let Some(machine) = self.machines.get_mut(&to) {
+            let held = self.cargo.entry(c).or_default();
+            let got = machine.insert(item, n.min(held.get(item).copied().unwrap_or(0)));
+            sub(held, item, got);
+            self.containers.insert(to, machine.counts());
+            return Ok(got);
         }
         let cont = self.containers.get_mut(&to).ok_or(Reason::NoStation)?;
         if self.full.contains(&to) {
@@ -1396,6 +1424,17 @@ impl World for Mock {
     }
     fn player_pos(&self, _player: u128) -> Option<Vec3> {
         self.player
+    }
+    fn player_within(&self, pos: Pos, radius: f64) -> bool {
+        self.watcher.is_some_and(|at| (f64::from(at[0] - pos[0])).hypot(f64::from(at[2] - pos[2])) <= radius)
+    }
+    fn siege_crew(&mut self, kind: &'static str, at: Pos) -> Option<u128> {
+        self.raid.next += 1;
+        let uuid = 7000 + self.raid.next;
+        let pos = [at[0] as f64, at[1] as f64, at[2] as f64];
+        self.raid.raiders.insert(uuid, (kind, pos));
+        self.creatures.push(Creature { handle: uuid as u64, kind: kind.into(), pos, hostile: true, ..Default::default() });
+        Some(uuid)
     }
     fn animal_pos(&self, uuid: u128) -> Option<Vec3> {
         self.animals_at.get(&uuid).copied()
@@ -2396,6 +2435,7 @@ fn smithing_registered_weapon_requires_demand_and_available_inputs() {
     let mut m = Mock::default();
     let mut camp = camp_with(1, &mut m);
     camp.colonists[0].hired = Some(Work::Guard);
+    camp.research.grant("Metallurgy");
     camp.rt.tables.push([0, 64, 1]);
     camp.rt.stockpiles = vec![STOCK];
     m.melee_recipes.push(Recipe { inputs: vec![("test:bronze".into(), 2)], output: "test:bronze_blade".into(), count: 1, execution: None });
@@ -4995,6 +5035,7 @@ mod craft_reusable_tests;
 mod craft_orders_tests;
 mod armour_orders_tests;
 mod material_data_tests;
+mod material_goods_tests;
 mod furnace_orders_tests;
 mod station_contention_tests;
 mod loom_orders_tests;
@@ -5022,6 +5063,7 @@ fn taint_stays_with_its_quality() {
 }
 mod research_queue_tests;
 mod research_tests;
+mod net_cable_tests;
 mod surgery_tests;
 mod part_items_tests;
 mod operations_tests;
@@ -5070,6 +5112,7 @@ mod revival_tests;
 mod food_rebalance_tests;
 mod haul_trip_tests;
 mod pack_food_tests;
+mod net_cells_tests;
 mod bed_convert_tests;
 mod bed_definition_tests;
 mod hospital_bed_tests;

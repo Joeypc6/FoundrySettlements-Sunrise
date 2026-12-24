@@ -1,0 +1,112 @@
+{
+  "variants": {
+    "facing=north,index=0": {
+      "model": "foundry_settlements:block/large_animal_bed_2_0"
+    },
+    "facing=north,index=1": {
+      "model": "foundry_settlements:block/large_animal_bed_1_0"
+    },
+    "facing=north,index=2": {
+      "model": "foundry_settlements:block/large_animal_bed_0_0"
+    },
+    "facing=north,index=3": {
+      "model": "foundry_settlements:block/large_animal_bed_2_1"
+    },
+    "facing=north,index=4": {
+      "model": "foundry_settlements:block/large_animal_bed_1_1"
+    },
+    "facing=north,index=5": {
+      "model": "foundry_settlements:block/large_animal_bed_0_1"
+    },
+    "facing=north,index=6": {
+      "model": "foundry_settlements:block/large_animal_bed_2_2"
+    },
+    "facing=north,index=7": {
+      "model": "foundry_settlements:block/large_animal_bed_1_2"
+    },
+    "facing=north,index=8": {
+      "model": "foundry_settlements:block/large_animal_bed_0_2"
+    },
+    "facing=east,index=0": {
+      "model": "foundry_settlements:block/large_animal_bed_2_0"
+    },
+    "facing=east,index=1": {
+      "model": "foundry_settlements:block/large_animal_bed_2_1"
+    },
+    "facing=east,index=2": {
+      "model": "foundry_settlements:block/large_animal_bed_2_2"
+    },
+    "facing=east,index=3": {
+      "model": "foundry_settlements:block/large_animal_bed_1_0"
+    },
+    "facing=east,index=4": {
+      "model": "foundry_settlements:block/large_animal_bed_1_1"
+    },
+    "facing=east,index=5": {
+      "model": "foundry_settlements:block/large_animal_bed_1_2"
+    },
+    "facing=east,index=6": {
+      "model": "foundry_settlements:block/large_animal_bed_0_0"
+    },
+    "facing=east,index=7": {
+      "model": "foundry_settlements:block/large_animal_bed_0_1"
+    },
+    "facing=east,index=8": {
+      "model": "foundry_settlements:block/large_animal_bed_0_2"
+    },
+    "facing=south,index=0": {
+      "model": "foundry_settlements:block/large_animal_bed_0_2"
+    },
+    "facing=south,index=1": {
+      "model": "foundry_settlements:block/large_animal_bed_1_2"
+    },
+    "facing=south,index=2": {
+      "model": "foundry_settlements:block/large_animal_bed_2_2"
+    },
+    "facing=south,index=3": {
+      "model": "foundry_settlements:block/large_animal_bed_0_1"
+    },
+    "facing=south,index=4": {
+      "model": "foundry_settlements:block/large_animal_bed_1_1"
+    },
+    "facing=south,index=5": {
+      "model": "foundry_settlements:block/large_animal_bed_2_1"
+    },
+    "facing=south,index=6": {
+      "model": "foundry_settlements:block/large_animal_bed_0_0"
+    },
+    "facing=south,index=7": {
+      "model": "foundry_settlements:block/large_animal_bed_1_0"
+    },
+    "facing=south,index=8": {
+      "model": "foundry_settlements:block/large_animal_bed_2_0"
+    },
+    "facing=west,index=0": {
+      "model": "foundry_settlements:block/large_animal_bed_0_2"
+    },
+    "facing=west,index=1": {
+      "model": "foundry_settlements:block/large_animal_bed_0_1"
+    },
+    "facing=west,index=2": {
+      "model": "foundry_settlements:block/large_animal_bed_0_0"
+    },
+    "facing=west,index=3": {
+      "model": "foundry_settlements:block/large_animal_bed_1_2"
+    },
+    "facing=west,index=4": {
+      "model": "foundry_settlements:block/large_animal_bed_1_1"
+    },
+    "facing=west,index=5": {
+      "model": "foundry_settlements:block/large_animal_bed_1_0"
+    },
+    "facing=west,index=6": {
+      "model": "foundry_settlements:block/large_animal_bed_2_2"
+    },
+    "facing=west,index=7": {
+      "model": "foundry_settlements:block/large_animal_bed_2_1"
+    },
+    "facing=west,index=8": {
+      "model": "foundry_settlements:block/large_animal_bed_2_0"
+    }
+  }
+}

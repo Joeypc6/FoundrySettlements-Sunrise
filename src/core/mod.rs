@@ -44,6 +44,7 @@ pub mod building;
 pub mod burns;
 pub mod camp;
 pub mod caravan;
+pub mod caravan_battle;
 pub mod caravan_trade;
 pub mod caravan_travel;
 pub mod attack_speed;
@@ -59,6 +60,7 @@ pub mod markers;
 pub mod prison_camp;
 pub mod ransom;
 pub mod river_flood;
+pub mod social_days;
 pub mod lava_flow;
 pub mod rumour;
 pub mod turned;
@@ -141,6 +143,7 @@ pub mod fishing;
 pub mod fletching;
 pub mod furniture;
 pub mod gore;
+pub mod goods;
 pub mod armour_data;
 pub mod garments;
 pub mod hall;
@@ -177,6 +180,7 @@ pub mod medicine_pack;
 mod guest_care;
 pub mod mind;
 pub mod modules;
+pub mod net_cells;
 pub mod operations;
 pub mod part_items;
 pub mod legacy_bodies;
@@ -206,6 +210,7 @@ mod rf_converter_tests;
 pub mod presence;
 pub mod prison;
 pub mod prison_break;
+pub mod net_cable;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;
@@ -300,6 +305,9 @@ mod peace_talks_tests;
 #[cfg(test)]
 #[path = "tests/river_flood_tests.rs"]
 mod river_flood_tests;
+#[cfg(test)]
+#[path = "tests/social_days_tests.rs"]
+mod social_days_tests;
 #[cfg(test)]
 #[path = "tests/lava_flow_tests.rs"]
 mod lava_flow_tests;
@@ -1218,6 +1226,8 @@ pub trait World {
     fn take(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// `take`, but only stacks without component changes.
     fn take_plain(&mut self, c: ColonistId, from: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason> { self.take(c, from, face, item, n) }
+    /// Takes out of a mod machine's own slots, past its automation rules, as a player's hand does.
+    fn take_by_hand(&mut self, _c: ColonistId, _from: Pos, _item: &str, _n: u32) -> Result<u32, Reason> { Ok(0) }
     /// Moves up to `n` of `item` from the colonist's cargo into the container; the count moved.
     fn put(&mut self, c: ColonistId, to: Pos, face: Face, item: &str, n: u32) -> Result<u32, Reason>;
     /// `put`, one item to an empty slot (the energizing orb counts slots); a world without slots just puts.
@@ -1625,6 +1635,10 @@ pub trait World {
         let _ = (p, key);
         None
     }
+    /// The animal's own width and height now.
+    fn animal_hitbox(&self, _handle: u64) -> Option<[f32; 2]> {
+        None
+    }
     fn event_set_weather(&mut self, _clear_ticks: i32, _weather_ticks: i32, _raining: bool, _thundering: bool) -> bool {
         false
     }
@@ -1848,16 +1862,33 @@ pub trait World {
         let _ = colony;
         self.spawn_event_mobs(entity, at, count, event_registry::MobDisposition::Tame)
     }
-    /// Tames into the herd, or maddens, one wild animal within `radius` of `near`; false when there is none.
-    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: event_registry::AnimalChange, seed: u64) -> bool {
+    /// Tames into the herd, or maddens, one wild animal within `radius` of `near`; its uuid, or `None` when there is none.
+    fn event_wild_animal(&mut self, colony: u32, near: Pos, radius: u32, change: event_registry::AnimalChange, seed: u64) -> Option<u128> {
         let _ = (colony, near, radius, change, seed);
-        false
+        None
+    }
+    fn mad_animal(&self, uuid: u128) -> easy_events::MadState {
+        let _ = uuid;
+        easy_events::MadState::Unloaded
+    }
+    fn calm_animal(&mut self, uuid: u128) {
+        let _ = uuid;
+    }
+    /// A crate seen falling from `from`; the barrel itself is placed by `event_crate` once it is down.
+    fn event_falling_crate(&mut self, from: Pos) {
+        let _ = from;
+    }
+    /// Marks a blighted crop for players to see.
+    fn blight_mark(&mut self, at: Pos) {
+        let _ = at;
     }
     /// Spawns event items at `at` from `loot_table` or `item` (with optional `count` and sky `crates`); how many stacks dropped.
     fn spawn_event_items(&mut self, at: Pos, loot_table: Option<&str>, item: Option<&str>, count: u32, crates: bool) -> u32 {
         let _ = (at, loot_table, item, count, crates);
         0
     }
+    /// Has this pass's mod state and world changes saved on the next tick.
+    fn persist_soon(&mut self) {}
     /// The nearest river-biome water surface block within `radius` of `center`.
     fn event_flood_river(&self, _center: Pos, _radius: i32) -> Option<Pos> {
         None

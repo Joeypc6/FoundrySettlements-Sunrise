@@ -218,6 +218,8 @@ pub fn is_furniture(item: &str) -> bool {
             | "butcher_table"
             | "ice_box"
             | "animal_bed"
+            | "medium_animal_bed"
+            | "large_animal_bed"
             | "feed_trough"
             | "bookshelf"
             | "lectern"
@@ -258,6 +260,11 @@ pub fn sell_kind_mult(item: &str) -> f64 {
 /// An item's value in silver; `None`: the trader won't take it.
 pub fn value(item: &str) -> Option<u32> {
     let item = parse_book_move(item).map_or(item, |(id, _, _)| id);
+    listed(item).or_else(|| super::goods::value(item))
+}
+
+/// The items priced by hand or by their ore row.
+pub fn listed(item: &str) -> Option<u32> {
     Some(match item {
         SILVER => return None,
         EMERALD => super::silver::PER_EMERALD,
@@ -295,6 +302,8 @@ pub fn value(item: &str) -> Option<u32> {
         "foundry_settlements:butcher_table" => 35,
         "foundry_settlements:ice_box" => 45,
         "foundry_settlements:animal_bed" | "minecraft:chest" | "minecraft:barrel" => 20,
+        "foundry_settlements:medium_animal_bed" => 35,
+        "foundry_settlements:large_animal_bed" => 60,
         i if short(i).ends_with("_bed") => 35,
         "minecraft:experience_bottle" => 40,
         "minecraft:shield" => 45,

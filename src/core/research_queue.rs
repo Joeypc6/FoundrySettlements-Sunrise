@@ -40,6 +40,9 @@ pub fn add(camp: &mut Camp, id: &str) -> Result<(), Line> {
             "Researched"
         ));
     }
+    if rt::hidden(camp, node) {
+        return Err(line!("error.foundry_settlements.research_needs_ae2", "Needs the AE2 mod"));
+    }
     let mut order = Vec::new();
     missing(camp, node, &mut order);
     if camp.research.queue.len() + order.len() > MAX_QUEUE {
