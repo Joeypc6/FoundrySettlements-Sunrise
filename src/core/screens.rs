@@ -318,6 +318,8 @@ pub struct Live {
     pub data_tabs: std::sync::Arc<super::ui::data_tabs::DataTabs>,
     /// The open recipe tree's rows.
     pub make: Option<super::ui::recipe_tree::MakeLive>,
+    /// The viewer's tutorial, for its tab.
+    pub tutorial: Option<super::ui::tutorial::TutorialLive>,
 }
 
 /// The materials of one hut's actions: the next level (Upgrade) and the standing building (Repair, Remove).

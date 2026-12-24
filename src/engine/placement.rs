@@ -9,6 +9,7 @@ use crate::core::claims::Claim;
 use crate::core::hall::Txt;
 use crate::core::placement::{self, CellState, PlacementError};
 use crate::core::preview::Ghost;
+use crate::core::tutorial::{Action, Deed};
 use crate::core::{Counts, Pos};
 use crate::{tr, trx};
 use mod_api::*;
@@ -328,6 +329,9 @@ fn handle_ask(host: &mut dyn ServerHost, player: PlayerRef, ask: PlaceAsk) {
         send_mode(host, player, &ModeSync::default());
         return;
     };
+    if rot != 0 {
+        super::tutorial::note(player.uuid(), Deed::Did(Action::RotatePreview));
+    }
     let cells = sample_cells(host, level, &prep.positions);
     let stockpiles = stock_sources(host, level, &prep.camp_id);
     let stock = world::stockpile_counts(host, level, &stockpiles);

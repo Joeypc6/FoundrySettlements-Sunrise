@@ -6,6 +6,7 @@ use super::diplomacy::Roster;
 use super::evolution::EvoState;
 use super::lights::LightStore;
 use super::power::PowerGrid;
+use super::tutorial::Progress;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind};
@@ -34,6 +35,9 @@ pub struct WorldFile {
     /// #462: the one sealed crypt of this world has been buried, whether or not its camp still exists.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub crypt_found: bool,
+    /// Per-player tutorial progress, keyed by 32-hex UUID string.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tutorial: BTreeMap<String, Progress>,
 }
 
 /// What reading the file found.

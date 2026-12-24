@@ -3077,7 +3077,18 @@ pub fn all() -> Vec<CommandRegistration> {
             Ok(n)
         }),
         // FACTIONS-EVO S4 (end)
-        Command::new("foundry guide [page:word]").executes(|host, _source, cmd| {
+        Command::new("foundry tutorial").executes(|host, source, _| {
+            super::tutorial::command(host, player_of(source)?, "show").map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry tutorial <what:word>").executes(|host, source, cmd| {
+            super::tutorial::command(host, player_of(source)?, word(cmd, "what").unwrap_or_default()).map_err(Box::new)?;
+            Ok(1)
+        }),
+        Command::new("foundry guide [page:word]").executes(|host, source, cmd| {
+            if let (Ok(player), Some(page)) = (player_of(source), word(cmd, "page")) {
+                super::tutorial::note(player.uuid(), crate::core::tutorial::Deed::Guide(page));
+            }
             let lines = match word(cmd, "page") {
                 Some(p) => super::guide_pages::page(p),
                 None => super::guide_pages::contents(),
