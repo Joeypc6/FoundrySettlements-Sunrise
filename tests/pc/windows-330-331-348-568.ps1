@@ -276,6 +276,11 @@ Run-Group '331' {
 # #348: a dead colonist's body gives one thing, then the rest, each once, and is then empty.
 Run-Group '348' {
     $victim = $names[2]
+    # The other two stand far off and still: one in front of the body takes the click and opens its own sheet.
+    foreach ($other in $names[0], $names[1]) {
+        Cmd "data merge entity @e[type=foundry_settlements:colonist,name=$other,limit=1] {NoAI:1b}" | Out-Null
+        Cmd "tp @e[type=foundry_settlements:colonist,name=$other,limit=1] -15 100 -15" | Out-Null
+    }
     Go 0.5 100 1.5 0 30
     Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$victim,limit=1] weapon.mainhand with minecraft:iron_sword" | Out-Null
     Cmd "item replace entity @e[type=foundry_settlements:colonist,name=$victim,limit=1] weapon.offhand with minecraft:shield" | Out-Null
@@ -303,12 +308,13 @@ Run-Group '348' {
     $moved = Stacks
     $checks['348 take all moves the rest, each once'] = $moved -ge 2 -and (Held 'minecraft:iron_sword') -eq 1 -and (Held 'minecraft:shield') -eq 1
     Evidence-Shot 'look-348-after-take-all'
-    $open = (Screen-Name) -eq 'container'
+    # Only the body's window has Don't strip: "no Take button" proves nothing on any other window.
+    $open = (Screen-Name) -eq 'container' -and (Press 'DontStrip') -match 'Pressed DontStrip'
     $again = Press 'CorpseTakeAll'
     $checks['348 an emptied body offers no second take all'] = $open -and (No-Button $again 'CorpseTakeAll')
     Close-Screen
     Open-At $body[0] $body[1] $body[2]
-    $open = (Screen-Name) -eq 'container'
+    $open = (Screen-Name) -eq 'container' -and (Press 'DontStrip') -match 'Pressed DontStrip'
     $one = Press 'CorpseTake' 0
     $all = Press 'CorpseTakeAll'
     Note (Inventory-Data)
