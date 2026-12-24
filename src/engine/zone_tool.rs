@@ -663,7 +663,9 @@ pub fn screen_init(event: &mut ScreenInitPostEvent<'_>) {
             send_action(host, &ClientAction::Rename { session, camp: camp.clone(), zone_id: id, name: name.to_owned() });
             host.mod_screen_close(MOD_ID);
         });
-    event.widgets.add_text_field(field);
+    // Focused, so the name can be typed at once.
+    let field = event.widgets.add_text_field(field);
+    event.widgets.set_initial_focus(field);
 }
 
 pub fn screen_background(host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
