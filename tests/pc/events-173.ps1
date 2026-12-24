@@ -156,6 +156,17 @@ if ($part -eq '1') {
     Ctl wait 40 | Out-Null
     Evidence-Shot '31-after-storm'
 } else {
+    # The feast needs a town hall the colony knows: `setblock` places the block without registering it.
+    Cmd 'setblock 0 100 6 minecraft:air' | Out-Null
+    Cmd 'item replace entity @s weapon.mainhand with foundry_settlements:town_hall' | Out-Null
+    Go 0.5 100 3.5 0 50
+    Ctl wait 10 | Out-Null
+    Ctl interact 0 99 6 up | Out-Null
+    Ctl wait 20 | Out-Null
+    $checks['the town hall is placed by hand'] = Is-Block '0 100 6' 'foundry_settlements:town_hall'
+    try { Ctl close | Out-Null } catch { Note "close: $_" }
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+    Go 0.5 100 -6.5 0 25
     # A hut of the first tier takes two guards.
     Finish-Hut 'guard_hut' -12 99 10 0 -1 100 0 | Out-Null
     Finish-Hut 'guard_hut' 12 99 10 0 -1 100 0 | Out-Null
