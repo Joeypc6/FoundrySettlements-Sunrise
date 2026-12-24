@@ -101,17 +101,26 @@ Evidence-Shot '34-alarm-over'
 
 # 4. Gameplay light is the server's value: the same with the client extra off and on.
 # The options screen pauses the game, so no game ticks pass while it is open.
+# The pinned engine keeps the Extras dynamic lights switch on the Video+ screen, Quality tab.
+function Widgets($pattern) { @((Ctl ui | ConvertFrom-Json).widgets | Where-Object { $_.label -match $pattern }) }
+function Press($pattern) {
+    $found = Widgets $pattern
+    if ($found.Count -ne 1) { throw "No single '$pattern' button: $(Ctl ui)" }
+    Ctl click $found[0].id | Out-Null
+    Ctl sleep 1 | Out-Null
+}
 function Extras-Toggle {
-    Ctl options extras | Out-Null
+    Ctl options video | Out-Null
     Ctl sleep 1 | Out-Null
-    $button = @((Ctl ui | ConvertFrom-Json).widgets | Where-Object { $_.label -match 'Dynamic lights' })
-    if ($button.Count -ne 1) { throw "No Dynamic lights button: $(Ctl ui)" }
-    Ctl click $button[0].id | Out-Null
-    Ctl sleep 1 | Out-Null
-    $label = @((Ctl ui | ConvertFrom-Json).widgets | Where-Object { $_.label -match 'Dynamic lights' })[0].label
-    Ctl close | Out-Null
+    Press '^Video\+'
+    Press '^Quality$'
+    for ($i = 0; $i -lt 12 -and (Widgets '^Dynamic Lights').Count -eq 0; $i++) { Ctl scroll-at 320 180 -2 | Out-Null; Ctl sleep 1 | Out-Null }
+    Press '^Dynamic Lights'
+    $label = (Widgets '^Dynamic Lights')[0].label
+    Shot "38-video-plus-$($label -replace '.*: ', '')"
+    for ($i = 0; $i -lt 5 -and (Ctl ui | ConvertFrom-Json).screen -ne 'playing'; $i++) { Ctl close | Out-Null; Ctl sleep 1 | Out-Null }
     Ctl wait 20 | Out-Null
-    Note "Sunrise Extras: $label"
+    Note "Video+ $label"
     $label
 }
 function Light-Here { if ((Say 'foundry debug light') -match "$guard\: carries (\S+) \((\d+)\), light here (\d+)") { "$($Matches[1]) $($Matches[2])" } else { 'none' } }
