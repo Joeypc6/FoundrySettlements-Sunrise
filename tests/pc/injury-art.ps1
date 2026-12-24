@@ -39,6 +39,9 @@ function Animal([string] $kind, [int] $x, [string] $label, [string[]] $wounds) {
     Evidence-Shot $label
     Go "$x.5" 100 23.4 180 22
     Evidence-Shot "$label-other-side"
+    # The face, from ahead of the animal.
+    Go ($x - 2.2) 100 20.5 -90 30
+    Evidence-Shot "$label-face"
     Say 'foundry debug wound show'
 }
 
@@ -183,7 +186,7 @@ foreach ($case in @('head', 'Head'), @('neck', 'Neck'), @('torso', 'Belly'), @('
     Fresh $cloth
     Hurt 'stab' 4 $case[0]
     $checks["#219 a wounded $($case[0]) is held"] = (Looks) -match "holds $($case[1])"
-    Go 0.5 100 1.2 0 15
+    Go 0.5 100 4.5 0 15
     Cmd "tp $sel 0.5 100 9.5 180 0" | Out-Null
     Say "foundry move $ada 0 100 4" | Out-Null
     foreach ($n in 1..2) { Ctl wait 10 | Out-Null; Evidence-Shot "60-holds-$($case[0])-$n" }
@@ -198,7 +201,8 @@ Go 0.5 100 2.6 0 15
 Fresh @()
 Hurt 'blunt' 14 'left_leg'
 $checks['#219 a hurt leg limps'] = (Limp (Looks)) -gt 0
-Cmd "tp $sel -6 100 6" | Out-Null
+Go -1 100 1 0 12
+Cmd "tp $sel -3 100 6" | Out-Null
 Say "foundry move $ada 8 100 6" | Out-Null
 foreach ($n in 1..4) { Ctl wait 8 | Out-Null; Evidence-Shot "62-limp-$n" }
 Say "foundry release $ada" | Out-Null
@@ -293,7 +297,7 @@ foreach ($n in 1..8) {
 }
 $checks['#219 a raider with a hurt leg limps'] = (Limp $line) -gt 0
 Cmd "tp $sel 12.5 100 -5.5" | Out-Null
-Go 4.5 100 -9.5 0 15
+Go 3 100 -11.5 0 10
 Cmd "data merge entity $foe {NoAI:0b}" | Out-Null
 foreach ($n in 1..4) { Ctl wait 10 | Out-Null; Evidence-Shot "83-raider-limp-$n" }
 Try-Cmd "tp $foe 0 -200 0"
