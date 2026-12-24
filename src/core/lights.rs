@@ -871,7 +871,7 @@ pub fn update_alarm_states(
     for (&pos, entry) in &mut store.alarms {
         let want = alarm_enabled
             && alarm_has_power(grid, pos, power_enabled)
-            && camps.iter().any(|c| c.raids.active.is_some() && camp_contains_pos(c, pos));
+            && camps.iter().any(|c| c.under_attack() && camp_contains_pos(c, pos));
         if entry.active != want {
             entry.active = want;
             changes.push((pos, want));

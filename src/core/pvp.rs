@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::pvp_battle::{self, Assault, Battle, Siege, SiegeRt};
 use super::{camp::Camp, caravan, line::Line, permissions::Rank, raid_run, raids, ransom, rules::Rules};
 use super::silver::{self, SILVER};
 use super::downed_fate::{self, Kidnapped};
 use super::kidnap::{self, CaptiveState, DeathCause, KidnappedRecord};
 use super::raid_ai::LOOT_STACKS;
-use super::{ColonistId, Pos, Work, World};
+use super::{ColonistId, Creature, Pos, Work, World};
 use crate::line;
 
 pub const TICKS_PER_MINUTE: u64 = 20 * 60;
@@ -113,6 +114,7 @@ pub struct PvpRaid {
     pub landed: bool,
     /// Plunder carried home, by item.
     pub loot: BTreeMap<String, u32>,
+    pub battle: Battle,
 }
 
 /// What a withdrawing party takes from a colony, carried out by that colony's own tick.
@@ -161,6 +163,11 @@ pub struct PvpRt {
     pub seizures: Vec<Seizure>,
     /// Plunder taken here, waiting to join the captor's party: (captor, colony, item, count).
     pub seized: Vec<(u128, String, String, u32)>,
+    pub assault: Option<Assault>,
+    pub siege: Option<Siege>,
+    /// The assault's foes as creatures, for the party's own fights.
+    pub foes: Vec<Creature>,
+    pub battle: SiegeRt,
 }
 
 impl ColonyPvpState {
@@ -281,11 +288,7 @@ pub fn eligibility(input: Eligibility<'_>) -> Result<(), Refusal> {
     if allied {
         return Err(Refusal::Allied);
     }
-    let grace = rules.pvp_offline_grace_minutes.max(0) as u64 * TICKS_PER_MINUTE;
-    if rules.pvp_offline_protection
-        && !defender_owner_or_officer_online
-        && now.saturating_sub(defender.pvp.last_member_online_at) > grace
-    {
+    if offline_protected(rules, defender, defender_owner_or_officer_online, now) {
         return Err(Refusal::DefenderOffline);
     }
     if defender_has_active_raid {
@@ -300,15 +303,26 @@ pub fn eligibility(input: Eligibility<'_>) -> Result<(), Refusal> {
     Ok(())
 }
 
+fn offline_protected(rules: &Rules, defender: &Camp, online: bool, now: u64) -> bool {
+    let grace = rules.pvp_offline_grace_minutes.max(0) as u64 * TICKS_PER_MINUTE;
+    rules.pvp_offline_protection && !online && now.saturating_sub(defender.pvp.last_member_online_at) > grace
+}
+
+/// Whether the defender became protected while the party was out.
+fn shielded(camps: &[Camp], a: usize, d: usize, rules: &Rules, online: &dyn Fn(&[u128]) -> bool, now: u64) -> bool {
+    let (attacker, defender) = (&camps[a], &camps[d]);
+    !defender.pvp.pvp_opt_in || allied(attacker, defender) || offline_protected(rules, defender, online(&defender.permissions.managers(defender.owner)), now)
+}
+
 fn cooldown_active(last: Option<u64>, now: u64, hours: i32) -> bool {
     last.is_some_and(|at| now < at.saturating_add(hours.max(0) as u64 * TICKS_PER_HOUR))
 }
 
-fn heart(camp: &Camp) -> Pos {
+pub(super) fn heart(camp: &Camp) -> Pos {
     camp.hall.unwrap_or(camp.center)
 }
 
-fn is_target(camp: &Camp, raid: &PvpRaid) -> bool {
+pub(super) fn is_target(camp: &Camp, raid: &PvpRaid) -> bool {
     camp.owner == raid.target_owner && camp.name == raid.target_name
 }
 
@@ -325,7 +339,11 @@ fn targeted(camps: &[Camp], i: usize) -> bool {
 impl Camp {
     /// Whether colonist `i` is out with the PvP party.
     pub(crate) fn colonist_away_on_pvp(&self, i: usize) -> bool {
-        self.pvp.outgoing.as_ref().is_some_and(|r| r.party.contains(&self.colonists[i].id))
+        self.on_pvp_party(self.colonists[i].id)
+    }
+
+    pub(crate) fn on_pvp_party(&self, id: ColonistId) -> bool {
+        self.pvp.outgoing.as_ref().is_some_and(|r| r.party.contains(&id))
     }
 
     /// Healthy guards and drafted civilians who are at home.
@@ -397,6 +415,7 @@ pub fn launch(camps: &mut [Camp], a: usize, d: usize, rules: &Rules, online: &dy
         approach: approach(&camps[d], from),
         landed: false,
         loot: BTreeMap::new(),
+        battle: Battle::default(),
     };
     let attacker = &mut camps[a];
     for id in party {
@@ -420,7 +439,7 @@ pub fn launch(camps: &mut [Camp], a: usize, d: usize, rules: &Rules, online: &dy
     Ok(())
 }
 
-fn turn_back(raid: &mut PvpRaid, now: u64) {
+pub(super) fn turn_back(raid: &mut PvpRaid, now: u64) {
     let ticks = match raid.phase {
         PvpPhase::Marching => raid.travel_ticks.saturating_sub(raid.until.saturating_sub(now)),
         _ => raid.travel_ticks,
@@ -429,13 +448,13 @@ fn turn_back(raid: &mut PvpRaid, now: u64) {
     raid.until = now.saturating_add(ticks);
 }
 
-/// The party leaves the defender: the able ones carry plunder and captives, the downed ones are left behind.
+/// The party leaves the defender: a won battle's able ones carry plunder and captives, the downed are left behind.
 fn withdraw(camps: &mut [Camp], a: usize, rules: &Rules, now: u64) {
     let Some(raid) = camps[a].pvp.outgoing.clone() else { return };
     let target = camps.iter().position(|c| is_target(c, &raid));
     if let Some(d) = target.filter(|_| rules.pvp_raids_enabled && raid.phase == PvpPhase::Arrived && raid.landed) {
         let downed: Vec<ColonistId> = raid.party.iter().copied().filter(|&id| camps[a].colonist_downed(id)).collect();
-        let able = raid.party.len() - downed.len();
+        let able = if raid.battle.won { raid.party.len() - downed.len() } else { 0 };
         let order = Seizure {
             captor: camps[a].owner,
             captor_name: camps[a].name.clone(),
@@ -653,12 +672,17 @@ pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool,
         }
         let target = camps.iter().position(|c| is_target(c, raid));
         let (arrived, waited) = (raid.phase == PvpPhase::Marching && now >= raid.until, raid.phase == PvpPhase::Arrived && now >= raid.until);
-        let beaten = raid.phase == PvpPhase::Arrived && raid.landed && raid.party.iter().all(|&id| camps[a].colonist_downed(id));
-        match target.filter(|_| rules.pvp_raids_enabled) {
+        let won = raid.phase == PvpPhase::Arrived && raid.battle.won;
+        let landed = raid.phase == PvpPhase::Arrived && raid.landed;
+        let beaten = pvp_battle::beaten(&camps[a]);
+        let protected = target.is_some_and(|d| shielded(camps, a, d, rules, online, now));
+        match target.filter(|_| rules.pvp_raids_enabled && !protected) {
             Some(d) if arrived => {
+                let at = heart(&camps[d]);
                 if let Some(raid) = camps[a].pvp.outgoing.as_mut() {
                     raid.phase = PvpPhase::Arrived;
                     raid.until = now.saturating_add(STAY_TICKS);
+                    raid.battle = Battle::arrive(now, raid.party.len(), raid.approach, at);
                 }
                 let (from, to) = (camps[a].name.clone(), camps[d].name.clone());
                 camps[d].pvp.note_raid_received(now);
@@ -666,17 +690,35 @@ pub fn tick(camps: &mut [Camp], rules: &Rules, online: &dyn Fn(&[u128]) -> bool,
                 camps[d].rt.pvp.horn = true;
                 changed = true;
             }
-            Some(_) if !waited && !beaten => {}
+            Some(_) if !waited && !beaten && !won => {}
             _ => {
                 let wiped = camps[a].pvp.outgoing.as_ref().is_some_and(|r| r.party.is_empty());
-                withdraw(camps, a, rules, now);
+                if !protected {
+                    withdraw(camps, a, rules, now);
+                } else if let Some(raid) = camps[a].pvp.outgoing.as_mut() {
+                    turn_back(raid, now);
+                }
                 if !wiped {
-                    camps[a].rt.jail.notes.push(line!("message.foundry_settlements.pvp_turned_back", "Your raid party is heading home."));
+                    let note = if protected {
+                        line!("message.foundry_settlements.pvp_protected", "That colony is protected now. Your raid party is heading home with nothing.")
+                    } else if won {
+                        line!("message.foundry_settlements.pvp_sacked", "Your raid party sacked their stores and is heading home.")
+                    } else if beaten {
+                        line!("message.foundry_settlements.pvp_beaten", "Your raid party was beaten back.")
+                    } else {
+                        line!("message.foundry_settlements.pvp_turned_back", "Your raid party is heading home.")
+                    };
+                    camps[a].rt.jail.notes.push(note);
+                }
+                if let Some(d) = target.filter(|_| landed && !won) {
+                    let from = camps[a].name.clone();
+                    camps[d].rt.jail.notes.push(line!("message.foundry_settlements.pvp_driven_off", "The raiders of %s are leaving with nothing.", from));
                 }
                 changed = true;
             }
         }
     }
+    pvp_battle::brief(camps, now);
     let targets: Vec<Vec<Target>> = (0..camps.len())
         .map(|a| {
             if !rules.pvp_raids_enabled {
@@ -853,6 +895,8 @@ pub(crate) fn camp_tick(camp: &mut Camp, w: &mut dyn World) {
         let now = w.time();
         keep_captives(camp, w, now);
     }
+    pvp_battle::siege_tick(camp, w);
+    pvp_battle::assault_tick(camp, w);
     let Some(mut raid) = camp.pvp.outgoing.take() else { return };
     raid.party.retain(|&id| camp.index(id).is_some());
     let now = w.time();
@@ -872,6 +916,11 @@ pub(crate) fn camp_tick(camp: &mut Camp, w: &mut dyn World) {
                 if let Some(cell) = home {
                     for &id in &raid.party {
                         w.place_colonist(id, standing(cell));
+                    }
+                }
+                for &id in &raid.party {
+                    if let Some(i) = camp.index(id) {
+                        camp.abort(i);
                     }
                 }
                 unload(camp, raid.loot);

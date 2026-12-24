@@ -384,13 +384,14 @@ fn respawn(camp: &Camp, w: &mut dyn World, raid: &mut Active) {
     }
 }
 
+/// How long raiders wait at `spawn` before they march on `heart`.
+pub(super) fn preparation(spawn: Pos, heart: Pos) -> u64 {
+    let (dx, dz) = (i64::from(spawn[0] - heart[0]), i64::from(spawn[2] - heart[2]));
+    if dx * dx + dz * dz < NEAR * NEAR { PREPARE_NEAR } else { PREPARE }
+}
+
 fn prepare_ticks(camp: &Camp, raid: &Active) -> u64 {
-    let heart = colony_heart(camp);
-    let near = raid.points.first().is_some_and(|p| {
-        let (dx, dz) = (i64::from(p.spawn[0] - heart[0]), i64::from(p.spawn[2] - heart[2]));
-        dx * dx + dz * dz < NEAR * NEAR
-    });
-    if near { PREPARE_NEAR } else { PREPARE }
+    raid.points.first().map_or(PREPARE, |p| preparation(p.spawn, colony_heart(camp)))
 }
 
 /// Every camp tick: the running raid's phases and its end.

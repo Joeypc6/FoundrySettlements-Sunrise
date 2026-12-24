@@ -202,6 +202,7 @@ pub mod permissions;
 pub mod poison;
 pub mod power;
 pub mod pvp;
+pub mod pvp_battle;
 pub mod power_machines;
 pub mod work_spot;
 pub mod workstation_rule;

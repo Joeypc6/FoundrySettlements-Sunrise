@@ -880,12 +880,15 @@ impl Camp {
         let hospital = !self.hospital_beds().is_empty();
         for c in &self.colonists {
             let on_ground = self.rt.downed.contains(&c.id) && !c.asleep;
+            if self.on_pvp_party(c.id) {
+                continue;
+            }
             if hospital && !(c.sick && c.asleep) && !on_ground {
                 continue;
             }
             let Some(pick) = choose_medicine_for(&c.body, self.medicine_policy_of(c), &|m| self.stock(w, m)) else { continue };
             let Some(pos) = w.colonist_pos(c.id) else { continue };
-            if self.raids.active.is_some() && !super::defence::in_shelter(self, c, block_of(pos)) {
+            if self.under_attack() && !super::defence::in_shelter(self, c, block_of(pos)) {
                 continue;
             }
             if on_ground && self.rescue_possible(c, block_of(pos)) {
@@ -908,7 +911,7 @@ impl Camp {
         }
         for c in &self.colonists {
             let in_bed = c.asleep || matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Sleep));
-            if !self.rt.downed.contains(&c.id) || c.prisoner.is_some() || in_bed {
+            if !self.rt.downed.contains(&c.id) || c.prisoner.is_some() || in_bed || self.on_pvp_party(c.id) {
                 continue;
             }
             let Some(pos) = w.colonist_pos(c.id) else { continue };
