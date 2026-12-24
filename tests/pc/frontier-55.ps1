@@ -89,7 +89,8 @@ if ($want -eq 'off') {
         $lit = (Say 'foundry fires') -match '2 100 4'
         Say 'foundry blaze out' | Out-Null
         Ctl wait 20 | Out-Null
-        $checks['f a fire burns and goes out'] = $lit -and (Say 'foundry fires') -match 'Fires: 0\.'
+        $left = Say 'foundry fires'
+        $checks['f a fire burns and goes out'] = $lit -and $left -match 'Fires: \d+\.' -and $left -notmatch 'at 2 100 4:'
     } catch { Note "group f stopped: $_" }
     try { Check-Sites | Out-Null } catch { Note "group d stopped: $_" }
     try { Evidence-Shot 'map-f' } catch { Note "shot: $_" }
@@ -129,7 +130,9 @@ if ($want -eq 'off') {
         World-Map 'map-c-world'
         Say 'foundry blaze out' | Out-Null
         Ctl wait 60 | Out-Null
-        $checks['c blaze out leaves no fire'] = $checks['c the fire is recorded'] -and (Say 'foundry fires') -match 'Fires: 0\.'
+        # A normal world lights new lava fires at any time: what blaze out must remove is the fire lit here.
+        $left = Say 'foundry fires'
+        $checks['c blaze out leaves no fire'] = $checks['c the fire is recorded'] -and $left -match 'Fires: \d+\.' -and $left -notmatch 'at 2 100 4:'
         World-Map 'map-c-out'
         Cmd 'tp @s 160 120 1' | Out-Null
         Ctl wait 40 | Out-Null
@@ -144,6 +147,7 @@ if ($want -eq 'off') {
         Cmd 'setblock 160 101 4 minecraft:fire' | Out-Null
         Ctl wait 40 | Out-Null
         World-Map 'map-c-outside'
+        Say 'foundry fires' | Out-Null
         Try-Cmd 'fill 160 100 4 160 101 4 minecraft:air'
     } catch { Note "group c stopped: $_" }
 
