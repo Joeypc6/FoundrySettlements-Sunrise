@@ -161,7 +161,7 @@ impl Camp {
     /// Any colony food a colonist would eat now other than `item` (and not forbidden).
     pub(crate) fn other_food(&self, w: &dyn World, item: &str) -> bool {
         self.food_supply_containers(w).into_iter().any(|p| {
-            w.container(p).unwrap_or_default().keys().any(|k| k != item && super::nutrition(k).is_some() && !self.diet.forbids(k) && self.available(w, p, k) > 0)
+            self.contents(w, p).unwrap_or_default().keys().any(|k| k != item && super::nutrition(k).is_some() && !self.diet.forbids(k) && self.available(w, p, k) > 0)
         })
     }
 

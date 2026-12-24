@@ -110,8 +110,8 @@ impl Camp {
     /// Stock the crafts may draw on: unreserved stockpile contents, less what the player keeps.
     pub(super) fn craft_stock(&self, w: &dyn World) -> Counts {
         let mut out = Counts::new();
-        for p in self.supply_containers(w).into_iter().filter(|p| self.rt.stockpiles.contains(p)) {
-            for item in w.container(p).unwrap_or_default().into_keys() {
+        for p in self.supply_containers(w).into_iter().filter(|p| self.is_stock(*p)) {
+            for item in self.contents(w, p).unwrap_or_default().into_keys() {
                 *out.entry(item.clone()).or_default() += self.available(w, p, &item);
             }
         }

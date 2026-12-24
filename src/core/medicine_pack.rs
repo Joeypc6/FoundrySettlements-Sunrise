@@ -112,8 +112,8 @@ impl Camp {
         if c.medicine_planned {
             // Medicine the colony used up meanwhile must not hold the party back. What a packer reserved is still there.
             let stored = |item: &str| -> u32 {
-                let stores = self.supply_containers(w).into_iter().filter(|p| self.rt.stockpiles.contains(p));
-                stores.filter_map(|p| w.container(p)?.get(item).copied()).sum()
+                let stores = self.supply_containers(w).into_iter().filter(|p| self.is_stock(*p));
+                stores.map(|p| self.held(w, p, item)).sum()
             };
             let short: Vec<(String, u32)> = c
                 .auto_medicine

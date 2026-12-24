@@ -198,6 +198,8 @@ pub enum StorageKind {
     Freezer,
     Placed,
     Carried,
+    /// The AE2 network, counted once whatever its terminals.
+    Network,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -379,6 +381,12 @@ pub fn aggregate(camp: &Camp, w: &dyn World, include_carried: bool) -> Vec<Stock
             if !camp.machines.iter().any(|m| m.at == p) {
                 record_container(camp, w, p, StorageKind::Stockpile, &mut seen_containers, &mut items);
             }
+        }
+    }
+
+    for (item, &n) in &camp.rt.net.items {
+        if n > 0 {
+            items.entry(item.clone()).or_default().add(StorageKind::Network, n);
         }
     }
 

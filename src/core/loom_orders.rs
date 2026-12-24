@@ -141,8 +141,9 @@ impl Camp {
     /// Banners the orders may use: in stock and without patterns, a name or any other component change.
     fn plain_banners(&self, w: &dyn World, stock: &super::Counts) -> super::Counts {
         let mut plain = super::Counts::new();
-        for p in self.supply_containers(w).into_iter().filter(|p| self.rt.stockpiles.contains(p)) {
-            for item in w.plain_container(p).unwrap_or_default().into_keys().filter(|i| is_banner(i)) {
+        for p in self.supply_containers(w).into_iter().filter(|p| self.is_stock(*p)) {
+            let held = if self.is_terminal(p) { self.contents(w, p) } else { w.plain_container(p) };
+            for item in held.unwrap_or_default().into_keys().filter(|i| is_banner(i)) {
                 *plain.entry(item.clone()).or_default() += self.available_plain(w, p, &item);
             }
         }

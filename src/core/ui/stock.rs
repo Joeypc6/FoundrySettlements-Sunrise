@@ -28,6 +28,7 @@ fn location_line(kind: &StorageKind, count: u32) -> Txt {
         StorageKind::Freezer => line!("ui.foundry_settlements.stock_at_freezer", "Freezer: %s", count),
         StorageKind::Placed => line!("ui.foundry_settlements.stock_at_placed", "Placed: %s", count),
         StorageKind::Carried => line!("ui.foundry_settlements.stock_at_carried", "Carried: %s", count),
+        StorageKind::Network => line!("ui.foundry_settlements.stock_at_network", "Network: %s", count),
     };
     Txt::from(line)
 }

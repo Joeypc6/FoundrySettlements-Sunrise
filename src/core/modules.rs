@@ -613,7 +613,8 @@ pub fn tick(camp: &mut Camp, w: &dyn super::World, now: u64) {
             *have.entry(k).or_default() += v;
         }
     }
-    if camp.rt.stockpiles.is_empty() {
+    camp.add_network(&mut have);
+    if camp.rt.stockpiles.is_empty() && camp.rt.net.ready.is_empty() {
         // No stockpile yet: nothing to ask haulers to fill.
         return;
     }

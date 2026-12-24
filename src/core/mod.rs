@@ -207,6 +207,8 @@ pub mod presence;
 pub mod prison;
 pub mod prison_break;
 pub mod net_cable;
+pub mod net_hub;
+pub mod net_stock;
 pub mod ores;
 pub mod quality_stack;
 pub mod research_effects;
@@ -1941,6 +1943,27 @@ pub trait World {
     /// Drops what no stockpile container had room for at `at` (nothing traded for is lost).
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         let _ = (at, item, n);
+    }
+    // ---- AE2 network (NET11); a world without AE2 has none
+    /// Whether the terminal at `at` is on a powered network.
+    fn network_ready(&self, _at: Pos) -> bool {
+        false
+    }
+    /// The network's plain items, seen through the terminal at `at`.
+    fn network_items(&mut self, _at: Pos) -> Counts {
+        Counts::new()
+    }
+    /// Moves up to `n` of `item` from the network into the colonist's cargo; the count moved.
+    fn network_take(&mut self, _c: ColonistId, _at: Pos, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Err(Reason::NoStation)
+    }
+    /// Moves up to `n` of `item` from the colonist's cargo into the network; the count it accepted.
+    fn network_put(&mut self, _c: ColonistId, _at: Pos, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Err(Reason::NoStorageSpace)
+    }
+    /// Takes up to `n` of `item` out of the network (spent on a colony purchase); the count taken.
+    fn network_remove(&mut self, _at: Pos, _item: &str, _n: u32) -> u32 {
+        0
     }
     // ---- mental breaks (MB1)
     /// Where the leader (the camp's owner) is, when online and in this world.

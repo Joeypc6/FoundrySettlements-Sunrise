@@ -622,6 +622,12 @@ impl Camp {
                         rest -= n;
                     }
                 }
+                let n = rest.min(self.rt.net.items.get(item).copied().unwrap_or(0).saturating_sub(taken.get(&(crate::core::net_stock::POOL, item.clone())).copied().unwrap_or(0)));
+                if n > 0 {
+                    let key = (crate::core::net_stock::POOL, item.clone());
+                    *taken.entry(key.clone()).or_default() += n;
+                    holds.entry(key).or_default().push((job.id, n));
+                }
             }
         }
         self.rt.craft_holds = holds;
@@ -736,7 +742,7 @@ impl Camp {
     /// Tools and food the colony lacks, put on the same path as a build's missing items.
     fn request_needed_crafts(&mut self, w: &dyn World, board: &[Job]) {
         if self.colonists.is_empty()
-            || self.rt.stockpiles.is_empty()
+            || (self.rt.stockpiles.is_empty() && self.rt.net.ready.is_empty())
             || w.recipe_registry().is_none()
         {
             return;
@@ -747,6 +753,7 @@ impl Camp {
                 *have.entry(item).or_default() += n;
             }
         }
+        self.add_network(&mut have);
         let asked: Vec<(RequestKind, String, u32)> = self
             .modules
             .board

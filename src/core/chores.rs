@@ -107,6 +107,7 @@ impl Camp {
                 *all.entry(k).or_default() += n;
             }
         }
+        self.add_network(&mut all);
         all
     }
 
@@ -204,7 +205,7 @@ impl Camp {
     }
 
     fn plan_hunting(&self, w: &dyn World, board: &mut Vec<Job>) {
-        let food: u32 = self.food_supply_containers(w).into_iter().flat_map(|p| w.container(p).unwrap_or_default()).filter(|(k, _)| nutrition(k).is_some()).map(|(_, n)| n).sum();
+        let food: u32 = self.food_supply_containers(w).into_iter().flat_map(|p| self.contents(w, p).unwrap_or_default()).filter(|(k, _)| nutrition(k).is_some()).map(|(_, n)| n).sum();
         let hungry = food < HUNT_BELOW;
         let marks_on = self.rt.animal_rules.animals;
         let marked = |a: &crate::core::Creature| marks_on && self.herd.iter().any(|h| h.data.owner.is_none() && h.marks.slaughter && super::animals::handle_of(h.uuid) == a.handle);

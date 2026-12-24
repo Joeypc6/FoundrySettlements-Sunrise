@@ -4885,6 +4885,46 @@ impl World for SunriseWorld<'_, '_> {
         true
     }
 
+    fn network_ready(&self, at: Pos) -> bool {
+        let host = self.host.borrow();
+        super::ae2_net::ready(&**host, at)
+    }
+
+    fn network_items(&mut self, at: Pos) -> Counts {
+        let host = &mut **self.host.get_mut();
+        let mut counts = Counts::new();
+        for (res, n) in super::ae2_net::items(host, at) {
+            if let Some(id) = super::state::logical_item_id(host, &res) {
+                learn_armour(host, &id, &res);
+                let total = counts.entry(id).or_default();
+                *total = total.saturating_add(n);
+            }
+        }
+        counts
+    }
+
+    fn network_take(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let cargo = self.cargo.entry(uuid).or_default();
+        let host = &mut **self.host.get_mut();
+        Ok(super::ae2_net::take(host, cargo, at, item, n))
+    }
+
+    fn network_put(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        if crate::core::part_spoil::is_loose_part(item) {
+            return Err(Reason::Refused("no container takes a body part".into()));
+        }
+        let cargo = self.cargo.entry(uuid).or_default();
+        let host = &mut **self.host.get_mut();
+        Ok(super::ae2_net::put(host, cargo, at, item, n))
+    }
+
+    fn network_remove(&mut self, at: Pos, item: &str, n: u32) -> u32 {
+        let host = &mut **self.host.get_mut();
+        super::ae2_net::remove(host, at, item, n)
+    }
+
     fn stock_take(&mut self, at: Pos, item: &str, n: u32) -> u32 {
         let level = self.level;
         let host = &mut **self.host.get_mut();
