@@ -268,34 +268,44 @@ pub fn damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>) {
     let by = u32::try_from(event.source.causing).ok().filter(|&c| c > 0);
     let amount = event.container.new_damage();
     let ray = u32::try_from(event.entity).ok().and_then(|id| super::hitscan::take_ray(id, event.source));
+    let victim = event.entity as u32;
     if let Some(attacker) = by {
         if !raid_unit(attacker) {
             let hit = capture(level, event, amount);
             if is_raider(event.kind) {
-                let victim = event.entity as u32;
-                let armour = ROLLED.lock().unwrap_or_else(|e| e.into_inner()).remove(&victim).unwrap_or(ArmourOutcome::Penetrate);
-                queue(Queued { victim, by: attacker, ray, armour, hit: hit.clone() });
+                queue(victim, attacker, ray, hit.clone());
             }
-            push_hit(event.entity as u32, hit);
+            push_hit(victim, hit);
         }
+    } else if is_raider(event.kind) {
+        queue(victim, 0, ray, capture(level, event, amount));
     }
     super::raid_world::note(Note::Hurt { entity: event.entity as u32, amount, by });
 }
 
 /// `living_damage_post` of a faction's colony NPC, which is no raid unit: only its body takes the blow.
 pub fn npc_damage_post(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>, ray: Option<HitRay>) {
-    let Some(by) = u32::try_from(event.source.causing).ok().filter(|&c| c > 0) else { return };
+    let by = u32::try_from(event.source.causing).ok().filter(|&c| c > 0);
     let victim = event.entity as u32;
     let amount = event.container.new_damage();
-    queue(Queued { victim, by, ray, armour: ArmourOutcome::Penetrate, hit: capture(level, event, amount) });
-    super::raid_world::note(Note::Hurt { entity: victim, amount, by: Some(by) });
+    queue(victim, by.unwrap_or(0), ray, capture(level, event, amount));
+    super::raid_world::note(Note::Hurt { entity: victim, amount, by });
 }
 
-fn queue(hit: Queued) {
+/// Queues a blow on a unit's body with what its armour roll came to; `by` 0 is harm from the world.
+fn queue(victim: u32, by: u32, ray: Option<HitRay>, hit: CapturedHit) {
+    let armour = ROLLED.lock().unwrap_or_else(|e| e.into_inner()).remove(&victim).unwrap_or(ArmourOutcome::Penetrate);
     let mut queue = BODY_HITS.lock().unwrap_or_else(|e| e.into_inner());
     if queue.len() < FIGHT_CAP {
-        queue.push(hit);
+        queue.push(Queued { victim, by, ray, armour, hit });
     }
+}
+
+/// Harm from the world wounds a part only when its type makes a wound: not drowning, starving or a kill.
+fn wounds_a_part(cap: &CapturedHit) -> bool {
+    let CapturedHit::Raw { source, .. } = cap else { return true };
+    let hit = Hit { raw: 1.0, fin: 1.0, source: source.clone(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None };
+    matches!(super::damage_types::classify(&hit), HitKind::Wound(_) | HitKind::Profiled(_))
 }
 
 /// A blow as the hook sees it, to name its wound on the tick.
@@ -341,7 +351,7 @@ pub(super) fn take_body_hits(host: &dyn ServerHost, id: u32) -> Vec<BodyBlow> {
         *queue = rest;
         owed
     };
-    owed.into_iter().filter_map(|q| Some(BodyBlow { by: q.by, ray: q.ray, armour: q.armour, hit: resolve(host, q.hit)? })).collect()
+    owed.into_iter().filter(|q| q.by > 0 || wounds_a_part(&q.hit)).filter_map(|q| Some(BodyBlow { by: q.by, ray: q.ray, armour: q.armour, hit: resolve(host, q.hit)? })).collect()
 }
 
 /// A captured hit with its wound named; None for a raider's own blow.

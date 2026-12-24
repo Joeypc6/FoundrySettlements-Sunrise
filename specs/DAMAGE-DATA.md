@@ -31,7 +31,7 @@ A blow with no contact point is weighted by the attacker's top against the victi
 
 ## Raid units' bodies
 
-Raiders, faction people (the residents of faction colonies too) and turned raiders carry a colonist's body (parts, wounds, bleeding, pain, limp), saved on the entity. Without a contact point an NPC attacker picks the part by its aim skill, as against colonists. A blow lands on it with the damage that got past armour, scaled so that the unit's maximum health stands for a colonist's 20.
+Raiders, faction people (the residents of faction colonies too) and turned raiders carry a colonist's body (parts, wounds, bleeding, pain, limp), saved on the entity. Without a contact point an NPC attacker picks the part by its aim skill, as against colonists. A blow lands on it (falls, fire and blasts too; not drowning, starving or a kill) with the damage that got past armour, scaled so that the unit's maximum health stands for a colonist's 20.
 
 **Vanilla health owns death.** The body never takes vanilla health, so no blow counts twice. A body that is past standing (a fatal wound, pain or blood loss, no leg to walk on) only puts its unit down: in a raid the downed rules (fate roll, bleed-out, capture, rescue) take it from there; outside a raid it lies until its body lets it up, and a fatal wound ends it after the same bleed-out time.
 
