@@ -275,13 +275,13 @@ fn a_farm_keeps_four_of_each_seed_out_of_meals() {
         if farm {
             camp.add_zone(ZoneKind::Farm, [2, 63, 2], [2, 64, 2]).unwrap();
         }
-        stock(&mut m, "minecraft:potato", have);
+        stock(&mut m, "minecraft:carrot", have);
         for _ in 0..20 {
             camp.colonists[0].hunger = 5.0;
             camp.colonists[0].saturation = 0.0;
             run(&mut camp, &mut m, 200, |_, _| false);
         }
-        let left = total(&m, "minecraft:potato");
+        let left = total(&m, "minecraft:carrot");
         match (farm, have) {
             (true, 6) => assert_eq!(left, crops::SEED_RESERVE, "eats only the surplus"),
             (true, _) => assert_eq!(left, 4, "the reserve is not eaten, even when starving"),

@@ -208,13 +208,8 @@ fn the_smith_and_a_guard_use_the_data_only_material_weapon() {
     m.melee_recipes.push(recipe);
     stock(&mut m, INGOT, 1);
     stock(&mut m, "minecraft:stick", 1);
-    let mut board = Vec::new();
-    camp.plan_professions(&m, &mut board);
-    assert!(
-        board
-            .iter()
-            .any(|job| matches!(&job.key, JobKey::Craft { item } if item == KNIFE))
-    );
+    camp.plan_professions(&m, &mut Vec::new());
+    assert!(camp.craft_jobs.iter().any(|job| job.item == KNIFE));
     stock(&mut m, KNIFE, 1);
     assert!(run(&mut camp, &mut m, 2000, |_, m| m
         .equipment(guard)

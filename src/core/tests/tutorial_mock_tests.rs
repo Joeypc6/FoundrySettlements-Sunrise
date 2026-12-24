@@ -145,12 +145,15 @@ fn act(
         Condition::Meals { n } => supply(camp, m, "minecraft:bread", *n),
         Condition::Beds { n } => {
             for i in 0..*n as i32 {
-                block(m, [3 + i * 2, 64, -5], "foundry_settlements:single_bed");
+                ordinary_bed(m, [3 + i * 2, 64, -5]);
             }
             replan(camp, m);
         }
         Condition::HospitalBeds { .. } => {
-            block(m, [5, 64, -5], crate::core::beds::HOSPITAL_BED);
+            ordinary_bed(m, [5, 64, -5]);
+            for half in [[5, 64, -5], [5, 64, -6]] {
+                block(m, half, crate::core::beds::HOSPITAL_BED);
+            }
             replan(camp, m);
         }
         Condition::Venues { .. } => {
