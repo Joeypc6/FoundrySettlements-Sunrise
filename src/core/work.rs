@@ -414,6 +414,7 @@ impl Camp {
         self.plan_forests(w, board);
         self.plan_wild_trees(w, board);
         self.plan_mines(w, board);
+        super::mine_shaft::plan(self, w, board);
         self.plan_block_orders(w, board);
         self.plan_smithing(w, board);
         self.plan_fletching(w, board);
@@ -993,14 +994,23 @@ impl Camp {
                 stages.push(Stage::timed(at, Action::UseOn { pos: at, item: sapling.clone() }, 4));
             }
             Detail::Dig { tool, ticks } => {
-                if let Some(tier) = w.block(at).id().and_then(super::ores::min_tool_tier) {
-                    let block = w.block(at).id().unwrap_or("").to_owned();
+                let mine = super::mine_shaft::dig_stand(self, w, at);
+                let block = w.block(at).id().unwrap_or("").to_owned();
+                // A mine building's cells are taken with the tier the game's tags ask, not only the ore rows'.
+                let tier = if mine.is_some() { break_rule(w, &block).drop_tier } else { super::ores::min_tool_tier(&block) };
+                if let Some(tier) = tier {
                     self.fetch_tool_tier(i, w, *tool, tier, &block, cargo, stages, reserved)?;
                 } else {
                     self.fetch_tool(i, w, *tool, cargo, stages, reserved)?;
                 }
-                let stand = self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i);
+                let stand = mine.unwrap_or_else(|| self.stand_spot(w, at, [at[0] + 2, at[1] + 1, at[2]], i));
+                let ladder = super::mine_shaft::ladder_for(self, w, at, cargo, stages, reserved)?;
                 stages.push(Stage::timed(stand, Action::Break { pos: at, tool: Some(*tool) }, *ticks));
+                stages.extend(ladder);
+            }
+            Detail::MineSet { want } => super::mine_shaft::stage_set(self, w, at, *want, cargo, stages, reserved)?,
+            Detail::MineHaul { item, to, count } => {
+                super::mine_site::stage_haul(self, w, at, item, *count, *to, stages, reserved)?;
             }
             Detail::BlockOrder { kind, .. } => {
                 let JobKey::BlockOrder { order } = job.key else { return Err(Reason::Refused("not a block order".into())) };

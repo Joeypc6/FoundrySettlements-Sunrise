@@ -1124,6 +1124,9 @@ pub struct Camp {
     /// #515: mine zones (by corners) already reported as stopped, per hazard.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub mine_stops: std::collections::BTreeSet<(Pos, Pos, super::mine_hazard::Hazard)>,
+    /// #687: the chosen level, finds and stops of each mine building's shaft.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mine_sites: Vec<super::mine_site::SiteState>,
     /// #678: which missing items colonists may craft, and the stock they never use up.
     #[serde(default)]
     pub crafting: super::craft_permission::CraftRules,
@@ -1453,6 +1456,7 @@ impl Camp {
             wood: Default::default(),
             mining: Default::default(),
             mine_stops: Default::default(),
+            mine_sites: Vec::new(),
             crafting: Default::default(),
             furnace_orders: Vec::new(),
             machine_runs: Vec::new(),
@@ -4928,7 +4932,9 @@ impl Camp {
                     return Err(Reason::WaitingFor(item.clone()));
                 }
                 // Nobody is walled in: the block waits until the cell is free of colonists.
-                if self.colonists.iter().any(|c| w.colonist_pos(c.id).is_some_and(|p| in_cell(p, *pos))) {
+                // A ladder or a torch walls no one in, and a miner may need the ladder where it stands.
+                let walls = !matches!(block.as_str(), "minecraft:ladder" | "minecraft:torch");
+                if walls && self.colonists.iter().any(|c| w.colonist_pos(c.id).is_some_and(|p| in_cell(p, *pos))) {
                     return Err(Reason::Refused("someone stands there".into()));
                 }
                 if let Some(TaskKind::Job(JobKey::Sculpt { order })) = self.colonists[i].task.as_ref().map(|t| &t.kind) {
@@ -5012,6 +5018,7 @@ impl Camp {
                 res?;
                 if let Some(before) = before.as_deref().filter(|_| digging) {
                     super::infest::event::mined(self, *pos, before, now, w.peaceful());
+                    super::mine_shaft::dug(self, w, *pos, before);
                 }
                 if let (Some(TaskKind::Job(job)), Some(before)) = (self.colonists[i].task.as_ref().map(|t| t.kind.clone()), before) {
                     self.rubble_of(w, &job, *pos, &before);
@@ -5327,10 +5334,15 @@ impl Camp {
         super::dig_time::progress_per_tick(super::dig_time::break_rule(w, &block), held.as_deref(), &env)
     }
 
-    /// Puts in hand the `kind` tool that breaks `block`: a block order by its break rule, other digs by the ore tier.
+    /// Puts in hand the `kind` tool that breaks `block`: a block order and a mine building's cell by
+    /// the break rule, other digs by the ore tier.
     fn ready_break_tool(&mut self, i: usize, w: &mut dyn World, kind: ToolKind, block: Option<&str>) -> Result<String, Reason> {
         let id = self.colonists[i].id;
-        let ordered = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::BlockOrder { .. })));
+        let ordered = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
+            Some(TaskKind::Job(JobKey::BlockOrder { .. })) => true,
+            Some(TaskKind::Job(JobKey::Dig { pos })) => super::mine_shaft::dig_stand(self, w, *pos).is_some(),
+            _ => false,
+        };
         let tier = block.and_then(|b| {
             let tier = if ordered { super::dig_time::break_rule(w, b).drop_tier } else { super::ores::min_tool_tier(b) };
             tier.map(|t| (t, b))
@@ -5824,7 +5836,7 @@ impl Camp {
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
             // Miners and fellers unload only once every slot is taken.
-            Detail::Chop { .. } | Detail::Dig { .. } => w.cargo_free_slots(self.colonists[i].id) > 0,
+            Detail::Chop { .. } | Detail::Dig { .. } | Detail::MineSet { .. } => w.cargo_free_slots(self.colonists[i].id) > 0,
             // FILTH-FL4: scrubbing needs no free hands.
             Detail::Tidy { .. } => true,
             Detail::RepairPower { block, .. } => cargo.contains_key(block),
@@ -6924,7 +6936,10 @@ impl Camp {
         let stages: Vec<Stage> = cargo
             .iter()
             .filter_map(|(item, n)| {
-                let (dest, beat) = self.route_store(w, id, item, spare)?;
+                let (dest, beat) = match super::mine_site::unload_into(self, w, id, item) {
+                    Some(chest) => (chest, false),
+                    None => self.route_store(w, id, item, spare)?,
+                };
                 shorter.extend(beat.then_some(dest));
                 Some(Stage::new(dest, Action::Put { to: dest, face: Face::Up, item: item.clone(), count: *n }))
             })
@@ -7218,7 +7233,8 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Till => matches!(w.block(job.at).id(), Some("minecraft:dirt" | "minecraft:grass_block")),
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
         Detail::Revive => w.block(job.at).id() == Some(super::corpses::BLOCK),
-        Detail::Decorate { .. } | Detail::Furnish { .. } => w.block(job.at) == BlockView::Air,
+        Detail::Decorate { .. } | Detail::Furnish { .. } | Detail::MineSet { .. } => w.block(job.at) == BlockView::Air,
+        Detail::MineHaul { item, .. } => w.container(job.at).is_some_and(|c| c.get(item).is_some_and(|n| *n > 0)),
         Detail::Fish { .. } => w.block_id(job.at).as_deref() == Some("minecraft:water"),
         Detail::RepairPower { block, .. } => w.block(job.at).id() != Some(block.as_str()),
         Detail::ServiceConverter => w.block(job.at).id() == Some(super::rf_converter::RF_CONVERTER_BLOCK),
@@ -7246,6 +7262,8 @@ pub fn describe(job: &Job) -> Line {
         Detail::Chop { .. } => line!("job.foundry_settlements.chop", "Fell tree at %s", at(job.at)),
         Detail::Replant { sapling } => line!("job.foundry_settlements.plant", "Plant %s", Arg::item(sapling)),
         Detail::Dig { .. } => line!("job.foundry_settlements.dig", "Dig %s", at(job.at)),
+        Detail::MineSet { .. } => line!("job.foundry_settlements.mine_set", "Set up the mine at %s", at(job.at)),
+        Detail::MineHaul { item, .. } => line!("job.foundry_settlements.mine_haul", "Carry %s from the mine", Arg::item(item)),
         Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Break { expect }, .. } => line!("job.foundry_settlements.break_order", "Break %s at %s", Arg::item(expect), at(job.at)),
         Detail::BlockOrder { kind: super::jobs::BlockOrderKind::Place { item, .. }, .. } => line!("job.foundry_settlements.place_order", "Place %s at %s", Arg::item(item), at(job.at)),
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", Arg::item(ore)),

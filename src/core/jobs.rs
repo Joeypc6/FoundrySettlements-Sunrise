@@ -62,8 +62,12 @@ pub enum JobKey {
     Chop { pos: Pos },
     /// Plant a sapling where a felled tree stood.
     Replant { pos: Pos },
-    /// Dig out the block at `pos` in a mine zone.
+    /// Dig out the block at `pos` in a mine zone or a mine building's tunnels.
     Dig { pos: Pos },
+    /// #687: put up the ladder, frame or torch the mine plan wants at `pos`.
+    MineSet { pos: Pos },
+    /// #687: carry `item` from a mine building's chest to a stockpile.
+    MineHaul { chest: Pos, item: String },
     /// Load ore into a smelting station; take its ingots out.
     SmeltLoad { station: Pos },
     SmeltUnload { station: Pos },
@@ -193,7 +197,8 @@ impl JobKey {
             JobKey::Till { .. } | JobKey::Plant { .. } | JobKey::Harvest { .. } => Work::Farm,
             JobKey::CookLoad { .. } | JobKey::CookUnload { .. } => Work::Cook,
             JobKey::Chop { .. } | JobKey::Replant { .. } => Work::Lumber,
-            JobKey::Dig { .. } => Work::Mine,
+            JobKey::Dig { .. } | JobKey::MineSet { .. } => Work::Mine,
+            JobKey::MineHaul { .. } => Work::Haul,
             JobKey::SmeltLoad { .. } | JobKey::SmeltUnload { .. } | JobKey::Craft { .. } | JobKey::Fabricate { .. } => Work::Smith,
             JobKey::Defend { .. } | JobKey::Patrol { .. } | JobKey::ClearSite { .. } => Work::Guard,
             JobKey::Treat { .. } | JobKey::Revive { .. } => Work::Doctor,
@@ -354,6 +359,8 @@ pub enum Detail {
     BuildGolem { kind: super::mobs::GolemKind, pos: Pos },
     RepairPower { block: String, props: Vec<(String, String)>, clear_burnt: bool },
     ServiceConverter,
+    MineSet { want: super::mine_site::Want },
+    MineHaul { item: String, to: Pos, count: u32 },
 }
 
 /// One thing a colonist does where it stands.

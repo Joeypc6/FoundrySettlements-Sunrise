@@ -26,6 +26,7 @@ pub mod event_log;
 pub mod faction_demand;
 pub mod graveyard;
 pub mod hut;
+mod mine;
 pub mod ids;
 pub mod lane_c;
 pub mod layout;
