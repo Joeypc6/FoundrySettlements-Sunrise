@@ -36,8 +36,8 @@ Try-Cmd 'fill -8 100 -8 8 106 8 minecraft:air'
 Try-Cmd 'fill -8 99 -8 8 99 8 minecraft:stone'
 Go 0.5 100 -3.5 0 30
 Say 'foundry found Rf' | Out-Null
-# The multimeter draws from a charged LV battery in the inventory.
-Cmd 'give @s foundry_settlements:battery_lv[foundry_settlements:battery={eu:100000L,stamp:0L}]' | Out-Null
+# The multimeter draws from a charged LV battery in the inventory; not the held slot, which Meter overwrites.
+Cmd 'item replace entity @s hotbar.8 with foundry_settlements:battery_lv[foundry_settlements:battery={eu:100000L,stamp:0L}]' | Out-Null
 
 Cmd 'setblock -1 100 0 powah:furnator_starter' | Out-Null
 Cmd 'setblock 0 100 0 foundry_settlements:rf_converter[facing=east]' | Out-Null
