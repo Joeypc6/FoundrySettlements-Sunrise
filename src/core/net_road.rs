@@ -245,16 +245,20 @@ impl<'a> Ground<'a> {
         if self.ends.contains(&p) {
             return id.is_none_or(|id| !super::site::is_protected(&id, false));
         }
-        let above = up(p);
-        if self.parts.contains(&p)
-            || matches!(self.w.block(above), BlockView::Air | BlockView::Unloaded)
-        {
+        // Buried on every side: a slab or stair on a wall or a roof counts as road, its wall must not.
+        let bare = |d: Pos| {
+            matches!(
+                self.w.block(add(p, d)),
+                BlockView::Air | BlockView::Unloaded
+            )
+        };
+        if self.parts.contains(&p) || SIDES.into_iter().any(bare) {
             return false;
         }
         match id {
             Some(id) => is_ground(&id),
             // A hole under a road, dug and not yet filled.
-            None => self.camp.rt.road.roads.contains(&above),
+            None => self.camp.rt.road.roads.contains(&up(p)),
         }
     }
 }

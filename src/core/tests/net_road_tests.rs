@@ -126,6 +126,10 @@ fn a_cable_never_goes_through_what_is_built_or_not_the_colonys() {
     camp.add_order(planks(&[[0, 0, 0]]), at(10), 0, None)
         .unwrap();
     m.blocks.insert([12, 63, 0], BlockView::Air);
+    // A stone wall above ground with a slab on it, which makes its top a "road".
+    let wall = [16, 64, 0];
+    block(&mut m, wall, "minecraft:stone");
+    block(&mut m, [16, 65, 0], "minecraft:stone_slab");
     let ground = Ground::new(&camp, &m, &[]);
     assert!(ground.open(at(14)));
     for (x, why) in [
@@ -140,6 +144,7 @@ fn a_cable_never_goes_through_what_is_built_or_not_the_colonys() {
     ] {
         assert!(!ground.open(at(x)), "{why}");
     }
+    assert!(!ground.open(wall), "a wall with a slab on it");
     // Under a terminal the floor block itself gives way, but a container never does.
     let ground = Ground::new(&camp, &m, &[at(4), at(1)]);
     assert!(ground.open(at(4)));
