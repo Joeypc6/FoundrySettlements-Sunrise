@@ -118,6 +118,16 @@ impl Kind {
         }
     }
 
+    /// How much a wound here hurts: eyes, hands and the trunk feel it more.
+    pub fn pain_mult(self) -> f32 {
+        match self {
+            Kind::Eye => 1.5,
+            Kind::Hand => 1.3,
+            Kind::Finger | Kind::Torso | Kind::Stomach | Kind::Liver | Kind::Kidney => 1.2,
+            _ => 1.0,
+        }
+    }
+
     /// Limbs, digits and the head's outer parts: they drop off (go missing) when destroyed. Organs
     /// destroyed also go missing; only head, brain and torso at zero kill.
     pub fn is_extremity(self) -> bool {
@@ -1350,7 +1360,7 @@ impl Body {
             for i in &part.injuries {
                 let kind_mult = if i.kind == Damage::Burn { super::burns::BURN_PAIN_MULT } else { 1.0 };
                 let cracked = if i.cracked { CRACK_PAIN_MULT } else { 1.0 };
-                p += i.hp * 0.01 * kind_mult * cracked * i.pain_mult.unwrap_or(1.0) * if i.tended.is_some() { 0.5 } else { 1.0 };
+                p += i.hp * 0.01 * part.kind.pain_mult() * kind_mult * cracked * i.pain_mult.unwrap_or(1.0) * if i.tended.is_some() { 0.5 } else { 1.0 };
                 p += super::infection::PAIN * i.infection.map_or(0.0, |f| f.severity);
             }
         }

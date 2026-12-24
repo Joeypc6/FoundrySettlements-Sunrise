@@ -209,3 +209,18 @@ fn a_wound_saved_before_cracks_loads_whole() {
     assert!(!old.contains("cracked"));
     assert!(!serde_json::from_str::<body::Injury>(&old).unwrap().cracked);
 }
+
+#[test]
+fn a_wound_hurts_more_in_the_eye_hand_and_trunk_than_in_a_leg() {
+    let pain = |kind: Kind, side: Side| {
+        let mut body = Body::new();
+        let at = body.find(kind, side).unwrap();
+        body.parts[at].injuries.push(Injury::new(Damage::Blunt, 5.0, 0.0));
+        body.pain()
+    };
+    let leg = pain(Kind::Leg, Side::Left);
+    assert!(pain(Kind::Eye, Side::Left) > pain(Kind::Hand, Side::Left));
+    assert!(pain(Kind::Hand, Side::Left) > pain(Kind::Torso, Side::Center));
+    assert!(pain(Kind::Torso, Side::Center) > leg);
+    assert!((leg - 0.05).abs() < 1e-6);
+}
