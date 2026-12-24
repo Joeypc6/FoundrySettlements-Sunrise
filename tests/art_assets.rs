@@ -194,3 +194,17 @@ fn boss_remains_and_guano_are_complete() {
         );
     }
 }
+
+/// #360: the animal blocks and volatile oil have their models, shaded textures and names.
+#[test]
+fn oil_and_animal_blocks_are_complete() {
+    for name in [
+        "animal_bed",
+        "feed_trough",
+        "feeding_spot",
+        "animal_sleeping_spot",
+    ] {
+        block(name);
+    }
+    item("volatile_oil");
+}
