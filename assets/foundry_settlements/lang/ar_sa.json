@@ -5294,5 +5294,9 @@
   "status.foundry_settlements.why_research_needed": "يلزم بحث",
   "status.foundry_settlements.why_restricted": "منطقة محظورة",
   "status.foundry_settlements.why_target_changed": "تغيّر الهدف",
-  "status.foundry_settlements.why_too_many_orders": "أوامر كثيرة جدًا"
+  "status.foundry_settlements.why_too_many_orders": "أوامر كثيرة جدًا",
+  "ui.foundry_settlements.butcher_working": "يذبح الآن",
+  "ui.foundry_settlements.butcher_nearby": "المخزون قرب هذه الطاولة",
+  "ui.foundry_settlements.butcher_nearby_none": "لا لحم ولا جلد ولا عظام قرب هذه الطاولة.",
+  "message.foundry_settlements.debug_bills": "أوامر الجزّار: اللحم %s الحد %s، الجلود %s الهدف %s، العظام %s الهدف %s."
 }

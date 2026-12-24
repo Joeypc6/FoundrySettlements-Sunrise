@@ -5294,5 +5294,9 @@
   "status.foundry_settlements.why_research_needed": "Forschung nötig",
   "status.foundry_settlements.why_restricted": "gesperrt",
   "status.foundry_settlements.why_target_changed": "Ziel hat sich geändert",
-  "status.foundry_settlements.why_too_many_orders": "zu viele Aufträge"
+  "status.foundry_settlements.why_too_many_orders": "zu viele Aufträge",
+  "ui.foundry_settlements.butcher_working": "Schlachtet gerade",
+  "ui.foundry_settlements.butcher_nearby": "Vorrat nahe diesem Tisch",
+  "ui.foundry_settlements.butcher_nearby_none": "Kein Fleisch, Leder oder Knochen nahe diesem Tisch.",
+  "message.foundry_settlements.debug_bills": "Schlachtaufträge: Fleisch %s Grenze %s, Leder %s Ziel %s, Knochen %s Ziel %s."
 }

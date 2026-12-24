@@ -5294,5 +5294,9 @@
   "status.foundry_settlements.why_research_needed": "araştırma gerekli",
   "status.foundry_settlements.why_restricted": "yasak bölge",
   "status.foundry_settlements.why_target_changed": "hedef değişti",
-  "status.foundry_settlements.why_too_many_orders": "çok fazla emir"
+  "status.foundry_settlements.why_too_many_orders": "çok fazla emir",
+  "ui.foundry_settlements.butcher_working": "Şu anda kesiyor",
+  "ui.foundry_settlements.butcher_nearby": "Bu masanın yakınındaki stok",
+  "ui.foundry_settlements.butcher_nearby_none": "Bu masanın yakınında et, deri ya da kemik yok.",
+  "message.foundry_settlements.debug_bills": "Kesim listesi: et %s sınır %s, deri %s hedef %s, kemik %s hedef %s."
 }

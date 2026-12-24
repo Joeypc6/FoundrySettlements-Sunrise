@@ -5294,5 +5294,9 @@
   "status.foundry_settlements.why_research_needed": "research needed",
   "status.foundry_settlements.why_restricted": "restricted",
   "status.foundry_settlements.why_target_changed": "target changed",
-  "status.foundry_settlements.why_too_many_orders": "too many orders"
+  "status.foundry_settlements.why_too_many_orders": "too many orders",
+  "ui.foundry_settlements.butcher_working": "Butchering now",
+  "ui.foundry_settlements.butcher_nearby": "Stock near this table",
+  "ui.foundry_settlements.butcher_nearby_none": "No meat, hides or bones near this table.",
+  "message.foundry_settlements.debug_bills": "Butcher bills: meat %s limit %s, hides %s target %s, bones %s target %s."
 }
