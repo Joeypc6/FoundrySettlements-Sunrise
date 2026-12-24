@@ -47,7 +47,9 @@ Go 0.5 100 0.5 0 15
 Say 'foundry found Wounds' | Out-Null
 if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
 $ada = $Matches[1]
-$sel = "@e[type=foundry_settlements:colonist,name=$ada,limit=1]"
+# A tag, not the name: a downed colonist's name gets a suffix.
+Cmd "tag @e[type=foundry_settlements:colonist,name=$ada,limit=1] add art" | Out-Null
+$sel = '@e[type=foundry_settlements:colonist,tag=art,limit=1]'
 Cmd "data merge entity $sel {NoAI:1b}" | Out-Null
 Gore 'on'
 $cloth = 'wool_shirt', 'wool_trousers'
@@ -263,6 +265,7 @@ Try-Cmd 'item replace entity @s weapon.mainhand with minecraft:stick'
 Go 0.5 100 -7.5 0 30
 foreach ($n in 1..8) {
     Ctl look-at 0.39 100.45 -5.5 | Out-Null
+    Ctl wait 3 | Out-Null
     Ctl attack | Out-Null
     Ctl wait 25 | Out-Null
     $line = Say 'foundry debug wound show'
