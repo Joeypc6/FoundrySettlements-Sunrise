@@ -333,6 +333,10 @@ fn a_patient_in_a_dirty_room_is_tended_worse_and_in_a_sterile_one_better() {
             m.blocks.insert([5 + dx, 64, 5 + dz], stone());
         }
         if let Some(cleanliness) = cleanliness {
+            // A known, scanned building: the room stays while its blocks do not change.
+            camp.rt.rooms.extra.push(crate::core::rooms::Building { id: 1, bounds: ([4, 64, 4], [6, 65, 6]), hint: Hint::default() });
+            camp.rescan_rooms(&m);
+            camp.rt.rooms.rooms.clear();
             camp.rt.rooms.rooms.push(Room {
                 building: 1,
                 role: Role::Bedroom,

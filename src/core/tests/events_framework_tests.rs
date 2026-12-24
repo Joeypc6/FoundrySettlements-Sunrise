@@ -1324,6 +1324,7 @@ fn narrator_gaps(style: &str, n: usize) -> Vec<u64> {
     let mut gaps = Vec::new();
     for _ in 0..n * 20 {
         let (now, before) = (camp.trade.events.next_at, camp.trade.events.count);
+        world.time = now;
         camp.events_step(&mut world, now);
         if camp.trade.events.count > before {
             gaps.push(camp.trade.events.next_at - now);

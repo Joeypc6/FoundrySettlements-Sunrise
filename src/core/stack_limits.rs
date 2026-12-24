@@ -139,7 +139,7 @@ mod tests {
     fn a_data_packs_rows_win_over_the_bundled_table_and_only_lower_the_item() {
         let pack = r#"{"minecraft:oak_planks": 16, "minecraft:stone": 500, "minecraft:dirt": 32, "a:bad": -1}"#;
         let (limits, problems) = StackLimits::from_files([("zz_pack", "mine", pack), ("foundry_settlements", "default", BUNDLED)]);
-        assert_eq!(problems, ["zz_pack:mine: a:bad: needs a namespaced item id and a size of at least 1"]);
+        assert_eq!(problems, ["zz_pack:mine: a:bad: needs a namespaced item id or #tag and a size of at least 1"]);
         assert_eq!(limits.cap("minecraft:oak_planks", 75, |_| false), 16);
         assert_eq!(limits.cap("minecraft:dirt", 64, |_| false), 32);
         assert_eq!(limits.cap("minecraft:stone", 75, |_| false), 75, "a pack cannot raise a stack after startup");
