@@ -133,6 +133,30 @@ function Gait-Shots([string] $n, [string] $label) {
     Say "foundry release $n" | Out-Null
 }
 
+# A healthy colonist walks beside the hurt one; the game is held for each moment and pictured from the side and from behind.
+function Walk-Frames([string] $well, [string] $hurt, [string] $label) {
+    Fed $well
+    Fed $hurt
+    Cmd "tp $(Sel $well) -11 100 4" | Out-Null
+    Cmd "tp $(Sel $hurt) -8 100 7" | Out-Null
+    Go -6 100 13 180 10
+    Say "foundry move $well 12 100 4" | Out-Null
+    Say "foundry move $hurt 12 100 7" | Out-Null
+    Ctl wait 10 | Out-Null
+    foreach ($frame in 1..3) {
+        Ctl wait 7 | Out-Null
+        Cmd 'tick freeze' | Out-Null
+        $w = Pos-Of $well; $h = Pos-Of $hurt
+        Go (($w[0] + $h[0]) / 2) 100 13 180 10
+        Evidence-Shot "4-$label-$frame-side"
+        Go ([math]::Min($w[0], $h[0]) - 5) 100 5.5 -90 10
+        Evidence-Shot "4-$label-$frame-behind"
+        Cmd 'tick unfreeze' | Out-Null
+    }
+    Say "foundry release $well" | Out-Null
+    Say "foundry release $hurt" | Out-Null
+}
+
 foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'difficulty easy', 'gamemode creative', 'effect give @s minecraft:instant_health 1 4') { Try-Cmd $c }
 Cmd 'tp @s 0 101 0' | Out-Null
 Ctl wait 40 | Out-Null
@@ -142,6 +166,18 @@ Go 0.5 100 0.5 0 15
 Say 'foundry found Limbs' | Out-Null
 Say 'foundry learn outpost' | Out-Null
 Cmd 'effect give @s minecraft:resistance 600 4 true' | Out-Null
+
+# LEGS_PART=walk: only the look of the limp and the hop.
+if ($env:LEGS_PART -eq 'walk') {
+    $well = Recruit
+    $hurt = Recruit
+    Say "foundry body hit $hurt stab 18 left_leg" | Out-Null
+    Walk-Frames $well $hurt 'limp'
+    Say "foundry body set $hurt left_leg missing" | Out-Null
+    Walk-Frames $well $hurt 'hop'
+    $ok = $true
+    return
+}
 
 # 1. Hands: a full pack, so what a broken arm drops lies on the ground. Nobody else is there to pick it up.
 $b = Recruit
