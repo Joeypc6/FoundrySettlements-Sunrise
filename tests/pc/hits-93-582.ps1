@@ -54,6 +54,22 @@ function Shoot-Crossbow([double[]] $at, [double] $west, [double] $up) {
     Ctl mouse right up | Out-Null
     Ctl wait 20 | Out-Null
 }
+# Spawns a probe raider alone: a killed one stays a second, and a selector would then pick either of the two.
+function New-Raider([string] $role) {
+    Try-Cmd 'kill @e[tag=foundry_raid_probe]'
+    $gone = Wait-Until {
+        try { Cmd 'execute if entity @e[tag=foundry_raid_probe]' | Out-Null; $false } catch {
+            if ("$_" -notmatch 'Test failed') { throw }
+            $true
+        }
+    } 100 10
+    if (-not $gone) { throw 'An earlier probe raider is still there' }
+    Note (Say "foundry debug raider barbarian $role")
+    Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
+    Try-Cmd "attribute $foe minecraft:max_health base set 1000"
+    Try-Cmd "data merge entity $foe {Health:1000f}"
+}
+$foe = '@e[tag=foundry_raid_probe,limit=1]'
 function Heal([string] $n) {
     Say "foundry body heal $n" | Out-Null
     Try-Cmd "effect give $(Sel $n) minecraft:instant_health 1 10 true"
@@ -167,11 +183,7 @@ Cmd "tp $(Sel $ada) -15 100 -15" | Out-Null
 
 # 4. A raider archer whose arm is hacked useless drops its bow. The probe's own death drop is an emerald, so a bow on
 # the ground was dropped alive.
-Note (Say 'foundry debug raider barbarian archer')
-$foe = '@e[tag=foundry_raid_probe,limit=1]'
-Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
-Try-Cmd "attribute $foe minecraft:max_health base set 1000"
-Try-Cmd "data merge entity $foe {Health:1000f}"
+New-Raider 'archer'
 Cmd "tp $foe 0.5 100 4.5 180 0" | Out-Null
 Hold 'minecraft:iron_axe'
 Ctl wait 20 | Out-Null
@@ -214,10 +226,7 @@ foreach ($level in 1, 10) {
     Say "foundry priority $who guard 1" | Out-Null
     Say "foundry needs $who 100 100" | Out-Null
     Try-Cmd "item replace entity $(Sel $who) weapon.mainhand with minecraft:wooden_sword"
-    Say 'foundry debug raider barbarian melee' | Out-Null
-    Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
-    Try-Cmd "attribute $foe minecraft:max_health base set 1000"
-    Try-Cmd "data merge entity $foe {Health:1000f}"
+    New-Raider 'melee'
     Cmd "tp $foe 0.5 100 8.5 180 0" | Out-Null
     Cmd "tp $(Sel $who) 0.5 100 6.5" | Out-Null
     Go 6.5 102 4.5 40 20
@@ -227,7 +236,7 @@ foreach ($level in 1, 10) {
     $share[$level] = if ($all.Count) { $vital / $all.Count } else { -1 }
     Note ("aim level {0}: {1} blows, {2} on head, neck or torso" -f $level, $all.Count, $vital)
     Shot "aim-$level"
-    Try-Cmd "kill $foe"
+    Try-Cmd 'kill @e[tag=foundry_raid_probe]'
     Cmd "tp $(Sel $who) -15 100 -15" | Out-Null
     Say "foundry move $who -15 100 -15" | Out-Null
 }
