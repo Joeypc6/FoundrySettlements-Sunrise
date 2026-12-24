@@ -402,9 +402,15 @@ pub(super) fn siege_tick(camp: &mut Camp, w: &mut dyn World) {
             w.raid_bar_remove(key);
         }
         camp.rt.pvp.battle = SiegeRt::default();
+        raid_run::put_back(w, &mut camp.pvp.camp_fires);
         return;
     };
     let now = w.time();
+    if siege.preparing && camp.pvp.camp_fires.is_empty() {
+        let at = raids::floor_near(w, siege.approach, 2, 16).unwrap_or(siege.approach);
+        let mut rng = Rng::new(siege.started ^ (at[0] as u64).rotate_left(21) ^ at[2] as u64);
+        camp.pvp.camp_fires = raid_run::light_fires(w, at, siege.initial, &mut rng).1;
+    }
     let mut rt = std::mem::take(&mut camp.rt.pvp.battle);
     let key = (camp.center, siege.started);
     if rt.bar != Some(key) || now % 20 == 0 {

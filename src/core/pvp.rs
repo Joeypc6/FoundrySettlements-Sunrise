@@ -38,6 +38,8 @@ pub struct ColonyPvpState {
     /// Captives this colony holds for others.
     pub held: Vec<HeldCaptive>,
     pub last_held_number: u32,
+    /// What a party's camp fires replaced on this colony's edge.
+    pub camp_fires: Vec<raids::Replaced>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

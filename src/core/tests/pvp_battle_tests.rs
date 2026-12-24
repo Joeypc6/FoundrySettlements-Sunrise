@@ -274,8 +274,13 @@ fn the_defender_sees_a_raid_until_the_party_leaves() {
         "status.foundry_settlements.sheltering"
     );
 
+    m.raid.on = true;
     camp_tick(&mut camps[1], &mut m);
     assert_eq!(m.raid.bars.len(), 1);
+    let fire = camps[1].pvp.camp_fires[0].pos;
+    assert_eq!(m.block(fire).id(), Some("minecraft:campfire"));
+    let saved: Camp = serde_json::from_str(&serde_json::to_string(&camps[1]).unwrap()).unwrap();
+    assert_eq!(saved.pvp.camp_fires, camps[1].pvp.camp_fires);
     // That horn told of the arrival; the next one tells of the attack.
     m.raid.horns.clear();
     camp_tick(&mut camps[1], &mut m);
@@ -297,6 +302,8 @@ fn the_defender_sees_a_raid_until_the_party_leaves() {
     brief_at(&mut camps, &mut m, ready + 20);
     camp_tick(&mut camps[1], &mut m);
     assert!(m.raid.bars.is_empty());
+    assert!(camps[1].pvp.camp_fires.is_empty());
+    assert_eq!(m.block(fire), BlockView::Air);
     assert!(!camps[1].under_attack());
 }
 
