@@ -1,0 +1,36 @@
+{
+  "order": 300,
+  "title_key": "tutorial.foundry_settlements.jobs.title",
+  "steps": [
+    {
+      "id": "hire",
+      "title_key": "tutorial.foundry_settlements.jobs.hire.title",
+      "text_key": "tutorial.foundry_settlements.jobs.hire.text",
+      "guide": "hiring",
+      "done_when": {
+        "type": "workers",
+        "n": 1
+      }
+    },
+    {
+      "id": "priorities",
+      "title_key": "tutorial.foundry_settlements.jobs.priorities.title",
+      "text_key": "tutorial.foundry_settlements.jobs.priorities.text",
+      "guide": "professions",
+      "done_when": {
+        "type": "did",
+        "action": "change_priority"
+      }
+    },
+    {
+      "id": "idle",
+      "title_key": "tutorial.foundry_settlements.jobs.idle.title",
+      "text_key": "tutorial.foundry_settlements.jobs.idle.text",
+      "guide": "people",
+      "done_when": {
+        "type": "opened",
+        "tab": "foundry:colony/activity"
+      }
+    }
+  ]
+}

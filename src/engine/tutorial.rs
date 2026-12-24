@@ -318,6 +318,10 @@ pub fn opening(host: &mut dyn ServerHost, player: PlayerRef, screen: Screen) {
 
 /// A window was shown to `player`.
 pub fn opened(state: &mut State, player: u128, screen: Screen) {
+    // The factions window has no tab in the registry.
+    if matches!(screen, Screen::Factions { .. }) {
+        note_in(state, player, Deed::Did(Action::ViewFactions));
+    }
     let Some(shown) = registry::tab_of_screen(screen) else {
         return;
     };

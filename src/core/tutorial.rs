@@ -21,6 +21,7 @@ pub enum Action {
     ChangePriority,
     ViewResearch,
     Trade,
+    ViewFactions,
 }
 
 /// One thing to remember about a player.
@@ -118,6 +119,14 @@ pub enum Condition {
         n: u32,
     },
     Animals {
+        n: u32,
+    },
+    /// Beds kept for the sick.
+    HospitalBeds {
+        n: u32,
+    },
+    /// Game tables and rings colonists relax at.
+    Venues {
         n: u32,
     },
     /// The colonists' average mood.
@@ -577,6 +586,8 @@ impl Facts<'_> {
                 *n,
             ),
             Condition::Animals { n } => enough(camp.herd.len(), *n),
+            Condition::HospitalBeds { n } => enough(camp.hospital_beds().len(), *n),
+            Condition::Venues { n } => enough(camp.rt.grounds.venues.len(), *n),
             Condition::Mood { at_least } => {
                 let (sum, count) = free().fold((0i64, 0i64), |(sum, count), c| {
                     (sum + i64::from(c.mood), count + 1)

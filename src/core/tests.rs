@@ -5144,6 +5144,8 @@ mod diet_tests;
 mod overview_tests;
 mod quality_stack_tests;
 mod event_tick_tests;
+#[path = "tests/tutorial_mock_tests.rs"]
+mod tutorial_mock_tests;
 
 #[test]
 fn taint_stays_with_its_quality() {
