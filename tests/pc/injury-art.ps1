@@ -139,6 +139,13 @@ $line = Looks
 $checks['#221 healed cuts leave a scar'] = $line -match 'Torso Scar(,|;)' -and $line -notmatch 'Cut|Bleeding'
 Both-Sides '32-scars'
 
+# #221: a neck wound. The hand stays up until the walk has died away, so it is read standing still.
+Fresh @()
+Hurt 'cut' 6 'neck'
+$checks['#221 a neck cut is listed on the neck'] = (Marks (Looks)) -match 'Neck (Cut|Bleeding)'
+Ctl wait 240 | Out-Null
+Both-Sides '33-neck-at-rest'
+
 # #222: burns, skin and clothing, then their scars.
 Fresh @()
 foreach ($p in 'torso', 'left_arm', 'head') { Hurt 'burn' 2 $p }
@@ -245,6 +252,8 @@ $line = Animal 'cow' 2 '77-cow-scars' @('scar torso', 'burn_scar rear_left_leg')
 $checks['scars on a cow'] = $line -match 'Scar'
 $line = Animal 'cow' 6 '78-cow-lame' @('lame front_left_leg')
 $checks['#219 a hurt leg makes a cow limp'] = (Limp $line) -gt 0
+$line = Animal 'cow' 10 '78b-cow-neck' @('deep_cut neck')
+$checks['#221 a neck cut on a cow'] = $line -match 'neck Cut'
 Try-Cmd 'item replace entity @s weapon.mainhand with minecraft:wheat'
 Go 14.5 100 16.5 60 15
 Cmd 'data merge entity @e[tag=78-cow-lame,limit=1] {NoAI:0b}' | Out-Null
@@ -282,6 +291,11 @@ $line = Say 'foundry debug wound show'
 $checks['a raider shows its wounds'] = $health -lt 40 -and $line -match '(Bleeding|Cut)' -and (Bleed $line) -gt 0
 Ctl wait 25 | Out-Null
 Evidence-Shot '82-raider-wounds'
+Go 3 100 -5.5 90 15
+Evidence-Shot '82-raider-wounds-right-side'
+Go 0.5 100 -3.2 180 15
+Evidence-Shot '82-raider-wounds-back'
+Go 0.5 100 -7.8 0 15
 # A fresh raider for the limp, so no bite can have caused it.
 Try-Cmd "kill $foe"
 Ctl wait 25 | Out-Null
