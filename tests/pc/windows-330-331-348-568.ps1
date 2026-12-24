@@ -22,7 +22,10 @@ function No-Button([string] $answer, [string] $button) { $answer -match "has no 
 function Screen-Name { "$((Ctl screen | ConvertFrom-Json).screen)" }
 function Gui-Size { (Ctl ui | ConvertFrom-Json).gui_size -join 'x' }
 function Close-Screen { Ctl close | Out-Null; Ctl wait 10 | Out-Null }
-function Close-All { foreach ($i in 1..4) { if ((Screen-Name) -eq 'playing') { return }; Close-Screen } }
+# A real mouse press on a drawn window, at GUI pixels of the 640x360 window.
+function Click-At([int] $x, [int] $y) { Note "click $x $y"; Ctl click-at $x $y | Out-Null; Ctl wait 20 | Out-Null }
+# Sleeps, not tick waits: the options screens pause the game.
+function Close-All { foreach ($i in 1..6) { if ((Screen-Name) -eq 'playing') { return }; Ctl close | Out-Null; Ctl sleep 0.5 } }
 function Open-At([int] $x, [int] $y, [int] $z) { Ctl interact $x $y $z | Out-Null; Ctl wait 20 | Out-Null }
 function Inventory-Data { (Cmd 'data get entity @s Inventory').chat -join ' ' }
 function Held([string] $id) { ([regex]::Matches((Inventory-Data), [regex]::Escape("`"$id`""))).Count }
@@ -40,17 +43,17 @@ function Click-Widget([string] $label) {
     $widget = Widgets | Where-Object { "$($_.label)" -like $label } | Select-Object -First 1
     if (-not $widget) { throw "No widget '$label': $((Widgets).label -join ', ')" }
     Ctl click $widget.id | Out-Null
-    Ctl wait 20 | Out-Null
+    Ctl sleep 1
 }
 # Options > Mods > this mod > Config, then the "Always show zones" switch; returns its label before and after.
 function Switch-Always-Show {
     Ctl options mods | Out-Null
-    Ctl wait 20 | Out-Null
+    Ctl sleep 1
     $search = Widgets | Where-Object { $_.kind -eq 'field' } | Select-Object -First 1
     if (-not $search) { throw 'No search box on the Mods screen' }
     Ctl click $search.id | Out-Null
     Ctl type 'Foundry Settlements' | Out-Null
-    Ctl wait 20 | Out-Null
+    Ctl sleep 1
     Click-Widget 'Config'
     $label = { "$((Widgets | Where-Object { "$($_.label)" -like 'Always show zones*' } | Select-Object -First 1).label)" }
     $before = & $label
@@ -71,7 +74,9 @@ function Scale-Shots([string] $label) {
     Ctl wait 10 | Out-Null
 }
 # A failure in one group is recorded and the others still run.
+# WINDOWS_PART (e.g. "330,331") runs only those groups, for a run that would not fit ten minutes.
 function Run-Group([string] $name, [scriptblock] $body) {
+    if ($env:WINDOWS_PART -and $name -notin "$env:WINDOWS_PART".Split(',')) { return }
     try { & $body }
     catch {
         Note "group ${name}: $_"
@@ -134,10 +139,13 @@ Run-Group '330' {
     Close-Screen
     Ctl wait 20 | Out-Null
     Evidence-Shot 'look-330-overlay-layers-zone-and-work-spot-names'
-    # Selecting a zone by clicking it: aim at the stockpile floor and left-click.
+    # Selecting a zone by clicking it: aim inside the stockpile's box and left-click.
     Go -4.5 101 -8 0 30
     Ctl wait 20 | Out-Null
-    Ctl look-at -5 99 -5 | Out-Null
+    Ctl look-at -4.5 100.5 -4.5 | Out-Null
+    Ctl wait 10 | Out-Null
+    # The zone looked into is outlined white.
+    Evidence-Shot 'look-330-aimed-zone-outlined'
     Ctl mouse left click | Out-Null
     Ctl wait 20 | Out-Null
     $screen = Screen-Name
@@ -182,13 +190,14 @@ Run-Group '331' {
     $checks['331 right-click opens the table window'] = $ownWindow
     Evidence-Shot 'look-331-idle-hint-and-nearby-stock'
     Note "bills before: $(Bills)"
-    Press 'ButcherBill' 1 | Out-Null
+    # The meat limit button by mouse; the stock bill sits below the scroll, so it is pressed by command.
+    Click-At 443 233
     Press 'ButcherStockBill' 0 | Out-Null
     $checks['331 table clicks change the bills on the server'] = (Bills) -eq 'Butcher bills: meat 1 limit 32, hides 1 target 32, bones 0 target 32.'
     Close-Screen
     Open-At 0 100 4
     Evidence-Shot 'look-331-reopened-shows-limit-32'
-    Press 'ButcherBill' 1 | Out-Null
+    Click-At 443 233
     $kept = Bills
     $checks['331 a changed limit survives closing and reopening'] = $kept -eq 'Butcher bills: meat 1 limit 64, hides 1 target 32, bones 0 target 32.'
 
@@ -253,6 +262,15 @@ Run-Group '331' {
         Ctl wait 40 | Out-Null
     }
     $checks['331 colonists butcher and store the meat'] = (Chest-Data).Contains('"minecraft:beef"')
+    # The rows under the bills: hides, bones and what is stored near the table.
+    Go 0.5 100 1.5 0 30
+    Open-At 0 100 4
+    foreach ($page in 1, 2) {
+        Ctl scroll-at 320 200 -4 | Out-Null
+        Ctl wait 10 | Out-Null
+        Evidence-Shot "look-331-scrolled-$page"
+    }
+    Close-Screen
 }
 
 # #348: a dead colonist's body gives one thing, then the rest, each once, and is then empty.
@@ -275,13 +293,13 @@ Run-Group '348' {
     Open-At $body[0] $body[1] $body[2]
     Scale-Shots '348-loot'
     $checks['348 the player holds nothing before looting'] = (Stacks) -eq 0
-    Press 'CorpseTake' 0 | Out-Null
+    Click-At 456 213
     # Which thing is listed first is not assumed: the sword and the shield cannot both have moved with one stack.
     $checks['348 take one moves exactly one stack'] = (Stacks) -eq 1
     Evidence-Shot 'look-348-after-take-one'
     Close-Screen
     Open-At $body[0] $body[1] $body[2]
-    Press 'CorpseTakeAll' | Out-Null
+    Click-At 240 173
     $moved = Stacks
     $checks['348 take all moves the rest, each once'] = $moved -ge 2 -and (Held 'minecraft:iron_sword') -eq 1 -and (Held 'minecraft:shield') -eq 1
     Evidence-Shot 'look-348-after-take-all'
@@ -315,7 +333,7 @@ Run-Group '568' {
     Ctl wait 20 | Out-Null
     Scale-Shots '568-queue-strip'
     $size = Gui-Size
-    $checks['568 the window is 640x360 GUI pixels for the clicks'] = $size -eq '640x360'
+    $checks['568 the window is 640x360 GUI pixels for the clicks'] = $size -match '^640(\.0)?x360(\.0)?$'
     # The second note of the strip at the window's top: Metallurgy.
     Ctl click-at 145 62 | Out-Null
     Ctl wait 100 | Out-Null
@@ -325,9 +343,12 @@ Run-Group '568' {
     $checks['568 a click on the queue strip removes that topic only'] = $removed
     Evidence-Shot 'look-568-queue-after-removal'
     # Pan the map away, search, and Shift-click the card that Enter brought to the middle.
-    Ctl drag-at 100 200 500 300 | Out-Null
+    # The drag starts between cards: a press on a card opens its detail panel over the search box.
+    Ctl drag-at 178 125 578 225 | Out-Null
     Ctl wait 20 | Out-Null
     Ctl click-at 574 62 | Out-Null
+    Ctl wait 10 | Out-Null
+    Evidence-Shot 'look-568-search-focused'
     Ctl type Metallurgy | Out-Null
     Ctl wait 20 | Out-Null
     Evidence-Shot 'look-568-search-fades-others'
@@ -342,6 +363,13 @@ Run-Group '568' {
     Note $status
     $checks['568 search finds the topic and Shift-click queues it'] = $removed -and $status -match 'In the queue: Metallurgy'
     Evidence-Shot 'look-568-after-shift-click'
+    Close-All
+    # A topic's note: its text keeps clear of the note's frame.
+    Say 'foundry menu research' | Out-Null
+    Ctl wait 20 | Out-Null
+    Click-At 110 40
+    Click-At 105 195
+    Evidence-Shot 'look-568-detail-note'
     Close-All
 }
 
