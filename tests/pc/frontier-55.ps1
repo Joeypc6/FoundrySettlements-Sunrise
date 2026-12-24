@@ -14,11 +14,8 @@ function Expect([string[]] $names) { foreach ($n in $names) { $checks[$n] = $fal
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Screen-Name { (Ctl screen | ConvertFrom-Json).screen }
-function Close-Screen {
-    Ctl close | Out-Null
-    Ctl wait 10 | Out-Null
-    if ((Screen-Name) -ne 'playing') { Ctl key esc tap | Out-Null; Ctl wait 10 | Out-Null }
-}
+# Sleeps, not tick waits: the settings page pauses the game.
+function Close-Screen { foreach ($i in 1..6) { if ((Screen-Name) -eq 'playing') { return }; Ctl close | Out-Null; Ctl sleep 0.5 } }
 function World-Map([string] $label) {
     Cmd 'frontier map' | Out-Null
     Ctl wait 40 | Out-Null
@@ -179,7 +176,7 @@ if ($want -eq 'off') {
         Evidence-Shot 'map-e-mini'
         World-Map 'map-e-world'
         Cmd 'frontier settings' | Out-Null
-        Ctl wait 20 | Out-Null
+        Ctl sleep 1 | Out-Null
         $open = (Screen-Name) -ne 'playing'
         Evidence-Shot 'map-e-settings'
         Close-Screen
