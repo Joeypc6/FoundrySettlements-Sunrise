@@ -191,6 +191,7 @@ foreach ($case in @('head', 'Head'), @('neck', 'Neck'), @('torso', 'Belly'), @('
     Cmd "tp $sel 0.5 100 9.5 180 0" | Out-Null
     Say "foundry move $ada 0 100 4" | Out-Null
     foreach ($n in 1..2) { Ctl wait 10 | Out-Null; Evidence-Shot "60-holds-$($case[0])-$n" }
+    Go 0.5 100 1.2 0 15
     Cmd "tp $sel 0.5 100 3.5 0 0" | Out-Null
     Say "foundry move $ada 0 100 12" | Out-Null
     Ctl wait 10 | Out-Null
