@@ -2837,6 +2837,9 @@ pub fn all() -> Vec<CommandRegistration> {
                     lines.push(tr!("message.foundry_settlements.research_active", "Researching %s: %s units left", name, a.units_left));
                 }
                 for n in rt::FOUNDRY_NODES {
+                    if tree.node(n.id).is_some_and(|node| rt::hidden(camp, node)) {
+                        continue;
+                    }
                     let state = if camp.research.done.contains(n.id) {
                         tr!("message.foundry_settlements.research_done", "done")
                     } else if let Some(why) = tree.node(n.id).and_then(|node| rt::blocked(camp, node)) {
@@ -2847,8 +2850,8 @@ pub fn all() -> Vec<CommandRegistration> {
                     lines.push(trx!("message.foundry_settlements.research_row", "%s: %s - %s", lit(n.name), lit(n.blurb), state));
                 }
                 for b in rt::visible_branches(camp) {
-                    let total = tree.in_branch(&b.id).count();
-                    let done = tree.in_branch(&b.id).filter(|n| camp.research.done.contains(&n.id)).count();
+                    let total = tree.in_branch(&b.id).filter(|n| !rt::hidden(camp, n)).count();
+                    let done = tree.in_branch(&b.id).filter(|n| !rt::hidden(camp, n) && camp.research.done.contains(&n.id)).count();
                     lines.push(tr!("message.foundry_settlements.research_branch", "%s: %s of %s researched", b.name.as_str(), done, total));
                 }
                 lines

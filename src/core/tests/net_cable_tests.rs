@@ -1,8 +1,9 @@
-//! NET6/NET9: the infrastructure cable's runs and reports, and its repair orders.
+//! NET5/NET6/NET9: the infrastructure cable's runs and reports, its repair orders, and the networked colony research.
 
 use super::*;
 use crate::core::net_cable::{self, CABLE_BLOCK, REPORT_PERIOD};
 use crate::core::power::{BreakBy, PowerGrid, PowerNode, PowerRepairKind};
+use crate::core::research_tree::{self as rt, NETWORKED_COLONY};
 use crate::core::rules::Rules;
 
 const LINE: [Pos; 3] = [[12, 64, 10], [13, 64, 10], [14, 64, 10]];
@@ -184,6 +185,83 @@ fn an_order_that_cannot_be_carried_out_makes_no_job() {
     camp.sync_power_with_rules(&grid, &Rules::default());
     camp.plan(&m);
     assert_eq!(repair_jobs(&camp), 0, "the cable is back");
+}
+
+/// A camp with all the networked colony needs except AE2.
+fn researching_camp() -> (Camp, Mock) {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.workplaces.push(Workplace {
+        id: 90,
+        work: Work::Research,
+        tier: 3,
+        origin: [40, 64, 0],
+        rot: 0,
+        station: [40, 64, 0],
+        upgrading: None,
+        style: None,
+        building: "university".to_owned(),
+    });
+    camp.research.grant("foundry/logistics");
+    camp.research.grant("foundry/masonry");
+    let stock = m.containers.get_mut(&STOCK).unwrap();
+    stock.insert("ae2:controller".into(), 1);
+    stock.insert("ae2:fluix_crystal".into(), 16);
+    (camp, m)
+}
+
+#[test]
+fn the_networked_colony_is_neither_listed_nor_startable_without_ae2() {
+    let (mut camp, mut m) = researching_camp();
+    let node = rt::find(NETWORKED_COLONY).unwrap();
+    assert!(rt::hidden(&camp, node));
+    assert_eq!(
+        rt::start(&mut camp, &mut m, NETWORKED_COLONY, 0)
+            .unwrap_err()
+            .to_english(),
+        "Needs the AE2 mod"
+    );
+    assert_eq!(
+        crate::core::research_queue::add(&mut camp, NETWORKED_COLONY)
+            .unwrap_err()
+            .to_english(),
+        "Needs the AE2 mod"
+    );
+    assert_eq!(
+        m.containers[&STOCK].get("ae2:controller"),
+        Some(&1),
+        "nothing was paid"
+    );
+
+    camp.rt.ae2 = true;
+    assert!(!rt::hidden(&camp, node));
+    rt::start(&mut camp, &mut m, NETWORKED_COLONY, 0).unwrap();
+    assert!(!rt::networked_unlocked(&camp), "still running");
+
+    // AE2 removed while it runs: it stays listed for cancelling and makes no progress.
+    camp.rt.ae2 = false;
+    assert!(!rt::hidden(&camp, node));
+    assert!(rt::advance(&mut camp, 4, u32::MAX).is_empty());
+    camp.rt.ae2 = true;
+    assert_eq!(
+        rt::advance(&mut camp, 4, u32::MAX),
+        vec![NETWORKED_COLONY.to_owned()]
+    );
+}
+
+#[test]
+fn a_finished_networked_colony_survives_ae2_leaving_and_returning() {
+    let (mut camp, _) = researching_camp();
+    camp.research.grant(NETWORKED_COLONY);
+    camp.rt.ae2 = true;
+    assert!(rt::networked_unlocked(&camp));
+    // Saved and loaded in a game without AE2, then in one with it again.
+    let mut camp: Camp = serde_json::from_str(&serde_json::to_string(&camp).unwrap()).unwrap();
+    assert!(!rt::networked_unlocked(&camp));
+    assert!(rt::hidden(&camp, rt::find(NETWORKED_COLONY).unwrap()));
+    camp.rt.ae2 = true;
+    assert!(rt::networked_unlocked(&camp));
 }
 
 #[test]
