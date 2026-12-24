@@ -104,7 +104,7 @@ Evidence-Shot '34-alarm-over'
 # The pinned engine keeps the Extras dynamic lights switch on the Video+ screen, Quality tab.
 function Widgets($pattern) { @((Ctl ui | ConvertFrom-Json).widgets | Where-Object { $_.label -match $pattern }) }
 function Press($pattern) {
-    $found = Widgets $pattern
+    $found = @(Widgets $pattern)
     if ($found.Count -ne 1) { throw "No single '$pattern' button: $(Ctl ui)" }
     Ctl click $found[0].id | Out-Null
     Ctl sleep 1 | Out-Null
@@ -114,9 +114,9 @@ function Extras-Toggle {
     Ctl sleep 1 | Out-Null
     Press '^Video\+'
     Press '^Quality$'
-    for ($i = 0; $i -lt 12 -and (Widgets '^Dynamic Lights').Count -eq 0; $i++) { Ctl scroll-at 320 180 -2 | Out-Null; Ctl sleep 1 | Out-Null }
+    for ($i = 0; $i -lt 12 -and @(Widgets '^Dynamic Lights').Count -eq 0; $i++) { Ctl scroll-at 320 180 -2 | Out-Null; Ctl sleep 1 | Out-Null }
     Press '^Dynamic Lights'
-    $label = (Widgets '^Dynamic Lights')[0].label
+    $label = @(Widgets '^Dynamic Lights')[0].label
     Shot "38-video-plus-$($label -replace '.*: ', '')"
     for ($i = 0; $i -lt 5 -and (Ctl ui | ConvertFrom-Json).screen -ne 'playing'; $i++) { Ctl close | Out-Null; Ctl sleep 1 | Out-Null }
     Ctl wait 20 | Out-Null
