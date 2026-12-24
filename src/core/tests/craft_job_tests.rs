@@ -128,6 +128,23 @@ fn two_colonists_share_a_tree() {
     assert_eq!(total(&m, "test:ore") + total(&m, "test:plate"), 0);
 }
 
+/// Ticks until the ordered gear is in stock.
+fn ticks_for_gear(rows: std::sync::Arc<materials::MaterialData>) -> u64 {
+    let (mut m, mut camp) = setup(1);
+    m.material_rows = rows;
+    camp.request_craft_job(&m, "test:gear", 1, Requester::Player(1)).unwrap();
+    let start = m.time;
+    assert!(run(&mut camp, &mut m, 6000, |c, m| c.craft_jobs.is_empty() && in_stock(m, "test:gear") == 1));
+    m.time - start
+}
+
+#[test]
+fn an_ordered_craft_takes_longer_with_a_slow_material() {
+    let plain = ticks_for_gear(Default::default());
+    let slow = ticks_for_gear(super::material_data_tests::mythril(&["test:ore", "test:plate"], &[]));
+    assert!(slow >= plain + 20, "{plain} {slow}");
+}
+
 fn publish(m: &mut Mock, recipes: Vec<GraphRecipe>) {
     let graph = RecipeGraph {
         generation: 1,

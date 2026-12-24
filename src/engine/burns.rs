@@ -347,7 +347,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
                         camp.colonists
                             .iter()
                             .filter(|c| c.prisoner.is_none() && !c.sick && (c.hired == Some(Work::Doctor) || c.priorities.get(Work::Doctor).is_some()))
-                            .max_by_key(|c| c.skill(Work::Doctor))
+                            // A doctor who carries medicine goes before a better one with bare hands.
+                            .max_by_key(|c| (state.cargo.get(&c.uuid).is_some_and(|pack| best_pack_medicine(&pack.counts(&*host)).is_some()), c.skill(Work::Doctor)))
                             .map(|c| (c.uuid, c.skill(Work::Doctor)))
                     });
                     if let Some((doctor, skill)) = doctor {
