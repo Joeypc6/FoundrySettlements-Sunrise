@@ -2,12 +2,14 @@
 //! colonists read and move the network's plain items.
 
 use super::state::Cargo;
+use crate::core::Pos;
 use crate::core::camp::Camp;
 use crate::core::net_cable::CABLE_BLOCK;
 use crate::core::net_hub::{HUB_BLOCK, TERMINAL_BLOCK};
 use crate::core::power::PowerGrid;
-use crate::core::Pos;
-use mod_api::{CreativeTabOutput, CreativeTabVisibility, Host, HostSide, ItemResource, LevelRef, ServerHost};
+use mod_api::{
+    CreativeTabOutput, CreativeTabVisibility, Host, HostSide, ItemResource, LevelRef, ServerHost,
+};
 
 /// Takes the network blocks out of the creative tabs, and so out of item lists, while AE2 is absent.
 pub fn creative_tabs(host: &HostSide<'_>, output: &mut dyn CreativeTabOutput) {
@@ -18,7 +20,10 @@ pub fn creative_tabs(host: &HostSide<'_>, output: &mut dyn CreativeTabOutput) {
     if !installed(host) {
         // A refused edit is logged by the game.
         let _ = output.remove_if(CreativeTabVisibility::Both, &mut |stack| {
-            stack.item().id(host).is_some_and(|id| [CABLE_BLOCK, HUB_BLOCK, TERMINAL_BLOCK].contains(&id))
+            stack
+                .item()
+                .id(host)
+                .is_some_and(|id| [CABLE_BLOCK, HUB_BLOCK, TERMINAL_BLOCK].contains(&id))
         });
     }
 }
@@ -64,11 +69,17 @@ pub(super) fn items(host: &mut dyn ServerHost, at: Pos) -> Vec<(ItemResource, u3
 
 /// Moves up to `n` of plain `item` from the network into `cargo`; the count moved.
 #[cfg_attr(not(feature = "ae2"), allow(unused_variables))]
-pub(super) fn take(host: &mut dyn ServerHost, cargo: &mut Cargo, at: Pos, item: &str, n: u32) -> u32 {
+pub(super) fn take(
+    host: &mut dyn ServerHost,
+    cargo: &mut Cargo,
+    at: Pos,
+    item: &str,
+    n: u32,
+) -> u32 {
     #[allow(unused_mut)]
     let mut moved = 0;
     mod_api::if_installed!(host, ae2, {
-        use ::ae2::api::{storage, Actionable};
+        use ::ae2::api::{Actionable, storage};
         for (key, _) in storage::list(host, at) {
             if moved >= n {
                 break;
@@ -76,13 +87,17 @@ pub(super) fn take(host: &mut dyn ServerHost, cargo: &mut Cargo, at: Pos, item: 
             if !key.components().is_empty() {
                 continue;
             }
-            let Some(one) = storage::stack_of_key(&*host, &key, 1) else { continue };
+            let Some(one) = storage::stack_of_key(&*host, &key, 1) else {
+                continue;
+            };
             let res = ItemResource::of(&one);
             if super::state::logical_item_id(&*host, &res).as_deref() != Some(item) {
                 continue;
             }
             while moved < n {
-                let want = (n - moved).min(cargo.inv_free(&*host, &res)).min(Cargo::stack_limit(&*host, &res));
+                let want = (n - moved)
+                    .min(cargo.inv_free(&*host, &res))
+                    .min(Cargo::stack_limit(&*host, &res));
                 if want == 0 {
                     break;
                 }
@@ -91,7 +106,9 @@ pub(super) fn take(host: &mut dyn ServerHost, cargo: &mut Cargo, at: Pos, item: 
                 if got == 0 {
                     break;
                 }
-                let added = res.to_stack(got).map_or(0, |stack| cargo.inv_add(&*host, &stack));
+                let added = res
+                    .to_stack(got)
+                    .map_or(0, |stack| cargo.inv_add(&*host, &stack));
                 moved += added;
                 if added < got {
                     // What the colonist can't hold goes straight back.
@@ -106,15 +123,24 @@ pub(super) fn take(host: &mut dyn ServerHost, cargo: &mut Cargo, at: Pos, item: 
 
 /// Moves up to `n` of plain `item` from `cargo` into the network; the count it accepted.
 #[cfg_attr(not(feature = "ae2"), allow(unused_variables))]
-pub(super) fn put(host: &mut dyn ServerHost, cargo: &mut Cargo, at: Pos, item: &str, n: u32) -> u32 {
+pub(super) fn put(
+    host: &mut dyn ServerHost,
+    cargo: &mut Cargo,
+    at: Pos,
+    item: &str,
+    n: u32,
+) -> u32 {
     #[allow(unused_mut)]
     let mut moved = 0;
     mod_api::if_installed!(host, ae2, {
-        use ::ae2::api::{storage, Actionable};
+        use ::ae2::api::{Actionable, storage};
         let mut i = 0;
         while i < cargo.stacks.len() && moved < n {
             let stack = &cargo.stacks[i];
-            if !super::loom::is_plain(stack) || super::state::logical_item_id(&*host, &ItemResource::of(stack)).as_deref() != Some(item) {
+            if !super::loom::is_plain(stack)
+                || super::state::logical_item_id(&*host, &ItemResource::of(stack)).as_deref()
+                    != Some(item)
+            {
                 i += 1;
                 continue;
             }
@@ -143,7 +169,7 @@ pub(super) fn remove(host: &mut dyn ServerHost, at: Pos, item: &str, n: u32) -> 
     #[allow(unused_mut)]
     let mut taken = 0;
     mod_api::if_installed!(host, ae2, {
-        use ::ae2::api::{storage, Actionable};
+        use ::ae2::api::{Actionable, storage};
         for (key, _) in storage::list(host, at) {
             if taken >= n {
                 break;
@@ -151,8 +177,12 @@ pub(super) fn remove(host: &mut dyn ServerHost, at: Pos, item: &str, n: u32) -> 
             if !key.components().is_empty() {
                 continue;
             }
-            let Some(one) = storage::stack_of_key(&*host, &key, 1) else { continue };
-            if super::state::logical_item_id(&*host, &ItemResource::of(&one)).as_deref() != Some(item) {
+            let Some(one) = storage::stack_of_key(&*host, &key, 1) else {
+                continue;
+            };
+            if super::state::logical_item_id(&*host, &ItemResource::of(&one)).as_deref()
+                != Some(item)
+            {
                 continue;
             }
             let got = storage::extract(host, at, &key, i64::from(n - taken), Actionable::Modulate);
@@ -172,7 +202,10 @@ mod on {
     use mod_api::*;
 
     fn is_terminal(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
-        level.block_state(host, pos).and_then(|s| s.block().id(host)) == Some(TERMINAL_BLOCK)
+        level
+            .block_state(host, pos)
+            .and_then(|s| s.block().id(host))
+            == Some(TERMINAL_BLOCK)
     }
 
     /// Reports the colony's terminals as AE2 devices and notes whether the hub's network works.
@@ -186,10 +219,14 @@ mod on {
                         continue;
                     }
                     // No channel: the pack plays with channels off, and a server that turns them on loses none here.
-                    let node = ::ae2::api::device::DeviceNode::new(0b11_1111, 0.5).without_channel().owned_by(camp.owner);
+                    let node = ::ae2::api::device::DeviceNode::new(0b11_1111, 0.5)
+                        .without_channel()
+                        .owned_by(camp.owner);
                     ::ae2::api::device::report_device_node(host, pos, node);
                 }
-                online = camp.hub_terminal().is_some_and(|p| ::ae2::api::storage::grid_status(&*host, p).is_some_and(|s| s.active));
+                online = camp.hub_terminal().is_some_and(|p| {
+                    ::ae2::api::storage::grid_status(&*host, p).is_some_and(|s| s.active)
+                });
             }
         });
         camp.rt.net_online = online;
@@ -230,7 +267,10 @@ mod on {
                 let sides = net_cable::sides_mask(
                     pos,
                     |n| power.is_network_cable(n),
-                    |n, side| ::ae2::api::accepts_cable(&*host, level, n, side) || is_terminal(&*host, level, n),
+                    |n, side| {
+                        ::ae2::api::accepts_cable(&*host, level, n, side)
+                            || is_terminal(&*host, level, n)
+                    },
                 );
                 ::ae2::api::report_backbone_node(
                     host,

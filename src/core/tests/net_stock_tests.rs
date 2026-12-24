@@ -19,9 +19,18 @@ pub(super) fn raise_terminal(camp: &mut Camp, m: &mut Mock, station: Pos, at: Po
     camp.rt.ae2 = true;
     camp.research.grant(NETWORKED_COLONY);
     block(m, at, "foundry_settlements:building_terminal");
-    let origin = camp.workplaces.iter().find(|w| w.station == station).unwrap().origin;
+    let origin = camp
+        .workplaces
+        .iter()
+        .find(|w| w.station == station)
+        .unwrap()
+        .origin;
     camp.net.huts.retain(|t| t.hut != origin);
-    camp.net.huts.push(crate::core::net_hub::HutTerminal { hut: origin, at, standing: true });
+    camp.net.huts.push(crate::core::net_hub::HutTerminal {
+        hut: origin,
+        at,
+        standing: true,
+    });
 }
 
 fn set_online(camp: &mut Camp, online: bool) {
