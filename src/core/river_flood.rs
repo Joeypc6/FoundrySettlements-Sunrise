@@ -9,6 +9,8 @@ use std::collections::{BTreeSet, VecDeque};
 pub const RIVER_SEARCH: i32 = 48;
 pub const FLOOD_RADIUS: i32 = 24;
 pub const MAX_FLOOD_CELLS: usize = 1024;
+/// Ticks between asking for a save and relying on it (the level is saved on the next tick).
+pub const SAVE_LEAD: u64 = 40;
 /// How far flowing water runs from a source.
 const SPILL: i32 = 7;
 const SIDES: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -37,6 +39,16 @@ pub struct FloodEffect {
     pub until: u64,
     /// Cells filled with water, then the dry cells beside them that it may run into.
     pub cells: Vec<FloodCell>,
+    /// Cells still to get their water, once this record has been saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending: Vec<Pos>,
+    #[serde(default)]
+    pub fill_at: u64,
+    /// Restored cells, kept until the drained world has been saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restored: Vec<FloodCell>,
+    #[serde(default)]
+    pub restored_at: u64,
 }
 
 /// The cells to fill (one above the river surface and any dip beside it) and the rim around them.
@@ -145,31 +157,75 @@ impl Camp {
         let Some(river) = w.event_flood_river(self.center, RIVER_SEARCH) else {
             return false;
         };
-        let (wet, rim) = plan_flood(w, river, &es::protected_boxes(self));
-        let mut cells: Vec<FloodCell> = wet
-            .into_iter()
-            .filter(|c| w.event_flood_fill(c.pos))
-            .collect();
+        let (mut cells, rim) = plan_flood(w, river, &es::protected_boxes(self));
         if cells.is_empty() {
             return false;
         }
+        let pending = cells.iter().map(|c| c.pos).collect();
         cells.extend(rim);
         self.trade.events.floods.push(FloodEffect {
             until: now.saturating_add(span),
             cells,
+            pending,
+            fill_at: now.saturating_add(SAVE_LEAD),
+            restored: Vec::new(),
+            restored_at: 0,
         });
+        // No water goes into the world before the record of it is on disk.
+        w.persist_soon();
         true
     }
 
-    /// Drains expired floods; cells that are not loaded stay saved until they can be restored.
+    /// Fills saved floods and drains expired ones; cells that are not loaded stay until restored.
     pub(crate) fn river_flood_step(&mut self, w: &mut dyn World, now: u64) {
+        let mut drained = false;
         for flood in &mut self.trade.events.floods {
-            if flood.until <= now {
+            if flood.until > now {
+                if now >= flood.fill_at {
+                    fill(flood, w);
+                }
+                continue;
+            }
+            flood.pending.clear();
+            for cell in std::mem::take(&mut flood.cells) {
+                if w.event_flood_drain(cell.pos, cell.plant.as_deref()) {
+                    flood.restored.push(cell);
+                    flood.restored_at = now;
+                    drained = true;
+                } else {
+                    flood.cells.push(cell);
+                }
+            }
+            if now >= flood.restored_at.saturating_add(SAVE_LEAD) {
+                // Once more: a world saved before the first pass still holds this water.
                 flood
-                    .cells
+                    .restored
                     .retain(|c| !w.event_flood_drain(c.pos, c.plant.as_deref()));
             }
         }
-        self.trade.events.floods.retain(|f| !f.cells.is_empty());
+        self.trade
+            .events
+            .floods
+            .retain(|f| !f.cells.is_empty() || !f.restored.is_empty());
+        if drained {
+            w.persist_soon();
+        }
+    }
+}
+
+fn fill(flood: &mut FloodEffect, w: &mut dyn World) {
+    if flood.pending.is_empty() {
+        return;
+    }
+    let pending: BTreeSet<Pos> = std::mem::take(&mut flood.pending).into_iter().collect();
+    for cell in flood.cells.iter_mut().filter(|c| pending.contains(&c.pos)) {
+        // A cell that is water already was filled before a restart, and keeps its plant.
+        let plant = match w.event_flood_probe(cell.pos) {
+            FloodProbe::Air => None,
+            FloodProbe::Plant(id) => Some(id),
+            _ => continue,
+        };
+        cell.plant = plant;
+        w.event_flood_fill(cell.pos);
     }
 }

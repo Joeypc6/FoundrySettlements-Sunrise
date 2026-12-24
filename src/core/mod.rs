@@ -1859,6 +1859,8 @@ pub trait World {
         let _ = (at, loot_table, item, count, crates);
         0
     }
+    /// Has this pass's mod state and world changes saved on the next tick.
+    fn persist_soon(&mut self) {}
     /// The nearest river-biome water surface block within `radius` of `center`.
     fn event_flood_river(&self, _center: Pos, _radius: i32) -> Option<Pos> {
         None

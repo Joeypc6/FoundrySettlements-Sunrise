@@ -4806,6 +4806,10 @@ impl World for SunriseWorld<'_, '_> {
         super::event_structures::queue_function(id)
     }
 
+    fn persist_soon(&mut self) {
+        self.save_soon();
+    }
+
     fn event_flood_river(&self, center: Pos, radius: i32) -> Option<Pos> {
         super::river_flood::river(&**self.host.borrow(), self.level, center, radius)
     }

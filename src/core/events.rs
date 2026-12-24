@@ -1132,7 +1132,12 @@ impl Camp {
             EffectStep::LavaFlow {} => self.start_lava_flow(w, now, seed, at),
             EffectStep::RiverFlood { duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
-                self.start_river_flood(w, now, span)
+                let started = self.start_river_flood(w, now, span);
+                // No river to flood: cool down, or the scheduler keeps picking this event.
+                if !started && self.trade.events.floods.is_empty() && w.block(self.center) != super::BlockView::Unloaded {
+                    self.trade.events.last.insert(def.id.clone(), now);
+                }
+                started
             }
             EffectStep::Wildlife { percent, duration_ticks } => {
                 let span = duration_ticks.or(rolled_duration).unwrap_or(DAY);
