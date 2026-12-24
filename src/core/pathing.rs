@@ -17,6 +17,8 @@ const STEP: f64 = 0.6;
 const JUMP: f64 = 1.125;
 const FALL: f64 = 3.0;
 const EPS: f64 = 1e-4;
+/// Added to a step that touches a live bare wire: a long detour is taken first, but it is never a wall.
+const LIVE_COST: f32 = 16.0;
 /// Cells expanded before a search settles for the closest node it saw.
 pub(super) const MAX_VISITED: usize = 2000;
 /// Ticks between two searches for the same goal, and after one that found nothing.
@@ -35,6 +37,8 @@ pub enum Kind {
     Climb,
     Water,
     Danger,
+    /// A bare wire carrying power.
+    Live,
 }
 
 /// One block as a walker meets it.
@@ -250,6 +254,12 @@ impl<'a> Grid<'a> {
         }
         if traversal.climb && self.climbable(up(a, -1)) && self.feet(up(a, -1)).is_some() {
             out.push((up(a, -1), 1.2));
+        }
+        // A colonist on a wire stands in the cell above it.
+        for (p, cost) in out.iter_mut() {
+            if self.cell(*p).kind == Kind::Live || self.cell(up(*p, -1)).kind == Kind::Live {
+                *cost += LIVE_COST;
+            }
         }
     }
 

@@ -18,6 +18,23 @@ pub fn converter_line(grid: &PowerGrid, pos: Pos, rules: &Rules) -> Option<Line>
     }
 }
 
+/// Volts, amps and EU of a cable or machine at `pos`; the converter has [`converter_line`].
+pub fn power_line(grid: &PowerGrid, pos: Pos, rules: &Rules) -> Option<Line> {
+    let (volts, amps, stored, capacity) = match grid.node(pos)? {
+        PowerNode::Cable { spec, last_voltage, last_amps } => {
+            return Some(crate::line!("message.foundry_settlements.jade_cable", "Cable: %s of %s V, %s of %s A", *last_voltage, spec.max_voltage(), *last_amps, spec.max_amps()));
+        }
+        PowerNode::BurntCable => return Some(crate::line!("message.foundry_settlements.jade_cable_burnt", "Burnt cable, no power")),
+        PowerNode::Transformer(t) => (t.last_voltage, t.last_amps, u64::from(t.stored_eu), u64::from(t.capacity_eu())),
+        PowerNode::Machine(m) => (m.last_voltage, m.last_amps, u64::from(m.stored_eu), u64::from(m.capacity_eu)),
+        PowerNode::BatteryBuffer(b) => (b.last_voltage, b.last_amps, b.total_stored_eu(), b.total_capacity_eu(rules)),
+        PowerNode::Generator(g) => (g.last_voltage, g.last_amps, u64::from(g.stored_eu), u64::from(g.capacity_eu())),
+        PowerNode::Consumer(c) => (c.last_voltage, c.last_amps, u64::from(c.stored_eu), u64::from(c.capacity_eu())),
+        _ => return None,
+    };
+    Some(crate::line!("message.foundry_settlements.jade_power", "%s V, %s A, %s of %s EU", volts, amps, stored, capacity))
+}
+
 /// A colonist's passions, burning ones first; `None` without any.
 pub fn passion_line(passions: &Passions) -> Option<Line> {
     let mut entries: Vec<_> = passions.levels.iter().filter(|(_, p)| **p != Passion::None).collect();

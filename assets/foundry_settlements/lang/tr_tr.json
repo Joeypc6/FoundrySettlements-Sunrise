@@ -4859,7 +4859,7 @@
   "guide.foundry_settlements.network.1": "Kolonin toprağındaki kırık bir kablo, bir elektrikçi ya da inşaatçı depodan yenisini takana kadar ağı böler. Kalıcı olarak kaldırmak için eğilerek kır (yalnızca koloni üyeleri).",
   "guide.foundry_settlements.network.2": "AE2 kanalları açıkken kablo istenen sayıda kanal taşır ve hiç kanal kullanmaz. Arkasındaki AE2 cihazları yine denetleyiciden kendi kanallarını ister.",
   "guide.foundry_settlements.network.3": "Ağa Bağlı Koloni araştırması Lojistik'ten sonra gelir; Taş ustalığı ve 3. seviye Üniversite ister. Yalnızca AE2 yüklüyken listelenir.",
-  "guide.foundry_settlements.network.4": "Soğuk hücreler. Normal AE2 hücreleri yiyecek, vücut parçası veya ceset almaz. Yiyecek, organ ve ceset hücreleri alır ve içlerinde hiçbir şey bozulmaz. Büyük hücre daha çok buz sandığı ister. Bir cesedi saklamak için üzerinde ceset torbası kullan, sonra torbayı ceset hücresine koy. Cesedi yatırmak için dolu torbayı yerde kullan.",
+  "guide.foundry_settlements.network.7": "Soğuk hücreler. Normal AE2 hücreleri yiyecek, vücut parçası veya ceset almaz. Yiyecek, organ ve ceset hücreleri alır ve içlerinde hiçbir şey bozulmaz. Büyük hücre daha çok buz sandığı ister. Bir cesedi saklamak için üzerinde ceset torbası kullan, sonra torbayı ceset hücresine koy. Cesedi yatırmak için dolu torbayı yerde kullan.",
   "block.foundry_settlements.gold_wall": "Altın Duvar",
   "block.foundry_settlements.gold_floor": "Altın Zemin",
   "block.foundry_settlements.gold_fence": "Altın Çit",

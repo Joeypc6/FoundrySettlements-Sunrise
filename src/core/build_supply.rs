@@ -100,7 +100,7 @@ impl Camp {
     /// builder stock. Never credit one pack to two orders.
     fn pack_order(&self, i: usize, w: &dyn World, now: u64) -> Option<u32> {
         let c = &self.colonists[i];
-        if self.effective_priority(c, Work::Build).is_none() || c.asleep || c.order.is_some()
+        if self.effective_priority(c, Work::Build).is_none() && !self.is_electrician(c) || c.asleep || c.order.is_some()
             || self.off_board(i) || c.mind.active.is_some() || self.rt.downed.contains(&c.id)
             || c.is_child(now) || w.colonist_pos(c.id).is_none() {
             return None;
@@ -131,7 +131,7 @@ impl Camp {
         let mut crew = Crew::default();
         let mut idle_jobs = Vec::new();
         for (j, c) in self.colonists.iter().enumerate() {
-            if j == i || !self.claim_allows(c, job) || self.effective_priority(c, Work::Build).is_none()
+            if j == i || !self.claim_allows(c, job) || self.job_priority(c, &job.key).is_none()
                 || c.asleep || c.order.is_some() || self.off_board(j) || c.mind.active.is_some()
                 || self.rt.downed.contains(&c.id) || c.is_child(now) || w.colonist_pos(c.id).is_none()
                 || (c.hunger < HUNGRY && self.food_source(j, w, now).is_some()) { continue; }

@@ -719,6 +719,9 @@ pub struct PowerSummary {
     pub freezer_shed: bool,
     pub burnt_cables: u32,
     pub broken_machines: u32,
+    /// EU/t made and used, indexed by [`VoltageTier`].
+    #[serde(default)]
+    pub tiers: [[u32; 2]; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1514,6 +1517,8 @@ impl PowerGrid {
                 PowerNode::Generator(g) => {
                     if self.is_pos_loaded(pos) {
                         s.generation_eu = s.generation_eu.saturating_add(g.last_supply_eu);
+                        let made = &mut s.tiers[g.kind.tier() as usize][0];
+                        *made = made.saturating_add(g.last_supply_eu);
                     }
                     s.stored_eu = s.stored_eu.saturating_add(u64::from(g.stored_eu));
                     s.capacity_eu = s.capacity_eu.saturating_add(u64::from(g.capacity_eu()));
@@ -1523,6 +1528,8 @@ impl PowerGrid {
                         let avail = c.last_eu_out.max(if c.stored_eu >= VoltageTier::Lv.voltage() { VoltageTier::Lv.voltage() } else { 0 });
                         s.generation_eu = s.generation_eu.saturating_add(avail);
                         s.external_eu = s.external_eu.saturating_add(avail);
+                        let made = &mut s.tiers[VoltageTier::Lv as usize][0];
+                        *made = made.saturating_add(avail);
                         s.external_rf_in = s.external_rf_in.saturating_add(c.last_rf_in);
                     }
                     s.stored_eu = s.stored_eu.saturating_add(u64::from(c.stored_eu));
@@ -1546,6 +1553,8 @@ impl PowerGrid {
                 PowerNode::Consumer(c) => {
                     if self.is_pos_loaded(pos) {
                         s.demand_eu = s.demand_eu.saturating_add(c.kind.draw_eu_per_tick());
+                        let used = &mut s.tiers[c.kind.max_tier() as usize][1];
+                        *used = used.saturating_add(c.kind.draw_eu_per_tick());
                         if c.shed {
                             s.brownout = true;
                             s.shed_count = s.shed_count.saturating_add(1);

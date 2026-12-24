@@ -12,11 +12,13 @@ use crate::core::power::{
 };
 use crate::core::power_machines::{self, ConsumerKind, GeneratorKind};
 use crate::core::rf_converter::{self, RF_CONVERTER_BLOCK};
+use crate::core::live_wires::LiveWires;
 use crate::core::{Pos, fire::Cause};
 use crate::tr;
 use mod_api::*;
+use std::ops::ControlFlow;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 const QUEUE_CAP: usize = 512;
 const WARN_RANGE_SQ: f64 = 48.0 * 48.0;
@@ -45,6 +47,29 @@ pub(crate) fn record_raider_repair(record: power::PowerRepairRecord) {
 }
 
 static QUEUE: Mutex<Vec<PowerNote>> = Mutex::new(Vec::new());
+
+/// Read by path searches and shocks without `STATE`; never held across a host call.
+static LIVE: Mutex<LiveWires> = Mutex::new(LiveWires::new());
+/// Moves whenever a wire goes live or cold, so walkers plan again.
+static LIVE_GEN: AtomicU64 = AtomicU64::new(0);
+
+fn live_wires() -> std::sync::MutexGuard<'static, LiveWires> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn note_live_change(changed: bool) {
+    if changed {
+        LIVE_GEN.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub(super) fn live_wire_at(pos: Pos) -> bool {
+    live_wires().contains(pos)
+}
+
+pub(super) fn live_generation() -> u64 {
+    LIVE_GEN.load(Ordering::Relaxed)
+}
 
 fn push_note(note: PowerNote) {
     if let Ok(mut q) = QUEUE.lock() {
@@ -133,6 +158,7 @@ pub(crate) fn apply_notes(state: &mut State, notes: Vec<PowerNote>, on_claim: im
 
 pub fn reset() {
     let _ = take_notes();
+    note_live_change(live_wires().clear());
     super::battery::reset_signals();
 }
 
@@ -431,6 +457,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
 
     let outage = state.camps.iter().any(|c| c.event_power_outage(time));
     if !state.rules.power_enabled || state.power.is_empty() || outage {
+        note_live_change(live_wires().clear());
         for camp in &mut state.camps {
             camp.sync_power_with_rules(&state.power, &state.rules);
         }
@@ -470,12 +497,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         camp.sync_power_with_rules(&state.power, &state.rules);
     }
 
-    if time % SHOCK_INTERVAL == 0 && state.rules.power_shock_damage {
-        let live_wires = state.power.energized_bare_wires(&state.rules);
-        if !live_wires.is_empty() {
-            apply_shocks(host, &live_wires);
-        }
-    }
+    note_live_change(live_wires().update(&state.power, &state.rules, time));
 }
 
 fn state_of(host: &dyn ServerHost, id: &str) -> Option<BlockState> {
@@ -730,18 +752,27 @@ fn warn_nearby(host: &mut dyn ServerHost, pos: Pos, msg: Text) {
     }
 }
 
-fn apply_shocks(host: &mut dyn ServerHost, live_wires: &[(Pos, u32)]) {
-    for p in host.players().server_players() {
-        let Some(body) = p.body(&*host) else { continue };
-        let Some(at) = body.entity().position(&*host) else { continue };
-        let feet = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
-        let below = [feet[0], feet[1] - 1, feet[2]];
-        if let Some(&(_, v)) = live_wires.iter().find(|&&(wpos, _)| wpos == feet || wpos == below) {
-            let dmg = power::shock_damage(v);
-            if dmg > 0.0 {
-                let _ = body.entity().hurt(host, "minecraft:lightning_bolt", dmg, None, None);
+/// Hurts every living thing on a live bare wire. Runs with `STATE` free, because hurting fires hooks.
+pub(super) fn shock_tick(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
+    if time % SHOCK_INTERVAL != 0 {
+        return;
+    }
+    let live = live_wires().clone();
+    let mut bodies: Vec<EntityRef> = Vec::new();
+    for (min, max) in live.areas() {
+        let _ = level.visit_entities_in(&*host, min, max, &mut |e| {
+            if !bodies.contains(&e) {
+                bodies.push(e);
             }
+            ControlFlow::Continue(())
+        });
+    }
+    for body in bodies {
+        let Some(damage) = body.position(&*host).and_then(|at| live.shock_for(at)) else { continue };
+        if host.living(body).is_none() || super::kind_of(&*host, body) == "minecraft:armor_stand" || super::animals::table::get(body.id().get()).corpse {
+            continue;
         }
+        let _ = body.hurt(host, "minecraft:lightning_bolt", damage, None, None);
     }
 }
 

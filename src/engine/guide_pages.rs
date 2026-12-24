@@ -54,8 +54,8 @@ pub const PAGES: [(&str, usize); 53] = [
     ("illagers", 5),
     ("great_beasts", 5),
     ("caravans", 7),
-    ("power", 3),
-    ("network", 5),
+    ("power", 4),
+    ("network", 8),
     ("materials", 5),
 ];
 

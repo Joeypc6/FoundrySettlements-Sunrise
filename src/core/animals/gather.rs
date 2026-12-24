@@ -53,6 +53,9 @@ pub(crate) fn laid_items(camp: &Camp, w: &dyn World) -> BTreeSet<u64> {
 impl Camp {
     /// `effective_priority` for one job: a laid product's pickup is ranching work as much as hauling.
     pub(crate) fn job_priority(&self, c: &Colonist, key: &JobKey) -> Option<u8> {
+        if self.job_order(key).is_some_and(|o| self.for_electricians(o)) {
+            return self.is_electrician(c).then_some(1);
+        }
         let own = self.effective_priority(c, key.work());
         match key {
             JobKey::Collect { handle } if self.rt.laid_items.contains(handle) => own.into_iter().chain(self.effective_priority(c, Work::Ranch)).min(),

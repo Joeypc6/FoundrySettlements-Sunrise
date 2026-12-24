@@ -35,6 +35,7 @@ pub mod operations;
 pub mod orders;
 pub mod paper;
 pub mod power_section;
+pub mod power_tab;
 pub mod person;
 pub mod registry;
 pub mod research;
