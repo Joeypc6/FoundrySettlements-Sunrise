@@ -136,6 +136,8 @@ Note "$(Ctl messages 12)"
 $checks['blows on a raider name its legs or feet'] = (Hits '(left|right) (leg|foot)') -gt 0
 Try-Cmd "data merge entity $foe {NoAI:0b}"
 Ctl wait 30 | Out-Null
+$p = Pos-Of $foe
+Go $p[0] 100 ($p[2] - 3) 0 25
 Evidence-Shot '04-raider-limp-or-down'
 $checks['the raider lives on with wounded legs'] = ((Cmd "data get entity $foe Health").chat -join ' ') -match '[1-9][\d.]*f'
 
@@ -170,6 +172,7 @@ Try-Cmd "data merge entity $foe {NoAI:1b}"
 Cmd "tp $foe 0.5 100 6.5 180 0" | Out-Null
 Try-Cmd 'item replace entity @s weapon.mainhand with minecraft:bow[minecraft:enchantments={"minecraft:flame":1}]'
 Try-Cmd 'give @s minecraft:arrow 16'
+Try-Cmd "effect give $foe minecraft:instant_health 1 3"
 Go 0.5 100 0.5 0 5
 $at = Pos-Of $foe
 Mark
@@ -179,7 +182,10 @@ Ctl wait 25 | Out-Null
 Ctl mouse right up | Out-Null
 Ctl wait 30 | Out-Null
 Evidence-Shot '05-burning-arrow'
-$checks['a burning arrow names the struck part'] = (Hits '') -gt 0
+$named = (Hits '') -gt 0
+# Only a burning arrow leaves a burn beside its stab: nothing else before this burned the raider.
+$checks['a burning arrow names the struck part'] = $false
+try { $checks['a burning arrow names the struck part'] = $named -and (Saved-Raider-Wounds) -match '(?i) burn' } catch { Note "arrow: $_" }
 Try-Cmd "kill $foe"
 
 # Raiders start up to a hundred blocks off and need ground at the camp's height there.
@@ -190,7 +196,10 @@ Note $raid
 Ctl wait 400 | Out-Null
 $tick = (Cmd 'tick query').chat -join ' '
 Note $tick
+Try-Cmd 'gamemode spectator'
+Go 0.5 118 -24 0 35
 Evidence-Shot '06-raid-24'
+Try-Cmd 'gamemode creative'
 $checks['a raid on 24 colonists keeps 20 ticks a second'] = $raid -match 'started' -and $tick -match 'per tick: ([\d.]+) ?ms' -and [double] $Matches[1] -lt 50
 Say 'foundry debug hitboxes off' | Out-Null
 
