@@ -18,7 +18,7 @@ $names = @{
         '364 the second press releases the cat', '364 a stack is loaded onto the donkey', '364 and unloaded again',
         '126 an animal can be trained', '127 an animal can bond', '134 a spawn switch is saved', '134 behaviour is set live'
     '2' = '118 a killed animal stays as a body', '119 the cook butchers it into the stockpile', '123 the colony cow is brought into the pasture',
-        '121 the handler tames a marked cow', '122 the handler shears the sheep', '362 no new shear job while the sheep is bare',
+        '121 the handler tames a marked cow', '122 the handler milks the colony cow', '122 the handler shears the sheep', '362 no new shear job while the sheep is bare',
         '362 the handler collects a fresh egg with hauling off', '125 the downed animal is carried to the bed', '124 a colonist kills the marked animal',
         '135 an animal grazes', '135 the handler fills the trough', '42 the starved animal eats again', '395 the miner digs the mine', '395 and leaves the nest'
     '3' = 'M1 the creeper default is neutral', 'M1 a player rule is refused', 'M1 natural zombies stop', 'M1 summon and egg still spawn',
@@ -289,6 +289,10 @@ if ($part -eq '2') {
         Cmd 'tp @s @e[tag=t_mark,limit=1]' | Out-Null
         Animal 'mark tame' | Out-Null
         $checks['121 the handler tames a marked cow'] = Wait-Until { (Tagged 't_mark' 'Tags') -match 'foundry\.tamed' -and (Owner-Of 't_mark') -eq 'Colony' } 1200 40
+    }
+
+    Run-Group '122 milk' 60 {
+        $checks['122 the handler milks the colony cow'] = Wait-Until { (Chest-Count 'milk_bucket') -gt 0 } 1200 40
     }
 
     Run-Group '122 and 362 shear and egg' 120 {
