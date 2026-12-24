@@ -74,7 +74,7 @@ Try-Cmd 'give @s minecraft:arrow 64'
 Say "foundry needs $ada 100 100" | Out-Null
 Try-Cmd "data merge entity $(Sel $ada) {NoAI:1b}"
 # One full bolt can destroy an organ and kill; the struck part is read the same from a softened blow.
-Try-Cmd "effect give $(Sel $ada) minecraft:resistance 900 2 true"
+Try-Cmd "effect give $(Sel $ada) minecraft:resistance 900 3 true"
 Cmd "tp $(Sel $ada) 0.5 100 4.5 180 0" | Out-Null
 Say 'foundry debug hitboxes on' | Out-Null
 Ctl wait 20 | Out-Null
