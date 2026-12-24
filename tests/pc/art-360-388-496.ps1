@@ -89,7 +89,7 @@ for ($i = 0; $i -lt $row.Count; $i++) {
 }
 $row = @('minecraft:bow') + @($bows | ForEach-Object { Bow-Item $_ })
 for ($i = 0; $i -lt $row.Count; $i++) {
-    Cmd "summon minecraft:armor_stand $(2 * $i - 3).5 100 18.5 {ShowArms:1b,Rotation:[180f,0f],Tags:[`"bow$i`"]}" | Out-Null
+    Cmd "summon minecraft:armor_stand $(2 * $i - 2.5) 100 18.5 {ShowArms:1b,Rotation:[180f,0f],Tags:[`"bow$i`"]}" | Out-Null
     Cmd "item replace entity @e[tag=bow$i,limit=1] weapon.mainhand with $($row[$i])" | Out-Null
 }
 Look-At -2 100 10.5 0 5 '30-stands-left'
