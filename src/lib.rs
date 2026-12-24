@@ -359,6 +359,7 @@ impl Hooks for Mod {
             }
             return engine::raid_damage::drops(host, event);
         }
+        engine::mobs::pack::strip_saddlebags(host, event);
         if matches!(engine::animals::living_drops(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }

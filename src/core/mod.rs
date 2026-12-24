@@ -45,6 +45,8 @@ pub mod burns;
 pub mod camp;
 pub mod caravan;
 pub mod caravan_battle;
+pub mod caravan_gear;
+pub mod caravan_route;
 pub mod caravan_trade;
 pub mod caravan_travel;
 pub mod attack_speed;
@@ -2381,6 +2383,14 @@ pub trait World {
         Err(Reason::Refused("pack unload unsupported".into()))
     }
     fn is_desert(&self, _pos: Pos) -> bool {
+        false
+    }
+    /// The land at `p` for a caravan route: the loaded biome, else the generator's; `None` where unknown.
+    fn terrain_at(&self, _p: Pos) -> Option<caravan::Terrain> {
+        None
+    }
+    /// Puts a chest on a loaded pack animal or takes it off again; true when that state holds now.
+    fn set_saddlebags(&mut self, _uuid: u128, _on: bool) -> bool {
         false
     }
     /// Walks an expedition's pack animal toward `to`, or puts it there.

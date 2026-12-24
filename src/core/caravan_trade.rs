@@ -29,6 +29,8 @@ pub struct Ally {
 #[derive(Clone, Debug, Default)]
 pub struct Links {
     pub allies: Vec<Ally>,
+    /// Other colonies' claims as heart and chunk radius: no party is sent into them.
+    pub claims: Vec<(super::Pos, i32)>,
     /// Leaders whose trade window is to be opened.
     pub open: Vec<u128>,
 }

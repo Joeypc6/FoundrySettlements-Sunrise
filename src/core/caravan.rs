@@ -1,5 +1,6 @@
 use super::animals::{HerdAnimal, Owner};
 use super::camp::{Camp, Colonist, FETCH_STACK, block_of};
+use super::caravan_route::route_factor;
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
 use super::mobs::pack::{effective_pack_slots, eligible_for_haul};
 use super::perish::{self, Lot};
@@ -198,6 +199,8 @@ pub struct Caravan {
     /// #345: the pack medicine the colony added to the manifest.
     pub auto_medicine: BTreeMap<String, u32>,
     pub medicine_planned: bool,
+    /// The land on each leg of the way, sampled once.
+    pub route: Vec<Terrain>,
 }
 
 impl Default for Caravan {
@@ -228,6 +231,7 @@ impl Default for Caravan {
             trip: Default::default(),
             auto_medicine: BTreeMap::new(),
             medicine_planned: false,
+            route: Vec::new(),
         }
     }
 }
@@ -304,6 +308,9 @@ pub enum CaravanError {
     InvalidState(CaravanState),
     NotPacked,
     NoMarket,
+    TooFar { max: i32 },
+    InClaim,
+    NoTarget,
 }
 
 impl CaravanError {
@@ -318,6 +325,9 @@ impl CaravanError {
             CaravanError::InvalidState(_) => line!("error.foundry_settlements.caravan_bad_state", "Caravan cannot do that in its current state."),
             CaravanError::NotPacked => line!("error.foundry_settlements.caravan_not_packed", "Caravan is still packing."),
             CaravanError::NoMarket => line!("error.foundry_settlements.caravan_no_market", "A trading caravan needs a friendly settlement or an allied colony to visit."),
+            CaravanError::TooFar { max } => line!("error.foundry_settlements.caravan_too_far", "That is more than %s blocks away.", *max),
+            CaravanError::InClaim => line!("error.foundry_settlements.caravan_in_claim", "A caravan cannot be sent into a colony's land."),
+            CaravanError::NoTarget => line!("error.foundry_settlements.caravan_no_target", "There is no event or ruin of that kind there."),
         }
     }
 }
@@ -425,6 +435,7 @@ pub fn party_speed(
     load: f32,
     capacity: f32,
     terrain: Terrain,
+    route: &[Terrain],
     rules: &Rules,
 ) -> f32 {
     let mut slowest = f32::INFINITY;
@@ -448,7 +459,7 @@ pub fn party_speed(
     let ratio = if capacity > 0.0 { (load / capacity).clamp(0.0, 1.0) } else { 1.0 };
     let load_factor = 1.0 - 0.35 * ratio;
     let rule_scale = (rules.caravan_speed_percent.max(10) as f32) / 100.0;
-    (slowest * load_factor * terrain.speed_factor(has_camel) * rule_scale).max(0.05)
+    (slowest * load_factor * route_factor(route, terrain, has_camel) * rule_scale).max(0.05)
 }
 
 pub fn distance_2d(a: Pos, b: Pos) -> f32 {
@@ -506,10 +517,14 @@ pub fn ration_forecast(
 }
 
 pub fn summarize_draft(camp: &Camp, draft: &CaravanDraft, w: Option<&dyn World>) -> CaravanSummary {
+    summarize_route(camp, draft, &[], w)
+}
+
+pub fn summarize_route(camp: &Camp, draft: &CaravanDraft, route: &[Terrain], w: Option<&dyn World>) -> CaravanSummary {
     let capacity = party_capacity(camp, &draft.members, &draft.animals, w);
     let load = total_load(&draft.manifest, draft.silver);
     let overweight = load > capacity + 0.001;
-    let speed = party_speed(camp, &draft.members, &draft.animals, load, capacity, draft.terrain, &camp.rt.rules);
+    let speed = party_speed(camp, &draft.members, &draft.animals, load, capacity, draft.terrain, route, &camp.rt.rules);
     let travel_ticks = travel_ticks_for(camp.center, draft.destination, speed);
     let rations = ration_forecast(camp, &draft.members, &draft.manifest, travel_ticks, &camp.rt.rules);
     CaravanSummary { load, capacity, overweight, speed, travel_ticks, rations }
@@ -659,7 +674,7 @@ impl Camp {
         if load > capacity + 0.001 {
             return Err(CaravanError::Overweight { load, capacity });
         }
-        let speed = party_speed(self, &members, &animals, load, capacity, draft.terrain, &self.rt.rules);
+        let speed = party_speed(self, &members, &animals, load, capacity, draft.terrain, &[], &self.rt.rules);
         let travel_ticks = travel_ticks_for(self.center, draft.destination, speed);
         let assembly = assembly_point(self.center, self.radius, draft.destination);
         // One picked to be sold leaves the trade cart: it is hidden there now.
@@ -699,6 +714,7 @@ impl Camp {
             trip: Default::default(),
             auto_medicine: BTreeMap::new(),
             medicine_planned: false,
+            route: Vec::new(),
         };
         caravan.record(now, CaravanEventKind::Formed, String::new());
         self.caravans.push(caravan);
@@ -724,7 +740,7 @@ impl Camp {
             return Err(CaravanError::Overweight { load, capacity });
         }
         let terrain = self.caravans[idx].terrain;
-        let speed = party_speed(self, &members, &animals, load, capacity, terrain, &self.rt.rules);
+        let speed = party_speed(self, &members, &animals, load, capacity, terrain, &self.caravans[idx].route, &self.rt.rules);
         let travel_ticks = travel_ticks_for(self.caravans[idx].origin, self.caravans[idx].destination, speed);
         let caravan = &mut self.caravans[idx];
         caravan.state = CaravanState::Outbound;
@@ -910,6 +926,7 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
 }
 
 pub(crate) fn tick(camp: &mut Camp, w: &dyn World, now: u64) {
+    super::caravan_route::sample(camp, w, now);
     super::caravan_travel::tick(camp, w, now);
     for idx in 0..camp.caravans.len() {
         if camp.caravans[idx].state == CaravanState::Packing {

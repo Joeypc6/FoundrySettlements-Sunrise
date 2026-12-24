@@ -119,6 +119,8 @@ struct Mock {
     pos: HashMap<ColonistId, Vec3>,
     /// Loaded pack animals, and the chunks force-loaded.
     animals_at: HashMap<u128, Vec3>,
+    terrain: Option<crate::core::caravan::Terrain>,
+    bags: std::collections::BTreeSet<u128>,
     held_chunks: std::collections::BTreeSet<[i32; 2]>,
     /// Colonist entities by uuid, the entities the game keeps out of the world, and chunks that need holding.
     uuid_ids: HashMap<u128, ColonistId>,
@@ -1448,6 +1450,20 @@ impl World for Mock {
         self.raid.raiders.insert(uuid, (kind, pos));
         self.creatures.push(Creature { handle: uuid as u64, kind: kind.into(), pos, hostile: true, ..Default::default() });
         Some(uuid)
+    }
+    fn terrain_at(&self, _p: Pos) -> Option<crate::core::caravan::Terrain> {
+        self.terrain
+    }
+    fn set_saddlebags(&mut self, uuid: u128, on: bool) -> bool {
+        if !self.animals_at.contains_key(&uuid) {
+            return false;
+        }
+        if on {
+            self.bags.insert(uuid);
+        } else {
+            self.bags.remove(&uuid);
+        }
+        true
     }
     fn animal_pos(&self, uuid: u128) -> Option<Vec3> {
         self.animals_at.get(&uuid).copied()
@@ -5228,6 +5244,7 @@ fn every_built_in_title_counter_has_a_place_that_records_it() {
     }
 }
 mod task_queue_tests;
+mod caravan_field_tests;
 mod caravan_tests;
 mod caravan_trade_tests;
 mod caravan_travel_tests;

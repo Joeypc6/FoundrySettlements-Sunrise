@@ -277,6 +277,8 @@ pub struct Live {
     pub inventory: Vec<(ColonistId, Vec<(String, u32)>)>,
     /// The stockpile's contents.
     pub stock: Counts,
+    /// The land on the way of the caravan being formed.
+    pub caravan_route: Vec<super::caravan::Terrain>,
     pub research_stock: Vec<u32>,
     /// Detailed colony stock across all storage kinds (for the Stock tab).
     pub stock_entries: Vec<super::stock::StockEntry>,

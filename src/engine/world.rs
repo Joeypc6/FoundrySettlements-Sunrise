@@ -2937,6 +2937,24 @@ impl World for SunriseWorld<'_, '_> {
             .is_some_and(|b| b.contains("desert") || b.contains("badlands"))
     }
 
+    fn terrain_at(&self, p: Pos) -> Option<crate::core::caravan::Terrain> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        // Unloaded land is asked of the generator: one sample, no chunk is made.
+        let biome = self.level.biome_at(host, p).or_else(|| {
+            let one = BiomeSearch::new(p, 0, 1, 4096);
+            self.level.find_closest_biome(host, "#minecraft:is_overworld", one).map(|found| found.biome)
+        })?;
+        Some(crate::core::caravan_route::terrain_of_biome(&biome))
+    }
+
+    fn set_saddlebags(&mut self, uuid: u128, on: bool) -> bool {
+        let level = self.level;
+        let host = &mut **self.host.get_mut();
+        let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { return false };
+        super::mobs::pack::set_saddlebags(host, entity, on)
+    }
+
     fn spawn_caravan_animal(&mut self, kind: &str, at: Vec3, leader: u128) -> Result<u128, ()> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
