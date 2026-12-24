@@ -169,6 +169,7 @@ pub mod jail;
 pub mod journal;
 pub mod dig_time;
 pub mod jobs;
+pub mod cable_orders;
 pub mod live_wires;
 pub mod lights;
 pub mod line;

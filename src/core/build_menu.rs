@@ -240,6 +240,7 @@ pub fn catalogue(camp: &Camp, installed: impl Fn(&str) -> bool) -> Vec<Entry> {
         super::airship_trader::RADIO_TELEGRAPH,
         rf_converter::RF_CONVERTER_BLOCK,
     ]).map(str::to_owned));
+    prod_blocks.extend(super::power::ALL_CABLE_IDS.into_iter().map(str::to_owned));
     prod_blocks.extend(super::power::ALL_TRANSFORMER_IDS.into_iter().chain(
         super::battery::ALL_BUFFER_IDS.into_iter().filter(|id| id.ends_with("_1")),
     ).map(str::to_owned));

@@ -285,7 +285,7 @@ impl Camp {
         if open.is_empty() { return; }
         // Leave a share of the visible work for each other available builder.
         let others = self.colonists.iter().enumerate().filter(|(k, other)| {
-            *k != i && self.effective_priority(other, Work::Build).is_some() && self.claim_allows(other, open[0])
+            *k != i && self.job_priority(other, &open[0].key).is_some() && self.claim_allows(other, open[0])
                 && !other.asleep && other.order.is_none() && !self.off_board(*k) && !self.rt.downed.contains(&other.id)
                 && other.mind.active.is_none() && !other.is_child(w.time()) && w.colonist_pos(other.id).is_some()
                 && other.task.as_ref().is_none_or(|t| matches!(&t.kind,TaskKind::Job(key) if order_of(key) == Some(order)))

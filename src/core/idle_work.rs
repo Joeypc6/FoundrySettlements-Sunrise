@@ -35,7 +35,7 @@ pub fn work_reason(work: Work) -> Line {
         Work::Art => line!("status.foundry_settlements.idle_why_art", "Artist without a commission: set a sculpture bill"),
         Work::Warden => line!("status.foundry_settlements.idle_why_warden", "Warden without prisoners: build a jail"),
         Work::Fish => line!("status.foundry_settlements.idle_why_fish", "Fisher without water: build a fishing hut by the water"),
-        Work::Electrician => line!("status.foundry_settlements.idle_why_electrician", "Electrician without a fault: nothing to repair"),
+        Work::Electrician => line!("status.foundry_settlements.idle_why_electrician", "Electrician without work: no cable to lay or repair"),
     }
 }
 
