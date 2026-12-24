@@ -237,6 +237,10 @@ impl Bindings {
         self.entities.get(entity).map(String::as_str)
     }
 
+    pub fn items(&self) -> impl Iterator<Item = &str> {
+        self.items.keys().map(String::as_str)
+    }
+
     pub fn insert_json(&mut self, json: &str) -> Result<(), String> {
         let rows: Vec<Binding> = serde_json::from_str(json).map_err(|e| e.to_string())?;
         check_rows(&rows, |_| true)?;
@@ -249,6 +253,18 @@ impl Bindings {
         }
         Ok(())
     }
+}
+
+/// The bow row an item shoots with: its bound profile, when that profile has a draw time.
+pub fn bow_profile<'a>(item: &str, profiles: &'a Registry, bindings: &Bindings) -> Option<&'a Profile> {
+    profiles.get(bindings.profile_for_item(item)?).filter(|p| p.warmup_ticks.is_some())
+}
+
+/// Every item bound to a bow row, strongest first.
+pub fn bows(profiles: &Registry, bindings: &Bindings) -> Vec<String> {
+    let mut found: Vec<(&str, f64)> = bindings.items().filter_map(|item| bow_profile(item, profiles, bindings).map(|p| (item, p.damage))).collect();
+    found.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    found.into_iter().map(|(item, _)| item.to_owned()).collect()
 }
 
 #[derive(Default)]

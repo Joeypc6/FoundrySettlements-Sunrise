@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::fletching::BOWS;
+const GREATBOW: &str = "foundry_settlements:greatbow";
 
 const SPEAR: &str = "foundry_settlements:steel_spear";
 const SHORT_BOW: &str = "foundry_settlements:short_bow";
@@ -15,6 +15,7 @@ fn one(hired: Work) -> (Mock, Camp) {
     let mut camp = camp_with(1, &mut m);
     camp.colonists[0].hired = Some(hired);
     camp.rt.stockpiles = vec![STOCK];
+    super::bow_data_tests::arm(&mut m, &super::bow_data_tests::SHIPPED_BOWS);
     (m, camp)
 }
 
@@ -134,10 +135,10 @@ fn fletcher_world() -> (Mock, Camp) {
     });
     for (bow, inputs) in [
         (
-            BOWS[2],
+            SHORT_BOW,
             vec![("minecraft:leather", 2), ("minecraft:string", 3)],
         ),
-        (BOWS[0], vec![("minecraft:iron_block", 2)]),
+        (GREATBOW, vec![("minecraft:iron_block", 2)]),
     ] {
         m.making.push(craft_permission::Candidate {
             recipe: Recipe {
@@ -171,7 +172,7 @@ fn the_fletcher_makes_the_strongest_bow_the_stock_allows() {
     let (mut m, mut camp) = fletcher_world();
     assert_eq!(planned(&mut camp, &m), [SHORT_BOW]);
     stock(&mut m, "minecraft:iron_block", 2);
-    assert_eq!(planned(&mut camp, &m), [BOWS[0]]);
+    assert_eq!(planned(&mut camp, &m), [GREATBOW]);
 }
 
 #[test]

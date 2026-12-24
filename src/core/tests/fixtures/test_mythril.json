@@ -1,0 +1,16 @@
+{
+  "beauty_factor": 3.0,
+  "beauty_offset": 10,
+  "max_hp_factor": 2.0,
+  "flammability": 0.0,
+  "work_to_make_factor": 3.0,
+  "market_value": 50,
+  "mass": 0.1,
+  "armor_sharp": 1.0,
+  "armor_blunt": 0.5,
+  "armor_heat": 0.5,
+  "melee_sharp_damage": 1.5,
+  "melee_blunt_damage": 1.0,
+  "melee_cooldown": 0.8,
+  "items": ["test_pack:mythril_ingot"]
+}

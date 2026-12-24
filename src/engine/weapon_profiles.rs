@@ -92,6 +92,25 @@ pub fn add_reload_listeners(listeners: &mut dyn ServerReloadListeners) {
     }
 }
 
+/// The items bound to a bow row, strongest first.
+pub fn bows() -> Vec<String> {
+    let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
+    let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
+    crate::core::weapon_profiles::bows(&profiles, &bindings)
+}
+
+pub(super) fn is_bow(item: &str) -> bool {
+    let profiles = Arc::clone(&PROFILES.read().unwrap_or_else(|e| e.into_inner()));
+    let bindings = Arc::clone(&BINDINGS.read().unwrap_or_else(|e| e.into_inner()));
+    crate::core::weapon_profiles::bow_profile(item, &profiles, &bindings).is_some()
+}
+
+/// The registered item behind a counted id: a bow row with no item of its own is a `minecraft:bow`.
+pub fn native_id<'a>(host: &dyn Host, item: &'a str) -> &'a str {
+    let registered = Identifier::parse(item).ok().and_then(|id| host.item_key(&id)).is_some();
+    if !registered && is_bow(item) { "minecraft:bow" } else { item }
+}
+
 pub fn resolved_equipment_stats(
     item: &str,
 ) -> Option<(Profile, crate::core::damage_types::Profile)> {

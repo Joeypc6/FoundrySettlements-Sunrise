@@ -1579,6 +1579,7 @@ impl SunriseWorld<'_, '_> {
     pub(super) fn fire(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {
         let mut damage_nbt = Compound::new();
         let profile = self.ranged_profile(weapon);
+        let crossbow = crate::core::ranged::is_crossbow(&*self, weapon);
         projectile_damage(&mut damage_nbt, profile.as_ref(), velocity)?;
         let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
         let living = self.living(c).ok_or(Reason::Unloaded)?;
@@ -1615,16 +1616,16 @@ impl SunriseWorld<'_, '_> {
         ]);
         if let Some(damage) = damage_nbt.remove(&JavaString::from("damage")) { nbt.insert(JavaString::from("damage"), damage); }
         nbt.insert(JavaString::from("item"), Tag::Compound(item_nbt));
-        if crate::core::ranged::is_crossbow(weapon) {
+        if crossbow {
             nbt.insert(JavaString::from("crit"), Tag::Byte(1));
         }
-        if profile.is_some() || crate::core::ranged::is_crossbow(weapon) {
+        if profile.is_some() || crossbow {
             nbt.insert(JavaString::from("weapon"), Tag::Compound(weapon_nbt));
         } else if super::taint::percent(&held, "damage") > 0 {
             nbt.insert(JavaString::from("weapon"), Tag::Compound(super::taint::bare_weapon(weapon_nbt)));
         }
         let entity_kind = crate::core::ranged::arrow_entity_kind(arrow);
-        let sound = crate::core::ranged::shot_sound(weapon);
+        let sound = crate::core::ranged::shot_sound(crossbow);
         let level = self.level;
         let host = &mut **self.host.get_mut();
         let spawned = level.summon(host, entity_kind, from, nbt);
@@ -2141,7 +2142,7 @@ impl World for SunriseWorld<'_, '_> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return false };
-        let Some(stack) = Identifier::parse(crate::core::fletching::native_id(item)).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1)) else { return false };
+        let Some(stack) = Identifier::parse(super::weapon_profiles::native_id(&*host, item)).ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1)) else { return false };
         let res = ItemResource::of(&stack);
         let mut room = false;
         // Always aborted: a probe only.
@@ -2168,7 +2169,8 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn max_stack(&self, item: &str) -> u32 {
-        let Some(stack) = self.stack_of(crate::core::fletching::native_id(item), 1) else { return 64 };
+        let native = super::weapon_profiles::native_id(&**self.host.borrow(), item);
+        let Some(stack) = self.stack_of(native, 1) else { return 64 };
         let Some(id) = ComponentId::new("minecraft:max_stack_size") else { return 64 };
         let host = self.host.borrow();
         match ItemResource::of(&stack).value(&**host, &id) {
@@ -3237,9 +3239,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn ranged_profile(&self, item: &str) -> Option<crate::core::weapon_profiles::Profile> {
-        if matches!(item, "foundry_settlements:short_bow" | "foundry_settlements:recurve_bow" | "foundry_settlements:greatbow") {
-            super::weapon_profiles::resolved_equipment_stats(item).map(|(profile, _)| profile)
-        } else { None }
+        super::weapon_profiles::resolved_equipment_stats(item).map(|(profile, _)| profile).filter(|p| p.warmup_ticks.is_some())
+    }
+
+    fn bows(&self) -> Vec<String> {
+        super::weapon_profiles::bows()
     }
 
     fn shoot(&mut self, c: ColonistId, from: Vec3, velocity: Vec3, arrow: &str, weapon: &str, wear: i32) -> Result<(), Reason> {

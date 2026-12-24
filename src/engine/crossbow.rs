@@ -137,6 +137,14 @@ pub(super) fn charged(stack: &ItemStack, shot: &Compound) -> Option<ItemStack> {
     Some(loaded)
 }
 
+/// Whether `item` is in the crossbows tag.
+pub(super) fn is_crossbow_item(host: &dyn Host, item: ItemKey) -> bool {
+    Identifier::parse(crate::core::ranged::CROSSBOWS)
+        .ok()
+        .and_then(|id| host.tags().key(&id))
+        .is_some_and(|key| host.tags().is_in_tag(item, key.typed::<ItemKey>()) == Some(true))
+}
+
 impl SunriseWorld<'_, '_> {
     fn crossbow_in_hand(&self, c: ColonistId) -> Option<ItemStack> {
         let host = self.host.borrow();
@@ -144,12 +152,7 @@ impl SunriseWorld<'_, '_> {
             .living(c)?
             .with_equipment(&**host, EquipmentSlot::MainHand, |v| v.project())
             .flatten()?;
-        (held.count() == 1
-            && held
-                .item()
-                .id(&**host)
-                .is_some_and(crate::core::ranged::is_crossbow))
-        .then_some(held)
+        (held.count() == 1 && is_crossbow_item(&**host, held.item())).then_some(held)
     }
 
     pub(super) fn crossbow_is_loaded(&self, c: ColonistId) -> bool {

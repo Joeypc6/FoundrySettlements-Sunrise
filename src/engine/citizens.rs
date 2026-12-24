@@ -1513,9 +1513,9 @@ fn event_cue(uuid: u128, time: u64) -> Option<(u8, u16)> {
     (elapsed < action.duration() as u64).then_some((action.code(), (elapsed * 100) as u16))
 }
 
-fn live_draw_cue(body: &crate::core::body::Body, pose: u8, hand: &str, draw: Option<crate::core::bow_draw::DrawCue>, time: u64, min_efficiency: f32) -> Option<(u8, u16)> {
+fn live_draw_cue(body: &crate::core::body::Body, pose: u8, hand: &str, crossbow: bool, draw: Option<crate::core::bow_draw::DrawCue>, time: u64, min_efficiency: f32) -> Option<(u8, u16)> {
     use crate::core::hand_use::{working_hands, Requirement};
-    if !matches!(pose, 0 | 8) || hand.is_empty() || crate::core::ranged::is_crossbow(hand) || !working_hands(body, min_efficiency).supports(Requirement::TwoHanded) { return None; }
+    if !matches!(pose, 0 | 8) || hand.is_empty() || crossbow || !working_hands(body, min_efficiency).supports(Requirement::TwoHanded) { return None; }
     super::action_poses::bow_draw_cue(draw.map(|cue| (cue.started_at, cue.duration_ticks)), time)
 }
 
@@ -1603,7 +1603,8 @@ fn looks(host: &dyn ServerHost, level: LevelRef, time: u64) -> Looks {
                 let (hand, _) = project_hands(&c.body, Some(hand), None, min_hand_efficiency);
                 let hand = hand.unwrap_or_default();
                 let (main_stack, off_stack, hand) = if camp.colonist_downed(c.id) { (None, None, String::new()) } else { (main_stack, off_stack, hand) };
-                let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| live_draw_cue(&c.body, pose, &hand, camp.bow_draw_cue(c.id, time), time, min_hand_efficiency)).or_else(|| {
+                let crossbow = main_stack.as_ref().is_some_and(|st| super::crossbow::is_crossbow_item(host, st.item()));
+                let (action, action_ticks) = event_cue(c.uuid, time).or_else(|| live_draw_cue(&c.body, pose, &hand, crossbow, camp.bow_draw_cue(c.id, time), time, min_hand_efficiency)).or_else(|| {
                     let task = c.task.as_ref()?;
                     let stage = task.stages.front()?;
                     if task.worked == 0 { return None; }
@@ -2002,20 +2003,20 @@ mod tests {
         use crate::core::body::{Body, Kind, Side, State};
         let mut body = Body::new();
         let cue = crate::core::bow_draw::DrawCue { started_at: 10, duration_ticks: 20, aim: [1.0, 2.0, 3.0] };
-        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 10, 0.25), Some((ActionPose::DrawBow.code(), 0)));
-        assert_eq!(live_draw_cue(&body, 8, "minecraft:bow", Some(cue), 20, 0.25), Some((ActionPose::DrawBow.code(), 50)));
-        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", None, 20, 0.25), None);
-        assert_eq!(live_draw_cue(&body, 3, "minecraft:bow", Some(cue), 20, 0.25), None);
-        assert_eq!(live_draw_cue(&body, 0, "minecraft:crossbow", Some(cue), 20, 0.25), None);
-        assert_eq!(live_draw_cue(&body, 0, "", Some(cue), 20, 0.25), None);
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", false, Some(cue), 10, 0.25), Some((ActionPose::DrawBow.code(), 0)));
+        assert_eq!(live_draw_cue(&body, 8, "minecraft:bow", false, Some(cue), 20, 0.25), Some((ActionPose::DrawBow.code(), 50)));
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", false, None, 20, 0.25), None);
+        assert_eq!(live_draw_cue(&body, 3, "minecraft:bow", false, Some(cue), 20, 0.25), None);
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:crossbow", true, Some(cue), 20, 0.25), None);
+        assert_eq!(live_draw_cue(&body, 0, "", false, Some(cue), 20, 0.25), None);
         let arm = body.find(Kind::Arm, Side::Right).unwrap();
         body.parts[arm].scar = 0.7;
-        assert!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 20, 0.25).is_some());
-        assert!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 20, 0.4).is_none());
+        assert!(live_draw_cue(&body, 0, "minecraft:bow", false, Some(cue), 20, 0.25).is_some());
+        assert!(live_draw_cue(&body, 0, "minecraft:bow", false, Some(cue), 20, 0.4).is_none());
 
         let hand = body.find(Kind::Hand, Side::Left).unwrap();
         body.force_state(hand, State::Missing);
-        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", Some(cue), 20, 0.25), None);
+        assert_eq!(live_draw_cue(&body, 0, "minecraft:bow", false, Some(cue), 20, 0.25), None);
     }
 
     #[test]
