@@ -684,6 +684,7 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
             if screen == Screen::Animals(1) {
                 mark_wild_animal(host, viewer, &camp_id, entity, click, &data.unwrap_or_default());
             } else if let Some(mut data) = data {
+                let def = super::animals::def(&*host, &crate::engine::kind_of(&*host, entity));
                 with_state(|s| {
                     let Some(camp) = s.camps.iter_mut().find(|c| c.owner == camp_id.0 && c.name == camp_id.1) else { return };
                     if !crate::core::animals::ui_tab::eligible(camp, viewer, animal_uuid, &data) { return; }
@@ -697,7 +698,7 @@ fn handle_herd_click(host: &mut dyn ServerHost, player: PlayerRef, viewer: u128,
                             if super::animals::write(host, entity, &data) { row.data = data; s.dirty = true; }
                         }
                         AnimalClick::Slaughter { .. } => {
-                            if caravan && !row.marks.slaughter { return; }
+                            if !row.marks.slaughter && (caravan || !crate::core::animals::herd::may_slaughter(&data, def.as_ref())) { return; }
                             if !row.marks.slaughter && data.bonded.is_some() && !super::state::confirm_herd_slaughter(&mut s.herd_slaughter_confirm, camp_id, viewer, animal_uuid, std::time::Instant::now()) { return; }
                             s.herd_slaughter_confirm.remove(&(camp_id.clone(), viewer, animal_uuid));
                             row.data = data;

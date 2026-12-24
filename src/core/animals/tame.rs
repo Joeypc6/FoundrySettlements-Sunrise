@@ -4,6 +4,7 @@ use super::{AnimalData, Flags, MasterRef, Order, Owner, Settings};
 use crate::core::Pos;
 use crate::core::claims::Claim;
 use crate::core::permissions::Action;
+use std::collections::{HashSet, VecDeque};
 
 pub const TAME_COOLDOWN: u64 = 12_000;
 pub const REVENGE_TICKS: u64 = 600;
@@ -211,6 +212,42 @@ pub fn apply_tame(data: &mut AnimalData, owner: Owner, master: Option<MasterRef>
 /// Whether the owner a creature's own mod saved may still be taken over (#157).
 pub fn own_tame_due(def: &AnimalDef, data: Option<&AnimalData>) -> bool {
     def.own_taming.is_some() && data.is_none_or(|d| !d.own_tamed && d.owner.is_none() && d.corpse.is_none())
+}
+
+/// #157: Foundry taming never touches an animal its own mod tames as a kind, or already has an owner for.
+pub fn own_mod_handles(def: &AnimalDef, mod_owner: Option<u128>) -> bool {
+    def.own_taming.is_some() && (!def.tameable() || mod_owner.is_some())
+}
+
+/// #157: the adoption pass's work list, each entity once however claims overlap, a few taken per tick.
+#[derive(Default)]
+pub(crate) struct Adoption {
+    queue: VecDeque<u32>,
+    queued: HashSet<u32>,
+}
+
+impl Adoption {
+    /// Looks through every claim; without a kind that its own mod tames nothing is looked at.
+    pub fn scan(&mut self, kinds: &HashSet<String>, claims: &[(u32, Claim)], mut visit: impl FnMut(&Claim, &mut dyn FnMut(u32, &str))) {
+        if kinds.is_empty() {
+            return;
+        }
+        for (_, claim) in claims {
+            visit(claim, &mut |id, kind| {
+                if kinds.contains(kind) && self.queued.insert(id) {
+                    self.queue.push_back(id);
+                }
+            });
+        }
+    }
+
+    pub fn take(&mut self, budget: usize) -> Vec<u32> {
+        let ids: Vec<u32> = self.queue.drain(..budget.min(self.queue.len())).collect();
+        for id in &ids {
+            self.queued.remove(id);
+        }
+        ids
+    }
 }
 
 pub fn apply_release(data: &mut AnimalData) {

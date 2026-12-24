@@ -171,9 +171,9 @@ fn herd_upsert_mark_forget_and_tick_refreshes_loaded_and_drops_dead() {
         HerdAnimal { uuid: u1, kind: "minecraft:cow".into(), name: "Bessie".into(), pos: [1, 64, 1], marks: Marks { tame: true, ..Default::default() }, pen: None, data: AnimalData::default(), ..Default::default() },
     );
     assert!(herd::row(&camp, u1).is_some());
-    assert!(herd::mark(&mut camp, u1, Marks::default()));
+    assert_eq!(herd::mark(&mut camp, u1, Marks::default()), herd::Marked::Set);
     assert!(herd::row(&camp, u1).is_none(), "clearing marks on an untamed row drops it");
-    assert!(!herd::mark(&mut camp, u1, Marks { tame: true, ..Default::default() }));
+    assert_eq!(herd::mark(&mut camp, u1, Marks { tame: true, ..Default::default() }), herd::Marked::NoRow);
 
     // Tamed loaded animal: tick refreshes pos and data from live entity and clears tame mark.
     herd::upsert(

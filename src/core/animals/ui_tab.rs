@@ -1,4 +1,4 @@
-use super::{AnimalClick, AnimalData, HerdAnimal, Marks, Order, Owner, data::is_huntable, herd as core_herd, hunger::Hunger, pens, tame};
+use super::{AnimalClick, AnimalData, HerdAnimal, Marks, Order, Owner, data::is_huntable, herd as core_herd, herd::Marked, hunger::Hunger, pens, tame};
 use crate::core::camp::{Camp, ZoneKind, block_of};
 use crate::core::claims::Claim;
 use crate::core::{Pos, World};
@@ -79,12 +79,16 @@ pub(crate) fn mark_wild(camp: &mut Camp, player: u128, click: &AnimalClick, targ
         return false;
     }
     let old = core_herd::row(camp, uuid).map(|r| r.marks).unwrap_or_default();
-    if !tame && !old.slaughter && (!huntable || camp.animal_on_caravan(uuid)) {
+    if !tame && !old.slaughter && (!huntable || camp.animal_on_caravan(uuid) || !core_herd::may_slaughter(data, None)) {
         return false;
     }
     let marks = if tame { Marks { tame: !old.tame, ..Default::default() } } else { Marks { slaughter: !old.slaughter, ..Default::default() } };
-    if !core_herd::mark(camp, uuid, marks) && marks != Marks::default() {
-        core_herd::upsert(camp, HerdAnimal { uuid, kind, name, pos, marks, data: data.clone(), ..Default::default() });
+    match core_herd::mark(camp, uuid, marks) {
+        Marked::Refused => return false,
+        Marked::NoRow if marks != Marks::default() => {
+            core_herd::upsert(camp, HerdAnimal { uuid, kind, name, pos, marks, data: data.clone(), ..Default::default() });
+        }
+        _ => {}
     }
     true
 }

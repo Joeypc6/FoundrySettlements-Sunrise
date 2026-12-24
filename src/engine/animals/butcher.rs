@@ -63,6 +63,11 @@ pub fn slaughter(w: &mut SunriseWorld<'_, '_>, _c: ColonistId, animal: EntityRef
     if is_corpse(&*host, animal) {
         return Ok(());
     }
+    let def = animal.kind(&*host).and_then(|k| k.id(&*host)).and_then(|kind| super::def(&*host, kind.as_str()));
+    let data = super::read(host, animal).unwrap_or_default();
+    if !crate::core::animals::herd::may_slaughter(&data, def.as_ref()) {
+        return Err(Reason::Refused("never slaughtered".into()));
+    }
     super::corpse::mark_kill(host, animal, true);
     animal.kill(host).map(|_| ()).map_err(|_| Reason::Refused("couldn't slaughter".into()))
 }

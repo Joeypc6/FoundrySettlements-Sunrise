@@ -304,10 +304,55 @@ fn an_adopted_animal_that_leaves_no_body_takes_no_slaughter_order() {
     camp.colony_id = 1;
     let data = AnimalData { owner: Some(Owner::Colony(camp.colony_id)), never_butcher: true, ..Default::default() };
     camp.herd.push(HerdAnimal { uuid: 7, kind: "fairies:fairy".into(), data: data.clone(), ..Default::default() });
-    assert!(!herd::mark(&mut camp, 7, Marks { slaughter: true, ..Default::default() }));
+    assert_eq!(herd::mark(&mut camp, 7, Marks { slaughter: true, ..Default::default() }), herd::Marked::Refused);
     assert!(!camp.herd[0].marks.slaughter);
-    assert!(herd::mark(&mut camp, 7, Marks { release: true, ..Default::default() }), "other marks still work");
+    assert_eq!(herd::mark(&mut camp, 7, Marks { release: true, ..Default::default() }), herd::Marked::Set, "other marks still work");
     let mine = AnimalData { owner: Some(Owner::Player(1)), ..data };
     assert!(!crate::core::animals::ui_animal::may_order_slaughter(&camp, 1, true, &mine));
     assert!(crate::core::animals::ui_animal::may_order_slaughter(&camp, 1, true, &AnimalData { never_butcher: false, ..mine }));
+}
+
+#[test]
+fn the_wild_page_writes_no_row_for_an_animal_that_is_never_slaughtered() {
+    use crate::core::animals::ui_tab::{WildTarget, mark_wild};
+    let mut camp = crate::core::camp::Camp::new(7, "Ashford", [0, 64, 0]);
+    camp.rt.animal_rules.animals = true;
+    let target = || WildTarget { kind: "fairies:fairy".into(), name: "fairy".into(), pos: [1, 64, 1], refused: false, huntable: true };
+    let click = crate::core::animals::AnimalClick::Slaughter { uuid: 9 };
+    let released = AnimalData { never_butcher: true, ..Default::default() };
+    assert!(!mark_wild(&mut camp, 7, &click, target(), &released));
+    assert!(camp.herd.is_empty());
+    assert!(mark_wild(&mut camp, 7, &click, target(), &AnimalData::default()), "control: the same click marks another animal");
+    assert!(camp.herd[0].marks.slaughter);
+}
+
+#[test]
+fn the_adoption_pass_queues_each_animal_once_and_takes_a_few_a_tick() {
+    use crate::core::camp::Camp;
+    use std::collections::HashSet;
+    let (a, b) = (Camp::new(1, "A", [0, 64, 0]), Camp::new(2, "B", [8, 64, 0]));
+    let claims = [(1, Claim::of(&a)), (2, Claim::of(&b))];
+    let mut pass = tame::Adoption::default();
+
+    let mut walked = 0;
+    pass.scan(&HashSet::new(), &claims, |_, found| {
+        walked += 1;
+        found(1, "elephant:elephant");
+    });
+    assert_eq!(walked, 0, "without a creature mod no claim is walked");
+    assert!(pass.take(4).is_empty());
+
+    let kinds = HashSet::from(["elephant:elephant".to_owned()]);
+    pass.scan(&kinds, &claims, |_, found| {
+        walked += 1;
+        (1..=6).for_each(|id| found(id, "elephant:elephant"));
+        found(7, "minecraft:cow");
+    });
+    assert_eq!(walked, 2, "both claims are walked");
+    assert_eq!(pass.take(4), [1, 2, 3, 4]);
+    assert_eq!(pass.take(4), [5, 6], "each once although both claims hold them; no cow");
+    assert!(pass.take(4).is_empty());
+
+    pass.scan(&kinds, &claims[..1], |_, found| found(1, "elephant:elephant"));
+    assert_eq!(pass.take(4), [1], "a taken animal is looked at again on the next pass");
 }
