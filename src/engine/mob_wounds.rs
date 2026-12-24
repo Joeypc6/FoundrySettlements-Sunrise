@@ -1,9 +1,9 @@
 //! Wound marks on mobs: the server syncs each tracked body, a layer draws the marks.
 
-use super::mob_face::{self, Face, On, Skin};
+use super::mob_face::{self, Face, On, Open, Skin};
 use super::wound_face::{sheet, Grid, Strip};
 use super::wound_layers::{self, Size, Surface, WoundKind, WoundVisual};
-use super::wound_render::pick;
+use super::wound_render::{pick, stride};
 use super::wound_wire::WireKind;
 use crate::core::health::{CreatureBody, MARK_BURN, MARK_CUT, MARK_DEEP_BURN, MARK_DEEP_CUT, MARK_FROST, MARK_SCAR, MARK_SCAR_BURN, MAX_PART_CUTS};
 use mod_api::*;
@@ -28,8 +28,9 @@ const BLEED_SEVERE: f32 = 0.35;
 const NET: &str = "foundry_settlements:mob_wounds";
 const SHEEP: &str = "minecraft:sheep";
 const CAT: &str = "minecraft:cat";
-/// The boxes a model draws around a part; a mark sits on the outer one.
-const OVERLAYS: [&str; 5] = ["jacket", "left_sleeve", "right_sleeve", "left_pants", "right_pants"];
+/// The share of a tiny wound a player must see, and of one that could be smaller.
+const ENOUGH: f32 = 0.74;
+const LARGER: f32 = 0.9;
 
 /// How a kind's model is built, which says where each body plan part is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,8 +115,10 @@ enum Spot {
     Face(Feature, bool),
     /// Anywhere on the ear that is a box of its own, on the animal's left or right.
     EarBox(bool),
-    /// These texels (x, y, width, height) of a side of the head, on the animal's left or right.
-    Texels(On, [u8; 4], bool),
+    /// These texels (x, y, width, height) of a side of the head's box of this number, on the animal's left or right.
+    Texels(u8, On, [u8; 4], bool),
+    /// Only on these texels of the front of a head: the nose or the jaw between the eyes.
+    Flat([u8; 4]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -220,11 +223,19 @@ fn model_parts(shape: Shape, part: &str) -> &'static [&'static str] {
 
 /// Where a mark sits on the box `cube` of the name `on`, one of [`model_parts`].
 fn spot_of(shape: Shape, code: usize, on: &str, cube: &Cube) -> Spot {
-    let (eye, eyes) = cube.skin.eyes;
+    let ((eye, eyes), (ear, ears)) = (cube.skin.eyes, cube.skin.ears);
+    let flat = match PARTS[code].0 {
+        "nose" => cube.skin.nose,
+        "jaw" => cube.skin.jaw,
+        _ => None,
+    };
+    if let Some(at) = flat.filter(|_| on == "head:face") {
+        return Spot::Flat(at);
+    }
     match PARTS[code].1 {
         Spot::Face(Feature::Ear, left) if on.ends_with("_ear") => Spot::EarBox(left),
-        Spot::Face(Feature::Ear, left) => Spot::Texels(On::Side, cube.skin.ears[usize::from(left)], left),
-        Spot::Face(Feature::Eye, left) => Spot::Texels(eye, eyes[usize::from(left)], left),
+        Spot::Face(Feature::Ear, left) => Spot::Texels(cube.skin.ear_box, ear, ears[usize::from(left)], left),
+        Spot::Face(Feature::Eye, left) => Spot::Texels(mob_face::EYED[usize::from(left)], eye, eyes[usize::from(left)], left),
         Spot::Front(_, down) if shape == Shape::Folk && on == "head:face" => Spot::Front(0.2, down),
         spot => spot,
     }
@@ -514,11 +525,31 @@ struct Cube {
     min: [f32; 3],
     max: [f32; 3],
     rest: Vec<[f32; 3]>,
+    /// The cloth and the skin its marks lie on, when that is more than one box; it is the box round them then.
+    planes: Vec<Cube>,
 }
 
 impl Cube {
     fn size(&self) -> [f32; 3] {
         std::array::from_fn(|i| self.max[i] - self.min[i])
+    }
+
+    /// The boxes marks lie on.
+    fn boxes(&self) -> &[Cube] {
+        if self.planes.is_empty() { std::slice::from_ref(self) } else { &self.planes }
+    }
+
+    /// Gives it the planes the table has for its part; `whole` makes it the box round them.
+    fn dress(&mut self, whole: bool) {
+        let planes = self.skin.planes.iter().filter(|p| p.part == self.part);
+        self.planes = planes.map(|p| Cube { part: self.part.clone(), nth: p.nth, skin: self.skin, min: p.min, max: p.max, rest: self.rest.clone(), planes: Vec::new() }).collect();
+        if whole && !self.planes.is_empty() {
+            self.nth = mob_face::WHOLE;
+            for plane in &self.planes {
+                self.min = std::array::from_fn(|i| self.min[i].min(plane.min[i]));
+                self.max = std::array::from_fn(|i| self.max[i].max(plane.max[i]));
+            }
+        }
     }
 }
 
@@ -527,6 +558,8 @@ struct Geometry {
     parts: HashMap<&'static str, Cube>,
     /// The upper legs are under wool.
     woolly: bool,
+    /// Where each mark drawn so far sits, by part, box and seed.
+    places: HashMap<(usize, &'static str, u8), Option<Placement>>,
 }
 
 /// A flat box counts as a hundredth of a texel thick.
@@ -563,40 +596,13 @@ fn find<'a>(part: &'a ModelPart, name: &str) -> Option<(&'a ModelPart, Vec<[f32;
     })
 }
 
-/// Whether a box is fur over another one's back, open below, as on a sniffer.
-fn drapes(outer: &Bounds, inner: &Bounds) -> bool {
-    let near = |v: f32| v > 0.1 && v < 1.01;
-    let short = inner.1[1] - outer.1[1];
-    [0, 2].iter().all(|&i| near(inner.0[i] - outer.0[i]) && near(outer.1[i] - inner.1[i])) && near(inner.0[1] - outer.0[1]) && short > 0.0 && short < 0.3 * (inner.1[1] - inner.0[1])
-}
-
-/// Whether a box is clothing around another one that hangs on below it.
-fn coat(outer: &Bounds, inner: &Bounds) -> bool {
-    let near = |v: f32| v > -0.01 && v < 1.01;
-    [0, 2].iter().all(|&i| near(inner.0[i] - outer.0[i]) && near(outer.1[i] - inner.1[i])) && near(inner.0[1] - outer.0[1]) && outer.1[1] - inner.1[1] > 4.0
-}
-
-/// The part's own largest box (widened to the clothing and the fur drawn around it), else the largest one below it.
+/// The part's own largest box, else the largest one below it.
 fn main_cube(name: &str, part: &ModelPart, rest: Vec<[f32; 3]>, skin: &'static Skin) -> Option<Cube> {
     let own = painted(name, part, skin).max_by(|a, b| volume(&a.1).total_cmp(&volume(&b.1)));
     let thin = |b: &Bounds| (0..3).any(|i| b.1[i] - b.0[i] < 2.0);
-    if let Some((nth, (mut min, mut max))) = own.filter(|b| !thin(&b.1)) {
-        for over in OVERLAYS.iter().filter_map(|n| part.get_child(n)).flat_map(boxes) {
-            for i in [0, 2] {
-                min[i] = min[i].min(over.0[i]);
-                max[i] = max[i].max(over.1[i]);
-            }
-        }
-        let bare = (min, max);
-        for fur in boxes(part).filter(|b| drapes(b, &bare)) {
-            (min, max) = (fur.0, [fur.1[0], max[1], fur.1[2]]);
-        }
-        // A coat is marked down to the waist, as wide as it is.
-        if let Some((nth, within)) = own.and_then(|(_, own)| painted(name, part, skin).find(|b| coat(&own, &b.1))) {
-            (min[1], max[1]) = (within.0[1], within.1[1]);
-            return Some(Cube { part: name.to_owned(), nth, skin, min, max, rest });
-        }
-        return Some(Cube { part: name.to_owned(), nth, skin, min, max, rest });
+    let make = |(nth, (min, max)): (u8, Bounds), rest| Cube { part: name.to_owned(), nth, skin, min, max, rest, planes: Vec::new() };
+    if let Some(own) = own.filter(|b| !thin(&b.1)) {
+        return Some(make(own, rest));
     }
     let size = |c: &Cube| volume(&(c.min, c.max));
     let below = part
@@ -612,7 +618,7 @@ fn main_cube(name: &str, part: &ModelPart, rest: Vec<[f32; 3]>, skin: &'static S
     match (own, below) {
         // A goat's head part holds only its horns; the skull hangs below it.
         (Some((_, own)), Some(below)) if size(&below) > volume(&own) => Some(below),
-        (Some((nth, (min, max))), _) => Some(Cube { part: name.to_owned(), nth, skin, min, max, rest }),
+        (Some(own), _) => Some(make(own, rest)),
         (None, below) => below,
     }
 }
@@ -656,7 +662,7 @@ fn ear_box(root: &ModelPart, head: &str, left: bool, skin: &'static Skin) -> Opt
         let (part, rest) = find(root, name)?;
         let beside = |b: &Bounds| if left { middle(b) - centre } else { centre - middle(b) };
         let (nth, (min, max)) = painted(name, part, skin).filter(|b| beside(&b.1) >= 1.0).max_by(|a, b| volume(&a.1).total_cmp(&volume(&b.1)))?;
-        Some(Cube { part: name.to_owned(), nth, skin, min, max, rest })
+        Some(Cube { part: name.to_owned(), nth, skin, min, max, rest, planes: Vec::new() })
     })
 }
 
@@ -668,7 +674,7 @@ fn robe(root: &ModelPart, left: bool, skin: &'static Skin) -> Option<Cube> {
     let middle = (min[0] + max[0]) / 2.0;
     if left { min[0] = middle } else { max[0] = middle }
     min[1] = robe.top;
-    Some(Cube { part: robe.part.to_owned(), nth: mob_face::ROBE[usize::from(left)], skin, min, max, rest })
+    Some(Cube { part: robe.part.to_owned(), nth: mob_face::ROBE[usize::from(left)], skin, min, max, rest, planes: Vec::new() })
 }
 
 /// The box of a [`model_parts`] name; `arms:left` and `arms:right` are one side of the crossed arms, `head:muzzle` the snout.
@@ -693,11 +699,16 @@ fn cube_of(root: &ModelPart, name: &str, skin: &'static Skin) -> Option<Cube> {
         rest.insert(0, rotation(below));
         (group, part) = (child, below);
     }
+    // The crossed left sleeve of an illager is a part of its own.
+    if let Some(sleeve) = part.get_child("left_shoulder").filter(|_| side == "left") {
+        rest.insert(0, rotation(sleeve));
+        return main_cube("left_shoulder", sleeve, rest, skin);
+    }
     let across = |b: &(u8, Bounds)| b.1.0[0] + b.1.1[0];
     let by_side = |a: &(u8, Bounds), b: &(u8, Bounds)| across(a).total_cmp(&across(b));
     let own = painted(group, part, skin);
     let (nth, (min, max)) = if side == "left" { own.max_by(by_side) } else { own.min_by(by_side) }?;
-    Some(Cube { part: group.to_owned(), nth, skin, min, max, rest })
+    Some(Cube { part: group.to_owned(), nth, skin, min, max, rest, planes: Vec::new() })
 }
 
 fn geometry(root: &ModelPart, shape: Shape, skin: &'static Skin) -> Geometry {
@@ -718,7 +729,20 @@ fn geometry(root: &ModelPart, shape: Shape, skin: &'static Skin) -> Geometry {
             parts.extend(l.map(|cube| (right, cube)));
         }
     }
-    Geometry { parts, woolly: false }
+    dress_all(&mut parts);
+    Geometry { parts, ..Geometry::default() }
+}
+
+/// Lays out the cloth and the skin of trunks, heads, arms and legs; an ear lies on those of its head.
+fn dress_all(parts: &mut HashMap<&'static str, Cube>) {
+    let head = parts.get("head").map(|cube| cube.part.clone());
+    for (name, cube) in parts {
+        if !name.contains(':') || name.starts_with("arms:") {
+            cube.dress(true);
+        } else if *name == "head:side" && head.as_ref() == Some(&cube.part) {
+            cube.dress(false);
+        }
+    }
 }
 
 /// Every kind's boxes by (kind, baby, bare); only a sheep and a cat have a bare set.
@@ -806,8 +830,9 @@ struct Paint {
 }
 
 impl Paint {
-    fn of(cube: &Cube, grid: Grid) -> Paint {
-        Paint { grid, face: cube.skin.face(&cube.part, cube.nth, grid.axis, grid.sign) }
+    /// A face of the box `nth` of a cube's part.
+    fn of(cube: &Cube, nth: u8, grid: Grid) -> Paint {
+        Paint { grid, face: cube.skin.face(&cube.part, nth, grid.axis, grid.sign) }
     }
 
     /// Whether the texel `[column, row]` of `of` is painted, counted as the grid runs.
@@ -819,13 +844,13 @@ impl Paint {
         (face.rows[y] >> x) & 1 == 1
     }
 
-    /// The painted parts of a rectangle: x, y, width and height.
+    /// The painted parts of a rectangle: x, y, width and height; equal runs of rows below each other are one.
     fn within(&self, [x, y, w, h]: [f32; 4]) -> Vec<[f32; 4]> {
         let Some(face) = self.face else { return vec![[x, y, w, h]] };
         let of = [usize::from(face.across), face.rows.len()];
         let of = if self.grid.right.0 < self.grid.down.0 { of } else { [of[1], of[0]] };
         let texel: [f32; 2] = std::array::from_fn(|i| self.grid.size[i] / of[i] as f32);
-        let mut found = Vec::new();
+        let mut found: Vec<[f32; 4]> = Vec::new();
         for row in 0..of[1] {
             let (top, bottom) = ((row as f32 * texel[1]).max(y), ((row + 1) as f32 * texel[1]).min(y + h));
             let mut column = 0;
@@ -836,7 +861,10 @@ impl Paint {
                 }
                 let (left, right) = ((first as f32 * texel[0]).max(x), (column as f32 * texel[0]).min(x + w));
                 if right - left > 1e-3 {
-                    found.push([left, top, right - left, bottom - top]);
+                    match found.iter_mut().find(|r| r[0] == left && r[2] == right - left && (r[1] + r[3] - top).abs() < 1e-4) {
+                        Some(above) => above[3] = bottom - above[1],
+                        None => found.push([left, top, right - left, bottom - top]),
+                    }
                 }
                 column += 1;
             }
@@ -850,15 +878,41 @@ impl Paint {
     }
 }
 
+/// What a player sees of the painted texels of a face.
+struct Seen {
+    paint: Paint,
+    /// `None` when all of them are seen.
+    open: Option<&'static Open>,
+}
+
+impl Seen {
+    fn of(cube: &Cube, nth: u8, grid: Grid) -> Seen {
+        Seen { paint: Paint::of(cube, nth, grid), open: cube.skin.open(&cube.part, nth, (grid.axis, grid.sign), grid.down) }
+    }
+
+    /// How many texels of a rectangle are seen, and a little for the other painted ones.
+    fn fit(&self, [x, y, w, h]: [f32; 4]) -> f32 {
+        let paint = self.paint.share([x, y, w, h]);
+        let Some(open) = self.open else { return paint * 1.01 };
+        let within = |at: usize, from: f32, long: f32| ((from + long).min(at as f32 + 1.0) - from.max(at as f32)).max(0.0);
+        let row = |bits: u64| (0..64).filter(|column| (bits >> column) & 1 == 1).map(|column| within(column, x, w)).sum::<f32>();
+        open.rows.iter().enumerate().map(|(at, bits)| within(at, y, h) * row(*bits)).sum::<f32>() + paint * 0.01
+    }
+}
+
 /// The texels a wound takes: its canvas starts at `at` on the face, within the texels `area` of its body part.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Placement {
+    /// The box of the part it lies on.
+    nth: u8,
     grid: Grid,
     at: [f32; 2],
     size: Size,
     area: [f32; 4],
     /// The sprite is turned over: the first column of a tiny wound has no hole, the second has one.
     mirror: bool,
+    /// Nothing of the mark leaves `area`.
+    only: bool,
 }
 
 impl Placement {
@@ -868,22 +922,27 @@ impl Placement {
         self.grid.point([self.at[0] + w / 2.0, self.at[1] + h / 2.0], lift)
     }
 
-    /// The rectangle a mark is cut to: the whole face, of a leg its own rows.
+    /// The rectangle a mark is cut to: the whole face, of a leg its own rows, of a nose between the eyes the nose.
     fn reach(&self, limb: bool) -> [f32; 4] {
         let [w, h] = self.grid.size;
+        if self.only {
+            return self.area;
+        }
         if limb { [0.0, self.area[1], w, self.area[3]] } else { [0.0, 0.0, w, h] }
     }
 
     /// The canvas as far as it lies in the reach.
     fn canvas(&self, limb: bool) -> [f32; 4] {
-        let ([x, y], [w, h], [_, top, right, rows]) = (self.at, self.size.canvas(), self.reach(limb));
-        [x, y, w.min(right - x), h.min(top + rows - y)]
+        let ([x, y], [w, h], [left, top, wide, high]) = (self.at, self.size.canvas(), self.reach(limb));
+        let (from, to) = ([x.max(left), y.max(top)], [(x + w).min(left + wide), (y + h).min(top + high)]);
+        [from[0], from[1], to[0] - from[0], to[1] - from[1]]
     }
 
     /// The rectangles a run of blood is cut to: its wound to the body part's own rows, its trail to the face.
     fn run(&self, limb: bool) -> [[f32; 4]; 2] {
-        let ([_, top, w, rows], core) = (self.reach(limb), self.at[1] + self.size.canvas()[1]);
-        [[0.0, top, w, rows.min(core - top)], [0.0, core, w, self.grid.size[1] - core]]
+        let ([left, top, w, high], core) = (self.reach(limb), self.at[1] + self.size.canvas()[1]);
+        let trail = if self.only { 0.0 } else { self.grid.size[1] - core };
+        [[left, top, w, high.min(core - top)], [left, core, w, trail]]
     }
 }
 
@@ -905,20 +964,25 @@ fn rows(spot: Spot, limb: bool, woolly: bool, height: f32, hidden: f32) -> [f32;
     }
 }
 
-/// The texels of an eye or ear, on the side of the box it is painted on.
-fn feature(cube: &Cube, spot: Spot) -> Option<(Grid, [f32; 4])> {
-    let side = |on: On, left: bool| match on {
+/// The texels of an eye, an ear or a flat nose on a side of a box, and the number of that box.
+fn feature(cube: &Cube, spot: Spot) -> Option<(u8, Grid, [f32; 4])> {
+    let side = |cube: &Cube, on: On, left: bool| match on {
         On::Front => Grid::new(cube.min, cube.max, 2, -1.0, (1, 1.0)),
         On::Side => Grid::new(cube.min, cube.max, 0, if left { 1.0 } else { -1.0 }, (1, 1.0)),
         On::Top => Grid::new(cube.min, cube.max, 1, -1.0, (2, -1.0)),
     };
     match spot {
-        Spot::Texels(on, at, left) => Some((side(on, left), at.map(f32::from))),
+        Spot::Texels(nth, on, at, left) => {
+            // Both views of an eye are of the head box itself.
+            let holder = cube.boxes().iter().find(|b| b.nth == nth).unwrap_or(cube);
+            Some((nth, side(holder, on, left), at.map(f32::from)))
+        }
+        Spot::Flat(at) => Some((cube.nth, side(cube, On::Front, false), at.map(f32::from))),
         Spot::EarBox(left) => {
             // The side of the ear that shows most.
-            let area = |g: &Grid| if g.size[0] < 0.99 || g.size[1] < 0.99 { 0.0 } else { Paint::of(cube, *g).share([0.0, 0.0, g.size[0], g.size[1]]) };
-            let grid = [On::Top, On::Side, On::Front].map(|on| side(on, left)).into_iter().max_by(|a, b| area(a).total_cmp(&area(b)))?;
-            Some((grid, [0.0, 0.0, grid.size[0], grid.size[1]]))
+            let area = |g: &Grid| if g.size[0] < 0.99 || g.size[1] < 0.99 { 0.0 } else { Paint::of(cube, cube.nth, *g).share([0.0, 0.0, g.size[0], g.size[1]]) };
+            let grid = [On::Top, On::Side, On::Front].map(|on| side(cube, on, left)).into_iter().max_by(|a, b| area(a).total_cmp(&area(b)))?;
+            Some((cube.nth, grid, [0.0, 0.0, grid.size[0], grid.size[1]]))
         }
         _ => None,
     }
@@ -958,73 +1022,116 @@ fn shows(normal: [f32; 3], grid: &Grid, limb: Option<Limb>) -> bool {
     }
 }
 
-/// How many rows of a limb its body hides all round: more than half of the next one shows on some side.
+/// How many rows of a limb its body hides all round: more than half of the next one is seen on some side.
 fn hidden_rows(cube: &Cube, limb: Option<Limb>) -> f32 {
-    let Some(limb) = limb.filter(|l| !l.lying && cube.skin.has_holes(&cube.part, cube.nth)) else { return 0.0 };
-    let sides: Vec<Paint> = faces(cube, Some(limb)).into_iter().filter(|(_, g)| g.axis != limb.axis).map(|(_, g)| Paint::of(cube, g)).collect();
-    let height = sides.iter().map(|p| p.grid.size[1]).fold(f32::MAX, f32::min).min(64.0) as usize;
-    let shows = |row: &usize| sides.iter().any(|p| p.share([0.0, *row as f32, p.grid.size[0], 1.0]) > 0.5 * p.grid.size[0]);
-    (0..height).find(shows).unwrap_or(0) as f32
+    if limb.is_none() {
+        return 0.0;
+    }
+    let mut sides = Vec::new();
+    for holder in cube.boxes() {
+        let shown = faces(holder, limb).into_iter().filter(|(normal, grid)| shows(*normal, grid, limb));
+        sides.extend(shown.map(|(_, grid)| (grid.size, Seen::of(cube, holder.nth, grid))));
+    }
+    let height = sides.iter().map(|(size, _)| size[1].floor() as usize).min().unwrap_or(0);
+    let seen = |row: &usize| sides.iter().any(|([w, _], face)| face.fit([0.0, *row as f32, *w, 1.0]) > 0.5 * w);
+    (0..height).find(seen).unwrap_or(0) as f32
 }
 
-/// The `first` of `total` places, or on a skin with holes the next that is painted all over, else the one that is most.
-fn settle(cube: &Cube, limb: bool, total: usize, first: usize, place: impl Fn(usize) -> Placement) -> Placement {
+/// The share of the canvas of a mark a player sees, and whether that is enough.
+fn enough(cube: &Cube, limb: bool, at: &Placement) -> (f32, bool) {
+    let canvas = at.canvas(limb);
+    let part = Seen::of(cube, at.nth, at.grid).fit(canvas) / (canvas[2] * canvas[3]);
+    (part, part > if at.size == Size::Tiny { ENOUGH } else { LARGER })
+}
+
+/// The first of `total` places in the order of the seed that is seen well enough, else the one seen most.
+fn settle(cube: &Cube, limb: bool, total: usize, seed: u8, code: usize, place: impl Fn(usize) -> Placement) -> Placement {
+    let (first, step) = (pick(total, seed, code as u8), stride(total));
+    // Sixteen seeds at a time, so no two of them meet while there are other places.
+    let lap = total >> total.trailing_zeros().min(4);
     let mut best = (0.0, place(first));
-    if !cube.skin.has_holes(&cube.part, cube.nth) {
-        return best.1;
-    }
-    for index in 0..total {
-        let at = place((first + index) % total);
-        let ([x, y, w, h], paint) = (at.canvas(limb), Paint::of(cube, at.grid));
-        let share = paint.share([x, y, w, h]);
-        if share > w * h - 0.01 {
+    for n in 0..total {
+        let at = place((first + (16 * n + n / lap) * step) % total);
+        let (part, good) = enough(cube, limb, &at);
+        if good {
             return at;
         }
-        if share > best.0 + 0.01 {
-            best = (share, at);
+        if part > best.0 + 1e-3 {
+            best = (part, at);
         }
     }
     best.1
 }
 
-/// The place nearest to `aim` where the skin shows at least half of a small mark.
-fn nearest(paint: &Paint, room: [f32; 2], aim: [f32; 2]) -> [f32; 2] {
-    if paint.face.is_none() {
-        return aim;
-    }
+/// The place nearest to `aim` where a player sees at least half of a small mark.
+fn nearest(face: &Seen, room: [f32; 2], aim: [f32; 2]) -> [f32; 2] {
     let [across, down] = room.map(|span| span as usize + 1);
     let [w, h] = Size::Tiny.canvas();
     let far = |at: &[f32; 2]| (at[0] - aim[0]).abs() + (at[1] - aim[1]).abs();
     let places = (0..across * down).map(|index| [(index % across) as f32, (index / across) as f32]);
-    places.filter(|at| paint.share([at[0], at[1], w, h]) > 0.5 * w * h - 0.01).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(aim)
+    places.filter(|at| face.fit([at[0], at[1], w, h]) > 0.5 * w * h - 0.01).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(aim)
+}
+
+/// The places of a mark of one size on a face, row by row.
+struct Room {
+    nth: u8,
+    grid: Grid,
+    size: Size,
+    area: [f32; 4],
+    from: [f32; 2],
+    across: usize,
+    total: usize,
+}
+
+impl Room {
+    /// On the rows `own`; a mark in the `middle` has one place.
+    fn new(nth: u8, grid: Grid, size: Size, own: [f32; 2], middle: bool) -> Room {
+        let (canvas, [top, bottom]) = (size.canvas(), own);
+        let (w, h) = ((grid.size[0] - canvas[0]).max(0.0), (bottom - canvas[1]).max(top));
+        let places = |span: f32| if middle { 1 } else { (span + 1.001).floor() as usize };
+        let from = [if middle { (w / 2.0).floor() } else { 0.0 }, top.floor()];
+        Room { nth, grid, size, area: [0.0, top, grid.size[0], bottom - top], from, across: places(w), total: places(w) * places(h - from[1]) }
+    }
+
+    fn at(&self, index: usize) -> Placement {
+        let at = [self.from[0] + (index % self.across) as f32, self.from[1] + (index / self.across) as f32];
+        Placement { nth: self.nth, grid: self.grid, at, size: self.size, area: self.area, mirror: false, only: false }
+    }
+}
+
+/// The places on one face, for the largest mark up to `largest` that a player sees whole somewhere on it.
+fn room(cube: &Cube, (nth, grid): (u8, Grid), largest: Size, own: [f32; 2], limb: bool, middle: bool) -> Room {
+    let face = [grid.size[0], own[1] - own[0]];
+    let smaller = if largest == Size::Large { Size::Small } else { largest };
+    let found = [largest, smaller].map(|size| Room::new(nth, grid, size.fitting(face), own, middle));
+    found.into_iter().find(|room| (0..room.total).any(|index| enough(cube, limb, &room.at(index)).1)).unwrap_or_else(|| Room::new(nth, grid, Size::Tiny, own, middle))
 }
 
 /// Where on the box a mark sits: stable for its seed whatever the pose, on a face that shows at rest.
 fn place(cube: &Cube, code: usize, spot: Spot, limb: Option<Limb>, woolly: bool, seed: u8) -> Option<Placement> {
-    if let Some((grid, area)) = feature(cube, spot) {
+    if let Some((nth, grid, area)) = feature(cube, spot) {
         let canvas = Size::Tiny.canvas();
         let places: [usize; 2] = std::array::from_fn(|i| (area[i + 2] - canvas[i] + 1.001).floor().max(1.0) as usize);
         // A narrow one on the left is the mirror image of the one on the right.
-        let left = matches!(spot, Spot::Texels(_, _, true)) && area[2] < canvas[0];
+        let left = matches!(spot, Spot::Texels(_, _, _, true)) && area[2] < canvas[0];
         let from = [if left { area[0] + area[2] - canvas[0] } else { area[0] }, area[1]];
-        let total = places[0] * places[1];
-        return Some(settle(cube, false, total, pick(total, seed, code as u8), |index| {
+        return Some(settle(cube, false, places[0] * places[1], seed, code, |index| {
             let step = [index % places[0], index / places[0]];
             let at: [f32; 2] = std::array::from_fn(|i| (from[i] + step[i] as f32).min((grid.size[i] - canvas[i]).floor()).max(0.0));
-            Placement { grid, at, size: Size::Tiny, area, mirror: area[2] < canvas[0] && at[0] < area[0] }
+            Placement { nth, grid, at, size: Size::Tiny, area, mirror: area[2] < canvas[0] && at[0] < area[0], only: matches!(spot, Spot::Flat(_)) }
         }));
     }
-    let faces = faces(cube, limb);
     if let Spot::Front(across, down) = spot {
         // The animal looks along -z.
-        let (_, grid) = faces.into_iter().min_by(|a, b| a.0[2].total_cmp(&b.0[2]))?;
+        let (_, grid) = faces(cube, limb).into_iter().min_by(|a, b| a.0[2].total_cmp(&b.0[2]))?;
         let [w, h] = Size::Tiny.canvas();
         let room = [(grid.size[0] - w).max(0.0), (grid.size[1] - h).max(0.0)];
         let aim = [(across * room[0] + 1e-3).floor(), (down * room[1] + 1e-3).floor()];
-        let [x, y] = nearest(&Paint::of(cube, grid), room, aim);
+        let [x, y] = nearest(&Seen::of(cube, cube.nth, grid), room, aim);
         // The middle of an odd face, a cat's nose, lies under the second column.
-        let odd = across == 0.5 && x == aim[0] && room[0] % 2.0 > 0.9;
-        return Some(Placement { grid, at: [x, y], size: Size::Tiny, area: [x, y, w.min(grid.size[0] - x), h.min(grid.size[1] - y)], mirror: odd });
+        let mirror = across == 0.5 && x == aim[0] && room[0] % 2.0 > 0.9;
+        let area = [x, y, w.min(grid.size[0] - x), h.min(grid.size[1] - y)];
+        return Some(Placement { nth: cube.nth, grid, at: [x, y], size: Size::Tiny, area, mirror, only: false });
     }
     let largest = match (spot, PARTS[code].0) {
         (Spot::Any, "torso" | "thorax") => Size::Large,
@@ -1032,32 +1139,24 @@ fn place(cube: &Cube, code: usize, spot: Spot, limb: Option<Limb>, woolly: bool,
         _ => Size::Tiny,
     };
     let hidden = hidden_rows(cube, limb);
-    let rooms: Vec<(Grid, Size, [f32; 2], [usize; 2])> = faces
-        .into_iter()
-        .filter(|(normal, grid)| shows(*normal, grid, limb))
-        .map(|(_, grid)| {
-            let [top, bottom] = rows(spot, limb.is_some(), woolly, grid.size[1], hidden);
-            let size = largest.fitting([grid.size[0], bottom - top]);
-            let (w, h) = ((grid.size[0] - size.canvas()[0]).max(0.0), (bottom - size.canvas()[1]).max(top));
-            let top = top.floor();
-            let places = |span: f32| (span + 1.001).floor() as usize;
-            if spot == Spot::Tip { (grid, size, [(w / 2.0).floor(), top], [1, 1]) } else { (grid, size, [0.0, top], [places(w), places(h - top)]) }
-        })
-        .collect();
-    let total: usize = rooms.iter().map(|r| r.3[0] * r.3[1]).sum();
+    let mut rooms = Vec::new();
+    for holder in cube.boxes() {
+        for (_, grid) in faces(holder, limb).into_iter().filter(|(normal, grid)| shows(*normal, grid, limb)) {
+            let own = rows(spot, limb.is_some(), woolly, grid.size[1], hidden);
+            rooms.push(room(cube, (holder.nth, grid), largest, own, limb.is_some(), spot == Spot::Tip));
+        }
+    }
+    let total: usize = rooms.iter().map(|r| r.total).sum();
     if total == 0 {
         return None;
     }
-    Some(settle(cube, limb.is_some(), total, pick(total, seed, code as u8), |mut index| {
+    Some(settle(cube, limb.is_some(), total, seed, code, |mut index| {
         let mut room = 0;
-        while index >= rooms[room].3[0] * rooms[room].3[1] {
-            index -= rooms[room].3[0] * rooms[room].3[1];
+        while index >= rooms[room].total {
+            index -= rooms[room].total;
             room += 1;
         }
-        let (grid, size, [x, y], [across, _]) = rooms[room];
-        let [top, bottom] = rows(spot, limb.is_some(), woolly, grid.size[1], hidden);
-        let at = [x + (index % across) as f32, y + (index / across) as f32];
-        Placement { grid, at, size, area: [0.0, top, grid.size[0], bottom - top], mirror: false }
+        rooms[room].at(index)
     }))
 }
 
@@ -1113,41 +1212,32 @@ fn armour_over(part: &str, worn: Worn) -> Option<f32> {
 /// How far out the second model layer of the drowned and some skeletons sits, their face with it.
 const OUTER: f32 = 0.3;
 
-/// How far out a mark must lie to show on a part whose own box is under a hood or a second face.
-fn skin_over(kind: &str, part: &str) -> f32 {
-    match crate::core::short(kind) {
-        "drowned" | "stray" | "bogged" | "parched" if part == "neck" || on_head(part) => OUTER,
-        // The hood leaves the face free.
-        "wandering_trader" | "illusioner" if matches!(part, "neck" | "head" | "left_ear" | "right_ear") => 0.5,
-        _ => 0.0,
-    }
+/// How far out a mark must lie on the kinds that wear a second model layer all over.
+fn skin_over(kind: &str) -> f32 {
+    if matches!(crate::core::short(kind), "drowned" | "stray" | "bogged") { OUTER } else { 0.0 }
 }
 
-/// How far out the clothes a kind's own model draws over a part sit.
-fn clothing_over(kind: &str, part: &str, young: bool) -> Option<f32> {
+/// How far out the clothes a kind draws over a part sit; those of its own model are [`Cube::planes`] of the part.
+fn clothing_over(kind: &str, part: &str) -> Option<f32> {
     let torso = matches!(part, "torso" | "thorax");
     let arm = matches!(part, "left_arm" | "right_arm");
     let leg = matches!(part, "left_leg" | "right_leg" | "left_foot" | "right_foot");
     let (covered, lift) = match crate::core::short(kind) {
-        // The robe of a young one hangs a little off its body.
-        "villager" | "zombie_villager" if torso && young => (true, 0.25),
-        "villager" | "wandering_trader" | "witch" | "pillager" | "vindicator" | "evoker" | "illusioner" | "zombie_villager" => (torso || arm || leg, 0.0),
+        "villager" | "wandering_trader" | "witch" | "pillager" | "vindicator" | "evoker" | "illusioner" | "zombie_villager" | "parched" => (torso || arm || leg, 0.0),
         "zombie" | "husk" | "giant" | "piglin" | "piglin_brute" | "zombified_piglin" => (torso || leg, 0.0),
         // These wear a second model layer over the body.
         "drowned" => (torso || leg, OUTER),
         "stray" | "bogged" => (torso || arm || leg, OUTER),
-        // Its rags are wider than its bones.
-        "parched" => (torso || arm || leg, 0.5),
         _ => (false, 0.0),
     };
     covered.then_some(lift)
 }
 
-fn cover(kind: &str, part: &str, young: bool, worn: Worn) -> Cover {
+fn cover(kind: &str, part: &str, worn: Worn) -> Cover {
     if part == "head" && worn.head {
         return Cover::Hidden;
     }
-    armour_over(part, worn).or_else(|| clothing_over(kind, part, young)).map_or(Cover::Bare, Cover::Over)
+    armour_over(part, worn).or_else(|| clothing_over(kind, part)).map_or(Cover::Bare, Cover::Over)
 }
 
 /// The overlay sprites of a mark: on the skin or slashed through what covers it, or the bandage.
@@ -1181,9 +1271,9 @@ struct Site<'a> {
 }
 
 impl Site<'_> {
-    /// Lays the painted part of a strip.
-    fn strip(&self, grid: &Grid, strip: Strip, lift: f32, out: &mut Vec<ModelPolygon>) {
-        for rect in Paint::of(self.cube, *grid).within([strip.x, strip.y, strip.w, strip.h]) {
+    /// Lays the painted part of a strip on a face of the box `nth`.
+    fn strip(&self, nth: u8, grid: &Grid, strip: Strip, lift: f32, out: &mut Vec<ModelPolygon>) {
+        for rect in Paint::of(self.cube, nth, *grid).within([strip.x, strip.y, strip.w, strip.h]) {
             grid.strip_in(strip, lift, rect, out);
         }
     }
@@ -1191,7 +1281,7 @@ impl Site<'_> {
     /// The painted part of a sprite in the rectangle `reach`.
     fn decal(&self, at: [f32; 2], size: [f32; 2], reach: [f32; 4], lift: f32) -> Vec<ModelPolygon> {
         let grid = &self.at.grid;
-        let mut quads: Vec<ModelPolygon> = Paint::of(self.cube, *grid).within(reach).into_iter().filter_map(|rect| grid.decal_in(at, size, lift, rect)).collect();
+        let mut quads: Vec<ModelPolygon> = Paint::of(self.cube, self.at.nth, *grid).within(reach).into_iter().filter_map(|rect| grid.decal_in(at, size, lift, rect)).collect();
         if self.at.mirror {
             for v in quads.iter_mut().flat_map(|q| &mut q.vertices) {
                 v.u = 1.0 - v.u;
@@ -1209,9 +1299,13 @@ impl Site<'_> {
     fn drip(&self, mark: Mark, order: usize) -> Option<[f32; 3]> {
         let at = &self.at;
         let run = sprites(mark, true, at.size, self.over.is_some()).into_iter().find(|l| l.shape == wound_layers::Shape::Run)?;
-        let (paint, cuts) = (Paint::of(self.cube, at.grid), at.run(self.limb.is_some()));
-        let shows = |[x, y]: [f32; 2]| cuts.iter().any(|&[_, top, _, h]| y > top - 1e-3 && y + 1.0 < top + h + 1e-3) && paint.share([x, y, 1.0, 1.0]) > 0.5;
-        Some(at.grid.point(wound_layers::drip(&run.sprite, at.at, at.grid.size, at.mirror, shows)?, self.lift(order)))
+        let (face, cuts) = (Seen::of(self.cube, at.nth, at.grid), at.run(self.limb.is_some()));
+        let cut = |[x, y]: [f32; 2]| cuts.iter().any(|&[a, b, w, h]| x > a - 1e-3 && y > b - 1e-3 && x + 1.0 < a + w + 1e-3 && y + 1.0 < b + h + 1e-3);
+        let painted = |[x, y]: [f32; 2]| cut([x, y]) && face.paint.share([x, y, 1.0, 1.0]) > 0.5;
+        // What lies under something else does not drip, unless all of it does.
+        let seen = |at: [f32; 2]| painted(at) && face.fit([at[0], at[1], 1.0, 1.0]) > 0.5;
+        let under = |shows: &dyn Fn([f32; 2]) -> bool| wound_layers::drip(&run.sprite, at.at, at.grid.size, at.mirror, shows);
+        Some(at.grid.point(under(&seen).or_else(|| under(&painted))?, self.lift(order)))
     }
 }
 
@@ -1222,7 +1316,7 @@ fn ring(site: &Site<'_>, long: usize, [y, h]: [f32; 2], lift: f32, out: &mut Vec
     let mut from = 0.0;
     for (k, sign) in [(a, -1.0), (b, 1.0), (a, 1.0), (b, -1.0)] {
         let grid = Grid::new(cube.min, cube.max, k, sign, (long, 1.0));
-        site.strip(&grid, Strip { x: 0.0, w: grid.size[0], y, h, ends: [0.0, 1.0], edge: [0.0, 1.0], from }, lift, out);
+        site.strip(cube.nth, &grid, Strip { x: 0.0, w: grid.size[0], y, h, ends: [0.0, 1.0], edge: [0.0, 1.0], from }, lift, out);
         from += grid.size[0];
     }
 }
@@ -1238,7 +1332,7 @@ fn pad(site: &Site<'_>, lift: f32, out: &mut Vec<ModelPolygon>) {
     let ([x, y], [w, h]) = (at.at, at.size.canvas());
     let (left, right) = ((x - 1.0).max(0.0), (x + w + 1.0).min(at.grid.size[0]));
     let h = h.min(at.grid.size[1] - y);
-    site.strip(&at.grid, Strip { x: left, w: right - left, y, h, ends: [0.0, 1.0], edge: [0.0, 1.0], from: 0.0 }, lift + STEP / 2.0, out);
+    site.strip(at.nth, &at.grid, Strip { x: left, w: right - left, y, h, ends: [0.0, 1.0], edge: [0.0, 1.0], from: 0.0 }, lift + STEP / 2.0, out);
 }
 
 fn bandage(site: &Site<'_>, lift: f32, out: &mut Vec<ModelPolygon>) {
@@ -1277,16 +1371,17 @@ fn bandage(site: &Site<'_>, lift: f32, out: &mut Vec<ModelPolygon>) {
 /// Frostbite over the whole of its part: a leg below the knee, a hoof, a muzzle, the back.
 fn frost(site: &Site<'_>, lift: f32, out: &mut Vec<ModelPolygon>) {
     const EDGE: [f32; 2] = [2.0, 2.0];
-    let mut lay = |grid: &Grid, [x, y, w, h]: [f32; 4], ends: [f32; 2]| {
-        site.strip(grid, Strip { x, w, y, h, ends, edge: EDGE, from: f32::from(site.code as u8 & 15) }, lift, out);
+    let mut lay = |nth: u8, grid: &Grid, [x, y, w, h]: [f32; 4], ends: [f32; 2]| {
+        site.strip(nth, grid, Strip { x, w, y, h, ends, edge: EDGE, from: f32::from(site.code as u8 & 15) }, lift, out);
     };
-    if matches!(site.spot, Spot::Front(..) | Spot::Texels(..) | Spot::EarBox(_)) {
-        lay(&site.at.grid, site.at.area, [0.0; 2]);
+    if matches!(site.spot, Spot::Front(..) | Spot::Texels(..) | Spot::EarBox(_) | Spot::Flat(_)) {
+        lay(site.at.nth, &site.at.grid, site.at.area, [0.0; 2]);
         return;
     }
     let head = on_head(PARTS[site.code].0);
     let [_, first, _, own] = site.at.area;
-    for (normal, grid) in faces(site.cube, site.limb) {
+    let sides = site.cube.boxes().iter().flat_map(|holder| faces(holder, site.limb).into_iter().map(move |(normal, grid)| (holder.nth, normal, grid)));
+    for (nth, normal, grid) in sides {
         let [w, h] = grid.size;
         let (under, top) = (normal[1] > 0.7, normal[1] < -0.7);
         let (from, to, ends) = match (site.limb, site.spot) {
@@ -1308,7 +1403,7 @@ fn frost(site: &Site<'_>, lift: f32, out: &mut Vec<ModelPolygon>) {
         };
         let rows = to - from;
         if rows >= 1.0 {
-            lay(&grid, [0.0, from, w, rows], if ends[0] + ends[1] <= rows { ends } else { [0.0; 2] });
+            lay(nth, &grid, [0.0, from, w, rows], if ends[0] + ends[1] <= rows { ends } else { [0.0; 2] });
         }
     }
 }
@@ -1390,8 +1485,8 @@ impl EntityRenderLayer for MobWoundLayer {
             return Ok(());
         }
         let Some(seen) = SEEN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&entity.id).cloned())) else { return Ok(()) };
-        let Ok(geometry) = GEOMETRY.lock() else { return Ok(()) };
-        let Some(geometry) = geometry.as_ref().and_then(|g| g.get(&(self.kind, living.is_baby, seen.bare))) else { return Ok(()) };
+        let Ok(mut geometry) = GEOMETRY.lock() else { return Ok(()) };
+        let Some(Geometry { parts, woolly, places }) = geometry.as_mut().and_then(|g| g.get_mut(&(self.kind, living.is_baby, seen.bare))) else { return Ok(()) };
         let gore = GORE_ON.load(Ordering::Relaxed);
         let tint = if living.has_red_overlay { 0xFF8080 } else { 0xFFFFFF };
         // A lying mob is turned by the renderer in a way a drip's world point does not follow.
@@ -1407,19 +1502,20 @@ impl EntityRenderLayer for MobWoundLayer {
         };
         for (order, mark) in seen.marks.iter().filter_map(|&raw| Mark::decode(raw)).enumerate() {
             let shown = model_parts(self.shape, PARTS[mark.part].0).iter().find_map(|&name| {
-                let cube = geometry.parts.get(name)?;
+                let cube = parts.get(name)?;
                 Some((name, cube, chain(model, &cube.part)?))
             });
             let Some((name, cube, poses)) = shown else { continue };
             let part = PARTS[mark.part].0;
-            let over = match cover(self.kind, part, living.is_baby, worn) {
+            let over = match cover(self.kind, part, worn) {
                 Cover::Hidden => continue,
                 Cover::Bare => None,
                 Cover::Over(lift) => Some(lift),
             };
             let (spot, limb) = (spot_of(self.shape, mark.part, name, cube), limb_of(part, cube));
-            let Some(at) = place(cube, mark.part, spot, limb, geometry.woolly, mark.seed) else { continue };
-            let site = Site { cube, code: mark.part, spot, limb, at, over, skin: skin_over(self.kind, part) };
+            // Each place is looked for once.
+            let Some(at) = *places.entry((mark.part, name, mark.seed)).or_insert_with(|| place(cube, mark.part, spot, limb, *woolly, mark.seed)) else { continue };
+            let site = Site { cube, code: mark.part, spot, limb, at, over, skin: skin_over(self.kind) };
             if drip && mark.kind == WireKind::Bleeding && !mark.tended && armour_over(part, worn).is_none() {
                 if let Some(from) = site.drip(mark, order) {
                     drip = false;
@@ -1590,19 +1686,17 @@ mod tests {
     fn clothing_and_armour_take_the_slash_instead_of_the_skin() {
         let bare = Worn::default();
         let armed = Worn { head: true, chest: true, legs: true, feet: false, body: false };
-        let cover = |kind: &str, part: &str, worn: Worn| super::cover(kind, part, false, worn);
         assert_eq!(cover("minecraft:cow", "torso", bare), Cover::Bare);
-        // The box of an adult is as wide as its jacket already; the robe of a young one hangs off its body.
-        for kind in ["minecraft:villager", "minecraft:zombie_villager"] {
-            assert_eq!([false, true].map(|young| super::cover(kind, "torso", young, bare)), [Cover::Over(0.0), Cover::Over(0.25)]);
-            assert_eq!([false, true].map(|young| super::cover(kind, "left_leg", young, bare)), [Cover::Over(0.0); 2]);
+        // The marks of these lie on the boxes of the clothes themselves.
+        for kind in ["minecraft:villager", "minecraft:zombie_villager", "minecraft:parched"] {
+            assert_eq!(["torso", "left_leg"].map(|part| cover(kind, part, bare)), [Cover::Over(0.0); 2]);
         }
         assert_eq!(cover("minecraft:villager", "head", bare), Cover::Bare);
         assert_eq!(cover("minecraft:stray", "left_arm", bare), Cover::Over(0.3));
         assert_eq!(cover("minecraft:skeleton", "torso", bare), Cover::Bare);
-        for (kind, part, lift) in [("stray", "left_eye", OUTER), ("illusioner", "left_ear", 0.5), ("illusioner", "nose", 0.0), ("cow", "torso", 0.0)] {
-            assert_eq!(skin_over(kind, part), lift, "{kind} {part}");
-        }
+        // The sleeves and hands of a drowned are no clothes, but under its second layer too.
+        assert_eq!((cover("minecraft:drowned", "left_arm", bare), cover("minecraft:drowned", "right_hand", bare)), (Cover::Bare, Cover::Bare));
+        assert_eq!(["minecraft:drowned", "stray", "bogged", "illusioner", "cow"].map(skin_over), [OUTER, OUTER, OUTER, 0.0, 0.0]);
         assert_eq!(cover("minecraft:skeleton", "torso", armed), Cover::Over(1.0));
         assert_eq!(cover("minecraft:zombie", "left_leg", armed), Cover::Over(0.5));
         assert_eq!(cover("minecraft:zombie", "head", armed), Cover::Hidden);
@@ -1796,19 +1890,38 @@ mod tests {
     }
 
     #[test]
-    fn folk_get_each_side_of_the_crossed_arms_and_marks_on_the_jacket() {
+    fn folk_get_each_side_of_the_crossed_arms() {
         let villager = baked(|mesh, root| {
             let arms = CubeListBuilder::create().add_box([-8.0, -2.0, -2.0], [4.0, 8.0, 4.0]).add_box([4.0, -2.0, -2.0], [4.0, 8.0, 4.0]).add_box([-4.0, 2.0, -2.0], [8.0, 4.0, 4.0]);
             mesh.add_or_replace_child(root, "arms", arms, PartPose::ZERO);
-            let body = add(mesh, root, "body", [8.0, 12.0, 6.0]);
-            add(mesh, body, "jacket", [9.0, 21.0, 7.0]);
         });
         let found = plain(&villager, Shape::Folk);
         assert_eq!((found["arms:left"].min[0], found["arms:right"].min[0]), (4.0, -8.0));
         assert_eq!(found["arms:left"].part, "arms");
-        // As wide and deep as the jacket, as tall as the body.
-        assert_eq!(size(&found["body"]), [9.0, 12.0, 7.0]);
         assert_eq!(model_parts(Shape::Folk, "left_hand"), ["left_arm", "arms:left"]);
+        // The left sleeve of an illager is a part below the right one and the hands, turned with them.
+        let pose = PartPose { x_rot: -0.75, ..PartPose::ZERO };
+        let illager = baked(|mesh, root| {
+            let arms = CubeListBuilder::create().add_box([-8.0, -2.0, -2.0], [4.0, 8.0, 4.0]).add_box([-4.0, 2.0, -2.0], [8.0, 4.0, 4.0]);
+            let arms = mesh.add_or_replace_child(root, "arms", arms, pose);
+            mesh.add_or_replace_child(arms, "left_shoulder", CubeListBuilder::create().add_box([4.0, -2.0, -2.0], [4.0, 8.0, 4.0]), PartPose::ZERO);
+        });
+        let found = plain(&illager, Shape::Folk);
+        let (left, right) = (&found["arms:left"], &found["arms:right"]);
+        assert_eq!((left.part.as_str(), left.min, left.max), ("left_shoulder", [4.0, -2.0, -2.0], [8.0, 6.0, 2.0]));
+        assert_eq!((right.part.as_str(), right.min, right.max), ("arms", [-8.0, -2.0, -2.0], [-4.0, 6.0, 2.0]));
+        assert_eq!(left.rest, [[0.0; 3], [-0.75, 0.0, 0.0], [0.0; 3]]);
+        for seed in 0..16 {
+            let [a, b] = [("left_arm", left), ("right_arm", right)].map(|(part, cube)| {
+                let code = part_code(part).unwrap();
+                place(cube, code, Spot::Any, limb_of(part, cube), false, seed).unwrap().middle(0.0)[0]
+            });
+            assert!(a >= 4.0 && b <= -4.0, "{seed}: {a} {b}");
+        }
+        for kind in ["evoker", "vindicator", "illusioner"] {
+            assert_eq!(samples()[kind].cube("arms:left").unwrap().part, "left_shoulder", "{kind}");
+        }
+        assert_eq!(samples()["villager"].cube("arms:left").unwrap().part, "arms");
     }
 
     #[test]
@@ -1832,7 +1945,7 @@ mod tests {
     }
 
     fn cube(min: [f32; 3], max: [f32; 3], rest: [f32; 3]) -> Cube {
-        Cube { part: "c".into(), nth: 0, skin: mob_face::of("cow#main"), min, max, rest: vec![rest] }
+        Cube { part: "c".into(), nth: 0, skin: mob_face::of("cow#main"), min, max, rest: vec![rest], planes: Vec::new() }
     }
 
     /// Turned a quarter about x: its -z face is the belly, its +z face the back.
@@ -1952,6 +2065,8 @@ mod tests {
         eyes: [Vec<[usize; 2]>; 2],
         names: HashMap<String, usize>,
         boxes: Vec<(String, String, u8, [f32; 3], [f32; 3], Vec<[f32; 3]>)>,
+        /// The [`digest`] of the places the checked sheets have, by body plan part.
+        placed: HashMap<String, u32>,
     }
 
     impl Sample {
@@ -1963,7 +2078,14 @@ mod tests {
             let (layer, part, nth, min, max, rest) = self.boxes[*self.names.get(name)?].clone();
             let skin = mob_face::of(&layer);
             assert_eq!(skin.layer, layer);
-            Some(Cube { part, nth, skin, min, max, rest })
+            let mut cube = Cube { part, nth, skin, min, max, rest, planes: Vec::new() };
+            let ears = name == "head:side" && self.names.get("head").is_some_and(|&head| self.boxes[head].1 == cube.part);
+            if ears || !name.contains(':') || name.starts_with("arms:") {
+                cube.dress(!ears);
+            }
+            // The boxes are listed as the planes make them.
+            assert_eq!((cube.nth, cube.min, cube.max), (nth, min, max), "{layer} {name}");
+            Some(cube)
         }
 
         /// The name and box a body plan part is drawn on.
@@ -1974,6 +2096,122 @@ mod tests {
 
     fn samples() -> std::collections::BTreeMap<String, Sample> {
         serde_json::from_str(include_str!("../../tests/fixtures/mob_boxes.json")).unwrap()
+    }
+
+    /// One number for the places of a part's sixteen seeds, as `digest` in `tools/make_mob_faces.py` works it out.
+    fn digest(places: impl Iterator<Item = Placement>) -> u32 {
+        places.fold(0x811c_9dc5, |sum, at| {
+            let Grid { axis, sign, down, .. } = at.grid;
+            let [x, y] = at.at.map(|v| v as u32);
+            let words = [u32::from(at.nth), axis as u32, u32::from(sign > 0.0), down.0 as u32, u32::from(down.1 > 0.0), x, y, at.size as u32, u32::from(at.mirror), u32::from(at.only)];
+            words.into_iter().fold(sum, |sum: u32, word| (sum ^ word).wrapping_mul(0x0100_0193))
+        })
+    }
+
+    #[test]
+    fn marks_lie_where_the_checked_sheets_show_them() {
+        for (name, sample) in &samples() {
+            for (code, &(part, _)) in PARTS.iter().enumerate() {
+                let Some((on, cube)) = sample.on(code) else { continue };
+                let (spot, limb) = (spot_of(sample.shape(), code, on, &cube), limb_of(part, &cube));
+                let places: Vec<Placement> = (0..16).map(|seed| place(&cube, code, spot, limb, sample.woolly, seed).unwrap()).collect();
+                let put: Vec<_> = places.iter().map(|at| (at.nth, at.grid.axis, at.grid.sign, at.at, at.size)).collect();
+                assert_eq!(Some(&digest(places.into_iter())), sample.placed.get(part), "{name} {part}: {put:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_player_sees_the_wounds_of_every_trunk_and_limb() {
+        let samples = samples();
+        for (name, sample) in &samples {
+            for (code, &(part, spot)) in PARTS.iter().enumerate() {
+                let Some((_, cube)) = sample.on(code).filter(|_| spot == Spot::Any) else { continue };
+                let limb = limb_of(part, &cube);
+                for seed in 0..16 {
+                    let at = place(&cube, code, spot, limb, sample.woolly, seed).unwrap();
+                    assert!(enough(&cube, limb.is_some(), &at).0 > 0.5, "{name} {part} {seed}: {at:?}");
+                }
+            }
+        }
+        // Where a judge found wounds inside the mob: an arm folded into the chest, a creeper's shoulders, a skull's back, a spider's waist.
+        for (name, part, on, side, at, size) in [
+            ("villager", "right_arm", "arms:right", (0, 1.0), [1.0, 0.0], Size::Small),
+            ("creeper", "torso", "body", (1, -1.0), [3.0, 0.0], Size::Large),
+            ("cow", "neck", "head", (2, 1.0), [1.0, 2.0], Size::Small),
+            ("spider", "thorax", "body0", (2, -1.0), [0.0, 0.0], Size::Large),
+        ] {
+            let cube = samples[name].cube(on).unwrap();
+            let limb = limb_of(part, &cube);
+            let (_, grid) = faces(&cube, limb).into_iter().find(|(_, g)| (g.axis, g.sign) == side).unwrap();
+            let at = Placement { nth: cube.nth, grid, at, size, area: [0.0, 0.0, grid.size[0], grid.size[1]], mirror: false, only: false };
+            let (share, good) = enough(&cube, limb.is_some(), &at);
+            assert!(!good && share < 0.1, "{name} {part}: {share}");
+        }
+        // The neck of a ravager is inside its body and its head.
+        assert_eq!(samples["ravager"].on(part_code("neck").unwrap()).unwrap().0, "head");
+    }
+
+    #[test]
+    fn a_wound_of_a_nose_or_a_jaw_never_covers_an_eye() {
+        let samples = samples();
+        for name in ["cat persian", "cat_baby persian", "rabbit", "rabbit_baby"] {
+            let sample = &samples[name];
+            for part in ["nose", "jaw"] {
+                let code = part_code(part).unwrap();
+                let (on, cube) = sample.on(code).unwrap();
+                assert_eq!(on, "head:face");
+                let front = Grid::new(cube.min, cube.max, 2, -1.0, (1, 1.0));
+                let spot = spot_of(Shape::Beast, code, on, &cube);
+                for seed in 0..16 {
+                    let site = Site { cube: &cube, code, spot, limb: None, at: place(&cube, code, spot, None, false, seed).unwrap(), over: None, skin: 0.0 };
+                    for kind in [WireKind::Cut, WireKind::Burn, WireKind::Bleeding, WireKind::Infection, WireKind::Frostbite, WireKind::Scar] {
+                        for severe in [false, true] {
+                            let laid = laid(&site, Mark { part: code, kind, severe, tended: false, seed }, true, 0);
+                            assert!(!laid.is_empty(), "{name} {part} {kind:?}");
+                            for q in laid.iter().flat_map(|(_, quads)| quads) {
+                                let (min, max) = span(std::slice::from_ref(q));
+                                for &[x, y] in sample.eyes.iter().flatten() {
+                                    let eye = front.point([x as f32 + 0.5, y as f32 + 0.5], 0.0);
+                                    assert!((0..2).any(|i| eye[i] < min[i] || eye[i] > max[i]), "{name} {part} {kind:?} {seed}: the eye at {x} {y}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The middle of the face, where they were before, is half an eye.
+        for (name, texel) in [("cat persian", [1, 1]), ("rabbit", [1, 1])] {
+            assert!(samples[name].eyes[0].contains(&texel), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_torso_mark_and_its_drop_lie_on_the_cloth_or_on_the_skin() {
+        let samples = samples();
+        let code = part_code("torso").unwrap();
+        for name in ["pillager", "wandering_trader", "villager", "vindicator", "evoker", "witch", "illusioner"] {
+            let (_, cube) = samples[name].on(code).unwrap();
+            assert!(cube.nth == mob_face::WHOLE && !cube.planes.is_empty(), "{name}");
+            for seed in 0..16 {
+                let site = Site { cube: &cube, code, spot: Spot::Any, limb: None, at: place(&cube, code, Spot::Any, None, false, seed).unwrap(), over: Some(0.0), skin: 0.0 };
+                let (k, sign) = (site.at.grid.axis, site.at.grid.sign);
+                let holder = cube.planes.iter().find(|b| b.nth == site.at.nth).unwrap();
+                let level = (if sign < 0.0 { holder.min[k] } else { holder.max[k] }) + sign * OFFSET;
+                let bleeding = Mark { part: code, kind: WireKind::Bleeding, severe: true, tended: false, seed };
+                for mark in [bleeding, Mark { kind: WireKind::Cut, ..bleeding }, Mark { kind: WireKind::Burn, ..bleeding }] {
+                    for v in laid(&site, mark, true, 0).iter().flat_map(|(_, quads)| quads).flat_map(|q| &q.vertices) {
+                        assert!((v.pos[k] - level).abs() < 1e-4, "{name} {seed}: two planes");
+                    }
+                }
+                assert!((site.drip(bleeding, 0).unwrap()[k] - level).abs() < 1e-4, "{name} {seed}: the drop leaves the plane of the mark");
+            }
+        }
+        // On the chest where the coat of a pillager gapes, on its coat elsewhere.
+        let (_, cube) = samples["pillager"].on(code).unwrap();
+        let on: HashSet<u8> = (0..16).map(|seed| place(&cube, code, Spot::Any, None, false, seed).unwrap().nth).collect();
+        assert_eq!(on.len(), 2);
     }
 
     /// Whether the texel under a point of a face is painted, read straight from the table.
@@ -2003,11 +2241,15 @@ mod tests {
                 for seed in 0..16 {
                     let at = place(&cube, code, spot, limb, sample.woolly, seed).unwrap_or_else(|| panic!("{name} {part}"));
                     let canvas = at.canvas(limb.is_some());
-                    assert!(Paint::of(&cube, at.grid).share(canvas) >= canvas[2] * canvas[3] / 2.0 - 0.01, "{name} {part} {seed}: {canvas:?}");
+                    assert!(Paint::of(&cube, at.nth, at.grid).share(canvas) >= canvas[2] * canvas[3] / 2.0 - 0.01, "{name} {part} {seed}: {canvas:?}");
                     if let Spot::Face(Feature::Eye, left) = hint {
                         assert!(on_the_eye(&sample.eyes[usize::from(left)], at.area, at.at), "{name} {part} {seed}: {:?}", at.at);
                     }
                     let site = Site { cube: &cube, code, spot, limb, at, over: None, skin: 0.0 };
+                    // The box a mark is told to lie on, the one a wrap goes round and the cloth and skin below that.
+                    let own = cube.boxes().iter().find(|b| b.nth == at.nth).unwrap_or(&cube);
+                    let mut holders = vec![Cube { nth: at.nth, ..own.clone() }, cube.clone()];
+                    holders.extend_from_slice(&cube.planes);
                     for (kind, severe, tended) in [(WireKind::Cut, true, false), (WireKind::Cut, true, true), (WireKind::Bleeding, true, false), (WireKind::Frostbite, false, false)] {
                         let mark = Mark { part: code, kind, severe, tended, seed };
                         for q in laid(&site, mark, true, 0).iter().flat_map(|(_, quads)| quads) {
@@ -2016,8 +2258,12 @@ mod tests {
                             // Near each corner and in the middle.
                             for (v, near) in q.vertices.iter().map(|v| (v, 0.9)).chain([(&q.vertices[0], 0.0)]) {
                                 let p: [f32; 3] = std::array::from_fn(|i| middle(i) + (v.pos[i] - middle(i)) * near);
-                                let inside = (0..3).all(|i| i == k || (p[i] > cube.min[i] && p[i] < cube.max[i]));
-                                assert!(!inside || shown_at(&cube, (k, q.normal[k]), p), "{name} {part} {kind:?} {seed}: {p:?}");
+                                let on = |b: &Cube| {
+                                    let out = if q.normal[k] < 0.0 { b.min[k] - p[k] } else { p[k] - b.max[k] };
+                                    let inside = (0..3).all(|i| i == k || (p[i] > b.min[i] && p[i] < b.max[i]));
+                                    (0.0..0.3).contains(&out) && (!inside || shown_at(b, (k, q.normal[k]), p))
+                                };
+                                assert!(holders.iter().any(on), "{name} {part} {kind:?} {seed}: {p:?}");
                             }
                         }
                     }
@@ -2133,15 +2379,6 @@ mod tests {
             let area: f32 = quads.iter().map(|q| (q.vertices[0].pos[0] - q.vertices[1].pos[0]).abs() * (q.vertices[2].pos[1] - q.vertices[1].pos[1]).abs()).sum();
             assert!((area - painted).abs() < 1e-3, "{name} {area}");
         }
-    }
-
-    #[test]
-    fn fur_over_a_back_is_told_from_other_boxes() {
-        let hide = ([-12.5, -14.0, -20.0], [12.5, 15.0, 20.0]);
-        assert!(drapes(&([-13.0, -14.5, -20.5], [13.0, 10.5, 20.5]), &hide));
-        // A second skin all around, a box as large and a saddle are none.
-        assert!(!drapes(&([-13.0, -14.5, -20.5], [13.0, 15.5, 20.5]), &hide) && !drapes(&hide, &hide));
-        assert!(!drapes(&([-13.0, -14.5, -8.0], [13.0, 10.5, 2.0]), &hide));
     }
 
     #[test]
@@ -2302,7 +2539,7 @@ mod tests {
         for name in ["evoker", "illusioner", "vindicator", "pillager", "witch", "villager", "zombie_villager", "wandering_trader"] {
             let code = part_code("torso").unwrap();
             let (_, cube) = samples[name].on(code).unwrap();
-            assert_eq!((cube.min[1], cube.max[1]), (0.0, 12.0), "{name}");
+            assert!((-0.5..=0.0).contains(&cube.min[1]) && cube.max[1] == 12.0, "{name}");
             for seed in 0..16 {
                 let site = Site { cube: &cube, code, spot: Spot::Any, limb: None, at: place(&cube, code, Spot::Any, None, false, seed).unwrap(), over: Some(0.0), skin: 0.0 };
                 for tended in [false, true] {
@@ -2330,13 +2567,13 @@ mod tests {
                 assert_eq!(foot.0, part, "{name}: a foot shows under the robe");
             }
         }
-        // The same from a model: the coat gives its width, the body its height.
+        // The same from a model: the coat gives its width, the body its lower edge.
         let evoker = baked(|mesh, root| {
             let body = CubeListBuilder::create().add_box([-4.0, 0.0, -3.0], [8.0, 12.0, 6.0]).add_box([-4.5, -0.5, -3.5], [9.0, 21.0, 7.0]);
             mesh.add_or_replace_child(root, "body", body, PartPose::ZERO);
         });
         let found = geometry(&evoker, Shape::Folk, mob_face::of("evoker#main")).parts;
-        assert_eq!((found["body"].min, found["body"].max, found["body"].nth), ([-4.5, 0.0, -3.5], [4.5, 12.0, 3.5], 0));
+        assert_eq!((found["body"].min, found["body"].max, found["body"].nth), ([-4.5, -0.5, -3.5], [4.5, 12.0, 3.5], mob_face::WHOLE));
         assert_eq!((found["robe:left"].min[0], found["robe:right"].max[0], found["robe:left"].max), (0.0, 0.0, [4.5, 20.5, 3.5]));
         assert!(!plain(&evoker, Shape::Folk).contains_key("robe:left"));
     }
@@ -2344,17 +2581,17 @@ mod tests {
     #[test]
     fn a_young_sniffers_front_legs_are_marked_below_its_belly() {
         let samples = samples();
-        for part in ["front_left_leg", "front_right_leg"] {
+        for (part, hidden) in [("front_left_leg", 2.0), ("front_right_leg", 3.0)] {
             let code = part_code(part).unwrap();
             let (_, cube) = samples["sniffer_baby"].on(code).unwrap();
             let limb = limb_of(part, &cube);
-            assert_eq!(hidden_rows(&cube, limb), 3.0, "{part}");
+            assert_eq!(hidden_rows(&cube, limb), hidden, "{part}");
             for seed in 0..16 {
                 let site = Site { cube: &cube, code, spot: Spot::Any, limb, at: place(&cube, code, Spot::Any, limb, false, seed).unwrap(), over: None, skin: 0.0 };
                 for (kind, tended) in [(WireKind::Cut, false), (WireKind::Cut, true), (WireKind::Frostbite, false)] {
                     let quads: Vec<_> = laid(&site, Mark { part: code, kind, severe: true, tended, seed }, true, 0).into_iter().flat_map(|(_, quads)| quads).collect();
                     let (min, max) = span(&quads);
-                    assert!(min[1] >= cube.min[1] + 3.0 - 1e-3 && max[1] <= cube.min[1] + 4.0 + 1e-3, "{part} {kind:?} {seed}");
+                    assert!(min[1] >= cube.min[1] + hidden - 1e-3 && max[1] <= cube.min[1] + 4.0 + 1e-3, "{part} {kind:?} {seed}");
                 }
             }
         }

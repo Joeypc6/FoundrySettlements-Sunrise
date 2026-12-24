@@ -107,7 +107,7 @@ impl Grid {
         let from: [f32; 2] = std::array::from_fn(|i| at[i].max(within[i]));
         let to: [f32; 2] =
             std::array::from_fn(|i| (at[i] + size[i]).min(within[i] + within[i + 2]));
-        if to[0] - from[0] < 0.5 || to[1] - from[1] < 0.5 {
+        if to[0] - from[0] < 0.45 || to[1] - from[1] < 0.45 {
             return None;
         }
         let uv = |p: [f32; 2]| [(p[0] - at[0]) / size[0], (p[1] - at[1]) / size[1]];

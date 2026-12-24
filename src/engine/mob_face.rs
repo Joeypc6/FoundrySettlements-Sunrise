@@ -19,20 +19,36 @@ pub(super) struct Skin {
     /// The model layer without its namespace, such as `cow_baby#main`.
     pub layer: &'static str,
     pub eyes: (On, Pair),
-    /// Where an ear is that is no box of its own, on the sides of the head.
-    pub ears: Pair,
+    /// Where an ear is that is no box of its own.
+    pub ears: (On, Pair),
+    /// The box of the head those are on.
+    pub ear_box: u8,
+    /// The texels of a nose and a jaw beside the eyes, on the front of a head without a snout.
+    pub nose: Option<[u8; 4]>,
+    pub jaw: Option<[u8; 4]>,
     /// Its ears are painted on the head; what stands beside such a head are horns.
     pub horned: bool,
     /// The robe that hides the upper legs.
     pub robe: Option<Robe>,
     /// The boxes no skin paints: a model part and the box's place in it.
     pub blank: &'static [(&'static str, u8)],
+    /// The cloth and the skin the marks of a part lie on, where there is more than its box.
+    pub planes: &'static [Plane],
     /// The faces with holes, or with texels the body or the head hides; all others show all over.
     pub faces: &'static [Face],
+    /// The faces with painted texels a player cannot see for another part.
+    pub open: &'static [Open],
 }
 
 /// The right and the left half of a [`Robe`] count as these boxes of its part.
 pub(super) const ROBE: [u8; 2] = [64, 65];
+
+/// The head box as the mark of its right and of its left eye sees it: with that eye.
+pub(super) const EYED: [u8; 2] = [96, 97];
+
+/// All the cloth and skin of a part, whose [`Plane`]s count from [`PLANE`] up.
+pub(super) const WHOLE: u8 = 127;
+pub(super) const PLANE: u8 = 128;
 
 /// A box of a model part that hangs over the legs below the waist, at `top`.
 #[derive(Debug, PartialEq)]
@@ -40,6 +56,27 @@ pub(super) struct Robe {
     pub part: &'static str,
     pub nth: u8,
     pub top: f32,
+}
+
+/// One box of cloth or skin among several of a part, numbered from [`PLANE`] up.
+#[derive(Debug, PartialEq)]
+pub(super) struct Plane {
+    pub part: &'static str,
+    pub nth: u8,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+/// The texels of a face a player sees from many sides, its rows running down the axis `down`.
+#[derive(Debug, PartialEq)]
+pub(super) struct Open {
+    pub part: &'static str,
+    pub nth: u8,
+    pub axis: u8,
+    pub sign: i8,
+    pub down: (u8, i8),
+    /// Seen from outside, the left texel in the lowest bit.
+    pub rows: &'static [u64],
 }
 
 /// The texels of one face that show, from the low corner of its box.
@@ -69,9 +106,22 @@ impl Skin {
         })
     }
 
-    /// Whether some face of the box has holes.
-    pub fn has_holes(&self, part: &str, nth: u8) -> bool {
-        self.faces.iter().any(|f| f.part == part && f.nth == nth)
+    /// The seen texels of a face whose rows run down `down`; `None` when all painted ones are.
+    pub fn open(
+        &self,
+        part: &str,
+        nth: u8,
+        (axis, sign): (usize, f32),
+        down: (usize, f32),
+    ) -> Option<&'static Open> {
+        self.open.iter().find(|o| {
+            o.part == part
+                && o.nth == nth
+                && usize::from(o.axis) == axis
+                && (o.sign < 0) == (sign < 0.0)
+                && usize::from(o.down.0) == down.0
+                && (o.down.1 < 0) == (down.1 < 0.0)
+        })
     }
 }
 
@@ -79,11 +129,16 @@ impl Skin {
 pub(super) static PERSON: Skin = Skin {
     layer: "",
     eyes: (On::Front, [[1, 4, 2, 1], [5, 4, 2, 1]]),
-    ears: [[4, 4, 2, 2], [2, 4, 2, 2]],
+    ears: (On::Side, [[4, 4, 2, 2], [2, 4, 2, 2]]),
+    ear_box: 0,
+    nose: None,
+    jaw: None,
     horned: false,
     robe: None,
     blank: &[],
+    planes: &[],
     faces: &[],
+    open: &[],
 };
 
 /// The skin of a model layer such as `minecraft:cow_baby#main`.
@@ -123,7 +178,10 @@ mod tests {
                 "{layer}"
             );
         }
-        assert_eq!(of("cow#main").ears, [[1, 1, 3, 3], [2, 1, 3, 3]]);
+        assert_eq!(
+            of("cow#main").ears,
+            (On::Side, [[1, 1, 3, 3], [2, 1, 3, 3]])
+        );
         assert_eq!(of("minecraft:unknown#main"), &PERSON);
     }
 
@@ -159,6 +217,19 @@ mod tests {
                 assert!(!skin.is_blank(face.part, face.nth));
                 let over = |row: &u64| face.across < 64 && row >> face.across != 0;
                 assert!(!face.rows.iter().any(over), "{} {face:?}", skin.layer);
+            }
+            for (at, plane) in skin.planes.iter().enumerate() {
+                let own = skin.planes[..at].iter().filter(|p| p.part == plane.part);
+                assert_eq!(usize::from(plane.nth), usize::from(PLANE) + own.count());
+                assert!((0..3).all(|i| plane.min[i] < plane.max[i]));
+            }
+            for open in skin.open {
+                let key = (open.part, open.nth, open.axis, open.sign, open.down);
+                let twin = |o: &&Open| (o.part, o.nth, o.axis, o.sign, o.down) == key;
+                assert_eq!(skin.open.iter().filter(twin).count(), 1, "{key:?}");
+                assert!(open.axis < 3 && open.down.0 < 3 && open.axis != open.down.0);
+                assert!(open.sign.abs() == 1 && open.down.1.abs() == 1);
+                assert!(!skin.is_blank(open.part, open.nth));
             }
         }
     }

@@ -35,7 +35,7 @@ class Grid:
         x, y, w, h = within or (0, 0, *self.size)
         lo = [max(at[0], x), max(at[1], y)]
         hi = [min(at[0] + size[0], x + w), min(at[1] + size[1], y + h)]
-        if hi[0] - lo[0] < 0.5 or hi[1] - lo[1] < 0.5:
+        if hi[0] - lo[0] < 0.45 or hi[1] - lo[1] < 0.45:
             return []
         uv = [(p[i] - at[i]) / size[i] for p in (lo, hi) for i in (0, 1)]
         return [self.quad(lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1], uv, lift, False)]

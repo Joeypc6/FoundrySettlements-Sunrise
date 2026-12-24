@@ -23,19 +23,18 @@ WANTED = ('left_eye', 'right_eye', 'left_sensor', 'right_sensor', 'left_ear', 'r
           'front_left_foot', 'left_foot', 'torso', 'front_right_foot', 'left_arm', 'right_foot', 'leg_2', 'right_hand', 'jaw')
 LOOKS = (('mild cuts', 'cut', False, False), ('wounds', 'cut', True, False), ('dressings', 'cut', True, True), ('frost', 'frost', True, False))
 TURNS = (('its left', (38, 16)), ('its right', (-38, 16)))
-# Only the back of a chicken's legs is painted.
-BEHIND = {'chicken': (('behind', (150, 16)),)}
+SIDES = (('its left', (85, 0)), ('its right', (-85, 0)))
+# Only the back of a chicken's legs is painted; folded arms and pockets leave a torso mark no room but on the back.
+BEHIND = {kind: (('behind', (150, 16)),) for kind in ('chicken', 'wandering_trader', 'witch')}
 
 
 def seed(body, part, nth):
     """Of the sixteen places of a part one that faces the camera, else the one of `nth`."""
-    for n in range(16):
-        found = body.place(part, n)
-        if found:
-            normal = found[1].turn() @ unit(found[4].grid.axis, found[4].grid.sign)
-            if normal[0] > 0.5 if part == 'torso' else normal[2] < -0.5:
-                return n
-    return 3 * nth & 15
+    places = [body.place(part, n) for n in range(16)]
+    normals = [found[1].turn() @ unit(found[4].grid.axis, found[4].grid.sign) for found in places if found]
+    # The side of a trunk where the arms leave some of it free, else the front.
+    ways = ([n for n, v in enumerate(normals) if v[0] > 0.5] if part == 'torso' else []) + [n for n, v in enumerate(normals) if v[2] < -0.5]
+    return ways[0] if ways else 3 * nth & 15
 
 
 def middle(part, up=(np.eye(3), np.zeros(3))):
@@ -73,21 +72,43 @@ def row(sheet, kind, young, bare):
     for word, what, severe, tended in LOOKS:
         marks = [wound(p, what, severe, tended, seed(body, p, i)) for i, p in enumerate(parts)]
         shots += [(f'{word}, {side}', Beast(kind, marks, True, young, bare), turn) for side, turn in turns]
-    drawn = [(word, picture(beast, turn)) for word, beast, turn in shots]
-    # Cut to the largest of the row.
-    ys = np.concatenate([np.nonzero(np.isfinite(c.depth).any(1))[0] for _, c in drawn])
-    assert ys.min() > 0 and ys.max() < 759, kind
     name = f'{"young " if young else ""}{kind.replace("_", " ")}'
     if kind == 'sheep':
         name += ', shorn' if bare else ', in wool'
     if kind == 'cat' and bare:
         name += ', Persian'
+    lay(sheet, name, shots)
+
+
+def lay(sheet, name, shots):
+    drawn = [(word, picture(beast, turn)) for word, beast, turn in shots]
+    # Cut to the largest of the row.
+    ys = np.concatenate([np.nonzero(np.isfinite(c.depth).any(1))[0] for _, c in drawn])
+    assert ys.min() > 0 and ys.max() < 759, name
     sheet.title(name)
     for word, canvas in drawn:
         xs = np.nonzero(np.isfinite(canvas.depth).any(0))[0]
-        assert xs.min() > 0 and xs.max() < 899, kind
+        assert xs.min() > 0 and xs.max() < 899, name
         sheet.add(canvas.picture().crop((int(xs.min()) - 6, int(ys.min()) - 6, int(xs.max()) + 7, int(ys.max()) + 7)), word or 'before')
     sheet.newline()
+
+
+def folded(sheet, kind):
+    """The crossed arms, their hands and the trunk behind them."""
+    body = R.mob(kind, False, False)
+    body.crossed = True
+    marks = lambda what, severe, tended: [wound(p, what, severe, tended, seed(body, p, i)) for i, p in enumerate(('left_arm', 'right_arm', 'left_hand', 'right_hand', 'torso', 'neck'))]
+    lay(sheet, f'{kind}, arms folded', [('', Beast(kind), TURNS[0][1])] + [(f'{word}, {side}', Beast(kind, marks(*look)), turn) for word, *look in LOOKS for side, turn in TURNS])
+    body.crossed = False
+
+
+def beside(sheet, kind):
+    """A coat seen from the side: nothing stands out before its opening."""
+    shots = [('', Beast(kind), SIDES[0][1])]
+    for word, what, severe, tended in LOOKS:
+        marks = [wound('torso', what, severe, tended, n) for n in ((0, 5, 10) if what == 'cut' else (0,))]
+        shots += [(f'{word}, {side}', Beast(kind, marks), turn) for side, turn in SIDES]
+    lay(sheet, f'{kind}, from the side', shots)
 
 
 def main():
@@ -100,6 +121,9 @@ def main():
             for young in [y for k, _, y in bodies if k == kind]:
                 for bare in sorted(BARE.get(kind, (False,))):
                     row(sheet, kind, young, bare)
+        if name == 'folk':
+            folded(sheet, 'evoker')
+            beside(sheet, 'pillager')
         sheet.save(f'injury-mobs-{name}.png')
 
 

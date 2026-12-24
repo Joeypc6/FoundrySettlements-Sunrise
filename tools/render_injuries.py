@@ -69,12 +69,14 @@ CLUTCH = {name: (left, rust('action_poses.rs', f'Spot::{name} => ({str(left).low
           for name, left in (('Head', True), ('Belly', True), ('LeftArm', False), ('RightArm', True), ('Neck', True))}
 RHYTHM, = rust('limp.rs', 'pos * (1.0 - severity.clamp(0.0, 1.0) * #)')
 SHORT, = rust('limp.rs', 'left_scale: if side == 1 { 1.0 - amount * # }')
-LEAN, = rust('limp.rs', '* amount * support * #;')
-DIP, = rust('limp.rs', 'dip: amount * support * #,')
+RAMP, = rust('limp.rs', 'let ramp = (walk_speed * #).min(1.0);')
+LEAN, = rust('limp.rs', '* amount * ramp * support * #;')
+DIP, = rust('limp.rs', 'dip: amount * ramp * support * #,')
 STRIDE, = rust('limp.rs', '-phase * # * speed * gait.left_scale')
 QUAD_SHORT, QUAD_LIFT = rust('limp.rs', '(x_rot * (1.0 - amount * #), y - amount * speed * # - dip)')
 QUAD_DIP, = rust('limp.rs', 'speed.clamp(0.0, 1.0) * support * #')
 WALK = 0.6662
+PACE = 0.43  # a hurt colonist's walk_animation_speed, measured in the game
 FALL, = rust('blood_drops.rs', '    # * seconds * seconds')
 SPOT_SECONDS, = rust('blood_drops.rs', 'const LIFETIME: Duration = Duration::from_secs(#);')
 DRY_SECONDS = rust('blood_drops.rs', 'const DRYING: Duration = Duration::from_millis(#);')[0] / 1000
@@ -593,11 +595,11 @@ def lunge(root, ticks):
 def limp(root, side, severity, pos, speed):
     """Returns how far the body drops, in texels."""
     phase = math.cos(pos * (1 - severity * RHYTHM) * WALK)
-    amount, support = severity * speed, max(-phase if side == 1 else phase, 0)
-    root.find('left_leg').turn[0] = -phase * STRIDE * speed * (1 - amount * SHORT if side == 1 else 1)
-    root.find('right_leg').turn[0] = phase * STRIDE * speed * (1 - amount * SHORT if side == 2 else 1)
-    hinge(root, [0, 0, (-1 if side == 1 else 1) * amount * support * LEAN])
-    return amount * support * DIP * 16
+    ramp, support = min(speed * RAMP, 1), max(-phase if side == 1 else phase, 0)
+    root.find('left_leg').turn[0] = -phase * STRIDE * speed * (1 - severity * SHORT if side == 1 else 1)
+    root.find('right_leg').turn[0] = phase * STRIDE * speed * (1 - severity * SHORT if side == 2 else 1)
+    hinge(root, [0, 0, (-1 if side == 1 else 1) * severity * ramp * support * LEAN])
+    return severity * ramp * support * DIP * 16
 
 
 QUAD = ['left_front_leg', 'right_front_leg', 'left_hind_leg', 'right_hind_leg']
@@ -750,14 +752,13 @@ def sheet_219():
         k = math.sin(tick / LUNGE_TICKS * math.pi) if tick < LUNGE_TICKS else 0.0
         w.model.find('head').turn[0] += LUNGE[1] * k * 0.5
         s.add(cow_shot(body=w, turn=(62, 6), size=(176, 176), zoom=6, shift=(0, 0, -LUNGE[0] * k * 16)), f'tick {tick}')
-    s.title('#219 limp over one stride: a sound colonist, one with a hurt left leg, a raider with a hurt right leg')
-    for make, side in ((lambda: person(clothed=True), 0), (lambda: person([wound('left_leg', 'cut', True, seed=1)], True), 1), (raider, 2)):
+    s.title(f'#219 limp over one stride at the walking speed measured in the game, {PACE}: a sound colonist, one with a hurt left leg (severity 0.6), a raider with a hurt right leg (severity 1)')
+    for make, side, severity in ((lambda: person(clothed=True), 0, 0.0), (lambda: person([wound('left_leg', 'cut', True, seed=1)], True), 1, 0.6), (raider, 2, 1.0)):
         for i in range(8):
             p = make()
-            severity = 1.0 if side else 0.0
             pos = cycle * i / 8 / (1 - severity * RHYTHM)
-            walk(p.model, pos, 0.7)
-            drop = limp(p.model, side, severity, pos, 0.7)
+            walk(p.model, pos, PACE)
+            drop = limp(p.model, side, severity, pos, PACE)
             s.add(shot(p, (-28, 6), shift=(0, drop, 0), **small), f'{i}/8')
         s.newline()
     s.title('#219 limp of a four-legged animal over one stride: sound, then a hurt left foreleg')

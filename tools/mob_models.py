@@ -14,7 +14,7 @@ from PIL import Image
 from wound_grid import Grid, even
 
 ROOT = Path(__file__).resolve().parent.parent
-RUST = (ROOT / 'src/engine/mob_wounds.rs').read_text(encoding='utf-8')
+RUST, FACE_RUST = ((ROOT / f'src/engine/{name}.rs').read_text(encoding='utf-8') for name in ('mob_wounds', 'mob_face'))
 
 # (kind, shape) in the order of KINDS.
 KINDS = [(name.lower(), shape) for name, shape in re.findall(r'\n    \((?:"minecraft:)?(\w+)"?, Shape::(\w+)\),', RUST)]
@@ -22,7 +22,6 @@ assert len(KINDS) == len(re.search(r'const KINDS: .*?= &\[\n(.*?)\n\];', RUST, r
 # (part, spot) in the order of the wire.
 PARTS = re.findall(r'\n    \("(\w+)", Spot::(.+?)\),', re.search(r'const PARTS: .*?= &\[(.*?)\n\];', RUST, re.S)[1])
 CODES = {name: i for i, (name, _) in enumerate(PARTS)}
-OVERLAYS = re.findall(r'"(\w+)"', re.search(r'const OVERLAYS: .*?= \[(.*?)\];', RUST)[1])
 
 # Where the game keeps a kind's skins: every colour and climate, then those of the young.
 SKINS = {
@@ -45,12 +44,15 @@ SKINS = {
 YOUNG_SKINS = {'panda': 'panda/*_baby', 'sniffer': 'sniffer/snifflet'}
 # The clothes of each climate, drawn over the skin.
 CLOTHES = {'villager': 'villager/type/*', 'villager_baby': 'villager/baby/*', 'zombie_villager': 'zombie_villager/type/*', 'zombie_villager_baby': 'zombie_villager/baby/*'}
+# What the trades wear over those.
+TRADES = {'villager': 'villager/profession/*', 'zombie_villager': 'zombie_villager/profession/*'}
 # Collars, markings, armour and the like lie over a skin; a sleeping fox has its eyes shut.
 NOT_SKINS = re.compile(r'collar|armor|markings|crackiness|_spit|_sleep|skeleton$|zombie$')
 
 
-# The layer some wear over the whole body, face and all.
+# The layer some wear over the whole body, face and all, as `skin_over` has it.
 WORN = {'drowned': 'zombie/drowned_outer_layer', 'stray': 'skeleton/stray_overlay', 'bogged': 'skeleton/bogged_overlay'}
+assert set(re.findall(r'"(\w+)"', re.search(r'\nfn skin_over\(.*?\n}', RUST, re.S)[0])) == set(WORN)
 
 
 def model_parts(shape, part):
@@ -107,6 +109,26 @@ class Models:
             over = Image.open(self.entity / f'{WORN[kind]}{"_baby" if "_baby" in layer else ""}.png').convert('RGBA')
             skin.alpha_composite(over)
         return np.array(skin)
+
+
+    @lru_cache(None)
+    def outer(self, layer):
+        """The model and the skin of the second layer some kinds wear over a layer, or None."""
+        name = layer.partition('#')[0]
+        if name.removesuffix('_baby') not in WORN:
+            return None
+        path = self.entity / f'{WORN[name.removesuffix("_baby")]}{"_baby" if name.endswith("_baby") else ""}.png'
+        return self.layer(f'{name}#outer') and (self.layer(f'{name}#outer'), np.array(Image.open(path).convert('RGBA')))
+
+    @lru_cache(None)
+    def looks(self, layer):
+        """All skins of a layer and, on the plainest one, the clothes of each trade."""
+        skins = [self.skin(layer, p) for p in self.skins(layer)]
+        for path in sorted(self.entity.glob(TRADES.get(layer.partition('#')[0], '-') + '.png')):
+            under = Image.fromarray(skins[0])
+            under.alpha_composite(Image.open(path).convert('RGBA'))
+            skins.append(np.array(under))
+        return skins
 
 
 def extent(b):
@@ -189,19 +211,25 @@ def nested(inner, outer):
 
 
 def drapes(outer, inner):
-    """`drapes` of mob_wounds.rs: a fur over another box's back, open below."""
+    """Whether a box is fur over another one's back, open below, as on a sniffer."""
     gaps = [*(inner[0] - outer[0]), *(outer[1] - inner[1])[[0, 2]]]
     return all(0.1 < gap < 1.01 for gap in gaps) and 0 < inner[1][1] - outer[1][1] < 0.3 * extent(inner)[1]
 
 
 def coat(outer, inner):
-    """`coat` of mob_wounds.rs: clothing around another box that hangs on below it."""
+    """Whether a box is clothing around another one that hangs on below it."""
     gaps = [*(inner[0] - outer[0]), *(outer[1] - inner[1])[[0, 2]]]
     return all(-0.01 < gap < 1.01 for gap in gaps) and outer[1][1] - inner[1][1] > 4
 
 
 # The right and the left half of a robe below the waist count as these boxes of its part.
-ROBE = tuple(int(v) for v in re.search(r'const ROBE: \[u8; 2\] = \[(\d+), (\d+)\];', (ROOT / 'src/engine/mob_face.rs').read_text(encoding='utf-8')).groups())
+ROBE = tuple(int(v) for v in re.search(r'const ROBE: \[u8; 2\] = \[(\d+), (\d+)\];', FACE_RUST).groups())
+
+
+# Numbers no box has: the box of a head as the mark of its right and its left eye sees it, all the cloth and skin of a part,
+# and the first of those by itself.
+EYED, WHOLE, PLANE = (tuple(int(v) for v in re.findall(r'\d+', re.search(rf'const {n}: .*? = (.*?);', FACE_RUST)[1])) for n in ('EYED', 'WHOLE', 'PLANE'))
+(WHOLE,), (PLANE,) = WHOLE, PLANE
 
 
 class Paint:
@@ -209,9 +237,9 @@ class Paint:
 
     def __init__(self, models, layer):
         self.root = models.layer(layer)
-        skins = [models.skin(layer, p) for p in models.skins(layer)]
+        skins, looks = [models.skin(layer, p) for p in models.skins(layer)], models.looks(layer)
         self.faces, self.blank = {}, set()
-        # What some skin paints: a villager's clothes hide more in one climate than in another.
+        # What some skin paints: a villager's clothes hide more in one climate or trade than in another.
         self.ever = {}
         for name, part, _ in walk('root', self.root):
             own = raw_boxes(part)
@@ -225,13 +253,15 @@ class Paint:
                     self.blank.add((name, nth))
                     continue
                 for side, masks in found.items():
-                    self.ever[name, nth, *side] = np.logical_or.reduce(masks)
+                    self.ever[name, nth, *side] = np.logical_or.reduce(masks + [texels(box, faces, *side, s)[..., 3] > 25 for s in looks[len(skins):]])
                     self.faces[name, nth, *side] = np.logical_and.reduce([m for m, f in zip(masks, full) if f])
                 worn = any(nested(other[0], box) or drapes(box, other[0]) for other in own if other is not own[nth])
                 own_faces = [self.faces[name, nth, *side] for side in found]
                 # Rags over a body and a hood with a gap for the face leave the box below to show.
                 if worn and sum(f.sum() for f in own_faces) < (1 if name == 'head' else 0.6) * sum(f.size for f in own_faces):
                     self.blank.add((name, nth))
+            # A coat is cloth over the trunk and no trunk.
+            self.blank |= {(name, nth) for nth, (box, _) in enumerate(own) if any(coat(box, other[0]) for other in own)}
         self.robe = self.find_robe()
 
     def find_robe(self):
@@ -268,7 +298,11 @@ class Cube:
 
     def __init__(self, part, nth, box, rest, faces, paint):
         self.part, self.nth, self.box, self.rest, self.faces, self.paint = part, nth, box, rest, faces, paint
-        self.skin = None
+        self.skin, self.planes = None, []
+
+    def boxes(self):
+        """The boxes marks lie on: the cloth and the skin of it, or the box itself."""
+        return self.planes or [self]
 
     @property
     def size(self):
@@ -316,19 +350,7 @@ class Shape:
         own = last_max(self.boxes(name, part), lambda b: volume(b[1]))
         make = lambda box: Cube(name, own[0], box, rest, own[2], self.paint)
         if own and extent(own[1]).min() >= 2:
-            lo, hi = own[1][0].copy(), own[1][1].copy()
-            for over in OVERLAYS:
-                for a, b in (raw[0] for raw in raw_boxes(part['children'][over])) if over in part['children'] else ():
-                    for i in (0, 2):
-                        lo[i], hi[i] = min(lo[i], a[i]), max(hi[i], b[i])
-            for a, b in [raw[0] for raw in raw_boxes(part) if drapes(raw[0], (lo, hi))]:
-                lo, hi = a.copy(), np.array([b[0], hi[1], b[2]])
-            # A coat is marked down to the waist, as wide as it is.
-            within = next((b for b in self.boxes(name, part) if coat(own[1], b[1])), None)
-            if within:
-                lo[1], hi[1] = within[1][0][1], within[1][1][1]
-                return Cube(name, within[0], (lo, hi), rest, within[2], self.paint)
-            return make((lo, hi))
+            return make(own[1])
         # A head hangs below some bodies and is none of them.
         below = [self.main_cube(child, p, [rotation(p)] + rest) for child, p in part['children'].items() if child != 'head' or name == 'head']
         below = last_max([c for c in below if c], lambda c: volume(c.box))
@@ -408,6 +430,10 @@ class Shape:
             if not below:
                 return None
             group, part, rest = below[0], below[1], [rotation(below[1])] + rest
+        if side == 'left' and 'left_shoulder' in part['children']:
+            # The crossed left sleeve of an illager is a part of its own.
+            sleeve = part['children']['left_shoulder']
+            return self.main_cube('left_shoulder', sleeve, [rotation(sleeve)] + rest)
         across = lambda b: b[1][0][0] + b[1][1][0]
         own = self.boxes(group, part)
         if not own:
@@ -485,6 +511,11 @@ EYES = {
     'zombie': ('front', DARK), 'husk': ('front', DARK), 'giant': ('front', DARK),
     **{k: ('front', WHITE) for k in ('villager', 'wandering_trader', 'witch', 'pillager', 'vindicator', 'evoker', 'illusioner', 'zombie_villager')},
 }
+# On a face without a snout the texels of nose and jaw beside the eyes, across and down on the front of the head.
+FLAT = {
+    'cat#persian': {'nose': (2, 1, 1, 1), 'jaw': (1, 3, 3, 1)}, 'cat_baby#persian': {'nose': (2, 1, 1, 1), 'jaw': (1, 3, 3, 1)},
+    'rabbit#main': {'nose': (2, 1, 1, 2)}, 'rabbit_baby#main': {'nose': (2, 1, 1, 2), 'jaw': (1, 3, 3, 1)},
+}
 # A spider has eight; the two big ones count.
 BIGGEST = ('spider', 'cave_spider')
 # These have the white of the eye beside a pupil of any colour.
@@ -520,19 +551,42 @@ class Skin:
     def __init__(self, models, kind, shape, young, wool=None, layer='main'):
         self.kind, self.young, self.horns = kind, young, kind in PAINTED_EARS
         self.layer = f'{kind}{"_baby" if young else ""}#{"wool" if wool else layer}'
-        self.models, self.paint = models, Paint(models, self.layer)
+        self.models, self.paint, self.open = models, Paint(models, self.layer), {}
         self.shape = Shape(self.paint.root, shape, self.paint, self.horns)
         self.skins = [models.skin(self.layer, p) for p in models.skins(self.layer)]
         parts = self.shape.parts
         self.head = parts.get('head:face') or parts['body']
+        self.flat = FLAT.get(self.layer, {})
         if wool:
             self.eyes, self.eye_texels = wool.eyes, wool.eye_texels
-            self.ears = tuple((side, self.moved(wool, side, at)) for side, at in wool.ears)
         else:
             self.eye_texels = self.find_eyes()
             self.eyes = tuple((side, around(at)) for side, at in self.eye_texels)
+        self.cut_eyes()
+        if wool:
+            self.ears = tuple((side, self.moved(wool, side, at)) for side, at in wool.ears)
+        else:
             self.ears = self.find_ears()
             self.tuck_in()
+        # The box they are on.
+        self.ear_box = parts['head:side'].nth if 'head:side' in parts else 0
+
+    def cut_eyes(self):
+        """No mark but its own is painted on an eye: the texels of both count as bare, for the mark of one those of the other."""
+        part, nth = self.head.part, self.head.nth
+        for axis in range(3):
+            for sign in (-1, 1):
+                face = self.paint.faces.get((part, nth, axis, sign))
+                if face is None:
+                    continue
+                for own, ids in ((None, nth), (0, EYED[0]), (1, EYED[1])):
+                    left = face.copy()
+                    for i, (side, at) in enumerate(self.eye_texels):
+                        grid = side_of(self.head, side)
+                        if i != own and (grid.axis, grid.sign) == (axis, sign):
+                            for x, y in at:
+                                seen(grid, left)[y, x] = False
+                    self.paint.faces[part, ids, axis, sign] = left
 
     def tuck_in(self):
         """What the body and the head hide of the legs and the ears at rest counts as bare."""
@@ -631,12 +685,13 @@ class Skin:
         return tuple((side, self.shown(side, at if side == 'right' else (w - at[0] - wide, *at[1:]))) for side in ('right', 'left'))
 
     def shown(self, side, at):
-        """The place nearest to `at` whose texels are all painted."""
+        """The place nearest to `at` whose texels are all painted and no eye, or as many as can be."""
         mask, (x, y, w, h) = self.mask(self.head, side_of(self.head, side)), at
         if mask is None:
             return at
-        places = [(a, b) for b in range(mask.shape[0] - h + 1) for a in range(mask.shape[1] - w + 1) if mask[b:b + h, a:a + w].all()]
-        return (*min(places, key=lambda p: abs(p[0] - x) + abs(p[1] - y)), w, h)
+        places = [(a, b) for b in range(mask.shape[0] - h + 1) for a in range(mask.shape[1] - w + 1)]
+        bare = lambda p: int((~mask[p[1]:p[1] + h, p[0]:p[0] + w]).sum())
+        return (*min(places, key=lambda p: (bare(p), abs(p[0] - x) + abs(p[1] - y))), w, h)
 
     def moved(self, under, side, at):
         """The same place on the wool that lies over it."""
@@ -647,10 +702,11 @@ class Skin:
         size = [min(at[i + 2], n[i] - lo[i]) for i in (0, 1)]
         return self.shown(side, (*lo, *size))
 
-    def mask(self, cube, grid):
+    def mask(self, cube, grid, nth=None):
         """The painted texels of a face by [row][column], or None when all are."""
-        face = self.paint.faces.get((cube.part, cube.nth, grid.axis, 1 if grid.sign > 0 else -1))
+        face = self.paint.faces.get((cube.part, cube.nth if nth is None else nth, grid.axis, 1 if grid.sign > 0 else -1))
         return None if face is None or face.all() else seen(grid, face)
 
-    def has_holes(self, cube):
-        return any(not face.all() for (part, nth, *_), face in self.paint.faces.items() if (part, nth) == (cube.part, cube.nth))
+    def opened(self, cube, grid, nth):
+        """The texels [row][column] of a face a player can see and a mark may lie on, or None when all are."""
+        return self.open.get((cube.part, nth, grid.axis, 1 if grid.sign > 0 else -1, grid.down))

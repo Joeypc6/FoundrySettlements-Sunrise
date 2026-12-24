@@ -11,20 +11,22 @@ struct Gait {
     dip: f32,
 }
 
+/// The leg swing already carries the walking speed, so the stride takes the severity alone; lean and dip are full from a slow walk on.
 fn gait(side: u8, severity: f32, walk_pos: f32, walk_speed: f32) -> Gait {
     let neutral = Gait { left_scale: 1.0, right_scale: 1.0, ..Gait::default() };
-    if !matches!(side, 1 | 2) || !severity.is_finite() || !walk_pos.is_finite() || !walk_speed.is_finite() {
+    if !matches!(side, 1 | 2) || !severity.is_finite() || !walk_pos.is_finite() || !walk_speed.is_finite() || walk_speed <= 0.0 {
         return neutral;
     }
-    let amount = severity.clamp(0.0, 1.0) * walk_speed.clamp(0.0, 1.0);
+    let amount = severity.clamp(0.0, 1.0);
+    let ramp = (walk_speed * 2.5).min(1.0);
     let phase = (rhythm(walk_pos, severity) * 0.6662).cos();
     let support = if side == 1 { (-phase).max(0.0) } else { phase.max(0.0) };
-    let lean = if side == 1 { -1.0 } else { 1.0 } * amount * support * 0.18;
+    let lean = if side == 1 { -1.0 } else { 1.0 } * amount * ramp * support * 0.18;
     Gait {
         left_scale: if side == 1 { 1.0 - amount * 0.65 } else { 1.0 },
         right_scale: if side == 2 { 1.0 - amount * 0.65 } else { 1.0 },
         lean,
-        dip: amount * support * 0.045,
+        dip: amount * ramp * support * 0.045,
     }
 }
 
@@ -295,6 +297,16 @@ mod tests {
         assert_eq!(left.right_scale, 1.0);
         assert_eq!(right.left_scale, 1.0);
         assert_eq!(left.left_scale, right.right_scale);
+    }
+
+    #[test]
+    fn a_colonists_slow_walk_limps_as_much_as_a_fast_one() {
+        let (slow, fast) = (gait(2, 0.6, 0.0, 0.43), gait(2, 0.6, 0.0, 1.0));
+        assert_eq!(slow, fast);
+        assert!(slow.right_scale < 0.62 && slow.lean > 0.1 && slow.dip > 0.025);
+        let start = gait(2, 0.6, 0.0, 0.2);
+        assert_eq!(start.right_scale, fast.right_scale);
+        assert!((start.lean - fast.lean * 0.5).abs() < 1e-6 && (start.dip - fast.dip * 0.5).abs() < 1e-6);
     }
 
     #[test]

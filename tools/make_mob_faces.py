@@ -4,29 +4,45 @@ python tools/make_mob_faces.py <dir>            writes src/engine/mob_skins.rs a
 python tools/make_mob_faces.py <dir> --check    writes nothing: both must be up to date and every place must be right
 
 <dir> holds the game's own extracted entity-models.json and assets/. Every wound place of every kind is checked against
-the skin on all sixteen seeds, each look of a wound by the pixels of its own sprite as it is laid and cut, and the check
-itself against the places it must refuse. Safe to run again: same bytes."""
+the skin on all sixteen seeds, each look of a wound by the pixels of its own sprite as it is laid and cut and as a player
+sees them from all round (mob_look.py), and the check itself against the places it must refuse. Safe to run again: same bytes."""
 import json
+import re
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from mob_marks import BARE, OFFSET, SIZES, STEP, Body, Placement, plan, rows, share
-from mob_models import OVERLAYS, ROOT, Cube, Models, raw_boxes, seen, texels, walk
+from mob_look import Look
+from mob_marks import BARE, HIDDEN, OFFSET, OUTER, SIZES, SPOTS, STEP, Body, Placement, limb_of, on_head, plan, rows, share
+from mob_models import EYED, ROOT, WHOLE, WORN, Cube, Models, raw_boxes, seen, side_of, texels
 from render_injuries import frame, layers, sprite
 from wound_grid import Grid
 
 TABLE = ROOT / 'src/engine/mob_skins.rs'
 BOXES = ROOT / 'tests/fixtures/mob_boxes.json'
+# Clothes no mark takes for a part.
+CLOTHES = ('jacket', 'left_sleeve', 'right_sleeve', 'left_pants', 'right_pants')
 ON = {'front': 'Front', 'right': 'Side', 'left': 'Side', 'top': 'Top'}
 
 
 def bodies(models):
-    """(name, body) of all there are: a sheep also under its wool, a cat also without a muzzle."""
-    for kind, shape, young in models.bodies():
-        for bare in BARE.get(kind, (False,)):
-            look = {('sheep', False): ' in wool', ('cat', True): ' persian'}.get((kind, bare), '')
-            yield f'{kind}{"_baby" if young else ""}{look}', Body(models, kind, shape, young, bare)
+    """{name: what `Body` needs} of all there are: a sheep also under its wool, a cat also without a muzzle."""
+    looks = {('sheep', False): ' in wool', ('cat', True): ' persian'}
+    return {f'{kind}{"_baby" if young else ""}{looks.get((kind, bare), "")}': (kind, shape, young, bare)
+            for kind, shape, young in models.bodies() for bare in BARE.get(kind, (False,))}
+
+
+class Found(dict):
+    """The bodies by name, each made when it is asked for."""
+
+    def __init__(self, folder):
+        self.models = Models(folder)
+        self.of = bodies(self.models)
+
+    def __missing__(self, name):
+        self[name] = Body(self.models, *self.of[name])
+        return self[name]
 
 
 # ---- the table -----------------------------------------------------------------------------------
@@ -39,45 +55,65 @@ def plain(value):
 
 def entry(skin):
     quad = lambda at: '[' + ', '.join(str(int(v)) for v in at) + ']'
-    pair = lambda marks: '[' + ', '.join(quad(at) for _, at in marks) + ']'
-    blank = sorted(b for b in skin.paint.blank if b[0] not in OVERLAYS)
-    used = {(c.part, c.nth) for c in skin.shape.parts.values()}
+    pair = lambda marks: f'({ON[marks[0][0]]}, [' + ', '.join(quad(at) for _, at in marks) + '])'
+    flat = lambda name: f'Some({quad(skin.flat[name])})' if name in skin.flat else 'None'
+    vector = lambda v: '[' + ', '.join(str(plain(x)) for x in v) + ']'
+    blank = sorted(b for b in skin.paint.blank if b[0] not in CLOTHES)
+    cubes = list({id(c): c for c in skin.shape.parts.values()}.values())
+    used = {(c.part, box.nth) for c in cubes for box in (c, *c.planes)} | {(skin.head.part, nth) for nth in EYED}
+    lines = lambda name, items: f' {name}: &[\n' + ''.join(items) + '    ]' if items else f' {name}: &[]'
+    planes = [f'        Plane {{ part: "{p.part}", nth: {p.nth}, min: {vector(p.box[0])}, max: {vector(p.box[1])} }},\n' for p in {(p.part, p.nth): p for c in cubes for p in c.planes}.values()]
+    opened = []
+    for (part, nth, axis, sign, down), mask in sorted(skin.open.items()):
+        face = skin.paint.faces.get((part, nth, axis, sign))
+        # Without an entry all that is painted is seen.
+        if (part, nth) in used and not np.array_equal(mask, np.ones_like(mask) if face is None else seen(Grid(np.zeros(3), np.ones(3), axis, sign, down), face)):
+            rows_of = ', '.join(str(sum(1 << i for i, on in enumerate(row) if on)) for row in mask)
+            opened.append(f'        Open {{ part: "{part}", nth: {nth}, axis: {axis}, sign: {sign}, down: ({down[0]}, {down[1]}), rows: &[{rows_of}] }},\n')
     faces = []
     for (part, nth, axis, sign), face in sorted(skin.paint.faces.items()):
         if (part, nth) in used and not face.all():
-            lines = ', '.join(str(sum(1 << i for i, on in enumerate(row) if on)) for row in face)
-            faces.append(f'        Face {{ part: "{part}", nth: {nth}, axis: {axis}, sign: {sign}, across: {face.shape[1]}, rows: &[{lines}] }},\n')
-    out = f'    Skin {{ layer: "{skin.layer}", eyes: ({ON[skin.eyes[0][0]]}, {pair(skin.eyes)}), ears: {pair(skin.ears)}, horned: {str(skin.horns).lower()},\n'
+            rows_of = ', '.join(str(sum(1 << i for i, on in enumerate(row) if on)) for row in face)
+            faces.append(f'        Face {{ part: "{part}", nth: {nth}, axis: {axis}, sign: {sign}, across: {face.shape[1]}, rows: &[{rows_of}] }},\n')
+    out = f'    Skin {{ layer: "{skin.layer}", eyes: {pair(skin.eyes)}, ears: {pair(skin.ears)}, ear_box: {skin.ear_box}, nose: {flat("nose")}, jaw: {flat("jaw")}, horned: {str(skin.horns).lower()},\n'
     if skin.paint.robe:
         part, nth, top = skin.paint.robe
         out += f'        robe: Some(Robe {{ part: "{part}", nth: {nth}, top: {plain(top)} }}),\n'
     else:
         out += '        robe: None,\n'
     out += '        blank: &[' + ', '.join(f'("{part}", {nth})' for part, nth in blank) + '],'
-    return out + (' faces: &[\n' + ''.join(faces) + '    ] },\n' if faces else ' faces: &[] },\n')
+    return out + ','.join(lines(*of) for of in (('planes', planes), ('faces', faces), ('open', opened))) + ' },\n'
 
 
-def table(found):
-    skins = {skin.layer: skin for _, body in found for skin in body.skins}
-    return ('//! Made by `tools/make_mob_faces.py` from the game\'s models and skins: the eyes, ears and painted texels of each model layer.\n\n'
-            'use super::mob_face::{\n    Face,\n    On::{Front, Side, Top},\n    Robe, Skin,\n};\n\n'
-            '#[rustfmt::skip]\npub(super) static SKINS: &[Skin] = &[\n' + ''.join(entry(s) for s in skins.values()) + '];\n')
+def table(entries):
+    return ('//! Made by `tools/make_mob_faces.py` from the game\'s models and skins: the eyes, ears, cloth, painted and seen texels of each model layer.\n\n'
+            'use super::mob_face::{\n    Face,\n    On::{Front, Side, Top},\n    Open, Plane, Robe, Skin,\n};\n\n'
+            '#[rustfmt::skip]\npub(super) static SKINS: &[Skin] = &[\n' + ''.join(entries) + '];\n')
 
 
-def boxes(found):
-    """The boxes the marks of each body lie on and the texels of its eyes, for the tests of mob_wounds.rs."""
+def digest(body, part):
+    """One number for the places of a part's sixteen seeds, as the tests of mob_wounds.rs work it out."""
+    out = 0x811C9DC5
+    for seed in range(16):
+        at = body.place(part, seed)[4]
+        for v in (at.nth, at.grid.axis, at.grid.sign > 0, at.grid.down[0], at.grid.down[1] > 0, *at.at, list(SIZES).index(at.size), at.mirror, at.only):
+            out = (out ^ int(v)) * 0x01000193 & 0xFFFFFFFF
+    return out
+
+
+def boxes(name, body):
+    """The boxes the marks of a body lie on, the texels of its eyes and its places, for the tests of mob_wounds.rs."""
     row = lambda values: [plain(v) for v in values]
-    out = {}
-    for name, body in found:
-        cubes, names = [], {}
-        for on, cube in body.parts.items():
-            box = [cube.skin.layer, cube.part, cube.nth, row(cube.box[0]), row(cube.box[1]), [row(turn) for turn in cube.rest]]
-            if box not in cubes:
-                cubes.append(box)
-            names[on] = cubes.index(box)
-        out[name] = {'kind': body.kind, 'woolly': body.woolly, 'eyes': [[list(t) for t in at] for _, at in body.skin.eye_texels], 'names': names, 'boxes': cubes}
-    lines = ',\n'.join(f'{json.dumps(name)}: {json.dumps(body, separators=(",", ":"))}' for name, body in out.items())
-    return '{\n' + lines + '\n}\n'
+    cubes, names = [], {}
+    for on, cube in body.parts.items():
+        box = [cube.skin.layer, cube.part, cube.nth, row(cube.box[0]), row(cube.box[1]), [row(turn) for turn in cube.rest]]
+        if box not in cubes:
+            cubes.append(box)
+        names[on] = cubes.index(box)
+    eyes = [[list(t) for t in at] for _, at in body.skin.eye_texels]
+    placed = {part: digest(body, part) for part in SPOTS if body.find(part)[1]}
+    out = {'kind': body.kind, 'woolly': body.woolly, 'eyes': eyes, 'names': names, 'boxes': cubes, 'placed': placed}
+    return f'{json.dumps(name)}: {json.dumps(out, separators=(",", ":"))}'
 
 
 # ---- the check -----------------------------------------------------------------------------------
@@ -91,9 +127,9 @@ def misses_eye(texels, area, at):
     return len(in_area) < len(texels) or len(in_wound) < min(wide * high, len(texels))
 
 
-def bare(cube, grid, canvas):
+def bare(cube, at, canvas):
     """Less than half of a wound would lie on painted skin."""
-    return share(cube, grid, canvas) < 0.5 * canvas[2] * canvas[3] - 0.01
+    return share(cube, at.grid, canvas, at.nth) < 0.5 * canvas[2] * canvas[3] - 0.01
 
 
 def overlap(leg, foot):
@@ -111,44 +147,73 @@ def on_face(grid, points):
 
 
 def ink(grid, quads, alpha):
-    """The texels of a face with an opaque pixel of a sprite on them, read off the finished quads."""
-    out = set()
+    """The texels of a face at least half under opaque pixels of a sprite, read off the finished quads."""
+    out = {}
     for points, uv in quads:
         p, uv = on_face(grid, points), np.array(uv, float)
         lo, size = p[1], np.array([p[0][0] - p[1][0], p[2][1] - p[1][1]])
         for y in range(int(np.floor(lo[1])), int(np.ceil(lo[1] + size[1]))):
             for x in range(int(np.floor(lo[0])), int(np.ceil(lo[0] + size[0]))):
-                a, b = (x + 0.5 - lo[0]) / size[0], (y + 0.5 - lo[1]) / size[1]
-                if 0 < a < 1 and 0 < b < 1:
-                    u, v = uv[1] + a * (uv[0] - uv[1]) + b * (uv[2] - uv[1])
+                for a, b in (((x + i - lo[0]) / size[0], (y + j - lo[1]) / size[1]) for i in (0.25, 0.75) for j in (0.25, 0.75)):
+                    if 0 <= a < 1 and 0 <= b < 1:
+                        u, v = uv[1] + a * (uv[0] - uv[1]) + b * (uv[2] - uv[1])
+                        if alpha[int(v * alpha.shape[0]), int(u * alpha.shape[1])] > 0:
+                            out[x, y] = out.get((x, y), 0) + 1
+    return {texel for texel, n in out.items() if n > 1}
+
+
+def inked(grid, quads, alpha):
+    """The points of a face in the middle of the quarters of its texels that are under ink."""
+    out = []
+    for points, uv in quads:
+        p, uv = on_face(grid, points), np.array(uv, float)
+        lo, size = p[1], np.array([p[0][0] - p[1][0], p[2][1] - p[1][1]])
+        for x, y in np.ndindex(*(np.ceil(size * 2 - 1e-3).astype(int))):
+            a, b = (x + 0.5) / 2 / size[0], (y + 0.5) / 2 / size[1]
+            if a < 1 and b < 1:
+                u, v = uv[1] + a * (uv[0] - uv[1]) + b * (uv[2] - uv[1])
+                if alpha[int(v * alpha.shape[0]), int(u * alpha.shape[1])] > 0:
+                    out.append(grid.point(lo + (a * size[0], b * size[1]), 0))
+    return np.array(out)
+
+
+def looks(body):
+    """The body in each of its skins that differ in what they leave out, in the pose it is in."""
+    if not hasattr(body, 'pictures'):
+        body.pictures = {}
+    if body.crossed not in body.pictures:
+        images, plain = {}, len(body.skin.skins)
+        for i, image in enumerate(body.skin.models.looks(body.skin.layer)):
+            images.setdefault((image[..., 3] > 25).tobytes(), (image, i < plain))
+        others = [skin.skins[0] for skin in body.skins[1:]]
+        body.pictures[body.crossed] = [Look(body.skins, [image, *others], body.hidden(), first) for image, first in images.values()]
+    return body.pictures[body.crossed]
+
+
+def on_eyes(body, cube, quads, texels, alpha=None):
+    """Whether ink of finished quads lies before one of `texels` of the side of the head the eyes are on: (side, texel)."""
+    head = body.skin.head
+    if cube.part != head.part:
+        return False
+    for points, uv in quads:
+        for side, (x, y) in texels:
+            grid = side_of(head, side)
+            off = [(p[grid.axis] - grid.corner[grid.axis]) * grid.sign for p in points]
+            if max(off) - min(off) > 1e-3 or not -0.01 < off[0] < 0.9:
+                continue
+            q = on_face(grid, points)
+            lo, hi = np.maximum(q.min(0), (x, y)), np.minimum(q.max(0), (x + 1, y + 1))
+            if (hi - lo > 0.1).all():
+                if alpha is None:
+                    return True
+                uv = np.array(uv, float)
+                for a, b in ((i, j) for i in (0.25, 0.5, 0.75) for j in (0.25, 0.5, 0.75)):
+                    p = lo + (hi - lo) * (a, b)
+                    s, t = ((p - q[1]) @ (q[i] - q[1]) / ((q[i] - q[1]) @ (q[i] - q[1])) for i in (0, 2))
+                    u, v = uv[1] + s * (uv[0] - uv[1]) + t * (uv[2] - uv[1])
                     if alpha[int(v * alpha.shape[0]), int(u * alpha.shape[1])] > 0:
-                        out.add((x, y))
-    return out
-
-
-def buried(body, cube, grid, cells):
-    """Those of the texels of a face that lie inside a painted box of another part at rest, a leg's upper end in the body."""
-    if not cells:
-        return set()
-    if not hasattr(body, 'solid'):
-        # Boxes with sides painted all over in every skin; a mob's limbs, ears and horns move.
-        body.solid, body.where = [], {}
-        for skin in body.skins:
-            for name, part, move in walk('root', skin.shape.root):
-                body.where[skin.layer, name] = move
-                for nth, (box, _) in enumerate(raw_boxes(part)):
-                    faces = [f for (n, i, *_), f in skin.paint.ever.items() if (n, i) == (name, nth)]
-                    if name in ('head', 'body', 'jacket', 'bb_main') and len(faces) == 6 and all(f.all() for f in faces[:4]):
-                        body.solid.append((skin.layer, name, nth, box, move))
-    turn, at = body.where[cube.skin.layer, cube.part]
-    cells = sorted(cells)
-    points = np.array([turn @ grid.point((x + 0.5, y + 0.5), 0.1) + at for x, y in cells])
-    hidden = np.zeros(len(cells), bool)
-    for layer, name, nth, box, (m, t) in body.solid:
-        if (layer, name) != (cube.skin.layer, cube.part):
-            q = (points - t) @ m
-            hidden |= ((q > box[0]) & (q < box[1])).all(1)
-    return {c for c, h in zip(cells, hidden) if h}
+                        return True
+    return False
 
 
 # The texels of eyes and a nose as a person reads them off the skins, not found by mob_models.py: the side of the
@@ -166,21 +231,37 @@ SEEN = {
     ('cat', 'nose'): ([(1, 0)], 'be7373'), ('cat_baby', 'nose'): ([(1, 0)], 'be7373'),
     ('cat persian', 'nose'): ([(2, 1)], 'ec8b7a'), ('cat_baby persian', 'nose'): ([(2, 1)], 'ec8b7a'),
 }
+# The same for the eyes beside a nose without a snout, right and left, which no mark but their own may touch.
+PUPILS = {**dict.fromkeys(('cat persian', 'cat_baby persian'), ([(1, 1)], [(3, 1)])), **dict.fromkeys(('rabbit', 'rabbit_baby'), ([(1, 1), (1, 2)], [(3, 1), (3, 2)]))}
+# On a face without a snout the texels all ink and frost of a nose or a jaw must stay on, read off the skins the same way.
+WITHIN = {
+    ('cat persian', 'nose'): {(2, 1)}, ('cat_baby persian', 'nose'): {(2, 1)}, ('rabbit', 'nose'): {(2, 1), (2, 2)}, ('rabbit_baby', 'nose'): {(2, 1), (2, 2)},
+    ('cat persian', 'jaw'): {(1, 3), (2, 3), (3, 3)}, ('cat_baby persian', 'jaw'): {(1, 3), (2, 3), (3, 3)}, ('rabbit_baby', 'jaw'): {(1, 3), (2, 3), (3, 3)},
+}
 # Where the renderer starts a mark, worked out by hand in its 32-bit numbers.
 STARTS = {('rabbit', 'right_ear', 0): (None, 3), ('rabbit', 'left_ear', 2): (None, 3), ('skeleton_horse_baby', 'jaw', 0): (2, 2)}
-# The parts whose marks must show at rest, and what is said of the others.
-FIXED, TOUCHES = ('leg', 'foot', 'toe', 'ear', 'eye', 'sensor', 'nose', 'jaw', 'beak'), 'lies against another part at rest'
+# A weaponsmith wears a patch over his left eye, and what is wrong with the eye is under it.
+PATCH = {('villager', 'left_eye'), ('zombie_villager', 'left_eye')}
+# What the check lets pass, by words of what it says, and why.
+LET = {}
 # A person's trunk is twelve texels high from its neck, and a robe hangs on below it.
 TRUNK = {k: 12.0 for k in ('villager', 'zombie_villager', 'wandering_trader', 'witch', 'pillager', 'vindicator', 'evoker', 'illusioner')}
+
+
+def eyes_of(name, body, part):
+    """(the texels of the eyes, found and read off the skins, that no mark of a part may touch)."""
+    own = {'left': 1, 'right': 0}[part.partition('_')[0]] if part.endswith(('eye', 'sensor')) else None
+    return [(side, tuple(t)) for i, (side, at) in enumerate(body.skin.eye_texels) if i != own
+            for t in {*map(tuple, at), *PUPILS.get(name, ((), ()))[i]}]
 
 
 def wrong_with(name, body, part, seed, found):
     """What is wrong with one place, in words: looked up on the finished quads and the sprites' own pixels."""
     out, (_, cube, spot, limb, at) = [], found
     say = lambda text: out.append(f'{name} {part} seed {seed}: {text}, at {tuple(float(v) for v in at.at)}')
-    if (cube.part, cube.nth) in cube.skin.paint.blank:
+    if (cube.part, at.nth) in cube.skin.paint.blank:
         say('on a box no skin paints')
-    if bare(cube, at.grid, at.canvas(bool(limb))):
+    if bare(cube, at, at.canvas(bool(limb))):
         say('on bare texels')
     eye = body.skin.eye_texels['left' in part][1] if part.endswith(('eye', 'sensor')) else None
     if eye and misses_eye(eye, at.area, at.at):
@@ -195,36 +276,88 @@ def wrong_with(name, body, part, seed, found):
         if colour and colour not in painted:
             say(f'no skin has {colour} at {known[0]}')
     covered, ends = body.over(part) is not None, at.area[1] + at.area[3]
-    core = at.at[1] + SIZES[at.size][0][1]
+    core, order = at.at[1] + SIZES[at.size][0][1], 3
+    views, others = looks(body), eyes_of(name, body, part)
+    if (name, part) in PATCH:
+        # The looks of the climates, without the trades.
+        views = [v for v in views if v.plain]
+    move, within = views[0].where[cube.skin.layer, cube.part], WITHIN.get((name, part))
+    solid, lift = np.ones((1, 1)), body.lift(part, order)
     for kind, tended in (('cut', True), ('frost', False)):
+        what = 'a dressing' if tended else 'frost'
         for surface, shape, sprite_name in layers(kind, False, tended, seed, at.size, True):
-            if surface != ('skin' if covered else 'cloth') and not body.laid(found, part, shape, frame(shape, at.size), 3):
-                say(f'{"a dressing" if tended else "frost"} is cut off whole')
+            if surface == ('skin' if covered else 'cloth'):
+                continue
+            quads = body.laid(found, part, shape, frame(shape, at.size), order)
+            if not quads:
+                say(f'{what} is cut off whole')
+                continue
+            if on_eyes(body, cube, quads, others):
+                say(f'{what} covers an eye')
+            # A hat may lie over the band round a head, not over the pad beside it; frost is of the skin and stays under clothes.
+            sides = {}
+            for quad in quads:
+                axis = int(np.ptp(np.array(quad[0]), 0).argmin())
+                sides.setdefault((axis, round(float(quad[0][0][axis]), 3)), []).append(quad)
+            if min(max(view.shows(move, side, solid) for side in sides.values()) for view in (views if tended else views[:1])) < 0.25:
+                say(f'{what} is hidden')
+            if kind == 'frost' and within and not ink(at.grid, quads, solid) <= within:
+                say(f'{what} leaves the {part}')
     for kind, severe in LOOKS:
         for surface, shape, sprite_name in layers(kind, severe, False, seed, at.size, True):
             if surface == ('skin' if covered else 'cloth'):
                 continue
             alpha, look = sprite(sprite_name)[..., 3], f'{"severe" if severe else "mild"} {kind}'
-            quads = body.laid(found, part, shape, frame(shape, at.size), 3)
+            quads = body.laid(found, part, shape, frame(shape, at.size), order)
             cells = ink(at.grid, quads, alpha)
-            shown = cells - buried(body, cube, at.grid, cells)
-            if 2 * len(shown) < len(cells) or not cells:
-                # A head, a trunk and an arm lie against each other at rest and move apart.
-                say(f'{look} is hidden' if part.endswith(FIXED) else TOUCHES)
             for texels_of_it in (eye, known):
                 under = {(x, y) for x, y in texels_of_it or () if 0 <= x - at.at[0] < 2 and 0 <= y - at.at[1] < 2}
                 if texels_of_it and shape != 'halo' and (not under or 2 * len(cells & under) < len(under)):
                     say(f'{look} is transparent on the eye or nose')
+            # A run may end behind a snout, its wound may not.
+            wound = quads, np.where(np.arange(len(alpha))[:, None] < SIZES[at.size][0][1], alpha, 0) if shape == 'run' else alpha
+            if eye and shape != 'halo':
+                # Of a wound on an eye what is on the eye must show, the rest may lie behind a snout.
+                wound = [at.grid.quad(*t, 1, 1, (0, 0, 1, 1), lift, False) for t in cells & set(map(tuple, eye))], solid
+            if not cells:
+                say(f'{look} is hidden')
+                continue
+            if not wound[0] or min(view.shows(move, *wound) for view in views) < (0.25 if shape == 'halo' else 0.5):
+                say(f'{look} is hidden')
+            if on_eyes(body, cube, quads, others, alpha):
+                say(f'{look} covers an eye')
+            if within and not cells <= within:
+                say(f'{look} leaves the {part}')
+            points = inked(at.grid, quads, alpha)
+            normal = np.eye(3)[at.grid.axis] * at.grid.sign
+            own = {cube.part, *(p.source[0] for c in body.parts.values() if c.part == cube.part for p in c.planes)}
+            # The second layer of a drowned one is drawn over its model.
+            reach = OFFSET + STEP * order + 0.1 + (OUTER if body.kind in WORN else 0)
+            for view in views:
+                below = view.under(cube.skin.layer, cube.part, points + normal * lift, -normal, reach)
+                if not all(below):
+                    say(f'{look} floats before nothing')
+                elif not all(parts & own for parts in below):
+                    say(f'{look} lies on another part')
+            if shape != 'halo' and any(view.sticks_out(move, quads, alpha, OUTER if body.kind in WORN else 0) for view in views):
+                say(f'{look} sticks out at the side')
+            side = re.match('left|right', part) or re.match('left|right', part.partition('_')[2])
+            across = points @ move[0][0] + move[1][0]
+            # An eye beside the nose may bleed over the middle.
+            if side and shape != 'halo' and (limb or on_head(part)) and across.mean() * (1 if side[0] == 'left' else -1) < -0.5:
+                say(f'{look} is on the wrong side')
             if limb and shape != 'halo' and any(y >= ends and y < core for _, y in cells):
                 say(f'{look} leaves its part of the limb')
             if part == 'torso' and name in TRUNK and any(p[1] > TRUNK[name] + 1e-3 for points, _ in quads for p in points):
                 say(f'{look} is below the waist')
             if shape == 'run':
-                drop = body.drip(found, part, alpha, 3)
-                if not drop or drop[0] not in cells or drop[0][1] < max(y for _, y in cells if y + 1 < at.grid.size[1] + 1e-3):
+                drop = body.drip(found, part, alpha, order)
+                if not drop or not any(((0 <= p - drop[0]) & (p - drop[0] < 1)).all() for p in on_face(at.grid, points)):
                     say(f'{look} drips from where there is no blood')
                 elif abs(drop[1][at.grid.axis] - quads[0][0][0][at.grid.axis]) > 1e-3:
                     say(f'{look} drips from behind the mark')
+                if drop and min(view.shows(move, [at.grid.quad(*drop[0], 1, 1, (0, 0, 1, 1), lift, False)], solid) for view in views) < 0.3:
+                    say(f'{look} drips from where nobody sees it')
     return out
 
 
@@ -239,13 +372,18 @@ def problems(name, body):
             if part == 'tail' and not cube:
                 absent.append(f'{name} {part}')
                 continue
+            told = {}
             for seed in range(16):
                 found = body.place(part, seed) if cube else None
                 if not found:
                     out.append(f'{name} {part}: no place')
                     break
                 tried += 1
-                out += wrong_with(name, body, part, seed, found)
+                at = found[4]
+                same = at.nth, at.grid.axis, at.grid.sign, *at.at, at.size, seed % 3, (name, part, seed) in STARTS
+                if same not in told:
+                    told[same] = wrong_with(name, body, part, seed, found)
+                out += told[same]
                 foot = body.place(part[:-3] + 'foot', seed) if found[3] and part.endswith('leg') else None
                 if foot and foot[1] is found[1]:
                     (_, a, _, m), (_, b, _, n), (_, y, _, h) = found[4].area, foot[4].area, found[4].canvas(True)
@@ -273,10 +411,11 @@ class WholeFace(Placement):
 
 
 def refused_places(found):
-    """(what it is, body, part, seed, the place, what the check must say): the places and draws of the second round."""
+    """(what it is, body, part, seed, the place, what the check must say): the places and draws earlier rounds were refused for."""
     def moved(name, part, seed, kind=Placement, cube=None, **changes):
         on, own, spot, limb, at = found[name].place(part, seed)
-        values = dict(grid=at.grid, at=at.at, size=at.size, area=at.area, mirror=False) | changes
+        # A number the table lacks counts as painted all over.
+        values = dict(nth=at.nth if kind is Placement and not changes else 99, grid=at.grid, at=at.at, size=at.size, area=at.area, mirror=False) | changes
         return name, part, seed, (on, cube or own, spot, limb, kind(**values))
 
     for name, part in (('fox_baby', 'left_eye'), ('donkey_baby', 'left_eye'), ('mule_baby', 'left_eye'), ('turtle_baby', 'left_eye'),
@@ -309,6 +448,41 @@ def refused_places(found):
     for (name, part, seed), at in (('rabbit', 'right_ear', 0), (None, 2)), (('rabbit', 'left_ear', 2), (None, 2)), (('skeleton_horse_baby', 'jaw', 0), (2, 1)):
         own = found[name].place(part, seed)[4].at
         yield *moved(name, part, seed, at=tuple(o if a is None else a for a, o in zip(at, own))), 'the renderer starts it'
+    # Nose and jaw where the front of a flat face has its middle, over the eyes beside it.
+    for name, part, at, size in (('cat persian', 'nose', (1, 1), 5), ('cat_baby persian', 'nose', (1, 1), 5), ('rabbit', 'nose', (1, 1), 5), ('rabbit_baby', 'nose', (1, 1), 5), ('rabbit_baby', 'jaw', (1, 2), 5)):
+        place = lambda: moved(name, part, 0, at=at, area=(*at, 2, 2))
+        yield *place(), 'frost covers an eye'
+        yield *place(), 'severe cut covers an eye'
+        yield *place(), 'severe burn covers an eye'
+        yield *place(), 'severe bleed covers an eye'
+        yield *place(), 'frost leaves the'
+    # Wounds inside the mob: an arm folded into a chest, a neck under the head or the body.
+    for name, part, seed, on, axis, sign, down, at, size in (
+            ('villager', 'right_arm', 0, 'arms:right', 0, 1, None, (1, 0), 'small'), ('creeper', 'torso', 7, 'body', 1, -1, (2, 1), (3, 0), 'large'),
+            ('ravager', 'neck', 4, ('neck', 0), 2, 1, (1, 1), (1, 4), 'small'), ('cow', 'neck', 0, 'head', 2, 1, (1, 1), (1, 2), 'small'),
+            ('spider', 'thorax', 1, 'body0', 2, -1, (1, 1), (0, 0), 'large'), ('evoker', 'left_arm', 3, ('arms', 1), 1, -1, None, (0, 0), 'small')):
+        for look in ('mild cut', 'mild burn', 'mild bleed'):
+            yield *buried(found[name], name, part, seed, on, axis, sign, down, at, size), f'{look} is hidden'
+    yield *buried(found['evoker'], 'evoker', 'left_arm', 2, ('arms', 1), 2, -1, None, (0, 0), 'small'), 'is on the wrong side'
+    # A slash before the opening of a coat, as far out as its cloth.
+    for name in ('pillager', 'villager', 'wandering_trader'):
+        yield *buried(found[name], name, 'torso', 15, 'body', 2, -1, (1, 1), (3, 1), 'large'), 'mild cut floats before nothing'
+    yield *buried(found['pillager'], 'pillager', 'torso', 15, 'body', 2, -1, (1, 1), (3, 1), 'large'), 'severe cut sticks out at the side'
+
+
+def buried(body, name, part, seed, on, axis, sign, down, at, size):
+    """A place on a face of a box, by the name marks know it by or by its part and number, as though painted all over."""
+    body.crossed = body.two_pairs() and part.endswith('arm')
+    if isinstance(on, tuple):
+        model, rest = body.skin.shape.find(on[0])
+        box, faces = raw_boxes(model)[on[1]]
+        cube = Cube(*on, box, rest, faces, body.skin.paint)
+        cube.skin = body.skin
+    else:
+        cube = body.parts[on]
+    limb = limb_of(part, cube)
+    grid = Grid(*cube.box, axis, sign, down or limb[:2] if limb and limb[0] != axis else down or (2, 1))
+    return name, part, seed, (on, cube, 'Any', limb, Placement(99, grid, at, size, (0, 0, *grid.size)))
 
 
 def refuses(found):
@@ -327,28 +501,44 @@ def refuses(found):
         out.append('a leg of three rows')
     for name, part, seed, place, why in refused_places(found):
         shown += 1
-        if not any(why in text for text in wrong_with(name, found[name], part, seed, place)):
+        said = wrong_with(name, found[name], part, seed, place)
+        found[name].crossed = False
+        if not any(why in text for text in said):
             out.append(f'{name} {part} seed {seed}, which {why}')
     # A drop of a hooded ear that starts on the skin below the hood.
     body, mark = found['wandering_trader'], 2
     place, alpha = body.place('left_ear', 0), sprite('bleed_skin_tiny_0')[..., 3]
     drop = body.drip(place, 'left_ear', alpha, mark)[1]
     shown += 1
-    if abs(abs(drop - place[4].grid.corner)[place[4].grid.axis] - (0.5 + OFFSET + STEP * mark)) > 1e-3:
+    if abs(abs(drop[0]) - (4.51 + OFFSET + STEP * mark)) > 1e-3:
         out.append('a drop of a hooded ear under the hood')
     return out, shown
+
+
+def work(job):
+    """Table entries, fixture and check of one body."""
+    folder, name = job
+    body = Found(folder)[name]
+    return {skin.layer: entry(skin) for skin in body.skins}, boxes(name, body), problems(name, body)
 
 
 def main():
     args = [a for a in sys.argv[1:] if a != '--check']
     assert len(args) == 1, __doc__
-    found = list(bodies(Models(args[0])))
-    made = {TABLE: table(found), BOXES: boxes(found)}
-    results = [problems(name, body) for name, body in found]
-    passed, shown = refuses(dict(found))
-    said = [p for out, _, _ in results for p in out]
-    against = {p for p in said if TOUCHES in p}
-    wrong = [p for p in said if p not in against] + [f'the check passes {what}' for what in passed]
+    found = Found(args[0])
+    with ProcessPoolExecutor() as pool:
+        done = list(pool.map(work, [(args[0], name) for name in found.of]))
+    entries, results = {layer: text for skins, _, _ in done for layer, text in skins.items()}, [result for *_, result in done]
+    made = {TABLE: table(entries.values()), BOXES: '{\n' + ',\n'.join(text for _, text, _ in done) + '\n}\n'}
+    passed, shown = refuses(found)
+    said, let = [p for out, _, _ in results for p in out], set()
+    for p in list(said):
+        for key in LET:
+            if all(word in p for word in key):
+                let.add(key)
+                said.remove(p)
+                break
+    wrong = said + [f'the check passes {what}' for what in passed] + [f'nothing to let pass for {key}' for key in LET if key not in let]
     if '--check' in sys.argv:
         wrong += [f'{path.name} is out of date' for path, text in made.items() if not path.exists() or path.read_text(encoding='utf-8') != text]
     else:
@@ -357,8 +547,8 @@ def main():
             print(path.relative_to(ROOT), len(text))
     print(*wrong, sep='\n')
     print('not tried, the model has none:', ', '.join(a for *_, absent in results for a in absent))
-    print(len(against), 'places of a head, a trunk or an arm lie against another part at rest')
-    print(len(found), 'bodies,', sum(tried for _, tried, _ in results), 'places tried in', len(LOOKS), 'looks,', shown, 'places to refuse,', len(wrong), 'wrong')
+    print('let pass:', *(f'{" ".join(key)}: {LET[key]}' for key in LET), sep='\n  ') if LET else print('let pass: none')
+    print(len(found.of), 'bodies,', sum(tried for _, tried, _ in results), 'places tried in', len(LOOKS), 'looks,', shown, 'places to refuse,', len(wrong), 'wrong')
     sys.exit(bool(wrong))
 
 
