@@ -146,6 +146,7 @@ mod vehicle_stock;
 pub mod village_convert;
 pub mod village_extras;
 pub mod village_infect;
+pub mod village_trade;
 pub mod villages;
 pub mod window;
 pub mod world;

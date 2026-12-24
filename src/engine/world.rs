@@ -5000,6 +5000,15 @@ impl World for SunriseWorld<'_, '_> {
         }).is_ok()
     }
 
+    fn merchants(&self, around: Pos, radius: i32) -> Vec<crate::core::village_trade::Merchant> {
+        super::village_trade::merchants(&mut **self.host.borrow_mut(), self.level, around, radius)
+    }
+
+    fn merchant_trade(&mut self, merchant: u128, deal: &crate::core::village_trade::Deal, take: &[(Pos, String, u32)], into: &[Pos]) -> bool {
+        let (level, now) = (self.level, self.time);
+        super::village_trade::trade(&mut **self.host.get_mut(), level, merchant, deal, take, into, now)
+    }
+
     fn stock_spill(&mut self, at: Pos, item: &str, n: u32) {
         let mut left = n;
         while left > 0 {
