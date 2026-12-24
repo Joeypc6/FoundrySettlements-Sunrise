@@ -176,8 +176,9 @@ pub(super) fn part_page<'a>(mut b: Rows<'a>, id: ColonistId, pr: PartRef, live: 
     if let Some(natural) = pr.kind.natural_item() {
         offer(&mut b, &t, natural, line!("operations.foundry_settlements.install_natural", "Install a natural part"), OpKind::Install, Some(natural), in_stock(natural));
     }
-    for def in bionics::DEFS.iter().filter(|d| d.slot == pr.kind) {
-        offer(&mut b, &t, def.id, line!("operations.foundry_settlements.install_item", "Install %s", words(def.id)), OpKind::Install, Some(def.id), in_stock(def.id));
+    let rows = crate::core::unarmed::live();
+    for item in bionics::DEFS.iter().filter(|d| d.slot == pr.kind).map(|d| d.id).chain(rows.data_parts(pr.kind)) {
+        offer(&mut b, &t, item, line!("operations.foundry_settlements.install_item", "Install %s", words(item)), OpKind::Install, Some(item), in_stock(item));
     }
     if b.rows.len() == before {
         b.push(Row::text(Txt::key("ui.foundry_settlements.ops_none_here"), Tone::Muted));

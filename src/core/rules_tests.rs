@@ -3,6 +3,16 @@
 use super::rules::Rules;
 
 #[test]
+fn a_save_with_the_removed_biome_title_rule_still_loads() {
+    let mut old = serde_json::to_value(Rules::default()).unwrap();
+    old["biome_titles"] = true.into();
+    old["ghost_contribute"] = true.into();
+    let loaded = Rules::decode(&old.to_string());
+    assert!(loaded.ghost_contribute, "the rest of the old save is kept, not reset to defaults");
+    assert!(Rules::default().set("titles.biome", "on").is_err());
+}
+
+#[test]
 fn defaults_match_the_table() {
     let r = Rules::default();
     assert_eq!(
@@ -10,11 +20,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 248);
-    assert!(!Rules::decode("{}").biome_titles);
-    let mut titles = r.clone();
-    assert!(titles.set("titles.biome", "on").is_ok());
-    assert!(Rules::decode(&titles.encode()).biome_titles);
+    assert_eq!(r.list().len(), 247);
     assert!(!r.ghost_contribute);
     assert!(!Rules::decode("{}").ghost_contribute);
     let mut enabled = r.clone();

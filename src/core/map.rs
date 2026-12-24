@@ -186,9 +186,6 @@ pub struct Mark {
 pub struct View {
     pub areas: Vec<Area>,
     pub marks: Vec<Mark>,
-    /// The `titles.biome` rule, for the client.
-    #[serde(default)]
-    pub biome_titles: bool,
 }
 
 /// The areas of every colony, rebuilt only when the claims change.

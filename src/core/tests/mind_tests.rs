@@ -228,6 +228,21 @@ fn an_insulting_spree_costs_the_victim_mood_and_opinion() {
 }
 
 #[test]
+fn a_berserk_colonist_with_a_bionic_arm_hits_harder() {
+    use crate::core::body::{Kind, Side, State};
+    let mut m = Mock::default();
+    let mut camp = camp_with(3, &mut m);
+    healthy(&camp, &mut m);
+    let body = &mut camp.colonists[0].body;
+    let arm = body.find(Kind::Arm, Side::Left).unwrap();
+    body.force_state(arm, State::Fitted { item: "foundry_settlements:bionic_arm".into(), efficiency: 1.25 });
+    force(&mut camp, 0, BreakKind::Berserk, None);
+    let hit = hold(&mut camp, &mut m, 600, 0, 20, |_, m| !m.struck.is_empty());
+    assert!(hit, "{}", notes(&camp));
+    assert!(m.struck[0].2 > mind::BERSERK_DAMAGE);
+}
+
+#[test]
 fn berserk_hits_people_and_they_resent_it() {
     let mut m = Mock::default();
     let mut camp = camp_with(3, &mut m);

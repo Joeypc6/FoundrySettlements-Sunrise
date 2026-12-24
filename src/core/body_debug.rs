@@ -53,8 +53,8 @@ pub fn set(body: &mut Body, kind: Kind, side: Option<Side>, want: Want) -> Resul
     let state = match want {
         Want::Missing => State::Missing,
         Want::Natural => State::Natural,
-        Want::Fitted(t) => match bionics::DEFS.iter().find(|d| d.slot == kind && d.tier == t) {
-            Some(d) => State::Fitted { item: d.id.to_owned(), efficiency: d.efficiency },
+        Want::Fitted(t) => match bionics::DEFS.iter().find(|d| d.slot == kind && d.tier == t).and_then(|d| Some((d.id, bionics::efficiency_of(d.id)?))) {
+            Some((id, efficiency)) => State::Fitted { item: id.to_owned(), efficiency },
             None => return Err(format!("no {t:?} {kind:?} exists")),
         },
     };

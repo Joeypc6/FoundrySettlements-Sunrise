@@ -1,10 +1,11 @@
 //! #345: doctors and colonists working outside the border carry medicine in their packs.
 
-use super::body::{ADVANCED_MEDICINE, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE};
+use super::body::{ADVANCED_MEDICINE, Body, HERBAL_MEDICINE, INDUSTRIAL_MEDICINE};
 use super::camp::{Camp, block_of};
 use super::claims::Claim;
 use super::jobs::{Action, Detail, Job, JobKey, Stage};
-use super::work::{MEDICINES, choose_medicine_for};
+use super::medical_policy::MedicinePolicy;
+use super::work::{MEDICINES, Pick, choose_medicine_for};
 use super::{ColonistId, Counts, Pos, Work, World};
 use std::collections::BTreeMap;
 
@@ -14,6 +15,21 @@ pub const TRAVEL_PACK: u32 = 1;
 /// Only Foundry's own medicines are packed: the vanilla fallbacks are food and treasure.
 pub(crate) fn is_pack_medicine(item: &str) -> bool {
     matches!(item, HERBAL_MEDICINE | INDUSTRIAL_MEDICINE | ADVANCED_MEDICINE)
+}
+
+/// The pack goes first; stock counts only when the pack holds no medicine the patient may take.
+pub(crate) fn choose_pack_first(body: &Body, policy: MedicinePolicy, pack: &Counts, stock: &dyn Fn(&str) -> u32) -> Option<Pick> {
+    let packed = |m: &str| pack.get(m).copied().unwrap_or(0);
+    let own = choose_medicine_for(body, policy, &|m| if is_pack_medicine(m) { packed(m) } else { 0 })?;
+    if own.item.is_some() {
+        return Some(own);
+    }
+    choose_medicine_for(body, policy, &|m| packed(m) + stock(m))
+}
+
+/// The best Foundry medicine a pack holds.
+pub(crate) fn best_pack_medicine(pack: &Counts) -> Option<&'static str> {
+    [ADVANCED_MEDICINE, INDUSTRIAL_MEDICINE, HERBAL_MEDICINE].into_iter().find(|m| pack.get(*m).is_some_and(|&n| n > 0))
 }
 
 impl Camp {
@@ -159,7 +175,7 @@ impl Camp {
         let home = w.colonist_pos(self.colonists[i].id).is_none_or(|pos| Claim::of(self).holds(block_of(pos)));
         // A full pack cannot fetch: tend with what it holds, else bare hands.
         let room = w.cargo_free_slots(self.colonists[i].id) > 0;
-        let have = |m: &str| cargo.get(m).copied().unwrap_or(0) + if home && room { self.stock_for(i, w, m) } else { 0 };
-        choose_medicine_for(&p.body, self.medicine_policy_of(p), &have)?.item
+        let stock = |m: &str| if home && room { self.stock_for(i, w, m) } else { 0 };
+        choose_pack_first(&p.body, self.medicine_policy_of(p), cargo, &stock)?.item
     }
 }

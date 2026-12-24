@@ -829,14 +829,8 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
         } else {
             camp.colonists[i].body.needing_tend()
         };
-        let carried = [
-            (super::body::ADVANCED_MEDICINE, Medicine::Advanced),
-            (super::body::INDUSTRIAL_MEDICINE, Medicine::Medicine),
-            (super::body::HERBAL_MEDICINE, Medicine::Herbal),
-        ]
-        .into_iter()
-        .find(|(item, _)| c.cargo.get(*item).is_some_and(|&n| n > 0));
-        let medicine = carried.map_or(Medicine::None, |m| m.1);
+        let carried = super::medicine_pack::best_pack_medicine(&c.cargo);
+        let medicine = carried.map_or(Medicine::None, Medicine::of_item);
         let ctx = TendCtx {
             self_tend: own,
             ..Default::default()
@@ -852,7 +846,7 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
                     .is_some();
             }
         }
-        if let Some((item, _)) = carried.filter(|_| tended) {
+        if let Some(item) = carried.filter(|_| tended) {
             take(&mut c.cargo, item, 1);
             if let Some(lots) = c.perishables.get_mut(item) {
                 perish::take_oldest(lots, 1);

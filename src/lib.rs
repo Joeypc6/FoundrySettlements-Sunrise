@@ -523,13 +523,8 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
-    #[cfg(feature = "travelerstitles")]
-    #[subscribe]
-    fn travelerstitles_title(&self, host: &mut dyn ClientHost, event: &mut travelerstitles::TitleDisplayEvent) -> Flow {
-        if event.kind == travelerstitles::TitleKind::Biome && !engine::titles::biome_allowed(&*host) {
-            return Flow::Cancel;
-        }
-        Flow::Continue
+    fn client_tick_pre(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPreEvent) {
+        engine::titles::hide_biome_titles(host);
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {

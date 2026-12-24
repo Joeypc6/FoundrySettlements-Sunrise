@@ -336,7 +336,7 @@ fn walking_among_the_same_marks_gives_the_same_view() {
 fn the_client_refuses_a_view_over_any_cap() {
     let area = |runs: Vec<[i32; 3]>| map::Area { id: "a".into(), color: 0, label: String::new(), runs, faction: None, discovered: false };
     let mark = map::Mark { id: "m".into(), letter: 'F', color: 0, pos: [0, 0, 0] };
-    let send = |areas: Vec<map::Area>, marks: Vec<map::Mark>| map::decode(&[serde_json::to_string(&map::View { areas, marks, biome_titles: false }).unwrap()]);
+    let send = |areas: Vec<map::Area>, marks: Vec<map::Mark>| map::decode(&[serde_json::to_string(&map::View { areas, marks }).unwrap()]);
     let huge = area(vec![[0, i32::MIN, i32::MAX]]);
     assert_eq!(huge.chunk_count(), 1 << 32);
     assert!(send(vec![huge], Vec::new()).is_err());

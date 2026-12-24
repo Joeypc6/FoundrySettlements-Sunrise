@@ -40,11 +40,50 @@ fn a_better_tier_tends_better() {
 }
 
 #[test]
-fn without_medicine_the_wound_is_only_bandaged() {
+fn a_doctor_without_medicine_tends_with_bare_hands_at_low_quality() {
     let mut m = Mock::default();
     let (mut camp, _) = wounded(&mut m);
     assert!(run(&mut camp, &mut m, 2000, |c, _| c.colonists[1].body.needing_tend().is_empty()), "{}", camp.colonists[0].status);
+    let torso = camp.colonists[1].body.find(Kind::Torso, Side::Center).unwrap();
+    let wounds = &camp.colonists[1].body.parts[torso].injuries;
+    assert!(!wounds.is_empty() && wounds.iter().all(|w| w.tended.is_some_and(|q| q <= Medicine::None.max_q())));
     assert_eq!(total(&m, HERBAL_MEDICINE) + total(&m, INDUSTRIAL_MEDICINE) + total(&m, ADVANCED_MEDICINE), 0);
+}
+
+#[test]
+fn the_pack_goes_before_better_medicine_in_stock() {
+    let mut m = Mock::default();
+    let (mut camp, doctor) = wounded(&mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    stock(&mut m, INDUSTRIAL_MEDICINE, 1);
+    add(m.cargo.entry(doctor).or_default(), HERBAL_MEDICINE, 1);
+    assert!(run(&mut camp, &mut m, 2000, |c, _| c.colonists[1].body.needing_tend().is_empty()), "{}", camp.colonists[0].status);
+    assert_eq!((total(&m, HERBAL_MEDICINE), in_stock(&m, INDUSTRIAL_MEDICINE)), (0, 1));
+}
+
+#[test]
+fn each_medicine_tier_is_used_up_and_tends_better_than_the_one_below() {
+    let tend = |item: &str| {
+        let mut m = Mock::default();
+        let (mut camp, doctor) = wounded(&mut m);
+        camp.set_default_medicine_policy("colonist", crate::core::medical_policy::MedicinePolicy::Advanced);
+        add(m.cargo.entry(doctor).or_default(), item, 1);
+        assert!(run(&mut camp, &mut m, 2000, |c, _| c.colonists[1].body.needing_tend().is_empty()), "{item}: {}", camp.colonists[0].status);
+        assert_eq!(total(&m, item), 0, "{item}");
+        let torso = camp.colonists[1].body.find(Kind::Torso, Side::Center).unwrap();
+        camp.colonists[1].body.parts[torso].injuries[0].tended.unwrap()
+    };
+    let [herbal, medicine, advanced] = [HERBAL_MEDICINE, INDUSTRIAL_MEDICINE, ADVANCED_MEDICINE].map(tend);
+    assert!(herbal < medicine && medicine < advanced, "{herbal} {medicine} {advanced}");
+}
+
+#[test]
+fn the_best_medicine_of_a_pack_is_a_foundry_one() {
+    let mut pack = Counts::from([("minecraft:golden_apple".to_owned(), 1), (ADVANCED_MEDICINE.to_owned(), 0)]);
+    assert_eq!(super::super::medicine_pack::best_pack_medicine(&pack), None);
+    pack.insert(HERBAL_MEDICINE.to_owned(), 1);
+    pack.insert(INDUSTRIAL_MEDICINE.to_owned(), 1);
+    assert_eq!(super::super::medicine_pack::best_pack_medicine(&pack), Some(INDUSTRIAL_MEDICINE));
 }
 
 #[test]
