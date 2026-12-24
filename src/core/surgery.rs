@@ -298,6 +298,11 @@ pub fn infect_room(cleanliness: Option<f32>) -> f32 {
     }
 }
 
+/// The room's term of a tend quality: 10 points per point of cleanliness, at worst -20; outdoors 0.
+pub fn tend_room_quality(cleanliness: Option<f32>) -> f32 {
+    cleanliness.map_or(0.0, |c| (c * 0.1).clamp(-0.2, STERILE * 0.1))
+}
+
 /// [`infect_room`] of where the operation takes place.
 pub fn room_infect_factor(set: &Setting) -> f32 {
     infect_room(set.cleanliness)

@@ -491,7 +491,7 @@ pub enum Action {
     LayAnimal { target: u64, to: Pos },
     ButcherAnimal { target: u64, table: Pos },
     PackLoad { target: u64, from: Pos, item: String, count: u32 },
-    PackUnload { target: u64, to: Pos },
+    PackUnload { target: u64, to: Pos, item: String, count: u32 },
     PackCaravan { caravan: u32, item: String, count: u32 },
     HiveHarvest { pos: Pos, tool: String },
     BreedBees { pair: [u64; 2], food: String },

@@ -8,7 +8,7 @@
 use crate::line;
 use super::blueprint::{self, Blueprint};
 use super::camp::{BuildOrder, Camp, Workplace};
-use super::jobs::{Job, JobKey};
+use super::jobs::{Detail, Job, JobKey};
 use super::{BlockView, ColonistId, Counts, Line, Pos, Reason, Work, World};
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
@@ -397,11 +397,15 @@ impl Camp {
         }
     }
 
-    /// The priority a job sorts by: its order's (haul and other jobs 0).
+    /// The priority a job sorts by: that of the order it serves, else 0.
     pub fn job_rank(&self, job: &Job) -> i32 {
         match &job.key {
             JobKey::Place { order, .. } | JobKey::Clear { order, .. } | JobKey::Fill { order, .. } | JobKey::Deliver { order, .. } => self.orders.iter().find(|o| o.id == *order).map_or(0, BuildOrder::rank),
-            _ => 0,
+            // A pack load for an open order's staging chest ranks as that order's delivery.
+            _ => match &job.detail {
+                Detail::PackHaul { to, .. } => self.orders.iter().filter(|o| !o.done && o.staging == Some(*to)).map(BuildOrder::rank).max().unwrap_or(0),
+                _ => 0,
+            },
         }
     }
 

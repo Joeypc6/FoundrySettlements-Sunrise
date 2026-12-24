@@ -159,7 +159,9 @@ fn surgery_respects_patient_medicine_policy() {
     let mut board = Vec::new();
     camp.plan_operations(&m, &mut board);
     assert!(!board.iter().any(|j| matches!(j.key, JobKey::Operate { .. })), "NoMedicine must hold surgery");
-    assert!(camp.rt.op_gaps.contains_key(&(patient.0, bill)));
+    let why = crate::core::Line::new("status.foundry_settlements.why_medicine_policy", "medicine policy forbids surgery");
+    let held = camp.rt.op_gaps.get(&(patient.0, bill)).expect("the bill says why it waits").line();
+    assert_eq!(held, crate::core::Line::new("status.foundry_settlements.refused", "Refused: %s").with(why));
 
     camp.set_medicine_policy(patient, MedicinePolicy::Herbal);
     stock(&mut m, HERBAL_MEDICINE, 2);
