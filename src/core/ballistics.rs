@@ -92,6 +92,7 @@ mod tests {
             height: None,
             aim: None,
             from: None,
+            struck_as: None,
         }
     }
 

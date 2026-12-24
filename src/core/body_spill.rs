@@ -138,6 +138,7 @@ mod tests {
             part: Some((Kind::Hand, Side::Left)),
             ray: None,
             from: None,
+            struck_as: None,
         };
         let landed = crate::core::body_armour::apply_hit(&mut b, &mut Rng::new(1), &hit, None);
         assert_eq!(landed.blows.len(), 2);

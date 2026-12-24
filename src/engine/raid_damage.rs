@@ -26,7 +26,7 @@ struct Env {
 #[derive(Clone)]
 enum CapturedHit {
     Resolved(HitCtx),
-    Raw { source: String, weapon: Option<ItemKey>, enchanted: bool, amount: f32, by_kind: Option<EntityTypeKey>, punch: Option<String> },
+    Raw { source: String, weapon: Option<ItemKey>, enchanted: bool, amount: f32, by_kind: Option<EntityTypeKey>, struck_as: Option<String> },
 }
 
 /// By entity id.
@@ -166,7 +166,7 @@ fn worn(entity: i32) -> Option<Worn> {
 pub(crate) fn armour_probe(entity: u32) {
     remember(entity, Worn { pieces: crate::core::armour_data::ArmourRegistry::shipped().get("minecraft:iron_chestplate").into_iter().collect(), innate: 2.0 });
     let worn = worn(entity as i32).expect("remembered");
-    let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None };
+    let hit = Hit { raw: 4.0, fin: 4.0, source: "minecraft:mob_attack".into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None };
     land(entity, &worn, &mut next_rng(), &hit);
     let _ = take_wear(entity);
     forget(entity);
@@ -209,7 +209,8 @@ pub fn armour_roll(level: &mut dyn HitHost, event: &mut LivingDamagePreEvent<'_>
     let weapon = causing
         .and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten())
         .and_then(|s| level.item_id_of(s.item()).map(str::to_owned));
-    let hit = Hit { raw: event.container.original(), fin: blow, source: event.source.damage_type.to_owned(), weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
+    let struck_as = super::weapon_profiles::struck_as(event.entity, event.source);
+    let hit = Hit { raw: event.container.original(), fin: blow, source: event.source.damage_type.to_owned(), weapon, attacker, part: None, ray: None, height: None, aim: None, from: None, struck_as };
     let through = land(event.entity as u32, &worn, &mut next_rng(), &hit);
     let outcome = if through <= 0.0 { ArmourOutcome::Deflect } else if through < blow { ArmourOutcome::Reduce } else { ArmourOutcome::Penetrate };
     let mut rolled = ROLLED.lock().unwrap_or_else(|e| e.into_inner());
@@ -304,7 +305,7 @@ fn queue(victim: u32, by: u32, ray: Option<HitRay>, hit: CapturedHit) {
 /// Harm from the world wounds a part only when its type makes a wound: not drowning, starving or a kill.
 fn wounds_a_part(cap: &CapturedHit) -> bool {
     let CapturedHit::Raw { source, .. } = cap else { return true };
-    let hit = Hit { raw: 1.0, fin: 1.0, source: source.clone(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None };
+    let hit = Hit { raw: 1.0, fin: 1.0, source: source.clone(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None };
     matches!(super::damage_types::classify(&hit), HitKind::Wound(_) | HitKind::Profiled(_))
 }
 
@@ -315,7 +316,7 @@ fn capture(level: &dyn HitHost, event: &LivingDamagePostEvent<'_>, amount: f32) 
     let stack = causing.and_then(|c| c.with_hand_item(Hand::Main, |v| v.project()).flatten());
     let weapon = stack.as_ref().map(|s| s.item());
     let enchanted = stack.as_ref().is_some_and(|s| ComponentId::new("minecraft:enchantments").and_then(|c| ItemResource::of(s).component(&c)).is_some());
-    CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, punch: super::unarmed::punch_type(event.entity) }
+    CapturedHit::Raw { source: event.source.damage_type.to_owned(), weapon, enchanted, amount, by_kind, struck_as: super::weapon_profiles::struck_as(event.entity, event.source) }
 }
 
 /// Records a captured hit for `entity` and queues the raid hurt note.
@@ -354,26 +355,28 @@ pub(super) fn take_body_hits(host: &dyn ServerHost, id: u32) -> Vec<BodyBlow> {
     owed.into_iter().filter(|q| q.by > 0 || wounds_a_part(&q.hit)).filter_map(|q| Some(BodyBlow { by: q.by, ray: q.ray, armour: q.armour, hit: resolve(host, q.hit)? })).collect()
 }
 
+/// The wound a hit makes.
+fn wound_of(hit: &Hit) -> Damage {
+    match super::damage_types::classify(hit) {
+        HitKind::Wound(damage) => damage,
+        HitKind::Profiled(profile) => profile.injury,
+        HitKind::Diffuse | HitKind::Instant => Damage::Blunt,
+    }
+}
+
 /// A captured hit with its wound named; None for a raider's own blow.
 fn resolve(host: &dyn ServerHost, cap: CapturedHit) -> Option<HitCtx> {
     match cap {
         CapturedHit::Resolved(hit) => Some(hit),
-        CapturedHit::Raw { source, weapon, enchanted, amount, by_kind, punch } => {
+        CapturedHit::Raw { source, weapon, enchanted, amount, by_kind, struck_as } => {
             let attacker = by_kind.and_then(|k| k.id(host).map(|n| n.as_str().to_owned()));
             if attacker.as_deref().is_some_and(|k| unit_id(k).is_some()) {
                 return None;
             }
             super::weapon_profiles::note_weapon(host, weapon);
             let weapon = weapon.and_then(|k| k.id(host).map(str::to_owned));
-            let hit = Hit { raw: amount, fin: amount, source, weapon, attacker, part: None, ray: None, height: None, aim: None, from: None };
-            // A punch's wound is its arm row's damage type.
-            let punched = punch.and_then(|id| super::damage_types::snapshot().get(&id).map(|p| p.injury));
-            let kind = punched.unwrap_or_else(|| match super::damage_types::classify(&hit) {
-                HitKind::Wound(damage) => damage,
-                HitKind::Profiled(profile) => profile.injury,
-                HitKind::Diffuse | HitKind::Instant => Damage::Blunt,
-            });
-            Some(HitCtx { kind, weapon: hit.weapon, amount, enchanted })
+            let hit = Hit { raw: amount, fin: amount, source, weapon, attacker, part: None, ray: None, height: None, aim: None, from: None, struck_as };
+            Some(HitCtx { kind: wound_of(&hit), weapon: hit.weapon, amount, enchanted })
         }
     }
 }
@@ -523,6 +526,7 @@ pub fn reset() {
     WEAR.lock().unwrap_or_else(|e| e.into_inner()).clear();
     BODY_HITS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     ROLLED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    super::weapon_profiles::reset_strikes();
     super::raider_body::reset();
 }
 
@@ -536,7 +540,7 @@ mod tests {
     }
 
     fn sword(blow: f32) -> Hit {
-        Hit { raw: blow, fin: blow, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_sword".into()), attacker: None, part: None, ray: None, height: None, aim: None, from: None }
+        Hit { raw: blow, fin: blow, source: "minecraft:mob_attack".into(), weapon: Some("minecraft:iron_sword".into()), attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None }
     }
 
     #[test]
@@ -551,6 +555,26 @@ mod tests {
         let owed = take_wear(61_001);
         assert!(!owed.is_empty() && owed.iter().all(|w| geared.pieces.iter().any(|p| p.coverage.covers_body_part(w.kind))));
         assert!(take_wear(61_001).is_empty(), "owed once");
+    }
+
+    #[test]
+    fn a_captured_strike_is_armoured_and_wounds_as_one_type() {
+        let geared = dressed(&["minecraft:iron_helmet", "minecraft:iron_chestplate", "minecraft:iron_leggings", "minecraft:iron_boots"], 0.0);
+        let damage = super::super::damage_types::snapshot();
+        let mut dealt = Vec::new();
+        for (id, wound) in [("foundry_settlements:cut", Damage::Cut), ("foundry_settlements:blunt", Damage::Blunt)] {
+            let hit = Hit { struck_as: Some(id.into()), ..sword(10.0) };
+            let kind = damage.get(id).unwrap().hit_kind();
+            let through: Vec<f32> = (0..300).map(|seed| land(61_004, &geared, &mut Rng::new(seed), &hit)).collect();
+            let expected: Vec<f32> = (0..300).map(|seed| raider_roll(&mut Rng::new(seed), &geared.pieces, &hit.source, kind, 10.0, 0.0).0).collect();
+            assert_eq!(through, expected, "{id}: the armour phase");
+            assert_eq!(wound_of(&hit), wound, "{id}: the wound");
+            dealt.push(through);
+        }
+        assert_ne!(dealt[0], dealt[1], "iron stops a cut and a blunt blow differently");
+        let _ = take_wear(61_004);
+        let captured = CapturedHit::Raw { source: "minecraft:mob_attack".into(), weapon: None, enchanted: false, amount: 10.0, by_kind: None, struck_as: Some("foundry_settlements:stab".into()) };
+        assert_eq!(resolve(&mod_api::testing::FakeHost::new(), captured).unwrap().kind, Damage::Stab);
     }
 
     #[test]

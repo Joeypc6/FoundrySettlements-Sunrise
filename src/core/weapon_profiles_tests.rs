@@ -452,10 +452,22 @@ fn the_shipped_weapons_strike_with_the_damage_types_of_the_table() {
 }
 
 #[test]
+fn a_weapon_name_holds_the_materials_word_once() {
+    let named = |name: &str| ROW.replace("\"penetration\"", &format!("\"names\":{{\"en_us\":\"{name}\"}},\"penetration\""));
+    let mut registry = Registry::default();
+    registry.insert_json("other:family", &named("%s Halberd"), |_| true).unwrap();
+    assert_eq!(registry.raw_profile("other:family").unwrap().names["en_us"], "%s Halberd");
+    for bad in ["Halberd", "%s %s"] {
+        assert!(registry.insert_json("other:family", &named(bad), |_| true).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn a_second_damage_type_must_be_a_known_one() {
     let row = ROW.replace("\"penetration\"", "\"second_damage_type\":\"other:pierce\",\"penetration\"");
     let mut registry = Registry::default();
-    assert!(registry.insert_json("other:family", &row, |id| id == "foundry_settlements:cut").is_err());
+    let refused = registry.insert_json("other:family", &row, |id| id == "foundry_settlements:cut").unwrap_err();
+    assert!(refused.contains("other:pierce"), "{refused}");
     registry.insert_json("other:family", &row, |_| true).unwrap();
     assert_eq!(registry.raw_profile("other:family").unwrap().blow_type(2), "other:pierce");
 }

@@ -510,21 +510,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             });
             if hurt.fin > 0.0 || (hurt.part.is_some() && hurt.raw > 0.0) {
                 weapon_profiles::note_weapon(&*host, hurt.weapon);
-                world::note_colonist_hit(
-                    uuid,
-                    crate::core::Hit {
-                        raw: hurt.raw.max(hurt.fin),
-                        fin: hurt.fin.max(0.0),
-                        source: hurt.damage,
-                        weapon: hurt.weapon.and_then(|k| k.id(&*host).map(str::to_owned)),
-                        attacker: attacker_kind,
-                        part: hurt.part,
-                        ray: hurt.ray,
-                        height,
-                        aim,
-                        from,
-                    },
-                );
+                let weapon = hurt.weapon.and_then(|k| k.id(&*host).map(str::to_owned));
+                world::note_colonist_hit(uuid, crate::core::Hit { height, aim, from, ..hurt.into_hit(weapon, attacker_kind) });
             }
             for camp in &mut state.camps {
                 if let Some(id) = camp.by_uuid(uuid) {

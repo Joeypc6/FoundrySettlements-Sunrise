@@ -6,6 +6,9 @@ use mod_api::*;
 use crate::core::damage_types::{Registry, SourceRegistry};
 use crate::core::{body::HitKind, Hit};
 
+/// The reload listener of the damage types; the weapon rows load after it.
+pub(super) const PROFILE_LISTENER: &str = "foundry_settlements:damage_types";
+
 struct Data {
     profiles: Arc<Registry>,
     sources: SourceRegistry,
@@ -79,7 +82,7 @@ impl ServerReloadListener for Reload {
 pub fn add_reload_listener(listeners: &mut dyn ServerReloadListeners) {
     for (name, folder, sources) in [
         (
-            "foundry_settlements:damage_types",
+            PROFILE_LISTENER,
             "foundry_damage_types",
             false,
         ),
@@ -107,8 +110,12 @@ pub fn snapshot() -> Arc<Registry> {
     Arc::clone(&DATA.read().unwrap_or_else(|e| e.into_inner()).profiles)
 }
 
+/// What a hit does to a body: a captured strike keeps the damage type it was given.
 pub fn classify(hit: &Hit) -> HitKind {
     let data = DATA.read().unwrap_or_else(|e| e.into_inner());
+    if let Some(profile) = hit.struck_as.as_deref().and_then(|id| data.profiles.get(id)) {
+        return profile.hit_kind();
+    }
     data.sources.classify_native(
         &hit.source,
         hit.weapon.as_deref(),

@@ -5,6 +5,7 @@
   "cooldown_ticks": 25,
   "range": 2.0,
   "accuracy": [],
+  "names": {"en_us": "%s Breach Axe", "de_de": "%sbrechaxt", "ar_sa": "فأس اقتحام %s", "tr_tr": "%s yarma baltası"},
   "recipe_pattern": [
     "MMM",
     " S "

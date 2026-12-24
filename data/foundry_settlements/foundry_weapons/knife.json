@@ -6,6 +6,7 @@
   "cooldown_ticks": 33,
   "range": 2.0,
   "accuracy": [],
+  "names": {"en_us": "%s Knife", "de_de": "%smesser", "ar_sa": "سكين %s", "tr_tr": "%s bıçak"},
   "recipe_pattern": [
     "M ",
     " S"

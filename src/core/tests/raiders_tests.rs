@@ -244,7 +244,7 @@ fn iron() -> crate::core::body_armour::Armour {
 }
 
 fn blow(source: &str, fin: f32) -> crate::core::Hit {
-    crate::core::Hit { raw: fin, fin, source: source.into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None }
+    crate::core::Hit { raw: fin, fin, source: source.into(), weapon: None, attacker: None, part: None, ray: None, height: None, aim: None, from: None, struck_as: None }
 }
 
 #[test]

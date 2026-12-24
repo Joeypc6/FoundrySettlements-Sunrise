@@ -1,4 +1,5 @@
 {
+    "names":  {"en_us": "Gold", "de_de": "Gold", "ar_sa": "ذهب", "tr_tr": "Altın"},
     "beauty_factor":  4,
     "beauty_offset":  20,
     "max_hp_factor":  0.6,
