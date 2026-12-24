@@ -52,11 +52,14 @@ fn changing() -> Vec<(Screen, Act, u16)> {
         (Screen::Requests, Act::RequestWithdraw, 0),
         (Screen::Research, Act::ResearchStart, 0),
         (Screen::Research, Act::ResearchCancel, 0),
+        (Screen::Research, Act::ResearchQueue, 0),
+        (Screen::Research, Act::ResearchUnqueue, 0),
     ]
 }
 
 fn select_first_topic(c: &mut crate::core::camp::Camp) {
     c.research.view = (0, 1);
+    c.research.queue = vec!["foundry/masonry".into()];
 }
 
 #[test]

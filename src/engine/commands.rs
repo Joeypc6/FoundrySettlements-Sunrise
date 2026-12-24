@@ -2998,14 +2998,19 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry research [topic:word]").executes(|host, source, cmd| {
             let topic = word(cmd, "topic").map(str::to_owned);
+            let player = player_of(source)?.uuid();
+            let mut refused = None;
             with_view(host, source, |camp, w| {
                 use crate::core::research_tree as rt;
                 let mut lines = Vec::new();
                 if let Some(t) = topic {
                     let now = crate::core::World::time(w);
-                    match rt::start(camp, w, &t, now) {
+                    match rt::ask(camp, w, player, &rt::Request::Start(t.clone()), now) {
                         Ok(()) => lines.push(tr!("message.foundry_settlements.research_started", "Research started: %s.", rt::find(&t).map_or(t.clone(), |n| n.name.clone()))),
-                        Err(e) => lines.push(text(&e)),
+                        Err(e) => {
+                            refused = Some(text(&e));
+                            return lines;
+                        }
                     }
                 }
                 let tree = rt::tree();
@@ -3036,7 +3041,8 @@ pub fn all() -> Vec<CommandRegistration> {
                     lines.push(tr!("message.foundry_settlements.research_branch", "%s: %s of %s researched", b.name.as_str(), done, total));
                 }
                 lines
-            })
+            })?;
+            refused.map_or(Ok(1), fail)
         }),
         Command::new("foundry machine <at:block_pos> <input:word> <input_face:word> <output:word> <output_face:word>").executes(|host, source, cmd| {
             let at = pos(cmd, "at").unwrap_or_default();
@@ -3490,11 +3496,20 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::op("foundry debug queue <topic:word>", 2).executes(|host, source, cmd| {
             let topic = word(cmd, "topic").unwrap_or_default().to_owned();
-            with_camp(host, source, |host, camp| {
-                camp.research.requests.push(crate::core::research_tree::Request::Queue(topic.clone()));
-                say(host, tr!("message.foundry_settlements.debug_queued", "Queued %s.", topic));
-                Ok(1)
-            })
+            let player = player_of(source)?.uuid();
+            let mut refused = None;
+            with_view(host, source, |camp, w| {
+                use crate::core::research_tree as rt;
+                let now = crate::core::World::time(w);
+                match rt::ask(camp, w, player, &rt::Request::Queue(topic.clone()), now) {
+                    Ok(()) => vec![tr!("message.foundry_settlements.debug_queued", "Queued %s.", topic)],
+                    Err(e) => {
+                        refused = Some(text(&e));
+                        Vec::new()
+                    }
+                }
+            })?;
+            refused.map_or(Ok(1), fail)
         }),
         Command::op("foundry debug rename <zone:integer(1,2147483647)> <name:word>", 2).executes(|host, source, cmd| {
             let zone = int(cmd, "zone").unwrap_or(0).max(0) as u32;

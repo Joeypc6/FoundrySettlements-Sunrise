@@ -517,6 +517,29 @@ pub struct Active {
     pub paid: Vec<(String, u32)>,
 }
 
+/// The right that starts, queues and cancels research, in the window and by command.
+pub const RIGHT: super::permissions::Action = super::permissions::Action::ManageHuts;
+
+/// A command's research request by `player`, answered at once: refused without [`RIGHT`] or when the topic can't take it.
+pub fn ask(camp: &mut Camp, w: &mut dyn World, player: u128, request: &Request, now: u64) -> Result<(), Line> {
+    if !camp.can(player, RIGHT) {
+        return Err(line!("message.foundry_settlements.no_manage_huts", "Your rank may not manage huts."));
+    }
+    answer(camp, w, request, now)
+}
+
+fn answer(camp: &mut Camp, w: &mut dyn World, request: &Request, now: u64) -> Result<(), Line> {
+    match request {
+        Request::Start(id) => start(camp, w, id, now),
+        Request::Cancel(id) => cancel(camp, w, id),
+        Request::Queue(id) => super::research_queue::add(camp, id),
+        Request::Unqueue(id) => {
+            super::research_queue::remove(camp, id);
+            Ok(())
+        }
+    }
+}
+
 /// A click or command that asks the camp to start or cancel a research; the camp's tick answers it
 /// (it needs the stockpile).
 #[derive(Clone, Debug, PartialEq)]
@@ -834,16 +857,7 @@ pub fn study(camp: &mut Camp, units: u32) -> Vec<String> {
 /// (every [`UNIT_TICKS`]; `rt.research_speed` percent) for the staffed researchers.
 pub fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     for req in std::mem::take(&mut camp.research.requests) {
-        let result = match &req {
-            Request::Start(id) => start(camp, w, id, now),
-            Request::Cancel(id) => cancel(camp, w, id),
-            Request::Queue(id) => super::research_queue::add(camp, id),
-            Request::Unqueue(id) => {
-                super::research_queue::remove(camp, id);
-                Ok(())
-            }
-        };
-        camp.research.note = result.err();
+        camp.research.note = answer(camp, w, &req, now).err();
     }
     auto_start(camp, 0);
     super::research_queue::run(camp, w, now);
