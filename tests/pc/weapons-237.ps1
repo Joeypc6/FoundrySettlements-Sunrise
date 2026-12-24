@@ -126,6 +126,7 @@ try {
         $at = Pos-Of $foe
         $lines = Blows {
             Ctl look-at $at[0] ($at[1] + 1.1) $at[2] | Out-Null
+            Ctl wait 3 | Out-Null
             Ctl attack | Out-Null
             Ctl wait 5 | Out-Null
         }

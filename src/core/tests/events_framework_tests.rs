@@ -49,6 +49,10 @@ struct EventMockWorld {
     water: std::collections::BTreeSet<Pos>,
     set_blocks: std::collections::BTreeMap<Pos, String>,
     crates: Vec<(Pos, String)>,
+    /// How many fills the next crates are refused.
+    refused_fills: u32,
+    ground_away: bool,
+    persisted: u32,
     weather_accept: bool,
     weather_calls: Vec<(i32, i32, bool, bool)>,
     strikes: Vec<[i32; 2]>,
@@ -211,6 +215,9 @@ impl World for EventMockWorld {
     fn walk_to(&mut self, _c: ColonistId, _target: Pos, _speed: f64) {}
     fn stop(&mut self, _c: ColonistId) {}
     fn block(&self, p: Pos) -> BlockView {
+        if self.ground_away {
+            return BlockView::Unloaded;
+        }
         if self.roofed && p[1] == 70 {
             return BlockView::Block { id: "minecraft:stone".into(), mature: false };
         }
@@ -278,8 +285,15 @@ impl World for EventMockWorld {
         true
     }
     fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
+        if self.refused_fills > 0 {
+            self.refused_fills -= 1;
+            return false;
+        }
         self.crates.push((at, loot_table.to_owned()));
         true
+    }
+    fn persist_soon(&mut self) {
+        self.persisted += 1;
     }
 }
 
@@ -2180,6 +2194,64 @@ fn crates_fall_first_and_are_filled_once_across_a_reload() {
 }
 
 #[test]
+fn a_crate_is_saved_as_it_falls_and_as_it_lands() {
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 2, now));
+    assert_eq!(w.persisted, 1);
+    camp.crate_step(&mut w, now + CRATE_FALL - 1);
+    assert_eq!(w.persisted, 1, "nothing landed yet");
+    camp.crate_step(&mut w, now + CRATE_FALL);
+    assert_eq!((w.crates.len(), w.persisted), (2, 2), "one save for the batch");
+    camp.crate_step(&mut w, now + CRATE_FALL + 1);
+    assert_eq!(w.persisted, 2);
+}
+
+#[test]
+fn a_refused_crate_is_kept_through_a_reload_and_filled_once() {
+    use crate::core::easy_events::CRATE_RETRY;
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, refused_fills: 2, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    let due = now + CRATE_FALL;
+    camp.crate_step(&mut w, due);
+    camp.crate_step(&mut w, due + 1);
+    assert_eq!(w.refused_fills, 1, "not every pass");
+    camp.trade.events = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    camp.crate_step(&mut w, due + CRATE_RETRY);
+    assert!(w.crates.is_empty());
+    camp.crate_step(&mut w, due + 2 * CRATE_RETRY);
+    camp.crate_step(&mut w, due + 3 * CRATE_RETRY);
+    assert_eq!(w.crates.len(), 1);
+    assert!(camp.trade.events.falling.is_empty());
+}
+
+#[test]
+fn a_crate_waits_for_its_ground_to_load_and_a_day_of_refusals_ends_it() {
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    w.ground_away = true;
+    camp.crate_step(&mut w, now + 3 * DAY);
+    camp.crate_step(&mut w, now + 6 * DAY);
+    assert_eq!(camp.trade.events.falling.len(), 1);
+    w.ground_away = false;
+    camp.crate_step(&mut w, now + 7 * DAY);
+    assert_eq!(w.crates.len(), 1);
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    w.refused_fills = u32::MAX;
+    for k in 0..200 {
+        camp.crate_step(&mut w, now + 8 * DAY + k * 200);
+    }
+    assert!(camp.trade.events.falling.is_empty());
+    let old: crate::core::easy_events::FallingCrate = serde_json::from_str(r#"{"spot":[0,64,0],"table":"loot","due":9}"#).unwrap();
+    assert_eq!(old.tries, 0);
+}
+
+#[test]
 fn a_landed_empty_barrel_is_filled_as_it_stands_and_a_players_barrel_is_left_alone() {
     let now = 5 * DAY;
     let barrel = || -> std::collections::BTreeMap<Pos, String> { [([0, 64, 0], "minecraft:barrel".to_owned())].into_iter().collect() };
@@ -2194,6 +2266,35 @@ fn a_landed_empty_barrel_is_filled_as_it_stands_and_a_players_barrel_is_left_alo
         // Never taken out and set again: in game that left the barrel empty.
         assert!(!w.set_blocks.contains_key(&[0, 64, 0]));
     }
+}
+
+#[test]
+fn a_refused_crate_on_glass_changes_no_block_until_it_is_filled() {
+    use crate::core::easy_events::CRATE_RETRY;
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, refused_fills: 2, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    w.blocks = [([0, 64, 0], "minecraft:barrel".to_owned()), ([0, 63, 0], "minecraft:glass".to_owned())].into_iter().collect();
+    w.containers = [([0, 64, 0], Counts::default())].into_iter().collect();
+    camp.crate_step(&mut w, now + CRATE_FALL);
+    camp.crate_step(&mut w, now + CRATE_FALL + CRATE_RETRY);
+    assert!(w.set_blocks.is_empty() && w.crates.is_empty());
+    camp.crate_step(&mut w, now + CRATE_FALL + 2 * CRATE_RETRY);
+    assert_eq!(w.crates, [([0, 63, 0], "loot".to_owned())]);
+    assert_eq!(w.set_blocks.get(&[0, 64, 0]).map(String::as_str), Some("minecraft:air"));
+}
+
+#[test]
+fn crates_on_their_way_are_limited() {
+    use crate::core::easy_events::CRATES_MAX;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld::default();
+    for _ in 0..CRATES_MAX {
+        camp.drop_crates(&mut w, [0, 64, 0], "loot", 3, 0);
+    }
+    assert_eq!(camp.trade.events.falling.len(), CRATES_MAX);
+    assert!(!camp.drop_crates(&mut w, [0, 64, 0], "loot", 3, 0));
 }
 
 #[test]
