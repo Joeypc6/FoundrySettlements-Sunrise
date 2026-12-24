@@ -94,7 +94,7 @@ if ($part -eq '1') {
     $new = @(Herd | Where-Object { $before -notcontains $_.id })
     Note "new herd animals: $($new.Count)"
     $checks['two to five animals join'] = $new.Count -ge 2 -and $new.Count -le 5
-    if ($new.Count) { Aim 0.5 106 -10.5 $new[0].pos }
+    if ($new.Count) { Aim $new[0].pos[0] 103 ($new[0].pos[2] - 8) $new[0].pos }
     Evidence-Shot '73-animals-join'
 
     # Weather and letter events.
@@ -130,7 +130,8 @@ if ($part -eq '1') {
     Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
     Ctl wait 100 | Out-Null
     $checks['light on before the storm'] = Is-Block '-6 100 1' 'foundry_settlements:electric_light[lit=true]'
-    Camera -6.5 103 -3.5 0 35
+    # From high up: whoever stands by the generator does not hide the light.
+    Aim -5.5 105 -2.5 @(-5.5, 100.5, 1.5)
     Evidence-Shot '29-before-storm'
     Fire 'power_storm' 'knocked out the electric grid'
     $checks['power storm darkens the light'] = Is-Block '-6 100 1' 'foundry_settlements:electric_light[lit=false]'
@@ -147,6 +148,11 @@ if ($part -eq '1') {
     Note "light back after $((Game-Time) - $start) ticks: $back"
     $checks['light back after the storm'] = $back
     Try-Cmd 'tick sprint stop'
+    # The client trails a sprint by a while.
+    Ctl wait-ready | Out-Null
+    $seen = Wait-Until { (Ctl block -6 100 1) -match '"lit":\s*"?true' } 600
+    Note "client block after the storm: $(Ctl block -6 100 1)"
+    $checks['the player sees the light back'] = $seen
     Ctl wait 40 | Out-Null
     Evidence-Shot '31-after-storm'
 } else {
