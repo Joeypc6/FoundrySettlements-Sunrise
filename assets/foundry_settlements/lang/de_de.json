@@ -4994,5 +4994,21 @@
   "screen.foundry_settlements.wound_frostbite": "Erfrierung",
   "screen.foundry_settlements.wound_bomb": "Sprengwunde",
   "screen.foundry_settlements.wound_electric": "Stromverbrennung",
-  "screen.foundry_settlements.wound_cracked": "%s: %s, angebrochen"
+  "screen.foundry_settlements.wound_cracked": "%s: %s, angebrochen",
+  "ui.foundry_settlements.mine_levels": "Stollenebenen",
+  "ui.foundry_settlements.mine_in_order": "Ebenen der Reihe nach",
+  "ui.foundry_settlements.mine_in_order_tip": "Die Bergleute beginnen oben und gehen tiefer, wenn eine Ebene fertig ist.",
+  "ui.foundry_settlements.mine_level_row": "Ebene %s, Höhe %s: %s von %s gegraben",
+  "ui.foundry_settlements.mine_work": "Hier arbeiten",
+  "ui.foundry_settlements.mine_stopped_built": "An etwas Gebautem angehalten (%s %s %s)",
+  "ui.foundry_settlements.mine_finds": "Abgebautes Erz",
+  "ui.foundry_settlements.mine_no_finds": "Noch kein Erz",
+  "job.foundry_settlements.mine_set": "Die Mine bei %s ausbauen",
+  "job.foundry_settlements.mine_haul": "%s aus der Mine tragen",
+  "guide.foundry_settlements.mine_building": "Minengebäude",
+  "guide.foundry_settlements.mine_building.0": "Ein Minengebäude gräbt unter oder hinter sich einen Leiterschacht, dann alle 6 Blöcke eine Ebene mit drei Stollen.",
+  "guide.foundry_settlements.mine_building.1": "Eine höhere Gebäudestufe gräbt tiefer, bis zu 5 Ebenen. Wähle im Gebäudefenster die Ebene, an der gearbeitet wird.",
+  "guide.foundry_settlements.mine_building.2": "Halte Leitern, Bretter, Fackeln und Spitzhacken im Lager. Die Bergleute bringen sie beim Graben an, so gibt es immer einen Weg zurück.",
+  "guide.foundry_settlements.mine_building.3": "Ein Bergmann mit ausreichender Spitzhacke folgt dem Erz in den Stollenwänden. Funde kommen in die Truhe des Gebäudes, und Träger holen sie ab.",
+  "guide.foundry_settlements.mine_building.4": "Vor Wasser, Lava, Höhlen, anderen Gebäuden, fremdem Land und gesetzten Blöcken hört das Graben auf. Das Gebäudefenster sagt, wo."
 }

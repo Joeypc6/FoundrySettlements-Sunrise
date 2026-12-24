@@ -4994,5 +4994,21 @@
   "screen.foundry_settlements.wound_frostbite": "قضمة صقيع",
   "screen.foundry_settlements.wound_bomb": "جرح انفجاري",
   "screen.foundry_settlements.wound_electric": "حرق كهربائي",
-  "screen.foundry_settlements.wound_cracked": "%s: %s، متصدع"
+  "screen.foundry_settlements.wound_cracked": "%s: %s، متصدع",
+  "ui.foundry_settlements.mine_levels": "مستويات المنجم",
+  "ui.foundry_settlements.mine_in_order": "العمل على المستويات بالترتيب",
+  "ui.foundry_settlements.mine_in_order_tip": "يبدأ عمال المنجم من الأعلى وينزلون عند انتهاء المستوى.",
+  "ui.foundry_settlements.mine_level_row": "المستوى %s، الارتفاع %s: حُفر %s من %s",
+  "ui.foundry_settlements.mine_work": "اعمل هنا",
+  "ui.foundry_settlements.mine_stopped_built": "توقف الحفر عند شيء مبني (%s %s %s)",
+  "ui.foundry_settlements.mine_finds": "الخام المستخرج",
+  "ui.foundry_settlements.mine_no_finds": "لا خام بعد",
+  "job.foundry_settlements.mine_set": "تجهيز المنجم عند %s",
+  "job.foundry_settlements.mine_haul": "حمل %s من المنجم",
+  "guide.foundry_settlements.mine_building": "مبنى المنجم",
+  "guide.foundry_settlements.mine_building.0": "يحفر مبنى المنجم بئرًا بسلم تحته أو خلفه، ثم مستوى كل 6 كتل فيه ثلاثة أنفاق.",
+  "guide.foundry_settlements.mine_building.1": "المستوى الأعلى للمبنى يحفر أعمق، حتى 5 مستويات. اختر مستوى العمل من نافذة المبنى.",
+  "guide.foundry_settlements.mine_building.2": "أبقِ السلالم والألواح والمشاعل والمعاول في المخزون. يضعها العمال أثناء الحفر، فيبقى دائمًا طريق للعودة.",
+  "guide.foundry_settlements.mine_building.3": "العامل الذي معه معول مناسب يتبع الخام في جدران الأنفاق. توضع المكتشفات في صندوق المبنى وينقلها الحمالون.",
+  "guide.foundry_settlements.mine_building.4": "يتوقف الحفر عند الماء والحمم والكهوف والمباني الأخرى وأراضي الغير والكتل الموضوعة. وتذكر نافذة المبنى المكان."
 }

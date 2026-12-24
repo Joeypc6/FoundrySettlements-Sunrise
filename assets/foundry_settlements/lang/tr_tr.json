@@ -4994,5 +4994,21 @@
   "screen.foundry_settlements.wound_frostbite": "soğuk ısırığı",
   "screen.foundry_settlements.wound_bomb": "patlama yarası",
   "screen.foundry_settlements.wound_electric": "elektrik yanığı",
-  "screen.foundry_settlements.wound_cracked": "%s: %s, çatlak"
+  "screen.foundry_settlements.wound_cracked": "%s: %s, çatlak",
+  "ui.foundry_settlements.mine_levels": "Maden seviyeleri",
+  "ui.foundry_settlements.mine_in_order": "Seviyeleri sırayla kaz",
+  "ui.foundry_settlements.mine_in_order_tip": "Madenciler en üstten başlar, bir seviye bitince aşağı iner.",
+  "ui.foundry_settlements.mine_level_row": "Seviye %s, yükseklik %s: %s/%s kazıldı",
+  "ui.foundry_settlements.mine_work": "Burada çalış",
+  "ui.foundry_settlements.mine_stopped_built": "Yapılmış bir şeyde duruldu (%s %s %s)",
+  "ui.foundry_settlements.mine_finds": "Çıkarılan cevher",
+  "ui.foundry_settlements.mine_no_finds": "Henüz cevher yok",
+  "job.foundry_settlements.mine_set": "Madeni hazırla: %s",
+  "job.foundry_settlements.mine_haul": "Madenden taşı: %s",
+  "guide.foundry_settlements.mine_building": "Maden binası",
+  "guide.foundry_settlements.mine_building.0": "Maden binası altına veya arkasına merdivenli bir kuyu, sonra her 6 blokta üç tünelli bir seviye kazar.",
+  "guide.foundry_settlements.mine_building.1": "Daha yüksek bina seviyesi daha derine kazar, en çok 5 seviye. Çalışılacak seviyeyi bina penceresinden seç.",
+  "guide.foundry_settlements.mine_building.2": "Depoda merdiven, tahta, meşale ve kazma bulundur. Madenciler bunları kazarken yerleştirir, böylece hep bir dönüş yolu olur.",
+  "guide.foundry_settlements.mine_building.3": "Yeterli kazması olan madenci tünel duvarlarındaki cevheri izler. Bulunanlar binanın sandığına konur, taşıyıcılar da götürür.",
+  "guide.foundry_settlements.mine_building.4": "Kazı su, lav, mağara, başka binalar, başkasının arazisi ve yerleştirilmiş bloklarda durur. Bina penceresi yerini söyler."
 }

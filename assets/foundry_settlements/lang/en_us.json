@@ -4994,5 +4994,21 @@
   "screen.foundry_settlements.wound_frostbite": "frostbite",
   "screen.foundry_settlements.wound_bomb": "blast wound",
   "screen.foundry_settlements.wound_electric": "electric burn",
-  "screen.foundry_settlements.wound_cracked": "%s: %s, cracked"
+  "screen.foundry_settlements.wound_cracked": "%s: %s, cracked",
+  "ui.foundry_settlements.mine_levels": "Mine levels",
+  "ui.foundry_settlements.mine_in_order": "Work the levels in order",
+  "ui.foundry_settlements.mine_in_order_tip": "Miners start at the top and go down when a level is done.",
+  "ui.foundry_settlements.mine_level_row": "Level %s, height %s: %s of %s dug",
+  "ui.foundry_settlements.mine_work": "Work here",
+  "ui.foundry_settlements.mine_stopped_built": "Stopped at something built (%s %s %s)",
+  "ui.foundry_settlements.mine_finds": "Ore mined",
+  "ui.foundry_settlements.mine_no_finds": "No ore yet",
+  "job.foundry_settlements.mine_set": "Set up the mine at %s",
+  "job.foundry_settlements.mine_haul": "Carry %s from the mine",
+  "guide.foundry_settlements.mine_building": "Mine building",
+  "guide.foundry_settlements.mine_building.0": "A mine building digs a ladder shaft under or behind itself, then a level every 6 blocks with three tunnels.",
+  "guide.foundry_settlements.mine_building.1": "A higher building level digs deeper, up to 5 levels. Choose the level to work in the building window.",
+  "guide.foundry_settlements.mine_building.2": "Keep ladders, planks, torches and pickaxes in stock. Miners put them up as they go, so there is always a way back.",
+  "guide.foundry_settlements.mine_building.3": "A miner with a good enough pickaxe follows ore in the tunnel walls. Finds go into the building's chest, and haulers carry them away.",
+  "guide.foundry_settlements.mine_building.4": "Digging stops at water, lava, caves, other buildings, claims and placed blocks. The building window says where."
 }
