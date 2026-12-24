@@ -1,0 +1,193 @@
+# The rest of the part-hit proof (#93) and a raider's broken arm (#582), dot-sourced by the maintainer's game driver in
+# a fresh superflat scratch world with an English locale. Every blow is read from the overlay's "Hit ..." chat lines.
+
+$checks = [ordered]@{}
+
+function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
+function Sel([string] $n) { "@e[type=foundry_settlements:colonist,name=$n,limit=1]" }
+# The blows reported while $act runs. A marker line in the chat tells old lines from new ones.
+function Blows([scriptblock] $act) {
+    $mark = "mark$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
+    Cmd "tellraw @s `"$mark`"" | Out-Null
+    & $act
+    Ctl wait 5 | Out-Null
+    $text = "$(Ctl messages 100)"
+    $from = $text.LastIndexOf($mark)
+    if ($from -ge 0) { $text = $text.Substring($from) }
+    $lines = @([regex]::Matches($text, 'Hit [^(]+\(organ: [^)]*\): [^,]+, armour \w+, [\d.]+ health lost') | ForEach-Object { $_.Value })
+    foreach ($l in $lines) { Note $l }
+    , $lines
+}
+function Pos-Of([string] $selector) {
+    $text = (Cmd "data get entity $selector Pos").chat -join ' '
+    if ($text -notmatch '\[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]') { throw "No position: $text" }
+    , @([double] $Matches[1], [double] $Matches[2], [double] $Matches[3])
+}
+# The target faces north, so its left side is west of its centre.
+function Look([double[]] $at, [double] $west, [double] $up) { Ctl look-at ($at[0] - $west) ($at[1] + $up) $at[2] | Out-Null }
+function Strike([double[]] $at, [double] $west, [double] $up) {
+    Look $at $west $up
+    Ctl attack | Out-Null
+    Ctl wait 25 | Out-Null
+}
+function Hold([string] $item) {
+    Try-Cmd "item replace entity @s weapon.mainhand with $item"
+    Ctl wait 10 | Out-Null
+}
+function Shoot-Bow([double[]] $at, [double] $west, [double] $up) {
+    Look $at $west $up
+    Ctl mouse right down | Out-Null
+    Ctl wait 25 | Out-Null
+    Ctl mouse right up | Out-Null
+    Ctl wait 20 | Out-Null
+}
+function Shoot-Crossbow([double[]] $at, [double] $west, [double] $up) {
+    Hold 'minecraft:crossbow[minecraft:charged_projectiles=[{id:"minecraft:arrow"}]]'
+    Look $at $west $up
+    Ctl mouse right down | Out-Null
+    Ctl wait 2 | Out-Null
+    Ctl mouse right up | Out-Null
+    Ctl wait 20 | Out-Null
+}
+function Heal([string] $n) {
+    Say "foundry body heal $n" | Out-Null
+    Try-Cmd "effect give $(Sel $n) minecraft:instant_health 1 10 true"
+    Ctl wait 12 | Out-Null
+}
+
+foreach ($c in 'gamerule spawn_mobs false', 'gamerule advance_time false', 'time set 1000', 'weather clear', 'difficulty easy', 'gamemode creative') { Try-Cmd $c }
+Cmd 'tp @s 0 101 0' | Out-Null
+Ctl wait 40 | Out-Null
+Try-Cmd 'fill -20 99 -20 20 99 40 minecraft:stone'
+Try-Cmd 'fill -20 100 -20 20 108 40 minecraft:air'
+Go 0.5 100 0.5 0 0
+Say 'foundry found Hits' | Out-Null
+if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
+$ada = $Matches[1]
+Try-Cmd 'give @s minecraft:arrow 64'
+Say "foundry needs $ada 100 100" | Out-Null
+Try-Cmd "data merge entity $(Sel $ada) {NoAI:1b}"
+Cmd "tp $(Sel $ada) 0.5 100 4.5 180 0" | Out-Null
+Say 'foundry debug hitboxes on' | Out-Null
+Ctl wait 20 | Out-Null
+$at = Pos-Of (Sel $ada)
+
+# 1. A bow and a crossbow on foot, torso and head.
+$spots = [ordered]@{ foot = @(0.11, 0.12, 'foot|toe'); torso = @(0.0, 1.1, 'torso|chest|spine|pelvis|rib'); head = @(0.0, 1.62, 'head|eye|jaw|nose|ear|brain') }
+foreach ($weapon in 'bow', 'crossbow') {
+    foreach ($spot in $spots.Keys) {
+        $west, $up, $words = $spots[$spot]
+        Heal $ada
+        if ($weapon -eq 'bow') { Hold 'minecraft:bow' }
+        $lines = Blows { if ($weapon -eq 'bow') { Shoot-Bow $at $west $up } else { Shoot-Crossbow $at $west $up } }
+        $checks["$weapon on the $spot"] = [bool] ($lines | Where-Object { $_ -match "(?i)^Hit [^(]*($words)" })
+    }
+}
+Shot 'hits-crossbow'
+
+# 2. Only a helmet: it guards the head, wears alone, and the torso is bare.
+Try-Cmd "item replace entity $(Sel $ada) armor.head with minecraft:iron_helmet"
+Go 0.5 100 2.5 0 0
+$head = @(); $torso = @()
+foreach ($item in 'minecraft:iron_sword', 'minecraft:mace') {
+    Hold $item
+    foreach ($n in 1..4) {
+        Heal $ada
+        $head += Blows { Strike $at 0.0 1.62 }
+        Heal $ada
+        $torso += Blows { Strike $at 0.0 1.1 }
+    }
+}
+foreach ($n in 1..4) {
+    Heal $ada
+    $head += Blows { Shoot-Crossbow $at 0.0 1.62 }
+    Heal $ada
+    $torso += Blows { Shoot-Crossbow $at 0.0 1.1 }
+}
+$onHead = @($head | Where-Object { $_ -match '(?i)^Hit [^(]*(head|eye|jaw|nose|ear|brain)' })
+$onTorso = @($torso | Where-Object { $_ -match '(?i)^Hit [^(]*(torso|chest|spine|pelvis|rib)' })
+Note "helmet only: $($onHead.Count) blows on the head, $($onTorso.Count) on the torso"
+$checks['the helmet deflects or reduces blows on the head'] = [bool] ($onHead -match 'armour (deflected|reduced)')
+$checks['nothing shields the bare torso'] = $onTorso.Count -gt 0 -and -not ($onTorso -match 'armour (deflected|reduced)')
+$worn = (Cmd "data get entity $(Sel $ada) equipment.head").chat -join ' '
+Note $worn
+$checks['the helmet is worn'] = $worn -match 'damage"?: [1-9]'
+
+# 3. Organs, the neck, and what a lost leg does.
+$checks['a bolt in the torso reaches an organ at least once'] = [bool] ($onTorso | Where-Object { $_ -notmatch 'organ: none' })
+Heal $ada
+Note (Say "foundry body hit $ada stab 30 neck")
+$sheet = Say "foundry body list $ada"
+Note $sheet
+$checks['the neck wound is on the sheet'] = $sheet -match '(?i)neck'
+Heal $ada
+Say "foundry body set $ada left_leg missing" | Out-Null
+Note (Say "foundry body list $ada")
+Heal $ada
+Cmd "tp $(Sel $ada) -15 100 -15" | Out-Null
+
+# 4. A raider archer whose arm is hacked useless drops its bow. The probe's own death drop is an emerald, so a bow on
+# the ground was dropped alive.
+Note (Say 'foundry debug raider barbarian archer')
+$foe = '@e[tag=foundry_raid_probe,limit=1]'
+Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
+Try-Cmd "attribute $foe minecraft:max_health base set 1000"
+Try-Cmd "data merge entity $foe {Health:1000f}"
+Cmd "tp $foe 0.5 100 4.5 180 0" | Out-Null
+Hold 'minecraft:iron_axe'
+Ctl wait 20 | Out-Null
+$before = (Cmd "data get entity $foe equipment.mainhand").chat -join ' '
+Note "before: $before"
+$bow = if ($before -match 'id: "([^"]+)"') { $Matches[1] } else { '' }
+$at = Pos-Of $foe
+function On-Ground([string] $id) {
+    $t = try { (Cmd "execute if entity @e[type=minecraft:item,nbt={Item:{id:`"$id`"}}]").chat -join ' ' } catch { '' }
+    if ($t -match '(?i)count:\s*(\d+)') { [int] $Matches[1] } else { 0 }
+}
+$dropped = 0
+foreach ($n in 1..30) {
+    Blows { Strike $at 0.31 1.18 } | Out-Null
+    $dropped = On-Ground $bow
+    if ($dropped -gt 0) { break }
+}
+Shot 'raider-disarmed'
+$alive = (Cmd "data get entity $foe Health").chat -join ' '
+$after = try { (Cmd "data get entity $foe equipment.mainhand").chat -join ' ' } catch { "$_" }
+Note "after $n blows: $dropped on the ground; $alive; hand: $after"
+$checks['the raider archer held a bow'] = $bow -match 'bow'
+$checks['its broken arm drops the bow once'] = $dropped -eq 1 -and $after -notmatch [regex]::Escape($bow)
+$checks['it is still alive'] = $alive -match '[1-9][\d.]*f'
+Try-Cmd "kill $foe"
+Try-Cmd 'kill @e[type=minecraft:item]'
+
+# 5. Aim: a poor and a good fighter against the same standing raider; the good one hits the vitals more often.
+$share = @{}
+foreach ($level in 1, 10) {
+    if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
+    $who = $Matches[1]
+    Note (Say "foundry skill set $who guard $level")
+    Say "foundry priority $who guard 1" | Out-Null
+    Say "foundry needs $who 100 100" | Out-Null
+    Try-Cmd "item replace entity $(Sel $who) weapon.mainhand with minecraft:wooden_sword"
+    Say 'foundry debug raider barbarian melee' | Out-Null
+    Try-Cmd "data merge entity $foe {NoAI:1b,PersistenceRequired:1b}"
+    Try-Cmd "attribute $foe minecraft:max_health base set 1000"
+    Try-Cmd "data merge entity $foe {Health:1000f}"
+    Cmd "tp $foe 0.5 100 8.5 180 0" | Out-Null
+    Cmd "tp $(Sel $who) 0.5 100 6.5" | Out-Null
+    Go 6.5 102 4.5 40 20
+    $all = @()
+    foreach ($n in 1..8) { $all += Blows { Ctl wait 160 | Out-Null } }
+    $vital = @($all | Where-Object { $_ -match '(?i)^Hit [^(]*(head|eye|jaw|nose|ear|brain|neck|torso|chest)' }).Count
+    $share[$level] = if ($all.Count) { $vital / $all.Count } else { -1 }
+    Note ("aim level {0}: {1} blows, {2} on head, neck or torso" -f $level, $all.Count, $vital)
+    Shot "aim-$level"
+    Try-Cmd "kill $foe"
+    Cmd "tp $(Sel $who) -15 100 -15" | Out-Null
+    Say "foundry move $who -15 100 -15" | Out-Null
+}
+$checks['skill moves blows to the vitals'] = $share[1] -ge 0 -and $share[10] -gt $share[1]
+Say 'foundry debug hitboxes off' | Out-Null
+
+foreach ($k in $checks.Keys) { Note ("HITS $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)

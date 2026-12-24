@@ -75,8 +75,8 @@ pub struct HitRay {
     pub force: f32,
 }
 
-/// Blocks per tick at which an arrow pierces with its bow's full penetration.
-const FULL_ARROW_SPEED: f64 = 2.0;
+/// Blocks per tick at which an arrow pierces with its bow's full penetration: what skeletons and pillagers shoot.
+const FULL_ARROW_SPEED: f64 = 1.6;
 
 /// The share of its penetration an arrow has at `speed` blocks per tick; an unknown speed counts as full.
 pub fn arrow_force(speed: Option<f64>) -> f32 {

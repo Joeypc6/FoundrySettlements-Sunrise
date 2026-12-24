@@ -27,6 +27,18 @@ function Wait-Block([string] $pos, [string] $state, [int] $polls = 60) {
     }
     $false
 }
+# The multimeter's line for the freezer.
+function Freezer-On([int] $x, [int] $y, [int] $z) {
+    Go ($x + 0.5) ($y + 1) ($z + 0.5) 0 90
+    Cmd 'item replace entity @s weapon.mainhand with foundry_settlements:multimeter' | Out-Null
+    Ctl wait 10 | Out-Null
+    Ctl interact $x $y $z up | Out-Null
+    Ctl wait 10 | Out-Null
+    $said = "$(Ctl messages 5)"
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+    Note $said
+    $said -match 'Electric Freezer \(\w+, ON\)'
+}
 function Burnt-Count([string[]] $cells) { $n = 0; foreach ($c in $cells) { if (Is-Block $c 'foundry_settlements:burnt_cable') { $n++ } }; $n }
 function Power-Tab([string] $label) {
     Note (Say 'foundry hall')
@@ -64,13 +76,16 @@ Cmd 'setblock 10 100 1 foundry_settlements:electric_light' | Out-Null
 Cmd 'setblock 11 100 1 foundry_settlements:electric_light' | Out-Null
 Fuel '0 100 0'
 $checks['grid lights on'] = (Wait-Block '10 100 1' 'foundry_settlements:electric_light[lit=true]') -and (Is-Block '11 100 1' 'foundry_settlements:electric_light[lit=true]')
+$checks['the freezer runs'] = Freezer-On 12 100 0
 $checks['grid has no burnt cables'] = (Burnt-Count @('1 100 0', '2 100 0', '3 100 0', '5 100 0', '8 100 0', '11 100 0')) -eq 0
 Go 6.5 105 -6.5 0 40
 Evidence-Shot '10-grid'
 Power-Tab '11-power-tab'
 
-# Proof 4: cut a tin cable; the Electrician lays a new one from the chest.
-Cmd 'setblock 8 100 0 minecraft:air' | Out-Null
+# Proof 4: the player breaks a tin cable; the Electrician lays a new one from the chest.
+Go 8.5 100 2.5 180 40
+Ctl break 8 100 0 | Out-Null
+$checks['the player broke the cable'] = Is-Block '8 100 0' 'minecraft:air'
 $checks['cut cable puts the lights out'] = Wait-Block '10 100 1' 'foundry_settlements:electric_light[lit=false]' 30
 Power-Tab '40-cut-warning'
 $checks['electrician replaces the cut cable'] = Wait-Block '8 100 0' 'foundry_settlements:tin_cable_4x' 90
@@ -114,5 +129,6 @@ foreach ($poll in 1..90) {
 $checks['electrician replaces the over-amped cable'] = $repaired
 
 foreach ($k in $checks.Keys) { Note ("POWER $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)
 # Check by eye: 11-power-tab shows MV/LV lines, Stored and "No warnings"; 40-cut-warning the waiting Electrician line.
 # The #148 live-wire and Build-menu checks stay manual (end of ../recipes/power-432.md).

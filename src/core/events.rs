@@ -192,6 +192,9 @@ pub fn stay_done(g: &Guest, now: u64) -> bool {
 pub struct PlannedEvent {
     pub id: String,
     pub at: u64,
+    /// It has already waited once for its hour.
+    #[serde(default)]
+    pub deferred: bool,
 }
 
 /// An active outdoor temperature offset applied by a random event.
@@ -698,22 +701,22 @@ impl Camp {
         }
         let at = if self.trade.events.next_at > 0 { self.trade.events.next_at } else { now + FIRST_EVENT_DAY * DAY };
         let seed = self.seed() ^ u64::from(self.trade.events.count).wrapping_mul(0x9E37) ^ at;
-        let def = self.pick_scheduled_event(&reg, at, seed)?;
+        let def = self.pick_scheduled_event(&reg, at, seed, |_| true)?;
         Some((def.id.clone(), def.category, at))
     }
 
-    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64) -> Option<&'a EventDef> {
+    fn pick_scheduled_event<'a>(&self, reg: &'a EventRegistry, now: u64, seed: u64, fits: impl Fn(&EventDef) -> bool) -> Option<&'a EventDef> {
         let settings = self.event_settings();
         let living = self.colonists.iter().filter(|c| c.prisoner.is_none()).count() as u32;
         let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
-        let eligible: Vec<&EventDef> = reg.all().filter(|d| self.event_def_ok(d, now)).collect();
+        let eligible: Vec<&EventDef> = reg.all().filter(|d| self.event_def_ok(d, now) && fits(d)).collect();
         event_registry::pick_weighted_scaled(&eligible, budget, self.trade.events.last_big_threat_at, now, settings, seed, |d| super::colonist_requests::direction::event_scale(self, d.category.key()))
     }
 
     fn plan_next(&mut self, reg: &EventRegistry, at: u64, seed: u64) {
         self.trade.events.planned = self
-            .pick_scheduled_event(reg, at, seed ^ at)
-            .map(|def| PlannedEvent { id: def.id.clone(), at });
+            .pick_scheduled_event(reg, at, seed ^ at, |_| true)
+            .map(|def| PlannedEvent { id: def.id.clone(), at, deferred: false });
     }
 
     /// The random events: forced ones, then the schedule.
@@ -791,18 +794,23 @@ impl Camp {
                 let budget = event_registry::threat_budget(living, self.colony_wealth(), now / DAY, settings.difficulty);
                 d.category.threat_cost() == 0.0 || d.category.threat_cost() <= budget
             });
-        let picked = planned_def.or_else(|| self.pick_scheduled_event(&reg, now, seed ^ now)).cloned();
+        // An event waits for its hour once. If the hour never comes (a stopped clock, a night slept through),
+        // another event takes its place.
+        let day_time = w.day_time();
+        let waited = self.trade.events.planned.as_ref().is_some_and(|p| p.deferred);
+        let fits = |d: &EventDef| !waited || ticks_until_its_hour(d, day_time) == 0;
+        let picked = planned_def.filter(|d| fits(d)).or_else(|| self.pick_scheduled_event(&reg, now, seed ^ now, fits)).cloned();
         let Some(def) = picked else {
             let retry = now + DAY / 2;
             self.trade.events.next_at = retry;
             self.trade.events.planned = None;
             return;
         };
-        let wait = ticks_until_its_hour(&def, w.day_time());
+        let wait = ticks_until_its_hour(&def, day_time);
         if wait > 0 {
             let at = now + wait;
             self.trade.events.next_at = at;
-            self.trade.events.planned = Some(PlannedEvent { id: def.id.clone(), at });
+            self.trade.events.planned = Some(PlannedEvent { id: def.id.clone(), at, deferred: true });
             return;
         }
         if self.fire_event_def(w, now, &def, None, false) {

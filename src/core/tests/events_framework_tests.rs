@@ -2279,7 +2279,7 @@ fn a_scheduled_feast_waits_for_evening_and_an_eclipse_darkens_the_day() {
     let now = 5 * DAY;
     let mut w = EventMockWorld { time: now, ..Default::default() };
     camp.trade.events.next_at = now;
-    camp.trade.events.planned = Some(PlannedEvent { id: feast.id.clone(), at: now });
+    camp.trade.events.planned = Some(PlannedEvent { id: feast.id.clone(), at: now, deferred: false });
     camp.events_step(&mut w, now);
     assert!(camp.trade.events.festivals.is_empty());
     assert_eq!(camp.trade.events.next_at, now + 11_000);
@@ -2297,6 +2297,35 @@ fn a_scheduled_feast_waits_for_evening_and_an_eclipse_darkens_the_day() {
     let mut cold = test_camp(2);
     cold.fire_event_by_id(&mut w, now, "cold_snap", None).unwrap();
     assert_eq!(cold_snap_centers(std::slice::from_ref(&cold), now), vec![cold.center], "crops outside pause");
+}
+
+#[test]
+fn an_event_whose_hour_never_comes_gives_way_to_another() {
+    let mut camp = test_camp(3);
+    camp.hall = Some([0, 64, 0]);
+    camp.rt.rules.events_enabled = true;
+    let now = 5 * DAY;
+    // The clock stands still in the morning.
+    let mut w = EventMockWorld { time: now, ..Default::default() };
+    camp.trade.events.next_at = now;
+    let feast = camp.event_registry().get("colony_feast").unwrap().id.clone();
+    camp.trade.events.planned = Some(PlannedEvent { id: feast.clone(), at: now, deferred: false });
+    camp.events_step(&mut w, now);
+    let due = camp.trade.events.next_at;
+    assert!(camp.trade.events.planned.as_ref().is_some_and(|p| p.deferred && p.id == feast));
+
+    camp.events_step(&mut w, due);
+    assert!(camp.trade.events.festivals.is_empty());
+    assert!(camp.trade.events.next_at > due);
+    assert!(camp.trade.events.planned.as_ref().is_none_or(|p| !p.deferred), "the schedule moves on");
+    let fired = (0..40).any(|_| {
+        let at = camp.trade.events.next_at;
+        camp.events_step(&mut w, at);
+        camp.trade.events.count > 0
+    });
+    assert!(fired, "other events still come");
+    let old: PlannedEvent = serde_json::from_str(r#"{"id":"x","at":7}"#).unwrap();
+    assert!(!old.deferred);
 }
 
 #[test]

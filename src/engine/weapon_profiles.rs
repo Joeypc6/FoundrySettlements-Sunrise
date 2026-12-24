@@ -388,8 +388,8 @@ mod tests {
             penetration_of(&hit, &profiles, &bindings, &guesses)
         };
         let full = penetration_of(&swung(item), &profiles, &bindings, &guesses);
-        assert_eq!((shot(3.0), shot(3.15)), (full, full));
-        assert!((shot(1.0) - full / 2.0).abs() < 1e-6 && shot(0.4) < shot(1.0));
+        assert_eq!((shot(3.0), shot(1.6)), (full, full));
+        assert!((shot(0.8) - full / 2.0).abs() < 1e-6 && shot(0.4) < shot(0.8));
         assert_eq!(arrow_force(None), 1.0);
         // No tag describes it: the name decides, and it pierces nothing.
         let none = BTreeMap::new();

@@ -57,6 +57,7 @@ foreach ($wall in '-8 -60 -8 8 -56 -8', '-8 -60 8 8 -56 8', '-8 -60 -7 -8 -56 7'
 Try-Cmd 'gamerule natural_health_regeneration false'
 Go 0 -60 0 -90 0
 Cmd 'gamemode survival' | Out-Null
+Try-Cmd 'effect clear @s'
 $before = Health
 $lowest = $before
 foreach ($poll in 1..120) {

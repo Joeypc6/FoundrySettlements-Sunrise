@@ -712,6 +712,7 @@ fn an_event_with_nobody_to_strike_is_spent_and_frees_the_scheduler() {
     camp.trade.events.planned = Some(PlannedEvent {
         id: ID.into(),
         at: now,
+        deferred: false,
     });
 
     camp.events_step(&mut w, now);

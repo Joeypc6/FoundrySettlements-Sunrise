@@ -60,4 +60,5 @@ Go 0.5 110 -8.5 0 40
 Evidence-Shot '30-drained'
 
 foreach ($k in $checks.Keys) { Note ("FLOOD $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)
 # After a full PASS, the natural weight in data/foundry_settlements/foundry_events/river_flood.json can go from 0 to 0.5.

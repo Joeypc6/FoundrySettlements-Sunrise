@@ -81,3 +81,4 @@ $checks['gameplay light without the client extra'] = $report -match "$guard\: ca
 Evidence-Shot '40-end'
 
 foreach ($k in $checks.Keys) { Note ("LIGHTS $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)

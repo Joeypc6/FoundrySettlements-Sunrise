@@ -67,4 +67,5 @@ Note $list
 $checks['season line'] = $list -match 'Season: \w+, day \d+ of \d+'
 
 foreach ($k in $checks.Keys) { Note ("EVENTS438 $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)
 # Check by eye: 10/11 the crates letter, barrels and marker; 20 the blight letter; 30 strikes; 40 the three events.

@@ -138,3 +138,4 @@ Ctl wait 20 | Out-Null
 Evidence-Shot '90-events-tab'
 
 foreach ($k in $checks.Keys) { Note ("EVENTS $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)

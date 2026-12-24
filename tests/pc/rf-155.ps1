@@ -10,6 +10,18 @@ function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.pn
 function Is-Block([string] $pos, [string] $state) {
     try { ((Cmd "execute if block $pos $state").chat -join ' ') -match 'Test passed' } catch { $false }
 }
+# The multimeter's line for the freezer.
+function Freezer-On([int] $x, [int] $y, [int] $z) {
+    Go ($x + 0.5) ($y + 1) ($z + 0.5) 0 90
+    Cmd 'item replace entity @s weapon.mainhand with foundry_settlements:multimeter' | Out-Null
+    Ctl wait 10 | Out-Null
+    Ctl interact $x $y $z up | Out-Null
+    Ctl wait 10 | Out-Null
+    $said = "$(Ctl messages 5)"
+    Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+    Note $said
+    $said -match 'Electric Freezer \(\w+, ON\)'
+}
 function Readout { Say 'foundry debug power' }
 
 foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'weather clear', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative') { Try-Cmd $c }
@@ -44,6 +56,7 @@ $checks['75 percent, 25 percent loss'] = $line -match '75% eff, 25% loss'
 $checks['takes RF from the other mod'] = $rf -gt 0
 $checks['puts out LV'] = $eu -gt 0 -and $eu -le 32
 $checks['electric light runs on it'] = Is-Block '2 100 1' 'foundry_settlements:electric_light[lit=true]'
+$checks['the freezer runs on it'] = Freezer-On 3 100 0
 Go 0.5 101 -3.5 0 35
 Evidence-Shot '10-grid'
 
@@ -77,5 +90,6 @@ Ctl wait 100 | Out-Null
 $checks['back on'] = Is-Block '2 100 1' 'foundry_settlements:electric_light[lit=true]'
 
 foreach ($k in $checks.Keys) { Note ("RF $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+$ok = -not ($checks.Values -contains $false)
 # Picture to check by eye: 20-power-tab shows "External (RF converters): ... RF/t in, ... EU/t".
 # With Jade installed, looking at the converter shows the same readout line as `foundry debug power`.
