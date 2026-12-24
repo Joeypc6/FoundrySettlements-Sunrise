@@ -1044,6 +1044,7 @@ fn refusal(why: &str) -> Line {
         "crafting unsupported" => "status.foundry_settlements.why_crafting_unsupported",
         "equipment unsupported" => "status.foundry_settlements.why_equipment_unsupported",
         "gone" => "status.foundry_settlements.why_gone",
+        "medicine policy forbids surgery" => "status.foundry_settlements.why_medicine_policy",
         "interactions unsupported" => "status.foundry_settlements.why_interactions_unsupported",
         "no cable may go there" => "status.foundry_settlements.why_no_cable",
         "no crew hands" => "status.foundry_settlements.why_no_crew_hands",
