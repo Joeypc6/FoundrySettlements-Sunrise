@@ -26,7 +26,7 @@ pub fn value(id: &str, quality: Option<Quality>) -> f32 {
         return 0.0;
     }
     let s = id.rsplit(':').next().unwrap_or(id);
-    match classify(id) {
+    let kind = match classify(id) {
         Cls::Furn(Item::Bed) => 60.0,
         Cls::Furn(Item::Cot) => 20.0,
         Cls::Furn(Item::Table) => 40.0,
@@ -40,7 +40,9 @@ pub fn value(id: &str, quality: Option<Quality>) -> f32 {
         _ if s.contains("iron_block") || s.contains("quartz") || s.contains("polished") || s.contains("brick") => 8.0,
         _ if s.contains("planks") || s.contains("log") || s.contains("wool") || s.contains("glass") => 4.0,
         _ => 2.0,
-    }
+    };
+    // A piece made of a material is worth at least its metal.
+    super::goods::value(id).map_or(kind, |v| kind.max(v as f32))
 }
 
 #[cfg(test)]

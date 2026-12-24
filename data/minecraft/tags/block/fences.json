@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "foundry_settlements:gold_fence",
+    "foundry_settlements:jade_fence",
+    "foundry_settlements:plasteel_fence",
+    "foundry_settlements:steel_fence",
+    "foundry_settlements:uranium_fence"
+  ]
+}

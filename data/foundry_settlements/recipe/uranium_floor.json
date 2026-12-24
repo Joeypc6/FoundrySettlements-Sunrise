@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "MMM"
+  ],
+  "key": {
+    "M": "foundry_settlements:uranium"
+  },
+  "result": {
+    "id": "foundry_settlements:uranium_floor",
+    "count": 2
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "MMM"
+  ],
+  "key": {
+    "M": "foundry_settlements:plasteel"
+  },
+  "result": {
+    "id": "foundry_settlements:plasteel_floor",
+    "count": 2
+  }
+}

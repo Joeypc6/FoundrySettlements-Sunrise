@@ -379,6 +379,9 @@ pub fn item_weight(item: &str) -> f32 {
     if s == "silver" {
         return SILVER_WEIGHT;
     }
+    if let Some(mass) = super::goods::mass(item) {
+        return mass;
+    }
     if s == "emerald" || s == "gold_nugget" || s == "iron_nugget" {
         return EMERALD_WEIGHT;
     }

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "MSM",
+    "MSM"
+  ],
+  "key": {
+    "M": "foundry_settlements:steel",
+    "S": "minecraft:stick"
+  },
+  "result": {
+    "id": "foundry_settlements:steel_fence",
+    "count": 3
+  }
+}

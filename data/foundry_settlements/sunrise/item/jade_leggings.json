@@ -16,6 +16,8 @@
         "slot": "legs"
       }
     ],
-    "!minecraft:repairable": {}
+    "minecraft:repairable": {
+      "items": "foundry_settlements:jade"
+    }
   }
 }

@@ -31,7 +31,7 @@ pub(super) fn repair(host: &dyn Host, staged: &mut Cargo, recipe: &Recipe) -> Re
     let offered = recipe
         .inputs
         .iter()
-        .find(|(i, _)| i == material)
+        .find(|(i, _)| *i == material)
         .map_or(0, |(_, n)| *n);
     let mut work = Cargo {
         stacks: staged.stacks.clone(),
@@ -42,12 +42,12 @@ pub(super) fn repair(host: &dyn Host, staged: &mut Cargo, recipe: &Recipe) -> Re
     let damage = work.stacks[k].damage();
     let units = damage.div_ceil(step).min(offered);
     if units == 0 {
-        return Err(Reason::WaitingFor(material.to_owned()));
+        return Err(Reason::WaitingFor(material));
     }
     work.stacks[k].set_damage(damage.saturating_sub(units * step));
     for _ in 0..units {
-        work.take_one(host, material)
-            .ok_or_else(|| Reason::WaitingFor(material.to_owned()))?;
+        work.take_one(host, &material)
+            .ok_or_else(|| Reason::WaitingFor(material.clone()))?;
     }
     staged.stacks = work.stacks;
     Ok(())

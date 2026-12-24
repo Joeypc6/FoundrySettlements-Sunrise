@@ -96,6 +96,7 @@ pub fn has_facing(block: &str) -> bool {
         || short.starts_with("sculpture_")
         || short.starts_with("hut_")
         || short == "rf_converter"
+        || block.strip_prefix("foundry_settlements:").is_some_and(|path| path.ends_with("_chair") || path.ends_with("_dining_table"))
         || matches!(
             short,
             "chest"

@@ -11,5 +11,6 @@
     "armor_heat":  0.65,
     "melee_sharp_damage":  1.1,
     "melee_blunt_damage":  0.9,
-    "melee_cooldown":  0.8
+    "melee_cooldown":  0.8,
+    "blocks":  ["foundry_settlements:plasteel_wall", "foundry_settlements:plasteel_floor", "foundry_settlements:plasteel_fence", "foundry_settlements:plasteel_chair", "foundry_settlements:plasteel_dining_table"]
 }

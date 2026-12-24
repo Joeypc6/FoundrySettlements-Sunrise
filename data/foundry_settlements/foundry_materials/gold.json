@@ -2,10 +2,11 @@
     "beauty_factor":  4,
     "beauty_offset":  20,
     "max_hp_factor":  0.6,
-    "flammability":  0.4,
+    "flammability":  0,
     "work_to_make_factor":  0.9,
     "market_value":  10,
     "mass":  0.008,
+    "volume":  10,
     "armor_sharp":  0.72,
     "armor_blunt":  0.36,
     "armor_heat":  0.36,
@@ -13,5 +14,5 @@
     "melee_blunt_damage":  1,
     "melee_cooldown":  1,
     "items":  ["minecraft:gold_ingot"],
-    "blocks":  ["minecraft:gold_block"]
+    "blocks":  ["minecraft:gold_block", "foundry_settlements:gold_wall", "foundry_settlements:gold_floor", "foundry_settlements:gold_fence", "foundry_settlements:gold_chair", "foundry_settlements:gold_dining_table"]
 }
