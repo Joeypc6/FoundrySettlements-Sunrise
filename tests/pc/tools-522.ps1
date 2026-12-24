@@ -78,6 +78,8 @@ function Cobble-In-Stock {
 function Hand-Text { try { (Cmd 'data get entity @e[type=foundry_settlements:colonist,limit=1] equipment.mainhand').chat -join ' ' } catch { Note "hand: $_"; '' } }
 function Wear([string] $text) { if ($text -match 'minecraft:damage"?\s*:\s*(\d+)') { [int] $Matches[1] } else { 0 } }
 function Poll([scriptblock] $done, [int] $limit) {
+    # The client's copy of the world trails the server, so a fresh block is not there at once.
+    Ctl wait 6 | Out-Null
     foreach ($try in 1..$limit) {
         if (& $done) { return $true }
         Ctl wait 2 | Out-Null
@@ -85,13 +87,14 @@ function Poll([scriptblock] $done, [int] $limit) {
     $false
 }
 # Orders two blocks at $z and $z+1 broken; gap is the ticks between the first and the second coming down.
-function Dig-Pair([int] $z, [string] $block = 'minecraft:ender_chest') {
+function Dig-Pair([int] $z, [string] $block = 'minecraft:ender_chest', [scriptblock] $between = {}) {
     Cmd "fill -4 100 $z -4 100 $($z + 1) $block" | Out-Null
+    Ctl wait 10 | Out-Null
     $answer = Say "foundry order break -4 100 $z -4 100 $($z + 1)"
     $mark = @{ first = $null }
     $done = Poll {
         $left = @(@($z, ($z + 1)) | Where-Object { Block-At -4 100 $_ $block }).Count
-        if ($left -lt 2 -and $null -eq $mark.first) { $mark.first = Game-Tick }
+        if ($left -lt 2 -and $null -eq $mark.first) { $mark.first = Game-Tick; & $between | Out-Null }
         $left -eq 0
     } 900
     $gap = if ($done -and $null -ne $mark.first) { (Game-Tick) - $mark.first } else { -1 }
@@ -184,14 +187,14 @@ try {
 # b: the same two blocks with the modded pickaxe from stock.
 $pickaxe = 'ae2:certus_quartz_pickaxe'
 try {
-    Say "foundry hire $colonist mine" | Out-Null
     try { Cmd "item replace block $chest container.0 with $pickaxe" | Out-Null } catch { Note "no AE2: $_" }
     $checks['modded pickaxe available'] = Chest-Has $pickaxe
     if (-not $checks['modded pickaxe available']) {
         $pickaxe = 'minecraft:iron_pickaxe'
         Cmd "item replace block $chest container.0 with $pickaxe" | Out-Null
     }
-    $fast = Dig-Pair 0
+    # A diamond pickaxe reaches the stock after the first block: the second still takes the carried one.
+    $fast = Dig-Pair 0 'minecraft:ender_chest' { Cmd "item replace block $chest container.5 with minecraft:diamond_pickaxe" }
     Note "modded: $pickaxe, ticks between blocks $($fast.gap)"
     $checks['area order accepted'] = $fast.answer -match '2 added, 0 skipped'
     $checks['both blocks broken'] = $fast.done
@@ -215,16 +218,12 @@ try {
     Evidence-Shot '20-placed'
 } catch { Note "TOOLS522 place group FAIL: $_" }
 
-# d: its own tool before a better one in stock.
+# d: its own tool before a better one in stock, read from the modded pair above.
 try {
-    Cmd "item replace block $chest container.5 with minecraft:diamond_pickaxe" | Out-Null
-    $worn = Tool-Damage $pickaxe
-    Cmd 'setblock -4 100 3 minecraft:stone' | Out-Null
-    Note (Say 'foundry order break -4 100 3')
-    $done = Poll { -not (Block-At -4 100 3 'minecraft:stone') } 600
-    Ctl wait 60 | Out-Null
-    $checks['carried pickaxe used, the diamond one stayed in stock'] = $done -and $worn -ge 0 -and (Tool-Damage $pickaxe) -eq ($worn + 1) -and (Chest-Has 'minecraft:diamond_pickaxe')
+    $checks['carried pickaxe used, the diamond one stayed in stock'] = $checks['the modded pickaxe took two points of wear'] -and
+        (Chest-Has 'minecraft:diamond_pickaxe') -and (Tool-Damage 'minecraft:diamond_pickaxe') -eq 0
 } catch { Note "TOOLS522 own-tool group FAIL: $_" }
+Try-Cmd "item replace block $chest container.5 with minecraft:air"
 
 # e: rights.
 try {
@@ -337,6 +336,7 @@ try {
     Cmd 'fill 11 99 -14 38 99 14 minecraft:grass_block' | Out-Null
     Say 'foundry build medievaloak.build1 24 100 0 0' | Out-Null
     Say 'foundry debug complete' | Out-Null
+    Ctl wait 40 | Out-Null
     $read = (Ctl blocks 14 99 -10 34 103 10 | ConvertFrom-Json).blocks
     $solid = @{}
     foreach ($cell in $read) { if ($cell[3] -notmatch '^minecraft:(air|cave_air)$') { $solid["$($cell[0]) $($cell[1]) $($cell[2])"] = $true } }
