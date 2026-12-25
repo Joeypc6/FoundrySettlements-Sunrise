@@ -74,7 +74,7 @@ function Insert([int] $n, [string] $label) {
     Note "${label}: $id $(if ($left) { 'refused' } else { 'taken' })"
     $null -eq $left
 }
-function Game-Time { if (((Cmd 'time query gametime').chat -join ' ') -match '(\d+)\s*$') { [long] $Matches[1] } else { throw 'No game time' } }
+function Game-Time { $text = (Cmd 'time query gametime').chat -join ' '; if ($text -notmatch '(\d+)\D*$') { throw "No game time: $text" }; [long] $Matches[1] }
 # Puts a stack in hotbar slot `n` at 30 percent rot.
 function Stale([int] $n, [string] $item, [int] $count) {
     Cmd "item replace entity @s hotbar.$n with $item $count" | Out-Null
