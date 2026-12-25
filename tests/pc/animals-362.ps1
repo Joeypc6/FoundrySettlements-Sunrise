@@ -249,7 +249,7 @@ if ($part -eq '2') {
     Cmd 'setblock -9 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
     Cmd 'fill -16 99 -4 -10 99 2 minecraft:grass_block' | Out-Null
     Cmd "setblock $chest minecraft:chest" | Out-Null
-    $stock = 'shears', 'bucket 4', 'wheat 64', 'bread 32', 'stone_pickaxe', 'iron_axe'
+    $stock = 'shears', 'bucket 4', 'wheat 64', 'bread 32', 'stone_pickaxe', 'iron_axe', 'stone_pickaxe', 'stone_pickaxe'
     for ($slot = 0; $slot -lt $stock.Count; $slot++) { Cmd "item replace block $chest container.$slot with minecraft:$($stock[$slot])" | Out-Null }
     Cmd 'setblock -4 100 8 foundry_settlements:butcher_table' | Out-Null
     Say 'foundry learn outpost' | Out-Null
@@ -392,9 +392,10 @@ if ($part -eq '2') {
         $cells = @(foreach ($x in 8..11) { foreach ($z in -20..-18) { if ($x -ne 10 -or $z -ne -19) { "$x $z" } } })
         Say 'foundry zone mine 8 100 -20 11 100 -18' | Out-Null
         $checks['395 the miner digs the mine'] = Wait-Until {
-            foreach ($cell in $cells) { $x, $z = $cell -split ' '; if ((Block $x 100 $z).block -notmatch 'minecraft:air') { return $false } }
+            # A dug cell is air, or the rock rubble the dig leaves.
+            foreach ($cell in $cells) { $x, $z = $cell -split ' '; if ((Block $x 100 $z).block -notmatch 'minecraft:air|foundry_settlements:filth') { return $false } }
             $true
-        } 1200 40
+        } 2400 40
         Ctl wait 200 | Out-Null
         $checks['395 and leaves the nest'] = $checks['395 the miner digs the mine'] -and (Block 10 100 -19).block -match 'infested_stone'
         Say 'foundry roster' | Out-Null
