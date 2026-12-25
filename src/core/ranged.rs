@@ -158,11 +158,11 @@ pub fn hit_chance(curve: &[AccuracyPoint], distance: f64) -> f64 {
     a.chance + (b.chance - a.chance) * (distance - a.distance) / (b.distance - a.distance)
 }
 
-/// The arrow's velocity at `chest`, or over the head when the weapon's accuracy loses the shot.
-pub fn loose(eye: Vec3, chest: Vec3, speed: f64, spread: f64, curve: &[AccuracyPoint], seed: u64) -> Vec3 {
+/// The arrow's velocity at `chest`, or over the head when the weapon's accuracy times `steady` loses the shot.
+pub fn loose(eye: Vec3, chest: Vec3, speed: f64, spread: f64, curve: &[AccuracyPoint], steady: f64, seed: u64) -> Vec3 {
     let distance = apart(eye, chest);
     let mut at = chest;
-    if f64::from(Rng::new(seed ^ MISS_SEED).f32()) >= hit_chance(curve, distance) {
+    if f64::from(Rng::new(seed ^ MISS_SEED).f32()) >= hit_chance(curve, distance) * steady {
         at[1] += MISS_BY + distance * spread.to_radians();
     }
     aim_at(eye, at, speed, spread, seed)
@@ -291,7 +291,8 @@ impl Camp {
                 self.rt.crossbow_loads.remove(&uuid);
                 let c = &self.colonists[i];
                 let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
-                let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, now ^ u64::from(id.0) << 32);
+                let steady = f64::from(c.frenzy(super::inspirations::Kind::ShootFrenzy, now));
+                let velocity = aim_at(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale / steady, now ^ u64::from(id.0) << 32);
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
                 let wear = super::research_effects::tool_wear(self, 1, now);
@@ -317,7 +318,8 @@ impl Camp {
                 let c = &self.colonists[i];
                 let skill = c.skill(Work::Guard).max(c.skill(Work::Hunt));
                 let curve = profile.as_ref().map_or(&[][..], |p| &p.accuracy);
-                let velocity = loose(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale, curve, now ^ u64::from(id.0) << 32);
+                let steady = f64::from(c.frenzy(super::inspirations::Kind::ShootFrenzy, now));
+                let velocity = loose(eye, chest, spec.speed, spread_degrees(skill) * spec.spread_scale / steady, curve, steady, now ^ u64::from(id.0) << 32);
                 let hunt = matches!(c.task.as_ref().map(|t| &t.kind), Some(super::camp::TaskKind::Job(JobKey::Hunt { .. })));
                 w.mark_kill(target, super::animals::corpse::keeps_corpse(self, hunt));
                 let wear = super::research_effects::tool_wear(self, 1, now);

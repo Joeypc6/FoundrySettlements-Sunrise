@@ -21,7 +21,7 @@ use mod_api::text::TextStyle;
 use crate::core::apparel::Apparel;
 use crate::core::body_look::{self, Len, LimbSig};
 use crate::core::gore::GoreMode;
-use crate::core::break_visual::{forced_pose, pose_rots, BreakVisual};
+use crate::core::break_visual::{forced_pose, pose_rots, BreakVisual, INSPIRED};
 use crate::core::garments::{self, Garment, GarmentKind, Material, Quality};
 use crate::core::recreation::{Activity, Pose};
 use mod_api::*;
@@ -1491,7 +1491,7 @@ pub fn register(r: &mut dyn Registrar) {
     });
     let _ = TOKEN.set(token);
     let mut keys = HashMap::new();
-    for fx in BreakVisual::ALL.into_iter().flat_map(|b| b.fx()) {
+    for fx in BreakVisual::ALL.into_iter().flat_map(|b| b.fx()).chain([&INSPIRED]) {
         keys.entry(fx.id).or_insert_with(|| r.particle_key(fx.id));
     }
     let _ = FX_KEYS.set(keys);
@@ -1873,17 +1873,19 @@ fn down_state(camp: &crate::core::camp::Camp, c: &crate::core::camp::Colonist) -
 /// ends) its sound; the name tag follows the shown name and its suffix.
 fn break_effects(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
     let Some(keys) = FX_KEYS.get() else { return };
-    let jobs: Vec<(u128, crate::core::hall::Txt, BreakVisual, u8, Badge)> = with_state(|s| {
-        s.camps.iter().flat_map(|camp| camp.colonists.iter().map(|c| (c.uuid, camp.shown_name(c), visual_of(c), down_state(camp, c), camp.pvp_badge(c)))).collect()
+    let phase = |uuid: u128| (uuid as u64 ^ (uuid >> 64) as u64) % 7;
+    let glints = |c: &crate::core::camp::Colonist| c.inspiration.is_some_and(|x| time < x.until) && (time + phase(c.uuid)) % INSPIRED.every == 0;
+    let jobs: Vec<(u128, crate::core::hall::Txt, BreakVisual, u8, Badge, bool)> = with_state(|s| {
+        s.camps.iter().flat_map(|camp| camp.colonists.iter().map(|c| (c.uuid, camp.shown_name(c), visual_of(c), down_state(camp, c), camp.pvp_badge(c), glints(c)))).collect()
     });
     let Ok(mut shown) = SHOWN.lock() else { return };
     let shown = shown.get_or_insert_with(HashMap::new);
-    for (uuid, name, brk, down, badge) in jobs {
+    for (uuid, name, brk, down, badge, glint) in jobs {
         let last = shown.get(&uuid);
         let was = last.map(|l| l.0).unwrap_or_default();
         let badged = last.is_some_and(|l| l.3.is_some());
         let changed = last.is_none_or(|(b, d, n, g)| (*b, *d) != (brk, down) || *n != name || *g != badge);
-        if !changed && !brk.active() {
+        if !changed && !brk.active() && !glint {
             continue;
         }
         let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) else { continue };
@@ -1914,9 +1916,8 @@ fn break_effects(host: &mut dyn ServerHost, level: LevelRef, time: u64) {
             }
         }
         let Some(p) = e.position(&*host) else { continue };
-        let phase = (uuid as u64 ^ (uuid >> 64) as u64) % 7;
-        for fx in brk.fx() {
-            if (time + phase) % fx.every != 0 {
+        for fx in brk.fx().iter().chain(glint.then_some(&INSPIRED)) {
+            if (time + phase(uuid)) % fx.every != 0 {
                 continue;
             }
             let Some(key) = keys.get(fx.id) else { continue };

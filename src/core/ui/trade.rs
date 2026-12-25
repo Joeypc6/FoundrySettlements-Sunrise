@@ -15,7 +15,7 @@ use crate::core::modules::item_name;
 use crate::core::screens::{Click, Live, Screen};
 use crate::core::traders::{
     Act, BUY_MULT, SILVER, FURNITURE_SELL_MULT, SCULPTURE_SELL_MULT, SELL_MULT, WEAPON_SELL_MULT,
-    animal_sell_price, parse_book_move, prisoner_sell_price, sell_kind_mult, social_mult,
+    Terms, animal_sell_price, parse_book_move, prisoner_sell_price, sell_kind_mult, social_mult,
     unit_buy_value, unit_sell_value, value,
 };
 use crate::line;
@@ -50,9 +50,9 @@ fn fmt_price(v: f64) -> String {
     }
 }
 
-pub fn sell_price_tone(item: &str, level: u32) -> Tone {
+pub fn sell_price_tone(item: &str, terms: impl Into<Terms>) -> Tone {
     let km = sell_kind_mult(item);
-    let eff = SELL_MULT * km * social_mult(level);
+    let eff = SELL_MULT * km * terms.into().mult();
     if km < 0.8 {
         Tone::Bad
     } else if eff >= SELL_MULT * 1.05 {
@@ -62,8 +62,8 @@ pub fn sell_price_tone(item: &str, level: u32) -> Tone {
     }
 }
 
-pub fn buy_price_tone(level: u32) -> Tone {
-    let eff = BUY_MULT / social_mult(level);
+pub fn buy_price_tone(terms: impl Into<Terms>) -> Tone {
+    let eff = BUY_MULT / terms.into().mult();
     if eff <= BUY_MULT * 0.92 {
         Tone::Good
     } else if eff >= BUY_MULT * 0.99 {
@@ -73,13 +73,13 @@ pub fn buy_price_tone(level: u32) -> Tone {
     }
 }
 
-fn item_tip(item: &str, level: u32, talker: &str, accepted: bool, colony: u32, trader: u32) -> Txt {
-    let bonus_pct = ((social_mult(level) - 1.0) * 100.0).round() as u32;
+fn item_tip(item: &str, terms: Terms, talker: &str, accepted: bool, colony: u32, trader: u32) -> Txt {
+    let bonus_pct = ((social_mult(terms.level) - 1.0) * 100.0).round() as u32;
     let mut lines = Vec::new();
     if let Some(base) = value(item) {
         if colony > 0 {
             if accepted {
-                if let Some(sv) = unit_sell_value(item, level) {
+                if let Some(sv) = unit_sell_value(item, terms) {
                     lines.push(format!("Sell: {} silver each", fmt_price(sv)));
                 }
             } else {
@@ -87,7 +87,7 @@ fn item_tip(item: &str, level: u32, talker: &str, accepted: bool, colony: u32, t
             }
         }
         if trader > 0 {
-            if let Some(bv) = unit_buy_value(item, level) {
+            if let Some(bv) = unit_buy_value(item, terms) {
                 lines.push(format!("Buy: {} silver each", fmt_price(bv)));
             }
         }
@@ -104,7 +104,7 @@ fn item_tip(item: &str, level: u32, talker: &str, accepted: bool, colony: u32, t
         lines.push("Trader will not buy this item".to_owned());
     }
     let who = if talker.is_empty() { "Negotiator" } else { talker };
-    lines.push(format!("{who} (Lv {level}): +{bonus_pct}% social bonus"));
+    lines.push(format!("{who} (Lv {}): +{bonus_pct}% social bonus", terms.level));
     lit(lines.join("\n"))
 }
 
@@ -199,7 +199,7 @@ pub(super) fn seller_page<'a>(mut b: Rows<'a>, data: &SellerData, cart: &BTreeMa
 
 pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
     let camp = b.camp;
-    let level = camp.social_level();
+    let terms = camp.trade_terms();
     let talker = camp.talker().map_or(String::new(), |t| t.0.to_owned());
     let silver = camp.rt.trade.stock.get(SILVER).copied().unwrap_or_else(|| live.stock.get(SILVER).copied().unwrap_or(0));
     b.push(goods(
@@ -216,10 +216,13 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             let purse = Txt::from(line!("screen.foundry_settlements.trade_purse", "Carries %s silver", car.purse));
             let kind = Txt::Template { en: "%s - %s".into(), args: vec![Txt::from(car.kind.title()), purse] };
             b.push(goods("minecraft:villager_spawn_egg", lit(car.name.clone()), kind, lit("")));
-            b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_talks", "%s talks for you (level %s)", talker.clone(), level)), Tone::Muted));
-            let sell_pct = format!("{}%", (SELL_MULT * social_mult(level) * 100.0).round() as u32);
-            let buy_pct = format!("{}%", (BUY_MULT / social_mult(level) * 100.0).round() as u32);
+            b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_talks", "%s talks for you (level %s)", talker.clone(), terms.level)), Tone::Muted));
+            let sell_pct = format!("{}%", (SELL_MULT * terms.mult() * 100.0).round() as u32);
+            let buy_pct = format!("{}%", (BUY_MULT / terms.mult() * 100.0).round() as u32);
             b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_rates", "You sell at %s of the value and buy at %s", sell_pct, buy_pct)), Tone::Muted));
+            if let Some(i) = camp.inspired_trader() {
+                b.push(Row::text(Txt::from(line!("ui.foundry_settlements.trade_inspired", "%s is inspired: the next deal gets better prices", camp.colonists[i].name.clone())), Tone::Good));
+            }
             if car.departing {
                 b.push(Row::text(Txt::key("ui.foundry_settlements.trade_leaving"), Tone::Bad));
             }
@@ -302,15 +305,15 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 };
                 let title = lit(name.clone());
                 let (price_str, price_tone) = if qty > 0 || (*col == 0 && *trd > 0) {
-                    (unit_buy_value(item, level).map_or_else(|| "-".to_owned(), fmt_price), buy_price_tone(level))
+                    (unit_buy_value(item, terms).map_or_else(|| "-".to_owned(), fmt_price), buy_price_tone(terms))
                 } else if qty < 0 || (*col > 0 && *trd == 0) {
-                    (unit_sell_value(item, level).map_or_else(|| "-".to_owned(), fmt_price), sell_price_tone(item, level))
+                    (unit_sell_value(item, terms).map_or_else(|| "-".to_owned(), fmt_price), sell_price_tone(item, terms))
                 } else {
-                    let s = unit_sell_value(item, level).map_or_else(|| "-".to_owned(), fmt_price);
-                    let bv = unit_buy_value(item, level).map_or_else(|| "-".to_owned(), fmt_price);
-                    (format!("{s}/{bv}"), sell_price_tone(item, level))
+                    let s = unit_sell_value(item, terms).map_or_else(|| "-".to_owned(), fmt_price);
+                    let bv = unit_buy_value(item, terms).map_or_else(|| "-".to_owned(), fmt_price);
+                    (format!("{s}/{bv}"), sell_price_tone(item, terms))
                 };
-                let tip = Some(item_tip(item, level, &talker, true, *col, *trd));
+                let tip = Some(item_tip(item, terms, &talker, true, *col, *trd));
                 b.act(
                     Row::Trade {
                         icon,
@@ -370,7 +373,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 if car.kind.accepts_prisoners() {
                     b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_prisoners")));
                     for (pid, name, pkind) in prisoners {
-                        let price = prisoner_sell_price(pkind, level);
+                        let price = prisoner_sell_price(pkind, terms);
                         let qty = if camp.rt.trade.cart.sell_prisoners.contains(&pid) { -1 } else { 0 };
                         let tip = Some(lit(format!("Prisoner: sell for {price} silver\nSelling a prisoner causes a colony mood penalty")));
                         b.act(
@@ -401,7 +404,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                 if car.kind.accepts_animals() {
                     b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_animals")));
                     for a in animals {
-                        let price = animal_sell_price(&a.kind, level);
+                        let price = animal_sell_price(&a.kind, terms);
                         let qty = if camp.rt.trade.cart.sell_animals.contains(&a.uuid) { -1 } else { 0 };
                         let label = animal_label(&a.name, &a.kind);
                         let tip = Some(lit(format!("Tamed animal: sell for {price} silver")));
@@ -430,7 +433,7 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             if !rejected_items.is_empty() || !rejected_prisoners.is_empty() || !rejected_animals.is_empty() {
                 b.push(Row::Header(Txt::key("ui.foundry_settlements.trade_not_accepted")));
                 for (item, col) in rejected_items {
-                    let tip = Some(item_tip(&item, level, &talker, false, col, 0));
+                    let tip = Some(item_tip(&item, terms, &talker, false, col, 0));
                     b.push(Row::Trade {
                         icon: item.clone(),
                         title: lit(item_name(&item)),
