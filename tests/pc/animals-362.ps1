@@ -397,6 +397,8 @@ if ($part -eq '2') {
             $checks['362 no new shear job while the sheep is bare'] = $quiet
         }
         $eggs = Chest-Count 'egg'
+        # A free chicken slips out when the handler holds the gate; an egg laid outside the pen is not the colony's.
+        Cmd 'tp @e[tag=t_chick,limit=1] -13 100 0' | Out-Null
         Cmd 'data merge entity @e[tag=t_chick,limit=1] {EggLayTime:20}' | Out-Null
         $checks['362 the handler collects a fresh egg with hauling off'] = Wait-Until { (Chest-Count 'egg') -gt $eggs } 1200 40
         if (-not $checks['362 the handler collects a fresh egg with hauling off']) {
