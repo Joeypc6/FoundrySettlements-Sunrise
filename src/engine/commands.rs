@@ -983,6 +983,7 @@ fn debug_hitboxes(host: &mut dyn ServerHost, source: &CommandSource, on: Option<
 }
 
 /// `foundry debug ai [on|off]` (#680): the behaviour counters' table, or turns them on (from zero) or off.
+/// `foundry debug ai breaches` lists who broke a limit and what they were doing.
 fn debug_ai(host: &mut dyn ServerHost, source: &CommandSource, on: Option<bool>) -> Answer {
     with_view(host, source, move |camp, _| match on {
         Some(true) => {
@@ -3529,6 +3530,7 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug ai", 2).executes(|host, source, _| debug_ai(host, source, None)),
         Command::op("foundry debug ai on", 2).executes(|host, source, _| debug_ai(host, source, Some(true))),
         Command::op("foundry debug ai off", 2).executes(|host, source, _| debug_ai(host, source, Some(false))),
+        Command::op("foundry debug ai breaches", 2).executes(|host, source, _| with_view(host, source, |camp, _| camp.ai_breaches().iter().map(text).collect())),
         Command::op("foundry debug power", 2).executes(|host, _source, _| debug_power(host)),
         Command::op("foundry debug light", 2).executes(|host, source, _| debug_light(host, source)),
         Command::op("foundry debug days <days:integer(1,80)>", 2).executes(|host, source, cmd| debug_days(host, source, int(cmd, "days").unwrap_or(1))),
