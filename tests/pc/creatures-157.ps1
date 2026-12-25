@@ -78,9 +78,9 @@ foreach ($rule in 'animal_downed_seconds 300', 'animal_death_down_percent 0', 'a
 Cmd "setblock $chest minecraft:chest" | Out-Null
 Cmd "item replace block $chest container.0 with minecraft:spider_eye 32" | Out-Null
 Say "foundry zone stockpile $chest $chest" | Out-Null
-# A fenced pasture with a three-wide gate, for the elephant.
+# A fenced pasture with a five-gate gateway: the elephant is four blocks wide.
 foreach ($wall in '-22 100 -8 -11 100 -8', '-22 100 4 -11 100 4', '-22 100 -7 -22 100 3', '-11 100 -7 -11 100 3') { Cmd "fill $wall minecraft:oak_fence" | Out-Null }
-Cmd 'fill -11 100 -3 -11 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
+Cmd 'fill -11 100 -4 -11 100 0 minecraft:oak_fence_gate[facing=east]' | Out-Null
 Say 'foundry zone pasture -21 100 -7 -12 100 3' | Out-Null
 $uuid = Text 'data get entity @s UUID'
 if ($uuid -notmatch '\[I;\s*([-\d,\s]+)\]') { throw "No player UUID: $uuid" }
