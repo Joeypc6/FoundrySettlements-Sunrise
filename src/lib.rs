@@ -236,6 +236,7 @@ impl Hooks for Mod {
         if matches!(event.cause, TagsUpdateCause::ServerDataLoad { .. }) {
             engine::recipes::invalidate();
             engine::animals::tame::forget_own_kinds();
+            engine::filth::forget_species();
         }
     }
 

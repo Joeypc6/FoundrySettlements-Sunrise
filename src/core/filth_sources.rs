@@ -5,7 +5,8 @@ use super::camp::Camp;
 use super::filth::{Kind, NEAR, Pending};
 use super::jobs::JobKey;
 use super::{BlockView, ColonistId, Pos, Vec3, World, corpses, short};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::RwLock;
 
 /// A colonist's feet are looked at this often at most, each on its own tick.
 pub const SAMPLE_EVERY: u64 = 10;
@@ -67,8 +68,65 @@ fn natural(id: &str) -> bool {
     pickup(id).is_some() || matches!(id.strip_prefix("minecraft:"), Some("stone" | "granite" | "diorite" | "andesite" | "deepslate" | "tuff" | "netherrack" | "sandstone" | "snow"))
 }
 
+/// What a mod's kind leaves where it bleeds and in a pen.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ModSpecies {
+    pub blood: Option<Kind>,
+    pub pen_rate: f32,
+}
+
+/// The traits of a mod's kind that decide its [`ModSpecies`].
+#[derive(Clone, Copy, Debug)]
+pub struct SpeciesTraits<'a> {
+    /// The health body plan id.
+    pub body: &'a str,
+    /// Monster, creature or axolotl spawn group.
+    pub flesh_group: bool,
+    pub skeleton: bool,
+    pub arthropod: bool,
+    pub mechanical: bool,
+    pub pen: bool,
+    pub body_size: f32,
+}
+
+pub fn mod_species(t: SpeciesTraits) -> ModSpecies {
+    let pen_rate = match t.body_size {
+        _ if !t.pen => 0.0,
+        s if s >= 2.0 => 8.0,
+        s if s >= 0.5 => 5.0,
+        _ => 2.0,
+    };
+    let blood = match t.body {
+        _ if !t.flesh_group || t.skeleton || t.mechanical => None,
+        super::health::GOLEM | super::health::FISH => None,
+        super::health::SLIME => Some(Kind::Slime),
+        super::health::INSECT => Some(Kind::InsectBlood),
+        _ if t.arthropod => Some(Kind::InsectBlood),
+        _ => Some(Kind::Blood),
+    };
+    ModSpecies { blood, pen_rate }
+}
+
+/// Filled by the engine from the loaded kinds' traits; vanilla kinds are never in it.
+static MOD_SPECIES: RwLock<BTreeMap<String, ModSpecies>> = RwLock::new(BTreeMap::new());
+
+pub fn note_species(kind: &str, species: ModSpecies) {
+    MOD_SPECIES.write().unwrap_or_else(|e| e.into_inner()).insert(kind.to_owned(), species);
+}
+
+pub fn forget_species() {
+    MOD_SPECIES.write().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+fn species(kind: &str) -> Option<ModSpecies> {
+    MOD_SPECIES.read().unwrap_or_else(|e| e.into_inner()).get(kind).copied()
+}
+
 /// Levels of filth a farm animal of `kind` leaves in a day on a built floor.
 pub fn animal_rate(kind: &str) -> f32 {
+    if let Some(mod_kind) = species(kind) {
+        return mod_kind.pen_rate;
+    }
     match short(kind) {
         "cow" | "mooshroom" | "horse" | "donkey" | "mule" => 8.0,
         "pig" | "sheep" | "goat" => 5.0,
@@ -123,7 +181,8 @@ pub fn combat_bleeds(kind: &str) -> bool {
 
 /// What a death of a `kind` leaves. Colonists and raiders have their own rules; skeletons and creepers none.
 pub fn death_filth(kind: &str) -> Option<(Kind, u8)> {
-    let filth = match kind.strip_prefix("minecraft:")? {
+    let Some(vanilla) = kind.strip_prefix("minecraft:") else { return species(kind)?.blood.map(|filth| (filth, 2)) };
+    let filth = match vanilla {
         "spider" | "cave_spider" | "silverfish" | "endermite" | "bee" => Kind::InsectBlood,
         "slime" | "magma_cube" => Kind::Slime,
         "zombie" | "husk" | "drowned" | "zombie_villager" | "zombified_piglin" | "zoglin" | "giant" | "piglin" | "piglin_brute" | "pillager" | "vindicator" | "evoker" | "illusioner" | "witch" => Kind::Blood,
