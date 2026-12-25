@@ -6,6 +6,40 @@ use std::sync::Mutex;
 const MAX_QUEUED: usize = 32;
 
 static FUNCTIONS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static PLACEMENTS: Mutex<Vec<(String, [i32; 3])>> = Mutex::new(Vec::new());
+static PLACED: Mutex<Vec<([i32; 3], bool)>> = Mutex::new(Vec::new());
+
+/// Queues a template for `run_queued_placements`: Sunrise refuses a placement from a level tick listener.
+pub fn queue_place(id: &str, at: [i32; 3]) -> bool {
+    let mut q = PLACEMENTS.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_resource_id(id) || q.len() >= MAX_QUEUED {
+        return false;
+    }
+    q.push((id.to_owned(), at));
+    true
+}
+
+/// Places the queued templates; call from the server tick, outside every level tick.
+pub fn run_queued_placements(host: &mut dyn ServerHost, level: LevelRef) {
+    let queued = std::mem::take(&mut *PLACEMENTS.lock().unwrap_or_else(|e| e.into_inner()));
+    for (id, at) in queued {
+        let placed = place(host, level, &id, at);
+        PLACED.lock().unwrap_or_else(|e| e.into_inner()).push((at, placed));
+    }
+}
+
+/// The outcome of the queued placement at `at`, handed out once.
+pub fn take_result(at: [i32; 3]) -> Option<bool> {
+    let mut done = PLACED.lock().unwrap_or_else(|e| e.into_inner());
+    let i = done.iter().position(|&(p, _)| p == at)?;
+    Some(done.remove(i).1)
+}
+
+/// Drops the closing world's placements.
+pub fn reset() {
+    PLACEMENTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    PLACED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
 
 /// Queues one datapack function id; the colony state is held while an event runs, so it runs on the next level tick.
 pub fn queue_function(id: &str) -> bool {
@@ -75,7 +109,7 @@ pub fn volume_empty(host: &dyn ServerHost, level: LevelRef, at: [i32; 3], size: 
     true
 }
 
-pub fn place(host: &mut dyn ServerHost, level: LevelRef, id: &str, at: [i32; 3]) -> bool {
+fn place(host: &mut dyn ServerHost, level: LevelRef, id: &str, at: [i32; 3]) -> bool {
     is_resource_id(id)
         && level
             .place_template(

@@ -855,6 +855,13 @@ fn end_day(host: &mut dyn ServerHost, state: &mut state::State, camps: &[(f64, u
     }
 }
 
+/// Places the event structures the level tick queued.
+pub fn place_event_structures(host: &mut dyn ServerHost) {
+    if let Some(level) = host.level(DIMENSION) {
+        event_structures::run_queued_placements(host, level);
+    }
+}
+
 /// After the level's entities ran: a villager brain (ShowTradesToPlayer, in `Step::Entities`) may have emptied a
 /// colonist's main hand since `level_tick` kept the hands, so the tool is put back before the tick ends.
 pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {

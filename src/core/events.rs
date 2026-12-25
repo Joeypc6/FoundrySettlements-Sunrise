@@ -751,6 +751,7 @@ impl Camp {
         self.cardiac_pass(w, now);
         super::peace_talks::expire(self, now);
         super::faction_demand::step(self, w, now);
+        self.pending_structures_step(w, now);
         self.bandit_camp_step(w, now);
         self.war_machine_step(w, now);
         self.siege_camp_step(w, now);
@@ -1026,7 +1027,7 @@ impl Camp {
                 use super::event_structures as es;
                 let center = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
                 let (lo, hi) = (min_distance.unwrap_or(es::DEFAULT_MIN_DISTANCE), max_distance.unwrap_or(es::DEFAULT_MAX_DISTANCE));
-                self.place_event_structure(w, center, template, lo, hi, seed).is_some()
+                self.place_event_structure(w, now, center, template, lo, hi, seed, super::event_structures::Then::Nothing)
             }
             EffectStep::CurseStone {} => self.open_curse_stone(w, now, at, seed),
             EffectStep::BanditCamp {} => {
@@ -1054,7 +1055,7 @@ impl Camp {
                 opened
             }
             EffectStep::FieldFortress {} => {
-                let opened = self.open_field_fortress(w, at, seed);
+                let opened = self.open_field_fortress(w, now, at, seed);
                 // No room: cool down, or the scheduler retries this event every pass.
                 if !opened && self.trade.events.fortress.is_none() {
                     self.trade.events.last.insert(def.id.clone(), now);
@@ -1309,23 +1310,53 @@ impl Camp {
         }
     }
 
-    /// Places `template` on free ground in the claim around `center`; its corner and size.
-    pub(super) fn place_event_structure(&mut self, w: &mut dyn World, center: Pos, template: &str, lo: u32, hi: u32, seed: u64) -> Option<(Pos, Pos)> {
+    /// Places `template` on free ground in the claim around `center` and sets `then` up, at once or after the server tick has placed it.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn place_event_structure(&mut self, w: &mut dyn World, now: u64, center: Pos, template: &str, lo: u32, hi: u32, seed: u64, then: super::event_structures::Then) -> bool {
         use super::event_structures as es;
         let protected = es::protected_boxes(self);
         for n in 0..es::ATTEMPTS {
             let col = es::candidate(center, lo, hi, seed, n);
             let Some(spot) = super::traders::ground(w, col[0], col[2], center[1]) else { continue };
-            let size = w.event_structure_size(template, spot)?;
+            let Some(size) = w.event_structure_size(template, spot) else { return false };
             if es::in_claim(self, spot, size)
                 && es::safe_volume(spot, size, center, hi as i32 + size[0].max(size[2]), &protected, |_| true)
                 && w.event_volume_empty(spot, size)
             {
-                return w.event_place_structure(template, spot).then_some((spot, size));
+                return match w.event_place_structure(template, spot) {
+                    Some(true) => self.finish_structure(w, now, then, spot, size),
+                    Some(false) => false,
+                    None => {
+                        self.rt.trade.structures.push(es::Pending { then, spot, size });
+                        true
+                    }
+                };
             }
         }
         log::warn!("Foundry Settlements: no free spot in the claim for event structure '{template}'");
-        None
+        false
+    }
+
+    fn finish_structure(&mut self, w: &mut dyn World, now: u64, then: super::event_structures::Then, spot: Pos, size: Pos) -> bool {
+        use super::event_structures::Then;
+        match then {
+            Then::Nothing => true,
+            Then::BanditCamp => self.raise_bandit_camp(w, now, spot, size),
+            Then::SiegeCamp(faction) => self.raise_siege_camp(w, now, faction, spot, size),
+            Then::Fortress(faction) => self.raise_field_fortress(w, faction, spot, size),
+        }
+    }
+
+    fn pending_structures_step(&mut self, w: &mut dyn World, now: u64) {
+        for p in std::mem::take(&mut self.rt.trade.structures) {
+            match w.event_structure_result(p.spot) {
+                None => self.rt.trade.structures.push(p),
+                Some(true) => {
+                    self.finish_structure(w, now, p.then, p.spot, p.size);
+                }
+                Some(false) => {}
+            }
+        }
     }
 
     /// Starts an event. False when there was no place to spawn (it is tried again at the next pass).

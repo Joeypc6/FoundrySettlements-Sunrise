@@ -1,6 +1,7 @@
 //! EV26/EV27 (#459, #460): an enemy field fortress drops in, fights while powered and stays until every part is out.
 
 use super::camp::Camp;
+use super::event_structures::Then;
 use super::event_registry::MobDisposition;
 use super::events::EventMarker;
 use super::factions::FactionKind;
@@ -146,24 +147,22 @@ impl Camp {
     pub(super) fn open_field_fortress(
         &mut self,
         w: &mut dyn World,
+        now: u64,
         at: Option<Pos>,
         seed: u64,
     ) -> bool {
-        if self.trade.events.fortress.is_some() {
+        if self.trade.events.fortress.is_some()
+            || self.rt.trade.structures.iter().any(|p| matches!(p.then, Then::Fortress(_)))
+        {
             return false;
         }
         let faction = STYLES[(roll(seed ^ 0xF047) % STYLES.len() as u64) as usize];
         let center = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
-        let Some((spot, size)) = self.place_event_structure(
-            w,
-            center,
-            &template(faction),
-            MIN_DISTANCE,
-            MAX_DISTANCE,
-            seed,
-        ) else {
-            return false;
-        };
+        self.place_event_structure(w, now, center, &template(faction), MIN_DISTANCE, MAX_DISTANCE, seed, Then::Fortress(faction))
+    }
+
+    /// Records the parts of the fortress that stands at `spot` and marks it.
+    pub(super) fn raise_field_fortress(&mut self, w: &mut dyn World, faction: FactionKind, spot: Pos, size: Pos) -> bool {
         let mut parts = Vec::new();
         for x in spot[0]..spot[0] + size[0] {
             for y in spot[1]..spot[1] + size[1] {
