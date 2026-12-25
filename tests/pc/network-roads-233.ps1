@@ -34,13 +34,13 @@ function In-Chest([string] $item) {
     }
     $sum
 }
-# Ticks until `done`, asked every 100 ticks under tick sprint; false past the limit or the run's deadline.
+# Sprints about `limit` server ticks, asking `done` once a second (the client does not sprint); false past that or the deadline.
 function Sprint-Until([scriptblock] $done, [int] $limit) {
     Cmd "tick sprint $($limit + 400)" | Out-Null
     $ok = $false
-    for ($spent = 0; $spent -lt $limit -and (Get-Date) -lt $deadline; $spent += 100) {
+    for ($spent = 0; $spent -lt $limit -and (Get-Date) -lt $deadline; $spent += 200) {
         if (& $done) { $ok = $true; break }
-        Ctl wait 100 | Out-Null
+        Ctl wait 20 | Out-Null
     }
     Try-Cmd 'tick sprint stop'
     $ok
@@ -95,7 +95,9 @@ if ($part -eq 'roads') {
         $checks['5 one message when the cable ran out'] = $told -and $count -eq 1
         foreach ($slot in 5..8) { Cmd "item replace block 8 100 -8 container.$slot with $cable 64" | Out-Null }
         $ends = @($at.Values | ForEach-Object { , @($_[0], ($_[1] - 1), $_[2]) })
-        $laid = Sprint-Until { @($ends | Where-Object { -not (Cable-At $_) }).Count -eq 0 } 9000
+        $laid = Sprint-Until { @($ends | Where-Object { -not (Cable-At $_) }).Count -eq 0 } 40000
+        Note (Say 'foundry roster')
+        Note "cables left in the chest: $(In-Chest $cable)"
         # The rest of the run may still be going in.
         Sprint-Until { $false } 1200 | Out-Null
         foreach ($hut in $at.Keys) { Note "$hut end cabled: $(Cable-At @($at[$hut][0], ($at[$hut][1] - 1), $at[$hut][2]))" }

@@ -115,8 +115,10 @@ function Build-Huts([scriptblock] $stock = {}) {
     Say "foundry hire $name build" | Out-Null
     Say "foundry needs $name 100 100" | Out-Null
 
-    # Step 4: the builder sets one terminal in each of the other huts.
+    # Step 4: the builder sets one terminal in each of the other huts. The road parts sprint: cabling takes long.
+    if ($part) { Try-Cmd 'tick sprint 4000' }
     while (@($huts.Values | Where-Object { Terminal-In $_[0] $_[1] }).Count -lt 4 -and (Get-Date) -lt $deadline.AddSeconds(-150)) { Ctl wait 40 | Out-Null }
+    if ($part) { Try-Cmd 'tick sprint stop' }
     $at = @{}
     foreach ($hut in $huts.GetEnumerator()) { $at[$hut.Key] = Terminal-In $hut.Value[0] $hut.Value[1] }
     foreach ($other in $at.Keys) { Note "$other terminal at $($at[$other] -join ' ')" }
