@@ -21,7 +21,7 @@ also needs Powah.
 | `power-432.ps1` | grid, overvoltage, amps, cut cable and repair (#432) |
 | `events-438.ps1` | a good, a bad and a weather event and the Events tab (#438) |
 | `events-174.ps1` | the 18 medium events, each effect read from the world or the save; `EVENTS174_PART` 1-3 (#174) |
-| `events-175.ps1` | war machine, field fortress, siege camp, curse stone, sealed crypt, politics, narrator styles, caravan ambush; `EVENTS175_PART` 1-3 (#175) |
+| `events-175.ps1` | war machine, field fortress, siege camp, curse stone, sealed crypt, politics, narrator styles, caravan ambush; `EVENTS175_PART` 1-4 (#175) |
 | `infest-51.ps1` | a hive in a dark cave, its insects, jelly and spread, the window and map, guards clearing it; `INFEST51_PART` 1-2, Frontier and Jade as extra mods (#51) |
 | `caravans-86.ps1` | a trip alone with its report, a rescue, a led trip, a trading caravan; `CARAVANS86_PART` 1-3 (#86) |
 | `weapons-237.ps1` | a steel axe's cuts and bruises on an armoured raider, a smith's weapon in a guard's hand, a fletcher's bow in a hunter's (#237, #497) |
