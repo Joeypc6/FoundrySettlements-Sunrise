@@ -108,6 +108,17 @@ pub(super) fn note_met(entity: &str, who: u128, health: f32, usual: bool) -> boo
     before != met.health()
 }
 
+/// Whether a mob's health tells that of its kind. A name may mark a boss, but a pet is named by its owner:
+/// after a restart named pets can be the only ones of their kind around.
+pub(super) fn speaks_for_kind(baby: bool, named: bool, tamed: bool) -> bool {
+    !baby && (!named || tamed)
+}
+
+/// The world closes: another one may hold other mods' numbers.
+pub fn reset() {
+    MET.write().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 /// A mob joins a level: learns the health of a mod's type that has no attribute row.
 pub fn meet(host: &mut dyn ServerHost, mob: EntityRef, entity: &str) {
     if !crate::core::animals::data::is_mod_kind(entity) || row_health(&*host, entity).is_some() {
@@ -119,7 +130,8 @@ pub fn meet(host: &mut dyn ServerHost, mob: EntityRef, entity: &str) {
     let Some(living) = host.living(mob) else { return };
     let base = living.attribute_base(&*host, "minecraft:max_health").map(|v| v as f32);
     let health = base.or_else(|| living.max_health(&*host));
-    let usual = living.baby(&*host) != Some(true) && !matches!(mob.custom_name(&*host), Ok(Some(_)));
+    let tamed = mob.tags(&*host).is_some_and(|tags| tags.contains(crate::core::animals::TAG_TAMED));
+    let usual = speaks_for_kind(living.baby(&*host) == Some(true), matches!(mob.custom_name(&*host), Ok(Some(_))), tamed);
     let (Some(health), Some(who)) = (health, mob.uuid(host)) else { return };
     if note_met(entity, who, health, usual) {
         // Both were filled without this health.

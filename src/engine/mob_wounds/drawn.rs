@@ -101,6 +101,462 @@ fn spot_on(code: usize, found: bool, foot: bool, cube: &Cube) -> (Spot, Option<L
     (spot, if found { limb_of(part, cube) } else { None })
 }
 
+/// The most texels of a face that are looked at each way, and how far off a box still covers one.
+const CELLS: usize = 128;
+const SIGHT: f32 = 3.0;
+
+/// Where a mark sits on a kind, chosen once.
+#[derive(Clone, Debug)]
+struct Fixed {
+    solid: usize,
+    cube: Cube,
+    spot: Spot,
+    limb: Option<Limb>,
+    at: Placement,
+    /// What a bandage goes round where the part is more than one box.
+    round: Option<Cube>,
+}
+
+/// A face of one box of a part, and which of its texels no other box covers.
+#[derive(Clone, Debug)]
+struct Side {
+    solid: usize,
+    normal: [f32; 3],
+    grid: Grid,
+    cells: [usize; 2],
+    open: Vec<bool>,
+}
+
+impl Side {
+    /// The share of a rectangle that is open, as far as it lies on the face.
+    fn share(&self, [x, y, w, h]: [f32; 4]) -> f32 {
+        let span = |from: f32, long: f32, size: f32| {
+            let (from, to) = (from.max(0.0) + 0.01, (from + long).min(size) - 0.01);
+            (to > from).then(|| from as usize..=to as usize)
+        };
+        let [wide, high] = self.grid.size;
+        let (Some(columns), Some(rows)) = (span(x, w, wide), span(y, h, high)) else {
+            return 0.0;
+        };
+        let [across, down] = self.cells;
+        let (mut open, mut all) = (0, 0);
+        for row in rows {
+            for column in columns.clone() {
+                all += 1;
+                let seen = column < across && row < down && self.open[row * across + column];
+                open += usize::from(seen);
+            }
+        }
+        open as f32 / all as f32
+    }
+
+    /// Whether all of a mark shows; `whole`, also its blood and what is round it.
+    fn holds(&self, at: &Placement, limb: bool, whole: bool) -> bool {
+        use wound_layers::Shape::{Halo, Run};
+        let more = [Halo, Run]
+            .map(|shape| shape.frame(at.size))
+            .map(|(from, size)| [at.at[0] + from[0], at.at[1] + from[1], size[0], size[1]]);
+        self.share(at.canvas(limb)) > 0.999
+            && (!whole || more.into_iter().all(|rect| self.share(rect) > 0.999))
+    }
+}
+
+/// The boxes of a kind at rest, and each as marks see it; `None` when it cannot be found again.
+#[derive(Clone, Debug, Default)]
+struct Frames {
+    solids: Vec<Solid>,
+    cubes: Vec<Option<Cube>>,
+    build: Option<Build>,
+    /// By box, whether it is the trunk, and whether it is marked as a limb.
+    sides: HashMap<(usize, bool, bool), Vec<Side>>,
+}
+
+/// Where a point of a box's cube is on the body.
+fn on_body(solid: &Solid, cube: &Cube, p: [f32; 3]) -> [f32; 3] {
+    let mut at = solid.at;
+    for k in 0..3 {
+        let (size, off) = (
+            cube.max[k] - cube.min[k],
+            p[k] - (cube.min[k] + cube.max[k]) / 2.0,
+        );
+        let by = if size > 1e-3 && solid.half[k] > 1e-5 {
+            off * 2.0 * solid.half[k] / size
+        } else {
+            off / 16.0
+        };
+        for (i, v) in at.iter_mut().enumerate() {
+            *v += solid.axes[k][i] * by;
+        }
+    }
+    at
+}
+
+impl Frames {
+    fn cube(&self, solid: usize) -> Option<&Cube> {
+        self.cubes.get(solid)?.as_ref()
+    }
+
+    /// Which texels of a face are open, all over each of them.
+    fn side(&self, solid: usize, (normal, grid): ([f32; 3], Grid)) -> Option<Side> {
+        let (own, cube) = (self.solids.get(solid)?, self.cube(solid)?);
+        let texel = (0..3)
+            .map(|k| 2.0 * own.half[k] / (cube.max[k] - cube.min[k]).max(1e-3))
+            .fold(0.0, f32::max);
+        let near: Vec<&Solid> = self
+            .solids
+            .iter()
+            .enumerate()
+            .take(MAX_BOXES)
+            .filter(|(i, s)| *i != solid && s.sunk(own, -1.1 * SIGHT * texel))
+            .map(|(_, s)| s)
+            .collect();
+        let cells = grid.size.map(|s| (s.ceil() as usize).clamp(1, CELLS));
+        let clear = |p: [f32; 2]| {
+            let p: [f32; 2] = std::array::from_fn(|i| p[i].min(grid.size[i] - 0.02));
+            let [from, to] =
+                [OFFSET / 2.0, SIGHT].map(|lift| on_body(own, cube, grid.point(p, lift)));
+            !near.iter().any(|s| s.crosses(from, to))
+        };
+        let open = (0..cells[0] * cells[1])
+            .map(|n| {
+                let at = [(n % cells[0]) as f32, (n / cells[0]) as f32];
+                [
+                    [0.5, 0.5],
+                    [0.02, 0.02],
+                    [0.98, 0.02],
+                    [0.02, 0.98],
+                    [0.98, 0.98],
+                ]
+                .iter()
+                .all(|by| clear([at[0] + by[0], at[1] + by[1]]))
+            })
+            .collect();
+        Some(Side {
+            solid,
+            normal,
+            grid,
+            cells,
+            open,
+        })
+    }
+
+    /// Where a mark of the part `code` sits; first its own place, then one on each further box that frost lies on.
+    fn fix(&mut self, code: usize, host: mob_shapes::Host, plain: bool, seed: u8) -> Vec<Fixed> {
+        let settled = |cube: &Cube| {
+            let (spot, limb) = spot_on(code, host.found, host.foot, cube);
+            if plain {
+                (Spot::Any, None)
+            } else {
+                (spot, limb)
+            }
+        };
+        let trunk = plain || !host.found || PARTS[code].0 == "torso";
+        let stack = self
+            .build
+            .as_ref()
+            .and_then(|b| b.stack(&self.solids, host.solid, trunk));
+        if let Some(stack) = stack {
+            let found = self.outermost(code, host.solid, &stack, trunk, seed, settled);
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        let Some(cube) = self.cube(host.solid) else {
+            return Vec::new();
+        };
+        let (spot, limb) = settled(cube);
+        place(cube, code, spot, limb, false, seed)
+            .map(|at| Fixed {
+                solid: host.solid,
+                cube: cube.clone(),
+                spot,
+                limb,
+                at,
+                round: None,
+            })
+            .into_iter()
+            .collect()
+    }
+
+    fn outermost(
+        &mut self,
+        code: usize,
+        host: usize,
+        stack: &mob_shapes::Stack,
+        trunk: bool,
+        seed: u8,
+        settled: impl Fn(&Cube) -> (Spot, Option<Limb>),
+    ) -> Vec<Fixed> {
+        let limbed = self.cube(host).is_some_and(|c| settled(c).1.is_some());
+        let key = (host, trunk, limbed);
+        if !self.sides.contains_key(&key) {
+            let frames = &*self;
+            let faces = stack.boxes.iter().filter_map(|&i| {
+                let cube = frames.cube(i)?;
+                let of = faces(cube, settled(cube).1).into_iter();
+                Some(of.filter_map(move |face| frames.side(i, face)))
+            });
+            let sides = faces.flatten().collect();
+            self.sides.insert(key, sides);
+        }
+        let sides = &self.sides[&key];
+        let Some((spot, _)) = self.cube(host).map(&settled) else {
+            return Vec::new();
+        };
+        let fixed = |side: &Side, at: Placement| {
+            let cube = self.cube(side.solid)?.clone();
+            let (spot, limb) = settled(&cube);
+            Some(Fixed {
+                solid: side.solid,
+                cube,
+                spot,
+                limb,
+                at,
+                round: None,
+            })
+        };
+        if let Spot::Front(across, down) = spot {
+            let found = self.ahead(sides, across, down);
+            let first = found.and_then(|(side, at)| fixed(side, at));
+            return first
+                .map(|f| self.wrapped(f, stack, code))
+                .into_iter()
+                .collect();
+        }
+        let largest = match (spot, PARTS[code].0) {
+            (Spot::Any, "torso" | "thorax") => Size::Large,
+            (Spot::Any, _) => Size::Small,
+            _ => Size::Tiny,
+        };
+        let limb_on = |side: &Side| self.cube(side.solid).and_then(|c| settled(c).1);
+        let shown: Vec<&Side> = sides
+            .iter()
+            .filter(|s| shows(s.normal, &s.grid, limb_on(s)))
+            .collect();
+        // The rows of a limb that its body or another box hides all round.
+        let hidden = |solid: usize| {
+            let own = || shown.iter().filter(|s| s.solid == solid);
+            let height = own().map(|s| s.grid.size[1] as usize).min().unwrap_or(0);
+            let seen =
+                |row: &usize| own().any(|s| s.share([0.0, *row as f32, s.grid.size[0], 1.0]) > 0.5);
+            (0..height).find(seen).unwrap_or(0) as f32
+        };
+        let room = |side: &Side, size: Size| {
+            let (limb, [wide, high]) = (limb_on(side).is_some(), side.grid.size);
+            let under = if limb { hidden(side.solid) } else { 0.0 };
+            let [top, bottom] = rows(spot, limb, false, high, under);
+            let area = [0.0, top, wide, bottom - top];
+            let size = size.fitting([area[2], area[3]]);
+            Room::new(0, side.grid, size, area, spot == Spot::Tip, false)
+        };
+        let sizes = || {
+            [Size::Large, Size::Small, Size::Tiny]
+                .into_iter()
+                .filter(|s| *s as u8 <= largest as u8)
+        };
+        // A face too narrow for a mark and its blood takes one only where no face is wide enough.
+        let mut open: Vec<(&Side, Placement)> = Vec::new();
+        for whole in [true, false] {
+            if !open.is_empty() {
+                break;
+            }
+            for side in &shown {
+                let limb = limb_on(side).is_some();
+                let places = |size: Size| {
+                    let room = room(side, size);
+                    let all = (0..room.total).map(|n| room.at(n));
+                    all.filter(|at| side.holds(at, limb, whole))
+                        .collect::<Vec<_>>()
+                };
+                let found = sizes().map(places).find(|found| !found.is_empty());
+                open.extend(found.into_iter().flatten().map(|at| (*side, at)));
+            }
+        }
+        let chosen = if open.is_empty() {
+            let all = shown.iter().flat_map(|side| {
+                let (room, limb) = (room(side, Size::Tiny), limb_on(side).is_some());
+                (0..room.total).map(move |n| {
+                    let at = room.at(n);
+                    (side.share(at.canvas(limb)), *side, at)
+                })
+            });
+            all.max_by(|a, b| a.0.total_cmp(&b.0))
+                .filter(|best| best.0 > 0.0)
+                .map(|(_, side, at)| (side, at))
+        } else {
+            Some(open[pick(open.len(), seed, code as u8)])
+        };
+        let Some(first) = chosen.and_then(|(side, at)| fixed(side, at)) else {
+            return Vec::new();
+        };
+        let mut rest: Vec<Fixed> = Vec::new();
+        for side in &shown {
+            if side.solid != first.solid && !rest.iter().any(|f| f.solid == side.solid) {
+                let room = room(side, Size::Tiny);
+                rest.extend((room.total > 0).then(|| fixed(side, room.at(0))).flatten());
+            }
+        }
+        let mut all = vec![self.wrapped(first, stack, code)];
+        all.extend(rest);
+        all
+    }
+
+    /// The open place on what looks ahead that is nearest to where the part's own box has an eye, an ear or a mouth.
+    fn ahead<'a>(
+        &self,
+        sides: &'a [Side],
+        across: f32,
+        down: f32,
+    ) -> Option<(&'a Side, Placement)> {
+        let mut fronts: Vec<&Side> = Vec::new();
+        for side in sides {
+            match fronts.iter_mut().find(|f| f.solid == side.solid) {
+                Some(front) if side.normal[2] < front.normal[2] => *front = side,
+                Some(_) => {}
+                None => fronts.push(side),
+            }
+        }
+        let [w, h] = Size::Tiny.canvas();
+        let room = |side: &Side| {
+            let [wide, high] = side.grid.size;
+            [(wide - w).max(0.0), (high - h).max(0.0)]
+        };
+        let middle = |side: &Side, [x, y]: [f32; 2]| {
+            let p = side.grid.point([x + w / 2.0, y + h / 2.0], 0.0);
+            Some(on_body(
+                self.solids.get(side.solid)?,
+                self.cube(side.solid)?,
+                p,
+            ))
+        };
+        let own = fronts.first()?;
+        let [wide, high] = room(own);
+        let aim = [(across * wide + 1e-3).floor(), (down * high + 1e-3).floor()];
+        let aim = middle(own, aim)?;
+        let mut best: Option<(bool, f32, &Side, [f32; 2])> = None;
+        for side in fronts {
+            let [columns, rows] = room(side).map(|span| (span as usize).min(CELLS));
+            for n in 0..(columns + 1) * (rows + 1) {
+                let at = [(n % (columns + 1)) as f32, (n / (columns + 1)) as f32];
+                let share = side.share([at[0], at[1], w, h]);
+                if share < ENOUGH {
+                    continue;
+                }
+                let Some(p) = middle(side, at) else { continue };
+                let (part, far) = (share < 0.999, (p[0] - aim[0]).hypot(p[1] - aim[1]));
+                let better = best
+                    .as_ref()
+                    .is_none_or(|b| (part, far + 1e-4) < (b.0, b.1));
+                if better {
+                    best = Some((part, far, side, at));
+                }
+            }
+        }
+        best.map(|(_, _, side, [x, y])| {
+            let [wide, high] = side.grid.size;
+            let area = [x, y, w.min(wide - x), h.min(high - y)];
+            let at = Placement {
+                nth: 0,
+                grid: side.grid,
+                at: [x, y],
+                size: Size::Tiny,
+                area,
+                mirror: false,
+                only: false,
+            };
+            (side, at)
+        })
+    }
+
+    /// Lays its bandage round all of the part at that height.
+    fn wrapped(&self, mut fixed: Fixed, stack: &mob_shapes::Stack, code: usize) -> Fixed {
+        let Some(frame) = self.solids.get(fixed.solid) else {
+            return fixed;
+        };
+        let own = &fixed.cube;
+        let texels: [f32; 3] = std::array::from_fn(|k| {
+            (own.max[k] - own.min[k]).max(1e-3) / (2.0 * frame.half[k]).max(1e-5)
+        });
+        let middle: [f32; 3] = std::array::from_fn(|k| (own.min[k] + own.max[k]) / 2.0);
+        let bounds = |slab: Option<(usize, [f32; 2])>| {
+            let found = stack.round.iter().filter_map(|&i| {
+                let ends = self.solids.get(i)?.extent(frame, slab)?;
+                Some(ends.map(|end| std::array::from_fn(|k| middle[k] + end[k] * texels[k])))
+            });
+            found.fold(
+                (own.min, own.max),
+                |(min, max), [low, high]: [[f32; 3]; 2]| {
+                    (
+                        std::array::from_fn(|k| min[k].min(low[k])),
+                        std::array::from_fn(|k| max[k].max(high[k])),
+                    )
+                },
+            )
+        };
+        let mut cube = own.clone();
+        (cube.min, cube.max) = bounds(None);
+        let cloths = dressing(
+            &Site {
+                cube: &cube,
+                code,
+                spot: fixed.spot,
+                limb: fixed.limb,
+                at: fixed.at,
+                over: None,
+                skin: 0.0,
+            },
+            0.0,
+        );
+        if cloths.len() >= 4 {
+            let (long, [_, y, _, h]) = (cloths[0].grid.down.0, cloths[0].rect);
+            let slab = [y, y + h].map(|v| (cube.min[long] + v - middle[long]) / texels[long]);
+            let (min, max) = bounds(Some((long, slab)));
+            for k in (0..3).filter(|k| *k != long) {
+                (cube.min[k], cube.max[k]) = (min[k], max[k]);
+            }
+        }
+        fixed.round = Some(cube);
+        fixed
+    }
+}
+
+/// Draws the marks of a mob where `find` says each one is; frost on every box of its part.
+fn draw_fixed<'a>(
+    draw: &mut dyn BlockEntityDrawContext,
+    mob: &Marked<'_>,
+    find: impl Fn(Mark) -> Option<&'a [Fixed]>,
+    poses: impl Fn(&Fixed) -> Option<Vec<PartPose>>,
+) {
+    let marks = mob.seen.marks.iter().filter_map(|&raw| Mark::decode(raw));
+    let layers = marks
+        .filter(|m| m.kind == WireKind::Frostbite)
+        .filter_map(|m| Some(find(m)?.len()))
+        .fold(1, usize::max);
+    for nth in 0..layers {
+        draw_seen(draw, mob, |mark| {
+            let frost = mark.kind == WireKind::Frostbite;
+            let fixed = find(mark)?.get(nth).filter(|_| frost || nth == 0)?;
+            Some(Shown {
+                site: Site {
+                    cube: fixed
+                        .round
+                        .as_ref()
+                        .filter(|_| !frost)
+                        .unwrap_or(&fixed.cube),
+                    code: mark.part,
+                    spot: fixed.spot,
+                    limb: fixed.limb,
+                    at: fixed.at,
+                    over: None,
+                    skin: 0.0,
+                },
+                poses: poses(fixed)?,
+                open: true,
+            })
+        });
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Another mod's kind on a model
 // ---------------------------------------------------------------------------------------------
@@ -148,8 +604,9 @@ pub(super) fn note_model(id: u32, layer: &str) {
 /// A model of a mod's own, with a box for each body plan part.
 #[derive(Clone, Debug, Default)]
 struct Baked {
-    parts: HashMap<&'static str, (Cube, Spot, Option<Limb>)>,
-    places: HashMap<(usize, bool, u8), Option<Placement>>,
+    frames: Frames,
+    parts: HashMap<&'static str, mob_shapes::Host>,
+    places: HashMap<(usize, bool, u8), Vec<Fixed>>,
 }
 
 /// One box of a baked model: in the body's frame, and in its part's own.
@@ -244,8 +701,22 @@ impl Baked {
         let sole = |name: &str| count.get(name) == Some(&1);
         let solids: Vec<Solid> = all.iter().map(|n| n.solid).collect();
         let (build, shape) = (Build::new(&solids), shape_of(&count));
+        let cubes: Vec<Option<Cube>> = all
+            .iter()
+            .map(|node| {
+                sole(&node.part).then(|| Cube {
+                    part: node.part.clone(),
+                    nth: node.nth,
+                    skin: &mob_face::PERSON,
+                    min: node.bounds.0,
+                    max: node.bounds.1,
+                    rest: node.rest.clone(),
+                    planes: Vec::new(),
+                })
+            })
+            .collect();
         let mut parts = HashMap::new();
-        for (code, &(part, _)) in PARTS.iter().enumerate() {
+        for &(part, _) in PARTS {
             // A place on the skull is known of the game's own skins alone.
             let whole = |name: &&'static str| match name.split_once(':') {
                 None => Some(*name),
@@ -255,28 +726,30 @@ impl Baked {
                 .iter()
                 .filter_map(whole)
                 .filter_map(|name| cube_of(root, name, &mob_face::PERSON))
-                .find(|cube| sole(&cube.part));
-            let read = || {
-                let host = build.as_ref()?.host(&solids, part);
-                let node = all.get(host.solid).filter(|n| sole(&n.part))?;
-                let (min, max) = node.bounds;
-                let cube = Cube {
-                    part: node.part.clone(),
-                    nth: node.nth,
-                    skin: &mob_face::PERSON,
-                    min,
-                    max,
-                    rest: node.rest.clone(),
-                    planes: Vec::new(),
-                };
-                Some((cube, host.found, host.foot))
-            };
-            if let Some((cube, found, foot)) = named.map(|cube| (cube, true, false)).or_else(read) {
-                let (spot, limb) = spot_on(code, found, foot, &cube);
-                parts.insert(part, (cube, spot, limb));
-            }
+                .find(|cube| sole(&cube.part))
+                .and_then(|cube| {
+                    let solid = all
+                        .iter()
+                        .position(|n| n.part == cube.part && n.nth == cube.nth)?;
+                    Some(mob_shapes::Host {
+                        solid,
+                        found: true,
+                        foot: false,
+                    })
+                });
+            let read = || Some(build.as_ref()?.host(&solids, part));
+            let host = named
+                .or_else(read)
+                .filter(|h| cubes.get(h.solid).is_some_and(Option::is_some));
+            parts.extend(host.map(|host| (part, host)));
         }
         Baked {
+            frames: Frames {
+                solids,
+                cubes,
+                build,
+                sides: HashMap::new(),
+            },
             parts,
             places: HashMap::new(),
         }
@@ -288,39 +761,39 @@ impl Baked {
         model: &dyn FrameModel,
         draw: &mut dyn BlockEntityDrawContext,
     ) {
-        let Baked { parts, places } = self;
-        let parts = &*parts;
-        draw_seen(draw, mob, |mark| {
-            // What the frame hides or the model lacks is marked on the body.
-            [PARTS[mark.part].0, "torso"]
+        let Baked {
+            frames,
+            parts,
+            places,
+        } = self;
+        // What the frame hides or the model lacks is marked on the body.
+        let shown = |fixed: &[Fixed]| {
+            fixed
+                .first()
+                .is_some_and(|f| chain(model, &f.cube.part).is_some())
+        };
+        for mark in mob.seen.marks.iter().filter_map(|&raw| Mark::decode(raw)) {
+            for (part, own) in [(PARTS[mark.part].0, true), ("torso", false)] {
+                let Some(&host) = parts.get(part) else {
+                    continue;
+                };
+                let fixed = places
+                    .entry((mark.part, own, mark.seed))
+                    .or_insert_with(|| frames.fix(mark.part, host, !own, mark.seed));
+                if shown(fixed) {
+                    break;
+                }
+            }
+        }
+        let places = &*places;
+        let find = |mark: Mark| {
+            [true, false]
                 .into_iter()
-                .enumerate()
-                .find_map(|(nth, part)| {
-                    let (cube, spot, limb) = parts.get(part)?;
-                    let (spot, limb) = if nth == 0 {
-                        (*spot, *limb)
-                    } else {
-                        (Spot::Any, None)
-                    };
-                    let poses = chain(model, &cube.part)?;
-                    let at = (*places
-                        .entry((mark.part, nth == 0, mark.seed))
-                        .or_insert_with(|| place(cube, mark.part, spot, limb, false, mark.seed)))?;
-                    Some(Shown {
-                        site: Site {
-                            cube,
-                            code: mark.part,
-                            spot,
-                            limb,
-                            at,
-                            over: None,
-                            skin: 0.0,
-                        },
-                        poses,
-                        open: true,
-                    })
-                })
-        });
+                .filter_map(|own| places.get(&(mark.part, own, mark.seed)))
+                .map(Vec::as_slice)
+                .find(|fixed| shown(fixed))
+        };
+        draw_fixed(draw, mob, find, |fixed| chain(model, &fixed.cube.part));
     }
 }
 
@@ -892,10 +1365,10 @@ struct Known {
     build: Build,
     /// How far forward each leg stands at rest.
     swings: Vec<f32>,
-    cubes: HashMap<usize, Cube>,
+    frames: Frames,
     /// How many blocks sixteen texels of its marks are.
     unit: f32,
-    places: HashMap<(usize, usize, u8), Option<Placement>>,
+    places: HashMap<(usize, u8), Vec<Fixed>>,
 }
 
 /// How a kind stands at rest.
@@ -914,21 +1387,22 @@ impl Known {
         sides.sort_by(f32::total_cmp);
         // On a body thinner than a wound the texels shrink with it.
         let unit = scale * (sides[1] / 4.0).clamp(0.2, 1.0);
-        let mut cubes = HashMap::new();
-        for host in PARTS.iter().map(|p| build.host(solids, p.0)) {
-            if let Some(solid) = solids.get(host.solid) {
-                cubes
-                    .entry(host.solid)
-                    .or_insert_with(|| cube_of_solid(solid, unit));
-            }
-        }
+        let cubes = solids
+            .iter()
+            .map(|solid| Some(cube_of_solid(solid, unit)))
+            .collect();
         let swings = (0..build.legs.len())
             .map(|leg| build.swing(solids, leg).map_or(0.0, |s| s.1))
             .collect();
         Some(Known {
-            build,
             swings,
-            cubes,
+            frames: Frames {
+                solids: solids.to_vec(),
+                cubes,
+                build: Some(build.clone()),
+                sides: HashMap::new(),
+            },
+            build,
             unit,
             places: HashMap::new(),
         })
@@ -944,41 +1418,33 @@ impl Known {
     fn draw(&mut self, mob: &Marked<'_>, solids: &[Solid], draw: &mut dyn BlockEntityDrawContext) {
         let Known {
             build,
-            cubes,
+            frames,
             unit,
             places,
             ..
         } = self;
-        let (build, cubes, unit) = (&*build, &*cubes, *unit);
-        draw_seen(draw, mob, |mark| {
-            let host = build.host(solids, PARTS[mark.part].0);
-            let body = mob_shapes::Host {
-                solid: build.body,
-                found: false,
-                foot: false,
-            };
-            [host, body].into_iter().find_map(|host| {
-                let (cube, solid) = (cubes.get(&host.solid)?, solids.get(host.solid)?);
-                let (spot, limb) = spot_on(mark.part, host.found, host.foot, cube);
-                let at = (*places
-                    .entry((mark.part, host.solid, mark.seed))
-                    .or_insert_with(|| place(cube, mark.part, spot, limb, false, mark.seed)))?;
-                let site = Site {
-                    cube,
-                    code: mark.part,
-                    spot,
-                    limb,
-                    at,
-                    over: None,
-                    skin: 0.0,
+        for mark in mob.seen.marks.iter().filter_map(|&raw| Mark::decode(raw)) {
+            places.entry((mark.part, mark.seed)).or_insert_with(|| {
+                let own = build.host(&frames.solids, PARTS[mark.part].0);
+                let body = mob_shapes::Host {
+                    solid: build.body,
+                    found: false,
+                    foot: false,
                 };
-                Some(Shown {
-                    site,
-                    poses: vec![pose_of(solid, cube, unit)],
-                    open: true,
-                })
-            })
-        });
+                [own, body]
+                    .into_iter()
+                    .map(|host| frames.fix(mark.part, host, false, mark.seed))
+                    .find(|fixed| !fixed.is_empty())
+                    .unwrap_or_default()
+            });
+        }
+        let (places, unit) = (&*places, *unit);
+        draw_fixed(
+            draw,
+            mob,
+            |mark| places.get(&(mark.part, mark.seed)).map(Vec::as_slice),
+            |fixed| Some(vec![pose_of(solids.get(fixed.solid)?, &fixed.cube, unit)]),
+        );
     }
 }
 

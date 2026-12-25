@@ -992,6 +992,7 @@ impl Hooks for Mod {
         // FACTIONS-EVO S4
         engine::colony_build::reset();
         engine::animals::reset();
+        engine::health::reset();
         engine::vehicle_nav::reset();
         engine::infest::reset();
         engine::mobs::reset();

@@ -505,7 +505,10 @@ mod tests {
 
         let small = "testmod:learnt_small";
         assert!(!taken(small, monster) && !taken(small, animal), "unknown");
-        // A named boss or a baby met first tells nothing of the kind.
+        // A named boss or a baby met first tells nothing of the kind; a named pet does.
+        let speaks = crate::engine::health::speaks_for_kind;
+        assert!(speaks(false, false, false) && speaks(false, true, true));
+        assert!(!speaks(false, true, false) && !speaks(true, false, false) && !speaks(true, true, true));
         assert!(!note_met(small, 1, 300.0, false) && !note_met(small, 2, 3.0, false));
         assert!(!taken(small, monster) && !taken(small, animal));
         assert!(note_met(small, 3, 14.0, true), "what was read without it is read again");

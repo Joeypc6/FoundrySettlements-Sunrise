@@ -243,6 +243,109 @@ impl Solid {
         self.half[0].min(self.half[1]).min(self.half[2]).max(THIN)
     }
 
+    /// Whether it reaches more than `by` into another box; a negative `by` allows a gap.
+    pub fn sunk(&self, other: &Solid, by: f32) -> bool {
+        let off = sub(other.at, self.at);
+        let along = |s: &Solid, way: V3| {
+            (0..3)
+                .map(|i| dot(s.axes[i], way).abs() * s.half[i])
+                .sum::<f32>()
+        };
+        let meets = |way: V3| dot(off, way).abs() + by < along(self, way) + along(other, way);
+        self.axes.iter().chain(&other.axes).all(|a| meets(*a))
+            && self.axes.iter().all(|a| {
+                other.axes.iter().all(|b| {
+                    let way = cross(*a, *b);
+                    let long = length(way);
+                    long < 0.01 || meets(times(way, 1.0 / long))
+                })
+            })
+    }
+
+    /// Whether the way from one point to another meets it.
+    pub fn crosses(&self, from: V3, to: V3) -> bool {
+        let (off, way) = (sub(from, self.at), sub(to, from));
+        let mut span = [0.0_f32, 1.0_f32];
+        for (axis, half) in self.axes.iter().zip(self.half) {
+            let (at, by) = (dot(off, *axis), dot(way, *axis));
+            if by.abs() < 1e-7 {
+                if at.abs() > half {
+                    return false;
+                }
+                continue;
+            }
+            let [a, b] = [(-half - at) / by, (half - at) / by];
+            span = [span[0].max(a.min(b)), span[1].min(a.max(b))];
+        }
+        span[0] <= span[1]
+    }
+
+    /// How much of the smaller of two boxes lies in the other one.
+    fn shared(&self, other: &Solid) -> f32 {
+        const STEPS: [f32; 5] = [-0.8, -0.4, 0.0, 0.4, 0.8];
+        let (small, large) = if self.volume() < other.volume() {
+            (self, other)
+        } else {
+            (other, self)
+        };
+        let mut inside = 0;
+        for i in STEPS {
+            for j in STEPS {
+                for k in STEPS {
+                    let p = small.corner([i, j, k]);
+                    inside += usize::from(large.crosses(p, p));
+                }
+            }
+        }
+        inside as f32 / 125.0
+    }
+
+    /// The point `at` halves of its sides from its middle.
+    fn corner(&self, at: V3) -> V3 {
+        (0..3).fold(self.at, |p, k| {
+            add(p, times(self.axes[k], at[k] * self.half[k]))
+        })
+    }
+
+    /// How far it reaches along the axes of `frame` from the middle of that, of what lies between two heights on one of them.
+    pub fn extent(&self, frame: &Solid, slab: Option<(usize, [f32; 2])>) -> Option<[V3; 2]> {
+        let sides = [-1.0_f32, 1.0];
+        let seen = |p: V3| frame.axes.map(|a| dot(sub(p, frame.at), a));
+        let mut points = Vec::new();
+        for k in 0..3 {
+            for i in sides {
+                for j in sides {
+                    let end = |s: f32| {
+                        let mut at = [s; 3];
+                        (at[(k + 1) % 3], at[(k + 2) % 3]) = (i, j);
+                        seen(self.corner(at))
+                    };
+                    let [a, b] = [end(-1.0), end(1.0)];
+                    let Some((long, [low, high])) = slab else {
+                        points.extend([a, b]);
+                        continue;
+                    };
+                    let within = |p: &V3| p[long] > low - 1e-5 && p[long] < high + 1e-5;
+                    points.extend([a, b].into_iter().filter(within));
+                    let by = b[long] - a[long];
+                    for at in [low, high] {
+                        let t = (at - a[long]) / by;
+                        if by.abs() > 1e-6 && (0.0..=1.0).contains(&t) {
+                            points.push(add(a, times(sub(b, a), t)));
+                        }
+                    }
+                }
+            }
+        }
+        let first = *points.first()?;
+        Some(points.iter().fold([first; 2], |[low, high], p| {
+            [
+                std::array::from_fn(|i| low[i].min(p[i])),
+                std::array::from_fn(|i| high[i].max(p[i])),
+            ]
+        }))
+    }
+
     /// Whether two pieces of a limb hang together: the middle line of one meets the other.
     fn joins(&self, other: &Solid) -> bool {
         let reach = self.thickness().max(other.thickness()) * 1.1 + 0.003;
@@ -292,6 +395,21 @@ pub(super) struct Host {
     /// The box is a foot alone, not the end of a leg.
     pub foot: bool,
 }
+
+/// The boxes of one part that lie in each other.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Stack {
+    /// Those a mark may lie on, the part's own one first.
+    pub boxes: Vec<usize>,
+    /// Those a bandage goes round.
+    pub round: Vec<usize>,
+}
+
+/// How deep a box must lie in another one to count, in blocks.
+const SUNK: f32 = 0.2 / 16.0;
+/// Of thinner boxes, such as a crest, no part is made.
+const SLIGHT: f32 = 0.25 / 16.0;
+const MOST_NESTED: usize = 12;
 
 /// Whether a box lies on the middle line of a body `wide` blocks to either side.
 fn centred(s: &Solid, wide: f32) -> bool {
@@ -482,6 +600,97 @@ impl Build {
         }
     }
 
+    /// What the part on the box `host` is made of; `None` when no other box reaches into that one.
+    pub fn stack(&self, solids: &[Solid], host: usize, trunk: bool) -> Option<Stack> {
+        let own = solids.get(host)?;
+        let all = || (0..solids.len().min(MAX_BOXES)).filter(|&i| i != host);
+        if !all().any(|i| solids[i].sunk(own, SUNK)) {
+            return None;
+        }
+        let is = |i: usize, part: Option<usize>| part == Some(i);
+        let to = |i: usize, part: Option<usize>| {
+            part.and_then(|p| solids.get(p))
+                .map_or(0.0, |p| p.shared(&solids[i]))
+        };
+        let of_head = |i: usize| to(i, self.head) > to(i, Some(self.body));
+        // One of a stack may have been taken for these.
+        let between = |i: usize| is(i, self.neck) || is(i, self.tail) || is(i, self.thorax);
+        let least = |i: usize| if between(i) { 0.5 } else { 0.3 };
+        let part_of = |part: usize| between(host) && to(host, Some(part)) >= least(host);
+        let trunk = trunk || host == self.body || part_of(self.body) && !of_head(host);
+        let skull = !trunk
+            && self
+                .head
+                .is_some_and(|h| h == host || part_of(h) && of_head(host));
+        let leg_of = |i: usize| self.legs.iter().position(|l| l.boxes.contains(&i));
+        let leg = leg_of(host);
+        let middle = centred(own, 0.0);
+        let level = |a: &Solid, b: &Solid, axis: usize| {
+            (a.at[axis] - b.at[axis]).abs() < a.reach(axis).min(b.reach(axis))
+        };
+        let slight = |i: usize| {
+            solids[i].half.iter().any(|h| *h < SLIGHT) || solids[i].volume() < 0.02 * own.volume()
+        };
+        let beside = |i: usize| {
+            let same = if middle {
+                centred(&solids[i], own.reach(0))
+            } else {
+                !centred(&solids[i], 0.0) && (solids[i].at[0] > 0.0) == (own.at[0] > 0.0)
+            };
+            same && leg_of(i).is_none() && !self.arms.contains(&Some(i)) && !slight(i)
+        };
+        let joined = |i: usize, at: usize| {
+            let shared = solids[i].shared(&solids[at]);
+            if leg.is_some() {
+                return leg_of(i) == leg && shared >= 0.3 && level(&solids[i], &solids[at], 1);
+            }
+            if !beside(i) || is(i, self.snout) || shared < least(i) {
+                return false;
+            }
+            if trunk {
+                !is(i, self.head) && !of_head(i)
+            } else if skull {
+                i != self.body && of_head(i)
+            } else {
+                i != self.body
+                    && !is(i, self.head)
+                    && !between(i)
+                    && (0..3).all(|axis| level(&solids[i], &solids[at], axis))
+            }
+        };
+        let mut boxes = vec![host];
+        let mut next = 0;
+        while next < boxes.len() {
+            let at = boxes[next];
+            for i in all() {
+                if boxes.len() < MOST_NESTED && !boxes.contains(&i) && joined(i, at) {
+                    boxes.push(i);
+                }
+            }
+            next += 1;
+        }
+        let mut round = boxes.clone();
+        round.extend(all().filter(|i| {
+            let i = *i;
+            if boxes.contains(&i) {
+                return false;
+            }
+            if leg.is_some() {
+                return leg_of(i) == leg;
+            }
+            let named = is(i, self.head) || is(i, self.snout) || i == self.body || between(i);
+            let near = || boxes.iter().any(|&b| solids[i].sunk(&solids[b], SUNK));
+            let ours = if trunk {
+                !of_head(i)
+            } else {
+                skull && of_head(i)
+            };
+            let thorax = trunk && is(i, self.thorax);
+            (!named || thorax) && ours && beside(i) && near()
+        }));
+        Some(Stack { boxes, round })
+    }
+
     /// Where a leg hangs from, and how far forward it swings, in radians.
     pub fn swing(&self, solids: &[Solid], leg: usize) -> Option<(V3, f32)> {
         let boxes = &self.legs.get(leg)?.boxes;
@@ -562,7 +771,7 @@ fn body(solids: &[Solid], middle: usize, grounded: &dyn Fn(usize) -> bool) -> us
 /// The legs among the boxes `limbs`: those that hang together and stand on the ground.
 fn legs(solids: &[Solid], mut limbs: Vec<usize>, foot: impl Fn(usize) -> bool) -> Vec<Leg> {
     let mut legs = Vec::new();
-    // Two that both run down to the ground are legs of their own, however close.
+    // Two that both run down to the ground are legs of their own, however close, unless one is in the other.
     let whole = |i: usize| foot(i) && solids[i].reach(1) > 1.5 * solids[i].thickness();
     while let Some(first) = limbs.pop() {
         let left = solids[first].at[0] > 0.0;
@@ -573,7 +782,7 @@ fn legs(solids: &[Solid], mut limbs: Vec<usize>, foot: impl Fn(usize) -> bool) -
             limbs.retain(|&i| {
                 let same = (solids[i].at[0] > 0.0) == left
                     && solids[i].joins(&solids[at])
-                    && !(whole(i) && whole(at));
+                    && (!(whole(i) && whole(at)) || solids[i].shared(&solids[at]) > 0.3);
                 if same {
                     boxes.push(i);
                 }
@@ -697,6 +906,55 @@ pub(super) mod tests {
             all.extend(pair([5.0, 0.0, z], [2.0, 6.0, 2.0]));
         }
         all
+    }
+
+    #[test]
+    fn boxes_that_lie_in_each_other_are_one_part() {
+        for all in [beast(), biped(), bird(), crawler()] {
+            let build = Build::new(&all).unwrap();
+            for host in 0..all.len() {
+                assert_eq!(build.stack(&all, host, false), None, "{host}");
+            }
+        }
+        let mut all = beast();
+        // Inside out: two more of the trunk, two more of the head, a wing and an ear that reach in, a crest.
+        all.extend([
+            solid([-7.0, 13.0, -8.0], [14.0, 7.0, 16.0]),
+            solid([-5.0, 11.0, -9.5], [10.0, 12.0, 19.0]),
+            solid([-5.0, 17.0, 9.5], [10.0, 6.0, 5.0]),
+            solid([-3.0, 15.0, 8.5], [6.0, 10.0, 7.0]),
+            solid([5.5, 14.0, -6.0], [2.0, 6.0, 10.0]),
+            solid([3.5, 19.0, 11.0], [2.0, 6.0, 2.0]),
+            solid([-0.1, 20.0, -9.0], [0.2, 6.0, 18.0]),
+        ]);
+        let build = Build::new(&all).unwrap();
+        let of = |part: &str, trunk: bool| {
+            let mut found = build
+                .stack(&all, build.host(&all, part).solid, trunk)
+                .unwrap()
+                .boxes;
+            found.sort_unstable();
+            found
+        };
+        assert_eq!(of("torso", true), [0, 8, 9]);
+        assert_eq!(of("head", false), [1, 10, 11]);
+    }
+
+    #[test]
+    fn what_is_in_a_slab_of_a_turned_box_is_measured() {
+        let turned = Affine::NONE.then(Op::Turn([0.0, 0.0, 1.0], 45.0, [0.0; 3]));
+        let tall = Solid::new(&turned, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]).unwrap();
+        let frame = Solid::new(&Affine::NONE, [-1.0; 3], [1.0; 3]).unwrap();
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-4, "{a} {b}");
+        let [low, high] = tall.extent(&frame, None).unwrap();
+        near(low[1], -(2.0_f32.sqrt()));
+        near(high[2], 1.0);
+        let [_, high] = tall.extent(&frame, Some((1, [1.0, 1.2]))).unwrap();
+        near(high[0], 2.0_f32.sqrt() - 1.0);
+        assert_eq!(tall.extent(&frame, Some((1, [2.0, 3.0]))), None);
+        assert!(tall.sunk(&frame, 0.1) && tall.crosses([0.0; 3], [0.0; 3]));
+        assert!(tall.crosses([0.0, 3.0, 0.0], [0.0, 1.0, 0.0]));
+        assert!(!tall.crosses([1.2, 3.0, 0.0], [1.2, 1.0, 0.0]));
     }
 
     fn at(all: &[Solid], part: &str) -> usize {

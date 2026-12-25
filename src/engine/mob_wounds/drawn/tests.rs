@@ -896,7 +896,9 @@ fn a_model_with_odd_part_names_is_read_by_its_boxes() {
                 .map_or_else(|| format!("odd_{i}"), |n| (*n).to_owned())
         },
     );
-    assert_eq!(Baked::new(&named).parts["head"].0.part, "head");
+    let named = Baked::new(&named);
+    let head = named.frames.cube(named.parts["head"].solid).unwrap();
+    assert_eq!(head.part, "head");
     // Two parts of one name cannot be told apart, and a model may have no box at all.
     let bones = |names: [&str; 2]| {
         ModelPart::new(
@@ -1562,5 +1564,267 @@ fn bones_and_bodies_lie_on_the_ground_as_large_as_the_mob() {
             low.abs() < 2e-3,
             "{name}: the body is {low} off the ground, up to {high}"
         );
+    }
+}
+
+/// A mob with a trunk, a head and legs of three nested boxes each, a wing over either flank and an ear over either cheek.
+fn nested() -> Vec<Solid> {
+    let mut all = vec![
+        solid([-7.0, 14.0, -13.0], [14.0, 18.0, 26.0]),
+        solid([-9.0, 15.0, -14.0], [18.0, 15.0, 28.0]),
+        solid([-11.0, 16.0, -12.0], [22.0, 11.0, 24.0]),
+        solid([-5.0, 22.0, 14.0], [10.0, 14.0, 14.0]),
+        solid([-6.0, 23.0, 14.5], [12.0, 11.0, 13.0]),
+        solid([-7.0, 24.0, 15.0], [14.0, 8.0, 12.0]),
+    ];
+    for (min, size) in [
+        ([11.0, 18.0, -8.0], [1.0, 8.0, 10.0]),
+        ([7.0, 26.0, 16.0], [1.0, 7.0, 3.0]),
+        ([3.0, 0.0, 5.0], [6.0, 16.0, 6.0]),
+        ([2.5, 1.0, 4.5], [7.0, 10.0, 7.0]),
+        ([2.0, 2.0, 4.0], [8.0, 7.0, 8.0]),
+        ([3.0, 0.0, -11.0], [6.0, 16.0, 6.0]),
+        ([2.5, 1.0, -11.5], [7.0, 10.0, 7.0]),
+        ([2.0, 2.0, -12.0], [8.0, 7.0, 8.0]),
+    ] {
+        let [x, y, z]: V3 = min;
+        all.push(solid([-x - size[0], y, z], size));
+        all.push(solid(min, size));
+    }
+    all
+}
+
+/// Points all over the four corners `quad`, and the way it faces.
+fn spread(quad: &[V3]) -> (Vec<V3>, V3) {
+    let mix = |a: V3, b: V3, t: f32| -> V3 { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
+    let points = (0..=8)
+        .flat_map(|i| (0..=8).map(move |j| (i as f32 / 8.0, j as f32 / 8.0)))
+        .map(|(s, t)| mix(mix(quad[0], quad[1], s), mix(quad[3], quad[2], s), t))
+        .collect();
+    let [u, w]: [V3; 2] = [quad[1], quad[3]].map(|to| std::array::from_fn(|i| to[i] - quad[0][i]));
+    let normal: V3 = std::array::from_fn(|i| {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        u[j] * w[k] - u[k] * w[j]
+    });
+    let long = normal.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-9);
+    (points, normal.map(|v| v / long))
+}
+
+#[test]
+fn a_mark_on_nested_boxes_lies_on_the_outermost_one() {
+    let _alone = alone();
+    let boxes = nested();
+    let legs = ["front_left", "front_right", "rear_left", "rear_right"];
+    let parts: Vec<String> = ["torso", "head", "neck", "left_eye", "right_ear", "nose"]
+        .map(String::from)
+        .into_iter()
+        .chain(
+            legs.iter()
+                .flat_map(|l| [format!("{l}_leg"), format!("{l}_foot")]),
+        )
+        .collect();
+    let kinds = [
+        (WireKind::Cut, false),
+        (WireKind::Burn, false),
+        (WireKind::Infection, false),
+        (WireKind::Bleeding, false),
+        (WireKind::Scar, false),
+        (WireKind::Cut, true),
+    ];
+    let mut wrong = Vec::new();
+    for how in [How::Cubes, How::Tree] {
+        let renderer = Beast {
+            boxes: boxes.clone(),
+            legs: Vec::new(),
+            how,
+        };
+        for part in &parts {
+            for (kind, tended) in kinds {
+                let mut sides = HashSet::new();
+                for seed in 0..16 {
+                    let mark = Mark {
+                        part: part_code(part).unwrap(),
+                        kind,
+                        severe: true,
+                        tended,
+                        seed,
+                    };
+                    let effects = Effects {
+                        wounds: Some(MobWound {
+                            marks: vec![mark.encode()],
+                            ..MobWound::default()
+                        }),
+                        ..Effects::default()
+                    };
+                    let state = state(1, 0.0, 1.0, [0.0; 2]);
+                    let canvas = drawn(
+                        &format!("testmod:stack_{how:?}"),
+                        &renderer,
+                        &state,
+                        &effects,
+                    );
+                    let quads = canvas.marks.iter().flat_map(|(_, p)| p.chunks(4));
+                    let (mut hidden, mut count) = (0, 0);
+                    for quad in quads {
+                        let (points, normal) = spread(quad);
+                        // A bandage goes under the wings and over the legs.
+                        let own = |i: usize| match () {
+                            _ if !tended => true,
+                            _ if part == "torso" => i < 3,
+                            _ if part.ends_with("leg") || part.ends_with("foot") => i >= 10,
+                            _ => (3..6).contains(&i),
+                        };
+                        for p in points {
+                            count += 1;
+                            let over: V3 = std::array::from_fn(|i| p[i] + normal[i] * 0.5 / 16.0);
+                            let at = if tended { p } else { over };
+                            let mut near = boxes.iter().enumerate().filter(|(i, _)| own(*i));
+                            hidden += usize::from(
+                                near.any(|(_, b)| outside(b, p).min(outside(b, at)) < 0.0),
+                            );
+                        }
+                        let way = (0..3)
+                            .max_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs()))
+                            .unwrap();
+                        sides.insert((way, normal[way] > 0.0));
+                    }
+                    if hidden > 0 || count == 0 {
+                        wrong.push(format!(
+                            "{how:?} {part} {kind:?} {tended} {seed}: {hidden} of {count}"
+                        ));
+                    }
+                }
+                let all: &[(usize, bool)] = match part.as_str() {
+                    "torso" | "head" => &[(0, false), (0, true), (1, true)],
+                    leg if leg.ends_with("leg") => &[(0, false), (0, true), (2, false), (2, true)],
+                    _ => &[],
+                };
+                for side in all.iter().filter(|s| !sides.contains(*s)) {
+                    wrong.push(format!(
+                        "{how:?} {part} {kind:?} {tended}: never on {side:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong: {:#?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(40)]
+    );
+}
+
+#[test]
+fn frost_covers_the_outermost_of_nested_boxes() {
+    let _alone = alone();
+    let boxes = nested();
+    let renderer = Beast {
+        boxes: boxes.clone(),
+        legs: Vec::new(),
+        how: How::Cubes,
+    };
+    for part in ["torso", "head", "front_left_leg", "rear_right_foot"] {
+        let mark = Mark {
+            part: part_code(part).unwrap(),
+            kind: WireKind::Frostbite,
+            severe: true,
+            tended: false,
+            seed: 3,
+        };
+        let effects = Effects {
+            wounds: Some(MobWound {
+                marks: vec![mark.encode()],
+                ..MobWound::default()
+            }),
+            ..Effects::default()
+        };
+        let canvas = drawn(
+            "testmod:frost",
+            &renderer,
+            &state(1, 0.0, 1.0, [0.0; 2]),
+            &effects,
+        );
+        for side in [[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]] {
+            let seen = canvas
+                .marks
+                .iter()
+                .flat_map(|(_, p)| p.chunks(4))
+                .any(|quad| {
+                    let (points, normal) = spread(quad);
+                    let faces = (0..3).map(|i| normal[i] * side[i]).sum::<f32>() > 0.9;
+                    let open = points.iter().filter(|p| {
+                        let over: V3 = std::array::from_fn(|i| p[i] + normal[i] * 0.5 / 16.0);
+                        boxes
+                            .iter()
+                            .all(|b| outside(b, **p) > 0.0 && outside(b, over) > 0.0)
+                    });
+                    faces && open.count() > points.len() / 3
+                });
+            assert!(seen, "{part} {side:?}");
+        }
+    }
+}
+
+#[test]
+fn a_part_of_one_box_is_marked_where_it_always_was() {
+    for (name, plan, boxes) in mobs() {
+        let mut known = Known::new(&boxes, 1.0).unwrap();
+        for part in outer_parts(plan) {
+            let (code, host) = (part_code(&part).unwrap(), known.build.host(&boxes, &part));
+            let cube = cube_of_solid(&boxes[host.solid], known.unit);
+            let (spot, limb) = spot_on(code, host.found, host.foot, &cube);
+            for seed in 0..16 {
+                let old = place(&cube, code, spot, limb, false, seed);
+                let new = known.frames.fix(code, host, false, seed);
+                assert_eq!(new.first().map(|f| f.at), old, "{name} {part} {seed}");
+                assert!(
+                    new.iter()
+                        .all(|f| f.solid == host.solid && f.cube == cube && f.round.is_none())
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_baked_model_of_nested_boxes_is_marked_on_the_outermost_too() {
+    let boxes = nested();
+    let mut baked = Baked::new(&tree(&boxes, |_| 0.0, |i| format!("piece_{i}")));
+    for (part, own) in [
+        ("torso", 0..3),
+        ("head", 3..6),
+        ("left_eye", 3..6),
+        ("front_left_leg", 10..22),
+        ("rear_right_foot", 10..22),
+    ] {
+        let code = part_code(part).unwrap();
+        for seed in 0..16 {
+            let found = baked.frames.fix(code, baked.parts[part], false, seed);
+            let (first, solids) = (&found[0], &baked.frames.solids);
+            let on = |p: V3| on_body(&solids[first.solid], &first.cube, p);
+            for lift in [OFFSET, 0.5, 1.0] {
+                let p = on(first.at.middle(lift));
+                let clear = solids.iter().all(|b| outside(b, p) > 0.0);
+                assert!(clear, "{part} {seed} {lift}");
+            }
+            let site = Site {
+                cube: first.round.as_ref().unwrap(),
+                code,
+                spot: first.spot,
+                limb: first.limb,
+                at: first.at,
+                over: None,
+                skin: 0.0,
+            };
+            for cloth in dressing(&site, BANDAGE) {
+                let [x, y, w, h] = cloth.rect;
+                let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+                    .map(|p| on(cloth.grid.point(p, cloth.lift)));
+                let (points, _) = spread(&corners);
+                let clear = |p: &V3| solids[own.clone()].iter().all(|b| outside(b, *p) > 0.0);
+                assert!(points.iter().all(clear), "{part} {seed}: under a box");
+            }
+        }
     }
 }
