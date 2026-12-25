@@ -42,6 +42,17 @@ fn at(p: BlockPos) -> Pos {
     [p.x, p.y, p.z]
 }
 
+/// The eighths of fluid in a fluid block's `state`, by its written form: the contact hook's level cannot look up fluids.
+fn eighths(state: &str) -> u8 {
+    let level = state
+        .split_once("level=")
+        .and_then(|(_, rest)| rest.split([',', ']']).next()?.parse::<u8>().ok());
+    match level {
+        Some(level @ 1..=7) => 8 - level,
+        _ => 8,
+    }
+}
+
 /// Whether something with its feet at `feet` reaches into `amount` eighths of fluid in the block at `y`.
 fn touches(feet: f64, y: i32, amount: u8) -> bool {
     feet < f64::from(y) + f64::from(amount) / 9.0
@@ -80,7 +91,7 @@ impl BlockPart for EventFluid {
         }
         event.apply(InsideEffect::ClearFreeze);
         let y = event.pos.y;
-        let amount = level.fluid_state(at(event.pos)).map_or(0, |f| f.amount);
+        let amount = level.state_string(event.state).map_or(8, |s| eighths(&s));
         event.run_after(InsideEffect::LavaIgnite, move |entity| {
             if touches(entity.bounding_box()[0][1], y, amount) {
                 entity.set_remaining_fire_ticks(entity.fire_ticks().max(BURN_TICKS));
@@ -497,5 +508,9 @@ mod tests {
         assert!(touches(64.0, 64, 8) && touches(64.5, 64, 8) && touches(64.0, 64, 2));
         assert!(!touches(64.9, 64, 8) && !touches(64.5, 64, 2));
         assert!(!touches(64.0, 64, 0));
+        assert_eq!(eighths("foundry_settlements:event_lava[level=0]"), 8);
+        assert_eq!(eighths("foundry_settlements:event_lava[level=6]"), 2);
+        assert_eq!(eighths("foundry_settlements:event_lava[level=8]"), 8);
+        assert_eq!(eighths("foundry_settlements:event_lava"), 8);
     }
 }
