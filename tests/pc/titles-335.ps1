@@ -89,11 +89,12 @@ if ($want -eq 'without') {
         Say 'foundry found Test' | Out-Null
         $at = (Cmd 'data get entity @s Pos').chat -join ' '
         if ($at -notmatch '\[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]') { throw "No position: $at" }
-        $x = [int] [double] $Matches[1]
-        $z = [int] [double] $Matches[3]
-        Land ($x + 200) $z
+        $home3 = "$($Matches[1]) $($Matches[2]) $($Matches[3])"
+        # The claim goes by x and z, so height over unloaded ground does not matter; creative takes no fall damage.
+        Cmd "tp @s $([int] [double] $Matches[1] + 200) 200 $([int] [double] $Matches[3])" | Out-Null
         Ctl wait 240 | Out-Null
-        Land $x $z
+        Cmd "tp @s $home3" | Out-Null
+        Ctl wait-ready | Out-Null
         Watch-Shots 'entering-test'
         $checks['the claim is left and entered again'] = (Say 'foundry roster') -match 'Test'
     } catch { Note "group claim stopped: $_" }
