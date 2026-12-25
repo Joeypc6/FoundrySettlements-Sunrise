@@ -6405,6 +6405,8 @@ impl Camp {
             .min_by_key(|(p, j)| {
                 let work = j.key.work();
                 (
+                    // A cable job with no cable to fetch holds nothing else up; alone it says what it waits for.
+                    matches!(&j.detail, Detail::Cable { item, .. } if !cargo.get_or_init(|| w.cargo(c.id)).contains_key(item) && self.source(w, item, j.at, &[]).is_none()),
                     *p,
                     emergency_rank(&j.key),
                     !j.urgent,

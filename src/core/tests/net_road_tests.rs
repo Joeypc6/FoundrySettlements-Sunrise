@@ -189,6 +189,20 @@ fn missing_cable_blocks_the_work_with_a_reason_until_stock_has_it() {
 }
 
 #[test]
+fn a_cable_job_without_cable_does_not_hold_up_building() {
+    let (mut camp, mut m) = wired(0);
+    stock(&mut m, PLANKS, 8);
+    let order = camp.add_order(planks(&[[0, 0, 0], [1, 0, 0]]), [1, 64, 12], 0, None).unwrap();
+    let done = |c: &Camp| c.orders.iter().any(|o| o.id == order && o.done);
+    let tried = |c: &Camp| c.rt.backoff.keys().any(|k| matches!(k, JobKey::Cable { .. }));
+    assert!(run(&mut camp, &mut m, 2000, |c, _| done(c) || tried(c)));
+    assert!(done(&camp) && !tried(&camp), "the planks go in before any cable job is tried");
+    assert!(run(&mut camp, &mut m, 2000, |c, _| tried(c)), "with nothing else to do it says what it waits for");
+    stock(&mut m, CABLE_BLOCK, 20);
+    assert!(run(&mut camp, &mut m, 8000, |_, m| wired_up(m)));
+}
+
+#[test]
 fn the_run_resumes_after_a_reload_and_old_saves_load() {
     let (mut camp, mut m) = wired(20);
     assert!(run(&mut camp, &mut m, 8000, |c, _| c
