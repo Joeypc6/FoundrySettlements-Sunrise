@@ -181,7 +181,7 @@ pub(crate) fn animal_skeleton_model(width: f32, height: f32, length: Option<f32>
     let mut sockets = LayerDefinition::create(face_mesh, sheet, sheet).bake_root();
 
     // They rest on their widest bone, not on the flank the skin had.
-    let half = (body_w * 0.5).max(leg_x + leg_t * 0.5).max(head_s * 0.5);
+    let half = (body_w * 0.5).max(leg_x + leg_t * 0.5).max(head_s * 0.5).max(rib_t * 0.6);
     let pose = lying_pose([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], half / 8.0, height);
     bones.load_pose(pose);
     sockets.load_pose(pose);
