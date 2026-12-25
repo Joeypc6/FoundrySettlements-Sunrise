@@ -68,6 +68,8 @@ function Keep-Fed {
 function Build-Pasted([string] $hut, [int] $x, [int] $z) {
     $reply = Say "foundry build medievaloak.$hut $x 100 $z 0"
     Say 'foundry debug complete' | Out-Null
+    # The client reads the placed blocks a moment later.
+    Ctl wait 40 | Out-Null
     $reply
 }
 function Terminals-Near([int] $x, [int] $z) {
