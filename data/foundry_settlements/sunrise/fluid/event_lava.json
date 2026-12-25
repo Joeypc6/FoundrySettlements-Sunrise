@@ -1,0 +1,13 @@
+{
+  "sprite": "minecraft:block/lava_still",
+  "temperature": 1300,
+  "density": 3000,
+  "viscosity": 6000,
+  "world": {
+    "tick_delay": 30,
+    "drop_off": 2,
+    "slope_find_distance": 2,
+    "source_conversion": false,
+    "bucket": false
+  }
+}

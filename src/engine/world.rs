@@ -926,7 +926,7 @@ pub(crate) fn cell_state(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -
     let Some(id) = state.block().id(&*host).map(str::to_owned) else {
         return CellState::Unloaded;
     };
-    if matches!(id.as_str(), "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column" | "minecraft:fire" | "minecraft:soul_fire") {
+    if crate::core::placement::is_fluid(&id) {
         return CellState::Fluid;
     }
     let states = host.block_states();
@@ -4985,24 +4985,32 @@ impl World for SunriseWorld<'_, '_> {
         super::river_flood::probe(&**self.host.borrow(), self.level, p)
     }
 
-    fn event_flood_fill(&mut self, p: Pos) -> bool {
-        super::river_flood::fill(&mut **self.host.get_mut(), self.level, p)
+    fn event_volcanic(&self, p: Pos) -> bool {
+        super::river_flood::volcanic(&**self.host.borrow(), self.level, p)
     }
 
-    fn event_flood_drain(&mut self, p: Pos, plant: Option<&str>) -> bool {
-        super::river_flood::drain(&mut **self.host.get_mut(), self.level, p, plant)
+    fn event_fluid_put(&mut self, p: Pos, fluid: crate::core::river_flood::Fluid) {
+        super::river_flood::put(&mut **self.host.get_mut(), self.level, p, fluid);
     }
 
-    fn event_lava_reach(&self, p: Pos) -> Option<u8> {
-        super::lava_flow::reach(&**self.host.borrow(), self.level, p)
+    fn event_fluid_clear(&mut self, p: Pos, leave: Option<&str>) -> bool {
+        super::river_flood::clear(&mut **self.host.get_mut(), self.level, p, leave)
     }
 
-    fn event_lava_pour(&mut self, p: Pos) -> bool {
-        super::lava_flow::pour(&mut **self.host.get_mut(), self.level, p)
+    fn event_fluid_chunks(&mut self, now: u64) -> Vec<[i32; 2]> {
+        super::river_flood::chunks(&**self.host.get_mut(), now)
     }
 
-    fn event_lava_cool(&mut self, p: Pos) -> bool {
-        super::lava_flow::cool(&mut **self.host.get_mut(), self.level, p)
+    fn event_fluid_record(&mut self, chunk: [i32; 2]) -> Option<crate::core::river_flood::FloodRecord> {
+        super::river_flood::record(&mut **self.host.get_mut(), self.level, chunk)
+    }
+
+    fn set_event_fluid_record(&mut self, chunk: [i32; 2], record: &crate::core::river_flood::FloodRecord) -> bool {
+        super::river_flood::set_record(&mut **self.host.get_mut(), chunk, record)
+    }
+
+    fn event_fluid_strays(&mut self, max: usize) -> Vec<Pos> {
+        super::river_flood::strays(max)
     }
 
     fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {

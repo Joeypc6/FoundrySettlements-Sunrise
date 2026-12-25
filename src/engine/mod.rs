@@ -56,9 +56,8 @@ pub mod wild;
 pub mod event_structures;
 pub mod evolution;
 pub mod regions;
-mod river_flood;
+pub mod river_flood;
 mod event_marks;
-mod lava_flow;
 // FACTIONS-EVO S2
 pub mod discovery;
 pub mod draft;
@@ -295,6 +294,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     burns::register(r);
     power::register(r);
     lights::register(r);
+    river_flood::register(r);
     food::register(r);
     map::register(r);
     graves::register(r);
@@ -470,6 +470,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             battery::recover_shipments(host, level, state, time);
             lights::level_tick(state, time);
         }
+        // Event fluids end on their own, even while the camps can't be read.
+        river_flood::level_tick(host, level, state, time);
         // Deaths the hooks saw while a command or a tick held the state (includes strays with no camp).
         for death in state::take_deferred_deaths() {
             apply_death(host, state, &death, Some(level), time);

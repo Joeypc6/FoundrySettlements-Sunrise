@@ -51,15 +51,28 @@ function In-Cell {
 function Cobble-On-Player {
     $data = (Cmd 'data get entity @s Inventory').chat -join ' '
     if ($data -notmatch 'Inventory|has the following entity data') { throw "No inventory reading: $data" }
-    if ($data -match 'count: (\d+), id: "minecraft:cobblestone"|id: "minecraft:cobblestone", count: (\d+)') { [int] "$($Matches[1])$($Matches[2])" } elseif ($data.Contains('minecraft:cobblestone')) { 1 } else { 0 }
+    # An entry reads {count: 7, Slot: 0b, id: "..."}: add up the counts of the entries that hold cobblestone.
+    $sum = 0
+    foreach ($entry in [regex]::Matches($data, '\{[^{}]*id: "minecraft:cobblestone"[^{}]*\}')) {
+        if ($entry.Value -notmatch 'count: (\d+)') { throw "No count in $($entry.Value)" }
+        $sum += [int] $Matches[1]
+    }
+    $sum
 }
 # Right-clicks a terminal with an empty hand and returns whether a screen opened.
 function Open-Terminal($at, [string] $label) {
     Ctl close | Out-Null
-    Cmd "tp @s $($at[0] + 0.5) $($at[1]) $($at[2] - 0.5) 0 30" | Out-Null
     Ctl select 9 | Out-Null
-    Ctl wait 20 | Out-Null
-    Ctl interact $at[0] $at[1] $at[2] north | Out-Null
+    # The builder chooses the terminal's spot, so use whichever side can be seen: face, x, z, yaw.
+    $sides = @(@('north', 0.5, -0.5, 0), @('south', 0.5, 1.5, 180), @('west', -0.5, 0.5, -90), @('east', 1.5, 0.5, 90))
+    $used = $false
+    $why = ''
+    foreach ($side in $sides) {
+        Cmd "tp @s $($at[0] + $side[1]) $($at[1]) $($at[2] + $side[2]) $($side[3]) 30" | Out-Null
+        Ctl wait 20 | Out-Null
+        try { Ctl interact $at[0] $at[1] $at[2] $side[0] | Out-Null; $used = $true; break } catch { $why = "$_" }
+    }
+    if (-not $used) { throw "No side of the terminal at $($at -join ' ') can be used: $why" }
     Ctl wait 20 | Out-Null
     Evidence-Shot $label
     $screen = (Ctl screen | ConvertFrom-Json).screen

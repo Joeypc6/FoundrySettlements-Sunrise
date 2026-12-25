@@ -742,8 +742,6 @@ impl Camp {
         }
         self.weather_events_step(w, now);
         self.roof_collapse_step(w, now);
-        self.river_flood_step(w, now);
-        self.lava_flow_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);
         super::peace_talks::expire(self, now);
@@ -883,7 +881,8 @@ impl Camp {
             let step_seed = roll(seed ^ (idx as u64).wrapping_mul(0x9E37_79B9));
             if self.execute_effect(w, now, def, step, at, rolled_duration, step_seed) {
                 done += 1;
-            } else if matches!(step, EffectStep::Meteor { .. }) {
+            } else if matches!(step, EffectStep::Meteor { .. }) || (done == 0 && matches!(step, EffectStep::Crates { .. })) {
+                // Nothing came down: no marker, no letter and no cooldown.
                 return false;
             }
         }

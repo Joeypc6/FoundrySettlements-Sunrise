@@ -14,15 +14,29 @@ function Expect([string[]] $names) { foreach ($n in $names) { $checks[$n] = $fal
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Screen-Name { (Ctl screen | ConvertFrom-Json).screen }
-function Close-Screen {
-    Ctl close | Out-Null
-    Ctl wait 10 | Out-Null
-    if ((Screen-Name) -ne 'playing') { Ctl key esc tap | Out-Null; Ctl wait 10 | Out-Null }
-}
+# Sleeps, not tick waits: the settings page pauses the game.
+function Close-Screen { foreach ($i in 1..6) { if ((Screen-Name) -eq 'playing') { return }; Ctl close | Out-Null; Ctl sleep 0.5 } }
 function World-Map([string] $label) {
     Cmd 'frontier map' | Out-Null
     Ctl wait 40 | Out-Null
     if ((Screen-Name) -eq 'playing') { throw "frontier map opened no screen at $label" }
+    Evidence-Shot $label
+    Close-Screen
+}
+# The world map dragged so that a point `dx` `dz` blocks from the player is in view (one GUI pixel a block at GUI scale 2).
+function Map-Toward([string] $label, [int] $dx, [int] $dz) {
+    Cmd 'frontier map' | Out-Null
+    Ctl wait 40 | Out-Null
+    if ((Screen-Name) -eq 'playing') { throw "frontier map opened no screen at $label" }
+    while ([math]::Abs($dx) -gt 40 -or [math]::Abs($dz) -gt 40) {
+        $sx = [math]::Max(-200, [math]::Min(200, $dx))
+        $sz = [math]::Max(-200, [math]::Min(200, $dz))
+        Ctl drag-at (320 + [int] ($sx / 2)) (180 + [int] ($sz / 2)) (320 - [int] ($sx / 2)) (180 - [int] ($sz / 2)) | Out-Null
+        Ctl wait 5 | Out-Null
+        $dx -= $sx
+        $dz -= $sz
+    }
+    Ctl wait 20 | Out-Null
     Evidence-Shot $label
     Close-Screen
 }
@@ -92,7 +106,8 @@ if ($want -eq 'off') {
         $lit = (Say 'foundry fires') -match '2 100 4'
         Say 'foundry blaze out' | Out-Null
         Ctl wait 20 | Out-Null
-        $checks['f a fire burns and goes out'] = $lit -and (Say 'foundry fires') -match 'Fires: 0\.'
+        $left = Say 'foundry fires'
+        $checks['f a fire burns and goes out'] = $lit -and $left -match 'Fires: \d+\.' -and $left -notmatch 'at 2 100 4:'
     } catch { Note "group f stopped: $_" }
     try { Check-Sites | Out-Null } catch { Note "group d stopped: $_" }
     try { Evidence-Shot 'map-f' } catch { Note "shot: $_" }
@@ -127,10 +142,14 @@ if ($want -eq 'off') {
         Light-Fire 2 4
         $checks['c the fire is recorded'] = (Say 'foundry fires') -match '2 100 4'
         Evidence-Shot 'map-c-mini'
+        # From 40 blocks off: beside the fire the player's own arrow covers its F.
+        Floor 40 1
         World-Map 'map-c-world'
         Say 'foundry blaze out' | Out-Null
         Ctl wait 60 | Out-Null
-        $checks['c blaze out leaves no fire'] = $checks['c the fire is recorded'] -and (Say 'foundry fires') -match 'Fires: 0\.'
+        # A normal world lights new lava fires at any time: what blaze out must remove is the fire lit here.
+        $left = Say 'foundry fires'
+        $checks['c blaze out leaves no fire'] = $checks['c the fire is recorded'] -and $left -match 'Fires: \d+\.' -and $left -notmatch 'at 2 100 4:'
         World-Map 'map-c-out'
         Cmd 'tp @s 160 120 1' | Out-Null
         Ctl wait 40 | Out-Null
@@ -145,6 +164,7 @@ if ($want -eq 'off') {
         Cmd 'setblock 160 101 4 minecraft:fire' | Out-Null
         Ctl wait 40 | Out-Null
         World-Map 'map-c-outside'
+        Say 'foundry fires' | Out-Null
         Try-Cmd 'fill 160 100 4 160 101 4 minecraft:air'
     } catch { Note "group c stopped: $_" }
 
@@ -164,6 +184,9 @@ if ($want -eq 'off') {
         Cmd 'tp @s 0 100 0' | Out-Null
         Ctl wait 40 | Out-Null
         World-Map 'map-d-after'
+        Map-Toward 'map-d-after-site' $near.x $near.z
+        # A normal world lights its own fires (lava): every F on the maps should be one of these.
+        Say 'foundry fires' | Out-Null
     } catch { Note "group d stopped: $_" }
 
     Expect 'e Home survives Save and Quit and the settings page opens'
@@ -178,8 +201,10 @@ if ($want -eq 'off') {
         Ctl wait 100 | Out-Null
         Evidence-Shot 'map-e-mini'
         World-Map 'map-e-world'
+        if ($near) { Map-Toward 'map-e-site' $near.x $near.z }
+        Say 'foundry fires' | Out-Null
         Cmd 'frontier settings' | Out-Null
-        Ctl wait 20 | Out-Null
+        Ctl sleep 1 | Out-Null
         $open = (Screen-Name) -ne 'playing'
         Evidence-Shot 'map-e-settings'
         Close-Screen
@@ -188,9 +213,14 @@ if ($want -eq 'off') {
 
     Expect 'g a booked raid is not under way yet', 'g the raid starts at nightfall', 'g the raid ends'
     try {
+        Cmd 'tp @s 0 100 0' | Out-Null
+        Ctl wait 100 | Out-Null
         Floor 0 0
         Say 'foundry recruit' | Out-Null
         Say 'foundry recruit' | Out-Null
+        # A raid spawns against buildings: with none it stays booked and never starts.
+        Say 'foundry build medievaloak.build1 -8 100 8 0' | Out-Null
+        Say 'foundry debug complete' | Out-Null
         Try-Cmd 'difficulty normal'
         Say 'foundry debug raid tonight' | Out-Null
         $checks['g a booked raid is not under way yet'] = (Say 'foundry debug raid state') -match 'No raid is under way'
@@ -202,6 +232,7 @@ if ($want -eq 'off') {
             if (((Cmd 'foundry debug raid state').chat -join ' ') -match 'raiders') { break }
         }
         $checks['g the raid starts at nightfall'] = (Say 'foundry debug raid state') -match 'raiders'
+        Say 'foundry raids status' | Out-Null
         Evidence-Shot 'map-g-mini'
         World-Map 'map-g-world'
         Say 'foundry raid end' | Out-Null

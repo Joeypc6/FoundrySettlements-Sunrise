@@ -18,6 +18,20 @@ pub enum CellState {
     Unloaded,
 }
 
+/// Whether a placement takes the block for a fluid, or fire: neither air nor a floor.
+pub fn is_fluid(id: &str) -> bool {
+    matches!(
+        id,
+        "minecraft:water"
+            | "minecraft:lava"
+            | "minecraft:bubble_column"
+            | "minecraft:fire"
+            | "minecraft:soul_fire"
+            | "foundry_settlements:flood_water"
+            | "foundry_settlements:event_lava"
+    )
+}
+
 impl CellState {
     pub fn is_floor(&self) -> bool {
         matches!(self, CellState::Solid { .. })
@@ -632,6 +646,14 @@ mod tests {
         let water = |p: Pos| if p == wet { CellState::Fluid } else { flat_ground(p) };
         assert_eq!(validate_with_claims(&camp, &claim, &[], &bp, origin, 0, plot, water), Err(PlacementError::WaterBelow(wet)));
         assert_eq!(validate_with_claims(&camp, &claim, &[], &bp, origin, 0, plot, flat_ground), Ok(()));
+    }
+
+    #[test]
+    fn event_fluids_are_fluids_for_a_placement() {
+        for id in ["minecraft:water", "foundry_settlements:flood_water", "foundry_settlements:event_lava"] {
+            assert!(is_fluid(id), "{id}");
+        }
+        assert!(!is_fluid("minecraft:short_grass") && !is_fluid("minecraft:basalt"));
     }
 
     #[test]

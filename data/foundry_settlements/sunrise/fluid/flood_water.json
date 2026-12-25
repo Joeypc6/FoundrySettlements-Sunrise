@@ -1,0 +1,8 @@
+{
+  "world": {
+    "tick_delay": 5,
+    "drop_off": 8,
+    "source_conversion": false,
+    "bucket": false
+  }
+}
