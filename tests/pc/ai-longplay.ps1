@@ -70,11 +70,11 @@ function Build-Colony {
     Chest-At 2 -6 @('foundry_settlements:shingles 64', 'foundry_settlements:shingles 64', 'foundry_settlements:timber_frame 64', 'foundry_settlements:timber_frame 64', 'foundry_settlements:hut_residence', 'oak_stairs 64', 'oak_stairs 64', 'oak_stairs 64', 'cobblestone_stairs 64', 'cobblestone_slab 16', 'coarse_dirt 64', 'gravel 64', 'dirt 64', 'hay_block 16', 'campfire 4', 'furnace 4', 'crafting_table 4', 'composter 4', 'spruce_trapdoor 16', 'oak_trapdoor 16', 'oak_log 64', 'oak_log 64', 'oak_planks 64', 'oak_planks 64', 'oak_slab 64')
     Cmd 'setblock 4 100 -8 minecraft:crafting_table' | Out-Null
 
-    # Ten beds in a row under a roof.
+    # Ten beds in a row under a roof. Foundry's own: a vanilla bed inside the claim is nobody's home.
     foreach ($i in 0..9) {
         $x = -12 + 2 * $i
-        Cmd "setblock $x 100 8 minecraft:red_bed[facing=north,part=foot]" | Out-Null
-        Cmd "setblock $x 100 7 minecraft:red_bed[facing=north,part=head]" | Out-Null
+        Cmd "setblock $x 100 8 foundry_settlements:single_bed[facing=north,part=foot]" | Out-Null
+        Cmd "setblock $x 100 7 foundry_settlements:single_bed[facing=north,part=head]" | Out-Null
     }
     Fill-Box @(-13, 103, 6) @(7, 103, 9) 'oak_planks'
     Fill-Box @(-12, 102, 6) @(-12, 102, 6) 'glowstone'
@@ -163,7 +163,9 @@ Note $head
 $table | ForEach-Object { Note $_ }
 @($head) + $table | Set-Content -Encoding utf8 (Join-Path $evidence "$label.txt")
 $breaches | Set-Content -Encoding utf8 (Join-Path $evidence "$label-breaches.txt")
-Say 'foundry roster' | Out-Null
+$roster = Say 'foundry roster'
+# Without a bed each, the table's bedtime column would measure nothing.
+if ($part -eq 2) { Check 'every colonist has a bed at night' ($roster -notmatch 'No Bed') }
 Say 'foundry orders' | Out-Null
 Say 'foundry workplaces' | Out-Null
 Shot "ai-part$part"
