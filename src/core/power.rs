@@ -1545,6 +1545,7 @@ impl PowerGrid {
                 }
             }
 
+            let only_rf = supply_eu == 0;
             supply_eu = supply_eu.saturating_add((converted / u64::from(SCALED_DENOM)) as u32);
             let demand_eu: u32 = consumers.iter().map(|(_, _, d)| *d).sum();
             if !has_source || demand_eu <= supply_eu {
@@ -1552,10 +1553,15 @@ impl PowerGrid {
             }
             // What a converter's source gives is only an estimate, so the machines' own charge decides: a machine is
             // shed when one runs low, and comes back once spare packets have charged it again. Nothing less important
-            // runs meanwhile, or it could take every packet.
+            // runs meanwhile, or it could take every packet. A generator or battery has no spare packets: with one of
+            // them on the grid, priority alone decides who is off while a machine is low.
             if fed_by_rf {
-                shed.extend(consumers.iter().filter(|(_, kind, _)| kind.keep_priority() < held_priority).map(|&(pos, ..)| pos));
-                shed.extend(still_shed);
+                if only_rf {
+                    shed.extend(consumers.iter().filter(|(_, kind, _)| kind.keep_priority() < held_priority).map(|&(pos, ..)| pos));
+                    shed.extend(still_shed);
+                } else {
+                    one_is_low |= !still_shed.is_empty();
+                }
                 if !one_is_low {
                     continue;
                 }
