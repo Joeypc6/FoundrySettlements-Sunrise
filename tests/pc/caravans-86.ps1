@@ -188,7 +188,25 @@ if ($part -eq '1') {
         $had = Chest
         Window-Shot 'foundry menu caravans' '3-trade-window'
         Say 'foundry expedition send' | Out-Null
-        $left = Wait-Until { (Ours) -le 3 } 2400 40
+        $left = Wait-Until { (Ours) -le 3 } 1200 40
+        $checks['trade the caravan sets out on the land as found'] = $left
+        if (-not $left) {
+            $car = Last-Trip (Read-Camp)
+            $a = @($car.assembly)
+            Note "not gone: $(Trip-Text $car); assembly point $($a -join ' '); cargo $(Json $car.cargo)"
+            foreach ($dy in -1, 0, 1) { $at = "$($a[0]) $($a[1] + $dy) $($a[2])"; Note "block at $at is air: $(Is-Block $at 'minecraft:air')" }
+            foreach ($n in $names[0..1]) { Note (Say "foundry info $n") }
+            Camera ($a[0] + 0.5) ($a[1] + 8) ($a[2] - 12.5) 0 35
+            Evidence-Shot '3-assembly-point'
+            # Level the way from the hall to the point and see whether the same caravan then leaves.
+            $x0 = [math]::Min(0, $a[0]) - 6; $x1 = [math]::Max(0, $a[0]) + 6
+            $z0 = [math]::Min(-7, $a[2]) - 6; $z1 = [math]::Max(-7, $a[2]) + 6
+            Try-Cmd "fill $x0 100 $z0 $x1 106 $z1 minecraft:air"
+            Try-Cmd "fill $x0 99 $z0 $x1 99 $z1 minecraft:grass_block"
+            Go 0.5 100 -6.5 0 25
+            $left = Wait-Until { (Ours) -le 3 } 2400 40
+            Note "after levelling: gone $left; $(Trip-Text (Last-Trip (Read-Camp)))"
+        }
         $car = (Last-Trip (Read-Camp))
         Note "$(Trip-Text $car); cargo $(Json $car.cargo); chest before $had; after packing $(Chest)"
         $checks['trade the caravan sets out with the silver'] = $left -and (Chest) -notmatch 'silver'
