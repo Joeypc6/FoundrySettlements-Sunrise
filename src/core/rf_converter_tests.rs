@@ -408,7 +408,7 @@ fn converters_taking_turns_do_not_hide_a_brownout() {
     // 80 RF/t is 16 EU/t each, the second a tick later, so their packets alternate: 32 EU/t for a demand of 36.
     feed_tick(&mut grid, &convs, &[80, 0], &rules);
     let mut shed_ticks = 0;
-    for tick in 0..400 {
+    for tick in 0..1600 {
         feed_tick(&mut grid, &convs, &[80, 80], &rules);
         if tick >= 100 {
             let shed = shops.iter().filter(|&&p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if c.shed)).count();
@@ -418,7 +418,8 @@ fn converters_taking_turns_do_not_hide_a_brownout() {
             assert!((30..=32).contains(&shown), "{shown} EU/t shown at tick {tick}");
         }
     }
-    assert!(shed_ticks >= 200, "shed for {shed_ticks} of 300 ticks");
+    // 4 of the 12 EU/t the third workshop needs are missing.
+    assert!((300..=900).contains(&shed_ticks), "shed for {shed_ticks} of 1500 ticks");
 }
 
 #[test]
@@ -510,7 +511,7 @@ fn a_full_strength_source_after_an_outage_ends_the_brownout() {
     }
 }
 
-/// Every steady source, load and history: enough power ends the brownout for good, too little keeps one going.
+/// Every steady source, load and history: enough power ends the brownout for good, too little is spread over what is on.
 #[test]
 fn the_brownout_follows_the_source_whatever_came_before() {
     let rules = Rules { power_cable_loss: false, ..Rules::default() };
@@ -538,16 +539,18 @@ fn the_brownout_follows_the_source_whatever_came_before() {
                     feed_tick(&mut grid, &convs, &feed, &rules);
                 }
                 let (mut shed, mut least, mut most) = (0, u32::MAX, 0);
-                for _ in 0..600 {
+                for _ in 0..1200 {
                     feed_tick(&mut grid, &convs, &feed, &rules);
-                    shed += u32::from(shops.iter().any(|&p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if c.shed)));
+                    shed += shops.iter().filter(|&&p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if c.shed || !c.powered)).count() as u32;
                     let shown = grid.colony_summary([0, 64, 0], 8, &rules).external_eu;
                     (least, most) = (least.min(shown), most.max(shown));
                 }
                 let gives = (eu(feed[0]) + eu(feed[1])) / 400;
-                let enough = gives >= 12 * load as u32;
-                if (enough && shed > 0) || (!enough && shed < 450) || most > gives + 1 || least + 1 < gives.min(12 * load as u32) {
-                    wrong.push(format!("{feed:?} RF/t after history {h}, {load} workshops: gives {gives}, shed {shed} of 600, shows {least} to {most}"));
+                let needs = 12 * load as u32;
+                // Each missing 12 EU/t is one workshop off; charging and running take turns, so leave some room.
+                let missing = needs.saturating_sub(gives) * 100;
+                if (missing == 0 && shed > 0) || (missing > 200 && (shed < missing / 2 || shed > missing * 2)) || most > gives + 1 || least + 1 < gives.min(needs) {
+                    wrong.push(format!("{feed:?} RF/t after history {h}, {load} workshops: gives {gives}, off for {shed} ticks in 1200, shows {least} to {most}"));
                 }
             }
         }
@@ -566,4 +569,66 @@ fn a_source_that_comes_in_pulses_keeps_the_grid_on() {
             assert!(matches!(grid.node(shops[0]), Some(PowerNode::Consumer(c)) if !c.shed), "shed at tick {tick}");
         }
     }
+}
+
+#[test]
+fn a_source_switched_on_and_off_keeps_the_grid_on() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let mut wrong = Vec::new();
+    for gives in [27, 32] {
+        for on in [1, 3, 7, 10, 20, 33, 40, 60] {
+            for off in [1, 4, 10, 20, 30, 40, 60] {
+                // Half EU/t on average: 13.5 or 16 for a demand of 12. A converter takes 171 RF/t at most.
+                let rf = (gives * 200 * (on + off) as u32).div_ceil(75 * on as u32);
+                if rf > 171 {
+                    continue;
+                }
+                let (mut grid, convs, shops) = two_converters_and_workshops(1);
+                let mut dark = 0;
+                for tick in 0..6500 {
+                    feed_tick(&mut grid, &convs, &[if tick % (on + off) < on { rf } else { 0 }, 0], &rules);
+                    dark += u32::from(tick >= 5000 && !matches!(grid.node(shops[0]), Some(PowerNode::Consumer(c)) if c.powered && !c.shed));
+                }
+                if dark > 0 {
+                    wrong.push(format!("{rf} RF/t {on} on {off} off: dark for {dark} of 1500"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_weak_second_source_does_not_shed_a_charged_workshop() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let (mut grid, convs, shops) = two_converters_and_workshops(1);
+    // 11.6 and 0.75 EU/t for a demand of 12: the second converter is often full for a whole window.
+    for tick in 0..6000 {
+        feed_tick(&mut grid, &convs, &[62, 4], &rules);
+        if tick >= 2000 {
+            assert!(matches!(grid.node(shops[0]), Some(PowerNode::Consumer(c)) if c.powered && !c.shed), "off at tick {tick}");
+        }
+    }
+}
+
+#[test]
+fn spare_power_brings_back_the_machine_that_was_shed_and_never_takes_from_the_others() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let (mut grid, convs, shops) = two_converters_and_workshops(2);
+    let freezer = shops[0];
+    grid.set_node(freezer, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+    // 80 RF/t is 15 EU/t: the freezer needs 8, the workshop 12.
+    let (mut back, mut off) = (0, 0);
+    for tick in 0..6000 {
+        feed_tick(&mut grid, &convs, &[80, 0], &rules);
+        if tick < 1000 {
+            continue;
+        }
+        assert!(matches!(grid.node(freezer), Some(PowerNode::Consumer(c)) if c.powered && !c.shed), "freezer off at tick {tick}");
+        match grid.node(shops[1]) {
+            Some(PowerNode::Consumer(c)) if c.powered && !c.shed => back += 1,
+            _ => off += 1,
+        }
+    }
+    assert!(back > 1500 && off > 1000, "workshop on for {back}, off for {off} ticks");
 }

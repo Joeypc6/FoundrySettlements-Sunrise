@@ -15,12 +15,10 @@ pub const OUTPUT_AMPS: u32 = 1;
 pub const BUFFER_CAPACITY_EU: u32 = OUTPUT_TIER.voltage() * 2;
 /// Ticks the feed is averaged over: its 32 EU packets leave in bursts, the RF comes in as it likes.
 const RATE_WINDOW: u32 = 20;
+/// A machine that cannot run this long on its own charge is short of power.
+pub(crate) const LOW_CHARGE_TICKS: u32 = 5;
 /// Fewer ticks than this with room in the buffer say too little about the source.
 const MIN_FREE_TICKS: u32 = 5;
-/// After this many windows in a row with RF turned away, the converter counts as a whole packet a tick until its
-/// buffer has run down: only then does it show what its source can do. Each failed try doubles the wait.
-const FIRST_WAIT: u32 = 3;
-const LONGEST_WAIT: u32 = 48;
 const PACKET_SCALED: u64 = OUTPUT_TIER.voltage() as u64 * SCALED_DENOM as u64;
 pub const MAX_WEAR_TICKS: u32 = 7 * 24_000;
 pub const MAX_PUSH_BUFFER_RF: u32 = (OUTPUT_TIER.voltage() * SCALED_DENOM) / MIN_EFFICIENCY_PERCENT as u32;
@@ -75,10 +73,6 @@ struct Feed {
     surplus: bool,
     /// The buffer had no room for all of this tick's RF, so the tick says nothing about the source.
     limited: bool,
-    /// Windows in a row with a surplus, and how many it takes for `ample`.
-    surpluses: u32,
-    wait: u32,
-    ample: bool,
 }
 
 impl Default for RfConverterState {
@@ -94,30 +88,17 @@ impl Default for Feed {
 }
 
 impl Feed {
-    const NEW: Self = Self { rate: 0, shown: 0, measured: false, tick: 0, ticks: 0, free: 0, sum: 0, fed: false, surplus: false, limited: false, surpluses: 0, wait: FIRST_WAIT, ample: false };
+    const NEW: Self = Self { rate: 0, shown: 0, measured: false, tick: 0, ticks: 0, free: 0, sum: 0, fed: false, surplus: false, limited: false };
 
     fn end_window(&mut self) {
         let average = self.sum.div_ceil(u64::from(self.free.max(1)));
         if !self.surplus {
             // Nothing was turned away: this is all the source gives.
             (self.rate, self.shown) = (average, average);
-            self.wait = match (self.fed, self.ample) {
-                (false, _) => FIRST_WAIT,
-                (true, true) => (self.wait * 2).min(LONGEST_WAIT),
-                (true, false) => self.wait,
-            };
-            (self.surpluses, self.ample) = (0, false);
-        } else {
-            if !self.fed {
-                (self.rate, self.shown) = (0, 0);
-            } else if self.free >= MIN_FREE_TICKS {
-                (self.rate, self.shown) = (self.rate.max(average), average);
-            }
-            if self.ample {
-                self.wait = (self.wait - 1).max(FIRST_WAIT);
-            }
-            self.surpluses = self.surpluses.saturating_add(1);
-            self.ample |= self.surpluses >= self.wait;
+        } else if !self.fed {
+            (self.rate, self.shown) = (0, 0);
+        } else if self.free >= MIN_FREE_TICKS {
+            (self.rate, self.shown) = (self.rate.max(average), average);
         }
         if !self.surplus || !self.fed || self.free >= MIN_FREE_TICKS {
             (self.free, self.sum) = (0, 0);
@@ -210,12 +191,8 @@ impl RfConverterState {
         }
     }
 
-    /// EU/t (times [`SCALED_DENOM`]) the brownout rule may count on: the sustained feed, or a whole packet while
-    /// the source gives more than the grid takes.
+    /// EU/t (times [`SCALED_DENOM`]) the brownout rule may count on.
     pub fn supply_scaled(&self, rules: &Rules) -> u64 {
-        if self.is_active(rules) && self.feed.ample {
-            return PACKET_SCALED;
-        }
         self.per_tick(self.feed.rate, rules)
     }
 
