@@ -45,6 +45,7 @@ pub(crate) fn drop_pending(host: &mut dyn ServerHost) {
         }
         if landed {
             state.dirty = true;
+            super::townhall::refresh(&state.camps);
             state::save(host, state);
         }
     });

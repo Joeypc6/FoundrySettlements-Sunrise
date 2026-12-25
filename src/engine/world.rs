@@ -1482,7 +1482,8 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             let min = [pos[0] as f64 - 1.5, pos[1] as f64 - 1.5, pos[2] as f64 - 1.5];
             let max = [pos[0] as f64 + 2.5, pos[1] as f64 + 2.5, pos[2] as f64 + 2.5];
             let _ = level.visit_entities_in(host, min, max, &mut |e| {
-                if let Some(item) = host.item_entity(e) {
+                // Age 0 is what this step dropped; older items lying here are the haulers'.
+                if let Some(item) = host.item_entity(e).filter(|item| item.age(host) == Some(0)) {
                     if let Some(Some(stack)) = item.with_stack(host, |v| v.project()) {
                         found.push((e, stack));
                     }
@@ -1491,8 +1492,8 @@ impl<'h, 'c> SunriseWorld<'h, 'c> {
             });
         }
         let Some(uuid) = self.uuids.get(&c).copied() else { return };
+        // The camp step runs in a host transaction: the removal and the smaller stack commit with it.
         let host = &mut **self.host.get_mut();
-        if host.current_transaction(|_, _| ()).is_some() { return; }
         let cargo = self.cargo.entry(uuid).or_default();
         for (e, mut stack) in found {
             let accepted = stack.count().min(cargo.inv_free(&*host, &ItemResource::of(&stack)));
