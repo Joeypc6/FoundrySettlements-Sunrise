@@ -328,9 +328,9 @@ pub(crate) fn view(camp: &Camp, viewer: u128, live: &Live, scroll: u16) -> Optio
         let selected = draft.animals.contains(&animal.uuid);
         let slots = animal_pack_slots(animal, None);
         let cap = pack_animal_carry_capacity(&animal.kind, slots).round() as u32;
-        let label = if animal.name.is_empty() { short(&animal.kind).replace('_', " ") } else { animal.name.clone() };
+        let label = if animal.name.is_empty() { Txt::entity(&animal.kind) } else { Txt::lit(animal.name.clone()) };
         b.button(
-            Some(Txt::lit(format!("{label} (+{cap} kg)"))),
+            Some(Txt::Template { en: "%s (+%s kg)".into(), args: vec![label, Txt::lit(cap.to_string())] }),
             Txt::key(if selected { "screen.foundry_settlements.caravan_remove" } else { "screen.foundry_settlements.caravan_add" }),
             None,
             Click::Caravan(CaravanClick::ToggleAnimal(animal.uuid)),

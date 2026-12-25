@@ -120,10 +120,15 @@ fn offer(b: &mut Rows, icon: &str, title: Txt, sub: Txt, val: Txt, mut buttons: 
     b.act(Row::Goods { icon: icon.to_owned(), title, sub, value: val, tone: Tone::Muted, buttons, tip: None }, click);
 }
 
+/// A colony animal for sale: its species, after its own name if it has one.
+fn animal_label(name: &str, kind: &str) -> Txt {
+    if name.is_empty() { Txt::entity(kind) } else { crate::core::animals::ui_tab::named_kind(name, kind) }
+}
+
 /// A mob seller's side of the trade window: the player's count left, the seller's stock right.
 pub(super) fn seller_page<'a>(mut b: Rows<'a>, data: &SellerData, cart: &BTreeMap<String, i32>, slots: &[Option<Held>]) -> Sheet<'a> {
     let money = item_name(&data.currency);
-    let mob = item_name(&data.kind);
+    let mob = crate::core::Arg::entity(&data.kind);
     let carried = plain_count(slots, &data.currency);
     b.push(goods(&data.currency, Txt::from(line!("ui.foundry_settlements.seller_money", "You carry %s: %s", money.clone(), carried)), Txt::from(line!("ui.foundry_settlements.seller_purse", "The trader carries %s", data.purse)), lit("")));
 
@@ -398,12 +403,12 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                     for a in animals {
                         let price = animal_sell_price(&a.kind, level);
                         let qty = if camp.rt.trade.cart.sell_animals.contains(&a.uuid) { -1 } else { 0 };
-                        let label = if a.name.is_empty() { item_name(&a.kind) } else { format!("{} ({})", a.name, item_name(&a.kind)) };
+                        let label = animal_label(&a.name, &a.kind);
                         let tip = Some(lit(format!("Tamed animal: sell for {price} silver")));
                         b.act(
                             Row::Trade {
                                 icon: "minecraft:lead".to_owned(),
-                                title: lit(label),
+                                title: label,
                                 colony: 1,
                                 trader: 0,
                                 price: lit(price.to_string()),
@@ -454,10 +459,10 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
                     });
                 }
                 for a in rejected_animals {
-                    let label = if a.name.is_empty() { item_name(&a.kind) } else { format!("{} ({})", a.name, item_name(&a.kind)) };
+                    let label = animal_label(&a.name, &a.kind);
                     b.push(Row::Trade {
                         icon: "minecraft:lead".to_owned(),
-                        title: lit(label),
+                        title: label,
                         colony: 1,
                         trader: 0,
                         price: lit("-"),
