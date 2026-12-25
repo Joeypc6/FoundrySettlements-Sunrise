@@ -1,0 +1,8 @@
+{
+  "values": [
+    {
+      "id": "fairies:fairy",
+      "required": false
+    }
+  ]
+}
