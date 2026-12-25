@@ -68,8 +68,8 @@ function Open-Terminal($at, [string] $label) {
     $used = $false
     $why = ''
     foreach ($side in $sides) {
-        Cmd "tp @s $($at[0] + $side[1]) $($at[1]) $($at[2] + $side[2]) $($side[3]) 30" | Out-Null
-        Ctl wait 20 | Out-Null
+        # Moves the server and the client: after a sprint the client can trail a command teleport.
+        Go ($at[0] + $side[1]) $at[1] ($at[2] + $side[2]) $side[3] 30
         try { Ctl interact $at[0] $at[1] $at[2] $side[0] | Out-Null; $used = $true; break } catch { $why = "$_" }
     }
     if (-not $used) { throw "No side of the terminal at $($at -join ' ') can be used: $why" }
