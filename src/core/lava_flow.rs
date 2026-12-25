@@ -4,7 +4,7 @@ use super::camp::Camp;
 use super::claims::Claim;
 use super::event_structures as es;
 use super::river_flood::{FloodCell, FloodPart, FloodProbe, Fluid, plan_event};
-use super::{Pos, World};
+use super::{BlockView, Pos, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 
@@ -46,6 +46,9 @@ pub fn volcanic_biome(id: &str) -> bool {
 pub struct LavaFlow {
     #[serde(default)]
     pub until: u64,
+    /// When its last source was poured.
+    #[serde(default)]
+    pub poured: u64,
     /// Only in older saves, whose flows used the game's own lava: the sources, `placed` of them poured.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cells: Vec<Pos>,
@@ -73,13 +76,55 @@ fn contained(w: &dyn World, p: Pos) -> bool {
     })
 }
 
-/// Whether a source may stand at `p`: inside a claim, clear of the colony and contained.
-pub(crate) fn fits(camps: &[Camp], w: &dyn World, p: Pos, protected: &[es::Boxed]) -> bool {
+/// The corners of the area lava may reach from `p`; no chunk or claim lies between them.
+fn corners([x, y, z]: Pos) -> [Pos; 4] {
+    [
+        (-REACH, -REACH),
+        (REACH, -REACH),
+        (-REACH, REACH),
+        (REACH, REACH),
+    ]
+    .map(|(dx, dz)| [x + dx, y, z + dz])
+}
+
+/// Whether a source may stand at `p`: in the camp's claim and no other, clear of colonies and contained.
+fn fits(camp: &Camp, w: &dyn World, p: Pos, protected: &[es::Boxed]) -> bool {
     let size = [2 * REACH + 1, 1, 2 * REACH + 1];
-    let corner = [p[0] - REACH, p[1], p[2] - REACH];
-    camps.iter().any(|camp| es::in_claim(camp, corner, size))
+    let [corner, ..] = corners(p);
+    let heart = camp.hall.unwrap_or(camp.center);
+    es::in_claim(camp, corner, size)
+        && !corners(p).iter().any(|&c| w.foreign_claim(c, heart))
         && es::safe_volume(corner, size, p, REACH, protected, |_| true)
         && contained(w, p)
+}
+
+/// When a planned source of `part` may be poured at `p`, None for never; `now` counts as poured.
+pub(crate) fn pour_at(
+    camps: &mut [Camp],
+    w: &dyn World,
+    part: &FloodPart,
+    p: Pos,
+    protected: &[es::Boxed],
+    now: u64,
+) -> Option<u64> {
+    let camp = camps.iter_mut().find(|c| c.colony_id == part.camp)?;
+    let flows = &camp.trade.events.lava;
+    let i = flows.iter().position(|f| f.until == part.until)?;
+    let next = flows[i].poured + STEP_TICKS;
+    if next > now {
+        return Some(next);
+    }
+    if corners(p)
+        .iter()
+        .any(|&c| w.block(c) == BlockView::Unloaded)
+    {
+        return Some(now + STEP_TICKS);
+    }
+    if !fits(camp, w, p, protected) {
+        return None;
+    }
+    camp.trade.events.lava[i].poured = now;
+    Some(now)
 }
 
 /// The source cells spreading from `vent`, at most [`MAX_SOURCES`].
@@ -89,7 +134,7 @@ pub fn plan_flow(camp: &Camp, w: &dyn World, vent: Pos) -> Vec<Pos> {
         matches!(
             w.event_flood_probe(p),
             FloodProbe::Air | FloodProbe::Plant(_)
-        ) && fits(std::slice::from_ref(camp), w, p, &protected)
+        ) && fits(camp, w, p, &protected)
     };
     let mut cells = Vec::new();
     let mut seen = BTreeSet::from([vent]);
@@ -154,6 +199,7 @@ impl Camp {
                 w,
                 FloodPart {
                     until,
+                    camp: self.colony_id,
                     home: Claim::of(self).heart(),
                     fluid: Fluid::Lava,
                     cells,

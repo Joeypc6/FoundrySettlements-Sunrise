@@ -14,6 +14,10 @@ pub const FLOOD_RADIUS: i32 = 24;
 pub const MAX_FLOOD_CELLS: usize = 1024;
 /// Event fluid cells handled per tick, all events together.
 pub const CELLS_PER_TICK: usize = 128;
+/// The part of them that only blocks without a record may use.
+const FOR_STRAYS: usize = 32;
+/// Ticks until writes the game refused are tried again.
+pub const RETRY_TICKS: u64 = 100;
 /// The distance kept from anything flowing water could reach.
 const SPILL: i32 = 7;
 const SIDES: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -57,7 +61,7 @@ pub struct FloodCell {
     /// The living ground below, as it was before the water.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ground: Option<String>,
-    /// When its fluid comes; None once it did.
+    /// When its fluid comes, at the earliest; None once it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due: Option<u64>,
 }
@@ -66,7 +70,10 @@ pub struct FloodCell {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloodPart {
     pub until: u64,
-    /// The claim centre of the colony it started from.
+    /// The `colony_id` of the camp it started from.
+    #[serde(default)]
+    pub camp: u32,
+    /// That camp's claim centre when it started.
     pub home: Pos,
     pub fluid: Fluid,
     pub cells: Vec<FloodCell>,
@@ -232,23 +239,26 @@ impl FloodCell {
     fn prepare(
         &mut self,
         w: &dyn World,
-        (home, fluid): (Pos, Fluid),
-        camps: &[Camp],
+        part: &FloodPart,
+        camps: &mut [Camp],
         protected: &[Boxed],
         puts: &BTreeMap<Pos, Fluid>,
+        now: u64,
     ) -> bool {
         self.plant = match w.event_flood_probe(self.pos) {
             FloodProbe::Air => None,
             FloodProbe::Plant(id) => Some(id),
-            FloodProbe::Running if fluid == Fluid::Lava => None,
+            FloodProbe::Running if part.fluid == Fluid::Lava => None,
             _ => return false,
         };
         self.due = None;
         if puts.contains_key(&self.pos) {
             return false;
         }
-        if fluid == Fluid::Lava {
-            return lava_flow::fits(camps, w, self.pos, protected);
+        if part.fluid == Fluid::Lava {
+            let at = lava_flow::pour_at(camps, w, part, self.pos, protected, now);
+            self.due = at.filter(|&at| at > now);
+            return at.is_some();
         }
         let floor = below(self.pos);
         self.ground = w
@@ -261,7 +271,7 @@ impl FloodCell {
                 FloodProbe::Solid | FloodProbe::Water | FloodProbe::Source(Fluid::Water)
             ))
             && !near_protected(x, z, y + 1, protected)
-            && !near_foreign(w, self.pos, home)
+            && !near_foreign(w, self.pos, part.home)
     }
 
     /// Takes the event's fluid out of a cell that still has it; false when it has to be tried again.
@@ -283,53 +293,82 @@ impl FloodCell {
     }
 }
 
+/// Ends as many cells as `budget` has, and moves those that refuse behind the others; whether any did.
+fn end_cells<T>(cells: &mut Vec<T>, budget: &mut usize, mut end: impl FnMut(&T) -> bool) -> bool {
+    let n = cells.len().min(*budget);
+    *budget -= n;
+    let mut again: Vec<T> = cells.drain(..n).collect();
+    again.retain(|c| !end(c));
+    let refused = !again.is_empty();
+    cells.append(&mut again);
+    refused
+}
+
 /// Places and ends the event fluids of all loaded chunks, camp or not; whether `camps` changed.
-pub fn fluid_step(w: &mut dyn World, camps: &mut [Camp], now: u64) -> bool {
-    let mut budget = CELLS_PER_TICK;
+/// `camps` is None while they can't be read: then events only end.
+pub fn fluid_step(w: &mut dyn World, mut camps: Option<&mut [Camp]>, now: u64) -> bool {
+    let mut dirty = false;
+    let mut budget = CELLS_PER_TICK - FOR_STRAYS;
     let mut protected: Option<Vec<Boxed>> = None;
-    for chunk in w.event_fluid_chunks(now) {
+    let mut chunks = w.event_fluid_chunks(now);
+    if !chunks.is_empty() {
+        // Every chunk gets its turn to be the first.
+        let first = now % chunks.len() as u64;
+        chunks.rotate_left(first as usize);
+    }
+    for chunk in chunks {
         if budget == 0 {
             break;
         }
         let Some(mut record) = w.event_fluid_record(chunk) else {
             continue;
         };
-        let protected =
-            protected.get_or_insert_with(|| camps.iter().flat_map(es::protected_boxes).collect());
+        let before = record.clone();
         let mut puts = BTreeMap::new();
         for part in &mut record.parts {
-            let over = part.until <= now;
-            let (home, fluid) = (part.home, part.fluid);
-            part.cells.retain_mut(|c| {
-                if over && c.due.is_some() {
-                    return false;
+            let fluid = part.fluid;
+            if part.until <= now {
+                part.cells.retain(|c| c.due.is_none());
+                if end_cells(&mut part.cells, &mut budget, |c| c.end(w, fluid)) {
+                    part.until = now + RETRY_TICKS;
                 }
-                if budget == 0 || !(over || c.due.is_some_and(|due| due <= now)) {
+                continue;
+            }
+            let Some(camps) = camps.as_deref_mut() else {
+                continue;
+            };
+            let protected = protected
+                .get_or_insert_with(|| camps.iter().flat_map(es::protected_boxes).collect());
+            let mut cells = std::mem::take(&mut part.cells);
+            cells.retain_mut(|c| {
+                if budget == 0 || c.due.is_none_or(|due| due > now) {
                     return true;
                 }
                 budget -= 1;
-                if over {
-                    return !c.end(w, fluid);
-                }
-                let fits = c.prepare(w, (home, fluid), camps, protected, &puts);
-                if fits {
+                let fits = c.prepare(w, part, camps, protected, &puts, now);
+                if fits && c.due.is_none() {
                     puts.insert(c.pos, fluid);
                 }
                 fits
             });
+            part.cells = cells;
         }
+        // The camp keeps when its lava was poured last.
+        dirty |= puts.values().any(|&fluid| fluid == Fluid::Lava);
         record.parts.retain(|p| !p.cells.is_empty());
+        if record == before && !record.parts.is_empty() {
+            continue;
+        }
         if w.set_event_fluid_record(chunk, &record) {
             for (p, fluid) in puts {
                 w.event_fluid_put(p, fluid);
             }
         }
     }
-    let mut dirty = false;
-    for camp in camps {
+    for camp in camps.into_iter().flatten() {
         dirty |= camp.forget_fluids(w, now, &mut budget);
     }
-    clear_strays(w, budget);
+    clear_strays(w, budget + FOR_STRAYS);
     dirty
 }
 
@@ -369,18 +408,9 @@ pub(crate) fn plan_event(w: &mut dyn World, event: FloodPart) -> bool {
 }
 
 /// Whether a cell of an older save is done with: its bare source is gone.
-fn end_old(
-    w: &mut dyn World,
-    p: Pos,
-    source: FloodProbe,
-    leave: Option<&str>,
-    budget: &mut usize,
-) -> bool {
-    if *budget == 0 || w.block(p) == BlockView::Unloaded {
-        return false;
-    }
-    *budget -= 1;
-    w.event_flood_probe(p) != source || w.event_fluid_clear(p, leave)
+fn end_old(w: &mut dyn World, p: Pos, source: FloodProbe, leave: Option<&str>) -> bool {
+    w.block(p) != BlockView::Unloaded
+        && (w.event_flood_probe(p) != source || w.event_fluid_clear(p, leave))
 }
 
 impl Camp {
@@ -391,7 +421,7 @@ impl Camp {
         let Some(river) = w.event_flood_river(self.center, RIVER_SEARCH) else {
             return false;
         };
-        let home = Claim::of(self).heart();
+        let (camp, home) = (self.colony_id, Claim::of(self).heart());
         let until = now.saturating_add(span);
         let mut cells = plan_flood(w, river, &es::protected_boxes(self), home);
         // A dip fills before the water that stands on it.
@@ -404,6 +434,7 @@ impl Camp {
             w,
             FloodPart {
                 until,
+                camp,
                 home,
                 fluid,
                 cells,
@@ -428,8 +459,9 @@ impl Camp {
             if f.cells.is_empty() {
                 return f.until > now;
             }
-            f.cells
-                .retain(|c| !end_old(w, c.pos, FloodProbe::Water, c.plant.as_deref(), budget));
+            end_cells(&mut f.cells, budget, |c| {
+                end_old(w, c.pos, FloodProbe::Water, c.plant.as_deref())
+            });
             !f.cells.is_empty()
         });
         events.lava.retain_mut(|f| {
@@ -437,8 +469,9 @@ impl Camp {
                 return f.until > now;
             }
             f.cells.truncate(f.placed);
-            f.cells
-                .retain(|&p| !end_old(w, p, FloodProbe::Lava, Some(BASALT), budget));
+            end_cells(&mut f.cells, budget, |&p| {
+                end_old(w, p, FloodProbe::Lava, Some(BASALT))
+            });
             f.placed = f.cells.len();
             !f.cells.is_empty()
         });

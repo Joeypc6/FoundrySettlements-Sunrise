@@ -53,6 +53,7 @@ const END: u64 = LAST + MOLTEN_TICKS;
 /// A flow over [`CELLS`] that has its warning on tick 0.
 fn warned() -> (Land, Vec<Camp>) {
     let (mut w, mut camp) = (Land::default(), test_camp(2));
+    camp.colony_id = 1;
     let cells = CELLS.iter().zip(0..).map(|(&pos, i)| FloodCell {
         pos,
         plant: None,
@@ -61,6 +62,7 @@ fn warned() -> (Land, Vec<Camp>) {
     });
     let flow = FloodPart {
         until: END,
+        camp: camp.colony_id,
         home: camp.center,
         fluid: Fluid::Lava,
         cells: cells.collect(),
@@ -131,6 +133,89 @@ fn nothing_more_is_poured_near_a_hole_dug_meanwhile() {
     let mut left = stones(&[CELLS[0], CELLS[2], CELLS[3]]);
     left.insert(hole, AIR);
     assert_eq!(w.blocks, left);
+}
+
+#[test]
+fn nothing_is_poured_once_the_land_is_another_colonys() {
+    // Both halls moved: the vents are in the claim of the second colony only.
+    let (mut w, mut camps) = warned();
+    camps[0].hall = Some([-64, 64, 0]);
+    camps.push(test_camp(2));
+    camps[1].colony_id = 2;
+    camps[1].hall = Some([80, 64, 0]);
+    w.run(&mut camps, ticks(0, END + 1000));
+    assert!(w.blocks.is_empty() && w.records.is_empty());
+
+    // Only the edge of what the lava reaches is another colony's.
+    let (mut w, mut camps) = warned();
+    w.foreign = Some(34);
+    w.run(&mut camps, ticks(0, END + 1000));
+    assert!(w.blocks.is_empty() && w.records.is_empty());
+}
+
+#[test]
+fn a_late_flow_still_pours_one_source_at_a_time() {
+    let (mut w, mut camps) = warned();
+    w.unloaded.extend(CELLS.map(chunk_of));
+    let back = LAST + 1000;
+    w.run(&mut camps, ticks(0, back - 50));
+    w.unloaded.clear();
+    for now in ticks(back, back + 1000) {
+        w.run(&mut camps, [now]);
+        let steps = (now - back) / STEP_TICKS + 1;
+        assert_eq!(
+            w.all(EVENT_LAVA).len(),
+            CELLS.len().min(steps as usize),
+            "{now}"
+        );
+    }
+    w.run(&mut camps, [END]);
+    assert_eq!(w.blocks, stones(&CELLS));
+}
+
+#[test]
+fn a_vent_beside_an_unloaded_chunk_waits_for_it() {
+    let (mut w, mut camps) = warned();
+    w.unloaded.insert(chunk_of(CELLS[1]));
+    w.run(&mut camps, ticks(0, LAST + 1000));
+    assert!(w.blocks.is_empty());
+    w.unloaded.clear();
+    w.run(&mut camps, ticks(LAST + 1050, LAST + 3000));
+    assert_eq!(w.all(EVENT_LAVA).len(), CELLS.len());
+
+    // It never comes later than the flow lasts.
+    let (mut w, mut camps) = warned();
+    w.unloaded.insert(chunk_of(CELLS[1]));
+    w.run(&mut camps, ticks(0, END));
+    w.unloaded.clear();
+    w.run(&mut camps, ticks(END + 50, END + 1000));
+    assert!(w.blocks.is_empty() && w.records.is_empty());
+}
+
+#[test]
+fn while_the_camps_cannot_be_read_events_only_end() {
+    let (mut w, _) = molten();
+    let later = FloodPart {
+        until: END + 2000,
+        camp: 1,
+        home: [0, 64, 0],
+        fluid: Fluid::Lava,
+        cells: vec![FloodCell {
+            pos: [60, 64, 0],
+            plant: None,
+            ground: None,
+            due: Some(END + 100),
+        }],
+    };
+    assert!(plan_event(&mut w, later.clone()));
+    w.set([60, 64, 40], EVENT_LAVA);
+    w.run_paused(ticks(LAST + 100, END + 1000));
+    assert_eq!(w.blocks, stones(&CELLS));
+    let kept: Vec<&FloodPart> = w.records.values().flat_map(|r| &r.parts).collect();
+    assert_eq!(kept, [&later]);
+    w.run_paused(ticks(END + 1050, END + 2050));
+    assert_eq!(w.blocks, stones(&CELLS));
+    assert!(w.records.is_empty());
 }
 
 #[test]

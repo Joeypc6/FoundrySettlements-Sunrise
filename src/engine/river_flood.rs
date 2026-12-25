@@ -6,7 +6,7 @@ use crate::core::river_flood::{self, FloodProbe, FloodRecord, Fluid};
 use mod_api::client::fog::FogType;
 use mod_api::*;
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::ops::ControlFlow;
 use std::sync::{Mutex, Once, OnceLock};
 
@@ -26,6 +26,8 @@ const CHECK_TICKS: i32 = 600;
 const MAX_STRAYS: usize = 4096;
 /// Flood water slows as deep water does.
 const WADING: f32 = 0.5;
+/// How long the game's own lava sets something on fire.
+const BURN_TICKS: i32 = 300;
 
 static SAVED: OnceLock<AttachmentKey<Compound>> = OnceLock::new();
 /// Event fluid blocks to look at in the next level tick. Never held across a host call.
@@ -38,6 +40,11 @@ struct EventFluid {
 
 fn at(p: BlockPos) -> Pos {
     [p.x, p.y, p.z]
+}
+
+/// Whether something with its feet at `feet` reaches into `amount` eighths of fluid in the block at `y`.
+fn touches(feet: f64, y: i32, amount: u8) -> bool {
+    feet < f64::from(y) + f64::from(amount) / 9.0
 }
 
 /// The parts of the two fluid blocks touch no state.
@@ -66,15 +73,19 @@ impl BlockPart for EventFluid {
         Flow::Cancel
     }
 
-    fn entity_inside(&self, _level: &mut dyn LevelRandomHost, event: &mut EntityInsideEvent<'_>) {
+    fn entity_inside(&self, level: &mut dyn LevelRandomHost, event: &mut EntityInsideEvent<'_>) {
         if self.fluid == Fluid::Water {
             event.apply(InsideEffect::Extinguish);
             return;
         }
         event.apply(InsideEffect::ClearFreeze);
-        event.apply(InsideEffect::LavaIgnite);
-        event.run_after(InsideEffect::LavaIgnite, |entity| {
-            entity.hurt("minecraft:lava", 4.0);
+        let y = event.pos.y;
+        let amount = level.fluid_state(at(event.pos)).map_or(0, |f| f.amount);
+        event.run_after(InsideEffect::LavaIgnite, move |entity| {
+            if touches(entity.bounding_box()[0][1], y, amount) {
+                entity.set_remaining_fire_ticks(entity.fire_ticks().max(BURN_TICKS));
+                entity.hurt("minecraft:lava", 4.0);
+            }
         });
     }
 
@@ -120,7 +131,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         night: false,
         power: None,
     };
-    if river_flood::fluid_step(&mut w, &mut state.camps, time) {
+    let camps = state.loaded.then_some(&mut state.camps[..]);
+    if river_flood::fluid_step(&mut w, camps, time) {
         state.dirty = true;
     }
 }
@@ -204,6 +216,16 @@ fn unreadable(e: &dyn std::fmt::Display) {
     ONCE.call_once(|| log::error!("foundry: an event fluid record can't be read: {e}"));
 }
 
+/// Says once for each chunk that its record is of no use.
+fn broken(chunk: [i32; 2], e: &str) {
+    static SAID: Mutex<BTreeSet<[i32; 2]>> = Mutex::new(BTreeSet::new());
+    if SAID.lock().unwrap_or_else(|e| e.into_inner()).insert(chunk) {
+        log::error!(
+            "foundry: the event fluid record of chunk {chunk:?} can't be read; it is kept, and the event fluids there are left alone: {e}"
+        );
+    }
+}
+
 /// The loaded chunks whose record has something due.
 pub fn chunks(host: &dyn Host, now: u64) -> Vec<[i32; 2]> {
     let mut due = Vec::new();
@@ -244,23 +266,46 @@ pub fn chunks(host: &dyn Host, now: u64) -> Vec<[i32; 2]> {
     }
 }
 
+/// When a chunk is due; without that time its record says so, and a broken one never is.
 fn next_of(data: &Compound) -> u64 {
     match data.get(&JavaString::from("next")) {
         Some(Tag::Long(next)) => u64::try_from(*next).unwrap_or(0),
-        _ => 0,
+        _ => decode(Some(data)).map_or(u64::MAX, |record| record.next()),
     }
 }
 
-/// A broken record counts as empty: its fluid is then found block by block.
-fn decode(data: &Compound) -> FloodRecord {
-    let json: &[u8] = match data.get(&JavaString::from("json")) {
-        Some(Tag::ByteArray(bytes)) => bytes.as_slice(),
-        _ => &[],
+/// A chunk's saved record, empty when it has none; an error when it has a broken one.
+fn decode(data: Option<&Compound>) -> Result<FloodRecord, String> {
+    let Some(data) = data else {
+        return Ok(FloodRecord::default());
     };
-    ::serde_json::from_slice(json).unwrap_or_else(|e| {
-        unreadable(&e);
-        FloodRecord::default()
-    })
+    match data.get(&JavaString::from("json")) {
+        Some(Tag::ByteArray(json)) => {
+            ::serde_json::from_slice(json.as_slice()).map_err(|e| e.to_string())
+        }
+        _ => Err("its text is missing".to_owned()),
+    }
+}
+
+fn encode(record: &FloodRecord) -> Option<Compound> {
+    let json = ::serde_json::to_vec(record).ok()?;
+    let next = i64::try_from(record.next()).unwrap_or(i64::MAX);
+    let mut out = Compound::new();
+    out.insert(JavaString::from("next"), Tag::Long(next));
+    out.insert(JavaString::from("json"), Tag::ByteArray(json));
+    Some(out)
+}
+
+/// A chunk's record, None when it can't be read.
+fn read(
+    key: &AttachmentKey<Compound>,
+    host: &mut dyn ServerHost,
+    chunk: [i32; 2],
+) -> Option<FloodRecord> {
+    key.get_existing(host, Holder::Chunk(chunk), decode)
+        .unwrap_or_else(|e| Err(format!("{e:?}")))
+        .map_err(|e| broken(chunk, &e))
+        .ok()
 }
 
 /// A loaded chunk's record, None when it can't be read now.
@@ -268,12 +313,7 @@ pub fn record(host: &mut dyn ServerHost, level: LevelRef, chunk: [i32; 2]) -> Op
     if !level.is_loaded(&*host, [chunk[0] << 4, 64, chunk[1] << 4]) {
         return None;
     }
-    let read = |data: Option<&Compound>| data.map(decode).unwrap_or_default();
-    SAVED
-        .get()?
-        .get_existing(host, Holder::Chunk(chunk), read)
-        .map_err(|e| unreadable(&AttachmentRowError::Value(e)))
-        .ok()
+    read(SAVED.get()?, host, chunk)
 }
 
 /// Saves a chunk's record with its blocks, or removes an empty one.
@@ -283,14 +323,10 @@ pub fn set_record(host: &mut dyn ServerHost, chunk: [i32; 2], record: &FloodReco
     let written = if record.parts.is_empty() {
         key.remove(host, holder).map(|_| ())
     } else {
-        let Ok(bytes) = ::serde_json::to_vec(record) else {
+        let Some(data) = encode(record) else {
             return false;
         };
-        let next = i64::try_from(record.next()).unwrap_or(i64::MAX);
-        let mut out = Compound::new();
-        out.insert(JavaString::from("next"), Tag::Long(next));
-        out.insert(JavaString::from("json"), Tag::ByteArray(bytes));
-        key.set(host, holder, out)
+        key.set(host, holder, data)
     };
     written
         .map_err(|e| log::warn!("foundry: an event fluid record was not saved: {e:?}"))
@@ -385,6 +421,8 @@ pub fn clear(host: &mut dyn ServerHost, level: LevelRef, p: Pos, leave: Option<&
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::river_flood::{FloodCell, FloodPart};
+    use mod_api::testing::{FakeHost, install_attachment_fixture};
 
     #[test]
     fn event_fluids_run_only_where_they_may() {
@@ -410,9 +448,54 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_record_is_due_at_once_and_counts_as_empty() {
-        let mut data = Compound::new();
-        data.insert(JavaString::from("json"), Tag::ByteArray(b"{".to_vec()));
-        assert_eq!((next_of(&data), decode(&data)), (0, FloodRecord::default()));
+    fn a_broken_record_is_told_from_none_and_never_due() {
+        let key = install_attachment_fixture(
+            "foundry_settlements",
+            AttachmentDescriptor::new(ATTACHMENT, Compound::new).serialize(CODEC),
+        );
+        let mut host = FakeHost::new();
+        let chunk = [3, -2];
+        let none = read(&key, &mut host, chunk);
+        assert_eq!(none, Some(FloodRecord::default()));
+
+        let cell = FloodCell {
+            pos: [50, 64, -30],
+            plant: None,
+            ground: None,
+            due: Some(500),
+        };
+        let part = FloodPart {
+            until: 900,
+            camp: 1,
+            home: [0, 64, 0],
+            fluid: Fluid::Lava,
+            cells: vec![cell],
+        };
+        let record = FloodRecord { parts: vec![part] };
+        let mut good = encode(&record).unwrap();
+        key.set(&mut host, Holder::Chunk(chunk), good.clone()).unwrap();
+        assert_eq!(read(&key, &mut host, chunk), Some(record));
+        assert_eq!(next_of(&good), 500);
+        good.remove(&JavaString::from("next"));
+        assert_eq!(next_of(&good), 500);
+
+        for json in [Tag::ByteArray(b"{".to_vec()), Tag::Int(1)] {
+            let mut data = Compound::new();
+            data.insert(JavaString::from("json"), json);
+            assert_eq!(next_of(&data), u64::MAX);
+            data.insert(JavaString::from("next"), Tag::Long(500));
+            key.set(&mut host, Holder::Chunk(chunk), data.clone()).unwrap();
+            assert_eq!(read(&key, &mut host, chunk), None);
+            let kept = key.get_existing(&mut host, Holder::Chunk(chunk), |v| v.cloned());
+            assert_eq!(kept.unwrap(), Some(data));
+        }
+    }
+
+    #[test]
+    fn event_lava_burns_only_what_reaches_into_it() {
+        // A source is 8/9 high; the last of what runs from it 2/9.
+        assert!(touches(64.0, 64, 8) && touches(64.5, 64, 8) && touches(64.0, 64, 2));
+        assert!(!touches(64.9, 64, 8) && !touches(64.5, 64, 2));
+        assert!(!touches(64.0, 64, 0));
     }
 }

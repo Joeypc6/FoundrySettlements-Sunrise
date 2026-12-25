@@ -352,7 +352,7 @@ fn a_two_storey_hut_is_walked_up_to_bed_and_down_to_the_chest() {
 
 #[test]
 fn danger_and_unloaded_cells_are_never_walked() {
-    for id in ["minecraft:lava", "minecraft:cactus", "minecraft:fire"] {
+    for id in ["minecraft:lava", "foundry_settlements:event_lava", "minecraft:cactus", "minecraft:fire"] {
         assert_eq!(Cell::of(id, false, &[]).kind, Kind::Danger);
     }
     let mut land = Land::flat();
@@ -360,6 +360,24 @@ fn danger_and_unloaded_cells_are_never_walked() {
         land.set([2, 1, z], "minecraft:fire", false, &[]);
     }
     assert!(land.path([0, 1, 0], [4, 1, 0]).is_none());
+}
+
+#[test]
+fn lava_that_comes_onto_a_planned_route_is_walked_around() {
+    let (at, goal) = (mid([0, 1, 0], 1.0), [6, 1, 0]);
+    let mut land = Land::flat();
+    let mut walker = Walker::default();
+    let mut route = |land: &Land, now| match walker.drive(&land.read(), at, goal, now).0 {
+        Order::Follow(nodes) => nodes,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(route(&land, 0)[0], [1, 1, 0]);
+    for z in -3..=3 {
+        land.set([1, 1, z], "foundry_settlements:event_lava", false, &[]);
+    }
+    let around = route(&land, 1);
+    assert!(around.iter().all(|p| p[0] != 1 || p[2].abs() > 3), "{around:?}");
+    assert!(near(*around.last().unwrap(), goal));
 }
 
 /// Moves the colonist where the order says, as the game would, until it arrives.

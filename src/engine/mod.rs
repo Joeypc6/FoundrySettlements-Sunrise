@@ -468,10 +468,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             // NET6: after the grid took this tick's block changes.
             ae2_net::level_tick(host, level, &mut state.power, time);
             battery::recover_shipments(host, level, state, time);
-            // Event fluids end on their own, with or without a camp.
-            river_flood::level_tick(host, level, state, time);
             lights::level_tick(state, time);
         }
+        // Event fluids end on their own, even while the camps can't be read.
+        river_flood::level_tick(host, level, state, time);
         // Deaths the hooks saw while a command or a tick held the state (includes strays with no camp).
         for death in state::take_deferred_deaths() {
             apply_death(host, state, &death, Some(level), time);

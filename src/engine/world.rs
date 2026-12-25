@@ -926,7 +926,7 @@ pub(crate) fn cell_state(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -
     let Some(id) = state.block().id(&*host).map(str::to_owned) else {
         return CellState::Unloaded;
     };
-    if matches!(id.as_str(), "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column" | "minecraft:fire" | "minecraft:soul_fire") {
+    if crate::core::placement::is_fluid(&id) {
         return CellState::Fluid;
     }
     let states = host.block_states();

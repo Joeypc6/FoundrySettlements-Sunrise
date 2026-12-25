@@ -3,7 +3,7 @@ use crate::core::camp::Camp;
 use crate::core::events::EventState;
 use crate::core::river_flood::{
     CELLS_PER_TICK, FLOOD_RADIUS, FloodCell, FloodProbe, FloodRecord, Fluid, MAX_FLOOD_CELLS,
-    chunk_of, fluid_step, plan_flood,
+    RETRY_TICKS, chunk_of, fluid_step, plan_flood,
 };
 use crate::core::{BlockView, ColonistId, Counts, Face, Pos, Reason, Vec3, World};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -40,7 +40,7 @@ pub(super) struct Land {
     /// No flood further than this from the middle.
     bound: Option<i32>,
     /// The first x of another colony's land.
-    foreign: Option<i32>,
+    pub foreign: Option<i32>,
     writes: usize,
     /// Fluid blocks still to report themselves.
     looks: VecDeque<Pos>,
@@ -123,7 +123,15 @@ impl Land {
 
     pub fn run(&mut self, camps: &mut [Camp], ticks: impl IntoIterator<Item = u64>) {
         for now in ticks {
-            fluid_step(self, camps, now);
+            fluid_step(self, Some(&mut *camps), now);
+            self.game();
+        }
+    }
+
+    /// The same while the save of the camps can't be read.
+    pub fn run_paused(&mut self, ticks: impl IntoIterator<Item = u64>) {
+        for now in ticks {
+            assert!(!fluid_step(self, None, now));
             self.game();
         }
     }
@@ -412,7 +420,7 @@ fn plants_and_the_grass_below_are_put_back_even_if_refused_at_first() {
     w.run(&mut camps, 6..=60);
     assert_eq!((w.at([1, 63, 3]), w.at([2, 64, 3])), (DIRT, FLOOD));
     w.refused.clear();
-    w.run(&mut camps, 61..=62);
+    w.run(&mut camps, 61..=60 + RETRY_TICKS);
     assert_eq!(w.blocks, before);
     assert!(w.records.is_empty());
 }
@@ -534,6 +542,24 @@ fn fluid_of_no_event_is_removed_but_never_on_a_guess() {
     w.records.clear();
     w.run(&mut [], 41..=50);
     assert!(w.blocks.is_empty());
+}
+
+#[test]
+fn cells_that_refuse_do_not_hold_up_other_chunks_or_strays() {
+    let mut w = Land::river();
+    let mut camps = vec![test_camp(2)];
+    assert!(camps[0].start_river_flood(&mut w, 0, 100));
+    w.run(&mut camps, 1..=20);
+    let west = |p: &Pos| chunk_of(*p)[0] < 0;
+    let (stuck, free): (Vec<Pos>, Vec<Pos>) = w.all(FLOOD).into_iter().partition(west);
+    assert!(stuck.len() > CELLS_PER_TICK && free.len() > CELLS_PER_TICK);
+    w.refused.extend(stuck.iter().copied());
+    w.set([40, 64, 0], FLOOD);
+    w.run(&mut camps, 100..=160);
+    assert_eq!(w.all(FLOOD), stuck);
+    w.refused.clear();
+    w.run(&mut camps, 161..=160 + 3 * RETRY_TICKS);
+    assert!(w.blocks.is_empty() && w.records.is_empty());
 }
 
 #[test]
