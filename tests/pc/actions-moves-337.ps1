@@ -181,11 +181,13 @@ Part 'horse' {
 Part 'boat' {
     Cmd 'fill 20 98 -24 27 98 24 minecraft:stone' | Out-Null
     Cmd 'fill 20 99 -24 27 99 24 minecraft:water' | Out-Null
-    Say 'foundry config vehicle_riding true' | Out-Null
+    Say 'foundry config vehicle_riding false' | Out-Null
     Cmd 'summon minecraft:oak_boat 20.8 100 0.5 {Tags:[fs337boat]}' | Out-Null
     $boat = '@e[type=minecraft:oak_boat,tag=fs337boat,limit=1]'
     Camera 23.5 105 -9.5 0 30
     Send @(8, 100, 0) @(44, 100, 0)
+    # On only now: at the tp the horse order still ran, and a boat trip for it puts the next plan on a 10 s cooldown.
+    Say 'foundry config vehicle_riding true' | Out-Null
     $sail = @{ on = $false; shot = $false }
     $there = Arrive @(44, 100, 0) 90 {
         param($p)
