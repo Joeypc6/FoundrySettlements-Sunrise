@@ -154,9 +154,10 @@ if ($part -eq '2') {
     $names = @(Recruit 3)
     $keeper, $doctor, $hand = $names
     Cmd "setblock $chest minecraft:chest" | Out-Null
-    Cmd "item replace block $chest container.0 with minecraft:bread 64" | Out-Null
     Cmd "item replace block $chest container.1 with foundry_settlements:herbal_medicine 16" | Out-Null
     Say "foundry zone stockpile $chest $chest" | Out-Null
+    # Scrolls the open window and takes its picture.
+    function Scroll-Shot([int] $steps, [string] $label) { Ctl scroll-at 320 200 $steps | Out-Null; Ctl wait 10 | Out-Null; Evidence-Shot $label }
 
     Run-Group '338 loadout' {
         Say "foundry menu $keeper gear" | Out-Null
@@ -165,7 +166,11 @@ if ($part -eq '2') {
         Say 'foundry debug press Loadout 0' | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '11-gear-tab-four-meals'
+        Scroll-Shot -6 '11-gear-tab-loadout-rows'
+        Scroll-Shot -30 '11-gear-tab-bottom'
         Close-Screen
+        # Bread only now: a pack is topped up once a third or less is left, so the rule has to come first.
+        Cmd "item replace block $chest container.0 with minecraft:bread 64" | Out-Null
         $filled = Wait-Until { (Packed $keeper 'minecraft:bread') -eq 4 -and (Packed $doctor 'minecraft:bread') -eq 3 } 2400 40
         Note (Pack-Line $keeper)
         Note (Pack-Line $doctor)
@@ -176,6 +181,7 @@ if ($part -eq '2') {
         Click-Tab "foundry menu $keeper" 7 9
         Note "window shows: $(Pack-Line $keeper)"
         Evidence-Shot '20-pack-window'
+        Scroll-Shot -30 '21-pack-window-bottom'
         $checks['338 the pack window opens over a pack that holds 4 bread (read 20-pack-window)'] = (Screen-Name) -eq 'container' -and (Packed $keeper 'minecraft:bread') -eq 4
         Close-Screen
     }
@@ -216,7 +222,14 @@ if ($part -eq '2') {
             $kinds = @('cobblestone', 'oak_log', 'iron_ingot', 'stick' | Where-Object { $line -match "minecraft:$_=" }).Count
             if ((Packed $hand 'minecraft:cobblestone') -gt 64) { $kinds++ }
             if ($kinds -gt $best) { $best = $kinds; $held = $line }
-            if ($best -ge 4) { break }
+            if ($best -ge 4) {
+                if ((Text "data get entity @e[type=foundry_settlements:colonist,name=$hand,limit=1] Pos") -match '\[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]') {
+                    Cmd "tp @s $($Matches[1]) $([double] $Matches[2] + 1) $([double] $Matches[3] + 3) 180 15" | Out-Null
+                    Ctl wait 10 | Out-Null
+                    Evidence-Shot '31-hauler-loaded'
+                }
+                break
+            }
         }
         Note "most slots in one trip: $best ($held)"
         Go 8 103 -8 45 25
@@ -252,7 +265,11 @@ if ($part -eq '2') {
             Say "foundry body hit $n blunt 8 right_leg" | Out-Null
             $before = Body-Lines $n
             Note "$kind before: $($before -join ' | ')"
-            $tended = Wait-Until { @(Body-Lines $n | Where-Object { $_ -match 'untended' }).Count -lt @($before | Where-Object { $_ -match 'untended' }).Count } 900 20
+            # A wound line reads "<part>: <wound> <hp>, <tend quality or untended>, <bleeding, tended or dry>, ...".
+            $tended = Wait-Until {
+                if ($kind -eq 'skilled') { @(Body-Lines $n | Where-Object { $_ -match 'hp, untended' }).Count -eq 0 }
+                else { @(Body-Lines $n | Where-Object { $_ -match ', bleeding,' }).Count -eq 0 }
+            } 900 20
             Ctl wait 300 | Out-Null
             $after = Body-Lines $n
             $left = @($after | Where-Object { $_ -match 'untended' })
@@ -261,11 +278,13 @@ if ($part -eq '2') {
             if ($kind -eq 'skilled') {
                 $checks['338 a skilled doctor tends all its own wounds with medicine from the pack'] = $medicine -gt 0 -and $tended -and $left.Count -eq 0 -and $used -gt 0
             } else {
-                $checks['338 an unskilled colonist only bandages the bleeding and uses no medicine'] = $medicine -gt 0 -and $tended -and $used -eq 0 -and @($left | Where-Object { $_ -match 'Blunt|Bruise' }).Count -gt 0
+                $bled = @($before | Where-Object { $_ -match ', bleeding,' }).Count
+                $checks['338 an unskilled colonist only bandages the bleeding and uses no medicine'] = $medicine -gt 0 -and $bled -gt 0 -and $tended -and $used -eq 0 -and @($after | Where-Object { $_ -match 'Blunt [\d.]+ hp, untended, dry' }).Count -eq 1
             }
             Say "foundry menu $n body" | Out-Null
             Ctl wait 20 | Out-Null
             Evidence-Shot "40-self-tend-$kind"
+            Scroll-Shot -30 "41-self-tend-$kind-wounds"
             Close-Screen
             Say "foundry body heal $n" | Out-Null
         }
