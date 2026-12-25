@@ -43,6 +43,7 @@ pub fn template_size(host: &mut dyn ServerHost, level: LevelRef, id: &str, at: [
             }
             ControlFlow::Continue(())
         })
+        .map_err(|e| log::warn!("Foundry Settlements: event template '{id}' cannot be read at {at:?}: {e:?}"))
         .ok()?;
     states
         .into_iter()
@@ -85,5 +86,6 @@ pub fn place(host: &mut dyn ServerHost, level: LevelRef, id: &str, at: [i32; 3])
                 StructureRotation::None,
                 StructureMirror::None,
             )
+            .map_err(|e| log::warn!("Foundry Settlements: event template '{id}' was not placed at {at:?}: {e:?}"))
             .is_ok()
 }

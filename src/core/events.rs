@@ -1324,6 +1324,7 @@ impl Camp {
                 return w.event_place_structure(template, spot).then_some((spot, size));
             }
         }
+        log::warn!("Foundry Settlements: no free spot in the claim for event structure '{template}'");
         None
     }
 
