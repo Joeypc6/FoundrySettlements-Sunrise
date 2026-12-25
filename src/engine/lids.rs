@@ -9,7 +9,7 @@ const OPEN_TICKS: u64 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Motion {
-    /// Chests and shulker boxes move their lid on a block event.
+    /// Chests and shulker boxes move on a block event, which engine 206002f7 ignores from a mod.
     Event,
     /// Barrels show it with their `open` state.
     State,

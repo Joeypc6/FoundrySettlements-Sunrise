@@ -1427,8 +1427,11 @@ pub(super) fn decode_limp(encoded: u8) -> (u8, f32, bool) {
     (if encoded & 128 == 0 { 1 } else { 2 }, f32::from(amount.min(126)) / 126.0, amount == 127)
 }
 
+/// The walk speed decays in f32 and sticks at the smallest denormal, so it never returns to 0.
+pub(super) const WALKING: f32 = 0.01;
+
 fn limp_walking(body_pose: u8, bent: bool, entity_pose: mod_api::Pose, speed: f32) -> bool {
-    body_pose == 0 && !bent && entity_pose == mod_api::Pose::Standing && speed.is_finite() && speed > 0.0
+    body_pose == 0 && !bent && entity_pose == mod_api::Pose::Standing && speed.is_finite() && speed > WALKING
 }
 
 /// Before any look arrived: an unemployed citizen chosen by the entity id.
@@ -2130,6 +2133,7 @@ mod tests {
         assert!(limp_walking(0, false, mod_api::Pose::Standing, 0.5));
         assert!(!limp_walking(0, false, mod_api::Pose::Standing, 0.0));
         assert!(!limp_walking(0, false, mod_api::Pose::Standing, f32::NAN));
+        assert!(!limp_walking(0, false, mod_api::Pose::Standing, f32::from_bits(1)));
         assert!(!limp_walking(1, false, mod_api::Pose::Standing, 0.5));
         assert!(!limp_walking(0, true, mod_api::Pose::Standing, 0.5));
         assert!(!limp_walking(0, false, mod_api::Pose::Swimming, 0.5));

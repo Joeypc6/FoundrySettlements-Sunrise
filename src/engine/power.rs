@@ -20,7 +20,8 @@ use std::ops::ControlFlow;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-const QUEUE_CAP: usize = 512;
+/// More than one `/fill` changes: a lost note would leave the old machine in the grid.
+const QUEUE_CAP: usize = 40_000;
 const WARN_RANGE_SQ: f64 = 48.0 * 48.0;
 const SHOCK_INTERVAL: u64 = 10;
 
@@ -30,6 +31,8 @@ pub(crate) enum PowerNote {
     ChunkLoad([i32; 2]),
     ChunkUnload([i32; 2]),
     BlockSet { pos: Pos, node: Option<PowerNode> },
+    /// The same block facing the same way, with another state (`lit`, `open`): its machine stays.
+    BlockFlip { pos: Pos, node: PowerNode, lit: Option<bool> },
     /// A player-hook break by the crew or a sneaking member, queued before the block change it explains.
     Removed { pos: Pos, by: BreakBy },
     RaiderRepair(power::PowerRepairRecord),
@@ -141,6 +144,19 @@ pub(crate) fn apply_notes(state: &mut State, notes: Vec<PowerNote>, on_claim: im
                 state.dirty = true;
             }
             PowerNote::Removed { pos, by } => removed.push((pos, by)),
+            PowerNote::BlockFlip { pos, node, lit } => {
+                state.power.on_chunk_load(power::chunk_of(pos));
+                let same = state.power.node(pos).and_then(PowerNode::block_id_and_props).is_some_and(|old| Some(old) == node.block_id_and_props());
+                if !same {
+                    state.power.set_node(pos, node);
+                } else if let (Some(PowerNode::Consumer(c)), Some(lit)) = (state.power.node_mut(pos), lit) {
+                    // A lamp switched by a command: the next tick sees the difference and sets the block right.
+                    if c.kind == ConsumerKind::ElectricLight {
+                        c.powered = lit;
+                    }
+                }
+                state.dirty = true;
+            }
             PowerNote::BlockSet { pos, node } => {
                 state.power.on_chunk_load(power::chunk_of(pos));
                 match node {
@@ -215,7 +231,14 @@ pub fn block_changed(level: &dyn LevelHost, event: &BlockChangedEvent) {
         return;
     }
     let pos = [event.pos.x, event.pos.y, event.pos.z];
-    push_note(PowerNote::BlockSet { pos, node: new_node });
+    let old_facing = event.old.property(&*meta, "facing").ok().flatten();
+    match new_node {
+        Some(node) if old == new && old_facing == new_facing => {
+            let lit = event.new.property(&*meta, "lit").ok().flatten().map(|v| v == "true");
+            push_note(PowerNote::BlockFlip { pos, node, lit });
+        }
+        node => push_note(PowerNote::BlockSet { pos, node }),
+    }
 }
 
 /// State-free / `try_with_state` half of the multimeter right-click (callable from `reentry_tests`).
@@ -802,6 +825,30 @@ mod cable_break_tests {
 
     fn broke(pos: Pos) -> PowerNote {
         PowerNote::BlockSet { pos, node: None }
+    }
+
+    #[test]
+    fn a_lamp_relit_by_the_grid_keeps_its_charge() {
+        let pos = [1, 64, 0];
+        let kind = power_machines::ConsumerKind::ElectricLight;
+        let mut lamp = power_machines::ConsumerState::new(kind);
+        lamp.stored_eu = 40;
+        lamp.powered = true;
+        let mut state = State::default();
+        state.power.set_node(pos, PowerNode::Consumer(lamp));
+        let announced = PowerNode::Consumer(power_machines::ConsumerState::new(kind));
+        let seen = |state: &State| match state.power.node(pos) {
+            Some(PowerNode::Consumer(c)) => (c.stored_eu, c.powered),
+            _ => panic!("lamp gone"),
+        };
+        apply_notes(&mut state, vec![PowerNote::BlockFlip { pos, node: announced.clone(), lit: Some(true) }], |_| true);
+        assert_eq!(seen(&state), (40, true));
+        // A command turned the block off: the grid must notice, and lights it again.
+        apply_notes(&mut state, vec![PowerNote::BlockFlip { pos, node: announced.clone(), lit: Some(false) }], |_| true);
+        assert_eq!(seen(&state), (40, false));
+        // A block set anew is another machine, also when the removal before it was never seen.
+        apply_notes(&mut state, vec![PowerNote::BlockSet { pos, node: Some(announced) }], |_| true);
+        assert_eq!(seen(&state), (0, false));
     }
 
     #[test]

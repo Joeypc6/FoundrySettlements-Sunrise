@@ -233,7 +233,7 @@ impl EntityRenderLayer for RaiderLayer {
         citizens::animate(root, living, entity.age, seen.hand.is_some());
         let lying = matches!(living.pose, mod_api::Pose::Swimming | mod_api::Pose::Sleeping) && !living.is_in_water;
         let mut dip = 0.0;
-        if !lying && living.walk_animation_speed > 0.0 {
+        if !lying && living.walk_animation_speed > citizens::WALKING {
             let (side, severity, hop) = citizens::decode_limp(seen.limp);
             dip = super::limp::apply(root, side, severity, hop, living.walk_animation_pos, living.walk_animation_speed);
             action_poses::apply_clutch(root, action_poses::raider_hold(&seen.wounds, seen.hurt), |_| true);
