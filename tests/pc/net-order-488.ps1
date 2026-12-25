@@ -176,19 +176,19 @@ if ($part -eq 'order') {
         Look-From -24.5 101 28.5 180 30 '123-488-lumber-after-cell'
     } catch { Note "group 488-1 stopped: $_" }
 
-    # Cable, power and a cell by hand, then the seven put in at the hub and seen at the lumber hut.
+    # Power and a cell by hand; the builder lays the cable. Then the seven go in at the hub and show at the lumber hut.
     try {
         $spoke = @(Terminals-Near -24 24)[0]
         $hub = Terminal-In 0 0
         if (-not $spoke -or -not $hub) { throw 'No lumber hut or hub terminal to cable' }
         $spoke = @($spoke)
-        Run-Cable $spoke $hub
-        Cmd "setblock $($hub[0]) $($hub[1] - 1) $($hub[2]) $cable" | Out-Null
         Cmd "setblock $($hub[0] - 1) $($hub[1] - 1) $($hub[2]) ae2:creative_energy_cell" | Out-Null
         $drive = Find-Drive
         Cmd "item replace block $($drive -join ' ') container.0 with ae2:item_storage_cell_1k" | Out-Null
         Try-Cmd 'ae2 channelmode infinite'
-        Ctl wait 100 | Out-Null
+        $from = Game-Time
+        $joined = Sprint-Until { Keep-Fed; $node = Node-Of $hub; $node -match '/true$' -and (Node-Of $spoke) -eq $node } 20000
+        Note "joined the hub grid: $joined, at most $((Game-Time) - $from) game ticks after power"
         Put-In $hub 'minecraft:cobblestone' 7 '124-488-hub-insert'
         $stored = (In-Cell) -eq 7
         $checks['488-3 the new terminal is on the hub grid and shows the hub stock'] = $stored -and (On-Hub-Grid $spoke) -and (Shows-Seven $spoke '125-488-lumber-seven')
