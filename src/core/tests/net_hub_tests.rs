@@ -893,3 +893,47 @@ fn losing_the_hub_withdraws_terminal_orders_and_no_other() {
     let left: Vec<Pos> = camp.block_orders.iter().map(|o| o.pos).collect();
     assert_eq!(left, [torch_at]);
 }
+
+#[test]
+fn waiting_terminals_gather_the_held_ground_once_a_pass() {
+    let (mut camp, mut m) = networked();
+    for i in 0..50 {
+        let origin = [-56 + 6 * (i % 10), 64, -56 + 8 * (i / 10)];
+        stand(&mut camp, &mut m, small_hut(), origin);
+    }
+    stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    for _ in 0..2 {
+        net_hub::HELD_SCANS.set(0);
+        camp.plan_net(&m);
+        assert_eq!(net_hub::HELD_SCANS.get(), 1);
+        assert_eq!(camp.net.huts.iter().filter(|t| !t.standing).count(), 50);
+    }
+}
+
+#[test]
+fn an_upgrade_does_not_clear_an_unfinished_huts_outside_terminal() {
+    let (mut camp, mut m) = networked();
+    stand(&mut camp, &mut m, oak("networkhub", 1), HUB_AT);
+    let origin = [-24, 64, -24];
+    let mut table = small_hut();
+    table
+        .parts
+        .retain(|p| p.block == "minecraft:crafting_table");
+    let id = camp.add_order(table, origin, 0, None).unwrap();
+    let cell = wanted(&camp, id)[0];
+    m.blocks.insert(cell, block(TERMINAL_BLOCK));
+    // A neighbour one cell further out whose room to clear is that cell.
+    let at = [2 * cell[0] - origin[0], cell[1], 2 * cell[2] - origin[2]];
+    let mut shed = small_hut();
+    shed.name = "shed".into();
+    shed.parts.retain(|p| p.at == [0, 0, 0]);
+    shed.volume = Some(blueprint::Volume {
+        min: [cell[0] - at[0], 0, cell[2] - at[2]],
+        size: [1, 1, 1],
+        runs: vec![(1 << 2) | 1],
+    });
+    let shed = camp.add_order(shed, at, 0, None).unwrap();
+    assert!(!camp.survey(order(&camp, shed), &m).dig.contains(&cell));
+    camp.orders.retain(|o| o.id != id);
+    assert!(camp.survey(order(&camp, shed), &m).dig.contains(&cell));
+}
