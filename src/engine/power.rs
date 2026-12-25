@@ -148,6 +148,10 @@ pub(crate) fn apply_notes(state: &mut State, notes: Vec<PowerNote>, on_claim: im
                         if matches!(n, PowerNode::BurntCable) && on_claim(pos) {
                             state.power.note_burnt(pos);
                         }
+                        // A `lit` or `open` flip re-announces the same block; a fresh node would drop its charge.
+                        if state.power.node(pos).and_then(PowerNode::block_id_and_props).is_some_and(|old| Some(old) == n.block_id_and_props()) {
+                            continue;
+                        }
                         state.power.set_node(pos, n);
                     }
                     None => {
@@ -802,6 +806,21 @@ mod cable_break_tests {
 
     fn broke(pos: Pos) -> PowerNote {
         PowerNote::BlockSet { pos, node: None }
+    }
+
+    #[test]
+    fn a_lamp_relit_by_the_grid_keeps_its_charge() {
+        let pos = [1, 64, 0];
+        let kind = power_machines::ConsumerKind::ElectricLight;
+        let mut lamp = power_machines::ConsumerState::new(kind);
+        lamp.stored_eu = 40;
+        lamp.powered = true;
+        let mut state = State::default();
+        state.power.set_node(pos, PowerNode::Consumer(lamp));
+        let announced = PowerNode::Consumer(power_machines::ConsumerState::new(kind));
+        apply_notes(&mut state, vec![PowerNote::BlockSet { pos, node: Some(announced) }], |_| true);
+        let Some(PowerNode::Consumer(after)) = state.power.node(pos) else { panic!("lamp gone") };
+        assert_eq!((after.stored_eu, after.powered), (40, true));
     }
 
     #[test]

@@ -4,6 +4,7 @@ use super::hall::{self, Txt};
 use super::jade_view::converter_line;
 use super::placement::block_blueprint;
 use super::research_effects::RF_CONVERTER_RESEARCH;
+use super::power_machines::{ConsumerKind, ConsumerState};
 use super::power::{
     CableMaterial, CableSpec, CableThickness, Face, MachineNode, MeterReading, Packet, PowerEvent, PowerGrid, PowerNode, VoltageTier, chunk_of,
 };
@@ -333,4 +334,37 @@ fn worn_converter_is_listed_for_the_electrician_until_serviced() {
     camp.sync_power_with_rules(&grid, &rules);
     assert!(camp.rt.worn_converters.is_empty());
     assert!(grid.service_converter([9, 64, 9]).is_err());
+}
+
+#[test]
+fn a_converter_below_a_packet_a_tick_does_not_brown_the_grid_out_between_packets() {
+    let conv = [0, 64, 0];
+    let cables = [[1, 64, 0], [2, 64, 0]];
+    let freezer = [3, 64, 0];
+    let lamp = [2, 64, 1];
+    let mut grid = loaded_grid(&[conv, cables[0], cables[1], freezer, lamp]);
+    grid.set_node(conv, PowerNode::RfConverter(RfConverterState::new(Face::East)));
+    let tin = CableSpec::new(CableMaterial::Tin, CableThickness::X1, true);
+    for p in cables {
+        grid.set_node(p, PowerNode::cable(tin));
+    }
+    grid.set_node(freezer, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+    grid.set_node(lamp, PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricLight)));
+
+    // 70 RF/t is 13 EU/t, more than the 10 the two draw, but a packet only leaves every third tick.
+    let rules = Rules::default();
+    for tick in 0..300 {
+        grid.begin_tick();
+        if let Some(PowerNode::RfConverter(c)) = grid.node_mut(conv) {
+            let rf = c.want_rf(&rules).min(70);
+            c.accept_rf(rf, rules.power_rf_efficiency_percent);
+        }
+        grid.step_rf_converters(&rules, &mut Vec::new());
+        grid.step_consumers(&rules);
+        if tick >= 200 {
+            for pos in [freezer, lamp] {
+                assert!(matches!(grid.node(pos), Some(PowerNode::Consumer(c)) if c.powered), "{pos:?} off at tick {tick}");
+            }
+        }
+    }
 }
