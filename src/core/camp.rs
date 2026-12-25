@@ -449,6 +449,9 @@ pub struct Colonist {
     /// MB1: mental breaks, mood buffs and resentment of the leader.
     #[serde(default)]
     pub mind: super::mind::Mind,
+    /// #872: what it is inspired to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspiration: Option<super::inspirations::Inspiration>,
     /// B-1: timed mood thoughts.
     #[serde(default)]
     pub thoughts: super::thoughts::ThoughtBook,
@@ -1828,6 +1831,7 @@ impl Camp {
             leaving: None,
             duty: None,
             mind: Default::default(),
+            inspiration: None,
             thoughts: Default::default(),
             room_mood: Default::default(),
             body: Default::default(),
@@ -2676,6 +2680,7 @@ impl Camp {
             super::captivity::social_pass(self, w, now);
             // KIDNAP (end)
             self.social(w, now);
+            self.inspiration_pass(w, now);
             self.body_speeds(w);
         }
         self.lap(Part::Social);
@@ -3112,7 +3117,7 @@ impl Camp {
         } else {
             let worn = w.equipment(c.id);
             let armour = worn.iter().filter(|(slot, _)| super::Slot::ARMOUR.contains(slot)).map(|(_, item)| item.as_str());
-            c.capacities().move_speed() * sick.moving * sick.consciousness * super::goods::worn_speed(armour)
+            c.capacities().move_speed() * sick.moving * sick.consciousness * super::goods::worn_speed(armour) * c.frenzy(super::inspirations::Kind::GoFrenzy, now)
         };
         let _ = w.set_move_speed(c.id, factor);
     }
@@ -5039,14 +5044,16 @@ impl Camp {
     }
 
     /// Work done per base tick on `stage`, as a multiplier (skill, mood, body, light, poison).
-    fn stage_speed(&self, i: usize, w: &dyn World, stage: &Stage, now: u64) -> f32 {
+    pub(crate) fn stage_speed(&self, i: usize, w: &dyn World, stage: &Stage, now: u64) -> f32 {
         let work = match self.colonists[i].task.as_ref().map(|t| &t.kind) {
             Some(TaskKind::Job(k)) => Some(k.work()),
             _ => None,
         };
         let light_mult = w.colonist_pos(self.colonists[i].id).and_then(|p| self.effective_light_level(w, block_of(p))).map_or(1.0, super::lights::work_speed_factor);
+        let fighting = matches!(stage.action, Action::Attack { .. });
+        let frenzy = if fighting { 1.0 } else { self.colonists[i].frenzy(super::inspirations::Kind::WorkFrenzy, now) };
         match stage.action {
-            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i),
+            Action::Beat { .. } | Action::BeatOut { .. } | Action::Splash { .. } => self.fight_speed(i) * frenzy,
             _ => work.map_or(1.0, |wk| {
                 self.colonists[i].speed(wk)
                     * self.colonists[i].capacities().work_speed(super::body::work_class(wk))
@@ -5054,6 +5061,7 @@ impl Camp {
                     * light_mult
                     * self.workshop_power_bonus(stage.at, wk)
                     * super::colonist_requests::direction::work_speed(self, wk)
+                    * frenzy
             }),
         }
     }

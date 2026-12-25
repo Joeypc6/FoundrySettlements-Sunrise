@@ -296,6 +296,7 @@ impl Camp {
                 *t = t.saturating_sub(skipped).max((now + WAKE_LEAD).min(*t));
             }
         };
+        self.colonists.iter_mut().filter(|c| !c.on_caravan()).filter_map(|c| c.inspiration.as_mut()).for_each(|x| nearer(&mut x.until));
         nearer(&mut self.trade.events.next_at);
         nearer(&mut self.mob_events.next_at);
         if let Some(planned) = &mut self.trade.events.planned {
@@ -325,6 +326,7 @@ fn shift_colonist(c: &mut Colonist, s: &Shift) {
     s.all(c.mind.under_since.iter_mut().chain(&mut c.mind.orders));
     s.all(c.mind.active.iter_mut().flat_map(|a| [&mut a.started, &mut a.until, &mut a.next]));
     s.all(c.mind.buffs.iter_mut().map(|b| &mut b.until));
+    s.all(c.inspiration.iter_mut().map(|x| &mut x.until));
     s.all(c.hand.iter_mut().map(|h| &mut h.stamp));
     s.all(c.memory.recent.iter_mut().map(|e| &mut e.time));
     s.all(c.duty.iter_mut().flat_map(|d| d.stamps()));

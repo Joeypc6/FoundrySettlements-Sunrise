@@ -2933,9 +2933,9 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
-    fn tame_animal(&mut self, c: ColonistId, handle: u64, item: &str) -> Result<bool, Reason> {
+    fn tame_animal(&mut self, c: ColonistId, handle: u64, item: &str, sure: bool) -> Result<bool, Reason> {
         let e = self.animal(handle)?;
-        super::animals::tame::attempt(self, c, e, item)
+        super::animals::tame::attempt(self, c, e, item, sure)
     }
 
     fn train_animal(&mut self, c: ColonistId, handle: u64, item: &str, trainable: crate::core::animals::Trainable) -> Result<bool, Reason> {

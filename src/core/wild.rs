@@ -137,7 +137,8 @@ impl Camp {
         }
         let tamer = self.colonists[i].name.clone();
         let r = roll(self.seed() ^ (guest as u64) ^ now);
-        if r % 100 < tame_chance(self.colonists[i].skill(Work::Ranch))
+        let sure = self.colonists[i].inspired(super::inspirations::Kind::InspiredTaming, now);
+        if (sure || r % 100 < tame_chance(self.colonists[i].skill(Work::Ranch)))
             && self.join_guest(guest, now).is_some()
         {
             self.rt.jail.notes.push(line!(
@@ -146,6 +147,9 @@ impl Camp {
                 g.name,
                 tamer
             ));
+            if sure {
+                self.spend_inspiration(i);
+            }
         } else {
             self.rt.jail.notes.push(line!(
                 "message.foundry_settlements.wild_shy",

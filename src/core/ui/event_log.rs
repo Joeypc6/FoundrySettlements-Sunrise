@@ -5,7 +5,7 @@ use super::paper::{Row, Rows, Tone};
 use super::registry::{self, Press, TabDef, Window};
 use super::threat;
 use super::view::Txt;
-use crate::core::event_log::{Entry, Outcome};
+use crate::core::event_log::{Entry, LetterArg, Outcome};
 use crate::core::Work;
 use crate::core::caravan::eligible_colonist;
 use crate::core::event_registry::LetterKind;
@@ -84,7 +84,11 @@ fn peace_talks(b: &mut Rows<'_>) {
 pub fn text(entry: &Entry) -> Txt {
     if let Some(letter) = &entry.letter {
         return if letter.key.starts_with("message.foundry_settlements.") {
-            Txt::key(&letter.key)
+            let args = letter.args.iter().map(|a| match a {
+                LetterArg::Text(s) => Txt::lit(s.clone()),
+                LetterArg::Key(k) => Txt::key(k),
+            });
+            Txt::Key { key: letter.key.as_str().into(), args: args.collect() }
         } else {
             Txt::lit(letter.fallback.clone())
         };

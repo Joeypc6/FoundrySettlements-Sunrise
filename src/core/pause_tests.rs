@@ -4,6 +4,7 @@ use super::animals::data::AnimalDef;
 use super::animals::{AnimalData, HerdAnimal, Owner, train};
 use super::camp::{Camp, Colonist};
 use super::infest::{Hive, hive};
+use super::inspirations::{Inspiration, Kind};
 use super::jail::Duty;
 use super::part_spoil::HeldPart;
 use super::storyteller::{Major, MajorKind, StoryState};
@@ -82,6 +83,7 @@ fn clocks(c: &mut Colonist) {
     c.exposure.last = NOW - 2;
     c.mind.last_check = NOW - 1;
     c.mind.orders = vec![NOW - 40];
+    c.inspiration = Some(Inspiration { kind: Kind::GoFrenzy, until: NOW + 900 });
 }
 
 /// A settlement with something running in every part of its save that keeps a clock of its own.
@@ -232,6 +234,7 @@ fn every_saved_stamp_waits_or_is_history() {
         "herd[].data.decay_at",
         "colonists[].joined",
         "colonists[].hand.stamp",
+        "colonists[].inspiration.until",
         "kidnapped[].colonist.child_until",
         "infected[].colonist.bitten",
         "raids.active.started",

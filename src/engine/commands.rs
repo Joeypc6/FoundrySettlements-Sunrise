@@ -3445,6 +3445,24 @@ pub fn all() -> Vec<CommandRegistration> {
                 Ok(1)
             })
         }),
+        Command::op("foundry inspire <colonist:word> <kind:word>", 2).executes(|host, source, cmd| {
+            // Tests and admins: the colonist is inspired now; the kinds are in `inspirations::Kind::word`.
+            let name = word(cmd, "colonist").unwrap_or_default().to_owned();
+            let what = word(cmd, "kind").unwrap_or_default().to_owned();
+            let Some(kind) = crate::core::inspirations::Kind::parse(&what) else {
+                return fail(tr!("message.foundry_settlements.no_inspiration", "No inspiration %s (try creativity, trade, taming, recruitment, work, go, shoot).", what));
+            };
+            with_camp(host, source, |host, camp| {
+                let id = colonist(camp, &name)?;
+                let i = camp.index(id).expect("named colonist");
+                let now = camp.rt.last_tick.unwrap_or(0);
+                if !camp.inspire(i, kind, now) {
+                    return fail(tr!("message.foundry_settlements.inspiration_unfit", "%s can't make use of that inspiration.", name));
+                }
+                say(host, trx!("message.foundry_settlements.inspiration_set", "%s is inspired (%s).", Text::literal(name.clone()), text(&kind.line())));
+                Ok(1)
+            })
+        }),
         Command::op("foundry mind <threshold:integer(0,100)>", 2).executes(|host, source, cmd| {
             // The resentment above which a murderous rage goes for the leader (default 60).
             let n = int(cmd, "threshold").unwrap_or(60);

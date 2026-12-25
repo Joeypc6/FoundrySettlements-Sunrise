@@ -272,6 +272,11 @@ fn push_mood_meter(b: &mut Rows, c: &Colonist) {
     let share = (c.mood as f32 + 100.0) / 200.0;
     let value = Txt::Template { en: "%s (%s)".into(), args: vec![Txt::from(people::mood_line(c.mood)), Txt::signed(&format!("{:+}", c.mood))] };
     b.push(meter("ui.foundry_settlements.body_mood", value, share));
+    let now = b.camp.rt.last_tick.unwrap_or(0);
+    if let Some(x) = c.inspiration.filter(|x| now < x.until) {
+        let text = line!("ui.foundry_settlements.body_inspired", "Inspired: %s (%s hours left)", x.kind.line(), x.hours_left(now));
+        b.push(Row::Hint { text: Txt::from(text), tip: Txt::from(x.kind.desc_line()) });
+    }
 }
 
 fn push_titles(b: &mut Rows, c: &Colonist) {

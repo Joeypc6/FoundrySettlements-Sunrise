@@ -317,6 +317,7 @@ pub fn slim(c: &mut Colonist) {
     c.duty = None;
     c.thoughts = Default::default();
     c.mind.active = None;
+    c.inspiration = None;
     c.hand = None;
     c.asleep = false;
     c.sick = false;

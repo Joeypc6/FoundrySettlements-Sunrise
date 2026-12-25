@@ -985,7 +985,7 @@ fn a_shot_lost_to_accuracy_flies_over_the_target_and_more_are_lost_far_away() {
     let over = |distance: f64| {
         let (eye, chest) = ([0.0, 65.5, 0.0], [distance, 65.0, 0.0]);
         (0..400u64).filter(|&seed| {
-            let v = loose(eye, chest, ShotSpec::for_weapon(false).speed, 1.0, &curve, seed);
+            let v = loose(eye, chest, ShotSpec::for_weapon(false).speed, 1.0, &curve, 1.0, seed);
             let ticks = distance / v[0].hypot(v[2]);
             eye[1] + v[1] * ticks - 0.025 * ticks * ticks > chest[1] + 1.5
         }).count()
