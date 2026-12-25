@@ -130,6 +130,16 @@ Run-Group 'elephant' 150 {
     Evidence-Shot 'look-pens-page'
     Ctl close | Out-Null
     Try-Cmd 'kill @e[tag=t_ele]'
+    # Control for a slow or stuck elephant: a vanilla cow led from the same spot, timed the same way.
+    if (-not $arrived -and (Seconds-Left) -gt 250) {
+        Cmd 'summon minecraft:cow 6 100 0 {Tags:["t_ctl"]}' | Out-Null
+        Cmd 'execute at @e[tag=t_ctl,limit=1] run tp @s ~ ~ ~1' | Out-Null
+        Say 'foundry animal tame' | Out-Null
+        Cmd 'tp @s 0 101 0' | Out-Null
+        $ctl = Wait-Until { (Count-Of "@e[tag=t_ctl,$pen]") -eq 1 } 1600 20
+        Note "control cow arrived: $ctl, at $((Text 'data get entity @e[tag=t_ctl,limit=1] Pos') -replace '.*data: ')"
+        Try-Cmd 'kill @e[tag=t_ctl]'
+    }
 }
 
 Run-Group 'vulture' 60 {
