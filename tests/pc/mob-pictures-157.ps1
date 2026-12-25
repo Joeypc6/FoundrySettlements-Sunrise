@@ -1,11 +1,11 @@
 # Effects drawn on mod mobs (#157), each beside a vanilla mob with the same effect. Elephant, Vulture, Scorpions,
 # Butterflies installed. $env:MOBPICS_PART = 1 (elephant and vulture, standing and moving), 2 (scorpion, limp, bite, butterfly body)
-# or 3 (tamed and bonded marks and the Jade line; only this part wants Jade, whose box would cover the others). Every `look-*` picture must be looked at: a pass here only says the steps ran and the log is clean.
+# 4 (the bite alone) or 3 (tamed and bonded marks and the Jade line; only this part wants Jade, whose box would cover the others). Every `look-*` picture must be looked at: a pass here only says the steps ran and the log is clean.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/mob-pictures-157'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $part = [int] $env:MOBPICS_PART
-if ($part -notin 1, 2, 3) { throw 'MOBPICS_PART must be 1, 2 or 3' }
+if ($part -notin 1, 2, 3, 4) { throw 'MOBPICS_PART must be 1, 2, 3 or 4' }
 $failed = [Collections.Generic.List[string]]::new()
 
 function Text([string] $c) { (Cmd $c).chat -join ' ' }
@@ -55,9 +55,9 @@ function Look([string] $label, [switch] $low) {
         }
     }
 }
-# The debug commands act on the nearest mob, so the player stands right behind the one meant.
+# The debug commands act on the nearest mob, so the player stands in the one meant.
 function At([string] $tag, [string] $command) {
-    Cmd "execute at @e[tag=$tag,limit=1] run tp @s ~ ~ ~1.2" | Out-Null
+    Cmd "execute at @e[tag=$tag,limit=1] run tp @s ~ ~ ~0.05" | Out-Null
     Ctl wait 5 | Out-Null
     try { Say $command | Out-Null } catch { Note "$tag $command failed: $_"; $failed.Add("$tag $command") }
 }
@@ -66,6 +66,8 @@ function Pair([string] $mod, [string] $van, [string] $extra = 'NoAI:1b,') {
     $kindOf['t_mod'] = $mod; $kindOf['t_van'] = $van
     $d = $wide[$mod]
     $at['t_mod'] = @(0.0, 0.0); $at['t_van'] = @((-0.45 * $d), (-0.25 * $d))
+    # A spider is many times a scorpion's size: behind it, not between it and the camera.
+    if ($mod -eq 'scorpions:scorpion') { $at['t_van'] = @(-2.4, 1.6) }
     foreach ($t in 't_mod', 't_van') {
         $x, $z = $at[$t]
         Cmd ("summon {0} {1:0.00} 100 {2:0.00} {{Tags:[`"{3}`"],{4}PersistenceRequired:1b,Rotation:[-90f,0f]}}" -f $kindOf[$t], $x, $z, $t, $extra) | Out-Null
@@ -95,6 +97,36 @@ function Marks([string] $name, [string] $mod, [string] $van, [string] $leg) {
     Look "$name-5-bleed"
     Give 'cut torso' 'cut torso'; Give 'bandage torso' 'bandage torso'; Give "bandage $leg" "bandage $leg"; Wounds
     Look "$name-6-bandage"
+}
+# Left to itself a colonist is not caught in the time a run has, so each blow is dealt `by` the standing mob;
+# the wound it leaves and whether the mob lunges are read, not assumed. Night vision keeps the pictures light.
+$bite = {
+    Cmd 'gamemode spectator' | Out-Null
+    Clear-Mobs
+    Try-Cmd 'effect give @s minecraft:night_vision 600 0 true'
+    Cmd 'tp @s 0.5 100 0.5 0 0' | Out-Null
+    Say 'foundry found PictureTest' | Out-Null
+    $joined = Say 'foundry recruit'
+    if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+    $who = $Matches[1]
+    $them = "@e[type=foundry_settlements:colonist,name=$who,limit=1]"
+    Say "foundry priority $who haul 0" | Out-Null
+    foreach ($biter in @(@('scorpions:scorpion', 'scorpion'), @('minecraft:spider', 'spider'))) {
+        $kind, $name = $biter
+        Try-Cmd 'kill @e[tag=t_mod]'
+        Say "foundry body heal $who" | Out-Null
+        Cmd "tp $them 1.2 100 0" | Out-Null
+        Cmd "summon $kind -0.8 100 0 {Tags:[`"t_mod`"],NoAI:1b,PersistenceRequired:1b,Rotation:[-90f,0f]}" | Out-Null
+        Cmd 'effect give @e[tag=t_mod] minecraft:resistance 60 4 true' | Out-Null
+        Ctl wait 20 | Out-Null
+        Cmd "tp $them 1.2 100 0" | Out-Null
+        View "bite-$name-0" -0.4 101.0 -2.5 -0.4 100.3 0
+        Cmd "damage $them 4 minecraft:mob_attack by @e[tag=t_mod,limit=1]" | Out-Null
+        foreach ($i in 1..6) { Evidence-Shot "look-bite-$name-$i" }
+        Ctl wait 40 | Out-Null
+        Note "bite $name, $who after: $(Say "foundry body list $who")"
+    }
+    Try-Cmd 'kill @e[tag=t_mod]'
 }
 # Downed, killed, rot 1500, rot 2500; a bleeding leg first.
 function Lying([string] $name, [string] $mod, [string] $van, [string] $leg) {
@@ -167,44 +199,28 @@ if ($part -eq 1) {
 } elseif ($part -eq 2) {
     Run-Group 'scorpion' 100 { Lying 'scorpion' 'scorpions:scorpion' 'minecraft:spider' 'leg_1' }
 
-    # A walking limp: both are lured by the food held, the pictures are taken on the way.
-    Run-Group 'limp' 60 {
-        Cmd 'gamemode creative' | Out-Null
-        Pair 'elephant:elephant' 'minecraft:cow' ''
-        At 't_mod' 'foundry debug wound mob lame front_left_leg'; At 't_van' 'foundry debug wound mob lame front_left_leg'
-        foreach ($pair in @(@('t_mod', 'sugar_cane', 'elephant'), @('t_van', 'wheat', 'cow'))) {
-            $tag, $food, $name = $pair
-            Cmd "tp @e[tag=$tag,limit=1] -4 100 2" | Out-Null
-            Cmd "item replace entity @s weapon.mainhand with minecraft:$food" | Out-Null
-            Cmd 'tp @s 4 100 2 90 15' | Out-Null
-            $start = (Text "data get entity @e[tag=$tag,limit=1] Pos")
-            Ctl wait 25 | Out-Null
-            foreach ($i in 1..3) { Evidence-Shot "look-limp-$name-$i"; Ctl wait 4 | Out-Null }
-            Note "limp $name moved: $start -> $(Text "data get entity @e[tag=$tag,limit=1] Pos")"
-            Cmd "tp @e[tag=$tag,limit=1] -8 100 -8" | Out-Null
-            Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+    # A walking limp: each is pushed along the same way healthy and then lame, filmed from the left side.
+    Run-Group 'limp' 80 {
+        foreach ($walker in @(@('t_mod', 'elephant', -2.5, 100.2, -6.0), @('t_van', 'cow', -3.5, 99.6, -3.5))) {
+            $tag, $name, $cx, $cy, $cz = $walker
+            foreach ($state in 'healthy', 'lame') {
+                Pair 'elephant:elephant' 'minecraft:cow'
+                Cmd "tp @e[tag=$(if ($tag -eq 't_mod') { 't_van' } else { 't_mod' }),limit=1] -8 100 -8" | Out-Null
+                if ($state -eq 'lame') { At $tag 'foundry debug wound mob lame front_left_leg' }
+                Cmd "tp @e[tag=$tag,limit=1] -6 100 0 -90 0" | Out-Null
+                Cmd "tp @s $cx $cy $cz 0 3" | Out-Null
+                Cmd "data merge entity @e[tag=$tag,limit=1] {NoAI:0b}" | Out-Null
+                foreach ($i in 1..9) {
+                    try { Cmd "data merge entity @e[tag=$tag,limit=1] {Motion:[0.3d,0.0d,0.0d]}" | Out-Null } catch { if ("$_" -notmatch 'Nothing changed') { throw } }
+                    Ctl wait 2 | Out-Null
+                    if ($i -ge 4) { Evidence-Shot "look-limp-$name-$state-$i" }
+                }
+                Note "limp $name $state ended at $(Text "data get entity @e[tag=$tag,limit=1] Pos")"
+            }
         }
     }
 
-    Run-Group 'bite' 40 {
-        Cmd 'gamemode spectator' | Out-Null
-        Clear-Mobs
-        Cmd 'tp @s 0.5 100 0.5 0 0' | Out-Null
-        Say 'foundry found PictureTest' | Out-Null
-        $joined = Say 'foundry recruit'
-        if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
-        $who = $Matches[1]
-        Say "foundry priority $who haul 0" | Out-Null
-        Cmd "tp @e[type=foundry_settlements:colonist,name=$who,limit=1] 1.2 100 0" | Out-Null
-        foreach ($biter in @(@('scorpions:scorpion', 'scorpion'), @('minecraft:spider', 'spider'))) {
-            $kind, $name = $biter
-            Try-Cmd 'kill @e[tag=t_mod]'
-            Cmd "tp @e[type=foundry_settlements:colonist,name=$who,limit=1] 1.2 100 0" | Out-Null
-            Cmd "summon $kind -0.8 100 0 {Tags:[`"t_mod`"],PersistenceRequired:1b,Rotation:[-90f,0f]}" | Out-Null
-            View "bite-$name-0" 0 101.2 -2.5 0 100.4 0
-            foreach ($i in 1..8) { Evidence-Shot "look-bite-$name-$i"; Ctl wait 3 | Out-Null }
-        }
-    }
+    Run-Group 'bite' 40 $bite
 
     # A mob Foundry has no data for: blood when hit, a body, its own name.
     Run-Group 'no-data' 40 {
@@ -224,6 +240,7 @@ if ($part -eq 1) {
         View 'butterfly-4-body-top' 0 101.4 0.05 0 100 0
     }
 }
+if ($part -eq 4) { Run-Group 'bite' 40 $bite }
 if ($part -eq 3) {
     # Tamed and bonded marks, and the Jade line (the HUD shows for this one).
     Run-Group 'signs' 40 {
