@@ -156,7 +156,9 @@ fn run_event(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: 
                     let tamed = flags.tamed || host.living(e).and_then(|l| l.is_tamed(&*host)) == Some(true);
                     if !tamed && !flags.downed && !flags.corpse && !flags.mad {
                         let ekind = crate::engine::kind_of(&*host, e);
-                        if animals::def(&*host, &ekind).is_some() {
+                        // An unlisted mob that is no monster may be another mod's trader or companion.
+                        let known = animals::listed(&*host, &ekind) || e.classification(&*host) == Some(MobCategory::Monster);
+                        if known && animals::def(&*host, &ekind).is_some() {
                             let tags: Vec<String> = e.tags(&*host).map(|t| t.iter_utf16().map(String::from_utf16_lossy).collect()).unwrap_or_default();
                             let (data, saved) = rule_pair(&*host, state, &ekind);
                             if entity_behaviour(data.as_ref(), saved.as_ref(), &tags) != Behaviour::Harmless {
