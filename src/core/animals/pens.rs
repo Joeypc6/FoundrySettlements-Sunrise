@@ -1,6 +1,6 @@
 //! Pens, roping, slaughter, hunting (spec 5.6, 5.7). H3.
 
-use super::{HerdAnimal, Order, herd};
+use super::{HerdAnimal, Order, herd, leading};
 use crate::core::camp::{Camp, Zone, ZoneKind, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
 use crate::core::{Counts, Creature, Pos, Reason, Work, World, manhattan};
@@ -28,7 +28,7 @@ pub fn accepts_kind(camp: &Camp, zone_id: u32, kind: &str) -> bool {
     }
 }
 
-fn pasture_zone(camp: &Camp, zone_id: u32) -> Option<&Zone> {
+pub(crate) fn pasture_zone(camp: &Camp, zone_id: u32) -> Option<&Zone> {
     camp.zones.iter().find(|z| z.id == zone_id && z.kind == ZoneKind::Pasture)
 }
 
@@ -129,13 +129,13 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
     }
 }
 
-/// Stages `JobKey::Rope` (leash, walk to pen centre, unleash) and `JobKey::Slaughter` (walk, slaughter).
+/// Stages `JobKey::Rope` (leash, walk into the pen, unleash) and `JobKey::Slaughter` (walk, slaughter).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
     camp: &mut Camp,
     _i: usize,
     job: &Job,
-    _w: &dyn World,
+    w: &dyn World,
     _cargo: &Counts,
     stages: &mut Vec<Stage>,
     _reserved: &mut Vec<(Pos, String, u32)>,
@@ -146,7 +146,8 @@ pub(crate) fn stage(
     match (&job.key, &job.detail) {
         (JobKey::Rope { target, pen }, Detail::Rope { to, .. }) => {
             stages.push(Stage::timed(job.at, Action::Leash { target: *target }, LEASH_DWELL));
-            stages.push(Stage::timed(*to, Action::Unleash { target: *target, pen: *pen }, UNLEASH_DWELL));
+            let spot = pasture_zone(camp, *pen).map_or(*to, |z| leading::pen_spot(w, z));
+            stages.push(Stage::timed(spot, Action::Unleash { target: *target, pen: *pen }, UNLEASH_DWELL));
             Ok(())
         }
         (JobKey::Slaughter { target }, Detail::Slaughter { .. }) => {
@@ -163,10 +164,13 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
     match action {
         Action::Leash { target } => {
             w.leash_animal(c, *target, true)?;
+            leading::start(camp, i, *target, now);
             Ok(true)
         }
         Action::Unleash { target, pen } => {
-            let _ = w.leash_animal(c, *target, false);
+            if !leading::let_go(camp, i, w, *target, *pen, now)? {
+                return Ok(false);
+            }
             if let Some(z) = pasture_zone(camp, *pen) {
                 w.restrict_animal(*target, Some((z.center(), pen_radius(z))));
             }

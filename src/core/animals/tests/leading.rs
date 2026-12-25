@@ -1,0 +1,605 @@
+//! `animals_tests::leading`: a cow led on a lead through a fence gate (#362, #123).
+
+use super::super::data::AnimalDef;
+use super::super::leading::{self, HeldGate, LET_IN_TICKS, Lead};
+use super::super::{AnimalData, HerdAnimal, Marks, Owner, handle_of, pens};
+use crate::core::camp::{Camp, Task, TaskKind, Zone, ZoneKind, block_of};
+use crate::core::jobs::{Action, JobKey, Stage};
+use crate::core::pathing::{self, Cell, Kind, Order, Walker};
+use crate::core::{
+    BlockView, ColonistId, Counts, Creature, Face, Pos, Reason, Vec3, World, manhattan,
+};
+
+const COW: u128 = 77;
+const GATE: Pos = [-1, 64, 1];
+
+/// A fenced pen with its gate in the west fence, a handler on the mod's own walker and a cow that
+/// follows its lead as the game does: it stops within a block of the point two short of the holder.
+struct Field {
+    time: u64,
+    /// Inner width of the pen.
+    size: i32,
+    has_gate: bool,
+    gate_open: bool,
+    /// Where the cow was each time the gate swung shut.
+    shut_at: Vec<Vec3>,
+    walker: Walker,
+    handler: Vec3,
+    cow: Vec3,
+    cow_step: Option<Pos>,
+    cow_speed: f64,
+    /// The cow balks once it is this far east.
+    balks_at: f64,
+    loaded: bool,
+    leashed: bool,
+    moved: Vec<Vec3>,
+    apart: f64,
+}
+
+fn centre(p: Pos) -> Vec3 {
+    [
+        f64::from(p[0]) + 0.5,
+        f64::from(p[1]),
+        f64::from(p[2]) + 0.5,
+    ]
+}
+
+fn flat(a: Vec3, b: Vec3) -> f64 {
+    (a[0] - b[0]).hypot(a[2] - b[2])
+}
+
+fn toward(from: Vec3, to: Vec3, step: f64) -> Vec3 {
+    let d = flat(from, to);
+    if d <= step {
+        to
+    } else {
+        [
+            from[0] + (to[0] - from[0]) / d * step,
+            from[1],
+            from[2] + (to[2] - from[2]) / d * step,
+        ]
+    }
+}
+
+fn cell_at(p: Pos, size: i32, has_gate: bool, open: bool, for_animal: bool) -> Cell {
+    let fence = Cell {
+        kind: Kind::Plain,
+        solid: Some((0.0, 1.5)),
+        shut: false,
+    };
+    if p[1] < 64 {
+        return Cell {
+            kind: Kind::Plain,
+            solid: Some((0.0, 1.0)),
+            shut: false,
+        };
+    }
+    let low = 1 - size / 2;
+    let (west, east, north, south) = (-1, size, low - 1, low + size);
+    let on_ring = p[1] == 64
+        && (((p[0] == west || p[0] == east) && (north..=south).contains(&p[2]))
+            || ((p[2] == north || p[2] == south) && (west..=east).contains(&p[0])));
+    if !on_ring {
+        Cell::AIR
+    } else if p == GATE && has_gate {
+        match (open, for_animal) {
+            (false, true) => fence,
+            _ => Cell {
+                kind: Kind::Door,
+                solid: None,
+                shut: !open,
+            },
+        }
+    } else {
+        fence
+    }
+}
+
+impl Field {
+    fn new(size: i32) -> Field {
+        Field {
+            time: 0,
+            size,
+            has_gate: true,
+            gate_open: false,
+            shut_at: Vec::new(),
+            walker: Walker::default(),
+            handler: [-6.5, 64.0, 1.5],
+            cow: [-8.5, 64.0, 1.5],
+            cow_step: None,
+            cow_speed: 0.2,
+            balks_at: f64::INFINITY,
+            loaded: true,
+            leashed: false,
+            moved: Vec::new(),
+            apart: 0.0,
+        }
+    }
+
+    fn zone(&self) -> Zone {
+        let low = 1 - self.size / 2;
+        Zone::new(
+            1,
+            ZoneKind::Pasture,
+            [0, 64, low],
+            [self.size - 1, 64, low + self.size - 1],
+        )
+    }
+
+    fn set_gate(&mut self, open: bool) {
+        if self.gate_open && !open {
+            self.shut_at.push(self.cow);
+        }
+        self.gate_open = open;
+    }
+
+    fn cow_creature(&self) -> Creature {
+        Creature {
+            handle: handle_of(COW),
+            kind: "minecraft:cow".into(),
+            pos: self.cow,
+            tamed: true,
+            owner: Some(Owner::Colony(1)),
+            ..Default::default()
+        }
+    }
+
+    fn step_cow(&mut self) {
+        if !self.leashed || !self.loaded || self.cow[0] >= self.balks_at {
+            return;
+        }
+        if self.cow_step.is_none() {
+            let d = flat(self.cow, self.handler);
+            if d <= 2.0 {
+                return;
+            }
+            let target = block_of(toward(self.cow, self.handler, d - 2.0));
+            if manhattan(block_of(self.cow), target) <= 1 {
+                return;
+            }
+            let (size, gate, open) = (self.size, self.has_gate, self.gate_open);
+            let read = move |p| cell_at(p, size, gate, open, true);
+            self.cow_step =
+                pathing::find(&read, self.cow, target).and_then(|path| path.nodes.get(1).copied());
+        }
+        let Some(node) = self.cow_step else { return };
+        if node == GATE && !self.gate_open {
+            self.cow_step = None;
+            return;
+        }
+        self.cow = toward(self.cow, centre(node), self.cow_speed);
+        if flat(self.cow, centre(node)) < 0.01 {
+            self.cow_step = None;
+        }
+    }
+}
+
+impl World for Field {
+    fn time(&self) -> u64 {
+        self.time
+    }
+    fn is_night(&self) -> bool {
+        false
+    }
+    fn colonist_pos(&self, _c: ColonistId) -> Option<Vec3> {
+        Some(self.handler)
+    }
+    fn walk_to(&mut self, _c: ColonistId, target: Pos, _speed: f64) {
+        let (size, gate, open) = (self.size, self.has_gate, self.gate_open);
+        let read = move |p| cell_at(p, size, gate, open, false);
+        let (order, doors) = self.walker.drive(&read, self.handler, target, self.time);
+        for (p, open) in doors {
+            if p == GATE {
+                self.set_gate(open);
+            }
+        }
+        if let Order::Follow(nodes) = order {
+            if let Some(&node) = nodes
+                .iter()
+                .find(|&&n| flat(self.handler, centre(n)) > 0.05)
+            {
+                let next = toward(self.handler, centre(node), 0.25);
+                if block_of(next) != GATE || self.gate_open {
+                    self.handler = next;
+                }
+            }
+        }
+    }
+    fn walk_progress(&self, _c: ColonistId) -> Option<u64> {
+        self.walker.progressed()
+    }
+    fn walk_cell(&self, p: Pos) -> Option<Cell> {
+        Some(cell_at(p, self.size, self.has_gate, self.gate_open, false))
+    }
+    fn stop(&mut self, _c: ColonistId) {
+        let ways = self.walker.release(self.handler);
+        self.walker = Walker::default();
+        if ways.contains(&GATE) {
+            self.set_gate(false);
+        }
+    }
+    fn take_opened_ways(&mut self, _c: ColonistId) -> Vec<Pos> {
+        let (size, gate, open) = (self.size, self.has_gate, self.gate_open);
+        self.walker
+            .hand_over(&move |p| cell_at(p, size, gate, open, false))
+    }
+    fn shut_way(&mut self, p: Pos) -> bool {
+        if p == GATE {
+            self.set_gate(false);
+        }
+        true
+    }
+    fn property(&self, p: Pos, key: &str) -> Option<String> {
+        (p == GATE && key == "facing").then(|| "east".into())
+    }
+    fn creature_pos(&self, _handle: u64) -> Option<Vec3> {
+        self.loaded.then_some(self.cow)
+    }
+    fn holds_lead(&self, _c: ColonistId, _handle: u64) -> bool {
+        self.leashed
+    }
+    fn leash_animal(&mut self, _c: ColonistId, _handle: u64, on: bool) -> Result<(), Reason> {
+        self.leashed = on;
+        Ok(())
+    }
+    fn place_colonist(&mut self, _c: ColonistId, at: Vec3) {
+        self.moved.push(at);
+    }
+    fn animal_def(&self, _kind: &str) -> Option<AnimalDef> {
+        Some(AnimalDef {
+            pen: Some(true),
+            ..Default::default()
+        })
+    }
+    fn block(&self, p: Pos) -> BlockView {
+        if p[1] < 64 {
+            BlockView::Block {
+                id: "minecraft:stone".into(),
+                mature: false,
+            }
+        } else {
+            BlockView::Air
+        }
+    }
+    fn container(&self, _p: Pos) -> Option<Counts> {
+        None
+    }
+    fn cargo(&self, _c: ColonistId) -> Counts {
+        Counts::new()
+    }
+    fn take(
+        &mut self,
+        _c: ColonistId,
+        _from: Pos,
+        _face: Face,
+        _item: &str,
+        _n: u32,
+    ) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn put(
+        &mut self,
+        _c: ColonistId,
+        _to: Pos,
+        _face: Face,
+        _item: &str,
+        _n: u32,
+    ) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn place(
+        &mut self,
+        _c: ColonistId,
+        _pos: Pos,
+        _item: &str,
+        _yaw: Option<f32>,
+        _props: &[(String, String)],
+    ) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn harvest(&mut self, _c: ColonistId, _pos: Pos) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn use_on(&mut self, _c: ColonistId, _pos: Pos, _item: &str) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn eat(&mut self, _c: ColonistId, _item: &str) -> Result<u32, Reason> {
+        Ok(0)
+    }
+    fn sleep(&mut self, _c: ColonistId, _bed: Option<Pos>) -> Result<(), Reason> {
+        Ok(())
+    }
+}
+
+fn camp_with_cow(w: &Field) -> Camp {
+    let mut camp = Camp::new(1, "Ranch", [0, 64, 0]);
+    camp.colony_id = 1;
+    camp.rt.animal_rules.animals = true;
+    camp.enlist(100, "Ada", 0);
+    camp.colonists[0].traits.clear();
+    camp.zones.push(w.zone());
+    camp.herd.push(HerdAnimal {
+        uuid: COW,
+        kind: "minecraft:cow".into(),
+        name: String::new(),
+        pos: block_of(w.cow),
+        marks: Marks::default(),
+        pen: Some(1),
+        data: AnimalData {
+            owner: Some(Owner::Colony(1)),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    camp.rt.tamed_animals = vec![w.cow_creature()];
+    camp
+}
+
+fn rope_key() -> JobKey {
+    JobKey::Rope {
+        target: handle_of(COW),
+        pen: 1,
+    }
+}
+
+/// Plans and stages the real rope job for the stray cow.
+fn roping(w: &Field) -> Camp {
+    let mut camp = camp_with_cow(w);
+    let mut board = Vec::new();
+    pens::plan(&camp, w, &mut board);
+    let job = board.pop().expect("a stray cow is roped");
+    let mut stages = Vec::new();
+    pens::stage(
+        &mut camp,
+        0,
+        &job,
+        w,
+        &Counts::new(),
+        &mut stages,
+        &mut Vec::new(),
+    )
+    .unwrap();
+    camp.colonists[0].task = Some(Task::new(TaskKind::Job(job.key), stages, Vec::new(), 0));
+    camp
+}
+
+fn tick(camp: &mut Camp, w: &mut Field) {
+    w.time += 1;
+    if w.loaded && camp.rt.dead_animals.is_empty() {
+        camp.rt.tamed_animals = vec![w.cow_creature()];
+    }
+    let now = w.time;
+    leading::tick(camp, w, now);
+    if camp.colonists[0].task.is_some() {
+        let pos = w.handler;
+        camp.run_stage(0, w, pos, now);
+    }
+    w.step_cow();
+    if w.leashed {
+        w.apart = w.apart.max(flat(w.handler, w.cow));
+    }
+}
+
+fn until_done(camp: &mut Camp, w: &mut Field, limit: u64) {
+    while camp.colonists[0].task.is_some() {
+        assert!(
+            w.time < limit,
+            "still at it: handler {:?}, cow {:?}, gate open {}",
+            w.handler,
+            w.cow,
+            w.gate_open
+        );
+        tick(camp, w);
+    }
+}
+
+fn assert_penned(camp: &Camp, w: &Field) {
+    assert!(
+        w.zone().contains_point(w.cow),
+        "cow left outside at {:?}",
+        w.cow
+    );
+    assert!(!w.gate_open, "the pen is left open");
+    assert!(!w.leashed, "the lead stays on");
+    assert!(camp.leads.is_empty(), "{:?}", camp.leads);
+    assert!(camp.rt.backoff.is_empty(), "{:?}", camp.rt.backoff);
+    assert!(w.moved.is_empty(), "nobody is teleported");
+    assert!(
+        w.shut_at.iter().all(|cow| cow[0] > 0.0),
+        "shut in front of the cow: {:?}",
+        w.shut_at
+    );
+}
+
+#[test]
+fn a_cow_is_led_through_the_gate_into_the_pen_and_the_gate_is_shut() {
+    for size in [3, 5, 7] {
+        let mut w = Field::new(size);
+        let mut camp = roping(&w);
+        until_done(&mut camp, &mut w, 900);
+        assert_penned(&camp, &w);
+        assert!(
+            !w.shut_at.is_empty(),
+            "size {size}: the gate was opened and shut"
+        );
+    }
+}
+
+#[test]
+fn the_handler_waits_for_a_slow_animal() {
+    let mut w = Field::new(7);
+    w.cow_speed = 0.08;
+    let mut camp = roping(&w);
+    until_done(&mut camp, &mut w, 1500);
+    assert_penned(&camp, &w);
+    assert!(w.apart < 7.0, "the lead was stretched to {}", w.apart);
+}
+
+#[test]
+fn an_animal_that_will_not_follow_ends_the_job_shuts_the_gate_and_rests() {
+    // Balking at the gate, and half way there where the handler has to wait for it.
+    for balks_at in [-1.6, -5.0] {
+        let mut w = Field::new(7);
+        w.balks_at = balks_at;
+        let mut camp = roping(&w);
+        until_done(&mut camp, &mut w, 900);
+        assert!(!w.zone().contains_point(w.cow));
+        assert!(
+            !w.gate_open && !w.leashed && camp.leads.is_empty(),
+            "gate {}, leash {}",
+            w.gate_open,
+            w.leashed
+        );
+        let (retry, why) = camp
+            .rt
+            .backoff
+            .get(&rope_key())
+            .expect("not tried again at once");
+        assert!(*retry > w.time + LET_IN_TICKS / 2);
+        assert_eq!(*why, Reason::NoPath);
+    }
+}
+
+#[test]
+fn a_pen_without_a_gate_fails_without_moving_the_handler_inside() {
+    let mut w = Field::new(5);
+    w.has_gate = false;
+    let mut camp = roping(&w);
+    until_done(&mut camp, &mut w, 900);
+    assert!(
+        !w.zone().contains_point(w.handler),
+        "handler at {:?}",
+        w.handler
+    );
+    assert!(w.moved.is_empty() && !w.leashed && camp.leads.is_empty());
+    assert_eq!(
+        camp.rt.backoff.get(&rope_key()).map(|(_, why)| why.clone()),
+        Some(Reason::NoPath)
+    );
+}
+
+#[test]
+fn every_way_of_ending_a_lead_shuts_the_gate() {
+    type End = fn(&mut Camp, &mut Field);
+    let endings: [(&str, End); 5] = [
+        ("cancelled", |camp, _| camp.abort(0)),
+        ("lead broken", |_, w| w.leashed = false),
+        ("animal dead", |camp, w| {
+            let mut body = w.cow_creature();
+            body.corpse = true;
+            camp.rt.tamed_animals.clear();
+            camp.rt.dead_animals = vec![body];
+        }),
+        ("animal unloaded", |camp, w| {
+            w.loaded = false;
+            camp.rt.tamed_animals.clear();
+        }),
+        ("colonist downed", |camp, _| {
+            camp.rt.downed.push(camp.colonists[0].id)
+        }),
+    ];
+    for (name, end) in endings {
+        let mut w = Field::new(7);
+        let mut camp = roping(&w);
+        // Until the handler is through and the cow still is not.
+        while !(w.gate_open && w.handler[0] > 0.5 && w.cow[0] < -1.0) {
+            assert!(w.time < 400, "{name}: {:?} {:?}", w.handler, w.cow);
+            tick(&mut camp, &mut w);
+        }
+        assert!(
+            camp.leads
+                .iter()
+                .any(|l| l.gates.iter().any(|g| g.at == GATE)),
+            "{name}: the gate is held"
+        );
+        end(&mut camp, &mut w);
+        let now = w.time + 1;
+        leading::tick(&mut camp, &mut w, now);
+        assert!(!w.gate_open, "{name}: the pen is left open");
+        assert!(!w.leashed, "{name}: the lead stays on");
+        assert!(camp.leads.is_empty(), "{name}: {:?}", camp.leads);
+    }
+}
+
+#[test]
+fn a_pack_animal_is_led_out_and_let_go_at_home_with_the_gate_shut() {
+    let mut w = Field::new(7);
+    w.cow = [3.5, 64.0, 1.5];
+    let mut camp = camp_with_cow(&w);
+    let (home, out, animal) = (block_of(w.cow), [-7, 64, 1], handle_of(COW));
+    let stages = vec![
+        Stage::timed(home, Action::Leash { target: animal }, 10),
+        Stage::timed(out, Action::Hold, 10),
+        Stage::timed(
+            home,
+            Action::Unleash {
+                target: animal,
+                pen: 1,
+            },
+            10,
+        ),
+    ];
+    camp.colonists[0].task = Some(Task::new(
+        TaskKind::Job(JobKey::PackHaul { animal }),
+        stages,
+        Vec::new(),
+        0,
+    ));
+    let mut went_out = false;
+    while camp.colonists[0].task.is_some() {
+        assert!(
+            w.time < 1500,
+            "handler {:?}, cow {:?}, gate {}",
+            w.handler,
+            w.cow,
+            w.gate_open
+        );
+        tick(&mut camp, &mut w);
+        if w.cow[0] < -2.0 && !w.gate_open {
+            went_out = true;
+        }
+    }
+    assert!(went_out, "the gate was shut once the animal was out");
+    assert!(w.zone().contains_point(w.cow), "left at {:?}", w.cow);
+    assert!(!w.gate_open && !w.leashed && camp.leads.is_empty());
+    assert!(camp.rt.backoff.is_empty(), "{:?}", camp.rt.backoff);
+}
+
+#[test]
+fn held_gates_are_saved_shut_after_a_reload_and_old_saves_load() {
+    let mut camp = Camp::new(1, "Save", [0, 64, 0]);
+    let old = serde_json::to_value(&camp).unwrap();
+    assert!(old.get("leads").is_none());
+    assert!(
+        serde_json::from_value::<Camp>(old)
+            .unwrap()
+            .leads
+            .is_empty()
+    );
+    camp.enlist(100, "Ada", 0);
+    let id = camp.colonists[0].id;
+    let gate = HeldGate {
+        at: GATE,
+        x_axis: true,
+        from: -1,
+        entered: false,
+    };
+    camp.leads.push(Lead {
+        colonist: id,
+        animal: handle_of(COW),
+        since: 5,
+        home: Some([2, 64, 1]),
+        arrived: None,
+        respot: 0,
+        waiting: None,
+        still: None,
+        loose: false,
+        gates: vec![gate],
+    });
+    let mut back: Camp = serde_json::from_value(serde_json::to_value(&camp).unwrap()).unwrap();
+    assert_eq!(back.leads, camp.leads);
+    let mut w = Field::new(5);
+    (w.gate_open, w.leashed) = (true, true);
+    leading::tick(&mut back, &mut w, 100);
+    assert!(!w.gate_open && !w.leashed && back.leads.is_empty());
+}

@@ -1,0 +1,481 @@
+//! An animal on a colonist's lead: gates held open for it, waiting for it, and when to let go.
+
+use serde::{Deserialize, Serialize};
+
+use super::pens::pasture_zone;
+use crate::core::camp::{Camp, SPEED, TaskKind, Zone, ZoneKind, block_of};
+use crate::core::jobs::{Action, JobKey, MELEE2, REACH2};
+use crate::core::pathing::Kind;
+use crate::core::{ColonistId, Pos, Reason, Vec3, World, dist2, manhattan};
+
+/// Squared reach to the spot an animal is let go at.
+pub(crate) const LET_GO_REACH2: f64 = 1.0;
+/// Further behind than this and the handler waits.
+const LAG: f64 = 5.0;
+const CAUGHT_UP: f64 = 4.0;
+/// A lead snaps at 12 blocks and drops an item; the handler gives up before that.
+const LOST: f64 = 10.0;
+const STALL_TICKS: u64 = 200;
+pub(crate) const LET_IN_TICKS: u64 = 300;
+const FIRST_RESPOT: u64 = 40;
+const RESPOT: u64 = 60;
+const MAX_TICKS: u64 = 3600;
+/// How near its home spot a pack animal without a pen is let go.
+const HOME_REACH: f64 = 3.0;
+/// Spots further from the animal than this would make the handler wait.
+const SPOT_REACH: f64 = 5.0;
+const SPOT_SCAN: i32 = 6;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HeldGate {
+    pub at: Pos,
+    /// Passed along x, not z.
+    pub x_axis: bool,
+    /// The side the handler opened it from; 0 when it stood in it.
+    pub from: i8,
+    /// The animal has been in the doorway.
+    #[serde(default)]
+    pub entered: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Lead {
+    pub colonist: ColonistId,
+    pub animal: u64,
+    pub since: u64,
+    /// The spot the job set out to let the animal go at.
+    #[serde(default)]
+    pub home: Option<Pos>,
+    #[serde(default)]
+    pub arrived: Option<u64>,
+    #[serde(default)]
+    pub respot: u64,
+    #[serde(default)]
+    pub waiting: Option<u64>,
+    /// Where the handler last was on its way, and since when.
+    #[serde(default)]
+    pub still: Option<(Pos, u64)>,
+    /// Already off the lead; only unloaded gates are left to shut.
+    #[serde(default)]
+    pub loose: bool,
+    #[serde(default)]
+    pub gates: Vec<HeldGate>,
+}
+
+/// The animal colonist `i`'s task leads, and whether the lead is on it yet.
+fn led(camp: &Camp, i: usize) -> Option<(u64, bool)> {
+    let task = camp.colonists[i].task.as_ref()?;
+    let animal = task.stages.iter().find_map(|s| match s.action {
+        Action::Unleash { target, .. } => Some(target),
+        _ => None,
+    })?;
+    Some((
+        animal,
+        !matches!(
+            task.stages.front().map(|s| &s.action),
+            Some(Action::Leash { .. })
+        ),
+    ))
+}
+
+fn record(camp: &mut Camp, colonist: ColonistId, animal: u64, now: u64) -> usize {
+    if let Some(k) = camp
+        .leads
+        .iter()
+        .position(|l| l.colonist == colonist && l.animal == animal)
+    {
+        return k;
+    }
+    camp.leads.push(Lead {
+        colonist,
+        animal,
+        since: now,
+        home: None,
+        arrived: None,
+        respot: 0,
+        waiting: None,
+        still: None,
+        loose: false,
+        gates: Vec::new(),
+    });
+    camp.leads.len() - 1
+}
+
+/// The lead went on.
+pub(crate) fn start(camp: &mut Camp, i: usize, animal: u64, now: u64) {
+    let home = camp.colonists[i].task.as_ref().and_then(|t| {
+        t.stages
+            .iter()
+            .find(|s| matches!(s.action, Action::Unleash { .. }))
+            .map(|s| s.at)
+    });
+    let id = camp.colonists[i].id;
+    let k = record(camp, id, animal, now);
+    let lead = &mut camp.leads[k];
+    (lead.since, lead.home, lead.arrived, lead.loose) = (now, home, None, false);
+    (lead.waiting, lead.still) = (None, None);
+}
+
+fn position(camp: &Camp, w: &dyn World, animal: u64) -> Option<Vec3> {
+    w.creature_pos(animal)
+        .or_else(|| super::seen(camp, animal).map(|c| c.pos))
+}
+
+fn apart(a: Vec3, b: Vec3) -> f64 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
+}
+
+fn flat(p: Vec3, b: Pos) -> f64 {
+    (p[0] - f64::from(b[0]) - 0.5).hypot(p[2] - f64::from(b[2]) - 0.5)
+}
+
+/// How far `p` is from the gate along the way through it, and across it.
+fn offsets(g: &HeldGate, p: Vec3) -> (f64, f64) {
+    let (x, z) = (
+        p[0] - f64::from(g.at[0]) - 0.5,
+        p[2] - f64::from(g.at[2]) - 0.5,
+    );
+    if g.x_axis { (x, z) } else { (z, x) }
+}
+
+fn side(offset: f64, margin: f64) -> i8 {
+    if offset >= margin {
+        1
+    } else if offset <= -margin {
+        -1
+    } else {
+        0
+    }
+}
+
+/// How far past a gate's middle the animal's own middle is when its body is clear of the gate.
+fn margin(w: &dyn World, animal: u64) -> f64 {
+    f64::from(w.animal_hitbox(animal).map_or(0.9, |size| size[0])) / 2.0 + 0.2
+}
+
+fn passed(g: &HeldGate, handler: Vec3, beast: Vec3, margin: f64) -> bool {
+    let ours = side(offsets(g, handler).0, 0.5);
+    if ours == 0 || side(offsets(g, beast).0, margin) != ours || flat(handler, g.at) <= 1.5 {
+        return false;
+    }
+    if ours != g.from {
+        g.entered || g.from == 0
+    } else {
+        // The way no longer leads through it.
+        flat(handler, g.at) > 3.0 && flat(beast, g.at) > 3.0
+    }
+}
+
+/// Takes over the gates the colonist opened: they are shut here, not by its walker.
+fn hold(
+    camp: &mut Camp,
+    w: &mut dyn World,
+    colonist: ColonistId,
+    animal: u64,
+    pos: Vec3,
+    now: u64,
+) {
+    let opened = w.take_opened_ways(colonist);
+    if opened.is_empty() {
+        return;
+    }
+    let k = record(camp, colonist, animal, now);
+    for at in opened {
+        if camp.leads[k].gates.iter().any(|g| g.at == at) {
+            continue;
+        }
+        let x_axis = match w.property(at, "facing").as_deref() {
+            Some("east" | "west") => true,
+            Some("north" | "south") => false,
+            _ => (pos[0] - f64::from(at[0]) - 0.5).abs() > (pos[2] - f64::from(at[2]) - 0.5).abs(),
+        };
+        let mut gate = HeldGate {
+            at,
+            x_axis,
+            from: 0,
+            entered: false,
+        };
+        gate.from = side(offsets(&gate, pos).0, 0.5);
+        camp.leads[k].gates.push(gate);
+    }
+}
+
+/// Before colonist `i` walks or works a stage of a leading job; true when it waits for the animal.
+pub(crate) fn before_stage(
+    camp: &mut Camp,
+    i: usize,
+    w: &mut dyn World,
+    pos: Vec3,
+    now: u64,
+) -> bool {
+    let Some((animal, leashed)) = led(camp, i) else {
+        return false;
+    };
+    let id = camp.colonists[i].id;
+    let Some(task) = camp.colonists[i].task.as_mut() else {
+        return false;
+    };
+    let Some(stage) = task.stages.front() else {
+        return false;
+    };
+    let reach = match stage.action {
+        Action::Unleash { .. } => LET_GO_REACH2,
+        Action::Leash { .. } => MELEE2,
+        _ => REACH2,
+    };
+    let reached = dist2(pos, stage.at) <= reach;
+    if leashed {
+        // No moving a stuck handler with an animal in tow: the job fails instead.
+        task.rescued = true;
+    }
+    if leashed || reached {
+        hold(camp, w, id, animal, pos, now);
+    }
+    if !leashed {
+        return false;
+    }
+    let Some(k) = camp
+        .leads
+        .iter()
+        .position(|l| l.colonist == id && l.animal == animal)
+    else {
+        return false;
+    };
+    let Some(beast) = position(camp, w, animal) else {
+        return false;
+    };
+    let lead = &mut camp.leads[k];
+    if reached {
+        (lead.waiting, lead.still) = (None, None);
+        return false;
+    }
+    let behind = apart(beast, pos);
+    let limit = if lead.waiting.is_some() {
+        CAUGHT_UP
+    } else {
+        LAG
+    };
+    // Never in a doorway: the animal has to get through it.
+    let wait = behind > limit && !lead.gates.iter().any(|g| flat(pos, g.at) < 1.0);
+    let since = if wait {
+        lead.still = None;
+        *lead.waiting.get_or_insert(now)
+    } else {
+        lead.waiting = None;
+        // A walker at the end of a part path still reports progress: watch the feet instead.
+        match lead.still {
+            Some((at, since)) if manhattan(at, block_of(pos)) <= 1 => since,
+            _ => {
+                lead.still = Some((block_of(pos), now));
+                now
+            }
+        }
+    };
+    if now >= since + STALL_TICKS {
+        camp.fail(i, Reason::NoPath, now);
+        w.stop(id);
+        return true;
+    }
+    if !wait {
+        return false;
+    }
+    if let Some(task) = camp.colonists[i].task.as_mut() {
+        task.since = now;
+        task.best = f64::INFINITY;
+    }
+    w.walk_to(id, block_of(pos), SPEED);
+    true
+}
+
+/// One lead still under way: an error ends its job.
+fn follow(camp: &mut Camp, i: usize, w: &mut dyn World, k: usize, now: u64) -> Result<(), Reason> {
+    let Some((animal, true)) = led(camp, i) else {
+        return Ok(());
+    };
+    let id = camp.colonists[i].id;
+    if super::seen(camp, animal).is_some_and(|c| c.corpse || c.downed) {
+        return Err(Reason::Unloaded);
+    }
+    let (Some(at), Some(beast)) = (w.colonist_pos(id), position(camp, w, animal)) else {
+        return Err(Reason::Unloaded);
+    };
+    let lead = &camp.leads[k];
+    let too_long =
+        now >= lead.since + MAX_TICKS || lead.arrived.is_some_and(|t| now >= t + LET_IN_TICKS);
+    if too_long || !w.holds_lead(id, animal) || apart(at, beast) > LOST {
+        return Err(Reason::NoPath);
+    }
+    let margin = margin(w, animal);
+    camp.leads[k].gates.retain_mut(|g| {
+        let (along, across) = offsets(g, beast);
+        g.entered |= along.abs() < margin && across.abs() < 0.75;
+        !(passed(g, at, beast, margin) && w.shut_way(g.at))
+    });
+    Ok(())
+}
+
+/// Takes the animal off the lead and shuts every held gate; true when nothing is left to do.
+fn release(camp: &mut Camp, w: &mut dyn World, k: usize) -> bool {
+    let (id, animal) = (camp.leads[k].colonist, camp.leads[k].animal);
+    if !camp.leads[k].loose {
+        camp.leads[k].loose = true;
+        if w.holds_lead(id, animal) {
+            let _ = w.leash_animal(id, animal, false);
+        }
+        for at in w.take_opened_ways(id) {
+            if !camp.leads[k].gates.iter().any(|g| g.at == at) {
+                camp.leads[k].gates.push(HeldGate {
+                    at,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    camp.leads[k].gates.retain(|g| !w.shut_way(g.at));
+    let done = camp.leads[k].gates.is_empty();
+    if done {
+        camp.leads.remove(k);
+    }
+    done
+}
+
+/// Every tick: shuts gates the animal is through, and ends leads however their job ended.
+pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
+    let mut k = 0;
+    while k < camp.leads.len() {
+        let (id, animal) = (camp.leads[k].colonist, camp.leads[k].animal);
+        let handler = camp.index(id).filter(|&i| {
+            !camp.rt.downed.contains(&id) && led(camp, i).is_some_and(|(a, _)| a == animal)
+        });
+        if let Some(i) = handler {
+            match follow(camp, i, w, k, now) {
+                Ok(()) => {
+                    k += 1;
+                    continue;
+                }
+                Err(reason) => {
+                    camp.fail(i, reason, now);
+                    w.stop(id);
+                }
+            }
+        }
+        if !release(camp, w, k) {
+            k += 1;
+        }
+    }
+}
+
+fn standable(w: &dyn World, p: Pos) -> bool {
+    let free = |p: Pos| {
+        w.walk_cell(p)
+            .is_none_or(|c| c.kind == Kind::Plain && c.solid.is_none())
+    };
+    // A fence top (1.5) is no floor to stand on.
+    let floor = w
+        .walk_cell([p[0], p[1] - 1, p[2]])
+        .is_none_or(|c| c.solid.is_some_and(|(_, top)| top <= 1.0));
+    free(p) && free([p[0], p[1] + 1, p[2]]) && floor
+}
+
+/// Standable cells of `z` near `around`: a bounded scan.
+fn spots<'a>(w: &'a dyn World, z: &Zone, around: Pos) -> impl Iterator<Item = Pos> + use<'a> {
+    let range = |axis: usize| {
+        let mid = around[axis].clamp(z.min[axis], z.max[axis]);
+        (mid - SPOT_SCAN).max(z.min[axis])..=(mid + SPOT_SCAN).min(z.max[axis])
+    };
+    // One above too: a pen drawn on the ground blocks is stood in on top of them.
+    let (xs, zs, ys) = (
+        range(0),
+        range(2),
+        z.min[1]..=(z.max[1] + 1).min(z.min[1] + 4),
+    );
+    xs.flat_map(move |x| {
+        let ys = ys.clone();
+        zs.clone()
+            .flat_map(move |depth| ys.clone().map(move |y| [x, y, depth]))
+    })
+    .filter(move |&p| standable(w, p))
+}
+
+/// Where a job first walks to in pen `z`.
+pub(crate) fn pen_spot(w: &dyn World, z: &Zone) -> Pos {
+    let centre = z.center();
+    if standable(w, centre) {
+        return centre;
+    }
+    spots(w, z, centre)
+        .min_by_key(|&p| (manhattan(p, centre), p))
+        .unwrap_or(centre)
+}
+
+/// The spot that draws the animal furthest in without the handler having to wait for it.
+fn far_spot(w: &dyn World, z: &Zone, beast: Vec3, here: Pos) -> Option<Pos> {
+    let score = |p: Pos| {
+        let d = flat(beast, p);
+        if d <= SPOT_REACH {
+            d
+        } else {
+            2.0 * SPOT_REACH - d
+        }
+    };
+    spots(w, z, block_of(beast))
+        .filter(|&p| p != here)
+        .max_by(|&a, &b| score(a).total_cmp(&score(b)).then(b.cmp(&a)))
+}
+
+/// The handler stands at its spot: lets go when the animal is in, else moves to draw it further.
+pub(crate) fn let_go(
+    camp: &mut Camp,
+    i: usize,
+    w: &mut dyn World,
+    animal: u64,
+    pen: u32,
+    now: u64,
+) -> Result<bool, Reason> {
+    let id = camp.colonists[i].id;
+    let k = record(camp, id, animal, now);
+    let beast = position(camp, w, animal).ok_or(Reason::Unloaded)?;
+    let rope = matches!(
+        camp.colonists[i].task.as_ref().map(|t| &t.kind),
+        Some(TaskKind::Job(JobKey::Rope { .. }))
+    );
+    let home = camp.leads[k].home;
+    let zone = pasture_zone(camp, pen)
+        .filter(|z| rope || home.is_none_or(|h| z.contains(h)))
+        .cloned();
+    let inside = match &zone {
+        Some(z) => z.contains_point(beast),
+        None => rope || home.is_none_or(|h| flat(beast, h) <= HOME_REACH),
+    };
+    let margin = margin(w, animal);
+    let clear = camp.leads[k].gates.iter().all(|g| {
+        let (along, across) = offsets(g, beast);
+        along.abs() >= margin || across.abs() >= 1.0
+    });
+    if inside && clear {
+        release(camp, w, k);
+        return Ok(true);
+    }
+    let lead = &mut camp.leads[k];
+    if lead.arrived.is_none() {
+        (lead.arrived, lead.respot) = (Some(now), now + FIRST_RESPOT);
+    } else if now >= lead.respot {
+        lead.respot = now + RESPOT;
+        let area = zone.or_else(|| {
+            home.map(|[x, y, z]| {
+                Zone::new(0, ZoneKind::Pasture, [x - 3, y, z - 3], [x + 3, y, z + 3])
+            })
+        });
+        if let (Some(area), Some(stage)) = (
+            area,
+            camp.colonists[i]
+                .task
+                .as_mut()
+                .and_then(|t| t.stages.front_mut()),
+        ) && let Some(spot) = far_spot(w, &area, beast, stage.at)
+        {
+            stage.at = spot;
+        }
+    }
+    Ok(false)
+}

@@ -13,6 +13,7 @@ pub mod horse;
 pub mod hunger;
 pub mod jobs;
 pub mod knock;
+pub mod leading;
 pub mod mobrules;
 pub mod pens;
 pub mod ranch;

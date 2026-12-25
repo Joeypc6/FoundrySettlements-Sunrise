@@ -1,8 +1,8 @@
 //! Pens and leads (spec 5.6, 5.7). H3.
 
 use crate::core::animals::{handle_of, pens as core_pens};
-use crate::core::camp::{Camp, TaskKind, ZoneKind};
-use crate::core::jobs::JobKey;
+use crate::core::camp::{Camp, ZoneKind};
+use crate::core::jobs::Action;
 use crate::core::{ColonistId, Pos, Reason};
 use crate::engine::state::State;
 use crate::engine::world::SunriseWorld;
@@ -10,7 +10,7 @@ use mod_api::*;
 
 const LEASH_CLEANUP_EVERY: u64 = 40;
 
-/// Detaches stale colonist leashes left behind when a `Rope` job is aborted (without dropping lead items). H3.
+/// Detaches stale colonist leashes left behind when a leading job is aborted (without dropping lead items). H3.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, now: u64) {
     if !state.rules.animals || now % LEASH_CLEANUP_EVERY != 0 {
         return;
@@ -23,11 +23,13 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             .colonists
             .iter()
             .map(|c| {
-                let roping = match c.task.as_ref().map(|t| &t.kind) {
-                    Some(TaskKind::Job(JobKey::Rope { target, .. })) => Some(*target),
-                    _ => None,
-                };
-                (c.uuid, roping)
+                let leading = c.task.as_ref().and_then(|t| {
+                    t.stages.iter().find_map(|s| match s.action {
+                        Action::Unleash { target, .. } => Some(target),
+                        _ => None,
+                    })
+                });
+                (c.uuid, leading)
             })
             .collect();
 
@@ -41,8 +43,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
             let Some(holder_uuid) = holder.uuid(host) else {
                 continue;
             };
-            if let Some((_, roping)) = colonist_uuids.iter().find(|(u, _)| *u == holder_uuid) {
-                if *roping != Some(handle_of(row.uuid)) {
+            if let Some((_, leading)) = colonist_uuids.iter().find(|(u, _)| *u == holder_uuid) {
+                if *leading != Some(handle_of(row.uuid)) {
                     let _ = animal.detach_leash(host, false);
                 }
             }

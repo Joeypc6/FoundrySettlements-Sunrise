@@ -1320,6 +1320,9 @@ pub struct Camp {
     /// Pen settings by pasture zone id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pens: BTreeMap<u32, super::animals::Pen>,
+    /// Animals on colonists' leads and the gates held open for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leads: Vec<super::animals::leading::Lead>,
     /// Feed in the troughs.
     #[serde(default, skip_serializing_if = "super::animals::hunger::Troughs::is_empty")]
     pub troughs: super::animals::hunger::Troughs,
@@ -1552,6 +1555,7 @@ impl Camp {
             herd: Vec::new(),
             player_slaughter: Vec::new(),
             pens: BTreeMap::new(),
+            leads: Vec::new(),
             troughs: Default::default(),
             infected: Vec::new(),
             risen: Vec::new(),
@@ -2557,6 +2561,7 @@ impl Camp {
             self.guard_upkeep(w, now);
             self.refresh_reach(w);
         }
+        super::animals::leading::tick(self, w, now);
         let claim = super::claims::Claim::of(self);
         self.rt.colony_chest_scan.refresh(&mut self.colony_chests, &claim, w, now);
         if std::mem::take(&mut self.rt.replan) || self.rt.last_plan.is_none_or(|t| now >= t + PLAN_EVERY || now < t) {
@@ -4474,6 +4479,9 @@ impl Camp {
                 return;
             }
         }
+        if super::animals::leading::before_stage(self, i, w, pos, now) {
+            return;
+        }
         let Some(task) = self.colonists[i].task.as_mut() else { return };
         let Some(mut stage) = task.stages.front().cloned() else {
             self.finish(i, now);
@@ -4517,6 +4525,8 @@ impl Camp {
             // FIRE-F4: a fighter goes to its spot, not just within reach of it (which may be in the fire).
             // From the foot of its own bed too: a slab over the head leaves no room to stand there.
             Action::Sleep { .. } => BED2,
+            // Deep enough in that the animal behind gets through the gate.
+            Action::Unleash { .. } => super::animals::leading::LET_GO_REACH2,
             Action::Hold | Action::Watch | Action::Recreate { .. } | Action::Beat { .. } | Action::Splash { .. } => 2.0,
             Action::Attack { .. } | Action::Interact { .. } | Action::BeatOut { .. } | Action::Trade { .. } => MELEE2,
             _ if super::animals::action_target(&stage.action).is_some() || super::mobs::action_target(&stage.action).is_some() => MELEE2,
@@ -5602,7 +5612,7 @@ impl Camp {
         }
     }
 
-    fn fail(&mut self, i: usize, reason: Reason, now: u64) {
+    pub(crate) fn fail(&mut self, i: usize, reason: Reason, now: u64) {
         let clearing = matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::ClearSite { .. })));
         let reason = if clearing && reason == Reason::NoPath { Reason::NoPathToHive } else { reason };
         if matches!(self.colonists[i].task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(k)) if super::task_queue::queueable(k)) {
