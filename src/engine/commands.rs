@@ -983,6 +983,7 @@ fn debug_hitboxes(host: &mut dyn ServerHost, source: &CommandSource, on: Option<
 }
 
 /// `foundry debug ai [on|off]` (#680): the behaviour counters' table, or turns them on (from zero) or off.
+/// `foundry debug ai breaches` lists who broke a limit and what they were doing.
 fn debug_ai(host: &mut dyn ServerHost, source: &CommandSource, on: Option<bool>) -> Answer {
     with_view(host, source, move |camp, _| match on {
         Some(true) => {
@@ -1036,6 +1037,25 @@ fn debug_days(host: &mut dyn ServerHost, source: &CommandSource, days: i32) -> A
             crate::core::social_days::pass(camp, now + day * crate::core::thoughts::DAY);
         }
         vec![tr!("message.foundry_settlements.debug_days", "Ran %s social days.", days)]
+    })
+}
+
+/// `foundry debug event due` (test aid): the scheduled event is due at once, so its wait can be read after.
+fn event_due(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
+    let now = overworld_time(host);
+    let reg = super::events::get(&*host);
+    with_camp(host, source, |host, camp| {
+        if !camp.event_settings().enabled {
+            say(host, tr!("message.foundry_settlements.event_next_disabled", "Random events are disabled."));
+            return Ok(1);
+        }
+        camp.rt.trade.event_registry = Some(std::sync::Arc::clone(&reg));
+        camp.event_due_now(now);
+        match camp.next_planned_event(now) {
+            Some((id, cat, at)) => say(host, tr!("message.foundry_settlements.event_next", "Next planned event: %s [%s] in ~%sh.", id, cat.key(), at.saturating_sub(now).div_ceil(1_000))),
+            None => say(host, tr!("message.foundry_settlements.event_next_none", "No eligible random event is planned.")),
+        }
+        Ok(1)
     })
 }
 
@@ -3529,8 +3549,10 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::op("foundry debug ai", 2).executes(|host, source, _| debug_ai(host, source, None)),
         Command::op("foundry debug ai on", 2).executes(|host, source, _| debug_ai(host, source, Some(true))),
         Command::op("foundry debug ai off", 2).executes(|host, source, _| debug_ai(host, source, Some(false))),
+        Command::op("foundry debug ai breaches", 2).executes(|host, source, _| with_view(host, source, |camp, _| camp.ai_breaches().iter().map(text).collect())),
         Command::op("foundry debug power", 2).executes(|host, _source, _| debug_power(host)),
         Command::op("foundry debug light", 2).executes(|host, source, _| debug_light(host, source)),
+        Command::op("foundry debug event due", 2).executes(|host, source, _| event_due(host, source)),
         Command::op("foundry debug days <days:integer(1,80)>", 2).executes(|host, source, cmd| debug_days(host, source, int(cmd, "days").unwrap_or(1))),
         Command::op("foundry debug animal <tag:word>", 2).executes(|host, source, cmd| debug_animal(host, source, word(cmd, "tag").unwrap_or_default())),
         Command::op("foundry debug raid tonight", 2).executes(|host, source, _| raid_tonight(host, source)),

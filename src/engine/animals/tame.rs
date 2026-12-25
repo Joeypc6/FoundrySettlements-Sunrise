@@ -768,7 +768,8 @@ fn compound<'a>(tag: &'a Compound, key: &str) -> Option<&'a Compound> {
 /// The owner another mod's taming saved on an entity; `data` is its data as `/data get` shows it.
 fn saved_owner(data: &Compound, own: &OwnTaming) -> Option<u128> {
     let (namespace, name) = own.attachment.split_once(':')?;
-    let saved = compound(compound(compound(data, ATTACHMENTS)?, namespace)?, name)?;
+    // Sunrise saves each attachment as `{value: ..}` (sunrise-mod-runtime/src/attachments.rs:1559 `envelope`).
+    let saved = compound(compound(compound(compound(data, ATTACHMENTS)?, namespace)?, name)?, "value")?;
     match saved.get(&JavaString::from(own.key.as_str())) {
         Some(Tag::IntArray(ints)) => crate::core::animals::volatile_oil::thrower_uuid(ints),
         _ => None,
@@ -1185,7 +1186,7 @@ mod tests {
     fn the_owner_is_read_from_the_mods_saved_attachment() {
         let own = OwnTaming { attachment: "creature:friend".into(), key: "Friend".into() };
         let wrap = |key: &str, value: Tag| Tag::Compound(Compound::from([(JavaString::from(key), value)]));
-        let friend = wrap("friend", wrap("Friend", Tag::IntArray(vec![0, 0, 1, 7])));
+        let friend = wrap("friend", wrap("value", wrap("Friend", Tag::IntArray(vec![0, 0, 1, 7]))));
         let Tag::Compound(saved) = wrap(ATTACHMENTS, wrap("creature", friend)) else { panic!("not a compound") };
         assert_eq!(saved_owner(&saved, &own), Some((1 << 32) | 7));
         assert_eq!(saved_owner(&Compound::new(), &own), None);

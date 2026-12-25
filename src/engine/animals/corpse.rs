@@ -25,6 +25,9 @@ pub struct AnimalCorpseStages {
     pub all: Vec<AnimalCorpseStage>,
 }
 
+/// Sent as the stage of an animal that lies knocked out but lives.
+pub const DOWN: u8 = 3;
+
 pub fn stage_byte(stage: Stage) -> u8 {
     match stage {
         Stage::Fresh => 0,
@@ -130,12 +133,22 @@ fn loaded_stages() -> AnimalCorpseStages {
     AnimalCorpseStages { all }
 }
 
+/// Adds the living animals that lie knocked out: a client cannot tell them from another mod's sleepers.
+fn with_downed(mut stages: AnimalCorpseStages, downed: Vec<u32>) -> AnimalCorpseStages {
+    let bodies: std::collections::HashSet<u32> = stages.all.iter().map(|e| e.id).collect();
+    let down = downed.into_iter().filter(|id| !bodies.contains(id));
+    stages.all.extend(down.map(|id| AnimalCorpseStage { id, stage: DOWN }));
+    stages.all.sort_by_key(|e| e.id);
+    stages.all.truncate(2 * LIST_CAP);
+    stages
+}
+
 fn sync_stages(host: &mut dyn ServerHost, level: LevelRef, now: u64) {
     if level != host.level(crate::engine::DIMENSION).unwrap_or(level) || now % 5 != 0 {
         return;
     }
     let Some(token) = STAGE_TOKEN.get() else { return };
-    let current = loaded_stages();
+    let current = with_downed(loaded_stages(), super::table::downed_ids());
     let Ok(mut last) = LAST_STAGES.lock() else { return };
     let changed = last.as_ref().is_none_or(|(prev, at)| *prev != current || now >= at + 100 || now < *at);
     if changed {
@@ -707,6 +720,14 @@ mod tests {
         put_butchering(Butchering { id: 4, factor: 1.0, bones: 2, at: [0.0; 3], gear: Vec::new(), until: 10 });
         expire(11);
         assert!(!butchering_pending(4));
+    }
+
+    #[test]
+    fn knocked_out_animals_are_sent_beside_the_bodies() {
+        let bodies = AnimalCorpseStages { all: vec![AnimalCorpseStage { id: 4, stage: 2 }, AnimalCorpseStage { id: 9, stage: 0 }] };
+        let sent = with_downed(bodies, vec![7, 4, 1]);
+        let rows: Vec<_> = sent.all.iter().map(|e| (e.id, e.stage)).collect();
+        assert_eq!(rows, [(1, DOWN), (4, 2), (7, DOWN), (9, 0)]);
     }
 
     #[test]

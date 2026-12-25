@@ -935,7 +935,7 @@ impl Camp {
         }
         w.stop(id);
         w.place_colonist(id, centre(spot));
-        if let Some(ai) = &mut self.rt.ai { ai.rescue(id); }
+        if let Some(ai) = &mut self.ai { ai.rescue(id); }
         true
     }
 

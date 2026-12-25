@@ -122,3 +122,46 @@ fn a_colonist_that_cannot_climb_out_is_left_to_the_escape_logic() {
     put(&mut m, &camp, 0, [5, 62, 5]);
     assert!(camp.plan_loiter(0, &m, 0).is_none());
 }
+
+/// A colonist on a resting task, and a dropped stack for it to haul.
+fn resting_with_work(m: &mut Mock) -> Camp {
+    let mut camp = camp_with(1, m);
+    camp.rt.stockpiles = vec![STOCK];
+    camp.colonists[0].priorities = Priorities([0; WORKS]);
+    camp.colonists[0].priorities.set(Work::Haul, 1);
+    let id = camp.colonists[0].id;
+    m.pos.insert(id, [0.5, 64.0, 0.5]);
+    m.loose.push(Loose { handle: 61, item: "minecraft:stone".into(), count: 3, pos: [3.5, 64.0, 0.5] });
+    let mut board = Vec::new();
+    camp.plan_collecting(m, &mut board);
+    camp.rt.board = board;
+    camp.rt.last_plan = Some(m.time);
+    camp.rt.replan = false;
+    camp.rt.dispatch_now = true;
+    let mut rest = crate::core::jobs::Stage::new([0, 64, 3], crate::core::jobs::Action::Watch);
+    rest.dwell = crate::core::loiter::REST_TICKS;
+    camp.colonists[0].task = Some(crate::core::camp::Task::new(TaskKind::Loiter, vec![rest], vec![], m.time));
+    camp
+}
+
+fn kind(camp: &Camp) -> Option<TaskKind> {
+    camp.colonists[0].task.as_ref().map(|t| t.kind.clone())
+}
+
+#[test]
+fn a_resting_colonist_takes_open_work_at_once() {
+    let mut m = Mock::default();
+    let mut camp = resting_with_work(&mut m);
+    camp.tick(&mut m);
+    assert!(matches!(kind(&camp), Some(TaskKind::Job(_))), "{:?}", kind(&camp));
+}
+
+#[test]
+fn a_resting_colonist_walks_out_of_the_pit_before_it_takes_work() {
+    let mut m = Mock::default();
+    let mut camp = resting_with_work(&mut m);
+    let at = pit(&mut m, 0, 0);
+    put(&mut m, &camp, 0, at);
+    camp.tick(&mut m);
+    assert_eq!(kind(&camp), Some(TaskKind::Loiter));
+}

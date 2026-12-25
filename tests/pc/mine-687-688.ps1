@@ -1,15 +1,19 @@
 # Mine building and quarry (#686, #687, #688), dot-sourced by the maintainer's game driver in -Mode scenario: a
 # cobblestone shortage raises the request, the offered mine is placed from its window, works two levels, and a
 # small quarry is dug out by two miners around water, then closed. No sound is checked.
+# Both do not fit one run: set MINE687688_PART to 1 (the mine, #686 and #687) or 2 (the quarry, #688, fresh world).
 
 $evidence = Join-Path $PSScriptRoot '../evidence/mine-687-688'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
+$part = if ($env:MINE687688_PART) { $env:MINE687688_PART } else { '1' }
 foreach ($name in '686 the shortage readied the request', '686 the choice window opened', '686 the offered mine was placed from the window',
     '686 the finished mine has a miner', '687 level one tunnels are lit', '687 the upgrade finished', '687 level two is lit six blocks below level one',
     '687 level two started before level one was finished', '687 the same ladder column reaches level two', '687 level two coal reached a chest',
     '688 two miners at the quarry', '688 both miners dug in the pit', '688 gates stand shut', '688 the miners dug around the water and reported it',
-    '688 the quarry finished once the water was gone', '688 close fenced the pit and freed both miners', '688 both miners are out of the pit') { $checks[$name] = $false }
+    '688 the quarry finished once the water was gone', '688 close fenced the pit and freed both miners', '688 both miners are out of the pit') {
+    if ($name.StartsWith('688') -eq ($part -eq '2')) { $checks[$name] = $false }
+}
 $wall = [Diagnostics.Stopwatch]::StartNew()
 
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
@@ -77,6 +81,18 @@ function Open-HutHome([int] $index) {
     Say "foundry debug press Hut $index" | Out-Null
     Ctl wait 10 | Out-Null
 }
+# The open window's text that speaks of the quarry's depth and progress.
+function Window-Lines { ((Ctl ui) -join ' ') -split '"' | Where-Object { $_ -match '(?i)layer|deep|dug|left|y -?\d' } | Select-Object -Unique }
+# The quarry's own rows are below the first page of the hut window.
+function Window-Shot([string] $label) { Ctl scroll-at 320 200 -6 | Out-Null; Ctl wait 10 | Out-Null; Evidence-Shot $label }
+# Inside the tunnel by `torch`, looking back to the ladder; then up to the overview again.
+function Tunnel-Shot($torch, [string] $label) {
+    $yaw = [math]::Round([math]::Atan2(-($lx - $torch[0]), ($lz - $torch[2])) * 180 / [math]::PI)
+    Go ($torch[0] + 0.5) ($torch[1] - 1) ($torch[2] + 0.5) $yaw 10
+    Ctl wait 40 | Out-Null
+    Evidence-Shot $label
+    Go 12.5 116 6 180 70
+}
 function Close-Screen { if (((Ctl screen) -join ' ') -notmatch '\bplaying\b') { Ctl close | Out-Null; Ctl wait 10 | Out-Null } }
 function Mine-Chests { Blocks-Of @(6, 99, -12) @(18, 103, 0) 'chest' | ForEach-Object { , @($_[0], $_[1], $_[2]) } }
 function Chest-Coal($chests) {
@@ -132,6 +148,7 @@ foreach ($i in 1..4) {
 Say 'foundry zone stockpile -2 100 16 0 100 16' | Out-Null
 foreach ($n in $names) { Say "foundry needs $n 100 100" | Out-Null }
 
+if ($part -eq '1') {
 # Only a mine built from the offered order counts for #686, never the fallback below.
 $offered = $false
 # #686: the shortage raises the request; the offered mine is picked and placed from the window.
@@ -195,6 +212,7 @@ try {
     $fx, $fz = @{ north = 0, -1; south = 0, 1; west = -1, 0; east = 1, 0 }[$Matches[1]]
     Note "level one: y $y1, ladder at $lx $lz facing $fx $fz"
     Evidence-Shot '20-level-1'
+    Tunnel-Shot (@(& $torches | Where-Object { $_[1] -le $y1 + 2 })[-1]) '22-inside-level-1'
     if (Chest-Coal ($stockChests + @(Mine-Chests))) { throw 'Coal in a chest before level two exists' }
     Cmd "fill -2 $($y1 - 5) -23 26 $($y1 - 5) 0 minecraft:coal_ore" | Out-Null
 
@@ -205,7 +223,7 @@ try {
     $checks['687 the upgrade finished'] = @(Workplaces | Where-Object { $_.id -eq $mine.id -and $_.tier -eq 2 }).Count -eq 1
     Hire-Free
     Open-HutHome 0
-    Evidence-Shot '25-levels-window'
+    Window-Shot '25-levels-window'
     Say 'foundry debug press Custom 2' | Out-Null
     Ctl wait 10 | Out-Null
     Close-Screen
@@ -220,9 +238,14 @@ try {
         $checks['687 level two started before level one was finished'] = @($ends | Where-Object { $_ -notmatch ':(cave_)?air\b' }).Count -ge 1
     }
     Evidence-Shot '30-level-2'
+    $low = @(& $torches | Where-Object { $_[1] -eq $y2 })
+    if ($low.Count) { Tunnel-Shot $low[-1] '32-inside-level-2' }
     $checks['687 level two coal reached a chest'] = Sprint-Until { Chest-Coal ($stockChests + @(Mine-Chests)) } 5.5
 } catch { Note "MINE687688 687 group FAIL: $_" }
 
+}
+
+if ($part -eq '2') {
 # #688: the small quarry. A hire takes the first mine-work hut with room, so the mine is full first.
 try {
     foreach ($n in $names) { Say "foundry needs $n 100 100" | Out-Null }
@@ -243,9 +266,11 @@ try {
     $checks['688 two miners at the quarry'] = $quarry.staff -eq 2
     $index = @(Workplaces).Count - 1
     Open-HutHome $index
-    Evidence-Shot '35-quarry-window'
-    # Custom 1 is "Less deep" while the quarry is worked: five presses leave two layers. The builder dug the first.
+    Window-Shot '35-quarry-window'
+    # Custom 1 is "Less deep" while the quarry is worked: five steps of 4 leave 4 of its 24 layers. The builder dug the first.
     foreach ($press in 1..5) { Say 'foundry debug press Custom 1' | Out-Null; Ctl wait 5 | Out-Null }
+    Note "window after the presses: $(Window-Lines)"
+    Window-Shot '36-quarry-set'
     Close-Screen
     Cmd 'setblock -16 98 -20 minecraft:water' | Out-Null
     Go -16.5 116 -2 180 55
@@ -282,15 +307,39 @@ try {
     $shut = @($gaps | Where-Object { Is-Block "$_ 100 -12" 'minecraft:oak_fence_gate[open=false]' })
     Note "shut gates: $($shut -join ' ') of $($gaps -join ' ')"
     $checks['688 gates stand shut'] = $shut.Count -eq $gaps.Count
+    # Which stay open, and whether a miner is near: one passing shuts it again, a forgotten one stays.
+    foreach ($s in 1..6) {
+        $open = @($gaps | Where-Object { Is-Block "$_ 100 -12" 'minecraft:oak_fence_gate[open=true]' })
+        $where = @($miners | ForEach-Object { $p = Position $_; if ($p) { '{0} {1:n1},{2:n1},{3:n1}' -f $_, $p[0], $p[1], $p[2] } })
+        Note "gates open at +$($s * 100 - 100): $($open -join ' '); $($where -join '; ')"
+        Ctl wait 100 | Out-Null
+    }
     Rejoin
+    # Spectator: a creative player sent into the air falls, and the shot shows only grass.
+    Cmd 'gamemode spectator' | Out-Null
+    Go -16.5 116 -2 180 55
+    Ctl wait 40 | Out-Null
     Evidence-Shot '40-quarry-water'
     Cmd 'setblock -16 98 -20 minecraft:air' | Out-Null
     $checks['688 the quarry finished once the water was gone'] = Sprint-Until { $said.out } 8 $watch -Server
     Rejoin
-    if (-not $checks['688 the quarry finished once the water was gone']) { throw 'The quarry never finished' }
+    $stone = @(96, 97, 98 | ForEach-Object { "y$_ $(@(Blocks-Of @(-24, $_, -28) @(-9, $_, -13) 'stone').Count)" })
+    Note "stone left in the pit: $($stone -join ', '); $(($miners | ForEach-Object { $p = Position $_; if ($p) { '{0} {1:n1},{2:n1},{3:n1}' -f $_, $p[0], $p[1], $p[2] } }) -join '; ')"
+    if (-not $checks['688 the quarry finished once the water was gone']) {
+        Cmd 'gamemode creative' | Out-Null
+        Open-HutHome $index
+        Window-Shot '44-quarry-not-done'
+        Note "window: $(Window-Lines)"
+        Close-Screen
+        foreach ($y in 99..80) {
+            $left = (Ctl blocks -24 $y -28 -9 $y -13 | ConvertFrom-Json).counts.PSObject.Properties | Where-Object { $_.Name -ne 'minecraft:air' }
+            if ($left) { Note "pit y$y`: $(($left | ForEach-Object { "$($_.Name) $($_.Value)" }) -join ', ')" }
+        }
+        throw 'The quarry never finished'
+    }
     Cmd 'gamemode creative' | Out-Null
     Open-HutHome $index
-    Evidence-Shot '45-quarry-dug-out'
+    Window-Shot '45-quarry-dug-out'
     # Without "Pause" the row order is: Less deep, Deeper, Close.
     Say 'foundry debug press Custom 2' | Out-Null
     Close-Screen
@@ -303,10 +352,12 @@ try {
     Go -16.5 108 -2 180 50
     Evidence-Shot '50-quarry-closed'
 } catch { Note "MINE687688 688 group FAIL: $_" }
+}
 
 try {
     Close-Screen
     Say 'foundry guide mine_building' | Out-Null
+    Ctl wait 20 | Out-Null
     Evidence-Shot '60-guide'
 } catch { Note "guide: $_" }
 Note 'Judge by eye: the choice lists Mine and three quarries; level rows in 25-levels-window; the red water line in 40-quarry-water; the guide lines.'

@@ -1217,6 +1217,10 @@ pub trait World {
     fn clear_block(&mut self, _pos: Pos, _id: &str) -> Result<(), Reason> {
         Err(Reason::Refused("clearing unsupported".into()))
     }
+    /// Whether `spill_gear` can work now: the game refuses it inside a host transaction, which the camp step is.
+    fn can_drop(&self) -> bool {
+        true
+    }
     /// Drops a body's garments and the stacks under `key` at `at`; on `Err` what did not land stays (`Unloaded`: all of it).
     fn spill_gear(&mut self, _key: u128, _at: Pos, _apparel: &mut Vec<garments::Garment>, _gear: &[corpses::Gear]) -> Result<corpses::Spilled, Reason> {
         Err(Reason::Refused("dropping unsupported".into()))
@@ -2003,10 +2007,16 @@ pub trait World {
         let _ = (at, size);
         false
     }
-    /// Places structure template `id` at `at` (the caller has checked the volume); whether it was placed.
-    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
+    /// Places structure template `id` at `at` (the caller has checked the volume): whether it was placed, or
+    /// `None` when it was queued for the server tick and `event_structure_result` answers later.
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> Option<bool> {
         let _ = (id, at);
-        false
+        Some(false)
+    }
+    /// Once the queued placement at `at` has run, whether it was placed.
+    fn event_structure_result(&mut self, at: Pos) -> Option<bool> {
+        let _ = at;
+        Some(false)
     }
     /// Queues datapack function `id` to run once the colony state is free; whether it was queued.
     fn event_run_function(&mut self, id: &str) -> bool {

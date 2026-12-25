@@ -2057,12 +2057,16 @@ impl World for SunriseWorld<'_, '_> {
         }
     }
 
+    fn can_drop(&self) -> bool {
+        self.host.borrow().transaction_matches(None)
+    }
+
     fn spill_gear(&mut self, key: u128, at: Pos, apparel: &mut Vec<crate::core::garments::Garment>, _gear: &[crate::core::corpses::Gear]) -> Result<crate::core::corpses::Spilled, Reason> {
         if self.block(at) == BlockView::Unloaded {
             return Err(Reason::Unloaded);
         }
         // Inside a transaction a mod keeping an item out is only known at the commit.
-        if !self.host.borrow().transaction_matches(None) {
+        if !self.can_drop() {
             return Err(Reason::Refused("inside a transaction".into()));
         }
         let level = self.level;
@@ -4170,7 +4174,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(mut saved) = entity.nbt(host) else { return false };
         saved.remove_str("Passengers");
         saved.insert(JavaString::from("id"), Tag::String(JavaString::from(kind.as_str())));
-        super::pathing::stop(host, level, entity);
+        super::pathing::leave(host, level, entity);
         if kind.is_empty() || !entity.discard(host) {
             return false;
         }
@@ -4405,7 +4409,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let level = self.level;
         let host = &mut **self.host.get_mut();
-        super::pathing::stop(host, level, e);
+        super::pathing::leave(host, level, e);
         let _ = e.discard(host);
     }
 
@@ -4557,7 +4561,7 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-            super::pathing::stop(host, level, e);
+            super::pathing::leave(host, level, e);
             let _ = e.discard(host);
         }
     }
@@ -5000,9 +5004,12 @@ impl World for SunriseWorld<'_, '_> {
         super::event_structures::volume_empty(&**self.host.borrow(), self.level, at, size)
     }
 
-    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
-        let level = self.level;
-        super::event_structures::place(&mut **self.host.get_mut(), level, id, at)
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> Option<bool> {
+        if super::event_structures::queue_place(id, at) { None } else { Some(false) }
+    }
+
+    fn event_structure_result(&mut self, at: Pos) -> Option<bool> {
+        super::event_structures::take_result(at)
     }
 
     fn event_run_function(&mut self, id: &str) -> bool {

@@ -2,6 +2,7 @@
 
 use super::camp::Camp;
 use super::damage::Cause;
+use super::event_structures::Then;
 use super::events::EventMarker;
 use super::presence::culture_of;
 use super::raiders::kind_of;
@@ -95,7 +96,9 @@ fn besiegers(camp: &Camp) -> Vec<u8> {
 }
 
 pub(super) fn eligible(camp: &Camp) -> bool {
-    camp.trade.events.siege.is_none() && !besiegers(camp).is_empty()
+    camp.trade.events.siege.is_none()
+        && !camp.rt.trade.structures.iter().any(|p| matches!(p.then, Then::SiegeCamp(_)))
+        && !besiegers(camp).is_empty()
 }
 
 impl Camp {
@@ -111,13 +114,16 @@ impl Camp {
         }
         let pool = besiegers(self);
         let faction = pool[(roll(seed) % pool.len() as u64) as usize];
-        let Some(culture) = self.factions.get(faction).map(|f| culture_of(f.kind)) else {
+        if self.factions.get(faction).is_none() {
             return false;
-        };
+        }
         let center = at.unwrap_or_else(|| self.hall.unwrap_or(self.center));
-        let Some((spot, size)) =
-            self.place_event_structure(w, center, TEMPLATE, MIN_DISTANCE, MAX_DISTANCE, seed)
-        else {
+        self.place_event_structure(w, now, center, TEMPLATE, MIN_DISTANCE, MAX_DISTANCE, seed, Then::SiegeCamp(faction))
+    }
+
+    /// Crews and records the siege camp that stands at `spot`.
+    pub(super) fn raise_siege_camp(&mut self, w: &mut dyn World, now: u64, faction: u8, spot: Pos, size: Pos) -> bool {
+        let Some(culture) = self.factions.get(faction).map(|f| culture_of(f.kind)) else {
             return false;
         };
         let mut supplies = Vec::new();

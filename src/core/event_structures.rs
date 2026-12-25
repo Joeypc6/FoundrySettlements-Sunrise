@@ -1,9 +1,27 @@
 use super::camp::Camp;
 use super::claims::Claim;
+use super::factions::FactionKind;
 use super::recreation::roll;
 use super::Pos;
 
 pub type Boxed = (Pos, Pos);
+
+/// What an event sets up once its structure stands.
+#[derive(Clone, Copy, Debug)]
+pub enum Then {
+    Nothing,
+    BanditCamp,
+    SiegeCamp(u8),
+    Fortress(FactionKind),
+}
+
+/// A structure waiting for the server tick to place it.
+#[derive(Clone, Copy, Debug)]
+pub struct Pending {
+    pub then: Then,
+    pub spot: Pos,
+    pub size: Pos,
+}
 
 pub const DEFAULT_MIN_DISTANCE: u32 = 8;
 pub const DEFAULT_MAX_DISTANCE: u32 = 32;
@@ -104,6 +122,7 @@ fn pad(lo: Pos, hi: Pos, by: i32) -> Boxed {
 /// Every area of the colony an event structure must stay clear of, one block padded.
 pub fn protected_boxes(camp: &Camp) -> Vec<Boxed> {
     let mut out = Vec::new();
+    out.extend(camp.rt.trade.structures.iter().map(|p| pad(p.spot, [0, 1, 2].map(|i| p.spot[i] + p.size[i] - 1), 1)));
     for order in &camp.orders {
         out.extend(order.held().map(|(lo, hi)| pad(lo, hi, 1)));
         let (lo, hi) = order.bounds();

@@ -62,6 +62,8 @@ struct EventMockWorld {
     structure_size: Option<Pos>,
     structure_blocked: bool,
     placed: Vec<(String, Pos)>,
+    queue_structures: bool,
+    structure_result: Option<(Pos, bool)>,
     functions: Vec<String>,
     roofed: bool,
     spawners: std::collections::BTreeSet<Pos>,
@@ -114,8 +116,11 @@ impl World for EventMockWorld {
     fn event_volume_empty(&self, _at: Pos, _size: Pos) -> bool {
         !self.structure_blocked
     }
-    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> Option<bool> {
         self.placed.push((id.to_owned(), at));
+        if self.queue_structures && self.structure_result.is_none() {
+            return None;
+        }
         if id.starts_with("foundry_settlements:fortress/") {
             for (i, part) in fortress::PARTS.iter().enumerate() {
                 self.blocks.insert([at[0] + i as i32, at[1], at[2]], (*part).to_owned());
@@ -129,7 +134,11 @@ impl World for EventMockWorld {
                 self.blocks.insert([at[0] + p[0], at[1] + p[1], at[2] + p[2]], siege_camp::SUPPLY.into());
             }
         }
-        true
+        Some(true)
+    }
+    fn event_structure_result(&mut self, at: Pos) -> Option<bool> {
+        let (spot, placed) = self.structure_result?;
+        (spot == at).then_some(placed)
     }
     fn siege_crew(&mut self, kind: &'static str, at: Pos) -> Option<u128> {
         self.crew.push((kind, at));
@@ -1181,6 +1190,33 @@ fn bandit_camp_expires_without_reward() {
 }
 
 #[test]
+fn a_queued_event_structure_is_set_up_once_it_stands() {
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld { structure_size: Some([5, 4, 5]), queue_structures: true, ..Default::default() };
+    camp.fire_event_by_id(&mut world, 100, "bandit_camp", None).unwrap();
+    camp.events_step(&mut world, 200);
+    assert!(camp.trade.events.bandit.is_none());
+    assert!(camp.fire_event_by_id(&mut world, 201, "bandit_camp", None).is_err());
+    let at = world.placed[0].1;
+    world.spawners.extend([[at[0] + 1, at[1], at[2] + 1], [at[0] + 3, at[1], at[2] + 3]]);
+    world.structure_result = Some((at, true));
+    camp.events_step(&mut world, 300);
+    assert_eq!(camp.trade.events.bandit.as_ref().unwrap().spawners.len(), 2);
+    assert!(camp.trade.events.markers.iter().any(|m| m.id == bandit_camp::MARKER_ID));
+}
+
+#[test]
+fn a_queued_event_structure_that_was_refused_opens_no_quest() {
+    let mut camp = test_camp(3);
+    let mut world = EventMockWorld { structure_size: Some([5, 4, 5]), queue_structures: true, ..Default::default() };
+    camp.fire_event_by_id(&mut world, 100, "bandit_camp", None).unwrap();
+    let at = world.placed[0].1;
+    world.structure_result = Some((at, false));
+    camp.events_step(&mut world, 200);
+    assert!(camp.trade.events.bandit.is_none() && camp.rt.trade.structures.is_empty());
+}
+
+#[test]
 fn bandit_camp_without_room_cools_down() {
     let mut camp = test_camp(3);
     let mut world = EventMockWorld { structure_size: Some([5, 4, 5]), structure_blocked: true, ..Default::default() };
@@ -1382,6 +1418,25 @@ fn each_narrator_style_paces_the_scheduler_differently() {
 }
 
 #[test]
+fn a_due_event_fires_at_the_next_pass_and_waits_the_narrators_gap() {
+    let mut camp = test_camp(5);
+    camp.rt.rules.events_threat_big = false;
+    let mut world = EventMockWorld::default();
+    camp.trade.events.next_at = 40 * DAY;
+    for k in 0..20 {
+        let now = 100 + k;
+        world.time = now;
+        camp.event_due_now(now);
+        camp.events_step(&mut world, now);
+        if camp.trade.events.count > 0 {
+            assert_eq!(camp.trade.events.next_at - now, 2 * DAY);
+            return;
+        }
+    }
+    panic!("no event was scheduled");
+}
+
+#[test]
 fn a_recent_big_threat_slows_the_rising_scheduler() {
     let mut camp = test_camp(5);
     camp.rt.rules.events_narrator = "rising".into();
@@ -1562,6 +1617,9 @@ fn field_fortress_fights_back_until_its_core_is_broken() {
     camp.events_step(&mut world, 2000);
     assert_eq!(world.turret_shots, 1);
     assert_eq!(world.crew.len() + world.spawned_mobs.len(), 1);
+    camp.events_step(&mut world, 2100);
+    let told = camp.rt.jail.notes.iter().filter(|l| l.key == "message.foundry_settlements.field_fortress_unpowered").count();
+    assert_eq!(told, 1, "the lost power letter is sent once");
 }
 
 #[test]
@@ -1623,6 +1681,15 @@ fn wintered_camp() -> Camp {
     let mut w = EventMockWorld { time: WINTER_AT, ..Default::default() };
     camp.fire_event_by_id(&mut w, WINTER_AT, "long_winter", None).unwrap();
     camp
+}
+
+#[test]
+fn the_reported_outdoor_temperature_includes_event_offsets() {
+    let camp = wintered_camp();
+    let climate = Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 6000, dim: Dim::Overworld, y: 64 };
+    let w = EventMockWorld { time: WINTER_AT, climate: Some(climate), ..Default::default() };
+    let plain = crate::core::temperature::outdoor_c(&climate);
+    assert!((camp.outdoor_at(&w, [0, 64, 0]).unwrap() - (plain - 7.0)).abs() < 1e-3);
 }
 
 const TAX_AT: u64 = 1_000;

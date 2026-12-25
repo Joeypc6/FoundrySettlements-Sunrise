@@ -205,6 +205,8 @@ struct Mock {
     /// The stacks still kept under a body's key, and the items the world refuses to drop.
     corpse_cargo: HashMap<u128, Vec<String>>,
     refused_drops: std::collections::BTreeSet<String>,
+    /// A host transaction is open, as during the camp step in the game: nothing can be dropped.
+    busy: bool,
     gravestones: Vec<(Pos, u8)>,
     /// Game light by cell (unset: unknown) and the revival bursts shown.
     light: HashMap<Pos, u8>,
@@ -735,7 +737,13 @@ impl World for Mock {
     fn sturdy_top(&self, p: Pos) -> bool {
         !self.block(p).id().is_some_and(|id| id.ends_with("_fence"))
     }
+    fn can_drop(&self) -> bool {
+        !self.busy
+    }
     fn spill_gear(&mut self, key: u128, at: Pos, apparel: &mut Vec<garments::Garment>, gear: &[corpses::Gear]) -> Result<corpses::Spilled, Reason> {
+        if self.busy {
+            return Err(Reason::Refused("inside a transaction".into()));
+        }
         let before = self.dropped_gear.len();
         apparel.retain(|g| {
             let item = super::wardrobe::item_of(g);

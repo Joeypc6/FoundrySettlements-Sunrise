@@ -60,7 +60,11 @@ fn a_mod_mob_is_cared_for_whether_listed_tagged_or_neither() {
         ghoul.downable() && ghoul.corpse() && ghoul.tameable() && ghoul.tame_only_when_downed()
     );
     assert!(data::is_hostile(true, Some(&ghoul)));
-    assert_eq!((beast.hunger(), ghoul.hunger()), (0.0, 0.0), "another mod's pets never starve by our rules");
+    assert_eq!(
+        (beast.hunger(), ghoul.hunger()),
+        (0.0, 0.0),
+        "another mod's pets never starve by our rules"
+    );
 }
 
 #[test]

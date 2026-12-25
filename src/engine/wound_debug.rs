@@ -23,7 +23,7 @@ fn nearest(
         let kind = super::kind_of(host, e);
         let drawn =
             super::mob_wounds::draws(&kind) || (!mobs_only && super::raid_damage::is_raider(&kind));
-        if let Some(p) = e.position(host).filter(|_| drawn) {
+        if let Some(p) = e.position(host).filter(|_| drawn && host.living(e).is_some()) {
             let far: f64 = (0..3).map(|i| (p[i] - at[i]).powi(2)).sum();
             if best.as_ref().is_none_or(|b| far < b.0) {
                 best = Some((far, e, kind));

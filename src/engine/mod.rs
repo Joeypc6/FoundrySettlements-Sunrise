@@ -19,6 +19,7 @@ mod bed_preflight;
 pub mod data_tabs;
 pub mod workstation_rule;
 pub mod double_bed;
+pub mod drops;
 pub mod container_sweeps;
 mod contribution_refunds;
 pub mod buildings;
@@ -41,6 +42,7 @@ mod wound_layers;
 mod wound_render;
 mod wound_runs;
 mod mob_face;
+mod mob_shapes;
 mod mob_skins;
 pub mod mob_wounds;
 pub mod climate;
@@ -851,6 +853,13 @@ fn end_day(host: &mut dyn ServerHost, state: &mut state::State, camps: &[(f64, u
     state.dirty = true;
     if let Some(tier) = crossed {
         let _ = host.messages().broadcast(lang::text(&crate::core::evolution::tier_crossed(tier)));
+    }
+}
+
+/// Places the event structures the level tick queued.
+pub fn place_event_structures(host: &mut dyn ServerHost) {
+    if let Some(level) = host.level(DIMENSION) {
+        event_structures::run_queued_placements(host, level);
     }
 }
 

@@ -160,6 +160,16 @@ pub fn active_target_ids() -> Vec<u32> {
         .unwrap_or_default()
 }
 
+/// Living animals that lie knocked out.
+pub fn downed_ids() -> Vec<u32> {
+    TABLE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|t| t.iter().filter(|(_, f)| f.downed && !f.corpse).map(|(&id, _)| id).collect())
+        .unwrap_or_default()
+}
+
 /// Living wild hive-born insects, downed ones included.
 pub fn hive_ids() -> Vec<u32> {
     TABLE
