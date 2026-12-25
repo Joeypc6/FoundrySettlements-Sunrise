@@ -170,13 +170,10 @@ if ($part -eq 'roads') {
         Say 'foundry menu stock' | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '130-stock-page'
-        # The count's tooltip says where it lies; the two kinds are the first two rows.
-        Ctl mouse-move 300 168 | Out-Null
-        Ctl wait 20 | Out-Null
-        Evidence-Shot '131-stock-row1'
-        Ctl mouse-move 300 186 | Out-Null
-        Ctl wait 20 | Out-Null
-        Evidence-Shot '132-stock-row2'
+        # The count's tooltip says where it lies; scroll-at with no steps only moves the pointer.
+        foreach ($row in @(@(167, '131-stock-planks'), @(185, '132-stock-logs'))) {
+            try { Ctl scroll-at 400 $row[0] 0 | Out-Null; Ctl wait 20 | Out-Null; Evidence-Shot $row[1] } catch { Note "hover at y $($row[0]): $_" }
+        }
         Ctl close | Out-Null
 
         # 9: no power, then power again.
