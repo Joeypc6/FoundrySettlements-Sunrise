@@ -4165,7 +4165,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(mut saved) = entity.nbt(host) else { return false };
         saved.remove_str("Passengers");
         saved.insert(JavaString::from("id"), Tag::String(JavaString::from(kind.as_str())));
-        super::pathing::stop(host, level, entity);
+        super::pathing::leave(host, level, entity);
         if kind.is_empty() || !entity.discard(host) {
             return false;
         }
@@ -4400,7 +4400,7 @@ impl World for SunriseWorld<'_, '_> {
         let Some(e) = self.entities.get(&c).copied() else { return };
         let level = self.level;
         let host = &mut **self.host.get_mut();
-        super::pathing::stop(host, level, e);
+        super::pathing::leave(host, level, e);
         let _ = e.discard(host);
     }
 
@@ -4552,7 +4552,7 @@ impl World for SunriseWorld<'_, '_> {
         let level = self.level;
         let host = &mut **self.host.get_mut();
         if let Some(e) = level.entity_by_uuid(&*host, EntityUuid(uuid)) {
-            super::pathing::stop(host, level, e);
+            super::pathing::leave(host, level, e);
             let _ = e.discard(host);
         }
     }

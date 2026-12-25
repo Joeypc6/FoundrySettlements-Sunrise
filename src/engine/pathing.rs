@@ -269,6 +269,19 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
         for p in follow.walker.release(at) {
             set_open(host, level, p, false);
         }
+        // A door it stands in is still its to shut.
+        if follow.walker.holds_doors() {
+            follows(|m| m.insert(entity, Follow { walker: follow.walker, ..Follow::default() }));
+        }
+    }
+}
+
+/// [`stop`] for an entity about to be removed: the door it stands in shuts too, and nothing is kept.
+pub fn leave(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
+    stop(host, level, entity);
+    let Some(mut follow) = follows(|m| m.remove(&entity)) else { return };
+    for p in follow.walker.hand_over(&|p| cell(&*host, level, p)) {
+        set_open(host, level, p, false);
     }
 }
 
