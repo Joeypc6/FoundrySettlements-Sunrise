@@ -851,12 +851,16 @@ fn tend(camp: &mut Camp, c: &mut Caravan) {
             party
                 .iter()
                 .copied()
-                .filter(|&j| !camp.colonists[j].body.capacities().is_downed())
+                .filter(|&j| !camp.colonists[j].body.capacities().is_downed() && !camp.colonists[j].incapable(Work::Doctor))
                 .filter(|&j| own_allowed || j != i)
                 .max_by_key(|&j| (camp.colonists[j].skill(Work::Doctor), j != i))
         };
         let gated = camp.colonists[i].skill(Work::Doctor) < min_skill;
         let Some(doctor) = best(!gated).or_else(|| best(true)) else {
+            // Nobody who can care for others: they stop their own bleeding.
+            if !camp.colonists[i].body.capacities().is_downed() {
+                camp.colonists[i].body.bandage();
+            }
             continue;
         };
         let skill = camp.colonists[doctor].skill(Work::Doctor);

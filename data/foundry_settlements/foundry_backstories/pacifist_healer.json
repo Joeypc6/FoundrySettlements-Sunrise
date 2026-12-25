@@ -1,0 +1,12 @@
+{
+  "stage": "adulthood",
+  "title": "Pacifist Healer",
+  "description": "Mends wounds and will not make them.",
+  "skills": {
+    "doctor": 3,
+    "farm": 1
+  },
+  "incapable": [
+    "violence"
+  ]
+}

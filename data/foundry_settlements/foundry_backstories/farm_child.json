@@ -1,0 +1,9 @@
+{
+  "stage": "childhood",
+  "title": "Farm Child",
+  "description": "Up before the rooster, with mud on both boots.",
+  "skills": {
+    "farm": 2,
+    "ranch": 1
+  }
+}

@@ -935,8 +935,7 @@ pub fn finish_stranger_arrival(
     if let Some(cid) = camp.recruit(uuid, &name, now) {
         if let Some(i) = camp.index(cid) {
             let c = &mut camp.colonists[i];
-            c.xp.0[skill.index()] = people::xp_for(level);
-            c.priorities.0[skill.index()] = 1;
+            c.begin_offering(skill, level);
             c.memory.record(now, EventKind::Welcomed);
         }
         let cname = camp.name.clone();

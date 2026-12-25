@@ -1239,6 +1239,7 @@ fn sheet(camp: &Camp, w: &world::SunriseWorld<'_, '_>, id: ColonistId) -> Vec<Te
     } else {
         trx!("message.foundry_settlements.sheet_skills", "Skills: %s", text(&Line::joined(skills, ", ")))
     });
+    lines.extend(c.backstory.line().iter().chain(&c.backstory.incapable_line()).map(text));
     if !c.perks.is_empty() {
         lines.push(trx!("message.foundry_settlements.sheet_perks", "Perks: %s", text(&Line::joined(c.perks.iter().map(|k| people::perk_line(k)).collect(), ", "))));
     }
@@ -2085,6 +2086,9 @@ pub fn all() -> Vec<CommandRegistration> {
             with_camp(host, source, |host, camp| {
                 let id = colonist(camp, &name)?;
                 let i = camp.index(id).expect("named colonist");
+                if let Some(why) = camp.colonists[i].refusal(work).filter(|_| level > 0) {
+                    return fail_s(why);
+                }
                 camp.colonists[i].priorities.set(work, level);
                 let now = camp.rt.last_tick.unwrap_or(0);
                 camp.note_order(id, now);

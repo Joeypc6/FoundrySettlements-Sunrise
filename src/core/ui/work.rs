@@ -21,11 +21,12 @@ const NOT_HIRED: u8 = u8::MAX;
 
 /// Whether the game refuses every job of `work` to `c`, as `Camp::choose` and `Camp::can_fight` do.
 pub fn cant_do(rules: &Rules, c: &Colonist, work: Work) -> bool {
-    match work {
+    let unfit = match work {
         Work::Mine | Work::Hunt | Work::Fish => hand_use::check_equip(&c.body, Slot::MainHand, Some("tool"), hand_use::threshold(rules)).is_err(),
         Work::Firefight => c.has(Trait::Pyromaniac),
         _ => false,
-    }
+    };
+    unfit || c.incapable(work)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,11 +42,18 @@ pub struct WorkRow {
     pub passion: [Passion; WORKS],
     /// One bit per `Work::ALL` index: the colonist can never do that work as they are.
     pub cant: u32,
+    /// The stories of its past that rule work out, with the bits of that work.
+    pub stories: Vec<(u32, Txt)>,
 }
 
 impl WorkRow {
     pub fn cant(&self, i: usize) -> bool {
         self.cant & (1 << i) != 0
+    }
+
+    /// The part of its past that rules work `i` out.
+    pub fn story(&self, i: usize) -> Option<&Txt> {
+        self.stories.iter().find(|(works, _)| works & (1 << i) != 0).map(|(_, title)| title)
     }
 }
 
@@ -70,6 +78,11 @@ impl WorkView {
             row.prio.iter().chain(&row.skill).for_each(|v| w.u8(*v));
             row.passion.iter().for_each(|p| w.u8(*p as u8));
             w.u32(row.cant);
+            w.u8(row.stories.len() as u8);
+            for (works, title) in &row.stories {
+                w.u32(*works);
+                title.write(w);
+            }
         }
     }
 
@@ -89,7 +102,7 @@ impl WorkView {
                 w if usize::from(w) < WORKS => Some(w),
                 _ => return None,
             };
-            let mut row = WorkRow { name, child, hired, prio: [0; WORKS], skill: [0; WORKS], passion: [Passion::None; WORKS], cant: 0 };
+            let mut row = WorkRow { name, child, hired, prio: [0; WORKS], skill: [0; WORKS], passion: [Passion::None; WORKS], cant: 0, stories: Vec::new() };
             for v in &mut row.prio {
                 *v = r.u8().filter(|p| *p <= 4)?;
             }
@@ -105,6 +118,9 @@ impl WorkView {
                 };
             }
             row.cant = r.u32().filter(|v| v >> WORKS == 0)?;
+            for _ in 0..r.u8().filter(|n| *n <= 2)? {
+                row.stories.push((r.u32().filter(|v| v >> WORKS == 0)?, Txt::read(r, 0)?));
+            }
             rows.push(row);
         }
         Some(WorkView { simple, more, rows })
@@ -114,8 +130,14 @@ impl WorkView {
 pub fn view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
     let mut t = targets(Screen::Work, Vec::new());
     let (mut rows, mut more, mut bytes) = (Vec::new(), 0u16, 0);
+    let registry = crate::core::backstories::live();
     for c in camp.colonists.iter().filter(|c| c.prisoner.is_none()) {
-        bytes += 8 + c.name.len().min(MAX_STR) + 3 * WORKS;
+        let stories: Vec<(u32, Txt)> = c.backstory.stories(&registry).filter(|s| s.disabled() != 0).map(|s| (s.disabled(), Txt::from(&s.title))).collect();
+        bytes += 9 + c.name.len().min(MAX_STR) + 3 * WORKS + stories.iter().map(|(_, title)| match title {
+            Txt::Key { key, .. } => 10 + key.len(),
+            Txt::Lit(s) => 10 + s.len().min(MAX_STR),
+            _ => 10,
+        }).sum::<usize>();
         if rows.len() == MAX_WORK_ROWS || bytes > ROW_BUDGET {
             more = more.saturating_add(1);
             continue;
@@ -129,6 +151,7 @@ pub fn view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
             skill: Work::ALL.map(|w| c.skill(w).min(255) as u8),
             passion: Work::ALL.map(|w| c.passions.get(w)),
             cant: Work::ALL.iter().filter(|w| cant_do(&camp.rt.rules, c, **w)).fold(0u32, |bits, w| bits | 1 << w.index()),
+            stories,
         });
     }
     let view = View {

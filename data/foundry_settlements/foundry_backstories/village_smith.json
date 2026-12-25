@@ -1,0 +1,9 @@
+{
+  "stage": "adulthood",
+  "title": "Village Smith",
+  "description": "Shod every horse for a day's ride around.",
+  "skills": {
+    "smith": 3,
+    "craft": 1
+  }
+}
