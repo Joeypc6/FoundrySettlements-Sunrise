@@ -340,6 +340,8 @@ if ($part -eq '2') {
         $onBed = '@e[tag=t_rescue,x=5,y=99,z=-9,dx=2,dy=2,dz=2]'
         if ((Owner-Of 't_rescue') -ne 'Colony' -or (Count-Of $onBed)) { throw 'The pig is not a colony pig away from the bed' }
         $checks['125 the downed animal is carried to the bed'] = Wait-Until { (Count-Of $onBed) -eq 1 -and (Tagged 't_rescue' 'Tags') -match 'foundry\.downed' } 900 20
+        # The camera still points where the pig was before it was carried.
+        Go 6.5 101 -11 0 30
         Evidence-Shot 'look-125-on-bed'
     }
 
