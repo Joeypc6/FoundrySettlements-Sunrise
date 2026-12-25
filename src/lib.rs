@@ -669,6 +669,10 @@ impl Hooks for Mod {
         engine::window::wheel(event)
     }
 
+    fn screen_mouse_button_released_pre(&self, host: &mut dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        engine::window::released(host, event)
+    }
+
     fn screen_mouse_dragged_pre(&self, _host: &mut dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
         engine::window::drag(event)
     }

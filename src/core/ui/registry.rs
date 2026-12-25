@@ -33,6 +33,7 @@ pub static TABS: &[&TabDef] = &[
     &sheet::ROOMS,
     &sheet::PERMISSIONS,
     &sheet::ACTIVITY,
+    &sheet::SCHEDULE,
     &power_tab::TAB,
     &sheet::INFESTATION,
     &crate::core::animals::ui_tab::TAB,
@@ -293,6 +294,7 @@ pub fn tab_of_screen(screen: Screen) -> Option<&'static TabDef> {
         Screen::ColonistTab(_, slot) => tabs(Window::Body).into_iter().nth(usize::from(slot)),
         Screen::Build(slot) => tabs(Window::Build).into_iter().nth(usize::from(slot)),
         Screen::Permissions(_) => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Permissions(_)))),
+        Screen::Schedule { .. } => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Schedule { .. }))),
         Screen::Animals(_) => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(Screen::Animals(_)))),
         other => tabs(Window::Colony).into_iter().find(|t| matches!(t.page, Page::Screen(s) if s == other)),
     }

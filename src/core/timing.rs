@@ -12,7 +12,6 @@ use super::camp::{Camp, Colonist, HUNGRY, REST_PER_TICK, TIRE_PER_TICK};
 use super::corpses::Corpse;
 use super::events::{EventState, Rescue, Role};
 use super::rules::Rules;
-use super::schedule::{HourKind, hour_of};
 use super::{recreation, traits};
 use serde::{Deserialize, Serialize};
 
@@ -279,17 +278,16 @@ impl Camp {
                 continue;
             }
             let ticks = skipped as f32;
-            let awake = if c.asleep {
-                0.0
-            } else {
-                let hours = skipped.div_ceil(MC_HOUR);
-                let up = (0..hours).filter(|h| matches!(c.day_plan.0[hour_of(from + h * MC_HOUR)], HourKind::Work | HourKind::Leisure)).count();
-                ticks * up as f32 / hours as f32
-            };
+            // Who was in bed slept on; the others lived the hours of their plan, a night owl's free ones awake.
+            let [anything, work, _, leisure] = if c.asleep { [0; 4] } else { c.day_plan.ticks_between(from, woke_at) };
+            let plays = !(c.sick || c.drafted || c.prisoner.is_some() || self.rt.downed.contains(&c.id));
+            let (play, idle) = if plays { (leisure as f32, 0) } else { (0.0, leisure) };
+            let bored = (work + idle + if traits::night_owl(&c.traits) { anything } else { 0 }) as f32;
+            let awake = play + bored;
             let (food, fun, rest) = (c.hunger, c.recreation.level, c.rest);
             c.drain_hunger(hunger * traits::hunger_mult(&c.traits) * ticks);
             c.hunger = c.hunger.max(food.min(NIGHT_FLOOR));
-            c.recreation.level = (fun - recreation::DECAY_PER_TICK * awake).max(fun.min(NIGHT_FLOOR));
+            c.recreation.level = (fun - recreation::DECAY_PER_TICK * bored + recreation::GAIN_PER_TICK * play).clamp(fun.min(NIGHT_FLOOR), recreation::FULL);
             let rested = rest + REST_PER_TICK * traits::rest_mult(&c.traits) * (ticks - awake) - TIRE_PER_TICK * awake;
             c.rest = rested.clamp(rest.min(NIGHT_FLOOR), super::camp::FULL);
         }

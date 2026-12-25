@@ -193,7 +193,7 @@ fn every_screen(f: &Fixture, corpse: u32) -> Vec<Screen> {
         Factions { faction: 0, pane: 0 },
         Reactivate { pos: [0, 64, 0] },
         Work,
-        Schedule { picked: None, copying: false },
+        Schedule { picked: None, copying: false, brush: None },
         Build(0),
         Person(901),
         Tab { window: crate::core::ui::registry::Window::Hut, target: f.wp, tab_id: crate::core::ui::registry::id_of(&crate::core::ui::hut::BUILD) },
