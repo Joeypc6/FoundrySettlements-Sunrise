@@ -898,8 +898,6 @@ pub struct Runtime {
     pub returns: Vec<Pos>,
     /// Attempts per placement, to rotate the builder's standing spot.
     pub attempts: HashMap<JobKey, u32>,
-    /// #680: behaviour counters while `/foundry debug ai` has them on.
-    pub ai: Option<Box<super::ai_counters::AiCounters>>,
     /// The last few "no path" failures (for `/foundry debug`): who, what and where.
     pub fails: Vec<String>,
     /// Stuck colonists already logged, by where they were heading.
@@ -1404,6 +1402,9 @@ pub struct Camp {
     /// NET10: the colony's building terminals.
     #[serde(default, skip_serializing_if = "super::net_hub::NetHub::is_empty")]
     pub net: super::net_hub::NetHub,
+    /// #680: behaviour counters while `/foundry debug ai` has them on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<Box<super::ai_counters::AiCounters>>,
     #[serde(skip)]
     pub rt: Runtime,
 }
@@ -1604,6 +1605,7 @@ impl Camp {
             caravan_draft: None,
             caravan_report: None,
             net: Default::default(),
+            ai: None,
             rt: Runtime::default(),
         }
     }
@@ -4598,8 +4600,21 @@ impl Camp {
                 task.repathed = false;
             }
             let (since, asides) = (task.since, task.step_asides);
-            if self.rt.rules.task_queue && in_way && gained.is_none() && now >= since + 8 && asides < 2 {
-                if let Some(step) = self.step_aside_for_in_way(i, &*w, pos, stage.at, &stage.action, floor, pickup_at) {
+            // In reach, and only its own body or footing is in the way (#680): it takes a quicker way out at once,
+            // and waits little when it does not move. One walking off the block is left to walk.
+            let own = in_way && up && match &stage.action {
+                Action::Place { pos: block, .. } | Action::Break { pos: block, .. } | Action::SwapBlock { pos: block, .. } => within_build_range(pos, *block),
+                _ => false,
+            };
+            let left = if own { exit_walk(&*w, pos, stage.at, &stage.action, 0.0).unwrap_or(f64::MAX) } else { 0.0 };
+            if own && closer {
+                task.since = now;
+            }
+            let stalled = gained.is_none() && !(own && closer) && now >= since + if own { 2 } else { 8 };
+            if self.rt.rules.task_queue && in_way && asides < 2 && (stalled || (asides == 0 && left > QUICK_EXIT)) {
+                let step = self.step_aside_for_in_way(i, &*w, pos, stage.at, &stage.action, floor, pickup_at)
+                    .filter(|&s| stalled || exit_walk(&*w, pos, s, &stage.action, ARRIVES).is_some_and(|d| d < left));
+                if let Some(step) = step {
                     let task = self.colonists[i].task.as_mut().expect("task checked above");
                     task.stages.front_mut().expect("stage checked above").at = step;
                     stage.at = step;
@@ -4607,6 +4622,8 @@ impl Camp {
                     task.since = now;
                     task.best = f64::INFINITY;
                     task.repathed = false;
+                    // The walker keeps its old path to a goal this near for a second otherwise (#680).
+                    w.repath(id);
                 }
             }
             let task = self.colonists[i].task.as_mut().expect("task checked above");
@@ -4637,7 +4654,7 @@ impl Camp {
                         task.since = now;
                         w.stop(id);
                         w.place_colonist(id, spot);
-                        if let Some(ai) = &mut self.rt.ai { ai.rescue(id); }
+                        if let Some(ai) = &mut self.ai { ai.rescue(id); }
                         return;
                     }
                 }
@@ -4681,7 +4698,8 @@ impl Camp {
             if urgent && self.colonists[i].body.can_sprint() {
                 w.sprint_to(id, stage.at, RUN * pace * load);
             } else {
-                w.walk_to(id, stage.at, SPEED * pace * load);
+                // Getting off the block it is to work is a quick hop, not a stroll.
+                w.walk_to(id, stage.at, if own { RUN } else { SPEED } * pace * load);
             }
             if !urgent {
                 let reserved: std::collections::HashSet<u64> = self.rt.claims.keys().filter_map(|key| match key { JobKey::Collect { handle } => Some(*handle), _ => None })
@@ -4835,7 +4853,7 @@ impl Camp {
                 if task.stages.is_empty() {
                     self.finish(i, now);
                     if let Some(order) = block {
-                        if let Some(ai) = &mut self.rt.ai { ai.block_done(id, now); }
+                        if let Some(ai) = &mut self.ai { ai.block_done(id, now); }
                         self.queue_block_done(i, order, &*w);
                     }
                     // A due errand goes first; else the next block starts now with this one's surplus work.
@@ -4918,7 +4936,9 @@ impl Camp {
                             }
                             let level = if breaking { block[1] + 1 } else { block[1] };
                             let beside = p[1] == level && (p[0] - block[0]).abs() <= 1 && (p[2] - block[2]).abs() <= 1;
-                            offer((beside, (p[1] - here[1]).abs(), manhattan(p, here)), p);
+                            // Of the cells on one level, the one it is out of the way toward soonest.
+                            let exit = exit_walk(w, pos, p, action, ARRIVES).map_or(999, |d| (d * 100.0) as i32);
+                            offer((beside, (p[1] - here[1]).abs() * 1000 + exit, manhattan(p, here)), p);
                         }
                     }
                 }
@@ -6057,6 +6077,18 @@ impl Camp {
         true
     }
 
+    /// Ends a rest when work is open to the colonist (#680), once it has walked out of the doorway, pit or
+    /// building site it was leaving: a rest is only planned there, so it does not start again where it ends.
+    fn stop_resting(&mut self, i: usize, w: &dyn World) -> bool {
+        let id = self.colonists[i].id;
+        let Some(here) = w.colonist_pos(id).map(block_of) else { return false };
+        if self.on_building_site(here) || super::loiter::narrow(w, here) || !self.choose(i, w).is_some_and(|j| still_open(&j, w)) {
+            return false;
+        }
+        self.colonists[i].task = None;
+        true
+    }
+
     fn dispatch(&mut self, w: &dyn World, now: u64) {
         self.sync_wardrobe(w);
         let read = super::reach::reader(w);
@@ -6070,10 +6102,15 @@ impl Camp {
                 }
                 continue;
             }
-            if self.colonists[i].task.is_some() || w.colonist_pos(self.colonists[i].id).is_none() || self.colonists[i].asleep || self.off_board(i) || self.colonists[i].mind.active.is_some() || self.rt.downed.contains(&self.colonists[i].id) || self.colonists[i].is_child(now) {
+            // A rest is free for work (#680); a hurt colonist's retreat is a Loiter too, without the rest's dwell.
+            let resting = self.colonists[i].task.as_ref().is_some_and(|t| t.kind == TaskKind::Loiter && t.stages.front().is_some_and(|s| s.dwell == super::loiter::REST_TICKS));
+            if (self.colonists[i].task.is_some() && !resting) || w.colonist_pos(self.colonists[i].id).is_none() || self.colonists[i].asleep || self.off_board(i) || self.colonists[i].mind.active.is_some() || self.rt.downed.contains(&self.colonists[i].id) || self.colonists[i].is_child(now) {
                 continue;
             }
             self.rt.acting = Some(self.colonists[i].id);
+            if resting && !self.stop_resting(i, w) {
+                continue;
+            }
             self.prime_stores(i, w, now, &mut probe);
             if let Some(DirectOrder::MoveTo(p)) = self.colonists[i].order {
                 if super::infest::keeps_out(self, &self.colonists[i], p) {
@@ -7317,6 +7354,34 @@ pub(crate) fn within_build_range(pos: Vec3, block: Pos) -> bool {
 pub(super) fn in_cell(pos: Vec3, block: Pos) -> bool {
     let over = |at: f64, cell: i32| at + 0.3 > cell as f64 && at - 0.3 < cell as f64 + 1.0;
     over(pos[0], block[0]) && over(pos[2], block[2]) && pos[1] < block[1] as f64 + 1.0 && pos[1] + 1.95 > block[1] as f64
+}
+
+/// A way out of the block no longer than this is left to the builder walking it: about four ticks.
+const QUICK_EXIT: f64 = 0.5;
+
+/// How near on each axis the walker counts a cell's middle as reached, so where it may stop.
+const ARRIVES: f64 = 0.45;
+
+/// How far a builder at `pos` walks toward `spot` until its body (placing) or its footing (breaking) is out of
+/// the way of `action`; `None` when it is not before it stops, `arrives` short of the spot.
+fn exit_walk(w: &dyn World, pos: Vec3, spot: Pos, action: &Action, arrives: f64) -> Option<f64> {
+    let (block, breaking) = match action {
+        Action::Break { pos, .. } => (*pos, true),
+        Action::Place { pos, .. } | Action::SwapBlock { pos, .. } => (*pos, false),
+        _ => return None,
+    };
+    let (dx, dz) = (f64::from(spot[0]) + 0.5 - pos[0], f64::from(spot[2]) + 0.5 - pos[2]);
+    for k in 1..=40 {
+        let t = f64::from(k) / 40.0;
+        let q = [pos[0] + dx * t, pos[1], pos[2] + dz * t];
+        if if breaking { !supports_worker(w, q, block) } else { !in_cell(q, block) } {
+            return Some(t * dx.hypot(dz));
+        }
+        if (dx * (1.0 - t)).abs() < arrives && (dz * (1.0 - t)).abs() < arrives {
+            break;
+        }
+    }
+    None
 }
 
 pub(super) fn stands_on(pos: Vec3, block: Pos) -> bool {
