@@ -831,6 +831,7 @@ mod tests {
             ruined_at: None,
             built: 3,
             looted: vec![[201, 65, 550]],
+            rechecked: 0,
         });
         write_region(&dir, [0, 0], &region).unwrap();
         assert_eq!(read_region(&dir, [0, 0]).unwrap(), RegionLoad::Found(region));

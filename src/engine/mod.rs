@@ -823,10 +823,6 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     if !state::paused() {
         discovery::tick(host, level, time);
     }
-    // FACTIONS-EVO S4
-    if !state::paused() {
-        colony_build::tick(host, level);
-    }
     // FACTIONS-EVO S3
     faction_npcs::tick(host, level, time);
     raider_render::sync(host, level, time);
@@ -856,10 +852,15 @@ fn end_day(host: &mut dyn ServerHost, state: &mut state::State, camps: &[(f64, u
     }
 }
 
-/// Places the event structures the level tick queued.
+/// Places the event structures the level tick queued, then at most one piece of a faction site: the game places no
+/// template from the level tick.
 pub fn place_event_structures(host: &mut dyn ServerHost) {
     if let Some(level) = host.level(DIMENSION) {
         event_structures::run_queued_placements(host, level);
+        // FACTIONS-EVO S4
+        if !state::paused() {
+            colony_build::tick(host, level);
+        }
     }
 }
 

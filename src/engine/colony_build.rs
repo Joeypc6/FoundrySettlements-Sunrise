@@ -1,29 +1,35 @@
 //! FACTIONS-EVO S4: builds founded and resettled faction colonies and raider camps in the world.
 //!
-//! Runs once per overworld tick with `STATE` free (after `discovery::tick`, before
-//! `faction_npcs::tick`). Places at most one jigsaw-free structure template per tick across the
-//! whole server, nearest eligible site first, when footprint chunks are loaded and no player is
-//! within 48 blocks.
+//! Runs once at the server tick end with `STATE` free: the game refuses to place a template from a
+//! level tick. Places at most one jigsaw-free structure template per tick across the whole server,
+//! nearest eligible site first, when footprint chunks are loaded, no player is within 48 blocks and
+//! the piece would cover only wild, unclaimed land.
 
 use super::DIMENSION;
 use super::discovery::{self, RegionCoord};
 use super::state::try_with_state;
+use super::world;
 use crate::core::Pos;
 use crate::core::claims::Claim;
 use crate::core::colony_build::{
-    BuildJob, TerrainVerdict, apply_placed, evaluate_terrain, plan_queue, sample_columns, skip_growth_slot,
+    BuildJob, Footprint, TerrainVerdict, apply_placed, centring, evaluate_terrain, footprint, plan_queue, sample_columns,
+    skip_growth_slot,
 };
 use crate::core::sites::SiteKey;
 use mod_api::*;
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::ControlFlow;
 use std::sync::Mutex;
 
 const MAX_REPICK_ROUNDS: u32 = 8;
+/// How long a first piece with nowhere to go waits before it is looked at again.
+const HOLD_TICKS: u64 = 1_200;
 
 #[derive(Default)]
 struct BuildTracker {
     repicks: BTreeMap<(RegionCoord, SiteKey), u32>,
+    held: BTreeMap<(RegionCoord, SiteKey), u64>,
 }
 
 static TRACKER: Mutex<Option<BuildTracker>> = Mutex::new(None);
@@ -79,6 +85,72 @@ fn sample_terrain(host: &dyn ServerHost, level: LevelRef, job: &BuildJob) -> Ter
     evaluate_terrain(&surface, &ocean, job.is_ship)
 }
 
+/// Refused ground: a first piece moves its site, and waits once it has moved often enough; a growth slot is passed over.
+fn refuse(job: &BuildJob, seed: i64, claims: &[Claim], time: u64) {
+    if !job.is_initial {
+        discovery::with_site_mut(job.region, job.key, |site| skip_growth_slot(site, job.piece_index));
+        return;
+    }
+    let attempt = with_tracker(|t| {
+        let e = t.repicks.entry((job.region, job.key)).or_insert(0);
+        let cur = *e;
+        if cur < MAX_REPICK_ROUNDS {
+            *e = cur + 1;
+        } else {
+            t.held.insert((job.region, job.key), time + HOLD_TICKS);
+        }
+        cur
+    });
+    if attempt < MAX_REPICK_ROUNDS {
+        let _ = discovery::repick_planned_site(job.region, job.key, seed as u64, attempt, claims, [0, 0]);
+    }
+}
+
+/// The cells the job's turned template writes when anchored at `[0, base_y, 0]`.
+fn template_cells(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    job: &BuildJob,
+    base_y: i32,
+) -> Result<Vec<Pos>, StructureTemplateError> {
+    let mut cells = Vec::new();
+    level.visit_structure_template(
+        host,
+        &job.template_id,
+        [0, base_y, 0],
+        to_rotation(job.rot),
+        StructureMirror::None,
+        &mut |block| {
+            cells.push(block.pos);
+            ControlFlow::Continue(())
+        },
+    )?;
+    Ok(cells)
+}
+
+/// What the cells hold in the world, shifted by `by`.
+fn covered(host: &mut dyn ServerHost, level: LevelRef, claims: &[Claim], cells: &[Pos], by: [i32; 2]) -> Footprint {
+    let cells: Vec<Pos> = cells.iter().map(|c| [c[0] + by[0], c[1], c[2] + by[1]]).collect();
+    let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
+    try_with_state(|state| {
+        let w = world::SunriseWorld {
+            traversal: Default::default(),
+            host: RefCell::new(&mut *host),
+            level,
+            entities: HashMap::new(),
+            cargo: &mut state.cargo,
+            known: RefCell::new(&mut state.creatures),
+            uuids: HashMap::new(),
+            hands: None,
+            time,
+            night: false,
+            power: None,
+        };
+        footprint(&w, claims, &cells)
+    })
+    .unwrap_or(Footprint::Unloaded)
+}
+
 /// Server-wide 1-template-per-tick builder for `Planned`, resettled, and growing faction sites.
 /// Never called while `STATE` is locked; uses `try_with_state` so any re-entrant call is a no-op.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
@@ -95,6 +167,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
         return;
     }
     let Some(seed) = level.seed(&*host) else { return };
+    let time = level.game_time(&*host).unwrap_or(0).max(0) as u64;
 
     let mut players: Vec<Pos> = Vec::new();
     for p in host.players().server_players() {
@@ -115,51 +188,61 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
     }
     let queue = plan_queue(&candidates, &players);
     for job in queue {
-        match sample_terrain(&*host, level, &job) {
+        if with_tracker(|t| t.held.get(&(job.region, job.key)).is_some_and(|&until| time < until)) {
+            continue;
+        }
+        let base_y = match sample_terrain(&*host, level, &job) {
             TerrainVerdict::Unloaded => continue,
             TerrainVerdict::Refused => {
+                refuse(&job, seed, &claims, time);
+                continue;
+            }
+            TerrainVerdict::Ok { base_y } => base_y,
+        };
+        let placed = template_cells(host, level, &job, base_y).and_then(|cells| {
+            // A turned piece grows away from its anchor: shift it back onto the spot that was sampled.
+            let by = centring(&cells, job.piece_pos);
+            let mut found = covered(host, level, &claims, &cells, by);
+            if job.retry && found == Footprint::Clear {
+                // Older saves anchored a piece a radius off its spot; one that stands there is not built twice.
+                let old = [job.piece_pos[0] - job.sample_radius, job.piece_pos[1] - job.sample_radius];
+                found = covered(host, level, &claims, &cells, old);
+            }
+            if found != Footprint::Clear {
+                return Ok(found);
+            }
+            let at = [by[0], base_y, by[1]];
+            let source = StructureTemplateSource::id(&job.template_id);
+            level.place_template(host, &source, at, at, to_rotation(job.rot), StructureMirror::None).map(|()| found)
+        });
+        match placed {
+            Ok(Footprint::Clear) => {
+                with_tracker(|t| {
+                    t.repicks.remove(&(job.region, job.key));
+                    t.held.remove(&(job.region, job.key));
+                });
+                discovery::with_site_mut(job.region, job.key, |site| apply_placed(site, job.piece_index, base_y));
+                // Spec 5.5: at most one template per tick for the whole server.
+                return;
+            }
+            Ok(Footprint::Taken) => {
+                refuse(&job, seed, &claims, time);
+                // Reading a footprint is the costly part: one a tick.
+                return;
+            }
+            Ok(Footprint::Unloaded) | Err(StructureTemplateError::UnloadedChunk { .. }) => continue,
+            Err(err) => {
+                log::warn!(
+                    "Foundry Settlements: placing faction template '{}' at {:?} failed: {err:?}",
+                    job.template_id,
+                    job.piece_pos
+                );
                 if job.is_initial {
-                    let attempt = with_tracker(|t| {
-                        let e = t.repicks.entry((job.region, job.key)).or_insert(0);
-                        let cur = *e;
-                        if cur < MAX_REPICK_ROUNDS {
-                            *e = cur + 1;
-                        }
-                        cur
-                    });
-                    if attempt < MAX_REPICK_ROUNDS {
-                        let _ = discovery::repick_planned_site(job.region, job.key, seed as u64, attempt, &claims, [0, 0]);
-                    }
+                    with_tracker(|t| t.held.insert((job.region, job.key), time + HOLD_TICKS));
                 } else {
                     discovery::with_site_mut(job.region, job.key, |site| skip_growth_slot(site, job.piece_index));
                 }
-                continue;
-            }
-            TerrainVerdict::Ok { base_y } => {
-                let at = [job.piece_pos[0] - job.sample_radius, base_y, job.piece_pos[1] - job.sample_radius];
-                let source = StructureTemplateSource::id(&job.template_id);
-                match level.place_template(host, &source, at, at, to_rotation(job.rot), StructureMirror::None) {
-                    Ok(()) => {
-                        with_tracker(|t| {
-                            t.repicks.remove(&(job.region, job.key));
-                        });
-                        discovery::with_site_mut(job.region, job.key, |site| apply_placed(site, job.piece_index, base_y));
-                        // Spec 5.5: at most one template per tick for the whole server.
-                        return;
-                    }
-                    Err(StructureTemplateError::UnloadedChunk { .. }) => continue,
-                    Err(err) => {
-                        log::warn!(
-                            "Foundry Settlements: placing faction template '{}' at {:?} failed: {err:?}",
-                            job.template_id,
-                            at
-                        );
-                        if !job.is_initial {
-                            discovery::with_site_mut(job.region, job.key, |site| skip_growth_slot(site, job.piece_index));
-                        }
-                        return;
-                    }
-                }
+                return;
             }
         }
     }
@@ -224,6 +307,7 @@ mod tests {
             ruined_at: None,
             built: 0,
             looted: Vec::new(),
+            rechecked: 0,
         }
     }
 

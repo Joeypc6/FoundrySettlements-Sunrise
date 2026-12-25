@@ -5151,6 +5151,7 @@ mod cold_camp_tests;
 mod body_look_camp_tests;
 
 mod room_mood_tests;
+mod faction_build_tests;
 mod player_recipe_tests;
 mod decor_tests;
 mod downed_fate_tests;

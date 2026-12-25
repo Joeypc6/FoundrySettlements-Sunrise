@@ -1,12 +1,14 @@
 //! FACTIONS-EVO S4: pure planning, ring layout, terrain validation, and queue logic for building
 //! founded and resettled faction colonies and raider camps in the world.
 
-use super::Pos;
-use super::claims::Claim;
+use super::claims::{Claim, claimed_by};
 use super::expansion::{self, EDGE_MARGIN};
 use super::factions::FactionKind;
 use super::fishing::mix;
+use super::prison_camp::is_replaceable_natural;
 use super::sites::{COLONY_STYLES, REGION_BLOCKS, Site, SiteKey, SiteState};
+use super::{BlockView, Pos, World, mine_site};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Minimum distance in blocks from any player before a piece may be placed (spec 5.5).
 pub const MIN_PLAYER_DIST: i32 = 48;
@@ -68,10 +70,11 @@ pub fn needs_build(site: &Site) -> bool {
     match site.state {
         SiteState::Planned => site.built == 0,
         SiteState::Inhabited => {
-            site.is_colony()
-                && site.built > 0
-                && site.built < MAX_COLONY_PIECES
-                && site.population >= growth_threshold(site.built)
+            next_piece(site) < site.built
+                || (site.is_colony()
+                    && site.built > 0
+                    && site.built < MAX_COLONY_PIECES
+                    && site.population >= growth_threshold(site.built))
         }
         SiteState::Abandoned | SiteState::Ruined | SiteState::Claimed => false,
     }
@@ -217,6 +220,8 @@ pub struct BuildJob {
     pub sample_radius: i32,
     pub is_ship: bool,
     pub is_initial: bool,
+    /// An older save's slot tried once more, where the piece may already stand.
+    pub retry: bool,
     pub dist2_nearest_player: i64,
 }
 
@@ -239,7 +244,7 @@ pub fn plan_queue(sites: &[([i32; 2], Site)], players: &[Pos]) -> Vec<BuildJob> 
         if !needs_build(site) {
             continue;
         }
-        let piece_index = site.built;
+        let piece_index = next_piece(site);
         let Some((piece_pos, rot, sample_radius)) = piece_placement(site, piece_index) else {
             continue;
         };
@@ -275,6 +280,7 @@ pub fn plan_queue(sites: &[([i32; 2], Site)], players: &[Pos]) -> Vec<BuildJob> 
             sample_radius,
             is_ship: is_ship_site(site),
             is_initial: site.state == SiteState::Planned && piece_index == 0,
+            retry: piece_index < site.built,
             dist2_nearest_player: nearest,
         });
     }
@@ -289,6 +295,106 @@ fn key_hash(key: SiteKey) -> u64 {
         SiteKey::Founded { epoch, n } => mix((u64::from(epoch) << 8) ^ u64::from(n) ^ 0x5A5A_A5A5_5A5A_A5A5),
         SiteKey::Outpost { cx, cz } => mix(mix(cx as u64) ^ (cz as u64)),
     }
+}
+
+/// What the cells a piece would write hold now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Footprint {
+    Clear,
+    Taken,
+    Unloaded,
+}
+
+/// How far under a piece's lowest cell its ground is looked for: the slope a site allows, and a little.
+const GROUND_DEPTH: i32 = MAX_SLOPE + 2;
+
+/// Clear when no cell is claimed, every cell holds only wild land, and so does the ground under each column: nothing anyone
+/// built is written over, nor roofed by a piece put on top of it.
+pub fn footprint(w: &dyn World, claims: &[Claim], cells: &[Pos]) -> Footprint {
+    if cells.iter().any(|&c| claimed_by(claims, c).is_some()) {
+        return Footprint::Taken;
+    }
+    let mut floor: BTreeMap<[i32; 2], i32> = BTreeMap::new();
+    for &p in cells {
+        match w.block(p) {
+            BlockView::Unloaded => return Footprint::Unloaded,
+            BlockView::Block { id, .. } if !wild(w, p, &id) => return Footprint::Taken,
+            _ => {}
+        }
+        let low = floor.entry([p[0], p[2]]).or_insert(p[1]);
+        *low = (*low).min(p[1]);
+    }
+    for ([x, z], low) in floor {
+        for y in (low - GROUND_DEPTH..low).rev() {
+            match w.block([x, y, z]) {
+                BlockView::Unloaded => return Footprint::Unloaded,
+                BlockView::Air => {}
+                BlockView::Block { id, .. } if !wild(w, [x, y, z], &id) => return Footprint::Taken,
+                BlockView::Block { id, .. } if id.ends_with("_leaves") || id.ends_with("_log") => {}
+                BlockView::Block { .. } => break,
+            }
+        }
+    }
+    Footprint::Clear
+}
+
+/// Whether the block at `p` is one the world grows by itself.
+fn wild(w: &dyn World, p: Pos, id: &str) -> bool {
+    const OTHER: [&str; 20] = [
+        "lava", "magma_block", "ice", "packed_ice", "blue_ice", "powder_snow", "cactus", "sweet_berry_bush", "bamboo", "pumpkin",
+        "melon", "mushroom_stem", "brown_mushroom_block", "red_mushroom_block", "bee_nest", "mangrove_roots", "muddy_mangrove_roots",
+        "azalea", "flowering_azalea", "lily_pad",
+    ];
+    let name = id.strip_prefix("minecraft:").unwrap_or("");
+    is_replaceable_natural(id)
+        || mine_site::natural(w, id)
+        || id.ends_with("_leaves")
+        || OTHER.contains(&name)
+        || name.ends_with("_sapling")
+        || (name.ends_with("_terracotta") && !name.ends_with("glazed_terracotta"))
+        || (is_trunk(id) && tree(w, p))
+}
+
+fn is_trunk(id: &str) -> bool {
+    id.starts_with("minecraft:") && id.ends_with("_log") && !id.contains("stripped_")
+}
+
+/// A log of a standing tree: the logs joined to it, sideways or upwards, reach leaves.
+fn tree(w: &dyn World, p: Pos) -> bool {
+    let mut open = vec![p];
+    let mut seen = BTreeSet::from([p]);
+    while let Some([x, y, z]) = open.pop() {
+        for dx in -1..=1 {
+            for dy in 0..=1 {
+                for dz in -1..=1 {
+                    let q = [x + dx, y + dy, z + dz];
+                    let BlockView::Block { id, .. } = w.block(q) else { continue };
+                    if id.ends_with("_leaves") {
+                        return true;
+                    }
+                    if is_trunk(&id) && seen.len() < 48 && seen.insert(q) {
+                        open.push(q);
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The `x`/`z` shift that puts the middle of `cells` on `centre`: a turned template grows away from its anchor.
+pub fn centring(cells: &[Pos], centre: [i32; 2]) -> [i32; 2] {
+    let mid = |axis: usize| {
+        let values = cells.iter().map(|c| c[axis]);
+        (values.clone().min().unwrap_or(0) + values.max().unwrap_or(0)).div_euclid(2)
+    };
+    [centre[0] - mid(0), centre[1] - mid(2)]
+}
+
+/// The piece `site` places next: a growth slot an older save passed over is tried once more before any new one.
+pub fn next_piece(site: &Site) -> u16 {
+    let again = site.is_colony() && site.state == SiteState::Inhabited && site.built > 1 && site.rechecked < site.built;
+    if again { site.rechecked.max(1) } else { site.built }
 }
 
 /// Deterministically picks a new valid spot inside `region` when a `Planned` site's terrain is refused.
@@ -324,6 +430,7 @@ pub fn repick_spot(
 /// Updates `site` after piece `piece_index` was placed at `base_y`.
 pub fn apply_placed(site: &mut Site, piece_index: u16, base_y: i32) {
     site.built = site.built.max(piece_index.saturating_add(1));
+    site.rechecked = site.rechecked.max(piece_index.saturating_add(1));
     if site.state == SiteState::Planned {
         site.state = SiteState::Inhabited;
         site.y = Some(base_y);
@@ -334,6 +441,7 @@ pub fn apply_placed(site: &mut Site, piece_index: u16, base_y: i32) {
 pub fn skip_growth_slot(site: &mut Site, piece_index: u16) {
     if site.state == SiteState::Inhabited && piece_index > 0 {
         site.built = site.built.max(piece_index.saturating_add(1));
+        site.rechecked = site.rechecked.max(piece_index.saturating_add(1));
     }
 }
 
