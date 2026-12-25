@@ -24,15 +24,30 @@ function Block-State([int] $x, [int] $y, [int] $z) {
     if (-not $state) { throw "No block read at $x $y $z" }
     $state
 }
-# Runs the game fast until `done` holds or `minutes` of wall clock have passed since the script started.
-function Sprint-Until([scriptblock] $done, [double] $minutes) {
-    Try-Cmd 'tick sprint 72000'
+# After a long tick sprint this engine's client stops showing block changes until it rejoins.
+function Rejoin {
+    Ctl pause | Out-Null
+    Ctl click-button 'Save and Quit' | Out-Null
+    Ctl wait-for screen title --timeout 120 | Out-Null
+    Ctl open $world | Out-Null
+    Ctl wait-for screen playing --timeout 120 | Out-Null
+    Ctl wait-ready | Out-Null
+    Ctl wait 40 | Out-Null
+}
+function Game-Tick { [long] (Cmd 'time query gametime').result }
+# Runs the game fast in rounds until `done` holds or `minutes` of wall clock have passed since the script started.
+# `done` may read the world (checked after a rejoin); `watch` runs during the sprint and reads only chat and entities.
+function Sprint-Until([scriptblock] $done, [double] $minutes, [scriptblock] $watch = {}, [int] $round = 4000) {
     $held = [bool] (& $done)
     while (-not $held -and $wall.Elapsed.TotalMinutes -lt $minutes) {
-        Ctl wait 100 | Out-Null
+        $end = (Game-Tick) + $round
+        Try-Cmd "tick sprint $round"
+        while ((Game-Tick) -lt $end -and $wall.Elapsed.TotalMinutes -lt $minutes) { Ctl wait 100 | Out-Null; & $watch }
+        Try-Cmd 'tick sprint stop'
+        & $watch
+        Rejoin
         $held = [bool] (& $done)
     }
-    Try-Cmd 'tick sprint stop'
     $held
 }
 function Said([string] $pattern) { ((Ctl messages 100) -join ' ') -match $pattern }
@@ -81,13 +96,14 @@ $gaps = -20, -18, -17, -16, -15, -13
 function Gap-Blocks([string] $id) { @($gaps | Where-Object { (Block-State $_ 100 -12) -match "^minecraft:$id(\[|$)" }) }
 
 foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'gamerule advance_weather false', 'weather clear', 'difficulty peaceful', 'effect give @s minecraft:instant_health 1 4', 'gamemode creative') { Try-Cmd $c }
-Cmd 'tp @s 0 101 0' | Out-Null
-Ctl wait 40 | Out-Null
 # One fill takes at most 32768 blocks.
 foreach ($band in @(70, 78), @(79, 87), @(88, 96), @(97, 98)) { Cmd "fill -30 $($band[0]) -30 30 $($band[1]) 24 minecraft:stone" | Out-Null }
 Cmd 'fill -30 99 -30 30 99 24 minecraft:grass_block' | Out-Null
 foreach ($y in 100, 104) { Try-Cmd "fill -30 $y -30 30 $($y + 3) 24 minecraft:air" }
 Try-Cmd 'kill @e[type=minecraft:item]'
+# After the floor: a player sent into empty air falls and founds the colony far below.
+Cmd 'tp @s 0 101 0' | Out-Null
+Ctl wait 40 | Out-Null
 
 # No cobblestone in stock: the shortage is what raises the mine request.
 $stockChests = @(@(-2, 100, 16), @(0, 100, 16))
@@ -234,12 +250,13 @@ try {
         }
     }
     $said = @{}
-    $held = Sprint-Until {
+    $watch = {
         & $seen
         if (Said 'stopped at water') { $said.water = $true }
-        $said.water -and @((Ctl blocks -24 99 -28 -9 99 -13 | ConvertFrom-Json).blocks).Count -le 10
-    } 7.3
-    $checks['688 the miners dug around the water and reported it'] = $held -and (Block-State -16 99 -20) -match '^minecraft:water' -and -not (Said 'quarry is dug out')
+        if (Said 'quarry is dug out') { $said.out = $true }
+    }
+    $held = Sprint-Until { $said.water -and @((Ctl blocks -24 99 -28 -9 99 -13 | ConvertFrom-Json).blocks).Count -le 10 } 7.3 $watch
+    $checks['688 the miners dug around the water and reported it'] = $held -and (Block-State -16 99 -20) -match '^minecraft:water' -and -not $said.out
     $checks['688 both miners dug in the pit'] = $miners.Count -eq 2 -and @($miners | Where-Object { $inPit[$_] -and $worn[$_] }).Count -eq 2
     Note "in pit: $($inPit.Keys -join ' '); worn tool: $($worn.Keys -join ' ')"
     Ctl wait 200 | Out-Null
@@ -247,7 +264,7 @@ try {
     $checks['688 gates stand shut'] = $gates.Count -eq $gaps.Count -and @($gates | Where-Object { $_ -notmatch 'open=false' }).Count -eq 0
     Evidence-Shot '40-quarry-water'
     Cmd 'setblock -16 99 -20 minecraft:air' | Out-Null
-    $checks['688 the quarry finished once the water was gone'] = Sprint-Until { Said 'quarry is dug out' } 7.8
+    $checks['688 the quarry finished once the water was gone'] = Sprint-Until { $said.out } 7.8 $watch
     if (-not $checks['688 the quarry finished once the water was gone']) { throw 'The quarry never finished' }
     Cmd 'gamemode creative' | Out-Null
     Open-HutHome $index
