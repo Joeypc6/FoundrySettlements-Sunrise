@@ -2727,6 +2727,13 @@ fn a_marked_mine_stops_at_the_cobblestone_target_only_when_ores_are_off() {
     assert!(dig_positions(&mut camp, &m).is_empty());
     camp.mining.skip_ores = false;
     assert_eq!(dig_positions(&mut camp, &m).len(), 4);
+    // #334: what the miners carry is the colony's stone too.
+    camp.mining.skip_ores = true;
+    m.containers.get_mut(&STOCK).unwrap().clear();
+    assert_eq!(dig_positions(&mut camp, &m).len(), 4);
+    let id = camp.colonists[0].id;
+    add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", 16);
+    assert!(dig_positions(&mut camp, &m).is_empty());
 }
 
 #[test]
@@ -3372,9 +3379,11 @@ fn combined_haul_carries_several_deliveries_in_one_trip() {
 #[test]
 fn a_miner_keeps_working_until_full_then_unloads() {
     let mut m = Mock::default();
-    let camp = camp_with(1, &mut m);
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
     let id = camp.colonists[0].id;
     m.cargo.entry(id).or_default().insert("minecraft:cobblestone".into(), 200);
+    stock(&mut m, "minecraft:cobblestone", camp::UNLOAD_BATCH);
     let job = jobs::Job { key: JobKey::Dig { pos: [0, 63, 0] }, at: [0, 63, 0], urgent: false, detail: jobs::Detail::Dig { tool: ToolKind::Pickaxe, ticks: 20 } };
     m.free_slots.insert(id, 3);
     let (cargo, uses) = camp.cargo_for(0, &m, &job);
@@ -3384,6 +3393,46 @@ fn a_miner_keeps_working_until_full_then_unloads() {
     let (cargo, uses) = camp.cargo_for(0, &m, &job);
     assert!(!uses);
     assert_eq!(cargo.get("minecraft:cobblestone"), Some(&200));
+}
+
+#[test]
+fn a_miner_takes_a_batch_in_before_its_pack_is_full_when_the_stockpile_is_short() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(1, &mut m);
+    camp.rt.stockpiles = vec![STOCK];
+    let id = camp.colonists[0].id;
+    m.free_slots.insert(id, 3);
+    let job = jobs::Job { key: JobKey::Dig { pos: [0, 63, 0] }, at: [0, 63, 0], urgent: false, detail: jobs::Detail::Dig { tool: ToolKind::Pickaxe, ticks: 20 } };
+    let uses = |camp: &Camp, m: &Mock| camp.cargo_for(0, m, &job).1;
+    add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", camp::UNLOAD_BATCH - 1);
+    assert!(uses(&camp, &m), "less than a batch is not worth the walk");
+    add(m.cargo.entry(id).or_default(), "minecraft:cobblestone", 1);
+    assert!(!uses(&camp, &m), "an empty stockpile takes the batch");
+    stock(&mut m, "minecraft:cobblestone", camp::UNLOAD_BATCH);
+    assert!(uses(&camp, &m), "a stocked one lets it dig on");
+    camp.wants.insert("minecraft:cobblestone".into(), 64);
+    assert!(!uses(&camp, &m), "under the keep minimum it is still short");
+    camp.wants.clear();
+    m.containers.get_mut(&STOCK).unwrap().clear();
+    m.cargo.entry(id).or_default().clear();
+    add(m.cargo.entry(id).or_default(), "minecraft:ladder", 64);
+    assert!(uses(&camp, &m), "its own supplies stay with it");
+}
+
+#[test]
+fn a_load_a_digger_keeps_does_not_count_as_on_its_way_to_a_site() {
+    let mut m = Mock::default();
+    let mut camp = camp_with(2, &mut m);
+    let parts = (0..8).map(|x| blueprint::Part { at: [x, 0, 0], block: "minecraft:cobblestone".into(), item: "minecraft:cobblestone".into(), facing: None, props: Vec::new() }).collect();
+    let bp = Blueprint { name: "row".into(), parts, style: None, graves: Vec::new(), volume: None };
+    stock(&mut m, "minecraft:cobblestone", 8);
+    m.containers.insert(STAGING, Counts::new());
+    camp.add_order(bp, [0, 64, -10], 0, Some(STAGING)).unwrap();
+    let miner = camp.colonists[1].id;
+    m.cargo.entry(miner).or_default().insert("minecraft:cobblestone".into(), 64);
+    camp.colonists[1].task = Some(Task::new(TaskKind::Job(JobKey::Dig { pos: [0, 63, 8] }), vec![jobs::Stage::new([0, 64, 8], jobs::Action::Hold)], vec![], 0));
+    camp.plan(&m);
+    assert!(camp.rt.board.iter().any(|j| matches!(j.key, JobKey::Deliver { .. })), "{:?}", camp.rt.board);
 }
 
 #[test]

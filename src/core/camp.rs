@@ -59,6 +59,8 @@ pub const STORE_RETRY: u64 = 2400;
 /// A builder keeps building with what it carries up to this many items before it goes to store them
 /// (MineColonies' builders dump when their inventory fills, not after each block).
 pub const BUILDER_LOAD: u32 = 64;
+/// A miner or feller takes this much of something the stockpile lacks before its pack is full.
+pub const UNLOAD_BATCH: u32 = 16;
 /// How many pending blueprint parts are open for placement at once, in blueprint order.
 pub const PLACE_WINDOW: usize = 6;
 /// How far a builder places and breaks from: across the ground, and above and below its feet.
@@ -2502,6 +2504,19 @@ impl Camp {
         self.supply_containers(w).into_iter().filter(|p| self.is_stock(*p)).map(|p| self.available(w, p, item)).sum()
     }
 
+    /// `item` in the stockpile and in the colonists' packs: what the colony already has of it.
+    pub(crate) fn stock_and_packs(&self, w: &dyn World, item: &str) -> u32 {
+        self.stock(w, item) + self.colonists.iter().map(|c| w.cargo(c.id).get(item).copied().unwrap_or(0)).sum::<u32>()
+    }
+
+    /// Whether `cargo` holds a batch of something the stockpile is short of: under a batch, or under its keep minimum.
+    fn owes_stock(&self, w: &dyn World, cargo: &Counts) -> bool {
+        cargo.iter().any(|(item, n)| {
+            *n >= UNLOAD_BATCH && !super::mine_site::is_supply(item)
+                && self.stock(w, item) < self.wants.get(item).copied().unwrap_or(0).max(UNLOAD_BATCH)
+        })
+    }
+
     pub(crate) fn stock_for_order(&self, w: &dyn World, item: &str, order: Option<u32>) -> u32 {
         let held: u32 = self.supply_containers(w).into_iter().map(|p| self.available_for_order(w, p, item, order)).sum();
         if held > 0 { held } else { self.ground_available(w, item) }
@@ -3283,7 +3298,7 @@ impl Camp {
         self.plan_cooking(w, &mut board);
         self.refresh_animal_min_handling(w);
         self.plan_professions(w, &mut board);
-        let cobblestone = self.stock(w, "minecraft:cobblestone");
+        let cobblestone = self.stock_and_packs(w, "minecraft:cobblestone");
         super::mine_ask::plan(self, cobblestone);
         self.plan_diet(w, now);
         self.plan_needs(now);
@@ -3888,7 +3903,10 @@ impl Camp {
                     }
                 }
                 for (item, n) in need {
-                    let carried: u32 = self.colonists.iter().map(|c| w.cargo(c.id).get(&item).copied().unwrap_or(0)).sum();
+                    // A digger at work keeps its load, so that is not on its way to the site.
+                    let carried: u32 = self.colonists.iter()
+                        .filter(|c| !matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Job(JobKey::Dig { .. } | JobKey::MineSet { .. } | JobKey::Chop { .. }))))
+                        .map(|c| w.cargo(c.id).get(&item).copied().unwrap_or(0)).sum();
                     let incoming: u32 = self
                         .colonists
                         .iter()
@@ -6009,8 +6027,8 @@ impl Camp {
                 },
             Detail::Plant { seed: item } | Detail::Replant { sapling: item } => cargo.contains_key(item),
             Detail::Fish { .. } => super::fishing::carried(&cargo) < super::fishing::MAX_FISHES_IN_INV,
-            // Miners and fellers unload only once every slot is taken.
-            Detail::Chop { .. } | Detail::Dig { .. } | Detail::MineSet { .. } => w.cargo_free_slots(self.colonists[i].id) > 0,
+            // Miners and fellers unload once every slot is taken, or sooner with a batch the stockpile is short of.
+            Detail::Chop { .. } | Detail::Dig { .. } | Detail::MineSet { .. } => w.cargo_free_slots(self.colonists[i].id) > 0 && !self.owes_stock(w, &cargo),
             // FILTH-FL4: scrubbing needs no free hands.
             Detail::Tidy { .. } => true,
             Detail::RepairPower { block, .. } => cargo.contains_key(block),
