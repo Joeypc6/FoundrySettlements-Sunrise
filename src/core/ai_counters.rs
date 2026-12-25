@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::camp::{
-    BACKOFF_TICKS, Camp, HUNGRY, STARVING, TaskKind, block_of, still_open, within_build_range,
+    BACKOFF_TICKS, Camp, HUNGRY, STARVING, TaskKind, block_of, in_cell, still_open, supports_worker,
+    within_build_range,
 };
 use super::jobs::{Action, REACH2};
 use super::{ColonistId, Line, Vec3, Work, World, dist2};
@@ -66,6 +67,20 @@ struct Watch {
     walk: Option<Walk>,
     /// A block was finished at this tick; the ticks without work on the next one so far.
     pause: Option<(u64, u64)>,
+    /// What those ticks of the pause went on, by [`Wait`].
+    #[serde(default)]
+    pause_why: [u64; 3],
+}
+
+/// Why a block in reach is not being worked on yet.
+#[derive(Clone, Copy, Debug)]
+enum Wait {
+    /// The colonist has no task: the next block is not given out yet.
+    Task,
+    /// Its body or footing is in the way of the block.
+    InWay,
+    /// Anything else, such as a walk out from under the building site.
+    Other,
 }
 
 /// A walk that has not got anywhere yet: from where, since when, last seen and whether it was counted.
@@ -138,9 +153,9 @@ struct Seen {
     walking: bool,
     /// It stands where its task wants it.
     arrived: bool,
-    /// The block it works or waits by: (in reach, work has started). `None` when it walks or does
+    /// The block it works or waits by: (in reach, work has started, why not). `None` when it walks or does
     /// something else.
-    block: Option<(bool, bool)>,
+    block: Option<(bool, bool, Wait)>,
 }
 
 impl Camp {
@@ -221,16 +236,23 @@ impl Camp {
                 // The tick the block was finished is no pause.
                 if done_at < now {
                     match seen.block {
-                        Some((true, true)) => {
+                        Some((true, true, _)) => {
                             if waited > PAUSE_LIMIT {
-                                broke.push(format!("paused {waited} ticks between blocks"));
+                                let [task, in_way, other] = watch.pause_why;
+                                broke.push(format!("paused {waited} ticks between blocks (no task {task}, in the way {in_way}, other {other})"));
                             }
                             watch.measured(waited);
                             watch.pause = None;
                         }
-                        Some((true, false)) => watch.pause = Some((done_at, waited + 1)),
+                        Some((true, false, why)) => {
+                            if waited == 0 {
+                                watch.pause_why = [0; 3];
+                            }
+                            watch.pause_why[why as usize] += 1;
+                            watch.pause = Some((done_at, waited + 1));
+                        }
                         // A walk or another errand: not a pause between two blocks in reach.
-                        Some((false, _)) | None => watch.pause = None,
+                        Some((false, ..)) | None => watch.pause = None,
                     }
                 }
             }
@@ -289,14 +311,22 @@ impl Camp {
         let block = match task {
             None => self
                 .block_waiting_in_reach(i, at, w)
-                .then_some((true, false)),
+                .then_some((true, false, Wait::Task)),
             Some(t) if matches!(&t.kind, TaskKind::Job(key) if super::task_queue::queueable(key)) => {
                 match stage.map(|s| &s.action) {
-                    Some(
+                    Some(action @ (
                         Action::Place { pos, .. }
                         | Action::Break { pos, .. }
-                        | Action::Turn { pos },
-                    ) => Some((within_build_range(at, *pos), t.worked > 0 || t.dug > 0.0)),
+                        | Action::Turn { pos }
+                    )) => {
+                        let in_way = match action {
+                            Action::Place { .. } => in_cell(at, *pos),
+                            Action::Break { .. } => supports_worker(w, at, *pos),
+                            _ => false,
+                        };
+                        let why = if in_way { Wait::InWay } else { Wait::Other };
+                        Some((within_build_range(at, *pos), t.worked > 0 || t.dug > 0.0, why))
+                    }
                     _ => None,
                 }
             }
