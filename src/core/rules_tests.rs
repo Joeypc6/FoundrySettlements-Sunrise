@@ -20,7 +20,7 @@ fn defaults_match_the_table() {
         (8, 4, 20, 3, 0)
     );
     assert_eq!((r.abandon_clear_officers, r.research_speed, r.debug_away_speed, r.op_bypass_level, r.creative_research_completion), (false, 100, 1, 2, false));
-    assert_eq!(r.list().len(), 256);
+    assert_eq!(r.list().len(), 257);
     assert!(r.offline_pause);
     assert_eq!((r.cap_turrets, r.cap_sieges, r.cap_threats, r.cap_quests), (40, 1, 5, 2));
     assert_eq!((r.storyteller, r.threat_min_percent, r.threat_max_percent, r.cap_raids_server), (true, 25, 250, 4));
@@ -78,6 +78,8 @@ fn defaults_match_the_table() {
     assert!(r.ore_worldgen);
     // PASS1 (#508)
     assert_eq!((r.passion_xp_none_percent, r.passion_xp_interested_percent, r.passion_xp_burning_percent), (35, 100, 150));
+    // PASSION3 (#870)
+    assert_eq!(r.skill_decay_percent, 100);
     assert_eq!((r.caravan_speed_percent, r.caravan_ambush_chance_percent, r.max_active_caravans_per_camp), (100, 100, 4));
     // TS4: held spoilage is on by default, the cap of placed parts is 256.
     assert_eq!((r.held_spoilage, r.max_placed_parts), (true, 256));

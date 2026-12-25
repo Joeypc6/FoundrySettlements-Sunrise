@@ -655,6 +655,26 @@ fn two_tailors_work_at_two_places() {
     assert!(run(&mut camp, &mut m, 4_000, |c, _| benches(c).len() == 2));
 }
 
+#[test]
+fn a_past_that_rules_the_work_out_rules_out_its_bills() {
+    let mut m = Mock::default();
+    let mut camp = shop(2, Work::Cook, &mut m);
+    stocked(&mut m, &[(BEEF, 9), ("minecraft:coal", 9)]);
+    let id = bill(&mut camp, &m, Bench::Cook, STEAK, BillMode::DoForever);
+    let (first, second) = (camp.colonists[0].id, camp.colonists[1].id);
+    camp.colonists[0].disabled_work = 1 << Work::Cook.index();
+    camp.plan(&m);
+    assert!(!camp.may_work_bill(&camp.colonists[0], id) && camp.choose(0, &m).is_none_or(|j| !matches!(j.key, JobKey::Bill { .. })));
+    assert!(matches!(camp.choose(1, &m).map(|j| j.key), Some(JobKey::Bill { .. })));
+    camp.click_bill(&BillClick::Worker { id }, false);
+    assert_eq!(camp.bills.get(id).unwrap().assigned_worker, Some(second), "the first is not offered");
+    // Assigned before its past was known.
+    camp.bills.get_mut(id).unwrap().assigned_worker = Some(first);
+    assert!(jobs(&mut camp, &m).is_empty());
+    assert!(holds(&camp, id).contains("No colonist"), "{}", holds(&camp, id));
+    assert_eq!(camp.bill_standing(STEAK), None, "the other cook goes on unasked");
+}
+
 // ---- the benches
 
 #[test]

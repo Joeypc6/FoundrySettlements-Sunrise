@@ -1,0 +1,12 @@
+{
+  "stage": "childhood",
+  "title": "Sheltered Noble",
+  "description": "There were servants for that sort of thing, and there still ought to be.",
+  "skills": {
+    "art": 1,
+    "warden": 1
+  },
+  "incapable": [
+    "plain_labor"
+  ]
+}

@@ -578,8 +578,9 @@ impl Camp {
 
     /// Anyone, then each colonist in turn.
     fn step_worker(&mut self, id: u32, back: bool) {
+        let Some(work) = self.bills.get(id).map(|b| b.bench.work()) else { return };
         let mut all = vec![None];
-        all.extend(self.colonists.iter().filter(|c| c.prisoner.is_none()).map(|c| Some(c.id)));
+        all.extend(self.colonists.iter().filter(|c| c.prisoner.is_none() && !c.incapable(work)).map(|c| Some(c.id)));
         if let Some(bill) = self.bills.get_mut(id) {
             let at = all.iter().position(|w| *w == bill.assigned_worker).unwrap_or(0);
             bill.assigned_worker = all[(at + if back { all.len() - 1 } else { 1 }) % all.len()];
@@ -782,7 +783,7 @@ impl Camp {
     /// Whether anyone in the settlement does this work and meets the bill's terms.
     fn bill_has_worker(&self, bill: &ProductionBill, least: u32) -> bool {
         let work = bill.bench.work();
-        self.colonists.iter().any(|c| c.prisoner.is_none() && self.effective_priority(c, work).is_some() && c.skill(work) >= least && bill.takes(c.id, c.skill(work)))
+        self.colonists.iter().any(|c| c.prisoner.is_none() && !c.incapable(work) && self.effective_priority(c, work).is_some() && c.skill(work) >= least && bill.takes(c.id, c.skill(work)))
     }
 
     /// A job for every bill that wants work and can start, the first bill of a bench first. They go behind the
@@ -945,7 +946,7 @@ impl Camp {
     pub(crate) fn may_work_bill(&self, c: &Colonist, id: u32) -> bool {
         let Some(bill) = self.bills.get(id).filter(|b| !b.suspended) else { return false };
         let skill = c.skill(bill.bench.work());
-        bill.takes(c.id, skill) && (bill.bench != Bench::Fabrication || super::fabrication::product(&bill.item).is_some_and(|d| self.may_fabricate(d).is_ok() && skill >= d.skill))
+        !c.incapable(bill.bench.work()) && bill.takes(c.id, skill) && (bill.bench != Bench::Fabrication || super::fabrication::product(&bill.item).is_some_and(|d| self.may_fabricate(d).is_ok() && skill >= d.skill))
     }
 
     /// The first bill of each bench with an `open` job colonist `c` may work; the board keeps the player's order.

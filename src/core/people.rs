@@ -184,6 +184,7 @@ pub enum Trait {
     SlowLearner,
     QuickSleeper,
     TorturedArtist,
+    GreatMemory,
 }
 
 

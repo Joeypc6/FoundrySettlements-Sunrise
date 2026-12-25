@@ -97,7 +97,7 @@ fn person_interact_target(s: &State, uuid: u128, viewer: u128) -> Option<(CampKe
         if let Some(id) = camp.by_uuid(uuid) {
             return Some((key, if !camp.admits(viewer) || camp.colonists[camp.index(id)?].prisoner.is_some() { PersonRoute::Card } else { PersonRoute::Colonist(id) }));
         }
-        if camp.trade.guests.iter().any(|guest| guest.uuid == uuid) {
+        if camp.trade.guests.iter().any(|guest| guest.uuid == uuid) || camp.visitor.as_ref().is_some_and(|v| v.uuid == uuid) {
             return Some((key, PersonRoute::Card));
         }
         None

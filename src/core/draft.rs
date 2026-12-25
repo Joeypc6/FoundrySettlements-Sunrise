@@ -40,6 +40,7 @@ pub enum DraftOrder {
 pub enum Refusal {
     NotAllowed,
     CannotDraft,
+    NoViolence,
     NobodyDrafted,
     NoBed,
 }
@@ -49,6 +50,7 @@ impl Refusal {
         match self {
             Refusal::NotAllowed => line!("message.foundry_settlements.draft_not_allowed", "Your rank may not draft the people of this colony."),
             Refusal::CannotDraft => line!("message.foundry_settlements.draft_cannot", "They cannot be drafted now."),
+            Refusal::NoViolence => line!("message.foundry_settlements.draft_no_violence", "Their past makes them incapable of violence: they cannot be drafted."),
             Refusal::NobodyDrafted => line!("message.foundry_settlements.draft_nobody", "No drafted colonist is close enough."),
             Refusal::NoBed => line!("message.foundry_settlements.draft_no_bed", "There is no free bed to carry them to."),
         }
@@ -86,7 +88,7 @@ impl Camp {
 
     pub fn can_draft(&self, i: usize) -> bool {
         let c = &self.colonists[i];
-        c.prisoner.is_none() && c.leaving.is_none() && !c.is_child(self.rt.last_tick.unwrap_or(0)) && c.mind.active.is_none() && !self.rt.downed.contains(&c.id) && !self.colonist_away_on_pvp(i)
+        !c.incapable_of_violence() && c.prisoner.is_none() && c.leaving.is_none() && !c.is_child(self.rt.last_tick.unwrap_or(0)) && c.mind.active.is_none() && !self.rt.downed.contains(&c.id) && !self.colonist_away_on_pvp(i)
     }
 
     /// Prisoners, wardens on a round and the drafted take nothing off the job board.
@@ -102,6 +104,9 @@ impl Camp {
         if !on {
             self.undraft(i);
             return Ok(());
+        }
+        if self.colonists[i].incapable_of_violence() {
+            return Err(Refusal::NoViolence);
         }
         if !self.can_draft(i) {
             return Err(Refusal::CannotDraft);
@@ -205,6 +210,7 @@ impl Camp {
         let nearest = self
             .squad(w, block_of(at))
             .into_iter()
+            .filter(|&i| !self.colonists[i].incapable(super::Work::Doctor))
             .filter_map(|i| Some((i, dist2(w.colonist_pos(self.colonists[i].id)?, block_of(at)))))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .ok_or(Refusal::NobodyDrafted)?

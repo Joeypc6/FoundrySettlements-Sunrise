@@ -15,7 +15,7 @@ use super::event_registry::{
 use super::factions::{FactionKind, Status as FactionStatus, Why};
 use super::heart_attack::{HeartAttack, WINDOW};
 use super::jail::Duty;
-use super::people::{self, EventKind};
+use super::people::EventKind;
 use super::prison;
 use super::recreation::roll;
 use super::thoughts::{self, DEFAULT_MULT};
@@ -136,6 +136,14 @@ pub enum Role {
 }
 
 impl Role {
+    /// The skill they join with and its level.
+    pub fn offers(&self) -> Option<(Work, u32)> {
+        match *self {
+            Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } | Role::Wild { skill, level, .. } => Some((skill, level)),
+            Role::Escort | Role::Cured | Role::Messenger => None,
+        }
+    }
+
     pub fn hire_fee(&self) -> Option<u32> {
         match self {
             Role::Hireable { fee, .. } => Some(*fee),
@@ -411,18 +419,15 @@ impl Camp {
     pub fn join_guest(&mut self, uuid: u128, now: u64) -> Option<ColonistId> {
         let gi = self.trade.guests.iter().position(|g| g.uuid == uuid)?;
         let g = self.trade.guests[gi].clone();
-        let (skill, level) = match g.role {
-            Role::Hireable { skill, level, .. } | Role::Wanderer { skill, level } | Role::Refugee { skill, level, .. } | Role::Survivor { skill, level, .. } | Role::Settler { skill, level } | Role::Wild { skill, level, .. } => (skill, level),
-            Role::Cured => return super::infected::hire(self, uuid, now),
-            Role::Escort | Role::Messenger => return None,
-        };
+        if g.role == Role::Cured {
+            return super::infected::hire(self, uuid, now);
+        }
+        let (skill, level) = g.role.offers()?;
         let id = self.recruit(g.uuid, &g.name, now)?;
         self.trade.guests.remove(gi);
         if let Some(i) = self.index(id) {
             let c = &mut self.colonists[i];
-            c.xp.0[skill.index()] = people::xp_for(level);
-            c.hired = None;
-            c.priorities.0[skill.index()] = 1;
+            c.begin_offering(skill, level);
             c.memory.record(now, EventKind::Welcomed);
         }
         self.rt.trade.renames.push((g.uuid, g.name));
@@ -1765,10 +1770,10 @@ impl Camp {
         let Some(gi) = self.trade.guests.iter().position(|g| g.uuid == guest) else { return };
         w.guest_remove(guest);
         let gone = self.trade.guests.remove(gi);
-        let (name, faction) = (gone.name, gone.faction);
+        let (name, faction) = (gone.name.clone(), gone.faction);
         match w.jail(&name, cot) {
             Ok(uuid) => {
-                self.add_guest_prisoner(uuid, &name, faction, cot, now);
+                self.add_guest_prisoner(uuid, &gone, faction, cot, now);
                 self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_jailed", "%s was locked in a cell.", name));
             }
             Err(_) => self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_lost", "%s slipped away.", name)),

@@ -10,6 +10,7 @@ pub mod ai_counters;
 #[cfg(test)]
 mod abandon_tests;
 pub mod animals;
+pub mod backstories;
 pub mod battery;
 #[cfg(test)]
 mod battery_tests;

@@ -376,6 +376,14 @@ pub struct Colonist {
     pub traits: Vec<Trait>,
     #[serde(default)]
     pub passions: super::passions::Passions,
+    /// PASSION3: how long its high skills have gone unpractised.
+    #[serde(default, skip_serializing_if = "super::passions::Fading::is_clear")]
+    pub fading: super::passions::Fading,
+    #[serde(default)]
+    pub backstory: super::backstories::Backstory,
+    /// The work its past rules out, one bit per `Work::ALL` index (`settle_story`).
+    #[serde(skip)]
+    pub disabled_work: u32,
     #[serde(default)]
     pub perks: Vec<String>,
     #[serde(default)]
@@ -1710,23 +1718,14 @@ impl Camp {
         self.permissions.migrate(&members);
     }
 
-    pub fn migrate_passions(&mut self) {
-        for c in &mut self.colonists {
-            c.passions.ensure_rolled(c.uuid);
-        }
+    /// Gives people from older saves the passions and the past they lack.
+    pub fn migrate_people(&mut self) {
         if let Some(v) = self.visitor.as_mut() {
             v.passions.ensure_rolled(v.uuid);
         }
-        for r in &mut self.kidnapped {
-            r.colonist.passions.ensure_rolled(r.colonist.uuid);
-        }
-        for r in &mut self.infected {
-            r.colonist.passions.ensure_rolled(r.colonist.uuid);
-        }
-        for corpse in &mut self.corpses {
-            if let Some(snap) = corpse.snapshot.as_mut() {
-                snap.colonist.passions.ensure_rolled(snap.colonist.uuid);
-            }
+        for c in self.everyone_mut() {
+            c.passions.ensure_rolled(c.uuid);
+            c.migrate_story();
         }
     }
 
@@ -1766,12 +1765,10 @@ impl Camp {
         self.last_visit = now;
         let i = self.index(id)?;
         let c = &mut self.colonists[i];
-        c.xp.0[v.skill.index()] = people::xp_for(v.level);
+        c.begin_offering(v.skill, v.level);
         if v.passions.rolled {
             c.passions = v.passions;
         }
-        c.hired = None;
-        c.priorities.0[v.skill.index()] = 1;
         c.memory.record(now, EventKind::Welcomed);
         Some(id)
     }
@@ -1812,6 +1809,9 @@ impl Camp {
             workplace: None,
             traits: Trait::pick(uuid),
             passions: super::passions::Passions::roll(uuid),
+            fading: Default::default(),
+            backstory: Default::default(),
+            disabled_work: 0,
             perks: Vec::new(),
             memory,
             journal: Default::default(),
@@ -1865,6 +1865,9 @@ impl Camp {
             on_caravan: None,
             day_plan: Default::default(),
         });
+        if let Some(c) = self.colonists.last_mut() {
+            c.begin_with(super::backstories::Backstory::of(uuid, None));
+        }
         id
     }
 
@@ -2147,6 +2150,9 @@ impl Camp {
                 self.colonists[i].name.clone()
             ));
         }
+        if let Some(why) = self.colonists[i].refusal(work) {
+            return Err(why);
+        }
         let wp = if work.has_hut() {
             Some(
                 self.workplaces
@@ -2191,6 +2197,9 @@ impl Camp {
                 "%s is a child and cannot take a job.",
                 self.colonists[i].name.clone()
             ));
+        }
+        if let Some(why) = self.colonists[i].refusal(wp.work) {
+            return Err(why);
         }
         let c = &mut self.colonists[i];
         if let Some(old) = c.hired {
@@ -2644,6 +2653,8 @@ impl Camp {
         self.step_parts(w, now);
         self.corpse_pass(w);
         self.body_pass(w, now, dt);
+        let fade = self.rt.rules.skill_decay_percent.max(0) as u64;
+        self.fade_pass(dt as u64, fade, now);
         for colonist in &self.colonists {
             w.set_traversal(colonist.id, colonist.body.traversal());
         }
@@ -4429,7 +4440,7 @@ impl Camp {
             let insect = !c.guards() && !c.drafted && super::infest::hive_insect(self, t);
             let response = if insect { Response::Flee } else { self.response_of(c) };
             let react = hostility::react(response, cornered, c.is_child(now), self.rt.downed.contains(&c.id));
-            if react == React::Fight && (reach == super::reach::Reach::Cover || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err()) { React::Flee } else { react }
+            if react == React::Fight && (c.incapable_of_violence() || reach == super::reach::Reach::Cover || super::hand_use::check_equip(&c.body, Slot::MainHand, Some("weapon"), super::hand_use::threshold(&self.rt.rules)).is_err()) { React::Flee } else { react }
         });
         match threat {
             Some(threat) if react == React::Fight => self.engage(i, &threat, now),
@@ -5784,6 +5795,7 @@ impl Camp {
         if !matches!(c.task.as_ref().map(|t| &t.kind), Some(TaskKind::Recreate { .. })) {
             c.thoughts.on_work(c.passions.get(work), &self.rt.rules, now, &c.traits);
         }
+        c.fading.practised(work);
         let before = c.skill(work);
         // Learning speed: whole points, and the fraction by a roll seeded from the XP so far.
         let total = n as f32 * traits::learn_mult(&c.traits) * passion_mult * xp * c.body.learning_mult();
@@ -5973,6 +5985,7 @@ impl Camp {
 
     /// Mood and health refresh.
     pub(crate) fn social(&mut self, w: &dyn World, now: u64) {
+        self.settle_stories();
         self.wear_garments(now);
         self.refresh_carried_lights(w);
         let light_sources = super::lights::camp_light_sources(self, w);
@@ -6415,6 +6428,7 @@ impl Camp {
     pub(crate) fn can_rescue(&self, r: usize, patient: ColonistId) -> bool {
         let c = &self.colonists[r];
         c.id != patient
+            && !c.incapable(Work::Doctor)
             && !c.sick
             && c.mind.active.is_none()
             && !self.off_board(r)
@@ -6475,6 +6489,7 @@ impl Camp {
         let cargo = std::cell::OnceCell::new();
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key) && !self.rt.reach.blocks(c.id, j.at)
             && !self.retry_later(c.id, &j.key)
+            && !c.rules_out(&j.key)
             && !super::infest::civilian_keep_out(self, c, j)
             && !super::infest::lacking(self, c, j, w)
             && !self.clear_occupied_elsewhere(i, w, j)
@@ -7698,7 +7713,7 @@ pub fn decode_all(text: &str) -> Result<Vec<Camp>, String> {
     }
     let mut camps = camps;
     camps.iter_mut().for_each(Camp::migrate_permissions);
-    camps.iter_mut().for_each(Camp::migrate_passions);
+    camps.iter_mut().for_each(Camp::migrate_people);
     camps.iter_mut().for_each(|c| c.research.migrate());
     camps.iter_mut().for_each(Camp::migrate_silver);
     Ok(camps)
@@ -7711,7 +7726,7 @@ pub fn decode(text: &str) -> Result<Camp, String> {
         return Err(format!("saved by a newer Foundry Settlements (format {})", camp.version));
     }
     camp.migrate_permissions();
-    camp.migrate_passions();
+    camp.migrate_people();
     camp.research.migrate();
     camp.migrate_silver();
     Ok(camp)

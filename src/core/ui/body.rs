@@ -324,6 +324,7 @@ fn overview(b: &mut Rows, c: &Colonist, live: &Live) {
         b.push(Row::text(Txt::from(line!("screen.foundry_settlements.food_poisoning", "Food poisoning (%s)", stage.line())), Tone::Bad));
     }
     push_titles(b, c);
+    super::person::push_past(b, &c.backstory);
     push_traits(b, c);
     b.button(None, Txt::key("screen.foundry_settlements.operations_button"), Some(Txt::from(line!("screen.foundry_settlements.operations_lore", "Order surgery: remove, install or replace parts"))), Click::Open(Screen::Operations(c.id)), true, false);
     b.button(None, Txt::key("ui.foundry_settlements.body_banish"), Some(Txt::key("ui.foundry_settlements.body_banish_tip")), Click::Open(open(c.id, &CONFIRM)), c.prisoner.is_none() && b.allowed(&Click::Banish { id: c.id }), false);
@@ -551,9 +552,12 @@ fn skills(b: &mut Rows, c: &Colonist) {
         let job = Txt::from(w.title_line());
         b.push(Row::text(Txt::Key { key: "ui.foundry_settlements.work_hired_as".into(), args: vec![job] }, Tone::Muted));
     }
+    if let Some(line) = c.backstory.incapable_line() {
+        b.push(Row::text(Txt::from(line), Tone::Bad));
+    }
     for w in Work::ALL {
         let click = Click::Priority { id: c.id, work: w };
-        let act = b.allowed(&click);
+        let act = b.allowed(&click) && !c.incapable(w);
         let row = Row::Skill { name: Txt::from(w.title_line()), level: c.skill(w).min(255) as u8, prio: shown_priority(c, w), xp: c.xp.0[w.index()], act, passion: c.passions.get(w) };
         b.act(row, click);
     }

@@ -1,0 +1,8 @@
+{
+  "stage": "adulthood",
+  "title": "Herder",
+  "description": "Knows every sheep by name and most people by their sheep.",
+  "skills": {
+    "ranch": 3
+  }
+}

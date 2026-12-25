@@ -10,6 +10,7 @@ pub mod ae2_net;
 mod net_terminal;
 pub mod animals;
 pub mod ae2;
+pub mod backstories;
 pub mod battery;
 pub mod bench;
 pub mod big_beds;
@@ -1064,6 +1065,10 @@ fn visitors(host: &mut dyn ServerHost, level: LevelRef, camp: &mut crate::core::
             lang::lit(wants.clone())
         ),
     );
+    let past = crate::core::backstories::Backstory::of(v.uuid, Some(v.skill));
+    for about in past.line().into_iter().chain(past.incapable_line()) {
+        tell(host, camp, || lang::text(&about));
+    }
 }
 
 /// A line to the camp's leader and every player whose rank has RECEIVE_MESSAGES, who are online.

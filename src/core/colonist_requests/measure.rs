@@ -48,7 +48,7 @@ pub fn hire_candidate(camp: &Camp, work: &str) -> Option<crate::core::ColonistId
     if !room {
         return None;
     }
-    camp.colonists.iter().filter(|c| c.prisoner.is_none() && c.child_until.is_none() && c.hired.is_none() && !c.sick).max_by_key(|c| (c.skill(work), std::cmp::Reverse(c.id.0))).map(|c| c.id)
+    camp.colonists.iter().filter(|c| c.prisoner.is_none() && c.child_until.is_none() && c.hired.is_none() && !c.sick && !c.incapable(work)).max_by_key(|c| (c.skill(work), std::cmp::Reverse(c.id.0))).map(|c| c.id)
 }
 
 /// The highest hut of `building`, when it may take its next level now: the tier goal is its level + 1.
