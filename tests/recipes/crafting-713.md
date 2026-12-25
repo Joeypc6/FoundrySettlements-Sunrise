@@ -11,6 +11,9 @@
   a Powah creative cell.
 - No client recipe mod is needed: the recipes come from the server.
 - Run: the maintainer's game driver with `tests/pc/crafting.ps1`, a flat world, `-ExtraSmods <ae2.smod>,<powah.smod>`.
+- The build tool takes a `--with` mod only when something declares it. For this run only, add
+  `powah = { version = "^2.3.17-alpha.1", optional = true }` under `[dependencies]` in `sunrise-mod.toml`;
+  never commit it.
 
 ## Steps and expected results
 

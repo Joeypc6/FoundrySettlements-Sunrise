@@ -73,6 +73,9 @@ foreach ($i in 1..2) {
 }
 Say "foundry zone stockpile $chest $chest" | Out-Null
 foreach ($n in $names) { foreach ($work in 'operate', 'craft') { Say "foundry priority $n $work 1" | Out-Null } }
+# The pictures are taken from a perch above the stations, high in the frame so chat does not cover them.
+Cmd 'setblock 0 104 11 minecraft:barrier' | Out-Null
+Cmd 'tp @s 0.5 105 11.5 180 45' | Out-Null
 # The camp must have scanned its stores and the server must have captured its recipes.
 Ctl wait 200 | Out-Null
 Say 'foundry recipes stats' | Out-Null
