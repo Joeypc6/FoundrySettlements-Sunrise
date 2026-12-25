@@ -25,7 +25,7 @@ Expect '1 no request while the network holds the minimum', '2 the smith asks onc
 try {
     Say 'foundry build medievaloak.networkhub1 0 100 0 0' | Out-Null
     Say 'foundry debug complete' | Out-Null
-    Say 'foundry grant technology/hittingiron' | Out-Null
+    Say 'foundry grant hittingiron' | Out-Null
     Say 'foundry build medievaloak.smith1 24 100 0 0' | Out-Null
     Say 'foundry debug complete' | Out-Null
     Ctl wait 40 | Out-Null
