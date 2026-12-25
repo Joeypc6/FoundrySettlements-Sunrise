@@ -63,6 +63,13 @@ try {
     # A drop on colony land goes to storage; the network comes before the chest.
     Say 'foundry build medievaloak.haul1 -24 100 0 0' | Out-Null
     Say 'foundry debug complete' | Out-Null
+    Ctl wait 40 | Out-Null
+    $haulT = Terminal-In -24 0
+    if (-not $haulT) { throw 'The Hauler hut has no terminal' }
+    # A worker stores through its own hut's terminal only, so that one has to be on the grid.
+    Run-Cable $haulT $hub
+    Ctl wait 100 | Out-Null
+    if (-not (On-Hub-Grid $haulT)) { throw 'The Hauler terminal is not on the hub grid' }
     Cmd 'tp @s 0 100 -12' | Out-Null
     Ctl wait 20 | Out-Null
     if ((Say 'foundry recruit') -notmatch '(\w+) joined') { throw 'No recruit' }
