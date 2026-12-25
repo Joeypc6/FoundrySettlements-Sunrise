@@ -162,6 +162,11 @@ if ($part -eq 'order') {
 
         Stock $terminal 1
         $done = Sprint-Until { Keep-Fed; $null -eq (Order-Row $id) } 6000
+        if (-not $done) {
+            Say "foundry info $script:builder" | Out-Null
+            Say 'foundry jobs' | Out-Null
+            Note "terminals in the chests: $(Terminals-In-Chests); game time $(Game-Time)"
+        }
         $found = @(Terminals-Near -24 24)
         foreach ($t in $found) { Note "lumber terminal at $($t -join ' ')" }
         $checks['488-1 one terminal added: it is placed and the order completes'] = $done -and $found.Count -eq 1 -and (Terminals-In-Chests) -eq 0 -and (No-Loose-Terminal)
@@ -169,11 +174,11 @@ if ($part -eq 'order') {
         Look-From -24.5 101 28.5 180 30 '123-488-lumber-after-cell'
     } catch { Note "group 488-1 stopped: $_" }
 
-    # Cable, power and a cell by hand, then the seven put in at the hub and seen at the farm.
+    # Cable, power and a cell by hand, then the seven put in at the hub and seen at the lumber hut.
     try {
         $spoke = @(Terminals-Near -24 24)[0]
         $hub = Terminal-In 0 0
-        if (-not $spoke -or -not $hub) { throw 'No farm or hub terminal to cable' }
+        if (-not $spoke -or -not $hub) { throw 'No lumber hut or hub terminal to cable' }
         $spoke = @($spoke)
         Run-Cable $spoke $hub
         Cmd "setblock $($hub[0]) $($hub[1] - 1) $($hub[2]) $cable" | Out-Null
