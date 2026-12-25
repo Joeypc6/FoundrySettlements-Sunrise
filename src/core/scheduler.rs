@@ -62,7 +62,8 @@ impl Cap {
         match self {
             Cap::Turrets => (0, 500),
             Cap::Raiders => (6, 80),
-            Cap::Sieges => (0, 10),
+            // A settlement holds one siege camp at a time, so this switches them on and off.
+            Cap::Sieges => (0, 1),
             Cap::Threats | Cap::Quests => (0, 20),
         }
     }

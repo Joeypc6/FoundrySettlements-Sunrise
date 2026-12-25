@@ -104,6 +104,7 @@ pub struct Rules {
     pub offline_pause: bool,
     /// Per settlement; `/foundry cap` sets another number for one of them.
     pub cap_turrets: i32,
+    /// 0 or 1: there is never more than one siege camp at a settlement, so this switches them on and off.
     pub cap_sieges: i32,
     pub cap_threats: i32,
     pub cap_quests: i32,
@@ -724,7 +725,7 @@ const KEYS: [(&str, Kind); 252] = [
     ("raid_break_blocks", Kind::Bool),
     ("raid_break_doors", Kind::Bool),
     ("raid_doctors_shelter", Kind::Bool),
-    ("draft_permission_rank", Kind::Choice(&["owner", "officer", "friend"])),
+    ("draft_permission_rank", Kind::Choice(&["owner", "officer", "member", "friend"])),
     ("rescue_downed", Kind::Bool),
     ("self_tend_min_skill", Kind::Int(0, 10)),
     ("taint_armour_percent", Kind::Int(0, 100)),
@@ -741,7 +742,7 @@ const KEYS: [(&str, Kind); 252] = [
     ("pvp_allow_kidnap", Kind::Bool),
     ("offline_pause", Kind::Bool),
     ("cap_turrets", Kind::Int(0, 500)),
-    ("cap_sieges", Kind::Int(0, 10)),
+    ("cap_sieges", Kind::Int(0, 1)),
     ("cap_threats", Kind::Int(0, 20)),
     ("cap_quests", Kind::Int(0, 20)),
     // ---- end RAIDS

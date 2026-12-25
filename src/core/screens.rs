@@ -795,6 +795,14 @@ pub fn click_needs(click: &Click) -> Option<Action> {
     }
 }
 
+/// Whether `player`'s rank in the colony is enough for `click`. The comms right is enough to trade with an
+/// airship over a powered radio.
+pub fn may_click(camp: &Camp, player: u128, click: &Click) -> bool {
+    use super::traders::Act;
+    let by_radio = matches!(click, Click::Trade(act) if !matches!(act, Act::Hire(_))) && camp.airship_overhead() && camp.airship_reachable();
+    click_needs(click).is_none_or(|need| camp.can(player, need)) || by_radio && camp.can(player, Action::UseComms)
+}
+
 pub fn set_revival_mark(camp: &mut Camp, player: u128, corpse: u32, pos: super::Pos, mark: bool, world: &dyn super::World) -> bool {
     if !camp.admits(player) || !camp.can(player, Action::ManageHuts) {
         return false;

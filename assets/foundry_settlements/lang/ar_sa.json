@@ -1755,7 +1755,7 @@
   "message.foundry_settlements.perf_paused": "%s مستوطنات متوقفة: لا أحد من أهلها متصل.",
   "message.foundry_settlements.cap_own": "%s: %s (محدد لهذه المستوطنة)",
   "message.foundry_settlements.cap_rule": "%s: %s (قاعدة الخادم)",
-  "message.foundry_settlements.cap_usage": "الحدود هي turrets وraiders وsieges وthreats وquests؛ والكلمة الأخيرة رقم أو default.",
+  "message.foundry_settlements.cap_usage": "الحدود هي turrets وraiders وsieges (0 أو 1) وthreats وquests؛ والكلمة الأخيرة رقم أو default.",
   "message.foundry_settlements.cap_no_settlement": "لا توجد مستوطنة باسم %s.",
   "message.foundry_settlements.perm_bad_args": "استخدم /foundry perm <owner|officer|member|ally|visitor|neutral|hostile> <action, e.g. place_blocks> <on|off>.",
   "message.foundry_settlements.perm_bad_state": "الكلمة الأخيرة on أو off.",

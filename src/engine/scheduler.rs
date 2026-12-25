@@ -85,7 +85,7 @@ pub fn cap_command(settlement: &str, change: Option<(&str, &str)>) -> Result<Vec
     let change = match change {
         None => None,
         Some((cap, value)) => {
-            let usage = || tr!("message.foundry_settlements.cap_usage", "Caps are turrets, raiders, sieges, threats, quests; the last word is a number or default.");
+            let usage = || tr!("message.foundry_settlements.cap_usage", "Caps are turrets, raiders, sieges (0 or 1), threats, quests; the last word is a number or default.");
             let cap = Cap::parse(cap).ok_or_else(usage)?;
             let n = if value.eq_ignore_ascii_case("default") { None } else { Some(value.parse::<u32>().map_err(|_| usage())?) };
             Some((cap, n))

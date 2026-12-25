@@ -120,8 +120,9 @@ fn outbreak(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: u
     }
     let number = event::record_outbreak(&mut state.camps[ci], &placed, now);
     state.dirty = true;
+    let held = (state.camps[ci].colony_id, state.camps[ci].clock.frozen);
     for &p in &placed {
-        if !super::hive::write_hive(host, level, p, &hive::new_hive(now, number)) {
+        if !super::hive::write_hive(host, level, p, &hive::new_hive(now, number, held)) {
             log::warn!("foundry: the hive at {p:?} kept no data");
         }
     }

@@ -1541,12 +1541,12 @@ fn a_paused_settlement_is_known_without_the_state() {
     use super::timing;
     let _q = queues();
     timing::reset();
-    assert!(!timing::shielded(41) && !timing::colony_paused(7) && !timing::ground_paused([0, 64, 0]));
-    timing::test_still(41, 7, crate::core::event_scope::Ground { center: [0, 0], heart: [0, 0], radius: 2 });
+    assert!(!timing::known() && !timing::shielded(41) && !timing::colony_paused(7) && timing::frozen(7).is_none());
+    timing::test_still(41, 7, 900);
     with_state(|_| {
         assert!(timing::shielded(41) && !timing::shielded(42));
         assert!(timing::colony_paused(7) && !timing::colony_paused(8));
-        assert!(timing::ground_paused([40, 70, -30]) && !timing::ground_paused([48, 70, 0]));
+        assert_eq!((timing::known(), timing::frozen(7), timing::frozen(8)), (true, Some(900), None));
     });
     timing::reset();
     assert!(!timing::shielded(41));

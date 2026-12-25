@@ -506,6 +506,21 @@ fn a_launch_puts_the_raid_out_and_warns() {
 }
 
 #[test]
+fn a_pause_during_a_raid_leaves_one_bar_and_the_end_takes_it_down() {
+    let (mut camp, mut m) = raided(20);
+    run_at(&mut camp, &mut m, 1020);
+    camp.set_running(false, 1020);
+    camp.tick_paused(5000);
+    camp.set_running(true, 9000);
+    let history = camp.raids.history.clone();
+    run_at(&mut camp, &mut m, 9020);
+    assert_eq!(m.raid.bars.keys().collect::<Vec<_>>(), [&(camp.center, 1000)]);
+    assert_eq!(camp.raids.history, history);
+    raid_run::end(&mut camp, &mut m, raid_run::Ending::Peaceful);
+    assert!(m.raid.bars.is_empty());
+}
+
+#[test]
 fn no_raid_is_announced_when_nobody_comes() {
     let mut camp = colony(8, 8, &[1; 8]);
     let mut m = online();

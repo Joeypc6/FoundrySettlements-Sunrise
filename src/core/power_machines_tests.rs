@@ -221,6 +221,39 @@ fn a_power_storm_darkens_lights_and_keeps_their_charge() {
 }
 
 #[test]
+fn a_held_settlement_keeps_its_fuel_its_batteries_and_its_lamps() {
+    let rules = Rules::default();
+    let mut grid = PowerGrid::default();
+    let (light_pos, gen_pos) = ([5, 65, 5], [9, 65, 5]);
+    let mut light = ConsumerState::new(ConsumerKind::ElectricLight);
+    light.stored_eu = 4;
+    grid.set_node(light_pos, PowerNode::Consumer(light));
+    let mut burner = GeneratorState::new(GeneratorKind::CombustionLv, Face::Up);
+    burner.fuel_eu = 5_000;
+    grid.set_node(gen_pos, PowerNode::Generator(burner));
+    load_line(&mut grid, &[light_pos, gen_pos]);
+    let step = |grid: &mut PowerGrid| {
+        grid.begin_tick();
+        grid.step_generators(|_| (true, false), &rules, &mut Vec::new());
+        grid.step_consumers(&rules)
+    };
+    let kept = |grid: &PowerGrid| match (grid.node(light_pos), grid.node(gen_pos)) {
+        (Some(PowerNode::Consumer(c)), Some(PowerNode::Generator(g))) => (c.powered, c.stored_eu, g.fuel_eu, g.stored_eu),
+        _ => panic!(),
+    };
+    assert_eq!(step(&mut grid), vec![(light_pos, true)]);
+    let before = kept(&grid);
+    grid.hold(|_| true);
+    for _ in 0..50 {
+        assert!(step(&mut grid).is_empty());
+    }
+    assert_eq!(kept(&grid), before);
+    grid.hold(|c| c == [9, 9]);
+    step(&mut grid);
+    assert!(kept(&grid).2 < before.2, "burns again");
+}
+
+#[test]
 fn electric_freezer_replaces_ice_upkeep_when_powered() {
     let rules = Rules::default();
     let mut grid = PowerGrid::default();

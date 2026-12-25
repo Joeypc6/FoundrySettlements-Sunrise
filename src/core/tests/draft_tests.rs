@@ -190,6 +190,26 @@ fn drafting_follows_the_rank_rule() {
 }
 
 #[test]
+fn a_member_drafts_where_the_rule_trusts_members_or_anyone_less() {
+    let (mut camp, _) = camp(1);
+    let ranks = [Rank::Officer, Rank::Member, Rank::Friend, Rank::Visitor, Rank::Neutral, Rank::Hostile];
+    for (player, rank) in (30..).zip(ranks) {
+        camp.permissions.set_rank(player, rank);
+    }
+    for (rule, trusted) in [("owner", 0), ("officer", 1), ("member", 2), ("friend", 3), ("nonsense", 1)] {
+        camp.rt.rules.draft_permission_rank = rule.into();
+        assert!(camp.may_draft(OWNER, false), "{rule}");
+        for (i, rank) in ranks.into_iter().enumerate() {
+            assert_eq!(camp.may_draft(30 + i as u128, false), i < trusted, "{rank:?} under {rule}");
+        }
+    }
+    for rule in ["owner", "officer", "member", "friend"] {
+        assert!(camp.rt.rules.set("draft_permission_rank", rule).is_ok(), "{rule}");
+    }
+    assert!(camp.rt.rules.set("draft_permission_rank", "hostile").is_err());
+}
+
+#[test]
 fn going_down_ends_the_draft_and_the_downed_cannot_be_drafted() {
     let (mut camp, mut m) = camp(1);
     let id = camp.colonists[0].id;

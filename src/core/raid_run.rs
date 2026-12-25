@@ -125,7 +125,7 @@ fn bar(camp: &Camp, raid: &Active) -> Bar {
         (alive(raid) as f32 / raid.initial.max(1) as f32).min(1.0)
     };
     Bar {
-        key: (camp.center, raid.started),
+        key: (camp.center, raid.bar_id()),
         title: line!("raid.foundry_settlements.bar", "%s - %s", raid.culture.title(), direction(colony_heart(camp), from)),
         progress,
         players: receivers(camp),
@@ -306,7 +306,7 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
         blocks.append(&mut point.restore);
         ship_blocks.append(&mut point.ship_blocks);
     }
-    let (culture, initial, started) = (raid.culture, raid.initial, raid.started);
+    let (culture, initial, bar) = (raid.culture, raid.initial, raid.bar_id());
     let spawns: Vec<Pos> = raid.points.iter().map(|p| p.spawn).collect();
     super::mobs::illagers::ended(camp, culture);
     camp.raids.restore.append(&mut blocks);
@@ -315,7 +315,7 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
     } else {
         camp.raids.restore.append(&mut ship_blocks);
     }
-    w.raid_bar_remove((camp.center, started));
+    w.raid_bar_remove((camp.center, bar));
     if why == Ending::Peaceful {
         camp.rt.jail.notes.push(line!("message.foundry_settlements.raid_peace", "The raiders are gone: there are no raids on peaceful."));
     } else {

@@ -325,10 +325,8 @@ pub fn ticked(host: &mut HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
         return;
     }
 
-    // A settlement whose time stands still feeds nobody, so nobody gets hungry.
-    if matches!(flags.owner, Some(Owner::Colony(id)) if crate::engine::timing::colony_paused(id)) {
-        data.fed_at = now;
-        let _ = super::write(host, entity, &data);
+    // A settlement whose time stands still feeds nobody, so nobody gets hungry (`read` moved the clock along).
+    if matches!(data.owner, Some(Owner::Colony(id)) if crate::engine::timing::colony_paused(id) || !crate::engine::timing::known()) {
         return;
     }
 

@@ -241,6 +241,8 @@ fn an_operators_cap_stands_before_the_rule_and_is_saved() {
         c.set_cap(cap, Some(0));
         assert_eq!(c.cap_of(cap), cap.bounds().0);
     }
+    c.set_cap(Cap::Sieges, Some(3));
+    assert_eq!(c.cap_of(Cap::Sieges), 1, "one siege camp at a time, so on or off");
     assert_eq!(Cap::parse("cows"), None);
 }
 

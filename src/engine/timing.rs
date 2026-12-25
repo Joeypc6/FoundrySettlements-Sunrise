@@ -3,12 +3,9 @@
 //! The hooks read [`STILL`], published from the level tick, and never the camps' state.
 
 use super::state::State;
-use crate::core::Pos;
-use crate::core::claims::{chunk, within};
-use crate::core::event_scope::Ground;
 use crate::core::timing;
 use mod_api::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, RwLock};
 
 /// Ticks between two looks at who is online.
@@ -19,7 +16,8 @@ pub const EVERY: u64 = 20;
 struct Still {
     colonists: HashSet<i32>,
     colonies: HashSet<u32>,
-    grounds: Vec<Ground>,
+    /// All the ticks each settlement stood still, the running ones too (`SettlementClock::frozen`).
+    frozen: HashMap<u32, u64>,
 }
 
 static STILL: RwLock<Option<Arc<Still>>> = RwLock::new(None);
@@ -40,9 +38,14 @@ pub fn colony_paused(id: u32) -> bool {
     still().is_some_and(|s| s.colonies.contains(&id))
 }
 
-/// Whether `pos` is claimed by a settlement that stands still.
-pub fn ground_paused(pos: Pos) -> bool {
-    still().is_some_and(|s| s.grounds.iter().any(|g| within(g.heart, chunk(pos), g.radius)))
+/// Whether the camps have been looked at since the server started.
+pub fn known() -> bool {
+    still().is_some()
+}
+
+/// How long the settlement with this `colony_id` has stood still in all; `None` while that is not known.
+pub fn frozen(id: u32) -> Option<u64> {
+    still().and_then(|s| s.frozen.get(&id).copied())
 }
 
 fn publish(host: &dyn ServerHost, level: LevelRef, state: &State) {
@@ -50,7 +53,7 @@ fn publish(host: &dyn ServerHost, level: LevelRef, state: &State) {
     let next = Still {
         colonists: paused().flat_map(|c| &c.colonists).filter_map(|c| level.entity_by_uuid(host, EntityUuid(c.uuid))).map(|e| e.id().get() as i32).collect(),
         colonies: paused().map(|c| c.colony_id).collect(),
-        grounds: paused().map(Ground::of).collect(),
+        frozen: state.camps.iter().map(|c| (c.colony_id, c.clock.frozen)).collect(),
     };
     *STILL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(next));
 }
@@ -79,6 +82,7 @@ pub fn reset() {
 
 /// Test helper: the snapshot one still settlement leaves.
 #[cfg(test)]
-pub(crate) fn test_still(colonist: i32, colony: u32, ground: Ground) {
-    *STILL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Still { colonists: [colonist].into(), colonies: [colony].into(), grounds: vec![ground] }));
+pub(crate) fn test_still(colonist: i32, colony: u32, frozen: u64) {
+    *STILL.write().unwrap_or_else(|e| e.into_inner()) =
+        Some(Arc::new(Still { colonists: [colonist].into(), colonies: [colony].into(), frozen: [(colony, frozen)].into() }));
 }

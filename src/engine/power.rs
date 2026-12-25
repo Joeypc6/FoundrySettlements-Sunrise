@@ -499,6 +499,10 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         let _ = level.set_block_property(host, pos, "lit", if lit { "true" } else { "false" }, BlockUpdateFlags::CLIENTS);
     }
 
+    // A settlement whose time stands still burns no fuel and drains no battery.
+    let still: Vec<_> = state.camps.iter().filter(|c| c.clock.paused()).map(crate::core::event_scope::Ground::of).collect();
+    state.power.hold(|chunk| still.iter().any(|g| crate::core::claims::within(g.heart, chunk, g.radius)));
+
     state.power.begin_tick();
     if state.rules.power_rf_converter {
         pull_rf_for_converters(host, level, state);

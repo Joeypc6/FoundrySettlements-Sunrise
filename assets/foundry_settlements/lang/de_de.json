@@ -1741,7 +1741,7 @@
   "message.foundry_settlements.perf_paused": "%s Siedlungen stehen still: Niemand von dort ist online.",
   "message.foundry_settlements.cap_own": "%s: %s (für diese Siedlung festgelegt)",
   "message.foundry_settlements.cap_rule": "%s: %s (Serverregel)",
-  "message.foundry_settlements.cap_usage": "Grenzen sind turrets, raiders, sieges, threats, quests; das letzte Wort ist eine Zahl oder default.",
+  "message.foundry_settlements.cap_usage": "Grenzen sind turrets, raiders, sieges (0 oder 1), threats, quests; das letzte Wort ist eine Zahl oder default.",
   "message.foundry_settlements.cap_no_settlement": "Es gibt keine Siedlung %s.",
   "message.foundry_settlements.perm_bad_args": "Verwende /foundry perm <owner|officer|member|ally|visitor|neutral|hostile> <Aktion, z. B. place_blocks> <on|off>.",
   "message.foundry_settlements.perm_bad_state": "Das letzte Wort ist on oder off.",

@@ -571,6 +571,9 @@ pub struct Active {
     pub culture: Culture,
     pub faction: Option<u8>,
     pub started: u64,
+    /// The start tick its boss bar is named by, once a pause has moved `started` (0: it has not).
+    #[serde(skip_serializing_if = "super::animals::is_zero")]
+    pub bar: u64,
     pub nights_left: i8,
     pub phase: Phase,
     /// The rolled raider count.
@@ -593,6 +596,13 @@ pub struct Active {
     pub updated: u64,
     /// "Only %s raiders left" was said.
     pub few_said: bool,
+}
+
+impl Active {
+    /// What names its boss bar: the tick it began at, whatever pauses came after.
+    pub fn bar_id(&self) -> u64 {
+        if self.bar == 0 { self.started } else { self.bar }
+    }
 }
 
 /// A past raid.

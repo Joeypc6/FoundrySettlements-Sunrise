@@ -210,6 +210,8 @@ pub mod scheduler;
 pub mod event_scope;
 #[cfg(test)]
 mod scale_tests;
+#[cfg(test)]
+mod pause_tests;
 pub mod poison;
 pub mod power;
 pub mod pvp;

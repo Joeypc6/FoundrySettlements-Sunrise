@@ -1755,7 +1755,7 @@
   "message.foundry_settlements.perf_paused": "%s yerleşim duruyor: halkından kimse çevrimiçi değil.",
   "message.foundry_settlements.cap_own": "%s: %s (bu yerleşim için ayarlandı)",
   "message.foundry_settlements.cap_rule": "%s: %s (sunucu kuralı)",
-  "message.foundry_settlements.cap_usage": "Sınırlar turrets, raiders, sieges, threats, quests; son sözcük bir sayı ya da default.",
+  "message.foundry_settlements.cap_usage": "Sınırlar turrets, raiders, sieges (0 ya da 1), threats, quests; son sözcük bir sayı ya da default.",
   "message.foundry_settlements.cap_no_settlement": "%s adında bir yerleşim yok.",
   "message.foundry_settlements.perm_bad_args": "Kullanım: /foundry perm <owner|officer|member|ally|visitor|neutral|hostile> <action, e.g. place_blocks> <on|off>.",
   "message.foundry_settlements.perm_bad_state": "Son sözcük on veya off olmalı.",

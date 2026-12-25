@@ -8,7 +8,8 @@
 //!   [`Camp::tick_paused`] moves every saved deadline along with the game time, so nothing has run out by the
 //!   time they are back.
 
-use super::camp::{Camp, HUNGRY, REST_PER_TICK, TIRE_PER_TICK};
+use super::camp::{Camp, Colonist, HUNGRY, REST_PER_TICK, TIRE_PER_TICK};
+use super::corpses::Corpse;
 use super::events::{EventState, Rescue, Role};
 use super::rules::Rules;
 use super::schedule::{HourKind, hour_of};
@@ -90,16 +91,16 @@ impl SettlementClock {
 }
 
 /// Moves deadlines `by` ticks later. 0 stands for "never" and stays.
-struct Shift(u64);
+pub(super) struct Shift(pub(super) u64);
 
 impl Shift {
-    fn at(&self, t: &mut u64) {
+    pub(super) fn at(&self, t: &mut u64) {
         if *t != 0 {
             *t = t.saturating_add(self.0);
         }
     }
 
-    fn all<'a>(&self, stamps: impl IntoIterator<Item = &'a mut u64>) {
+    pub(super) fn all<'a>(&self, stamps: impl IntoIterator<Item = &'a mut u64>) {
         stamps.into_iter().for_each(|t| self.at(t));
     }
 }
@@ -167,38 +168,41 @@ impl Camp {
     }
 
     /// Everything that runs out, falls due or grows with time, `by` ticks later. History, the days a daily roll
-    /// was made and the PvP cooldowns between real players keep the time they had.
+    /// was made and the PvP cooldowns between real players keep the time they had. `pause_tests`
+    /// checks every stamp of a full save: a new one belongs here, or in the list of history there.
     fn shift_deadlines(&mut self, by: u64) {
         let s = Shift(by);
         for c in &mut self.colonists {
-            s.at(&mut c.last_slept);
-            s.all([&mut c.bitten, &mut c.child_until].into_iter().flatten());
-            s.all(c.poison.iter_mut().map(|p| &mut p.start));
-            s.all(c.burning.iter_mut().map(|b| &mut b.next));
-            s.all(c.leaving.iter_mut().map(|l| &mut l.since));
-            s.all(c.prisoner.iter_mut().map(|p| &mut p.guilty_until));
-            s.all(c.sleeper.iter_mut().map(|x| &mut x.due));
-            s.all(c.body.heart_attack.iter_mut().flat_map(|h| [&mut h.until, &mut h.seen]));
-            s.all(c.meal_log.sick.iter_mut().map(|x| &mut x.1));
-            s.all(c.thoughts.list.iter_mut().map(|t| &mut t.until));
-            s.all(c.thoughts.dull.iter_mut().flat_map(|d| [&mut d.since, &mut d.last]));
-            s.all([&mut c.exposure.last, &mut c.room_mood.last, &mut c.mind.last_check]);
-            s.all(c.room_mood.slept.iter_mut().map(|x| &mut x.1.until));
-            s.all([&mut c.room_mood.dined, &mut c.room_mood.relaxed].into_iter().flatten().map(|t| &mut t.until));
-            s.all(c.mind.under_since.iter_mut().chain(&mut c.mind.orders));
-            s.all(c.mind.active.iter_mut().flat_map(|a| [&mut a.started, &mut a.until, &mut a.next]));
-            s.all(c.mind.buffs.iter_mut().map(|b| &mut b.until));
+            shift_colonist(c, &s);
         }
+        // Whole days only, so the ticks left over count towards the next one.
+        let days = self.clock.frozen / MC_DAY - self.clock.frozen.saturating_sub(by) / MC_DAY;
+        Shift(days).all(self.social.couples.iter_mut().map(|c| &mut c.since));
         s.at(&mut self.last_visit);
         s.all(self.visitor.iter_mut().map(|v| &mut v.arrived));
         s.all(self.guilt.iter_mut().map(|g| &mut g.1));
         s.all(self.needs.since.values_mut());
         s.all(self.roosts.iter_mut().map(|r| &mut r.1));
-        s.all(self.corpses.iter_mut().map(|c| &mut c.last));
+        // The dead: a memorial finds its body by the hour of death, so all of them move together.
+        let bagged = self.bagged.iter_mut().map(|b| {
+            s.at(&mut b.seen);
+            &mut b.corpse
+        });
+        let buried = self.burials.iter_mut().filter_map(|b| {
+            s.all([&mut b.died, &mut b.buried]);
+            b.body.as_deref_mut()
+        });
+        let risen = self.risen.iter_mut().map(|r| &mut r.corpse);
+        self.corpses.iter_mut().chain(bagged).chain(buried).chain(risen).for_each(|c| shift_corpse(c, &s));
+        s.all(self.memorials.iter_mut().flat_map(|m| [&mut m.died].into_iter().chain(&mut m.revived)));
+        s.all(self.asks.seen.values_mut());
+        s.all(self.pending_drops.iter_mut().map(|p| &mut p.next_try));
         s.all(self.jail_save.transit.iter_mut().map(|t| &mut t.since));
         s.all(self.kidnapped.iter_mut().map(|k| &mut k.info.since));
+        self.kidnapped.iter_mut().map(|k| &mut k.colonist).chain(self.infected.iter_mut().map(|i| &mut i.colonist)).for_each(|c| shift_colonist(c, &s));
+        s.all(self.escape_repairs.values_mut().flat_map(|r| [&mut r.since].into_iter().chain(&mut r.paused_at)));
         for b in &mut self.ledger.boxes {
-            s.all([&mut b.last, &mut b.seen]);
+            s.all([&mut b.last, &mut b.seen, &mut b.roof_checked].into_iter().chain(&mut b.complained));
             s.all(b.lots.values_mut().flatten().map(|l| &mut l.born));
         }
         // What the colonists asked for and were promised.
@@ -206,19 +210,37 @@ impl Camp {
         s.all(self.asks.promises.iter_mut().flat_map(|p| [&mut p.made, &mut p.due]));
         s.all(self.asks.last.values_mut().chain(&mut self.asks.last_any).chain(&mut self.asks.direction_ended));
         s.all(self.asks.direction.iter_mut().flat_map(|d| [&mut d.started, &mut d.until]));
+        // Work, stores and the questions about them.
+        s.all(self.modules.board.stamps());
+        s.all(self.modules.decor.asks.values_mut().map(|a| &mut a.expires).chain(self.modules.decor.next_ask.values_mut()));
+        s.all([&mut self.wood.asked_inside, &mut self.wood.asked_outside, &mut self.mining.asked_at, &mut self.freezer.complaint].into_iter().flatten());
+        s.all(self.heating.coolers.iter_mut().map(|c| &mut c.2).chain(self.heating.active.values_mut()));
+        s.at(&mut self.research.last_unit);
+        s.all(self.research.active.iter_mut().map(|r| &mut r.started));
+        s.all(self.machine_runs.iter_mut().map(|m| &mut m.since));
+        s.all(self.mine_sites.iter_mut().map(|m| &mut m.revisit));
+        s.all(self.factions.list.iter_mut().flat_map(|f| &mut f.last_call));
         // Fire, animals, insects.
         s.all(self.fires.fires.iter_mut().map(|f| &mut f.next));
         s.all(self.fires.foamed.iter_mut().map(|f| &mut f.1).chain(&mut self.fires.rained));
+        // The herd's rows go along; an animal in the world catches up by its own checkpoint.
         for a in &mut self.herd {
-            s.all([&mut a.data.down_until, &mut a.data.fed_at, &mut a.data.decay_at, &mut a.data.next_tame, &mut a.data.next_train]);
-            s.all(&mut a.data.next_product);
+            a.data.shift(&s);
+            a.data.frozen_seen = self.clock.frozen;
         }
+        s.all(self.leads.iter_mut().flat_map(|l| l.stamps()));
+        s.all([&mut self.pets.stray_rolled, &mut self.pets.parrot_warned].into_iter().flatten());
+        s.all(self.illagers.patrol.values_mut());
         s.all(self.cures.iter_mut().map(|c| &mut c.started));
         s.all([&mut self.infest.last_outbreak, &mut self.infest.last_mining, &mut self.illagers.quiet_until, &mut self.mob_events.next_at]);
         s.all(self.mob_events.last.values_mut());
         s.all(self.mob_events.active.iter_mut().flat_map(|m| [&mut m.started, &mut m.until]));
         // The raid: its start also names it in the other two records.
-        s.all(self.raids.active.iter_mut().flat_map(|r| [&mut r.started, &mut r.updated]));
+        s.all(self.raids.active.iter_mut().flat_map(|r| {
+            // Its bar keeps the name it was put up with.
+            r.bar = r.bar_id();
+            [&mut r.started, &mut r.updated]
+        }));
         s.all([&mut self.raid_ai.fates.raid, &mut self.raid_ai.fire.raid].into_iter().flatten());
         s.all(self.raid_ai.groups.iter_mut().map(|g| &mut g.started));
         s.all(self.raid_ai.fates.downed.iter_mut().map(|d| &mut d.since));
@@ -280,6 +302,41 @@ impl Camp {
         if let Some(planned) = &mut self.trade.events.planned {
             nearer(&mut planned.at);
         }
+    }
+}
+
+/// The clocks of one person, alive, dead or taken.
+fn shift_colonist(c: &mut Colonist, s: &Shift) {
+    s.at(&mut c.joined);
+    s.at(&mut c.last_slept);
+    s.all([&mut c.bitten, &mut c.child_until].into_iter().flatten());
+    s.all(c.poison.iter_mut().map(|p| &mut p.start));
+    s.all(c.burning.iter_mut().map(|b| &mut b.next));
+    s.all(c.leaving.iter_mut().map(|l| &mut l.since));
+    s.all(c.prisoner.iter_mut().map(|p| &mut p.guilty_until));
+    s.all(c.sleeper.iter_mut().map(|x| &mut x.due));
+    s.all(c.body.heart_attack.iter_mut().flat_map(|h| [&mut h.until, &mut h.seen]));
+    s.all(c.meal_log.sick.iter_mut().map(|x| &mut x.1));
+    s.all(c.thoughts.list.iter_mut().map(|t| &mut t.until));
+    s.all(c.thoughts.dull.iter_mut().flat_map(|d| [&mut d.since, &mut d.last]));
+    s.all([&mut c.exposure.last, &mut c.room_mood.last, &mut c.mind.last_check]);
+    s.all(c.room_mood.slept.iter_mut().map(|x| &mut x.1.until));
+    s.all([&mut c.room_mood.dined, &mut c.room_mood.relaxed].into_iter().flatten().map(|t| &mut t.until));
+    s.all(c.mind.under_since.iter_mut().chain(&mut c.mind.orders));
+    s.all(c.mind.active.iter_mut().flat_map(|a| [&mut a.started, &mut a.until, &mut a.next]));
+    s.all(c.mind.buffs.iter_mut().map(|b| &mut b.until));
+    s.all(c.hand.iter_mut().map(|h| &mut h.stamp));
+    s.all(c.memory.recent.iter_mut().map(|e| &mut e.time));
+    s.all(c.duty.iter_mut().flat_map(|d| d.stamps()));
+    s.at(&mut c.recreation.last_mischief);
+    s.all(c.recreation.session.iter_mut().flat_map(|x| [&mut x.started, &mut x.until].into_iter().chain(&mut x.playing_since)));
+}
+
+/// A body rots, rises and is remembered by the same clock.
+fn shift_corpse(c: &mut Corpse, s: &Shift) {
+    s.all([&mut c.died, &mut c.last]);
+    if let Some(dead) = &mut c.snapshot {
+        shift_colonist(&mut dead.colonist, s);
     }
 }
 

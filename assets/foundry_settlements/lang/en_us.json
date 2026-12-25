@@ -1741,7 +1741,7 @@
   "message.foundry_settlements.perf_paused": "%s settlements stand still: none of their people are online.",
   "message.foundry_settlements.cap_own": "%s: %s (set for this settlement)",
   "message.foundry_settlements.cap_rule": "%s: %s (server rule)",
-  "message.foundry_settlements.cap_usage": "Caps are turrets, raiders, sieges, threats, quests; the last word is a number or default.",
+  "message.foundry_settlements.cap_usage": "Caps are turrets, raiders, sieges (0 or 1), threats, quests; the last word is a number or default.",
   "message.foundry_settlements.cap_no_settlement": "There is no settlement %s.",
   "message.foundry_settlements.perm_bad_args": "Use /foundry perm <owner|officer|member|ally|visitor|neutral|hostile> <action, e.g. place_blocks> <on|off>.",
   "message.foundry_settlements.perm_bad_state": "The last word is on or off.",

@@ -746,6 +746,9 @@ pub struct PowerGrid {
     /// Loaded chunks a power storm has cut off: nothing in them ticks.
     #[serde(skip)]
     dark_chunks: BTreeSet<[i32; 2]>,
+    /// Loaded chunks of settlements whose time stands still: nothing in them ticks, and nothing goes dark.
+    #[serde(skip)]
+    still_chunks: BTreeSet<[i32; 2]>,
     #[serde(skip)]
     networks: Vec<PowerNetwork>,
     #[serde(skip)]
@@ -787,7 +790,7 @@ impl PowerGrid {
 
     pub fn is_pos_loaded(&self, pos: Pos) -> bool {
         let chunk = chunk_of(pos);
-        self.loaded_chunks.contains(&chunk) && !self.dark_chunks.contains(&chunk)
+        self.loaded_chunks.contains(&chunk) && !self.dark_chunks.contains(&chunk) && !self.still_chunks.contains(&chunk)
     }
 
     pub fn loaded_chunk_count(&self) -> usize {
@@ -1435,9 +1438,10 @@ impl PowerGrid {
     pub fn step_consumers(&mut self, rules: &Rules) -> Vec<(Pos, bool)> {
         let mut light_changes = Vec::new();
         let shed_set = if rules.power_enabled && rules.power_brownout { self.compute_brownout_shed(rules) } else { BTreeSet::new() };
-        let (loaded, dark) = (&self.loaded_chunks, &self.dark_chunks);
+        let (loaded, dark, still) = (&self.loaded_chunks, &self.dark_chunks, &self.still_chunks);
         for (&pos, node) in &mut self.nodes {
-            if !loaded.contains(&chunk_of(pos)) || dark.contains(&chunk_of(pos)) {
+            let chunk = chunk_of(pos);
+            if !loaded.contains(&chunk) || dark.contains(&chunk) || still.contains(&chunk) {
                 continue;
             }
             let PowerNode::Consumer(c) = node else { continue };
@@ -1494,6 +1498,15 @@ impl PowerGrid {
             c.working = false;
         }
         light_changes
+    }
+
+    /// Halts the machines in the chunks `still` names, as they are: no fuel burns, no battery drains, no lamp goes out.
+    pub fn hold(&mut self, still: impl Fn([i32; 2]) -> bool) {
+        let chunks: BTreeSet<[i32; 2]> = self.loaded_chunks.iter().copied().filter(|c| still(*c)).collect();
+        if chunks != self.still_chunks {
+            self.still_chunks = chunks;
+            self.dirty = true;
+        }
     }
 
     fn compute_brownout_shed(&self, rules: &Rules) -> BTreeSet<Pos> {

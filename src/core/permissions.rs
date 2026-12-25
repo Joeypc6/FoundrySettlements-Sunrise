@@ -33,6 +33,12 @@ impl Rank {
         self as usize
     }
 
+    /// Whether this rank is trusted as much as `least`. The ids say nothing about that.
+    pub fn at_least(self, least: Rank) -> bool {
+        let place = |rank| Rank::SHOWN.iter().position(|r| *r == rank);
+        place(self) <= place(least)
+    }
+
     pub fn from_id(i: usize) -> Option<Rank> {
         Rank::ALL.get(i).copied()
     }

@@ -30,7 +30,7 @@ pub mod window;
 
 use crate::core::animals::data::AnimalDef;
 use crate::core::animals::mobrules::MobRule;
-use crate::core::animals::{self, AnimalData, Note};
+use crate::core::animals::{self, AnimalData, Note, Owner};
 use crate::core::events::{is_wild_animal_spawn, wildlife_roll, wildlife_spawn_kept};
 use crate::engine::state::State;
 use mod_api::*;
@@ -221,18 +221,34 @@ pub fn food_value(host: &dyn Host, item: &str) -> Option<f32> {
     map_value(host, "minecraft:item", item, FOOD_MAP)
 }
 
-/// The animal's saved data. S0.
+/// The animal's saved data, its clocks past any time its settlement stood still (loaded or not). S0.
 pub fn read(host: &mut dyn ServerHost, animal: EntityRef) -> Option<AnimalData> {
     let saved = SAVED.get()?;
     let data = saved.get_existing(host, Holder::Entity(animal.id().get()), |v| v.cloned()).ok()??;
     let Some(Tag::ByteArray(bytes)) = data.get(&JavaString::from("json")) else { return None };
-    ::serde_json::from_slice(bytes).map_err(|e| log::error!("an animal's saved data can't be read: {e}")).ok()
+    let mut data: AnimalData = ::serde_json::from_slice(bytes).map_err(|e| log::error!("an animal's saved data can't be read: {e}")).ok()?;
+    if let Some(frozen) = frozen_for(&data) {
+        data.thaw(frozen);
+    }
+    Some(data)
 }
 
-/// S0.
+/// How long the animal's settlement has stood still; `None` for nobody's animal and while that is not known.
+fn frozen_for(data: &AnimalData) -> Option<u64> {
+    match data.owner {
+        Some(Owner::Colony(id)) => crate::engine::timing::frozen(id),
+        _ => None,
+    }
+}
+
+/// Saves the data as of now: with its settlement's time, whoever had the animal before. S0.
 pub fn write(host: &mut dyn ServerHost, animal: EntityRef, data: &AnimalData) -> bool {
     let Some(saved) = SAVED.get() else { return false };
-    let Ok(bytes) = ::serde_json::to_vec(data) else { return false };
+    let seen = match data.owner {
+        Some(Owner::Colony(_)) => frozen_for(data).unwrap_or(data.frozen_seen),
+        _ => 0,
+    };
+    let Ok(bytes) = ::serde_json::to_vec(&AnimalData { frozen_seen: seen, ..data.clone() }) else { return false };
     let mut out = Compound::new();
     out.insert(JavaString::from("json"), Tag::ByteArray(bytes));
     saved.set(host, Holder::Entity(animal.id().get()), out).is_ok()
