@@ -144,6 +144,10 @@ if ($part -eq 'roads') {
         Ctl wait 2 | Out-Null
         Evidence-Shot '124-workshop'
 
+        # The workshop's walls take oak logs, so the builder would use the lumberjack's before they are counted.
+        if ($reply -notmatch 'Order #(\d+)') { throw "No order number: $reply" }
+        Say "foundry order $($Matches[1]) cancel" | Out-Null
+
         # 7: a tree for a lumberjack whose hut has a terminal.
         $joined = Say 'foundry recruit'
         if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
