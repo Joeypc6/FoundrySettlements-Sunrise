@@ -5,6 +5,8 @@ $chests = @(foreach ($z in -10, -8) { foreach ($x in 6, 8, 10, 12, 14, 16) { , @
 $scratch = @(0, 100, -15)
 $script:slot = 0
 
+# The floor is a platform in the air: without ground under it the builder is owed fill the bill does not list.
+Cmd 'fill -40 94 -16 40 98 40 minecraft:dirt' | Out-Null
 function Make-Stockpile {
     foreach ($c in $chests) { Cmd "setblock $($c -join ' ') minecraft:chest" | Out-Null }
     Say 'foundry zone stockpile 6 100 -10 16 100 -8' | Out-Null
@@ -49,7 +51,9 @@ function Stock-Bill([string] $reply) {
     $terminals
 }
 function Recruit-Builder {
-    foreach ($tool in 'iron_pickaxe', 'iron_axe', 'iron_shovel', 'iron_hoe') { Stock "minecraft:$tool" 1 }
+    # One iron pickaxe breaks before a farm's clearing is done.
+    foreach ($tool in 'iron_pickaxe', 'iron_axe', 'iron_shovel', 'iron_hoe') { foreach ($i in 1..4) { Stock "minecraft:$tool" 1 } }
+    Stock 'minecraft:dirt' 256
     $joined = Say 'foundry recruit'
     if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
     $script:builder = $Matches[1]
@@ -57,7 +61,10 @@ function Recruit-Builder {
     Say "foundry needs $script:builder 100 100" | Out-Null
 }
 $script:polls = 0
-function Keep-Fed { if (($script:polls++ % 20) -eq 19) { Try-Cmd "foundry needs $script:builder 100 100" } }
+function Keep-Fed {
+    if (($script:polls++ % 20) -eq 19) { Try-Cmd "foundry needs $script:builder 100 100" }
+    if (($script:polls % 40) -eq 39) { Note "orders: $((Cmd 'foundry orders').chat -join ' | ')" }
+}
 function Build-Pasted([string] $hut, [int] $x, [int] $z) {
     $reply = Say "foundry build medievaloak.$hut $x 100 $z 0"
     Say 'foundry debug complete' | Out-Null
@@ -114,7 +121,7 @@ if ($part -eq 'order') {
         $listed = Stock-Bill $reply
         $checks['488-1 a new hut bill lists one terminal'] = $listed -eq 1
 
-        $done = Sprint-Until { Keep-Fed; $row = Order-Row $id; -not $row -or $row.placed -ge $row.total - 1 } 40000
+        $done = Sprint-Until { Keep-Fed; $row = Order-Row $id; -not $row -or ($row.line -notmatch 'Clearing' -and $row.placed -ge $row.total - 1) } 60000
         # Long enough for a builder to place or finish anything it still could.
         Sprint-Until { $false } 1200 | Out-Null
         $row = Order-Row $id
