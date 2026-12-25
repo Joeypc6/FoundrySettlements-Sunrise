@@ -30,18 +30,28 @@ function View([string] $label, $cx, $cy, $cz, $x, $y, $z) {
     Ctl wait 6 | Out-Null
     Evidence-Shot "look-$label"
 }
-# Both from the side with the vanilla one in front, then each alone from its left and from behind and above on the right.
-# With -low also from just above the ground, to judge the height of a lying body.
+# Both from the side with the vanilla one in front, then each alone. Lying bodies (-low): also from just above the
+# ground and the leg side. Marks: left, right, front, rear and straight above, so none on a far side is missed.
 function Look([string] $label, [switch] $low) {
     $d = $wide[$kindOf['t_mod']]; $h = 100 + $mid[$kindOf['t_mod']]
     View "$label-side" (-0.1 * $d) ($h + 0.12 * $d) (-$d) (-0.1 * $d) ($h - 0.3) 0
-    if ($low) { View "$label-low" (-0.1 * $d) 100.35 (-$d) (-0.1 * $d) 100.8 0 }
-    # A skeleton's legs point to the far side.
-    if ($low) { View "$label-legs" (-0.1 * $d) ($h + 0.3 * $d) (0.85 * $d) (-0.1 * $d) 100.5 0 }
+    if ($low) {
+        View "$label-low" (-0.1 * $d) 100.35 (-$d) (-0.1 * $d) 100.8 0
+        # A skeleton's legs point to the far side.
+        View "$label-legs" (-0.1 * $d) ($h + 0.3 * $d) (0.85 * $d) (-0.1 * $d) 100.5 0
+    }
     foreach ($t in 't_mod', 't_van') {
         $x, $z = $at[$t]; $h = 100 + $mid[$kindOf[$t]]; $d = $far[$kindOf[$t]]; $who = $t.Substring(2)
-        View "$label-$who-left" ($x + 0.2 * $d) ($h + 0.2 * $d) ($z - 0.96 * $d) $x $h $z
-        View "$label-$who-back" ($x - 0.55 * $d) ($h + 0.6 * $d) ($z + 0.58 * $d) $x $h $z
+        $poses = @(@('left', ($x + 0.2 * $d), ($h + 0.2 * $d), ($z - 0.96 * $d)), @('right', ($x + 0.2 * $d), ($h + 0.2 * $d), ($z + 0.96 * $d)))
+        if (-not $low) {
+            $poses += , @('front', ($x + $d), ($h + 0.2 * $d), ($z + 0.01))
+            $poses += , @('rear', ($x - $d), ($h + 0.2 * $d), ($z + 0.01))
+            $poses += , @('top', ($x + 0.05), ($h + $d), ($z + 0.01))
+        }
+        foreach ($pose in $poses) {
+            $view, $cx, $cy, $cz = $pose
+            View "$label-$who-$view" $cx $cy $cz $x $h $z
+        }
     }
 }
 # The debug commands act on the nearest mob, so the player stands right behind the one meant.
@@ -68,16 +78,21 @@ function Effects([string] $name, [string] $mod, [string] $van, [string] $modLeg,
     Look "$name-1-healthy"
     At 't_mod' 'foundry debug wound mob cut torso'; At 't_van' 'foundry debug wound mob cut torso'
     At 't_mod' 'foundry debug wound mob deep_cut head'; At 't_van' 'foundry debug wound mob deep_cut head'
+    At 't_mod' 'foundry debug wound show'; At 't_van' 'foundry debug wound show'
     Look "$name-2-cut"
     Pair $mod $van
     At 't_mod' 'foundry debug wound mob burn torso'; At 't_van' 'foundry debug wound mob burn torso'
+    At 't_mod' 'foundry debug wound show'; At 't_van' 'foundry debug wound show'
     Look "$name-3-burn"
     Pair $mod $van
     At 't_mod' "foundry debug wound mob bleed $modLeg"; At 't_van' "foundry debug wound mob bleed $vanLeg"
     At 't_mod' 'foundry debug wound show'; At 't_van' 'foundry debug wound show'
     Look "$name-4-bleed"
+    # A bandage is drawn over an open wound only, so the torso gets one first.
+    At 't_mod' 'foundry debug wound mob cut torso'; At 't_van' 'foundry debug wound mob cut torso'
     At 't_mod' 'foundry debug wound mob bandage torso'; At 't_van' 'foundry debug wound mob bandage torso'
     At 't_mod' "foundry debug wound mob bandage $modLeg"; At 't_van' "foundry debug wound mob bandage $vanLeg"
+    At 't_mod' 'foundry debug wound show'; At 't_van' 'foundry debug wound show'
     Look "$name-5-bandage"
     At 't_mod' 'foundry animal down'; At 't_van' 'foundry animal down'
     Ctl wait 40 | Out-Null
