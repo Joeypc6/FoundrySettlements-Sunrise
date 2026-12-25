@@ -846,7 +846,7 @@ fn body_hits(host: &mut dyn ServerHost, state: &mut State, now: u64, settings: &
         });
         let mut data = super::read(host, entity).unwrap_or_default();
         if data.body.is_none() {
-            data.body = crate::engine::health::creature_body(&*host, entity, &kind, stage);
+            data.body = crate::engine::health::creature_body(&*host, &kind, stage);
         }
         let Some(body) = data.body.as_mut() else { continue };
         let seed = now ^ (u64::from(id) << 13) ^ ROLL_SEQ.fetch_add(1, Ordering::Relaxed);

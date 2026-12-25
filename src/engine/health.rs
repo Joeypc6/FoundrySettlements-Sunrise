@@ -49,20 +49,82 @@ fn data() -> Arc<HealthData> {
     Arc::clone(&DATA.read().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// The full health of types without an attribute row, read off the first one met.
-static MET: RwLock<BTreeMap<String, f32>> = RwLock::new(BTreeMap::new());
+/// How many ordinary mobs of a type are asked for their health.
+const ASKED: usize = 9;
+
+/// The full health of the mobs met of a type without an attribute row.
+#[derive(Default)]
+struct Met {
+    /// Grown ones without a name of their own, each once.
+    usual: Vec<(u128, f32)>,
+    /// The first of the others: a baby or a named one can have any health.
+    other: Option<f32>,
+}
+
+impl Met {
+    /// The middle one, so an odd mob does not speak for its type once others are met.
+    fn health(&self) -> Option<f32> {
+        let mut all: Vec<f32> = self.usual.iter().map(|m| m.1).collect();
+        all.sort_by(f32::total_cmp);
+        all.get(all.len().checked_sub(1)? / 2).copied()
+    }
+}
+
+static MET: RwLock<BTreeMap<String, Met>> = RwLock::new(BTreeMap::new());
 
 fn row_health(host: &dyn Host, entity: &str) -> Option<f32> {
     host.entity_type_default_attribute(entity, "minecraft:max_health").map(|v| v as f32)
 }
 
-fn met_health(entity: &str) -> Option<f32> {
-    MET.read().unwrap_or_else(|e| e.into_inner()).get(entity).copied()
+/// What ordinary mobs of the type told; `None` until one is met.
+pub(super) fn learnt_health(entity: &str) -> Option<f32> {
+    MET.read().unwrap_or_else(|e| e.into_inner()).get(entity)?.health()
 }
 
-fn meet(entity: &str, health: Option<f32>) {
-    if let Some(health) = health.filter(|h| h.is_finite() && *h > 0.0) {
-        MET.write().unwrap_or_else(|e| e.into_inner()).entry(entity.to_owned()).or_insert(health);
+/// As [`learnt_health`], from a baby or a named one while no other is met.
+fn met_health(entity: &str) -> Option<f32> {
+    let met = MET.read().unwrap_or_else(|e| e.into_inner());
+    met.get(entity).and_then(|m| m.health().or(m.other))
+}
+
+/// The health of a type by its attribute row or by the mobs met, never a guess.
+pub fn known_health(host: &dyn Host, entity: &str) -> Option<f32> {
+    row_health(host, entity).or_else(|| learnt_health(entity))
+}
+
+/// Notes the health of the mob `who`; true when that changed what is learnt of its type.
+pub(super) fn note_met(entity: &str, who: u128, health: f32, usual: bool) -> bool {
+    if !health.is_finite() || health <= 0.0 {
+        return false;
+    }
+    let mut all = MET.write().unwrap_or_else(|e| e.into_inner());
+    let met = all.entry(entity.to_owned()).or_default();
+    let before = met.health();
+    if !usual {
+        met.other.get_or_insert(health);
+    } else if met.usual.len() < ASKED && met.usual.iter().all(|m| m.0 != who) {
+        met.usual.push((who, health));
+    }
+    before != met.health()
+}
+
+/// A mob joins a level: learns the health of a mod's type that has no attribute row.
+pub fn meet(host: &mut dyn ServerHost, mob: EntityRef, entity: &str) {
+    if !crate::core::animals::data::is_mod_kind(entity) || row_health(&*host, entity).is_some() {
+        return;
+    }
+    if MET.read().unwrap_or_else(|e| e.into_inner()).get(entity).is_some_and(|m| m.usual.len() >= ASKED) {
+        return;
+    }
+    let Some(living) = host.living(mob) else { return };
+    let base = living.attribute_base(&*host, "minecraft:max_health").map(|v| v as f32);
+    let health = base.or_else(|| living.max_health(&*host));
+    let usual = living.baby(&*host) != Some(true) && !matches!(mob.custom_name(&*host), Ok(Some(_)));
+    let (Some(health), Some(who)) = (health, mob.uuid(host)) else { return };
+    if note_met(entity, who, health, usual) {
+        // Both were filled without this health.
+        REPORTED.lock().unwrap_or_else(|e| e.into_inner()).remove(entity);
+        super::filth::forget_species();
     }
 }
 
@@ -117,12 +179,7 @@ pub fn corpse_hp(host: &dyn Host, entity: &str, stage: Stage) -> Option<f32> {
     Some(resolve(&data(), host, entity)?.corpse_hp(stage))
 }
 
-/// The whole body of `mob`, which is of the type `entity`.
-pub fn creature_body(host: &dyn Host, mob: EntityRef, entity: &str, stage: Stage) -> Option<CreatureBody> {
-    if met_health(entity).is_none() && row_health(host, entity).is_none() {
-        let base = |l: LivingRef| l.attribute_base(host, "minecraft:max_health").map(|v| v as f32).or_else(|| l.max_health(host));
-        meet(entity, host.living(mob).and_then(base));
-    }
+pub fn creature_body(host: &dyn Host, entity: &str, stage: Stage) -> Option<CreatureBody> {
     Some(CreatureBody::from_creature(&resolve(&data(), host, entity)?, stage))
 }
 
@@ -218,10 +275,14 @@ mod tests {
             Some(body.health_scale)
         };
         assert_eq!(scale(), Some(1.0));
-        for health in [None, Some(f32::NAN), Some(0.0), Some(8.0), Some(30.0)] {
-            meet(kind, health);
+        for health in [f32::NAN, 0.0] {
+            assert!(!note_met(kind, 1, health, true));
         }
-        assert_eq!(scale(), Some(0.4), "the first one met tells");
+        assert_eq!(scale(), Some(1.0));
+        assert!(!note_met(kind, 2, 30.0, false));
+        assert_eq!(scale(), Some(1.5), "a baby or a named one tells while no other is met");
+        assert!(note_met(kind, 3, 8.0, true));
+        assert_eq!(scale(), Some(0.4));
     }
 
     #[test]

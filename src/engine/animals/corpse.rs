@@ -280,7 +280,7 @@ fn make_corpse(host: &mut dyn ServerHost, entity: EntityRef, kind: &str, damage_
     let max_hp = crate::engine::health::corpse_hp(&*host, kind, life_stage).unwrap_or(body::DEFAULT_CORPSE_HP);
     let mechanical = crate::engine::health::is_mechanical(&*host, kind);
     if data.body.is_none() {
-        data.body = crate::engine::health::creature_body(&*host, entity, kind, life_stage);
+        data.body = crate::engine::health::creature_body(&*host, kind, life_stage);
     }
     let missing = data.body.as_ref().map_or(0.0, |b| b.missing_fraction());
     let mut corpse = body::fresh_with(now, burnt, max_hp, mechanical, missing);
@@ -494,7 +494,7 @@ fn ensure_corpse_hp(host: &dyn Host, entity: EntityRef, data: &mut crate::core::
     let max_hp = crate::engine::health::corpse_hp(host, &kind, life_stage).unwrap_or(body::DEFAULT_CORPSE_HP);
     let mechanical = crate::engine::health::is_mechanical(host, &kind);
     if data.body.is_none() {
-        data.body = crate::engine::health::creature_body(host, entity, &kind, life_stage);
+        data.body = crate::engine::health::creature_body(host, &kind, life_stage);
     }
     corpse.max_hp = max_hp;
     corpse.hp = max_hp;
