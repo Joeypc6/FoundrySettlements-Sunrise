@@ -160,6 +160,8 @@ fn rich_fixture() -> (Camp, Live, Vec<Screen>) {
         Screen::Activity,
         Screen::Trade,
         Screen::Bench,
+        Screen::Bills(None),
+        Screen::BillAdd(crate::core::bills::Bench::Craft),
         Screen::Operations(worker),
         Screen::Prison,
         Screen::Arrest,

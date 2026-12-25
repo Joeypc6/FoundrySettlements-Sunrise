@@ -4,6 +4,7 @@
 use super::lang::{lit, text};
 use crate::{tr, trx};
 use super::state::{State, with_state};
+use super::bill_commands;
 use super::{COLONIST, DIMENSION, camp_of, named, world};
 use crate::core::blueprint::Blueprint;
 use crate::core::permissions::{Action, Rank};
@@ -141,6 +142,11 @@ pub(super) fn int(cmd: &CommandInvocation, name: &str) -> Option<i32> {
         CommandArgumentValue::Integer(i) => Some(*i),
         _ => None,
     }
+}
+
+/// A whole number the command's own bounds keep from being negative.
+fn number(cmd: &CommandInvocation, name: &str) -> u32 {
+    int(cmd, name).unwrap_or(0).max(0) as u32
 }
 
 fn parse_uuid(value: &str) -> Option<u128> {
@@ -3558,6 +3564,20 @@ pub fn all() -> Vec<CommandRegistration> {
         Command::new("foundry craft <answer:word> <item:word>").executes(|host, source, cmd| craft_cmd(host, source, word(cmd, "answer"), word(cmd, "item"), None)),
         Command::new("foundry craft keep <item:word> <count:integer(0,100000)>").executes(|host, source, cmd| craft_cmd(host, source, Some("keep"), word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::new("foundry craft make <item:id> <count:integer(1,64)>").executes(|host, source, cmd| craft_cmd(host, source, Some("make"), id(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
+        Command::new("foundry bill").executes(|host, source, _| bill_commands::run(host, source, bill_commands::Order::List)),
+        Command::new("foundry bill add <bench:word> <item:id> <count:integer(1,9999)>").executes(|host, source, cmd| {
+            bill_commands::run(host, source, bill_commands::Order::Add { bench: word(cmd, "bench").unwrap_or_default(), item: id(cmd, "item").unwrap_or_default(), count: number(cmd, "count") })
+        }),
+        Command::new("foundry bill until <bill:integer(1,1000000)> <target:integer(1,9999)>").executes(|host, source, cmd| {
+            bill_commands::run(host, source, bill_commands::Order::Until { id: number(cmd, "bill"), target: number(cmd, "target"), resume: None })
+        }),
+        Command::new("foundry bill until <bill:integer(1,1000000)> <target:integer(1,9999)> <resume:integer(0,9998)>").executes(|host, source, cmd| {
+            bill_commands::run(host, source, bill_commands::Order::Until { id: number(cmd, "bill"), target: number(cmd, "target"), resume: Some(number(cmd, "resume")) })
+        }),
+        Command::new("foundry bill ingredient <bill:integer(1,1000000)> <rule:word> <what:id>").executes(|host, source, cmd| {
+            bill_commands::run(host, source, bill_commands::Order::Ingredient { id: number(cmd, "bill"), rule: word(cmd, "rule").unwrap_or_default(), what: id(cmd, "what").unwrap_or_default() })
+        }),
+        Command::new("foundry bill remove <bill:integer(1,1000000)>").executes(|host, source, cmd| bill_commands::run(host, source, bill_commands::Order::Remove { id: number(cmd, "bill") })),
         Command::new("foundry smelt").executes(|host, source, _| smelt_cmd(host, source, None, None)),
         Command::new("foundry smelt <item:word> <count:integer(0,4096)>").executes(|host, source, cmd| smelt_cmd(host, source, word(cmd, "item"), int(cmd, "count").map(|n| n as u32))),
         Command::op("foundry machine run <recipe:id> <runs:integer(1,64)>", 2).executes(|host, source, cmd| {

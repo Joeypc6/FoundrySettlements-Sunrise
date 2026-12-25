@@ -56,6 +56,7 @@ pub mod ground_stock;
 pub mod loose_items;
 // KIDNAP (begin)
 pub mod births;
+pub mod bills;
 pub mod captive_quests;
 pub mod captive_thoughts;
 pub mod captivity;
@@ -2364,6 +2365,10 @@ pub trait World {
     fn drop_item(&mut self, p: Pos, item: &str) -> bool {
         let _ = (p, item);
         false
+    }
+    /// Lays up to `n` of `item` from a colonist's cargo on the ground at `at`, the stacks as they are; how many.
+    fn drop_cargo(&mut self, _c: ColonistId, _at: Pos, _item: &str, _n: u32) -> Result<u32, Reason> {
+        Err(Reason::Refused("cannot drop items".into()))
     }
     // ---- end FIRE-F5
 

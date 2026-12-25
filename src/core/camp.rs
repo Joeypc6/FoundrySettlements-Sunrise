@@ -718,6 +718,10 @@ pub struct Runtime {
     pub wood_row: i32,
     /// #678: recipes found per item.
     pub craft_cache: HashMap<String, Vec<super::craft_permission::Candidate>>,
+    /// #849: the last stock count for the bills, their recipes and when they were read, and why a bill waits.
+    pub bill_stock: Option<super::bills::BillStock>,
+    pub bill_recipes: HashMap<(super::bills::Bench, String), (u64, Vec<super::craft_permission::Candidate>)>,
+    pub bill_holds: super::bills::BillHolds,
     /// #497: the table recipes of the Foundry bows, best bow first, and when they were read.
     pub bow_recipes: Option<(u64, Vec<super::Recipe>)>,
     pub station_scans: super::craft_orders::StationScans,
@@ -1308,6 +1312,9 @@ pub struct Camp {
     /// PVP1: colony opt-in and server-observed activity timestamps.
     #[serde(default)]
     pub pvp: super::pvp::ColonyPvpState,
+    /// #849: production bills, highest priority first.
+    #[serde(default, skip_serializing_if = "super::bills::BillBook::is_empty")]
+    pub bills: super::bills::BillBook,
     /// RAIDS R4: the raiding groups' morale (B-downed).
     #[serde(default)]
     pub raid_ai: super::raid_ai::RaidAi,
@@ -1567,6 +1574,7 @@ impl Camp {
             factions: Default::default(),
             studio: Default::default(),
             sewing: Default::default(),
+            bills: Default::default(),
             looming: Default::default(),
             arcana: Default::default(),
             smithy: Default::default(),
@@ -2482,7 +2490,7 @@ impl Camp {
     }
 
     /// [`Camp::reachable`] for a wanted `item`, remembered when a hive hides it.
-    fn takeable(&self, p: Pos, item: &str) -> bool {
+    pub(crate) fn takeable(&self, p: Pos, item: &str) -> bool {
         !self.hides(p, item) && self.walk_open(p)
     }
 
@@ -4208,7 +4216,7 @@ impl Camp {
                 if self.stock(w, item) == 0 || self.seed_spare(w, item) == 0 { return None; }
                 let recipe = super::work::cooking_recipe_cached(w, block_id, item, &mut recipe_cache)
                     .or_else(|| COOKABLE.iter().copied().chain(jelly_cook).find(|(raw, _)| *raw == item.as_str()).map(|(_, output)| super::Recipe { inputs: vec![(item.clone(), 1)], output: output.to_owned(), count: 1, execution: None }))?;
-                (is_cooked_output(&recipe.output) && super::nutrition(&recipe.output).is_some() && !self.diet.forbids(&recipe.output)).then_some(item.clone())
+                (is_cooked_output(&recipe.output) && super::nutrition(&recipe.output).is_some() && !self.diet.forbids(&recipe.output) && !self.bills.manages(&recipe.output)).then_some(item.clone())
             });
             let fuel = FUELS.iter().find(|f| self.stock(w, f) > 0 || inside.contains_key(**f));
             if let (Some(raw), Some(fuel)) = (raw, fuel) {
@@ -5436,6 +5444,11 @@ impl Camp {
                 }
                 Ok(done)
             }
+            Action::BillCraft { bill, recipe, runs, fuel } => self.do_bill(i, w, *bill, recipe, *runs, fuel.as_ref(), now),
+            Action::BillDrop { item, count } => {
+                let at = w.colonist_pos(id).map(block_of).ok_or(Reason::Unloaded)?;
+                w.drop_cargo(id, at, item, *count).map(|_| true)
+            }
             Action::Craft { recipe } => {
                 for (item, n) in &recipe.inputs {
                     if w.cargo(id).get(item).copied().unwrap_or(0) < *n {
@@ -5457,14 +5470,7 @@ impl Camp {
                 self.arcana_crafted(i, recipe);
                 self.smith_crafted(i, recipe);
                 self.armour_order_crafted(i, &recipe.output);
-                if let Some(kind) = [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel, ToolKind::Hoe, ToolKind::Shears, ToolKind::Sword]
-                    .into_iter()
-                    .find(|k| k.matches(&recipe.output))
-                {
-                    if let Some(n) = self.rt.tool_demand.get_mut(&kind) {
-                        *n = n.saturating_sub(1);
-                    }
-                }
+                self.tool_made(&recipe.output);
                 Ok(true)
             }
             Action::Study { .. } => {
@@ -6489,6 +6495,7 @@ impl Camp {
             .filter(|j| super::chores::tidy_rank(j).is_none_or(|r| Some(r) == place))
             .filter(|j| self.permitted(c, j))
             .filter(|j| self.claim_allows(c, j))
+            .filter(|j| self.bill_in_turn(c, j, |o| open(&o)))
             .filter_map(|j| {
                 Some((self.job_priority(c, &j.key)?, j))
             })
@@ -6512,6 +6519,14 @@ impl Camp {
             .map(|(_, j)| j.clone())
     }
 
+    /// A tool somebody asked for was made.
+    pub(crate) fn tool_made(&mut self, item: &str) {
+        let kind = [ToolKind::Pickaxe, ToolKind::Axe, ToolKind::Shovel, ToolKind::Hoe, ToolKind::Shears, ToolKind::Sword].into_iter().find(|k| k.matches(item));
+        if let Some(n) = kind.and_then(|k| self.rt.tool_demand.get_mut(&k)) {
+            *n = n.saturating_sub(1);
+        }
+    }
+
     /// The priority colonist `c` ranks `work` at: hired work counts as 1, a direction may boost it; `None` when off.
     pub(crate) fn effective_priority(&self, c: &Colonist, work: Work) -> Option<u8> {
         let p = c.priorities.get(work)?;
@@ -6532,6 +6547,7 @@ impl Camp {
             JobKey::Craft { .. } => self.research.has("Metallurgy"),
             // BN1: the recipe's research, and a smith skilled enough.
             JobKey::Fabricate { .. } => matches!(&j.detail, Detail::Fabricate { item, .. } if super::fabrication::product(item).is_some_and(|d| self.may_fabricate(d).is_ok() && c.skill(Work::Smith) >= d.skill)),
+            JobKey::Bill { bill, .. } => self.may_work_bill(c, *bill),
             // A builder fetches for its own order: it doesn't haul to the staging chest first.
             JobKey::Deliver { order, .. } => !self.orders.iter().any(|o| o.id == *order && o.claimed_by == Some(c.id)),
             JobKey::Treat { patient } => *patient != c.id.0,
@@ -6828,7 +6844,8 @@ impl Camp {
         }
         let mut task = Task::new(kind, stages, reserved, now);
         task.extra = extra;
-        task.bench = matches!(job.key, JobKey::Fabricate { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. }).then_some(job.at);
+        task.bench = matches!(job.key, JobKey::Fabricate { .. } | JobKey::Sew { .. } | JobKey::SewOrder { .. }).then_some(job.at)
+            .or_else(|| matches!(&job.detail, Detail::Bill { work } if work.beside).then_some(job.at));
         Ok(task)
     }
 
@@ -7626,6 +7643,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::Supply { item, .. } => line!("job.foundry_settlements.supply_ice", "Bring %s to the ice box", Arg::item(item)),
         Detail::Chill { item, .. } => line!("job.foundry_settlements.chill", "Move %s to a freezer", Arg::item(item)),
         Detail::ChillPart { item, .. } => line!("job.foundry_settlements.chill_part", "Carry %s to a freezer", Arg::item(item)),
+        Detail::Bill { work } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&work.recipe.output)),
         Detail::Fabricate { item, .. } => line!("job.foundry_settlements.fabricate", "Make a %s at the fabrication bench", Arg::item(super::fabrication::product(item).map_or(item.as_str(), |d| d.item()))),
         Detail::Tame { .. }
         | Detail::Train { .. }

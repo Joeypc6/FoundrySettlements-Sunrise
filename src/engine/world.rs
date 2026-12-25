@@ -4113,6 +4113,22 @@ impl World for SunriseWorld<'_, '_> {
         let host = &mut **self.host.get_mut();
         level.spawn_item(host, f64::from(p[0]) + 0.5, f64::from(p[1]) + 0.25, f64::from(p[2]) + 0.5, stack, 10).is_ok()
     }
+    fn drop_cargo(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let uuid = *self.uuids.get(&c).ok_or(Reason::Unloaded)?;
+        let level = self.level;
+        let mut left = n;
+        while left > 0 {
+            let host = &mut **self.host.get_mut();
+            let Some(stack) = self.cargo.get_mut(&uuid).and_then(|cargo| cargo.split_off(&*host, item, left)) else { break };
+            let count = stack.count();
+            if !matches!(level.spawn_item(host, f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.25, f64::from(at[2]) + 0.5, stack.clone(), 10), Ok(Some(_))) {
+                self.cargo.entry(uuid).or_default().stacks.push(stack);
+                return Err(Reason::NoStorageSpace);
+            }
+            left -= count.min(left);
+        }
+        Ok(n - left)
+    }
     // ---- end FIRE-F5
 
     fn place_colonist(&mut self, c: ColonistId, at: Vec3) {

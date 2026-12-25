@@ -1433,6 +1433,14 @@ impl World for Mock {
         add(self.cargo.entry(c).or_default(), output, 1);
         Ok(())
     }
+    fn drop_cargo(&mut self, c: ColonistId, at: Pos, item: &str, n: u32) -> Result<u32, Reason> {
+        let got = sub(self.cargo.entry(c).or_default(), item, n);
+        if got > 0 {
+            let handle = 700_000 + self.time;
+            self.loose.push(Loose { handle, item: item.to_owned(), count: got, pos: at.map(f64::from) });
+        }
+        Ok(got)
+    }
     fn consume(&mut self, c: ColonistId, item: &str) -> Result<(), Reason> {
         if sub(self.cargo.entry(c).or_default(), item, 1) == 0 {
             return Err(Reason::WaitingFor(item.into()));
@@ -5304,6 +5312,7 @@ mod care_scenario_tests;
 mod friend_visit_tests;
 mod mob_parity_tests;
 mod tool_tests;
+mod bills_tests;
 
 #[test]
 fn by_name_matches_underscore_for_spaced_captive_name() {

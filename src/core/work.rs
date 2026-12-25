@@ -448,6 +448,7 @@ impl Camp {
         self.plan_materials(w);
         self.plan_collecting(w, board);
         self.plan_chores(w, board);
+        self.plan_bills(w, board);
         self.plan_heating(w, board);
         self.plan_freezer(w, board);
         // Last, so steps the chores have just started are on this board.
@@ -716,7 +717,7 @@ impl Camp {
                 continue;
             }
             let ore = stock_items.iter().find(|item| {
-                self.stock(w, item) > 0 && cooking_recipe_cached(w, block_id, item, &mut recipe_cache).is_some()
+                self.stock(w, item) > 0 && cooking_recipe_cached(w, block_id, item, &mut recipe_cache).is_some_and(|r| !self.bills.manages(&r.output))
             }).cloned();
             if electric {
                 if let Some(ore) = ore {

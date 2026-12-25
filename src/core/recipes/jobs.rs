@@ -1057,7 +1057,7 @@ impl Camp {
         let meals = self.cooked_meals(w);
         let cooking = !self.rt.stations.is_empty()
             && COOKABLE.iter().any(|(raw, _)| self.stock(w, raw) > 0);
-        if meals < self.meal_target && !cooking && !self.diet.forbids(BREAD) {
+        if meals < self.meal_target && !cooking && !self.diet.forbids(BREAD) && !self.bills.manages(BREAD) {
             let short_by = (self.meal_target - meals).min(BREAD_BATCH);
             self.request_need(w, BREAD, short_by, board);
         }
