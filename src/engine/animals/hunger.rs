@@ -5,7 +5,6 @@ use crate::core::animals::hunger::{
     self as core_hunger, DEFAULT_FOOD_NUTRITION, GRAZE_NUTRITION, HUNGER_PASS_TICKS, Hunger, SEEK_RADIUS, TROUGH_CAP,
 };
 use crate::core::animals::{AnimalData, FEED_TROUGH, FEEDING_SPOT, Flags, Settings, TAG_CORPSE, TAG_DOWNED, TAG_TAMED};
-use crate::core::camp::ZoneKind;
 use crate::core::{ColonistId, Pos, Reason, short};
 use crate::engine::state::{State, try_with_state};
 use crate::engine::world::SunriseWorld;
@@ -443,21 +442,7 @@ pub(super) fn is_graze_ground(id: &str) -> bool {
 }
 
 fn in_allowed_bounds(state: &State, uuid: Option<u128>, animal_pos: Pos, target: Pos) -> bool {
-    if let Some(u) = uuid {
-        for camp in &state.camps {
-            if let Some(zid) = crate::core::animals::pens::pen_of(camp, u) {
-                if let Some(zone) = camp.zones.iter().find(|z| z.id == zid && z.kind == ZoneKind::Pasture) {
-                    return zone.contains(target);
-                }
-            }
-        }
-    }
-    for camp in &state.camps {
-        if let Some(zone) = camp.zones.iter().find(|z| z.kind == ZoneKind::Pasture && z.contains(animal_pos)) {
-            return zone.contains(target);
-        }
-    }
-    true
+    crate::core::animals::pens::may_feed(&state.camps, uuid, animal_pos, target)
 }
 
 #[allow(clippy::too_many_arguments)]

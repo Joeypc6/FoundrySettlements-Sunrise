@@ -43,7 +43,7 @@ pub(crate) fn laid_items(camp: &Camp, w: &dyn World) -> BTreeSet<u64> {
     }
     for loose in camp.collectable(w) {
         let at = block_of(loose.pos);
-        if layers.iter().any(|(pos, pen, result)| is_laid(result, &loose.item) && (manhattan(*pos, at) <= LAID_REACH || pen.is_some_and(|z| z.contains_point(loose.pos)))) {
+        if layers.iter().any(|(pos, pen, result)| is_laid(result, &loose.item) && (manhattan(*pos, at) <= LAID_REACH || pen.is_some_and(|z| super::pens::in_pen(z, loose.pos)))) {
             out.insert(loose.handle);
         }
     }

@@ -105,6 +105,8 @@ function New-Raider {
     }
     Cmd "tp $foe 0.5 100 4.5 180 0" | Out-Null
     Ctl wait 10 | Out-Null
+    # A new raider cannot be hurt for 40 ticks (spawn protection, Resistance V): a blow in that time leaves no wound.
+    if (-not (Wait-Until { try { Cmd "data get entity $foe active_effects" | Out-Null; $false } catch { "$_" -match 'Found no elements' } } 400 5)) { throw 'The spawn protection never ran out' }
 }
 
 Flat-Site
@@ -181,10 +183,17 @@ function Hand-Of([string] $n) {
 }
 function Look-At-Colonist([string] $n, [string] $label) {
     try {
+        # Stilled, and seen from the front on the side of the weapon hand.
+        Cmd 'tick freeze' | Out-Null
         $p = Pos-Of (Sel $n)
-        Go $p[0] $p[1] ($p[2] - 2.5) 0 10
+        $turn = (Cmd "data get entity $(Sel $n) Rotation[0]").chat -join ' '
+        if ($turn -notmatch ':\s*(-?[\d.]+)f') { throw "No rotation: $turn" }
+        $a = [double] $Matches[1] * [Math]::PI / 180
+        $x = $p[0] - 1.8 * [Math]::Sin($a) - 1.0 * [Math]::Cos($a)
+        $z = $p[2] + 1.8 * [Math]::Cos($a) - 1.0 * [Math]::Sin($a)
+        Go $x $p[1] $z ([Math]::Atan2($x - $p[0], $p[2] - $z) * 180 / [Math]::PI) 18
         Evidence-Shot $label
-    } catch { Note "shot ${label}: $_" }
+    } catch { Note "shot ${label}: $_" } finally { Try-Cmd 'tick unfreeze' }
 }
 function Fill-Slot([int] $slot, [string] $item) { Cmd "item replace block $chest container.$slot with $item" | Out-Null }
 
@@ -203,6 +212,8 @@ try {
     foreach ($n in $names) { Add-Tag $n }
     $smith, $guard, $fletcher, $hunter = $names
     foreach ($n in $names) { Say "foundry needs $n 100 100" | Out-Null }
+    # The camp sews clothes for whoever can, from the same leather and string the bow needs.
+    foreach ($n in $names) { Say "foundry priority $n tailor 0" | Out-Null }
     Finish-Hut 'smith_hut' 10 99 -10 0 -1 100 0 | Out-Null
     Finish-Hut 'guard_hut' -10 99 -10 0 -1 100 0 | Out-Null
     Say "foundry hire $smith smith" | Out-Null

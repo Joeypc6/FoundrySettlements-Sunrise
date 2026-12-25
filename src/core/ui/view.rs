@@ -164,6 +164,8 @@ pub enum Txt {
     Template { en: String, args: Vec<Txt> },
     /// An item or block id, shown by its name in the viewer's language, else by the humanised id.
     Item(String),
+    /// An entity type id, shown the same way.
+    Entity(String),
 }
 
 fn item_translation(id: &str, tr: &dyn Fn(&str) -> Option<String>) -> Option<String> {
@@ -191,11 +193,16 @@ impl Txt {
         Txt::Item(id.to_owned())
     }
 
+    pub fn entity(kind: &str) -> Txt {
+        Txt::Entity(kind.to_owned())
+    }
+
     /// Whether this renders in the viewer's language, not as server-built or fallback English.
     pub fn translated(&self, tr: &dyn Fn(&str) -> Option<String>) -> bool {
         match self {
             Txt::Lit(_) => false,
             Txt::Item(id) => item_translation(id, tr).is_some(),
+            Txt::Entity(kind) => tr(&crate::core::modules::entity_key(kind)).is_some(),
             Txt::Key { .. } | Txt::Template { .. } => true,
         }
     }
@@ -207,6 +214,7 @@ impl Txt {
             Txt::Key { key, args } => fill(&tr(key).unwrap_or_else(|| key.clone()), args, tr),
             Txt::Template { en, args } => fill(en, args, tr),
             Txt::Item(id) => item_translation(id, tr).unwrap_or_else(|| crate::core::modules::item_name(id)),
+            Txt::Entity(kind) => tr(&crate::core::modules::entity_key(kind)).unwrap_or_else(|| crate::core::modules::item_name(kind)),
         }
     }
 
@@ -230,6 +238,10 @@ impl Txt {
                 w.u8(3);
                 w.str(id);
             }
+            Txt::Entity(kind) => {
+                w.u8(4);
+                w.str(kind);
+            }
         }
     }
 
@@ -242,6 +254,7 @@ impl Txt {
             1 => Txt::Key { key: r.str()?, args: read_args(r, depth)? },
             2 => Txt::Template { en: r.str()?, args: read_args(r, depth)? },
             3 => Txt::Item(r.str()?),
+            4 => Txt::Entity(r.str()?),
             _ => return None,
         })
     }
@@ -249,7 +262,7 @@ impl Txt {
     /// The lang keys this text and its arguments use.
     pub fn keys(&self, out: &mut Vec<String>) {
         match self {
-            Txt::Lit(_) | Txt::Item(_) => {}
+            Txt::Lit(_) | Txt::Item(_) | Txt::Entity(_) => {}
             Txt::Key { key, args } => {
                 out.push(key.clone());
                 args.iter().for_each(|a| a.keys(out));
@@ -338,6 +351,7 @@ impl From<&Line> for Txt {
             Arg::Str(s) => Txt::Lit(s.clone()),
             Arg::Line(l) => Txt::from(l),
             Arg::Item(id) => Txt::item(id),
+            Arg::Entity(id) => Txt::entity(id),
         }).collect();
         match (l.key.is_empty(), args.is_empty()) {
             (false, _) => Txt::Key { key: l.key.to_owned(), args },

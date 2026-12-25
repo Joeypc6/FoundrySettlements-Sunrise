@@ -200,7 +200,7 @@ pub fn malnutrition_speed_delta(severity: f32) -> f64 {
 /// Whether the animal is below 30% food and should seek food (spec 5A).
 pub fn needs_food(data: &AnimalData, def: &AnimalDef, baby: bool) -> bool {
     let max = max_food(def, baby);
-    data.food < max * SEEK_FOOD_FRAC
+    def.hunger() > 0.0 && data.food < max * SEEK_FOOD_FRAC
 }
 
 /// Whether the animal is full enough to stop eating.
@@ -232,6 +232,10 @@ pub fn is_starvation_dead(data: &AnimalData) -> bool {
 
 /// The stage of an animal's food (spec 5A).
 pub fn hunger_stage(data: &AnimalData, def: &AnimalDef, baby: bool) -> Hunger {
+    // Without hunger (an unlisted mod mob, #157) old food values mean nothing.
+    if def.hunger() <= 0.0 {
+        return Hunger::Fed;
+    }
     if data.food <= 0.0 {
         return Hunger::Starving;
     }
@@ -327,10 +331,10 @@ fn camp_animals(camp: &Camp) -> Vec<&Creature> {
 
 /// Animals in `pos`'s pasture (standing inside or explicitly assigned via `pens::pen_of`), or within `SEEK_RADIUS`.
 fn animals_for_station<'a>(camp: &'a Camp, all: &[&'a Creature], pos: Pos) -> Vec<&'a Creature> {
-    if let Some(zone) = camp.zones.iter().find(|z| z.kind == ZoneKind::Pasture && z.contains(pos)) {
+    if let Some(zone) = super::pens::pen_at(&camp.zones, pos) {
         all.iter()
             .copied()
-            .filter(|a| zone.contains(block_of(a.pos)) || assigned_pen(camp, a.handle) == Some(zone.id))
+            .filter(|a| super::pens::holds_cell(&camp.zones, zone, block_of(a.pos)) || assigned_pen(camp, a.handle) == Some(zone.id))
             .collect()
     } else {
         all.iter()
@@ -369,11 +373,11 @@ fn has_reachable_food(camp: &Camp, w: &dyn World, animal: &Creature, def: &Anima
     let foods = concrete_foods(&animal.kind, Some(def));
     let pen = assigned_pen(camp, animal.handle)
         .and_then(|zid| camp.zones.iter().find(|z| z.id == zid && z.kind == ZoneKind::Pasture))
-        .or_else(|| camp.zones.iter().find(|z| z.kind == ZoneKind::Pasture && z.contains(ap)));
+        .or_else(|| super::pens::pen_at(&camp.zones, ap));
     let in_bounds = |p: Pos| {
         (p[0] - ap[0]).abs() <= SEEK_RADIUS
             && (p[2] - ap[2]).abs() <= SEEK_RADIUS
-            && pen.is_none_or(|z| z.contains(p))
+            && pen.is_none_or(|z| super::pens::in_pen_cell(z, p))
     };
     if camp.troughs.positions().into_iter().any(|tp| {
         in_bounds(tp) && camp.troughs.food_at(tp, |it| foods.iter().any(|f| f == it)).is_some()

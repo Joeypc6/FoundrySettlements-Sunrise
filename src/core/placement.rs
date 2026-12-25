@@ -18,6 +18,20 @@ pub enum CellState {
     Unloaded,
 }
 
+/// Whether a placement takes the block for a fluid, or fire: neither air nor a floor.
+pub fn is_fluid(id: &str) -> bool {
+    matches!(
+        id,
+        "minecraft:water"
+            | "minecraft:lava"
+            | "minecraft:bubble_column"
+            | "minecraft:fire"
+            | "minecraft:soul_fire"
+            | "foundry_settlements:flood_water"
+            | "foundry_settlements:event_lava"
+    )
+}
+
 impl CellState {
     pub fn is_floor(&self) -> bool {
         matches!(self, CellState::Solid { .. })
@@ -396,6 +410,29 @@ pub fn hint_line(controls: &str, entry_name: &str, cost: &[(String, u32)], missi
     out
 }
 
+/// The hint as lines no wider than `max`: whole ` | ` parts where they fit, words otherwise.
+pub fn wrap_hint(text: &str, max: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for part in text.split(" | ") {
+        match lines.last_mut() {
+            Some(line) if width(&format!("{line} | {part}")) <= max => *line = format!("{line} | {part}"),
+            _ => {
+                let mut line = String::new();
+                for word in part.split_whitespace() {
+                    let longer = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
+                    if line.is_empty() || width(&longer) <= max {
+                        line = longer;
+                    } else {
+                        lines.push(std::mem::replace(&mut line, word.to_owned()));
+                    }
+                }
+                lines.push(line);
+            }
+        }
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,6 +620,14 @@ mod tests {
     }
 
     #[test]
+    fn a_long_hint_wraps_at_its_parts_and_loses_nothing() {
+        let width = |s: &str| s.len() as f32;
+        let hint = "R rotate | Bed | Missing: 2 planks";
+        assert_eq!(wrap_hint(hint, 100.0, width), [hint]);
+        assert_eq!(wrap_hint(hint, 16.0, width), ["R rotate | Bed", "Missing: 2", "planks"]);
+    }
+
+    #[test]
     fn the_site_check_covers_the_shaft_behind_the_built_in_mine() {
         let camp = test_camp();
         let claim = Claim::of(&camp);
@@ -601,6 +646,14 @@ mod tests {
         let water = |p: Pos| if p == wet { CellState::Fluid } else { flat_ground(p) };
         assert_eq!(validate_with_claims(&camp, &claim, &[], &bp, origin, 0, plot, water), Err(PlacementError::WaterBelow(wet)));
         assert_eq!(validate_with_claims(&camp, &claim, &[], &bp, origin, 0, plot, flat_ground), Ok(()));
+    }
+
+    #[test]
+    fn event_fluids_are_fluids_for_a_placement() {
+        for id in ["minecraft:water", "foundry_settlements:flood_water", "foundry_settlements:event_lava"] {
+            assert!(is_fluid(id), "{id}");
+        }
+        assert!(!is_fluid("minecraft:short_grass") && !is_fluid("minecraft:basalt"));
     }
 
     #[test]

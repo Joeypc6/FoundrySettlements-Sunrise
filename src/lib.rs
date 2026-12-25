@@ -237,6 +237,7 @@ impl Hooks for Mod {
         if matches!(event.cause, TagsUpdateCause::ServerDataLoad { .. }) {
             engine::recipes::invalidate();
             engine::animals::tame::forget_own_kinds();
+            engine::filth::forget_species();
         }
     }
 
@@ -727,6 +728,19 @@ impl Hooks for Mod {
         engine::damage::block_changed(level, event);
         engine::power::block_changed(level, event);
         engine::lights::block_changed(level, event);
+    }
+
+    // Where the events' own fluids may run (never touches state).
+    fn fluid_passage(&self, level: &dyn LevelHost, event: &mut FluidPassageEvent<'_>) {
+        engine::river_flood::fluid_passage(level, event);
+    }
+
+    fn camera_submersion(&self, host: &dyn ClientHost, event: &mut CameraSubmersionEvent<'_>) {
+        engine::river_flood::camera_submersion(host, event);
+    }
+
+    fn register_fluid_models(&self, _cx: &RegistrationContext, event: &mut RegisterFluidModelsEvent<'_>) {
+        engine::river_flood::fluid_models(event);
     }
 
     // PWR1: chunk-aware power network recomputation (never touches state).

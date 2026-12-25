@@ -627,6 +627,12 @@ pub fn item_name(item: &str) -> String {
     short(item).replace('_', " ")
 }
 
+/// `EntityType.getDescriptionId`, for a vanilla or mod kind.
+pub fn entity_key(kind: &str) -> String {
+    let (namespace, path) = kind.split_once(':').unwrap_or(("minecraft", kind));
+    format!("entity.{namespace}.{}", path.replace('/', "."))
+}
+
 /// The translation keys an item's name may sit under, in the order to try them: blocks have no `item.` key.
 pub fn item_keys(item: &str) -> [String; 2] {
     let (namespace, path) = item.split_once(':').unwrap_or(("minecraft", item));

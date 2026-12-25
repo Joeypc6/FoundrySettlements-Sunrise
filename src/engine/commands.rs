@@ -216,13 +216,13 @@ fn debug_press(host: &mut dyn ServerHost, source: &CommandSource, button: &str, 
     debug_pressed(host, pressed, button.to_owned())
 }
 
-/// The reply to a debug press: no such button, sent but refused, or sent and taken.
+/// The reply to a debug press: no such button, refused by the window's gates, or passed them (the action is not checked).
 fn debug_pressed(host: &mut dyn ServerHost, pressed: Option<bool>, what: String) -> Answer {
     match pressed {
         None => fail(tr!("message.foundry_settlements.debug_no_button", "The open window has no %s button.", what)),
         Some(false) => fail(tr!("message.foundry_settlements.debug_refused", "Sent %s; the server refused it.", what)),
         Some(true) => {
-            say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s.", what));
+            say(host, tr!("message.foundry_settlements.debug_pressed", "Pressed %s. The action may still refuse; check the result.", what));
             Ok(1)
         }
     }
@@ -547,8 +547,8 @@ fn paste_blueprint(host: &mut dyn ServerHost, bp: &Blueprint, origin: [i32; 3], 
     Ok((placed, failed))
 }
 
-/// `foundry debug complete [order]` (test aid): pastes the nearest open build order (or order `id`) and
-/// runs the completion a builder triggers on its last block.
+/// `foundry debug complete [order]` (test aid): digs, fills and pastes the nearest open build order (or order
+/// `id`) and runs the completion a builder triggers on its last block.
 fn complete_order(host: &mut dyn ServerHost, source: &CommandSource, id: Option<u32>) -> Answer {
     let player = player_of(source)?;
     let at = player.body(&*host).and_then(|b| b.entity().position(&*host)).ok_or_else(|| Box::new(tr!("message.foundry_settlements.where_are_you", "Where are you?")))?;
@@ -566,6 +566,28 @@ fn complete_order(host: &mut dyn ServerHost, source: &CommandSource, id: Option<
         Ok(1)
     })?;
     let Some((id, bp, origin, rot)) = job else { return Ok(0) };
+    // What a builder digs and fills besides its blocks, or a mine's rooms stay solid ground.
+    let mut site = crate::core::site::Survey::default();
+    let mut parts = Vec::new();
+    with_view(host, source, |camp, w| {
+        if let Some(o) = camp.orders.iter().find(|o| o.id == id) {
+            site = camp.survey(o, w);
+            parts = (0..o.blueprint.parts.len()).map(|i| o.part_pos(i)).collect();
+        }
+        Vec::new()
+    })?;
+    // These writes are the building's own: the next tick's damage notes must not count them.
+    site.dig.iter().chain(&site.fill).chain(&parts).for_each(|&at| super::damage::excuse(at));
+    for (cells, block) in [(&site.dig, "minecraft:air"), (&site.fill, crate::core::site::FILL_BLOCK)] {
+        let state = {
+            let states = host.block_states();
+            states.metadata().and_then(|meta| meta.default_state(meta.key(block)?).ok())
+        };
+        let Some(state) = state else { return fail(lit("no block state")) };
+        for &at in cells {
+            let _ = level.set_block(host, at, state, BlockUpdateFlags::CLIENTS);
+        }
+    }
     let (placed, failed) = paste_blueprint(host, &bp, origin, rot)?;
     with_camp(host, source, |host, camp| {
         camp.finish_order(id, now);
@@ -3624,7 +3646,7 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry memorials").executes(|host, source, _| {
             let mut lines = Vec::new();
-            with_camp(host, source, |_, camp| {
+            with_camp(host, source, |host, camp| {
                 for m in &camp.memorials {
                     let who = m.profession.map_or_else(|| tr!("message.foundry_settlements.colonist_word", "colonist"), |w| text(&w.title_line()));
                     let remembered = if m.remembered.is_empty() { lit("") } else { tr!("message.foundry_settlements.memorial_remembered", ": %s", m.remembered.join("; ")) };
@@ -3634,7 +3656,7 @@ pub fn all() -> Vec<CommandRegistration> {
                         lit(m.name.clone()),
                         lit(m.level.to_string()),
                         who,
-                        lit(short(&m.cause)),
+                        if host.entity_type_dimensions(&m.cause).is_some() { super::lang::entity(&m.cause) } else { lit(short(&m.cause)) },
                         lit(m.at[0].to_string()),
                         lit(m.at[1].to_string()),
                         lit(m.at[2].to_string()),

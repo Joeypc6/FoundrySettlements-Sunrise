@@ -177,10 +177,6 @@ pub fn sniffer_action(now: u64, until: u64, at: Pos, dest: Pos, tamed: bool) -> 
     }
 }
 
-pub fn entity_display_name(kind: &str) -> String {
-    kind.rsplit_once(':').map_or(kind, |(_, name)| name).replace('_', " ")
-}
-
 pub fn camp_seed(camp: &Camp, now: u64) -> u64 {
     (camp.owner as u64)
         ^ ((camp.owner >> 64) as u64).rotate_left(13)

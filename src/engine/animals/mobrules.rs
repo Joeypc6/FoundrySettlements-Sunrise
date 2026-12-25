@@ -4,7 +4,6 @@ use crate::core::animals::mobrules::{self as core, Behaviour, MobRule, PROVOKE_R
 use crate::engine::state::State;
 use mod_api::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 #[derive(Default)]
@@ -18,7 +17,6 @@ struct Cache {
 static SAVED: RwLock<Option<Arc<BTreeMap<String, MobRule>>>> = RwLock::new(None);
 static PROVOKED: RwLock<Option<Provoked>> = RwLock::new(None);
 static CACHE: RwLock<Option<Cache>> = RwLock::new(None);
-static NOW: AtomicU64 = AtomicU64::new(0);
 
 fn empty_saved() -> Arc<BTreeMap<String, MobRule>> {
     Arc::new(BTreeMap::new())
@@ -114,6 +112,10 @@ fn provoked_hit(mob: i32, attacker: i32, now: u64) {
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(Provoked::default)
         .hit(mob, attacker, now);
+}
+
+fn provoke(mob: i32, attacker: i32) {
+    provoked_hit(mob, attacker, crate::engine::damage::now());
 }
 
 fn provoked_forget(entity: i32) {
@@ -246,7 +248,7 @@ pub fn change_target(host: &dyn Host, event: &mut LivingChangeTargetEvent<'_>) -
             Flow::Continue
         }
         Behaviour::Neutral => {
-            let now = NOW.load(Ordering::Relaxed);
+            let now = crate::engine::damage::now();
             if !provoked_allows(mob_id as i32, target.entity().id().get() as i32, now) {
                 *event.new_target = None;
             }
@@ -286,8 +288,7 @@ pub fn incoming(level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'
                 let (tag_hostile, tag_neutral) = cached_tags(event.entity as u32);
                 let eff = core::entity_behaviour(core::behaviour(victim_data.as_ref(), saved.get(event.kind)), tag_hostile, tag_neutral);
                 if eff == Behaviour::Neutral {
-                    let now = level.game_time().unwrap_or(0).max(0) as u64;
-                    provoked_hit(event.entity, event.source.causing, now);
+                    provoke(event.entity, event.source.causing);
                 }
             }
         }
@@ -448,7 +449,6 @@ fn tick_driver(host: &mut dyn ServerHost, now: u64) {
 }
 
 pub fn level_tick(host: &mut dyn ServerHost, _level: LevelRef, state: &mut State, now: u64) {
-    NOW.store(now, Ordering::Relaxed);
     publish(&state.rules.mobs);
     if now % 100 == 0 {
         refresh_data_cache(&*host);
@@ -462,5 +462,26 @@ pub fn reset() {
     *SAVED.write().unwrap_or_else(|e| e.into_inner()) = None;
     *PROVOKED.write().unwrap_or_else(|e| e.into_inner()) = None;
     *CACHE.write().unwrap_or_else(|e| e.into_inner()) = None;
-    NOW.store(0, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::damage::set_now;
+
+    #[test]
+    fn a_hit_provokes_from_the_worlds_clock_in_an_old_world_too() {
+        let _guard = crate::engine::state::QUEUE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_now(50_000);
+        provoke(91_001, 91_002);
+        assert!(provoked_allows(91_001, 91_002, 50_000));
+        // Another world opened with a younger clock.
+        provoked_forget(91_001);
+        set_now(20);
+        assert!(!provoked_allows(91_001, 91_002, 20));
+        provoke(91_001, 91_002);
+        assert!(provoked_allows(91_001, 91_002, 21));
+        provoked_forget(91_001);
+        set_now(0);
+    }
 }

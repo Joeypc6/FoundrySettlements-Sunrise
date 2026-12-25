@@ -196,6 +196,9 @@ fn rope_job_planned_staged_and_acted_for_stray_pen_animal() {
 
     let xp_before = camp.colonists[0].xp.0[Work::Ranch.index()];
     assert!(super::super::pens::act(&mut camp, 0, &mut w, &stages[0].action, 500).unwrap());
+    assert!(!super::super::pens::act(&mut camp, 0, &mut w, &stages[1].action, 510).unwrap(), "still outside: not let go");
+    assert_eq!(w.leashes.len(), 1);
+    camp.rt.tamed_animals[0].pos = [4.5, 64.0, 5.5];
     assert!(super::super::pens::act(&mut camp, 0, &mut w, &stages[1].action, 520).unwrap());
     assert_eq!(w.leashes.len(), 2);
     assert!(w.leashes[0].2);

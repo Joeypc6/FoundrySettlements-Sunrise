@@ -28,7 +28,7 @@ pub struct Survey {
 
 /// Fluids and fire have no block to dig; filth is cleared by placing over it or by cleaners.
 fn nothing_to_dig(id: &str) -> bool {
-    matches!(id, "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column" | "minecraft:fire" | "minecraft:soul_fire") || super::beauty::is_filth_block(id)
+    matches!(id, "minecraft:water" | "minecraft:lava" | "foundry_settlements:event_lava" | "minecraft:bubble_column" | "minecraft:fire" | "minecraft:soul_fire") || super::beauty::is_filth_block(id)
 }
 
 fn unbreakable(id: &str) -> bool {

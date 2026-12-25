@@ -323,7 +323,7 @@ pub(crate) fn apply(camps: &mut [Camp], w: &mut dyn World, notes: Vec<Note>, los
 
 static SNAPSHOT: RwLock<Option<Arc<Snapshot>>> = RwLock::new(None);
 static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
-/// The overworld's game time at its last tick: the hooks have no clock of their own.
+/// The overworld's game time at its last tick: the hit and block hooks have no clock of their own.
 static NOW: AtomicU64 = AtomicU64::new(0);
 static PROBED: AtomicUsize = AtomicUsize::new(0);
 /// Whether the rules let a lost block be written down, for hooks that must not take the state.
@@ -349,7 +349,7 @@ fn hooked<T>(f: impl FnOnce(&mut Pending) -> T) -> T {
     f(pending().get_or_insert_with(Pending::default))
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     NOW.load(Ordering::Relaxed)
 }
 
