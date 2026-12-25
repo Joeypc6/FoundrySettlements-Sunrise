@@ -359,6 +359,21 @@ fn two_miners_take_the_pit_down_layer_by_layer_and_nothing_is_lost_or_doubled() 
 }
 
 #[test]
+fn filth_tracked_into_the_pit_does_not_keep_its_layer_open() {
+    let (mut camp, mut m, pit) = setup(0);
+    set_lowest(&mut camp, 1);
+    for p in cells(&pit, 0) {
+        m.blocks.insert(p, air());
+    }
+    m.blocks.insert(pit.ladder_at(0), solid("minecraft:ladder"));
+    let floor = cells(&pit, 0).find(|p| *p != pit.ladder_at(0)).unwrap();
+    m.blocks.insert(floor, solid("foundry_settlements:filth_blood"));
+    assert!(digs(&board(&mut camp, &m)).is_empty());
+    assert!(camp.mine_sites[0].stops.is_empty(), "{:?}", camp.mine_sites[0].stops);
+    assert_eq!(done_notices(&camp), 1);
+}
+
+#[test]
 fn a_save_in_the_middle_of_a_layer_goes_on_where_the_blocks_stand() {
     let (mut camp, mut m, pit) = setup(2);
     supplies(&mut m);

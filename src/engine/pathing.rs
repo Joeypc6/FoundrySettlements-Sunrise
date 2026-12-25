@@ -269,6 +269,10 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
         for p in follow.walker.release(at) {
             set_open(host, level, p, false);
         }
+        // A door it stands in is still its to shut.
+        if follow.walker.holds_doors() {
+            follows(|m| m.insert(entity, Follow { walker: follow.walker, ..Follow::default() }));
+        }
     }
 }
 
