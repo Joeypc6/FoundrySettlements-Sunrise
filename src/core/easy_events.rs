@@ -184,6 +184,9 @@ pub struct FallingCrate {
     /// Refused fills so far.
     #[serde(default)]
     pub tries: u16,
+    /// The barrel at `spot` is filled; only the drop of what did not fit is left.
+    #[serde(default)]
+    pub rest: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,23 +206,22 @@ pub enum MadState {
     Asleep,
 }
 
-/// False while the crate cannot be set down yet.
-fn land(w: &mut dyn World, c: &FallingCrate) -> bool {
+/// Where the crate was set down; `None` while it cannot be yet.
+fn land(w: &mut dyn World, c: &FallingCrate) -> Option<Pos> {
     let mut spot = c.spot;
     let mut shell = false;
     match w.block(spot) {
-        BlockView::Unloaded => return false,
+        BlockView::Unloaded => return None,
         BlockView::Air => {}
         BlockView::Block { ref id, .. } if id == "minecraft:barrel" && w.container(spot).is_some_and(|held| held.is_empty()) => {
             // The falling block's own barrel is filled as it stands, unless it has leaves or glass to smash.
             if !matches!(w.block(offset(spot, 0, -1, 0)), BlockView::Block { ref id, .. } if fragile(id)) {
-                return w.event_crate(spot, &c.table);
+                return w.event_crate(spot, &c.table).then_some(spot);
             }
             shell = true;
         }
         BlockView::Block { .. } => {
-            let Some(free) = ground(w, spot) else { return false };
-            spot = free;
+            spot = ground(w, spot)?;
         }
     }
     let under = offset(spot, 0, -1, 0);
@@ -228,13 +230,13 @@ fn land(w: &mut dyn World, c: &FallingCrate) -> bool {
         _ => spot,
     };
     if !w.event_crate(lands, &c.table) {
-        return false;
+        return None;
     }
     // Only once the crate is down, so that a refused try changes nothing.
     if shell {
         w.event_set_block(spot, "minecraft:air");
     }
-    true
+    Some(lands)
 }
 
 impl Camp {
@@ -326,7 +328,7 @@ impl Camp {
             if let Some(height) = clear {
                 w.event_falling_crate(offset(spot, 0, height, 0));
             }
-            self.trade.events.falling.push(FallingCrate { spot, table: loot_table.to_owned(), due: now + CRATE_FALL, tries: 0 });
+            self.trade.events.falling.push(FallingCrate { spot, table: loot_table.to_owned(), due: now + CRATE_FALL, tries: 0, rest: false });
         }
         let any = self.trade.events.falling.len() > before;
         if any {
@@ -345,15 +347,25 @@ impl Camp {
                 // Nobody is there to see it: it waits, however long.
                 c.due = now + CRATE_RETRY;
                 self.trade.events.falling.push(c);
-            } else if land(w, &c) {
+            } else if c.rest {
+                // Held items are never given up.
+                if w.event_crate_rest(c.spot) {
+                    changed = true;
+                } else {
+                    c.due = now + CRATE_RETRY;
+                    self.trade.events.falling.push(c);
+                }
+            } else if let Some(at) = land(w, &c) {
                 changed = true;
+                if !w.event_crate_rest(at) {
+                    self.trade.events.falling.push(FallingCrate { spot: at, due: now + CRATE_RETRY, rest: true, ..c });
+                }
             } else {
+                changed = true;
                 c.tries = c.tries.saturating_add(1);
                 c.due = now + CRATE_RETRY;
                 if c.tries < CRATE_TRIES {
                     self.trade.events.falling.push(c);
-                } else {
-                    changed = true;
                 }
             }
         }

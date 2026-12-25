@@ -1981,10 +1981,15 @@ pub trait World {
         false
     }
     /// Places a barrel at `at` (or takes the empty one there) and fills it from `loot_table`; what does not fit
-    /// lies on top. False when it must be tried again: then the world is as it was.
+    /// is held for `event_crate_rest`. False when it must be tried again: then the world is as it was.
     fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
         let _ = (at, loot_table);
         false
+    }
+    /// Drops what the filled crate at `at` had no room for; false while some of it is still held back.
+    fn event_crate_rest(&mut self, at: Pos) -> bool {
+        let _ = at;
+        true
     }
     /// The size of structure template `id` placed at `at`, when it is loadable and holds no command, jigsaw or structure block.
     fn event_structure_size(&mut self, id: &str, at: Pos) -> Option<Pos> {
