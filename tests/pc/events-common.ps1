@@ -14,8 +14,17 @@ function Count-Entity([string] $selector) {
         if ($said -match 'count: (\d+)') { [int] $Matches[1] } elseif ($said -match 'Test passed') { 1 } else { 0 }
     } catch { 0 }
 }
-function Chat-Text { @((Ctl messages 80 | ConvertFrom-Json).chat) -join ' ' }
+# The control command lists chat newest first; the scripts read it in the order it was said.
+function Chat-Text { $lines = @((Ctl messages 80 | ConvertFrom-Json).chat); [array]::Reverse($lines); $lines -join ' ' }
 function Told([string] $text) { (Chat-Text) -match [regex]::Escape($text) }
+function Mark-Chat {
+    $mark = "pc-mark-$(Game-Time)"
+    Cmd "say $mark" | Out-Null
+    foreach ($try in 1..30) { if (Told $mark) { break }; Ctl sleep 1 | Out-Null }
+    $mark
+}
+# Once the mark has left the window, every line still in it came later.
+function Told-Since([string] $mark, [string] $text) { $chat = Chat-Text; $chat.Substring([math]::Max($chat.LastIndexOf($mark), 0)) -match [regex]::Escape($text) }
 function Fire([string] $event, [string] $letter) {
     Say "foundry event fire $event" | Out-Null
     $got = Wait-Until { Told $letter } 200 10
@@ -49,6 +58,7 @@ function Look-At-Entity([string] $selector, [double] $back = 6, [double] $up = 2
 function Read-Camp {
     # The mod saves its camp every 200 server ticks, and a slow server runs fewer of them than the client counts.
     $from = Game-Time
+    Ctl wait 200 | Out-Null
     while ((Game-Time) - $from -lt 210 -and (Seconds-Left) -gt 60) { Ctl sleep 1 | Out-Null }
     # A busy machine can stall the server past the control command's 10 s; the retry is noted, not hidden.
     foreach ($try in 1..3) {
@@ -137,7 +147,6 @@ function Events-Tab([string] $label) {
 }
 
 # How many chat lines still held match a pattern, so a repeat of a letter can be told from the first.
-function Heard([string] $pattern) { [regex]::Matches((Chat-Text), $pattern).Count }
 function Event-Block([string] $name, [string[]] $wants, [scriptblock] $body) {
     foreach ($want in $wants) { $checks["$name $want"] = $false }
     Note "--- $name ($([int] (Seconds-Left)) s left)"

@@ -22,10 +22,10 @@ function Put-Stock([string] $chest, [string[]] $items) {
 }
 # Fast game time until the newest trip is told as returned, or time runs short.
 function Run-Trip([string] $label, [int] $step = 1000) {
-    $had = Heard 'has returned\. Its report'
+    $mark = Mark-Chat
     $seen = $false
     while ((Seconds-Left) -gt 90) {
-        if ((Heard 'has returned\. Its report') -gt $had) { return $true }
+        if (Told-Since $mark 'has returned. Its report') { return $true }
         Sprint $step
         if (-not $seen) {
             Note "$label on the road: $(Trip-Text (Trips (Read-Camp))[-1])"

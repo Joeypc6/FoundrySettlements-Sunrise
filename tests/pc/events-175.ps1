@@ -377,9 +377,10 @@ if ($part -eq '1') {
         Note "ambushed: state $($road.state), eta $($road.eta_tick); at the site $x $z $foes barbarians and $ours colonists"
         $checks['caravan_ambush an expedition is ambushed on the road'] = (Told 'has been ambushed') -and $marked
         $checks['caravan_ambush the battle opens where the party was caught'] = $ours -ge 1 -and $foes -ge 1
+        # Earlier fights are still in chat, so only a win said from here on counts.
+        $mark = Mark-Chat
         Try-Cmd 'kill @e[type=foundry_settlements:barbarian]'
-        # Earlier fights are still in chat, so the win has to follow the last ambush.
-        $won = Wait-Until { $c = Chat-Text; $c.LastIndexOf('has beaten off its ambush') -gt $c.LastIndexOf('has been ambushed') } 200 10
+        $won = Wait-Until { Told-Since $mark 'has beaten off its ambush' } 200 10
         $camp = Read-Camp
         $car = @($camp.caravans)[0]
         Note "after the fight: won $won, ambush $(Json $car.trip.ambush), state $($car.state), log $(Json $car.log)"
