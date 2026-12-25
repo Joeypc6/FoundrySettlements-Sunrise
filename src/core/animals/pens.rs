@@ -3,7 +3,7 @@
 use super::{HerdAnimal, Order, herd, leading};
 use crate::core::camp::{Camp, Zone, ZoneKind, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{Counts, Creature, Pos, Reason, Work, World, manhattan};
+use crate::core::{Counts, Creature, Pos, Reason, Vec3, Work, World, manhattan};
 
 /// Handling XP for roping an animal back to its pen (spec 5.1).
 pub const XP_ROPE: u32 = 2;
@@ -30,6 +30,11 @@ pub fn accepts_kind(camp: &Camp, zone_id: u32, kind: &str) -> bool {
 
 pub(crate) fn pasture_zone(camp: &Camp, zone_id: u32) -> Option<&Zone> {
     camp.zones.iter().find(|z| z.id == zone_id && z.kind == ZoneKind::Pasture)
+}
+
+/// In pasture `z`: at its blocks, or standing on them, as the zone tool marks the ground.
+pub(crate) fn in_pen(z: &Zone, p: Vec3) -> bool {
+    z.contains_point(p) || z.contains_point([p[0], p[1] - 1.0, p[2]])
 }
 
 fn pick_pen(camp: &Camp, kind: &str, pos: Pos) -> Option<u32> {
@@ -104,7 +109,7 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
         let Some(z) = pasture_zone(camp, zid) else {
             continue;
         };
-        if !z.contains_point(creature.pos) {
+        if !in_pen(z, creature.pos) {
             board.push(Job {
                 key: JobKey::Rope { target: handle, pen: zid },
                 at: block_of(creature.pos),

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::pens::pasture_zone;
+use super::pens::{in_pen, pasture_zone};
 use crate::core::camp::{Camp, SPEED, TaskKind, Zone, ZoneKind, block_of};
 use crate::core::jobs::{Action, JobKey, MELEE2, REACH2};
 use crate::core::pathing::Kind;
@@ -34,6 +34,10 @@ const WALK_TICKS: u64 = 100;
 const WALK_EVERY: u64 = 10;
 /// This much farther outside than when the order began: it is getting away.
 const ASTRAY: f64 = 0.25;
+/// How long a gate is left open for whoever stands in it; then it shuts, as vanilla lets it.
+pub(crate) const LINGER_TICKS: u64 = 100;
+/// Half a colonist's width.
+const BODY: f64 = 0.3;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HeldGate {
@@ -79,6 +83,9 @@ pub struct Lead {
     /// Already off the lead; only unloaded gates are left to shut.
     #[serde(default)]
     pub loose: bool,
+    /// When it came off.
+    #[serde(default)]
+    pub freed: u64,
     /// Where the animal stood while the handler waited inside, and since when.
     #[serde(default)]
     pub halt: Option<(Vec3, u64)>,
@@ -122,6 +129,7 @@ fn record(camp: &mut Camp, colonist: ColonistId, animal: u64, now: u64) -> usize
         waiting: None,
         still: None,
         loose: false,
+        freed: 0,
         halt: None,
         walk: None,
         gates: Vec::new(),
@@ -196,6 +204,26 @@ fn box_distance(p: Vec3, min: Pos, max: Pos) -> f64 {
     axis(0).hypot(axis(2))
 }
 
+/// Whether a body `half` wide at `p` reaches into the gate's cell.
+fn in_cell(p: Vec3, at: Pos, half: f64) -> bool {
+    box_distance(p, at, at) <= half && (p[1] - f64::from(at[1])).abs() < 1.0
+}
+
+/// The colonist still leading `lead`'s animal, while its job goes on.
+fn handler(camp: &Camp, lead: &Lead) -> Option<usize> {
+    camp.index(lead.colonist).filter(|&i| {
+        !camp.rt.downed.contains(&lead.colonist)
+            && led(camp, i).is_some_and(|(a, _)| a == lead.animal)
+    })
+}
+
+/// Whether another lead under way holds the gate too: that one shuts it.
+fn held_elsewhere(camp: &Camp, k: usize, at: Pos) -> bool {
+    camp.leads.iter().enumerate().any(|(j, l)| {
+        j != k && !l.loose && l.gates.iter().any(|g| g.at == at) && handler(camp, l).is_some()
+    })
+}
+
 fn passed(g: &HeldGate, handler: Vec3, beast: Vec3, margin: f64) -> bool {
     let ours = side(offsets(g, handler).0, 0.5);
     if ours == 0 || side(offsets(g, beast).0, margin) != ours || flat(handler, g.at) <= 1.5 {
@@ -218,11 +246,19 @@ fn hold(
     pos: Vec3,
     now: u64,
 ) {
-    let opened = w.take_opened_ways(colonist);
+    let mut opened = w.take_opened_ways(colonist);
+    // Walking through a gate another lead holds, this one holds it too.
+    opened.extend(
+        (camp.leads.iter())
+            .filter(|l| l.colonist != colonist)
+            .flat_map(|l| l.gates.iter().map(|g| g.at))
+            .filter(|&at| in_cell(pos, at, 0.0)),
+    );
     if opened.is_empty() {
         return;
     }
     let k = record(camp, colonist, animal, now);
+    camp.leads[k].loose = false;
     for at in opened {
         if camp.leads[k].gates.iter().any(|g| g.at == at) {
             continue;
@@ -360,19 +396,21 @@ fn follow(camp: &mut Camp, i: usize, w: &mut dyn World, k: usize, now: u64) -> R
         return Err(Reason::NoPath);
     }
     let margin = margin(w, animal);
-    camp.leads[k].gates.retain_mut(|g| {
+    let mut gates = std::mem::take(&mut camp.leads[k].gates);
+    gates.retain_mut(|g| {
         let (along, across) = offsets(g, beast);
         g.entered |= along.abs() < margin && across.abs() < 0.75;
-        !(passed(g, at, beast, margin) && w.shut_way(g.at))
+        !(passed(g, at, beast, margin) && (held_elsewhere(camp, k, g.at) || w.shut_way(g.at)))
     });
+    camp.leads[k].gates = gates;
     Ok(())
 }
 
 /// Takes the animal off the lead and shuts every held gate; true when nothing is left to do.
-fn release(camp: &mut Camp, w: &mut dyn World, k: usize) -> bool {
+fn release(camp: &mut Camp, w: &mut dyn World, k: usize, now: u64) -> bool {
     let (id, animal) = (camp.leads[k].colonist, camp.leads[k].animal);
     if !camp.leads[k].loose {
-        camp.leads[k].loose = true;
+        (camp.leads[k].loose, camp.leads[k].freed) = (true, now);
         if w.holds_lead(id, animal) {
             let _ = w.leash_animal(id, animal, false);
         }
@@ -385,7 +423,20 @@ fn release(camp: &mut Camp, w: &mut dyn World, k: usize) -> bool {
             }
         }
     }
-    camp.leads[k].gates.retain(|g| !w.shut_way(g.at));
+    let lingering = now < camp.leads[k].freed + LINGER_TICKS;
+    let half = width(w, animal) / 2.0;
+    let beast = position(camp, w, animal);
+    let handler = w.colonist_pos(id);
+    let mut gates = std::mem::take(&mut camp.leads[k].gates);
+    gates.retain(|g| {
+        if held_elsewhere(camp, k, g.at) {
+            return false;
+        }
+        let taken = beast.is_some_and(|p| in_cell(p, g.at, half))
+            || handler.is_some_and(|p| in_cell(p, g.at, BODY));
+        (lingering && taken) || !w.shut_way(g.at)
+    });
+    camp.leads[k].gates = gates;
     let done = camp.leads[k].gates.is_empty();
     if done {
         camp.leads.remove(k);
@@ -397,11 +448,8 @@ fn release(camp: &mut Camp, w: &mut dyn World, k: usize) -> bool {
 pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
     let mut k = 0;
     while k < camp.leads.len() {
-        let (id, animal) = (camp.leads[k].colonist, camp.leads[k].animal);
-        let handler = camp.index(id).filter(|&i| {
-            !camp.rt.downed.contains(&id) && led(camp, i).is_some_and(|(a, _)| a == animal)
-        });
-        if let Some(i) = handler {
+        let id = camp.leads[k].colonist;
+        if let Some(i) = handler(camp, &camp.leads[k]) {
             match follow(camp, i, w, k, now) {
                 Ok(()) => {
                     k += 1;
@@ -413,7 +461,7 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, now: u64) {
                 }
             }
         }
-        if !release(camp, w, k) {
+        if !release(camp, w, k, now) {
             k += 1;
         }
     }
@@ -520,10 +568,19 @@ pub(crate) fn let_go(
     );
     let home = camp.leads[k].home;
     let zone = pasture_zone(camp, pen)
-        .filter(|z| rope || home.is_none_or(|h| z.contains(h)))
+        .filter(|z| {
+            let centre = |h: Pos| {
+                [
+                    f64::from(h[0]) + 0.5,
+                    f64::from(h[1]),
+                    f64::from(h[2]) + 0.5,
+                ]
+            };
+            rope || home.is_none_or(|h| in_pen(z, centre(h)))
+        })
         .cloned();
     let inside = match &zone {
-        Some(z) => z.contains_point(beast),
+        Some(z) => in_pen(z, beast),
         None => rope || home.is_none_or(|h| flat(beast, h) <= HOME_REACH),
     };
     let margin = margin(w, animal);
@@ -532,7 +589,7 @@ pub(crate) fn let_go(
         along.abs() >= margin || across.abs() >= 1.0
     });
     if inside && clear {
-        release(camp, w, k);
+        release(camp, w, k, now);
         return Ok(true);
     }
     if let Some(walk) = camp.leads[k].walk {
@@ -549,7 +606,7 @@ pub(crate) fn let_go(
     let width = width(w, animal);
     if let Some(z) = &zone
         && stopped_short(&mut camp.leads[k], beast, width, now)
-        && let Some(at) = w.colonist_pos(id).filter(|&at| z.contains_point(at))
+        && let Some(at) = w.colonist_pos(id).filter(|&at| in_pen(z, at))
         && let Some(to) = walk_spot(w, z, beast, at)
     {
         w.leash_animal(id, animal, false)?;
