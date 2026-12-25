@@ -20,8 +20,8 @@ function Clear-Mobs {
     Try-Cmd 'kill @e[type=minecraft:item]'
 }
 # How high the middle of each is, how far its close views are and how far the view of both is.
-$mid = @{ 'elephant:elephant' = 1.5; 'minecraft:cow' = 0.8; 'vulture:vulture' = 0.7; 'minecraft:chicken' = 0.4; 'scorpions:scorpion' = 0.4; 'butterflies:butterfly' = 0.3; 'minecraft:horse' = 1.0 }
-$far = @{ 'elephant:elephant' = 5.0; 'minecraft:cow' = 3.0; 'vulture:vulture' = 3.0; 'minecraft:chicken' = 2.0; 'scorpions:scorpion' = 2.8; 'butterflies:butterfly' = 2.0; 'minecraft:horse' = 3.5 }
+$mid = @{ 'elephant:elephant' = 1.5; 'minecraft:cow' = 0.8; 'vulture:vulture' = 0.7; 'minecraft:chicken' = 0.4; 'scorpions:scorpion' = 0.15; 'butterflies:butterfly' = 0.3; 'minecraft:horse' = 1.0 }
+$far = @{ 'elephant:elephant' = 5.0; 'minecraft:cow' = 3.0; 'vulture:vulture' = 3.0; 'minecraft:chicken' = 2.0; 'scorpions:scorpion' = 1.2; 'butterflies:butterfly' = 2.0; 'minecraft:horse' = 3.5 }
 $wide = @{ 'elephant:elephant' = 9.0; 'vulture:vulture' = 5.5; 'scorpions:scorpion' = 4.5; 'butterflies:butterfly' = 3.0; 'minecraft:horse' = 5.0 }
 $kindOf = @{}
 $at = @{}
