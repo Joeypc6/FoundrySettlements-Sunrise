@@ -186,14 +186,14 @@ fn unlisted(host: &dyn Host, kind: &str) -> Option<AnimalDef> {
     if !data::is_mod_kind(kind) {
         return None;
     }
-    host.entity_type_default_attribute(kind, "minecraft:max_health")?;
+    let health = host.entity_type_default_attribute(kind, "minecraft:max_health")?;
     let category = category_of(host, kind)?;
-    let excluded = data::NOT_ANIMAL_TAGS.iter().any(|tag| host.entity_type_in_tag(kind, tag));
+    let excluded = (category == MobCategory::Monster && health >= data::BOSS_HEALTH) || data::NOT_ANIMAL_TAGS.iter().any(|tag| host.entity_type_in_tag(kind, tag));
     data::unlisted(kind, category == MobCategory::Monster, matches!(category, MobCategory::Creature | MobCategory::Axolotls), excluded)
 }
 
 /// A kind's spawn group never changes, so a found one is kept.
-fn category_of(host: &dyn Host, kind: &str) -> Option<MobCategory> {
+pub(crate) fn category_of(host: &dyn Host, kind: &str) -> Option<MobCategory> {
     static SEEN: RwLock<BTreeMap<String, MobCategory>> = RwLock::new(BTreeMap::new());
     if let Some(found) = SEEN.read().unwrap_or_else(|e| e.into_inner()).get(kind) {
         return Some(*found);

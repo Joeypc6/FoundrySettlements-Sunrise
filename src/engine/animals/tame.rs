@@ -323,7 +323,8 @@ pub(crate) fn event_wild(
         {
             let kind = crate::engine::kind_of(&*host, e);
             let monster = matches!(e.classification(&*host), Some(MobCategory::Monster));
-            if super::def(&*host, &kind).is_some_and(|d| crate::core::animals::data::event_may_turn(monster, &d)) {
+            // An unlisted mob may be another mod's trader or companion: no event takes it.
+            if super::listed(&*host, &kind) && super::def(&*host, &kind).is_some_and(|d| crate::core::animals::data::event_may_turn(monster, &d)) {
                 wild.push((e, kind));
             }
         }

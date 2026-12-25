@@ -158,7 +158,6 @@ pub fn publish(camps: &[Camp], weathering: bool) {
 
 pub fn reset() {
     forget_species();
-    crate::core::filth_sources::forget_species();
     *SHELTER.write().unwrap_or_else(|e| e.into_inner()) = None;
     WEATHER_REMOVALS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     take_deaths();

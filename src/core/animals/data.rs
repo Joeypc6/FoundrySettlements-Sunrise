@@ -336,17 +336,20 @@ pub fn is_mod_kind(kind: &str) -> bool {
 /// Entity type tags whose mobs are never cared for as animals, whatever their spawn group.
 pub const NOT_ANIMAL_TAGS: [&str; 2] = ["foundry:not_animals", "c:bosses"];
 
+/// An unlisted monster with this much health is taken for a boss its mod forgot to tag, never downed or tamed.
+pub const BOSS_HEALTH: f64 = 100.0;
+
 /// What a mod's mob that no data map or tag lists is taken for: a monster like the zombie, an animal with the
-/// defaults. Vanilla kinds stay as listed.
+/// defaults. Vanilla kinds stay as listed. No hunger: another mod's pets are fed by its own rules, never starved by ours.
 pub fn unlisted(kind: &str, monster: bool, animal: bool, excluded: bool) -> Option<AnimalDef> {
     if !is_mod_kind(kind) || excluded {
         return None;
     }
     if monster {
         let foods = vec!["minecraft:rotten_flesh".to_owned()];
-        return Some(AnimalDef { wildness: Some(0.95), tame_only_when_downed: Some(true), foods: Some(foods), ..Default::default() });
+        return Some(AnimalDef { wildness: Some(0.95), tame_only_when_downed: Some(true), foods: Some(foods), hunger: Some(0.0), ..Default::default() });
     }
-    animal.then(AnimalDef::default)
+    animal.then(|| AnimalDef { hunger: Some(0.0), ..Default::default() })
 }
 
 /// Whether `World::creatures` keeps an entity: Monster, Creature, or any kind with a data-map row (spec 0.3).
