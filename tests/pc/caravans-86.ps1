@@ -12,7 +12,16 @@ New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
 . (Join-Path $PSScriptRoot 'events-common.ps1')
 
-function Trips($camp) { @($camp.caravans) }
+# Piped, not indexed: PowerShell 5.1 gives nothing for [-1] of a list that unrolled to one trip.
+function Last-Trip($camp) { $camp.caravans | Select-Object -Last 1 }
+# The newest report is the first Read button while no caravan is active (GUI point of the 640x360 layout).
+function Read-Report([string] $label) {
+    Open-Window 'foundry menu caravans'
+    Ctl click-at 443 166 | Out-Null
+    Ctl wait 40 | Out-Null
+    Evidence-Shot $label
+    Close-Windows
+}
 function Ours { Count-Entity '@e[type=foundry_settlements:colonist]' }
 function Trip-Text($c) { if ($c) { "#$($c.id) $($c.state) mode $(Json $c.mode) eta $($c.eta_tick) travel $($c.travel_ticks) log $(Json $c.log)" } else { 'no caravan in the save' } }
 function Put-Stock([string] $chest, [string[]] $items) {
@@ -28,7 +37,7 @@ function Run-Trip([string] $label, [int] $step = 1000) {
         if (Told-Since $mark 'has returned. Its report') { return $true }
         Sprint $step
         if (-not $seen) {
-            Note "$label on the road: $(Trip-Text (Trips (Read-Camp))[-1])"
+            Note "$label on the road: $(Trip-Text (Last-Trip (Read-Camp)))"
             Window-Shot 'foundry menu caravans' "$label-window-out"
             $seen = $true
         }
@@ -47,17 +56,18 @@ if ($part -eq '1') {
         Say 'foundry expedition kind resource' | Out-Null
         Say "foundry expedition form 400 0 $($names[0]) $($names[1])" | Out-Null
         $gone = Wait-Until { (Ours) -le $before - 2 } 1200 40
-        $car = (Trips (Read-Camp))[-1]
+        $car = (Last-Trip (Read-Camp))
         Note "colonists in the world $before -> $(Ours); $(Trip-Text $car)"
         $checks['lone_trip the party leaves the world'] = $gone -and $car -and "$($car.state)" -ne 'Packing'
         Evidence-Shot '1-lone-left'
         $back = Run-Trip '1-lone'
         Ctl wait 100 | Out-Null
-        $car = (Trips (Read-Camp))[-1]
+        $car = (Last-Trip (Read-Camp))
         $atHome = Ours
         Note "returned letter $back; colonists in the world $atHome; $(Trip-Text $car)"
         $checks['lone_trip it comes home with its report'] = $back -and $atHome -ge $before -and $car -and @($car.log).Count -ge 1
-        Window-Shot 'foundry menu caravans' '1-lone-report'
+        Window-Shot 'foundry menu caravans' '1-lone-reports'
+        Read-Report '1-lone-report'
         Note (Say 'foundry stock')
     }
 
@@ -85,12 +95,13 @@ if ($part -eq '1') {
         $camp = Read-Camp
         $still = @(@($camp.kidnapped) | Where-Object { $_.info.name -eq $taken })
         $free = Person $camp $taken
-        Note "returned $back; record left: $(Json $still); $taken on the roster: $($null -ne $free); $(Trip-Text (Trips $camp)[-1])"
+        Note "returned $back; record left: $(Json $still); $taken on the roster: $($null -ne $free); $(Trip-Text (Last-Trip $camp))"
         $here = $false
         if ($free) { $here = [bool] (Entity-Pos (Uuid-Text $free.uuid)) }
         $checks['rescue the rescue frees them'] = $back -and $still.Count -eq 0 -and $here
         if ($here) { Look-At-Entity (Uuid-Text $free.uuid) 6 2 | Out-Null; Evidence-Shot '1-rescued' }
-        Window-Shot 'foundry menu caravans' '1-rescue-report'
+        Window-Shot 'foundry menu caravans' '1-rescue-reports'
+        Read-Report '1-rescue-report'
         Try-Cmd 'difficulty peaceful'
     }
 } elseif ($part -eq '2') {
@@ -103,7 +114,7 @@ if ($part -eq '1') {
         $who = @()
         $camp = Read-Camp
         foreach ($n in $names[0..1]) { $who += Uuid-Text (Person $camp $n).uuid }
-        Note "packing: $(Trip-Text (Trips $camp)[-1])"
+        Note "packing: $(Trip-Text (Last-Trip $camp))"
         function Lead([double] $from, [double] $to, [double] $step) {
             for ($x = $from; ($step -gt 0 -and $x -le $to) -or ($step -lt 0 -and $x -ge $to); $x += $step) {
                 Go $x 100 0.5 ($(if ($step -gt 0) { -90 } else { 90 })) 20
@@ -116,7 +127,7 @@ if ($part -eq '1') {
         }
         Lead 6.5 54.5 8
         $camp = Read-Camp
-        $car = (Trips $camp)[-1]
+        $car = (Last-Trip $camp)
         $at = @($who | ForEach-Object { $p = Entity-Pos $_; if ($p) { [math]::Round($p[0]) } })
         Note "on the way: colonists at x $($at -join ', '); $(Trip-Text $car)"
         $checks['led_trip the party walks with the leader'] = $at.Count -eq 2 -and @($at | Where-Object { $_ -ge 40 }).Count -eq 2 -and "$(Json $car.mode)" -match 'PlayerLed'
@@ -125,7 +136,7 @@ if ($part -eq '1') {
         Lead 62.5 130.5 8
         Ctl wait 100 | Out-Null
         $camp = Read-Camp
-        $car = (Trips $camp)[-1]
+        $car = (Last-Trip $camp)
         Note "at the destination: $(Trip-Text $car); cargo $(Json $car.cargo)"
         $checks['led_trip it reaches the destination'] = "$($car.state)" -in 'AtSite', 'Returning' -or "$(Json $car.log)" -match 'Arrived|Reached|Collected|Loot'
         Look-At-Entity $who[0] 6 2 | Out-Null
@@ -133,12 +144,13 @@ if ($part -eq '1') {
         Lead 122.5 2.5 -8
         $back = Wait-Until { Told 'has returned. Its report' } 600 20
         $camp = Read-Camp
-        $car = (Trips $camp)[-1]
+        $car = (Last-Trip $camp)
         Note "home: letter $back; $(Trip-Text $car)"
         $checks['led_trip it reforms at home'] = $back
         Go 0.5 100 -6.5 0 25
         Evidence-Shot '2-led-home'
-        Window-Shot 'foundry menu caravans' '2-led-report'
+        Window-Shot 'foundry menu caravans' '2-led-reports'
+        Read-Report '2-led-report'
     }
 } else {
     Event-Block 'trade' @('a settlement of this world is known', 'the caravan sets out with the silver', 'the goods come home') {
@@ -173,18 +185,19 @@ if ($part -eq '1') {
         Window-Shot 'foundry menu caravans' '3-trade-window'
         Say 'foundry expedition send' | Out-Null
         $left = Wait-Until { (Ours) -le 3 } 2400 40
-        $car = (Trips (Read-Camp))[-1]
+        $car = (Last-Trip (Read-Camp))
         Note "$(Trip-Text $car); cargo $(Json $car.cargo); chest before $had; after packing $(Chest)"
         $checks['trade the caravan sets out with the silver'] = $left -and (Chest) -notmatch 'silver'
         $back = Run-Trip '3-trade' 2000
         Ctl wait 600 | Out-Null
         $camp = Read-Camp
         $now = Chest
-        Note "returned $back; chest $now; stock $(Say 'foundry stock'); $(Trip-Text (Trips $camp)[-1])"
+        Note "returned $back; chest $now; stock $(Say 'foundry stock'); $(Trip-Text (Last-Trip $camp))"
         $checks['trade the goods come home'] = $back -and ($now -match [regex]::Escape($item) -or (Say 'foundry stock') -match [regex]::Escape(($item -split ':')[1]))
         Go 2.5 100 0.5 0 50
         Evidence-Shot '3-trade-home'
-        Window-Shot 'foundry menu caravans' '3-trade-report'
+        Window-Shot 'foundry menu caravans' '3-trade-reports'
+        Read-Report '3-trade-report'
     }
 }
 
