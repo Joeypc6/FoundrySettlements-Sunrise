@@ -185,7 +185,11 @@ fn raid(camp: &mut Camp, w: &mut dyn World, d: &Demand) -> bool {
     if w.peaceful() || !camp.rt.raid_settings.enabled || !camp.raids.enabled {
         return true;
     }
-    if raids::start(camp, w, true, raids::culture_of_faction(d.faction), None) != Start::Started {
+    if !raids::server_has_room(camp) {
+        return false;
+    }
+    // The demand itself was the major threat; its raid is not another.
+    if raids::send(camp, w, true, raids::culture_of_faction(d.faction), None) != Start::Started {
         return false;
     }
     if let Some(active) = camp.raids.active.as_mut() {

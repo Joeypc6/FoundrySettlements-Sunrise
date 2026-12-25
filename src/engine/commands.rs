@@ -665,16 +665,21 @@ fn raids_status(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
     with_raid_view(host, source, false, |camp, w| {
         use crate::core::raids;
         let s = raids::status(camp, w);
-        let row = trx!(
-            "message.foundry_settlements.raids_status",
-            "Raid level %s (raids need %s), %s home beds, difficulty %s of 14, %s nights since the last raid, %s extra nights.",
-            lit(s.level.to_string()),
-            lit(raids::MIN_RAID_LEVEL.to_string()),
-            lit(s.beds.to_string()),
-            lit(s.difficulty.to_string()),
-            lit(s.nights_since.to_string()),
-            lit(s.extra_days.to_string())
-        );
+        let told = camp.rt.rules.storyteller;
+        let row = if told {
+            text(&camp.story_line(crate::core::World::time(w)))
+        } else {
+            trx!(
+                "message.foundry_settlements.raids_status",
+                "Raid level %s (raids need %s), %s home beds, difficulty %s of 14, %s nights since the last raid, %s extra nights.",
+                lit(s.level.to_string()),
+                lit(raids::MIN_RAID_LEVEL.to_string()),
+                lit(s.beds.to_string()),
+                lit(s.difficulty.to_string()),
+                lit(s.nights_since.to_string()),
+                lit(s.extra_days.to_string())
+            )
+        };
         let next = if s.active {
             tr!("message.foundry_settlements.raids_active", "A raid is under way.")
         } else if !camp.rt.raid_settings.enabled {
@@ -683,6 +688,8 @@ fn raids_status(host: &mut dyn ServerHost, source: &CommandSource) -> Answer {
             tr!("message.foundry_settlements.raids_camp_off", "Raids are off for this colony.")
         } else if s.waiting {
             tr!("message.foundry_settlements.raids_waiting", "A raid is waiting for the next nightfall.")
+        } else if told {
+            tr!("message.foundry_settlements.raids_told", "The storyteller decides when the next big threat comes.")
         } else {
             tr!("message.foundry_settlements.raids_chance", "Chance that the next nightfall sets a raid for the one after: %s", format!("{:.0}%", s.chance * 100.0))
         };

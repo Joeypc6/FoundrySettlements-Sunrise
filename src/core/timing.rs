@@ -32,7 +32,7 @@ pub struct Span {
 }
 
 impl Span {
-    const fn days(min_tenths: u64, max_tenths: u64) -> Span {
+    pub(super) const fn days(min_tenths: u64, max_tenths: u64) -> Span {
         Span { min: min_tenths * MC_DAY / 10, max: max_tenths * MC_DAY / 10 }
     }
 
@@ -263,6 +263,7 @@ impl Camp {
             }
         }
         shift_events(&mut self.trade.events, &s);
+        s.all(self.story.stamps());
     }
 
     /// The players slept `skipped` ticks away: the settlement lived them too. Nobody bleeds, sickens or breaks
@@ -302,6 +303,7 @@ impl Camp {
         if let Some(planned) = &mut self.trade.events.planned {
             nearer(&mut planned.at);
         }
+        self.story.slept(skipped, now);
     }
 }
 

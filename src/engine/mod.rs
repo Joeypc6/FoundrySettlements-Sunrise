@@ -634,6 +634,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let politics_ready = state.rules.factions_enabled && state.roster.as_ref().is_some_and(|r| crate::core::faction_politics::ready(r, time));
         let mut politics: Option<u64> = None;
         let mut crypt_found = crate::core::sealed_crypt::found(state.crypt_found, &camps);
+        // STORY2: raids under way on the server, for its cap.
+        let mut raids_on = camps.iter().filter(|c| !c.clock.paused() && c.raids.active.is_some()).count() as u32;
         laps.lap(Part::Other);
         for mut camp in camps {
             if camp.clock.paused() {
@@ -708,6 +710,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.rt.raid_settings = crate::core::raids::Settings::of(&state.rules);
             camp.rt.raid_settings.max_raiders = camp.cap_of(crate::core::scheduler::Cap::Raiders) as i32;
             camp.rt.evolution = state.evolution.evolution.factor();
+            raids_on -= u32::from(camp.raids.active.is_some());
+            camp.rt.raids_elsewhere = raids_on;
             // FIRE-F1
             fire_records -= camp.fires.fires.len();
             // FIRE-F1
@@ -742,6 +746,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             camp.lap(Part::Other);
             townhall::with_crew_camp(camp.owner, camp.name.clone(), || camp.tick(&mut w));
             horse_nav::finish_camp(&camp);
+            raids_on += u32::from(camp.raids.active.is_some());
             crypt_found |= camp.trade.events.crypt.is_some();
             for note in std::mem::take(&mut camp.rt.notices) {
                 camp_notices.extend(online_managers.iter().filter(|(player, _)| camp.is_manager(*player)).map(|(player, _)| (*player, note.clone())));

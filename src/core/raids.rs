@@ -282,6 +282,12 @@ pub fn spawn_adjust(amount: u32, max: i32) -> f64 {
     if amount >= max as u32 { f64::from(amount) / f64::from(max) } else { 1.0 }
 }
 
+/// The raiders STORY's points pay for, before the cap.
+pub fn amount_for_points(points: u32, players: u32, size_mult: f64) -> u32 {
+    let n = f64::from(points) / f64::from(super::storyteller::POINTS_PER_RAIDER) * (1.0 + f64::from(players) * PER_PLAYER) * size_mult;
+    (n as u32).max(1)
+}
+
 /// Spawn points a raid of `amount` asks for.
 pub fn spawn_points_wanted(amount: u32) -> u32 {
     (amount / BIG_HORDE).max(1)
@@ -503,8 +509,10 @@ pub fn spawn_point(w: &dyn World, own: Pos, buildings: &[Site], rng: &mut Rng) -
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Pending {
-    /// An operator asked for it: the rank, switch and level checks are skipped.
+    /// An operator or a Bad Omen asked for it: the rank, switch and level checks are skipped.
     pub forced: bool,
+    /// A Bad Omen did: the server's raid cap still holds.
+    pub omen: bool,
     /// With `raid_night_only` off: the day time (0..13000) it comes at.
     pub day_at: Option<u32>,
 }
@@ -815,7 +823,12 @@ pub enum Start {
 
 /// `canRaid` (RM): not peaceful, raids on in the world and the colony, the owner or an officer online.
 pub fn can_raid(camp: &Camp, w: &dyn World) -> bool {
-    !w.peaceful() && camp.rt.raid_settings.enabled && camp.raids.enabled && camp.has_room(super::scheduler::Cap::Threats, camp.active_threats()) && w.any_online(&camp.permissions.managers(camp.owner))
+    !w.peaceful() && camp.rt.raid_settings.enabled && camp.raids.enabled && camp.has_room(super::scheduler::Cap::Threats, camp.active_threats()) && server_has_room(camp) && w.any_online(&camp.permissions.managers(camp.owner))
+}
+
+/// Whether the server's cap leaves room for one more raid.
+pub(super) fn server_has_room(camp: &Camp) -> bool {
+    i64::from(camp.rt.raids_elsewhere) < i64::from(camp.rt.rules.cap_raids_server)
 }
 
 fn seed(camp: &Camp, now: u64) -> u64 {
@@ -835,17 +848,31 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
     let beds = camp.raids.beds;
     let level = colony_level(camp, beds);
     let world = w.difficulty_id();
+    let told = camp.rt.rules.storyteller;
+    // The storyteller adapts through its points, so the old adaptive step stays out of the raiders' stats.
+    let difficulty = if told { START_DIFFICULTY } else { camp.raids.difficulty };
     let (total, adjust) = match count {
         Some(n) => (n.max(1), 1.0),
         None => {
-            let previous = diff_mod(camp.raids.difficulty, rules.difficulty, world, camp.raids.spawn_adjust);
             let receivers = camp.permissions.who_can(camp.owner, super::permissions::Action::ReceiveMessages);
             let players = w.colony_players(&receivers, camp.hall.unwrap_or(camp.center), camp.claim_radius);
-            let n = amount(level, previous, players, f64::from(rng.f32()), rules.max_raiders, mods.size_mult);
-            if !forced && level < MIN_RAID_LEVEL {
-                return Err(Start::TooSmall);
+            if told {
+                let points = camp.planned_points(now);
+                if !forced && points == 0 {
+                    return Err(Start::TooSmall);
+                }
+                let max = rules.max_raiders.max(1) as u32;
+                let paid = amount_for_points(points, players, mods.size_mult);
+                // What the cap keeps out makes the others up to twice as strong.
+                (paid.min(max), spawn_adjust(paid.min(max * 2), rules.max_raiders))
+            } else {
+                let previous = diff_mod(difficulty, rules.difficulty, world, camp.raids.spawn_adjust);
+                let n = amount(level, previous, players, f64::from(rng.f32()), rules.max_raiders, mods.size_mult);
+                if !forced && level < MIN_RAID_LEVEL {
+                    return Err(Start::TooSmall);
+                }
+                (n, spawn_adjust(n, rules.max_raiders))
             }
-            (n, spawn_adjust(n, rules.max_raiders))
         }
     };
     let sites = buildings(camp);
@@ -892,7 +919,7 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
         nights_left,
         amount: total,
         level,
-        diff_mod: diff_mod(camp.raids.difficulty, rules.difficulty, world, adjust),
+        diff_mod: diff_mod(difficulty, rules.difficulty, world, adjust),
         tier: mods.tier,
         beds: max_colonists(beds),
         points,
@@ -901,8 +928,17 @@ pub fn plan(camp: &Camp, w: &dyn World, forced: bool, culture: Option<Culture>, 
     Ok((active, adjust))
 }
 
-/// Plans a raid and hands it to the runtime (`raid_run::launch`); records it once it is out.
+/// Starts a raid that is a major threat of its own.
 pub fn start(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Option<Culture>, count: Option<u32>) -> Start {
+    let result = send(camp, w, forced, culture, count);
+    if result == Start::Started {
+        camp.story_struck(w.time());
+    }
+    result
+}
+
+/// Plans a raid and hands it to the runtime (`raid_run::launch`); records it once it is out.
+pub(super) fn send(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Option<Culture>, count: Option<u32>) -> Start {
     let (mut active, adjust) = match plan(camp, w, forced, culture, count) {
         Ok(p) => p,
         Err(e) => return e,
@@ -918,8 +954,15 @@ pub fn start(camp: &mut Camp, w: &mut dyn World, forced: bool, culture: Option<C
 }
 
 fn try_waiting(camp: &mut Camp, w: &mut dyn World, forced: bool) {
+    if camp.raids.next.as_ref().is_some_and(|p| p.omen) && !server_has_room(camp) {
+        return;
+    }
     let result = start(camp, w, forced, None, None);
     camp.raids.settle(result);
+    // With nobody near, the ground was not searched: the raid waits for a nightfall when it can be.
+    if result == Start::NoSpawnPoint && ticking_with_margin(w, camp.hall.unwrap_or(camp.center)) {
+        camp.story_raid_failed(w.time());
+    }
 }
 
 /// Once per camp tick: the nightfall edge, a daytime raid that is due, and the running raid.
@@ -955,7 +998,8 @@ fn nightfall(camp: &mut Camp, w: &mut dyn World) {
     let (min_nights, average_nights) = spacing(camp);
     let mut rng = Rng::new(seed(camp, w.time()) ^ 0x4e49_4748_5446_414c);
     let cx = NightCx {
-        can_raid: can_raid(camp, w),
+        // The storyteller books its own raids.
+        can_raid: !camp.rt.rules.storyteller && can_raid(camp, w),
         night_only: rules.night_only,
         min_nights,
         average_nights,
@@ -975,7 +1019,7 @@ pub fn book(camp: &mut Camp, w: &dyn World) -> bool {
     if w.peaceful() {
         return false;
     }
-    camp.raids.next = Some(Pending { forced: true, day_at: None });
+    camp.raids.next = Some(Pending { forced: true, ..Pending::default() });
     true
 }
 
@@ -1003,7 +1047,7 @@ pub fn status(camp: &Camp, w: &dyn World) -> Status {
         extra_days: s.extra_days,
         waiting: s.next.is_some(),
         active: s.active.is_some(),
-        chance: s.chance(can_raid(camp, w), min, average),
+        chance: s.chance(!camp.rt.rules.storyteller && can_raid(camp, w), min, average),
     }
 }
 
@@ -1013,6 +1057,7 @@ impl Camp {
         let Some(c) = self.colonists.iter().find(|c| c.id == id).filter(|c| c.prisoner.is_none()) else { return };
         let guard = c.hired == Some(Work::Guard);
         self.raids.lost_colonist(guard);
+        self.story_loss(super::storyteller::Loss::Gone, self.rt.last_tick.unwrap_or(0));
     }
 }
 

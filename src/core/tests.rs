@@ -5265,6 +5265,8 @@ mod work_spot_tests;
 mod relic_tests;
 mod bleeding_tests;
 mod raids_tests;
+#[path = "tests/storyteller_tests.rs"]
+mod storyteller_tests;
 #[path = "tests/faction_demand_tests.rs"]
 mod faction_demand_tests;
 mod defence_tests;
