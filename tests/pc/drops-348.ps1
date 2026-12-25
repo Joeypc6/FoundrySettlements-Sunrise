@@ -103,12 +103,13 @@ function Die([string] $n, [string] $at, [hashtable] $gear) {
     Cmd "kill $(Selector $n)" | Out-Null
     if (-not (Wait-Until { $null -ne (Body-Of $n) } 200 10)) { throw "$n left no corpse" }
 }
-# The body's window: a low block shape, so the click names no face.
+# The body's window: a low block shape, so the click names no face. From three blocks off: nearer, the player picks
+# the gear up, and in creative a click with armour in hand puts a second copy on.
 function Body-Window([string] $n, [string] $label) {
     $body = Body-Of $n
     if (-not $body) { throw "No body for $n" }
     try { Cmd 'clear @s' | Out-Null } catch { }
-    Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
+    Go ($body[0] + 0.5) $body[1] ($body[2] - 3) 0 30
     Ctl interact $body[0] $body[1] $body[2] | Out-Null
     Ctl wait 20 | Out-Null
     Evidence-Shot $label
