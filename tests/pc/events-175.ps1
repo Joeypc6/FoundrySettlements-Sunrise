@@ -1,12 +1,13 @@
 # Hard random events proof (#175), dot-sourced by the maintainer's game driver. Fresh creative superflat
-# world, English locale. One run per part, set EVENTS175_PART to 1, 2 or 3:
+# world, English locale. One run per part, set EVENTS175_PART to 1, 2, 3 or 4:
 #   1: fallen war machine (both effects, waking, destroyed), field fortress
 #   2: siege camp, curse stone, sealed crypt
-#   3: faction politics, the three narrator styles, caravan ambush
+#   3: faction politics, the three narrator styles
+#   4: caravan ambush
 # Every effect is read from the world or from the saved data, never from the event command's reply.
 
 $part = if ($env:EVENTS175_PART) { $env:EVENTS175_PART } else { '1' }
-if ($part -notin '1', '2', '3') { throw "EVENTS175_PART is 1, 2 or 3, not '$part'" }
+if ($part -notin '1', '2', '3', '4') { throw "EVENTS175_PART is 1, 2, 3 or 4, not '$part'" }
 $evidence = Join-Path $PSScriptRoot '../evidence/events-175'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $checks = [ordered]@{}
@@ -292,7 +293,7 @@ if ($part -eq '1') {
         Try-Cmd 'kill @e[type=minecraft:skeleton]'
         Try-Cmd 'difficulty peaceful'
     }
-} else {
+} elseif ($part -eq '3') {
     function World-File { Get-Content -Raw "$instance\saves\$world\foundry_settlements\world.json" }
     function Faction-Rows($camp) { @(@($camp.factions.list) | ForEach-Object { "$($_.id):$($_.status):$($_.goodwill)" }) }
 
@@ -317,7 +318,8 @@ if ($part -eq '1') {
         Ctl wait 20 | Out-Null
         function Gap([string] $style) {
             Cmd "foundry config events_narrator $style" | Out-Null
-            foreach ($try in 1..3) {
+            # A picked event with nothing to act on in this world is re-picked later, so ask again.
+            foreach ($try in 1..8) {
                 $had = [int] (Read-Camp).trade.events.count
                 $at = Game-Time
                 Say 'foundry debug event due' | Out-Null
@@ -341,38 +343,43 @@ if ($part -eq '1') {
         Try-Cmd 'foundry config events_narrator steady'
         Try-Cmd 'foundry config events_enabled false'
     }
-
+} else {
     Event-Block 'caravan_ambush' @('an expedition is ambushed on the road', 'the battle opens where the party was caught', 'winning the fight frees the caravan') {
         foreach ($c in 'difficulty easy', 'foundry config caravan_ambush_chance_percent 500', 'kill @e[type=item]') { Try-Cmd $c }
         Say 'foundry expedition alone' | Out-Null
         Say "foundry expedition form 3000 0 $($names[0]) $($names[1])" | Out-Null
         $road = $null
-        $told = $false
+        $x = 0; $z = 0
         # A fight nobody watches is rolled at once; one the party does not win stays for another hour.
-        while (-not $road -and (Seconds-Left) -gt 150) {
-            Sprint 500
+        while (-not $road -and (Seconds-Left) -gt 120) {
+            Sprint 700
+            $chat = Chat-Text
+            if ($chat.LastIndexOf('has been ambushed') -le $chat.LastIndexOf('has beaten off its ambush')) { continue }
+            $said = [regex]::Matches($chat, 'The fight is at (-?\d+), (-?\d+)')
+            if (-not $said.Count) { continue }
+            $x = [int] $said[$said.Count - 1].Groups[1].Value; $z = [int] $said[$said.Count - 1].Groups[2].Value
+            Camera ($x + 0.5) 108 ($z - 12.5) 0 35
+            Ctl wait 20 | Out-Null
+            Try-Cmd "fill $($x - 24) 99 $($z - 24) $($x + 24) 99 $($z + 24) minecraft:grass_block"
+            Camera ($x + 0.5) 108 ($z - 12.5) 0 35
+            Ctl wait 60 | Out-Null
             $car = @((Read-Camp).caravans)[0]
-            if ($car.trip.ambush -and $car.trip.battle) { $road = $car; $told = Told 'has been ambushed' }
+            if ($car.trip.battle.live) { $road = $car } else { Note "the fight at $x $z was over before the player got there" }
         }
         if (-not $road) { Note "caravan: $(Json @((Read-Camp).caravans)[0])"; throw 'no ambush held long enough to visit' }
         Note "ambushed: state $($road.state), eta $($road.eta_tick), battle $(Json $road.trip.battle)"
-        Evidence-Shot '3-ambush-letter'
-        $checks['caravan_ambush an expedition is ambushed on the road'] = $told -and (Has-Marker (Read-Camp) "caravan-battle-$($road.id)")
-        $x = [int] $road.trip.battle.at[0]; $z = [int] $road.trip.battle.at[2]
-        Camera ($x + 0.5) 108 ($z - 12.5) 0 35
+        $checks['caravan_ambush an expedition is ambushed on the road'] = (Told 'has been ambushed') -and (Has-Marker (Read-Camp) "caravan-battle-$($road.id)")
         Ctl wait 40 | Out-Null
-        Try-Cmd "fill $($x - 24) 99 $($z - 24) $($x + 24) 99 $($z + 24) minecraft:grass_block"
-        Camera ($x + 0.5) 108 ($z - 12.5) 0 35
-        Ctl wait 100 | Out-Null
         Clean-Shot '3-ambush-battle'
         $foes = Count-Entity '@e[type=foundry_settlements:barbarian]'
         $ours = Count-Entity '@e[type=foundry_settlements:colonist,distance=..60]'
         $camp = Read-Camp
         $car = @($camp.caravans)[0]
         Note "at the site: $foes barbarians, $ours colonists, battle $(Json $car.trip.battle), ambush $(Json $car.trip.ambush)"
-        $checks['caravan_ambush the battle opens where the party was caught'] = $car.trip.battle.live -eq $true -and $ours -ge 1 -and ($foes -ge 1 -or (Told 'beaten off its ambush'))
+        $checks['caravan_ambush the battle opens where the party was caught'] = $car.trip.battle.live -eq $true -and $ours -ge 1 -and $foes -ge 1
         Try-Cmd 'kill @e[type=foundry_settlements:barbarian]'
-        $won = Wait-Until { Told 'has beaten off its ambush' } 200 10
+        # Earlier fights are still in chat, so the win has to follow the last ambush.
+        $won = Wait-Until { $c = Chat-Text; $c.LastIndexOf('has beaten off its ambush') -gt $c.LastIndexOf('has been ambushed') } 200 10
         $camp = Read-Camp
         $car = @($camp.caravans)[0]
         Note "after the fight: won $won, ambush $(Json $car.trip.ambush), state $($car.state), log $(Json $car.log)"
