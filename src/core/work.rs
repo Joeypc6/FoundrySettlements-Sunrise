@@ -507,7 +507,7 @@ impl Camp {
     /// Surplus a sister site is short of: carried there for real.
     fn plan_couriers(&self, w: &dyn World, board: &mut Vec<Job>) {
         // Many sites ask for the same things: the stores are counted once per item.
-        let mut surpluses: HashMap<&str, u32> = HashMap::new();
+        let mut surpluses = std::collections::HashMap::<&str, u32>::new();
         for sister in &self.rt.sisters {
             for (item, need) in &sister.needs {
                 let surplus = *surpluses.entry(item).or_insert_with(|| self.stock(w, item).saturating_sub(self.wants.get(item).copied().unwrap_or(0)));
@@ -576,14 +576,11 @@ impl Camp {
         for _ in 0..2 {
             self.rt.wood_row = (self.rt.wood_row + 1) % (2 * R + 1);
             let z = c[2] - R + self.rt.wood_row;
-            for x in c[0] - R..=c[0] + R {
-                for y in c[1] - 6..=c[1] + 24 {
-                    let p = [x, y, z];
-                    let blk = w.block(p);
-                    let Some(id) = blk.id() else { continue };
-                    if is_log(id) && !w.block([x, y - 1, z]).id().is_some_and(is_log) && !self.rt.wood_found.contains(&p) && self.rt.wood_found.len() < 48 && is_wild_tree(w, p) {
-                        self.rt.wood_found.push(p);
-                    }
+            let mut logs = w.find_blocks([c[0] - R, c[1] - 6, z], [c[0] + R, c[1] + 24, z], &is_log);
+            logs.sort_by_key(|p| (p[0], p[1]));
+            for p in logs {
+                if !w.block([p[0], p[1] - 1, z]).id().is_some_and(is_log) && !self.rt.wood_found.contains(&p) && self.rt.wood_found.len() < 48 && is_wild_tree(w, p) {
+                    self.rt.wood_found.push(p);
                 }
             }
         }

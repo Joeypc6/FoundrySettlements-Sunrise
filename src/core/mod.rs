@@ -1677,14 +1677,20 @@ pub trait World {
     fn block_id(&self, p: Pos) -> Option<String> {
         self.block(p).id().map(str::to_owned)
     }
-    /// Reads of the many blocks between `lo` and `hi`, as [`World::block`] gives them now.
-    fn ground(&self, _lo: Pos, _hi: Pos) -> Box<dyn Fn(Pos) -> BlockView + '_> {
-        Box::new(|p| self.block(p))
+    /// Where between `lo` and `hi` (both included) blocks stand whose [`World::block_id`] is `wanted`, by
+    /// height, then x, then z: for looking through much ground at once. `wanted` must depend on the id alone.
+    fn find_blocks(&self, lo: Pos, hi: Pos, wanted: &dyn Fn(&str) -> bool) -> Vec<Pos> {
+        let mut found = Vec::new();
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                found.extend((lo[2]..=hi[2]).map(|z| [x, y, z]).filter(|&p| self.block_id(p).is_some_and(|id| wanted(&id))));
+            }
+        }
+        found
     }
-    /// The same for [`World::block_id`].
-    fn ground_ids(&self, _lo: Pos, _hi: Pos) -> Box<dyn Fn(Pos) -> Option<String> + '_> {
-        Box::new(|p| self.block_id(p))
-    }
+    /// Begins (`true`) and ends a pass that changes nothing in the world, so what stores hold may be
+    /// remembered meanwhile.
+    fn stand_still(&self, _on: bool) {}
     // REPAIR-RP1
     /// The block's id and every state property (world-oriented), replaceable blocks included; `None` for
     /// an unloaded chunk or where unknown.

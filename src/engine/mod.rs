@@ -152,6 +152,7 @@ pub mod stack_quality;
 pub mod taint;
 pub mod stack_limits;
 pub mod state;
+mod still;
 pub mod titles;
 pub mod colonist_titles;
 /// SCALE1 (#864): paused settlements and slept-away nights.

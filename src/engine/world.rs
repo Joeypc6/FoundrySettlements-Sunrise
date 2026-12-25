@@ -1595,6 +1595,33 @@ impl SunriseWorld<'_, '_> {
     }
 
     fn contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
+        super::still::contents((p, plain, worn), || self.read_contents(p, plain, worn))
+    }
+
+    fn read_colony_storage(&self, p: Pos) -> bool {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let Some(state) = self.level.block_state(host, p) else { return false };
+        let Some(id) = state.block().id(host) else { return false };
+        matches!(id, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box")
+            || (id.starts_with("minecraft:") && id.ends_with("_shulker_box"))
+            || super::fire::block_in_tag(host, self.level, p, "foundry_settlements:colony_storage")
+    }
+
+    fn read_storage_members(&self, p: Pos) -> Vec<Pos> {
+        let mut host = self.host.borrow_mut();
+        let host: &mut dyn ServerHost = &mut **host;
+        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return Vec::new() };
+        let mut members = vec![p];
+        for slot in 0..cap.size(host) {
+            if let Some(backing) = cap.backing(host, slot) {
+                if !members.contains(&backing.pos) { members.push(backing.pos); }
+            }
+        }
+        members
+    }
+
+    fn read_contents(&self, p: Pos, plain: bool, worn: bool) -> Option<Counts> {
         let mut host = self.host.borrow_mut();
         let host: &mut dyn ServerHost = &mut **host;
         let cap = self.level.capability(host, &ITEMS, p, None)?;
@@ -1717,39 +1744,6 @@ impl SunriseWorld<'_, '_> {
 /// The saved cargo list holding what a filled supply crate had no room for.
 fn crate_rest_key(at: Pos) -> u128 {
     0xF0C4_A7E5_u128 << 96 | u128::from(at[0] as u32) << 64 | u128::from(at[1] as u32) << 32 | u128::from(at[2] as u32)
-}
-
-/// The chunks over a stretch of ground as they are now, for many reads in one go.
-struct Ground {
-    lo: [i32; 2],
-    width: i32,
-    chunks: Vec<Option<ChunkSnapshot>>,
-}
-
-impl SunriseWorld<'_, '_> {
-    fn chunks_between(&self, lo: Pos, hi: Pos) -> Ground {
-        let host = self.host.borrow();
-        let host: &dyn Host = &**host;
-        let (from, to) = ([lo[0] >> 4, lo[2] >> 4], [hi[0] >> 4, hi[2] >> 4]);
-        let chunks = (from[1]..=to[1])
-            .flat_map(|z| (from[0]..=to[0]).map(move |x| [x, z]))
-            .map(|at| self.level.chunk_ref(host, at).and_then(|chunk| chunk.snapshot(host)))
-            .collect();
-        Ground { lo: from, width: to[0] - from[0] + 1, chunks }
-    }
-
-    /// What stands at `p`, from `ground` where that reaches.
-    fn seen_in<T>(&self, ground: &Ground, p: Pos, read: impl FnOnce(&Seen) -> T) -> Option<T> {
-        let host = self.host.borrow();
-        let host: &dyn Host = &**host;
-        let (x, z) = ((p[0] >> 4) - ground.lo[0], (p[2] >> 4) - ground.lo[1]);
-        let chunk = if (0..ground.width).contains(&x) && z >= 0 { ground.chunks.get((z * ground.width + x) as usize) } else { None };
-        let state = match chunk.and_then(|c| c.as_ref()).and_then(|c| c.block_state((p[0] & 15) as u8, p[1], (p[2] & 15) as u8)) {
-            Some(state) => state,
-            None => self.level.block_state(host, p)?,
-        };
-        Seen::with(host, state, read)
-    }
 }
 
 impl World for SunriseWorld<'_, '_> {
@@ -1923,14 +1917,40 @@ impl World for SunriseWorld<'_, '_> {
         self.level.block_state(host, p).and_then(|state| Seen::with(host, state, |seen| seen.view.clone())).unwrap_or(BlockView::Unloaded)
     }
 
-    fn ground(&self, lo: Pos, hi: Pos) -> Box<dyn Fn(Pos) -> BlockView + '_> {
-        let ground = self.chunks_between(lo, hi);
-        Box::new(move |p| self.seen_in(&ground, p, |seen| seen.view.clone()).unwrap_or(BlockView::Unloaded))
+    fn find_blocks(&self, lo: Pos, hi: Pos, wanted: &dyn Fn(&str) -> bool) -> Vec<Pos> {
+        let host = self.host.borrow();
+        let host: &dyn Host = &**host;
+        let (from, to) = ([lo[0] >> 4, lo[2] >> 4], [hi[0] >> 4, hi[2] >> 4]);
+        let width = to[0] - from[0] + 1;
+        // The chunks as they are now: many reads of one cost far less than as many of the level.
+        let chunks: Vec<Option<ChunkSnapshot>> = (from[1]..=to[1])
+            .flat_map(|z| (from[0]..=to[0]).map(move |x| [x, z]))
+            .map(|at| self.level.chunk_ref(host, at).and_then(|chunk| chunk.snapshot(host)))
+            .collect();
+        let mut found = Vec::new();
+        // Neighbours are mostly alike: the last answer usually serves again.
+        let mut last: Option<(BlockState, bool)> = None;
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                for z in lo[2]..=hi[2] {
+                    let chunk = &chunks[(((z >> 4) - from[1]) * width + (x >> 4) - from[0]) as usize];
+                    let Some(state) = chunk.as_ref().and_then(|c| c.block_state((x & 15) as u8, y, (z & 15) as u8)).or_else(|| self.level.block_state(host, [x, y, z])) else { continue };
+                    let is = match last {
+                        Some((known, is)) if known == state => is,
+                        _ => Seen::with(host, state, |seen| seen.id.as_deref().is_some_and(wanted)).unwrap_or(false),
+                    };
+                    last = Some((state, is));
+                    if is {
+                        found.push([x, y, z]);
+                    }
+                }
+            }
+        }
+        found
     }
 
-    fn ground_ids(&self, lo: Pos, hi: Pos) -> Box<dyn Fn(Pos) -> Option<String> + '_> {
-        let ground = self.chunks_between(lo, hi);
-        Box::new(move |p| self.seen_in(&ground, p, |seen| seen.id.clone())?)
+    fn stand_still(&self, on: bool) {
+        super::still::set(on);
     }
 
     fn block_state(&self, p: Pos) -> Option<String> {
@@ -2178,26 +2198,11 @@ impl World for SunriseWorld<'_, '_> {
     }
 
     fn is_colony_storage(&self, p: Pos) -> bool {
-        let host = self.host.borrow();
-        let host: &dyn Host = &**host;
-        let Some(state) = self.level.block_state(host, p) else { return false };
-        let Some(id) = state.block().id(host) else { return false };
-        matches!(id, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:shulker_box")
-            || (id.starts_with("minecraft:") && id.ends_with("_shulker_box"))
-            || super::fire::block_in_tag(host, self.level, p, "foundry_settlements:colony_storage")
+        super::still::storage(p, || self.read_colony_storage(p))
     }
 
     fn storage_members(&self, p: Pos) -> Vec<Pos> {
-        let mut host = self.host.borrow_mut();
-        let host: &mut dyn ServerHost = &mut **host;
-        let Some(cap) = self.level.capability(host, &ITEMS, p, None) else { return Vec::new() };
-        let mut members = vec![p];
-        for slot in 0..cap.size(host) {
-            if let Some(backing) = cap.backing(host, slot) {
-                if !members.contains(&backing.pos) { members.push(backing.pos); }
-            }
-        }
-        members
+        super::still::members(p, || self.read_storage_members(p))
     }
     fn container(&self, p: Pos) -> Option<Counts> {
         self.contents(p, false, false)
