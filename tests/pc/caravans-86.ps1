@@ -14,12 +14,14 @@ $checks = [ordered]@{}
 
 # Piped, not indexed: PowerShell 5.1 gives nothing for [-1] of a list that unrolled to one trip.
 function Last-Trip($camp) { $camp.caravans | Select-Object -Last 1 }
-# The newest report is the first Read button while no caravan is active (GUI point of the 640x360 layout).
+# GUI points of the 640x360 layout: "Back to caravans", and the newest report's Read while no caravan is active.
+# The window keeps the opened report, so it is put back to the list both before and after.
 function Read-Report([string] $label) {
     Open-Window 'foundry menu caravans'
-    Ctl click-at 443 166 | Out-Null
-    Ctl wait 40 | Out-Null
+    foreach ($point in '240 112', '443 166') { $x, $y = $point -split ' '; Ctl click-at $x $y | Out-Null; Ctl wait 40 | Out-Null }
     Evidence-Shot $label
+    Ctl click-at 240 112 | Out-Null
+    Ctl wait 40 | Out-Null
     Close-Windows
 }
 function Ours { Count-Entity '@e[type=foundry_settlements:colonist]' }
