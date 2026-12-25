@@ -1,8 +1,9 @@
 use super::state::{CODEC, State};
 use super::world::SunriseWorld;
 use crate::core::Pos;
+use crate::core::lava_flow::lava_step;
 use crate::core::river_flood::{
-    self, FloodNote, FloodProbe, FloodRecord, FloodStage, below, chunk_of,
+    self, FloodNote, FloodProbe, FloodRecord, FloodStage, Fluid, below, chunk_of,
 };
 use mod_api::*;
 use std::cell::RefCell;
@@ -28,7 +29,7 @@ static WATCH: Mutex<Watch> = Mutex::new(Watch {
     notes: Vec::new(),
     missed: false,
 });
-/// Whether any loaded chunk has flood water, so the hooks can return early.
+/// Whether any loaded chunk has event water or lava, so the hooks can return early.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
 struct Watch {
@@ -40,18 +41,21 @@ struct Watch {
 /// The record of a loaded chunk, None when the saved one can't be read.
 struct Watched {
     record: Option<Arc<FloodRecord>>,
-    wet: BTreeSet<Pos>,
+    /// The sources that are the event's own.
+    wet: BTreeMap<Pos, Fluid>,
     /// Every recorded cell and the block below it.
     near: BTreeSet<Pos>,
 }
 
 impl Watched {
     fn new(record: Option<Arc<FloodRecord>>) -> Watched {
-        let (mut wet, mut near) = (BTreeSet::new(), BTreeSet::new());
-        for cell in record.iter().flat_map(|r| &r.parts).flat_map(|p| &p.cells) {
-            near.extend([cell.pos, below(cell.pos)]);
-            if cell.stage == FloodStage::Wet {
-                wet.insert(cell.pos);
+        let (mut wet, mut near) = (BTreeMap::new(), BTreeSet::new());
+        for part in record.iter().flat_map(|r| &r.parts) {
+            for cell in &part.cells {
+                near.extend([cell.pos, below(cell.pos)]);
+                if cell.stage == FloodStage::Wet {
+                    wet.insert(cell.pos, part.fluid);
+                }
             }
         }
         Watched { record, wet, near }
@@ -73,12 +77,16 @@ fn watch() -> MutexGuard<'static, Watch> {
     WATCH.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The event fluid whose source stands at `p`.
+fn fluid_at(p: Pos) -> Option<Fluid> {
+    if !ACTIVE.load(Ordering::Relaxed) {
+        return None;
+    }
+    watch().chunks.get(&chunk_of(p))?.wet.get(&p).copied()
+}
+
 fn is_wet(p: Pos) -> bool {
-    ACTIVE.load(Ordering::Relaxed)
-        && watch()
-            .chunks
-            .get(&chunk_of(p))
-            .is_some_and(|c| c.wet.contains(&p))
+    fluid_at(p) == Some(Fluid::Water)
 }
 
 pub fn register(r: &mut dyn Registrar) {
@@ -115,7 +123,9 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef, state: &mut State,
         night: false,
         power: None,
     };
-    if river_flood::flood_step(&mut w, &mut state.camps, time) {
+    let floods = river_flood::flood_step(&mut w, &mut state.camps, time);
+    let lava = lava_step(&mut w, &mut state.camps, time);
+    if floods || lava {
         state.dirty = true;
     }
 }
@@ -133,7 +143,11 @@ pub fn block_changed(level: &dyn LevelHost, event: &BlockChangedEvent) {
         return;
     };
     let block = meta.name(event.new.block()).unwrap_or_default().to_owned();
-    changed(pos, holds_water(&*meta, event.new), block);
+    let held = match fluid_at(pos) {
+        Some(Fluid::Lava) => super::lava_flow::is_source(&*meta, event.new),
+        _ => holds_water(&*meta, event.new),
+    };
+    changed(pos, held, block);
 }
 
 fn watched(p: Pos) -> bool {
@@ -161,13 +175,13 @@ pub fn entity_place(host: &dyn ServerHost, event: &EntityPlaceEvent) {
     }
 }
 
-/// `Hooks::vanilla_game_event` (server): water poured into flood water changes no block.
+/// `Hooks::vanilla_game_event` (server): a fluid poured into the same fluid changes no block.
 pub fn game_event(event: &VanillaGameEventEvent<'_>) {
     if event.event != "minecraft:fluid_place" || event.dimension != super::DIMENSION {
         return;
     }
     let pos = event.pos.map(|v| v.floor() as i32);
-    if is_wet(pos) {
+    if fluid_at(pos).is_some() {
         watch().note(FloodNote::Poured(pos));
     }
 }
@@ -181,10 +195,10 @@ pub fn fluid_passage(event: &mut FluidPassageEvent<'_>) {
     }
 }
 
-/// `Hooks::create_fluid_source` (server): flood water makes no new sources.
+/// `Hooks::create_fluid_source` (server): event water and lava make no new sources.
 pub fn create_fluid_source(event: &mut CreateFluidSourceEvent) {
     if event.dimension == LevelDimension::Overworld
-        && is_wet([event.pos.x, event.pos.y, event.pos.z])
+        && fluid_at([event.pos.x, event.pos.y, event.pos.z]).is_some()
     {
         event.can_convert = false;
     }

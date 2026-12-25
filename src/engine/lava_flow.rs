@@ -38,13 +38,25 @@ pub fn pour(host: &mut dyn ServerHost, level: LevelRef, p: Pos) -> bool {
     level.is_loaded(&*host, p) && set(host, level, p, LAVA)
 }
 
+/// Whether a state is a lava source, not lava that runs from one.
+pub fn is_source(meta: &dyn BlockMetadata, state: BlockState) -> bool {
+    matches!(meta.name(state.block()), Ok(LAVA))
+        && state.property(meta, "level").ok().flatten() == Some("0")
+}
+
+pub fn held(host: &dyn Host, level: LevelRef, p: Pos) -> bool {
+    level.is_loaded(host, p)
+        && level.block_state(host, p).is_some_and(|state| {
+            host.block_states()
+                .metadata()
+                .is_some_and(|meta| is_source(&*meta, state))
+        })
+}
+
 /// Turns a lava source to basalt; false when the cell has to be tried again later.
 pub fn cool(host: &mut dyn ServerHost, level: LevelRef, p: Pos) -> bool {
     if !level.is_loaded(&*host, p) {
         return false;
     }
-    let lava = level
-        .block_state(&*host, p)
-        .is_some_and(|s| s.block().id(&*host) == Some(LAVA));
-    !lava || set(host, level, p, "minecraft:basalt")
+    !held(&*host, level, p) || set(host, level, p, "minecraft:basalt")
 }

@@ -5021,6 +5021,10 @@ impl World for SunriseWorld<'_, '_> {
         super::lava_flow::pour(&mut **self.host.get_mut(), self.level, p)
     }
 
+    fn event_lava_held(&self, p: Pos) -> bool {
+        super::lava_flow::held(&**self.host.borrow(), self.level, p)
+    }
+
     fn event_lava_cool(&mut self, p: Pos) -> bool {
         super::lava_flow::cool(&mut **self.host.get_mut(), self.level, p)
     }

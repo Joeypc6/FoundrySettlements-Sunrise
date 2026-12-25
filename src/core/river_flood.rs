@@ -1,4 +1,4 @@
-//! EV10: the river flood. Every chunk keeps its own list of flood water, saved together with its blocks.
+//! EV10: the river flood. Every chunk keeps its own list of event water and lava, saved together with its blocks.
 
 use super::camp::Camp;
 use super::claims::Claim;
@@ -59,16 +59,39 @@ pub struct FloodCell {
     pub stage: FloodStage,
 }
 
-/// The cells one flood has in one chunk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Fluid {
+    #[default]
+    Water,
+    /// A lava flow's sources (`lava_flow`): they run, and turn to stone at the end.
+    Lava,
+}
+
+impl Fluid {
+    fn is_water(&self) -> bool {
+        *self == Fluid::Water
+    }
+
+    fn held(self, w: &dyn World, p: Pos) -> bool {
+        match self {
+            Fluid::Water => w.event_flood_held(p),
+            Fluid::Lava => w.event_lava_held(p),
+        }
+    }
+}
+
+/// The cells one flood or lava flow has in one chunk.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloodPart {
     pub until: u64,
-    /// The claim centre of the colony the flood started from.
+    /// The claim centre of the colony it started from.
     pub home: Pos,
+    #[serde(default, skip_serializing_if = "Fluid::is_water")]
+    pub fluid: Fluid,
     pub cells: Vec<FloodCell>,
 }
 
-/// All flood water of one chunk.
+/// All event water and lava of one chunk.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloodRecord {
     pub parts: Vec<FloodPart>,
@@ -77,13 +100,13 @@ pub struct FloodRecord {
 /// A change the game made to a recorded cell or to the block below one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FloodNote {
-    /// `held`: the new state still holds the cell's water.
+    /// `held`: the new state still holds the cell's water or lava source.
     Changed {
         pos: Pos,
         held: bool,
         block: String,
     },
-    /// Someone poured or placed their own water here.
+    /// Someone poured or placed their own fluid here.
     Poured(Pos),
 }
 
@@ -238,6 +261,11 @@ impl FloodPart {
     fn unfilled(&self) -> bool {
         self.cells.iter().any(|c| c.stage == FloodStage::Planned)
     }
+
+    /// Whether both belong to the same flood or lava flow.
+    pub(crate) fn same_event(&self, other: &FloodPart) -> bool {
+        (self.until, self.home, self.fluid) == (other.until, other.home, other.fluid)
+    }
 }
 
 impl FloodCell {
@@ -258,7 +286,7 @@ impl FloodCell {
         }
     }
 
-    /// The water is no longer the flood's.
+    /// The fluid is no longer the event's.
     fn give_up(&mut self) {
         self.stage = FloodStage::Soil;
         self.plant = None;
@@ -272,8 +300,8 @@ impl FloodCell {
     }
 
     /// Compares a cell with the world, for changes made while nobody listened.
-    fn recheck(&mut self, w: &dyn World) -> bool {
-        if self.stage == FloodStage::Wet && !w.event_flood_held(self.pos) {
+    fn recheck(&mut self, w: &dyn World, fluid: Fluid) -> bool {
+        if self.stage == FloodStage::Wet && !fluid.held(w, self.pos) {
             self.give_up();
         }
         self.ground_now(w.block_id(below(self.pos)).as_deref())
@@ -303,7 +331,10 @@ impl FloodCell {
     }
 
     /// Ends the cell; false when it has to be tried again.
-    fn restore(&self, w: &mut dyn World) -> bool {
+    fn restore(&self, w: &mut dyn World, fluid: Fluid) -> bool {
+        if fluid == Fluid::Lava {
+            return self.stage != FloodStage::Wet || w.event_lava_cool(self.pos);
+        }
         if self.stage == FloodStage::Wet && !w.event_flood_drain(self.pos, self.plant.as_deref()) {
             return false;
         }
@@ -320,7 +351,7 @@ impl FloodCell {
     }
 }
 
-/// Fills, watches and drains the flood water of all loaded chunks; whether `camps` changed.
+/// Fills, watches and ends the event water and lava of all loaded chunks; whether `camps` changed.
 pub fn flood_step(w: &mut dyn World, camps: &mut [Camp], now: u64) -> bool {
     let mut notes: BTreeMap<[i32; 2], Vec<FloodNote>> = BTreeMap::new();
     for note in w.event_flood_notes() {
@@ -341,8 +372,9 @@ pub fn flood_step(w: &mut dyn World, camps: &mut [Camp], now: u64) -> bool {
         let mut record = (*saved).clone();
         let mut filled = BTreeSet::new();
         for part in &mut record.parts {
+            let fluid = part.fluid;
             if fresh {
-                part.cells.retain_mut(|c| c.recheck(w));
+                part.cells.retain_mut(|c| c.recheck(w, fluid));
             }
             for note in &notes {
                 part.cells.retain_mut(|c| c.note(note));
@@ -362,7 +394,7 @@ pub fn flood_step(w: &mut dyn World, camps: &mut [Camp], now: u64) -> bool {
                 }
                 budget -= 1;
                 if over {
-                    return !c.restore(w);
+                    return !c.restore(w, fluid);
                 }
                 let fits = c.prepare(w, home, protected);
                 if fits {
@@ -416,7 +448,13 @@ impl Camp {
         for (chunk, mut cells) in by_chunk {
             // A dip fills before the water that stands on it.
             cells.sort_by_key(|c| [c.pos[1], c.pos[0], c.pos[2]]);
-            started |= add_part(w, chunk, FloodPart { until, home, cells });
+            let part = FloodPart {
+                until,
+                home,
+                fluid: Fluid::Water,
+                cells,
+            };
+            started |= add_part(w, chunk, part);
         }
         if started {
             self.trade.events.floods.push(FloodEffect {
@@ -442,48 +480,18 @@ impl Camp {
             }
             let chunks: BTreeSet<[i32; 2]> = flood.cells.iter().map(|c| chunk_of(c.pos)).collect();
             for chunk in chunks {
-                let mine = |c: &FloodCell| chunk_of(c.pos) == chunk;
-                let gone = match flood.moved.get(&chunk).copied() {
-                    Some(at) => now >= at,
-                    None if flood
+                let part = FloodPart {
+                    until: flood.until,
+                    home,
+                    fluid: Fluid::Water,
+                    cells: flood
                         .cells
                         .iter()
-                        .find(|c| mine(c))
-                        .is_some_and(|c| w.block(c.pos) == BlockView::Unloaded) =>
-                    {
-                        false
-                    }
-                    // Loaded with this flood in its record: the hand-over was saved before.
-                    None if w.event_flood_record(chunk).is_some_and(|r| {
-                        r.parts
-                            .iter()
-                            .any(|p| p.until == flood.until && p.home == home)
-                    }) =>
-                    {
-                        true
-                    }
-                    None => {
-                        let cells: Vec<FloodCell> = flood
-                            .cells
-                            .iter()
-                            .filter(|c| mine(c) && w.event_flood_held(c.pos))
-                            .map(|c| FloodCell {
-                                stage: FloodStage::Wet,
-                                ..c.clone()
-                            })
-                            .collect();
-                        let until = flood.until;
-                        if !cells.is_empty() {
-                            if add_part(w, chunk, FloodPart { until, home, cells }) {
-                                flood.moved.insert(chunk, now.saturating_add(SAVE_LEAD));
-                                w.persist_soon();
-                            }
-                            continue;
-                        }
-                        true
-                    }
+                        .filter(|c| chunk_of(c.pos) == chunk)
+                        .cloned()
+                        .collect(),
                 };
-                if gone {
+                if hand_over(w, &mut flood.moved, chunk, part, now) {
                     flood.cells.retain(|c| chunk_of(c.pos) != chunk);
                     changed = true;
                 }
@@ -493,13 +501,51 @@ impl Camp {
     }
 }
 
-/// Adds a flood's cells to a chunk's record; whether they are recorded.
-fn add_part(w: &mut dyn World, chunk: [i32; 2], part: FloodPart) -> bool {
+/// Copies cells an older save kept in the camp to their chunk; whether the camp may forget them.
+pub(crate) fn hand_over(
+    w: &mut dyn World,
+    moved: &mut BTreeMap<[i32; 2], u64>,
+    chunk: [i32; 2],
+    mut part: FloodPart,
+    now: u64,
+) -> bool {
+    if let Some(&at) = moved.get(&chunk) {
+        return now >= at;
+    }
+    let first = part.cells.first().map(|c| c.pos);
+    if first.is_some_and(|p| w.block(p) == BlockView::Unloaded) {
+        return false;
+    }
+    // Loaded with this event in its record: the hand-over was saved before.
+    let saved = w.event_flood_record(chunk);
+    if saved.is_some_and(|r| r.parts.iter().any(|p| p.same_event(&part))) {
+        return true;
+    }
+    let fluid = part.fluid;
+    part.cells.retain(|c| fluid.held(w, c.pos));
+    if part.cells.is_empty() {
+        return true;
+    }
+    for c in &mut part.cells {
+        c.stage = FloodStage::Wet;
+    }
+    if add_part(w, chunk, part) {
+        moved.insert(chunk, now.saturating_add(SAVE_LEAD));
+        w.persist_soon();
+    }
+    false
+}
+
+/// Adds cells to a chunk's record; whether they are recorded.
+pub(crate) fn add_part(w: &mut dyn World, chunk: [i32; 2], part: FloodPart) -> bool {
     let mut record = w
         .event_flood_record(chunk)
         .map(|r| (*r).clone())
         .unwrap_or_default();
-    record.parts.push(part);
+    match record.parts.iter_mut().find(|p| p.same_event(&part)) {
+        Some(same) => same.cells.extend(part.cells),
+        None => record.parts.push(part),
+    }
     w.set_event_flood_record(chunk, record)
 }
 

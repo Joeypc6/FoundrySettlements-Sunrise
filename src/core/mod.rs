@@ -1979,6 +1979,10 @@ pub trait World {
     fn event_lava_pour(&mut self, _p: Pos) -> bool {
         false
     }
+    /// Whether a lava source stands at `p`.
+    fn event_lava_held(&self, _p: Pos) -> bool {
+        false
+    }
     /// Turns a lava source to stone; false when it has to be tried again later.
     fn event_lava_cool(&mut self, _p: Pos) -> bool {
         false
