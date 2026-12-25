@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use mod_api::*;
 
 use super::state::steer;
-use crate::core::pathing::{Cell, Kind, Order, Traversal, Walker};
+use crate::core::pathing::{Cell, Kind, Order, Traversal, Walker, drop_beside};
 use crate::core::{Pos, Vec3};
 
 #[derive(Default)]
@@ -17,12 +17,63 @@ struct Follow {
     sprint_managed: bool,
     swimming: bool,
     cautious: bool,
+    caution: Caution,
     recovery: Option<Pos>,
     /// The goal a swim was last planned to, so it is not searched again every tick.
     crossing: Option<Pos>,
     iron: super::iron_doors::IronWork,
     /// The live-wire generation the path was planned at.
     live_seen: u64,
+}
+
+/// Sneaking is 30% of walking speed.
+const SNEAK: f64 = 0.3;
+/// Ticks without headway after which a crouched walker goes on upright until its next cell.
+const STALL: u64 = 40;
+
+/// Whether a walk is crouched beside a drop.
+#[derive(Default)]
+struct Caution {
+    cells: Option<(Pos, Option<Pos>)>,
+    drop: bool,
+    since: u64,
+    from: Vec3,
+}
+
+impl Caution {
+    /// Judged anew only when the walk takes a new cell; `next` is the cell it is walking to.
+    fn judge(&mut self, read: &dyn Fn(Pos) -> Cell, loaded: &dyn Fn(Pos) -> bool, at: Vec3, next: Option<Pos>, now: u64) -> bool {
+        let feet = [at[0].floor() as i32, (at[1] + 0.01).floor() as i32, at[2].floor() as i32];
+        if self.cells != Some((feet, next)) {
+            self.cells = Some((feet, next));
+            let cells = [Some(feet), next];
+            let climbing = cells.iter().flatten().any(|&p| read(p).kind == Kind::Climb || read([p[0], p[1] - 1, p[2]]).kind == Kind::Climb);
+            self.drop = !climbing && cells.iter().flatten().any(|&p| drop_beside(read, loaded, p));
+            (self.since, self.from) = (now, at);
+        } else if (0..3).map(|i| (at[i] - self.from[i]).abs()).sum::<f64>() > 0.25 {
+            (self.since, self.from) = (now, at);
+        } else if now.saturating_sub(self.since) >= STALL {
+            self.drop = false;
+        }
+        self.drop
+    }
+}
+
+/// Colonists that walk upright past drops now: in a rush, or building.
+static HURRIED: Mutex<Option<HashSet<EntityRef>>> = Mutex::new(None);
+
+pub fn set_careful(entity: EntityRef, careful: bool) {
+    let mut hurried = HURRIED.lock().unwrap_or_else(|e| e.into_inner());
+    let hurried = hurried.get_or_insert_with(HashSet::new);
+    if careful {
+        hurried.remove(&entity);
+    } else {
+        hurried.insert(entity);
+    }
+}
+
+pub fn careful(entity: EntityRef) -> bool {
+    HURRIED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_none_or(|h| !h.contains(&entity))
 }
 
 static FOLLOWS: Mutex<Option<HashMap<EntityRef, Follow>>> = Mutex::new(None);
@@ -39,6 +90,7 @@ pub fn walkers() -> Vec<EntityRef> {
 
 pub fn reset() {
     follows(HashMap::clear);
+    *HURRIED.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 pub fn following(entity: EntityRef) -> bool {
@@ -74,7 +126,8 @@ pub fn walk_with_traversal(host: &mut dyn ServerHost, level: LevelRef, entity: E
     walk_with_caution(host, level, entity, goal, speed, now, sprint, false, traversal);
 }
 
-pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>, cautious: bool, traversal: Traversal) {
+/// `careful`: it may slow to a crouch beside a drop.
+pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef, goal: Pos, speed: f64, now: u64, sprint: Option<bool>, careful: bool, traversal: Traversal) {
     steer(entity, Some((goal, speed)));
     let Some(at) = entity.position(&*host) else { return };
     let Some(mob) = host.mob(entity) else { return };
@@ -92,7 +145,7 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     }
     let mut follow = follows(|m| m.remove(&entity)).unwrap_or_default();
     follow.sprint_managed |= sprint.is_some();
-    follow.cautious = cautious;
+    follow.cautious = false;
     let live = super::power::live_generation();
     if follow.live_seen != live {
         follow.live_seen = live;
@@ -144,7 +197,20 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     let road = |p: Pos| super::roads::path_cost(&*host, level, settings, p);
     let road: Option<crate::core::pathing::RoadCost> = if settings.preference { Some(&road) } else { None };
     let (order, doors) = follow.walker.drive_on_roads(&|p| cell(&*host, level, p), road, at, target, now, recovery_traversal(traversal, recovering));
-    follow.own = follow.swimming || cautious || order != Order::Vanilla;
+    let next = match &order {
+        Order::Follow(nodes) => nodes.first().copied(),
+        _ => None,
+    };
+    if !careful || follow.swimming || !matches!(order, Order::Follow(_) | Order::Vanilla) {
+        follow.caution = Caution::default();
+    } else {
+        let loaded = |p: Pos| level.block_state(&*host, p).is_some();
+        follow.cautious = follow.caution.judge(&|p| cell(&*host, level, p), &loaded, at, next, now);
+    }
+    let speed = if follow.cautious { speed * SNEAK } else { speed };
+    // The brain's own walking takes the slower speed too.
+    steer(entity, Some((goal, speed)));
+    follow.own = follow.swimming || order != Order::Vanilla;
     let knocks = follow.walker.take_knocks();
     let (stand, gave_up) = super::iron_doors::work(&mut iron, host, level, entity, at, &knocks, now);
     if gave_up {
@@ -169,14 +235,6 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
     }
     match order {
         Order::Follow(nodes) => {
-            if cautious {
-                let velocity = entity.delta_movement(&*host).unwrap_or([0.0; 3]);
-                let next = nodes.first().copied().unwrap_or(goal);
-                let safe = safe_motion(&|p| cell(&*host, level, p), at, velocity, next);
-                mob.stop(host);
-                let _ = entity.set_delta_movement(host, safe);
-                return;
-            }
             let nodes = nodes.iter().map(|p| PathNode::new([f64::from(p[0]), f64::from(p[1]), f64::from(p[2])])).collect();
             if let Err(e) = mob.move_to_path(host, nodes, speed) {
                 log::debug!("foundry: the navigation refused a path: {e:?}");
@@ -188,7 +246,7 @@ pub fn walk_with_caution(host: &mut dyn ServerHost, level: LevelRef, entity: Ent
                 log::debug!("foundry: climbing velocity refused: {e:?}");
             }
         }
-        Order::Vanilla if !cautious && !recovering => {}
+        Order::Vanilla if !recovering => {}
         Order::Blocked | Order::Vanilla => {
             mob.stop(host);
             let velocity = entity.delta_movement(&*host).unwrap_or([0.0; 3]);
@@ -270,19 +328,6 @@ pub fn stop(host: &mut dyn ServerHost, level: LevelRef, entity: EntityRef) {
             set_open(host, level, p, false);
         }
     }
-}
-
-fn safe_motion(read: &dyn Fn(Pos) -> Cell, at: Vec3, velocity: Vec3, next: Pos) -> Vec3 {
-    let y = (at[1] - 0.05).floor() as i32;
-    let supported = |x: f64, z: f64| {
-        let c = read([x.floor() as i32, y, z.floor() as i32]);
-        c.kind != Kind::Danger && c.solid.is_some_and(|(_, hi)| (f64::from(y) + hi - at[1]).abs() < 0.1)
-    };
-    let wanted = [(f64::from(next[0]) + 0.5 - at[0]).clamp(-0.06, 0.06), (f64::from(next[2]) + 0.5 - at[2]).clamp(-0.06, 0.06)];
-    let safe = |dx: f64, dz: f64| [-0.29, 0.29].into_iter().all(|x| [-0.29, 0.29].into_iter().all(|z| supported(at[0] + dx + x, at[2] + dz + z)));
-    let dx = if safe(wanted[0], 0.0) { wanted[0] } else { 0.0 };
-    let dz = if safe(dx, wanted[1]) { wanted[1] } else { 0.0 };
-    [dx, velocity[1], dz]
 }
 
 fn needs_air(air: Option<i32>) -> bool {
@@ -397,12 +442,81 @@ mod movement_tests {
         assert_eq!(surface_step([0, 0, 0], &|_| true, &|_| WATER), None);
     }
 
+    /// A floor to `edge` along x, its top under y 0, over `below` air cells and then ground.
+    fn cliff(edge: i32, below: i32) -> impl Fn(Pos) -> Cell {
+        move |[x, y, _]: Pos| match y {
+            -1 if x <= edge => FLOOR,
+            _ if y < -1 - below => FLOOR,
+            _ => Cell::AIR,
+        }
+    }
+
+    fn all(_: Pos) -> bool {
+        true
+    }
+
     #[test]
-    fn cautious_motion_stops_lateral_drift_at_edge_and_unloaded_support() {
-        let read = |p: Pos| if p[1] == -1 && p[2] == 0 { FLOOR } else { Cell::AIR };
-        let v = safe_motion(&read, [0.5, 0.0, 0.7], [0.0, 0.0, 0.4], [1, 0, 1]);
-        assert_eq!(v[2], 0.0);
-        assert_eq!(safe_motion(&|_| Cell::UNKNOWN, [0.5, 0.0, 0.5], [0.0; 3], [1, 0, 0])[0], 0.0);
+    fn a_drop_past_a_safe_fall_is_beside_the_edge_only() {
+        assert!(drop_beside(&cliff(0, 4), &all, [0, 0, 0]));
+        assert!(drop_beside(&cliff(0, 3), &all, [0, 0, 0]), "a fall of four");
+        assert!(!drop_beside(&cliff(0, 4), &all, [-1, 0, 0]), "one cell in from the edge");
+        for below in 1..=3 {
+            assert!(!drop_beside(&cliff(0, below - 1), &all, [0, 0, 0]), "a step of {below}");
+        }
+        assert!(!drop_beside(&|[_, y, _]: Pos| if y < 0 { FLOOR } else { Cell::AIR }, &all, [0, 0, 0]), "flat ground");
+        assert!(!drop_beside(&|[x, y, _]: Pos| if y == -1 - x.max(0) { FLOOR } else { Cell::AIR }, &all, [1, -1, 0]), "a stair");
+    }
+
+    #[test]
+    fn a_fence_or_wall_closes_the_side_and_an_unloaded_cell_is_no_drop() {
+        let fence = Cell::of("minecraft:oak_fence", false, &[[0.0, 0.0, 0.0, 1.0, 1.5, 1.0]]);
+        let walled = |p: Pos| if p == [1, 0, 0] || p == [1, 0, 1] { fence } else { cliff(0, 9)(p) };
+        assert!(!drop_beside(&walled, &all, [0, 0, 0]));
+        assert!(!drop_beside(&cliff(0, 9), &|p: Pos| p[0] <= 0, [0, 0, 0]));
+    }
+
+    #[test]
+    fn lava_fire_and_deep_water_count_and_shallow_water_does_not() {
+        let under = |top: Cell, next: Cell| move |p: Pos| match p {
+            [1, -1, _] => top,
+            [1, -2, _] => next,
+            _ => cliff(0, 0)(p),
+        };
+        let lava = Cell::of("minecraft:lava", false, &[]);
+        let fire = Cell::of("minecraft:fire", false, &[]);
+        assert!(drop_beside(&under(lava, FLOOR), &all, [0, 0, 0]));
+        assert!(drop_beside(&under(Cell::AIR, fire), &all, [0, 0, 0]));
+        assert!(drop_beside(&under(WATER, WATER), &all, [0, 0, 0]));
+        assert!(!drop_beside(&under(WATER, FLOOR), &all, [0, 0, 0]));
+    }
+
+    #[test]
+    fn a_walk_crouches_along_a_cliff_and_stands_up_past_it() {
+        let read = cliff(3, 6);
+        let mut c = Caution::default();
+        assert!(!c.judge(&read, &all, [0.5, 0.0, 0.5], Some([1, 0, 0]), 0));
+        assert!(c.judge(&read, &all, [2.5, 0.0, 0.5], Some([3, 0, 0]), 10), "the next cell is at the edge");
+        assert!(c.judge(&read, &all, [3.5, 0.0, 0.5], Some([2, 0, 0]), 20), "standing at it");
+        assert!(!c.judge(&read, &all, [1.5, 0.0, 0.5], Some([0, 0, 0]), 30));
+    }
+
+    #[test]
+    fn a_crouched_walk_that_gets_nowhere_stands_up_until_its_next_cell() {
+        let read = cliff(0, 6);
+        let mut c = Caution::default();
+        let at = [0.5, 0.0, 0.5];
+        assert!(c.judge(&read, &all, at, Some([0, 0, 1]), 100));
+        assert!(c.judge(&read, &all, at, Some([0, 0, 1]), 139));
+        assert!(!c.judge(&read, &all, at, Some([0, 0, 1]), 140));
+        assert!(!c.judge(&read, &all, at, Some([0, 0, 1]), 200));
+        assert!(c.judge(&read, &all, [0.5, 0.0, 1.5], Some([0, 0, 2]), 201));
+    }
+
+    #[test]
+    fn a_climber_does_not_crouch() {
+        let ladder = Cell::of("minecraft:ladder", false, &[]);
+        let read = |p: Pos| if p == [0, 0, 0] { ladder } else { cliff(0, 6)(p) };
+        assert!(!Caution::default().judge(&read, &all, [0.5, 0.0, 0.5], Some([0, 1, 0]), 0));
     }
 
     #[test]

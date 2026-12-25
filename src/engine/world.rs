@@ -1709,6 +1709,11 @@ impl World for SunriseWorld<'_, '_> {
     fn set_traversal(&mut self, c: ColonistId, traversal: crate::core::pathing::Traversal) {
         self.traversal.insert(c, traversal);
     }
+    fn set_careful(&mut self, c: ColonistId, careful: bool) {
+        if let Some(&e) = self.entities.get(&c) {
+            super::pathing::set_careful(e, careful);
+        }
+    }
     fn battery_swap_candidates(&self, center: Pos, radius: i32) -> Vec<crate::core::jobs::BatterySwap> {
         self.power.as_ref().map_or_else(Vec::new, |(grid, _)| grid.battery_swap_candidates(center, radius))
     }
@@ -1813,7 +1818,7 @@ impl World for SunriseWorld<'_, '_> {
             }
             let traversal = self.traversal.get(&c).copied().unwrap_or(crate::core::pathing::Traversal { swim: false, climb: false });
             let target = self.uuids.get(&c).and_then(|&uuid| super::horse_nav::approach_target(self.level, uuid, target, self.time)).unwrap_or(target);
-            super::pathing::walk_with_traversal(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), traversal);
+            super::pathing::walk_with_caution(&mut **self.host.get_mut(), self.level, e, target, speed, self.time, Some(false), super::pathing::careful(e), traversal);
         }
     }
 

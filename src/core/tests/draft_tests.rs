@@ -996,3 +996,22 @@ fn an_archer_shoots_with_its_bows_accuracy() {
     };
     assert!(loosed(0.0) > loosed(1.0) + 0.1);
 }
+
+#[test]
+fn only_a_colonist_in_no_rush_and_not_building_may_crouch() {
+    use crate::core::camp::may_crouch;
+    use crate::core::jobs::Stage;
+    let (mut camp, _) = camp(1);
+    let mut with = |kind: TaskKind, action: Action| {
+        camp.colonists[0].task = Some(Task::new(kind, vec![Stage::new([0, 64, 0], action)], vec![], 0));
+        may_crouch(&camp.colonists[0])
+    };
+    assert!(with(TaskKind::Order, Action::Hold));
+    assert!(with(TaskKind::Job(JobKey::Collect { handle: 1 }), Action::PickUp { handle: 1 }));
+    assert!(!with(TaskKind::Flee, Action::Watch));
+    assert!(!with(TaskKind::Draft, Action::Hold));
+    assert!(!with(TaskKind::Job(JobKey::Place { order: 1, part: 0 }), Action::Hold));
+    assert!(!with(TaskKind::Order, Action::Attack { target: 9 }));
+    camp.colonists[0].task = None;
+    assert!(may_crouch(&camp.colonists[0]));
+}

@@ -82,6 +82,33 @@ impl Cell {
     }
 }
 
+/// How far a walker may fall unhurt.
+const SAFE_FALL: i32 = 3;
+
+/// Whether a side of the cell `feet` is a drop to crouch beside: a fall past [`SAFE_FALL`], or into
+/// lava, fire or deep water. A wall or fence closes the side, and what is not loaded is no drop.
+pub fn drop_beside(read: &dyn Fn(Pos) -> Cell, loaded: &dyn Fn(Pos) -> bool, [x, y, z]: Pos) -> bool {
+    [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]].into_iter().any(|[x, z]| {
+        if !loaded([x, y, z]) || read([x, y, z]).solid.is_some() {
+            return false;
+        }
+        for below in 1..=SAFE_FALL + 1 {
+            let p = [x, y - below, z];
+            if !loaded(p) {
+                return false;
+            }
+            let cell = read(p);
+            match cell.kind {
+                Kind::Danger => return true,
+                Kind::Water => return read([x, y - below - 1, z]).kind == Kind::Water,
+                _ if cell.solid.is_some() => return false,
+                _ => {}
+            }
+        }
+        true
+    })
+}
+
 /// A found path: the cells to walk, start first; `complete` when it ends at the goal.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Path {
