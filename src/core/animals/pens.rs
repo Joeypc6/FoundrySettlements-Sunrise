@@ -1,9 +1,9 @@
 //! Pens, roping, slaughter, hunting (spec 5.6, 5.7). H3.
 
-use super::{HerdAnimal, Order, herd};
+use super::{HerdAnimal, Order, herd, leading};
 use crate::core::camp::{Camp, Zone, ZoneKind, block_of};
 use crate::core::jobs::{Action, Detail, Job, JobKey, Stage};
-use crate::core::{Counts, Creature, Pos, Reason, Work, World, manhattan};
+use crate::core::{Counts, Creature, Pos, Reason, Vec3, Work, World, manhattan};
 
 /// Handling XP for roping an animal back to its pen (spec 5.1).
 pub const XP_ROPE: u32 = 2;
@@ -28,12 +28,48 @@ pub fn accepts_kind(camp: &Camp, zone_id: u32, kind: &str) -> bool {
     }
 }
 
-fn pasture_zone(camp: &Camp, zone_id: u32) -> Option<&Zone> {
+pub(crate) fn pasture_zone(camp: &Camp, zone_id: u32) -> Option<&Zone> {
     camp.zones.iter().find(|z| z.id == zone_id && z.kind == ZoneKind::Pasture)
+}
+
+/// In pasture `z`: at its blocks, or standing on them, as the zone tool marks the ground.
+pub(crate) fn in_pen(z: &Zone, p: Vec3) -> bool {
+    in_pen_cell(z, block_of(p))
+}
+
+/// [`in_pen`] for a block cell.
+pub(crate) fn in_pen_cell(z: &Zone, c: Pos) -> bool {
+    z.contains(c) || z.contains([c[0], c[1] - 1, c[2]])
+}
+
+/// Whether pen `z` holds cell `c` when looking a pen up: a pen at `c` wins over one under it, so stacked pens never share a body.
+pub(crate) fn holds_cell(zones: &[Zone], z: &Zone, c: Pos) -> bool {
+    z.contains(c) || (in_pen_cell(z, c) && !zones.iter().any(|o| o.kind == ZoneKind::Pasture && o.contains(c)))
+}
+
+/// The pasture holding cell `c`, if any.
+pub(crate) fn pen_at(zones: &[Zone], c: Pos) -> Option<&Zone> {
+    zones.iter().find(|z| z.kind == ZoneKind::Pasture && holds_cell(zones, z, c))
+}
+
+/// Whether an animal of `uuid` feeding at `from` may go to `to`: inside its own pen, else the pen it is in.
+pub(crate) fn may_feed(camps: &[Camp], uuid: Option<u128>, from: Pos, to: Pos) -> bool {
+    let own = uuid.and_then(|u| camps.iter().find_map(|c| pen_of(c, u).and_then(|id| pasture_zone(c, id))));
+    own.or_else(|| camps.iter().find_map(|c| pen_at(&c.zones, from))).is_none_or(|z| in_pen_cell(z, to))
+}
+
+/// The `restrict_to` centre for a body at `p`: the pen's, lifted to the body when it stands on a pen marked on the ground.
+pub(crate) fn home_centre(z: &Zone, p: Vec3) -> Pos {
+    let mut centre = z.center();
+    if !z.contains_point(p) && in_pen(z, p) {
+        centre[1] = block_of(p)[1];
+    }
+    centre
 }
 
 fn pick_pen(camp: &Camp, kind: &str, pos: Pos) -> Option<u32> {
     let mut best_inside: Option<(u32, u32)> = None;
+    let mut best_on: Option<(u32, u32)> = None;
     let mut best_any: Option<(u32, u32)> = None;
     for z in camp.zones.iter().filter(|z| z.kind == ZoneKind::Pasture) {
         if !accepts_kind(camp, z.id, kind) {
@@ -44,12 +80,14 @@ fn pick_pen(camp: &Camp, kind: &str, pos: Pos) -> Option<u32> {
             if best_inside.is_none_or(|(bd, bid)| (d, z.id) < (bd, bid)) {
                 best_inside = Some((d, z.id));
             }
+        } else if in_pen_cell(z, pos) && best_on.is_none_or(|(bd, bid)| (d, z.id) < (bd, bid)) {
+            best_on = Some((d, z.id));
         }
         if best_any.is_none_or(|(bd, bid)| (d, z.id) < (bd, bid)) {
             best_any = Some((d, z.id));
         }
     }
-    best_inside.or(best_any).map(|(_, id)| id)
+    best_inside.or(best_on).or(best_any).map(|(_, id)| id)
 }
 
 fn find_creature(camp: &Camp, w: &dyn World, handle: u64) -> Option<Creature> {
@@ -104,7 +142,7 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
         let Some(z) = pasture_zone(camp, zid) else {
             continue;
         };
-        if !z.contains_point(creature.pos) {
+        if !in_pen(z, creature.pos) {
             board.push(Job {
                 key: JobKey::Rope { target: handle, pen: zid },
                 at: block_of(creature.pos),
@@ -129,13 +167,13 @@ pub(crate) fn plan(camp: &Camp, w: &dyn World, board: &mut Vec<Job>) {
     }
 }
 
-/// Stages `JobKey::Rope` (leash, walk to pen centre, unleash) and `JobKey::Slaughter` (walk, slaughter).
+/// Stages `JobKey::Rope` (leash, walk into the pen, unleash) and `JobKey::Slaughter` (walk, slaughter).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
     camp: &mut Camp,
     _i: usize,
     job: &Job,
-    _w: &dyn World,
+    w: &dyn World,
     _cargo: &Counts,
     stages: &mut Vec<Stage>,
     _reserved: &mut Vec<(Pos, String, u32)>,
@@ -146,7 +184,8 @@ pub(crate) fn stage(
     match (&job.key, &job.detail) {
         (JobKey::Rope { target, pen }, Detail::Rope { to, .. }) => {
             stages.push(Stage::timed(job.at, Action::Leash { target: *target }, LEASH_DWELL));
-            stages.push(Stage::timed(*to, Action::Unleash { target: *target, pen: *pen }, UNLEASH_DWELL));
+            let spot = pasture_zone(camp, *pen).map_or(*to, |z| leading::pen_spot(w, z));
+            stages.push(Stage::timed(spot, Action::Unleash { target: *target, pen: *pen }, UNLEASH_DWELL));
             Ok(())
         }
         (JobKey::Slaughter { target }, Detail::Slaughter { .. }) => {
@@ -163,12 +202,16 @@ pub(crate) fn act(camp: &mut Camp, i: usize, w: &mut dyn World, action: &Action,
     match action {
         Action::Leash { target } => {
             w.leash_animal(c, *target, true)?;
+            leading::start(camp, i, *target, now);
             Ok(true)
         }
         Action::Unleash { target, pen } => {
-            let _ = w.leash_animal(c, *target, false);
+            if !leading::let_go(camp, i, w, *target, *pen, now)? {
+                return Ok(false);
+            }
             if let Some(z) = pasture_zone(camp, *pen) {
-                w.restrict_animal(*target, Some((z.center(), pen_radius(z))));
+                let centre = leading::position(camp, w, *target).map_or_else(|| z.center(), |p| home_centre(z, p));
+                w.restrict_animal(*target, Some((centre, pen_radius(z))));
             }
             camp.gain(i, Work::Ranch, XP_ROPE, now);
             Ok(true)
@@ -245,8 +288,8 @@ pub(crate) fn tick(camp: &mut Camp, w: &mut dyn World, _now: u64) {
         if let Some(zid) = assigned {
             let handle = super::handle_of(uuid);
             if let (Some(z), Some(creature)) = (pasture_zone(camp, zid), super::seen(camp, handle)) {
-                if !creature.downed && !creature.corpse && (is_pen_kind || order == Order::Free) && z.contains_point(creature.pos) {
-                    restrictions.push((handle, z.center(), pen_radius(z)));
+                if !creature.downed && !creature.corpse && (is_pen_kind || order == Order::Free) && in_pen(z, creature.pos) {
+                    restrictions.push((handle, home_centre(z, creature.pos), pen_radius(z)));
                 }
             }
         }

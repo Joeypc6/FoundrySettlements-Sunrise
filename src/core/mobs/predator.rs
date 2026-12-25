@@ -1,7 +1,7 @@
 use crate::core::animals::Owner;
 use crate::core::animals::allegiance::{Relations, Side, Stance, relation};
 use crate::core::animals::data::AnimalDef;
-use crate::core::camp::{Camp, ZoneKind};
+use crate::core::camp::Camp;
 use crate::core::claims::Claim;
 use crate::core::{Line, Pos};
 use serde::{Deserialize, Serialize};
@@ -100,7 +100,7 @@ pub fn may_take(def: &AnimalDef, hunter: Option<Owner>, prey: Prey, table: &Rela
 pub fn penned(camp: &Camp, owner: Option<Owner>, def: &AnimalDef, pos: Pos) -> bool {
     def.pen()
         && owner == Some(Owner::Colony(camp.colony_id))
-        && camp.zones.iter().any(|z| z.kind == ZoneKind::Pasture && z.contains(pos))
+        && crate::core::animals::pens::pen_at(&camp.zones, pos).is_some()
 }
 
 pub fn animal_prey(camp: &Camp, def: &AnimalDef, tamed: bool, owner: Option<Owner>, pos: Pos) -> Prey {

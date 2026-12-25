@@ -2424,6 +2424,16 @@ pub trait World {
     fn leash_animal(&mut self, _c: ColonistId, _handle: u64, _on: bool) -> Result<(), Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }
+    /// Whether the colonist still has the animal on its lead.
+    fn holds_lead(&self, _c: ColonistId, _handle: u64) -> bool { true }
+    /// Where the animal is now; `None` leaves the last scan to answer.
+    fn creature_pos(&self, _handle: u64) -> Option<Vec3> { None }
+    /// The doors and gates the colonist's walk opened and has not shut; the caller shuts them.
+    fn take_opened_ways(&mut self, _c: ColonistId) -> Vec<Pos> { Vec::new() }
+    /// Orders an animal that is on no lead to walk to `to`; its own goals may replace the order.
+    fn walk_animal(&mut self, _handle: u64, _to: Pos) {}
+    /// Shuts a door or gate; false while it is not loaded.
+    fn shut_way(&mut self, _p: Pos) -> bool { true }
     fn slaughter_animal(&mut self, _c: ColonistId, _handle: u64) -> Result<(), Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }
