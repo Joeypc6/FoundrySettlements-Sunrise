@@ -48,7 +48,14 @@ function Look-At-Entity([string] $selector, [double] $back = 6, [double] $up = 2
 # The mod writes its data into the world's attachments every 200 ticks; save-all puts them on disk.
 function Read-Camp {
     Ctl wait 210 | Out-Null
-    Ctl save-all | Out-Null
+    # A busy machine can stall the server past the control command's 10 s; the retry is noted, not hidden.
+    foreach ($try in 1..3) {
+        try { Ctl save-all | Out-Null; break } catch {
+            Note "save-all try $try at game time $(Game-Time): $($_.Exception.Message)"
+            if ($try -eq 3) { throw }
+            Ctl sleep 5 | Out-Null
+        }
+    }
     $file = "$instance\saves\$world\data\sunrise\attachments.dat"
     foreach ($try in 1..10) {
         try {
@@ -93,22 +100,33 @@ function Sprint([int] $ticks) {
     # The client is still taking the sprint's updates in: a count or a picture read now would be stale.
     Ctl wait 100 | Out-Null
 }
-function Window-Shot([string] $command, [string] $label) {
+function Screen-Name { "$((Ctl screen | ConvertFrom-Json).screen)" }
+# A window the server is still sending can reopen after a close, so close until the game is back to playing.
+function Close-Windows {
+    foreach ($try in 1..6) {
+        if ((Screen-Name) -eq 'playing') { return }
+        try { Ctl close | Out-Null } catch { Note "close: $_" }
+        Ctl wait 20 | Out-Null
+    }
+    Note "a window stayed open: $(Screen-Name)"
+}
+function Open-Window([string] $command) {
     Say $command | Out-Null
-    Ctl wait 20 | Out-Null
+    if (-not (Wait-Until { (Screen-Name) -ne 'playing' } 200 5)) { Note "no window after /$command" }
+    Ctl wait 30 | Out-Null
+}
+function Window-Shot([string] $command, [string] $label) {
+    Open-Window $command
     Evidence-Shot $label
-    try { Ctl close | Out-Null } catch { Note "close: $_" }
-    Ctl wait 5 | Out-Null
+    Close-Windows
 }
 # The town hall's Events tab: the twelfth icon of the tab strip (GUI pixels), which `Ctl ui` does not list.
 function Events-Tab([string] $label) {
-    Say 'foundry hall' | Out-Null
-    Ctl wait 20 | Out-Null
+    Open-Window 'foundry hall'
     Ctl click-at 125 263 | Out-Null
-    Ctl wait 20 | Out-Null
+    Ctl wait 60 | Out-Null
     Evidence-Shot $label
-    try { Ctl close | Out-Null } catch { Note "close: $_" }
-    Ctl wait 5 | Out-Null
+    Close-Windows
 }
 
 # How many chat lines still held match a pattern, so a repeat of a letter can be told from the first.

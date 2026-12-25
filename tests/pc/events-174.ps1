@@ -267,7 +267,7 @@ if ($part -eq '1') {
         $camp = Read-Camp
         $one = Person $camp $prisoner
         $moved = if ($inside -and $now) { [math]::Round([math]::Sqrt(($now[0] - $inside[0]) * ($now[0] - $inside[0]) + ($now[2] - $inside[2]) * ($now[2] - $inside[2])), 1) }
-        Note "break letter: $out; moved $moved blocks; leaving $(Json $one.leaving)"
+        Note "break letter: $out; moved $moved blocks; still a colonist in the save: $($null -ne $one); leaving $(Json $one.leaving)"
         $checks['prison_break the prisoner breaks out'] = $out -and ($null -eq $one -or $null -ne $one.leaving)
     }
 } else {
