@@ -4381,7 +4381,7 @@ impl Camp {
                     let open = self.shelters(i).filter(|&p| !super::infest::keeps_out(self, &self.colonists[i], p));
                     let safe = hostility::refuge(open, pos, threat.pos).unwrap_or_else(|| self.safe_spot(&threat, pos));
                     self.colonists[i].task = Some(Task::new(TaskKind::Flee, vec![Stage::new(safe, Action::Watch)], vec![], now));
-                    self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", short(&threat.kind));
+                    self.colonists[i].status = line!("status.foundry_settlements.fleeing", "Fleeing a %s", super::Arg::entity(&threat.kind));
                 }
             }
             _ if fleeing => {
@@ -4403,7 +4403,7 @@ impl Camp {
         let mut task = Task::new(TaskKind::Job(key), vec![Stage::new(block_of(threat.pos), Action::Attack { target: threat.handle })], vec![], now);
         task.worked = HIT_EVERY * 100;
         self.colonists[i].task = Some(task);
-        self.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting a %s", short(&threat.kind));
+        self.colonists[i].status = line!("status.foundry_settlements.fighting", "Fighting a %s", super::Arg::entity(&threat.kind));
     }
 
     /// Somewhere away from a threat: ten blocks straight away from it, kept inside the camp, and
@@ -7467,7 +7467,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::SmeltLoad { ore, .. } => line!("job.foundry_settlements.smelt", "Smelt %s", Arg::item(ore)),
         Detail::SmeltUnload { output, .. } => line!("job.foundry_settlements.store", "Store %s", Arg::item(output)),
         Detail::Prepare { recipe, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(&recipe.output)),
-        Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", short(kind)),
+        Detail::Defend { kind, .. } => line!("job.foundry_settlements.fight", "Fight a %s", super::Arg::entity(kind)),
         Detail::Patrol => line!("job.foundry_settlements.patrol", "Patrol"),
         Detail::Revive => line!("job.foundry_settlements.treat", "Treat a patient"),
         Detail::Treat { .. } => line!("job.foundry_settlements.treat", "Treat a patient"),
@@ -7486,7 +7486,7 @@ pub fn describe(job: &Job) -> Line {
         Detail::MachineUnload { item, .. } => line!("job.foundry_settlements.unload", "Unload %s", Arg::item(item)),
         Detail::CraftStep { item, .. } => line!("job.foundry_settlements.craft", "Craft %s", Arg::item(item)),
         Detail::MachineRun { .. } => line!("job.foundry_settlements.machine_run", "Run a machine at %s", at(job.at)),
-        Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", short(kind)),
+        Detail::Hunt { kind } => line!("job.foundry_settlements.hunt", "Hunt a %s", super::Arg::entity(kind)),
         Detail::Tidy { block, .. } if super::beauty::is_filth_block(block) => {
             let name = super::filth::Kind::of_block(block).map_or_else(|| Arg::item(block), |k| k.line().into());
             line!("job.foundry_settlements.clean_filth", "Clean up %s at %s", name, at(job.at))

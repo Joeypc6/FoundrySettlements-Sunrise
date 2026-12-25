@@ -266,6 +266,7 @@ pub fn orders(camp: &Camp, live: &Live, t: &mut Ext) -> Orders {
             Arg::Str(s) => Txt::lit(s),
             Arg::Line(l) => Txt::from(l),
             Arg::Item(id) => Txt::item(&id),
+            Arg::Entity(id) => Txt::entity(&id),
         };
         let mut items: BTreeMap<String, u32> = BTreeMap::new();
         for g in &ghosts {

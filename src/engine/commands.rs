@@ -3624,7 +3624,7 @@ pub fn all() -> Vec<CommandRegistration> {
         }),
         Command::new("foundry memorials").executes(|host, source, _| {
             let mut lines = Vec::new();
-            with_camp(host, source, |_, camp| {
+            with_camp(host, source, |host, camp| {
                 for m in &camp.memorials {
                     let who = m.profession.map_or_else(|| tr!("message.foundry_settlements.colonist_word", "colonist"), |w| text(&w.title_line()));
                     let remembered = if m.remembered.is_empty() { lit("") } else { tr!("message.foundry_settlements.memorial_remembered", ": %s", m.remembered.join("; ")) };
@@ -3634,7 +3634,7 @@ pub fn all() -> Vec<CommandRegistration> {
                         lit(m.name.clone()),
                         lit(m.level.to_string()),
                         who,
-                        lit(short(&m.cause)),
+                        if host.entity_type_dimensions(&m.cause).is_some() { super::lang::entity(&m.cause) } else { lit(short(&m.cause)) },
                         lit(m.at[0].to_string()),
                         lit(m.at[1].to_string()),
                         lit(m.at[2].to_string()),

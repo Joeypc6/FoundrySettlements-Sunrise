@@ -152,10 +152,10 @@ pub fn centre(p: Pos) -> [f64; 3] {
 }
 
 pub fn warning(kind: &str) -> Line {
-    let name = match kind {
-        "minecraft:wolf" => Line::new("entity.minecraft.wolf", "Wolf"),
-        "minecraft:polar_bear" => Line::new("entity.minecraft.polar_bear", "Polar Bear"),
-        other => Line::lit(crate::core::modules::item_name(other)),
+    let name: crate::core::Arg = match kind {
+        "minecraft:wolf" => Line::new("entity.minecraft.wolf", "Wolf").into(),
+        "minecraft:polar_bear" => Line::new("entity.minecraft.polar_bear", "Polar Bear").into(),
+        other => crate::core::Arg::entity(other),
     };
     crate::line!("message.foundry_settlements.mobs_predator_hunt", "A %s is hunting your animals!", name)
 }

@@ -139,10 +139,9 @@ fn run_event(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: 
             if spawned == 0 {
                 return Err(tr!("message.foundry_settlements.mobs_event_none_spawned", "Could not start %s: no valid species or target available.", kind.key()));
             }
-            let name = events::entity_display_name(species);
             let dir = raid_run::direction(heart, start);
-            events::record_fired(&mut state.camps[ci], kind, now, format!("{spawned} {name}"), &settings);
-            tell(host, &state.camps[ci], || trx!("message.foundry_settlements.mobs_event_rampage", "A rampaging pack of %s approaches from the %s!", lang::lit(name.clone()), lang::text(&dir)));
+            events::record_fired(&mut state.camps[ci], kind, now, format!("{spawned} {species}"), &settings);
+            tell(host, &state.camps[ci], || trx!("message.foundry_settlements.mobs_event_rampage", "A rampaging pack of %s approaches from the %s!", lang::entity(species), lang::text(&dir)));
             state.dirty = true;
             Ok(spawned)
         }
@@ -199,9 +198,8 @@ fn run_event(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: 
                 }
                 affected += 1;
             }
-            let name = events::entity_display_name(&species);
-            events::record_fired(&mut state.camps[ci], kind, now, format!("{affected} {name}"), &settings);
-            tell(host, &state.camps[ci], || trx!("message.foundry_settlements.mobs_event_insanity", "A %s has gone mad!", lang::lit(name.clone())));
+            events::record_fired(&mut state.camps[ci], kind, now, format!("{affected} {species}"), &settings);
+            tell(host, &state.camps[ci], || trx!("message.foundry_settlements.mobs_event_insanity", "A %s has gone mad!", lang::entity(&species)));
             state.dirty = true;
             Ok(affected)
         }
@@ -228,9 +226,8 @@ fn run_event(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: 
             if spawned == 0 {
                 return Err(tr!("message.foundry_settlements.mobs_event_none_spawned", "Could not start %s: no valid species or target available.", kind.key()));
             }
-            let name = events::entity_display_name(species);
-            events::record_fired(&mut state.camps[ci], kind, now, format!("{spawned} {name}"), &settings);
-            tell(host, &state.camps[ci], || trx!("message.foundry_settlements.mobs_event_migration", "A herd of %s is passing by.", lang::lit(name.clone())));
+            events::record_fired(&mut state.camps[ci], kind, now, format!("{spawned} {species}"), &settings);
+            tell(host, &state.camps[ci], || trx!("message.foundry_settlements.mobs_event_migration", "A herd of %s is passing by.", lang::entity(species)));
             state.dirty = true;
             Ok(spawned)
         }
@@ -284,8 +281,7 @@ fn run_event(host: &mut dyn ServerHost, level: LevelRef, state: &mut State, ci: 
             if spawned == 0 {
                 return Err(tr!("message.foundry_settlements.mobs_event_none_spawned", "Could not start %s: no valid species or target available.", kind.key()));
             }
-            let name = events::entity_display_name(species);
-            events::record_fired(&mut state.camps[ci], kind, now, format!("{spawned} {name}"), &settings);
+            events::record_fired(&mut state.camps[ci], kind, now, format!("{spawned} {species}"), &settings);
             tell(host, &state.camps[ci], || tr!("message.foundry_settlements.mobs_event_undead", "The dead walk tonight."));
             state.dirty = true;
             Ok(spawned)
