@@ -260,6 +260,8 @@ if ($part -eq '2') {
         $crew += $Matches[1]
     }
     foreach ($n in $crew) { Say "foundry priority $n haul 0" | Out-Null }
+    # A recruit with the Night Owl trait sleeps all day, and then its job is left undone.
+    foreach ($n in $crew) { Say "foundry schedule $n day" | Out-Null }
     Say "foundry priority $($crew[0]) ranch 1" | Out-Null
     Say "foundry priority $($crew[1]) cook 1" | Out-Null
     Say "foundry priority $($crew[2]) mine 1" | Out-Null
@@ -275,7 +277,10 @@ if ($part -eq '2') {
         $checks['118 a killed animal stays as a body'] = (Tagged 't_corpse' 'Tags') -match 'foundry\.corpse'
         Beside -2 12
         Evidence-Shot 'look-118-corpse'
+        # The meat drops at the table: somebody has to haul it.
+        Say "foundry priority $($crew[1]) haul 1" | Out-Null
         $checks['119 the cook butchers it into the stockpile'] = Wait-Until { (Chest-Count 'beef') -gt $beef } 1200 40
+        Say "foundry priority $($crew[1]) haul 0" | Out-Null
     }
 
     Run-Group '123 into the pasture' 80 {
@@ -318,6 +323,11 @@ if ($part -eq '2') {
         $eggs = Chest-Count 'egg'
         Cmd 'data merge entity @e[tag=t_chick,limit=1] {EggLayTime:20}' | Out-Null
         $checks['362 the handler collects a fresh egg with hauling off'] = Wait-Until { (Chest-Count 'egg') -gt $eggs } 1200 40
+        if (-not $checks['362 the handler collects a fresh egg with hauling off']) {
+            try { Note (Text 'data get entity @e[type=minecraft:item,limit=1,sort=nearest,nbt={Item:{id:"minecraft:egg"}}] Pos') } catch { Note "no egg on the ground: $_" }
+            Note (Text 'data get entity @e[tag=t_chick,limit=1] Pos')
+            Say 'foundry roster' | Out-Null
+        }
     }
 
     Run-Group '125 carried to bed' 60 {
