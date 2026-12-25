@@ -48,6 +48,7 @@ A colonist without a bed is not counted as tired: check the roster for "No Bed" 
 |---|---|---|---|---|---|---|---|---|---|---|
 | wave26 `e794198a`, 26165 ticks sampled | 2.0 / 3.7 (first day 3.3 / 5.6) | 15.5 | 0 | 0 | 0 | 0.0 / 8 | 73 | 68 | 1 | pauses over limit |
 | main `18c94693`, 25243 ticks, one part | 74.4 / 77.7 | not shown | 0 | 0 | 0 | 0.0 / 1 | 59 | not measured | 11 | idle over limit |
+| wave23-lane-q `c089931e`, 26189 ticks | 0.8 / 1.3 (first day 1.0 / 1.5) | 13.0 | 1 | 1 | 0 | 0.0 / 5 | 326 | 217 | 20 | all limits met |
 
 The two rows are not fully comparable. The older table counted held up work as idle, and that run's colony had
 vanilla beds, which are never homes inside the claim, so nobody's bedtime was measured. One run of each: results
@@ -60,3 +61,10 @@ Breaches of the wave26 run:
 | 890 | Esme | paused 6 ticks | next block to clear 7 blocks away, inside build range |
 | 6977 | Greta, Jory | idle 200 ticks | resting task (`Loiter`) while a wool jacket waited to be sewn |
 | 7354 | Dov | paused 8 ticks | placing a timber frame in the cell next to them |
+
+The `c089931e` row is one run of all three parts on a patched engine, with every bed checked at night. "Lost
+fights" (no limit) counts attacks given up for want of a way, here at the monsters in the sealed cave, mostly by one
+colonist. One colonist has the Night Owl trait and sleeps by day.
+
+Its first try, `b65a9682` (part 1 only), paused up to 26 ticks: a builder standing on the block to break kept its old
+path for up to a second after being sent aside. It now replans at once and hops off (`c089931e`).
