@@ -397,3 +397,25 @@ fn a_mortar_never_lands_on_a_neighbour_at_peace() {
     camps[0].set_running(false, NOW);
     assert!(!may_target(&camps, 0, Weapon::Turret, Target::Foe, [5, 64, 5]), "nor does one shoot");
 }
+
+#[test]
+fn every_settlement_reads_every_changed_block() {
+    use super::rooms::{ChangeLog, MAX_CHANGES};
+    let mut log = ChangeLog::new();
+    let (mut a, mut b) = (0, 0);
+    log.push([1, 0, 0]);
+    log.push([2, 0, 0]);
+    assert_eq!(log.since(&mut a), [[1, 0, 0], [2, 0, 0]]);
+    assert_eq!(log.since(&mut b), [[1, 0, 0], [2, 0, 0]], "the first reader took nothing away");
+    assert!(log.since(&mut a).is_empty(), "told once");
+    log.push([3, 0, 0]);
+    assert_eq!(log.since(&mut a), [[3, 0, 0]]);
+    for x in 0..MAX_CHANGES as i32 {
+        log.push([x, 9, 9]);
+    }
+    let late = log.since(&mut b);
+    assert_eq!((late.len(), late[0]), (MAX_CHANGES, [0, 9, 9]), "the oldest are gone, the log stays small");
+    assert!(log.since(&mut b).is_empty());
+    let mut other_run = u64::MAX;
+    assert_eq!(log.since(&mut other_run).len(), MAX_CHANGES);
+}

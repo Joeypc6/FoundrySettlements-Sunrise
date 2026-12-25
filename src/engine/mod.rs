@@ -147,6 +147,7 @@ pub mod scheduler;
 pub mod screens;
 pub mod sculpture_keep;
 pub mod sculpture_stack;
+mod seen;
 pub mod stack_quality;
 pub mod taint;
 pub mod stack_limits;

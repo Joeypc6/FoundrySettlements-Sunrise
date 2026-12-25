@@ -160,8 +160,8 @@ function Part-Ranks {
 # What one settlement's clocks say, each as an age or a time left at `$now`.
 function Ages($camp, [long] $now) {
     $o = [ordered]@{}
-    foreach ($c in @($camp.colonists)) { $o["$($c.name) food"] = [math]::Round([double] $c.hunger, 3); $o["$($c.name) rest"] = [math]::Round([double] $c.rest, 3) }
-    foreach ($c in @($camp.corpses)) { $o["corpse $($c.name) age"] = $now - [long] $c.died; $o["corpse $($c.name) rot"] = [math]::Round([double] $c.rot, 4) }
+    foreach ($c in @($camp.colonists | Where-Object { $_ })) { $o["$($c.name) food"] = [math]::Round([double] $c.hunger, 3); $o["$($c.name) rest"] = [math]::Round([double] $c.rest, 3) }
+    foreach ($c in @($camp.corpses | Where-Object { $_ })) { $o["corpse $($c.name) age"] = $now - [long] $c.died; $o["corpse $($c.name) rot"] = [math]::Round([double] $c.rot, 4) }
     $r = $camp.raids.active
     if ($r) { $o['raid age'] = $now - [long] $r.started; $o['raid phase'] = "$($r.phase)"; $o['raid nights left'] = $r.nights_left; $o['raiders dead'] = $r.dead_raiders }
     $o['next event in'] = if ([long] $camp.trade.events.next_at) { [long] $camp.trade.events.next_at - $now } else { 'none' }

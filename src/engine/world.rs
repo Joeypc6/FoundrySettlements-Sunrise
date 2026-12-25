@@ -1,6 +1,7 @@
 //! `core::World` on Sunrise's mod API: block reads, container transfers, cargo and the colonist's
 //! player-style actions through a scoped fake player.
 
+use super::seen::Seen;
 use super::state::Cargo;
 use super::stack_quality;
 use crate::core::garments::Quality;
@@ -1873,8 +1874,8 @@ impl World for SunriseWorld<'_, '_> {
         super::pathing::end(*self.entities.get(&c)?)
     }
 
-    fn block_changes(&self) -> Vec<Pos> {
-        super::rooms::drain()
+    fn block_changes(&self, read: &mut u64) -> Vec<Pos> {
+        super::rooms::since(read)
     }
 
     fn walk_cell(&self, p: Pos) -> Option<crate::core::pathing::Cell> {
@@ -1886,33 +1887,7 @@ impl World for SunriseWorld<'_, '_> {
     fn block(&self, p: Pos) -> BlockView {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
-        let Some(state) = self.level.block_state(host, p) else { return BlockView::Unloaded };
-        let states = host.block_states();
-        let Some(id) = state.block().id(host).map(str::to_owned) else { return BlockView::Unloaded };
-        // FILTH-FL1: the filth block reads as its kind's pseudo id, before the air test (it is replaceable).
-        // Old decals keep their own ids, so the scan can convert them.
-        let id = match (id == crate::core::filth::BLOCK).then(|| super::filth::read(host, state, &id)).flatten() {
-            Some((kind, _)) => kind.id().to_owned(),
-            None => id,
-        };
-        if crate::core::reads_as_air(&id, states.is_air(state) == Some(true), states.replaceable(state) == Some(true)) {
-            return BlockView::Air;
-        }
-        let mature = match states.metadata() {
-            Some(meta) => match state.property(&*meta, "age") {
-                Ok(Some(age)) => {
-                    let max = if id == "minecraft:beetroots" { "3" } else { "7" };
-                    age == max
-                }
-                _ => false,
-            },
-            None => false,
-        };
-        // TS4: a rotten placed part reads as its own pseudo block in room scans (beauty, cleanliness).
-        if let Some(rotten) = super::part_block::scan_id(host, self.level, p, &id) {
-            return BlockView::Block { id: rotten, mature: false };
-        }
-        BlockView::Block { id, mature }
+        self.level.block_state(host, p).and_then(|state| Seen::with(host, state, |seen| seen.view.clone())).unwrap_or(BlockView::Unloaded)
     }
 
     fn block_state(&self, p: Pos) -> Option<String> {
@@ -3998,11 +3973,7 @@ impl World for SunriseWorld<'_, '_> {
     fn block_id(&self, p: Pos) -> Option<String> {
         let host = self.host.borrow();
         let host: &dyn Host = &**host;
-        let state = self.level.block_state(host, p)?;
-        if host.block_states().is_air(state) == Some(true) {
-            return None;
-        }
-        state.block().id(host).map(str::to_owned)
+        Seen::with(host, self.level.block_state(host, p)?, |seen| seen.id.clone())?
     }
 
     fn property(&self, p: Pos, key: &str) -> Option<String> {

@@ -1240,9 +1240,10 @@ pub trait World {
     fn lay_grave(&mut self, _pos: Pos, _facing: u8, _name: &str, _day: u64) -> Result<(), Reason> {
         Err(Reason::Refused("gravestones unsupported".into()))
     }
-    /// Positions where blocks changed since the last call (the game's break and place hooks), for
-    /// the rooms' lazy rescans. Empty where the world doesn't report.
-    fn block_changes(&self) -> Vec<Pos> {
+    /// Positions where blocks changed since the reader's last call (the game's break and place hooks),
+    /// for the rooms' lazy rescans. `read` is the reader's own place in the log: every settlement sees
+    /// every change. Empty where the world doesn't report.
+    fn block_changes(&self, _read: &mut u64) -> Vec<Pos> {
         Vec::new()
     }
     /// The counts in a container, `None` when there's no container there.

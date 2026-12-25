@@ -987,6 +987,8 @@ pub struct Runtime {
     pub force_play: Vec<(ColonistId, super::recreation::Activity)>,
     /// When this camp last planned (sister sites' needs date from their last plan).
     pub planned_at: u64,
+    /// This camp's place in the log of changed blocks.
+    pub changes_read: u64,
     /// Courier loads put down at sister sites: site, item, count, when. They count toward a sister's
     /// need until its next plan has seen them.
     pub sent: Vec<(String, String, u32, u64)>,
@@ -3405,21 +3407,27 @@ impl Camp {
         let mut big_beds = BTreeMap::new();
         // FIRE-F4: the alarm sounds every bell the scan sees.
         let mut bells: Vec<Pos> = vec![];
+        // Blocks this scan has no use for wherever they stand: told once, passed over from then on.
+        let mut dull = std::collections::HashSet::new();
         for y in c[1] - 4..=c[1] + 4 {
             for x in c[0] - r..=c[0] + r {
                 for z in c[2] - r..=c[2] + r {
                     let p = [x, y, z];
-                    if self.machines.iter().any(|m| m.at == p) {
-                        continue;
-                    }
                     if let BlockView::Block { id, .. } = w.block(p) {
+                        if dull.contains(&id) || self.machines.iter().any(|m| m.at == p) {
+                            continue;
+                        }
+                        let block = id.clone();
+                        let mut of_use = false;
                         if let Some((kind, _)) = super::recipes::run::SLOT_MACHINES.iter().find(|m| m.0 == id) {
                             slot_machines.push((p, *kind));
+                            of_use = true;
                         }
                         super::event_ground::see(&wanted, &mut seen, &id);
                         let id = super::blueprint::acts_as(&id).to_owned();
                         if super::workstation_rule::is_production(&id) {
                             production.push((p, id.clone()));
+                            of_use = true;
                         }
                         if super::beds::definition(&id).is_some() {
                             if let Some(head) = super::beds::claim_pos(w, p) {
@@ -3471,8 +3479,12 @@ impl Camp {
                             bells.push(p);
                         } else if super::chores::ART.iter().any(|a| a.0 == id) {
                             art.push(p);
-                        } else if super::chores::is_litter(&id, w.block([x, y - 1, z]).id()) {
-                            litter.push((p, id));
+                        } else if super::chores::litters_by_floor(&id) || super::chores::is_litter(&id, None) {
+                            if super::chores::is_litter(&id, w.block([x, y - 1, z]).id()) {
+                                litter.push((p, id));
+                            }
+                        } else if !of_use {
+                            dull.insert(block);
                         }
                     }
                 }
