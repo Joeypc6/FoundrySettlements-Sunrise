@@ -2969,6 +2969,12 @@ impl World for SunriseWorld<'_, '_> {
         super::pathing::take_opened(&**self.host.borrow(), self.level, e)
     }
 
+    fn walk_animal(&mut self, handle: u64, to: Pos) {
+        if let Some(e) = self.creature(handle) {
+            super::animals::pens::walk(self, e, to);
+        }
+    }
+
     fn shut_way(&mut self, p: Pos) -> bool {
         super::pathing::shut(&mut **self.host.get_mut(), self.level, p)
     }

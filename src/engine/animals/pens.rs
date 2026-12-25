@@ -75,6 +75,15 @@ pub fn leash(w: &mut SunriseWorld<'_, '_>, c: ColonistId, animal: EntityRef, on:
     }
 }
 
+/// Orders `animal` to walk to `to`.
+pub fn walk(w: &mut SunriseWorld<'_, '_>, animal: EntityRef, to: Pos) {
+    let host = &mut **w.host.get_mut();
+    if let Some(mob) = host.mob(animal) {
+        let at = [f64::from(to[0]) + 0.5, f64::from(to[1]), f64::from(to[2]) + 0.5];
+        let _ = mob.move_to(host, at, 1.0);
+    }
+}
+
 /// Applies or clears `restrict_to` on `animal` to keep it inside its pen or area (spec 5.6). H3.
 pub fn restrict(w: &mut SunriseWorld<'_, '_>, animal: EntityRef, area: Option<(Pos, i32)>) {
     let host = &mut **w.host.get_mut();

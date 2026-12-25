@@ -25,6 +25,15 @@ const HOME_REACH: f64 = 3.0;
 /// Spots further from the animal than this would make the handler wait.
 const SPOT_REACH: f64 = 5.0;
 const SPOT_SCAN: i32 = 6;
+/// Still this long, within `HALT_MOVE`: the lead draws it no further.
+const HALT_TICKS: u64 = 20;
+const HALT_MOVE: f64 = 0.1;
+/// From its body to a held gate's cell, near enough to be ordered in off the lead.
+const DOORWAY: f64 = 1.5;
+const WALK_TICKS: u64 = 100;
+const WALK_EVERY: u64 = 10;
+/// This much farther outside than when the order began: it is getting away.
+const ASTRAY: f64 = 0.25;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HeldGate {
@@ -36,6 +45,18 @@ pub struct HeldGate {
     /// The animal has been in the doorway.
     #[serde(default)]
     pub entered: bool,
+}
+
+/// The last steps in, off the lead.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WalkIn {
+    pub since: u64,
+    /// When the order is given again.
+    pub next: u64,
+    pub pen: u32,
+    pub to: Pos,
+    /// How far outside the pen it was when the lead came off.
+    pub outside: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -58,6 +79,11 @@ pub struct Lead {
     /// Already off the lead; only unloaded gates are left to shut.
     #[serde(default)]
     pub loose: bool,
+    /// Where the animal stood while the handler waited inside, and since when.
+    #[serde(default)]
+    pub halt: Option<(Vec3, u64)>,
+    #[serde(default)]
+    pub walk: Option<WalkIn>,
     #[serde(default)]
     pub gates: Vec<HeldGate>,
 }
@@ -96,6 +122,8 @@ fn record(camp: &mut Camp, colonist: ColonistId, animal: u64, now: u64) -> usize
         waiting: None,
         still: None,
         loose: false,
+        halt: None,
+        walk: None,
         gates: Vec::new(),
     });
     camp.leads.len() - 1
@@ -114,6 +142,7 @@ pub(crate) fn start(camp: &mut Camp, i: usize, animal: u64, now: u64) {
     let lead = &mut camp.leads[k];
     (lead.since, lead.home, lead.arrived, lead.loose) = (now, home, None, false);
     (lead.waiting, lead.still) = (None, None);
+    (lead.halt, lead.walk) = (None, None);
 }
 
 fn position(camp: &Camp, w: &dyn World, animal: u64) -> Option<Vec3> {
@@ -148,9 +177,23 @@ fn side(offset: f64, margin: f64) -> i8 {
     }
 }
 
+fn width(w: &dyn World, animal: u64) -> f64 {
+    f64::from(w.animal_hitbox(animal).map_or(0.9, |size| size[0]))
+}
+
 /// How far past a gate's middle the animal's own middle is when its body is clear of the gate.
 fn margin(w: &dyn World, animal: u64) -> f64 {
-    f64::from(w.animal_hitbox(animal).map_or(0.9, |size| size[0])) / 2.0 + 0.2
+    width(w, animal) / 2.0 + 0.2
+}
+
+/// The flat distance from `p` to the blocks from `min` to `max`.
+fn box_distance(p: Vec3, min: Pos, max: Pos) -> f64 {
+    let axis = |k: usize| {
+        (f64::from(min[k]) - p[k])
+            .max(p[k] - f64::from(max[k]) - 1.0)
+            .max(0.0)
+    };
+    axis(0).hypot(axis(2))
 }
 
 fn passed(g: &HeldGate, handler: Vec3, beast: Vec3, margin: f64) -> bool {
@@ -245,7 +288,7 @@ pub(crate) fn before_stage(
         return false;
     };
     let lead = &mut camp.leads[k];
-    if reached {
+    if reached || lead.walk.is_some() {
         (lead.waiting, lead.still) = (None, None);
         return false;
     }
@@ -300,9 +343,20 @@ fn follow(camp: &mut Camp, i: usize, w: &mut dyn World, k: usize, now: u64) -> R
         return Err(Reason::Unloaded);
     };
     let lead = &camp.leads[k];
-    let too_long =
-        now >= lead.since + MAX_TICKS || lead.arrived.is_some_and(|t| now >= t + LET_IN_TICKS);
-    if too_long || !w.holds_lead(id, animal) || apart(at, beast) > LOST {
+    let lost = match lead.walk {
+        Some(walk) => {
+            now >= walk.since + WALK_TICKS
+                || pasture_zone(camp, walk.pen)
+                    .is_none_or(|z| box_distance(beast, z.min, z.max) > walk.outside + ASTRAY)
+        }
+        // Only while it is meant to be on the lead is a missing lead a broken one.
+        None => {
+            lead.arrived.is_some_and(|t| now >= t + LET_IN_TICKS)
+                || !w.holds_lead(id, animal)
+                || apart(at, beast) > LOST
+        }
+    };
+    if lost || now >= lead.since + MAX_TICKS {
         return Err(Reason::NoPath);
     }
     let margin = margin(w, animal);
@@ -423,7 +477,32 @@ fn far_spot(w: &dyn World, z: &Zone, beast: Vec3, here: Pos) -> Option<Pos> {
         .max_by(|&a, &b| score(a).total_cmp(&score(b)).then(b.cmp(&a)))
 }
 
-/// The handler stands at its spot: lets go when the animal is in, else moves to draw it further.
+/// Whether the animal has stood still by a held gate.
+fn stopped_short(lead: &mut Lead, beast: Vec3, width: f64, now: u64) -> bool {
+    let since = match lead.halt {
+        Some((at, since)) if apart(at, beast) <= HALT_MOVE => since,
+        _ => {
+            lead.halt = Some((beast, now));
+            now
+        }
+    };
+    now >= since + HALT_TICKS
+        && lead
+            .gates
+            .iter()
+            .any(|g| box_distance(beast, g.at, g.at) - width / 2.0 <= DOORWAY)
+}
+
+/// Where to order an animal that stopped short: deep in the pen, off the handler's cell.
+fn walk_spot(w: &dyn World, z: &Zone, beast: Vec3, handler: Vec3) -> Option<Pos> {
+    let (from, taken) = (block_of(beast), block_of(handler));
+    spots(w, z, from)
+        // A walk order ends a block short of its cell.
+        .filter(|&p| p != taken && manhattan(p, from) >= 2)
+        .max_by_key(|&p| (manhattan(p, from), std::cmp::Reverse(p)))
+}
+
+/// The handler stands at its spot: lets go when the animal is in, else gets it further in.
 pub(crate) fn let_go(
     camp: &mut Camp,
     i: usize,
@@ -455,6 +534,34 @@ pub(crate) fn let_go(
     if inside && clear {
         release(camp, w, k);
         return Ok(true);
+    }
+    if let Some(walk) = camp.leads[k].walk {
+        if now >= walk.next {
+            camp.leads[k].walk = Some(WalkIn {
+                next: now + WALK_EVERY,
+                ..walk
+            });
+            w.walk_animal(animal, walk.to);
+        }
+        return Ok(false);
+    }
+    // The leash resets the animal's path every tick, so an order only works with the lead off.
+    let width = width(w, animal);
+    if let Some(z) = &zone
+        && stopped_short(&mut camp.leads[k], beast, width, now)
+        && let Some(at) = w.colonist_pos(id).filter(|&at| z.contains_point(at))
+        && let Some(to) = walk_spot(w, z, beast, at)
+    {
+        w.leash_animal(id, animal, false)?;
+        camp.leads[k].walk = Some(WalkIn {
+            since: now,
+            next: now + WALK_EVERY,
+            pen,
+            to,
+            outside: box_distance(beast, z.min, z.max),
+        });
+        w.walk_animal(animal, to);
+        return Ok(false);
     }
     let lead = &mut camp.leads[k];
     if lead.arrived.is_none() {
