@@ -65,7 +65,8 @@ if ($part -eq '1') {
         $cold = Cold; $lit = Lit
         Clean-Shot '1-winter-before'
         Fire 'long_winter' 'A long winter has set in'
-        Ctl wait 100 | Out-Null
+        # The light the mod reads follows its climate snapshot, taken every 200 ticks.
+        Wait-Until { ((Lit) | Measure-Object -Maximum).Maximum -lt ($lit | Measure-Object -Maximum).Maximum } 300 40 | Out-Null
         $colder = Cold; $dimmer = Lit
         Clean-Shot '1-winter-after'
         Note "outdoor $cold -> $colder C; light $($lit -join ',') -> $($dimmer -join ',')"
@@ -117,7 +118,7 @@ if ($part -eq '1') {
         if ($ill.Count) {
             Say "foundry menu $($ill[0].name) body" | Out-Null
             Ctl wait 20 | Out-Null
-            Ctl scroll-at 320 180 -30 | Out-Null
+            Ctl scroll-at 320 180 -8 | Out-Null
             Ctl wait 10 | Out-Null
             Evidence-Shot '1-disease-health'
             try { Ctl close | Out-Null } catch { Note "close: $_" }
@@ -142,7 +143,6 @@ if ($part -eq '1') {
         $checks['heart_attack it is in the save while nobody can reach them'] = $null -ne $one.body.heart_attack
         Camera 8.5 120 -10.5 0 40
         Ctl wait 20 | Out-Null
-        try { Say "data get entity $id Pose" | Out-Null } catch { Note "pose: $_" }
         Clean-Shot '1-heart-attack-down'
         Say "foundry menu $name body" | Out-Null
         Ctl wait 20 | Out-Null
