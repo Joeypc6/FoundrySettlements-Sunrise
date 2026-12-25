@@ -14,7 +14,8 @@ Script: `tests/pc/network-490.ps1`, run by the maintainer's game driver on a fla
 
 For step 6 it takes the seven cobblestone from the AE2 terminal's first slot and puts them back at each hut, and takes
 them out once at the end. Judge the `62-*` and `100-guide-*` shots by eye. Not covered by the script: step 9's build list,
-creative search and "the hub is still there" (those need the same world reopened without AE2), and "Cables under roads".
+creative search and "the hub is still there" (those need the same world reopened without AE2). "Cables under roads"
+is run by the same script with `$env:FOUNDRY_PART` set, see below.
 
 By hand:
 
@@ -33,6 +34,9 @@ Profile: Foundry and AE2 15.4.21. New superflat creative world with cheats. Pick
 ## Cables under roads and colonists on the network
 
 Profile: Foundry and AE2 15.4.21. First do the hub steps's PC steps 1-4 (hub, three huts, a terminal in each, one builder).
+Script: `tests/pc/network-490.ps1` with `$env:FOUNDRY_PART = 'roads'` (steps 1-5) or `'work'` (steps 6-9) and
+`-ExtraSmods <ae2.smod>`. It puts dirt under the floor, gives the builder a pickaxe for the stone floor under the
+terminals, uses 64 planks in step 6 and counts the step 5 line from the moment cable is in the chest.
 
 1. Lay a road past the huts at ground level: `/fill <X-24> <Y-1> <Z+8> <X+24> <Y-1> <Z+8> minecraft:dirt_path`, plus a gravel stretch: `/fill <X> <Y-1> <Z+8> <X+4> <Y-1> <Z+8> minecraft:gravel`.
 2. Put 4 stacks of `foundry_settlements:infrastructure_cable` in the stockpile chest. Expected: the builder lays cable; nothing visible changes on the surface; the gravel does not fall.
@@ -44,3 +48,13 @@ Profile: Foundry and AE2 15.4.21. First do the hub steps's PC steps 1-4 (hub, th
 8. While a builder walks to the terminal for an item, take that item out yourself. Expected: the builder waits for it; nothing appears from nowhere.
 9. Cut the hub's power. Expected: within a few seconds colonists use chests again and nothing is lost; restore power and items are still there.
 10. `/foundry guide network` in en_us and de_de: all 9 lines read.
+
+## Terminal in the build order
+
+Script: `tests/pc/network-490.ps1` with `$env:FOUNDRY_PART` set and `-ExtraSmods <ae2.smod>`, one run each.
+
+- `order`: under a hub a new hut's bill lists one terminal; a builder places everything else and waits for it; added, it is
+  placed, the order completes, and the terminal cabled by hand shows the hub's stock.
+- `older`: huts built before the hub get their terminal from the builder; a hut in a restricted zone says why on its page,
+  and gets it once the zone is removed.
+- `upgrade`: a builder upgrades a hut with a terminal; it keeps exactly one, and no terminal item is lost or doubled.

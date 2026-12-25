@@ -52,8 +52,7 @@ fn data() -> Arc<HealthData> {
 fn observe(host: &dyn Host, entity: &str) -> Option<Observed> {
     let max_health = host.entity_type_default_attribute(entity, "minecraft:max_health")? as f32;
     let size = host.entity_type_dimensions(entity)?;
-    let key = host.entity_type_keys().into_iter().find(|&k| k.id(host).is_some_and(|n| n.as_str() == entity))?;
-    let category = key.category(host)?;
+    let category = super::animals::category_of(host, entity)?;
     let tagged = |tag| host.entity_type_in_tag(entity, tag);
     Some(Observed {
         max_health,
@@ -67,6 +66,7 @@ fn observe(host: &dyn Host, entity: &str) -> Option<Observed> {
         misc: category == MobCategory::Misc,
         undead: tagged("minecraft:undead"),
         arthropod: tagged("minecraft:arthropod"),
+        tagged: crate::core::health::PLAN_TAGS.iter().find(|(tag, _)| tagged(tag)).map(|&(_, plan)| plan),
     })
 }
 

@@ -720,7 +720,8 @@ pub fn interact(host: &mut HostSide<'_>, event: &mut EntityInteractEvent<'_>) ->
             if matches!(event.kind, "minecraft:fox" | "minecraft:cat") || is_hard_excluded_kind(event.kind) {
                 return None;
             }
-            if super::def(host, event.kind).is_none() {
+            // An unlisted mod mob may sleep on its own, so only the server, which knows whether it is downed, takes its click.
+            if super::def(host, event.kind).is_none() || !super::listed(host, event.kind) {
                 return None;
             }
             let sleeping = host.entity(id).and_then(|e| e.pose(host)) == Some("sleeping");

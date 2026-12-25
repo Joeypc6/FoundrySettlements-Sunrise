@@ -234,8 +234,7 @@ fn lands_in_ghost(press: Press, ghost: GhostTarget) -> bool {
 
 /// Whether a ghost's cell holding this block is still fillable: the server reads it as fluid or air.
 fn open_cell(id: &str, air: bool, replaceable: bool) -> bool {
-    matches!(id, "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column" | "minecraft:fire" | "minecraft:soul_fire")
-        || crate::core::reads_as_air(id, air, replaceable)
+    crate::core::placement::is_fluid(id) || crate::core::reads_as_air(id, air, replaceable)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

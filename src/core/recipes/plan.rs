@@ -803,6 +803,21 @@ fn dominates_producer(preferred: &Recipe, other: &Recipe, stations: &[Machine]) 
         })
 }
 
+/// How many of a recipe's inputs nothing left in the lots can feed.
+fn unstocked(registry: &RecipeRegistry, state: &State, recipe: &Recipe) -> usize {
+    recipe
+        .inputs
+        .iter()
+        .flatten()
+        .filter(|input| {
+            !state.lots.iter().any(|lot| {
+                lot.stack.amount > 0
+                    && matches(registry, &input.ingredient, &lot.stack.ingredient).unwrap_or(false)
+            })
+        })
+        .count()
+}
+
 fn satisfy_inner(
     registry: &RecipeRegistry,
     state: &mut State,
@@ -905,7 +920,8 @@ fn satisfy_inner(
             })
         })
         .collect::<Vec<_>>();
-    candidates.sort_by(|a, b| a.id.cmp(&b.id));
+    // Stocked recipes first: a storage block's uncrafting tree can eat the whole search budget (#713).
+    candidates.sort_by_cached_key(|recipe| (unstocked(registry, state, recipe), recipe.id.clone()));
     if candidates.is_empty() {
         active.pop();
         return if registry.graph().recipes.iter().any(|r| {

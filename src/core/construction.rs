@@ -459,7 +459,7 @@ impl Camp {
     pub fn remove_building(&mut self, workplace: u32, staging: Option<Pos>, styled: impl Fn(&str, &str, u8) -> Option<Blueprint>) -> Result<u32, Line> {
         let wp = self.busy_free(workplace)?;
         let bp = self.standing(&wp, &styled);
-        let id = self.place_order(bp, wp.origin, wp.rot, staging, &[], Some(workplace))?;
+        let id = self.place_order_as_is(bp, wp.origin, wp.rot, staging, &[], Some(workplace))?;
         self.drop_ghost_order(wp.origin);
         if let Some(o) = self.orders.iter_mut().find(|o| o.id == id) {
             o.kind = Kind::Remove;
@@ -497,8 +497,10 @@ impl Camp {
         }
         // The colony's own cable under the building comes up with it, back into stock.
         let (min, max) = order.plot();
+        let terminal = order.terminal_cell();
         for &p in &self.road_cable.cells {
-            let under = (min[0]..=max[0]).contains(&p[0]) && (min[2]..=max[2]).contains(&p[2]) && (min[1] - 1..=max[1]).contains(&p[1]);
+            let under = (min[0]..=max[0]).contains(&p[0]) && (min[2]..=max[2]).contains(&p[2]) && (min[1] - 1..=max[1]).contains(&p[1])
+                || terminal == Some([p[0], p[1] + 1, p[2]]);
             if under && !blocks.contains(&p) && w.block(p).id() == Some(super::net_cable::CABLE_BLOCK) {
                 blocks.push(p);
             }

@@ -945,7 +945,7 @@ pub fn reads_as_air(id: &str, air: bool, replaceable: bool) -> bool {
 pub fn hazard(id: &str) -> bool {
     matches!(
         short(id),
-        "lava" | "fire" | "soul_fire" | "magma_block" | "campfire" | "soul_campfire" | "cactus" | "sweet_berry_bush" | "wither_rose" | "powder_snow" | "pointed_dripstone"
+        "lava" | "event_lava" | "fire" | "soul_fire" | "magma_block" | "campfire" | "soul_campfire" | "cactus" | "sweet_berry_bush" | "wither_rose" | "powder_snow" | "pointed_dripstone"
     )
 }
 
@@ -1944,25 +1944,31 @@ pub trait World {
     fn event_flood_probe(&self, _p: Pos) -> river_flood::FloodProbe {
         river_flood::FloodProbe::Keep
     }
-    /// Puts flood water into an air or ground-cover cell; whether it did.
-    fn event_flood_fill(&mut self, _p: Pos) -> bool {
+    /// Whether lava may break out of the ground at `p`.
+    fn event_volcanic(&self, _p: Pos) -> bool {
         false
     }
-    /// Restores a flood cell; false when it has to be tried again later.
-    fn event_flood_drain(&mut self, _p: Pos, _plant: Option<&str>) -> bool {
+    /// Puts a source of an event's own fluid into a cell.
+    fn event_fluid_put(&mut self, _p: Pos, _fluid: river_flood::Fluid) {}
+    /// Takes the fluid out of a cell and leaves `leave` or air; false when it has to be tried again.
+    fn event_fluid_clear(&mut self, _p: Pos, _leave: Option<&str>) -> bool {
         false
     }
-    /// How far lava runs at `p`, or None where no lava may break out.
-    fn event_lava_reach(&self, _p: Pos) -> Option<u8> {
+    /// The loaded chunks whose event fluid record has something due.
+    fn event_fluid_chunks(&mut self, _now: u64) -> Vec<[i32; 2]> {
+        Vec::new()
+    }
+    /// The event fluid record of a loaded chunk, empty when it has none; None when it can't be read now.
+    fn event_fluid_record(&mut self, _chunk: [i32; 2]) -> Option<river_flood::FloodRecord> {
         None
     }
-    /// Places a lava source; whether it did.
-    fn event_lava_pour(&mut self, _p: Pos) -> bool {
+    /// Keeps `record` with the chunk's blocks, in the same save; an empty one is removed. Whether it was taken.
+    fn set_event_fluid_record(&mut self, _chunk: [i32; 2], _record: &river_flood::FloodRecord) -> bool {
         false
     }
-    /// Turns a lava source to stone; false when it has to be tried again later.
-    fn event_lava_cool(&mut self, _p: Pos) -> bool {
-        false
+    /// At most `max` event fluid blocks that are due for a look, each once.
+    fn event_fluid_strays(&mut self, _max: usize) -> Vec<Pos> {
+        Vec::new()
     }
     /// Lightning on the surface of column (`x`, `z`); where it hit, None when unloaded or refused.
     fn event_lightning(&mut self, x: i32, z: i32) -> Option<Pos> {
@@ -1975,10 +1981,15 @@ pub trait World {
         false
     }
     /// Places a barrel at `at` (or takes the empty one there) and fills it from `loot_table`; what does not fit
-    /// lies on top. False when it must be tried again: then the world is as it was.
+    /// is held for `event_crate_rest`. False when it must be tried again: then the world is as it was.
     fn event_crate(&mut self, at: Pos, loot_table: &str) -> bool {
         let _ = (at, loot_table);
         false
+    }
+    /// Drops what the filled crate at `at` had no room for; false while some of it is still held back.
+    fn event_crate_rest(&mut self, at: Pos) -> bool {
+        let _ = at;
+        true
     }
     /// The size of structure template `id` placed at `at`, when it is loadable and holds no command, jigsaw or structure block.
     fn event_structure_size(&mut self, id: &str, at: Pos) -> Option<Pos> {
@@ -2424,6 +2435,16 @@ pub trait World {
     fn leash_animal(&mut self, _c: ColonistId, _handle: u64, _on: bool) -> Result<(), Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }
+    /// Whether the colonist still has the animal on its lead.
+    fn holds_lead(&self, _c: ColonistId, _handle: u64) -> bool { true }
+    /// Where the animal is now; `None` leaves the last scan to answer.
+    fn creature_pos(&self, _handle: u64) -> Option<Vec3> { None }
+    /// The doors and gates the colonist's walk opened and has not shut; the caller shuts them.
+    fn take_opened_ways(&mut self, _c: ColonistId) -> Vec<Pos> { Vec::new() }
+    /// Orders an animal that is on no lead to walk to `to`; its own goals may replace the order.
+    fn walk_animal(&mut self, _handle: u64, _to: Pos) {}
+    /// Shuts a door or gate; false while it is not loaded.
+    fn shut_way(&mut self, _p: Pos) -> bool { true }
     fn slaughter_animal(&mut self, _c: ColonistId, _handle: u64) -> Result<(), Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }

@@ -13,6 +13,7 @@ use super::view::{Body, Txt, View};
 use crate::core::camp::{Camp, Workplace};
 use crate::core::garments::{self, Material};
 use crate::core::modules as m;
+use crate::core::net_hub;
 use crate::core::permissions::Action;
 use crate::core::screens::{self, Click, Live, Screen};
 use crate::core::{Counts, Line, Work, blueprint, building};
@@ -106,6 +107,9 @@ fn home(b: &mut Rows, w: &Workplace) {
     let requests = camp.modules.board.list(m::Scope::From(m::RequestSource::Hut(w.id))).len();
     b.push(Row::pair(Txt::key("ui.foundry_settlements.hut_open_orders"), lit(open_orders(camp, w).count().to_string())));
     b.push(Row::pair(Txt::key("ui.foundry_settlements.hut_open_requests"), lit(requests.to_string())));
+    if let Some(why) = camp.rt.net_why.get(&w.origin) {
+        b.push(Row::text(Txt::from(why.clone()), Tone::Off));
+    }
     if w.work == Work::Build && crate::core::research_effects::builder_mode(camp) {
         let manual = screens::builder_mode(camp, w.id) == "manual";
         b.push(Row::pair(Txt::key("screen.foundry_settlements.builder_mode"), Txt::key(if manual { "screen.foundry_settlements.builder_mode_manual" } else { "screen.foundry_settlements.builder_mode_auto" })));
@@ -170,11 +174,17 @@ fn bill_rows(b: &mut Rows, bill: &Counts, half: bool) {
 
 fn build(b: &mut Rows, w: &Workplace, live: &Live) {
     let camp = b.camp;
-    let bill = live.hut_bills.iter().find(|x| x.wp == w.id).cloned().unwrap_or_else(|| screens::HutBill {
+    let mut bill = live.hut_bills.iter().find(|x| x.wp == w.id).cloned().unwrap_or_else(|| screens::HutBill {
         wp: w.id,
         next: if w.tier < blueprint::MAX_TIER { blueprint::hut(w.work, w.tier + 1).bill() } else { Counts::new() },
         standing: blueprint::hut(w.work, w.tier).bill(),
     });
+    // The order adds the hut's terminal to these.
+    if camp.hubbed() && w.building_id() != net_hub::HUB {
+        for side in [&mut bill.next, &mut bill.standing].into_iter().filter(|s| !s.is_empty()) {
+            side.insert(net_hub::TERMINAL_BLOCK.into(), 1);
+        }
+    }
     let busy = w.upgrading.is_some() || open_orders(camp, w).next().is_some();
     let busy_tip = || Some(Txt::from(line!("screen.foundry_settlements.hut_busy", "It already has an open order")));
     // Upgrade.

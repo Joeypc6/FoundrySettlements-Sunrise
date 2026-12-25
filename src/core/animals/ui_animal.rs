@@ -291,7 +291,7 @@ pub(crate) fn view(camp: &Camp, uuid: u128, player: u128, live: &Live, scroll: u
     if let Some(pack) = live.pack.as_ref().filter(|p| p.uuid == uuid && p.slots > 0) {
         crate::core::mobs::ui_pack::rows(&mut b, pack, manage);
     }
-    let view = paper_view(camp, player, manage, Txt::lit(a.name.clone()), Txt::lit(name_of(&a.kind)), b.rows, colony, scroll);
+    let view = paper_view(camp, player, manage, Txt::lit(a.name.clone()), Txt::entity(&a.kind), b.rows, colony, scroll);
     Some((view, targets(Screen::Animal(uuid), b.clicks)))
 }
 
@@ -313,7 +313,7 @@ pub(crate) fn hut_view(camp: &Camp, wp: u32, player: u128, live: &Live, scroll: 
         let current = live.herd.iter().find(|l| l.uuid == animal.uuid && l.data.owner == animal.data.owner && l.data.corpse.is_none());
         let data = current.map_or(&animal.data, |l| &l.data);
         let uuid = animal.uuid;
-        b.push(Row::Header(Txt::lit(format!("{} ({})", animal.name, name_of(&animal.kind)))));
+        b.push(Row::Header(super::ui_tab::named_kind(&animal.name, &animal.kind)));
         b.push(health_row(current.and_then(|l| l.health)));
         b.push(Row::pair(key("herd_food"), Txt::lit(format!("{:.1}", data.food))));
         let loaded = current.is_some();

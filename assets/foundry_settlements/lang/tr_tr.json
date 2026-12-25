@@ -4973,7 +4973,7 @@
   "block.foundry_settlements.hut_networkhub": "Ağ Merkezi",
   "block.foundry_settlements.building_terminal": "Bina Terminali",
   "guide.foundry_settlements.network.4": "Ağ Merkezi elektrikçilerin kulübesidir; Ağa Bağlı Koloni araştırılınca açılır. İnşaatçılar ME denetleyicisini, sürücüleri ve enerji alıcısını diğer malzemeler gibi ister. Güç üretmez: enerji alıcısına FE ver ya da yakıtlı bir AE2 titreşim odası bağla. Sürücülerine depolama hücreleri koy.",
-  "guide.foundry_settlements.network.5": "Merkez kurulunca bir inşaatçı diğer her iş kulübesine depodan bir Bina Terminali koyar. Ağı kullanmak için sağ tıkla; koloniye erişimin ve sandık açma iznin olmalı.",
+  "guide.foundry_settlements.network.5": "Merkez kurulunca her iş kulübesinin inşa, yükseltme veya onarım emri bir Bina Terminali içerir; inşaatçı önceden duran kulübelere de bir tane koyar. Ağı kullanmak için sağ tıkla; koloniye erişimin ve sandık açma iznin olmalı.",
   "guide.foundry_settlements.network.6": "Terminal yalnızca ağda güç varken ve kablolar ona ulaşırken çalışır, kanal da kullanmaz. AE2 kanalları açıkken merkezdeki her sürücü denetleyiciden bir kanal ister. AE2 olmadan merkez hiçbir şey yapmaz ve yerinde kalır.",
   "ui.foundry_settlements.season_spring": "İlkbahar",
   "ui.foundry_settlements.season_summer": "Yaz",
@@ -5284,7 +5284,7 @@
   "message.foundry_settlements.research_in_queue": "Sırada: %s",
   "message.foundry_settlements.debug_queued": "%s sıraya alındı.",
   "message.foundry_settlements.debug_no_button": "Açık pencerede %s düğmesi yok.",
-  "message.foundry_settlements.debug_pressed": "%s düğmesine basıldı.",
+  "message.foundry_settlements.debug_pressed": "%s düğmesine basıldı. İşlem yine de reddedilebilir; sonucu kontrol et.",
   "status.foundry_settlements.why_medicine_policy": "ilaç kuralı ameliyata izin vermiyor",
   "status.foundry_settlements.why_nothing_to_load": "yüklenecek bir şey yok",
   "status.foundry_settlements.why_already_ordered": "zaten emredildi",
@@ -5308,5 +5308,9 @@
   "message.foundry_settlements.wound_none": "%s için buna uygun açık yara yok.",
   "message.foundry_settlements.wound_infected": "%s: enfeksiyon %s%%.",
   "message.foundry_settlements.wound_tended": "%s: sarılan yaralar: %s.",
-  "message.foundry_settlements.wound_scarred": "%s: ize dönüşen yaralar: %s."
+  "message.foundry_settlements.wound_scarred": "%s: ize dönüşen yaralar: %s.",
+  "block.foundry_settlements.flood_water": "Taşkın Suyu",
+  "block.foundry_settlements.event_lava": "Volkan Lavı",
+  "message.foundry_settlements.net_terminal_no_cell": "Bu kulübenin ağ terminali için boş bir zemin yeri yok. Yeniden denenecek.",
+  "message.foundry_settlements.net_terminal_refused": "Bu kulübenin ağ terminali için verilen emir reddedildi (%s). Yeniden denenecek."
 }

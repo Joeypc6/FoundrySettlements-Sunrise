@@ -51,6 +51,9 @@ struct EventMockWorld {
     crates: Vec<(Pos, String)>,
     /// How many fills the next crates are refused.
     refused_fills: u32,
+    /// How many drops of a filled crate's leftover are refused, and where leftovers were dropped.
+    refused_drops: u32,
+    rest_dropped: Vec<Pos>,
     ground_away: bool,
     persisted: u32,
     weather_accept: bool,
@@ -294,6 +297,14 @@ impl World for EventMockWorld {
     }
     fn persist_soon(&mut self) {
         self.persisted += 1;
+    }
+    fn event_crate_rest(&mut self, at: Pos) -> bool {
+        if self.refused_drops > 0 {
+            self.refused_drops -= 1;
+            return false;
+        }
+        self.rest_dropped.push(at);
+        true
     }
 }
 
@@ -2248,7 +2259,41 @@ fn a_crate_waits_for_its_ground_to_load_and_a_day_of_refusals_ends_it() {
     }
     assert!(camp.trade.events.falling.is_empty());
     let old: crate::core::easy_events::FallingCrate = serde_json::from_str(r#"{"spot":[0,64,0],"table":"loot","due":9}"#).unwrap();
-    assert_eq!(old.tries, 0);
+    assert_eq!((old.tries, old.rest), (0, false));
+}
+
+#[test]
+fn a_leftover_that_cannot_drop_is_kept_and_only_the_drop_is_tried_again() {
+    use crate::core::easy_events::CRATE_RETRY;
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, refused_drops: 3, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    let due = now + CRATE_FALL;
+    camp.crate_step(&mut w, due);
+    assert_eq!((w.crates.len(), camp.trade.events.falling.len()), (1, 1));
+    camp.trade.events = serde_json::from_str(&serde_json::to_string(&camp.trade.events).unwrap()).unwrap();
+    w.ground_away = true;
+    camp.crate_step(&mut w, due + CRATE_RETRY);
+    assert_eq!(w.refused_drops, 2, "not tried over unloaded ground");
+    w.ground_away = false;
+    camp.crate_step(&mut w, due + 2 * CRATE_RETRY);
+    camp.crate_step(&mut w, due + 3 * CRATE_RETRY);
+    assert!(w.rest_dropped.is_empty());
+    camp.crate_step(&mut w, due + 4 * CRATE_RETRY);
+    assert_eq!((w.crates.len(), w.rest_dropped.len()), (1, 1), "the loot is rolled once");
+    assert!(camp.trade.events.falling.is_empty());
+}
+
+#[test]
+fn a_refused_fill_is_saved_so_its_count_survives_a_reload() {
+    let now = 5 * DAY;
+    let mut camp = test_camp(1);
+    let mut w = EventMockWorld { time: now, refused_fills: 1, ..Default::default() };
+    assert!(camp.drop_crates(&mut w, [0, 64, 0], "loot", 1, now));
+    let saved = w.persisted;
+    camp.crate_step(&mut w, now + CRATE_FALL);
+    assert_eq!((camp.trade.events.falling[0].tries, w.persisted), (1, saved + 1));
 }
 
 #[test]

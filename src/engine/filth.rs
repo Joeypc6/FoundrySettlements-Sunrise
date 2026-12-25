@@ -12,6 +12,7 @@ use crate::{tr, trx};
 use mod_api::*;
 use std::collections::{HashSet, VecDeque};
 use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 /// The filth a block state holds: the filth block's `kind` and `level`, an old decal one level thick.
@@ -156,6 +157,7 @@ pub fn publish(camps: &[Camp], weathering: bool) {
 }
 
 pub fn reset() {
+    forget_species();
     *SHELTER.write().unwrap_or_else(|e| e.into_inner()) = None;
     WEATHER_REMOVALS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     take_deaths();
@@ -337,6 +339,45 @@ pub fn take_combat_hits() -> Vec<(u32, String, String, f32)> {
     drain(&COMBAT_HITS)
 }
 
+static SPECIES_KNOWN: AtomicBool = AtomicBool::new(false);
+
+/// Tags or data maps changed: the mod kinds are read again.
+pub fn forget_species() {
+    SPECIES_KNOWN.store(false, Ordering::Relaxed);
+}
+
+/// Reads what every mod's mob leaves when it bleeds, once per load, for the hooks that have no registry.
+pub fn learn_species(host: &dyn Host) {
+    if SPECIES_KNOWN.load(Ordering::Relaxed) {
+        return;
+    }
+    let keys = host.entity_type_keys();
+    if keys.is_empty() {
+        return;
+    }
+    crate::core::filth_sources::forget_species();
+    for key in keys {
+        let Some(kind) = key.id(host).map(|n| n.as_str().to_owned()) else { continue };
+        if !crate::core::animals::data::is_mod_kind(&kind) {
+            continue;
+        }
+        let Some(category) = key.category(host) else { continue };
+        let Some(body) = super::health::plan_id(host, &kind) else { continue };
+        let def = super::animals::def(host, &kind);
+        let traits = crate::core::filth_sources::SpeciesTraits {
+            body: &body,
+            flesh_group: matches!(category, MobCategory::Monster | MobCategory::Creature | MobCategory::Axolotls),
+            skeleton: host.entity_type_in_tag(&kind, "minecraft:skeletons"),
+            arthropod: host.entity_type_in_tag(&kind, "minecraft:arthropod"),
+            mechanical: super::health::is_mechanical(host, &kind),
+            pen: def.as_ref().is_some_and(|d| d.pen()),
+            body_size: def.as_ref().map_or(0.0, |d| d.body_size()),
+        };
+        crate::core::filth_sources::note_species(&kind, crate::core::filth_sources::mod_species(traits));
+    }
+    SPECIES_KNOWN.store(true, Ordering::Relaxed);
+}
+
 /// `living_damage_post`: captures combat hits on colonists, players and bleeding mobs without locking `STATE`.
 /// Raiders have their own hit-blood path in `core::raid_fate`.
 pub fn damage_post(event: &LivingDamagePostEvent<'_>) {
@@ -348,15 +389,13 @@ pub fn damage_post(event: &LivingDamagePostEvent<'_>) {
 
 /// `living_death`: what an animal or monster of the overworld leaves where it dies. Takes no state.
 pub fn death(host: &mut dyn ServerHost, event: &LivingDeathEvent<'_>) {
-    if crate::core::filth_sources::death_filth(event.kind).is_none() {
-        return;
-    }
+    let Some((filth, _)) = crate::core::filth_sources::death_filth(event.kind) else { return };
     let Some(entity) = host.entity(event.entity) else { return };
     if entity.tags(&*host).is_some_and(|t| t.contains(super::raid_world::RAID_TAG)) {
         return;
     }
     // A small slime is a drop in itself.
-    if matches!(event.kind, "minecraft:slime" | "minecraft:magma_cube") && host.living(entity).and_then(|l| l.max_health(&*host)).is_none_or(|h| h <= 1.0) {
+    if filth == Kind::Slime && host.living(entity).and_then(|l| l.max_health(&*host)).is_none_or(|h| h <= 1.0) {
         return;
     }
     if entity.level(&*host) != host.level(super::DIMENSION) {

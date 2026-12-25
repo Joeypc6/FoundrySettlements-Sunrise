@@ -238,20 +238,21 @@ pub fn left(_entity: u32) {}
 
 pub fn living_death(_host: &mut dyn ServerHost, _event: &mut LivingDeathEvent<'_>) {}
 
-pub fn change_block_pre(host: &mut dyn ServerHost, event: &mut EntityChangeBlockPreEvent<'_>) -> Flow {
+/// The take goal asks this hook only: this engine never sends `entity_change_block_pre` for it.
+pub fn destroy_block(host: &mut dyn ServerHost, event: &mut LivingDestroyBlockEvent<'_>) -> Flow {
     let pos = event.pos;
     let id = |host: &dyn ServerHost, state: BlockState| state.block().id(host).map(str::to_owned).unwrap_or_default();
-    let (from, to) = (id(&*host, event.from), id(&*host, event.to));
-    let claimed = event.entity.and_then(|id| host.entity(id)).and_then(|e| e.level(&*host))
+    let from = id(&*host, event.state);
+    let claimed = host.entity(event.entity).and_then(|e| e.level(&*host))
         .is_some_and(|level| Some(level) == host.level(crate::engine::DIMENSION))
         && crate::engine::townhall::on_claim(event.pos);
-    let (from_air, to_air) = (from == "minecraft:air", to == "minecraft:air");
+    let (from_air, to_air) = (from == "minecraft:air", true);
     if !rules::takes(event.kind, claimed, from_air, to_air) {
         return Flow::Continue;
     }
     let mut props = Vec::new();
     if let Some(meta) = host.block_states().metadata() {
-        let _ = event.from.visit_properties(&*meta, &mut |k, v| props.push((k.to_owned(), v.to_owned())));
+        let _ = event.state.visit_properties(&*meta, &mut |k, v| props.push((k.to_owned(), v.to_owned())));
     }
     let container = host.level(crate::engine::DIMENSION).is_some_and(|l| l.capability(host, &ITEMS, pos, None).is_some());
     // #522: the block a Break order waits for stays for the colonist.

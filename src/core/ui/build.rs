@@ -454,6 +454,14 @@ fn larder(camp: &Camp, stock: &Counts) -> Larder {
     Larder { meals, percent, days }
 }
 
+/// A mob event's "count kind id" as the count and the kind's name; older saves hold the finished words.
+pub(crate) fn counted_kind(summary: &str) -> Txt {
+    match summary.split_once(' ') {
+        Some((count, kind)) if kind.contains(':') => Txt::Template { en: "%s %s".into(), args: vec![Txt::lit(count), Txt::entity(kind)] },
+        _ => Txt::lit(summary),
+    }
+}
+
 /// The last five things worth a line on the overview, each with its day, newest first: hostiles at the
 /// gate and a caravan trading (today), then arrivals, deaths, finished buildings and research, raids.
 pub(super) fn recent_events(camp: &Camp) -> Vec<Txt> {
@@ -485,7 +493,11 @@ pub(super) fn recent_events(camp: &Camp) -> Vec<Txt> {
             What::MobEvent(crate::core::mobs::MobEventKind::Sniffer) => "event_mob_sniffer",
             What::MobEvent(crate::core::mobs::MobEventKind::Undead) => "event_mob_undead",
         };
-        dated.push((e.at, key(name, e.name.clone())));
+        let line = match e.what {
+            What::MobEvent(_) => Txt::Key { key: format!("ui.foundry_settlements.{name}"), args: vec![counted_kind(&e.name)] },
+            _ => key(name, e.name.clone()),
+        };
+        dated.push((e.at, line));
     }
     // Newest first; a stable sort keeps the order above for events of one tick.
     dated.sort_by_key(|e| std::cmp::Reverse(e.0));

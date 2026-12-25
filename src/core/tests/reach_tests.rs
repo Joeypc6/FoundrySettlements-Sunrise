@@ -38,6 +38,22 @@ fn verdict_of(m: &Mock, target: Pos) -> Verdict {
 }
 
 #[test]
+fn road_cable_two_under_the_surface_is_worked_from_above() {
+    let mut m = world();
+    let mut camp = camp_with(1, &mut m);
+    let buried = [3, 62, 0];
+    camp.rt.road.route = vec![buried];
+    let read = reach::reader(&m);
+    let mut probe = Probe::new(&read);
+    let cable = |pos: Pos| crate::core::jobs::Job {
+        key: JobKey::Cable { pos }, at: pos, urgent: false,
+        detail: crate::core::jobs::Detail::Cable { item: "ae2:cable".into(), block: "ae2:cable".into(), yaw: None, props: Vec::new(), tool: None },
+    };
+    assert!(camp.reach_job(0, &m, 2, &mut probe, &cable(buried)));
+    assert!(!camp.reach_job(0, &m, 2, &mut probe, &cable([5, 62, 0])), "only cable on the route is worked through the floor");
+}
+
+#[test]
 fn a_prepaid_pickup_cannot_be_spent_again_by_ordinary_probes() {
     use crate::core::jobs::{Detail, Job};
     let mut m = world();
@@ -347,4 +363,44 @@ fn engaged_across_water(swim: bool) -> (bool, bool) {
 fn a_non_swimmer_does_not_engage_a_monster_across_water_but_a_swimmer_does() {
     assert_eq!(engaged_across_water(false), (false, true));
     assert_eq!(engaged_across_water(true), (true, false));
+}
+
+/// A one-part-per-entry order at [8, 64, 8] for one builder who carries what it needs, on open ground.
+fn site_order(parts: &[(Pos, &str)]) -> (Camp, Mock, u32) {
+    let mut m = world();
+    let mut camp = camp_with(1, &mut m);
+    camp.colonists[0].priorities.set(Work::Build, 1);
+    m.cargo.insert(camp.colonists[0].id, parts.iter().map(|(_, id)| ((*id).to_owned(), 1)).collect());
+    let parts = parts.iter().map(|&(at, id)| blueprint::Part { at, block: id.into(), item: id.into(), facing: None, props: Vec::new() }).collect();
+    let bp = Blueprint { name: "shed".into(), parts, style: None, graves: Vec::new(), volume: None };
+    let order = camp.add_order(bp, [8, 64, 8], 0, None).unwrap();
+    (camp, m, order)
+}
+
+fn placed_parts(camp: &Camp, order: u32) -> Vec<u32> {
+    camp.rt.board.iter().filter_map(|j| match j.key { JobKey::Place { order: id, part } if id == order => Some(part), _ => None }).collect()
+}
+
+/// A slab five above the builder's feet (a dug site) is within building reach, though not within a block's.
+#[test]
+fn a_part_five_above_the_feet_is_built_from_the_ground() {
+    let (mut camp, m, order) = site_order(&[([0, 5, 0], "minecraft:cobblestone")]);
+    camp.plan(&m);
+    assert_eq!(placed_parts(&camp, order), [0]);
+    let read = reach::reader(&m);
+    let mut probe = Probe::new(&read);
+    let job = camp.choose_reachable(0, &m, m.time, &mut probe).expect("the part is taken");
+    assert_eq!(job.at, [8, 69, 8]);
+}
+
+#[test]
+fn a_block_no_builder_can_reach_does_not_hold_back_the_later_stages() {
+    let (mut camp, m, order) = site_order(&[([0, 30, 0], "minecraft:cobblestone"), ([2, 0, 0], "minecraft:torch")]);
+    camp.plan(&m);
+    assert_eq!(placed_parts(&camp, order), [0]);
+    let read = reach::reader(&m);
+    let mut probe = Probe::new(&read);
+    assert!(!camp.reach_check(0, &m, m.time, &mut probe, [8, 94, 8]));
+    camp.plan(&m);
+    assert_eq!(placed_parts(&camp, order), [1]);
 }

@@ -59,12 +59,18 @@ fn arg(a: &Arg) -> Text {
     match a {
         Arg::Str(s) => Text::literal(s.clone()),
         Arg::Line(l) => text(l),
+        Arg::Entity(id) => entity(id),
         Arg::Item(id) => {
             let [item, block] = crate::core::modules::item_keys(id);
             let block = Text::translate_with_fallback(&block, crate::core::modules::item_name(id), Vec::new());
             Text::translate_with_fallback(&item, "%s", vec![block])
         }
     }
+}
+
+/// An entity type's name in the viewer's language.
+pub fn entity(kind: &str) -> Text {
+    Text::translate_with_fallback(crate::core::modules::entity_key(kind), crate::core::modules::item_name(kind), Vec::new())
 }
 
 /// `tr!(key, "English %s", a, b)`: every argument is shown with `to_string()`.

@@ -623,12 +623,12 @@ pub fn render_hud(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
         .unwrap_or_else(|| "R rotate, left-click place, right-click cancel".to_owned());
     let text = placement::hint_line(&controls, &entry_name, &cost, &missing, refusal.as_deref());
     let [w, h] = draw.size();
-    let tw = draw.text_width(&text);
     let pad_x = 8.0;
-    let bw = tw + pad_x * 2.0 + 3.0;
-    let bh = 16.0;
+    let lines = placement::wrap_hint(&text, w - 19.0 - pad_x * 2.0, |s| draw.text_width(s));
+    let bw = lines.iter().map(|line| draw.text_width(line)).fold(0.0, f32::max) + pad_x * 2.0 + 3.0;
+    let bh = 6.0 + 10.0 * lines.len() as f32;
     let x = ((w - bw) * 0.5).max(8.0);
-    let y = (h - 56.0).max(8.0);
+    let y = (h - 40.0 - bh).max(8.0);
     let accent = if !ok {
         0xFFFF_4040
     } else if !missing.is_empty() {
@@ -638,7 +638,9 @@ pub fn render_hud(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
     };
     draw.fill([x, y, bw, bh], 0xB818_1410);
     draw.fill([x, y, 3.0, bh], accent);
-    draw.text(&text, [x + 3.0 + pad_x, y + 4.0], 0xFFF5_EFE6, true);
+    for (i, line) in lines.iter().enumerate() {
+        draw.text(line, [x + 3.0 + pad_x, y + 4.0 + 10.0 * i as f32], 0xFFF5_EFE6, true);
+    }
 }
 
 pub fn clear() {
