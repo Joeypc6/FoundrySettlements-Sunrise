@@ -238,6 +238,15 @@ pub fn take_opened(host: &dyn Host, level: LevelRef, entity: EntityRef) -> Vec<P
     ways
 }
 
+/// Opens the door or gate at `p`; false while it is not loaded.
+pub fn open(host: &mut dyn ServerHost, level: LevelRef, p: Pos) -> bool {
+    if level.block_state(&*host, p).is_none() {
+        return false;
+    }
+    set_open(host, level, p, true);
+    true
+}
+
 /// Shuts the door or gate at `p`; false while it is not loaded.
 pub fn shut(host: &mut dyn ServerHost, level: LevelRef, p: Pos) -> bool {
     if level.block_state(&*host, p).is_none() {

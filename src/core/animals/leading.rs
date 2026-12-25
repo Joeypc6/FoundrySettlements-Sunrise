@@ -38,6 +38,8 @@ const ASTRAY: f64 = 0.25;
 pub(crate) const LINGER_TICKS: u64 = 100;
 /// Half a colonist's width.
 const BODY: f64 = 0.3;
+/// The most gates looked for on each side of the one opened.
+const ROW: i32 = 8;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HeldGate {
@@ -237,7 +239,62 @@ fn passed(g: &HeldGate, handler: Vec3, beast: Vec3, margin: f64) -> bool {
     }
 }
 
-/// Takes over the gates the colonist opened: they are shut here, not by its walker.
+/// The fence gates side by side with the one at `at`, across the way through it: `at` first, then the
+/// nearest, towards `toward` (the animal, along the row) first. A door stands alone.
+fn gate_row(w: &dyn World, at: Pos, x_axis: bool, toward: f64) -> Vec<Pos> {
+    let across = if x_axis { 2 } else { 0 };
+    let gate = |p: Pos| {
+        w.property(p, "in_wall").is_some()
+            && matches!(w.property(p, "facing").as_deref(), Some("east" | "west")) == x_axis
+    };
+    let mut row = vec![at];
+    if gate(at) {
+        for step in [-1, 1] {
+            for n in 1..=ROW {
+                let mut p = at;
+                p[across] += step * n;
+                if !gate(p) {
+                    break;
+                }
+                row.push(p);
+            }
+        }
+    }
+    let off = |p: &Pos| (f64::from(p[across]) + 0.5 - toward).abs();
+    row[1..].sort_by(|a, b| {
+        (a[across] - at[across]).abs().cmp(&(b[across] - at[across]).abs()).then(off(a).total_cmp(&off(b)))
+    });
+    row
+}
+
+/// An animal wider than one gate gets as many side by side opened as its width needs, held like the
+/// first; refused when the row holds fewer.
+fn widen(camp: &mut Camp, w: &mut dyn World, k: usize, first: usize, beast: Vec3) -> Result<(), Reason> {
+    let animal = camp.leads[k].animal;
+    let width = width(w, animal);
+    if width <= 1.0 {
+        return Ok(());
+    }
+    for n in first..camp.leads[k].gates.len() {
+        let gate = camp.leads[k].gates[n].clone();
+        let along = if gate.x_axis { beast[2] } else { beast[0] };
+        let row = gate_row(w, gate.at, gate.x_axis, along);
+        if (row.len() as f64) < width - 1e-3 {
+            let kind = super::seen(camp, animal).map_or_else(String::new, |c| c.kind.clone());
+            return Err(Reason::GateTooNarrow(kind));
+        }
+        // One over the whole blocks: an animal as wide as its gateway would have to be dead centre.
+        for at in row.into_iter().take(width.floor() as usize + 1).skip(1) {
+            if !camp.leads[k].gates.iter().any(|g| g.at == at) && w.open_way(at) {
+                camp.leads[k].gates.push(HeldGate { at, ..gate.clone() });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Takes over the gates the colonist opened: they are shut here, not by its walker. Returns the lead
+/// and where its new gates start.
 fn hold(
     camp: &mut Camp,
     w: &mut dyn World,
@@ -245,7 +302,7 @@ fn hold(
     animal: u64,
     pos: Vec3,
     now: u64,
-) {
+) -> Option<(usize, usize)> {
     let mut opened = w.take_opened_ways(colonist);
     // Walking through a gate another lead holds, this one holds it too.
     opened.extend(
@@ -255,10 +312,11 @@ fn hold(
             .filter(|&at| in_cell(pos, at, 0.0)),
     );
     if opened.is_empty() {
-        return;
+        return None;
     }
     let k = record(camp, colonist, animal, now);
     camp.leads[k].loose = false;
+    let first = camp.leads[k].gates.len();
     for at in opened {
         if camp.leads[k].gates.iter().any(|g| g.at == at) {
             continue;
@@ -277,6 +335,7 @@ fn hold(
         gate.from = side(offsets(&gate, pos).0, 0.5);
         camp.leads[k].gates.push(gate);
     }
+    Some((k, first))
 }
 
 /// Before colonist `i` walks or works a stage of a leading job; true when it waits for the animal.
@@ -307,11 +366,17 @@ pub(crate) fn before_stage(
         // No moving a stuck handler with an animal in tow: the job fails instead.
         task.rescued = true;
     }
-    if leashed || reached {
-        hold(camp, w, id, animal, pos, now);
-    }
+    let new = if leashed || reached { hold(camp, w, id, animal, pos, now) } else { None };
     if !leashed {
         return false;
+    }
+    if let Some((k, first)) = new
+        && let Some(beast) = position(camp, w, animal)
+        && let Err(reason) = widen(camp, w, k, first, beast)
+    {
+        camp.fail(i, reason, now);
+        w.stop(id);
+        return true;
     }
     let Some(k) = camp
         .leads
@@ -399,7 +464,8 @@ fn follow(camp: &mut Camp, i: usize, w: &mut dyn World, k: usize, now: u64) -> R
     let mut gates = std::mem::take(&mut camp.leads[k].gates);
     gates.retain_mut(|g| {
         let (along, across) = offsets(g, beast);
-        g.entered |= along.abs() < margin && across.abs() < 0.75;
+        // Half the animal's width to the side still passes this gate of a row.
+        g.entered |= along.abs() < margin && across.abs() < (margin - 0.2).max(0.75);
         !(passed(g, at, beast, margin) && (held_elsewhere(camp, k, g.at) || w.shut_way(g.at)))
     });
     camp.leads[k].gates = gates;

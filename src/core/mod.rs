@@ -1005,12 +1005,15 @@ pub enum Reason {
     NoPathToHive,
     InsectsInRock,
     HiveNearby,
+    /// The gateway on the way holds too few gates for this animal's width.
+    GateTooNarrow(String),
 }
 
 impl Reason {
     /// The reason as a translatable line.
     pub fn line(&self) -> Line {
         match self {
+            Reason::GateTooNarrow(kind) => Line::new("status.foundry_settlements.gate_too_narrow", "The gate is too narrow for the %s").with(Arg::entity(kind.clone())),
             Reason::NoPath => Line::new("status.foundry_settlements.no_path", "No Path"),
             Reason::NoTool(t) => Line::new("status.foundry_settlements.no_tool", "No Tool (%s)").with(short(t)),
             Reason::WaitingFor(i) => Line::new("status.foundry_settlements.waiting_for", "Waiting for %s").with(Arg::item(i)),
@@ -2445,6 +2448,8 @@ pub trait World {
     fn walk_animal(&mut self, _handle: u64, _to: Pos) {}
     /// Shuts a door or gate; false while it is not loaded.
     fn shut_way(&mut self, _p: Pos) -> bool { true }
+    /// Opens a gate; false while it is not loaded.
+    fn open_way(&mut self, _p: Pos) -> bool { false }
     fn slaughter_animal(&mut self, _c: ColonistId, _handle: u64) -> Result<(), Reason> {
         Err(Reason::Refused("interactions unsupported".into()))
     }

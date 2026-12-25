@@ -2984,6 +2984,10 @@ impl World for SunriseWorld<'_, '_> {
         super::pathing::shut(&mut **self.host.get_mut(), self.level, p)
     }
 
+    fn open_way(&mut self, p: Pos) -> bool {
+        super::pathing::open(&mut **self.host.get_mut(), self.level, p)
+    }
+
     fn slaughter_animal(&mut self, c: ColonistId, handle: u64) -> Result<(), Reason> {
         let e = self.animal(handle)?;
         super::animals::butcher::slaughter(self, c, e)
