@@ -249,8 +249,8 @@ impl Camp {
         let c = &self.colonists[i];
         let at = w.colonist_pos(c.id).map(block_of);
         let task = c.task.as_ref();
-        let task = task.map(|t| (&t.kind, t.stages.front().map(|s| (&s.action, block_of(s.at)))));
-        let open = self.choose(i, w).map(|j| (j.key, block_of(j.at)));
+        let task = task.map(|t| (&t.kind, t.stages.front().map(|s| (&s.action, s.at))));
+        let open = self.choose(i, w).map(|j| (j.key, j.at));
         let note = format!(
             "t={now} {} {what}: at {at:?} task {task:?} open {open:?} status {}",
             c.name, c.status
