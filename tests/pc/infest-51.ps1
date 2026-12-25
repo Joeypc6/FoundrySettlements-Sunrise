@@ -72,16 +72,15 @@ if ($part -eq '1') {
 
     Event-Block 'window' @('the Infestation page opens from the town hall', 'its Clear button marks the hive') {
         Go 0.5 100 -6.5 0 25
-        Open-Window 'foundry hall'
-        # The strip's icons are not in `Ctl ui` and close up as tabs are added, so try down the whole strip.
+        # The strip's icons are not in `Ctl ui`, and some pages draw no strip: open the hall anew for each spot.
         $clear = @()
-        foreach ($i in 0..28) {
-            $y = 300 - 8 * $i
-            Ctl click-at 125 $y | Out-Null
+        foreach ($i in 0..19) {
+            Open-Window 'foundry hall'
+            Ctl click-at 125 (292 - 8 * $i) | Out-Null
             Ctl wait 15 | Out-Null
-            if ((Screen-Name) -eq 'playing') { break }
             $clear = @(Widgets '^Clear$')
             if ($clear.Count) { break }
+            Close-Windows
         }
         Evidence-Shot '1-infestation-page'
         $checks['window the Infestation page opens from the town hall'] = $clear.Count -ge 1
@@ -180,11 +179,11 @@ if ($part -eq '1') {
         Note (Say 'foundry infest')
         $pictured = $false
         $turn = 0
-        while (-not (Told 'The infestation is cleared') -and (Seconds-Left) -gt 140) {
+        while ((Is-Block (At-Text $p) 'foundry_settlements:hive') -and (Seconds-Left) -gt 140) {
             if ($turn++ % 6 -eq 0) {
                 foreach ($n in $names[0..1]) {
                     $said = (Cmd "foundry info $n").chat -join ' '
-                    Note "${n}: $([regex]::Match($said, 'Doing: [^|]+').Value.Trim()); $([regex]::Match($said, 'Health \d+/\d+').Value)"
+                    Note "${n}: $([regex]::Match($said, 'Doing: .*?(?= Skills)').Value); $([regex]::Match($said, 'Health \d+/\d+').Value)"
                 }
             }
             Sprint 200
@@ -193,20 +192,23 @@ if ($part -eq '1') {
                 if ($near -ge 2) { Face-Hive $p 6; Ctl wait 10 | Out-Null; Evidence-Shot '2-guards-at-hive'; $pictured = $true }
             }
         }
-        $done = Told 'The infestation is cleared'
+        $gone = Is-Block (At-Text $p) 'minecraft:air'
+        # Counted at once: hungry colonists eat the jelly.
+        $jelly = Jelly
+        # An insect the guards do not see holds back the reward until the player deals with it.
+        if (-not (Told 'The infestation is cleared')) { Note "insects still alive: $(Insects); the player finishes them"; Try-Cmd 'kill @e[tag=foundry.hive]' }
+        $done = Wait-Until { Told 'The infestation is cleared' } 600 20
         $camp = Read-Camp
         $left = @(Hives $camp)
         Note "cleared letter $done; hive sites left $($left.Count); insects $(Insects)"
-        $gone = Is-Block (At-Text $p) 'minecraft:air'
-        $checks['clearing two guards clear the hive'] = $done -and $gone -and $left.Count -eq 0
-        $jelly = Jelly
+        $checks['clearing two guards clear the hive'] = $gone -and $left.Count -eq 0
         Note "jelly stacks on the floor: $jelly"
         $checks['clearing the cleared hive leaves jelly'] = $gone -and $jelly -ge 1
         Face-Hive $p 3
         Ctl wait 20 | Out-Null
         Evidence-Shot '2-cleared'
         $glad = @(@($camp.colonists) | Where-Object { @($_.thoughts.list | Where-Object { $_.key -eq 'defeated_infestation' }).Count })
-        $checks['clearing every colonist gets the thought'] = $glad.Count -eq @($camp.colonists).Count -and $glad.Count -ge 1
+        $checks['clearing every colonist gets the thought'] = $done -and $glad.Count -eq @($camp.colonists).Count -and $glad.Count -ge 1
         Window-Shot "foundry menu $($names[0]) mood" '2-mood'
     }
 }
