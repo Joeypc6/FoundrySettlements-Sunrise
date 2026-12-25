@@ -13,7 +13,7 @@
 use super::battery::BatteryBufferState;
 use super::net_cable::{self, CABLE_BLOCK};
 use super::power_machines::{ConsumerKind, ConsumerState, GeneratorKind, GeneratorState};
-use super::rf_converter::{self, RF_CONVERTER_BLOCK, RfConverterState};
+use super::rf_converter::{self, RF_CONVERTER_BLOCK, RfConverterState, SCALED_DENOM};
 use super::rules::Rules;
 use super::Pos;
 use serde::{Deserialize, Serialize};
@@ -1486,6 +1486,7 @@ impl PowerGrid {
             queue.push_back(start);
             let mut has_source = false;
             let mut supply_eu: u32 = 0;
+            let mut converted: u64 = 0;
             let mut consumers: Vec<(Pos, ConsumerKind, u32)> = Vec::new();
 
             while let Some(cur) = queue.pop_front() {
@@ -1496,7 +1497,7 @@ impl PowerGrid {
                     }
                     Some(PowerNode::RfConverter(c)) => {
                         has_source = true;
-                        supply_eu = supply_eu.saturating_add(c.supply_eu(rules));
+                        converted += c.supply_scaled(rules);
                     }
                     Some(PowerNode::BatteryBuffer(b)) => {
                         has_source = true;
@@ -1518,6 +1519,7 @@ impl PowerGrid {
                 }
             }
 
+            supply_eu = supply_eu.saturating_add((converted / u64::from(SCALED_DENOM)) as u32);
             let demand_eu: u32 = consumers.iter().map(|(_, _, d)| *d).sum();
             if !has_source || demand_eu <= supply_eu {
                 continue;
@@ -1537,6 +1539,7 @@ impl PowerGrid {
 
     pub fn colony_summary(&self, center: Pos, radius: i32, rules: &Rules) -> PowerSummary {
         let mut s = PowerSummary::default();
+        let mut converted: u64 = 0;
         let in_range = |pos: Pos| (pos[0] - center[0]).abs() <= radius && (pos[2] - center[2]).abs() <= radius;
         for (&pos, node) in &self.nodes {
             if !in_range(pos) {
@@ -1554,11 +1557,7 @@ impl PowerGrid {
                 }
                 PowerNode::RfConverter(c) => {
                     if self.is_pos_loaded(pos) && rules.power_rf_converter && c.is_active(rules) {
-                        let avail = c.sustained_eu(rules);
-                        s.generation_eu = s.generation_eu.saturating_add(avail);
-                        s.external_eu = s.external_eu.saturating_add(avail);
-                        let made = &mut s.tiers[VoltageTier::Lv as usize][0];
-                        *made = made.saturating_add(avail);
+                        converted += c.sustained_scaled(rules);
                         s.external_rf_in = s.external_rf_in.saturating_add(c.last_rf_in);
                     }
                     s.stored_eu = s.stored_eu.saturating_add(u64::from(c.stored_eu));
@@ -1603,6 +1602,11 @@ impl PowerGrid {
                 PowerNode::Cable { .. } | PowerNode::Machine(_) | PowerNode::NetworkCable => {}
             }
         }
+        let external = (converted / u64::from(SCALED_DENOM)) as u32;
+        s.external_eu = external;
+        s.generation_eu = s.generation_eu.saturating_add(external);
+        let made = &mut s.tiers[VoltageTier::Lv as usize][0];
+        *made = made.saturating_add(external);
         for rec in &self.repairs {
             if !in_range(rec.pos) || rec.block_id == CABLE_BLOCK {
                 continue;

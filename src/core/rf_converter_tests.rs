@@ -451,3 +451,53 @@ fn a_stronger_source_ends_the_brownout() {
         assert!(shops.iter().all(|&p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if !c.shed)));
     }
 }
+
+#[test]
+fn a_source_that_grows_to_just_enough_ends_the_brownout() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let (mut grid, convs, shops) = two_converters_and_workshops(3);
+    for _ in 0..400 {
+        feed_tick(&mut grid, &convs, &[80, 80], &rules);
+    }
+    // 96 RF/t is 18 EU/t each, exactly the demand of 36.
+    for _ in 0..600 {
+        feed_tick(&mut grid, &convs, &[96, 96], &rules);
+    }
+    for tick in 0..1000 {
+        feed_tick(&mut grid, &convs, &[96, 96], &rules);
+        assert!(shops.iter().all(|&p| matches!(grid.node(p), Some(PowerNode::Consumer(c)) if !c.shed)), "shed at tick {tick}");
+        assert_eq!(grid.colony_summary([0, 64, 0], 8, &rules).external_eu, 36);
+    }
+}
+
+#[test]
+fn a_full_idle_converter_forgets_a_stopped_source() {
+    let rules = Rules::default();
+    let (mut grid, convs, _) = two_converters_and_workshops(0);
+    for _ in 0..200 {
+        feed_tick(&mut grid, &convs, &[70, 0], &rules);
+    }
+    let mut whole_packet = 0;
+    for tick in 0..1000 {
+        feed_tick(&mut grid, &convs, &[0, 0], &rules);
+        if tick >= 40 {
+            assert_eq!(grid.colony_summary([0, 64, 0], 8, &rules).external_eu, 0, "tick {tick}");
+        }
+        let Some(PowerNode::RfConverter(c)) = grid.node(convs[0]) else { panic!("converter gone") };
+        whole_packet += u32::from(c.supply_scaled(&rules) > 0);
+    }
+    assert!(whole_packet < 500, "counted as a whole packet in {whole_packet} of 1000 ticks");
+}
+
+#[test]
+fn a_source_that_comes_in_pulses_keeps_the_grid_on() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    let (mut grid, convs, shops) = two_converters_and_workshops(1);
+    // 160 RF every other tick is 15 EU/t for a demand of 12.
+    for tick in 0..2000 {
+        feed_tick(&mut grid, &convs, &[if tick % 2 == 0 { 160 } else { 0 }, 0], &rules);
+        if tick >= 100 {
+            assert!(matches!(grid.node(shops[0]), Some(PowerNode::Consumer(c)) if !c.shed), "shed at tick {tick}");
+        }
+    }
+}

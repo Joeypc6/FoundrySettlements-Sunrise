@@ -15,9 +15,12 @@ pub const OUTPUT_AMPS: u32 = 1;
 pub const BUFFER_CAPACITY_EU: u32 = OUTPUT_TIER.voltage() * 2;
 /// Ticks the feed is averaged over: its 32 EU packets leave in bursts, the RF comes in as it likes.
 const RATE_WINDOW: u32 = 20;
-/// A buffer full this long may give whole packets again, in case its source grew.
-const FULL_TICKS: u32 = 200;
+/// Fewer ticks than this with room in the buffer say too little about the source.
+const MIN_FREE_TICKS: u32 = 5;
+/// A buffer full this long may give whole packets for [`TRY_TICKS`]: only an emptying buffer shows what its source can do.
+const FULL_TICKS: u32 = 60;
 const TRY_TICKS: u32 = 2 * RATE_WINDOW;
+const PACKET_SCALED: u64 = OUTPUT_TIER.voltage() as u64 * SCALED_DENOM as u64;
 pub const MAX_WEAR_TICKS: u32 = 7 * 24_000;
 pub const MAX_PUSH_BUFFER_RF: u32 = (OUTPUT_TIER.voltage() * SCALED_DENOM) / MIN_EFFICIENCY_PERCENT as u32;
 
@@ -54,12 +57,16 @@ pub struct RfConverterState {
 /// What a converter's source gives, seen over whole windows. Not saved: it is measured again in a second.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Feed {
-    /// EU (times [`SCALED_DENOM`]) converted in this tick, in this window, and per tick in the last window.
+    /// EU per tick (times [`SCALED_DENOM`]) the source keeps up.
+    rate: u64,
+    measured: bool,
+    /// EU (times [`SCALED_DENOM`]) converted in this tick, and in this window's ticks with room for all of it.
     tick: u64,
     sum: u64,
-    rate: u64,
     ticks: u32,
-    measured: bool,
+    free: u32,
+    /// Some EU was converted in this window.
+    fed: bool,
     /// The buffer had no room for all of this tick's RF, so the tick says nothing about the source.
     limited: bool,
     full: u32,
@@ -74,7 +81,7 @@ impl Default for RfConverterState {
 
 impl RfConverterState {
     pub const fn new(out_face: Face) -> Self {
-        Self { out_face, stored_eu: 0, scaled_eu_rem: 0, wear: 0, last_rf_in: 0, last_eu_out: 0, feed: Feed { tick: 0, sum: 0, rate: 0, ticks: 0, measured: false, limited: false, full: 0, trying: 0 } }
+        Self { out_face, stored_eu: 0, scaled_eu_rem: 0, wear: 0, last_rf_in: 0, last_eu_out: 0, feed: Feed { rate: 0, measured: false, tick: 0, sum: 0, ticks: 0, free: 0, fed: false, limited: false, full: 0, trying: 0 } }
     }
 
     pub const fn capacity_eu(&self) -> u32 {
@@ -120,18 +127,32 @@ impl RfConverterState {
         self.last_eu_out = 0;
         let full = self.stored_eu >= BUFFER_CAPACITY_EU;
         let f = &mut self.feed;
-        f.sum += if f.limited { f.tick.max(f.rate) } else { f.tick };
+        f.fed |= f.tick > 0;
+        if !f.limited {
+            f.sum += f.tick;
+            f.free += 1;
+        }
         f.ticks += 1;
         if f.ticks >= RATE_WINDOW {
-            f.rate = f.sum / u64::from(f.ticks);
-            (f.sum, f.ticks, f.measured) = (0, 0, true);
+            if f.free == f.ticks {
+                f.rate = f.sum.div_ceil(u64::from(f.free));
+            } else if !f.fed {
+                f.rate = 0;
+            } else if f.free >= MIN_FREE_TICKS {
+                // A buffer that ran full in between hides part of the feed, so it can only prove more.
+                f.rate = f.rate.max(f.sum.div_ceil(u64::from(f.free)));
+            }
+            (f.sum, f.ticks, f.free, f.fed, f.measured) = (0, 0, 0, false, true);
         }
-        if full {
-            f.full = f.full.saturating_add(1);
-            f.trying = 0;
-        } else {
-            f.trying = if f.full >= FULL_TICKS { TRY_TICKS } else { f.trying.saturating_sub(1) };
+        if f.trying > 0 {
+            f.trying -= 1;
+        } else if !full {
             f.full = 0;
+        } else {
+            f.full += 1;
+            if f.full >= FULL_TICKS {
+                (f.full, f.trying) = (0, TRY_TICKS);
+            }
         }
         (f.tick, f.limited) = (0, full);
     }
@@ -140,25 +161,26 @@ impl RfConverterState {
         rules.power_enabled && rules.power_rf_converter && !(rules.power_rf_wear && self.is_worn_out())
     }
 
-    /// EU/t this converter's source keeps up. Its 32 EU packets leave less than one a tick, so a single tick
+    /// EU/t (times [`SCALED_DENOM`]) this converter's source keeps up. Its 32 EU packets leave less than one a tick, so a single tick
     /// shows too much or nothing, and converters taking turns would hide a brownout.
-    pub fn sustained_eu(&self, rules: &Rules) -> u32 {
+    /// Add up all converters before dividing, or each one loses up to 1 EU/t.
+    pub fn sustained_scaled(&self, rules: &Rules) -> u64 {
         if !self.is_active(rules) {
-            return 0;
+            0
+        } else if self.feed.measured {
+            self.feed.rate.min(PACKET_SCALED)
+        } else {
+            u64::from(self.first_supply_eu(rules)) * u64::from(SCALED_DENOM)
         }
-        if self.feed.measured {
-            return (self.feed.rate / u64::from(SCALED_DENOM)).min(u64::from(OUTPUT_TIER.voltage())) as u32;
-        }
-        self.first_supply_eu(rules)
     }
 
-    /// EU/t the brownout rule may count on: the sustained feed, or for a while a whole packet from a buffer that
-    /// had long been full.
-    pub fn supply_eu(&self, rules: &Rules) -> u32 {
-        if self.is_active(rules) && self.feed.measured && (self.feed.full >= FULL_TICKS || self.feed.trying > 0) {
-            return OUTPUT_TIER.voltage();
+    /// EU/t (times [`SCALED_DENOM`]) the brownout rule may count on: the sustained feed, or for a while a whole
+    /// packet from a buffer that had been full.
+    pub fn supply_scaled(&self, rules: &Rules) -> u64 {
+        if self.is_active(rules) && self.feed.measured && self.feed.trying > 0 {
+            return PACKET_SCALED;
         }
-        self.sustained_eu(rules)
+        self.sustained_scaled(rules)
     }
 
     /// Before the first window is over.
