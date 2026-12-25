@@ -107,7 +107,7 @@ try {
     if ((Say 'foundry corpses') -notmatch "$dead \(\w+\) at (-?\d+) (-?\d+) (-?\d+)") { throw 'The corpse is gone' }
     $corpse = @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3])
     Ctl wait 40 | Out-Null
-    Cmd 'clear @s' | Out-Null
+    Try-Cmd 'clear @s'
     Cmd 'item replace entity @s hotbar.1 with foundry_settlements:body_bag' | Out-Null
     Go ($corpse[0] + 0.5) $corpse[1] ($corpse[2] - 0.8) 0 50
     Ctl close | Out-Null
@@ -117,7 +117,7 @@ try {
     Ctl interact $corpse[0] $corpse[1] $corpse[2] up | Out-Null
     Ctl wait 20 | Out-Null
     if (-not (Held 'foundry_settlements:bagged_body').Count) { throw 'The bag did not take the body' }
-    Cmd 'kill @e[type=minecraft:item]' | Out-Null
+    Try-Cmd 'kill @e[type=minecraft:item]'
 
     Stale 2 'minecraft:bread' 8
     Stale 3 'foundry_settlements:part_heart' 1
