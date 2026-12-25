@@ -1,30 +1,50 @@
-//! EV10: the river flood.
+//! EV10: the river flood. Every chunk keeps its own list of flood water, saved together with its blocks.
 
 use super::camp::Camp;
+use super::claims::Claim;
 use super::event_structures::{self as es, Boxed};
-use super::{Pos, World};
+use super::{BlockView, Pos, World};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub const RIVER_SEARCH: i32 = 48;
 pub const FLOOD_RADIUS: i32 = 24;
 pub const MAX_FLOOD_CELLS: usize = 1024;
+/// Flood cells filled or drained per tick, all floods together.
+pub const CELLS_PER_TICK: usize = 128;
 /// Ticks between asking for a save and relying on it (the level is saved on the next tick).
 pub const SAVE_LEAD: u64 = 40;
 /// How far flowing water runs from a source.
 const SPILL: i32 = 7;
 const SIDES: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const DIRT: &str = "minecraft:dirt";
+/// Ground that turns to dirt under water.
+const LIVING_GROUND: [&str; 2] = ["minecraft:grass_block", "minecraft:mycelium"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FloodProbe {
     Air,
     /// Natural ground cover that can be put back afterwards.
     Plant(String),
+    /// A water source block.
     Water,
+    /// Flowing water.
+    Stream,
     /// A full block that water cannot wash away.
     Solid,
     /// Anything water could destroy or change, and anything unloaded.
     Keep,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FloodStage {
+    /// Not filled yet.
+    #[default]
+    Planned,
+    /// Holds water the flood put there.
+    Wet,
+    /// A player took the water or the cell; only the ground below is still the flood's to restore.
+    Soil,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,33 +52,105 @@ pub struct FloodCell {
     pub pos: Pos,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plant: Option<String>,
+    /// The living ground below, as it was before the water.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground: Option<String>,
+    #[serde(default)]
+    pub stage: FloodStage,
 }
 
+/// The cells one flood has in one chunk.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FloodPart {
+    pub until: u64,
+    /// The claim centre of the colony the flood started from.
+    pub home: Pos,
+    pub cells: Vec<FloodCell>,
+}
+
+/// All flood water of one chunk.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FloodRecord {
+    pub parts: Vec<FloodPart>,
+}
+
+/// A change the game made to a recorded cell or to the block below one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FloodNote {
+    /// `held`: the new state still holds the cell's water.
+    Changed {
+        pos: Pos,
+        held: bool,
+        block: String,
+    },
+    /// Someone poured or placed their own water here.
+    Poured(Pos),
+}
+
+/// A camp's running flood. The water itself is recorded in the chunks ([`FloodRecord`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloodEffect {
     pub until: u64,
-    /// Cells filled with water, then the dry cells beside them that it may run into.
+    /// Only floods from saves before the chunk records: filled cells, then the dry rim beside them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cells: Vec<FloodCell>,
-    /// Cells still to get their water, once this record has been saved.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pending: Vec<Pos>,
-    #[serde(default)]
-    pub fill_at: u64,
-    /// Restored cells, kept until the drained world has been saved.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub restored: Vec<FloodCell>,
-    #[serde(default)]
-    pub restored_at: u64,
+    /// The rim is cut off `cells`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rim_cut: bool,
+    /// Chunks whose cells were copied into the chunk record, and when the copy here may go.
+    #[serde(skip)]
+    pub moved: BTreeMap<[i32; 2], u64>,
 }
 
-/// The cells to fill (one above the river surface and any dip beside it) and the rim around them.
-/// Water stays further than it can run from anything unsafe and from the colony's `protected` areas.
-pub fn plan_flood(
-    w: &dyn World,
-    river: Pos,
-    protected: &[Boxed],
-) -> (Vec<FloodCell>, Vec<FloodCell>) {
+pub fn chunk_of(p: Pos) -> [i32; 2] {
+    [p[0] >> 4, p[2] >> 4]
+}
+
+pub fn below(p: Pos) -> Pos {
+    [p[0], p[1] - 1, p[2]]
+}
+
+/// Whether water at (`x`, `z`) could run into an area that reaches down to `top` or lower.
+fn near_protected(x: i32, z: i32, top: i32, protected: &[Boxed]) -> bool {
+    protected.iter().any(|(lo, hi)| {
+        // Water never climbs, so an area wholly above the flood is out of reach.
+        let dx = (lo[0] - x).max(x - hi[0]).max(0);
+        let dz = (lo[2] - z).max(z - hi[2]).max(0);
+        lo[1] <= top && dx + dz <= SPILL
+    })
+}
+
+/// Whether water at `p` could run onto the land of a colony other than `home`.
+fn near_foreign(w: &dyn World, p: Pos, home: Pos) -> bool {
+    [-SPILL, 0, SPILL].iter().any(|dx| {
+        [-SPILL, 0, SPILL]
+            .iter()
+            .any(|dz| w.foreign_claim([p[0] + dx, p[1], p[2] + dz], home))
+    })
+}
+
+/// Cells of the area that already belong to a flood.
+fn taken(w: &dyn World, river: Pos) -> BTreeSet<Pos> {
+    let [lx, lz] = chunk_of([river[0] - FLOOD_RADIUS, 0, river[2] - FLOOD_RADIUS]);
+    let [hx, hz] = chunk_of([river[0] + FLOOD_RADIUS, 0, river[2] + FLOOD_RADIUS]);
+    let mut out = BTreeSet::new();
+    for cx in lx..=hx {
+        for cz in lz..=hz {
+            if let Some(record) = w.event_flood_record([cx, cz]) {
+                out.extend(record.parts.iter().flat_map(|p| &p.cells).map(|c| c.pos));
+            }
+        }
+    }
+    out
+}
+
+/// The free cells one above the river and in dips beside it, out of water's reach of anything unsafe.
+pub fn plan_flood(w: &dyn World, river: Pos, protected: &[Boxed], home: Pos) -> Vec<FloodCell> {
     let [rx, level, rz] = river;
+    let taken = taken(w, river);
+    if taken.contains(&river) {
+        return Vec::new();
+    }
     let reach = FLOOD_RADIUS + SPILL;
     let mut keep = BTreeSet::new();
     for x in rx - reach..=rx + reach {
@@ -67,7 +159,7 @@ pub fn plan_flood(
             let drop = matches!(lower, FloodProbe::Air | FloodProbe::Plant(_))
                 && !matches!(
                     w.event_flood_probe([x, level - 1, z]),
-                    FloodProbe::Solid | FloodProbe::Water
+                    FloodProbe::Solid | FloodProbe::Water | FloodProbe::Stream
                 );
             if drop
                 || lower == FloodProbe::Keep
@@ -83,23 +175,27 @@ pub fn plan_flood(
             && !keep
                 .iter()
                 .any(|&(kx, kz): &(i32, i32)| (kx - x).abs() + (kz - z).abs() <= SPILL)
-            && !protected.iter().any(|(lo, hi)| {
-                // Water never climbs, so an area wholly above the flood is out of reach.
-                let dx = (lo[0] - x).max(x - hi[0]).max(0);
-                let dz = (lo[2] - z).max(z - hi[2]).max(0);
-                lo[1] <= level + 1 && dx + dz <= SPILL
-            })
+            && !near_protected(x, z, level + 1, protected)
+            && !near_foreign(w, [x, level + 1, z], home)
     };
-    let cell = |p: Pos| match w.event_flood_probe(p) {
-        FloodProbe::Air => Some(FloodCell {
+    let cell = |p: Pos| {
+        let plant = match w.event_flood_probe(p) {
+            FloodProbe::Air => None,
+            FloodProbe::Plant(id) => Some(id),
+            _ => return None,
+        };
+        let joins_water = SIDES.iter().any(|[dx, dz]| {
+            matches!(
+                w.event_flood_probe([p[0] + dx, p[1], p[2] + dz]),
+                FloodProbe::Water | FloodProbe::Stream
+            )
+        });
+        (!joins_water && !taken.contains(&p)).then_some(FloodCell {
             pos: p,
-            plant: None,
-        }),
-        FloodProbe::Plant(id) => Some(FloodCell {
-            pos: p,
-            plant: Some(id),
-        }),
-        _ => None,
+            plant,
+            ground: None,
+            stage: FloodStage::Planned,
+        })
     };
     let mut seen = BTreeSet::new();
     let mut queue = VecDeque::new();
@@ -135,18 +231,171 @@ pub fn plan_flood(
             }
         }
     }
-    let filled: BTreeSet<Pos> = wet.iter().map(|c| c.pos).collect();
-    let mut edge = BTreeSet::new();
-    for p in &filled {
-        for [dx, dz] in SIDES {
-            let n = [p[0] + dx, p[1], p[2] + dz];
-            if !filled.contains(&n) {
-                edge.insert(n);
+    wet
+}
+
+impl FloodPart {
+    fn unfilled(&self) -> bool {
+        self.cells.iter().any(|c| c.stage == FloodStage::Planned)
+    }
+}
+
+impl FloodCell {
+    /// Takes in a change to the cell or the block below it; false when nothing is left to restore.
+    fn note(&mut self, note: &FloodNote) -> bool {
+        match note {
+            FloodNote::Poured(p) => self.stage != FloodStage::Wet || self.pos != *p,
+            FloodNote::Changed { pos, held, .. } if *pos == self.pos => {
+                if self.stage == FloodStage::Wet && !held {
+                    self.give_up();
+                }
+                self.stage != FloodStage::Soil || self.ground.is_some()
             }
+            FloodNote::Changed { pos, block, .. } if *pos == below(self.pos) => {
+                self.ground_now(Some(block.as_str()))
+            }
+            FloodNote::Changed { .. } => true,
         }
     }
-    let rim = edge.into_iter().filter_map(cell).collect();
-    (wet, rim)
+
+    /// The water is no longer the flood's.
+    fn give_up(&mut self) {
+        self.stage = FloodStage::Soil;
+        self.plant = None;
+    }
+
+    fn ground_now(&mut self, block: Option<&str>) -> bool {
+        if block != Some(DIRT) && block != self.ground.as_deref() {
+            self.ground = None;
+        }
+        self.stage != FloodStage::Soil || self.ground.is_some()
+    }
+
+    /// Compares a cell with the world, for changes made while nobody listened.
+    fn recheck(&mut self, w: &dyn World) -> bool {
+        if self.stage == FloodStage::Wet && !w.event_flood_held(self.pos) {
+            self.give_up();
+        }
+        self.ground_now(w.block_id(below(self.pos)).as_deref())
+    }
+
+    /// Fits a planned cell to the world of now; false when water may no longer go there.
+    fn prepare(&mut self, w: &dyn World, home: Pos, protected: &[Boxed]) -> bool {
+        let [x, y, z] = self.pos;
+        self.plant = match w.event_flood_probe(self.pos) {
+            FloodProbe::Air => None,
+            FloodProbe::Plant(id) => Some(id),
+            _ => return false,
+        };
+        if !matches!(
+            w.event_flood_probe(below(self.pos)),
+            FloodProbe::Solid | FloodProbe::Water
+        ) || near_protected(x, z, y + 1, protected)
+            || near_foreign(w, self.pos, home)
+        {
+            return false;
+        }
+        self.ground = w
+            .block_id(below(self.pos))
+            .filter(|id| LIVING_GROUND.contains(&id.as_str()));
+        self.stage = FloodStage::Wet;
+        true
+    }
+
+    /// Ends the cell; false when it has to be tried again.
+    fn restore(&self, w: &mut dyn World) -> bool {
+        if self.stage == FloodStage::Wet && !w.event_flood_drain(self.pos, self.plant.as_deref()) {
+            return false;
+        }
+        let covered = matches!(
+            w.event_flood_probe(self.pos),
+            FloodProbe::Solid | FloodProbe::Water | FloodProbe::Stream
+        );
+        if let Some(ground) = self.ground.as_deref().filter(|_| !covered)
+            && w.block_id(below(self.pos)).as_deref() == Some(DIRT)
+        {
+            w.event_set_block(below(self.pos), ground);
+        }
+        true
+    }
+}
+
+/// Fills, watches and drains the flood water of all loaded chunks; whether `camps` changed.
+pub fn flood_step(w: &mut dyn World, camps: &mut [Camp], now: u64) -> bool {
+    let mut notes: BTreeMap<[i32; 2], Vec<FloodNote>> = BTreeMap::new();
+    for note in w.event_flood_notes() {
+        let (FloodNote::Changed { pos, .. } | FloodNote::Poured(pos)) = &note;
+        notes.entry(chunk_of(*pos)).or_default().push(note);
+    }
+    let mut budget = CELLS_PER_TICK;
+    let mut protected: Option<Vec<Boxed>> = None;
+    for (chunk, fresh) in w.event_flood_chunks() {
+        let Some(saved) = w.event_flood_record(chunk) else {
+            continue;
+        };
+        let notes = notes.remove(&chunk).unwrap_or_default();
+        let due = |p: &FloodPart| p.until <= now || p.unfilled();
+        if !fresh && notes.is_empty() && !saved.parts.iter().any(due) {
+            continue;
+        }
+        let mut record = (*saved).clone();
+        let mut filled = BTreeSet::new();
+        for part in &mut record.parts {
+            if fresh {
+                part.cells.retain_mut(|c| c.recheck(w));
+            }
+            for note in &notes {
+                part.cells.retain_mut(|c| c.note(note));
+            }
+            let over = part.until <= now;
+            if over {
+                part.cells.retain(|c| c.stage != FloodStage::Planned);
+            } else if !part.unfilled() {
+                continue;
+            }
+            let protected = protected
+                .get_or_insert_with(|| camps.iter().flat_map(es::protected_boxes).collect());
+            let home = part.home;
+            part.cells.retain_mut(|c| {
+                if budget == 0 || (!over && c.stage != FloodStage::Planned) {
+                    return true;
+                }
+                budget -= 1;
+                if over {
+                    return !c.restore(w);
+                }
+                let fits = c.prepare(w, home, protected);
+                if fits {
+                    filled.insert(c.pos);
+                }
+                fits
+            });
+        }
+        record.parts.retain(|p| !p.cells.is_empty());
+        if record != *saved && !w.set_event_flood_record(chunk, record.clone()) {
+            continue;
+        }
+        // The record is in place first: the water must never be without one.
+        filled.retain(|&p| !w.event_flood_fill(p));
+        if !filled.is_empty() {
+            for part in &mut record.parts {
+                part.cells.retain(|c| !filled.contains(&c.pos));
+            }
+            record.parts.retain(|p| !p.cells.is_empty());
+            w.set_event_flood_record(chunk, record);
+        }
+    }
+    let mut dirty = false;
+    for camp in camps {
+        dirty |= camp.old_floods_step(w, now);
+        let before = camp.trade.events.floods.len();
+        camp.trade
+            .events
+            .floods
+            .retain(|f| f.until > now || !f.cells.is_empty());
+        dirty |= camp.trade.events.floods.len() != before;
+    }
+    dirty
 }
 
 impl Camp {
@@ -157,75 +406,112 @@ impl Camp {
         let Some(river) = w.event_flood_river(self.center, RIVER_SEARCH) else {
             return false;
         };
-        let (mut cells, rim) = plan_flood(w, river, &es::protected_boxes(self));
-        if cells.is_empty() {
-            return false;
+        let home = Claim::of(self).heart();
+        let until = now.saturating_add(span);
+        let mut by_chunk: BTreeMap<[i32; 2], Vec<FloodCell>> = BTreeMap::new();
+        for cell in plan_flood(w, river, &es::protected_boxes(self), home) {
+            by_chunk.entry(chunk_of(cell.pos)).or_default().push(cell);
         }
-        let pending = cells.iter().map(|c| c.pos).collect();
-        cells.extend(rim);
-        self.trade.events.floods.push(FloodEffect {
-            until: now.saturating_add(span),
-            cells,
-            pending,
-            fill_at: now.saturating_add(SAVE_LEAD),
-            restored: Vec::new(),
-            restored_at: 0,
-        });
-        // No water goes into the world before the record of it is on disk.
-        w.persist_soon();
-        true
+        let mut started = false;
+        for (chunk, mut cells) in by_chunk {
+            // A dip fills before the water that stands on it.
+            cells.sort_by_key(|c| [c.pos[1], c.pos[0], c.pos[2]]);
+            started |= add_part(w, chunk, FloodPart { until, home, cells });
+        }
+        if started {
+            self.trade.events.floods.push(FloodEffect {
+                until,
+                ..FloodEffect::default()
+            });
+        }
+        started
     }
 
-    /// Fills saved floods and drains expired ones; cells that are not loaded stay until restored.
-    pub(crate) fn river_flood_step(&mut self, w: &mut dyn World, now: u64) {
-        let mut drained = false;
+    /// Hands the water of floods from older saves over to the chunk records; whether anything changed.
+    fn old_floods_step(&mut self, w: &mut dyn World, now: u64) -> bool {
+        let home = Claim::of(self).heart();
+        let mut changed = false;
         for flood in &mut self.trade.events.floods {
-            if flood.until > now {
-                if now >= flood.fill_at {
-                    fill(flood, w);
-                }
+            if flood.cells.is_empty() {
                 continue;
             }
-            flood.pending.clear();
-            for cell in std::mem::take(&mut flood.cells) {
-                if w.event_flood_drain(cell.pos, cell.plant.as_deref()) {
-                    flood.restored.push(cell);
-                    flood.restored_at = now;
-                    drained = true;
-                } else {
-                    flood.cells.push(cell);
+            if !flood.rim_cut {
+                cut_rim(&mut flood.cells);
+                flood.rim_cut = true;
+                changed = true;
+            }
+            let chunks: BTreeSet<[i32; 2]> = flood.cells.iter().map(|c| chunk_of(c.pos)).collect();
+            for chunk in chunks {
+                let mine = |c: &FloodCell| chunk_of(c.pos) == chunk;
+                let gone = match flood.moved.get(&chunk).copied() {
+                    Some(at) => now >= at,
+                    None if flood
+                        .cells
+                        .iter()
+                        .find(|c| mine(c))
+                        .is_some_and(|c| w.block(c.pos) == BlockView::Unloaded) =>
+                    {
+                        false
+                    }
+                    // Loaded with this flood in its record: the hand-over was saved before.
+                    None if w.event_flood_record(chunk).is_some_and(|r| {
+                        r.parts
+                            .iter()
+                            .any(|p| p.until == flood.until && p.home == home)
+                    }) =>
+                    {
+                        true
+                    }
+                    None => {
+                        let cells: Vec<FloodCell> = flood
+                            .cells
+                            .iter()
+                            .filter(|c| mine(c) && w.event_flood_held(c.pos))
+                            .map(|c| FloodCell {
+                                stage: FloodStage::Wet,
+                                ..c.clone()
+                            })
+                            .collect();
+                        let until = flood.until;
+                        if !cells.is_empty() {
+                            if add_part(w, chunk, FloodPart { until, home, cells }) {
+                                flood.moved.insert(chunk, now.saturating_add(SAVE_LEAD));
+                                w.persist_soon();
+                            }
+                            continue;
+                        }
+                        true
+                    }
+                };
+                if gone {
+                    flood.cells.retain(|c| chunk_of(c.pos) != chunk);
+                    changed = true;
                 }
             }
-            if now >= flood.restored_at.saturating_add(SAVE_LEAD) {
-                // Once more: a world saved before the first pass still holds this water.
-                flood
-                    .restored
-                    .retain(|c| !w.event_flood_drain(c.pos, c.plant.as_deref()));
-            }
         }
-        self.trade
-            .events
-            .floods
-            .retain(|f| !f.cells.is_empty() || !f.restored.is_empty());
-        if drained {
-            w.persist_soon();
-        }
+        changed
     }
 }
 
-fn fill(flood: &mut FloodEffect, w: &mut dyn World) {
-    if flood.pending.is_empty() {
-        return;
-    }
-    let pending: BTreeSet<Pos> = std::mem::take(&mut flood.pending).into_iter().collect();
-    for cell in flood.cells.iter_mut().filter(|c| pending.contains(&c.pos)) {
-        // A cell that is water already was filled before a restart, and keeps its plant.
-        let plant = match w.event_flood_probe(cell.pos) {
-            FloodProbe::Air => None,
-            FloodProbe::Plant(id) => Some(id),
-            _ => continue,
-        };
-        cell.plant = plant;
-        w.event_flood_fill(cell.pos);
+/// Adds a flood's cells to a chunk's record; whether they are recorded.
+fn add_part(w: &mut dyn World, chunk: [i32; 2], part: FloodPart) -> bool {
+    let mut record = w
+        .event_flood_record(chunk)
+        .map(|r| (*r).clone())
+        .unwrap_or_default();
+    record.parts.push(part);
+    w.set_event_flood_record(chunk, record)
+}
+
+/// Old floods listed the filled cells outward from the river, then the rim in ascending order.
+fn cut_rim(cells: &mut Vec<FloodCell>) {
+    let rim = (1..cells.len())
+        .rev()
+        .take_while(|&i| cells[i - 1].pos < cells[i].pos)
+        .last()
+        .map_or(cells.len(), |i| i - 1);
+    // One unbroken run has no rim that could be told apart.
+    if rim > 0 {
+        cells.truncate(rim);
     }
 }

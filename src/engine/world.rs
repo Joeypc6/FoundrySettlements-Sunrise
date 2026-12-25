@@ -4993,6 +4993,26 @@ impl World for SunriseWorld<'_, '_> {
         super::river_flood::drain(&mut **self.host.get_mut(), self.level, p, plant)
     }
 
+    fn event_flood_held(&self, p: Pos) -> bool {
+        super::river_flood::held(&**self.host.borrow(), self.level, p)
+    }
+
+    fn event_flood_chunks(&mut self) -> Vec<([i32; 2], bool)> {
+        super::river_flood::chunks(&**self.host.get_mut())
+    }
+
+    fn event_flood_record(&self, chunk: [i32; 2]) -> Option<std::sync::Arc<crate::core::river_flood::FloodRecord>> {
+        super::river_flood::record(chunk)
+    }
+
+    fn set_event_flood_record(&mut self, chunk: [i32; 2], record: crate::core::river_flood::FloodRecord) -> bool {
+        super::river_flood::set_record(&mut **self.host.get_mut(), chunk, record)
+    }
+
+    fn event_flood_notes(&mut self) -> Vec<crate::core::river_flood::FloodNote> {
+        super::river_flood::take_notes()
+    }
+
     fn event_lava_reach(&self, p: Pos) -> Option<u8> {
         super::lava_flow::reach(&**self.host.borrow(), self.level, p)
     }

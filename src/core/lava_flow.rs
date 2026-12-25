@@ -76,7 +76,7 @@ fn contained(w: &dyn World, p: Pos, reach: i32) -> bool {
         FloodProbe::Keep if w.block_id(at).as_deref() == Some(LAVA) => {
             w.event_flood_probe([at[0], at[1] - 1, at[2]]) == FloodProbe::Solid
         }
-        FloodProbe::Water | FloodProbe::Keep => false,
+        FloodProbe::Water | FloodProbe::Stream | FloodProbe::Keep => false,
     })
 }
 
@@ -87,7 +87,7 @@ fn leaks(w: &dyn World, at: Pos) -> bool {
         && w.event_flood_probe(at) != FloodProbe::Solid
         && !matches!(
             w.event_flood_probe(floor),
-            FloodProbe::Solid | FloodProbe::Water
+            FloodProbe::Solid | FloodProbe::Water | FloodProbe::Stream
         )
 }
 

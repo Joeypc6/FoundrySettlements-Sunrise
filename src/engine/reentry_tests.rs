@@ -40,6 +40,7 @@
 //! | (client) `client_tick_pre` (#335)              | client thread only, never inside a host op: it takes Traveler's Titles' registry lock, never the state |
 //! | `/foundry body down`, `body hit ... <part>`, `body set`, `body heal`, `debug captive`, `debug temp` | no new hook: they use `set_health`, `kill` of a body (`living_death`, deferred) and spawn (none), as `body hit` does |
 //! | any changed state through the level (`set_block`, a place, a break, an explosion, pistons, fluids, commands) | `block_changed` (REPAIR-RP2) |
+//! | a bucket pour; the game's fluid ticks            | `vanilla_game_event`; `fluid_passage`, `create_fluid_source` (river floods; own lock only, never state) |
 //! | `set_block` (also the corpse marker's `spill`, `clear_block` and the fireplace's `lit`), the builder's `play_sound`, equip, spawn (item, body item), teleport, sleep, give, `open_mod_menu`, stack component writes | no other |
 //! | spawn of a mob                                   | `finalize_spawn` (a raider: refused), `entity_join_level` (a raider: noted) |
 //! | (startup) VILLAGES-V1 `add_pack_finders`          | runs at repository discovery, never inside a host op, and touches no state |
@@ -246,6 +247,7 @@ enum Hook {
     PowerChunkLoad,
     PowerChunkUnload,
     PowerBlockChanged,
+    FloodBlockChanged,
     PowerRightClick,
     // BAT1/BAT2
     BatteryRightClick,
@@ -259,7 +261,7 @@ enum Hook {
     CaravanLoad,
 }
 
-const ALL_HOOKS: [Hook; 105] = [
+const ALL_HOOKS: [Hook; 106] = [
     Hook::DraftRightClick,
     Hook::DraftUseItemOn,
     Hook::DraftEntityInteract,
@@ -360,6 +362,7 @@ const ALL_HOOKS: [Hook; 105] = [
     Hook::PowerChunkLoad,
     Hook::PowerChunkUnload,
     Hook::PowerBlockChanged,
+    Hook::FloodBlockChanged,
     Hook::PowerRightClick,
     Hook::BatteryRightClick,
     Hook::BatteryBreakBlock,
@@ -618,6 +621,7 @@ impl Hook {
             Hook::PowerBlockChanged => {
                 super::power::chunk_load(super::DIMENSION, crate::core::power::chunk_of(POS));
             }
+            Hook::FloodBlockChanged => super::river_flood::changed(POS, false, "minecraft:air".into()),
             Hook::PowerRightClick => {
                 assert!(super::power::try_meter_action(POS, false, None).is_none() || !held());
             }
@@ -804,7 +808,7 @@ fn hooks_of(op: Op) -> &'static [Hook] {
         Op::Convert => &[Hook::AnimalConversion, Hook::MobConversion, Hook::RaiderConversion, Hook::ColonistConversion],
         // "No heal or damage hook runs"; a mob at 0 health dies on a later tick.
         Op::SetHealth => &[],
-        Op::SetBlock => &[Hook::BlockChanged, Hook::PowerBlockChanged],
+        Op::SetBlock => &[Hook::BlockChanged, Hook::PowerBlockChanged, Hook::FloodBlockChanged],
         // `right_click_block`, then the `use_item_on_block` phase, then `entity_place` and `set_placed_by`.
         Op::PlayerPlace | Op::CrewPlace => &[Hook::RightClickBlock, Hook::DraftRightClick, Hook::DraftUseItemOn,Hook::FireplaceUseItemOn, Hook::BlockChanged, Hook::EntityPlace, Hook::InfestEntityPlace, Hook::MobEntityPlace, Hook::HutSetPlacedBy, Hook::HallSetPlacedBy, Hook::TerminalSetPlacedBy],
         // `player_break_block` (a player's, the crew's fake player's, a carrier's).

@@ -742,7 +742,6 @@ impl Camp {
         }
         self.weather_events_step(w, now);
         self.roof_collapse_step(w, now);
-        self.river_flood_step(w, now);
         self.lava_flow_step(w, now);
         self.rescue_scan(w, now);
         self.cardiac_pass(w, now);

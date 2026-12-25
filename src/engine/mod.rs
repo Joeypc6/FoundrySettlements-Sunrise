@@ -56,7 +56,7 @@ pub mod wild;
 pub mod event_structures;
 pub mod evolution;
 pub mod regions;
-mod river_flood;
+pub mod river_flood;
 mod event_marks;
 mod lava_flow;
 // FACTIONS-EVO S2
@@ -295,6 +295,7 @@ pub fn register(r: &mut dyn Registrar, cx: &RegistrationContext) {
     burns::register(r);
     power::register(r);
     lights::register(r);
+    river_flood::register(r);
     food::register(r);
     map::register(r);
     graves::register(r);
@@ -468,6 +469,8 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
             // NET6: after the grid took this tick's block changes.
             ae2_net::level_tick(host, level, &mut state.power, time);
             battery::recover_shipments(host, level, state, time);
+            // Flood water ends on its own, with or without a camp.
+            river_flood::level_tick(host, level, state, time);
             lights::level_tick(state, time);
         }
         // Deaths the hooks saw while a command or a tick held the state (includes strays with no camp).

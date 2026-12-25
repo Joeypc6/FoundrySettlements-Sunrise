@@ -703,6 +703,7 @@ impl Hooks for Mod {
             engine::evolution::entity_place(host, event);
             engine::infest::entity_place(host, event);
             engine::mobs::entity_place(host, event);
+            engine::river_flood::entity_place(&*host, event);
         }
         flow
     }
@@ -726,6 +727,21 @@ impl Hooks for Mod {
         engine::damage::block_changed(level, event);
         engine::power::block_changed(level, event);
         engine::lights::block_changed(level, event);
+        engine::river_flood::block_changed(level, event);
+    }
+
+    // River floods: flood water stands still and is never mixed up with a player's (none takes the state lock).
+    fn fluid_passage(&self, _level: &dyn LevelHost, event: &mut FluidPassageEvent<'_>) {
+        engine::river_flood::fluid_passage(event);
+    }
+
+    fn create_fluid_source(&self, _level: &dyn LevelHost, event: &mut CreateFluidSourceEvent) {
+        engine::river_flood::create_fluid_source(event);
+    }
+
+    fn vanilla_game_event(&self, _host: &mut dyn ServerHost, event: &mut VanillaGameEventEvent<'_>) -> Flow {
+        engine::river_flood::game_event(event);
+        Flow::Continue
     }
 
     // PWR1: chunk-aware power network recomputation (never touches state).
@@ -963,6 +979,7 @@ impl Hooks for Mod {
         engine::zone_tool::reset();
         engine::damage::reset();
         engine::power::reset();
+        engine::river_flood::reset();
         engine::townhall::refresh(&[]);
         engine::map::reset();
         engine::markers::reset();

@@ -1948,9 +1948,28 @@ pub trait World {
     fn event_flood_fill(&mut self, _p: Pos) -> bool {
         false
     }
-    /// Restores a flood cell; false when it has to be tried again later.
+    /// Takes the water out of a flood cell and puts `plant` back; false when it has to be tried again later.
     fn event_flood_drain(&mut self, _p: Pos, _plant: Option<&str>) -> bool {
         false
+    }
+    /// Whether the cell holds a water source: standing, frozen or inside a block.
+    fn event_flood_held(&self, _p: Pos) -> bool {
+        false
+    }
+    /// The loaded chunks that have a flood record; true for one that has to be compared with the world first.
+    fn event_flood_chunks(&mut self) -> Vec<([i32; 2], bool)> {
+        Vec::new()
+    }
+    fn event_flood_record(&self, _chunk: [i32; 2]) -> Option<std::sync::Arc<river_flood::FloodRecord>> {
+        None
+    }
+    /// Keeps `record` with the chunk's blocks, in the same save; an empty one is removed. Whether it was taken.
+    fn set_event_flood_record(&mut self, _chunk: [i32; 2], _record: river_flood::FloodRecord) -> bool {
+        false
+    }
+    /// The changes to recorded cells and the blocks below them since the last call, in order.
+    fn event_flood_notes(&mut self) -> Vec<river_flood::FloodNote> {
+        Vec::new()
     }
     /// How far lava runs at `p`, or None where no lava may break out.
     fn event_lava_reach(&self, _p: Pos) -> Option<u8> {
