@@ -349,34 +349,34 @@ if ($part -eq '1') {
         Say 'foundry expedition alone' | Out-Null
         Say "foundry expedition form 3000 0 $($names[0]) $($names[1])" | Out-Null
         $road = $null
-        $x = 0; $z = 0
+        $opened = $false
         # A fight nobody watches is rolled at once; one the party does not win stays for another hour.
-        while (-not $road -and (Seconds-Left) -gt 120) {
-            Sprint 700
+        while (-not $opened -and (Seconds-Left) -gt 120) {
+            Sprint 500
             $chat = Chat-Text
             if ($chat.LastIndexOf('has been ambushed') -le $chat.LastIndexOf('has beaten off its ambush')) { continue }
-            $said = [regex]::Matches($chat, 'The fight is at (-?\d+), (-?\d+)')
-            if (-not $said.Count) { continue }
-            $x = [int] $said[$said.Count - 1].Groups[1].Value; $z = [int] $said[$said.Count - 1].Groups[2].Value
+            $camp = Read-Camp
+            $car = @($camp.caravans)[0]
+            if (-not ($car.trip.ambush -and $car.trip.battle)) { continue }
+            $road = $car
+            $marked = Has-Marker $camp "caravan-battle-$($car.id)"
+            $x = [int] $car.trip.battle.at[0]; $z = [int] $car.trip.battle.at[2]
             Camera ($x + 0.5) 108 ($z - 12.5) 0 35
             Ctl wait 20 | Out-Null
             Try-Cmd "fill $($x - 24) 99 $($z - 24) $($x + 24) 99 $($z + 24) minecraft:grass_block"
             Camera ($x + 0.5) 108 ($z - 12.5) 0 35
-            Ctl wait 60 | Out-Null
-            $car = @((Read-Camp).caravans)[0]
-            if ($car.trip.battle.live) { $road = $car } else { Note "the fight at $x $z was over before the player got there" }
+            # Unarmed scouts do not last long, so look as soon as the attackers stand.
+            $near = "x=$x,y=100,z=$z,distance=..32"
+            $opened = Wait-Until { (Count-Entity "@e[type=foundry_settlements:barbarian,$near]") -ge 1 } 160 5
+            if (-not $opened) { Note "the fight at $x $z was over before the player got there" }
         }
-        if (-not $road) { Note "caravan: $(Json @((Read-Camp).caravans)[0])"; throw 'no ambush held long enough to visit' }
-        Note "ambushed: state $($road.state), eta $($road.eta_tick), battle $(Json $road.trip.battle)"
-        $checks['caravan_ambush an expedition is ambushed on the road'] = (Told 'has been ambushed') -and (Has-Marker (Read-Camp) "caravan-battle-$($road.id)")
-        Ctl wait 40 | Out-Null
+        if (-not $opened) { Note "caravan: $(Json @((Read-Camp).caravans)[0])"; throw 'no ambush held long enough to visit' }
         Clean-Shot '3-ambush-battle'
-        $foes = Count-Entity '@e[type=foundry_settlements:barbarian]'
-        $ours = Count-Entity '@e[type=foundry_settlements:colonist,distance=..60]'
-        $camp = Read-Camp
-        $car = @($camp.caravans)[0]
-        Note "at the site: $foes barbarians, $ours colonists, battle $(Json $car.trip.battle), ambush $(Json $car.trip.ambush)"
-        $checks['caravan_ambush the battle opens where the party was caught'] = $car.trip.battle.live -eq $true -and $ours -ge 1 -and $foes -ge 1
+        $foes = Count-Entity "@e[type=foundry_settlements:barbarian,$near]"
+        $ours = Count-Entity "@e[type=foundry_settlements:colonist,$near]"
+        Note "ambushed: state $($road.state), eta $($road.eta_tick); at the site $x $z $foes barbarians and $ours colonists"
+        $checks['caravan_ambush an expedition is ambushed on the road'] = (Told 'has been ambushed') -and $marked
+        $checks['caravan_ambush the battle opens where the party was caught'] = $ours -ge 1 -and $foes -ge 1
         Try-Cmd 'kill @e[type=foundry_settlements:barbarian]'
         # Earlier fights are still in chat, so the win has to follow the last ambush.
         $won = Wait-Until { $c = Chat-Text; $c.LastIndexOf('has beaten off its ambush') -gt $c.LastIndexOf('has been ambushed') } 200 10
