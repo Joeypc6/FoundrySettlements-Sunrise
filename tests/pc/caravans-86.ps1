@@ -203,6 +203,8 @@ if ($part -eq '1') {
             $z0 = [math]::Min(-7, $a[2]) - 6; $z1 = [math]::Max(-7, $a[2]) + 6
             Try-Cmd "fill $x0 100 $z0 $x1 106 $z1 minecraft:air"
             Try-Cmd "fill $x0 99 $z0 $x1 99 $z1 minecraft:grass_block"
+            # The box takes the stockpile chest with it.
+            Put-Stock '3 100 3' @('foundry_settlements:silver 64', 'foundry_settlements:silver 64', 'minecraft:bread 32')
             Go 0.5 100 -6.5 0 25
             $left = Wait-Until { (Ours) -le 3 } 2400 40
             Note "after levelling: gone $left; $(Trip-Text (Last-Trip (Read-Camp)))"
