@@ -1954,4 +1954,5 @@ fn a_builder_that_does_not_move_out_of_the_cell_is_sent_aside_after_two_ticks() 
         s.camp.colonists[0].task.as_ref().unwrap().stages[0].at != spot
     });
     assert!(moved.is_some_and(|tick| tick <= 4), "{moved:?}");
+    assert!(s.m.repaths.iter().any(|&(c, _)| c == s.id), "the walker keeps its old path to a goal this near");
 }

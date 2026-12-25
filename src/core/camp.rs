@@ -4606,14 +4606,14 @@ impl Camp {
                 Action::Place { pos: block, .. } | Action::Break { pos: block, .. } | Action::SwapBlock { pos: block, .. } => within_build_range(pos, *block),
                 _ => false,
             };
-            let left = if own { exit_walk(&*w, pos, stage.at, &stage.action).unwrap_or(f64::MAX) } else { 0.0 };
+            let left = if own { exit_walk(&*w, pos, stage.at, &stage.action, 0.0).unwrap_or(f64::MAX) } else { 0.0 };
             if own && closer {
                 task.since = now;
             }
             let stalled = gained.is_none() && !(own && closer) && now >= since + if own { 2 } else { 8 };
             if self.rt.rules.task_queue && in_way && asides < 2 && (stalled || (asides == 0 && left > QUICK_EXIT)) {
                 let step = self.step_aside_for_in_way(i, &*w, pos, stage.at, &stage.action, floor, pickup_at)
-                    .filter(|&s| stalled || exit_walk(&*w, pos, s, &stage.action).is_some_and(|d| d < left));
+                    .filter(|&s| stalled || exit_walk(&*w, pos, s, &stage.action, ARRIVES).is_some_and(|d| d < left));
                 if let Some(step) = step {
                     let task = self.colonists[i].task.as_mut().expect("task checked above");
                     task.stages.front_mut().expect("stage checked above").at = step;
@@ -4622,6 +4622,8 @@ impl Camp {
                     task.since = now;
                     task.best = f64::INFINITY;
                     task.repathed = false;
+                    // The walker keeps its old path to a goal this near for a second otherwise (#680).
+                    w.repath(id);
                 }
             }
             let task = self.colonists[i].task.as_mut().expect("task checked above");
@@ -4696,7 +4698,8 @@ impl Camp {
             if urgent && self.colonists[i].body.can_sprint() {
                 w.sprint_to(id, stage.at, RUN * pace * load);
             } else {
-                w.walk_to(id, stage.at, SPEED * pace * load);
+                // Getting off the block it is to work is a quick hop, not a stroll.
+                w.walk_to(id, stage.at, if own { RUN } else { SPEED } * pace * load);
             }
             if !urgent {
                 let reserved: std::collections::HashSet<u64> = self.rt.claims.keys().filter_map(|key| match key { JobKey::Collect { handle } => Some(*handle), _ => None })
@@ -4934,7 +4937,7 @@ impl Camp {
                             let level = if breaking { block[1] + 1 } else { block[1] };
                             let beside = p[1] == level && (p[0] - block[0]).abs() <= 1 && (p[2] - block[2]).abs() <= 1;
                             // Of the cells on one level, the one it is out of the way toward soonest.
-                            let exit = exit_walk(w, pos, p, action).map_or(999, |d| (d * 100.0) as i32);
+                            let exit = exit_walk(w, pos, p, action, ARRIVES).map_or(999, |d| (d * 100.0) as i32);
                             offer((beside, (p[1] - here[1]).abs() * 1000 + exit, manhattan(p, here)), p);
                         }
                     }
@@ -7354,19 +7357,29 @@ pub(super) fn in_cell(pos: Vec3, block: Pos) -> bool {
 /// A way out of the block no longer than this is left to the builder walking it: about four ticks.
 const QUICK_EXIT: f64 = 0.5;
 
+/// How near on each axis the walker counts a cell's middle as reached, so where it may stop.
+const ARRIVES: f64 = 0.45;
+
 /// How far a builder at `pos` walks toward `spot` until its body (placing) or its footing (breaking) is out of
-/// the way of `action`; `None` when it never is.
-fn exit_walk(w: &dyn World, pos: Vec3, spot: Pos, action: &Action) -> Option<f64> {
+/// the way of `action`; `None` when it is not before it stops, `arrives` short of the spot.
+fn exit_walk(w: &dyn World, pos: Vec3, spot: Pos, action: &Action, arrives: f64) -> Option<f64> {
     let (block, breaking) = match action {
         Action::Break { pos, .. } => (*pos, true),
         Action::Place { pos, .. } | Action::SwapBlock { pos, .. } => (*pos, false),
         _ => return None,
     };
     let (dx, dz) = (f64::from(spot[0]) + 0.5 - pos[0], f64::from(spot[2]) + 0.5 - pos[2]);
-    (1..=40).map(|k| f64::from(k) / 40.0).find(|t| {
+    for k in 1..=40 {
+        let t = f64::from(k) / 40.0;
         let q = [pos[0] + dx * t, pos[1], pos[2] + dz * t];
-        if breaking { !supports_worker(w, q, block) } else { !in_cell(q, block) }
-    }).map(|t| t * dx.hypot(dz))
+        if if breaking { !supports_worker(w, q, block) } else { !in_cell(q, block) } {
+            return Some(t * dx.hypot(dz));
+        }
+        if (dx * (1.0 - t)).abs() < arrives && (dz * (1.0 - t)).abs() < arrives {
+            break;
+        }
+    }
+    None
 }
 
 pub(super) fn stands_on(pos: Vec3, block: Pos) -> bool {
