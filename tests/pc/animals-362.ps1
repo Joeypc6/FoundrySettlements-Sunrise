@@ -164,7 +164,13 @@ if ($part -eq '1') {
         Ctl wait 40 | Out-Null
         Summon 'wolf' 90 -16 't_wolf' ',NoAI:1b'
         Beside 90 -16
-        Animal 'tame' | Out-Null
+        # Tamed by bone: `foundry animal tame` leaves a wolf with no raised health to keep.
+        Hold 'bone'
+        foreach ($try in 1..30) {
+            if ((Tagged 't_wolf' 'Tags') -match 'foundry\.tamed') { break }
+            Use-On 'wolf'
+        }
+        if (-not (Wait-Until { (Tagged 't_wolf' 'Tags') -match 'foundry\.tamed' } 200 20)) { throw 'The wolf was not tamed by bone' }
         if ((Owner-Of 't_wolf') -ne 'Player') { throw 'The wolf is not the player''s' }
         $before = Tagged 't_wolf' 'Health'
         Hold 'stick'
