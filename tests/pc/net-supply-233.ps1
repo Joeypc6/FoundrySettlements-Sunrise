@@ -25,7 +25,13 @@ function Take-Two([string] $label) {
     }
 }
 
-Expect '1 the iron and coal go into the network before the smith stands', '2 taken out and put back again', '3 a hauler stores a drop into the network, not the chest'
+# A cable cell may have no open side, and the flat world's floor is one layer over air: without ground under it the
+# mod says "No safe way to lay cable" for every hut (s-supply-4 and -5).
+Cmd 'fill -40 95 -16 40 98 40 minecraft:dirt' | Out-Null
+function Chat-Now { @((Ctl messages 100 | ConvertFrom-Json).chat) }
+
+Expect '1 the iron and coal go into the network before the smith stands', '2 taken out and put back again', '3 a hauler stores a drop into the network, not the chest', '4 the mod plans a cable run to the hut terminals'
+$said = @()
 try {
     Say 'foundry build medievaloak.networkhub1 0 100 0 0' | Out-Null
     Say 'foundry debug complete' | Out-Null
@@ -48,6 +54,7 @@ try {
     Say 'foundry build medievaloak.smith1 24 100 0 0' | Out-Null
     Say 'foundry debug complete' | Out-Null
     Ctl wait 300 | Out-Null
+    $said += Chat-Now
     Requests-Window '50-requests-stocked'
     Take-Two '42-take'
     $out = (In-Net 'minecraft:iron_ingot') -eq 0 -and (In-Net 'minecraft:coal') -eq 0
@@ -66,9 +73,10 @@ try {
     Ctl wait 40 | Out-Null
     $haulT = Terminal-In -24 0
     if (-not $haulT) { throw 'The Hauler hut has no terminal' }
-    # A worker stores through its own hut's terminal only, so that one has to be on the grid.
+    # A worker stores through its own hut's terminal only; with no builder here the script lays that cable.
     Run-Cable $haulT $hub
     Ctl wait 100 | Out-Null
+    $said += Chat-Now
     if (-not (On-Hub-Grid $haulT)) { throw 'The Hauler terminal is not on the hub grid' }
     Cmd 'tp @s 0 100 -12' | Out-Null
     Ctl wait 20 | Out-Null
@@ -81,5 +89,10 @@ try {
     Note "saplings: network $(In-Net 'minecraft:oak_sapling'), chest $(In-Chest 'minecraft:oak_sapling')"
     Say "foundry info $hauler" | Out-Null
     $checks['3 a hauler stores a drop into the network, not the chest'] = $stored -and (In-Chest 'minecraft:oak_sapling') -eq 0
+    $said += Chat-Now
+    $refused = @($said | Where-Object { $_ -match 'No safe way to lay cable' } | Sort-Object -Unique)
+    $wanted = @($said | Where-Object { $_ -match 'builders need infrastructure cable' })
+    Note "cable: refused [$($refused -join ' / ')], asked for cable $($wanted.Count -gt 0)"
+    $checks['4 the mod plans a cable run to the hut terminals'] = $refused.Count -eq 0 -and $wanted.Count -gt 0
     if (-not (Open-Terminal $hub '60-terminal-sapling')) { Note 'no terminal screen for the last shot' }
 } catch { Note "supply stopped: $_" }
