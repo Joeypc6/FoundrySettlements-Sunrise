@@ -9,6 +9,7 @@ mod creeper;
 mod data;
 mod decay;
 mod gather;
+mod ground_pens;
 mod hunger;
 mod jade_view;
 mod jobs;

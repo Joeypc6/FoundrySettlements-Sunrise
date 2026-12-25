@@ -153,7 +153,7 @@ pub(crate) fn start(camp: &mut Camp, i: usize, animal: u64, now: u64) {
     (lead.halt, lead.walk) = (None, None);
 }
 
-fn position(camp: &Camp, w: &dyn World, animal: u64) -> Option<Vec3> {
+pub(crate) fn position(camp: &Camp, w: &dyn World, animal: u64) -> Option<Vec3> {
     w.creature_pos(animal)
         .or_else(|| super::seen(camp, animal).map(|c| c.pos))
 }

@@ -339,7 +339,7 @@ fn maintain_active(host: &mut dyn ServerHost, level: LevelRef, state: &mut State
                     }
                 }
                 MobEventKind::Migration => {
-                    let penned = pastures.iter().any(|z| z.contains(at));
+                    let penned = crate::core::animals::pens::pen_at(&pastures, at).is_some();
                     let dest = entry.dest.unwrap_or(heart);
                     match events::migrant_action(now, entry.until, at, dest, tamed, penned) {
                         EventMobAction::Keep => {
