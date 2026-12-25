@@ -437,12 +437,15 @@ if ($part -eq '2') {
         $grow = 'fill -16 100 -4 -10 100 2 minecraft:short_grass replace minecraft:air'
         function Eaten { if ((Text $grow) -match 'filled (\d+)') { [int] $Matches[1] } else { 0 } }
         Cmd 'tp @s @e[tag=t_pen,limit=1]' | Out-Null
-        # Frozen, so no hunger pass can feed the animal between the two commands.
-        Cmd 'tick freeze' | Out-Null
+        # Setting the food starts a hunger pass at once, so the pen has nothing to eat until the starved state is read.
+        $floor = '-16 99 -4 -10 99 2'
+        try { Cmd 'fill -16 100 -4 -10 100 2 minecraft:air replace minecraft:short_grass' | Out-Null } catch { if ("$_" -notmatch 'No blocks were filled') { throw } }
+        Cmd "fill $floor minecraft:stone" | Out-Null
         try {
             Animal 'food 0' | Out-Null
+            Ctl wait 10 | Out-Null
             $starved = Food-Of 't_pen'
-        } finally { Cmd 'tick unfreeze' | Out-Null }
+        } finally { Cmd "fill $floor minecraft:grass_block" | Out-Null }
         Eaten | Out-Null
         $full = (Eaten) -eq 0
         $checks['135 an animal grazes'] = $full -and (Wait-Until { (Eaten) -gt 0 } 600 40)
