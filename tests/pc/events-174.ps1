@@ -314,7 +314,9 @@ if ($part -eq '1') {
         Note (Say 'foundry rooms')
         Ctl wait 100 | Out-Null
         $roofed = Is-Block '35 103 36' 'minecraft:oak_planks'
-        Evidence-Shot '3-roof-before'
+        Aim 35.5 113 27.5 @(35.5, 104, 36.5)
+        Ctl wait 40 | Out-Null
+        Clean-Shot '3-roof-before'
         Fire 'roof_collapse' 'Timbers creak'
         $camp = Read-Camp
         $sag = $camp.trade.events.sagging_roof
@@ -322,13 +324,13 @@ if ($part -eq '1') {
         $checks['roof_collapse the sagging roof is saved'] = $null -ne $sag -and @($sag.roof).Count -ge 1
         Go 0.5 100 -6.5 0 25
         Sprint 6100
-        Go 35.5 100 30.5 0 -30
+        $fell = Wait-Until { Told 'has fallen in' } 400 20
+        Aim 35.5 113 27.5 @(35.5, 104, 36.5)
         Ctl wait 40 | Out-Null
-        $fell = Told 'has fallen in'
+        Clean-Shot '3-roof-after'
         $hole = @(foreach ($x in 33..37) { foreach ($z in 34..38) { if (Is-Block "$x 103 $z" 'minecraft:air') { "$x 103 $z" } } })
         Note "roof fell letter: $fell; open roof cells: $($hole -join ', ')"
         $checks['roof_collapse the roof falls in'] = $roofed -and $fell -and $hole.Count -ge 1
-        Evidence-Shot '3-roof-after'
     }
 
     Event-Block 'faction_demand' @('the demand is saved') {

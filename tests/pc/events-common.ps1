@@ -97,8 +97,12 @@ function Sprint([int] $ticks) {
     try { Cmd 'tick sprint stop' | Out-Null } catch { }
     Note "sprint $ticks ticks: $((Game-Time) - $start) passed"
     Ctl wait-ready | Out-Null
-    # The client is still taking the sprint's updates in: a count or a picture read now would be stale.
-    Ctl wait 100 | Out-Null
+    # The client can be tens of seconds behind after a sprint; a marker in its chat shows it has caught up.
+    $mark = "pc-sync-$(Game-Time)"
+    Cmd "say $mark" | Out-Null
+    foreach ($try in 1..60) { if (Told $mark) { break }; Ctl sleep 1 | Out-Null }
+    Note "the client caught up with the sprint: $(Told $mark) after $try s"
+    Ctl wait 20 | Out-Null
 }
 function Screen-Name { "$((Ctl screen | ConvertFrom-Json).screen)" }
 # A window the server is still sending can reopen after a close, so close until the game is back to playing.
