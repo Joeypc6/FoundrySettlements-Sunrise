@@ -391,6 +391,8 @@ fn until_done(camp: &mut Camp, w: &mut Field, limit: u64) {
         );
         tick(camp, w);
     }
+    // A lead whose own stage gave up is taken off at the camp's next tick.
+    tick(camp, w);
 }
 
 fn assert_penned(camp: &Camp, w: &Field) {
@@ -413,7 +415,7 @@ fn assert_penned(camp: &Camp, w: &Field) {
 
 #[test]
 fn a_cow_is_led_through_the_gate_into_the_pen_and_the_gate_is_shut() {
-    for size in [3, 5, 7] {
+    for size in [4, 5, 7] {
         let mut w = Field::new(size);
         let mut camp = roping(&w);
         until_done(&mut camp, &mut w, 900);
@@ -423,6 +425,21 @@ fn a_cow_is_led_through_the_gate_into_the_pen_and_the_gate_is_shut() {
             "size {size}: the gate was opened and shut"
         );
     }
+}
+
+// The animal stops two short of the handler: three deep is too shallow to draw it past the gate.
+#[test]
+fn a_pen_too_shallow_to_draw_the_animal_in_ends_the_job_and_shuts_the_gate() {
+    let mut w = Field::new(3);
+    let mut camp = roping(&w);
+    until_done(&mut camp, &mut w, 900);
+    assert!(!w.zone().contains_point(w.cow));
+    assert!(!w.gate_open && !w.leashed && camp.leads.is_empty());
+    assert!(w.moved.is_empty());
+    assert_eq!(
+        camp.rt.backoff.get(&rope_key()).map(|(_, why)| why.clone()),
+        Some(Reason::NoPath)
+    );
 }
 
 #[test]
