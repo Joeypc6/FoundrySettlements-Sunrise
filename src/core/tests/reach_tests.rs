@@ -38,6 +38,18 @@ fn verdict_of(m: &Mock, target: Pos) -> Verdict {
 }
 
 #[test]
+fn road_cable_two_under_the_surface_is_worked_from_above() {
+    let mut m = world();
+    let mut camp = camp_with(1, &mut m);
+    let buried = [3, 62, 0];
+    camp.rt.road.route = vec![buried];
+    let read = reach::reader(&m);
+    let mut probe = Probe::new(&read);
+    assert!(camp.reach_check(0, &m, 2, &mut probe, buried));
+    assert!(!camp.reach_check(0, &m, 2, &mut probe, [5, 62, 0]), "only cable is worked through the floor");
+}
+
+#[test]
 fn a_prepaid_pickup_cannot_be_spent_again_by_ordinary_probes() {
     use crate::core::jobs::{Detail, Job};
     let mut m = world();

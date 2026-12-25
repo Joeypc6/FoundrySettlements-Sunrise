@@ -65,8 +65,8 @@ function Put-In($terminalAt, [string] $item, [int] $count, [string] $label) {
     Ctl close | Out-Null
 }
 
-# Thick ground under the floor, so a cable one block down is buried.
-Cmd 'fill -40 95 -16 40 98 40 minecraft:stone' | Out-Null
+# Thick ground under the floor, so a cable one block down is buried; dirt, as under a superflat road.
+Cmd 'fill -40 95 -16 40 98 40 minecraft:dirt' | Out-Null
 
 if ($part -eq 'roads') {
     Expect '1 the road is laid', '2 cable lies under each terminal', '2 cable follows the road', '2 the road surface is unchanged and its gravel stands',
@@ -76,8 +76,12 @@ if ($part -eq 'roads') {
         # The road comes before the huts; only floor stone becomes road, so no hut block is replaced.
         Cmd 'fill -24 99 8 24 99 8 minecraft:dirt_path replace minecraft:stone' | Out-Null
         Cmd 'fill 0 99 8 4 99 8 minecraft:gravel' | Out-Null
-        $mark = Mark-Chat
-        $site = Build-Huts { Cmd "item replace block 8 100 -8 container.4 with $cable 12" | Out-Null }
+        $site = Build-Huts {
+            # The line may already have been said while there was no cable at all: count only from here.
+            $script:mark = Mark-Chat
+            Cmd 'item replace block 8 100 -8 container.3 with minecraft:iron_pickaxe' | Out-Null
+            Cmd "item replace block 8 100 -8 container.4 with $cable 12" | Out-Null
+        }
         $at = $site.at
         $hub = $at['networkhub1']
         $road = @((Ctl blocks -24 99 8 24 99 8 | ConvertFrom-Json).blocks | Where-Object { $_[3] -match '^minecraft:(dirt_path|gravel)' })
