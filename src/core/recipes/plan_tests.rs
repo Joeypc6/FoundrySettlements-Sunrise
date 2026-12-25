@@ -75,6 +75,26 @@ fn gather(id: &str, item_id: &str, amount: u64) -> Gatherable {
 }
 
 #[test]
+fn a_stocked_recipe_is_tried_before_a_deep_dead_one() {
+    // "a_uncraft" sorts first and has more dead branches than the search can walk.
+    let mut recipes = vec![
+        recipe("a_uncraft", item("p"), item("gear")),
+        recipe("b_direct", item("ore"), item("gear")),
+    ];
+    for i in 0..70 {
+        for (input, output) in [("q", "p"), ("none", "q")] {
+            let mut r = recipe(&format!("{output}{i:02}"), item(input), item(output));
+            r.energy = Some(i);
+            recipes.push(r);
+        }
+    }
+    let r = registry(recipes, HashMap::new());
+    let p = plan(Some(&r), 1, item("gear"), 1, &[stack("ore", 1)], &station()).unwrap();
+    assert_eq!(p.steps.len(), 1);
+    assert_eq!(p.steps[0].recipe_id, "b_direct");
+}
+
+#[test]
 fn large_single_lot_does_not_exhaust_search_budget() {
     let mut make = recipe("make", item("ore"), item("gear"));
     make.inputs.as_mut().unwrap()[0].amount = Some(4096);

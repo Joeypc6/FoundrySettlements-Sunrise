@@ -41,18 +41,21 @@ const SHOOT_RANGE: f64 = 30.0;
 /// Squared blocks a monster or colonist may move before an old answer is dropped.
 const MOVED2: f64 = 9.0;
 
-/// Where a colonist may stand while it works on or fights a target: around it horizontally and below it, above it one block, within `reach_sq` of the eyes.
+/// Where a colonist may stand while it works on or fights a target: around it horizontally, `below` under it and `above` over it, within `reach_sq` of the eyes.
 #[derive(Clone, Copy, Debug)]
 pub struct Spots {
     around: i32,
     below: i32,
+    above: i32,
     reach_sq: f64,
 }
 
 /// Placing, digging, hauling: a block's reach.
-pub const WORK: Spots = Spots { around: 4, below: 4, reach_sq: 4.5 * 4.5 };
+pub const WORK: Spots = Spots { around: 4, below: 4, above: 1, reach_sq: 4.5 * 4.5 };
+/// Cable under a road: worked through the surface from two or three blocks over it (#233).
+pub const BURIED: Spots = Spots { above: 3, ..WORK };
 /// A blow: next to the monster.
-pub const MELEE: Spots = Spots { around: 2, below: 2, reach_sq: 2.5 * 2.5 };
+pub const MELEE: Spots = Spots { around: 2, below: 2, above: 1, reach_sq: 2.5 * 2.5 };
 
 /// What a colonist does about a monster.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,7 +241,7 @@ fn stand_spots(probe: &mut Probe, target: Pos, spots: Spots) -> Vec<Pos> {
     let mut found = Vec::new();
     for dx in -spots.around..=spots.around {
         for dz in -spots.around..=spots.around {
-            for dy in -spots.below..=1 {
+            for dy in -spots.below..=spots.above {
                 let feet = [target[0] + dx, target[1] + dy, target[2] + dz];
                 let eye = f64::from(dy) + 1.62 - 0.5;
                 if f64::from(dx * dx + dz * dz) + eye * eye <= spots.reach_sq && probe.standing(feet) {
@@ -304,7 +307,11 @@ impl Camp {
             return true;
         }
         let before = probe.reads();
-        let check = |p: &mut Probe| verdict(p, from, target, subject.spots(), ability);
+        let spots = match subject {
+            Subject::Site(p) if self.rt.road.route.contains(&p) => BURIED,
+            _ => subject.spots(),
+        };
+        let check = |p: &mut Probe| verdict(p, from, target, spots, ability);
         let answer = if bounded {
             probe.with_read_budget(BUDGET - r.spent - 2 * SEARCH_COST, check)
         } else {

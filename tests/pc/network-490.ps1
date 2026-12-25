@@ -29,6 +29,38 @@ function Chat-Since([string] $mark) {
     for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $mark) { if ($i) { return $lines[0..($i - 1)] } else { return } } }
     throw "The chat mark $mark is gone"
 }
+# The client can be many seconds behind after a sprint: wait until it has read a line sent now.
+function Catch-Up {
+    $now = Mark-Chat
+    if (-not (Wait-Until { @((Ctl messages 100 | ConvertFrom-Json).chat) -match $now } 1200 20)) { throw 'The client did not catch up in a minute' }
+}
+# Sprints about `limit` server ticks, asking `done` once a second (the client does not sprint); false past that or the deadline.
+function Sprint-Until([scriptblock] $done, [int] $limit) {
+    Cmd "tick sprint $($limit + 400)" | Out-Null
+    $ok = $false
+    for ($spent = 0; $spent -lt $limit -and (Get-Date) -lt $deadline; $spent += 200) {
+        if (& $done) { $ok = $true; break }
+        Ctl wait 20 | Out-Null
+    }
+    Try-Cmd 'tick sprint stop'
+    Catch-Up
+    $ok
+}
+function Find-Drive {
+    $found = @((Ctl blocks -12 99 -12 12 108 12 | ConvertFrom-Json).blocks | Where-Object { $_[3] -match '^ae2:drive(\[|$)' })[0]
+    if (-not $found) { throw 'No drive in the hub' }
+    , @([int] $found[0], [int] $found[1], [int] $found[2])
+}
+# The player puts a hotbar stack into the network through a terminal.
+function Put-In($terminalAt, [string] $item, [int] $count, [string] $label) {
+    Cmd "item replace entity @s hotbar.0 with $item $count" | Out-Null
+    # The server refuses a use while it still awaits a teleport's answer (client trailing after a sprint).
+    if (-not (Open-Terminal $terminalAt $label)) { Ctl wait 40 | Out-Null; if (-not (Open-Terminal $terminalAt $label)) { throw "The terminal for $label opens no screen" } }
+    Ctl click-slot 0 shift | Out-Null
+    Ctl wait 20 | Out-Null
+    Ctl close | Out-Null
+}
+
 function Terminal-In([int] $x, [int] $z) {
     $read = Ctl blocks ($x - 12) 99 ($z - 12) ($x + 12) 108 ($z + 12) | ConvertFrom-Json
     $found = @($read.blocks | Where-Object { $_[3] -match "^$terminal(\[|$)" })
@@ -47,6 +79,18 @@ function In-Cell {
     $data = (Cmd "data get block $($drive -join ' ')").chat -join ' '
     if (-not $data.Contains('ae2:item_storage_cell_1k')) { throw "No cell in the drive: $data" }
     if ($data.Contains('minecraft:cobblestone|0|0|') -and $data -match '\[L; (\d+)L\]') { [int] $Matches[1] } else { 0 }
+}
+# How many of `item` the drive's cell holds, from the key and amount lists in the cell's data.
+function In-Net([string] $item) {
+    $data = (Cmd "data get block $($drive -join ' ')").chat -join ' '
+    if (-not $data.Contains('ae2:item_storage_cell_1k')) { throw "No cell in the drive: $data" }
+    if (-not $data.Contains("$item|")) { return 0 }
+    if ($data -notmatch 'a: \[L; ([^\]]*)\]') { throw "No amounts: $data" }
+    $amounts = @($Matches[1] -split ',' | ForEach-Object { [long] ($_ -replace '[^0-9]') })
+    if ($data -notmatch 'k: \[([^\]]*)\]') { throw "No keys: $data" }
+    $keys = @([regex]::Matches($Matches[1], '"([^"|]+)\|') | ForEach-Object { $_.Groups[1].Value })
+    $i = [array]::IndexOf($keys, $item)
+    if ($i -lt 0) { 0 } else { [int] $amounts[$i] }
 }
 function Cobble-On-Player {
     $data = (Cmd 'data get entity @s Inventory').chat -join ' '
@@ -68,8 +112,8 @@ function Open-Terminal($at, [string] $label) {
     $used = $false
     $why = ''
     foreach ($side in $sides) {
-        Cmd "tp @s $($at[0] + $side[1]) $($at[1]) $($at[2] + $side[2]) $($side[3]) 30" | Out-Null
-        Ctl wait 20 | Out-Null
+        # Moves the server and the client: after a sprint the client can trail a command teleport.
+        Go ($at[0] + $side[1]) $at[1] ($at[2] + $side[2]) $side[3] 30
         try { Ctl interact $at[0] $at[1] $at[2] $side[0] | Out-Null; $used = $true; break } catch { $why = "$_" }
     }
     if (-not $used) { throw "No side of the terminal at $($at -join ' ') can be used: $why" }
@@ -97,6 +141,34 @@ function Run-Cable($from, $to) {
     Cmd "setblock $($from[0]) $($from[1] - 1) $($from[2]) $cable" | Out-Null
     Try-Cmd "fill $($from[0]) $($from[1] - 2) $($from[2]) $($to[0]) $($from[1] - 2) $($from[2]) $cable"
     Try-Cmd "fill $($to[0]) $($from[1] - 2) $($from[2]) $($to[0]) $($from[1] - 2) $($to[2]) $cable"
+}
+# Four huts, a stockpile chest with three terminals and a builder, until every hut has its terminal. `stock` adds more.
+function Build-Huts([scriptblock] $stock = {}) {
+    $huts = [ordered]@{ networkhub1 = @(0, 0); build1 = @(-24, 0); cook1 = @(24, 0); lumber1 = @(0, 24) }
+    foreach ($hut in $huts.GetEnumerator()) {
+        Say "foundry build medievaloak.$($hut.Key) $($hut.Value[0]) 100 $($hut.Value[1]) 0" | Out-Null
+        Say 'foundry debug complete' | Out-Null
+    }
+    Cmd 'setblock 8 100 -8 minecraft:chest' | Out-Null
+    Say 'foundry zone stockpile 7 100 -9 9 100 -7' | Out-Null
+    Cmd "item replace block 8 100 -8 container.0 with $terminal 3" | Out-Null
+    $joined = Say 'foundry recruit'
+    if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+    $name = $Matches[1]
+    & $stock
+    Say "foundry hire $name build" | Out-Null
+    Say "foundry needs $name 100 100" | Out-Null
+
+    # Step 4: the builder sets one terminal in each of the other huts. The road parts sprint: cabling takes long.
+    if ($part) { Try-Cmd 'tick sprint 4000' }
+    while (@($huts.Values | Where-Object { Terminal-In $_[0] $_[1] }).Count -lt 4 -and (Get-Date) -lt $deadline.AddSeconds(-150)) { Ctl wait 40 | Out-Null }
+    if ($part) { Try-Cmd 'tick sprint stop'; Catch-Up }
+    $at = @{}
+    foreach ($hut in $huts.GetEnumerator()) { $at[$hut.Key] = Terminal-In $hut.Value[0] $hut.Value[1] }
+    foreach ($other in $at.Keys) { Note "$other terminal at $($at[$other] -join ' ')" }
+    if (@($huts.Keys | Where-Object { -not $at[$_] }).Count) { throw 'Not every hut has a terminal' }
+    if (@($huts.Keys | ForEach-Object { $at[$_] -join ',' } | Sort-Object -Unique).Count -ne 4) { throw 'Two huts share a terminal' }
+    [pscustomobject] @{ at = $at; name = $name }
 }
 function Channel-Mode([string] $mode) {
     Say "ae2 channelmode $mode" | Out-Null
@@ -126,7 +198,13 @@ Ctl wait 40 | Out-Null
 Say 'foundry found NetTest' | Out-Null
 Say 'foundry grant networked_colony' | Out-Null
 
-if ($want -eq 'off') {
+$part = "$env:FOUNDRY_PART"
+if ($part -notin '', 'roads', 'work', 'order', 'older', 'upgrade') { throw "FOUNDRY_PART is 'roads', 'work', 'order', 'older' or 'upgrade', not '$part'" }
+
+if ($part) {
+    if ($want -ne 'on') { throw 'These parts need AE2' }
+    . (Join-Path $PSScriptRoot $(if ($part -in 'order', 'older', 'upgrade') { 'net-order-488.ps1' } else { 'network-roads-233.ps1' }))
+} elseif ($want -eq 'off') {
     # Step 9: without AE2 the hub is refused and a placed terminal only says why.
     Expect '9 the hub needs AE2', '9 a terminal only says it needs AE2'
     try {
@@ -151,27 +229,9 @@ if ($want -eq 'off') {
     Ctl options-set lang en_us | Out-Null
     Ctl wait 100 | Out-Null
     try {
-        $huts = [ordered]@{ networkhub1 = @(0, 0); build1 = @(-24, 0); cook1 = @(24, 0); lumber1 = @(0, 24) }
-        foreach ($hut in $huts.GetEnumerator()) {
-            Say "foundry build medievaloak.$($hut.Key) $($hut.Value[0]) 100 $($hut.Value[1]) 0" | Out-Null
-            Say 'foundry debug complete' | Out-Null
-        }
-        Cmd 'setblock 8 100 -8 minecraft:chest' | Out-Null
-        Say 'foundry zone stockpile 7 100 -9 9 100 -7' | Out-Null
-        Cmd "item replace block 8 100 -8 container.0 with $terminal 3" | Out-Null
-        $joined = Say 'foundry recruit'
-        if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
-        $name = $Matches[1]
-        Say "foundry hire $name build" | Out-Null
-        Say "foundry needs $name 100 100" | Out-Null
-
-        # Step 4: the builder sets one terminal in each of the other huts.
-        while (@($huts.Values | Where-Object { Terminal-In $_[0] $_[1] }).Count -lt 4 -and (Get-Date) -lt $deadline.AddSeconds(-150)) { Ctl wait 40 | Out-Null }
-        $at = @{}
-        foreach ($hut in $huts.GetEnumerator()) { $at[$hut.Key] = Terminal-In $hut.Value[0] $hut.Value[1] }
-        foreach ($other in $at.Keys) { Note "$other terminal at $($at[$other] -join ' ')" }
-        if (@($huts.Keys | Where-Object { -not $at[$_] }).Count) { throw 'Not every hut has a terminal' }
-        $checks['4 a terminal in each of three huts besides the hub'] = @($huts.Keys | ForEach-Object { $at[$_] -join ',' } | Sort-Object -Unique).Count -eq 4
+        $site = Build-Huts
+        $checks['4 a terminal in each of three huts besides the hub'] = $true
+        $at = $site.at
         $hub = $at['networkhub1']
 
         # Steps 5 and 6: cable, power, a storage cell, and one stack seen from every hut.
