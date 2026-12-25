@@ -753,9 +753,9 @@ pub struct PowerGrid {
     tick_amps: BTreeMap<Pos, u32>,
     #[serde(skip)]
     sink_amps: BTreeMap<Pos, u32>,
-    /// The packet on its way is one that no running machine wanted: machines that were shed may charge from it.
+    /// The packet on its way is one that no running machine wanted: shed machines of this priority may charge from it.
     #[serde(skip)]
-    spare_packet: bool,
+    spare_for: Option<u8>,
     #[serde(skip)]
     scattered_batteries: Vec<(Pos, Vec<super::battery::BatteryItem>)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1293,9 +1293,15 @@ impl PowerGrid {
             let packet = Packet::new(lv, rf_converter::OUTPUT_AMPS);
             let mut used = self.inject_packet(pos, c.out_face, packet, rules, events);
             if used == 0 && c.stored_eu >= rf_converter::BUFFER_CAPACITY_EU {
-                self.spare_packet = true;
-                used = self.inject_packet(pos, c.out_face, packet, rules, events);
-                self.spare_packet = false;
+                // The most important machine first, or a nearer one would take every spare packet.
+                for priority in (1..=ConsumerKind::HIGHEST_PRIORITY).rev() {
+                    self.spare_for = Some(priority);
+                    used = self.inject_packet(pos, c.out_face, packet, rules, events);
+                    if used > 0 {
+                        break;
+                    }
+                }
+                self.spare_for = None;
             }
             if used > 0 {
                 if let Some(PowerNode::RfConverter(c_mut)) = self.nodes.get_mut(&pos) {
@@ -1963,7 +1969,7 @@ impl PowerGrid {
             Some(PowerNode::BatteryBuffer(b)) => b.accepts_on_face(face) && (voltage > b.max_voltage() || (voltage == b.max_voltage() && b.max_amps_in(rules) > 0)),
             Some(PowerNode::Generator(g)) => g.emits_on_face(face) && voltage > g.max_voltage(),
             Some(PowerNode::Consumer(c)) => {
-                used < c.max_amps() && (voltage > c.max_voltage() || ((!c.shed || self.spare_packet) && c.capacity_eu().saturating_sub(c.stored_eu) >= voltage))
+                used < c.max_amps() && (voltage > c.max_voltage() || ((!c.shed || self.spare_for == Some(c.kind.keep_priority())) && c.capacity_eu().saturating_sub(c.stored_eu) >= voltage))
             }
             _ => false,
         }

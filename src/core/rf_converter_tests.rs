@@ -632,3 +632,25 @@ fn spare_power_brings_back_the_machine_that_was_shed_and_never_takes_from_the_ot
     }
     assert!(back > 1500 && off > 1000, "workshop on for {back}, off for {off} ticks");
 }
+
+#[test]
+fn spare_power_goes_to_the_most_important_machine_not_the_nearest() {
+    let rules = Rules { power_cable_loss: false, ..Rules::default() };
+    // 43 to 63 RF/t is 8 to 11.8 EU/t: enough for the freezer, too little for the workshop.
+    for (near, far) in [(0, 1), (1, 0)] {
+        for rf in [43, 53, 63] {
+            let (mut grid, convs, shops) = two_converters_and_workshops(2);
+            assert!(matches!(grid.node(shops[near]), Some(PowerNode::Consumer(_))));
+            grid.set_node(shops[far], PowerNode::Consumer(ConsumerState::new(ConsumerKind::ElectricFreezer)));
+            for _ in 0..100 {
+                feed_tick(&mut grid, &convs, &[0, 0], &rules);
+            }
+            let mut off = 0;
+            for tick in 0..7000 {
+                feed_tick(&mut grid, &convs, &[rf, 0], &rules);
+                off += u32::from(tick >= 1000 && !matches!(grid.node(shops[far]), Some(PowerNode::Consumer(c)) if c.powered && !c.shed));
+            }
+            assert!(off <= 120, "{rf} RF/t, freezer at {far}: off for {off} of 6000 ticks");
+        }
+    }
+}

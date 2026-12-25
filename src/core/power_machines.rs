@@ -314,6 +314,9 @@ impl ConsumerKind {
         }
     }
 
+    pub const HIGHEST_PRIORITY: u8 = 4;
+
+    /// 1 to [`Self::HIGHEST_PRIORITY`]: the lowest is shed first.
     pub const fn keep_priority(self) -> u8 {
         match self {
             ConsumerKind::ElectricLight => 1,
