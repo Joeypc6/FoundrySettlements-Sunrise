@@ -102,6 +102,18 @@ impl RfConverterState {
         rules.power_enabled && rules.power_rf_converter && !(rules.power_rf_wear && self.is_worn_out())
     }
 
+    /// EU/t this converter feeds a grid. Its 32 EU packets leave less than one a tick, so between them this is
+    /// what the tick's RF converts to, or the brownout rule sheds the whole grid.
+    pub fn supply_eu(&self, rules: &Rules) -> u32 {
+        if !self.is_active(rules) {
+            return 0;
+        }
+        let packet = OUTPUT_TIER.voltage();
+        let rate = u64::from(self.last_rf_in) * clamp_efficiency(rules.power_rf_efficiency_percent) as u64 / u64::from(SCALED_DENOM);
+        let ready = if self.stored_eu >= packet { packet } else { 0 };
+        self.last_eu_out.max(ready).max(rate.min(u64::from(packet)) as u32)
+    }
+
     pub fn want_rf(&self, rules: &Rules) -> u32 {
         if !self.is_active(rules) || self.stored_eu >= BUFFER_CAPACITY_EU {
             return 0;

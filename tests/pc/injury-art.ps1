@@ -39,10 +39,11 @@ function Animal([string] $kind, [int] $x, [string] $label, [string[]] $wounds) {
     Evidence-Shot $label
     Go "$x.5" 100 23.4 180 22
     Evidence-Shot "$label-other-side"
+    $seen = Say 'foundry debug wound show'
     # The face, from ahead of the animal.
     Go ($x - 2.2) 100 20.5 -90 30
     Evidence-Shot "$label-face"
-    Say 'foundry debug wound show'
+    $seen
 }
 
 Flat-Site
@@ -59,6 +60,29 @@ Cmd "data merge entity $sel {NoAI:1b}" | Out-Null
 Say "foundry medicine $ada no_care" | Out-Null
 Gore 'on'
 $cloth = 'wool_shirt', 'wool_trousers'
+
+# ART_PART=legs: a leg mark sits on the front, the back or the outer side, so only these four views show them all.
+if ($env:ART_PART -eq 'legs') {
+    function Four-Sides([string] $label) {
+        Both-Sides $label
+        Go -1.8 100 3.5 -90 15
+        Evidence-Shot "$label-left"
+        Go 2.8 100 3.5 90 15
+        Evidence-Shot "$label-right"
+    }
+    foreach ($kind in 'cut', 'burn') {
+        Fresh @()
+        foreach ($p in 'left_leg', 'right_leg') { foreach ($n in 1..3) { Hurt $kind 2 $p } }
+        if ($kind -eq 'cut') { Say "foundry body age $ada 4" | Out-Null }
+        $line = Looks
+        $word = @{ cut = 'Cut'; burn = 'Burn' }[$kind]
+        $checks["both legs carry three $kind marks"] = ([regex]::Matches($line, "LeftLeg $word")).Count -eq 3 -and ([regex]::Matches($line, "RightLeg $word")).Count -eq 3
+        Four-Sides "90-legs-$kind"
+    }
+    foreach ($k in $checks.Keys) { Note ("INJURY-ART $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
+    $ok = -not ($checks.Values -contains $false)
+    return
+}
 
 # Before.
 Fresh @()
@@ -130,6 +154,9 @@ Say "foundry body age $ada 4" | Out-Null
 $line = Looks
 $checks['#221 each cut has its own mark'] = ([regex]::Matches($line, 'Torso Cut')).Count -eq 3
 Both-Sides '30-cuts'
+Gore 'off'
+Both-Sides '30b-gore-off-cuts'
+Gore 'on'
 foreach ($g in $cloth) { Say "foundry dress $ada $g" | Out-Null }
 Both-Sides '31-cuts-clothed'
 Say "foundry debug wound scar $ada" | Out-Null
@@ -137,6 +164,13 @@ Say "foundry dress $ada clear" | Out-Null
 $line = Looks
 $checks['#221 healed cuts leave a scar'] = $line -match 'Torso Scar(,|;)' -and $line -notmatch 'Cut|Bleeding'
 Both-Sides '32-scars'
+
+# #221: a neck wound. The hand stays up until the walk has died away, so it is read standing still.
+Fresh @()
+Hurt 'cut' 6 'neck'
+$checks['#221 a neck cut is listed on the neck'] = (Marks (Looks)) -match 'Neck (Cut|Bleeding)'
+Ctl wait 240 | Out-Null
+Both-Sides '33-neck-at-rest'
 
 # #222: burns, skin and clothing, then their scars.
 Fresh @()
@@ -190,6 +224,7 @@ foreach ($case in @('head', 'Head'), @('neck', 'Neck'), @('torso', 'Belly'), @('
     Cmd "tp $sel 0.5 100 9.5 180 0" | Out-Null
     Say "foundry move $ada 0 100 4" | Out-Null
     foreach ($n in 1..2) { Ctl wait 10 | Out-Null; Evidence-Shot "60-holds-$($case[0])-$n" }
+    Go 0.5 100 1.2 0 15
     Cmd "tp $sel 0.5 100 3.5 0 0" | Out-Null
     Say "foundry move $ada 0 100 12" | Out-Null
     Ctl wait 10 | Out-Null
@@ -243,6 +278,8 @@ $line = Animal 'cow' 2 '77-cow-scars' @('scar torso', 'burn_scar rear_left_leg')
 $checks['scars on a cow'] = $line -match 'Scar'
 $line = Animal 'cow' 6 '78-cow-lame' @('lame front_left_leg')
 $checks['#219 a hurt leg makes a cow limp'] = (Limp $line) -gt 0
+$line = Animal 'cow' 10 '78b-cow-neck' @('deep_cut neck')
+$checks['#221 a neck cut on a cow'] = $line -match 'neck Cut'
 Try-Cmd 'item replace entity @s weapon.mainhand with minecraft:wheat'
 Go 14.5 100 16.5 60 15
 Cmd 'data merge entity @e[tag=78-cow-lame,limit=1] {NoAI:0b}' | Out-Null
@@ -260,23 +297,31 @@ Go 0.5 100 -7.8 0 15
 Ctl wait 25 | Out-Null
 Evidence-Shot '80-raider-before'
 Try-Cmd "tp @e[tag=biter] 1.9 100 -5.5"
-Note "raider before the bites: $(Say 'foundry debug wound show')"
-foreach ($n in 1..3) {
-    Cmd "damage $foe 2 minecraft:mob_attack by @e[tag=biter,limit=1]" | Out-Null
-    Evidence-Shot "81-raider-bitten-$n"
-    Ctl wait 25 | Out-Null
+Cmd "attribute $foe minecraft:max_health base set 40" | Out-Null
+Cmd "data merge entity $foe {Health:40f}" | Out-Null
+# A real bite: the wolf is hurt in the raider's name and goes for it. `/damage` lends the hit no attacker to read.
+Cmd 'data merge entity @e[tag=biter,limit=1] {NoAI:0b}' | Out-Null
+Cmd "damage @e[tag=biter,limit=1] 1 minecraft:mob_attack by $foe" | Out-Null
+$health = 40.0; $shots = 0
+foreach ($n in 1..25) {
+    Ctl wait 8 | Out-Null
+    if ((Cmd "data get entity $foe Health").chat -join ' ' -match '(\d+(\.\d+)?)f') { $health = [double] $Matches[1] }
+    if ($health -lt 40 -and $shots -lt 3) { $shots++; Evidence-Shot "81-raider-bitten-$shots" }
+    if ($health -le 30) { break }
 }
+Note "raider health after the wolf: $health"
+Cmd 'data merge entity @e[tag=biter,limit=1] {NoAI:1b}' | Out-Null
+Try-Cmd 'tp @e[tag=biter] 0 100 -25'
+Ctl wait 10 | Out-Null
 $line = Say 'foundry debug wound show'
-$checks['a raider shows its wounds'] = $line -match '(Bleeding|Cut)' -and (Bleed $line) -gt 0
+$checks['a raider shows its wounds'] = $health -lt 40 -and $line -match '(Bleeding|Cut)' -and (Bleed $line) -gt 0
 Ctl wait 25 | Out-Null
 Evidence-Shot '82-raider-wounds'
-# What one more bite did, told by the overlay's chat line.
-Say 'foundry debug hitboxes on' | Out-Null
-Cmd "damage $foe 2 minecraft:mob_attack by @e[tag=biter,limit=1]" | Out-Null
-Ctl wait 10 | Out-Null
-Note "bite chat: $((@((Ctl messages 20 | ConvertFrom-Json).chat) -match '^Hit ') -join ' / ')"
-Note "raider after the bites: $(Say 'foundry debug wound show')"
-Say 'foundry debug hitboxes off' | Out-Null
+Go 3 100 -5.5 90 15
+Evidence-Shot '82-raider-wounds-right-side'
+Go 0.5 100 -3.2 180 15
+Evidence-Shot '82-raider-wounds-back'
+Go 0.5 100 -7.8 0 15
 # A fresh raider for the limp, so no bite can have caused it.
 Try-Cmd "kill $foe"
 Ctl wait 25 | Out-Null

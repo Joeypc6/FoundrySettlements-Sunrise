@@ -253,11 +253,15 @@ impl BuildOrder {
         self.reserve.unwrap_or_else(|| self.bounds())
     }
 
-    /// The footprint's corners.
+    /// The footprint's corners; the terminal a hut may set beside itself does not widen them.
     pub fn bounds(&self) -> (Pos, Pos) {
         let mut min = [i32::MAX; 3];
         let mut max = [i32::MIN; 3];
+        let beside = self.terminal_part().filter(|_| self.blueprint.parts.len() > 1);
         for (i, part) in self.blueprint.parts.iter().enumerate() {
+            if Some(i) == beside {
+                continue;
+            }
             let p = self.part_pos(i);
             for k in 0..3 {
                 min[k] = min[k].min(p[k]);
@@ -274,6 +278,21 @@ impl BuildOrder {
         (min, max)
     }
 
+    /// The terminal part a hut's order adds to its building; the hub's is one of its own blocks.
+    fn terminal_part(&self) -> Option<usize> {
+        let part = self.blueprint.parts.iter().position(|p| p.block == super::net_hub::TERMINAL_BLOCK);
+        part.filter(|_| super::net_hub::spoke(&self.blueprint))
+    }
+
+    pub fn terminal_cell(&self) -> Option<Pos> {
+        self.terminal_part().map(|i| self.part_pos(i))
+    }
+
+    /// The ground nothing new may take: the plot, and the terminal that may stand outside it.
+    pub fn held(&self) -> impl Iterator<Item = (Pos, Pos)> {
+        std::iter::once(self.plot()).chain(self.terminal_cell().map(|c| (c, c)))
+    }
+
     /// Candidate standing spots for placing part `i`, best first: outward from the building's centre on
     /// the dominant axis, at the origin's level, turned a quarter further on each retry.
     pub fn stand(&self, i: usize, attempt: u32) -> Pos {
@@ -284,7 +303,7 @@ impl BuildOrder {
         if self.blueprint.style.is_some() && attempt > 0 {
             // An imported building is walled or fenced in: after a failed try, from just outside it,
             // on the nearest side (MineColonies' builders work from around the site the same way).
-            let (min, max) = self.bounds();
+            let (min, max) = union(self.bounds(), (p, p));
             let sides = [(p[0] - min[0], [min[0] - 1, p[2]]), (max[0] - p[0], [max[0] + 1, p[2]]), (p[2] - min[2], [p[0], min[2] - 1]), (max[2] - p[2], [p[0], max[2] + 1])];
             let mut order: Vec<_> = sides.to_vec();
             order.sort_by_key(|s| s.0);
@@ -785,6 +804,8 @@ pub struct Runtime {
     pub net_online: bool,
     /// NET10: huts with no free floor cell for a terminal, and when to look again.
     pub net_retry: HashMap<Pos, u64>,
+    /// Why a standing hut has no terminal order yet, by hut origin.
+    pub net_why: HashMap<Pos, Line>,
     /// NET11: the network as last read.
     pub net: super::net_stock::NetStock,
     /// NET8: the roads seen and the cable run planned under them.
@@ -1969,7 +1990,13 @@ impl Camp {
     /// Places a build order whose plot covers every one of `levels` (the hut's later levels) at the same
     /// origin and rotation, so upgrades never run into a neighbour. Refused where the plot overlaps
     /// another order's plot, except the workplace `upgrading` (its own earlier levels).
-    pub fn place_order(&mut self, blueprint: Blueprint, origin: Pos, rot: u8, staging: Option<Pos>, levels: &[Blueprint], upgrading: Option<u32>) -> Result<u32, Line> {
+    pub fn place_order(&mut self, mut blueprint: Blueprint, origin: Pos, rot: u8, staging: Option<Pos>, levels: &[Blueprint], upgrading: Option<u32>) -> Result<u32, Line> {
+        self.fit_terminal(&mut blueprint, origin, rot % 4);
+        self.place_order_as_is(blueprint, origin, rot, staging, levels, upgrading)
+    }
+
+    /// [`Camp::place_order`] with the blueprint's parts left as they are (a removal takes what stands).
+    pub(super) fn place_order_as_is(&mut self, blueprint: Blueprint, origin: Pos, rot: u8, staging: Option<Pos>, levels: &[Blueprint], upgrading: Option<u32>) -> Result<u32, Line> {
         // Installed mods' blocks where a hut's tier calls for them; vanilla otherwise.
         let blueprint = blueprint.with_mods(|id| self.rt.mods.iter().any(|m| m == id));
         if let Some((_, tier)) = blueprint.workplace() {
@@ -2039,7 +2066,12 @@ impl Camp {
                     continue;
                 }
             }
-            if overlaps(plot, other.plot()) {
+            // An upgrade or repair is only held to plots: its ground was taken when the hut was placed.
+            let taken = match upgrading {
+                None => other.held().any(|held| overlaps(plot, held)),
+                Some(_) => overlaps(plot, other.plot()),
+            };
+            if taken {
                 return Err(line!(
                     "error.foundry_settlements.overlaps_building",
                     "the building (with room for its upgrades) overlaps %s's plot (order #%s)",
@@ -3239,6 +3271,7 @@ impl Camp {
         }).collect();
         let mut board = Vec::new();
         self.hold_craft_stock(w);
+        self.drop_terminal_parts(w);
         self.plan_builds(w, &mut board, now);
         self.plan_farms(w, &mut board);
         self.plan_furnace_orders(w, &mut board);

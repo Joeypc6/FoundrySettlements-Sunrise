@@ -172,7 +172,7 @@ pub fn route(
 
 /// Whether a cable can get from under a terminal to the ground outside its building.
 pub(crate) struct WaysOut<'a> {
-    w: &'a dyn World,
+    around: Around<'a>,
     parts: &'a HashSet<Pos>,
     /// Corners of the building.
     low: Pos,
@@ -181,8 +181,43 @@ pub(crate) struct WaysOut<'a> {
     shut: HashSet<Pos>,
 }
 
+/// What a way out is read from: the standing world, or a blueprint nothing of which stands yet.
+enum Around<'a> {
+    World(&'a dyn World),
+    Plan {
+        full: &'a HashSet<Pos>,
+        ground: &'a HashSet<Pos>,
+        air: &'a HashSet<Pos>,
+        /// The highest layer taken for natural ground where the blueprint says nothing.
+        surface: i32,
+    },
+}
+
 impl<'a> WaysOut<'a> {
     pub(crate) fn new(w: &'a dyn World, parts: &'a HashSet<Pos>) -> WaysOut<'a> {
+        WaysOut::around(Around::World(w), parts)
+    }
+
+    /// The same question of a building still to be built.
+    pub(crate) fn planned(
+        parts: &'a HashSet<Pos>,
+        full: &'a HashSet<Pos>,
+        ground: &'a HashSet<Pos>,
+        air: &'a HashSet<Pos>,
+        surface: i32,
+    ) -> WaysOut<'a> {
+        WaysOut::around(
+            Around::Plan {
+                full,
+                ground,
+                air,
+                surface,
+            },
+            parts,
+        )
+    }
+
+    fn around(around: Around<'a>, parts: &'a HashSet<Pos>) -> WaysOut<'a> {
         let (mut low, mut high) = ([i32::MAX; 3], [i32::MIN; 3]);
         for p in parts {
             for i in 0..3 {
@@ -191,7 +226,7 @@ impl<'a> WaysOut<'a> {
             }
         }
         WaysOut {
-            w,
+            around,
             parts,
             low,
             high,
@@ -203,8 +238,7 @@ impl<'a> WaysOut<'a> {
     pub(crate) fn from(&mut self, end: Pos) -> bool {
         for k in 0..=MAX_DROP {
             let at = [end[0], end[1] - k, end[2]];
-            let full = |id: &str| super::net_hub::full_block(id);
-            if k > 0 && !(self.parts.contains(&at) && self.w.block(at).id().is_some_and(full)) {
+            if k > 0 && !(self.parts.contains(&at) && self.full(at)) {
                 break;
             }
             if SIDES.iter().any(|&d| self.leads_out(add(at, d))) {
@@ -214,12 +248,27 @@ impl<'a> WaysOut<'a> {
         false
     }
 
+    fn full(&self, p: Pos) -> bool {
+        match &self.around {
+            Around::World(w) => w.block(p).id().is_some_and(super::net_hub::full_block),
+            Around::Plan { full, .. } => full.contains(&p),
+        }
+    }
+
     fn buried_ground(&self, p: Pos) -> bool {
         !self.parts.contains(&p)
-            && self.w.block(p).id().is_some_and(is_ground)
-            && SIDES
-                .iter()
-                .all(|&d| self.w.block(add(p, d)).id().is_some())
+            && match &self.around {
+                Around::World(w) => {
+                    w.block(p).id().is_some_and(is_ground)
+                        && SIDES.iter().all(|&d| w.block(add(p, d)).id().is_some())
+                }
+                Around::Plan {
+                    ground,
+                    air,
+                    surface,
+                    ..
+                } => !air.contains(&p) && (p[1] <= *surface || ground.contains(&p)),
+            }
     }
 
     fn leads_out(&mut self, start: Pos) -> bool {
