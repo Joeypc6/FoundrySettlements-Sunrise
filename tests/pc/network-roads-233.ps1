@@ -122,7 +122,7 @@ if ($part -eq 'roads') {
         if (-not $planks -or $planks.count -gt $n) { throw "Unexpected plank count in: $reply" }
         $slot = 10
         foreach ($item in $bill | Where-Object { $_.name -ne 'oak_planks' }) {
-            $id = if ($item.name -match '^(timber_frame|hut_)') { "foundry_settlements:$($item.name)" } else { "minecraft:$($item.name)" }
+            $id = if ($item.name -match '^(timber_frame|shingles$|hut_)') { "foundry_settlements:$($item.name)" } else { "minecraft:$($item.name)" }
             for ($left = $item.count; $left -gt 0; $left -= 64) { Cmd "item replace block 8 100 -8 container.$slot with $id $([math]::Min($left, 64))" | Out-Null; $slot++ }
         }
         Note "took $($taken.count) $($taken.item) as the builder set out"
@@ -144,6 +144,10 @@ if ($part -eq 'roads') {
         Ctl wait 2 | Out-Null
         Evidence-Shot '124-workshop'
 
+        # The workshop's walls take oak logs, so the builder would use the lumberjack's before they are counted.
+        if ($reply -notmatch 'Order #(\d+)') { throw "No order number: $reply" }
+        Say "foundry order $($Matches[1]) cancel" | Out-Null
+
         # 7: a tree for a lumberjack whose hut has a terminal.
         $joined = Say 'foundry recruit'
         if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
@@ -151,17 +155,29 @@ if ($part -eq 'roads') {
         Say "foundry hire $lumber lumber" | Out-Null
         Say "foundry needs $lumber 100 100" | Out-Null
         Cmd "item replace block 8 100 -8 container.0 with minecraft:iron_axe" | Out-Null
+        # Without a sapling to replant the lumberjack waits for one and keeps its logs (seen in s-work-3).
+        Cmd 'item replace block 8 100 -8 container.2 with minecraft:oak_sapling 4' | Out-Null
         Cmd 'setblock 12 99 22 minecraft:dirt' | Out-Null
         Cmd 'fill 12 100 22 12 103 22 minecraft:oak_log' | Out-Null
         Try-Cmd 'fill 11 102 21 13 104 23 minecraft:oak_leaves replace minecraft:air'
         Say 'foundry zone forest 9 100 19 15 100 25' | Out-Null
-        $stored = Sprint-Until { (In-Net 'minecraft:oak_log') -gt 0 } 4000
+        # A tree under leaves is wild to the colony: it asks before it fells one (#333).
+        Say 'foundry wood inside allow' | Out-Null
+        $stored = Sprint-Until { (In-Net 'minecraft:oak_log') -gt 0 } 8000
+        if (-not $stored) {
+            Say "foundry info $lumber" | Out-Null
+            Note "trunk: $(12..12 | ForEach-Object { 100..103 | ForEach-Object { Block-Name 12 $_ 22 } }); logs in the chest $(In-Chest 'minecraft:oak_log')"
+        }
         Note "logs in the network: $(In-Net 'minecraft:oak_log')"
         $checks['7 a lumberjack stores into the network'] = $stored
         Ctl close | Out-Null
         Say 'foundry menu stock' | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot '130-stock-page'
+        # The count's tooltip says where it lies; scroll-at with no steps only moves the pointer.
+        foreach ($row in @(@(167, '131-stock-planks'), @(185, '132-stock-logs'))) {
+            try { Ctl scroll-at 400 $row[0] 0 | Out-Null; Ctl wait 20 | Out-Null; Evidence-Shot $row[1] } catch { Note "hover at y $($row[0]): $_" }
+        }
         Ctl close | Out-Null
 
         # 9: no power, then power again.

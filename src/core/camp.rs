@@ -7436,7 +7436,13 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Till => matches!(w.block(job.at).id(), Some("minecraft:dirt" | "minecraft:grass_block")),
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
         Detail::Revive => w.block(job.at).id() == Some(super::corpses::BLOCK),
-        Detail::Decorate { .. } | Detail::Furnish { .. } | Detail::MineSet { .. } => w.block(job.at) == BlockView::Air,
+        Detail::Decorate { .. } | Detail::Furnish { .. } => w.block(job.at) == BlockView::Air,
+        // The rubble a miner's own digging leaves is built over.
+        Detail::MineSet { .. } => match w.block(job.at) {
+            BlockView::Air => true,
+            BlockView::Block { id, .. } => super::beauty::is_filth_block(&id),
+            BlockView::Unloaded => false,
+        },
         Detail::MineHaul { item, .. } => w.container(job.at).is_some_and(|c| c.get(item).is_some_and(|n| *n > 0)),
         Detail::Fish { .. } => w.block_id(job.at).as_deref() == Some("minecraft:water"),
         Detail::RepairPower { block, .. } => w.block(job.at).id() != Some(block.as_str()),

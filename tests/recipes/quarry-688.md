@@ -16,5 +16,7 @@ Creative, cheats on, new flat-enough world with soil/stone below.
 
 ## Scripted run
 
-`tests/pc/mine-687-688.ps1` runs after its mine part: a `medievaloak.quarry1` with two miners, both seen in the pit with worn tools, gates shut, Less deep down to one layer, one water source dug around and reported, "dug out" once the water is removed, Close the quarry from the window, fences in place of the gates and both miners out.
-By eye: the quarry window screenshots. Still by hand: placing the hut block (step 2), animals and climbing out of a deep pit at night (step 6, the script's pit is one layer), lava. The script checks no sound.
+`tests/pc/mine-687-688.ps1` runs after its mine part: a `medievaloak.quarry1` with two miners, both seen in the pit with worn tools, gates shut, Less deep down to 4 of 24 layers, one water source dug around and reported, "dug out" once the water is removed, Close the quarry from the window, fences in place of the gates and both miners out.
+By eye: the quarry window screenshots. Still by hand: placing the hut block (step 2), animals and climbing out of a deep pit at night (step 6, the script's pit is four layers deep), lava. The script checks no sound.
+
+It does not fit one run: set `MINE687688_PART` to 1 for the mine (#686, #687) or 2 for the quarry (#688, a fresh world).
