@@ -1215,6 +1215,10 @@ pub trait World {
     fn clear_block(&mut self, _pos: Pos, _id: &str) -> Result<(), Reason> {
         Err(Reason::Refused("clearing unsupported".into()))
     }
+    /// Whether `spill_gear` can work now: the game refuses it inside a host transaction, which the camp step is.
+    fn can_drop(&self) -> bool {
+        true
+    }
     /// Drops a body's garments and the stacks under `key` at `at`; on `Err` what did not land stays (`Unloaded`: all of it).
     fn spill_gear(&mut self, _key: u128, _at: Pos, _apparel: &mut Vec<garments::Garment>, _gear: &[corpses::Gear]) -> Result<corpses::Spilled, Reason> {
         Err(Reason::Refused("dropping unsupported".into()))

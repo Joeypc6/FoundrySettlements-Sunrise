@@ -131,8 +131,9 @@ pub fn state(w: &dyn World, p: Pos, want: Want) -> State {
     if view == BlockView::Unloaded {
         return State::Unloaded;
     }
-    let open = view == BlockView::Air;
     let id = view.id().unwrap_or("");
+    // Filth is no rock: left as something to dig, it would hold its layer open for ever.
+    let open = view == BlockView::Air || super::beauty::is_filth_block(id);
     let done = match want {
         Want::Open => open || torch(id),
         Want::Ladder => id == "minecraft:ladder",

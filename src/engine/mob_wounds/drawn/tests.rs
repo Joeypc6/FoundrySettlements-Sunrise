@@ -1425,3 +1425,142 @@ fn a_renderer_that_draws_nothing_at_first_is_learnt_when_it_does() {
     drawn(kind, &late, &state, &effects);
     assert!(known().is_some_and(|rest| rest.biped && rest.size.is_some()));
 }
+
+/// Draws its mob from a pose `up` blocks above the feet.
+struct Raised(Beast, f32);
+
+impl EntityRenderer for Raised {
+    fn submit(
+        &self,
+        entity: &EntityRenderState,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Result<(), String> {
+        draw.push();
+        draw.translate([0.0, self.1, 0.0]);
+        let answer = self.0.submit(entity, draw);
+        draw.pop();
+        answer
+    }
+}
+
+/// The lowest and the highest of `values`.
+fn ends(values: impl Iterator<Item = f32>) -> [f32; 2] {
+    values.fold([f32::MAX, f32::MIN], |[low, high], v| {
+        [low.min(v), high.max(v)]
+    })
+}
+
+#[test]
+fn bones_and_bodies_lie_on_the_ground_as_large_as_the_mob() {
+    let _alone = alone();
+    let large = |boxes: Vec<Solid>, by: f32| -> Vec<Solid> {
+        let larger = |b: &Solid| Solid {
+            at: b.at.map(|v| v * by),
+            half: b.half.map(|v| v * by),
+            ..*b
+        };
+        boxes.iter().map(larger).collect()
+    };
+    let lowered = |mut boxes: Vec<Solid>, by: f32| {
+        for b in &mut boxes {
+            b.at[1] -= by;
+        }
+        boxes
+    };
+    // Name, its boxes as they stand, those its renderer draws, the scale of its pose, how far that is raised, and how.
+    let cases = [
+        ("small", beast(), beast(), 1.0, 0.0, How::Cubes),
+        (
+            "big",
+            large(beast(), 3.5),
+            large(beast(), 3.5),
+            1.0,
+            0.0,
+            How::Cubes,
+        ),
+        ("scaled", large(beast(), 3.0), beast(), 3.0, 0.0, How::Cubes),
+        (
+            "raised",
+            large(beast(), 3.0),
+            lowered(large(beast(), 3.0), 1.5),
+            1.0,
+            1.5,
+            How::Cubes,
+        ),
+        ("model", large(beast(), 2.0), beast(), 2.0, 0.0, How::Tree),
+        (
+            "flat",
+            large(crawler(), 2.0),
+            crawler(),
+            2.0,
+            0.0,
+            How::Cubes,
+        ),
+        ("bird", large(bird(), 2.0), bird(), 2.0, 0.0, How::Cubes),
+    ];
+    for (name, stands, boxes, scale, up, how) in cases {
+        let renderer = Raised(
+            Beast {
+                boxes,
+                legs: Vec::new(),
+                how,
+            },
+            up,
+        );
+        let kind = format!("testmod:remains_{name}");
+        let build = Build::new(&stands).unwrap();
+        let mut own = vec![build.body];
+        own.extend(build.head);
+        own.extend(build.legs.iter().flat_map(|l| l.boxes.iter().copied()));
+        let span = |axis: usize| {
+            let of = |i: &usize| [stands[*i].low(axis), stands[*i].high(axis)];
+            let [low, high] = ends(own.iter().flat_map(of));
+            high - low
+        };
+        let mut state = state(6, 0.0, scale, [0.0; 2]);
+        state.living.as_mut().unwrap().pose = Pose::Sleeping;
+        let bones = Effects {
+            bones: true,
+            lying: true,
+            ..Effects::default()
+        };
+        let canvas = drawn(&kind, &renderer, &state, &bones);
+        let along = |axis: usize| {
+            ends(
+                canvas
+                    .marks
+                    .iter()
+                    .flat_map(|(_, p)| p.iter().map(move |c| c[axis])),
+            )
+        };
+        let [low, high] = along(1);
+        assert!(
+            low.abs() < 0.01,
+            "{name}: the bones are {low} off the ground"
+        );
+        let wide = (high - low) / (2.0 * stands[build.body].reach(0));
+        assert!(
+            (0.5..1.05).contains(&wide),
+            "{name}: {wide} of the trunk's width"
+        );
+        let [front, rear] = along(2);
+        let long = (rear - front) / span(2);
+        assert!((0.9..1.1).contains(&long), "{name}: {long} of its length");
+        let [back, feet] = along(0);
+        let tall = (feet - back) / span(1);
+        assert!((0.7..1.1).contains(&tall), "{name}: {tall} of its height");
+
+        let lying = Effects {
+            lying: true,
+            ..Effects::default()
+        };
+        let canvas = drawn(&kind, &renderer, &state, &lying);
+        // Wings and the like lie flat beside it, so they do not count.
+        let of = |i: &usize| [canvas.boxes[*i].low(1), canvas.boxes[*i].high(1)];
+        let [low, high] = ends(own.iter().flat_map(of));
+        assert!(
+            low.abs() < 2e-3,
+            "{name}: the body is {low} off the ground, up to {high}"
+        );
+    }
+}

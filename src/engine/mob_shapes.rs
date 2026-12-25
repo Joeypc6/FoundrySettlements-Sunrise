@@ -497,7 +497,7 @@ impl Build {
         angle.is_finite().then_some((hip, angle))
     }
 
-    /// How wide and high it is, the height of its middle, and how far its left flank is from its middle line.
+    /// How wide, high and long it is, the height of its middle, and how far its left flank is from its middle line.
     pub fn size(&self, solids: &[Solid]) -> Size {
         let own = |f: fn(&Solid) -> f32| {
             let parts = [Some(self.body), self.head, self.neck];
@@ -515,6 +515,8 @@ impl Build {
         Size {
             width: 2.4 * half,
             height: high - low,
+            length: own(|s| s.high(2)).fold(f32::MIN, f32::max)
+                - own(|s| s.low(2)).fold(f32::MAX, f32::min),
             middle: (high + low) / 2.0,
             // Legs that sprawl lie under the body, not hold it up.
             flank: left.clamp(half.min(left), 2.2 * half.max(TINY)),
@@ -526,6 +528,7 @@ impl Build {
 pub(super) struct Size {
     pub width: f32,
     pub height: f32,
+    pub length: f32,
     pub middle: f32,
     pub flank: f32,
 }
@@ -869,5 +872,6 @@ pub(super) mod tests {
         let size = Build::new(&all).unwrap().size(&all);
         assert!((size.height - 1.5).abs() < 1e-4 && (size.width - 0.9).abs() < 1e-4);
         assert!((size.middle - 0.75).abs() < 1e-4 && (size.flank - 0.375).abs() < 1e-4);
+        assert!((size.length - 1.5).abs() < 1e-4);
     }
 }

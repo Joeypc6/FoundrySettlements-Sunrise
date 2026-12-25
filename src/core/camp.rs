@@ -5981,14 +5981,16 @@ impl Camp {
         self.keep_loadout(i, &mut cargo);
         self.keep_ordered_sculptures(w, self.colonists[i].id, &mut cargo);
         let held = cargo.clone();
-        if matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
+        // A cable job with no cable to fetch uses no load: it would otherwise stay in the colonist's pack.
+        let no_cable = matches!(&job.detail, Detail::Cable { item, .. } if !held.contains_key(item) && self.source(w, item, job.at, &[]).is_none());
+        if no_cable || matches!(job.detail, Detail::Clear { .. } | Detail::Place { .. } | Detail::Turn { .. }) {
             cargo = self.surplus(cargo);
         }
         // Building goes on with a light load; see [`BUILDER_LOAD`].
         let light = cargo.values().sum::<u32>() <= BUILDER_LOAD;
         let uses = match &job.detail {
             Detail::Clear { .. } | Detail::Turn { .. } | Detail::BlockOrder { .. } => light,
-            Detail::Cable { item, .. } => light || held.contains_key(item),
+            Detail::Cable { item, .. } => held.contains_key(item) || (light && !no_cable),
             Detail::Place { item, .. } => {
                 // Ground stacks cannot be split. Unload surplus before a trip that
                 // would otherwise leave a full stack stranded on the stockpile.
@@ -7436,7 +7438,13 @@ pub fn still_open(job: &Job, w: &dyn World) -> bool {
         Detail::Till => matches!(w.block(job.at).id(), Some("minecraft:dirt" | "minecraft:grass_block")),
         Detail::Tidy { block, .. } => w.block(job.at).id() == Some(block.as_str()),
         Detail::Revive => w.block(job.at).id() == Some(super::corpses::BLOCK),
-        Detail::Decorate { .. } | Detail::Furnish { .. } | Detail::MineSet { .. } => w.block(job.at) == BlockView::Air,
+        Detail::Decorate { .. } | Detail::Furnish { .. } => w.block(job.at) == BlockView::Air,
+        // The rubble a miner's own digging leaves is built over.
+        Detail::MineSet { .. } => match w.block(job.at) {
+            BlockView::Air => true,
+            BlockView::Block { id, .. } => super::beauty::is_filth_block(&id),
+            BlockView::Unloaded => false,
+        },
         Detail::MineHaul { item, .. } => w.container(job.at).is_some_and(|c| c.get(item).is_some_and(|n| *n > 0)),
         Detail::Fish { .. } => w.block_id(job.at).as_deref() == Some("minecraft:water"),
         Detail::RepairPower { block, .. } => w.block(job.at).id() != Some(block.as_str()),

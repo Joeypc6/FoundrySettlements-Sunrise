@@ -19,6 +19,7 @@ mod bed_preflight;
 pub mod data_tabs;
 pub mod workstation_rule;
 pub mod double_bed;
+pub mod drops;
 pub mod container_sweeps;
 mod contribution_refunds;
 pub mod buildings;
