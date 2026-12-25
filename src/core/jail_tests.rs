@@ -397,8 +397,10 @@ fn the_warden_talks_resistance_down_every_three_thousand_ticks() {
     // Not before the first three hours.
     go(&mut camp, &mut m, 2_500, |_, _| false);
     assert_eq!(prisoner(&camp, id).resistance, start);
+    camp.colonists[0].fading.rested.insert(Work::Warden, 3);
     let talked = go(&mut camp, &mut m, 1_500, |c, _| c.colonists.iter().any(|x| x.prisoner.as_ref().is_some_and(|p| p.resistance < start)));
     assert!(talked, "the warden never talked (stuck outside the shut iron door)");
+    assert!(!camp.colonists[0].fading.rested.contains_key(&Work::Warden), "a talk is practice");
     let after = prisoner(&camp, id).resistance;
     assert!(after < start && after >= start - 2.0, "{start} -> {after}");
     assert!(camp.colonists[0].xp.0[Work::Warden.index()] > 0, "the warden learns from it");
@@ -1189,6 +1191,39 @@ fn a_colonist_arrest_fails_into_berserk_or_jails() {
     }
     assert!(seen.0 && seen.1, "both outcomes happen across seeds: {seen:?}");
     assert!(m.doors.iter().any(|d| d.1), "the cell door is open for them");
+}
+
+#[test]
+fn nobody_arrests_whose_past_rules_out_violence_or_social_work() {
+    use super::backstories::Backstory;
+    let mut m = M::default();
+    let mut camp = jail_camp(2, true, &mut m);
+    with_book(&mut camp);
+    for story in ["pacifist_healer", "hermit"] {
+        camp.colonists[0].begin_with(Backstory { childhood: None, adulthood: Some(format!("foundry_settlements:{story}")) });
+        assert!(camp.colonists[0].incapable_of_violence() || camp.colonists[0].incapable(Work::Warden), "{story}");
+        camp.rt.jail.notes.clear();
+        camp.request_arrest("C1");
+        go(&mut camp, &mut m, 3, |_, _| false);
+        assert!(camp.rt.jail.notes.iter().any(|n| n.to_english().contains("Nobody is free")), "{story}");
+    }
+}
+
+#[test]
+fn an_arrested_guest_is_who_their_card_showed() {
+    use super::backstories::Backstory;
+    use super::events::{Guest, Role};
+    let mut m = M::default();
+    let mut camp = jail_camp(1, true, &mut m);
+    for uuid in 0..40u128 {
+        let guest = Guest { uuid: uuid * 0x1_0001 + 9_000, name: "Mira".into(), role: Role::Wanderer { skill: Work::Farm, level: 6 }, ..Default::default() };
+        let id = camp.add_guest_prisoner(5_000 + uuid, &guest, None, [0, 64, 0], 0);
+        let c = &camp.colonists[camp.index(id).unwrap()];
+        assert_eq!(c.backstory, Backstory::of(guest.uuid, Some(Work::Farm)));
+        assert_eq!(c.passions, super::passions::Passions::roll(guest.uuid));
+        assert_eq!((c.uuid, c.skill(Work::Farm), c.incapable(Work::Farm)), (5_000 + uuid, 6, false));
+        camp.remove(id);
+    }
 }
 
 #[test]

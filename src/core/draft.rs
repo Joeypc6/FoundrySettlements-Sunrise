@@ -210,6 +210,7 @@ impl Camp {
         let nearest = self
             .squad(w, block_of(at))
             .into_iter()
+            .filter(|&i| !self.colonists[i].incapable(super::Work::Doctor))
             .filter_map(|i| Some((i, dist2(w.colonist_pos(self.colonists[i].id)?, block_of(at)))))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .ok_or(Refusal::NobodyDrafted)?

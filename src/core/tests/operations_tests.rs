@@ -333,6 +333,12 @@ fn the_predicted_chance_uses_the_best_doctor_and_medicine() {
     add(&mut have, MED, 1);
     let with = camp.predicted_chance(pat, kidney, OpKind::Remove, None, &have).unwrap();
     assert!(with > none && with <= 0.98, "{none} {with}");
+    // Someone whose past rules care out is no doctor, however skilled.
+    let doctor = camp.colonists[0].clone();
+    camp.colonists[0].begin_with(crate::core::backstories::Backstory { childhood: None, adulthood: Some("foundry_settlements:mercenary".into()) });
+    camp.colonists[0].set_skill(Work::Doctor, 10);
+    assert_eq!(camp.predicted_chance(pat, kidney, OpKind::Remove, None, &have), None);
+    camp.colonists[0] = doctor;
     // Nobody can do a bionic install at skill 4.
     camp.colonists[0].xp.0[Work::Doctor.index()] = 0;
     assert_eq!(camp.predicted_chance(pat, kidney, OpKind::Install, Some("foundry_settlements:bionic_arm"), &have), None);

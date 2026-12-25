@@ -1770,10 +1770,10 @@ impl Camp {
         let Some(gi) = self.trade.guests.iter().position(|g| g.uuid == guest) else { return };
         w.guest_remove(guest);
         let gone = self.trade.guests.remove(gi);
-        let (name, faction) = (gone.name, gone.faction);
+        let (name, faction) = (gone.name.clone(), gone.faction);
         match w.jail(&name, cot) {
             Ok(uuid) => {
-                self.add_guest_prisoner(uuid, &name, faction, cot, now);
+                self.add_guest_prisoner(uuid, &gone, faction, cot, now);
                 self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_jailed", "%s was locked in a cell.", name));
             }
             Err(_) => self.rt.jail.notes.push(line!("message.foundry_settlements.survivor_lost", "%s slipped away.", name)),

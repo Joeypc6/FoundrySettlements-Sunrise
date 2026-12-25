@@ -437,12 +437,16 @@ impl Camp {
         id
     }
 
-    /// A guest locked up: a member of its faction (which minds), or a stranger.
-    pub(crate) fn add_guest_prisoner(&mut self, uuid: u128, name: &str, faction: Option<u8>, cot: Pos, now: u64) -> ColonistId {
-        match faction {
-            Some(f) => self.add_prisoner_of(uuid, name, Kind::Innocent, Some(f), cot, now),
-            None => self.add_stranger(uuid, name, cot, now),
+    /// A guest locked up: a member of its faction (which minds), or a stranger. They stay who their card showed.
+    pub(crate) fn add_guest_prisoner(&mut self, uuid: u128, guest: &super::events::Guest, faction: Option<u8>, cot: Pos, now: u64) -> ColonistId {
+        let id = match faction {
+            Some(f) => self.add_prisoner_of(uuid, &guest.name, Kind::Innocent, Some(f), cot, now),
+            None => self.add_stranger(uuid, &guest.name, cot, now),
+        };
+        if let Some(i) = self.index(id) {
+            self.colonists[i].begin_as_guest(guest.uuid, guest.role.offers());
         }
+        id
     }
 
     /// Capture or arrest of a non-hostile faction's member: goodwill drops to at most -76, which
@@ -1155,6 +1159,7 @@ impl Camp {
         }
         let xp = &mut self.colonists[i].xp.0[Work::Warden.index()];
         *xp += 6;
+        self.colonists[i].fading.practised(Work::Warden);
         (true, None)
     }
 
@@ -1192,6 +1197,7 @@ impl Camp {
                     return (false, Some(Duty::Feed { prisoner, item: Some(meal), since }));
                 }
                 if w.consume(id, &meal).is_ok() {
+                    self.colonists[i].fading.practised(Work::Warden);
                     if let Some(p) = self.colonists[pi].prisoner.as_mut() {
                         prison::feed(p);
                     }
@@ -1313,7 +1319,7 @@ impl Camp {
             let guest = self.trade.guests.iter().find(|g| g.name.eq_ignore_ascii_case(&name) || g.name.eq_ignore_ascii_case(&spaced)).map(|g| g.uuid);
             let colonist = self.colonists.iter().find(|c| c.prisoner.is_none() && (c.name.eq_ignore_ascii_case(&name) || c.name.eq_ignore_ascii_case(&spaced))).map(|c| c.id);
             // The arrester: the free colonist with the best Social (the warden's skill), never the target.
-            let arrester = self.colonists.iter().filter(|c| c.prisoner.is_none() && Some(c.id) != colonist).max_by_key(|c| c.skill(Work::Warden)).map(|c| c.id);
+            let arrester = self.colonists.iter().filter(|c| c.prisoner.is_none() && Some(c.id) != colonist && !c.incapable_of_violence() && !c.incapable(Work::Warden)).max_by_key(|c| c.skill(Work::Warden)).map(|c| c.id);
             let result = match (guest, colonist, arrester) {
                 (_, _, None) => Arrest::Refused(line!("message.foundry_settlements.arrest_nobody", "Nobody is free to make an arrest.")),
                 (Some(g), _, Some(a)) => self.arrest_guest(w, g, a, now),
@@ -1357,8 +1363,8 @@ impl Camp {
         }
         let Ok(new_uuid) = w.jail(&name, cot) else { return Self::no_cell() };
         w.guest_remove(uuid);
-        self.trade.guests.remove(gi);
-        let id = self.add_guest_prisoner(new_uuid, &name, faction, cot, now);
+        let gone = self.trade.guests.remove(gi);
+        let id = self.add_guest_prisoner(new_uuid, &gone, faction, cot, now);
         self.mark_guilty(id, uuid, now);
         self.rt.jail.events.push(JailEvent::Captured { kind: Kind::Innocent, faction });
         self.thought_all(&TRAVELER_ARRESTED, now);

@@ -63,7 +63,42 @@ fn bad_stories_are_refused_and_leave_the_old_one() {
     }
     assert_eq!(registry.get(id).cloned(), before);
     registry.insert_json("pack:deep/diver", r#"{"stage":"childhood","title":"Diver","description":"Wet.","skills":{"fish":-1}}"#).unwrap();
-    assert_eq!(registry.get("pack:deep/diver").unwrap().title.key, "backstory.pack.deep.diver");
+    assert!(registry.get("pack:deep/diver").is_some());
+}
+
+#[test]
+fn a_data_packs_texts_show_as_written_and_unchanged_ones_stay_translated() {
+    use crate::core::ui::view::Txt;
+    let id = "foundry_settlements:farmhand";
+    let mut registry = Registry::shipped();
+    let ours = registry.get(id).unwrap().clone();
+    registry.insert_json("pack:diver", r#"{"stage":"childhood","title":"Diver","description":"Always wet."}"#).unwrap();
+    registry.insert_json(id, &format!(r#"{{"stage":"adulthood","title":"Serf","description":"{}"}}"#, ours.description.en)).unwrap();
+    // What a client with the mod's own translations shows.
+    let shown = |line: &Line| Txt::from(line).render(&|key: &str| key.starts_with("backstory").then(|| format!("translated {key}")));
+    let (diver, serf) = (registry.get("pack:diver").unwrap(), registry.get(id).unwrap());
+    assert_eq!((shown(&diver.title), shown(&diver.description)), ("Diver".into(), "Always wet.".into()));
+    assert_eq!((shown(&serf.title), serf.title.to_english()), ("Serf".into(), "Serf".into()));
+    assert_eq!((shown(&serf.tip()), serf.description.key), (shown(&ours.description), ours.description.key));
+    assert!(shown(&ours.title).starts_with("translated"));
+}
+
+#[test]
+fn a_rescue_is_care_and_a_caravan_is_everyones() {
+    let rescue = JobKey::Rescue { patient: 9 };
+    let pack = JobKey::PackCaravan { caravan: 1, item: "#1".into() };
+    let deliver = JobKey::Collect { handle: 1 };
+    let mut camp = camp_of(past("farm_child", "scholar"));
+    let c = &camp.colonists[0];
+    assert_eq!((c.rules_out(&rescue), c.rules_out(&pack), c.rules_out(&deliver)), (false, false, true));
+    assert!(camp.can_rescue(0, crate::core::ColonistId(99)));
+    camp.colonists[0].priorities.set(Work::Doctor, 2);
+    assert_eq!(camp.job_priority(&camp.colonists[0], &rescue), Some(2), "a doctor who never hauls still carries the wounded");
+    assert_eq!(camp.job_priority(&camp.colonists[0], &pack), Some(1));
+
+    let camp = camp_of(past("farm_child", "mercenary"));
+    assert!(camp.colonists[0].incapable(Work::Doctor) && camp.colonists[0].rules_out(&rescue));
+    assert!(!camp.can_rescue(0, crate::core::ColonistId(99)));
 }
 
 #[test]
@@ -142,6 +177,15 @@ fn a_reload_that_rules_work_out_takes_people_off_it() {
     c.backstory = past("farm_child", "pacifist_healer");
     c.settle_story();
     assert_eq!((c.hired, c.workplace, c.priorities.get(Work::Guard)), (None, None, None));
+
+    let mut camp = camp_of(past("farm_child", "farmhand"));
+    let id = camp.colonists[0].id;
+    camp.draft(OWNER, id, true, false).unwrap();
+    camp.settle_stories();
+    assert!(camp.colonists[0].drafted);
+    camp.colonists[0].backstory = past("farm_child", "pacifist_healer");
+    camp.settle_stories();
+    assert!(!camp.colonists[0].drafted && camp.colonists[0].draft_order.is_none());
 }
 
 #[test]

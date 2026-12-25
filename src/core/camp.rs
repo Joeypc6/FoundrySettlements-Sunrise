@@ -2646,9 +2646,7 @@ impl Camp {
         self.corpse_pass(w);
         self.body_pass(w, now, dt);
         let fade = self.rt.rules.skill_decay_percent.max(0) as u64;
-        for c in &mut self.colonists {
-            c.fade_skills(dt as u64, fade);
-        }
+        self.fade_pass(dt as u64, fade, now);
         for colonist in &self.colonists {
             w.set_traversal(colonist.id, colonist.body.traversal());
         }
@@ -5977,6 +5975,7 @@ impl Camp {
 
     /// Mood and health refresh.
     pub(crate) fn social(&mut self, w: &dyn World, now: u64) {
+        self.settle_stories();
         self.wear_garments(now);
         self.refresh_carried_lights(w);
         let light_sources = super::lights::camp_light_sources(self, w);
@@ -5999,7 +5998,6 @@ impl Camp {
             if away {
                 continue;
             }
-            c.settle_story();
             c.thoughts.prune(now);
             if c.prisoner.is_none() {
                 if lights_shed {
@@ -6420,6 +6418,7 @@ impl Camp {
     pub(crate) fn can_rescue(&self, r: usize, patient: ColonistId) -> bool {
         let c = &self.colonists[r];
         c.id != patient
+            && !c.incapable(Work::Doctor)
             && !c.sick
             && c.mind.active.is_none()
             && !self.off_board(r)
@@ -6480,7 +6479,7 @@ impl Camp {
         let cargo = std::cell::OnceCell::new();
         let open = |j: &&Job| !self.rt.claims.contains_key(&j.key) && !self.rt.backoff.contains_key(&j.key) && !self.rt.reach.blocks(c.id, j.at)
             && !self.retry_later(c.id, &j.key)
-            && !c.incapable(j.key.work())
+            && !c.rules_out(&j.key)
             && !super::infest::civilian_keep_out(self, c, j)
             && !super::infest::lacking(self, c, j, w)
             && !self.clear_occupied_elsewhere(i, w, j)

@@ -5,12 +5,13 @@
 //! work by priority or job leaves it alone without asking about the past.
 
 use super::camp::{Camp, Colonist};
+use super::jobs::JobKey;
 use super::people::{self, Trait};
 use super::{Line, Work, traits};
 use crate::line;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 
 pub const FOLDER: &str = "foundry_backstories";
 /// The past of those born in a settlement, given and never drawn.
@@ -33,7 +34,7 @@ pub enum Stage {
 pub enum WorkIncapability {
     Violence,
     Firefighting,
-    DumbLabor,
+    PlainLabor,
     Caring,
     Social,
     Intellectual,
@@ -48,7 +49,7 @@ impl WorkIncapability {
     pub const ALL: [WorkIncapability; 11] = [
         Self::Violence,
         Self::Firefighting,
-        Self::DumbLabor,
+        Self::PlainLabor,
         Self::Caring,
         Self::Social,
         Self::Intellectual,
@@ -63,7 +64,7 @@ impl WorkIncapability {
         match self {
             Self::Violence => &[Work::Guard, Work::Hunt],
             Self::Firefighting => &[Work::Firefight],
-            Self::DumbLabor => &[Work::Haul, Work::Clean],
+            Self::PlainLabor => &[Work::Haul, Work::Clean],
             Self::Caring => &[Work::Doctor],
             Self::Social => &[Work::Warden],
             Self::Intellectual => &[Work::Research],
@@ -79,7 +80,7 @@ impl WorkIncapability {
         match self {
             Self::Violence => line!("incapable.foundry_settlements.violence", "violence"),
             Self::Firefighting => line!("incapable.foundry_settlements.firefighting", "firefighting"),
-            Self::DumbLabor => line!("incapable.foundry_settlements.dumb_labor", "dumb labor"),
+            Self::PlainLabor => line!("incapable.foundry_settlements.plain_labor", "plain labor"),
             Self::Caring => line!("incapable.foundry_settlements.caring", "caring"),
             Self::Social => line!("incapable.foundry_settlements.social", "social work"),
             Self::Intellectual => line!("incapable.foundry_settlements.intellectual", "intellectual work"),
@@ -143,18 +144,6 @@ impl Story {
     }
 }
 
-/// The key as a `Line` holds it; each distinct key is kept once for the life of the process.
-fn intern(key: String) -> &'static str {
-    static KEYS: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
-    let mut keys = KEYS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(&known) = keys.get(key.as_str()) {
-        return known;
-    }
-    let kept: &'static str = Box::leak(key.into_boxed_str());
-    keys.insert(kept);
-    kept
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct Registry(BTreeMap<String, Story>);
 
@@ -167,8 +156,15 @@ macro_rules! shipped_rows {
     };
 }
 
+static SHIPPED: LazyLock<Registry> = LazyLock::new(Registry::load_shipped);
+
 impl Registry {
     pub fn shipped() -> Self {
+        SHIPPED.clone()
+    }
+
+    /// Runs once a process, so the leaked keys are bounded.
+    fn load_shipped() -> Self {
         let mut registry = Self::default();
         for (id, json) in shipped_rows![
             "colony_child",
@@ -203,13 +199,31 @@ impl Registry {
             "tailor",
             "town_clerk",
         ] {
-            registry.insert_json(id, json).expect("shipped backstory");
+            let mut story = Self::parse(id, json).expect("shipped backstory");
+            let name = id.replace([':', '/'], ".");
+            story.title.key = format!("backstory.{name}").leak();
+            story.description.key = format!("backstory_desc.{name}").leak();
+            registry.0.insert(id.to_owned(), story);
         }
         registry
     }
 
-    /// Adds or replaces a story; a bad one is refused and leaves what was there.
+    /// Adds or replaces a story; a bad one is refused and leaves what was there. Its texts show as written, except
+    /// those a shipped story has too: they keep their translations.
     pub fn insert_json(&mut self, id: &str, json: &str) -> Result<(), String> {
+        let mut story = Self::parse(id, json)?;
+        if let Some(ours) = SHIPPED.get(id) {
+            for (text, known) in [(&mut story.title, &ours.title), (&mut story.description, &ours.description)] {
+                if text.en == known.en {
+                    text.key = known.key;
+                }
+            }
+        }
+        self.0.insert(id.to_owned(), story);
+        Ok(())
+    }
+
+    fn parse(id: &str, json: &str) -> Result<Story, String> {
         let file: File = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if file.title.trim().is_empty() {
             return Err(format!("no title: {id}"));
@@ -225,20 +239,18 @@ impl Registry {
             }
             skills.push((work, *bonus));
         }
-        let name = id.replace([':', '/'], ".");
         let story = Story {
             stage: file.stage,
             weight: file.weight,
-            title: Line::new(intern(format!("backstory.{name}")), &file.title),
-            description: Line::new(intern(format!("backstory_desc.{name}")), &file.description),
+            title: Line::lit(file.title),
+            description: Line::lit(file.description),
             skills,
             incapable: file.incapable,
         };
         if let Some((work, _)) = story.skills.iter().find(|(w, _)| story.disabled() & bits([*w]) != 0) {
             return Err(format!("gives and rules out '{}': {id}", work.name()));
         }
-        self.0.insert(id.to_owned(), story);
-        Ok(())
+        Ok(story)
     }
 
     pub fn get(&self, id: &str) -> Option<&Story> {
@@ -345,6 +357,15 @@ impl Colonist {
         self.incapable(Work::Guard)
     }
 
+    /// Whether their past rules this job out. Everyone packs for and joins their own caravan; a rescue is care, not hauling.
+    pub fn rules_out(&self, key: &JobKey) -> bool {
+        match key {
+            JobKey::PackCaravan { .. } => false,
+            JobKey::Rescue { .. } => self.incapable(Work::Doctor),
+            _ => self.incapable(key.work()),
+        }
+    }
+
     /// Why they can't take this work: "X will never work as Guard: Pacifist Healer".
     pub fn refusal(&self, work: Work) -> Option<Line> {
         if !self.incapable(work) {
@@ -368,7 +389,19 @@ impl Colonist {
 
     /// Takes in a newcomer for the skill they offer, which comes first for them from now on.
     pub(crate) fn begin_offering(&mut self, skill: Work, level: u32) {
-        self.begin_with(Backstory::of(self.uuid, Some(skill)));
+        self.begin_as(self.uuid, skill, level);
+    }
+
+    /// Makes them the person the card of the guest with this UUID showed.
+    pub(crate) fn begin_as_guest(&mut self, guest: u128, offers: Option<(Work, u32)>) {
+        let Some((skill, level)) = offers else { return };
+        self.traits = Trait::pick(guest);
+        self.passions = super::passions::Passions::roll(guest);
+        self.begin_as(guest, skill, level);
+    }
+
+    fn begin_as(&mut self, uuid: u128, skill: Work, level: u32) {
+        self.begin_with(Backstory::of(uuid, Some(skill)));
         self.xp.0[skill.index()] = people::xp_for(level);
         self.priorities.set(skill, 1);
     }
@@ -406,6 +439,16 @@ impl Colonist {
 }
 
 impl Camp {
+    /// Applies the stories in force to everyone here; who can no longer fight leaves the draft.
+    pub(crate) fn settle_stories(&mut self) {
+        for i in 0..self.colonists.len() {
+            self.colonists[i].settle_story();
+            if self.colonists[i].incapable_of_violence() {
+                self.undraft(i);
+            }
+        }
+    }
+
     /// Everyone the save holds as a colonist: at home, held elsewhere, turned, or dead with their body kept.
     pub(crate) fn everyone_mut(&mut self) -> impl Iterator<Item = &mut Colonist> {
         self.colonists
