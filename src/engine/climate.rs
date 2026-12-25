@@ -7,7 +7,7 @@ use super::{DIMENSION, FAKE_UUID};
 use crate::core::camp::Camp;
 use crate::core::hearth::{Effect, burn};
 use crate::core::heating::{fuel_line, fuel_ticks, lit_fireplaces};
-use crate::core::temperature::{Climate, Dim, Source, outdoor_c};
+use crate::core::temperature::{Climate, Dim, Source};
 use crate::core::{Pos, World};
 use crate::tr;
 use mod_api::*;
@@ -53,7 +53,7 @@ pub fn report(camp: &Camp, w: &SunriseWorld<'_, '_>, at: Pos) -> Vec<String> {
         Some(c) => {
             let host = w.host.borrow();
             let biome = biome_id(&**host, w.level, at).map_or_else(|| "?".to_owned(), |b| crate::core::short(&b).to_owned());
-            (Some(outdoor_c(&c)), format!("{biome}, day {}", c.day_time))
+            (camp.outdoor_at(w, at), format!("{biome}, day {}", c.day_time))
         }
         None => (None, "no climate here".to_owned()),
     };

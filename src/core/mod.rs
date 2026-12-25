@@ -2005,10 +2005,16 @@ pub trait World {
         let _ = (at, size);
         false
     }
-    /// Places structure template `id` at `at` (the caller has checked the volume); whether it was placed.
-    fn event_place_structure(&mut self, id: &str, at: Pos) -> bool {
+    /// Places structure template `id` at `at` (the caller has checked the volume): whether it was placed, or
+    /// `None` when it was queued for the server tick and `event_structure_result` answers later.
+    fn event_place_structure(&mut self, id: &str, at: Pos) -> Option<bool> {
         let _ = (id, at);
-        false
+        Some(false)
+    }
+    /// Once the queued placement at `at` has run, whether it was placed.
+    fn event_structure_result(&mut self, at: Pos) -> Option<bool> {
+        let _ = at;
+        Some(false)
     }
     /// Queues datapack function `id` to run once the colony state is free; whether it was queued.
     fn event_run_function(&mut self, id: &str) -> bool {
