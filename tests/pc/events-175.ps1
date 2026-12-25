@@ -347,23 +347,18 @@ if ($part -eq '1') {
         Say 'foundry expedition alone' | Out-Null
         Say "foundry expedition form 3000 0 $($names[0]) $($names[1])" | Out-Null
         $road = $null
-        $spot = $null
-        $fights = 0
+        $told = $false
+        # A fight nobody watches is rolled at once; one the party does not win stays for another hour.
         while (-not $road -and (Seconds-Left) -gt 150) {
             Sprint 500
-            if ((Heard 'The fight is at') -le $fights) { continue }
-            $fights = Heard 'The fight is at'
-            $said = [regex]::Matches((Chat-Text), 'The fight is at (-?\d+), (-?\d+)')
-            $spot = @([int] $said[$said.Count - 1].Groups[1].Value, [int] $said[$said.Count - 1].Groups[2].Value)
-            $camp = Read-Camp
-            $car = @($camp.caravans)[0]
-            if ($car.trip.ambush) { $road = $car } else { Note "fight $fights at $($spot -join ' ') was settled off the map at once" }
+            $car = @((Read-Camp).caravans)[0]
+            if ($car.trip.ambush -and $car.trip.battle) { $road = $car; $told = Told 'has been ambushed' }
         }
         if (-not $road) { Note "caravan: $(Json @((Read-Camp).caravans)[0])"; throw 'no ambush held long enough to visit' }
         Note "ambushed: state $($road.state), eta $($road.eta_tick), battle $(Json $road.trip.battle)"
         Evidence-Shot '3-ambush-letter'
-        $checks['caravan_ambush an expedition is ambushed on the road'] = (Told 'has been ambushed') -and (Has-Marker (Read-Camp) "caravan-battle-$($road.id)")
-        $x = $spot[0]; $z = $spot[1]
+        $checks['caravan_ambush an expedition is ambushed on the road'] = $told -and (Has-Marker (Read-Camp) "caravan-battle-$($road.id)")
+        $x = [int] $road.trip.battle.at[0]; $z = [int] $road.trip.battle.at[2]
         Camera ($x + 0.5) 108 ($z - 12.5) 0 35
         Ctl wait 40 | Out-Null
         Try-Cmd "fill $($x - 24) 99 $($z - 24) $($x + 24) 99 $($z + 24) minecraft:grass_block"
