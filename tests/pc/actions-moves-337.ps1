@@ -45,8 +45,8 @@ function Camera([double] $x, [int] $y, [double] $z, [int] $yaw, [int] $pitch) {
     Try-Cmd "setblock $([math]::Floor($x)) $($y - 1) $([math]::Floor($z)) minecraft:glass"
     Go $x $y $z $yaw $pitch
 }
-function Part([string] $name, [scriptblock] $body) {
-    try { & $body } catch { Note "$name stopped: $_" }
+function Part([string] $label, [scriptblock] $body) {
+    try { & $body } catch { Note "$label stopped: $_" }
 }
 
 foreach ($c in '1 crosses the narrow bridge', '1 goes slower on the bridge than on the platform', '1 nobody falls',
@@ -101,7 +101,6 @@ Part 'ladder' {
     Cmd 'fill 10 100 14 10 104 14 minecraft:stone' | Out-Null
     Cmd 'fill 10 105 13 12 105 15 minecraft:stone' | Out-Null
     Cmd 'fill 9 100 14 9 105 14 minecraft:ladder[facing=west]' | Out-Null
-    Cmd 'setblock 10 105 14 minecraft:stone' | Out-Null
     Camera 4.5 103 9.5 -45 0
     Send @(5, 100, 14) @(11, 106, 14)
     $seen = @{ mid = $false }
