@@ -122,7 +122,7 @@ if ($part -eq 'roads') {
         if (-not $planks -or $planks.count -gt $n) { throw "Unexpected plank count in: $reply" }
         $slot = 10
         foreach ($item in $bill | Where-Object { $_.name -ne 'oak_planks' }) {
-            $id = if ($item.name -match '^(timber_frame|hut_)') { "foundry_settlements:$($item.name)" } else { "minecraft:$($item.name)" }
+            $id = if ($item.name -match '^(timber_frame|shingles$|hut_)') { "foundry_settlements:$($item.name)" } else { "minecraft:$($item.name)" }
             for ($left = $item.count; $left -gt 0; $left -= 64) { Cmd "item replace block 8 100 -8 container.$slot with $id $([math]::Min($left, 64))" | Out-Null; $slot++ }
         }
         Note "took $($taken.count) $($taken.item) as the builder set out"
