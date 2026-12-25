@@ -349,8 +349,13 @@ pub(super) fn draws(kind: &str) -> bool {
 }
 
 /// A kind of another mod: our own colonists and raiders draw their wounds themselves.
-fn modded(kind: &str) -> bool {
+pub(super) fn modded(kind: &str) -> bool {
     kind.split_once(':').is_some_and(|(space, _)| !matches!(space, "minecraft" | "foundry_settlements"))
+}
+
+/// Whether the server looks for wounds on an entity; another mod's kinds are of any sort, so those must be `living`.
+fn followed(kind: &str, living: impl FnOnce() -> bool) -> bool {
+    draws(kind) && (!modded(kind) || living())
 }
 
 /// The marks a body is drawn with, in words, for `/foundry debug wound show`.
@@ -434,7 +439,7 @@ fn mobs_near_players(host: &dyn ServerHost, level: LevelRef) -> Vec<(EntityRef, 
                 return std::ops::ControlFlow::Break(());
             }
             let kind = super::kind_of(host, e);
-            if draws(&kind) && (!modded(&kind) || host.living(e).is_some()) && ids.insert(e.id().get()) {
+            if followed(&kind, || host.living(e).is_some()) && ids.insert(e.id().get()) {
                 found.push((e, bare_of(&kind)));
             }
             std::ops::ControlFlow::Continue(())
@@ -2252,16 +2257,32 @@ mod tests {
         })
     }
 
+    /// The body plan parts of one of the game's kinds.
+    fn planned(kind: &str) -> HashSet<String> {
+        let read = |path: &str| std::fs::read_to_string(format!("data/foundry_settlements/foundry_health/{path}.json")).unwrap();
+        let paths = ["body/quadruped", "body/bird", "body/insect", "body/golem", "body/fish", "body/slime", kind].map(|p| (p, read(p)));
+        let (data, problems) = HealthData::load(paths.iter().map(|(path, text)| ("foundry_settlements", *path, text.as_str())));
+        assert!(problems.is_empty(), "{problems:?}");
+        let creature = data.creature(&format!("minecraft:{kind}"), || None).unwrap();
+        creature.plan.parts.iter().map(|p| p.name.clone()).collect()
+    }
+
     #[test]
     fn marks_lie_where_the_checked_sheets_show_them() {
         let mut other = Vec::new();
         for (name, sample) in &samples() {
             for (code, &(part, _)) in PARTS.iter().enumerate() {
                 let Some((on, cube)) = sample.on(code) else { continue };
+                let Some(checked) = sample.placed.get(part) else {
+                    // Fish alone have these, and none of the drawn kinds is one.
+                    assert!(["left_fin", "right_fin", "left_gill", "right_gill"].contains(&part), "{name} {part} is on no sheet");
+                    assert!(!planned(&sample.kind).contains(part), "{name} has a {part} no sheet shows");
+                    continue;
+                };
                 let (spot, limb) = (spot_of(sample.shape(), code, on, &cube), limb_of(part, &cube));
                 let places: Vec<Placement> = (0..16).map(|seed| place(&cube, code, spot, limb, sample.woolly, seed).unwrap()).collect();
                 let put: Vec<_> = places.iter().map(|at| (at.nth, at.grid.axis, at.grid.sign, at.at, at.size)).collect();
-                if Some(&digest(places.into_iter())) != sample.placed.get(part) {
+                if digest(places.into_iter()) != *checked {
                     other.push(format!("{name} {part}: {put:?}"));
                 }
             }

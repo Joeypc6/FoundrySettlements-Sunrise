@@ -105,6 +105,11 @@ pub(super) fn code_of(id: u32) -> u8 {
     SEEN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&id).copied())).unwrap_or(0)
 }
 
+#[cfg(test)]
+pub(super) fn show(id: u32, code: u8) {
+    SEEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id, code);
+}
+
 /// Client: limps a four-legged model the game posed itself.
 pub fn posed(event: &mut LivingModelPosedEvent<'_>) {
     let Some(living) = event.entity.living else { return };

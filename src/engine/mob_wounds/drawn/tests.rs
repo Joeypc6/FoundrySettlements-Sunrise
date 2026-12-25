@@ -756,7 +756,12 @@ fn renderers_of_other_mods_are_watched_and_ours_are_left_alone() {
     assert!(
         draws_itself("testmod:watched") && !draws_itself(ours) && !draws_itself("minecraft:arrow")
     );
-    assert!(!watch_renderers(&mut shelf, &mut |_| false));
+    // The game forgets what a failed listener registered.
+    assert!(!watch_renderers(&mut shelf, &mut |edits| {
+        edits.register("testmod:dropped".to_owned(), Arc::new(Strange(0)));
+        false
+    }));
+    assert!(!draws_itself("testmod:dropped"));
 }
 
 /// A missing method would panic in the other mod's renderer, in its name.
@@ -1146,6 +1151,15 @@ fn the_server_sends_the_wounds_of_every_mods_mobs() {
             },
             "leg_6",
         ),
+        // A tag names the plan whatever the size says; the marks bring its part names along.
+        (
+            "testmod:vulture",
+            Observed {
+                tagged: Some(crate::core::health::BIRD),
+                ..beast
+            },
+            "beak",
+        ),
         (
             "testmod:fish",
             Observed {
@@ -1200,4 +1214,214 @@ fn a_kind_forgotten_while_it_walks_is_learnt_standing() {
     let first = drawn(kind, &renderer, &state, &effects).boxes;
     *KNOWN.lock().unwrap() = None;
     assert_eq!(drawn(kind, &renderer, &state, &effects).boxes, first);
+}
+
+#[test]
+fn the_server_follows_only_what_lives_of_another_mods_kinds() {
+    assert!(followed("testmod:beast", || true) && !followed("testmod:cart", || false));
+    // The game's own kinds are a list, and nothing is asked of them.
+    assert!(followed("minecraft:cow", || panic!("asked")));
+    assert!(!followed("minecraft:arrow", || true));
+    assert!(!followed("foundry_settlements:colonist", || true));
+}
+
+/// Shows these wounds on a mob, as the server's message does.
+fn hurt(id: u32, wound: MobWound) {
+    let all = vec![MobWound { id, ..wound }];
+    *SEEN.lock().unwrap() = Some(received(MobWounds { all }));
+}
+
+#[test]
+fn each_effect_is_found_by_what_the_server_sent() {
+    let _alone = alone();
+    let _stages = lying_client::STAGES_IN_USE.lock();
+    let id = 0xFFFF_FE00;
+    let of = |state: &EntityRenderState| Effects::of(state, state.living.as_ref().unwrap());
+    let none = Effects::default();
+    let mut walks = state(id, 0.0, 1.0, [0.0, 0.5]);
+    let stands = state(id, 0.0, 1.0, [0.0; 2]);
+    assert_eq!(of(&walks), none);
+
+    let cut = wound("torso", false, 1);
+    hurt(id, cut.clone());
+    let wounds = Some(MobWound { id, ..cut });
+    assert_eq!(
+        of(&stands),
+        Effects {
+            wounds,
+            ..none.clone()
+        }
+    );
+    let mut dead = stands.clone();
+    dead.living.as_mut().unwrap().death_time = 3.0;
+    assert_eq!(of(&dead), none);
+    hurt(id, MobWound::default());
+    assert_eq!(of(&stands), none);
+
+    limp::show(id, 3);
+    assert_eq!(
+        of(&walks),
+        Effects {
+            limp: 3,
+            ..none.clone()
+        }
+    );
+    assert_eq!(of(&stands), none);
+    walks.living.as_mut().unwrap().walk_animation_pos = f32::NAN;
+    assert_eq!(of(&walks), none);
+
+    // Its own sleep is not ours to change; a body or a knocked out mob lies.
+    let mut sleeps = stands.clone();
+    sleeps.living.as_mut().unwrap().pose = Pose::Sleeping;
+    lying_client::clear();
+    assert_eq!(of(&sleeps), none);
+    let sent = |stage| {
+        lying_client::set_stages(&[crate::engine::animals::corpse::AnimalCorpseStage { id, stage }])
+    };
+    for (stage, bones) in [(0, false), (1, false), (2, true), (3, false)] {
+        sent(stage);
+        assert_eq!(
+            of(&sleeps),
+            Effects {
+                lying: true,
+                bones,
+                ..none.clone()
+            },
+            "{stage}"
+        );
+        assert_eq!(of(&stands).bones, bones, "{stage}");
+        assert!(!of(&stands).lying, "{stage}");
+    }
+    lying_client::clear();
+
+    action_poses::bite(id);
+    let mut bites = stands.clone();
+    bites.age = 10.0;
+    assert_eq!(of(&bites), none);
+    bites.age = 14.0;
+    assert!((of(&bites).lunge - 0.3).abs() < 1e-4);
+    bites.age = 18.0;
+    assert_eq!(of(&bites), none);
+}
+
+#[test]
+fn a_watched_renderer_shows_the_wounds_until_our_drawing_fails() {
+    let _alone = alone();
+    let (kind, id) = ("testmod:guarded", 0xFFFF_FE01);
+    let inner = Beast {
+        boxes: beast(),
+        legs: Vec::new(),
+        how: How::Cubes,
+    };
+    let watched = Watched {
+        kind: kind.to_owned(),
+        inner: Arc::new(inner),
+    };
+    let state = state(id, 30.0, 1.0, [0.0; 2]);
+    let shown = || {
+        let mut canvas = Canvas::new();
+        watched.submit(&state, &mut canvas).unwrap();
+        (canvas.boxes.len(), canvas.marks.len())
+    };
+    hurt(id, wound("torso", false, 1));
+    assert!(shown().0 == 8 && shown().1 > 0);
+    let failed = guarded(kind, || {
+        let _held = KNOWN.lock();
+        panic!("ours");
+    });
+    assert!(failed.is_err() && has_failed(kind) && !has_failed("testmod:other"));
+    // Other kinds keep their effects, and this one its own look.
+    assert!(!KNOWN.is_poisoned());
+    assert_eq!(shown(), (8, 0));
+    super::super::register_layers(&mut Layers::default());
+    assert!(shown().1 > 0);
+}
+
+/// Turns by the yaw of the entity, as the example of the game's own guide does.
+struct ByYaw(Beast);
+
+impl EntityRenderer for ByYaw {
+    fn submit(
+        &self,
+        entity: &EntityRenderState,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Result<(), String> {
+        let mut state = entity.clone();
+        state.living.as_mut().ok_or("no mob")?.body_rot = entity.yaw;
+        self.0.submit(&state, draw)
+    }
+}
+
+#[test]
+fn a_mob_first_seen_turning_is_learnt_facing_ahead() {
+    let _alone = alone();
+    let boxes = beast();
+    let renderer = ByYaw(Beast {
+        boxes: boxes.clone(),
+        legs: Vec::new(),
+        how: How::Cubes,
+    });
+    let mut state = state(12, 0.0, 1.0, [0.0; 2]);
+    state.yaw = 90.0;
+    let leg = Build::new(&boxes)
+        .unwrap()
+        .host(&boxes, "front_left_leg")
+        .solid;
+    let effects = Effects {
+        wounds: Some(wound("front_left_leg", false, 2)),
+        ..Effects::default()
+    };
+    let canvas = drawn("testmod:by_yaw", &renderer, &state, &effects);
+    assert!(!canvas.marks.is_empty());
+    for p in canvas.marks.iter().flat_map(|(_, p)| p) {
+        assert!(outside(&canvas.boxes[leg], *p) < 0.2);
+    }
+}
+
+/// Draws nothing until its model is there.
+struct Late(AtomicBool, Beast);
+
+impl EntityRenderer for Late {
+    fn submit(
+        &self,
+        entity: &EntityRenderState,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Result<(), String> {
+        if self.0.load(Ordering::Relaxed) {
+            self.1.submit(entity, draw)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn a_renderer_that_draws_nothing_at_first_is_learnt_when_it_does() {
+    let _alone = alone();
+    let kind = "testmod:late";
+    let late = Late(
+        AtomicBool::new(false),
+        Beast {
+            boxes: biped(),
+            legs: Vec::new(),
+            how: How::Cubes,
+        },
+    );
+    let state = state(13, 0.0, 1.0, [0.0; 2]);
+    let effects = Effects {
+        bones: true,
+        ..Effects::default()
+    };
+    let known = || {
+        RESTS
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|m| m.get(&(kind.to_owned(), false)).copied())
+    };
+    assert!(!drawn(kind, &late, &state, &effects).marks.is_empty());
+    assert!(known().is_none());
+    late.0.store(true, Ordering::Relaxed);
+    drawn(kind, &late, &state, &effects);
+    assert!(known().is_some_and(|rest| rest.biped && rest.size.is_some()));
 }

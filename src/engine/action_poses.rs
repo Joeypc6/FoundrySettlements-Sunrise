@@ -324,6 +324,11 @@ pub(super) fn lunging(id: u32, age: f32) -> Option<f32> {
     seen(&LUNGED, id, age).and_then(|(ticks, _)| lunge(ticks)).map(|(forward, _)| forward)
 }
 
+#[cfg(test)]
+pub(super) fn bite(id: u32) {
+    remember(&LUNGED, id, 0.0);
+}
+
 /// Client: the lunge of a biter drawn by the game's own model (wolf, zombie...).
 pub fn posed(event: &mut LivingModelPosedEvent<'_>) {
     let Some((forward, pitch)) = seen(&LUNGED, event.entity.id, event.entity.age).and_then(|(ticks, _)| lunge(ticks)) else { return };

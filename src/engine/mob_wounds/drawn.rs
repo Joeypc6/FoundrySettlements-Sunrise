@@ -17,6 +17,8 @@ static BAKED: Mutex<Option<HashMap<String, Option<Baked>>>> = Mutex::new(None);
 static WANTED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// The kinds whose renderer is a mod's.
 static DRAWN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// The kinds whose effects panicked, which are drawn without them until the next resource load.
+static FAILED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// By kind, young or old, and the number of its boxes.
 static KNOWN: Mutex<Option<HashMap<(String, bool, usize), Known>>> = Mutex::new(None);
 static RESTS: Mutex<Option<HashMap<(String, bool), Rest>>> = Mutex::new(None);
@@ -404,6 +406,7 @@ pub(super) fn register_layers(layers: &mut dyn EntityLayers) {
     forget(&WANTED);
     forget(&KNOWN);
     forget(&RESTS);
+    forget(&FAILED);
     // What a mod's renderer draws is marked as it is drawn: a layer is given no model there.
     let kinds: Vec<String> = layers
         .entity_types()
@@ -1076,6 +1079,8 @@ impl Steps {
 fn at_rest(entity: &EntityRenderState) -> EntityRenderState {
     let mut state = entity.clone();
     if let Some(living) = &mut state.living {
+        // Some renderers turn by the yaw, which runs ahead of the body.
+        (state.yaw, state.pitch) = (living.body_rot, 0.0);
         (living.y_rot, living.x_rot, living.death_time) = (0.0, 0.0, 0.0);
         (living.walk_animation_pos, living.walk_animation_speed) = (0.0, 0.0);
         (living.has_red_overlay, living.is_upside_down) = (false, false);
@@ -1132,8 +1137,16 @@ impl Subject<'_> {
         {
             return rest;
         }
+        self.learn_rest(draw)
+    }
+
+    fn learn_rest(&self, draw: &mut dyn BlockEntityDrawContext) -> Rest {
         let rest = self.learn(&at_rest(self.entity), draw);
-        insert(&RESTS, CACHE, key, rest);
+        // A renderer may draw nothing until its model is there.
+        if rest.size.is_some() {
+            let key = (self.kind.to_owned(), self.living.is_baby);
+            insert(&RESTS, CACHE, key, rest);
+        }
         rest
     }
 
@@ -1155,8 +1168,7 @@ impl Subject<'_> {
             return None;
         }
         if new(&key) {
-            let rest = self.learn(&at_rest(self.entity), draw);
-            insert(&RESTS, CACHE, (key.0.clone(), key.1), rest);
+            self.learn_rest(draw);
         }
         // It draws another number of boxes than at rest.
         if new(&key) {
@@ -1190,7 +1202,9 @@ impl Effects {
                 wounds_of(id).filter(|w| !w.marks.is_empty())
             },
             limp: if walks { limp::code_of(id) } else { 0 },
-            lying: matches!(living.pose, Pose::Sleeping) && living.bed_orientation.is_none(),
+            lying: matches!(living.pose, Pose::Sleeping)
+                && living.bed_orientation.is_none()
+                && lying_client::is_down(id),
             bones: lying_client::corpse_stage(id) == Some(2),
             lunge: action_poses::lunging(id, entity.age).unwrap_or(0.0),
         }
@@ -1345,7 +1359,7 @@ impl EntityRenderer for Watched {
             return self.inner.submit(entity, draw);
         };
         let effects = Effects::of(entity, living);
-        if effects == Effects::default() {
+        if effects == Effects::default() || has_failed(&self.kind) {
             return self.inner.submit(entity, draw);
         }
         let scale = if living.scale.is_finite() {
@@ -1353,33 +1367,52 @@ impl EntityRenderer for Watched {
         } else {
             1.0
         };
-        submit_with(
-            &Subject {
-                kind: &self.kind,
-                inner: &*self.inner,
-                entity,
-                living,
-                scale,
-            },
-            &effects,
-            draw,
-        )
+        let mob = Subject {
+            kind: &self.kind,
+            inner: &*self.inner,
+            entity,
+            living,
+            scale,
+        };
+        guarded(&self.kind, || submit_with(&mob, &effects, draw))
     }
 }
 
-struct Watcher<'a>(&'a mut dyn EntityRenderers);
+fn has_failed(kind: &str) -> bool {
+    FAILED
+        .lock()
+        .is_ok_and(|g| g.as_ref().is_some_and(|k| k.contains(kind)))
+}
+
+/// Runs our drawing; a panic in it ends the effects on the kind and not the renderer, whose mod would be blamed.
+fn guarded(kind: &str, draw: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(draw)).unwrap_or_else(|_| {
+        // What it was changing may be half done.
+        KNOWN.clear_poison();
+        forget(&KNOWN);
+        if let Ok(mut failed) = FAILED.lock() {
+            failed
+                .get_or_insert_with(HashSet::new)
+                .insert(kind.to_owned());
+        }
+        log::error!("foundry: drawing the effects on {kind} panicked; it is drawn without them");
+        Err("Foundry's effects on it panicked".to_owned())
+    })
+}
+
+/// Wraps the renderers one mod registers, and keeps their kinds.
+struct Watcher<'a> {
+    edits: &'a mut dyn EntityRenderers,
+    kinds: Vec<String>,
+}
 
 impl EntityRenderers for Watcher<'_> {
     fn register(&mut self, entity_type: String, renderer: Arc<dyn EntityRenderer>) {
         if !draws(&entity_type) {
-            return self.0.register(entity_type, renderer);
+            return self.edits.register(entity_type, renderer);
         }
-        if let Ok(mut guard) = DRAWN.lock() {
-            guard
-                .get_or_insert_with(HashSet::new)
-                .insert(entity_type.clone());
-        }
-        self.0.register(
+        self.kinds.push(entity_type.clone());
+        self.edits.register(
             entity_type.clone(),
             Arc::new(Watched {
                 kind: entity_type,
@@ -1394,7 +1427,18 @@ pub fn watch_renderers(
     edits: &mut dyn EntityRenderers,
     listen: &mut dyn FnMut(&mut dyn EntityRenderers) -> bool,
 ) -> bool {
-    listen(&mut Watcher(edits))
+    let mut watcher = Watcher {
+        edits,
+        kinds: Vec::new(),
+    };
+    let kept = listen(&mut watcher);
+    // The game drops all a mod registered when its listener fails.
+    if kept {
+        if let Ok(mut guard) = DRAWN.lock() {
+            guard.get_or_insert_with(HashSet::new).extend(watcher.kinds);
+        }
+    }
+    kept
 }
 
 /// Whether a mod's renderer draws the kind and we watch it.
