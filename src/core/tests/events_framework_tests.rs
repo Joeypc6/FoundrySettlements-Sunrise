@@ -1382,6 +1382,25 @@ fn each_narrator_style_paces_the_scheduler_differently() {
 }
 
 #[test]
+fn a_due_event_fires_at_the_next_pass_and_waits_the_narrators_gap() {
+    let mut camp = test_camp(5);
+    camp.rt.rules.events_threat_big = false;
+    let mut world = EventMockWorld::default();
+    camp.trade.events.next_at = 40 * DAY;
+    for k in 0..20 {
+        let now = 100 + k;
+        world.time = now;
+        camp.event_due_now(now);
+        camp.events_step(&mut world, now);
+        if camp.trade.events.count > 0 {
+            assert_eq!(camp.trade.events.next_at - now, 2 * DAY);
+            return;
+        }
+    }
+    panic!("no event was scheduled");
+}
+
+#[test]
 fn a_recent_big_threat_slows_the_rising_scheduler() {
     let mut camp = test_camp(5);
     camp.rt.rules.events_narrator = "rising".into();

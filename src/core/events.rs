@@ -719,6 +719,11 @@ impl Camp {
             .map(|def| PlannedEvent { id: def.id.clone(), at, deferred: false });
     }
 
+    /// Test aid (`/foundry debug event due`): the schedule rolls at the next pass, as if its time had come.
+    pub fn event_due_now(&mut self, now: u64) {
+        self.trade.events.next_at = now.max(1);
+    }
+
     /// The random events: forced ones, then the schedule.
     pub(crate) fn events_step(&mut self, w: &mut dyn World, now: u64) {
         self.trade.events.last_tick = now;
