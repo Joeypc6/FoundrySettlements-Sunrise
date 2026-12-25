@@ -337,7 +337,7 @@ if ($part -eq '3') {
         # A colonist's own body starts marked "Don't strip"; the player unticks it in the body's window.
         if ((Say 'foundry corpses') -notmatch "$victim \([^)]*\) at (-?\d+) (-?\d+) (-?\d+)") { throw "No body for $victim" }
         $body = @([int] $Matches[1], [int] $Matches[2], [int] $Matches[3])
-        Cmd 'clear @s' | Out-Null
+        try { Cmd 'clear @s' | Out-Null } catch { }
         Go ($body[0] + 0.5) $body[1] ($body[2] - 1.5) 0 45
         Ctl interact $body[0] $body[1] $body[2] up | Out-Null
         Ctl wait 20 | Out-Null
