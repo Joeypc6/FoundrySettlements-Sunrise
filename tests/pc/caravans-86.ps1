@@ -175,14 +175,14 @@ if ($part -eq '1') {
         Note "known settlements in the save: $(Json $camp.known)"
         $checks['trade a settlement of this world is known'] = $market -and @($camp.known).Count -ge 1
         if (-not $market) { throw 'no settlement would trade' }
-        Put-Stock '3 100 3' @('foundry_settlements:silver 64', 'foundry_settlements:silver 64', 'minecraft:bread 32')
+        Put-Stock '3 100 3' (@('foundry_settlements:silver 64') * 4 + 'minecraft:bread 32')
         Say 'foundry expedition market 1' | Out-Null
         $offers = Say 'foundry expedition offers 1'
         if ($offers -notmatch '([a-z_0-9]+:[a-z_0-9/]+) x(\d+): (\d+) silver') { throw "no ware offered: $offers" }
         $item = $Matches[1]; $lot = [int] $Matches[2]; $price = [int] $Matches[3]
         Note "buying $lot of $item at $price silver"
         Say "foundry expedition buy $item $lot" | Out-Null
-        Say 'foundry expedition silver 128' | Out-Null
+        Say 'foundry expedition silver 256' | Out-Null
         foreach ($n in $names[0..1]) { Say "foundry expedition join $n" | Out-Null }
         function Chest { (Cmd 'data get block 3 100 3 Items').chat -join ' ' }
         $had = Chest
@@ -204,7 +204,7 @@ if ($part -eq '1') {
             Try-Cmd "fill $x0 100 $z0 $x1 106 $z1 minecraft:air"
             Try-Cmd "fill $x0 99 $z0 $x1 99 $z1 minecraft:grass_block"
             # The box takes the stockpile chest with it.
-            Put-Stock '3 100 3' @('foundry_settlements:silver 64', 'foundry_settlements:silver 64', 'minecraft:bread 32')
+            Put-Stock '3 100 3' (@('foundry_settlements:silver 64') * 4 + 'minecraft:bread 32')
             Go 0.5 100 -6.5 0 25
             $left = Wait-Until { (Ours) -le 3 } 2400 40
             Note "after levelling: gone $left; $(Trip-Text (Last-Trip (Read-Camp)))"
