@@ -272,6 +272,7 @@ fn a_paused_bill_keeps_the_cook_from_making_the_item_unasked() {
     camp.plan(&m);
     assert!(cooks(&camp));
     let id = bill(&mut camp, &m, Bench::Cook, STEAK, until(5, 2));
+    camp.plan(&m);
     assert!(jobs(&mut camp, &m).is_empty() && !cooks(&camp));
     camp.bills.get_mut(id).unwrap().suspended = true;
     camp.plan(&m);
@@ -350,6 +351,47 @@ fn a_full_stockpile_stops_a_bill_before_anything_is_made() {
     m.full.push(STOCK);
     run(&mut camp, &mut m, 8_000, |_, _| false);
     assert_eq!(total(&m, STEAK) + m.eaten, 8, "{:?}", m.cargo);
+}
+
+#[test]
+fn a_chest_kept_from_the_colony_is_no_room_for_a_product() {
+    let mut m = Mock::default();
+    sticks(&mut m);
+    let mut camp = shop(1, Work::Craft, &mut m);
+    stocked(&mut m, &[(OAK, 8)]);
+    let id = bill(&mut camp, &m, Bench::Craft, STICK, BillMode::DoForever);
+    let kept: Pos = [9, 64, 9];
+    m.containers.insert(kept, Counts::new());
+    put(&mut m, kept, "minecraft:chest");
+    m.full.push(STOCK);
+    camp.plan(&m);
+    assert!(camp.rt.stockpiles.contains(&kept));
+    assert_eq!(jobs(&mut camp, &m), [id]);
+    camp.colony_chests.toggle_keep_out(kept);
+    assert!(jobs(&mut camp, &m).is_empty());
+    assert_eq!(holds(&camp, id), Reason::NoStorageSpace.line().to_string());
+}
+
+#[test]
+fn a_bill_never_counted_holds_nothing_back() {
+    let mut m = Mock::default();
+    m.time = 10_000;
+    let mut camp = shop(1, Work::Cook, &mut m);
+    camp.meal_target = 50;
+    stocked(&mut m, &[(BEEF, 9), ("minecraft:coal", 9)]);
+    camp.plan(&m);
+    let id = bill(&mut camp, &m, Bench::Cook, STEAK, until(10, 2));
+    camp.rt.stockpiles = vec![STOCK, [99, 64, 99]];
+    let mut board = Vec::new();
+    camp.plan_bills(&m, &mut board);
+    assert!(board.is_empty());
+    assert_eq!(holds(&camp, id), Reason::Unloaded.line().to_string());
+    assert_eq!(camp.bill_standing(STEAK), None);
+    camp.plan_cooking(&m, &mut board);
+    assert!(board.iter().any(|j| matches!(j.key, JobKey::CookLoad { .. })));
+    camp.rt.stockpiles = vec![STOCK];
+    camp.plan_bills(&m, &mut Vec::new());
+    assert_eq!(camp.bill_standing(STEAK), Some(crate::core::bills::Standing::Worked));
 }
 
 #[test]

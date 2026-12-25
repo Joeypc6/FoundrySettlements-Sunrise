@@ -649,10 +649,12 @@ impl Camp {
         if bill.suspended || bill.mode == BillMode::DoXTimes(0) {
             return None;
         }
-        if let BillMode::DoUntilCount { target, is_paused, .. } = bill.mode
-            && (is_paused || self.bill_stock_of(bill.output()).is_some_and(|n| n >= target))
-        {
-            return Some(Standing::Satisfied);
+        if let BillMode::DoUntilCount { target, is_paused, .. } = bill.mode {
+            // Not counted yet: nobody works it, so it holds nothing back either.
+            let counted = self.bill_stock_of(bill.output());
+            if is_paused || counted? >= target {
+                return Some(Standing::Satisfied);
+            }
         }
         let key = JobKey::Bill { bill: bill.id, work: bill.bench.work() };
         if self.rt.claims.contains_key(&key) {
@@ -767,7 +769,7 @@ impl Camp {
     /// The nearest stockpile to `at` that takes another `item`.
     fn bill_stockpile(&self, w: &dyn World, item: &str, at: Pos) -> Option<Pos> {
         let mut all = self.rt.stockpiles.clone();
-        all.retain(|p| self.accepts(*p, item) && self.reachable(*p) && !self.rt.no_room.contains_key(&(*p, item.to_owned())));
+        all.retain(|p| self.accepts(*p, item) && self.reachable(*p) && (!w.is_colony_storage(*p) || self.may_use_colony_chest(w, *p)) && !self.rt.no_room.contains_key(&(*p, item.to_owned())));
         all.sort_by_key(|p| manhattan(*p, at));
         all.into_iter().find(|p| w.has_room(*p, item))
     }
@@ -802,6 +804,8 @@ impl Camp {
                 b.observe(*n);
             }
         }
+        let uncounted = self.bills.list.iter().filter(|b| b.counts_stock() && self.bill_stock_of(b.output()).is_none());
+        self.rt.bill_holds = uncounted.map(|b| (b.id, Hold::Waiting(Reason::Unloaded))).collect();
         let open: Vec<ProductionBill> = self
             .bills
             .list
