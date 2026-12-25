@@ -282,6 +282,9 @@ impl Solid {
 
     /// How much of the smaller of two boxes lies in the other one.
     fn shared(&self, other: &Solid) -> f32 {
+        if !self.sunk(other, 0.0) {
+            return 0.0;
+        }
         const STEPS: [f32; 5] = [-0.8, -0.4, 0.0, 0.4, 0.8];
         let (small, large) = if self.volume() < other.volume() {
             (self, other)
@@ -405,11 +408,29 @@ pub(super) struct Stack {
     pub round: Vec<usize>,
 }
 
+/// What a box is wanted for, whatever the build takes it for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Role {
+    Trunk,
+    Head,
+    Other,
+}
+
 /// How deep a box must lie in another one to count, in blocks.
 const SUNK: f32 = 0.2 / 16.0;
 /// Of thinner boxes, such as a crest, no part is made.
 const SLIGHT: f32 = 0.25 / 16.0;
 const MOST_NESTED: usize = 12;
+
+/// Whether two boxes stand the same way, whichever of their sides are which.
+pub(super) fn aligned(a: &Solid, b: &Solid) -> bool {
+    a.axes.iter().all(|x| {
+        b.axes.iter().all(|y| {
+            let by = dot(*x, *y).abs();
+            by < 1e-3 || by > 1.0 - 1e-3
+        })
+    })
+}
 
 /// Whether a box lies on the middle line of a body `wide` blocks to either side.
 fn centred(s: &Solid, wide: f32) -> bool {
@@ -601,7 +622,7 @@ impl Build {
     }
 
     /// What the part on the box `host` is made of; `None` when no other box reaches into that one.
-    pub fn stack(&self, solids: &[Solid], host: usize, trunk: bool) -> Option<Stack> {
+    pub fn stack(&self, solids: &[Solid], host: usize, role: Role) -> Option<Stack> {
         let own = solids.get(host)?;
         let all = || (0..solids.len().min(MAX_BOXES)).filter(|&i| i != host);
         if !all().any(|i| solids[i].sunk(own, SUNK)) {
@@ -612,16 +633,36 @@ impl Build {
             part.and_then(|p| solids.get(p))
                 .map_or(0.0, |p| p.shared(&solids[i]))
         };
-        let of_head = |i: usize| to(i, self.head) > to(i, Some(self.body));
         // One of a stack may have been taken for these.
         let between = |i: usize| is(i, self.neck) || is(i, self.tail) || is(i, self.thorax);
         let least = |i: usize| if between(i) { 0.5 } else { 0.3 };
-        let part_of = |part: usize| between(host) && to(host, Some(part)) >= least(host);
-        let trunk = trunk || host == self.body || part_of(self.body) && !of_head(host);
-        let skull = !trunk
-            && self
-                .head
-                .is_some_and(|h| h == host || part_of(h) && of_head(host));
+        let (body, skull) = (Some(self.body), self.head);
+        let [in_body, in_head] = [body, skull].map(|part| to(host, part));
+        let role = match role {
+            Role::Other if host == self.body => Role::Trunk,
+            Role::Other if skull == Some(host) => Role::Head,
+            Role::Other if between(host) && in_body.max(in_head) >= least(host) => {
+                if in_head > in_body {
+                    Role::Head
+                } else {
+                    Role::Trunk
+                }
+            }
+            role => role,
+        };
+        // A named part may be another box of its stack than the one the build found.
+        let trunk = role == Role::Trunk;
+        let body = if trunk && skull != Some(host) {
+            host
+        } else {
+            self.body
+        };
+        let head = if role == Role::Head {
+            Some(host)
+        } else {
+            skull
+        };
+        let of_head = |i: usize| to(i, head) > to(i, Some(body));
         let leg_of = |i: usize| self.legs.iter().position(|l| l.boxes.contains(&i));
         let leg = leg_of(host);
         let middle = centred(own, 0.0);
@@ -640,17 +681,17 @@ impl Build {
             same && leg_of(i).is_none() && !self.arms.contains(&Some(i)) && !slight(i)
         };
         let joined = |i: usize, at: usize| {
-            let shared = solids[i].shared(&solids[at]);
+            let shared = || solids[i].shared(&solids[at]);
             if leg.is_some() {
-                return leg_of(i) == leg && shared >= 0.3 && level(&solids[i], &solids[at], 1);
+                return leg_of(i) == leg && level(&solids[i], &solids[at], 1) && shared() >= 0.3;
             }
-            if !beside(i) || is(i, self.snout) || shared < least(i) {
+            if !beside(i) || is(i, self.snout) || shared() < least(i) {
                 return false;
             }
             if trunk {
-                !is(i, self.head) && !of_head(i)
-            } else if skull {
-                i != self.body && of_head(i)
+                !is(i, head) && !of_head(i)
+            } else if role == Role::Head {
+                i != body && of_head(i)
             } else {
                 i != self.body
                     && !is(i, self.head)
@@ -678,15 +719,10 @@ impl Build {
             if leg.is_some() {
                 return leg_of(i) == leg;
             }
-            let named = is(i, self.head) || is(i, self.snout) || i == self.body || between(i);
+            let named = is(i, head) || is(i, self.snout) || i == body || between(i);
             let near = || boxes.iter().any(|&b| solids[i].sunk(&solids[b], SUNK));
-            let ours = if trunk {
-                !of_head(i)
-            } else {
-                skull && of_head(i)
-            };
             let thorax = trunk && is(i, self.thorax);
-            (!named || thorax) && ours && beside(i) && near()
+            (!named || thorax) && role != Role::Other && beside(i) && near() && of_head(i) != trunk
         }));
         Some(Stack { boxes, round })
     }
@@ -913,7 +949,7 @@ pub(super) mod tests {
         for all in [beast(), biped(), bird(), crawler()] {
             let build = Build::new(&all).unwrap();
             for host in 0..all.len() {
-                assert_eq!(build.stack(&all, host, false), None, "{host}");
+                assert_eq!(build.stack(&all, host, Role::Other), None, "{host}");
             }
         }
         let mut all = beast();
@@ -928,16 +964,16 @@ pub(super) mod tests {
             solid([-0.1, 20.0, -9.0], [0.2, 6.0, 18.0]),
         ]);
         let build = Build::new(&all).unwrap();
-        let of = |part: &str, trunk: bool| {
+        let of = |part: &str, role: Role| {
             let mut found = build
-                .stack(&all, build.host(&all, part).solid, trunk)
+                .stack(&all, build.host(&all, part).solid, role)
                 .unwrap()
                 .boxes;
             found.sort_unstable();
             found
         };
-        assert_eq!(of("torso", true), [0, 8, 9]);
-        assert_eq!(of("head", false), [1, 10, 11]);
+        assert_eq!(of("torso", Role::Trunk), [0, 8, 9]);
+        assert_eq!(of("head", Role::Other), [1, 10, 11]);
     }
 
     #[test]
