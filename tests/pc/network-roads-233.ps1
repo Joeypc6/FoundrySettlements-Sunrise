@@ -4,18 +4,6 @@
 $missingLine = 'The builders need infrastructure cable to wire the roads.'
 function Cable-At($cell) { Passes "execute if block $($cell[0]) $($cell[1]) $($cell[2]) $cable" }
 function Block-Name([int] $x, [int] $y, [int] $z) { "$((Ctl block $x $y $z | ConvertFrom-Json).block)" }
-# How many of `item` the drive's cell holds, from the key and amount lists in the cell's data.
-function In-Net([string] $item) {
-    $data = (Cmd "data get block $($drive -join ' ')").chat -join ' '
-    if (-not $data.Contains('ae2:item_storage_cell_1k')) { throw "No cell in the drive: $data" }
-    if (-not $data.Contains("$item|")) { return 0 }
-    if ($data -notmatch 'a: \[L; ([^\]]*)\]') { throw "No amounts: $data" }
-    $amounts = @($Matches[1] -split ',' | ForEach-Object { [long] ($_ -replace '[^0-9]') })
-    if ($data -notmatch 'k: \[([^\]]*)\]') { throw "No keys: $data" }
-    $keys = @([regex]::Matches($Matches[1], '"([^"|]+)\|') | ForEach-Object { $_.Groups[1].Value })
-    $i = [array]::IndexOf($keys, $item)
-    if ($i -lt 0) { 0 } else { [int] $amounts[$i] }
-}
 function Held-By-Player([string] $item) {
     $data = (Cmd 'data get entity @s Inventory').chat -join ' '
     $sum = 0

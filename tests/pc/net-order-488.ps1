@@ -190,7 +190,8 @@ if ($part -eq 'order') {
         $joined = Sprint-Until { Keep-Fed; $node = Node-Of $hub; $node -match '/true$' -and (Node-Of $spoke) -eq $node } 20000
         Note "joined the hub grid: $joined, at most $((Game-Time) - $from) game ticks after power"
         Put-In $hub 'minecraft:cobblestone' 7 '124-488-hub-insert'
-        $stored = (In-Cell) -eq 7
+        # The network also holds what the builder dug, so read the cell's own count of cobblestone.
+        $stored = (In-Net 'minecraft:cobblestone') -eq 7
         $checks['488-3 the new terminal is on the hub grid and shows the hub stock'] = $stored -and (On-Hub-Grid $spoke) -and ((Shows-Seven $spoke '125-488-lumber-seven') -or (Shows-Seven $spoke '125-488-lumber-seven'))
     } catch { Note "group 488-3 stopped: $_" }
 }

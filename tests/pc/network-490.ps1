@@ -80,6 +80,18 @@ function In-Cell {
     if (-not $data.Contains('ae2:item_storage_cell_1k')) { throw "No cell in the drive: $data" }
     if ($data.Contains('minecraft:cobblestone|0|0|') -and $data -match '\[L; (\d+)L\]') { [int] $Matches[1] } else { 0 }
 }
+# How many of `item` the drive's cell holds, from the key and amount lists in the cell's data.
+function In-Net([string] $item) {
+    $data = (Cmd "data get block $($drive -join ' ')").chat -join ' '
+    if (-not $data.Contains('ae2:item_storage_cell_1k')) { throw "No cell in the drive: $data" }
+    if (-not $data.Contains("$item|")) { return 0 }
+    if ($data -notmatch 'a: \[L; ([^\]]*)\]') { throw "No amounts: $data" }
+    $amounts = @($Matches[1] -split ',' | ForEach-Object { [long] ($_ -replace '[^0-9]') })
+    if ($data -notmatch 'k: \[([^\]]*)\]') { throw "No keys: $data" }
+    $keys = @([regex]::Matches($Matches[1], '"([^"|]+)\|') | ForEach-Object { $_.Groups[1].Value })
+    $i = [array]::IndexOf($keys, $item)
+    if ($i -lt 0) { 0 } else { [int] $amounts[$i] }
+}
 function Cobble-On-Player {
     $data = (Cmd 'data get entity @s Inventory').chat -join ' '
     if ($data -notmatch 'Inventory|has the following entity data') { throw "No inventory reading: $data" }
