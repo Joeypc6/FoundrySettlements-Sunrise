@@ -53,6 +53,9 @@ pub struct Fortress {
     pub waves: Vec<(Pos, u32)>,
     #[serde(default)]
     pub next_wave: u64,
+    /// The core is gone and the colony has been told.
+    #[serde(default)]
+    pub dark: bool,
 }
 
 impl Fortress {
@@ -63,6 +66,7 @@ impl Fortress {
             next_shot: 0,
             waves: Vec::new(),
             next_wave: 0,
+            dark: false,
         }
     }
 
@@ -196,12 +200,12 @@ impl Camp {
         let Some(fortress) = self.trade.events.fortress.as_mut() else {
             return;
         };
-        let powered = has_block(w, &fortress.parts, CORE);
         fortress.parts.retain(|&p| {
             w.block(p) == BlockView::Unloaded
                 || w.block_id(p).is_some_and(|id| PARTS.contains(&id.as_str()))
         });
-        if powered && !has_block(w, &fortress.parts, CORE) && !fortress.parts.is_empty() {
+        if !fortress.dark && !fortress.parts.is_empty() && !has_block(w, &fortress.parts, CORE) {
+            fortress.dark = true;
             self.rt.jail.notes.push(line!(
                 "message.foundry_settlements.field_fortress_unpowered",
                 "The field fortress has lost power."
@@ -359,6 +363,6 @@ mod tests {
         let fields = saved.as_object_mut().unwrap();
         fields.retain(|k, _| k == "faction" || k == "parts");
         let old: Fortress = serde_json::from_value(saved).unwrap();
-        assert!(old.waves.is_empty() && old.next_shot == 0 && old.next_wave == 0);
+        assert!(old.waves.is_empty() && old.next_shot == 0 && old.next_wave == 0 && !old.dark);
     }
 }

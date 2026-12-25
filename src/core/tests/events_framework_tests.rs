@@ -1617,6 +1617,9 @@ fn field_fortress_fights_back_until_its_core_is_broken() {
     camp.events_step(&mut world, 2000);
     assert_eq!(world.turret_shots, 1);
     assert_eq!(world.crew.len() + world.spawned_mobs.len(), 1);
+    camp.events_step(&mut world, 2100);
+    let told = camp.rt.jail.notes.iter().filter(|l| l.key == "message.foundry_settlements.field_fortress_unpowered").count();
+    assert_eq!(told, 1, "the lost power letter is sent once");
 }
 
 #[test]
