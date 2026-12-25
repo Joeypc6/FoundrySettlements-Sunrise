@@ -15,6 +15,7 @@ function At-Text($p) { "$($p[0]) $($p[1]) $($p[2])" }
 function Hives($camp) { @(@($camp.infest_sites) | Where-Object { $_.kind -match 'hive' }) }
 function Jelly { Count-Entity '@e[type=item,nbt={Item:{id:"foundry_settlements:hive_jelly"}}]' }
 function Insects { Count-Entity '@e[tag=foundry.hive]' }
+function Widgets($pattern) { @((Ctl ui | ConvertFrom-Json).widgets | Where-Object { $_.label -match $pattern }) }
 # Stand inside the room, four blocks from the hive towards the room's middle, and look at it. No barrier: the floor is stone.
 function Face-Hive($p, [double] $back = 4) {
     $hx = $p[0] + 0.5; $hz = $p[2] + 0.5
@@ -69,15 +70,31 @@ if ($part -eq '1') {
         Note "block data: $((Cmd "data get block $(At-Text $p)").chat -join ' ')"
     }
 
-    Event-Block 'window' @('the Infestation page opens from the town hall') {
+    Event-Block 'window' @('the Infestation page opens from the town hall', 'its Clear button marks the hive') {
         Go 0.5 100 -6.5 0 25
-        Say 'foundry hall' | Out-Null
-        Ctl wait 20 | Out-Null
-        Say 'foundry debug press Infestation' | Out-Null
-        Ctl wait 20 | Out-Null
-        $checks['window the Infestation page opens from the town hall'] = (Ctl screen | ConvertFrom-Json).screen -eq 'container'
+        Open-Window 'foundry hall'
+        # The strip's icons are not in `Ctl ui`; they are 17 GUI pixels apart, so try them from the bottom up.
+        $clear = @()
+        foreach ($y in 297, 280, 263, 246, 229) {
+            Ctl click-at 125 $y | Out-Null
+            Ctl wait 30 | Out-Null
+            if ((Screen-Name) -eq 'playing') { break }
+            $clear = @(Widgets '^Clear$')
+            if ($clear.Count) { break }
+        }
         Evidence-Shot '1-infestation-page'
-        try { Ctl close | Out-Null } catch { Note "close: $_" }
+        $checks['window the Infestation page opens from the town hall'] = $clear.Count -ge 1
+        if ($clear.Count) {
+            Ctl click $clear[0].id | Out-Null
+            Ctl wait 40 | Out-Null
+            Evidence-Shot '1-infestation-page-marked'
+            $marked = @((Read-Camp).infest_sites)[0]
+            Note "after Clear: clear $($marked.clear), left $($marked.left)"
+            $checks['window its Clear button marks the hive'] = $marked.clear -eq $true
+            $leave = @(Widgets '^Leave$')
+            if ($leave.Count) { Ctl click $leave[0].id | Out-Null; Ctl wait 20 | Out-Null }
+        }
+        Close-Windows
     }
 
     if ($mods -contains 'frontier') {
@@ -108,7 +125,7 @@ if ($part -eq '1') {
         Face-Hive $p 3
         Ctl wait 20 | Out-Null
         Evidence-Shot '1-jelly'
-        $before = (Hives (Read-Camp)).Count
+        $before = @(Hives (Read-Camp)).Count
         Go 33.5 100 0.5 -90 10
         Say 'foundry infest age 48000' | Out-Null
         Ctl wait 100 | Out-Null
@@ -123,7 +140,7 @@ if ($part -eq '1') {
 
     if ($mods -contains 'jade') {
         Event-Block 'jade' @('the hive is shown') {
-            $p = @((Hives (Read-Camp))[0].pos)
+            $p = @(@(Hives (Read-Camp))[0].pos)
             Face-Hive $p 3
             Ctl wait 40 | Out-Null
             $seen = (Ctl looking-at | ConvertFrom-Json)
@@ -151,9 +168,10 @@ if ($part -eq '1') {
         if (-not $hives.Count) { throw 'no hive site' }
         $p = @($hives[0].pos)
         Try-Cmd 'kill @e[type=item]'
-        Ctl wait 100 | Out-Null
-        $jobs = "$(Say 'foundry jobs') $(Say "foundry info $($names[0])")"
-        $checks['clearing one guard is not enough'] = $jobs -match 'Needs 2 guards' -and (Is-Block (At-Text $p) 'foundry_settlements:hive')
+        # The guard fights off the insects first, then takes the job and waits for a second.
+        $waits = Wait-Until { ((Cmd "foundry info $($names[0])").chat -join ' ') -match 'Needs 2 guards' } 1600 40
+        Note (Say "foundry info $($names[0])")
+        $checks['clearing one guard is not enough'] = $waits -and (Is-Block (At-Text $p) 'foundry_settlements:hive')
         Say "foundry hire $($names[1]) guard" | Out-Null
         Arm $names[1]
         Note (Say 'foundry infest')
