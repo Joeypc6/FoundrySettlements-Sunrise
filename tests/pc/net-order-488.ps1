@@ -98,6 +98,20 @@ function Order-Row([int] $id) {
     }
     $null
 }
+# The blueprint's blocks that do not stand, for a run whose order stops short (rotation 0).
+function Missing-Parts([string] $file, [int] $ox, [int] $oy, [int] $oz) {
+    $imp = Get-Content -LiteralPath (Join-Path $PSScriptRoot "../../data/foundry_settlements/foundry_blueprints/$file.json") -Raw | ConvertFrom-Json
+    $bytes = [Convert]::FromBase64String($imp.parts.PadRight([int] [math]::Ceiling($imp.parts.Length / 4) * 4, '='))
+    $x0 = $ox - $imp.anchor[0]; $y0 = $oy - $imp.anchor[1]; $z0 = $oz - $imp.anchor[2]
+    $read = Ctl blocks $x0 $y0 $z0 ($x0 + $imp.size[0] - 1) ($y0 + $imp.size[1] - 1) ($z0 + $imp.size[2] - 1) | ConvertFrom-Json
+    $have = @{}
+    foreach ($b in $read.blocks) { $have["$($b[0]),$($b[1]),$($b[2])"] = "$($b[3])" }
+    for ($i = 0; $i -lt $bytes.Length; $i += 5) {
+        $entry = $imp.palette[$bytes[$i + 3] + 256 * $bytes[$i + 4]]
+        $key = "$($x0 + $bytes[$i]),$($y0 + $bytes[$i + 1]),$($z0 + $bytes[$i + 2])"
+        if ("$($have[$key])".Split('[')[0] -ne $entry[0]) { "$($entry[0]) at $key, there: $(if ($have[$key]) { $have[$key] } else { 'air' })" }
+    }
+}
 function Order-Id([string] $reply) { if ($reply -notmatch 'Order #(\d+)') { throw "No order: $reply" }; [int] $Matches[1] }
 function Game-Time { $text = (Cmd 'time query gametime').chat -join ' '; if ($text -notmatch '(\d+)\D*$') { throw "No time: $text" }; [long] $Matches[1] }
 # A picture from a spectator's spot, so nothing falls and no roof is in the way of the camera.
@@ -121,12 +135,26 @@ if ($part -eq 'order') {
         $listed = Stock-Bill $reply
         $checks['488-1 a new hut bill lists one terminal'] = $listed -eq 1
 
-        $done = Sprint-Until { Keep-Fed; $row = Order-Row $id; -not $row -or ($row.line -notmatch 'Clearing' -and $row.placed -ge $row.total - 1) } 60000
+        $script:same = 0; $script:last = -1
+        $done = Sprint-Until {
+            Keep-Fed
+            $row = Order-Row $id
+            if (-not $row) { return $true }
+            # Stop once nothing but clearing or filling has moved for a long while.
+            $script:same = if ($row.placed -eq $script:last) { $script:same + 1 } else { 0 }
+            $script:last = $row.placed
+            ($row.line -notmatch 'Clearing|Filling') -and ($row.placed -ge $row.total - 1 -or $script:same -ge 60)
+        } 60000
         # Long enough for a builder to place or finish anything it still could.
         Sprint-Until { $false } 1200 | Out-Null
         $row = Order-Row $id
         Note "without a terminal: $($row.line)"
-        Note "builder: $(Say "foundry info $script:builder")"
+        Say "foundry info $script:builder" | Out-Null
+        if ($row -and $row.total - $row.placed -ne 1) {
+            Say 'foundry jobs' | Out-Null
+            foreach ($line in Missing-Parts 'medievaloak/farm1' -24 100 24) { Note "not standing: $line" }
+        }
+        $done = $done -and $row
         $checks['488-1 a real builder places all but the terminal and the order stays open'] = $done -and $row -and $row.total - $row.placed -eq 1 -and @(Terminals-Near -24 24).Count -eq 0 -and (Terminals-In-Chests) -eq 0
         Look-From -24.5 112 24.5 0 90 '122-488-farm-before-above'
         Look-From -24.5 101 28.5 180 30 '122-488-farm-before-cell'
