@@ -81,7 +81,7 @@ Part 'bridge' {
         $samples.Add([pscustomobject]@{ x = $p[0]; t = Tick-Now })
         $shots.low = [math]::Min($shots.low, $p[1])
         if ($p[0] -gt -5 -and $p[0] -lt 5 -and $shots.on -lt 3) { $shots.on++; Evidence-Shot "m1-bridge-$($shots.on)" }
-        if ($p[0] -gt 11 -and $shots.past -lt 1) { $shots.past++; Evidence-Shot 'm1-past' }
+        if ($p[0] -gt 8.6 -and $shots.past -lt 1) { $shots.past++; Evidence-Shot 'm1-past' }
     }
     # Blocks per tick between samples lying wholly in a stretch.
     function Pace([double] $from, [double] $to) {
@@ -106,7 +106,7 @@ Part 'ladder' {
     Camera 4.5 103 9.5 -45 0
     Send @(5, 100, 14) @(11, 106, 14)
     $seen = @{ mid = $false }
-    $up = Arrive @(11, 106, 14) 45 { param($p) if ($p[1] -gt 101.5 -and $p[1] -lt 104.5 -and -not $seen.mid) { $seen.mid = $true; Evidence-Shot 'm2-climbing' } }
+    $up = Arrive @(11, 106, 14) 45 { param($p) if ($p[1] -gt 103 -and $p[1] -lt 104.8 -and -not $seen.mid) { $seen.mid = $true; Evidence-Shot 'm2-climbing' } }
     Evidence-Shot 'm2-top'
     $checks['2 climbs the ladder'] = $up -and $seen.mid
     Say "foundry move $name 5 100 14" | Out-Null
