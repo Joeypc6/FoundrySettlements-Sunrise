@@ -54,7 +54,8 @@ function Find-Drive {
 # The player puts a hotbar stack into the network through a terminal.
 function Put-In($terminalAt, [string] $item, [int] $count, [string] $label) {
     Cmd "item replace entity @s hotbar.0 with $item $count" | Out-Null
-    if (-not (Open-Terminal $terminalAt $label)) { throw "The terminal for $label opens no screen" }
+    # The server refuses a use while it still awaits a teleport's answer (client trailing after a sprint).
+    if (-not (Open-Terminal $terminalAt $label)) { Ctl wait 40 | Out-Null; if (-not (Open-Terminal $terminalAt $label)) { throw "The terminal for $label opens no screen" } }
     Ctl click-slot 0 shift | Out-Null
     Ctl wait 20 | Out-Null
     Ctl close | Out-Null

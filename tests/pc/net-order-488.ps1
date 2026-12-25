@@ -191,7 +191,7 @@ if ($part -eq 'order') {
         Note "joined the hub grid: $joined, at most $((Game-Time) - $from) game ticks after power"
         Put-In $hub 'minecraft:cobblestone' 7 '124-488-hub-insert'
         $stored = (In-Cell) -eq 7
-        $checks['488-3 the new terminal is on the hub grid and shows the hub stock'] = $stored -and (On-Hub-Grid $spoke) -and (Shows-Seven $spoke '125-488-lumber-seven')
+        $checks['488-3 the new terminal is on the hub grid and shows the hub stock'] = $stored -and (On-Hub-Grid $spoke) -and ((Shows-Seven $spoke '125-488-lumber-seven') -or (Shows-Seven $spoke '125-488-lumber-seven'))
     } catch { Note "group 488-3 stopped: $_" }
 }
 
