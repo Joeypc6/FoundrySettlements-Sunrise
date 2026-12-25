@@ -774,6 +774,11 @@ impl Walker {
                 }
             }
         }
+        // A door it passes through is its to shut too: the villager brain may have opened it first.
+        let here = [at[0].floor() as i32, (at[1] + 0.01).floor() as i32, at[2].floor() as i32];
+        if read(here).kind == Kind::Door && !self.opened.contains(&here) {
+            self.opened.push(here);
+        }
         self.opened.retain(|p| {
             let (dx, dz) = (at[0] - f64::from(p[0]) - 0.5, at[2] - f64::from(p[2]) - 0.5);
             let behind = !ahead.contains(p) && dx * dx + dz * dz + (at[1] - f64::from(p[1])).powi(2) > 2.25;

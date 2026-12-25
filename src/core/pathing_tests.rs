@@ -503,6 +503,14 @@ fn wooden_doors_open_from_both_sides_and_shut_behind() {
     }
 }
 
+#[test]
+fn a_door_found_open_is_shut_behind_once_passed_through() {
+    let land = walled("minecraft:oak_door", true, &[[0.0, 0.0, 0.0, 1.0, 1.0, 0.1875]]);
+    let (at, doors, _) = follow(&land, &mut Walker::default(), mid([0, 1, 0], 1.0), [6, 1, 0]);
+    assert!((at[0] - 6.0).abs() < 2.0, "{at:?}");
+    assert_eq!(doors.last(), Some(&([2, 1, 0], false)), "{doors:?}");
+}
+
 /// Two floors four apart in a 7x7 shell, joined only by a ladder on the north wall through a hole,
 /// capped by `hatch` when given.
 fn ladder_hut(hatch: Option<[f64; 6]>) -> Land {
