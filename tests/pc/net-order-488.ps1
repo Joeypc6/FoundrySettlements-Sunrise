@@ -267,6 +267,9 @@ if ($part -eq 'upgrade') {
         Recruit-Builder
         Stock $cable 256
         Stock-Bill $probe | Out-Null
+        # An upgrade's ground takes more grass than the bill lists.
+        Stock 'minecraft:grass_block' 192
+        Stock 'minecraft:short_grass' 32
         $hut = @((Cmd 'foundry workplaces').chat | Where-Object { $_ -match '^#\d+ Lumber' })[0]
         if ($hut -notmatch '^#(\d+) ') { throw "No lumber hut: $hut" }
         $id = Order-Id (Say "foundry upgrade $($Matches[1])")
