@@ -28,7 +28,9 @@ foreach ($side in @(@('left', -6.5, 0), @('right', 6.5, 180))) {
     Cmd "tp @s -2 101 $z $yaw 3" | Out-Null
     Cmd 'data merge entity @e[tag=t_mod,limit=1] {NoAI:0b}' | Out-Null
     foreach ($i in 1..10) {
-        Cmd 'data merge entity @e[tag=t_mod,limit=1] {Motion:[0.3d,0.0d,0.0d]}' | Out-Null
+        # Fails with "Nothing changed" while the last push has not been used up.
+        try { Cmd 'data merge entity @e[tag=t_mod,limit=1] {Motion:[0.3d,0.0d,0.0d]}' | Out-Null } catch { if ("$_" -notmatch 'Nothing changed') { throw } }
+        Ctl wait 2 | Out-Null
         if ($i -ge 4 -and $i % 2 -eq 0) { Shot "look-walk-$name-$i"; Note "walk $name $i at $(Text 'data get entity @e[tag=t_mod,limit=1] Pos')" }
     }
     Cmd 'data merge entity @e[tag=t_mod,limit=1] {NoAI:1b}' | Out-Null
