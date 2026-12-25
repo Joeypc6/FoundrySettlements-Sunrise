@@ -71,9 +71,9 @@ if ($part -eq '1') {
 
     Event-Block 'window' @('its tab and Clear button mark the hive', 'its Leave button takes the mark back') {
         # Paper windows are drawn by the mod, so `Ctl ui` lists nothing: GUI points of the 640x360 layout.
-        # With the Infestation tab the strip has 14 tabs and it is the last; the row button is at the right.
+        # With the Infestation tab the strip has 14 tabs, this one just above the Tutorial's; the row button is at the right.
         Open-Window 'foundry hall'
-        Ctl click-at 125 284 | Out-Null
+        Ctl click-at 125 268 | Out-Null
         Ctl wait 30 | Out-Null
         Evidence-Shot '1-infestation-page'
         Ctl click-at 443 114 | Out-Null
