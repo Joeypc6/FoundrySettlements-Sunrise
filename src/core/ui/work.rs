@@ -135,6 +135,7 @@ pub fn view(camp: &Camp, viewer: u128, scroll: u16) -> (View, Targets) {
         let stories: Vec<(u32, Txt)> = c.backstory.stories(&registry).filter(|s| s.disabled() != 0).map(|s| (s.disabled(), Txt::from(&s.title))).collect();
         bytes += 9 + c.name.len().min(MAX_STR) + 3 * WORKS + stories.iter().map(|(_, title)| match title {
             Txt::Key { key, .. } => 10 + key.len(),
+            Txt::Lit(s) => 10 + s.len().min(MAX_STR),
             _ => 10,
         }).sum::<usize>();
         if rows.len() == MAX_WORK_ROWS || bytes > ROW_BUDGET {
