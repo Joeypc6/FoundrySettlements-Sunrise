@@ -8,6 +8,7 @@ $part = [int] $env:MOBPICS_PART
 if ($part -notin 1, 2, 3) { throw 'MOBPICS_PART must be 1, 2 or 3' }
 $failed = [Collections.Generic.List[string]]::new()
 
+function Text([string] $c) { (Cmd $c).chat -join ' ' }
 function Try-Cmd([string] $c) { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 function Evidence-Shot([string] $label) { Shot $label; Copy-Item "$log.$label.png" "$evidence/$label.png" -Force }
 function Run-Group([string] $name, [int] $need, [scriptblock] $body) {
