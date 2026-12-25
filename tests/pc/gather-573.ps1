@@ -1,6 +1,7 @@
 # What a colonist breaks or shears goes into its pack at once (#573), run by pc-driver.ps1 on a fresh flat world:
 # two farmers side by side, a miner, a rancher, then a full pack. Haulers are off and the walking pickup only takes
 # items older than 200 ticks, so a young item can reach a pack only through the pickup at the block.
+# GATHER_PART=prove lays 20 wheat that nobody may pick up beside the farm: the two harvest counts must then FAIL.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/gather-573'
 New-Item -ItemType Directory -Force $evidence | Out-Null
@@ -41,6 +42,7 @@ function In-Chest([string] $item) {
     }
     $sum
 }
+function Cut-Count { @($cells | Where-Object { -not (Is "$_ 100 8" 'minecraft:wheat[age=7]') }).Count }
 function Run-Group([string] $name, [scriptblock] $body) {
     try { & $body } catch { Note "group $name stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))"; $checks["$name group ran to its end"] = $false }
     finally { try { Close-Screen } catch { Note "group $name cleanup: $_" } }
@@ -73,24 +75,28 @@ Run-Group 'harvest' {
     Say 'foundry zone farm -10 99 8 -5 99 8' | Out-Null
     Say "foundry priority $farmer1 farm 1" | Out-Null
     Say "foundry priority $farmer2 farm 1" | Out-Null
-    $seen = 0; $right = $true; $onGround = 0
+    if ($env:GATHER_PART -eq 'prove') { Cmd 'summon minecraft:item -12 100 8 {Item:{id:"minecraft:wheat",count:20},PickupDelay:32767}' | Out-Null }
+    # A table, so what the wait block writes is what the checks read.
+    $t = @{ seen = -1; right = $true; onGround = 0; last = 0; a = 0; b = 0 }
     $done = Wait-Until {
-        $cut = @($cells | Where-Object { -not (Is "$_ 100 8" 'minecraft:wheat[age=7]') }).Count
-        if ($cut -gt $seen) {
-            $a = In-Pack $farmer1 'wheat'; $b = In-Pack $farmer2 'wheat'; $g = Ground 'wheat'; $c = In-Chest 'wheat'
-            Note "cut $cut`: packs $a + $b, ground $g, chest $c"
-            if ($a + $b + $g + $c -ne $cut) { $script:right = $false }
-            if ($g -gt $script:onGround) { $script:onGround = $g }
-            $script:seen = $cut
-        }
+        $cut = Cut-Count
+        $c = In-Chest 'wheat'; $a = In-Pack $farmer1 'wheat'; $b = In-Pack $farmer2 'wheat'; $g = Ground 'wheat'
+        # A deposit or a cut between two reads would count a piece twice or not at all: read again.
+        if ((In-Chest 'wheat') -ne $c -or (Cut-Count) -ne $cut) { return $false }
+        $total = $a + $b + $g + $c
+        if ($cut -ne $t.seen) { Note "cut $cut`: packs $a + $b, ground $g, chest $c" }
+        $t.seen = $cut
+        $t.a = [Math]::Max($t.a, $a); $t.b = [Math]::Max($t.b, $b); $t.onGround = [Math]::Max($t.onGround, $g)
+        # A cell gives one or two wheat, and none of it may ever go missing again.
+        if ($total -lt $cut -or $total -gt 2 * $cut -or $total -lt $t.last) { $t.right = $false }
+        $t.last = $total
         $cut -eq $cells.Count
     } 1600 5
     $checks['harvest: all six cells cut'] = $done
-    $checks['harvest: packs + ground + chest = the wheat cut, at every step'] = $done -and $right
-    $checks['harvest: nothing is left on the ground'] = $done -and $onGround -eq 0 -and (Ground 'wheat') -eq 0 -and (Ground 'wheat_seeds') -eq 0
-    $a = In-Pack $farmer1 'wheat'; $b = In-Pack $farmer2 'wheat'
-    $checks['harvest: two colonists side by side each took their own'] = ($a + (In-Chest 'wheat')) -gt 0 -and ($b -gt 0 -or $a -lt 6)
-    Note "wheat: $farmer1 $a, $farmer2 $b, chest $(In-Chest 'wheat')"
+    $checks['harvest: packs + ground + chest holds one or two wheat per cell cut, never less than before'] = $done -and $t.right
+    $checks['harvest: nothing is left on the ground'] = $done -and $t.onGround -eq 0 -and (Ground 'wheat_seeds') -eq 0
+    $checks['harvest: two colonists side by side both got wheat into their packs'] = $t.a -gt 0 -and $t.b -gt 0
+    Note "wheat: most in a pack $farmer1 $($t.a), $farmer2 $($t.b); on the ground at most $($t.onGround)"
     Go -7.5 101 3.5 0 25
     Evidence-Shot '10-harvested'
     Go 0.5 101 0.5 0 20
@@ -98,27 +104,28 @@ Run-Group 'harvest' {
 Say "foundry priority $farmer1 farm 0" | Out-Null
 Say "foundry priority $farmer2 farm 0" | Out-Null
 
+if ($env:GATHER_PART -ne 'prove') {
 Run-Group 'mine' {
     $miner = Recruit ''
     $cells = '8 100 8', '9 100 8', '8 100 9', '9 100 9'
     foreach ($p in $cells) { Cmd "setblock $p minecraft:stone" | Out-Null }
     Say 'foundry zone mine 8 100 8 9 100 9' | Out-Null
     Say "foundry priority $miner mine 1" | Out-Null
-    $seen = 0; $right = $true; $onGround = 0
+    $t = @{ seen = -1; right = $true; onGround = 0 }
+    $dug = { @($cells | Where-Object { -not (Is $_ 'minecraft:stone') }).Count }
     $done = Wait-Until {
-        $cut = @($cells | Where-Object { -not (Is $_ 'minecraft:stone') }).Count
-        if ($cut -gt $seen) {
-            $a = In-Pack $miner 'cobblestone'; $g = Ground 'cobblestone'; $c = In-Chest 'cobblestone'
-            Note "dug $cut`: pack $a, ground $g, chest $c"
-            if ($a + $g + $c -ne $cut) { $script:right = $false }
-            if ($g -gt $script:onGround) { $script:onGround = $g }
-            $script:seen = $cut
-        }
+        $cut = & $dug
+        $c = In-Chest 'cobblestone'; $a = In-Pack $miner 'cobblestone'; $g = Ground 'cobblestone'
+        if ((In-Chest 'cobblestone') -ne $c -or (& $dug) -ne $cut) { return $false }
+        if ($cut -ne $t.seen) { Note "dug $cut`: pack $a, ground $g, chest $c" }
+        $t.seen = $cut
+        $t.onGround = [Math]::Max($t.onGround, $g)
+        if ($a + $g + $c -ne $cut) { $t.right = $false }
         $cut -eq $cells.Count
     } 2400 5
     $checks['mine: all four stones dug'] = $done
-    $checks['mine: pack + ground + chest = the stone dug, at every step'] = $done -and $right
-    $checks['mine: nothing is left on the ground'] = $done -and $onGround -eq 0
+    $checks['mine: pack + ground + chest = the stone dug, at every step'] = $done -and $t.right
+    $checks['mine: nothing is left on the ground'] = $done -and $t.onGround -eq 0
     Go 8.5 101 3.5 0 25
     Evidence-Shot '20-mined'
     Go 0.5 101 0.5 0 20
@@ -142,9 +149,27 @@ Run-Group 'shear' {
     Say "foundry priority $rancher ranch 0" | Out-Null
 }
 
+# No stockpile from here on, so nothing leaves a pack.
+Say "foundry unzone $stockZone" | Out-Null
+
+Run-Group 'nearly full pack' {
+    # Room for 2 clay balls; a clay block drops 4 in one stack, so 2 go in and 2 stay lying.
+    $digger = Recruit ''
+    # Nothing can be fetched any more: put the pickaxe in its hand.
+    Cmd "item replace entity $(Selector $digger) weapon.mainhand with minecraft:stone_pickaxe" | Out-Null
+    Note (Say "foundry debug fillpack $digger clay_ball 2")
+    Cmd 'setblock 8 100 8 minecraft:clay' | Out-Null
+    Say "foundry priority $digger mine 1" | Out-Null
+    $done = Wait-Until { -not (Is '8 100 8' 'minecraft:clay') } 1600 5
+    $g = Ground 'clay_ball'; $a = In-Pack $digger 'clay_ball'
+    Note "nearly full pack: dug $done, pack clay $a, ground clay $g"
+    $checks['nearly full pack: the part that fits goes in, the rest stays on the ground'] = $done -and $a -eq 64 -and $g -eq 2
+    Go 8.5 101 4.5 0 35
+    Evidence-Shot '40-nearly-full-pack'
+    Say "foundry priority $digger mine 0" | Out-Null
+}
+
 Run-Group 'full pack' {
-    # No stockpile, so the pack stays full; the wheat of two more cells has nowhere to go.
-    Say "foundry unzone $stockZone" | Out-Null
     $full = Recruit ''
     Say "foundry debug fillpack $full" | Out-Null
     $before = Ground 'wheat'
@@ -153,10 +178,10 @@ Run-Group 'full pack' {
     $done = Wait-Until { -not (Is '-10 100 8' 'minecraft:wheat[age=7]') -and -not (Is '-9 100 8' 'minecraft:wheat[age=7]') } 1600 5
     $g = Ground 'wheat'; $a = In-Pack $full 'wheat'
     Note "full pack: cut $done, pack wheat $a, ground wheat $before -> $g"
-    $checks['full pack: what does not fit stays on the ground'] = $done -and $a -eq 0 -and $g - $before -eq 2
-    Note (Say "foundry debug pack $full")
+    $checks['full pack: what does not fit stays on the ground'] = $done -and $a -eq 0 -and $g - $before -ge 2 -and $g - $before -le 4
     Go -8.5 101 4.5 0 30
-    Evidence-Shot '40-full-pack'
+    Evidence-Shot '50-full-pack'
+}
 }
 
 foreach ($k in $checks.Keys) { Note ("GATHER $k " + $(if ($checks[$k]) { 'PASS' } else { 'FAIL' })) }
