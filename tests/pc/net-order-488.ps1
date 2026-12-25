@@ -125,12 +125,13 @@ function Look-From([double] $x, [double] $y, [double] $z, [double] $yaw, [double
 
 if ($part -eq 'order') {
     Expect '488-1 a new hut bill lists one terminal', '488-1 a real builder places all but the terminal and the order stays open', '488-1 one terminal added: it is placed and the order completes', '488-3 the new terminal is on the hub grid and shows the hub stock'
+    # A lumber hut: a builder cannot reach the top of medievaloak.farm1 (report).
     try {
         Build-Pasted 'networkhub1' 0 0 | Out-Null
         Build-Pasted 'build1' -24 0 | Out-Null
         Make-Stockpile
         Recruit-Builder
-        $reply = Say 'foundry build medievaloak.farm1 -24 100 24 0'
+        $reply = Say 'foundry build medievaloak.lumber1 -24 100 24 0'
         $id = Order-Id $reply
         $listed = Stock-Bill $reply
         $checks['488-1 a new hut bill lists one terminal'] = $listed -eq 1
@@ -152,29 +153,29 @@ if ($part -eq 'order') {
         Say "foundry info $script:builder" | Out-Null
         if ($row -and $row.total - $row.placed -ne 1) {
             Say 'foundry jobs' | Out-Null
-            foreach ($line in Missing-Parts 'medievaloak/farm1' -24 100 24) { Note "not standing: $line" }
+            foreach ($line in Missing-Parts 'medievaloak/lumber1' -24 100 24) { Note "not standing: $line" }
         }
         $done = $done -and $row
         $checks['488-1 a real builder places all but the terminal and the order stays open'] = $done -and $row -and $row.total - $row.placed -eq 1 -and @(Terminals-Near -24 24).Count -eq 0 -and (Terminals-In-Chests) -eq 0
-        Look-From -24.5 112 24.5 0 90 '122-488-farm-before-above'
-        Look-From -24.5 101 28.5 180 30 '122-488-farm-before-cell'
+        Look-From -24.5 112 24.5 0 90 '122-488-lumber-before-above'
+        Look-From -24.5 101 28.5 180 30 '122-488-lumber-before-cell'
 
         Stock $terminal 1
         $done = Sprint-Until { Keep-Fed; $null -eq (Order-Row $id) } 6000
         $found = @(Terminals-Near -24 24)
-        foreach ($t in $found) { Note "farm terminal at $($t -join ' ')" }
+        foreach ($t in $found) { Note "lumber terminal at $($t -join ' ')" }
         $checks['488-1 one terminal added: it is placed and the order completes'] = $done -and $found.Count -eq 1 -and (Terminals-In-Chests) -eq 0 -and (No-Loose-Terminal)
-        Look-From -24.5 112 24.5 0 90 '123-488-farm-after-above'
-        Look-From -24.5 101 28.5 180 30 '123-488-farm-after-cell'
+        Look-From -24.5 112 24.5 0 90 '123-488-lumber-after-above'
+        Look-From -24.5 101 28.5 180 30 '123-488-lumber-after-cell'
     } catch { Note "group 488-1 stopped: $_" }
 
     # Cable, power and a cell by hand, then the seven put in at the hub and seen at the farm.
     try {
-        $farm = @(Terminals-Near -24 24)[0]
+        $spoke = @(Terminals-Near -24 24)[0]
         $hub = Terminal-In 0 0
-        if (-not $farm -or -not $hub) { throw 'No farm or hub terminal to cable' }
-        $farm = @($farm)
-        Run-Cable $farm $hub
+        if (-not $spoke -or -not $hub) { throw 'No farm or hub terminal to cable' }
+        $spoke = @($spoke)
+        Run-Cable $spoke $hub
         Cmd "setblock $($hub[0]) $($hub[1] - 1) $($hub[2]) $cable" | Out-Null
         Cmd "setblock $($hub[0] - 1) $($hub[1] - 1) $($hub[2]) ae2:creative_energy_cell" | Out-Null
         $drive = Find-Drive
@@ -183,7 +184,7 @@ if ($part -eq 'order') {
         Ctl wait 100 | Out-Null
         Put-In $hub 'minecraft:cobblestone' 7 '124-488-hub-insert'
         $stored = (In-Cell) -eq 7
-        $checks['488-3 the new terminal is on the hub grid and shows the hub stock'] = $stored -and (On-Hub-Grid $farm) -and (Shows-Seven $farm '125-488-farm-seven')
+        $checks['488-3 the new terminal is on the hub grid and shows the hub stock'] = $stored -and (On-Hub-Grid $spoke) -and (Shows-Seven $spoke '125-488-lumber-seven')
     } catch { Note "group 488-3 stopped: $_" }
 }
 
