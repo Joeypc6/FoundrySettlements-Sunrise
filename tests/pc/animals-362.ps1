@@ -105,7 +105,8 @@ function Entity-Pos([string] $tag) {
 # Body clear of the gate and inside a pen whose cells start at `west` x and `north` z and end at `south` z.
 function In-Pen([string] $tag, [int] $west, [int] $north, [int] $south) {
     $p = Entity-Pos $tag
-    $p[0] -ge $west -and $p[0] -le -9.45 -and $p[2] -ge $north -and $p[2] -le $south + 1
+    # The pen's east edge column is -10: behind the shut gate an animal may stand anywhere up to -9.
+    $p[0] -ge $west -and $p[0] -lt -9 -and $p[2] -ge $north -and $p[2] -le $south + 1
 }
 function Holds([string] $condition) { try { Cmd "execute $condition" | Out-Null; $true } catch { if ("$_" -notmatch 'Test failed') { throw }; $false } }
 function Gate-Shut { Holds "if block $gate[open=false]" }
@@ -647,9 +648,11 @@ if ($part -eq '6') {
     }
 
     Run-Group '123 two handlers' 160 {
-        Say "foundry priority $($crew[1]) ranch 1" | Out-Null
+        # Both strays are tamed before either handler may work, or the first one walks into the way of the second taming.
+        Say "foundry priority $($crew[0]) ranch 0" | Out-Null
         Stray 'h1' -2.5
         Stray 'h2' 1.5
+        foreach ($n in $crew[0], $crew[1]) { Say "foundry priority $n ranch 1" | Out-Null }
         Watch-Gate
         $both = 0
         foreach ($poll in 1..240) {
