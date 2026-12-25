@@ -1,8 +1,10 @@
 # Animals (#362 rows 116-127, 134, 135; hunger #42; the replay of the #830 egg and shorn-sheep fixes; the animal window
 # items left from #364; miners and nests from #395; the reload, cooldown and mob-rule cases of the A1, T1 and M1
 # recipes), dot-sourced by the maintainer's game driver in -Mode scenario. Fresh flat world, op player.
-# Four runs, one per part, each within 10 minutes: $env:ANIMALS_PART = 1 (by hand and the window, the default),
-# 2 (colonist work), 3 (reload, taming rules, mob rules), 4 (refused taming, revenge, mooshroom shears). Screenshots named `look-*` must be looked at.
+# Six runs, one per part, each within 10 minutes: $env:ANIMALS_PART = 1 (by hand and the window, the default),
+# 2 (colonist work), 3 (reload, taming rules, mob rules), 4 (refused taming, revenge, mooshroom shears),
+# 5 (leading through a fence gate: 3x3 pen, llama, blocked gate, pack llama), 6 (a pen zoned on its ground blocks, two
+# handlers at once). Screenshots named `look-*` must be looked at.
 # The game is muted: taming, window, shearing and zombie sounds are not checked here.
 
 $part = if ($env:ANIMALS_PART) { $env:ANIMALS_PART } else { '1' }
@@ -18,6 +20,7 @@ $names = @{
         '364 the second press releases the cat', '364 a stack is loaded onto the donkey', '364 and unloaded again',
         '126 an animal can be trained', '127 an animal can bond', '134 a spawn switch is saved', '134 behaviour is set live'
     '2' = '118 a killed animal stays as a body', '119 the cook butchers it into the stockpile', '123 the colony cow is brought into the pasture',
+        '123 30 s later: inside, gate shut, lead off, no lead item', '123 the lead job is over',
         '121 the handler tames a marked cow', '122 the handler milks the colony cow', '122 the handler shears the sheep', '362 no new shear job while the sheep is bare',
         '362 the handler collects a fresh egg with hauling off', '125 the downed animal is carried to the bed', '124 a colonist kills the marked animal',
         '135 an animal grazes', '135 the handler fills the trough', '42 the starved animal eats again', '395 the miner digs the mine', '395 and leaves the nest'
@@ -28,8 +31,12 @@ $names = @{
         'M1 a hit provokes it', 'M1 the provocation expires', 'M1 a harmless zombie does not attack', 'A1 downed survives a reload',
         'T1 tamed survives a reload', 'M1 the rule survives a reload', 'M1 default restores vanilla'
     '4' = 'T1 a standing hostile mob is not tamed', 'T1 a failed taming turns the animal on the player', 'T1 a tamed mooshroom is not sheared into a cow'
+    '5' = '123 3x3: three cows led in, gate shut, lead off', '123 3x3: a llama led in, gate shut, lead off',
+        '123 a blocked gate: the gate shut, the lead off, "No Path" and no retry', '150 the pack llama is back in the pen, gate shut, lead off'
+    '6' = '123 ground-zoned pen: the cow led in, gate shut, lead off', '123 ground-zoned pen: no second lead job and no "No Path" for 60 s',
+        '123 two handlers: both cows in, gate shut, lead off'
 }
-if (-not $names.ContainsKey($part)) { throw "ANIMALS_PART must be 1, 2, 3 or 4, not $part" }
+if (-not $names.ContainsKey($part)) { throw "ANIMALS_PART must be 1, 2, 3, 4, 5 or 6, not $part" }
 $checks = [ordered]@{}
 foreach ($n in $names[$part]) { $checks[$n] = $false }
 
@@ -87,6 +94,59 @@ function Hold([string] $item) {
     else { try { Cmd 'clear @s' | Out-Null } catch { if ("$_" -notmatch 'No items were found') { throw } } }
     Ctl wait 5 | Out-Null
 }
+# The pens have their gate at -9 100 -1, facing east, the pen west of it.
+$gate = '-9 100 -1 minecraft:oak_fence_gate'
+function Entity-Pos([string] $tag) {
+    if ((Tagged $tag 'Pos') -notmatch '\[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]') { throw "No position of $tag" }
+    , @([double] $Matches[1], [double] $Matches[2], [double] $Matches[3])
+}
+# Body clear of the gate and inside a pen whose cells start at `west` x and `north` z and end at `south` z.
+function In-Pen([string] $tag, [int] $west, [int] $north, [int] $south) {
+    $p = Entity-Pos $tag
+    $p[0] -ge $west -and $p[0] -le -9.45 -and $p[2] -ge $north -and $p[2] -le $south + 1
+}
+function Holds([string] $condition) { try { Cmd "execute $condition" | Out-Null; $true } catch { if ("$_" -notmatch 'Test failed') { throw }; $false } }
+function Gate-Shut { Holds "if block $gate[open=false]" }
+function Leashed([string] $tag) { try { Tagged $tag 'leash' | Out-Null; $true } catch { if ("$_" -notmatch 'no elements') { throw }; $false } }
+function Lead-Items { Count-Of '@e[type=minecraft:item,nbt={Item:{id:"minecraft:lead"}}]' }
+function Roster { (Cmd 'foundry roster').chat -join ' | ' }
+# Watches one animal until it stands in the pen unleashed: notes where the lead came off and takes one picture of it
+# in the gateway.
+function Watch-Lead([string] $tag, [int] $west, [int] $north, [int] $south, [string] $label, [int] $ticks = 1200) {
+    $on = $false
+    $pictured = $false
+    for ($spent = 0; $spent -lt $ticks; $spent += 5) {
+        Ctl wait 5 | Out-Null
+        $p = Entity-Pos $tag
+        $now = Leashed $tag
+        if ($now -ne $on) { Note ("{0} +{1}: lead {2} at {3:0.00} {4:0.00}, gate shut {5}" -f $label, $spent, $(if ($now) { 'on' } else { 'off' }), $p[0], $p[2], (Gate-Shut)) }
+        $on = $now
+        if (-not $pictured -and $p[0] -ge -9.4 -and $p[0] -le -7.6 -and $p[2] -ge -1.3 -and $p[2] -le 0.3) {
+            $pictured = $true
+            Cmd 'tick freeze' | Out-Null
+            try { Evidence-Shot "look-123-$label-gateway" } finally { Cmd 'tick unfreeze' | Out-Null }
+        }
+        if (-not $now -and (In-Pen $tag $west $north $south)) {
+            Note ("{0} +{1}: inside at {2:0.00} {3:0.00}" -f $label, $spent, $p[0], $p[2])
+            return $true
+        }
+    }
+    $p = Entity-Pos $tag
+    Note ("{0}: not inside after {1} ticks, at {2:0.00} {3:0.00}, leashed {4}, gate shut {5} | {6}" -f $label, $ticks, $p[0], $p[2], (Leashed $tag), (Gate-Shut), (Roster))
+    $false
+}
+# The pen as it stays: the animal inside, the gate shut, no lead on it or on the ground.
+function Settled([string] $tag, [int] $west, [int] $north, [int] $south, [string] $label) {
+    $inside = In-Pen $tag $west $north $south
+    $shut = Gate-Shut
+    $off = -not (Leashed $tag)
+    $items = Lead-Items
+    Note "${label}: inside $inside, gate shut $shut, lead off $off, lead items $items"
+    $inside -and $shut -and $off -and $items -eq 0
+}
+# Looks at the gate from the south-east, outside the pen.
+function Watch-Gate { Cmd 'tp @s -6.5 100 2.5 146 20' | Out-Null; Ctl wait 5 | Out-Null }
+
 function Run-Group([string] $name, [int] $need, [scriptblock] $body) {
     if ((Seconds-Left) -lt $need) { Note "group $name not run, $([int] (Seconds-Left)) s left"; return }
     try { & $body } catch { Note "group $name stopped: $_" }
@@ -289,7 +349,20 @@ if ($part -eq '2') {
         Animal 'tame' | Out-Null
         $inside = '@e[tag=t_pen,x=-16,y=99,z=-4,dx=6,dy=2,dz=6]'
         if ((Owner-Of 't_pen') -ne 'Colony' -or (Count-Of $inside)) { throw 'The cow is not a colony cow outside the pasture' }
-        $checks['123 the colony cow is brought into the pasture'] = Wait-Until { (Count-Of $inside) -eq 1 } 1200 40
+        Watch-Gate
+        $checks['123 the colony cow is brought into the pasture'] = Watch-Lead 't_pen' -16 -4 2 'big'
+        if ($checks['123 the colony cow is brought into the pasture']) {
+            Ctl wait 600 | Out-Null
+            $checks['123 30 s later: inside, gate shut, lead off, no lead item'] = Settled 't_pen' -16 -4 2 'big +30s'
+            Evidence-Shot 'look-123-big-shut'
+            $quiet = $true
+            foreach ($poll in 1..5) {
+                $roster = Roster
+                if ($roster -match 'Lead a ') { Note "still leading: $roster"; $quiet = $false; break }
+                Ctl wait 20 | Out-Null
+            }
+            $checks['123 the lead job is over'] = $quiet
+        }
         Say 'foundry menu pens' | Out-Null
         Ctl wait 20 | Out-Null
         Evidence-Shot 'look-123-pens-page'
@@ -401,6 +474,190 @@ if ($part -eq '2') {
         Ctl wait 200 | Out-Null
         $checks['395 and leaves the nest'] = $checks['395 the miner digs the mine'] -and (Block 10 100 -19).block -match 'infested_stone'
         Say 'foundry roster' | Out-Null
+    }
+}
+
+if ($part -eq '5') {
+    foreach ($wall in '-13 100 -3 -9 100 -3', '-13 100 1 -9 100 1', '-13 100 -2 -13 100 0', '-9 100 -2 -9 100 0') { Cmd "fill $wall minecraft:oak_fence" | Out-Null }
+    Cmd 'setblock -9 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
+    Cmd "setblock $chest minecraft:chest" | Out-Null
+    Cmd "item replace block $chest container.0 with minecraft:wheat 64" | Out-Null
+    Cmd "item replace block $chest container.1 with minecraft:bread 32" | Out-Null
+    $crew = @()
+    foreach ($i in 1..3) {
+        $joined = Say 'foundry recruit'
+        if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+        $crew += $Matches[1]
+    }
+    foreach ($n in $crew) { Say "foundry priority $n haul 0" | Out-Null }
+    foreach ($n in $crew) { Say "foundry schedule $n day" | Out-Null }
+    Say "foundry priority $($crew[0]) ranch 1" | Out-Null
+    Say "foundry zone stockpile $chest $chest" | Out-Null
+    Say 'foundry zone pasture -12 100 -2 -10 100 0' | Out-Null
+
+    # One animal 8 blocks outside, led into the 3x3 pen, then taken away again.
+    function Lead-In([string] $kind, [string] $tag, [string] $label) {
+        Summon $kind -1 -0.5 $tag
+        Beside -1 -0.5
+        Animal 'tame' | Out-Null
+        if ((Owner-Of $tag) -ne 'Colony') { throw "The $kind is not the colony's" }
+        Watch-Gate
+        $led = Watch-Lead $tag -12 -2 0 $label
+        if ($led) {
+            # A small pen may hold its gate open up to 5 s after the job ends.
+            Ctl wait 120 | Out-Null
+            $led = Settled $tag -12 -2 0 "$label +5s"
+            Evidence-Shot "look-123-$label-shut"
+        }
+        Cmd "tp @s @e[tag=$tag,limit=1]" | Out-Null
+        Ctl wait 5 | Out-Null
+        Animal 'release' | Out-Null
+        Cmd "data merge entity @e[tag=$tag,limit=1] {NoAI:1b}" | Out-Null
+        Cmd "tp @e[tag=$tag] 25 100 25" | Out-Null
+        $led
+    }
+
+    Run-Group '123 three cows' 100 {
+        $led = 0
+        foreach ($i in 1..3) { if (Lead-In 'cow' "c$i" "cow$i") { $led++ } }
+        $checks['123 3x3: three cows led in, gate shut, lead off'] = $led -eq 3
+    }
+    Run-Group '123 llama' 60 {
+        $checks['123 3x3: a llama led in, gate shut, lead off'] = Lead-In 'llama' 'llama' 'llama'
+    }
+
+    # The cell behind the gate fenced off: the cow cannot get in.
+    Run-Group '123 blocked gate' 80 {
+        Cmd 'setblock -10 100 -1 minecraft:oak_fence' | Out-Null
+        Summon 'cow' -1 -0.5 'stray'
+        Beside -1 -0.5
+        Animal 'tame' | Out-Null
+        Watch-Gate
+        $gaveUp = Wait-Until { (Roster) -match 'No Path' -and -not (Leashed 'stray') -and (Gate-Shut) } 800 20
+        $p = Entity-Pos 'stray'
+        Note ("blocked: gave up $gaveUp at {0:0.00} {1:0.00}, gate shut {2} | {3}" -f $p[0], $p[2], (Gate-Shut), (Roster))
+        $rested = $gaveUp
+        foreach ($poll in 1..15) {
+            if (-not $rested) { break }
+            Ctl wait 20 | Out-Null
+            if ((Leashed 'stray') -or (Roster) -match 'Lead a ') { Note "retried after $($poll * 20) ticks: $(Roster)"; $rested = $false }
+        }
+        Evidence-Shot 'look-123-blocked'
+        $checks['123 a blocked gate: the gate shut, the lead off, "No Path" and no retry'] = $gaveUp -and $rested
+        Cmd 'setblock -10 100 -1 minecraft:air' | Out-Null
+        Cmd 'tp @s @e[tag=stray,limit=1]' | Out-Null
+        Animal 'release' | Out-Null
+        Cmd 'data merge entity @e[tag=stray,limit=1] {NoAI:1b}' | Out-Null
+        Cmd 'tp @e[tag=stray] 25 100 20' | Out-Null
+    }
+
+    # A pack llama living in the pen carries a finished order's leftovers home from 40 blocks away (as in mobs-372).
+    Run-Group '150 pack llama' 150 {
+        Try-Cmd 'fill 30 99 -12 52 99 16 minecraft:stone'
+        foreach ($y in 100, 104) { Try-Cmd "fill 31 $y -12 52 $($y + 3) 16 minecraft:air" }
+        Summon 'llama' -11 -0.5 'packer'
+        Beside -11 -0.5
+        Animal 'tame' | Out-Null
+        if ((Owner-Of 'packer') -ne 'Colony' -or -not (In-Pen 'packer' -12 -2 0)) { throw 'The llama is not a colony llama in the pen' }
+        $store = '0 100 -4'
+        $site = '40 100 -4'
+        Cmd "setblock $store minecraft:chest" | Out-Null
+        Cmd "setblock $site minecraft:chest" | Out-Null
+        Say "foundry zone stockpile $store $store" | Out-Null
+        Say "foundry priority $($crew[1]) haul 1" | Out-Null
+        $order = Say "foundry build farm_hut 44 100 6 0 $site"
+        if ($order -notmatch '#(\d+)') { throw "No order: $order" }
+        Say "foundry debug complete $($Matches[1])" | Out-Null
+        foreach ($slot in 0..2) { Cmd "item replace block $site container.$slot with minecraft:cobblestone 64" | Out-Null }
+        Watch-Gate
+        $seen = [ordered]@{}
+        $pictured = $false
+        foreach ($poll in 1..160) {
+            Ctl wait 10 | Out-Null
+            $line = @((Cmd 'foundry debug mobs pack').chat | Where-Object { $_ -match '^Pack job' })
+            if ($line) {
+                $step = if ($line[0] -match ' by \w+: (\w+)') { $Matches[1] } else { 'open' }
+                if (-not $seen.Contains($step)) { $seen[$step] = $true; Note "pack +$($poll * 10): $($line[0])" }
+            }
+            $p = Entity-Pos 'packer'
+            if (-not $pictured -and $p[0] -ge -9.4 -and $p[0] -le -7.6 -and $p[2] -ge -1.3 -and $p[2] -le 0.3 -and $seen.Contains('returning')) {
+                $pictured = $true
+                Cmd 'tick freeze' | Out-Null
+                try { Evidence-Shot 'look-150-pack-gateway' } finally { Cmd 'tick unfreeze' | Out-Null }
+            }
+            if ($seen.Count -and -not $line) { break }
+        }
+        Ctl wait 100 | Out-Null
+        Note "pack steps: $($seen.Keys -join ', '); $((Cmd "data get block $store Items").chat -join ' ')"
+        $back = Settled 'packer' -12 -2 0 'pack'
+        Evidence-Shot 'look-150-pack-home'
+        $checks['150 the pack llama is back in the pen, gate shut, lead off'] = $back -and $seen.Count -gt 0 -and ((Cmd "data get block $store Items").chat -join ' ') -match 'cobblestone'
+    }
+}
+
+if ($part -eq '6') {
+    # A 5x5 pen on grass, zoned by its ground blocks, the gate at -9 100 -1.
+    Cmd 'fill -16 99 -5 -8 99 3 minecraft:grass_block' | Out-Null
+    foreach ($wall in '-15 100 -4 -9 100 -4', '-15 100 2 -9 100 2', '-15 100 -3 -15 100 1', '-9 100 -3 -9 100 1') { Cmd "fill $wall minecraft:oak_fence" | Out-Null }
+    Cmd 'setblock -9 100 -1 minecraft:oak_fence_gate[facing=east]' | Out-Null
+    Cmd "setblock $chest minecraft:chest" | Out-Null
+    Cmd "item replace block $chest container.0 with minecraft:bread 32" | Out-Null
+    $crew = @()
+    foreach ($i in 1..3) {
+        $joined = Say 'foundry recruit'
+        if ($joined -notmatch '(\w+) joined') { throw "No recruit: $joined" }
+        $crew += $Matches[1]
+    }
+    foreach ($n in $crew) { Say "foundry priority $n haul 0" | Out-Null }
+    foreach ($n in $crew) { Say "foundry schedule $n day" | Out-Null }
+    Say "foundry priority $($crew[0]) ranch 1" | Out-Null
+    Say "foundry zone stockpile $chest $chest" | Out-Null
+    Say 'foundry zone pasture -14 99 -3 -10 99 1' | Out-Null
+    function Stray([string] $tag, [double] $z) {
+        Summon 'cow' -1 $z $tag
+        Beside -1 $z
+        Animal 'tame' | Out-Null
+        if ((Owner-Of $tag) -ne 'Colony') { throw "$tag is not the colony's" }
+    }
+
+    Run-Group '123 ground-zoned pen' 150 {
+        Stray 'g1' -0.5
+        Watch-Gate
+        $led = Watch-Lead 'g1' -14 -3 1 'ground'
+        if ($led) {
+            Ctl wait 120 | Out-Null
+            $led = Settled 'g1' -14 -3 1 'ground +6s'
+            Evidence-Shot 'look-123-ground-shut'
+        }
+        $checks['123 ground-zoned pen: the cow led in, gate shut, lead off'] = $led
+        $quiet = $led
+        foreach ($poll in 1..60) {
+            if (-not $quiet) { break }
+            Ctl wait 20 | Out-Null
+            $roster = Roster
+            if ($roster -match 'Lead a |No Path' -or (Leashed 'g1')) { Note "after $($poll * 20) ticks: $roster"; $quiet = $false }
+        }
+        $checks['123 ground-zoned pen: no second lead job and no "No Path" for 60 s'] = $quiet
+    }
+
+    Run-Group '123 two handlers' 160 {
+        Say "foundry priority $($crew[1]) ranch 1" | Out-Null
+        Stray 'h1' -2.5
+        Stray 'h2' 1.5
+        Watch-Gate
+        $both = 0
+        foreach ($poll in 1..240) {
+            Ctl wait 10 | Out-Null
+            $leading = [regex]::Matches((Roster), 'Lead a cow').Count
+            if ($leading -gt $both) { $both = $leading; Note "+$($poll * 10): $leading handlers leading" }
+            if ((In-Pen 'h1' -14 -3 1) -and (In-Pen 'h2' -14 -3 1) -and -not (Leashed 'h1') -and -not (Leashed 'h2')) { break }
+        }
+        Ctl wait 120 | Out-Null
+        $one = Settled 'h1' -14 -3 1 'two, first'
+        $two = Settled 'h2' -14 -3 1 'two, second'
+        Note "most handlers leading at once: $both"
+        Evidence-Shot 'look-123-two-handlers'
+        $checks['123 two handlers: both cows in, gate shut, lead off'] = $one -and $two
     }
 }
 
