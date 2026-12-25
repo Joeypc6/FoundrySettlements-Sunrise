@@ -108,6 +108,14 @@ pub struct Rules {
     pub cap_sieges: i32,
     pub cap_threats: i32,
     pub cap_quests: i32,
+    // STORY (#881, #882)
+    /// Off: raids and big events keep their own schedules instead of each settlement's storyteller.
+    pub storyteller: bool,
+    /// The share of full strength, in percent, no settlement's threats go below or above.
+    pub threat_min_percent: i32,
+    pub threat_max_percent: i32,
+    /// Raids under way at once on the whole server.
+    pub cap_raids_server: i32,
     // FIRE-F1
     /// Off: no sparks and no spread into colonies; lit blocks still burn out and can be fought.
     pub fire_spread: bool,
@@ -468,6 +476,11 @@ impl Default for Rules {
             cap_sieges: 1,
             cap_threats: 5,
             cap_quests: 2,
+            // STORY
+            storyteller: true,
+            threat_min_percent: 25,
+            threat_max_percent: 250,
+            cap_raids_server: 4,
             // ---- end RAIDS
             // FIRE-F1
             fire_spread: true,
@@ -682,7 +695,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 252] = [
+const KEYS: [(&str, Kind); 256] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -745,6 +758,11 @@ const KEYS: [(&str, Kind); 252] = [
     ("cap_sieges", Kind::Int(0, 1)),
     ("cap_threats", Kind::Int(0, 20)),
     ("cap_quests", Kind::Int(0, 20)),
+    // STORY
+    ("storyteller", Kind::Bool),
+    ("threat_min_percent", Kind::Int(0, 500)),
+    ("threat_max_percent", Kind::Int(10, 500)),
+    ("cap_raids_server", Kind::Int(1, 100)),
     // ---- end RAIDS
     // FIRE-F1
     ("fire_spread", Kind::Bool),
@@ -1002,6 +1020,9 @@ impl Rules {
             "cap_sieges" => &mut self.cap_sieges,
             "cap_threats" => &mut self.cap_threats,
             "cap_quests" => &mut self.cap_quests,
+            "threat_min_percent" => &mut self.threat_min_percent,
+            "threat_max_percent" => &mut self.threat_max_percent,
+            "cap_raids_server" => &mut self.cap_raids_server,
             "fire_spread_percent" => &mut self.fire_spread_percent,
             "burn_severity_percent" => &mut self.burn_severity_percent,
             "filth_tracking_percent" => &mut self.filth_tracking_percent,
@@ -1140,6 +1161,7 @@ impl Rules {
             "pvp_allow_arson" => &mut self.pvp_allow_arson,
             "pvp_allow_kidnap" => &mut self.pvp_allow_kidnap,
             "offline_pause" => &mut self.offline_pause,
+            "storyteller" => &mut self.storyteller,
             "fire_spread" => &mut self.fire_spread,
             "arson" => &mut self.arson,
             "fire_burns" => &mut self.fire_burns,

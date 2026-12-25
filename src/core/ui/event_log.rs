@@ -2,14 +2,16 @@
 
 use super::faction_demand;
 use super::paper::{Row, Rows, Tone};
-use super::registry::{self, TabDef, Window};
+use super::registry::{self, Press, TabDef, Window};
+use super::threat;
 use super::view::Txt;
 use crate::core::event_log::{Entry, Outcome};
 use crate::core::Work;
 use crate::core::caravan::eligible_colonist;
 use crate::core::event_registry::LetterKind;
 use crate::core::kidnap::faction_title;
-use crate::core::screens::Click;
+use crate::core::camp::Camp;
+use crate::core::screens::{Click, Screen};
 use crate::core::traders::DAY;
 use crate::line;
 
@@ -28,6 +30,9 @@ pub const TAB: TabDef = TabDef::rows(
             faction_demand::rows(b, owner);
         }
         peace_talks(b);
+        if let Some(owner) = registry::tab_id(ID) {
+            threat::story_rows(b, owner);
+        }
         if camp.trade.events.log.is_empty() {
             b.push(Row::text(
                 Txt::key("ui.foundry_settlements.events_empty"),
@@ -53,7 +58,14 @@ pub const TAB: TabDef = TabDef::rows(
         }
     },
 )
-.on_click(faction_demand::press);
+.on_click(press);
+
+fn press(camp: &mut Camp, p: &Press) -> Option<Screen> {
+    match p.code {
+        threat::TELLER | threat::LEVEL => threat::story_press(camp, p),
+        _ => faction_demand::press(camp, p),
+    }
+}
 
 fn peace_talks(b: &mut Rows<'_>) {
     let camp = b.camp;

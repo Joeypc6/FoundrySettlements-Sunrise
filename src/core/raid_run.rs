@@ -339,6 +339,7 @@ pub fn end(camp: &mut Camp, w: &mut dyn World, why: Ending) {
     if let Some(outcome) = camp.raids.finish(average, why != Ending::Peaceful) {
         if why != Ending::Peaceful {
             let now = w.time();
+            camp.story.raid_over(outcome, now);
             if outcome.mercy {
                 camp.on_raiders_broke_us(now);
             } else if outcome.held_off {

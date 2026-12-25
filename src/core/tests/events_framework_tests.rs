@@ -665,6 +665,7 @@ fn pacing_never_schedules_two_big_threats_inside_min_gap() {
     let mut reg = EventRegistry::empty();
     reg.insert(big);
     let mut camp = test_camp(6);
+    camp.rt.rules.storyteller = false;
     camp.rt.rules.events_min_gap_days = 3;
     camp.rt.rules.events_difficulty = "hard".into();
     camp.rt.trade.event_registry = Some(Arc::new(reg));
@@ -1983,6 +1984,7 @@ fn events_tab_lists_the_newest_first_in_english_and_german() {
         other => panic!("not a paper page: {other:?}"),
     };
     let mut camp = test_camp(1);
+    camp.rt.rules.storyteller = false;
     assert_eq!(rows(&camp).len(), 1);
     let mut w = EventMockWorld::default();
     for (at, id) in [(DAY, "calm_wind"), (2 * DAY, "eerie_hum")] {

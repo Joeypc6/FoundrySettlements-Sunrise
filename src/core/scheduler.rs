@@ -30,6 +30,7 @@ pub enum Pass {
     Social,
     Modules,
     Trade,
+    Wealth,
 }
 
 /// The stamp a pass run at `now` leaves: settlement `id`'s latest turn. The next pass then falls on a turn, so

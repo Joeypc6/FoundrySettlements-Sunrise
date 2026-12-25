@@ -16,6 +16,8 @@ fn colony(people: u32, beds: u32, tiers: &[u8]) -> Camp {
     }
     camp.rt.beds = (0..beds as i32).map(|i| [i * 3, 64, 5]).collect();
     camp.raids.beds = beds;
+    // These tests are about MineColonies' own schedule and sizes.
+    camp.rt.rules.storyteller = false;
     for (i, &tier) in tiers.iter().enumerate() {
         let origin = [i as i32 * 6, 64, 0];
         camp.workplaces.push(Workplace { id: i as u32 + 1, work: Work::Build, tier, origin, rot: 0, station: origin, upgrading: None, style: None, building: String::new() });
@@ -243,7 +245,7 @@ fn the_tick_counts_each_nightfall_once() {
     // A booked raid with nowhere to spawn waits on.
     assert!(book(&mut camp, &m));
     pass_a_night(&mut camp, &mut m);
-    assert_eq!(camp.raids.next, Some(Pending { forced: true, day_at: None }));
+    assert_eq!(camp.raids.next, Some(Pending { forced: true, ..Pending::default() }));
     assert_eq!(camp.raids.active, None);
 }
 
@@ -251,7 +253,7 @@ fn the_tick_counts_each_nightfall_once() {
 fn night_only_off_sets_a_time_of_day() {
     let mut s = RaidState { next: Some(Pending::default()), ..RaidState::default() };
     assert_eq!(s.nightfall(&NightCx { night_only: false, ..night(true, 0.0) }), None, "not at nightfall");
-    assert_eq!(s.next, Some(Pending { forced: false, day_at: Some(4000) }));
+    assert_eq!(s.next, Some(Pending { day_at: Some(4000), ..Pending::default() }));
     assert_eq!(s.nightfall(&night(true, 0.0)), Some(Pending::default()), "night only: now");
 }
 
@@ -409,7 +411,7 @@ fn raid_rules_are_ranged_and_reach_the_camp() {
 fn state_round_trip_and_old_save() {
     let mut camp = colony(2, 2, &[1]);
     camp.raids.difficulty = 11;
-    camp.raids.next = Some(Pending { forced: true, day_at: Some(3) });
+    camp.raids.next = Some(Pending { forced: true, day_at: Some(3), ..Pending::default() });
     camp.raids.begin(Active {
         culture: Culture::Amazon,
         points: vec![Point { spawn: [1, 64, 2], horde: Horde::of(5), members: vec![Member { uuid: 7, kind: "foundry_settlements:amazon".into(), elite: false, turned_record: None }], restore: vec![Replaced { pos: [1, 64, 2], block: "minecraft:air".into(), props: vec![], placed: "minecraft:campfire".into() }], ..Point::default() }],
