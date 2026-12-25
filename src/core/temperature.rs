@@ -398,6 +398,11 @@ impl super::camp::Camp {
         if let Some(t) = self.rt.rooms.room_at(pos).and_then(|r| r.t_c) {
             return Some(t);
         }
+        self.outdoor_at(w, pos)
+    }
+
+    /// Outdoor temperature at `pos`, active events included.
+    pub fn outdoor_at(&self, w: &dyn super::World, pos: Pos) -> Option<f32> {
         let offset = self.event_temp_offset(w.time());
         w.climate_at(pos).map(|c| outdoor_c(&c) + offset)
     }

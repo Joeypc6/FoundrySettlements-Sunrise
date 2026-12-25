@@ -1625,6 +1625,15 @@ fn wintered_camp() -> Camp {
     camp
 }
 
+#[test]
+fn the_reported_outdoor_temperature_includes_event_offsets() {
+    let camp = wintered_camp();
+    let climate = Climate { biome_t: 0.8, frozen: false, raining: false, day_time: 6000, dim: Dim::Overworld, y: 64 };
+    let w = EventMockWorld { time: WINTER_AT, climate: Some(climate), ..Default::default() };
+    let plain = crate::core::temperature::outdoor_c(&climate);
+    assert!((camp.outdoor_at(&w, [0, 64, 0]).unwrap() - (plain - 7.0)).abs() < 1e-3);
+}
+
 const TAX_AT: u64 = 1_000;
 const GOLD: &str = "minecraft:gold_ingot";
 
