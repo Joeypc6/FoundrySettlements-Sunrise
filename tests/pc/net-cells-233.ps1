@@ -166,10 +166,14 @@ try {
     $beef = Rot-Of (Held 'minecraft:cooked_beef')[0]
     $liver = Rot-Of (Held 'foundry_settlements:part_liver')[0]
     $start = Game-Time
-    Cmd 'tick sprint 24000' | Out-Null
-    while ((Game-Time) -lt $start + 24000 -and (Get-Date) -lt $deadline.AddSeconds(-90)) { Ctl wait 40 | Out-Null }
-    Try-Cmd 'tick sprint stop'
-    Catch-Up
+    # In pieces: the client cannot catch up with a whole day at once.
+    foreach ($piece in 1..6) {
+        $goal = (Game-Time) + 4000
+        Cmd 'tick sprint 4000' | Out-Null
+        while ((Game-Time) -lt $goal -and (Get-Date) -lt $deadline.AddSeconds(-90)) { Ctl wait 40 | Out-Null }
+        Try-Cmd 'tick sprint stop'
+        Catch-Up
+    }
     $passed = (Game-Time) - $start
     Ctl wait 100 | Out-Null
     $beefNow = Rot-Of (Held 'minecraft:cooked_beef')[0]
