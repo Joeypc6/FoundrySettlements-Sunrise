@@ -904,6 +904,7 @@ fn held_gates_are_saved_shut_after_a_reload_and_old_saves_load() {
         x_axis: true,
         from: -1,
         entered: false,
+        beside: None,
     };
     camp.leads.push(Lead {
         colonist: id,
@@ -965,6 +966,25 @@ fn an_animal_wider_than_a_gate_gets_those_beside_opened_and_all_are_shut_after_i
         assert_eq!(w.beside.len(), beside, "{width} through {wide}");
         assert!(w.open_extra.is_empty(), "{width} through {wide}: left open {:?}", w.open_extra);
     }
+}
+
+#[test]
+fn gates_far_along_the_row_stay_open_while_the_animal_is_still_coming() {
+    let mut w = Field::new(5);
+    (w.width, w.wide) = (4.0, 5);
+    let mut camp = roping(&w);
+    while w.beside.is_empty() {
+        assert!(w.time < 900, "never widened");
+        tick(&mut camp, &mut w);
+    }
+    for _ in 0..3 {
+        tick(&mut camp, &mut w);
+        assert_eq!(w.open_extra.len(), 4, "shut before the animal came: {:?}", w.open_extra);
+    }
+    until_done(&mut camp, &mut w, 900);
+    wait_out_the_doorway(&mut camp, &mut w);
+    assert_penned(&camp, &w);
+    assert!(w.open_extra.is_empty(), "left open {:?}", w.open_extra);
 }
 
 #[test]

@@ -51,6 +51,9 @@ pub struct HeldGate {
     /// The animal has been in the doorway.
     #[serde(default)]
     pub entered: bool,
+    /// The gate the handler opened, for one opened beside it.
+    #[serde(default)]
+    pub beside: Option<Pos>,
 }
 
 /// The last steps in, off the lead.
@@ -228,14 +231,16 @@ fn held_elsewhere(camp: &Camp, k: usize, at: Pos) -> bool {
 
 fn passed(g: &HeldGate, handler: Vec3, beast: Vec3, margin: f64) -> bool {
     let ours = side(offsets(g, handler).0, 0.5);
-    if ours == 0 || side(offsets(g, beast).0, margin) != ours || flat(handler, g.at) <= 1.5 {
+    // A gateway is near or far as one: by its own gate or the one it was opened beside.
+    let near = |p: Vec3| flat(p, g.at).min(g.beside.map_or(f64::INFINITY, |of| flat(p, of)));
+    if ours == 0 || side(offsets(g, beast).0, margin) != ours || near(handler) <= 1.5 {
         return false;
     }
     if ours != g.from {
         g.entered || g.from == 0
     } else {
         // The way no longer leads through it.
-        flat(handler, g.at) > 3.0 && flat(beast, g.at) > 3.0
+        near(handler) > 3.0 && near(beast) > 3.0
     }
 }
 
@@ -286,7 +291,8 @@ fn widen(camp: &mut Camp, w: &mut dyn World, k: usize, first: usize, beast: Vec3
         // One over the whole blocks: an animal as wide as its gateway would have to be dead centre.
         for at in row.into_iter().take(width.floor() as usize + 1).skip(1) {
             if !camp.leads[k].gates.iter().any(|g| g.at == at) && w.open_way(at) {
-                camp.leads[k].gates.push(HeldGate { at, ..gate.clone() });
+                let beside = Some(gate.at);
+                camp.leads[k].gates.push(HeldGate { at, beside, ..gate.clone() });
             }
         }
     }
@@ -331,6 +337,7 @@ fn hold(
             x_axis,
             from: 0,
             entered: false,
+            beside: None,
         };
         gate.from = side(offsets(&gate, pos).0, 0.5);
         camp.leads[k].gates.push(gate);
@@ -462,10 +469,18 @@ fn follow(camp: &mut Camp, i: usize, w: &mut dyn World, k: usize, now: u64) -> R
     }
     let margin = margin(w, animal);
     let mut gates = std::mem::take(&mut camp.leads[k].gates);
-    gates.retain_mut(|g| {
+    for g in &mut gates {
         let (along, across) = offsets(g, beast);
         // Half the animal's width to the side still passes this gate of a row.
         g.entered |= along.abs() < margin && across.abs() < (margin - 0.2).max(0.75);
+    }
+    // Through one gate of a gateway is through all of it.
+    let through: Vec<Pos> = (gates.iter())
+        .filter(|g| g.entered)
+        .map(|g| g.beside.unwrap_or(g.at))
+        .collect();
+    gates.retain_mut(|g| {
+        g.entered |= through.contains(&g.beside.unwrap_or(g.at));
         !(passed(g, at, beast, margin) && (held_elsewhere(camp, k, g.at) || w.shut_way(g.at)))
     });
     camp.leads[k].gates = gates;
