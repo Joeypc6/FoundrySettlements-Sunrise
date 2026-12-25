@@ -253,31 +253,36 @@ if ($part -eq 'older') {
 
 if ($part -eq 'upgrade') {
     Expect '488-5 a real builder completes the upgrade', '488-5 the upgraded hut keeps exactly one terminal and none is lost or doubled'
+    # A swineherder: its upgrade is small and low enough for one run.
     try {
         Build-Pasted 'networkhub1' 0 0 | Out-Null
         Build-Pasted 'build1' -24 0 | Out-Null
-        Build-Pasted 'lumber1' 0 24 | Out-Null
+        Build-Pasted 'swineherder1' 0 24 | Out-Null
         $before = @(Terminals-Near 0 24)
-        if ($before.Count -ne 1) { throw "lumber1 has $($before.Count) terminals before the upgrade" }
-        Note "lumber terminal before at $($before[0] -join ' ')"
+        if ($before.Count -ne 1) { throw "swineherder1 has $($before.Count) terminals before the upgrade" }
+        Note "hut terminal before at $($before[0] -join ' ')"
         # The upgrade prints no bill: the same level ordered elsewhere does, and is cancelled at once.
-        $probe = Say 'foundry build medievaloak.lumber2 24 100 24 0'
+        $probe = Say 'foundry build medievaloak.swineherder2 24 100 24 0'
         Say "foundry order $(Order-Id $probe) cancel" | Out-Null
         Make-Stockpile
         Recruit-Builder
         Stock $cable 256
         Stock-Bill $probe | Out-Null
-        $hut = @((Cmd 'foundry workplaces').chat | Where-Object { $_ -match '^#\d+ Lumber' })[0]
-        if ($hut -notmatch '^#(\d+) ') { throw "No lumber hut: $hut" }
-        $id = Order-Id (Say "foundry upgrade $($Matches[1])")
-        Look-From 0.5 112 24.5 0 90 '128-488-lumber-before-upgrade'
+        # An upgrade's ground takes more grass than the bill lists.
+        Stock 'minecraft:grass_block' 192
+        Stock 'minecraft:short_grass' 32
+        $hut = @((Cmd 'foundry workplaces').chat | Where-Object { $_ -notmatch '^#\d+ (Build|Electric)' })[0]
+        if ($hut -notmatch '^#(\d+) ') { throw "No swineherder hut: $hut" }
+        $wid = $Matches[1]
+        $id = Order-Id (Say "foundry upgrade $wid")
+        Look-From 0.5 112 24.5 0 90 '128-488-hut-before-upgrade'
         $done = Sprint-Until { Keep-Fed; $null -eq (Order-Row $id) } 60000
         $row = Order-Row $id
         if ($row) { Note "upgrade still open: $($row.line)"; Note "builder: $(Say "foundry info $script:builder")" }
-        $checks['488-5 a real builder completes the upgrade'] = $done -and $null -eq $row -and (Say 'foundry workplaces') -match 'Lumber[^|]*tier 2'
+        $checks['488-5 a real builder completes the upgrade'] = $done -and $null -eq $row -and (Say 'foundry workplaces') -match "#$wid [^|]*tier 2"
         $after = @(Terminals-Near 0 24)
-        foreach ($t in $after) { Note "lumber terminal after at $($t -join ' ')" }
+        foreach ($t in $after) { Note "hut terminal after at $($t -join ' ')" }
         $checks['488-5 the upgraded hut keeps exactly one terminal and none is lost or doubled'] = $done -and $after.Count -eq 1 -and (Terminals-In-Chests) -eq 0 -and (No-Loose-Terminal)
-        Look-From 0.5 112 24.5 0 90 '129-488-lumber-after-upgrade'
+        Look-From 0.5 112 24.5 0 90 '129-488-hut-after-upgrade'
     } catch { Note "group 488-5 stopped: $_" }
 }
