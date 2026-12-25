@@ -1,5 +1,5 @@
 # Effects drawn on mod mobs (#157), each beside a vanilla mob with the same effect. Elephant, Vulture, Scorpions,
-# Butterflies installed. $env:MOBPICS_PART = 1 (elephant and vulture), 2 (scorpion, limp, bite, no-data mob, reload)
+# Butterflies installed. $env:MOBPICS_PART = 1 (elephant and vulture, standing and moving), 2 (scorpion, limp, bite, butterfly body)
 # or 3 (tamed and bonded marks and the Jade line; only this part wants Jade, whose box would cover the others). Every `look-*` picture must be looked at: a pass here only says the steps ran and the log is clean.
 
 $evidence = Join-Path $PSScriptRoot '../evidence/mob-pictures-157'
@@ -21,8 +21,8 @@ function Clear-Mobs {
 }
 # How high the middle of each is, how far its close views are and how far the view of both is.
 $mid = @{ 'elephant:elephant' = 1.5; 'minecraft:cow' = 0.8; 'vulture:vulture' = 0.7; 'minecraft:chicken' = 0.4; 'scorpions:scorpion' = 0.15; 'butterflies:butterfly' = 0.3; 'minecraft:horse' = 1.0; 'minecraft:spider' = 0.4 }
-$far = @{ 'elephant:elephant' = 5.0; 'minecraft:cow' = 3.0; 'vulture:vulture' = 3.0; 'minecraft:chicken' = 2.0; 'scorpions:scorpion' = 1.2; 'butterflies:butterfly' = 2.0; 'minecraft:horse' = 3.5; 'minecraft:spider' = 2.0 }
-$wide = @{ 'elephant:elephant' = 9.0; 'vulture:vulture' = 5.5; 'scorpions:scorpion' = 4.5; 'butterflies:butterfly' = 3.0; 'minecraft:horse' = 5.0 }
+$far = @{ 'elephant:elephant' = 5.0; 'minecraft:cow' = 3.0; 'vulture:vulture' = 3.0; 'minecraft:chicken' = 2.0; 'scorpions:scorpion' = 0.7; 'butterflies:butterfly' = 2.0; 'minecraft:horse' = 3.5; 'minecraft:spider' = 2.0 }
+$wide = @{ 'elephant:elephant' = 9.0; 'vulture:vulture' = 5.5; 'scorpions:scorpion' = 2.2; 'butterflies:butterfly' = 3.0; 'minecraft:horse' = 5.0 }
 $kindOf = @{}
 $at = @{}
 # A camera whose eyes stand at (cx, cy, cz), looking at (x, y, z); /tp turns from the feet, hence both offsets.
@@ -72,41 +72,48 @@ function Pair([string] $mod, [string] $van, [string] $extra = 'NoAI:1b,') {
     }
     Ctl wait 20 | Out-Null
 }
-# Healthy, cut, burn, bleeding, bandage, downed, killed, rot 1500, rot 2500.
-function Effects([string] $name, [string] $mod, [string] $van, [string] $modLeg, [string] $vanLeg) {
+# One wound on both of the pair, then what each was given.
+function Give([string] $modArgs, [string] $vanArgs) {
+    At 't_mod' "foundry debug wound mob $modArgs"; At 't_van' "foundry debug wound mob $vanArgs"
+}
+function Wounds { At 't_mod' 'foundry debug wound show'; At 't_van' 'foundry debug wound show' }
+# Standing marks: healthy, cut, burn, frostbite, bleeding, then a bandage over an open cut.
+function Marks([string] $name, [string] $mod, [string] $van, [string] $leg) {
     try { Say "foundry health $mod" | Out-Null } catch { Note "health $mod : $_" }
     Pair $mod $van
     Look "$name-1-healthy"
-    At 't_mod' 'foundry debug wound mob cut torso'; At 't_van' 'foundry debug wound mob cut torso'
-    At 't_mod' 'foundry debug wound mob deep_cut head'; At 't_van' 'foundry debug wound mob deep_cut head'
-    At 't_mod' 'foundry debug wound show'; At 't_van' 'foundry debug wound show'
+    Give 'cut torso' 'cut torso'; Give 'deep_cut head' 'deep_cut head'; Wounds
     Look "$name-2-cut"
     Pair $mod $van
-    At 't_mod' 'foundry debug wound mob burn torso'; At 't_van' 'foundry debug wound mob burn torso'
-    At 't_mod' 'foundry debug wound show'; At 't_van' 'foundry debug wound show'
+    Give 'deep_burn torso' 'deep_burn torso'; Wounds
     Look "$name-3-burn"
     Pair $mod $van
-    At 't_mod' "foundry debug wound mob bleed $modLeg"; At 't_van' "foundry debug wound mob bleed $vanLeg"
-    At 't_mod' 'foundry debug wound show'; At 't_van' 'foundry debug wound show'
-    Look "$name-4-bleed"
-    # A bandage is drawn over an open wound only, so the torso gets one first.
-    At 't_mod' 'foundry debug wound mob cut torso'; At 't_van' 'foundry debug wound mob cut torso'
-    At 't_mod' 'foundry debug wound mob bandage torso'; At 't_van' 'foundry debug wound mob bandage torso'
-    At 't_mod' "foundry debug wound mob bandage $modLeg"; At 't_van' "foundry debug wound mob bandage $vanLeg"
-    At 't_mod' 'foundry debug wound show'; At 't_van' 'foundry debug wound show'
-    Look "$name-5-bandage"
+    Give 'deep_frost torso' 'deep_frost torso'; Give "frost $leg" "frost $leg"; Wounds
+    Look "$name-4-frost"
+    Pair $mod $van
+    Give "bleed $leg" "bleed $leg"; Wounds
+    Look "$name-5-bleed"
+    Give 'cut torso' 'cut torso'; Give 'bandage torso' 'bandage torso'; Give "bandage $leg" "bandage $leg"; Wounds
+    Look "$name-6-bandage"
+}
+# Downed, killed, rot 1500, rot 2500; a bleeding leg first.
+function Lying([string] $name, [string] $mod, [string] $van, [string] $leg) {
+    try { Say "foundry health $mod" | Out-Null } catch { Note "health $mod : $_" }
+    Pair $mod $van
+    Look "$name-1-healthy"
+    Give "bleed $leg" "bleed $leg"; Wounds
+    Look "$name-2-bleed"
     At 't_mod' 'foundry animal down'; At 't_van' 'foundry animal down'
     Ctl wait 40 | Out-Null
-    Look "$name-6-downed" -low
+    Look "$name-3-downed" -low
     foreach ($t in 't_mod', 't_van') { Cmd "damage @e[tag=$t,limit=1] 1000 minecraft:mob_attack" | Out-Null }
     Ctl wait 40 | Out-Null
-    Look "$name-7-killed" -low
-    At 't_mod' 'foundry animal rot 1500'; At 't_van' 'foundry animal rot 1500'
-    Ctl wait 40 | Out-Null
-    Look "$name-8-rot1500" -low
-    At 't_mod' 'foundry animal rot 2500'; At 't_van' 'foundry animal rot 2500'
-    Ctl wait 40 | Out-Null
-    Look "$name-9-rot2500" -low
+    Look "$name-4-killed" -low
+    foreach ($rot in 1500, 2500) {
+        At 't_mod' "foundry animal rot $rot"; At 't_van' "foundry animal rot $rot"
+        Ctl wait 40 | Out-Null
+        Look "$name-5-rot$rot" -low
+    }
     At 't_mod' 'foundry animal rot 3000'; At 't_van' 'foundry animal rot 3000'
 }
 
@@ -120,18 +127,45 @@ foreach ($rule in 'animal_death_down_percent 0', 'animal_low_health_down_percent
 Ctl key f1 tap | Out-Null
 
 if ($part -eq 1) {
-    Run-Group 'elephant' 100 { Effects 'elephant' 'elephant:elephant' 'minecraft:cow' 'front_left_leg' 'front_left_leg' }
-    Run-Group 'vulture' 100 { Effects 'vulture' 'vulture:vulture' 'minecraft:chicken' 'left_leg' 'left_leg' }
-    Run-Group 'horse bones' 40 {
-        Pair 'minecraft:horse' 'minecraft:cow'
-        foreach ($t in 't_mod', 't_van') { Cmd "damage @e[tag=$t,limit=1] 1000 minecraft:mob_attack" | Out-Null }
-        Ctl wait 40 | Out-Null
-        At 't_mod' 'foundry animal rot 2500'; At 't_van' 'foundry animal rot 2500'
-        Ctl wait 40 | Out-Null
-        Look 'horse-rot2500' -low
+    Run-Group 'elephant' 150 { Marks 'elephant' 'elephant:elephant' 'minecraft:cow' 'front_left_leg' }
+    Run-Group 'vulture' 130 { Marks 'vulture' 'vulture:vulture' 'minecraft:chicken' 'left_leg' }
+
+    # The elephant walks to held sugar cane and the cow to wheat, marked all over.
+    Run-Group 'walking' 40 {
+        Cmd 'gamemode creative' | Out-Null
+        Pair 'elephant:elephant' 'minecraft:cow'
+        Give 'cut torso' 'cut torso'; Give 'deep_cut head' 'deep_cut head'; Give 'bandage front_left_leg' 'bandage front_left_leg'; Wounds
+        foreach ($walker in @(@('t_mod', 'sugar_cane', 'elephant'), @('t_van', 'wheat', 'cow'))) {
+            $tag, $food, $name = $walker
+            Cmd "tp @e[tag=$tag,limit=1] -5 100 2" | Out-Null
+            Cmd "item replace entity @s weapon.mainhand with minecraft:$food" | Out-Null
+            Cmd 'tp @s 2 100 2 90 15' | Out-Null
+            $start = Text "data get entity @e[tag=$tag,limit=1] Pos"
+            Cmd "data merge entity @e[tag=$tag,limit=1] {NoAI:0b}" | Out-Null
+            Ctl wait 15 | Out-Null
+            foreach ($i in 1..3) { Evidence-Shot "look-walk-$name-front-$i"; Ctl wait 5 | Out-Null }
+            Note "walk $name moved: $start -> $(Text "data get entity @e[tag=$tag,limit=1] Pos")"
+            Cmd "tp @e[tag=$tag,limit=1] -8 100 -8" | Out-Null
+            Cmd "data merge entity @e[tag=$tag,limit=1] {NoAI:1b}" | Out-Null
+            Cmd 'item replace entity @s weapon.mainhand with minecraft:air' | Out-Null
+        }
+    }
+
+    # Both birds flap on their way down, seen from the side.
+    Run-Group 'flapping' 30 {
+        Cmd 'gamemode spectator' | Out-Null
+        foreach ($bird in @(@('t_mod', 'vulture:vulture', 'vulture'), @('t_van', 'minecraft:chicken', 'chicken'))) {
+            $tag, $kind, $name = $bird
+            Pair 'vulture:vulture' 'minecraft:chicken'
+            Give 'cut torso' 'cut torso'; Give 'deep_cut head' 'deep_cut head'; Give 'bleed left_leg' 'bleed left_leg'; Wounds
+            Cmd 'tp @s 0 104 -3 0 10' | Out-Null
+            Cmd "tp @e[tag=$tag,limit=1] 0 108 0" | Out-Null
+            Cmd "data merge entity @e[tag=$tag,limit=1] {NoAI:0b}" | Out-Null
+            foreach ($i in 1..4) { Evidence-Shot "look-flap-$name-$i"; Note "flap $name $i at $(Text "data get entity @e[tag=$tag,limit=1] Pos")"; Cmd "execute at @e[tag=$tag,limit=1] run tp @s ~ ~-0.8 ~-2.5 0 5" | Out-Null }
+        }
     }
 } elseif ($part -eq 2) {
-    Run-Group 'scorpion' 100 { Effects 'scorpion' 'scorpions:scorpion' 'minecraft:spider' 'leg_1' 'leg_1' }
+    Run-Group 'scorpion' 100 { Lying 'scorpion' 'scorpions:scorpion' 'minecraft:spider' 'leg_1' }
 
     # A walking limp: both are lured by the food held, the pictures are taken on the way.
     Run-Group 'limp' 60 {
@@ -185,16 +219,9 @@ if ($part -eq 1) {
         Note "butterfly data: $(Text 'data get entity @e[tag=t_mod,limit=1] Health')"
         foreach ($t in 't_mod', 't_van') { Cmd "damage @e[tag=$t,limit=1] 1000 minecraft:mob_attack" | Out-Null }
         Ctl wait 30 | Out-Null
-        Evidence-Shot 'look-butterfly-3-body'
-    }
-
-    Run-Group 'reload' 60 {
-        Pair 'elephant:elephant' 'minecraft:cow'
-        At 't_mod' 'foundry debug wound mob cut torso'; At 't_van' 'foundry debug wound mob cut torso'
-        Look 'reload-1-before'
-        Ctl key f3 down | Out-Null; Ctl key t tap | Out-Null; Ctl key f3 up | Out-Null
-        Ctl wait 300 | Out-Null
-        Look 'reload-2-after'
+        Note "butterfly after death: $(try { Text 'data get entity @e[tag=t_mod,limit=1] Pos' } catch { "$_" })"
+        View 'butterfly-3-body' 0 100.9 -1.1 0 100.1 0
+        View 'butterfly-4-body-top' 0 101.4 0.05 0 100 0
     }
 }
 if ($part -eq 3) {

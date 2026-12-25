@@ -23,7 +23,7 @@ function Lead-For([int] $ticks) {
     $arrived
 }
 
-foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'weather clear', 'difficulty easy', 'gamemode creative') { Cmd $c | Out-Null }
+foreach ($c in 'gamerule spawn_mobs false', 'time set 1000', 'gamerule advance_time false', 'weather clear', 'difficulty easy', 'gamemode creative') { try { Cmd $c | Out-Null } catch { Note "setup: $_" } }
 Cmd 'tp @s 0 101 0' | Out-Null
 Ctl wait 40 | Out-Null
 Cmd 'fill -24 99 -18 24 99 20 minecraft:grass_block' | Out-Null
