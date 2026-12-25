@@ -71,7 +71,7 @@ Try-Cmd 'fill -12 100 -12 12 105 12 minecraft:air'
 Cmd 'fill -12 99 -12 12 99 12 minecraft:grass_block' | Out-Null
 Say 'foundry config animal_downed_seconds 300' | Out-Null
 foreach ($rule in 'animal_death_down_percent 0', 'animal_low_health_down_percent 0', 'tame_revenge_percent 0') { Say "foundry config $rule" | Out-Null }
-Ctl key f1 | Out-Null
+Ctl key f1 tap | Out-Null
 
 if ($part -eq 1) {
     Run-Group 'elephant' 100 { Effects 'elephant' 'elephant:elephant' 'minecraft:cow' 'front_left_leg' 'front_left_leg' }
@@ -125,10 +125,10 @@ if ($part -eq 1) {
         foreach ($t in 't_mod', 't_van') { Cmd "damage @e[tag=$t,limit=1] 1000 minecraft:mob_attack" | Out-Null }
         Ctl wait 30 | Out-Null
         Evidence-Shot 'look-butterfly-3-body'
-        Ctl key f1 | Out-Null
+        Ctl key f1 tap | Out-Null
         Ctl wait 10 | Out-Null
         Evidence-Shot 'look-butterfly-4-name'
-        Ctl key f1 | Out-Null
+        Ctl key f1 tap | Out-Null
     }
 
     # Tamed and bonded marks, and the Jade line (the HUD shows for this one).
@@ -138,20 +138,20 @@ if ($part -eq 1) {
         At 't_van' 'foundry animal tame'
         At 't_van' 'foundry animal bond'
         Look 'signs-cow'
-        Ctl key f1 | Out-Null
+        Ctl key f1 tap | Out-Null
         foreach ($t in 't_mod', 't_van') {
             Go $(if ($t -eq 't_mod') { -2 } else { 2 }) 100 -3 0 15
             Ctl wait 10 | Out-Null
             Evidence-Shot "look-jade-$t"
         }
-        Ctl key f1 | Out-Null
+        Ctl key f1 tap | Out-Null
     }
 
     Run-Group 'reload' 60 {
         Pair 'elephant:elephant' 'minecraft:cow'
         At 't_mod' 'foundry debug wound mob cut torso'; At 't_van' 'foundry debug wound mob cut torso'
         Look 'reload-1-before'
-        Ctl key f3 down | Out-Null; Ctl key t | Out-Null; Ctl key f3 up | Out-Null
+        Ctl key f3 down | Out-Null; Ctl key t tap | Out-Null; Ctl key f3 up | Out-Null
         Ctl wait 300 | Out-Null
         Look 'reload-2-after'
     }
