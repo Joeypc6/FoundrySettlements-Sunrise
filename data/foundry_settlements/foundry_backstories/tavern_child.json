@@ -1,0 +1,9 @@
+{
+  "stage": "childhood",
+  "title": "Tavern Child",
+  "description": "Raised between the stew pot and the scrubbing brush.",
+  "skills": {
+    "cook": 2,
+    "clean": 1
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "stage": "adulthood",
+  "title": "Scholar",
+  "description": "Spent years among scrolls and considers a broom beneath them.",
+  "skills": {
+    "research": 3
+  },
+  "incapable": [
+    "dumb_labor"
+  ]
+}

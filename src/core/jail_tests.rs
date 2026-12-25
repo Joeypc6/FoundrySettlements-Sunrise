@@ -231,6 +231,7 @@ fn jail_camp(n: usize, warden: bool, m: &mut M) -> Camp {
         m.pos.insert(id, [18.0 + k as f64, 64.0, 18.0]);
     }
     for c in &mut camp.colonists {
+        c.plain_story();
         c.traits.clear();
         // Nobody picks up other work: only the prison is under test.
         c.priorities = Priorities([0; WORKS]);

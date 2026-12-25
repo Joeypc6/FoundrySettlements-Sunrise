@@ -1827,10 +1827,11 @@ fn camp_with(n: usize, m: &mut Mock) -> Camp {
         m.pos.insert(id, [k as f64, 64.0, 0.0]);
         m.uuid_ids.insert(100 + k as u128, id);
     }
-    // No random traits or passions in tests; tests set the ones they need.
+    // No random traits, passions or pasts in tests; tests set the ones they need.
     for c in &mut camp.colonists {
         c.traits.clear();
         c.passions = super::passions::Passions::interested_all();
+        c.plain_story();
     }
     camp.rt.rules.mood_passion_interested = 0;
     m.containers.insert(STOCK, Counts::new());

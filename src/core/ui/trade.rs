@@ -515,13 +515,14 @@ pub(super) fn page<'a>(mut b: Rows<'a>, live: &Live) -> Sheet<'a> {
             }
             _ => continue,
         };
+        let tip = g.role.offers().and_then(|(skill, _)| super::person::newcomer_tip(g.uuid, skill));
         offer(
             &mut b,
             "minecraft:name_tag",
             title,
             sub,
             lit(""),
-            vec![button("ui.foundry_settlements.trade_hire_short", None, false, true)],
+            vec![button("ui.foundry_settlements.trade_hire_short", tip, false, true)],
             Click::Trade(Act::Hire(g.uuid)),
         );
     }

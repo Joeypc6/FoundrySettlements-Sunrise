@@ -293,6 +293,7 @@ fn camp_with(n: usize, silver: u32, m: &mut M) -> Camp {
         m.pos.insert(id, [2.0 + k as f64, 64.0, 2.0]);
     }
     for c in &mut camp.colonists {
+        c.plain_story();
         c.traits.clear();
         c.priorities = Priorities([0; WORKS]);
     }

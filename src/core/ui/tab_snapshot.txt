@@ -60,6 +60,9 @@
   Text { text: Key { key: "screen.foundry_settlements.recreation_line", args: [Lit("100")] }, tone: Muted } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.untended_line", args: [Lit("0")] }, tone: Muted } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.comfort_line", args: [Lit("16"), Lit("26")] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.past_header", args: [] }) => Nothing
+  Hint { text: Key { key: "ui.foundry_settlements.story_childhood", args: [Key { key: "backstory.foundry_settlements.colony_child", args: [] }] }, tip: Template { en: "%s", args: [Key { key: "backstory_desc.foundry_settlements.colony_child", args: [] }] } } => Nothing
+  Hint { text: Key { key: "ui.foundry_settlements.story_adulthood", args: [Key { key: "backstory.foundry_settlements.colony_grown", args: [] }] }, tip: Template { en: "%s", args: [Key { key: "backstory_desc.foundry_settlements.colony_grown", args: [] }] } } => Nothing
   Header(Key { key: "ui.foundry_settlements.body_traits", args: [] }) => Nothing
   Hint { text: Key { key: "trait.foundry_settlements.pessimist", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.pessimist", args: [] } } => Nothing
   Hint { text: Key { key: "trait.foundry_settlements.too_smart", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.too_smart", args: [] } } => Nothing
@@ -397,6 +400,9 @@
   Text { text: Key { key: "screen.foundry_settlements.recreation_line", args: [Lit("100")] }, tone: Muted } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.untended_line", args: [Lit("0")] }, tone: Muted } => Nothing
   Text { text: Key { key: "screen.foundry_settlements.comfort_line", args: [Lit("16"), Lit("26")] }, tone: Muted } => Nothing
+  Header(Key { key: "ui.foundry_settlements.past_header", args: [] }) => Nothing
+  Hint { text: Key { key: "ui.foundry_settlements.story_childhood", args: [Key { key: "backstory.foundry_settlements.colony_child", args: [] }] }, tip: Template { en: "%s", args: [Key { key: "backstory_desc.foundry_settlements.colony_child", args: [] }] } } => Nothing
+  Hint { text: Key { key: "ui.foundry_settlements.story_adulthood", args: [Key { key: "backstory.foundry_settlements.colony_grown", args: [] }] }, tip: Template { en: "%s", args: [Key { key: "backstory_desc.foundry_settlements.colony_grown", args: [] }] } } => Nothing
   Header(Key { key: "ui.foundry_settlements.body_traits", args: [] }) => Nothing
   Hint { text: Key { key: "trait.foundry_settlements.pessimist", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.pessimist", args: [] } } => Nothing
   Hint { text: Key { key: "trait.foundry_settlements.too_smart", args: [] }, tip: Key { key: "trait_desc.foundry_settlements.too_smart", args: [] } } => Nothing
@@ -1331,10 +1337,10 @@
   tab [0.0, 202.0, 32.0, 16.0] Some("Events") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(21) }))
   tab [0.0, 218.0, 32.0, 16.0] Some("Tutorial") -> Some(Open(Tab { window: Colony, target: 0, tab_id: TabId(32) }))
   work simple false title Key { key: "screen.foundry_settlements.work_title", args: [Lit("Test")] }
-  WorkRow { name: "C0", child: false, hired: Some(1), prio: [3, 1, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, Interested, None, None, None, None, None, None, None, None, None, None, Interested, None, None, None, None, None, None, Burning, None], cant: 0 }
-  WorkRow { name: "C1", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, Interested, None, None, None, None, None, None, None, None, Interested, None, None, None, Interested, None, None, None, None], cant: 0 }
-  WorkRow { name: "C2", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, None, None, None, None, None, None, None, Interested, None, None, Interested, None, Burning, None, None, None, None, None], cant: 0 }
-  WorkRow { name: "C3", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, None, Interested, None, Interested, None, None, None, None, None, None, None, None, None, None, Interested, None, None, None], cant: 0 }
+  WorkRow { name: "C0", child: false, hired: Some(1), prio: [3, 1, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, Interested, None, None, None, None, None, None, None, None, None, None, Interested, None, None, None, None, None, None, Burning, None], cant: 0, stories: [] }
+  WorkRow { name: "C1", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, Interested, None, None, None, None, None, None, None, None, Interested, None, None, None, Interested, None, None, None, None], cant: 0, stories: [] }
+  WorkRow { name: "C2", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, None, None, None, None, None, None, None, Interested, None, None, Interested, None, Burning, None, None, None, None, None], cant: 0, stories: [] }
+  WorkRow { name: "C3", child: false, hired: None, prio: [3, 3, 3, 3, 3, 3, 0, 3, 3, 3, 3, 0, 1, 0, 3, 3, 3, 3, 0, 3, 3], skill: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], passion: [None, None, None, None, Interested, None, Interested, None, None, None, None, None, None, None, None, None, None, Interested, None, None, None], cant: 0, stories: [] }
 == Trade
   sprite tab_left_side1 [0.0, 10.0, 32.0, 16.0]
   sprite main [10.0, 13.0, 10.0, 10.0]

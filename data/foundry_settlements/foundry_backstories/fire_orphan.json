@@ -1,0 +1,12 @@
+{
+  "stage": "childhood",
+  "title": "Fire Orphan",
+  "description": "Lost a home to flames and freezes at the sight of them.",
+  "skills": {
+    "doctor": 1,
+    "haul": 1
+  },
+  "incapable": [
+    "firefighting"
+  ]
+}

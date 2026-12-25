@@ -1,0 +1,9 @@
+{
+  "stage": "adulthood",
+  "title": "Innkeeper",
+  "description": "Fed travellers and listened to all of their stories.",
+  "skills": {
+    "cook": 3,
+    "warden": 1
+  }
+}

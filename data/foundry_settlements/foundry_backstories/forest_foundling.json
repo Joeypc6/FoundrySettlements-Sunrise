@@ -1,0 +1,13 @@
+{
+  "stage": "childhood",
+  "title": "Forest Foundling",
+  "description": "Found living alone among the oaks. Words never came easily.",
+  "skills": {
+    "farm": 1,
+    "hunt": 1,
+    "fish": 1
+  },
+  "incapable": [
+    "social"
+  ]
+}

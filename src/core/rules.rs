@@ -357,6 +357,8 @@ pub struct Rules {
     pub mood_passion_burning: i32,
     pub mood_dull_work: i32,
     pub passion_dull_after_hours: i32,
+    // PASSION3 (#870)
+    pub skill_decay_percent: i32,
     pub caravan_speed_percent: i32,
     pub caravan_ambush_chance_percent: i32,
     pub max_active_caravans_per_camp: i32,
@@ -681,6 +683,8 @@ impl Default for Rules {
             mood_passion_burning: 4,
             mood_dull_work: -2,
             passion_dull_after_hours: 4,
+            // PASSION3 (#870)
+            skill_decay_percent: 100,
             caravan_speed_percent: 100,
             caravan_ambush_chance_percent: 100,
             max_active_caravans_per_camp: 4,
@@ -695,7 +699,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-const KEYS: [(&str, Kind); 256] = [
+const KEYS: [(&str, Kind); 257] = [
     ("ghost_contribute", Kind::Bool),
     ("hand_min_efficiency_percent", Kind::Int(0, 100)),
     ("min_colony_distance", Kind::Int(1, 200)),
@@ -975,6 +979,8 @@ const KEYS: [(&str, Kind); 256] = [
     ("mood_passion_burning", Kind::Int(-50, 50)),
     ("mood_dull_work", Kind::Int(-50, 50)),
     ("passion_dull_after_hours", Kind::Int(0, 24)),
+    // PASSION3 (#870)
+    ("skill_decay_percent", Kind::Int(0, 500)),
     ("caravan_speed_percent", Kind::Int(10, 500)),
     ("caravan_ambush_chance_percent", Kind::Int(0, 500)),
     ("max_active_caravans_per_camp", Kind::Int(1, 16)),
@@ -1133,6 +1139,7 @@ impl Rules {
             "mood_passion_burning" => &mut self.mood_passion_burning,
             "mood_dull_work" => &mut self.mood_dull_work,
             "passion_dull_after_hours" => &mut self.passion_dull_after_hours,
+            "skill_decay_percent" => &mut self.skill_decay_percent,
             "caravan_speed_percent" => &mut self.caravan_speed_percent,
             "caravan_ambush_chance_percent" => &mut self.caravan_ambush_chance_percent,
             "max_active_caravans_per_camp" => &mut self.max_active_caravans_per_camp,
