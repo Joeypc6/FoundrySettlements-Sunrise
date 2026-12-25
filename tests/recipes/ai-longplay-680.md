@@ -48,7 +48,7 @@ A colonist without a bed is not counted as tired: check the roster for "No Bed" 
 |---|---|---|---|---|---|---|---|---|---|---|
 | wave26 `e794198a`, 26165 ticks sampled | 2.0 / 3.7 (first day 3.3 / 5.6) | 15.5 | 0 | 0 | 0 | 0.0 / 8 | 73 | 68 | 1 | pauses over limit |
 | main `18c94693`, 25243 ticks, one part | 74.4 / 77.7 | not shown | 0 | 0 | 0 | 0.0 / 1 | 59 | not measured | 11 | idle over limit |
-| wave23-lane-q `c089931e`, 26189 ticks | 0.8 / 1.3 (first day 1.0 / 1.5) | 13.0 | 1 | 1 | 0 | 0.0 / 5 | 326 | 217 | 20 | all limits met |
+| wave23-lane-q `c089931e`, 26189 ticks | 0.8 / 1.3 (first day 1.0 / 1.5) | 13.0 | 1 | 1 | 0 | 0.0 / 5 | 326 | 217 | 20 | measured limits met; one builder stood still about 160 ticks until its job ended in "no way", which the counters miss |
 
 The two rows are not fully comparable. The older table counted held up work as idle, and that run's colony had
 vanilla beds, which are never homes inside the claim, so nobody's bedtime was measured. One run of each: results
